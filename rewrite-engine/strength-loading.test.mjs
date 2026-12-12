@@ -2,6 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {reviewProgression} from './double-progression.mjs';
 import {estimateStrengthNumerator,reviewPercentageLoading} from './strength-loading.mjs';
+import {issueWorkout,reduceWorkout,restoreWorkout,workoutReceipts} from './session-runtime.mjs';
+import {initializeCalendar,calendarToday} from './training-calendar.mjs';
+import {startScheduledWorkout,applyScheduledWorkoutEvent} from './scheduled-workout.mjs';
+import {reviewShortSession} from './short-session.mjs';
 
 const identity={exerciseId:'barbell_bench',slotId:'upper:bench',gymId:'gym-a',
     equipmentInstanceId:'rack-a',attachmentId:'none'};
@@ -73,4 +77,56 @@ test('percentage rows refuse unapproved basis, incompatible units and nonexisten
     assert.equal(reviewPercentageLoading(r).reason,'PERCENTAGE_LOAD_UNAVAILABLE');
     r.inventory=percentage().inventory;r.rows[2].position=2;
     assert.equal(reviewPercentageLoading(r).reason,'INVALID_PERCENTAGE_ROW');
+});
+
+test('estimated strength retains actual load after protected work in shortened scheduled session',()=>{
+    const ctx={phase:'strength_accumulation',method:'e1rm',sets:3,reps:[3,5],rir:2};
+    // E1RM needs a verified previous exposure; issue and complete an
+    // ordinary predecessor under the same physical slot, then transfer
+    // through the explicit changed-prescription boundary into E1RM.
+    const grid=request().inventory, catalog=[{id:'barbell_bench',muscles:{chest:{credit:1}}},{id:'db_curl',muscles:{biceps:{credit:1}}}];
+    const plan={id:'p',revision:1,policyVersion:'v1',preferences:{includeWarmups:false},
+        weeks:[1,2,3].map(i=>({id:'p:week:'+i,absoluteWeek:i,weekInBlock:i,blockId:'s',phase:ctx.phase,
+            status:'planned',protectedSlotIds:[],sessions:[{dayId:'upper',exercises:[{
+                slotId:identity.slotId,exerciseId:identity.exerciseId,sets:3,activeSeconds:35,setupSeconds:405,
+                prescription:{role:'primary_strength',reps:ctx.reps,rir:2,restSeconds:240,progressionMethod:i===1?'double':'e1rm'}},
+                {slotId:'upper:curl',exerciseId:'db_curl',sets:3,activeSeconds:35,setupSeconds:45,
+                    prescription:{role:'hypertrophy_isolation',reps:[8,12],rir:2,restSeconds:90,progressionMethod:'double'}}]}]}))};
+    plan.calendar=initializeCalendar(plan).calendar;
+    let state={revision:0,plans:[plan]};
+    const equipment=[{slotId:identity.slotId,gymId:identity.gymId,equipmentInstanceId:identity.equipmentInstanceId,
+        attachmentId:identity.attachmentId,inventory:grid,calibrationLoad:200},
+        {slotId:'upper:curl',gymId:identity.gymId,equipmentInstanceId:'db',attachmentId:'none',
+            inventory:{kind:'exact',unit:'lb',loads:[20,25]},calibrationLoad:20}];
+    const issue=(today,id,extra={})=>startScheduledWorkout(state,{expectedWorkspaceRevision:state.revision,
+        expectedPlanRevision:state.plans[0].revision,planId:plan.id,sessionId:calendarToday(state.plans[0],today).next.id,
+        workoutId:id,today,issuedAt:Date.parse(today+'T15:00:00Z'),equipment,...extra});
+    const finish=today=>{
+        const apply=(type,extra={})=>{const active=state.activeWorkout,r=applyScheduledWorkoutEvent(state,{expectedWorkspaceRevision:state.revision,today,
+            event:{id:'e'+active.revision,type,workoutId:active.workoutId,expectedRevision:active.revision,at:active.lastEventAt+1000,...extra}});
+            assert.equal(r.status,'training_ready',JSON.stringify(r));state=r.workspace;};
+        for(const row of state.activeWorkout.rows.filter(r=>r.status==='pending'))apply('complete',{rowId:row.id,
+            actual:{load:row.target.load,reps:row.identity.slotId===identity.slotId?5:8,rir:row.identity.slotId===identity.slotId?3:2,unit:'lb'}});
+        apply('finish');
+    };
+    const first=issue('2026-12-01','ordinary');assert.equal(first.status,'training_ready',JSON.stringify(first));state=first.workspace;finish('2026-12-01');
+    const review=reviewShortSession({session:plan.weeks[1].sessions[0],catalog,maximumMinutes:25});
+    assert.equal(review.status,'short_session_review');assert.deepEqual(review.selections.map(s=>s.selectedSets),[3,0]);
+    const short=issue('2026-12-08','short-e1rm',{shortSession:{catalog,maximumMinutes:25,accepted:true,review}});
+    assert.equal(short.status,'training_ready',JSON.stringify(short));state=short.workspace;finish('2026-12-08');
+    const receipt=state.coachingReceipts.find(r=>r.workoutId==='short-e1rm'&&r.identity.slotId===identity.slotId);
+    assert.equal(receipt.timeLimitedSession,true);assert.ok(receipt.sets.every(r=>r.status==='performed'&&r.load===200));
+    const q={...request(),prescription:ctx,progressionContext:ctx,asOf:receipt.completedAt+1,history:[receipt]};
+    const before=structuredClone(state),control=reviewProgression({...q,history:[{...receipt,timeLimitedSession:false}]});
+    assert.equal(control.reason,'E1RM_EARNED_AVAILABLE_INCREMENT');assert.equal(control.targets[0].load,205);
+    const full=issue('2026-12-15','full-e1rm');assert.equal(full.status,'training_ready',JSON.stringify(full));
+    assert.equal(full.reviews.find(r=>r.slotId===identity.slotId).reason,'E1RM_TIME_LIMITED_HOLD');
+    assert.ok(full.workspace.activeWorkout.rows.filter(r=>r.identity.slotId===identity.slotId).every(r=>r.target.load===200&&r.target.reps===3));
+    assert.equal(full.workspace.activeWorkout.rows.filter(r=>r.identity.slotId==='upper:curl'&&r.status==='pending').length,3);
+    assert.deepEqual(restoreWorkout(full.workspace.activeWorkout).state,full.workspace.activeWorkout);
+    assert.deepEqual(state,before);assert.deepEqual(full.workspace.coachingReceipts,before.coachingReceipts);
+    const hard=structuredClone(q);hard.history[0].sets[0].reps=1;hard.history[0].sets[0].rir=0;
+    assert.equal(reviewProgression(hard).reason,'TIME_LIMITED_STRENGTH_CAPACITY_REVIEW_REQUIRED');
+    console.log('M3E_E1RM_SHORT_HOLD',JSON.stringify({actual:true,protectedSets:3,omittedAccessorySets:3,verifiedLoad:200,ordinaryControl:205,
+        restoredAccessory:true,hardMissRefused:true,coldReplay:true,immutable:true}));
 });

@@ -40,7 +40,13 @@ export function reviewEstimatedStrength(request,receipt,positions,inventory){
     const next=availableIncrease(inventory.loads,baseline,observed,p.reps[0],p.rir).load;
     const completeAtEffort=observed.every(r=>r.reps>=p.reps[0]&&r.rir>=p.rir);
     const hardMisses=observed.filter(r=>r.reps<p.reps[0]&&r.rir<=p.rir);
-    if(completeAtEffort&&next!==null&&next<=desired&&next*100<=baseline*110){
+    if(receipt.timeLimitedSession===true){
+        // Complete protected strength sets are real work, but the altered
+        // session is not comparable overload evidence. Keep a verified
+        // realizable baseline only when the weakest set supports it.
+        if(desired<baseline)return refuse('TIME_LIMITED_STRENGTH_CAPACITY_REVIEW_REQUIRED',receipt.receiptId);
+        reason='E1RM_TIME_LIMITED_HOLD';
+    }else if(completeAtEffort&&next!==null&&next<=desired&&next*100<=baseline*110){
         selected=next;reason='E1RM_EARNED_AVAILABLE_INCREMENT';
     }else if(hardMisses.length>=Math.ceil(p.sets/2)&&desired<baseline){
         const step=availableDecrease(inventory.loads,baseline),lower=step.load;

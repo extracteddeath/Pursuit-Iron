@@ -1169,6 +1169,7 @@ function PrescriptionExplanation({exercise,review,rows=[],className}){
             'The set or rep prescription changed. Follow the reviewed weights and new targets.',
         POSITIONAL_DOUBLE_PROGRESSION:'Review progression for each working set.',
         HOLD_VERIFIED_LOAD:'Keep the verified weight.',
+        E1RM_TIME_LIMITED_HOLD:'Keep the verified working weight after a shortened workout. No new estimated-strength increase was earned.',
         TOP_BACKOFF_TIME_LIMITED_HOLD:'Keep the verified top set and back-off weights after a shortened workout. No new intensity increase was earned.',
         HOLD_REVIEWED_REP_BRIDGE:'Repeat the reviewed flexible rep target. The previous effort or set results did not support moving back into the nominal range yet.',
         HOLD_AFTER_TIME_LIMITED_EXPOSURE:'Keep the verified load and reviewed targets after a shortened workout. No increment has been earned.',

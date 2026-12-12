@@ -7783,7 +7783,20 @@ export async function runBrowserAutoCoachPilot(){
                         const omitted=[...host.querySelectorAll('[data-preview-row]')].filter(r=>r.textContent.includes('Omitted for time')).length;
                         shortOutcomes.push({minutes,omitted});
                         check(review.textContent.includes(omitted+' working sets omitted')&&same(before,await store.read()),'duration review is read-only');
+                        const preparation=host.querySelector('[data-scheduled-preparation]');
+                        const confirmation=host.querySelector('[data-scheduled-start-review]');
+                        check(preparation?.hidden&&preparation.contains(duration)&&!host.querySelector('[data-today-start-review]')&&
+                            !!host.querySelector('[data-scheduled-focused-review]')&&!!confirmation.querySelector('[data-scheduled-review-overview]'),
+                            'focused scheduled review retains hidden mounted preparation without competing Today action');
+                        if(minutes!==30){
+                            const values=[...new FormData(preparation.querySelector('form')).entries()];
+                            (await wait(()=>button('Cancel workout review'),'return to preparation')).click();
+                            await wait(()=>!preparation.hidden&&!host.querySelector('[data-scheduled-start-review]'),'review revoked and original preparation restored');
+                            check(preparation.contains(duration)&&same(values,[...new FormData(preparation.querySelector('form')).entries()])&&same(before,await store.read()),
+                                'cancel retains exact equipment/load/duration form values without writing');
+                        }
                     }
+                    console.log('M3E_FOCUSED_SCHEDULED_REVIEW',JSON.stringify({actual:true,durations:[20,45,30],hiddenPreparation:true,sameForm:true,retainedValues:true,competingTodayActionAbsent:true,cancelReturns:true,immutable:true}));
                     check(shortOutcomes[0].omitted>shortOutcomes[2].omitted&&shortOutcomes[2].omitted>0&&shortOutcomes[1].omitted===0,
                         '20/30/45 options have appropriate distinct workload');
                 }else{

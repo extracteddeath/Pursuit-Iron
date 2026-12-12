@@ -161,7 +161,9 @@ export function personalMethodSwitchBounds(week,session,row,catalog,{allowReview
     let eligibilitySession=session;
     const groups=(session?.executionGroups??[]).filter(g=>g.optionIds?.includes(row.slotId));
     if(groups.length){
-        if(groups.length!==1||week?.reviewedPairEdit!==true)return null;
+        // Recipe-authored groups and explicit overrides must pass the same
+        // exact policy and independent compilation below.
+        if(groups.length!==1)return null;
         const group=groups[0];
         if(!['ordered_sequence','superset'].includes(group.kind)||
             (group.kind==='ordered_sequence'?group.schedule!==null:!group.schedule)||group.dayId!==session.dayId||

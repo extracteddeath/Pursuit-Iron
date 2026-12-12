@@ -35,3 +35,12 @@ const progressLines=readFileSync(process.argv[2],'utf8').split(/\r?\n/).filter(l
 assert.equal(progressLines.length,1,progressMarker+' must be emitted exactly once');
 assert.deepEqual(JSON.parse(progressLines[0].slice(progressPrefix.length)),progressExpected,progressMarker+' exact evidence mismatch');
 console.log(progressMarker+'_CONTRACT',JSON.stringify({fields:Object.keys(progressExpected).length,workouts:progressExpected.workouts,exact:true}));
+
+const activeMarker='M3E_ACTIVE_AMPLIFIER_AUTHORITY';
+const activeExpected={actual:true,sources:3,forgedColdRefused:true,missingHeldRefused:true,
+    explicitStopAllowed:true,actualCompletionAllowed:true,noInventedActuals:true,immutablePredecessors:true,invalidProgressWithheld:true};
+const activePrefix='# '+activeMarker+' ';
+const activeLines=readFileSync(process.argv[2],'utf8').split(/\r?\n/).filter(line=>line.startsWith(activePrefix));
+assert.equal(activeLines.length,1,activeMarker+' must be emitted exactly once');
+assert.deepEqual(JSON.parse(activeLines[0].slice(activePrefix.length)),activeExpected,activeMarker+' exact evidence mismatch');
+console.log(activeMarker+'_CONTRACT',JSON.stringify({fields:Object.keys(activeExpected).length,sources:activeExpected.sources,exact:true}));

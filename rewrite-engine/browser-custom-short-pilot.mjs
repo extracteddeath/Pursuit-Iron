@@ -145,6 +145,7 @@ export async function runBrowserCustomShortPilot({readinessMode=false}={}){
                 const review=await wait(()=>host.querySelector('[data-short-session-review]'),'mounted short review');
                 check(review.textContent.includes(name)&&review.textContent.includes('2 / 6 sets')&&review.textContent.includes('4 working sets omitted'),'exact named review '+review.textContent);
                 check([...host.querySelectorAll('[data-preview-row]')].filter(r=>r.textContent.includes('Omitted for time')).length===4,'four preview omissions');
+                check([...host.querySelectorAll('summary')].some(el=>el.textContent.includes(name+' · Why these targets?')),'exact personal prescription explanation name');
                 await capture('custom-short-review',review);
             }else check(!host.querySelector('[data-short-session-review]'),'full session default');
             check(same(before,await store.read()),'preview read only');

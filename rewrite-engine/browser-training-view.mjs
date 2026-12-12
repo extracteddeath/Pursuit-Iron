@@ -4780,6 +4780,39 @@ function PeakStartConsent({preview,plan,busy,onStart}){
         h('label',null,h(UiField,{type:'checkbox',checked:accepted,disabled:busy,'data-peak-start-acknowledgement':true,onChange:e=>setAccepted(e.target.checked)}),'I understand the timing conflict and choose to perform the reviewed workout.'),
         action('Start reviewed workout',()=>onStart({peakEventAccepted:true,peakEventReview:review}),busy||!accepted,'primary'));
 }
+function ReadinessStartConsent({preview,plan,busy,onStart}){
+    const review=preview.issuance.readiness;
+    const required=preview.request.readiness?.accepted===true;
+    const [accepted,setAccepted]=useState(false);
+    const slotName=id=>planExerciseName(plan,preview.issuance.exercises.find(e=>e.identity.slotId===id)?.identity.exerciseId??id);
+    const finish=consent=>onStart({...consent,...(required?{readinessAccepted:accepted,readinessReview:preview.request.readiness.review}:{})});
+    const disabled=busy||(required&&!accepted);
+    const signalText=s=>{
+        switch(s.kind){
+            case 'recent_discomfort':return 'Recent discomfort in overlapping work: '+s.affectedSlotIds.map(slotName).join(', ')+'.';
+            case 'recent_overlapping_hard_work':return s.hardSets+' recent hard sets overlap '+slotName(s.slotId)+'.';
+            case 'combined_stress_budget':return label(s.dimension)+' combined workload exceeds its configured review threshold.';
+            case 'combined_muscle_workload':return label(s.muscle)+' combined '+s.creditKind+' sets exceed the configured review threshold.';
+            case 'unreplayed_recent_history':return s.count+' recent training receipts could not be matched to replayed workouts.';
+            default:return 'A training evidence review is needed.';
+        }
+    };
+    return h('div',{'data-session-readiness-review':true},
+        h('h3',null,'Recent training and readiness'),
+        h('p',{className:'wpb-rewrite-support'},'Based on recorded training and configured workload thresholds, not a physiological recovery score. No loads or sets are changed by this review.'),
+        preview.issuance.shortSession&&h('p',null,'Planned workload below describes the full prescribed session, before time-limit omissions.'),
+        !review.historyComplete&&h('p',{role:'status'},'Some recent training could not be verified. The available evidence may be incomplete.'),
+        h('p',{'data-readiness-workout-count':review.reviewedWorkoutIds.length},review.reviewedWorkoutIds.length+' verified recent workouts reviewed.'),
+        (review.muscleWorkload??[]).map(m=>h('p',{key:m.id,'data-readiness-muscle':m.id},
+            label(m.muscle)+' · '+m.kind+' sets: '+m.recentMilliSets/1000+' recent + '+m.plannedMilliSets/1000+' planned = '+m.combinedMilliSets/1000+' combined; review threshold '+m.maximumMilliSets/1000+'.')),
+        h('details',null,h('summary',null,'Workload estimates and review thresholds'),
+            review.stress.map(m=>h('p',{key:m.dimension},label(m.dimension)+' · '+m.hours+' hours: '+m.recentPoints+' recent + '+m.plannedPoints+' planned = '+m.combinedPoints+' points; threshold '+m.maximumPoints+'.'))),
+        review.signals.length?h('ul',null,review.signals.map((s,i)=>h('li',{key:i,'data-readiness-signal':s.kind},signalText(s)))):h('p',null,'No specific readiness signal in the reviewed evidence.'),
+        required&&h('label',null,h(UiField,{type:'checkbox',checked:accepted,disabled:busy,'data-readiness-start-acknowledgement':true,onChange:e=>setAccepted(e.target.checked)}),'I reviewed the recent training evidence and choose to perform the prescribed workout.'),
+        preview.waveRestorationReviews?.length?h(WaveRestorationConsent,{preview,plan,busy:disabled,onStart:finish}):
+            preview.request.peakEvent?h(PeakStartConsent,{preview,plan,busy:disabled,onStart:finish}):
+            action('Start reviewed workout',()=>finish({}),disabled,'primary'));
+}
 function ScheduleSettings({view,busy,onReview}){
     const calendar=view.calendar,plan=view.plan;
     const dayIds=[...new Set(plan.calendar.entries.filter(e=>e.status==='planned').map(e=>e.dayId))];
@@ -7011,7 +7044,9 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                     (preview.issuance.exercises.find(e=>e.identity.slotId===row.identity.slotId)?.customCatalog?.entry.name??exerciseName(row.identity.exerciseId))+' · '+(bodyweight?'Bodyweight (0 added '+row.target.unit+') · '+row.target.reps+' reps · '+(row.target.rir===null?'RIR not set':row.target.rir+' RIR'):
                         (mode==='external_load'?row.target.load+' '+row.target.unit+' nominal resistance · '+row.target.reps+' reps · '+(row.target.rir===null?'RIR not set':row.target.rir+' RIR'):target(row.target)))+(row.omissionReason==='TIME_LIMIT'?' · Omitted for time':''));
             }),
-            preview.waveRestorationReviews?.length?h(WaveRestorationConsent,{key:preview.request.workoutId,preview,plan:v.plan,busy,onStart:consent=>run(()=>session.acceptStart(consent),result=>{
+            preview.issuance.readiness?h(ReadinessStartConsent,{key:preview.request.workoutId,preview,plan:v.plan,busy,onStart:consent=>run(()=>session.acceptStart(consent),result=>{
+                setPreview(null);setEquipment(null);setArchivedReview(null);setArchivedLoads({});if(result.status==='training_ready'){setWorkoutCompletion(null);setPage('Workout');}
+            })}):preview.waveRestorationReviews?.length?h(WaveRestorationConsent,{key:preview.request.workoutId,preview,plan:v.plan,busy,onStart:consent=>run(()=>session.acceptStart(consent),result=>{
                 setPreview(null);setEquipment(null);setArchivedReview(null);setArchivedLoads({});if(result.status==='training_ready'){setWorkoutCompletion(null);setPage('Workout');}
             })}):preview.request.peakEvent?h(PeakStartConsent,{key:preview.request.workoutId,preview,plan:v.plan,busy,onStart:consent=>run(()=>session.acceptStart(consent),result=>{
                 setPreview(null);setEquipment(null);setArchivedReview(null);setArchivedLoads({});if(result.status==='training_ready'){setWorkoutCompletion(null);setPage('Workout');}

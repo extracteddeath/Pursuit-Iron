@@ -102,10 +102,12 @@ async function auditMountedDestinationGeometry(page,destination){
                     historyTab:!!main.querySelector('[data-rewrite-destination="History"][role="tab"]'),
                     emptyAction:main.querySelector('[data-progress-empty-action]')?.textContent??null
                 }:null;
+                const settingsShortcut=main.querySelector('[data-profile-settings-shortcut]'),shortcutRect=settingsShortcut?.getBoundingClientRect();
+                const profileSettings=shortcutRect?{label:settingsShortcut.getAttribute('aria-label'),width:shortcutRect.width,height:shortcutRect.height,inside:shortcutRect.left>=bounds.left-1&&shortcutRect.right<=bounds.right+1,aboveFold:shortcutRect.top>=bounds.top-1&&shortcutRect.bottom<=bounds.bottom+1}:null;
                 const selected=[...nav.querySelectorAll('[aria-current="page"]')].map(b=>b.dataset.tab);
                 return {width:innerWidth,heading:title.textContent,headingInside:t.left>=bounds.left-1&&t.right<=bounds.right+1,
                     headingUnclipped:title.scrollWidth<=title.clientWidth+1&&title.scrollHeight<=title.clientHeight+1,
-                    overflow:main.scrollWidth>main.clientWidth+1,selected,tools,progressNav,homeStart,exerciseDiscovery,
+                    overflow:main.scrollWidth>main.clientWidth+1,selected,tools,progressNav,homeStart,exerciseDiscovery,profileSettings,
                     homeOutline:outline?{height:outlineRect.height,inside:outlineRect.left>=bounds.left-1&&outlineRect.right<=bounds.right+1,
                         expanded:outline.getAttribute('aria-expanded')==='true',count:outline.querySelector('span')?.textContent,
                         rows:main.querySelectorAll('[data-today-outline-content] li').length}:null,
@@ -121,6 +123,7 @@ async function auditMountedDestinationGeometry(page,destination){
                 assert.ok(row.exerciseDiscovery?.searchFirst&&row.exerciseDiscovery.shared&&row.exerciseDiscovery.height>=47.9&&row.exerciseDiscovery.contained&&row.exerciseDiscovery.collapsed&&row.exerciseDiscovery.unique,JSON.stringify(row));
             }
             if(destination==='Settings')assert.deepEqual(row.settingsSearch,{label:'Find a setting',shared:true});
+            if(destination==='Profile')assert.ok(row.profileSettings?.label==='Settings'&&row.profileSettings.width>=47.9&&row.profileSettings.height>=47.9&&row.profileSettings.inside&&row.profileSettings.aboveFold,JSON.stringify(row));
             if(destination==='Home')assert.ok(row.homeOutline?.height>=47.9&&row.homeOutline.inside&&row.homeOutline.expanded&&
                 row.homeOutline.count===row.homeOutline.rows+' exercises',JSON.stringify(row));
             if(destination==='Home')assert.ok(row.homeStart?.label==='Start workout'&&row.homeStart.count===1&&!row.homeStart.duplicate&&
@@ -1406,6 +1409,12 @@ try{
                         assert.deepEqual(settings.headings,['Training','App']);
                         assert.deepEqual(settings.groups.map(g=>g.map(r=>r.title)),[['Gyms & equipment','Training preferences','During a workout','Injuries'],['Training reminders','Appearance','Training engine','Data & backup','About Pursuit Iron','All settings']]);
                         assert.deepEqual(settings.groups.flat().filter(r=>r.disabled).map(r=>r.title),[]);
+                        await page.click('[data-profile-settings-shortcut]:not(:disabled)');
+                        await page.waitForSelector('[data-rewrite-page="Settings"] [data-rewrite-settings-directory]');
+                        await page.click('[data-rewrite-page="Settings"] .wpb-root-back');
+                        await page.waitForSelector('[data-rewrite-page="Profile"] [data-profile-settings-shortcut]');
+                        assert.deepEqual(await snapshot(),saved,'profile settings shortcut and return are presentation only');
+                        console.log('M3E_PROFILE_SETTINGS_SHORTCUT',JSON.stringify({direct:true,back:true,immutable:true}));
                         await navigate(page,'Gyms');await page.waitForSelector('[data-gym-dashboard]');
                         await navigate(page,'Recovery');await page.waitForSelector('[data-injury-dashboard]');
                         await navigate(page,'Data');

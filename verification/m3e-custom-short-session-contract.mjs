@@ -143,3 +143,13 @@ const continuousRestLines=readFileSync(process.argv[2],'utf8').split(/\r?\n/).fi
 assert.equal(continuousRestLines.length,1,continuousRestMarker+' must occur exactly once');
 assert.deepEqual(JSON.parse(continuousRestLines[0].slice(continuousRestPrefix.length)),continuousRestExpected);
 console.log(continuousRestMarker+'_CONTRACT',JSON.stringify({fields:Object.keys(continuousRestExpected).length,exact:true}));
+
+const sequentialMethodMarker='M3E_PERSONAL_SEQUENTIAL_METHOD_COMPOSITION';
+const sequentialMethodPrefix='# '+sequentialMethodMarker+' ';
+const sequentialMethodLines=readFileSync(process.argv[2],'utf8').split(/\r?\n/).filter(l=>l.startsWith(sequentialMethodPrefix));
+const sequentialMethodExpected=[true,false].map(pairFirst=>({pairFirst,workouts:2,sets:10,receipts:4,
+    exactUnequalSets:true,exactDose:true,exactTiming:true,exactOrder:true,otherMemberUnchanged:true,priorReferences:2,
+    heldLoad:25,supersetRefused:true,optimize:true,refresh:true,coldReplay:true,immutable:true}));
+assert.equal(sequentialMethodLines.length,2,sequentialMethodMarker+' must occur exactly twice');
+assert.deepEqual(sequentialMethodLines.map(l=>JSON.parse(l.slice(sequentialMethodPrefix.length))),sequentialMethodExpected);
+console.log(sequentialMethodMarker+'_CONTRACT',JSON.stringify({directions:2,fieldsPerDirection:16,exact:true}));

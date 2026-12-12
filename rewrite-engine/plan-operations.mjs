@@ -764,6 +764,65 @@ function retainExactPersonalRest(old,candidate,catalog){
 // generated reference row. Replaying the original policy must reproduce every
 // byte of the saved authored row; this is not permission to carry arbitrary
 // manual rows or to expand a non-suffix reconstruction into future weeks.
+// Reconstruct only the reviewed finite, ordinary sequential group around
+// a personal method-owned row, before replaying that row's prescription.
+// This is an exact fixed-roster audit, not a constructive suffix expansion.
+// Other groups must already match the independent construction.
+function retainExactPersonalMethodSequence(old,candidate,catalog){
+    if(old.reviewedPairEdit!==true||!old.sessions.some(s=>s.exercises.some(e=>
+        e.exerciseId.startsWith('custom:')&&e.reviewedPrescription?.method!==undefined)))return candidate;
+    const sourceAudit=auditFixedSwapWeek(old,catalog);
+    if(!sourceAudit||sourceAudit.status!=='pass'||!same(auditSorted(sourceAudit),auditSorted(old.audit)))return null;
+    const next=structuredClone(candidate),policy=next.constructionLimits?.swapPolicy,
+        sourcePolicy=old.constructionLimits?.swapPolicy;
+    if(!policy||!sourcePolicy||policy.allowSupersets!==sourcePolicy.allowSupersets)return null;
+    const spec=g=>({id:g.id,kind:g.kind,optionIds:[...g.optionIds],
+        ...(g.kind==='superset'?{transitionSeconds:g.schedule?.transitionSeconds}:{})});
+    const groups=old.sessions.flatMap(s=>s.executionGroups??[]);
+    const expected=groups.map(spec),sortPairs=ps=>[...ps].sort((a,b)=>order(a.id,b.id));
+    if(!same(sortPairs(expected),sortPairs(sourcePolicy.pairs??[])))return null;
+    const originalGroups=next.sessions.flatMap(s=>s.executionGroups??[]);
+    if(!same(sortPairs(originalGroups.map(spec)),sortPairs(policy.pairs??[])))return null;
+    if(originalGroups.some(g=>!groups.some(x=>same(x,g))))return null;
+    const defs=new Map(catalog.map(e=>[e.id,e]));
+    for(const day of old.sessions){
+        const target=next.sessions.find(s=>s.dayId===day.dayId);
+        if(!target)return null;
+        for(const g of day.executionGroups??[]){
+            if((target.executionGroups??[]).some(x=>same(x,g)))continue;
+            const members=g.optionIds.map(id=>day.exercises.find(e=>e.slotId===id));
+            const rebuilt=g.optionIds.map(id=>target.exercises.find(e=>e.slotId===id));
+            if(g.kind!=='ordered_sequence'||g.schedule!==null||members.length!==2||
+                members.some((e,i)=>!e||!rebuilt[i]||e.exerciseId!==rebuilt[i].exerciseId||
+                    e.sets!==rebuilt[i].sets||e.activeSeconds!==rebuilt[i].activeSeconds||
+                    e.setupSeconds!==rebuilt[i].setupSeconds||e.prescription.restSeconds!==rebuilt[i].prescription.restSeconds||
+                    e.prescription.role!=='hypertrophy_isolation'||e.prescription.advancedTechnique||
+                    e.prescription.percentageProtocol||e.prescription.legacyAdvancedProgression||
+                    e.prescription.legacyPercentageReference||e.prescription.strengthScheme||e.prescription.straightCurve||
+                    e.prescription.restAdjustment||e.prescription.owner==='manual'||e.sets<2)||
+                !members.some(e=>e.exerciseId.startsWith('custom:')&&e.reviewedPrescription?.method!==undefined)||
+                (target.executionGroups??[]).some(x=>x.optionIds.some(id=>g.optionIds.includes(id))))return null;
+            const visits=rebuilt.map(e=>({id:e.slotId,dayId:target.dayId,exerciseId:e.exerciseId,role:e.prescription.role,
+                requiredSets:e.sets,maximumSets:e.sets,activeSeconds:e.activeSeconds,
+                restSeconds:e.prescription.restSeconds,barbell:defs.get(e.exerciseId)?.flags?.barbell}));
+            const compiled=normalizePairs([spec(g)],visits);
+            if(compiled.status!=='pairs_ready'||!same(compiled.pairs[0],g)||
+                validateCatalogPairs({pairs:[spec(g)],allowSupersets:policy.allowSupersets},visits,defs).status!=='pairs_ready')return null;
+            const [a,b]=rebuilt;
+            target.exercises=target.exercises.filter(e=>e.slotId!==b.slotId);
+            target.exercises.splice(target.exercises.findIndex(e=>e.slotId===a.slotId)+1,0,b);
+            target.executionGroups=[...(target.executionGroups??[]),compiled.pairs[0]];
+        }
+        if(!same(day.exercises.map(e=>e.slotId),target.exercises.map(e=>e.slotId))||
+            !same(sortPairs(day.executionGroups??[]),sortPairs(target.executionGroups??[])))return null;
+        if(day.executionGroups?.length)target.executionGroups=structuredClone(day.executionGroups);
+    }
+    policy.pairs=structuredClone(sourcePolicy.pairs??[]);
+    next.reviewedPairEdit=true;
+    const audit=auditFixedSwapWeek(next,catalog);
+    if(!audit||audit.status!=='pass'||!same(auditSorted(audit),auditSorted(candidate.audit)))return null;
+    next.audit=audit;return next;
+}
 function retainExactPersonalPrescription(old,candidate,catalog){
     const sourceAudit=auditFixedSwapWeek(old,catalog);
     if(!sourceAudit||sourceAudit.status!=='pass'||!same(auditSorted(sourceAudit),auditSorted(old.audit)))return candidate;
@@ -3151,8 +3210,11 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
                     workingSets:w.audit.workingSets,savedSeconds:originalWeek.audit.days.reduce((n,d)=>n+d.seconds,0)-w.audit.days.reduce((n,d)=>n+d.seconds,0)});
             }
             const old=source?.weeks[i];
-            if(personalPrescriptionRetention&&old)
-                w=retainExactPersonalPrescription(old,w,constructionInput.catalog);
+            if(personalPrescriptionRetention&&old){
+                const paired=retainExactPersonalMethodSequence(old,w,constructionInput.catalog);
+                if(!paired)return fail('EXACT_PERSONAL_METHOD_SEQUENCE_RETENTION_REQUIRED',{weekId:old.id});
+                w=retainExactPersonalPrescription(old,paired,constructionInput.catalog);
+            }
             if(personalRestRetention&&old.sessions.some(d=>d.exercises.some(e=>e.prescription?.restAdjustment))){
                 const retained=retainExactPersonalRest(old,w,constructionInput.catalog);
                 if(!retained)return fail('EXACT_PERSONAL_REST_RETENTION_REQUIRED',{weekId:old.id});

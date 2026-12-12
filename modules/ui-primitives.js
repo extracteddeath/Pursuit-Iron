@@ -59,8 +59,11 @@ export function UiMetric({
 
 // Shared native-form owner: gym and workout controls keep their labels and state,
 // while one component supplies the canonical editable field anatomy.
-export const UiSummary = forwardRef(function UiSummary({ ...props }, ref) {
-    return _jsx('summary', { ...props, ref });
+export const UiSummary = forwardRef(function UiSummary({ variant, className, ...props }, ref) {
+    // Opt-in disclosure anatomy for ordinary destination content. Existing
+    // compact workout and feature-specific summaries keep their native layout.
+    const classes = [className, variant === 'disclosure' ? 'wpb-ui-disclosure-summary' : null].filter(Boolean).join(' ');
+    return _jsx('summary', { ...props, ...(classes ? { className: classes } : {}), ref });
 });
 
 // `bare` is Compose BasicTextField: same shared field semantics, no container decoration, for

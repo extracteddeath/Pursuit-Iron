@@ -21,7 +21,7 @@ import {validContinuous,reviewLegacyContinuous,reviewContinuousTransition} from 
 import {planCycle} from './phase-policy.mjs';
 import {planAutomaticCycle} from './automatic-intent.mjs';
 import {authoredTechnique} from './constructive-retention.mjs';
-import {reviewedAccessoryRest,validReviewedRest,reviewedProgramPrescription,personalExerciseOrderEditable} from './prescription-policy.mjs';
+import {reviewedAccessoryRest,validReviewedRest,reviewedProgramPrescription,personalExerciseOrderEditable,personalAuthoredRestEditable} from './prescription-policy.mjs';
 import {executablePredecessor,catalogWeekContract,catalogExerciseEligible} from './catalog-contract.mjs';
 import {auditConstructedWeek} from './construct-week.mjs';
 import {reviewSupersetOpportunities,samePairIntentAfterDoseChange,normalizePairs,validateCatalogPairs} from './pair-policy.mjs';
@@ -782,7 +782,15 @@ function retainExactPersonalPrescription(old,candidate,catalog){
             !same(day.executionGroups??[],targetDay.executionGroups??[]))continue;
         const replay=reviewedProgramPrescription({...next,status:'planned'},targetDay,target,catalog,
             {sets:row.sets,reps:row.prescription.reps,rir:row.prescription.rir,method:row.prescription.progressionMethod});
-        if(!replay||!same(replay,row))continue;
+        const expected=structuredClone(row);
+        // A separately reviewed rest choice is restored by the existing
+        // exact rest owner after the independently replayed prescription.
+        if(expected.prescription.restAdjustment&&!target.prescription.restAdjustment){
+            if(!validReviewedRest(expected.prescription))continue;
+            expected.prescription.restSeconds=expected.prescription.restAdjustment.referenceSeconds;
+            delete expected.prescription.restAdjustment;
+        }
+        if(!replay||!same(replay,expected))continue;
         targetDay.exercises[targetDay.exercises.indexOf(target)]=replay;
         changed=true;
     }
@@ -809,10 +817,10 @@ function retainReviewedExerciseOrder(old,candidate,catalog){
 }
 // Explicit week-local rest ownership. Reuse the established accessory
 // rest provenance and independent exact-roster audit. Never change dose.
-export function programRestEditable(week,session,e){
+export function programRestEditable(week,session,e,catalog){
     const p=e?.prescription,reference=p?.role==='hypertrophy_isolation'?90:p?.role==='hypertrophy_compound'?150:null;
     return week?.status==='planned'&&!!p&&reference!==null&&p.policyVersion==='reference-prescription-v1'&&
-        !manual(e)&&!week.protectedSlotIds?.includes(e.slotId)&&!p.advancedTechnique&&!p.strengthScheme&&!p.straightCurve&&
+        ((!manual(e)&&!week.protectedSlotIds?.includes(e.slotId))||personalAuthoredRestEditable(week,session,e,catalog))&&!p.advancedTechnique&&!p.strengthScheme&&!p.straightCurve&&
         !p.percentageProtocol&&!p.legacyPercentageReference&&!p.legacyAdvancedProgression&&!p.legacyEffortProfile&&
         !session.executionGroups?.some(g=>g.optionIds.includes(e.slotId))&&
         (p.restAdjustment?validReviewedRest(p):p.restSeconds===reference);
@@ -825,7 +833,7 @@ async function reviewProgramRest(workspace,request,source){
         Object.keys(q).sort().join(',')!=='dayId,restSeconds,slotId,weekId'||!key(q.weekId)||!key(q.dayId)||!key(q.slotId)||
         !int(q.restSeconds,90,300)||!Array.isArray(catalog)||!catalog.length)return fail('EXPLICIT_PROGRAM_REST_REQUIRED');
     const old=source.weeks.find(w=>w.id===q.weekId),session=old?.sessions.find(s=>s.dayId===q.dayId),row=session?.exercises.find(e=>e.slotId===q.slotId);
-    if(!session||!programRestEditable(old,session,row))return fail('PROGRAM_REST_SLOT_PROTECTED');
+    if(!session||!programRestEditable(old,session,row,catalog))return fail('PROGRAM_REST_SLOT_PROTECTED');
     if(q.restSeconds===row.prescription.restSeconds)return fail('PROGRAM_REST_UNCHANGED');
     const before=auditFixedSwapWeek(old,catalog);
     if(!before||before.status!=='pass'||!same(auditSorted(before),auditSorted(old.audit)))return fail('PROGRAM_REST_SOURCE_AUDIT_MISMATCH');
@@ -843,7 +851,15 @@ async function reviewProgramRest(workspace,request,source){
     const saved=await restoreSavedConstruction(source,catalog);
     if(source.customCatalogSnapshots&&(saved.status!=='saved_construction_ready'||!validPlannedCustomRows(next)))return fail('EXACT_PERSONAL_REST_RECIPE_REQUIRED');
     if(saved.status==='saved_construction_ready')next.constructionRecipe=await captureConstructionRecipe(next,saved.construction);
-    if(!validateWorkspace({...workspace,plans:workspace.plans.map(p=>p.id===source.id?next:p)}))return fail('INVALID_PROGRAM_REST_WORKSPACE');
+    const candidate={...workspace,plans:workspace.plans.map(p=>p.id===source.id?next:p)};
+    if(!validateWorkspace(candidate))return fail('INVALID_PROGRAM_REST_WORKSPACE');
+    if(row.reviewedPrescription){
+        if(saved.status!=='saved_construction_ready')return fail('EXACT_PERSONAL_REST_RECIPE_REQUIRED');
+        const preflight=await reviewPlanOperation(candidate,{operation:'optimize',expectedWorkspaceRevision:workspace.revision,
+            sourcePlanId:next.id,expectedPlanRevision:next.revision,targetPolicyVersion:next.policyVersion,
+            scopeWeekIds:[week.id],construction:saved.construction,recordConstructionRecipe:true});
+        if(preflight.status!=='operation_unchanged')return fail('PERSONAL_REST_PRESCRIPTION_RECONSTRUCTION_REQUIRED',preflight.reason);
+    }
     return envelopeReview(workspace,request,source,next,[{kind:'program_rest',weekId:week.id,week:week.absoluteWeek,dayId:q.dayId,slotId:q.slotId,
         exerciseId:row.exerciseId,previousSets:before.workingSets,proposedSets:after.workingSets,from:row.prescription.restSeconds,to:q.restSeconds,
         beforeSeconds:before.days.find(d=>d.dayId===q.dayId).seconds,afterSeconds:after.days.find(d=>d.dayId===q.dayId).seconds}],[week.id],
@@ -897,6 +913,14 @@ async function reviewProgramPrescription(workspace,request,source){
     // audit: all existing rows are temporarily reserved so no solver change
     // can compensate for an invalid athlete edit. The temporary locks are
     // never persisted. Reuse the actual phase and predecessor constraints.
+    if(row.prescription.restAdjustment){
+        // A composed same-dose edit must reproduce the exact single week
+        // without widening its scope or replacing the saved rest choice.
+        const composed=await reviewPlanOperation(candidate,{operation:'optimize',expectedWorkspaceRevision:workspace.revision,
+            sourcePlanId:next.id,expectedPlanRevision:next.revision,targetPolicyVersion:next.policyVersion,
+            scopeWeekIds:[week.id],construction:saved.construction,recordConstructionRecipe:true});
+        if(composed.status!=='operation_unchanged')return fail('PROGRAM_PRESCRIPTION_EXACT_RECONSTRUCTION_REQUIRED',composed.reason);
+    }
     const exact=structuredClone(next);
     for(const w of exact.weeks.slice(index))w.protectedSlotIds=[...new Set([...w.protectedSlotIds,...w.sessions.flatMap(s=>s.exercises.map(e=>e.slotId))])].sort(order);
     const preflight=await reviewPlanOperation({...candidate,plans:candidate.plans.map(p=>p.id===exact.id?exact:p)},
@@ -3092,13 +3116,13 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
                     workingSets:w.audit.workingSets,savedSeconds:originalWeek.audit.days.reduce((n,d)=>n+d.seconds,0)-w.audit.days.reduce((n,d)=>n+d.seconds,0)});
             }
             const old=source?.weeks[i];
+            if(personalPrescriptionRetention&&old)
+                w=retainExactPersonalPrescription(old,w,constructionInput.catalog);
             if(personalRestRetention&&old.sessions.some(d=>d.exercises.some(e=>e.prescription?.restAdjustment))){
                 const retained=retainExactPersonalRest(old,w,constructionInput.catalog);
                 if(!retained)return fail('EXACT_PERSONAL_REST_RETENTION_REQUIRED',{weekId:old.id});
                 w=retained;
             }
-            if(personalPrescriptionRetention&&old)
-                w=retainExactPersonalPrescription(old,w,constructionInput.catalog);
             if(old?.reviewedExerciseOrder&&(isEdit||isCopy)){
                 const retained=retainReviewedExerciseOrder(old,w,constructionInput.catalog);
                 if(!retained)return fail('REVIEWED_EXERCISE_ORDER_RETENTION_REQUIRED',{weekId:old.id});

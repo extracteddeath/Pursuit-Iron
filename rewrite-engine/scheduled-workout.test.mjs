@@ -4837,7 +4837,8 @@ test('scheduled reduced ordinary dose holds exact receipt loads before clean ear
             if(n>1)e.prescription.reps=[10,12];
             return v;
         });
-        p.calendar=initializeCalendar(p).calendar;
+        delete p.calendar;
+        const calendar=initializeCalendar(p);assert.equal(calendar.status,'calendar_ready',JSON.stringify(calendar));p.calendar=calendar.calendar;
         const original=structuredClone(w);
         const request=(state,date,id,first=false)=>{
             const q=startReq(state,date,id);

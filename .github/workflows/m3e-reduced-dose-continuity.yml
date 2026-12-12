@@ -8,6 +8,8 @@ on:
       - 'rewrite-engine/legacy-browser-staging-pilot.mjs'
       - 'rewrite-engine/phase-load-continuity.mjs'
       - 'rewrite-engine/scheduled-workout.mjs'
+      - 'rewrite-engine/scheduled-workout.test.mjs'
+      - 'rewrite-engine/phase-load-continuity.test.mjs'
       - '.github/workflows/m3e-reduced-dose-continuity.yml'
   workflow_dispatch:
 permissions:

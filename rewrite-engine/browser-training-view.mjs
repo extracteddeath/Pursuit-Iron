@@ -1034,13 +1034,18 @@ function RewriteCalculator({dashboard,tab,onClose,contextRow=null,initialDraftLo
                 nextAbove:review.nextAbove?.total??null};
         }
     };
-    const context=h('div',{className:'wpb-calculator-fields'},
-        h('label',null,'Saved gym',h(UiField,{as:'select','aria-label':'Calculator gym',value:gymId,disabled:!!contextRow,onChange:e=>setGymId(e.target.value)},
-            !gyms.length&&h('option',{value:''},'No saved gym'),gyms.map(g=>h('option',{key:g.id,value:g.id},g.label)))),
-        h('label',null,'Unit',h(UiField,{as:'select','aria-label':'Calculator unit',value:unit,disabled:!!contextRow,onChange:e=>setUnit(e.target.value)},
-            h('option',{value:'lb'},'lb'),h('option',{value:'kg'},'kg'))));
+    // The selected task owns its context: estimation needs a unit, not a gym.
+    // Keep the exact selected physical gym/bar when returning to plate loading.
+    const contextForTab=activeTab=>h('div',{'data-calculator-task-context':activeTab},
+        h('div',{className:'wpb-calculator-fields'},
+            activeTab==='plates'&&h('label',null,'Saved gym',h(UiField,{as:'select','aria-label':'Calculator gym',value:gymId,disabled:!!contextRow,onChange:e=>setGymId(e.target.value)},
+                !gyms.length&&h('option',{value:''},'No saved gym'),gyms.map(g=>h('option',{key:g.id,value:g.id},g.label)))),
+            h('label',null,'Unit',h(UiField,{as:'select','aria-label':'Calculator unit',value:unit,disabled:!!contextRow,onChange:e=>setUnit(e.target.value)},
+                h('option',{value:'lb'},'lb'),h('option',{value:'kg'},'kg')))),
+        activeTab==='plates'&&contextRow&&h('p',{className:'wpb-rewrite-support'},'Issued target for '+exerciseName(contextRow.identity.exerciseId)+' · '+contextRow.target.load+' '+contextRow.target.unit+'. Only the verified workout physical bar may be used.'),
+        activeTab==='orm'&&h('p',{className:'wpb-rewrite-support'},'Estimate strength from a completed set. No gym inventory is needed until you check a plate load.'));
     const selectNumericInput=e=>{if(!e.currentTarget.disabled&&!e.currentTarget.readOnly)e.currentTarget.select();};
-    return h(PlateCalcSheet,{unit,tools,context:contextRow?h('div',null,context,h('p',{className:'wpb-rewrite-support'},'Issued target for '+exerciseName(contextRow.identity.exerciseId)+' · '+contextRow.target.load+' '+contextRow.target.unit+'. Only the verified workout physical bar may be used.')):context,initialTab:tab,initialBar:variant?.stockId,initialWeight:initialDraftLoad??contextRow?.target.load,onClose,selectNumericInput});
+    return h(PlateCalcSheet,{unit,tools,contextForTab,initialTab:tab,initialBar:variant?.stockId,initialWeight:initialDraftLoad??contextRow?.target.load,onClose,selectNumericInput});
 }
 
 // Unpairing a planned workout uses the same revision-bound review as

@@ -5047,3 +5047,52 @@ test('scheduled reduced bodyweight ladder holds zero added load then earns a rep
     console.log('M3E_BODYWEIGHT_REDUCED_DOSE_LADDER',JSON.stringify({actual:true,workouts:3,sets:8,receipts:3,zeroAddedLoad:true,
         heldReps:10,earnedReps:13,exactReferences:2,adverseRefused:true,harderRefused:true,mixedStockRefused:true,coldReplay:true,immutable:true}));
 });
+
+
+test('shortened bodyweight ladder retains actual positions only at a smaller saved dose',()=>{
+    const {w,catalog}=busyPlan(),p=w.plans[0],slot='upper:crunch';p.preferences.includeWarmups=false;p.preferences.allowBodyweight=true;
+    for(const [i,wk] of p.weeks.entries()){
+        wk.sessions=wk.sessions.slice(0,1);
+        const e=wk.sessions[0].exercises[2];e.slotId=slot;e.exerciseId='bodyweight_crunch';e.sets=i===0?4:2;
+        e.prescription.loadingMode='bodyweight';e.prescription.progressionMethod='ladder';
+        if(i===1)e.prescription.reps=[10,15];
+    }
+    catalog[2]={id:'bodyweight_crunch',muscles:{core:{credit:1}}};
+    delete p.calendar;const calendar=initializeCalendar(p);assert.equal(calendar.status,'calendar_ready');p.calendar=calendar.calendar;
+    const request=(state,date,id)=>{const q=startReq(state,date,id),b=q.equipment.find(x=>x.slotId===slot);
+        b.inventory={kind:'exact',unit:'lb',loads:[0]};b.calibrationLoad=0;return q;};
+    const short=request(w,'2026-12-01','short-bw-source'),preview=reviewShortSession({session:p.weeks[0].sessions[0],catalog,focus:p.preferences.focus,maximumMinutes:30});
+    assert.deepEqual(preview.selections.map(x=>x.selectedSets),[3,4,2]);
+    short.shortSession={catalog,maximumMinutes:30,accepted:true,review:preview};
+    const first=startScheduledWorkout(w,short);assert.equal(first.status,'training_ready',JSON.stringify(first));
+    let state=first.workspace;
+    for(const row of state.activeWorkout.rows.filter(r=>r.status==='pending')){
+        const logged=applyScheduledWorkoutEvent(state,event(state,'complete',{rowId:row.id,
+            actual:{load:row.issuedTarget.load,reps:12,rir:2,unit:'lb'}}));
+        assert.equal(logged.status,'training_ready',JSON.stringify(logged));state=logged.workspace;
+    }
+    const finished=applyScheduledWorkoutEvent(state,event(state,'finish'));assert.equal(finished.status,'training_ready',JSON.stringify(finished));
+    state=finished.workspace;const receipt=state.coachingReceipts.find(r=>r.identity.slotId===slot),before=structuredClone(state);
+    assert.equal(receipt.shortened,true);
+    assert.deepEqual(receipt.sets.filter(s=>s.status==='performed').map(s=>[s.position,s.load]),[[1,0],[2,0]]);
+    assert.deepEqual(receipt.sets.filter(s=>s.status==='skipped').map(s=>[s.position,s.issuedLoad,s.omissionReason]),[[3,0,'TIME_LIMIT'],[4,0,'TIME_LIMIT']]);
+    const next=request(state,'2026-12-08','short-bw-held'),held=startScheduledWorkout(state,next);
+    assert.equal(held.status,'training_ready',JSON.stringify(held));
+    const review=held.reviews.find(r=>r.slotId===slot);
+    assert.equal(review.reason,'SHORT_EXPOSURE_CHANGED_CONTEXT_HOLD');assert.equal(review.referenceId,receipt.receiptId);
+    assert.deepEqual(review.shortOmissionReference,{receiptId:receipt.receiptId,observedPositions:[1,2],omittedPositions:[3,4]});
+    assert.deepEqual(held.workspace.activeWorkout.rows.filter(r=>r.identity.slotId===slot).map(r=>[r.issuedTarget.load,r.issuedTarget.reps]),[[0,10],[0,10]]);
+    assert.deepEqual(restoreWorkout(held.workspace.activeWorkout).state,held.workspace.activeWorkout);
+    const tooMany=structuredClone(state);tooMany.plans[0].weeks[1].sessions[0].exercises[2].sets=3;
+    assert.equal(startScheduledWorkout(tooMany,request(tooMany,'2026-12-08','short-bw-extra')).detail.reviewed.reason,'SHORT_EXPOSURE_CHANGED_CAPACITY_REVIEW_REQUIRED');
+    const harder=structuredClone(state);harder.plans[0].weeks[1].sessions[0].exercises[2].prescription.reps=[20,25];
+    assert.equal(startScheduledWorkout(harder,request(harder,'2026-12-08','short-bw-hard')).detail.reviewed.reason,'SHORT_EXPOSURE_CHANGED_CAPACITY_REVIEW_REQUIRED');
+    const missing=structuredClone(state);missing.finishedWorkouts=[];
+    assert.notEqual(startScheduledWorkout(missing,request(missing,'2026-12-08','short-bw-missing')).status,'training_ready');
+    assert.deepEqual(state,before);
+    const done=complete(held.workspace).result.workspace;
+    assert.equal(done.finishedWorkouts.length,2);assert.deepEqual(done.coachingReceipts.slice(0,3),before.coachingReceipts);
+    assert.deepEqual(restoreWorkout(done.finishedWorkouts[1]).state,done.finishedWorkouts[1]);
+    console.log('M3E_SHORT_BODYWEIGHT_REDUCED_DOSE',JSON.stringify({actual:true,sourcePerformed:2,sourceOmitted:2,nextSets:2,
+        zeroAddedLoad:true,nextReps:10,exactReference:true,extraPositionRefused:true,harderRefused:true,missingSnapshotRefused:true,coldReplay:true,immutable:true}));
+});

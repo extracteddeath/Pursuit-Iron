@@ -77,6 +77,24 @@ export function reviewPhaseLoadContinuity(request,matching,inventory){
             source.mixedEquipment||source.interruptionReturn||source.manualEffort)
             return fail('SHORT_EXPOSURE_CHANGED_CONTEXT_REVIEW_REQUIRED');
         const demand=current.reps[0]+current.rir;
+        if(request.loadingMode==='bodyweight'){
+            // A zero-added-load ladder may retain only actual completed
+            // positions. An omitted bodyweight target is intent, not a
+            // measured capacity or authority for additional repetitions.
+            const retained=Array.from({length:current.sets},(_,i)=>observed.find(s=>s.position===i+1));
+            if(current.method!=='ladder'||inventory.loads.length!==1||inventory.loads[0]!==0||
+                current.sets<2||retained.some(s=>!s)||source.clockInterruptedExposure||source.legacyPercentage||
+                observed.some(s=>loadHundredths(s.load)!==0||nonComparable(s)||s.recordIneligible||s.rir===null||
+                    s.reps+s.rir>30||s.reps<prior.reps[0]||s.rir<prior.rir||s.reps+s.rir<demand)||
+                omitted.some(s=>s.omissionReason!=='TIME_LIMIT'||loadHundredths(s.issuedLoad)!==0||
+                    !int(s.issuedReps,prior.reps[0],prior.reps[1])))
+                return fail('SHORT_EXPOSURE_CHANGED_CAPACITY_REVIEW_REQUIRED');
+            return {status:'progression_review',reason:'SHORT_EXPOSURE_CHANGED_CONTEXT_HOLD',referenceId:source.receiptId,
+                targets:retained.map(s=>({position:s.position,load:0,unit:inventory.unit,reps:current.reps[0],rir:current.rir})),
+                evidence:{previousContext:structuredClone(prior),currentContext:structuredClone(current),
+                    observedPositions:observed.map(s=>s.position),omittedPositions:omitted.map(s=>s.position),
+                    zeroAddedLoadRetainedPositions:true},mayAutoApply:false};
+        }
         if(current.method==='dynamic'){
             // A reduced positional prescription may reuse each retained
             // actual independently. No omitted position can establish

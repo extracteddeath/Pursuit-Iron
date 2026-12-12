@@ -1071,7 +1071,7 @@ function startWorkout(workspace,request,shadow){
         // changed-prescription boundary. Verify clock evidence from the
         // actual workout before retaining those loads; never fall through
         // to the more permissive capacity transfer on an adverse source.
-        if(reviewed.status==='progression_review'&&(reducedDoseCapacityTransfer||
+        if(reviewed.status==='progression_review'&&(reviewed.evidence?.zeroAddedLoadRetainedPositions||reducedDoseCapacityTransfer||
             reviewed.reason==='PRESCRIPTION_CHANGE_HOLD_VERIFIED_LOAD'&&
             reviewed.evidence?.previousContext?.sets>progressionContext.sets)){
             const clock=strengthHistory();

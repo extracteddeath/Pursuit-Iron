@@ -1034,7 +1034,12 @@ function startWorkout(workspace,request,shadow){
                     history:[reference],asOf:request.issuedAt,loadingMode:'external_load',role:p.role});
                 if(lower.status==='progression_review'&&lower.referenceId===reference.receiptId&&
                     lower.targets.every(t=>t.load<actual.find(r=>r.position===t.position)?.load)){
-                    reviewed={...lower,evidence:{...lower.evidence,reviewedNativeHardMissReduction:true}};
+                    reviewed={...lower,evidence:{...lower.evidence,reviewedNativeHardMissReduction:{
+                        receiptId:reference.receiptId,previousSets:old.sets,nextSets:e.sets,
+                        priorMinimumReps:prior.reps[0],priorTargetRir:prior.rir,
+                        positions:lower.targets.map(t=>{const row=actual.find(r=>r.position===t.position);
+                            return {position:t.position,previousLoad:row.load,previousReps:row.reps,previousRir:row.rir,
+                                nextLoad:t.load,unit:t.unit};})}}};
                 }
             }
         }
@@ -1297,6 +1302,8 @@ function startWorkout(workspace,request,shadow){
                 actualSets:[...fixedSource.sets].sort((a,b)=>a.position-b.position).map(s=>({position:s.position,load:s.load,reps:s.reps,rir:s.rir}))}:null;
         reviews.push({slotId:e.slotId,reason:reviewed.reason,referenceId:reviewed.referenceId??null,
             ...(fixedStockReference?{fixedStockReference}:performanceReference?{performanceReference}:{}),
+            ...(reviewed.evidence?.reviewedNativeHardMissReduction&&performanceReference?
+                {nativeHardMissReduction:structuredClone(reviewed.evidence.reviewedNativeHardMissReduction)}:{}),
             // Replay-checked receipt from the same exact physical scope. The
             // progression authority distinguishes actuals from issued omissions.
             ...(reviewed.reason==='HOLD_AFTER_TIME_LIMITED_EXPOSURE'&&reviewed.evidence?.heldBridgePositions?.length?

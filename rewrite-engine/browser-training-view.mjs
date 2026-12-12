@@ -1188,6 +1188,10 @@ function PrescriptionExplanation({exercise,review,rows=[],className}){
         h('summary',null,review?exerciseName+' · Why these targets?':'Why this prescription?'),
         h('p',null,working.length+' issued working sets · '+label(exercise.role??'saved prescription')),
         review&&h('p',{'data-issuance-reason':review.reason},'Load decision: '+(decisionText[review.reason]??label(review.reason))),
+        review?.nativeHardMissReduction&&h('p',{'data-native-hard-miss-reduction':true,className:'wpb-rewrite-support'},
+            'The previous working sets fell below the rep target at the recorded effort. Your reviewed block now calls for '+
+            review.nativeHardMissReduction.nextSets+' instead of '+review.nativeHardMissReduction.previousSets+
+            ' working sets. Use the lower registered weights shown below; no increase was earned.'),
         boundaryReductions.length>0&&h('ul',{'data-boundary-reduced-load':true,className:'wpb-rewrite-support'},
             boundaryReductions.map(d=>h('li',{key:d.position,'data-boundary-reduced-position':d.position},
                 'Set '+d.position+' · '+d.from+' → '+d.to+' '+d.unit))),

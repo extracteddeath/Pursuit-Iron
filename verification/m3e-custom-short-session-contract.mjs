@@ -92,3 +92,12 @@ const restCompositionLines=readFileSync(process.argv[2],'utf8').split(/\r?\n/).f
 assert.equal(restCompositionLines.length,1,restCompositionMarker+' must occur exactly once');
 assert.deepEqual(JSON.parse(restCompositionLines[0].slice(restCompositionPrefix.length)),restCompositionExpected);
 console.log(restCompositionMarker+'_CONTRACT',JSON.stringify({directions:2,fieldsPerDirection:13,exact:true}));
+
+const restGuardsMarker='M3E_PERSONAL_REST_PRESCRIPTION_GUARDS';
+const restGuardsExpected={directions:2,byteEquivalent:true,doseRefused:true,longerActiveRefused:true,methodRefused:true,completedRefused:true,
+    restLimitRefused:true,forgedCatalogRefused:true,resetReview:true,lockRetained:true,immutable:true};
+const restGuardsPrefix='# '+restGuardsMarker+' ';
+const restGuardsLines=readFileSync(process.argv[2],'utf8').split(/\r?\n/).filter(l=>l.startsWith(restGuardsPrefix));
+assert.equal(restGuardsLines.length,1,restGuardsMarker+' must occur exactly once');
+assert.deepEqual(JSON.parse(restGuardsLines[0].slice(restGuardsPrefix.length)),restGuardsExpected);
+console.log(restGuardsMarker+'_CONTRACT',JSON.stringify({fields:Object.keys(restGuardsExpected).length,exact:true}));

@@ -421,7 +421,7 @@ function RewriteTodayHero({view,name,busy,onReview,onResume,onPlan,onCoach,child
 }
 const PRIMARY_PAGE={home:'Home',plan:'Plan',progress:'Progress',library:'Exercises',profile:'Profile'};
 const PRIMARY_TAB={Home:'home',Plan:'plan',Program:'plan',Coach:'plan',Workout:'home',Progress:'progress',History:'progress',Lifts:'progress',Volume:'progress',Body:'progress',Strength:'progress',Exercises:'library',Alternatives:'plan',Profile:'profile',Settings:'profile',Gyms:'profile',Recovery:'profile',Data:'profile',Notes:'home','Workout equipment':'home'};
-const PAGE_TITLE={Home:'Today',Coach:'Continuous coaching',Profile:'You',History:'Progress',Lifts:'Progress',Volume:'Progress',Body:'Progress',Strength:'Progress'};
+const PAGE_TITLE={Home:'Today',Coach:'Coach',Profile:'You',History:'Progress',Lifts:'Progress',Volume:'Progress',Body:'Progress',Strength:'Progress'};
 const PROGRESS_PAGES={Progress:'overview',History:'sessions',Lifts:'progress',Volume:'volume',Body:'body',Strength:'strength'};
 const PROGRESS_DESTINATIONS={overview:'Progress',sessions:'History',progress:'Lifts',volume:'Volume',body:'Body'};
 function DestinationRows({page,onNavigate,busy}){
@@ -4205,6 +4205,14 @@ function ScopedBlockComparison({plan,currentBlockId,blocks,busy,comparison,onCom
         scopeMatches&&h('p',{'data-compared-scope':true,role:'status'},'Reviewed '+ids.length+' selected '+(ids.length===1?'block':'blocks')+'.'),
         scopeMatches&&children);
 }
+// Shared audit row: the exact before/after value is distinct from supporting
+// capacity or range information. This is presentation, never a dose calculation.
+function CoachAuditRow({as='div',title,value,detail,...props}){
+    return h(as,{...props,className:'wpb-rewrite-coach-audit-row'},
+        h('strong',{className:'wpb-rewrite-coach-audit-name'},title),
+        h('span',{className:'wpb-rewrite-coach-audit-value'},value),
+        detail&&h('span',{className:'wpb-rewrite-coach-audit-detail'},detail));
+}
 function CoachWorkspaceOverview({view,comparison,busy,onCompare,onPlan,onProgram,onWorkout}){
     const plan=view.plan,mode=view.mode,next=view.nextSession,active=view.activeWorkout;
     const week=plan.weeks.find(w=>w.id===(active?.issuance?.weekId??next?.weekId))??plan.weeks.at(-1);
@@ -4436,13 +4444,15 @@ function FutureTopologyConsent({review,busy,onApply}){
         h('p',{'data-topology-working-sets':true},c.workingSets.before+' → '+c.workingSets.after+' audited working sets'),
         c.history&&h('p',{'data-topology-rolling-history':true},c.history.archivedWeeks+' archived weeks retained · '+c.history.activeWeeks+' active weeks · '+c.history.totalWeeks+' total weeks. Completed training stays unchanged.'),
         c.capacity?.length>0&&h('details',{open:true,'data-topology-capacity-review':true},h(UiSummary,{variant:'disclosure'},'Reviewed workout capacity'),
-            c.capacity.map(d=>h('p',{key:d.dayId,'data-topology-capacity':d.dayId,'data-seconds':d.seconds,'data-maximum-seconds':d.maximumSeconds,
-                'data-visits':d.visits,'data-max-visits':d.maxVisits,'data-barbell-visits':d.barbellVisits,'data-max-barbell-visits':d.maxBarbellVisits},
-                label(d.intent??d.dayId)+' · Estimated '+Math.ceil(d.seconds/60)+' of '+Math.floor(d.maximumSeconds/60)+' minutes · '+d.visits+' of '+d.maxVisits+' exercises · '+d.barbellVisits+' of '+d.maxBarbellVisits+' barbell exercises'))),
+            c.capacity.map(d=>h(CoachAuditRow,{key:d.dayId,'data-topology-capacity':d.dayId,'data-seconds':d.seconds,'data-maximum-seconds':d.maximumSeconds,
+                'data-visits':d.visits,'data-max-visits':d.maxVisits,'data-barbell-visits':d.barbellVisits,'data-max-barbell-visits':d.maxBarbellVisits,
+                title:label(d.intent??d.dayId),value:'Estimated '+Math.ceil(d.seconds/60)+' of '+Math.floor(d.maximumSeconds/60)+' minutes',
+                detail:d.visits+' of '+d.maxVisits+' exercises · '+d.barbellVisits+' of '+d.maxBarbellVisits+' barbell exercises'}))),
         c.directDose?.length>0&&h('details',{open:true,'data-topology-direct-dose-review':true},h(UiSummary,{variant:'disclosure'},'Direct muscle volume before and after'),
             h('p',null,'A split or priority change can redistribute sets even when total volume stays high. Check each muscle before approving.'),
-            c.directDose.map(d=>h('p',{key:d.id,'data-topology-direct-dose':d.id,'data-before':d.before,'data-after':d.after,'data-min':d.min,'data-max':d.max},
-                label(d.id.slice(7).replaceAll('_',' '))+' · '+d.before/1000+' → '+d.after/1000+' direct sets · Reviewed range: '+d.min/1000+'–'+d.max/1000+' sets'))),
+            c.directDose.map(d=>h(CoachAuditRow,{key:d.id,'data-topology-direct-dose':d.id,'data-before':d.before,'data-after':d.after,'data-min':d.min,'data-max':d.max,
+                title:label(d.id.slice(7).replaceAll('_',' ')),value:d.before/1000+' → '+d.after/1000+' direct sets',
+                detail:'Reviewed range: '+d.min/1000+'–'+d.max/1000+' sets'}))),
         h('p',null,'Review the actual exercise roster, session times, direct and fractional muscle dose above. Completed training is retained.'),
         h('label',null,h(UiField,{type:'checkbox',name:'futureTopologyConsent',checked:accepted,disabled:busy,onChange:e=>setAccepted(e.target.checked)}),'I approve the reviewed future programming and dose changes.'),
         action('Apply reviewed future programming',()=>onApply({futureTopologyConsentFingerprint:t.futureTopologyConsentFingerprint}),busy||!accepted,'primary'));
@@ -6901,10 +6911,10 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                     h('details',{open:true,'data-recovery-capacity-review':true},h(UiSummary,{variant:'disclosure'},'Reviewed workout capacity'),
                         next.sessions.map(s=>{const a=next.audit.days.find(d=>d.dayId===s.dayId),l=next.constructionLimits?.days?.find(d=>d.dayId===s.dayId);
                             if(!a||!l)return null;
-                            return h('div',{key:s.dayId,'data-recovery-capacity':s.dayId,'data-audited-seconds':a.seconds,'data-maximum-seconds':l.maximumSeconds,
-                                'data-visits':a.visits,'data-max-visits':l.maxVisits,'data-barbell-visits':a.barbellVisits,'data-max-barbell-visits':l.maxBarbellVisits},
-                                h('strong',null,label(s.intent??s.dayId)),
-                                h('p',null,'Estimated '+Math.ceil(a.seconds/60)+' of '+Math.floor(l.maximumSeconds/60)+' minutes · '+a.visits+' of '+l.maxVisits+' exercises · '+a.barbellVisits+' of '+l.maxBarbellVisits+' barbell exercises'));})),
+                            return h(CoachAuditRow,{key:s.dayId,'data-recovery-capacity':s.dayId,'data-audited-seconds':a.seconds,'data-maximum-seconds':l.maximumSeconds,
+                                'data-visits':a.visits,'data-max-visits':l.maxVisits,'data-barbell-visits':a.barbellVisits,'data-max-barbell-visits':l.maxBarbellVisits,
+                                title:label(s.intent??s.dayId),value:'Estimated '+Math.ceil(a.seconds/60)+' of '+Math.floor(l.maximumSeconds/60)+' minutes',
+                                detail:a.visits+' of '+l.maxVisits+' exercises · '+a.barbellVisits+' of '+l.maxBarbellVisits+' barbell exercises'});})),
                     h('details',{open:true},h(UiSummary,{variant:'disclosure'},'Reviewed exercise prescriptions'),
                         h('ul',null,next.sessions.flatMap(s=>s.exercises.map(e=>h('li',{key:e.slotId,'data-recovery-exercise':e.slotId,
                             'data-previous-sets':a.get(e.slotId)?.sets,'data-productive-sets':b.get(e.slotId)?.sets,'data-proposed-sets':e.sets,
@@ -6916,8 +6926,9 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                     h('details',null,h('summary',null,'Direct muscle volume'),
                         h('ul',null,next.audit.ledgers.filter(t=>t.id.startsWith('direct.')).map(t=>{
                             const old=prior.audit.ledgers.find(x=>x.id===t.id)?.actual??0,base=productive.audit.ledgers.find(x=>x.id===t.id)?.actual??0;
-                            return h('li',{key:t.id,'data-recovery-direct-dose':t.id,'data-previous-milli-sets':old,'data-productive-milli-sets':base,'data-proposed-milli-sets':t.actual,'data-recovery-dose-min':t.min,'data-recovery-dose-max':t.max},
-                                label(t.id.slice(7).replaceAll('_',' '))+': '+old/1000+' → '+t.actual/1000+' direct sets (productive baseline '+base/1000+') · Reviewed range: '+t.min/1000+'–'+t.max/1000+' sets');
+                            return h(CoachAuditRow,{as:'li',key:t.id,'data-recovery-direct-dose':t.id,'data-previous-milli-sets':old,'data-productive-milli-sets':base,'data-proposed-milli-sets':t.actual,'data-recovery-dose-min':t.min,'data-recovery-dose-max':t.max,
+                                title:label(t.id.slice(7).replaceAll('_',' ')),value:old/1000+' → '+t.actual/1000+' direct sets',
+                                detail:'Productive baseline '+base/1000+' · Reviewed range: '+t.min/1000+'–'+t.max/1000+' sets'});
                         }))));
             })(),
             visibleSettings.proposal.transition?.coachMaintenanceRequest&&(()=>{

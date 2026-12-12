@@ -305,7 +305,19 @@ export function validPlannedCustomRows(plan){
             equal(prior.exerciseSwapSelections??[],w.exerciseSwapSelections??[])&&
             equal(prior.audit.ledgers.map(t=>[t.id,t.actual]).sort(),w.audit.ledgers.map(t=>[t.id,t.actual]).sort());
     };
-    return rows.every(({w,s,e})=>ids.has(e.exerciseId)&&e.sets>=2&&
+    // Composed manual method + reviewed rest is authorized only in an
+    // original productive continuous interior week. Historical completed
+    // weeks remain valid after renewal/archive; the current recipe may
+    // describe the later block. No new finite/paired authorization.
+    const originalBlock=history.filter(w=>w.blockId===history[0]?.blockId);
+    const validComposedRest=({w,e})=>{
+        if(!e.prescription.restAdjustment||e.prescription.progressionSelection?.source!=='manual')return true;
+        return !!plan.continuous&&originalBlock.length>=2&&
+            originalBlock.slice(0,-1).includes(w)&&originalBlock.every(w=>
+                w.phase==='hypertrophy_accumulation'&&!w.coachPhaseDecision&&!w.coachRecoveryDecision)&&
+            validReviewedPersonalMethodRest(w,e);
+    };
+    return rows.every(({w,s,e})=>ids.has(e.exerciseId)&&e.sets>=2&&validComposedRest({w,e})&&
         (['foundation','mixed_accumulation'].includes(w.phase)||
             w.phase==='hypertrophy_accumulation'&&(history.find(p=>p.blockId===w.blockId)?.coachPhaseDecision?.fromPhase!=='peak'||reviewedStrength({w,s,e}))||
             w.phase==='recovery'&&reviewedRecovery({w,s,e})||

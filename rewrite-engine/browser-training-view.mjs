@@ -1647,20 +1647,21 @@ function ProgramPrescriptionEditor({week,plan,busy,onReview,hasRecipe}){
         const bounds=continuousPersonal?null:manualProgramPrescriptionBounds(week,s,e,catalog);
         const methodWeek=continuousPersonal?continuousPersonalMethodReviewWeek(plan,week,s,e):week;
         const methodBounds=methodWeek?personalMethodSwitchBounds(methodWeek,s,e,catalog,{allowReviewedRest:continuousPersonal}):null;
-        if(!bounds&&!methodBounds)return [];
+        const methodReset=continuousPersonal&&e.reviewedPrescription?.method!==undefined&&continuousPersonalRestSelection(week,s,e);
+        if(!bounds&&!methodBounds&&!methodReset)return [];
         // A recipe-owned method is editable through its separate method
         // control only; dose and effort inputs remain unavailable.
-        return [{s,e,bounds:bounds?(e.exerciseId.startsWith('custom:')?{...bounds,methods:[e.prescription.progressionMethod]}:bounds):null,methodBounds}];
+        return [{s,e,bounds:bounds?(e.exerciseId.startsWith('custom:')?{...bounds,methods:[e.prescription.progressionMethod]}:bounds):null,methodBounds,methodReset}];
     }));
     return h('details',{'data-program-prescription-editor':true},h('summary',null,continuousPersonal?'Edit progression for this week':'Edit sets, reps, effort and progression'),
         h('p',null,continuousPersonal?'Review the progression method for a saved personal exercise in this week only. Sets, reps, effort, rest, the next week and Coach renewal stay unchanged.':'Review one unissued exercise. Saved training limits and verified load progression remain in force. The exact roster must still fit; issued workouts never change.'),
         !hasRecipe?h('p',null,'A verified construction recipe is required.'):!eligible.length?h('p',null,'No ordinary editable prescriptions in this week.'):
-        eligible.map(({s,e,bounds,methodBounds})=>{
+        eligible.map(({s,e,bounds,methodBounds,methodReset})=>{
             const p=e.prescription;
-            const methodControl=methodBounds&&action('Review switch to '+(p.progressionMethod==='double'?'dynamic':'double')+' progression',()=>onReview({
+            const methodControl=(methodBounds||methodReset)&&action(methodReset?'Restore scheduled progression':'Review switch to '+(p.progressionMethod==='double'?'dynamic':'double')+' progression',()=>onReview({
                 kind:'edit_program_prescription',prescriptionEdit:{weekId:week.id,dayId:s.dayId,slotId:e.slotId,
-                    sets:e.sets,reps:p.reps,rir:p.rir,method:p.progressionMethod==='double'?'dynamic':'double'}
-            }),busy,'text',{type:'button','data-personal-method-switch':true});
+                    sets:e.sets,reps:p.reps,rir:p.rir,method:p.progressionMethod==='double'?'dynamic':'double',...(methodReset?{resetMethod:true}:{})}
+            }),busy,'text',{type:'button',...(methodReset?{'data-personal-method-reset':true}:{'data-personal-method-switch':true})});
             if(!bounds)return h('div',{key:e.slotId,'data-program-prescription-slot':e.slotId},h('h3',null,planExerciseName(plan,e.exerciseId)),
                 h('p',null,'Saved prescription · '+e.sets+' × '+p.reps.join('–')+' · '+p.rir+' RIR'),methodControl);
             const field=(name,title,value,[min,max])=>h('label',{key:name},title,h(UiField,{name,type:'number',min,max,step:1,required:true,defaultValue:value,disabled:busy}));

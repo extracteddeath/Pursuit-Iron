@@ -947,7 +947,8 @@ async function reviewProgramPrescription(workspace,request,source){
         !validPlannedCustomRows(source)||!Array.isArray(catalog)||!same(planCustomCatalog(source,catalog),catalog)))
         return fail('EXACT_PERSONAL_PRESCRIPTION_SCOPE_REQUIRED');
     if(workspace.activeWorkout||request.targetPolicyVersion!==source.policyVersion||!q||
-        !['dayId,reps,rir,sets,slotId,weekId','dayId,method,reps,rir,sets,slotId,weekId'].includes(Object.keys(q).sort().join(','))||!key(q.weekId)||!key(q.dayId)||!key(q.slotId)||
+        !['dayId,reps,rir,sets,slotId,weekId','dayId,method,reps,rir,sets,slotId,weekId','dayId,method,reps,resetMethod,rir,sets,slotId,weekId'].includes(Object.keys(q).sort().join(','))||
+        (q.resetMethod!==undefined&&q.resetMethod!==true)||!key(q.weekId)||!key(q.dayId)||!key(q.slotId)||
         !Array.isArray(catalog)||!catalog.length||source.archivedBlocks?.length)return fail('EXPLICIT_PROGRAM_PRESCRIPTION_REQUIRED');
     const index=source.weeks.findIndex(w=>w.id===q.weekId),old=source.weeks[index],session=old?.sessions.find(s=>s.dayId===q.dayId),row=session?.exercises.find(e=>e.slotId===q.slotId);
     if(!row||source.weeks.slice(index).some(w=>w.status!=='planned'))return fail('UNISSUED_PROGRAM_PRESCRIPTION_REQUIRED');
@@ -958,19 +959,46 @@ async function reviewProgramPrescription(workspace,request,source){
     const personalMethodChange=row.exerciseId.startsWith('custom:')&&q.method!==undefined&&q.method!==row.prescription.progressionMethod;
     const continuousPersonal=!!(source.customCatalogSnapshots&&source.continuous);
     const methodWeek=continuousPersonal?continuousPersonalMethodReviewWeek(source,old,session,row):old;
-    if(continuousPersonal&&(!personalMethodChange||!methodWeek))
+    const resetMethod=q.resetMethod===true;
+    if(resetMethod&&(!continuousPersonal||!personalMethodChange||!row.reviewedPrescription||
+        !continuousPersonalRestSelection(old,session,row)))return fail('EXACT_CONTINUOUS_METHOD_RESET_REQUIRED');
+    if(continuousPersonal&&(!personalMethodChange||!resetMethod&&!methodWeek))
         return fail('EXACT_CONTINUOUS_PERSONAL_METHOD_ONLY_REQUIRED');
     if(personalMethodChange&&(!['double','dynamic'].includes(q.method)||!['double','dynamic'].includes(row.prescription.progressionMethod)||
-        !personalMethodSwitchBounds(methodWeek,session,row,catalog,{allowReviewedRest:continuousPersonal})||
+        !resetMethod&&!personalMethodSwitchBounds(methodWeek,session,row,catalog,{allowReviewedRest:continuousPersonal})||
         row.sets!==q.sets||!same(row.prescription.reps,q.reps)||row.prescription.rir!==q.rir))
         return fail('PERSONAL_PROGRESSION_METHOD_TRANSITION_REVIEW_REQUIRED');
     if(row.sets===q.sets&&same(row.prescription.reps,q.reps)&&row.prescription.rir===q.rir&&(q.method===undefined||q.method===row.prescription.progressionMethod))return fail('PROGRAM_PRESCRIPTION_UNCHANGED');
-    const edited=reviewedProgramPrescription(methodWeek,session,row,catalog,q,{allowReviewedRest:continuousPersonal});
-    if(!edited)return fail('PROGRAM_PRESCRIPTION_OUTSIDE_REVIEWED_POLICY');
     const before=auditFixedSwapWeek(old,catalog);
     if(!before||before.status!=='pass'||!same(auditSorted(before),auditSorted(old.audit)))return fail('PROGRAM_PRESCRIPTION_SOURCE_AUDIT_MISMATCH');
     const saved=await restoreSavedConstruction(source,catalog);
     if(saved.status!=='saved_construction_ready')return fail('PROGRAM_PRESCRIPTION_RECIPE_REQUIRED');
+    let edited;
+    if(resetMethod){
+        // Restore the exact reference row from independent canonical
+        // construction. Never synthesize a new selection or clear the
+        // personal identity lock. Preserve any independently reviewed rest.
+        const built=planCycle(saved.construction.input);
+        const reference=built.status==='cycle_constructed_for_review'&&built.proposal.weeks.find(w=>
+            w.blockId===old.blockId&&w.weekInBlock===old.weekInBlock&&w.absoluteWeek===old.absoluteWeek);
+        const canonical=reference&&reference.sessions.find(s=>s.dayId===q.dayId)?.exercises.find(e=>e.slotId===q.slotId);
+        if(!canonical||canonical.exerciseId!==row.exerciseId||canonical.prescription.progressionMethod!==q.method||
+            canonical.sets!==row.sets||canonical.activeSeconds!==row.activeSeconds||canonical.setupSeconds!==row.setupSeconds||
+            !same(canonical.prescription.reps,row.prescription.reps)||canonical.prescription.rir!==row.prescription.rir)
+            return fail('CANONICAL_PERSONAL_METHOD_RESET_REFERENCE_REQUIRED');
+        edited=structuredClone(canonical);
+        if(row.prescription.restAdjustment){
+            if(!validReviewedPersonalMethodRest(old,row))return fail('CANONICAL_PERSONAL_METHOD_RESET_REST_REQUIRED');
+            edited.prescription=reviewedAccessoryRest(edited.prescription,row.prescription.restSeconds);
+            if(!edited.prescription)return fail('CANONICAL_PERSONAL_METHOD_RESET_REST_REQUIRED');
+        }
+        const referenceDay={...session,exercises:session.exercises.map(e=>e.slotId===row.slotId?edited:e)};
+        const eligibility=continuousPersonalMethodReviewWeek(source,old,referenceDay,edited);
+        const replay=eligibility&&reviewedProgramPrescription(eligibility,referenceDay,edited,catalog,
+            {sets:row.sets,reps:row.prescription.reps,rir:row.prescription.rir,method:row.prescription.progressionMethod},{allowReviewedRest:true});
+        if(!replay||!same(replay,row))return fail('CANONICAL_PERSONAL_METHOD_RESET_REPLAY_REQUIRED');
+    }else edited=reviewedProgramPrescription(methodWeek,session,row,catalog,q,{allowReviewedRest:continuousPersonal});
+    if(!edited)return fail('PROGRAM_PRESCRIPTION_OUTSIDE_REVIEWED_POLICY');
     const next=structuredClone(source),week=next.weeks[index],day=week.sessions.find(s=>s.dayId===q.dayId);
     day.exercises[day.exercises.findIndex(e=>e.slotId===q.slotId)]=edited;
     if(!Array.isArray(week.rows)||week.rows.filter(r=>r.optionId===q.slotId&&r.sets===row.sets).length!==1)return fail('PROGRAM_PRESCRIPTION_ROSTER_AUDIT_REQUIRED');
@@ -1007,6 +1035,7 @@ async function reviewProgramPrescription(workspace,request,source){
     if(preflight.status!=='operation_unchanged')return fail('PROGRAM_PRESCRIPTION_EXACT_RECONSTRUCTION_REQUIRED',preflight.reason);
     return envelopeReview(workspace,request,source,next,[{kind:'program_prescription',weekId:week.id,week:week.absoluteWeek,dayId:q.dayId,slotId:q.slotId,
         exerciseId:row.exerciseId,previousSets:before.workingSets,proposedSets:after.workingSets,
+        ...(resetMethod?{methodReset:true}:{}),
         from:{sets:row.sets,reps:row.prescription.reps,rir:row.prescription.rir,method:row.prescription.progressionMethod},to:{sets:edited.sets,reps:edited.prescription.reps,rir:edited.prescription.rir,method:edited.prescription.progressionMethod},
         beforeSeconds:before.days.find(d=>d.dayId===q.dayId).seconds,afterSeconds:after.days.find(d=>d.dayId===q.dayId).seconds,
         ledgerChanges:after.ledgers.filter(t=>changedLedgers.has(t.id)).map(t=>({id:t.id,from:before.ledgers.find(v=>v.id===t.id).actual,to:t.actual}))}],

@@ -2039,6 +2039,16 @@ export function reviewScheduledPerformance(workspace,options){
     const snapshots=workspace.finishedWorkouts??[];
     const result=reviewFinishedPerformance(snapshots,options);
     if(result.status!=='performance_review')return result;
+    // A structurally valid workout can still carry an unsupported
+    // cross-workout technique decision. Withhold derived PRs and trends
+    // rather than certify that decision through Progress. The completion
+    // writer deliberately saves actuals even when performance is unresolved.
+    for(const snapshot of snapshots){
+        if(!verifyIssuedAmplifierDecisionProvenance(workspace,snapshot))
+            return {status:'performance_unresolved',reason:'ISSUED_AMPLIFIER_DECISION_PROVENANCE_REQUIRED',workoutId:snapshot.workoutId};
+        if(!verifyManualAmplifierDecisionProvenance(workspace,snapshot))
+            return {status:'performance_unresolved',reason:'MANUAL_AMPLIFIER_DECISION_PROVENANCE_REQUIRED',workoutId:snapshot.workoutId};
+    }
     const known=new Set(snapshots.map(s=>s.workoutId));
     const unmatched=(workspace.coachingReceipts??[]).filter(r=>!known.has(r.workoutId)).length;
     const reference=referenceOnlyHistoryCoverage(workspace);

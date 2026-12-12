@@ -4487,8 +4487,9 @@ function FuturePhaseStrategyEditor({plan,busy,onReview}){
             action('Review future phase strategy',undefined,busy||!valid||!changed,'tonal',{type:'submit'})));
 }
 function FutureTopologyConsent({review,busy,onApply}){
-    const [accepted,setAccepted]=useState(false);
+    const [accepted,setAccepted]=useState(false),[showAllDose,setShowAllDose]=useState(false);
     const t=review.proposal.transition,c=t.futureTopologyConsent;
+    const changedDose=(c.directDose??[]).filter(d=>d.before!==d.after).length,unchangedDose=(c.directDose??[]).length-changedDose;
     return h('div',{'data-future-topology-consent':true},
         h('h3',null,'Approve reconstructed future training'),
         h('p',null,publicSplitName(c.before.split)+' · '+c.before.days+' days → '+publicSplitName(c.after.split)+' · '+c.after.days+' days'),
@@ -4508,8 +4509,12 @@ function FutureTopologyConsent({review,busy,onApply}){
                 title:label(d.intent??d.dayId),value:'Estimated '+Math.ceil(d.seconds/60)+' of '+Math.floor(d.maximumSeconds/60)+' minutes',
                 detail:d.visits+' of '+d.maxVisits+' exercises · '+d.barbellVisits+' of '+d.maxBarbellVisits+' barbell exercises'}))),
         c.directDose?.length>0&&h('details',{open:true,'data-topology-direct-dose-review':true},h(UiSummary,{variant:'disclosure'},'Direct muscle volume before and after'),
-            h('p',null,'A split or priority change can redistribute sets even when total volume stays high. Check each muscle before approving.'),
+            h('p',null,'A split or priority change can redistribute sets even when total volume stays high. Review the exact changes before approving.'),
+            h('p',{'data-topology-dose-summary':true},changedDose+' muscles change · '+unchangedDose+' unchanged'),
+            unchangedDose>0&&action(showAllDose?'Show changed muscles only':'Show all muscles',()=>setShowAllDose(x=>!x),busy,'text',{'data-topology-dose-expand':true,'aria-expanded':showAllDose}),
+            changedDose===0&&!showAllDose&&h('p',null,'Direct muscle volume is retained for every reviewed muscle.'),
             c.directDose.map(d=>h(CoachAuditRow,{key:d.id,'data-topology-direct-dose':d.id,'data-before':d.before,'data-after':d.after,'data-min':d.min,'data-max':d.max,
+                hidden:!showAllDose&&d.before===d.after,style:!showAllDose&&d.before===d.after?{display:'none'}:undefined,
                 title:label(d.id.slice(7).replaceAll('_',' ')),value:d.before/1000+' → '+d.after/1000+' direct sets',
                 detail:'Reviewed range: '+d.min/1000+'–'+d.max/1000+' sets'}))),
         h('p',null,'Review the actual exercise roster, session times, direct and fractional muscle dose above. Completed training is retained.'),

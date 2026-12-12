@@ -692,6 +692,29 @@ export async function runBrowserWorkspacePilot(){
                 same(await store.read(),w),'actual mounted partial receipt and immutable cold replay');
             console.log('M3E_MANUAL_PARTIALS_MOUNTED_HISTORY',JSON.stringify({actual:true,styledReview:true,cancelRevoked:true,freshApproval:true,loggerGuidance:true,baseUndoBlocked:true,actualStage:true,exactHistory:true,historyProtocol:true,coldReplay:true,immutable:true}));
             detached=structuredClone(original);sample=structuredClone(baseSample);
+            // An approved optional extension is not an obligation. The active
+            // row exposes a direct stop action without opening set options.
+            await mounted(async m=>{
+                await m.open('lengthened_partials');
+                (await m.find(()=>m.btn('Start reviewed amplifier'),'approve optional partials')).click();
+                const ext=await m.find(()=>m.ready()&&detached.activeWorkout.rows.find(r=>r.kind==='extension'),'pending optional partial');
+                const stop=await m.find(()=>m.shell.querySelector('[data-stop-active-extension]'),'direct stop on active extension');
+                check(stop.dataset.stopActiveExtension===ext.id&&stop.getBoundingClientRect().height>=47.5&&
+                    stop.getClientRects().length>0&&!stop.closest('[hidden]'),'direct stop is visible and accessible');
+                await m.cap('manual-lengthened-partials-stop',stop);
+                tick();stop.click();
+                await m.find(()=>m.ready()&&detached.activeWorkout.rows.find(r=>r.id===ext.id)?.status==='skipped','actual stop saved');
+                check(!detached.activeWorkout.rows.find(r=>r.id===ext.id).actual,'stopping does not fabricate actuals');
+                await m.finish();
+            });
+            const stoppedPartial=detached.finishedWorkouts.find(r=>r.workoutId===req.workoutId);
+            const stoppedReceipts=detached.extensionReceipts.filter(r=>r.workoutId===req.workoutId);
+            check(stoppedReceipts.length===1&&stoppedReceipts[0].status==='skipped'&&stoppedReceipts[0].actual==null&&
+                stoppedPartial.rows.filter(r=>r.kind==='working').length===3&&
+                same(restorePartial(JSON.parse(JSON.stringify(stoppedPartial))).state,stoppedPartial)&&
+                same(detached.plans,partialBefore.plans)&&same(await store.read(),w),'stopped partial stays separate from straight actuals');
+            console.log('M3E_MANUAL_PARTIALS_STOP',JSON.stringify({actual:true,directControl:true,accessible:true,skippedReceipt:true,noInventedActual:true,coldReplay:true,immutable:true}));
+            detached=structuredClone(original);sample=structuredClone(baseSample);
             // Recheck an open review with the same clock that owns approval.
             // The exact 30-second boundary is valid, the next millisecond is not.
             await mounted(async m=>{

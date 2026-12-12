@@ -17,8 +17,9 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
     if(typeof controller?.readTrainingScreen!=='function'||typeof clock!=='function'||
         typeof today!=='function'||typeof newId!=='function')throw Error('TRAINING_SCREEN_CONTRACT_REQUIRED');
     let selected=null,screen=null,pending=false,preview=null,planReview=null,lastCommit=null,legacyReview=null,historyReview=null,receiptRepairReview=null,profileReview=null,gymReview=null,injuryReview=null,injuryAdjustment=null,noteRetry=null,feedbackRetry=null,switchReview=null,additionReview=null,supplementalReview=null,manualAmplifierReview=null,adviceReview=null,adviceRetry=null,restoreReview=null;
-    let startReviewGeneration=0;
+    let startReviewGeneration=0,planSettingsGeneration=0;
     function invalidateStartReview(){startReviewGeneration++;preview=null;}
+    function invalidatePlanSettingsReview(){planSettingsGeneration++;planReview=null;}
     let freestyleReview=null,freestyleRoutineReview=null,restoreGeneration=0,switchGeneration=0,freestyleGeneration=0,manualAmplifierGeneration=0;
     function invalidateFreestyleReviews(){freestyleGeneration++;freestyleReview=null;freestyleRoutineReview=null;}
     function invalidateWorkoutEquipmentReview(){switchGeneration++;switchReview=null;}
@@ -59,6 +60,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
         read:()=>exclusive(read),
         invalidateFreestyleReviews,
         invalidateStartReview,
+        invalidatePlanSettingsReview,
         readFreestyleDashboard:({workspaceRevision}={})=>exclusive(async()=>{
             invalidateFreestyleReviews();
             const current=await read();
@@ -202,7 +204,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
         // Do not synthesize a replacement training construction from an
         // incomplete migrated preference snapshot.
         reviewPlanSettings:({workspaceRevision,kind,preset,permissions,calendar,deload,decision,pairEdit,futureIntent,exerciseOrder,restEdit,prescriptionEdit,workoutReviews,programName,phaseStrategy,peakEvent}={})=>exclusive(async()=>{
-            planReview=null;
+            invalidatePlanSettingsReview();const generation=planSettingsGeneration;
             await read();
             if(screen?.status!=='training_screen_ready'||screen.workspaceRevision!==workspaceRevision)
                 return refuse('PLAN_SETTINGS_STALE');
@@ -255,6 +257,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
                     decision:structuredClone(decision)};
             }else return refuse('INVALID_PLAN_SETTINGS_KIND');
             const review=await controller.reviewPlan(request);
+            if(generation!==planSettingsGeneration)return refuse('PLAN_SETTINGS_REVIEW_INVALIDATED');
             if(review.status==='operation_review')planReview={review:structuredClone(review),id:newId()};
             return review;
         }),

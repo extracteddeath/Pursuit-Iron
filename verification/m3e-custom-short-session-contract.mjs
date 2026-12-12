@@ -74,3 +74,12 @@ const combinedLines=readFileSync(process.argv[2],'utf8').split(/\r?\n/).filter(l
 assert.equal(combinedLines.length,1,combinedMarker+' must occur exactly once');
 assert.deepEqual(JSON.parse(combinedLines[0].slice(combinedPrefix.length)),combinedExpected);
 console.log(combinedMarker+'_CONTRACT',JSON.stringify({fields:Object.keys(combinedExpected).length,exact:true}));
+
+const reverseMarker='M3E_PERSONAL_PRESCRIPTION_THEN_ORDER';
+const reverseExpected={workouts:2,sets:12,receipts:4,priorReferences:2,exactAuthoredRow:true,unchangedAudit:true,
+    exactCatalog:true,optimize:true,refresh:true,actualOrder:true,coldReplay:true,immutable:true};
+const reversePrefix='# '+reverseMarker+' ';
+const reverseLines=readFileSync(process.argv[2],'utf8').split(/\r?\n/).filter(l=>l.startsWith(reversePrefix));
+assert.equal(reverseLines.length,1,reverseMarker+' must occur exactly once');
+assert.deepEqual(JSON.parse(reverseLines[0].slice(reversePrefix.length)),reverseExpected);
+console.log(reverseMarker+'_CONTRACT',JSON.stringify({fields:Object.keys(reverseExpected).length,exact:true}));

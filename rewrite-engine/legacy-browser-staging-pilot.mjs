@@ -127,9 +127,11 @@ try{
                 await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
                 for(const url of ['/app.css','/modules/rewrite-training.css','/modules/workout-machine-switch.css'])await page.addStyleTag({url});
                 if(screenshotDir)await page.exposeFunction('captureCustomShort',name=>capture(page,name).then(()=>true));
+                let renewal=null;
+                if(direction==='rest-then-prescription')await page.exposeFunction('reportComposedRenewal',result=>{renewal=result;});
                 const result=await page.evaluate(async composition=>{
                     const {runBrowserPersonalPrescriptionPilot}=await import('/rewrite-engine/browser-personal-prescription-pilot.mjs');
-                    return runBrowserPersonalPrescriptionPilot({methodSwitch:true,continuousMethod:true,composition});
+                    return runBrowserPersonalPrescriptionPilot({methodSwitch:true,continuousMethod:true,composition,exerciseRenewal:composition==='rest-then-prescription'});
                 },direction);
                 assert.deepEqual(result,{direction,actual:true,workouts:3,sets:9,receipts:3,publicRest:true,publicMethod:true,
                     staleRefused:true,undo:true,reapply:true,exactDose:true,exactCatalog:true,identityLock:true,renewalUnchanged:true,
@@ -138,6 +140,10 @@ try{
                 if(screenshotDir)for(const pose of ['rest-review','personal-prescription-review','rest-reset-review','personal-prescription-start','personal-prescription-logger','personal-prescription-history','return-start','return-logger','return-history']){
                     const png=await readFile(resolve(screenshotDir,'continuous-method-'+direction+'-'+pose+'.png'));
                     assert.equal(png.subarray(0,8).toString('hex'),'89504e470d0a1a0a',pose);
+                }
+                if(direction==='rest-then-prescription'){
+                    assert.deepEqual(renewal,{workouts:6,sets:18,receipts:6,cancel:true,commit:true,canonicalNext:true,optimize:true,refresh:true,priorReference:true,exactTimers:2,coldReplay:true,immutable:true});
+                    console.log('M3E_MOUNTED_CONTINUOUS_COMPOSED_RENEWAL',JSON.stringify(renewal));
                 }
                 console.log('M3E_MOUNTED_CONTINUOUS_REST_METHOD_COMPOSITION',JSON.stringify(result));
             }finally{await context.close();}

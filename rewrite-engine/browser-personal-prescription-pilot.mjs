@@ -1,8 +1,9 @@
 // Isolated real Chromium IndexedDB acceptance; no invented actuals.
-export async function runBrowserPersonalPrescriptionPilot({composition=null,methodSwitch=false,sequential=null,continuousMethod=false,canonicalReset=false}={}){
+export async function runBrowserPersonalPrescriptionPilot({composition=null,methodSwitch=false,sequential=null,continuousMethod=false,canonicalReset=false,exerciseRenewal=false}={}){
     if(sequential!==null&&(!['pair-first','method-first'].includes(sequential)||composition!==null||methodSwitch!==true))throw Error('Invalid sequential method pilot options');
     if(continuousMethod&&(methodSwitch!==true||sequential!==null||composition!==null&&!['rest-then-prescription','prescription-then-rest'].includes(composition)))throw Error('Invalid continuous method pilot options');
     if(canonicalReset&&(!continuousMethod||!composition))throw Error('Invalid canonical method reset pilot options');
+    if(exerciseRenewal&&(!continuousMethod||canonicalReset||composition!=='rest-then-prescription'))throw Error('Invalid composed renewal fixture');
     const otherSlot='upper:triceps',expectedSets=sequential?5:3,expectedReceipts=sequential?2:1;
     const {openBrowserWorkspaceStore}=await import('./browser-workspace-store.mjs');
     const {createAppStorageOwnership}=await import('../modules/app-storage-ownership.js');
@@ -78,7 +79,10 @@ export async function runBrowserPersonalPrescriptionPilot({composition=null,meth
         const original=await store.read(),plan=original.plans[0];
 
         let firstFinished,firstReceipt,firstReceipts,previousReceipt,editedSessions,baselineTargets,editedTargets,timerChecks=0,returnTimers=0,resetVerified=false,methodResetVerified=false,pairRevoked=false,pairUndo=false,pairReapply=false,boundaryProtected=false;
-        for(const [index,day] of (continuousMethod&&!canonicalReset?[date,'2026-12-08','2026-12-15']:[date,'2026-12-08']).entries()){
+        const dates=continuousMethod&&!canonicalReset?[date,'2026-12-08','2026-12-15']:[date,'2026-12-08'];
+        if(exerciseRenewal)dates.push('2026-12-22','2026-12-29','2027-01-05');
+        let renewalBoundary,renewedSessions,renewalTimers=0;
+        for(const [index,day] of dates.entries()){
             let sample={timebaseId:'personal-prescription-'+index,wallMs:Date.parse(day+'T15:00Z'),elapsedMs:0};
             const idle=()=>wait(()=>host.querySelector('[data-rewrite-page][aria-busy="false"]'),'settled screen');
             const mount=async()=>{
@@ -361,7 +365,32 @@ export async function runBrowserPersonalPrescriptionPilot({composition=null,meth
                         next.rows.every(r=>r.target.load===25&&r.target.reps===canonical.reps[0]&&r.target.rir===canonical.rir),
                         'exact canonical return target and actual prior reference '+JSON.stringify({reviews:next.reviews,rows:next.rows.map(r=>r.target),canonical}));
                     await capture('return-start',host.querySelector('[data-preview-row]'));
-                }else await startReview();
+                }else{
+                    if(exerciseRenewal&&index===5){
+                        renewalBoundary=await store.read();
+                        check(renewalBoundary.plans[0].weeks.every(w=>w.status==='completed')&&renewalBoundary.finishedWorkouts.length===5,'five real completed weeks');
+                        await navigateTrainingPage(document,'Program');await click('Open coaching workspace');
+                        await wait(()=>host.querySelector('[data-coach-workspace]'),'Coach renewal workspace');
+                        await click('Review next training block');await wait(()=>host.querySelector('[data-settings-review]'),'maintenance proposal');
+                        check(same(renewalBoundary,await store.read()),'renewal review is read only');
+                        await click('Cancel review');await wait(()=>!host.querySelector('[data-settings-review]'),'cancel maintenance review');
+                        check(same(renewalBoundary,await store.read()),'cancel preserves completed block');
+                        await click('Review next training block');await wait(()=>host.querySelector('[data-settings-review]'),'second maintenance proposal');
+                        await capture('renewal-review',host.querySelector('[data-settings-review]'));
+                        await click('Apply reviewed plan');await wait(()=>!host.querySelector('[data-settings-review]'),'commit reviewed renewal');await idle();
+                        const after=await store.read(),renewed=after.plans[0],exit=renewalBoundary.plans[0].weeks.at(-1),next=renewed.weeks.at(-1);
+                        check(renewed.weeks.length===6&&same(renewed.weeks.slice(0,5),renewalBoundary.plans[0].weeks)&&same(next.sessions,exit.sessions),'canonical renewal and immutable historical customization');
+                        check(same(after.coachingReceipts,renewalBoundary.coachingReceipts)&&same(after.finishedWorkouts,renewalBoundary.finishedWorkouts)&&same(renewed.customCatalogSnapshots,plan.customCatalogSnapshots)&&same(renewed.continuous,plan.continuous),'reviewed renewal preserves receipts, catalog and permissions');
+                        renewedSessions=renewed.weeks.map(w=>w.sessions);
+                        for(const operation of ['optimize','refresh']){
+                            const recon=await mountedSession.reviewReconstruction({workspaceRevision:after.revision,operation,fromWeekId:next.id});
+                            check(recon.status==='operation_unchanged'&&same(after,await store.read()),'renewed '+operation+' exact no-op');
+                        }
+                        await navigateTrainingPage(document,'Home');await idle();
+                    }
+                    await startReview();
+                    if(exerciseRenewal&&index>=3)check(mountedSession.lastStartReview.reviews[0].referenceId===previousReceipt.receiptId,'latest canonical predecessor');
+                }
             }
             const predecessor=await store.read();
             await click('Start reviewed workout');await wait(()=>host.querySelector('[data-row-id]'),'actual rest logger');await idle();
@@ -370,7 +399,7 @@ export async function runBrowserPersonalPrescriptionPilot({composition=null,meth
             if(sequential&&index===1)check(same(active.executionGroups[0].rowIds.map(id=>active.rows.find(r=>r.id===id).identity.slotId),[slot,slot,slot,otherSlot,otherSlot]),'exact actual sequential order');
             check(same(active.issuance.exercises.find(e=>e.identity.slotId===slot).customCatalog,snapshot),'exact issued personal definition');
             if(index===1){const context=active.issuance.exercises.find(e=>e.identity.slotId===slot).progressionContext;check(same(context.reps,editedTargets.reps)&&context.rir===editedTargets.rir&&context.method===editedTargets.method,'exact durable new progression context');}
-            if(continuousMethod&&index===2){const context=active.issuance.exercises[0].progressionContext,canonical=plan.weeks[2].sessions[0].exercises[0].prescription;
+            if(continuousMethod&&index>=2){const context=active.issuance.exercises[0].progressionContext,canonical=(renewedSessions??editedSessions)[index][0].exercises[0].prescription;
                 check(context.method==='double'&&same(context.reps,canonical.reps)&&context.rir===canonical.rir,'exact durable canonical return context');}
             for(const [position,row] of active.rows.entries()){
                 const rowEl=()=>[...host.querySelectorAll('[data-row-id]')].find(e=>e.dataset.rowId===row.id);
@@ -384,6 +413,7 @@ export async function runBrowserPersonalPrescriptionPilot({composition=null,meth
                     check(saved.activeWorkout.timer.deadline-saved.activeWorkout.timer.startedAt===restSeconds*1000,'exact actual timer');
                     if(index===1)timerChecks++;
                     if(continuousMethod&&index===2)returnTimers++;
+                    if(exerciseRenewal&&index===5)renewalTimers++;
                 }
                 if((index===1||continuousMethod&&index===2)&&position===0){
                     await capture(index===2?'return-logger':'personal-prescription-logger',rowEl());
@@ -396,7 +426,7 @@ export async function runBrowserPersonalPrescriptionPilot({composition=null,meth
             const done=await store.read(),finished=done.finishedWorkouts.at(-1),receipts=done.coachingReceipts.slice(-expectedReceipts),receipt=receipts.find(r=>r.identity.slotId===slot);
             check(same(workoutReceipts(finished).receipts,receipts)&&same(restoreWorkout(finished).state,finished),'exact completed rest receipts');
             check(same(done.finishedWorkouts.slice(0,-1),predecessor.finishedWorkouts??[])&&same(done.coachingReceipts.slice(0,-expectedReceipts),predecessor.coachingReceipts??[]),'immutable rest predecessors');
-            check(same(done.plans[0].weeks.map(w=>w.sessions),index===0?plan.weeks.map(w=>w.sessions):editedSessions),'exact reviewed prescriptions retained');
+            check(same(done.plans[0].weeks.map(w=>w.sessions),index===0?plan.weeks.map(w=>w.sessions):(renewedSessions??editedSessions)),'exact reviewed prescriptions retained');
             if(index===0){firstFinished=finished;firstReceipt=receipt;firstReceipts=receipts;if(methodSwitch==='reverse')check(same(receipt.sets.map(s=>s.load),[25,20,25]),'actual unequal positional source');}
             else{
                 check(same(done.finishedWorkouts[0],firstFinished)&&same(done.coachingReceipts.slice(0,expectedReceipts),firstReceipts),'first workout immutable');
@@ -404,16 +434,22 @@ export async function runBrowserPersonalPrescriptionPilot({composition=null,meth
                 const card=await wait(()=>host.querySelector('[data-history-workout="'+finished.workoutId+'"]'),'actual edited History');
                 const details=card.querySelector('[data-history-recorded-rows]');details.open=true;
                 check(details.querySelectorAll('[data-history-row]').length===expectedSets,'actual three History rows');
-                await capture(index===2?'return-history':'personal-prescription-history',details);
+                if(index<3||index===5)await capture(index===5?'renewal-history':index===2?'return-history':'personal-prescription-history',details);
                 check(same(done,await store.read()),'History read only');
             }
             previousReceipt=receipt;
-            if(continuousMethod)check(same(done.plans[0].continuous,plan.continuous)&&same(done.plans[0].weeks.at(-1),plan.weeks.at(-1)),'unchanged renewal week and permission state');
+            if(continuousMethod&&index<4)check(same(done.plans[0].continuous,plan.continuous)&&same(done.plans[0].weeks.at(-1),plan.weeks.at(-1)),'unchanged renewal week and permission state');
             unmount();store.close();store=await open();controller=createBrowserTrainingController(store);
             check(same(done,await store.read()),'cold completed rest workspace');
         }
         check(timerChecks===(sequential?3:2)&&legacy===localStorage.getItem('wpb:v1')&&live===localStorage.getItem('wpb:live'),'exact timer and original storage untouched');
         if(continuousMethod){
+            if(exerciseRenewal){
+                const final=await store.read(),working=final.finishedWorkouts.flatMap(w=>w.rows.filter(r=>r.kind==='working'));
+                check(working.length===18&&working.every(r=>r.status==='performed')&&renewalTimers===2&&final.coachingReceipts.length===6&&final.finishedWorkouts.length===6,'six workouts and receipts with exact renewed timers');
+                check(same(final.plans[0].weeks.slice(0,5),renewalBoundary.plans[0].weeks)&&same(final.finishedWorkouts.slice(0,5),renewalBoundary.finishedWorkouts)&&same(final.coachingReceipts.slice(0,5),renewalBoundary.coachingReceipts),'historical block and actuals survive cold reopen');
+                await globalThis.reportComposedRenewal({workouts:6,sets:working.length,receipts:6,cancel:true,commit:true,canonicalNext:true,optimize:true,refresh:true,priorReference:true,exactTimers:2,coldReplay:true,immutable:true});
+            }
             if(canonicalReset){
                 check(boundaryProtected&&methodResetVerified&&resetVerified&&timerChecks===2,'both independent reset controls and exact timers');
                 return {direction:composition,actual:true,workouts:2,sets:6,receipts:2,publicMethodReset:true,staleRefused:true,

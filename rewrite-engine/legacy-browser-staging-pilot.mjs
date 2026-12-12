@@ -1311,6 +1311,28 @@ try{
                         await page.click('[data-profile-name-editor] button[type=submit]');
                         await page.waitForFunction(()=>document.querySelector('.wpb-profile-name')?.textContent==='Pursuit Test Athlete');
                         assert.deepEqual(await snapshot(),saved,'display name must not change training or legacy authority');
+                        // Exercise the real saved identity, not just the placeholder.
+                        // Restore viewport even when a geometry assertion fails.
+                        const identityViewport=page.viewport(),identityGeometry=[];
+                        try{
+                            for(const width of [320,393,840,1280]){
+                                await page.setViewport({...identityViewport,width,height:width>=840?900:852});
+                                const row=await page.$eval('[data-original-profile] .wpb-profile-person',async header=>{
+                                    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+                                    const name=header.querySelector('.wpb-profile-name'),edit=header.querySelector('.wpb-profile-edit'),share=header.querySelector('.wpb-profile-share-action');
+                                    const bounds=header.getBoundingClientRect(),nr=name.getBoundingClientRect(),er=edit.getBoundingClientRect(),sr=share.getBoundingClientRect();
+                                    const inside=r=>r.left>=bounds.left-1&&r.right<=bounds.right+1;
+                                    return {width:innerWidth,name:name.textContent,readable:getComputedStyle(name).whiteSpace==='normal'&&name.scrollWidth<=name.clientWidth+1&&name.scrollHeight<=name.clientHeight+1,
+                                        contained:[nr,er,sr].every(inside),editHeight:er.height,shareWidth:sr.width,shareHeight:sr.height,nonoverlap:nr.right<=sr.left+1,
+                                        overflow:header.scrollWidth>header.clientWidth+1};
+                                });
+                                assert.ok(row.name==='Pursuit Test Athlete'&&row.readable&&row.contained&&row.nonoverlap&&!row.overflow&&row.editHeight>=47.9&&row.shareWidth>=47.9&&row.shareHeight>=47.9,JSON.stringify(row));
+                                identityGeometry.push(row);
+                                await capture(page,route+'-profile-saved-name-'+width);
+                            }
+                        }finally{await page.setViewport(identityViewport);}
+                        console.log('M3E_PROFILE_IDENTITY_GEOMETRY',JSON.stringify({rows:identityGeometry,immutable:true}));
+                        assert.deepEqual(await snapshot(),saved,'identity layout must not change training or legacy authority');
                         await navigate(page,'Plan');await navigate(page,'Profile');
                         await page.waitForFunction(()=>document.querySelector('.wpb-profile-name')?.textContent==='Pursuit Test Athlete');
                         await page.evaluate(()=>[...document.querySelectorAll('[data-original-profile] button')].find(b=>b.textContent==='Edit display name').click());

@@ -1115,3 +1115,43 @@
   font-size:var(--pi-m3-type-body-small-size,.75rem);line-height:var(--pi-m3-type-body-small-line,1rem);
   color:inherit;text-align:center;overflow-wrap:anywhere
 }
+
+/* Destination rhythm and identity: the rewrite is not constrained to the
+   incumbent screen composition. Preserve full-width live logger geometry.
+   Related controls stay close; independent destination sections breathe. */
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-training:not([data-rewrite-page="Workout"])>.wpb-rewrite-card,
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-training[data-rewrite-page="Home"]>.wpb-home-hero{
+  margin-block:var(--pi-m3-space-16,16px);
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-training [data-original-profile]>.wpb-profile-person{
+  display:grid;grid-template-columns:auto minmax(0,1fr) auto;
+  align-items:start;column-gap:var(--pi-m3-space-12,12px);
+  margin-block:var(--pi-m3-space-16,16px) var(--pi-m3-space-24,24px);
+}
+#root .wpb.wpb-rewrite-shell [data-original-profile] .wpb-profile-person-copy{
+  gap:var(--pi-m3-space-4,4px);min-width:0;
+}
+#root .wpb.wpb-rewrite-shell [data-original-profile] .wpb-profile-person-copy .wpb-profile-name{
+  font-size:var(--pi-m3-type-headline-small-size,1.5rem);
+  line-height:var(--pi-m3-type-headline-small-line,2rem);
+  font-weight:var(--pi-m3-type-title-medium-weight,500);
+  white-space:normal;overflow:visible;overflow-wrap:anywhere;text-overflow:clip;
+}
+#root .wpb.wpb-rewrite-shell [data-original-profile] .wpb-profile-person-copy .wpb-profile-card-caption{
+  overflow-wrap:anywhere;line-height:var(--pi-m3-type-body-medium-line,1.25rem);
+}
+#root .wpb.wpb-rewrite-shell [data-original-profile] .wpb-profile-person-copy>.wpb-profile-edit{
+  margin:0;min-height:var(--pi-m3-touch-min,48px);max-width:100%;
+  text-align:start;white-space:normal;overflow-wrap:anywhere;
+}
+#root .wpb.wpb-rewrite-shell [data-original-profile] .wpb-profile-person>.wpb-profile-share-action{
+  min-width:var(--pi-m3-touch-min,48px);min-height:var(--pi-m3-touch-min,48px);
+}
+@media(max-width:599px){
+  #root .wpb.wpb-rewrite-shell .wpb-rewrite-training [data-original-profile]>.wpb-profile-person{
+    column-gap:var(--pi-m3-space-8,8px);
+  }
+  #root .wpb.wpb-rewrite-shell [data-original-profile] .wpb-profile-person>.wpb-profile-avatar{
+    width:56px;height:56px;font-size:var(--pi-m3-type-headline-small-size,1.5rem);
+  }
+}

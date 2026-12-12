@@ -1,0 +1,51 @@
+# Pursuit Iron — Codex continuation handoff
+
+Updated 2026-12-12. This file is the entry point for continuing the existing rewrite, not starting another rewrite.
+
+## Checkout and scope
+
+- Repository: extracteddeath/Pursuit-Iron
+- Branch: `draft/m3e-numeric-history-after-b926`
+- Last implementation checkpoint: `039d2852b2c8f7fbaf9a496866ec9891e22da090`. The handoff commit is a documentation-only descendant. Fetch the current branch tip and inspect newer commits before making changes; do not reset the branch to this checkpoint.
+- Scoped substantive engine implementation: 100% (supported scope, not a release certification). Whole-app Material 3 Expressive consolidation: last documented engineering estimate 35%; new visual work awaits acceptance. Do not restart the engine rewrite or inflate the estimate merely because tests were added.
+- Production build 1111 and frozen PR #1334 must remain unchanged. No merge, production deployment, APK, destructive migration, personal-data modification, force push, or intentional cancellation of running workflows. The user is training on the restored original app.
+
+## Read first
+
+1. [M3E-CONSOLIDATION.md](rewrite-engine/M3E-CONSOLIDATION.md), particularly the final three sections: UX superiority gate, contextual UX implementation, redesign authority and destination rhythm.
+2. [REMAINING-FEATURE-PORTS.md](rewrite-engine/REMAINING-FEATURE-PORTS.md), read the latest entries first and consult earlier acceptance as needed.
+3. [M3E-FRONTEND-REWRITE.md](rewrite-engine/M3E-FRONTEND-REWRITE.md), [DESIGN-CONTINUITY-INDEX.md](rewrite-engine/DESIGN-CONTINUITY-INDEX.md) and [APPROVED-FEATURE-REGISTER.md](rewrite-engine/APPROVED-FEATURE-REGISTER.md).
+4. Inspect actual shared UI components in modules/ui-primitives.js, modules/ui-layout.js, modules/ui-sheet.js, modules/ui-disclosure.js, modules/m3e-foundation.js and modules/rewrite-training.css. The mounted rewrite view is rewrite-engine/browser-training-view.mjs. Installed browser journeys are in rewrite-engine/legacy-browser-staging-pilot.mjs and browser-workspace-pilot.mjs. Read package.json and relevant workflow definitions for actual test commands.
+
+## Latest user direction — mandatory
+
+The new UI/UX must be better than the original. Every feature should be in the right place at the right time, and feel consistent and premium. The original is a functionality and training-efficiency benchmark, NOT a visual constraint. A fully optimized new experience is authorized, informed by the known feature set and weaknesses of the old design. Use modern Material 3 Expressive components and a native Android feel, with architecture that can transfer to Kotlin/Compose. Do not merely recolor old screens, simplify into a prototype, remove features, or turn every item into a card.
+
+Prioritize deliberate spacing and hierarchy, semantic type/color/shape, progressive disclosure, clear action ownership, adaptive phone/tablet layouts, accessible touch targets, and purposeful motion. Use newer components only where they solve a task (split buttons, connected button groups, expressive lists, sheets and real progress). Verify current official Material guidance before choosing components. Maintain full functionality, offline capability and durable data authority.
+
+Protect the logger's proven efficiency: flat full-width set rows, entire reorderable session list, fast add/remove, labeled tools, inline actual-weight graphical plate calculator, previous effort and RIR, compact steppers, timer, Previous/Next, wake lock and fast keyboard input. Its layout may be improved only when the task is demonstrably at least as efficient. No one-size-fits-all dashboard spacing for logging.
+
+## Last implementation and verification
+
+Commit 039d2852b2c8f7fbaf9a496866ec9891e22da090 changes modules/rewrite-training.css, rewrite-engine/legacy-browser-staging-pilot.mjs and rewrite-engine/M3E-CONSOLIDATION.md: rewrite-only destination spacing rhythm, responsive Profile identity grid (full wrapping name, 56px compact avatar, edit/share targets), mounted saved-name geometry at 320/393/840/1280 and four screenshot captures. No engine source change. No post-change visual review yet. Earlier local checkout was blocked by DNS, so prior work used direct GitHub connector and remote CI; do not mistake that for a local test pass.
+
+Exact implementation head push workflow snapshot at handoff:
+- 49020091857 isolated feature batch: queued; top priority. Verify M3E_PROFILE_IDENTITY_GEOMETRY (all four widths, saved identity readable/contained, no overlap, 48px targets, immutable workspace). Inspect actual profile-saved-name screenshots and compare against original and prior rewrite. Check full destination spacing and other screens for regressions.
+- 49020091849 Arnold complete mounted cycles and 49020091900 advanced Arnold peak: queued.
+- 49020091913 Freestyle: in progress.
+- Completed success: 49020091827 shortened bodyweight, 49020091859 reduced dose, 49020091845 short verified pair, 49020091825 alternating method, 49020091807 exact barbell figures, 49020091956 ordinary reconstruction, 49020091805 physical gallery audit. Status is not equivalent to inspection of exact markers.
+- Prior head 636d744: 49019290596 feature batch and 49019290541 gallery source audit were queued on last observation. Reconcile these and the outstanding lists in M3E-CONSOLIDATION.md. Prior f1c9145: 49018815158 and 49018815221 passed, 49018815101 in progress, 49018815300 and 49018815100 queued as last observed. Never cancel runs; distinguish each exact head. Recheck current status rather than assuming snapshot is current.
+
+Preserve exact accepted 17-field pair lifecycle, both 23-field mounted alternating records, exact 15-field mounted bodyweight record, specialized 95-workout recovery (152→102→152, 43 restoration bindings), all previous receipts, history and screenshot archives (263 global + 110 separate + 14 earlier and subsequent distinct archives; deduplicate before combining).
+
+## Next substantive work
+
+1. Reconcile CI, inspect screenshots, correct confirmed Profile and spacing regressions. Use local checkout/browser tooling if available. Do not spend the entire development session repeatedly polling CI; advance independent implementation.
+2. Build a whole-app feature placement / task ownership map and implement cohesive improvements, especially Today, Plan/Program and builder, Coach/Endless, Progress/History, Exercise library and setup, gym equipment, Profile/Settings, utilities and consent/error/loading/empty states. Make frequent actions direct, advanced options discoverable, and confirmations proportional to consequences.
+3. Consolidate real shared components and typography/spacing/surface roles rather than adding endless one-off overrides. Consider exercise creation placement relative to search and filters; audit settings reachability, contrast, responsive navigation, safe areas, keyboard, reduced motion, offline cold reopen and physical Android.
+4. Compare actual old/new task journeys with matching state where feasible, recording taps, decisions, scroll, readability, discoverability and return path. Mark improved/retained/regressed, fix regressions, inspect screenshots at 320/393/840/1280 and light/dark. Geometry alone does not establish premium UX.
+5. Update M3E-CONSOLIDATION.md and REMAINING-FEATURE-PORTS.md with implemented changes, exact verified evidence, pending checks, new checkpoint and realistic completion estimate. Keep this handoff current for agent switches. Do not claim release readiness until all mandatory gates and user review.
+
+## Completion reporting
+
+Report actual files changed and commit(s), tests executed and exact results, independently inspected screenshots, unresolved issues, separate engine/consolidation progress and next action. Never present queued CI, proposed components or a design specification as accepted implementation. No release until explicitly authorized.

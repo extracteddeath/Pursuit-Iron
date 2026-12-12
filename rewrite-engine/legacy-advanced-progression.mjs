@@ -4,6 +4,7 @@ import {estimateStrengthNumerator} from './strength-loading.mjs';
 import {validProgressionContext} from './phase-load-continuity.mjs';
 import {restoreWorkout,workoutReceipts} from './session-runtime.mjs';
 import {clockInterruptedExposure} from './workout-clock.mjs';
+import {planWeekHistory} from './continuous-history.mjs';
 // Exact legacy advanced intent is not an executable load prescription.
 // This intermediate representation is explicit, source-bound and protected.
 // The generic rewrite wave engine uses approved percentage exposures, not
@@ -37,6 +38,24 @@ export function reviewLegacyAdvancedProgression(row,{mode,phase,exercise,loading
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const fields=['exerciseId','slotId','gymId','equipmentInstanceId','attachmentId'];
 const sameIdentity=(a,b)=>a&&b&&fields.every(k=>a[k]===b[k]);
+// A completed archived block remains an authoritative prescription source.
+// The day and week chronology are explicit, not inferred from a slot name.
+function priorSource(plan,week,session,receipt,identity){
+    if(!session||receipt.dayId!==session.dayId)return null;
+    const history=planWeekHistory(plan),sources=history.filter(w=>w.id===receipt.weekId),current=history.filter(w=>w.id===week.id);
+    if(sources.length!==1||current.length!==1||history.indexOf(sources[0])>=history.indexOf(current[0]))return null;
+    const sourceWeek=sources[0],days=sourceWeek.sessions.filter(s=>s.dayId===receipt.dayId);
+    if(days.length!==1)return null;
+    const rows=days[0].exercises.filter(e=>e.slotId===identity.slotId&&e.exerciseId===identity.exerciseId);
+    return rows.length===1?{sourceWeek,sourceRow:rows[0]}:null;
+}
+function exactCompletedReplay(workspace,receipt){
+    const snapshots=(workspace.finishedWorkouts??[]).filter(w=>w.workoutId===receipt.workoutId);
+    const replay=snapshots.length===1?restoreWorkout(snapshots[0]):null;
+    if(replay?.status!=='session_ready'||replay.state.status!=='finished'||
+        !workoutReceipts(replay.state).receipts?.some(r=>same(r,receipt)))return null;
+    return replay.state;
+}
 export function legacyAdvancedContext(week,e){
     const p=e?.prescription,a=p?.legacyAdvancedProgression,x=p?.legacyRepRangeException;
     if(!a&&!x)return null;
@@ -72,12 +91,14 @@ export function reviewLegacyAdvancedIssuance({workspace,plan,week,session,exerci
     const prior=history[0];let load,reason,referenceId=null;
     if(prior){
         if(history[1]?.completedAt===prior.completedAt||prior.planId!==plan.id||prior.verified!==true||prior.completed!==true||
-            prior.mixedEquipment||prior.shortened||prior.timeLimitedSession||
+            prior.mixedEquipment||prior.shortened||prior.timeLimitedSession||prior.temporarySession||
             prior.temporaryLoad||prior.interruptionReturn||prior.manualEffort||prior.percentageProtocol||prior.strengthScheme||!workspace.finishedWorkouts?.some(w=>w.workoutId===prior.workoutId)||
             typeof verifyReceipt!=='function'||verifyReceipt(prior.receiptId))
             return fail('LEGACY_ADVANCED_COMPARABLE_REPLAY_REQUIRED',prior.receiptId);
         const archived=prior.legacyAdvancedIssuance?.context;
-        const sourceWeek=plan.weeks.find(w=>w.id===prior.weekId),sourceRow=sourceWeek?.sessions.find(s=>s.dayId===prior.dayId)?.exercises.find(e=>e.slotId===identity.slotId&&e.exerciseId===identity.exerciseId);
+        const origin=priorSource(plan,week,session,prior,identity);
+        if(!origin)return fail('LEGACY_ADVANCED_SOURCE_DAY_OR_WEEK_REVIEW_REQUIRED',prior.receiptId);
+        const {sourceWeek,sourceRow}=origin;
         const saved=sourceRow?.prescription,ordinary=prior.progressionContext;
         const old=archived??ordinary;
         if(!sourceRow||!saved||saved.legacyLoadingConvention!==context.loadingConvention||saved.role!==context.role||
@@ -99,12 +120,9 @@ export function reviewLegacyAdvancedIssuance({workspace,plan,week,session,exerci
         // continuous effort/capacity exposure. Keep the exact replayed
         // physical load when it still supports the new minimum, but do
         // not earn an increment. Recovery outside the slot is unrelated.
-        const snapshots=workspace.finishedWorkouts.filter(w=>w.workoutId===prior.workoutId);
-        const replay=snapshots.length===1?restoreWorkout(snapshots[0]):null;
-        if(replay?.status!=='session_ready'||replay.state.status!=='finished'||
-            !workoutReceipts(replay.state).receipts?.some(r=>same(r,prior)))
-            return fail('LEGACY_ADVANCED_COMPARABLE_REPLAY_REQUIRED',prior.receiptId);
-        const interrupted=clockInterruptedExposure(replay.state,identity.slotId);
+        const replay=exactCompletedReplay(workspace,prior);
+        if(!replay)return fail('LEGACY_ADVANCED_COMPARABLE_REPLAY_REQUIRED',prior.receiptId);
+        const interrupted=clockInterruptedExposure(replay,identity.slotId);
         referenceId=prior.receiptId;load=baseline;
         reason=interrupted?'LEGACY_ADVANCED_CLOCK_INTERRUPTED_HOLD':'LEGACY_ADVANCED_HOLD_VERIFIED_LOAD';
         const reliable=rows.every(r=>estimateStrengthNumerator(r)!==null)&&context.reps[1]<=8&&context.rir<=4;
@@ -157,7 +175,7 @@ export function validLegacyAdvancedIssued(exercise,input){
 // Exit from the dedicated source method into an ordinary saved row.
 // Hold a replayed compatible load; this is a transition, not a new PR,
 // an automatic increment or a fictitious ordinary historical receipt.
-export function reviewLegacyAdvancedExit({workspace,plan,week,exercise,identity,inventory,issuedAt,calibrationLoad,verifyReceipt}={}){
+export function reviewLegacyAdvancedExit({workspace,plan,week,session,exercise,identity,inventory,issuedAt,calibrationLoad,verifyReceipt}={}){
     const stock=resolveLoadInventory(inventory),p=exercise?.prescription;
     if(stock.status!=='inventory_ready'||!p)return null;
     const matches=(workspace.coachingReceipts??[]).filter(r=>sameIdentity(r.identity,identity)&&r.unit===stock.unit)
@@ -165,15 +183,17 @@ export function reviewLegacyAdvancedExit({workspace,plan,week,exercise,identity,
     if(!r?.legacyAdvancedIssuance)return null;
     const old=r.legacyAdvancedIssuance.context;
     const context={phase:week.phase,method:p.progressionMethod,sets:exercise.sets,reps:p.reps,rir:p.rir};
-    const sourceWeek=plan.weeks.find(w=>w.id===r.weekId),sourceRow=sourceWeek?.sessions.find(s=>s.dayId===r.dayId)?.exercises.find(e=>e.slotId===identity.slotId&&e.exerciseId===identity.exerciseId);
+    const origin=priorSource(plan,week,session,r,identity);
+    if(!origin)return fail('LEGACY_ADVANCED_SOURCE_DAY_OR_WEEK_REVIEW_REQUIRED',r.receiptId);
+    const {sourceWeek,sourceRow}=origin;
     const rows=r.sets;
     if(!validProgressionContext(context)||p.policyVersion!=='legacy-exact-baseline-v1'||p.loadingMode!=='external_load'||
         p.advancedTechnique||p.legacyEffortProfile||p.manualRirRange||p.strengthScheme||p.straightCurve||p.percentageProtocol||
         p.repFlex||p.owner==='manual'||Object.values(p.ownership??{}).includes('user')||p.role!==old.role||p.legacyLoadingConvention!==old.loadingConvention||
         old.phase==='recovery'||context.phase==='recovery'||r.planId!==plan.id||r.verified!==true||r.completed!==true||
         matches.some(x=>!int(x.completedAt,1,issuedAt))||matches[1]?.completedAt===r.completedAt||
-        r.mixedEquipment||r.shortened||r.timeLimitedSession||r.temporaryLoad||r.interruptionReturn||
-        !workspace.finishedWorkouts?.some(w=>w.workoutId===r.workoutId)||typeof verifyReceipt!=='function'||verifyReceipt(r.receiptId)||
+        r.mixedEquipment||r.shortened||r.timeLimitedSession||r.temporarySession||r.temporaryLoad||r.interruptionReturn||
+        typeof verifyReceipt!=='function'||verifyReceipt(r.receiptId)||!exactCompletedReplay(workspace,r)||
         !sourceRow||!same(old,legacyAdvancedContext(sourceWeek,sourceRow))||
         !Array.isArray(rows)||rows.length!==old.sets||r.plannedWorkingSets!==old.sets||
         rows.some((s,i)=>s.position!==i+1||s.status!=='performed'||nonComparable(s)||!int(s.rir,old.rir,10)||

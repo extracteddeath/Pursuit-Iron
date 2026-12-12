@@ -1,5 +1,5 @@
 import {reviewExerciseAlternatives} from './exercise-alternatives.mjs';
-import {reviewLegacyAdvancedProgression} from './legacy-advanced-progression.mjs';
+import {reviewLegacyAdvancedProgression,reviewLegacyAdvancedIssuance,reviewLegacyAdvancedExit} from './legacy-advanced-progression.mjs';
 import {restoreWorkout,workoutReceipts} from './session-runtime.mjs';
 import {createBrowserTrainingController} from './browser-training-controller.mjs';
 import {applyExerciseFeedback} from './exercise-feedback.mjs';
@@ -2056,6 +2056,41 @@ test('reviewed source wave and e1RM issue, complete and replay actual work witho
         assert.equal(renewed.issuance.exercises[0].legacyAdvancedIssuance.referenceId,receipt.receiptId);
         const expected=interrupted||method==='dynamic'?50:52.5;
         assert.equal(renewed.rows[0].issuedTarget.load,expected);
+        if(!interrupted&&!paired){
+            // Archive an actual completed source week in a detached logical
+            // plan projection. Never mutate the scheduled source workspace.
+            const before=structuredClone(w),archive=structuredClone(w.plans[0]),old=archive.weeks.shift();
+            archive.archivedBlocks=[{blockId:old.blockId,weeks:[old]}];
+            archive.continuous={mode:'guided'};
+            const wk=archive.weeks[0],day=wk.sessions[0],row=day.exercises[0];
+            const args={workspace:w,plan:archive,week:wk,session:day,exercise:row,identity:receipt.identity,
+                inventory:next.equipment[0].inventory,issuedAt:next.issuedAt,verifyReceipt:()=>null};
+            const reviewed=reviewLegacyAdvancedIssuance(args);
+            assert.equal(reviewed.status,'legacy_advanced_issuance_review',JSON.stringify(reviewed));
+            assert.equal(reviewed.referenceId,receipt.receiptId);
+            assert.deepEqual(reviewed.targets,renewed.issuance.exercises[0].legacyAdvancedIssuance.targets);
+            const wrongDay={...day,dayId:'lower'};
+            assert.equal(reviewLegacyAdvancedIssuance({...args,session:wrongDay}).reason,'LEGACY_ADVANCED_SOURCE_DAY_OR_WEEK_REVIEW_REQUIRED');
+            const duplicate=structuredClone(archive);
+            duplicate.archivedBlocks.push(structuredClone(duplicate.archivedBlocks[0]));
+            assert.equal(reviewLegacyAdvancedIssuance({...args,plan:duplicate}).reason,'LEGACY_ADVANCED_SOURCE_DAY_OR_WEEK_REVIEW_REQUIRED');
+            const ordinary=structuredClone(row);
+            ordinary.prescription.progressionMethod='double';
+            ordinary.prescription.reps=[3,5];
+            delete ordinary.prescription.legacyAdvancedProgression;
+            delete ordinary.prescription.legacyRepRangeException;
+            const exit=reviewLegacyAdvancedExit({...args,exercise:ordinary});
+            assert.equal(exit.status,'progression_review',JSON.stringify(exit));
+            assert.equal(exit.referenceId,receipt.receiptId);
+            assert.deepEqual(exit.targets.map(t=>t.load),[50,50,50]);
+            assert.equal(reviewLegacyAdvancedExit({...args,exercise:ordinary,session:wrongDay}).reason,'LEGACY_ADVANCED_SOURCE_DAY_OR_WEEK_REVIEW_REQUIRED');
+            const forged=structuredClone(w);forged.coachingReceipts[0].sets[0].reps++;
+            assert.equal(reviewLegacyAdvancedExit({...args,workspace:forged,exercise:ordinary}).reason,'LEGACY_ADVANCED_EXIT_REVIEW_REQUIRED');
+            assert.deepEqual(w,before);
+            console.log('M3E_LEGACY_ADVANCED_ARCHIVED_SOURCE',JSON.stringify({actual:true,method,completedWorkouts:w.finishedWorkouts.length,
+                archivedSource:true,exactTargets:true,exactReference:true,otherDayRefused:true,duplicateSourceRefused:true,
+                ordinaryExitHold:true,exitWrongDayRefused:true,exitTamperRefused:true,immutable:true,coldReplay:true}));
+        }
         if(paired){
             const independent=w.coachingReceipts.find(r=>r.identity.slotId==='upper:paired-curl');
             assert.ok(independent&&!independent.legacyAdvancedIssuance);

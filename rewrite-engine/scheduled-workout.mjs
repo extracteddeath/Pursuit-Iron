@@ -981,7 +981,7 @@ function startWorkout(workspace,request,shadow){
         }
         if(customRestorationRequested&&!reviewedCustomRestoration)
             return fail('CUSTOM_PLANNED_RESTORATION_APPROVAL_MISMATCH',e.slotId);
-        const legacyExit=!accessoryBoundary&&!p.strengthScheme&&!curve&&returnHistory.status==='ordinary_history'?reviewLegacyAdvancedExit({workspace,plan,week,exercise:e,identity,inventory:b.inventory,
+        const legacyExit=!accessoryBoundary&&!p.strengthScheme&&!curve&&returnHistory.status==='ordinary_history'?reviewLegacyAdvancedExit({workspace,plan,week,session,exercise:e,identity,inventory:b.inventory,
             issuedAt:request.issuedAt,calibrationLoad:b.calibrationLoad,verifyReceipt:id=>checkKnownEvidence(identity,inventory.unit,id)}):null;
         let reviewed=reviewedCustomRestoration??accessoryBoundary??legacyExit??(p.strengthScheme?reviewTopBackoff({scheme:p.strengthScheme,identity,
             inventory:b.inventory,basis:b.strengthBasis,history,asOf:request.issuedAt}):reviewProgression({identity,prescription:{...progressionContext},

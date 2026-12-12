@@ -647,7 +647,7 @@ export async function runBrowserWorkspacePilot(){
             const expectedPartialPlans=structuredClone(partialBefore.plans);
             const expectedPartialPlan=expectedPartialPlans.find(p=>p.id===dp.id);
             const expectedPartialEntry=expectedPartialPlan.calendar.entries.find(e=>e.id===req.sessionId);
-            check(expectedPartialEntry?.workoutId===req.workoutId&&expectedPartialEntry.status==='active',
+            check(expectedPartialEntry?.workoutId===req.workoutId&&expectedPartialEntry.status==='issued',
                 'exact partial scheduled completion source');
             expectedPartialEntry.status='completed';
             expectedPartialEntry.completedOn=today;

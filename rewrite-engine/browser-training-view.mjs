@@ -7216,7 +7216,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                         groupBlocked:row.status==='pending'&&row.kind!=='extension'&&!groupAllowsResolve(active,row),
                         extensionBlocked:row.status==='pending'&&!!pendingExtension&&row.id!==pendingExtension.id,
                         editBlocked:heldWork||row.kind!=='extension'&&active.rows.some(r=>(r.kind==='extension'||r.manualSupplementalSet&&!row.manualSupplementalSet)&&r.identity.slotId===row.identity.slotId),
-                        undoBlocked:heldWork||!groupAllowsUndo(active,row)||row.omissionReason==='TIME_LIMIT'||!!row.manualRosterOmission||!row.manualSupplementalSet&&!!supplemental||active.rows.some(r=>r.baseRowId===row.id&&r.status!=='pending'||row.kind==='working'&&r.kind==='extension'&&r.identity.slotId===row.identity.slotId&&r.baseRowId!==row.id),
+                        undoBlocked:heldWork||!groupAllowsUndo(active,row)||row.omissionReason==='TIME_LIMIT'||!!row.manualRosterOmission||!row.manualSupplementalSet&&!!supplemental||active.rows.some(r=>r.baseRowId===row.id&&(r.status!=='pending'||r.manualAmplifier===true)||row.kind==='working'&&r.kind==='extension'&&r.identity.slotId===row.identity.slotId&&r.baseRowId!==row.id),
                         last:workoutView.previousActuals?.byRowId?.[row.id]??null,
                         lastLimited:workoutView.previousActuals?.limited===true,actualStock:workoutView.actualEntryStock?.bySlotId?.[row.identity.slotId],
                         onPlate:(workoutView.actualEntryStock?.bySlotId?.[row.identity.slotId]?.plateInventory||(EXERCISES.find(e=>e.id===id)?.equipment??[]).some(v=>['barbell','smith'].includes(v)))?

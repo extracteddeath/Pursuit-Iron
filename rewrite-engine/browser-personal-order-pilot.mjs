@@ -81,7 +81,7 @@ export async function runBrowserPersonalOrderPilot(){
             disposeMotion=installAppMotion(host);disposeLayout=installNoticeLayout(host);root=createRoot(host);
             root.render(createElement(RewriteTrainingScreen,{session}));await idle();return session;
         };
-        await mount();await navigateTrainingPage(document,'Program');
+        const mountedSession=await mount();await navigateTrainingPage(document,'Program');
         const reviewOrder=async()=>{
             const picker=await wait(()=>host.querySelector('[data-program-edit-week]:not(:disabled)'),'program week picker');
             picker.value=plan.weeks[0].id;picker.dispatchEvent(new Event('change',{bubbles:true}));
@@ -96,8 +96,12 @@ export async function runBrowserPersonalOrderPilot(){
             return proposal;
         };
         await reviewOrder();check(same(original,await store.read()),'read-only order preview');
+        const cancelledFingerprint=mountedSession.lastSettingsReview?.approvalFingerprint;
+        check(typeof cancelledFingerprint==='string','actual cancelled order fingerprint');
         await click('Cancel review');await idle();
         check(!host.querySelector('[data-exercise-order-review]')&&same(original,await store.read()),'cancel immutable');
+        const cancelled=await mountedSession.acceptPlanSettings({accepted:true,fingerprint:cancelledFingerprint});
+        check(cancelled.reason==='EXACT_PLAN_SETTINGS_APPROVAL_REQUIRED'&&same(original,await store.read()),'cancelled exact order approval refused '+JSON.stringify(cancelled));
         const proposal=await reviewOrder();await capture('personal-order-review',proposal);
         await click('Apply reviewed settings');await wait(()=>button('Undo last settings change'),'order commit');await idle();
         const committed=await store.read(),edited=committed.plans[0];

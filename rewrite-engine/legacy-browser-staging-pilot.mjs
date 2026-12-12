@@ -3419,11 +3419,47 @@ try{
             await visible('[data-settings-directory-key="appearance"]');
             await page.click('[data-settings-directory-key="appearance"]');
             await visible('[data-rewrite-appearance]');
+            // All previews are real projected theme roles, not invented swatches.
+            const themeGeometry=[],themeViewport=page.viewport();
+            try{
+                for(const width of [320,393,840,1280]){
+                    await page.setViewport({...themeViewport,width});
+                    const row=await page.evaluate(async()=>{
+                        const {THEMES}=await import('/modules/presentation-theme.js');
+                        const {m3eColorRoles,m3eContrast}=await import('/modules/m3e-foundation.js');
+                        const main=document.querySelector('[data-rewrite-page="Settings"]');
+                        const rgb=hex=>'rgb('+[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)).join(', ')+')';
+                        const bounds=main.getBoundingClientRect(),choices=[...main.querySelectorAll('[data-rewrite-theme-option]')];
+                        const previews=choices.map(b=>{
+                            const id=b.dataset.rewriteThemeOption,t=THEMES[id],roles=m3eColorRoles(t.palette,t.base);
+                            const preview=b.querySelector('[data-palette-preview]'),surface=b.querySelector('.wpb-rewrite-palette-surface'),action=b.querySelector('.wpb-rewrite-palette-action');
+                            const r=b.getBoundingClientRect(),name=b.querySelector('.wpb-rewrite-palette-name');
+                            const exact=(el,bg,ink)=>getComputedStyle(el).backgroundColor===rgb(bg)&&getComputedStyle(el).color===rgb(ink);
+                            return {id,base:t.base,exact:exact(preview,roles.surface,roles['on-surface'])&&exact(surface,roles['surface-container-high'],roles['on-surface-container-high'])&&exact(action,roles.primary,roles['on-primary']),
+                                contrast:Math.min(m3eContrast(roles.surface,roles['on-surface']),m3eContrast(roles['surface-container-high'],roles['on-surface-container-high']),m3eContrast(roles.primary,roles['on-primary'])),
+                                w:r.width,h:r.height,inside:r.left>=bounds.left-1&&r.right<=bounds.right+1,readable:name.scrollWidth<=name.clientWidth+1,
+                                selected:b.getAttribute('aria-pressed')==='true',check:!!b.querySelector('[data-palette-selected]')};
+                        });
+                        return {width:innerWidth,expected:Object.keys(THEMES).length,previews,overflow:main.scrollWidth>main.clientWidth+1};
+                    });
+                    assert.equal(row.previews.length,row.expected);
+                    assert.ok(row.previews.every(p=>p.exact&&p.contrast>=4.5&&p.w>=47.9&&p.h>=47.9&&p.inside&&p.readable&&p.selected===p.check)&&!row.overflow,JSON.stringify(row));
+                    assert.deepEqual(row.previews.filter(p=>p.selected).map(p=>p.id),['graphite']);
+                    themeGeometry.push(row);
+                    await capture(page,'m3e-appearance-dark-'+width);
+                }
+            }finally{await page.setViewport(themeViewport);}
+            console.log('M3E_APPEARANCE_PALETTE_GEOMETRY',JSON.stringify({rows:themeGeometry,immutable:true}));
+            assert.deepEqual(await probe(),genesis);
             await page.click('[data-rewrite-theme-option="clay"]');
             await page.waitForFunction(()=>document.documentElement.style.colorScheme==='light'&&
                 document.querySelector('[data-rewrite-theme-option="clay"]').getAttribute('aria-pressed')==='true',{timeout:30000});
             assert.deepEqual(await probe(),genesis);
             assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('wpb:boot-theme')).id),'clay');
+            assert.equal(await page.$eval('[data-current-appearance]',el=>el.dataset.currentAppearance),'clay');
+            assert.equal(await page.$eval('[data-palette-selected]',els=>els.length),1);
+            await capture(page,'m3e-appearance-light-selected');
+
             await navigate(page,'Home');
             await clickText('Create your first plan');
             await page.waitForFunction(()=>[...document.querySelectorAll('label')].some(l=>l.textContent==='Plan name'),{timeout:30000});

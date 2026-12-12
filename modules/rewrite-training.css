@@ -939,7 +939,32 @@
 .wpb-rewrite-gallery input,.wpb-rewrite-gallery select,.wpb-rewrite-gallery button{min-height:48px;max-width:100%}
 .wpb-rewrite-gallery-entry{padding-block:12px;border-block-end:1px solid var(--pi-color-divider)}
 .wpb-rewrite-gallery-entry h3{margin-block:0 8px}
-.wpb-rewrite-gallery-entry summary{min-height:44px;align-content:center;cursor:pointer}
+.wpb-rewrite-gallery-entry summary{min-height:var(--pi-m3-touch-min,48px);align-content:center;cursor:pointer}
+/* Gallery baseline: starter specifications blended into the original seed
+   explanation, and search used a different field than other destinations.
+   Reuse shared search/title/disclosure roles without concealing setup warnings. */
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-gallery-search{min-width:0;margin-block:var(--pi-m3-space-12,12px)}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-gallery-search>label{margin-block:0 var(--pi-m3-space-4,4px)}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-gallery-search>.wpb-ui-search{min-width:0;max-width:100%}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-gallery-entry{
+  padding-block:var(--pi-m3-space-16,16px);min-width:0;
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-gallery-entry>.wpb-ui-section-title{
+  font-size:var(--pi-m3-type-title-medium-size,1rem);line-height:var(--pi-m3-type-title-medium-line,1.5rem);
+  font-weight:var(--pi-m3-type-title-medium-weight,500);overflow-wrap:anywhere;
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-gallery-starter{
+  padding:var(--pi-m3-space-12,12px);border-radius:var(--pi-m3-shape-medium,12px);
+  background:var(--pi-m3-secondary-container,var(--pi-color-control));color:var(--pi-m3-on-secondary-container,var(--wpb-theme-text));
+  font-weight:var(--pi-m3-type-title-medium-weight,500);font-variant-numeric:tabular-nums;
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-gallery-entry [data-gallery-use]{
+  width:100%;white-space:normal;overflow-wrap:anywhere;min-height:var(--pi-m3-touch-min,48px);
+  margin-block:var(--pi-m3-space-8,8px);
+}
+@media(forced-colors:active){
+  #root .wpb.wpb-rewrite-shell .wpb-rewrite-gallery-starter{background:Canvas;color:CanvasText;border:1px solid CanvasText}
+}
 .wpb-rewrite-gallery-entry code{overflow-wrap:anywhere}
 
 .wpb-rewrite-exercise-illustration{margin-block:12px;min-width:0}

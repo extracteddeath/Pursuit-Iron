@@ -5038,6 +5038,7 @@ function galleryStarter(entry){
 }
 function ProgramGallery({busy,protectedDraft,onSelect,onClose}){
     const [entries,setEntries]=useState(null),[error,setError]=useState(false),[query,setQuery]=useState(''),[filter,setFilter]=useState('all');
+    const gallerySearchId=useId();
     useEffect(()=>{
         const abort=new AbortController();
         (async()=>{
@@ -5067,7 +5068,8 @@ function ProgramGallery({busy,protectedDraft,onSelect,onClose}){
         error?h('p',{role:'status'},'Gallery unavailable. Your plans and draft are unchanged. Close and reopen to try again.'):
         entries===null?h('p',{role:'status'},'Loading gallery…'):
         h('div',null,
-            h('label',null,'Search gallery',h(UiField,{value:query,disabled:busy,'data-gallery-search':true,onChange:e=>setQuery(e.target.value)})),
+            h('div',{className:'wpb-rewrite-gallery-search'},h('label',{htmlFor:gallerySearchId},'Search gallery'),
+                h(UiSearchField,{id:gallerySearchId,value:query,disabled:busy,'data-gallery-search':true,onChange:e=>setQuery(e.target.value),onClear:busy?null:()=>setQuery(''),clearLabel:'Clear gallery search'})),
             h('label',null,'Show',h(UiField,{as:'select',value:filter,disabled:busy,'data-gallery-filter':true,onChange:e=>setFilter(e.target.value)},
                 h('option',{value:'all'},'All entries'),h('option',{value:'supported'},'Supported starters'),h('option',{value:'legacy'},'Legacy seeds only'))),
             h('p',{role:'status','data-gallery-count':entries.length},shown.length+' of '+entries.length+' entries · '+entries.filter(e=>galleryStarter(e)).length+' supported starters'),
@@ -5075,8 +5077,8 @@ function ProgramGallery({busy,protectedDraft,onSelect,onClose}){
             shown.map(e=>{
                 const starter=galleryStarter(e);
                 return h('article',{key:e.code,'data-gallery-entry':e.code,'data-gallery-supported':String(!!starter),className:'wpb-rewrite-gallery-entry'},
-                    h('h3',null,e.title),h('p',null,e.note),h('p',{className:'wpb-rewrite-support'},'By '+(e.author||'Unknown')+' · '+e.tags.join(' · ')),
-                    starter?h('div',null,h('p',null,'New starter: '+starter.count+' days/week · '+starter.minutes+' min/workout · '+label(starter.experience)+' · '+label(starter.volumeApproach)+' · '+starter.phases.map(p=>p.weeks+' weeks '+phaseTitle(p.phase)).join(' / ')),
+                    h(UiSectionTitle,{as:'h3'},e.title),h('p',null,e.note),h('p',{className:'wpb-rewrite-support'},'By '+(e.author||'Unknown')+' · '+e.tags.join(' · ')),
+                    starter?h('div',null,h('p',{className:'wpb-rewrite-gallery-starter','data-gallery-starter-summary':true},'New starter: '+starter.count+' days/week · '+starter.minutes+' min/workout · '+label(starter.experience)+' · '+label(starter.volumeApproach)+' · '+starter.phases.map(p=>p.weeks+' weeks '+phaseTitle(p.phase)).join(' / ')),
                         e.code==='PI-6S5M-C60F-ZR00-000F-2GC0-4W'&&h('p',{'data-gallery-hybrid':true},'Upper / Lower / Push / Pull / Legs. Required bench press on Day 1 and back squat on Day 2, three working sets each; later days emphasize hypertrophy. This is a new editable mixed-phase starter, not the original seed.'),
                         e.code==='PI-6SCM-C60F-ZR00-000E-2970-D0'&&h('p',{'data-gallery-phul':true},'Upper / Lower / Upper / Lower. Day 1 bench press and barbell row; Day 2 back squat and Romanian deadlift, three working sets each. Days 3 and 4 emphasize hypertrophy. New editable mixed-phase starter, not the original seed.'),
                         starter.equipment.length<DEFAULT_BUILDER_EQUIPMENT.length&&h('p',{'data-gallery-equipment':true},'Equipment: '+starter.equipment.map(label).join(', ')+'. Review availability before creating a plan.'),
@@ -5088,7 +5090,7 @@ function ProgramGallery({busy,protectedDraft,onSelect,onClose}){
                         Object.keys(starter.musclePriorities).length>0&&h('p',{'data-gallery-focus':true},'Focus: '+Object.keys(starter.musclePriorities).map(label).join(', ')+'. New starter choices; exercise selection and dose are reviewed separately.'),
                         action('Use starter choices',()=>onSelect(e),busy||protectedDraft,'tonal',{'data-gallery-use':e.code})):
                         h('p',{'data-gallery-legacy-disclosure':true},'Original legacy seed — exact reconstruction not supported. '+(GALLERY_WITHHELD_REASONS[e.code]??'')+' No plan will be generated from this code.'),
-                    h('details',null,h('summary',null,'Original seed reference'),h('code',null,e.code)));
+                    h('details',null,h(UiSummary,{variant:'disclosure'},'Original seed reference'),h('code',null,e.code)));
             })),
         action('Close gallery',onClose,busy,'text',{'data-gallery-close':true}));
 }

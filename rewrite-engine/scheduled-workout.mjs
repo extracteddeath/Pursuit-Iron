@@ -995,6 +995,49 @@ function startWorkout(workspace,request,shadow){
             progressionContext,loadingMode:p.loadingMode??'external_load',asOf:request.issuedAt,
             inventory:b.inventory,calibrationLoad:b.calibrationLoad,positionBaselines:b.positionBaselines,
             restoration:b.restoration,history}));
+        // A native, already reviewed productive block may prescribe a
+        // smaller visit after repeated comparable hard misses. That is
+        // not successful progression. Use the exact adjacent completed
+        // visit to calculate a strictly LOWER registered load; never
+        // bypass the ordinary adverse-evidence refusal for other plans,
+        // pain, unknown effort, interrupted work or manual ownership.
+        if(reviewed.reason==='FULL_EXPOSURE_REDUCED_DOSE_REVIEW_REQUIRED'&&
+            source.continuous&&source.constructionRecipe?.kind==='automatic'&&!customCatalog&&
+            !accessoryBoundary&&!returning&&!temporaryRequest&&!request.shortSession&&
+            returnHistory.status==='ordinary_history'&&['hypertrophy_compound','hypertrophy_isolation'].includes(p.role)&&
+            !owned(p)&&!e.userOwned&&!e.protected&&!week.protectedSlotIds?.includes(e.slotId)&&
+            p.progressionSelection?.source!=='manual'&&!p.advancedTechnique&&!p.legacyAdvancedProgression&&
+            !p.legacyPercentageReference&&!p.strengthScheme&&!curve&&
+            (p.loadingMode??'external_load')==='external_load'){
+            const weeks=planWeekHistory(source),i=weeks.findIndex(w=>w.id===week.id),previous=weeks[i-1],
+                first=weeks.find(w=>w.blockId===week.blockId&&w.weekInBlock===1),decision=first?.coachPhaseDecision;
+            const old=previous?.sessions.find(d=>d.dayId===session.dayId)?.exercises.find(x=>x.slotId===e.slotId&&x.exerciseId===e.exerciseId);
+            const clock=strengthHistory(),reference=clock.history?.find(r=>r.receiptId===reviewed.detail?.receiptId);
+            const actual=reference?.sets,prior=reference?.progressionContext;
+            const saved=workspace.finishedWorkouts?.filter(w=>w.workoutId===reference?.workoutId)??[];
+            if(decision?.policyVersion==='coach-phase-decision-v1'&&decision.nativeReplay&&decision.nextPhase===week.phase&&
+                previous?.status==='completed'&&previous.blockId===week.blockId&&previous.weekInBlock+1===week.weekInBlock&&
+                previous.audit?.status==='pass'&&week.audit?.status==='pass'&&old&&old.sets>e.sets&&
+                !old.userOwned&&!old.protected&&!previous.protectedSlotIds?.includes(e.slotId)&&!owned(old.prescription)&&
+                old.prescription.progressionSelection?.source!=='manual'&&!old.prescription.advancedTechnique&&
+                reference?.planId===source.id&&reference.weekId===previous.id&&reference.dayId===session.dayId&&
+                JSON.stringify(prior)===JSON.stringify(loadContext(previous,old))&&
+                clock.status==='clock_evidence_ready'&&saved.length===1&&!checkKnownEvidence(identity,inventory.unit,reference.receiptId)&&
+                !reference.shortened&&!reference.timeLimitedSession&&!reference.temporarySession&&reference.temporaryLoad===undefined&&
+                !reference.mixedEquipment&&!reference.interruptionReturn&&!reference.manualEffort&&!reference.clockInterruptedExposure&&
+                !reference.strengthScheme&&!reference.percentageProtocol&&!reference.legacyPercentage&&
+                Array.isArray(actual)&&actual.length===old.sets&&actual.every(r=>r.status==='performed'&&
+                    !r.pain&&!r.interrupted&&!r.nonComparable&&!r.techniqueBreakdown&&!r.recordIneligible&&
+                    int(r.rir,0,prior.rir)&&int(r.reps,1,prior.reps[0]-1)&&
+                    loadHundredths(r.load)>0&&inventory.loads.includes(loadHundredths(r.load)))){
+                const lower=reviewBoundaryLoads({identity,context:progressionContext,inventory:b.inventory,
+                    history:[reference],asOf:request.issuedAt,loadingMode:'external_load',role:p.role});
+                if(lower.status==='progression_review'&&lower.referenceId===reference.receiptId&&
+                    lower.targets.every(t=>t.load<actual.find(r=>r.position===t.position)?.load)){
+                    reviewed={...lower,evidence:{...lower.evidence,reviewedNativeHardMissReduction:true}};
+                }
+            }
+        }
         const reducedDoseCapacityTransfer=reviewed.reason==='FULL_EXPOSURE_REDUCED_DOSE_CAPACITY_TRANSFER_REQUIRED';
         // Only known prescription-boundary refusals can invoke the
         // conservative transfer authority. Never bypass bad history,

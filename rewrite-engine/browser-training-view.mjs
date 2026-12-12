@@ -188,8 +188,8 @@ const physicalTarget=(exerciseId,t)=>{
     const convention=(mode==='bodyweight'||garageGymMovementEligible(exercise)&&exercise.flags.bodyweight)&&t.load===0?'Zero added weight':mode==='external_load'?'Nominal band resistance':'';
     return target(t)+(convention?' · '+convention:'');
 };
-const section=(title,children,sectionKey)=>h(UiCard,{as:'section',className:'wpb-rewrite-card',
-    ...(typeof sectionKey==='string'?{'data-program-section':sectionKey,tabIndex:-1,'aria-label':title}:{})},
+const section=(title,children,sectionKey,scope='program')=>h(UiCard,{as:'section',className:'wpb-rewrite-card',
+    ...(typeof sectionKey==='string'?{['data-'+scope+'-section']:sectionKey,tabIndex:-1,'aria-label':title}:{})},
     h(UiSectionTitle,null,title),children);
 // Presentation of controller-owned prescriptions; no legacy calculation or inferred loads.
 const exerciseName=id=>EXERCISES.find(e=>e.id===id)?.name??label(id);
@@ -6442,14 +6442,25 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             ['schedule','Training schedule','Availability and calendar',Clock]]:[]),
         ['create',hasBuilderDraft?'Resume plan draft':'Create training plan','New program or cycle',Target]
     ];
-    const jumpProgramSection=key=>{
-        const root=trainingRoot.current,anchor=key==='directory'?root?.querySelector('[data-program-section-directory]'):root?.querySelector('[data-program-section="'+key+'"]');
+    const coachHasVolume=!!(v?.plan.continuous&&!active&&(v.plan.weeks.every(w=>w.status==='completed')&&v.plan.continuous.permissions.volume||[...(v.plan.archivedBlocks??[]).flatMap(b=>b.weeks),...v.plan.weeks].some(w=>w.volumeExperiment)));
+    const coachSections=v?.mode.canConfigure?[
+        ['preferences','Saved training preferences','Current programming choices',Layers],
+        ['limits','Future training preferences','Session limits, equipment and exclusions',Clock],
+        ['programming','Future programming','Split, frequency and muscle priorities',Dumbbell],
+        ['phase','Phase strategy','Future training phases and required lifts',Target],
+        ['permissions','Coaching permissions','Control what Coach can propose',Settings2],
+        ...(coachHasVolume?[['volume','Volume experiment','Review productive volume adjustments',Activity]]:[])
+    ]:[];
+    const jumpManagementSection=(scope,key)=>{
+        const root=trainingRoot.current,anchor=key==='directory'?root?.querySelector('[data-'+scope+'-section-directory]'):root?.querySelector('[data-'+scope+'-section="'+key+'"]');
         if(!anchor||busy||visibleSettings)return;
         const chrome=root.querySelector('.wpb-rewrite-chrome');
         root.scrollTop=Math.max(0,root.scrollTop+anchor.getBoundingClientRect().top-root.getBoundingClientRect().top-
             (chrome?.getBoundingClientRect().height??0)-12);
         anchor.focus({preventScroll:true});
     };
+    const jumpProgramSection=key=>jumpManagementSection('program',key);
+    const jumpCoachSection=key=>jumpManagementSection('coach',key);
     const fromProgramShare=page==='Data'&&settingsFocus==='program-share';
     const parentPage=settingsPanel||fromSettingsDirectory?'Settings':fromProgramShare?'Program':{Program:'Plan',Coach:'Program',History:'Progress',Strength:'Progress',Settings:'Profile',Gyms:'Profile',Recovery:'Profile',Data:'Profile',Workout:'Home',Alternatives:'Plan',Notes:active?'Workout':'History','Workout equipment':'Workout'}[page];
     return h(OriginalAppFrame,{theme:frameTheme,palette:THEMES[frameTheme].palette,adaptive:true,rootProps:{className:'wpb-rewrite-shell','data-rewrite-app-shell':true},frameClassName:'wpb-rewrite-tab-shell'+(page==='Workout'&&active?' wpb-m3-workout-shell':'')},
@@ -6490,8 +6501,9 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                     disabled:!canFinishWorkout,'aria-label':'Finish workout',title:'Finish workout'},
                     h(CheckCircle2,{size:22,'aria-hidden':true}),h('span',{className:'wpb-m3-visually-hidden'},'Finish workout'))):
             h(UiRootHeader,{title:creatingPlan?'New plan':settingsPanel?SETTINGS_TITLES[settingsPanel]:PAGE_TITLE[page]??page,
-                actions:page==='Profile'||managingProgram||searchAvailable?[
+                actions:page==='Profile'||managingProgram||page==='Coach'&&coachSections.length>0||searchAvailable?[
                     managingProgram&&h(UiAction,{key:'program-sections',variant:'icon','data-icon-only':true,'data-program-directory-shortcut':true,'aria-label':'Program sections',title:'Program sections',disabled:busy||!!visibleSettings,onClick:()=>jumpProgramSection('directory')},h(Layers,{size:22,'aria-hidden':true})),
+                    page==='Coach'&&coachSections.length>0&&h(UiAction,{key:'coach-sections',variant:'icon','data-icon-only':true,'data-coach-directory-shortcut':true,'aria-label':'Coach sections',title:'Coach sections',disabled:busy||!!visibleSettings,onClick:()=>jumpCoachSection('directory')},h(Layers,{size:22,'aria-hidden':true})),
                     page==='Profile'&&h(UiAction,{key:'settings',variant:'icon','data-icon-only':true,'data-profile-settings-shortcut':true,'aria-label':'Settings',title:'Settings',disabled:busy,onClick:()=>changePage('Settings')},h(Settings2,{size:22,'aria-hidden':true})),
                     searchAvailable&&h(UiAction,{key:'search',variant:'icon','data-icon-only':true,className:'wpb-root-search','aria-label':'Search',title:'Search',onClick:openGlobalSearch},h(Search,{size:20,'aria-hidden':true}))
                 ].filter(Boolean):null,
@@ -6662,6 +6674,9 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         v&&managingProgram&&v.mode.coaching&&section(v.mode.presetTitle,h('div',null,
             h('p',null,'Review your training evidence, future block decisions and coaching permissions in one place.'),
             action('Open coaching workspace',()=>changePage('Coach'),busy,'primary',{'data-rewrite-destination':'Coach'})),'coach'),
+        page==='Coach'&&coachSections.length>0&&h(UiCard,{as:'section',className:'wpb-you-settings-group','data-coach-section-directory':true,tabIndex:-1,'aria-label':'Coach sections'},
+            h(UiSectionTitle,{className:'wpb-rewrite-program-directory-title'},'Manage coaching'),
+            coachSections.map(([key,headline,supporting,Icon])=>h(UiListItem,{key,className:'wpb-you-settings-row',disabled:busy||!!visibleSettings,'data-coach-section-link':key,onClick:()=>jumpCoachSection(key),leading:h(Icon,{size:18,'aria-hidden':true}),headline,supporting,trailing:h(ChevronRight,{size:18,'aria-hidden':true})}))),
         v&&managingProgram&&section('Program and cycle',h('div',null,
             h('div',{className:'wpb-rewrite-setting-summary'},h('strong',null,v.mode.status==='mode_ready'?(v.mode.presetTitle??label(v.mode.mode)):label(v.mode.reason)),
                 v.mode.customized&&h(UiTag,null,'Custom permissions')),
@@ -6771,17 +6786,16 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             onTest:(exerciseId,after)=>run(()=>session.readPeakStrengthTest({workspaceRevision:screen.workspaceRevision,exerciseId}),after)}),'peak-event'),
         v&&managingProgram&&section('Training schedule',h(ScheduleSettings,{
             key:v.plan.id+':'+v.plan.revision,view:v,busy:busy||!!active||!!visibleSettings,onReview:reviewSettings}),'schedule'),
-        v&&page==='Coach'&&v.mode.canConfigure&&section('Saved training preferences',h(CoachPreferenceSummary,{plan:v.plan}),
-            ),
+        v&&page==='Coach'&&v.mode.canConfigure&&section('Saved training preferences',h(CoachPreferenceSummary,{plan:v.plan}),'preferences','coach'),
         v&&page==='Coach'&&v.mode.canConfigure&&section('Future training preferences',h(FutureIntentEditor,{
-            key:v.plan.id+':'+v.plan.revision,plan:v.plan,busy:busy||!!active||!!visibleSettings,onReview:reviewSettings})),
+            key:v.plan.id+':'+v.plan.revision,plan:v.plan,busy:busy||!!active||!!visibleSettings,onReview:reviewSettings}),'limits','coach'),
         v&&page==='Coach'&&v.mode.canConfigure&&section('Future programming',h(FutureTopologyEditor,{
-            key:'topology:'+v.plan.id+':'+v.plan.revision,plan:v.plan,busy:busy||!!active||!!visibleSettings,onReview:reviewFutureTopology})),
+            key:'topology:'+v.plan.id+':'+v.plan.revision,plan:v.plan,busy:busy||!!active||!!visibleSettings,onReview:reviewFutureTopology}),'programming','coach'),
         v&&page==='Coach'&&v.mode.canConfigure&&section('Phase strategy',h(FuturePhaseStrategyEditor,{
-            key:'phase-strategy:'+v.plan.id+':'+v.plan.revision,plan:v.plan,busy:busy||!!active||!!visibleSettings,onReview:reviewSettings})),
+            key:'phase-strategy:'+v.plan.id+':'+v.plan.revision,plan:v.plan,busy:busy||!!active||!!visibleSettings,onReview:reviewSettings}),'phase','coach'),
         v&&page==='Coach'&&v.mode.canConfigure&&section('Coaching permissions',h(CoachSettings,{
-            key:v.plan.id+':'+v.plan.revision,mode:v.mode,busy:busy||!!active||!!visibleSettings,onReview:reviewSettings})),
-        v&&page==='Coach'&&v.plan.continuous&&!active&&(v.plan.weeks.every(w=>w.status==='completed')&&v.plan.continuous.permissions.volume||[...(v.plan.archivedBlocks??[]).flatMap(b=>b.weeks),...v.plan.weeks].some(w=>w.volumeExperiment))&&
+            key:v.plan.id+':'+v.plan.revision,mode:v.mode,busy:busy||!!active||!!visibleSettings,onReview:reviewSettings}),'permissions','coach'),
+        v&&page==='Coach'&&coachHasVolume&&
             section('Volume experiment',h(VolumeExperimentPanel,{key:v.plan.id+':'+v.plan.revision,
                 report:volumeReport?.revision===screen.workspaceRevision&&volumeReport.planId===v.plan.id?volumeReport.result:null,
                 busy:busy||!!visibleSettings,onRead:()=>run(()=>session.readVolumeExperiment({workspaceRevision:screen.workspaceRevision}),result=>
@@ -6793,7 +6807,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 onChange:selection=>{setVolumeCandidates(null);setSettingsReview(null);return run(()=>session.reviewVolumeChange({workspaceRevision:screen.workspaceRevision,selection}),result=>{
                     if(result.status==='operation_review')setSettingsReview(result);
                     else if(result.status==='volume_candidates_ready')setVolumeCandidates({revision:screen.workspaceRevision,planId:v.plan.id,result});
-                });}})),
+                });}}),'volume','coach'),
         showSettingsReview&&visibleSettings&&section(workoutReviewPreferences?'Review workout permissions':prescriptionEditReview?'Review program prescription':restEditReview?'Review programmed rest':orderEditReview?'Review exercise order':pairEditReview?'Review exercise pairing':volumeDecisionReview?'Review volume decision':removalReview?(visibleSettings.proposal.transition?.record?.interior?'Review interior deload removal':'Review final deload removal'):reconstruction?'Review '+label(visibleSettings.proposal.operation):'Review plan settings',h(UiReviewBody,{'data-settings-review':true,ref:reviewAnchor,tabIndex:-1,role:'region','aria-label':'Reviewed plan proposal'},
             h('p',null,removalReview?'Only the listed unissued recovery weeks and their scheduled sessions will be removed. All remaining weeks and recorded workouts are retained.':reconstruction?'Review the exact proposed weeks before applying. The source plan and recorded workouts remain protected.':
                 prescriptionEditReview?'Only the reviewed unissued exercise changes. Recorded workouts and unrelated prescriptions are retained.':

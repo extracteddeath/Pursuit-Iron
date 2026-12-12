@@ -2395,6 +2395,26 @@ test('planned custom exercise scoped catalog supports actual ordinary progressio
         assert.equal(result.status,'operation_unchanged',JSON.stringify({operation,status:result.status,reason:result.reason,detail:result.detail}));
         restReconstruction.push(operation);
     }
+    // The rest choice is week-local: later-only and disjoint planned
+    // scopes must remain no-ops; neither may rewrite a completed week
+    // or silently widen the requested scope to the remainder of the block.
+    const restStable=structuredClone(restState);
+    for(const operation of ['optimize','refresh']){
+        const base={operation,expectedWorkspaceRevision:restState.revision,sourcePlanId:restEdited.id,
+            expectedPlanRevision:restEdited.revision,targetPolicyVersion:restEdited.policyVersion,
+            construction:restRecipe.construction,recordConstructionRecipe:true};
+        for(const scopeWeekIds of [[restEdited.weeks[2].id],[restWeek.id,restEdited.weeks[3].id],
+            restEdited.weeks.slice(1).map(x=>x.id)]){
+            const result=await reviewPlanOperation(restState,{...base,scopeWeekIds});
+            assert.equal(result.status,'operation_unchanged',JSON.stringify({operation,scopeWeekIds,status:result.status,reason:result.reason,detail:result.detail}));
+        }
+        const completed=await reviewPlanOperation(restState,{...base,scopeWeekIds:[restEdited.weeks[0].id]});
+        assert.equal(completed.status,'operation_unresolved');
+        const altered=structuredClone(base);altered.construction.input.phases[0].visits[0].setupSeconds+=1;
+        const invalid=await reviewPlanOperation(restState,{...altered,scopeWeekIds:[restWeek.id]});
+        assert.equal(invalid.status,'operation_unresolved');
+    }
+    assert.deepEqual(restState,restStable);
     // Actual controller transaction and undo: use a separate branch so
     // the accepted source execution and its immutable history stay intact.
     let restBranch=structuredClone(w);

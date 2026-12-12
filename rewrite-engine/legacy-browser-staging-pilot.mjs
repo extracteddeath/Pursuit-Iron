@@ -76,7 +76,37 @@ let browser;
 try{
     browser=await puppeteer.launch({executablePath:process.env.CHROME_BIN||'/usr/bin/google-chrome',
         headless:true,protocolTimeout:process.env.PURSUIT_FREESTYLE_ONLY==='1'?2400000:uiBatchOnly||process.env.PURSUIT_SPECIALIZED_RECOVERY==='1'?1080000:600000,args:['--no-sandbox','--disable-dev-shm-usage']});
-    if(process.env.PURSUIT_BARBELL_FIGURES==='1'){
+    if(process.env.PURSUIT_PERSONAL_EDITS_ONLY==='1'){
+        // Focused isolated acceptance uses the very same mounted journey,
+        // but avoids waiting for the unrelated whole-browser batch.
+        for(const sameWeek of [false,true]){
+            const context=await browser.createBrowserContext(),page=await context.newPage();
+            try{
+                page.on('pageerror',e=>console.error('PERSONAL_EDIT_PAGE_ERROR',e.stack??String(e)));
+                await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+                await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
+                for(const url of ['/app.css','/modules/rewrite-training.css','/modules/workout-machine-switch.css'])await page.addStyleTag({url});
+                if(screenshotDir)await page.exposeFunction('captureCustomShort',name=>capture(page,name).then(()=>true));
+                const result=await page.evaluate(async sameWeek=>{
+                    const {runBrowserPersonalOrderPilot}=await import('/rewrite-engine/browser-personal-order-pilot.mjs');
+                    return runBrowserPersonalOrderPilot({combined:true,sameWeek});
+                },sameWeek);
+                const expected={actual:true,workouts:2,sets:12,receipts:4,priorReferences:2,exactCatalog:true,methodRetained:true,
+                    exactTargets:true,firstOrder:true,secondOrder:true,publicReview:true,staleRefused:true,optimize:true,refresh:true,
+                    exactTimer:true,history:true,coldReplay:true,immutable:true};
+                if(sameWeek)Object.assign(expected,{exactAuthoredRow:true,orderCancelled:true,orderUndo:true,orderReapply:true});
+                assert.deepEqual(result,expected);
+                if(screenshotDir){
+                    const prefix=sameWeek?'same-week-':'combined-';
+                    for(const name of ['personal-order-review','personal-order-logger','personal-order-history',
+                        'prescription-review','prescription-start','prescription-logger','prescription-history',...(sameWeek?['order-review']:[])]){
+                        const png=await readFile(resolve(screenshotDir,prefix+name+'.png'));assert.equal(png.subarray(0,8).toString('hex'),'89504e470d0a1a0a',prefix+name);
+                    }
+                }
+                console.log(sameWeek?'M3E_MOUNTED_PERSONAL_PRESCRIPTION_THEN_ORDER':'M3E_MOUNTED_PERSONAL_ORDER_THEN_PRESCRIPTION',JSON.stringify(result));
+            }finally{await context.close();}
+        }
+    }else if(process.env.PURSUIT_BARBELL_FIGURES==='1'){
         const context=await browser.createBrowserContext(),page=await context.newPage();
         try{
             page.on('pageerror',error=>console.error('M3E_BARBELL_PAGE_ERROR',error.stack??String(error)));

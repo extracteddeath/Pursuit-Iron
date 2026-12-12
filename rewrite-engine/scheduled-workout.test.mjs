@@ -3262,7 +3262,7 @@ test('scheduled manual amplifier cannot bypass adverse exact-scope lineage with 
 
 test('scheduled optional amplifier authored and automatic prescriptions retain exact stopped-reentry suspension',async()=>{
     const {amplifierExposure}=await import('./exercise-effectiveness.mjs');
-    const {reviewAutomaticAmplifierHold}=await import('./amplifier-progression.mjs');
+    const {reviewAutomaticAmplifierHold,verifyIssuedAmplifierDecisionProvenance}=await import('./amplifier-progression.mjs');
     for(const source of ['automatic','authored','manual']){
         let w=setup(),p=w.plans[0];
         p.weeks=Array.from({length:7},(_,i)=>{
@@ -3344,7 +3344,40 @@ test('scheduled optional amplifier authored and automatic prescriptions retain e
             context:completed.receipt.progressionContext,asOf:completed.receipt.completedAt+1,type:'lengthened_partials'});
         assert.equal(final.status,'hold_review');assert.equal(final.hold,null);assert.equal(final.reentry,undefined);
         assert.equal(w.finishedWorkouts.length,7);assert.ok(w.plans[0].weeks.every(wk=>wk.status==='completed'));
+        const saved=structuredClone(w);
+        for(const snapshot of w.finishedWorkouts){
+            assert.equal(verifyIssuedAmplifierDecisionProvenance(w,snapshot),true);
+            assert.equal(reviewFinishedReceiptRepair(w,snapshot.workoutId).status,'receipt_repair_not_needed');
+        }
+        // Structural replay alone cannot establish cross-workout authority.
+        const missing=structuredClone(w);
+        missing.coachingReceipts=missing.coachingReceipts.filter(r=>r.receiptId!==h1.receiptId);
+        assert.equal(verifyIssuedAmplifierDecisionProvenance(missing,stopped.snap),false);
+        assert.equal(reviewFinishedReceiptRepair(missing,stopped.snap.workoutId).reason,'FINISHED_ISSUED_AMPLIFIER_AUTHORITY_REQUIRED');
+        const forged=structuredClone(w),index=forged.finishedWorkouts.findIndex(s=>s.workoutId===stopped.snap.workoutId);
+        const snapshot=forged.finishedWorkouts[index];
+        snapshot.issuance.exercises[0].amplifierReentry.heldReceiptIds.reverse();
+        const replay=restoreWorkout(snapshot);
+        assert.equal(replay.status,'session_ready');
+        forged.finishedWorkouts[index]=replay.state;
+        assert.equal(verifyIssuedAmplifierDecisionProvenance(forged,replay.state),false);
+        assert.equal(reviewFinishedReceiptRepair(forged,replay.state.workoutId).reason,'FINISHED_ISSUED_AMPLIFIER_AUTHORITY_REQUIRED');
+        // Repair of the target's missing derived receipt remains possible.
+        const targetMissing=structuredClone(w);
+        targetMissing.coachingReceipts=targetMissing.coachingReceipts.filter(r=>r.workoutId!==completed.snap.workoutId);
+        assert.equal(verifyIssuedAmplifierDecisionProvenance(targetMissing,completed.snap),true);
+        assert.equal(reviewFinishedReceiptRepair(targetMissing,completed.snap.workoutId).status,'receipt_repair_review');
+        // Future feedback edits cannot retroactively revoke the as-of decision.
+        const correction=applyExerciseFeedback(w,{expectedWorkspaceRevision:w.revision,event:{
+            id:'later-feedback-'+source,workoutId:h1.workoutId,slotId:h1.identity.slotId,
+            at:completed.receipt.completedAt+1000,previousEventId:'feedback-'+h1.workoutId,
+            feedback:{fatigue:'high',discomfort:'none',preference:'neutral'}}});
+        assert.equal(correction.status,'training_ready',JSON.stringify(correction));
+        assert.equal(verifyIssuedAmplifierDecisionProvenance(correction.workspace,stopped.snap),true);
+        assert.deepEqual(w,saved);
     }
+    console.log('M3E_ISSUED_AMPLIFIER_PROVENANCE',JSON.stringify({actual:true,workouts:21,allSources:true,validHistory:true,missingHeldRefused:true,
+        structuralForgeryRefused:true,repairRefused:true,targetReceiptRepairAllowed:true,laterFeedbackAsOf:true,immutable:true}));
     console.log('M3E_SCHEDULED_AUTHORED_AMPLIFIER_REENTRY',JSON.stringify({actual:true,sources:['automatic','authored','manual'],workouts:21,exactAdverseOrigin:true,exactReview:true,
         stoppedRetained:true,noInventedActual:true,twoFreshHeld:true,completedRetrialClears:true,immutablePrescriptions:true,
         immutableReceipts:true,coldReplay:true,terminalCalendar:true}));

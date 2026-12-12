@@ -3694,8 +3694,25 @@ try{
                 const g=await readStage();
                 assert.equal(g.controls,5);assert.equal(g.current,1);assert.ok(g.minimumTouch>=48);assert.equal(g.noOverflow,true);
                 assert.equal(g.selectedVisible,true,JSON.stringify(g));
-                stageGeometry.push({...g,lastStageVisible:last.selectedVisible,editGeometry,directEdit:true});
+                const equipmentGeometry=await page.$eval('.wpb-rewrite-builder-equipment',grid=>{
+                    const bounds=grid.getBoundingClientRect(),labels=[...grid.querySelectorAll('label')];
+                    const rows=labels.map(label=>{
+                        const rect=label.getBoundingClientRect(),input=label.querySelector('input[type="checkbox"]');
+                        return {w:rect.width,h:rect.height,contained:rect.left>=bounds.left-1&&rect.right<=bounds.right+1,
+                            exactSelection:!!input&&(label.dataset.selected==='true')===input.checked};
+                    });
+                    const actions=grid.closest('form').querySelector('.wpb-rewrite-builder-actions');
+                    return {count:rows.length,minimumTouch:Math.min(...rows.map(r=>Math.min(r.w,r.h))),
+                        contained:rows.every(r=>r.contained),exactSelection:rows.every(r=>r.exactSelection),
+                        footer:[...actions.querySelectorAll('button')].map(b=>({text:b.textContent.trim(),h:b.getBoundingClientRect().height}))};
+                });
+                assert.ok(equipmentGeometry.count>0&&equipmentGeometry.minimumTouch>=47.9&&equipmentGeometry.contained&&equipmentGeometry.exactSelection,JSON.stringify(equipmentGeometry));
+                assert.deepEqual(equipmentGeometry.footer.map(x=>x.text),['Previous step','Continue']);
+                assert.ok(equipmentGeometry.footer.every(x=>x.h>=47.9),JSON.stringify(equipmentGeometry));
+                stageGeometry.push({...g,lastStageVisible:last.selectedVisible,editGeometry,directEdit:true,equipmentGeometry});
                 await capture(page,'m3e-builder-stage-'+width);
+                await page.$eval('.wpb-rewrite-builder-equipment',el=>el.scrollIntoView({block:'start',behavior:'instant'}));
+                await capture(page,'m3e-builder-equipment-'+width);
             }
             await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
             console.log('M3E_BUILDER_STAGE_GEOMETRY',JSON.stringify(stageGeometry));

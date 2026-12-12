@@ -4937,6 +4937,48 @@ function PeakEventEditor({view,busy,onReview,onForecast,onTest}){
         saved?.kind==='strength_test'&&h(PeakStrengthTestPanel,{view,busy,onTest}),
         saved&&action('Review clearing peak event',()=>onReview({kind:'peak_event',peakEvent:{action:'clear'}}),busy,'text'));
 }
+// Compress only consecutive identical, non-omitted working targets. Keep
+// every exact issued row mounted, and allow one action to expand all rows.
+function ScheduledReviewSetList({preview,scheduledSession,busy}){
+    const [expanded,setExpanded]=useState(false);
+    const groups=preview.rows.reduce((groups,row)=>{
+        const last=groups.at(-1);
+        if(last?.slotId===row.identity.slotId)last.rows.push(row);
+        else groups.push({slotId:row.identity.slotId,rows:[row]});
+        return groups;
+    },[]);
+    const visits=groups.map(group=>{
+        const runs=[];
+        group.rows.forEach((row,index)=>{
+            const previous=runs.at(-1),eligible=row.kind==='working'&&!row.omissionReason;
+            const exact=JSON.stringify([row.kind,row.target]);
+            if(eligible&&previous?.eligible&&previous.exact===exact)previous.rows.push({row,index});
+            else runs.push({eligible,exact,rows:[{row,index}]});
+        });
+        return {...group,runs};
+    });
+    const hasRepeated=visits.some(g=>g.runs.some(run=>run.rows.length>1));
+    return h('div',{className:'wpb-scheduled-review-sets','data-scheduled-review-sets':true,'data-preview-expanded':expanded?'true':'false'},
+        h('div',{className:'wpb-scheduled-review-set-heading'},h('h3',null,'Working sets'),
+            hasRepeated&&action(expanded?'Group identical sets':'Show individual sets',()=>setExpanded(x=>!x),busy,'text',{'data-preview-expand-sets':true,'aria-expanded':expanded})),
+        visits.map(group=>{
+            const first=group.rows[0],name=preview.issuance.exercises.find(e=>e.identity.slotId===group.slotId)?.customCatalog?.entry.name??exerciseName(first.identity.exerciseId);
+            return h('div',{key:first.id,className:'wpb-scheduled-review-exercise','data-scheduled-review-slot':group.slotId},
+                h('h4',null,name),
+                group.runs.flatMap(run=>run.rows.map(({row,index},i)=>{
+                    const mode=bodyweightBandsMovementMode(EXERCISES.find(e=>e.id===row.identity.exerciseId));
+                    const bodyweight=row.target.load===0&&scheduledSession.exercises.some(e=>e.slotId===row.identity.slotId&&e.prescription.loadingMode==='bodyweight');
+                    const count=!expanded&&i===0?run.rows.length:1,end=index+count;
+                    const indexText=count>1?(index+1)+'–'+end:String(index+1);
+                    return h('p',{key:row.id,'data-preview-row':row.id,'data-preview-group-count':count,hidden:!expanded&&i>0,
+                        ...(row.omissionReason==='TIME_LIMIT'?{'data-preview-omitted':true}:{}),...(bodyweight?{'data-preview-bodyweight':true}:mode==='external_load'?{'data-preview-band-nominal':true}:{})},
+                        h('span',{className:'wpb-scheduled-review-set-index','aria-label':count>1?'Sets '+(index+1)+' through '+end:'Set '+(index+1)},indexText),
+                        h('span',null,h('span',{className:'wpb-m3-visually-hidden'},name+' · '),
+                            (bodyweight?'Bodyweight (0 added '+row.target.unit+') · '+row.target.reps+' reps · '+(row.target.rir===null?'RIR not set':row.target.rir+' RIR'):
+                            (mode==='external_load'?row.target.load+' '+row.target.unit+' nominal resistance · '+row.target.reps+' reps · '+(row.target.rir===null?'RIR not set':row.target.rir+' RIR'):target(row.target)))+(row.omissionReason==='TIME_LIMIT'?' · Omitted for time':'')));
+                })));
+        }));
+}
 function WaveRestorationConsent({preview,plan,busy,onStart}){
     const [accepted,setAccepted]=useState(false),reviews=preview.waveRestorationReviews;
     const isPostPeak=r=>['RESTORE_PRE_PEAK_STRENGTH_CAPACITY','RESTORE_PRE_PEAK_ACCESSORY_BASELINE'].includes(r.reason);
@@ -7352,28 +7394,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             preview.issuance.exercises.filter(e=>e.legacyAdvancedIssuance).map(e=>h(LegacyAdvancedReviewNotice,{key:'advanced:'+e.identity.slotId,exercise:e})),
             preview.issuance.exercises.map(e=>h(PrescriptionExplanation,{key:e.identity.slotId,exercise:e,
                 review:preview.reviews?.find(r=>r.slotId===e.identity.slotId),rows:preview.rows.filter(r=>r.identity.slotId===e.identity.slotId)})),
-            h('div',{className:'wpb-scheduled-review-sets','data-scheduled-review-sets':true},
-                h('h3',null,'Working sets'),
-                preview.rows.reduce((groups,row)=>{
-                    const last=groups.at(-1);
-                    if(last?.slotId===row.identity.slotId)last.rows.push(row);
-                    else groups.push({slotId:row.identity.slotId,rows:[row]});
-                    return groups;
-                },[]).map(group=>{
-                    const first=group.rows[0];
-                    const name=preview.issuance.exercises.find(e=>e.identity.slotId===group.slotId)?.customCatalog?.entry.name??exerciseName(first.identity.exerciseId);
-                    return h('div',{key:first.id,className:'wpb-scheduled-review-exercise','data-scheduled-review-slot':group.slotId},
-                        h('h4',null,name),
-                        group.rows.map((row,index)=>{
-                            const mode=bodyweightBandsMovementMode(EXERCISES.find(e=>e.id===row.identity.exerciseId));
-                            const bodyweight=row.target.load===0&&v.nextSession.session.exercises.some(e=>e.slotId===row.identity.slotId&&e.prescription.loadingMode==='bodyweight');
-                            return h('p',{key:row.id,'data-preview-row':row.id,...(row.omissionReason==='TIME_LIMIT'?{'data-preview-omitted':true}:{}),...(bodyweight?{'data-preview-bodyweight':true}:mode==='external_load'?{'data-preview-band-nominal':true}:{})},
-                                h('span',{className:'wpb-scheduled-review-set-index','aria-label':'Set '+(index+1)},index+1),
-                                h('span',null,h('span',{className:'wpb-m3-visually-hidden'},name+' · '),
-                                    (bodyweight?'Bodyweight (0 added '+row.target.unit+') · '+row.target.reps+' reps · '+(row.target.rir===null?'RIR not set':row.target.rir+' RIR'):
-                                    (mode==='external_load'?row.target.load+' '+row.target.unit+' nominal resistance · '+row.target.reps+' reps · '+(row.target.rir===null?'RIR not set':row.target.rir+' RIR'):target(row.target)))+(row.omissionReason==='TIME_LIMIT'?' · Omitted for time':'')));
-                        }));
-                })),
+            h(ScheduledReviewSetList,{key:preview.request.workoutId,preview,scheduledSession:v.nextSession.session,busy}),
             preview.issuance.readiness?h(ReadinessStartConsent,{key:preview.request.workoutId,preview,plan:v.plan,busy,onStart:consent=>run(()=>session.acceptStart(consent),result=>{
                 setPreview(null);setEquipment(null);setArchivedReview(null);setArchivedLoads({});if(result.status==='training_ready'){setWorkoutCompletion(null);setPage('Workout');}
             })}):preview.waveRestorationReviews?.length?h(WaveRestorationConsent,{key:preview.request.workoutId,preview,plan:v.plan,busy,onStart:consent=>run(()=>session.acceptStart(consent),result=>{

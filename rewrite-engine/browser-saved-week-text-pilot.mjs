@@ -39,7 +39,9 @@ export async function runSavedWeekTextPilot(){
         check(review.status==='operation_review',JSON.stringify(review));
         const committed=await controller.acceptPlan(review,{accepted:true,fingerprint:review.approvalFingerprint},'save-share-fixture');
         check(committed.status==='transaction_committed',JSON.stringify(committed));
-        const before=await store.read(),plan=before.plans[0],session=createTrainingScreenSession(controller);
+        let serial=0;
+        const before=await store.read(),plan=before.plans[0],session=createTrainingScreenSession(controller,{
+            today:()=> '2026-12-12',clock:()=>({timebaseId:'share',wallMs:Date.UTC(2026,11,12,15),elapsedMs:0}),newId:()=> 'share-ui-'+(++serial)});
         await session.select(plan.id);
         root=createRoot(host);root.render(createElement(RewriteTrainingScreen,{session}));
         await navigateTrainingPage(document,'Data');

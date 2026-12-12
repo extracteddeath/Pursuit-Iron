@@ -2388,8 +2388,13 @@ test('planned custom exercise scoped catalog supports actual ordinary progressio
     assert.equal(previewShort.reason,'EXACT_SHORT_SESSION_REVIEW_REQUIRED',JSON.stringify(previewShort));
     const q=previewShort.detail;
     assert.equal(q.status,'short_session_review',JSON.stringify(q));
-    assert.deepEqual(q.selections.map(x=>[x.plannedSets,x.selectedSets,x.reason]),[[6,5,'focused']]);
-    assert.equal(q.omittedSets,1);assert.ok(q.estimatedSeconds<=1200&&q.originalSeconds>1200);
+    assert.deepEqual(q.selections.map(x=>[x.plannedSets,x.selectedSets,x.reason]),[[6,2,'focused']]);
+    // Issuance uses the audited overhead (or conservative 420s
+    // fallback), not the construction input's requested overhead.
+    const visit=shortSession.exercises[0],estimate=n=>q.overheadSeconds+visit.setupSeconds+n*visit.activeSeconds+(n-1)*visit.prescription.restSeconds;
+    assert.equal(q.estimatedSeconds,estimate(2));assert.equal(q.originalSeconds,estimate(6));
+    assert.equal(q.omittedSets,4);assert.ok(q.estimatedSeconds<=1200&&estimate(3)>1200);
+    console.log('M3E_CUSTOM_SHORT_TIMING',JSON.stringify({overhead:q.overheadSeconds,setup:visit.setupSeconds,active:visit.activeSeconds,rest:visit.prescription.restSeconds,retainedSeconds:q.estimatedSeconds,fullSeconds:q.originalSeconds}));
     const tamperedCatalog=structuredClone(shortStart);tamperedCatalog.shortSession.catalog=[...EXERCISES,{...snapshot.entry,muscles:{triceps:{credit:1}}}];
     assert.equal(startScheduledWorkout(shortBase,tamperedCatalog).reason,'EXACT_PLANNED_CUSTOM_CATALOG_REQUIRED');
     const approvedShort={...shortStart,shortSession:{...shortStart.shortSession,accepted:true,review:q}};
@@ -2397,7 +2402,7 @@ test('planned custom exercise scoped catalog supports actual ordinary progressio
     assert.equal(shortened.status,'training_ready',JSON.stringify(shortened));
     let shortState=shortened.workspace;
     assert.deepEqual(shortState.activeWorkout.issuance.exercises[0].customCatalog,snapshot);
-    assert.equal(shortState.activeWorkout.rows.filter(r=>r.omissionReason==='TIME_LIMIT').length,1);
+    assert.deepEqual(shortState.activeWorkout.rows.filter(r=>r.omissionReason==='TIME_LIMIT').map(r=>[r.position,r.status,r.actual]),[3,4,5,6].map(position=>[position,'skipped',null]));
     for(const row of shortState.activeWorkout.rows.filter(r=>r.status==='pending')){
         const logged=applyScheduledWorkoutEvent(shortState,event(shortState,'complete',{rowId:row.id,
             actual:{load:row.target.load,reps:row.target.reps,rir:row.target.rir,unit:'lb'}}));
@@ -2408,8 +2413,8 @@ test('planned custom exercise scoped catalog supports actual ordinary progressio
     const shortFinished=shortState.finishedWorkouts[0],shortReceipt=shortState.coachingReceipts[0];
     assert.deepEqual(shortState.coachingReceipts,workoutReceipts(shortFinished).receipts);
     assert.equal(shortReceipt.identity.exerciseId,id);assert.equal(shortReceipt.plannedWorkingSets,6);
-    assert.equal(shortReceipt.sets.filter(r=>r.status==='performed').length,5);
-    assert.equal(shortReceipt.sets[5].omissionReason,'TIME_LIMIT');assert.ok(!Object.hasOwn(shortReceipt.sets[5],'reps'));
+    assert.equal(shortReceipt.sets.filter(r=>r.status==='performed').length,2);
+    assert.ok(shortReceipt.sets.slice(2).every(r=>r.omissionReason==='TIME_LIMIT'&&!Object.hasOwn(r,'reps')));
     assert.deepEqual(restoreWorkout(JSON.parse(JSON.stringify(shortFinished))).state,shortFinished);
     const fullReturn=startScheduledWorkout(shortState,issue(shortState,'2026-12-08','personal-full-return'));
     assert.equal(fullReturn.status,'training_ready',JSON.stringify(fullReturn));
@@ -2418,7 +2423,7 @@ test('planned custom exercise scoped catalog supports actual ordinary progressio
     assert.ok(fullReturn.workspace.activeWorkout.rows.filter(r=>r.kind==='working').every(r=>r.status==='pending'&&r.target.load===25));
     assert.deepEqual(shortState.plans[0].weeks.map(w=>w.sessions),shortPlan.weeks.map(w=>w.sessions));
     assert.deepEqual(shortBase,shortOriginal);assert.deepEqual(fullReturn.workspace.finishedWorkouts,shortState.finishedWorkouts);
-    console.log('M3E_CUSTOM_SHORT_SESSION',JSON.stringify({actual:true,planned:6,retained:5,exactCatalog:true,forgedCreditRefused:true,
+    console.log('M3E_CUSTOM_SHORT_SESSION',JSON.stringify({actual:true,planned:6,retained:2,exactCatalog:true,forgedCreditRefused:true,
         exactStock:true,omission:true,exactReceipts:true,fullNextDose:true,heldLoad:true,coldReplay:true,immutable:true}));
     // Review a fixed personal exercise pair using the exact catalog,
     // then run both normal runtime execution orders with actual receipts.

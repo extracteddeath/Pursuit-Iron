@@ -1,5 +1,5 @@
 import {catalogWeekContract,executablePredecessor} from './catalog-contract.mjs';
-import {validReviewedRest} from './prescription-policy.mjs';
+import {validReviewedRest,validReviewedPersonalMethodRest} from './prescription-policy.mjs';
 import {validProgressionContext} from './phase-load-continuity.mjs';
 import {compileTechnique} from './technique-policy.mjs';
 import {compileLegacyEffortProfile} from './legacy-effort-profile.mjs';
@@ -132,8 +132,9 @@ export function prepareRetainedWeek(policy,source,catalog,{preserveDose=true}={}
             activeSeconds:e.activeSeconds,setupSeconds:e.setupSeconds,restSeconds:p.restSeconds,
             retained:true,protected:true,...(seed?{}:{exclusiveGroup:prior?.exclusiveGroup??ex.movementFamily})};
         delete fixed.reviewedRestSeconds;
+        const exactMethodRest=validReviewedPersonalMethodRest(source,e);
         if(p.restAdjustment){
-            if(!validReviewedRest(p))return fail('RETAINED_REST_PROVENANCE_REQUIRED',e.slotId);
+            if(!validReviewedRest(p)&&!exactMethodRest)return fail('RETAINED_REST_PROVENANCE_REQUIRED',e.slotId);
             fixed.reviewedRestSeconds=p.restSeconds;
         }
         if(recovered){
@@ -142,7 +143,11 @@ export function prepareRetainedWeek(policy,source,catalog,{preserveDose=true}={}
             if(e.sets===1&&p.policyVersion==='legacy-exact-baseline-v1'&&p.legacyLoadingConvention)
                 fixed.archivedSingleTechnique=true;
         }
-        if(p.progressionSelection){fixed.progressionSelection=structuredClone(p.progressionSelection);fixed.loadingMode=p.loadingMode;}
+        // The reserved row's exact prescription is restored by the
+        // existing retained-row realization. Audit the base rest/timing
+        // without supplying a second manual selection to the generator.
+        // This exception needs the exact method+identity provenance above.
+        if(p.progressionSelection&&!exactMethodRest){fixed.progressionSelection=structuredClone(p.progressionSelection);fixed.loadingMode=p.loadingMode;}
         else{delete fixed.progressionSelection;delete fixed.loadingMode;}
         visits.set(e.slotId,fixed);rows.set(e.slotId,{dayId:s.dayId,exercise:structuredClone(e),...(seed?{maximumSets,seeded:true}:{})});
         // Remove duplicate aliases of this exact movement, never another

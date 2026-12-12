@@ -21,7 +21,7 @@ import {validContinuous,reviewLegacyContinuous,reviewContinuousTransition} from 
 import {planCycle} from './phase-policy.mjs';
 import {planAutomaticCycle} from './automatic-intent.mjs';
 import {authoredTechnique} from './constructive-retention.mjs';
-import {reviewedAccessoryRest,validReviewedRest,reviewedProgramPrescription,personalExerciseOrderEditable,personalAuthoredRestEditable,personalMethodSwitchBounds} from './prescription-policy.mjs';
+import {reviewedAccessoryRest,validReviewedRest,validReviewedPersonalMethodRest,reviewedProgramPrescription,personalExerciseOrderEditable,personalAuthoredRestEditable,personalMethodSwitchBounds} from './prescription-policy.mjs';
 import {executablePredecessor,catalogWeekContract,catalogExerciseEligible} from './catalog-contract.mjs';
 import {auditConstructedWeek} from './construct-week.mjs';
 import {reviewSupersetOpportunities,samePairIntentAfterDoseChange,normalizePairs,validateCatalogPairs} from './pair-policy.mjs';
@@ -737,13 +737,13 @@ const auditSorted=a=>a?{...a,ledgers:[...a.ledgers].sort((x,y)=>order(x.id,y.id)
 // The generated row must be byte-equivalent to the original reference
 // prescription (or already retained exactly). Only the saved rest choice
 // may be carried over. Independently re-audit both the source and result.
-function retainExactPersonalRest(old,candidate,catalog){
+function retainExactPersonalRest(old,candidate,catalog,{continuousMethodRest=false}={}){
     const sourceAudit=auditFixedSwapWeek(old,catalog);
     if(!sourceAudit||sourceAudit.status!=='pass'||!same(auditSorted(sourceAudit),auditSorted(old.audit)))return null;
     const next=structuredClone(candidate);
     for(const day of old.sessions)for(const row of day.exercises){
         if(!row.prescription?.restAdjustment)continue;
-        if(!validReviewedRest(row.prescription))return null;
+        if(!validReviewedRest(row.prescription)&&!(continuousMethodRest&&validReviewedPersonalMethodRest(old,row)))return null;
         const targetDay=next.sessions.find(d=>d.dayId===day.dayId);
         const target=targetDay?.exercises.find(e=>e.slotId===row.slotId);
         if(!target||!same(day.executionGroups??[],targetDay.executionGroups??[]))return null;
@@ -835,7 +835,7 @@ function retainExactPersonalPrescription(old,candidate,catalog,{continuousMethod
         const methodOwned=row.reviewedPrescription.method!==undefined;
         if(methodOwned&&(!['double','dynamic'].includes(row.reviewedPrescription.method)||row.reviewedPrescription.method!==row.prescription.progressionMethod||
             row.prescription.progressionSelection?.source!=='manual'||row.prescription.progressionSelection?.reason!=='EXPLICIT_METHOD_RETAINED'||
-            (row.prescription.restAdjustment&&(!continuousMethodRest||!validReviewedRest(row.prescription)))||
+            (row.prescription.restAdjustment&&(!continuousMethodRest||!validReviewedPersonalMethodRest(old,row)))||
             Object.keys(row.reviewedPrescription).sort().join(',')!=='method,policyVersion,progression'))continue;
         const targetDay=next.sessions.find(d=>d.dayId===day.dayId);
         const target=targetDay?.exercises.find(e=>e.slotId===row.slotId);
@@ -854,7 +854,7 @@ function retainExactPersonalPrescription(old,candidate,catalog,{continuousMethod
         // A separately reviewed rest choice is restored by the existing
         // exact rest owner after the independently replayed prescription.
         if(expected.prescription.restAdjustment&&!target.prescription.restAdjustment){
-            if(!validReviewedRest(expected.prescription))continue;
+            if(!validReviewedRest(expected.prescription)&&!(continuousMethodRest&&validReviewedPersonalMethodRest(old,row)))continue;
             expected.prescription.restSeconds=expected.prescription.restAdjustment.referenceSeconds;
             delete expected.prescription.restAdjustment;
         }
@@ -892,7 +892,7 @@ export function programRestEditable(week,session,e,catalog,plan=null){
             continuousPersonalRestScope(plan,week)&&continuousPersonalRestSelection(week,session,e))&&!p.advancedTechnique&&!p.strengthScheme&&!p.straightCurve&&
         !p.percentageProtocol&&!p.legacyPercentageReference&&!p.legacyAdvancedProgression&&!p.legacyEffortProfile&&
         !session.executionGroups?.some(g=>g.optionIds.includes(e.slotId))&&
-        (p.restAdjustment?validReviewedRest(p):p.restSeconds===reference);
+        (p.restAdjustment?validReviewedRest(p)||continuousPersonalRestScope(plan,week)&&validReviewedPersonalMethodRest(week,e):p.restSeconds===reference);
 }
 async function reviewProgramRest(workspace,request,source){
     const q=request.restEdit,catalog=request.catalog;
@@ -2778,7 +2778,7 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
                     e.reviewedPrescription.method===e.prescription.progressionMethod&&
                     w.protectedSlotIds?.includes(e.slotId)&&w.exerciseSwapSelections?.some(x=>
                         x.policyVersion==='exercise-swap-selection-v1'&&x.slotId===e.slotId&&x.exerciseId===e.exerciseId)&&
-                    (!e.prescription.restAdjustment||validReviewedRest(e.prescription))&&!s.executionGroups?.some(g=>g.optionIds.includes(e.slotId))))));
+                    (!e.prescription.restAdjustment||validReviewedPersonalMethodRest(w,e))&&!s.executionGroups?.some(g=>g.optionIds.includes(e.slotId))))));
         const personalPrescriptionRetention=!!(isEdit&&source?.customCatalogSnapshots&&(!source.continuous||originalContinuousMethodScope)&&
             !source.archivedBlocks?.length&&!source.futureBlockIntent&&personalPrescriptionWeeks.length);
         if(personalPrescriptionRetention){
@@ -3230,7 +3230,7 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
                 w=retainExactPersonalPrescription(old,paired,constructionInput.catalog,{continuousMethodRest:!!originalContinuousMethodScope});
             }
             if(personalRestRetention&&old.sessions.some(d=>d.exercises.some(e=>e.prescription?.restAdjustment))){
-                const retained=retainExactPersonalRest(old,w,constructionInput.catalog);
+                const retained=retainExactPersonalRest(old,w,constructionInput.catalog,{continuousMethodRest:!!originalContinuousMethodScope});
                 if(!retained)return fail('EXACT_PERSONAL_REST_RETENTION_REQUIRED',{weekId:old.id});
                 w=retained;
             }

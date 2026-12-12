@@ -252,6 +252,29 @@ export function validReviewedRest(p){
         p.progressionSelection?.source!=='manual';
 }
 
+// The ordinary rest validator deliberately rejects manual progression
+// selections. Only an exact reviewed personal method-owned row with its
+// recorded identity lock can prove the additional, independent rest choice.
+// This validator does not authorize new edits or relax the generic guard.
+export function validReviewedPersonalMethodRest(week,row){
+    const p=row?.prescription,q=row?.reviewedPrescription,selection=p?.progressionSelection;
+    if(!p||typeof row.exerciseId!=='string'||!row.exerciseId.startsWith('custom:')||
+        row.userOwned!==true||row.protected||p.role!=='hypertrophy_isolation'||
+        !['double','dynamic'].includes(p.progressionMethod)||p.loadingMode!=='external_load'||
+        p.owner==='manual'||Object.values(p.ownership??{}).includes('user')||p.techniqueContext||
+        p.legacyPercentageReference||p.legacyAdvancedProgression||p.legacyEffortProfile||p.legacyRepRangeException||p.manualRirRange||
+        q?.policyVersion!=='reviewed-program-prescription-v1'||q.progression!=='engine'||q.method!==p.progressionMethod||
+        Object.keys(q).sort().join(',')!=='method,policyVersion,progression'||
+        selection?.status!=='method_selected'||selection.method!==q.method||selection.source!=='manual'||
+        selection.reason!=='EXPLICIT_METHOD_RETAINED'||Object.keys(selection).sort().join(',')!=='method,reason,source,status'||
+        !week?.protectedSlotIds?.includes(row.slotId)||!week.exerciseSwapSelections?.some(x=>
+            x.policyVersion==='exercise-swap-selection-v1'&&x.slotId===row.slotId&&x.exerciseId===row.exerciseId)||
+        !p.restAdjustment||Object.keys(p.restAdjustment).sort().join(',')!=='policyVersion,referenceSeconds,source'||
+        week.sessions?.some(s=>s.executionGroups?.some(g=>g.optionIds.includes(row.slotId))))return false;
+    const base=structuredClone(p);delete base.progressionSelection;
+    return validReviewedRest(base);
+}
+
 /** Resolve final chosen rows by stable IDs and independently verify the
  * exact timing and prescription inputs. Does not authorize issuance.
  * A legacy numeric fixture without prescription metadata remains a

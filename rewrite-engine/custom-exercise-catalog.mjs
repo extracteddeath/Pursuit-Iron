@@ -2,7 +2,7 @@ import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {floorGluteBridgeDefinition,resolveExactCatalogRevision} from './catalog-revision.mjs';
 import {trainingProfileIndex} from './training-profile.mjs';
 import {normalizePairs,validateCatalogPairs,samePairIntentAfterDoseChange} from './pair-policy.mjs';
-import {visitPrescription,validReviewedRest} from './prescription-policy.mjs';
+import {visitPrescription,validReviewedRest,validReviewedPersonalMethodRest} from './prescription-policy.mjs';
 import {selectProgressionMethod} from './progression-selection.mjs';
 // Scope custom mappings to reviewed live additions, never global recipes.
 export function liveCustomExerciseSnapshots(workspace){
@@ -183,7 +183,7 @@ export function continuousPersonalRestSelection(week,session,row){
         delete base.reviewedPrescription;delete base.userOwned;delete base.prescription.progressionSelection;
     }
     if(p.restAdjustment){
-        if(!validReviewedRest(p)||Object.keys(p.restAdjustment).sort().join(',')!=='policyVersion,referenceSeconds,source')return false;
+        if(!(validReviewedRest(p)||validReviewedPersonalMethodRest(week,row))||Object.keys(p.restAdjustment).sort().join(',')!=='policyVersion,referenceSeconds,source')return false;
         base.prescription.restSeconds=p.restAdjustment.referenceSeconds;delete base.prescription.restAdjustment;
     }
     return isPersonalSelection(base,week);

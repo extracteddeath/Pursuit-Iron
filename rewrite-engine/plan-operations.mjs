@@ -1880,8 +1880,8 @@ async function reviewFutureTopologyBoundary(workspace,request,source){
     return envelopeReview(workspace,request,source,next,[diff],null,{futureTopologyRequest:structuredClone(request),
         futureTopologyConsent:consent,futureTopologyConsentFingerprint:await fingerprint(consent),requiresSeparateFutureTopologyConsent:true});
 }
-// These two opt-in flags affect only the existing reviewed live-policy
-// issuer, not construction, weekly dose or load progression. Never
+// These opt-in permissions affect only future reviewed issuance,
+// not construction, weekly dose or load progression. Never
 // invalidate a separately queued preference decision or bless stale recipe
 // bytes. Preserve the exact recipe execution/input fingerprints.
 async function reviewWorkoutReviewPreferences(workspace,request,source){
@@ -1892,10 +1892,21 @@ async function reviewWorkoutReviewPreferences(workspace,request,source){
         pendingLegacyQueue(workspace,source)&&!source.legacyQueuedRenewal)
         return fail('WORKOUT_REVIEW_PREFERENCES_REQUIRE_INACTIVE_PLAN');
     const q=request.workoutReviews,keys=['adaptiveRestEnabled','liveAdjustmentEnabled'];
-    if(!q||Object.keys(q).sort().join(',')!==keys.join(',')||
+    const readinessOnly=q&&Object.keys(q).join(',')==='readinessMode';
+    const modes=['off','advisory','review'];
+    if(readinessOnly){
+        if(!modes.includes(q.readinessMode)||!modes.includes(source.preferences.readinessMode??'off'))
+            return fail('EXACT_WORKOUT_REVIEW_PREFERENCES_REQUIRED');
+    }else if(!q||Object.keys(q).sort().join(',')!==keys.join(',')||
         keys.some(k=>typeof q[k]!=='boolean')||keys.some(k=>source.preferences[k]!==undefined&&typeof source.preferences[k]!=='boolean'))
         return fail('EXACT_WORKOUT_REVIEW_PREFERENCES_REQUIRED');
-    const diff=keys.filter(k=>(source.preferences[k]===true)!==q[k]).map(k=>({kind:k,from:source.preferences[k]===true,to:q[k]}));
+    // Personal plans authorize only the already supported readiness
+    // mode here, not additional live-adjustment/rest mechanisms.
+    if(source.customCatalogSnapshots&&(!readinessOnly||!validPlannedCustomRows(source)))
+        return fail('CUSTOM_PLAN_OPERATION_REVIEW_REQUIRED');
+    const prior=source.preferences.readinessMode??'off';
+    const diff=readinessOnly?(prior===q.readinessMode?[]:[{kind:'readinessMode',from:prior,to:q.readinessMode}]):
+        keys.filter(k=>(source.preferences[k]===true)!==q[k]).map(k=>({kind:k,from:source.preferences[k]===true,to:q[k]}));
     if(!diff.length)return {status:'operation_unchanged',reason:'WORKOUT_REVIEW_PREFERENCES_UNCHANGED',proposal:null};
     const next=structuredClone(source);
     next.revision++;
@@ -2010,7 +2021,7 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
         if(futureSequentialEligibility!==undefined&&(typeof futureSequentialEligibility!=='boolean'||op!=='advance_continuous'||
             request.coachAction!=='review_maintain_structure'||source?.futureBlockIntent?.proposed?.allowSupersets!==futureSequentialEligibility||
             request.construction?.input?.allowSupersets!==futureSequentialEligibility))return fail('EXACT_FUTURE_SEQUENTIAL_ELIGIBILITY_REQUIRED');
-        if(source?.customCatalogSnapshots&&!['optimize','refresh','rename_program','configure_calendar','reschedule_calendar','configure_continuous','advance_continuous','edit_exercise_pair','configure_phase_strategy'].includes(op))
+        if(source?.customCatalogSnapshots&&!['optimize','refresh','rename_program','configure_calendar','reschedule_calendar','configure_continuous','advance_continuous','edit_exercise_pair','configure_phase_strategy','configure_workout_reviews'].includes(op))
             return fail('CUSTOM_PLAN_OPERATION_REVIEW_REQUIRED');
         if(source?.weeks.at(-1)?.renewedTopologyDecision&&['optimize','refresh'].includes(op)){
             const {EXERCISES:catalog}=await import('../modules/next-engine/exercise-db.js');

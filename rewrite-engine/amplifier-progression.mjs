@@ -290,7 +290,10 @@ export function reviewManualAmplifierLineage(args){
         const marker=markers[0],ctx=state.issuance.exercises.find(e=>e.identity.slotId===identity.slotId)?.progressionContext;
         if(receipt.planId!==origin.planId||receipt.dayId!==origin.dayId||marker.approved!==true||marker.review.reentry.reviewedAt>marker.at||
             !same(marker.review.reentry,proof(marker.review.reentry.reviewedAt,ctx)))return fail('AMPLIFIER_HOLD_LINEAGE_REVIEW_REQUIRED',receipt.receiptId);
-        if(amplifierExposure(state,receipt).status==='completed')return {status:'hold_review',hold:null};
+        // Completing the stages alone does not establish tolerance if the
+        // clock had to be recovered within this exact physical exposure.
+        if(amplifierExposure(state,receipt).status==='completed'&&
+            !clockInterruptedExposure(state,identity.slotId))return {status:'hold_review',hold:null};
         break;
     }
     const reentry=proof(asOf,context);

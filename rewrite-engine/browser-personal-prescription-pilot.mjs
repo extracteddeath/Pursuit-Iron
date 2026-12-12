@@ -1,5 +1,5 @@
 // Isolated real Chromium IndexedDB acceptance; no invented actuals.
-export async function runBrowserPersonalPrescriptionPilot({composition=null}={}){
+export async function runBrowserPersonalPrescriptionPilot({composition=null,methodSwitch=false}={}){
     const {openBrowserWorkspaceStore}=await import('./browser-workspace-store.mjs');
     const {createAppStorageOwnership}=await import('../modules/app-storage-ownership.js');
     const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
@@ -21,7 +21,7 @@ export async function runBrowserPersonalPrescriptionPilot({composition=null}={})
     const capture=async(name,el)=>{
         el?.scrollIntoView({block:'center',behavior:'instant'});
         await new Promise(r=>setTimeout(r,160));
-        if(globalThis.captureCustomShort)await globalThis.captureCustomShort(composition?composition+'-'+name:name);
+        if(globalThis.captureCustomShort)await globalThis.captureCustomShort(methodSwitch?'method-switch-'+name:composition?composition+'-'+name:name);
     };
     const wait=async(fn,msg)=>{const until=performance.now()+15000;
         while(performance.now()<until){const x=fn();if(x)return x;await new Promise(r=>setTimeout(r,25));}
@@ -138,7 +138,8 @@ export async function runBrowserPersonalPrescriptionPilot({composition=null}={})
                 };
                 if(composition==='rest-then-prescription'){await editRest();before=await store.read();}
                 const oldRow=before.plans[0].weeks[1].sessions[0].exercises[0],prior=oldRow.prescription;
-                const reps=[Math.min(prior.reps[0]+1,prior.reps[1]),prior.reps[1]],rir=prior.rir<5?prior.rir+1:4;
+                const reps=methodSwitch?[...prior.reps]:[Math.min(prior.reps[0]+1,prior.reps[1]),prior.reps[1]],rir=methodSwitch?prior.rir:prior.rir<5?prior.rir+1:4;
+                const method=methodSwitch?(prior.progressionMethod==='double'?'dynamic':'double'):prior.progressionMethod;
                 const reviewPrescription=async()=>{
                     const picker=await wait(()=>host.querySelector('[data-program-edit-week]:not(:disabled)'),'program week picker');
                     picker.value=weekId;picker.dispatchEvent(new Event('change',{bubbles:true}));
@@ -146,11 +147,14 @@ export async function runBrowserPersonalPrescriptionPilot({composition=null}={})
                     const form=await wait(()=>editor.querySelector('[data-program-prescription-slot="'+slot+'"]'),'personal prescription form');
                     check(form.textContent.includes(name)&&!form.elements.method,'named personal editor retains method');
                     form.elements.sets.value='3';form.elements.repMin.value=String(reps[0]);form.elements.repMax.value=String(reps[1]);form.elements.rir.value=String(rir);
-                    form.requestSubmit();
+                    if(methodSwitch){const control=await wait(()=>form.querySelector('[data-personal-method-switch]:not(:disabled)'),'public method switch');control.click();}
+                    else form.requestSubmit();
                     const proposal=await wait(()=>host.querySelector('[data-program-prescription-review]'),'personal prescription proposal');await idle();
                     check(proposal.textContent.includes('Week 2 · '+name)&&
                         proposal.textContent.includes('3 × '+prior.reps.join('–')+' · '+prior.rir+' RIR → 3 × '+reps.join('–')+' · '+rir+' RIR')&&
                         proposal.textContent.includes('Verified-history load progression stays engine-managed.'),'exact visible prescription proposal '+proposal.textContent);
+                    if(methodSwitch){const methodReview=proposal.querySelector('[data-reviewed-progression-method]');
+                        check(methodReview?.textContent.includes('Double')&&methodReview.textContent.includes('Dynamic'),'explicit method boundary disclosure');}
                     if(composition==='rest-then-prescription')
                         check(proposal.querySelector('[data-retained-personal-rest]')?.textContent==='Your reviewed rest stays at 120 seconds.','exact retained rest disclosure');
                     return proposal;
@@ -165,7 +169,7 @@ export async function runBrowserPersonalPrescriptionPilot({composition=null}={})
                 const proposal=await reviewPrescription();await capture('personal-prescription-review',proposal);
                 await click('Apply reviewed settings');await wait(()=>button('Undo last settings change'),'prescription commit');await idle();
                 const committed=await store.read(),row=committed.plans[0].weeks[1].sessions[0].exercises[0];
-                check(row.sets===3&&same(row.prescription.reps,reps)&&row.prescription.rir===rir&&row.prescription.progressionMethod===prior.progressionMethod&&row.userOwned===true,'durable reviewed prescription');
+                check(row.sets===3&&same(row.prescription.reps,reps)&&row.prescription.rir===rir&&row.prescription.progressionMethod===method&&row.userOwned===true&&(!methodSwitch||row.reviewedPrescription.method===method),'durable reviewed prescription');
                 check(same(committed.plans[0].weeks[0],before.plans[0].weeks[0])&&same(committed.plans[0].weeks[1].audit,before.plans[0].weeks[1].audit),'completed week and dose audit protected');
                 check(same(committed.finishedWorkouts,before.finishedWorkouts)&&same(committed.coachingReceipts,before.coachingReceipts),'prescription commit preserves history');
                 await click('Undo last settings change');await idle();
@@ -214,13 +218,14 @@ export async function runBrowserPersonalPrescriptionPilot({composition=null}={})
                         expectedPlanRevision:reapplied.plans[0].revision,targetPolicyVersion:plan.policyVersion,scopeWeekIds:[weekId],construction:saved.construction,recordConstructionRecipe:true});
                     check(recon.status==='operation_unchanged',operation+' exact no-op '+JSON.stringify(recon));
                 }
-                editedSessions=reapplied.plans[0].weeks.map(w=>w.sessions);editedTargets={reps,rir,method:prior.progressionMethod};
+                editedSessions=reapplied.plans[0].weeks.map(w=>w.sessions);editedTargets={reps,rir,method};
                 unmount();store.close();store=await open();controller=createBrowserTrainingController(store);
                 check(same(reapplied,await store.read()),'cold edited prescription');
                 mountedSession=await mount();await startReview();
                 const next=mountedSession.lastStartReview;
                 check(next?.reviews[0]?.referenceId===firstReceipt.receiptId,'exact first receipt progression reference '+JSON.stringify(next?.reviews));
                 check(next.rows.length===3&&next.rows.every(r=>r.target.rir===rir&&r.target.reps>=reps[0]&&r.target.reps<=reps[1]&&[20,25,30].includes(r.target.load)),'exact new issued targets');
+                if(methodSwitch)check(next.reviews[0].reason==='CHANGED_PRESCRIPTION_CONSERVATIVE_HOLD'&&next.rows.every(r=>r.target.load===25&&r.target.reps===reps[0]),'exact method boundary hold');
                 await capture('personal-prescription-start',host.querySelector('[data-preview-row]'));
             }else await startReview();
             const predecessor=await store.read();
@@ -266,6 +271,7 @@ export async function runBrowserPersonalPrescriptionPilot({composition=null}={})
             check(same(done,await store.read()),'cold completed rest workspace');
         }
         check(timerChecks===2&&legacy===localStorage.getItem('wpb:v1')&&live===localStorage.getItem('wpb:live'),'exact timer and original storage untouched');
+        if(methodSwitch)return {actual:true,workouts:2,sets:6,receipts:2,publicReview:true,staleRefused:true,undo:true,reapply:true,exactDose:true,exactCatalog:true,conservativeHold:true,priorReference:true,optimize:true,refresh:true,exactTimers:2,history:true,coldReplay:true,immutable:true};
         if(composition)return {direction:composition,actual:true,workouts:2,sets:6,receipts:2,priorReference:true,exactCatalog:true,methodRetained:true,exactTargets:true,restSeconds:120,addedSeconds:60,exactTimers:2,publicReviews:true,staleRefused:true,undo:true,reapply:true,optimize:true,refresh:true,history:true,coldReplay:true,immutable:true};
         return {actual:true,publicReview:true,cancel:true,staleRefused:true,commit:true,undo:true,reapply:true,recipe:true,sets:3,unchangedAudit:true,optimize:true,refresh:true,progressionReference:true,exactTargets:true,exactReceipts:true,coldReplay:true,immutable:true};
     }finally{unmount();store?.close();owner.release();}

@@ -1625,6 +1625,18 @@ function WorkoutReviewPreferences({plan,busy,onReview}){
         action('Review workout permissions',undefined,busy||locked||Object.keys(before).every(k=>before[k]===choices[k]),'tonal',{type:'submit'}));
 }
 
+// Explicit composition disclosure uses the exact proposed saved row,
+// not independent UI guesses or a mutable profile definition.
+function RetainedPersonalReviewDetails({plan,d,kind}){
+    const row=plan.weeks.find(w=>w.id===d.weekId)?.sessions.find(s=>s.dayId===d.dayId)?.exercises.find(e=>e.slotId===d.slotId);
+    if(!row?.exerciseId.startsWith('custom:'))return null;
+    const p=row.prescription;
+    if(kind==='prescription'&&p.restAdjustment)
+        return h('p',{'data-retained-personal-rest':true},'Your reviewed rest stays at '+p.restSeconds+' seconds.');
+    if(kind==='rest'&&row.reviewedPrescription?.progression==='engine')
+        return h('p',{'data-retained-personal-prescription':true},'Your reviewed prescription stays at '+row.sets+' × '+p.reps.join('–')+' · '+p.rir+' RIR. '+label(p.progressionMethod)+' progression stays unchanged.');
+    return null;
+}
 function ProgramPrescriptionEditor({week,plan,busy,onReview,hasRecipe}){
     if(plan.customCatalogSnapshots&&(plan.continuous||plan.archivedBlocks?.length||plan.futureBlockIntent||!plan.constructionRecipe))
         return h('p',{'data-personal-prescription-protected':true},'Personal prescription changes require an exact finite saved construction. Continuous or archived training retains its reviewed programming.');
@@ -6924,10 +6936,12 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 h('p',null,'Weekly working sets '+d.previousSets+' → '+d.proposedSets+'; audited session '+d.beforeSeconds+' → '+d.afterSeconds+' seconds.'),
                 d.from.method!==d.to.method&&h('p',{'data-reviewed-progression-method':true},'Progression: '+label(d.from.method)+' → '+label(d.to.method)+'. A changed method may require reviewed starting-load calibration.'),
                 h('p',null,'Verified-history load progression stays engine-managed. Exact saved-recipe reconstruction passed.'),
+                h(RetainedPersonalReviewDetails,{plan:visibleSettings.proposal.plan,d,kind:'prescription'}),
                 d.ledgerChanges.length>0&&h('ul',null,d.ledgerChanges.map(t=>h('li',{key:t.id},label(t.id.replaceAll('.',' '))+': '+t.from/1000+' → '+t.to/1000)))))):
             restEditReview?h('div',{'data-program-rest-review':true},visibleSettings.proposal.diff.map(d=>h('div',{key:d.weekId},
                 h('p',null,'Week '+d.week+' · '+planExerciseName(visibleSettings.proposal.plan,d.exerciseId)+' · '+d.from+' → '+d.to+' seconds rest'),
-                h('p',null,'Audited session '+d.beforeSeconds+' → '+d.afterSeconds+' seconds; '+d.proposedSets+' working sets unchanged.')))):
+                h('p',null,'Audited session '+d.beforeSeconds+' → '+d.afterSeconds+' seconds; '+d.proposedSets+' working sets unchanged.'),
+                h(RetainedPersonalReviewDetails,{plan:visibleSettings.proposal.plan,d,kind:'rest'})))):
             orderEditReview?h('div',{'data-exercise-order-review':true},
                 h('p',null,'Only exercise order changes. All working sets, prescriptions and audited duration stay unchanged.'),
                 visibleSettings.proposal.diff.map(d=>{const names=new Map(visibleSettings.proposal.plan.weeks.find(w=>w.id===d.weekId).sessions.find(s=>s.dayId===d.dayId).exercises.map(e=>[e.slotId,planExerciseName(visibleSettings.proposal.plan,e.exerciseId)]));

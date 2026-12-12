@@ -2552,7 +2552,19 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
             if(isEdit&&coverage.prefix.some(w=>w.status!=='completed'&&!request.scopeWeekIds?.includes(w.id)))
                 return fail('RENEWED_PREFIX_SCOPE_REVIEW_REQUIRED');
         }
-        const constructive=request.retentionMode==='constructive'||!!coverage;
+        // A reviewed personal rest interval belongs to the executable
+        // prescription, not the generic construction template. For the
+        // exact saved finite recipe, reserve it through the same audited
+        // constructive path used by other protected programming. A
+        // different recipe must never receive this implicit authority.
+        const personalRestRetention=!!(isEdit&&source?.customCatalogSnapshots&&!source.continuous&&
+            !source.archivedBlocks?.length&&source.weeks.some(w=>w.sessions.some(s=>s.exercises.some(e=>e.prescription?.restAdjustment))));
+        if(personalRestRetention){
+            const saved=await restoreSavedConstruction(source,constructionInput.catalog);
+            if(saved.status!=='saved_construction_ready'||!same(saved.construction,request.construction))
+                return fail('EXACT_PERSONAL_REST_RECONSTRUCTION_REQUIRED');
+        }
+        const constructive=request.retentionMode==='constructive'||!!coverage||personalRestRetention;
         if(constructive){
             if(!isEdit&&!isCopy)return fail('RETENTION_OPERATION_UNSUPPORTED');
             if(isEdit){

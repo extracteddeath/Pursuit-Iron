@@ -1155,3 +1155,29 @@
     width:56px;height:56px;font-size:var(--pi-m3-type-headline-small-size,1.5rem);
   }
 }
+
+
+/* Final builder review is an editable decision surface, not a dead end.
+   Keep related draft actions compact, with independent touch targets. */
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-builder-edit-links{
+  display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,11rem),1fr));
+  gap:var(--pi-m3-space-4,4px);margin-block-start:var(--pi-m3-space-12,12px);
+  border-block-start:1px solid var(--pi-m3-outline-variant,var(--pi-color-divider));
+  padding-block-start:var(--pi-m3-space-8,8px);min-width:0;
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-builder-edit-links>button,
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-builder-correction>button{
+  min-height:var(--pi-m3-touch-min,48px);width:100%;white-space:normal;overflow-wrap:anywhere;
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-builder-correction{
+  display:grid;gap:var(--pi-m3-space-8,8px);padding:var(--pi-m3-space-16,16px);
+  border-radius:var(--pi-m3-shape-medium,12px);border:1px solid var(--pi-m3-outline-variant,var(--pi-color-divider));
+  background:var(--pi-m3-surface-container-high,var(--pi-color-control));
+  color:var(--pi-m3-on-surface,var(--wpb-theme-text));min-width:0;overflow-wrap:anywhere;
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-builder-correction>p{margin:0}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-builder-correction:focus{outline:2px solid var(--pi-color-active);outline-offset:2px}
+@media(forced-colors:active){
+  #root .wpb.wpb-rewrite-shell .wpb-rewrite-builder-correction{background:Canvas;color:CanvasText;border-color:CanvasText}
+  #root .wpb.wpb-rewrite-shell .wpb-rewrite-builder-correction:focus{outline-color:Highlight}
+}

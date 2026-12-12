@@ -764,8 +764,8 @@ function retainExactPersonalRest(old,candidate,catalog,{continuousMethodRest=fal
 // generated reference row. Replaying the original policy must reproduce every
 // byte of the saved authored row; this is not permission to carry arbitrary
 // manual rows or to expand a non-suffix reconstruction into future weeks.
-// Reconstruct only the reviewed finite, ordinary sequential group around
-// a personal method-owned row, before replaying that row's prescription.
+// Reconstruct reviewed finite ordinary pair edits around a personal
+// method-owned row, before replaying that row's prescription.
 // This is an exact fixed-roster audit, not a constructive suffix expansion.
 // Other groups must already match the independent construction.
 function retainExactPersonalMethodSequence(old,candidate,catalog){
@@ -783,8 +783,32 @@ function retainExactPersonalMethodSequence(old,candidate,catalog){
     if(!same(sortPairs(expected),sortPairs(sourcePolicy.pairs??[])))return null;
     const originalGroups=next.sessions.flatMap(s=>s.executionGroups??[]);
     if(!same(sortPairs(originalGroups.map(spec)),sortPairs(policy.pairs??[])))return null;
-    if(originalGroups.some(g=>!groups.some(x=>same(x,g))))return null;
     const defs=new Map(catalog.map(e=>[e.id,e]));
+    // Only an exactly reproducible ordinary original group touching a
+    // method-owned row may be removed or converted by a reviewed edit.
+    // Unrelated recipe groups remain immutable.
+    for(const g of originalGroups.filter(g=>!groups.some(x=>same(x,g)))){
+        const sourceDay=old.sessions.find(d=>d.dayId===g.dayId),target=next.sessions.find(d=>d.dayId===g.dayId);
+        if(!sourceDay||!target||!['ordered_sequence','superset'].includes(g.kind)||g.optionIds.length!==2)return null;
+        const members=g.optionIds.map(id=>sourceDay.exercises.find(e=>e.slotId===id));
+        const rebuilt=g.optionIds.map(id=>target.exercises.find(e=>e.slotId===id));
+        if(!members.some(e=>e?.exerciseId.startsWith('custom:')&&e.reviewedPrescription?.method!==undefined)||
+            members.some((e,i)=>!e||!rebuilt[i]||e.exerciseId!==rebuilt[i].exerciseId||e.sets!==rebuilt[i].sets||e.sets<2||
+                e.activeSeconds!==rebuilt[i].activeSeconds||e.setupSeconds!==rebuilt[i].setupSeconds||
+                e.prescription.restSeconds!==rebuilt[i].prescription.restSeconds||e.prescription.role!=='hypertrophy_isolation'||
+                e.prescription.advancedTechnique||e.prescription.percentageProtocol||e.prescription.legacyAdvancedProgression||
+                e.prescription.legacyPercentageReference||e.prescription.strengthScheme||e.prescription.straightCurve||
+                e.prescription.restAdjustment||e.prescription.owner==='manual'||e.prescription.techniqueContext||
+                Object.values(e.prescription.ownership??{}).includes('user')))return null;
+        const visits=rebuilt.map(e=>({id:e.slotId,dayId:target.dayId,exerciseId:e.exerciseId,role:e.prescription.role,
+            requiredSets:e.sets,maximumSets:e.sets,activeSeconds:e.activeSeconds,restSeconds:e.prescription.restSeconds,
+            barbell:defs.get(e.exerciseId)?.flags?.barbell}));
+        const compiled=normalizePairs([spec(g)],visits);
+        if(compiled.status!=='pairs_ready'||!same(compiled.pairs[0],g)||
+            validateCatalogPairs({pairs:[spec(g)],allowSupersets:policy.allowSupersets},visits,defs).status!=='pairs_ready')return null;
+        target.executionGroups=target.executionGroups.filter(x=>x.id!==g.id);
+        if(!target.executionGroups.length)delete target.executionGroups;
+    }
     for(const day of old.sessions){
         const target=next.sessions.find(s=>s.dayId===day.dayId);
         if(!target)return null;

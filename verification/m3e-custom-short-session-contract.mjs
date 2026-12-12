@@ -154,6 +154,16 @@ assert.equal(sequentialMethodLines.length,2,sequentialMethodMarker+' must occur 
 assert.deepEqual(sequentialMethodLines.map(l=>JSON.parse(l.slice(sequentialMethodPrefix.length))),sequentialMethodExpected);
 console.log(sequentialMethodMarker+'_CONTRACT',JSON.stringify({directions:2,fieldsPerDirection:16,exact:true}));
 
+const alternatingMethodMarker='M3E_PERSONAL_ALTERNATING_METHOD_COMPOSITION';
+const alternatingMethodPrefix='# '+alternatingMethodMarker+' ';
+const alternatingMethodLines=readFileSync(process.argv[2],'utf8').split(/\r?\n/).filter(l=>l.startsWith(alternatingMethodPrefix));
+const alternatingMethodExpected=[true,false].map(pairFirst=>({pairFirst,workouts:2,sets:12,receipts:4,
+    rounds:3,transitionSeconds:10,savedSeconds:240,exactAlternation:true,otherMemberUnchanged:true,
+    priorReferences:2,heldLoad:25,optimize:true,refresh:true,coldReplay:true,immutable:true}));
+assert.equal(alternatingMethodLines.length,2,alternatingMethodMarker+' must occur exactly twice');
+assert.deepEqual(alternatingMethodLines.map(l=>JSON.parse(l.slice(alternatingMethodPrefix.length))),alternatingMethodExpected);
+console.log(alternatingMethodMarker+'_CONTRACT',JSON.stringify({directions:2,fieldsPerDirection:15,exact:true}));
+
 const continuousMethodMarker='M3E_CONTINUOUS_PERSONAL_INTERIOR_METHOD';
 const continuousMethodExpected={workouts:3,sets:9,receipts:3,from:'double',to:'dynamic',returned:'double',heldLoad:25,
     exactTimers:4,priorReferences:2,identityLock:true,exactCatalog:true,exactDose:true,renewalUnchanged:true,permissionsUnchanged:true,

@@ -82,6 +82,15 @@ async function auditMountedDestinationGeometry(page,destination){
                         inside:rect.left>=bounds.left-1&&rect.right<=bounds.right+1};
                 });
                 const search=main.querySelector('[data-settings-search]');
+                const librarySearch=main.querySelector('input[aria-label="Search exercises"]'),management=main.querySelector('[data-library-custom-management]'),customSummary=management?.querySelector('summary');
+                const customRect=customSummary?.getBoundingClientRect();
+                const exerciseDiscovery=destination==='Exercises'?{
+                    searchFirst:!!(librarySearch&&management&&(librarySearch.compareDocumentPosition(management)&Node.DOCUMENT_POSITION_FOLLOWING)),
+                    shared:!!customSummary?.classList.contains('wpb-ui-disclosure-summary'),height:customRect?.height??0,
+                    contained:!!customRect&&customRect.left>=bounds.left-1&&customRect.right<=bounds.right+1,
+                    collapsed:management?.querySelector('details')?.open===false,
+                    unique:main.querySelectorAll('[data-custom-exercise-library]').length===1
+                }:null;
                 const outline=main.querySelector('[data-today-outline-toggle]'),outlineRect=outline?.getBoundingClientRect();
                 const start=main.querySelector('[data-today-start-review]'),hero=start?.closest('[data-rewrite-today-hero]');
                 const homeStart=start?{label:start.textContent.trim(),count:hero.querySelectorAll('[data-today-start-review]').length,
@@ -96,7 +105,7 @@ async function auditMountedDestinationGeometry(page,destination){
                 const selected=[...nav.querySelectorAll('[aria-current="page"]')].map(b=>b.dataset.tab);
                 return {width:innerWidth,heading:title.textContent,headingInside:t.left>=bounds.left-1&&t.right<=bounds.right+1,
                     headingUnclipped:title.scrollWidth<=title.clientWidth+1&&title.scrollHeight<=title.clientHeight+1,
-                    overflow:main.scrollWidth>main.clientWidth+1,selected,tools,progressNav,homeStart,
+                    overflow:main.scrollWidth>main.clientWidth+1,selected,tools,progressNav,homeStart,exerciseDiscovery,
                     homeOutline:outline?{height:outlineRect.height,inside:outlineRect.left>=bounds.left-1&&outlineRect.right<=bounds.right+1,
                         expanded:outline.getAttribute('aria-expanded')==='true',count:outline.querySelector('span')?.textContent,
                         rows:main.querySelectorAll('[data-today-outline-content] li').length}:null,
@@ -109,6 +118,7 @@ async function auditMountedDestinationGeometry(page,destination){
             if(destination==='Exercises'){
                 assert.deepEqual(row.tools.map(t=>[t.id,t.description]),[['plates','Load the bar'],['orm','Estimate a max'],['rir','Weight by reps']]);
                 assert.ok(row.tools.every(t=>t.readable&&t.inside&&t.width>=47.9&&t.height>=47.9),JSON.stringify(row));
+                assert.ok(row.exerciseDiscovery?.searchFirst&&row.exerciseDiscovery.shared&&row.exerciseDiscovery.height>=47.9&&row.exerciseDiscovery.contained&&row.exerciseDiscovery.collapsed&&row.exerciseDiscovery.unique,JSON.stringify(row));
             }
             if(destination==='Settings')assert.deepEqual(row.settingsSearch,{label:'Find a setting',shared:true});
             if(destination==='Home')assert.ok(row.homeOutline?.height>=47.9&&row.homeOutline.inside&&row.homeOutline.expanded&&

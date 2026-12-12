@@ -110,3 +110,13 @@ const restResetLines=readFileSync(process.argv[2],'utf8').split(/\r?\n/).filter(
 assert.equal(restResetLines.length,1,restResetMarker+' must occur exactly once');
 assert.deepEqual(JSON.parse(restResetLines[0].slice(restResetPrefix.length)),restResetExpected);
 console.log(restResetMarker+'_CONTRACT',JSON.stringify({directions:2,fieldsPerDirection:12,exact:true}));
+
+const personalMethodMarker='M3E_PERSONAL_METHOD_TRANSITION';
+const personalMethodExpected={from:'double',to:'dynamic',workouts:2,sets:6,receipts:2,exactDose:true,exactCatalog:true,
+    forgedRefused:true,combinedDoseRefused:true,otherStockRefused:true,priorReference:true,conservativeHold:true,
+    optimize:true,refresh:true,undo:true,reapply:true,coldReplay:true,immutable:true};
+const personalMethodPrefix='# '+personalMethodMarker+' ';
+const personalMethodLines=readFileSync(process.argv[2],'utf8').split(/\r?\n/).filter(l=>l.startsWith(personalMethodPrefix));
+assert.equal(personalMethodLines.length,1,personalMethodMarker+' must occur exactly once');
+assert.deepEqual(JSON.parse(personalMethodLines[0].slice(personalMethodPrefix.length)),personalMethodExpected);
+console.log(personalMethodMarker+'_CONTRACT',JSON.stringify({fields:Object.keys(personalMethodExpected).length,exact:true}));

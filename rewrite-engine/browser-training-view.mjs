@@ -1196,6 +1196,8 @@ function PrescriptionExplanation({exercise,review,rows=[],className}){
         review?.shortBridgeReference&&h('section',{'data-short-bridge-reference':true,className:'wpb-rewrite-support'},
             h('p',null,'Previous shortened workout: '+review.shortBridgeReference.observedPositions.length+' completed working sets · '+review.shortBridgeReference.omittedPositions.length+' omitted.'),
             h('p',null,'Keep the reviewed flexible rep targets for sets '+review.shortBridgeReference.heldBridgePositions.join(', ')+'. Omitted sets are not counted as completed work.')),
+        review?.shortOmissionReference&&h('p',{'data-short-omission-reference':true,className:'wpb-rewrite-support'},
+            'Previous shortened workout: '+review.shortOmissionReference.observedPositions.length+' completed working sets · '+review.shortOmissionReference.omittedPositions.length+' omitted. Restore the reviewed targets for the omitted sets; they were not completed work.'),
         review?.fixedStockReference&&h('section',{'data-fixed-stock-reference':true,className:'wpb-rewrite-support'},
             h('p',null,'Single registered weight: '+review.fixedStockReference.load+' '+review.fixedStockReference.unit+'. No heavier or lighter registered option.'),
             h('p',{'data-fixed-stock-effort':true},'Previous prescription: '+review.fixedStockReference.previousContext.reps.join('–')+' reps · '+review.fixedStockReference.previousContext.rir+' RIR. Current: '+review.fixedStockReference.currentContext.reps.join('–')+' reps · '+review.fixedStockReference.currentContext.rir+' RIR.'),

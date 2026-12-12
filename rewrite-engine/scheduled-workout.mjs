@@ -1207,6 +1207,9 @@ function startWorkout(workspace,request,shadow){
                 {shortBridgeReference:{receiptId:reviewed.referenceId,
                     observedPositions:[...reviewed.evidence.observedPositions],omittedPositions:[...reviewed.evidence.omittedPositions],
                     heldBridgePositions:[...reviewed.evidence.heldBridgePositions]}}:{}),
+            ...(reviewed.reason==='HOLD_AFTER_TIME_LIMITED_EXPOSURE'&&!reviewed.evidence?.heldBridgePositions?.length&&reviewed.evidence?.omittedPositions?.length?
+                {shortOmissionReference:{receiptId:reviewed.referenceId,
+                    observedPositions:[...reviewed.evidence.observedPositions],omittedPositions:[...reviewed.evidence.omittedPositions]}}:{}),
             // The positional authority already evaluated each exact set.
             // Expose its decisions without reinterpreting or transferring load.
             ...(reviewed.reason==='POSITIONAL_DOUBLE_PROGRESSION'&&Array.isArray(reviewed.evidence)&&reviewed.evidence.length===e.sets?

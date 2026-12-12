@@ -154,7 +154,9 @@ export function reviewProgression(request,requiredMethod=request?.prescription?.
             // Omitted rows carry issuedLoad/issuedReps, not actual performance.
             // Reconstitute only the bounded target under the exact typed policy;
             // do not add fields to historical receipts or grant a new increment.
-            let reps=actual?clamp(row.reps,minReps,maxReps):minReps,repBridge;
+            if(!actual&&!int(row.issuedReps,1,100))
+                return refused('SHORT_EXPOSURE_OMITTED_TARGET_REVIEW_REQUIRED',{position:i,receiptId:h.receiptId});
+            let reps=actual?clamp(row.reps,minReps,maxReps):row.issuedReps,repBridge;
             const issued=actual?row.issuedBridge?.reps:row.issuedReps;
             if(issued!==undefined&&(issued<minReps||issued>maxReps)){
                 if(!h.progressionContext||!request.progressionContext)

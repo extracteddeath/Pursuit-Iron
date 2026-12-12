@@ -2527,9 +2527,10 @@ try{
         const context=await browser.createBrowserContext(),page=await context.newPage();
         await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
         await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
-        let manualReentry=null,feedbackPath=null,amplifierRevocation=null,manualPartials=null;
+        let manualReentry=null,feedbackPath=null,amplifierRevocation=null,manualPartials=null,mountedPartials=null;
         page.on('console',message=>{
-            if(/^M3E_(LIVE_SET_ADDITION|MANUAL_AMPLIFIER_ACCEPTANCE|MANUAL_AMPLIFIER_MOUNTED_REENTRY|MANUAL_AMPLIFIER_FEEDBACK_PATH|MANUAL_AMPLIFIER_CONSENT_REVOCATION|MANUAL_LENGTHENED_PARTIALS) /.test(message.text()))console.log(message.text());
+            if(/^M3E_(LIVE_SET_ADDITION|MANUAL_AMPLIFIER_ACCEPTANCE|MANUAL_AMPLIFIER_MOUNTED_REENTRY|MANUAL_AMPLIFIER_FEEDBACK_PATH|MANUAL_AMPLIFIER_CONSENT_REVOCATION|MANUAL_LENGTHENED_PARTIALS|MANUAL_PARTIALS_MOUNTED_HISTORY) /.test(message.text()))console.log(message.text());
+            if(message.text().startsWith('M3E_MANUAL_PARTIALS_MOUNTED_HISTORY '))mountedPartials=JSON.parse(message.text().slice('M3E_MANUAL_PARTIALS_MOUNTED_HISTORY '.length));
             if(message.text().startsWith('M3E_MANUAL_LENGTHENED_PARTIALS '))manualPartials=JSON.parse(message.text().slice('M3E_MANUAL_LENGTHENED_PARTIALS '.length));
             if(message.text().startsWith('M3E_MANUAL_AMPLIFIER_CONSENT_REVOCATION '))amplifierRevocation=JSON.parse(message.text().slice('M3E_MANUAL_AMPLIFIER_CONSENT_REVOCATION '.length));
             if(message.text().startsWith('M3E_MANUAL_AMPLIFIER_FEEDBACK_PATH '))feedbackPath=JSON.parse(message.text().slice('M3E_MANUAL_AMPLIFIER_FEEDBACK_PATH '.length));
@@ -2537,6 +2538,7 @@ try{
         });
         if(screenshotDir)await page.exposeFunction('captureManualAmplifier',name=>capture(page,name).then(()=>true));
         const result=await page.evaluate(async()=>{const {runBrowserWorkspacePilot}=await import('/rewrite-engine/browser-workspace-pilot.mjs');return runBrowserWorkspacePilot();});
+        assert.deepEqual(mountedPartials,{actual:true,styledReview:true,cancelRevoked:true,freshApproval:true,loggerGuidance:true,actualStage:true,exactHistory:true,coldReplay:true,immutable:true});
         assert.deepEqual(manualPartials,{actual:true,toolbar:true,explicitReview:true,cancel:true,exactFinalLoad:40,stageCount:1,repRange:[4,6],restBeforeSeconds:0,exactRange:true,coldReplay:true,actualReceipt:true,straightSets:3,immutablePrescription:true});
         assert.deepEqual(amplifierRevocation,{actual:true,heldDialogCancel:true,straightOnlyDialogCancel:true,reentryDialogCancel:true,unmountRevoked:true,staleApprovalRefused:true,freshReviewAccepted:true,immutable:true});
         assert.deepEqual(feedbackPath,{actual:true,exactDeadline:true,lateRefused:true,heldRowsLocked:true,straightOnlyAtThreeRIR:true,

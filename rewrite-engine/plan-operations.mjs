@@ -734,6 +734,32 @@ function reviewGeneratedPairs(week,catalog,kind){
 const orderEditable=e=>e&&e.prescription?.role==='hypertrophy_isolation'&&!e.prescription.advancedTechnique&&
     !e.prescription.percentageProtocol&&!e.prescription.legacyPercentageReference&&!e.prescription.legacyAdvancedProgression;
 const auditSorted=a=>a?{...a,ledgers:[...a.ledgers].sort((x,y)=>order(x.id,y.id))}:null;
+// The generated row must be byte-equivalent to the original reference
+// prescription (or already retained exactly). Only the saved rest choice
+// may be carried over. Independently re-audit both the source and result.
+function retainExactPersonalRest(old,candidate,catalog){
+    const sourceAudit=auditFixedSwapWeek(old,catalog);
+    if(!sourceAudit||sourceAudit.status!=='pass'||!same(auditSorted(sourceAudit),auditSorted(old.audit)))return null;
+    const next=structuredClone(candidate);
+    for(const day of old.sessions)for(const row of day.exercises){
+        if(!row.prescription?.restAdjustment)continue;
+        if(!validReviewedRest(row.prescription))return null;
+        const targetDay=next.sessions.find(d=>d.dayId===day.dayId);
+        const target=targetDay?.exercises.find(e=>e.slotId===row.slotId);
+        if(!target||!same(day.executionGroups??[],targetDay.executionGroups??[]))return null;
+        if(same(target,row))continue;
+        const base=structuredClone(row);
+        base.prescription.restSeconds=base.prescription.restAdjustment.referenceSeconds;
+        delete base.prescription.restAdjustment;
+        if(!same(target,base))return null;
+        target.prescription=structuredClone(row.prescription);
+    }
+    const audit=auditFixedSwapWeek(next,catalog);
+    if(!audit||audit.status!=='pass'||audit.workingSets!==candidate.audit.workingSets||
+        !same(auditSorted(audit).ledgers,auditSorted(candidate.audit).ledgers))return null;
+    next.audit=audit;
+    return next;
+}
 function retainReviewedExerciseOrder(old,candidate,catalog){
     if(!old?.reviewedExerciseOrder)return candidate;
     const next=structuredClone(candidate);
@@ -2552,11 +2578,10 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
             if(isEdit&&coverage.prefix.some(w=>w.status!=='completed'&&!request.scopeWeekIds?.includes(w.id)))
                 return fail('RENEWED_PREFIX_SCOPE_REVIEW_REQUIRED');
         }
-        // A reviewed personal rest interval belongs to the executable
-        // prescription, not the generic construction template. For the
-        // exact saved finite recipe, reserve it through the same audited
-        // constructive path used by other protected programming. A
-        // different recipe must never receive this implicit authority.
+        // A finite personal rest edit is week-local. Verify its saved
+        // recipe, then restore only its exact audited rest choice after
+        // independent construction. Do not expand a non-suffix edit
+        // into a constructive suffix or relax ordinary scope fences.
         const personalRestRetention=!!(isEdit&&source?.customCatalogSnapshots&&!source.continuous&&
             !source.archivedBlocks?.length&&source.weeks.some(w=>w.sessions.some(s=>s.exercises.some(e=>e.prescription?.restAdjustment))));
         if(personalRestRetention){
@@ -2564,7 +2589,7 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
             if(saved.status!=='saved_construction_ready'||!same(saved.construction,request.construction))
                 return fail('EXACT_PERSONAL_REST_RECONSTRUCTION_REQUIRED');
         }
-        const constructive=request.retentionMode==='constructive'||!!coverage||personalRestRetention;
+        const constructive=request.retentionMode==='constructive'||!!coverage;
         if(constructive){
             if(!isEdit&&!isCopy)return fail('RETENTION_OPERATION_UNSUPPORTED');
             if(isEdit){
@@ -3002,6 +3027,11 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
                     workingSets:w.audit.workingSets,savedSeconds:originalWeek.audit.days.reduce((n,d)=>n+d.seconds,0)-w.audit.days.reduce((n,d)=>n+d.seconds,0)});
             }
             const old=source?.weeks[i];
+            if(personalRestRetention&&old.sessions.some(d=>d.exercises.some(e=>e.prescription?.restAdjustment))){
+                const retained=retainExactPersonalRest(old,w,constructionInput.catalog);
+                if(!retained)return fail('EXACT_PERSONAL_REST_RETENTION_REQUIRED',{weekId:old.id});
+                w=retained;
+            }
             if(old?.reviewedExerciseOrder&&(isEdit||isCopy)){
                 const retained=retainReviewedExerciseOrder(old,w,constructionInput.catalog);
                 if(!retained)return fail('REVIEWED_EXERCISE_ORDER_RETENTION_REQUIRED',{weekId:old.id});

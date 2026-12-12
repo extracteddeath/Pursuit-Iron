@@ -5990,7 +5990,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 if(result.reason==='EXACT_MANUAL_PRESCRIPTION_REVIEW_REQUIRED'||result.reason==='LOAD_REVIEW_REQUIRED'){
                     const reason=result.detail?.reviewed?.reason,slot=result.detail?.slotId;
                     const binding=equipment.bindings.find(b=>b.slotId===slot);
-                    const name=binding?exerciseName(binding.exerciseId):label(slot??'Workout');
+                    const name=binding?planExerciseName(v.plan,binding.exerciseId):label(slot??'Workout');
                     const limit=result.detail?.reviewed?.detail;
                     if(reason==='BOUNDARY_LOAD_REQUIRES_CALIBRATION'&&Number.isInteger(limit?.ceiling)){
                         const weight=n=>(n/100)+' '+limit.unit;
@@ -6999,7 +6999,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 return h('div',{key:JSON.stringify([b.slotId,current?.gymId,current?.equipmentInstanceId,current?.attachmentId,prior?.workoutId]),
                     'data-start-equipment-slot':b.slotId,'data-start-equipment-status':b.review.status,
                     'data-start-equipment-gym':current?.gymId,'data-start-equipment-instance':current?.equipmentInstanceId,'data-start-equipment-attachment':current?.attachmentId},
-                    h('h3',null,exerciseName(b.exerciseId)),
+                    h('h3',null,planExerciseName(v.plan,b.exerciseId)),
                     v.nextSession?.session.exercises.find(e=>e.slotId===b.slotId)?.prescription?.legacyAdvancedProgression&&
                         h('p',{className:'wpb-rewrite-support'},'Saved advanced progression · enter a conservative starting load only if there is no comparable reviewed exposure.'),
                     v.nextSession?.session.exercises.find(e=>e.slotId===b.slotId)?.prescription?.legacyRepRangeException&&

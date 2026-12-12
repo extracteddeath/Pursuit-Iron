@@ -1,0 +1,157 @@
+// Isolated real Chromium IndexedDB acceptance; no invented actuals.
+export async function runBrowserPersonalOrderPilot(){
+    const {openBrowserWorkspaceStore}=await import('./browser-workspace-store.mjs');
+    const {createAppStorageOwnership}=await import('../modules/app-storage-ownership.js');
+    const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
+    const {createBrowserTrainingController}=await import('./browser-training-controller.mjs');
+    const {createTrainingScreenSession}=await import('./browser-training-screen.mjs');
+    const {RewriteTrainingScreen}=await import('./browser-training-view.mjs');
+    const {liveCustomExerciseSnapshots}=await import('./custom-exercise-catalog.mjs');
+    const {restoreWorkout,workoutReceipts}=await import('./session-runtime.mjs');
+    const {createElement}=await import('react'),{createRoot}=await import('react-dom/client');
+    const {navigateTrainingPage}=await import('./browser-ui-navigation-pilot.mjs');
+    const check=(v,m)=>{if(!v)throw Error(m);},same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+    const owner=createAppStorageOwnership(navigator.locks);
+    await owner.acquire();
+    const {readPresentationTheme,applyPresentationTheme}=await import('../modules/presentation-theme.js');
+    const {installAppMotion}=await import('../modules/ui-motion.js'),{installNoticeLayout}=await import('../modules/ui-layout.js');
+    let store,controller,root,host,disposeMotion,disposeLayout,serial=0;
+    const legacy=localStorage.getItem('wpb:v1'),live=localStorage.getItem('wpb:live');
+    const open=()=>openBrowserWorkspaceStore({indexedDB,ownership:owner});
+    const capture=async(name,el)=>{
+        el?.scrollIntoView({block:'center',behavior:'instant'});
+        await new Promise(r=>setTimeout(r,160));
+        if(globalThis.captureCustomShort)await globalThis.captureCustomShort(name);
+    };
+    const wait=async(fn,msg)=>{const until=performance.now()+15000;
+        while(performance.now()<until){const x=fn();if(x)return x;await new Promise(r=>setTimeout(r,25));}
+        throw Error(msg+' '+(host?.innerText??'').slice(-7000));
+    };
+    const button=title=>[...host.querySelectorAll('button')].find(b=>b.textContent===title&&!b.disabled);
+    const click=async title=>(await wait(()=>button(title),title)).click();
+    const unmount=()=>{root?.unmount();disposeLayout?.();disposeMotion?.();host?.remove();root=null;host=null;disposeMotion=null;disposeLayout=null;};
+    const id='custom:mounted-personal-order',slot='upper:personal-curl',name='Personal cable curl',planId='mounted-personal-order';
+    try{
+        store=await open();check(await store.initializeEmpty({accepted:true}),'initialize isolated workspace');
+        controller=createBrowserTrainingController(store);
+        const date='2026-12-01',at=Date.parse(date+'T12:00Z');
+        const def=await controller.reviewProfileChange({workspaceRevision:(await store.read()).revision,id:'personal-order-definition',
+            type:'custom_exercise',at,previousEventId:null,value:{exerciseId:id,name,baseExerciseId:'cable_curl',notes:'Exact setup',archived:false}});
+        check(def.status==='profile_change_review',JSON.stringify(def));
+        check((await controller.saveProfileEvent(def.proposal.request)).status==='profile_event_ready','saved definition');
+        const gym={id:'g',label:'Personal cable gym',active:true,equipment:['cable'],
+            stocks:[{id:'stock',label:'Stock',inventory:{kind:'exact',unit:'lb',loads:[20,25,30]}}],
+            movements:[{exerciseId:id,defaultId:'A',variants:[{id:'A',label:'Personal cable',stockId:'stock',active:true,attachments:['none'],defaultAttachmentId:'none'}]}]};
+                gym.movements.push({exerciseId:'cable_triceps',defaultId:'T',variants:[{id:'T',label:'Triceps station',stockId:'stock',active:true,attachments:['none'],defaultAttachmentId:'none'}]});
+        const gq={operationId:'personal-order-gym',expectedWorkspaceRevision:(await store.read()).revision,expectedRegistryRevision:0,gyms:[gym],defaultGymId:'g'};
+        const gr=await controller.reviewGyms(gq);check(gr.status==='gym_registry_review',JSON.stringify(gr));
+        check((await controller.saveGyms({request:gq,review:gr,approval:{accepted:true,fingerprint:gr.approvalFingerprint}})).status==='gym_registry_update_ready','saved stock');
+        const snapshot=liveCustomExerciseSnapshots(await store.read()).find(x=>x.entry.id===id);
+        const preferences={split:'full_body',focus:['biceps'],allowSupersets:false,includeWarmups:false};
+        const construction={kind:'explicit',preferences,input:{policyVersion:'explicit-phase-curves-v1',catalog:[...EXERCISES,snapshot.entry],
+            equipment:['cable'],allowBodyweight:false,excludedExerciseIds:[],athleteDoseBounds:[{id:'direct.biceps',min:3000,preferred:3000,max:3000,weight:3}],
+            phases:[{id:'h',phase:'hypertrophy_accumulation',weeks:2,doseCurve:{entryPermille:1000,exitPermille:1000},
+                days:[{id:'upper',maximumSeconds:1800,overheadSeconds:60,maxVisits:4,maxBarbellVisits:0}],
+                visits:[{id:slot,exerciseId:id,dayId:'upper',requiredSets:3,minimumVisitSets:3,maximumSets:3,setupSeconds:45,activeSeconds:35,restSeconds:90,role:'hypertrophy_isolation'}],
+                minimumWorkingSets:3,maximumWorkingSets:3,minimumPreviousSetRatioPermille:0,maximumPreviousSetRatioPermille:null}]}};
+        construction.input.athleteDoseBounds.push({id:'direct.triceps',min:3000,preferred:3000,max:3000,weight:3});
+        const phase=construction.input.phases[0];
+        phase.visits.push({...phase.visits[0],id:'upper:triceps',exerciseId:'cable_triceps'});
+        phase.minimumWorkingSets=phase.maximumWorkingSets=6;
+        const created=await controller.reviewPlan({operation:'create_program',expectedWorkspaceRevision:(await store.read()).revision,
+            targetPolicyVersion:'rewrite-v1',newPlanId:planId,preferences,construction,calendar:{},recordConstructionRecipe:true});
+        check(created.status==='operation_review',JSON.stringify(created).slice(0,4000));
+        check((await controller.acceptPlan(created,{accepted:true,fingerprint:created.approvalFingerprint},'personal-order-plan')).status==='transaction_committed','saved personal program');
+        const original=await store.read(),plan=original.plans[0];
+
+
+        const day=plan.weeks[0].sessions[0],order=day.exercises.map(e=>e.slotId),reversed=[...order].reverse();
+        check(order.length===2&&day.exercises.every(e=>e.sets===3)&&!(day.executionGroups?.length),'ordinary six-set order fixture');
+        const names=new Map(day.exercises.map(e=>[e.slotId,e.exerciseId===id?name:EXERCISES.find(x=>x.id===e.exerciseId)?.name]));
+        let sample={timebaseId:'personal-order',wallMs:Date.parse(date+'T15:00Z'),elapsedMs:0};
+        const idle=()=>wait(()=>host.querySelector('[data-rewrite-page][aria-busy="false"]'),'settled screen');
+        const mount=async()=>{
+            const session=createTrainingScreenSession(controller,{today:()=>date,clock:()=>sample,newId:()=> 'personal-order-ui-'+(++serial)});
+            let selected=await session.read();
+            if(!selected.selectionLocked&&selected.selectedPlanId!==planId)selected=await session.select(planId);
+            check(selected.status==='training_screen_ready'&&selected.selectedPlanId===planId,'selected exact order plan');
+            check(!document.getElementById('root'),'isolated order root');
+            host=document.createElement('div');host.id='root';document.body.append(host);
+            applyPresentationTheme(readPresentationTheme(),{storage:{setItem(){}}});
+            disposeMotion=installAppMotion(host);disposeLayout=installNoticeLayout(host);root=createRoot(host);
+            root.render(createElement(RewriteTrainingScreen,{session}));await idle();return session;
+        };
+        await mount();await navigateTrainingPage(document,'Program');
+        const reviewOrder=async()=>{
+            const picker=await wait(()=>host.querySelector('[data-program-edit-week]:not(:disabled)'),'program week picker');
+            picker.value=plan.weeks[0].id;picker.dispatchEvent(new Event('change',{bubbles:true}));
+            const editor=await wait(()=>host.querySelector('[data-program-exercise-order]'),'exercise order editor');editor.open=true;
+            const row=await wait(()=>editor.querySelector('[data-program-order-slot="'+order[1]+'"]'),'second exact slot');
+            const earlier=await wait(()=>row.querySelector('[data-order-direction="-1"]:not(:disabled)'),'move earlier button');
+            earlier.click();const proposal=await wait(()=>host.querySelector('[data-exercise-order-review]'),'order review');await idle();
+            check(proposal.textContent.includes('Week 1 · 6 working sets')&&
+                proposal.textContent.includes('Before: '+order.map(x=>names.get(x)).join(' → '))&&
+                proposal.textContent.includes('After: '+reversed.map(x=>names.get(x)).join(' → '))&&
+                proposal.textContent.includes('audited duration stay unchanged'),'exact named order review '+proposal.textContent);
+            return proposal;
+        };
+        await reviewOrder();check(same(original,await store.read()),'read-only order preview');
+        await click('Cancel review');await idle();
+        check(!host.querySelector('[data-exercise-order-review]')&&same(original,await store.read()),'cancel immutable');
+        const proposal=await reviewOrder();await capture('personal-order-review',proposal);
+        await click('Apply reviewed settings');await wait(()=>button('Undo last settings change'),'order commit');await idle();
+        const committed=await store.read(),edited=committed.plans[0];
+        check(same(edited.weeks[0].sessions[0].exercises,[...day.exercises].reverse())&&same(edited.weeks[0].audit,plan.weeks[0].audit),'exact unchanged dose and audit');
+        check(same(edited.weeks.slice(1),plan.weeks.slice(1)),'unrelated week unchanged');
+        await click('Undo last settings change');await idle();
+        const undone=await store.read();check(same(undone.plans[0].weeks,plan.weeks),'exact order undo');
+        await reviewOrder();await click('Apply reviewed settings');await wait(()=>button('Undo last settings change'),'order reapply');await idle();
+        const reapplied=await store.read();check(same(reapplied.plans[0].weeks,edited.weeks),'exact order reapply');
+        const {restoreSavedConstruction,reviewPlanOperation}=await import('./plan-operations.mjs');
+        const recipe=await restoreSavedConstruction(reapplied.plans[0],EXERCISES);check(recipe.status==='saved_construction_ready','exact saved order recipe');
+        for(const operation of ['optimize','refresh']){
+            const result=await reviewPlanOperation(reapplied,{operation,expectedWorkspaceRevision:reapplied.revision,
+                sourcePlanId:planId,expectedPlanRevision:reapplied.plans[0].revision,targetPolicyVersion:plan.policyVersion,
+                scopeWeekIds:reapplied.plans[0].weeks.map(w=>w.id),construction:recipe.construction,recordConstructionRecipe:true});
+            check(result.status==='operation_unchanged','order '+operation+' '+JSON.stringify(result));
+        }
+        unmount();store.close();store=await open();controller=createBrowserTrainingController(store);
+        check(same(reapplied,await store.read()),'cold edited order');
+        await mount();await navigateTrainingPage(document,'Today');
+        await click('Review workout');await wait(()=>host.querySelector('select[name=sessionDuration]:not(:disabled)'),'full-session equipment');
+        for(const slotId of order){
+            const load=await wait(()=>[...host.querySelectorAll('input')].find(e=>e.name===slotId&&!e.disabled),'calibration '+slotId);load.value='25';
+        }
+        await click('Review prescribed sets');await wait(()=>button('Start reviewed workout'),'reviewed start');await idle();
+        check(same(reapplied,await store.read()),'issuance preview immutable');
+        await click('Start reviewed workout');await wait(()=>host.querySelector('[data-row-id]'),'actual order logger');await idle();
+        const active=(await store.read()).activeWorkout;
+        check(same(active.rows.map(r=>r.identity.slotId),reversed.flatMap(x=>Array(3).fill(x)))&&active.rows.every(r=>r.kind==='working'&&r.status==='pending'),'exact actual issued order');
+        check(active.issuance.exercises.some(e=>same(e.customCatalog,snapshot)),'exact personal snapshot');
+        await capture('personal-order-logger',host.querySelector('[data-row-id][data-active="1"]'));
+        for(const row of active.rows){
+            const rowEl=()=>[...host.querySelectorAll('[data-row-id]')].find(e=>e.dataset.rowId===row.id&&e.dataset.active==='1');
+            const form=await wait(()=>rowEl()?.querySelector('form button[type=submit]:not(:disabled)')?.form,'actual ordered row '+row.id);
+            form.elements.reps.value=String(row.target.reps);form.elements.rir.value=String(row.target.rir);
+            sample={...sample,wallMs:sample.wallMs+180000,elapsedMs:sample.elapsedMs+180000};
+            form.requestSubmit();await idle();
+            await wait(()=>[...host.querySelectorAll('[data-row-id]')].some(e=>e.dataset.rowId===row.id&&e.dataset.rowStatus==='performed'),'actual ordered completion '+row.id);
+            await idle();
+        }
+        await click('Finish workout');await wait(()=>host.querySelector('[data-workout-completion]'),'actual order completion');await idle();
+        const done=await store.read(),finished=done.finishedWorkouts.at(-1);
+        check(done.coachingReceipts.length===2&&same(workoutReceipts(finished).receipts,done.coachingReceipts),'exact two receipts');
+        check(same(finished.rows.map(r=>r.identity.slotId),reversed.flatMap(x=>Array(3).fill(x)))&&finished.rows.every(r=>r.status==='performed'),'exact completed row order');
+        check(same(restoreWorkout(finished).state,finished),'completed replay');
+        check(same(done.plans[0].weeks.map(w=>w.sessions),edited.weeks.map(w=>w.sessions))&&same(done.history,original.history),'immutable prescription and original history');
+        (await wait(()=>host.querySelector('[data-workout-completion-history]:not(:disabled)'),'completion History')).click();
+        const card=await wait(()=>host.querySelector('[data-history-workout="'+finished.workoutId+'"]'),'actual ordered History');
+        const details=card.querySelector('[data-history-recorded-rows]');details.open=true;
+        check(details.querySelectorAll('[data-history-row]').length===6,'exact six History rows');
+        await capture('personal-order-history',details);check(same(done,await store.read()),'History read-only');
+        unmount();store.close();store=await open();controller=createBrowserTrainingController(store);
+        check(same(done,await store.read())&&legacy===localStorage.getItem('wpb:v1')&&live===localStorage.getItem('wpb:live'),'cold completed and original storage untouched');
+        return {actual:true,publicReview:true,cancel:true,commit:true,undo:true,reapply:true,recipe:true,sets:6,unchangedAudit:true,
+            unchangedOtherWeeks:true,optimize:true,refresh:true,actualOrder:true,receipts:2,coldReplay:true,immutable:true};
+    }finally{unmount();store?.close();owner.release();}
+}

@@ -6001,7 +6001,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                     setMessage(label(d?.reason??result.reason)+(d?.detail?.requiredSeconds!==undefined?
                         ' · protected work requires approximately '+Math.ceil(d.detail.requiredSeconds/60)+' minutes. Choose a longer session.':''));
                 }
-            });
+            },false,true);
     };
     const event=(type,rowId,actual)=>run(()=>session.event({workspaceRevision:screen.workspaceRevision,
         workoutRevision:active.revision,type,rowId,actual}),result=>{

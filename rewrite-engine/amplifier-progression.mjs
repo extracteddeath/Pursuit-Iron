@@ -79,8 +79,13 @@ export function reviewAutomaticAmplifierHold({workspace,identity,unit,context,as
         if(byWorkout.has(r.workoutId))return fail('AMPLIFIER_HOLD_LINEAGE_REVIEW_REQUIRED',r.receiptId);
         byWorkout.set(r.workoutId,r);
     }
+    const snapshotsByWorkout=new Map();
+    for(const snapshot of workspace.finishedWorkouts??[]){
+        const group=snapshotsByWorkout.get(snapshot.workoutId)??[];
+        group.push(snapshot);snapshotsByWorkout.set(snapshot.workoutId,group);
+    }
     const replayFor=r=>{
-        const candidates=(workspace.finishedWorkouts??[]).filter(s=>s.workoutId===r.workoutId);
+        const candidates=snapshotsByWorkout.get(r.workoutId)??[];
         if(candidates.length!==1)return null;
         const replay=restoreWorkout(candidates[0]);
         if(replay.status!=='session_ready'||replay.state.status!=='finished')return null;
@@ -124,22 +129,33 @@ export function reviewAutomaticAmplifierHold({workspace,identity,unit,context,as
         });
     };
     const missingSince=(since,until)=>missing.some(r=>r.completedAt>=since&&r.completedAt<=until);
+    const techniqueIn=candidates=>candidates.some(s=>
+        s.issuance?.exercises?.some(e=>e.identity?.slotId===identity.slotId&&e.technique)||
+        s.events?.some(e=>e.type==='start_manual_amplifier'&&e.review?.slotId===identity.slotId));
+    // A marker cannot select an older adverse receipt when a later
+    // actual adverse extension already superseded it. Replay only
+    // technique-bearing candidates in the exact physical receipt stream.
+    const newerAdverse=(origin,until,exclude)=>{
+        for(const r of matching){
+            if(r.receiptId===origin.receiptId||r.receiptId===exclude||
+                r.completedAt<origin.completedAt||r.completedAt>until)continue;
+            const candidates=snapshotsByWorkout.get(r.workoutId)??[];
+            if(!techniqueIn(candidates))continue;
+            const state=replayFor(r);
+            if(!state||amplifierExposure(state,r).adverse)return r;
+        }
+        return null;
+    };
     // An ordinary straight visit (e.g. a block with extensions disabled)
     // cannot silently clear a recorded local suspension. Follow the exact
     // physical receipt stream back to its latest hold or explicit reentry.
     // Only the two most recent actual held exposures may earn reentry.
-    const snapshotsByWorkout=new Map();
-    for(const snapshot of workspace.finishedWorkouts??[]){
-        const group=snapshotsByWorkout.get(snapshot.workoutId)??[];
-        group.push(snapshot);snapshotsByWorkout.set(snapshot.workoutId,group);
-    }
-    let marker=null,marked=null;
+    let marker=null,marked=null,markedIssuedAt=null;
     for(const r of matching){
         const candidates=snapshotsByWorkout.get(r.workoutId)??[];
         const markedExercises=candidates.flatMap(s=>s.issuance?.exercises??[])
             .filter(e=>e.identity?.slotId===identity.slotId&&(e.amplifierHold||e.amplifierReentry));
-        const hasTechnique=candidates.some(s=>s.issuance?.exercises?.some(e=>e.identity?.slotId===identity.slotId&&e.technique)||
-            s.events?.some(e=>e.type==='start_manual_amplifier'&&e.review?.slotId===identity.slotId));
+        const hasTechnique=techniqueIn(candidates);
         if(!markedExercises.length&&!hasTechnique)continue;
         if(candidates.length!==1||markedExercises.length>1)
             return fail('AMPLIFIER_HOLD_LINEAGE_REVIEW_REQUIRED',r.receiptId);
@@ -168,16 +184,20 @@ export function reviewAutomaticAmplifierHold({workspace,identity,unit,context,as
                     issuedAt-x.completedAt>42*86400000||!comparable(x,replayFor(x),ctx,adverse.receiptId))||
                 held[0].completedAt>=held[1].completedAt||
                 !same(preceding.map(x=>x.receiptId),[...resolution.heldReceiptIds].reverse())||
-                missingSince(held[0].completedAt,issuedAt)||!tolerated(held,issuedAt))
+                missingSince(held[0].completedAt,issuedAt)||newerAdverse(adverse,issuedAt,r.receiptId)||
+                !tolerated(held,issuedAt))
                 return fail('AMPLIFIER_HOLD_LINEAGE_REVIEW_REQUIRED',r.receiptId);
             return {status:'hold_review',hold:null};
         }
-        marker=e.amplifierHold;marked=r;break;
+        marker=e.amplifierHold;marked=r;markedIssuedAt=state.issuance.issuedAt;break;
     }
     if(!marker)return {status:'hold_review',hold:null};
     const prior=matching.find(r=>r.receiptId===marker.receiptId),origin=prior&&replayFor(prior);
-    if(!origin||prior.completedAt>=marked.completedAt||!amplifierExposure(origin,prior).adverse)
+    if(!origin||prior.completedAt>markedIssuedAt||prior.completedAt>=marked.completedAt||
+        !amplifierExposure(origin,prior).adverse)
         return fail('AMPLIFIER_HOLD_LINEAGE_REVIEW_REQUIRED',marker.receiptId);
+    const superseding=newerAdverse(prior,marked.completedAt,marked.receiptId);
+    if(superseding)return fail('AMPLIFIER_HOLD_LINEAGE_REVIEW_REQUIRED',superseding.receiptId);
     const retained={status:'hold_review',hold:hold(prior.receiptId)};
     if(amplifierExposure(origin,prior).pain)return retained;
     const recent=matching.slice(0,2);

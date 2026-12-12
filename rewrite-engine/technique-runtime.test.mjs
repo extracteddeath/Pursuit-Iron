@@ -349,6 +349,22 @@ test('an intervening unmarked straight workout cannot erase a replayed automatic
     const broken=structuredClone(workspace);
     broken.coachingReceipts.find(r=>r.receiptId===two.receiptId).sets[0].reps++;
     assert.equal(reviewAutomaticAmplifierHold({...request,workspace:broken}).reason,'AMPLIFIER_HOLD_LINEAGE_REVIEW_REQUIRED');
+    const superseded=structuredClone(workspace);
+    const adverseVisit=(id,time,destination)=>{
+        const raw=setup();raw.workoutId=id;raw.issuedAt=time;
+        raw.exercises[0].progressionContext=context;
+        let s=issueWorkout(raw).state;
+        for(let i=0;i<3;i++)s=complete(s,i,actual(90,10,1));
+        s=complete(s,3,{...actual(90,2,0),techniqueBreakdown:true});
+        return finish(s,destination);
+    };
+    const newOrigin=adverseVisit('second-adverse-before-held',50000,superseded);
+    const staleHold=reviewAutomaticAmplifierHold({...request,workspace:superseded});
+    assert.equal(staleHold.reason,'AMPLIFIER_HOLD_LINEAGE_REVIEW_REQUIRED');
+    assert.equal(staleHold.detail,newOrigin.receiptId);
+    const staleReentry=structuredClone(superseded);
+    visit('stale-origin-reentry',100000,null,restored.reentry,staleReentry);
+    assert.equal(reviewAutomaticAmplifierHold({...request,workspace:staleReentry}).reason,'AMPLIFIER_HOLD_LINEAGE_REVIEW_REQUIRED');
     const forged=structuredClone(workspace);
     visit('nonconsecutive-reentry',100000,null,{...restored.reentry,heldReceiptIds:[first.receiptId,two.receiptId]},forged);
     assert.equal(reviewAutomaticAmplifierHold({...request,workspace:forged}).reason,'AMPLIFIER_HOLD_LINEAGE_REVIEW_REQUIRED');
@@ -367,6 +383,10 @@ test('an intervening unmarked straight workout cannot erase a replayed automatic
     lateFeedback.exerciseFeedbackEvents.push({id:'later-correction',workoutId:one.workoutId,slotId:identity.slotId,
         at:reentered.completedAt+1,previousEventId:'held-after-one-feedback',feedback:{discomfort:'none',fatigue:'high'}});
     assert.equal(reviewAutomaticAmplifierHold({...request,workspace:lateFeedback}).hold,null);
+    const newAdverse=structuredClone(workspace);
+    const freshOrigin=adverseVisit('fresh-adverse-after-reentry',140000,newAdverse);
+    visit('fresh-unmarked-after-adverse',160000,null,null,newAdverse);
+    assert.equal(reviewAutomaticAmplifierHold({...request,workspace:newAdverse}).hold.receiptId,freshOrigin.receiptId);
     const withoutOrigin=structuredClone(workspace);
     withoutOrigin.coachingReceipts=withoutOrigin.coachingReceipts.filter(r=>r.receiptId!==origin.receiptId);
     assert.equal(reviewAutomaticAmplifierHold({...request,workspace:withoutOrigin}).reason,'AMPLIFIER_HOLD_LINEAGE_REVIEW_REQUIRED');
@@ -385,6 +405,9 @@ test('an intervening unmarked straight workout cannot erase a replayed automatic
         nonconsecutiveRefused:true,missingStraightRefused:true,unreportedRefused:true,
         validReentry:true,laterFeedbackPreservesAsOf:true,exactScope:true,coldReplay:true,immutable:true,
         completedWorkouts:workspace.finishedWorkouts.length}));
+    console.log('M3E_AMPLIFIER_SUPERSEDED_ORIGIN',JSON.stringify({actual:true,staleHoldRefused:true,
+        staleReentryRefused:true,exactNewOrigin:true,freshAdverseRetainedAcrossUnmarked:true,
+        validPriorReentry:true,coldReplay:true,immutable:true}));
 });
 
 test('new trigger policy preserves historical unversioned adverse-base extension events',()=>{

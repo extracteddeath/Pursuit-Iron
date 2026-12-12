@@ -1568,7 +1568,8 @@ try{
                         assert.equal(await page.$('[data-rewrite-workout-preferences]'),null);
                         await page.type('[data-settings-search]','equipment');
                         await page.waitForFunction(()=>document.querySelectorAll('[data-settings-directory-key]').length===1&&document.querySelector('[data-settings-directory-key="gyms"]'));
-                        await click('Clear settings search');
+                        await page.click('[data-rewrite-settings-directory] .wpb-ui-search button[aria-label="Clear settings search"]');
+                        assert.equal(await page.evaluate(()=>document.activeElement?.hasAttribute('data-settings-search')),true,'clear returns focus to settings search');
                         await page.waitForFunction(()=>document.querySelectorAll('[data-settings-directory-key]').length===10&&document.querySelector('[data-settings-search]').value==='');
                         assert.deepEqual(await snapshot(),saved,'search and clear preserve exact workspace');
                         const originalViewport=page.viewport(),settingsGeometry=[];
@@ -2699,7 +2700,7 @@ try{
                         assert.equal(await page.evaluate(()=>[...document.querySelectorAll('[data-gym-panel]')].filter(el=>!el.hidden&&el.getBoundingClientRect().height>0).length),1);
                     };
                     const geometry=[],original=page.viewport();
-                    for(const width of [320,393,840]){
+                    for(const width of [320,393,840,1280]){
                         await page.setViewport({...original,width});
                         const m=await page.evaluate(()=>{
                             const main=document.querySelector('main'),elements=[...document.querySelectorAll('[data-gym-section]')],buttons=elements.map(e=>e.getBoundingClientRect());
@@ -2708,16 +2709,21 @@ try{
                                 const text=[...range.getClientRects()],b=buttons[i];
                                 return text.length>0&&el.scrollWidth<=el.clientWidth+1&&text.every(r=>r.left>=b.left-1&&r.right<=b.right+1&&r.top>=b.top-1&&r.bottom<=b.bottom+1);
                             });
+                            const select=main.querySelector('[data-gym-select]'),add=main.querySelector('[data-add-gym]'),summary=main.querySelector('[data-gym-selection-summary]');
+                            const bounds=main.getBoundingClientRect(),inside=el=>{const r=el?.getBoundingClientRect();return !!r&&r.left>=bounds.left-1&&r.right<=bounds.right+1};
                             return {minHeight:Math.min(...buttons.map(r=>r.height)),minWidth:Math.min(...buttons.map(r=>r.width)),labelsFit,
+                                selectionFirst:!!(select.compareDocumentPosition(add)&Node.DOCUMENT_POSITION_FOLLOWING),summaryExact:summary?.dataset.gymSelectionSummary===select.value,
+                                controlsContained:[select,add,summary].every(inside),addHeight:add.querySelector('button').getBoundingClientRect().height,
                                 overflow:main.scrollWidth>main.clientWidth+1||buttons.some(r=>r.right>innerWidth+1||r.left<0)};
                         });
-                        assert.ok(m.minHeight>=48&&m.minWidth>=48&&!m.overflow&&m.labelsFit,JSON.stringify(m));
+                        assert.ok(m.minHeight>=48&&m.minWidth>=48&&!m.overflow&&m.labelsFit&&m.selectionFirst&&m.summaryExact&&m.controlsContained&&m.addHeight>=47.9,JSON.stringify(m));
                         geometry.push({width,...m});await capture(page,route+'-gym-sections-'+width);
                     }
                     await page.setViewport(original);
                     await page.type('[data-add-gym] input[name="gymName"]','Offline section fixture gym');
                     await click('Add gym');
                     await page.waitForFunction(()=>document.querySelector('[data-gym-select]')?.selectedOptions[0]?.textContent==='Offline section fixture gym');
+                    assert.ok(await page.$eval('[data-gym-selection-summary]',el=>el.textContent.includes('Offline section fixture gym')&&[...el.querySelectorAll('dd')].every(d=>d.textContent==='0')));
                     await section('loads');
                     await page.type('[data-add-stock] input[name="stockName"]','Offline verified bar');
                     await page.select('[data-add-stock] select[name="stockKind"]','barbell');
@@ -2725,6 +2731,7 @@ try{
                     assert.equal(await page.$eval('[data-add-stock] input[name="stockName"]',el=>el.value),'Offline verified bar');
                     assert.equal(await page.$eval('[data-add-stock] select[name="stockKind"]',el=>el.value),'barbell');
                     await click('Add inventory');await visible('[data-stock-editor]');
+                    assert.ok(await page.$eval('[data-stock-editor] summary',el=>el.classList.contains('wpb-ui-disclosure-summary')&&el.getBoundingClientRect().height>=47.9));
                     await section('details');await section('loads');
                     assert.ok(await page.$('[data-gym-unsaved]'));assert.deepEqual(await snapshot(),gymBefore);
                     await click('Review gym changes');await visible('[data-gym-review]');

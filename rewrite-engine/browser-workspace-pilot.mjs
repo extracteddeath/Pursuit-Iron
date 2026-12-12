@@ -2321,8 +2321,13 @@ export async function runBrowserWorkspacePilot(){
                 link.click();
                 await waitAuto(()=>document.activeElement===target,'program jump focus '+key);
                 check(same(swapped,await store.read()),'program section navigation is read-only');
+                const shortcut=autoHost.querySelector('[data-program-directory-shortcut]:not(:disabled)');
+                check(shortcut?.getAttribute('aria-label')==='Program sections','always available labeled return shortcut');
+                shortcut.click();
+                await waitAuto(()=>document.activeElement===jumpLinks,'return to Program directory from '+key);
+                check(same(swapped,await store.read())&&autoHost.querySelector('[data-program-section="'+key+'"]')===target,'return preserves mounted editor and workspace');
             }
-            console.log('M3E_PROGRAM_SECTION_NAVIGATION',JSON.stringify({sections:jumpKeys,focus:true,readOnly:true,allEditorsMounted:true}));
+            console.log('M3E_PROGRAM_SECTION_NAVIGATION',JSON.stringify({sections:jumpKeys,focus:true,readOnly:true,allEditorsMounted:true,returnShortcut:true,allReturns:true}));
             const weekSelector=await waitAuto(()=>autoHost.querySelector('[data-program-edit-week]:not(:disabled)'),'program week editor selector');
             const alternatives=[...weekSelector.options].filter(o=>o.value!==weekSelector.value&&plan.weeks.some(w=>w.id===o.value&&w.status==='planned'));
             if(alternatives.length){
@@ -2372,7 +2377,7 @@ export async function runBrowserWorkspacePilot(){
                 reconstructed.push({operation,status:visible.hasAttribute('data-reconstruction-overview')?'operation_review':'operation_unchanged',rendered:true});
             }
             check(same(swapped,await store.read()),'reconstruction previews do not mutate source');
-            scopedReconstructionEvidence={selectedWeek:lastWeek.absoluteWeek,reviewed:scopedResults,invalidRefused:true,sourceUnchanged:true,programSectionNavigation:{sections:jumpKeys,focus:true,readOnly:true,allEditorsMounted:true}};
+            scopedReconstructionEvidence={selectedWeek:lastWeek.absoluteWeek,reviewed:scopedResults,invalidRefused:true,sourceUnchanged:true,programSectionNavigation:{sections:jumpKeys,focus:true,readOnly:true,allEditorsMounted:true,returnShortcut:true,allReturns:true}};
             await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Plan');
             (await waitAuto(()=>autoButton('Undo last plan change'),'automatic swap undo')).click();
             // A disabled Undo button is not evidence of completion. Wait for

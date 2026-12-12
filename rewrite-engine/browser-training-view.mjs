@@ -1625,10 +1625,16 @@ function WorkoutReviewPreferences({plan,busy,onReview}){
         action('Review workout permissions',undefined,busy||locked||Object.keys(before).every(k=>before[k]===choices[k]),'tonal',{type:'submit'}));
 }
 
-function ProgramPrescriptionEditor({week,busy,onReview,hasRecipe}){
+function ProgramPrescriptionEditor({week,plan,busy,onReview,hasRecipe}){
+    if(plan.customCatalogSnapshots&&(plan.continuous||plan.archivedBlocks?.length||plan.futureBlockIntent||!plan.constructionRecipe))
+        return h('p',{'data-personal-prescription-protected':true},'Personal prescription changes require an exact finite saved construction. Continuous or archived training retains its reviewed programming.');
+    const catalog=planCustomCatalog(plan,EXERCISES);
     const eligible=week.sessions.flatMap(s=>s.exercises.flatMap(e=>{
-        const bounds=manualProgramPrescriptionBounds(week,s,e,EXERCISES);
-        return bounds?[{s,e,bounds}]:[];
+        const bounds=manualProgramPrescriptionBounds(week,s,e,catalog);
+        if(!bounds)return [];
+        // Personal method changes require their own reviewed calibration.
+        // The current engine-managed method remains in force.
+        return [{s,e,bounds:e.exerciseId.startsWith('custom:')?{...bounds,methods:[e.prescription.progressionMethod]}:bounds}];
     }));
     return h('details',{'data-program-prescription-editor':true},h('summary',null,'Edit sets, reps, effort and progression'),
         h('p',null,'Review one unissued exercise. Saved training limits and verified load progression remain in force. The exact roster must still fit; issued workouts never change.'),
@@ -1641,7 +1647,7 @@ function ProgramPrescriptionEditor({week,busy,onReview,hasRecipe}){
                 onReview({kind:'edit_program_prescription',prescriptionEdit:{weekId:week.id,dayId:s.dayId,slotId:e.slotId,
                     sets:Number(data.get('sets')),reps:[Number(data.get('repMin')),Number(data.get('repMax'))],rir:Number(data.get('rir')),
                     ...(bounds.methods.length>1?{method:String(data.get('method'))}:{})}});
-            }},h('h3',null,exerciseName(e.exerciseId)),h('p',null,sessionName(s)+(e.reviewedPrescription?' · reviewed prescription':'')+' · engine-managed load progression'),
+            }},h('h3',null,planExerciseName(plan,e.exerciseId)),h('p',null,sessionName(s)+(e.reviewedPrescription?' · reviewed prescription':'')+' · engine-managed load progression'),
                 field('sets','Working sets',e.sets,bounds.sets),field('repMin','Minimum reps',p.reps[0],bounds.reps),
                 field('repMax','Maximum reps',p.reps[1],bounds.reps),field('rir','Target RIR',p.rir,bounds.rir),
                 bounds.methods.length>1&&h('label',null,'Progression method',h(UiField,{as:'select',name:'method',defaultValue:p.progressionMethod,disabled:busy},
@@ -6558,7 +6564,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                             [-1,1].map(direction=>action(direction===-1?'Move earlier':'Move later',()=>reviewSettings({kind:'reorder_exercises',exerciseOrder:{weekId:week.id,dayId:s.dayId,slotId:x.slotId,direction}}),
                                 busy||!!active||!!visibleSettings||!!s.executionGroups?.length||!eligible(x)||!eligible(s.exercises[i+direction]),'text',{'aria-label':(direction===-1?'Move earlier: ':'Move later: ')+planExerciseName(v.plan,x.exerciseId),'data-order-direction':direction})));
                     })))),
-                h(ProgramPrescriptionEditor,{key:'prescription:'+week.id+':'+v.plan.revision,week,hasRecipe:!!v.plan.constructionRecipe,busy:busy||!!active||!!visibleSettings,onReview:reviewSettings}),
+                h(ProgramPrescriptionEditor,{key:'prescription:'+week.id+':'+v.plan.revision,week,plan:v.plan,hasRecipe:!!v.plan.constructionRecipe,busy:busy||!!active||!!visibleSettings,onReview:reviewSettings}),
                 h(ProgramRestEditor,{key:'rest:'+week.id+':'+v.plan.revision,week,plan:v.plan,busy:busy||!!active||!!visibleSettings,onReview:reviewSettings}),
                 v.plan.continuous&&v.plan.customCatalogSnapshots&&week.phase==='recovery'?
                     h('p',{'data-personal-continuous-pairing-protected':true},'Recovery pairing follows the reviewed productive baseline. Finish recovery before editing future productive groups.'):
@@ -6912,7 +6918,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 visibleSettings.proposal.plan.peakEvent?h(PeakEventAssessment,{assessment:visibleSettings.proposal.transition?.peakEvent,plan:visibleSettings.proposal.plan}):
                     h('p',null,'Clear the saved event only. Existing training dates, prescriptions and recorded workouts stay unchanged.')):
             prescriptionEditReview?h('div',{'data-program-prescription-review':true},visibleSettings.proposal.diff.map(d=>h('div',{key:d.weekId},
-                h('p',null,'Week '+d.week+' · '+exerciseName(d.exerciseId)),
+                h('p',null,'Week '+d.week+' · '+planExerciseName(visibleSettings.proposal.plan,d.exerciseId)),
                 h('p',null,d.from.sets+' × '+d.from.reps.join('–')+' · '+d.from.rir+' RIR → '+d.to.sets+' × '+d.to.reps.join('–')+' · '+d.to.rir+' RIR'),
                 h('p',null,'Weekly working sets '+d.previousSets+' → '+d.proposedSets+'; audited session '+d.beforeSeconds+' → '+d.afterSeconds+' seconds.'),
                 d.from.method!==d.to.method&&h('p',{'data-reviewed-progression-method':true},'Progression: '+label(d.from.method)+' → '+label(d.to.method)+'. A changed method may require reviewed starting-load calibration.'),

@@ -155,15 +155,16 @@ export function personalMethodSwitchBounds(week,session,row,catalog,{allowReview
         // eligibility; never persist this projection or clear a slot lock.
         delete copy.prescription.progressionSelection;
     }
-    // Sequential execution has no shared rounds or time discount. Project
-    // only an independently reproducible, explicitly reviewed group out
+    // Project only an independently reproducible, explicitly reviewed
+    // ordinary sequential or equal-dose alternating group out
     // of eligibility; the actual row, order and group stay untouched.
     let eligibilitySession=session;
     const groups=(session?.executionGroups??[]).filter(g=>g.optionIds?.includes(row.slotId));
     if(groups.length){
         if(groups.length!==1||week?.reviewedPairEdit!==true)return null;
         const group=groups[0];
-        if(group.kind!=='ordered_sequence'||group.schedule!==null||group.dayId!==session.dayId||
+        if(!['ordered_sequence','superset'].includes(group.kind)||
+            (group.kind==='ordered_sequence'?group.schedule!==null:!group.schedule)||group.dayId!==session.dayId||
             group.optionIds.length!==2||group.optionIds[0]===group.optionIds[1])return null;
         const members=group.optionIds.map(id=>session.exercises?.find(e=>e.slotId===id));
         if(members.some(e=>!e||!Number.isSafeInteger(e.sets)||e.sets<2||
@@ -175,14 +176,19 @@ export function personalMethodSwitchBounds(week,session,row,catalog,{allowReview
             Object.values(e.prescription?.ownership??{}).includes('user')))return null;
         const first=session.exercises.findIndex(e=>e.slotId===group.optionIds[0]);
         if(first<0||session.exercises[first+1]?.slotId!==group.optionIds[1])return null;
-        const spec={id:group.id,kind:group.kind,optionIds:group.optionIds};
+        const spec={id:group.id,kind:group.kind,optionIds:group.optionIds,
+            ...(group.kind==='superset'?{transitionSeconds:group.schedule.transitionSeconds}:{})};
         const policy=week.constructionLimits?.swapPolicy;
         if(!policy?.pairs?.some(q=>q.id===spec.id&&q.kind===spec.kind&&
-            Object.keys(q).sort().join(',')==='id,kind,optionIds'&&
-            JSON.stringify(q.optionIds)===JSON.stringify(spec.optionIds)))return null;
-        const compiled=normalizePairs([spec],members.map(e=>({id:e.slotId,dayId:session.dayId,
-            requiredSets:e.sets,maximumSets:e.sets,activeSeconds:e.activeSeconds,restSeconds:e.prescription.restSeconds})));
-        if(compiled.status!=='pairs_ready'||JSON.stringify(compiled.pairs[0])!==JSON.stringify(group))return null;
+            Object.keys(q).sort().join(',')===(group.kind==='superset'?'id,kind,optionIds,transitionSeconds':'id,kind,optionIds')&&
+            JSON.stringify(q.optionIds)===JSON.stringify(spec.optionIds)&&q.transitionSeconds===spec.transitionSeconds))return null;
+        const defs=new Map(catalog.map(e=>[e.id,e]));
+        const visits=members.map(e=>({id:e.slotId,dayId:session.dayId,exerciseId:e.exerciseId,role:e.prescription.role,
+            requiredSets:e.sets,maximumSets:e.sets,activeSeconds:e.activeSeconds,restSeconds:e.prescription.restSeconds,
+            barbell:defs.get(e.exerciseId)?.flags?.barbell}));
+        const compiled=normalizePairs([spec],visits);
+        if(compiled.status!=='pairs_ready'||JSON.stringify(compiled.pairs[0])!==JSON.stringify(group)||
+            validateCatalogPairs({pairs:[spec],allowSupersets:policy.allowSupersets},visits,defs).status!=='pairs_ready')return null;
         eligibilitySession={...session,executionGroups:session.executionGroups.filter(g=>g!==group)};
     }
     const bounds=manualProgramPrescriptionBounds(week,eligibilitySession,copy,catalog);

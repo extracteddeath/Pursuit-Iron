@@ -792,7 +792,8 @@ function retainExactPersonalMethodSequence(old,candidate,catalog){
             if((target.executionGroups??[]).some(x=>same(x,g)))continue;
             const members=g.optionIds.map(id=>day.exercises.find(e=>e.slotId===id));
             const rebuilt=g.optionIds.map(id=>target.exercises.find(e=>e.slotId===id));
-            if(g.kind!=='ordered_sequence'||g.schedule!==null||members.length!==2||
+            if(!['ordered_sequence','superset'].includes(g.kind)||
+                (g.kind==='ordered_sequence'?g.schedule!==null:!g.schedule)||members.length!==2||
                 members.some((e,i)=>!e||!rebuilt[i]||e.exerciseId!==rebuilt[i].exerciseId||
                     e.sets!==rebuilt[i].sets||e.activeSeconds!==rebuilt[i].activeSeconds||
                     e.setupSeconds!==rebuilt[i].setupSeconds||e.prescription.restSeconds!==rebuilt[i].prescription.restSeconds||
@@ -820,7 +821,9 @@ function retainExactPersonalMethodSequence(old,candidate,catalog){
     policy.pairs=structuredClone(sourcePolicy.pairs??[]);
     next.reviewedPairEdit=true;
     const audit=auditFixedSwapWeek(next,catalog);
-    if(!audit||audit.status!=='pass'||!same(auditSorted(audit),auditSorted(candidate.audit)))return null;
+    if(!audit||audit.status!=='pass'||!same(auditSorted(audit),auditSorted(old.audit))||
+        audit.workingSets!==candidate.audit.workingSets||
+        !same(auditSorted(audit).ledgers,auditSorted(candidate.audit).ledgers))return null;
     next.audit=audit;return next;
 }
 function retainExactPersonalPrescription(old,candidate,catalog,{continuousMethodRest=false}={}){
@@ -1131,10 +1134,9 @@ async function reviewExercisePairEdit(workspace,request,source){
         const methodMembers=session.exercises.filter(e=>touched.has(e.slotId)&&
             e.exerciseId.startsWith('custom:')&&e.reviewedPrescription?.method!==undefined);
         if(methodMembers.length){
-            // Method ownership may compose with sequential topology, never
-            // silently with an alternating schedule or renewed Coach scope.
-            if(source.continuous||source.archivedBlocks?.length||source.futureBlockIntent||
-                (q.action==='upsert'&&q.kind!=='ordered_sequence'))
+            // Finite method ownership may compose with independently
+            // reproducible ordinary groups. Continuous scope stays separate.
+            if(source.continuous||source.archivedBlocks?.length||source.futureBlockIntent)
                 return fail('PERSONAL_METHOD_PAIR_SCOPE_REQUIRED',old.id);
             methodPairTouched=true;
         }

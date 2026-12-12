@@ -3951,7 +3951,7 @@ test('planned custom exercise scoped catalog supports actual ordinary progressio
         assert.equal(edited.audit.days[0].seconds,week.audit.days[0].seconds);
         assert.deepEqual(state.plans[0].weeks.filter(w=>w.id!==week.id),original.weeks.filter(w=>w.id!==week.id));
         const alternate=pairRequest();alternate.pairEdit.kind='superset';alternate.pairEdit.transitionSeconds=10;
-        assert.equal((await reviewPlanOperation(state,alternate)).reason,'PERSONAL_METHOD_PAIR_SCOPE_REQUIRED');
+        assert.equal((await reviewPlanOperation(state,alternate)).reason,'SUPERSET_INCOMPATIBLE_VISITS');
         const recipe=await restoreSavedConstruction(state.plans[0],EXERCISES);
         assert.equal(recipe.status,'saved_construction_ready');
         for(const operation of ['optimize','refresh']){
@@ -3979,6 +3979,69 @@ test('planned custom exercise scoped catalog supports actual ordinary progressio
         console.log('M3E_PERSONAL_SEQUENTIAL_METHOD_COMPOSITION',JSON.stringify({pairFirst,workouts:2,sets:10,receipts:4,
             exactUnequalSets:true,exactDose:true,exactTiming:true,exactOrder:true,otherMemberUnchanged:true,priorReferences:2,
             heldLoad:25,supersetRefused:true,optimize:true,refresh:true,coldReplay:true,immutable:true}));
+    }
+
+
+    // Equal-dose alternating method composition, both authoring orders.
+    const runEqual=(state,date,workoutId,calibrate)=>startUnequal(state,date,workoutId,calibrate);
+    const finishEqual=state=>{
+        const order=state.activeWorkout.executionGroups?.[0]?.rowIds??state.activeWorkout.rows.map(row=>row.id);
+        assert.equal(order.length,6);
+        for(const rowId of order){
+            const t=state.activeWorkout.rows.find(row=>row.id===rowId).issuedTarget;
+            const logged=applyScheduledWorkoutEvent(state,event(state,'complete',{rowId,actual:{load:t.load,reps:t.reps,rir:t.rir,unit:t.unit}}));
+            assert.equal(logged.status,'training_ready',JSON.stringify({reason:logged.reason,detail:logged.detail}));state=logged.workspace;
+        }
+        const ended=applyScheduledWorkoutEvent(state,event(state,'finish'));
+        assert.equal(ended.status,'training_ready');return ended.workspace;
+    };
+    const equalFirst=runEqual(pairBase,'2026-12-01','method-alternating-source',true);
+    assert.equal(equalFirst.status,'training_ready',JSON.stringify({reason:equalFirst.reason,detail:equalFirst.detail}));
+    const equalBase=finishEqual(equalFirst.workspace),equalBefore=structuredClone(equalBase);
+    for(const pairFirst of [true,false]){
+        let state=structuredClone(equalBase);
+        const original=state.plans[0],week=original.weeks[1],day=week.sessions[0],row=day.exercises.find(e=>e.slotId===slot);
+        const method=row.prescription.progressionMethod==='double'?'dynamic':'double';
+        const request=operation=>({operation,expectedWorkspaceRevision:state.revision,sourcePlanId:original.id,
+            expectedPlanRevision:state.plans[0].revision,targetPolicyVersion:original.policyVersion,catalog:[...EXERCISES,snapshot.entry]});
+        const pair=()=>({...request('edit_exercise_pair'),pairEdit:{action:'upsert',weekIds:[week.id],dayId:day.dayId,
+            groupId:'reviewed-personal-alternating-method',kind:'superset',transitionSeconds:10,optionIds:[slot,'upper:triceps']}});
+        const change=()=>({...request('edit_program_prescription'),prescriptionEdit:{weekId:week.id,dayId:day.dayId,
+            slotId:slot,sets:row.sets,reps:row.prescription.reps,rir:row.prescription.rir,method}});
+        const commit=async q=>{const before=structuredClone(state),review=await reviewPlanOperation(state,q);
+            assert.equal(review.status,'operation_review',JSON.stringify({pairFirst,operation:q.operation,reason:review.reason,detail:review.detail}));
+            assert.deepEqual(state,before);
+            const applied=await applyPlanOperation(state,review,{accepted:true,fingerprint:review.approvalFingerprint});
+            assert.equal(applied.status,'operation_applied_for_persistence',JSON.stringify({reason:applied.reason,detail:applied.detail}));
+            state=applied.workspace;};
+        if(pairFirst){await commit(pair());await commit(change());}else{await commit(change());await commit(pair());}
+        const edited=state.plans[0].weeks[1],d=edited.sessions[0],group=d.executionGroups[0],own=d.exercises.find(e=>e.slotId===slot);
+        assert.equal(own.reviewedPrescription.method,method);assert.equal(group.schedule.rounds,3);assert.equal(group.schedule.transitionSeconds,10);
+        assert.equal(edited.audit.days[0].seconds,week.audit.days[0].seconds-group.schedule.savedSeconds);
+        assert.deepEqual(d.exercises.find(e=>e.slotId==='upper:triceps'),day.exercises.find(e=>e.slotId==='upper:triceps'));
+        assert.deepEqual(state.plans[0].weeks.filter(w=>w.id!==week.id),original.weeks.filter(w=>w.id!==week.id));
+        const recipe=await restoreSavedConstruction(state.plans[0],EXERCISES);assert.equal(recipe.status,'saved_construction_ready');
+        for(const operation of ['optimize','refresh']){
+            const recon=await reviewPlanOperation(state,{operation,expectedWorkspaceRevision:state.revision,sourcePlanId:original.id,
+                expectedPlanRevision:state.plans[0].revision,targetPolicyVersion:original.policyVersion,scopeWeekIds:[week.id],
+                construction:recipe.construction,recordConstructionRecipe:true});
+            assert.equal(recon.status,'operation_unchanged',JSON.stringify({pairFirst,operation,reason:recon.reason,detail:recon.detail}));
+        }
+        const started=runEqual(state,'2026-12-08','method-alternating-'+pairFirst,false);
+        assert.equal(started.status,'training_ready',JSON.stringify({pairFirst,reason:started.reason,detail:started.detail}));
+        for(const prior of equalBase.coachingReceipts)assert.equal(started.reviews.find(x=>x.slotId===prior.identity.slotId)?.referenceId,prior.receiptId);
+        const active=started.workspace.activeWorkout;
+        assert.deepEqual(active.executionGroups[0].rowIds.map(rowId=>active.rows.find(r=>r.id===rowId).identity.slotId),
+            [slot,'upper:triceps',slot,'upper:triceps',slot,'upper:triceps']);
+        assert.ok(active.rows.filter(r=>r.identity.slotId===slot).every(r=>r.issuedTarget.load===25));
+        const finished=finishEqual(started.workspace);
+        assert.equal(finished.coachingReceipts.length,4);assert.deepEqual(finished.coachingReceipts.slice(0,2),equalBase.coachingReceipts);
+        assert.deepEqual(finished.finishedWorkouts.slice(0,1),equalBase.finishedWorkouts);
+        assert.deepEqual(restoreWorkout(finished.finishedWorkouts.at(-1)).state,finished.finishedWorkouts.at(-1));
+        assert.deepEqual(equalBase,equalBefore);
+        console.log('M3E_PERSONAL_ALTERNATING_METHOD_COMPOSITION',JSON.stringify({pairFirst,workouts:2,sets:12,receipts:4,
+            rounds:3,transitionSeconds:10,savedSeconds:group.schedule.savedSeconds,exactAlternation:true,otherMemberUnchanged:true,
+            priorReferences:2,heldLoad:25,optimize:true,refresh:true,coldReplay:true,immutable:true}));
     }
 
 

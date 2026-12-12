@@ -6982,9 +6982,14 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 d.methodReset===true&&h('p',{'data-canonical-method-reset-review':true},
                     'This restores the original scheduled progression method. Your exercise identity, working sets, effort and programmed rest stay unchanged.'),
                 (()=>{const day=visibleSettings.proposal.plan.weeks.find(w=>w.id===d.weekId)?.sessions.find(s=>s.dayId===d.dayId);
-                    const group=day?.executionGroups?.find(g=>g.kind==='ordered_sequence'&&g.optionIds.includes(d.slotId));
-                    return group&&d.from.method!==d.to.method?h('p',{'data-retained-sequential-method':true},
-                        'Your sequential pair keeps its original exercise order, working sets and rest. Each exercise progresses independently.'):null;})(),
+                    const group=day?.executionGroups?.find(g=>g.optionIds.includes(d.slotId));
+                    if(!group||d.from.method===d.to.method)return null;
+                    if(group.kind==='ordered_sequence')return h('p',{'data-retained-sequential-method':true},
+                        'Your sequential pair keeps its original exercise order, working sets and rest. Each exercise progresses independently.');
+                    if(group.kind==='superset'&&group.schedule)return h('p',{'data-retained-alternating-method':true},
+                        'Your superset keeps '+group.schedule.rounds+' alternating rounds, the '+group.schedule.transitionSeconds+
+                        '-second transition and '+group.schedule.savedSeconds+' seconds of planned time savings. Working sets, exercise order and rest stay unchanged. Each exercise progresses independently.');
+                    return null;})(),
                 h(RetainedPersonalReviewDetails,{plan:visibleSettings.proposal.plan,d,kind:'prescription'}),
                 d.ledgerChanges.length>0&&h('ul',null,d.ledgerChanges.map(t=>h('li',{key:t.id},label(t.id.replaceAll('.',' '))+': '+t.from/1000+' → '+t.to/1000)))))):
             restEditReview?h('div',{'data-program-rest-review':true},visibleSettings.proposal.diff.map(d=>h('div',{key:d.weekId},

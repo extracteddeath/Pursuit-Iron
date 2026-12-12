@@ -5098,9 +5098,18 @@ function BuilderForm({busy,onReview,failedReview,choices:q,setChoices:setQ,lift,
     const stepHeading=useRef(null),focusStep=useRef(false);
     const move=next=>{if(!busy&&next!==step){focusStep.current=true;setError('');setStep(next);}};
     useLayoutEffect(()=>{
+        const heading=stepHeading.current,panel=heading?.closest('.wpb-rewrite-builder-stage-panel');
+        const nav=panel?.querySelector('.wpb-rewrite-builder-stages'),current=nav?.querySelector('[aria-current="step"]');
+        // A restored draft may open at a later stage. Reveal only the
+        // selected horizontal stage, without scrolling the page or moving
+        // keyboard focus during the initial restoration.
+        if(nav&&current){
+            const n=nav.getBoundingClientRect(),c=current.getBoundingClientRect();
+            if(c.left<n.left)nav.scrollLeft+=c.left-n.left-4;
+            else if(c.right>n.right)nav.scrollLeft+=c.right-n.right+4;
+        }
         if(!focusStep.current)return;
         focusStep.current=false;
-        const heading=stepHeading.current,panel=heading?.closest('.wpb-rewrite-builder-stage-panel');
         heading?.focus({preventScroll:true});
         panel?.scrollIntoView({block:'start',inline:'nearest',behavior:'instant'});
     },[step]);
@@ -5159,7 +5168,7 @@ function BuilderForm({busy,onReview,failedReview,choices:q,setChoices:setQ,lift,
                     'aria-current':step===index?'step':undefined,'data-builder-go-to':index},
                     h('span',{className:'wpb-rewrite-stage-number','aria-hidden':true},index+1),
                     h('span',{className:'wpb-rewrite-stage-name','aria-hidden':true},name)))),
-            h('h3',{ref:stepHeading,tabIndex:-1},BUILDER_STAGES[step]),
+            h(UiSectionTitle,{as:'h3',ref:stepHeading,tabIndex:-1},BUILDER_STAGES[step]),
             h('p',{className:'wpb-rewrite-support'},[
                 'Choose what you want to train for.',
                 'Set a realistic schedule and available equipment.',

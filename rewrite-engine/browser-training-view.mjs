@@ -3842,7 +3842,7 @@ function HistoryPanel({history,busy,onPage,onReview,review,onAccept,onCancel,onN
             h('details',{'data-history-equipment-identifiers':true},h('summary',null,'Recorded equipment IDs'),h('p',{className:'wpb-rewrite-support','data-history-equipment-ids':true},raw)));
     };
     const historyTarget=(row,t)=>physicalTarget(row.identity.exerciseId,t);
-    const historyPosition=row=>row.manualSupplementalSet?'Added set '+row.position:row.manualAmplifier?(row.techniqueType==='drop_set'?'Drop':row.techniqueType==='lengthened_partials'?'Lengthened partials':'Myo')+' stage '+row.stage:(row.position??row.kind);
+    const historyPosition=row=>row.manualSupplementalSet?'Added set '+row.position:row.kind==='extension'?(row.techniqueType==='drop_set'?'Drop':row.techniqueType==='lengthened_partials'?'Lengthened partials':row.techniqueType==='myo_reps'?'Myo':label(row.techniqueType)||'Extension')+' stage '+row.stage:(row.position??row.kind);
     const showMatchingRows=event=>{
         const control=event.currentTarget,card=control.closest('[data-history-workout]'),details=card?.querySelector('[data-history-recorded-rows]');
         const requested=control.dataset.historyInspectRow;
@@ -3915,6 +3915,10 @@ function HistoryPanel({history,busy,onPage,onReview,review,onAccept,onCancel,onN
                         isMatchingRow(row)&&h('p',{className:'wpb-rewrite-support'},'Matches selected exercise'),
                         row.manualSupplementalSet&&h('p',{className:'wpb-rewrite-support','data-history-extra-work':'supplemental'},'Extra working set · not part of prescribed progression.'),
                         row.manualAmplifier&&h('p',{className:'wpb-rewrite-support','data-history-extra-work':'amplifier'},'Manual amplifier · separate from ordinary working sets.'),
+                        row.kind==='extension'&&row.issuedTarget&&h('p',{className:'wpb-rewrite-support','data-history-extension-protocol':row.techniqueType},
+                            [row.issuedTarget.rangeOfMotion==='lengthened_partial'?'Lengthened partial range':row.issuedTarget.rangeOfMotion==='full'?'Full range of motion':null,
+                                Array.isArray(row.issuedTarget.repRange)&&row.issuedTarget.repRange.length===2?'Target: '+row.issuedTarget.repRange.join('–')+' reps':null,
+                                row.restBeforeSeconds===0?'No prescribed rest':Number.isSafeInteger(row.restBeforeSeconds)&&row.restBeforeSeconds>0?row.restBeforeSeconds+'s prescribed rest':null].filter(Boolean).join(' · ')),
                         equipmentContext(w,row),
                         h('p',{'data-history-issued':true},'Issued: '+historyTarget(row,row.issuedTarget)),
                         h('p',{'data-history-actual':true},row.status==='performed'?'Actual: '+historyTarget(row,row.actual):label(row.status)),

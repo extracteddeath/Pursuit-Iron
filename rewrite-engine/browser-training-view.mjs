@@ -1157,7 +1157,7 @@ export function LegacyAdvancedReviewNotice({exercise}){
 function PrescriptionExplanation({exercise,review,rows=[],className}){
     const working=rows.filter(r=>r.kind==='working'&&r.omissionReason!=='TIME_LIMIT');
     const method=exercise.legacyAdvancedIssuance?.context.method??exercise.progressionContext?.method;
-    const exerciseName=EXERCISES.find(e=>e.id===exercise.identity.exerciseId)?.name??label(exercise.identity.exerciseId);
+    const exerciseName=exercise.customCatalog?.entry.name??EXERCISES.find(e=>e.id===exercise.identity.exerciseId)?.name??label(exercise.identity.exerciseId);
     // Preserve the engine's reason and compare only replay-verified
     // prior positions with the exact issued positions. A conservative
     // boundary can hold or lower load; never describe a reduction as a hold.

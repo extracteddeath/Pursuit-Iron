@@ -197,6 +197,29 @@
   #root .wpb.wpb-rewrite-shell .wpb-rewrite-game-plan-dose{border:1px solid CanvasText;background:Canvas;color:CanvasText}
 }
 
+/* Native disclosures share the same tap target, type and surface roles.
+   Do not restyle the original workout logger or change native open state. */
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-training:not([data-rewrite-page="Workout"]) .wpb-ui-disclosure-summary{
+  box-sizing:border-box;display:list-item;align-content:center;min-block-size:var(--pi-m3-touch-min,48px);
+  min-inline-size:0;max-inline-size:100%;padding:var(--pi-m3-space-8,8px) var(--pi-m3-space-12,12px);
+  list-style-position:inside;cursor:pointer;overflow-wrap:anywhere;white-space:normal;
+  border-radius:var(--pi-m3-shape-small,8px);
+  background:var(--pi-m3-surface-container-high,var(--pi-color-control));color:var(--pi-m3-on-surface-container-high,var(--wpb-theme-text));
+  font-size:var(--pi-m3-type-title-small-size,.875rem);line-height:var(--pi-m3-type-title-small-line,1.25rem);
+  font-weight:var(--pi-m3-type-title-small-weight,500);
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-training:not([data-rewrite-page="Workout"]) details[open]>.wpb-ui-disclosure-summary{
+  margin-block-end:var(--pi-m3-space-8,8px);
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-training:not([data-rewrite-page="Workout"]) .wpb-ui-disclosure-summary:focus-visible{
+  outline:2px solid var(--pi-m3-focus-ring,var(--wpb-focus));outline-offset:2px;
+}
+@media(forced-colors:active){
+  #root .wpb.wpb-rewrite-shell .wpb-rewrite-training:not([data-rewrite-page="Workout"]) .wpb-ui-disclosure-summary{
+    border:1px solid CanvasText;background:Canvas;color:CanvasText;
+  }
+}
+
 /* Review layout: semantic palette and shared action anatomy remain authoritative.
    One readable inline consent hierarchy, including long Coach and backup reviews.
    The native review region, confirmation ownership and focus target do not change.

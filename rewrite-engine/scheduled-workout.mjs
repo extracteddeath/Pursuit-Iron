@@ -1643,6 +1643,16 @@ function applyScheduledWorkoutEventInternal(workspace,request,clockReviewed){
         return fail('CLOCKED_EVENT_REQUIRES_CLOCK_AUTHORITY');
     const state=restored.state;
     if(state.issuance.freestyle!==undefined)return applyFreestyleEvent(workspace,state,event);
+    // A cold-replayed active trial must still possess its original
+    // predecessor authority before recording another optional stage.
+    // Straight sets, explicit stop, and final actual-history publication
+    // remain available; a damaged decision must not trap the athlete.
+    if(event.type==='complete'&&state.rows.some(r=>r.id===event.rowId&&r.kind==='extension'&&r.status==='pending')){
+        if(!verifyIssuedAmplifierDecisionProvenance(workspace,state))
+            return fail('ISSUED_AMPLIFIER_DECISION_PROVENANCE_REQUIRED');
+        if(!verifyManualAmplifierDecisionProvenance(workspace,state))
+            return fail('MANUAL_AMPLIFIER_DECISION_PROVENANCE_REQUIRED');
+    }
     const source=planFor(workspace,state.issuance.planId);
     if(!source||!validateCalendar(source))return fail('ISSUED_PLAN_MISSING');
     const entry=source.calendar?.entries.find(e=>e.workoutId===state.workoutId&&e.status==='issued');

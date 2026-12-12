@@ -200,6 +200,12 @@ export function reviewAutomaticAmplifierHold({workspace,identity,unit,context,as
                 missingSince(held[0].completedAt,issuedAt)||newerAdverse(adverse,issuedAt,r.receiptId)||
                 !tolerated(held,issuedAt))
                 return fail('AMPLIFIER_HOLD_LINEAGE_REVIEW_REQUIRED',r.receiptId);
+            // Issuance authorizes a trial, not a successful exposure. An
+            // athlete stop, an incomplete protocol or an interrupted clock
+            // retains the original suspension; fresh held work can earn
+            // another trial. A fresh adverse stage was handled above.
+            if(amplifierExposure(state,r).status!=='completed'||clockInterruptedExposure(state,identity.slotId))
+                return {status:'hold_review',hold:hold(adverse.receiptId)};
             return {status:'hold_review',hold:null};
         }
         marker=e.amplifierHold;marked=r;markedIssuedAt=state.issuance.issuedAt;break;

@@ -2,7 +2,7 @@ import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {floorGluteBridgeDefinition,resolveExactCatalogRevision} from './catalog-revision.mjs';
 import {trainingProfileIndex} from './training-profile.mjs';
 import {normalizePairs,validateCatalogPairs,samePairIntentAfterDoseChange} from './pair-policy.mjs';
-import {visitPrescription} from './prescription-policy.mjs';
+import {visitPrescription,validReviewedRest} from './prescription-policy.mjs';
 import {selectProgressionMethod} from './progression-selection.mjs';
 // Scope custom mappings to reviewed live additions, never global recipes.
 export function liveCustomExerciseSnapshots(workspace){
@@ -152,6 +152,28 @@ export function isPersonalSelection(e,w){
         w.exerciseSwapSelections?.some(x=>x.policyVersion==='exercise-swap-selection-v1'&&x.slotId===e.slotId&&x.exerciseId===e.exerciseId)===true&&
         !e.userOwned&&!e.protected&&p.owner!=='manual'&&p.progressionSelection?.source!=='manual'&&
         !Object.values(p.ownership??{}).includes('user')&&!p.restAdjustment&&!p.advancedTechnique&&!p.strengthScheme&&!p.straightCurve&&!p.percentageProtocol;
+}
+// A week-local rest choice is permitted only in a first, exact explicit
+// productive block, never at its renewal boundary. This preserves Coach's
+// separate phase/recovery authority and all recorded identity locks.
+export function continuousPersonalRestScope(plan,week){
+    return !!plan?.continuous&&!!plan.customCatalogSnapshots&&!plan.archivedBlocks?.length&&!plan.futureBlockIntent&&
+        plan.constructionRecipe?.kind==='explicit'&&plan.constructionRecipe.input?.phases?.length===1&&
+        plan.constructionRecipe.input.phases[0].phase==='hypertrophy_accumulation'&&
+        plan.weeks.length===plan.constructionRecipe.input.phases[0].weeks&&
+        plan.weeks.every(w=>w.blockId===plan.weeks[0].blockId&&w.phase==='hypertrophy_accumulation'&&!w.coachPhaseDecision&&!w.coachRecoveryDecision)&&
+        plan.weeks.slice(0,-1).some(w=>w.id===week?.id);
+}
+export function continuousPersonalRestSelection(week,session,row){
+    const p=row?.prescription;
+    if(!p||week?.status!=='planned'||p.role!=='hypertrophy_isolation'||!['double','dynamic'].includes(p.progressionMethod)||
+        session.executionGroups?.some(g=>g.optionIds.includes(row.slotId))||row.reviewedPrescription)return false;
+    const base=structuredClone(row);
+    if(p.restAdjustment){
+        if(!validReviewedRest(p))return false;
+        base.prescription.restSeconds=p.restAdjustment.referenceSeconds;delete base.prescription.restAdjustment;
+    }
+    return isPersonalSelection(base,week);
 }
 export function reviewedPersonalRecoveryRow(productive,recovery){
     const p=productive?.prescription,q=recovery?.prescription;

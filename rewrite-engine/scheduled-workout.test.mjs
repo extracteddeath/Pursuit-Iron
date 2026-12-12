@@ -2366,6 +2366,60 @@ test('planned custom exercise scoped catalog supports actual ordinary progressio
     assert.ok(different.workspace.activeWorkout.rows.every(x=>x.target.load===25));
     assert.equal(await fingerprint(EXERCISES),canonical);assert.deepEqual(w.history,before.history);
     console.log('PLANNED_CUSTOM_PROGRESSION_ACCEPTANCE',JSON.stringify({sets:3,firstLoad:25,nextLoad:30,otherEquipmentLoad:25,bridge:'capacity_supported_increment',recipeReady:true,optimizeNoop:true,forgedRefused:true,coldReplay:true,canonicalUnchanged:true}));
+    // Build a separate actual personal program whose full session
+    // exceeds 20 minutes. The ordinary shorter-session review must use
+    // the saved personal definition and registered equipment.
+    const shortRequest=structuredClone(req);
+    shortRequest.newPlanId='custom-short';
+    shortRequest.expectedWorkspaceRevision=before.revision;
+    const shortPhase=shortRequest.construction.input.phases[0];
+    shortPhase.visits[0].requiredSets=shortPhase.visits[0].minimumVisitSets=shortPhase.visits[0].maximumSets=6;
+    shortPhase.visits[0].restSeconds=180;
+    shortPhase.minimumWorkingSets=shortPhase.maximumWorkingSets=6;
+    shortRequest.construction.input.athleteDoseBounds[0]={id:'direct.biceps',min:6000,preferred:6000,max:6000,weight:3};
+    const shortCreation=await reviewPlanOperation(before,shortRequest);
+    assert.equal(shortCreation.status,'operation_review',JSON.stringify(shortCreation));
+    const shortBase=(await applyPlanOperation(before,shortCreation,{accepted:true,fingerprint:shortCreation.approvalFingerprint})).workspace;
+    const shortPlan=shortBase.plans[0],shortWeek=shortPlan.weeks[0],shortSession=shortWeek.sessions[0],shortOriginal=structuredClone(shortBase);
+    assert.equal(shortSession.exercises[0].sets,6);
+    const shortStart=issue(shortBase,'2026-12-01','personal-short');
+    shortStart.shortSession={maximumMinutes:20,catalog:EXERCISES,accepted:false};
+    const previewShort=startScheduledWorkout(shortBase,shortStart);
+    assert.equal(previewShort.reason,'EXACT_SHORT_SESSION_REVIEW_REQUIRED',JSON.stringify(previewShort));
+    const q=previewShort.detail;
+    assert.equal(q.status,'short_session_review',JSON.stringify(q));
+    assert.deepEqual(q.selections.map(x=>[x.plannedSets,x.selectedSets,x.reason]),[[6,5,'focused']]);
+    assert.equal(q.omittedSets,1);assert.ok(q.estimatedSeconds<=1200&&q.originalSeconds>1200);
+    const tamperedCatalog=structuredClone(shortStart);tamperedCatalog.shortSession.catalog=[...EXERCISES,{...snapshot.entry,muscles:{triceps:{credit:1}}}];
+    assert.equal(startScheduledWorkout(shortBase,tamperedCatalog).reason,'EXACT_PLANNED_CUSTOM_CATALOG_REQUIRED');
+    const approvedShort={...shortStart,shortSession:{...shortStart.shortSession,accepted:true,review:q}};
+    const shortened=startScheduledWorkout(shortBase,approvedShort);
+    assert.equal(shortened.status,'training_ready',JSON.stringify(shortened));
+    let shortState=shortened.workspace;
+    assert.deepEqual(shortState.activeWorkout.issuance.exercises[0].customCatalog,snapshot);
+    assert.equal(shortState.activeWorkout.rows.filter(r=>r.omissionReason==='TIME_LIMIT').length,1);
+    for(const row of shortState.activeWorkout.rows.filter(r=>r.status==='pending')){
+        const logged=applyScheduledWorkoutEvent(shortState,event(shortState,'complete',{rowId:row.id,
+            actual:{load:row.target.load,reps:row.target.reps,rir:row.target.rir,unit:'lb'}}));
+        assert.equal(logged.status,'training_ready',JSON.stringify(logged));shortState=logged.workspace;
+    }
+    const shortDone=applyScheduledWorkoutEvent(shortState,event(shortState,'finish'));
+    assert.equal(shortDone.status,'training_ready',JSON.stringify(shortDone));shortState=shortDone.workspace;
+    const shortFinished=shortState.finishedWorkouts[0],shortReceipt=shortState.coachingReceipts[0];
+    assert.deepEqual(shortState.coachingReceipts,workoutReceipts(shortFinished).receipts);
+    assert.equal(shortReceipt.identity.exerciseId,id);assert.equal(shortReceipt.plannedWorkingSets,6);
+    assert.equal(shortReceipt.sets.filter(r=>r.status==='performed').length,5);
+    assert.equal(shortReceipt.sets[5].omissionReason,'TIME_LIMIT');assert.ok(!Object.hasOwn(shortReceipt.sets[5],'reps'));
+    assert.deepEqual(restoreWorkout(JSON.parse(JSON.stringify(shortFinished))).state,shortFinished);
+    const fullReturn=startScheduledWorkout(shortState,issue(shortState,'2026-12-08','personal-full-return'));
+    assert.equal(fullReturn.status,'training_ready',JSON.stringify(fullReturn));
+    assert.equal(fullReturn.reviews[0].reason,'HOLD_AFTER_TIME_LIMITED_EXPOSURE');
+    assert.equal(fullReturn.workspace.activeWorkout.rows.filter(r=>r.kind==='working').length,6);
+    assert.ok(fullReturn.workspace.activeWorkout.rows.filter(r=>r.kind==='working').every(r=>r.status==='pending'&&r.target.load===25));
+    assert.deepEqual(shortState.plans[0].weeks.map(w=>w.sessions),shortPlan.weeks.map(w=>w.sessions));
+    assert.deepEqual(shortBase,shortOriginal);assert.deepEqual(fullReturn.workspace.finishedWorkouts,shortState.finishedWorkouts);
+    console.log('M3E_CUSTOM_SHORT_SESSION',JSON.stringify({actual:true,planned:6,retained:5,exactCatalog:true,forgedCreditRefused:true,
+        exactStock:true,omission:true,exactReceipts:true,fullNextDose:true,heldLoad:true,coldReplay:true,immutable:true}));
     // Review a fixed personal exercise pair using the exact catalog,
     // then run both normal runtime execution orders with actual receipts.
     const pairedRequest=structuredClone(req);

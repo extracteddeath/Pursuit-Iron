@@ -1885,3 +1885,20 @@
     grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr));
   }
 }
+
+
+/* Creation has one obvious entry point when no program exists. Existing
+   programs retain their full management directory and contextual actions. */
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-program-create{
+  display:flex;flex-wrap:wrap;align-items:center;gap:var(--pi-m3-space-8,8px);min-width:0;
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-program-create>p{flex:1 0 100%;margin:0 0 4px}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-program-create>button{
+  min-width:48px;min-height:48px;white-space:normal;flex:1 1 11rem;
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-program-create[data-program-create-options="empty"]>button{
+  flex:1 0 100%;
+}
+@media(min-width:840px){
+  #root .wpb.wpb-rewrite-shell .wpb-rewrite-program-create[data-program-create-options="empty"]>button{flex:1 1 12rem}
+}

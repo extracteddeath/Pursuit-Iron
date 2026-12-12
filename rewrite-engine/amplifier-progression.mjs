@@ -69,7 +69,6 @@ export function constrainAmplifierProgression({workspace,reviewed,identity,unit,
 export function reviewAutomaticAmplifierHold({workspace,identity,unit,context,asOf,type,guard}={}){
     const hold=id=>({policyVersion:'amplifier-exposure-hold-v1',type,
         receiptId:id,reason:'ADVERSE_PREVIOUS_EXTENSION'});
-    if(guard?.exposure?.adverse===true)return {status:'hold_review',hold:hold(guard.receiptId)};
     const matching=(workspace.coachingReceipts??[]).filter(r=>r.unit===unit&&
         fields.every(k=>r.identity?.[k]===identity[k])&&r.completedAt<=asOf)
         .sort((a,b)=>b.completedAt-a.completedAt);
@@ -93,6 +92,15 @@ export function reviewAutomaticAmplifierHold({workspace,identity,unit,context,as
         return same(receipt,r)?replay.state:null;
     };
     const issuedFor=state=>state?.issuance.exercises.find(e=>e.identity.slotId===identity.slotId);
+    // The ordinary progression guard may reference a different (older)
+    // baseline than the current local technique lineage. Verify the guard
+    // but never let it bypass a newer actual hold, adverse origin or reentry.
+    if(guard?.exposure?.adverse===true){
+        const reference=matching.find(r=>r.receiptId===guard.receiptId);
+        const state=reference&&replayFor(reference);
+        if(!state||!amplifierExposure(state,reference).adverse)
+            return fail('AMPLIFIER_HOLD_LINEAGE_REVIEW_REQUIRED',guard.receiptId);
+    }
     // Missing receipts cannot conceal an adverse extension or turn two
     // nonconsecutive held exposures into consecutive ones. Exact scope only.
     const missing=[];

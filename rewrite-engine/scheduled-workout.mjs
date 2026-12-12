@@ -1647,10 +1647,12 @@ function applyScheduledWorkoutEventInternal(workspace,request,clockReviewed){
     // predecessor authority before recording another optional stage.
     // Straight sets, explicit stop, and final actual-history publication
     // remain available; a damaged decision must not trap the athlete.
-    if(event.type==='complete'&&state.rows.some(r=>r.id===event.rowId&&r.kind==='extension'&&r.status==='pending')){
-        if(!verifyIssuedAmplifierDecisionProvenance(workspace,state))
+    const optionalStage=event.type==='complete'&&state.rows.find(r=>r.id===event.rowId&&r.kind==='extension'&&r.status==='pending');
+    if(optionalStage){
+        const slotId=optionalStage.identity.slotId;
+        if(!verifyIssuedAmplifierDecisionProvenance(workspace,state,slotId))
             return fail('ISSUED_AMPLIFIER_DECISION_PROVENANCE_REQUIRED');
-        if(!verifyManualAmplifierDecisionProvenance(workspace,state))
+        if(!verifyManualAmplifierDecisionProvenance(workspace,state,slotId))
             return fail('MANUAL_AMPLIFIER_DECISION_PROVENANCE_REQUIRED');
     }
     const source=planFor(workspace,state.issuance.planId);

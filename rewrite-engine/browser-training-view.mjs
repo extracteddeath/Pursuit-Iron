@@ -2863,19 +2863,27 @@ function GymDashboard({dashboard:d,busy,review,onReview,onAccept,onCancel,onPlat
     };
     const savedStock=d.registry.gyms.find(x=>x.id===selected&&x.active)?.stocks.find(s=>s.id===stockId);
     return h('div',{'data-gym-dashboard':true},
-        section('Gyms and equipment',h('div',null,
-            h('p',null,'Machine IDs and attachments preserve separate progression histories. Retiring an item never deletes old history.'),
+        section('Your gyms',h('div',{className:'wpb-rewrite-gym-directory'},
+            h('p',{className:'wpb-rewrite-support'},'Choose a saved gym to manage its equipment. Retiring an item keeps its history.'),
             d.activeWorkout&&h('p',null,'Finish your active workout before modifying equipment.'),
-            h('form',{'data-add-gym':true,onSubmit:e=>{
+            h('div',{className:'wpb-rewrite-gym-selectors','data-gym-selection':true},
+                h('label',null,'Edit gym',h(UiField,{as:'select','data-gym-select':true,value:selected,disabled:locked,onChange:e=>{setSelected(e.target.value);setStockId('');}},
+                    h('option',{value:''},'Choose gym'),gyms.map(x=>h('option',{key:x.id,value:x.id},x.label+(x.active?'':' (retired)'))))),
+                h('label',null,'Default gym',h(UiField,{as:'select',value:defaultId??'',disabled:locked,onChange:e=>setDefault(e.target.value||null)},
+                    h('option',{value:''},'None'),activeGyms.map(x=>h('option',{key:x.id,value:x.id},x.label))))),
+            g&&h('div',{className:'wpb-rewrite-gym-summary','data-gym-selection-summary':g.id},
+                h(UiSectionTitle,{as:'h3'},g.label),
+                h('p',{className:'wpb-rewrite-support'},(g.active?'Active gym':'Retired gym')+(defaultId===g.id?' · Default gym':'')),
+                h('dl',{className:'wpb-rewrite-review-metrics'},
+                    h('div',null,h('dt',null,'Equipment types'),h('dd',null,g.equipment.length)),
+                    h('div',null,h('dt',null,'Load inventories'),h('dd',null,g.stocks.length)),
+                    h('div',null,h('dt',null,'Active machine setups'),h('dd',null,g.movements.reduce((n,m)=>n+m.variants.filter(v=>v.active).length,0))))),
+            h('form',{'data-add-gym':true,className:'wpb-rewrite-gym-add',onSubmit:e=>{
                 e.preventDefault();if(!name.trim())return;
                 const id=gymId(),next={id,label:name.trim(),active:true,equipment:[],stocks:[],movements:[]};
-                setGyms(old=>[...old,next]);if(!defaultId)setDefault(id);setSelected(id);setName('');
+                setGyms(old=>[...old,next]);if(!defaultId)setDefault(id);setSelected(id);setName('');setStockId('');setGymSection('details');
             }},h('label',null,'New gym name',h(UiField,{name:'gymName',value:name,required:true,disabled:locked,onChange:e=>setName(e.target.value)})),
-                action('Add gym',undefined,locked||!name.trim(),'tonal',{type:'submit'})),
-            h('label',null,'Edit gym',h(UiField,{as:'select','data-gym-select':true,value:selected,disabled:locked,onChange:e=>{setSelected(e.target.value);setStockId('');}},
-                h('option',{value:''},'Choose gym'),gyms.map(x=>h('option',{key:x.id,value:x.id},x.label+(x.active?'':' (retired)'))))),
-            h('label',null,'Default gym',h(UiField,{as:'select',value:defaultId??'',disabled:locked,onChange:e=>setDefault(e.target.value||null)},
-                h('option',{value:''},'None'),activeGyms.map(x=>h('option',{key:x.id,value:x.id},x.label)))))),
+                action('Add gym',undefined,locked||!name.trim(),'tonal',{type:'submit'})))),
         h('div',{role:'group','aria-label':'Gym settings sections',className:'wpb-split-choices wpb-segmented','data-gym-sections':true},
             ...[['details','Details'],['loads','Loads'],['machines','Machines'],['plates','Plates']].map(([key,title])=>
                 h(UiChoice,{key,selected:gymSection===key,disabled:busy||!!review,'data-gym-section':key,
@@ -2894,13 +2902,13 @@ function GymDashboard({dashboard:d,busy,review,onReview,onAccept,onCancel,onPlat
             })))),
         g&&panel('loads','Load inventories',h('div',null,
             h('p',null,'Configure the physical weights available at '+g.label+'. Saved machine assignments retain their exact stock identities.'),
-            g.stocks.map(s=>h('details',{key:g.id+':'+s.id,'data-stock-editor':s.id},h('summary',null,s.label),
+            g.stocks.map(s=>h('details',{key:g.id+':'+s.id,'data-stock-editor':s.id},h(UiSummary,{variant:'disclosure'},s.label),
                 h('label',null,'Inventory name',h(UiField,{value:s.label,disabled:locked,onChange:e=>patch({...g,stocks:g.stocks.map(x=>x.id===s.id?{...s,label:e.target.value}:x)})})),
                 h(InventoryEditor,{stock:s,disabled:locked,onChange:inventory=>patch({...g,stocks:g.stocks.map(x=>x.id===s.id?{...s,inventory}:x)})}))),
             h(AddStockForm,{key:g.id,disabled:locked,onAdd:s=>patch({...g,stocks:[...g.stocks,s]})}))),
         g&&panel('machines','Movement-specific equipment',h('div',null,
             h('p',null,'Keep separate machine and attachment identities for accurate progression.'),
-            g.movements.map(m=>h('details',{key:g.id+':'+m.exerciseId},h('summary',null,(d.customMovementNames?.find(x=>x.id===m.exerciseId)?.name??label(m.exerciseId))+(d.customMovementNames?.find(x=>x.id===m.exerciseId)?.archived?' (archived)':'')+' · '+m.variants.length+' variants'),
+            g.movements.map(m=>h('details',{key:g.id+':'+m.exerciseId},h(UiSummary,{variant:'disclosure'},(d.customMovementNames?.find(x=>x.id===m.exerciseId)?.name??label(m.exerciseId))+(d.customMovementNames?.find(x=>x.id===m.exerciseId)?.archived?' (archived)':'')+' · '+m.variants.length+' variants'),
                 m.variants.map(v=>h(EquipmentVariant,{key:v.id,variant:v,movement:m,gym:g,disabled:locked,
                     onChange:next=>updateVariant(m,next),onAddAngle:next=>patch({...g,movements:g.movements.map(x=>x.exerciseId===m.exerciseId?{...m,variants:[...m.variants,next]}:x)}),onDefault:()=>patch({...g,movements:g.movements.map(x=>x.exerciseId===m.exerciseId?{...m,defaultId:v.id}:x)})})))),
             h(AddMachineForm,{key:g.id,gym:g,disabled:locked,customMovements:d.customMovements??[],onAdd:(exerciseId,v)=>{
@@ -2918,8 +2926,8 @@ function GymDashboard({dashboard:d,busy,review,onReview,onAccept,onCancel,onPlat
             action('Apply reviewed gym changes',onAccept,busy,'primary'),action('Cancel gym review',onCancel,busy))),
         panel('plates','Plate calculator',h('div',null,
             h('p',null,'Uses saved bar or Smith inventory. Unreachable targets show the nearest available lower and higher loads.'),
-            h(UiField,{as:'select','data-plate-stock':true,value:stockId,disabled:busy,onChange:e=>setStockId(e.target.value)},h('option',{value:''},'Choose saved bar inventory'),
-                (d.registry.gyms.find(x=>x.id===selected&&x.active)?.stocks??[]).filter(s=>['barbell','smith'].includes(s.inventory.kind)).map(s=>h('option',{key:s.id,value:s.id},s.label))),
+            h('label',null,'Saved bar inventory',h(UiField,{as:'select','data-plate-stock':true,value:stockId,disabled:busy,onChange:e=>setStockId(e.target.value)},h('option',{value:''},'Choose saved bar inventory'),
+                (d.registry.gyms.find(x=>x.id===selected&&x.active)?.stocks??[]).filter(s=>['barbell','smith'].includes(s.inventory.kind)).map(s=>h('option',{key:s.id,value:s.id},s.label)))),
             h('label',null,'Target total load',h(UiField,{'data-plate-target':true,type:'number',min:0,step:'.01',value:targetLoad,disabled:busy,onChange:e=>setTargetLoad(e.target.value)})),
             action('Calculate plates',()=>onPlate({gymId:selected,stockId,target:Number(targetLoad)}),busy||!savedStock||targetLoad===''),
             plate?.status==='plate_loading_review'&&plate.gymId===selected&&plate.stockId===stockId&&plate.target===Number(targetLoad)&&

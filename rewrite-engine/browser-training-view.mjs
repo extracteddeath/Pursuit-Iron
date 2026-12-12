@@ -17,7 +17,7 @@ import {publicSplitName} from '../modules/next-engine/method-policy.js';
 import {INJURY_REGIONS,defaultInjuryImpact} from './injury-journal.mjs';
 import {THEMES,readPresentationTheme,applyPresentationTheme} from '../modules/presentation-theme.js';
 import {requiresManualPrescriptionReview} from './manual-prescription-issuance.mjs';
-import {manualProgramPrescriptionBounds,personalExerciseOrderEditable,personalAuthoredRestEditable} from './prescription-policy.mjs';
+import {manualProgramPrescriptionBounds,personalExerciseOrderEditable,personalAuthoredRestEditable,personalMethodSwitchBounds} from './prescription-policy.mjs';
 import {WorkoutExerciseRail,OriginalWorkoutLineup,OriginalWorkoutTimerFace} from '../modules/workout-exercise-rail.js';
 import {OriginalRestCard} from '../modules/workout-rest-actions.js';
 import {OriginalSetHeader,OriginalSetControls,OriginalEffortChoices,OriginalWorkoutTools,selectNumericInput as selectWorkoutNumericInput,dismissWorkoutNumericSelection,workoutNumericEnter,OriginalActualStepButton} from '../modules/original-workout-set-table.js';
@@ -1643,16 +1643,23 @@ function ProgramPrescriptionEditor({week,plan,busy,onReview,hasRecipe}){
     const catalog=planCustomCatalog(plan,EXERCISES);
     const eligible=week.sessions.flatMap(s=>s.exercises.flatMap(e=>{
         const bounds=manualProgramPrescriptionBounds(week,s,e,catalog);
-        if(!bounds)return [];
-        // Personal method changes require their own reviewed calibration.
-        // The current engine-managed method remains in force.
-        return [{s,e,bounds:e.exerciseId.startsWith('custom:')?{...bounds,methods:[e.prescription.progressionMethod]}:bounds}];
+        const methodBounds=personalMethodSwitchBounds(week,s,e,catalog);
+        if(!bounds&&!methodBounds)return [];
+        // A recipe-owned method is editable through its separate method
+        // control only; dose and effort inputs remain unavailable.
+        return [{s,e,bounds:bounds?(e.exerciseId.startsWith('custom:')?{...bounds,methods:[e.prescription.progressionMethod]}:bounds):null,methodBounds}];
     }));
     return h('details',{'data-program-prescription-editor':true},h('summary',null,'Edit sets, reps, effort and progression'),
         h('p',null,'Review one unissued exercise. Saved training limits and verified load progression remain in force. The exact roster must still fit; issued workouts never change.'),
         !hasRecipe?h('p',null,'A verified construction recipe is required.'):!eligible.length?h('p',null,'No ordinary editable prescriptions in this week.'):
-        eligible.map(({s,e,bounds})=>{
+        eligible.map(({s,e,bounds,methodBounds})=>{
             const p=e.prescription;
+            const methodControl=methodBounds&&action('Review switch to '+(p.progressionMethod==='double'?'dynamic':'double')+' progression',()=>onReview({
+                kind:'edit_program_prescription',prescriptionEdit:{weekId:week.id,dayId:s.dayId,slotId:e.slotId,
+                    sets:e.sets,reps:p.reps,rir:p.rir,method:p.progressionMethod==='double'?'dynamic':'double'}
+            }),busy,'text',{type:'button','data-personal-method-switch':true});
+            if(!bounds)return h('div',{key:e.slotId,'data-program-prescription-slot':e.slotId},h('h3',null,planExerciseName(plan,e.exerciseId)),
+                h('p',null,'Saved prescription · '+e.sets+' × '+p.reps.join('–')+' · '+p.rir+' RIR'),methodControl);
             const field=(name,title,value,[min,max])=>h('label',{key:name},title,h(UiField,{name,type:'number',min,max,step:1,required:true,defaultValue:value,disabled:busy}));
             return h('form',{key:e.slotId,'data-program-prescription-slot':e.slotId,onSubmit:event=>{
                 event.preventDefault();const data=new FormData(event.currentTarget);
@@ -1665,12 +1672,7 @@ function ProgramPrescriptionEditor({week,plan,busy,onReview,hasRecipe}){
                 bounds.methods.length>1&&h('label',null,'Progression method',h(UiField,{as:'select',name:'method',defaultValue:p.progressionMethod,disabled:busy},
                     bounds.methods.map(method=>h('option',{key:method,value:method},label(method))))),
                 action('Review prescription change',undefined,busy,'text',{type:'submit'}),
-                e.exerciseId.startsWith('custom:')&&!e.reviewedPrescription&&!p.restAdjustment&&p.role==='hypertrophy_isolation'&&
-                    ['double','dynamic'].includes(p.progressionMethod)&&
-                    action('Review switch to '+(p.progressionMethod==='double'?'dynamic':'double')+' progression',()=>onReview({
-                        kind:'edit_program_prescription',prescriptionEdit:{weekId:week.id,dayId:s.dayId,slotId:e.slotId,
-                            sets:e.sets,reps:p.reps,rir:p.rir,method:p.progressionMethod==='double'?'dynamic':'double'}
-                    }),busy,'text',{type:'button','data-personal-method-switch':true}));
+                methodControl);
         }));
 }
 function ProgramRestEditor({week,plan,busy,onReview}){

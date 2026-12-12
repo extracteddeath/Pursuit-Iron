@@ -2773,7 +2773,15 @@ test('planned custom exercise scoped catalog supports actual ordinary progressio
         const returnedActive=returned.workspace.activeWorkout;
         assert.equal(returnedActive.issuance.exercises[0].progressionContext.method,prior.progressionMethod);
         assert.deepEqual(returnedActive.issuance.exercises[0].customCatalog,snapshot);
-        assert.ok(returnedActive.rows.every(r=>r.target.load===25&&r.target.reps===prior.reps[0]&&r.target.rir===prior.rir));
+        // Week three has its own canonical effort curve. Compare the
+        // issued rows to that week, not to week two's edited effort.
+        const canonical=p.weeks[2].sessions[0].exercises[0].prescription;
+        assert.equal(canonical.progressionMethod,prior.progressionMethod);
+        assert.notEqual(canonical.rir,prior.rir,'fixture crosses a canonical effort step');
+        assert.deepEqual(returnedActive.issuance.exercises[0].progressionContext.reps,canonical.reps);
+        assert.equal(returnedActive.issuance.exercises[0].progressionContext.rir,canonical.rir);
+        assert.ok(returnedActive.rows.every(r=>r.target.load===25&&r.target.reps===canonical.reps[0]&&r.target.rir===canonical.rir),
+            JSON.stringify({targets:returnedActive.rows.map(r=>r.target),canonical,previous:prior}));
         let returning=returned.workspace;
         for(const r of returnedActive.rows){const t=r.target,result=applyScheduledWorkoutEvent(returning,event(returning,'complete',{rowId:r.id,actual:{load:t.load,reps:t.reps,rir:t.rir,unit:t.unit}}));
             assert.equal(result.status,'training_ready');returning=result.workspace;}
@@ -2941,7 +2949,11 @@ test('planned custom exercise scoped catalog supports actual ordinary progressio
             assert.equal(started.reviews[0].reason,'CHANGED_PRESCRIPTION_CONSERVATIVE_HOLD');
             assert.equal(started.workspace.activeWorkout.issuance.exercises[0].progressionContext.method,method);
             assert.deepEqual(started.workspace.activeWorkout.issuance.exercises[0].customCatalog,snapshot);
-            assert.ok(started.workspace.activeWorkout.rows.every(r=>r.target.load===25&&r.target.restSeconds===90));
+            const canonical=predecessor.plans[0].weeks[i].sessions[0].exercises[0].prescription;
+            assert.equal(canonical.progressionMethod,method);
+            assert.ok(started.workspace.activeWorkout.rows.every(r=>r.target.load===25&&r.target.restSeconds===90&&
+                r.target.reps===canonical.reps[0]&&r.target.rir===canonical.rir),
+                JSON.stringify({targets:started.workspace.activeWorkout.rows.map(r=>r.target),canonical}));
             const done=finishThree(started);assert.deepEqual(done.timers,[90000,90000]);methodState=done.workspace;
             assert.deepEqual(methodState.finishedWorkouts.slice(0,-1),predecessor.finishedWorkouts);
             assert.deepEqual(methodState.coachingReceipts.slice(0,-1),predecessor.coachingReceipts);

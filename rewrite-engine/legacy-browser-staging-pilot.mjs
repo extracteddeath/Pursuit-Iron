@@ -76,7 +76,22 @@ let browser;
 try{
     browser=await puppeteer.launch({executablePath:process.env.CHROME_BIN||'/usr/bin/google-chrome',
         headless:true,protocolTimeout:process.env.PURSUIT_FREESTYLE_ONLY==='1'?2400000:uiBatchOnly||process.env.PURSUIT_SPECIALIZED_RECOVERY==='1'?1080000:600000,args:['--no-sandbox','--disable-dev-shm-usage']});
-    if(process.env.PURSUIT_SHORT_PAIR_ONLY==='1'){
+    if(process.env.PURSUIT_SHORT_BODYWEIGHT_DOSE_ONLY==='1'){
+        const context=await browser.createBrowserContext(),page=await context.newPage();
+        try{
+            page.on('pageerror',e=>console.error('SHORT_BODYWEIGHT_DOSE_PAGE_ERROR',e.stack??String(e)));
+            await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+            await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
+            for(const url of ['/app.css','/modules/rewrite-training.css','/modules/workout-machine-switch.css'])await page.addStyleTag({url});
+            if(screenshotDir)await page.exposeFunction('captureShortBodyweight',name=>capture(page,name).then(()=>true));
+            const result=await page.evaluate(async()=>{const {runBrowserShortBodyweightDosePilot}=await import('/rewrite-engine/browser-short-bodyweight-dose-pilot.mjs');return runBrowserShortBodyweightDosePilot();});
+            assert.deepEqual(result,{actual:true,workouts:2,sets:12,receipts:4,sourcePerformed:2,sourceOmitted:2,nextSets:2,zeroAddedLoad:true,nextReps:15,exactReference:true,exactOmissionReference:true,cancel:true,history:true,coldReplay:true,immutable:true});
+            if(screenshotDir)for(const pose of ['short-bodyweight-review','short-bodyweight-logger','short-bodyweight-history','short-bodyweight-held-preview','short-bodyweight-held-logger','short-bodyweight-held-history']){
+                const png=await readFile(resolve(screenshotDir,pose+'.png'));assert.equal(png.subarray(0,8).toString('hex'),'89504e470d0a1a0a',pose);
+            }
+            console.log('M3E_MOUNTED_SHORT_BODYWEIGHT_REDUCED_DOSE',JSON.stringify(result));
+        }finally{await context.close();}
+    }else if(process.env.PURSUIT_SHORT_PAIR_ONLY==='1'){
         const context=await browser.createBrowserContext(),page=await context.newPage();
         try{
             page.on('pageerror',e=>console.error('SHORT_PAIR_PAGE_ERROR',e.stack??String(e)));

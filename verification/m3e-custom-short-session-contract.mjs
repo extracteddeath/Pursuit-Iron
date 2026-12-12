@@ -133,3 +133,13 @@ for(const [marker,expected] of [[personalReverseMarker,personalReverseExpected],
     assert.deepEqual(JSON.parse(lines[0].slice(prefix.length)),expected);
     console.log(marker+'_CONTRACT',JSON.stringify({fields:Object.keys(expected).length,exact:true}));
 }
+
+const continuousRestMarker='M3E_CONTINUOUS_PERSONAL_INTERIOR_REST';
+const continuousRestExpected={workouts:3,sets:9,receipts:3,addedSeconds:60,exactTimers:4,nextWeekRest:90,exactCatalog:true,
+    identityLock:true,renewalUnchanged:true,permissionsUnchanged:true,completedRefused:true,boundaryRefused:true,forgedRefused:true,
+    undo:true,reapply:true,optimize:true,refresh:true,priorReferences:2,coldReplay:true,immutable:true};
+const continuousRestPrefix='# '+continuousRestMarker+' ';
+const continuousRestLines=readFileSync(process.argv[2],'utf8').split(/\r?\n/).filter(l=>l.startsWith(continuousRestPrefix));
+assert.equal(continuousRestLines.length,1,continuousRestMarker+' must occur exactly once');
+assert.deepEqual(JSON.parse(continuousRestLines[0].slice(continuousRestPrefix.length)),continuousRestExpected);
+console.log(continuousRestMarker+'_CONTRACT',JSON.stringify({fields:Object.keys(continuousRestExpected).length,exact:true}));

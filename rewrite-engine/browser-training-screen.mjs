@@ -239,7 +239,9 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             }else if(kind==='edit_program_prescription'){
                 request={...request,operation:'edit_program_prescription',catalog:EXERCISES,prescriptionEdit:structuredClone(prescriptionEdit)};
             }else if(kind==='edit_program_rest'){
-                request={...request,operation:'edit_program_rest',catalog:EXERCISES,restEdit:structuredClone(restEdit)};
+                const catalog=planCustomCatalog(p,EXERCISES);
+                if(!catalog)return refuse('EXACT_PERSONAL_REST_SCOPE_REQUIRED');
+                request={...request,operation:'edit_program_rest',catalog,restEdit:structuredClone(restEdit)};
             }else if(kind==='reorder_exercises'){
                 request={...request,operation:'reorder_exercises',catalog:EXERCISES,exerciseOrder:structuredClone(exerciseOrder)};
             }else if(kind==='edit_exercise_pair'){

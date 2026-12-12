@@ -641,6 +641,21 @@ export async function runBrowserWorkspacePilot(){
             // Independent styled partials journey: never change the adverse
             // origin or the six-workout reentry fixture that follows.
             const partialBefore=structuredClone(detached);
+            // A completed scheduled workout must advance its exact calendar
+            // and plan revision. Compare the entire expected plan, including
+            // every retained prescription, rather than require a stale plan.
+            const expectedPartialPlans=structuredClone(partialBefore.plans);
+            const expectedPartialPlan=expectedPartialPlans.find(p=>p.id===dp.id);
+            const expectedPartialEntry=expectedPartialPlan.calendar.entries.find(e=>e.id===req.sessionId);
+            check(expectedPartialEntry?.workoutId===req.workoutId&&expectedPartialEntry.status==='active',
+                'exact partial scheduled completion source');
+            expectedPartialEntry.status='completed';
+            expectedPartialEntry.completedOn=today;
+            const expectedPartialWeek=expectedPartialPlan.weeks.find(w=>w.id===expectedPartialEntry.weekId);
+            check(expectedPartialWeek,'exact partial completion week');
+            if(expectedPartialPlan.calendar.entries.filter(e=>e.weekId===expectedPartialWeek.id)
+                .every(e=>['completed','skipped'].includes(e.status)))expectedPartialWeek.status='completed';
+            expectedPartialPlan.revision++;
             let partialRowId;
             await mounted(async m=>{
                 await m.open('lengthened_partials');
@@ -686,10 +701,14 @@ export async function runBrowserWorkspacePilot(){
             const partialFinished=detached.finishedWorkouts.find(r=>r.workoutId===req.workoutId);
             const {restoreWorkout:restorePartial}=await import('./session-runtime.mjs');
             check(partialReceipt.length===1&&partialReceipt[0].techniqueType==='lengthened_partials'&&partialReceipt[0].status==='performed'&&
-                partialReceipt[0].actual.load===40&&partialReceipt[0].actual.reps===4&&partialFinished.rows.some(r=>r.id===partialRowId&&r.status==='performed')&&
-                same(restorePartial(JSON.parse(JSON.stringify(partialFinished))).state,partialFinished)&&
-                same(detached.plans,partialBefore.plans)&&same(detached.finishedWorkouts.filter(r=>r.workoutId!==req.workoutId),partialBefore.finishedWorkouts)&&
-                same(await store.read(),w),'actual mounted partial receipt and immutable cold replay');
+                partialReceipt[0].actual.load===40&&partialReceipt[0].actual.reps===4&&partialFinished.rows.some(r=>r.id===partialRowId&&r.status==='performed'),
+                'exact actual mounted partial receipt');
+            check(same(restorePartial(JSON.parse(JSON.stringify(partialFinished))).state,partialFinished),'mounted partial exact cold replay');
+            check(same(detached.plans,expectedPartialPlans),'mounted partial exact completed calendar and immutable prescriptions');
+            check(same(detached.finishedWorkouts.filter(r=>r.workoutId!==req.workoutId),partialBefore.finishedWorkouts)&&
+                same(detached.coachingReceipts.filter(r=>r.workoutId!==req.workoutId),partialBefore.coachingReceipts)&&
+                same(detached.extensionReceipts.filter(r=>r.workoutId!==req.workoutId),partialBefore.extensionReceipts)&&
+                same(await store.read(),w),'mounted partial immutable predecessors and primary workspace');
             console.log('M3E_MANUAL_PARTIALS_MOUNTED_HISTORY',JSON.stringify({actual:true,styledReview:true,cancelRevoked:true,freshApproval:true,loggerGuidance:true,baseUndoBlocked:true,actualStage:true,exactHistory:true,historyProtocol:true,coldReplay:true,immutable:true}));
             detached=structuredClone(original);sample=structuredClone(baseSample);
             // An approved optional extension is not an obligation. The active
@@ -720,8 +739,13 @@ export async function runBrowserWorkspacePilot(){
             const stoppedReceipts=detached.extensionReceipts.filter(r=>r.workoutId===req.workoutId);
             check(stoppedReceipts.length===1&&stoppedReceipts[0].status==='skipped'&&stoppedReceipts[0].actual==null&&
                 stoppedPartial.rows.filter(r=>r.kind==='working').length===3&&
-                same(restorePartial(JSON.parse(JSON.stringify(stoppedPartial))).state,stoppedPartial)&&
-                same(detached.plans,partialBefore.plans)&&same(await store.read(),w),'stopped partial stays separate from straight actuals');
+                stoppedReceipts[0].stopReason==='ATHLETE_STOP','stopped partial stays separate from straight actuals');
+            check(same(restorePartial(JSON.parse(JSON.stringify(stoppedPartial))).state,stoppedPartial),'stopped partial exact cold replay');
+            check(same(detached.plans,expectedPartialPlans),'stopped partial exact completed calendar and immutable prescriptions');
+            check(same(detached.finishedWorkouts.filter(r=>r.workoutId!==req.workoutId),partialBefore.finishedWorkouts)&&
+                same(detached.coachingReceipts.filter(r=>r.workoutId!==req.workoutId),partialBefore.coachingReceipts)&&
+                same(detached.extensionReceipts.filter(r=>r.workoutId!==req.workoutId),partialBefore.extensionReceipts)&&
+                same(await store.read(),w),'stopped partial immutable predecessors and primary workspace');
             console.log('M3E_MANUAL_PARTIALS_STOP',JSON.stringify({actual:true,directControl:true,accessible:true,skippedReceipt:true,noInventedActual:true,stopHistory:true,coldReplay:true,immutable:true}));
             detached=structuredClone(original);sample=structuredClone(baseSample);
             // Recheck an open review with the same clock that owns approval.

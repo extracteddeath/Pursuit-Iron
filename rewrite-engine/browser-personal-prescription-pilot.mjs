@@ -115,6 +115,10 @@ export async function runBrowserPersonalPrescriptionPilot({composition=null}={})
                         const proposal=await wait(()=>host.querySelector('[data-program-rest-review]'),'composed rest review');await idle();
                         check(proposal.textContent.includes('Week 2 · '+name+' · 90 → 120 seconds rest')&&
                             proposal.textContent.includes('Audited session '+seconds+' → '+(seconds+60)+' seconds; 3 working sets unchanged.'),'exact composed rest review '+proposal.textContent);
+                        if(composition==='prescription-then-rest'){
+                            const owned=baseWeek.sessions[0].exercises[0];
+                            check(proposal.querySelector('[data-retained-personal-prescription]')?.textContent.includes('Your reviewed prescription stays at '+owned.sets+' × '+owned.prescription.reps.join('–')+' · '+owned.prescription.rir+' RIR.'),'exact retained prescription disclosure');
+                        }
                         return proposal;
                     };
                     await reviewRest();check(same(baseline,await store.read()),'rest review read only');
@@ -147,6 +151,8 @@ export async function runBrowserPersonalPrescriptionPilot({composition=null}={})
                     check(proposal.textContent.includes('Week 2 · '+name)&&
                         proposal.textContent.includes('3 × '+prior.reps.join('–')+' · '+prior.rir+' RIR → 3 × '+reps.join('–')+' · '+rir+' RIR')&&
                         proposal.textContent.includes('Verified-history load progression stays engine-managed.'),'exact visible prescription proposal '+proposal.textContent);
+                    if(composition==='rest-then-prescription')
+                        check(proposal.querySelector('[data-retained-personal-rest]')?.textContent==='Your reviewed rest stays at 120 seconds.','exact retained rest disclosure');
                     return proposal;
                 };
                 await reviewPrescription();check(same(before,await store.read()),'prescription review read only');

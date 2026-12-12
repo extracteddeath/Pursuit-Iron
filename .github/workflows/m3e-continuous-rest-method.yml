@@ -16,7 +16,7 @@ jobs:
         with:
           node-version: '22'
       - run: npm ci --ignore-scripts
-      - name: Execute both actual mounted rest and method authoring orders
+      - name: Execute both actual mounted rest and method authoring orders with exact ownership replay
         run: |
           export CHROME_BIN="$(command -v google-chrome || command -v chromium)"
           export PURSUIT_CONTINUOUS_REST_METHOD_ONLY=1

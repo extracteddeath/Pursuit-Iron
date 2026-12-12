@@ -35,7 +35,7 @@ import {supportsLengthenedPartials} from './technique-policy.mjs';
 import {readLoadingNumber} from '../modules/calculator-estimates.js';
 import {holdWorkoutScreenAwake,readKeepAwakePreference,writeKeepAwakePreference,screenWakeLockSupported,readRestVibrationPreference,writeRestVibrationPreference} from '../modules/mobile-lifecycle.js';
 import {OriginalAppFrame} from '../modules/original-app-frame.js';
-import {planCustomCatalog} from './custom-exercise-catalog.mjs';
+import {planCustomCatalog,continuousPersonalRestScope,continuousPersonalRestSelection} from './custom-exercise-catalog.mjs';
 import {projectOriginalPlan,projectOriginalWeekVolume} from './original-plan-read-model.mjs';
 import {OriginalProgressTabs,OriginalProgressEmpty,OriginalLoggedVolume} from '../modules/original-progress-surfaces.js';
 import {CHANGELOG,CHANGELOG_HIGHLIGHTS} from '../modules/release-notes.js';
@@ -1676,18 +1676,20 @@ function ProgramPrescriptionEditor({week,plan,busy,onReview,hasRecipe}){
         }));
 }
 function ProgramRestEditor({week,plan,busy,onReview}){
-    if(plan.customCatalogSnapshots&&(plan.continuous||plan.archivedBlocks?.length||plan.futureBlockIntent||!plan.constructionRecipe))
-        return h('p',{'data-personal-rest-protected':true},'Personal program rest changes require an exact finite saved construction. Continuous or archived training retains its reviewed rest targets.');
+    const continuousScope=continuousPersonalRestScope(plan,week);
+    if(plan.customCatalogSnapshots&&(plan.continuous&&!continuousScope||plan.archivedBlocks?.length||plan.futureBlockIntent||!plan.constructionRecipe))
+        return h('p',{'data-personal-rest-protected':true},'This personal program week retains its reviewed rest targets. Renewal boundaries and archived training need separate review.');
     return h('details',{'data-program-rest-editor':true},h('summary',null,'Edit programmed rest'),
-        h('p',null,'Review rest for an ordinary hypertrophy exercise in this week. Longer rest must still fit the saved session time. Working sets, reps and effort stay unchanged.'),
+        h('p',null,continuousScope?'Review rest for a saved personal exercise in this week only. The next week and Coach renewal are unchanged. Working sets, reps and effort stay unchanged.':'Review rest for an ordinary hypertrophy exercise in this week. Longer rest must still fit the saved session time. Working sets, reps and effort stay unchanged.'),
         week.sessions.map(s=>h('div',{key:s.dayId},h('h3',null,sessionName(s)),s.exercises.map(e=>{
             const p=e.prescription,reference=p.role==='hypertrophy_isolation'?90:p.role==='hypertrophy_compound'?150:null;
-            if(reference===null||p.policyVersion!=='reference-prescription-v1'||((e.userOwned||week.protectedSlotIds?.includes(e.slotId))&&!personalAuthoredRestEditable(week,s,e,planCustomCatalog(plan,EXERCISES)))||e.protected||p.owner==='manual'||p.progressionSelection?.source==='manual'||Object.values(p.ownership??{}).includes('user')||p.advancedTechnique||p.strengthScheme||p.straightCurve||p.percentageProtocol||p.legacyPercentageReference||p.legacyAdvancedProgression||p.legacyEffortProfile||s.executionGroups?.some(g=>g.optionIds.includes(e.slotId)))return null;
+            const continuousSelection=continuousScope&&continuousPersonalRestSelection(week,s,e);
+            if(continuousScope&&!continuousSelection||reference===null||p.policyVersion!=='reference-prescription-v1'||((e.userOwned||week.protectedSlotIds?.includes(e.slotId))&&!continuousSelection&&!personalAuthoredRestEditable(week,s,e,planCustomCatalog(plan,EXERCISES)))||e.protected||p.owner==='manual'||p.progressionSelection?.source==='manual'||Object.values(p.ownership??{}).includes('user')||p.advancedTechnique||p.strengthScheme||p.straightCurve||p.percentageProtocol||p.legacyPercentageReference||p.legacyAdvancedProgression||p.legacyEffortProfile||s.executionGroups?.some(g=>g.optionIds.includes(e.slotId)))return null;
             return h('form',{key:e.slotId,'data-program-rest-slot':e.slotId,onSubmit:event=>{event.preventDefault();onReview({kind:'edit_program_rest',restEdit:{weekId:week.id,dayId:s.dayId,slotId:e.slotId,restSeconds:Number(new FormData(event.currentTarget).get('restSeconds'))}});}},
                 h('label',null,planExerciseName(plan,e.exerciseId)+' · rest (seconds)',h(UiField,{name:'restSeconds',type:'number',min:reference,max:reference===90?180:300,step:1,required:true,defaultValue:p.restSeconds,disabled:busy})),
                 action('Review rest change',undefined,busy,'text',{type:'submit'}),
-                e.exerciseId.startsWith('custom:')&&e.reviewedPrescription?.progression==='engine'&&p.restAdjustment&&
-                    personalAuthoredRestEditable(week,s,e,planCustomCatalog(plan,EXERCISES))&&
+                e.exerciseId.startsWith('custom:')&&p.restAdjustment&&(continuousSelection||e.reviewedPrescription?.progression==='engine'&&
+                    personalAuthoredRestEditable(week,s,e,planCustomCatalog(plan,EXERCISES)))&&
                     action('Restore '+reference+'-second rest',()=>onReview({kind:'edit_program_rest',restEdit:{weekId:week.id,dayId:s.dayId,slotId:e.slotId,restSeconds:reference}}),busy,'text',{type:'button','data-program-rest-reset':true}));
         }))));
 }

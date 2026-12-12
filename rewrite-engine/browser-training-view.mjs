@@ -2158,19 +2158,23 @@ function RecapImage({kind,title,subtitle,lines,disclosure,summaryLines,summaryDi
         try{Promise.resolve(navigator.share({files:[shareFile]})).catch(e=>{if(e?.name!=='AbortError')setNotice('Sharing unavailable. Download the image instead.');}).finally(finish);}
         catch{setNotice('Sharing unavailable. Download the image instead.');finish();}
     };
-    return h('details',{'data-rewrite-recap':kind},
-        h('summary',null,kind==='weekly-recap'?'Share weekly recap':'Share workout recap'),
-        h('p',{className:'wpb-rewrite-support'},'Review the exact information below before sharing. No notes, profile, gym identifiers or workout IDs are included. Nothing is uploaded automatically.'),
-        h('label',null,h(UiField,{type:'checkbox',checked:summaryOnly,disabled:busy||sharing,'data-recap-summary-only':true,onChange:e=>{setSummaryOnly(e.target.checked);setPrepared(null);setNotice('');}}),'Summary only — hide dates, loads and exercise details'),
-        h('div',{'data-recap-preview':true,'data-recap-mode':summaryOnly?'summary':'detailed'},h('strong',null,title),h('p',null,previewSubtitle),
-            h('ul',null,previewLines.map((line,i)=>h('li',{key:i,'data-recap-line':true},line))),h('p',null,previewDisclosure)),
-        action('Prepare recap image',prepare,busy||sharing,'tonal',{'data-recap-prepare':true}),
-        current&&h('div',{'data-recap-ready':true},
-            h('img',{src:current.url,alt:'Prepared '+title+' image',style:{width:'100%',height:'auto',maxWidth:320}}),
-            h(UiAction,{as:'a',variant:'primary',href:current.url,download:filename,'data-recap-download':true},'Download image'),
-            shareFile&&action(sharing?'Sharing…':'Share image',share,busy||sharing,'tonal',{'data-recap-share':true}),
-            action('Discard image',()=>{setPrepared(null);setNotice('');},busy||sharing,'text',{'data-recap-discard':true})),
-        notice&&h('p',{role:'status'},notice));
+    return h('details',{'data-rewrite-recap':kind,className:'wpb-rewrite-recap'},
+        h(UiSummary,{variant:'disclosure'},kind==='weekly-recap'?'Share weekly recap':'Share workout recap'),
+        h('div',{className:'wpb-rewrite-recap-content'},
+            h('label',{className:'wpb-rewrite-recap-privacy'},h(UiField,{type:'checkbox',checked:summaryOnly,disabled:busy||sharing,'data-recap-summary-only':true,onChange:e=>{setSummaryOnly(e.target.checked);setPrepared(null);setNotice('');}}),
+                h('span',null,h('strong',null,'Summary only'),h('small',null,'Hide dates, loads and exercise details'))),
+            h('p',{className:'wpb-rewrite-support'},'No notes, profile, gym identifiers or workout IDs are included. Nothing is uploaded automatically.'),
+            h('div',{'data-recap-preview':true,'data-recap-mode':summaryOnly?'summary':'detailed',className:'wpb-rewrite-recap-data'},h('strong',null,title),h('p',null,previewSubtitle),
+                h('ul',null,previewLines.map((line,i)=>h('li',{key:i,'data-recap-line':true},line))),h('p',{className:'wpb-rewrite-support'},previewDisclosure)),
+            !current&&action('Prepare recap image',prepare,busy||sharing,'primary',{'data-recap-prepare':true}),
+            current&&h('div',{'data-recap-ready':true,className:'wpb-rewrite-recap-ready'},
+                h('h4',null,'Image ready'),
+                h('img',{src:current.url,alt:'Prepared '+title+' image',style:{width:'100%',height:'auto',maxWidth:320}}),
+                h('div',{className:'wpb-rewrite-recap-actions',role:'group','aria-label':'Recap image actions'},
+                    h(UiAction,{as:'a',variant:'primary',href:current.url,download:filename,'data-recap-download':true},'Download image'),
+                    shareFile&&action(sharing?'Sharing…':'Share image',share,busy||sharing,'tonal',{'data-recap-share':true}),
+                    action('Discard image',()=>{setPrepared(null);setNotice('');},busy||sharing,'text',{'data-recap-discard':true}))),
+            notice&&h('p',{role:'status'},notice)));
 }
 function WorkoutRecapImage({workout,busy}){
     const rows=workout.rows.filter(r=>r.kind==='working'&&r.status==='performed'&&r.actual);

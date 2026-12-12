@@ -82,10 +82,20 @@ async function auditMountedDestinationGeometry(page,destination){
                         inside:rect.left>=bounds.left-1&&rect.right<=bounds.right+1};
                 });
                 const search=main.querySelector('[data-settings-search]');
+                const outline=main.querySelector('[data-today-outline-toggle]'),outlineRect=outline?.getBoundingClientRect();
+                const progressNav=destination==='Progress'?{
+                    history:main.querySelectorAll('[data-rewrite-destination="History"]').length,
+                    strength:main.querySelectorAll('[data-rewrite-destination="Strength"]').length,
+                    historyTab:!!main.querySelector('[data-rewrite-destination="History"][role="tab"]'),
+                    emptyAction:main.querySelector('[data-progress-empty-action]')?.textContent??null
+                }:null;
                 const selected=[...nav.querySelectorAll('[aria-current="page"]')].map(b=>b.dataset.tab);
                 return {width:innerWidth,heading:title.textContent,headingInside:t.left>=bounds.left-1&&t.right<=bounds.right+1,
                     headingUnclipped:title.scrollWidth<=title.clientWidth+1&&title.scrollHeight<=title.clientHeight+1,
-                    overflow:main.scrollWidth>main.clientWidth+1,selected,tools,
+                    overflow:main.scrollWidth>main.clientWidth+1,selected,tools,progressNav,
+                    homeOutline:outline?{height:outlineRect.height,inside:outlineRect.left>=bounds.left-1&&outlineRect.right<=bounds.right+1,
+                        expanded:outline.getAttribute('aria-expanded')==='true',count:outline.querySelector('span')?.textContent,
+                        rows:main.querySelectorAll('[data-today-outline-content] li').length}:null,
                     settingsSearch:search?{label:search.labels?.[0]?.textContent,shared:!!search.closest('.wpb-ui-search')}:null};
             },destination);
             const tab={Home:'home',Plan:'plan',Program:'plan',Progress:'progress',Exercises:'library',Profile:'profile',Settings:'profile'}[destination];
@@ -97,6 +107,10 @@ async function auditMountedDestinationGeometry(page,destination){
                 assert.ok(row.tools.every(t=>t.readable&&t.inside&&t.width>=47.9&&t.height>=47.9),JSON.stringify(row));
             }
             if(destination==='Settings')assert.deepEqual(row.settingsSearch,{label:'Find a setting',shared:true});
+            if(destination==='Home')assert.ok(row.homeOutline?.height>=47.9&&row.homeOutline.inside&&row.homeOutline.expanded&&
+                row.homeOutline.count===row.homeOutline.rows+' exercises',JSON.stringify(row));
+            if(destination==='Progress')assert.ok(row.progressNav.history===1&&row.progressNav.historyTab&&row.progressNav.strength===1&&
+                (!row.progressNav.emptyAction||['View next workout','Return to Today','Go to Today'].includes(row.progressNav.emptyAction)),JSON.stringify(row));
             results.push(row);
             if(width!==393)await capture(page,'m3e-destination-'+destination.toLowerCase()+'-'+width);
         }
@@ -1199,6 +1213,17 @@ try{
             await capture(page,route+'-activated-today');
             if(route==='recommended'){
                 await auditMountedDestinationGeometry(page,'Home');
+                const beforeOutline=await snapshot();
+                await page.$eval('[data-today-outline-toggle]',el=>el.scrollIntoView({block:'center',behavior:'instant'}));
+                await page.click('[data-today-outline-toggle]');
+                await page.waitForFunction(()=>document.querySelector('[data-today-outline-toggle]')?.getAttribute('aria-expanded')==='false'&&
+                    document.querySelector('[data-today-outline-content]')?.hidden===true);
+                await capture(page,route+'-today-outline-collapsed');
+                await page.click('[data-today-outline-toggle]');
+                await page.waitForFunction(()=>document.querySelector('[data-today-outline-toggle]')?.getAttribute('aria-expanded')==='true'&&
+                    document.querySelector('[data-today-outline-content]')?.hidden===false);
+                assert.deepEqual(await snapshot(),beforeOutline,'Today outline toggle is presentation only');
+                console.log('M3E_TODAY_OUTLINE_CONTEXT',JSON.stringify({actual:true,collapse:true,expand:true,immutable:true}));
                 for(const destination of ['Plan','Program','Progress','Exercises','Profile','Settings']){
                     await navigate(page,destination);
                     await auditMountedDestinationGeometry(page,destination);

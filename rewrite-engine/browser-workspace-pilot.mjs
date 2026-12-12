@@ -7040,6 +7040,9 @@ export async function runBrowserAutoCoachPilot(){
                 check(host.dataset.piMotion==='expressive'&&tabs.length===5&&tabs.every(b=>overviewBounds(b).height>=47.5&&overviewBounds(b).width>=47.5&&
                     Math.abs(overviewBounds(b).top-overviewBounds(tabs[0]).top)<=1&&overviewBounds(b).left>=overviewBounds(nav).left-1&&overviewBounds(b).right<=overviewBounds(nav).right+1),
                     'actual installed single-row bottom navigation and touch targets');
+                check(host.querySelectorAll('[data-rewrite-destination="History"]').length===1&&host.querySelector('[data-rewrite-destination="History"]')?.getAttribute('role')==='tab'&&
+                    host.querySelectorAll('[data-rewrite-destination="Strength"]').length===1&&actualOverview.querySelector('[data-overview-open-strength][data-rewrite-destination="Strength"]'),
+                    'one History tab and one contextual strength destination; no duplicate navigation cards');
                 const overviewActions=[...actualOverview.querySelectorAll('button[data-overview-open-improvement],button[data-overview-open-scope],button[data-overview-open-strength]')];
                 check(overviewActions.every(b=>overviewBounds(b).height>=47.5&&getComputedStyle(b).borderRadius!=='0px'),'installed overview action touch targets');
                 const activityGrid=actualOverview.querySelector('.wpb-verified-activity-grid');

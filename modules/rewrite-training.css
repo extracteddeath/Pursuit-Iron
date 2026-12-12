@@ -1086,3 +1086,20 @@
     background:Canvas;color:CanvasText;border:1px solid CanvasText
   }
 }
+
+/* Preserve the incumbent Today outline's direct collapse/expand affordance.
+   Its full row is a single native action; no hidden or duplicate controls. */
+#root .wpb.wpb-rewrite-shell .wpb-home-session-outline .wpb-rewrite-outline-heading{margin:0}
+#root .wpb.wpb-rewrite-shell .wpb-home-session-outline .wpb-home-outline-toggle{
+  min-height:var(--pi-m3-touch-min,48px);min-width:0;white-space:normal;color:inherit;
+  text-align:start;justify-content:flex-start;padding-block:var(--pi-m3-space-8,8px)
+}
+#root .wpb.wpb-rewrite-shell .wpb-home-session-outline .wpb-home-outline-toggle>strong{min-width:0;overflow-wrap:anywhere}
+#root .wpb.wpb-rewrite-shell .wpb-home-session-outline .wpb-home-outline-toggle>span{flex-shrink:0}
+#root .wpb.wpb-rewrite-shell [data-today-outline-content][hidden]{display:none}
+#root .wpb.wpb-rewrite-shell .wpb-progress-empty{
+  display:grid;justify-items:center;gap:var(--pi-m3-space-8,8px);
+  margin-block:var(--pi-m3-space-32,32px);padding-inline:var(--pi-m3-space-16,16px)
+}
+#root .wpb.wpb-rewrite-shell .wpb-progress-empty-copy{max-width:36ch;line-height:var(--pi-m3-type-body-large-line,1.5rem)}
+#root .wpb.wpb-rewrite-shell [data-progress-empty-action]{min-height:var(--pi-m3-touch-min,48px);white-space:normal}

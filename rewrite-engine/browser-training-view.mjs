@@ -382,6 +382,7 @@ function FreestylePanel({dashboard,review,routineReview,busy,onReview,onStart,on
 
 function RewriteTodayHero({view,name,busy,onReview,onResume,onPlan,onCoach,children}){
     const next=view.nextSession,active=view.activeWorkout;
+    const [outlineOpen,setOutlineOpen]=useState(true),outlineId=useId();
     if(!next&&!active){
         const boundary=view.mode?.coaching&&view.plan.continuous&&view.plan.weeks.length>0&&view.plan.weeks.every(w=>w.status==='completed');
         if(boundary)return h(UiCard,{className:'wpb-hero wpb-home-hero','data-today-continuous-boundary':true,'data-active-program-id':view.plan.id},
@@ -410,7 +411,11 @@ function RewriteTodayHero({view,name,busy,onReview,onResume,onPlan,onCoach,child
                 h('p',{role:'status'},'Not scheduled for today'),
         !active&&next&&h('div',{className:'wpb-home-up-secondary'},action('Review workout',onReview,busy||!view.canStart,'text',{className:'wpb-home-preview-action'})),
         next&&h('div',{className:'wpb-home-session-preview'},h('section',{className:'wpb-home-session-outline','aria-label':'Session outline'},
-            h('h3',null,'Session outline'),sessionOutline(next.session,view.plan))),
+            h('h3',{className:'wpb-rewrite-outline-heading'},h(UiAction,{variant:'text',className:'wpb-home-outline-toggle',
+                'aria-expanded':outlineOpen,'aria-controls':outlineId,'data-today-outline-toggle':true,
+                onClick:()=>setOutlineOpen(open=>!open)},h('strong',null,'Session outline'),
+                h('span',null,next.session.exercises.length+' exercises'),h(ChevronDown,{size:18,'aria-hidden':true}))),
+            h('div',{id:outlineId,hidden:!outlineOpen,'data-today-outline-content':true},sessionOutline(next.session,view.plan)))),
         children);
 }
 const PRIMARY_PAGE={home:'Home',plan:'Plan',progress:'Progress',library:'Exercises',profile:'Profile'};
@@ -419,8 +424,7 @@ const PAGE_TITLE={Home:'Today',Coach:'Continuous coaching',Profile:'You',History
 const PROGRESS_PAGES={Progress:'overview',History:'sessions',Lifts:'progress',Volume:'volume',Body:'body',Strength:'strength'};
 const PROGRESS_DESTINATIONS={overview:'Progress',sessions:'History',progress:'Lifts',volume:'Volume',body:'Body'};
 function DestinationRows({page,onNavigate,busy}){
-    const routes={Plan:[['Program','Program and cycles',Layers]],Progress:[['History','Training history',HistoryIcon],['Strength','Strength standards',Trophy]],
-        }[page]??[];
+    const routes={Plan:[['Program','Program and cycles',Layers]]}[page]??[];
     if(!routes.length)return null;
     return h(UiCard,{className:'wpb-program-create-list','aria-label':'Related destinations'},routes.map(([target,title,Icon])=>
         h(UiListItem,{key:target,disabled:busy,onClick:()=>onNavigate(target),'data-rewrite-destination':target,
@@ -2285,7 +2289,7 @@ function VerifiedOverviewTrend({points,unit}){
         h('polyline',{points:xy.map(p=>p.join(',')).join(' '),stroke:'currentColor',strokeWidth:2.5,strokeLinejoin:'round',strokeLinecap:'round',fill:'none',vectorEffect:'non-scaling-stroke'}),
         xy.map(([cx,cy],i)=>h('circle',{key:points[i].workoutId,cx,cy,r:i===xy.length-1?4:2.5,fill:'currentColor','data-overview-trend-workout':points[i].workoutId,'data-estimated-1rm':values[i]})));
 }
-function VerifiedProgressOverview({model,scopes,busy,onScope,onVolume,onStrength,onDay,onImprovement}){
+function VerifiedProgressOverview({model,scopes,busy,navigationBusy=busy,onScope,onVolume,onStrength,onDay,onImprovement}){
     if(!model)return null;
     if(model.status!=='ready')return section('Training overview',h('p',null,'Recent activity is unavailable. Verified individual records remain accessible below.'));
     const m=model,w=m.week,n=v=>Number(v).toLocaleString(undefined,{maximumFractionDigits:1});
@@ -2329,7 +2333,7 @@ function VerifiedProgressOverview({model,scopes,busy,onScope,onVolume,onStrength
                 action('View equipment records',()=>onScope(e.scope),busy,'text',{'data-overview-open-scope':e.scope}),
                 action('View source workout',()=>onImprovement(e.id),busy,'text',{'data-overview-open-improvement':e.id,'data-overview-source-workout':e.workoutId}))))),
         section('Strength standards',h('div',null,h('p',null,'Compare verified lifts, strength standards and training achievements.'),
-            action('Open strength standards',onStrength,busy,'tonal',{'data-overview-open-strength':true}))));
+            action('Open strength standards',onStrength,navigationBusy,'tonal',{'data-overview-open-strength':true,'data-rewrite-destination':'Strength'}))));
 }
 function PerformancePanel({dashboard,busy,onScope,onSourceWorkout,onScopeHistory,showOverview=false,onVolume,onStrength,onOverviewScope,onOverviewDay,onOverviewImprovement,favorites=[],favoriteReview,locked,onReviewFavorite,onAcceptFavorite,onCancelFavorite}){
     const d=dashboard,s=d.selected,partial=d.historyCoverage?.scope==='replay_history_only';
@@ -2356,7 +2360,7 @@ function PerformancePanel({dashboard,busy,onScope,onSourceWorkout,onScopeHistory
             'data-performance-source-id':record.workoutId,
             ...(eventId===null?{'data-performance-record-source':metric}:{'data-performance-improvement-source':eventId})});
     return h('div',{'data-performance-dashboard':true},
-        showOverview&&h(VerifiedProgressOverview,{model:d.overview,scopes:d.scopes,busy:busy||!!review||locked,onScope:onOverviewScope,onVolume,onStrength,onDay:onOverviewDay,onImprovement:onOverviewImprovement}),
+        showOverview&&h(VerifiedProgressOverview,{model:d.overview,scopes:d.scopes,busy:busy||!!review||locked,navigationBusy:busy,onScope:onOverviewScope,onVolume,onStrength,onDay:onOverviewDay,onImprovement:onOverviewImprovement}),
         section('Training progress',h('div',null,
             h('p',{'data-performance-coverage':true},partial?
                 'Verified replacement-engine history only. Earlier archived or unmatched records are not included; these are not verified lifetime PRs.':
@@ -7242,12 +7246,19 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             h('div',null,h('p',null,'Strength has not been loaded.'),action('Load strength dashboard',()=>loadStrength(),busy||!screen))),
         ['Progress','Lifts'].includes(page)&&(dashboard&&dashboard.workspaceRevision===screen?.workspaceRevision?
             (page==='Progress'&&dashboard.historyCoverage.scope==='available_replay_history'&&dashboard.historyCoverage.replayedWorkouts===0?
-                h('div',{'data-performance-dashboard':true},h(OriginalProgressEmpty,{palette:THEMES[frameTheme].palette},
-                    next&&action('Start '+sessionName(next.session),()=>changePage('Home'),busy,'primary'))):
+                h('div',{'data-performance-dashboard':true},h(OriginalProgressEmpty,{palette:THEMES[frameTheme].palette,
+                    description:active?'Return to Today and resume your workout. Your completed sets will appear here.':
+                        next?'View your next workout on Today to start building your training history.':'Create or select a plan from Today to start building your training history.'},
+                    action(active?'Return to Today':next?'View next workout':'Go to Today',()=>changePage('Home'),busy,'primary',{'data-progress-empty-action':true}))):
                 h(PerformancePanel,{dashboard,busy,onScope:loadDashboard,onSourceWorkout:openPerformanceSource,onScopeHistory:openPerformanceHistory,showOverview:page==='Progress',onVolume:()=>changePage('Volume'),onStrength:()=>changePage('Strength'),onOverviewScope:openOverviewScope,onOverviewDay:openOverviewDay,onOverviewImprovement:openOverviewImprovement,favorites:screen?.exerciseFavorites??[],locked:!!screen?.selectionLocked||!!(profileChange&&profileChange.proposal.request.event.type!=='exercise_favorite'),
                     favoriteReview:profileChange?.proposal.request.event.type==='exercise_favorite'&&profileChange.proposal.request.expectedWorkspaceRevision===screen.workspaceRevision?profileChange:null,
                     onReviewFavorite:(value,previous)=>reviewProfileChange('exercise_favorite',value,previous),onAcceptFavorite:scope=>acceptExerciseGoal(scope,'Exercise favorite updated.'),onCancelFavorite:()=>setProfileChange(null)})):
             h('div',null,h('p',null,'Progress has not been loaded.'),action('Load training progress',()=>loadDashboard(),busy||!screen))),
+        page==='Progress'&&(!dashboard||dashboard.workspaceRevision!==screen?.workspaceRevision||
+            (dashboard.historyCoverage?.scope==='available_replay_history'&&dashboard.historyCoverage.replayedWorkouts===0)||dashboard.overview?.status!=='ready')&&
+            h(UiCard,{className:'wpb-program-create-list','aria-label':'More progress tools'},h(UiListItem,{
+                disabled:busy,onClick:()=>changePage('Strength'),'data-rewrite-destination':'Strength',
+                leading:h(Trophy,{size:20,'aria-hidden':true}),headline:'Strength standards',trailing:h(ChevronRight,{size:18,'aria-hidden':true})})),
         page==='Volume'&&(dashboard?.workspaceRevision===screen?.workspaceRevision?
             h(OriginalLoggedVolume,{model:dashboard?.loggedVolume,label}):
             action('Load logged volume',()=>loadDashboard(null,true),busy||!screen)),

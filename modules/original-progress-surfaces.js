@@ -8,8 +8,8 @@ import {OriginalVolumeMeter} from './program-volume-meter.js';
 export function OriginalProgressTabs({tab,setTab,disabled=false,destinations}){
     return _jsx("div", { className: "wpb-root-support", children: _jsx("div", { role: "tablist", "aria-label": "Progress sections", className: "wpb-premium-tabs"+(destinations?" wpb-rewrite-progress-tabs":""), children: [["overview", "Overview"], ["sessions", "History"], ["progress", "Lifts"], ["volume", "Volume"], ["body", "Body"]] /* B1091: Score (strength standards) opens from Overview and You, under Overview */.map(([k, label]) => (_jsx(UiClickable, { role: "tab", "aria-selected": tab === k || (k === "overview" && tab === "strength"), onClick: () => setTab(k), disabled, "data-rewrite-destination": destinations?.[k], className: "wpb-progress-tab",  children: label }, k))) }) });
 }
-export function OriginalProgressEmpty({palette:C,children}){
-    return _jsxs("div", { className: "wpb-progress-empty", children: [_jsx(TrendingUp, { size: 46, color: C.border, className: "wpb-progress-empty-icon" }), _jsx("div", { className: "wpb-progress-empty-title", children: "No workouts logged yet." }), _jsx("div", { className: "wpb-progress-empty-copy", children: "Hit play on a day to start training." }), children] });
+export function OriginalProgressEmpty({palette:C,description='Hit play on a day to start training.',children}){
+    return _jsxs("div", { className: "wpb-progress-empty", children: [_jsx(TrendingUp, { size: 46, color: C.border, className: "wpb-progress-empty-icon" }), _jsx("div", { className: "wpb-progress-empty-title", children: "No workouts logged yet." }), _jsx("div", { className: "wpb-progress-empty-copy", children: description }), children] });
 }
 // Display actual replay-derived dose with the original shared volume tracks.
 // No invented biological landmarks or inferred archived workout credit.

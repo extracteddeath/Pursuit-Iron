@@ -109,7 +109,12 @@ export async function runBrowserCustomShortPilot(){
             await click('Finish workout');await wait(()=>host.querySelector('[data-workout-completion]'),'actual completion');
             const done=await store.read(),finished=done.finishedWorkouts.at(-1),receipt=done.coachingReceipts.at(-1);
             check(same(workoutReceipts(finished).receipts,[receipt])&&same(restoreWorkout(finished).state,finished),'exact replayed receipts');
-            check(same(done.plans[0].weeks.map(w=>w.sessions),plan.weeks.map(w=>w.sessions))&&same(done.finishedWorkouts.slice(0,-1),before.finishedWorkouts),'immutable prescription and predecessors');
+            check(same(done.plans[0].weeks.map(w=>w.sessions),plan.weeks.map(w=>w.sessions)),'immutable prescription');
+            // An initialized empty workspace can omit collections until
+            // the first actual workout. Compare the actual predecessor
+            // collection rather than absent-vs-empty representation.
+            check(same(done.finishedWorkouts.slice(0,-1),before.finishedWorkouts??[]),'immutable finished predecessors');
+            check(same(done.coachingReceipts.slice(0,-1),before.coachingReceipts??[]),'immutable receipt predecessors');
             if(index===0){
                 shortFinished=finished;shortReceipt=receipt;
                 (await wait(()=>host.querySelector('[data-workout-completion-history]:not(:disabled)'),'completion History')).click();

@@ -2460,7 +2460,7 @@ test('planned custom exercise scoped catalog supports actual ordinary progressio
     // Independently compose the two athlete-owned changes in both orders.
     // Start with the same actual predecessor; no synthetic history or
     // fallback calibration can stand in for its verified receipt.
-    const composedResults=[],composedRows=[];
+    const composedResults=[],composedRows=[],resetResults=[];
     for(const direction of ['rest_then_prescription','prescription_then_rest']){
         let state=structuredClone(w);
         const original=structuredClone(state),p=state.plans[0],week=p.weeks[1],row=week.sessions[0].exercises[0],prior=row.prescription;
@@ -2533,6 +2533,38 @@ test('planned custom exercise scoped catalog supports actual ordinary progressio
         assert.deepEqual(reset.proposal.plan.weeks[1].protectedSlotIds,changed.protectedSlotIds);
         assert.deepEqual(state,stable);
         composedRows.push(structuredClone(target));
+        // Execute an independent reset branch from the actual reviewed proposal.
+        const resetApplied=await applyPlanOperation(state,reset,{accepted:true,fingerprint:reset.approvalFingerprint});
+        assert.equal(resetApplied.status,'operation_applied_for_persistence',JSON.stringify({direction,reason:resetApplied.reason,detail:resetApplied.detail}));
+        const resetState=resetApplied.workspace,resetPlan=resetState.plans[0],resetSaved=await restoreSavedConstruction(resetPlan,EXERCISES);
+        assert.equal(resetSaved.status,'saved_construction_ready');
+        for(const operation of ['optimize','refresh']){
+            const recon=await reviewPlanOperation(resetState,{operation,expectedWorkspaceRevision:resetState.revision,sourcePlanId:p.id,
+                expectedPlanRevision:resetPlan.revision,targetPolicyVersion:p.policyVersion,scopeWeekIds:[week.id],construction:resetSaved.construction,recordConstructionRecipe:true});
+            assert.equal(recon.status,'operation_unchanged',JSON.stringify({direction,operation,reason:recon.reason,detail:recon.detail}));
+        }
+        const resetRequest=issue(resetState,'2026-12-08','personal-reset-'+direction);delete resetRequest.equipment[0].calibrationLoad;
+        const resetStart=startScheduledWorkout(resetState,resetRequest);
+        assert.equal(resetStart.status,'training_ready',JSON.stringify({direction,reason:resetStart.reason,detail:resetStart.detail}));
+        assert.equal(resetStart.reviews[0].referenceId,receipt.receiptId);
+        const resetActive=resetStart.workspace.activeWorkout;
+        assert.deepEqual(resetActive.issuance.exercises[0].customCatalog,snapshot);
+        assert.equal(resetActive.issuance.exercises[0].progressionContext.method,prior.progressionMethod);
+        assert.ok(resetActive.rows.every(r=>r.target.restSeconds===90&&r.target.rir===rir&&r.target.reps>=reps[0]&&r.target.reps<=reps[1]&&[20,25,30].includes(r.target.load)));
+        let resetActual=resetStart.workspace,resetTimers=0;
+        for(const [i,r] of resetActive.rows.entries()){
+            const t=r.target,result=applyScheduledWorkoutEvent(resetActual,event(resetActual,'complete',{rowId:r.id,actual:{load:t.load,reps:t.reps,rir:t.rir,unit:t.unit}}));
+            assert.equal(result.status,'training_ready');resetActual=result.workspace;
+            if(i<2){assert.equal(resetActual.activeWorkout.timer.deadline-resetActual.activeWorkout.timer.startedAt,90000);resetTimers++;
+                assert.deepEqual(restoreWorkout(JSON.parse(JSON.stringify(resetActual.activeWorkout))).state,resetActual.activeWorkout);}
+        }
+        const resetDone=applyScheduledWorkoutEvent(resetActual,event(resetActual,'finish'));
+        assert.equal(resetDone.status,'training_ready');assert.equal(resetDone.workspace.coachingReceipts.length,2);
+        assert.deepEqual(resetDone.workspace.finishedWorkouts.slice(0,-1),original.finishedWorkouts);
+        assert.deepEqual(resetDone.workspace.coachingReceipts.slice(0,-1),original.coachingReceipts);
+        assert.deepEqual(restoreWorkout(JSON.parse(JSON.stringify(resetDone.workspace.finishedWorkouts.at(-1)))).state,resetDone.workspace.finishedWorkouts.at(-1));
+        assert.deepEqual(state,stable);
+        resetResults.push({direction,actual:true,sets:3,restSeconds:90,timers:resetTimers,priorReference:true,methodRetained:true,exactCatalog:true,optimize:true,refresh:true,coldReplay:true,immutable:true});
         const beforeIssue=structuredClone(state),q=issue(state,'2026-12-08','personal-'+direction);
         delete q.equipment[0].calibrationLoad;
         const started=startScheduledWorkout(state,q);
@@ -2561,6 +2593,7 @@ test('planned custom exercise scoped catalog supports actual ordinary progressio
     assert.deepEqual(composedRows[0],composedRows[1]);
     console.log('M3E_PERSONAL_REST_PRESCRIPTION_GUARDS',JSON.stringify({directions:2,byteEquivalent:true,doseRefused:true,longerActiveRefused:true,methodRefused:true,completedRefused:true,restLimitRefused:true,forgedCatalogRefused:true,resetReview:true,lockRetained:true,immutable:true}));
     console.log('M3E_PERSONAL_REST_PRESCRIPTION_COMPOSITION',JSON.stringify(composedResults));
+    console.log('M3E_PERSONAL_REST_RESET_EXECUTION',JSON.stringify(resetResults));
     // A separate exact finite personal prescription review must retain
     // registered stock and history-based progression. The previous rest
     // branch and all original records remain independent.

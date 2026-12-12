@@ -1235,16 +1235,40 @@ try{
                     // during the tab transition. Check the actual hit target
                     // before sending a real browser pointer click.
                     const activateVisible=async(selector,label=null)=>{
-                        const handle=await page.waitForFunction((s,label)=>{
+                        // Focus restoration and nested scroll containers can
+                        // finish layout on different animation frames. A
+                        // one-frame hit test is not proof of the later click.
+                        const target=await page.waitForFunction(async(s,label)=>{
                             const el=label===null?document.querySelector(s):[...document.querySelectorAll(s)].find(e=>e.textContent===label);
                             if(!el||el.matches(':disabled'))return false;
-                            el.scrollIntoView({block:'center',behavior:'instant'});
-                            const r=el.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2;
-                            if(!el.contains(document.elementFromPoint(x,y)))return false;
-                            return {x,y};
+                            el.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
+                            let stable=null;
+                            for(let i=0;i<3;i++){
+                                await new Promise(resolve=>requestAnimationFrame(resolve));
+                                if(!el.isConnected)return false;
+                                const r=el.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2;
+                                if(!r.width||!r.height||!el.contains(document.elementFromPoint(x,y)))return false;
+                                if(stable&&(Math.abs(stable.x-x)>.5||Math.abs(stable.y-y)>.5))return false;
+                                stable={x,y};
+                            }
+                            return stable;
                         },{polling:'raf',timeout:10000},selector,label);
-                        const {x,y}=await handle.jsonValue();await handle.dispose();
+                        const {x,y}=await target.jsonValue();await target.dispose();
+                        await page.mouse.move(x,y);
+                        // Observe actual trusted pointer delivery at the
+                        // requested target. Never substitute DOM .click()
+                        // or accept an unrelated row opening.
+                        await page.evaluate((s,label)=>{
+                            const el=label===null?document.querySelector(s):[...document.querySelectorAll(s)].find(e=>e.textContent===label);
+                            const evidence={pointerdown:false,pointerup:false,click:false};
+                            window.__m3eOfflinePointerEvidence=evidence;
+                            for(const type of Object.keys(evidence))document.addEventListener(type,e=>{
+                                evidence[type]=!!el&&e.isTrusted&&el.contains(e.target);
+                            },{capture:true,once:true});
+                        },selector,label);
                         await page.mouse.click(x,y);
+                        const evidence=await page.evaluate(()=>window.__m3eOfflinePointerEvidence);
+                        assert.deepEqual(evidence,{pointerdown:true,pointerup:true,click:true},'exact trusted offline pointer delivery: '+selector+' '+(label??''));
                     };
                     await activateVisible('.wpb-library [data-exercise-id="conventional_deadlift"]');
                     await visible('[data-exercise-illustration="conventional_deadlift"]');

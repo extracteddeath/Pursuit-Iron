@@ -2444,7 +2444,7 @@ test('planned custom exercise scoped catalog supports actual ordinary progressio
     assert.ok(readiness.signals.some(x=>x.kind==='combined_muscle_workload'&&x.affectedSlotIds.includes('ordinary:curl')));
     const changedCatalog=[...EXERCISES,{...snapshot.entry,name:'Renamed after workout',muscles:{triceps:{credit:1}},fatigue:{systemic:10}}];
     assert.deepEqual(reviewSessionReadiness({...readinessInput,catalog:changedCatalog}),readiness);
-    const corrupt=structuredClone(readinessInput);corrupt.finishedWorkouts[0].rows[0].actual.reps=999;
+    const corrupt=structuredClone(readinessInput);corrupt.finishedWorkouts[0].events[0].id='';
     assert.equal(reviewSessionReadiness(corrupt).reason,'READINESS_HISTORY_REPLAY_FAILED');
     assert.deepEqual(shortState,readinessSource);
     console.log('M3E_CUSTOM_HISTORICAL_READINESS',JSON.stringify({actual:true,performedSets:2,omittedSets:4,

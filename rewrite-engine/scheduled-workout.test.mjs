@@ -2219,6 +2219,7 @@ test('reviewed legacy method-only ownership preserves lengthened partials throug
 
 
 test('planned custom exercise scoped catalog supports actual ordinary progression and recipe reconstruction',async()=>{
+    const {createTrainingScreenSession}=await import('./browser-training-screen.mjs');
     const {liveCustomExerciseSnapshots}=await import('./custom-exercise-catalog.mjs');
     const {applyProfileEvent}=await import('./training-profile.mjs');
     const {reviewGymRegistryUpdate,applyGymRegistryUpdate,reviewGymBinding}=await import('./gym-registry.mjs');
@@ -3606,7 +3607,6 @@ test('planned custom exercise scoped catalog supports actual ordinary progressio
         if(expected.revision!==coach.revision||expected.fingerprint!==await fingerprint(coach)||next.revision!==coach.revision+1)return false;
         coach=structuredClone(next);return true;
     }});
-    const {createTrainingScreenSession}=await import('./browser-training-screen.mjs');
     let ids=0;const session=createTrainingScreenSession(controller,{today:()=> '2026-12-15',clock:()=>({timebaseId:'custom-coach',wallMs:Date.parse('2026-12-15T15:00Z'),elapsedMs:0}),newId:()=> 'custom-renew-'+(++ids)});
     await session.select('custom-coach');
     const baseline=structuredClone(coach),renew=await session.reviewNextBlock({workspaceRevision:baseline.revision});

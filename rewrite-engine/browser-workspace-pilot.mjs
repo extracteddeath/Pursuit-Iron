@@ -656,8 +656,15 @@ export async function runBrowserWorkspacePilot(){
                 (await m.find(()=>m.btn('Start reviewed amplifier'),'approve fresh partials')).click();
                 const ext=await m.find(()=>m.ready()&&detached.activeWorkout.rows.find(r=>r.kind==='extension'),'actual partial stage');
                 partialRowId=ext.id;
+                // The runtime records extensionResolution on the final base
+                // row; no actual, target, order or other row may change.
+                const expectedWork=structuredClone(partialBefore.activeWorkout.rows);
+                expectedWork.find(r=>r.id===ext.baseRowId).extensionResolution='EXTENSIONS_READY';
                 check(ext.target.load===40&&same(ext.target.repRange,[4,6])&&ext.target.rangeOfMotion==='lengthened_partial'&&ext.restBeforeSeconds===0&&
-                    same(detached.activeWorkout.rows.filter(r=>r.kind==='working'),partialBefore.activeWorkout.rows),'partial extension preserves straight working rows');
+                    same(detached.activeWorkout.rows.filter(r=>r.kind==='working'),expectedWork),'partial extension preserves straight actuals and targets with exact resolution');
+                const undoButtons=[...m.shell.querySelectorAll('[data-row-kind="working"] button')].filter(b=>b.textContent==='Undo set');
+                check(undoButtons.length===3&&undoButtons.every(b=>b.disabled),'reviewed pending partial protects all straight sets in mounted logger');
+                check(!m.shell.querySelector('[data-row-kind="working"] form'),'reviewed partial prevents straight actual edits');
                 const row=await m.find(()=>[...m.shell.querySelectorAll('[data-row-id]')].find(e=>e.dataset.rowId===ext.id&&e.querySelector('form')),'mounted partial logging row');
                 const guidance=row.querySelector('[data-extension-protocol]').textContent;
                 check(guidance.includes('4–6 reps')&&guidance.includes('No prescribed rest')&&guidance.includes('controlled lengthened portion'),'partial range and rest stay visible in logger');
@@ -683,7 +690,7 @@ export async function runBrowserWorkspacePilot(){
                 same(restorePartial(JSON.parse(JSON.stringify(partialFinished))).state,partialFinished)&&
                 same(detached.plans,partialBefore.plans)&&same(detached.finishedWorkouts.filter(r=>r.workoutId!==req.workoutId),partialBefore.finishedWorkouts)&&
                 same(await store.read(),w),'actual mounted partial receipt and immutable cold replay');
-            console.log('M3E_MANUAL_PARTIALS_MOUNTED_HISTORY',JSON.stringify({actual:true,styledReview:true,cancelRevoked:true,freshApproval:true,loggerGuidance:true,actualStage:true,exactHistory:true,historyProtocol:true,coldReplay:true,immutable:true}));
+            console.log('M3E_MANUAL_PARTIALS_MOUNTED_HISTORY',JSON.stringify({actual:true,styledReview:true,cancelRevoked:true,freshApproval:true,loggerGuidance:true,baseUndoBlocked:true,actualStage:true,exactHistory:true,historyProtocol:true,coldReplay:true,immutable:true}));
             detached=structuredClone(original);sample=structuredClone(baseSample);
             // Recheck an open review with the same clock that owns approval.
             // The exact 30-second boundary is valid, the next millisecond is not.

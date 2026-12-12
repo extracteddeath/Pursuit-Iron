@@ -2385,6 +2385,37 @@ test('planned custom exercise scoped catalog supports actual ordinary progressio
     const restState=restApplied.workspace,restEdited=restState.plans[0];
     const restRecipe=await restoreSavedConstruction(restEdited,EXERCISES);
     assert.equal(restRecipe.status,'saved_construction_ready',JSON.stringify(restRecipe));
+    // Reconstruct from the exact edited recipe, never compensate for a
+    // changed rest interval by changing the prescribed roster or dose.
+    const restReconstruction=[];
+    for(const operation of ['optimize','refresh']){
+        const result=await reviewPlanOperation(restState,{operation,expectedWorkspaceRevision:restState.revision,
+            sourcePlanId:restEdited.id,expectedPlanRevision:restEdited.revision,targetPolicyVersion:restEdited.policyVersion,
+            scopeWeekIds:[restWeek.id],construction:restRecipe.construction,recordConstructionRecipe:true});
+        assert.equal(result.status,'operation_unchanged',JSON.stringify({operation,status:result.status,reason:result.reason,detail:result.detail}));
+        restReconstruction.push(operation);
+    }
+    // Actual controller transaction and undo: use a separate branch so
+    // the accepted source execution and its immutable history stay intact.
+    let restBranch=structuredClone(w);
+    const restAdapter=createBrowserTrainingController({async read(){return structuredClone(restBranch);},
+        async compareAndSwap(expected,next){
+            if(expected.revision!==restBranch.revision||expected.fingerprint!==await fingerprint(restBranch)||next.revision!==restBranch.revision+1)return false;
+            restBranch=structuredClone(next);return true;
+        }});
+    const restReviewed=await restAdapter.reviewPlan(personalRestRequest);
+    assert.equal(restReviewed.status,'operation_review',JSON.stringify(restReviewed));
+    const restCommitted=await restAdapter.acceptPlan(restReviewed,{accepted:true,fingerprint:restReviewed.approvalFingerprint},'personal-rest-review-transaction');
+    assert.equal(restCommitted.status,'transaction_committed',JSON.stringify(restCommitted));
+    assert.deepEqual(restBranch.plans[0].weeks,restEdited.weeks);
+    const restUndone=await restAdapter.undoPlan({operationId:'personal-rest-review-transaction',undoId:'personal-rest-review-undo',expectedWorkspaceRevision:restBranch.revision,accepted:true});
+    assert.equal(restUndone.status,'transaction_undone',JSON.stringify(restUndone));
+    assert.deepEqual(restBranch.plans[0].weeks,restPlan.weeks);
+    assert.deepEqual(restBranch.plans[0].customCatalogSnapshots,restPlan.customCatalogSnapshots);
+    assert.equal((await restoreSavedConstruction(restBranch.plans[0],EXERCISES)).status,'saved_construction_ready');
+    assert.deepEqual(restBranch.finishedWorkouts,w.finishedWorkouts);assert.deepEqual(restBranch.coachingReceipts,w.coachingReceipts);
+    assert.deepEqual(w,restBefore);
+    console.log('M3E_PERSONAL_REST_RECONSTRUCTION',JSON.stringify({optimizeNoOp:restReconstruction.includes('optimize'),refreshNoOp:restReconstruction.includes('refresh'),commit:true,undo:true,exactWeeks:true,exactCatalog:true,recipe:true,immutable:true}));
     const restStart=startScheduledWorkout(restState,issue(restState,'2026-12-08','personal-rest-edited'));
     assert.equal(restStart.status,'training_ready',JSON.stringify(restStart));
     assert.equal(restStart.reviews[0].referenceId,receipt.receiptId);

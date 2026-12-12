@@ -249,6 +249,19 @@
 }
 #root .wpb .wpb-ui-review-body>button.wpb-ui-action[data-action="primary"]{margin-block-start:var(--pi-m3-space-4)}
 #root .wpb .wpb-ui-review-body:focus-visible{outline-offset:3px}
+/* The non-tabbable proposal region receives programmatic focus. Show
+   the focus boundary on its complete section (including the title),
+   instead of drawing a second ring through the section heading.
+   Native focus rings of all interactive descendants remain untouched. */
+#root .wpb.wpb-rewrite-shell .wpb-ui-review-body[data-settings-review][tabindex="-1"]:focus-visible{
+  outline:none!important;box-shadow:none;
+}
+#root .wpb.wpb-rewrite-shell section.wpb-rewrite-card:has(>.wpb-ui-review-body[data-settings-review][tabindex="-1"]:focus-visible){
+  outline:2px solid var(--pi-m3-focus-ring,var(--wpb-focus));outline-offset:-2px;
+}
+@media(forced-colors:active){
+  #root .wpb.wpb-rewrite-shell section.wpb-rewrite-card:has(>.wpb-ui-review-body[data-settings-review][tabindex="-1"]:focus-visible){outline-color:Highlight}
+}
 #root .wpb .wpb-ui-review-body [data-short-session-review]{
   min-width:0;padding:var(--pi-m3-space-12);border-radius:var(--pi-m3-shape-medium);
   background:var(--pi-m3-secondary-container);color:var(--pi-m3-on-secondary-container);

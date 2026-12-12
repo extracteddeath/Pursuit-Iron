@@ -47,3 +47,12 @@ for(const [marker,expected] of [
     assert.deepEqual(JSON.parse(lines[0].slice(prefix.length)),expected);
     console.log(marker+'_CONTRACT',JSON.stringify({fields:Object.keys(expected).length,exact:true}));
 }
+
+const orderMarker='M3E_PERSONAL_EXERCISE_ORDER';
+const orderExpected={review:true,exactCatalog:true,forgedRefused:true,sets:6,unchangedAudit:true,unchangedOtherWeeks:true,
+    optimize:true,refresh:true,undo:true,reapply:true,actualOrder:true,receipts:2,coldReplay:true,immutable:true};
+const orderPrefix='# '+orderMarker+' ';
+const orderLines=readFileSync(process.argv[2],'utf8').split(/\r?\n/).filter(l=>l.startsWith(orderPrefix));
+assert.equal(orderLines.length,1,orderMarker+' must occur exactly once');
+assert.deepEqual(JSON.parse(orderLines[0].slice(orderPrefix.length)),orderExpected);
+console.log(orderMarker+'_CONTRACT',JSON.stringify({fields:Object.keys(orderExpected).length,exact:true}));

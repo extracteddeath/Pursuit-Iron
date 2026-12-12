@@ -78,6 +78,22 @@ test('undo final working set removes only unperformed derived extensions; resolv
         'EXTENSION_CORRECTION_REQUIRES_REVIEW');
     assert.equal(reviewLiveAdjustment(s,'triceps').status,'live_hold');
 });
+test('malformed protocol identifiers are refused without throwing or replaying invented stages',()=>{
+    for(const type of ['constructor','toString','__proto__','hasOwnProperty',['lengthened_partials'],null,{}]){
+        const raw=setup('lengthened_partials');
+        raw.exercises[0].technique.protocol.type=type;
+        const before=structuredClone(raw);
+        assert.equal(issueWorkout(raw).reason,'INVALID_ISSUED_TECHNIQUE');
+        assert.deepEqual(raw,before);
+    }
+    const valid=base('lengthened_partials');
+    const before=structuredClone(valid);
+    const malformed=structuredClone(valid);
+    malformed.issuance.exercises[0].technique.protocol.type='constructor';
+    assert.notEqual(restoreWorkout(malformed).status,'session_ready');
+    assert.deepEqual(valid,before);
+    assert.deepEqual(restoreWorkout(valid).state,valid);
+});
 test('invalid technique definitions, incomplete base work and unverified effort cannot issue extensions',()=>{
     const raw=setup();raw.exercises[0].technique.protocol.stages[0].loadPermille=800;
     assert.equal(issueWorkout(raw).reason,'INVALID_ISSUED_TECHNIQUE');

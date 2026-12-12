@@ -3259,3 +3259,93 @@ test('scheduled manual amplifier cannot bypass adverse exact-scope lineage with 
         exactFeedbackImpact:true,historyAuthority:true,missingFeedbackRefused:true,encryptedVerified:true,
         safetyCopy:true,actualRestore:true,originalAsOf:true,immutable:true}));
 });
+
+test('scheduled optional amplifier authored and automatic prescriptions retain exact stopped-reentry suspension',async()=>{
+    const {amplifierExposure}=await import('./exercise-effectiveness.mjs');
+    const {reviewAutomaticAmplifierHold}=await import('./amplifier-progression.mjs');
+    for(const source of ['automatic','authored','manual']){
+        let w=setup(),p=w.plans[0];
+        p.weeks=Array.from({length:7},(_,i)=>{
+            const wk=week(i+1);wk.sessions=wk.sessions.slice(0,1);
+            const e=wk.sessions[0].exercises[0];
+            e.exerciseId='overhead_cable_triceps';e.prescription.rir=1;
+            e.prescription.advancedTechnique=compileTechnique(EXERCISES.find(x=>x.id===e.exerciseId),
+                e.prescription.role,wk.phase,'advanced','lengthened_partials').proposal;
+            e.prescription.techniqueContext={source,phase:wk.phase,experience:'advanced'};
+            return wk;
+        });
+        p.preferences.includeWarmups=false;
+        delete p.calendar;const calendar=initializeCalendar(p,{});
+        assert.equal(calendar.status,'calendar_ready',JSON.stringify(calendar));p.calendar=calendar.calendar;
+        const prescriptions=structuredClone(p.weeks.map(wk=>wk.sessions));
+        const issue=index=>{
+            const today='2026-12-'+String(1+index*4).padStart(2,'0');
+            const before=structuredClone(w);
+            const result=startScheduledWorkout(w,startReq(w,today,source+'-optional-'+index));
+            assert.equal(result.status,'training_ready',JSON.stringify(result));assert.deepEqual(w,before);
+            w=result.workspace;return result;
+        };
+        const act=(type,more={})=>{
+            const result=applyScheduledWorkoutEvent(w,event(w,type,more));
+            assert.equal(result.status,'training_ready',JSON.stringify(result));w=result.workspace;
+        };
+        const straight=()=>{
+            for(const row of w.activeWorkout.rows.filter(r=>r.kind==='working'))
+                act('complete',{rowId:row.id,actual:{load:row.target.load,reps:row.target.reps,rir:1,unit:'lb'}});
+        };
+        const finish=()=>{
+            const before=structuredClone(w);act('finish');
+            const snap=w.finishedWorkouts.at(-1),derived=workoutReceipts(snap);
+            assert.deepEqual(restoreWorkout(JSON.parse(JSON.stringify(snap))).state,snap);
+            assert.deepEqual(w.finishedWorkouts,[...(before.finishedWorkouts??[]),snap]);
+            assert.deepEqual(w.coachingReceipts,[...(before.coachingReceipts??[]),...derived.receipts]);
+            assert.deepEqual(w.extensionReceipts,[...(before.extensionReceipts??[]),...derived.extensionReceipts]);
+            assert.deepEqual(w.warmupReceipts,[...(before.warmupReceipts??[]),...derived.warmupReceipts]);
+            assert.deepEqual(w.plans[0].weeks.map(wk=>wk.sessions),prescriptions);
+            return {snap,receipt:derived.receipts[0],extensions:derived.extensionReceipts};
+        };
+        const report=receipt=>{
+            const result=applyExerciseFeedback(w,{expectedWorkspaceRevision:w.revision,event:{
+                id:'feedback-'+receipt.workoutId,workoutId:receipt.workoutId,slotId:receipt.identity.slotId,
+                at:receipt.completedAt+1000,previousEventId:null,feedback:{fatigue:'low',discomfort:'none',preference:'neutral'}}});
+            assert.equal(result.status,'training_ready',JSON.stringify(result));w=result.workspace;
+        };
+        issue(0);straight();
+        const initial=w.activeWorkout.rows.find(r=>r.kind==='extension');
+        assert.ok(initial);
+        act('complete',{rowId:initial.id,actual:{load:initial.target.load,reps:initial.target.repRange[0],rir:0,unit:'lb',techniqueBreakdown:true}});
+        const origin=finish();
+        assert.equal(amplifierExposure(origin.snap,origin.receipt).adverse,true);
+        const held=index=>{
+            const result=issue(index),ex=w.activeWorkout.issuance.exercises[0];
+            assert.equal(ex.amplifierHold.receiptId,origin.receipt.receiptId);
+            assert.deepEqual(result.reviews[0].amplifierHold,ex.amplifierHold);
+            assert.equal(ex.technique,undefined);assert.equal(ex.amplifierReentry,undefined);
+            straight();const done=finish();assert.equal(done.extensions.length,0);report(done.receipt);return done.receipt;
+        };
+        const trial=(index,previous,stop)=>{
+            const result=issue(index),ex=w.activeWorkout.issuance.exercises[0];
+            assert.equal(ex.amplifierHold,undefined);assert.ok(ex.technique);
+            assert.equal(ex.amplifierReentry.adverseReceiptId,origin.receipt.receiptId);
+            assert.deepEqual(ex.amplifierReentry.heldReceiptIds,previous.map(r=>r.receiptId));
+            assert.deepEqual(result.reviews[0].amplifierReentry,ex.amplifierReentry);
+            straight();const extension=w.activeWorkout.rows.find(r=>r.kind==='extension');assert.ok(extension);
+            if(stop)act('stop_extensions',{rowId:extension.id});
+            else act('complete',{rowId:extension.id,actual:{load:extension.target.load,reps:extension.target.repRange[0],rir:0,unit:'lb'}});
+            return finish();
+        };
+        const h1=held(1),h2=held(2),stopped=trial(3,[h1,h2],true);
+        assert.equal(stopped.extensions.length,1);assert.equal(stopped.extensions[0].actual,null);
+        assert.equal(stopped.extensions[0].stopReason,'ATHLETE_STOP');
+        assert.equal(amplifierExposure(stopped.snap,stopped.receipt).status,'not_performed');
+        const h3=held(4),h4=held(5),completed=trial(6,[h3,h4],false);
+        assert.equal(amplifierExposure(completed.snap,completed.receipt).status,'completed');
+        const final=reviewAutomaticAmplifierHold({workspace:w,identity:completed.receipt.identity,unit:completed.receipt.unit,
+            context:completed.receipt.progressionContext,asOf:completed.receipt.completedAt+1,type:'lengthened_partials'});
+        assert.equal(final.status,'hold_review');assert.equal(final.hold,null);assert.equal(final.reentry,undefined);
+        assert.equal(w.finishedWorkouts.length,7);assert.ok(w.plans[0].weeks.every(wk=>wk.status==='completed'));
+    }
+    console.log('M3E_SCHEDULED_AUTHORED_AMPLIFIER_REENTRY',JSON.stringify({actual:true,sources:['automatic','authored','manual'],workouts:21,exactAdverseOrigin:true,exactReview:true,
+        stoppedRetained:true,noInventedActual:true,twoFreshHeld:true,completedRetrialClears:true,immutablePrescriptions:true,
+        immutableReceipts:true,coldReplay:true,terminalCalendar:true}));
+});

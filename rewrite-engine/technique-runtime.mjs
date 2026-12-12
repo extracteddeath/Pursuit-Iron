@@ -82,7 +82,7 @@ export function reviewManualAmplifier(state,q){
         state.rows.some(r=>r.status==='performed'&&r.id!==base.id&&r.completedAt>base.completedAt))
         return {status:'manual_amplifier_unresolved',reason:'MANUAL_AMPLIFIER_REQUIRES_CURRENT_CLEAN_FINAL_SET'};
     const config={protocol:q.protocol,inventory:q.inventory},a=q.audit;
-    if(!['drop_set','myo_reps'].includes(q.protocol?.type)||!validateIssuedTechnique(config,base.actual?.unit)||
+    if(!['drop_set','myo_reps','lengthened_partials'].includes(q.protocol?.type)||!validateIssuedTechnique(config,base.actual?.unit)||
         !a||!int(a.beforeSeconds,1,86400)||a.afterSeconds!==a.beforeSeconds+q.protocol.extraSeconds||
         !int(a.maximumSeconds,a.afterSeconds,86400)||!int(a.workingSets,1,3600)||a.extraFatigueSetUnits!==q.protocol.extraFatigueSetUnits)
         return {status:'manual_amplifier_unresolved',reason:'MANUAL_AMPLIFIER_AUDIT_REQUIRED'};
@@ -164,7 +164,7 @@ export function reviewManualAmplifierHold(state,q){
             ['switch_equipment','undo_equipment_switch','recover_clock'].includes(e.type)||e.type==='record_manual_amplifier_hold'&&e.review?.slotId===q.slotId)||
         h?.policyVersion!=='amplifier-exposure-hold-v1'||h.reason!=='ADVERSE_PREVIOUS_EXTENSION'||
         !['drop_set','myo_reps','lengthened_partials'].includes(h.type)||!receiptKey(h.receiptId)||
-        !['drop_set','myo_reps'].includes(q.type)||q.baseRowId!==work.at(-1)?.id||
+        !['drop_set','myo_reps','lengthened_partials'].includes(q.type)||q.baseRowId!==work.at(-1)?.id||
         work.length!==ctx.sets||work.some(r=>r.status!=='performed'||r.target.owner!=='prescription'||
             r.actual?.pain||r.actual?.interrupted||r.actual?.nonComparable||r.actual?.techniqueBreakdown||
             r.actual?.rir==null||r.actual.rir<ctx.rir||r.actual.reps<ctx.reps[0]||

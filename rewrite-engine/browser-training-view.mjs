@@ -453,12 +453,13 @@ function SettingsDirectory({busy,onSelect,query,setQuery}){
         terms.every(t=>[key,headline,supporting,g.title].join(' ').toLowerCase().includes(t)))})).filter(g=>g.rows.length);
     const count=groups.reduce((n,g)=>n+g.rows.length,0);
     return h('div',{className:'wpb-you-settings','data-rewrite-settings-directory':true,'aria-label':'Settings sections'},
-        h('label',null,'Find a setting',h(UiField,{type:'search',value:query,maxLength:120,disabled:busy,
-            'data-settings-search':true,onChange:e=>setQuery(e.target.value)})),
+        h('label',{htmlFor:'rewrite-settings-search'},'Find a setting'),
+        h(UiSearchField,{id:'rewrite-settings-search',value:query,maxLength:120,disabled:busy,
+            'data-settings-search':true,onChange:e=>setQuery(e.target.value)}),
         query&&action('Clear settings search',()=>setQuery(''),busy,'text'),
         terms.length>0&&h('p',{role:'status','data-settings-search-count':true},count+' matching '+(count===1?'setting':'settings')),
         groups.map(({title,rows})=>h('section',{key:title,'aria-label':title},
-            h('h2',{className:'wpb-settings-title'},title),
+            h(UiSectionTitle,{className:'wpb-settings-title'},title),
             h(UiCard,{className:'wpb-you-settings-group'},rows.map(([key,headline,supporting,Icon])=>
                 h(UiListItem,{key,className:'wpb-you-settings-row',disabled:busy,
                     onClick:()=>onSelect(key),'data-settings-directory-key':key,
@@ -1113,10 +1114,10 @@ function GamePlan({view}){
     const sets=working?working.filter(r=>r.omissionReason!=='TIME_LIMIT').length:exercises.reduce((n,e)=>n+e.sets,0);
     const week=view.plan.weeks.find(w=>w.id===next.weekId);
     const estimate=week?.audit?.days?.find(d=>d.dayId===next.session.dayId)?.seconds;
-    return section("Today's Game Plan",h('div',{'data-game-plan':true},
+    return section("Today's Game Plan",h('div',{className:'wpb-rewrite-game-plan','data-game-plan':true},
         h('p',null,phaseTitle(next.phase)+' · '+(next.session.intent?sessionIntentName(next.session.intent):label(next.session.dayId))+' · Week '+next.absoluteWeek),
         h('p',{className:'wpb-rewrite-support'},phasePurpose(next.phase)),
-        h('p',{'data-game-plan-working-sets':sets},sets+' working sets · '+exercises.length+' prescribed exercises'),
+        h('p',{className:'wpb-rewrite-game-plan-dose','data-game-plan-working-sets':sets},sets+' working sets · '+exercises.length+' prescribed exercises'),
         !active&&Number.isFinite(estimate)&&h('p',null,'Planned estimate: '+Math.ceil(estimate/60)+' min; actual duration varies with setup and rest.'),
         active&&h('p',null,working.filter(r=>r.status==='performed').length+' working sets completed · '+working.filter(r=>r.status==='pending').length+' pending'),
         h('p',null,view.calendar.mode==='strict'?'Scheduled training':'Flexible scheduling · next session in plan order'),

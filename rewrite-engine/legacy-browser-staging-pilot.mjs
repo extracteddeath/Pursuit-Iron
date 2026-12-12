@@ -2604,6 +2604,24 @@ try{
             console.log('M3E_MOUNTED_PERSONAL_ORDER',JSON.stringify(result));
         }finally{await context.close();}
     }
+    // Actual finite personal prescription: existing registered stock,
+    // exact public review and engine-managed progression from real history.
+    {
+        const context=await browser.createBrowserContext(),page=await context.newPage();
+        await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+        try{
+            await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
+            for(const url of ['/app.css','/modules/rewrite-training.css','/modules/workout-machine-switch.css'])await page.addStyleTag({url});
+            if(screenshotDir)await page.exposeFunction('captureCustomShort',name=>capture(page,name).then(()=>true));
+            const result=await page.evaluate(async()=>{const {runBrowserPersonalPrescriptionPilot}=await import('/rewrite-engine/browser-personal-prescription-pilot.mjs');return runBrowserPersonalPrescriptionPilot();});
+            assert.deepEqual(result,{actual:true,publicReview:true,cancel:true,staleRefused:true,commit:true,undo:true,reapply:true,recipe:true,sets:3,
+                unchangedAudit:true,optimize:true,refresh:true,progressionReference:true,exactTargets:true,exactReceipts:true,coldReplay:true,immutable:true});
+            if(screenshotDir)for(const name of ['personal-prescription-review','personal-prescription-start','personal-prescription-logger','personal-prescription-history']){
+                const png=await readFile(resolve(screenshotDir,name+'.png'));assert.equal(png.subarray(0,8).toString('hex'),'89504e470d0a1a0a',name+' captured');
+            }
+            console.log('M3E_MOUNTED_PERSONAL_PRESCRIPTION',JSON.stringify(result));
+        }finally{await context.close();}
+    }
     // Independent real IndexedDB runtime and plan transaction journey.
     {
         const context=await browser.createBrowserContext(),page=await context.newPage();

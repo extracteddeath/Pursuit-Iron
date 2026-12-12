@@ -2890,6 +2890,10 @@ test('scheduled manual amplifier cannot bypass adverse exact-scope lineage with 
     };
     const request=type=>({expectedWorkspaceRevision:w.revision,expectedRevision:w.activeWorkout.revision,choice:{slotId:slot,type}});
     await start('2026-12-01','manual-adverse','A',true);
+    const straightOnlyRequest=type=>{const q=request(type);q.choice.recordHold=true;return q;};
+    const unheldBefore=structuredClone(w);
+    assert.equal((await c.reviewManualAmplifier(straightOnlyRequest('drop_set'))).reason,'MANUAL_AMPLIFIER_HOLD_NOT_PENDING');
+    assert.deepEqual(w,unheldBefore);
     const initial=await c.reviewManualAmplifier(request('drop_set'));assert.equal(initial.status,'manual_amplifier_review',JSON.stringify(initial));
     await act('start_manual_amplifier',{review:initial,approved:true});
     const ext=w.activeWorkout.rows.find(r=>r.kind==='extension');
@@ -3008,6 +3012,8 @@ test('scheduled manual amplifier cannot bypass adverse exact-scope lineage with 
     assert.equal(approved.reentry.adverseReceiptId,origin.receiptId);
     assert.deepEqual(approved.reentry.heldReceiptIds,[h2.receiptId,h3.receiptId]);
     const beforeReentry=structuredClone(w),bad=structuredClone(approved);bad.reentry.heldReceiptIds.reverse();
+    for(const type of ['drop_set','myo_reps'])assert.equal((await c.reviewManualAmplifier(straightOnlyRequest(type))).reason,'MANUAL_AMPLIFIER_HOLD_NOT_PENDING');
+    assert.deepEqual(w,beforeReentry);
     assert.equal((await c.event(event(w,'start_manual_amplifier',{review:bad,approved:true}))).reason,'EXACT_MANUAL_AMPLIFIER_APPROVAL_REQUIRED');
     assert.equal((await c.event(event(w,'start_manual_amplifier',{review:approved,approved:false}))).reason,'EXACT_MANUAL_AMPLIFIER_APPROVAL_REQUIRED');
     assert.deepEqual(w,beforeReentry);
@@ -3039,8 +3045,12 @@ test('scheduled manual amplifier cannot bypass adverse exact-scope lineage with 
     checkDecision(reentryReceipt);
     const cleared=await c.reviewManualAmplifier(request('drop_set'));
     assert.equal(cleared.status,'manual_amplifier_review',JSON.stringify(cleared));assert.equal(cleared.reentry,undefined);
+    const clearedBefore=structuredClone(w);
+    assert.equal((await c.reviewManualAmplifier(straightOnlyRequest('drop_set'))).reason,'MANUAL_AMPLIFIER_HOLD_NOT_PENDING');
+    assert.deepEqual(w,clearedBefore);
     await act('finish');
     assert.equal(w.finishedWorkouts.length,9);
+    console.log('M3E_MANUAL_STRAIGHT_ONLY_REQUEST',JSON.stringify({actual:true,unheldRefused:true,eligibleReentryRefused:true,clearedRefused:true,immutable:true}));
     assert.deepEqual(w.finishedWorkouts.slice(0,3),preserved);
     for(const snapshot of w.finishedWorkouts)assert.deepEqual(restoreWorkout(JSON.parse(JSON.stringify(snapshot))).state,snapshot);
     console.log('M3E_MANUAL_AMPLIFIER_REENTRY',JSON.stringify({actual:true,completedWorkouts:9,

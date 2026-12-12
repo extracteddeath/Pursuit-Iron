@@ -2899,18 +2899,41 @@ test('scheduled manual amplifier cannot bypass adverse exact-scope lineage with 
     assert.equal(partialPreview.protocol.stages[0].rangeOfMotion,'lengthened_partial');
     assert.deepEqual(partialPreview.stages,[{stage:1,load:40,unit:'lb',reps:[4,6],restBeforeSeconds:0}]);
     assert.deepEqual(w,unheldBefore);
-    // A one-stage partial is an adverse origin even if the prescribed rep
-    // count was achieved. Exact-scope suspension applies to every method.
+    // Pain has a stricter ordinary-load review boundary than a non-pain
+    // adverse extension. Test both actual paths without bypassing it.
     const partialOriginBefore=structuredClone(w);
     await act('start_manual_amplifier',{review:partialPreview,approved:true});
+    const painfulStage=w.activeWorkout.rows.find(r=>r.kind==='extension');
+    await act('complete',{rowId:painfulStage.id,actual:{load:painfulStage.target.load,reps:4,rir:0,unit:'lb',pain:true}});
+    await act('finish');
+    const painfulReceipt=w.coachingReceipts.at(-1),painfulSnapshot=structuredClone(w.finishedWorkouts.at(-1));
+    const {amplifierExposure:partialExposure}=await import('./exercise-effectiveness.mjs');
+    const {constrainAmplifierProgression:partialGuard,reviewManualAmplifierLineage:partialLineage}=await import('./amplifier-progression.mjs');
+    assert.equal(partialExposure(painfulSnapshot,painfulReceipt).adverse,true);
+    assert.equal(partialExposure(painfulSnapshot,painfulReceipt).pain,true);
+    const painBefore=structuredClone(w);
+    const painGuard=partialGuard({workspace:w,reviewed:{status:'progression_review',referenceId:painfulReceipt.receiptId},
+        identity:painfulReceipt.identity,unit:painfulReceipt.unit,context:painfulReceipt.progressionContext});
+    assert.equal(painGuard.reason,'AMPLIFIER_DISCOMFORT_LOAD_REVIEW_REQUIRED');
+    for(const type of ['drop_set','myo_reps','lengthened_partials']){
+        const blocked=partialLineage({workspace:w,identity:painfulReceipt.identity,unit:painfulReceipt.unit,
+            context:painfulReceipt.progressionContext,planId:painfulReceipt.planId,dayId:painfulReceipt.dayId,asOf:painfulReceipt.completedAt+1,type});
+        assert.equal(blocked.hold?.receiptId,painfulReceipt.receiptId);
+        assert.equal(blocked.reentry,undefined);
+    }
+    assert.deepEqual(w,painBefore);
+    assert.deepEqual(restoreWorkout(JSON.parse(JSON.stringify(painfulSnapshot))).state,painfulSnapshot);
+    w=structuredClone(partialOriginBefore);
+    // A separate non-pain technique-breakdown origin permits ordinary
+    // straight work but refuses all extensions, even at full target reps.
+    await act('start_manual_amplifier',{review:partialPreview,approved:true});
     const partialStage=w.activeWorkout.rows.find(r=>r.kind==='extension');
-    await act('complete',{rowId:partialStage.id,actual:{load:partialStage.target.load,reps:4,rir:0,unit:'lb',pain:true}});
+    await act('complete',{rowId:partialStage.id,actual:{load:partialStage.target.load,reps:4,rir:0,unit:'lb',techniqueBreakdown:true}});
     await act('finish');
     const partialOrigin=w.coachingReceipts.at(-1),partialOriginSnapshot=structuredClone(w.finishedWorkouts.at(-1));
-    const {amplifierExposure:partialExposure}=await import('./exercise-effectiveness.mjs');
     assert.equal(partialExposure(partialOriginSnapshot,partialOrigin).adverse,true);
     assert.equal(partialExposure(partialOriginSnapshot,partialOrigin).type,'lengthened_partials');
-    assert.equal(partialExposure(partialOriginSnapshot,partialOrigin).pain,true);
+    assert.equal(partialExposure(partialOriginSnapshot,partialOrigin).pain,false);
     await start('2026-12-05','partial-origin-next','A',false);
     const partialSuspended=structuredClone(w);
     for(const type of ['drop_set','myo_reps','lengthened_partials']){
@@ -2931,7 +2954,7 @@ test('scheduled manual amplifier cannot bypass adverse exact-scope lineage with 
     assert.deepEqual(w.finishedWorkouts[0],partialOriginSnapshot);
     assert.deepEqual(w.coachingReceipts[0],partialOrigin);
     for(const snapshot of w.finishedWorkouts)assert.deepEqual(restoreWorkout(JSON.parse(JSON.stringify(snapshot))).state,snapshot);
-    console.log('M3E_MANUAL_PARTIALS_ADVERSE_ORIGIN',JSON.stringify({actual:true,workouts:3,oneStagePain:true,allThreeMethodsRefused:true,exactOrigin:true,independentEquipment:true,coldReplay:true,immutable:true}));
+    console.log('M3E_MANUAL_PARTIALS_ADVERSE_ORIGIN',JSON.stringify({actual:true,workouts:3,oneStagePain:true,painLoadReview:true,oneStageBreakdown:true,allThreeMethodsRefused:true,exactOrigin:true,independentEquipment:true,coldReplay:true,immutable:true}));
     w=partialOriginBefore;
     const initial=await c.reviewManualAmplifier(request('drop_set'));assert.equal(initial.status,'manual_amplifier_review',JSON.stringify(initial));
     await act('start_manual_amplifier',{review:initial,approved:true});

@@ -1702,3 +1702,34 @@
 @media(max-width:359px){
   #root .wpb.wpb-rewrite-shell .wpb-rewrite-program-discovery{grid-template-columns:minmax(0,1fr)}
 }
+
+/* Exact scheduled review: one heading per contiguous exercise visit, not
+   the same name on every set. Preserve row identity, order, omission and
+   actual prescription values, including zero load and nominal resistance. */
+#root .wpb.wpb-rewrite-shell .wpb-scheduled-review-sets{display:grid;gap:12px;min-width:0}
+#root .wpb.wpb-rewrite-shell .wpb-scheduled-review-sets>h3{margin:0}
+#root .wpb.wpb-rewrite-shell .wpb-scheduled-review-exercise{
+  display:grid;gap:0;min-width:0;padding-block:8px;
+  border-block-end:1px solid var(--pi-m3-outline-variant,var(--pi-color-divider));
+}
+#root .wpb.wpb-rewrite-shell .wpb-scheduled-review-exercise>h4{margin:0 0 4px;font-size:1rem;line-height:1.4;font-weight:500}
+#root .wpb.wpb-rewrite-shell .wpb-scheduled-review-exercise>[data-preview-row]{
+  display:grid;grid-template-columns:1.5rem minmax(0,1fr);gap:8px;
+  margin:0;padding-block:4px;min-width:0;align-items:baseline;
+  font-variant-numeric:tabular-nums;overflow-wrap:anywhere;
+}
+#root .wpb.wpb-rewrite-shell .wpb-scheduled-review-set-index{color:var(--pi-m3-on-surface-variant,var(--pi-color-on-muted))}
+#root .wpb.wpb-rewrite-shell .wpb-scheduled-review-exercise>[data-preview-omitted]{color:var(--pi-m3-on-surface-variant,var(--pi-color-on-muted))}
+#root .wpb.wpb-rewrite-shell .wpb-wave-restoration{
+  display:grid;gap:12px;min-width:0;padding-block:16px 0;
+}
+#root .wpb.wpb-rewrite-shell .wpb-wave-restoration>:is(h3,p){margin:0}
+#root .wpb.wpb-rewrite-shell .wpb-wave-restoration-row{display:grid;gap:4px;padding-block:8px 16px}
+#root .wpb.wpb-rewrite-shell .wpb-wave-restoration-row p{margin:0}
+#root .wpb.wpb-rewrite-shell .wpb-wave-restoration-target{
+  font-size:var(--pi-m3-type-title-medium-size,1rem);line-height:1.5;
+  font-variant-numeric:tabular-nums;
+}
+#root .wpb.wpb-rewrite-shell .wpb-wave-restoration-row summary{min-height:48px;overflow-wrap:anywhere}
+#root .wpb.wpb-rewrite-shell .wpb-wave-restoration-row ol{margin-block:4px 12px;padding-inline-start:24px;line-height:1.5}
+#root .wpb.wpb-rewrite-shell .wpb-wave-restoration-approval{margin:0;align-items:center;line-height:1.4}

@@ -17,7 +17,7 @@ import {publicSplitName} from '../modules/next-engine/method-policy.js';
 import {INJURY_REGIONS,defaultInjuryImpact} from './injury-journal.mjs';
 import {THEMES,readPresentationTheme,applyPresentationTheme} from '../modules/presentation-theme.js';
 import {requiresManualPrescriptionReview} from './manual-prescription-issuance.mjs';
-import {manualProgramPrescriptionBounds} from './prescription-policy.mjs';
+import {manualProgramPrescriptionBounds,personalExerciseOrderEditable} from './prescription-policy.mjs';
 import {WorkoutExerciseRail,OriginalWorkoutLineup,OriginalWorkoutTimerFace} from '../modules/workout-exercise-rail.js';
 import {OriginalRestCard} from '../modules/workout-rest-actions.js';
 import {OriginalSetHeader,OriginalSetControls,OriginalEffortChoices,OriginalWorkoutTools,selectNumericInput as selectWorkoutNumericInput,dismissWorkoutNumericSelection,workoutNumericEnter,OriginalActualStepButton} from '../modules/original-workout-set-table.js';
@@ -6559,7 +6559,8 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 h('details',{'data-program-exercise-order':true},h('summary',null,'Edit exercise order'),
                     h('p',null,'Move adjacent ordinary isolation exercises in this unissued week. Paired and specialized sessions stay protected. Sets and prescriptions do not change.'),
                     week.sessions.map(s=>h('div',{key:s.dayId},h('h3',null,sessionName(s)),s.exercises.map((x,i)=>{
-                        const eligible=e=>e?.prescription?.role==='hypertrophy_isolation'&&!e.prescription.advancedTechnique&&!e.prescription.percentageProtocol&&!e.prescription.legacyPercentageReference&&!e.prescription.legacyAdvancedProgression&&(!v.plan.customCatalogSnapshots||(!e.userOwned&&!e.protected&&!week.protectedSlotIds?.includes(e.slotId)&&e.prescription.owner!=='manual'&&!Object.values(e.prescription.ownership??{}).includes('user')));
+                        const eligible=e=>v.plan.customCatalogSnapshots?personalExerciseOrderEditable(week,s,e,planCustomCatalog(v.plan,EXERCISES)):
+                            e?.prescription?.role==='hypertrophy_isolation'&&!e.prescription.advancedTechnique&&!e.prescription.percentageProtocol&&!e.prescription.legacyPercentageReference&&!e.prescription.legacyAdvancedProgression;
                         return h('div',{key:x.slotId,'data-program-order-slot':x.slotId},h('p',null,planExerciseName(v.plan,x.exerciseId)+' · '+x.sets+' sets'),
                             [-1,1].map(direction=>action(direction===-1?'Move earlier':'Move later',()=>reviewSettings({kind:'reorder_exercises',exerciseOrder:{weekId:week.id,dayId:s.dayId,slotId:x.slotId,direction}}),
                                 busy||!!active||!!visibleSettings||!!s.executionGroups?.length||!eligible(x)||!eligible(s.exercises[i+direction]),'text',{'aria-label':(direction===-1?'Move earlier: ':'Move later: ')+planExerciseName(v.plan,x.exerciseId),'data-order-direction':direction})));

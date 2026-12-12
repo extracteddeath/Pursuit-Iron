@@ -2364,6 +2364,11 @@ export async function runBrowserWorkspacePilot(){
                 check(sections.length>0&&sections.every(e=>e.hidden===(e.dataset.programEditorDay!==chosen.dayId)),'all existing editor rows follow one day context');
                 check(autoHost.querySelector('[data-pair-focused-day]')?.dataset.pairFocusedDay===chosen.dayId,'pair editor shares exact day');
                 check(same(swapped,await store.read()),'day context read only');
+                if(typeof window.captureVerifiedOverview==='function'){
+                    summary.closest('[data-program-day-context]').scrollIntoView({block:'center',behavior:'instant'});
+                    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+                    await window.captureVerifiedOverview('program-workout-context-'+chosen.dayId);
+                }
             }
             Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(daySelector,'');
             daySelector.dispatchEvent(new Event('change',{bubbles:true}));

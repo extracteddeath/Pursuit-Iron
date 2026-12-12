@@ -1650,6 +1650,8 @@ function ProgramPrescriptionEditor({week,busy,onReview,hasRecipe}){
         }));
 }
 function ProgramRestEditor({week,plan,busy,onReview}){
+    if(plan.customCatalogSnapshots&&(plan.continuous||plan.archivedBlocks?.length||plan.futureBlockIntent||!plan.constructionRecipe))
+        return h('p',{'data-personal-rest-protected':true},'Personal program rest changes require an exact finite saved construction. Continuous or archived training retains its reviewed rest targets.');
     return h('details',{'data-program-rest-editor':true},h('summary',null,'Edit programmed rest'),
         h('p',null,'Review rest for an ordinary hypertrophy exercise in this week. Longer rest must still fit the saved session time. Working sets, reps and effort stay unchanged.'),
         week.sessions.map(s=>h('div',{key:s.dayId},h('h3',null,sessionName(s)),s.exercises.map(e=>{
@@ -6907,7 +6909,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 h('p',null,'Verified-history load progression stays engine-managed. Exact saved-recipe reconstruction passed.'),
                 d.ledgerChanges.length>0&&h('ul',null,d.ledgerChanges.map(t=>h('li',{key:t.id},label(t.id.replaceAll('.',' '))+': '+t.from/1000+' → '+t.to/1000)))))):
             restEditReview?h('div',{'data-program-rest-review':true},visibleSettings.proposal.diff.map(d=>h('div',{key:d.weekId},
-                h('p',null,'Week '+d.week+' · '+exerciseName(d.exerciseId)+' · '+d.from+' → '+d.to+' seconds rest'),
+                h('p',null,'Week '+d.week+' · '+planExerciseName(visibleSettings.proposal.plan,d.exerciseId)+' · '+d.from+' → '+d.to+' seconds rest'),
                 h('p',null,'Audited session '+d.beforeSeconds+' → '+d.afterSeconds+' seconds; '+d.proposedSets+' working sets unchanged.')))):
             orderEditReview?h('div',{'data-exercise-order-review':true},
                 h('p',null,'Only exercise order changes. All working sets, prescriptions and audited duration stay unchanged.'),

@@ -3472,3 +3472,60 @@ test('scheduled optional amplifier authored and automatic prescriptions retain e
         stoppedRetained:true,noInventedActual:true,twoFreshHeld:true,completedRetrialClears:true,immutablePrescriptions:true,
         immutableReceipts:true,coldReplay:true,terminalCalendar:true}));
 });
+
+test('scheduled short-session multi-focus preserves proportional direct dose and full next exposure',()=>{
+    const {w,catalog}=busyPlan(),p=w.plans[0];
+    p.preferences.focus=['biceps','triceps'];p.preferences.includeWarmups=false;
+    for(const wk of p.weeks){
+        wk.sessions[0].exercises[1].sets=3;
+        wk.sessions[0].exercises[2].sets=5;
+    }
+    const session=p.weeks[0].sessions[0],original=structuredClone(w);
+    const review=reviewShortSession({session,catalog,focus:p.preferences.focus,maximumMinutes:30});
+    assert.equal(review.status,'short_session_review',JSON.stringify(review));
+    assert.deepEqual(review.selections.map(x=>x.selectedSets),[3,2,4]);
+    assert.equal(review.estimatedSeconds,1710);assert.equal(review.omittedSets,2);
+    assert.ok(review.selections.every(x=>x.selectedSets>=2));
+    const req=startReq(w);req.shortSession={catalog,maximumMinutes:30,accepted:true,review};
+    const altered=structuredClone(req);altered.shortSession.review.selections[1].selectedSets=3;
+    altered.shortSession.review.selections[2].selectedSets=3;
+    assert.equal(startScheduledWorkout(w,altered).reason,'EXACT_SHORT_SESSION_REVIEW_REQUIRED');
+    const started=startScheduledWorkout(w,req);
+    assert.equal(started.status,'training_ready',JSON.stringify(started));assert.deepEqual(w,original);
+    let current=started.workspace;
+    assert.deepEqual(current.plans[0].weeks[0].sessions,p.weeks[0].sessions);
+    const omissions=current.activeWorkout.rows.filter(r=>r.omissionReason==='TIME_LIMIT');
+    assert.equal(omissions.length,2);assert.ok(omissions.every(r=>r.actual===null&&r.status==='skipped'));
+    assert.deepEqual(omissions.map(r=>[r.identity.slotId,r.position]),[['upper:curl',3],['upper:pushdown',5]]);
+    while(current.activeWorkout.rows.some(r=>r.status==='pending')){
+        const row=current.activeWorkout.rows.find(r=>r.status==='pending');
+        const result=applyScheduledWorkoutEvent(current,event(current,'complete',{rowId:row.id,
+            actual:{load:row.target.load,reps:row.target.reps,rir:row.target.rir,unit:'lb'}}));
+        assert.equal(result.status,'training_ready',JSON.stringify(result));current=result.workspace;
+    }
+    const finished=applyScheduledWorkoutEvent(current,event(current,'finish'));
+    assert.equal(finished.status,'training_ready',JSON.stringify(finished));current=finished.workspace;
+    const snapshot=current.finishedWorkouts[0],receipts=workoutReceipts(snapshot);
+    assert.deepEqual(current.coachingReceipts,receipts.receipts);
+    assert.deepEqual(restoreWorkout(JSON.parse(JSON.stringify(snapshot))).state,snapshot);
+    assert.deepEqual(current.coachingReceipts.map(r=>r.sets.filter(s=>s.status==='performed').length),[3,2,4]);
+    assert.ok(current.coachingReceipts.slice(1).every(r=>r.shortened===true&&r.timeLimitedSession===true));
+    assert.deepEqual(current.plans[0].weeks[0].sessions,p.weeks[0].sessions);
+    const lower=startScheduledWorkout(current,startReq(current,'2026-12-03','multi-focus-lower'));
+    assert.equal(lower.status,'training_ready',JSON.stringify(lower));
+    current=complete(lower.workspace).result.workspace;
+    const predecessor=structuredClone(current);
+    const next=startScheduledWorkout(current,startReq(current,'2026-12-06','multi-focus-full'));
+    assert.equal(next.status,'training_ready',JSON.stringify(next));
+    for(const [slot,count] of [['upper:curl',3],['upper:pushdown',5]]){
+        const rows=next.workspace.activeWorkout.rows.filter(r=>r.identity.slotId===slot&&r.kind==='working');
+        assert.equal(rows.length,count);assert.ok(rows.every(r=>r.status==='pending'&&r.target.load===40));
+        assert.equal(next.reviews.find(r=>r.slotId===slot).reason,'HOLD_AFTER_TIME_LIMITED_EXPOSURE');
+    }
+    assert.deepEqual(current,predecessor);
+    assert.deepEqual(next.workspace.finishedWorkouts,predecessor.finishedWorkouts);
+    assert.deepEqual(next.workspace.coachingReceipts,predecessor.coachingReceipts);
+    console.log('M3E_SHORT_MULTI_FOCUS_BALANCE',JSON.stringify({actual:true,planned:[3,3,5],retained:[3,2,4],estimatedSeconds:1710,
+        protectedStrength:true,balancedDirectDose:true,noSingleton:true,exactReview:true,actualOmissions:true,
+        exactReceipts:true,fullNextDose:true,heldLoad:true,coldReplay:true,immutable:true}));
+});

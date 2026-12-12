@@ -73,8 +73,12 @@ export function reviewAutomaticAmplifierHold({workspace,identity,unit,context,as
     const matching=(workspace.coachingReceipts??[]).filter(r=>r.unit===unit&&
         fields.every(k=>r.identity?.[k]===identity[k])&&r.completedAt<=asOf)
         .sort((a,b)=>b.completedAt-a.completedAt);
-    const latest=matching[0];
-    if(!latest)return {status:'hold_review',hold:null};
+    const matchesScope=(id,u)=>u===unit&&fields.every(k=>id?.[k]===identity[k]);
+    const byWorkout=new Map();
+    for(const r of matching){
+        if(byWorkout.has(r.workoutId))return fail('AMPLIFIER_HOLD_LINEAGE_REVIEW_REQUIRED',r.receiptId);
+        byWorkout.set(r.workoutId,r);
+    }
     const replayFor=r=>{
         const candidates=(workspace.finishedWorkouts??[]).filter(s=>s.workoutId===r.workoutId);
         if(candidates.length!==1)return null;
@@ -84,6 +88,42 @@ export function reviewAutomaticAmplifierHold({workspace,identity,unit,context,as
         return same(receipt,r)?replay.state:null;
     };
     const issuedFor=state=>state?.issuance.exercises.find(e=>e.identity.slotId===identity.slotId);
+    // Missing receipts cannot conceal an adverse extension or turn two
+    // nonconsecutive held exposures into consecutive ones. Exact scope only.
+    const missing=[];
+    for(const snapshot of workspace.finishedWorkouts??[]){
+        if(snapshot.status!=='finished'||snapshot.finishedAt>asOf||byWorkout.has(snapshot.workoutId))continue;
+        const e=snapshot.issuance?.exercises?.find(x=>matchesScope(x.identity,x.unit));
+        if(!e&&!snapshot.rows?.some(r=>r.kind==='working'&&matchesScope(r.identity,r.issuedTarget?.unit)))continue;
+        const replay=restoreWorkout(snapshot);
+        if(replay.status!=='session_ready'||replay.state.status!=='finished')
+            return fail('AMPLIFIER_HOLD_LINEAGE_REVIEW_REQUIRED',snapshot.workoutId);
+        const r=workoutReceipts(replay.state).receipts?.find(x=>matchesScope(x.identity,x.unit));
+        if(!r)continue;
+        const issued=issuedFor(replay.state);
+        if(issued?.amplifierHold||issued?.amplifierReentry||amplifierExposure(replay.state,r).adverse)
+            return fail('AMPLIFIER_HOLD_LINEAGE_REVIEW_REQUIRED',r.receiptId);
+        missing.push(r);
+    }
+    if(!matching.length)return {status:'hold_review',hold:null};
+    const comparable=(r,state,ctx,origin)=>!!(ctx&&state&&
+        issuedFor(state)?.amplifierHold?.receiptId===origin&&
+        amplifierExposure(state,r).status==='straight_only'&&!clockInterruptedExposure(state,identity.slotId)&&
+        !r.shortened&&!r.timeLimitedSession&&!r.temporarySession&&r.temporaryLoad===undefined&&
+        !r.interruptionReturn&&!r.mixedEquipment&&!r.manualEffort&&same(r.progressionContext,ctx)&&
+        r.plannedWorkingSets===ctx.sets&&r.sets.length===ctx.sets&&r.sets.every(s=>
+            s.status==='performed'&&!s.pain&&!s.interrupted&&!s.nonComparable&&!s.techniqueBreakdown&&
+            !s.recordIneligible&&s.rir!==null&&s.rir>=ctx.rir&&s.reps>=ctx.reps[0]));
+    const tolerated=(receipts,at)=>{
+        const events=workspace.exerciseFeedbackEvents??[];
+        if(exerciseFeedbackIndex(events).status!=='feedback_index_ready')return false;
+        const index=exerciseFeedbackIndex(events.filter(e=>e.at<=at));
+        return index.status==='feedback_index_ready'&&receipts.every(r=>{
+            const f=summarizeExerciseFeedback(index,[r],at);
+            return f.discomfort.none===1&&f.fatigue.low+f.fatigue.moderate===1&&f.preference.avoid===0;
+        });
+    };
+    const missingSince=(since,until)=>missing.some(r=>r.completedAt>=since&&r.completedAt<=until);
     // An ordinary straight visit (e.g. a block with extensions disabled)
     // cannot silently clear a recorded local suspension. Follow the exact
     // physical receipt stream back to its latest hold or explicit reentry.
@@ -118,10 +158,17 @@ export function reviewAutomaticAmplifierHold({workspace,identity,unit,context,as
             const adverse=matching.find(x=>x.receiptId===resolution.adverseReceiptId);
             const held=resolution.heldReceiptIds.map(id=>matching.find(x=>x.receiptId===id));
             const adverseState=adverse&&replayFor(adverse);
-            if(!adverseState||!amplifierExposure(adverseState,adverse).adverse||
-                held.some(x=>!x||x.completedAt<=adverse.completedAt||x.completedAt>=r.completedAt||
-                    issuedFor(replayFor(x))?.amplifierHold?.receiptId!==adverse.receiptId)||
-                held[0].completedAt>=held[1].completedAt)
+            const issuedAt=state.issuance.issuedAt,ctx=issuedFor(state)?.progressionContext;
+            const actualOrigin=adverseState&&amplifierExposure(adverseState,adverse);
+            const preceding=matching.filter(x=>x.receiptId!==r.receiptId&&x.completedAt<=issuedAt).slice(0,2);
+            // Revalidate the original decision's as-of evidence, not just
+            // marker shape. Later feedback corrections are not backdated.
+            if(!actualOrigin?.adverse||actualOrigin.pain||!ctx||
+                held.some(x=>!x||x.completedAt<=adverse.completedAt||x.completedAt>issuedAt||
+                    issuedAt-x.completedAt>42*86400000||!comparable(x,replayFor(x),ctx,adverse.receiptId))||
+                held[0].completedAt>=held[1].completedAt||
+                !same(preceding.map(x=>x.receiptId),[...resolution.heldReceiptIds].reverse())||
+                missingSince(held[0].completedAt,issuedAt)||!tolerated(held,issuedAt))
                 return fail('AMPLIFIER_HOLD_LINEAGE_REVIEW_REQUIRED',r.receiptId);
             return {status:'hold_review',hold:null};
         }
@@ -137,26 +184,11 @@ export function reviewAutomaticAmplifierHold({workspace,identity,unit,context,as
     if(recent.length!==2||recent[0].completedAt<=recent[1].completedAt||
         recent.some(r=>r.completedAt<=prior.completedAt||asOf-r.completedAt>42*86400000))
         return retained;
-    const states=recent.map(replayFor);
-    if(states.some(state=>!state||issuedFor(state)?.amplifierHold?.receiptId!==prior.receiptId||
-        issuedFor(state)?.technique||clockInterruptedExposure(state,identity.slotId)))return retained;
-    // A fully performed held slot in an altered session is still actual
-    // work, but not a comparable full exposure for re-enabling an
-    // optional intensity technique. Do not leap over it to older work.
-    const comparable=recent.every(r=>!r.shortened&&!r.timeLimitedSession&&!r.temporarySession&&
-        r.temporaryLoad===undefined&&!r.interruptionReturn&&!r.mixedEquipment&&!r.manualEffort&&
-        same(r.progressionContext,context)&&r.plannedWorkingSets===context.sets&&
-        r.sets.length===context.sets&&r.sets.every(s=>s.status==='performed'&&!s.pain&&!s.interrupted&&
-            !s.nonComparable&&!s.techniqueBreakdown&&!s.recordIneligible&&s.rir!==null&&s.rir>=context.rir&&
-            s.reps>=context.reps[0]));
-    if(!comparable)return retained;
-    const events=workspace.exerciseFeedbackEvents??[];
-    if(exerciseFeedbackIndex(events).status!=='feedback_index_ready')return retained;
-    const index=exerciseFeedbackIndex(events.filter(e=>e.at<=asOf));
-    if(recent.some(r=>{
-        const f=summarizeExerciseFeedback(index,[r],asOf);
-        return f.discomfort.none!==1||f.fatigue.low+f.fatigue.moderate!==1||f.preference.avoid>0;
-    }))return retained;
+    if(missingSince(recent[1].completedAt,asOf))
+        return fail('AMPLIFIER_HOLD_LINEAGE_REVIEW_REQUIRED',prior.receiptId);
+    // Altered sessions and unreported tolerance cannot authorize reentry.
+    if(!recent.every(r=>comparable(r,replayFor(r),context,prior.receiptId))||!tolerated(recent,asOf))
+        return retained;
     return {status:'hold_review',hold:null,reentry:{policyVersion:'amplifier-reentry-v1',
         adverseReceiptId:prior.receiptId,heldReceiptIds:recent.map(r=>r.receiptId).reverse()}};
 }

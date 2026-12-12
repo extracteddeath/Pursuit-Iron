@@ -107,6 +107,31 @@ export function reviewPhaseLoadContinuity(request,matching,inventory){
             evidence:{previousContext:structuredClone(prior),currentContext:structuredClone(current),
                 observedPositions:observed.map(s=>s.position),omittedPositions:omitted.map(s=>s.position)},mayAutoApply:false};
     }
+    // A fully completed productive exposure can support a smaller ordinary
+    // dose without a fresh calibration. Preserve only exact registered
+    // loads, never infer capacity from fewer sets or award an increment.
+    // Increasing the dose and changing methods/phases remain separate reviews.
+    if(source===latest&&current.sets<source.plannedWorkingSets&&current.sets>=2&&
+        current.phase===source.progressionContext.phase&&
+        ['foundation','hypertrophy_accumulation','mixed_accumulation','maintenance'].includes(current.phase)&&
+        current.method===source.progressionContext.method&&['double','dynamic','linear','ladder'].includes(current.method)&&
+        request.loadingMode==='external_load'&&!current.straightCurve&&!source.progressionContext.straightCurve){
+        const prior=source.progressionContext,ordered=[...source.sets].sort((a,b)=>a.position-b.position);
+        const loads=ordered.map(s=>loadHundredths(s.load));
+        if(source.shortened||source.timeLimitedSession||source.temporarySession||source.temporaryLoad!==undefined||
+            source.percentageProtocol||source.strengthScheme||source.legacyPercentage||source.mixedEquipment||
+            source.interruptionReturn||source.manualEffort||source.clockInterruptedExposure||
+            ordered.some((s,i)=>s.status!=='performed'||nonComparable(s)||s.recordIneligible||
+                s.rir===null||s.reps+s.rir>30||s.reps<prior.reps[0]||s.rir<prior.rir||
+                s.reps+s.rir<current.reps[0]+current.rir||loads[i]===null||loads[i]<=0||
+                !inventory.loads.includes(loads[i]))||
+            (current.method!=='dynamic'&&new Set(loads).size!==1))
+            return fail('CHANGED_PRESCRIPTION_CAPACITY_REVIEW_REQUIRED');
+        return {status:'progression_review',reason,referenceId:source.receiptId,
+            targets:loads.slice(0,current.sets).map((load,i)=>({position:i+1,load:load/100,
+                unit:inventory.unit,reps:current.reps[0],rir:current.rir})),
+            evidence:{previousContext:structuredClone(prior),currentContext:structuredClone(current)},mayAutoApply:false};
+    }
     // Leaving a strength curve is a prescription boundary even when the
     // last week's numerical targets match the new ordinary prescription.
     // Reuse verified capacity, not an earned ordinary increment.

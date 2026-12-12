@@ -1308,7 +1308,7 @@ try{
                         await page.evaluate(()=>document.querySelector('.wpb-library [data-exercise-id="db_curl"]').click());
                         await page.waitForSelector('[data-library-exercise-detail="db_curl"]');
                         const detailBefore=await snapshot(),detailViewport=page.viewport(),detailGeometry=[];
-                        const sectionKeys=await page.$eval('[data-exercise-detail-jump]',els=>els.map(el=>el.dataset.exerciseDetailJump));
+                        const sectionKeys=await page.$$eval('[data-exercise-detail-jump]',els=>els.map(el=>el.dataset.exerciseDetailJump));
                         assert.ok(sectionKeys.includes('equipment')&&sectionKeys.includes('notes')&&sectionKeys.includes('history'));
                         await page.evaluate(()=>{window.__exerciseDetailFormReference=document.querySelector('[data-exercise-form-reference="db_curl"]');});
                         assert.equal(await page.$eval('[data-exercise-detail-navigation]',el=>el.open),false,'secondary navigation is quiet by default');
@@ -3580,7 +3580,7 @@ try{
             assert.deepEqual(await probe(),genesis);
             assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('wpb:boot-theme')).id),'clay');
             assert.equal(await page.$eval('[data-current-appearance]',el=>el.dataset.currentAppearance),'clay');
-            assert.equal(await page.$eval('[data-palette-selected]',els=>els.length),1);
+            assert.equal(await page.$$eval('[data-palette-selected]',els=>els.length),1);
             await capture(page,'m3e-appearance-light-selected');
 
             await navigate(page,'Home');
@@ -3908,7 +3908,7 @@ try{
             await page.waitForFunction(()=>document.querySelector('[data-program-chooser]')?.textContent.includes('No matching programs.'));
             await page.select(statuses,'remaining');
             await page.waitForFunction(()=>document.querySelectorAll('[data-program-chooser] .wpb-rewrite-program-option').length===2);
-            const labels=await page.$eval('[data-library-plan-progress]',els=>els.map(e=>e.textContent));
+            const labels=await page.$$eval('[data-library-plan-progress]',els=>els.map(e=>e.textContent));
             assert.equal(labels.length,2);assert.ok(labels.every(t=>t.includes('0 of ')&&t.includes('current weeks complete')&&t.includes('Unissued weeks available')));
             await clickText('Clear program filters');
             assert.deepEqual((await probe()).workspace,second.workspace);

@@ -31,7 +31,10 @@ jobs:
           from PIL import Image
           root=Path(os.environ['RUNNER_TEMP'])/'continuous-rest-method'
           for prefix in ['rest-then-prescription','prescription-then-rest']:
-              for group,poses in [('reviews',['rest-review','personal-prescription-review','rest-reset-review']),('edit',['personal-prescription-start','personal-prescription-logger','personal-prescription-history']),('return',['return-start','return-logger','return-history'])]:
+              groups=[('reviews',['rest-review','personal-prescription-review','rest-reset-review']),('edit',['personal-prescription-start','personal-prescription-logger','personal-prescription-history']),('return',['return-start','return-logger','return-history'])]
+              if prefix=='rest-then-prescription':
+                  groups.append(('renewal',['renewal-review','renewal-history']))
+              for group,poses in groups:
                   frames=[]
                   for pose in poses:
                       path=root/('continuous-method-'+prefix+'-'+pose+'.png')

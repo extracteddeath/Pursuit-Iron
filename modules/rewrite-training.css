@@ -2088,3 +2088,13 @@
 @media(forced-colors:active){
   #root .wpb.wpb-rewrite-shell .wpb-rewrite-recap-actions>a[data-recap-download]{background:ButtonFace!important;color:ButtonText!important;border:1px solid ButtonText}
 }
+
+/* Focus a single exercise without destroying the other mounted edit drafts. */
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-program-workspace [data-program-editor-slot][hidden],
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-program-day-summary [data-program-day-roster][hidden]{display:none!important}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-program-day-summary>label{
+  display:grid;gap:8px;min-width:0;color:inherit;
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-program-day-summary>p{margin:0;color:inherit;line-height:1.45}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-program-day-summary select{width:100%;min-height:48px;min-width:0}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-program-workspace [data-program-prescription-slot]{min-width:0}

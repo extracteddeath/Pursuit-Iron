@@ -1,0 +1,33 @@
+name: M3E mounted reduced dose continuity
+on:
+  push:
+    branches:
+      - draft/m3e-numeric-history-after-b926
+    paths:
+      - 'rewrite-engine/browser-reduced-dose-pilot.mjs'
+      - 'rewrite-engine/legacy-browser-staging-pilot.mjs'
+      - 'rewrite-engine/phase-load-continuity.mjs'
+      - 'rewrite-engine/scheduled-workout.mjs'
+      - '.github/workflows/m3e-reduced-dose-continuity.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  mounted:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts
+      - run: node --test rewrite-engine/phase-load-continuity.test.mjs
+      - run: node --test --test-name-pattern='scheduled reduced ordinary dose' rewrite-engine/scheduled-workout.test.mjs
+      - run: node scripts/finalize-release.mjs
+      - run: PURSUIT_REDUCED_DOSE_ONLY=1 PURSUIT_UI_PARITY_SCREENSHOTS=artifacts/reduced-dose node rewrite-engine/legacy-browser-staging-pilot.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: reduced-dose-visuals
+          path: artifacts/reduced-dose

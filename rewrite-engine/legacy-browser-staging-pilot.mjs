@@ -76,7 +76,30 @@ let browser;
 try{
     browser=await puppeteer.launch({executablePath:process.env.CHROME_BIN||'/usr/bin/google-chrome',
         headless:true,protocolTimeout:process.env.PURSUIT_FREESTYLE_ONLY==='1'?2400000:uiBatchOnly||process.env.PURSUIT_SPECIALIZED_RECOVERY==='1'?1080000:600000,args:['--no-sandbox','--disable-dev-shm-usage']});
-    if(process.env.PURSUIT_WEEK_TEXT_ONLY==='1'){
+    if(process.env.PURSUIT_REDUCED_DOSE_ONLY==='1'){
+        for(const method of ['double','dynamic']){
+            const context=await browser.createBrowserContext(),page=await context.newPage();
+            try{
+                page.on('pageerror',e=>console.error('REDUCED_DOSE_PAGE_ERROR',e.stack??String(e)));
+                await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+                await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
+                for(const url of ['/app.css','/modules/rewrite-training.css','/modules/workout-machine-switch.css'])await page.addStyleTag({url});
+                if(screenshotDir)await page.exposeFunction('captureReducedDose',name=>capture(page,name).then(()=>true));
+                const result=await page.evaluate(async method=>{
+                    const {runBrowserReducedDosePilot}=await import('/rewrite-engine/browser-reduced-dose-pilot.mjs');
+                    return runBrowserReducedDosePilot(method);
+                },method);
+                assert.deepEqual(result,{method,actual:true,workouts:3,sets:8,receipts:3,heldLoads:method==='dynamic'?[40,35]:[40,40],
+                    earnedLoads:method==='dynamic'?[42.5,37.5]:[42.5,42.5],exactReferences:2,timers:5,
+                    readOnlyReview:true,history:true,coldReplay:true,immutable:true});
+                if(screenshotDir)for(const pose of ['hold-preview','hold-logger','earned-preview','earned-history']){
+                    const png=await readFile(resolve(screenshotDir,method+'-'+pose+'.png'));
+                    assert.equal(png.subarray(0,8).toString('hex'),'89504e470d0a1a0a',pose);
+                }
+                console.log('M3E_MOUNTED_REDUCED_DOSE_CONTINUITY',JSON.stringify(result));
+            }finally{await context.close();}
+        }
+    }else if(process.env.PURSUIT_WEEK_TEXT_ONLY==='1'){
         const context=await browser.createBrowserContext(),page=await context.newPage();
         try{
             const origin='http://127.0.0.1:'+server.address().port;

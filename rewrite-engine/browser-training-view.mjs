@@ -1,5 +1,5 @@
 import {createElement as h,useEffect,useId,useRef,useState,useMemo,useLayoutEffect} from 'react';
-import {UiAction,UiCard,UiReviewBody,UiChoice,UiField,UiSectionTitle,UiTag,UiRootHeader,UiListItem,UiSearchField,UiBanner,UiWavyProgress,UiStatTile} from '../modules/ui-primitives.js';
+import {UiAction,UiCard,UiReviewBody,UiChoice,UiField,UiSectionTitle,UiSummary,UiTag,UiRootHeader,UiListItem,UiSearchField,UiBanner,UiWavyProgress,UiStatTile} from '../modules/ui-primitives.js';
 import {TabBar} from '../modules/training-tab-bar.js';
 import {Play,ChevronLeft,ChevronRight,Layers,History as HistoryIcon,Settings2,Activity,HardDrive,Dumbbell,Trophy,Check,Minus,Pencil,Pin,Flame,TrendingUp,X,Maximize2,Minimize2,MoreHorizontal,CheckCircle2,Target,Timer,Heart,Clock,Palette,Info,ChevronUp,ChevronDown,SkipForward,Search} from 'lucide-react';
 import {continuousPreset} from './continuous-policy.mjs';
@@ -1079,12 +1079,12 @@ function MuscleVolumeComparison({comparison}){
         h('p',{className:'wpb-rewrite-support'},'Direct sets are full-credit work. Credited sets include estimated fractional contributions; do not add them to direct sets. Actuals are shown only for complete verified weeks. A dash means unavailable, not zero.'),
         h('table',{'data-muscle-block-volume':true},head('Block avg.'),
             h('tbody',null,comparison.blocks.map(b=>row(b.blockId,blockTitle(b),b.plannedAverageMilliSets,b.observedAverageMilliSets)))),
-        h('details',null,h('summary',null,'Weekly muscle volume'),
+        h('details',null,h(UiSummary,{variant:'disclosure'},'Weekly muscle volume'),
             h('table',{'data-muscle-week-volume':true},head('Week'),
                 h('tbody',null,comparison.weeks.map(w=>row(w.weekId,'Week '+w.absoluteWeek,w.planned.milliSets,
                     w.observed?.completeWeek?w.observed.milliSets:null))))),
         h('details',{'data-all-muscle-comparison':true},
-            h('summary',null,'All muscles in a block'),
+            h(UiSummary,{variant:'disclosure'},'All muscles in a block'),
             h('label',null,'Reviewed block',h(UiField,{as:'select',value:selectedBlock.blockId,'data-all-muscle-block':true,onChange:e=>setBlockId(e.target.value)},
                 comparison.blocks.map(b=>h('option',{key:b.blockId,value:b.blockId},blockTitle(b))))),
             h('p',{'data-all-muscle-coverage':selectedBlock.completedObservedWeeks},selectedBlock.completedObservedWeeks+' of '+selectedBlock.weekCount+' complete verified weeks. Values are weekly averages.'),
@@ -1123,7 +1123,7 @@ function GamePlan({view}){
         h('p',null,view.calendar.mode==='strict'?'Scheduled training':'Flexible scheduling · next session in plan order'),
         view.calendar.recoveryAdvisory&&h('p',{role:'status'},'Short recovery interval since your previous session. Review your readiness before starting.'),
         !active&&!view.canStart&&h('p',null,'This session is not eligible to start today.'),
-        h('details',null,h('summary',null,'Why this session?'),
+        h('details',null,h(UiSummary,{variant:'disclosure'},'Why this session?'),
             h('ul',null,exercises.map(e=>h('li',{key:e.slotId},planExerciseName(view.plan,e.exerciseId)+' · '+e.sets+' sets · '+(e.prescription?.reps?.join('–')??'Reviewed')+' reps',
                 h('p',{className:'wpb-rewrite-support'},e.prescription?.role?label(e.prescription.role):'Saved prescription',
                     e.prescription?.rir!==undefined?' · '+e.prescription.rir+' RIR':'',
@@ -1186,7 +1186,7 @@ function PrescriptionExplanation({exercise,review,rows=[],className}){
         ALL_SETS_EARNED_NEXT_INCREMENT:'All sets earned the next available weight.',
         LINEAR_COMPLETE_EXPOSURE:'Completed work earned the next available weight.'};
     return h('details',{'data-prescription-explanation':exercise.identity.slotId,className},
-        h('summary',null,review?exerciseName+' · Why these targets?':'Why this prescription?'),
+        h(UiSummary,{variant:review?'disclosure':undefined},review?exerciseName+' · Why these targets?':'Why this prescription?'),
         h('p',null,working.length+' issued working sets · '+label(exercise.role??'saved prescription')),
         review&&h('p',{'data-issuance-reason':review.reason},'Load decision: '+(decisionText[review.reason]??label(review.reason))),
         review?.nativeHardMissReduction&&h('p',{'data-native-hard-miss-reduction':true,className:'wpb-rewrite-support'},
@@ -1399,7 +1399,7 @@ function ReconstructionOverview({proposal}){
                 h('div',null,h('dt',null,'Largest weekly reduction'),h('dd',null,largestReduction?doseText(largestReduction):'None in comparable weeks')),
                 h('div',null,h('dt',null,'Largest weekly increase'),h('dd',null,largestIncrease?doseText(largestIncrease):'None in comparable weeks')),
                 h('div',null,h('dt',null,'Weeks compared'),h('dd',null,comparable.length+' of '+rows.length))),
-            h('details',{'data-reconstruction-all-weeks':true},h('summary',null,'All comparable weekly set totals'),
+            h('details',{'data-reconstruction-all-weeks':true},h(UiSummary,{variant:'disclosure'},'All comparable weekly set totals'),
                 h('table',{className:'wpb-rewrite-dose-table'},h('thead',null,h('tr',null,...['Week','Before','After','Change'].map(col=>h('th',{key:col,scope:'col'},col)))),
                     h('tbody',null,comparable.map(d=>h('tr',{key:d.week,'data-reconstruction-week-dose':d.week},h('th',{scope:'row'},d.week),h('td',null,d.before),h('td',null,d.after),h('td',null,(d.delta>0?'+':'')+d.delta)))))),
             h('p',{className:'wpb-rewrite-support'},'Review reductions by muscle and day below; changes in weekly totals do not establish equivalent coverage.')),
@@ -1449,7 +1449,7 @@ function ReviewedDoseComparison({comparison}){
     const format=n=>n===null?'—':(n/1000).toLocaleString(undefined,{maximumFractionDigits:2});
     const groups=[['direct.','Direct working sets'],['fractional.','Fractionally credited sets'],['region.','Regional credits']];
     return h('details',{'data-review-dose-comparison':true},
-        h('summary',null,'Muscle volume and daily sets'),
+        h(UiSummary,{variant:'disclosure'},'Muscle volume and daily sets'),
         h('p',null,'Direct sets, fractional credits and regional credits are different measurements. Do not add them together. A dash means no prior comparison.'),
         groups.map(([prefix,title])=>{
             const rows=comparison.ledger.filter(t=>t.id.startsWith(prefix)&&(t.before>0||t.after>0));
@@ -1475,7 +1475,7 @@ function ReviewedTimeAndProtection({week,prior,plan}){
     return h('div',{'data-reviewed-time-protection':true},
         h('p',null,'Audited weekly session time: '+(before!==null?before+' → ':'')+(after!==null?after+' min':'Not available')),
         h('p',null,protectedRows.length+' explicitly protected exercise slots in this proposed week'),
-        protectedRows.length>0&&h('details',null,h('summary',null,'Inspect protected exercise slots'),
+        protectedRows.length>0&&h('details',null,h(UiSummary,{variant:'disclosure'},'Inspect protected exercise slots'),
             h('ul',null,protectedRows.map(({e,day})=>h('li',{key:e.slotId},day+' · '+planExerciseName(plan,e.exerciseId)+' · '+e.sets+' sets')))));
 }
 function ReviewedProgrammingChanges({diff,week,prior,plan,priorPlan}){
@@ -1491,7 +1491,7 @@ function ReviewedProgrammingChanges({diff,week,prior,plan,priorPlan}){
     const changed=diff.changed??[],removed=diff.removed??[],added=diff.added??[],amp=diff.amplifiers;
     if(!changed.length&&!removed.length&&!amp?.removed?.length&&!amp?.added?.length&&(!prior||!added.length))return null;
     return h('details',{'data-review-programming-changes':true},
-        h('summary',null,'Exercise and technique changes'),
+        h(UiSummary,{variant:'disclosure'},'Exercise and technique changes'),
         changed.length>0&&h('ul',null,changed.map(id=>h('li',{key:id},h('strong',null,'Changed · '+label(id)),
             before.has(id)&&h('p',null,'Before: '+describe(before.get(id),priorPlan)),
             next.has(id)&&h('p',null,'Proposed: '+describe(next.get(id),plan))))),
@@ -1577,7 +1577,7 @@ function ImportedProgramSource({plan}){
     const source=plan.sharedImport;
     if(!source)return null;
     return h('details',{'data-imported-program-source':source.sourceFingerprint},
-        h('summary',null,'Imported program source'),
+        h(UiSummary,{variant:'disclosure'},'Imported program source'),
         h('p',null,source.legacySource?'Original PI2 program · explicitly mapped prescriptions':'Portable program share'),
         h('dl',null,
             h('div',null,h('dt',null,'Source fingerprint'),h('dd',{style:{overflowWrap:'anywhere'}},source.sourceFingerprint)),
@@ -1593,7 +1593,7 @@ function ProgramNameEditor({plan,busy,onReview}){
     const original=plan.preferences.name??plan.name??plan.id;
     const [value,setValue]=useState(original);
     const name=value.trim(),valid=name.length>0&&name.length<=80&&name!==original;
-    return h('details',{'data-program-name-editor':true},h('summary',null,'Rename program'),
+    return h('details',{'data-program-name-editor':true},h(UiSummary,{variant:'disclosure'},'Rename program'),
         h('form',{onSubmit:e=>{e.preventDefault();if(valid&&!busy)onReview({kind:'rename_program',programName:name});}},
             h('label',null,'Program name',h(UiField,{name:'programName',value,maxLength:80,disabled:busy,onChange:e=>setValue(e.target.value)})),
             h('p',{className:'wpb-rewrite-support'},'Only the name changes. Saved workouts and prescriptions are retained.'),
@@ -1688,7 +1688,7 @@ function ProgramRestEditor({week,plan,busy,onReview}){
     const continuousScope=continuousPersonalRestScope(plan,week);
     if(plan.customCatalogSnapshots&&(plan.continuous&&!continuousScope||plan.archivedBlocks?.length||plan.futureBlockIntent||!plan.constructionRecipe))
         return h('p',{'data-personal-rest-protected':true},'This personal program week retains its reviewed rest targets. Renewal boundaries and archived training need separate review.');
-    return h('details',{'data-program-rest-editor':true},h('summary',null,'Edit programmed rest'),
+    return h('details',{'data-program-rest-editor':true},h(UiSummary,{variant:'disclosure'},'Edit programmed rest'),
         h('p',null,continuousScope?'Review rest for a saved personal exercise in this week only. The next week and Coach renewal are unchanged. Working sets, reps and effort stay unchanged.':'Review rest for an ordinary hypertrophy exercise in this week. Longer rest must still fit the saved session time. Working sets, reps and effort stay unchanged.'),
         week.sessions.map(s=>h('div',{key:s.dayId},h('h3',null,sessionName(s)),s.exercises.map(e=>{
             const p=e.prescription,reference=p.role==='hypertrophy_isolation'?90:p.role==='hypertrophy_compound'?150:null;
@@ -2219,7 +2219,7 @@ function StrengthEvidenceChart({points,unit,busy,onSource}){
             date(chosen)+' · '+recordValue('estimated1RM',chosen.estimated1RM,unit)+' estimated 1RM'),
         onSource&&action('Open source workout',()=>onSource(chosen.workoutId),busy||!chosen.workoutId,'tonal',{'data-strength-source-workout':chosen.workoutId}),
         h('p',null,'First: '+recordValue('estimated1RM',visible[0].estimated1RM,unit)+' · Latest: '+recordValue('estimated1RM',visible.at(-1).estimated1RM,unit)),
-        h('details',null,h('summary',null,'View exact chart values'),
+        h('details',null,h(UiSummary,{variant:'disclosure'},'View exact chart values'),
             h('ul',null,visible.map(p=>h('li',{key:p.workoutId,'data-strength-chart-row':p.workoutId,'data-estimate':p.estimated1RM,'data-completed-at':p.completedAt},
                 date(p)+' · '+recordValue('estimated1RM',p.estimated1RM,unit))))));
 }
@@ -2231,7 +2231,7 @@ function ChartPinOrder({prefs,scopes,busy,onSave}){
     const move=(id,offset)=>setDraft(old=>{const next=[...(old??prefs.current)],i=next.indexOf(id),j=i+offset;if(i<0||j<0||j>=next.length)return next;[next[i],next[j]]=[next[j],next[i]];return next;});
     const originalAvailable=prefs.raw===null&&Array.isArray(prefs.original)&&prefs.original.length>0;
     return h('details',{'data-chart-pin-order':true,className:'wpb-chart-favorites'},
-        h('summary',null,'Favorite chart order · '+prefs.current.length+' saved'),
+        h(UiSummary,{variant:'disclosure'},'Favorite chart order · '+prefs.current.length+' saved'),
         h('p',null,'Chart pins are separate from exercise favorites. Pin movements, not pooled records: all equipment histories stay distinct. Saved on this device only.'),
         !prefs.ready?h('p',{role:'status'},'Saved chart preferences are unreadable; original values are retained.'):
             h('div',null,
@@ -2266,7 +2266,7 @@ function ScopedPerformanceExport({dashboard:d,busy}){
         };
         setPrepared({revision:d.workspaceRevision,scopeId:s.id,bytes:JSON.stringify(snapshot,null,2)});
     };
-    return h('details',{'data-performance-export':true},h('summary',null,'Export verified performance'),
+    return h('details',{'data-performance-export':true},h(UiSummary,{variant:'disclosure'},'Export verified performance'),
         h('p',null,'Save a local JSON snapshot of the selected movement, gym, equipment and attachment. It contains the available dashboard records, estimates and improvements, not all workouts or original archived history.'),
         h('p',{className:'wpb-rewrite-support'},'The file includes equipment identities and performance dates. It does not include notes, profile measurements, other equipment histories or a restorable backup.'),
         h('p',null,d.strengthEvidence.length+' of '+d.strengthEvidenceTotal+' strength exposures · '+d.events.length+' of '+d.eventTotal+' improvements'),
@@ -2389,7 +2389,7 @@ function PerformancePanel({dashboard,busy,onScope,onSourceWorkout,onScopeHistory
             h('dl',{className:'wpb-rewrite-record-grid'},Object.entries(d.records).filter(([m])=>Object.hasOwn(metricNames,m)).map(([m,r])=>
                 h('div',{key:m,'data-performance-metric':m},h('dt',null,recordMetric(m,s.unit)),
                     h('dd',null,h('strong',null,recordValue(m,r.value,s.unit)),h('small',null,' · '+date(r.completedAt)),recordSource(m,r))))),
-            h('details',null,h('summary',null,'Rep-specific and load-specific records'),
+            h('details',null,h(UiSummary,{variant:'disclosure'},'Rep-specific and load-specific records'),
                 h('dl',null,Object.entries(d.records).filter(([m])=>!Object.hasOwn(metricNames,m)).map(([m,r])=>
                     h('div',{key:m},h('dt',null,recordMetric(m,s.unit)),h('dd',null,recordValue(m,r.value,s.unit),recordSource(m,r)))))))),
         s&&section('Performance export',h(ScopedPerformanceExport,{key:d.workspaceRevision+':'+s.id,dashboard:d,busy:busy||!!review})),
@@ -2651,7 +2651,7 @@ function ProfileObservationChart({rows,title,unit,chartId}){
             observations.map(r=>h('option',{key:r.measurementId,value:r.measurementId},new Date(r.observedAt).toLocaleString()+' · '+format(r.value))))),
         h('p',{role:'status','data-profile-chart-selected':chosen.measurementId,'data-profile-selected-at':chosen.observedAt,'data-profile-selected-value':chosen.value},new Date(chosen.observedAt).toLocaleString()+' · '+format(chosen.value)),
         h('p',{className:'wpb-rewrite-support'},date(first)+(first===last?'':' – '+date(last))+' · '+format(low)+(low===high?'':' – '+format(high))+' · '+observations.length+' observations. Missing dates are not interpolated. Journal totals and summaries are unchanged by the chart window.'),
-        h('details',null,h('summary',null,'View exact observation values'),
+        h('details',null,h(UiSummary,{variant:'disclosure'},'View exact observation values'),
             h('table',null,h('thead',null,h('tr',null,h('th',{scope:'col'},'Date'),h('th',{scope:'col'},'Value'))),
                 h('tbody',null,observations.map(r=>h('tr',{key:r.measurementId},h('td',null,new Date(r.observedAt).toLocaleString()),h('td',null,format(r.value))))))));
 }
@@ -2681,7 +2681,7 @@ function BodyJournalExport({dashboard:d,busy}){
         const snapshot={format:'pursuit-iron-body-journal-v1',series:{kind:selected.kind,site:selected.site,displayUnit:selected.unit},observations};
         setPrepared({revision:d.workspaceRevision,scope,unit:selected.unit,bytes:JSON.stringify(snapshot,null,2)});
     };
-    return h('details',{'data-body-journal-export':true},h('summary',null,'Export body observations'),
+    return h('details',{'data-body-journal-export':true},h(UiSummary,{variant:'disclosure'},'Export body observations'),
         h('p',null,'Choose one observation series to save locally as JSON. All saved dated observations in that series are included, regardless of the chart window.'),
         h('p',{className:'wpb-rewrite-support'},'This unencrypted file contains personal measurement values and dates. It excludes your name, age, other measurements, workouts, notes and profile settings. It is not a restorable backup.'),
         h('label',null,'Observation series',h(UiField,{as:'select',value:scope,disabled:busy,'data-body-export-scope':true,onChange:e=>{setScope(e.target.value);setPrepared(null);setError('');}},
@@ -3420,7 +3420,7 @@ function MigrationInventoryPanel({session,screen,busy,run}){
             current.archivedDraftIds.length>0&&h('div',null,h('h4',null,'Explicitly preserved drafts'),
                 h('p',null,'These drafts remain in the original archive and are not executable training plans.'),
                 h('ul',null,current.archivedDraftIds.map(id=>h('li',{key:id,'data-migration-draft-id':id},id)))),
-            h('details',null,h('summary',null,'Source fingerprint and coverage'),
+            h('details',null,h(UiSummary,{variant:'disclosure'},'Source fingerprint and coverage'),
                 h('p',{style:{overflowWrap:'anywhere'}},current.sourceFingerprint),h(BackupSummary,{summary:current.history})),
             action('Close migration inventory',()=>setReview(null),busy,'text')),
         review&&!current&&h('p',{role:'status'},'Workspace changed. Review the original migration inventory again.')));
@@ -3521,7 +3521,7 @@ function WorkspaceBackupPanel({session,screen,busy,run,onRestored}){
                 review.proposal.freshDeviceAdoption&&h('p',{'data-fresh-device-adoption':true},'This empty device will adopt the backup’s training data while retaining its own storage authority. The original device is unchanged.'),
                 h('p',null,'Current data and undo history will be replaced. Save an encrypted safety copy before approving.'),
                 review.proposal.replacementCoverage&&h('details',{open:true,'data-restore-impact':true},
-                    h('summary',null,'Records affected by replacement'),
+                    h(UiSummary,{variant:'disclosure'},'Records affected by replacement'),
                     h('p',{className:'wpb-rewrite-support'},'Identical counts alone do not mean identical data. These comparisons count exact records, including changed versions. They are not a merge or a complete inventory of every setting.'),
                     ...review.proposal.replacementCoverage.map(row=>h('div',{key:row.key,'data-restore-impact-row':row.key},
                         h('h4',null,({plans:'Saved plans',finishedWorkouts:'Completed workouts',coachingReceipts:'Progression receipts',history:'Other stored history',trainingNotes:'Training note records',exerciseFeedbackEvents:'Exercise feedback records',freestyleRoutineEvents:'Saved routine changes',profileEvents:'Profile records',injuryEvents:'Injury records'})[row.key]??label(row.key)),
@@ -3585,7 +3585,7 @@ function ExerciseAlternativesPanel({dashboard:d,busy,onGym,onBack,onReview,revie
                 h('p',null,'Load transfer requires separate review.'),
                 d.replacementScope&&c.history.status!=='discomfort_review'&&action('Review replacement for unissued block',()=>onReview(c.exerciseId),busy||!!review))),
             !matches.length&&h('p',null,'No matching compatible exercise. Existing prescription stays unchanged.'),
-            h('details',null,h('summary',null,'Why other exercises were excluded'),
+            h('details',null,h(UiSummary,{variant:'disclosure'},'Why other exercises were excluded'),
                 d.rejected.map(r=>h('p',{key:r.exerciseId},name(r.exerciseId)+' · '+label(r.reason)))),
             h('p',null,d.replacementScope?'Replacement requires an audited review of the eligible unissued weeks and explicit approval.':'This plan requires additional construction mapping before a swap can be applied. No automatic replacement.'),
             review&&h('div',{'data-swap-review':true},
@@ -3844,7 +3844,7 @@ function HistoryCalendarNavigation({history,draft,busy,onRange}){
     const moveDay=direction=>{const d=stepDay(direction);if(d){setDay(d);setMonth(d.slice(0,7));onRange(d,d);}};
     const moveMonth=direction=>{const m=stepMonth(direction);if(m){const start=m+'-01',end=m==='9999-12'?'9999-12-31':addCalendarDays(addCalendarDays(start,32).slice(0,7)+'-01',-1);setMonth(m);setDay(start);onRange(start,end);}};
     return h('details',{'data-history-calendar-navigation':true},
-        h('summary',null,'Calendar navigation'),
+        h(UiSummary,{variant:'disclosure'},'Calendar navigation'),
         h('p',{className:'wpb-rewrite-support'},'Jump to a day or a month in '+(history.timeZone??'UTC')+'. Results include all verified matching workouts, not just the current page. Original archive records remain separate.'),
         h('label',null,'Calendar day',h(UiField,{type:'date',min:'1900-01-01',max:'9999-12-31',value:day,disabled:busy,onChange:e=>setDay(e.target.value),'data-history-calendar-day':true})),
         action('Show calendar day',()=>onRange(day,day),busy||dayNumber(day)===null,'tonal'),
@@ -3873,7 +3873,7 @@ function WorkoutHistoryExport({workout,revision,busy}){
             planId:workout.planId,dayId:workout.dayId,finishedAt:workout.finishedAt,rows},null,2),count:rows.length});
     };
     return h('details',{'data-history-export':workout.workoutId},
-        h('summary',null,'Export this workout'),
+        h(UiSummary,{variant:'disclosure'},'Export this workout'),
         h('p',{className:'wpb-rewrite-support'},'Local unencrypted JSON with this workout’s date, exercise and equipment identifiers, issued targets and actual recorded rows. Does not include notes, profile, original archive, or other workouts. Share only if you intend to disclose these training details. Not a restorable backup.'),
         action('Prepare workout export',prepare,busy,'tonal'),
         current&&h('div',{'data-history-export-ready':true},
@@ -3886,7 +3886,7 @@ function ReceiptRepairPanel({workoutId,result,busy,locked,onReview,onAccept,onCa
     const pending=selected?.status==='receipt_repair_review';
     const groups={coachingReceipts:'Progression records',extensionReceipts:'Training technique records',warmupReceipts:'Warm-up records'};
     return h('details',{'data-history-receipt-repair':workoutId},
-        h('summary',null,'Check derived training records'),
+        h(UiSummary,{variant:'disclosure'},'Check derived training records'),
         h('p',{className:'wpb-rewrite-support'},'Check this saved workout for missing derived progression, technique or warm-up records. Only exact replay from recorded events is supported. Conflicting records and original archive entries cannot be repaired here.'),
         !pending&&action('Check workout records',onReview,busy||locked,'tonal',{'data-receipt-repair-action':'check'}),
         selected?.status==='receipt_repair_not_needed'&&h('p',{role:'status','data-receipt-repair-not-needed':true},'No repair needed.'),
@@ -3976,7 +3976,7 @@ function HistoryPanel({history,busy,onPage,onReview,review,onAccept,onCancel,onN
                 h('h3',null,(w.freestyle?'Freestyle':label(w.dayId))+' · '+date(w.finishedAt)),
                 h('p',{className:'wpb-rewrite-support'},(w.freestyle?'Unscheduled workout':history.historyPlans.find(p=>p.id===w.planId)?.name??w.planId)+' · '+w.rows.filter(r=>r.kind==='working'&&r.status==='performed').length+' performed working rows'),
                 w.freestyleProgression&&h('details',{'data-history-freestyle-progression':true},
-                    h('summary',null,'Approved routine progression'),
+                    h(UiSummary,{variant:'disclosure'},'Approved routine progression'),
                     h('p',null,'These were the reviewed targets for this workout. The saved routine was not changed.'),
                     w.freestyleProgression.decisions.map(d=>h('div',{key:d.slotId,'data-history-progression-slot':d.slotId},
                         h('strong',null,exerciseName(d.exerciseId)),
@@ -4039,7 +4039,7 @@ function HistoryPanel({history,busy,onPage,onReview,review,onAccept,onCancel,onN
         section('Original training archive',h('div',null,
             h('p',null,history.archive.total+' of '+(history.archive.allTotal??history.archive.total)+' original records. These are preserved as reference-only, not verified replacement-engine workouts or new PR evidence.'),
             history.archive.coverage&&h('details',{'data-archive-source-coverage':true},
-                h('summary',null,'Original archive source coverage'),
+                h(UiSummary,{variant:'disclosure'},'Original archive source coverage'),
                 h('p',{className:'wpb-rewrite-support'},'Counts describe the entire original archive, not verified performance or only the filtered page. Missing or unusable references are included in the unknown-source coverage where applicable.'),
                 h('dl',{className:'wpb-rewrite-review-metrics'},[
                     ['savedSource','Records linked to a saved source'],
@@ -4356,7 +4356,7 @@ function FuturePhaseStrategyEditor({plan,busy,onReview}){
     const choose=v=>{const c=options.find(o=>o.goal===v);setGoal(v);setWeeks(Object.fromEntries((c?.phases??[]).map(p=>
         [p.phase,saved[p.phase]>=p.minWeeks&&saved[p.phase]<=p.maxWeeks?saved[p.phase]:p.minWeeks])));};
     const eligible=plan.constructionRecipe?.kind==='automatic';
-    return h('details',{'data-phase-strategy-editor':true},h('summary',null,'Future phase strategy'),
+    return h('details',{'data-phase-strategy-editor':true},h(UiSummary,{variant:'disclosure'},'Future phase strategy'),
         h('p',null,'Set the training goal and minimum productive block lengths. Current workouts are unchanged. Coach still requires completed comparable training, phase permission and readiness before proposing a new block.'),
         plan.customCatalogSnapshots&&h('p',null,'Personal programs can review a powerbuilding rotation, including eligible reviewed pairs. Use at least two peak weeks for comparable completed evidence.'),
         !eligible?h('p',null,'A verified automatic construction recipe is required.'):
@@ -4387,11 +4387,11 @@ function FutureTopologyConsent({review,busy,onApply}){
             h('p',null,'New lift slots require verified equipment and starting loads. Your recorded workouts and prior prescriptions stay unchanged.')),
         h('p',{'data-topology-working-sets':true},c.workingSets.before+' → '+c.workingSets.after+' audited working sets'),
         c.history&&h('p',{'data-topology-rolling-history':true},c.history.archivedWeeks+' archived weeks retained · '+c.history.activeWeeks+' active weeks · '+c.history.totalWeeks+' total weeks. Completed training stays unchanged.'),
-        c.capacity?.length>0&&h('details',{open:true,'data-topology-capacity-review':true},h('summary',null,'Reviewed workout capacity'),
+        c.capacity?.length>0&&h('details',{open:true,'data-topology-capacity-review':true},h(UiSummary,{variant:'disclosure'},'Reviewed workout capacity'),
             c.capacity.map(d=>h('p',{key:d.dayId,'data-topology-capacity':d.dayId,'data-seconds':d.seconds,'data-maximum-seconds':d.maximumSeconds,
                 'data-visits':d.visits,'data-max-visits':d.maxVisits,'data-barbell-visits':d.barbellVisits,'data-max-barbell-visits':d.maxBarbellVisits},
                 label(d.intent??d.dayId)+' · Estimated '+Math.ceil(d.seconds/60)+' of '+Math.floor(d.maximumSeconds/60)+' minutes · '+d.visits+' of '+d.maxVisits+' exercises · '+d.barbellVisits+' of '+d.maxBarbellVisits+' barbell exercises'))),
-        c.directDose?.length>0&&h('details',{open:true,'data-topology-direct-dose-review':true},h('summary',null,'Direct muscle volume before and after'),
+        c.directDose?.length>0&&h('details',{open:true,'data-topology-direct-dose-review':true},h(UiSummary,{variant:'disclosure'},'Direct muscle volume before and after'),
             h('p',null,'A split or priority change can redistribute sets even when total volume stays high. Check each muscle before approving.'),
             c.directDose.map(d=>h('p',{key:d.id,'data-topology-direct-dose':d.id,'data-before':d.before,'data-after':d.after,'data-min':d.min,'data-max':d.max},
                 label(d.id.slice(7).replaceAll('_',' '))+' · '+d.before/1000+' → '+d.after/1000+' direct sets · Reviewed range: '+d.min/1000+'–'+d.max/1000+' sets'))),
@@ -4409,12 +4409,12 @@ function FutureIntentConsent({review,busy,onApply}){
         h('p',{'data-future-dose-total':true},consent.previousWorkingSets+' → '+consent.workingSets+' weekly working sets'),
         h('details',{'data-future-direct-dose-review':true},h('summary',null,'Direct muscle volume'),
             h('ul',null,consent.directDose.map(t=>h('li',{key:t.id,'data-future-direct-dose':t.id,'data-previous-milli-sets':t.previous??'','data-proposed-milli-sets':t.actual},label(t.id.slice(7).replaceAll('_',' '))+': '+(t.previous===null?'Not recorded':t.previous/1000)+' → '+t.actual/1000+' direct sets')))),
-        h('details',{open:true,'data-future-session-review':true},h('summary',null,'Reviewed workouts and time limits'),
+        h('details',{open:true,'data-future-session-review':true},h(UiSummary,{variant:'disclosure'},'Reviewed workouts and time limits'),
             consent.sessions.map(s=>{const audit=consent.auditedDays.find(a=>a.dayId===s.dayId),limit=consent.limits.find(a=>a.dayId===s.dayId);return h('details',{key:s.dayId,'data-future-reviewed-day':s.dayId,'data-audited-seconds':audit.seconds,'data-maximum-seconds':limit.maximumSeconds,'data-visits':audit.visits,'data-max-visits':limit.maxVisits},
                 h('summary',null,label(s.intent??s.dayId)+' · '+s.exercises.reduce((n,e)=>n+e.sets,0)+' working sets'),
                 h('p',null,'Estimated '+Math.ceil(audit.seconds/60)+' of '+Math.floor(limit.maximumSeconds/60)+' minutes · '+audit.visits+' of '+limit.maxVisits+' exercises · '+audit.barbellVisits+' of '+limit.maxBarbellVisits+' barbell exercises'),
                 h('ol',null,s.exercises.map(e=>h('li',{key:e.slotId,'data-future-reviewed-exercise':e.slotId,'data-exercise-id':e.exerciseId,'data-working-sets':e.sets,'data-rest-seconds':e.prescription.restSeconds,'data-rir':e.prescription.rir??''},exerciseName(e.exerciseId)+' · '+e.sets+' sets'+(Array.isArray(e.prescription.reps)?' × '+e.prescription.reps[0]+'–'+e.prescription.reps[1]+' reps':'')+(e.prescription.rir!==undefined?' · '+e.prescription.rir+' RIR':'')+' · '+e.prescription.restSeconds+' s rest'))));})),
-        consent.pairedGroups?.length>0&&h('details',{open:true,'data-future-pair-review':true},h('summary',null,'Retained exercise pairs'),
+        consent.pairedGroups?.length>0&&h('details',{open:true,'data-future-pair-review':true},h(UiSummary,{variant:'disclosure'},'Retained exercise pairs'),
             h('p',null,'The exact exercise order, sets and rest periods remain unchanged. Based on '+consent.pairedEvidenceWeekIds.length+' completed evidence weeks.'),
             consent.pairedGroups.map(g=>h('div',{key:g.dayId+':'+g.id,'data-future-pair':g.id,'data-pair-kind':g.kind,
                 'data-pair-rounds':g.schedule?.rounds??0,'data-pair-transition':g.schedule?.transitionSeconds??0,'data-pair-wait':g.schedule?.waitSeconds??0},
@@ -4493,7 +4493,7 @@ function VolumeExperimentPanel({report,busy,onRead,onReview,onChange,onCancelCan
                     action('Review retaining current dose',()=>submit('retain_current_dose'),busy||!tolerated||!noDiscomfort,'primary')):
                 inconclusive?action('Review closure without conclusion',()=>submit('close_without_conclusion'),busy,'tonal'):
                     h('p',null,'Continue collecting comparable training evidence. No dose decision is available yet.')),
-        start&&h('details',null,h('summary',null,'Review a one-set experiment'),
+        start&&h('details',null,h(UiSummary,{variant:'disclosure'},'Review a one-set experiment'),
             h('p',null,'Requires four stable comparable completed weeks, stalled performance, an eligible isolation exercise and room inside the original time and volume limits.'),
             h('label',null,'Muscle',h(UiField,{as:'select',value:muscle,disabled:busy,onChange:revise(setMuscle)},
                 [...BUILDER_MUSCLES,'lats','upper_back'].map(m=>h('option',{key:m,value:m},label(m))))),
@@ -4538,7 +4538,7 @@ function ScheduleCorrectionHistory({plan}){
     const rows=entries.filter(e=>e.status==='skipped'||e.recoveredSkips?.length);
     const [filter,setFilter]=useState('all');
     const shown=rows.filter(e=>filter==='all'||filter==='skipped'&&e.status==='skipped'||filter==='restored'&&e.recoveredSkips?.length);
-    return h('details',{'data-schedule-correction-history':true},h('summary',null,'Skipped and restored workout history'),
+    return h('details',{'data-schedule-correction-history':true},h(UiSummary,{variant:'disclosure'},'Skipped and restored workout history'),
         h('p',{className:'wpb-rewrite-support'},'Saved schedule history for the current plan. A skipped session is not a logged workout. Restored skip records remain attached to the original session identity.'),
         h('label',null,'Show',h(UiField,{as:'select',value:filter,'data-schedule-correction-filter':true,onChange:e=>setFilter(e.target.value)},
             [['all','All schedule corrections'],['skipped','Currently skipped'],['restored','Previously restored']].map(([id,name])=>h('option',{key:id,value:id},name)))),
@@ -4564,7 +4564,7 @@ function IndividualScheduleEditor({view,busy,onReview}){
     const describe=e=>'Week '+e.absoluteWeek+' · '+sessionName(plan.weeks.find(w=>w.id===e.weekId)?.sessions.find(s=>s.dayId===e.dayId)??{dayId:e.dayId})+(e.date?' · '+e.date:'');
     const canSkip=!!target&&(strict?target.date<=calendar.today:target.id===calendar.next?.id);
     const validDate=value=>dayNumber(value)!==null&&value>=calendar.today;
-    return h('details',{'data-individual-schedule-editor':true},h('summary',null,'Manage individual workouts'),
+    return h('details',{'data-individual-schedule-editor':true},h(UiSummary,{variant:'disclosure'},'Manage individual workouts'),
         h('p',null,'Review a single workout change. Moving one date does not shift the remaining schedule; invalid order or recovery spacing will be refused. Skipping does not log performed sets.'),
         eligible.length>0&&h('div',null,
             h('label',null,'Workout to change',h(UiField,{as:'select',value:id,disabled:busy,'data-individual-session':true,onChange:e=>{
@@ -4614,7 +4614,7 @@ function NativeWaveAppendReview({review}){
             h('p',{'data-native-wave-reviewed-basis':f.slotId},planExerciseName(plan,f.identity.exerciseId)+' · '+f.previous+' → '+f.proposed+' '+f.unit+' · '+label(f.reason)),
             h('p',{'data-native-wave-equipment':f.identity.equipmentInstanceId},f.gymLabel+' · '+f.equipmentLabel+' · '+f.identity.attachmentId),
             h('p',null,'Requested increment: '+f.requestedIncrement+' '+f.unit),
-            h('details',null,h('summary',null,'Completed evidence'),
+            h('details',null,h(UiSummary,{variant:'disclosure'},'Completed evidence'),
                 h('ul',null,f.samples.map(x=>h('li',{key:x.workoutId,'data-native-wave-source':x.workoutId},
                     'Block week '+x.week+' · '+x.load+' '+f.unit+' × '+x.reps+' · '+x.rir+' RIR'+(x.estimated1RM===null?' · Not used for estimated max':' · Estimated max '+x.estimated1RM.toFixed(1)+' '+f.unit))))),
             h('ul',{'data-native-wave-load-forecast':true},f.weeks.map(w=>h('li',{key:w.weekId,'data-native-wave-forecast-week':w.week},
@@ -4622,7 +4622,7 @@ function NativeWaveAppendReview({review}){
                     t.load+' '+f.unit+' × '+t.reps+' · '+t.rir+' RIR'+(t.amrap?' · Optional extra reps with reserve':''))))))))),
         weeks.map(w=>h('div',{key:w.id,'data-native-wave-week':w.absoluteWeek},h('p',null,'Week '+w.absoluteWeek+' · '+w.audit.workingSets+' working sets'),
             h(ReviewedWeekRoster,{week:w,plan}),
-            h('details',null,h('summary',null,'Saved day limits'),
+            h('details',null,h(UiSummary,{variant:'disclosure'},'Saved day limits'),
                 h('ul',null,(review.nativeWaveForecast?.weekDays[weeks.indexOf(w)]??[]).map(day=>h('li',{key:day.id,'data-native-wave-day-limit':day.id},
                     label(day.id)+' · '+Math.floor(day.maximumSeconds/60)+' min maximum · '+day.maxBarbellVisits+' barbell visits maximum')))))),
         h('p',null,'This reviewed append is not Auto Coach phase rotation. Later regeneration requires its own compatible construction review.'));
@@ -4770,7 +4770,7 @@ function PeakEventForecast({view,busy,onForecast}){
     const pending=plan.calendar.entries.slice(0,last+1).filter(e=>e.status==='planned');
     const [dates,setDates]=useState({}),[review,setReview]=useState(null);
     const forecast=pending.filter(e=>dates[e.id]).map(e=>({sessionId:e.id,date:dates[e.id]}));
-    return h('details',{'data-peak-forecast':true},h('summary',null,'Review possible training dates'),
+    return h('details',{'data-peak-forecast':true},h(UiSummary,{variant:'disclosure'},'Review possible training dates'),
         h('p',null,'Hypothetical dates only. Leave any uncertain workout blank. No actual dates or prescriptions will change.'),
         pending.map(e=>h('label',{key:e.id},h(ScheduleEntryName,{plan,entry:e}),h(UiField,{type:'date',min:calendar.today,value:dates[e.id]??'',disabled:busy,
             'data-peak-forecast-session':e.id,onChange:ev=>{setReview(null);setDates(old=>({...old,[e.id]:ev.target.value}));}}))),
@@ -4781,7 +4781,7 @@ function PeakEventForecast({view,busy,onForecast}){
 function PeakStrengthTestPanel({view,busy,onTest}){
     const {plan,calendar}=view,event=plan.peakEvent;
     const [exerciseId,setExerciseId]=useState(''),[result,setResult]=useState(null);
-    return h('details',{'data-peak-strength-test':true},h('summary',null,'Optional submaximal strength test review'),
+    return h('details',{'data-peak-strength-test':true},h(UiSummary,{variant:'disclosure'},'Optional submaximal strength test review'),
         h('p',null,'Only an aligned, completed peak and taper on the event date qualify. The review requires exact replayed working sets, matching equipment, registered stock and sufficient rest. This never starts or logs a workout.'),
         h('label',null,'Event lift',h(UiField,{as:'select',value:exerciseId,disabled:busy,'data-peak-test-lift':true,onChange:e=>{setExerciseId(e.target.value);setResult(null);}},
             h('option',{value:''},'Choose lift'),event.exerciseIds.map(id=>h('option',{key:id,value:id},planExerciseName(plan,id))))),
@@ -4844,7 +4844,7 @@ function WaveRestorationConsent({preview,plan,busy,onStart}){
                 r.crossPlan&&h('p',{className:'wpb-rewrite-support','data-restoration-source-plan':r.crossPlan.sourcePlanId,'data-restoration-destination-plan':r.crossPlan.destinationPlanId},
                     'From '+names?.sourcePlan+' → '+names?.destinationPlan+' · verified prior cycle'),
                 h('p',{className:'wpb-wave-restoration-target','data-wave-restoration-summary':true},describe(r.targets,r.unit)),
-                h('details',null,h('summary',null,'Source workouts and exact sets'),
+                h('details',null,h(UiSummary,{variant:'disclosure'},'Source workouts and exact sets'),
                     ...[['Productive workout',r.productive],[isPostPeak(r)?'Peak taper workout':'Recovery workout',r.recovery]].map(([title,e])=>h('details',{key:e.receiptId},
                         h('summary',{'data-wave-restoration-source':e.receiptId},title+' · '+new Date(e.completedAt).toLocaleDateString()),
                         h('ol',null,e.sets.map(t=>h('li',{key:t.position},t.load+' '+r.unit+' × '+t.reps+' · '+t.rir+' RIR'))))),
@@ -4890,7 +4890,7 @@ function ReadinessStartConsent({preview,plan,busy,onStart}){
         h('p',{'data-readiness-workout-count':review.reviewedWorkoutIds.length},review.reviewedWorkoutIds.length+' verified recent workouts reviewed.'),
         (review.muscleWorkload??[]).map(m=>h('p',{key:m.id,'data-readiness-muscle':m.id},
             label(m.muscle)+' · '+m.kind+' sets: '+m.recentMilliSets/1000+' recent + '+m.plannedMilliSets/1000+' planned = '+m.combinedMilliSets/1000+' combined; review threshold '+m.maximumMilliSets/1000+'.')),
-        h('details',null,h('summary',null,'Workload estimates and review thresholds'),
+        h('details',null,h(UiSummary,{variant:'disclosure'},'Workload estimates and review thresholds'),
             review.stress.map(m=>h('p',{key:m.dimension},label(m.dimension)+' · '+m.hours+' hours: '+m.recentPoints+' recent + '+m.plannedPoints+' planned = '+m.combinedPoints+' points; threshold '+m.maximumPoints+'.'))),
         review.signals.length?h('ul',null,review.signals.map((s,i)=>h('li',{key:i,'data-readiness-signal':s.kind},signalText(s)))):h('p',null,'No specific readiness signal in the reviewed evidence.'),
         required&&h('label',null,h(UiField,{type:'checkbox',checked:accepted,disabled:busy,'data-readiness-start-acknowledgement':true,onChange:e=>setAccepted(e.target.checked)}),'I reviewed the recent training evidence and choose to perform the prescribed workout.'),
@@ -5291,7 +5291,7 @@ function BuilderForm({busy,onReview,failedReview,choices:q,setChoices:setQ,lift,
                 garageGymStarterAudit(EXERCISES)?.setupDisclosure??'Confirm your actual load-rated pull-up bar and equipment before training.'),
             q.equipment.length===1&&q.equipment[0]==='dumbbell'&&h('p',{className:'wpb-rewrite-support','data-builder-dumbbell-stock':true},'Dumbbell-only plan. No bench or rack is assumed. Review actual available weights before issuing a workout; a single fixed weight may not suit every movement.'),
             unassigned.length>0&&h('p',{role:'status','data-builder-unassigned-lifts':true},'Required lift assignments need review before construction.'),
-            q.anchors.length>0&&h('details',null,h('summary',null,'Required lift placements'),h('ul',null,q.anchors.map(a=>h('li',{key:a.dayId+':'+a.exerciseId},a.dayId+' · '+label(a.exerciseId)+' · '+a.sets+' sets'+(a.percentage?' · '+(builderPercentageOption(a.percentage)?.label??label(a.percentage.scheme)):'')+(a.percentageStages?' · Saved stages '+a.percentageStages.join(' → '):'')+(days.some(d=>d.id===a.dayId)?' · '+label(days.find(d=>d.id===a.dayId).intent):' · Needs new day'))))),
+            q.anchors.length>0&&h('details',null,h(UiSummary,{variant:'disclosure'},'Required lift placements'),h('ul',null,q.anchors.map(a=>h('li',{key:a.dayId+':'+a.exerciseId},a.dayId+' · '+label(a.exerciseId)+' · '+a.sets+' sets'+(a.percentage?' · '+(builderPercentageOption(a.percentage)?.label??label(a.percentage.scheme)):'')+(a.percentageStages?' · Saved stages '+a.percentageStages.join(' → '):'')+(days.some(d=>d.id===a.dayId)?' · '+label(days.find(d=>d.id===a.dayId).intent):' · Needs new day'))))),
             h('h4',null,'Training blocks'),h('ul',null,q.phases.map((p,i)=>h('li',{key:i},phaseTitle(p.phase)+' · '+(p.weeks===''?'Weeks not set':p.weeks+' weeks')))),
             h('p',null,'Focused muscles: '+(Object.entries(q.musclePriorities).filter(([,priority])=>['high','specialization','primary'].includes(priority)).map(([id])=>label(id)).join(', ')||'No explicit focus')),
             h('p',null,'Excluded exercises: '+q.excludedExerciseIds.length+' · '+(q.automaticPairing==='none'?'No automatic pairing':label(q.automaticPairing))),
@@ -5301,7 +5301,7 @@ function BuilderForm({busy,onReview,failedReview,choices:q,setChoices:setQ,lift,
             h('h3',null,'Plan not ready'),
             h('p',{role:'status'},refusal.message),
             h('p',null,'Nothing was saved. Your draft is retained; edit the choices and review again.'),
-            h('details',null,h('summary',null,'Review reason'),
+            h('details',null,h(UiSummary,{variant:'disclosure'},'Review reason'),
                 h('p',null,refusal.reason),refusal.detail&&h('p',null,refusal.detail))),
         step===4&&failure&&h(UiCard,{className:'wpb-rewrite-card','data-builder-feasibility':true},
             h('h3',null,'Training constraints need review'),
@@ -5315,7 +5315,7 @@ function BuilderForm({busy,onReview,failedReview,choices:q,setChoices:setQ,lift,
                     Object.entries(t.blockedBy??{}).length>0&&h('small',null,' Limits: '+Object.entries(t.blockedBy).map(([k,n])=>label(k)+' ('+n+')').join(', ')))))),
             failure.constrainedCoverage&&h('div',{'data-constrained-capacity-failure':true},
                 h('p',null,'Even the reduced-reference alternative could not maintain the selected coverage within the available capacity. Required lifts have not been removed.'),
-                failure.competingCoverage?.length>0&&h('details',null,h('summary',null,'Competing muscle coverage in the alternate allocation'),
+                failure.competingCoverage?.length>0&&h('details',null,h(UiSummary,{variant:'disclosure'},'Competing muscle coverage in the alternate allocation'),
                     h('ul',null,failure.competingCoverage.map(t=>h('li',{key:t.id},
                         label(t.id.replaceAll('.',' '))+': '+t.achieved+' / '+t.required+' coverage sets'))))),
             failure.days.length>0&&h('ul',null,failure.days.map(d=>h('li',{key:d.id},label(d.id)+' · '+d.achieved+' of '+d.required+' required visits'))),
@@ -5352,7 +5352,7 @@ function QueuedRoundConsent({review,busy,onApply}){
     return h('div',{'data-queued-round-consent':true},
         h('h3',null,'Accept the saved next round'),
         h('p',null,label(m.goal)+' · '+label(m.split)+' · '+m.days+' days per week · '+label(m.volumeApproach)),
-        h('details',null,h('summary',null,'Exact preference changes'),
+        h('details',null,h(UiSummary,{variant:'disclosure'},'Exact preference changes'),
             h('ul',null,Object.entries(m).filter(([k])=>k!=='schemaVersion').map(([k,v])=>h('li',{key:k},
                 label(k)+': '+JSON.stringify(t.preferenceReview.before[k]??null)+' → '+JSON.stringify(v))))),
         h('p',null,'Compare the next round with your last productive week. Reductions in direct work and fractional credits are shown separately, including planned phase changes.'),
@@ -6614,7 +6614,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             week?.status==='planned'?h('div',null,
                 v.plan.customCatalogSnapshots&&(v.plan.continuous||v.plan.archivedBlocks?.length||v.plan.futureBlockIntent||!v.plan.constructionRecipe)?
                     h('p',{'data-personal-order-protected':true},'Personal exercise order changes require an exact finite saved construction.'):
-                h('details',{'data-program-exercise-order':true},h('summary',null,'Edit exercise order'),
+                h('details',{'data-program-exercise-order':true},h(UiSummary,{variant:'disclosure'},'Edit exercise order'),
                     h('p',null,'Move adjacent ordinary isolation exercises in this unissued week. Paired and specialized sessions stay protected. Sets and prescriptions do not change.'),
                     week.sessions.map(s=>h('div',{key:s.dayId},h('h3',null,sessionName(s)),s.exercises.map((x,i)=>{
                         const eligible=e=>v.plan.customCatalogSnapshots?personalExerciseOrderEditable(week,s,e,planCustomCatalog(v.plan,EXERCISES)):
@@ -6640,7 +6640,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                     h(ReconstructionScopeActions,{key:v.plan.id+':'+v.plan.revision,plan:v.plan,busy:busy||!!active||!!visibleSettings,onReview:reviewReconstruction}),
                     h('p',{className:'wpb-rewrite-support'},'Both actions show actual proposed weeks and dose changes before you approve. No changes are saved by requesting a review.'),
                     !v.plan.weeks.some(w=>w.status==='planned')&&h('p',{className:'wpb-rewrite-support'},'No unissued weeks to update.'),
-                    h('details',null,h('summary',null,'Start a separate copy'),
+                    h('details',null,h(UiSummary,{variant:'disclosure'},'Start a separate copy'),
                         h('p',null,'Restart and Duplicate create a separate plan with flexible scheduling. Your source plan is retained.'),
                         h('div',{className:'wpb-rewrite-management-actions'},['restart','duplicate'].map(op=>
                             action(label(op),()=>reviewReconstruction(op),busy||!!active||!!visibleSettings,'tonal',{key:op}))))):
@@ -6738,7 +6738,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 return h('div',{'data-native-phase-review':decision.nextPhase},
                     h('h3',null,'Exact phase programming'),
                     Object.entries(plan.preferences.musclePriorities??{}).some(([,p])=>['high','specialization','primary'].includes(p))&&
-                        h('details',{'data-phase-retained-priorities':true},h('summary',null,'Retained muscle priorities'),
+                        h('details',{'data-phase-retained-priorities':true},h(UiSummary,{variant:'disclosure'},'Retained muscle priorities'),
                             h('p',null,'Your selected muscle priorities stay in place. The new phase has its own reviewed volume ranges and effort targets; a peak is not a new productive baseline.'),
                             h('ul',null,Object.entries(plan.preferences.musclePriorities).filter(([,p])=>['high','specialization','primary'].includes(p)).map(([m,p])=>
                                 h('li',{key:m,'data-phase-retained-priority':m,'data-priority':p},label(m)+' · '+label(p))))),
@@ -6778,7 +6778,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                     h('h3',null,restoring?'Restore productive training':'Review a recovery week'),
                     h('p',null,restoring?'Return to the productive baseline, not the reduced recovery workload.':'Temporarily reduce training stress. Your productive baseline is retained.'),
                     assessment?.status==='coach_assessment_ready'&&Array.isArray(assessment.evidence)&&
-                        h('details',{open:true,'data-recovery-observed-evidence':assessment.reason},h('summary',null,'Why Coach recommends this'),
+                        h('details',{open:true,'data-recovery-observed-evidence':assessment.reason},h(UiSummary,{variant:'disclosure'},'Why Coach recommends this'),
                             h('p',null,assessment.reason==='REPEATED_BROAD_HARD_MISSES'?
                                 'Across two completed productive weeks, at least a quarter of comparable sets fell below the prescribed rep range despite reaching the effort target, across multiple exercises.':
                                 assessment.reason==='COMPLETED_RECOVERY_WITHOUT_HARD_MISSES'?
@@ -6792,7 +6792,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                     h('p',{'data-recovery-working-sets':true},prior.audit.workingSets+' → '+next.audit.workingSets+' working sets'),
                     h('p',{'data-recovery-productive-baseline':productive.id},'Productive baseline: Week '+productive.absoluteWeek+' · '+productive.audit.workingSets+' working sets'),
                     Object.entries(plan.preferences.musclePriorities??{}).some(([,p])=>['high','specialization','primary'].includes(p))&&
-                        h('details',{'data-recovery-retained-priorities':true},h('summary',null,'Retained muscle priorities'),
+                        h('details',{'data-recovery-retained-priorities':true},h(UiSummary,{variant:'disclosure'},'Retained muscle priorities'),
                             h('p',null,'Recovery temporarily changes training dose, not your selected muscle priorities. Review the productive baseline and the proposed dose below.'),
                             h('ul',null,Object.entries(plan.preferences.musclePriorities).filter(([,p])=>['high','specialization','primary'].includes(p)).map(([m,p])=>
                                 h('li',{key:m,'data-recovery-retained-priority':m,'data-priority':p},label(m)+' · '+label(p))))),
@@ -6805,14 +6805,14 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                         return h('li',{key:w.id,'data-recovery-evidence-week':w.id,'data-evidence-archived':archived?'true':'false'},
                             'Week '+w.absoluteWeek+' · '+phaseTitle(w.phase)+' · '+w.sessions.length+' completed workouts'+(archived?' · Archived history':''));
                     })),
-                    h('details',{open:true,'data-recovery-capacity-review':true},h('summary',null,'Reviewed workout capacity'),
+                    h('details',{open:true,'data-recovery-capacity-review':true},h(UiSummary,{variant:'disclosure'},'Reviewed workout capacity'),
                         next.sessions.map(s=>{const a=next.audit.days.find(d=>d.dayId===s.dayId),l=next.constructionLimits?.days?.find(d=>d.dayId===s.dayId);
                             if(!a||!l)return null;
                             return h('div',{key:s.dayId,'data-recovery-capacity':s.dayId,'data-audited-seconds':a.seconds,'data-maximum-seconds':l.maximumSeconds,
                                 'data-visits':a.visits,'data-max-visits':l.maxVisits,'data-barbell-visits':a.barbellVisits,'data-max-barbell-visits':l.maxBarbellVisits},
                                 h('strong',null,label(s.intent??s.dayId)),
                                 h('p',null,'Estimated '+Math.ceil(a.seconds/60)+' of '+Math.floor(l.maximumSeconds/60)+' minutes · '+a.visits+' of '+l.maxVisits+' exercises · '+a.barbellVisits+' of '+l.maxBarbellVisits+' barbell exercises'));})),
-                    h('details',{open:true},h('summary',null,'Reviewed exercise prescriptions'),
+                    h('details',{open:true},h(UiSummary,{variant:'disclosure'},'Reviewed exercise prescriptions'),
                         h('ul',null,next.sessions.flatMap(s=>s.exercises.map(e=>h('li',{key:e.slotId,'data-recovery-exercise':e.slotId,
                             'data-previous-sets':a.get(e.slotId)?.sets,'data-productive-sets':b.get(e.slotId)?.sets,'data-proposed-sets':e.sets,
                             'data-proposed-rir':e.prescription.rir,'data-rest-seconds':e.prescription.restSeconds,
@@ -6856,7 +6856,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                     h('ul',null,decision.evidenceWeekIds.map(id=>{const w=weeks.find(x=>x.id===id),archived=!proposed.weeks.some(x=>x.id===id);
                         return h('li',{key:id,'data-maintenance-evidence-week':true,'data-evidence-week-id':id,'data-evidence-archived':archived?'true':'false'},
                             'Week '+w.absoluteWeek+' · '+w.sessions.length+' completed workouts'+(archived?' · Archived history':''));})),
-                    h('details',null,h('summary',null,'Direct muscle volume by muscle'),
+                    h('details',null,h(UiSummary,{variant:'disclosure'},'Direct muscle volume by muscle'),
                         h('ul',null,[...new Set([...priorDose.keys(),...newDose.map(t=>t.id)])].sort().map(id=>{
                             const previous=priorDose.get(id)??0,proposed=newDose.find(t=>t.id===id)?.actual??0;
                             return h('li',{key:id,'data-maintenance-direct-dose':id,'data-previous-milli-sets':previous,'data-proposed-milli-sets':proposed},
@@ -6880,7 +6880,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                                 h('ol',null,g.optionIds.map(id=>{const e=s.exercises.find(x=>x.slotId===id);return h('li',{key:id,
                                     'data-maintenance-pair-member':id,'data-working-sets':e.sets,'data-rest-seconds':e.prescription.restSeconds},
                                     exerciseName(e.exerciseId)+' · '+e.sets+' sets · '+e.prescription.restSeconds+' s prescribed rest');}))))))),
-                    changed.length>0&&h('details',null,h('summary',null,'Changed effort targets'),h('ul',null,changed.map(e=>h('li',{key:e.slotId},exerciseName(e.exerciseId)+' · '+label(next.sessions.find(s=>s.exercises.some(x=>x.slotId===e.slotId)).dayId)+' · '+before.get(e.slotId).prescription.rir+' → '+e.prescription.rir+' RIR')))));
+                    changed.length>0&&h('details',null,h(UiSummary,{variant:'disclosure'},'Changed effort targets'),h('ul',null,changed.map(e=>h('li',{key:e.slotId},exerciseName(e.exerciseId)+' · '+label(next.sessions.find(s=>s.exercises.some(x=>x.slotId===e.slotId)).dayId)+' · '+before.get(e.slotId).prescription.rir+' → '+e.prescription.rir+' RIR')))));
             })(),
             visibleSettings.proposal.transition?.adaptation?.volumeExperiment&&h('div',{'data-volume-experiment-change-review':true},
                 h('h3',null,visibleSettings.proposal.transition.adaptation.volumeExperiment.disposition==='reverse'?'Remove the experimental set':'Add one experimental set'),
@@ -6895,7 +6895,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 h('p',null,'Original working sets and prescriptions are unchanged. Inspect each workout below.'),
                 h('ul',null,visibleSettings.proposal.transition.generatedPairReview.weeks.map(w=>h('li',{key:w.absoluteWeek},'Week '+w.absoluteWeek+' · '+w.groups+' generated pairs · '+w.workingSets+' working sets · '+w.savedSeconds+' seconds saved')))),
             visibleSettings.proposal.transition?.supersetAdvisory?.weeks.some(w=>w.sessions.length>0)&&h('details',{'data-superset-advisory':true},
-                h('summary',null,'Optional time-saving exercise pairs'),
+                h(UiSummary,{variant:'disclosure'},'Optional time-saving exercise pairs'),
                 h('p',null,'These are suggestions only. Your planned sets, prescribed recovery and audited workout time remain unchanged. Use a pair only if both stations are available and the stated recovery is practical.'),
                 visibleSettings.proposal.transition.supersetAdvisory.weeks.filter(w=>w.sessions.length).map(w=>h('div',{key:w.absoluteWeek},
                     h('h4',null,'Week '+w.absoluteWeek),
@@ -6913,7 +6913,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                         'Week '+w.absoluteWeek+': '+w.before/1000+' → '+w.after/1000+' credited calf sets'+(w.minimum===null?'':' · estimated minimum '+w.minimum/1000))))),
                 visibleSettings.proposal.transition.constrainedSessionReview.feasibilityReview&&h('div',{'data-constrained-coverage-advisory':true},
                     h('p',null,visibleSettings.proposal.transition.constrainedSessionReview.feasibilityReview.weeklyMinutes+' minutes available per week. A time-efficient plan is not necessarily a high-volume plan.'),
-                    h('details',null,h('summary',null,'Time-efficient muscle coverage'),
+                    h('details',null,h(UiSummary,{variant:'disclosure'},'Time-efficient muscle coverage'),
                         h('p',null,'Four credited sets is a rough coaching reference for time-limited productive training, not a required or individually validated minimum. Direct sets and indirect credits remain separate.'),
                         h('ul',null,visibleSettings.proposal.transition.constrainedSessionReview.feasibilityReview.coverageScreen.map(w=>h('li',{key:w.absoluteWeek},
                             'Week '+w.absoluteWeek+': '+(w.belowReference.length?w.belowReference.map(t=>label(t.id.split('.')[1])+' '+(t.actual/1000)).join(', ')+' credited sets below reference':'All screened groups meet the advisory reference')))))),
@@ -6936,7 +6936,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                     visibleSettings.proposal.transition.provisionalDirectFloorQuantization&&h('p',null,
                         'Whole-set reference floors: '+visibleSettings.proposal.transition.provisionalDirectFloorQuantization.targetIds.map(id=>label(id.replaceAll('.',' '))).join(', '))),
             visibleSettings.proposal.operation==='restart_archived'&&visibleSettings.proposal.transition?.representationChanges?.length>0&&
-                h('details',{open:true},h('summary',null,'Archived prescription conversions'),
+                h('details',{open:true},h(UiSummary,{variant:'disclosure'},'Archived prescription conversions'),
                     h('ul',null,visibleSettings.proposal.transition.representationChanges.map((r,i)=>h('li',{key:i},
                         'Week '+r.absoluteWeek+' · '+label(r.slotId)+' · '+label(r.field),
                         h('p',null,'Original: '+JSON.stringify(r.before??r.originalCue??null)),
@@ -7106,7 +7106,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                                 'Registered fixed weight: '+current.inventory.loads[0]+' '+current.inventory.unit+'. No lighter or heavier weight is registered for this equipment. Review whether this load is appropriate for this movement.'),
                             b.review.status==='gym_binding_deferred'&&h('div',{'data-deferred-stock-review':b.slotId},
                                 prior&&h('p',{'data-previous-stock-suggestion':b.slotId},'Last logged: '+prior.inventory.loads.join(', ')+' '+prior.inventory.unit+' · confirm still available'),
-                                h('details',null,h('summary',null,'Other available weights / unit'),
+                                h('details',null,h(UiSummary,{variant:'disclosure'},'Other available weights / unit'),
                                     current.inventory.unit===null&&h('label',null,'Unit override',h(UiField,{as:'select',name:JSON.stringify(['manual-stock-unit',b.slotId]),disabled:busy,defaultValue:prior?.inventory.unit??''},
                                         h('option',{value:''},'Use session unit'),h('option',{value:'lb'},'lb'),h('option',{value:'kg'},'kg'))),
                                     h('label',null,'Other available weights (comma separated)',h(UiField,{name:JSON.stringify(['manual-stock-loads',b.slotId]),disabled:busy,defaultValue:prior?.inventory.loads.join(', ')??'',placeholder:'Optional, include lighter warm-up loads'})))),

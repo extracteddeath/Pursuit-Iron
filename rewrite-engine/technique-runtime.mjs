@@ -9,7 +9,7 @@ const expected={
     lengthened_partials:[{stage:1,reps:[4,6],restBeforeSeconds:0,activeSeconds:25,loadPermille:1000,rangeOfMotion:'lengthened_partial'}]
 };
 export function validTechniqueProtocol(p){
-    const stages=expected[p?.type];
+    const stages=typeof p?.type==='string'&&Object.hasOwn(expected,p.type)?expected[p.type]:null;
     if(!p||!stages||p.policyVersion!=='explicit-extension-v1'||p.appliesTo!=='last_working_set'||
         p.additionalWorkingSets!==0||p.extraDoseCredit!==0||!Array.isArray(p.stages)||
         p.stages.length!==stages.length||p.stopOnTechniqueBreakdown!==true||

@@ -1,7 +1,8 @@
 // Isolated real Chromium IndexedDB acceptance; no invented actuals.
-export async function runBrowserPersonalPrescriptionPilot({composition=null,methodSwitch=false,sequential=null,continuousMethod=false}={}){
+export async function runBrowserPersonalPrescriptionPilot({composition=null,methodSwitch=false,sequential=null,continuousMethod=false,canonicalReset=false}={}){
     if(sequential!==null&&(!['pair-first','method-first'].includes(sequential)||composition!==null||methodSwitch!==true))throw Error('Invalid sequential method pilot options');
     if(continuousMethod&&(methodSwitch!==true||sequential!==null||composition!==null&&!['rest-then-prescription','prescription-then-rest'].includes(composition)))throw Error('Invalid continuous method pilot options');
+    if(canonicalReset&&(!continuousMethod||!composition))throw Error('Invalid canonical method reset pilot options');
     const otherSlot='upper:triceps',expectedSets=sequential?5:3,expectedReceipts=sequential?2:1;
     const {openBrowserWorkspaceStore}=await import('./browser-workspace-store.mjs');
     const {createAppStorageOwnership}=await import('../modules/app-storage-ownership.js');
@@ -24,7 +25,7 @@ export async function runBrowserPersonalPrescriptionPilot({composition=null,meth
     const capture=async(name,el)=>{
         el?.scrollIntoView({block:'center',behavior:'instant'});
         await new Promise(r=>setTimeout(r,160));
-        if(globalThis.captureCustomShort)await globalThis.captureCustomShort(continuousMethod?'continuous-method-'+(composition?composition+'-':'')+name:sequential?sequential+'-'+name:methodSwitch?(methodSwitch==='reverse'?'method-reverse-':'method-switch-')+name:composition?composition+'-'+name:name);
+        if(globalThis.captureCustomShort)await globalThis.captureCustomShort(continuousMethod?'continuous-method-'+(canonicalReset?'reset-':'')+(composition?composition+'-':'')+name:sequential?sequential+'-'+name:methodSwitch?(methodSwitch==='reverse'?'method-reverse-':'method-switch-')+name:composition?composition+'-'+name:name);
     };
     const wait=async(fn,msg)=>{const until=performance.now()+15000;
         while(performance.now()<until){const x=fn();if(x)return x;await new Promise(r=>setTimeout(r,25));}
@@ -76,8 +77,8 @@ export async function runBrowserPersonalPrescriptionPilot({composition=null,meth
         check((await controller.acceptPlan(created,{accepted:true,fingerprint:created.approvalFingerprint},'personal-prescription-plan')).status==='transaction_committed','saved personal program');
         const original=await store.read(),plan=original.plans[0];
 
-        let firstFinished,firstReceipt,firstReceipts,previousReceipt,editedSessions,baselineTargets,editedTargets,timerChecks=0,returnTimers=0,resetVerified=false,pairRevoked=false,pairUndo=false,pairReapply=false,boundaryProtected=false;
-        for(const [index,day] of (continuousMethod?[date,'2026-12-08','2026-12-15']:[date,'2026-12-08']).entries()){
+        let firstFinished,firstReceipt,firstReceipts,previousReceipt,editedSessions,baselineTargets,editedTargets,timerChecks=0,returnTimers=0,resetVerified=false,methodResetVerified=false,pairRevoked=false,pairUndo=false,pairReapply=false,boundaryProtected=false;
+        for(const [index,day] of (continuousMethod&&!canonicalReset?[date,'2026-12-08','2026-12-15']:[date,'2026-12-08']).entries()){
             let sample={timebaseId:'personal-prescription-'+index,wallMs:Date.parse(day+'T15:00Z'),elapsedMs:0};
             const idle=()=>wait(()=>host.querySelector('[data-rewrite-page][aria-busy="false"]'),'settled screen');
             const mount=async()=>{
@@ -119,6 +120,7 @@ export async function runBrowserPersonalPrescriptionPilot({composition=null,meth
                 const originalBefore=await store.read(),weekId=originalBefore.plans[0].weeks[1].id;let before=originalBefore;
                 check(before.plans[0].weeks[0].status==='completed'&&before.plans[0].weeks[1].status==='planned','completed predecessor and editable next week');
                 baselineTargets=await startReview();
+                const originalIssuedTargets=structuredClone(mountedSession.lastStartReview.rows.map(r=>r.target));
                 check(baselineTargets.length===expectedSets&&same(before,await store.read()),'original full-dose preview read only');
                 await click('Cancel workout review');await navigateTrainingPage(document,'Program');
                 if(continuousMethod){
@@ -288,6 +290,40 @@ export async function runBrowserPersonalPrescriptionPilot({composition=null,meth
                     resetVerified=true;
                     if(!continuousMethod)console.log('M3E_MOUNTED_PERSONAL_REST_RESET_REVIEW',JSON.stringify({direction:composition,publicControl:true,review:true,staleRefused:true,commit:true,exactRow:true,lockRetained:true,durationRestored:true,undo:true,immutable:true}));
                 }
+                if(canonicalReset){
+                    const baseline=reapplied,week=baseline.plans[0].weeks[1],row=week.sessions[0].exercises[0];
+                    const reviewMethodReset=async()=>{
+                        const picker=await wait(()=>host.querySelector('[data-program-edit-week]:not(:disabled)'),'method reset week');
+                        picker.value=weekId;picker.dispatchEvent(new Event('change',{bubbles:true}));
+                        const editor=await wait(()=>host.querySelector('[data-program-prescription-editor]'),'method reset editor');editor.open=true;
+                        const form=await wait(()=>editor.querySelector('[data-program-prescription-slot="'+slot+'"]'),'method reset personal row');
+                        check(!form.querySelector('[name=sets]'),'reset does not expose dose editor');
+                        (await wait(()=>form.querySelector('[data-personal-method-reset]:not(:disabled)'),'actual method reset control')).click();
+                        const review=await wait(()=>host.querySelector('[data-program-prescription-review]'),'actual method reset proposal');await idle();
+                        check(review.querySelector('[data-canonical-method-reset-review]')?.textContent.includes('programmed rest stay unchanged')&&
+                            review.querySelector('[data-retained-personal-rest]')?.textContent==='Your reviewed rest stays at 120 seconds.'&&
+                            review.querySelector('[data-reviewed-progression-method]')?.textContent.includes('Dynamic')&&
+                            review.querySelector('[data-reviewed-progression-method]')?.textContent.includes('Double'),'exact canonical method reset disclosure');
+                        return review;
+                    };
+                    await reviewMethodReset();check(same(baseline,await store.read()),'method reset review read only');
+                    const fp=mountedSession.lastSettingsReview?.approvalFingerprint;check(typeof fp==='string','exact method reset fingerprint');
+                    await click('Cancel review');await idle();
+                    check((await mountedSession.acceptPlanSettings({accepted:true,fingerprint:fp})).reason==='EXACT_PLAN_SETTINGS_APPROVAL_REQUIRED'&&same(baseline,await store.read()),'cancelled method reset authority refused');
+                    const proposal=await reviewMethodReset();await capture('method-reset-review',proposal);
+                    await click('Apply reviewed settings');await wait(()=>button('Undo last settings change'),'method reset committed');await idle();
+                    const reset=await store.read(),resetWeek=reset.plans[0].weeks[1],expected=structuredClone(originalBefore.plans[0].weeks[1].sessions[0].exercises[0]);
+                    expected.prescription.restSeconds=120;expected.prescription.restAdjustment=structuredClone(row.prescription.restAdjustment);
+                    check(same(resetWeek.sessions[0].exercises[0],expected)&&same(resetWeek.audit,week.audit)&&
+                        same(resetWeek.protectedSlotIds,week.protectedSlotIds)&&same(resetWeek.exerciseSwapSelections,week.exerciseSwapSelections),'exact canonical row with retained rest and lock');
+                    check(same(reset.plans[0].continuous,baseline.plans[0].continuous)&&same(reset.plans[0].weeks.filter(w=>w.id!==weekId),baseline.plans[0].weeks.filter(w=>w.id!==weekId))&&
+                        same(reset.finishedWorkouts,baseline.finishedWorkouts)&&same(reset.coachingReceipts,baseline.coachingReceipts),'method reset history and renewal immutable');
+                    await click('Undo last settings change');await idle();
+                    check(same((await store.read()).plans[0].weeks,baseline.plans[0].weeks),'method reset undo');
+                    await reviewMethodReset();await click('Apply reviewed settings');await wait(()=>button('Undo last settings change'),'method reset reapply');await idle();
+                    reapplied=await store.read();check(same(reapplied.plans[0].weeks,reset.plans[0].weeks),'exact method reset reapply');
+                    methodResetVerified=true;
+                }
                 const {restoreSavedConstruction,reviewPlanOperation}=await import('./plan-operations.mjs');
                 const saved=await restoreSavedConstruction(reapplied.plans[0],EXERCISES);check(saved.status==='saved_construction_ready','exact edited recipe');
                 for(const operation of ['optimize','refresh']){
@@ -295,7 +331,7 @@ export async function runBrowserPersonalPrescriptionPilot({composition=null,meth
                         expectedPlanRevision:reapplied.plans[0].revision,targetPolicyVersion:plan.policyVersion,scopeWeekIds:[weekId],construction:saved.construction,recordConstructionRecipe:true});
                     check(recon.status==='operation_unchanged',operation+' exact no-op '+JSON.stringify(recon));
                 }
-                editedSessions=reapplied.plans[0].weeks.map(w=>w.sessions);editedTargets={reps,rir,method};
+                editedSessions=reapplied.plans[0].weeks.map(w=>w.sessions);editedTargets={reps,rir,method:canonicalReset?prior.progressionMethod:method};
                 unmount();store.close();store=await open();controller=createBrowserTrainingController(store);
                 check(same(reapplied,await store.read()),'cold edited prescription');
                 mountedSession=await mount();await startReview();
@@ -305,7 +341,8 @@ export async function runBrowserPersonalPrescriptionPilot({composition=null,meth
                 if(sequential)for(const receipt of firstReceipts)check(next.reviews.find(r=>r.slotId===receipt.identity.slotId)?.referenceId===receipt.receiptId,'independent prior reference');
                 const personalRows=sequential?next.rows.filter(r=>r.identity?.slotId===slot||r.slotId===slot):next.rows;
                 check(next.rows.length===expectedSets&&personalRows.length===3&&personalRows.every(r=>r.target.rir===rir&&r.target.reps>=reps[0]&&r.target.reps<=reps[1]&&[20,25,30].includes(r.target.load)),'exact new issued targets');
-                if(methodSwitch)check(personalReview.reason==='CHANGED_PRESCRIPTION_CONSERVATIVE_HOLD'&&personalRows.every(r=>r.target.load===(methodSwitch==='reverse'?20:25)&&r.target.reps===reps[0]),'exact method boundary hold');
+                if(canonicalReset)check(same(personalRows.map(r=>r.target),originalIssuedTargets.map(t=>({...t,restSeconds:120}))),'canonical reset equals original verified-history issuance except reviewed rest');
+                else if(methodSwitch)check(personalReview.reason==='CHANGED_PRESCRIPTION_CONSERVATIVE_HOLD'&&personalRows.every(r=>r.target.load===(methodSwitch==='reverse'?20:25)&&r.target.reps===reps[0]),'exact method boundary hold');
                 await capture('personal-prescription-start',host.querySelector('[data-preview-row]'));
             }else{
                 if(continuousMethod&&index===2){
@@ -377,6 +414,13 @@ export async function runBrowserPersonalPrescriptionPilot({composition=null,meth
         }
         check(timerChecks===(sequential?3:2)&&legacy===localStorage.getItem('wpb:v1')&&live===localStorage.getItem('wpb:live'),'exact timer and original storage untouched');
         if(continuousMethod){
+            if(canonicalReset){
+                check(boundaryProtected&&methodResetVerified&&resetVerified&&timerChecks===2,'both independent reset controls and exact timers');
+                return {direction:composition,actual:true,workouts:2,sets:6,receipts:2,publicMethodReset:true,staleRefused:true,
+                    undo:true,reapply:true,canonicalMethod:true,exactRest:120,exactDose:true,identityLock:true,referenceIssuance:true,
+                    priorReference:true,renewalUnchanged:true,permissionsUnchanged:true,boundaryProtected:true,optimize:true,refresh:true,
+                    exactTimers:2,history:true,coldReplay:true,immutable:true};
+            }
             check(boundaryProtected&&returnTimers===2,'boundary protected and exact return timers');
             if(composition){
                 check(resetVerified,'actual separate rest reset verified');

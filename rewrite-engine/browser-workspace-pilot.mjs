@@ -8930,6 +8930,16 @@ async function runFutureTopologyBrowserJourney({store,controller,check,same,crea
             const readDose=panel=>[...panel.querySelectorAll('[data-topology-direct-dose]')].map(d=>({id:d.dataset.topologyDirectDose,
                 before:+d.dataset.before,after:+d.dataset.after,min:+d.dataset.min,max:+d.dataset.max,text:d.textContent}));
             const pd=readDose(pp);
+            const doseRows=[...pp.querySelectorAll('[data-topology-direct-dose]')],doseExpand=pp.querySelector('[data-topology-dose-expand]');
+            check(doseRows.every(row=>row.hidden===(row.dataset.before===row.dataset.after)),'Coach focuses on actual changed muscle dose without losing exact rows');
+            check(pp.querySelector('[data-topology-dose-summary]').textContent.includes(pd.filter(d=>d.before!==d.after).length+' muscles change'),'exact changed-muscle summary');
+            if(doseExpand){
+                doseExpand.click();await wait(()=>doseExpand.getAttribute('aria-expanded')==='true','all muscle doses disclosed');
+                check(doseRows.every(row=>!row.hidden)&&same(pd,readDose(pp)),'full exact muscle dose restored');
+                doseExpand.click();await wait(()=>doseExpand.getAttribute('aria-expanded')==='false','changed-muscle focus restored');
+            }
+            check(same(priorityBefore,await store.read()),'muscle dose disclosure read only');
+            console.log('M3E_COACH_DOSE_FOCUS',JSON.stringify({actual:true,changed:pd.filter(d=>d.before!==d.after).length,unchanged:pd.filter(d=>d.before===d.after).length,exactRows:true,reversible:true,immutable:true}));
             check([...pp.querySelectorAll('[data-topology-direct-dose]')].every(row=>row.classList.contains('wpb-rewrite-coach-audit-row')&&
                 row.querySelector('.wpb-rewrite-coach-audit-name')?.textContent&&row.querySelector('.wpb-rewrite-coach-audit-value')?.textContent.includes('→')&&
                 row.querySelector('.wpb-rewrite-coach-audit-detail')?.textContent.includes('Reviewed range:')),'exact Coach dose values have distinct readable roles');

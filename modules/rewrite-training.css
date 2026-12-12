@@ -126,6 +126,77 @@
 .wpb-rewrite-theme-grid>.wpb-ui-choice{min-width:0;min-height:48px;justify-content:flex-start;white-space:normal;gap:var(--pi-space-2)}
 .wpb-rewrite-theme-swatch{width:24px;height:24px;flex:none;border-radius:50%;border:1px solid var(--pi-color-divider)}
 
+/* Whole-app presentation consolidation: retain the original shared
+   components and their native semantics; only rewrite destination layout
+   consumes the new semantic roles. No workout set geometry is changed. */
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-training:not([data-rewrite-page="Workout"]) .wpb-root-title-row>.wpb-screen-title{
+  min-width:0;white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;
+  font-size:var(--pi-m3-type-headline-medium-size,1.75rem);
+  line-height:var(--pi-m3-type-headline-medium-line,2.25rem);
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-training:not([data-rewrite-page="Workout"]) .wpb-root-actions{
+  flex:0 0 auto;min-width:0;
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-training .wpb-rewrite-card>.wpb-ui-section-title{
+  font-size:var(--pi-m3-type-title-large-size,1.375rem);
+  line-height:var(--pi-m3-type-title-large-line,1.75rem);
+  font-weight:var(--pi-m3-type-title-medium-weight,500);
+  margin-block-end:var(--pi-m3-space-12,12px);
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-training .wpb-rewrite-review-metrics>div{
+  display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);
+  gap:var(--pi-m3-space-12,12px);align-items:baseline;
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-review-metrics :is(dt,dd){min-width:0;overflow-wrap:anywhere}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-review-metrics dd{text-align:end}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-game-plan{
+  display:grid;gap:var(--pi-m3-space-8,8px);min-width:0;
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-game-plan>p{margin:0}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-game-plan-dose{
+  color:var(--pi-m3-on-secondary-container,var(--wpb-theme-text));
+  background:var(--pi-m3-secondary-container,var(--pi-color-control));
+  border-radius:var(--pi-m3-shape-medium,12px);padding:var(--pi-m3-space-12,12px);
+  font-weight:var(--pi-m3-type-title-medium-weight,500);font-variant-numeric:tabular-nums;
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-training [data-rewrite-settings-directory]>.wpb-ui-search{
+  margin-block-end:var(--pi-m3-space-16,16px);min-width:0;
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-training [data-rewrite-settings-directory] .wpb-settings-title{
+  font-size:var(--pi-m3-type-title-small-size,.875rem);line-height:var(--pi-m3-type-title-small-line,1.25rem);
+  font-weight:var(--pi-m3-type-title-small-weight,500);color:var(--pi-m3-on-surface-variant);
+  margin-block:var(--pi-m3-space-16,16px) var(--pi-m3-space-8,8px);
+}
+/* The actual library capture showed two of the three calculator descriptions
+   ellipsized. Keep all three native clickable cards and wrap their text;
+   use a denser inset on handsets, not a smaller touch target or font. */
+#root .wpb.wpb-rewrite-shell .wpb-library .wpb-library-tool-row{
+  grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--pi-m3-space-8,8px);
+}
+#root .wpb.wpb-rewrite-shell .wpb-library .wpb-library-tool{
+  min-height:var(--pi-m3-touch-primary,56px);height:auto;padding:var(--pi-m3-space-12,12px);
+  border-radius:var(--pi-m3-shape-large,16px);
+  background:var(--pi-m3-secondary-container,var(--pi-color-control));color:var(--pi-m3-on-secondary-container,var(--wpb-theme-text));
+}
+#root .wpb.wpb-rewrite-shell .wpb-library .wpb-library-tool>svg{color:inherit}
+#root .wpb.wpb-rewrite-shell .wpb-library .wpb-library-tool>strong{
+  min-width:0;white-space:normal;overflow-wrap:anywhere;font-size:var(--pi-m3-type-title-small-size,.875rem);
+}
+#root .wpb.wpb-rewrite-shell .wpb-library .wpb-library-tool>span{
+  overflow:visible;text-overflow:clip;white-space:normal;overflow-wrap:anywhere;
+  font-size:var(--pi-m3-type-body-small-size,.75rem);line-height:var(--pi-m3-type-body-small-line,1rem);color:inherit;
+}
+@media(max-width:360px){
+  #root .wpb.wpb-rewrite-shell .wpb-library .wpb-library-tool{padding:var(--pi-m3-space-8,8px)}
+  #root .wpb.wpb-rewrite-shell .wpb-rewrite-training:not([data-rewrite-page="Workout"]) .wpb-root-title-row>.wpb-screen-title{
+    font-size:var(--pi-m3-type-headline-small-size,1.5rem);line-height:var(--pi-m3-type-headline-small-line,2rem);
+  }
+}
+@media(forced-colors:active){
+  #root .wpb.wpb-rewrite-shell .wpb-library .wpb-library-tool,
+  #root .wpb.wpb-rewrite-shell .wpb-rewrite-game-plan-dose{border:1px solid CanvasText;background:Canvas;color:CanvasText}
+}
+
 /* Review layout: semantic palette and shared action anatomy remain authoritative.
    One readable inline consent hierarchy, including long Coach and backup reviews.
    The native review region, confirmation ownership and focus target do not change.

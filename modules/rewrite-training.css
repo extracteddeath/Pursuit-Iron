@@ -1346,3 +1346,6 @@
   width:100%;min-width:0;min-height:var(--pi-m3-touch-min,48px);
 }
 #root .wpb.wpb-rewrite-shell [data-calculator-task-context]>p{margin:0;overflow-wrap:anywhere}
+#root .wpb.wpb-rewrite-shell .wpb-loading-calculator .wpb-calculator-tabs button{
+  min-height:var(--pi-m3-touch-min,48px);min-width:0;white-space:normal;
+}

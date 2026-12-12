@@ -1918,8 +1918,10 @@ function WorkoutRow({row,busy,onEvent,onEditTarget,targetEditable=false,activeRo
             h('div',{className:'wpb-m3-set-options',id:activeOptionsId,hidden:activeRow&&!optionsOpen},
                 h('details',null,h('summary',null,'Set feedback'),
                     actualFlags.map(([key,title])=>h('label',{key},h(UiField,{type:'checkbox',name:key,defaultChecked:row.actual?.[key]===true,disabled:busy}),title))),
-                row.status==='pending'&&action(row.kind==='extension'?'Stop extensions':'Skip set',
-                    ()=>onEvent(row.kind==='extension'?'stop_extensions':'skip',row.id),busy,'text'))),
+                row.status==='pending'&&(row.kind!=='extension'||!activeRow)&&action(row.kind==='extension'?'Stop extensions':'Skip set',
+                    ()=>onEvent(row.kind==='extension'?'stop_extensions':'skip',row.id),busy,'text')),
+            activeRow&&row.kind==='extension'&&row.status==='pending'&&action('Stop extensions',
+                ()=>onEvent('stop_extensions',row.id),busy,'tonal',{'data-stop-active-extension':row.id})),
         ),
         targetEditable&&!groupBlocked&&!extensionBlocked&&(activeRow||optionsOpen)&&actualStock?.unit===row.target.unit&&actualStock.loads?.length>0&&
             h(PendingTargetEditor,{key:JSON.stringify(row.target),row,stock:actualStock,busy,onSave:onEditTarget}),

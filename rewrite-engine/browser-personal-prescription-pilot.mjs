@@ -1,5 +1,5 @@
 // Isolated real Chromium IndexedDB acceptance; no invented actuals.
-export async function runBrowserPersonalPrescriptionPilot(){
+export async function runBrowserPersonalPrescriptionPilot({composition=null}={}){
     const {openBrowserWorkspaceStore}=await import('./browser-workspace-store.mjs');
     const {createAppStorageOwnership}=await import('../modules/app-storage-ownership.js');
     const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
@@ -21,7 +21,7 @@ export async function runBrowserPersonalPrescriptionPilot(){
     const capture=async(name,el)=>{
         el?.scrollIntoView({block:'center',behavior:'instant'});
         await new Promise(r=>setTimeout(r,160));
-        if(globalThis.captureCustomShort)await globalThis.captureCustomShort(name);
+        if(globalThis.captureCustomShort)await globalThis.captureCustomShort(composition?composition+'-'+name:name);
     };
     const wait=async(fn,msg)=>{const until=performance.now()+15000;
         while(performance.now()<until){const x=fn();if(x)return x;await new Promise(r=>setTimeout(r,25));}
@@ -97,11 +97,42 @@ export async function runBrowserPersonalPrescriptionPilot(){
                 return [...host.querySelectorAll('[data-preview-row]')].map(el=>el.textContent);
             };
             if(index===1){
-                const before=await store.read(),weekId=before.plans[0].weeks[1].id;
+                const originalBefore=await store.read(),weekId=originalBefore.plans[0].weeks[1].id;let before=originalBefore;
                 check(before.plans[0].weeks[0].status==='completed'&&before.plans[0].weeks[1].status==='planned','completed predecessor and editable next week');
                 baselineTargets=await startReview();
                 check(baselineTargets.length===3&&same(before,await store.read()),'original full-dose preview read only');
                 await click('Cancel workout review');await navigateTrainingPage(document,'Program');
+                let restRevoked=false,restUndo=false,restReapply=false;
+                const editRest=async()=>{
+                    const baseline=await store.read(),baseWeek=baseline.plans[0].weeks[1],seconds=baseWeek.audit.days[0].seconds;
+                    const reviewRest=async()=>{
+                        const picker=await wait(()=>host.querySelector('[data-program-edit-week]:not(:disabled)'),'composed week picker');
+                        picker.value=weekId;picker.dispatchEvent(new Event('change',{bubbles:true}));
+                        const editor=await wait(()=>host.querySelector('[data-program-rest-editor]'),'composed rest editor');editor.open=true;
+                        const form=await wait(()=>editor.querySelector('[data-program-rest-slot="'+slot+'"]'),'composed rest form');
+                        check(!form.elements.restSeconds.disabled,'composed rest editable');
+                        form.elements.restSeconds.value='120';form.requestSubmit();
+                        const proposal=await wait(()=>host.querySelector('[data-program-rest-review]'),'composed rest review');await idle();
+                        check(proposal.textContent.includes('Week 2 · '+name+' · 90 → 120 seconds rest')&&
+                            proposal.textContent.includes('Audited session '+seconds+' → '+(seconds+60)+' seconds; 3 working sets unchanged.'),'exact composed rest review '+proposal.textContent);
+                        return proposal;
+                    };
+                    await reviewRest();check(same(baseline,await store.read()),'rest review read only');
+                    const fingerprint=mountedSession.lastSettingsReview?.approvalFingerprint;check(typeof fingerprint==='string','exact rest cancelled approval');
+                    await click('Cancel review');await idle();
+                    check((await mountedSession.acceptPlanSettings({accepted:true,fingerprint})).reason==='EXACT_PLAN_SETTINGS_APPROVAL_REQUIRED'&&same(baseline,await store.read()),'composed stale rest refused');restRevoked=true;
+                    const proposal=await reviewRest();await capture('rest-review',proposal);
+                    await click('Apply reviewed settings');await wait(()=>button('Undo last settings change'),'composed rest commit');await idle();
+                    const committed=await store.read(),edited=committed.plans[0].weeks[1],previous=baseWeek.sessions[0].exercises[0];
+                    const retained=structuredClone(edited.sessions[0].exercises[0]);retained.prescription.restSeconds=90;delete retained.prescription.restAdjustment;
+                    check(same(retained,previous)&&edited.audit.days[0].seconds===seconds+60&&same(edited.protectedSlotIds,baseWeek.protectedSlotIds),'rest-only row and lock retained');
+                    check(same(committed.finishedWorkouts,baseline.finishedWorkouts)&&same(committed.coachingReceipts,baseline.coachingReceipts),'rest predecessors protected');
+                    await click('Undo last settings change');await idle();
+                    check(same((await store.read()).plans[0].weeks,baseline.plans[0].weeks),'composed rest undo');restUndo=true;
+                    await reviewRest();await click('Apply reviewed settings');await wait(()=>button('Undo last settings change'),'composed rest reapply');await idle();
+                    check(same((await store.read()).plans[0].weeks,committed.plans[0].weeks),'composed rest reapply exact');restReapply=true;
+                };
+                if(composition==='rest-then-prescription'){await editRest();before=await store.read();}
                 const oldRow=before.plans[0].weeks[1].sessions[0].exercises[0],prior=oldRow.prescription;
                 const reps=[Math.min(prior.reps[0]+1,prior.reps[1]),prior.reps[1]],rir=prior.rir<5?prior.rir+1:4;
                 const reviewPrescription=async()=>{
@@ -136,7 +167,11 @@ export async function runBrowserPersonalPrescriptionPilot(){
                 check(same(undone.plans[0].weeks,before.plans[0].weeks)&&same(undone.plans[0].customCatalogSnapshots,before.plans[0].customCatalogSnapshots),'exact prescription undo');
                 check(same(undone.finishedWorkouts,before.finishedWorkouts)&&same(undone.coachingReceipts,before.coachingReceipts),'prescription undo preserves history');
                 await reviewPrescription();await click('Apply reviewed settings');await wait(()=>button('Undo last settings change'),'prescription reapply');await idle();
-                const reapplied=await store.read();check(same(reapplied.plans[0].weeks,committed.plans[0].weeks),'exact prescription reapply');
+                let reapplied=await store.read();check(same(reapplied.plans[0].weeks,committed.plans[0].weeks),'exact prescription reapply');
+                if(composition==='prescription-then-rest'){await editRest();reapplied=await store.read();}
+                if(composition){const week=reapplied.plans[0].weeks[1],row=week.sessions[0].exercises[0];
+                    check(restRevoked&&restUndo&&restReapply&&row.prescription.restSeconds===120&&same(row.prescription.reps,reps)&&row.prescription.rir===rir&&row.prescription.progressionMethod===prior.progressionMethod&&week.protectedSlotIds.includes(slot)&&week.audit.days[0].seconds-originalBefore.plans[0].weeks[1].audit.days[0].seconds===60,'exact composed row and audited timing');
+                    check(same(reapplied.finishedWorkouts,originalBefore.finishedWorkouts)&&same(reapplied.coachingReceipts,originalBefore.coachingReceipts)&&same(reapplied.plans[0].customCatalogSnapshots,originalBefore.plans[0].customCatalogSnapshots),'composed immutable predecessors and catalog');}
                 const {restoreSavedConstruction,reviewPlanOperation}=await import('./plan-operations.mjs');
                 const saved=await restoreSavedConstruction(reapplied.plans[0],EXERCISES);check(saved.status==='saved_construction_ready','exact edited recipe');
                 for(const operation of ['optimize','refresh']){
@@ -155,7 +190,7 @@ export async function runBrowserPersonalPrescriptionPilot(){
             }else await startReview();
             const predecessor=await store.read();
             await click('Start reviewed workout');await wait(()=>host.querySelector('[data-row-id]'),'actual rest logger');await idle();
-            const issued=await store.read(),active=issued.activeWorkout,restSeconds=90;
+            const issued=await store.read(),active=issued.activeWorkout,restSeconds=index===1&&composition?120:90;
             check(active.rows.length===3&&active.rows.every(row=>row.kind==='working'&&row.status==='pending'&&row.issuedTarget.restSeconds===restSeconds&&row.identity.exerciseId===id),'exact issued rest and three working sets');
             check(same(active.issuance.exercises[0].customCatalog,snapshot),'exact issued personal definition');
             if(index===1){const context=active.issuance.exercises[0].progressionContext;check(same(context.reps,editedTargets.reps)&&context.rir===editedTargets.rir&&context.method===editedTargets.method,'exact durable new progression context');}
@@ -196,6 +231,7 @@ export async function runBrowserPersonalPrescriptionPilot(){
             check(same(done,await store.read()),'cold completed rest workspace');
         }
         check(timerChecks===2&&legacy===localStorage.getItem('wpb:v1')&&live===localStorage.getItem('wpb:live'),'exact timer and original storage untouched');
+        if(composition)return {direction:composition,actual:true,workouts:2,sets:6,receipts:2,priorReference:true,exactCatalog:true,methodRetained:true,exactTargets:true,restSeconds:120,addedSeconds:60,exactTimers:2,publicReviews:true,staleRefused:true,undo:true,reapply:true,optimize:true,refresh:true,history:true,coldReplay:true,immutable:true};
         return {actual:true,publicReview:true,cancel:true,staleRefused:true,commit:true,undo:true,reapply:true,recipe:true,sets:3,unchangedAudit:true,optimize:true,refresh:true,progressionReference:true,exactTargets:true,exactReceipts:true,coldReplay:true,immutable:true};
     }finally{unmount();store?.close();owner.release();}
 }

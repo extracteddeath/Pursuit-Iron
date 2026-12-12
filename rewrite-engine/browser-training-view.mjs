@@ -2917,6 +2917,12 @@ function GymDashboard({dashboard:d,busy,review,onReview,onAccept,onCancel,onPlat
     const [name,setName]=useState(''),[selected,setSelected]=useState(d.registry.defaultGymId??d.registry.gyms[0]?.id??'');
     const [stockId,setStockId]=useState(''),[targetLoad,setTargetLoad]=useState('');
     const [gymSection,setGymSection]=useState('details');
+    const gymReviewAnchor=useRef(null),gymPrepareAction=useRef(null),wasReviewing=useRef(false);
+    useEffect(()=>{
+        if(busy)return;
+        if(review){wasReviewing.current=true;gymReviewAnchor.current?.focus({preventScroll:true});gymReviewAnchor.current?.scrollIntoView({block:'start',behavior:'instant'});}
+        else if(wasReviewing.current){wasReviewing.current=false;gymPrepareAction.current?.querySelector('button')?.focus({preventScroll:true});gymPrepareAction.current?.scrollIntoView({block:'center',behavior:'instant'});}
+    },[!!review,busy]);
     const g=gyms.find(x=>x.id===selected),locked=busy||!!review||d.activeWorkout;
     const changed=JSON.stringify(gyms)!==JSON.stringify(d.registry.gyms)||defaultId!==d.registry.defaultGymId;
     const panel=(key,title,content)=>h('div',{key,'data-gym-panel':key,id:'gym-panel-'+key,
@@ -2929,8 +2935,8 @@ function GymDashboard({dashboard:d,busy,review,onReview,onAccept,onCancel,onPlat
         patch({...g,movements:g.movements.map(x=>x.exerciseId===m.exerciseId?{...m,variants,defaultId}:x)});
     };
     const savedStock=d.registry.gyms.find(x=>x.id===selected&&x.active)?.stocks.find(s=>s.id===stockId);
-    return h('div',{'data-gym-dashboard':true},
-        section('Your gyms',h('div',{className:'wpb-rewrite-gym-directory'},
+    return h('div',{'data-gym-dashboard':true,'data-gym-review-focused':review?'true':undefined},
+        h('div',{'data-gym-preparation':true,hidden:!!review},section('Your gyms',h('div',{className:'wpb-rewrite-gym-directory'},
             h('p',{className:'wpb-rewrite-support'},'Choose a saved gym to manage its equipment. Retiring an item keeps its history.'),
             d.activeWorkout&&h('p',null,'Finish your active workout before modifying equipment.'),
             h('div',{className:'wpb-rewrite-gym-selectors','data-gym-selection':true},
@@ -2985,12 +2991,7 @@ function GymDashboard({dashboard:d,busy,review,onReview,onAccept,onCancel,onPlat
             }}))),
         !g&&gymSection!=='plates'&&h('p',{role:'status'},'Choose or add a gym to configure its equipment.'),
         changed&&h('p',{role:'status','data-gym-unsaved':true},'Unsaved gym changes · review all changes together before applying.'),
-        action('Review gym changes',()=>onReview({gyms,defaultGymId:defaultId,registryRevision:d.registry.revision}),locked||!changed,'primary'),
-        review&&section('Review equipment changes',h(UiReviewBody,{'data-gym-review':true},
-            h('p',null,review.proposal.registry.gyms.length+' gyms · registry revision '+review.proposal.registry.revision),
-            h('p',null,'Future workouts use approved inventory. Existing workout history and issued plans remain unchanged.'),
-            h('p',null,'Every movement in a new workout must have a configured active equipment variant. An incomplete registry can prevent workout start.'),
-            action('Apply reviewed gym changes',onAccept,busy,'primary'),action('Cancel gym review',onCancel,busy))),
+        h('div',{ref:gymPrepareAction},action('Review gym changes',()=>onReview({gyms,defaultGymId:defaultId,registryRevision:d.registry.revision}),locked||!changed,'primary')),
         panel('plates','Plate calculator',h('div',null,
             h('p',null,'Uses saved bar or Smith inventory. Unreachable targets show the nearest available lower and higher loads.'),
             h('label',null,'Saved bar inventory',h(UiField,{as:'select','data-plate-stock':true,value:stockId,disabled:busy,onChange:e=>setStockId(e.target.value)},h('option',{value:''},'Choose saved bar inventory'),
@@ -3001,7 +3002,14 @@ function GymDashboard({dashboard:d,busy,review,onReview,onAccept,onCancel,onPlat
                 h('div',{'data-plate-result':true},h('p',null,plate.exact?'Exact load available':'Exact load unavailable'),
                     [ ['At or below',plate.atOrBelow],['Next above',plate.nextAbove] ].map(([title,row])=>h('div',{key:title},
                         h('p',null,title+': '+(row?row.total+' '+plate.unit:'Unavailable')),
-                        row&&h('p',null,'Each side: '+(row.perSide.map(p=>p.count+' × '+p.weight).join(', ')||'No plates'))))))));
+                        row&&h('p',null,'Each side: '+(row.perSide.map(p=>p.count+' × '+p.weight).join(', ')||'No plates')))))))),
+        review&&section('Review equipment changes',h(UiReviewBody,{'data-gym-review':true,ref:gymReviewAnchor,tabIndex:-1,role:'region','aria-label':'Review equipment changes'},
+            h('div',{className:'wpb-rewrite-gym-review-summary'},h('h3',null,'Your equipment update'),
+                h('dl',{className:'wpb-rewrite-review-metrics'},h('div',null,h('dt',null,'Gyms'),h('dd',null,d.registry.gyms.length+' → '+review.proposal.registry.gyms.length)),h('div',null,h('dt',null,'Default gym'),h('dd',null,review.proposal.registry.gyms.find(x=>x.id===review.proposal.registry.defaultGymId)?.label??'None')))),
+            h('p',null,'Future workouts use approved inventory. Existing workout history and issued plans remain unchanged.'),
+            h('p',{className:'wpb-rewrite-support'},'Every movement in a new workout must have a configured active equipment variant. An incomplete registry can prevent workout start.'),
+            h('details',null,h(UiSummary,{variant:'disclosure'},'Exact registry review'),h('p',null,review.proposal.registry.gyms.length+' gyms · registry revision '+review.proposal.registry.revision)),
+            action('Apply reviewed gym changes',onAccept,busy,'primary'),action('Cancel gym review',onCancel,busy,'text'))));
 }
 function InjuryReportForm({entry=null,busy,onReview}){
     const saved=entry?.report;
@@ -6422,6 +6430,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
     // remove competing Today actions from the current task surface.
     const focusedFreestyleReview=page==='Home'&&!active&&!!screen&&freestyleDashboard?.workspaceRevision===screen.workspaceRevision&&!!(freestyleReview||freestyleRoutineReview);
     const focusedScheduledReview=page==='Home'&&!active&&!!currentPreview;
+    const focusedGymReview=page==='Gyms'&&gymChange?.proposal.workspaceRevision===screen?.workspaceRevision&&!!gymChange;
     const focusedHomeReview=focusedFreestyleReview||focusedScheduledReview;
     const scheduledReviewAnchor=useRef(null),scheduledPreparationAnchor=useRef(null),returnToPreparation=useRef(false);
     const cancelScheduledReview=()=>{session.invalidateStartReview();returnToPreparation.current=true;setPreview(null);};
@@ -6589,14 +6598,14 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 h(UiAction,{variant:'primary','data-icon-only':true,'data-workout-header-control':'finish',className:'wpb-m3-finish',onClick:()=>event('finish'),
                     disabled:!canFinishWorkout,'aria-label':'Finish workout',title:'Finish workout'},
                     h(CheckCircle2,{size:22,'aria-hidden':true}),h('span',{className:'wpb-m3-visually-hidden'},'Finish workout'))):
-            h(UiRootHeader,{title:focusedScheduledReview?'Review workout':creatingPlan?'New plan':settingsPanel?SETTINGS_TITLES[settingsPanel]:PAGE_TITLE[page]??page,
+            h(UiRootHeader,{title:focusedGymReview?'Review equipment':focusedScheduledReview?'Review workout':creatingPlan?'New plan':settingsPanel?SETTINGS_TITLES[settingsPanel]:PAGE_TITLE[page]??page,
                 actions:page==='Profile'||managingProgram||page==='Coach'&&coachSections.length>0||searchAvailable?[
                     managingProgram&&v&&h(UiAction,{key:'program-sections',variant:'icon','data-icon-only':true,'data-program-directory-shortcut':true,'aria-label':'Program sections',title:'Program sections',disabled:busy||!!visibleSettings,onClick:()=>jumpProgramSection('directory')},h(Layers,{size:22,'aria-hidden':true})),
                     page==='Coach'&&coachSections.length>0&&h(UiAction,{key:'coach-sections',variant:'icon','data-icon-only':true,'data-coach-directory-shortcut':true,'aria-label':'Coach sections',title:'Coach sections',disabled:busy||!!visibleSettings,onClick:()=>jumpCoachSection('directory')},h(Layers,{size:22,'aria-hidden':true})),
                     page==='Profile'&&h(UiAction,{key:'settings',variant:'icon','data-icon-only':true,'data-profile-settings-shortcut':true,'aria-label':'Settings',title:'Settings',disabled:busy,onClick:()=>changePage('Settings')},h(Settings2,{size:22,'aria-hidden':true})),
                     searchAvailable&&h(UiAction,{key:'search',variant:'icon','data-icon-only':true,className:'wpb-root-search','aria-label':'Search',title:'Search',onClick:openGlobalSearch},h(Search,{size:20,'aria-hidden':true}))
                 ].filter(Boolean):null,
-                onBack:focusedScheduledReview?()=>{if(!busy)cancelScheduledReview();}:creatingPlan?()=>{if(!busy)showBuilder(false);}:parentPage&&!PROGRESS_PAGES[page]?()=>{
+                onBack:focusedGymReview?()=>{if(!busy)setGymChange(null);}:focusedScheduledReview?()=>{if(!busy)cancelScheduledReview();}:creatingPlan?()=>{if(!busy)showBuilder(false);}:parentPage&&!PROGRESS_PAGES[page]?()=>{
                     if(busy)return;
                     if(parentPage==='Settings')settingsReturnFocus.current=settingsPanel??{Gyms:'gyms',Recovery:'injuries',Data:'data'}[page]??null;
                     changePage(parentPage,null,null,parentPage==='Settings');

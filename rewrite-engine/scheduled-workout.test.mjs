@@ -2737,6 +2737,30 @@ test('planned custom exercise scoped catalog supports actual ordinary progressio
         console.log('M3E_PERSONAL_METHOD_TRANSITION',JSON.stringify({from:prior.progressionMethod,to:method,workouts:2,sets:6,receipts:2,
             exactDose:true,exactCatalog:true,forgedRefused:true,combinedDoseRefused:true,otherStockRefused:true,priorReference:true,
             conservativeHold:true,optimize:true,refresh:true,undo:true,reapply:true,coldReplay:true,immutable:true}));
+        // The next unmodified week returns to its original double method.
+        // This is an explicitly reviewed scheduled start, not a second
+        // settings override. The dynamic receipt is now the exact source.
+        const afterDynamic=finished.workspace,previous=afterDynamic.coachingReceipts.at(-1),returnRequest=issue(afterDynamic,'2026-12-15','personal-method-return');
+        delete returnRequest.equipment[0].calibrationLoad;
+        const returned=startScheduledWorkout(afterDynamic,returnRequest);
+        assert.equal(returned.status,'training_ready',JSON.stringify({reason:returned.reason,detail:returned.detail}));
+        assert.equal(returned.reviews[0].referenceId,previous.receiptId);
+        assert.equal(returned.reviews[0].reason,'CHANGED_PRESCRIPTION_CONSERVATIVE_HOLD');
+        const returnedActive=returned.workspace.activeWorkout;
+        assert.equal(returnedActive.issuance.exercises[0].progressionContext.method,prior.progressionMethod);
+        assert.deepEqual(returnedActive.issuance.exercises[0].customCatalog,snapshot);
+        assert.ok(returnedActive.rows.every(r=>r.target.load===25&&r.target.reps===prior.reps[0]&&r.target.rir===prior.rir));
+        let returning=returned.workspace;
+        for(const r of returnedActive.rows){const t=r.target,result=applyScheduledWorkoutEvent(returning,event(returning,'complete',{rowId:r.id,actual:{load:t.load,reps:t.reps,rir:t.rir,unit:t.unit}}));
+            assert.equal(result.status,'training_ready');returning=result.workspace;}
+        const final=applyScheduledWorkoutEvent(returning,event(returning,'finish'));assert.equal(final.status,'training_ready');
+        assert.equal(final.workspace.finishedWorkouts.length,3);assert.equal(final.workspace.coachingReceipts.length,3);
+        assert.deepEqual(final.workspace.finishedWorkouts.slice(0,-1),afterDynamic.finishedWorkouts);
+        assert.deepEqual(final.workspace.coachingReceipts.slice(0,-1),afterDynamic.coachingReceipts);
+        assert.deepEqual(restoreWorkout(JSON.parse(JSON.stringify(final.workspace.finishedWorkouts.at(-1)))).state,final.workspace.finishedWorkouts.at(-1));
+        assert.deepEqual(w,baseline);
+        console.log('M3E_PERSONAL_METHOD_RETURN',JSON.stringify({from:method,to:prior.progressionMethod,workouts:3,sets:9,receipts:3,
+            exactCatalog:true,exactDose:true,priorReference:true,conservativeHold:true,canonicalWeek:true,coldReplay:true,immutable:true}));
     }
     const different=startScheduledWorkout(w,issue(w,'2026-12-08','custom-other','B'));
     assert.equal(different.status,'training_ready',JSON.stringify(different));

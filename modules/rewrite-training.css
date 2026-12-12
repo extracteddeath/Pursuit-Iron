@@ -1059,3 +1059,30 @@
   #root .wpb.wpb-rewrite-shell .wpb-rewrite-training:not([data-rewrite-page="Workout"]) .wpb-ui-disclosure-inline{color:LinkText}
   #root .wpb.wpb-rewrite-shell [data-history-recorded-rows]>[data-history-row] :is([data-history-issued],[data-history-actual]){color:CanvasText}
 }
+
+/* Coach action hierarchy: lead with the decision, then give the supporting
+   evidence. These use the same semantic surface and type scale as Today. */
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-coach-next{
+  display:grid;gap:var(--pi-m3-space-8,8px);min-width:0;
+  padding:var(--pi-m3-space-12,12px);border-radius:var(--pi-m3-shape-large,16px);
+  background:var(--pi-m3-surface-container-high,var(--pi-color-control));
+  color:var(--pi-m3-on-surface-container-high,var(--wpb-theme-text));
+  margin-block:var(--pi-m3-space-12,12px);
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-coach-next>:is(h3,p){margin:0;overflow-wrap:anywhere}
+#root .wpb.wpb-rewrite-shell :is(.wpb-rewrite-coach-next,[data-coach-next-block-actions])>button{
+  width:100%;min-height:var(--pi-m3-touch-min,48px);white-space:normal;overflow-wrap:anywhere
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-coach-dose{
+  padding:var(--pi-m3-space-12,12px);border-radius:var(--pi-m3-shape-medium,12px);
+  background:var(--pi-m3-secondary-container,var(--pi-color-control));
+  color:var(--pi-m3-on-secondary-container,var(--wpb-theme-text));
+  font-size:var(--pi-m3-type-title-medium-size,1rem);line-height:var(--pi-m3-type-title-medium-line,1.5rem);
+  font-weight:var(--pi-m3-type-title-medium-weight,500);font-variant-numeric:tabular-nums;
+  overflow-wrap:anywhere;min-width:0;
+}
+@media(forced-colors:active){
+  #root .wpb.wpb-rewrite-shell :is(.wpb-rewrite-coach-next,.wpb-rewrite-coach-dose){
+    background:Canvas;color:CanvasText;border:1px solid CanvasText
+  }
+}

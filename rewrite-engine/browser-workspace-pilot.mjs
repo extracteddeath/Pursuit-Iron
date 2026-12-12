@@ -6038,6 +6038,12 @@ export async function runBrowserAutoCoachPilot(){
             await waitFor(()=>host.querySelector('[data-coach-workspace="auto_coach"]'),'coach workspace');
             check(host.querySelector('main').dataset.rewritePage==='Coach'&&!button('Optimize'),'coach has separate navigation and no program editor');
             check(same(w,await store.read()),'coach navigation is read only');
+            const coachOverview=host.querySelector('[data-coach-workspace]');
+            const nextAction=coachOverview.querySelector('[data-coach-next-action="plan"]');
+            const evidenceMetrics=coachOverview.querySelector('.wpb-rewrite-review-metrics');
+            check(nextAction?.querySelector('button[data-action="primary"]')?.textContent==='View training plan'&&
+                !!(nextAction.compareDocumentPosition(evidenceMetrics)&Node.DOCUMENT_POSITION_FOLLOWING)&&
+                !host.querySelector('[data-coach-next-block-actions]'),'current coaching action precedes evidence; no premature renewal');
             const intent=await waitFor(()=>host.querySelector('[data-coach-preference-summary]'),'saved coach intent');
             check(intent.textContent.includes('Split')&&intent.textContent.includes('Volume approach')&&intent.textContent.includes('Barbell exercises per day')&&intent.textContent.includes('Allow supersets'),'coach displays saved preferences separately from permissions');
             const intentForm=await waitFor(()=>host.querySelector('[data-future-intent-editor] form'),'future eligibility form');
@@ -6332,8 +6338,13 @@ export async function runBrowserAutoCoachPilot(){
                 root.render(createElement(RewriteTrainingScreen,{session}));
                 await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Program');
                 (await wait(()=>button('Open coaching workspace'),'open completed coaching workspace')).click();
-                await wait(()=>host.querySelector('[data-coach-workspace]'),'completed coaching workspace');
-                (await wait(()=>button('Review next training block'),'completed-boundary renewal')).click();
+                const overview=await wait(()=>host.querySelector('[data-coach-workspace]'),'completed coaching workspace');
+                const boundary=host.querySelector('[data-coach-next-block-actions]');
+                const reviewButton=await wait(()=>button('Review next training block'),'completed-boundary renewal');
+                check(boundary?.contains(reviewButton)&&!!(boundary.compareDocumentPosition(overview)&Node.DOCUMENT_POSITION_FOLLOWING)&&
+                    [...host.querySelectorAll('button')].filter(b=>b.textContent==='Review next training block').length===1,
+                    'one contextual next-block action before supporting Coach evidence');
+                reviewButton.click();
                 await wait(()=>button('Apply reviewed plan'),'evidence-driven renewal preview');
                 const prescriptionReview=host.querySelector('[data-reviewed-prescriptions]');
                 check(prescriptionReview&&prescriptionReview.textContent.includes('RIR')&&prescriptionReview.textContent.includes('s rest'),
@@ -9391,6 +9402,9 @@ async function runFutureTopologyBrowserJourney({store,controller,check,same,crea
                         check(proposed.blockId.length<=80,'valid mounted recovery block identity');
                         const panel=await wait(()=>host.querySelector('[data-native-recovery-review="'+action+'"]')&&host.querySelector('main')?.getAttribute('aria-busy')==='false'&&
                             host.querySelector('[data-native-recovery-review="'+action+'"]'),'actual specialized '+action+' '+JSON.stringify(mountedDiagnostic).slice(0,8000));
+                        const dose=panel.querySelector('[data-recovery-working-sets]'),why=panel.querySelector('[data-recovery-observed-evidence]');
+                        check(dose?.classList.contains('wpb-rewrite-coach-dose')&&dose.textContent===prior.audit.workingSets+' → '+proposed.audit.workingSets+' working sets'&&
+                            !!why&&!!(dose.compareDocumentPosition(why)&Node.DOCUMENT_POSITION_FOLLOWING),'exact recovery dose precedes supporting evidence');
                         check(same([...panel.querySelectorAll('[data-recovery-evidence-week]')].map(n=>n.dataset.recoveryEvidenceWeek),expectedEvidence.map(w=>w.id))&&
                             panel.querySelector('[data-recovery-productive-baseline]')?.dataset.recoveryProductiveBaseline===productive.id&&
                             same([...panel.querySelectorAll('[data-recovery-retained-priority]')].map(n=>[n.dataset.recoveryRetainedPriority,n.dataset.priority]),focus)&&

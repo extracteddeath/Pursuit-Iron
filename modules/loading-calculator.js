@@ -13,7 +13,7 @@ export function rirLoad(oneRM, reps, rir, increment) {
 export function PlateCalcSheet({ unit, onClose, initialBar = 'barbell', initialWeight = '', initialTab = 'plates', sheetDragRef, selectNumericInput, tools, context = null, contextForTab = null }) {
     const [tab, setTab] = useState(initialTab === 'orm' || initialTab === 'rir' ? 'orm' : 'plates');
     // Exercises' "RIR loads" tool opens the 1RM pane at its load-by-RIR table.
-    useEffect(() => { if (initialTab !== 'rir') return; const t = setTimeout(() => document.querySelector('.wpb-calculator-rir')?.scrollIntoView({ block: 'start' }), 120); return () => clearTimeout(t); }, [initialTab]);
+    useEffect(() => { if (initialTab !== 'rir' || contextForTab) return; const t = setTimeout(() => document.querySelector('.wpb-calculator-rir')?.scrollIntoView({ block: 'start' }), 120); return () => clearTimeout(t); }, [initialTab]);
     const [chosenBar, setBar] = useState(initialBar);
     const bars = tools.bars, bar = bars.some(b => b.id === chosenBar) ? chosenBar : bars[0]?.id;
     const [weight, setWeight] = useState(initialWeight == null ? '' : String(initialWeight));
@@ -56,6 +56,15 @@ export function PlateCalcSheet({ unit, onClose, initialBar = 'barbell', initialW
             ]})
         ]})
     ]});
+    // Direct RIR entry presents the requested result first; the 1RM entry
+    // retains its percentage-first order. Both use the same estimate.
+    const prioritizeRir = !!contextForTab && initialTab === 'rir';
+    const rirTable = estimate.status==='valid' && _jsxs('table',{className:'wpb-calculator-rir','aria-label':'Load by reps and reps in reserve',children:[
+                _jsx('caption',{children:'Load by reps and RIR'}),
+                _jsx('thead',{children:_jsxs('tr',{children:[_jsx('th',{scope:'col',children:'Reps'}),...RIR_COLUMNS.map(rir=>_jsx('th',{scope:'col',children:`RIR ${rir}`},rir))]})}),
+                _jsx('tbody',{children:RIR_REPS.map(reps=>_jsxs('tr',{children:[_jsx('th',{scope:'row',className:'mono',children:reps}),
+                    ...RIR_COLUMNS.map(rir=>_jsx('td',{className:'mono','data-rir-load':`${reps}-${rir}`,children:rirLoad(estimate.oneRM,reps,rir,estimate.increment)},rir))]},reps))})
+            ]});
     const ormView = _jsxs('div', {className:'wpb-calculator-pane',children:[
         _jsxs('div', {className:'wpb-calculator-fields',children:[
             _jsxs('div', {className:'wpb-calculator-field',children:[_jsx('label',{htmlFor:'calculator-orm-weight',children:`Weight (${unit})`}),
@@ -70,20 +79,14 @@ export function PlateCalcSheet({ unit, onClose, initialBar = 'barbell', initialW
         estimate.status==='valid' && _jsxs('div',{className:'wpb-calculator-result',children:[
             _jsx('h3',{children:'Estimated 1RM'}),
             _jsx('strong',{className:'mono wpb-calculator-max','data-estimated-max':estimate.oneRM,children:`${estimate.oneRM} ${unit}`}),
-            _jsx('p',{children:'Epley estimate · training percentages below'}),
+            _jsx('p',{children:prioritizeRir?'Epley estimate · loads by reps and RIR':'Epley estimate · training percentages below'}),
+            prioritizeRir && rirTable,
             _jsx('div',{className:'wpb-calculator-percentages',children:estimate.percentages.map(({percent,load})=>
                 _jsxs(UiAction,{'data-calculator-percent':percent,'aria-label':`${percent}%: ${load} ${unit}. View plates`,onClick:()=>{setWeight(String(load));setTab('plates');},children:[
                     _jsx('span',{children:`${percent}%`}),_jsx('strong',{className:'mono',children:`${load} ${unit}`})
                 ]},percent))}),
             _jsx('p',{children:`Estimates round down to ${estimate.increment} ${unit} steps. Tap a load to check the plates your gym can provide.`}),
-            /* B1080: loads for a rep target at a given reps-in-reserve. The same Epley estimate, read
-               backwards with reps-to-failure = reps + RIR, rounded down to the gym's step. */
-            _jsxs('table',{className:'wpb-calculator-rir','aria-label':'Load by reps and reps in reserve',children:[
-                _jsx('caption',{children:'Load by reps and RIR'}),
-                _jsx('thead',{children:_jsxs('tr',{children:[_jsx('th',{scope:'col',children:'Reps'}),...RIR_COLUMNS.map(rir=>_jsx('th',{scope:'col',children:`RIR ${rir}`},rir))]})}),
-                _jsx('tbody',{children:RIR_REPS.map(reps=>_jsxs('tr',{children:[_jsx('th',{scope:'row',className:'mono',children:reps}),
-                    ...RIR_COLUMNS.map(rir=>_jsx('td',{className:'mono','data-rir-load':`${reps}-${rir}`,children:rirLoad(estimate.oneRM,reps,rir,estimate.increment)},rir))]},reps))})
-            ]})
+            !prioritizeRir && rirTable
         ]})
     ]});
     return _jsx(SessionChoiceDialog,{title:'Calculators',onClose,panelRef:sheetDragRef,className:'wpb-loading-calculator',children:_jsxs('div',{className:'wpb-calculator-body wpb-scroll',children:[

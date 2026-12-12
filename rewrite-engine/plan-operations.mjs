@@ -823,7 +823,7 @@ function retainExactPersonalMethodSequence(old,candidate,catalog){
     if(!audit||audit.status!=='pass'||!same(auditSorted(audit),auditSorted(candidate.audit)))return null;
     next.audit=audit;return next;
 }
-function retainExactPersonalPrescription(old,candidate,catalog){
+function retainExactPersonalPrescription(old,candidate,catalog,{continuousMethodRest=false}={}){
     const sourceAudit=auditFixedSwapWeek(old,catalog);
     if(!sourceAudit||sourceAudit.status!=='pass'||!same(auditSorted(sourceAudit),auditSorted(old.audit)))return candidate;
     const next=structuredClone(candidate);
@@ -835,7 +835,8 @@ function retainExactPersonalPrescription(old,candidate,catalog){
         const methodOwned=row.reviewedPrescription.method!==undefined;
         if(methodOwned&&(!['double','dynamic'].includes(row.reviewedPrescription.method)||row.reviewedPrescription.method!==row.prescription.progressionMethod||
             row.prescription.progressionSelection?.source!=='manual'||row.prescription.progressionSelection?.reason!=='EXPLICIT_METHOD_RETAINED'||
-            row.prescription.restAdjustment||Object.keys(row.reviewedPrescription).sort().join(',')!=='method,policyVersion,progression'))continue;
+            (row.prescription.restAdjustment&&(!continuousMethodRest||!validReviewedRest(row.prescription)))||
+            Object.keys(row.reviewedPrescription).sort().join(',')!=='method,policyVersion,progression'))continue;
         const targetDay=next.sessions.find(d=>d.dayId===day.dayId);
         const target=targetDay?.exercises.find(e=>e.slotId===row.slotId);
         if(!target||same(target,row))continue;
@@ -847,7 +848,8 @@ function retainExactPersonalPrescription(old,candidate,catalog){
             !same(day.executionGroups??[],targetDay.executionGroups??[]))continue;
         const replay=reviewedProgramPrescription({...next,status:'planned',
             ...(old.reviewedPairEdit===true?{reviewedPairEdit:true}:{})},targetDay,target,catalog,
-            {sets:row.sets,reps:row.prescription.reps,rir:row.prescription.rir,method:row.prescription.progressionMethod});
+            {sets:row.sets,reps:row.prescription.reps,rir:row.prescription.rir,method:row.prescription.progressionMethod},
+            {allowReviewedRest:continuousMethodRest});
         const expected=structuredClone(row);
         // A separately reviewed rest choice is restored by the existing
         // exact rest owner after the independently replayed prescription.
@@ -959,11 +961,11 @@ async function reviewProgramPrescription(workspace,request,source){
     if(continuousPersonal&&(!personalMethodChange||!methodWeek))
         return fail('EXACT_CONTINUOUS_PERSONAL_METHOD_ONLY_REQUIRED');
     if(personalMethodChange&&(!['double','dynamic'].includes(q.method)||!['double','dynamic'].includes(row.prescription.progressionMethod)||
-        !personalMethodSwitchBounds(methodWeek,session,row,catalog)||
+        !personalMethodSwitchBounds(methodWeek,session,row,catalog,{allowReviewedRest:continuousPersonal})||
         row.sets!==q.sets||!same(row.prescription.reps,q.reps)||row.prescription.rir!==q.rir))
         return fail('PERSONAL_PROGRESSION_METHOD_TRANSITION_REVIEW_REQUIRED');
     if(row.sets===q.sets&&same(row.prescription.reps,q.reps)&&row.prescription.rir===q.rir&&(q.method===undefined||q.method===row.prescription.progressionMethod))return fail('PROGRAM_PRESCRIPTION_UNCHANGED');
-    const edited=reviewedProgramPrescription(methodWeek,session,row,catalog,q);
+    const edited=reviewedProgramPrescription(methodWeek,session,row,catalog,q,{allowReviewedRest:continuousPersonal});
     if(!edited)return fail('PROGRAM_PRESCRIPTION_OUTSIDE_REVIEWED_POLICY');
     const before=auditFixedSwapWeek(old,catalog);
     if(!before||before.status!=='pass'||!same(auditSorted(before),auditSorted(old.audit)))return fail('PROGRAM_PRESCRIPTION_SOURCE_AUDIT_MISMATCH');
@@ -2776,7 +2778,7 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
                     e.reviewedPrescription.method===e.prescription.progressionMethod&&
                     w.protectedSlotIds?.includes(e.slotId)&&w.exerciseSwapSelections?.some(x=>
                         x.policyVersion==='exercise-swap-selection-v1'&&x.slotId===e.slotId&&x.exerciseId===e.exerciseId)&&
-                    !e.prescription.restAdjustment&&!s.executionGroups?.some(g=>g.optionIds.includes(e.slotId))))));
+                    (!e.prescription.restAdjustment||validReviewedRest(e.prescription))&&!s.executionGroups?.some(g=>g.optionIds.includes(e.slotId))))));
         const personalPrescriptionRetention=!!(isEdit&&source?.customCatalogSnapshots&&(!source.continuous||originalContinuousMethodScope)&&
             !source.archivedBlocks?.length&&!source.futureBlockIntent&&personalPrescriptionWeeks.length);
         if(personalPrescriptionRetention){
@@ -3225,7 +3227,7 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
             if(personalPrescriptionRetention&&old){
                 const paired=retainExactPersonalMethodSequence(old,w,constructionInput.catalog);
                 if(!paired)return fail('EXACT_PERSONAL_METHOD_SEQUENCE_RETENTION_REQUIRED',{weekId:old.id});
-                w=retainExactPersonalPrescription(old,paired,constructionInput.catalog);
+                w=retainExactPersonalPrescription(old,paired,constructionInput.catalog,{continuousMethodRest:!!originalContinuousMethodScope});
             }
             if(personalRestRetention&&old.sessions.some(d=>d.exercises.some(e=>e.prescription?.restAdjustment))){
                 const retained=retainExactPersonalRest(old,w,constructionInput.catalog);

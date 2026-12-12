@@ -1646,7 +1646,7 @@ function ProgramPrescriptionEditor({week,plan,busy,onReview,hasRecipe}){
     const eligible=week.sessions.flatMap(s=>s.exercises.flatMap(e=>{
         const bounds=continuousPersonal?null:manualProgramPrescriptionBounds(week,s,e,catalog);
         const methodWeek=continuousPersonal?continuousPersonalMethodReviewWeek(plan,week,s,e):week;
-        const methodBounds=methodWeek?personalMethodSwitchBounds(methodWeek,s,e,catalog):null;
+        const methodBounds=methodWeek?personalMethodSwitchBounds(methodWeek,s,e,catalog,{allowReviewedRest:continuousPersonal}):null;
         if(!bounds&&!methodBounds)return [];
         // A recipe-owned method is editable through its separate method
         // control only; dose and effort inputs remain unavailable.
@@ -1687,7 +1687,7 @@ function ProgramRestEditor({week,plan,busy,onReview}){
         week.sessions.map(s=>h('div',{key:s.dayId},h('h3',null,sessionName(s)),s.exercises.map(e=>{
             const p=e.prescription,reference=p.role==='hypertrophy_isolation'?90:p.role==='hypertrophy_compound'?150:null;
             const continuousSelection=continuousScope&&continuousPersonalRestSelection(week,s,e);
-            if(continuousScope&&!continuousSelection||reference===null||p.policyVersion!=='reference-prescription-v1'||((e.userOwned||week.protectedSlotIds?.includes(e.slotId))&&!continuousSelection&&!personalAuthoredRestEditable(week,s,e,planCustomCatalog(plan,EXERCISES)))||e.protected||p.owner==='manual'||p.progressionSelection?.source==='manual'||Object.values(p.ownership??{}).includes('user')||p.advancedTechnique||p.strengthScheme||p.straightCurve||p.percentageProtocol||p.legacyPercentageReference||p.legacyAdvancedProgression||p.legacyEffortProfile||s.executionGroups?.some(g=>g.optionIds.includes(e.slotId)))return null;
+            if(continuousScope&&!continuousSelection||reference===null||p.policyVersion!=='reference-prescription-v1'||((e.userOwned||week.protectedSlotIds?.includes(e.slotId))&&!continuousSelection&&!personalAuthoredRestEditable(week,s,e,planCustomCatalog(plan,EXERCISES)))||e.protected||p.owner==='manual'||p.progressionSelection?.source==='manual'&&!continuousSelection||Object.values(p.ownership??{}).includes('user')||p.advancedTechnique||p.strengthScheme||p.straightCurve||p.percentageProtocol||p.legacyPercentageReference||p.legacyAdvancedProgression||p.legacyEffortProfile||s.executionGroups?.some(g=>g.optionIds.includes(e.slotId)))return null;
             return h('form',{key:e.slotId,'data-program-rest-slot':e.slotId,onSubmit:event=>{event.preventDefault();onReview({kind:'edit_program_rest',restEdit:{weekId:week.id,dayId:s.dayId,slotId:e.slotId,restSeconds:Number(new FormData(event.currentTarget).get('restSeconds'))}});}},
                 h('label',null,planExerciseName(plan,e.exerciseId)+' · rest (seconds)',h(UiField,{name:'restSeconds',type:'number',min:reference,max:reference===90?180:300,step:1,required:true,defaultValue:p.restSeconds,disabled:busy})),
                 action('Review rest change',undefined,busy,'text',{type:'submit'}),

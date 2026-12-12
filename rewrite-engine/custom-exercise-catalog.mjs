@@ -167,10 +167,23 @@ export function continuousPersonalRestScope(plan,week){
 export function continuousPersonalRestSelection(week,session,row){
     const p=row?.prescription;
     if(!p||week?.status!=='planned'||p.role!=='hypertrophy_isolation'||!['double','dynamic'].includes(p.progressionMethod)||
-        session.executionGroups?.some(g=>g.optionIds.includes(row.slotId))||row.reviewedPrescription)return false;
+        session.executionGroups?.some(g=>g.optionIds.includes(row.slotId)))return false;
     const base=structuredClone(row);
+    // Only the exact method-only review may coexist with an interior
+    // rest choice. Project its ownership out of identity eligibility,
+    // not the persisted row. Independent recipe replay is still required.
+    if(row.reviewedPrescription){
+        const q=row.reviewedPrescription,selection=p.progressionSelection;
+        if(row.userOwned!==true||row.protected||q.policyVersion!=='reviewed-program-prescription-v1'||
+            q.progression!=='engine'||q.method!==p.progressionMethod||
+            Object.keys(q).sort().join(',')!=='method,policyVersion,progression'||
+            selection?.status!=='method_selected'||selection.method!==q.method||selection.source!=='manual'||
+            selection.reason!=='EXPLICIT_METHOD_RETAINED'||Object.keys(selection).sort().join(',')!=='method,reason,source,status'||
+            p.loadingMode!=='external_load')return false;
+        delete base.reviewedPrescription;delete base.userOwned;delete base.prescription.progressionSelection;
+    }
     if(p.restAdjustment){
-        if(!validReviewedRest(p))return false;
+        if(!validReviewedRest(p)||Object.keys(p.restAdjustment).sort().join(',')!=='policyVersion,referenceSeconds,source')return false;
         base.prescription.restSeconds=p.restAdjustment.referenceSeconds;delete base.prescription.restAdjustment;
     }
     return isPersonalSelection(base,week);
@@ -179,8 +192,8 @@ export function continuousPersonalRestSelection(week,session,row){
 // identity lock for eligibility. It never returns or writes a changed
 // executable row. The caller must still replay the exact saved recipe.
 export function continuousPersonalMethodReviewWeek(plan,week,session,row){
-    if(!continuousPersonalRestScope(plan,week)||!row||
-        row.prescription?.restAdjustment||!continuousPersonalRestSelection(week,session,row))return null;
+    if(!continuousPersonalRestScope(plan,week)||!row||row.reviewedPrescription||
+        !continuousPersonalRestSelection(week,session,row))return null;
     return {...week,protectedSlotIds:week.protectedSlotIds.filter(id=>id!==row.slotId)};
 }
 export function reviewedPersonalRecoveryRow(productive,recovery){

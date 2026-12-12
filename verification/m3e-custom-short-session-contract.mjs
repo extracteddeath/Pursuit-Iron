@@ -120,3 +120,16 @@ const personalMethodLines=readFileSync(process.argv[2],'utf8').split(/\r?\n/).fi
 assert.equal(personalMethodLines.length,1,personalMethodMarker+' must occur exactly once');
 assert.deepEqual(JSON.parse(personalMethodLines[0].slice(personalMethodPrefix.length)),personalMethodExpected);
 console.log(personalMethodMarker+'_CONTRACT',JSON.stringify({fields:Object.keys(personalMethodExpected).length,exact:true}));
+
+const personalReverseMarker='M3E_PERSONAL_METHOD_TRANSITION_REVERSE';
+const personalReverseExpected={...personalMethodExpected,from:'dynamic',to:'double'};
+const personalReturnMarker='M3E_PERSONAL_METHOD_RETURN';
+const personalReturnExpected={from:'dynamic',to:'double',workouts:3,sets:9,receipts:3,exactCatalog:true,exactDose:true,priorReference:true,
+    conservativeHold:true,canonicalWeek:true,coldReplay:true,immutable:true};
+for(const [marker,expected] of [[personalReverseMarker,personalReverseExpected],[personalReturnMarker,personalReturnExpected]]){
+    const prefix='# '+marker+' ';
+    const lines=readFileSync(process.argv[2],'utf8').split(/\r?\n/).filter(l=>l.startsWith(prefix));
+    assert.equal(lines.length,1,marker+' must occur exactly once');
+    assert.deepEqual(JSON.parse(lines[0].slice(prefix.length)),expected);
+    console.log(marker+'_CONTRACT',JSON.stringify({fields:Object.keys(expected).length,exact:true}));
+}

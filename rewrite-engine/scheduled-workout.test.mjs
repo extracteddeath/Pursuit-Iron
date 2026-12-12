@@ -2786,6 +2786,94 @@ test('planned custom exercise scoped catalog supports actual ordinary progressio
         console.log('M3E_PERSONAL_METHOD_RETURN',JSON.stringify({from:method,to:prior.progressionMethod,workouts:3,sets:9,receipts:3,
             exactCatalog:true,exactDose:true,priorReference:true,conservativeHold:true,canonicalWeek:true,coldReplay:true,immutable:true}));
     }
+    // Continuous personal customization is week-local, not a new
+    // permission to change the productive/renewal prescription.
+    {
+        const {continuousPreset}=await import('./continuous-policy.mjs');
+        const continuousRequest={...structuredClone(req),operation:'create_continuous',newPlanId:'custom-continuous-rest',
+            configuration:continuousPreset('guided').configuration};
+        const creation=await reviewPlanOperation(before,continuousRequest);
+        assert.equal(creation.status,'operation_review',JSON.stringify({reason:creation.reason,detail:creation.detail}));
+        let state=(await applyPlanOperation(before,creation,{accepted:true,fingerprint:creation.approvalFingerprint})).workspace;
+        const finishThree=(start,load)=>{
+            assert.equal(start.status,'training_ready',JSON.stringify({reason:start.reason,detail:start.detail}));
+            let actual=start.workspace,timers=[];
+            for(const [i,r] of actual.activeWorkout.rows.entries()){
+                const t=r.target,result=applyScheduledWorkoutEvent(actual,event(actual,'complete',{rowId:r.id,actual:{load:load??t.load,reps:t.reps,rir:t.rir,unit:t.unit}}));
+                assert.equal(result.status,'training_ready');actual=result.workspace;
+                if(i<2){timers.push(actual.activeWorkout.timer.deadline-actual.activeWorkout.timer.startedAt);
+                    assert.deepEqual(restoreWorkout(JSON.parse(JSON.stringify(actual.activeWorkout))).state,actual.activeWorkout);}
+            }
+            const done=applyScheduledWorkoutEvent(actual,event(actual,'finish'));assert.equal(done.status,'training_ready');
+            return {workspace:done.workspace,timers};
+        };
+        state=finishThree(startScheduledWorkout(state,issue(state,'2026-12-01','continuous-rest-first')),25).workspace;
+        const original=structuredClone(state),p=state.plans[0],week=p.weeks[1],row=week.sessions[0].exercises[0];
+        assert.ok(week.protectedSlotIds.includes(slot)&&week.exerciseSwapSelections.some(x=>x.slotId===slot&&x.exerciseId===id));
+        const ctl=createBrowserTrainingController({async read(){return structuredClone(state);},async compareAndSwap(expected,next){
+            if(expected.revision!==state.revision||expected.fingerprint!==await fingerprint(state)||next.revision!==state.revision+1)return false;
+            state=structuredClone(next);return true;
+        }});
+        const request=()=>({operation:'edit_program_rest',expectedWorkspaceRevision:state.revision,sourcePlanId:p.id,
+            expectedPlanRevision:state.plans[0].revision,targetPolicyVersion:p.policyVersion,catalog:[...EXERCISES,snapshot.entry],
+            restEdit:{weekId:week.id,dayId:'upper',slotId:slot,restSeconds:120}});
+        const review=await ctl.reviewPlan(request());
+        assert.equal(review.status,'operation_review',JSON.stringify({reason:review.reason,detail:review.detail}));
+        const next=review.proposal.plan,nextWeek=next.weeks[1],nextRow=nextWeek.sessions[0].exercises[0];
+        const stripped=structuredClone(nextRow);stripped.prescription.restSeconds=90;delete stripped.prescription.restAdjustment;
+        assert.deepEqual(stripped,row);
+        assert.equal(nextWeek.audit.days[0].seconds-week.audit.days[0].seconds,60);
+        assert.deepEqual(nextWeek.protectedSlotIds,week.protectedSlotIds);
+        assert.deepEqual(nextWeek.exerciseSwapSelections,week.exerciseSwapSelections);
+        assert.deepEqual(next.weeks.filter(w=>w.id!==week.id),p.weeks.filter(w=>w.id!==week.id));
+        assert.deepEqual(next.continuous,p.continuous);
+        const boundary=request();boundary.restEdit.weekId=p.weeks.at(-1).id;
+        assert.equal((await ctl.reviewPlan(boundary)).reason,'EXACT_PERSONAL_REST_SCOPE_REQUIRED');
+        const completed=request();completed.restEdit.weekId=p.weeks[0].id;
+        assert.equal((await ctl.reviewPlan(completed)).reason,'PROGRAM_REST_SLOT_PROTECTED');
+        const forged=structuredClone(review);forged.proposal.plan.weeks[1].sessions[0].exercises[0].prescription.restSeconds=150;
+        forged.approvalFingerprint=await fingerprint(forged.proposal);
+        assert.equal((await applyPlanOperation(state,forged,{accepted:true,fingerprint:forged.approvalFingerprint})).reason,'PROGRAM_REST_REVIEW_CHANGED');
+        assert.deepEqual(state,original);
+        assert.equal((await ctl.acceptPlan(review,{accepted:true,fingerprint:review.approvalFingerprint},'continuous-rest')).status,'transaction_committed');
+        const committed=structuredClone(state);
+        assert.equal((await ctl.undoPlan({operationId:'continuous-rest',undoId:'continuous-rest-undo',expectedWorkspaceRevision:state.revision,accepted:true})).status,'transaction_undone');
+        assert.deepEqual(state.plans[0].weeks,p.weeks);
+        const fresh=await ctl.reviewPlan(request());assert.equal(fresh.status,'operation_review');
+        assert.equal((await ctl.acceptPlan(fresh,{accepted:true,fingerprint:fresh.approvalFingerprint},'continuous-rest-reapply')).status,'transaction_committed');
+        assert.deepEqual(state.plans[0].weeks,committed.plans[0].weeks);
+        const exactReconstruction=async(scope)=>{
+            const saved=await restoreSavedConstruction(state.plans[0],EXERCISES);assert.equal(saved.status,'saved_construction_ready');
+            for(const operation of ['optimize','refresh']){
+                const recon=await reviewPlanOperation(state,{operation,expectedWorkspaceRevision:state.revision,sourcePlanId:p.id,
+                    expectedPlanRevision:state.plans[0].revision,targetPolicyVersion:p.policyVersion,scopeWeekIds:[scope],
+                    construction:saved.construction,recordConstructionRecipe:true});
+                assert.equal(recon.status,'operation_unchanged',JSON.stringify({operation,reason:recon.reason,detail:recon.detail}));
+            }
+        };
+        await exactReconstruction(week.id);
+        const secondRequest=issue(state,'2026-12-08','continuous-rest-second');delete secondRequest.equipment[0].calibrationLoad;
+        const second=startScheduledWorkout(state,secondRequest);assert.equal(second.status,'training_ready',JSON.stringify({reason:second.reason,detail:second.detail}));
+        assert.equal(second.reviews[0].referenceId,original.coachingReceipts[0].receiptId);
+        assert.deepEqual(second.workspace.activeWorkout.issuance.exercises[0].customCatalog,snapshot);
+        assert.ok(second.workspace.activeWorkout.rows.every(r=>r.target.restSeconds===120&&[20,25,30].includes(r.target.load)));
+        const secondDone=finishThree(second);assert.deepEqual(secondDone.timers,[120000,120000]);state=secondDone.workspace;
+        await exactReconstruction(p.weeks[2].id);
+        const thirdRequest=issue(state,'2026-12-15','continuous-rest-third');delete thirdRequest.equipment[0].calibrationLoad;
+        const third=startScheduledWorkout(state,thirdRequest);assert.equal(third.status,'training_ready',JSON.stringify({reason:third.reason,detail:third.detail}));
+        assert.equal(third.reviews[0].referenceId,state.coachingReceipts.at(-1).receiptId);
+        assert.ok(third.workspace.activeWorkout.rows.every(r=>r.target.restSeconds===90));
+        const thirdDone=finishThree(third);assert.deepEqual(thirdDone.timers,[90000,90000]);state=thirdDone.workspace;
+        assert.equal(state.finishedWorkouts.length,3);assert.equal(state.coachingReceipts.length,3);
+        assert.deepEqual(state.finishedWorkouts.slice(0,1),original.finishedWorkouts);
+        assert.deepEqual(state.coachingReceipts.slice(0,1),original.coachingReceipts);
+        assert.deepEqual(state.plans[0].continuous,p.continuous);
+        assert.deepEqual(state.plans[0].weeks.at(-1),p.weeks.at(-1));
+        assert.deepEqual(restoreWorkout(JSON.parse(JSON.stringify(state.finishedWorkouts.at(-1)))).state,state.finishedWorkouts.at(-1));
+        console.log('M3E_CONTINUOUS_PERSONAL_INTERIOR_REST',JSON.stringify({workouts:3,sets:9,receipts:3,addedSeconds:60,exactTimers:4,
+            nextWeekRest:90,exactCatalog:true,identityLock:true,renewalUnchanged:true,permissionsUnchanged:true,completedRefused:true,
+            boundaryRefused:true,forgedRefused:true,undo:true,reapply:true,optimize:true,refresh:true,priorReferences:2,coldReplay:true,immutable:true}));
+    }
     const different=startScheduledWorkout(w,issue(w,'2026-12-08','custom-other','B'));
     assert.equal(different.status,'training_ready',JSON.stringify(different));
     assert.equal(different.reviews[0].reason,'EXPLICIT_CALIBRATION');

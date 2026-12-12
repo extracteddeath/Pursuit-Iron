@@ -52,12 +52,12 @@ export async function runSavedWeekTextPilot(){
         const textPanel=await wait(()=>panel.querySelector('[data-saved-week-text]'),'prepared plain text');
         const expected=await exportSharedWeek(plan,week.id,panel.querySelector('[data-share-title]').value);
         check(textPanel.querySelector('textarea').value===expected.text&&expected.text.includes('Week 2 · ')&&expected.text.includes('3 × 8–12 @ 2 RIR · 90s rest'),'exact selected prescription');
-        await click('Copy plain text');
+        await globalThis.clickWeekTextCopy();
         await wait(()=>textPanel.querySelector('[role="status"]')?.textContent==='Week copied.','successful clipboard feedback');
         check(await navigator.clipboard.readText()===expected.text,'system clipboard equals the prepared text');
         Object.defineProperty(navigator.clipboard,'writeText',{configurable:true,value:async()=>{throw new DOMException('Denied','NotAllowedError');}});
         try{
-            await click('Copy plain text');
+            await globalThis.clickWeekTextCopy();
             await wait(()=>textPanel.querySelector('[role="status"]')?.textContent.includes('Select the week text'),'denial feedback');
             check(textPanel.querySelector('textarea').value===expected.text,'manual copy remains available');
         }finally{delete navigator.clipboard.writeText;}

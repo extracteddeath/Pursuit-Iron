@@ -80,7 +80,9 @@ try{
         const context=await browser.createBrowserContext(),page=await context.newPage();
         try{
             const origin='http://127.0.0.1:'+server.address().port;
-            await context.overridePermissions(origin,['clipboard-read','clipboard-write']);
+            await context.overridePermissions(origin,['clipboard-read','clipboard-write','clipboard-sanitized-write']);
+            await page.bringToFront();
+            await page.exposeFunction('clickWeekTextCopy',()=>page.click('[data-saved-week-text] button'));
             await page.goto(origin+'/');
             const result=await page.evaluate(async()=>{
                 const {runSavedWeekTextPilot}=await import('/rewrite-engine/browser-saved-week-text-pilot.mjs');

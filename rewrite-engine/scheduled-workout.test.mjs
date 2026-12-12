@@ -2845,6 +2845,61 @@ test('planned custom exercise scoped catalog supports actual ordinary progressio
         assert.equal(done.workspace.coachingReceipts.length,4);
         assert.deepEqual(restoreWorkout(JSON.parse(JSON.stringify(done.workspace.finishedWorkouts.at(-1)))).state,done.workspace.finishedWorkouts.at(-1));
         console.log('M3E_PERSONAL_ORDER_THEN_PRESCRIPTION',JSON.stringify({workouts:2,sets:12,receipts:4,priorReferences:2,methodRetained:true,coldReplay:true}));
+        // Independent alternate path: after reviewing a personal prescription,
+        // the athlete may still reorder its unissued ordinary isolation row.
+        // Neither the completed first workout nor the owned prescription moves
+        // outside its day or changes any dose, timing or progression bytes.
+        const beforeSameWeek=structuredClone(reordered),authored=beforeSameWeek.plans[0].weeks[1],authoredDay=authored.sessions[0];
+        const orderRequest={operation:'reorder_exercises',expectedWorkspaceRevision:beforeSameWeek.revision,
+            sourcePlanId:p.id,expectedPlanRevision:beforeSameWeek.plans[0].revision,targetPolicyVersion:p.policyVersion,
+            catalog:[...EXERCISES,snapshot.entry],exerciseOrder:{weekId:authored.id,dayId:authoredDay.dayId,
+                slotId:authoredDay.exercises[1].slotId,direction:-1}};
+        const orderAfterPrescription=await reviewPlanOperation(beforeSameWeek,orderRequest);
+        assert.equal(orderAfterPrescription.status,'operation_review',JSON.stringify({reason:orderAfterPrescription.reason,detail:orderAfterPrescription.detail}));
+        const orderApplied=await applyPlanOperation(beforeSameWeek,orderAfterPrescription,{accepted:true,fingerprint:orderAfterPrescription.approvalFingerprint});
+        assert.equal(orderApplied.status,'operation_applied_for_persistence',JSON.stringify({reason:orderApplied.reason,detail:orderApplied.detail}));
+        const orderState=orderApplied.workspace,orderPlan=orderState.plans[0],orderWeek=orderPlan.weeks[1];
+        assert.deepEqual(orderWeek.sessions[0].exercises,[...authoredDay.exercises].reverse());
+        assert.deepEqual(orderWeek.audit,authored.audit);
+        assert.deepEqual(orderWeek.protectedSlotIds,authored.protectedSlotIds);
+        assert.deepEqual(orderPlan.weeks.filter(w=>w.id!==authored.id),beforeSameWeek.plans[0].weeks.filter(w=>w.id!==authored.id));
+        assert.deepEqual(orderPlan.customCatalogSnapshots,beforeSameWeek.plans[0].customCatalogSnapshots);
+        assert.deepEqual(orderState.finishedWorkouts,beforeSameWeek.finishedWorkouts);
+        assert.deepEqual(orderState.coachingReceipts,beforeSameWeek.coachingReceipts);
+        const orderRecipe=await restoreSavedConstruction(orderPlan,EXERCISES);
+        assert.equal(orderRecipe.status,'saved_construction_ready');
+        for(const operation of ['optimize','refresh']){
+            const recon=await reviewPlanOperation(orderState,{operation,expectedWorkspaceRevision:orderState.revision,
+                sourcePlanId:p.id,expectedPlanRevision:orderPlan.revision,targetPolicyVersion:p.policyVersion,
+                scopeWeekIds:[authored.id],construction:orderRecipe.construction,recordConstructionRecipe:true});
+            assert.equal(recon.status,'operation_unchanged',JSON.stringify({operation,reason:recon.reason,detail:recon.detail}));
+        }
+        const reorderedStart=startScheduledWorkout(orderState,{expectedWorkspaceRevision:orderState.revision,
+            expectedPlanRevision:orderPlan.revision,planId:p.id,sessionId:nextSession.id,today:'2026-12-08',
+            issuedAt:Date.parse('2026-12-08T15:00Z'),workoutId:'personal-prescription-then-order',equipment:bindings});
+        assert.equal(reorderedStart.status,'training_ready',JSON.stringify({reason:reorderedStart.reason,detail:reorderedStart.detail}));
+        for(const receipt of predecessor.coachingReceipts)assert.equal(reorderedStart.reviews.find(r=>r.slotId===receipt.identity.slotId)?.referenceId,receipt.receiptId);
+        const reorderedActive=reorderedStart.workspace.activeWorkout;
+        assert.deepEqual(reorderedActive.rows.map(r=>r.identity.slotId),orderWeek.sessions[0].exercises.flatMap(e=>Array(e.sets).fill(e.slotId)));
+        const reorderedPersonal=reorderedActive.issuance.exercises.find(e=>e.identity.slotId===slot);
+        assert.deepEqual(reorderedPersonal.customCatalog,snapshot);
+        assert.deepEqual(reorderedPersonal.progressionContext,issuedPersonal.progressionContext);
+        let reorderedActual=reorderedStart.workspace;
+        for(const row of reorderedActive.rows){
+            const {load,reps,rir,unit}=row.issuedTarget;
+            const result=applyScheduledWorkoutEvent(reorderedActual,event(reorderedActual,'complete',{rowId:row.id,actual:{load,reps,rir,unit}}));
+            assert.equal(result.status,'training_ready');reorderedActual=result.workspace;
+        }
+        const reorderedDone=applyScheduledWorkoutEvent(reorderedActual,event(reorderedActual,'finish'));
+        assert.equal(reorderedDone.status,'training_ready');
+        assert.equal(reorderedDone.workspace.coachingReceipts.length,4);
+        assert.deepEqual(reorderedDone.workspace.finishedWorkouts.slice(0,-1),beforeSameWeek.finishedWorkouts);
+        assert.deepEqual(reorderedDone.workspace.coachingReceipts.slice(0,2),beforeSameWeek.coachingReceipts);
+        assert.deepEqual(restoreWorkout(JSON.parse(JSON.stringify(reorderedDone.workspace.finishedWorkouts.at(-1)))).state,reorderedDone.workspace.finishedWorkouts.at(-1));
+        assert.deepEqual(reordered,beforeSameWeek);
+        console.log('M3E_PERSONAL_PRESCRIPTION_THEN_ORDER',JSON.stringify({workouts:2,sets:12,receipts:4,priorReferences:2,
+            exactAuthoredRow:true,unchangedAudit:true,exactCatalog:true,optimize:true,refresh:true,actualOrder:true,coldReplay:true,immutable:true}));
+
     }
     const pairEvidence=[];
     for(const kind of ['ordered_sequence','superset']){

@@ -20,7 +20,7 @@ import {reviewShortSession} from './short-session.mjs';
 import {calendarToday,initializeCalendar,validateCalendar,scheduleMode,dayNumber} from './training-calendar.mjs';
 import {validatePlanHistory,planWeekHistory} from './continuous-history.mjs';
 import {reviewProgression} from './double-progression.mjs';
-import {constrainAmplifierProgression,reviewAutomaticAmplifierHold,reviewManualAmplifierLineage,verifyManualAmplifierDecisionProvenance} from './amplifier-progression.mjs';
+import {constrainAmplifierProgression,reviewAutomaticAmplifierHold,reviewManualAmplifierLineage,verifyManualAmplifierDecisionProvenance,verifyIssuedAmplifierDecisionProvenance} from './amplifier-progression.mjs';
 import {reviewManualPrescriptionIssuance} from './manual-prescription-issuance.mjs';
 import {reviewLegacyAdvancedIssuance,reviewLegacyAdvancedExit} from './legacy-advanced-progression.mjs';
 import {compileReviewedLegacyPercentage} from './legacy-percentage-issuance-contract.mjs';
@@ -1958,6 +1958,8 @@ export function reviewFinishedReceiptRepair(workspace,workoutId){
         return fail('EXACT_FINISHED_SNAPSHOT_REPLAY_REQUIRED');
     if(!verifyManualAmplifierDecisionProvenance(workspace,r.state))
         return fail('FINISHED_MANUAL_AMPLIFIER_AUTHORITY_REQUIRED');
+    if(!verifyIssuedAmplifierDecisionProvenance(workspace,r.state))
+        return fail('FINISHED_ISSUED_AMPLIFIER_AUTHORITY_REQUIRED');
     if(r.state.issuance.freestyle!==undefined){
         if(!validFreestyleIssuance(r.state.issuance)||!verifyFreestyleProgressionProvenance(workspace,r.state)||freestyleCalendarConflict(workspace,workoutId))
             return fail('FINISHED_FREESTYLE_AUTHORITY_REQUIRED');

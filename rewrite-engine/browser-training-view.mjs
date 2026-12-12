@@ -6541,7 +6541,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                     h(CheckCircle2,{size:22,'aria-hidden':true}),h('span',{className:'wpb-m3-visually-hidden'},'Finish workout'))):
             h(UiRootHeader,{title:creatingPlan?'New plan':settingsPanel?SETTINGS_TITLES[settingsPanel]:PAGE_TITLE[page]??page,
                 actions:page==='Profile'||managingProgram||page==='Coach'&&coachSections.length>0||searchAvailable?[
-                    managingProgram&&h(UiAction,{key:'program-sections',variant:'icon','data-icon-only':true,'data-program-directory-shortcut':true,'aria-label':'Program sections',title:'Program sections',disabled:busy||!!visibleSettings,onClick:()=>jumpProgramSection('directory')},h(Layers,{size:22,'aria-hidden':true})),
+                    managingProgram&&v&&h(UiAction,{key:'program-sections',variant:'icon','data-icon-only':true,'data-program-directory-shortcut':true,'aria-label':'Program sections',title:'Program sections',disabled:busy||!!visibleSettings,onClick:()=>jumpProgramSection('directory')},h(Layers,{size:22,'aria-hidden':true})),
                     page==='Coach'&&coachSections.length>0&&h(UiAction,{key:'coach-sections',variant:'icon','data-icon-only':true,'data-coach-directory-shortcut':true,'aria-label':'Coach sections',title:'Coach sections',disabled:busy||!!visibleSettings,onClick:()=>jumpCoachSection('directory')},h(Layers,{size:22,'aria-hidden':true})),
                     page==='Profile'&&h(UiAction,{key:'settings',variant:'icon','data-icon-only':true,'data-profile-settings-shortcut':true,'aria-label':'Settings',title:'Settings',disabled:busy,onClick:()=>changePage('Settings')},h(Settings2,{size:22,'aria-hidden':true})),
                     searchAvailable&&h(UiAction,{key:'search',variant:'icon','data-icon-only':true,className:'wpb-root-search','aria-label':'Search',title:'Search',onClick:openGlobalSearch},h(Search,{size:20,'aria-hidden':true}))
@@ -6704,7 +6704,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             h('p',{className:'wpb-rewrite-support'},'Reviewed recovery requires volume, phase and deload permission. Hypertrophy phase renewal requires separate phase permission, comparable completed workouts and reviewed block length. Cross-phase strength and peak personal programming require additional review.'))),
         page==='Coach'&&v&&!v.mode.coaching&&section('Continuous coaching',h('div',null,
             h('p',null,'This plan does not have an active continuous coaching configuration.'),action('Program management',()=>changePage('Program'),busy))),
-        screen&&managingProgram&&h(UiCard,{as:'section',className:'wpb-you-settings-group','data-program-section-directory':true,tabIndex:-1,'aria-label':'Program sections'},
+        screen&&managingProgram&&v&&h(UiCard,{as:'section',className:'wpb-you-settings-group','data-program-section-directory':true,tabIndex:-1,'aria-label':'Program sections'},
             h(UiSectionTitle,{className:'wpb-rewrite-program-directory-title'},'Manage your program'),
             programSections.map(([key,headline,supporting,Icon])=>h(UiListItem,{key,className:'wpb-you-settings-row',
                 disabled:busy||!!visibleSettings,'data-program-section-link':key,onClick:()=>jumpProgramSection(key),
@@ -6737,9 +6737,11 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                     h('p',null,b.completedObservedWeeks+' of '+b.weekCount+' verified weeks'),
                     h('dl',null,Object.entries(b.plannedAverageMilliSets).filter(([id,n])=>id.startsWith('direct.')&&n>0)
                         .map(([id,n])=>h('div',{key:id},h('dt',null,label(id.slice(7))),h('dd',null,(n/1000).toLocaleString(undefined,{maximumFractionDigits:2})+' direct sets/week'))))))))),'cycle'),
-        screen&&managingProgram&&section('Create training plan',
-            h('div',null,action(hasBuilderDraft?'Resume plan draft':'Create plan',()=>showBuilder(true),busy||!!active,'primary'),
-                action('Browse program gallery',()=>setGalleryOpen(true),busy||!!active||!!visibleSettings,'tonal',{'data-gallery-open':true})),'create'),
+        screen&&managingProgram&&section(v?'Create training plan':'Start your training plan',
+            h('div',{className:'wpb-rewrite-program-create','data-program-create-options':v?'existing':'empty'},
+                !v&&h('p',{className:'wpb-rewrite-support'},hasBuilderDraft?'Continue your saved draft, or explore the available starters.':'Build a plan around your schedule, equipment and goals, or customize a starter.'),
+                action(hasBuilderDraft?'Resume plan draft':'Create plan',()=>showBuilder(true),busy||!!active,'primary'),
+                action('Browse program gallery',()=>setGalleryOpen(true),busy||!!active||!!visibleSettings,'tonal',{'data-gallery-open':true,'aria-expanded':galleryOpen})),'create'),
         screen&&managingProgram&&galleryOpen&&!active&&h(ProgramGallery,{busy:busy||!!visibleSettings,protectedDraft:hasBuilderDraft,onSelect:useGalleryStarter,onClose:()=>setGalleryOpen(false)}),
         creatingPlan&&h('div',{className:'wpb-rewrite-creation'},
             !visibleSettings&&h(BuilderForm,{busy,onReview:reviewCreation,failedReview:builderFailure,today:v?.calendar?.today,personalOptions:screen.personalExerciseOptions??[],

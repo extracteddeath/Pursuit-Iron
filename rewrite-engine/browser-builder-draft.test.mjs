@@ -410,6 +410,41 @@ test('screen requires exact separate consent for reviewed native wave accessory 
     console.log('NATIVE_WAVE_RESTORATION_CONSENT',JSON.stringify({missingRefused:true,wrongRefused:true,exactAccepted:true,oneStart:true}));
 });
 
+test('screen readiness approval composes with exact wave and peak consent without authorizing a stale start',async()=>{
+    const {createTrainingScreenSession}=await import('./browser-training-screen.mjs');
+    const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
+    const slotId='upper:curl',exerciseId='db_curl',inventory={kind:'grid',unit:'lb',minimum:5,maximum:100,increment:5};
+    const readiness={status:'readiness_ready',reviewRequired:true,signals:[{kind:'combined_stress_budget',dimension:'systemic'}]};
+    const wave=[{slotId,targets:[{load:25,reps:10,rir:2}]}],peak={status:'peak_event_review',conflicts:[{kind:'EVENT_DATE_PASSED'}]};
+    const projection={status:'training_screen_ready',workspaceRevision:3,selectedPlanId:'p',selectionLocked:false,
+        view:{canStart:true,planRevision:2,plan:{preferences:{readinessMode:'review'}},calendar:{next:{id:'session'}},nextSession:{session:{exercises:[{slotId,exerciseId,sets:1,prescription:{}}]}}}};
+    let started=0,elapsedMs=0;
+    const controller={readTrainingScreen:async()=>structuredClone(projection),
+        reviewGymBinding:async()=>({status:'gym_binding_ready',exerciseId,binding:{slotId,gymId:'g',equipmentInstanceId:'db',attachmentId:'none',inventory}}),
+        reviewStart:async request=>{
+            assert.deepEqual(request.readiness,{catalog:EXERCISES,accepted:false});
+            return {status:'workout_start_review',request:{...request,readiness:{...request.readiness,accepted:true,review:structuredClone(readiness)},peakEvent:{accepted:true,review:structuredClone(peak)}},waveRestorationReviews:structuredClone(wave)};
+        },
+        start:async request=>{assert.deepEqual(request.readiness.review,readiness);started++;return {status:'training_ready'};}};
+    const ui=createTrainingScreenSession(controller,{today:()=> '2026-12-09',clock:()=>({wallMs:1000+elapsedMs,elapsedMs,timebaseId:'test'}),newId:()=> 'readiness-start'});
+    const args={workspaceRevision:3,calibrations:[]};
+    const consent={readinessAccepted:true,readinessReview:readiness,waveRestorationAccepted:true,waveRestorationReviews:wave,peakEventAccepted:true,peakEventReview:peak};
+    assert.equal((await ui.reviewStart(args)).status,'workout_start_review');
+    assert.equal((await ui.acceptStart({...consent,waveRestorationAccepted:false})).reason,'EXACT_WAVE_RESTORATION_APPROVAL_REQUIRED');
+    assert.equal((await ui.acceptStart({...consent,readinessAccepted:false})).reason,'EXACT_SESSION_READINESS_APPROVAL_REQUIRED');
+    assert.equal((await ui.acceptStart({...consent,readinessReview:{...readiness,signals:[]}})).reason,'EXACT_SESSION_READINESS_APPROVAL_REQUIRED');
+    assert.equal((await ui.acceptStart({...consent,peakEventAccepted:false})).reason,'EXACT_PEAK_EVENT_TIMING_APPROVAL_REQUIRED');
+    assert.equal(started,0);
+    elapsedMs=31000;
+    assert.equal((await ui.acceptStart(consent)).reason,'WORKOUT_START_REVIEW_EXPIRED');
+    assert.equal((await ui.acceptStart(consent)).reason,'WORKOUT_START_REVIEW_REQUIRED');
+    assert.equal(started,0);
+    assert.equal((await ui.reviewStart(args)).status,'workout_start_review');
+    assert.equal((await ui.acceptStart(consent)).status,'training_ready');
+    assert.equal(started,1);
+    console.log('M3E_READINESS_COMPOSED_CONSENT',JSON.stringify({configuredCatalog:true,waveRequired:true,readinessRequired:true,forgedRefused:true,peakRequired:true,expiredRefused:true,oneStart:true}));
+});
+
 // Probe the four-day power/hypertrophy topology before enabling a gallery
 // mapping. This is a newly authored candidate, never execution of a PI seed.
 test('PHUL gallery candidate requires four audited mixed-phase weeks and exact early strength anchors',async()=>{

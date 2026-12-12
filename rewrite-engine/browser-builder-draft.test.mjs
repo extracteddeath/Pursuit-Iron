@@ -449,6 +449,38 @@ test('screen readiness approval composes with exact wave and peak consent withou
     console.log('M3E_READINESS_COMPOSED_CONSENT',JSON.stringify({configuredCatalog:true,waveRequired:true,readinessRequired:true,forgedRefused:true,peakRequired:true,cancelledRefused:true,expiredRefused:true,oneStart:true}));
 });
 
+test('readiness settings cancellation and in-flight invalidation require a fresh exact review',async()=>{
+    const {createTrainingScreenSession}=await import('./browser-training-screen.mjs');
+    const screen={status:'training_screen_ready',workspaceRevision:2,selectedPlanId:'p',selectionLocked:false,
+        view:{plan:{id:'p',revision:1,policyVersion:'rewrite-v1',preferences:{readinessMode:'off'}}}};
+    let applied=0,release,entered,delay=false;
+    const waitForReview=()=>new Promise(resolve=>{entered=resolve;});
+    const controller={readTrainingScreen:async()=>structuredClone(screen),
+        reviewPlan:async request=>{
+            assert.deepEqual(request.workoutReviews,{readinessMode:'review'});
+            if(delay){await new Promise(resolve=>{release=resolve;entered();});}
+            return {status:'operation_review',approvalFingerprint:'exact-reviewed-settings',proposal:{operation:'configure_workout_reviews'}};
+        },
+        acceptPlan:async()=>{applied++;return {status:'transaction_committed',workspace:{revision:3},receipt:{planId:'p'}};}};
+    const ui=createTrainingScreenSession(controller,{today:()=> '2026-12-09',clock:()=>({wallMs:1000,elapsedMs:0,timebaseId:'test'}),newId:()=> 'settings-id'});
+    const args={workspaceRevision:2,kind:'configure_workout_reviews',workoutReviews:{readinessMode:'review'}};
+    const first=await ui.reviewPlanSettings(args);
+    assert.equal(first.status,'operation_review');
+    const approval={accepted:true,fingerprint:first.approvalFingerprint};
+    ui.invalidatePlanSettingsReview();
+    assert.equal((await ui.acceptPlanSettings(approval)).reason,'EXACT_PLAN_SETTINGS_APPROVAL_REQUIRED');
+    delay=true;const began=waitForReview(),pending=ui.reviewPlanSettings(args);
+    await began;ui.invalidatePlanSettingsReview();release();
+    assert.equal((await pending).reason,'PLAN_SETTINGS_REVIEW_INVALIDATED');
+    assert.equal((await ui.acceptPlanSettings(approval)).reason,'EXACT_PLAN_SETTINGS_APPROVAL_REQUIRED');
+    assert.equal(applied,0);
+    delay=false;const fresh=await ui.reviewPlanSettings(args);
+    assert.equal(fresh.status,'operation_review');
+    assert.equal((await ui.acceptPlanSettings({accepted:true,fingerprint:fresh.approvalFingerprint})).status,'transaction_committed');
+    assert.equal(applied,1);
+    console.log('M3E_READINESS_SETTINGS_REVOCATION',JSON.stringify({cancelled:true,inFlightRefused:true,staleRefused:true,unchanged:true,freshAccepted:true,oneCommit:true}));
+});
+
 // Probe the four-day power/hypertrophy topology before enabling a gallery
 // mapping. This is a newly authored candidate, never execution of a PI seed.
 test('PHUL gallery candidate requires four audited mixed-phase weeks and exact early strength anchors',async()=>{

@@ -2992,4 +2992,37 @@ test('scheduled manual amplifier cannot bypass adverse exact-scope lineage with 
         heldEvent:true,unmarkedGapNotCounted:true,oneHeldInsufficient:true,twoConsecutive:true,exactOrigin:true,
         missingToleranceRefused:true,tamperedConsentRefused:true,explicitConsent:true,completedReentry:true,
         asOfTolerance:true,immutable:true,coldReplay:true}));
+    // New consent records must survive both the individual replay and
+    // cross-workout encrypted backup authority with original feedback.
+    const {verifyManualAmplifierDecisionProvenance}=await import('./amplifier-progression.mjs');
+    for(const snapshot of w.finishedWorkouts)assert.equal(verifyManualAmplifierDecisionProvenance(w,snapshot),true);
+    const reentrySnapshot=w.finishedWorkouts.find(x=>x.workoutId==='manual-reentry');
+    const absent=structuredClone(w);absent.exerciseFeedbackEvents=absent.exerciseFeedbackEvents.filter(e=>e.workoutId!==h3.workoutId);
+    assert.equal(verifyManualAmplifierDecisionProvenance(absent,reentrySnapshot),false);
+    const {createEncryptedWorkspaceBackup,verifyEncryptedWorkspaceBackup,reviewWorkspaceRestore,restoreWorkspaceBackup}=await import('./workspace-backup.mjs');
+    const password='manual amplifier lineage acceptance';
+    const originalWorkspace=structuredClone(w),backup=await createEncryptedWorkspaceBackup(w,password);
+    assert.equal(backup.status,'encrypted_backup_ready',JSON.stringify(backup).slice(0,2000));
+    assert.equal((await verifyEncryptedWorkspaceBackup(backup.backup,password)).status,'encrypted_backup_verified');
+    const missingFeedback=await createEncryptedWorkspaceBackup(absent,password);
+    assert.equal(missingFeedback.reason,'BACKUP_HISTORY_REVIEW_REQUIRED',JSON.stringify(missingFeedback));
+    const destination={revision:0,plans:[]},safety=await createEncryptedWorkspaceBackup(destination,password);
+    const reviewed=await reviewWorkspaceRestore(destination,backup.backup,password);
+    assert.equal(reviewed.status,'workspace_restore_review',JSON.stringify(reviewed).slice(0,2000));
+    const feedbackImpact=reviewed.proposal.replacementCoverage.find(x=>x.key==='exerciseFeedbackEvents');
+    assert.deepEqual(feedbackImpact,{key:'exerciseFeedbackEvents',current:0,replacement:w.exerciseFeedbackEvents.length,
+        identical:0,currentNotIdentical:0,replacementNotIdentical:w.exerciseFeedbackEvents.length});
+    let saved=structuredClone(destination);
+    const restored=await restoreWorkspaceBackup({read:async()=>structuredClone(saved),compareAndSwapRestore:async(expected,next)=>{
+        if(expected.revision!==saved.revision||expected.fingerprint!==await fingerprint(saved))return false;
+        saved=structuredClone(next);return true;
+    }},{backup:backup.backup,password,review:reviewed,approval:{accepted:true,fingerprint:reviewed.approvalFingerprint},
+        safetyBackup:safety.backup,safetyPassword:password});
+    assert.equal(restored.status,'workspace_restored',JSON.stringify(restored).slice(0,2000));
+    assert.deepEqual(saved.finishedWorkouts,w.finishedWorkouts);assert.deepEqual(saved.exerciseFeedbackEvents,w.exerciseFeedbackEvents);
+    assert.equal(verifyManualAmplifierDecisionProvenance(saved,saved.finishedWorkouts.find(x=>x.workoutId==='manual-reentry')),true);
+    assert.deepEqual(w,originalWorkspace);
+    console.log('M3E_MANUAL_AMPLIFIER_BACKUP_PROVENANCE',JSON.stringify({actual:true,workouts:9,
+        exactFeedbackImpact:true,historyAuthority:true,missingFeedbackRefused:true,encryptedVerified:true,
+        safetyCopy:true,actualRestore:true,originalAsOf:true,immutable:true}));
 });

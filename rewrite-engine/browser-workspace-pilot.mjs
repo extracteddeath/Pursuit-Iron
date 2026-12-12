@@ -162,7 +162,7 @@ export async function runBrowserWorkspacePilot(){
                 const restoreImpact=await waitFor(()=>backupPanel.querySelector('[data-restore-impact]'),'exact record replacement impact');
                 const impactRows=[...restoreImpact.querySelectorAll('[data-restore-impact-row]')];
                 const identicalPlans=restoreImpact.querySelector('[data-restore-impact-row="plans"] [data-restore-impact-identical]');
-                check(impactRows.length===8&&Number(identicalPlans?.dataset.restoreImpactIdentical)===baseline.plans.length,'all impact collections and exact identical plan count');
+                check(impactRows.length===9&&restoreImpact.querySelector('[data-restore-impact-row="exerciseFeedbackEvents"]')&&Number(identicalPlans?.dataset.restoreImpactIdentical)===baseline.plans.length,'all impact collections and exact identical plan count');
                 check(!restoreImpact.querySelector('[data-restore-impact-current],[data-restore-impact-replacement]'),'identical snapshot does not invent record differences');
                 check(backupPanel.querySelector('[data-restore-review]')&&[...backupPanel.querySelectorAll('button')].find(b=>b.textContent==='Replace workspace with reviewed backup')?.disabled,'impact review cannot replace workspace without safety copy');
                 check(same(baseline,await store.read()),'impact review is read only');
@@ -570,7 +570,7 @@ export async function runBrowserWorkspacePilot(){
             const mounted=async fn=>{
                 const screen=manualUI();await screen.select(dp.id);
                 const shell=document.createElement('div');document.body.append(shell);const mount=createRoot(shell);
-                const find=async(predicate,message)=>{const end=performance.now()+15000;while(performance.now()<end){const value=predicate();if(value)return value;await new Promise(resolve=>setTimeout(resolve,25));}throw Error(message+' '+shell.textContent.slice(-3500));};
+                const find=async(predicate,message)=>{const end=globalThis.performance.now()+15000;while(globalThis.performance.now()<end){const value=predicate();if(value)return value;await new Promise(resolve=>setTimeout(resolve,25));}throw Error(message+' '+shell.textContent.slice(-3500));};
                 const btn=title=>[...shell.querySelectorAll('button')].find(e=>e.textContent===title&&!e.disabled);
                 const ready=()=>shell.querySelector('main')?.getAttribute('aria-busy')==='false';
                 const rowEl=id=>[...shell.querySelectorAll('[data-row-id]')].find(e=>e.dataset.rowId===id);

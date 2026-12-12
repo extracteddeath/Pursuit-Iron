@@ -156,7 +156,7 @@ test('restore review discloses exact replacement impact even at equal counts and
     const review=await reviewWorkspaceRestore(current,backup.backup,password);
     assert.equal(review.status,'workspace_restore_review');
     const impact=review.proposal.replacementCoverage;
-    assert.equal(impact.length,8);
+    assert.equal(impact.length,9);
     assert.deepEqual(impact.find(r=>r.key==='history'),{key:'history',current:4,replacement:4,identical:1,currentNotIdentical:3,replacementNotIdentical:3});
     assert.ok(impact.filter(r=>r.key!=='history').every(r=>r.current===0&&r.replacement===0&&r.identical===0&&r.currentNotIdentical===0&&r.replacementNotIdentical===0));
     assert.ok(!JSON.stringify(impact).includes('private-'));

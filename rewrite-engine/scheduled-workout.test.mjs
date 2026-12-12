@@ -3374,6 +3374,41 @@ test('scheduled optional amplifier authored and automatic prescriptions retain e
             feedback:{fatigue:'high',discomfort:'none',preference:'neutral'}}});
         assert.equal(correction.status,'training_ready',JSON.stringify(correction));
         assert.equal(verifyIssuedAmplifierDecisionProvenance(correction.workspace,stopped.snap),true);
+        const history=await createBrowserTrainingController({read:async()=>structuredClone(w)}).readHistory();
+        assert.equal(history.status,'training_history_ready',JSON.stringify(history).slice(0,1000));
+        assert.equal(history.workouts.length,7);
+        const badHistory=await createBrowserTrainingController({read:async()=>structuredClone(forged)}).readHistory();
+        assert.equal(badHistory.reason,'ISSUED_AMPLIFIER_DECISION_PROVENANCE_REQUIRED');
+        if(source==='authored'){
+            const {createEncryptedWorkspaceBackup,verifyEncryptedWorkspaceBackup,reviewWorkspaceRestore,restoreWorkspaceBackup}=await import('./workspace-backup.mjs');
+            const password='issued amplifier provenance acceptance';
+            const backup=await createEncryptedWorkspaceBackup(correction.workspace,password);
+            assert.equal(backup.status,'encrypted_backup_ready',JSON.stringify(backup).slice(0,2000));
+            assert.equal((await verifyEncryptedWorkspaceBackup(backup.backup,password)).status,'encrypted_backup_verified');
+            const refused=await createEncryptedWorkspaceBackup(forged,password);
+            assert.equal(refused.reason,'BACKUP_HISTORY_REVIEW_REQUIRED');
+            assert.equal(refused.detail.reviewed.reason,'FINISHED_ISSUED_AMPLIFIER_AUTHORITY_REQUIRED');
+            const destination={revision:0,plans:[]},safety=await createEncryptedWorkspaceBackup(destination,password);
+            assert.equal(safety.status,'encrypted_backup_ready');
+            const reviewed=await reviewWorkspaceRestore(destination,backup.backup,password);
+            assert.equal(reviewed.status,'workspace_restore_review',JSON.stringify(reviewed).slice(0,2000));
+            let restored=structuredClone(destination);
+            const result=await restoreWorkspaceBackup({read:async()=>structuredClone(restored),compareAndSwapRestore:async(expected,next)=>{
+                if(expected.revision!==restored.revision||expected.fingerprint!==await fingerprint(restored))return false;
+                restored=structuredClone(next);return true;
+            }},{backup:backup.backup,password,review:reviewed,approval:{accepted:true,fingerprint:reviewed.approvalFingerprint},
+                safetyBackup:safety.backup,safetyPassword:password});
+            assert.equal(result.status,'workspace_restored',JSON.stringify(result).slice(0,2000));
+            for(const k of ['plans','finishedWorkouts','coachingReceipts','extensionReceipts','warmupReceipts','exerciseFeedbackEvents'])
+                assert.deepEqual(restored[k],correction.workspace[k]);
+            const cold=JSON.parse(JSON.stringify(restored));
+            assert.ok(cold.finishedWorkouts.every(s=>verifyIssuedAmplifierDecisionProvenance(cold,s)));
+            const coldHistory=await createBrowserTrainingController({read:async()=>structuredClone(cold)}).readHistory();
+            assert.equal(coldHistory.status,'training_history_ready');assert.equal(coldHistory.workouts.length,7);
+            console.log('M3E_ISSUED_AMPLIFIER_BACKUP_PROVENANCE',JSON.stringify({actual:true,workouts:7,validHistory:true,
+                forgedHistoryRefused:true,forgedBackupRefused:true,encryptedVerified:true,safetyCopy:true,actualRestore:true,
+                exactCollections:true,coldHistory:true,originalAsOf:true,immutable:true}));
+        }
         assert.deepEqual(w,saved);
     }
     console.log('M3E_ISSUED_AMPLIFIER_PROVENANCE',JSON.stringify({actual:true,workouts:21,allSources:true,validHistory:true,missingHeldRefused:true,

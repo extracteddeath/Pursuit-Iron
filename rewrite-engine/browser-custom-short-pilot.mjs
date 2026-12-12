@@ -120,10 +120,11 @@ export async function runBrowserCustomShortPilot({readinessMode=false}={}){
                 if(index===0){
                     check(!panel.querySelector('[data-readiness-start-acknowledgement]')&&panel.textContent.includes('before time-limit omissions'),'advice without false consent requirement');
                 }else{
-                    const ack=panel.querySelector('[data-readiness-start-acknowledgement]');
+                    const ack=await wait(()=>host.querySelector('[data-rewrite-page="Home"][aria-busy="false"]')&&panel.querySelector('[data-readiness-start-acknowledgement]:not(:disabled)'),'settled readiness acknowledgement');
                     check(ack&&!ack.checked&&!button('Start reviewed workout'),'unchecked readiness blocks start');
                     check(panel.querySelector('[data-readiness-signal="combined_muscle_workload"]'),'exact combined workload signal');
-                    check((await mountedSession.acceptStart()).reason==='EXACT_SESSION_READINESS_APPROVAL_REQUIRED','screen refuses direct unapproved start');
+                    const unapproved=await mountedSession.acceptStart();
+                    check(unapproved.reason==='EXACT_SESSION_READINESS_APPROVAL_REQUIRED','screen refuses direct unapproved start '+JSON.stringify(unapproved));
                     check((await mountedSession.acceptStart({readinessAccepted:true,readinessReview:{}})).reason==='EXACT_SESSION_READINESS_APPROVAL_REQUIRED','screen refuses forged review');
                     check(same(before,await store.read()),'readiness refusals immutable');
                     await capture('custom-readiness-review',panel);
@@ -133,7 +134,7 @@ export async function runBrowserCustomShortPilot({readinessMode=false}={}){
                     check((await mountedSession.acceptStart({readinessAccepted:true,readinessReview:{}})).reason==='WORKOUT_START_REVIEW_REQUIRED','cancel revokes start authority');
                     check(same(before,await store.read()),'cancelled readiness immutable');
                     await click('Review prescribed sets');
-                    const fresh=await wait(()=>host.querySelector('[data-readiness-start-acknowledgement]'),'fresh readiness acknowledgement');
+                    const fresh=await wait(()=>host.querySelector('[data-rewrite-page="Home"][aria-busy="false"]')&&host.querySelector('[data-readiness-start-acknowledgement]:not(:disabled)'),'fresh readiness acknowledgement');
                     check(!fresh.checked&&!button('Start reviewed workout'),'fresh consent required after cancellation');
                     fresh.click();await wait(()=>button('Start reviewed workout'),'fresh consent granted');
                     console.log('M3E_MOUNTED_READINESS_REVOCATION',JSON.stringify({actual:true,cancelled:true,staleRefused:true,freshUnchecked:true,freshAccepted:true,immutable:true}));

@@ -3332,6 +3332,13 @@ try{
         if(screenshotDir)for(const name of ['verified-progress-week','verified-progress-consistency','verified-progress-improvements','verified-progress-improvement-source']){
             const png=await readFile(resolve(screenshotDir,name+'.png'));assert.equal(png.subarray(0,8).toString('hex'),'89504e470d0a1a0a',name+' captured');
         }
+        const comparison=overview.comparisonPresentation;
+        for(const k of ['exact','scoped','source','touch','immutable'])assert.equal(comparison?.[k],true,k);
+        assert.ok(comparison.rows>0);
+        console.log('M3E_PROGRESS_COMPARISON_PRESENTATION',JSON.stringify(comparison));
+        const retention=result.M3E_FUTURE_PHASE_STRATEGY?.customDefinitions?.discoveryRetention;
+        for(const k of ['actual','hiddenInDetail','sameForm','name','base','notes','disclosure','immutable'])assert.equal(retention?.[k],true,k);
+        console.log('M3E_CUSTOM_DEFINITION_DISCOVERY_RETENTION',JSON.stringify(retention));
         console.log('M3E_VERIFIED_PROGRESS_OVERVIEW',JSON.stringify(overview));
         assert.equal(result.M3E_EXERCISE_GOAL?.protectedWorkspace,true);assert.equal(result.M3E_EXERCISE_GOAL?.removed,true);
         console.log('M3E_LIBRARY_PLANNED_DOSE',JSON.stringify(result.M3E_LIBRARY_PLANNED_DOSE));
@@ -3346,9 +3353,7 @@ try{
         console.log('M3E_LIVE_ROSTER_OMISSION',JSON.stringify(result.M3E_LIVE_ROSTER_OMISSION));
         console.log('REWRITE_BROWSER_AUTO_COACH',JSON.stringify(result));await context.close();
     }
-    if(uiBatchOnly){
-        console.log('M3E_UI_BATCH_ACCEPTANCE',JSON.stringify({realStartup:true,workspace:true,autoCoach:true,fullRelease:false}));
-    }else{
+    if(!uiBatchOnly){
     // Reuse the actual kernel dose fixture in a separate real IndexedDB origin
     // context. DOM review/consent/cancellation and cold persistence are the
     // remaining acceptance gap, not another independent programming matrix.
@@ -3360,10 +3365,12 @@ try{
         assert.equal(result.actualWorkouts,8);assert.equal(result.receipts,16);assert.equal(result.coldReopen,true);
         console.log('REWRITE_VOLUME_EXPERIMENT_BROWSER',JSON.stringify(result));await context.close();
     }
+    }
     // The real installed shell must create its own rewrite workspace on a
     // pristine origin, not initialize the incumbent store. Then create a
     // plan through the real first-run UI and cold reopen from the worker.
     if(verifyStartup){
+        const runPristineDesign=async()=>{
         const context=await browser.createBrowserContext(),page=await context.newPage();
         const origin='http://127.0.0.1:'+server.address().port;
         const visible=selector=>page.waitForSelector(selector,{visible:true,timeout:30000});
@@ -3590,6 +3597,9 @@ try{
             await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
             console.log('M3E_BUILDER_STAGE_GEOMETRY',JSON.stringify(stageGeometry));
             await capture(page,'fresh-plan-creation');
+            assert.deepEqual(await probe(),genesis);
+            console.log('M3E_PRISTINE_DESIGN_ACCEPTANCE',JSON.stringify({actual:true,palettes:themeGeometry.length,builder:stageGeometry.length,correction:true,offlineDraft:true,immutable:true}));
+            if(uiBatchOnly)return;
             await builderStep(2);
             for(const [title,value] of [['Chest','high'],['Triceps','specialization'],['Biceps','high'],['Traps','high'],['Forearms','high'],['Front Delts','maintenance']])
                 await setBuilderField(title,value);
@@ -3912,7 +3922,12 @@ try{
             console.log('REWRITE_FRESH_INSTALL_BROWSER',JSON.stringify({freshAuthority:true,firstPlan:true,durableSelection:true,offlineReopen:true,
                 interruptedApplyReconciled:true,missingFenceBlocked:true,legacyUntouched:true}));
         }finally{await context.close();}
+        };
+        await runPristineDesign();
     }
+    if(uiBatchOnly){
+        console.log('M3E_UI_BATCH_ACCEPTANCE',JSON.stringify({realStartup:true,workspace:true,autoCoach:true,pristineDesign:true,fullRelease:false}));
+    }else{
     // Verify the real incumbent Settings navigation, queued-save boundary,
     // refusal of live workout data, and return from the exclusive route.
     // Use a separate context: the later replacement-only coverage fixture

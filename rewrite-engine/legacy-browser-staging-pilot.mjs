@@ -93,7 +93,11 @@ async function auditMountedDestinationGeometry(page,destination){
                 }:null;
                 const outline=main.querySelector('[data-today-outline-toggle]'),outlineRect=outline?.getBoundingClientRect();
                 const start=main.querySelector('[data-today-start-review]'),hero=start?.closest('[data-rewrite-today-hero]');
+                const workoutHeading=hero?.querySelector('[data-today-session-heading]');
                 const homeStart=start?{label:start.textContent.trim(),count:hero.querySelectorAll('[data-today-start-review]').length,
+                    staticHeading:!!workoutHeading?.querySelector('h2')&&!workoutHeading.closest('button,[role="button"],a')&&!workoutHeading.querySelector('button,a,[role="button"]'),
+                    headingReadable:!!workoutHeading&&workoutHeading.scrollWidth<=workoutHeading.clientWidth+1,
+                    planRoute:!!main.querySelector('[data-home-week-strip] button[aria-label="Open this week in Plan"]'),
                     duplicate:[...hero.querySelectorAll('button')].some(b=>b.textContent.trim()==='Review workout'),
                     described:document.getElementById(start.getAttribute('aria-describedby'))?.textContent,height:start.getBoundingClientRect().height}:null;
                 const progressNav=destination==='Progress'?{
@@ -147,7 +151,8 @@ async function auditMountedDestinationGeometry(page,destination){
             if(destination==='Home')assert.ok(row.homeOutline?.height>=47.9&&row.homeOutline.inside&&row.homeOutline.expanded&&
                 row.homeOutline.count===row.homeOutline.rows+' exercises',JSON.stringify(row));
             if(destination==='Home')assert.ok(row.homeStart?.label==='Start workout'&&row.homeStart.count===1&&!row.homeStart.duplicate&&
-                row.homeStart.described==='Review equipment and working sets before starting.'&&row.homeStart.height>=47.9,JSON.stringify(row));
+                row.homeStart.described==='Review equipment and working sets before starting.'&&row.homeStart.height>=47.9&&
+                row.homeStart.staticHeading&&row.homeStart.headingReadable&&row.homeStart.planRoute,JSON.stringify(row));
             if(destination==='Progress')assert.ok(row.progressNav.history===1&&row.progressNav.historyTab&&row.progressNav.strength===1&&
                 (!row.progressNav.emptyAction||['View next workout','Return to Today','Go to Today'].includes(row.progressNav.emptyAction)),JSON.stringify(row));
             results.push(row);

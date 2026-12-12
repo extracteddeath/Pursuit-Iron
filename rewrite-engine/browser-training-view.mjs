@@ -1709,7 +1709,7 @@ function RetainedPersonalReviewDetails({plan,d,kind}){
         return h('p',{'data-retained-personal-prescription':true},'Your reviewed prescription stays at '+row.sets+' × '+p.reps.join('–')+' · '+p.rir+' RIR. '+label(p.progressionMethod)+' progression stays unchanged.');
     return null;
 }
-function ProgramPrescriptionEditor({week,plan,busy,onReview,hasRecipe,focusedDay=null}){
+function ProgramPrescriptionEditor({week,plan,busy,onReview,hasRecipe,focusedDay=null,focusedSlot=null}){
     const continuousPersonal=!!(plan.customCatalogSnapshots&&plan.continuous);
     const continuousScope=continuousPersonalRestScope(plan,week);
     if(plan.customCatalogSnapshots&&(plan.continuous&&!continuousScope||plan.archivedBlocks?.length||plan.futureBlockIntent||!plan.constructionRecipe))
@@ -1725,19 +1725,20 @@ function ProgramPrescriptionEditor({week,plan,busy,onReview,hasRecipe,focusedDay
         // control only; dose and effort inputs remain unavailable.
         return [{s,e,bounds:bounds?(e.exerciseId.startsWith('custom:')?{...bounds,methods:[e.prescription.progressionMethod]}:bounds):null,methodBounds,methodReset}];
     }));
-    return h('details',{'data-program-prescription-editor':true},h('summary',null,continuousPersonal?'Edit progression for this week':'Edit sets, reps, effort and progression'),
+    return h('details',{'data-program-prescription-editor':true,open:focusedSlot?true:undefined},h('summary',null,continuousPersonal?'Edit progression for this week':'Edit sets, reps, effort and progression'),
         h('p',null,continuousPersonal?'Review the progression method for a saved personal exercise in this week only. Sets, reps, effort, rest, the next week and Coach renewal stay unchanged.':'Review one unissued exercise. Saved training limits and verified load progression remain in force. The exact roster must still fit; issued workouts never change.'),
         !hasRecipe?h('p',null,'A verified construction recipe is required.'):!eligible.length?h('p',null,'No ordinary editable prescriptions in this week.'):
+        focusedSlot&&!eligible.some(({s,e})=>s.dayId===focusedDay&&e.slotId===focusedSlot)&&h('p',{'data-program-slot-prescription-protected':true},'This exercise has no editable prescription in the selected week.'),
         eligible.map(({s,e,bounds,methodBounds,methodReset})=>{
             const p=e.prescription;
             const methodControl=(methodBounds||methodReset)&&action(methodReset?'Restore scheduled progression':'Review switch to '+(p.progressionMethod==='double'?'dynamic':'double')+' progression',()=>onReview({
                 kind:'edit_program_prescription',prescriptionEdit:{weekId:week.id,dayId:s.dayId,slotId:e.slotId,
                     sets:e.sets,reps:p.reps,rir:p.rir,method:p.progressionMethod==='double'?'dynamic':'double',...(methodReset?{resetMethod:true}:{})}
             }),busy,'text',{type:'button',...(methodReset?{'data-personal-method-reset':true}:{'data-personal-method-switch':true})});
-            if(!bounds)return h('div',{key:e.slotId,'data-program-prescription-slot':e.slotId,'data-program-editor-day':s.dayId,hidden:!!focusedDay&&focusedDay!==s.dayId},h('h3',null,planExerciseName(plan,e.exerciseId)),
+            if(!bounds)return h('div',{key:e.slotId,'data-program-prescription-slot':e.slotId,'data-program-editor-day':s.dayId,'data-program-editor-slot':e.slotId,hidden:!!focusedDay&&focusedDay!==s.dayId||!!focusedSlot&&focusedSlot!==e.slotId},h('h3',null,planExerciseName(plan,e.exerciseId)),
                 h('p',null,'Saved prescription · '+e.sets+' × '+p.reps.join('–')+' · '+p.rir+' RIR'),methodControl);
             const field=(name,title,value,[min,max])=>h('label',{key:name},title,h(UiField,{name,type:'number',min,max,step:1,required:true,defaultValue:value,disabled:busy}));
-            return h('form',{key:e.slotId,'data-program-prescription-slot':e.slotId,'data-program-editor-day':s.dayId,hidden:!!focusedDay&&focusedDay!==s.dayId,onSubmit:event=>{
+            return h('form',{key:e.slotId,'data-program-prescription-slot':e.slotId,'data-program-editor-day':s.dayId,'data-program-editor-slot':e.slotId,hidden:!!focusedDay&&focusedDay!==s.dayId||!!focusedSlot&&focusedSlot!==e.slotId,onSubmit:event=>{
                 event.preventDefault();const data=new FormData(event.currentTarget);
                 onReview({kind:'edit_program_prescription',prescriptionEdit:{weekId:week.id,dayId:s.dayId,slotId:e.slotId,
                     sets:Number(data.get('sets')),reps:[Number(data.get('repMin')),Number(data.get('repMax'))],rir:Number(data.get('rir')),
@@ -1751,17 +1752,23 @@ function ProgramPrescriptionEditor({week,plan,busy,onReview,hasRecipe,focusedDay
                 methodControl);
         }));
 }
-function ProgramRestEditor({week,plan,busy,onReview,focusedDay=null}){
+function ProgramRestEditor({week,plan,busy,onReview,focusedDay=null,focusedSlot=null}){
     const continuousScope=continuousPersonalRestScope(plan,week);
     if(plan.customCatalogSnapshots&&(plan.continuous&&!continuousScope||plan.archivedBlocks?.length||plan.futureBlockIntent||!plan.constructionRecipe))
         return h('p',{'data-personal-rest-protected':true},'This personal program week retains its reviewed rest targets. Renewal boundaries and archived training need separate review.');
-    return h('details',{'data-program-rest-editor':true},h(UiSummary,{variant:'disclosure'},'Edit programmed rest'),
+    const restEditable=(s,e)=>{
+        const p=e.prescription,reference=p.role==='hypertrophy_isolation'?90:p.role==='hypertrophy_compound'?150:null;
+        const continuousSelection=continuousScope&&continuousPersonalRestSelection(week,s,e);
+        return !(continuousScope&&!continuousSelection||reference===null||p.policyVersion!=='reference-prescription-v1'||((e.userOwned||week.protectedSlotIds?.includes(e.slotId))&&!continuousSelection&&!personalAuthoredRestEditable(week,s,e,planCustomCatalog(plan,EXERCISES)))||e.protected||p.owner==='manual'||p.progressionSelection?.source==='manual'&&!continuousSelection||Object.values(p.ownership??{}).includes('user')||p.advancedTechnique||p.strengthScheme||p.straightCurve||p.percentageProtocol||p.legacyPercentageReference||p.legacyAdvancedProgression||p.legacyEffortProfile||s.executionGroups?.some(g=>g.optionIds.includes(e.slotId)));
+    };
+    return h('details',{'data-program-rest-editor':true,open:focusedSlot?true:undefined},h(UiSummary,{variant:'disclosure'},'Edit programmed rest'),
         h('p',null,continuousScope?'Review rest for a saved personal exercise in this week only. The next week and Coach renewal are unchanged. Working sets, reps and effort stay unchanged.':'Review rest for an ordinary hypertrophy exercise in this week. Longer rest must still fit the saved session time. Working sets, reps and effort stay unchanged.'),
-        week.sessions.map(s=>h('div',{key:s.dayId,'data-program-editor-day':s.dayId,hidden:!!focusedDay&&focusedDay!==s.dayId},h('h3',null,sessionName(s)),s.exercises.map(e=>{
+        focusedSlot&&!week.sessions.some(s=>s.dayId===focusedDay&&s.exercises.some(e=>e.slotId===focusedSlot&&restEditable(s,e)))&&h('p',{'data-program-slot-rest-protected':true},'This exercise retains its saved rest in the selected week.'),
+        week.sessions.map(s=>h('div',{key:s.dayId,'data-program-editor-day':s.dayId,hidden:!!focusedDay&&focusedDay!==s.dayId},!focusedSlot&&h('h3',null,sessionName(s)),s.exercises.map(e=>{
             const p=e.prescription,reference=p.role==='hypertrophy_isolation'?90:p.role==='hypertrophy_compound'?150:null;
             const continuousSelection=continuousScope&&continuousPersonalRestSelection(week,s,e);
-            if(continuousScope&&!continuousSelection||reference===null||p.policyVersion!=='reference-prescription-v1'||((e.userOwned||week.protectedSlotIds?.includes(e.slotId))&&!continuousSelection&&!personalAuthoredRestEditable(week,s,e,planCustomCatalog(plan,EXERCISES)))||e.protected||p.owner==='manual'||p.progressionSelection?.source==='manual'&&!continuousSelection||Object.values(p.ownership??{}).includes('user')||p.advancedTechnique||p.strengthScheme||p.straightCurve||p.percentageProtocol||p.legacyPercentageReference||p.legacyAdvancedProgression||p.legacyEffortProfile||s.executionGroups?.some(g=>g.optionIds.includes(e.slotId)))return null;
-            return h('form',{key:e.slotId,'data-program-rest-slot':e.slotId,onSubmit:event=>{event.preventDefault();onReview({kind:'edit_program_rest',restEdit:{weekId:week.id,dayId:s.dayId,slotId:e.slotId,restSeconds:Number(new FormData(event.currentTarget).get('restSeconds'))}});}},
+            if(!restEditable(s,e))return null;
+            return h('form',{key:e.slotId,'data-program-rest-slot':e.slotId,'data-program-editor-slot':e.slotId,hidden:!!focusedSlot&&focusedSlot!==e.slotId,onSubmit:event=>{event.preventDefault();onReview({kind:'edit_program_rest',restEdit:{weekId:week.id,dayId:s.dayId,slotId:e.slotId,restSeconds:Number(new FormData(event.currentTarget).get('restSeconds'))}});}},
                 h('label',null,planExerciseName(plan,e.exerciseId)+' · rest (seconds)',h(UiField,{name:'restSeconds',type:'number',min:reference,max:reference===90?180:300,step:1,required:true,defaultValue:p.restSeconds,disabled:busy})),
                 action('Review rest change',undefined,busy,'text',{type:'submit'}),
                 e.exerciseId.startsWith('custom:')&&p.restAdjustment&&(continuousSelection||e.reviewedPrescription?.progression==='engine'&&
@@ -5509,7 +5516,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         [gymDashboard,setGymDashboard]=useState(null),[gymChange,setGymChange]=useState(null),[plate,setPlate]=useState(null),[calculator,setCalculator]=useState(null),
         [injuries,setInjuries]=useState(null),[injuryChange,setInjuryChange]=useState(null),[injuryAdjustment,setInjuryAdjustment]=useState(null),[workoutNotes,setWorkoutNotes]=useState(null),
         [workoutEquipment,setWorkoutEquipment]=useState(null),[workoutEquipmentReview,setWorkoutEquipmentReview]=useState(null),[workoutAddition,setWorkoutAddition]=useState(null),[workoutAdditionReview,setWorkoutAdditionReview]=useState(null),[alternatives,setAlternatives]=useState(null),[focusMode,setFocusMode]=useState(false),[showLast,setShowLast]=useState(false),[workoutAdvice,setWorkoutAdvice]=useState(null);
-    const [programDayScope,setProgramDayScope]=useState(null);
+    const [programDayScope,setProgramDayScope]=useState(null),[programExerciseScope,setProgramExerciseScope]=useState(null);
     const [globalSearchOpen,setGlobalSearchOpen]=useState(false),[exerciseSearchTarget,setExerciseSearchTarget]=useState(null),[workoutSearchIndex,setWorkoutSearchIndex]=useState(null),[exerciseNotes,setExerciseNotes]=useState(null),[archivedNoteInventory,setArchivedNoteInventory]=useState(null);
     const pending=useRef(null),generation=useRef(0);
     const trainingRoot=useRef(null),reviewAnchor=useRef(null),fullWorkoutPosition=useRef(null),pendingFocusScroll=useRef(null);
@@ -6254,6 +6261,8 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
     const week=v?.plan.weeks.find(w=>w.id===(planWeek??next?.weekId))??v?.plan.weeks.at(-1);
     const programScopeKey=v?.plan.id+':'+week?.id;
     const focusedProgramDay=programDayScope?.key===programScopeKey&&week?.sessions.some(s=>s.dayId===programDayScope.day)?programDayScope.day:null;
+    const programExerciseScopeKey=programScopeKey+':'+focusedProgramDay;
+    const focusedProgramSlot=programExerciseScope?.key===programExerciseScopeKey&&week?.sessions.find(s=>s.dayId===focusedProgramDay)?.exercises.some(e=>e.slotId===programExerciseScope.slot)?programExerciseScope.slot:null;
     const compared=comparison?.workspaceRevision===screen?.workspaceRevision&&comparison?.planId===screen?.selectedPlanId?comparison:null;
     const reviewComparison=blockIds=>run(()=>session.comparePlan({workspaceRevision:screen.workspaceRevision,...(Array.isArray(blockIds)?{blockIds}:{})}),result=>{
         setComparison(result.status==='plan_comparison_ready'?result:null);
@@ -6801,24 +6810,26 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             week?.status==='planned'?h('div',{className:'wpb-rewrite-program-workspace'},
                 h('div',{className:'wpb-rewrite-program-day-context','data-program-day-context':true},
                     h('label',null,'Workout to edit',h(UiField,{as:'select',value:focusedProgramDay??'',disabled:busy||!!active||!!visibleSettings,'data-program-day-scope':true,
-                        onChange:e=>setProgramDayScope({key:programScopeKey,day:e.target.value||null})},
+                        onChange:e=>{setProgramDayScope({key:programScopeKey,day:e.target.value||null});setProgramExerciseScope(null);}},
                         h('option',{value:''},'All workouts'),week.sessions.map(s=>h('option',{key:s.dayId,value:s.dayId},sessionName(s))))),
                     focusedProgramDay&&(()=>{const s=week.sessions.find(s=>s.dayId===focusedProgramDay);return h('div',{className:'wpb-rewrite-program-day-summary','data-program-day-summary':s.dayId},
                         h('strong',null,sessionName(s)),h('span',null,s.exercises.length+' exercises · '+s.exercises.reduce((sum,e)=>sum+e.sets,0)+' working sets'),
-                        h('ol',null,s.exercises.map(e=>h('li',{key:e.slotId,'data-program-day-roster':e.slotId},h('span',null,planExerciseName(v.plan,e.exerciseId)),h('strong',null,e.sets+' sets')))));})()),
+                        h('p',{className:'wpb-rewrite-support'},'Choose an exercise to focus its settings. Pairing stays at workout level.'),
+                        h('label',null,'Exercise to edit',h(UiField,{as:'select',value:focusedProgramSlot??'',disabled:busy||!!active||!!visibleSettings,'data-program-exercise-scope':true,onChange:event=>setProgramExerciseScope({key:programExerciseScopeKey,slot:event.target.value||null})},h('option',{value:''},'All exercises'),s.exercises.map(e=>h('option',{key:e.slotId,value:e.slotId},planExerciseName(v.plan,e.exerciseId))))),
+                        h('ol',null,s.exercises.map(e=>h('li',{key:e.slotId,'data-program-day-roster':e.slotId,hidden:!!focusedProgramSlot&&focusedProgramSlot!==e.slotId},h('span',null,planExerciseName(v.plan,e.exerciseId)),h('strong',null,e.sets+' sets')))));})()),
                 v.plan.customCatalogSnapshots&&(v.plan.continuous||v.plan.archivedBlocks?.length||v.plan.futureBlockIntent||!v.plan.constructionRecipe)?
                     h('p',{'data-personal-order-protected':true},'Personal exercise order changes require an exact finite saved construction.'):
-                h('details',{'data-program-exercise-order':true},h(UiSummary,{variant:'disclosure'},'Edit exercise order'),
+                h('details',{'data-program-exercise-order':true,open:focusedProgramSlot?true:undefined},h(UiSummary,{variant:'disclosure'},'Edit exercise order'),
                     h('p',null,'Move adjacent ordinary isolation exercises in this unissued week. Paired and specialized sessions stay protected. Sets and prescriptions do not change.'),
-                    week.sessions.map(s=>h('div',{key:s.dayId,'data-program-editor-day':s.dayId,hidden:!!focusedProgramDay&&focusedProgramDay!==s.dayId},h('h3',null,sessionName(s)),s.exercises.map((x,i)=>{
+                    week.sessions.map(s=>h('div',{key:s.dayId,'data-program-editor-day':s.dayId,hidden:!!focusedProgramDay&&focusedProgramDay!==s.dayId},!focusedProgramSlot&&h('h3',null,sessionName(s)),s.exercises.map((x,i)=>{
                         const eligible=e=>v.plan.customCatalogSnapshots?personalExerciseOrderEditable(week,s,e,planCustomCatalog(v.plan,EXERCISES)):
                             e?.prescription?.role==='hypertrophy_isolation'&&!e.prescription.advancedTechnique&&!e.prescription.percentageProtocol&&!e.prescription.legacyPercentageReference&&!e.prescription.legacyAdvancedProgression;
-                        return h('div',{key:x.slotId,'data-program-order-slot':x.slotId},h('p',null,planExerciseName(v.plan,x.exerciseId)+' · '+x.sets+' sets'),
+                        return h('div',{key:x.slotId,'data-program-order-slot':x.slotId,'data-program-editor-slot':x.slotId,hidden:!!focusedProgramSlot&&focusedProgramSlot!==x.slotId},h('p',null,planExerciseName(v.plan,x.exerciseId)+' · '+x.sets+' sets'),
                             [-1,1].map(direction=>action(direction===-1?'Move earlier':'Move later',()=>reviewSettings({kind:'reorder_exercises',exerciseOrder:{weekId:week.id,dayId:s.dayId,slotId:x.slotId,direction}}),
                                 busy||!!active||!!visibleSettings||!!s.executionGroups?.length||!eligible(x)||!eligible(s.exercises[i+direction]),'text',{'aria-label':(direction===-1?'Move earlier: ':'Move later: ')+planExerciseName(v.plan,x.exerciseId),'data-order-direction':direction})));
                     })))),
-                h(ProgramPrescriptionEditor,{key:'prescription:'+week.id+':'+v.plan.revision,week,plan:v.plan,focusedDay:focusedProgramDay,hasRecipe:!!v.plan.constructionRecipe,busy:busy||!!active||!!visibleSettings,onReview:reviewSettings}),
-                h(ProgramRestEditor,{key:'rest:'+week.id+':'+v.plan.revision,week,plan:v.plan,focusedDay:focusedProgramDay,busy:busy||!!active||!!visibleSettings,onReview:reviewSettings}),
+                h(ProgramPrescriptionEditor,{key:'prescription:'+week.id+':'+v.plan.revision,week,plan:v.plan,focusedDay:focusedProgramDay,focusedSlot:focusedProgramSlot,hasRecipe:!!v.plan.constructionRecipe,busy:busy||!!active||!!visibleSettings,onReview:reviewSettings}),
+                h(ProgramRestEditor,{key:'rest:'+week.id+':'+v.plan.revision,week,plan:v.plan,focusedDay:focusedProgramDay,focusedSlot:focusedProgramSlot,busy:busy||!!active||!!visibleSettings,onReview:reviewSettings}),
                 v.plan.continuous&&v.plan.customCatalogSnapshots&&week.phase==='recovery'?
                     h('p',{'data-personal-continuous-pairing-protected':true},'Recovery pairing follows the reviewed productive baseline. Finish recovery before editing future productive groups.'):
                     h(ExercisePairEditor,{key:'pair:'+week.id+':'+v.plan.revision,week,plan:v.plan,focusedDay:focusedProgramDay,busy:busy||!!active||!!visibleSettings,onReview:reviewSettings})):

@@ -488,8 +488,8 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
         check(same(baseline,await store.read()),'review immutable');
         const summary=host.querySelector('[data-freestyle-start-review] li')?.textContent??'';
         check(summary.includes('3 sets')&&summary.includes('25 lb × 8 @ 2 RIR · 90s rest')&&summary.split('25 lb × 8').length===2,'compact identical targets without lost dose');
-        const focusedReview=host.querySelector('main[data-freestyle-focused-review="true"]');
-        check(focusedReview&&focusedReview.querySelector('[data-freestyle-start-review]')&&!focusedReview.querySelector('[data-training-library],[data-game-plan],[data-home-gallery-open],[data-today-start-review]')&&host.querySelector('[aria-label="Primary"]'),'review owns the task without hiding navigation');
+        const focusedFreestyleStartReview=host.querySelector('main[data-freestyle-focused-review="true"]');
+        check(focusedFreestyleStartReview&&focusedFreestyleStartReview.querySelector('[data-freestyle-start-review]')&&!focusedFreestyleStartReview.querySelector('[data-training-library],[data-game-plan],[data-home-gallery-open],[data-today-start-review]')&&host.querySelector('[aria-label="Primary"]'),'review owns the task without hiding navigation');
         check(same(baseline,await store.read()),'focused review is presentation only');
         await capture('freestyle-review');
         const cancelledStartReview=lastStartReview;

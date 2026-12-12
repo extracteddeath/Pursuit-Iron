@@ -16,6 +16,46 @@ const navigate=(page,destination)=>page.evaluate(async destination=>{
     await navigateTrainingPage(document,destination);
 },destination);
 const capture=(page,name)=>screenshotDir?page.screenshot({path:resolve(screenshotDir,name+'.png')}):Promise.resolve();
+// Responsive geometry is checked on the actual mounted review, while
+// its existing browser fixture owns the proposal and all training actions.
+async function auditMountedReviewGeometry(page,name,theme){
+    const selector=name.endsWith('-start')?'[data-scheduled-start-review]':'[data-settings-review]';
+    const original=page.viewport(),rows=[];
+    try{
+        for(const width of [320,393,840,1280]){
+            await page.setViewport({...original,width,height:width>=840?900:852});
+            const row=await page.evaluate(async selector=>{
+                const root=document.querySelector('.wpb-rewrite-training'),body=document.querySelector(selector);
+                if(!root||!body||!body.classList.contains('wpb-ui-review-body'))throw Error('Shared mounted review body unavailable');
+                await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+                const rect=body.getBoundingClientRect(),bounds=root.getBoundingClientRect(),style=getComputedStyle(body);
+                const buttons=[...body.querySelectorAll(':scope > button.wpb-ui-action')];
+                if(buttons.length!==2)throw Error('Expected explicit primary and cancel actions');
+                const actions=buttons.map(button=>{
+                    button.scrollIntoView({block:'center',behavior:'instant'});
+                    const b=button.getBoundingClientRect(),chrome=root.querySelector('.wpb-rewrite-chrome')?.getBoundingClientRect();
+                    return {height:b.height,width:b.width,contained:b.left>=rect.left-1&&b.right<=rect.right+1,
+                        reachable:b.top>=(chrome?.bottom??bounds.top)-1&&b.bottom<=bounds.bottom+1};
+                });
+                body.scrollIntoView({block:'start',behavior:'instant'});
+                return {width:innerWidth,bodyWidth:rect.width,overflow:body.scrollWidth>body.clientWidth+1||rect.left<bounds.left-1||rect.right>bounds.right+1,
+                    sharedLayout:style.display==='flex'&&style.flexDirection==='column',actions};
+            },selector);
+            assert.equal(row.width,width);
+            assert.equal(row.overflow,false,name+' horizontal overflow '+JSON.stringify(row));
+            assert.equal(row.sharedLayout,true,name+' shared layout');
+            for(const action of row.actions){
+                assert.ok(action.height>=47.9&&action.width>=47.9,name+' 48px action '+JSON.stringify(action));
+                assert.ok(action.contained&&action.reachable,name+' reachable action '+JSON.stringify(action));
+            }
+            rows.push(row);await capture(page,name+'-'+theme+'-'+width);
+        }
+    }finally{
+        await page.setViewport(original);
+        await page.evaluate(selector=>document.querySelector(selector)?.scrollIntoView({block:'center',behavior:'instant'}),selector);
+    }
+    console.log('M3E_MOUNTED_REVIEW_GEOMETRY',JSON.stringify({name,theme,rows}));
+}
 function assertBarbellFigures(figure){
     assert.equal(figure.supported,15);
     for(const key of ['actual','defaultVideo','explicitOptIn','noAutoplay','illustrationFilter',
@@ -246,7 +286,15 @@ try{
                 await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
                 await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
                 for(const url of ['/app.css','/modules/rewrite-training.css','/modules/workout-machine-switch.css'])await page.addStyleTag({url});
-                if(screenshotDir)await page.exposeFunction('captureCustomShort',name=>capture(page,name).then(()=>true));
+                const geometry=process.env.PURSUIT_M3E_REVIEW_GEOMETRY==='1',theme=direction==='pair-first'?'graphite':'light';
+                if(geometry)await page.evaluate(async theme=>{
+                    const {applyPresentationTheme}=await import('/modules/presentation-theme.js');applyPresentationTheme(theme);
+                },theme);
+                if(screenshotDir||geometry)await page.exposeFunction('captureCustomShort',async name=>{
+                    await capture(page,name);
+                    if(geometry&&(name.endsWith('-review')||name.endsWith('-start')))await auditMountedReviewGeometry(page,name,theme);
+                    return true;
+                });
                 const result=await page.evaluate(async direction=>{
                     const {runBrowserPersonalPrescriptionPilot}=await import('/rewrite-engine/browser-personal-prescription-pilot.mjs');
                     return runBrowserPersonalPrescriptionPilot({methodSwitch:true,sequential:direction,alternating:true});

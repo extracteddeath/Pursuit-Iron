@@ -35,7 +35,7 @@ import {supportsLengthenedPartials} from './technique-policy.mjs';
 import {readLoadingNumber} from '../modules/calculator-estimates.js';
 import {holdWorkoutScreenAwake,readKeepAwakePreference,writeKeepAwakePreference,screenWakeLockSupported,readRestVibrationPreference,writeRestVibrationPreference} from '../modules/mobile-lifecycle.js';
 import {OriginalAppFrame} from '../modules/original-app-frame.js';
-import {planCustomCatalog,continuousPersonalRestScope,continuousPersonalRestSelection} from './custom-exercise-catalog.mjs';
+import {planCustomCatalog,continuousPersonalRestScope,continuousPersonalRestSelection,continuousPersonalMethodReviewWeek} from './custom-exercise-catalog.mjs';
 import {projectOriginalPlan,projectOriginalWeekVolume} from './original-plan-read-model.mjs';
 import {OriginalProgressTabs,OriginalProgressEmpty,OriginalLoggedVolume} from '../modules/original-progress-surfaces.js';
 import {CHANGELOG,CHANGELOG_HIGHLIGHTS} from '../modules/release-notes.js';
@@ -1638,19 +1638,22 @@ function RetainedPersonalReviewDetails({plan,d,kind}){
     return null;
 }
 function ProgramPrescriptionEditor({week,plan,busy,onReview,hasRecipe}){
-    if(plan.customCatalogSnapshots&&(plan.continuous||plan.archivedBlocks?.length||plan.futureBlockIntent||!plan.constructionRecipe))
-        return h('p',{'data-personal-prescription-protected':true},'Personal prescription changes require an exact finite saved construction. Continuous or archived training retains its reviewed programming.');
+    const continuousPersonal=!!(plan.customCatalogSnapshots&&plan.continuous);
+    const continuousScope=continuousPersonalRestScope(plan,week);
+    if(plan.customCatalogSnapshots&&(plan.continuous&&!continuousScope||plan.archivedBlocks?.length||plan.futureBlockIntent||!plan.constructionRecipe))
+        return h('p',{'data-personal-prescription-protected':true},'Personal prescription changes require an exact saved construction. Renewal boundaries and archived training retain their reviewed programming.');
     const catalog=planCustomCatalog(plan,EXERCISES);
     const eligible=week.sessions.flatMap(s=>s.exercises.flatMap(e=>{
-        const bounds=manualProgramPrescriptionBounds(week,s,e,catalog);
-        const methodBounds=personalMethodSwitchBounds(week,s,e,catalog);
+        const bounds=continuousPersonal?null:manualProgramPrescriptionBounds(week,s,e,catalog);
+        const methodWeek=continuousPersonal?continuousPersonalMethodReviewWeek(plan,week,s,e):week;
+        const methodBounds=methodWeek?personalMethodSwitchBounds(methodWeek,s,e,catalog):null;
         if(!bounds&&!methodBounds)return [];
         // A recipe-owned method is editable through its separate method
         // control only; dose and effort inputs remain unavailable.
         return [{s,e,bounds:bounds?(e.exerciseId.startsWith('custom:')?{...bounds,methods:[e.prescription.progressionMethod]}:bounds):null,methodBounds}];
     }));
-    return h('details',{'data-program-prescription-editor':true},h('summary',null,'Edit sets, reps, effort and progression'),
-        h('p',null,'Review one unissued exercise. Saved training limits and verified load progression remain in force. The exact roster must still fit; issued workouts never change.'),
+    return h('details',{'data-program-prescription-editor':true},h('summary',null,continuousPersonal?'Edit progression for this week':'Edit sets, reps, effort and progression'),
+        h('p',null,continuousPersonal?'Review the progression method for a saved personal exercise in this week only. Sets, reps, effort, rest, the next week and Coach renewal stay unchanged.':'Review one unissued exercise. Saved training limits and verified load progression remain in force. The exact roster must still fit; issued workouts never change.'),
         !hasRecipe?h('p',null,'A verified construction recipe is required.'):!eligible.length?h('p',null,'No ordinary editable prescriptions in this week.'):
         eligible.map(({s,e,bounds,methodBounds})=>{
             const p=e.prescription;
@@ -6949,6 +6952,8 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 h('p',null,'Weekly working sets '+d.previousSets+' → '+d.proposedSets+'; audited session '+d.beforeSeconds+' → '+d.afterSeconds+' seconds.'),
                 d.from.method!==d.to.method&&h('p',{'data-reviewed-progression-method':true},'Progression: '+label(d.from.method)+' → '+label(d.to.method)+'. A changed method may require reviewed starting-load calibration.'),
                 h('p',null,'Verified-history load progression stays engine-managed. Exact saved-recipe reconstruction passed.'),
+                visibleSettings.proposal.plan.continuous&&d.from.method!==d.to.method&&h('p',{'data-continuous-week-method-review':true},
+                    'Only this week changes. The next week and Coach renewal keep their original progression method.'),
                 (()=>{const day=visibleSettings.proposal.plan.weeks.find(w=>w.id===d.weekId)?.sessions.find(s=>s.dayId===d.dayId);
                     const group=day?.executionGroups?.find(g=>g.kind==='ordered_sequence'&&g.optionIds.includes(d.slotId));
                     return group&&d.from.method!==d.to.method?h('p',{'data-retained-sequential-method':true},

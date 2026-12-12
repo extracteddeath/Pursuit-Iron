@@ -1,6 +1,6 @@
 import {reviewGymBinding} from './gym-registry.mjs';
 import {resolveExactCatalogRevision} from './catalog-revision.mjs';
-import {liveCustomExerciseSnapshots,planCustomCatalog,resolveSavedCustomCatalogRevision,reviewPlannedCustomCatalog,validPlannedCustomRows,isPersonalSelection,reviewedPersonalRecoveryRow,reviewedPersonalStrengthRow,continuousPersonalRestScope,continuousPersonalRestSelection} from './custom-exercise-catalog.mjs';
+import {liveCustomExerciseSnapshots,planCustomCatalog,resolveSavedCustomCatalogRevision,reviewPlannedCustomCatalog,validPlannedCustomRows,isPersonalSelection,reviewedPersonalRecoveryRow,reviewedPersonalStrengthRow,continuousPersonalRestScope,continuousPersonalRestSelection,continuousPersonalMethodReviewWeek} from './custom-exercise-catalog.mjs';
 import {compileArchivedRestart} from './archived-restart.mjs';
 import {compileSharedProgramImport,compileSharedCycleImport} from './program-sharing.mjs';
 import {validAmplifierHistory} from './amplifier-history.mjs';
@@ -937,11 +937,11 @@ async function reviewProgramRest(workspace,request,source){
 // reconstruction must both succeed. The review does not write anything.
 async function reviewProgramPrescription(workspace,request,source){
     const q=request.prescriptionEdit,catalog=request.catalog;
-    // Personal rows must be reviewed against their saved exact definition,
-    // not a mutable profile entry or a canonical-only catalog. Finite
-    // programming uses the existing fixed-roster and reconstruction audit;
-    // continuous phase transitions retain their own explicit authority.
-    if(source.customCatalogSnapshots&&(source.continuous||source.archivedBlocks?.length||source.futureBlockIntent||
+    // Personal rows use their exact saved definition, never a mutable
+    // profile entry. The original continuous block permits only a
+    // separately reviewed interior-week method change; renewal is protected.
+    if(source.customCatalogSnapshots&&(source.continuous&&!continuousPersonalRestScope(source,source.weeks.find(w=>w.id===q?.weekId))||
+        source.archivedBlocks?.length||source.futureBlockIntent||
         !validPlannedCustomRows(source)||!Array.isArray(catalog)||!same(planCustomCatalog(source,catalog),catalog)))
         return fail('EXACT_PERSONAL_PRESCRIPTION_SCOPE_REQUIRED');
     if(workspace.activeWorkout||request.targetPolicyVersion!==source.policyVersion||!q||
@@ -954,12 +954,16 @@ async function reviewProgramPrescription(workspace,request,source){
     // in the same operation. Actual issuance uses the verified physical
     // history boundary, not an inferred increment or a manual target.
     const personalMethodChange=row.exerciseId.startsWith('custom:')&&q.method!==undefined&&q.method!==row.prescription.progressionMethod;
+    const continuousPersonal=!!(source.customCatalogSnapshots&&source.continuous);
+    const methodWeek=continuousPersonal?continuousPersonalMethodReviewWeek(source,old,session,row):old;
+    if(continuousPersonal&&(!personalMethodChange||!methodWeek))
+        return fail('EXACT_CONTINUOUS_PERSONAL_METHOD_ONLY_REQUIRED');
     if(personalMethodChange&&(!['double','dynamic'].includes(q.method)||!['double','dynamic'].includes(row.prescription.progressionMethod)||
-        !personalMethodSwitchBounds(old,session,row,catalog)||
+        !personalMethodSwitchBounds(methodWeek,session,row,catalog)||
         row.sets!==q.sets||!same(row.prescription.reps,q.reps)||row.prescription.rir!==q.rir))
         return fail('PERSONAL_PROGRESSION_METHOD_TRANSITION_REVIEW_REQUIRED');
     if(row.sets===q.sets&&same(row.prescription.reps,q.reps)&&row.prescription.rir===q.rir&&(q.method===undefined||q.method===row.prescription.progressionMethod))return fail('PROGRAM_PRESCRIPTION_UNCHANGED');
-    const edited=reviewedProgramPrescription(old,session,row,catalog,q);
+    const edited=reviewedProgramPrescription(methodWeek,session,row,catalog,q);
     if(!edited)return fail('PROGRAM_PRESCRIPTION_OUTSIDE_REVIEWED_POLICY');
     const before=auditFixedSwapWeek(old,catalog);
     if(!before||before.status!=='pass'||!same(auditSorted(before),auditSorted(old.audit)))return fail('PROGRAM_PRESCRIPTION_SOURCE_AUDIT_MISMATCH');
@@ -2763,10 +2767,18 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
         }
         // Exact recipe only: replay reviewed personal effort/range choices
         // without treating a week-local scope as a constructive suffix.
-        const personalPrescriptionRetention=!!(isEdit&&source?.customCatalogSnapshots&&!source.continuous&&
-            !source.archivedBlocks?.length&&!source.futureBlockIntent&&
-            source.weeks.some(w=>w.sessions.some(s=>s.exercises.some(e=>e.exerciseId.startsWith('custom:')&&
-                e.reviewedPrescription?.policyVersion==='reviewed-program-prescription-v1'))));
+        const personalPrescriptionWeeks=source?.weeks.filter(w=>w.sessions.some(s=>s.exercises.some(e=>e.exerciseId.startsWith('custom:')&&
+            e.reviewedPrescription?.policyVersion==='reviewed-program-prescription-v1')))??[];
+        const originalContinuousMethodScope=source?.continuous&&personalPrescriptionWeeks.length&&
+            personalPrescriptionWeeks.every(w=>continuousPersonalRestScope(source,w)&&w.sessions.every(s=>s.exercises.every(e=>
+                !e.exerciseId.startsWith('custom:')||!e.reviewedPrescription||
+                (['double','dynamic'].includes(e.reviewedPrescription.method)&&
+                    e.reviewedPrescription.method===e.prescription.progressionMethod&&
+                    w.protectedSlotIds?.includes(e.slotId)&&w.exerciseSwapSelections?.some(x=>
+                        x.policyVersion==='exercise-swap-selection-v1'&&x.slotId===e.slotId&&x.exerciseId===e.exerciseId)&&
+                    !e.prescription.restAdjustment&&!s.executionGroups?.some(g=>g.optionIds.includes(e.slotId))))));
+        const personalPrescriptionRetention=!!(isEdit&&source?.customCatalogSnapshots&&(!source.continuous||originalContinuousMethodScope)&&
+            !source.archivedBlocks?.length&&!source.futureBlockIntent&&personalPrescriptionWeeks.length);
         if(personalPrescriptionRetention){
             const saved=await restoreSavedConstruction(source,constructionInput.catalog);
             if(saved.status!=='saved_construction_ready'||!same(saved.construction,request.construction))

@@ -175,6 +175,14 @@ export function continuousPersonalRestSelection(week,session,row){
     }
     return isPersonalSelection(base,week);
 }
+// A method-only review may temporarily project out its exact recorded
+// identity lock for eligibility. It never returns or writes a changed
+// executable row. The caller must still replay the exact saved recipe.
+export function continuousPersonalMethodReviewWeek(plan,week,session,row){
+    if(!continuousPersonalRestScope(plan,week)||!row||
+        row.prescription?.restAdjustment||!continuousPersonalRestSelection(week,session,row))return null;
+    return {...week,protectedSlotIds:week.protectedSlotIds.filter(id=>id!==row.slotId)};
+}
 export function reviewedPersonalRecoveryRow(productive,recovery){
     const p=productive?.prescription,q=recovery?.prescription;
     return !!p&&!!q&&productive.slotId===recovery.slotId&&productive.exerciseId===recovery.exerciseId&&

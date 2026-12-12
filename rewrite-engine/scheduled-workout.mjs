@@ -1566,7 +1566,7 @@ export function reviewScheduledManualAmplifier(workspace,request){
     const c=liveAdditionContext(workspace,request),q=request?.choice;
     if(c.status!=='live_addition_context_ready')return c;
     if(!q||!['slotId,type','recordHold,slotId,type'].includes(Object.keys(q).sort().join(','))||
-        (q.recordHold!==undefined&&q.recordHold!==true)||!['drop_set','myo_reps'].includes(q.type)||!key(q.slotId))
+        (q.recordHold!==undefined&&q.recordHold!==true)||!['drop_set','myo_reps','lengthened_partials'].includes(q.type)||!key(q.slotId))
         return fail('EXACT_MANUAL_AMPLIFIER_REQUIRED');
     const ex=c.state.issuance.exercises.find(e=>e.identity.slotId===q.slotId),original=c.day.exercises.find(e=>e.slotId===q.slotId);
     if(!ex||!original||c.week.protectedSlotIds?.includes(q.slotId)||c.state.liveAddedExercises?.length||c.state.rows.some(r=>r.manualSupplementalSet))

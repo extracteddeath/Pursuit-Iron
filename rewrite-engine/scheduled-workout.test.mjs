@@ -2894,6 +2894,11 @@ test('scheduled manual amplifier cannot bypass adverse exact-scope lineage with 
     const unheldBefore=structuredClone(w);
     assert.equal((await c.reviewManualAmplifier(straightOnlyRequest('drop_set'))).reason,'MANUAL_AMPLIFIER_HOLD_NOT_PENDING');
     assert.deepEqual(w,unheldBefore);
+    const partialPreview=await c.reviewManualAmplifier(request('lengthened_partials'));
+    assert.equal(partialPreview.status,'manual_amplifier_review',JSON.stringify(partialPreview));
+    assert.equal(partialPreview.protocol.stages[0].rangeOfMotion,'lengthened_partial');
+    assert.deepEqual(partialPreview.stages,[{stage:1,load:40,unit:'lb',reps:[4,6],restBeforeSeconds:0}]);
+    assert.deepEqual(w,unheldBefore);
     const initial=await c.reviewManualAmplifier(request('drop_set'));assert.equal(initial.status,'manual_amplifier_review',JSON.stringify(initial));
     await act('start_manual_amplifier',{review:initial,approved:true});
     const ext=w.activeWorkout.rows.find(r=>r.kind==='extension');
@@ -2905,7 +2910,7 @@ test('scheduled manual amplifier cannot bypass adverse exact-scope lineage with 
     await start('2026-12-05','manual-unmarked','A',false);
     assert.equal(w.activeWorkout.issuance.exercises[0].amplifierHold,undefined);
     const before=structuredClone(w);
-    for(const type of ['drop_set','myo_reps']){
+    for(const type of ['drop_set','myo_reps','lengthened_partials']){
         const denied=await c.reviewManualAmplifier(request(type));
         assert.equal(denied.reason,'MANUAL_AMPLIFIER_SUSPENDED_PENDING_REENTRY',JSON.stringify(denied));
         assert.equal(denied.detail.hold.receiptId,origin.receiptId);

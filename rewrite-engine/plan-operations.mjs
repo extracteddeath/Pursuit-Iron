@@ -760,6 +760,38 @@ function retainExactPersonalRest(old,candidate,catalog){
     next.audit=audit;
     return next;
 }
+// Reconstruct a finite, same-dose personal prescription from the independently
+// generated reference row. Replaying the original policy must reproduce every
+// byte of the saved authored row; this is not permission to carry arbitrary
+// manual rows or to expand a non-suffix reconstruction into future weeks.
+function retainExactPersonalPrescription(old,candidate,catalog){
+    const sourceAudit=auditFixedSwapWeek(old,catalog);
+    if(!sourceAudit||sourceAudit.status!=='pass'||!same(auditSorted(sourceAudit),auditSorted(old.audit)))return candidate;
+    const next=structuredClone(candidate);
+    let changed=false;
+    for(const day of old.sessions)for(const row of day.exercises){
+        if(!row.exerciseId.startsWith('custom:')||row.userOwned!==true||
+            row.reviewedPrescription?.policyVersion!=='reviewed-program-prescription-v1'||
+            row.reviewedPrescription.progression!=='engine'||row.reviewedPrescription.method!==undefined)continue;
+        const targetDay=next.sessions.find(d=>d.dayId===day.dayId);
+        const target=targetDay?.exercises.find(e=>e.slotId===row.slotId);
+        if(!target||same(target,row))continue;
+        if(target.exerciseId!==row.exerciseId||target.sets!==row.sets||
+            target.activeSeconds!==row.activeSeconds||target.setupSeconds!==row.setupSeconds||
+            target.prescription.progressionMethod!==row.prescription.progressionMethod||
+            !same(day.executionGroups??[],targetDay.executionGroups??[]))continue;
+        const replay=reviewedProgramPrescription({...next,status:'planned'},targetDay,target,catalog,
+            {sets:row.sets,reps:row.prescription.reps,rir:row.prescription.rir,method:row.prescription.progressionMethod});
+        if(!replay||!same(replay,row))continue;
+        targetDay.exercises[targetDay.exercises.indexOf(target)]=replay;
+        changed=true;
+    }
+    if(!changed)return candidate;
+    const audit=auditFixedSwapWeek(next,catalog);
+    if(!audit||audit.status!=='pass'||!same(auditSorted(audit),auditSorted(candidate.audit)))return candidate;
+    next.audit=audit;
+    return next;
+}
 function retainReviewedExerciseOrder(old,candidate,catalog){
     if(!old?.reviewedExerciseOrder)return candidate;
     const next=structuredClone(candidate);
@@ -2601,6 +2633,17 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
             if(saved.status!=='saved_construction_ready'||!same(saved.construction,request.construction))
                 return fail('EXACT_PERSONAL_REST_RECONSTRUCTION_REQUIRED');
         }
+        // Exact recipe only: replay reviewed personal effort/range choices
+        // without treating a week-local scope as a constructive suffix.
+        const personalPrescriptionRetention=!!(isEdit&&source?.customCatalogSnapshots&&!source.continuous&&
+            !source.archivedBlocks?.length&&!source.futureBlockIntent&&
+            source.weeks.some(w=>w.sessions.some(s=>s.exercises.some(e=>e.exerciseId.startsWith('custom:')&&
+                e.reviewedPrescription?.policyVersion==='reviewed-program-prescription-v1'))));
+        if(personalPrescriptionRetention){
+            const saved=await restoreSavedConstruction(source,constructionInput.catalog);
+            if(saved.status!=='saved_construction_ready'||!same(saved.construction,request.construction))
+                return fail('EXACT_PERSONAL_PRESCRIPTION_RECONSTRUCTION_REQUIRED');
+        }
         const constructive=request.retentionMode==='constructive'||!!coverage;
         if(constructive){
             if(!isEdit&&!isCopy)return fail('RETENTION_OPERATION_UNSUPPORTED');
@@ -3044,6 +3087,8 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
                 if(!retained)return fail('EXACT_PERSONAL_REST_RETENTION_REQUIRED',{weekId:old.id});
                 w=retained;
             }
+            if(personalPrescriptionRetention&&old)
+                w=retainExactPersonalPrescription(old,w,constructionInput.catalog);
             if(old?.reviewedExerciseOrder&&(isEdit||isCopy)){
                 const retained=retainReviewedExerciseOrder(old,w,constructionInput.catalog);
                 if(!retained)return fail('REVIEWED_EXERCISE_ORDER_RETENTION_REQUIRED',{weekId:old.id});

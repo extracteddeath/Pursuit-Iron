@@ -943,9 +943,9 @@ function RewriteExerciseLibrary({palette,onCalc,plan,personalDefinitions,perform
                 h('p',{className:'wpb-rewrite-support'},'These are your registered physical setups, not exercise recommendations. Each equipment and attachment combination keeps separate progression history.'),
                 !registeredSetups.some(v=>v.exerciseId===detail)?h('p',null,'No active equipment setup registered for this exercise. Configure it in Gyms and equipment.'):
                     h(RegisteredSetupLibrary,{variants:registeredSetups.filter(v=>v.exerciseId===detail),exercise:e})),'equipment','exercise-detail'),
-            h('div',{'data-exercise-detail-section':'notes',tabIndex:-1,'aria-label':'Exercise notes and cues'},h(ExerciseLibraryNotes,{key:detail,exerciseId:detail,dashboard:noteDashboard?.exerciseId===detail?noteDashboard:null,busy,locked:goalLocked||profileReviewBusy,onLoad:()=>onLoadNotes(detail),onSave:choices=>onSaveNote(detail,choices)})),
+            h('div',{'data-exercise-detail-section':'notes',tabIndex:-1,'aria-label':'Exercise notes and cues'},h(ExerciseLibraryNotes,{key:detail,exerciseId:detail,dashboard:noteDashboard?.exerciseId===detail?noteDashboard:null,busy,locked:goalLocked||profileReviewBusy,onLoad:()=>onLoadNotes(detail),onSave:choices=>onSaveNote(detail,choices)}),
             setups&&h(ExerciseSetupEditor,{key:detail+':'+(setups.find(x=>x.exerciseId===detail)?.eventId??'new'),exerciseId:detail,saved:setups.find(x=>x.exerciseId===detail),archived:noteDashboard?.exerciseId===detail?noteDashboard.archived?.setup:null,
-                busy,locked:goalLocked||!!(profileReviewBusy&&!setupReview),review:setupReview?.proposal.request.event.value.exerciseId===detail?setupReview:null,onReview:onReviewSetup,onAccept:onAcceptSetup,onCancel:onCancelSetup}),
+                busy,locked:goalLocked||!!(profileReviewBusy&&!setupReview),review:setupReview?.proposal.request.event.value.exerciseId===detail?setupReview:null,onReview:onReviewSetup,onAccept:onAcceptSetup,onCancel:onCancelSetup})),
             plan&&section('Upcoming program use',h('div',{'data-library-planned-usage':true},
                 h('p',null,'Exact saved unissued workouts in the selected program; prescribed working sets, not logged actuals.'),
                 h('dl',{className:'wpb-rewrite-review-metrics','data-library-planned-summary':true,
@@ -960,13 +960,7 @@ function RewriteExerciseLibrary({palette,onCalc,plan,personalDefinitions,perform
                             sessions.flatMap(({session:s,rows})=>rows.map(x=>
                                 h('p',{key:s.dayId+':'+x.slotId},sessionName(s)+' · '+x.sets+' working sets'+(Array.isArray(x.prescription?.reps)?' · '+x.prescription.reps.join('–')+' reps':'')))))),
                 action('View programmed exercises',()=>{setQuery('');setPart('all');setEquip('all');setFilter('planned');setDetail(null);},busy,'text',{'data-library-show-planned':true})),'program','exercise-detail'),
-            performance?.legacyGoalIssue&&h('p',{'data-archived-goal-issue':true},'Archived goal data requires review; the original archive remains intact.'),
-            performance?.legacyGoals?.filter(g=>g.exerciseId===detail).map(g=>section('Archived exercise goal',h('div',{key:g.exerciseId,'data-archived-exercise-goal':g.exerciseId},
-                h('p',null,g.targetLoad===null?'Original goal requires review.':g.targetLoad+' '+(g.unit??'(unit unconfirmed)')),
-                h('p',null,'Original exercise-level goal. No equipment or attachment was recorded; it is not a verified lift or an active scoped goal.'),
-                selected&&performance.legacyGoalCopy?.scope===selected.id&&!goalLocked&&!profileReviewBusy&&onReviewGoal?
-                    action('Review copying archived goal to this equipment',()=>onReviewGoal(performance.legacyGoalCopy,null),busy||!!goalReview,'tonal',{'data-copy-archived-goal':true}):
-                    h('p',null,selected?'Copy unavailable for this scope or an existing goal. You may review a new goal separately.':'Choose a verified equipment history below to review a goal copy.')))),
+            h('div',{'data-exercise-detail-section':'history',tabIndex:-1,'aria-label':'Exercise history and goals'},
             section('Verified training history',h('div',{'data-library-performance':true},
                 h('p',{className:'wpb-rewrite-support'},'Equipment and attachment histories remain separate. Archived reference records are not counted as verified performance.'),
                 lastVerified.has(detail)&&h('p',{'data-library-latest-exposure':lastVerified.get(detail)},'Latest verified performance: '+(dateLabel(lastVerified.get(detail))??'Date unavailable')),
@@ -982,7 +976,14 @@ function RewriteExerciseLibrary({palette,onCalc,plan,personalDefinitions,perform
                         h('div',{key},h('dt',null,recordMetric(key,selected.unit)),h('dd',null,recordValue(key,r.value,selected.unit))))),
                     h(StrengthEvidenceChart,{points:performance.strengthEvidence,unit:selected.unit}),
                     onReviewGoal&&h(ScopedExerciseGoal,{key:selected.id,scope:selected,goal:performance.exerciseGoal,record:performance.records.heaviestLoad,busy,locked:goalLocked||!!(profileReviewBusy&&!goalReview),
-                        review:goalReview?.proposal.request.event.value.scope===selected.id?goalReview:null,onReview:onReviewGoal,onAccept:onAcceptGoal,onCancel:onCancelGoal}))), 'history','exercise-detail'),
+                        review:goalReview?.proposal.request.event.value.scope===selected.id?goalReview:null,onReview:onReviewGoal,onAccept:onAcceptGoal,onCancel:onCancelGoal})))),
+            performance?.legacyGoalIssue&&h('p',{'data-archived-goal-issue':true},'Archived goal data requires review; the original archive remains intact.'),
+            performance?.legacyGoals?.filter(g=>g.exerciseId===detail).map(g=>section('Archived exercise goal',h('div',{key:g.exerciseId,'data-archived-exercise-goal':g.exerciseId},
+                h('p',null,g.targetLoad===null?'Original goal requires review.':g.targetLoad+' '+(g.unit??'(unit unconfirmed)')),
+                h('p',null,'Original exercise-level goal. No equipment or attachment was recorded; it is not a verified lift or an active scoped goal.'),
+                selected&&performance.legacyGoalCopy?.scope===selected.id&&!goalLocked&&!profileReviewBusy&&onReviewGoal?
+                    action('Review copying archived goal to this equipment',()=>onReviewGoal(performance.legacyGoalCopy,null),busy||!!goalReview,'tonal',{'data-copy-archived-goal':true}):
+                    h('p',null,selected?'Copy unavailable for this scope or an existing goal. You may review a new goal separately.':'Choose a verified equipment history below to review a goal copy.'))))),
             action('Back to exercise overview',()=>jumpDetail('overview'),busy||profileReviewBusy,'text',{'data-exercise-detail-overview-return':true})));
     }}
     const reset=()=>{setQuery('');setPart('all');setEquip('all');setFilter('all');};

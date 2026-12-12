@@ -76,7 +76,24 @@ let browser;
 try{
     browser=await puppeteer.launch({executablePath:process.env.CHROME_BIN||'/usr/bin/google-chrome',
         headless:true,protocolTimeout:process.env.PURSUIT_FREESTYLE_ONLY==='1'?2400000:uiBatchOnly||process.env.PURSUIT_SPECIALIZED_RECOVERY==='1'?1080000:600000,args:['--no-sandbox','--disable-dev-shm-usage']});
-    if(process.env.PURSUIT_PERSONAL_REST_COMPOSITION_ONLY==='1'){
+    if(process.env.PURSUIT_PERSONAL_METHOD_ONLY==='1'){
+        const context=await browser.createBrowserContext(),page=await context.newPage();
+        try{
+            page.on('pageerror',e=>console.error('PERSONAL_METHOD_PAGE_ERROR',e.stack??String(e)));
+            await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+            await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
+            for(const url of ['/app.css','/modules/rewrite-training.css','/modules/workout-machine-switch.css'])await page.addStyleTag({url});
+            if(screenshotDir)await page.exposeFunction('captureCustomShort',name=>capture(page,name).then(()=>true));
+            const result=await page.evaluate(async()=>{const {runBrowserPersonalPrescriptionPilot}=await import('/rewrite-engine/browser-personal-prescription-pilot.mjs');return runBrowserPersonalPrescriptionPilot({methodSwitch:true});});
+            assert.deepEqual(result,{actual:true,workouts:2,sets:6,receipts:2,publicReview:true,staleRefused:true,undo:true,reapply:true,
+                exactDose:true,exactCatalog:true,conservativeHold:true,priorReference:true,optimize:true,refresh:true,exactTimers:2,history:true,coldReplay:true,immutable:true});
+            if(screenshotDir)for(const pose of ['review','start','logger','history']){
+                const png=await readFile(resolve(screenshotDir,'method-switch-personal-prescription-'+pose+'.png'));
+                assert.equal(png.subarray(0,8).toString('hex'),'89504e470d0a1a0a',pose);
+            }
+            console.log('M3E_MOUNTED_PERSONAL_METHOD_TRANSITION',JSON.stringify(result));
+        }finally{await context.close();}
+    }else if(process.env.PURSUIT_PERSONAL_REST_COMPOSITION_ONLY==='1'){
         for(const composition of ['rest-then-prescription','prescription-then-rest']){
             const context=await browser.createBrowserContext(),page=await context.newPage();
             try{

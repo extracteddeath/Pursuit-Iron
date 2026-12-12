@@ -60,7 +60,11 @@ export async function runBrowserCustomShortPilot(){
             let sample={timebaseId:'custom-short-'+index,wallMs:Date.parse(day+'T15:00Z'),elapsedMs:0};
             const mount=async()=>{
                 const session=createTrainingScreenSession(controller,{today:()=>day,clock:()=>sample,newId:()=> 'custom-short-ui-'+(++serial)});
-                check((await session.select(planId)).status==='training_screen_ready','selected exact custom plan');
+                // Cold active reopen must read the workout-owned selection,
+                // not attempt an explicitly forbidden plan-selection command.
+                let selected=await session.read();
+                if(!selected.selectionLocked&&selected.selectedPlanId!==planId)selected=await session.select(planId);
+                check(selected.status==='training_screen_ready'&&selected.selectedPlanId===planId,'selected exact custom plan '+JSON.stringify({status:selected.status,reason:selected.reason,selectedPlanId:selected.selectedPlanId,selectionLocked:selected.selectionLocked}));
                 host=document.createElement('div');document.body.append(host);root=createRoot(host);
                 root.render(createElement(RewriteTrainingScreen,{session}));
                 return session;

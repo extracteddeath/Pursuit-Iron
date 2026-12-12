@@ -2382,6 +2382,41 @@ test('planned custom exercise scoped catalog supports actual ordinary progressio
     const shortBase=(await applyPlanOperation(before,shortCreation,{accepted:true,fingerprint:shortCreation.approvalFingerprint})).workspace;
     const shortPlan=shortBase.plans[0],shortWeek=shortPlan.weeks[0],shortSession=shortWeek.sessions[0],shortOriginal=structuredClone(shortBase);
     assert.equal(shortSession.exercises[0].sets,6);
+    // Reviewed readiness mode is independently configurable without
+    // regenerating this exact personal program or enabling other policies.
+    const modeRequest={operation:'configure_workout_reviews',expectedWorkspaceRevision:shortBase.revision,
+        sourcePlanId:shortPlan.id,expectedPlanRevision:shortPlan.revision,targetPolicyVersion:shortPlan.policyVersion,
+        workoutReviews:{readinessMode:'review'}};
+    const modeReview=await reviewPlanOperation(shortBase,modeRequest);
+    assert.equal(modeReview.status,'operation_review',JSON.stringify(modeReview));
+    assert.deepEqual(modeReview.proposal.diff,[{kind:'readinessMode',from:'off',to:'review'}]);
+    assert.deepEqual(modeReview.proposal.plan.weeks,shortPlan.weeks);
+    assert.deepEqual(modeReview.proposal.plan.customCatalogSnapshots,shortPlan.customCatalogSnapshots);
+    const forgedMode=structuredClone(modeReview);forgedMode.proposal.plan.preferences.readinessMode='advisory';
+    forgedMode.approvalFingerprint=await fingerprint(forgedMode.proposal);
+    assert.equal((await applyPlanOperation(shortBase,forgedMode,{accepted:true,fingerprint:forgedMode.approvalFingerprint})).reason,'WORKOUT_REVIEW_PREFERENCES_CHANGED');
+    assert.equal((await reviewPlanOperation(shortBase,{...modeRequest,workoutReviews:{readinessMode:'automatic'}})).reason,'EXACT_WORKOUT_REVIEW_PREFERENCES_REQUIRED');
+    assert.equal((await reviewPlanOperation(shortBase,{...modeRequest,workoutReviews:{liveAdjustmentEnabled:true,adaptiveRestEnabled:true}})).reason,'CUSTOM_PLAN_OPERATION_REVIEW_REQUIRED');
+    assert.equal((await reviewPlanOperation({...shortBase,activeWorkout:{}},modeRequest)).reason,'WORKOUT_REVIEW_PREFERENCES_REQUIRE_INACTIVE_PLAN');
+    const modeApplied=await applyPlanOperation(shortBase,modeReview,{accepted:true,fingerprint:modeReview.approvalFingerprint});
+    assert.equal(modeApplied.status,'operation_applied_for_persistence',JSON.stringify(modeApplied));
+    const modeState=modeApplied.workspace,modePlan=modeState.plans[0];
+    assert.deepEqual(modePlan.preferences,{...shortPlan.preferences,readinessMode:'review'});
+    assert.deepEqual(modePlan.weeks,shortPlan.weeks);
+    assert.equal(modePlan.constructionRecipe.inputFingerprint,shortPlan.constructionRecipe.inputFingerprint);
+    assert.equal(modePlan.constructionRecipe.executionFingerprint,shortPlan.constructionRecipe.executionFingerprint);
+    const modeRecipe=await restoreSavedConstruction(modePlan,EXERCISES);
+    assert.equal(modeRecipe.status,'saved_construction_ready',JSON.stringify(modeRecipe));
+    assert.equal((await reviewPlanOperation(modeState,{...modeRequest,expectedWorkspaceRevision:modeState.revision,expectedPlanRevision:modePlan.revision})).status,'operation_unchanged');
+    const modeIssue=issue(modeState,'2026-12-01','personal-readiness-mode');
+    modeIssue.readiness={catalog:EXERCISES,accepted:false};
+    const modeStarted=startScheduledWorkout(modeState,modeIssue);
+    assert.equal(modeStarted.status,'training_ready',JSON.stringify(modeStarted));
+    assert.equal(modeStarted.workspace.activeWorkout.issuance.readiness.reviewRequired,false);
+    assert.equal(modeStarted.workspace.activeWorkout.rows.length,6);
+    assert.deepEqual(shortBase,shortOriginal);
+    console.log('M3E_PERSONAL_READINESS_MODE',JSON.stringify({review:true,exactMode:true,forgedRefused:true,invalidRefused:true,livePolicyRefused:true,
+        activeRefused:true,recipe:true,unchangedWeeks:true,noOp:true,actualIssuance:true,immutable:true}));
     const shortStart=issue(shortBase,'2026-12-01','personal-short');
     shortStart.shortSession={maximumMinutes:20,catalog:EXERCISES,accepted:false};
     const previewShort=startScheduledWorkout(shortBase,shortStart);

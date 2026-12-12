@@ -1,5 +1,5 @@
 // Isolated real Chromium IndexedDB acceptance; no invented actuals.
-export async function runBrowserPersonalOrderPilot({combined=false}={}){
+export async function runBrowserPersonalOrderPilot({combined=false,sameWeek=false}={}){
     const {openBrowserWorkspaceStore}=await import('./browser-workspace-store.mjs');
     const {createAppStorageOwnership}=await import('../modules/app-storage-ownership.js');
     const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
@@ -21,7 +21,7 @@ export async function runBrowserPersonalOrderPilot({combined=false}={}){
     const capture=async(name,el)=>{
         el?.scrollIntoView({block:'center',behavior:'instant'});
         await new Promise(r=>setTimeout(r,160));
-        if(globalThis.captureCustomShort)await globalThis.captureCustomShort(combined?'combined-'+name:name);
+        if(globalThis.captureCustomShort)await globalThis.captureCustomShort(sameWeek?'same-week-'+name:combined?'combined-'+name:name);
     };
     const wait=async(fn,msg)=>{const until=performance.now()+15000;
         while(performance.now()<until){const x=fn();if(x)return x;await new Promise(r=>setTimeout(r,25));}
@@ -192,11 +192,40 @@ export async function runBrowserPersonalOrderPilot({combined=false}={}){
             check((await session.acceptPlanSettings({accepted:true,fingerprint:stale})).reason==='EXACT_PLAN_SETTINGS_APPROVAL_REQUIRED'&&same(done,await store.read()),'cancelled combined approval refused');
             const review=await reviewPrescription();await capture('prescription-review',review);
             await click('Apply reviewed settings');await wait(()=>button('Undo last settings change'),'combined commit');await idle();
-            const changed=await store.read(),changedWeek=changed.plans[0].weeks[1],changedRow=changedWeek.sessions[0].exercises.find(e=>e.slotId===slot);
+            let changed=await store.read();const changedWeek=changed.plans[0].weeks[1],changedRow=changedWeek.sessions[0].exercises.find(e=>e.slotId===slot);
             check(same(changed.plans[0].weeks[0],done.plans[0].weeks[0])&&same(changedWeek.audit,nextWeek.audit),'first week and audited dose retained');
             check(same(changed.plans[0].customCatalogSnapshots,done.plans[0].customCatalogSnapshots)&&same(changed.gymRegistry,done.gymRegistry),'exact catalog and stock retained');
             check(same(changed.finishedWorkouts,done.finishedWorkouts)&&same(changed.coachingReceipts,done.coachingReceipts),'immutable actual predecessors');
             check(changedRow.sets===3&&same(changedRow.prescription.reps,reps)&&changedRow.prescription.rir===rir&&changedRow.prescription.progressionMethod===prior.progressionMethod,'exact new prescription');
+            let orderCancelled=false,orderUndo=false,orderReapply=false;
+            if(sameWeek){
+                const authored=changed,authoredOrder=changedWeek.sessions[0].exercises.map(e=>e.slotId),newOrder=[...authoredOrder].reverse();
+                const reviewSameWeek=async()=>{
+                    const picker=await wait(()=>host.querySelector('[data-program-edit-week]:not(:disabled)'),'same-week picker');
+                    picker.value=nextWeek.id;picker.dispatchEvent(new Event('change',{bubbles:true}));
+                    const editor=await wait(()=>host.querySelector('[data-program-exercise-order]'),'same-week order editor');editor.open=true;
+                    const row=await wait(()=>editor.querySelector('[data-program-order-slot="'+authoredOrder[1]+'"]'),'same-week second slot');
+                    (await wait(()=>row.querySelector('[data-order-direction="-1"]:not(:disabled)'),'authored row can move')).click();
+                    const proposal=await wait(()=>host.querySelector('[data-exercise-order-review]'),'same-week order review');await idle();
+                    check(proposal.textContent.includes('Week 2 · 6 working sets')&&
+                        proposal.textContent.includes('Before: '+authoredOrder.map(x=>names.get(x)).join(' → '))&&
+                        proposal.textContent.includes('After: '+newOrder.map(x=>names.get(x)).join(' → ')),'exact same-week order disclosure');
+                    return proposal;
+                };
+                await reviewSameWeek();check(same(authored,await store.read()),'read-only same-week order');
+                const cancelled=session.lastSettingsReview?.approvalFingerprint;check(typeof cancelled==='string','same-week actual cancelled fingerprint');
+                await click('Cancel review');await idle();
+                check((await session.acceptPlanSettings({accepted:true,fingerprint:cancelled})).reason==='EXACT_PLAN_SETTINGS_APPROVAL_REQUIRED'&&same(authored,await store.read()),'same-week stale order refused');orderCancelled=true;
+                const review=await reviewSameWeek();await capture('order-review',review);
+                await click('Apply reviewed settings');await wait(()=>button('Undo last settings change'),'same-week order committed');await idle();
+                const ordered=await store.read(),week=ordered.plans[0].weeks[1];
+                check(same(week.sessions[0].exercises,[...changedWeek.sessions[0].exercises].reverse())&&same(week.audit,changedWeek.audit)&&same(week.protectedSlotIds,changedWeek.protectedSlotIds),'exact owned row and lock preserved');
+                check(same(ordered.plans[0].weeks[0],authored.plans[0].weeks[0])&&same(ordered.plans[0].customCatalogSnapshots,authored.plans[0].customCatalogSnapshots)&&same(ordered.gymRegistry,authored.gymRegistry)&&same(ordered.coachingReceipts,authored.coachingReceipts)&&same(ordered.finishedWorkouts,authored.finishedWorkouts),'same-week immutable predecessors');
+                await click('Undo last settings change');await idle();
+                const undone=await store.read();check(same(undone.plans[0].weeks,authored.plans[0].weeks)&&same(undone.coachingReceipts,authored.coachingReceipts),'same-week exact undo');orderUndo=true;
+                await reviewSameWeek();await click('Apply reviewed settings');await wait(()=>button('Undo last settings change'),'same-week reapply');await idle();
+                changed=await store.read();check(same(changed.plans[0].weeks,ordered.plans[0].weeks),'same-week exact reapply');orderReapply=true;
+            }
             const saved=await restoreSavedConstruction(changed.plans[0],EXERCISES);check(saved.status==='saved_construction_ready','combined saved recipe');
             for(const operation of ['optimize','refresh']){
                 const result=await reviewPlanOperation(changed,{operation,expectedWorkspaceRevision:changed.revision,sourcePlanId:planId,
@@ -215,7 +244,7 @@ export async function runBrowserPersonalOrderPilot({combined=false}={}){
             await click('Start reviewed workout');await wait(()=>host.querySelector('[data-row-id]'),'combined actual logger');await idle();
             const issued=(await store.read()).activeWorkout,context=issued.issuance.exercises.find(e=>e.identity.slotId===slot);
             check(same(context.customCatalog,snapshot)&&same(context.progressionContext.reps,reps)&&context.progressionContext.rir===rir&&context.progressionContext.method===prior.progressionMethod,'exact issued catalog and progression context');
-            check(same(issued.rows.map(r=>r.identity.slotId),nextDay.exercises.flatMap(e=>Array(e.sets).fill(e.slotId))),'second actual order');
+            check(same(issued.rows.map(r=>r.identity.slotId),changed.plans[0].weeks[1].sessions[0].exercises.flatMap(e=>Array(e.sets).fill(e.slotId))),'second actual order');
             check(issued.rows.filter(r=>r.identity.slotId===slot).every(r=>r.issuedTarget.rir===rir&&r.issuedTarget.reps>=reps[0]&&r.issuedTarget.reps<=reps[1]&&[20,25,30].includes(r.issuedTarget.load)),'exact new targets');
             for(const [index,row] of issued.rows.entries()){
                 const rowEl=()=>[...host.querySelectorAll('[data-row-id]')].find(e=>e.dataset.rowId===row.id);
@@ -243,6 +272,9 @@ export async function runBrowserPersonalOrderPilot({combined=false}={}){
             await capture('prescription-history',secondDetails);check(same(final,await store.read()),'combined History read only');
             unmount();store.close();store=await open();controller=createBrowserTrainingController(store);
             check(same(final,await store.read())&&legacy===localStorage.getItem('wpb:v1')&&live===localStorage.getItem('wpb:live'),'combined cold completion and original storage untouched');
+            if(sameWeek)return {actual:true,workouts:2,sets:12,receipts:4,priorReferences:2,exactCatalog:true,methodRetained:true,
+                exactTargets:true,firstOrder:true,secondOrder:true,publicReview:true,staleRefused:true,optimize:true,refresh:true,
+                exactTimer:true,history:true,coldReplay:true,immutable:true,exactAuthoredRow:true,orderCancelled,orderUndo,orderReapply};
             return {actual:true,workouts:2,sets:12,receipts:4,priorReferences:2,exactCatalog:true,methodRetained:true,
                 exactTargets:true,firstOrder:true,secondOrder:true,publicReview:true,staleRefused:true,optimize:true,refresh:true,
                 exactTimer:true,history:true,coldReplay:true,immutable:true};

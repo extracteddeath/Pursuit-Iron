@@ -28,3 +28,14 @@ for(const [marker,contract] of Object.entries(expected)){
 }
 console.log('M3E_AMPLIFIER_MARKER_CONTRACT',JSON.stringify({markers:Object.keys(expected).length,
     fields:Object.values(expected).reduce((n,x)=>n+Object.keys(x).length,0),completedWorkouts:8,exact:true}));
+
+// Independent new contract; retain the original six-marker summary.
+const incompleteMarker='M3E_AUTOMATIC_AMPLIFIER_INCOMPLETE_REENTRY';
+const incompleteExpected={actual:true,stoppedRetained:true,partialRetained:true,interruptedRetained:true,
+    noInventedActuals:true,unmarkedRetained:true,oneFreshHeld:true,twoFreshReentry:true,
+    completedRetrialClears:true,exactOrigin:true,coldReplay:true,immutable:true};
+const incompletePrefix='# '+incompleteMarker+' ';
+const incompleteLines=log.split(/\r?\n/).filter(line=>line.startsWith(incompletePrefix));
+assert.equal(incompleteLines.length,1,incompleteMarker+' must be emitted exactly once');
+assert.deepEqual(JSON.parse(incompleteLines[0].slice(incompletePrefix.length)),incompleteExpected,incompleteMarker+' exact evidence mismatch');
+console.log('M3E_AUTOMATIC_AMPLIFIER_INCOMPLETE_REENTRY_CONTRACT',JSON.stringify({fields:Object.keys(incompleteExpected).length,exact:true}));

@@ -4960,3 +4960,41 @@ test('clean reduced-dose harder demand can transfer only to a conservative regis
     assert.deepEqual(a,before);
     console.log('M3E_REDUCED_DOSE_HARDER_DEMAND',JSON.stringify({actual:true,priorSets:4,nextSets:2,priorLoad:40,nextLoad:35,exactReference:true,immutable:true}));
 });
+
+
+test('complete retained visit in a short session supports a smaller saved dose without earning load',()=>{
+    const {w,catalog}=busyPlan(),p=w.plans[0],slot='upper:curl';
+    p.preferences.includeWarmups=false;
+    for(const wk of p.weeks)wk.sessions=wk.sessions.slice(0,1);
+    p.weeks[1].sessions[0].exercises.find(e=>e.slotId===slot).sets=2;
+    delete p.calendar;
+    const calendar=initializeCalendar(p);assert.equal(calendar.status,'calendar_ready');p.calendar=calendar.calendar;
+    const session=p.weeks[0].sessions[0],preview=reviewShortSession({session,catalog,focus:p.preferences.focus,maximumMinutes:30});
+    assert.deepEqual(preview.selections.map(r=>r.selectedSets),[3,4,2]);
+    const req=startReq(w);req.shortSession={catalog,maximumMinutes:30,accepted:true,review:preview};
+    const issued=startScheduledWorkout(w,req);assert.equal(issued.status,'training_ready',JSON.stringify(issued));
+    let state=issued.workspace;
+    for(const row of state.activeWorkout.rows.filter(r=>r.status==='pending')){
+        const logged=applyScheduledWorkoutEvent(state,event(state,'complete',{rowId:row.id,
+            actual:{load:row.issuedTarget.load,reps:12,rir:2,unit:'lb'}}));
+        assert.equal(logged.status,'training_ready',JSON.stringify(logged));state=logged.workspace;
+    }
+    const finished=applyScheduledWorkoutEvent(state,event(state,'finish'));
+    assert.equal(finished.status,'training_ready',JSON.stringify(finished));state=finished.workspace;
+    const receipt=state.coachingReceipts.find(r=>r.identity.slotId===slot);
+    assert.equal(receipt.timeLimitedSession,true);assert.equal(receipt.shortened,undefined);
+    assert.equal(receipt.sets.length,4);assert.ok(receipt.sets.every(r=>r.status==='performed'&&r.load===40));
+    const before=structuredClone(state),q=startReq(state,'2026-12-08','retained-reduced-dose');
+    const next=startScheduledWorkout(state,q);assert.equal(next.status,'training_ready',JSON.stringify(next));
+    const review=next.reviews.find(r=>r.slotId===slot);
+    assert.equal(review.reason,'PRESCRIPTION_CHANGE_HOLD_VERIFIED_LOAD');assert.equal(review.referenceId,receipt.receiptId);
+    assert.deepEqual(next.workspace.activeWorkout.rows.filter(r=>r.identity.slotId===slot).map(r=>r.issuedTarget.load),[40,40]);
+    assert.deepEqual(restoreWorkout(next.workspace.activeWorkout).state,next.workspace.activeWorkout);
+    const held=state.plans[0].weeks[1].sessions[0].exercises.find(e=>e.slotId===slot);
+    const harder=structuredClone(state);harder.plans[0].weeks[1].sessions[0].exercises.find(e=>e.slotId===slot).prescription.reps=[20,25];
+    const refused=startScheduledWorkout(harder,startReq(harder,'2026-12-08','retained-harder'));
+    assert.equal(refused.status,'training_unresolved');assert.equal(refused.detail.reviewed.reason,'FULL_EXPOSURE_REDUCED_DOSE_REVIEW_REQUIRED');
+    assert.equal(held.sets,2);assert.deepEqual(state,before);
+    console.log('M3E_COMPLETE_SHORT_VISIT_REDUCED_DOSE',JSON.stringify({actual:true,sourceSets:4,retainedSets:2,heldLoad:40,
+        siblingOmissions:2,exactReference:true,harderDemandRefused:true,coldReplay:true,immutable:true}));
+});

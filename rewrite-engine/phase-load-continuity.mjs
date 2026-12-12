@@ -118,7 +118,7 @@ export function reviewPhaseLoadContinuity(request,matching,inventory){
         request.loadingMode==='external_load'&&!current.straightCurve&&!source.progressionContext.straightCurve){
         const prior=source.progressionContext,ordered=[...source.sets].sort((a,b)=>a.position-b.position);
         const loads=ordered.map(s=>loadHundredths(s.load));
-        if(source.shortened||source.timeLimitedSession||source.temporarySession||source.temporaryLoad!==undefined||
+        if(source.shortened||source.temporarySession||source.temporaryLoad!==undefined||
             source.percentageProtocol||source.strengthScheme||source.legacyPercentage||source.mixedEquipment||
             source.interruptionReturn||source.manualEffort||source.clockInterruptedExposure||
             ordered.some((s,i)=>s.status!=='performed'||nonComparable(s)||s.recordIneligible||
@@ -133,11 +133,16 @@ export function reviewPhaseLoadContinuity(request,matching,inventory){
         // rep/effort demand. Distinguish capacity from adverse evidence;
         // only this reason can enter the bounded scheduled transfer.
         if(ordered.some(s=>s.reps+s.rir<current.reps[0]+current.rir))
-            return fail('FULL_EXPOSURE_REDUCED_DOSE_CAPACITY_TRANSFER_REQUIRED');
+            return fail(source.timeLimitedSession?'FULL_EXPOSURE_REDUCED_DOSE_REVIEW_REQUIRED':'FULL_EXPOSURE_REDUCED_DOSE_CAPACITY_TRANSFER_REQUIRED');
+        // A fully performed visit within a shortened session has exact
+        // positional actuals. Hold only those observed registered loads
+        // at a smaller dose; never use omitted sibling work to infer
+        // capacity or authorize a harder-demand transfer.
         return {status:'progression_review',reason,referenceId:source.receiptId,
             targets:loads.slice(0,current.sets).map((load,i)=>({position:i+1,load:load/100,
                 unit:inventory.unit,reps:current.reps[0],rir:current.rir})),
-            evidence:{previousContext:structuredClone(prior),currentContext:structuredClone(current)},mayAutoApply:false};
+            evidence:{previousContext:structuredClone(prior),currentContext:structuredClone(current),
+                ...(source.timeLimitedSession?{completeVisitInTimeLimitedSession:true}:{})},mayAutoApply:false};
     }
     // Leaving a strength curve is a prescription boundary even when the
     // last week's numerical targets match the new ordinary prescription.

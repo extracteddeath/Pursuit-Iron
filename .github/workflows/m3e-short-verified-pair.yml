@@ -31,6 +31,8 @@ jobs:
           node --input-type=module -e 'import {readFileSync} from "node:fs"; import assert from "node:assert/strict"; const lines=readFileSync(process.argv[1],"utf8").split("\n").filter(x=>x.startsWith("# M3E_SHORT_VERIFIED_SUPERSET_TIMING ")); assert.equal(lines.length,1); assert.deepEqual(JSON.parse(lines[0].slice("# M3E_SHORT_VERIFIED_SUPERSET_TIMING ".length)),{actual:true,pairSavedSeconds:365,originalSeconds:1420,estimatedSeconds:1170,retainedSets:10,omittedSets:2,pairedSets:8,receipts:3,exactAlternation:true,forgedRefused:true,sequenceSerial:true,coldReplay:true,immutable:true}); console.log("M3E_SHORT_VERIFIED_SUPERSET_TIMING_CONTRACT",JSON.stringify({fields:13,exact:true}));' "$RUNNER_TEMP/short-pair.log"
       - name: Existing short-session source controls
         run: node --test --test-name-pattern='short sessions prioritize|shortened issuance preserves|scheduled short-session multi-focus|scheduled shortened accessory changed dose' rewrite-engine/scheduled-workout.test.mjs
+      - name: Complete visit within shortened session
+        run: node --test --test-name-pattern='complete retained visit in a short session' rewrite-engine/scheduled-workout.test.mjs
       - name: Reduced-dose capacity transfer
         run: node --test --test-name-pattern='clean reduced-dose harder demand' rewrite-engine/scheduled-workout.test.mjs
       - run: node scripts/finalize-release.mjs

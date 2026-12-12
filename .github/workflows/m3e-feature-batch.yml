@@ -18,7 +18,9 @@ jobs:
           node-version: '22'
       - run: npm ci --ignore-scripts
       - name: Targeted source contracts
+        shell: bash
         run: |
+          set -o pipefail
           node --check rewrite-engine/browser-training-view.mjs
           node --test rewrite-engine/browser-training-screen-switch.test.mjs rewrite-engine/browser-training-screen-freestyle.test.mjs
           node --test rewrite-engine/training-calendar.test.mjs rewrite-engine/rep-flex.test.mjs rewrite-engine/boundary-load.test.mjs rewrite-engine/coach-assessment.test.mjs rewrite-engine/phase-load-continuity.test.mjs rewrite-engine/strength-scheme.test.mjs rewrite-engine/strength-loading.test.mjs rewrite-engine/strength-evidence.test.mjs
@@ -37,9 +39,7 @@ jobs:
           node --test --test-name-pattern='manual exercise order|manual program rest edit|manual program prescription edit|workout review preferences|manual program progression selection|reviewed program name|interior deload removal|unissued terminal deload' rewrite-engine/plan-operations.test.mjs
           # Run the entire runtime suite: a name filter silently omitted new lineage tests.
           node --test rewrite-engine/technique-runtime.test.mjs | tee "$RUNNER_TEMP/m3e-technique-runtime.log"
-          for marker in M3E_AMPLIFIER_SHORT_REENTRY_GUARD M3E_AMPLIFIER_UNMARKED_LINEAGE M3E_AMPLIFIER_UNMARKED_ORIGIN M3E_AMPLIFIER_REENTRY_AUTHORITY M3E_AMPLIFIER_SUPERSEDED_ORIGIN M3E_AMPLIFIER_GUARD_AUTHORITY; do
-            grep -F "# $marker " "$RUNNER_TEMP/m3e-technique-runtime.log"
-          done
+          node verification/m3e-amplifier-marker-contract.mjs "$RUNNER_TEMP/m3e-technique-runtime.log"
           node --test --test-name-pattern='planned custom exercise scoped catalog|supplemental set preview|scheduled short-session flexible bridge|scheduled completely omitted accessory|scheduled shortened accessory changed dose' rewrite-engine/scheduled-workout.test.mjs
           node --test --test-name-pattern='reviewed source wave and e1RM' rewrite-engine/scheduled-workout.test.mjs | tee "$RUNNER_TEMP/m3e-legacy-advanced-clock.log"
           for method in wave e1rm dynamic; do

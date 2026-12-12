@@ -814,8 +814,38 @@ function retainExactPersonalMethodSequence(old,candidate,catalog){
             target.exercises.splice(target.exercises.findIndex(e=>e.slotId===a.slotId)+1,0,b);
             target.executionGroups=[...(target.executionGroups??[]),compiled.pairs[0]];
         }
-        if(!same(day.exercises.map(e=>e.slotId),target.exercises.map(e=>e.slotId))||
-            !same(sortPairs(day.executionGroups??[]),sortPairs(target.executionGroups??[])))return null;
+        if(!same(sortPairs(day.executionGroups??[]),sortPairs(target.executionGroups??[])))return null;
+        if(!same(day.exercises.map(e=>e.slotId),target.exercises.map(e=>e.slotId))){
+            // Removing a reviewed pair does not undo the explicit order
+            // established by its author. In a now-ungrouped day, recover
+            // only an exact single pair-editor move involving a retained
+            // method-owned ordinary personal row. Do not carry arbitrary
+            // order, unrelated groups, or altered working prescriptions.
+            if(day.executionGroups?.length||target.executionGroups?.length||
+                day.exercises.length!==target.exercises.length)return null;
+            const sourceOrder=day.exercises.map(e=>e.slotId),baseOrder=target.exercises.map(e=>e.slotId);
+            if(!same([...sourceOrder].sort(order),[...baseOrder].sort(order)))return null;
+            const eligible=e=>e&&e.sets>=2&&e.prescription.role==='hypertrophy_isolation'&&
+                !e.prescription.advancedTechnique&&!e.prescription.percentageProtocol&&!e.prescription.legacyAdvancedProgression&&
+                !e.prescription.legacyPercentageReference&&!e.prescription.strengthScheme&&!e.prescription.straightCurve&&
+                !e.prescription.restAdjustment&&e.prescription.owner!=='manual'&&!e.prescription.techniqueContext&&
+                !Object.values(e.prescription.ownership??{}).includes('user');
+            const owned=e=>e.exerciseId.startsWith('custom:')&&e.reviewedPrescription?.method!==undefined;
+            const matches=day.exercises.some((a,i)=>{
+                const b=day.exercises[i+1];
+                if(!eligible(a)||!eligible(b)||!owned(a)&&!owned(b))return false;
+                const pair=[a,b],rows=pair.map(e=>target.exercises.find(t=>t.slotId===e.slotId));
+                if(pair.some((e,j)=>!rows[j]||e.exerciseId!==rows[j].exerciseId||e.sets!==rows[j].sets||
+                    e.activeSeconds!==rows[j].activeSeconds||e.setupSeconds!==rows[j].setupSeconds||
+                    e.prescription.restSeconds!==rows[j].prescription.restSeconds))return false;
+                const moved=baseOrder.filter(id=>id!==b.slotId);
+                moved.splice(moved.indexOf(a.slotId)+1,0,b.slotId);
+                return same(moved,sourceOrder);
+            });
+            if(!matches)return null;
+            const byId=new Map(target.exercises.map(e=>[e.slotId,e]));
+            target.exercises=sourceOrder.map(id=>byId.get(id));
+        }
         if(day.executionGroups?.length)target.executionGroups=structuredClone(day.executionGroups);
     }
     policy.pairs=structuredClone(sourcePolicy.pairs??[]);

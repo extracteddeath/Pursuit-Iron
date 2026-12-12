@@ -2850,7 +2850,7 @@ test('scheduled manual amplifier cannot bypass adverse exact-scope lineage with 
         policyVersion:'explicit-phase-curves-v1',catalog:EXERCISES,equipment:['cable'],
         excludedExerciseIds:[],allowBodyweight:false,
         athleteDoseBounds:[{id:'direct.triceps',min:3000,preferred:3000,max:4000,weight:3}],
-        phases:[{id:'h',phase:'hypertrophy_accumulation',weeks:9,
+        phases:[{id:'h',phase:'hypertrophy_accumulation',weeks:12,
             doseCurve:{entryPermille:1000,exitPermille:1000},
             days:[{id:'upper',maximumSeconds:1200,overheadSeconds:60,maxVisits:4,maxBarbellVisits:0}],
             visits:[{id:'upper:triceps',exerciseId:'overhead_cable_triceps',dayId:'upper',
@@ -2963,8 +2963,11 @@ test('scheduled manual amplifier cannot bypass adverse exact-scope lineage with 
     assert.equal((await c.reviewManualAmplifier(request('myo_reps'))).reason,'MANUAL_AMPLIFIER_SUSPENDED_PENDING_REENTRY');
     const h3=await mark();
     await start('2026-12-29','manual-reentry','A',false);
+    const comparable=w.activeWorkout.issuance.exercises[0].progressionContext;
+    assert.deepEqual(h2.progressionContext,comparable,'second held exposure context');
+    assert.deepEqual(h3.progressionContext,comparable,'third held exposure context');
     const approved=await c.reviewManualAmplifier(request('myo_reps'));
-    assert.equal(approved.status,'manual_amplifier_review',JSON.stringify(approved));
+    assert.equal(approved.status,'manual_amplifier_review',JSON.stringify({approved,contexts:[h2.progressionContext,h3.progressionContext,comparable],receipts:[h2,h3],feedback:w.exerciseFeedbackEvents}));
     assert.equal(approved.reentry.adverseReceiptId,origin.receiptId);
     assert.deepEqual(approved.reentry.heldReceiptIds,[h2.receiptId,h3.receiptId]);
     const beforeReentry=structuredClone(w),bad=structuredClone(approved);bad.reentry.heldReceiptIds.reverse();

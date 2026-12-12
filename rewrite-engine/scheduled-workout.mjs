@@ -1578,7 +1578,7 @@ export function reviewScheduledManualAmplifier(workspace,request){
     // An ordinary workout can have no automatic technique/hold marker.
     // Manual extension must not bypass an adverse exact-scope exposure.
     const lineage=reviewManualAmplifierLineage({workspace,identity:base.identity,unit:base.actual?.unit??ex.unit,
-        context:ex.progressionContext,asOf:c.state.lastEventAt,type:q.type});
+        planId:c.plan.id,dayId:c.day.dayId,context:ex.progressionContext,asOf:c.state.lastEventAt,type:q.type});
     if(lineage.status!=='hold_review')return fail('MANUAL_AMPLIFIER_HISTORY_REVIEW_REQUIRED',lineage);
     if(lineage.hold||lineage.reentry?.policyVersion==='amplifier-reentry-v1'){
         if(q.recordHold===true&&lineage.hold){

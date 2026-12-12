@@ -240,7 +240,7 @@ export function reviewManualAmplifierLineage(args){
     };
     const origin=receipts.find(r=>r.receiptId===originId),originState=origin&&replay(origin);
     if(!originState)return fail('AMPLIFIER_HOLD_LINEAGE_REVIEW_REQUIRED',originId);
-    if(amplifierExposure(originState,origin).pain)return automatic;
+    if(amplifierExposure(originState,origin).pain||origin.planId!==args.planId||origin.dayId!==args.dayId)return automatic;
     const held=(r,state,ctx)=>!!(state&&ctx&&r.completedAt>origin.completedAt&&
         r.planId===origin.planId&&r.dayId===origin.dayId&&same(r.progressionContext,ctx)&&
         amplifierExposure(state,r).status==='straight_only'&&!clockInterruptedExposure(state,identity.slotId)&&
@@ -251,6 +251,7 @@ export function reviewManualAmplifierLineage(args){
             !s.recordIneligible&&s.rir!==null&&s.rir>=ctx.rir&&s.reps>=ctx.reps[0])&&
         state.events.some(e=>e.type==='record_manual_amplifier_hold'&&e.approved===true&&
             e.review?.slotId===identity.slotId&&e.review.hold?.receiptId===originId&&
+            e.at>=origin.completedAt&&e.at<=r.completedAt&&
             same(e.review.actuals,state.rows.filter(row=>row.kind==='working'&&row.identity.slotId===identity.slotId)
                 .map(row=>({id:row.id,actual:row.actual,target:row.target})))));
     function proof(at,ctx){
@@ -282,7 +283,7 @@ export function reviewManualAmplifierLineage(args){
         const state=replay(receipt);
         if(!state||markers.length!==1)return fail('AMPLIFIER_HOLD_LINEAGE_REVIEW_REQUIRED',receipt.receiptId);
         const marker=markers[0],ctx=state.issuance.exercises.find(e=>e.identity.slotId===identity.slotId)?.progressionContext;
-        if(marker.approved!==true||marker.review.reentry.reviewedAt>marker.at||
+        if(receipt.planId!==origin.planId||receipt.dayId!==origin.dayId||marker.approved!==true||marker.review.reentry.reviewedAt>marker.at||
             !same(marker.review.reentry,proof(marker.review.reentry.reviewedAt,ctx)))return fail('AMPLIFIER_HOLD_LINEAGE_REVIEW_REQUIRED',receipt.receiptId);
         if(amplifierExposure(state,receipt).status==='completed')return {status:'hold_review',hold:null};
         break;

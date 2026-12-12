@@ -1,6 +1,6 @@
 import {reviewGymBinding} from './gym-registry.mjs';
 import {resolveExactCatalogRevision} from './catalog-revision.mjs';
-import {liveCustomExerciseSnapshots,planCustomCatalog,resolveSavedCustomCatalogRevision,reviewPlannedCustomCatalog,validPlannedCustomRows,isPersonalSelection,reviewedPersonalRecoveryRow,reviewedPersonalStrengthRow} from './custom-exercise-catalog.mjs';
+import {liveCustomExerciseSnapshots,planCustomCatalog,resolveSavedCustomCatalogRevision,reviewPlannedCustomCatalog,validPlannedCustomRows,isPersonalSelection,reviewedPersonalRecoveryRow,reviewedPersonalStrengthRow,continuousPersonalRestScope,continuousPersonalRestSelection} from './custom-exercise-catalog.mjs';
 import {compileArchivedRestart} from './archived-restart.mjs';
 import {compileSharedProgramImport,compileSharedCycleImport} from './program-sharing.mjs';
 import {validAmplifierHistory} from './amplifier-history.mjs';
@@ -823,23 +823,24 @@ function retainReviewedExerciseOrder(old,candidate,catalog){
 }
 // Explicit week-local rest ownership. Reuse the established accessory
 // rest provenance and independent exact-roster audit. Never change dose.
-export function programRestEditable(week,session,e,catalog){
+export function programRestEditable(week,session,e,catalog,plan=null){
     const p=e?.prescription,reference=p?.role==='hypertrophy_isolation'?90:p?.role==='hypertrophy_compound'?150:null;
     return week?.status==='planned'&&!!p&&reference!==null&&p.policyVersion==='reference-prescription-v1'&&
-        ((!manual(e)&&!week.protectedSlotIds?.includes(e.slotId))||personalAuthoredRestEditable(week,session,e,catalog))&&!p.advancedTechnique&&!p.strengthScheme&&!p.straightCurve&&
+        ((!manual(e)&&!week.protectedSlotIds?.includes(e.slotId))||personalAuthoredRestEditable(week,session,e,catalog)||
+            continuousPersonalRestScope(plan,week)&&continuousPersonalRestSelection(week,session,e))&&!p.advancedTechnique&&!p.strengthScheme&&!p.straightCurve&&
         !p.percentageProtocol&&!p.legacyPercentageReference&&!p.legacyAdvancedProgression&&!p.legacyEffortProfile&&
         !session.executionGroups?.some(g=>g.optionIds.includes(e.slotId))&&
         (p.restAdjustment?validReviewedRest(p):p.restSeconds===reference);
 }
 async function reviewProgramRest(workspace,request,source){
     const q=request.restEdit,catalog=request.catalog;
-    if(source.customCatalogSnapshots&&(source.continuous||source.archivedBlocks?.length||source.futureBlockIntent||!validPlannedCustomRows(source)||!planCustomCatalog(source,catalog)))
+    if(source.customCatalogSnapshots&&(source.continuous&&!continuousPersonalRestScope(source,source.weeks.find(w=>w.id===q?.weekId))||source.archivedBlocks?.length||source.futureBlockIntent||!validPlannedCustomRows(source)||!planCustomCatalog(source,catalog)))
         return fail('EXACT_PERSONAL_REST_SCOPE_REQUIRED');
     if(workspace.activeWorkout||request.targetPolicyVersion!==source.policyVersion||!q||
         Object.keys(q).sort().join(',')!=='dayId,restSeconds,slotId,weekId'||!key(q.weekId)||!key(q.dayId)||!key(q.slotId)||
         !int(q.restSeconds,90,300)||!Array.isArray(catalog)||!catalog.length)return fail('EXPLICIT_PROGRAM_REST_REQUIRED');
     const old=source.weeks.find(w=>w.id===q.weekId),session=old?.sessions.find(s=>s.dayId===q.dayId),row=session?.exercises.find(e=>e.slotId===q.slotId);
-    if(!session||!programRestEditable(old,session,row,catalog))return fail('PROGRAM_REST_SLOT_PROTECTED');
+    if(!session||!programRestEditable(old,session,row,catalog,source)||source.customCatalogSnapshots&&source.continuous&&!continuousPersonalRestSelection(old,session,row))return fail('PROGRAM_REST_SLOT_PROTECTED');
     if(q.restSeconds===row.prescription.restSeconds)return fail('PROGRAM_REST_UNCHANGED');
     const before=auditFixedSwapWeek(old,catalog);
     if(!before||before.status!=='pass'||!same(auditSorted(before),auditSorted(old.audit)))return fail('PROGRAM_REST_SOURCE_AUDIT_MISMATCH');
@@ -859,7 +860,7 @@ async function reviewProgramRest(workspace,request,source){
     if(saved.status==='saved_construction_ready')next.constructionRecipe=await captureConstructionRecipe(next,saved.construction);
     const candidate={...workspace,plans:workspace.plans.map(p=>p.id===source.id?next:p)};
     if(!validateWorkspace(candidate))return fail('INVALID_PROGRAM_REST_WORKSPACE');
-    if(row.reviewedPrescription){
+    if(row.reviewedPrescription||source.customCatalogSnapshots&&source.continuous){
         if(saved.status!=='saved_construction_ready')return fail('EXACT_PERSONAL_REST_RECIPE_REQUIRED');
         const preflight=await reviewPlanOperation(candidate,{operation:'optimize',expectedWorkspaceRevision:workspace.revision,
             sourcePlanId:next.id,expectedPlanRevision:next.revision,targetPolicyVersion:next.policyVersion,
@@ -2670,8 +2671,9 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
         // recipe, then restore only its exact audited rest choice after
         // independent construction. Do not expand a non-suffix edit
         // into a constructive suffix or relax ordinary scope fences.
-        const personalRestRetention=!!(isEdit&&source?.customCatalogSnapshots&&!source.continuous&&
-            !source.archivedBlocks?.length&&source.weeks.some(w=>w.sessions.some(s=>s.exercises.some(e=>e.prescription?.restAdjustment))));
+        const restWeeks=source?.weeks.filter(w=>w.sessions.some(s=>s.exercises.some(e=>e.prescription?.restAdjustment)))??[];
+        const personalRestRetention=!!(isEdit&&source?.customCatalogSnapshots&&!source.archivedBlocks?.length&&restWeeks.length&&
+            (!source.continuous||restWeeks.every(w=>continuousPersonalRestScope(source,w))));
         if(personalRestRetention){
             const saved=await restoreSavedConstruction(source,constructionInput.catalog);
             if(saved.status!=='saved_construction_ready'||!same(saved.construction,request.construction))

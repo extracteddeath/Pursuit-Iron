@@ -243,7 +243,9 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
                 if(!catalog)return refuse('EXACT_PERSONAL_REST_SCOPE_REQUIRED');
                 request={...request,operation:'edit_program_rest',catalog,restEdit:structuredClone(restEdit)};
             }else if(kind==='reorder_exercises'){
-                request={...request,operation:'reorder_exercises',catalog:EXERCISES,exerciseOrder:structuredClone(exerciseOrder)};
+                const catalog=planCustomCatalog(p,EXERCISES);
+                if(!catalog)return refuse('EXACT_PERSONAL_ORDER_SCOPE_REQUIRED');
+                request={...request,operation:'reorder_exercises',catalog,exerciseOrder:structuredClone(exerciseOrder)};
             }else if(kind==='edit_exercise_pair'){
                 const week=p.weeks.find(w=>w.id===pairEdit?.weekId);
                 if(!week||week.status!=='planned')return refuse('UNISSUED_PAIR_SCOPE_REQUIRED');

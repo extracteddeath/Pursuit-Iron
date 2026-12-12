@@ -452,15 +452,16 @@ const SETTINGS_SECTIONS=[
 ];
 const SETTINGS_TITLES=Object.fromEntries(SETTINGS_SECTIONS.flatMap(g=>g.rows.map(([key,title])=>[key,title])));
 function SettingsDirectory({busy,onSelect,query,setQuery}){
+    const searchRef=useRef(null);
     const terms=query.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const groups=SETTINGS_SECTIONS.map(g=>({...g,rows:g.rows.filter(([key,headline,supporting])=>
         terms.every(t=>[key,headline,supporting,g.title].join(' ').toLowerCase().includes(t)))})).filter(g=>g.rows.length);
     const count=groups.reduce((n,g)=>n+g.rows.length,0);
     return h('div',{className:'wpb-you-settings','data-rewrite-settings-directory':true,'aria-label':'Settings sections'},
         h('label',{htmlFor:'rewrite-settings-search'},'Find a setting'),
-        h(UiSearchField,{id:'rewrite-settings-search',value:query,maxLength:120,disabled:busy,
-            'data-settings-search':true,onChange:e=>setQuery(e.target.value)}),
-        query&&action('Clear settings search',()=>setQuery(''),busy,'text'),
+        h(UiSearchField,{ref:searchRef,id:'rewrite-settings-search',value:query,maxLength:120,disabled:busy,
+            'data-settings-search':true,onChange:e=>setQuery(e.target.value),clearLabel:'Clear settings search',
+            onClear:busy?null:()=>{setQuery('');searchRef.current?.focus({preventScroll:true});}}),
         terms.length>0&&h('p',{role:'status','data-settings-search-count':true},count+' matching '+(count===1?'setting':'settings')),
         groups.map(({title,rows})=>h('section',{key:title,'aria-label':title},
             h(UiSectionTitle,{className:'wpb-settings-title'},title),
@@ -4197,16 +4198,16 @@ function CoachWorkspaceOverview({view,comparison,busy,onCompare,onPlan,onProgram
         h('h3',null,phaseTitle(week?.phase)),
         h('p',null,week?'Week '+week.absoluteWeek+' · '+completed+' of '+blockWeeks.length+' block weeks completed':'No verified training week'),
         week&&h('progress',{className:'wpb-rewrite-coach-progress',value:completed,max:Math.max(1,blockWeeks.length),'aria-label':'Completed block weeks','data-coach-block-progress':true}),
-        h('div',{className:'wpb-rewrite-coach-summary','data-coach-summary':true},
-            h('p',null,mode.coaching.reason==='NO_REVIEWED_ASSESSMENT'?
-                (boundary?'Ready to review the next block.':'Next assessment at a completed training boundary.'):
-                'Coaching: '+label(mode.coaching.state)),
-            h('p',{className:'wpb-rewrite-support'},mode.permissions.filter(p=>p.enabled).length+' of '+mode.permissions.length+' coaching permissions enabled. Review required before changes.')),
         h('div',{className:'wpb-rewrite-coach-next','data-coach-next-action':active?'resume':boundary?'boundary':'plan'},
             h(UiSectionTitle,{as:'h3'},boundary&&!active?'Block status':'Next action'),
             plan.futureBlockIntent&&h('p',{'data-coach-future-draft-status':boundary?'boundary':'waiting'},boundary&&!active?'Saved future preferences are ready for a separate training review above.':'Saved future preferences will be reviewed after the current block. They are not active.'),
             h('p',null,active?'Resume the active workout before reviewing future programming.':boundary?'Your next block review is available above.':next?'Continue '+sessionName(next.session)+' in week '+next.absoluteWeek+'.':'Review your training schedule.'),
             active?action('Resume workout',onWorkout,busy,'primary'):!boundary&&action('View training plan',onPlan,busy,'primary')),
+        h('div',{className:'wpb-rewrite-coach-summary','data-coach-summary':true},
+            h('p',null,mode.coaching.reason==='NO_REVIEWED_ASSESSMENT'?
+                (boundary?'Ready to review the next block.':'Next assessment at a completed training boundary.'):
+                'Coaching: '+label(mode.coaching.state)),
+            h('p',{className:'wpb-rewrite-support'},mode.permissions.filter(p=>p.enabled).length+' of '+mode.permissions.length+' coaching permissions enabled. Review required before changes.')),
         h('dl',{className:'wpb-rewrite-review-metrics'},
             h('div',null,h('dt',null,'Planned working sets this week'),h('dd',null,week?.audit?.status==='pass'?week.audit.workingSets:'Not audited')),
             h('div',null,h('dt',null,'Observed average per verified week'),h('dd',null,evidence?.observedAverageWorkingSets!=null?evidence.observedAverageWorkingSets:'Not available')),

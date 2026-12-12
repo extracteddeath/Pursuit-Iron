@@ -1,0 +1,60 @@
+name: Inspect retained personal edit screenshots
+on:
+  push:
+    branches: ['draft/m3e-numeric-history-after-b926']
+    paths: ['.github/workflows/m3e-personal-edit-image-review.yml']
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Successful isolated feature batch run
+        required: true
+permissions:
+  actions: read
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify accepted source run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.run_id || '48945007553' }}
+        run: |
+          result=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" --jq '[.name,.conclusion]|join("/")')
+          test "$result" = 'M3E isolated feature batch/success'
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: ${{ inputs.run_id || '48945007553' }}
+          github-token: ${{ github.token }}
+          name: m3e-feature-batch-visuals
+          path: captures
+      - name: Decode and compare personal edit screens
+        run: |
+          python -m pip install --quiet Pillow
+          python - <<'PY'
+          import base64, hashlib, io, textwrap
+          from pathlib import Path
+          from PIL import Image
+          root = Path('captures')
+          for kind, poses in [('order', ['review','logger','history']), ('prescription', ['review','start','logger','history'])]:
+              frames = []
+              for pose in poses:
+                  name = 'personal-' + kind + '-' + pose + '.png'
+                  paths = list(root.rglob(name))
+                  assert len(paths) == 1, (name, paths)
+                  frame = Image.open(paths[0]).convert('RGB')
+                  assert frame.width > 300 and frame.height > 600 and any(lo < hi for lo,hi in frame.getextrema())
+                  print(name, frame.size, hashlib.sha256(paths[0].read_bytes()).hexdigest())
+                  frame.thumbnail((420, 920), Image.Resampling.LANCZOS)
+                  frames.append(frame)
+              sheet = Image.new('RGB',(sum(f.width for f in frames), max(f.height for f in frames)))
+              x = 0
+              for frame in frames:
+                  sheet.paste(frame,(x,0))
+                  x += frame.width
+              out = io.BytesIO()
+              sheet.save(out,'JPEG',quality=90)
+              print('PERSONAL_IMAGE_BEGIN_'+kind)
+              print('\n'.join(textwrap.wrap(base64.b64encode(out.getvalue()).decode(), 1024)))
+              print('PERSONAL_IMAGE_END_'+kind)
+          PY

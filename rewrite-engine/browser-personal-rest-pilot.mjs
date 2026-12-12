@@ -1,5 +1,5 @@
 // Isolated real Chromium IndexedDB acceptance; no invented actuals.
-export async function runBrowserPersonalRestPilot(){
+export async function runBrowserPersonalRestPilot({continuous=false}={}){
     const {openBrowserWorkspaceStore}=await import('./browser-workspace-store.mjs');
     const {createAppStorageOwnership}=await import('../modules/app-storage-ownership.js');
     const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
@@ -21,7 +21,7 @@ export async function runBrowserPersonalRestPilot(){
     const capture=async(name,el)=>{
         el?.scrollIntoView({block:'center',behavior:'instant'});
         await new Promise(r=>setTimeout(r,160));
-        if(globalThis.captureCustomShort)await globalThis.captureCustomShort(name);
+        if(globalThis.captureCustomShort)await globalThis.captureCustomShort(continuous?'continuous-'+name:name);
     };
     const wait=async(fn,msg)=>{const until=performance.now()+15000;
         while(performance.now()<until){const x=fn();if(x)return x;await new Promise(r=>setTimeout(r,25));}
@@ -49,18 +49,19 @@ export async function runBrowserPersonalRestPilot(){
         const preferences={split:'full_body',focus:['biceps'],allowSupersets:false,includeWarmups:false};
         const construction={kind:'explicit',preferences,input:{policyVersion:'explicit-phase-curves-v1',catalog:[...EXERCISES,snapshot.entry],
             equipment:['cable'],allowBodyweight:false,excludedExerciseIds:[],athleteDoseBounds:[{id:'direct.biceps',min:3000,preferred:3000,max:3000,weight:3}],
-            phases:[{id:'h',phase:'hypertrophy_accumulation',weeks:2,doseCurve:{entryPermille:1000,exitPermille:1000},
+            phases:[{id:'h',phase:'hypertrophy_accumulation',weeks:continuous?4:2,doseCurve:{entryPermille:1000,exitPermille:1000},
                 days:[{id:'upper',maximumSeconds:1800,overheadSeconds:60,maxVisits:4,maxBarbellVisits:0}],
                 visits:[{id:slot,exerciseId:id,dayId:'upper',requiredSets:3,minimumVisitSets:3,maximumSets:3,setupSeconds:45,activeSeconds:35,restSeconds:90,role:'hypertrophy_isolation'}],
                 minimumWorkingSets:3,maximumWorkingSets:3,minimumPreviousSetRatioPermille:0,maximumPreviousSetRatioPermille:null}]}};
-        const created=await controller.reviewPlan({operation:'create_program',expectedWorkspaceRevision:(await store.read()).revision,
+        const {continuousPreset}=await import('./continuous-policy.mjs');
+        const created=await controller.reviewPlan({operation:continuous?'create_continuous':'create_program',...(continuous?{configuration:continuousPreset('guided').configuration}:{}),expectedWorkspaceRevision:(await store.read()).revision,
             targetPolicyVersion:'rewrite-v1',newPlanId:planId,preferences,construction,calendar:{},recordConstructionRecipe:true});
         check(created.status==='operation_review',JSON.stringify(created).slice(0,4000));
         check((await controller.acceptPlan(created,{accepted:true,fingerprint:created.approvalFingerprint},'personal-rest-plan')).status==='transaction_committed','saved personal program');
         const original=await store.read(),plan=original.plans[0];
 
-        let firstFinished,firstReceipt,editedSessions,baselineTargets,timerChecks=0;
-        for(const [index,day] of [date,'2026-12-08'].entries()){
+        let firstFinished,firstReceipt,previousReceipt,editedSessions,baselineTargets,timerChecks=0,returnTimers=0,priorReferences=0;
+        for(const [index,day] of (continuous?[date,'2026-12-08','2026-12-15']:[date,'2026-12-08']).entries()){
             let sample={timebaseId:'personal-rest-'+index,wallMs:Date.parse(day+'T15:00Z'),elapsedMs:0};
             const idle=()=>wait(()=>host.querySelector('[data-rewrite-page][aria-busy="false"]'),'settled screen');
             const mount=async()=>{
@@ -78,10 +79,14 @@ export async function runBrowserPersonalRestPilot(){
                     const result=await session.reviewPlanSettings(request);
                     if(result.status==='operation_review')presented.lastSettingsReview=structuredClone(result);
                     return result;
+                },reviewStart:async request=>{
+                    const result=await session.reviewStart(request);
+                    if(result.status==='workout_start_review')presented.lastStartReview=structuredClone(result);
+                    return result;
                 }};
                 root.render(createElement(RewriteTrainingScreen,{session:presented}));await idle();return presented;
             };
-            const mountedSession=await mount();
+            let mountedSession=await mount();
             const startReview=async()=>{
                 await click('Review workout');
                 await wait(()=>host.querySelector('select[name=sessionDuration]:not(:disabled)'),'full-session equipment');
@@ -98,6 +103,12 @@ export async function runBrowserPersonalRestPilot(){
                 baselineTargets=await startReview();
                 check(baselineTargets.length===3&&same(before,await store.read()),'original full-dose preview read only');
                 await click('Cancel workout review');await navigateTrainingPage(document,'Program');
+                if(continuous){
+                    const picker=await wait(()=>host.querySelector('[data-program-edit-week]:not(:disabled)'),'boundary picker');
+                    picker.value=before.plans[0].weeks.at(-1).id;picker.dispatchEvent(new Event('change',{bubbles:true}));
+                    await wait(()=>host.querySelector('[data-personal-rest-protected]'),'renewal boundary protected');
+                    check(!host.querySelector('[data-program-rest-editor]'),'no boundary rest editor');
+                }
                 const openWeek=async()=>{
                     const picker=await wait(()=>host.querySelector('[data-program-edit-week]:not(:disabled)'),'program week picker');
                     picker.value=weekId;picker.dispatchEvent(new Event('change',{bubbles:true}));
@@ -126,6 +137,10 @@ export async function runBrowserPersonalRestPilot(){
                 const committed=await store.read();
                 check(committed.plans[0].weeks[1].sessions[0].exercises[0].prescription.restSeconds===120,'durable 120 second rest');
                 check(same(committed.plans[0].weeks[0],before.plans[0].weeks[0]),'completed week protected');
+                if(continuous){
+                    check(same(committed.plans[0].weeks.filter(w=>w.id!==weekId),before.plans[0].weeks.filter(w=>w.id!==weekId))&&same(committed.plans[0].continuous,before.plans[0].continuous),'other weeks and Coach permissions unchanged');
+                    check(same(committed.plans[0].weeks[1].protectedSlotIds,before.plans[0].weeks[1].protectedSlotIds)&&same(committed.plans[0].weeks[1].exerciseSwapSelections,before.plans[0].weeks[1].exerciseSwapSelections),'exact personal identity lock retained');
+                }
                 check(same(committed.finishedWorkouts,before.finishedWorkouts)&&same(committed.coachingReceipts,before.coachingReceipts),'rest commit preserves history');
                 await click('Undo last settings change');await idle();
                 const undone=await store.read();
@@ -134,16 +149,21 @@ export async function runBrowserPersonalRestPilot(){
                 await reviewRest();await click('Apply reviewed settings');await wait(()=>button('Undo last settings change'),'rest reapply');await idle();
                 const reapplied=await store.read();
                 check(same(reapplied.plans[0].weeks,committed.plans[0].weeks),'exact rest reapply');
-                const {restoreSavedConstruction}=await import('./plan-operations.mjs');
-                check((await restoreSavedConstruction(reapplied.plans[0],EXERCISES)).status==='saved_construction_ready','exact edited recipe');
+                const {restoreSavedConstruction,reviewPlanOperation}=await import('./plan-operations.mjs');
+                const saved=await restoreSavedConstruction(reapplied.plans[0],EXERCISES);check(saved.status==='saved_construction_ready','exact edited recipe');
+                if(continuous)for(const operation of ['optimize','refresh']){
+                    const recon=await reviewPlanOperation(reapplied,{operation,expectedWorkspaceRevision:reapplied.revision,sourcePlanId:planId,expectedPlanRevision:reapplied.plans[0].revision,targetPolicyVersion:plan.policyVersion,scopeWeekIds:[weekId],construction:saved.construction,recordConstructionRecipe:true});
+                    check(recon.status==='operation_unchanged',operation+' exact continuous rest '+JSON.stringify({reason:recon.reason,detail:recon.detail}));
+                }
                 editedSessions=reapplied.plans[0].weeks.map(w=>w.sessions);
                 unmount();store.close();store=await open();controller=createBrowserTrainingController(store);
                 check(same(reapplied,await store.read()),'cold edited program');
-                await mount();check(same(await startReview(),baselineTargets),'rest does not change issued load reps or effort');
+                mountedSession=await mount();check(same(await startReview(),baselineTargets),'rest does not change issued load reps or effort');
             }else await startReview();
+            if(continuous&&index>0){check(mountedSession.lastStartReview?.reviews[0]?.referenceId===previousReceipt?.receiptId,'exact continuous previous receipt');priorReferences++;}
             const predecessor=await store.read();
             await click('Start reviewed workout');await wait(()=>host.querySelector('[data-row-id]'),'actual rest logger');await idle();
-            const issued=await store.read(),active=issued.activeWorkout,restSeconds=index===0?90:120;
+            const issued=await store.read(),active=issued.activeWorkout,restSeconds=index===1?120:90;
             check(active.rows.length===3&&active.rows.every(row=>row.kind==='working'&&row.status==='pending'&&row.issuedTarget.restSeconds===restSeconds&&row.identity.exerciseId===id),'exact issued rest and three working sets');
             check(same(active.issuance.exercises[0].customCatalog,snapshot),'exact issued personal definition');
             for(const [position,row] of active.rows.entries()){
@@ -155,10 +175,10 @@ export async function runBrowserPersonalRestPilot(){
                 const saved=await store.read();
                 if(position<2){
                     check(saved.activeWorkout.timer.deadline-saved.activeWorkout.timer.startedAt===restSeconds*1000,'exact actual timer');
-                    if(index===1)timerChecks++;
+                    if(index===1)timerChecks++;if(index===2)returnTimers++;
                 }
-                if(index===1&&position===0){
-                    await capture('personal-rest-timer',rowEl());
+                if(index>0&&position===0){
+                    await capture(index===2?'personal-rest-return-timer':'personal-rest-timer',rowEl());
                     unmount();store.close();store=await open();controller=createBrowserTrainingController(store);
                     await mount();await wait(()=>host.querySelector('[data-row-id]'),'cold actual timer');
                     check(same(saved,await store.read()),'cold timer and actual replay');
@@ -169,6 +189,7 @@ export async function runBrowserPersonalRestPilot(){
             check(same(workoutReceipts(finished).receipts,[receipt])&&same(restoreWorkout(finished).state,finished),'exact completed rest receipts');
             check(same(done.finishedWorkouts.slice(0,-1),predecessor.finishedWorkouts??[])&&same(done.coachingReceipts.slice(0,-1),predecessor.coachingReceipts??[]),'immutable rest predecessors');
             check(same(done.plans[0].weeks.map(w=>w.sessions),index===0?plan.weeks.map(w=>w.sessions):editedSessions),'exact reviewed prescriptions retained');
+            previousReceipt=receipt;
             if(index===0){firstFinished=finished;firstReceipt=receipt;}
             else{
                 check(same(done.finishedWorkouts[0],firstFinished)&&same(done.coachingReceipts[0],firstReceipt),'first workout immutable');
@@ -176,13 +197,17 @@ export async function runBrowserPersonalRestPilot(){
                 const card=await wait(()=>host.querySelector('[data-history-workout="'+finished.workoutId+'"]'),'actual edited History');
                 const details=card.querySelector('[data-history-recorded-rows]');details.open=true;
                 check(details.querySelectorAll('[data-history-row]').length===3,'actual three History rows');
-                await capture('personal-rest-history',details);
+                await capture(index===2?'personal-rest-return-history':'personal-rest-history',details);
                 check(same(done,await store.read()),'History read only');
             }
             unmount();store.close();store=await open();controller=createBrowserTrainingController(store);
             check(same(done,await store.read()),'cold completed rest workspace');
         }
         check(timerChecks===2&&legacy===localStorage.getItem('wpb:v1')&&live===localStorage.getItem('wpb:live'),'exact timer and original storage untouched');
+        if(continuous){
+            const final=await store.read();check(final.finishedWorkouts.length===3&&final.coachingReceipts.length===3&&returnTimers===2&&priorReferences===2&&same(final.plans[0].weeks.at(-1),plan.weeks.at(-1))&&same(final.plans[0].continuous,plan.continuous),'actual continuous return and untouched renewal');
+            return {actual:true,workouts:3,sets:9,receipts:3,publicReview:true,staleRefused:true,undo:true,reapply:true,identityLock:true,renewalUnchanged:true,permissionsUnchanged:true,boundaryProtected:true,addedSeconds:60,exactTimers:4,priorReferences:2,exactCatalog:true,optimize:true,refresh:true,nextWeekRest:90,history:true,coldReplay:true,immutable:true};
+        }
         return {actual:true,publicReview:true,cancel:true,commit:true,undo:true,reapply:true,recipe:true,plannedSets:3,previousRest:90,nextRest:120,addedSeconds:60,exactTimers:timerChecks,progressionUnchanged:true,exactReceipts:true,coldReplay:true,immutable:true};
     }finally{unmount();store?.close();owner.release();}
 }

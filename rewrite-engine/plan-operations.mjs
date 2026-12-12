@@ -822,11 +822,23 @@ async function reviewProgramRest(workspace,request,source){
 // reconstruction must both succeed. The review does not write anything.
 async function reviewProgramPrescription(workspace,request,source){
     const q=request.prescriptionEdit,catalog=request.catalog;
+    // Personal rows must be reviewed against their saved exact definition,
+    // not a mutable profile entry or a canonical-only catalog. Finite
+    // programming uses the existing fixed-roster and reconstruction audit;
+    // continuous phase transitions retain their own explicit authority.
+    if(source.customCatalogSnapshots&&(source.continuous||source.archivedBlocks?.length||source.futureBlockIntent||
+        !validPlannedCustomRows(source)||!Array.isArray(catalog)||!same(planCustomCatalog(source,catalog),catalog)))
+        return fail('EXACT_PERSONAL_PRESCRIPTION_SCOPE_REQUIRED');
     if(workspace.activeWorkout||request.targetPolicyVersion!==source.policyVersion||!q||
         !['dayId,reps,rir,sets,slotId,weekId','dayId,method,reps,rir,sets,slotId,weekId'].includes(Object.keys(q).sort().join(','))||!key(q.weekId)||!key(q.dayId)||!key(q.slotId)||
         !Array.isArray(catalog)||!catalog.length||source.archivedBlocks?.length)return fail('EXPLICIT_PROGRAM_PRESCRIPTION_REQUIRED');
     const index=source.weeks.findIndex(w=>w.id===q.weekId),old=source.weeks[index],session=old?.sessions.find(s=>s.dayId===q.dayId),row=session?.exercises.find(e=>e.slotId===q.slotId);
     if(!row||source.weeks.slice(index).some(w=>w.status!=='planned'))return fail('UNISSUED_PROGRAM_PRESCRIPTION_REQUIRED');
+    // The personal registered-stock issuer already supports ordinary double
+    // and dynamic progression. Keep its current method in this first slice;
+    // a method transition requires independent actual-history calibration proof.
+    if(row.exerciseId.startsWith('custom:')&&q.method!==undefined&&q.method!==row.prescription.progressionMethod)
+        return fail('PERSONAL_PROGRESSION_METHOD_TRANSITION_REVIEW_REQUIRED');
     if(row.sets===q.sets&&same(row.prescription.reps,q.reps)&&row.prescription.rir===q.rir&&(q.method===undefined||q.method===row.prescription.progressionMethod))return fail('PROGRAM_PRESCRIPTION_UNCHANGED');
     const edited=reviewedProgramPrescription(old,session,row,catalog,q);
     if(!edited)return fail('PROGRAM_PRESCRIPTION_OUTSIDE_REVIEWED_POLICY');
@@ -848,7 +860,7 @@ async function reviewProgramPrescription(workspace,request,source){
     week.protectedSlotIds=[...new Set([...week.protectedSlotIds,q.slotId])].sort(order);
     next.constructionRecipe=await captureConstructionRecipe(next,saved.construction);
     const candidate={...workspace,plans:workspace.plans.map(p=>p.id===source.id?next:p)};
-    if(!validateWorkspace(candidate))return fail('INVALID_PROGRAM_PRESCRIPTION_WORKSPACE');
+    if(source.customCatalogSnapshots&&!validPlannedCustomRows(next)||!validateWorkspace(candidate))return fail('INVALID_PROGRAM_PRESCRIPTION_WORKSPACE');
     // Exact reconstruction is a stronger check than an isolated time/dose
     // audit: all existing rows are temporarily reserved so no solver change
     // can compensate for an invalid athlete edit. The temporary locks are

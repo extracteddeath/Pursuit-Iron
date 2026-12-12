@@ -706,6 +706,15 @@ export async function runBrowserWorkspacePilot(){
                 await m.find(()=>m.ready()&&detached.activeWorkout.rows.find(r=>r.id===ext.id)?.status==='skipped','actual stop saved');
                 check(!detached.activeWorkout.rows.find(r=>r.id===ext.id).actual,'stopping does not fabricate actuals');
                 await m.finish();
+                (await m.find(()=>m.shell.querySelector('[data-workout-completion-history]:not(:disabled)'),'open stopped partial History')).click();
+                const card=await m.find(()=>m.ready()&&m.shell.querySelector('[data-history-workout="'+req.workoutId+'"]'),'exact stopped partial History');
+                const details=card.querySelector('[data-history-recorded-rows]');
+                details.open=true;
+                const historyRow=await m.find(()=>[...details.querySelectorAll('[data-history-row]')].find(e=>e.dataset.historyRow===ext.id),'recorded stopped partial');
+                check(historyRow.querySelector('[data-history-extension-stop="ATHLETE_STOP"]')?.textContent==='You stopped the optional extension. No set was logged.'&&
+                    !historyRow.querySelector('[data-history-actual]').textContent.startsWith('Actual:')&&
+                    !historyRow.querySelector('[data-history-extension-feedback]'),'exact stopped History without inferred feedback or actual');
+                await m.cap('manual-lengthened-partials-stopped-history',historyRow);
             });
             const stoppedPartial=detached.finishedWorkouts.find(r=>r.workoutId===req.workoutId);
             const stoppedReceipts=detached.extensionReceipts.filter(r=>r.workoutId===req.workoutId);
@@ -713,7 +722,7 @@ export async function runBrowserWorkspacePilot(){
                 stoppedPartial.rows.filter(r=>r.kind==='working').length===3&&
                 same(restorePartial(JSON.parse(JSON.stringify(stoppedPartial))).state,stoppedPartial)&&
                 same(detached.plans,partialBefore.plans)&&same(await store.read(),w),'stopped partial stays separate from straight actuals');
-            console.log('M3E_MANUAL_PARTIALS_STOP',JSON.stringify({actual:true,directControl:true,accessible:true,skippedReceipt:true,noInventedActual:true,coldReplay:true,immutable:true}));
+            console.log('M3E_MANUAL_PARTIALS_STOP',JSON.stringify({actual:true,directControl:true,accessible:true,skippedReceipt:true,noInventedActual:true,stopHistory:true,coldReplay:true,immutable:true}));
             detached=structuredClone(original);sample=structuredClone(baseSample);
             // Recheck an open review with the same clock that owns approval.
             // The exact 30-second boundary is valid, the next millisecond is not.

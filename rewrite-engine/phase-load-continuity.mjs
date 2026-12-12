@@ -63,19 +63,37 @@ export function reviewPhaseLoadContinuity(request,matching,inventory){
     // A shortened ordinary accessory visit can support a changed, no
     // greater dose at the same load if the actual sets support the new
     // minimum demand. Omitted targets constrain intent, never capacity.
-    // Do not borrow dynamic positions, extrapolate additional volume,
-    // cross phase or enter recovery/strength-specialized prescriptions.
+    // Dynamic continuation is restricted to retained performed positions.
+    // Never borrow positions, extrapolate additional volume, cross phase
+    // or enter recovery/strength-specialized prescriptions.
     if(source===latest&&source.shortened===true){
         const prior=source.progressionContext,observed=source.sets.filter(s=>s.status==='performed'),
             omitted=source.sets.filter(s=>s.status==='skipped');
         const supportedPhase=['foundation','hypertrophy_accumulation','mixed_accumulation','maintenance'];
         if(!supportedPhase.includes(current.phase)||current.phase!==prior.phase||
-            current.method!==prior.method||!['double','linear','ladder'].includes(current.method)||
+            current.method!==prior.method||!['double','dynamic','linear','ladder'].includes(current.method)||
             current.straightCurve||prior.straightCurve||current.sets>prior.sets||observed.length<2||!omitted.length||
             source.temporarySession||source.temporaryLoad!==undefined||source.percentageProtocol||source.strengthScheme||
             source.mixedEquipment||source.interruptionReturn||source.manualEffort)
             return fail('SHORT_EXPOSURE_CHANGED_CONTEXT_REVIEW_REQUIRED');
         const demand=current.reps[0]+current.rir;
+        if(current.method==='dynamic'){
+            // A reduced positional prescription may reuse each retained
+            // actual independently. No omitted position can establish
+            // a baseline, even if its issued target was well formed.
+            const retained=Array.from({length:current.sets},(_,i)=>observed.find(s=>s.position===i+1));
+            if(retained.some(s=>!s))return fail('SHORT_EXPOSURE_CHANGED_POSITION_REVIEW_REQUIRED');
+            if(observed.some(s=>nonComparable(s)||s.recordIneligible||s.rir===null||
+                s.reps+s.rir>30||s.reps<prior.reps[0]||s.rir<prior.rir)||
+                retained.some(s=>s.load<=0||!inventory.loads.includes(loadHundredths(s.load))||s.reps+s.rir<demand)||
+                omitted.some(s=>s.omissionReason!=='TIME_LIMIT'||!loadHundredths(s.issuedLoad)||
+                    !int(s.issuedReps,prior.reps[0],prior.reps[1])))
+                return fail('SHORT_EXPOSURE_CHANGED_CAPACITY_REVIEW_REQUIRED');
+            return {status:'progression_review',reason:'SHORT_EXPOSURE_CHANGED_CONTEXT_HOLD',referenceId:source.receiptId,
+                targets:retained.map(s=>({position:s.position,load:s.load,unit:inventory.unit,reps:current.reps[0],rir:current.rir})),
+                evidence:{previousContext:structuredClone(prior),currentContext:structuredClone(current),
+                    observedPositions:observed.map(s=>s.position),omittedPositions:omitted.map(s=>s.position)},mayAutoApply:false};
+        }
         const loads=observed.map(s=>loadHundredths(s.load)),baseline=loads[0];
         if(baseline===null||baseline<=0||!inventory.loads.includes(baseline)||loads.some(n=>n!==baseline)||
             observed.some(s=>nonComparable(s)||s.recordIneligible||s.rir===null||

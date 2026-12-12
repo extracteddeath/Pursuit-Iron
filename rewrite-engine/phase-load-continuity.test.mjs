@@ -109,3 +109,44 @@ test('exiting a straight strength curve with identical numeric targets holds exa
     console.log('M3E_STRAIGHT_CURVE_EXIT_HOLD',JSON.stringify({actual:true,identicalNumericTargets:true,curveExitHold:true,ordinaryControlIncrease:true,
         exactPreviousContext:true,validReissuance:true,coldReplay:true,immutable:true}));
 });
+
+test('reduced dynamic dose after shortened work retains only individually verified positions',()=>{
+    const prior={...context('hypertrophy_accumulation','dynamic'),sets:4};
+    const next={...prior,sets:2,reps:[10,12]},targets=[40,35,30,25].map(load=>({
+        kind:'working',load,reps:12,rir:2,unit:'lb',owner:'prescription',restSeconds:90}));
+    const input={workoutId:'short-positional',planRevision:'p',issuedAt:1000,
+        exercises:[{identity,unit:'lb',progressionContext:prior,targets}],
+        shortSession:{status:'short_session_review',policyVersion:'short-session-v1',
+            selections:[{slotId:identity.slotId,plannedSets:4,selectedSets:2,reason:'ordinary'}],omittedSets:2}};
+    const issued=issueWorkout(input);assert.equal(issued.status,'session_ready',JSON.stringify(issued));let state=issued.state;
+    for(const row of state.rows.filter(r=>r.status==='pending')){
+        const r=reduceWorkout(state,{id:'e'+state.revision,workoutId:state.workoutId,expectedRevision:state.revision,
+            type:'complete',at:state.lastEventAt+100,rowId:row.id,actual:{load:row.issuedTarget.load,reps:12,rir:2,unit:'lb'}});
+        assert.equal(r.status,'session_ready',JSON.stringify(r));state=r.state;
+    }
+    state=reduceWorkout(state,{id:'finish',workoutId:state.workoutId,expectedRevision:state.revision,type:'finish',at:state.lastEventAt+100}).state;
+    assert.deepEqual(restoreWorkout(state).state,state);
+    const source=workoutReceipts(state).receipts[0];
+    assert.equal(source.shortened,true);assert.deepEqual(source.sets.slice(2),[3,4].map(position=>({
+        position,status:'skipped',omissionReason:'TIME_LIMIT',issuedLoad:targets[position-1].load,issuedReps:12})));
+    const q=request(source,next),before=structuredClone(q),review=reviewProgression(q);
+    assert.equal(review.reason,'SHORT_EXPOSURE_CHANGED_CONTEXT_HOLD');
+    assert.deepEqual(review.targets.map(t=>[t.position,t.load,t.reps]),[[1,40,10],[2,35,10]]);
+    assert.deepEqual(review.evidence.observedPositions,[1,2]);assert.deepEqual(review.evidence.omittedPositions,[3,4]);
+    const renewed=issueWorkout({workoutId:'short-positional-return',planRevision:'p',issuedAt:3000,
+        exercises:[{identity,unit:'lb',progressionContext:next,
+            targets:review.targets.map(t=>({...t,kind:'working',owner:'prescription',restSeconds:90}))}]});
+    assert.equal(renewed.status,'session_ready');assert.deepEqual(restoreWorkout(renewed.state).state,renewed.state);
+    const missing=request(source,{...next,sets:3});
+    assert.equal(reviewProgression(missing).reason,'SHORT_EXPOSURE_CHANGED_POSITION_REVIEW_REQUIRED');
+    const swapped=structuredClone(q);swapped.history[0].sets[1]={position:2,status:'skipped',omissionReason:'TIME_LIMIT',issuedLoad:35,issuedReps:12};
+    swapped.history[0].sets[2]={position:3,status:'performed',load:30,reps:12,rir:2};
+    assert.equal(reviewProgression(swapped).reason,'SHORT_EXPOSURE_CHANGED_POSITION_REVIEW_REQUIRED');
+    const unsafe=structuredClone(q);unsafe.history[0].sets[1].rir=null;
+    assert.equal(reviewProgression(unsafe).reason,'SHORT_EXPOSURE_CHANGED_CAPACITY_REVIEW_REQUIRED');
+    const stock=structuredClone(q);stock.inventory.loads=[20,25,30,40,45];
+    assert.equal(reviewProgression(stock).reason,'SHORT_EXPOSURE_CHANGED_CAPACITY_REVIEW_REQUIRED');
+    assert.deepEqual(q,before);
+    console.log('M3E_SHORT_DYNAMIC_DOSE_HOLD',JSON.stringify({actual:true,performedSets:2,omittedSets:2,retainedLoads:[40,35],nextReps:10,
+        noPositionBorrowing:true,unobservedRefused:true,unknownEffortRefused:true,missingStockRefused:true,validReissuance:true,coldReplay:true,immutable:true}));
+});

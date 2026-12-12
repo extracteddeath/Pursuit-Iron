@@ -1109,13 +1109,27 @@ function MuscleVolumeComparison({comparison}){
         h('th',{scope:'col'},'Plan credited'),h('th',{scope:'col'},'Actual direct'),
         h('th',{scope:'col'},'Actual credited')));
     if(!selected||!selectedBlock)return null;
-    return h('div',{'data-muscle-volume-comparison':true},
+    const directKey='direct.'+selected;
+    const directSeries=comparison.blocks.map(b=>({id:b.blockId,title:blockTitle(b),
+        planned:b.plannedAverageMilliSets?.[directKey],actual:b.observedAverageMilliSets?.[directKey]}));
+    const maximum=Math.max(1,...directSeries.flatMap(b=>[b.planned,b.actual]).filter(Number.isFinite));
+    const directBar=(name,n,kind)=>h('div',{className:'wpb-rewrite-dose-bar-row','data-dose-series':kind,'data-dose-value':Number.isFinite(n)?n:undefined},
+        h('span',null,name),h('strong',null,Number.isFinite(n)?value(n):'Not available'),
+        Number.isFinite(n)&&h('span',{className:'wpb-rewrite-dose-track','aria-hidden':true},
+            h('span',{style:{width:Math.max(0,Math.min(100,n/maximum*100))+'%'}})));
+    return h('div',{'data-muscle-volume-comparison':true,className:'wpb-rewrite-muscle-comparison'},
         h('h3',null,'Muscle volume'),
         h('label',null,'Muscle',h(UiField,{as:'select',value:selected,onChange:e=>setMuscle(e.target.value)},
             keys.map(m=>h('option',{key:m,value:m},label(m))))),
-        h('p',{className:'wpb-rewrite-support'},'Direct sets are full-credit work. Credited sets include estimated fractional contributions; do not add them to direct sets. Actuals are shown only for complete verified weeks. A dash means unavailable, not zero.'),
-        h('table',{'data-muscle-block-volume':true},head('Block avg.'),
-            h('tbody',null,comparison.blocks.map(b=>row(b.blockId,blockTitle(b),b.plannedAverageMilliSets,b.observedAverageMilliSets)))),
+        h('section',{className:'wpb-rewrite-dose-chart','data-direct-volume-chart':selected,'aria-label':'Direct working sets per week by block'},
+            h('h4',null,'Direct sets per week'),
+            h('p',{className:'wpb-rewrite-support'},'Planned versus completed, verified training. All bars share the same scale.'),
+            directSeries.map(b=>h('div',{key:b.id,className:'wpb-rewrite-dose-block','data-direct-volume-block':b.id},
+                h('h5',null,b.title),directBar('Planned',b.planned,'planned'),directBar('Actual',b.actual,'actual')))),
+        h('details',null,h(UiSummary,{variant:'disclosure'},'Exact direct and credited averages'),
+            h('p',{className:'wpb-rewrite-support'},'Direct sets are full-credit work. Credited sets include estimated fractional contributions; do not add them to direct sets. Actuals are shown only for complete verified weeks. A dash means unavailable, not zero.'),
+            h('table',{'data-muscle-block-volume':true},head('Block avg.'),
+                h('tbody',null,comparison.blocks.map(b=>row(b.blockId,blockTitle(b),b.plannedAverageMilliSets,b.observedAverageMilliSets))))),
         h('details',null,h(UiSummary,{variant:'disclosure'},'Weekly muscle volume'),
             h('table',{'data-muscle-week-volume':true},head('Week'),
                 h('tbody',null,comparison.weeks.map(w=>row(w.weekId,'Week '+w.absoluteWeek,w.planned.milliSets,
@@ -4162,10 +4176,12 @@ function CycleBlockList({blocks,currentWeekId,busy,onOpen}){
                 h('span',{className:'wpb-rewrite-cycle-index','aria-hidden':true},index+1),
                 h('div',{className:'wpb-rewrite-cycle-copy'},
                     h('div',{className:'wpb-rewrite-cycle-title'},h('h3',null,phaseTitle(b.phase)),h(UiTag,null,status)),
-                    h('p',null,'Weeks '+b.weeks[0].absoluteWeek+'–'+b.weeks.at(-1).absoluteWeek+' · '+completed+' of '+b.weeks.length+' complete'),
+                    h('div',{className:'wpb-rewrite-cycle-meta'},
+                        h('span',null,'Weeks '+b.weeks[0].absoluteWeek+'–'+b.weeks.at(-1).absoluteWeek),
+                        h('strong',null,completed+' of '+b.weeks.length+' complete')),
                     h('progress',{value:completed,max:b.weeks.length,'aria-label':phaseTitle(b.phase)+' completed weeks'}),
                     h('p',{className:'wpb-rewrite-support'},phasePurpose(b.phase)),
-                    action('View '+phaseTitle(b.phase)+' block',()=>onOpen(destination.id),busy,'tonal',
+                    action('View '+phaseTitle(b.phase)+' block',()=>onOpen(destination.id),busy,current?'primary':'text',
                         {'aria-label':'View '+phaseTitle(b.phase)+' block '+(index+1)})));
         }));
 }

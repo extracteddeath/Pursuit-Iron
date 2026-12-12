@@ -1142,7 +1142,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             const request={expectedWorkspaceRevision:screen.workspaceRevision,expectedPlanRevision:screen.view.planRevision,
                 planId:screen.selectedPlanId,sessionId:screen.view.calendar.next.id,today:date,
                 workoutId:newId(),issuedAt:sample.wallMs,clockSample:sample,equipment,
-                ...(screen.view.plan.preferences?.readinessMode&&screen.view.plan.preferences.readinessMode!=='off'?{readiness:{catalog:EXERCISES,accepted:false}}:{}),
+                ...(screen.view.plan?.preferences?.readinessMode&&screen.view.plan.preferences.readinessMode!=='off'?{readiness:{catalog:EXERCISES,accepted:false}}:{}),
                 ...(maximumMinutes===null?{}:{shortSession:{maximumMinutes,catalog:EXERCISES,accepted:false}})};
             const result=await controller.reviewStart(request);
             if(result.status==='workout_start_review')preview=structuredClone(result);

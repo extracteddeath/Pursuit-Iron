@@ -4940,3 +4940,23 @@ test('short sessions use verified alternating timing without reducing paired dos
     console.log('M3E_SHORT_VERIFIED_SUPERSET_TIMING',JSON.stringify({actual:true,pairSavedSeconds:365,originalSeconds:1420,estimatedSeconds:1170,
         retainedSets:10,omittedSets:2,pairedSets:8,receipts:3,exactAlternation:true,forgedRefused:true,sequenceSerial:true,coldReplay:true,immutable:true}));
 });
+
+test('clean reduced-dose harder demand can transfer only to a conservative registered load',()=>{
+    const w=setup(),p=w.plans[0];p.preferences.includeWarmups=false;
+    p.weeks=[1,2].map(n=>{const v=week(n);v.sessions=v.sessions.slice(0,1);
+        const e=v.sessions[0].exercises[0];e.sets=n===1?4:2;e.prescription.reps=n===1?[8,12]:[12,15];return v;});
+    delete p.calendar;p.calendar=initializeCalendar(p).calendar;
+    let a=startScheduledWorkout(w,startReq(w)).workspace;
+    for(const row of a.activeWorkout.rows){
+        const logged=applyScheduledWorkoutEvent(a,event(a,'complete',{rowId:row.id,actual:{load:40,reps:8,rir:2,unit:'lb'}}));
+        assert.equal(logged.status,'training_ready');a=logged.workspace;
+    }
+    a=applyScheduledWorkoutEvent(a,event(a,'finish')).workspace;
+    const before=structuredClone(a),q=startReq(a,'2026-12-08','harder-reduced-dose');delete q.equipment[0].calibrationLoad;
+    const next=startScheduledWorkout(a,q);assert.equal(next.status,'training_ready',JSON.stringify(next));
+    assert.equal(next.reviews[0].reason,'CHANGED_PRESCRIPTION_CONSERVATIVE_HOLD');
+    assert.equal(next.reviews[0].referenceId,a.coachingReceipts[0].receiptId);
+    assert.deepEqual(next.workspace.activeWorkout.rows.map(r=>[r.issuedTarget.load,r.issuedTarget.reps]),[[35,12],[35,12]]);
+    assert.deepEqual(a,before);
+    console.log('M3E_REDUCED_DOSE_HARDER_DEMAND',JSON.stringify({actual:true,priorSets:4,nextSets:2,priorLoad:40,nextLoad:35,exactReference:true,immutable:true}));
+});

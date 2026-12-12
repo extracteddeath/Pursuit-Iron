@@ -123,10 +123,17 @@ export function reviewPhaseLoadContinuity(request,matching,inventory){
             source.interruptionReturn||source.manualEffort||source.clockInterruptedExposure||
             ordered.some((s,i)=>s.status!=='performed'||nonComparable(s)||s.recordIneligible||
                 s.rir===null||s.reps+s.rir>30||s.reps<prior.reps[0]||s.rir<prior.rir||
-                s.reps+s.rir<current.reps[0]+current.rir||loads[i]===null||loads[i]<=0||
+                loads[i]===null||loads[i]<=0||
                 !inventory.loads.includes(loads[i]))||
             (current.method!=='dynamic'&&new Set(loads).size!==1))
-            return fail('FULL_EXPOSURE_REDUCED_DOSE_REVIEW_REQUIRED');
+            return {...fail('FULL_EXPOSURE_REDUCED_DOSE_REVIEW_REQUIRED'),detail:{receiptId:source.receiptId,
+                prior:structuredClone(prior),current:structuredClone(current),actuals:ordered.map(s=>({position:s.position,status:s.status,load:s.load,reps:s.reps,rir:s.rir})),
+                timeLimited:!!source.timeLimitedSession,temporary:!!source.temporarySession,clockInterrupted:!!source.clockInterruptedExposure}};
+        // A clean complete source may require a lower weight for a harder
+        // rep/effort demand. Distinguish capacity from adverse evidence;
+        // only this reason can enter the bounded scheduled transfer.
+        if(ordered.some(s=>s.reps+s.rir<current.reps[0]+current.rir))
+            return fail('FULL_EXPOSURE_REDUCED_DOSE_CAPACITY_TRANSFER_REQUIRED');
         return {status:'progression_review',reason,referenceId:source.receiptId,
             targets:loads.slice(0,current.sets).map((load,i)=>({position:i+1,load:load/100,
                 unit:inventory.unit,reps:current.reps[0],rir:current.rir})),

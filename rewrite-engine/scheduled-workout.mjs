@@ -995,11 +995,13 @@ function startWorkout(workspace,request,shadow){
             progressionContext,loadingMode:p.loadingMode??'external_load',asOf:request.issuedAt,
             inventory:b.inventory,calibrationLoad:b.calibrationLoad,positionBaselines:b.positionBaselines,
             restoration:b.restoration,history}));
+        const reducedDoseCapacityTransfer=reviewed.reason==='FULL_EXPOSURE_REDUCED_DOSE_CAPACITY_TRANSFER_REQUIRED';
         // Only known prescription-boundary refusals can invoke the
         // conservative transfer authority. Never bypass bad history,
         // manual ownership, pain, incomplete work or explicit basis errors.
         if(reviewed.status!=='progression_review'&&[
             'APPROVED_RECOVERY_LOAD_REQUIRED','CHANGED_PRESCRIPTION_CALIBRATION_REQUIRED',
+            'FULL_EXPOSURE_REDUCED_DOSE_CAPACITY_TRANSFER_REQUIRED',
             'CHANGED_PRESCRIPTION_CAPACITY_REVIEW_REQUIRED','VERIFIED_PRESCRIPTION_CONTEXT_REQUIRED',
             'CHANGED_STRENGTH_SCHEME_BASIS_REVIEW_REQUIRED','CHANGED_STRENGTH_CURVE_REVIEW_REQUIRED',
             'REVIEWED_PRODUCTIVE_RESTORATION_REQUIRED',
@@ -1021,8 +1023,9 @@ function startWorkout(workspace,request,shadow){
         // changed-prescription boundary. Verify clock evidence from the
         // actual workout before retaining those loads; never fall through
         // to the more permissive capacity transfer on an adverse source.
-        if(reviewed.status==='progression_review'&&reviewed.reason==='PRESCRIPTION_CHANGE_HOLD_VERIFIED_LOAD'&&
-            reviewed.evidence?.previousContext?.sets>progressionContext.sets){
+        if(reviewed.status==='progression_review'&&(reducedDoseCapacityTransfer||
+            reviewed.reason==='PRESCRIPTION_CHANGE_HOLD_VERIFIED_LOAD'&&
+            reviewed.evidence?.previousContext?.sets>progressionContext.sets)){
             const clock=strengthHistory();
             if(clock.status!=='clock_evidence_ready')return fail('REDUCED_DOSE_CLOCK_EVIDENCE_REQUIRED',clock);
             const reference=clock.history.find(r=>r.receiptId===reviewed.referenceId);

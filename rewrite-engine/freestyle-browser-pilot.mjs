@@ -88,7 +88,15 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
         check(a.hasAttribute('download')&&!el.querySelector('[data-recap-prepare]')&&controls[0].label==='Download image','single primary export action and native download');
         const privacy=el.querySelector('.wpb-rewrite-recap-privacy'),privacyHeight=privacy.getBoundingClientRect().height;
         check(privacyHeight>=47.9,'recap privacy touch target');
-        console.log('M3E_RECAP_EXPORT_GEOMETRY',JSON.stringify({actual:true,kind:el.dataset.rewriteRecap,width:window.innerWidth,controls,privacyHeight,nativeDownload:true,exactPng:true}));
+        const style=getComputedStyle(a);
+        const lum=color=>{
+            const rgb=color.match(/[\d.]+/g)?.slice(0,3).map(Number);
+            check(rgb?.length===3,'computed recap color '+color);
+            return rgb.map(v=>v/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4).reduce((n,v,i)=>n+v*[.2126,.7152,.0722][i],0);
+        };
+        const fg=lum(style.color),bg=lum(style.backgroundColor),contrast=(Math.max(fg,bg)+.05)/(Math.min(fg,bg)+.05);
+        check(contrast>=4.5&&Number(style.opacity)===1,'native primary recap download AA contrast '+JSON.stringify({contrast,fg:style.color,bg:style.backgroundColor,opacity:style.opacity}));
+        console.log('M3E_RECAP_EXPORT_GEOMETRY',JSON.stringify({actual:true,kind:el.dataset.rewriteRecap,width:window.innerWidth,controls,privacyHeight,nativeDownload:true,exactPng:true,contrast}));
         if(expected.capture){el.querySelector('[data-recap-ready]').scrollIntoView({block:'center',behavior:'instant'});await capture(expected.capture);}
         el.querySelector('[data-recap-discard]').click();await wait(()=>!el.querySelector('[data-recap-ready]')&&el.querySelector('[data-recap-prepare]'),'recap discarded and prepare restored');
     }

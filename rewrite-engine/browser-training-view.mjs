@@ -5692,7 +5692,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
     });
     const openManualAmplifier=(slotId,type,straightOnly=false)=>{
         setManualAmplifierReview(null);setAmplifierRetry(false);
-        void run(()=>session.reviewManualAmplifier({workspaceRevision:screen.workspaceRevision,workoutRevision:active.revision,slotId,type}),result=>{
+        void run(()=>session.reviewManualAmplifier({workspaceRevision:screen.workspaceRevision,workoutRevision:active.revision,slotId,type,straightOnly}),result=>{
             if(straightOnly&&result.status!=='manual_amplifier_hold_review')setMessage('Straight-set review is unavailable. Your logged sets are unchanged.');
             else if(['manual_amplifier_review','manual_amplifier_hold_review'].includes(result.status))setManualAmplifierReview(result);
             else if(result.reason==='MANUAL_AMPLIFIER_SUSPENDED_PENDING_REENTRY')

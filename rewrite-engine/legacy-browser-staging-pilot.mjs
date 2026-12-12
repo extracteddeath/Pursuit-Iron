@@ -2542,6 +2542,24 @@ try{
             console.log('M3E_MOUNTED_CUSTOM_SHORT_SESSION',JSON.stringify(result));
         }finally{await context.close();}
     }
+    // Separate context: preserve the original custom short acceptance
+    // and exercise configured review-mode readiness without reusing data.
+    {
+        const context=await browser.createBrowserContext(),page=await context.newPage();
+        await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+        try{
+            await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
+            for(const url of ['/app.css','/modules/rewrite-training.css','/modules/workout-machine-switch.css'])await page.addStyleTag({url});
+            if(screenshotDir)await page.exposeFunction('captureCustomShort',name=>capture(page,name).then(()=>true));
+            const result=await page.evaluate(async()=>{const {runBrowserCustomShortPilot}=await import('/rewrite-engine/browser-custom-short-pilot.mjs');return runBrowserCustomShortPilot({readinessMode:true});});
+            assert.deepEqual(result,{actual:true,readOnly:true,shortAdvice:true,exactSource:true,uncheckedRefused:true,forgedRefused:true,explicitConsent:true,
+                recentMilliSets:2000,plannedMilliSets:6000,combinedMilliSets:8000,fullDose:6,heldLoad:25,coldReplay:true,immutable:true});
+            if(screenshotDir)for(const name of ['readiness-custom-short-review','readiness-custom-short-logger','readiness-custom-short-history','readiness-custom-readiness-review','readiness-custom-short-full-return']){
+                const png=await readFile(resolve(screenshotDir,name+'.png'));assert.equal(png.subarray(0,8).toString('hex'),'89504e470d0a1a0a',name+' captured');
+            }
+            console.log('M3E_MOUNTED_CUSTOM_READINESS',JSON.stringify(result));
+        }finally{await context.close();}
+    }
     // Independent real IndexedDB runtime and plan transaction journey.
     {
         const context=await browser.createBrowserContext(),page=await context.newPage();

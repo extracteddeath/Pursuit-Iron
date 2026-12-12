@@ -2873,6 +2873,87 @@ test('planned custom exercise scoped catalog supports actual ordinary progressio
         console.log('M3E_CONTINUOUS_PERSONAL_INTERIOR_REST',JSON.stringify({workouts:3,sets:9,receipts:3,addedSeconds:60,exactTimers:4,
             nextWeekRest:90,exactCatalog:true,identityLock:true,renewalUnchanged:true,permissionsUnchanged:true,completedRefused:true,
             boundaryRefused:true,forgedRefused:true,undo:true,reapply:true,optimize:true,refresh:true,priorReferences:2,coldReplay:true,immutable:true}));
+        // A separate actual original continuous plan: method-only
+        // interior customization with its identity lock and renewal intact.
+        const methodCreation=await reviewPlanOperation(before,{...structuredClone(continuousRequest),newPlanId:'custom-continuous-method'});
+        assert.equal(methodCreation.status,'operation_review',JSON.stringify({reason:methodCreation.reason,detail:methodCreation.detail}));
+        let methodState=(await applyPlanOperation(before,methodCreation,{accepted:true,fingerprint:methodCreation.approvalFingerprint})).workspace;
+        methodState=finishThree(startScheduledWorkout(methodState,issue(methodState,'2026-12-01','continuous-method-first')),25).workspace;
+        const methodBase=structuredClone(methodState),methodPlan=methodState.plans[0],methodWeek=methodPlan.weeks[1],
+            methodRow=methodWeek.sessions[0].exercises[0],prior=methodRow.prescription;
+        assert.equal(prior.progressionMethod,'double');
+        const methodController=createBrowserTrainingController({async read(){return structuredClone(methodState);},async compareAndSwap(expected,next){
+            if(expected.revision!==methodState.revision||expected.fingerprint!==await fingerprint(methodState)||next.revision!==methodState.revision+1)return false;
+            methodState=structuredClone(next);return true;
+        }});
+        const methodRequest=()=>({operation:'edit_program_prescription',expectedWorkspaceRevision:methodState.revision,
+            sourcePlanId:methodPlan.id,expectedPlanRevision:methodState.plans[0].revision,targetPolicyVersion:methodPlan.policyVersion,
+            catalog:[...EXERCISES,snapshot.entry],prescriptionEdit:{weekId:methodWeek.id,dayId:'upper',slotId:slot,
+                sets:methodRow.sets,reps:prior.reps,rir:prior.rir,method:'dynamic'}});
+        const methodReview=await methodController.reviewPlan(methodRequest());
+        assert.equal(methodReview.status,'operation_review',JSON.stringify({reason:methodReview.reason,detail:methodReview.detail}));
+        const proposed=methodReview.proposal.plan,proposedWeek=proposed.weeks[1],proposedRow=proposedWeek.sessions[0].exercises[0];
+        assert.equal(proposedRow.prescription.progressionMethod,'dynamic');
+        assert.equal(proposedRow.reviewedPrescription.method,'dynamic');
+        assert.equal(proposedRow.sets,methodRow.sets);assert.equal(proposedRow.activeSeconds,methodRow.activeSeconds);
+        assert.equal(proposedRow.setupSeconds,methodRow.setupSeconds);assert.deepEqual(proposedRow.prescription.reps,prior.reps);
+        assert.equal(proposedRow.prescription.rir,prior.rir);assert.equal(proposedRow.prescription.restSeconds,prior.restSeconds);
+        assert.deepEqual(proposedWeek.audit,methodWeek.audit);assert.deepEqual(proposedWeek.protectedSlotIds,methodWeek.protectedSlotIds);
+        assert.deepEqual(proposedWeek.exerciseSwapSelections,methodWeek.exerciseSwapSelections);
+        assert.deepEqual(proposed.weeks.filter(w=>w.id!==methodWeek.id),methodPlan.weeks.filter(w=>w.id!==methodWeek.id));
+        assert.deepEqual(proposed.continuous,methodPlan.continuous);
+        const boundaryMethod=methodRequest();boundaryMethod.prescriptionEdit.weekId=methodPlan.weeks.at(-1).id;
+        assert.equal((await methodController.reviewPlan(boundaryMethod)).reason,'EXACT_PERSONAL_PRESCRIPTION_SCOPE_REQUIRED');
+        const completedMethod=methodRequest();completedMethod.prescriptionEdit.weekId=methodPlan.weeks[0].id;
+        assert.equal((await methodController.reviewPlan(completedMethod)).reason,'UNISSUED_PROGRAM_PRESCRIPTION_REQUIRED');
+        const doseOnly=methodRequest();doseOnly.prescriptionEdit.method='double';doseOnly.prescriptionEdit.rir=prior.rir+1;
+        assert.equal((await methodController.reviewPlan(doseOnly)).reason,'EXACT_CONTINUOUS_PERSONAL_METHOD_ONLY_REQUIRED');
+        const combinedDose=methodRequest();combinedDose.prescriptionEdit.sets=4;
+        assert.equal((await methodController.reviewPlan(combinedDose)).reason,'PERSONAL_PROGRESSION_METHOD_TRANSITION_REVIEW_REQUIRED');
+        const forgedMethod=structuredClone(methodReview);forgedMethod.proposal.plan.weeks[1].sessions[0].exercises[0].prescription.rir=5;
+        forgedMethod.approvalFingerprint=await fingerprint(forgedMethod.proposal);
+        assert.equal((await applyPlanOperation(methodState,forgedMethod,{accepted:true,fingerprint:forgedMethod.approvalFingerprint})).reason,'PROGRAM_PRESCRIPTION_REVIEW_CHANGED');
+        assert.deepEqual(methodState,methodBase);
+        assert.equal((await methodController.acceptPlan(methodReview,{accepted:true,fingerprint:methodReview.approvalFingerprint},'continuous-method')).status,'transaction_committed');
+        const methodCommitted=structuredClone(methodState);
+        assert.equal((await methodController.undoPlan({operationId:'continuous-method',undoId:'continuous-method-undo',expectedWorkspaceRevision:methodState.revision,accepted:true})).status,'transaction_undone');
+        assert.deepEqual(methodState.plans[0].weeks,methodPlan.weeks);
+        const methodFresh=await methodController.reviewPlan(methodRequest());assert.equal(methodFresh.status,'operation_review');
+        assert.equal((await methodController.acceptPlan(methodFresh,{accepted:true,fingerprint:methodFresh.approvalFingerprint},'continuous-method-reapply')).status,'transaction_committed');
+        assert.deepEqual(methodState.plans[0].weeks,methodCommitted.plans[0].weeks);
+        const reconstructMethod=async(scope)=>{
+            const p=methodState.plans[0],saved=await restoreSavedConstruction(p,EXERCISES);
+            assert.equal(saved.status,'saved_construction_ready');
+            for(const operation of ['optimize','refresh']){
+                const recon=await reviewPlanOperation(methodState,{operation,expectedWorkspaceRevision:methodState.revision,
+                    sourcePlanId:p.id,expectedPlanRevision:p.revision,targetPolicyVersion:p.policyVersion,scopeWeekIds:[scope],
+                    construction:saved.construction,recordConstructionRecipe:true});
+                assert.equal(recon.status,'operation_unchanged',JSON.stringify({operation,reason:recon.reason,detail:recon.detail}));
+            }
+        };
+        await reconstructMethod(methodWeek.id);
+        for(const [i,date,method] of [[1,'2026-12-08','dynamic'],[2,'2026-12-15','double']]){
+            if(i===2)await reconstructMethod(methodPlan.weeks[2].id);
+            const nextRequest=issue(methodState,date,'continuous-method-'+i);delete nextRequest.equipment[0].calibrationLoad;
+            const predecessor=structuredClone(methodState),started=startScheduledWorkout(methodState,nextRequest);
+            assert.equal(started.status,'training_ready',JSON.stringify({reason:started.reason,detail:started.detail}));
+            assert.equal(started.reviews[0].referenceId,predecessor.coachingReceipts.at(-1).receiptId);
+            assert.equal(started.reviews[0].reason,'CHANGED_PRESCRIPTION_CONSERVATIVE_HOLD');
+            assert.equal(started.workspace.activeWorkout.issuance.exercises[0].progressionContext.method,method);
+            assert.deepEqual(started.workspace.activeWorkout.issuance.exercises[0].customCatalog,snapshot);
+            assert.ok(started.workspace.activeWorkout.rows.every(r=>r.target.load===25&&r.target.restSeconds===90));
+            const done=finishThree(started);assert.deepEqual(done.timers,[90000,90000]);methodState=done.workspace;
+            assert.deepEqual(methodState.finishedWorkouts.slice(0,-1),predecessor.finishedWorkouts);
+            assert.deepEqual(methodState.coachingReceipts.slice(0,-1),predecessor.coachingReceipts);
+        }
+        assert.equal(methodState.finishedWorkouts.length,3);assert.equal(methodState.coachingReceipts.length,3);
+        assert.deepEqual(methodState.plans[0].continuous,methodPlan.continuous);
+        assert.deepEqual(methodState.plans[0].weeks.at(-1),methodPlan.weeks.at(-1));
+        assert.deepEqual(restoreWorkout(JSON.parse(JSON.stringify(methodState.finishedWorkouts.at(-1)))).state,methodState.finishedWorkouts.at(-1));
+        console.log('M3E_CONTINUOUS_PERSONAL_INTERIOR_METHOD',JSON.stringify({workouts:3,sets:9,receipts:3,from:'double',to:'dynamic',returned:'double',
+            heldLoad:25,exactTimers:4,priorReferences:2,identityLock:true,exactCatalog:true,exactDose:true,renewalUnchanged:true,
+            permissionsUnchanged:true,completedRefused:true,boundaryRefused:true,doseRefused:true,forgedRefused:true,undo:true,
+            reapply:true,optimize:true,refresh:true,coldReplay:true,immutable:true}));
     }
     const different=startScheduledWorkout(w,issue(w,'2026-12-08','custom-other','B'));
     assert.equal(different.status,'training_ready',JSON.stringify(different));

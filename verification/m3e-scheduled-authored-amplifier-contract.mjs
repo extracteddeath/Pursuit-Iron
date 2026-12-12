@@ -27,3 +27,11 @@ const backupLines=readFileSync(process.argv[2],'utf8').split(/\r?\n/).filter(lin
 assert.equal(backupLines.length,1,backupMarker+' must be emitted exactly once');
 assert.deepEqual(JSON.parse(backupLines[0].slice(backupPrefix.length)),backupExpected,backupMarker+' exact evidence mismatch');
 console.log(backupMarker+'_CONTRACT',JSON.stringify({fields:Object.keys(backupExpected).length,workouts:backupExpected.workouts,exact:true}));
+
+const progressMarker='M3E_AMPLIFIER_PROGRESS_AUTHORITY';
+const progressExpected={actual:true,workouts:21,validProgress:true,forgedProgressRefused:true,missingHeldRefused:true,completionPreserved:true,exactActuals:true,immutablePredecessors:true};
+const progressPrefix='# '+progressMarker+' ';
+const progressLines=readFileSync(process.argv[2],'utf8').split(/\r?\n/).filter(line=>line.startsWith(progressPrefix));
+assert.equal(progressLines.length,1,progressMarker+' must be emitted exactly once');
+assert.deepEqual(JSON.parse(progressLines[0].slice(progressPrefix.length)),progressExpected,progressMarker+' exact evidence mismatch');
+console.log(progressMarker+'_CONTRACT',JSON.stringify({fields:Object.keys(progressExpected).length,workouts:progressExpected.workouts,exact:true}));

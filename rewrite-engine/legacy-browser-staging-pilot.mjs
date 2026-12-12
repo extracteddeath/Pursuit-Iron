@@ -3477,6 +3477,15 @@ try{
             }finally{await page.evaluate(()=>fetch('/__startup-network?blocked=0',{method:'POST'}));}
             await setBuilderField('Exercise','');
             await setBuilderField('Required working sets','3');
+            // An invalid draft remains editable; the exact correction is actionable and read-only.
+            await builderStep(4);
+            await clickText('Review new plan');
+            await visible('[data-builder-correction-stage="0"]');
+            assert.ok(await page.$eval('[data-builder-correction]',el=>el.textContent.includes('Enter a plan name in Direction.')&&document.activeElement===el));
+            await capture(page,'m3e-builder-correction-direction');
+            await page.click('[data-builder-correction-stage="0"]');
+            await page.waitForFunction(()=>document.querySelector('.wpb-rewrite-builder')?.dataset.builderStep==='0');
+            assert.deepEqual(await probe(),genesis);
             await setBuilderField('Plan name','Constrained high volume review');
             await setBuilderField('Volume approach','high_volume');
             await setBuilderField('Weekly split','ppl');
@@ -3507,11 +3516,19 @@ try{
                 });
                 const last=await readStage();
                 assert.equal(last.selectedVisible,true,JSON.stringify(last));
-                await builderStep(1);
+                const editGeometry=await page.$eval('[data-builder-edit-links]',el=>{
+                    const bounds=el.getBoundingClientRect();return [...el.querySelectorAll('button')].map(b=>{const r=b.getBoundingClientRect();return {stage:b.dataset.builderEditStage,w:r.width,h:r.height,inside:r.left>=bounds.left-1&&r.right<=bounds.right+1};});
+                });
+                assert.deepEqual(editGeometry.map(x=>x.stage),['0','1','2','3']);
+                assert.ok(editGeometry.every(x=>x.w>=47.9&&x.h>=47.9&&x.inside),JSON.stringify(editGeometry));
+                await capture(page,'m3e-builder-edit-review-'+width);
+                await page.$eval('[data-builder-edit-stage="1"]',el=>el.scrollIntoView({block:'center',behavior:'instant'}));
+                await page.click('[data-builder-edit-stage="1"]');
+                await page.waitForFunction(()=>document.querySelector('.wpb-rewrite-builder')?.dataset.builderStep==='1');
                 const g=await readStage();
                 assert.equal(g.controls,5);assert.equal(g.current,1);assert.ok(g.minimumTouch>=48);assert.equal(g.noOverflow,true);
                 assert.equal(g.selectedVisible,true,JSON.stringify(g));
-                stageGeometry.push({...g,lastStageVisible:last.selectedVisible});
+                stageGeometry.push({...g,lastStageVisible:last.selectedVisible,editGeometry,directEdit:true});
                 await capture(page,'m3e-builder-stage-'+width);
             }
             await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});

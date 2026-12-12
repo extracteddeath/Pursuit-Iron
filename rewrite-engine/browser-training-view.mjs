@@ -913,28 +913,37 @@ function RewriteExerciseLibrary({palette,onCalc,plan,personalDefinitions,perform
         }).filter(w=>w.sessions.length);
         const plannedSets=plannedWeeks.reduce((sum,w)=>sum+w.sets,0);
         const plannedSessions=plannedWeeks.reduce((sum,w)=>sum+w.sessions.length,0);
+        const detailTasks=[['equipment','Equipment'],['notes','Notes & cues'],...(plan?[['program','Program use']]:[]),['history','History & goals']];
+        const jumpDetail=key=>{
+            const root=libraryRef.current?.querySelector('[data-library-exercise-detail]');
+            const target=root?.querySelector('[data-exercise-detail-section="'+key+'"]');
+            if(!target||busy||profileReviewBusy)return;
+            target.scrollIntoView({block:'start',behavior:'instant'});target.focus({preventScroll:true});
+        };
         return renderLibrary(null,h('div',{'data-library-exercise-detail':detail},
-            h(UiCard,{className:'wpb-rewrite-card'},
+            h(UiCard,{className:'wpb-rewrite-card','data-exercise-detail-section':'overview',tabIndex:-1,'aria-label':'Exercise overview'},
                 action('Back to exercises',()=>{if(pendingFavorite)onCancelFavorite();returnExerciseRef.current=detail;setDetail(null);},busy,'text'),h('h2',null,e.name),
                 favorites&&h('div',{'data-exercise-favorite':detail,'data-favorited':String(isFavorite)},
                     pendingFavorite?h('div',{'data-exercise-favorite-review':true},
                         h('p',null,(pendingFavorite.proposal.request.event.value.favorite?'Add ':'Remove ')+e.name+(pendingFavorite.proposal.request.event.value.favorite?' to favorites?':' from favorites?')+' Your program and workout history stay unchanged.'),
                         action('Confirm favorite change',onAcceptFavorite,busy||goalLocked,'primary'),action('Cancel favorite change',onCancelFavorite,busy,'text')):
                         action(isFavorite?'Remove from favorites':'Add to favorites',()=>onReviewFavorite({exerciseId:detail,favorite:!isFavorite},favorite?.eventId??null),busy||goalLocked||profileReviewBusy||(!isFavorite&&e.archived)||!onReviewFavorite,'tonal',{'aria-pressed':isFavorite,'data-review-exercise-favorite':true})),
-                h('p',null,(e.equipment??[]).map(label).join(' · ')),
-                h(ExerciseFormReference,{exercise:e,busy}),
+                h('p',{className:'wpb-rewrite-support','data-exercise-detail-equipment':true},(e.equipment??[]).map(label).join(' · ')),
+                h('div',{className:'wpb-rewrite-exercise-tasks',role:'group','aria-label':'Exercise detail sections'},
+                    detailTasks.map(([key,title])=>action(title,()=>jumpDetail(key),busy||profileReviewBusy,'tonal',{key,'data-exercise-detail-jump':key}))),
                 e.custom&&h('div',{'data-library-personal-detail':true},
                     h(UiTag,null,e.archived?'Archived personal exercise':'Personal exercise'),
                     e.referenceId&&h('p',null,'Reference movement: '+exerciseName(e.referenceId)),
                     e.setupNotes&&h('p',null,e.setupNotes),
                     h('p',{className:'wpb-rewrite-support'},e.archived?'Archived from new choices. Existing saved programs and verified history remain available.':'Discovery uses your current name. Existing workout snapshots retain their recorded names and prescriptions.')),
                 exclusions?.includes(detail)&&h(UiTag,null,'Excluded by selected plan'),
-                h('h3',null,'Muscles trained'),h('ul',null,Object.entries(e.muscles??{}).map(([id,m])=>h('li',{key:id},label(id)+' · '+label(m.role))))),
+                h('h3',null,'Muscles trained'),h('ul',{className:'wpb-rewrite-exercise-muscles'},Object.entries(e.muscles??{}).map(([id,m])=>h('li',{key:id,'data-library-muscle-role':m.role},h('span',null,label(id)),h('span',null,' · '+label(m.role))))),
+                h('div',{className:'wpb-rewrite-exercise-form-section'},h('h3',null,'Technique'),h(ExerciseFormReference,{exercise:e,busy}))),
             section('Registered equipment and setup',h('div',{'data-library-registered-setups':detail},
                 h('p',{className:'wpb-rewrite-support'},'These are your registered physical setups, not exercise recommendations. Each equipment and attachment combination keeps separate progression history.'),
                 !registeredSetups.some(v=>v.exerciseId===detail)?h('p',null,'No active equipment setup registered for this exercise. Configure it in Gyms and equipment.'):
-                    h(RegisteredSetupLibrary,{variants:registeredSetups.filter(v=>v.exerciseId===detail),exercise:e}))),
-            h(ExerciseLibraryNotes,{key:detail,exerciseId:detail,dashboard:noteDashboard?.exerciseId===detail?noteDashboard:null,busy,locked:goalLocked||profileReviewBusy,onLoad:()=>onLoadNotes(detail),onSave:choices=>onSaveNote(detail,choices)}),
+                    h(RegisteredSetupLibrary,{variants:registeredSetups.filter(v=>v.exerciseId===detail),exercise:e})),'equipment','exercise-detail'),
+            h('div',{'data-exercise-detail-section':'notes',tabIndex:-1,'aria-label':'Exercise notes and cues'},h(ExerciseLibraryNotes,{key:detail,exerciseId:detail,dashboard:noteDashboard?.exerciseId===detail?noteDashboard:null,busy,locked:goalLocked||profileReviewBusy,onLoad:()=>onLoadNotes(detail),onSave:choices=>onSaveNote(detail,choices)})),
             setups&&h(ExerciseSetupEditor,{key:detail+':'+(setups.find(x=>x.exerciseId===detail)?.eventId??'new'),exerciseId:detail,saved:setups.find(x=>x.exerciseId===detail),archived:noteDashboard?.exerciseId===detail?noteDashboard.archived?.setup:null,
                 busy,locked:goalLocked||!!(profileReviewBusy&&!setupReview),review:setupReview?.proposal.request.event.value.exerciseId===detail?setupReview:null,onReview:onReviewSetup,onAccept:onAcceptSetup,onCancel:onCancelSetup}),
             plan&&section('Upcoming program use',h('div',{'data-library-planned-usage':true},
@@ -950,7 +959,7 @@ function RewriteExerciseLibrary({palette,onCalc,plan,personalDefinitions,perform
                             h('summary',null,'Week '+w.absoluteWeek+' · '+phaseTitle(w.phase)+' · '+sets+' sets'),
                             sessions.flatMap(({session:s,rows})=>rows.map(x=>
                                 h('p',{key:s.dayId+':'+x.slotId},sessionName(s)+' · '+x.sets+' working sets'+(Array.isArray(x.prescription?.reps)?' · '+x.prescription.reps.join('–')+' reps':'')))))),
-                action('View programmed exercises',()=>{setQuery('');setPart('all');setEquip('all');setFilter('planned');setDetail(null);},busy,'text',{'data-library-show-planned':true}))),
+                action('View programmed exercises',()=>{setQuery('');setPart('all');setEquip('all');setFilter('planned');setDetail(null);},busy,'text',{'data-library-show-planned':true})),'program','exercise-detail'),
             performance?.legacyGoalIssue&&h('p',{'data-archived-goal-issue':true},'Archived goal data requires review; the original archive remains intact.'),
             performance?.legacyGoals?.filter(g=>g.exerciseId===detail).map(g=>section('Archived exercise goal',h('div',{key:g.exerciseId,'data-archived-exercise-goal':g.exerciseId},
                 h('p',null,g.targetLoad===null?'Original goal requires review.':g.targetLoad+' '+(g.unit??'(unit unconfirmed)')),
@@ -973,7 +982,8 @@ function RewriteExerciseLibrary({palette,onCalc,plan,personalDefinitions,perform
                         h('div',{key},h('dt',null,recordMetric(key,selected.unit)),h('dd',null,recordValue(key,r.value,selected.unit))))),
                     h(StrengthEvidenceChart,{points:performance.strengthEvidence,unit:selected.unit}),
                     onReviewGoal&&h(ScopedExerciseGoal,{key:selected.id,scope:selected,goal:performance.exerciseGoal,record:performance.records.heaviestLoad,busy,locked:goalLocked||!!(profileReviewBusy&&!goalReview),
-                        review:goalReview?.proposal.request.event.value.scope===selected.id?goalReview:null,onReview:onReviewGoal,onAccept:onAcceptGoal,onCancel:onCancelGoal}))))));
+                        review:goalReview?.proposal.request.event.value.scope===selected.id?goalReview:null,onReview:onReviewGoal,onAccept:onAcceptGoal,onCancel:onCancelGoal}))), 'history','exercise-detail'),
+            action('Back to exercise overview',()=>jumpDetail('overview'),busy||profileReviewBusy,'text',{'data-exercise-detail-overview-return':true})));
     }}
     const reset=()=>{setQuery('');setPart('all');setEquip('all');setFilter('all');};
     return renderLibrary(

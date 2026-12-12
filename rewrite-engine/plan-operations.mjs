@@ -786,7 +786,8 @@ function retainExactPersonalPrescription(old,candidate,catalog){
             (methodOwned&&(!['double','dynamic'].includes(target.prescription.progressionMethod)||target.prescription.progressionMethod===row.prescription.progressionMethod||
                 !same(target.prescription.reps,row.prescription.reps)||target.prescription.rir!==row.prescription.rir))||
             !same(day.executionGroups??[],targetDay.executionGroups??[]))continue;
-        const replay=reviewedProgramPrescription({...next,status:'planned'},targetDay,target,catalog,
+        const replay=reviewedProgramPrescription({...next,status:'planned',
+            ...(old.reviewedPairEdit===true?{reviewedPairEdit:true}:{})},targetDay,target,catalog,
             {sets:row.sets,reps:row.prescription.reps,rir:row.prescription.rir,method:row.prescription.progressionMethod});
         const expected=structuredClone(row);
         // A separately reviewed rest choice is restored by the existing
@@ -1011,6 +1012,7 @@ async function reviewExercisePairEdit(workspace,request,source){
         new Set(selected.map(w=>w.blockId)).size!==1)
         return fail('UNISSUED_PAIR_SCOPE_REQUIRED');
     const next=structuredClone(source),diff=[];
+    let methodPairTouched=false;
     const auditBytes=a=>a?{...a,ledgers:[...a.ledgers].sort((x,y)=>order(x.id,y.id))}:null;
     const defs=new Map(catalog.map(e=>[e.id,e]));
     for(const old of selected){
@@ -1031,6 +1033,17 @@ async function reviewExercisePairEdit(workspace,request,source){
         if(existing&&existing.dayId!==q.dayId||q.action==='remove'&&!existing)
             return fail('PAIR_GROUP_NOT_FOUND',old.id);
         const updated=pairs.filter(p=>p.id!==q.groupId);
+        const touched=new Set([...(existing?.optionIds??[]),...(q.action==='upsert'?q.optionIds:[])]);
+        const methodMembers=session.exercises.filter(e=>touched.has(e.slotId)&&
+            e.exerciseId.startsWith('custom:')&&e.reviewedPrescription?.method!==undefined);
+        if(methodMembers.length){
+            // Method ownership may compose with sequential topology, never
+            // silently with an alternating schedule or renewed Coach scope.
+            if(source.continuous||source.archivedBlocks?.length||source.futureBlockIntent||
+                (q.action==='upsert'&&q.kind!=='ordered_sequence'))
+                return fail('PERSONAL_METHOD_PAIR_SCOPE_REQUIRED',old.id);
+            methodPairTouched=true;
+        }
         if(q.action==='upsert'){
             const [a,b]=q.optionIds.map(id=>session.exercises.find(e=>e.slotId===id));
             if(!a||!b||updated.some(p=>p.optionIds.some(id=>q.optionIds.includes(id))))
@@ -1092,8 +1105,18 @@ async function reviewExercisePairEdit(workspace,request,source){
     }
     if(source.customCatalogSnapshots&&(!recipeUpdated||!validPlannedCustomRows(next)))
         return fail('PERSONAL_PAIR_CONTRACT_UNRESOLVED');
-    if(!validateWorkspace({...workspace,plans:workspace.plans.map(p=>p.id===source.id?next:p)}))
+    const candidate={...workspace,plans:workspace.plans.map(p=>p.id===source.id?next:p)};
+    if(!validateWorkspace(candidate))
         return fail('INVALID_PAIR_RESULT_WORKSPACE');
+    if(methodPairTouched){
+        if(saved.status!=='saved_construction_ready')return fail('PERSONAL_METHOD_PAIR_RECIPE_REQUIRED');
+        const preflight=await reviewPlanOperation(candidate,{operation:'optimize',
+            expectedWorkspaceRevision:workspace.revision,sourcePlanId:next.id,expectedPlanRevision:next.revision,
+            targetPolicyVersion:next.policyVersion,scopeWeekIds:q.weekIds,construction:saved.construction,
+            recordConstructionRecipe:true});
+        if(preflight.status!=='operation_unchanged')
+            return fail('PERSONAL_METHOD_PAIR_EXACT_RECONSTRUCTION_REQUIRED',preflight.reason);
+    }
     return envelopeReview(workspace,request,source,next,diff,q.weekIds,
         {pairEditRequest:structuredClone(request),recipeUpdated});
 }

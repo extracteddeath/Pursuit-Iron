@@ -146,7 +146,37 @@ export function personalMethodSwitchBounds(week,session,row,catalog){
         // eligibility; never persist this projection or clear a slot lock.
         delete copy.prescription.progressionSelection;
     }
-    const bounds=manualProgramPrescriptionBounds(week,session,copy,catalog);
+    // Sequential execution has no shared rounds or time discount. Project
+    // only an independently reproducible, explicitly reviewed group out
+    // of eligibility; the actual row, order and group stay untouched.
+    let eligibilitySession=session;
+    const groups=(session?.executionGroups??[]).filter(g=>g.optionIds?.includes(row.slotId));
+    if(groups.length){
+        if(groups.length!==1||week?.reviewedPairEdit!==true)return null;
+        const group=groups[0];
+        if(group.kind!=='ordered_sequence'||group.schedule!==null||group.dayId!==session.dayId||
+            group.optionIds.length!==2||group.optionIds[0]===group.optionIds[1])return null;
+        const members=group.optionIds.map(id=>session.exercises?.find(e=>e.slotId===id));
+        if(members.some(e=>!e||!Number.isSafeInteger(e.sets)||e.sets<2||
+            e.prescription?.role!=='hypertrophy_isolation'||e.prescription?.advancedTechnique||
+            e.prescription?.strengthScheme||e.prescription?.straightCurve||e.prescription?.percentageProtocol||
+            e.prescription?.legacyPercentageReference||e.prescription?.legacyAdvancedProgression||
+            e.prescription?.owner==='manual'||e.prescription?.restAdjustment||
+            e.prescription?.legacyEffortProfile||e.prescription?.techniqueContext||
+            Object.values(e.prescription?.ownership??{}).includes('user')))return null;
+        const first=session.exercises.findIndex(e=>e.slotId===group.optionIds[0]);
+        if(first<0||session.exercises[first+1]?.slotId!==group.optionIds[1])return null;
+        const spec={id:group.id,kind:group.kind,optionIds:group.optionIds};
+        const policy=week.constructionLimits?.swapPolicy;
+        if(!policy?.pairs?.some(q=>q.id===spec.id&&q.kind===spec.kind&&
+            Object.keys(q).sort().join(',')==='id,kind,optionIds'&&
+            JSON.stringify(q.optionIds)===JSON.stringify(spec.optionIds)))return null;
+        const compiled=normalizePairs([spec],members.map(e=>({id:e.slotId,dayId:session.dayId,
+            requiredSets:e.sets,maximumSets:e.sets,activeSeconds:e.activeSeconds,restSeconds:e.prescription.restSeconds})));
+        if(compiled.status!=='pairs_ready'||JSON.stringify(compiled.pairs[0])!==JSON.stringify(group))return null;
+        eligibilitySession={...session,executionGroups:session.executionGroups.filter(g=>g!==group)};
+    }
+    const bounds=manualProgramPrescriptionBounds(week,eligibilitySession,copy,catalog);
     if(!bounds||!bounds.methods.includes('double')||!bounds.methods.includes('dynamic')||
         row.sets<bounds.sets[0]||row.sets>bounds.sets[1]||!validBand(p.reps)||
         p.reps[0]<bounds.reps[0]||p.reps[1]>bounds.reps[1]||!Number.isSafeInteger(p.rir)||p.rir<bounds.rir[0]||p.rir>bounds.rir[1])return null;

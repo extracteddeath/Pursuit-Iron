@@ -1142,17 +1142,20 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             const request={expectedWorkspaceRevision:screen.workspaceRevision,expectedPlanRevision:screen.view.planRevision,
                 planId:screen.selectedPlanId,sessionId:screen.view.calendar.next.id,today:date,
                 workoutId:newId(),issuedAt:sample.wallMs,clockSample:sample,equipment,
+                ...(screen.view.plan.preferences?.readinessMode&&screen.view.plan.preferences.readinessMode!=='off'?{readiness:{catalog:EXERCISES,accepted:false}}:{}),
                 ...(maximumMinutes===null?{}:{shortSession:{maximumMinutes,catalog:EXERCISES,accepted:false}})};
             const result=await controller.reviewStart(request);
             if(result.status==='workout_start_review')preview=structuredClone(result);
             return result;
         }),
-        acceptStart:({peakEventAccepted=false,peakEventReview,waveRestorationAccepted=false,waveRestorationReviews}={})=>exclusive(async()=>{
+        acceptStart:({peakEventAccepted=false,peakEventReview,waveRestorationAccepted=false,waveRestorationReviews,readinessAccepted=false,readinessReview}={})=>exclusive(async()=>{
             if(!preview)return refuse('WORKOUT_START_REVIEW_REQUIRED');
             const request=preview.request,sample=clock();
             if(preview.waveRestorationReviews?.length&&(waveRestorationAccepted!==true||
                 JSON.stringify(waveRestorationReviews)!==JSON.stringify(preview.waveRestorationReviews)))
                 return refuse('EXACT_WAVE_RESTORATION_APPROVAL_REQUIRED');
+            if(request.readiness?.accepted===true&&(readinessAccepted!==true||JSON.stringify(readinessReview)!==JSON.stringify(request.readiness.review)))
+                return refuse('EXACT_SESSION_READINESS_APPROVAL_REQUIRED');
             if(request.peakEvent&&(peakEventAccepted!==true||JSON.stringify(peakEventReview)!==JSON.stringify(request.peakEvent.review)))
                 return refuse('EXACT_PEAK_EVENT_TIMING_APPROVAL_REQUIRED');
             if(request.today!==today()||sample.timebaseId!==request.clockSample.timebaseId||

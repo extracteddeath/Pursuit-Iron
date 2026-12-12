@@ -56,6 +56,46 @@ async function auditMountedReviewGeometry(page,name,theme){
     }
     console.log('M3E_MOUNTED_REVIEW_GEOMETRY',JSON.stringify({name,theme,rows}));
 }
+// Audit the real installed destination, not a parallel component demo.
+// Only the existing recommended migration journey calls this helper.
+async function auditMountedDestinationGeometry(page,destination){
+    const original=page.viewport(),results=[];
+    try{
+        for(const width of [320,393,840,1280]){
+            await page.setViewport({...original,width,height:width>=840?900:852});
+            const row=await page.evaluate(async destination=>{
+                await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+                const main=document.querySelector('[data-rewrite-page]'),title=main?.querySelector('.wpb-root-header h1'),nav=document.querySelector('[aria-label="Primary"]');
+                if(!main||main.dataset.rewritePage!==destination||!title||!nav)throw Error('Mounted destination not ready: '+destination);
+                const bounds=main.getBoundingClientRect(),t=title.getBoundingClientRect();
+                const tools=[...main.querySelectorAll('.wpb-library-tool')].map(button=>{
+                    const rect=button.getBoundingClientRect(),desc=button.querySelector('span'),s=getComputedStyle(desc);
+                    return {id:button.dataset.tool,description:desc.textContent,width:rect.width,height:rect.height,
+                        readable:s.whiteSpace==='normal'&&desc.scrollWidth<=desc.clientWidth+1&&desc.scrollHeight<=desc.clientHeight+1,
+                        inside:rect.left>=bounds.left-1&&rect.right<=bounds.right+1};
+                });
+                const search=main.querySelector('[data-settings-search]');
+                const selected=[...nav.querySelectorAll('[aria-current="page"]')].map(b=>b.dataset.tab);
+                return {width:innerWidth,heading:title.textContent,headingInside:t.left>=bounds.left-1&&t.right<=bounds.right+1,
+                    headingUnclipped:title.scrollWidth<=title.clientWidth+1&&title.scrollHeight<=title.clientHeight+1,
+                    overflow:main.scrollWidth>main.clientWidth+1,selected,tools,
+                    settingsSearch:search?{label:search.labels?.[0]?.textContent,shared:!!search.closest('.wpb-ui-search')}:null};
+            },destination);
+            const tab={Home:'home',Plan:'plan',Program:'plan',Progress:'progress',Exercises:'library',Profile:'profile',Settings:'profile'}[destination];
+            assert.equal(row.width,width);assert.equal(row.overflow,false,JSON.stringify({destination,row}));
+            assert.ok(row.headingInside&&row.headingUnclipped,JSON.stringify({destination,row}));
+            assert.deepEqual(row.selected,[tab],destination+' selected navigation');
+            if(destination==='Exercises'){
+                assert.deepEqual(row.tools.map(t=>[t.id,t.description]),[['plates','Load the bar'],['orm','Estimate a max'],['rir','Weight by reps']]);
+                assert.ok(row.tools.every(t=>t.readable&&t.inside&&t.width>=47.9&&t.height>=47.9),JSON.stringify(row));
+            }
+            if(destination==='Settings')assert.deepEqual(row.settingsSearch,{label:'Find a setting',shared:true});
+            results.push(row);
+            if(width!==393)await capture(page,'m3e-destination-'+destination.toLowerCase()+'-'+width);
+        }
+    }finally{await page.setViewport(original);}
+    console.log('M3E_MOUNTED_DESTINATION_GEOMETRY',JSON.stringify({destination,results}));
+}
 function assertBarbellFigures(figure){
     assert.equal(figure.supported,15);
     for(const key of ['actual','defaultVideo','explicitOptIn','noAutoplay','illustrationFilter',
@@ -1151,8 +1191,10 @@ try{
             assert.ok(navigation.noPrototypeStrip&&navigation.icons&&navigation.visible&&navigation.belowContent,JSON.stringify(navigation));
             await capture(page,route+'-activated-today');
             if(route==='recommended'){
+                await auditMountedDestinationGeometry(page,'Home');
                 for(const destination of ['Plan','Program','Progress','Exercises','Profile','Settings']){
                     await navigate(page,destination);
+                    await auditMountedDestinationGeometry(page,destination);
                     await capture(page,route+'-'+destination.toLowerCase());
                     if(destination==='Exercises'){
                         await page.waitForSelector('.wpb-library-filter-strip--muscles button',{timeout:30000});
@@ -1445,6 +1487,11 @@ try{
                         ]);
                         assert.equal(await page.$('[data-rewrite-appearance]'),null);
                         assert.equal(await page.$('[data-rewrite-workout-preferences]'),null);
+                        await page.type('[data-settings-search]','equipment');
+                        await page.waitForFunction(()=>document.querySelectorAll('[data-settings-directory-key]').length===1&&document.querySelector('[data-settings-directory-key="gyms"]'));
+                        await click('Clear settings search');
+                        await page.waitForFunction(()=>document.querySelectorAll('[data-settings-directory-key]').length===10&&document.querySelector('[data-settings-search]').value==='');
+                        assert.deepEqual(await snapshot(),saved,'search and clear preserve exact workspace');
                         const originalViewport=page.viewport(),settingsGeometry=[];
                         for(const width of [320,393,840]){
                             await page.setViewport({...originalViewport,width});

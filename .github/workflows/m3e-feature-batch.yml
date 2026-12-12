@@ -40,7 +40,8 @@ jobs:
           # Run the entire runtime suite: a name filter silently omitted new lineage tests.
           node --test rewrite-engine/technique-runtime.test.mjs | tee "$RUNNER_TEMP/m3e-technique-runtime.log"
           node verification/m3e-amplifier-marker-contract.mjs "$RUNNER_TEMP/m3e-technique-runtime.log"
-          node --test --test-name-pattern='planned custom exercise scoped catalog|supplemental set preview|scheduled short-session flexible bridge|scheduled completely omitted accessory|scheduled shortened accessory changed dose' rewrite-engine/scheduled-workout.test.mjs
+          node --test --test-name-pattern='planned custom exercise scoped catalog|supplemental set preview|scheduled short-session flexible bridge|scheduled completely omitted accessory|scheduled shortened accessory changed dose' rewrite-engine/scheduled-workout.test.mjs | tee "$RUNNER_TEMP/m3e-custom-short.log"
+          node verification/m3e-custom-short-session-contract.mjs "$RUNNER_TEMP/m3e-custom-short.log"
           node --test --test-name-pattern='scheduled short-session multi-focus' rewrite-engine/scheduled-workout.test.mjs | tee "$RUNNER_TEMP/m3e-short-multi-focus.log"
           node verification/m3e-short-multi-focus-contract.mjs "$RUNNER_TEMP/m3e-short-multi-focus.log"
           node --test --test-name-pattern='scheduled manual amplifier cannot bypass' rewrite-engine/scheduled-workout.test.mjs | tee "$RUNNER_TEMP/m3e-manual-lineage.log"

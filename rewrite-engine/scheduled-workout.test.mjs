@@ -3149,6 +3149,32 @@ test('scheduled manual amplifier cannot bypass adverse exact-scope lineage with 
     assert.equal((await c.event(event(w,'start_manual_amplifier',{review:partialReentry,approved:false}))).reason,'EXACT_MANUAL_AMPLIFIER_APPROVAL_REQUIRED');
     assert.deepEqual(w,partialReentryBefore);
     await act('start_manual_amplifier',{review:partialReentry,approved:true});
+    // A reviewed reentry is permission to attempt the extension, not
+    // proof of tolerance. Declining the stage must retain the exact origin.
+    const stoppedReentryRow=w.activeWorkout.rows.find(r=>r.kind==='extension');
+    await act('stop_extensions',{rowId:stoppedReentryRow.id});
+    await act('finish');
+    const stoppedReentrySnapshot=w.finishedWorkouts.at(-1),stoppedReentryReceipt=w.coachingReceipts.at(-1);
+    const stoppedExtension=w.extensionReceipts.filter(r=>r.workoutId===stoppedReentrySnapshot.workoutId);
+    assert.equal(stoppedExtension.length,1);
+    assert.equal(stoppedExtension[0].status,'skipped');
+    assert.equal(stoppedExtension[0].actual,null);
+    assert.equal(stoppedReentrySnapshot.rows.find(r=>r.id===stoppedReentryRow.id).stopReason,'ATHLETE_STOP');
+    assert.equal(amplifierExposure(stoppedReentrySnapshot,stoppedReentryReceipt).status,'not_performed');
+    for(const type of ['drop_set','myo_reps','lengthened_partials']){
+        const retained=reviewManualAmplifierLineage({workspace:w,identity:stoppedReentryReceipt.identity,unit:stoppedReentryReceipt.unit,
+            context:comparable,planId:stoppedReentryReceipt.planId,dayId:stoppedReentryReceipt.dayId,asOf:stoppedReentryReceipt.completedAt+1,type});
+        assert.equal(retained.status,'hold_review');
+        assert.equal(retained.hold?.receiptId,origin.receiptId);
+        assert.equal(retained.reentry,undefined);
+    }
+    const {verifyManualAmplifierDecisionProvenance:verifyStopped}=await import('./amplifier-progression.mjs');
+    assert.equal(verifyStopped(w,stoppedReentrySnapshot),true);
+    assert.deepEqual(w.finishedWorkouts.slice(0,-1),partialReentryBefore.finishedWorkouts);
+    assert.deepEqual(restoreWorkout(JSON.parse(JSON.stringify(stoppedReentrySnapshot))).state,stoppedReentrySnapshot);
+    console.log('M3E_MANUAL_PARTIALS_STOPPED_REENTRY',JSON.stringify({actual:true,approved:true,skippedReceipt:true,noInventedActual:true,allMethodsSuspended:true,exactOrigin:true,provenance:true,coldReplay:true,immutable:true}));
+    w=structuredClone(partialReentryBefore);
+    await act('start_manual_amplifier',{review:partialReentry,approved:true});
     const partialReentryRows=w.activeWorkout.rows.filter(r=>r.kind==='extension');
     assert.equal(partialReentryRows.length,1);
     const partialReentryRow=partialReentryRows[0];

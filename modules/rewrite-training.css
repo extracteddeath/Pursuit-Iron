@@ -694,10 +694,10 @@
 /* Compact navigation only: keep readable supporting copy and 48px targets,
    but reduce decorative side spacing on small handsets. */
 @media(max-width:399px){
-    #root .wpb .wpb-rewrite-training :is([data-rewrite-settings-directory],[data-program-section-directory]) .wpb-you-settings-row{
+    #root .wpb .wpb-rewrite-training :is([data-rewrite-settings-directory],:is([data-program-section-directory],[data-coach-section-directory])) .wpb-you-settings-row{
         gap:var(--pi-m3-space-8);padding-inline:var(--pi-m3-space-8);min-height:var(--pi-m3-touch-min);
     }
-    #root .wpb .wpb-rewrite-training :is([data-rewrite-settings-directory],[data-program-section-directory]) .wpb-ui-list-leading{width:36px;height:36px}
+    #root .wpb .wpb-rewrite-training :is([data-rewrite-settings-directory],:is([data-program-section-directory],[data-coach-section-directory])) .wpb-ui-list-leading{width:36px;height:36px}
 }
 
 /* Give the longest gym section label a proportional share of the narrow
@@ -1292,42 +1292,42 @@
 }
 
 
-/* Program is a management directory, not a collection of dashboard cards.
+/* Program and Coach use the same management directory, not dashboard cards.
    Reuse the list-item anatomy but give the readable column the available
    width, especially on compact phones. The app-bar shortcut returns here. */
-#root .wpb.wpb-rewrite-shell [data-program-section-directory]{
+#root .wpb.wpb-rewrite-shell :is([data-program-section-directory],[data-coach-section-directory]){
   display:grid;gap:0;min-width:0;
 }
 #root .wpb.wpb-rewrite-shell .wpb-rewrite-program-directory-title{
   margin:0;padding:var(--pi-m3-space-12,12px) var(--pi-m3-space-8,8px);
 }
-#root .wpb.wpb-rewrite-shell [data-program-section-directory] .wpb-ui-list-item{
+#root .wpb.wpb-rewrite-shell :is([data-program-section-directory],[data-coach-section-directory]) .wpb-ui-list-item{
   display:grid;grid-template-columns:36px minmax(0,1fr) 18px;
   align-items:center;gap:var(--pi-m3-space-12,12px);width:100%;min-width:0;
   min-height:var(--pi-m3-touch-min,48px);
   padding:var(--pi-m3-space-8,8px);text-align:start;
 }
-#root .wpb.wpb-rewrite-shell [data-program-section-directory] .wpb-ui-list-leading{
+#root .wpb.wpb-rewrite-shell :is([data-program-section-directory],[data-coach-section-directory]) .wpb-ui-list-leading{
   width:36px;height:36px
 }
-#root .wpb.wpb-rewrite-shell [data-program-section-directory] .wpb-ui-list-content{
+#root .wpb.wpb-rewrite-shell :is([data-program-section-directory],[data-coach-section-directory]) .wpb-ui-list-content{
   width:100%;min-width:0;white-space:normal
 }
-#root .wpb.wpb-rewrite-shell [data-program-section-directory] .wpb-ui-list-trailing{
+#root .wpb.wpb-rewrite-shell :is([data-program-section-directory],[data-coach-section-directory]) .wpb-ui-list-trailing{
   width:18px;display:grid;place-items:center
 }
-#root .wpb.wpb-rewrite-shell [data-program-section-directory]:focus-visible{
+#root .wpb.wpb-rewrite-shell :is([data-program-section-directory],[data-coach-section-directory]):focus-visible{
   outline:2px solid var(--pi-m3-focus-ring);outline-offset:-2px
 }
 @media(max-width:399px){
-  #root .wpb.wpb-rewrite-shell [data-program-section-directory] .wpb-ui-list-item{
+  #root .wpb.wpb-rewrite-shell :is([data-program-section-directory],[data-coach-section-directory]) .wpb-ui-list-item{
     grid-template-columns:32px minmax(0,1fr) 16px;
     gap:var(--pi-m3-space-8,8px);
     padding-inline:var(--pi-m3-space-8,8px)
   }
-  #root .wpb.wpb-rewrite-shell [data-program-section-directory] .wpb-ui-list-leading{width:32px;height:32px}
-  #root .wpb.wpb-rewrite-shell [data-program-section-directory] .wpb-ui-list-trailing,
-  #root .wpb.wpb-rewrite-shell [data-program-section-directory] .wpb-ui-list-trailing svg{width:16px}
+  #root .wpb.wpb-rewrite-shell :is([data-program-section-directory],[data-coach-section-directory]) .wpb-ui-list-leading{width:32px;height:32px}
+  #root .wpb.wpb-rewrite-shell :is([data-program-section-directory],[data-coach-section-directory]) .wpb-ui-list-trailing,
+  #root .wpb.wpb-rewrite-shell :is([data-program-section-directory],[data-coach-section-directory]) .wpb-ui-list-trailing svg{width:16px}
 }
 
 /* Calculator task first, followed by only its relevant inputs. The legacy

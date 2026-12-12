@@ -2364,6 +2364,33 @@ export async function runBrowserWorkspacePilot(){
                 check(sections.length>0&&sections.every(e=>e.hidden===(e.dataset.programEditorDay!==chosen.dayId)),'all existing editor rows follow one day context');
                 check(autoHost.querySelector('[data-pair-focused-day]')?.dataset.pairFocusedDay===chosen.dayId,'pair editor shares exact day');
                 check(same(swapped,await store.read()),'day context read only');
+                const exerciseSelector=await waitAuto(()=>summary.querySelector('[data-program-exercise-scope]:not(:disabled)'),'focused exercise context');
+                check(same([...exerciseSelector.options].map(o=>o.value),['',...chosen.exercises.map(e=>e.slotId)]),'exercise choices exact selected workout');
+                const dayRows=()=>[...autoHost.querySelectorAll('[data-program-editor-slot]')].filter(e=>e.closest('[data-program-editor-day]')?.dataset.programEditorDay===chosen.dayId);
+                const initialRows=dayRows();
+                check(initialRows.length>0&&initialRows.every(e=>!e.hidden),'exercise editor rows initially visible within selected day');
+                const draftField=initialRows.find(e=>e.querySelector('input[name="restSeconds"]'))?.querySelector('input[name="restSeconds"]');
+                const initialValue=draftField?.value;
+                if(draftField)draftField.value=initialValue===draftField.min?draftField.max:draftField.min;
+                const draftValue=draftField?.value;
+                for(const exercise of chosen.exercises.slice(0,2)){
+                    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(exerciseSelector,exercise.slotId);
+                    exerciseSelector.dispatchEvent(new Event('change',{bubbles:true}));
+                    await waitAuto(()=>[...summary.querySelectorAll('[data-program-day-roster]')].filter(e=>!e.hidden).map(e=>e.dataset.programDayRoster).join(',')===exercise.slotId,'exact focused roster');
+                    check(dayRows().length===initialRows.length&&dayRows().every((e,i)=>e===initialRows[i]&&e.hidden===(e.dataset.programEditorSlot!==exercise.slotId)),'one exercise owns existing mounted controls without remount');
+                    check(autoHost.querySelector('[data-pair-focused-day]')?.dataset.pairFocusedDay===chosen.dayId,'pairing remains workout scoped');
+                    if(typeof window.captureVerifiedOverview==='function'){
+                        summary.closest('[data-program-day-context]').scrollIntoView({block:'center',behavior:'instant'});
+                        await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+                        await window.captureVerifiedOverview('program-exercise-context-'+chosen.dayId+'-'+chosen.exercises.indexOf(exercise));
+                    }
+                }
+                Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(exerciseSelector,'');
+                exerciseSelector.dispatchEvent(new Event('change',{bubbles:true}));
+                await waitAuto(()=>dayRows().every(e=>!e.hidden),'all exercise controls restored');
+                check(dayRows().every((e,i)=>e===initialRows[i])&&(!draftField||draftField.value===draftValue)&&same(swapped,await store.read()),'focused exercise preserves mounted draft and immutable workspace');
+                if(draftField)draftField.value=initialValue;
+                console.log('M3E_PROGRAM_EXERCISE_CONTEXT',JSON.stringify({actual:true,day:chosen.dayId,choices:chosen.exercises.length,exactSlots:true,sharedControls:true,sameNodes:true,draftFieldPresent:!!draftField,draftRetained:!draftField||draftValue!==undefined,pairDayPreserved:true,allRestored:true,immutable:true}));
                 if(typeof window.captureVerifiedOverview==='function'){
                     summary.closest('[data-program-day-context]').scrollIntoView({block:'center',behavior:'instant'});
                     await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));

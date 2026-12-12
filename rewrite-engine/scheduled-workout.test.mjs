@@ -3331,6 +3331,38 @@ test('scheduled optional amplifier authored and automatic prescriptions retain e
             assert.deepEqual(ex.amplifierReentry.heldReceiptIds,previous.map(r=>r.receiptId));
             assert.deepEqual(result.reviews[0].amplifierReentry,ex.amplifierReentry);
             straight();const extension=w.activeWorkout.rows.find(r=>r.kind==='extension');assert.ok(extension);
+            if(stop){
+                const activeBefore=structuredClone(w);
+                assert.equal(verifyIssuedAmplifierDecisionProvenance(w,w.activeWorkout),true);
+                for(const corruption of ['reversed','missing']){
+                    const invalid=structuredClone(w);
+                    if(corruption==='reversed'){
+                        invalid.activeWorkout.issuance.exercises[0].amplifierReentry.heldReceiptIds.reverse();
+                        const replay=restoreWorkout(invalid.activeWorkout);
+                        assert.equal(replay.status,'session_ready');
+                        invalid.activeWorkout=replay.state;
+                    }else invalid.coachingReceipts=invalid.coachingReceipts.filter(r=>r.receiptId!==previous[0].receiptId);
+                    const cold=JSON.parse(JSON.stringify(invalid)),before=structuredClone(cold);
+                    const refusal=applyScheduledWorkoutEvent(cold,event(cold,'complete',{rowId:extension.id,
+                        actual:{load:extension.target.load,reps:extension.target.repRange[0],rir:0,unit:'lb'}}));
+                    assert.equal(refusal.reason,'ISSUED_AMPLIFIER_DECISION_PROVENANCE_REQUIRED');
+                    assert.deepEqual(cold,before);
+                    const stopped=applyScheduledWorkoutEvent(cold,event(cold,'stop_extensions',{rowId:extension.id}));
+                    assert.equal(stopped.status,'training_ready',JSON.stringify(stopped).slice(0,2000));
+                    assert.deepEqual(stopped.workspace.activeWorkout.rows.filter(r=>r.kind==='working'),before.activeWorkout.rows.filter(r=>r.kind==='working').map((r,i,rows)=>i===rows.length-1?{...r,extensionResolution:stopped.workspace.activeWorkout.rows.find(x=>x.id===r.id).extensionResolution}:r));
+                    const done=applyScheduledWorkoutEvent(stopped.workspace,event(stopped.workspace,'finish'));
+                    assert.equal(done.status,'training_ready',JSON.stringify(done).slice(0,2000));
+                    const saved=done.workspace.finishedWorkouts.at(-1),derived=workoutReceipts(saved);
+                    assert.deepEqual(restoreWorkout(saved).state,saved);
+                    assert.deepEqual(done.workspace.finishedWorkouts.slice(0,-1),before.finishedWorkouts);
+                    assert.deepEqual(done.workspace.coachingReceipts,[...before.coachingReceipts,...derived.receipts]);
+                    assert.deepEqual(done.workspace.extensionReceipts,[...before.extensionReceipts,...derived.extensionReceipts]);
+                    assert.ok(derived.extensionReceipts.every(r=>r.status==='skipped'&&r.actual===null&&r.stopReason==='ATHLETE_STOP'));
+                    assert.equal(reviewScheduledPerformance(done.workspace).reason,'ISSUED_AMPLIFIER_DECISION_PROVENANCE_REQUIRED');
+                    assert.deepEqual(cold,before);
+                }
+                assert.deepEqual(w,activeBefore);
+            }
             if(stop)act('stop_extensions',{rowId:extension.id});
             else act('complete',{rowId:extension.id,actual:{load:extension.target.load,reps:extension.target.repRange[0],rir:0,unit:'lb'}});
             return finish();
@@ -3430,6 +3462,8 @@ test('scheduled optional amplifier authored and automatic prescriptions retain e
         }
         assert.deepEqual(w,saved);
     }
+    console.log('M3E_ACTIVE_AMPLIFIER_AUTHORITY',JSON.stringify({actual:true,sources:3,forgedColdRefused:true,missingHeldRefused:true,
+        explicitStopAllowed:true,actualCompletionAllowed:true,noInventedActuals:true,immutablePredecessors:true,invalidProgressWithheld:true}));
     console.log('M3E_AMPLIFIER_PROGRESS_AUTHORITY',JSON.stringify({actual:true,workouts:21,validProgress:true,forgedProgressRefused:true,
         missingHeldRefused:true,completionPreserved:true,exactActuals:true,immutablePredecessors:true}));
     console.log('M3E_ISSUED_AMPLIFIER_PROVENANCE',JSON.stringify({actual:true,workouts:21,allSources:true,validHistory:true,missingHeldRefused:true,

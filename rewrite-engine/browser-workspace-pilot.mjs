@@ -6036,7 +6036,7 @@ export async function runBrowserAutoCoachPilot(){
         };
         const button=text=>[...host.querySelectorAll('button')].find(b=>b.textContent===text&&!b.disabled);
         const baseline=structuredClone(w.plans[0]);
-        let futureEligibilityEvidence,individualScheduleEvidence;
+        let futureEligibilityEvidence,individualScheduleEvidence,coachSectionEvidence;
         try{
             root.render(createElement(RewriteTrainingScreen,{session:ui}));
             await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Program');
@@ -6071,7 +6071,30 @@ export async function runBrowserAutoCoachPilot(){
             check(same(w,await store.read()),'Coach section navigation is read only');
             (await waitFor(()=>button('Reset unsaved future changes'),'reset navigation fixture draft')).click();
             await waitFor(()=>bodyweight.value===''&&!host.querySelector('[data-future-local-proposal]'),'navigation draft reset');
-            console.log('M3E_COACH_SECTION_NAVIGATION',JSON.stringify({sections:coachSectionKeys,actionFirst:true,focus:true,return:true,editorRetained:true,draftRetained:true,immutable:true}));
+            const coachGeometry=[];
+            if(typeof window.setCoachDesignViewport==='function'){
+                await window.prepareVerifiedOverviewStyles?.();
+                try{
+                    for(const width of [320,393,840,1280]){
+                        await window.setCoachDesignViewport(width);
+                        host.querySelector('[data-coach-directory-shortcut]').click();
+                        await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+                        const main=host.querySelector('main'),frame=main.getBoundingClientRect(),directoryBounds=coachDirectory.getBoundingClientRect();
+                        const rows=[...coachDirectory.querySelectorAll('[data-coach-section-link]')];
+                        const shortcut=host.querySelector('[data-coach-directory-shortcut]'),shortcutBounds=shortcut.getBoundingClientRect();
+                        const record={width,rows:rows.length,contained:directoryBounds.left>=frame.left-1&&directoryBounds.right<=frame.right+1,
+                            touch:rows.every(row=>row.getBoundingClientRect().height>=47.5)&&shortcutBounds.height>=47.5&&shortcutBounds.width>=47.5,
+                            textFit:rows.every(row=>{const text=row.querySelector('.wpb-ui-list-content');return !!text&&text.scrollWidth<=text.clientWidth+1;}),
+                            overflow:main.scrollWidth>main.clientWidth+1,heading:main.querySelector('h1')?.textContent};
+                        check(record.rows===coachSectionKeys.length&&record.contained&&record.touch&&record.textFit&&!record.overflow&&record.heading==='Coach','Coach directory geometry '+JSON.stringify(record));
+                        coachGeometry.push(record);
+                        await window.captureVerifiedOverview?.('coach-directory-'+width);
+                    }
+                }finally{await window.setCoachDesignViewport(393);}
+            }
+            check(same(w,await store.read()),'Coach responsive directory is read only');
+            coachSectionEvidence={sections:coachSectionKeys,actionFirst:true,focus:true,return:true,editorRetained:true,draftRetained:true,immutable:true,geometry:coachGeometry};
+            console.log('M3E_COACH_SECTION_NAVIGATION',JSON.stringify(coachSectionEvidence));
             check(host.querySelector('[data-future-recorded-values]')?.textContent.includes('Allow bodyweight exercises'),'future editor shows recorded preference context');
             bodyweight.value='true';bodyweight.dispatchEvent(new Event('change',{bubbles:true}));
             await waitFor(()=>host.querySelector('[data-future-local-proposal]'),'unreviewed local preference comparison');
@@ -7824,7 +7847,7 @@ export async function runBrowserAutoCoachPilot(){
         const authoredTopologyEvidence=await runFutureTopologyBrowserJourney({store,controller,check,same,createTrainingScreenSession,RewriteTrainingScreen,createElement,createRoot,EXERCISES,calendarToday,anchored:true});
         const phaseStrategyEvidence=await runFutureTopologyBrowserJourney({store,controller,check,same,createTrainingScreenSession,RewriteTrainingScreen,createElement,createRoot,EXERCISES,calendarToday,anchored:true,phaseStrategy:true});
         w=coachFinished;
-        return {coachJourney:true,M3E_INDIVIDUAL_SCHEDULE:individualScheduleEvidence,M3E_FUTURE_PHASE_STRATEGY:phaseStrategyEvidence,M3E_FUTURE_TOPOLOGY_AUTHORED_ANCHORS:authoredTopologyEvidence,M3E_FUTURE_TOPOLOGY:futureTopologyEvidence,M3E_FUTURE_EXERCISE_ELIGIBILITY:futureEligibilityEvidence,M3E_LIVE_ROSTER_OMISSION:liveRosterEvidence,M3E_LIVE_SUPERSET_EDIT:liveSupersetEvidence,M3E_LIVE_SEQUENCE_EDIT:liveSequenceEvidence,M3E_LIVE_EXERCISE_ORDER:liveOrderEvidence,M3E_HISTORY_CALENDAR:historyCalendarEvidence,M3E_LIBRARY_PLANNED_DOSE:libraryDoseEvidence,M3E_EXERCISE_GOAL:exerciseGoalEvidence,M3E_ARCHIVED_CYCLE_COMPARISON:archivedCycleEvidence,pairedWorkoutJourney:true,singleExerciseCanvas:{selection:true,draftRetention:true,focusExit:true,automaticPairedSelection:true,sourceUnchanged:true},actualRepBridgeJourney:true,repBridgeContinuationJourney:true,temporaryWorkoutJourney:true,shortOutcomes,earnedPRJourney:true,historyCorrectionJourney:true,amplifierActualLoadJourney:true,dropSetActualLoadJourney:true,lengthenedPartialActualLoadJourney:true,weeklySets:w.plans[0].weeks.map(v=>v.audit.workingSets),finishedWorkouts:w.finishedWorkouts.length,
+        return {coachJourney:true,M3E_INDIVIDUAL_SCHEDULE:individualScheduleEvidence,M3E_FUTURE_PHASE_STRATEGY:phaseStrategyEvidence,M3E_FUTURE_TOPOLOGY_AUTHORED_ANCHORS:authoredTopologyEvidence,M3E_FUTURE_TOPOLOGY:futureTopologyEvidence,M3E_FUTURE_EXERCISE_ELIGIBILITY:futureEligibilityEvidence,M3E_COACH_SECTION_NAVIGATION:coachSectionEvidence,M3E_LIVE_ROSTER_OMISSION:liveRosterEvidence,M3E_LIVE_SUPERSET_EDIT:liveSupersetEvidence,M3E_LIVE_SEQUENCE_EDIT:liveSequenceEvidence,M3E_LIVE_EXERCISE_ORDER:liveOrderEvidence,M3E_HISTORY_CALENDAR:historyCalendarEvidence,M3E_LIBRARY_PLANNED_DOSE:libraryDoseEvidence,M3E_EXERCISE_GOAL:exerciseGoalEvidence,M3E_ARCHIVED_CYCLE_COMPARISON:archivedCycleEvidence,pairedWorkoutJourney:true,singleExerciseCanvas:{selection:true,draftRetention:true,focusExit:true,automaticPairedSelection:true,sourceUnchanged:true},actualRepBridgeJourney:true,repBridgeContinuationJourney:true,temporaryWorkoutJourney:true,shortOutcomes,earnedPRJourney:true,historyCorrectionJourney:true,amplifierActualLoadJourney:true,dropSetActualLoadJourney:true,lengthenedPartialActualLoadJourney:true,weeklySets:w.plans[0].weeks.map(v=>v.audit.workingSets),finishedWorkouts:w.finishedWorkouts.length,
             receipts:w.coachingReceipts.length,consentedRecovery:true,consentedRestoration:true,coldReopen:true,legacyUnchanged:true};
     }finally{store?.close();owner.release();}
 }
@@ -8786,6 +8809,9 @@ async function runFutureTopologyBrowserJourney({store,controller,check,same,crea
             const readDose=panel=>[...panel.querySelectorAll('[data-topology-direct-dose]')].map(d=>({id:d.dataset.topologyDirectDose,
                 before:+d.dataset.before,after:+d.dataset.after,min:+d.dataset.min,max:+d.dataset.max,text:d.textContent}));
             const pd=readDose(pp);
+            check([...pp.querySelectorAll('[data-topology-direct-dose]')].every(row=>row.classList.contains('wpb-rewrite-coach-audit-row')&&
+                row.querySelector('.wpb-rewrite-coach-audit-name')?.textContent&&row.querySelector('.wpb-rewrite-coach-audit-value')?.textContent.includes('→')&&
+                row.querySelector('.wpb-rewrite-coach-audit-detail')?.textContent.includes('Reviewed range:')),'exact Coach dose values have distinct readable roles');
             const focusDose=pd.filter(d=>['direct.traps','direct.forearms'].includes(d.id));
             const pm=pp.querySelector('[data-topology-working-sets]').textContent.match(/(\d+)\s*→\s*(\d+)/);
             check(pm&&+pm[1]===nextSets&&+pm[2]>=nextSets&&focusDose.length===2&&focusDose.every(d=>d.after>=d.min&&d.after>0&&

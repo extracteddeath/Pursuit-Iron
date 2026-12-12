@@ -761,6 +761,8 @@ export function programRestEditable(week,session,e){
 }
 async function reviewProgramRest(workspace,request,source){
     const q=request.restEdit,catalog=request.catalog;
+    if(source.customCatalogSnapshots&&(source.continuous||source.archivedBlocks?.length||source.futureBlockIntent||!validPlannedCustomRows(source)||!planCustomCatalog(source,catalog)))
+        return fail('EXACT_PERSONAL_REST_SCOPE_REQUIRED');
     if(workspace.activeWorkout||request.targetPolicyVersion!==source.policyVersion||!q||
         Object.keys(q).sort().join(',')!=='dayId,restSeconds,slotId,weekId'||!key(q.weekId)||!key(q.dayId)||!key(q.slotId)||
         !int(q.restSeconds,90,300)||!Array.isArray(catalog)||!catalog.length)return fail('EXPLICIT_PROGRAM_REST_REQUIRED');
@@ -781,6 +783,7 @@ async function reviewProgramRest(workspace,request,source){
         return fail('PROGRAM_REST_DOSE_CHANGED');
     week.audit=after;next.revision++;
     const saved=await restoreSavedConstruction(source,catalog);
+    if(source.customCatalogSnapshots&&(saved.status!=='saved_construction_ready'||!validPlannedCustomRows(next)))return fail('EXACT_PERSONAL_REST_RECIPE_REQUIRED');
     if(saved.status==='saved_construction_ready')next.constructionRecipe=await captureConstructionRecipe(next,saved.construction);
     if(!validateWorkspace({...workspace,plans:workspace.plans.map(p=>p.id===source.id?next:p)}))return fail('INVALID_PROGRAM_REST_WORKSPACE');
     return envelopeReview(workspace,request,source,next,[{kind:'program_rest',weekId:week.id,week:week.absoluteWeek,dayId:q.dayId,slotId:q.slotId,
@@ -2021,7 +2024,7 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
         if(futureSequentialEligibility!==undefined&&(typeof futureSequentialEligibility!=='boolean'||op!=='advance_continuous'||
             request.coachAction!=='review_maintain_structure'||source?.futureBlockIntent?.proposed?.allowSupersets!==futureSequentialEligibility||
             request.construction?.input?.allowSupersets!==futureSequentialEligibility))return fail('EXACT_FUTURE_SEQUENTIAL_ELIGIBILITY_REQUIRED');
-        if(source?.customCatalogSnapshots&&!['optimize','refresh','rename_program','configure_calendar','reschedule_calendar','configure_continuous','advance_continuous','edit_exercise_pair','configure_phase_strategy','configure_workout_reviews'].includes(op))
+        if(source?.customCatalogSnapshots&&!['optimize','refresh','rename_program','configure_calendar','reschedule_calendar','configure_continuous','advance_continuous','edit_exercise_pair','configure_phase_strategy','configure_workout_reviews','edit_program_rest'].includes(op))
             return fail('CUSTOM_PLAN_OPERATION_REVIEW_REQUIRED');
         if(source?.weeks.at(-1)?.renewedTopologyDecision&&['optimize','refresh'].includes(op)){
             const {EXERCISES:catalog}=await import('../modules/next-engine/exercise-db.js');

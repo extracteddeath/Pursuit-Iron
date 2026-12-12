@@ -5820,7 +5820,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         if(result.status==='training_ready'){setWorkoutNotes(result.dashboard);setMessage(choices.feedback?'Exercise feedback saved.':'Exercise feedback cleared.');}
     },false,true);
     const changePage=(name,focus=null,exactWorkoutId=null,retainSettingsSearch=false,performanceScope=null,historyQuery=null)=>{
-        session.invalidateManualAmplifierReview();setManualAmplifierReview(null);setAmplifierRetry(false);
+        session.invalidateStartReview();session.invalidateManualAmplifierReview();setManualAmplifierReview(null);setAmplifierRetry(false);
         setPerformanceReturn(null);
         // A completion announcement belongs to the immediately saved workout, not a later corrected History view.
         if(name!=='Home'){setWorkoutCompletion(null);session.invalidateFreestyleReviews();setFreestyleDashboard(null);setFreestyleReview(null);setFreestyleRoutineReview(null);}
@@ -5884,10 +5884,10 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         return run(()=>session.readLibraryPlan({workspaceRevision:screen.workspaceRevision,planId:id}),
             result=>setLibraryPreview(result.status==='library_plan_ready'?result:null));
     };
-    const select=id=>run(()=>session.select(id),result=>{if(result.status!=='training_screen_ready')return;setLibraryPreview(null);setLibraryOpen(false);setLibraryQuery('');setLibraryExactId(null);setLibraryMode('all');setLibraryStatus('all');setPreview(null);setEquipment(null);setComparison(null);setPlanWeek(null);setSettingsReview(null);setUndoRevision(null);setArchivedReview(null);setArchivedLoads({});});
-    const reviewEquipment=(selections=[])=>run(()=>session.reviewEquipment({selections}),result=>{
+    const select=id=>{session.invalidateStartReview();return run(()=>session.select(id),result=>{if(result.status!=='training_screen_ready')return;setLibraryPreview(null);setLibraryOpen(false);setLibraryQuery('');setLibraryExactId(null);setLibraryMode('all');setLibraryStatus('all');setPreview(null);setEquipment(null);setComparison(null);setPlanWeek(null);setSettingsReview(null);setUndoRevision(null);setArchivedReview(null);setArchivedLoads({});});};
+    const reviewEquipment=(selections=[])=>{session.invalidateStartReview();return run(()=>session.reviewEquipment({selections}),result=>{
         setEquipment(result.status==='screen_equipment_review'?result:null);setPreview(null);setArchivedReview(null);setArchivedLoads({});
-    });
+    });};
     const changeEquipment=(slotId,changes)=>{
         const selections=equipment.bindings.map(b=>b.slotId===slotId?{...b.request,...changes}:b.request);
         void reviewEquipment(selections);
@@ -5904,7 +5904,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
     };
     const validManualStock=i=>['lb','kg'].includes(i.unit)&&i.loads.length>0&&i.loads.every(n=>Number.isFinite(n)&&n>=0);
     const reviewArchived=(b,event)=>{
-        setArchivedReview(null);setPreview(null);
+        session.invalidateStartReview();setArchivedReview(null);setPreview(null);
         let selection=b.request;
         if(b.review.status==='gym_binding_deferred'){
             const form=event?.currentTarget?.closest('form');
@@ -5928,7 +5928,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
     });
     const reviewStart=event=>{
         event.preventDefault();
-        setPreview(null);setArchivedReview(null);
+        session.invalidateStartReview();setPreview(null);setArchivedReview(null);
         const data=new FormData(event.currentTarget);
         const calibrations=equipment.bindings.flatMap(b=>{
             const v=data.get(b.slotId);
@@ -6946,7 +6946,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             action('Cancel review',()=>setSettingsReview(null),busy))),
         !creatingPlan&&['Program','Coach','Plan','Home','Settings'].includes(page)&&undoRevision===screen?.workspaceRevision&&action(['Program','Coach','Settings'].includes(page)?'Undo last settings change':'Undo last plan change',undoSettings,busy),
         currentEquipment&&page==='Home'&&!active&&section('Equipment and starting loads',
-            h('form',{onSubmit:reviewStart,onChange:()=>{setPreview(null);setArchivedReview(null);if(startLoadIssue)setMessage('');}},
+            h('form',{onSubmit:reviewStart,onChange:()=>{session.invalidateStartReview();setPreview(null);setArchivedReview(null);if(startLoadIssue)setMessage('');}},
                 equipment.bindings.some(b=>b.review.status==='gym_binding_deferred'&&b.review.binding.inventory.unit===null)&&
                     h('label',null,'Unit for unconfigured equipment',h(UiField,{as:'select',name:'manualStockUnit',disabled:busy,defaultValue:''},
                         h('option',{value:''},'Choose actual weight unit'),h('option',{value:'lb'},'lb'),h('option',{value:'kg'},'kg'))),
@@ -7053,7 +7053,8 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             })}):
             action('Start reviewed workout',()=>run(()=>session.acceptStart(),result=>{
                 setPreview(null);setEquipment(null);setArchivedReview(null);setArchivedLoads({});if(result.status==='training_ready'){setWorkoutCompletion(null);setPage('Workout');}
-            }),busy,'primary'))),
+            }),busy,'primary'),
+            action('Cancel workout review',()=>{session.invalidateStartReview();setPreview(null);},busy,'tonal'))),
         page==='Recovery'&&(injuries&&injuries.workspaceRevision===screen?.workspaceRevision?
             h(InjuryDashboard,{key:injuries.workspaceRevision,dashboard:injuries,busy,onReview:reviewInjuryChange,
                 review:injuryChange?.proposal.request.expectedWorkspaceRevision===screen?.workspaceRevision?injuryChange:null,

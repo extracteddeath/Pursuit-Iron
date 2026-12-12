@@ -2674,13 +2674,36 @@ test('planned custom exercise scoped catalog supports actual ordinary progressio
     // Method-only personal choice: real predecessor on registered stock.
     // No automatic increase on the method boundary, no dose change and
     // no calibration borrowing across physical identities.
-    {
-        const baseline=structuredClone(w),p=w.plans[0],week=p.weeks[1],row=week.sessions[0].exercises[0],prior=row.prescription;
+    for(const reverse of [false,true]){
+        let base=structuredClone(w);
+        if(reverse){
+            // Separate original Dynamic recipe, not a fabricated receipt
+            // or mutation of the completed Double fixture.
+            const dynamicRequest=structuredClone(req);dynamicRequest.newPlanId='custom-dynamic-original';
+            const visit=dynamicRequest.construction.input.phases[0].visits[0];
+            visit.progressionSelection={status:'method_selected',method:'dynamic',source:'manual',reason:'EXPLICIT_METHOD_RETAINED'};
+            visit.loadingMode='external_load';
+            const creation=await reviewPlanOperation(before,dynamicRequest);
+            assert.equal(creation.status,'operation_review',JSON.stringify({reason:creation.reason,detail:creation.detail}));
+            base=(await applyPlanOperation(before,creation,{accepted:true,fingerprint:creation.approvalFingerprint})).workspace;
+            const started=startScheduledWorkout(base,issue(base,'2026-12-01','original-dynamic'));
+            assert.equal(started.status,'training_ready',JSON.stringify({reason:started.reason,detail:started.detail}));
+            assert.equal(started.workspace.activeWorkout.issuance.exercises[0].progressionContext.method,'dynamic');
+            base=started.workspace;
+            for(const [i,row] of base.activeWorkout.rows.entries()){
+                const t=row.target,result=applyScheduledWorkoutEvent(base,event(base,'complete',{rowId:row.id,
+                    actual:{load:[25,20,25][i],reps:t.reps,rir:t.rir,unit:t.unit}}));
+                assert.equal(result.status,'training_ready');base=result.workspace;
+            }
+            const done=applyScheduledWorkoutEvent(base,event(base,'finish'));assert.equal(done.status,'training_ready');base=done.workspace;
+            assert.deepEqual(base.coachingReceipts[0].sets.map(s=>s.load),[25,20,25]);
+        }
+        const baseline=structuredClone(base),reference=base.coachingReceipts[0],p=base.plans[0],week=p.weeks[1],row=week.sessions[0].exercises[0],prior=row.prescription;
         const method=prior.progressionMethod==='double'?'dynamic':'double';
-        const request={operation:'edit_program_prescription',expectedWorkspaceRevision:w.revision,sourcePlanId:p.id,
+        const request={operation:'edit_program_prescription',expectedWorkspaceRevision:base.revision,sourcePlanId:p.id,
             expectedPlanRevision:p.revision,targetPolicyVersion:p.policyVersion,catalog:[...EXERCISES,snapshot.entry],
             prescriptionEdit:{weekId:week.id,dayId:'upper',slotId:slot,sets:row.sets,reps:prior.reps,rir:prior.rir,method}};
-        let state=structuredClone(w);
+        let state=structuredClone(base);
         const ctl=createBrowserTrainingController({async read(){return structuredClone(state);},async compareAndSwap(expected,next){
             if(expected.revision!==state.revision||expected.fingerprint!==await fingerprint(state)||next.revision!==state.revision+1)return false;
             state=structuredClone(next);return true;
@@ -2717,12 +2740,12 @@ test('planned custom exercise scoped catalog supports actual ordinary progressio
         const start=issue(state,'2026-12-08','personal-method-switch');delete start.equipment[0].calibrationLoad;
         const changed=startScheduledWorkout(state,start);
         assert.equal(changed.status,'training_ready',JSON.stringify({reason:changed.reason,detail:changed.detail}));
-        assert.equal(changed.reviews[0].referenceId,receipt.receiptId);
+        assert.equal(changed.reviews[0].referenceId,reference.receiptId);
         assert.equal(changed.reviews[0].reason,'CHANGED_PRESCRIPTION_CONSERVATIVE_HOLD');
         const active=changed.workspace.activeWorkout;
         assert.deepEqual(active.issuance.exercises[0].customCatalog,snapshot);
         assert.equal(active.issuance.exercises[0].progressionContext.method,method);
-        assert.ok(active.rows.every(r=>r.target.load===25&&r.target.reps===prior.reps[0]&&r.target.rir===prior.rir));
+        assert.ok(active.rows.every(r=>r.target.load===(reverse?20:25)&&r.target.reps===prior.reps[0]&&r.target.rir===prior.rir));
         const other=issue(state,'2026-12-08','personal-method-other','B');delete other.equipment[0].calibrationLoad;
         assert.notEqual(startScheduledWorkout(state,other).status,'training_ready');
         let actual=changed.workspace;
@@ -2730,13 +2753,14 @@ test('planned custom exercise scoped catalog supports actual ordinary progressio
             assert.equal(result.status,'training_ready');actual=result.workspace;}
         const finished=applyScheduledWorkoutEvent(actual,event(actual,'finish'));assert.equal(finished.status,'training_ready');
         assert.equal(finished.workspace.coachingReceipts.length,2);
-        assert.deepEqual(finished.workspace.coachingReceipts.slice(0,-1),w.coachingReceipts);
-        assert.deepEqual(finished.workspace.finishedWorkouts.slice(0,-1),w.finishedWorkouts);
+        assert.deepEqual(finished.workspace.coachingReceipts.slice(0,-1),base.coachingReceipts);
+        assert.deepEqual(finished.workspace.finishedWorkouts.slice(0,-1),base.finishedWorkouts);
         assert.deepEqual(restoreWorkout(JSON.parse(JSON.stringify(finished.workspace.finishedWorkouts.at(-1)))).state,finished.workspace.finishedWorkouts.at(-1));
-        assert.deepEqual(w,baseline);
-        console.log('M3E_PERSONAL_METHOD_TRANSITION',JSON.stringify({from:prior.progressionMethod,to:method,workouts:2,sets:6,receipts:2,
+        assert.deepEqual(base,baseline);
+        console.log(reverse?'M3E_PERSONAL_METHOD_TRANSITION_REVERSE':'M3E_PERSONAL_METHOD_TRANSITION',JSON.stringify({from:prior.progressionMethod,to:method,workouts:2,sets:6,receipts:2,
             exactDose:true,exactCatalog:true,forgedRefused:true,combinedDoseRefused:true,otherStockRefused:true,priorReference:true,
             conservativeHold:true,optimize:true,refresh:true,undo:true,reapply:true,coldReplay:true,immutable:true}));
+        if(reverse)continue;
         // The next unmodified week returns to its original double method.
         // This is an explicitly reviewed scheduled start, not a second
         // settings override. The dynamic receipt is now the exact source.

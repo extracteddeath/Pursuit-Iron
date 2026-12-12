@@ -2966,6 +2966,83 @@ test('planned custom exercise scoped catalog supports actual ordinary progressio
             heldLoad:25,exactTimers:4,priorReferences:2,identityLock:true,exactCatalog:true,exactDose:true,renewalUnchanged:true,
             permissionsUnchanged:true,completedRefused:true,boundaryRefused:true,doseRefused:true,forgedRefused:true,undo:true,
             reapply:true,optimize:true,refresh:true,coldReplay:true,immutable:true}));
+        // Independently author the same exact method/rest combination in
+        // either order from the actual completed first workout.
+        let composedReference;
+        for(const restFirst of [true,false]){
+            let branch=structuredClone(methodBase);
+            const request=(operation,choice)=>({operation,expectedWorkspaceRevision:branch.revision,
+                sourcePlanId:methodPlan.id,expectedPlanRevision:branch.plans[0].revision,targetPolicyVersion:methodPlan.policyVersion,
+                catalog:[...EXERCISES,snapshot.entry],...choice});
+            const rest=seconds=>request('edit_program_rest',{restEdit:{weekId:methodWeek.id,dayId:'upper',slotId:slot,restSeconds:seconds}});
+            const switchMethod=()=>request('edit_program_prescription',{prescriptionEdit:{weekId:methodWeek.id,dayId:'upper',slotId:slot,
+                sets:methodRow.sets,reps:prior.reps,rir:prior.rir,method:'dynamic'}});
+            const commit=async q=>{
+                const before=structuredClone(branch),review=await reviewPlanOperation(branch,q);
+                assert.equal(review.status,'operation_review',JSON.stringify({restFirst,operation:q.operation,reason:review.reason,detail:review.detail}));
+                assert.deepEqual(branch,before);
+                const applied=await applyPlanOperation(branch,review,{accepted:true,fingerprint:review.approvalFingerprint});
+                assert.equal(applied.status,'operation_applied_for_persistence',JSON.stringify({reason:applied.reason,detail:applied.detail}));
+                branch=applied.workspace;
+            };
+            if(restFirst){await commit(rest(120));await commit(switchMethod());}
+            else{await commit(switchMethod());await commit(rest(120));}
+            const combined=structuredClone(branch),p=branch.plans[0],wk=p.weeks[1],row=wk.sessions[0].exercises[0];
+            assert.equal(row.prescription.progressionMethod,'dynamic');assert.equal(row.reviewedPrescription.method,'dynamic');
+            assert.equal(row.prescription.restSeconds,120);assert.equal(row.prescription.restAdjustment.referenceSeconds,90);
+            assert.equal(row.sets,methodRow.sets);assert.deepEqual(row.prescription.reps,prior.reps);
+            assert.equal(row.prescription.rir,prior.rir);assert.equal(row.activeSeconds,methodRow.activeSeconds);
+            assert.equal(row.setupSeconds,methodRow.setupSeconds);
+            assert.equal(wk.audit.days[0].seconds-methodWeek.audit.days[0].seconds,60);
+            assert.deepEqual(wk.protectedSlotIds,methodWeek.protectedSlotIds);
+            assert.deepEqual(wk.exerciseSwapSelections,methodWeek.exerciseSwapSelections);
+            assert.deepEqual(p.weeks.filter(w=>w.id!==wk.id),methodPlan.weeks.filter(w=>w.id!==wk.id));
+            assert.deepEqual(p.continuous,methodPlan.continuous);
+            if(composedReference)assert.deepEqual(wk,composedReference);else composedReference=structuredClone(wk);
+            const reconstruct=async(scope)=>{
+                const p=branch.plans[0],saved=await restoreSavedConstruction(p,EXERCISES);
+                assert.equal(saved.status,'saved_construction_ready');
+                for(const operation of ['optimize','refresh']){
+                    const result=await reviewPlanOperation(branch,{operation,expectedWorkspaceRevision:branch.revision,sourcePlanId:p.id,
+                        expectedPlanRevision:p.revision,targetPolicyVersion:p.policyVersion,scopeWeekIds:[scope],
+                        construction:saved.construction,recordConstructionRecipe:true});
+                    assert.equal(result.status,'operation_unchanged',JSON.stringify({operation,restFirst,reason:result.reason,detail:result.detail}));
+                }
+            };
+            await reconstruct(wk.id);
+            // Reset is a separate reviewed transaction and cannot erase
+            // the already authored method. Exercise the reset and its
+            // exact independent reconstruction before restoring 120s.
+            await commit(rest(90));const reset=branch.plans[0].weeks[1];
+            assert.equal(reset.sessions[0].exercises[0].prescription.restAdjustment,undefined);
+            assert.equal(reset.sessions[0].exercises[0].reviewedPrescription.method,'dynamic');
+            assert.deepEqual(reset.audit,methodWeek.audit);
+            await reconstruct(wk.id);
+            await commit(rest(120));assert.deepEqual(branch.plans[0].weeks,combined.plans[0].weeks);
+            for(const [i,date,method,seconds] of [[1,'2026-12-08','dynamic',120],[2,'2026-12-15','double',90]]){
+                if(i===2)await reconstruct(methodPlan.weeks[2].id);
+                const q=issue(branch,date,'continuous-composed-'+restFirst+'-'+i);delete q.equipment[0].calibrationLoad;
+                const before=structuredClone(branch),start=startScheduledWorkout(branch,q);
+                assert.equal(start.status,'training_ready',JSON.stringify({reason:start.reason,detail:start.detail}));
+                assert.equal(start.reviews[0].referenceId,before.coachingReceipts.at(-1).receiptId);
+                assert.equal(start.reviews[0].reason,'CHANGED_PRESCRIPTION_CONSERVATIVE_HOLD');
+                const canonical=before.plans[0].weeks[i].sessions[0].exercises[0].prescription;
+                assert.equal(start.workspace.activeWorkout.issuance.exercises[0].progressionContext.method,method);
+                assert.deepEqual(start.workspace.activeWorkout.issuance.exercises[0].customCatalog,snapshot);
+                assert.ok(start.workspace.activeWorkout.rows.every(r=>r.target.load===25&&r.target.restSeconds===seconds&&
+                    r.target.reps===canonical.reps[0]&&r.target.rir===canonical.rir));
+                const done=finishThree(start);assert.deepEqual(done.timers,[seconds*1000,seconds*1000]);branch=done.workspace;
+                assert.deepEqual(branch.finishedWorkouts.slice(0,-1),before.finishedWorkouts);
+                assert.deepEqual(branch.coachingReceipts.slice(0,-1),before.coachingReceipts);
+            }
+            assert.equal(branch.finishedWorkouts.length,3);assert.equal(branch.coachingReceipts.length,3);
+            assert.deepEqual(branch.plans[0].continuous,methodPlan.continuous);
+            assert.deepEqual(branch.plans[0].weeks.at(-1),methodPlan.weeks.at(-1));
+            assert.deepEqual(restoreWorkout(JSON.parse(JSON.stringify(branch.finishedWorkouts.at(-1)))).state,branch.finishedWorkouts.at(-1));
+            console.log('M3E_CONTINUOUS_PERSONAL_REST_METHOD_COMPOSITION',JSON.stringify({restFirst,workouts:3,sets:9,receipts:3,heldLoad:25,
+                exactDose:true,exactCatalog:true,identityLock:true,addedSeconds:60,reset:true,methodRetained:true,exactTimers:4,
+                canonicalReturn:true,priorReferences:2,renewalUnchanged:true,optimize:true,refresh:true,coldReplay:true,immutable:true}));
+        }
     }
     const different=startScheduledWorkout(w,issue(w,'2026-12-08','custom-other','B'));
     assert.equal(different.status,'training_ready',JSON.stringify(different));

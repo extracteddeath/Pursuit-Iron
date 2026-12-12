@@ -2374,7 +2374,7 @@ test('planned custom exercise scoped catalog supports actual ordinary progressio
     shortRequest.expectedWorkspaceRevision=before.revision;
     const shortPhase=shortRequest.construction.input.phases[0];
     shortPhase.visits[0].requiredSets=shortPhase.visits[0].minimumVisitSets=shortPhase.visits[0].maximumSets=6;
-    shortPhase.visits[0].restSeconds=180;
+    shortPhase.visits[0].setupSeconds=500; // exact setup overhead; retain canonical isolation rest
     shortPhase.minimumWorkingSets=shortPhase.maximumWorkingSets=6;
     shortRequest.construction.input.athleteDoseBounds[0]={id:'direct.biceps',min:6000,preferred:6000,max:6000,weight:3};
     const shortCreation=await reviewPlanOperation(before,shortRequest);

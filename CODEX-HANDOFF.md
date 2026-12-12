@@ -6,7 +6,7 @@ Updated 2026-12-12. This file is the entry point for continuing the existing rew
 
 - Repository: extracteddeath/Pursuit-Iron
 - Branch: `draft/m3e-numeric-history-after-b926`
-- Last implementation checkpoint: `039d2852b2c8f7fbaf9a496866ec9891e22da090`. The handoff commit is a documentation-only descendant. Fetch the current branch tip and inspect newer commits before making changes; do not reset the branch to this checkpoint.
+- Last implementation checkpoint: `57060640e0893a5fe6ebcee2031722234911bb13`. The handoff commit is a documentation-only descendant. Fetch the current branch tip and inspect newer commits before making changes; do not reset the branch to this checkpoint.
 - Scoped substantive engine implementation: 100% (supported scope, not a release certification). Whole-app Material 3 Expressive consolidation: last documented engineering estimate 35%; new visual work awaits acceptance. Do not restart the engine rewrite or inflate the estimate merely because tests were added.
 - Production build 1111 and frozen PR #1334 must remain unchanged. No merge, production deployment, APK, destructive migration, personal-data modification, force push, or intentional cancellation of running workflows. The user is training on the restored original app.
 
@@ -49,3 +49,8 @@ Preserve exact accepted 17-field pair lifecycle, both 23-field mounted alternati
 ## Completion reporting
 
 Report actual files changed and commit(s), tests executed and exact results, independently inspected screenshots, unresolved issues, separate engine/consolidation progress and next action. Never present queued CI, proposed components or a design specification as accepted implementation. No release until explicitly authorized.
+
+
+## Latest continuation — supersedes the older workflow snapshot above
+
+All eleven 039d2852 push runs succeeded. 49020091857/job 150779385725 emitted exact four-width saved identity geometry (readable, contained, no overlap, 48px edit/share, immutable) and 28 destination configurations. Artifact 16637037879 verified CRC/SHA256/PNG decode, 143 PNG entries/135 distinct within archive; four saved identity captures and seven narrow destination captures independently inspected. New implementation e1ca9c6 places custom exercise management after catalog search, uses shared native disclosure, retains local draft while detail hides it; b8b1519 adds geometry. 865cae5 adds direct Profile Settings directory app-bar shortcut without removing existing routes; 5706064 adds responsive geometry and real pointer/back/immutable checks. Prioritize exact feature batch 49023642852 and all current/intermediate runs listed in M3E-CONSOLIDATION.md. The new changes are committed but not yet mounted/visually accepted. Keep 35% whole-app estimate, 100% scoped engine. Continue feature/task map and comparative improvements; never claim release readiness from prior-head passes. No local git checkout due to DNS, no production/deployment/engine/personal-data changes, no cancellation.

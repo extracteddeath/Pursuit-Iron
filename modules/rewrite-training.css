@@ -1223,3 +1223,36 @@
 @media(forced-colors:active){
   #root .wpb.wpb-rewrite-shell .wpb-overview-improvement-values [data-overview-improved-value]{color:CanvasText}
 }
+
+
+/* Gym workspace: choose existing context before adding a new registry.
+   Group related controls and keep the inventory editor below the summary. */
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-gym-directory{
+  display:grid;gap:var(--pi-m3-space-16,16px);min-width:0;
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-gym-directory>p,
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-gym-summary>p,
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-gym-summary>h3{margin:0}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-gym-selectors{
+  display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr));
+  gap:var(--pi-m3-space-12,12px);min-width:0;
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-gym-selectors>label,
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-gym-add>label{min-width:0}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-gym-summary{
+  display:grid;gap:var(--pi-m3-space-8,8px);padding:var(--pi-m3-space-12,12px);
+  background:var(--pi-m3-surface-container,var(--pi-color-control));
+  border-radius:var(--pi-m3-shape-medium,12px);min-width:0;overflow-wrap:anywhere;
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-gym-add{
+  display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:var(--pi-m3-space-8,8px);
+  border-block-start:1px solid var(--pi-m3-outline-variant,var(--pi-color-divider));
+  padding-block-start:var(--pi-m3-space-12,12px);min-width:0;
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-gym-add>button{min-height:var(--pi-m3-touch-min,48px);white-space:normal}
+@media(max-width:359px){
+  #root .wpb.wpb-rewrite-shell .wpb-rewrite-gym-add{grid-template-columns:minmax(0,1fr)}
+}
+@media(forced-colors:active){
+  #root .wpb.wpb-rewrite-shell .wpb-rewrite-gym-summary{background:Canvas;color:CanvasText;border:1px solid CanvasText}
+}

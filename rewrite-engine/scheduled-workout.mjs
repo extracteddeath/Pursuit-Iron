@@ -1017,6 +1017,20 @@ function startWorkout(workspace,request,shadow){
             else if(transition.status==='progression_review'&&transition.evidence.intensityHold)
                 reviewed={...reviewed,evidence:{...reviewed.evidence,intensityHold:transition.evidence.intensityHold}};
         }
+        // A reduced-dose hold is deliberately narrower than a generic
+        // changed-prescription boundary. Verify clock evidence from the
+        // actual workout before retaining those loads; never fall through
+        // to the more permissive capacity transfer on an adverse source.
+        if(reviewed.status==='progression_review'&&reviewed.reason==='PRESCRIPTION_CHANGE_HOLD_VERIFIED_LOAD'&&
+            reviewed.evidence?.previousContext?.sets>progressionContext.sets){
+            const clock=strengthHistory();
+            if(clock.status!=='clock_evidence_ready')return fail('REDUCED_DOSE_CLOCK_EVIDENCE_REQUIRED',clock);
+            const reference=clock.history.find(r=>r.receiptId===reviewed.referenceId);
+            const saved=workspace.finishedWorkouts?.filter(w=>w.workoutId===reference?.workoutId)??[];
+            if(!reference||saved.length!==1||reference.clockInterruptedExposure||
+                checkKnownEvidence(identity,inventory.unit,reviewed.referenceId))
+                return fail('REDUCED_DOSE_EXACT_EXPOSURE_REQUIRED',e.slotId);
+        }
         // Ordinary primary-strength phase boundaries also need exact clock
         // evidence before awarding intensity. Specialized schemes already
         // have their own clock/strength guards below. Recompute the ordinary

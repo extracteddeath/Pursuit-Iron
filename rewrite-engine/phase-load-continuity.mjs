@@ -126,7 +126,7 @@ export function reviewPhaseLoadContinuity(request,matching,inventory){
                 s.reps+s.rir<current.reps[0]+current.rir||loads[i]===null||loads[i]<=0||
                 !inventory.loads.includes(loads[i]))||
             (current.method!=='dynamic'&&new Set(loads).size!==1))
-            return fail('CHANGED_PRESCRIPTION_CAPACITY_REVIEW_REQUIRED');
+            return fail('FULL_EXPOSURE_REDUCED_DOSE_REVIEW_REQUIRED');
         return {status:'progression_review',reason,referenceId:source.receiptId,
             targets:loads.slice(0,current.sets).map((load,i)=>({position:i+1,load:load/100,
                 unit:inventory.unit,reps:current.reps[0],rir:current.rir})),

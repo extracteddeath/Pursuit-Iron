@@ -843,6 +843,11 @@ async function reviewProgramPrescription(workspace,request,source){
 }
 async function reviewExerciseOrder(workspace,request,source){
     const q=request.exerciseOrder,catalog=request.catalog;
+    // Finite personal plans use their frozen catalog and exact executable
+    // recipe, not the current mutable definition or an inferred ordering.
+    if(source.customCatalogSnapshots&&(source.continuous||source.archivedBlocks?.length||source.futureBlockIntent||
+        !validPlannedCustomRows(source)||!Array.isArray(catalog)||!planCustomCatalog(source,catalog)))
+        return fail('EXACT_PERSONAL_ORDER_SCOPE_REQUIRED');
     if(workspace.activeWorkout||request.targetPolicyVersion!==source.policyVersion||
         !q||!key(q.weekId)||!key(q.dayId)||!key(q.slotId)||![-1,1].includes(q.direction)||!Array.isArray(catalog)||!catalog.length)
         return fail('EXPLICIT_EXERCISE_ORDER_REQUIRED');
@@ -851,7 +856,8 @@ async function reviewExerciseOrder(workspace,request,source){
     const next=structuredClone(source),week=next.weeks.find(w=>w.id===q.weekId),session=week.sessions.find(s=>s.dayId===q.dayId);
     if(!session||session.executionGroups?.length)return fail('PAIRED_ORDER_REQUIRES_PAIR_REVIEW');
     const i=session.exercises.findIndex(e=>e.slotId===q.slotId),j=i+q.direction;
-    if(i<0||j<0||j>=session.exercises.length||!orderEditable(session.exercises[i])||!orderEditable(session.exercises[j]))
+    if(i<0||j<0||j>=session.exercises.length||!orderEditable(session.exercises[i])||!orderEditable(session.exercises[j])||
+        source.customCatalogSnapshots&&[session.exercises[i],session.exercises[j]].some(e=>manual(e)||original.protectedSlotIds?.includes(e.slotId)))
         return fail('ORDINARY_ADJACENT_ISOLATION_ORDER_REQUIRED');
     const before=auditFixedSwapWeek(original,catalog);
     if(!before||before.status!=='pass'||!same(auditSorted(before),auditSorted(original.audit)))return fail('EXERCISE_ORDER_SOURCE_AUDIT_MISMATCH');
@@ -864,6 +870,8 @@ async function reviewExerciseOrder(workspace,request,source){
     week.audit=after;week.reviewedExerciseOrder=[...new Set([...(week.reviewedExerciseOrder??[]),q.dayId])].sort(order);
     next.revision++;
     const saved=await restoreSavedConstruction(source,catalog);
+    if(source.customCatalogSnapshots&&(saved.status!=='saved_construction_ready'||!validPlannedCustomRows(next)))
+        return fail('EXACT_PERSONAL_ORDER_RECIPE_REQUIRED');
     if(saved.status==='saved_construction_ready')next.constructionRecipe=await captureConstructionRecipe(next,saved.construction);
     if(!validateWorkspace({...workspace,plans:workspace.plans.map(p=>p.id===source.id?next:p)}))return fail('INVALID_EXERCISE_ORDER_WORKSPACE');
     return envelopeReview(workspace,request,source,next,[{kind:'exercise_order',weekId:week.id,week:week.absoluteWeek,dayId:q.dayId,
@@ -2024,7 +2032,7 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
         if(futureSequentialEligibility!==undefined&&(typeof futureSequentialEligibility!=='boolean'||op!=='advance_continuous'||
             request.coachAction!=='review_maintain_structure'||source?.futureBlockIntent?.proposed?.allowSupersets!==futureSequentialEligibility||
             request.construction?.input?.allowSupersets!==futureSequentialEligibility))return fail('EXACT_FUTURE_SEQUENTIAL_ELIGIBILITY_REQUIRED');
-        if(source?.customCatalogSnapshots&&!['optimize','refresh','rename_program','configure_calendar','reschedule_calendar','configure_continuous','advance_continuous','edit_exercise_pair','configure_phase_strategy','configure_workout_reviews','edit_program_rest'].includes(op))
+        if(source?.customCatalogSnapshots&&!['optimize','refresh','rename_program','configure_calendar','reschedule_calendar','configure_continuous','advance_continuous','edit_exercise_pair','configure_phase_strategy','configure_workout_reviews','edit_program_rest','reorder_exercises'].includes(op))
             return fail('CUSTOM_PLAN_OPERATION_REVIEW_REQUIRED');
         if(source?.weeks.at(-1)?.renewedTopologyDecision&&['optimize','refresh'].includes(op)){
             const {EXERCISES:catalog}=await import('../modules/next-engine/exercise-db.js');

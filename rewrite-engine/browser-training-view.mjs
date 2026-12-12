@@ -6955,6 +6955,8 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 h('p',null,'Verified-history load progression stays engine-managed. Exact saved-recipe reconstruction passed.'),
                 visibleSettings.proposal.plan.continuous&&d.from.method!==d.to.method&&h('p',{'data-continuous-week-method-review':true},
                     'Only this week changes. The next week and Coach renewal keep their original progression method.'),
+                d.methodReset===true&&h('p',{'data-canonical-method-reset-review':true},
+                    'This restores the original scheduled progression method. Your exercise identity, working sets, effort and programmed rest stay unchanged.'),
                 (()=>{const day=visibleSettings.proposal.plan.weeks.find(w=>w.id===d.weekId)?.sessions.find(s=>s.dayId===d.dayId);
                     const group=day?.executionGroups?.find(g=>g.kind==='ordered_sequence'&&g.optionIds.includes(d.slotId));
                     return group&&d.from.method!==d.to.method?h('p',{'data-retained-sequential-method':true},

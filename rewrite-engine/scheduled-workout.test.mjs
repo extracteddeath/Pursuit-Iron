@@ -3019,6 +3019,63 @@ test('planned custom exercise scoped catalog supports actual ordinary progressio
             assert.deepEqual(reset.audit,methodWeek.audit);
             await reconstruct(wk.id);
             await commit(rest(120));assert.deepEqual(branch.plans[0].weeks,combined.plans[0].weeks);
+            // Independently restore the scheduled method while retaining
+            // the reviewed rest. The resulting issuance must match an
+            // independently authored rest-only plan, not an assumed hold.
+            const resetRequest=()=>request('edit_program_prescription',{prescriptionEdit:{
+                weekId:methodWeek.id,dayId:'upper',slotId:slot,sets:methodRow.sets,reps:prior.reps,rir:prior.rir,
+                method:'double',resetMethod:true}});
+            const forbiddenReset=resetRequest();forbiddenReset.prescriptionEdit.rir=prior.rir+1;
+            assert.equal((await reviewPlanOperation(branch,forbiddenReset)).reason,'PERSONAL_PROGRESSION_METHOD_TRANSITION_REVIEW_REQUIRED');
+            const resetBoundary=resetRequest();resetBoundary.prescriptionEdit.weekId=methodPlan.weeks.at(-1).id;
+            assert.equal((await reviewPlanOperation(branch,resetBoundary)).reason,'EXACT_PERSONAL_PRESCRIPTION_SCOPE_REQUIRED');
+            const methodResetReview=await reviewPlanOperation(branch,resetRequest());
+            assert.equal(methodResetReview.status,'operation_review',JSON.stringify({restFirst,reason:methodResetReview.reason,detail:methodResetReview.detail}));
+            const forgedReset=structuredClone(methodResetReview);
+            forgedReset.proposal.plan.weeks[1].sessions[0].exercises[0].prescription.restSeconds=150;
+            forgedReset.approvalFingerprint=await fingerprint(forgedReset.proposal);
+            assert.equal((await applyPlanOperation(branch,forgedReset,{accepted:true,fingerprint:forgedReset.approvalFingerprint})).reason,'PROGRAM_PRESCRIPTION_REVIEW_CHANGED');
+            assert.deepEqual(branch.plans[0].weeks,combined.plans[0].weeks);
+            const resetApplied=await applyPlanOperation(branch,methodResetReview,{accepted:true,fingerprint:methodResetReview.approvalFingerprint});
+            assert.equal(resetApplied.status,'operation_applied_for_persistence',JSON.stringify({reason:resetApplied.reason,detail:resetApplied.detail}));
+            const savedCombined=structuredClone(branch);branch=resetApplied.workspace;
+            const resetWeek=branch.plans[0].weeks[1],resetRow=resetWeek.sessions[0].exercises[0],expectedRow=structuredClone(methodRow);
+            expectedRow.prescription.restSeconds=120;
+            expectedRow.prescription.restAdjustment=structuredClone(row.prescription.restAdjustment);
+            assert.deepEqual(resetRow,expectedRow);
+            assert.deepEqual(resetWeek.audit,wk.audit);assert.deepEqual(resetWeek.protectedSlotIds,wk.protectedSlotIds);
+            assert.deepEqual(resetWeek.exerciseSwapSelections,wk.exerciseSwapSelections);
+            assert.deepEqual(branch.plans[0].weeks.filter(w=>w.id!==wk.id),methodPlan.weeks.filter(w=>w.id!==wk.id));
+            assert.deepEqual(branch.plans[0].continuous,methodPlan.continuous);
+            await reconstruct(wk.id);
+            const independentRest=await reviewPlanOperation(methodBase,{
+                operation:'edit_program_rest',expectedWorkspaceRevision:methodBase.revision,sourcePlanId:methodPlan.id,
+                expectedPlanRevision:methodPlan.revision,targetPolicyVersion:methodPlan.policyVersion,catalog:[...EXERCISES,snapshot.entry],
+                restEdit:{weekId:wk.id,dayId:'upper',slotId:slot,restSeconds:120}});
+            assert.equal(independentRest.status,'operation_review',JSON.stringify(independentRest.reason));
+            const referenceState=(await applyPlanOperation(methodBase,independentRest,{accepted:true,fingerprint:independentRest.approvalFingerprint})).workspace;
+            assert.deepEqual(branch.plans[0].weeks,referenceState.plans[0].weeks);
+            const startReset=(state,workoutId)=>{
+                const q=issue(state,'2026-12-08',workoutId);delete q.equipment[0].calibrationLoad;
+                return startScheduledWorkout(state,q);
+            };
+            const actualReset=startReset(branch,'continuous-method-reset-'+restFirst),referenceStart=startReset(referenceState,'continuous-method-reset-reference-'+restFirst);
+            assert.equal(actualReset.status,'training_ready',JSON.stringify({reason:actualReset.reason,detail:actualReset.detail}));
+            assert.equal(referenceStart.status,'training_ready');
+            assert.deepEqual(actualReset.workspace.activeWorkout.rows.map(r=>r.issuedTarget),referenceStart.workspace.activeWorkout.rows.map(r=>r.issuedTarget));
+            assert.equal(actualReset.reviews[0].referenceId,branch.coachingReceipts.at(-1).receiptId);
+            assert.equal(actualReset.workspace.activeWorkout.issuance.exercises[0].progressionContext.method,'double');
+            assert.deepEqual(actualReset.workspace.activeWorkout.issuance.exercises[0].customCatalog,snapshot);
+            assert.ok(actualReset.workspace.activeWorkout.rows.every(r=>r.target.restSeconds===120));
+            const resetDone=finishThree(actualReset);
+            assert.deepEqual(resetDone.timers,[120000,120000]);
+            assert.deepEqual(resetDone.workspace.finishedWorkouts.slice(0,-1),branch.finishedWorkouts);
+            assert.deepEqual(resetDone.workspace.coachingReceipts.slice(0,-1),branch.coachingReceipts);
+            assert.deepEqual(restoreWorkout(JSON.parse(JSON.stringify(resetDone.workspace.finishedWorkouts.at(-1)))).state,resetDone.workspace.finishedWorkouts.at(-1));
+            console.log('M3E_CONTINUOUS_PERSONAL_METHOD_RESET',JSON.stringify({restFirst,workouts:2,sets:6,receipts:2,
+                canonicalMethod:true,exactRest:120,exactDose:true,identityLock:true,referenceIssuance:true,priorReference:true,exactTimers:2,
+                boundaryRefused:true,doseRefused:true,forgedRefused:true,optimize:true,refresh:true,coldReplay:true,immutable:true}));
+            branch=savedCombined;
             for(const [i,date,method,seconds] of [[1,'2026-12-08','dynamic',120],[2,'2026-12-15','double',90]]){
                 if(i===2)await reconstruct(methodPlan.weeks[2].id);
                 const q=issue(branch,date,'continuous-composed-'+restFirst+'-'+i);delete q.equipment[0].calibrationLoad;

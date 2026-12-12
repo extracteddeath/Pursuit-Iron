@@ -173,3 +173,13 @@ const composedContinuousExpected=[true,false].map(restFirst=>({restFirst,workout
 assert.equal(composedContinuousLines.length,2,composedContinuousMarker+' must occur exactly twice');
 assert.deepEqual(composedContinuousLines.map(l=>JSON.parse(l.slice(composedContinuousPrefix.length))),composedContinuousExpected);
 console.log(composedContinuousMarker+'_CONTRACT',JSON.stringify({directions:2,fieldsPerDirection:19,exact:true}));
+
+const continuousResetMarker='M3E_CONTINUOUS_PERSONAL_METHOD_RESET';
+const continuousResetPrefix='# '+continuousResetMarker+' ';
+const continuousResetLines=readFileSync(process.argv[2],'utf8').split(/\r?\n/).filter(l=>l.startsWith(continuousResetPrefix));
+const continuousResetExpected=[true,false].map(restFirst=>({restFirst,workouts:2,sets:6,receipts:2,
+    canonicalMethod:true,exactRest:120,exactDose:true,identityLock:true,referenceIssuance:true,priorReference:true,exactTimers:2,
+    boundaryRefused:true,doseRefused:true,forgedRefused:true,optimize:true,refresh:true,coldReplay:true,immutable:true}));
+assert.equal(continuousResetLines.length,2,continuousResetMarker+' must occur exactly twice');
+assert.deepEqual(continuousResetLines.map(l=>JSON.parse(l.slice(continuousResetPrefix.length))),continuousResetExpected);
+console.log(continuousResetMarker+'_CONTRACT',JSON.stringify({directions:2,fieldsPerDirection:18,exact:true}));

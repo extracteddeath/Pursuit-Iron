@@ -291,3 +291,28 @@ export function reviewManualAmplifierLineage(args){
     const reentry=proof(asOf,context);
     return reentry?{status:'hold_review',hold:null,reentry}:automatic;
 }
+
+// Structural replay cannot establish cross-workout authority by itself.
+// Recompute each new consent event against only its original predecessors.
+// Used by backup/restore and History; legacy manual extensions without
+// this new marker keep their existing replay compatibility.
+export function verifyManualAmplifierDecisionProvenance(workspace,state){
+    const decisions=(state.events??[]).filter(e=>e.type==='record_manual_amplifier_hold'||
+        e.type==='start_manual_amplifier'&&e.review?.reentry!==undefined);
+    if(!decisions.length)return true;
+    const prior={...workspace,finishedWorkouts:(workspace.finishedWorkouts??[]).filter(w=>w.workoutId!==state.workoutId),
+        coachingReceipts:(workspace.coachingReceipts??[]).filter(r=>r.workoutId!==state.workoutId)};
+    for(const e of decisions){
+        const q=e.review,ex=state.issuance.exercises.find(x=>x.identity.slotId===q?.slotId);
+        if(!ex||e.approved!==true)return false;
+        const held=e.type==='record_manual_amplifier_hold';
+        const asOf=held?e.at:q.reentry?.reviewedAt;
+        if(!Number.isSafeInteger(asOf)||asOf<state.issuance.issuedAt||asOf>e.at)return false;
+        const reviewed=reviewManualAmplifierLineage({workspace:prior,identity:ex.identity,unit:ex.unit,
+            planId:state.issuance.planId,dayId:state.issuance.dayId,context:ex.progressionContext,
+            asOf,type:held?q.type:q.protocol?.type});
+        if(reviewed.status!=='hold_review'||(held?!same(reviewed.hold,q.hold):
+            reviewed.hold!==null||!same(reviewed.reentry,q.reentry)))return false;
+    }
+    return true;
+}

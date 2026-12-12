@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       run_id:
-        description: Successful isolated feature batch run
+        description: Successful isolated feature batch run with combined captures
         required: true
 permissions:
   actions: read
@@ -18,13 +18,13 @@ jobs:
       - name: Verify accepted source run
         env:
           GH_TOKEN: ${{ github.token }}
-          RUN_ID: ${{ inputs.run_id || '48945007553' }}
+          RUN_ID: ${{ inputs.run_id || '48948001071' }}
         run: |
           result=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" --jq '[.name,.conclusion]|join("/")')
           test "$result" = 'M3E isolated feature batch/success'
       - uses: actions/download-artifact@v4
         with:
-          run-id: ${{ inputs.run_id || '48945007553' }}
+          run-id: ${{ inputs.run_id || '48948001071' }}
           github-token: ${{ github.token }}
           name: m3e-feature-batch-visuals
           path: captures
@@ -39,7 +39,7 @@ jobs:
           for kind, poses in [('order', ['review','logger','history']), ('prescription', ['review','start','logger','history'])]:
               frames = []
               for pose in poses:
-                  name = 'personal-' + kind + '-' + pose + '.png'
+                  name = ('combined-personal-order-' if kind == 'order' else 'combined-prescription-') + pose + '.png'
                   paths = list(root.rglob(name))
                   assert len(paths) == 1, (name, paths)
                   frame = Image.open(paths[0]).convert('RGB')

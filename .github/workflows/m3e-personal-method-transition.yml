@@ -1,0 +1,31 @@
+name: M3E isolated personal method transition
+on:
+  push:
+    branches: ['draft/m3e-numeric-history-after-b926']
+    paths: ['.github/workflows/m3e-personal-method-transition.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  transition:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+      - name: Execute actual mounted personal method review
+        run: |
+          export CHROME_BIN="$(command -v google-chrome || command -v chromium)"
+          export PURSUIT_PERSONAL_METHOD_ONLY=1
+          export PURSUIT_UI_PARITY_SCREENSHOTS="$RUNNER_TEMP/method-transition"
+          node rewrite-engine/legacy-browser-staging-pilot.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m3e-personal-method-transition
+          path: ${{ runner.temp }}/method-transition/
+          if-no-files-found: ignore
+          retention-days: 7

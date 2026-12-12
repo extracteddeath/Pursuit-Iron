@@ -6055,6 +6055,23 @@ export async function runBrowserAutoCoachPilot(){
             check(intent.textContent.includes('Split')&&intent.textContent.includes('Volume approach')&&intent.textContent.includes('Barbell exercises per day')&&intent.textContent.includes('Allow supersets'),'coach displays saved preferences separately from permissions');
             const intentForm=await waitFor(()=>host.querySelector('[data-future-intent-editor] form'),'future eligibility form');
             const bodyweight=intentForm.elements.futureBodyweight;
+            const coachDirectory=host.querySelector('[data-coach-section-directory]');
+            const coachSectionKeys=[...coachDirectory.querySelectorAll('[data-coach-section-link]')].map(b=>b.dataset.coachSectionLink);
+            check(same(coachSectionKeys,['preferences','limits','programming','phase','permissions']),'Coach directory exposes only current available sections');
+            check(!!(nextAction.compareDocumentPosition(coachDirectory)&Node.DOCUMENT_POSITION_FOLLOWING),'current action precedes coaching management');
+            bodyweight.value='true';bodyweight.dispatchEvent(new Event('change',{bubbles:true}));
+            await waitFor(()=>host.querySelector('[data-future-local-proposal]'),'local draft before directory jump');
+            for(const key of coachSectionKeys){
+                coachDirectory.querySelector('[data-coach-section-link="'+key+'"]').click();
+                await waitFor(()=>document.activeElement===host.querySelector('[data-coach-section="'+key+'"]'),'Coach focus '+key);
+                host.querySelector('[data-coach-directory-shortcut]').click();
+                await waitFor(()=>document.activeElement===coachDirectory,'Coach directory return '+key);
+                check(host.querySelector('[data-future-intent-editor] form')===intentForm&&bodyweight.value==='true','Coach retains exact mounted draft '+key);
+            }
+            check(same(w,await store.read()),'Coach section navigation is read only');
+            (await waitFor(()=>button('Reset unsaved future changes'),'reset navigation fixture draft')).click();
+            await waitFor(()=>bodyweight.value===''&&!host.querySelector('[data-future-local-proposal]'),'navigation draft reset');
+            console.log('M3E_COACH_SECTION_NAVIGATION',JSON.stringify({sections:coachSectionKeys,actionFirst:true,focus:true,return:true,editorRetained:true,draftRetained:true,immutable:true}));
             check(host.querySelector('[data-future-recorded-values]')?.textContent.includes('Allow bodyweight exercises'),'future editor shows recorded preference context');
             bodyweight.value='true';bodyweight.dispatchEvent(new Event('change',{bubbles:true}));
             await waitFor(()=>host.querySelector('[data-future-local-proposal]'),'unreviewed local preference comparison');

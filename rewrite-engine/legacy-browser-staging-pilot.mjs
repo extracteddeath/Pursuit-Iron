@@ -112,10 +112,16 @@ async function auditMountedDestinationGeometry(page,destination){
                     });
                     const r=shortcut?.getBoundingClientRect();return {rows,shortcut:r?{width:r.width,height:r.height,label:shortcut.getAttribute('aria-label'),inside:r.left>=bounds.left-1&&r.right<=bounds.right+1,aboveFold:r.top>=bounds.top-1&&r.bottom<=bounds.bottom+1}:null};
                 })():null;
+                const planSessionSummary=destination==='Plan'?[...main.querySelectorAll('[data-plan-task-summary]')].map(summary=>{
+                    const dose=summary.querySelector('.wpb-plan-session-dose-summary'),lead=summary.querySelector('.wpb-plan-session-lead'),link=summary.closest('button');
+                    const readable=el=>!!el&&el.scrollWidth<=el.clientWidth+1&&el.scrollHeight<=el.clientHeight+1;
+                    return {dose:dose?.textContent??'',doseReadable:readable(dose),leadReadable:!lead||readable(lead),doseFirst:!lead||!!(dose.compareDocumentPosition(lead)&Node.DOCUMENT_POSITION_FOLLOWING),
+                        touch:link.getBoundingClientRect().height>=47.5};
+                }):null;
                 const selected=[...nav.querySelectorAll('[aria-current="page"]')].map(b=>b.dataset.tab);
                 return {width:innerWidth,heading:title.textContent,headingInside:t.left>=bounds.left-1&&t.right<=bounds.right+1,
                     headingUnclipped:title.scrollWidth<=title.clientWidth+1&&title.scrollHeight<=title.clientHeight+1,
-                    overflow:main.scrollWidth>main.clientWidth+1,selected,tools,progressNav,homeStart,exerciseDiscovery,profileSettings,programDirectory,
+                    overflow:main.scrollWidth>main.clientWidth+1,selected,tools,progressNav,homeStart,exerciseDiscovery,profileSettings,programDirectory,planSessionSummary,
                     homeOutline:outline?{height:outlineRect.height,inside:outlineRect.left>=bounds.left-1&&outlineRect.right<=bounds.right+1,
                         expanded:outline.getAttribute('aria-expanded')==='true',count:outline.querySelector('span')?.textContent,
                         rows:main.querySelectorAll('[data-today-outline-content] li').length}:null,
@@ -130,6 +136,7 @@ async function auditMountedDestinationGeometry(page,destination){
                 assert.ok(row.tools.every(t=>t.readable&&t.inside&&t.width>=47.9&&t.height>=47.9),JSON.stringify(row));
                 assert.ok(row.exerciseDiscovery?.searchFirst&&row.exerciseDiscovery.shared&&row.exerciseDiscovery.height>=47.9&&row.exerciseDiscovery.contained&&row.exerciseDiscovery.collapsed&&row.exerciseDiscovery.unique,JSON.stringify(row));
             }
+            if(destination==='Plan')assert.ok(row.planSessionSummary?.length&&row.planSessionSummary.every(s=>/\d+ sets/.test(s.dose)&&s.doseReadable&&s.leadReadable&&s.doseFirst&&s.touch),JSON.stringify(row));
             if(destination==='Program'){
                 const d=row.programDirectory;
                 assert.ok(d?.rows.length&&d.rows.every(r=>r.readable&&r.inside&&r.width>=47.9&&r.height>=47.9&&r.textWidth>=100),JSON.stringify(row));
@@ -1848,7 +1855,10 @@ try{
                                 const bounds=panel.getBoundingClientRect();
                                 const within=el=>{if(!el)return false;const b=el.getBoundingClientRect();return b.width>0&&b.left>=bounds.left-1&&b.right<=bounds.right+1;};
                                 const touch=el=>{if(!el)return false;const b=el.getBoundingClientRect();return b.width>=47.5&&b.height>=47.5;};
-                                return {sharedSearch:!!search&&search.getAttribute('role')==='search',
+                                const explanation=panel.querySelector('[data-gallery-starter-explanation]'),explanationSummary=explanation?.querySelector('summary');
+                                return {searchBeforeExplanation:!!(explanation&&field.compareDocumentPosition(explanation)&Node.DOCUMENT_POSITION_FOLLOWING),
+                                    explanationCollapsed:explanation?.open===false,explanationTouch:touch(explanationSummary),
+                                    sharedSearch:!!search&&search.getAttribute('role')==='search',
                                     labeled:!!field.labels?.length&&field.labels[0].textContent==='Search gallery',
                                     heading:!!entry?.querySelector('h3.wpb-ui-section-title'),
                                     sharedDisclosure:!!summary?.classList.contains('wpb-ui-disclosure-summary'),
@@ -1863,6 +1873,12 @@ try{
                             await capture(page,route+'-offline-gallery-shared-'+width);
                         }
                     }finally{await page.setViewport(galleryViewport);}
+                    await activateVisible('[data-gallery-starter-explanation] summary');
+                    await page.waitForFunction(()=>document.querySelector('[data-gallery-starter-explanation]')?.open===true);
+                    assert.ok(await page.$eval('[data-gallery-starter-explanation]',el=>el.textContent.includes('not exact copies of the old seed programs')));
+                    assert.equal(await page.$eval('[data-gallery-search]',el=>el.value),'Upper / Lower — 4 day');
+                    await activateVisible('[data-gallery-starter-explanation] summary');
+                    await page.waitForFunction(()=>document.querySelector('[data-gallery-starter-explanation]')?.open===false);
                     await activateVisible('[data-program-gallery] [aria-label="Clear gallery search"]');
                     await page.waitForFunction(()=>document.querySelector('[data-gallery-search]')?.value===''&&document.querySelectorAll('[data-gallery-entry]').length===12);
                     assert.equal(await page.$('[data-program-gallery] [aria-label="Clear gallery search"]'),null);

@@ -2334,11 +2334,18 @@ function VerifiedProgressOverview({model,scopes,busy,navigationBusy=busy,onScope
             action('View strength trend',()=>onScope(m.featured.scope),busy,'tonal',{'data-overview-open-scope':m.featured.scope}))),
         section('Recent verified improvements',h('div',null,
             h('p',{'data-overview-improvement-count':m.improvementCount},m.improvementCount+' improved metrics in the last 7 days'),
-            m.recentImprovements.map(e=>h('div',{key:e.id,'data-overview-improvement':e.id},
-                h('p',{className:'wpb-history-full-scope'},scopeName(e.scope)),
-                h('p',null,recordMetric(e.metric,JSON.parse(e.scope)[4])+': '+recordValue(e.metric,e.previous,JSON.parse(e.scope)[4])+' → '+recordValue(e.metric,e.value,JSON.parse(e.scope)[4])),
-                action('View equipment records',()=>onScope(e.scope),busy,'text',{'data-overview-open-scope':e.scope}),
-                action('View source workout',()=>onImprovement(e.id),busy,'text',{'data-overview-open-improvement':e.id,'data-overview-source-workout':e.workoutId}))))),
+            m.recentImprovements.map(e=>{
+                const unit=JSON.parse(e.scope)[4];
+                return h('div',{key:e.id,'data-overview-improvement':e.id},
+                    h(UiSectionTitle,{as:'h3',className:'wpb-overview-improvement-title'},recordMetric(e.metric,unit)),
+                    h('p',{className:'wpb-history-full-scope wpb-rewrite-support'},scopeName(e.scope)),
+                    h('dl',{className:'wpb-overview-improvement-values'},
+                        h('div',null,h('dt',null,'Previous'),h('dd',{'data-overview-previous-value':e.previous},recordValue(e.metric,e.previous,unit))),
+                        h('div',null,h('dt',null,'Improved'),h('dd',{'data-overview-improved-value':e.value},recordValue(e.metric,e.value,unit)))),
+                    h('div',{className:'wpb-overview-improvement-actions'},
+                        action('View equipment records',()=>onScope(e.scope),busy,'text',{'data-overview-open-scope':e.scope}),
+                        action('View source workout',()=>onImprovement(e.id),busy,'tonal',{'data-overview-open-improvement':e.id,'data-overview-source-workout':e.workoutId})));
+            }))),
         section('Strength standards',h('div',null,h('p',null,'Compare verified lifts, strength standards and training achievements.'),
             action('Open strength standards',onStrength,navigationBusy,'tonal',{'data-overview-open-strength':true,'data-rewrite-destination':'Strength'}))));
 }

@@ -1664,7 +1664,13 @@ function ProgramPrescriptionEditor({week,plan,busy,onReview,hasRecipe}){
                 field('repMax','Maximum reps',p.reps[1],bounds.reps),field('rir','Target RIR',p.rir,bounds.rir),
                 bounds.methods.length>1&&h('label',null,'Progression method',h(UiField,{as:'select',name:'method',defaultValue:p.progressionMethod,disabled:busy},
                     bounds.methods.map(method=>h('option',{key:method,value:method},label(method))))),
-                action('Review prescription change',undefined,busy,'text',{type:'submit'}));
+                action('Review prescription change',undefined,busy,'text',{type:'submit'}),
+                e.exerciseId.startsWith('custom:')&&!e.reviewedPrescription&&!p.restAdjustment&&p.role==='hypertrophy_isolation'&&
+                    ['double','dynamic'].includes(p.progressionMethod)&&
+                    action('Review switch to '+(p.progressionMethod==='double'?'dynamic':'double')+' progression',()=>onReview({
+                        kind:'edit_program_prescription',prescriptionEdit:{weekId:week.id,dayId:s.dayId,slotId:e.slotId,
+                            sets:e.sets,reps:p.reps,rir:p.rir,method:p.progressionMethod==='double'?'dynamic':'double'}
+                    }),busy,'text',{type:'button','data-personal-method-switch':true}));
         }));
 }
 function ProgramRestEditor({week,plan,busy,onReview}){

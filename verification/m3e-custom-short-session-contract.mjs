@@ -56,3 +56,13 @@ const orderLines=readFileSync(process.argv[2],'utf8').split(/\r?\n/).filter(l=>l
 assert.equal(orderLines.length,1,orderMarker+' must occur exactly once');
 assert.deepEqual(JSON.parse(orderLines[0].slice(orderPrefix.length)),orderExpected);
 console.log(orderMarker+'_CONTRACT',JSON.stringify({fields:Object.keys(orderExpected).length,exact:true}));
+
+const prescriptionMarker='M3E_PERSONAL_PROGRAM_PRESCRIPTION';
+const prescriptionExpected={review:true,exactCatalog:true,forgedRefused:true,completedRefused:true,methodTransitionRefused:true,sets:3,
+    unchangedTiming:true,unchangedOtherWeeks:true,recipe:true,optimize:true,refresh:true,undo:true,reapply:true,actual:true,
+    progressionReference:true,coldReplay:true,immutable:true};
+const prescriptionPrefix='# '+prescriptionMarker+' ';
+const prescriptionLines=readFileSync(process.argv[2],'utf8').split(/\r?\n/).filter(l=>l.startsWith(prescriptionPrefix));
+assert.equal(prescriptionLines.length,1,prescriptionMarker+' must occur exactly once');
+assert.deepEqual(JSON.parse(prescriptionLines[0].slice(prescriptionPrefix.length)),prescriptionExpected);
+console.log(prescriptionMarker+'_CONTRACT',JSON.stringify({fields:Object.keys(prescriptionExpected).length,exact:true}));

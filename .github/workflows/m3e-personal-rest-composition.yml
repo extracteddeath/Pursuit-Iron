@@ -1,0 +1,31 @@
+name: M3E isolated personal rest prescription composition
+on:
+  push:
+    branches: ['draft/m3e-numeric-history-after-b926']
+    paths: ['.github/workflows/m3e-personal-rest-composition.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  composition:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+      - name: Execute actual mounted composition in both directions
+        run: |
+          export CHROME_BIN="$(command -v google-chrome || command -v chromium)"
+          export PURSUIT_PERSONAL_REST_COMPOSITION_ONLY=1
+          export PURSUIT_UI_PARITY_SCREENSHOTS="$RUNNER_TEMP/rest-composition"
+          node rewrite-engine/legacy-browser-staging-pilot.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m3e-personal-rest-composition
+          path: ${{ runner.temp }}/rest-composition/
+          if-no-files-found: ignore
+          retention-days: 7

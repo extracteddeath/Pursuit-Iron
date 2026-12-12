@@ -5650,6 +5650,19 @@ try{
                                     const {EXERCISES:comparisonCatalog}=await import('/modules/next-engine/exercise-db.js');
                                     const comparison=reviewPlanComparison({workspace:created,planId:cycle.id,catalog:comparisonCatalog});
                                     check(comparison.status==='plan_comparison_ready','independent comparison source '+JSON.stringify({reason:comparison.reason,detail:comparison.detail}));
+                                    const chart=volume.querySelector('[data-direct-volume-chart]');
+                                    const chartRows=[...chart.querySelectorAll('[data-direct-volume-block]')];
+                                    const max=Math.max(1,...comparison.blocks.flatMap(b=>[b.plannedAverageMilliSets?.['direct.lats'],b.observedAverageMilliSets?.['direct.lats']]).filter(Number.isFinite));
+                                    check(chart.dataset.directVolumeChart==='lats'&&chartRows.length===comparison.blocks.length,'direct dose chart exact scope');
+                                    for(const [i,node] of chartRows.entries()){
+                                        const model=comparison.blocks[i],planned=node.querySelector('[data-dose-series="planned"]'),actual=node.querySelector('[data-dose-series="actual"]');
+                                        const n=model.plannedAverageMilliSets['direct.lats'];
+                                        check(node.dataset.directVolumeBlock===model.blockId&&Number(planned.dataset.doseValue)===n&&
+                                            Math.abs(parseFloat(planned.querySelector('.wpb-rewrite-dose-track>span').style.width)-n/max*100)<.001&&
+                                            !actual.hasAttribute('data-dose-value')&&!actual.querySelector('.wpb-rewrite-dose-track')&&actual.textContent.includes('Not available'),
+                                            'exact planned chart and unavailable actual, never zero');
+                                    }
+                                    console.log('M3E_DIRECT_VOLUME_CHART',JSON.stringify({actual:true,blocks:chartRows.length,muscle:'lats',sharedScale:true,exactPlanned:true,missingActual:true}));
                                     const weekly=[...volume.querySelectorAll('[data-muscle-week-volume] tbody tr')];
                                     check(weekly.length===cycle.weeks.length,'all executable weeks included in volume projection');
                                     for(const [i,row] of weekly.entries()){

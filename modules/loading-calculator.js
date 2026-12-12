@@ -10,7 +10,7 @@ export function rirLoad(oneRM, reps, rir, increment) {
     const step = Number(increment) > 0 ? Number(increment) : 1;
     return Number.isFinite(raw) && raw > 0 ? Math.round(Math.floor(raw / step + 1e-9) * step * 1000) / 1000 : 0;
 }
-export function PlateCalcSheet({ unit, onClose, initialBar = 'barbell', initialWeight = '', initialTab = 'plates', sheetDragRef, selectNumericInput, tools, context = null }) {
+export function PlateCalcSheet({ unit, onClose, initialBar = 'barbell', initialWeight = '', initialTab = 'plates', sheetDragRef, selectNumericInput, tools, context = null, contextForTab = null }) {
     const [tab, setTab] = useState(initialTab === 'orm' || initialTab === 'rir' ? 'orm' : 'plates');
     // Exercises' "RIR loads" tool opens the 1RM pane at its load-by-RIR table.
     useEffect(() => { if (initialTab !== 'rir') return; const t = setTimeout(() => document.querySelector('.wpb-calculator-rir')?.scrollIntoView({ block: 'start' }), 120); return () => clearTimeout(t); }, [initialTab]);
@@ -87,9 +87,11 @@ export function PlateCalcSheet({ unit, onClose, initialBar = 'barbell', initialW
         ]})
     ]});
     return _jsx(SessionChoiceDialog,{title:'Calculators',onClose,panelRef:sheetDragRef,className:'wpb-loading-calculator',children:_jsxs('div',{className:'wpb-calculator-body wpb-scroll',children:[
-        context,
+        !contextForTab && context,
         _jsx('div',{role:'group','aria-label':'Calculator',className:'wpb-calculator-tabs',children:[['plates','Plates'],['orm','1RM estimate']].map(([id,text])=>
             _jsx(UiChoice,{selected:tab===id,onClick:()=>setTab(id),children:text},id))}),
+        contextForTab && contextForTab(tab),
+        contextForTab && tab==='orm' && initialTab==='rir' && estimate.status!=='valid' && _jsx('p',{className:'wpb-calculator-help',children:'Enter a recent working set to see estimated loads for your rep target and reps in reserve.'}),
         tab==='plates'?plateView:ormView
     ]})});
 }

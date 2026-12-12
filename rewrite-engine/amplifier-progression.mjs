@@ -103,7 +103,12 @@ export function reviewAutomaticAmplifierHold({workspace,identity,unit,context,as
     const states=recent.map(replayFor);
     if(states.some(state=>!state||issuedFor(state)?.amplifierHold?.receiptId!==prior.receiptId||
         issuedFor(state)?.technique||clockInterruptedExposure(state,identity.slotId)))return retained;
-    const comparable=recent.every(r=>same(r.progressionContext,context)&&r.plannedWorkingSets===context.sets&&
+    // A fully performed held slot in an altered session is still actual
+    // work, but not a comparable full exposure for re-enabling an
+    // optional intensity technique. Do not leap over it to older work.
+    const comparable=recent.every(r=>!r.shortened&&!r.timeLimitedSession&&!r.temporarySession&&
+        r.temporaryLoad===undefined&&!r.interruptionReturn&&!r.mixedEquipment&&!r.manualEffort&&
+        same(r.progressionContext,context)&&r.plannedWorkingSets===context.sets&&
         r.sets.length===context.sets&&r.sets.every(s=>s.status==='performed'&&!s.pain&&!s.interrupted&&
             !s.nonComparable&&!s.techniqueBreakdown&&!s.recordIneligible&&s.rir!==null&&s.rir>=context.rir&&
             s.reps>=context.reps[0]));

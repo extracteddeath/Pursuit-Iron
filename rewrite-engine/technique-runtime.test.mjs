@@ -237,11 +237,19 @@ test('automatic amplifier reentry needs two comparable tolerated held exposures 
     const request={workspace,identity,unit:'lb',context,type:'myo_reps',asOf:100000};
     const first=reviewAutomaticAmplifierHold({...request,guard:{receiptId:origin.receiptId,exposure:{adverse:true}}});
     assert.equal(first.hold.receiptId,origin.receiptId);
-    function held(id,time,feedback){
+    function held(id,time,feedback,short=false){
         const raw=setup();raw.workoutId=id;raw.issuedAt=time;
         const ex=raw.exercises[0];delete ex.technique;
         ex.amplifierHold=structuredClone(first.hold);ex.progressionContext=context;
-        let s=issueWorkout(raw).state;
+        if(short){
+            const other={...identity,slotId:'curl',exerciseId:'cable_curl'};
+            raw.exercises.push({identity:other,unit:'lb',targets:[target(25),target(25)]});
+            raw.shortSession={status:'short_session_review',policyVersion:'short-session-v1',
+                selections:[{slotId:identity.slotId,plannedSets:3,selectedSets:3,reason:'protected'},
+                    {slotId:other.slotId,plannedSets:2,selectedSets:0,reason:'ordinary'}],omittedSets:2};
+        }
+        const issued=issueWorkout(raw);assert.equal(issued.status,'session_ready',JSON.stringify(issued));
+        let s=issued.state;
         for(let i=0;i<3;i++)s=complete(s,i,actual(90,10,1));
         const r=finish(s);
         if(feedback)workspace.exerciseFeedbackEvents.push({id:id+'-feedback',workoutId:id,slotId:identity.slotId,
@@ -265,6 +273,26 @@ test('automatic amplifier reentry needs two comparable tolerated held exposures 
     workspace.exerciseFeedbackEvents.push({id:'held-two-correction',workoutId:two.workoutId,slotId:identity.slotId,
         at:two.completedAt+2,previousEventId:'held-two-feedback',feedback:{discomfort:'none',fatigue:'high'}});
     assert.ok(reviewAutomaticAmplifierHold(request).hold);
+    const shortened=held('held-short',50000,tolerated,true);
+    assert.equal(shortened.timeLimitedSession,true);
+    assert.ok(shortened.sets.every(s=>s.status==='performed'));
+    assert.equal(shortened.shortened,undefined);
+    const snapshot=workspace.finishedWorkouts.at(-1);
+    assert.equal(snapshot.rows.filter(r=>r.omissionReason==='TIME_LIMIT').length,2);
+    assert.deepEqual(restoreWorkout(snapshot).state,snapshot);
+    assert.ok(reviewAutomaticAmplifierHold(request).hold);
+    const three=held('held-three',60000,tolerated);
+    const before=structuredClone(workspace);
+    assert.ok(reviewAutomaticAmplifierHold(request).hold,'do not skip altered exposure to older tolerated work');
+    assert.deepEqual(workspace,before);
+    const four=held('held-four',80000,tolerated);
+    const accepted=reviewAutomaticAmplifierHold(request);
+    assert.equal(accepted.hold,null);
+    assert.deepEqual(accepted.reentry.heldReceiptIds,[three.receiptId,four.receiptId]);
+    assert.deepEqual(workspace.finishedWorkouts.slice(0,-1),before.finishedWorkouts);
+    assert.deepEqual(workspace.coachingReceipts.slice(0,-1),before.coachingReceipts);
+    console.log('M3E_AMPLIFIER_SHORT_REENTRY_GUARD',JSON.stringify({actual:true,protectedSets:3,omittedSets:2,
+        completeShortNotComparable:true,noOlderBypass:true,oneFullStillHeld:true,twoFullReentry:true,exactLineage:true,coldReplay:true,immutable:true}));
 });
 
 test('new trigger policy preserves historical unversioned adverse-base extension events',()=>{

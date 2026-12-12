@@ -131,16 +131,49 @@
    The native review region, confirmation ownership and focus target do not change.
    This layout is intentionally outside the flat working-set logger. */
 #root .wpb .wpb-ui-review-body{
-  display:flex;flex-direction:column;align-items:stretch;gap:var(--pi-m3-space-8);
-  min-width:0;overflow-wrap:anywhere;scroll-margin-block:var(--pi-m3-space-8);
-  font-size:var(--pi-m3-type-body-medium-size);line-height:var(--pi-m3-type-body-medium-line);
-  color:var(--pi-m3-on-surface-container);
+  display:flex;flex-direction:column;align-items:stretch;gap:var(--pi-m3-space-12,12px);
+  min-width:0;overflow-wrap:anywhere;scroll-margin-block:var(--pi-m3-space-8,8px);
+  font-size:var(--pi-m3-type-body-medium-size,.875rem);line-height:var(--pi-m3-type-body-medium-line,1.25rem);
+  color:var(--pi-m3-on-surface-container,var(--wpb-theme-text));
+}
+/* The first whole-app consolidation slice: reviewed program changes use
+   one shared, scan-friendly comparison layout. Do not introduce nested
+   cards for every fact or change the confirmation/fingerprint owner.
+   These are existing semantic hooks, never the workout set-table rows. */
+#root .wpb .wpb-ui-review-body :is([data-program-prescription-review],[data-program-rest-review],[data-exercise-order-review],[data-pair-edit-review]){
+  display:grid;gap:var(--pi-m3-space-12,12px);min-width:0;
+}
+#root .wpb .wpb-ui-review-body :is([data-program-prescription-review],[data-program-rest-review],[data-exercise-order-review],[data-pair-edit-review])>div{
+  display:grid;gap:var(--pi-m3-space-8,8px);min-width:0;
+  padding:var(--pi-m3-space-12,12px);
+  border-radius:var(--pi-m3-shape-medium,12px);
+  background:var(--pi-m3-surface-container-high,var(--pi-color-control));
+  color:var(--pi-m3-on-surface-container-high,var(--wpb-theme-text));
+}
+#root .wpb .wpb-ui-review-body :is([data-program-prescription-review],[data-program-rest-review],[data-exercise-order-review],[data-pair-edit-review]) p{
+  margin:0;overflow-wrap:anywhere;line-height:var(--pi-m3-type-body-medium-line,1.25rem);
+}
+#root .wpb .wpb-ui-review-body :is([data-program-prescription-review],[data-program-rest-review],[data-exercise-order-review],[data-pair-edit-review])>div>p:first-child{
+  font-size:var(--pi-m3-type-title-small-size,.875rem);font-weight:var(--pi-m3-type-title-small-weight,500);
+}
+#root .wpb .wpb-ui-review-body :is([data-retained-alternating-method],[data-retained-sequential-method],[data-retained-personal-rest],[data-retained-personal-prescription],[data-continuous-week-method-review],[data-canonical-method-reset-review]){
+  padding:var(--pi-m3-space-12,12px);
+  border-radius:var(--pi-m3-shape-small,8px);
+  background:var(--pi-m3-secondary-container,var(--pi-color-control));
+  color:var(--pi-m3-on-secondary-container,var(--wpb-theme-text));
+}
+@media(forced-colors:active){
+  #root .wpb .wpb-ui-review-body :is([data-program-prescription-review],[data-program-rest-review],[data-exercise-order-review],[data-pair-edit-review])>div,
+  #root .wpb .wpb-ui-review-body :is([data-retained-alternating-method],[data-retained-sequential-method],[data-retained-personal-rest],[data-retained-personal-prescription],[data-continuous-week-method-review],[data-canonical-method-reset-review]){
+    border:1px solid CanvasText;background:Canvas;color:CanvasText;
+  }
 }
 #root .wpb .wpb-ui-review-body>p{margin:0;line-height:var(--pi-m3-type-body-medium-line)}
 #root .wpb .wpb-ui-review-body>h3{margin:0;font-size:var(--pi-m3-type-title-medium-size);line-height:var(--pi-m3-type-title-medium-line)}
 #root .wpb .wpb-ui-review-body>ul,#root .wpb .wpb-ui-review-body>ol{margin:0;padding-inline-start:var(--pi-m3-space-24)}
 #root .wpb .wpb-ui-review-body>button.wpb-ui-action{
-  box-sizing:border-box;align-self:stretch;width:100%;min-height:var(--pi-m3-touch-min);
+  box-sizing:border-box;align-self:stretch;inline-size:100%;max-inline-size:100%;
+  min-height:var(--pi-m3-touch-min,48px);height:auto;
   margin:0;white-space:normal;text-align:center;overflow-wrap:anywhere;
 }
 #root .wpb .wpb-ui-review-body>button.wpb-ui-action[data-action="primary"]{margin-block-start:var(--pi-m3-space-4)}

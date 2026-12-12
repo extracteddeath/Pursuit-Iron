@@ -648,6 +648,16 @@ export async function runBrowserWorkspacePilot(){
                 check(!m.shell.querySelector('[data-manual-amplifier]:not(:disabled)')&&same(detached,original),'expired controls leave workspace unchanged');
             });
             sample=structuredClone(baseSample);
+            let unmountedSession,unmountedReview;
+            await mounted(async m=>{
+                await m.open('drop_set');
+                await m.find(()=>m.btn('Start reviewed amplifier'),'review before unmount');
+                unmountedSession=m.screen;
+                unmountedReview=await dc.reviewManualAmplifier({expectedWorkspaceRevision:detached.revision,expectedRevision:detached.activeWorkout.revision,choice:{slotId:slot,type:'drop_set'}});
+                check(unmountedReview.status==='manual_amplifier_review','exact original review before unmount');
+            });
+            const unmountedRefusal=await unmountedSession.acceptManualAmplifier({review:unmountedReview,accepted:true});
+            check(unmountedRefusal.reason==='EXACT_MANUAL_AMPLIFIER_APPROVAL_REQUIRED'&&same(detached,original),'unmount revokes exact normal amplifier consent');
             await mounted(async m=>{
                 await m.open('drop_set');
                 (await m.find(()=>m.btn('Start reviewed amplifier'),'adverse origin approval')).click();
@@ -764,7 +774,7 @@ export async function runBrowserWorkspacePilot(){
                 same(detached.finishedWorkouts.find(r=>r.workoutId===req.workoutId),adverse)&&
                 detached.finishedWorkouts.every(s=>same(restoreManual(JSON.parse(JSON.stringify(s))).state,s)),'manual chain immutable cold replay');
             check(detached.extensionReceipts.filter(r=>r.workoutId==='browser-manual-reentry-5').length===3&&detached.extensionReceipts.filter(r=>r.workoutId==='browser-manual-reentry-5').every(r=>r.status==='performed'),'all actual mounted reentry stages');
-            console.log('M3E_MANUAL_AMPLIFIER_CONSENT_REVOCATION',JSON.stringify({actual:true,heldDialogCancel:true,straightOnlyDialogCancel:true,reentryDialogCancel:true,staleApprovalRefused:true,freshReviewAccepted:true,immutable:true}));
+            console.log('M3E_MANUAL_AMPLIFIER_CONSENT_REVOCATION',JSON.stringify({actual:true,heldDialogCancel:true,straightOnlyDialogCancel:true,reentryDialogCancel:true,unmountRevoked:true,staleApprovalRefused:true,freshReviewAccepted:true,immutable:true}));
             console.log('M3E_MANUAL_AMPLIFIER_FEEDBACK_PATH',JSON.stringify({actual:true,exactDeadline:true,lateRefused:true,heldRowsLocked:true,
                 straightOnlyAtThreeRIR:true,completionShortcut:true,historyShortcut:true,firstMissingFocused:true,partialReport:true,
                 unsavedNotePreserved:true,unchangedSaveDisabled:true,exactHistoryStatus:true,styledReviews:true}));

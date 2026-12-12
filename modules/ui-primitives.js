@@ -32,6 +32,12 @@ export const UiCard = forwardRef(function UiCard({ as: Element = "div", classNam
     return _jsx(Element, { ...props, ref, ...(tone ? { "data-surface": tone } : {}),
         className: `wpb-ui-card ${className}`.trim() });
 });
+// Inline consent/review layout uses the same shared action and card owners.
+// Native tag, refs, data hooks, focus semantics and all supplied content are
+// preserved. No confirmation or state mutation is owned by this component.
+export const UiReviewBody = forwardRef(function UiReviewBody({ className = "", ...props }, ref) {
+    return _jsx("div", { ...props, ref, className: `wpb-ui-review-body ${className}`.trim() });
+});
 // Metric anatomy is shared across destinations; each caller retains its existing
 // class names, visible value/label order, formatting, and optional context.
 // This component introduces no CSS owner or data dependency, and never changes

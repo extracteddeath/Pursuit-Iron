@@ -3293,8 +3293,9 @@ test('scheduled optional amplifier authored and automatic prescriptions retain e
             for(const row of w.activeWorkout.rows.filter(r=>r.kind==='working'))
                 act('complete',{rowId:row.id,actual:{load:row.target.load,reps:row.target.reps,rir:1,unit:'lb'}});
         };
+        let preFinish;
         const finish=()=>{
-            const before=structuredClone(w);act('finish');
+            const before=structuredClone(w);preFinish=before;act('finish');
             const snap=w.finishedWorkouts.at(-1),derived=workoutReceipts(snap);
             assert.deepEqual(restoreWorkout(JSON.parse(JSON.stringify(snap))).state,snap);
             assert.deepEqual(w.finishedWorkouts,[...(before.finishedWorkouts??[]),snap]);
@@ -3381,6 +3382,22 @@ test('scheduled optional amplifier authored and automatic prescriptions retain e
         assert.equal(history.workouts.length,7);
         const badHistory=await readOnlyHistory(forged);
         assert.equal(badHistory.reason,'ISSUED_AMPLIFIER_DECISION_PROVENANCE_REQUIRED');
+        assert.equal(reviewScheduledPerformance(w).status,'performance_review');
+        assert.equal(reviewScheduledPerformance(forged).reason,'ISSUED_AMPLIFIER_DECISION_PROVENANCE_REQUIRED');
+        assert.equal(reviewScheduledPerformance(missing).reason,'ISSUED_AMPLIFIER_DECISION_PROVENANCE_REQUIRED');
+        // Actual completion must survive an unrelated invalid history
+        // projection. Replay an actual final workout's command sequence
+        // from the original pre-finish workspace, with a forged predecessor.
+        const badProgressBefore=structuredClone(preFinish);
+        badProgressBefore.finishedWorkouts[index]=structuredClone(replay.state);
+        const damagedBefore=structuredClone(badProgressBefore);
+        const savedActual=applyScheduledWorkoutEvent(badProgressBefore,event(badProgressBefore,'finish'));
+        assert.equal(savedActual.status,'training_ready',JSON.stringify(savedActual).slice(0,2000));
+        assert.deepEqual(savedActual.workspace.finishedWorkouts.at(-1),completed.snap);
+        assert.deepEqual(savedActual.workspace.finishedWorkouts.slice(0,-1),damagedBefore.finishedWorkouts);
+        assert.deepEqual(savedActual.workspace.coachingReceipts,[...damagedBefore.coachingReceipts,completed.receipt]);
+        assert.deepEqual(badProgressBefore,damagedBefore);
+        assert.equal(reviewScheduledPerformance(savedActual.workspace).reason,'ISSUED_AMPLIFIER_DECISION_PROVENANCE_REQUIRED');
         if(source==='authored'){
             const {createEncryptedWorkspaceBackup,verifyEncryptedWorkspaceBackup,reviewWorkspaceRestore,restoreWorkspaceBackup}=await import('./workspace-backup.mjs');
             const password='issued amplifier provenance acceptance';
@@ -3413,6 +3430,8 @@ test('scheduled optional amplifier authored and automatic prescriptions retain e
         }
         assert.deepEqual(w,saved);
     }
+    console.log('M3E_AMPLIFIER_PROGRESS_AUTHORITY',JSON.stringify({actual:true,workouts:21,validProgress:true,forgedProgressRefused:true,
+        missingHeldRefused:true,completionPreserved:true,exactActuals:true,immutablePredecessors:true}));
     console.log('M3E_ISSUED_AMPLIFIER_PROVENANCE',JSON.stringify({actual:true,workouts:21,allSources:true,validHistory:true,missingHeldRefused:true,
         structuralForgeryRefused:true,repairRefused:true,targetReceiptRepairAllowed:true,laterFeedbackAsOf:true,immutable:true}));
     console.log('M3E_SCHEDULED_AUTHORED_AMPLIFIER_REENTRY',JSON.stringify({actual:true,sources:['automatic','authored','manual'],workouts:21,exactAdverseOrigin:true,exactReview:true,

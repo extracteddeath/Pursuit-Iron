@@ -1317,6 +1317,7 @@ try{
                         assert.equal(await page.evaluate(()=>document.querySelectorAll('[data-rir-load]').length),24);
                         const calculatorRirContext=await page.$eval('[data-calculator-task-context="orm"]',el=>({gymHidden:!el.querySelector('[aria-label="Calculator gym"]'),unit:el.querySelector('[aria-label="Calculator unit"]').value,taskFirst:!!(el.parentElement.querySelector('.wpb-calculator-tabs').compareDocumentPosition(el)&Node.DOCUMENT_POSITION_FOLLOWING),rirFirst:!!(el.parentElement.querySelector('.wpb-calculator-rir').compareDocumentPosition(el.parentElement.querySelector('.wpb-calculator-percentages'))&Node.DOCUMENT_POSITION_FOLLOWING)}));
                         assert.deepEqual(calculatorRirContext,{gymHidden:true,unit:calculatorPlateContext.unit,taskFirst:true,rirFirst:true});
+                        await page.waitForFunction(()=>{const el=document.querySelector('.wpb-loading-calculator');return !!el&&Number(getComputedStyle(el).opacity)>=.99&&[el,el.parentElement].every(node=>node.getAnimations().every(a=>a.playState!=='running'||a.effect?.getTiming().iterations===Infinity));});
                         const calculatorViewport=page.viewport(),calculatorGeometry=[];
                         try{
                             for(const width of [320,393,840,1280]){
@@ -2759,9 +2760,10 @@ try{
                             return {minHeight:Math.min(...buttons.map(r=>r.height)),minWidth:Math.min(...buttons.map(r=>r.width)),labelsFit,
                                 selectionFirst:!!(select.compareDocumentPosition(add)&Node.DOCUMENT_POSITION_FOLLOWING),summaryExact:summary?.dataset.gymSelectionSummary===select.value,
                                 controlsContained:[select,add,summary].every(inside),addHeight:add.querySelector('button').getBoundingClientRect().height,
+                                metricLabelSpace:!!summary&&summary.querySelectorAll('dt').length===3&&[...summary.querySelectorAll('dt')].every(dt=>{const dd=dt.nextElementSibling;return !!dd&&dt.getBoundingClientRect().width>dd.getBoundingClientRect().width&&dd.scrollWidth<=dd.clientWidth+1&&dt.scrollWidth<=dt.clientWidth+1;}),
                                 overflow:main.scrollWidth>main.clientWidth+1||buttons.some(r=>r.right>innerWidth+1||r.left<0)};
                         });
-                        assert.ok(m.minHeight>=48&&m.minWidth>=48&&!m.overflow&&m.labelsFit&&m.selectionFirst&&m.summaryExact&&m.controlsContained&&m.addHeight>=47.9,JSON.stringify(m));
+                        assert.ok(m.minHeight>=48&&m.minWidth>=48&&!m.overflow&&m.labelsFit&&m.selectionFirst&&m.summaryExact&&m.controlsContained&&m.metricLabelSpace&&m.addHeight>=47.9,JSON.stringify(m));
                         geometry.push({width,...m});await capture(page,route+'-gym-sections-'+width);
                     }
                     await page.setViewport(original);

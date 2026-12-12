@@ -17,3 +17,13 @@ const readinessLines=readFileSync(process.argv[2],'utf8').split(/\r?\n/).filter(
 assert.equal(readinessLines.length,1,readinessMarker+' must occur exactly once');
 assert.deepEqual(JSON.parse(readinessLines[0].slice(readinessPrefix.length)),readinessExpected);
 console.log(readinessMarker+'_CONTRACT',JSON.stringify({fields:Object.keys(readinessExpected).length,exact:true}));
+
+const currentMarker='M3E_CUSTOM_CURRENT_READINESS';
+const currentExpected={actualHistory:true,exactCatalog:true,forgedRefused:true,missingRefused:true,
+    recentMilliSets:2000,plannedMilliSets:6000,combinedMilliSets:8000,consentRequired:true,tamperRefused:true,
+    temporaryRefused:true,fullDose:6,heldLoad:25,coldReplay:true,immutable:true};
+const currentPrefix='# '+currentMarker+' ';
+const currentLines=readFileSync(process.argv[2],'utf8').split(/\r?\n/).filter(l=>l.startsWith(currentPrefix));
+assert.equal(currentLines.length,1,currentMarker+' must occur exactly once');
+assert.deepEqual(JSON.parse(currentLines[0].slice(currentPrefix.length)),currentExpected);
+console.log(currentMarker+'_CONTRACT',JSON.stringify({fields:Object.keys(currentExpected).length,exact:true}));

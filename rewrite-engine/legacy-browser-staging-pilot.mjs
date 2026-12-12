@@ -37,13 +37,20 @@ async function auditMountedReviewGeometry(page,name,theme){
                     return {height:b.height,width:b.width,contained:b.left>=rect.left-1&&b.right<=rect.right+1,
                         reachable:b.top>=(chrome?.bottom??bounds.top)-1&&b.bottom<=bounds.bottom+1};
                 });
-                body.scrollIntoView({block:'start',behavior:'instant'});
+                const surface=body.closest('section.wpb-rewrite-card'),heading=surface?.querySelector(':scope > h2');
+                if(!surface||!heading)throw Error('Review section heading unavailable');
+                surface.scrollIntoView({block:'start',behavior:'instant'});
+                await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+                const h=heading.getBoundingClientRect(),chrome=root.querySelector('.wpb-rewrite-chrome')?.getBoundingClientRect();
                 return {width:innerWidth,bodyWidth:rect.width,overflow:body.scrollWidth>body.clientWidth+1||rect.left<bounds.left-1||rect.right>bounds.right+1,
+                    headingReachable:h.top>=(chrome?.bottom??bounds.top)-1&&h.bottom<=bounds.bottom+1,
+                    headingUnclipped:heading.scrollWidth<=heading.clientWidth+1&&heading.scrollHeight<=heading.clientHeight+1,
                     sharedLayout:style.display==='flex'&&style.flexDirection==='column',actions};
             },selector);
             assert.equal(row.width,width);
             assert.equal(row.overflow,false,name+' horizontal overflow '+JSON.stringify(row));
             assert.equal(row.sharedLayout,true,name+' shared layout');
+            assert.ok(row.headingReachable&&row.headingUnclipped,name+' complete section heading '+JSON.stringify(row));
             for(const action of row.actions){
                 assert.ok(action.height>=47.9&&action.width>=47.9,name+' 48px action '+JSON.stringify(action));
                 assert.ok(action.contained&&action.reachable,name+' reachable action '+JSON.stringify(action));

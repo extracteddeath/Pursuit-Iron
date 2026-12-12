@@ -2840,10 +2840,30 @@ try{
                     assert.ok(await page.$eval('[data-stock-editor] summary',el=>el.classList.contains('wpb-ui-disclosure-summary')&&el.getBoundingClientRect().height>=47.9));
                     await section('details');await section('loads');
                     assert.ok(await page.$('[data-gym-unsaved]'));assert.deepEqual(await snapshot(),gymBefore);
+                    await page.evaluate(()=>{window.__gymDraftPreparation=document.querySelector('[data-gym-preparation]');window.__gymDraftStock=document.querySelector('[data-stock-editor]');});
                     await click('Review gym changes');await visible('[data-gym-review]');
                     assert.deepEqual(await snapshot(),gymBefore);
+                    const reviewGeometry=[];
+                    for(const width of [320,393,840,1280]){
+                        await page.setViewport({...original,width,height:width>=840?900:852});
+                        const m=await page.$eval('[data-gym-review]',async el=>{
+                            await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+                            const prep=document.querySelector('[data-gym-preparation]'),bounds=el.getBoundingClientRect(),buttons=[...el.querySelectorAll(':scope > button')];
+                            return {focused:prep===window.__gymDraftPreparation&&prep.hidden&&getComputedStyle(prep).display==='none',sameStock:window.__gymDraftStock===prep.querySelector('[data-stock-editor]'),noCompetingAction:prep.querySelector('button')?.getClientRects().length===0,
+                                exactSummary:el.textContent.includes('Your equipment update')&&el.textContent.includes('Default gym'),actions:buttons.length,
+                                minHeight:Math.min(...buttons.map(b=>b.getBoundingClientRect().height)),
+                                contained:buttons.every(b=>{const r=b.getBoundingClientRect();return r.left>=bounds.left-1&&r.right<=bounds.right+1;}),
+                                overflow:el.scrollWidth>el.clientWidth+1};
+                        });
+                        assert.ok(m.focused&&m.sameStock&&m.noCompetingAction&&m.exactSummary&&m.actions===2&&m.minHeight>=47.9&&m.contained&&!m.overflow,JSON.stringify(m));
+                        reviewGeometry.push({width,...m});await capture(page,route+'-gym-focused-review-'+width);
+                    }
+                    await page.setViewport(original);
                     await click('Cancel gym review');await page.waitForSelector('[data-gym-review]',{hidden:true});
+                    await page.waitForFunction(()=>!document.querySelector('[data-gym-preparation]')?.hidden);
+                    assert.ok(await page.evaluate(()=>{const same=window.__gymDraftPreparation===document.querySelector('[data-gym-preparation]')&&window.__gymDraftStock===document.querySelector('[data-stock-editor]');delete window.__gymDraftPreparation;delete window.__gymDraftStock;return same;}));
                     assert.deepEqual(await snapshot(),gymBefore);assert.ok(await page.$('[data-gym-unsaved]'));
+                    console.log('M3E_GYM_FOCUSED_REVIEW',JSON.stringify({actual:true,geometry:reviewGeometry,sameDraft:true,cancel:true,immutable:true}));
                     await click('Review gym changes');await visible('[data-gym-review]');
                     await click('Apply reviewed gym changes');await page.waitForSelector('[data-gym-review]',{hidden:true});
                     await page.waitForFunction(()=>document.querySelector('main')?.getAttribute('aria-busy')==='false');

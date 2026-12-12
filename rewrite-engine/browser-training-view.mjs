@@ -6262,7 +6262,11 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         if(!anchor||!root)return;
         anchor.focus({preventScroll:true});
         const chrome=root.querySelector('.wpb-rewrite-chrome');
-        const offset=anchor.getBoundingClientRect().top-root.getBoundingClientRect().top;
+        // Keep the entire review heading above its focused region. On a
+        // narrow handset aligning only the body hides the first title line
+        // underneath the sticky app bar. Focus stays on the review region.
+        const surface=anchor.closest('section.wpb-rewrite-card')??anchor;
+        const offset=surface.getBoundingClientRect().top-root.getBoundingClientRect().top;
         root.scrollTop=Math.max(0,root.scrollTop+offset-(chrome?.getBoundingClientRect().height??0)-12);
     },[visibleReviewId,busy]);
     const lastPlanWeek=v?.plan.weeks.at(-1);

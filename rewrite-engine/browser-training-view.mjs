@@ -5472,6 +5472,9 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         if(form&&submit&&!submit.disabled)form.requestSubmit(submit);
     };
     function run(command,after,resultIsScreen=false,settleTogether=false){
+        const reasonText=reason=>['ISSUED_AMPLIFIER_DECISION_PROVENANCE_REQUIRED','MANUAL_AMPLIFIER_DECISION_PROVENANCE_REQUIRED'].includes(reason)?
+            (page==='Workout'&&active?'The previous extension decision could not be verified. Stop the optional extension to save your completed working sets.':
+                'Some previous extension decisions need a history review before records can be verified. Your logged workouts have not been changed.'):label(reason);
         if(updateFlight.current)return Promise.resolve();
         if(pending.current)return pending.current.promise;
         const token=generation.current,job={promise:null};
@@ -5481,14 +5484,14 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 const result=await command();
                 if(token!==generation.current)return;
                 if(result?.reason&&!['training_ready','workout_start_review','screen_equipment_review','training_screen_ready','training_screen_selection_required'].includes(result.status))
-                    setMessage(label(result.reason));
+                    setMessage(reasonText(result.reason));
                 if(after&&!settleTogether)after(result);
                 const next=resultIsScreen?result:await session.read();
                 if(token===generation.current){
                     if(after&&settleTogether)after(result);
                     setScreen(next);
                     if((next.status==='training_screen_ready'||next.freestyleView)&&next.selectionLocked&&!screen?.selectionLocked)setPage('Workout');
-                    if(next.reason)setMessage(label(next.reason));
+                    if(next.reason)setMessage(reasonText(next.reason));
                 }
             }catch(error){if(token===generation.current)setMessage(label(error?.message??'Training command failed'));}
             finally{

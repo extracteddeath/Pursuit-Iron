@@ -6443,7 +6443,10 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                     disabled:!canFinishWorkout,'aria-label':'Finish workout',title:'Finish workout'},
                     h(CheckCircle2,{size:22,'aria-hidden':true}),h('span',{className:'wpb-m3-visually-hidden'},'Finish workout'))):
             h(UiRootHeader,{title:creatingPlan?'New plan':settingsPanel?SETTINGS_TITLES[settingsPanel]:PAGE_TITLE[page]??page,
-                actions:searchAvailable?h(UiAction,{variant:'icon','data-icon-only':true,className:'wpb-root-search','aria-label':'Search',title:'Search',onClick:openGlobalSearch},h(Search,{size:20,'aria-hidden':true})):null,
+                actions:page==='Profile'||searchAvailable?[
+                    page==='Profile'&&h(UiAction,{key:'settings',variant:'icon','data-icon-only':true,'data-profile-settings-shortcut':true,'aria-label':'Settings',title:'Settings',disabled:busy,onClick:()=>changePage('Settings')},h(Settings2,{size:22,'aria-hidden':true})),
+                    searchAvailable&&h(UiAction,{key:'search',variant:'icon','data-icon-only':true,className:'wpb-root-search','aria-label':'Search',title:'Search',onClick:openGlobalSearch},h(Search,{size:20,'aria-hidden':true}))
+                ].filter(Boolean):null,
                 onBack:creatingPlan?()=>{if(!busy)showBuilder(false);}:parentPage&&!PROGRESS_PAGES[page]?()=>{
                     if(busy)return;
                     if(parentPage==='Settings')settingsReturnFocus.current=settingsPanel??{Gyms:'gyms',Recovery:'injuries',Data:'data'}[page]??null;

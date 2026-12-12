@@ -53,6 +53,23 @@ export function reviewShortSession({session,protectedSlotIds=[],catalog,focus=[]
         if(estimate()>cap)r.sets=0;
         else r.focusMuscles.forEach(m=>covered.add(m));
     }
+    // With multiple explicitly focused muscles, retain a balanced share
+    // of their original direct dose before filling the earlier visit to
+    // its maximum. Compare ratios against the saved session, including
+    // fixed work; do not create new visits or change any prescribed sets.
+    const plannedFocus=new Map([...new Set(focus)].map(m=>[m,rows.reduce((n,r)=>n+(r.focusMuscles.includes(m)?r.e.sets:0),0)]));
+    const represented=[...plannedFocus].filter(([,n])=>n>0).map(([m])=>m);
+    if(represented.length>1){
+        const fraction=m=>rows.reduce((n,r)=>n+(r.focusMuscles.includes(m)?r.sets:0),0)/plannedFocus.get(m);
+        const score=r=>Math.min(...r.focusMuscles.map(fraction));
+        for(;;){
+            const eligible=ranked.filter(r=>r.focused&&r.sets>0&&r.sets<r.e.sets&&
+                estimate()+cost(r.e,r.sets+1)-cost(r.e,r.sets)<=cap);
+            if(!eligible.length)break;
+            eligible.sort((a,b)=>score(a)-score(b)||a.index-b.index);
+            eligible[0].sets++;
+        }
+    }
     for(const r of ranked)while(r.sets>0&&r.sets<r.e.sets){
         r.sets++;if(estimate()>cap){r.sets--;break;}
     }

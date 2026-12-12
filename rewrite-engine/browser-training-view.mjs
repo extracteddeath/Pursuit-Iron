@@ -7123,6 +7123,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             preview.issuance.shortSession&&h('div',{'data-short-session-review':true},
                 h('h3',null,preview.issuance.shortSession.maximumMinutes+' minute session'),
                 h('p',null,'Estimated duration: '+Math.ceil(preview.issuance.shortSession.estimatedSeconds/60)+' minutes; '+preview.issuance.shortSession.omittedSets+' working sets omitted.'),
+                preview.issuance.shortSession.pairSavedSeconds>0&&h('p',null,'Includes reviewed superset timing; both paired exercises retain every working set.'),
                 h('ul',null,preview.issuance.shortSession.selections.map(s=>h('li',{key:s.slotId},
                     (preview.issuance.exercises.find(e=>e.identity.slotId===s.slotId)?.customCatalog?.entry.name??
                     label(preview.issuance.exercises.find(e=>e.identity.slotId===s.slotId)?.identity.exerciseId??s.slotId))+

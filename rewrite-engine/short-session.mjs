@@ -1,4 +1,5 @@
 import {catalogDirectCredit} from './catalog-contract.mjs';
+import {compilePairSchedule,validateCatalogPairs} from './pair-policy.mjs';
 
 // Short session review: retain the original planned prescription and
 // resolve omitted positions explicitly as time-limited, not performed.
@@ -31,10 +32,41 @@ export function reviewShortSession({session,protectedSlotIds=[],catalog,focus=[]
             floor:Math.min(2,e.sets),priority:focused?2:p.role==='hypertrophy_compound'?1:0});
     }
     if([...groupIds].some(id=>!ids.has(id)))return fail('INVALID_SHORT_SESSION_GROUP');
-    const estimate=()=>overheadSeconds+rows.reduce((n,r)=>n+cost(r.e,r.sets),0);
-    const originalSeconds=overheadSeconds+rows.reduce((n,r)=>n+cost(r.e,r.e.sets),0);
+    // Every pair is already protected in full. Credit only the exact
+    // independently reconstructed alternating schedule; retain both setup
+    // costs and all prescribed recovery. Ordered sequences have no credit.
+    const used=new Set(),seenGroups=new Set();let pairSavedSeconds=0;
+    for(const group of groups){
+        if(!key(group.id)||seenGroups.has(group.id)||!['ordered_sequence','superset'].includes(group.kind)||
+            group.dayId!==undefined&&group.dayId!==session.dayId||
+            !Array.isArray(group.optionIds)||group.optionIds.length!==2||
+            group.optionIds[0]===group.optionIds[1]||group.optionIds.some(id=>used.has(id)))
+            return fail('INVALID_SHORT_SESSION_GROUP');
+        const members=group.optionIds.map(id=>rows.find(r=>r.e.slotId===id)?.e);
+        if(members.some(e=>!e))return fail('INVALID_SHORT_SESSION_GROUP');
+        const [a,b]=members,first=session.exercises.indexOf(a);
+        if(session.exercises[first+1]!==b)return fail('INVALID_SHORT_SESSION_GROUP');
+        seenGroups.add(group.id);group.optionIds.forEach(id=>used.add(id));
+        if(group.kind==='ordered_sequence'){
+            if(group.schedule!==null)return fail('INVALID_SHORT_SESSION_GROUP');
+            continue;
+        }
+        const visits=members.map(e=>({id:e.slotId,exerciseId:e.exerciseId,role:e.prescription.role,
+            ...(e.prescription.advancedTechnique?{techniqueType:e.prescription.advancedTechnique.type??'unknown'}:{})}));
+        const spec={id:group.id,kind:group.kind,optionIds:group.optionIds,transitionSeconds:group.schedule?.transitionSeconds};
+        const expected=compilePairSchedule({activeSeconds:a.activeSeconds,restSeconds:a.prescription.restSeconds},
+            {activeSeconds:b.activeSeconds,restSeconds:b.prescription.restSeconds},a.sets,spec.transitionSeconds);
+        if(a.sets!==b.sets||members.some(e=>e.prescription.strengthScheme||e.prescription.straightCurve||
+            e.prescription.percentageProtocol||e.prescription.legacyPercentageReference||e.prescription.legacyAdvancedProgression)||
+            validateCatalogPairs({allowSupersets:true,pairs:[spec]},visits,defs).status!=='pairs_ready'||
+            !expected||expected.savedSeconds<=0||Object.keys(expected).length!==Object.keys(group.schedule??{}).length||
+            Object.keys(expected).some(k=>expected[k]!==group.schedule[k]))
+            return fail('SHORT_SESSION_PAIR_SCHEDULE_REVIEW_REQUIRED',group.id);
+        pairSavedSeconds+=expected.savedSeconds;
+    }
+    const estimate=()=>overheadSeconds+rows.reduce((n,r)=>n+cost(r.e,r.sets),0)-pairSavedSeconds;
+    const originalSeconds=overheadSeconds+rows.reduce((n,r)=>n+cost(r.e,r.e.sets),0)-pairSavedSeconds;
     const cap=maximumMinutes*60;
-    // Conservative serial estimate: do not assume unverified pair savings.
     if(estimate()>cap)return fail('PROTECTED_WORK_EXCEEDS_TIME_BUDGET',{requiredSeconds:estimate(),maximumSeconds:cap});
     const ranked=rows.filter(r=>!r.fixed).sort((a,b)=>b.priority-a.priority||a.index-b.index);
     // Preserve a productive visit before adding extra sets. Focused direct
@@ -67,7 +99,7 @@ export function reviewShortSession({session,protectedSlotIds=[],catalog,focus=[]
         const bits=new Map(uncoveredFocus.map((m,i)=>[m,1<<i]));
         const maskFor=r=>r.focusMuscles.reduce((mask,m)=>mask|(bits.get(m)??0),0);
         const count=mask=>{let n=0;while(mask){mask&=mask-1;n++;}return n;};
-        const budget=cap-overheadSeconds-rows.filter(r=>r.fixed).reduce((n,r)=>n+cost(r.e,r.sets),0);
+        const budget=cap-overheadSeconds+pairSavedSeconds-rows.filter(r=>r.fixed).reduce((n,r)=>n+cost(r.e,r.sets),0);
         const states=new Map([[0,{seconds:0,visits:[]}]]);
         for(const r of candidates){
             const mask=maskFor(r),seconds=cost(r.e,r.floor);
@@ -111,6 +143,6 @@ export function reviewShortSession({session,protectedSlotIds=[],catalog,focus=[]
     const selections=rows.map(r=>({slotId:r.e.slotId,plannedSets:r.e.sets,selectedSets:r.sets,
         reason:r.fixed?'protected':r.focused?'focused':'ordinary'}));
     return {status:'short_session_review',policyVersion:'short-session-v1',maximumMinutes,overheadSeconds,
-        originalSeconds,estimatedSeconds:estimate(),selections,
+        originalSeconds,estimatedSeconds:estimate(),...(pairSavedSeconds?{pairSavedSeconds}:{}),selections,
         omittedSets:selections.reduce((n,r)=>n+r.plannedSets-r.selectedSets,0),mayAutoApply:false};
 }

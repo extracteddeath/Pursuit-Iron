@@ -4888,3 +4888,55 @@ test('scheduled reduced ordinary dose holds exact receipt loads before clean ear
             exactFirstReference:true,exactSecondReference:true,unsafeRefused:true,coldReplay:true,immutable:true}));
     }
 });
+
+
+test('short sessions use verified alternating timing without reducing paired dose',()=>{
+    const w=setup(),p=w.plans[0],a=exercise('upper:curl','db_curl'),b=exercise('upper:triceps','overhead_cable_triceps'),
+        c=exercise('upper:delts','db_lateral_raise');
+    p.preferences={allowSupersets:true,includeWarmups:false,focus:['side_delts']};
+    for(const e of [a,b,c])e.sets=4;
+    const schedule=compilePairSchedule({activeSeconds:35,restSeconds:90},{activeSeconds:35,restSeconds:90},4,10);
+    assert.equal(schedule.savedSeconds,365);
+    for(const wk of p.weeks){
+        wk.sessions[0].exercises=structuredClone([a,b,c]);
+        wk.sessions[0].executionGroups=[{id:'short-pair',kind:'superset',dayId:'upper',optionIds:[a.slotId,b.slotId],schedule:structuredClone(schedule)}];
+    }
+    const session=p.weeks[0].sessions[0],before=structuredClone(w);
+    const preview=reviewShortSession({session,catalog:EXERCISES,focus:p.preferences.focus,maximumMinutes:20});
+    assert.equal(preview.status,'short_session_review',JSON.stringify(preview));
+    assert.equal(preview.pairSavedSeconds,365);assert.equal(preview.originalSeconds,1420);assert.equal(preview.estimatedSeconds,1170);
+    assert.deepEqual(preview.selections.map(x=>x.selectedSets),[4,4,2]);assert.equal(preview.omittedSets,2);
+    const seq=structuredClone(session);seq.executionGroups[0].kind='ordered_sequence';seq.executionGroups[0].schedule=null;
+    assert.equal(reviewShortSession({session:seq,catalog:EXERCISES,maximumMinutes:20}).reason,'PROTECTED_WORK_EXCEEDS_TIME_BUDGET');
+    const forged=structuredClone(session);forged.executionGroups[0].schedule.savedSeconds++;
+    assert.equal(reviewShortSession({session:forged,catalog:EXERCISES,maximumMinutes:20}).reason,'SHORT_SESSION_PAIR_SCHEDULE_REVIEW_REQUIRED');
+    const req=startReq(w);req.shortSession={catalog:EXERCISES,maximumMinutes:20,accepted:true,review:preview};
+    const tampered=structuredClone(req);tampered.shortSession.review.pairSavedSeconds++;
+    assert.equal(startScheduledWorkout(w,tampered).reason,'EXACT_SHORT_SESSION_REVIEW_REQUIRED');
+    const started=startScheduledWorkout(w,req);assert.equal(started.status,'training_ready',JSON.stringify(started));
+    let state=started.workspace;
+    const active=state.activeWorkout,group=active.executionGroups[0];
+    assert.equal(group.rowIds.length,8);
+    assert.deepEqual(group.rowIds.map(id=>active.rows.find(r=>r.id===id).identity.slotId),Array.from({length:4},()=>[a.slotId,b.slotId]).flat());
+    const omissions=active.rows.filter(r=>r.omissionReason==='TIME_LIMIT');
+    assert.equal(omissions.length,2);assert.ok(omissions.every(r=>r.identity.slotId===c.slotId&&!r.actual));
+    assert.deepEqual(restoreWorkout(active).state,active);
+    for(const rowId of [...group.rowIds,...active.rows.filter(r=>r.identity.slotId===c.slotId&&r.status==='pending').map(r=>r.id)]){
+        const row=state.activeWorkout.rows.find(r=>r.id===rowId);
+        const next=applyScheduledWorkoutEvent(state,event(state,'complete',{rowId,actual:{load:row.issuedTarget.load,reps:12,rir:2,unit:'lb'}}));
+        assert.equal(next.status,'training_ready',JSON.stringify(next));state=next.workspace;
+    }
+    const done=applyScheduledWorkoutEvent(state,event(state,'finish'));assert.equal(done.status,'training_ready',JSON.stringify(done));
+    const finished=done.workspace;
+    assert.equal(finished.coachingReceipts.length,3);
+    for(const slotId of [a.slotId,b.slotId]){
+        const receipt=finished.coachingReceipts.find(r=>r.identity.slotId===slotId);
+        assert.equal(receipt.sets.length,4);assert.ok(receipt.sets.every(r=>r.status==='performed'));assert.equal(receipt.shortened,undefined);
+    }
+    const third=finished.coachingReceipts.find(r=>r.identity.slotId===c.slotId);
+    assert.equal(third.shortened,true);assert.equal(third.sets.filter(r=>r.status==='skipped').length,2);
+    assert.deepEqual(restoreWorkout(finished.finishedWorkouts[0]).state,finished.finishedWorkouts[0]);
+    assert.deepEqual(finished.plans[0].weeks.map(w=>w.sessions),p.weeks.map(w=>w.sessions));assert.deepEqual(w,before);
+    console.log('M3E_SHORT_VERIFIED_SUPERSET_TIMING',JSON.stringify({actual:true,pairSavedSeconds:365,originalSeconds:1420,estimatedSeconds:1170,
+        retainedSets:10,omittedSets:2,pairedSets:8,receipts:3,exactAlternation:true,forgedRefused:true,sequenceSerial:true,coldReplay:true,immutable:true}));
+});

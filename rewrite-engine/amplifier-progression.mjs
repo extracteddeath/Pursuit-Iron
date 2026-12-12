@@ -329,3 +329,26 @@ export function verifyManualAmplifierDecisionProvenance(workspace,state){
     }
     return true;
 }
+
+// Issuance replay proves the shape and execution of a scheduled marker,
+// not its authority to suspend or retry a protocol. Recompute against
+// the original, completed predecessors and as-of tolerance reports.
+// Exclude the current workout so missing target receipts can be repaired.
+export function verifyIssuedAmplifierDecisionProvenance(workspace,state){
+    const marked=(state.issuance?.exercises??[]).filter(e=>e.amplifierHold||e.amplifierReentry);
+    if(!marked.length)return true;
+    const asOf=state.issuance.issuedAt;
+    if(!Number.isSafeInteger(asOf)||asOf<1)return false;
+    const prior={...workspace,
+        finishedWorkouts:(workspace.finishedWorkouts??[]).filter(w=>w.workoutId!==state.workoutId&&w.finishedAt<=asOf),
+        coachingReceipts:(workspace.coachingReceipts??[]).filter(r=>r.workoutId!==state.workoutId&&r.completedAt<=asOf)};
+    for(const ex of marked){
+        const type=ex.amplifierHold?.type??ex.technique?.protocol?.type;
+        const reviewed=reviewAutomaticAmplifierHold({workspace:prior,identity:ex.identity,unit:ex.unit,
+            context:ex.progressionContext,asOf,type});
+        if(reviewed.status!=='hold_review'||(ex.amplifierHold?
+            !same(reviewed.hold,ex.amplifierHold):
+            reviewed.hold!==null||!same(reviewed.reentry,ex.amplifierReentry)))return false;
+    }
+    return true;
+}

@@ -164,6 +164,16 @@ assert.equal(alternatingMethodLines.length,2,alternatingMethodMarker+' must occu
 assert.deepEqual(alternatingMethodLines.map(l=>JSON.parse(l.slice(alternatingMethodPrefix.length))),alternatingMethodExpected);
 console.log(alternatingMethodMarker+'_CONTRACT',JSON.stringify({directions:2,fieldsPerDirection:15,exact:true}));
 
+const pairLifecycleMarker='M3E_PERSONAL_METHOD_PAIR_EDIT_LIFECYCLE';
+const pairLifecyclePrefix='# '+pairLifecycleMarker+' ';
+const pairLifecycleLines=readFileSync(process.argv[2],'utf8').split(/\r?\n/).filter(l=>l.startsWith(pairLifecyclePrefix));
+const pairLifecycleExpected={converted:true,reversed:true,removed:true,repaired:true,retainedOrder:true,exactDose:true,
+    exactTiming:true,exactMethod:true,partnerUnchanged:true,optimize:true,refresh:true,workouts:2,sets:12,receipts:4,
+    heldLoad:25,coldReplay:true,immutable:true};
+assert.equal(pairLifecycleLines.length,1,pairLifecycleMarker+' must occur exactly once');
+assert.deepEqual(JSON.parse(pairLifecycleLines[0].slice(pairLifecyclePrefix.length)),pairLifecycleExpected);
+console.log(pairLifecycleMarker+'_CONTRACT',JSON.stringify({fields:Object.keys(pairLifecycleExpected).length,exact:true}));
+
 const continuousMethodMarker='M3E_CONTINUOUS_PERSONAL_INTERIOR_METHOD';
 const continuousMethodExpected={workouts:3,sets:9,receipts:3,from:'double',to:'dynamic',returned:'double',heldLoad:25,
     exactTimers:4,priorReferences:2,identityLock:true,exactCatalog:true,exactDose:true,renewalUnchanged:true,permissionsUnchanged:true,

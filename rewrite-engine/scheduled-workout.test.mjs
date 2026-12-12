@@ -2450,6 +2450,46 @@ test('planned custom exercise scoped catalog supports actual ordinary progressio
     console.log('M3E_CUSTOM_HISTORICAL_READINESS',JSON.stringify({actual:true,performedSets:2,omittedSets:4,
         recentMilliSets:2000,plannedMilliSets:3000,combinedMilliSets:5000,canonicalOnly:true,changedCatalogIgnored:true,
         exactOverlap:true,corruptReplayRefused:true,immutable:true}));
+    // Current personal-plan readiness must use the saved scoped catalog,
+    // never caller-injected muscle credit or fatigue. Keep the separate
+    // temporary-load fence, exact review consent, and ordinary held dose.
+    const currentReadiness=structuredClone(shortState);
+    Object.assign(currentReadiness.plans[0].preferences,{readinessMode:'review',
+        readinessBudgets:[{dimension:'systemic',hours:24,maximumPoints:60}],
+        readinessMuscleBudgets:[{id:'biceps-direct',muscle:'biceps',kind:'direct',hours:24,maximumMilliSets:7000}]});
+    const currentReadinessBefore=structuredClone(currentReadiness);
+    const readinessIssue=issue(currentReadiness,'2026-12-02','personal-readiness');
+    readinessIssue.issuedAt=Date.parse('2026-12-02T14:00:00Z');
+    readinessIssue.readiness={catalog:EXERCISES,accepted:false};
+    const currentReview=startScheduledWorkout(currentReadiness,readinessIssue);
+    assert.equal(currentReview.reason,'SESSION_READINESS_REVIEW_REQUIRED',JSON.stringify(currentReview));
+    const currentEvidence=currentReview.detail;
+    assert.equal(currentEvidence.historyComplete,true);
+    assert.deepEqual(currentEvidence.reviewedWorkoutIds,[shortFinished.workoutId]);
+    assert.deepEqual(currentEvidence.muscleWorkload.map(x=>[x.recentMilliSets,x.plannedMilliSets,x.combinedMilliSets]),[[2000,6000,8000]]);
+    assert.ok(currentEvidence.signals.some(x=>x.kind==='combined_muscle_workload'&&x.affectedSlotIds.includes(slot)));
+    const forgedReadiness={...readinessIssue,readiness:{catalog:[...EXERCISES,{...snapshot.entry,muscles:{triceps:{credit:1}}}],accepted:true,review:currentEvidence}};
+    assert.equal(startScheduledWorkout(currentReadiness,forgedReadiness).reason,'EXACT_PLANNED_CUSTOM_CATALOG_REQUIRED');
+    const missingReadiness={...readinessIssue,readiness:{accepted:true,review:currentEvidence}};
+    assert.equal(startScheduledWorkout(currentReadiness,missingReadiness).reason,'EXACT_PLANNED_CUSTOM_CATALOG_REQUIRED');
+    const alteredReview=structuredClone(currentEvidence);alteredReview.signals=[];
+    assert.equal(startScheduledWorkout(currentReadiness,{...readinessIssue,readiness:{catalog:EXERCISES,accepted:true,review:alteredReview}}).reason,'SESSION_READINESS_REVIEW_REQUIRED');
+    const exactReadiness={...readinessIssue,readiness:{catalog:[...EXERCISES,snapshot.entry],accepted:true,review:currentEvidence}};
+    const temporaryPersonal={...exactReadiness,readiness:{...exactReadiness.readiness,temporaryLoads:{slotIds:[slot]}}};
+    assert.equal(startScheduledWorkout(currentReadiness,temporaryPersonal).reason,'PLANNED_CUSTOM_ISSUANCE_REVIEW_REQUIRED');
+    const reviewedPersonal=startScheduledWorkout(currentReadiness,exactReadiness);
+    assert.equal(reviewedPersonal.status,'training_ready',JSON.stringify(reviewedPersonal));
+    assert.deepEqual(reviewedPersonal.workspace.activeWorkout.issuance.readiness,currentEvidence);
+    assert.equal(reviewedPersonal.reviews[0].reason,'HOLD_AFTER_TIME_LIMITED_EXPOSURE');
+    assert.equal(reviewedPersonal.workspace.activeWorkout.rows.length,6);
+    assert.ok(reviewedPersonal.workspace.activeWorkout.rows.every(row=>row.status==='pending'&&row.target.load===25));
+    assert.deepEqual(restoreWorkout(JSON.parse(JSON.stringify(reviewedPersonal.workspace.activeWorkout))).state,reviewedPersonal.workspace.activeWorkout);
+    assert.deepEqual(currentReadiness,currentReadinessBefore);
+    assert.deepEqual(reviewedPersonal.workspace.finishedWorkouts,shortState.finishedWorkouts);
+    assert.deepEqual(reviewedPersonal.workspace.coachingReceipts,shortState.coachingReceipts);
+    console.log('M3E_CUSTOM_CURRENT_READINESS',JSON.stringify({actualHistory:true,exactCatalog:true,forgedRefused:true,missingRefused:true,
+        recentMilliSets:2000,plannedMilliSets:6000,combinedMilliSets:8000,consentRequired:true,tamperRefused:true,
+        temporaryRefused:true,fullDose:6,heldLoad:25,coldReplay:true,immutable:true}));
     // Review a fixed personal exercise pair using the exact catalog,
     // then run both normal runtime execution orders with actual receipts.
     const pairedRequest=structuredClone(req);

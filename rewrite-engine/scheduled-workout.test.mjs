@@ -3588,6 +3588,113 @@ test('planned custom exercise scoped catalog supports actual ordinary progressio
     console.log('PLANNED_CUSTOM_CONTINUOUS_PAIR_RECOVERY_ACCEPTANCE',JSON.stringify(continuousPairRecoveryEvidence));
     console.log('PLANNED_CUSTOM_RENEWED_RECONSTRUCTION_ACCEPTANCE',JSON.stringify(renewedPersonalReconstructionEvidence));
 
+    // Independently exercise both authoring orders for a 3+2 sequential
+    // pair. Method-only ownership must not change group order, timing,
+    // the other member's progression or completed predecessor evidence.
+    const unequalRequest=structuredClone(pairedRequest);
+    unequalRequest.newPlanId='custom-method-sequential-unequal';
+    unequalRequest.construction.input.athleteDoseBounds.find(x=>x.id==='direct.triceps').min=2000;
+    unequalRequest.construction.input.athleteDoseBounds.find(x=>x.id==='direct.triceps').preferred=2000;
+    unequalRequest.construction.input.athleteDoseBounds.find(x=>x.id==='direct.triceps').max=2000;
+    const unequalPhase=unequalRequest.construction.input.phases[0];
+    const unequalTriceps=unequalPhase.visits.find(x=>x.id==='upper:triceps');
+    unequalTriceps.requiredSets=unequalTriceps.minimumVisitSets=unequalTriceps.maximumSets=2;
+    unequalPhase.minimumWorkingSets=unequalPhase.maximumWorkingSets=5;
+    const unequalCreation=await reviewPlanOperation(pairStock.workspace,unequalRequest);
+    assert.equal(unequalCreation.status,'operation_review',JSON.stringify({reason:unequalCreation.reason,detail:unequalCreation.detail}));
+    let unequal=(await applyPlanOperation(pairStock.workspace,unequalCreation,
+        {accepted:true,fingerprint:unequalCreation.approvalFingerprint})).workspace;
+    const bindings=(state,calibrate)=>[{slotId:slot,exerciseId:id,equipmentInstanceId:'A'},
+        {slotId:'upper:triceps',exerciseId:'cable_triceps',equipmentInstanceId:'T'}].map(q=>{
+        const binding=reviewGymBinding(state,q);assert.equal(binding.status,'gym_binding_ready');
+        return {...binding.binding,...(calibrate?{calibrationLoad:25}:{})};
+    });
+    const startUnequal=(state,date,workoutId,calibrate)=>startScheduledWorkout(state,{
+        expectedWorkspaceRevision:state.revision,expectedPlanRevision:state.plans[0].revision,planId:state.plans[0].id,
+        sessionId:calendarToday(state.plans[0],date).next.id,today:date,issuedAt:Date.parse(date+'T15:00Z'),
+        workoutId,equipment:bindings(state,calibrate)});
+    const finishUnequal=state=>{
+        const order=state.activeWorkout.executionGroups?.[0]?.rowIds??state.activeWorkout.rows.map(row=>row.id);
+        assert.equal(order.length,5);
+        for(const rowId of order){
+            const t=state.activeWorkout.rows.find(row=>row.id===rowId).issuedTarget;
+            const logged=applyScheduledWorkoutEvent(state,event(state,'complete',{rowId,actual:{load:t.load,reps:t.reps,rir:t.rir,unit:t.unit}}));
+            assert.equal(logged.status,'training_ready',JSON.stringify({reason:logged.reason,detail:logged.detail}));state=logged.workspace;
+        }
+        const ended=applyScheduledWorkoutEvent(state,event(state,'finish'));
+        assert.equal(ended.status,'training_ready',JSON.stringify({reason:ended.reason,detail:ended.detail}));
+        return ended.workspace;
+    };
+    const firstUnequal=startUnequal(unequal,'2026-12-01','method-sequential-source',true);
+    assert.equal(firstUnequal.status,'training_ready',JSON.stringify({reason:firstUnequal.reason,detail:firstUnequal.detail}));
+    unequal=finishUnequal(firstUnequal.workspace);
+    const unequalBaseline=structuredClone(unequal);
+    for(const pairFirst of [true,false]){
+        let state=structuredClone(unequal);
+        const original=state.plans[0],week=original.weeks[1],day=week.sessions[0],row=day.exercises.find(e=>e.slotId===slot);
+        const other=day.exercises.find(e=>e.slotId==='upper:triceps');
+        assert.equal(row.sets,3);assert.equal(other.sets,2);
+        const nextMethod=row.prescription.progressionMethod==='double'?'dynamic':'double';
+        const makeRequest=operation=>({operation,expectedWorkspaceRevision:state.revision,sourcePlanId:original.id,
+            expectedPlanRevision:state.plans[0].revision,targetPolicyVersion:original.policyVersion,catalog:[...EXERCISES,snapshot.entry]});
+        const groupId='reviewed-unequal-method-sequence';
+        const pairRequest=()=>({...makeRequest('edit_exercise_pair'),pairEdit:{action:'upsert',weekIds:[week.id],dayId:day.dayId,
+            groupId,kind:'ordered_sequence',optionIds:[slot,'upper:triceps']}});
+        const methodRequest=()=>({...makeRequest('edit_program_prescription'),prescriptionEdit:{
+            weekId:week.id,dayId:day.dayId,slotId:slot,sets:row.sets,reps:row.prescription.reps,rir:row.prescription.rir,method:nextMethod}});
+        const commit=async request=>{
+            const before=structuredClone(state),review=await reviewPlanOperation(state,request);
+            assert.equal(review.status,'operation_review',JSON.stringify({operation:request.operation,pairFirst,reason:review.reason,detail:review.detail}));
+            assert.deepEqual(state,before);
+            const applied=await applyPlanOperation(state,review,{accepted:true,fingerprint:review.approvalFingerprint});
+            assert.equal(applied.status,'operation_applied_for_persistence',JSON.stringify({operation:request.operation,pairFirst,reason:applied.reason,detail:applied.detail}));
+            state=applied.workspace;
+        };
+        if(pairFirst){await commit(pairRequest());await commit(methodRequest());}
+        else{await commit(methodRequest());await commit(pairRequest());}
+        const edited=state.plans[0].weeks[1],editedDay=edited.sessions[0],owned=editedDay.exercises.find(e=>e.slotId===slot);
+        assert.deepEqual(editedDay.exercises.map(e=>[e.slotId,e.sets]),[[slot,3],['upper:triceps',2]]);
+        assert.equal(owned.prescription.progressionMethod,nextMethod);
+        assert.equal(owned.reviewedPrescription.method,nextMethod);
+        assert.deepEqual(owned.prescription.reps,row.prescription.reps);assert.equal(owned.prescription.rir,row.prescription.rir);
+        assert.equal(owned.prescription.restSeconds,row.prescription.restSeconds);
+        assert.equal(owned.activeSeconds,row.activeSeconds);assert.equal(owned.setupSeconds,row.setupSeconds);
+        assert.deepEqual(editedDay.exercises[1],other);
+        assert.equal(editedDay.executionGroups[0].schedule,null);
+        assert.equal(edited.audit.days[0].seconds,week.audit.days[0].seconds);
+        assert.deepEqual(state.plans[0].weeks.filter(w=>w.id!==week.id),original.weeks.filter(w=>w.id!==week.id));
+        const alternate=pairRequest();alternate.pairEdit.kind='superset';alternate.pairEdit.transitionSeconds=10;
+        assert.equal((await reviewPlanOperation(state,alternate)).reason,'PERSONAL_METHOD_PAIR_SCOPE_REQUIRED');
+        const recipe=await restoreSavedConstruction(state.plans[0],EXERCISES);
+        assert.equal(recipe.status,'saved_construction_ready');
+        for(const operation of ['optimize','refresh']){
+            const recon=await reviewPlanOperation(state,{operation,expectedWorkspaceRevision:state.revision,sourcePlanId:original.id,
+                expectedPlanRevision:state.plans[0].revision,targetPolicyVersion:original.policyVersion,
+                scopeWeekIds:[week.id],construction:recipe.construction,recordConstructionRecipe:true});
+            assert.equal(recon.status,'operation_unchanged',JSON.stringify({operation,pairFirst,reason:recon.reason,detail:recon.detail}));
+        }
+        const started=startUnequal(state,'2026-12-08','method-sequential-'+(pairFirst?'pair-first':'method-first'),false);
+        assert.equal(started.status,'training_ready',JSON.stringify({pairFirst,reason:started.reason,detail:started.detail}));
+        for(const prior of unequal.coachingReceipts)
+            assert.equal(started.reviews.find(x=>x.slotId===prior.identity.slotId)?.referenceId,prior.receiptId);
+        assert.equal(started.reviews.find(x=>x.slotId===slot).reason,'CHANGED_PRESCRIPTION_CONSERVATIVE_HOLD');
+        const active=started.workspace.activeWorkout;
+        assert.deepEqual(active.executionGroups[0].rowIds.map(rowId=>active.rows.find(r=>r.id===rowId).identity.slotId),
+            [slot,slot,slot,'upper:triceps','upper:triceps']);
+        assert.ok(active.rows.filter(r=>r.identity.slotId===slot).every(r=>r.issuedTarget.load===25));
+        assert.deepEqual(active.issuance.exercises.find(e=>e.identity.slotId===slot).customCatalog,snapshot);
+        const finished=finishUnequal(started.workspace);
+        assert.equal(finished.coachingReceipts.length,4);
+        assert.deepEqual(finished.coachingReceipts.slice(0,2),unequal.coachingReceipts);
+        assert.deepEqual(finished.finishedWorkouts.slice(0,1),unequal.finishedWorkouts);
+        assert.deepEqual(restoreWorkout(JSON.parse(JSON.stringify(finished.finishedWorkouts.at(-1)))).state,finished.finishedWorkouts.at(-1));
+        assert.deepEqual(unequal,unequalBaseline);
+        console.log('M3E_PERSONAL_SEQUENTIAL_METHOD_COMPOSITION',JSON.stringify({pairFirst,workouts:2,sets:10,receipts:4,
+            exactUnequalSets:true,exactDose:true,exactTiming:true,exactOrder:true,otherMemberUnchanged:true,priorReferences:2,
+            heldLoad:25,supersetRefused:true,optimize:true,refresh:true,coldReplay:true,immutable:true}));
+    }
+
+
 });
 
 

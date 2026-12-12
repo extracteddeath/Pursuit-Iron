@@ -1305,6 +1305,8 @@ try{
                         await page.click('.wpb-library-tool[data-tool="plates"]');
                         await page.waitForSelector('[data-calculator-inventory-unavailable]',{timeout:10000});
                         assert.equal(await page.$eval('#calculator-target',el=>el.disabled),true,'deferred bar cannot fabricate plate layout');
+                        const calculatorPlateContext=await page.$eval('[data-calculator-task-context="plates"]',el=>({gym:el.querySelector('[aria-label="Calculator gym"]').value,unit:el.querySelector('[aria-label="Calculator unit"]').value,taskFirst:!!(el.parentElement.querySelector('.wpb-calculator-tabs').compareDocumentPosition(el)&Node.DOCUMENT_POSITION_FOLLOWING)}));
+                        assert.equal(calculatorPlateContext.taskFirst,true);
                         await page.click('[aria-label="Close Calculators"]');
                         await page.waitForSelector('.wpb-loading-calculator',{hidden:true});
                         await page.click('.wpb-library-tool[data-tool="rir"]');
@@ -1313,7 +1315,37 @@ try{
                         await page.waitForSelector('[data-estimated-max]');
                         assert.equal(await page.$eval('[data-estimated-max]',el=>Number(el.dataset.estimatedMax)),253);
                         assert.equal(await page.evaluate(()=>document.querySelectorAll('[data-rir-load]').length),24);
+                        const calculatorRirContext=await page.$eval('[data-calculator-task-context="orm"]',el=>({gymHidden:!el.querySelector('[aria-label="Calculator gym"]'),unit:el.querySelector('[aria-label="Calculator unit"]').value,taskFirst:!!(el.parentElement.querySelector('.wpb-calculator-tabs').compareDocumentPosition(el)&Node.DOCUMENT_POSITION_FOLLOWING),rirFirst:!!(el.parentElement.querySelector('.wpb-calculator-rir').compareDocumentPosition(el.parentElement.querySelector('.wpb-calculator-percentages'))&Node.DOCUMENT_POSITION_FOLLOWING)}));
+                        assert.deepEqual(calculatorRirContext,{gymHidden:true,unit:calculatorPlateContext.unit,taskFirst:true,rirFirst:true});
+                        const calculatorViewport=page.viewport(),calculatorGeometry=[];
+                        try{
+                            for(const width of [320,393,840,1280]){
+                                await page.setViewport({...calculatorViewport,width,height:width>=840?900:852});
+                                const record=await page.$eval('.wpb-loading-calculator',el=>{
+                                    const context=el.querySelector('[data-calculator-task-context="orm"]'),tabs=[...el.querySelectorAll('.wpb-calculator-tabs button')],unit=context.querySelector('select'),rects=[...tabs,unit].map(e=>e.getBoundingClientRect());
+                                    const frame=el.getBoundingClientRect();
+                                    return {width:document.documentElement.clientWidth,tabs:tabs.length,touch:rects.every(r=>r.height>=47.5),contained:rects.every(r=>r.left>=frame.left-1&&r.right<=frame.right+1&&r.width>0),gymHidden:!context.querySelector('[aria-label="Calculator gym"]'),rirCells:el.querySelectorAll('[data-rir-load]').length};
+                                });
+                                assert.ok(record.tabs===2&&record.touch&&record.contained&&record.gymHidden&&record.rirCells===24,JSON.stringify(record));
+                                calculatorGeometry.push({...record,requestedWidth:width});
+                                await capture(page,route+'-calculator-rir-'+width);
+                            }
+                        }finally{await page.setViewport(calculatorViewport);}
                         await capture(page,route+'-calculator-rir');
+                        const percentLoad=await page.$eval('[data-calculator-percent]',el=>el.querySelector('strong').textContent.split(' ')[0]);
+                        await page.click('[data-calculator-percent]');
+                        await page.waitForSelector('[data-calculator-task-context="plates"]');
+                        assert.equal(await page.$eval('#calculator-target',el=>el.value),percentLoad);
+                        assert.equal(await page.$eval('[aria-label="Calculator gym"]',el=>el.value),calculatorPlateContext.gym);
+                        assert.equal(await page.$eval('#calculator-target',el=>el.disabled),true,'percent transfer must not fabricate deferred stock');
+                        await capture(page,route+'-calculator-percent-plate-context');
+                        await page.click('.wpb-calculator-tabs button:nth-child(2)');
+                        await page.waitForSelector('[data-estimated-max]');
+                        assert.equal(await page.$eval('#calculator-orm-weight',el=>el.value),'200');
+                        assert.equal(await page.$eval('#calculator-orm-reps',el=>el.value),'8');
+                        assert.equal(await page.$eval('[data-estimated-max]',el=>Number(el.dataset.estimatedMax)),253);
+                        assert.deepEqual(await snapshot(),saved,'calculator task navigation and estimate remain read-only');
+                        console.log('M3E_CALCULATOR_TASK_CONTEXT',JSON.stringify({plateContext:calculatorPlateContext,rirContext:calculatorRirContext,geometry:calculatorGeometry,percentTransfer:true,deferredRefused:true,retainedEstimate:253,readOnly:true}));
                         await page.click('[aria-label="Close Calculators"]');
                         await page.waitForSelector('.wpb-loading-calculator',{hidden:true});
                         console.log('ORIGINAL_DEFERRED_CALCULATOR_ACCEPTANCE',JSON.stringify({deferredRefused:true,estimatedMax:253,rirCells:24,workspaceReadOnly:true}));

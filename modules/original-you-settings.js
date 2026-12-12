@@ -183,7 +183,7 @@ export function exportProfileCard({rows,prefs,theme,coverage=''}) {
 }
 
 // Actual original identity, score and achievement surfaces; caller owns evidence and edits.
-export function OriginalProfileIdentity({cardName='',bodyLabel,ageLabel,showShareCustomize=false,onEdit,onShare,editLabel,editDialog=true,disabled=false}){
+export function OriginalProfileIdentity({cardName='',bodyLabel,ageLabel,showShareCustomize=false,onEdit,onShare,editLabel,editDialog=true,disabled=false,nameAction=null}){
     return _jsxs("header", {
                                 className: "wpb-profile-person",
                                 children: [
@@ -193,7 +193,8 @@ export function OriginalProfileIdentity({cardName='',bodyLabel,ageLabel,showShar
                                         _jsx("h2", { className: "wpb-profile-name", children: cardName.trim() || "Your profile" }),
                                         _jsx("p", { className: "wpb-profile-card-caption", children: [bodyLabel, ageLabel].filter(Boolean).join(" \u00B7 ") }),
                                         _jsx(UiClickable, { type: "button", className: "wpb-profile-edit", "aria-haspopup": editDialog ? "dialog" : undefined, "aria-expanded": editDialog ? showShareCustomize : undefined, disabled,
-                                            onClick: onEdit, children: editLabel ?? (cardName.trim() ? "Edit about you" : "Add your name and details") })
+                                            onClick: onEdit, children: editLabel ?? (cardName.trim() ? "Edit about you" : "Add your name and details") }),
+                                        nameAction
                                     ] }),
                                     _jsx(UiIconAction, { type: "button", className: "wpb-profile-share-action", "aria-label": "Share profile",
                                         onClick: onShare, disabled: disabled || !onShare, title: onShare ? undefined : "Profile sharing is not yet connected",

@@ -1596,3 +1596,23 @@
 #root .wpb.wpb-rewrite-shell .wpb-overview-improvement-actions>button{
   padding-inline:8px;font-size:var(--pi-m3-type-label-large-size,.875rem);
 }
+
+/* Keep identity edits with the identity itself; the old disconnected name
+   action left a large empty band and appeared to edit the achievements.
+   Optional shared nameAction is only supplied by the rewrite. */
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-training [data-original-profile]>.wpb-profile-person{
+  margin-block-end:var(--pi-m3-space-12,12px);
+}
+#root .wpb.wpb-rewrite-shell [data-original-profile] .wpb-profile-person-copy{
+  gap:var(--pi-m3-space-4,4px);
+}
+#root .wpb.wpb-rewrite-shell [data-original-profile] .wpb-profile-person-copy>[data-profile-edit-name]{
+  min-height:48px;max-width:100%;min-width:0;align-self:start;justify-content:flex-start;
+  text-align:start;padding-inline:0;margin:0;white-space:normal;overflow-wrap:anywhere;
+}
+#root .wpb.wpb-rewrite-shell [data-original-profile] [data-profile-name-editor]{
+  display:grid;gap:12px;margin-block:0 16px;padding-block:12px;
+  border-block:1px solid var(--pi-m3-outline-variant,var(--pi-color-divider));
+}
+#root .wpb.wpb-rewrite-shell [data-original-profile] [data-profile-name-editor]>p{margin:0}
+#root .wpb.wpb-rewrite-shell [data-original-profile] [data-profile-name-editor]>button{min-height:48px}

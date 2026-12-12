@@ -503,7 +503,7 @@ function CustomExerciseDefinitions({definitions,review,busy,locked,onLoad,onRevi
     const disabled=busy||locked||!!review;
     const changed=!existing||name.trim()!==existing.name||notes!==existing.notes;
     return h(dedicated?'section':'details',{'data-custom-exercise-library':true,...(dedicated?{className:'wpb-rewrite-card','data-rewrite-custom-settings':true}:{})},
-        h(dedicated?'h2':'summary',null,'Custom exercise definitions'),
+        h(dedicated?UiSectionTitle:UiSummary,dedicated?null:{variant:'disclosure'},'Custom exercise definitions'),
         h('p',null,'Save a personal name, reference movement and setup notes. Eligible movements can be used in reviewed workouts and compatible automatic programs with exact registered equipment. Existing plans and workout history retain their saved snapshots.'),
         !definitions?action('Load custom definitions',onLoad,busy,'tonal'):
             h('div',null,
@@ -837,7 +837,7 @@ function WorkoutFormReference({exercise,busy}){
     }},h('summary',null,'Form reference'),
         open&&h(ExerciseFormReference,{key:exercise.id,exercise,busy}));
 }
-function RewriteExerciseLibrary({palette,onCalc,plan,personalDefinitions,performance,busy,onReadPerformance,goalLocked,goalReview,onReviewGoal,onAcceptGoal,onCancelGoal,favorites,favoriteReview,onReviewFavorite,onAcceptFavorite,onCancelFavorite,profileReviewBusy,requestedDetail,noteDashboard,onLoadNotes,onSaveNote,setups,setupReview,onReviewSetup,onAcceptSetup,onCancelSetup,registeredSetups=[]}){
+function RewriteExerciseLibrary({palette,onCalc,plan,personalDefinitions,performance,busy,onReadPerformance,goalLocked,goalReview,onReviewGoal,onAcceptGoal,onCancelGoal,favorites,favoriteReview,onReviewFavorite,onAcceptFavorite,onCancelFavorite,profileReviewBusy,requestedDetail,noteDashboard,onLoadNotes,onSaveNote,setups,setupReview,onReviewSetup,onAcceptSetup,onCancelSetup,registeredSetups=[],customDefinitionsPanel=null}){
     const [query,setQuery]=useState(''),[detail,setDetail]=useState(null),[part,setPart]=useState('all'),[equip,setEquip]=useState('all');
     const [filter,setFilter]=useState('all');
     useEffect(()=>{if(requestedDetail?.exerciseId)setDetail(requestedDetail.exerciseId);},[requestedDetail]);
@@ -891,6 +891,14 @@ function RewriteExerciseLibrary({palette,onCalc,plan,personalDefinitions,perform
             equip:e.equipment??[],custom:e.custom===true,
             ...(selectedFilter==='recent'?{lastVerifiedAt:lastVerified.get(e.id),lastVerifiedLabel:dateLabel(lastVerified.get(e.id))}:{})}))
         .sort((a,b)=>(selectedFilter==='recent'?b.lastVerifiedAt-a.lastVerifiedAt:parts.indexOf(a.part)-parts.indexOf(b.part))||a.name.localeCompare(b.name)||a.id.localeCompare(b.id));
+    // Keep the authoring panel mounted while browsing detail, so unsaved local inputs
+    // and native disclosure state are retained. Search leads the catalog; management
+    // is a secondary task, not a gate in front of search.
+    const renderLibrary=(filters,...results)=>h('section',{ref:libraryRef,className:filters?'wpb-library':undefined,'aria-label':filters?'Exercise catalog':undefined},
+        h('div',{className:filters?'wpb-library-results':undefined},
+            filters,
+            h('div',{hidden:!filters,'data-library-custom-management':true},customDefinitionsPanel),
+            ...results));
     if(detail){const e=libraryCatalog.find(x=>x.id===detail);if(e){
         const favorite=(favorites??[]).find(x=>x.exerciseId===detail),isFavorite=favorite?.favorite===true;
         const pendingFavorite=favoriteReview?.proposal.request.event.value.exerciseId===detail?favoriteReview:null;
@@ -903,7 +911,7 @@ function RewriteExerciseLibrary({palette,onCalc,plan,personalDefinitions,perform
         }).filter(w=>w.sessions.length);
         const plannedSets=plannedWeeks.reduce((sum,w)=>sum+w.sets,0);
         const plannedSessions=plannedWeeks.reduce((sum,w)=>sum+w.sessions.length,0);
-        return h('div',{'data-library-exercise-detail':detail},
+        return renderLibrary(null,h('div',{'data-library-exercise-detail':detail},
             h(UiCard,{className:'wpb-rewrite-card'},
                 action('Back to exercises',()=>{if(pendingFavorite)onCancelFavorite();returnExerciseRef.current=detail;setDetail(null);},busy,'text'),h('h2',null,e.name),
                 favorites&&h('div',{'data-exercise-favorite':detail,'data-favorited':String(isFavorite)},
@@ -963,11 +971,10 @@ function RewriteExerciseLibrary({palette,onCalc,plan,personalDefinitions,perform
                         h('div',{key},h('dt',null,recordMetric(key,selected.unit)),h('dd',null,recordValue(key,r.value,selected.unit))))),
                     h(StrengthEvidenceChart,{points:performance.strengthEvidence,unit:selected.unit}),
                     onReviewGoal&&h(ScopedExerciseGoal,{key:selected.id,scope:selected,goal:performance.exerciseGoal,record:performance.records.heaviestLoad,busy,locked:goalLocked||!!(profileReviewBusy&&!goalReview),
-                        review:goalReview?.proposal.request.event.value.scope===selected.id?goalReview:null,onReview:onReviewGoal,onAccept:onAcceptGoal,onCancel:onCancelGoal})))));
+                        review:goalReview?.proposal.request.event.value.scope===selected.id?goalReview:null,onReview:onReviewGoal,onAccept:onAcceptGoal,onCancel:onCancelGoal}))))));
     }}
     const reset=()=>{setQuery('');setPart('all');setEquip('all');setFilter('all');};
-    return h('section',{ref:libraryRef,className:'wpb-library','aria-label':'Exercise catalog'},
-        h('div',{className:'wpb-library-results'},
+    return renderLibrary(
             h(OriginalLibraryFilters,{query,setQuery,part,setPart,equip,setEquip,searchRef,catalogCount:libraryCatalog.filter(e=>!e.archived).length,parts,partLabels,equipment}),
             h('div',{'data-library-saved-filters':true},
                 h('label',null,'Exercise list',h(UiField,{as:'select',value:selectedFilter,disabled:busy,onChange:e=>setFilter(e.target.value)},
@@ -993,7 +1000,7 @@ function RewriteExerciseLibrary({palette,onCalc,plan,personalDefinitions,perform
                 (!!query||part!=='all'||equip!=='all'||selectedFilter!=='all')&&
                     action('Clear all filters',reset,busy,'text',{'data-library-clear-filters':true})),
             list.length?h(OriginalLibraryRows,{list,grouped:selectedFilter!=='recent',partLabels,equipment,palette,banned:exclusions,onOpen:setDetail,detailId:detail}):
-                h(OriginalLibraryEmpty,{palette,onClear:reset})));
+                h(OriginalLibraryEmpty,{palette,onClear:reset}));
 }
 // The original calculator presentation consumes an explicit read-only saved gym
 // projection. No default physical bar weight, unit conversion or assumed plates.
@@ -6488,12 +6495,16 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 all:{disabled:busy,'data-rewrite-destination':'Settings'}
             }
         }),
-        (page==='Exercises'||settingsPanel==='exercises')&&screen&&h(CustomExerciseDefinitions,{
-            dedicated:settingsPanel==='exercises',
+        settingsPanel==='exercises'&&screen&&h(CustomExerciseDefinitions,{
+            dedicated:true,
             definitions:profile?.workspaceRevision===screen.workspaceRevision?profile.profile.customExercises:null,
             review:profileChange?.proposal.request.expectedWorkspaceRevision===screen.workspaceRevision&&profileChange.proposal.request.event.type==='custom_exercise'?profileChange:null,
             busy,locked:!!screen.selectionLocked||!!(profileChange&&profileChange.proposal.request.event.type!=='custom_exercise'),onLoad:()=>loadProfile('lb',false),onReview:(value,previous)=>reviewProfileChange('custom_exercise',value,previous),onAccept:acceptProfileChange,onCancel:()=>setProfileChange(null)}),
         page==='Exercises'&&h(RewriteExerciseLibrary,{palette:THEMES[frameTheme].palette,plan:v?.plan,personalDefinitions:screen?.personalExerciseLibrary,busy,requestedDetail:exerciseSearchTarget,
+            customDefinitionsPanel:screen&&h(CustomExerciseDefinitions,{
+                definitions:profile?.workspaceRevision===screen.workspaceRevision?profile.profile.customExercises:null,
+                review:profileChange?.proposal.request.expectedWorkspaceRevision===screen.workspaceRevision&&profileChange.proposal.request.event.type==='custom_exercise'?profileChange:null,
+                busy,locked:!!screen.selectionLocked||!!(profileChange&&profileChange.proposal.request.event.type!=='custom_exercise'),onLoad:()=>loadProfile('lb',false),onReview:(value,previous)=>reviewProfileChange('custom_exercise',value,previous),onAccept:acceptProfileChange,onCancel:()=>setProfileChange(null)}),
             performance:dashboard?.workspaceRevision===screen?.workspaceRevision?dashboard:null,registeredSetups:screen?.registeredExerciseSetups??[],
             goalLocked:!!screen?.selectionLocked,
             favorites:screen?.exerciseFavorites,profileReviewBusy:!!profileChange,

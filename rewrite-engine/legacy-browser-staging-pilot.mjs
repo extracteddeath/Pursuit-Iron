@@ -3383,18 +3383,26 @@ try{
             }),'compact builder groups, exact selected summary, weekly sequence and no horizontal overflow');
             await builderStep(1);
             const stageGeometry=[];
-            for(const width of [320,393,840]){
+            for(const width of [320,393,840,1280]){
                 // Keep mobile/touch emulation unchanged: changing those
                 // flags can reload Chromium and exit the open draft.
                 await page.setViewport({width,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
-                await builderStep(2);await builderStep(1);
-                const g=await page.$eval('.wpb-rewrite-builder',form=>{
-                    const buttons=[...form.querySelectorAll('[data-builder-go-to]')];
+                await builderStep(4);
+                const readStage=()=>page.$eval('.wpb-rewrite-builder',form=>{
+                    const buttons=[...form.querySelectorAll('[data-builder-go-to]')],selected=buttons.filter(b=>b.getAttribute('aria-current')==='step');
+                    const nav=form.querySelector('.wpb-rewrite-builder-stages'),n=nav.getBoundingClientRect(),s=selected[0]?.getBoundingClientRect();
                     return {width:window.innerWidth,controls:buttons.length,minimumTouch:Math.min(...buttons.map(b=>Math.min(b.getBoundingClientRect().width,b.getBoundingClientRect().height))),
-                        current:buttons.filter(b=>b.getAttribute('aria-current')==='step').length,noOverflow:form.scrollWidth<=form.clientWidth+2};
+                        current:selected.length,selectedVisible:!!s&&s.left>=n.left-1&&s.right<=n.right+1,
+                        noOverflow:form.scrollWidth<=form.clientWidth+2};
                 });
+                const last=await readStage();
+                assert.equal(last.selectedVisible,true,JSON.stringify(last));
+                await builderStep(1);
+                const g=await readStage();
                 assert.equal(g.controls,5);assert.equal(g.current,1);assert.ok(g.minimumTouch>=48);assert.equal(g.noOverflow,true);
-                stageGeometry.push(g);
+                assert.equal(g.selectedVisible,true,JSON.stringify(g));
+                stageGeometry.push({...g,lastStageVisible:last.selectedVisible});
+                await capture(page,'m3e-builder-stage-'+width);
             }
             await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
             console.log('M3E_BUILDER_STAGE_GEOMETRY',JSON.stringify(stageGeometry));

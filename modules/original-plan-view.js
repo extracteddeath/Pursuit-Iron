@@ -6,7 +6,7 @@ import {InfoCard} from './ui-disclosure.js';
 import {OriginalVolumeMeter} from './program-volume-meter.js';
 import {Minus,Check,ChevronRight,Layers,ChevronDown,Pencil,Activity,BarChart3} from 'lucide-react';
 import {UiCard,UiWavyRing,UiTag,UiAction,UiRootHeader,UiClickable,UiChoice,UiBanner,UiSection,UiSectionTitle,UiStatTile,UiWavyProgress} from './ui-primitives.js';
-export function OriginalPlanView({ programs = null, program, plan, savedBlockPhase = null, blockNavigation = null, readOnly = false, navigationMemory, onCurrentWeekAdvance, onOpenDay, onOpenProgram, onBack = null, onSwitchProgram, projection, selectedWeek = null, onPickWeek = null, embedded = false, parentScroll = null, busy = false, renderSessionActions = null }) {
+export function OriginalPlanView({ programs = null, program, plan, savedBlockPhase = null, blockNavigation = null, readOnly = false, navigationMemory, onCurrentWeekAdvance, onOpenDay, onOpenProgram, onBack = null, onSwitchProgram, projection, selectedWeek = null, onPickWeek = null, embedded = false, parentScroll = null, busy = false, renderSessionActions = null, taskFirstSessionSummary = false }) {
     /* The first visit opens the current week. Later visits restore the week being browsed rather
        than making Back or a tab switch feel like starting the plan again. */
     const remembered = navigationMemory?.[program?.id];
@@ -90,7 +90,10 @@ export function OriginalPlanView({ programs = null, program, plan, savedBlockPha
                         _jsx("span", { className: "wpb-plan-session-mark", "aria-hidden": true, children: d.skipped ? _jsx(Minus, { size: 16 }) : d.done ? _jsx(Check, { size: 16, strokeWidth: 2.6 }) : di + 1 }),
                         _jsxs("span", { className: "wpb-plan-session-copy", children: [
                             _jsxs("span", { className: "wpb-plan-session-title", children: [_jsx("span", { className: "wpb-plan-session-name", "aria-label": d.label, children: projection.dayName(d.label, program) }), isNext && _jsx(UiTag, { className: "wpb-plan-week-badge", tone: "accent", children: "Next" }), d.skipped && _jsx("span", { className: "wpb-plan-skipped", children: "Skipped" })] }),
-                            _jsx("span", { className: "mono wpb-plan-session-meta", children: [d.lead ? `${d.lead}${d.exCount > 1 ? ` +${d.exCount - 1}` : ""}` : "", `${d.sets} sets`, Number.isFinite(d.minutes) ? `~${d.minutes} min` : ""].filter(Boolean).join(" \u00B7 ") }),
+                            taskFirstSessionSummary ? _jsxs("span", { className: "wpb-plan-session-task-summary", "data-plan-task-summary": true, children: [
+                                _jsx("span", { className: "mono wpb-plan-session-dose-summary", children: [`${d.sets} sets`, Number.isFinite(d.minutes) ? `~${d.minutes} min` : ""].filter(Boolean).join(" · ") }),
+                                d.lead && _jsx("span", { className: "wpb-plan-session-lead", children: `${d.lead}${d.exCount > 1 ? ` +${d.exCount - 1}` : ""}` })
+                            ] }) : _jsx("span", { className: "mono wpb-plan-session-meta", children: [d.lead ? `${d.lead}${d.exCount > 1 ? ` +${d.exCount - 1}` : ""}` : "", `${d.sets} sets`, Number.isFinite(d.minutes) ? `~${d.minutes} min` : ""].filter(Boolean).join(" \u00B7 ") }),
                             parts.length > 0 && !isNext && _jsx("span", { className: "wpb-plan-session-meta", children: parts.join(" \u00B7 ") })] }),
                         d.done || d.skipped ? _jsx("span", { className: "wpb-plan-session-state", children: d.skipped ? "Skipped" : "Done" }) : _jsx(ChevronRight, { size: 18, className: "wpb-icon-no-shrink", "aria-hidden": true })] }),
                     isNext && parts.length > 0 && _jsx("p", { className: "wpb-plan-session-trains", children: `Trains ${parts.join(", ").toLowerCase()}` }),

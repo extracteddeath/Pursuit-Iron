@@ -527,6 +527,13 @@
   padding-block:var(--pi-m3-space-4);background:transparent;color:var(--pi-m3-on-surface);
   border-bottom:1px solid var(--pi-m3-outline-variant);
 }
+#root .wpb .wpb-m3-time-omitted .wpb-m3-omitted-line{
+  min-height:36px;display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px;
+  padding-inline:4px;font-size:var(--pi-m3-type-body-small-size);
+}
+#root .wpb .wpb-m3-time-omitted .wpb-m3-omission-label{
+  color:var(--pi-m3-on-surface-variant);margin-inline-start:auto;
+}
 #root .wpb .wpb-rewrite-logger-row[data-active="1"]{
   background:var(--pi-m3-surface-container-low);color:var(--pi-m3-on-surface-container-low);
   box-shadow:none;border-bottom-color:var(--pi-m3-outline);

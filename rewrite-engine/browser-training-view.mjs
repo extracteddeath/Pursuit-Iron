@@ -1595,7 +1595,7 @@ function ProgramNameEditor({plan,busy,onReview}){
             action('Review program name',undefined,busy||!valid,'tonal',{type:'submit'})));
 }
 const readinessModeLabels={off:'Off',advisory:'Show advice',review:'Require acknowledgement when flagged'};
-function ReadinessModePreferences({plan,busy,onReview}){
+function ReadinessModePreferences({plan,busy,onReview,onInvalidate}){
     const before=plan.preferences.readinessMode??'off',[mode,setMode]=useState(before);
     const locked=!!plan.futureBlockIntent||!!plan.legacyPercentageMigration||
         !!plan.legacyContinuousRehearsal&&!plan.legacyQueuedRenewal||!plan.weeks.some(w=>w.status==='planned')||
@@ -1603,7 +1603,7 @@ function ReadinessModePreferences({plan,busy,onReview}){
     return h('form',{'data-readiness-mode-preferences':true,onSubmit:e=>{
         e.preventDefault();if(!busy&&!locked&&mode!==before)onReview({kind:'configure_workout_reviews',workoutReviews:{readinessMode:mode}});
     }},
-        h('label',null,'Readiness before workouts',h(UiField,{as:'select',name:'readinessMode',value:mode,disabled:busy||locked,onChange:e=>setMode(e.target.value)},
+        h('label',null,'Readiness before workouts',h(UiField,{as:'select',name:'readinessMode',value:mode,disabled:busy||locked,onChange:e=>{onInvalidate?.();setMode(e.target.value);}},
             Object.entries(readinessModeLabels).map(([value,title])=>h('option',{key:value,value},title)))),
         h('p',{className:'wpb-rewrite-support'},'Review recorded recent training and estimated workload against saved thresholds. No automatic load or set changes.'),
         locked&&h('p',null,'Finish the current training boundary before changing this preference.'),
@@ -5835,7 +5835,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         if(result.status==='training_ready'){setWorkoutNotes(result.dashboard);setMessage(choices.feedback?'Exercise feedback saved.':'Exercise feedback cleared.');}
     },false,true);
     const changePage=(name,focus=null,exactWorkoutId=null,retainSettingsSearch=false,performanceScope=null,historyQuery=null)=>{
-        session.invalidateStartReview();session.invalidateManualAmplifierReview();setManualAmplifierReview(null);setAmplifierRetry(false);
+        session.invalidateStartReview();session.invalidatePlanSettingsReview?.();session.invalidateManualAmplifierReview();setManualAmplifierReview(null);setAmplifierRetry(false);
         setPerformanceReturn(null);
         // A completion announcement belongs to the immediately saved workout, not a later corrected History view.
         if(name!=='Home'){setWorkoutCompletion(null);session.invalidateFreestyleReviews();setFreestyleDashboard(null);setFreestyleReview(null);setFreestyleRoutineReview(null);}
@@ -6958,7 +6958,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             visibleSettings.proposal.operation==='advance_future_intent'?h(FutureIntentConsent,{key:visibleSettings.approvalFingerprint,review:visibleSettings,busy,onApply:applySettings}):
             queuedReview?h(QueuedRoundConsent,{key:visibleSettings.approvalFingerprint,review:visibleSettings,busy,onApply:applySettings}):
                 action(removalReview?'Remove reviewed deload':reconstruction?'Apply reviewed plan':'Apply reviewed settings',()=>applySettings(),busy,'primary'),
-            action('Cancel review',()=>setSettingsReview(null),busy))),
+            action('Cancel review',()=>{session.invalidatePlanSettingsReview?.();setSettingsReview(null);},busy))),
         !creatingPlan&&['Program','Coach','Plan','Home','Settings'].includes(page)&&undoRevision===screen?.workspaceRevision&&action(['Program','Coach','Settings'].includes(page)?'Undo last settings change':'Undo last plan change',undoSettings,busy),
         currentEquipment&&page==='Home'&&!active&&section('Equipment and starting loads',
             h('form',{onSubmit:reviewStart,onChange:()=>{session.invalidateStartReview();setPreview(null);setArchivedReview(null);if(startLoadIssue)setMessage('');}},
@@ -7106,7 +7106,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 ...[['Warm-ups','includeWarmups'],['Live target review','liveAdjustmentEnabled'],['Adaptive rest review','adaptiveRestEnabled']].map(([title,key])=>
                     h('div',{key},h('dt',null,title),h('dd',null,typeof v.plan.preferences?.[key]==='boolean'?(v.plan.preferences[key]?'Enabled':'Disabled'):'Not recorded')))),
             v?.plan&&!v.plan.customCatalogSnapshots&&h(WorkoutReviewPreferences,{key:v.plan.id+':'+v.plan.revision,plan:v.plan,busy:busy||!!active||!!visibleSettings,onReview:reviewSettings}),
-            v?.plan&&h(ReadinessModePreferences,{key:v.plan.id+':'+v.plan.revision,plan:v.plan,busy:busy||!!active||!!visibleSettings,onReview:reviewSettings}),
+            v?.plan&&h(ReadinessModePreferences,{key:v.plan.id+':'+v.plan.revision,plan:v.plan,busy:busy||!!active||!!visibleSettings,onReview:reviewSettings,onInvalidate:()=>{session.invalidatePlanSettingsReview?.();setSettingsReview(null);}}),
             h('p',null,'Warm-up changes require a separate timing and prescription review. Issued workouts remain protected.'),
             active&&action('Return to workout',()=>changePage('Workout'),busy,'primary'))),
         settingsPanel==='reminders'&&section('Training reminders',h(TrainingCalendarExport,{key:screen?.workspaceRevision+':'+(v?.plan?.id??''),view:v,revision:screen?.workspaceRevision,busy,onSchedule:()=>changePage('Program')})),

@@ -79,8 +79,18 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
         const a=await wait(()=>el.querySelector('[data-recap-download]'),'actual prepared recap');
         const png=await(await fetch(a.href)).blob(),bitmap=await createImageBitmap(png);
         check(png.type==='image/png'&&bitmap.width===1080&&bitmap.height>=900,'PNG generated');bitmap.close();
+        const actions=el.querySelector('.wpb-rewrite-recap-actions'),bounds=actions?.getBoundingClientRect();
+        const controls=[...actions?.querySelectorAll('a,button')??[]].map(node=>{
+            const r=node.getBoundingClientRect();return {label:node.textContent.trim(),width:r.width,height:r.height,
+                contained:r.left>=bounds.left-1&&r.right<=bounds.right+1};
+        });
+        check(!!actions&&controls.length>=2&&controls.every(x=>x.width>=47.9&&x.height>=47.9&&x.contained),'recap action touch geometry '+JSON.stringify(controls));
+        check(a.hasAttribute('download')&&!el.querySelector('[data-recap-prepare]')&&controls[0].label==='Download image','single primary export action and native download');
+        const privacy=el.querySelector('.wpb-rewrite-recap-privacy'),privacyHeight=privacy.getBoundingClientRect().height;
+        check(privacyHeight>=47.9,'recap privacy touch target');
+        console.log('M3E_RECAP_EXPORT_GEOMETRY',JSON.stringify({actual:true,kind:el.dataset.rewriteRecap,width:window.innerWidth,controls,privacyHeight,nativeDownload:true,exactPng:true}));
         if(expected.capture){el.querySelector('[data-recap-ready]').scrollIntoView({block:'center',behavior:'instant'});await capture(expected.capture);}
-        el.querySelector('[data-recap-discard]').click();await wait(()=>!el.querySelector('[data-recap-ready]'),'recap discarded');
+        el.querySelector('[data-recap-discard]').click();await wait(()=>!el.querySelector('[data-recap-ready]')&&el.querySelector('[data-recap-prepare]'),'recap discarded and prepare restored');
     }
         // Side-view projections use fixed supports and connected segments.
         const auditBarbellFigures=async baseline=>{

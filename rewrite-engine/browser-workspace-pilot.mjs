@@ -619,7 +619,7 @@ export async function runBrowserWorkspacePilot(){
                     const resume=await find(()=>btn('Resume workout')||shell.querySelector('[data-row-id]'),'mounted manual reentry logger');
                     if(resume.textContent==='Resume workout')resume.click();
                     await find(()=>ready()&&shell.querySelector('[data-row-id]'),'ready manual reentry logger');
-                    await fn({shell,find,btn,ready,log,finish,open,cap});
+                    await fn({shell,find,btn,ready,log,finish,open,cap,screen});
                 }finally{mount.unmount();disposeMotion();disposeLayout();shell.remove();}
             };
             const issue=async(index)=>{
@@ -675,9 +675,12 @@ export async function runBrowserWorkspacePilot(){
                         await review('drop_set');
                         await m.find(()=>m.shell.querySelector('[data-manual-amplifier-hold-review]'),'mounted straight exposure review');
                         check(same(before,detached),'hold review read-only');
+                        const cancelledHold=await dc.reviewManualAmplifier({expectedWorkspaceRevision:detached.revision,expectedRevision:detached.activeWorkout.revision,choice:{slotId:slot,type:'drop_set',recordHold:true}});
+                        check(cancelledHold.status==='manual_amplifier_hold_review','exact cached hold candidate');
                         (await m.find(()=>m.btn('Cancel amplifier'),'cancel hold review')).click();
                         await m.find(()=>!m.shell.querySelector('[data-manual-amplifier-hold-review]'),'cancelled held exposure');
-                        check(same(before,detached),'hold cancel read-only');
+                        const refusedHold=await m.screen.acceptManualAmplifier({review:cancelledHold,accepted:true});
+                        check(refusedHold.reason==='EXACT_MANUAL_AMPLIFIER_APPROVAL_REQUIRED'&&same(before,detached),'cancel revokes exact hold approval');
                         await review('myo_reps');
                         await m.find(()=>m.shell.querySelector('[data-manual-amplifier-hold-review]'),'reopened hold review');
                         await m.cap('manual-amplifier-held-exposure-'+i);
@@ -742,9 +745,12 @@ export async function runBrowserWorkspacePilot(){
                 await m.open('myo_reps');
                 await m.find(()=>m.shell.querySelector('[data-manual-amplifier-reentry]'),'mounted explicit reentry disclosure');
                 await m.cap('manual-amplifier-reentry-review');
+                const cancelledReentry=await dc.reviewManualAmplifier({expectedWorkspaceRevision:detached.revision,expectedRevision:detached.activeWorkout.revision,choice:{slotId:slot,type:'myo_reps'}});
+                check(cancelledReentry.status==='manual_amplifier_review'&&cancelledReentry.reentry,'exact cached reentry candidate');
                 (await m.find(()=>m.btn('Cancel amplifier'),'cancel reentry')).click();
                 await m.find(()=>!m.shell.querySelector('[data-manual-amplifier-reentry]'),'cancelled reentry');
-                check(same(detached,before),'reentry cancellation read only');
+                const refusedReentry=await m.screen.acceptManualAmplifier({review:cancelledReentry,accepted:true});
+                check(refusedReentry.reason==='EXACT_MANUAL_AMPLIFIER_APPROVAL_REQUIRED'&&same(detached,before),'cancel revokes exact reentry approval');
                 await m.open('myo_reps');
                 (await m.find(()=>m.btn('Start reviewed amplifier'),'approve exact reentry')).click();
                 const marker=await m.find(()=>m.ready()&&detached.activeWorkout.events.find(e=>e.type==='start_manual_amplifier'&&e.review?.reentry),'actual reentry committed');
@@ -758,6 +764,7 @@ export async function runBrowserWorkspacePilot(){
                 same(detached.finishedWorkouts.find(r=>r.workoutId===req.workoutId),adverse)&&
                 detached.finishedWorkouts.every(s=>same(restoreManual(JSON.parse(JSON.stringify(s))).state,s)),'manual chain immutable cold replay');
             check(detached.extensionReceipts.filter(r=>r.workoutId==='browser-manual-reentry-5').length===3&&detached.extensionReceipts.filter(r=>r.workoutId==='browser-manual-reentry-5').every(r=>r.status==='performed'),'all actual mounted reentry stages');
+            console.log('M3E_MANUAL_AMPLIFIER_CONSENT_REVOCATION',JSON.stringify({actual:true,heldDialogCancel:true,straightOnlyDialogCancel:true,reentryDialogCancel:true,staleApprovalRefused:true,freshReviewAccepted:true,immutable:true}));
             console.log('M3E_MANUAL_AMPLIFIER_FEEDBACK_PATH',JSON.stringify({actual:true,exactDeadline:true,lateRefused:true,heldRowsLocked:true,
                 straightOnlyAtThreeRIR:true,completionShortcut:true,historyShortcut:true,firstMissingFocused:true,partialReport:true,
                 unsavedNotePreserved:true,unchangedSaveDisabled:true,exactHistoryStatus:true,styledReviews:true}));

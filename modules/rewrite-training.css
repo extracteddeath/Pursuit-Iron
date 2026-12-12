@@ -1358,3 +1358,29 @@
 #root .wpb.wpb-rewrite-shell .wpb-rewrite-gym-summary .wpb-rewrite-review-metrics dd{
   white-space:nowrap;font-variant-numeric:tabular-nums;
 }
+
+/* Coach review evidence: flat rows, exact values prominent, constraints
+   subordinate but always readable. No extra surfaces or hidden evidence. */
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-training .wpb-rewrite-coach-audit-row{
+  display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);
+  align-items:baseline;gap:var(--pi-m3-space-4,4px) var(--pi-m3-space-12,12px);
+  padding-block:var(--pi-m3-space-12,12px);min-width:0;margin:0;
+  border-block-end:1px solid var(--pi-m3-outline-variant,var(--pi-color-divider));
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-coach-audit-row:last-child{border-block-end:0}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-coach-audit-row>*{min-width:0;overflow-wrap:anywhere}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-coach-audit-name{
+  font-size:var(--pi-m3-type-title-small-size,.875rem);
+  font-weight:var(--pi-m3-type-title-small-weight,500);
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-coach-audit-value{
+  text-align:end;font-weight:600;font-variant-numeric:tabular-nums;
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-coach-audit-detail{
+  grid-column:1/-1;color:var(--pi-m3-on-surface-variant,var(--wpb-theme-muted));
+  font-size:var(--pi-m3-type-body-small-size,.75rem);
+  line-height:var(--pi-m3-type-body-small-line,1rem);
+}
+#root .wpb.wpb-rewrite-shell [data-coach-section]:focus-visible{
+  outline:2px solid var(--pi-m3-focus-ring);outline-offset:-2px;
+}

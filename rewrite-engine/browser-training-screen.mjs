@@ -644,8 +644,8 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             const projection=await controller.reviewClock(clock()),base=active.rows.filter(r=>r.identity.slotId===slotId&&r.kind==='working').at(-1);
             if(projection.status!=='workout_clock_ready')return refuse('WORKOUT_CLOCK_REVIEW_REQUIRED',projection);
             if(!base||base.status!=='performed'||projection.logicalNow>base.completedAt+30000)return refuse('MANUAL_AMPLIFIER_REST_WINDOW_EXPIRED');
-            const reviewed=await controller.reviewManualAmplifier({expectedWorkspaceRevision:workspaceRevision,expectedRevision:workoutRevision,choice:{slotId,type}});
-            if(reviewed.status==='manual_amplifier_review')manualAmplifierReview={review:structuredClone(reviewed),request:null};
+            const reviewed=await controller.reviewManualAmplifier({expectedWorkspaceRevision:workspaceRevision,expectedRevision:workoutRevision,choice:{slotId,type,recordHold:true}});
+            if(['manual_amplifier_review','manual_amplifier_hold_review'].includes(reviewed.status))manualAmplifierReview={review:structuredClone(reviewed),request:null};
             return reviewed;
         }),
         acceptManualAmplifier:({review,accepted}={})=>exclusive(async()=>{
@@ -658,7 +658,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
                 if(projection.status!=='workout_clock_ready')return refuse('WORKOUT_CLOCK_REVIEW_REQUIRED',projection);
                 manualAmplifierReview.request={expectedWorkspaceRevision:review.workspaceRevision,today:today(),clockSample:sample,event:{
                     id:newId(),workoutId:active.workoutId,expectedRevision:active.revision,at:projection.logicalNow,
-                    type:'start_manual_amplifier',review:structuredClone(review),approved:true}};
+                    type:review.status==='manual_amplifier_hold_review'?'record_manual_amplifier_hold':'start_manual_amplifier',review:structuredClone(review),approved:true}};
             }
             const result=await controller.event(manualAmplifierReview.request);
             if(result.reason!=='PERSISTENCE_RESULT_UNKNOWN')manualAmplifierReview=null;

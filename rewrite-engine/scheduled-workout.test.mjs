@@ -2850,7 +2850,7 @@ test('scheduled manual amplifier cannot bypass adverse exact-scope lineage with 
         policyVersion:'explicit-phase-curves-v1',catalog:EXERCISES,equipment:['cable'],
         excludedExerciseIds:[],allowBodyweight:false,
         athleteDoseBounds:[{id:'direct.triceps',min:3000,preferred:3000,max:4000,weight:3}],
-        phases:[{id:'h',phase:'hypertrophy_accumulation',weeks:3,
+        phases:[{id:'h',phase:'hypertrophy_accumulation',weeks:9,
             doseCurve:{entryPermille:1000,exitPermille:1000},
             days:[{id:'upper',maximumSeconds:1200,overheadSeconds:60,maxVisits:4,maxBarbellVisits:0}],
             visits:[{id:'upper:triceps',exerciseId:'overhead_cable_triceps',dayId:'upper',
@@ -2928,4 +2928,65 @@ test('scheduled manual amplifier cannot bypass adverse exact-scope lineage with 
     console.log('M3E_MANUAL_AMPLIFIER_LINEAGE_GUARD',JSON.stringify({actual:true,completedWorkouts:3,adverseOrigin:true,
         unmarkedStraight:true,sameTypeRefused:true,otherTypeRefused:true,missingOriginRefused:true,corruptOriginRefused:true,
         independentEquipmentAllowed:true,exactReference:true,coldReplay:true,immutable:true}));
+    const preserved=structuredClone(w.finishedWorkouts);
+    const report=async(receipt,feedback={fatigue:'low',discomfort:'none',preference:'neutral'})=>{
+        const prev=w.exerciseFeedbackEvents?.filter(e=>e.workoutId===receipt.workoutId&&e.slotId===slot).at(-1);
+        const result=applyExerciseFeedback(w,{expectedWorkspaceRevision:w.revision,event:{
+            id:'feedback-'+receipt.workoutId+'-'+(prev?'2':'1'),workoutId:receipt.workoutId,slotId:slot,
+            at:Math.max(receipt.completedAt+1000,w.finishedWorkouts.at(-1).finishedAt+1000),
+            previousEventId:prev?.id??null,feedback}});
+        assert.equal(result.status,'training_ready',JSON.stringify(result));
+        assert.equal(await store.compareAndSwap({revision:w.revision,fingerprint:await fingerprint(w)},result.workspace),true);
+    };
+    const mark=async()=>{
+        const q=request('drop_set');q.choice.recordHold=true;
+        const held=await c.reviewManualAmplifier(q);
+        assert.equal(held.status,'manual_amplifier_hold_review',JSON.stringify(held));
+        assert.equal(held.hold.receiptId,origin.receiptId);
+        const old=structuredClone(w),bad=structuredClone(held);bad.hold.receiptId='wrong';
+        assert.equal((await c.event(event(w,'record_manual_amplifier_hold',{review:bad,approved:true}))).reason,'EXACT_MANUAL_AMPLIFIER_APPROVAL_REQUIRED');
+        assert.equal((await c.event(event(w,'record_manual_amplifier_hold',{review:held,approved:false}))).reason,'EXACT_MANUAL_AMPLIFIER_APPROVAL_REQUIRED');
+        assert.deepEqual(w,old);
+        await act('record_manual_amplifier_hold',{review:held,approved:true});
+        assert.deepEqual(w.activeWorkout.rows,old.activeWorkout.rows);
+        assert.deepEqual(w.activeWorkout.timer,old.activeWorkout.timer);
+        assert.deepEqual(restoreWorkout(JSON.parse(JSON.stringify(w.activeWorkout))).state,w.activeWorkout);
+        await act('finish');
+        const receipt=w.coachingReceipts.at(-1);await report(receipt);return receipt;
+    };
+    await start('2026-12-13','manual-held-one','A',false);await mark();
+    await start('2026-12-17','manual-unmarked-gap','A',false);
+    assert.equal((await c.reviewManualAmplifier(request('myo_reps'))).reason,'MANUAL_AMPLIFIER_SUSPENDED_PENDING_REENTRY');
+    await act('finish');await report(w.coachingReceipts.at(-1));
+    await start('2026-12-21','manual-held-two','A',false);const h2=await mark();
+    await start('2026-12-25','manual-held-three','A',false);
+    assert.equal((await c.reviewManualAmplifier(request('myo_reps'))).reason,'MANUAL_AMPLIFIER_SUSPENDED_PENDING_REENTRY');
+    const h3=await mark();
+    await start('2026-12-29','manual-reentry','A',false);
+    const approved=await c.reviewManualAmplifier(request('myo_reps'));
+    assert.equal(approved.status,'manual_amplifier_review',JSON.stringify(approved));
+    assert.equal(approved.reentry.adverseReceiptId,origin.receiptId);
+    assert.deepEqual(approved.reentry.heldReceiptIds,[h2.receiptId,h3.receiptId]);
+    const beforeReentry=structuredClone(w),bad=structuredClone(approved);bad.reentry.heldReceiptIds.reverse();
+    assert.equal((await c.event(event(w,'start_manual_amplifier',{review:bad,approved:true}))).reason,'EXACT_MANUAL_AMPLIFIER_APPROVAL_REQUIRED');
+    assert.equal((await c.event(event(w,'start_manual_amplifier',{review:approved,approved:false}))).reason,'EXACT_MANUAL_AMPLIFIER_APPROVAL_REQUIRED');
+    assert.deepEqual(w,beforeReentry);
+    const withoutReport=structuredClone(w);withoutReport.exerciseFeedbackEvents=withoutReport.exerciseFeedbackEvents.filter(e=>e.workoutId!==h3.workoutId);
+    assert.equal(reviewScheduledManualAmplifier(withoutReport,request('myo_reps')).reason,'MANUAL_AMPLIFIER_SUSPENDED_PENDING_REENTRY');
+    await act('start_manual_amplifier',{review:approved,approved:true});
+    for(const row of w.activeWorkout.rows.filter(r=>r.kind==='extension'))
+        await act('complete',{rowId:row.id,actual:{load:row.target.load,reps:row.target.reps,rir:0,unit:'lb'}});
+    await act('finish');
+    await report(h3,{fatigue:'high',discomfort:'mild',preference:'avoid'});
+    await start('2027-01-02','manual-cleared','A',false);
+    const cleared=await c.reviewManualAmplifier(request('drop_set'));
+    assert.equal(cleared.status,'manual_amplifier_review',JSON.stringify(cleared));assert.equal(cleared.reentry,undefined);
+    await act('finish');
+    assert.equal(w.finishedWorkouts.length,9);
+    assert.deepEqual(w.finishedWorkouts.slice(0,3),preserved);
+    for(const snapshot of w.finishedWorkouts)assert.deepEqual(restoreWorkout(JSON.parse(JSON.stringify(snapshot))).state,snapshot);
+    console.log('M3E_MANUAL_AMPLIFIER_REENTRY',JSON.stringify({actual:true,completedWorkouts:9,
+        heldEvent:true,unmarkedGapNotCounted:true,oneHeldInsufficient:true,twoConsecutive:true,exactOrigin:true,
+        missingToleranceRefused:true,tamperedConsentRefused:true,explicitConsent:true,completedReentry:true,
+        asOfTolerance:true,immutable:true,coldReplay:true}));
 });

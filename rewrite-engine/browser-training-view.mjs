@@ -5633,7 +5633,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
     const openManualAmplifier=(slotId,type)=>{
         setManualAmplifierReview(null);
         void run(()=>session.reviewManualAmplifier({workspaceRevision:screen.workspaceRevision,workoutRevision:active.revision,slotId,type}),result=>{
-            if(result.status==='manual_amplifier_review')setManualAmplifierReview(result);
+            if(['manual_amplifier_review','manual_amplifier_hold_review'].includes(result.status))setManualAmplifierReview(result);
             else if(result.reason==='MANUAL_AMPLIFIER_SUSPENDED_PENDING_REENTRY')
                 setMessage('Keep this exercise straight for now. A previous amplifier caused an adverse response on this equipment. Resume amplifiers only after reviewed reentry.');
             else if(result.reason==='MANUAL_AMPLIFIER_HISTORY_REVIEW_REQUIRED')
@@ -5641,7 +5641,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         });
     };
     const acceptManualAmplifier=()=>run(()=>session.acceptManualAmplifier({review:manualAmplifierReview,accepted:true}),result=>{
-        if(result.status==='training_ready'){setRailSlot(manualAmplifierReview.slotId);setManualAmplifierReview(null);setMessage('Amplifier started from your final working set.');}
+        if(result.status==='training_ready'){setRailSlot(manualAmplifierReview.slotId);setManualAmplifierReview(null);setMessage(manualAmplifierReview.status==='manual_amplifier_hold_review'?'Straight exposure recorded. After finishing, report fatigue and discomfort in History.':'Amplifier started from your final working set.');}
         else if(result.reason!=='PERSISTENCE_RESULT_UNKNOWN')setManualAmplifierReview(null);
     });
     const openSupplementalSet=slotId=>{
@@ -7140,9 +7140,14 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                         !freestyleActive&&!supplemental&&action('+ Drop',()=>openManualAmplifier(row.identity.slotId,'drop_set'),busy||!canReviewAmplifier,'text',{'data-manual-amplifier':'drop_set',title:'Review drop set after the final eligible working set'}),
                         !freestyleActive&&!supplemental&&action('+ Myo',()=>openManualAmplifier(row.identity.slotId,'myo_reps'),busy||!canReviewAmplifier||issued?.role!=='hypertrophy_isolation','text',{'data-manual-amplifier':'myo_reps',title:'Review myo reps after the final eligible isolation set'}),
                         supplemental&&h('small',null,'Additional work · original progression sets unchanged')),
-                    finalSlotRow&&manualAmplifierReview?.slotId===row.identity.slotId&&manualAmplifierReview.workspaceRevision===screen.workspaceRevision&&manualAmplifierReview.workoutRevision===active.revision&&h(SessionChoiceDialog,{title:manualAmplifierReview.protocol.type==='drop_set'?'Start drop set?':'Start myo reps?',onClose:()=>setManualAmplifierReview(null)},
+                    finalSlotRow&&manualAmplifierReview?.slotId===row.identity.slotId&&manualAmplifierReview.workspaceRevision===screen.workspaceRevision&&manualAmplifierReview.workoutRevision===active.revision&&manualAmplifierReview.status==='manual_amplifier_hold_review'&&h(SessionChoiceDialog,{title:'Keep straight sets for recovery?',onClose:()=>setManualAmplifierReview(null)},
+                        h('div',{'data-manual-amplifier-hold-review':true},
+                            h('p',null,'A previous amplifier caused an adverse response on this equipment. Record this completed straight-set exposure; no extension will be added. Two consecutive comparable held workouts with reported tolerance are required before reentry.'),
+                            action('Record straight exposure',acceptManualAmplifier,busy,'primary'),action('Cancel amplifier',()=>setManualAmplifierReview(null),busy,'text'))),
+                    finalSlotRow&&manualAmplifierReview?.slotId===row.identity.slotId&&manualAmplifierReview.workspaceRevision===screen.workspaceRevision&&manualAmplifierReview.workoutRevision===active.revision&&manualAmplifierReview.status==='manual_amplifier_review'&&h(SessionChoiceDialog,{title:manualAmplifierReview.protocol.type==='drop_set'?'Start drop set?':'Start myo reps?',onClose:()=>setManualAmplifierReview(null)},
                         h('div',{'data-manual-amplifier-review':manualAmplifierReview.protocol.type},
                             h('p',null,'Based on your last actual working set. The saved program stays unchanged.'),
+                            manualAmplifierReview.reentry&&h('p',{'data-manual-amplifier-reentry':true},'Two consecutive reviewed straight-set workouts with reported tolerance support a cautious return. Confirm only if you want to resume this extension.'),
                             h('ul',null,manualAmplifierReview.stages.map(stage=>h('li',{key:stage.stage},stage.load+' '+stage.unit+' · '+stage.reps.join('–')+' reps · '+stage.restBeforeSeconds+'s rest'))),
                             h('p',null,'Additional fatigue units: '+manualAmplifierReview.audit.extraFatigueSetUnits+' · '+manualAmplifierReview.protocol.extraSeconds+' seconds. Confirm within 30 seconds of your final set.'),
                             action('Start reviewed amplifier',acceptManualAmplifier,busy,'primary'),action('Cancel amplifier',()=>setManualAmplifierReview(null),busy,'text'))),

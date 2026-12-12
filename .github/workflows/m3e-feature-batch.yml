@@ -43,6 +43,7 @@ jobs:
           node --test --test-name-pattern='planned custom exercise scoped catalog|supplemental set preview|scheduled short-session flexible bridge|scheduled completely omitted accessory|scheduled shortened accessory changed dose' rewrite-engine/scheduled-workout.test.mjs
           node --test --test-name-pattern='scheduled manual amplifier cannot bypass' rewrite-engine/scheduled-workout.test.mjs | tee "$RUNNER_TEMP/m3e-manual-lineage.log"
           grep -F '# M3E_MANUAL_AMPLIFIER_LINEAGE_GUARD ' "$RUNNER_TEMP/m3e-manual-lineage.log"
+          grep -F '# M3E_MANUAL_AMPLIFIER_REENTRY ' "$RUNNER_TEMP/m3e-manual-lineage.log"
           node --test --test-name-pattern='reviewed source wave and e1RM' rewrite-engine/scheduled-workout.test.mjs | tee "$RUNNER_TEMP/m3e-legacy-advanced-clock.log"
           for method in wave e1rm dynamic; do
             for marker in M3E_LEGACY_ADVANCED_CLOCK_HOLD M3E_LEGACY_ADVANCED_ARCHIVED_SOURCE M3E_LEGACY_ADVANCED_REST_CONTINUITY; do

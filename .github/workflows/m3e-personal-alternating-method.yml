@@ -1,0 +1,37 @@
+name: M3E mounted personal alternating method
+on:
+  push:
+    branches: ['draft/m3e-numeric-history-after-b926']
+    paths:
+      - 'rewrite-engine/browser-personal-prescription-pilot.mjs'
+      - 'rewrite-engine/legacy-browser-staging-pilot.mjs'
+      - 'rewrite-engine/browser-training-view.mjs'
+      - 'rewrite-engine/plan-operations.mjs'
+      - 'rewrite-engine/prescription-policy.mjs'
+      - '.github/workflows/m3e-personal-alternating-method.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  mounted-alternating:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Mounted equal-dose personal method compositions
+        run: |
+          export CHROME_BIN="$(command -v google-chrome || command -v chromium)"
+          test -n "$CHROME_BIN"
+          node scripts/finalize-release.mjs
+          PURSUIT_PERSONAL_ALTERNATING_METHOD_ONLY=1 PURSUIT_UI_PARITY_SCREENSHOTS="$RUNNER_TEMP/m3e-alternating-method" node rewrite-engine/legacy-browser-staging-pilot.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m3e-personal-alternating-method
+          path: ${{ runner.temp }}/m3e-alternating-method
+          if-no-files-found: ignore

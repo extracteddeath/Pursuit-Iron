@@ -1031,3 +1031,31 @@
 .wpb-rewrite-training .wpb-feedback-fields {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,144px),1fr));gap:8px}
 .wpb-rewrite-training .wpb-feedback-fields select {width:100%;min-height:48px}
 .wpb-rewrite-training [data-exercise-feedback] {padding-block:16px;border-block-start:1px solid var(--pi-color-divider)}
+
+/* History evidence stays flat. Use one low-prominence native disclosure role
+   for repeated identifiers/correction controls, rather than stacking cards
+   inside each set. Distinguish the performed actual from the issued target. */
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-training:not([data-rewrite-page="Workout"]) .wpb-ui-disclosure-inline{
+  box-sizing:border-box;display:list-item;align-content:center;min-block-size:var(--pi-m3-touch-min,48px);
+  min-inline-size:0;max-inline-size:100%;padding-block:var(--pi-m3-space-8,8px);
+  list-style-position:inside;cursor:pointer;overflow-wrap:anywhere;white-space:normal;
+  font-size:var(--pi-m3-type-label-large-size,.875rem);line-height:var(--pi-m3-type-label-large-line,1.25rem);
+  font-weight:var(--pi-m3-type-label-large-weight,500);color:var(--pi-m3-on-surface,var(--wpb-theme-text));
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-training:not([data-rewrite-page="Workout"]) .wpb-ui-disclosure-inline:focus-visible{
+  outline:2px solid var(--pi-m3-focus-ring,var(--wpb-focus));outline-offset:-2px;
+  border-radius:var(--pi-m3-shape-small,8px);
+}
+#root .wpb.wpb-rewrite-shell [data-history-recorded-rows]>[data-history-row] :is([data-history-issued],[data-history-actual]){
+  font-variant-numeric:tabular-nums;overflow-wrap:anywhere;margin-block:var(--pi-m3-space-4,4px);
+}
+#root .wpb.wpb-rewrite-shell [data-history-recorded-rows]>[data-history-row] [data-history-issued]{
+  color:var(--pi-m3-on-surface-variant,var(--wpb-theme-muted));
+}
+#root .wpb.wpb-rewrite-shell [data-history-recorded-rows]>[data-history-row-status="performed"] [data-history-actual]{
+  color:var(--pi-m3-on-surface,var(--wpb-theme-text));font-weight:var(--pi-m3-type-title-medium-weight,500);
+}
+@media(forced-colors:active){
+  #root .wpb.wpb-rewrite-shell .wpb-rewrite-training:not([data-rewrite-page="Workout"]) .wpb-ui-disclosure-inline{color:LinkText}
+  #root .wpb.wpb-rewrite-shell [data-history-recorded-rows]>[data-history-row] :is([data-history-issued],[data-history-actual]){color:CanvasText}
+}

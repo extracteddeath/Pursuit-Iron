@@ -62,7 +62,7 @@ export function UiMetric({
 export const UiSummary = forwardRef(function UiSummary({ variant, className, ...props }, ref) {
     // Opt-in disclosure anatomy for ordinary destination content. Existing
     // compact workout and feature-specific summaries keep their native layout.
-    const classes = [className, variant === 'disclosure' ? 'wpb-ui-disclosure-summary' : null].filter(Boolean).join(' ');
+    const classes = [className, variant === 'disclosure' ? 'wpb-ui-disclosure-summary' : variant === 'inline-disclosure' ? 'wpb-ui-disclosure-inline' : null].filter(Boolean).join(' ');
     return _jsx('summary', { ...props, ...(classes ? { className: classes } : {}), ref });
 });
 

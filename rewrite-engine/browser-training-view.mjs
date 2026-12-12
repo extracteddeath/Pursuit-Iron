@@ -2378,7 +2378,7 @@ function PerformancePanel({dashboard,busy,onScope,onSourceWorkout,onScopeHistory
             !d.scopes.length&&h('p',null,'Complete a workout to begin tracking performance.'))),
         s&&section('Best verified performances',h('div',null,
             h('p',{className:'wpb-rewrite-support wpb-history-full-scope','data-performance-selected-equipment':true},scopeText(s)),
-            h('details',null,h('summary',null,'Recorded equipment IDs'),h('p',{className:'wpb-rewrite-support','data-performance-equipment-ids':true},s.gymId+' / '+s.equipmentInstanceId+' / '+s.attachmentId+' · '+s.unit)),
+            h('details',null,h(UiSummary,{variant:'inline-disclosure'},'Recorded equipment IDs'),h('p',{className:'wpb-rewrite-support','data-performance-equipment-ids':true},s.gymId+' / '+s.equipmentInstanceId+' / '+s.attachmentId+' · '+s.unit)),
             onScopeHistory&&action('Open matching workout history',()=>onScopeHistory(s.id),busy||!!review,'tonal',{'data-performance-scope-history':true}),
             h('div',{'data-performance-favorite':s.exerciseId,'data-favorited':!!selectedFavorite?.favorite},
                 h('p',{className:'wpb-rewrite-support'},'Exercise favorites are shared with Exercises. Equipment histories remain separate.'),
@@ -3926,7 +3926,7 @@ function HistoryPanel({history,busy,onPage,onReview,review,onAccept,onCancel,onN
                 'Current registry: '+setupScopeText(identity,resolved,historyPeers)+
                 (!resolved.gymActive?' · inactive gym':'')+(!resolved.equipmentActive?' · retired equipment':'')):
                 h('p',{className:'wpb-rewrite-support','data-history-equipment-unresolved':true},'Equipment label unavailable in the current registry.'),
-            h('details',{'data-history-equipment-identifiers':true},h('summary',null,'Recorded equipment IDs'),h('p',{className:'wpb-rewrite-support','data-history-equipment-ids':true},raw)));
+            h('details',{'data-history-equipment-identifiers':true},h(UiSummary,{variant:'inline-disclosure'},'Recorded equipment IDs'),h('p',{className:'wpb-rewrite-support','data-history-equipment-ids':true},raw)));
     };
     const historyTarget=(row,t)=>physicalTarget(row.identity.exerciseId,t);
     const historyPosition=row=>row.manualSupplementalSet?'Added set '+row.position:row.kind==='extension'?(row.techniqueType==='drop_set'?'Drop':row.techniqueType==='lengthened_partials'?'Lengthened partials':row.techniqueType==='myo_reps'?'Myo':label(row.techniqueType)||'Extension')+' stage '+row.stage:(row.position??row.kind);
@@ -3996,8 +3996,8 @@ function HistoryPanel({history,busy,onPage,onReview,review,onAccept,onCancel,onN
                         h('span',{className:'wpb-rewrite-history-set-values'},h('strong',{'data-history-summary-actual':true},historyTarget(row,row.actual)),
                             target(row.actual)!==target(row.issuedTarget)&&h('small',{'data-history-summary-issued':true},'Issued: '+historyTarget(row,row.issuedTarget))))),
                     action('Show matching sets ('+w.rows.filter(isMatchingRow).length+')',showMatchingRows,busy||locked,'text',{'data-history-show-matches':w.rows.filter(isMatchingRow).length})),
-                h('details',{'data-history-recorded-rows':true},h('summary',null,'View '+w.rows.length+' recorded rows'),
-                    w.rows.map(row=>h('div',{key:row.id,'data-history-row':row.id,...(isMatchingRow(row)?{'data-history-matching-row':row.id}:{})},
+                h('details',{'data-history-recorded-rows':true},h(UiSummary,{variant:'disclosure'},'View '+w.rows.length+' recorded rows'),
+                    w.rows.map(row=>h('div',{key:row.id,'data-history-row':row.id,'data-history-row-status':row.status,...(isMatchingRow(row)?{'data-history-matching-row':row.id}:{})},
                         h('h4',isMatchingRow(row)?{tabIndex:-1}:null,(w.customExerciseNames?.[row.identity.slotId]??exerciseName(row.identity.exerciseId))+' · '+historyPosition(row)),
                         isMatchingRow(row)&&h('p',{className:'wpb-rewrite-support'},'Matches selected exercise'),
                         row.manualSupplementalSet&&h('p',{className:'wpb-rewrite-support','data-history-extra-work':'supplemental'},'Extra working set · not part of prescribed progression.'),
@@ -4021,7 +4021,7 @@ function HistoryPanel({history,busy,onPage,onReview,review,onAccept,onCancel,onN
                         row.kind==='working'&&w.straightSetReports?.some(report=>report.slotId===row.identity.slotId)?
                             h('p',{className:'wpb-rewrite-support'},'This set is part of your straight-set review and is locked.'):
                         !history.activeWorkout&&row.status==='performed'&&row.actual&&!w.rows.some(r=>r.identity.slotId===row.identity.slotId&&(r.manualSupplementalSet||r.manualAmplifier))&&h('details',null,
-                            h('summary',null,'Correct actual performance'),
+                            h(UiSummary,{variant:'inline-disclosure'},'Correct actual performance'),
                             h(HistoryActualEditor,{key:JSON.stringify(row.actual),row,busy:busy||locked,
                                 onReview:actual=>onReview(w,row,actual)}))))))),
             history.activeWorkout&&h('p',null,'Finish your active workout before correcting completed training.'),

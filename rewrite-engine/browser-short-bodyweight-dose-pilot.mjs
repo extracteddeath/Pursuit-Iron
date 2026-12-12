@@ -120,6 +120,14 @@ export async function runBrowserShortBodyweightDosePilot(){
             const card=await wait(()=>host.querySelector('[data-history-workout="'+finished.workoutId+'"]'),'History card');
             const details=card.querySelector('[data-history-recorded-rows]');details.open=true;
             check(details.querySelectorAll('[data-history-row]').length===(index?6:8)&&[...details.querySelectorAll('[data-history-actual]')].filter(e=>e.textContent==='Omitted for time · no set logged').length===(index?0:2),'exact History rows');
+            const recordedRows=[...details.querySelectorAll('[data-history-row]')];
+            const outerSummary=details.querySelector(':scope>summary');
+            const historyControls=recordedRows.flatMap(row=>[...row.querySelectorAll('summary')]);
+            check(outerSummary.classList.contains('wpb-ui-disclosure-summary')&&outerSummary.getBoundingClientRect().height>=47.5&&
+                historyControls.length>0&&historyControls.every(el=>el.classList.contains('wpb-ui-disclosure-inline')&&el.getBoundingClientRect().height>=47.5),'shared History disclosure touch geometry');
+            check(recordedRows.every(row=>row.dataset.historyRowStatus&&row.querySelector('[data-history-issued]')&&row.querySelector('[data-history-actual]'))&&
+                recordedRows.filter(row=>row.dataset.historyRowStatus==='performed').length===6,'exact issued/actual visual roles');
+            console.log('M3E_HISTORY_SHARED_DISCLOSURES',JSON.stringify({actual:true,workout:index+1,rows:recordedRows.length,performed:6,omitted:index?0:2,sharedOuter:true,inlineControls:historyControls.length,touch:true,exactRows:true}));
             await capture(index?'short-bodyweight-held-history':'short-bodyweight-history',details);
             check(same(done,await store.read()),'read-only History');
             unmount();store.close();store=await open();controller=createBrowserTrainingController(store);check(same(done,await store.read()),'cold completed replay');

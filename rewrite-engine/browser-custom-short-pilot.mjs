@@ -88,7 +88,9 @@ export async function runBrowserCustomShortPilot(){
             check(index===0?omitted.length===4&&omitted.every(r=>r.status==='skipped'&&r.actual===null):omitted.length===0,'exact omitted positions');
             if(index===0){
                 retainedSeconds=active.issuance.shortSession.estimatedSeconds;
-                await capture('custom-short-logger',host.querySelector('[data-workout-header]'));
+                const omittedRows=[...host.querySelectorAll('[data-row-status="skipped"]')];
+                check(omittedRows.length===4&&omittedRows.every(el=>el.textContent.includes('Omitted for time')&&!el.querySelector('form')&&[...el.querySelectorAll('button')].filter(b=>b.textContent==='Undo set').every(b=>b.disabled)),'logger distinguishes time omissions and locks omitted rows');
+                await capture('custom-short-logger',omittedRows[0]);
                 unmount();store.close();store=await open();controller=createBrowserTrainingController(store);
                 await mount();await wait(()=>host.querySelector('[data-row-id]'),'cold active reopen');
                 check(same(issued,await store.read()),'exact cold active state');

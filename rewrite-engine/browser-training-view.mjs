@@ -1594,6 +1594,21 @@ function ProgramNameEditor({plan,busy,onReview}){
             h('p',{className:'wpb-rewrite-support'},'Only the name changes. Saved workouts and prescriptions are retained.'),
             action('Review program name',undefined,busy||!valid,'tonal',{type:'submit'})));
 }
+const readinessModeLabels={off:'Off',advisory:'Show advice',review:'Require acknowledgement when flagged'};
+function ReadinessModePreferences({plan,busy,onReview}){
+    const before=plan.preferences.readinessMode??'off',[mode,setMode]=useState(before);
+    const locked=!!plan.futureBlockIntent||!!plan.legacyPercentageMigration||
+        !!plan.legacyContinuousRehearsal&&!plan.legacyQueuedRenewal||!plan.weeks.some(w=>w.status==='planned')||
+        plan.weeks.some(w=>w.status==='issued');
+    return h('form',{'data-readiness-mode-preferences':true,onSubmit:e=>{
+        e.preventDefault();if(!busy&&!locked&&mode!==before)onReview({kind:'configure_workout_reviews',workoutReviews:{readinessMode:mode}});
+    }},
+        h('label',null,'Readiness before workouts',h(UiField,{as:'select',name:'readinessMode',value:mode,disabled:busy||locked,onChange:e=>setMode(e.target.value)},
+            Object.entries(readinessModeLabels).map(([value,title])=>h('option',{key:value,value},title)))),
+        h('p',{className:'wpb-rewrite-support'},'Review recorded recent training and estimated workload against saved thresholds. No automatic load or set changes.'),
+        locked&&h('p',null,'Finish the current training boundary before changing this preference.'),
+        action('Review readiness preference',undefined,busy||locked||mode===before,'tonal',{type:'submit'}));
+}
 function WorkoutReviewPreferences({plan,busy,onReview}){
     const before={liveAdjustmentEnabled:plan.preferences.liveAdjustmentEnabled===true,adaptiveRestEnabled:plan.preferences.adaptiveRestEnabled===true};
     const [choices,setChoices]=useState(before);
@@ -6878,7 +6893,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 visibleSettings.proposal.diff.map(d=>h('p',{key:d.kind},d.from+' → '+d.to))):
             workoutReviewPreferences?h('div',{'data-workout-permissions-review':true},
                 h('p',null,'Only future eligible workout reviews change. All weeks, equipment, progression, current prescriptions and actual history remain intact.'),
-                visibleSettings.proposal.diff.map(d=>h('p',{key:d.kind},workoutReviewLabels[d.kind]+': '+(d.from?'Enabled':'Disabled')+' → '+(d.to?'Enabled':'Disabled')))):
+                visibleSettings.proposal.diff.map(d=>h('p',{key:d.kind},d.kind==='readinessMode'?'Readiness before workouts: '+readinessModeLabels[d.from]+' → '+readinessModeLabels[d.to]:workoutReviewLabels[d.kind]+': '+(d.from?'Enabled':'Disabled')+' → '+(d.to?'Enabled':'Disabled')))):
             visibleSettings.proposal.operation==='renew_531_wave'?h(NativeWaveAppendReview,{review:visibleSettings}):
             ['configure_training_max','rebind_percentage_equipment','recalibrate_percentage'].includes(visibleSettings.proposal.operation)?h(InitialPercentageBasisReview,{review:visibleSettings,plan:visibleSettings.proposal.plan}):
             visibleSettings.proposal.operation==='configure_peak_event'?h('div',{'data-peak-event-review':true},
@@ -7090,7 +7105,8 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             v?.plan&&h('dl',{className:'wpb-rewrite-review-metrics'},
                 ...[['Warm-ups','includeWarmups'],['Live target review','liveAdjustmentEnabled'],['Adaptive rest review','adaptiveRestEnabled']].map(([title,key])=>
                     h('div',{key},h('dt',null,title),h('dd',null,typeof v.plan.preferences?.[key]==='boolean'?(v.plan.preferences[key]?'Enabled':'Disabled'):'Not recorded')))),
-            v?.plan&&h(WorkoutReviewPreferences,{key:v.plan.id+':'+v.plan.revision,plan:v.plan,busy:busy||!!active||!!visibleSettings,onReview:reviewSettings}),
+            v?.plan&&!v.plan.customCatalogSnapshots&&h(WorkoutReviewPreferences,{key:v.plan.id+':'+v.plan.revision,plan:v.plan,busy:busy||!!active||!!visibleSettings,onReview:reviewSettings}),
+            v?.plan&&h(ReadinessModePreferences,{key:v.plan.id+':'+v.plan.revision,plan:v.plan,busy:busy||!!active||!!visibleSettings,onReview:reviewSettings}),
             h('p',null,'Warm-up changes require a separate timing and prescription review. Issued workouts remain protected.'),
             active&&action('Return to workout',()=>changePage('Workout'),busy,'primary'))),
         settingsPanel==='reminders'&&section('Training reminders',h(TrainingCalendarExport,{key:screen?.workspaceRevision+':'+(v?.plan?.id??''),view:v,revision:screen?.workspaceRevision,busy,onSchedule:()=>changePage('Program')})),

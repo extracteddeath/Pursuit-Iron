@@ -2192,11 +2192,11 @@ function RecapImage({kind,title,subtitle,lines,disclosure,summaryLines,summaryDi
             !current&&action('Prepare recap image',prepare,busy||sharing,'primary',{'data-recap-prepare':true}),
             current&&h('div',{'data-recap-ready':true,className:'wpb-rewrite-recap-ready'},
                 h('h4',null,'Image ready'),
-                h('img',{src:current.url,alt:'Prepared '+title+' image',style:{width:'100%',height:'auto',maxWidth:320}}),
                 h('div',{className:'wpb-rewrite-recap-actions',role:'group','aria-label':'Recap image actions'},
                     h(UiAction,{as:'a',variant:'primary',href:current.url,download:filename,'data-recap-download':true},'Download image'),
                     shareFile&&action(sharing?'Sharing…':'Share image',share,busy||sharing,'tonal',{'data-recap-share':true}),
-                    action('Discard image',()=>{setPrepared(null);setNotice('');},busy||sharing,'text',{'data-recap-discard':true}))),
+                    action('Discard image',()=>{setPrepared(null);setNotice('');},busy||sharing,'text',{'data-recap-discard':true})),
+                h('img',{src:current.url,alt:'Prepared '+title+' image',style:{width:'100%',height:'auto',maxWidth:320}})),
             notice&&h('p',{role:'status'},notice)));
 }
 function WorkoutRecapImage({workout,busy}){
@@ -6863,7 +6863,8 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 'data-program-edit-week':true,onChange:e=>setPlanWeek(e.target.value)},
                 blocks.map((b,i)=>h('optgroup',{key:b.id,label:phaseTitle(b.phase)+' · Block '+(i+1)},
                     b.weeks.map(w=>h('option',{key:w.id,value:w.id},'Week '+w.absoluteWeek+' · '+label(w.status))))))),
-            week?.status==='planned'?h('div',{className:'wpb-rewrite-program-workspace'},
+            week?.status==='planned'?h('div',{className:'wpb-rewrite-program-workspace','data-program-adaptive-workspace':true},
+                h('div',{className:'wpb-rewrite-program-panes'},
                 h('div',{className:'wpb-rewrite-program-day-context','data-program-day-context':true},
                     h('label',null,'Workout to edit',h(UiField,{as:'select',value:focusedProgramDay??'',disabled:busy||!!active||!!visibleSettings,'data-program-day-scope':true,
                         onChange:e=>{setProgramDayScope({key:programScopeKey,day:e.target.value||null});setProgramExerciseScope(null);}},
@@ -6873,6 +6874,8 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                         h('p',{className:'wpb-rewrite-support'},'Choose an exercise to focus its settings. Pairing stays at workout level.'),
                         h('label',null,'Exercise to edit',h(UiField,{as:'select',value:focusedProgramSlot??'',disabled:busy||!!active||!!visibleSettings,'data-program-exercise-scope':true,onChange:event=>setProgramExerciseScope({key:programExerciseScopeKey,slot:event.target.value||null})},h('option',{value:''},'All exercises'),s.exercises.map(e=>h('option',{key:e.slotId,value:e.slotId},planExerciseName(v.plan,e.exerciseId))))),
                         h('ol',null,s.exercises.map(e=>h('li',{key:e.slotId,'data-program-day-roster':e.slotId,hidden:!!focusedProgramSlot&&focusedProgramSlot!==e.slotId},h('span',null,planExerciseName(v.plan,e.exerciseId)),h('strong',null,e.sets+' sets')))));})()),
+                h('div',{className:'wpb-rewrite-program-edit-pane','data-program-edit-pane':true},
+                h('h3',{className:'wpb-rewrite-program-edit-heading'},focusedProgramSlot?'Exercise settings':focusedProgramDay?'Workout settings':'Week settings'),
                 v.plan.customCatalogSnapshots&&(v.plan.continuous||v.plan.archivedBlocks?.length||v.plan.futureBlockIntent||!v.plan.constructionRecipe)?
                     h('p',{'data-personal-order-protected':true},'Personal exercise order changes require an exact finite saved construction.'):
                 h('details',{'data-program-exercise-order':true},h(UiSummary,{variant:'disclosure'},'Edit exercise order'),
@@ -6888,7 +6891,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 h(ProgramRestEditor,{key:'rest:'+week.id+':'+v.plan.revision,week,plan:v.plan,focusedDay:focusedProgramDay,focusedSlot:focusedProgramSlot,busy:busy||!!active||!!visibleSettings,onReview:reviewSettings}),
                 v.plan.continuous&&v.plan.customCatalogSnapshots&&week.phase==='recovery'?
                     h('p',{'data-personal-continuous-pairing-protected':true},'Recovery pairing follows the reviewed productive baseline. Finish recovery before editing future productive groups.'):
-                    h(ExercisePairEditor,{key:'pair:'+week.id+':'+v.plan.revision,week,plan:v.plan,focusedDay:focusedProgramDay,busy:busy||!!active||!!visibleSettings,onReview:reviewSettings})):
+                    h(ExercisePairEditor,{key:'pair:'+week.id+':'+v.plan.revision,week,plan:v.plan,focusedDay:focusedProgramDay,busy:busy||!!active||!!visibleSettings,onReview:reviewSettings})))):
                 h('p',{'data-program-week-protected':true},'This week is issued or completed. Its exercise order and prescriptions remain protected. Choose an unissued week to review pairing.')),'week'),
         v&&managingProgram&&section('Program management',h('div',null,
             h(ProgramNameEditor,{key:'name:'+v.plan.id+':'+v.plan.revision,plan:v.plan,busy:busy||!!active||!!visibleSettings,onReview:reviewSettings}),

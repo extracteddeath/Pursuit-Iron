@@ -203,8 +203,12 @@ async function projectSharedWeek(plan,weekId,title,context){
         const hash=await digest(bytes),code=prefix+bytesToBase64(bytes)+'.'+hash;
         const text=[title,'Week '+week.absoluteWeek+' · '+week.phase.replaceAll('_',' ')+' — saved week snapshot',
             ...sessions.flatMap((d,i)=>['',d.label||'Day '+(i+1),...d.exercises.map(e=>
-                EXERCISES.find(x=>x.id===e.exerciseId).name+' — '+e.sets+' × '+e.reps.join('–')+' @ '+e.rir+' RIR · '+e.restSeconds+'s rest'),
-                ...d.groups.map(g=>(g.kind==='superset'?'Superset':'Ordered sequence')+' · exercises '+g.indices.map(i=>i+1).join(' → '))])].join('\n');
+                EXERCISES.find(x=>x.id===e.exerciseId).name+' — '+e.sets+' × '+e.reps.join('–')+' @ '+e.rir+' RIR · '+e.restSeconds+'s rest'+
+                ' · '+({double:'Double progression',dynamic:'Dynamic progression',linear:'Linear progression',ladder:'Rep ladder',e1rm:'Estimated 1RM progression'}[e.method])+
+                (e.loadingMode==='bodyweight'?' · Bodyweight':'')+
+                (e.repFlex?' · Flexible reps '+e.repFlex.min+'–'+e.repFlex.max:'')),
+                ...d.groups.map(g=>(g.kind==='superset'?'Superset':'Ordered sequence')+' · exercises '+g.indices.map(i=>i+1).join(' → ')+
+                    (g.kind==='superset'?' · '+g.transitionSeconds+'s transition':''))])].join('\n');
         return {status:'program_share_ready',code,text,payload,sourceFingerprint:hash,
             includesActualHistory:false,includesGymIdentity:false,includesTrainingMax:false,mayAutoApply:false};
     }catch{return fail('SHARE_EXPORT_FAILED');}

@@ -51,7 +51,7 @@ export async function runSavedWeekTextPilot(){
         await click('Prepare program share');
         const textPanel=await wait(()=>panel.querySelector('[data-saved-week-text]'),'prepared plain text');
         const expected=await exportSharedWeek(plan,week.id,panel.querySelector('[data-share-title]').value);
-        check(textPanel.querySelector('textarea').value===expected.text&&expected.text.includes('Week 2 · ')&&expected.text.includes('3 × 8–12 @ 2 RIR · 90s rest'),'exact selected prescription');
+        check(textPanel.querySelector('textarea').value===expected.text&&expected.text.includes('Week 2 · ')&&expected.text.includes('3 × 8–12 @ 2 RIR · 90s rest · Double progression'),'exact selected prescription');
         await globalThis.clickWeekTextCopy();
         await wait(()=>textPanel.querySelector('[role="status"]')?.textContent==='Week copied.','successful clipboard feedback');
         check(await navigator.clipboard.readText()===expected.text,'system clipboard equals the prepared text');

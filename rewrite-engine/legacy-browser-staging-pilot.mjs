@@ -2568,6 +2568,24 @@ try{
             console.log('M3E_MOUNTED_CUSTOM_READINESS',JSON.stringify(result));
         }finally{await context.close();}
     }
+    // Finite personal programmed rest: independent synthetic workspace,
+    // actual public review, exact undo/reapply and clocked completed sets.
+    {
+        const context=await browser.createBrowserContext(),page=await context.newPage();
+        await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+        try{
+            await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
+            for(const url of ['/app.css','/modules/rewrite-training.css','/modules/workout-machine-switch.css'])await page.addStyleTag({url});
+            if(screenshotDir)await page.exposeFunction('captureCustomShort',name=>capture(page,name).then(()=>true));
+            const result=await page.evaluate(async()=>{const {runBrowserPersonalRestPilot}=await import('/rewrite-engine/browser-personal-rest-pilot.mjs');return runBrowserPersonalRestPilot();});
+            assert.deepEqual(result,{actual:true,publicReview:true,cancel:true,commit:true,undo:true,reapply:true,recipe:true,plannedSets:3,
+                previousRest:90,nextRest:120,addedSeconds:60,exactTimers:2,progressionUnchanged:true,exactReceipts:true,coldReplay:true,immutable:true});
+            if(screenshotDir)for(const name of ['personal-rest-review','personal-rest-timer','personal-rest-history']){
+                const png=await readFile(resolve(screenshotDir,name+'.png'));assert.equal(png.subarray(0,8).toString('hex'),'89504e470d0a1a0a',name+' captured');
+            }
+            console.log('M3E_MOUNTED_PERSONAL_REST',JSON.stringify(result));
+        }finally{await context.close();}
+    }
     // Independent real IndexedDB runtime and plan transaction journey.
     {
         const context=await browser.createBrowserContext(),page=await context.newPage();

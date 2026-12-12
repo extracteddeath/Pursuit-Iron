@@ -694,7 +694,7 @@ function startWorkout(workspace,request,shadow){
     if(!validAccessoryRecoveryWeek(week))return fail('INVALID_ACCESSORY_RECOVERY_WEEK');
     const customRows=session.exercises.filter(e=>e.exerciseId.startsWith('custom:'));
     if(customRows.length&&(!source.customCatalogSnapshots||!validPlannedCustomRows(source)||
-        request.shortSession!==undefined||request.readiness?.temporaryLoads!==undefined||source.preferences.readinessMode&&source.preferences.readinessMode!=='off'||shadow))
+        request.readiness?.temporaryLoads!==undefined||source.preferences.readinessMode&&source.preferences.readinessMode!=='off'||shadow))
         return fail('PLANNED_CUSTOM_ISSUANCE_REVIEW_REQUIRED');
     if(!Array.isArray(request.equipment)||request.equipment.length!==session.exercises.length||
         new Set(request.equipment.map(e=>e.slotId)).size!==request.equipment.length)
@@ -1233,8 +1233,13 @@ function startWorkout(workspace,request,shadow){
     }
     if(request.shortSession!==undefined){
         const q=request.shortSession;
+        // Personal exercise credit comes from the verified saved catalog,
+        // never from a caller-supplied replacement definition. Ordinary
+        // legacy catalog requests retain their existing compatibility.
+        const shortCatalog=customRows.length?planCustomCatalog(source,q.catalog):q.catalog;
+        if(!shortCatalog)return fail('EXACT_PLANNED_CUSTOM_CATALOG_REQUIRED');
         shortReview=reviewShortSession({session:{...session,exercises:timingExercises},protectedSlotIds:week.protectedSlotIds,
-            catalog:q.catalog,focus:plan.preferences.focus??[],maximumMinutes:q.maximumMinutes,
+            catalog:shortCatalog,focus:plan.preferences.focus??[],maximumMinutes:q.maximumMinutes,
             overheadSeconds:week.audit?.days?.find(d=>d.dayId===session.dayId)?.overheadSeconds??420});
         if(shortReview.status!=='short_session_review'||q.accepted!==true||
             JSON.stringify(q.review)!==JSON.stringify(shortReview))return fail('EXACT_SHORT_SESSION_REVIEW_REQUIRED',shortReview);

@@ -638,6 +638,51 @@ export async function runBrowserWorkspacePilot(){
                 const review=await dc.reviewStart(request);check(review.status==='workout_start_review','manual chain reviewed '+JSON.stringify(review).slice(0,1200));
                 check((await dc.start(review.request)).status==='training_ready','manual chain actual issue');
             };
+            // Independent styled partials journey: never change the adverse
+            // origin or the six-workout reentry fixture that follows.
+            const partialBefore=structuredClone(detached);
+            let partialRowId;
+            await mounted(async m=>{
+                await m.open('lengthened_partials');
+                await m.find(()=>m.shell.querySelector('[data-manual-amplifier-review="lengthened_partials"]'),'styled partial review');
+                await m.cap('manual-lengthened-partials-review');
+                const cancelled=await dc.reviewManualAmplifier({expectedWorkspaceRevision:detached.revision,expectedRevision:detached.activeWorkout.revision,choice:{slotId:slot,type:'lengthened_partials'}});
+                check(cancelled.status==='manual_amplifier_review','exact partial consent before cancel');
+                (await m.find(()=>m.btn('Cancel amplifier'),'cancel partials')).click();
+                await m.find(()=>!m.shell.querySelector('[data-manual-amplifier-review]'),'partials cancelled');
+                const refused=await m.screen.acceptManualAmplifier({review:cancelled,accepted:true});
+                check(refused.reason==='EXACT_MANUAL_AMPLIFIER_APPROVAL_REQUIRED'&&same(detached,partialBefore),'cancelled partials cannot be approved');
+                await m.open('lengthened_partials');
+                (await m.find(()=>m.btn('Start reviewed amplifier'),'approve fresh partials')).click();
+                const ext=await m.find(()=>m.ready()&&detached.activeWorkout.rows.find(r=>r.kind==='extension'),'actual partial stage');
+                partialRowId=ext.id;
+                check(ext.target.load===40&&same(ext.target.repRange,[4,6])&&ext.target.rangeOfMotion==='lengthened_partial'&&ext.restBeforeSeconds===0&&
+                    same(detached.activeWorkout.rows.filter(r=>r.kind==='working'),partialBefore.activeWorkout.rows),'partial extension preserves straight working rows');
+                const row=await m.find(()=>[...m.shell.querySelectorAll('[data-row-id]')].find(e=>e.dataset.rowId===ext.id&&e.querySelector('form')),'mounted partial logging row');
+                const guidance=row.querySelector('[data-extension-protocol]').textContent;
+                check(guidance.includes('4–6 reps')&&guidance.includes('No prescribed rest')&&guidance.includes('controlled lengthened portion'),'partial range and rest stay visible in logger');
+                await m.cap('manual-lengthened-partials-logger',row);
+                await m.log(ext,4,1);
+                await m.finish();
+                (await m.find(()=>m.shell.querySelector('[data-workout-completion-history]:not(:disabled)'),'open completed partial History')).click();
+                const card=await m.find(()=>m.ready()&&m.shell.querySelector('[data-history-workout="'+req.workoutId+'"]'),'exact mounted partial History');
+                const details=card.querySelector('[data-history-recorded-rows]');
+                details.open=true;
+                const historyRow=await m.find(()=>[...details.querySelectorAll('[data-history-row]')].find(e=>e.dataset.historyRow===ext.id),'recorded partial stage');
+                check(details.querySelectorAll('[data-history-row]').length===4&&historyRow.querySelector('h4').textContent.includes('Lengthened partials stage 1')&&
+                    historyRow.querySelector('[data-history-extra-work="amplifier"]')&&historyRow.querySelector('[data-history-actual]').textContent.includes('40'),'partial exact separate History stage');
+                await m.cap('manual-lengthened-partials-history',historyRow);
+            });
+            const partialReceipt=detached.extensionReceipts.filter(r=>r.workoutId===req.workoutId);
+            const partialFinished=detached.finishedWorkouts.find(r=>r.workoutId===req.workoutId);
+            const {restoreWorkout:restorePartial}=await import('./session-runtime.mjs');
+            check(partialReceipt.length===1&&partialReceipt[0].techniqueType==='lengthened_partials'&&partialReceipt[0].status==='performed'&&
+                partialReceipt[0].actual.load===40&&partialReceipt[0].actual.reps===4&&partialFinished.rows.some(r=>r.id===partialRowId&&r.status==='performed')&&
+                same(restorePartial(JSON.parse(JSON.stringify(partialFinished))).state,partialFinished)&&
+                same(detached.plans,partialBefore.plans)&&same(detached.finishedWorkouts.filter(r=>r.workoutId!==req.workoutId),partialBefore.finishedWorkouts)&&
+                same(await store.read(),w),'actual mounted partial receipt and immutable cold replay');
+            console.log('M3E_MANUAL_PARTIALS_MOUNTED_HISTORY',JSON.stringify({actual:true,styledReview:true,cancelRevoked:true,freshApproval:true,loggerGuidance:true,actualStage:true,exactHistory:true,coldReplay:true,immutable:true}));
+            detached=structuredClone(original);sample=structuredClone(baseSample);
             // Recheck an open review with the same clock that owns approval.
             // The exact 30-second boundary is valid, the next millisecond is not.
             await mounted(async m=>{

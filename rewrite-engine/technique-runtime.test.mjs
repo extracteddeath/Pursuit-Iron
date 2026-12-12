@@ -324,7 +324,7 @@ test('an intervening unmarked straight workout cannot erase a replayed automatic
     adverse=complete(adverse,3,{...actual(90,2,0),techniqueBreakdown:true});
     const origin=finish(adverse),request={workspace,identity,unit:'lb',context,type:'myo_reps',asOf:200000};
     const hold=reviewAutomaticAmplifierHold({...request,guard:{receiptId:origin.receiptId,exposure:{adverse:true}}}).hold;
-    const visit=(id,time,marker,reentry,destination=workspace,stageLimit=3)=>{
+    const visit=(id,time,marker,reentry,destination=workspace,stageLimit=3,interrupt=false)=>{
         const raw=setup();raw.workoutId=id;raw.issuedAt=time;
         const ex=raw.exercises[0];ex.progressionContext=context;
         if(!reentry)delete ex.technique;
@@ -334,7 +334,17 @@ test('an intervening unmarked straight workout cannot erase a replayed automatic
         let s=issued.state;
         for(let i=0;i<3;i++)s=complete(s,i,actual(90,10,1));
         if(reentry){
-            for(let i=3;i<3+stageLimit;i++)s=complete(s,i,actual(90,4,0));
+            if(interrupt){
+                const anchor=captureWorkoutClock(s,{wallMs:s.lastEventAt,elapsedMs:s.lastEventAt,timebaseId:'reentry-a'}).anchor;
+                const sample={wallMs:s.lastEventAt+600000,elapsedMs:1000,timebaseId:'reentry-b'};
+                const recovery=reviewWorkoutClockRecovery(s,anchor,sample,'restart_remaining');
+                assert.equal(recovery.status,'workout_clock_recovery_review');
+                s=apply(s,'recover_clock',{at:recovery.at,approved:true,recovery});
+            }
+            for(let i=3;i<3+stageLimit;i++){
+                if(interrupt)s=apply(s,'complete',{rowId:s.rows[i].id,actual:actual(90,4,0),at:Math.max(s.lastEventAt+1000,s.timer?.deadline??0)});
+                else s=complete(s,i,actual(90,4,0));
+            }
             if(stageLimit<3)s=apply(s,'stop_extensions',{rowId:s.rows[3+stageLimit].id});
         }
         const r=finish(s,destination);
@@ -429,7 +439,16 @@ test('an intervening unmarked straight workout cannot erase a replayed automatic
         assert.deepEqual(branch.coachingReceipts.slice(0,predecessors.coachingReceipts.length),predecessors.coachingReceipts);
         assert.deepEqual(branch.exerciseFeedbackEvents.slice(0,predecessors.exerciseFeedbackEvents.length),predecessors.exerciseFeedbackEvents);
     }
-    console.log('M3E_AUTOMATIC_AMPLIFIER_INCOMPLETE_REENTRY',JSON.stringify({actual:true,stoppedRetained:true,partialRetained:true,noInventedActuals:true,unmarkedRetained:true,oneFreshHeld:true,twoFreshReentry:true,completedRetrialClears:true,exactOrigin:true,coldReplay:true,immutable:true}));
+    const interrupted=structuredClone(workspace),interruptedBefore=structuredClone(interrupted);
+    const interruptedReceipt=visit('interrupted-completed-reentry',100000,null,restored.reentry,interrupted,3,true);
+    const interruptedSnapshot=interrupted.finishedWorkouts.at(-1);
+    assert.equal(amplifierExposure(interruptedSnapshot,interruptedReceipt).status,'completed');
+    assert.ok(interruptedSnapshot.events.some(e=>e.type==='recover_clock'));
+    assert.deepEqual(restoreWorkout(interruptedSnapshot).state,interruptedSnapshot);
+    assert.deepEqual(reviewAutomaticAmplifierHold({...request,workspace:interrupted,asOf:interruptedReceipt.completedAt+1}).hold,hold);
+    assert.deepEqual(interrupted.finishedWorkouts.slice(0,-1),interruptedBefore.finishedWorkouts);
+    assert.deepEqual(interrupted.coachingReceipts.slice(0,-1),interruptedBefore.coachingReceipts);
+    console.log('M3E_AUTOMATIC_AMPLIFIER_INCOMPLETE_REENTRY',JSON.stringify({actual:true,stoppedRetained:true,partialRetained:true,interruptedRetained:true,noInventedActuals:true,unmarkedRetained:true,oneFreshHeld:true,twoFreshReentry:true,completedRetrialClears:true,exactOrigin:true,coldReplay:true,immutable:true}));
     const reentered=visit('explicit-reentry',100000,null,restored.reentry);
     visit('ordinary-after-reentry',120000);
     assert.equal(reviewAutomaticAmplifierHold(request).hold,null);

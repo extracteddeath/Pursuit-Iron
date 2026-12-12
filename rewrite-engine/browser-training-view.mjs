@@ -6548,10 +6548,12 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 blocks.map((b,i)=>h('optgroup',{key:b.id,label:phaseTitle(b.phase)+' · Block '+(i+1)},
                     b.weeks.map(w=>h('option',{key:w.id,value:w.id},'Week '+w.absoluteWeek+' · '+label(w.status))))))),
             week?.status==='planned'?h('div',null,
+                v.plan.customCatalogSnapshots&&(v.plan.continuous||v.plan.archivedBlocks?.length||v.plan.futureBlockIntent||!v.plan.constructionRecipe)?
+                    h('p',{'data-personal-order-protected':true},'Personal exercise order changes require an exact finite saved construction.'):
                 h('details',{'data-program-exercise-order':true},h('summary',null,'Edit exercise order'),
                     h('p',null,'Move adjacent ordinary isolation exercises in this unissued week. Paired and specialized sessions stay protected. Sets and prescriptions do not change.'),
                     week.sessions.map(s=>h('div',{key:s.dayId},h('h3',null,sessionName(s)),s.exercises.map((x,i)=>{
-                        const eligible=e=>e?.prescription?.role==='hypertrophy_isolation'&&!e.prescription.advancedTechnique&&!e.prescription.percentageProtocol&&!e.prescription.legacyPercentageReference&&!e.prescription.legacyAdvancedProgression;
+                        const eligible=e=>e?.prescription?.role==='hypertrophy_isolation'&&!e.prescription.advancedTechnique&&!e.prescription.percentageProtocol&&!e.prescription.legacyPercentageReference&&!e.prescription.legacyAdvancedProgression&&(!v.plan.customCatalogSnapshots||(!e.userOwned&&!e.protected&&!week.protectedSlotIds?.includes(e.slotId)&&e.prescription.owner!=='manual'&&!Object.values(e.prescription.ownership??{}).includes('user')));
                         return h('div',{key:x.slotId,'data-program-order-slot':x.slotId},h('p',null,planExerciseName(v.plan,x.exerciseId)+' · '+x.sets+' sets'),
                             [-1,1].map(direction=>action(direction===-1?'Move earlier':'Move later',()=>reviewSettings({kind:'reorder_exercises',exerciseOrder:{weekId:week.id,dayId:s.dayId,slotId:x.slotId,direction}}),
                                 busy||!!active||!!visibleSettings||!!s.executionGroups?.length||!eligible(x)||!eligible(s.exercises[i+direction]),'text',{'aria-label':(direction===-1?'Move earlier: ':'Move later: ')+planExerciseName(v.plan,x.exerciseId),'data-order-direction':direction})));

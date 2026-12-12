@@ -81,6 +81,11 @@ try{
             const context=await browser.createBrowserContext(),page=await context.newPage();
             try{
                 page.on('pageerror',e=>console.error('PERSONAL_REST_COMPOSITION_PAGE_ERROR',e.stack??String(e)));
+                const resetEvidence=[];
+                page.on('console',message=>{
+                    const prefix='M3E_MOUNTED_PERSONAL_REST_RESET_REVIEW ';
+                    if(message.text().startsWith(prefix))resetEvidence.push(JSON.parse(message.text().slice(prefix.length)));
+                });
                 await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
                 await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
                 for(const url of ['/app.css','/modules/rewrite-training.css','/modules/workout-machine-switch.css'])await page.addStyleTag({url});
@@ -92,7 +97,10 @@ try{
                 assert.deepEqual(result,{direction:composition,actual:true,workouts:2,sets:6,receipts:2,priorReference:true,exactCatalog:true,
                     methodRetained:true,exactTargets:true,restSeconds:120,addedSeconds:60,exactTimers:2,publicReviews:true,staleRefused:true,
                     undo:true,reapply:true,optimize:true,refresh:true,history:true,coldReplay:true,immutable:true});
-                if(screenshotDir)for(const name of ['rest-review','personal-prescription-review','personal-prescription-start','personal-prescription-logger','personal-prescription-history']){
+                assert.deepEqual(resetEvidence,[{direction:composition,publicControl:true,review:true,staleRefused:true,commit:true,
+                    exactRow:true,lockRetained:true,durationRestored:true,undo:true,immutable:true}]);
+                console.log('M3E_MOUNTED_PERSONAL_REST_RESET_REVIEW',JSON.stringify(resetEvidence[0]));
+                if(screenshotDir)for(const name of ['rest-review','personal-prescription-review','personal-prescription-start','personal-prescription-logger','personal-prescription-history','rest-reset-review']){
                     const png=await readFile(resolve(screenshotDir,composition+'-'+name+'.png'));
                     assert.equal(png.subarray(0,8).toString('hex'),'89504e470d0a1a0a',composition+' '+name);
                 }

@@ -1515,9 +1515,10 @@ try{
                 console.log('M3E_MIGRATED_BACKUP_COVERAGE',JSON.stringify({actualBlob:true,wrongPasswordRefused:true,exactOriginalCoverage:true,exactPreparedBytes:true,referenceOnly:true,noRestoreApproval:true,immutable:true,coverage:expectedCoverage}));
                 await click('Review restore');await visible('[data-restore-impact]');
                 const identicalImpact=await page.$eval('[data-restore-impact]',e=>({rows:e.querySelectorAll('[data-restore-impact-row]').length,
+    feedback:!!e.querySelector('[data-restore-impact-row="exerciseFeedbackEvents"]'),
                     plans:Number(e.querySelector('[data-restore-impact-row="plans"] [data-restore-impact-identical]').dataset.restoreImpactIdentical),
                     differences:e.querySelectorAll('[data-restore-impact-current],[data-restore-impact-replacement]').length}));
-                assert.deepEqual(identicalImpact,{rows:8,plans:cold.workspace.plans.length,differences:0});
+                assert.deepEqual(identicalImpact,{rows:9,feedback:true,plans:cold.workspace.plans.length,differences:0});
                 assert.equal(await page.$eval('[data-restore-review]',e=>[...e.querySelectorAll('button')].find(b=>b.textContent==='Replace workspace with reviewed backup').disabled),true);
                 assert.deepEqual(await snapshot(),cold,'migrated restore impact review cannot write');
                 await page.$eval('[data-restore-impact]',e=>e.scrollIntoView({block:'start',behavior:'instant'}));

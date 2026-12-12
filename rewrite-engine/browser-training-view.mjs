@@ -6,7 +6,7 @@ import {continuousPreset} from './continuous-policy.mjs';
 import {planWeekHistory} from './continuous-history.mjs';
 import {coachPhaseOptions} from './coach-phase.mjs';
 import {nextWorkoutFocusRow,groupAllowsResolve,groupAllowsUndo,groupFor} from './pair-runtime.mjs';
-import {ordinaryPendingTargetEditable,manualWarmupContext,reviewLiveExerciseOrder,reviewLiveSequence,reviewLiveRosterOmission,workoutExerciseBySlot,issueWorkout,reduceWorkout,restoreWorkout,workoutReceipts} from './session-runtime.mjs';
+import {hasManualAmplifierHold,ordinaryPendingTargetEditable,manualWarmupContext,reviewLiveExerciseOrder,reviewLiveSequence,reviewLiveRosterOmission,workoutExerciseBySlot,issueWorkout,reduceWorkout,restoreWorkout,workoutReceipts} from './session-runtime.mjs';
 import {addCalendarDays,dayNumber,validateCalendar,prepareCalendarFile,scheduleMode} from './training-calendar.mjs';
 import {verifyEncryptedWorkspaceBackup} from './workspace-backup.mjs';
 import {normalizeBuilderChoices,describeBuilderConstructionFailure,describeBuilderReviewRefusal,BUILDER_SPLITS,BUILDER_EQUIPMENT,DEFAULT_BUILDER_EQUIPMENT,BUILDER_MUSCLES,BUILDER_PHASES,BUILDER_PERCENTAGE_OPTIONS,builderPercentageOption,builderDays,editBuilderTopology,removeBuilderBlock,unresolvedBuilderAnchors} from './browser-builder-choices.mjs';
@@ -1814,6 +1814,31 @@ export function InlineWorkoutPlateStrip({inventory,unit,draftLoad,busy,onOpen,ro
             h('span',null,review.exact?'Exact · '+lower.total+' '+unit:'Closest below · '+lower.total+' '+unit+(review.nextAbove?' · Next '+review.nextAbove.total+' '+unit:''))):
             h('span',{className:'wpb-m3-plate-summary'},status==='unavailable'?'Verified physical plate inventory required.':status==='below_bar'?'Below the verified '+review.barWeight+' '+unit+' empty bar.':'Enter a valid weight to see the loading breakdown.'));
 }
+function AmplifierReviewDialog({review,exercise,remaining,busy,retry,onAccept,onClose}){
+    const hold=review.status==='manual_amplifier_hold_review',expired=!hold&&remaining!==null&&remaining<0;
+    const title=hold?'Keep straight sets for recovery?':review.protocol.type==='drop_set'?'Start drop set?':'Start myo reps?';
+    const expiredMessage='The 30-second window has closed. Your working sets are saved.';
+    return h(SessionChoiceDialog,{title,onClose,className:'wpb-amplifier-review'},
+        h('div',hold?{'data-manual-amplifier-hold-review':true}:{'data-manual-amplifier-review':review.protocol.type},
+            h('strong',null,exercise),
+            hold?h('div',null,
+                h('p',null,'Extra work is paused after an earlier adverse response on this equipment. Recording today’s straight sets adds no extra work and locks these sets against edits.'),
+                h('p',null,'After finishing, report fatigue and discomfort. Returning to drop sets or myo reps requires two consecutive comparable workouts with feedback showing you tolerated the sets.')):
+            h('div',null,
+                review.reentry&&h('p',{'data-manual-amplifier-reentry':true},'You reported tolerating straight sets in two consecutive comparable workouts. You can keep straight sets or choose to add the stages below.'),
+                h('p',null,'Based on your final working set. Your saved program stays unchanged.'),
+                h('ol',null,review.stages.map(stage=>h('li',{key:stage.stage},
+                    h('strong',null,stage.load+' '+stage.unit+' × '+stage.reps.join('–')+' reps'),
+                    h('span',null,stage.restBeforeSeconds+'s rest before')))),
+                h('p',null,review.protocol.extraSeconds+' seconds added · '+review.audit.extraFatigueSetUnits+' extra fatigue units'),
+                !retry&&(expired?h('p',{role:'status','data-amplifier-expired':true},expiredMessage):
+                    h('p',{role:'timer','data-amplifier-seconds':remaining},remaining===null?'Confirm within 30 seconds of your final set.':
+                        remaining===0?'Confirmation window closing now.':Math.ceil(remaining/1000)+'s left to confirm after your last set.'))),
+            retry&&h('p',{role:'status'},'Save unconfirmed. Retry the same request to check whether it was recorded.'),
+            h('div',{className:'wpb-amplifier-actions'},
+                action(retry?'Retry save':hold?'Record straight exposure':'Start reviewed amplifier',onAccept,busy||expired&&!retry,'primary'),
+                action('Cancel amplifier',onClose,busy,'text'))));
+}
 function WorkoutRow({row,busy,onEvent,onEditTarget,targetEditable=false,activeRow=false,last=null,previous=null,showLast=false,lastLimited=false,groupBlocked=false,extensionBlocked=false,editBlocked=false,undoBlocked=false,baseActual=null,palette,actualStock,onPlate=null}){
     const optionsId=useId(),activeOptionsId=useId();
     const [optionsOpen,setOptionsOpen]=useState(false);
@@ -1850,7 +1875,7 @@ function WorkoutRow({row,busy,onEvent,onEditTarget,targetEditable=false,activeRo
         done&&h('p',{'data-actual':true},'Actual: '+target(row.actual)),
         groupBlocked&&h('p',{'data-group-order-blocked':true},'Complete or skip the next set in the exercise sequence first.'),
         extensionBlocked&&h('p',{'data-extension-order-blocked':true},'Complete or stop the current amplifier stage first.'),
-        editBlocked&&done&&h('p',null,'This actual is protected by its recorded amplifier sequence.'),
+        editBlocked&&done&&h('p',null,'This set is locked by your recorded review.'),
         editable&&h('form',{key:loadFormKey,onInput:event=>{
             if(onPlate&&event.target?.name==='load')setPlateDraft({key:loadFormKey,value:event.target.value});
         },onSubmit:event=>{
@@ -2065,12 +2090,26 @@ function WorkoutRecapImage({workout,busy}){
         summaryDisclosure:'Verified performed working sets only, including added working sets. Warm-ups and technique extensions excluded. Dates, loads, exercise names and records are hidden.',
         disclosure:'Verified recorded working sets, including added working sets. Separate equipment groups and units. Estimated 1RM uses the performance engine’s eligible actual sets of 1–10 reps (Epley; no RIR inflation); not a tested maximum or personal record by itself. Only separately listed verified record improvements use replayed earlier history. Warm-ups and technique extensions excluded.'});
 }
-function WorkoutCompletionSummary({performance,workoutId,busy,onHistory,onDismiss}){
+function StraightSetFeedback({reports,busy,onOpen}){
+    return reports?.map(({slotId,exerciseId,missing})=>{
+        const name=exerciseName(exerciseId),complete=missing?.length===0;
+        if(!missing)return h('p',{key:slotId},'Straight sets recorded. Saved feedback is unavailable for review.');
+        const title=complete?'Review feedback':'Report how it felt';
+        return h('div',{key:slotId,className:'wpb-straight-report','data-straight-report':slotId,'data-reported':complete},
+            h('strong',null,name),
+            h('p',{className:'wpb-rewrite-support'},complete?'Straight sets recorded. Fatigue and discomfort saved.':
+                'Straight sets recorded. You can still report '+missing.join(' and ')+'.'),
+            onOpen?action(title,()=>onOpen(slotId),busy,'tonal',{'aria-label':title+' for '+name}):
+                h('p',{className:'wpb-rewrite-support'},'Finish the active workout to update feedback.'));
+    });
+}
+function WorkoutCompletionSummary({performance,workoutId,busy,onHistory,onDismiss,reports,onFeedback}){
     const notices=performance?.prNotifications;
     const groups=notices?.status==='pr_notifications_ready'?notices.notifications:[];
     const withheld=notices?.withheldEventIds?.length??0;
     return h(UiCard,{className:'wpb-rewrite-card','data-workout-completion':true},
         h(UiSectionTitle,null,'Workout saved'),
+        h(StraightSetFeedback,{reports,busy,onOpen:onFeedback}),
         action('View saved workout',()=>onHistory(),busy||!workoutId,'tonal',{'data-workout-completion-history':workoutId}),
         action('Share recap from saved workout',()=>onHistory(),busy||!workoutId,'text',{'data-completion-recap-source':workoutId}),
         groups.length>0&&h('h3',null,'New verified personal records'),
@@ -3645,29 +3684,44 @@ function ExerciseLibraryNotes({exerciseId,dashboard:d,busy,locked,onLoad,onSave}
                             action('Delete note',()=>onSave({action:'delete',noteId:n.id,noteRevision:n.revision}),busy))))))));
 }
 function ExerciseFeedbackForm({row,busy,onSave}){
-    const options={stimulus:['low','moderate','high'],fatigue:['low','moderate','high'],
-        discomfort:['none','mild','limiting'],preference:['avoid','neutral','prefer']};
+    const ratings=['low','moderate','high'],discomfort=['none','mild','limiting'],preference=['avoid','neutral','prefer'];
+    const options=row.straightSetReport?{fatigue:ratings,discomfort,stimulus:ratings,preference}:
+        {stimulus:ratings,fatigue:ratings,discomfort,preference};
     const [feedback,setFeedback]=useState(row.event?.feedback??{});
+    const changed=Object.keys(options).some(k=>(feedback[k]??'')!==(row.event?.feedback?.[k]??''));
     return h('form',{'data-exercise-feedback':row.slotId,onSubmit:e=>{
         e.preventDefault();const values=Object.fromEntries(Object.entries(feedback).filter(([,v])=>!!v));
-        if(Object.keys(values).length)onSave({slotId:row.slotId,previousEventId:row.event?.id??null,feedback:values});
+        if(changed&&Object.keys(values).length)onSave({slotId:row.slotId,previousEventId:row.event?.id??null,feedback:values});
     }},
-        h('h3',null,label(row.exerciseId)),
-        Object.entries(options).map(([k,values])=>h('label',{key:k},label(k),h(UiField,{as:'select',name:k,value:feedback[k]??'',disabled:busy,
+        h('h3',null,exerciseName(row.exerciseId)),
+        row.straightSetReport&&h('p',{className:'wpb-rewrite-support','data-straight-feedback':row.slotId,role:'status'},
+            row.straightSetReport.missing.length?'For your next straight-set review, you can report '+row.straightSetReport.missing.join(' and ')+'.':
+            'Fatigue and discomfort saved for these straight sets. Returning to drop sets or myo reps still requires a separate review.'),
+        h('div',{className:'wpb-feedback-fields'},Object.entries(options).map(([k,values])=>h('label',{key:k},label(k),h(UiField,{as:'select',name:k,value:feedback[k]??'',disabled:busy,
             onChange:e=>setFeedback(old=>({...old,[k]:e.target.value}))},h('option',{value:''},'Not reported'),
-            values.map(v=>h('option',{key:v,value:v},label(v)))))),
-        action('Save exercise feedback',undefined,busy||!Object.values(feedback).some(Boolean),'primary',{type:'submit'}),
+            values.map(v=>h('option',{key:v,value:v},label(v))))))),
+        action('Save exercise feedback',undefined,busy||!changed||!Object.values(feedback).some(Boolean),'primary',{type:'submit'}),
         row.event?.feedback&&action('Clear feedback',()=>onSave({slotId:row.slotId,previousEventId:row.event.id,feedback:null}),busy));
 }
-function WorkoutNotesPanel({dashboard:d,busy,onScope,onSave,onFeedback,onBack,feedbackLocked}){
-    return h('div',{'data-workout-notes':true},
+function WorkoutNotesPanel({dashboard:d,busy,onScope,onSave,onFeedback,onBack,feedbackLocked,newNoteVersion,focusSlot}){
+    const panel=useRef(null),focused=useRef(false);
+    useLayoutEffect(()=>{
+        if(!focusSlot||busy||feedbackLocked||focused.current)return;
+        const form=[...panel.current.querySelectorAll('[data-exercise-feedback]')].find(el=>el.dataset.exerciseFeedback===focusSlot);
+        const report=d.feedback.find(r=>r.slotId===focusSlot)?.straightSetReport;
+        if(!form||!report)return;
+        focused.current=true;
+        form.scrollIntoView({block:'center',behavior:'instant'});
+        form.elements[report.missing[0]??'fatigue'].focus({preventScroll:true});
+    },[focusSlot,d,busy,feedbackLocked]);
+    return h('div',{ref:panel,'data-workout-notes':true},
         action(d.finished?'Back to history':'Back to workout',onBack,busy),
         section('Training notes',h('div',null,
             h('p',null,'Session notes belong to this workout. Exercise notes carry across workouts and can be pinned. Notes do not change your targets.'),
             h('label',null,'Note scope',h(UiField,{as:'select','data-note-scope':true,value:d.exerciseId??'',disabled:busy,
                 onChange:e=>onScope(e.target.value||null)},h('option',{value:''},'This workout'),
                 d.exercises.map(v=>h('option',{key:v,value:v},label(v))))),
-            h(NoteEditor,{key:d.workspaceRevision+':'+(d.exerciseId??''),scope:d.scope,busy,onSave}),
+            h(NoteEditor,{key:JSON.stringify([d.workoutId,d.exerciseId,newNoteVersion]),scope:d.scope,busy,onSave}),
             d.notes.map(n=>h(UiCard,{key:n.id,'data-saved-note':n.id,className:'wpb-rewrite-card'},
                 h('p',null,n.pinned?'Pinned exercise note':'Saved note'),
                 h('p',null,n.text),
@@ -3675,7 +3729,7 @@ function WorkoutNotesPanel({dashboard:d,busy,onScope,onSave,onFeedback,onBack,fe
                     h(NoteEditor,{key:n.revision,note:n,scope:d.scope,busy,onSave}),
                     action('Delete note',()=>onSave({action:'delete',noteId:n.id,noteRevision:n.revision}),busy)))))),
         d.finished&&section('Exercise feedback',h('div',null,
-            h('p',null,'Optional athlete-reported observations inform eligible future coaching reviews. They are not measured hypertrophy or automatic prescription changes.'),
+            h('p',null,'Feedback is optional. It helps with future coaching reviews. Saving it won’t change your current targets.'),
             feedbackLocked&&h('p',null,'Finish the active workout before changing historical feedback.'),
             d.feedback.map(r=>h(ExerciseFeedbackForm,{key:r.slotId+':'+(r.event?.id??''),row:r,busy:busy||feedbackLocked,onSave:onFeedback})))));
 }
@@ -3839,6 +3893,7 @@ function HistoryPanel({history,busy,onPage,onReview,review,onAccept,onCancel,onN
                         h('strong',null,exerciseName(d.exerciseId)),
                         h('p',null,d.previous.load+' '+d.unit+' × '+d.previous.reps+' → '+d.next.load+' '+d.unit+' × '+d.next.reps+' · '+d.sets+' sets'),
                         h('p',null,d.reason),d.sourceCompletedAt&&h('p',null,'Source session: '+date(d.sourceCompletedAt))))),
+                h(StraightSetFeedback,{reports:w.straightSetReports,busy:busy||locked,onOpen:history.activeWorkout?null:slot=>onNotes(w.workoutId,null,slot)}),
                 action('Notes and feedback',()=>onNotes(w.workoutId),busy||locked),
                 !history.activeWorkout&&!review&&h(ReceiptRepairPanel,{key:'repair:'+w.workoutId+':'+history.workspaceRevision,workoutId:w.workoutId,result:receiptRepair,busy,locked,onReview:()=>onCheckReceipts(w.workoutId),onAccept:onApplyReceipts,onCancel:onCancelReceipts}),
                 !locked&&!history.activeWorkout&&h(WorkoutHistoryExport,{key:'export:'+w.workoutId+':'+history.workspaceRevision,workout:w,revision:history.workspaceRevision,busy}),
@@ -3862,6 +3917,8 @@ function HistoryPanel({history,busy,onPage,onReview,review,onAccept,onCancel,onN
                         h('p',{'data-history-issued':true},'Issued: '+historyTarget(row,row.issuedTarget)),
                         h('p',{'data-history-actual':true},row.status==='performed'?'Actual: '+historyTarget(row,row.actual):label(row.status)),
                         !history.activeWorkout&&row.status==='performed'&&row.actual&&w.rows.some(r=>r.identity.slotId===row.identity.slotId&&(r.manualSupplementalSet||r.manualAmplifier))&&h('p',{className:'wpb-rewrite-support'},'This exercise contains reviewed extra work; its linked actuals require reconciliation before correction.'),
+                        row.kind==='working'&&w.straightSetReports?.some(report=>report.slotId===row.identity.slotId)?
+                            h('p',{className:'wpb-rewrite-support'},'This set is part of your straight-set review and is locked.'):
                         !history.activeWorkout&&row.status==='performed'&&row.actual&&!w.rows.some(r=>r.identity.slotId===row.identity.slotId&&(r.manualSupplementalSet||r.manualAmplifier))&&h('details',null,
                             h('summary',null,'Correct actual performance'),
                             h(HistoryActualEditor,{key:JSON.stringify(row.actual),row,busy:busy||locked,
@@ -5228,6 +5285,9 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
     const [workoutHistory,setWorkoutHistory]=useState(null);
     const [supplementalSetReview,setSupplementalSetReview]=useState(null);
     const [manualAmplifierReview,setManualAmplifierReview]=useState(null);
+    const [amplifierRetry,setAmplifierRetry]=useState(false);
+    const [newNoteVersion,setNewNoteVersion]=useState(0);
+    const [feedbackTarget,setFeedbackTarget]=useState(null);
     const [pairTool,setPairTool]=useState(null);
     const [frameTheme,setFrameTheme]=useState(()=>readPresentationTheme());
     const [workoutCompletion,setWorkoutCompletion]=useState(null);
@@ -5630,19 +5690,21 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         slotId:alternatives.slotId,gymId:alternatives.gymId,exerciseId}),result=>{
         if(result.status==='operation_review')setSettingsReview(result);
     });
-    const openManualAmplifier=(slotId,type)=>{
-        setManualAmplifierReview(null);
+    const openManualAmplifier=(slotId,type,straightOnly=false)=>{
+        setManualAmplifierReview(null);setAmplifierRetry(false);
         void run(()=>session.reviewManualAmplifier({workspaceRevision:screen.workspaceRevision,workoutRevision:active.revision,slotId,type}),result=>{
-            if(['manual_amplifier_review','manual_amplifier_hold_review'].includes(result.status))setManualAmplifierReview(result);
+            if(straightOnly&&result.status!=='manual_amplifier_hold_review')setMessage('Straight-set review is unavailable. Your logged sets are unchanged.');
+            else if(['manual_amplifier_review','manual_amplifier_hold_review'].includes(result.status))setManualAmplifierReview(result);
             else if(result.reason==='MANUAL_AMPLIFIER_SUSPENDED_PENDING_REENTRY')
-                setMessage('Keep this exercise straight for now. A previous amplifier caused an adverse response on this equipment. Resume amplifiers only after reviewed reentry.');
+                setMessage('Keep straight sets for now. Drop sets and myo reps are paused after an adverse response on this equipment.');
             else if(result.reason==='MANUAL_AMPLIFIER_HISTORY_REVIEW_REQUIRED')
                 setMessage('The previous amplifier history needs review before another extension. Your completed sets are unchanged.');
         });
     };
     const acceptManualAmplifier=()=>run(()=>session.acceptManualAmplifier({review:manualAmplifierReview,accepted:true}),result=>{
-        if(result.status==='training_ready'){setRailSlot(manualAmplifierReview.slotId);setManualAmplifierReview(null);setMessage(manualAmplifierReview.status==='manual_amplifier_hold_review'?'Straight exposure recorded. After finishing, report fatigue and discomfort in History.':'Amplifier started from your final working set.');}
-        else if(result.reason!=='PERSISTENCE_RESULT_UNKNOWN')setManualAmplifierReview(null);
+        if(result.status==='training_ready'){setRailSlot(manualAmplifierReview.slotId);setManualAmplifierReview(null);setMessage(manualAmplifierReview.status==='manual_amplifier_hold_review'?'Straight sets recorded. You can report fatigue and discomfort after finishing.':'Amplifier started from your final working set.');}
+        else if(result.reason==='PERSISTENCE_RESULT_UNKNOWN')setAmplifierRetry(true);
+        else setManualAmplifierReview(null);
     });
     const openSupplementalSet=slotId=>{
         setSupplementalSetReview(null);
@@ -5687,19 +5749,23 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             setWorkoutEquipment(null);setWorkoutEquipmentReview(null);setPage('Workout');setMessage('Equipment assignment updated.');
         }else if(result.reason!=='PERSISTENCE_RESULT_UNKNOWN')setWorkoutEquipmentReview(null);
     });
-    const openWorkoutNotes=(workoutId,exerciseId=null)=>{
+    const openWorkoutNotes=(workoutId,exerciseId=null,slotId=null)=>{
+        setFeedbackTarget(slotId?{workoutId,slotId,fromCompletion:page==='Home'}:null);
         setPage('Notes');setWorkoutNotes(null);void loadWorkoutNotes(workoutId,exerciseId);
     };
+    // Commit the dashboard and screen revision together. An intermediate
+    // revision mismatch unmounts the whole panel, losing unrelated drafts.
     const saveWorkoutNote=choices=>run(()=>session.saveWorkoutNote({workspaceRevision:screen.workspaceRevision,
         workoutId:workoutNotes.workoutId,exerciseId:workoutNotes.exerciseId,...choices}),result=>{
         if(['training_note_ready','training_note_already_applied'].includes(result.status)){
+            if(choices.action==='save'&&choices.noteId===null)setNewNoteVersion(n=>n+1);
             setWorkoutNotes(result.dashboard);setMessage('Training note saved.');
         }
-    });
+    },false,true);
     const saveWorkoutFeedback=choices=>run(()=>session.saveWorkoutFeedback({workspaceRevision:screen.workspaceRevision,
         workoutId:workoutNotes.workoutId,exerciseId:workoutNotes.exerciseId,...choices}),result=>{
-        if(result.status==='training_ready'){setWorkoutNotes(result.dashboard);setMessage('Exercise feedback saved.');}
-    });
+        if(result.status==='training_ready'){setWorkoutNotes(result.dashboard);setMessage(choices.feedback?'Exercise feedback saved.':'Exercise feedback cleared.');}
+    },false,true);
     const changePage=(name,focus=null,exactWorkoutId=null,retainSettingsSearch=false,performanceScope=null,historyQuery=null)=>{
         setPerformanceReturn(null);
         // A completion announcement belongs to the immediately saved workout, not a later corrected History view.
@@ -5869,7 +5935,12 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
     const event=(type,rowId,actual)=>run(()=>session.event({workspaceRevision:screen.workspaceRevision,
         workoutRevision:active.revision,type,rowId,actual}),result=>{
         if(type==='finish'&&result.status==='training_ready'){
-            if(result.reason==='WORKOUT_COMPLETED')setWorkoutCompletion({workoutId:active.workoutId,performance:result.performance??null});
+            if(result.reason==='WORKOUT_COMPLETED'){
+                const reports=active.rows.filter(row=>row.kind==='working'&&
+                    active.events.some(e=>e.type==='record_manual_amplifier_hold'&&e.review.baseRowId===row.id))
+                    .map(({identity})=>({slotId:identity.slotId,exerciseId:identity.exerciseId,missing:['fatigue','discomfort']}));
+                setWorkoutCompletion({workoutId:active.workoutId,performance:result.performance??null,reports});
+            }
             setPage('Home');setPreview(null);setEquipment(null);
         }
     });
@@ -6280,6 +6351,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         message&&!startLoadIssue&&h('p',{role:'status'},message),
         draftStorageIssue&&(page==='Program'||page==='Home'&&screen?.library?.length===0)&&h('p',{role:'status'},draftStorageIssue),
         workoutCompletion&&page==='Home'&&!active&&h(WorkoutCompletionSummary,{performance:workoutCompletion.performance,workoutId:workoutCompletion.workoutId,busy,
+            reports:workoutCompletion.reports,onFeedback:slotId=>openWorkoutNotes(workoutCompletion.workoutId,null,slotId),
             onHistory:scope=>{
                 if(busy||!screen||!workoutCompletion.workoutId)return;
                 if(!scope){changePage('History',null,workoutCompletion.workoutId);return;}
@@ -7035,9 +7107,11 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 onReadHistory:(filter,after)=>run(async()=>({history:await session.readHistory({workspaceRevision:screen.workspaceRevision,limit:1,filter})}),result=>after(result.history)),
                 onBack:()=>{session.invalidateWorkoutEquipmentReview();setWorkoutEquipmentReview(null);changePage('Workout');}}):h('p',null,'Equipment review unavailable. Return to workout to reopen.')),
         page==='Notes'&&(workoutNotes&&workoutNotes.workspaceRevision===screen?.workspaceRevision?
-            h(WorkoutNotesPanel,{dashboard:workoutNotes,busy,feedbackLocked:!!active,
+            h(WorkoutNotesPanel,{dashboard:workoutNotes,busy,feedbackLocked:!!active,newNoteVersion,
+                focusSlot:feedbackTarget?.workoutId===workoutNotes.workoutId?feedbackTarget.slotId:null,
                 onScope:exerciseId=>loadWorkoutNotes(workoutNotes.workoutId,exerciseId),
-                onSave:saveWorkoutNote,onFeedback:saveWorkoutFeedback,onBack:()=>changePage(workoutNotes.finished?'History':'Workout')}):
+                onSave:saveWorkoutNote,onFeedback:saveWorkoutFeedback,onBack:()=>changePage(workoutNotes.finished?'History':'Workout',null,
+                    feedbackTarget?.fromCompletion?workoutNotes.workoutId:null)}):
             h('p',null,'Notes unavailable. Return to the workout or history to reopen.')),
         page==='History'&&performanceReturn&&h('div',{'data-performance-source-return':performanceReturn.workoutId??'','data-performance-return-scope':performanceReturn.scopeId},
             h('p',{className:'wpb-rewrite-support'},performanceReturn.date?'Completed workouts on '+performanceReturn.date+'.':performanceReturn.workoutId?'Source of the selected verified performance, with matching equipment sets highlighted.':'All completed workouts matching the selected physical equipment and unit.'),
@@ -7085,10 +7159,15 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 const slotRows=active.rows.filter(r=>r.identity.slotId===row.identity.slotId);
                 const finalSlotRow=slotRows.at(-1)?.id===row.id;
                 const supplemental=slotRows.find(r=>r.manualSupplementalSet===true);
-                const canReviewSupplemental=!!issued&&['hypertrophy_isolation','hypertrophy_compound'].includes(issued.role)&&!issued.livePolicy&&!issued.technique&&!issued.amplifierHold&&!issued.amplifierReentry&&!issued.manualEffort&&!issued.strengthScheme&&!issued.percentageProtocol&&!issued.legacyPercentage&&!issued.legacyAdvancedIssuance&&(freestyleActive||!issued.liveAddition)&&!active.executionGroups?.length&&!active.issuance.shortSession&&!active.issuance.temporarySession&&!active.issuance.interruptionReturn&&!active.rows.some(r=>r.kind==='extension'||r.manualSupplementalSet&&(!freestyleActive||r.identity.slotId===row.identity.slotId))&&slotRows.filter(r=>r.kind==='working').every(r=>r.status==='performed'&&r.target.owner===(freestyleActive?'manual':'prescription')&&!r.actual?.pain&&!r.actual?.interrupted&&!r.actual?.nonComparable&&!r.actual?.techniqueBreakdown)&&!!warmupStock?.loads?.length;
+                const held=hasManualAmplifierHold(active,row.identity.slotId);
+                const heldWork=held&&row.kind==='working';
+                const canReviewSupplemental=!held&&!!issued&&['hypertrophy_isolation','hypertrophy_compound'].includes(issued.role)&&!issued.livePolicy&&!issued.technique&&!issued.amplifierHold&&!issued.amplifierReentry&&!issued.manualEffort&&!issued.strengthScheme&&!issued.percentageProtocol&&!issued.legacyPercentage&&!issued.legacyAdvancedIssuance&&(freestyleActive||!issued.liveAddition)&&!active.executionGroups?.length&&!active.issuance.shortSession&&!active.issuance.temporarySession&&!active.issuance.interruptionReturn&&!active.rows.some(r=>r.kind==='extension'||r.manualSupplementalSet&&(!freestyleActive||r.identity.slotId===row.identity.slotId))&&slotRows.filter(r=>r.kind==='working').every(r=>r.status==='performed'&&r.target.owner===(freestyleActive?'manual':'prescription')&&!r.actual?.pain&&!r.actual?.interrupted&&!r.actual?.nonComparable&&!r.actual?.techniqueBreakdown)&&!!warmupStock?.loads?.length;
                 const pairAvailable=firstSlot&&!focusMode&&['add','add_superset','remove'].some(action=>reviewLiveSequence(active,{slotId:row.identity.slotId,action},EXERCISES).status==='live_sequence_review');
                 const finalWork=slotRows.filter(r=>r.kind==='working').at(-1);
-                const canReviewAmplifier=canReviewSupplemental&&!!finalWork&&finalWork.status==='performed'&&finalWork.actual?.rir!=null&&finalWork.actual.rir<=2&&active.timer?.sourceRowId===finalWork.id&&active.timer.startedAt===finalWork.completedAt&&!active.timer.control;
+                const amplifierEligible=canReviewSupplemental&&!!finalWork&&finalWork.status==='performed'&&finalWork.actual?.rir!=null&&finalWork.actual.rir<=2&&active.timer?.sourceRowId===finalWork.id&&active.timer.startedAt===finalWork.completedAt&&!active.timer.control;
+                const straightOnly=!held&&!!finalWork&&workoutView.straightReviewSlot===row.identity.slotId;
+                const remaining=(amplifierEligible||straightOnly)&&exactClock?finalWork.completedAt+30000-exactClock.logicalNow:null;
+                const canReviewAmplifier=amplifierEligible&&remaining!==null&&remaining>=0;
                 // Normal mode keeps other exact row drafts mounted but hidden from
                 // layout, keyboard and accessibility. Only the selected exercise is visible,
                 // as in production WorkoutSession. The engine still owns all issued rows.
@@ -7128,29 +7207,28 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                         baseActual:row.kind==='extension'?active.rows.find(r=>r.id===row.baseRowId&&r.status==='performed')?.actual:null,
                         groupBlocked:row.status==='pending'&&row.kind!=='extension'&&!groupAllowsResolve(active,row),
                         extensionBlocked:row.status==='pending'&&!!pendingExtension&&row.id!==pendingExtension.id,
-                        editBlocked:row.kind!=='extension'&&active.rows.some(r=>(r.kind==='extension'||r.manualSupplementalSet&&!row.manualSupplementalSet)&&r.identity.slotId===row.identity.slotId),
-                        undoBlocked:!groupAllowsUndo(active,row)||row.omissionReason==='TIME_LIMIT'||!!row.manualRosterOmission||!row.manualSupplementalSet&&!!supplemental||active.rows.some(r=>r.baseRowId===row.id&&r.status!=='pending'||row.kind==='working'&&r.kind==='extension'&&r.identity.slotId===row.identity.slotId&&r.baseRowId!==row.id),
+                        editBlocked:heldWork||row.kind!=='extension'&&active.rows.some(r=>(r.kind==='extension'||r.manualSupplementalSet&&!row.manualSupplementalSet)&&r.identity.slotId===row.identity.slotId),
+                        undoBlocked:heldWork||!groupAllowsUndo(active,row)||row.omissionReason==='TIME_LIMIT'||!!row.manualRosterOmission||!row.manualSupplementalSet&&!!supplemental||active.rows.some(r=>r.baseRowId===row.id&&r.status!=='pending'||row.kind==='working'&&r.kind==='extension'&&r.identity.slotId===row.identity.slotId&&r.baseRowId!==row.id),
                         last:workoutView.previousActuals?.byRowId?.[row.id]??null,
                         lastLimited:workoutView.previousActuals?.limited===true,actualStock:workoutView.actualEntryStock?.bySlotId?.[row.identity.slotId],
                         onPlate:(workoutView.actualEntryStock?.bySlotId?.[row.identity.slotId]?.plateInventory||(EXERCISES.find(e=>e.id===id)?.equipment??[]).some(v=>['barbell','smith'].includes(v)))?
                             (row,load)=>openCalculator('plates',row,load):null}),
-                    !focusMode&&finalSlotRow&&h('div',{className:'wpb-m3-supplemental-actions','data-supplemental-slot':row.identity.slotId},
+                    finalSlotRow&&held&&h('p',{'data-straight-sets-recorded':row.identity.slotId,className:'wpb-straight-report'},
+                        'Straight sets recorded and locked. You can report fatigue and discomfort after finishing.'),
+                    !focusMode&&finalSlotRow&&straightOnly&&remaining!==null&&remaining>=0&&
+                        action('Review straight sets',()=>openManualAmplifier(row.identity.slotId,'drop_set',true),busy,'tonal',{'data-review-straight-sets':row.identity.slotId}),
+                    !focusMode&&finalSlotRow&&!held&&h('div',{className:'wpb-m3-supplemental-actions','data-supplemental-slot':row.identity.slotId},
                         supplemental?.status==='pending'?action('Remove added set',()=>removeSupplementalSet(supplemental.id),busy,'text',{'data-remove-live-set':supplemental.id}):
                             !supplemental&&action('+ Add set',()=>openSupplementalSet(row.identity.slotId),busy||!canReviewSupplemental,'text',{'data-add-live-set':row.identity.slotId,title:canReviewSupplemental?'Review one additional working set':'Available after eligible ordinary working sets are logged and stock is verified'}),
                         !freestyleActive&&!supplemental&&action('+ Drop',()=>openManualAmplifier(row.identity.slotId,'drop_set'),busy||!canReviewAmplifier,'text',{'data-manual-amplifier':'drop_set',title:'Review drop set after the final eligible working set'}),
                         !freestyleActive&&!supplemental&&action('+ Myo',()=>openManualAmplifier(row.identity.slotId,'myo_reps'),busy||!canReviewAmplifier||issued?.role!=='hypertrophy_isolation','text',{'data-manual-amplifier':'myo_reps',title:'Review myo reps after the final eligible isolation set'}),
                         supplemental&&h('small',null,'Additional work · original progression sets unchanged')),
-                    finalSlotRow&&manualAmplifierReview?.slotId===row.identity.slotId&&manualAmplifierReview.workspaceRevision===screen.workspaceRevision&&manualAmplifierReview.workoutRevision===active.revision&&manualAmplifierReview.status==='manual_amplifier_hold_review'&&h(SessionChoiceDialog,{title:'Keep straight sets for recovery?',onClose:()=>setManualAmplifierReview(null)},
-                        h('div',{'data-manual-amplifier-hold-review':true},
-                            h('p',null,'A previous amplifier caused an adverse response on this equipment. Record this completed straight-set exposure; no extension will be added. Two consecutive comparable held workouts with reported tolerance are required before reentry.'),
-                            action('Record straight exposure',acceptManualAmplifier,busy,'primary'),action('Cancel amplifier',()=>setManualAmplifierReview(null),busy,'text'))),
-                    finalSlotRow&&manualAmplifierReview?.slotId===row.identity.slotId&&manualAmplifierReview.workspaceRevision===screen.workspaceRevision&&manualAmplifierReview.workoutRevision===active.revision&&manualAmplifierReview.status==='manual_amplifier_review'&&h(SessionChoiceDialog,{title:manualAmplifierReview.protocol.type==='drop_set'?'Start drop set?':'Start myo reps?',onClose:()=>setManualAmplifierReview(null)},
-                        h('div',{'data-manual-amplifier-review':manualAmplifierReview.protocol.type},
-                            h('p',null,'Based on your last actual working set. The saved program stays unchanged.'),
-                            manualAmplifierReview.reentry&&h('p',{'data-manual-amplifier-reentry':true},'Two consecutive reviewed straight-set workouts with reported tolerance support a cautious return. Confirm only if you want to resume this extension.'),
-                            h('ul',null,manualAmplifierReview.stages.map(stage=>h('li',{key:stage.stage},stage.load+' '+stage.unit+' · '+stage.reps.join('–')+' reps · '+stage.restBeforeSeconds+'s rest'))),
-                            h('p',null,'Additional fatigue units: '+manualAmplifierReview.audit.extraFatigueSetUnits+' · '+manualAmplifierReview.protocol.extraSeconds+' seconds. Confirm within 30 seconds of your final set.'),
-                            action('Start reviewed amplifier',acceptManualAmplifier,busy,'primary'),action('Cancel amplifier',()=>setManualAmplifierReview(null),busy,'text'))),
+                    !focusMode&&finalSlotRow&&!freestyleActive&&remaining!==null&&remaining<0&&h('p',{className:'wpb-rewrite-support','data-amplifier-window-closed':true},
+                        straightOnly?'The 30-second straight-set review window has closed.':'The 30-second window for Drop and Myo has closed.'),
+                    finalSlotRow&&manualAmplifierReview?.slotId===row.identity.slotId&&manualAmplifierReview.workspaceRevision===screen.workspaceRevision&&
+                        manualAmplifierReview.workoutRevision===active.revision&&h(AmplifierReviewDialog,{
+                            review:manualAmplifierReview,exercise:exerciseName(id),remaining,busy,retry:amplifierRetry,
+                            onAccept:acceptManualAmplifier,onClose:()=>setManualAmplifierReview(null)}),
                     finalSlotRow&&supplementalSetReview?.slotId===row.identity.slotId&&supplementalSetReview.workspaceRevision===screen.workspaceRevision&&supplementalSetReview.workoutRevision===active.revision&&h(SessionChoiceDialog,{title:'Add a working set?',onClose:()=>setSupplementalSetReview(null)},
                         h('div',{'data-live-set-review':true},h('p',null,target(supplementalSetReview.target)),
                             h('p',null,(freestyleActive?'Workout working sets ':'Weekly working sets ')+supplementalSetReview.audit.beforeSets+' → '+supplementalSetReview.audit.afterSets+(freestyleActive?'':' · session '+Math.ceil(supplementalSetReview.audit.beforeSeconds/60)+' → '+Math.ceil(supplementalSetReview.audit.afterSeconds/60)+' min.')),

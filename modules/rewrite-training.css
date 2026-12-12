@@ -799,3 +799,21 @@
 .wpb-registered-setup-row + .wpb-registered-setup-row {border-block-start:1px solid var(--pi-color-divider);padding-block-start:10px;margin-block-start:10px}
 .wpb-registered-setup-row p {margin-block:4px}
 .wpb-registered-setup-group [data-shared-registered-attachments] {border-block-start:1px solid var(--pi-color-divider);margin-block-start:10px;padding-block-start:8px}
+
+/* Straight-set reviews use the shared sheet, fields and palette. */
+.wpb-rewrite-training .wpb-amplifier-review ol {margin:0;padding:0;list-style:none}
+.wpb-rewrite-training .wpb-amplifier-review li {
+    display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline;justify-content:space-between;
+    border-block-end:1px solid var(--pi-color-divider);padding-block:10px;font-variant-numeric:tabular-nums;
+}
+.wpb-rewrite-training .wpb-amplifier-review li span {color:var(--pi-color-on-muted);font-size:var(--pi-type-support)}
+.wpb-rewrite-training .wpb-amplifier-actions {display:grid;gap:6px}
+.wpb-rewrite-training .wpb-amplifier-actions button {min-height:48px;height:auto;white-space:normal}
+.wpb-rewrite-training .wpb-straight-report {
+    display:grid;gap:8px;padding:12px;margin-block:12px;
+    background:var(--pi-color-control);border-radius:var(--pi-m3-shape-medium,12px);overflow-wrap:anywhere;
+}
+.wpb-rewrite-training .wpb-straight-report p,.wpb-rewrite-training [data-straight-feedback] {margin:0}
+.wpb-rewrite-training .wpb-feedback-fields {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,144px),1fr));gap:8px}
+.wpb-rewrite-training .wpb-feedback-fields select {width:100%;min-height:48px}
+.wpb-rewrite-training [data-exercise-feedback] {padding-block:16px;border-block-start:1px solid var(--pi-color-divider)}

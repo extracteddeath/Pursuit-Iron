@@ -565,11 +565,26 @@ export async function runBrowserWorkspacePilot(){
             // active session. All subsequent working rows, hold consent,
             // feedback and reentry completion use mounted logger controls.
             detached=structuredClone(original);sample=structuredClone(baseSample);
+            // Match the installed root, sheets and palette for this journey.
+            // Restore the fixture document before the unrelated workspace checks.
+            check(!document.getElementById('root'),'manual fixture owns an isolated document');
+            const manualStyles=[],oldStyle=document.documentElement.getAttribute('style');
+            const themeMeta=document.querySelector('meta[name="theme-color"]'),oldTheme=themeMeta?.content;
+            const {applyPresentationTheme,readPresentationTheme}=await import('../modules/presentation-theme.js');
+            const {installAppMotion}=await import('../modules/ui-motion.js'),{installNoticeLayout}=await import('../modules/ui-layout.js');
+            try{
+            applyPresentationTheme(readPresentationTheme(),{storage:{setItem(){}}});
+            await Promise.all(['/app.css','/modules/rewrite-training.css','/modules/workout-machine-switch.css'].map(url=>new Promise((resolve,reject)=>{
+                const link=document.createElement('link');link.rel='stylesheet';link.href=url;
+                link.onload=resolve;link.onerror=()=>reject(Error('Manual fixture stylesheet '+url));
+                manualStyles.push(link);document.head.append(link);
+            })));
             let manualDate=today;
             const manualUI=()=>createTrainingScreenSession(dc,{today:()=>manualDate,clock:()=>sample,newId:()=> 'manual-reentry-ui-'+(++ids)});
             const mounted=async fn=>{
                 const screen=manualUI();await screen.select(dp.id);
-                const shell=document.createElement('div');document.body.append(shell);const mount=createRoot(shell);
+                const shell=document.createElement('div');shell.id='root';document.body.append(shell);const mount=createRoot(shell);
+                const disposeMotion=installAppMotion(shell),disposeLayout=installNoticeLayout(shell);
                 const find=async(predicate,message)=>{const end=globalThis.performance.now()+15000;while(globalThis.performance.now()<end){const value=predicate();if(value)return value;await new Promise(resolve=>setTimeout(resolve,25));}throw Error(message+' '+shell.textContent.slice(-3500));};
                 const btn=title=>[...shell.querySelectorAll('button')].find(e=>e.textContent===title&&!e.disabled);
                 const ready=()=>shell.querySelector('main')?.getAttribute('aria-busy')==='false';
@@ -585,14 +600,27 @@ export async function runBrowserWorkspacePilot(){
                     await find(()=>!detached.activeWorkout&&ready()&&shell.querySelector('[data-workout-completion]'),'mounted workout completion');
                 };
                 const open=async(type)=>{(await find(()=>shell.querySelector('[data-manual-amplifier="'+type+'"]:not(:disabled)'),'mounted amplifier action')).click();};
-                const cap=async name=>{if(globalThis.captureManualAmplifier){await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));await globalThis.captureManualAmplifier(name);}};
+                const cap=async(name,target=shell.querySelector('[role="dialog"]'))=>{
+                    check(target,'missing screenshot target '+name);
+                    if(!target.matches('[role="dialog"]'))target.scrollIntoView({block:'center',behavior:'instant'});
+                    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+                    if(target.matches('[role="dialog"]')){
+                        await find(()=>Number(getComputedStyle(target).opacity)===1&&getComputedStyle(target).transform==='none','review animation settled');
+                        check(!getComputedStyle(target).backgroundColor.startsWith('rgba'),'opaque review');
+                        check([...target.querySelectorAll('button')].every(b=>b.getBoundingClientRect().height>=47.5),'review touch targets');
+                    }
+                    const rect=target.getBoundingClientRect();
+                    check(rect.width>0&&rect.left>=-1&&rect.right<=innerWidth+1&&rect.top<innerHeight&&rect.bottom>0&&
+                        target.scrollWidth<=target.clientWidth+1,'visible manual review '+name);
+                    if(globalThis.captureManualAmplifier)await globalThis.captureManualAmplifier(name);
+                };
                 try{
                     mount.render(createElement(RewriteTrainingScreen,{session:screen}));
                     const resume=await find(()=>btn('Resume workout')||shell.querySelector('[data-row-id]'),'mounted manual reentry logger');
                     if(resume.textContent==='Resume workout')resume.click();
                     await find(()=>ready()&&shell.querySelector('[data-row-id]'),'ready manual reentry logger');
                     await fn({shell,find,btn,ready,log,finish,open,cap});
-                }finally{mount.unmount();shell.remove();}
+                }finally{mount.unmount();disposeMotion();disposeLayout();shell.remove();}
             };
             const issue=async(index)=>{
                 manualDate=addCalendarDays(today,index*4);
@@ -604,6 +632,22 @@ export async function runBrowserWorkspacePilot(){
                 const review=await dc.reviewStart(request);check(review.status==='workout_start_review','manual chain reviewed '+JSON.stringify(review).slice(0,1200));
                 check((await dc.start(review.request)).status==='training_ready','manual chain actual issue');
             };
+            // Recheck an open review with the same clock that owns approval.
+            // The exact 30-second boundary is valid, the next millisecond is not.
+            await mounted(async m=>{
+                await m.open('drop_set');
+                await m.find(()=>m.btn('Start reviewed amplifier'),'initial review ready');
+                for(const ms of [30000,30001]){
+                    sample={...baseSample,wallMs:baseSample.wallMs+ms,elapsedMs:baseSample.elapsedMs+ms};
+                    window.dispatchEvent(new Event('focus'));
+                    if(ms===30000)await m.find(()=>m.shell.querySelector('[data-amplifier-seconds="0"]')&&m.btn('Start reviewed amplifier'),'exact deadline remains available');
+                    else await m.find(()=>m.shell.querySelector('[data-amplifier-expired]')&&!m.btn('Start reviewed amplifier'),'late approval unavailable');
+                }
+                m.btn('Cancel amplifier').click();
+                await m.find(()=>!m.shell.querySelector('[role="dialog"]')&&m.shell.querySelector('[data-amplifier-window-closed]'),'expired review dismissed');
+                check(!m.shell.querySelector('[data-manual-amplifier]:not(:disabled)')&&same(detached,original),'expired controls leave workspace unchanged');
+            });
+            sample=structuredClone(baseSample);
             await mounted(async m=>{
                 await m.open('drop_set');
                 (await m.find(()=>m.btn('Start reviewed amplifier'),'adverse origin approval')).click();
@@ -619,36 +663,74 @@ export async function runBrowserWorkspacePilot(){
             for(let i=1;i<=4;i++){
                 await issue(i);
                 await mounted(async m=>{
-                    for(const row of detached.activeWorkout.rows)await m.log(row);
+                    for(const row of detached.activeWorkout.rows)await m.log(row,row.target.reps,i===4?3:row.target.rir);
                     if(i>=3){
                         const before=structuredClone(detached);
-                        await m.open('drop_set');
+                        const review=async type=>{
+                            if(i===3)return m.open(type);
+                            const straight=await m.find(()=>m.shell.querySelector('[data-review-straight-sets]:not(:disabled)'),'straight review at 3 RIR');
+                            check(straight.dataset.reviewStraightSets===slot&&!m.shell.querySelector('[data-manual-amplifier]:not(:disabled)'),'extra effort never enabled for 3 RIR');
+                            straight.click();
+                        };
+                        await review('drop_set');
                         await m.find(()=>m.shell.querySelector('[data-manual-amplifier-hold-review]'),'mounted straight exposure review');
                         check(same(before,detached),'hold review read-only');
                         (await m.find(()=>m.btn('Cancel amplifier'),'cancel hold review')).click();
                         await m.find(()=>!m.shell.querySelector('[data-manual-amplifier-hold-review]'),'cancelled held exposure');
                         check(same(before,detached),'hold cancel read-only');
-                        await m.open('myo_reps');
+                        await review('myo_reps');
                         await m.find(()=>m.shell.querySelector('[data-manual-amplifier-hold-review]'),'reopened hold review');
                         await m.cap('manual-amplifier-held-exposure-'+i);
                         (await m.find(()=>m.btn('Record straight exposure'),'record held exposure')).click();
                         await m.find(()=>m.ready()&&detached.activeWorkout.events.some(e=>e.type==='record_manual_amplifier_hold'),'actual held event saved');
                         check(same(detached.activeWorkout.rows,before.activeWorkout.rows)&&same(detached.activeWorkout.timer,before.activeWorkout.timer),'held event unchanged rows and timer');
+                        await m.find(()=>m.shell.querySelector('[data-straight-sets-recorded]'),'persistent straight set reminder');
+                        check(!m.shell.querySelector('[data-manual-amplifier]:not(:disabled),[data-add-live-set]:not(:disabled),[data-row-kind="working"] form')&&
+                            !m.btn('Undo set'),'held working rows protected');
                     }
                     const workoutId=detached.activeWorkout.workoutId;await m.finish();
+                    if(i<3)check(!m.shell.querySelector('[data-straight-report]'),'ordinary workouts have no straight-set request');
                     if(i>=3){
                         const receipt=detached.coachingReceipts.find(r=>r.workoutId===workoutId);heldIds.push(receipt.receiptId);
-                        (await m.find(()=>m.shell.querySelector('[data-workout-completion-history]:not(:disabled)'),'open exact completed source')).click();
-                        const card=await m.find(()=>m.ready()&&m.shell.querySelector('[data-history-workout="'+workoutId+'"]'),'exact mounted held history');
-                        [...card.querySelectorAll('button')].find(b=>b.textContent==='Notes and feedback'&&!b.disabled).click();
-                        const form=await m.find(()=>m.ready()&&m.shell.querySelector('[data-exercise-feedback="'+slot+'"]'),'mounted tolerance feedback');
+                        const confirmation=await m.find(()=>m.shell.querySelector('[data-workout-completion] [data-straight-report]'),'completion feedback prompt');
+                        check(confirmation.dataset.straightReport===slot,'exact completion slot');
+                        if(i===3){
+                            await m.cap('manual-amplifier-feedback-prompt',m.shell.querySelector('[data-workout-completion]'));
+                            confirmation.querySelector('button').click();
+                        }else{
+                            (await m.find(()=>m.shell.querySelector('[data-workout-completion-history]:not(:disabled)'),'open exact completed source')).click();
+                            const card=await m.find(()=>m.ready()&&m.shell.querySelector('[data-history-workout="'+workoutId+'"]'),'exact mounted held history');
+                            check(card.querySelectorAll('[data-history-row]').length===3&&!card.querySelector('[data-history-edit]')&&card.querySelector('[data-straight-report]')?.dataset.straightReport===slot,'held set History guarded');
+                            card.querySelector('[data-straight-report] button').click();
+                        }
+                        const reportForm=()=>m.ready()&&m.shell.querySelector('[data-exercise-feedback="'+slot+'"]');
+                        let form=await m.find(reportForm,'mounted tolerance feedback');
+                        check(document.activeElement===form.elements.fatigue&&form.querySelector('[data-straight-feedback]'),'focus first missing report');
+                        if(i===3)await m.cap('manual-amplifier-feedback-form',form);
+                        const draft=m.shell.querySelector('[data-note-form="new"] textarea'),originalNotes=structuredClone(detached.trainingNotes);
+                        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(draft,'Keep this note in progress');
+                        draft.dispatchEvent(new Event('input',{bubbles:true}));
+                        await new Promise(resolve=>requestAnimationFrame(resolve));
                         for(const [name,value] of [['fatigue','low'],['discomfort','none'],['preference','neutral']]){
                             Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(form.elements[name],value);
                             form.elements[name].dispatchEvent(new Event('change',{bubbles:true}));
                             await new Promise(resolve=>requestAnimationFrame(resolve));
+                            if(i===3&&name==='fatigue'){
+                                tick();form.requestSubmit();
+                                form=await m.find(()=>reportForm()&&reportForm()!==form&&reportForm(),'partial feedback saved');
+                                check(form.elements.fatigue.value==='low'&&form.elements.discomfort.value===''&&
+                                    form.querySelector('[data-straight-feedback]').textContent.includes('report discomfort.'),'missing answer remains missing');
+                            }
                         }
                         tick();form.requestSubmit();
                         await m.find(()=>m.ready()&&detached.exerciseFeedbackEvents?.some(e=>e.workoutId===workoutId&&e.feedback?.discomfort==='none'&&e.feedback?.fatigue==='low'),'actual tolerance saved');
+                        check(m.shell.querySelector('[data-note-form="new"] textarea')?.value==='Keep this note in progress'&&
+                            same(detached.trainingNotes,originalNotes),'saving feedback preserves the unsaved note without storing it');
+                        check(reportForm().querySelector('button[type="submit"]').disabled,'unchanged feedback cannot be resubmitted');
+                        m.btn('Back to history').click();
+                        const saved=await m.find(()=>m.ready()&&m.shell.querySelector('[data-history-workout="'+workoutId+'"] [data-straight-report][data-reported="true"]'),'confirmed answers in matching History');
+                        check(saved.dataset.straightReport===slot,'feedback belongs to exact held slot');
+                        if(i===3)await m.cap('manual-amplifier-feedback-saved',saved);
                     }
                 });
             }
@@ -669,17 +751,25 @@ export async function runBrowserWorkspacePilot(){
                 check(marker.review.reentry.adverseReceiptId===origin.receiptId&&same(marker.review.reentry.heldReceiptIds,heldIds),'exact actual held pair and origin');
                 for(const row of detached.activeWorkout.rows.filter(r=>r.kind==='extension'))await m.log(row);
                 await m.finish();
-                await m.cap('manual-amplifier-reentry-completed');
+                await m.cap('manual-amplifier-reentry-completed',m.shell.querySelector('[data-workout-completion]'));
             });
             const {restoreWorkout:restoreManual}=await import('./session-runtime.mjs');
             check(detached.finishedWorkouts.length===preservedManual.length+1&&same(detached.finishedWorkouts.slice(0,-1),preservedManual)&&
                 same(detached.finishedWorkouts.find(r=>r.workoutId===req.workoutId),adverse)&&
                 detached.finishedWorkouts.every(s=>same(restoreManual(JSON.parse(JSON.stringify(s))).state,s)),'manual chain immutable cold replay');
             check(detached.extensionReceipts.filter(r=>r.workoutId==='browser-manual-reentry-5').length===3&&detached.extensionReceipts.filter(r=>r.workoutId==='browser-manual-reentry-5').every(r=>r.status==='performed'),'all actual mounted reentry stages');
+            console.log('M3E_MANUAL_AMPLIFIER_FEEDBACK_PATH',JSON.stringify({actual:true,exactDeadline:true,lateRefused:true,heldRowsLocked:true,
+                straightOnlyAtThreeRIR:true,completionShortcut:true,historyShortcut:true,firstMissingFocused:true,partialReport:true,
+                unsavedNotePreserved:true,unchangedSaveDisabled:true,exactHistoryStatus:true,styledReviews:true}));
             console.log('M3E_MANUAL_AMPLIFIER_MOUNTED_REENTRY',JSON.stringify({actual:true,workouts:6,heldExposures:2,
                 adverseOrigin:true,unmarkedVisits:2,actualToolbar:true,holdCancel:true,holdConsent:true,toleranceForms:true,
                 reentryDisclosure:true,reentryCancel:true,reentryConsent:true,performedStages:3,exactLineage:true,coldReplay:true,immutable:true}));
             check(same(await store.read(),w),'detached amplifier fixtures cannot mutate primary workspace');
+            }finally{
+                manualStyles.forEach(link=>link.remove());
+                if(oldStyle===null)document.documentElement.removeAttribute('style');else document.documentElement.setAttribute('style',oldStyle);
+                if(themeMeta)themeMeta.content=oldTheme;else document.querySelector('meta[name="theme-color"]')?.remove();
+            }
         }
         const bound=await controller.reviewGymBinding({slotId:p.weeks[0].sessions[0].exercises[0].slotId,exerciseId:'overhead_cable_triceps'});
         check(bound.status==='gym_binding_ready',JSON.stringify(bound));

@@ -48,6 +48,30 @@ import {reviewFreestyleIssuance,reviewSavedFreestyleIssuance,readFreestyleRoutin
 
 const refused=(reason,detail=null)=>({status:'controller_unresolved',reason,detail});
 const clone=v=>structuredClone(v);
+// A prompt to report how a particular visit felt. Never infer tolerance
+// or clearance from the presence of a report, or expose the answers in History.
+function straightSetReports(state,index){
+    return state.events.filter(e=>e.type==='record_manual_amplifier_hold').map(e=>{
+        const {slotId,baseRowId}=e.review;
+        const feedback=index.latest?.get(JSON.stringify([state.workoutId,slotId]))?.feedback;
+        const exerciseId=state.rows.find(r=>r.id===baseRowId)?.identity.exerciseId;
+        return {slotId,exerciseId,missing:index.status==='feedback_index_ready'?
+            ['fatigue','discomfort'].filter(k=>!feedback?.[k]):null};
+    });
+}
+// A final set with more than two reps in reserve cannot trigger a new
+// extension. It can still qualify for the separately approved straight sets.
+function straightReviewSlot(w,active){
+    if(!active?.timer||active.timer.control)return null;
+    const last=active.rows.find(r=>r.id===active.timer.sourceRowId);
+    if(last?.kind!=='working'||!(last.actual?.rir>2))return null;
+    const slotId=last.identity.slotId;
+    if(active.rows.some(r=>r.kind==='working'&&r.identity.slotId===slotId&&r.status!=='performed')||
+        !w.extensionReceipts?.some(r=>r.slotId===slotId&&r.identity?.exerciseId===last.identity.exerciseId))return null;
+    const review=reviewScheduledManualAmplifier(w,{expectedWorkspaceRevision:w.revision,expectedRevision:active.revision,
+        choice:{slotId,type:'drop_set',recordHold:true}});
+    return review.status==='manual_amplifier_hold_review'?slotId:null;
+}
 // Display-only exact stock; never substitute history or another physical scope.
 function actualEntryStock(w,active){
     if(!active)return null;
@@ -423,7 +447,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             peakEventAssessment:plan.peakEvent?reviewPeakEvent({plan,today}):null,
             nextSession:session?{weekId:week.id,absoluteWeek:week.absoluteWeek,
                 phase:week.phase,session:clone(session)}:null,
-            activeWorkout:active?clone(active):null,
+            activeWorkout:active?clone(active):null,straightReviewSlot:straightReviewSlot(w,active),
             canStart:!w.activeWorkout&&calendar.issueEligible,
             canResume:!!active};
     }
@@ -928,6 +952,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                 return day!==null&&(!from||day>=from)&&(!to||day<=to);
             });
             const workouts=[];
+            let reportIndex;
             // Historical PRs must use the complete replayed record, never
             // the filtered page or the current workout alone. Keep History
             // usable when record authority is unavailable.
@@ -941,6 +966,8 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                 const state=r.state;
                 if(!verifyFreestyleProgressionProvenance(w,state))return refused('FREESTYLE_PROGRESSION_PROVENANCE_REQUIRED');
                 if(!verifyManualAmplifierDecisionProvenance(w,state))return refused('MANUAL_AMPLIFIER_DECISION_PROVENANCE_REQUIRED');
+                const reports=state.events.some(e=>e.type==='record_manual_amplifier_hold')?
+                    straightSetReports(state,reportIndex??=exerciseFeedbackIndex(w.exerciseFeedbackEvents)):[];
                 // Recap-only projection: use the same clock and performance
                 // authority as Progress, scoped to this already replayed workout.
                 // A single visit can establish an estimate, never an all-time PR.
@@ -957,6 +984,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                     strengthAvailable:recapPerformance?.status==='performance_review',
                     strength:recapPerformance?.status==='performance_review'?recapPerformance.strengthEvidence.map(e=>({scope:e.scope,estimated1RM:e.estimated1RM})):[]};
                 workouts.push({workoutId:state.workoutId,revision:state.revision,finishedAt:state.finishedAt,recapEvidence,
+                    ...(reports.length?{straightSetReports:reports}:{}),
                     ...(state.issuance.freestyle?.progression?{freestyleProgression:clone(state.issuance.freestyle.progression)}:{}),
                     planId:state.issuance.planId,dayId:state.issuance.dayId,weekId:state.issuance.weekId,...(state.issuance.freestyle?{freestyle:true}:{}),
                     completedDate:civil(state.finishedAt),rows:clone(state.rows),
@@ -1403,7 +1431,14 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             if(index.status!=='feedback_index_ready')return index;
             const performed=state.status==='finished'?[...new Map(state.rows.filter(r=>r.kind==='working'&&r.status==='performed')
                 .map(r=>[r.identity.slotId,{slotId:r.identity.slotId,exerciseId:r.identity.exerciseId}])).values()]:[];
-            const feedback=performed.map(r=>({...r,event:clone(index.latest.get(JSON.stringify([workoutId,r.slotId]))??null)}));
+            const reports=performed.length&&state.events.some(e=>e.type==='record_manual_amplifier_hold')&&
+                JSON.stringify(state)===JSON.stringify(snapshot)&&verifyManualAmplifierDecisionProvenance(w,state)?
+                straightSetReports(state,index):[];
+            const feedback=performed.map(r=>{
+                const report=reports.find(x=>x.slotId===r.slotId);
+                return {...r,event:clone(index.latest.get(JSON.stringify([workoutId,r.slotId]))??null),
+                    ...(report?{straightSetReport:report}:{})};
+            });
             return {status:'workout_notes_ready',workspaceRevision:w.revision,workoutId,exerciseId,scope,exercises,
                 notes:notes.notes,feedback,finished:state.status==='finished'};
         },

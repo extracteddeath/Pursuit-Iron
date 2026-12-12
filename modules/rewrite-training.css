@@ -1290,3 +1290,42 @@
 @media(forced-colors:active){
   #root .wpb.wpb-rewrite-shell .wpb-rewrite-gym-summary{background:Canvas;color:CanvasText;border:1px solid CanvasText}
 }
+
+
+/* Program is a management directory, not a collection of dashboard cards.
+   Reuse the list-item anatomy but give the readable column the available
+   width, especially on compact phones. The app-bar shortcut returns here. */
+#root .wpb.wpb-rewrite-shell [data-program-section-directory]{
+  display:grid;gap:0;min-width:0;
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-program-directory-title{
+  margin:0;padding:var(--pi-m3-space-12,12px) var(--pi-m3-space-8,8px);
+}
+#root .wpb.wpb-rewrite-shell [data-program-section-directory] .wpb-ui-list-item{
+  display:grid;grid-template-columns:36px minmax(0,1fr) 18px;
+  align-items:center;gap:var(--pi-m3-space-12,12px);width:100%;min-width:0;
+  min-height:var(--pi-m3-touch-min,48px);
+  padding:var(--pi-m3-space-8,8px);text-align:start;
+}
+#root .wpb.wpb-rewrite-shell [data-program-section-directory] .wpb-ui-list-leading{
+  width:36px;height:36px
+}
+#root .wpb.wpb-rewrite-shell [data-program-section-directory] .wpb-ui-list-content{
+  width:100%;min-width:0;white-space:normal
+}
+#root .wpb.wpb-rewrite-shell [data-program-section-directory] .wpb-ui-list-trailing{
+  width:18px;display:grid;place-items:center
+}
+#root .wpb.wpb-rewrite-shell [data-program-section-directory]:focus-visible{
+  outline:2px solid var(--pi-m3-focus-ring);outline-offset:-2px
+}
+@media(max-width:399px){
+  #root .wpb.wpb-rewrite-shell [data-program-section-directory] .wpb-ui-list-item{
+    grid-template-columns:32px minmax(0,1fr) 16px;
+    gap:var(--pi-m3-space-8,8px);
+    padding-inline:var(--pi-m3-space-8,8px)
+  }
+  #root .wpb.wpb-rewrite-shell [data-program-section-directory] .wpb-ui-list-leading{width:32px;height:32px}
+  #root .wpb.wpb-rewrite-shell [data-program-section-directory] .wpb-ui-list-trailing,
+  #root .wpb.wpb-rewrite-shell [data-program-section-directory] .wpb-ui-list-trailing svg{width:16px}
+}

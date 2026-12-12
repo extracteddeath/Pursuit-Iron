@@ -1,0 +1,21 @@
+name: Saved week plain text
+on:
+  push:
+    branches: ['draft/m3e-numeric-history-after-b926']
+    paths: ['.github/workflows/m3e-saved-week-text.yml','rewrite-engine/browser-saved-week-text-pilot.mjs','rewrite-engine/program-sharing.mjs']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  mounted:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+      - run: node --test rewrite-engine/program-sharing.test.mjs
+      - run: node scripts/finalize-release.mjs
+      - run: PURSUIT_WEEK_TEXT_ONLY=1 node rewrite-engine/legacy-browser-staging-pilot.mjs

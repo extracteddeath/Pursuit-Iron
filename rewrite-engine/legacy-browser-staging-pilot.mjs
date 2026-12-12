@@ -76,7 +76,20 @@ let browser;
 try{
     browser=await puppeteer.launch({executablePath:process.env.CHROME_BIN||'/usr/bin/google-chrome',
         headless:true,protocolTimeout:process.env.PURSUIT_FREESTYLE_ONLY==='1'?2400000:uiBatchOnly||process.env.PURSUIT_SPECIALIZED_RECOVERY==='1'?1080000:600000,args:['--no-sandbox','--disable-dev-shm-usage']});
-    if(process.env.PURSUIT_CONTINUOUS_PERSONAL_REST_ONLY==='1'){
+    if(process.env.PURSUIT_WEEK_TEXT_ONLY==='1'){
+        const context=await browser.createBrowserContext(),page=await context.newPage();
+        try{
+            const origin='http://127.0.0.1:'+server.address().port;
+            await context.overridePermissions(origin,['clipboard-read','clipboard-write']);
+            await page.goto(origin+'/');
+            const result=await page.evaluate(async()=>{
+                const {runSavedWeekTextPilot}=await import('/rewrite-engine/browser-saved-week-text-pilot.mjs');
+                return runSavedWeekTextPilot();
+            });
+            assert.deepEqual(result,{selectedWeek:true,exactClipboard:true,visibleFallback:true,staleCleared:true,workspaceUnchanged:true});
+            console.log('M3E_SAVED_WEEK_PLAIN_TEXT',JSON.stringify(result));
+        }finally{await context.close();}
+    }else if(process.env.PURSUIT_CONTINUOUS_PERSONAL_REST_ONLY==='1'){
         const context=await browser.createBrowserContext(),page=await context.newPage();
         try{
             page.on('pageerror',e=>console.error('CONTINUOUS_PERSONAL_REST_PAGE_ERROR',e.stack??String(e)));

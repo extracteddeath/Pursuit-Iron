@@ -3242,6 +3242,25 @@ function LegacyShareMapping({source,busy,onReview}){
             dayIndex:s.dayIndex,slotIndex:s.slotIndex,...Object.fromEntries(required(s).map(k=>[k,choices[k]?values[slotKey(s)][k]:Number(values[slotKey(s)][k])]))
         }))}),busy||!complete,'tonal'));
 }
+function SavedWeekText({text,busy}){
+    const [status,setStatus]=useState('');
+    const pending=useRef(false);
+    const copy=async()=>{
+        if(pending.current)return;
+        pending.current=true;
+        setStatus('Copying…');
+        try{
+            await navigator.clipboard.writeText(text);
+            setStatus('Week copied.');
+        }catch{
+            setStatus('Clipboard unavailable. Select the week text to copy it manually.');
+        }finally{pending.current=false;}
+    };
+    return h('div',{'data-saved-week-text':true},
+        h('label',null,'Week as plain text',h(UiField,{as:'textarea',readOnly:true,value:text,rows:5})),
+        action('Copy plain text',copy,busy||status==='Copying…','tonal'),
+        status&&h('p',{role:'status'},status));
+}
 function ProgramSharePanel({session,screen,busy,run,onImported}){
     const plan=screen.view?.plan,revision=screen.workspaceRevision,locked=busy||screen.selectionLocked;
     const [kind,setKind]=useState('week'),[weekId,setWeekId]=useState(plan?.weeks[0]?.id??'');
@@ -3296,6 +3315,7 @@ function ProgramSharePanel({session,screen,busy,run,onImported}){
                     if(['program_share_ready','program_cycle_share_ready'].includes(result.status))setExported({...result,revision});
                 }),locked||!title.trim()),
                 currentExport&&!locked&&h('div',{'data-share-code':true},
+                    currentExport.status==='program_share_ready'&&typeof currentExport.text==='string'&&h(SavedWeekText,{key:currentExport.code,text:currentExport.text,busy}),
                     h('label',null,'Share code',h(UiField,{as:'textarea',value:currentExport.code,readOnly:true,rows:5})),
                     action('Copy share code',async()=>{try{await navigator.clipboard.writeText(currentExport.code);}catch{/* Select and copy the visible code manually. */}},busy),
                     h(BackupDownload,{bytes:currentExport.code,name:'pursuit-iron-program.txt',caption:'Download program code',mediaType:'text/plain',actionVariant:'tonal'}),

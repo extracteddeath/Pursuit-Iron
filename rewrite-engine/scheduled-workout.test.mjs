@@ -4042,6 +4042,58 @@ test('planned custom exercise scoped catalog supports actual ordinary progressio
         console.log('M3E_PERSONAL_ALTERNATING_METHOD_COMPOSITION',JSON.stringify({pairFirst,workouts:2,sets:12,receipts:4,
             rounds:3,transitionSeconds:10,savedSeconds:group.schedule.savedSeconds,exactAlternation:true,otherMemberUnchanged:true,
             priorReferences:2,heldLoad:25,optimize:true,refresh:true,coldReplay:true,immutable:true}));
+        if(pairFirst){
+            // Fork the still-unissued edited state. Convert, reverse, unlink,
+            // and re-pair using real explicit reviews, preserving method bytes.
+            const baseline=structuredClone(state),owned=structuredClone(own),partner=structuredClone(d.exercises.find(e=>e.slotId==='upper:triceps'));
+            const checkReconstruction=async(kind,orderIds)=>{
+                const plan=state.plans[0],w=plan.weeks[1],day=w.sessions[0];
+                assert.deepEqual(day.exercises.map(e=>e.slotId),orderIds);
+                assert.deepEqual(day.exercises.find(e=>e.slotId===slot),owned);
+                assert.deepEqual(day.exercises.find(e=>e.slotId==='upper:triceps'),partner);
+                assert.equal(day.executionGroups?.[0]?.kind??'unpaired',kind);
+                assert.equal(w.audit.workingSets,edited.audit.workingSets);
+                assert.deepEqual(state.finishedWorkouts,baseline.finishedWorkouts);
+                assert.deepEqual(state.coachingReceipts,baseline.coachingReceipts);
+                assert.deepEqual(plan.weeks.filter(x=>x.id!==week.id),baseline.plans[0].weeks.filter(x=>x.id!==week.id));
+                const saved=await restoreSavedConstruction(plan,EXERCISES);
+                assert.equal(saved.status,'saved_construction_ready');
+                for(const operation of ['optimize','refresh']){
+                    const recon=await reviewPlanOperation(state,{...request(operation),scopeWeekIds:[week.id],construction:saved.construction,recordConstructionRecipe:true});
+                    assert.equal(recon.status,'operation_unchanged',JSON.stringify({kind,operation,reason:recon.reason,detail:recon.detail}));
+                }
+                return w;
+            };
+            const sequential=pair();sequential.pairEdit.kind='ordered_sequence';delete sequential.pairEdit.transitionSeconds;
+            await commit(sequential);
+            const converted=await checkReconstruction('ordered_sequence',[slot,'upper:triceps']);
+            assert.equal(converted.audit.days[0].seconds,week.audit.days[0].seconds);
+            const reverse=pair();reverse.pairEdit.optionIds=['upper:triceps',slot];
+            await commit(reverse);
+            const reversed=await checkReconstruction('superset',['upper:triceps',slot]);
+            assert.equal(reversed.sessions[0].executionGroups[0].schedule.rounds,3);
+            const remove={...request('edit_exercise_pair'),pairEdit:{action:'remove',weekIds:[week.id],dayId:day.dayId,groupId:group.id}};
+            await commit(remove);
+            const removed=await checkReconstruction('unpaired',['upper:triceps',slot]);
+            assert.equal(removed.audit.days[0].seconds,week.audit.days[0].seconds);
+            await commit(pair());
+            const repaired=await checkReconstruction('superset',[slot,'upper:triceps']);
+            assert.equal(repaired.audit.days[0].seconds,edited.audit.days[0].seconds);
+            const reissued=runEqual(state,'2026-12-08','method-pair-repaired',false);
+            assert.equal(reissued.status,'training_ready',JSON.stringify({reason:reissued.reason,detail:reissued.detail}));
+            const runtime=reissued.workspace.activeWorkout;
+            assert.deepEqual(runtime.executionGroups[0].rowIds.map(rowId=>runtime.rows.find(r=>r.id===rowId).identity.slotId),[slot,'upper:triceps',slot,'upper:triceps',slot,'upper:triceps']);
+            for(const prior of equalBase.coachingReceipts)assert.equal(reissued.reviews.find(x=>x.slotId===prior.identity.slotId)?.referenceId,prior.receiptId);
+            assert.ok(runtime.rows.filter(r=>r.identity.slotId===slot).every(r=>r.issuedTarget.load===25));
+            const completed=finishEqual(reissued.workspace);
+            assert.deepEqual(completed.coachingReceipts.slice(0,2),baseline.coachingReceipts);
+            assert.deepEqual(completed.finishedWorkouts.slice(0,1),baseline.finishedWorkouts);
+            assert.equal(completed.coachingReceipts.length,4);
+            assert.deepEqual(restoreWorkout(JSON.parse(JSON.stringify(completed.finishedWorkouts.at(-1)))).state,completed.finishedWorkouts.at(-1));
+            console.log('M3E_PERSONAL_METHOD_PAIR_EDIT_LIFECYCLE',JSON.stringify({converted:true,reversed:true,removed:true,repaired:true,
+                retainedOrder:true,exactDose:true,exactTiming:true,exactMethod:true,partnerUnchanged:true,optimize:true,refresh:true,
+                workouts:2,sets:12,receipts:4,heldLoad:25,coldReplay:true,immutable:true}));
+        }
     }
 
 

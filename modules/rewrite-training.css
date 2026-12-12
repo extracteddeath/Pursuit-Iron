@@ -126,7 +126,43 @@
 .wpb-rewrite-theme-grid>.wpb-ui-choice{min-width:0;min-height:48px;justify-content:flex-start;white-space:normal;gap:var(--pi-space-2)}
 .wpb-rewrite-theme-swatch{width:24px;height:24px;flex:none;border-radius:50%;border:1px solid var(--pi-color-divider)}
 
-/* Review layout: semantic palette and shared action anatomy remain authoritative. */
+/* Review layout: semantic palette and shared action anatomy remain authoritative.
+   One readable inline consent hierarchy, including long Coach and backup reviews.
+   The native review region, confirmation ownership and focus target do not change.
+   This layout is intentionally outside the flat working-set logger. */
+#root .wpb .wpb-ui-review-body{
+  display:flex;flex-direction:column;align-items:stretch;gap:var(--pi-m3-space-8);
+  min-width:0;overflow-wrap:anywhere;scroll-margin-block:var(--pi-m3-space-8);
+  font-size:var(--pi-m3-type-body-medium-size);line-height:var(--pi-m3-type-body-medium-line);
+  color:var(--pi-m3-on-surface-container);
+}
+#root .wpb .wpb-ui-review-body>p{margin:0;line-height:var(--pi-m3-type-body-medium-line)}
+#root .wpb .wpb-ui-review-body>h3{margin:0;font-size:var(--pi-m3-type-title-medium-size);line-height:var(--pi-m3-type-title-medium-line)}
+#root .wpb .wpb-ui-review-body>ul,#root .wpb .wpb-ui-review-body>ol{margin:0;padding-inline-start:var(--pi-m3-space-24)}
+#root .wpb .wpb-ui-review-body>button.wpb-ui-action{
+  box-sizing:border-box;align-self:stretch;width:100%;min-height:var(--pi-m3-touch-min);
+  margin:0;white-space:normal;text-align:center;overflow-wrap:anywhere;
+}
+#root .wpb .wpb-ui-review-body>button.wpb-ui-action[data-action="primary"]{margin-block-start:var(--pi-m3-space-4)}
+#root .wpb .wpb-ui-review-body:focus-visible{outline-offset:3px}
+#root .wpb .wpb-ui-review-body [data-short-session-review]{
+  min-width:0;padding:var(--pi-m3-space-12);border-radius:var(--pi-m3-shape-medium);
+  background:var(--pi-m3-secondary-container);color:var(--pi-m3-on-secondary-container);
+}
+#root .wpb .wpb-ui-review-body [data-short-session-review]>:last-child{margin-block-end:0}
+#root .wpb .wpb-ui-review-body>[data-preview-row]{
+  min-width:0;padding-block:var(--pi-m3-space-8);border-block-end:1px solid var(--pi-m3-outline-variant);
+  font-variant-numeric:tabular-nums;
+}
+#root .wpb .wpb-ui-review-body>[data-preview-omitted]{
+  color:var(--pi-m3-on-surface-variant);
+  border-inline-start:2px solid var(--pi-m3-outline);
+  padding-inline-start:var(--pi-m3-space-8);
+}
+@media(forced-colors:active){
+  #root .wpb .wpb-ui-review-body [data-short-session-review]{border:1px solid CanvasText;background:Canvas;color:CanvasText}
+}
+
 .wpb-rewrite-management-actions{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr));gap:var(--pi-space-2);margin-block:var(--pi-space-2)}
 .wpb-rewrite-management-option{display:flex;flex-direction:column;gap:var(--pi-space-1);min-width:0;background:var(--pi-color-control);border-radius:var(--pi-shape-action,20px);padding:var(--pi-space-3)}
 .wpb-rewrite-management-option p{flex:1;margin:0;font-size:var(--pi-type-support);color:var(--pi-color-on-muted)}

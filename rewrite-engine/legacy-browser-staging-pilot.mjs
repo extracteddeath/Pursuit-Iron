@@ -1304,9 +1304,12 @@ try{
                         const sectionKeys=await page.$eval('[data-exercise-detail-jump]',els=>els.map(el=>el.dataset.exerciseDetailJump));
                         assert.ok(sectionKeys.includes('equipment')&&sectionKeys.includes('notes')&&sectionKeys.includes('history'));
                         await page.evaluate(()=>{window.__exerciseDetailFormReference=document.querySelector('[data-exercise-form-reference="db_curl"]');});
+                        assert.equal(await page.$eval('[data-exercise-detail-navigation]',el=>el.open),false,'secondary navigation is quiet by default');
                         for(const key of sectionKeys){
+                            await page.$eval('[data-exercise-detail-navigation] summary',el=>el.click());
+                            await page.waitForFunction(()=>document.querySelector('[data-exercise-detail-navigation]')?.open===true);
                             await page.$eval('[data-exercise-detail-jump="'+key+'"]',el=>el.click());
-                            await page.waitForFunction(key=>document.activeElement?.dataset.exerciseDetailSection===key,{},key);
+                            await page.waitForFunction(key=>document.activeElement?.dataset.exerciseDetailSection===key&&!document.querySelector('[data-exercise-detail-navigation]')?.open,{},key);
                             assert.equal(await page.evaluate(()=>window.__exerciseDetailFormReference===document.querySelector('[data-exercise-form-reference="db_curl"]')),true);
                         }
                         await page.$eval('[data-exercise-detail-overview-return]',el=>el.click());
@@ -1315,6 +1318,8 @@ try{
                             for(const width of [320,393,840,1280]){
                                 await page.setViewport({...detailViewport,width,height:width>=840?900:852});
                                 await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+                                await page.$eval('[data-exercise-detail-navigation] summary',el=>el.click());
+                                await page.waitForFunction(()=>document.querySelector('[data-exercise-detail-navigation]')?.open===true);
                                 const record=await page.$eval('[data-exercise-detail-section="overview"]',el=>{
                                     const rect=el.getBoundingClientRect(),controls=[...el.querySelectorAll('[data-exercise-detail-jump]')],muscles=el.querySelector('.wpb-rewrite-exercise-muscles'),form=el.querySelector('.wpb-rewrite-exercise-form-section');
                                     return {width:innerWidth,links:controls.length,touch:controls.every(b=>b.getBoundingClientRect().height>=47.5&&b.getBoundingClientRect().width>=47.5),
@@ -1323,12 +1328,14 @@ try{
                                 });
                                 assert.ok(record.width===width&&record.links===sectionKeys.length&&record.touch&&record.contained&&record.muscleFirst&&record.roleCount>0&&record.noOverflow,JSON.stringify(record));
                                 detailGeometry.push(record);
+                                await page.$eval('[data-exercise-detail-navigation] summary',el=>el.click());
+                                await page.waitForFunction(()=>document.querySelector('[data-exercise-detail-navigation]')?.open===false);
                                 await page.$eval('[data-exercise-detail-section="overview"]',el=>el.scrollIntoView({block:'start',behavior:'instant'}));
                                 await capture(page,route+'-exercise-detail-overview-'+width);
                             }
                         }finally{await page.setViewport(detailViewport);}
                         assert.deepEqual(await snapshot(),detailBefore,'exercise detail task navigation is read only');
-                        console.log('M3E_EXERCISE_DETAIL_TASK_NAVIGATION',JSON.stringify({actual:true,sections:sectionKeys,focus:true,overviewReturn:true,formRetained:true,geometry:detailGeometry,readOnly:true}));
+                        console.log('M3E_EXERCISE_DETAIL_TASK_NAVIGATION',JSON.stringify({actual:true,sections:sectionKeys,focus:true,overviewReturn:true,formRetained:true,collapsedByDefault:true,geometry:detailGeometry,readOnly:true}));
                         const loadArchiveGoal=await page.evaluate(()=>{const b=[...document.querySelectorAll('button')].find(b=>b.textContent==='Load verified exercise history');if(b){b.click();return true;}return false;});
                         await page.waitForSelector('[data-archived-exercise-goal="db_curl"]');
                         const goalRef=await page.$eval('[data-archived-exercise-goal="db_curl"]',el=>({text:el.textContent,copy:!!el.querySelector('[data-copy-archived-goal]')}));

@@ -1384,3 +1384,42 @@
 #root .wpb.wpb-rewrite-shell [data-coach-section]:focus-visible{
   outline:2px solid var(--pi-m3-focus-ring);outline-offset:-2px;
 }
+
+/* Plan is a schedule, so the next session's actual set count and estimated
+   time must survive narrow widths before the optional exercise preview. */
+#root .wpb.wpb-rewrite-shell .wpb-plan-session-task-summary{
+  display:grid;gap:2px;min-width:0;white-space:normal;
+}
+#root .wpb.wpb-rewrite-shell .wpb-plan-session-dose-summary{
+  font-size:var(--pi-m3-type-body-medium-size,.875rem);line-height:1.25rem;
+  font-weight:600;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;
+}
+#root .wpb.wpb-rewrite-shell .wpb-plan-session-lead{
+  color:var(--pi-m3-on-surface-variant,var(--wpb-theme-muted));
+  font-size:var(--pi-m3-type-body-small-size,.75rem);line-height:1rem;
+  white-space:normal;overflow-wrap:anywhere;
+}
+#root .wpb.wpb-rewrite-shell .wpb-plan .wpb-plan-session-title{flex-wrap:wrap}
+#root .wpb.wpb-rewrite-shell .wpb-plan .wpb-plan-session-name{
+  white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;
+}
+@media(max-width:399px){
+  #root .wpb.wpb-rewrite-shell .wpb-plan .wpb-plan-session>.wpb-plan-session-link{
+    gap:var(--pi-m3-space-8,8px);padding-inline:var(--pi-m3-space-12,12px)
+  }
+  #root .wpb.wpb-rewrite-shell .wpb-plan .wpb-plan-session-mark{width:36px;height:36px}
+  #root .wpb.wpb-rewrite-shell .wpb-plan .wpb-plan-session-trains{margin-inline-start:56px}
+  #root .wpb.wpb-rewrite-shell .wpb-plan .wpb-plan-session-exercises>li{
+    gap:var(--pi-m3-space-8,8px);padding-inline:var(--pi-m3-space-8,8px)
+  }
+}
+/* The gallery explanation is available on demand rather than competing with
+   discovery. Search and filter stay above the count and disclosure. */
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-gallery-results{
+  display:grid;gap:var(--pi-m3-space-4,4px);min-width:0;
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-gallery-results>p{margin:0}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-gallery-results details>summary{
+  min-height:var(--pi-m3-touch-min,48px);align-content:center;
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-gallery-results details>p{margin-block:4px 12px}

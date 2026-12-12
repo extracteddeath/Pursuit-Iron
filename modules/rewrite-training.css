@@ -1665,3 +1665,40 @@
 #root .wpb.wpb-rewrite-shell .wpb-loading-calculator .wpb-calculator-body:has([data-calculator-task-context]) .wpb-calculator-result{
   margin-block:0;
 }
+
+/* Program library: search is the main discovery control, filters are a
+   related group, and the program name and its evidence remain together.
+   Use flat result separators rather than a card for each control. */
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-program-discovery{
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;min-width:0;
+  padding-block:16px;border-block-start:1px solid var(--pi-m3-outline-variant,var(--pi-color-divider));
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-program-discovery>label{
+  display:grid;align-content:start;gap:4px;min-width:0;
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-program-discovery>label:first-child,
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-program-discovery>label:has([data-library-order]),
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-program-discovery>p,
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-program-discovery>button{
+  grid-column:1/-1;
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-program-discovery :is(input,select){
+  width:100%;min-width:0;min-height:48px;
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-program-discovery>p{margin:0}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-program-result{
+  display:grid;gap:4px;min-width:0;padding-block:12px;
+  border-block-start:1px solid var(--pi-m3-outline-variant,var(--pi-color-divider));
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-program-result>[data-library-plan-progress]{
+  margin:0;line-height:1.4;overflow-wrap:anywhere;
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-program-result>[data-preview-library-plan]{
+  justify-self:start;min-height:48px;
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-program-result>.wpb-rewrite-program-option{
+  justify-content:flex-start;min-height:48px;text-align:start;
+}
+@media(max-width:359px){
+  #root .wpb.wpb-rewrite-shell .wpb-rewrite-program-discovery{grid-template-columns:minmax(0,1fr)}
+}

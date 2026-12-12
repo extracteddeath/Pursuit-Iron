@@ -638,13 +638,19 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             if(result.status==='training_ready')await read();
             return result;
         }),
-        reviewManualAmplifier:({workspaceRevision,workoutRevision,slotId,type}={})=>exclusive(async()=>{
+        reviewManualAmplifier:({workspaceRevision,workoutRevision,slotId,type,straightOnly=false}={})=>exclusive(async()=>{
             manualAmplifierReview=null;const current=await read(),active=workoutView(current)?.activeWorkout;
             if(!active||current.workspaceRevision!==workspaceRevision||active.revision!==workoutRevision)return refuse('WORKOUT_VIEW_STALE');
             const projection=await controller.reviewClock(clock()),base=active.rows.filter(r=>r.identity.slotId===slotId&&r.kind==='working').at(-1);
             if(projection.status!=='workout_clock_ready')return refuse('WORKOUT_CLOCK_REVIEW_REQUIRED',projection);
             if(!base||base.status!=='performed'||projection.logicalNow>base.completedAt+30000)return refuse('MANUAL_AMPLIFIER_REST_WINDOW_EXPIRED');
-            const reviewed=await controller.reviewManualAmplifier({expectedWorkspaceRevision:workspaceRevision,expectedRevision:workoutRevision,choice:{slotId,type,recordHold:true}});
+            const request={expectedWorkspaceRevision:workspaceRevision,expectedRevision:workoutRevision};
+            let reviewed=await controller.reviewManualAmplifier({...request,choice:{slotId,type,recordHold:true}});
+            // A normal amplifier action may present a pending straight-set
+            // review; otherwise request the separate extension review. A
+            // dedicated straight-only action must never open that review.
+            if(!straightOnly&&reviewed.reason==='MANUAL_AMPLIFIER_HOLD_NOT_PENDING')
+                reviewed=await controller.reviewManualAmplifier({...request,choice:{slotId,type}});
             if(['manual_amplifier_review','manual_amplifier_hold_review'].includes(reviewed.status))manualAmplifierReview={review:structuredClone(reviewed),request:null};
             return reviewed;
         }),

@@ -2792,6 +2792,59 @@ test('planned custom exercise scoped catalog supports actual ordinary progressio
         assert.deepEqual(pairBase,baseline);
         console.log('M3E_PERSONAL_EXERCISE_ORDER',JSON.stringify({review:true,exactCatalog:true,forgedRefused:true,sets:6,unchangedAudit:true,
             unchangedOtherWeeks:true,optimize:true,refresh:true,undo:true,reapply:true,actualOrder:true,receipts:2,coldReplay:true,immutable:true}));
+
+        // Edit the next personal prescription after the reversed workout is recorded.
+        const predecessor=structuredClone(reordered);
+        const nextWeek=reordered.plans[0].weeks[1],nextDay=nextWeek.sessions[0];
+        const personal=nextDay.exercises.find(e=>e.slotId===slot);
+        const prior=personal.prescription;
+        const reps=[Math.min(prior.reps[0]+1,prior.reps[1]),prior.reps[1]];
+        const rir=prior.rir===5?4:prior.rir+1;
+        const edit=await ui.reviewPlanSettings({kind:'edit_program_prescription',workspaceRevision:reordered.revision,
+            prescriptionEdit:{weekId:nextWeek.id,dayId:nextDay.dayId,slotId:slot,sets:personal.sets,reps,rir,method:prior.progressionMethod}});
+        assert.equal(edit.status,'operation_review',JSON.stringify({reason:edit.reason,detail:edit.detail}));
+        assert.equal((await ui.acceptPlanSettings({accepted:true,fingerprint:edit.approvalFingerprint})).status,'transaction_committed');
+        assert.deepEqual(reordered.plans[0].weeks[0],predecessor.plans[0].weeks[0]);
+        assert.deepEqual(reordered.plans[0].customCatalogSnapshots,predecessor.plans[0].customCatalogSnapshots);
+        assert.deepEqual(reordered.gymRegistry,predecessor.gymRegistry);
+        assert.deepEqual(reordered.coachingReceipts,predecessor.coachingReceipts);
+        const combinedRecipe=await restoreSavedConstruction(reordered.plans[0],EXERCISES);
+        assert.equal(combinedRecipe.status,'saved_construction_ready');
+        for(const operation of ['optimize','refresh']){
+            const recon=await reviewPlanOperation(reordered,{operation,expectedWorkspaceRevision:reordered.revision,
+                sourcePlanId:p.id,expectedPlanRevision:reordered.plans[0].revision,targetPolicyVersion:p.policyVersion,
+                scopeWeekIds:[nextWeek.id],construction:combinedRecipe.construction,recordConstructionRecipe:true});
+            assert.equal(recon.status,'operation_unchanged',JSON.stringify({operation,reason:recon.reason,detail:recon.detail}));
+        }
+        const nextSession=calendarToday(reordered.plans[0],'2026-12-08').next;
+        const bindings=equipment.map(({calibrationLoad,...binding})=>binding);
+        const repeat=startScheduledWorkout(reordered,{expectedWorkspaceRevision:reordered.revision,
+            expectedPlanRevision:reordered.plans[0].revision,planId:p.id,sessionId:nextSession.id,today:'2026-12-08',
+            issuedAt:Date.parse('2026-12-08T15:00Z'),workoutId:'personal-after-order-prescription',equipment:bindings});
+        assert.equal(repeat.status,'training_ready',JSON.stringify({reason:repeat.reason,detail:repeat.detail}));
+        for(const receipt of predecessor.coachingReceipts){
+            assert.equal(repeat.reviews.find(r=>r.slotId===receipt.identity.slotId)?.referenceId,receipt.receiptId);
+        }
+        const active=repeat.workspace.activeWorkout;
+        assert.deepEqual(active.rows.map(r=>r.identity.slotId),nextDay.exercises.flatMap(e=>Array(e.sets).fill(e.slotId)));
+        const issuedPersonal=active.issuance.exercises.find(e=>e.identity.slotId===slot);
+        assert.deepEqual(issuedPersonal.customCatalog,snapshot);
+        assert.equal(issuedPersonal.progressionContext.method,prior.progressionMethod);
+        assert.deepEqual(issuedPersonal.progressionContext.reps,reps);
+        assert.equal(issuedPersonal.progressionContext.rir,rir);
+        let actual=repeat.workspace;
+        for(const row of active.rows){
+            const {load,reps,rir,unit}=row.issuedTarget;
+            const result=applyScheduledWorkoutEvent(actual,event(actual,'complete',{rowId:row.id,actual:{load,reps,rir,unit}}));
+            assert.equal(result.status,'training_ready');actual=result.workspace;
+        }
+        const done=applyScheduledWorkoutEvent(actual,event(actual,'finish'));
+        assert.equal(done.status,'training_ready');
+        assert.deepEqual(done.workspace.finishedWorkouts.slice(0,-1),predecessor.finishedWorkouts);
+        assert.deepEqual(done.workspace.coachingReceipts.slice(0,2),predecessor.coachingReceipts);
+        assert.equal(done.workspace.coachingReceipts.length,4);
+        assert.deepEqual(restoreWorkout(JSON.parse(JSON.stringify(done.workspace.finishedWorkouts.at(-1)))).state,done.workspace.finishedWorkouts.at(-1));
+        console.log('M3E_PERSONAL_ORDER_THEN_PRESCRIPTION',JSON.stringify({workouts:2,sets:12,receipts:4,priorReferences:2,methodRetained:true,coldReplay:true}));
     }
     const pairEvidence=[];
     for(const kind of ['ordered_sequence','superset']){

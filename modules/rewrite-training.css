@@ -1349,3 +1349,12 @@
 #root .wpb.wpb-rewrite-shell .wpb-loading-calculator .wpb-calculator-tabs button{
   min-height:var(--pi-m3-touch-min,48px);min-width:0;white-space:normal;
 }
+
+/* Gym counts are compact values, not peer columns. At 320px the
+   equal-width review grid wasted half the row and wrapped every label. */
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-training .wpb-rewrite-gym-summary .wpb-rewrite-review-metrics>div{
+  grid-template-columns:minmax(0,1fr) auto;
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-gym-summary .wpb-rewrite-review-metrics dd{
+  white-space:nowrap;font-variant-numeric:tabular-nums;
+}

@@ -9,6 +9,7 @@ export async function runBrowserCustomShortPilot({readinessMode=false}={}){
     const {liveCustomExerciseSnapshots}=await import('./custom-exercise-catalog.mjs');
     const {restoreWorkout,workoutReceipts}=await import('./session-runtime.mjs');
     const {createElement}=await import('react'),{createRoot}=await import('react-dom/client');
+    const {navigateTrainingPage}=await import('./browser-ui-navigation-pilot.mjs');
     const check=(v,m)=>{if(!v)throw Error(m);},same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
     const owner=createAppStorageOwnership(navigator.locks);
     await owner.acquire();
@@ -45,7 +46,7 @@ export async function runBrowserCustomShortPilot({readinessMode=false}={}){
         const gr=await controller.reviewGyms(gq);check(gr.status==='gym_registry_review',JSON.stringify(gr));
         check((await controller.saveGyms({request:gq,review:gr,approval:{accepted:true,fingerprint:gr.approvalFingerprint}})).status==='gym_registry_update_ready','saved stock');
         const snapshot=liveCustomExerciseSnapshots(await store.read()).find(x=>x.entry.id===id);
-        const preferences={split:'full_body',focus:['biceps'],allowSupersets:false,includeWarmups:false,...(readinessMode?{readinessMode:'review',readinessBudgets:[{dimension:'systemic',hours:24,maximumPoints:60}],readinessMuscleBudgets:[{id:'biceps-direct',muscle:'biceps',kind:'direct',hours:24,maximumMilliSets:7000}]}:{})};
+        const preferences={split:'full_body',focus:['biceps'],allowSupersets:false,includeWarmups:false,...(readinessMode?{readinessMode:'off',readinessBudgets:[{dimension:'systemic',hours:24,maximumPoints:60}],readinessMuscleBudgets:[{id:'biceps-direct',muscle:'biceps',kind:'direct',hours:24,maximumMilliSets:7000}]}:{})};
         const construction={kind:'explicit',preferences,input:{policyVersion:'explicit-phase-curves-v1',catalog:[...EXERCISES,snapshot.entry],
             equipment:['cable'],allowBodyweight:false,excludedExerciseIds:[],athleteDoseBounds:[{id:'direct.biceps',min:6000,preferred:6000,max:6000,weight:3}],
             phases:[{id:'h',phase:'hypertrophy_accumulation',weeks:2,doseCurve:{entryPermille:1000,exitPermille:1000},
@@ -74,7 +75,37 @@ export async function runBrowserCustomShortPilot({readinessMode=false}={}){
                 root.render(createElement(RewriteTrainingScreen,{session}));
                 return session;
             };
-            const mountedSession=await mount();const before=await store.read();
+            const mountedSession=await mount();
+            if(readinessMode&&index===0){
+                // Configure through the public settings route, not a
+                // direct workspace edit. Keep the saved thresholds and
+                // exact construction; cancellation must be read-only.
+                await navigateTrainingPage(document,'Settings');
+                (await wait(()=>host.querySelector('[data-settings-directory-key="workout"]:not(:disabled)'),'workout settings')).click();
+                const initial=await store.read();
+                const selectMode=async()=>{
+                    const select=await wait(()=>host.querySelector('[data-readiness-mode-preferences] select:not(:disabled)'),'readiness preference');
+                    select.value='review';select.dispatchEvent(new Event('change',{bubbles:true}));
+                    await click('Review readiness preference');
+                    const proposed=await wait(()=>host.querySelector('[data-workout-permissions-review]'),'readiness mode proposal');
+                    check(proposed.textContent.includes('Off → Require acknowledgement when flagged'),'exact mode proposal');
+                    check(same(initial,await store.read()),'mode preview read only');
+                    return proposed;
+                };
+                await selectMode();await click('Cancel review');
+                await wait(()=>!host.querySelector('[data-workout-permissions-review]'),'cancelled mode proposal');
+                check(same(initial,await store.read()),'mode cancel immutable');
+                const proposal=await selectMode();await capture('custom-readiness-setting',proposal);
+                await click('Apply reviewed settings');
+                await wait(()=>button('Undo last settings change'),'mode committed');
+                const configured=await store.read(),configuredPlan=configured.plans[0];
+                check(configuredPlan.preferences.readinessMode==='review'&&same(configuredPlan.preferences,{...initial.plans[0].preferences,readinessMode:'review'}),'exact mode committed');
+                check(same(configuredPlan.weeks,initial.plans[0].weeks)&&same(configuredPlan.customCatalogSnapshots,initial.plans[0].customCatalogSnapshots),'unchanged personal program');
+                check(configuredPlan.constructionRecipe.inputFingerprint===initial.plans[0].constructionRecipe.inputFingerprint&&configuredPlan.constructionRecipe.executionFingerprint===initial.plans[0].constructionRecipe.executionFingerprint,'unchanged executable recipe');
+                await navigateTrainingPage(document,'Home');
+                console.log('M3E_MOUNTED_READINESS_PREFERENCES',JSON.stringify({actual:true,publicSettings:true,exactReview:true,readOnly:true,cancel:true,committed:true,recipeUnchanged:true,personalProgramUnchanged:true}));
+            }
+            const before=await store.read();
             await click('Review workout');
             const duration=await wait(()=>host.querySelector('select[name=sessionDuration]:not(:disabled)'),'duration selector');
             if(index===0){
@@ -97,6 +128,15 @@ export async function runBrowserCustomShortPilot({readinessMode=false}={}){
                     check(same(before,await store.read()),'readiness refusals immutable');
                     await capture('custom-readiness-review',panel);
                     ack.click();await wait(()=>button('Start reviewed workout'),'readiness acknowledged');
+                    await click('Cancel workout review');
+                    await wait(()=>!host.querySelector('[data-session-readiness-review]'),'readiness preview cancelled');
+                    check((await mountedSession.acceptStart({readinessAccepted:true,readinessReview:{}})).reason==='WORKOUT_START_REVIEW_REQUIRED','cancel revokes start authority');
+                    check(same(before,await store.read()),'cancelled readiness immutable');
+                    await click('Review prescribed sets');
+                    const fresh=await wait(()=>host.querySelector('[data-readiness-start-acknowledgement]'),'fresh readiness acknowledgement');
+                    check(!fresh.checked&&!button('Start reviewed workout'),'fresh consent required after cancellation');
+                    fresh.click();await wait(()=>button('Start reviewed workout'),'fresh consent granted');
+                    console.log('M3E_MOUNTED_READINESS_REVOCATION',JSON.stringify({actual:true,cancelled:true,staleRefused:true,freshUnchecked:true,freshAccepted:true,immutable:true}));
                 }
             }
             await wait(()=>button('Start reviewed workout'),'start review');

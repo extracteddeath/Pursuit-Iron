@@ -1902,3 +1902,63 @@
 @media(min-width:840px){
   #root .wpb.wpb-rewrite-shell .wpb-rewrite-program-create[data-program-create-options="empty"]>button{flex:1 1 12rem}
 }
+
+
+/* Reference-inspired visual grammar; all hues resolve from the EXISTING
+   selected Pursuit palette. No theme identifiers or source colors change. */
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-cycle-list{gap:2px}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-cycle-row{padding:16px;gap:12px}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-cycle-row[data-current-block="true"]{
+  background:var(--pi-m3-primary-container);color:var(--pi-m3-on-primary-container);
+  border-radius:var(--pi-m3-shape-extra-large,28px);
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-cycle-row[data-current-block="true"] .wpb-rewrite-cycle-index{
+  background:var(--pi-m3-primary);color:var(--pi-m3-on-primary);border-radius:12px;
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-cycle-row[data-current-block="true"] .wpb-rewrite-support{
+  color:var(--pi-m3-on-primary-container);
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-cycle-meta{
+  display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 8px;
+  font-size:var(--pi-m3-type-body-small-size,.75rem);font-variant-numeric:tabular-nums;
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-cycle-copy{gap:8px}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-cycle-copy>button{min-height:48px}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-muscle-comparison{
+  display:grid;gap:16px;min-width:0;
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-dose-chart{
+  display:grid;gap:16px;padding:16px;min-width:0;
+  border-radius:var(--pi-m3-shape-extra-large,28px);
+  background:var(--pi-m3-surface-container-low);color:var(--pi-m3-on-surface-container-low);
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-dose-chart :is(h4,h5,p){margin:0}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-dose-chart h4{
+  font-size:var(--pi-m3-type-title-medium-size,1rem);font-weight:680;
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-dose-block{
+  display:grid;gap:10px;min-width:0;
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-dose-block+.wpb-rewrite-dose-block{
+  border-top:1px solid var(--pi-m3-outline-variant);padding-top:16px;
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-dose-block h5{font-size:1rem;font-weight:650;overflow-wrap:anywhere}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-dose-bar-row{
+  display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 8px;align-items:baseline;min-width:0;
+  font-size:var(--pi-m3-type-body-medium-size,.875rem);
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-dose-bar-row strong{font-variant-numeric:tabular-nums;text-align:end}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-dose-track{
+  display:block;grid-column:1/-1;height:10px;overflow:hidden;border-radius:999px;
+  background:var(--pi-m3-surface-container-highest);
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-dose-track>span{
+  display:block;height:100%;border-radius:inherit;background:var(--pi-m3-primary);
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-dose-bar-row[data-dose-series="planned"] .wpb-rewrite-dose-track>span{
+  background:var(--pi-m3-outline);
+}
+@media(forced-colors:active){
+  #root .wpb.wpb-rewrite-shell .wpb-rewrite-dose-track{border:1px solid CanvasText}
+  #root .wpb.wpb-rewrite-shell .wpb-rewrite-dose-track>span{background:Highlight;forced-color-adjust:none}
+}

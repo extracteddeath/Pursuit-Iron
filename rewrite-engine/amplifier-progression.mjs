@@ -310,8 +310,8 @@ export function reviewManualAmplifierLineage(args){
 // Recompute each new consent event against only its original predecessors.
 // Used by backup/restore and History; legacy manual extensions without
 // this new marker keep their existing replay compatibility.
-export function verifyManualAmplifierDecisionProvenance(workspace,state){
-    const decisions=(state.events??[]).filter(manualDecision);
+export function verifyManualAmplifierDecisionProvenance(workspace,state,slotId=null){
+    const decisions=(state.events??[]).filter(e=>manualDecision(e)&&(slotId===null||e.review?.slotId===slotId));
     if(!decisions.length)return true;
     const prior={...workspace,finishedWorkouts:(workspace.finishedWorkouts??[]).filter(w=>w.workoutId!==state.workoutId),
         coachingReceipts:(workspace.coachingReceipts??[]).filter(r=>r.workoutId!==state.workoutId)};
@@ -334,8 +334,9 @@ export function verifyManualAmplifierDecisionProvenance(workspace,state){
 // not its authority to suspend or retry a protocol. Recompute against
 // the original, completed predecessors and as-of tolerance reports.
 // Exclude the current workout so missing target receipts can be repaired.
-export function verifyIssuedAmplifierDecisionProvenance(workspace,state){
-    const marked=(state.issuance?.exercises??[]).filter(e=>e.amplifierHold||e.amplifierReentry);
+export function verifyIssuedAmplifierDecisionProvenance(workspace,state,slotId=null){
+    const marked=(state.issuance?.exercises??[]).filter(e=>(e.amplifierHold||e.amplifierReentry)&&
+        (slotId===null||e.identity.slotId===slotId));
     if(!marked.length)return true;
     const asOf=state.issuance.issuedAt;
     if(!Number.isSafeInteger(asOf)||asOf<1)return false;

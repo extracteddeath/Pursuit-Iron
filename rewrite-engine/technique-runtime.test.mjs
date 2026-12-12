@@ -323,6 +323,16 @@ test('an intervening unmarked straight workout cannot erase a replayed automatic
             at:r.completedAt+1,previousEventId:null,feedback:{discomfort:'none',fatigue:'moderate',stimulus:'moderate'}});
         return r;
     };
+    // Technique disabled before the next issue: there is not yet a hold
+    // marker, but the actual adverse response still owns the local lineage.
+    const unmarkedFirst=visit('ordinary-before-hold',15000);
+    const beforeFirst=structuredClone(workspace);
+    assert.deepEqual(reviewAutomaticAmplifierHold(request).hold,hold);
+    assert.deepEqual(workspace,beforeFirst);
+    const other={...request,identity:{...identity,equipmentInstanceId:'other-machine'}};
+    assert.equal(reviewAutomaticAmplifierHold(other).hold,null);
+    const corrupted=structuredClone(workspace);corrupted.coachingReceipts[0].sets[0].reps++;
+    assert.equal(reviewAutomaticAmplifierHold({...request,workspace:corrupted}).reason,'AMPLIFIER_HOLD_LINEAGE_REVIEW_REQUIRED');
     const first=visit('held-before',20000,hold);
     const unmarked=visit('ordinary-between',40000);
     const before=structuredClone(workspace),retained=reviewAutomaticAmplifierHold(request);
@@ -339,11 +349,20 @@ test('an intervening unmarked straight workout cannot erase a replayed automatic
     const reentered=visit('explicit-reentry',100000,null,restored.reentry);
     visit('ordinary-after-reentry',120000);
     assert.equal(reviewAutomaticAmplifierHold(request).hold,null);
+    const withoutOrigin=structuredClone(workspace);
+    withoutOrigin.coachingReceipts=withoutOrigin.coachingReceipts.filter(r=>r.receiptId!==origin.receiptId);
+    assert.equal(reviewAutomaticAmplifierHold({...request,workspace:withoutOrigin}).reason,'AMPLIFIER_HOLD_LINEAGE_REVIEW_REQUIRED');
+    const withoutHeld=structuredClone(workspace);
+    withoutHeld.coachingReceipts=withoutHeld.coachingReceipts.filter(r=>r.receiptId!==one.receiptId);
+    assert.equal(reviewAutomaticAmplifierHold({...request,workspace:withoutHeld}).reason,'AMPLIFIER_HOLD_LINEAGE_REVIEW_REQUIRED');
     assert.deepEqual(workspace.finishedWorkouts.slice(0,before.finishedWorkouts.length),before.finishedWorkouts);
     assert.deepEqual(workspace.coachingReceipts.slice(0,before.coachingReceipts.length),before.coachingReceipts);
     console.log('M3E_AMPLIFIER_UNMARKED_LINEAGE',JSON.stringify({actual:true,unmarkedRetained:true,oneFreshHeld:true,twoFreshReentry:true,
         exactOrigin:true,noOlderBypass:true,tamperRefused:true,explicitReentryClears:true,coldReplay:true,immutable:true,
         completedWorkouts:workspace.finishedWorkouts.length}));
+    console.log('M3E_AMPLIFIER_UNMARKED_ORIGIN',JSON.stringify({actual:true,unmarkedBeforeHold:true,exactScope:true,
+        corruptOriginRefused:true,missingOriginRefused:true,missingHeldRefused:true,explicitReentry:true,
+        coldReplay:true,immutable:true,completedWorkouts:workspace.finishedWorkouts.length}));
 });
 
 test('new trigger policy preserves historical unversioned adverse-base extension events',()=>{

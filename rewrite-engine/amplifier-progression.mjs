@@ -98,14 +98,33 @@ export function reviewAutomaticAmplifierHold({workspace,identity,unit,context,as
         const candidates=snapshotsByWorkout.get(r.workoutId)??[];
         const markedExercises=candidates.flatMap(s=>s.issuance?.exercises??[])
             .filter(e=>e.identity?.slotId===identity.slotId&&(e.amplifierHold||e.amplifierReentry));
-        if(!markedExercises.length)continue;
-        if(candidates.length!==1||markedExercises.length!==1)
+        const hasTechnique=candidates.some(s=>s.issuance?.exercises?.some(e=>e.identity?.slotId===identity.slotId&&e.technique)||
+            s.events?.some(e=>e.type==='start_manual_amplifier'&&e.review?.slotId===identity.slotId));
+        if(!markedExercises.length&&!hasTechnique)continue;
+        if(candidates.length!==1||markedExercises.length>1)
             return fail('AMPLIFIER_HOLD_LINEAGE_REVIEW_REQUIRED',r.receiptId);
-        const e=markedExercises[0],state=replayFor(r);
-        if(!state||!same(issuedFor(state)?.amplifierHold,e.amplifierHold)||
+        const state=replayFor(r);
+        if(!state)return fail('AMPLIFIER_HOLD_LINEAGE_REVIEW_REQUIRED',r.receiptId);
+        // A fresh adverse extension supersedes an older hold or reentry,
+        // even if no subsequent workout was issued with a hold marker.
+        if(hasTechnique&&amplifierExposure(state,r).adverse)return {status:'hold_review',hold:hold(r.receiptId)};
+        const e=markedExercises[0];
+        if(!e)continue;
+        if(!same(issuedFor(state)?.amplifierHold,e.amplifierHold)||
             !same(issuedFor(state)?.amplifierReentry,e.amplifierReentry))
             return fail('AMPLIFIER_HOLD_LINEAGE_REVIEW_REQUIRED',r.receiptId);
-        if(e.amplifierReentry)return {status:'hold_review',hold:null};
+        if(e.amplifierReentry){
+            const resolution=e.amplifierReentry;
+            const adverse=matching.find(x=>x.receiptId===resolution.adverseReceiptId);
+            const held=resolution.heldReceiptIds.map(id=>matching.find(x=>x.receiptId===id));
+            const adverseState=adverse&&replayFor(adverse);
+            if(!adverseState||!amplifierExposure(adverseState,adverse).adverse||
+                held.some(x=>!x||x.completedAt<=adverse.completedAt||x.completedAt>=r.completedAt||
+                    issuedFor(replayFor(x))?.amplifierHold?.receiptId!==adverse.receiptId)||
+                held[0].completedAt>=held[1].completedAt)
+                return fail('AMPLIFIER_HOLD_LINEAGE_REVIEW_REQUIRED',r.receiptId);
+            return {status:'hold_review',hold:null};
+        }
         marker=e.amplifierHold;marked=r;break;
     }
     if(!marker)return {status:'hold_review',hold:null};

@@ -2536,7 +2536,7 @@ try{
         });
         if(screenshotDir)await page.exposeFunction('captureManualAmplifier',name=>capture(page,name).then(()=>true));
         const result=await page.evaluate(async()=>{const {runBrowserWorkspacePilot}=await import('/rewrite-engine/browser-workspace-pilot.mjs');return runBrowserWorkspacePilot();});
-        assert.deepEqual(amplifierRevocation,{actual:true,heldDialogCancel:true,straightOnlyDialogCancel:true,reentryDialogCancel:true,staleApprovalRefused:true,freshReviewAccepted:true,immutable:true});
+        assert.deepEqual(amplifierRevocation,{actual:true,heldDialogCancel:true,straightOnlyDialogCancel:true,reentryDialogCancel:true,unmountRevoked:true,staleApprovalRefused:true,freshReviewAccepted:true,immutable:true});
         assert.deepEqual(feedbackPath,{actual:true,exactDeadline:true,lateRefused:true,heldRowsLocked:true,straightOnlyAtThreeRIR:true,
             completionShortcut:true,historyShortcut:true,firstMissingFocused:true,partialReport:true,unsavedNotePreserved:true,
             unchangedSaveDisabled:true,exactHistoryStatus:true,styledReviews:true});

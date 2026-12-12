@@ -1,6 +1,6 @@
 import {reviewExerciseAlternatives} from './exercise-alternatives.mjs';
 import {reviewLegacyAdvancedProgression,reviewLegacyAdvancedIssuance,reviewLegacyAdvancedExit} from './legacy-advanced-progression.mjs';
-import {issueWorkout,restoreWorkout,workoutReceipts} from './session-runtime.mjs';
+import {issueWorkout,reduceWorkout,restoreWorkout,workoutReceipts,reviewLiveSetAddition,hasManualAmplifierHold} from './session-runtime.mjs';
 import {createBrowserTrainingController} from './browser-training-controller.mjs';
 import {applyExerciseFeedback} from './exercise-feedback.mjs';
 import {reviewObservedVolume,reviewVolumeExperiment} from './observed-volume.mjs';
@@ -2951,7 +2951,44 @@ test('scheduled manual amplifier cannot bypass adverse exact-scope lineage with 
         assert.deepEqual(w.activeWorkout.rows,old.activeWorkout.rows);
         assert.deepEqual(w.activeWorkout.timer,old.activeWorkout.timer);
         assert.deepEqual(restoreWorkout(JSON.parse(JSON.stringify(w.activeWorkout))).state,w.activeWorkout);
+        const locked=structuredClone(w),s=w.activeWorkout;
+        assert.equal(hasManualAmplifierHold(s,slot),true);
+        const refusal='MANUAL_AMPLIFIER_HOLD_PROTECTS_WORK';
+        const working=s.rows.filter(r=>r.kind==='working');
+        for(const row of working){
+            assert.equal((await c.event(event(w,'undo',{rowId:row.id}))).reason,refusal);
+            assert.equal((await c.event(event(w,'edit_actual',{rowId:row.id,
+                actual:{...row.actual,reps:row.actual.reps+1}}))).reason,refusal);
+        }
+        assert.equal(reviewScheduledLiveSetAddition(w,{expectedWorkspaceRevision:w.revision,
+            expectedRevision:s.revision,choice:{slotId:slot}}).reason,refusal);
+        assert.equal(reviewLiveSetAddition(s,{slotId:slot}).reason,refusal);
+        assert.equal(reduceWorkout(s,event(w,'add_live_set',{review:{slotId:slot},approved:true}).event).reason,refusal);
+        // Keep previously accepted event streams readable. A replay of an
+        // older undo must still reconstruct the pending set, even though
+        // that command is no longer available after a new hold.
+        const undo=event(w,'undo',{rowId:working.at(-1).id}).event;
+        const legacy=restoreWorkout({...s,revision:s.revision+1,events:[...s.events,undo]});
+        assert.equal(legacy.status,'session_ready');
+        assert.equal(legacy.state.rows.at(-1).status,'pending');
+        assert.equal(reduceWorkout(legacy.state,undo).reason,'ALREADY_APPLIED');
+        // An independent slot in the same session remains editable.
+        const issuance=structuredClone(s.issuance),other=structuredClone(issuance.exercises[0]);
+        other.identity.slotId='another-slot';
+        issuance.exercises.push(other);
+        const two=restoreWorkout({...s,issuance}).state;
+        assert.equal(hasManualAmplifierHold(two,other.identity.slotId),false);
+        const row=two.rows.find(r=>r.identity.slotId===other.identity.slotId);
+        const logged=reduceWorkout(two,event({activeWorkout:two},'complete',{rowId:row.id,
+            actual:{load:row.target.load,reps:row.target.reps,rir:row.target.rir,unit:row.target.unit}}).event).state;
+        assert.equal(reduceWorkout(logged,event({activeWorkout:logged},'undo',{rowId:row.id}).event).reason,'EVENT_APPLIED');
+        assert.deepEqual(w,locked);
         await act('finish');
+        const finished=w.finishedWorkouts.at(-1),base=working.at(-1);
+        const correction={expectedWorkspaceRevision:w.revision,event:{id:'edit-held',type:'correct_finished_actual',
+            workoutId:finished.workoutId,at:finished.lastEventAt+1,expectedRevision:finished.revision,
+            rowId:base.id,before:base.actual,actual:{...base.actual,reps:base.actual.reps+1}}};
+        assert.equal((await c.event(correction)).reason,refusal);
         const receipt=w.coachingReceipts.at(-1);await report(receipt);return receipt;
     };
     await start('2026-12-13','manual-held-one','A',false);await mark();
@@ -2976,12 +3013,30 @@ test('scheduled manual amplifier cannot bypass adverse exact-scope lineage with 
     assert.deepEqual(w,beforeReentry);
     const withoutReport=structuredClone(w);withoutReport.exerciseFeedbackEvents=withoutReport.exerciseFeedbackEvents.filter(e=>e.workoutId!==h3.workoutId);
     assert.equal(reviewScheduledManualAmplifier(withoutReport,request('myo_reps')).reason,'MANUAL_AMPLIFIER_SUSPENDED_PENDING_REENTRY');
+    // A missing or conflicting decision needs reconciliation. It must not
+    // look like an unmarked visit or prompt another hold.
+    const checkDecision=receipt=>{
+        const q=request('drop_set');q.choice.recordHold=true;
+        for(const damage of ['missing','receipt','snapshot']){
+            const incomplete=structuredClone(w);
+            if(damage==='missing')incomplete.coachingReceipts=incomplete.coachingReceipts.filter(r=>r.receiptId!==receipt.receiptId);
+            if(damage==='receipt')incomplete.coachingReceipts.find(r=>r.receiptId===receipt.receiptId).sets[0].reps++;
+            if(damage==='snapshot')incomplete.finishedWorkouts.find(s=>s.workoutId===receipt.workoutId).rows[0].actual.reps++;
+            const result=reviewScheduledManualAmplifier(incomplete,q);
+            assert.equal(result.reason,'MANUAL_AMPLIFIER_HISTORY_REVIEW_REQUIRED',damage+' '+JSON.stringify(result).slice(0,250));
+            assert.equal(result.detail.detail,receipt.receiptId);
+        }
+    };
+    checkDecision(h2);
+    checkDecision(h3);
     await act('start_manual_amplifier',{review:approved,approved:true});
     for(const row of w.activeWorkout.rows.filter(r=>r.kind==='extension'))
         await act('complete',{rowId:row.id,actual:{load:row.target.load,reps:row.target.reps,rir:0,unit:'lb'}});
     await act('finish');
+    const reentryReceipt=w.coachingReceipts.at(-1);
     await report(h3,{fatigue:'high',discomfort:'mild',preference:'avoid'});
     await start('2027-01-02','manual-cleared','A',false);
+    checkDecision(reentryReceipt);
     const cleared=await c.reviewManualAmplifier(request('drop_set'));
     assert.equal(cleared.status,'manual_amplifier_review',JSON.stringify(cleared));assert.equal(cleared.reentry,undefined);
     await act('finish');
@@ -2997,6 +3052,17 @@ test('scheduled manual amplifier cannot bypass adverse exact-scope lineage with 
     const {verifyManualAmplifierDecisionProvenance}=await import('./amplifier-progression.mjs');
     for(const snapshot of w.finishedWorkouts)assert.equal(verifyManualAmplifierDecisionProvenance(w,snapshot),true);
     const reentrySnapshot=w.finishedWorkouts.find(x=>x.workoutId==='manual-reentry');
+    for(const receipt of [h2,h3,reentryReceipt]){
+        const missing=structuredClone(w);
+        missing.coachingReceipts=missing.coachingReceipts.filter(r=>r.receiptId!==receipt.receiptId);
+        const review=reviewFinishedReceiptRepair(missing,receipt.workoutId);
+        assert.equal(review.status,'receipt_repair_review');
+        const repaired=applyFinishedReceiptRepair(missing,{expectedWorkspaceRevision:missing.revision,
+            workoutId:receipt.workoutId,review,accepted:true});
+        assert.equal(repaired.status,'training_ready');
+        assert.deepEqual(repaired.workspace.coachingReceipts,w.coachingReceipts);
+        assert.equal(verifyManualAmplifierDecisionProvenance(repaired.workspace,reentrySnapshot),true);
+    }
     const absent=structuredClone(w);absent.exerciseFeedbackEvents=absent.exerciseFeedbackEvents.filter(e=>e.workoutId!==h3.workoutId);
     assert.equal(verifyManualAmplifierDecisionProvenance(absent,reentrySnapshot),false);
     const {createEncryptedWorkspaceBackup,verifyEncryptedWorkspaceBackup,reviewWorkspaceRestore,restoreWorkspaceBackup}=await import('./workspace-backup.mjs');

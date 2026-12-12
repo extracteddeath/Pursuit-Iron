@@ -27,7 +27,7 @@ import {compileReviewedLegacyPercentage} from './legacy-percentage-issuance-cont
 import {resolveLoadInventory,loadHundredths,validDeferredInventory} from './load-inventory.mjs';
 import {compileTechnique} from './technique-policy.mjs';
 import {reviewManualAmplifier,reviewManualAmplifierHold} from './technique-runtime.mjs';
-import {issueWorkout,reduceWorkout,restoreWorkout,workoutReceipts,validFreestyleIssuance,freestyleStockInventory,freestyleDeferredConvention,validFreestyleManualStock,reviewManualWarmupChange,reviewLiveSequence,reviewLiveExerciseAddition,reviewLiveSetAddition,workoutExercises,workoutExerciseBySlot} from './session-runtime.mjs';
+import {issueWorkout,reduceWorkout,restoreWorkout,workoutReceipts,validFreestyleIssuance,freestyleStockInventory,freestyleDeferredConvention,validFreestyleManualStock,reviewManualWarmupChange,reviewLiveSequence,reviewLiveExerciseAddition,reviewLiveSetAddition,hasManualAmplifierHold,workoutExercises,workoutExerciseBySlot} from './session-runtime.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {liveCustomExerciseSnapshots,mergeHistoricalCustomCatalog,planCustomCatalog,validPlannedCustomRows,freestyleCatalogEntry} from './custom-exercise-catalog.mjs';
 import {reviewFinishedPerformance,reviewPRNotifications,referenceOnlyHistoryCoverage} from './performance-records.mjs';
@@ -1517,6 +1517,7 @@ export function reviewScheduledLiveSetAddition(workspace,request){
     const c=liveAdditionContext(workspace,request),q=request?.choice;
     if(c.status!=='live_addition_context_ready')return c;
     if(!q||Object.keys(q).sort().join(',')!=='slotId'||!key(q.slotId))return fail('EXACT_SUPPLEMENTAL_SLOT_REQUIRED');
+    if(hasManualAmplifierHold(c.state,q.slotId))return fail('MANUAL_AMPLIFIER_HOLD_PROTECTS_WORK');
     const ex=c.state.issuance.exercises.find(e=>e.identity.slotId===q.slotId);
     const rows=c.state.rows.filter(r=>r.identity.slotId===q.slotId&&r.kind==='working');
     const original=c.day.exercises.find(e=>e.slotId===q.slotId);

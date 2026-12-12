@@ -7,6 +7,8 @@ import {loadHundredths} from './load-inventory.mjs';
 const fail=(reason,detail=null)=>({status:'progression_unresolved',reason,detail,targets:null});
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const fields=['exerciseId','slotId','gymId','equipmentInstanceId','attachmentId'];
+const manualDecision=e=>e.type==='record_manual_amplifier_hold'||
+    e.type==='start_manual_amplifier'&&e.review?.reentry!==undefined;
 // Extensions never award ordinary load/rep progression. A verified adverse
 // extension may conservatively limit an otherwise earned increase for one
 // exposure. It cannot itself trigger a reduction or borrow another slot's load.
@@ -92,6 +94,7 @@ export function reviewAutomaticAmplifierHold({workspace,identity,unit,context,as
         return same(receipt,r)?replay.state:null;
     };
     const issuedFor=state=>state?.issuance.exercises.find(e=>e.identity.slotId===identity.slotId);
+    const hasManualDecision=state=>state.events?.some(e=>manualDecision(e)&&e.review?.slotId===identity.slotId);
     // The ordinary progression guard may reference a different (older)
     // baseline than the current local technique lineage. Verify the guard
     // but never let it bypass a newer actual hold, adverse origin or reentry.
@@ -114,7 +117,9 @@ export function reviewAutomaticAmplifierHold({workspace,identity,unit,context,as
         const r=workoutReceipts(replay.state).receipts?.find(x=>matchesScope(x.identity,x.unit));
         if(!r)continue;
         const issued=issuedFor(replay.state);
-        if(issued?.amplifierHold||issued?.amplifierReentry||amplifierExposure(replay.state,r).adverse)
+        // Manual decisions are recorded on the event stream, not on
+        // issuance. Their receipts carry the same continuity requirement.
+        if(issued?.amplifierHold||issued?.amplifierReentry||hasManualDecision(replay.state)||amplifierExposure(replay.state,r).adverse)
             return fail('AMPLIFIER_HOLD_LINEAGE_REVIEW_REQUIRED',r.receiptId);
         missing.push(r);
     }
@@ -164,7 +169,7 @@ export function reviewAutomaticAmplifierHold({workspace,identity,unit,context,as
         const markedExercises=candidates.flatMap(s=>s.issuance?.exercises??[])
             .filter(e=>e.identity?.slotId===identity.slotId&&(e.amplifierHold||e.amplifierReentry));
         const hasTechnique=techniqueIn(candidates);
-        if(!markedExercises.length&&!hasTechnique)continue;
+        if(!markedExercises.length&&!hasTechnique&&!candidates.some(hasManualDecision))continue;
         if(candidates.length!==1||markedExercises.length>1)
             return fail('AMPLIFIER_HOLD_LINEAGE_REVIEW_REQUIRED',r.receiptId);
         const state=replayFor(r);
@@ -297,8 +302,7 @@ export function reviewManualAmplifierLineage(args){
 // Used by backup/restore and History; legacy manual extensions without
 // this new marker keep their existing replay compatibility.
 export function verifyManualAmplifierDecisionProvenance(workspace,state){
-    const decisions=(state.events??[]).filter(e=>e.type==='record_manual_amplifier_hold'||
-        e.type==='start_manual_amplifier'&&e.review?.reentry!==undefined);
+    const decisions=(state.events??[]).filter(manualDecision);
     if(!decisions.length)return true;
     const prior={...workspace,finishedWorkouts:(workspace.finishedWorkouts??[]).filter(w=>w.workoutId!==state.workoutId),
         coachingReceipts:(workspace.coachingReceipts??[]).filter(r=>r.workoutId!==state.workoutId)};

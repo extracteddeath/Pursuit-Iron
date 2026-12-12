@@ -352,7 +352,7 @@ function retainedRestMaximum(state){
     for(const event of state.events){
         if(r.status!=='session_ready')return null;
         const before=r.state;
-        r=reduceWorkoutInternal(before,event,maximum);
+        r=reduceWorkoutInternal(before,event,{retainedMaximum:maximum});
         if(r.status!=='session_ready'||r.reason==='ALREADY_APPLIED')return null;
         maximum=advanceRestMaximum(before,r.state,event,maximum);
     }
@@ -562,7 +562,15 @@ function reviewFreestyleRuntimeSet(state,r){
     return {status:'live_set_addition_ready',baseRowId:base.id,position:rows.length+1,identity:structuredClone(base.identity),
         target:{kind:'working',...expected,owner:'manual'}};
 }
+export function hasManualAmplifierHold(state,slotId){
+    return !!slotId&&state?.events?.some(e=>e.type==='record_manual_amplifier_hold'&&
+        e.approved===true&&e.review?.slotId===slotId)===true;
+}
 export function reviewLiveSetAddition(state,r){
+    if(hasManualAmplifierHold(state,r?.slotId))return refuse('MANUAL_AMPLIFIER_HOLD_PROTECTS_WORK');
+    return validateLiveSetAddition(state,r);
+}
+function validateLiveSetAddition(state,r){
     if(state?.issuance?.freestyle)return reviewFreestyleRuntimeSet(state,r);
     const slot=r?.slotId,ex=state?.issuance?.exercises?.find(e=>e.identity.slotId===slot);
     const rows=state?.rows?.filter(x=>x.identity.slotId===slot&&x.kind==='working')??[],base=rows.at(-1);
@@ -618,7 +626,7 @@ export function reviewLiveRosterOmission(state,q){
     return {status:'live_roster_review',action:q.action,slotId:q.slotId,rowIds:rows.map(r=>r.id),workingSets:rows.filter(r=>r.kind==='working').length};
 }
 export function reduceWorkout(state,event){return reduceWorkoutInternal(state,event);}
-function reduceWorkoutInternal(state,event,retainedMaximum){
+function reduceWorkoutInternal(state,event,replay){
     if(!state||state.schemaVersion!==1||!Array.isArray(state.events)||!Array.isArray(state.rows)||
         !event||!key(event.id)||!key(event.type)||event.workoutId!==state.workoutId)
         return refuse('INVALID_SESSION_EVENT');
@@ -636,6 +644,11 @@ function reduceWorkoutInternal(state,event,retainedMaximum){
     const next=structuredClone(state);
     const row=next.rows.find(r=>r.id===event.rowId);
     const group=row?groupFor(next,row.id):null;
+    // A confirmed straight exposure binds every working set in this slot.
+    // Keep historical edits replayable while protecting new decisions.
+    if(!replay&&row?.kind==='working'&&(correcting||event.type==='undo'||event.type==='edit_actual')&&
+        hasManualAmplifierHold(state,row.identity.slotId))
+        return refuse('MANUAL_AMPLIFIER_HOLD_PROTECTS_WORK');
     if(correcting){
         const issued=workoutExerciseBySlot(next,row?.identity.slotId);
         // Actual-only corrections preserve original set identity, order,
@@ -814,7 +827,7 @@ function reduceWorkoutInternal(state,event,retainedMaximum){
         case 'add_live_set':{
             if(event.approved!==true||event.rowId!==undefined||event.actual!==undefined||event.target!==undefined)
                 return refuse('EXPLICIT_SUPPLEMENTAL_SET_APPROVAL_REQUIRED');
-            const reviewed=reviewLiveSetAddition(state,event.review);
+            const reviewed=replay?validateLiveSetAddition(state,event.review):reviewLiveSetAddition(state,event.review);
             if(reviewed.status!=='live_set_addition_ready')return refuse(reviewed.reason);
             const id=JSON.stringify([reviewed.identity.slotId,'supplemental',event.id]);
             if(next.rows.some(r=>r.id===id))return refuse('SUPPLEMENTAL_SET_ID_CONFLICT');
@@ -942,7 +955,7 @@ function reduceWorkoutInternal(state,event,retainedMaximum){
             if(t.executionGroupId!==undefined||next.rows.some(r=>r.kind==='extension'&&r.status==='pending'))
                 return refuse('STRUCTURED_REST_CHANGE_REQUIRES_REVIEW');
             if(!['pause','resume','restart'].includes(event.control))return refuse('INVALID_REST_CONTROL');
-            const maximum=t.control?.maximumMs??retainedMaximum??retainedRestMaximum(state);
+            const maximum=t.control?.maximumMs??replay?.retainedMaximum??retainedRestMaximum(state);
             if(!int(maximum,1,900000))return refuse('REST_MAXIMUM_UNRESOLVED');
             const remaining=restRemainingMs(t,event.at),paused=t.control?.pausedRemainingMs>0;
             if(event.control==='pause'&&(paused||remaining<=0)||event.control==='resume'&&!paused)
@@ -1099,7 +1112,7 @@ export function restoreWorkout(snapshot){
         let maximum=0;
         for(const event of snapshot.events){
             const before=result.state;
-            result=reduceWorkoutInternal(before,event,maximum);
+            result=reduceWorkoutInternal(before,event,{retainedMaximum:maximum});
             if(result.status!=='session_ready'||result.reason==='ALREADY_APPLIED')
                 return refuse('RESTORED_EVENT_REPLAY_FAILED');
             maximum=advanceRestMaximum(before,result.state,event,maximum);

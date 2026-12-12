@@ -671,6 +671,8 @@ export async function runBrowserWorkspacePilot(){
                 const historyRow=await m.find(()=>[...details.querySelectorAll('[data-history-row]')].find(e=>e.dataset.historyRow===ext.id),'recorded partial stage');
                 check(details.querySelectorAll('[data-history-row]').length===4&&historyRow.querySelector('h4').textContent.includes('Lengthened partials stage 1')&&
                     historyRow.querySelector('[data-history-extra-work="amplifier"]')&&historyRow.querySelector('[data-history-actual]').textContent.includes('40'),'partial exact separate History stage');
+                const protocol=historyRow.querySelector('[data-history-extension-protocol="lengthened_partials"]');
+                check(protocol?.textContent==='Lengthened partial range · Target: 4–6 reps · No prescribed rest','exact recorded partial protocol in History');
                 await m.cap('manual-lengthened-partials-history',historyRow);
             });
             const partialReceipt=detached.extensionReceipts.filter(r=>r.workoutId===req.workoutId);
@@ -681,7 +683,7 @@ export async function runBrowserWorkspacePilot(){
                 same(restorePartial(JSON.parse(JSON.stringify(partialFinished))).state,partialFinished)&&
                 same(detached.plans,partialBefore.plans)&&same(detached.finishedWorkouts.filter(r=>r.workoutId!==req.workoutId),partialBefore.finishedWorkouts)&&
                 same(await store.read(),w),'actual mounted partial receipt and immutable cold replay');
-            console.log('M3E_MANUAL_PARTIALS_MOUNTED_HISTORY',JSON.stringify({actual:true,styledReview:true,cancelRevoked:true,freshApproval:true,loggerGuidance:true,actualStage:true,exactHistory:true,coldReplay:true,immutable:true}));
+            console.log('M3E_MANUAL_PARTIALS_MOUNTED_HISTORY',JSON.stringify({actual:true,styledReview:true,cancelRevoked:true,freshApproval:true,loggerGuidance:true,actualStage:true,exactHistory:true,historyProtocol:true,coldReplay:true,immutable:true}));
             detached=structuredClone(original);sample=structuredClone(baseSample);
             // Recheck an open review with the same clock that owns approval.
             // The exact 30-second boundary is valid, the next millisecond is not.

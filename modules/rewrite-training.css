@@ -1181,3 +1181,45 @@
   #root .wpb.wpb-rewrite-shell .wpb-rewrite-builder-correction{background:Canvas;color:CanvasText;border-color:CanvasText}
   #root .wpb.wpb-rewrite-shell .wpb-rewrite-builder-correction:focus{outline-color:Highlight}
 }
+
+
+/* Verified progress: flat comparisons retain exact equipment scope and source
+   authority while making the earned metric the visual lead. */
+#root .wpb.wpb-rewrite-shell [data-overview-improvement]{
+  display:grid;gap:var(--pi-m3-space-8,8px);min-width:0;
+  padding-block:var(--pi-m3-space-16,16px);
+}
+#root .wpb.wpb-rewrite-shell [data-overview-improvement]>p,
+#root .wpb.wpb-rewrite-shell [data-overview-improvement]>.wpb-overview-improvement-title{margin:0}
+#root .wpb.wpb-rewrite-shell .wpb-overview-improvement-title{
+  font-size:var(--pi-m3-type-title-medium-size,1rem);
+  line-height:var(--pi-m3-type-title-medium-line,1.5rem);overflow-wrap:anywhere;
+}
+#root .wpb.wpb-rewrite-shell .wpb-overview-improvement-values{
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:var(--pi-m3-space-12,12px);margin:0;min-width:0;
+}
+#root .wpb.wpb-rewrite-shell .wpb-overview-improvement-values>div{
+  min-width:0;display:grid;align-content:start;gap:var(--pi-m3-space-4,4px);
+}
+#root .wpb.wpb-rewrite-shell .wpb-overview-improvement-values dt{
+  color:var(--pi-m3-on-surface-variant,var(--pi-color-on-muted));
+  font-size:var(--pi-m3-type-label-medium-size,.75rem);
+}
+#root .wpb.wpb-rewrite-shell .wpb-overview-improvement-values dd{
+  margin:0;overflow-wrap:anywhere;font-variant-numeric:tabular-nums;
+  font-size:var(--pi-m3-type-title-medium-size,1rem);
+  line-height:var(--pi-m3-type-title-medium-line,1.5rem);
+}
+#root .wpb.wpb-rewrite-shell .wpb-overview-improvement-values [data-overview-improved-value]{
+  font-weight:var(--pi-m3-type-title-large-weight,600);color:var(--pi-color-active);
+}
+#root .wpb.wpb-rewrite-shell .wpb-overview-improvement-actions{
+  display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr));gap:var(--pi-m3-space-4,4px);
+}
+#root .wpb.wpb-rewrite-shell .wpb-overview-improvement-actions>button{
+  min-height:var(--pi-m3-touch-min,48px);width:100%;white-space:normal;overflow-wrap:anywhere;
+}
+@media(forced-colors:active){
+  #root .wpb.wpb-rewrite-shell .wpb-overview-improvement-values [data-overview-improved-value]{color:CanvasText}
+}

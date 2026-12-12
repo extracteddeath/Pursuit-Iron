@@ -3374,10 +3374,12 @@ test('scheduled optional amplifier authored and automatic prescriptions retain e
             feedback:{fatigue:'high',discomfort:'none',preference:'neutral'}}});
         assert.equal(correction.status,'training_ready',JSON.stringify(correction));
         assert.equal(verifyIssuedAmplifierDecisionProvenance(correction.workspace,stopped.snap),true);
-        const history=await createBrowserTrainingController({read:async()=>structuredClone(w)}).readHistory();
+        const readOnlyHistory=workspace=>createBrowserTrainingController({read:async()=>structuredClone(workspace),
+            compareAndSwap:async()=>{throw Error('History must never write');}}).readHistory();
+        const history=await readOnlyHistory(w);
         assert.equal(history.status,'training_history_ready',JSON.stringify(history).slice(0,1000));
         assert.equal(history.workouts.length,7);
-        const badHistory=await createBrowserTrainingController({read:async()=>structuredClone(forged)}).readHistory();
+        const badHistory=await readOnlyHistory(forged);
         assert.equal(badHistory.reason,'ISSUED_AMPLIFIER_DECISION_PROVENANCE_REQUIRED');
         if(source==='authored'){
             const {createEncryptedWorkspaceBackup,verifyEncryptedWorkspaceBackup,reviewWorkspaceRestore,restoreWorkspaceBackup}=await import('./workspace-backup.mjs');
@@ -3403,7 +3405,7 @@ test('scheduled optional amplifier authored and automatic prescriptions retain e
                 assert.deepEqual(restored[k],correction.workspace[k]);
             const cold=JSON.parse(JSON.stringify(restored));
             assert.ok(cold.finishedWorkouts.every(s=>verifyIssuedAmplifierDecisionProvenance(cold,s)));
-            const coldHistory=await createBrowserTrainingController({read:async()=>structuredClone(cold)}).readHistory();
+            const coldHistory=await readOnlyHistory(cold);
             assert.equal(coldHistory.status,'training_history_ready');assert.equal(coldHistory.workouts.length,7);
             console.log('M3E_ISSUED_AMPLIFIER_BACKUP_PROVENANCE',JSON.stringify({actual:true,workouts:7,validHistory:true,
                 forgedHistoryRefused:true,forgedBackupRefused:true,encryptedVerified:true,safetyCopy:true,actualRestore:true,

@@ -705,10 +705,20 @@ export async function runBrowserWorkspacePilot(){
                 'exact actual mounted partial receipt');
             check(same(restorePartial(JSON.parse(JSON.stringify(partialFinished))).state,partialFinished),'mounted partial exact cold replay');
             check(same(detached.plans,expectedPartialPlans),'mounted partial exact completed calendar and immutable prescriptions');
-            check(same(detached.finishedWorkouts.filter(r=>r.workoutId!==req.workoutId),partialBefore.finishedWorkouts)&&
-                same(detached.coachingReceipts.filter(r=>r.workoutId!==req.workoutId),partialBefore.coachingReceipts)&&
-                same(detached.extensionReceipts.filter(r=>r.workoutId!==req.workoutId),partialBefore.extensionReceipts)&&
-                same(await store.read(),w),'mounted partial immutable predecessors and primary workspace');
+            // The canonical completion writer materializes absent history
+            // collections as arrays; compare the exact append, not undefined
+            // versus an empty predecessor collection. Never drop prior rows.
+            const {workoutReceipts:derivePartialReceipts}=await import('./session-runtime.mjs');
+            const assertPartialHistoryAppend=async(finished,label)=>{
+                const derived=derivePartialReceipts(finished);
+                check(derived.status==='receipts_ready',label+' replayed receipt derivation');
+                check(same(detached.finishedWorkouts,[...(partialBefore.finishedWorkouts??[]),finished]),label+' exact finished snapshot append');
+                for(const [key,added] of [['coachingReceipts',derived.receipts],['extensionReceipts',derived.extensionReceipts],['warmupReceipts',derived.warmupReceipts]]){
+                    check(same(detached[key],[...(partialBefore[key]??[]),...added]),label+' exact '+key+' append and immutable predecessors');
+                }
+                check(same(await store.read(),w),label+' primary workspace unchanged');
+            };
+            await assertPartialHistoryAppend(partialFinished,'mounted partial');
             console.log('M3E_MANUAL_PARTIALS_MOUNTED_HISTORY',JSON.stringify({actual:true,styledReview:true,cancelRevoked:true,freshApproval:true,loggerGuidance:true,baseUndoBlocked:true,actualStage:true,exactHistory:true,historyProtocol:true,coldReplay:true,immutable:true}));
             detached=structuredClone(original);sample=structuredClone(baseSample);
             // An approved optional extension is not an obligation. The active
@@ -742,10 +752,7 @@ export async function runBrowserWorkspacePilot(){
                 stoppedReceipts[0].stopReason==='ATHLETE_STOP','stopped partial stays separate from straight actuals');
             check(same(restorePartial(JSON.parse(JSON.stringify(stoppedPartial))).state,stoppedPartial),'stopped partial exact cold replay');
             check(same(detached.plans,expectedPartialPlans),'stopped partial exact completed calendar and immutable prescriptions');
-            check(same(detached.finishedWorkouts.filter(r=>r.workoutId!==req.workoutId),partialBefore.finishedWorkouts)&&
-                same(detached.coachingReceipts.filter(r=>r.workoutId!==req.workoutId),partialBefore.coachingReceipts)&&
-                same(detached.extensionReceipts.filter(r=>r.workoutId!==req.workoutId),partialBefore.extensionReceipts)&&
-                same(await store.read(),w),'stopped partial immutable predecessors and primary workspace');
+            await assertPartialHistoryAppend(stoppedPartial,'stopped partial');
             console.log('M3E_MANUAL_PARTIALS_STOP',JSON.stringify({actual:true,directControl:true,accessible:true,skippedReceipt:true,noInventedActual:true,stopHistory:true,coldReplay:true,immutable:true}));
             detached=structuredClone(original);sample=structuredClone(baseSample);
             // Recheck an open review with the same clock that owns approval.

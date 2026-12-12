@@ -122,9 +122,43 @@
 @media(min-width:720px){#root .wpb-rewrite-training {padding-inline:max(var(--pi-page-inset),calc((100% - 720px) / 2))}.wpb-rewrite-cycle-blocks{grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}}
 @media(forced-colors:active){#root .wpb-rewrite-training>.wpb-rewrite-chrome{background:Canvas;color:CanvasText;border-color:CanvasText}}
 
-.wpb-rewrite-theme-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(132px,1fr));gap:var(--pi-space-2)}
-.wpb-rewrite-theme-grid>.wpb-ui-choice{min-width:0;min-height:48px;justify-content:flex-start;white-space:normal;gap:var(--pi-space-2)}
-.wpb-rewrite-theme-swatch{width:24px;height:24px;flex:none;border-radius:50%;border:1px solid var(--pi-color-divider)}
+/* Appearance choices show the same surface and paired ink roles as the actual
+   application. The active state is also text/shape, not color alone. */
+#root .wpb.wpb-rewrite-shell [data-rewrite-appearance]{
+  display:grid;gap:var(--pi-m3-space-16,16px);min-width:0
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-theme-grid{
+  display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,128px),1fr));
+  gap:var(--pi-m3-space-8,8px)
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-theme-grid>.wpb-ui-choice{
+  display:grid;grid-template-rows:auto 1fr;align-items:start;justify-content:stretch;
+  min-width:0;min-height:var(--pi-m3-touch-min,48px);white-space:normal;text-align:start;
+  padding:var(--pi-m3-space-8,8px);gap:var(--pi-m3-space-8,8px);
+  border-radius:var(--pi-m3-shape-medium,12px)
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-theme-grid>.wpb-ui-choice[aria-pressed="true"]{
+  outline:2px solid var(--pi-m3-focus-ring,var(--pi-color-active));outline-offset:-2px
+}
+.wpb-rewrite-palette-preview{
+  display:grid;grid-template-columns:minmax(0,1fr);gap:4px;
+  border:1px solid currentColor;border-radius:8px;padding:7px;min-width:0
+}
+.wpb-rewrite-palette-appbar{display:flex;align-items:center;justify-content:space-between;min-height:10px;gap:4px}
+.wpb-rewrite-palette-line{display:block;width:65%;height:4px;background:currentColor;border-radius:4px;opacity:.85}
+.wpb-rewrite-palette-short{width:40%}
+.wpb-rewrite-palette-dot{width:7px;height:7px;background:currentColor;border-radius:100%}
+.wpb-rewrite-palette-surface{display:grid;gap:5px;padding:7px;border-radius:6px}
+.wpb-rewrite-palette-action{
+  display:flex;align-items:center;justify-content:center;min-height:24px;
+  border-radius:99px;font-size:12px;line-height:16px;font-weight:600
+}
+.wpb-rewrite-palette-name{display:flex;align-items:center;justify-content:space-between;gap:4px;min-width:0;overflow-wrap:anywhere}
+.wpb-rewrite-palette-name svg{flex:none}
+@media(forced-colors:active){
+  #root .wpb.wpb-rewrite-shell .wpb-rewrite-theme-grid>.wpb-ui-choice[aria-pressed="true"]{outline-color:Highlight}
+  .wpb-rewrite-palette-preview{forced-color-adjust:none}
+}
 
 /* Whole-app presentation consolidation: retain the original shared
    components and their native semantics; only rewrite destination layout

@@ -4210,8 +4210,8 @@ function ScopedBlockComparison({plan,currentBlockId,blocks,busy,comparison,onCom
 function CoachAuditRow({as='div',title,value,detail,...props}){
     return h(as,{...props,className:'wpb-rewrite-coach-audit-row'},
         h('strong',{className:'wpb-rewrite-coach-audit-name'},title),
-        h('span',{className:'wpb-rewrite-coach-audit-value'},value),
-        detail&&h('span',{className:'wpb-rewrite-coach-audit-detail'},detail));
+        h('span',{className:'wpb-rewrite-coach-audit-value'},' '+value),
+        detail&&h('span',{className:'wpb-rewrite-coach-audit-detail'},' '+detail));
 }
 function CoachWorkspaceOverview({view,comparison,busy,onCompare,onPlan,onProgram,onWorkout}){
     const plan=view.plan,mode=view.mode,next=view.nextSession,active=view.activeWorkout;

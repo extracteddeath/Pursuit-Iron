@@ -1054,9 +1054,15 @@ function startWorkout(workspace,request,shadow){
         // Calibration of genuinely new stock remains the ordinary explicit
         // path; a legacy or incomplete exposure cannot masquerade as a
         // verified change of method.
-        if(customCatalog&&e.reviewedPrescription?.method!==undefined&&reviewed.referenceId){
+        if(customCatalog&&reviewed.referenceId){
             const reference=history.find(r=>r.receiptId===reviewed.referenceId);
-            if(reference?.progressionContext?.method!==progressionContext.method){
+            const priorMethodRow=reference?.planId===plan.id?plan.weeks.find(w=>w.id===reference.weekId)?.sessions
+                .find(s=>s.dayId===reference.dayId)?.exercises.find(x=>x.slotId===e.slotId&&x.exerciseId===e.exerciseId):null;
+            // The subsequent canonical week is also a real boundary after
+            // a week-local override. Preserve the same evidence fence on
+            // exit, rather than treating a prior dynamic set as a new PR.
+            if((e.reviewedPrescription?.method!==undefined||priorMethodRow?.reviewedPrescription?.method!==undefined)&&
+                reference?.progressionContext?.method!==progressionContext.method){
                 const completed=workspace.finishedWorkouts?.find(w=>w.workoutId===reference?.workoutId);
                 const exact=completed?.issuance?.exercises?.find(x=>Object.keys(identity).every(k=>x.identity?.[k]===identity[k]));
                 if(!reference||!exact||JSON.stringify(exact.customCatalog)!==JSON.stringify(customCatalog)||

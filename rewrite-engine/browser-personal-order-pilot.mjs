@@ -117,7 +117,7 @@ export async function runBrowserPersonalOrderPilot(){
         }
         unmount();store.close();store=await open();controller=createBrowserTrainingController(store);
         check(same(reapplied,await store.read()),'cold edited order');
-        await mount();await navigateTrainingPage(document,'Today');
+        await mount();await navigateTrainingPage(document,'Home');
         await click('Review workout');await wait(()=>host.querySelector('select[name=sessionDuration]:not(:disabled)'),'full-session equipment');
         for(const slotId of order){
             const load=await wait(()=>[...host.querySelectorAll('input')].find(e=>e.name===slotId&&!e.disabled),'calibration '+slotId);load.value='25';

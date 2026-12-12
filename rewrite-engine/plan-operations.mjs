@@ -21,7 +21,7 @@ import {validContinuous,reviewLegacyContinuous,reviewContinuousTransition} from 
 import {planCycle} from './phase-policy.mjs';
 import {planAutomaticCycle} from './automatic-intent.mjs';
 import {authoredTechnique} from './constructive-retention.mjs';
-import {reviewedAccessoryRest,validReviewedRest,reviewedProgramPrescription,personalExerciseOrderEditable,personalAuthoredRestEditable} from './prescription-policy.mjs';
+import {reviewedAccessoryRest,validReviewedRest,reviewedProgramPrescription,personalExerciseOrderEditable,personalAuthoredRestEditable,personalMethodSwitchBounds} from './prescription-policy.mjs';
 import {executablePredecessor,catalogWeekContract,catalogExerciseEligible} from './catalog-contract.mjs';
 import {auditConstructedWeek} from './construct-week.mjs';
 import {reviewSupersetOpportunities,samePairIntentAfterDoseChange,normalizePairs,validateCatalogPairs} from './pair-policy.mjs';
@@ -894,7 +894,7 @@ async function reviewProgramPrescription(workspace,request,source){
     // history boundary, not an inferred increment or a manual target.
     const personalMethodChange=row.exerciseId.startsWith('custom:')&&q.method!==undefined&&q.method!==row.prescription.progressionMethod;
     if(personalMethodChange&&(!['double','dynamic'].includes(q.method)||!['double','dynamic'].includes(row.prescription.progressionMethod)||
-        row.reviewedPrescription||row.prescription.restAdjustment||row.prescription.role!=='hypertrophy_isolation'||
+        !personalMethodSwitchBounds(old,session,row,catalog)||
         row.sets!==q.sets||!same(row.prescription.reps,q.reps)||row.prescription.rir!==q.rir))
         return fail('PERSONAL_PROGRESSION_METHOD_TRANSITION_REVIEW_REQUIRED');
     if(row.sets===q.sets&&same(row.prescription.reps,q.reps)&&row.prescription.rir===q.rir&&(q.method===undefined||q.method===row.prescription.progressionMethod))return fail('PROGRAM_PRESCRIPTION_UNCHANGED');

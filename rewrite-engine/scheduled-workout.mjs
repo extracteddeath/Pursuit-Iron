@@ -1114,7 +1114,11 @@ function startWorkout(workspace,request,shadow){
         }
         // Retain a local exposure hold until the exact prior adverse
         // receipt and two consecutive tolerated held workouts are reviewed.
-        const holdReview=p.advancedTechnique&&p.techniqueContext?.source==='automatic'?
+        // An authored protocol is still optional runtime work. Preserve
+        // its saved prescription, but do not let its source bypass a
+        // verified local adverse exposure. Manually owned target issuance
+        // has its separate explicit review path above.
+        const holdReview=p.advancedTechnique&&['automatic','authored','manual'].includes(p.techniqueContext?.source)?
             reviewAutomaticAmplifierHold({workspace,identity,unit:inventory.unit,context:progressionContext,
                 asOf:request.issuedAt,type:p.advancedTechnique.type,guard:reviewed.evidence?.amplifierGuard}):
             {status:'hold_review',hold:null};

@@ -2604,6 +2604,26 @@ try{
             console.log('M3E_MOUNTED_PERSONAL_ORDER',JSON.stringify(result));
         }finally{await context.close();}
     }
+    // Independent composed journey; the separately accepted order and
+    // prescription pilots remain unchanged and independently reported.
+    {
+        const context=await browser.createBrowserContext(),page=await context.newPage();
+        await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+        try{
+            await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
+            for(const url of ['/app.css','/modules/rewrite-training.css','/modules/workout-machine-switch.css'])await page.addStyleTag({url});
+            if(screenshotDir)await page.exposeFunction('captureCustomShort',name=>capture(page,name).then(()=>true));
+            const result=await page.evaluate(async()=>{const {runBrowserPersonalOrderPilot}=await import('/rewrite-engine/browser-personal-order-pilot.mjs');return runBrowserPersonalOrderPilot({combined:true});});
+            assert.deepEqual(result,{actual:true,workouts:2,sets:12,receipts:4,priorReferences:2,exactCatalog:true,methodRetained:true,
+                exactTargets:true,firstOrder:true,secondOrder:true,publicReview:true,staleRefused:true,optimize:true,refresh:true,
+                exactTimer:true,history:true,coldReplay:true,immutable:true});
+            if(screenshotDir)for(const name of ['combined-personal-order-review','combined-personal-order-logger','combined-personal-order-history',
+                'combined-prescription-review','combined-prescription-start','combined-prescription-logger','combined-prescription-history']){
+                const png=await readFile(resolve(screenshotDir,name+'.png'));assert.equal(png.subarray(0,8).toString('hex'),'89504e470d0a1a0a',name+' captured');
+            }
+            console.log('M3E_MOUNTED_PERSONAL_ORDER_THEN_PRESCRIPTION',JSON.stringify(result));
+        }finally{await context.close();}
+    }
     // Actual finite personal prescription: existing registered stock,
     // exact public review and engine-managed progression from real history.
     {

@@ -72,7 +72,14 @@ export async function runBrowserPersonalRestPilot(){
                 host=document.createElement('div');host.id='root';document.body.append(host);
                 applyPresentationTheme(readPresentationTheme(),{storage:{setItem(){}}});
                 disposeMotion=installAppMotion(host);disposeLayout=installNoticeLayout(host);root=createRoot(host);
-                root.render(createElement(RewriteTrainingScreen,{session}));await idle();return session;
+                // Observe only the exact proposal issued through the public screen.
+                // The original session still owns all review and commit authority.
+                const presented={...session,reviewPlanSettings:async request=>{
+                    const result=await session.reviewPlanSettings(request);
+                    if(result.status==='operation_review')presented.lastSettingsReview=structuredClone(result);
+                    return result;
+                }};
+                root.render(createElement(RewriteTrainingScreen,{session:presented}));await idle();return presented;
             };
             const mountedSession=await mount();
             const startReview=async()=>{

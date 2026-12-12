@@ -7968,6 +7968,16 @@ async function runFutureTopologyBrowserJourney({store,controller,check,same,crea
             (await wait(()=>button('Create custom definition'),'create custom definition')).click();
             await wait(()=>host.querySelector('[data-custom-definition-form]'),'new definition form');
             field('customExerciseName','Personal bench setup');field('customExerciseBase','barbell_bench');field('customExerciseNotes','Seat setting 3');
+            const draftForm=host.querySelector('[data-custom-definition-form]');
+            const management=host.querySelector('[data-library-custom-management]');
+            check(management?.contains(library)&&!management.hidden&&library.open,'catalog owns one open custom manager');
+            (await wait(()=>host.querySelector('.wpb-library [data-exercise-id="barbell_bench"]'),'browse reference exercise without discarding draft')).click();
+            await wait(()=>host.querySelector('[data-library-exercise-detail="barbell_bench"]')&&management.hidden,'exercise detail hides manager');
+            check(host.querySelector('[data-custom-definition-form]')===draftForm&&same(customBefore,await store.read()),'draft remains mounted without saving');
+            (await wait(()=>button('Back to exercises'),'return to exercise discovery')).click();
+            await wait(()=>!management.hidden&&host.querySelector('[data-custom-definition-form]')===draftForm,'retained draft visible');
+            check(library.open&&draftForm.elements.customExerciseName.value==='Personal bench setup'&&draftForm.elements.customExerciseBase.value==='barbell_bench'&&draftForm.elements.customExerciseNotes.value==='Seat setting 3'&&same(customBefore,await store.read()),'all authored fields, open state and workspace retained');
+            console.log('M3E_CUSTOM_DEFINITION_DISCOVERY_RETENTION',JSON.stringify({actual:true,hiddenInDetail:true,sameForm:true,name:true,base:true,notes:true,disclosure:true,immutable:true}));
             (await wait(()=>button('Review custom definition'),'review custom definition')).click();
             await wait(()=>host.querySelector('[data-custom-definition-review]')&&settled(),'custom definition preview');
             check(same(customBefore,await store.read()),'custom definition preview read only');

@@ -41,6 +41,10 @@ jobs:
             grep -F "# $marker " "$RUNNER_TEMP/m3e-technique-runtime.log"
           done
           node --test --test-name-pattern='planned custom exercise scoped catalog|supplemental set preview|scheduled short-session flexible bridge|scheduled completely omitted accessory|scheduled shortened accessory changed dose' rewrite-engine/scheduled-workout.test.mjs
+          node --test --test-name-pattern='reviewed source wave and e1RM' rewrite-engine/scheduled-workout.test.mjs | tee "$RUNNER_TEMP/m3e-legacy-advanced-clock.log"
+          for method in wave e1rm dynamic; do
+            grep -F "# M3E_LEGACY_ADVANCED_CLOCK_HOLD " "$RUNNER_TEMP/m3e-legacy-advanced-clock.log" | grep -F "\"method\":\"$method\""
+          done
           node --test --test-name-pattern='future limit draft|future exercise eligibility draft|reviewed future caps|authored progression continuity|reviewed future topology' rewrite-engine/continuous-policy.test.mjs rewrite-engine/coach-adaptation.test.mjs
       - name: Actual startup and focused feature journeys (development only)
         run: |

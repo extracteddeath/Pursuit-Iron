@@ -2,6 +2,8 @@ import {resolveLoadInventory,loadHundredths} from './load-inventory.mjs';
 import {availableIncrease,nonComparable} from './load-transition.mjs';
 import {estimateStrengthNumerator} from './strength-loading.mjs';
 import {validProgressionContext} from './phase-load-continuity.mjs';
+import {restoreWorkout,workoutReceipts} from './session-runtime.mjs';
+import {clockInterruptedExposure} from './workout-clock.mjs';
 // Exact legacy advanced intent is not an executable load prescription.
 // This intermediate representation is explicit, source-bound and protected.
 // The generic rewrite wave engine uses approved percentage exposures, not
@@ -93,9 +95,20 @@ export function reviewLegacyAdvancedIssuance({workspace,plan,week,session,exerci
         if(!stock.loads.includes(baseline))return fail('VERIFIED_LOAD_NOT_AVAILABLE');
         if(calibrationLoad!==undefined&&loadHundredths(calibrationLoad)!==baseline)
             return fail('LEGACY_ADVANCED_PRIOR_LOAD_REVIEW_REQUIRED',prior.receiptId);
-        referenceId=prior.receiptId;load=baseline;reason='LEGACY_ADVANCED_HOLD_VERIFIED_LOAD';
+        // A clock recovery between completed sets cannot establish a
+        // continuous effort/capacity exposure. Keep the exact replayed
+        // physical load when it still supports the new minimum, but do
+        // not earn an increment. Recovery outside the slot is unrelated.
+        const snapshots=workspace.finishedWorkouts.filter(w=>w.workoutId===prior.workoutId);
+        const replay=snapshots.length===1?restoreWorkout(snapshots[0]):null;
+        if(replay?.status!=='session_ready'||replay.state.status!=='finished'||
+            !workoutReceipts(replay.state).receipts?.some(r=>same(r,prior)))
+            return fail('LEGACY_ADVANCED_COMPARABLE_REPLAY_REQUIRED',prior.receiptId);
+        const interrupted=clockInterruptedExposure(replay.state,identity.slotId);
+        referenceId=prior.receiptId;load=baseline;
+        reason=interrupted?'LEGACY_ADVANCED_CLOCK_INTERRUPTED_HOLD':'LEGACY_ADVANCED_HOLD_VERIFIED_LOAD';
         const reliable=rows.every(r=>estimateStrengthNumerator(r)!==null)&&context.reps[1]<=8&&context.rir<=4;
-        const compatible=!!archived&&old.method===context.method&&old.phase===context.phase&&old.sets===context.sets&&
+        const compatible=!interrupted&&!!archived&&old.method===context.method&&old.phase===context.phase&&old.sets===context.sets&&
             !old.rangeException&&!context.rangeException&&context.phase!=='recovery'&&
             rows.every(r=>r.reps>=old.reps[1]);
         const next=compatible&&((context.method==='e1rm'&&reliable)||

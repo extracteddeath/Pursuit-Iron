@@ -1971,7 +1971,7 @@ test('short-session floor covers distinct focused muscles before duplicate focus
 test('reviewed source wave and e1RM issue, complete and replay actual work without changing the saved method',async()=>{
     // Use the actual reviewed source representation of both methods; the
     // ordinary scheduled controller still owns all calendar and history writes.
-    for(const paired of [false,true])for(const method of ['wave','e1rm','dynamic']){
+    for(const interrupted of [false,true])for(const paired of interrupted?[false]:[false,true])for(const method of ['wave','e1rm','dynamic']){
         let w=setup();const p=w.plans[0];p.preferences.includeWarmups=false;
         for(const wk of p.weeks){
             wk.phase='strength_accumulation';
@@ -2000,9 +2000,10 @@ test('reviewed source wave and e1RM issue, complete and replay actual work witho
         delete p.calendar;
         const initialized=initializeCalendar(p);assert.equal(initialized.status,'calendar_ready',JSON.stringify(initialized));
         p.calendar=initialized.calendar;
-        const controller=createBrowserTrainingController({read:async()=>structuredClone(w),compareAndSwap:async(expected,next)=>{
+        const store={read:async()=>structuredClone(w),compareAndSwap:async(expected,next)=>{
             if(expected.revision!==w.revision||expected.fingerprint!==await fingerprint(w))return false;w=structuredClone(next);return true;
-        }});
+        }};
+        const controller=createBrowserTrainingController(store);
         const first=startReq(w);first.equipment[0].calibrationLoad=50;const hash=await fingerprint(w);
         assert.equal(startScheduledWorkout(w,first).reason,'EXACT_LEGACY_ADVANCED_ISSUANCE_REVIEW_REQUIRED');
         const missing=structuredClone(first);delete missing.equipment[0].calibrationLoad;
@@ -2021,12 +2022,28 @@ test('reviewed source wave and e1RM issue, complete and replay actual work witho
             const refused=await controller.event(event(w,'complete',{rowId:b.id,actual:{load:40,reps:12,rir:2,unit:'lb'}}));
             assert.equal(refused.reason,'EXECUTION_GROUP_ORDER_REQUIRED');
         }
-        for(const row of w.activeWorkout.rows){
+        let sample=null;
+        const clockedEvent=async(type,extra={})=>{
+            if(!sample)return controller.event(event(w,type,extra));
+            sample={...sample,wallMs:sample.wallMs+181000,elapsedMs:sample.elapsedMs+181000};
+            const projected=reviewScheduledWorkoutClock(w,sample);
+            return commitScheduledTraining(store,{...event(w,type,{...extra,at:projected.logicalNow}),clockSample:sample},'event');
+        };
+        for(const [i,row] of w.activeWorkout.rows.entries()){
             const actual={load:row.issuedTarget.load,reps:row.identity.slotId==='upper:paired-curl'?12:5,rir:2,unit:'lb'};
-            const r=await controller.event(event(w,'complete',{rowId:row.id,actual}));
+            const r=await clockedEvent('complete',{rowId:row.id,actual});
             assert.equal(r.status,'training_ready',JSON.stringify(r));
+            if(interrupted&&i===0){
+                sample={wallMs:first.issuedAt+3600000,elapsedMs:2000,timebaseId:'recovered-legacy-clock'};
+                const recovery=reviewScheduledClockRecovery(w,sample,'restart_remaining');
+                assert.equal(recovery.status,'workout_clock_recovery_review',JSON.stringify(recovery));
+                const before=structuredClone(w.activeWorkout.rows);
+                const applied=await commitScheduledTraining(store,{...event(w,'recover_clock',{at:recovery.at,recovery,approved:true}),clockSample:sample},'event');
+                assert.equal(applied.status,'training_ready',JSON.stringify(applied));
+                assert.deepEqual(w.activeWorkout.rows,before);
+            }
         }
-        const finish=await controller.event(event(w,'finish'));assert.equal(finish.status,'training_ready',JSON.stringify(finish));
+        const finish=await clockedEvent('finish');assert.equal(finish.status,'training_ready',JSON.stringify(finish));
         assert.equal(w.coachingReceipts.length,paired?2:1);
         const receipt=w.coachingReceipts.find(r=>r.identity.slotId==='upper:strength');
         assert.equal(receipt.legacyAdvancedIssuance.context.method,method);
@@ -2037,7 +2054,7 @@ test('reviewed source wave and e1RM issue, complete and replay actual work witho
         const renewed=await controller.reviewStart(next);
         assert.equal(renewed.status,'workout_start_review',JSON.stringify(renewed));
         assert.equal(renewed.issuance.exercises[0].legacyAdvancedIssuance.referenceId,receipt.receiptId);
-        const expected=method==='dynamic'?50:52.5;
+        const expected=interrupted||method==='dynamic'?50:52.5;
         assert.equal(renewed.rows[0].issuedTarget.load,expected);
         if(paired){
             const independent=w.coachingReceipts.find(r=>r.identity.slotId==='upper:paired-curl');
@@ -2046,7 +2063,26 @@ test('reviewed source wave and e1RM issue, complete and replay actual work witho
         }
         const invalid=structuredClone(w);invalid.coachingReceipts[0].sets[0].load=100;
         assert.equal(startScheduledWorkout(invalid,next).reason,'KNOWN_WORKOUT_RECEIPT_REPAIR_REQUIRED');
-        console.log('LEGACY_ADVANCED_ISSUANCE_ACCEPTANCE',JSON.stringify({method,paired,calibration:50,nextLoad:expected,
+        if(interrupted){
+            const {clockInterruptedExposure}=await import('./workout-clock.mjs');
+            assert.equal(clockInterruptedExposure(replay.state,'upper:strength'),true);
+            assert.equal(renewed.issuance.exercises[0].legacyAdvancedIssuance.reason,'LEGACY_ADVANCED_CLOCK_INTERRUPTED_HOLD');
+            assert.ok(renewed.rows.every(r=>r.issuedTarget.load===50));
+            const previous=structuredClone(w);
+            const issued=await controller.start(renewed.request);assert.equal(issued.status,'training_ready',JSON.stringify(issued));
+            for(const row of w.activeWorkout.rows){
+                const r=await controller.event(event(w,'complete',{rowId:row.id,actual:{load:row.issuedTarget.load,reps:5,rir:2,unit:'lb'}}));
+                assert.equal(r.status,'training_ready',JSON.stringify(r));
+            }
+            const completed=await controller.event(event(w,'finish'));assert.equal(completed.status,'training_ready',JSON.stringify(completed));
+            assert.equal(w.finishedWorkouts.length,2);
+            assert.deepEqual(w.finishedWorkouts[0],previous.finishedWorkouts[0]);
+            assert.deepEqual(w.coachingReceipts[0],previous.coachingReceipts[0]);
+            assert.deepEqual(restoreWorkout(JSON.parse(JSON.stringify(w.finishedWorkouts[1]))).state,w.finishedWorkouts[1]);
+            console.log('M3E_LEGACY_ADVANCED_CLOCK_HOLD',JSON.stringify({actual:true,method,completedWorkouts:2,
+                protectedSets:3,priorLoad:50,nextLoad:50,clockInterrupted:true,exactReference:true,
+                tamperRefused:true,validReissuance:true,coldReplay:true,immutable:true}));
+        }else console.log('LEGACY_ADVANCED_ISSUANCE_ACCEPTANCE',JSON.stringify({method,paired,calibration:50,nextLoad:expected,
             actualReceipt:receipt.receiptId,replayed:true,sourceMethodPreserved:true}));
     }
 });

@@ -1727,9 +1727,9 @@ function ProgramPrescriptionEditor({week,plan,busy,onReview,hasRecipe,focusedDay
     }));
     return h('details',{'data-program-prescription-editor':true,open:focusedSlot?true:undefined},h('summary',null,continuousPersonal?'Edit progression for this week':'Edit sets, reps, effort and progression'),
         h('p',null,continuousPersonal?'Review the progression method for a saved personal exercise in this week only. Sets, reps, effort, rest, the next week and Coach renewal stay unchanged.':'Review one unissued exercise. Saved training limits and verified load progression remain in force. The exact roster must still fit; issued workouts never change.'),
-        !hasRecipe?h('p',null,'A verified construction recipe is required.'):!eligible.length?h('p',null,'No ordinary editable prescriptions in this week.'):
-        focusedSlot&&!eligible.some(({s,e})=>s.dayId===focusedDay&&e.slotId===focusedSlot)&&h('p',{'data-program-slot-prescription-protected':true},'This exercise has no editable prescription in the selected week.'),
-        eligible.map(({s,e,bounds,methodBounds,methodReset})=>{
+        !hasRecipe?h('p',null,'A verified construction recipe is required.'):!eligible.length?h('p',null,'No ordinary editable prescriptions in this week.'):null,
+        hasRecipe&&focusedSlot&&!eligible.some(({s,e})=>s.dayId===focusedDay&&e.slotId===focusedSlot)&&h('p',{'data-program-slot-prescription-protected':true},'This exercise has no editable prescription in the selected week.'),
+        hasRecipe&&eligible.map(({s,e,bounds,methodBounds,methodReset})=>{
             const p=e.prescription;
             const methodControl=(methodBounds||methodReset)&&action(methodReset?'Restore scheduled progression':'Review switch to '+(p.progressionMethod==='double'?'dynamic':'double')+' progression',()=>onReview({
                 kind:'edit_program_prescription',prescriptionEdit:{weekId:week.id,dayId:s.dayId,slotId:e.slotId,
@@ -1761,7 +1761,7 @@ function ProgramRestEditor({week,plan,busy,onReview,focusedDay=null,focusedSlot=
         const continuousSelection=continuousScope&&continuousPersonalRestSelection(week,s,e);
         return !(continuousScope&&!continuousSelection||reference===null||p.policyVersion!=='reference-prescription-v1'||((e.userOwned||week.protectedSlotIds?.includes(e.slotId))&&!continuousSelection&&!personalAuthoredRestEditable(week,s,e,planCustomCatalog(plan,EXERCISES)))||e.protected||p.owner==='manual'||p.progressionSelection?.source==='manual'&&!continuousSelection||Object.values(p.ownership??{}).includes('user')||p.advancedTechnique||p.strengthScheme||p.straightCurve||p.percentageProtocol||p.legacyPercentageReference||p.legacyAdvancedProgression||p.legacyEffortProfile||s.executionGroups?.some(g=>g.optionIds.includes(e.slotId)));
     };
-    return h('details',{'data-program-rest-editor':true,open:focusedSlot?true:undefined},h(UiSummary,{variant:'disclosure'},'Edit programmed rest'),
+    return h('details',{'data-program-rest-editor':true},h(UiSummary,{variant:'disclosure'},'Edit programmed rest'),
         h('p',null,continuousScope?'Review rest for a saved personal exercise in this week only. The next week and Coach renewal are unchanged. Working sets, reps and effort stay unchanged.':'Review rest for an ordinary hypertrophy exercise in this week. Longer rest must still fit the saved session time. Working sets, reps and effort stay unchanged.'),
         focusedSlot&&!week.sessions.some(s=>s.dayId===focusedDay&&s.exercises.some(e=>e.slotId===focusedSlot&&restEditable(s,e)))&&h('p',{'data-program-slot-rest-protected':true},'This exercise retains its saved rest in the selected week.'),
         week.sessions.map(s=>h('div',{key:s.dayId,'data-program-editor-day':s.dayId,hidden:!!focusedDay&&focusedDay!==s.dayId},!focusedSlot&&h('h3',null,sessionName(s)),s.exercises.map(e=>{
@@ -6819,7 +6819,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                         h('ol',null,s.exercises.map(e=>h('li',{key:e.slotId,'data-program-day-roster':e.slotId,hidden:!!focusedProgramSlot&&focusedProgramSlot!==e.slotId},h('span',null,planExerciseName(v.plan,e.exerciseId)),h('strong',null,e.sets+' sets')))));})()),
                 v.plan.customCatalogSnapshots&&(v.plan.continuous||v.plan.archivedBlocks?.length||v.plan.futureBlockIntent||!v.plan.constructionRecipe)?
                     h('p',{'data-personal-order-protected':true},'Personal exercise order changes require an exact finite saved construction.'):
-                h('details',{'data-program-exercise-order':true,open:focusedProgramSlot?true:undefined},h(UiSummary,{variant:'disclosure'},'Edit exercise order'),
+                h('details',{'data-program-exercise-order':true},h(UiSummary,{variant:'disclosure'},'Edit exercise order'),
                     h('p',null,'Move adjacent ordinary isolation exercises in this unissued week. Paired and specialized sessions stay protected. Sets and prescriptions do not change.'),
                     week.sessions.map(s=>h('div',{key:s.dayId,'data-program-editor-day':s.dayId,hidden:!!focusedProgramDay&&focusedProgramDay!==s.dayId},!focusedProgramSlot&&h('h3',null,sessionName(s)),s.exercises.map((x,i)=>{
                         const eligible=e=>v.plan.customCatalogSnapshots?personalExerciseOrderEditable(week,s,e,planCustomCatalog(v.plan,EXERCISES)):

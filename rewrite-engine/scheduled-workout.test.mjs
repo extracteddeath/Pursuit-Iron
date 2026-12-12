@@ -2460,7 +2460,7 @@ test('planned custom exercise scoped catalog supports actual ordinary progressio
     // Independently compose the two athlete-owned changes in both orders.
     // Start with the same actual predecessor; no synthetic history or
     // fallback calibration can stand in for its verified receipt.
-    const composedResults=[];
+    const composedResults=[],composedRows=[];
     for(const direction of ['rest_then_prescription','prescription_then_rest']){
         let state=structuredClone(w);
         const original=structuredClone(state),p=state.plans[0],week=p.weeks[1],row=week.sessions[0].exercises[0],prior=row.prescription;
@@ -2511,6 +2511,28 @@ test('planned custom exercise scoped catalog supports actual ordinary progressio
                 construction:saved.construction,recordConstructionRecipe:true});
             assert.equal(recon.status,'operation_unchanged',JSON.stringify({direction,operation,reason:recon.reason,detail:recon.detail}));
         }
+        // Neither edit order may smuggle a new dose, longer active set,
+        // method change, mutable catalog or completed-week change.
+        const stable=structuredClone(state),prescription=request('edit_program_prescription'),rest=request('edit_program_rest');
+        for(const delta of [{sets:4},{reps:[reps[0],reps[1]+1]}]){
+            const refused=await ctl.reviewPlan({...prescription,prescriptionEdit:{...prescription.prescriptionEdit,...delta}});
+            assert.equal(refused.reason,'PROGRAM_PRESCRIPTION_OUTSIDE_REVIEWED_POLICY',JSON.stringify({direction,delta,reason:refused.reason}));
+        }
+        assert.equal((await ctl.reviewPlan({...prescription,prescriptionEdit:{...prescription.prescriptionEdit,method:'linear'}})).reason,'PERSONAL_PROGRESSION_METHOD_TRANSITION_REVIEW_REQUIRED');
+        assert.equal((await ctl.reviewPlan({...rest,restEdit:{...rest.restEdit,weekId:p.weeks[0].id}})).reason,'PROGRAM_REST_SLOT_PROTECTED');
+        assert.equal((await ctl.reviewPlan({...rest,restEdit:{...rest.restEdit,restSeconds:181}})).reason,'PROGRAM_REST_OUTSIDE_REVIEWED_POLICY');
+        assert.equal((await ctl.reviewPlan({...rest,catalog:[...EXERCISES,{...snapshot.entry,name:'Forged composed catalog'}]})).reason,'EXACT_PERSONAL_REST_SCOPE_REQUIRED');
+        // Reset to the reference rest and re-review the longer rest, retaining
+        // the exact owned row and all completed records. Preview is read only.
+        const reset=await ctl.reviewPlan({...rest,restEdit:{...rest.restEdit,restSeconds:90}});
+        assert.equal(reset.status,'operation_review',JSON.stringify({direction,reason:reset.reason,detail:reset.detail}));
+        const resetRow=reset.proposal.plan.weeks[1].sessions[0].exercises[0],expectedReset=structuredClone(target);
+        expectedReset.prescription.restSeconds=90;delete expectedReset.prescription.restAdjustment;
+        assert.deepEqual(resetRow,expectedReset);
+        assert.equal(reset.proposal.plan.weeks[1].audit.days[0].seconds,week.audit.days[0].seconds);
+        assert.deepEqual(reset.proposal.plan.weeks[1].protectedSlotIds,changed.protectedSlotIds);
+        assert.deepEqual(state,stable);
+        composedRows.push(structuredClone(target));
         const beforeIssue=structuredClone(state),q=issue(state,'2026-12-08','personal-'+direction);
         delete q.equipment[0].calibrationLoad;
         const started=startScheduledWorkout(state,q);
@@ -2536,6 +2558,8 @@ test('planned custom exercise scoped catalog supports actual ordinary progressio
         composedResults.push({direction,sets:3,addedSeconds:60,timers,priorReference:true,exactCatalog:true,methodRetained:true,undo:true,reapply:true,optimize:true,refresh:true,coldReplay:true,immutable:true});
     }
     assert.deepEqual(w,restBefore);
+    assert.deepEqual(composedRows[0],composedRows[1]);
+    console.log('M3E_PERSONAL_REST_PRESCRIPTION_GUARDS',JSON.stringify({directions:2,byteEquivalent:true,doseRefused:true,longerActiveRefused:true,methodRefused:true,completedRefused:true,restLimitRefused:true,forgedCatalogRefused:true,resetReview:true,lockRetained:true,immutable:true}));
     console.log('M3E_PERSONAL_REST_PRESCRIPTION_COMPOSITION',JSON.stringify(composedResults));
     // A separate exact finite personal prescription review must retain
     // registered stock and history-based progression. The previous rest

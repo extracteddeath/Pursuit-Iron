@@ -136,7 +136,7 @@ export function personalAuthoredRestEditable(week,session,row,catalog){
 // The caller still has to prove exact saved-recipe reconstruction.
 export function personalMethodSwitchBounds(week,session,row,catalog){
     const p=row?.prescription,selection=p?.progressionSelection;
-    if(!p||!row.exerciseId.startsWith('custom:')||row.userOwned||row.protected||row.reviewedPrescription||
+    if(!p||typeof row.exerciseId!=='string'||!row.exerciseId.startsWith('custom:')||row.userOwned||row.protected||row.reviewedPrescription||
         p.role!=='hypertrophy_isolation'||p.restAdjustment||!['double','dynamic'].includes(p.progressionMethod))return null;
     const copy=structuredClone(row);
     if(selection?.source==='manual'){
@@ -149,11 +149,11 @@ export function personalMethodSwitchBounds(week,session,row,catalog){
     const bounds=manualProgramPrescriptionBounds(week,session,copy,catalog);
     if(!bounds||!bounds.methods.includes('double')||!bounds.methods.includes('dynamic')||
         row.sets<bounds.sets[0]||row.sets>bounds.sets[1]||!validBand(p.reps)||
-        p.reps[0]<bounds.reps[0]||p.reps[1]>bounds.reps[1]||p.rir<bounds.rir[0]||p.rir>bounds.rir[1])return null;
+        p.reps[0]<bounds.reps[0]||p.reps[1]>bounds.reps[1]||!Number.isSafeInteger(p.rir)||p.rir<bounds.rir[0]||p.rir>bounds.rir[1])return null;
     return {sets:[row.sets,row.sets],reps:[...p.reps],rir:[p.rir,p.rir],methods:['double','dynamic']};
 }
 export function reviewedProgramPrescription(week,session,row,catalog,choice){
-    const methodOnly=choice?.method!==undefined&&choice.method!==row?.prescription?.progressionMethod&&
+    const methodOnly=!!row?.prescription&&choice?.method!==undefined&&choice.method!==row.prescription.progressionMethod&&
         choice.sets===row?.sets&&validBand(choice.reps)&&choice.reps.every((n,i)=>n===row.prescription.reps[i])&&choice.rir===row.prescription.rir;
     const bounds=(methodOnly?personalMethodSwitchBounds(week,session,row,catalog):null)??manualProgramPrescriptionBounds(week,session,row,catalog);
     if(!bounds||!choice||!validBand(choice.reps)||!Number.isSafeInteger(choice.sets)||choice.sets<bounds.sets[0]||choice.sets>bounds.sets[1]||

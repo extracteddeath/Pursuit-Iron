@@ -1879,6 +1879,20 @@ export async function runBrowserWorkspacePilot(){
                 panel.open=true;
                 const authoritative=await visual.comparePlan({workspaceRevision:w.revision,blockIds:options.map(o=>o.dataset.compareBlockId)});
                 check(authoritative.status==='plan_comparison_ready','authoritative selected block comparison');
+                const chart=comparison.querySelector('[data-direct-volume-chart]'),direct='direct.'+chart.dataset.directVolumeChart;
+                const max=Math.max(1,...authoritative.blocks.flatMap(b=>[b.plannedAverageMilliSets[direct],b.observedAverageMilliSets?.[direct]]).filter(Number.isFinite));
+                const visualBlocks=[...chart.querySelectorAll('[data-direct-volume-block]')];
+                check(same(visualBlocks.map(n=>n.dataset.directVolumeBlock),authoritative.blocks.map(b=>b.blockId)),'chart keeps reviewed block scope and order');
+                for(const [i,node] of visualBlocks.entries()){
+                    const block=authoritative.blocks[i];
+                    for(const [kind,n] of [['planned',block.plannedAverageMilliSets[direct]],['actual',block.observedAverageMilliSets?.[direct]]]){
+                        const row=node.querySelector('[data-dose-series="'+kind+'"]'),fill=row.querySelector('.wpb-rewrite-dose-track>span');
+                        check(Number.isFinite(n)?row.hasAttribute('data-dose-value')&&Number(row.dataset.doseValue)===n&&
+                            !!fill&&Math.abs(parseFloat(fill.style.width)-100*n/max)<.001:
+                            !row.hasAttribute('data-dose-value')&&!fill&&row.textContent.includes('Not available'),'exact direct chart value or honest unavailable state');
+                    }
+                }
+                console.log('M3E_DIRECT_VOLUME_CHART',JSON.stringify({actual:true,blocks:visualBlocks.length,muscle:chart.dataset.directVolumeChart,sharedScale:true,exactPlannedAndActual:true,unavailableNotZero:true,readOnly:same(w,await store.read())}));
                 const choice=panel.querySelector('[data-all-muscle-block]');
                 check(same([...choice.options].map(o=>o.value),authoritative.blocks.map(b=>b.blockId)),'all-muscle selector exact reviewed blocks');
                 const attr=(el,key)=>el.hasAttribute(key)?Number(el.getAttribute(key)):null;

@@ -2522,6 +2522,26 @@ try{
             console.error('REWRITE_AUTOMATIC_UPGRADE_DIAGNOSTIC',JSON.stringify({...diagnostic,pageErrors:startupPageErrors}));throw e;
         }finally{await context.close();}
     }
+    // Independent actual custom shorter-session journey. Keep its
+    // own IndexedDB context and explicit physical stock.
+    {
+        const context=await browser.createBrowserContext(),page=await context.newPage();
+        await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+        try{
+            await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
+            for(const url of ['/app.css','/modules/rewrite-training.css','/modules/workout-machine-switch.css'])await page.addStyleTag({url});
+            if(screenshotDir)await page.exposeFunction('captureCustomShort',name=>capture(page,name).then(()=>true));
+            const result=await page.evaluate(async()=>{const {runBrowserCustomShortPilot}=await import('/rewrite-engine/browser-custom-short-pilot.mjs');return runBrowserCustomShortPilot();});
+            for(const field of ['actual','registeredStock','namedReview','exactOmissions','readOnlyPreview','coldActive','actualHistory','exactReceipts','fullReturn','coldCompleted','immutable'])assert.equal(result[field],true,'custom short '+field);
+            assert.equal(result.planned,6);assert.equal(result.retained,2);assert.equal(result.load,25);
+            assert.ok(Number.isSafeInteger(result.retainedSeconds)&&result.retainedSeconds<=1200);
+            assert.equal(Object.keys(result).length,15);
+            if(screenshotDir)for(const name of ['custom-short-review','custom-short-logger','custom-short-history','custom-short-full-return']){
+                const png=await readFile(resolve(screenshotDir,name+'.png'));assert.equal(png.subarray(0,8).toString('hex'),'89504e470d0a1a0a',name+' captured');
+            }
+            console.log('M3E_MOUNTED_CUSTOM_SHORT_SESSION',JSON.stringify(result));
+        }finally{await context.close();}
+    }
     // Independent real IndexedDB runtime and plan transaction journey.
     {
         const context=await browser.createBrowserContext(),page=await context.newPage();

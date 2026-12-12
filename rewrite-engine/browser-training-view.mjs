@@ -5121,7 +5121,7 @@ function ProgramGallery({busy,protectedDraft,onSelect,onClose}){
     });
     return h(UiCard,{as:'section',className:'wpb-rewrite-card wpb-rewrite-gallery','data-program-gallery':true},
         h(UiSectionTitle,null,'Program gallery'),
-        h('p',null,'Browse the original gallery. Supported starters open editable choices for a new plan constructed by the current engine. They are not exact copies of the old seed programs.'),
+        h('p',{className:'wpb-rewrite-support'},'Find a starter, then customize it for your training.'),
         protectedDraft&&h('p',{role:'status','data-gallery-draft-protected':true},'You already have a plan draft. Resume or explicitly discard it before loading a starter. Your draft will not be replaced.'),
         error?h('p',{role:'status'},'Gallery unavailable. Your plans and draft are unchanged. Close and reopen to try again.'):
         entries===null?h('p',{role:'status'},'Loading gallery…'):
@@ -5130,7 +5130,10 @@ function ProgramGallery({busy,protectedDraft,onSelect,onClose}){
                 h(UiSearchField,{id:gallerySearchId,value:query,disabled:busy,'data-gallery-search':true,onChange:e=>setQuery(e.target.value),onClear:busy?null:()=>setQuery(''),clearLabel:'Clear gallery search'})),
             h('label',null,'Show',h(UiField,{as:'select',value:filter,disabled:busy,'data-gallery-filter':true,onChange:e=>setFilter(e.target.value)},
                 h('option',{value:'all'},'All entries'),h('option',{value:'supported'},'Supported starters'),h('option',{value:'legacy'},'Legacy seeds only'))),
-            h('p',{role:'status','data-gallery-count':entries.length},shown.length+' of '+entries.length+' entries · '+entries.filter(e=>galleryStarter(e)).length+' supported starters'),
+            h('div',{className:'wpb-rewrite-gallery-results'},
+                h('p',{role:'status','data-gallery-count':entries.length},shown.length+' of '+entries.length+' entries · '+entries.filter(e=>galleryStarter(e)).length+' supported starters'),
+                h('details',{'data-gallery-starter-explanation':true},h(UiSummary,{variant:'disclosure'},'How starters work'),
+                    h('p',null,'Supported starters open editable choices for a new plan constructed by the current engine. They are not exact copies of the old seed programs. Your draft will not be replaced.'))),
             !shown.length&&h('p',null,'No matching programs.'),
             shown.map(e=>{
                 const starter=galleryStarter(e);
@@ -6643,7 +6646,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             action('Backup and restore',()=>changePage('Data'),busy))),
         v&&!freestyleActive&&!focusedFreestyleReview&&page==='Home'&&h(GamePlan,{view:v}),
         originalPlan&&week&&h(OriginalPlanView,{key:v.plan.id,...originalPlan,projection:{...originalPlan.projection,
-            volume:(_p,n,open,onToggle)=>h(OriginalPlanVolumeCard,{model:selectedVolume,week:n,open,onToggle,label})},embedded:true,parentScroll:trainingRoot,busy,
+            volume:(_p,n,open,onToggle)=>h(OriginalPlanVolumeCard,{model:selectedVolume,week:n,open,onToggle,label})},embedded:true,parentScroll:trainingRoot,busy,taskFirstSessionSummary:true,
             selectedWeek:week.absoluteWeek,onPickWeek:n=>setPlanWeek(v.plan.weeks.find(w=>w.absoluteWeek===n)?.id??null),
             onSwitchProgram:screen.library.length>1&&!active?()=>{setLibraryOpen(true);setLibraryQuery('');setLibraryExactId(null);setLibraryMode('all');setLibraryStatus('all');trainingRoot.current?.scrollTo({top:0});}:null,
             onOpenProgram:()=>changePage('Program'),

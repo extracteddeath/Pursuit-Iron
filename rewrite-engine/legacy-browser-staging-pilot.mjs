@@ -2586,6 +2586,24 @@ try{
             console.log('M3E_MOUNTED_PERSONAL_REST',JSON.stringify(result));
         }finally{await context.close();}
     }
+    // Independent finite personal order: actual public review and
+    // original mounted logger, six performed rows and two receipts.
+    {
+        const context=await browser.createBrowserContext(),page=await context.newPage();
+        await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+        try{
+            await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
+            for(const url of ['/app.css','/modules/rewrite-training.css','/modules/workout-machine-switch.css'])await page.addStyleTag({url});
+            if(screenshotDir)await page.exposeFunction('captureCustomShort',name=>capture(page,name).then(()=>true));
+            const result=await page.evaluate(async()=>{const {runBrowserPersonalOrderPilot}=await import('/rewrite-engine/browser-personal-order-pilot.mjs');return runBrowserPersonalOrderPilot();});
+            assert.deepEqual(result,{actual:true,publicReview:true,cancel:true,commit:true,undo:true,reapply:true,recipe:true,sets:6,
+                unchangedAudit:true,unchangedOtherWeeks:true,optimize:true,refresh:true,actualOrder:true,receipts:2,coldReplay:true,immutable:true});
+            if(screenshotDir)for(const name of ['personal-order-review','personal-order-logger','personal-order-history']){
+                const png=await readFile(resolve(screenshotDir,name+'.png'));assert.equal(png.subarray(0,8).toString('hex'),'89504e470d0a1a0a',name+' captured');
+            }
+            console.log('M3E_MOUNTED_PERSONAL_ORDER',JSON.stringify(result));
+        }finally{await context.close();}
+    }
     // Independent real IndexedDB runtime and plan transaction journey.
     {
         const context=await browser.createBrowserContext(),page=await context.newPage();

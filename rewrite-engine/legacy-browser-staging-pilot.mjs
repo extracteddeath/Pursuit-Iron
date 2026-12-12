@@ -667,7 +667,17 @@ try{
                 console.log('M3E_INLINE_EXACT_EQUIPMENT_HISTORY',JSON.stringify(inline));
             }
             if(advancedTopology){assert.equal(result.advancedHighVolume,true);assert.equal(result.exactCapacityDisclosure,true);assert.equal(result.exactDirectDoseDisclosure,true);assert.ok(result.nextSets>=result.previousSets);}
-            if(observedRecovery){assert.equal(result.specializedObservedRecovery.actualWorkouts,95);assert.equal(result.specializedObservedRecovery.actualRecoveryWorkouts,5);assert.equal(result.specializedObservedRecovery.actualRestorationWorkouts,5);assert.equal(result.specializedObservedRecovery.coldReplay,true);}
+            if(observedRecovery){
+                const recovered=result.specializedObservedRecovery;
+                assert.equal(recovered.actualWorkouts,95);assert.equal(recovered.actualRecoveryWorkouts,5);
+                assert.equal(recovered.actualRestorationWorkouts,5);assert.equal(recovered.coldReplay,true);
+                assert.deepEqual(recovered.doseTrace,[152,102,152]);
+                const reduction=recovered.nativeHardMissReduction;
+                assert.deepEqual(reduction,{actual:true,previousSets:5,nextSets:4,previousLoad:47.5,previousReps:5,
+                    previousRir:0,nextLoads:[42.5,42.5,42.5,42.5],exactReference:true,completed:true,immutable:true,
+                    missingSnapshotRefused:true,tamperedReceiptRefused:true,unreviewedBlockRefused:true,readOnlyReview:true});
+                console.log('M3E_NATIVE_REVIEWED_HARD_MISS_REDUCTION',JSON.stringify(reduction));
+            }
             console.log(advancedTopology?'M3E_ADVANCED_HIGH_VOLUME_TOPOLOGY':rolling?'M3E_ROLLING_TOPOLOGY_RECONSTRUCTION':initialReplay?'M3E_INITIAL_TOPOLOGY_RECONSTRUCTION':'M3E_RENEWED_FUTURE_TOPOLOGY',JSON.stringify(result));
         }finally{await context.close();}
     }else if(process.env.PURSUIT_NATIVE_PHASE_ONLY==='1'){

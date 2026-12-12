@@ -16,6 +16,7 @@ import {GARAGE_GYM_EQUIPMENT,garageGymStarterAudit,garageGymMovementEligible,TWO
 import {publicSplitName} from '../modules/next-engine/method-policy.js';
 import {INJURY_REGIONS,defaultInjuryImpact} from './injury-journal.mjs';
 import {THEMES,readPresentationTheme,applyPresentationTheme} from '../modules/presentation-theme.js';
+import {m3eColorRoles} from '../modules/m3e-foundation.js';
 import {requiresManualPrescriptionReview} from './manual-prescription-issuance.mjs';
 import {manualProgramPrescriptionBounds,personalExerciseOrderEditable,personalAuthoredRestEditable,personalMethodSwitchBounds} from './prescription-policy.mjs';
 import {WorkoutExerciseRail,OriginalWorkoutLineup,OriginalWorkoutTimerFace} from '../modules/workout-exercise-rail.js';
@@ -1103,18 +1104,32 @@ function MuscleVolumeComparison({comparison}){
             h('table',{'data-all-muscle-volume':selectedBlock.blockId},head('Muscle'),
                 h('tbody',null,keys.map(id=>row(id,label(id),selectedBlock.plannedAverageMilliSets,selectedBlock.observedAverageMilliSets,id))))));
 }
+// Static miniature of the actual candidate palette. All swatches use the same
+// role projection as applyPresentationTheme; no invented colors or preference writes.
+function AppearancePalettePreview({theme}){
+    const roles=m3eColorRoles(theme.palette,theme.base);
+    return h('span',{className:'wpb-rewrite-palette-preview','aria-hidden':true,
+        style:{backgroundColor:roles.surface,color:roles['on-surface']},'data-palette-preview':theme.base},
+        h('span',{className:'wpb-rewrite-palette-appbar'},h('span',{className:'wpb-rewrite-palette-line'}),h('span',{className:'wpb-rewrite-palette-dot'})),
+        h('span',{className:'wpb-rewrite-palette-surface',style:{backgroundColor:roles['surface-container-high'],color:roles['on-surface-container-high']}},
+            h('span',{className:'wpb-rewrite-palette-line'}),h('span',{className:'wpb-rewrite-palette-line wpb-rewrite-palette-short'})),
+        h('span',{className:'wpb-rewrite-palette-action',style:{backgroundColor:roles.primary,color:roles['on-primary']}},'Aa'));
+}
 function AppearanceSettings({onThemeChange}){
     const [selected,setSelected]=useState(()=>readPresentationTheme()),[notice,setNotice]=useState('');
     return section('Appearance',h('div',{'data-rewrite-appearance':true},
         h('div',{className:'wpb-rewrite-setting-summary'},h('strong',null,'Current appearance'),
-            h('span',null,THEMES[selected]?.name??'Device palette')),
-        h('p',{className:'wpb-rewrite-support'},'Choose a light or dark palette. Appearance is saved on this device without modifying your training data.'),
-        ...['dark','light'].map(base=>h('div',{key:base},h('h3',null,base==='dark'?'Dark themes':'Light themes'),
-            h('div',{className:'wpb-rewrite-theme-grid'},Object.entries(THEMES).filter(([,t])=>t.base===base).map(([id,t])=>
-                h(UiChoice,{key:id,selected:selected===id,'data-rewrite-theme-option':id,onClick:()=>{
-                    const result=applyPresentationTheme(id);setSelected(result.id);onThemeChange?.(result.id);
-                    setNotice(result.persisted?'Appearance saved.':'Appearance changed for this session; device storage unavailable.');
-                }},h('span',{className:'wpb-rewrite-theme-swatch',style:{background:t.accent},'aria-hidden':true}),t.name))))),
+            h('span',{'data-current-appearance':selected},THEMES[selected]?.name??'Device palette')),
+        h('p',{className:'wpb-rewrite-support'},'Choose a light or dark palette. Tap a preview to apply it immediately on this device. Your training data stays unchanged.'),
+        ...['dark','light'].map(base=>h('div',{key:base},h(UiSectionTitle,{as:'h3'},base==='dark'?'Dark themes':'Light themes'),
+            h('div',{className:'wpb-rewrite-theme-grid',role:'group','aria-label':base==='dark'?'Dark themes':'Light themes'},
+                Object.entries(THEMES).filter(([,t])=>t.base===base).map(([id,t])=>
+                    h(UiChoice,{key:id,selected:selected===id,'data-rewrite-theme-option':id,'aria-label':t.name,onClick:()=>{
+                        const result=applyPresentationTheme(id);setSelected(result.id);onThemeChange?.(result.id);
+                        setNotice(result.persisted?'Appearance saved.':'Appearance changed for this session; device storage unavailable.');
+                    }},h(AppearancePalettePreview,{theme:t}),
+                        h('span',{className:'wpb-rewrite-palette-name'},t.name,
+                            selected===id&&h(Check,{size:18,'aria-hidden':true,'data-palette-selected':true}))))))),
         notice&&h('p',{role:'status'},notice)));
 }
 // Display projections only. The saved week owns the prescribed dose;

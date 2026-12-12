@@ -27,3 +27,12 @@ const currentLines=readFileSync(process.argv[2],'utf8').split(/\r?\n/).filter(l=
 assert.equal(currentLines.length,1,currentMarker+' must occur exactly once');
 assert.deepEqual(JSON.parse(currentLines[0].slice(currentPrefix.length)),currentExpected);
 console.log(currentMarker+'_CONTRACT',JSON.stringify({fields:Object.keys(currentExpected).length,exact:true}));
+
+const modeMarker='M3E_PERSONAL_READINESS_MODE';
+const modeExpected={review:true,exactMode:true,forgedRefused:true,invalidRefused:true,livePolicyRefused:true,
+    activeRefused:true,recipe:true,unchangedWeeks:true,noOp:true,actualIssuance:true,immutable:true};
+const modePrefix='# '+modeMarker+' ';
+const modeLines=readFileSync(process.argv[2],'utf8').split(/\r?\n/).filter(l=>l.startsWith(modePrefix));
+assert.equal(modeLines.length,1,modeMarker+' must occur exactly once');
+assert.deepEqual(JSON.parse(modeLines[0].slice(modePrefix.length)),modeExpected);
+console.log(modeMarker+'_CONTRACT',JSON.stringify({fields:Object.keys(modeExpected).length,exact:true}));

@@ -2538,7 +2538,7 @@ try{
         });
         if(screenshotDir)await page.exposeFunction('captureManualAmplifier',name=>capture(page,name).then(()=>true));
         const result=await page.evaluate(async()=>{const {runBrowserWorkspacePilot}=await import('/rewrite-engine/browser-workspace-pilot.mjs');return runBrowserWorkspacePilot();});
-        assert.deepEqual(mountedPartials,{actual:true,styledReview:true,cancelRevoked:true,freshApproval:true,loggerGuidance:true,actualStage:true,exactHistory:true,coldReplay:true,immutable:true});
+        assert.deepEqual(mountedPartials,{actual:true,styledReview:true,cancelRevoked:true,freshApproval:true,loggerGuidance:true,actualStage:true,exactHistory:true,historyProtocol:true,coldReplay:true,immutable:true});
         assert.deepEqual(manualPartials,{actual:true,toolbar:true,explicitReview:true,cancel:true,exactFinalLoad:40,stageCount:1,repRange:[4,6],restBeforeSeconds:0,exactRange:true,coldReplay:true,actualReceipt:true,straightSets:3,immutablePrescription:true});
         assert.deepEqual(amplifierRevocation,{actual:true,heldDialogCancel:true,straightOnlyDialogCancel:true,reentryDialogCancel:true,unmountRevoked:true,staleApprovalRefused:true,freshReviewAccepted:true,immutable:true});
         assert.deepEqual(feedbackPath,{actual:true,exactDeadline:true,lateRefused:true,heldRowsLocked:true,straightOnlyAtThreeRIR:true,

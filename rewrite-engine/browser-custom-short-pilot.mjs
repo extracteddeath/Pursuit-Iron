@@ -72,8 +72,19 @@ export async function runBrowserCustomShortPilot({readinessMode=false}={}){
                 host=document.createElement('div');host.id='root';document.body.append(host);
                 applyPresentationTheme(readPresentationTheme(),{storage:{setItem(){}}});
                 disposeMotion=installAppMotion(host);disposeLayout=installNoticeLayout(host);root=createRoot(host);
-                root.render(createElement(RewriteTrainingScreen,{session}));
-                return session;
+                // Record the exact UI-issued proposals only for refusal probes.
+                // The real screen session retains all approval authority.
+                const presented={...session,reviewPlanSettings:async request=>{
+                    const result=await session.reviewPlanSettings(request);
+                    if(result.status==='operation_review')presented.lastSettingsReview=structuredClone(result);
+                    return result;
+                },reviewStart:async request=>{
+                    const result=await session.reviewStart(request);
+                    if(result.status==='workout_start_review')presented.lastStartReview=structuredClone(result);
+                    return result;
+                }};
+                root.render(createElement(RewriteTrainingScreen,{session:presented}));
+                return presented;
             };
             const mountedSession=await mount();
             if(readinessMode&&index===0){
@@ -92,8 +103,13 @@ export async function runBrowserCustomShortPilot({readinessMode=false}={}){
                     check(same(initial,await store.read()),'mode preview read only');
                     return proposed;
                 };
-                await selectMode();await click('Cancel review');
-                await wait(()=>!host.querySelector('[data-workout-permissions-review]'),'cancelled mode proposal');
+                await selectMode();
+                const oldFingerprint=mountedSession.lastSettingsReview?.approvalFingerprint;
+                check(typeof oldFingerprint==='string','exact cancelled settings fingerprint');
+                await click('Cancel review');
+                await wait(()=>!host.querySelector('[data-workout-permissions-review]')&&host.querySelector('[data-rewrite-page][aria-busy="false"]'),'cancelled mode proposal');
+                const staleSettings=await mountedSession.acceptPlanSettings({accepted:true,fingerprint:oldFingerprint});
+                check(staleSettings.reason==='EXACT_PLAN_SETTINGS_APPROVAL_REQUIRED','cancelled exact settings refused '+JSON.stringify(staleSettings));
                 check(same(initial,await store.read()),'mode cancel immutable');
                 const proposal=await selectMode();await capture('custom-readiness-setting',proposal);
                 await click('Apply reviewed settings');
@@ -128,15 +144,20 @@ export async function runBrowserCustomShortPilot({readinessMode=false}={}){
                     check((await mountedSession.acceptStart({readinessAccepted:true,readinessReview:{}})).reason==='EXACT_SESSION_READINESS_APPROVAL_REQUIRED','screen refuses forged review');
                     check(same(before,await store.read()),'readiness refusals immutable');
                     await capture('custom-readiness-review',panel);
+                    const cancelledReview=mountedSession.lastStartReview?.request.readiness?.review;
+                    check(cancelledReview?.reviewRequired===true,'exact readiness evidence captured');
                     ack.click();await wait(()=>button('Start reviewed workout'),'readiness acknowledged');
                     await click('Cancel workout review');
-                    await wait(()=>!host.querySelector('[data-session-readiness-review]'),'readiness preview cancelled');
-                    check((await mountedSession.acceptStart({readinessAccepted:true,readinessReview:{}})).reason==='WORKOUT_START_REVIEW_REQUIRED','cancel revokes start authority');
+                    await wait(()=>!host.querySelector('[data-session-readiness-review]')&&host.querySelector('[data-rewrite-page="Home"][aria-busy="false"]'),'readiness preview cancelled');
+                    const staleStart=await mountedSession.acceptStart({readinessAccepted:true,readinessReview:cancelledReview});
+                    check(staleStart.reason==='WORKOUT_START_REVIEW_REQUIRED','cancel revokes exact start authority '+JSON.stringify(staleStart));
                     check(same(before,await store.read()),'cancelled readiness immutable');
                     await click('Review prescribed sets');
                     const fresh=await wait(()=>host.querySelector('[data-rewrite-page="Home"][aria-busy="false"]')&&host.querySelector('[data-readiness-start-acknowledgement]:not(:disabled)'),'fresh readiness acknowledgement');
                     check(!fresh.checked&&!button('Start reviewed workout'),'fresh consent required after cancellation');
-                    fresh.click();await wait(()=>button('Start reviewed workout'),'fresh consent granted');
+                    fresh.click();
+                    await wait(()=>host.querySelector('[data-readiness-start-acknowledgement]:checked:not(:disabled)')&&button('Start reviewed workout'),'fresh consent granted');
+                    check(mountedSession.lastStartReview?.request.readiness?.accepted===true,'fresh exact reviewed request');
                     console.log('M3E_MOUNTED_READINESS_REVOCATION',JSON.stringify({actual:true,cancelled:true,staleRefused:true,freshUnchecked:true,freshAccepted:true,immutable:true}));
                 }
             }

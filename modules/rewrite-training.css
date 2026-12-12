@@ -2058,3 +2058,28 @@
   }
   #root .wpb.wpb-rewrite-shell .wpb-rewrite-program-workspace [data-program-order-slot]>p{grid-column:1/-1}
 }
+
+
+/* Scheduled issuance has one decision owner, with the exact preparation
+   form still mounted offscreen. Hidden is explicit even in grid shells. */
+#root .wpb.wpb-rewrite-shell [data-scheduled-preparation][hidden],
+#root .wpb.wpb-rewrite-shell [data-freestyle-entry][hidden]{display:none!important}
+#root .wpb.wpb-rewrite-shell [data-scheduled-preparation]{min-width:0}
+#root .wpb.wpb-rewrite-shell [data-scheduled-focused-review] [data-scheduled-start-review]{
+  display:grid;gap:16px;min-width:0;
+}
+#root .wpb.wpb-rewrite-shell .wpb-scheduled-review-overview{
+  display:grid;gap:8px;padding:16px;min-width:0;
+  border-radius:var(--pi-m3-shape-extra-large,28px);
+  background:var(--pi-m3-primary-container);color:var(--pi-m3-on-primary-container);
+}
+#root .wpb.wpb-rewrite-shell .wpb-scheduled-review-overview h3{
+  margin:0;font-size:var(--pi-m3-type-headline-small-size,1.5rem);line-height:1.25;font-weight:650;
+  overflow-wrap:anywhere;
+}
+#root .wpb.wpb-rewrite-shell .wpb-scheduled-review-overview p{margin:0;color:inherit}
+#root .wpb.wpb-rewrite-shell [data-scheduled-start-review]:focus-visible,
+#root .wpb.wpb-rewrite-shell [data-scheduled-preparation]:focus-visible{
+  outline:2px solid var(--pi-m3-focus-ring);outline-offset:-2px;
+}
+#root .wpb.wpb-rewrite-shell [data-scheduled-start-review]>button{min-height:48px}

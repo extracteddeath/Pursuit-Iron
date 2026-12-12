@@ -265,12 +265,16 @@
 #root .wpb .wpb-ui-review-body>p{margin:0;line-height:var(--pi-m3-type-body-medium-line)}
 #root .wpb .wpb-ui-review-body>h3{margin:0;font-size:var(--pi-m3-type-title-medium-size);line-height:var(--pi-m3-type-title-medium-line)}
 #root .wpb .wpb-ui-review-body>ul,#root .wpb .wpb-ui-review-body>ol{margin:0;padding-inline-start:var(--pi-m3-space-24)}
-#root .wpb .wpb-ui-review-body>button.wpb-ui-action{
+/* A nested readiness/recovery/peak consent owns the exact approval state,
+   not a separate visual button width. Include its actual primary action. */
+#root .wpb .wpb-ui-review-body>button.wpb-ui-action,
+#root .wpb .wpb-ui-review-body[data-scheduled-start-review] :is([data-wave-restoration-consent],[data-peak-start-consent],[data-session-readiness-review])>button.wpb-ui-action[data-action="primary"]{
   box-sizing:border-box;align-self:stretch;inline-size:100%;max-inline-size:100%;
   min-height:var(--pi-m3-touch-min,48px);height:auto;
   margin:0;white-space:normal;text-align:center;overflow-wrap:anywhere;
 }
-#root .wpb .wpb-ui-review-body>button.wpb-ui-action[data-action="primary"]{margin-block-start:var(--pi-m3-space-4)}
+#root .wpb .wpb-ui-review-body>button.wpb-ui-action[data-action="primary"],
+#root .wpb .wpb-ui-review-body[data-scheduled-start-review] :is([data-wave-restoration-consent],[data-peak-start-consent],[data-session-readiness-review])>button.wpb-ui-action[data-action="primary"]{margin-block-start:var(--pi-m3-space-4)}
 #root .wpb .wpb-ui-review-body:focus-visible{outline-offset:3px}
 /* The non-tabbable proposal region receives programmatic focus. Show
    the focus boundary on its complete section (including the title),

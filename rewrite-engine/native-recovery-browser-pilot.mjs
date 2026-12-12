@@ -89,12 +89,23 @@ export async function runNativeRecoveryBrowserPilot({rolling=false}={}){
             const start=()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Start reviewed workout');
             const ack=panel.querySelector('[data-wave-restoration-acknowledgement]');
             check(start()?.disabled&&ack&&!ack.checked,'ordinary start locked');
+            const consentGeometry=()=>{
+                const body=panel.closest('[data-scheduled-start-review]'),cancel=[...body.querySelectorAll('button')].find(b=>b.textContent==='Cancel workout review');
+                const p=start().getBoundingClientRect(),c=cancel.getBoundingClientRect(),bounds=body.getBoundingClientRect();
+                return {equalWidth:Math.abs(p.width-c.width)<=1,aligned:Math.abs(p.left-c.left)<=1,
+                    contained:p.left>=bounds.left-1&&p.right<=bounds.right+1&&c.left>=bounds.left-1&&c.right<=bounds.right+1,
+                    touch:p.height>=47.5&&c.height>=47.5};
+            };
+            const disabledGeometry=consentGeometry();
+            check(Object.values(disabledGeometry).every(Boolean),'nested disabled consent shares full review action geometry '+JSON.stringify(disabledGeometry));
             check((await ui.acceptStart()).reason==='EXACT_WAVE_RESTORATION_APPROVAL_REQUIRED','missing ordinary consent refused');
             const wrong=structuredClone(expected);wrong[0].targets[0].load+=5;
             check((await ui.acceptStart({waveRestorationAccepted:true,waveRestorationReviews:wrong})).reason==='EXACT_WAVE_RESTORATION_APPROVAL_REQUIRED'&&same(before,await store.read()),'wrong ordinary consent refused');
             ack.click();await wait(()=>!start()?.disabled,'ordinary consent enables start');
+            check(Object.values(consentGeometry()).every(Boolean),'enabled consent retains full aligned review action geometry');
             ack.click();await wait(()=>start()?.disabled,'revoked ordinary consent disables start');
             check(same(before,await store.read()),'ordinary revocation immutable');
+            check(Object.values(consentGeometry()).every(Boolean),'revoked consent retains full aligned review action geometry');
             const reveal=async(el,name)=>{
                 check(el?.isConnected,'restoration screenshot target '+name);
                 el.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});

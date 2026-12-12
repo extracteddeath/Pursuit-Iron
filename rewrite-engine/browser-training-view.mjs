@@ -17,7 +17,7 @@ import {publicSplitName} from '../modules/next-engine/method-policy.js';
 import {INJURY_REGIONS,defaultInjuryImpact} from './injury-journal.mjs';
 import {THEMES,readPresentationTheme,applyPresentationTheme} from '../modules/presentation-theme.js';
 import {requiresManualPrescriptionReview} from './manual-prescription-issuance.mjs';
-import {manualProgramPrescriptionBounds,personalExerciseOrderEditable} from './prescription-policy.mjs';
+import {manualProgramPrescriptionBounds,personalExerciseOrderEditable,personalAuthoredRestEditable} from './prescription-policy.mjs';
 import {WorkoutExerciseRail,OriginalWorkoutLineup,OriginalWorkoutTimerFace} from '../modules/workout-exercise-rail.js';
 import {OriginalRestCard} from '../modules/workout-rest-actions.js';
 import {OriginalSetHeader,OriginalSetControls,OriginalEffortChoices,OriginalWorkoutTools,selectNumericInput as selectWorkoutNumericInput,dismissWorkoutNumericSelection,workoutNumericEnter,OriginalActualStepButton} from '../modules/original-workout-set-table.js';
@@ -1662,7 +1662,7 @@ function ProgramRestEditor({week,plan,busy,onReview}){
         h('p',null,'Review rest for an ordinary hypertrophy exercise in this week. Longer rest must still fit the saved session time. Working sets, reps and effort stay unchanged.'),
         week.sessions.map(s=>h('div',{key:s.dayId},h('h3',null,sessionName(s)),s.exercises.map(e=>{
             const p=e.prescription,reference=p.role==='hypertrophy_isolation'?90:p.role==='hypertrophy_compound'?150:null;
-            if(reference===null||p.policyVersion!=='reference-prescription-v1'||e.userOwned||e.protected||week.protectedSlotIds?.includes(e.slotId)||p.owner==='manual'||p.progressionSelection?.source==='manual'||Object.values(p.ownership??{}).includes('user')||p.advancedTechnique||p.strengthScheme||p.straightCurve||p.percentageProtocol||p.legacyPercentageReference||p.legacyAdvancedProgression||p.legacyEffortProfile||s.executionGroups?.some(g=>g.optionIds.includes(e.slotId)))return null;
+            if(reference===null||p.policyVersion!=='reference-prescription-v1'||((e.userOwned||week.protectedSlotIds?.includes(e.slotId))&&!personalAuthoredRestEditable(week,s,e,planCustomCatalog(plan,EXERCISES)))||e.protected||p.owner==='manual'||p.progressionSelection?.source==='manual'||Object.values(p.ownership??{}).includes('user')||p.advancedTechnique||p.strengthScheme||p.straightCurve||p.percentageProtocol||p.legacyPercentageReference||p.legacyAdvancedProgression||p.legacyEffortProfile||s.executionGroups?.some(g=>g.optionIds.includes(e.slotId)))return null;
             return h('form',{key:e.slotId,'data-program-rest-slot':e.slotId,onSubmit:event=>{event.preventDefault();onReview({kind:'edit_program_rest',restEdit:{weekId:week.id,dayId:s.dayId,slotId:e.slotId,restSeconds:Number(new FormData(event.currentTarget).get('restSeconds'))}});}},
                 h('label',null,planExerciseName(plan,e.exerciseId)+' · rest (seconds)',h(UiField,{name:'restSeconds',type:'number',min:reference,max:reference===90?180:300,step:1,required:true,defaultValue:p.restSeconds,disabled:busy})),
                 action('Review rest change',undefined,busy,'text',{type:'submit'}));

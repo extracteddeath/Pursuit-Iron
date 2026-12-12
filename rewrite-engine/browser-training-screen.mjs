@@ -17,9 +17,10 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
     if(typeof controller?.readTrainingScreen!=='function'||typeof clock!=='function'||
         typeof today!=='function'||typeof newId!=='function')throw Error('TRAINING_SCREEN_CONTRACT_REQUIRED');
     let selected=null,screen=null,pending=false,preview=null,planReview=null,lastCommit=null,legacyReview=null,historyReview=null,receiptRepairReview=null,profileReview=null,gymReview=null,injuryReview=null,injuryAdjustment=null,noteRetry=null,feedbackRetry=null,switchReview=null,additionReview=null,supplementalReview=null,manualAmplifierReview=null,adviceReview=null,adviceRetry=null,restoreReview=null;
-    let freestyleReview=null,freestyleRoutineReview=null,restoreGeneration=0,switchGeneration=0,freestyleGeneration=0;
+    let freestyleReview=null,freestyleRoutineReview=null,restoreGeneration=0,switchGeneration=0,freestyleGeneration=0,manualAmplifierGeneration=0;
     function invalidateFreestyleReviews(){freestyleGeneration++;freestyleReview=null;freestyleRoutineReview=null;}
     function invalidateWorkoutEquipmentReview(){switchGeneration++;switchReview=null;}
+    function invalidateManualAmplifierReview(){manualAmplifierGeneration++;manualAmplifierReview=null;}
     // Invalidate transient consent synchronously when the selected file,
     // passphrase, or presentation changes. This does not abort a writer
     // already in flight; that writer retains its CAS and approval fences.
@@ -638,8 +639,9 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             if(result.status==='training_ready')await read();
             return result;
         }),
+        invalidateManualAmplifierReview,
         reviewManualAmplifier:({workspaceRevision,workoutRevision,slotId,type,straightOnly=false}={})=>exclusive(async()=>{
-            manualAmplifierReview=null;const current=await read(),active=workoutView(current)?.activeWorkout;
+            invalidateManualAmplifierReview();const generation=manualAmplifierGeneration,current=await read(),active=workoutView(current)?.activeWorkout;
             if(!active||current.workspaceRevision!==workspaceRevision||active.revision!==workoutRevision)return refuse('WORKOUT_VIEW_STALE');
             const projection=await controller.reviewClock(clock()),base=active.rows.filter(r=>r.identity.slotId===slotId&&r.kind==='working').at(-1);
             if(projection.status!=='workout_clock_ready')return refuse('WORKOUT_CLOCK_REVIEW_REQUIRED',projection);
@@ -649,25 +651,30 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             // A normal amplifier action may present a pending straight-set
             // review; otherwise request the separate extension review. A
             // dedicated straight-only action must never open that review.
+            if(generation!==manualAmplifierGeneration)return refuse('MANUAL_AMPLIFIER_REVIEW_REVOKED');
             if(!straightOnly&&reviewed.reason==='MANUAL_AMPLIFIER_HOLD_NOT_PENDING')
                 reviewed=await controller.reviewManualAmplifier({...request,choice:{slotId,type}});
+            if(generation!==manualAmplifierGeneration)return refuse('MANUAL_AMPLIFIER_REVIEW_REVOKED');
             if(['manual_amplifier_review','manual_amplifier_hold_review'].includes(reviewed.status))manualAmplifierReview={review:structuredClone(reviewed),request:null};
             return reviewed;
         }),
         acceptManualAmplifier:({review,accepted}={})=>exclusive(async()=>{
             if(accepted!==true||!manualAmplifierReview||JSON.stringify(review)!==JSON.stringify(manualAmplifierReview.review))
                 return refuse('EXACT_MANUAL_AMPLIFIER_APPROVAL_REQUIRED');
-            if(!manualAmplifierReview.request){
+            const approved=manualAmplifierReview,generation=manualAmplifierGeneration;
+            if(!approved.request){
                 const current=await read(),active=workoutView(current)?.activeWorkout;
                 if(!active||current.workspaceRevision!==review.workspaceRevision||active.revision!==review.workoutRevision)return refuse('WORKOUT_VIEW_STALE');
                 const sample=clock(),projection=await controller.reviewClock(sample);
                 if(projection.status!=='workout_clock_ready')return refuse('WORKOUT_CLOCK_REVIEW_REQUIRED',projection);
-                manualAmplifierReview.request={expectedWorkspaceRevision:review.workspaceRevision,today:today(),clockSample:sample,event:{
+                if(generation!==manualAmplifierGeneration||manualAmplifierReview!==approved)return refuse('MANUAL_AMPLIFIER_REVIEW_REVOKED');
+                approved.request={expectedWorkspaceRevision:review.workspaceRevision,today:today(),clockSample:sample,event:{
                     id:newId(),workoutId:active.workoutId,expectedRevision:active.revision,at:projection.logicalNow,
                     type:review.status==='manual_amplifier_hold_review'?'record_manual_amplifier_hold':'start_manual_amplifier',review:structuredClone(review),approved:true}};
             }
-            const result=await controller.event(manualAmplifierReview.request);
-            if(result.reason!=='PERSISTENCE_RESULT_UNKNOWN')manualAmplifierReview=null;
+            if(generation!==manualAmplifierGeneration||manualAmplifierReview!==approved)return refuse('MANUAL_AMPLIFIER_REVIEW_REVOKED');
+            const result=await controller.event(approved.request);
+            if(manualAmplifierReview===approved&&result.reason!=='PERSISTENCE_RESULT_UNKNOWN')invalidateManualAmplifierReview();
             if(result.status==='training_ready')await read();return result;
         }),
         removeLiveSet:({workspaceRevision,workoutRevision,rowId,accepted}={})=>exclusive(async()=>{

@@ -74,7 +74,7 @@ export async function runBrowserPersonalRestPilot(){
                 disposeMotion=installAppMotion(host);disposeLayout=installNoticeLayout(host);root=createRoot(host);
                 root.render(createElement(RewriteTrainingScreen,{session}));await idle();return session;
             };
-            await mount();
+            const mountedSession=await mount();
             const startReview=async()=>{
                 await click('Review workout');
                 await wait(()=>host.querySelector('select[name=sessionDuration]:not(:disabled)'),'full-session equipment');
@@ -109,7 +109,11 @@ export async function runBrowserPersonalRestPilot(){
                     return proposal;
                 };
                 await reviewRest();check(same(before,await store.read()),'rest review read only');
+                const cancelledFingerprint=mountedSession.lastSettingsReview?.approvalFingerprint;
+                check(typeof cancelledFingerprint==='string','actual cancelled rest fingerprint');
                 await click('Cancel review');await idle();check(!host.querySelector('[data-program-rest-review]')&&same(before,await store.read()),'rest cancel immutable');
+                const cancelled=await mountedSession.acceptPlanSettings({accepted:true,fingerprint:cancelledFingerprint});
+                check(cancelled.reason==='EXACT_PLAN_SETTINGS_APPROVAL_REQUIRED'&&same(before,await store.read()),'cancelled exact rest approval refused '+JSON.stringify(cancelled));
                 const proposal=await reviewRest();await capture('personal-rest-review',proposal);
                 await click('Apply reviewed settings');await wait(()=>button('Undo last settings change'),'rest commit');await idle();
                 const committed=await store.read();

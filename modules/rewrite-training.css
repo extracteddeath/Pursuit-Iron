@@ -1433,12 +1433,22 @@
 #root .wpb.wpb-rewrite-shell [data-exercise-detail-section]:focus-visible{
   outline:2px solid var(--pi-m3-focus-ring);outline-offset:-2px;
 }
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-exercise-navigation{
+  margin-block:12px 16px;border-block:1px solid var(--pi-m3-outline-variant);
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-exercise-navigation>summary,
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-library-filter-help>summary{
+  min-height:48px;align-content:center;cursor:pointer;
+}
 #root .wpb.wpb-rewrite-shell .wpb-rewrite-exercise-tasks{
-  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));
-  gap:var(--pi-m3-space-8,8px);margin-block:var(--pi-m3-space-12,12px);
+  display:grid;grid-template-columns:minmax(0,1fr);gap:0;
 }
 #root .wpb.wpb-rewrite-shell .wpb-rewrite-exercise-tasks>button{
   width:100%;min-width:0;min-height:48px;white-space:normal;overflow-wrap:anywhere;
+  border-radius:0;background:transparent;text-align:start;
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-exercise-tasks>button+button{
+  border-block-start:1px solid var(--pi-m3-outline-variant);
 }
 #root .wpb.wpb-rewrite-shell .wpb-rewrite-exercise-muscles{
   display:flex;flex-wrap:wrap;gap:var(--pi-m3-space-8,8px);
@@ -1456,8 +1466,40 @@
   border-block-start:1px solid var(--pi-color-divider);padding-block-start:12px
 }
 #root .wpb.wpb-rewrite-shell [data-exercise-detail-overview-return]{min-height:48px}
-@media(min-width:840px){
-  #root .wpb.wpb-rewrite-shell .wpb-rewrite-exercise-tasks{
-    grid-template-columns:repeat(auto-fit,minmax(9rem,1fr))
-  }
+/* Group related cards with a consistent rhythm, rather than touching corners
+   or repeated large blank margins. Scoped to exercise detail, not logger. */
+#root .wpb.wpb-rewrite-shell [data-library-exercise-detail],
+#root .wpb.wpb-rewrite-shell [data-library-exercise-detail] [data-exercise-detail-section="notes"],
+#root .wpb.wpb-rewrite-shell [data-library-exercise-detail] [data-exercise-detail-section="history"]{
+  display:flex;flex-direction:column;gap:16px;min-width:0;
 }
+#root .wpb.wpb-rewrite-shell [data-library-exercise-detail] .wpb-rewrite-card{
+  margin:0;
+}
+#root .wpb.wpb-rewrite-shell [data-library-exercise-detail] .wpb-rewrite-card>.wpb-ui-section-title{
+  margin-block:0 8px;
+}
+/* One prominent start action; dismissal belongs in the header and the
+   secondary cancel action returns to the draft. Keep focus clearly visible. */
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-freestyle-header{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;min-width:0;
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-freestyle-header>.wpb-ui-section-title{margin:0}
+#root .wpb.wpb-rewrite-shell [data-freestyle-close]{flex:0 0 48px;width:48px;height:48px;min-width:48px;min-height:48px}
+#root .wpb.wpb-rewrite-shell [data-freestyle-start-review] .wpb-rewrite-freestyle-review-dose{
+  font-weight:600;font-size:var(--pi-m3-type-body-large-size,1rem);margin-block:0 8px;
+}
+#root .wpb.wpb-rewrite-shell [data-freestyle-start-review] .wpb-rewrite-freestyle-review-rows{
+  list-style:none;margin:0;padding:0;
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-freestyle-review-rows>li{
+  display:grid;gap:4px;padding-block:12px;border-block-end:1px solid var(--pi-m3-outline-variant);
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-freestyle-review-rows>li>span{
+  color:var(--pi-m3-on-surface-variant,var(--wpb-theme-muted));overflow-wrap:anywhere;
+}
+#root .wpb.wpb-rewrite-shell [data-freestyle-start-review]>h3:focus-visible{
+  outline-offset:4px;border-radius:4px;
+}
+#root .wpb.wpb-rewrite-shell [data-freestyle-start-review]>button[data-action="primary"]{margin-block-start:12px}
+

@@ -104,10 +104,18 @@ async function auditMountedDestinationGeometry(page,destination){
                 }:null;
                 const settingsShortcut=main.querySelector('[data-profile-settings-shortcut]'),shortcutRect=settingsShortcut?.getBoundingClientRect();
                 const profileSettings=shortcutRect?{label:settingsShortcut.getAttribute('aria-label'),width:shortcutRect.width,height:shortcutRect.height,inside:shortcutRect.left>=bounds.left-1&&shortcutRect.right<=bounds.right+1,aboveFold:shortcutRect.top>=bounds.top-1&&shortcutRect.bottom<=bounds.bottom+1}:null;
+                const programDirectory=destination==='Program'?(()=>{
+                    const directory=main.querySelector('[data-program-section-directory]'),shortcut=main.querySelector('[data-program-directory-shortcut]');
+                    const rows=[...directory.querySelectorAll('[data-program-section-link]')].map(b=>{
+                        const rect=b.getBoundingClientRect(),content=b.querySelector('.wpb-ui-list-content'),c=content.getBoundingClientRect();
+                        return {key:b.dataset.programSectionLink,width:rect.width,height:rect.height,textWidth:c.width,readable:content.scrollWidth<=content.clientWidth+1,inside:rect.left>=bounds.left-1&&rect.right<=bounds.right+1};
+                    });
+                    const r=shortcut?.getBoundingClientRect();return {rows,shortcut:r?{width:r.width,height:r.height,label:shortcut.getAttribute('aria-label'),inside:r.left>=bounds.left-1&&r.right<=bounds.right+1,aboveFold:r.top>=bounds.top-1&&r.bottom<=bounds.bottom+1}:null};
+                })():null;
                 const selected=[...nav.querySelectorAll('[aria-current="page"]')].map(b=>b.dataset.tab);
                 return {width:innerWidth,heading:title.textContent,headingInside:t.left>=bounds.left-1&&t.right<=bounds.right+1,
                     headingUnclipped:title.scrollWidth<=title.clientWidth+1&&title.scrollHeight<=title.clientHeight+1,
-                    overflow:main.scrollWidth>main.clientWidth+1,selected,tools,progressNav,homeStart,exerciseDiscovery,profileSettings,
+                    overflow:main.scrollWidth>main.clientWidth+1,selected,tools,progressNav,homeStart,exerciseDiscovery,profileSettings,programDirectory,
                     homeOutline:outline?{height:outlineRect.height,inside:outlineRect.left>=bounds.left-1&&outlineRect.right<=bounds.right+1,
                         expanded:outline.getAttribute('aria-expanded')==='true',count:outline.querySelector('span')?.textContent,
                         rows:main.querySelectorAll('[data-today-outline-content] li').length}:null,
@@ -121,6 +129,11 @@ async function auditMountedDestinationGeometry(page,destination){
                 assert.deepEqual(row.tools.map(t=>[t.id,t.description]),[['plates','Load the bar'],['orm','Estimate a max'],['rir','Weight by reps']]);
                 assert.ok(row.tools.every(t=>t.readable&&t.inside&&t.width>=47.9&&t.height>=47.9),JSON.stringify(row));
                 assert.ok(row.exerciseDiscovery?.searchFirst&&row.exerciseDiscovery.shared&&row.exerciseDiscovery.height>=47.9&&row.exerciseDiscovery.contained&&row.exerciseDiscovery.collapsed&&row.exerciseDiscovery.unique,JSON.stringify(row));
+            }
+            if(destination==='Program'){
+                const d=row.programDirectory;
+                assert.ok(d?.rows.length&&d.rows.every(r=>r.readable&&r.inside&&r.width>=47.9&&r.height>=47.9&&r.textWidth>=100),JSON.stringify(row));
+                assert.ok(d.shortcut?.label==='Program sections'&&d.shortcut.width>=47.9&&d.shortcut.height>=47.9&&d.shortcut.inside&&d.shortcut.aboveFold,JSON.stringify(row));
             }
             if(destination==='Settings')assert.deepEqual(row.settingsSearch,{label:'Find a setting',shared:true});
             if(destination==='Profile')assert.ok(row.profileSettings?.label==='Settings'&&row.profileSettings.width>=47.9&&row.profileSettings.height>=47.9&&row.profileSettings.inside&&row.profileSettings.aboveFold,JSON.stringify(row));

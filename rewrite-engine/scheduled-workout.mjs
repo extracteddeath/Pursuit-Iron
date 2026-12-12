@@ -694,7 +694,7 @@ function startWorkout(workspace,request,shadow){
     if(!validAccessoryRecoveryWeek(week))return fail('INVALID_ACCESSORY_RECOVERY_WEEK');
     const customRows=session.exercises.filter(e=>e.exerciseId.startsWith('custom:'));
     if(customRows.length&&(!source.customCatalogSnapshots||!validPlannedCustomRows(source)||
-        request.readiness?.temporaryLoads!==undefined||source.preferences.readinessMode&&source.preferences.readinessMode!=='off'||shadow))
+        request.readiness?.temporaryLoads!==undefined||shadow))
         return fail('PLANNED_CUSTOM_ISSUANCE_REVIEW_REQUIRED');
     if(!Array.isArray(request.equipment)||request.equipment.length!==session.exercises.length||
         new Set(request.equipment.map(e=>e.slotId)).size!==request.equipment.length)
@@ -730,7 +730,14 @@ function startWorkout(workspace,request,shadow){
     if(!['off','advisory','review'].includes(readinessMode))return fail('INVALID_READINESS_MODE');
     let readiness=null;
     if(readinessMode!=='off'){
-        readiness=reviewSessionReadiness({session,catalog:request.readiness?.catalog,
+        // Only the exact saved plan-local extension may provide current
+        // personal movement metadata. Readiness remains advisory/reviewed;
+        // temporary personal load changes retain their separate refusal.
+        const readinessCatalog=customRows.length&&Array.isArray(request.readiness?.catalog)?
+            planCustomCatalog(plan,request.readiness.catalog):request.readiness?.catalog;
+        if(customRows.length&&(!Array.isArray(request.readiness?.catalog)||!readinessCatalog))
+            return fail('EXACT_PLANNED_CUSTOM_CATALOG_REQUIRED');
+        readiness=reviewSessionReadiness({session,catalog:readinessCatalog,
             budgets:plan.preferences.readinessBudgets,muscleBudgets:plan.preferences.readinessMuscleBudgets,finishedWorkouts:workspace.finishedWorkouts??[],
             coachingReceipts:workspace.coachingReceipts??[],asOf:request.issuedAt,
             workspaceRevision:workspace.revision,planId:plan.id,planRevision:plan.revision,sessionId:today.next.id});

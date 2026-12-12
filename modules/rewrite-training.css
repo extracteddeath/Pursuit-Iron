@@ -1823,3 +1823,65 @@
 @media(max-width:359px){
   #root .wpb.wpb-rewrite-shell .wpb-rewrite-builder-equipment{grid-template-columns:1fr}
 }
+
+
+/* Shared Progress export: privacy, exact source data, then a single image
+   action group. Native link semantics and generated PNG authority unchanged. */
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-recap{
+  min-width:0;max-width:100%;border:0;border-block-start:1px solid var(--pi-m3-outline-variant);
+  border-radius:0;background:transparent;padding-block:var(--pi-m3-space-8,8px);
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-recap>summary{
+  min-height:var(--pi-m3-touch-min,48px);align-content:center;cursor:pointer;
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-recap-content{
+  display:grid;gap:var(--pi-m3-space-12,12px);min-width:0;
+  padding-block:var(--pi-m3-space-8,8px);
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-recap-privacy{
+  display:flex;align-items:center;gap:var(--pi-m3-space-12,12px);min-height:48px;
+  padding:var(--pi-m3-space-8,8px) var(--pi-m3-space-12,12px);
+  background:var(--pi-m3-surface-container-low,var(--pi-color-control));
+  border-radius:var(--pi-m3-shape-medium,12px);min-width:0;
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-recap-privacy>input{flex:0 0 auto}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-recap-privacy>span{
+  display:grid;gap:4px;min-width:0;overflow-wrap:anywhere;
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-recap-privacy small{color:var(--pi-m3-on-surface-variant)}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-recap-data{
+  display:grid;gap:var(--pi-m3-space-8,8px);min-width:0;
+  padding:var(--pi-m3-space-12,12px) 0;border-block:1px solid var(--pi-m3-outline-variant);
+  overflow-wrap:anywhere;
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-recap-data :is(p,ul),
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-recap-content>p,
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-recap-ready>h4{margin:0}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-recap-ready{
+  display:grid;gap:var(--pi-m3-space-12,12px);min-width:0;
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-recap-ready>img{
+  display:block;justify-self:center;max-width:100%;border-radius:var(--pi-m3-shape-medium,12px);
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-recap-actions{
+  display:grid;grid-template-columns:minmax(0,1fr);gap:var(--pi-m3-space-8,8px);min-width:0;
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-recap-actions>:is(a,button),
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-recap-content>[data-recap-prepare]{
+  display:flex;align-items:center;justify-content:center;box-sizing:border-box;
+  width:100%;min-height:48px;min-width:0;white-space:normal;text-align:center;
+  padding:8px 16px;text-decoration:none;overflow-wrap:anywhere;
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-recap-actions>a[data-recap-download]{
+  background:var(--pi-m3-primary,var(--pi-color-active));
+  color:var(--pi-m3-on-primary,var(--pi-color-on-active));
+  border-radius:var(--pi-shape-pill,999px);font-weight:600;
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-recap-actions>a:focus-visible{
+  outline:2px solid var(--pi-m3-focus-ring);outline-offset:2px;
+}
+@media(min-width:840px){
+  #root .wpb.wpb-rewrite-shell .wpb-rewrite-recap-actions{
+    grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr));
+  }
+}

@@ -3529,3 +3529,52 @@ test('scheduled short-session multi-focus preserves proportional direct dose and
         protectedStrength:true,balancedDirectDose:true,noSingleton:true,exactReview:true,actualOmissions:true,
         exactReceipts:true,fullNextDose:true,heldLoad:true,coldReplay:true,immutable:true}));
 });
+
+test('scheduled short-session multi-focus recovers coverage when an expensive duplicate crowds out a muscle',()=>{
+    const {w,catalog}=busyPlan(),p=w.plans[0];
+    p.preferences.focus=['biceps','triceps'];p.preferences.includeWarmups=false;
+    for(const wk of p.weeks){
+        const session=wk.sessions[0],curl=session.exercises[1],push=session.exercises[2];
+        curl.sets=3;push.sets=3;
+        const expensive={...structuredClone(curl),slotId:'upper:expensive-curl',setupSeconds:500};
+        session.exercises.splice(1,0,expensive);
+    }
+    const original=structuredClone(w),session=p.weeks[0].sessions[0];
+    const review=reviewShortSession({session,catalog,focus:p.preferences.focus,maximumMinutes:30});
+    assert.equal(review.status,'short_session_review',JSON.stringify(review));
+    assert.deepEqual(review.selections.map(x=>x.selectedSets),[3,0,3,3]);
+    assert.equal(review.estimatedSeconds,1710);assert.equal(review.omittedSets,3);
+    assert.deepEqual(w,original);
+    const req=startReq(w);req.shortSession={catalog,maximumMinutes:30,accepted:true,review};
+    const started=startScheduledWorkout(w,req);
+    assert.equal(started.status,'training_ready',JSON.stringify(started));
+    let current=started.workspace;
+    const omitted=current.activeWorkout.rows.filter(r=>r.omissionReason==='TIME_LIMIT');
+    assert.equal(omitted.length,3);assert.ok(omitted.every(r=>r.identity.slotId==='upper:expensive-curl'&&r.status==='skipped'&&r.actual===null));
+    for(const row of current.activeWorkout.rows.filter(r=>r.status==='pending')){
+        const result=applyScheduledWorkoutEvent(current,event(current,'complete',{rowId:row.id,
+            actual:{load:row.target.load,reps:row.target.reps,rir:row.target.rir,unit:'lb'}}));
+        assert.equal(result.status,'training_ready',JSON.stringify(result));current=result.workspace;
+    }
+    const done=applyScheduledWorkoutEvent(current,event(current,'finish'));
+    assert.equal(done.status,'training_ready',JSON.stringify(done));current=done.workspace;
+    const snapshot=current.finishedWorkouts[0],derived=workoutReceipts(snapshot);
+    assert.deepEqual(restoreWorkout(JSON.parse(JSON.stringify(snapshot))).state,snapshot);
+    assert.deepEqual(current.coachingReceipts,derived.receipts);
+    assert.deepEqual(current.coachingReceipts.map(r=>r.sets.filter(s=>s.status==='performed').length),[3,0,3,3]);
+    assert.ok(current.coachingReceipts[1].sets.every(r=>r.status==='skipped'&&r.omissionReason==='TIME_LIMIT'&&!Object.hasOwn(r,'reps')));
+    assert.deepEqual(current.plans[0].weeks.map(w=>w.sessions),p.weeks.map(w=>w.sessions));
+    const lower=startScheduledWorkout(current,startReq(current,'2026-12-03','coverage-lower'));
+    assert.equal(lower.status,'training_ready',JSON.stringify(lower));
+    current=complete(lower.workspace).result.workspace;
+    const before=structuredClone(current),next=startScheduledWorkout(current,startReq(current,'2026-12-06','coverage-full'));
+    assert.equal(next.status,'training_ready',JSON.stringify(next));
+    const full=next.workspace.activeWorkout.rows.filter(r=>r.kind==='working');
+    assert.equal(full.length,12);assert.ok(full.every(r=>r.status==='pending'&&r.target.load===40));
+    assert.equal(next.reviews.find(r=>r.slotId==='upper:expensive-curl').reason,'HOLD_AFTER_TIME_LIMITED_EXPOSURE');
+    assert.deepEqual(current,before);assert.deepEqual(next.workspace.finishedWorkouts,before.finishedWorkouts);
+    assert.deepEqual(next.workspace.coachingReceipts,before.coachingReceipts);assert.deepEqual(w,original);
+    console.log('M3E_SHORT_FOCUS_COVERAGE',JSON.stringify({actual:true,planned:[3,3,3,3],retained:[3,0,3,3],estimatedSeconds:1710,
+        bothFocusCovered:true,protectedStrength:true,duplicateOmitted:true,noInventedActuals:true,
+        exactReceipts:true,fullNextDose:true,heldLoad:true,coldReplay:true,immutable:true}));
+});

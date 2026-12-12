@@ -12,7 +12,9 @@ export async function runBrowserCustomShortPilot({readinessMode=false}={}){
     const check=(v,m)=>{if(!v)throw Error(m);},same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
     const owner=createAppStorageOwnership(navigator.locks);
     await owner.acquire();
-    let store,controller,root,host,serial=0;
+    const {readPresentationTheme,applyPresentationTheme}=await import('../modules/presentation-theme.js');
+    const {installAppMotion}=await import('../modules/ui-motion.js'),{installNoticeLayout}=await import('../modules/ui-layout.js');
+    let store,controller,root,host,disposeMotion,disposeLayout,serial=0;
     const legacy=localStorage.getItem('wpb:v1'),live=localStorage.getItem('wpb:live');
     const open=()=>openBrowserWorkspaceStore({indexedDB,ownership:owner});
     const capture=async(name,el)=>{
@@ -26,7 +28,7 @@ export async function runBrowserCustomShortPilot({readinessMode=false}={}){
     };
     const button=title=>[...host.querySelectorAll('button')].find(b=>b.textContent===title&&!b.disabled);
     const click=async title=>(await wait(()=>button(title),title)).click();
-    const unmount=()=>{root?.unmount();host?.remove();root=null;host=null;};
+    const unmount=()=>{root?.unmount();disposeLayout?.();disposeMotion?.();host?.remove();root=null;host=null;disposeMotion=null;disposeLayout=null;};
     const id='custom:mounted-short',slot='upper:personal-curl',name='Personal cable curl',planId='mounted-custom-short';
     try{
         store=await open();check(await store.initializeEmpty({accepted:true}),'initialize isolated workspace');
@@ -65,7 +67,10 @@ export async function runBrowserCustomShortPilot({readinessMode=false}={}){
                 let selected=await session.read();
                 if(!selected.selectionLocked&&selected.selectedPlanId!==planId)selected=await session.select(planId);
                 check(selected.status==='training_screen_ready'&&selected.selectedPlanId===planId,'selected exact custom plan '+JSON.stringify({status:selected.status,reason:selected.reason,selectedPlanId:selected.selectedPlanId,selectionLocked:selected.selectionLocked}));
-                host=document.createElement('div');document.body.append(host);root=createRoot(host);
+                check(!document.getElementById('root'),'isolated fixture owns its root');
+                host=document.createElement('div');host.id='root';document.body.append(host);
+                applyPresentationTheme(readPresentationTheme(),{storage:{setItem(){}}});
+                disposeMotion=installAppMotion(host);disposeLayout=installNoticeLayout(host);root=createRoot(host);
                 root.render(createElement(RewriteTrainingScreen,{session}));
                 return session;
             };

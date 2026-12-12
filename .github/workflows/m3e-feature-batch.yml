@@ -36,7 +36,7 @@ jobs:
           node --test --test-name-pattern='historical equipment labels|freestyle reviewed unscheduled|freestyle clocked CAS' rewrite-engine/gym-registry.test.mjs
           node --test --test-name-pattern='manual exercise order|manual program rest edit|manual program prescription edit|workout review preferences|manual program progression selection|reviewed program name|interior deload removal|unissued terminal deload' rewrite-engine/plan-operations.test.mjs
           node --test --test-name-pattern='manual Drop and Myo' rewrite-engine/technique-runtime.test.mjs
-          node --test --test-name-pattern='planned custom exercise scoped catalog|supplemental set preview|scheduled short-session flexible bridge|scheduled completely omitted accessory' rewrite-engine/scheduled-workout.test.mjs
+          node --test --test-name-pattern='planned custom exercise scoped catalog|supplemental set preview|scheduled short-session flexible bridge|scheduled completely omitted accessory|scheduled shortened accessory changed dose' rewrite-engine/scheduled-workout.test.mjs
           node --test --test-name-pattern='future limit draft|future exercise eligibility draft|reviewed future caps|authored progression continuity|reviewed future topology' rewrite-engine/continuous-policy.test.mjs rewrite-engine/coach-adaptation.test.mjs
       - name: Actual startup and focused feature journeys (development only)
         run: |

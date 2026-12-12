@@ -60,6 +60,35 @@ export function reviewPhaseLoadContinuity(request,matching,inventory){
             return fail('CHANGED_STRENGTH_CURVE_REVIEW_REQUIRED');
         return null;
     }else if(equal(current,latest.progressionContext)&&!latest.progressionContext.straightCurve)return null;
+    // A shortened ordinary accessory visit can support a changed, no
+    // greater dose at the same load if the actual sets support the new
+    // minimum demand. Omitted targets constrain intent, never capacity.
+    // Do not borrow dynamic positions, extrapolate additional volume,
+    // cross phase or enter recovery/strength-specialized prescriptions.
+    if(source===latest&&source.shortened===true){
+        const prior=source.progressionContext,observed=source.sets.filter(s=>s.status==='performed'),
+            omitted=source.sets.filter(s=>s.status==='skipped');
+        const supportedPhase=['foundation','hypertrophy_accumulation','mixed_accumulation','maintenance'];
+        if(!supportedPhase.includes(current.phase)||current.phase!==prior.phase||
+            current.method!==prior.method||!['double','linear','ladder'].includes(current.method)||
+            current.straightCurve||prior.straightCurve||current.sets>prior.sets||observed.length<2||!omitted.length||
+            source.temporarySession||source.temporaryLoad!==undefined||source.percentageProtocol||source.strengthScheme||
+            source.mixedEquipment||source.interruptionReturn||source.manualEffort)
+            return fail('SHORT_EXPOSURE_CHANGED_CONTEXT_REVIEW_REQUIRED');
+        const demand=current.reps[0]+current.rir;
+        const loads=observed.map(s=>loadHundredths(s.load)),baseline=loads[0];
+        if(baseline===null||baseline<=0||!inventory.loads.includes(baseline)||loads.some(n=>n!==baseline)||
+            observed.some(s=>nonComparable(s)||s.recordIneligible||s.rir===null||
+                s.reps+s.rir>30||s.reps+s.rir<demand||s.reps<prior.reps[0]||s.rir<prior.rir)||
+            omitted.some(s=>s.omissionReason!=='TIME_LIMIT'||loadHundredths(s.issuedLoad)!==baseline||
+                !int(s.issuedReps,prior.reps[0],prior.reps[1])||s.issuedReps+prior.rir<demand))
+            return fail('SHORT_EXPOSURE_CHANGED_CAPACITY_REVIEW_REQUIRED');
+        return {status:'progression_review',reason:'SHORT_EXPOSURE_CHANGED_CONTEXT_HOLD',referenceId:source.receiptId,
+            targets:Array.from({length:current.sets},(_,i)=>({position:i+1,load:baseline/100,unit:inventory.unit,
+                reps:current.reps[0],rir:current.rir})),
+            evidence:{previousContext:structuredClone(prior),currentContext:structuredClone(current),
+                observedPositions:observed.map(s=>s.position),omittedPositions:omitted.map(s=>s.position)},mayAutoApply:false};
+    }
     // Leaving a strength curve is a prescription boundary even when the
     // last week's numerical targets match the new ordinary prescription.
     // Reuse verified capacity, not an earned ordinary increment.

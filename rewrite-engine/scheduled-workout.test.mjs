@@ -2681,3 +2681,52 @@ test('scheduled completely omitted accessory preserves reviewed nominal reps on 
     console.log('M3E_SHORT_NOMINAL_OMISSION_HOLD',JSON.stringify({actual:true,completedWorkouts:5,omittedSets:4,restoredSets:4,load:40,reps:12,
         noFabricatedActual:true,exactReview:true,coldReplay:true,immutable:true}));
 });
+
+test('scheduled shortened accessory changed dose retains verified capacity without invented performance',()=>{
+    const {w,catalog}=busyPlan(),p=w.plans[0],slot='upper:pushdown';
+    p.preferences.includeWarmups=false;
+    const nextExercise=p.weeks[1].sessions[0].exercises.find(e=>e.slotId===slot);
+    nextExercise.sets=3;nextExercise.prescription.reps=[10,12];
+    // First establish a higher nominal intent on the same equipment.
+    const first=structuredClone(p.weeks[0]);first.id='p:week:0';first.absoluteWeek=1;first.weekInBlock=1;
+    p.weeks[0].absoluteWeek=2;p.weeks[0].weekInBlock=2;
+    p.weeks[1].absoluteWeek=3;p.weeks[1].weekInBlock=3;
+    p.weeks.unshift(first);delete p.calendar;
+    const calendar=initializeCalendar(p,{});assert.equal(calendar.status,'calendar_ready',JSON.stringify(calendar));p.calendar=calendar.calendar;
+    const issue=(state,today,id,short=false)=>{
+        const req=startReq(state,today,id),binding=req.equipment.find(b=>b.slotId===slot);
+        if(binding)binding.inventory={kind:'exact',unit:'lb',loads:[40,80]};
+        if(short){
+            const plan=state.plans[0],next=calendarToday(plan,today).next,session=plan.weeks.find(w=>w.id===next.weekId).sessions.find(s=>s.dayId===next.dayId);
+            const review=reviewShortSession({session,catalog,focus:plan.preferences.focus,maximumMinutes:30});
+            assert.deepEqual(review.selections.map(x=>x.selectedSets),[3,4,2]);
+            req.shortSession={catalog,maximumMinutes:30,accepted:true,review};
+        }
+        const r=startScheduledWorkout(state,req);assert.equal(r.status,'training_ready',JSON.stringify(r));return r;
+    };
+    let state=complete(issue(w,'2026-12-01','first').workspace).result.workspace;
+    state=complete(issue(state,'2026-12-03','lower-first').workspace).result.workspace;
+    const short=issue(state,'2026-12-08','changed-dose-short',true);state=short.workspace;
+    for(const row of state.activeWorkout.rows.filter(r=>r.status==='pending')){
+        const r=applyScheduledWorkoutEvent(state,event(state,'complete',{rowId:row.id,actual:{load:row.issuedTarget.load,reps:12,rir:2,unit:'lb'}}));
+        assert.equal(r.status,'training_ready',JSON.stringify(r));state=r.workspace;
+    }
+    const done=applyScheduledWorkoutEvent(state,event(state,'finish'));assert.equal(done.status,'training_ready',JSON.stringify(done));state=done.workspace;
+    const receipt=state.coachingReceipts.find(r=>r.workoutId==='changed-dose-short'&&r.identity.slotId===slot);
+    assert.equal(receipt.shortened,true);assert.deepEqual(receipt.sets.filter(s=>s.status==='skipped').map(s=>s.issuedReps),[12,12]);
+    state=complete(issue(state,'2026-12-10','lower-second').workspace).result.workspace;
+    const before=structuredClone(state),full=issue(state,'2026-12-15','changed-dose-full');
+    const rows=full.workspace.activeWorkout.rows.filter(r=>r.identity.slotId===slot);
+    assert.equal(rows.length,3);assert.ok(rows.every(r=>r.status==='pending'&&r.issuedTarget.load===40&&r.issuedTarget.reps===10));
+    const review=full.reviews.find(r=>r.slotId===slot);
+    assert.equal(review.reason,'SHORT_EXPOSURE_CHANGED_CONTEXT_HOLD');
+    assert.deepEqual(review.shortOmissionReference,{receiptId:receipt.receiptId,observedPositions:[1,2],omittedPositions:[3,4]});
+    assert.equal(review.performanceReference,undefined);
+    assert.deepEqual(restoreWorkout(full.workspace.activeWorkout).state,full.workspace.activeWorkout);
+    const completed=complete(full.workspace).result.workspace;
+    assert.equal(completed.finishedWorkouts.length,5);
+    assert.deepEqual(state,before);assert.deepEqual(completed.coachingReceipts.slice(0,before.coachingReceipts.length),before.coachingReceipts);
+    assert.deepEqual(completed.plans[0].weeks.map(w=>w.sessions),p.weeks.map(w=>w.sessions));
+    console.log('M3E_SHORT_CHANGED_DOSE_HOLD',JSON.stringify({actual:true,completedWorkouts:5,performedSets:2,omittedSets:2,nextSets:3,load:40,reps:10,
+        exactReview:true,noFabricatedActual:true,coldReplay:true,immutable:true}));
+});

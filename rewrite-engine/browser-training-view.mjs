@@ -1172,6 +1172,7 @@ function PrescriptionExplanation({exercise,review,rows=[],className}){
         E1RM_TIME_LIMITED_HOLD:'Keep the verified working weight after a shortened workout. No new estimated-strength increase was earned.',
         TOP_BACKOFF_TIME_LIMITED_HOLD:'Keep the verified top set and back-off weights after a shortened workout. No new intensity increase was earned.',
         HOLD_REVIEWED_REP_BRIDGE:'Repeat the reviewed flexible rep target. The previous effort or set results did not support another progression step yet.',
+        SHORT_EXPOSURE_CHANGED_CONTEXT_HOLD:'The plan changed after a shortened workout. Keep the verified weight and follow the new reviewed set and rep targets; no increase was earned.',
         HOLD_AFTER_TIME_LIMITED_EXPOSURE:'Keep the verified load and reviewed targets after a shortened workout. No increment has been earned.',
         AVAILABLE_INCREMENT_TOO_LARGE:'The next registered load is too large an increase. Keep the verified load and follow the reviewed rep targets.',
         LADDER_REPEAT_RUNG:'Repeat the verified bodyweight rep target before advancing.',
@@ -1197,7 +1198,8 @@ function PrescriptionExplanation({exercise,review,rows=[],className}){
             h('p',null,'Previous shortened workout: '+review.shortBridgeReference.observedPositions.length+' completed working sets · '+review.shortBridgeReference.omittedPositions.length+' omitted.'),
             h('p',null,'Keep the reviewed flexible rep targets for sets '+review.shortBridgeReference.heldBridgePositions.join(', ')+'. Omitted sets are not counted as completed work.')),
         review?.shortOmissionReference&&h('p',{'data-short-omission-reference':true,className:'wpb-rewrite-support'},
-            'Previous shortened workout: '+review.shortOmissionReference.observedPositions.length+' completed working sets · '+review.shortOmissionReference.omittedPositions.length+' omitted. Restore the reviewed targets for the omitted sets; they were not completed work.'),
+            'Previous shortened workout: '+review.shortOmissionReference.observedPositions.length+' completed working sets · '+review.shortOmissionReference.omittedPositions.length+' omitted. '+
+            (review.reason==='SHORT_EXPOSURE_CHANGED_CONTEXT_HOLD'?'The new prescription uses verified capacity only. Omitted sets are not counted as completed work.':'Restore the reviewed targets for the omitted sets; they were not completed work.')),
         review?.fixedStockReference&&h('section',{'data-fixed-stock-reference':true,className:'wpb-rewrite-support'},
             h('p',null,'Single registered weight: '+review.fixedStockReference.load+' '+review.fixedStockReference.unit+'. No heavier or lighter registered option.'),
             h('p',{'data-fixed-stock-effort':true},'Previous prescription: '+review.fixedStockReference.previousContext.reps.join('–')+' reps · '+review.fixedStockReference.previousContext.rir+' RIR. Current: '+review.fixedStockReference.currentContext.reps.join('–')+' reps · '+review.fixedStockReference.currentContext.rir+' RIR.'),

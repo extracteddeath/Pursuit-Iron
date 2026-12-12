@@ -435,6 +435,10 @@ test('screen readiness approval composes with exact wave and peak consent withou
     assert.equal((await ui.acceptStart({...consent,readinessReview:{...readiness,signals:[]}})).reason,'EXACT_SESSION_READINESS_APPROVAL_REQUIRED');
     assert.equal((await ui.acceptStart({...consent,peakEventAccepted:false})).reason,'EXACT_PEAK_EVENT_TIMING_APPROVAL_REQUIRED');
     assert.equal(started,0);
+    ui.invalidateStartReview();
+    assert.equal((await ui.acceptStart(consent)).reason,'WORKOUT_START_REVIEW_REQUIRED');
+    assert.equal(started,0);
+    assert.equal((await ui.reviewStart(args)).status,'workout_start_review');
     elapsedMs=31000;
     assert.equal((await ui.acceptStart(consent)).reason,'WORKOUT_START_REVIEW_EXPIRED');
     assert.equal((await ui.acceptStart(consent)).reason,'WORKOUT_START_REVIEW_REQUIRED');
@@ -442,7 +446,7 @@ test('screen readiness approval composes with exact wave and peak consent withou
     assert.equal((await ui.reviewStart(args)).status,'workout_start_review');
     assert.equal((await ui.acceptStart(consent)).status,'training_ready');
     assert.equal(started,1);
-    console.log('M3E_READINESS_COMPOSED_CONSENT',JSON.stringify({configuredCatalog:true,waveRequired:true,readinessRequired:true,forgedRefused:true,peakRequired:true,expiredRefused:true,oneStart:true}));
+    console.log('M3E_READINESS_COMPOSED_CONSENT',JSON.stringify({configuredCatalog:true,waveRequired:true,readinessRequired:true,forgedRefused:true,peakRequired:true,cancelledRefused:true,expiredRefused:true,oneStart:true}));
 });
 
 // Probe the four-day power/hypertrophy topology before enabling a gallery

@@ -1616,3 +1616,52 @@
 }
 #root .wpb.wpb-rewrite-shell [data-original-profile] [data-profile-name-editor]>p{margin:0}
 #root .wpb.wpb-rewrite-shell [data-original-profile] [data-profile-name-editor]>button{min-height:48px}
+
+/* Appearance is a destination in its own right. Avoid a duplicate heading
+   and a card around the entire palette collection. Each choice is the
+   interactive surface; the screen itself stays calm and flat. */
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-appearance-page{
+  min-width:0;padding-block:var(--pi-m3-space-16,16px);
+}
+#root .wpb.wpb-rewrite-shell [data-rewrite-appearance]{
+  gap:var(--pi-m3-space-24,24px);
+}
+#root .wpb.wpb-rewrite-shell [data-rewrite-appearance]>.wpb-rewrite-setting-summary{
+  margin:0;padding:0 0 12px;
+}
+#root .wpb.wpb-rewrite-shell [data-rewrite-appearance]>.wpb-rewrite-setting-summary>span{
+  color:var(--pi-m3-on-surface,var(--wpb-theme-text));font-weight:500;
+  font-size:var(--pi-m3-type-body-medium-size,.875rem);
+}
+#root .wpb.wpb-rewrite-shell [data-rewrite-appearance]>p{margin:0}
+#root .wpb.wpb-rewrite-shell [data-rewrite-appearance]>div>h3{
+  margin:0 0 12px;font-size:var(--pi-m3-type-title-medium-size,1rem);
+  line-height:1.5rem;
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-theme-grid{
+  gap:var(--pi-m3-space-12,12px);
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-theme-grid>.wpb-ui-choice{
+  border-radius:var(--pi-m3-shape-large,16px);padding:8px;
+}
+/* Task context and calculator inputs are distinct groups. Previously the
+   explanation ran directly into the input labels. Keep all refusal text
+   and exact values, and do not affect the original calculator or logger. */
+#root .wpb.wpb-rewrite-shell .wpb-loading-calculator .wpb-calculator-body:has([data-calculator-task-context]){
+  display:grid;gap:var(--pi-m3-space-16,16px);min-width:0;
+}
+#root .wpb.wpb-rewrite-shell .wpb-loading-calculator [data-calculator-task-context]>p{
+  line-height:1.4;
+}
+#root .wpb.wpb-rewrite-shell .wpb-loading-calculator .wpb-calculator-body:has([data-calculator-task-context])>.wpb-calculator-pane{
+  display:grid;gap:var(--pi-m3-space-12,12px);min-width:0;
+}
+#root .wpb.wpb-rewrite-shell .wpb-loading-calculator [data-calculator-inventory-unavailable]{
+  margin:0;padding:12px;border-radius:12px;
+  background:var(--pi-m3-surface-container-high,var(--pi-color-control));
+  color:var(--pi-m3-on-surface,var(--wpb-theme-text));
+  line-height:1.4;
+}
+#root .wpb.wpb-rewrite-shell .wpb-loading-calculator .wpb-calculator-body:has([data-calculator-task-context]) .wpb-calculator-result{
+  margin-block:0;
+}

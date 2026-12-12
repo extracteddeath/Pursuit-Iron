@@ -1059,7 +1059,7 @@ function RewriteCalculator({dashboard,tab,onClose,contextRow=null,initialDraftLo
             h('label',null,'Unit',h(UiField,{as:'select','aria-label':'Calculator unit',value:unit,disabled:!!contextRow,onChange:e=>setUnit(e.target.value)},
                 h('option',{value:'lb'},'lb'),h('option',{value:'kg'},'kg')))),
         activeTab==='plates'&&contextRow&&h('p',{className:'wpb-rewrite-support'},'Issued target for '+exerciseName(contextRow.identity.exerciseId)+' · '+contextRow.target.load+' '+contextRow.target.unit+'. Only the verified workout physical bar may be used.'),
-        activeTab==='orm'&&h('p',{className:'wpb-rewrite-support'},'Estimate strength from a completed set. No gym inventory is needed until you check a plate load.'));
+        activeTab==='orm'&&h('p',{className:'wpb-rewrite-support'},'Estimate from a completed set. Gym inventory is only needed for plate loading.'));
     const selectNumericInput=e=>{if(!e.currentTarget.disabled&&!e.currentTarget.readOnly)e.currentTarget.select();};
     return h(PlateCalcSheet,{unit,tools,contextForTab,initialTab:tab,initialBar:variant?.stockId,initialWeight:initialDraftLoad??contextRow?.target.load,onClose,selectNumericInput});
 }
@@ -1141,10 +1141,10 @@ function AppearancePalettePreview({theme}){
 }
 function AppearanceSettings({onThemeChange}){
     const [selected,setSelected]=useState(()=>readPresentationTheme()),[notice,setNotice]=useState('');
-    return section('Appearance',h('div',{'data-rewrite-appearance':true},
+    return h('section',{className:'wpb-rewrite-appearance-page','aria-label':'Appearance'},h('div',{'data-rewrite-appearance':true},
         h('div',{className:'wpb-rewrite-setting-summary'},h('strong',null,'Current appearance'),
             h('span',{'data-current-appearance':selected},THEMES[selected]?.name??'Device palette')),
-        h('p',{className:'wpb-rewrite-support'},'Choose a light or dark palette. Tap a preview to apply it immediately on this device. Your training data stays unchanged.'),
+        h('p',{className:'wpb-rewrite-support'},'Choose a palette to apply it on this device. Your training data stays unchanged.'),
         ...['dark','light'].map(base=>h('div',{key:base},h(UiSectionTitle,{as:'h3'},base==='dark'?'Dark themes':'Light themes'),
             h('div',{className:'wpb-rewrite-theme-grid',role:'group','aria-label':base==='dark'?'Dark themes':'Light themes'},
                 Object.entries(THEMES).filter(([,t])=>t.base===base).map(([id,t])=>

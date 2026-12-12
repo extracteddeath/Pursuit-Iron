@@ -772,13 +772,19 @@ function retainExactPersonalPrescription(old,candidate,catalog){
     for(const day of old.sessions)for(const row of day.exercises){
         if(!row.exerciseId.startsWith('custom:')||row.userOwned!==true||
             row.reviewedPrescription?.policyVersion!=='reviewed-program-prescription-v1'||
-            row.reviewedPrescription.progression!=='engine'||row.reviewedPrescription.method!==undefined)continue;
+            row.reviewedPrescription.progression!=='engine')continue;
+        const methodOwned=row.reviewedPrescription.method!==undefined;
+        if(methodOwned&&(!['double','dynamic'].includes(row.reviewedPrescription.method)||row.reviewedPrescription.method!==row.prescription.progressionMethod||
+            row.prescription.progressionSelection?.source!=='manual'||row.prescription.progressionSelection?.reason!=='EXPLICIT_METHOD_RETAINED'||
+            row.prescription.restAdjustment||Object.keys(row.reviewedPrescription).sort().join(',')!=='method,policyVersion,progression'))continue;
         const targetDay=next.sessions.find(d=>d.dayId===day.dayId);
         const target=targetDay?.exercises.find(e=>e.slotId===row.slotId);
         if(!target||same(target,row))continue;
         if(target.exerciseId!==row.exerciseId||target.sets!==row.sets||
             target.activeSeconds!==row.activeSeconds||target.setupSeconds!==row.setupSeconds||
-            target.prescription.progressionMethod!==row.prescription.progressionMethod||
+            (!methodOwned&&target.prescription.progressionMethod!==row.prescription.progressionMethod)||
+            (methodOwned&&(!['double','dynamic'].includes(target.prescription.progressionMethod)||target.prescription.progressionMethod===row.prescription.progressionMethod||
+                !same(target.prescription.reps,row.prescription.reps)||target.prescription.rir!==row.prescription.rir))||
             !same(day.executionGroups??[],targetDay.executionGroups??[]))continue;
         const replay=reviewedProgramPrescription({...next,status:'planned'},targetDay,target,catalog,
             {sets:row.sets,reps:row.prescription.reps,rir:row.prescription.rir,method:row.prescription.progressionMethod});
@@ -882,10 +888,14 @@ async function reviewProgramPrescription(workspace,request,source){
         !Array.isArray(catalog)||!catalog.length||source.archivedBlocks?.length)return fail('EXPLICIT_PROGRAM_PRESCRIPTION_REQUIRED');
     const index=source.weeks.findIndex(w=>w.id===q.weekId),old=source.weeks[index],session=old?.sessions.find(s=>s.dayId===q.dayId),row=session?.exercises.find(e=>e.slotId===q.slotId);
     if(!row||source.weeks.slice(index).some(w=>w.status!=='planned'))return fail('UNISSUED_PROGRAM_PRESCRIPTION_REQUIRED');
-    // The personal registered-stock issuer already supports ordinary double
-    // and dynamic progression. Keep its current method in this first slice;
-    // a method transition requires independent actual-history calibration proof.
-    if(row.exerciseId.startsWith('custom:')&&q.method!==undefined&&q.method!==row.prescription.progressionMethod)
+    // Explicit method-only choice between the two supported personal
+    // ordinary issuers. No dose/effort or rest ownership can be changed
+    // in the same operation. Actual issuance uses the verified physical
+    // history boundary, not an inferred increment or a manual target.
+    const personalMethodChange=row.exerciseId.startsWith('custom:')&&q.method!==undefined&&q.method!==row.prescription.progressionMethod;
+    if(personalMethodChange&&(!['double','dynamic'].includes(q.method)||!['double','dynamic'].includes(row.prescription.progressionMethod)||
+        row.reviewedPrescription||row.prescription.restAdjustment||row.prescription.role!=='hypertrophy_isolation'||
+        row.sets!==q.sets||!same(row.prescription.reps,q.reps)||row.prescription.rir!==q.rir))
         return fail('PERSONAL_PROGRESSION_METHOD_TRANSITION_REVIEW_REQUIRED');
     if(row.sets===q.sets&&same(row.prescription.reps,q.reps)&&row.prescription.rir===q.rir&&(q.method===undefined||q.method===row.prescription.progressionMethod))return fail('PROGRAM_PRESCRIPTION_UNCHANGED');
     const edited=reviewedProgramPrescription(old,session,row,catalog,q);
@@ -913,7 +923,7 @@ async function reviewProgramPrescription(workspace,request,source){
     // audit: all existing rows are temporarily reserved so no solver change
     // can compensate for an invalid athlete edit. The temporary locks are
     // never persisted. Reuse the actual phase and predecessor constraints.
-    if(row.prescription.restAdjustment){
+    if(row.prescription.restAdjustment||personalMethodChange){
         // A composed same-dose edit must reproduce the exact single week
         // without widening its scope or replacing the saved rest choice.
         const composed=await reviewPlanOperation(candidate,{operation:'optimize',expectedWorkspaceRevision:workspace.revision,

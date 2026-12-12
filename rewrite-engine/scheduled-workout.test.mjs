@@ -3137,7 +3137,7 @@ test('scheduled manual amplifier cannot bypass adverse exact-scope lineage with 
     const partialCleared=reviewManualAmplifierLineage({workspace:w,identity:partialReentryReceipt.identity,unit:partialReentryReceipt.unit,
         context:comparable,planId:partialReentryReceipt.planId,dayId:partialReentryReceipt.dayId,asOf:partialReentryReceipt.completedAt+1,type:'drop_set'});
     assert.equal(partialCleared.status,'hold_review');
-    assert.equal(partialCleared.hold,undefined);
+    assert.equal(partialCleared.hold,null);
     assert.equal(partialCleared.reentry,undefined);
     assert.deepEqual(w.finishedWorkouts.slice(0,-1),partialReentryBefore.finishedWorkouts);
     assert.deepEqual(restoreWorkout(JSON.parse(JSON.stringify(partialReentrySnapshot))).state,partialReentrySnapshot);

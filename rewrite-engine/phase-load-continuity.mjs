@@ -115,7 +115,8 @@ export function reviewPhaseLoadContinuity(request,matching,inventory){
         current.phase===source.progressionContext.phase&&
         ['foundation','hypertrophy_accumulation','mixed_accumulation','maintenance'].includes(current.phase)&&
         current.method===source.progressionContext.method&&['double','dynamic','linear','ladder'].includes(current.method)&&
-        request.loadingMode==='external_load'&&!current.straightCurve&&!source.progressionContext.straightCurve){
+        (request.loadingMode==='external_load'||request.loadingMode==='bodyweight'&&current.method==='ladder'&&
+            inventory.loads.length===1&&inventory.loads[0]===0)&&!current.straightCurve&&!source.progressionContext.straightCurve){
         const prior=source.progressionContext,ordered=[...source.sets].sort((a,b)=>a.position-b.position);
         const loads=ordered.map(s=>loadHundredths(s.load));
         if(source.shortened||source.temporarySession||source.temporaryLoad!==undefined||
@@ -123,7 +124,7 @@ export function reviewPhaseLoadContinuity(request,matching,inventory){
             source.interruptionReturn||source.manualEffort||source.clockInterruptedExposure||
             ordered.some((s,i)=>s.status!=='performed'||nonComparable(s)||s.recordIneligible||
                 s.rir===null||s.reps+s.rir>30||s.reps<prior.reps[0]||s.rir<prior.rir||
-                loads[i]===null||loads[i]<=0||
+                loads[i]===null||(request.loadingMode==='bodyweight'?loads[i]!==0:loads[i]<=0)||
                 !inventory.loads.includes(loads[i]))||
             (current.method!=='dynamic'&&new Set(loads).size!==1))
             return {...fail('FULL_EXPOSURE_REDUCED_DOSE_REVIEW_REQUIRED'),detail:{receiptId:source.receiptId,
@@ -133,7 +134,7 @@ export function reviewPhaseLoadContinuity(request,matching,inventory){
         // rep/effort demand. Distinguish capacity from adverse evidence;
         // only this reason can enter the bounded scheduled transfer.
         if(ordered.some(s=>s.reps+s.rir<current.reps[0]+current.rir))
-            return fail(source.timeLimitedSession?'FULL_EXPOSURE_REDUCED_DOSE_REVIEW_REQUIRED':'FULL_EXPOSURE_REDUCED_DOSE_CAPACITY_TRANSFER_REQUIRED');
+            return fail(source.timeLimitedSession||request.loadingMode==='bodyweight'?'FULL_EXPOSURE_REDUCED_DOSE_REVIEW_REQUIRED':'FULL_EXPOSURE_REDUCED_DOSE_CAPACITY_TRANSFER_REQUIRED');
         // A fully performed visit within a shortened session has exact
         // positional actuals. Hold only those observed registered loads
         // at a smaller dose; never use omitted sibling work to infer

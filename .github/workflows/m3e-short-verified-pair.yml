@@ -33,6 +33,8 @@ jobs:
         run: node --test --test-name-pattern='short sessions prioritize|shortened issuance preserves|scheduled short-session multi-focus|scheduled shortened accessory changed dose' rewrite-engine/scheduled-workout.test.mjs
       - name: Complete visit within shortened session
         run: node --test --test-name-pattern='complete retained visit in a short session' rewrite-engine/scheduled-workout.test.mjs
+      - name: Reduced-dose bodyweight ladder
+        run: node --test --test-name-pattern='scheduled reduced bodyweight ladder' rewrite-engine/scheduled-workout.test.mjs
       - name: Reduced-dose capacity transfer
         run: node --test --test-name-pattern='clean reduced-dose harder demand' rewrite-engine/scheduled-workout.test.mjs
       - run: node scripts/finalize-release.mjs

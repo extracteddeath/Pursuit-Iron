@@ -4998,3 +4998,52 @@ test('complete retained visit in a short session supports a smaller saved dose w
     console.log('M3E_COMPLETE_SHORT_VISIT_REDUCED_DOSE',JSON.stringify({actual:true,sourceSets:4,retainedSets:2,heldLoad:40,
         siblingOmissions:2,exactReference:true,harderDemandRefused:true,coldReplay:true,immutable:true}));
 });
+
+
+test('scheduled reduced bodyweight ladder holds zero added load then earns a rep without external load',()=>{
+    const w=setup(),p=w.plans[0];p.preferences.includeWarmups=false;p.preferences.allowBodyweight=true;
+    p.weeks=[1,2,3].map(n=>{
+        const v=week(n);v.sessions=v.sessions.slice(0,1);
+        const e=v.sessions[0].exercises[0];e.exerciseId='bodyweight_crunch';e.slotId='upper:crunch';e.sets=n===1?4:2;
+        e.prescription.loadingMode='bodyweight';e.prescription.progressionMethod='ladder';
+        e.prescription.reps=n===1?[8,12]:[10,15];return v;
+    });
+    delete p.calendar;const calendar=initializeCalendar(p);assert.equal(calendar.status,'calendar_ready');p.calendar=calendar.calendar;
+    const original=structuredClone(w);
+    const request=(state,date,id)=>{const q=startReq(state,date,id);
+        q.equipment[0].inventory={kind:'exact',unit:'lb',loads:[0]};q.equipment[0].calibrationLoad=0;return q;};
+    const finish=(state,reps,rir)=>{
+        for(const row of state.activeWorkout.rows){
+            const result=applyScheduledWorkoutEvent(state,event(state,'complete',{rowId:row.id,actual:{load:0,reps,rir,unit:'lb'}}));
+            assert.equal(result.status,'training_ready',JSON.stringify(result));state=result.workspace;
+        }
+        const result=applyScheduledWorkoutEvent(state,event(state,'finish'));
+        assert.equal(result.status,'training_ready',JSON.stringify(result));return result.workspace;
+    };
+    const start=startScheduledWorkout(w,request(w,'2026-12-01','bw-source'));
+    assert.equal(start.status,'training_ready',JSON.stringify(start));const first=finish(start.workspace,12,2);
+    const before=structuredClone(first),q=request(first,'2026-12-08','bw-hold');
+    const held=startScheduledWorkout(first,q);assert.equal(held.status,'training_ready',JSON.stringify(held));
+    assert.equal(held.reviews[0].reason,'PRESCRIPTION_CHANGE_HOLD_VERIFIED_LOAD');
+    assert.equal(held.reviews[0].referenceId,first.coachingReceipts[0].receiptId);
+    assert.deepEqual(held.workspace.activeWorkout.rows.map(r=>[r.issuedTarget.load,r.issuedTarget.reps]),[[0,10],[0,10]]);
+    assert.deepEqual(restoreWorkout(held.workspace.activeWorkout).state,held.workspace.activeWorkout);
+    const second=finish(held.workspace,12,3);
+    const earned=startScheduledWorkout(second,request(second,'2026-12-15','bw-earned'));
+    assert.equal(earned.status,'training_ready',JSON.stringify(earned));assert.equal(earned.reviews[0].referenceId,second.coachingReceipts[1].receiptId);
+    assert.deepEqual(earned.workspace.activeWorkout.rows.map(r=>[r.issuedTarget.load,r.issuedTarget.reps]),[[0,13],[0,13]]);
+    const third=finish(earned.workspace,13,2);
+    assert.equal(third.coachingReceipts.length,3);assert.deepEqual(third.coachingReceipts.slice(0,2),second.coachingReceipts);
+    assert.deepEqual(third.finishedWorkouts.slice(0,2),second.finishedWorkouts);
+    assert.deepEqual(restoreWorkout(third.finishedWorkouts[2]).state,third.finishedWorkouts[2]);
+    const adverse=finish(startScheduledWorkout(w,request(w,'2026-12-01','bw-adverse')).workspace,12,0);
+    const bad=startScheduledWorkout(adverse,request(adverse,'2026-12-08','bw-refused'));
+    assert.equal(bad.status,'training_unresolved');assert.equal(bad.detail.reviewed.reason,'FULL_EXPOSURE_REDUCED_DOSE_REVIEW_REQUIRED');
+    const harder=structuredClone(first);harder.plans[0].weeks[1].sessions[0].exercises[0].prescription.reps=[20,25];
+    assert.equal(startScheduledWorkout(harder,request(harder,'2026-12-08','bw-harder')).detail.reviewed.reason,'FULL_EXPOSURE_REDUCED_DOSE_REVIEW_REQUIRED');
+    const mixed=structuredClone(q);mixed.equipment[0].inventory.loads=[0,5];
+    assert.equal(startScheduledWorkout(first,mixed).status,'training_unresolved');
+    assert.deepEqual(first,before);assert.deepEqual(w,original);
+    console.log('M3E_BODYWEIGHT_REDUCED_DOSE_LADDER',JSON.stringify({actual:true,workouts:3,sets:8,receipts:3,zeroAddedLoad:true,
+        heldReps:10,earnedReps:13,exactReferences:2,adverseRefused:true,harderRefused:true,mixedStockRefused:true,coldReplay:true,immutable:true}));
+});

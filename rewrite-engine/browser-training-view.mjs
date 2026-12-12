@@ -5285,6 +5285,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
     const [workoutHistory,setWorkoutHistory]=useState(null);
     const [supplementalSetReview,setSupplementalSetReview]=useState(null);
     const [manualAmplifierReview,setManualAmplifierReview]=useState(null);
+    useEffect(()=>()=>session.invalidateManualAmplifierReview(),[session]);
     const [amplifierRetry,setAmplifierRetry]=useState(false);
     const [newNoteVersion,setNewNoteVersion]=useState(0);
     const [feedbackTarget,setFeedbackTarget]=useState(null);
@@ -5691,7 +5692,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         if(result.status==='operation_review')setSettingsReview(result);
     });
     const openManualAmplifier=(slotId,type,straightOnly=false)=>{
-        setManualAmplifierReview(null);setAmplifierRetry(false);
+        session.invalidateManualAmplifierReview();setManualAmplifierReview(null);setAmplifierRetry(false);
         void run(()=>session.reviewManualAmplifier({workspaceRevision:screen.workspaceRevision,workoutRevision:active.revision,slotId,type,straightOnly}),result=>{
             if(straightOnly&&result.status!=='manual_amplifier_hold_review')setMessage('Straight-set review is unavailable. Your logged sets are unchanged.');
             else if(['manual_amplifier_review','manual_amplifier_hold_review'].includes(result.status))setManualAmplifierReview(result);
@@ -5767,6 +5768,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         if(result.status==='training_ready'){setWorkoutNotes(result.dashboard);setMessage(choices.feedback?'Exercise feedback saved.':'Exercise feedback cleared.');}
     },false,true);
     const changePage=(name,focus=null,exactWorkoutId=null,retainSettingsSearch=false,performanceScope=null,historyQuery=null)=>{
+        session.invalidateManualAmplifierReview();setManualAmplifierReview(null);setAmplifierRetry(false);
         setPerformanceReturn(null);
         // A completion announcement belongs to the immediately saved workout, not a later corrected History view.
         if(name!=='Home'){setWorkoutCompletion(null);session.invalidateFreestyleReviews();setFreestyleDashboard(null);setFreestyleReview(null);setFreestyleRoutineReview(null);}
@@ -7228,7 +7230,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                     finalSlotRow&&manualAmplifierReview?.slotId===row.identity.slotId&&manualAmplifierReview.workspaceRevision===screen.workspaceRevision&&
                         manualAmplifierReview.workoutRevision===active.revision&&h(AmplifierReviewDialog,{
                             review:manualAmplifierReview,exercise:exerciseName(id),remaining,busy,retry:amplifierRetry,
-                            onAccept:acceptManualAmplifier,onClose:()=>setManualAmplifierReview(null)}),
+                            onAccept:acceptManualAmplifier,onClose:()=>{session.invalidateManualAmplifierReview();setManualAmplifierReview(null);setAmplifierRetry(false);}}),
                     finalSlotRow&&supplementalSetReview?.slotId===row.identity.slotId&&supplementalSetReview.workspaceRevision===screen.workspaceRevision&&supplementalSetReview.workoutRevision===active.revision&&h(SessionChoiceDialog,{title:'Add a working set?',onClose:()=>setSupplementalSetReview(null)},
                         h('div',{'data-live-set-review':true},h('p',null,target(supplementalSetReview.target)),
                             h('p',null,(freestyleActive?'Workout working sets ':'Weekly working sets ')+supplementalSetReview.audit.beforeSets+' → '+supplementalSetReview.audit.afterSets+(freestyleActive?'':' · session '+Math.ceil(supplementalSetReview.audit.beforeSeconds/60)+' → '+Math.ceil(supplementalSetReview.audit.afterSeconds/60)+' min.')),

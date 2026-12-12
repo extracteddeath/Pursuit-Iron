@@ -1869,6 +1869,14 @@ function WorkoutRow({row,busy,onEvent,onEditTarget,targetEditable=false,activeRo
     const rowNumber=row.kind==='warmup'?'W':row.kind==='extension'?'+'+row.stage:row.position;
     const displayed=showLast&&row.kind==='working'?last?.actual:row.target;
     const actualFlags=[['pain','Pain during set'],['techniqueBreakdown','Technique breakdown'],['interrupted','Interrupted set'],['nonComparable','Not comparable to normal training']];
+    // Time-limited omissions remain individual immutable issued rows,
+    // but do not need editable-row controls or an unusable undo button.
+    if(row.kind==='working'&&row.status==='skipped'&&row.omissionReason==='TIME_LIMIT')
+        return h('section',{'data-row-id':row.id,'data-row-kind':row.kind,'data-row-status':row.status,'data-target-owner':row.target.owner,'data-target-reps':row.target.reps,'data-active':'0','data-done':'0','data-time-limit-omission':true,className:'wpb-rewrite-logger-row wpb-m3-time-omitted'},
+            h('div',{className:'wpb-m3-omitted-line'},
+                h('strong',null,rowName),
+                h('span',{'data-target':true},target(row.target)),
+                h('span',{className:'wpb-m3-omission-label'},'Omitted for time')));
     return h('section',{'data-row-id':row.id,'data-row-kind':row.kind,'data-row-status':row.status,'data-target-owner':row.target.owner,'data-target-reps':row.target.reps,'data-active':activeRow?'1':'0','data-done':done?'1':'0',className:'wpb-rewrite-logger-row'},
         h('h3',{className:editable&&row.kind!=='extension'?'wpb-m3-visually-hidden':'wpb-rewrite-logger-row-title'},rowName),
         row.kind==='extension'&&h('p',{'data-extension-protocol':true},'Optional extension · '+row.target.repRange.join('–')+' reps · '+label(row.target.rangeOfMotion)+' · '+(row.restBeforeSeconds===0?'No prescribed rest before this stage':row.restBeforeSeconds+'s rest before this stage')+'. '+(row.target.rangeOfMotion==='lengthened_partial'?'Use only the controlled lengthened portion of the movement. Do not force a deeper stretch. ':'')+'Stop if pain or technique breakdown occurs.'),

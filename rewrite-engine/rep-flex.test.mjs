@@ -188,3 +188,42 @@ test('uneven or unknown effort retains reviewed below-range bridge instead of si
     }
     console.log('M3E_UNEVEN_REP_BRIDGE_HOLD',JSON.stringify({double:true,dynamic:true,ladder:true,unknownEffort:true,unevenReps:true,hardMissPolicyRetained:true,noPositionBorrowing:true,earnedRebuild:true,validIssuance:true,coldReplay:true,immutable:true}));
 });
+
+test('above-range bridge repeats only actual reached intent without known adverse effort',()=>{
+    for(const method of ['double','dynamic','ladder','linear']){
+        const r=make(40,12,[35,40,45],method),proposed=reviewProgression(r);
+        assert.ok(proposed.targets.every(t=>t.load===40&&t.reps===13&&t.repBridge.kind==='build_above_range'),JSON.stringify(proposed));
+        let state=issueWorkout({workoutId:'above-'+method,planRevision:'p',issuedAt:1000,
+            exercises:[{identity,unit:'lb',progressionContext:r.progressionContext,
+                targets:proposed.targets.map(t=>({...t,kind:'working',owner:'prescription',restSeconds:90}))}]}).state;
+        assert.ok(state);
+        for(const row of state.rows){
+            const result=reduceWorkout(state,{id:'e'+state.revision,workoutId:state.workoutId,expectedRevision:state.revision,
+                type:'complete',at:state.lastEventAt+100,rowId:row.id,actual:{load:40,reps:13,rir:null,unit:'lb'}});
+            assert.equal(result.status,'session_ready',JSON.stringify(result));state=result.state;
+        }
+        state=reduceWorkout(state,{id:'finish',workoutId:state.workoutId,expectedRevision:state.revision,type:'finish',at:state.lastEventAt+100}).state;
+        assert.deepEqual(restoreWorkout(state).state,state);
+        r.history=workoutReceipts(state).receipts;
+        const before=structuredClone(r),held=reviewProgression(r);
+        assert.equal(held.status,'progression_review');
+        assert.ok(held.targets.every(t=>t.load===40&&t.reps===13&&validIssuedBridge(t.repBridge,r.progressionContext,40,13)));
+        assert.deepEqual(r,before);
+        const renewed=issueWorkout({workoutId:'held-'+method,planRevision:'p',issuedAt:3000,
+            exercises:[{identity,unit:'lb',progressionContext:r.progressionContext,
+                targets:held.targets.map(t=>({...t,kind:'working',owner:'prescription',restSeconds:90}))}]});
+        assert.equal(renewed.status,'session_ready');
+        const control=structuredClone(r);control.history[0].sets.forEach(s=>s.rir=2);
+        assert.ok(reviewProgression(control).targets.every(t=>t.load===45&&t.reps===8));
+        const adverse=structuredClone(r);adverse.history[0].sets.forEach(s=>s.rir=0);
+        assert.ok(reviewProgression(adverse).targets.every(t=>t.load===40&&t.reps<=12&&!t.repBridge));
+        const short=structuredClone(r);short.history[0].sets.forEach(s=>s.reps=11);
+        assert.ok(reviewProgression(short).targets.every(t=>t.load===40&&t.reps<=12&&!t.repBridge));
+        const mixed=structuredClone(r);mixed.history[0].sets[1].reps=11;
+        const mixedResult=reviewProgression(mixed);
+        assert.deepEqual(mixedResult.targets.map(t=>t.reps),method==='ladder'?[11,11,11]:[13,11,13]);
+        assert.deepEqual(r,before);
+    }
+    console.log('M3E_ABOVE_RANGE_EFFORT_HOLD',JSON.stringify({actual:true,double:true,dynamic:true,ladder:true,linear:true,unknownEffortHold:true,
+        earnedIncrement:true,adverseEffortNotHeld:true,unreachedTargetNotHeld:true,unevenPositions:true,validIssuance:true,coldReplay:true,immutable:true}));
+});

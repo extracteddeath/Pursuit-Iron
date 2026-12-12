@@ -25,6 +25,16 @@ const clamp=(n,min,max)=>Math.max(min,Math.min(max,n));
 const heldBelowBridge=(row,p)=>row?.status==='performed'&&row.reps<p.reps[0]&&
     row.issuedBridge?.reps<p.reps[0]&&validIssuedBridge(row.issuedBridge,p,row.load,row.issuedBridge.reps)?
     structuredClone(row.issuedBridge):null;
+// Above-range work has a different guard: retain only a target that
+// was actually reached at the issued load, and never treat known
+// insufficient reserve as proof of capacity. Unknown effort permits
+// a repeat, not an earned increment. No policy or stock extrapolation.
+const heldAboveBridge=(row,p)=>row?.status==='performed'&&
+    row.issuedBridge?.kind==='build_above_range'&&row.reps>=row.issuedBridge.reps&&
+    (row.rir===null||row.rir>=p.rir)&&
+    validIssuedBridge(row.issuedBridge,p,row.load,row.issuedBridge.reps)?
+        structuredClone(row.issuedBridge):null;
+const heldReviewedBridge=(row,p)=>heldBelowBridge(row,p)??heldAboveBridge(row,p);
 
 export function reviewDoubleProgression(request){
     return reviewProgression(request,'double');
@@ -229,13 +239,13 @@ export function reviewProgression(request,requiredMethod=request?.prescription?.
         }
         return review('REP_RANGE_BRIDGE_REBUILD',rebuilt,h.receiptId);
     }
-    const heldBridges=performed.map(row=>({position:row.position,bridge:heldBelowBridge(row,flexPolicy)})).filter(x=>x.bridge);
+    const heldBridges=performed.map(row=>({position:row.position,bridge:heldReviewedBridge(row,flexPolicy)})).filter(x=>x.bridge);
     if(heldBridges.length){
         // Ordinary skipped rows lack issued target provenance. Do not
         // borrow another position's bridge or construct a higher target.
         if(!allComplete)return refused('INCOMPLETE_REP_BRIDGE_REVIEW_REQUIRED',h.receiptId);
         const held=Array.from({length:p.sets},(_,i)=>{
-            const observed=positions.get(i+1),bridge=heldBelowBridge(observed,flexPolicy);
+            const observed=positions.get(i+1),bridge=heldReviewedBridge(observed,flexPolicy);
             return {position:i+1,load:baseline/100,unit:inventory.unit,
                 reps:bridge?.reps??clamp(observed.reps,minReps,maxReps),rir:p.rir,
                 ...(bridge?{repBridge:bridge}:{})};
@@ -309,7 +319,11 @@ function reviewPositional(request,h,positions,inventory){
             }else{
                 const b=bridgeLoad({p:flexPolicy,loads:inventory.loads,baseline,observed:[observed],blockedReason:step.reason});
                 if(b){load=b.load;reps=b.reps;repBridge=b;reason='REP_RANGE_BRIDGE';}
-                else reason=step.reason;
+                else {
+                    const held=heldAboveBridge(observed,flexPolicy);
+                    if(held){reps=held.reps;repBridge=held;reason='HOLD_REVIEWED_REP_BRIDGE';}
+                    else reason=step.reason;
+                }
             }
         }else if(sameSetCount&&acceptedBelowRange(observed,flexPolicy)){
             const b=rebuildBridge(observed,flexPolicy);reps=b.reps;repBridge=b.bridge;reason='REP_RANGE_BRIDGE_REBUILD';
@@ -317,8 +331,8 @@ function reviewPositional(request,h,positions,inventory){
             const step=availableDecrease(inventory.loads,baseline),next=step.load;
             if(next===null)return refused(step.reason,{position:i,receiptId:h.receiptId});
             load=next;reps=minReps;reason='VERIFIED_POSITION_HARD_MISS';
-        }else if(heldBelowBridge(observed,flexPolicy)){
-            repBridge=heldBelowBridge(observed,flexPolicy);reps=repBridge.reps;reason='HOLD_REVIEWED_REP_BRIDGE';
+        }else if(heldReviewedBridge(observed,flexPolicy)){
+            repBridge=heldReviewedBridge(observed,flexPolicy);reps=repBridge.reps;reason='HOLD_REVIEWED_REP_BRIDGE';
         }else if(observed.rir!==null&&observed.rir>p.rir&&observed.reps>=minReps){
             reps=clamp(observed.reps+1,minReps,maxReps);reason='POSITION_EARNED_REP';
         }

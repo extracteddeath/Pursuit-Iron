@@ -83,6 +83,7 @@ export async function runBrowserShortBodyweightDosePilot(){
                 const panel=await wait(()=>host.querySelector('[data-short-session-review]'),'short review');
                 const q=presented.lastStartReview.issuance.shortSession;
                 check(panel.textContent.includes('2 working sets omitted')&&same(q.selections.map(x=>[x.slotId,x.selectedSets]),[[slots[0],4],[slot,2]])&&q.estimatedSeconds===1080,'exact visible shortened bodyweight dose '+JSON.stringify(q));
+                check(panel.textContent.includes('Dumbbell Curl · 4 / 4 sets')&&panel.textContent.includes('Bodyweight Crunch · 2 / 4 sets'),'canonical exercise names in shortened review');
                 await capture('short-bodyweight-review',panel);await click('Cancel workout review');await idle();
                 check((await presented.acceptStart()).reason==='WORKOUT_START_REVIEW_REQUIRED'&&same(predecessor,await store.read()),'cancel exact short review');
                 await review();

@@ -3615,6 +3615,17 @@ try{
                 await page.click(selector);
                 await page.waitForFunction(step=>document.querySelector('.wpb-rewrite-builder')?.dataset.builderStep===String(step),{timeout:10000},step);
             };
+            const modeChoices=await page.$eval('[data-builder-mode-choices]',group=>[...group.querySelectorAll('label')].map(l=>({mode:l.querySelector('input').value,checked:l.querySelector('input').checked,selected:l.dataset.selected==='true',height:l.getBoundingClientRect().height,width:l.getBoundingClientRect().width})));
+            assert.deepEqual(modeChoices.map(x=>x.mode),['create_program','create_cycle','create_continuous']);
+            assert.ok(modeChoices.every(x=>x.height>=47.9&&x.width>=47.9&&x.checked===x.selected),JSON.stringify(modeChoices));
+            assert.equal(modeChoices.filter(x=>x.checked).length,1);
+            await page.$eval('[data-builder-mode-choice="create_cycle"]',el=>el.closest('label').click());
+            await page.waitForFunction(()=>document.querySelector('[data-builder-mode-choice="create_cycle"]').checked);
+            await page.$eval('[data-builder-mode-choice="create_program"]',el=>el.closest('label').click());
+            await page.waitForFunction(()=>document.querySelector('[data-builder-mode-choice="create_program"]').checked);
+            assert.deepEqual(await probe(),genesis);
+            await capture(page,'m3e-builder-training-mode');
+            console.log('M3E_BUILDER_MODE_CHOICES',JSON.stringify({actual:true,choices:modeChoices,nativeRadio:true,changedAndReturned:true,immutable:true}));
             await setBuilderField('Experience','advanced');
             await page.click('[data-plan-creation] .wpb-rewrite-chrome button[aria-label="Back"]');
             await clickText('Resume plan draft');
@@ -5594,7 +5605,8 @@ try{
                                     const builder=doc.querySelector('.wpb-rewrite-builder');
                                     const field=name=>[...builder.querySelectorAll('label')].find(l=>l.firstChild.textContent===name)?.querySelector('input,select');
                                     changeField(field('Plan name'),'Offline taper verification');
-                                    changeField(field('Training mode'),'create_cycle');
+                                    builder.querySelector('[data-builder-mode-choice="create_cycle"]').click();
+                                    await waitReady(()=>builder.querySelector('[data-builder-mode-choice="create_cycle"]').checked);
                                     doc.querySelector('[data-builder-go-to="3"]').click();
                                     await waitReady(()=>builder.dataset.builderStep==='3');
                                     changeField(field('Phase 1'),'strength_accumulation');

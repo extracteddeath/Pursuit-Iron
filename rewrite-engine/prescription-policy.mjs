@@ -95,6 +95,24 @@ export function manualProgramPrescriptionBounds(week,session,row,catalog){
         p.effortContext&&p.role==='hypertrophy_isolation'&&['hypertrophy_accumulation','mixed_accumulation'].includes(week.phase)?1:0);
     return {sets:[2,20],reps,rir:[minimumRir,5],methods:(p.loadingMode??(ex.flags?.bodyweight?'bodyweight':'external_load'))==='external_load'?['double','dynamic','linear','ladder']:[p.progressionMethod]};
 }
+// A personal prescription owns the row, not the position in an unpaired
+// isolation session. Keep all other explicit locks and specialized rows
+// protected. This predicate never authorizes a dose or method change.
+export function personalExerciseOrderEditable(week,session,row,catalog){
+    const p=row?.prescription;
+    if(!p||p.role!=='hypertrophy_isolation'||p.advancedTechnique||p.percentageProtocol||
+        p.legacyPercentageReference||p.legacyAdvancedProgression||row.protected||
+        p.owner==='manual'||Object.values(p.ownership??{}).includes('user')||p.progressionSelection?.source==='manual')return false;
+    if(!row.userOwned&&!week.protectedSlotIds?.includes(row.slotId)&&!row.reviewedPrescription)return true;
+    const authored=row.reviewedPrescription;
+    if(!row.exerciseId.startsWith('custom:')||row.userOwned!==true||
+        !week.protectedSlotIds?.includes(row.slotId)||authored?.policyVersion!=='reviewed-program-prescription-v1'||
+        authored.progression!=='engine'||authored.method!==undefined||Object.keys(authored).sort().join(',')!=='policyVersion,progression')return false;
+    const bounds=manualProgramPrescriptionBounds(week,session,row,catalog);
+    return !!bounds&&validBand(p.reps)&&row.sets>=bounds.sets[0]&&row.sets<=bounds.sets[1]&&
+        p.reps[0]>=bounds.reps[0]&&p.reps[1]<=bounds.reps[1]&&Number.isSafeInteger(p.rir)&&
+        p.rir>=bounds.rir[0]&&p.rir<=bounds.rir[1]&&bounds.methods.includes(p.progressionMethod);
+}
 export function reviewedProgramPrescription(week,session,row,catalog,choice){
     const bounds=manualProgramPrescriptionBounds(week,session,row,catalog);
     if(!bounds||!choice||!validBand(choice.reps)||!Number.isSafeInteger(choice.sets)||choice.sets<bounds.sets[0]||choice.sets>bounds.sets[1]||

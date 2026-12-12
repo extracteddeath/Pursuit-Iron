@@ -1423,3 +1423,41 @@
   min-height:var(--pi-m3-touch-min,48px);align-content:center;
 }
 #root .wpb.wpb-rewrite-shell .wpb-rewrite-gallery-results details>p{margin-block:4px 12px}
+
+/* Exercise details: task shortcuts are independent of the evidence/editor
+   lifecycle. Keep the physical setup and history boundaries visible. */
+#root .wpb.wpb-rewrite-shell [data-exercise-detail-section]{
+  scroll-margin-block-start:96px;
+  min-width:0;
+}
+#root .wpb.wpb-rewrite-shell [data-exercise-detail-section]:focus-visible{
+  outline:2px solid var(--pi-m3-focus-ring);outline-offset:-2px;
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-exercise-tasks{
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:var(--pi-m3-space-8,8px);margin-block:var(--pi-m3-space-12,12px);
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-exercise-tasks>button{
+  width:100%;min-width:0;min-height:48px;white-space:normal;overflow-wrap:anywhere;
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-exercise-muscles{
+  display:flex;flex-wrap:wrap;gap:var(--pi-m3-space-8,8px);
+  list-style:none;margin-block:8px 16px;padding:0;
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-exercise-muscles>li{
+  padding:6px 10px;border:1px solid var(--pi-color-divider);border-radius:12px;
+  font-size:.8125rem;line-height:1.25rem;max-width:100%;overflow-wrap:anywhere;
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-exercise-muscles>li>span:first-child{font-weight:600}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-exercise-muscles>li>span:last-child{
+  color:var(--pi-m3-on-surface-variant,var(--wpb-theme-muted))
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-exercise-form-section{
+  border-block-start:1px solid var(--pi-color-divider);padding-block-start:12px
+}
+#root .wpb.wpb-rewrite-shell [data-exercise-detail-overview-return]{min-height:48px}
+@media(min-width:840px){
+  #root .wpb.wpb-rewrite-shell .wpb-rewrite-exercise-tasks{
+    grid-template-columns:repeat(auto-fit,minmax(9rem,1fr))
+  }
+}

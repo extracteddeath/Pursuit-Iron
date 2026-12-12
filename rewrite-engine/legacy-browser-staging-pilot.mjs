@@ -2551,10 +2551,18 @@ try{
             await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
             for(const url of ['/app.css','/modules/rewrite-training.css','/modules/workout-machine-switch.css'])await page.addStyleTag({url});
             if(screenshotDir)await page.exposeFunction('captureCustomShort',name=>capture(page,name).then(()=>true));
+            const markers=new Map();
+            page.on('console',message=>{
+                const match=/^(M3E_MOUNTED_READINESS_PREFERENCES|M3E_MOUNTED_READINESS_REVOCATION) (.+)$/.exec(message.text());
+                if(match){assert.ok(!markers.has(match[1]),'duplicate '+match[1]);markers.set(match[1],JSON.parse(match[2]));}
+            });
             const result=await page.evaluate(async()=>{const {runBrowserCustomShortPilot}=await import('/rewrite-engine/browser-custom-short-pilot.mjs');return runBrowserCustomShortPilot({readinessMode:true});});
+            assert.deepEqual(markers.get('M3E_MOUNTED_READINESS_PREFERENCES'),{actual:true,publicSettings:true,exactReview:true,readOnly:true,cancel:true,committed:true,recipeUnchanged:true,personalProgramUnchanged:true});
+            assert.deepEqual(markers.get('M3E_MOUNTED_READINESS_REVOCATION'),{actual:true,cancelled:true,staleRefused:true,freshUnchecked:true,freshAccepted:true,immutable:true});
+            for(const [marker,evidence] of markers)console.log(marker,JSON.stringify(evidence));
             assert.deepEqual(result,{actual:true,readOnly:true,shortAdvice:true,exactSource:true,uncheckedRefused:true,forgedRefused:true,explicitConsent:true,
                 recentMilliSets:2000,plannedMilliSets:6000,combinedMilliSets:8000,fullDose:6,heldLoad:25,coldReplay:true,immutable:true});
-            if(screenshotDir)for(const name of ['readiness-custom-short-review','readiness-custom-short-logger','readiness-custom-short-history','readiness-custom-readiness-review','readiness-custom-short-full-return']){
+            if(screenshotDir)for(const name of ['readiness-custom-short-review','readiness-custom-short-logger','readiness-custom-short-history','readiness-custom-readiness-setting','readiness-custom-readiness-review','readiness-custom-short-full-return']){
                 const png=await readFile(resolve(screenshotDir,name+'.png'));assert.equal(png.subarray(0,8).toString('hex'),'89504e470d0a1a0a',name+' captured');
             }
             console.log('M3E_MOUNTED_CUSTOM_READINESS',JSON.stringify(result));

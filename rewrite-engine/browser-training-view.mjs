@@ -7135,7 +7135,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 preview.issuance.shortSession.pairSavedSeconds>0&&h('p',null,'Includes reviewed superset timing; both paired exercises retain every working set.'),
                 h('ul',null,preview.issuance.shortSession.selections.map(s=>h('li',{key:s.slotId},
                     (preview.issuance.exercises.find(e=>e.identity.slotId===s.slotId)?.customCatalog?.entry.name??
-                    label(preview.issuance.exercises.find(e=>e.identity.slotId===s.slotId)?.identity.exerciseId??s.slotId))+
+                    exerciseName(preview.issuance.exercises.find(e=>e.identity.slotId===s.slotId)?.identity.exerciseId??s.slotId))+
                     ' · '+s.selectedSets+' / '+s.plannedSets+' sets · '+label(s.reason))))),
             preview.issuance.exercises.filter(e=>e.legacyAdvancedIssuance).map(e=>h(LegacyAdvancedReviewNotice,{key:'advanced:'+e.identity.slotId,exercise:e})),
             preview.issuance.exercises.map(e=>h(PrescriptionExplanation,{key:e.identity.slotId,exercise:e,

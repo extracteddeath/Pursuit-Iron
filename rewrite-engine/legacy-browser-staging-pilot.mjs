@@ -2526,8 +2526,16 @@ try{
         const context=await browser.createBrowserContext(),page=await context.newPage();
         await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
         await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
-        page.on('console',message=>{if(/^M3E_(LIVE_SET_ADDITION|MANUAL_AMPLIFIER_ACCEPTANCE) /.test(message.text()))console.log(message.text());});
+        let manualReentry=null;
+        page.on('console',message=>{
+            if(/^M3E_(LIVE_SET_ADDITION|MANUAL_AMPLIFIER_ACCEPTANCE|MANUAL_AMPLIFIER_MOUNTED_REENTRY) /.test(message.text()))console.log(message.text());
+            if(message.text().startsWith('M3E_MANUAL_AMPLIFIER_MOUNTED_REENTRY '))manualReentry=JSON.parse(message.text().slice('M3E_MANUAL_AMPLIFIER_MOUNTED_REENTRY '.length));
+        });
+        if(screenshotDir)await page.exposeFunction('captureManualAmplifier',name=>capture(page,name).then(()=>true));
         const result=await page.evaluate(async()=>{const {runBrowserWorkspacePilot}=await import('/rewrite-engine/browser-workspace-pilot.mjs');return runBrowserWorkspacePilot();});
+        assert.deepEqual(manualReentry,{actual:true,workouts:6,heldExposures:2,adverseOrigin:true,unmarkedVisits:2,actualToolbar:true,
+            holdCancel:true,holdConsent:true,toleranceForms:true,reentryDisclosure:true,reentryCancel:true,reentryConsent:true,
+            performedStages:3,exactLineage:true,coldReplay:true,immutable:true});
         const backupVerification=result.M3E_BACKUP_FILE_VERIFICATION;
         for(const key of ['actualBlob','wrongPasswordRefused','correctPasswordVerified','tamperRefused','passwordInvalidation','fileInvalidation','noRestoreApproval','immutable'])assert.equal(backupVerification?.[key],true,'backup file verification '+key);
         console.log('M3E_BACKUP_FILE_VERIFICATION',JSON.stringify(backupVerification));

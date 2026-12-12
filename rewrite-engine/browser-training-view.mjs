@@ -3921,6 +3921,14 @@ function HistoryPanel({history,busy,onPage,onReview,review,onAccept,onCancel,onN
                             [row.issuedTarget.rangeOfMotion==='lengthened_partial'?'Lengthened partial range':row.issuedTarget.rangeOfMotion==='full'?'Full range of motion':null,
                                 Array.isArray(row.issuedTarget.repRange)&&row.issuedTarget.repRange.length===2?'Target: '+row.issuedTarget.repRange.join('–')+' reps':null,
                                 row.restBeforeSeconds===0?'No prescribed rest':Number.isSafeInteger(row.restBeforeSeconds)&&row.restBeforeSeconds>0?row.restBeforeSeconds+'s prescribed rest':null].filter(Boolean).join(' · ')),
+                        row.kind==='extension'&&row.status==='skipped'&&row.stopReason&&h('p',{className:'wpb-rewrite-support','data-history-extension-stop':row.stopReason},
+                            row.stopReason==='ATHLETE_STOP'?'You stopped the optional extension. No set was logged.':
+                                row.stopReason==='TECHNIQUE_STOP'?'Not performed after a stop condition in the previous stage.':
+                                    'Recorded stop: '+label(row.stopReason)),
+                        row.kind==='extension'&&row.status==='performed'&&row.actual&&
+                            ['pain','techniqueBreakdown','interrupted','nonComparable'].some(k=>row.actual[k]===true)&&
+                            h('p',{className:'wpb-rewrite-support','data-history-extension-feedback':true},
+                                'Recorded feedback: '+[['pain','Pain'],['techniqueBreakdown','Technique breakdown'],['interrupted','Interrupted'],['nonComparable','Not comparable']].filter(([k])=>row.actual[k]===true).map(([,name])=>name).join(' · ')),
                         equipmentContext(w,row),
                         h('p',{'data-history-issued':true},'Issued: '+historyTarget(row,row.issuedTarget)),
                         h('p',{'data-history-actual':true},row.status==='performed'?'Actual: '+historyTarget(row,row.actual):label(row.status)),

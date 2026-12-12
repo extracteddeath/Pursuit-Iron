@@ -1,10 +1,11 @@
 // Isolated real Chromium IndexedDB acceptance; no invented actuals.
-export async function runBrowserPersonalPrescriptionPilot({composition=null,methodSwitch=false,sequential=null,continuousMethod=false,canonicalReset=false,exerciseRenewal=false}={}){
+export async function runBrowserPersonalPrescriptionPilot({composition=null,methodSwitch=false,sequential=null,alternating=false,continuousMethod=false,canonicalReset=false,exerciseRenewal=false}={}){
     if(sequential!==null&&(!['pair-first','method-first'].includes(sequential)||composition!==null||methodSwitch!==true))throw Error('Invalid sequential method pilot options');
+    if(alternating&&!sequential)throw Error('Alternating method fixture requires an authoring direction');
     if(continuousMethod&&(methodSwitch!==true||sequential!==null||composition!==null&&!['rest-then-prescription','prescription-then-rest'].includes(composition)))throw Error('Invalid continuous method pilot options');
     if(canonicalReset&&(!continuousMethod||!composition))throw Error('Invalid canonical method reset pilot options');
     if(exerciseRenewal&&(!continuousMethod||canonicalReset||composition!=='rest-then-prescription'))throw Error('Invalid composed renewal fixture');
-    const otherSlot='upper:triceps',expectedSets=sequential?5:3,expectedReceipts=sequential?2:1;
+    const otherSlot='upper:triceps',expectedSets=sequential?(alternating?6:5):3,expectedReceipts=sequential?2:1;
     const {openBrowserWorkspaceStore}=await import('./browser-workspace-store.mjs');
     const {createAppStorageOwnership}=await import('../modules/app-storage-ownership.js');
     const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
@@ -26,7 +27,7 @@ export async function runBrowserPersonalPrescriptionPilot({composition=null,meth
     const capture=async(name,el)=>{
         el?.scrollIntoView({block:'center',behavior:'instant'});
         await new Promise(r=>setTimeout(r,160));
-        if(globalThis.captureCustomShort)await globalThis.captureCustomShort(continuousMethod?'continuous-method-'+(canonicalReset?'reset-':'')+(composition?composition+'-':'')+name:sequential?sequential+'-'+name:methodSwitch?(methodSwitch==='reverse'?'method-reverse-':'method-switch-')+name:composition?composition+'-'+name:name);
+        if(globalThis.captureCustomShort)await globalThis.captureCustomShort(continuousMethod?'continuous-method-'+(canonicalReset?'reset-':'')+(composition?composition+'-':'')+name:sequential?(alternating?'alternating-':'')+sequential+'-'+name:methodSwitch?(methodSwitch==='reverse'?'method-reverse-':'method-switch-')+name:composition?composition+'-'+name:name);
     };
     const wait=async(fn,msg)=>{const until=performance.now()+15000;
         while(performance.now()<until){const x=fn();if(x)return x;await new Promise(r=>setTimeout(r,25));}
@@ -52,18 +53,19 @@ export async function runBrowserPersonalPrescriptionPilot({composition=null,meth
         const gr=await controller.reviewGyms(gq);check(gr.status==='gym_registry_review',JSON.stringify(gr));
         check((await controller.saveGyms({request:gq,review:gr,approval:{accepted:true,fingerprint:gr.approvalFingerprint}})).status==='gym_registry_update_ready','saved stock');
         const snapshot=liveCustomExerciseSnapshots(await store.read()).find(x=>x.entry.id===id);
-        const preferences={split:'full_body',focus:['biceps'],allowSupersets:false,includeWarmups:false};
+        const preferences={split:'full_body',focus:['biceps'],allowSupersets:alternating,includeWarmups:false};
         const construction={kind:'explicit',preferences,input:{policyVersion:'explicit-phase-curves-v1',catalog:[...EXERCISES,snapshot.entry],
-            equipment:['cable'],allowBodyweight:false,excludedExerciseIds:[],athleteDoseBounds:[{id:'direct.biceps',min:3000,preferred:3000,max:3000,weight:3}],
+            equipment:['cable'],allowSupersets:alternating,allowBodyweight:false,excludedExerciseIds:[],athleteDoseBounds:[{id:'direct.biceps',min:3000,preferred:3000,max:3000,weight:3}],
             phases:[{id:'h',phase:'hypertrophy_accumulation',weeks:continuousMethod?5:sequential?3:2,doseCurve:{entryPermille:1000,exitPermille:1000},
                 days:[{id:'upper',maximumSeconds:1800,overheadSeconds:60,maxVisits:4,maxBarbellVisits:0}],
                 visits:[{id:slot,exerciseId:id,dayId:'upper',requiredSets:3,minimumVisitSets:3,maximumSets:3,setupSeconds:45,activeSeconds:35,restSeconds:90,role:'hypertrophy_isolation'}],
                 minimumWorkingSets:3,maximumWorkingSets:3,minimumPreviousSetRatioPermille:0,maximumPreviousSetRatioPermille:null}]}};
         if(sequential){
             const phase=construction.input.phases[0];
-            construction.input.athleteDoseBounds.push({id:'direct.triceps',min:2000,preferred:2000,max:2000,weight:3});
-            phase.visits.push({...phase.visits[0],id:otherSlot,exerciseId:'cable_triceps',requiredSets:2,minimumVisitSets:2,maximumSets:2});
-            phase.minimumWorkingSets=phase.maximumWorkingSets=5;
+            const otherSets=alternating?3:2;
+            construction.input.athleteDoseBounds.push({id:'direct.triceps',min:otherSets*1000,preferred:otherSets*1000,max:otherSets*1000,weight:3});
+            phase.visits.push({...phase.visits[0],id:otherSlot,exerciseId:'cable_triceps',requiredSets:otherSets,minimumVisitSets:otherSets,maximumSets:otherSets});
+            phase.minimumWorkingSets=phase.maximumWorkingSets=expectedSets;
         }
         if(methodSwitch==='reverse'){
             const visit=construction.input.phases[0].visits[0];
@@ -147,9 +149,16 @@ export async function runBrowserPersonalPrescriptionPilot({composition=null,meth
                             await wait(()=>el.value===value,'pair selected '+label);
                         };
                         await select('Scope','week');await select('First exercise',slot);await select('Second exercise',otherSlot);
+                        if(alternating){
+                            await select('Execution','superset');
+                            const input=await wait(()=>[...editor.querySelectorAll('label')].find(e=>e.firstChild?.textContent==='Transition seconds')?.querySelector('input'),'pair transition');
+                            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'10');
+                            input.dispatchEvent(new Event('input',{bubbles:true}));
+                            await wait(()=>input.value==='10','10-second transition');
+                        }
                         await click('Review pair change');
                         const proposal=await wait(()=>host.querySelector('[data-pair-edit-review]'),'public sequential review');await idle();
-                        check(proposal.textContent.includes('5 sets')&&proposal.textContent.includes('Personal cable curl')&&
+                        check(proposal.textContent.includes(expectedSets+' sets')&&proposal.textContent.includes('Personal cable curl')&&
                             proposal.textContent.includes('No working sets or exercise prescriptions changed.'),'exact visible unequal sequence');
                         return proposal;
                     };
@@ -160,8 +169,9 @@ export async function runBrowserPersonalPrescriptionPilot({composition=null,meth
                     const review=await reviewPair();await capture('pair-review',review);
                     await click('Apply reviewed settings');await wait(()=>button('Undo last settings change'),'pair commit');await idle();
                     const committed=await store.read(),week=committed.plans[0].weeks[1],group=week.sessions[0].executionGroups[0];
-                    check(group.kind==='ordered_sequence'&&group.schedule===null&&same(group.optionIds,[slot,otherSlot])&&
-                        same(week.sessions[0].exercises.map(e=>[e.slotId,e.sets]),[[slot,3],[otherSlot,2]])&&same(week.audit,oldWeek.audit),'exact unequal sequence and audit');
+                    check(group.kind===(alternating?'superset':'ordered_sequence')&&same(group.optionIds,[slot,otherSlot])&&
+                        same(week.sessions[0].exercises.map(e=>[e.slotId,e.sets]),[[slot,3],[otherSlot,alternating?3:2]])&&
+                        (alternating?group.schedule?.rounds===3&&group.schedule.transitionSeconds===10&&group.schedule.savedSeconds===240&&week.audit.days[0].seconds===oldWeek.audit.days[0].seconds-240&&week.audit.workingSets===oldWeek.audit.workingSets:same(week.audit,oldWeek.audit)&&group.schedule===null),'exact paired schedule and audit');
                     check(same(committed.coachingReceipts,baseline.coachingReceipts)&&same(committed.finishedWorkouts,baseline.finishedWorkouts)&&
                         same(committed.plans[0].weeks.filter(w=>w.id!==weekId),baseline.plans[0].weeks.filter(w=>w.id!==weekId)),'pair preserves history and other weeks');
                     await click('Undo last settings change');await idle();check(same((await store.read()).plans[0].weeks,baseline.plans[0].weeks),'pair undo');pairUndo=true;
@@ -169,7 +179,7 @@ export async function runBrowserPersonalPrescriptionPilot({composition=null,meth
                     // A newly reviewed group receives a new ID. Verify the
                     // identical semantic group and unchanged rows, not ID reuse.
                     const reapplied=(await store.read()).plans[0].weeks[1],again=reapplied.sessions[0].executionGroups[0];
-                    check(again.kind===group.kind&&same(again.optionIds,group.optionIds)&&again.schedule===null&&
+                    check(again.kind===group.kind&&same(again.optionIds,group.optionIds)&&same(again.schedule,group.schedule)&&
                         same(reapplied.sessions[0].exercises,week.sessions[0].exercises)&&same(reapplied.audit,week.audit),'pair reapply exact intent');pairReapply=true;
                 };
                 if(sequential==='pair-first'){await editPair();before=await store.read();}
@@ -230,6 +240,10 @@ export async function runBrowserPersonalPrescriptionPilot({composition=null,meth
                         proposal.textContent.includes('Verified-history load progression stays engine-managed.'),'exact visible prescription proposal '+proposal.textContent);
                     if(methodSwitch){const methodReview=proposal.querySelector('[data-reviewed-progression-method]');
                         check(methodReview?.textContent.includes('Double')&&methodReview.textContent.includes('Dynamic'),'explicit method boundary disclosure');}
+                    if(alternating&&sequential==='pair-first'){
+                        const detail=proposal.querySelector('[data-retained-alternating-method]');
+                        check(detail?.textContent.includes('3 alternating rounds')&&detail.textContent.includes('10-second transition')&&detail.textContent.includes('240 seconds'),'exact retained alternating disclosure');
+                    }
                     if(continuousMethod)check(proposal.querySelector('[data-continuous-week-method-review]')?.textContent.includes('Coach renewal keep their original progression method'),'explicit continuous renewal disclosure');
                     if(composition==='rest-then-prescription')
                         check(proposal.querySelector('[data-retained-personal-rest]')?.textContent==='Your reviewed rest stays at 120 seconds.','exact retained rest disclosure');
@@ -396,12 +410,15 @@ export async function runBrowserPersonalPrescriptionPilot({composition=null,meth
             await click('Start reviewed workout');await wait(()=>host.querySelector('[data-row-id]'),'actual rest logger');await idle();
             const issued=await store.read(),active=issued.activeWorkout,restSeconds=index===1&&composition?120:90;
             check(active.rows.length===expectedSets&&active.rows.every(row=>row.kind==='working'&&row.status==='pending'&&row.issuedTarget.restSeconds===restSeconds&&(row.identity.exerciseId===id||sequential&&row.identity.exerciseId==='cable_triceps')),'exact issued rest and working sets');
-            if(sequential&&index===1)check(same(active.executionGroups[0].rowIds.map(id=>active.rows.find(r=>r.id===id).identity.slotId),[slot,slot,slot,otherSlot,otherSlot]),'exact actual sequential order');
+            if(sequential&&index===1)check(same(active.executionGroups[0].rowIds.map(id=>active.rows.find(r=>r.id===id).identity.slotId),alternating?[slot,otherSlot,slot,otherSlot,slot,otherSlot]:[slot,slot,slot,otherSlot,otherSlot]),'exact actual pair order');
             check(same(active.issuance.exercises.find(e=>e.identity.slotId===slot).customCatalog,snapshot),'exact issued personal definition');
             if(index===1){const context=active.issuance.exercises.find(e=>e.identity.slotId===slot).progressionContext;check(same(context.reps,editedTargets.reps)&&context.rir===editedTargets.rir&&context.method===editedTargets.method,'exact durable new progression context');}
             if(continuousMethod&&index>=2){const context=active.issuance.exercises[0].progressionContext,canonical=(renewedSessions??editedSessions)[index][0].exercises[0].prescription;
                 check(context.method==='double'&&same(context.reps,canonical.reps)&&context.rir===canonical.rir,'exact durable canonical return context');}
-            for(const [position,row] of active.rows.entries()){
+            const executionRows=alternating&&index===1?active.executionGroups[0].rowIds.map(id=>active.rows.find(r=>r.id===id)):active.rows;
+            for(const [position,row] of executionRows.entries()){
+                if(alternating){const selected=host.querySelector('[data-selected-workout-slot]')?.dataset.selectedWorkoutSlot;
+                    if(selected!==row.identity.slotId){const rail=await wait(()=>host.querySelectorAll('[aria-label="Workout exercises"] button')[[slot,otherSlot].indexOf(row.identity.slotId)],'pair exercise rail');rail.click();}}
                 const rowEl=()=>[...host.querySelectorAll('[data-row-id]')].find(e=>e.dataset.rowId===row.id);
                 const form=await wait(()=>rowEl()?.querySelector('form button[type=submit]:not(:disabled)')?.form,'actual rest row form');
                 if(index===0&&methodSwitch==='reverse')form.elements.load.value=String([25,20,25][position]);
@@ -409,7 +426,12 @@ export async function runBrowserPersonalPrescriptionPilot({composition=null,meth
                 sample={...sample,wallMs:sample.wallMs+180000,elapsedMs:sample.elapsedMs+180000};
                 form.requestSubmit();await wait(()=>rowEl()?.dataset.rowStatus==='performed','performed rest row');await idle();
                 const saved=await store.read();
-                if(sequential?active.rows.slice(position+1).some(r=>r.identity.slotId===row.identity.slotId):position<2){
+                if(alternating&&index===1&&position<executionRows.length-1){
+                    const timer=saved.activeWorkout.timer,group=active.executionGroups[0];
+                    check(timer?.executionGroupId===group.id&&timer.nextRowId===executionRows[position+1].id,'exact alternating timer target');
+                    check(timer.deadline-timer.startedAt===(position%2===0?group.schedule.transitionSeconds:group.schedule.waitSeconds+group.schedule.transitionSeconds)*1000,'exact alternating timer interval');
+                    timerChecks++;
+                }else if(!(alternating&&index===1)&&(sequential?active.rows.slice(position+1).some(r=>r.identity.slotId===row.identity.slotId):position<2)){
                     check(saved.activeWorkout.timer.deadline-saved.activeWorkout.timer.startedAt===restSeconds*1000,'exact actual timer');
                     if(index===1)timerChecks++;
                     if(continuousMethod&&index===2)returnTimers++;
@@ -442,7 +464,7 @@ export async function runBrowserPersonalPrescriptionPilot({composition=null,meth
             unmount();store.close();store=await open();controller=createBrowserTrainingController(store);
             check(same(done,await store.read()),'cold completed rest workspace');
         }
-        check(timerChecks===(sequential?3:2)&&legacy===localStorage.getItem('wpb:v1')&&live===localStorage.getItem('wpb:live'),'exact timer and original storage untouched');
+        check(timerChecks===(sequential?(alternating?5:3):2)&&legacy===localStorage.getItem('wpb:v1')&&live===localStorage.getItem('wpb:live'),'exact timer and original storage untouched');
         if(continuousMethod){
             if(exerciseRenewal){
                 const final=await store.read(),working=final.finishedWorkouts.flatMap(w=>w.rows.filter(r=>r.kind==='working'));
@@ -471,6 +493,9 @@ export async function runBrowserPersonalPrescriptionPilot({composition=null,meth
         }
         if(sequential){
             check(pairRevoked&&pairUndo&&pairReapply,'actual pair cancellation, undo and reapply');
+            if(alternating)return {direction:sequential,actual:true,workouts:2,sets:12,receipts:4,publicPair:true,publicMethod:true,retainedDisclosure:sequential==='pair-first',staleRefused:true,
+                undo:true,reapply:true,exactEqualSets:true,exactOrder:true,exactDose:true,exactCatalog:true,heldLoad:25,
+                priorReferences:2,optimize:true,refresh:true,exactTimers:5,history:true,coldReplay:true,immutable:true};
             return {direction:sequential,actual:true,workouts:2,sets:10,receipts:4,publicPair:true,publicMethod:true,staleRefused:true,
                 undo:true,reapply:true,exactUnequalSets:true,exactOrder:true,exactDose:true,exactCatalog:true,heldLoad:25,
                 priorReferences:2,optimize:true,refresh:true,exactTimers:3,history:true,coldReplay:true,immutable:true};

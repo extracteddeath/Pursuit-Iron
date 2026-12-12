@@ -31,6 +31,7 @@ import {validExerciseSetupFields} from './training-profile.mjs';
 import {validBenchAngle,benchAngleLabel,attachmentDisplayLabel,equipmentSetupLabel,PULLEY_POSITIONS,validPulleyPosition,pulleyPositionLabel,setupScopeDisplayLabel,indexSetupScopeLabels} from './gym-registry.mjs';
 import {reviewPlateLoading,loadHundredths,loadAtOrBelow,nextLoadAbove,resolveLoadInventory} from './load-inventory.mjs';
 import {reviewProgression} from './double-progression.mjs';
+import {supportsLengthenedPartials} from './technique-policy.mjs';
 import {readLoadingNumber} from '../modules/calculator-estimates.js';
 import {holdWorkoutScreenAwake,readKeepAwakePreference,writeKeepAwakePreference,screenWakeLockSupported,readRestVibrationPreference,writeRestVibrationPreference} from '../modules/mobile-lifecycle.js';
 import {OriginalAppFrame} from '../modules/original-app-frame.js';
@@ -1816,20 +1817,21 @@ export function InlineWorkoutPlateStrip({inventory,unit,draftLoad,busy,onOpen,ro
 }
 function AmplifierReviewDialog({review,exercise,remaining,busy,retry,onAccept,onClose}){
     const hold=review.status==='manual_amplifier_hold_review',expired=!hold&&remaining!==null&&remaining<0;
-    const title=hold?'Keep straight sets for recovery?':review.protocol.type==='drop_set'?'Start drop set?':'Start myo reps?';
+    const title=hold?'Keep straight sets for recovery?':review.protocol.type==='drop_set'?'Start drop set?':review.protocol.type==='lengthened_partials'?'Start lengthened partials?':'Start myo reps?';
     const expiredMessage='The 30-second window has closed. Your working sets are saved.';
     return h(SessionChoiceDialog,{title,onClose,className:'wpb-amplifier-review'},
         h('div',hold?{'data-manual-amplifier-hold-review':true}:{'data-manual-amplifier-review':review.protocol.type},
             h('strong',null,exercise),
             hold?h('div',null,
                 h('p',null,'Extra work is paused after an earlier adverse response on this equipment. Recording today’s straight sets adds no extra work and locks these sets against edits.'),
-                h('p',null,'After finishing, report fatigue and discomfort. Returning to drop sets or myo reps requires two consecutive comparable workouts with feedback showing you tolerated the sets.')):
+                h('p',null,'After finishing, report fatigue and discomfort. Returning to extra work requires two consecutive comparable workouts with feedback showing you tolerated the sets.')):
             h('div',null,
                 review.reentry&&h('p',{'data-manual-amplifier-reentry':true},'You reported tolerating straight sets in two consecutive comparable workouts. You can keep straight sets or choose to add the stages below.'),
                 h('p',null,'Based on your final working set. Your saved program stays unchanged.'),
+                review.protocol.type==='lengthened_partials'&&h('p',null,'Use only the controlled lengthened portion of the movement. Do not force a deeper stretch. Stop if pain or technique breakdown occurs.'),
                 h('ol',null,review.stages.map(stage=>h('li',{key:stage.stage},
                     h('strong',null,stage.load+' '+stage.unit+' × '+stage.reps.join('–')+' reps'),
-                    h('span',null,stage.restBeforeSeconds+'s rest before')))),
+                    h('span',null,stage.restBeforeSeconds===0?'No prescribed rest before this stage':stage.restBeforeSeconds+'s rest before')))),
                 h('p',null,review.protocol.extraSeconds+' seconds added · '+review.audit.extraFatigueSetUnits+' extra fatigue units'),
                 !retry&&(expired?h('p',{role:'status','data-amplifier-expired':true},expiredMessage):
                     h('p',{role:'timer','data-amplifier-seconds':remaining},remaining===null?'Confirm within 30 seconds of your final set.':
@@ -3840,7 +3842,7 @@ function HistoryPanel({history,busy,onPage,onReview,review,onAccept,onCancel,onN
             h('details',{'data-history-equipment-identifiers':true},h('summary',null,'Recorded equipment IDs'),h('p',{className:'wpb-rewrite-support','data-history-equipment-ids':true},raw)));
     };
     const historyTarget=(row,t)=>physicalTarget(row.identity.exerciseId,t);
-    const historyPosition=row=>row.manualSupplementalSet?'Added set '+row.position:row.manualAmplifier?(row.techniqueType==='drop_set'?'Drop':'Myo')+' stage '+row.stage:(row.position??row.kind);
+    const historyPosition=row=>row.manualSupplementalSet?'Added set '+row.position:row.manualAmplifier?(row.techniqueType==='drop_set'?'Drop':row.techniqueType==='lengthened_partials'?'Lengthened partials':'Myo')+' stage '+row.stage:(row.position??row.kind);
     const showMatchingRows=event=>{
         const control=event.currentTarget,card=control.closest('[data-history-workout]'),details=card?.querySelector('[data-history-recorded-rows]');
         const requested=control.dataset.historyInspectRow;
@@ -5697,7 +5699,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             if(straightOnly&&result.status!=='manual_amplifier_hold_review')setMessage('Straight-set review is unavailable. Your logged sets are unchanged.');
             else if(['manual_amplifier_review','manual_amplifier_hold_review'].includes(result.status))setManualAmplifierReview(result);
             else if(result.reason==='MANUAL_AMPLIFIER_SUSPENDED_PENDING_REENTRY')
-                setMessage('Keep straight sets for now. Drop sets and myo reps are paused after an adverse response on this equipment.');
+                setMessage('Keep straight sets for now. Extra work is paused after an adverse response on this equipment.');
             else if(result.reason==='MANUAL_AMPLIFIER_HISTORY_REVIEW_REQUIRED')
                 setMessage('The previous amplifier history needs review before another extension. Your completed sets are unchanged.');
         });
@@ -7224,9 +7226,10 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                             !supplemental&&action('+ Add set',()=>openSupplementalSet(row.identity.slotId),busy||!canReviewSupplemental,'text',{'data-add-live-set':row.identity.slotId,title:canReviewSupplemental?'Review one additional working set':'Available after eligible ordinary working sets are logged and stock is verified'}),
                         !freestyleActive&&!supplemental&&action('+ Drop',()=>openManualAmplifier(row.identity.slotId,'drop_set'),busy||!canReviewAmplifier,'text',{'data-manual-amplifier':'drop_set',title:'Review drop set after the final eligible working set'}),
                         !freestyleActive&&!supplemental&&action('+ Myo',()=>openManualAmplifier(row.identity.slotId,'myo_reps'),busy||!canReviewAmplifier||issued?.role!=='hypertrophy_isolation','text',{'data-manual-amplifier':'myo_reps',title:'Review myo reps after the final eligible isolation set'}),
+                        !freestyleActive&&!supplemental&&supportsLengthenedPartials(EXERCISES.find(e=>e.id===id))&&action('+ Partials',()=>openManualAmplifier(row.identity.slotId,'lengthened_partials'),busy||!canReviewAmplifier,'text',{'data-manual-amplifier':'lengthened_partials',title:'Review lengthened partials after the final eligible working set'}),
                         supplemental&&h('small',null,'Additional work · original progression sets unchanged')),
                     !focusMode&&finalSlotRow&&!freestyleActive&&remaining!==null&&remaining<0&&h('p',{className:'wpb-rewrite-support','data-amplifier-window-closed':true},
-                        straightOnly?'The 30-second straight-set review window has closed.':'The 30-second window for Drop and Myo has closed.'),
+                        straightOnly?'The 30-second straight-set review window has closed.':'The 30-second window for extra work has closed.'),
                     finalSlotRow&&manualAmplifierReview?.slotId===row.identity.slotId&&manualAmplifierReview.workspaceRevision===screen.workspaceRevision&&
                         manualAmplifierReview.workoutRevision===active.revision&&h(AmplifierReviewDialog,{
                             review:manualAmplifierReview,exercise:exerciseName(id),remaining,busy,retry:amplifierRetry,

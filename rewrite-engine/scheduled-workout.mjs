@@ -1592,6 +1592,9 @@ export function reviewScheduledManualAmplifier(workspace,request){
         }
         return fail('MANUAL_AMPLIFIER_SUSPENDED_PENDING_REENTRY',lineage);
     }
+    // A straight-only request cannot be converted into permission to add
+    // extension stages, including when a manual reentry is now available.
+    if(q.recordHold===true)return fail('MANUAL_AMPLIFIER_HOLD_NOT_PENDING');
     const shape=a=>a&&JSON.stringify([a.status,a.workingSets,a.days.map(d=>[d.dayId,d.seconds]),
         [...a.ledgers].sort((a,b)=>a.id.localeCompare(b.id)).map(t=>[t.id,t.actual,t.min,t.preferred,t.max])]);
     const before=auditFixedSwapWeek(c.week,planCustomCatalog(c.plan));

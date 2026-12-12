@@ -29,7 +29,7 @@ export async function runSavedWeekTextPilot(){
             prescription:{role:'hypertrophy_isolation',reps:[8,12],rir:2,restSeconds:90,progressionMethod:'double'}};
         const source={id:'local-plan',revision:1,kind:'program',policyVersion:'rewrite-v1',preferences:{},weeks:[{
             id:'local-week',absoluteWeek:1,weekInBlock:1,blockId:'local-block',phase:'hypertrophy_accumulation',
-            status:'planned',sessions:[{dayId:'local-day',exercises:[row]}]}]};
+            status:'planned',protectedSlotIds:[],sessions:[{dayId:'local-day',exercises:[row]}]}]};
         const portable=await exportSharedWeek(source,'local-week','Arm training');
         check(portable.status==='program_share_ready',JSON.stringify(portable));
         const empty=await store.read(),review=await controller.reviewPlan({operation:'import_shared_week',
@@ -49,7 +49,7 @@ export async function runSavedWeekTextPilot(){
         await click('Prepare program share');
         const textPanel=await wait(()=>panel.querySelector('[data-saved-week-text]'),'prepared plain text');
         const expected=await exportSharedWeek(plan,week.id,panel.querySelector('[data-share-title]').value);
-        check(textPanel.querySelector('textarea').value===expected.text&&expected.text.includes('3 × 8–12 @ 2 RIR · 90s rest'),'exact selected prescription');
+        check(textPanel.querySelector('textarea').value===expected.text&&expected.text.includes('Week 2 · ')&&expected.text.includes('3 × 8–12 @ 2 RIR · 90s rest'),'exact selected prescription');
         await click('Copy plain text');
         await wait(()=>textPanel.querySelector('[role="status"]')?.textContent==='Week copied.','successful clipboard feedback');
         check(await navigator.clipboard.readText()===expected.text,'system clipboard equals the prepared text');

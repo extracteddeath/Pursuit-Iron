@@ -201,7 +201,7 @@ async function projectSharedWeek(plan,weekId,title,context){
         if(context)return {status:'program_share_ready',payload};
         const bytes=encoder.encode(JSON.stringify(payload));if(bytes.length>maxBytes)return fail('SHARED_WEEK_TOO_LARGE');
         const hash=await digest(bytes),code=prefix+bytesToBase64(bytes)+'.'+hash;
-        const text=[title,week.phase.replaceAll('_',' ')+' — saved week snapshot',
+        const text=[title,'Week '+week.absoluteWeek+' · '+week.phase.replaceAll('_',' ')+' — saved week snapshot',
             ...sessions.flatMap((d,i)=>['',d.label||'Day '+(i+1),...d.exercises.map(e=>
                 EXERCISES.find(x=>x.id===e.exerciseId).name+' — '+e.sets+' × '+e.reps.join('–')+' @ '+e.rir+' RIR · '+e.restSeconds+'s rest'),
                 ...d.groups.map(g=>(g.kind==='superset'?'Superset':'Ordered sequence')+' · exercises '+g.indices.map(i=>i+1).join(' → '))])].join('\n');

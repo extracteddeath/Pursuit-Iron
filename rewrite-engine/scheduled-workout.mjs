@@ -1574,6 +1574,12 @@ export function reviewScheduledManualAmplifier(workspace,request){
     if(compiled.status!=='technique_compiled')return fail(compiled.reason);
     const base=c.state.rows.filter(r=>r.identity.slotId===q.slotId&&r.kind==='working').at(-1),b=base&&reviewGymBinding(workspace,base.identity);
     if(b?.status!=='gym_binding_ready')return fail('MANUAL_AMPLIFIER_EXACT_STOCK_REQUIRED');
+    // An ordinary workout can have no automatic technique/hold marker.
+    // Manual extension must not bypass an adverse exact-scope exposure.
+    const lineage=reviewAutomaticAmplifierHold({workspace,identity:base.identity,unit:base.actual?.unit??ex.unit,
+        context:ex.progressionContext,asOf:c.state.lastEventAt,type:q.type});
+    if(lineage.status!=='hold_review')return fail('MANUAL_AMPLIFIER_HISTORY_REVIEW_REQUIRED',lineage);
+    if(lineage.hold||lineage.reentry)return fail('MANUAL_AMPLIFIER_SUSPENDED_PENDING_REENTRY',lineage);
     const shape=a=>a&&JSON.stringify([a.status,a.workingSets,a.days.map(d=>[d.dayId,d.seconds]),
         [...a.ledgers].sort((a,b)=>a.id.localeCompare(b.id)).map(t=>[t.id,t.actual,t.min,t.preferred,t.max])]);
     const before=auditFixedSwapWeek(c.week,planCustomCatalog(c.plan));

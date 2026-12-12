@@ -2843,3 +2843,89 @@ test('scheduled shortened accessory changed dose retains verified capacity witho
     console.log('M3E_SHORT_CHANGED_DOSE_HOLD',JSON.stringify({actual:true,completedWorkouts:5,performedSets:2,omittedSets:2,nextSets:3,load:40,reps:10,
         exactReview:true,noFabricatedActual:true,coldReplay:true,immutable:true}));
 });
+
+test('scheduled manual amplifier cannot bypass adverse exact-scope lineage with an unmarked ordinary visit',async()=>{
+    const prefs={focus:['triceps'],includeWarmups:false,experience:'advanced'};
+    const construction={kind:'explicit',preferences:prefs,input:{
+        policyVersion:'explicit-phase-curves-v1',catalog:EXERCISES,equipment:['cable'],
+        excludedExerciseIds:[],allowBodyweight:false,
+        athleteDoseBounds:[{id:'direct.triceps',min:3000,preferred:3000,max:4000,weight:3}],
+        phases:[{id:'h',phase:'hypertrophy_accumulation',weeks:3,
+            doseCurve:{entryPermille:1000,exitPermille:1000},
+            days:[{id:'upper',maximumSeconds:1200,overheadSeconds:60,maxVisits:4,maxBarbellVisits:0}],
+            visits:[{id:'upper:triceps',exerciseId:'overhead_cable_triceps',dayId:'upper',
+                requiredSets:3,minimumVisitSets:3,maximumSets:3,setupSeconds:45,
+                activeSeconds:35,restSeconds:90,role:'hypertrophy_isolation'}],
+            minimumWorkingSets:3,maximumWorkingSets:3,minimumPreviousSetRatioPermille:1000,
+            maximumPreviousSetRatioPermille:1000}]}};
+    let w={revision:0,plans:[],history:[]};
+    const store={read:async()=>structuredClone(w),compareAndSwap:async(expected,next)=>{
+        if(expected.revision!==w.revision||expected.fingerprint!==await fingerprint(w))return false;
+        w=structuredClone(next);return true;
+    }};
+    const c=createBrowserTrainingController(store);
+    const made=await c.reviewPlan({operation:'create_program',expectedWorkspaceRevision:0,targetPolicyVersion:'rewrite-v1',
+        newPlanId:'manual-lineage',preferences:prefs,construction,calendar:{},recordConstructionRecipe:true});
+    assert.equal(made.status,'operation_review',JSON.stringify(made));
+    assert.equal((await c.acceptPlan(made,{accepted:true,fingerprint:made.approvalFingerprint},'create-manual-lineage')).status,'transaction_committed');
+    const gym={id:'g',label:'Exact cable gym',active:true,equipment:['cable'],
+        stocks:[{id:'stock',label:'Cable',inventory:{kind:'grid',unit:'lb',minimum:20,maximum:100,increment:2.5}}],
+        movements:[{exerciseId:'overhead_cable_triceps',defaultId:'A',variants:['A','B'].map(id=>({id,label:id,active:true,
+            stockId:'stock',attachments:['rope'],defaultAttachmentId:'rope'}))}]};
+    const gr={operationId:'manual-lineage-stock',expectedWorkspaceRevision:w.revision,expectedRegistryRevision:0,defaultGymId:'g',gyms:[gym]};
+    const g=await c.reviewGyms(gr);assert.equal(g.status,'gym_registry_review',JSON.stringify(g));
+    assert.equal((await c.saveGyms({request:gr,review:g,approval:{accepted:true,fingerprint:g.approvalFingerprint}})).status,'gym_registry_update_ready');
+    const slot=w.plans[0].weeks[0].sessions[0].exercises[0].slotId;
+    const act=async(type,extra={})=>{const r=await c.event(event(w,type,extra));assert.equal(r.status,'training_ready',JSON.stringify(r));};
+    const start=async(date,id,equipmentInstanceId,calibrate)=>{
+        const p=w.plans[0],binding=await c.reviewGymBinding({slotId:slot,exerciseId:'overhead_cable_triceps',equipmentInstanceId});
+        assert.equal(binding.status,'gym_binding_ready',JSON.stringify(binding));
+        const req={expectedWorkspaceRevision:w.revision,expectedPlanRevision:p.revision,planId:p.id,
+            sessionId:calendarToday(p,date).next.id,workoutId:id,today:date,issuedAt:Date.parse(date+'T15:00:00Z'),
+            equipment:[{...binding.binding,...(calibrate?{calibrationLoad:40}:{})}]};
+        const r=await c.reviewStart(req);assert.equal(r.status,'workout_start_review',JSON.stringify(r));
+        assert.equal((await c.start(r.request)).status,'training_ready');
+        for(const row of w.activeWorkout.rows)await act('complete',{rowId:row.id,
+            actual:{load:row.target.load,reps:row.target.reps,rir:row.target.rir,unit:'lb'}});
+    };
+    const request=type=>({expectedWorkspaceRevision:w.revision,expectedRevision:w.activeWorkout.revision,choice:{slotId:slot,type}});
+    await start('2026-12-01','manual-adverse','A',true);
+    const initial=await c.reviewManualAmplifier(request('drop_set'));assert.equal(initial.status,'manual_amplifier_review',JSON.stringify(initial));
+    await act('start_manual_amplifier',{review:initial,approved:true});
+    const ext=w.activeWorkout.rows.find(r=>r.kind==='extension');
+    await act('complete',{rowId:ext.id,actual:{load:ext.target.load,reps:2,rir:0,unit:'lb',techniqueBreakdown:true}});
+    await act('finish');
+    const origin=w.coachingReceipts[0],first=structuredClone(w.finishedWorkouts[0]);
+    const {amplifierExposure}=await import('./exercise-effectiveness.mjs');
+    assert.equal(amplifierExposure(restoreWorkout(first).state,origin).adverse,true);
+    await start('2026-12-05','manual-unmarked','A',false);
+    assert.equal(w.activeWorkout.issuance.exercises[0].amplifierHold,undefined);
+    const before=structuredClone(w);
+    for(const type of ['drop_set','myo_reps']){
+        const denied=await c.reviewManualAmplifier(request(type));
+        assert.equal(denied.reason,'MANUAL_AMPLIFIER_SUSPENDED_PENDING_REENTRY',JSON.stringify(denied));
+        assert.equal(denied.detail.hold.receiptId,origin.receiptId);
+    }
+    const {reviewScheduledManualAmplifier}=await import('./scheduled-workout.mjs');
+    const missing=structuredClone(w);missing.coachingReceipts=[];
+    assert.equal(reviewScheduledManualAmplifier(missing,request('myo_reps')).reason,'MANUAL_AMPLIFIER_HISTORY_REVIEW_REQUIRED');
+    const corrupt=structuredClone(w);corrupt.finishedWorkouts[0].rows.find(r=>r.kind==='extension').actual.reps++;
+    assert.equal(reviewScheduledManualAmplifier(corrupt,request('drop_set')).reason,'MANUAL_AMPLIFIER_HISTORY_REVIEW_REQUIRED');
+    assert.deepEqual(w,before);
+    await act('finish');
+    assert.deepEqual(w.finishedWorkouts[0],first);
+    await start('2026-12-09','manual-independent','B',true);
+    const independent=await c.reviewManualAmplifier(request('myo_reps'));
+    assert.equal(independent.status,'manual_amplifier_review',JSON.stringify(independent));
+    await act('start_manual_amplifier',{review:independent,approved:true});
+    for(const row of w.activeWorkout.rows.filter(r=>r.kind==='extension'))
+        await act('complete',{rowId:row.id,actual:{load:row.target.load,reps:row.target.reps,rir:0,unit:'lb'}});
+    await act('finish');
+    assert.equal(w.finishedWorkouts.length,3);
+    assert.deepEqual(w.finishedWorkouts[0],first);
+    assert.deepEqual(w.coachingReceipts[0],origin);
+    for(const snapshot of w.finishedWorkouts)assert.deepEqual(restoreWorkout(JSON.parse(JSON.stringify(snapshot))).state,snapshot);
+    console.log('M3E_MANUAL_AMPLIFIER_LINEAGE_GUARD',JSON.stringify({actual:true,completedWorkouts:3,adverseOrigin:true,
+        unmarkedStraight:true,sameTypeRefused:true,otherTypeRefused:true,missingOriginRefused:true,corruptOriginRefused:true,
+        independentEquipmentAllowed:true,exactReference:true,coldReplay:true,immutable:true}));
+});

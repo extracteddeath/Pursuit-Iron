@@ -5634,6 +5634,10 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         setManualAmplifierReview(null);
         void run(()=>session.reviewManualAmplifier({workspaceRevision:screen.workspaceRevision,workoutRevision:active.revision,slotId,type}),result=>{
             if(result.status==='manual_amplifier_review')setManualAmplifierReview(result);
+            else if(result.reason==='MANUAL_AMPLIFIER_SUSPENDED_PENDING_REENTRY')
+                setMessage('Keep this exercise straight for now. A previous amplifier caused an adverse response on this equipment. Resume amplifiers only after reviewed reentry.');
+            else if(result.reason==='MANUAL_AMPLIFIER_HISTORY_REVIEW_REQUIRED')
+                setMessage('The previous amplifier history needs review before another extension. Your completed sets are unchanged.');
         });
     };
     const acceptManualAmplifier=()=>run(()=>session.acceptManualAmplifier({review:manualAmplifierReview,accepted:true}),result=>{

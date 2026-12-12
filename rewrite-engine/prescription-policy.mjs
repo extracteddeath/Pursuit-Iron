@@ -77,6 +77,17 @@ export function visitPrescription(ex,role,phase,week=1,weeks=1,effortContext){
 
 // A week-local authored prescription owns its dose/effort, not its load
 // progression. The normal progression issuer continues using verified history.
+// Only ordinary personal isolation rows with an exact reviewed rest
+// choice may compose effort/range with rest. No new dose, timing or
+// progression method is authorized by this exception.
+function composablePersonalRest(row){
+    const p=row?.prescription;
+    return !!p&&row.exerciseId.startsWith('custom:')&&p.role==='hypertrophy_isolation'&&
+        ['double','dynamic'].includes(p.progressionMethod)&&p.progressionSelection?.source!=='manual'&&
+        validReviewedRest(p)&&Object.keys(p.restAdjustment).sort().join(',')==='policyVersion,referenceSeconds,source'&&
+        (!row.reviewedPrescription||row.reviewedPrescription.progression==='engine'&&row.reviewedPrescription.method===undefined&&
+            Object.keys(row.reviewedPrescription).sort().join(',')==='policyVersion,progression');
+}
 export function manualProgramPrescriptionBounds(week,session,row,catalog){
     const p=row?.prescription,ex=catalog?.find(e=>e.id===row?.exerciseId);
     const authored=row?.reviewedPrescription?.policyVersion==='reviewed-program-prescription-v1'&&row.userOwned===true;
@@ -87,12 +98,13 @@ export function manualProgramPrescriptionBounds(week,session,row,catalog){
         p.owner==='manual'||Object.values(p.ownership??{}).includes('user')||p.progressionSelection?.source==='manual'&&!authoredMethod||
         !['double','dynamic','linear','ladder'].includes(p.progressionMethod)||p.advancedTechnique||p.strengthScheme||p.straightCurve||
         p.percentageProtocol||p.legacyPercentageReference||p.legacyAdvancedProgression||p.legacyEffortProfile||
-        p.legacyRepRangeException||p.manualRirRange||p.techniqueContext||p.restAdjustment||
+        p.legacyRepRangeException||p.manualRirRange||p.techniqueContext||(p.restAdjustment&&!composablePersonalRest(row))||
         session.executionGroups?.some(g=>g.optionIds.includes(row.slotId)))return null;
     const reps=intersect(phaseRules[week.phase][p.role==='hypertrophy_isolation'?'isolation':'compound'],ex.practicalReps);
     if(!validBand(reps))return null;
     const minimumRir=Math.max(p.role==='hypertrophy_compound'?1:0,p.effortContext?.experience==='novice'?2:0,
         p.effortContext&&p.role==='hypertrophy_isolation'&&['hypertrophy_accumulation','mixed_accumulation'].includes(week.phase)?1:0);
+    if(p.restAdjustment)return {sets:[row.sets,row.sets],reps:[reps[0],Math.min(reps[1],p.reps[1])],rir:[minimumRir,5],methods:[p.progressionMethod]};
     return {sets:[2,20],reps,rir:[minimumRir,5],methods:(p.loadingMode??(ex.flags?.bodyweight?'bodyweight':'external_load'))==='external_load'?['double','dynamic','linear','ladder']:[p.progressionMethod]};
 }
 // A personal prescription owns the row, not the position in an unpaired
@@ -112,6 +124,12 @@ export function personalExerciseOrderEditable(week,session,row,catalog){
     return !!bounds&&validBand(p.reps)&&row.sets>=bounds.sets[0]&&row.sets<=bounds.sets[1]&&
         p.reps[0]>=bounds.reps[0]&&p.reps[1]<=bounds.reps[1]&&Number.isSafeInteger(p.rir)&&
         p.rir>=bounds.rir[0]&&p.rir<=bounds.rir[1]&&bounds.methods.includes(p.progressionMethod);
+}
+// Shared UI/engine eligibility for rest-only changes to an authored
+// personal row. Its existing prescription lock is never removed.
+export function personalAuthoredRestEditable(week,session,row,catalog){
+    return !!row?.reviewedPrescription&&['double','dynamic'].includes(row.prescription?.progressionMethod)&&
+        personalExerciseOrderEditable(week,session,row,catalog);
 }
 export function reviewedProgramPrescription(week,session,row,catalog,choice){
     const bounds=manualProgramPrescriptionBounds(week,session,row,catalog);

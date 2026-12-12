@@ -3315,10 +3315,15 @@ try{
         const context=await browser.createBrowserContext(),page=await context.newPage();
         await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
         await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
+        let coachDesignStylesReady=false;
         await page.exposeFunction('prepareVerifiedOverviewStyles',async()=>{
-            for(const url of ['/app.css','/modules/rewrite-training.css','/modules/workout-machine-switch.css'])await page.addStyleTag({url});
+            if(!coachDesignStylesReady){
+                for(const url of ['/app.css','/modules/rewrite-training.css','/modules/workout-machine-switch.css'])await page.addStyleTag({url});
+                coachDesignStylesReady=true;
+            }
             return true;
         });
+        await page.exposeFunction('setCoachDesignViewport',width=>page.setViewport({width,height:width>=840?900:852,deviceScaleFactor:2,isMobile:true,hasTouch:true}).then(()=>true));
         if(screenshotDir)await page.exposeFunction('captureVerifiedOverview',name=>capture(page,name).then(()=>true));
         // Retain the original PNG bytes from this isolated Auto Coach fixture
         // alongside the screenshots, so both export modes can be inspected.
@@ -3347,6 +3352,11 @@ try{
         console.log('M3E_HISTORY_EXERCISE_FILTER',JSON.stringify(result.M3E_HISTORY_CALENDAR.exerciseFilter));
         assert.equal(result.M3E_FUTURE_EXERCISE_ELIGIBILITY?.sourceUnchanged,true);assert.equal(result.M3E_FUTURE_EXERCISE_ELIGIBILITY?.discard,true);
         console.log('M3E_FUTURE_EXERCISE_ELIGIBILITY',JSON.stringify(result.M3E_FUTURE_EXERCISE_ELIGIBILITY));
+        const coachNavigation=result.M3E_COACH_SECTION_NAVIGATION;
+        for(const field of ['actionFirst','focus','return','editorRetained','draftRetained','immutable'])assert.equal(coachNavigation?.[field],true,'Coach '+field);
+        assert.deepEqual(coachNavigation.geometry.map(g=>g.width),[320,393,840,1280]);
+        assert.ok(coachNavigation.geometry.every(g=>g.contained&&g.touch&&g.textFit&&!g.overflow&&g.heading==='Coach'));
+        console.log('M3E_COACH_SECTION_NAVIGATION',JSON.stringify(coachNavigation));
         assert.equal(result.M3E_LIBRARY_PLANNED_DOSE?.sourceUnchanged,true);assert.equal(result.M3E_LIBRARY_PLANNED_DOSE?.navigation,true);
         assert.equal(result.M3E_LIBRARY_PLANNED_DOSE?.recency?.exactReplay,true);assert.equal(result.M3E_LIBRARY_PLANNED_DOSE?.recency?.retained,true);
         console.log('M3E_LIBRARY_RECENCY_ACCEPTANCE',JSON.stringify(result.M3E_LIBRARY_PLANNED_DOSE.recency));

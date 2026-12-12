@@ -2457,6 +2457,86 @@ test('planned custom exercise scoped catalog supports actual ordinary progressio
     assert.deepEqual(restoreWorkout(restDone.workspace.finishedWorkouts.at(-1)).state,restDone.workspace.finishedWorkouts.at(-1));
     assert.deepEqual(w,restBefore);
     console.log('M3E_PERSONAL_PROGRAM_REST',JSON.stringify({review:true,exactCatalog:true,forgedRefused:true,completedRefused:true,recipe:true,sets:3,previousRest:90,nextRest:120,addedSeconds:60,actual:true,timer:true,progressionUnchanged:true,coldReplay:true,immutable:true}));
+    // Independently compose the two athlete-owned changes in both orders.
+    // Start with the same actual predecessor; no synthetic history or
+    // fallback calibration can stand in for its verified receipt.
+    const composedResults=[];
+    for(const direction of ['rest_then_prescription','prescription_then_rest']){
+        let state=structuredClone(w);
+        const original=structuredClone(state),p=state.plans[0],week=p.weeks[1],row=week.sessions[0].exercises[0],prior=row.prescription;
+        const reps=[Math.min(prior.reps[0]+1,prior.reps[1]),prior.reps[1]],rir=prior.rir<5?prior.rir+1:4;
+        const ctl=createBrowserTrainingController({async read(){return structuredClone(state);},async compareAndSwap(expected,next){
+            if(expected.revision!==state.revision||expected.fingerprint!==await fingerprint(state)||next.revision!==state.revision+1)return false;
+            state=structuredClone(next);return true;
+        }});
+        const request=kind=>({operation:kind,expectedWorkspaceRevision:state.revision,sourcePlanId:p.id,
+            expectedPlanRevision:state.plans[0].revision,targetPolicyVersion:p.policyVersion,catalog:[...EXERCISES,snapshot.entry],
+            ...(kind==='edit_program_rest'?{restEdit:{weekId:week.id,dayId:'upper',slotId:slot,restSeconds:120}}:
+                {prescriptionEdit:{weekId:week.id,dayId:'upper',slotId:slot,sets:row.sets,reps,rir,method:prior.progressionMethod}})});
+        const kinds=direction==='rest_then_prescription'?['edit_program_rest','edit_program_prescription']:['edit_program_prescription','edit_program_rest'];
+        for(const [i,kind] of kinds.entries()){
+            const baseline=structuredClone(state),req=request(kind),review=await ctl.reviewPlan(req);
+            assert.equal(review.status,'operation_review',JSON.stringify({direction,kind,reason:review.reason,detail:review.detail}));
+            assert.deepEqual(state,baseline);
+            const forged=structuredClone(review);forged.proposal.plan.weeks[1].sessions[0].exercises[0].prescription.rir=5;
+            forged.approvalFingerprint=await fingerprint(forged.proposal);
+            assert.equal((await applyPlanOperation(state,forged,{accepted:true,fingerprint:forged.approvalFingerprint})).reason,
+                kind==='edit_program_rest'?'PROGRAM_REST_REVIEW_CHANGED':'PROGRAM_PRESCRIPTION_REVIEW_CHANGED');
+            const operationId=direction+'-'+i;
+            assert.equal((await ctl.acceptPlan(review,{accepted:true,fingerprint:review.approvalFingerprint},operationId)).status,'transaction_committed');
+            const committed=structuredClone(state);
+            assert.equal((await ctl.undoPlan({operationId,undoId:operationId+'-undo',expectedWorkspaceRevision:state.revision,accepted:true})).status,'transaction_undone');
+            assert.deepEqual(state.plans[0].weeks,baseline.plans[0].weeks);
+            const fresh=await ctl.reviewPlan(request(kind));
+            assert.equal(fresh.status,'operation_review',JSON.stringify({direction,kind,reason:fresh.reason,detail:fresh.detail}));
+            assert.equal((await ctl.acceptPlan(fresh,{accepted:true,fingerprint:fresh.approvalFingerprint},operationId+'-reapply')).status,'transaction_committed');
+            assert.deepEqual(state.plans[0].weeks,committed.plans[0].weeks);
+        }
+        const edited=state.plans[0],changed=edited.weeks[1],target=changed.sessions[0].exercises[0];
+        assert.equal(target.sets,3);assert.equal(target.activeSeconds,row.activeSeconds);assert.equal(target.setupSeconds,row.setupSeconds);
+        assert.deepEqual(target.prescription.reps,reps);assert.equal(target.prescription.rir,rir);assert.equal(target.prescription.restSeconds,120);
+        assert.equal(target.prescription.progressionMethod,prior.progressionMethod);
+        assert.equal(target.reviewedPrescription.progression,'engine');assert.equal(target.userOwned,true);
+        assert.ok(changed.protectedSlotIds.includes(slot));
+        assert.equal(changed.audit.days[0].seconds-week.audit.days[0].seconds,60);
+        assert.equal(changed.audit.workingSets,week.audit.workingSets);
+        assert.deepEqual(edited.weeks.filter(x=>x.id!==week.id),p.weeks.filter(x=>x.id!==week.id));
+        assert.deepEqual(edited.customCatalogSnapshots,p.customCatalogSnapshots);
+        assert.deepEqual(state.coachingReceipts,original.coachingReceipts);assert.deepEqual(state.finishedWorkouts,original.finishedWorkouts);
+        const saved=await restoreSavedConstruction(edited,EXERCISES);
+        assert.equal(saved.status,'saved_construction_ready');
+        for(const operation of ['optimize','refresh']){
+            const recon=await reviewPlanOperation(state,{operation,expectedWorkspaceRevision:state.revision,
+                sourcePlanId:p.id,expectedPlanRevision:edited.revision,targetPolicyVersion:p.policyVersion,scopeWeekIds:[week.id],
+                construction:saved.construction,recordConstructionRecipe:true});
+            assert.equal(recon.status,'operation_unchanged',JSON.stringify({direction,operation,reason:recon.reason,detail:recon.detail}));
+        }
+        const beforeIssue=structuredClone(state),q=issue(state,'2026-12-08','personal-'+direction);
+        delete q.equipment[0].calibrationLoad;
+        const started=startScheduledWorkout(state,q);
+        assert.equal(started.status,'training_ready',JSON.stringify({direction,reason:started.reason,detail:started.detail}));
+        assert.equal(started.reviews[0].referenceId,receipt.receiptId);
+        const active=started.workspace.activeWorkout;
+        assert.deepEqual(active.issuance.exercises[0].customCatalog,snapshot);
+        assert.equal(active.issuance.exercises[0].progressionContext.method,prior.progressionMethod);
+        assert.ok(active.rows.every(r=>r.target.restSeconds===120&&r.target.rir===rir&&r.target.reps>=reps[0]&&r.target.reps<=reps[1]&&[20,25,30].includes(r.target.load)));
+        let actual=started.workspace,timers=0;
+        for(const [i,r] of active.rows.entries()){
+            const t=r.target,logged=applyScheduledWorkoutEvent(actual,event(actual,'complete',{rowId:r.id,actual:{load:t.load,reps:t.reps,rir:t.rir,unit:t.unit}}));
+            assert.equal(logged.status,'training_ready');actual=logged.workspace;
+            if(i<2){assert.equal(actual.activeWorkout.timer.deadline-actual.activeWorkout.timer.startedAt,120000);timers++;
+                assert.deepEqual(restoreWorkout(JSON.parse(JSON.stringify(actual.activeWorkout))).state,actual.activeWorkout);}
+        }
+        const finished=applyScheduledWorkoutEvent(actual,event(actual,'finish'));assert.equal(finished.status,'training_ready');
+        assert.equal(finished.workspace.finishedWorkouts.length,2);assert.equal(finished.workspace.coachingReceipts.length,2);
+        assert.deepEqual(finished.workspace.finishedWorkouts.slice(0,-1),original.finishedWorkouts);
+        assert.deepEqual(finished.workspace.coachingReceipts.slice(0,-1),original.coachingReceipts);
+        assert.deepEqual(restoreWorkout(JSON.parse(JSON.stringify(finished.workspace.finishedWorkouts.at(-1)))).state,finished.workspace.finishedWorkouts.at(-1));
+        assert.deepEqual(state,beforeIssue);
+        composedResults.push({direction,sets:3,addedSeconds:60,timers,priorReference:true,exactCatalog:true,methodRetained:true,undo:true,reapply:true,optimize:true,refresh:true,coldReplay:true,immutable:true});
+    }
+    assert.deepEqual(w,restBefore);
+    console.log('M3E_PERSONAL_REST_PRESCRIPTION_COMPOSITION',JSON.stringify(composedResults));
     // A separate exact finite personal prescription review must retain
     // registered stock and history-based progression. The previous rest
     // branch and all original records remain independent.

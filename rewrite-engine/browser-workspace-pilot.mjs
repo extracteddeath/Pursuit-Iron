@@ -7045,6 +7045,21 @@ export async function runBrowserAutoCoachPilot(){
                     'one History tab and one contextual strength destination; no duplicate navigation cards');
                 const overviewActions=[...actualOverview.querySelectorAll('button[data-overview-open-improvement],button[data-overview-open-scope],button[data-overview-open-strength]')];
                 check(overviewActions.every(b=>overviewBounds(b).height>=47.5&&getComputedStyle(b).borderRadius!=='0px'),'installed overview action touch targets');
+                const comparisonRows=[...actualOverview.querySelectorAll('[data-overview-improvement]')];
+                check(comparisonRows.length===overview.recentImprovements.length&&comparisonRows.length>0,'all recent comparisons retained');
+                for(const [i,row] of comparisonRows.entries()){
+                    const source=overview.recentImprovements[i],bounds=overviewBounds(row);
+                    const prior=row.querySelector('[data-overview-previous-value]'),earned=row.querySelector('[data-overview-improved-value]');
+                    const actions=[...row.querySelectorAll('.wpb-overview-improvement-actions button')];
+                    check(row.dataset.overviewImprovement===source.id&&row.querySelector('h3.wpb-ui-section-title')?.textContent&&
+                        Number(prior?.dataset.overviewPreviousValue)===source.previous&&Number(earned?.dataset.overviewImprovedValue)===source.value&&
+                        prior?.previousElementSibling?.textContent==='Previous'&&earned?.previousElementSibling?.textContent==='Improved'&&
+                        actions.length===2&&actions[0].dataset.overviewOpenScope===source.scope&&actions[1].dataset.overviewSourceWorkout===source.workoutId&&
+                        actions.every(b=>{const r=overviewBounds(b);return r.width>=47.5&&r.height>=47.5&&r.left>=bounds.left-1&&r.right<=bounds.right+1;}),
+                        'exact flat recent comparison, scoped actions and responsive touch geometry');
+                }
+                check(same(after,await store.read()),'progress comparison layout immutable');
+                console.log('M3E_PROGRESS_COMPARISON_PRESENTATION',JSON.stringify({rows:comparisonRows.length,exact:true,scoped:true,source:true,touch:true,immutable:true}));
                 const activityGrid=actualOverview.querySelector('.wpb-verified-activity-grid');
                 check(getComputedStyle(activityGrid).display==='grid'&&getComputedStyle(activityGrid).gridTemplateColumns.split(' ').length===7&&
                     [...activityGrid.querySelectorAll('button')].every(b=>b.getBoundingClientRect().height>=47.5)&&

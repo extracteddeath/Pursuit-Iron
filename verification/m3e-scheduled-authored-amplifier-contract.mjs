@@ -18,3 +18,12 @@ const provenanceLines=readFileSync(process.argv[2],'utf8').split(/\r?\n/).filter
 assert.equal(provenanceLines.length,1,provenanceMarker+' must be emitted exactly once');
 assert.deepEqual(JSON.parse(provenanceLines[0].slice(provenancePrefix.length)),provenanceExpected,provenanceMarker+' exact evidence mismatch');
 console.log(provenanceMarker+'_CONTRACT',JSON.stringify({fields:Object.keys(provenanceExpected).length,workouts:provenanceExpected.workouts,exact:true}));
+
+const backupMarker='M3E_ISSUED_AMPLIFIER_BACKUP_PROVENANCE';
+const backupExpected={actual:true,workouts:7,validHistory:true,forgedHistoryRefused:true,forgedBackupRefused:true,
+    encryptedVerified:true,safetyCopy:true,actualRestore:true,exactCollections:true,coldHistory:true,originalAsOf:true,immutable:true};
+const backupPrefix='# '+backupMarker+' ';
+const backupLines=readFileSync(process.argv[2],'utf8').split(/\r?\n/).filter(line=>line.startsWith(backupPrefix));
+assert.equal(backupLines.length,1,backupMarker+' must be emitted exactly once');
+assert.deepEqual(JSON.parse(backupLines[0].slice(backupPrefix.length)),backupExpected,backupMarker+' exact evidence mismatch');
+console.log(backupMarker+'_CONTRACT',JSON.stringify({fields:Object.keys(backupExpected).length,workouts:backupExpected.workouts,exact:true}));

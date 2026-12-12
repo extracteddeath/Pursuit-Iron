@@ -178,6 +178,35 @@ export async function runBrowserPersonalPrescriptionPilot({composition=null}={})
                 if(composition){const week=reapplied.plans[0].weeks[1],row=week.sessions[0].exercises[0];
                     check(restRevoked&&restUndo&&restReapply&&row.prescription.restSeconds===120&&same(row.prescription.reps,reps)&&row.prescription.rir===rir&&row.prescription.progressionMethod===prior.progressionMethod&&week.protectedSlotIds.includes(slot)&&week.audit.days[0].seconds-originalBefore.plans[0].weeks[1].audit.days[0].seconds===60,'exact composed row and audited timing');
                     check(same(reapplied.finishedWorkouts,originalBefore.finishedWorkouts)&&same(reapplied.coachingReceipts,originalBefore.coachingReceipts)&&same(reapplied.plans[0].customCatalogSnapshots,originalBefore.plans[0].customCatalogSnapshots),'composed immutable predecessors and catalog');}
+                if(composition){
+                    // Use the real dedicated reset control; do not synthesize
+                    // a settings call or remove the authored prescription lock.
+                    const baseline=reapplied,week=baseline.plans[0].weeks[1],row=week.sessions[0].exercises[0];
+                    const reviewReset=async()=>{
+                        const picker=await wait(()=>host.querySelector('[data-program-edit-week]:not(:disabled)'),'reset week picker');
+                        picker.value=weekId;picker.dispatchEvent(new Event('change',{bubbles:true}));
+                        const editor=await wait(()=>host.querySelector('[data-program-rest-editor]'),'reset rest editor');editor.open=true;
+                        const form=await wait(()=>editor.querySelector('[data-program-rest-slot="'+slot+'"]'),'reset personal form');
+                        const reset=await wait(()=>form.querySelector('[data-program-rest-reset]:not(:disabled)'),'actual reference-rest reset control');
+                        reset.click();const proposal=await wait(()=>host.querySelector('[data-program-rest-review]'),'reset rest review');await idle();
+                        check(proposal.textContent.includes('120 → 90 seconds rest')&&proposal.querySelector('[data-retained-personal-prescription]')?.textContent.includes('Your reviewed prescription stays at '+row.sets+' × '+row.prescription.reps.join('–')+' · '+row.prescription.rir+' RIR.'),'exact reset review and retained prescription');
+                        return proposal;
+                    };
+                    await reviewReset();check(same(baseline,await store.read()),'reset preview read only');
+                    const fingerprint=mountedSession.lastSettingsReview?.approvalFingerprint;check(typeof fingerprint==='string','actual reset fingerprint');
+                    await click('Cancel review');await idle();
+                    check((await mountedSession.acceptPlanSettings({accepted:true,fingerprint})).reason==='EXACT_PLAN_SETTINGS_APPROVAL_REQUIRED'&&same(baseline,await store.read()),'reset cancelled approval refused');
+                    const review=await reviewReset();await capture('rest-reset-review',review);
+                    await click('Apply reviewed settings');await wait(()=>button('Undo last settings change'),'reset committed');await idle();
+                    const reset=await store.read(),resetWeek=reset.plans[0].weeks[1],expected=structuredClone(row);
+                    expected.prescription.restSeconds=90;delete expected.prescription.restAdjustment;
+                    check(same(resetWeek.sessions[0].exercises[0],expected)&&same(resetWeek.protectedSlotIds,week.protectedSlotIds)&&resetWeek.audit.days[0].seconds===week.audit.days[0].seconds-60,'exact reset row lock and duration');
+                    check(same(reset.finishedWorkouts,baseline.finishedWorkouts)&&same(reset.coachingReceipts,baseline.coachingReceipts),'reset predecessors untouched');
+                    await click('Undo last settings change');await idle();
+                    reapplied=await store.read();
+                    check(same(reapplied.plans[0].weeks,baseline.plans[0].weeks)&&same(reapplied.coachingReceipts,baseline.coachingReceipts),'exact reset undo before actual 120-second session');
+                    console.log('M3E_MOUNTED_PERSONAL_REST_RESET_REVIEW',JSON.stringify({direction:composition,publicControl:true,review:true,staleRefused:true,commit:true,exactRow:true,lockRetained:true,durationRestored:true,undo:true,immutable:true}));
+                }
                 const {restoreSavedConstruction,reviewPlanOperation}=await import('./plan-operations.mjs');
                 const saved=await restoreSavedConstruction(reapplied.plans[0],EXERCISES);check(saved.status==='saved_construction_ready','exact edited recipe');
                 for(const operation of ['optimize','refresh']){

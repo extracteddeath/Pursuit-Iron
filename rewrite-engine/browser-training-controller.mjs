@@ -41,7 +41,7 @@ import {executablePredecessor} from './catalog-contract.mjs';
 import {liveCustomExerciseSnapshots,mergeHistoricalCustomCatalog,freestyleCatalogEntry} from './custom-exercise-catalog.mjs';
 import {projectWorkoutClock,projectWorkoutDuration,reviewRestAlert,reconcileRestAlert} from './workout-clock.mjs';
 import {reviewLiveAdjustment,reviewAdaptiveRest} from './live-adjustment.mjs';
-import {verifyManualAmplifierDecisionProvenance} from './amplifier-progression.mjs';
+import {verifyManualAmplifierDecisionProvenance,verifyIssuedAmplifierDecisionProvenance} from './amplifier-progression.mjs';
 import {reviewFreestyleIssuance,reviewSavedFreestyleIssuance,readFreestyleRoutines,reviewFreestyleRoutineChange,reviewFreestyleRoutine,startScheduledWorkout,applyScheduledWorkoutEvent,applyClockedScheduledTraining,commitScheduledTraining,reviewScheduledPerformance,
     reviewScheduledWorkoutClock,reviewScheduledRestAlert,reviewScheduledClockRecovery,
     reviewFinishedReceiptRepair,verifyFreestyleProgressionProvenance,reviewScheduledEquipmentSwitch,reviewScheduledEquipmentSwitchUndo,readScheduledLiveAdditionOptions,reviewScheduledLiveExerciseAddition,reviewScheduledLiveSetAddition,reviewScheduledManualAmplifier} from './scheduled-workout.mjs';
@@ -966,6 +966,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                 const state=r.state;
                 if(!verifyFreestyleProgressionProvenance(w,state))return refused('FREESTYLE_PROGRESSION_PROVENANCE_REQUIRED');
                 if(!verifyManualAmplifierDecisionProvenance(w,state))return refused('MANUAL_AMPLIFIER_DECISION_PROVENANCE_REQUIRED');
+                if(!verifyIssuedAmplifierDecisionProvenance(w,state))return refused('ISSUED_AMPLIFIER_DECISION_PROVENANCE_REQUIRED');
                 const reports=state.events.some(e=>e.type==='record_manual_amplifier_hold')?
                     straightSetReports(state,reportIndex??=exerciseFeedbackIndex(w.exerciseFeedbackEvents)):[];
                 // Recap-only projection: use the same clock and performance

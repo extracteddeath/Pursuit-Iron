@@ -17,6 +17,8 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
     if(typeof controller?.readTrainingScreen!=='function'||typeof clock!=='function'||
         typeof today!=='function'||typeof newId!=='function')throw Error('TRAINING_SCREEN_CONTRACT_REQUIRED');
     let selected=null,screen=null,pending=false,preview=null,planReview=null,lastCommit=null,legacyReview=null,historyReview=null,receiptRepairReview=null,profileReview=null,gymReview=null,injuryReview=null,injuryAdjustment=null,noteRetry=null,feedbackRetry=null,switchReview=null,additionReview=null,supplementalReview=null,manualAmplifierReview=null,adviceReview=null,adviceRetry=null,restoreReview=null;
+    let startReviewGeneration=0;
+    function invalidateStartReview(){startReviewGeneration++;preview=null;}
     let freestyleReview=null,freestyleRoutineReview=null,restoreGeneration=0,switchGeneration=0,freestyleGeneration=0,manualAmplifierGeneration=0;
     function invalidateFreestyleReviews(){freestyleGeneration++;freestyleReview=null;freestyleRoutineReview=null;}
     function invalidateWorkoutEquipmentReview(){switchGeneration++;switchReview=null;}
@@ -56,6 +58,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
     return Object.freeze({
         read:()=>exclusive(read),
         invalidateFreestyleReviews,
+        invalidateStartReview,
         readFreestyleDashboard:({workspaceRevision}={})=>exclusive(async()=>{
             invalidateFreestyleReviews();
             const current=await read();
@@ -1100,7 +1103,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             return controller.acceptStagedCalibration(request,review,{accepted:true,fingerprint});
         }),
         reviewStart:({workspaceRevision,calibrations,selections=[],equipmentContext,maximumMinutes=null,manualTargets=[]}={})=>exclusive(async()=>{
-            preview=null;legacyReview=null;
+            invalidateStartReview();const generation=startReviewGeneration;legacyReview=null;
             await read();
             if(!startable()||screen.workspaceRevision!==workspaceRevision||
                 (equipmentContext!==undefined&&(equipmentContext.planId!==screen.selectedPlanId||
@@ -1145,6 +1148,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
                 ...(screen.view.plan?.preferences?.readinessMode&&screen.view.plan.preferences.readinessMode!=='off'?{readiness:{catalog:EXERCISES,accepted:false}}:{}),
                 ...(maximumMinutes===null?{}:{shortSession:{maximumMinutes,catalog:EXERCISES,accepted:false}})};
             const result=await controller.reviewStart(request);
+            if(generation!==startReviewGeneration)return refuse('WORKOUT_START_REVIEW_INVALIDATED');
             if(result.status==='workout_start_review')preview=structuredClone(result);
             return result;
         }),

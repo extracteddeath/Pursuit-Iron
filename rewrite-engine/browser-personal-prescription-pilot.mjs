@@ -1,5 +1,7 @@
 // Isolated real Chromium IndexedDB acceptance; no invented actuals.
-export async function runBrowserPersonalPrescriptionPilot({composition=null,methodSwitch=false}={}){
+export async function runBrowserPersonalPrescriptionPilot({composition=null,methodSwitch=false,sequential=null}={}){
+    if(sequential!==null&&(!['pair-first','method-first'].includes(sequential)||composition!==null||methodSwitch!==true))throw Error('Invalid sequential method pilot options');
+    const otherSlot='upper:triceps',expectedSets=sequential?5:3,expectedReceipts=sequential?2:1;
     const {openBrowserWorkspaceStore}=await import('./browser-workspace-store.mjs');
     const {createAppStorageOwnership}=await import('../modules/app-storage-ownership.js');
     const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
@@ -21,7 +23,7 @@ export async function runBrowserPersonalPrescriptionPilot({composition=null,meth
     const capture=async(name,el)=>{
         el?.scrollIntoView({block:'center',behavior:'instant'});
         await new Promise(r=>setTimeout(r,160));
-        if(globalThis.captureCustomShort)await globalThis.captureCustomShort(methodSwitch?(methodSwitch==='reverse'?'method-reverse-':'method-switch-')+name:composition?composition+'-'+name:name);
+        if(globalThis.captureCustomShort)await globalThis.captureCustomShort(sequential?sequential+'-'+name:methodSwitch?(methodSwitch==='reverse'?'method-reverse-':'method-switch-')+name:composition?composition+'-'+name:name);
     };
     const wait=async(fn,msg)=>{const until=performance.now()+15000;
         while(performance.now()<until){const x=fn();if(x)return x;await new Promise(r=>setTimeout(r,25));}
@@ -42,6 +44,7 @@ export async function runBrowserPersonalPrescriptionPilot({composition=null,meth
         const gym={id:'g',label:'Personal cable gym',active:true,equipment:['cable'],
             stocks:[{id:'stock',label:'Stock',inventory:{kind:'exact',unit:'lb',loads:[20,25,30]}}],
             movements:[{exerciseId:id,defaultId:'A',variants:[{id:'A',label:'Personal cable',stockId:'stock',active:true,attachments:['none'],defaultAttachmentId:'none'}]}]};
+        if(sequential)gym.movements.push({exerciseId:'cable_triceps',defaultId:'T',variants:[{id:'T',label:'Triceps station',stockId:'stock',active:true,attachments:['none'],defaultAttachmentId:'none'}]});
         const gq={operationId:'personal-prescription-gym',expectedWorkspaceRevision:(await store.read()).revision,expectedRegistryRevision:0,gyms:[gym],defaultGymId:'g'};
         const gr=await controller.reviewGyms(gq);check(gr.status==='gym_registry_review',JSON.stringify(gr));
         check((await controller.saveGyms({request:gq,review:gr,approval:{accepted:true,fingerprint:gr.approvalFingerprint}})).status==='gym_registry_update_ready','saved stock');
@@ -49,10 +52,16 @@ export async function runBrowserPersonalPrescriptionPilot({composition=null,meth
         const preferences={split:'full_body',focus:['biceps'],allowSupersets:false,includeWarmups:false};
         const construction={kind:'explicit',preferences,input:{policyVersion:'explicit-phase-curves-v1',catalog:[...EXERCISES,snapshot.entry],
             equipment:['cable'],allowBodyweight:false,excludedExerciseIds:[],athleteDoseBounds:[{id:'direct.biceps',min:3000,preferred:3000,max:3000,weight:3}],
-            phases:[{id:'h',phase:'hypertrophy_accumulation',weeks:2,doseCurve:{entryPermille:1000,exitPermille:1000},
+            phases:[{id:'h',phase:'hypertrophy_accumulation',weeks:sequential?3:2,doseCurve:{entryPermille:1000,exitPermille:1000},
                 days:[{id:'upper',maximumSeconds:1800,overheadSeconds:60,maxVisits:4,maxBarbellVisits:0}],
                 visits:[{id:slot,exerciseId:id,dayId:'upper',requiredSets:3,minimumVisitSets:3,maximumSets:3,setupSeconds:45,activeSeconds:35,restSeconds:90,role:'hypertrophy_isolation'}],
                 minimumWorkingSets:3,maximumWorkingSets:3,minimumPreviousSetRatioPermille:0,maximumPreviousSetRatioPermille:null}]}};
+        if(sequential){
+            const phase=construction.input.phases[0];
+            construction.input.athleteDoseBounds.push({id:'direct.triceps',min:2000,preferred:2000,max:2000,weight:3});
+            phase.visits.push({...phase.visits[0],id:otherSlot,exerciseId:'cable_triceps',requiredSets:2,minimumVisitSets:2,maximumSets:2});
+            phase.minimumWorkingSets=phase.maximumWorkingSets=5;
+        }
         if(methodSwitch==='reverse'){
             const visit=construction.input.phases[0].visits[0];
             visit.progressionSelection={status:'method_selected',method:'dynamic',source:'manual',reason:'EXPLICIT_METHOD_RETAINED'};
@@ -64,7 +73,7 @@ export async function runBrowserPersonalPrescriptionPilot({composition=null,meth
         check((await controller.acceptPlan(created,{accepted:true,fingerprint:created.approvalFingerprint},'personal-prescription-plan')).status==='transaction_committed','saved personal program');
         const original=await store.read(),plan=original.plans[0];
 
-        let firstFinished,firstReceipt,editedSessions,baselineTargets,editedTargets,timerChecks=0;
+        let firstFinished,firstReceipt,firstReceipts,editedSessions,baselineTargets,editedTargets,timerChecks=0,pairRevoked=false,pairUndo=false,pairReapply=false;
         for(const [index,day] of [date,'2026-12-08'].entries()){
             let sample={timebaseId:'personal-prescription-'+index,wallMs:Date.parse(day+'T15:00Z'),elapsedMs:0};
             const idle=()=>wait(()=>host.querySelector('[data-rewrite-page][aria-busy="false"]'),'settled screen');
@@ -95,8 +104,10 @@ export async function runBrowserPersonalPrescriptionPilot({composition=null,meth
                 await click('Review workout');
                 await wait(()=>host.querySelector('select[name=sessionDuration]:not(:disabled)'),'full-session equipment');
                 if(index===0){
-                    const load=await wait(()=>[...host.querySelectorAll('input')].find(e=>e.name===slot&&!e.disabled),'calibration');
-                    load.value='25';
+                    for(const slotId of sequential?[slot,otherSlot]:[slot]){
+                        const load=await wait(()=>[...host.querySelectorAll('input')].find(e=>e.name===slotId&&!e.disabled),'calibration '+slotId);
+                        load.value='25';
+                    }
                 }
                 await click('Review prescribed sets');await wait(()=>button('Start reviewed workout'),'reviewed start');await idle();
                 return [...host.querySelectorAll('[data-preview-row]')].map(el=>el.textContent);
@@ -105,8 +116,46 @@ export async function runBrowserPersonalPrescriptionPilot({composition=null,meth
                 const originalBefore=await store.read(),weekId=originalBefore.plans[0].weeks[1].id;let before=originalBefore;
                 check(before.plans[0].weeks[0].status==='completed'&&before.plans[0].weeks[1].status==='planned','completed predecessor and editable next week');
                 baselineTargets=await startReview();
-                check(baselineTargets.length===3&&same(before,await store.read()),'original full-dose preview read only');
+                check(baselineTargets.length===expectedSets&&same(before,await store.read()),'original full-dose preview read only');
                 await click('Cancel workout review');await navigateTrainingPage(document,'Program');
+                const editPair=async()=>{
+                    const baseline=await store.read(),oldWeek=baseline.plans[0].weeks[1];
+                    const reviewPair=async()=>{
+                        const picker=await wait(()=>host.querySelector('[data-program-edit-week]:not(:disabled)'),'sequential week picker');
+                        picker.value=weekId;picker.dispatchEvent(new Event('change',{bubbles:true}));
+                        const editor=await wait(()=>host.querySelector('[data-exercise-pair-editor]'),'public pair editor');editor.open=true;
+                        const select=async(label,value)=>{
+                            const el=await wait(()=>[...editor.querySelectorAll('label')].find(e=>e.firstChild?.textContent===label)?.querySelector('select:not(:disabled)'),'pair '+label);
+                            el.value=value;el.dispatchEvent(new Event('change',{bubbles:true}));
+                            await wait(()=>el.value===value,'pair selected '+label);
+                        };
+                        await select('Scope','week');await select('First exercise',slot);await select('Second exercise',otherSlot);
+                        await click('Review pair change');
+                        const proposal=await wait(()=>host.querySelector('[data-pair-edit-review]'),'public sequential review');await idle();
+                        check(proposal.textContent.includes('5 sets')&&proposal.textContent.includes('Personal cable curl')&&
+                            proposal.textContent.includes('No working sets or exercise prescriptions changed.'),'exact visible unequal sequence');
+                        return proposal;
+                    };
+                    await reviewPair();check(same(baseline,await store.read()),'pair review read only');
+                    const fingerprint=mountedSession.lastSettingsReview?.approvalFingerprint;check(typeof fingerprint==='string','exact pair fingerprint');
+                    await click('Cancel review');await idle();
+                    check((await mountedSession.acceptPlanSettings({accepted:true,fingerprint})).reason==='EXACT_PLAN_SETTINGS_APPROVAL_REQUIRED'&&same(baseline,await store.read()),'cancelled pair approval refused');pairRevoked=true;
+                    const review=await reviewPair();await capture('pair-review',review);
+                    await click('Apply reviewed settings');await wait(()=>button('Undo last settings change'),'pair commit');await idle();
+                    const committed=await store.read(),week=committed.plans[0].weeks[1],group=week.sessions[0].executionGroups[0];
+                    check(group.kind==='ordered_sequence'&&group.schedule===null&&same(group.optionIds,[slot,otherSlot])&&
+                        same(week.sessions[0].exercises.map(e=>[e.slotId,e.sets]),[[slot,3],[otherSlot,2]])&&same(week.audit,oldWeek.audit),'exact unequal sequence and audit');
+                    check(same(committed.coachingReceipts,baseline.coachingReceipts)&&same(committed.finishedWorkouts,baseline.finishedWorkouts)&&
+                        same(committed.plans[0].weeks.filter(w=>w.id!==weekId),baseline.plans[0].weeks.filter(w=>w.id!==weekId)),'pair preserves history and other weeks');
+                    await click('Undo last settings change');await idle();check(same((await store.read()).plans[0].weeks,baseline.plans[0].weeks),'pair undo');pairUndo=true;
+                    await reviewPair();await click('Apply reviewed settings');await wait(()=>button('Undo last settings change'),'pair reapply');await idle();
+                    // A newly reviewed group receives a new ID. Verify the
+                    // identical semantic group and unchanged rows, not ID reuse.
+                    const reapplied=(await store.read()).plans[0].weeks[1],again=reapplied.sessions[0].executionGroups[0];
+                    check(again.kind===group.kind&&same(again.optionIds,group.optionIds)&&again.schedule===null&&
+                        same(reapplied.sessions[0].exercises,week.sessions[0].exercises)&&same(reapplied.audit,week.audit),'pair reapply exact intent');pairReapply=true;
+                };
+                if(sequential==='pair-first'){await editPair();before=await store.read();}
                 let restRevoked=false,restUndo=false,restReapply=false;
                 const editRest=async()=>{
                     const baseline=await store.read(),baseWeek=baseline.plans[0].weeks[1],seconds=baseWeek.audit.days[0].seconds;
@@ -152,7 +201,7 @@ export async function runBrowserPersonalPrescriptionPilot({composition=null,meth
                     const form=await wait(()=>editor.querySelector('[data-program-prescription-slot="'+slot+'"]'),'personal prescription form');
                     check(form.textContent.includes(name)&&!form.elements?.method,'named personal editor retains method');
                     if(methodSwitch){
-                        if(methodSwitch==='reverse')check(!form.querySelector('[name=sets]'),'recipe-owned method exposes no dose editor');
+                        if(methodSwitch==='reverse'||sequential==='pair-first')check(!form.querySelector('[name=sets]'),'protected method exposes no dose editor');
                         const control=await wait(()=>form.querySelector('[data-personal-method-switch]:not(:disabled)'),'public method switch');control.click();
                     }else{
                         form.elements.sets.value='3';form.elements.repMin.value=String(reps[0]);form.elements.repMax.value=String(reps[1]);form.elements.rir.value=String(rir);
@@ -188,6 +237,7 @@ export async function runBrowserPersonalPrescriptionPilot({composition=null,meth
                 await reviewPrescription();await click('Apply reviewed settings');await wait(()=>button('Undo last settings change'),'prescription reapply');await idle();
                 let reapplied=await store.read();check(same(reapplied.plans[0].weeks,committed.plans[0].weeks),'exact prescription reapply');
                 if(composition==='prescription-then-rest'){await editRest();reapplied=await store.read();}
+                if(sequential==='method-first'){await editPair();reapplied=await store.read();}
                 if(composition){const week=reapplied.plans[0].weeks[1],row=week.sessions[0].exercises[0];
                     check(restRevoked&&restUndo&&restReapply&&row.prescription.restSeconds===120&&same(row.prescription.reps,reps)&&row.prescription.rir===rir&&row.prescription.progressionMethod===prior.progressionMethod&&week.protectedSlotIds.includes(slot)&&week.audit.days[0].seconds-originalBefore.plans[0].weeks[1].audit.days[0].seconds===60,'exact composed row and audited timing');
                     check(same(reapplied.finishedWorkouts,originalBefore.finishedWorkouts)&&same(reapplied.coachingReceipts,originalBefore.coachingReceipts)&&same(reapplied.plans[0].customCatalogSnapshots,originalBefore.plans[0].customCatalogSnapshots),'composed immutable predecessors and catalog');}
@@ -232,17 +282,21 @@ export async function runBrowserPersonalPrescriptionPilot({composition=null,meth
                 check(same(reapplied,await store.read()),'cold edited prescription');
                 mountedSession=await mount();await startReview();
                 const next=mountedSession.lastStartReview;
-                check(next?.reviews[0]?.referenceId===firstReceipt.receiptId,'exact first receipt progression reference '+JSON.stringify(next?.reviews));
-                check(next.rows.length===3&&next.rows.every(r=>r.target.rir===rir&&r.target.reps>=reps[0]&&r.target.reps<=reps[1]&&[20,25,30].includes(r.target.load)),'exact new issued targets');
-                if(methodSwitch)check(next.reviews[0].reason==='CHANGED_PRESCRIPTION_CONSERVATIVE_HOLD'&&next.rows.every(r=>r.target.load===(methodSwitch==='reverse'?20:25)&&r.target.reps===reps[0]),'exact method boundary hold');
+                const personalReview=sequential?next?.reviews.find(r=>r.slotId===slot):next?.reviews[0];
+                check(personalReview?.referenceId===firstReceipt.receiptId,'exact first receipt progression reference '+JSON.stringify(next?.reviews));
+                if(sequential)for(const receipt of firstReceipts)check(next.reviews.find(r=>r.slotId===receipt.identity.slotId)?.referenceId===receipt.receiptId,'independent prior reference');
+                const personalRows=sequential?next.rows.filter(r=>r.identity?.slotId===slot||r.slotId===slot):next.rows;
+                check(next.rows.length===expectedSets&&personalRows.length===3&&personalRows.every(r=>r.target.rir===rir&&r.target.reps>=reps[0]&&r.target.reps<=reps[1]&&[20,25,30].includes(r.target.load)),'exact new issued targets');
+                if(methodSwitch)check(personalReview.reason==='CHANGED_PRESCRIPTION_CONSERVATIVE_HOLD'&&personalRows.every(r=>r.target.load===(methodSwitch==='reverse'?20:25)&&r.target.reps===reps[0]),'exact method boundary hold');
                 await capture('personal-prescription-start',host.querySelector('[data-preview-row]'));
             }else await startReview();
             const predecessor=await store.read();
             await click('Start reviewed workout');await wait(()=>host.querySelector('[data-row-id]'),'actual rest logger');await idle();
             const issued=await store.read(),active=issued.activeWorkout,restSeconds=index===1&&composition?120:90;
-            check(active.rows.length===3&&active.rows.every(row=>row.kind==='working'&&row.status==='pending'&&row.issuedTarget.restSeconds===restSeconds&&row.identity.exerciseId===id),'exact issued rest and three working sets');
-            check(same(active.issuance.exercises[0].customCatalog,snapshot),'exact issued personal definition');
-            if(index===1){const context=active.issuance.exercises[0].progressionContext;check(same(context.reps,editedTargets.reps)&&context.rir===editedTargets.rir&&context.method===editedTargets.method,'exact durable new progression context');}
+            check(active.rows.length===expectedSets&&active.rows.every(row=>row.kind==='working'&&row.status==='pending'&&row.issuedTarget.restSeconds===restSeconds&&(row.identity.exerciseId===id||sequential&&row.identity.exerciseId==='cable_triceps')),'exact issued rest and working sets');
+            if(sequential&&index===1)check(same(active.executionGroups[0].rowIds.map(id=>active.rows.find(r=>r.id===id).identity.slotId),[slot,slot,slot,otherSlot,otherSlot]),'exact actual sequential order');
+            check(same(active.issuance.exercises.find(e=>e.identity.slotId===slot).customCatalog,snapshot),'exact issued personal definition');
+            if(index===1){const context=active.issuance.exercises.find(e=>e.identity.slotId===slot).progressionContext;check(same(context.reps,editedTargets.reps)&&context.rir===editedTargets.rir&&context.method===editedTargets.method,'exact durable new progression context');}
             for(const [position,row] of active.rows.entries()){
                 const rowEl=()=>[...host.querySelectorAll('[data-row-id]')].find(e=>e.dataset.rowId===row.id);
                 const form=await wait(()=>rowEl()?.querySelector('form button[type=submit]:not(:disabled)')?.form,'actual rest row form');
@@ -251,7 +305,7 @@ export async function runBrowserPersonalPrescriptionPilot({composition=null,meth
                 sample={...sample,wallMs:sample.wallMs+180000,elapsedMs:sample.elapsedMs+180000};
                 form.requestSubmit();await wait(()=>rowEl()?.dataset.rowStatus==='performed','performed rest row');await idle();
                 const saved=await store.read();
-                if(position<2){
+                if(sequential?active.rows.slice(position+1).some(r=>r.identity.slotId===row.identity.slotId):position<2){
                     check(saved.activeWorkout.timer.deadline-saved.activeWorkout.timer.startedAt===restSeconds*1000,'exact actual timer');
                     if(index===1)timerChecks++;
                 }
@@ -263,24 +317,30 @@ export async function runBrowserPersonalPrescriptionPilot({composition=null,meth
                 }
             }
             await click('Finish workout');await wait(()=>host.querySelector('[data-workout-completion]'),'actual rest completion');await idle();
-            const done=await store.read(),finished=done.finishedWorkouts.at(-1),receipt=done.coachingReceipts.at(-1);
-            check(same(workoutReceipts(finished).receipts,[receipt])&&same(restoreWorkout(finished).state,finished),'exact completed rest receipts');
-            check(same(done.finishedWorkouts.slice(0,-1),predecessor.finishedWorkouts??[])&&same(done.coachingReceipts.slice(0,-1),predecessor.coachingReceipts??[]),'immutable rest predecessors');
+            const done=await store.read(),finished=done.finishedWorkouts.at(-1),receipts=done.coachingReceipts.slice(-expectedReceipts),receipt=receipts.find(r=>r.identity.slotId===slot);
+            check(same(workoutReceipts(finished).receipts,receipts)&&same(restoreWorkout(finished).state,finished),'exact completed rest receipts');
+            check(same(done.finishedWorkouts.slice(0,-1),predecessor.finishedWorkouts??[])&&same(done.coachingReceipts.slice(0,-expectedReceipts),predecessor.coachingReceipts??[]),'immutable rest predecessors');
             check(same(done.plans[0].weeks.map(w=>w.sessions),index===0?plan.weeks.map(w=>w.sessions):editedSessions),'exact reviewed prescriptions retained');
-            if(index===0){firstFinished=finished;firstReceipt=receipt;if(methodSwitch==='reverse')check(same(receipt.sets.map(s=>s.load),[25,20,25]),'actual unequal positional source');}
+            if(index===0){firstFinished=finished;firstReceipt=receipt;firstReceipts=receipts;if(methodSwitch==='reverse')check(same(receipt.sets.map(s=>s.load),[25,20,25]),'actual unequal positional source');}
             else{
-                check(same(done.finishedWorkouts[0],firstFinished)&&same(done.coachingReceipts[0],firstReceipt),'first workout immutable');
+                check(same(done.finishedWorkouts[0],firstFinished)&&same(done.coachingReceipts.slice(0,expectedReceipts),firstReceipts),'first workout immutable');
                 (await wait(()=>host.querySelector('[data-workout-completion-history]:not(:disabled)'),'completion History')).click();
                 const card=await wait(()=>host.querySelector('[data-history-workout="'+finished.workoutId+'"]'),'actual edited History');
                 const details=card.querySelector('[data-history-recorded-rows]');details.open=true;
-                check(details.querySelectorAll('[data-history-row]').length===3,'actual three History rows');
+                check(details.querySelectorAll('[data-history-row]').length===expectedSets,'actual three History rows');
                 await capture('personal-prescription-history',details);
                 check(same(done,await store.read()),'History read only');
             }
             unmount();store.close();store=await open();controller=createBrowserTrainingController(store);
             check(same(done,await store.read()),'cold completed rest workspace');
         }
-        check(timerChecks===2&&legacy===localStorage.getItem('wpb:v1')&&live===localStorage.getItem('wpb:live'),'exact timer and original storage untouched');
+        check(timerChecks===(sequential?3:2)&&legacy===localStorage.getItem('wpb:v1')&&live===localStorage.getItem('wpb:live'),'exact timer and original storage untouched');
+        if(sequential){
+            check(pairRevoked&&pairUndo&&pairReapply,'actual pair cancellation, undo and reapply');
+            return {direction:sequential,actual:true,workouts:2,sets:10,receipts:4,publicPair:true,publicMethod:true,staleRefused:true,
+                undo:true,reapply:true,exactUnequalSets:true,exactOrder:true,exactDose:true,exactCatalog:true,heldLoad:25,
+                priorReferences:2,optimize:true,refresh:true,exactTimers:3,history:true,coldReplay:true,immutable:true};
+        }
         if(methodSwitch)return {actual:true,workouts:2,sets:6,receipts:2,publicReview:true,staleRefused:true,undo:true,reapply:true,exactDose:true,exactCatalog:true,conservativeHold:true,priorReference:true,optimize:true,refresh:true,exactTimers:2,history:true,coldReplay:true,immutable:true};
         if(composition)return {direction:composition,actual:true,workouts:2,sets:6,receipts:2,priorReference:true,exactCatalog:true,methodRetained:true,exactTargets:true,restSeconds:120,addedSeconds:60,exactTimers:2,publicReviews:true,staleRefused:true,undo:true,reapply:true,optimize:true,refresh:true,history:true,coldReplay:true,immutable:true};
         return {actual:true,publicReview:true,cancel:true,staleRefused:true,commit:true,undo:true,reapply:true,recipe:true,sets:3,unchangedAudit:true,optimize:true,refresh:true,progressionReference:true,exactTargets:true,exactReceipts:true,coldReplay:true,immutable:true};

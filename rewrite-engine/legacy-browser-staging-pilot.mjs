@@ -94,6 +94,29 @@ try{
             }
             console.log('M3E_MOUNTED_CONTINUOUS_PERSONAL_INTERIOR_REST',JSON.stringify(result));
         }finally{await context.close();}
+    }else if(process.env.PURSUIT_PERSONAL_SEQUENTIAL_METHOD_ONLY==='1'){
+        for(const direction of ['pair-first','method-first']){
+            const context=await browser.createBrowserContext(),page=await context.newPage();
+            try{
+                page.on('pageerror',e=>console.error('PERSONAL_SEQUENTIAL_METHOD_PAGE_ERROR',e.stack??String(e)));
+                await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+                await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
+                for(const url of ['/app.css','/modules/rewrite-training.css','/modules/workout-machine-switch.css'])await page.addStyleTag({url});
+                if(screenshotDir)await page.exposeFunction('captureCustomShort',name=>capture(page,name).then(()=>true));
+                const result=await page.evaluate(async direction=>{
+                    const {runBrowserPersonalPrescriptionPilot}=await import('/rewrite-engine/browser-personal-prescription-pilot.mjs');
+                    return runBrowserPersonalPrescriptionPilot({methodSwitch:true,sequential:direction});
+                },direction);
+                assert.deepEqual(result,{direction,actual:true,workouts:2,sets:10,receipts:4,publicPair:true,publicMethod:true,staleRefused:true,
+                    undo:true,reapply:true,exactUnequalSets:true,exactOrder:true,exactDose:true,exactCatalog:true,heldLoad:25,
+                    priorReferences:2,optimize:true,refresh:true,exactTimers:3,history:true,coldReplay:true,immutable:true});
+                if(screenshotDir)for(const pose of ['pair-review','personal-prescription-review','personal-prescription-start','personal-prescription-logger','personal-prescription-history']){
+                    const png=await readFile(resolve(screenshotDir,direction+'-'+pose+'.png'));
+                    assert.equal(png.subarray(0,8).toString('hex'),'89504e470d0a1a0a',pose);
+                }
+                console.log('M3E_MOUNTED_PERSONAL_SEQUENTIAL_METHOD_COMPOSITION',JSON.stringify(result));
+            }finally{await context.close();}
+        }
     }else if(process.env.PURSUIT_PERSONAL_METHOD_ONLY==='1'){
         for(const methodSwitch of [true,'reverse']){
         const context=await browser.createBrowserContext(),page=await context.newPage();

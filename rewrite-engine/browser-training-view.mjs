@@ -6949,6 +6949,10 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 h('p',null,'Weekly working sets '+d.previousSets+' → '+d.proposedSets+'; audited session '+d.beforeSeconds+' → '+d.afterSeconds+' seconds.'),
                 d.from.method!==d.to.method&&h('p',{'data-reviewed-progression-method':true},'Progression: '+label(d.from.method)+' → '+label(d.to.method)+'. A changed method may require reviewed starting-load calibration.'),
                 h('p',null,'Verified-history load progression stays engine-managed. Exact saved-recipe reconstruction passed.'),
+                (()=>{const day=visibleSettings.proposal.plan.weeks.find(w=>w.id===d.weekId)?.sessions.find(s=>s.dayId===d.dayId);
+                    const group=day?.executionGroups?.find(g=>g.kind==='ordered_sequence'&&g.optionIds.includes(d.slotId));
+                    return group&&d.from.method!==d.to.method?h('p',{'data-retained-sequential-method':true},
+                        'Your sequential pair keeps its original exercise order, working sets and rest. Each exercise progresses independently.'):null;})(),
                 h(RetainedPersonalReviewDetails,{plan:visibleSettings.proposal.plan,d,kind:'prescription'}),
                 d.ledgerChanges.length>0&&h('ul',null,d.ledgerChanges.map(t=>h('li',{key:t.id},label(t.id.replaceAll('.',' '))+': '+t.from/1000+' → '+t.to/1000)))))):
             restEditReview?h('div',{'data-program-rest-review':true},visibleSettings.proposal.diff.map(d=>h('div',{key:d.weekId},

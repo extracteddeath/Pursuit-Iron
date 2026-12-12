@@ -1873,8 +1873,9 @@
   padding:8px 16px;text-decoration:none;overflow-wrap:anywhere;
 }
 #root .wpb.wpb-rewrite-shell .wpb-rewrite-recap-actions>a[data-recap-download]{
-  background:var(--pi-m3-primary,var(--pi-color-active));
-  color:var(--pi-m3-on-primary,var(--pi-color-on-active));
+  background:var(--pi-m3-primary,var(--pi-color-active))!important;
+  color:var(--pi-m3-on-primary,var(--pi-color-on-active))!important;
+  opacity:1;filter:none;
   border-radius:var(--pi-shape-pill,999px);font-weight:600;
 }
 #root .wpb.wpb-rewrite-shell .wpb-rewrite-recap-actions>a:focus-visible{
@@ -2083,3 +2084,7 @@
   outline:2px solid var(--pi-m3-focus-ring);outline-offset:-2px;
 }
 #root .wpb.wpb-rewrite-shell [data-scheduled-start-review]>button{min-height:48px}
+
+@media(forced-colors:active){
+  #root .wpb.wpb-rewrite-shell .wpb-rewrite-recap-actions>a[data-recap-download]{background:ButtonFace!important;color:ButtonText!important;border:1px solid ButtonText}
+}

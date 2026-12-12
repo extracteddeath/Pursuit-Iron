@@ -6073,7 +6073,15 @@ export async function runBrowserAutoCoachPilot(){
             await waitFor(()=>bodyweight.value===''&&!host.querySelector('[data-future-local-proposal]'),'navigation draft reset');
             const coachGeometry=[];
             if(typeof window.setCoachDesignViewport==='function'){
+                // Match the installed app root and semantic theme before measuring.
+                // Without #root the fixture rendered default browser controls.
+                check(!document.getElementById('root'),'isolated Coach visual root');
+                host.id='root';
+                const {readPresentationTheme,applyPresentationTheme}=await import('../modules/presentation-theme.js');
+                applyPresentationTheme(readPresentationTheme(),{storage:{setItem(){}}});
                 await window.prepareVerifiedOverviewStyles?.();
+                const {installAppMotion}=await import('../modules/ui-motion.js'),{installNoticeLayout}=await import('../modules/ui-layout.js');
+                const disposeCoachMotion=installAppMotion(host),disposeCoachLayout=installNoticeLayout(host);
                 try{
                     for(const width of [320,393,840,1280]){
                         await window.setCoachDesignViewport(width);
@@ -6085,12 +6093,21 @@ export async function runBrowserAutoCoachPilot(){
                         const record={width,rows:rows.length,contained:directoryBounds.left>=frame.left-1&&directoryBounds.right<=frame.right+1,
                             touch:rows.every(row=>row.getBoundingClientRect().height>=47.5)&&shortcutBounds.height>=47.5&&shortcutBounds.width>=47.5,
                             textFit:rows.every(row=>{const text=row.querySelector('.wpb-ui-list-content');return !!text&&text.scrollWidth<=text.clientWidth+1;}),
-                            overflow:main.scrollWidth>main.clientWidth+1,heading:main.querySelector('h1')?.textContent};
-                        check(record.rows===coachSectionKeys.length&&record.contained&&record.touch&&record.textFit&&!record.overflow&&record.heading==='Coach','Coach directory geometry '+JSON.stringify(record));
+                            overflow:main.scrollWidth>main.clientWidth+1,heading:main.querySelector('h1')?.textContent,
+                            styled:host.dataset.piMotion==='expressive'&&getComputedStyle(shortcut).borderRadius!=='0px'&&
+                                getComputedStyle(rows[0]).display==='grid'&&!!getComputedStyle(document.documentElement).getPropertyValue('--wpb-theme-bg').trim(),
+                            rowHeights:rows.map(row=>row.getBoundingClientRect().height),shortcutSize:[shortcutBounds.width,shortcutBounds.height]};
+                        check(record.rows===coachSectionKeys.length&&record.contained&&record.touch&&record.textFit&&record.styled&&!record.overflow&&record.heading==='Coach','Coach directory geometry '+JSON.stringify(record));
                         coachGeometry.push(record);
                         await window.captureVerifiedOverview?.('coach-directory-'+width);
+                        coachOverview.scrollIntoView({block:'start'});
+                        await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+                        await window.captureVerifiedOverview?.('coach-overview-'+width);
                     }
-                }finally{await window.setCoachDesignViewport(393);}
+                }finally{
+                    await window.setCoachDesignViewport(393);
+                    disposeCoachMotion();disposeCoachLayout();host.removeAttribute('id');
+                }
             }
             check(same(w,await store.read()),'Coach responsive directory is read only');
             coachSectionEvidence={sections:coachSectionKeys,actionFirst:true,focus:true,return:true,editorRetained:true,draftRetained:true,immutable:true,geometry:coachGeometry};

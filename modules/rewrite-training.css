@@ -1733,3 +1733,30 @@
 #root .wpb.wpb-rewrite-shell .wpb-wave-restoration-row summary{min-height:48px;overflow-wrap:anywhere}
 #root .wpb.wpb-rewrite-shell .wpb-wave-restoration-row ol{margin-block:4px 12px;padding-inline-start:24px;line-height:1.5}
 #root .wpb.wpb-rewrite-shell .wpb-wave-restoration-approval{margin:0;align-items:center;line-height:1.4}
+
+/* Coach: one phase group, one next action, then a quiet evidence section.
+   Avoid equal-weight surfaces for descriptive status and actionable review. */
+#root .wpb.wpb-rewrite-shell [data-coach-workspace]{
+  display:grid;gap:12px;min-width:0;
+}
+#root .wpb.wpb-rewrite-shell [data-coach-workspace]>.wpb-rewrite-setting-summary{
+  margin:0;padding:0;border:0;
+}
+#root .wpb.wpb-rewrite-shell [data-coach-workspace]>.wpb-rewrite-setting-summary>h2{
+  margin:0;font-size:var(--pi-m3-type-title-large-size,1.375rem);line-height:1.4;
+}
+#root .wpb.wpb-rewrite-shell [data-coach-workspace]>p{margin:0}
+#root .wpb.wpb-rewrite-shell .wpb-coach-current-phase{display:grid;gap:8px;min-width:0}
+#root .wpb.wpb-rewrite-shell .wpb-coach-current-phase>:is(h3,p){margin:0}
+#root .wpb.wpb-rewrite-shell .wpb-coach-current-phase>h3{font-size:var(--pi-m3-type-title-medium-size,1rem);line-height:1.5}
+#root .wpb.wpb-rewrite-shell [data-coach-workspace]>.wpb-rewrite-coach-next{margin:0}
+#root .wpb.wpb-rewrite-shell [data-coach-workspace]>.wpb-rewrite-coach-summary{
+  display:grid;gap:4px;background:transparent;padding:0;margin:0;border-radius:0;
+}
+#root .wpb.wpb-rewrite-shell [data-coach-workspace]>.wpb-rewrite-coach-summary>p{margin:0}
+#root .wpb.wpb-rewrite-shell .wpb-coach-evidence-heading{
+  margin:8px 0 0;padding-top:12px;border-top:1px solid var(--pi-m3-outline-variant,var(--pi-color-divider));
+}
+#root .wpb.wpb-rewrite-shell .wpb-coach-evidence-metrics{margin:0}
+#root .wpb.wpb-rewrite-shell .wpb-coach-evidence-actions{display:grid;gap:4px;min-width:0}
+#root .wpb.wpb-rewrite-shell .wpb-coach-evidence-actions>button{min-height:48px;max-width:100%;white-space:normal}

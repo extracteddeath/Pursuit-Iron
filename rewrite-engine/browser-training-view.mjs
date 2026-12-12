@@ -4242,9 +4242,10 @@ function CoachWorkspaceOverview({view,comparison,busy,onCompare,onPlan,onProgram
     return h(UiCard,{as:'section',className:'wpb-rewrite-card','data-coach-workspace':mode.preset,'data-coach-evidence':evidence?'reviewed':'not_reviewed'},
         h('div',{className:'wpb-rewrite-setting-summary'},h('h2',null,mode.presetTitle),mode.customized&&h(UiTag,null,'Custom permissions')),
         h('p',{className:'wpb-rewrite-support'},mode.preset==='auto_coach'?'Evidence-led continuation within your reviewed permissions.':'Continue training with future changes under your direction.'),
-        h('h3',null,phaseTitle(week?.phase)),
-        h('p',null,week?'Week '+week.absoluteWeek+' · '+completed+' of '+blockWeeks.length+' block weeks completed':'No verified training week'),
-        week&&h('progress',{className:'wpb-rewrite-coach-progress',value:completed,max:Math.max(1,blockWeeks.length),'aria-label':'Completed block weeks','data-coach-block-progress':true}),
+        h('div',{className:'wpb-coach-current-phase'},
+            h('h3',null,phaseTitle(week?.phase)),
+            h('p',null,week?'Week '+week.absoluteWeek+' · '+completed+' of '+blockWeeks.length+' block weeks completed':'No verified training week'),
+            week&&h('progress',{className:'wpb-rewrite-coach-progress',value:completed,max:Math.max(1,blockWeeks.length),'aria-label':'Completed block weeks','data-coach-block-progress':true})),
         h('div',{className:'wpb-rewrite-coach-next','data-coach-next-action':active?'resume':boundary?'boundary':'plan'},
             h(UiSectionTitle,{as:'h3'},boundary&&!active?'Block status':'Next action'),
             plan.futureBlockIntent&&h('p',{'data-coach-future-draft-status':boundary?'boundary':'waiting'},boundary&&!active?'Saved future preferences are ready for a separate training review above.':'Saved future preferences will be reviewed after the current block. They are not active.'),
@@ -4255,13 +4256,15 @@ function CoachWorkspaceOverview({view,comparison,busy,onCompare,onPlan,onProgram
                 (boundary?'Ready to review the next block.':'Next assessment at a completed training boundary.'):
                 'Coaching: '+label(mode.coaching.state)),
             h('p',{className:'wpb-rewrite-support'},mode.permissions.filter(p=>p.enabled).length+' of '+mode.permissions.length+' coaching permissions enabled. Review required before changes.')),
-        h('dl',{className:'wpb-rewrite-review-metrics'},
+        h(UiSectionTitle,{as:'h3',className:'wpb-coach-evidence-heading'},'Training evidence'),
+        h('dl',{className:'wpb-rewrite-review-metrics wpb-coach-evidence-metrics'},
             h('div',null,h('dt',null,'Planned working sets this week'),h('dd',null,week?.audit?.status==='pass'?week.audit.workingSets:'Not audited')),
             h('div',null,h('dt',null,'Observed average per verified week'),h('dd',null,evidence?.observedAverageWorkingSets!=null?evidence.observedAverageWorkingSets:'Not available')),
             h('div',null,h('dt',null,'Verified observed weeks in block'),h('dd',null,evidence?evidence.completedObservedWeeks:'Not reviewed'))),
         h('p',{className:'wpb-rewrite-support'},'The observed average covers complete verified weeks in this block, not a prediction of recovery.'),
-        action('Review training evidence',()=>onCompare(week?.blockId?[week.blockId]:undefined),busy||!week,'tonal'),
-        action('Program management',onProgram,busy,'text'));
+        h('div',{className:'wpb-coach-evidence-actions'},
+            action('Review training evidence',()=>onCompare(week?.blockId?[week.blockId]:undefined),busy||!week,'tonal'),
+            action('Program management',onProgram,busy,'text')));
 }
 // Read-only athlete intent. Renewal consumes the verified saved recipe;
 // generic editing would require a separate reviewed recipe migration.

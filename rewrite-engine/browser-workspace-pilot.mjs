@@ -531,7 +531,7 @@ export async function runBrowserWorkspacePilot(){
             console.log('M3E_LIVE_SET_ADDITION',JSON.stringify({actualToolbar:true,review:true,cancel:true,added:true,removed:true,coldReplay:true,receipt:true,originalSets:3,extraSets:1,actualVolume:4,sourceUnchanged:true}));
             // Each manual technique gets its own independent cloned active
             // baseline, not a mutation or replay of a finished live workout.
-            for(const type of ['drop_set','myo_reps']){
+            for(const type of ['drop_set','myo_reps','lengthened_partials']){
                 detached=structuredClone(original);sample=structuredClone(baseSample);
                 ui=makeSession();await ui.select(dp.id);
                 const ampHost=document.createElement('div');document.body.append(ampHost);const ampRoot=createRoot(ampHost);
@@ -543,6 +543,7 @@ export async function runBrowserWorkspacePilot(){
                     if(resume.textContent==='Resume workout')resume.click();
                     const open=()=>waitAmp(()=>ampHost.querySelector('[data-manual-amplifier="'+type+'"]:not(:disabled)'),'original amplifier action');
                     (await open()).click();await waitAmp(()=>ampHost.querySelector('[data-manual-amplifier-review="'+type+'"]'),'exact amplifier review');
+                    if(type==='lengthened_partials')check(ampHost.querySelector('[data-manual-amplifier-review="lengthened_partials"]').textContent.includes('controlled lengthened portion')&&ampHost.querySelector('[data-manual-amplifier-review="lengthened_partials"]').textContent.includes('No prescribed rest'),'exact partial range and rest disclosure');
                     check(same(detached,original),'amplifier preview read only');
                     (await waitAmp(()=>ampButton('Cancel amplifier'),'cancel amplifier')).click();
                     await waitAmp(()=>!ampHost.querySelector('[data-manual-amplifier-review]'),'cancelled amplifier');check(same(detached,original),'amplifier cancel read only');
@@ -551,14 +552,19 @@ export async function runBrowserWorkspacePilot(){
                 }finally{ampRoot.unmount();ampHost.remove();}
                 const active=structuredClone(detached.activeWorkout),extensions=active.rows.filter(r=>r.manualAmplifier);
                 check(same(active.issuance,original.activeWorkout.issuance)&&same(detached.plans,original.plans)&&same(detached.coachingReceipts,original.coachingReceipts),'amplifier preserves prior history and prescription');
-                check(same(extensions.map(r=>r.target.load),type==='drop_set'?[30,22.5]:[40,40,40])&&active.timer.startedAt===original.activeWorkout.rows.at(-1).completedAt,'actual final load and original timer origin');
+                check(same(extensions.map(r=>r.target.load),type==='drop_set'?[30,22.5]:type==='lengthened_partials'?[40]:[40,40,40])&&active.timer.startedAt===original.activeWorkout.rows.at(-1).completedAt,'actual final load and original timer origin');
                 detached=JSON.parse(JSON.stringify(detached));ui=makeSession();await ui.select(dp.id);
                 check(same((await ui.read()).view.activeWorkout,active),'manual amplifier cold replay');
                 tick();check((await ui.event({workspaceRevision:detached.revision,workoutRevision:detached.activeWorkout.revision,type:'complete',rowId:extensions[0].id,actual:{load:extensions[0].target.load,reps:extensions[0].target.reps,rir:1,unit:'lb'}})).status==='training_ready','manual amplifier actual logged');
-                tick();check((await ui.event({workspaceRevision:detached.revision,workoutRevision:detached.activeWorkout.revision,type:'stop_extensions',rowId:extensions[1].id})).status==='training_ready','manual amplifier stop');
+                if(extensions.length>1){tick();check((await ui.event({workspaceRevision:detached.revision,workoutRevision:detached.activeWorkout.revision,type:'stop_extensions',rowId:extensions[1].id})).status==='training_ready','manual amplifier stop');}
                 tick();check((await ui.event({workspaceRevision:detached.revision,workoutRevision:detached.activeWorkout.revision,type:'finish'})).status==='training_ready','manual amplifier finish');
                 const actual=detached.extensionReceipts.filter(r=>r.workoutId===req.workoutId);
                 check(actual.length===extensions.length&&actual.every(r=>r.manualAmplifier)&&actual[0].status==='performed'&&actual.slice(1).every(r=>r.status==='skipped')&&detached.coachingReceipts.find(r=>r.workoutId===req.workoutId).plannedWorkingSets===3,'manual amplifier receipt isolation');
+                if(type==='lengthened_partials'){
+                    check(extensions.length===1&&extensions[0].target.rangeOfMotion==='lengthened_partial'&&same(extensions[0].target.repRange,[4,6])&&extensions[0].restBeforeSeconds===0&&active.timer.deadline===active.timer.startedAt,'exact manual partial stage');
+                    check(actual[0].techniqueType===type&&actual[0].target.rangeOfMotion==='lengthened_partial'&&actual[0].actual.load===40&&actual[0].actual.reps===4,'exact partial receipt');
+                    console.log('M3E_MANUAL_LENGTHENED_PARTIALS',JSON.stringify({actual:true,toolbar:true,explicitReview:true,cancel:true,exactFinalLoad:40,stageCount:1,repRange:[4,6],restBeforeSeconds:0,exactRange:true,coldReplay:true,actualReceipt:true,straightSets:3,immutablePrescription:true}));
+                }
                 console.log('M3E_MANUAL_AMPLIFIER_ACCEPTANCE',JSON.stringify({type,actualToolbar:true,review:true,cancel:true,loads:extensions.map(r=>r.target.load),timerOrigin:true,coldReplay:true,receipt:true,sourceUnchanged:true}));
             }
             // Start a fresh actual chain from the independent original

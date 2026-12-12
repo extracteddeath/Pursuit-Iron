@@ -94,6 +94,30 @@ try{
             }
             console.log('M3E_MOUNTED_CONTINUOUS_PERSONAL_INTERIOR_REST',JSON.stringify(result));
         }finally{await context.close();}
+    }else if(process.env.PURSUIT_CONTINUOUS_REST_METHOD_ONLY==='1'){
+        for(const direction of ['rest-then-prescription','prescription-then-rest']){
+            const context=await browser.createBrowserContext(),page=await context.newPage();
+            try{
+                page.on('pageerror',e=>console.error('CONTINUOUS_REST_METHOD_PAGE_ERROR',e.stack??String(e)));
+                await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+                await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
+                for(const url of ['/app.css','/modules/rewrite-training.css','/modules/workout-machine-switch.css'])await page.addStyleTag({url});
+                if(screenshotDir)await page.exposeFunction('captureCustomShort',name=>capture(page,name).then(()=>true));
+                const result=await page.evaluate(async composition=>{
+                    const {runBrowserPersonalPrescriptionPilot}=await import('/rewrite-engine/browser-personal-prescription-pilot.mjs');
+                    return runBrowserPersonalPrescriptionPilot({methodSwitch:true,continuousMethod:true,composition});
+                },direction);
+                assert.deepEqual(result,{direction,actual:true,workouts:3,sets:9,receipts:3,publicRest:true,publicMethod:true,
+                    staleRefused:true,undo:true,reapply:true,exactDose:true,exactCatalog:true,identityLock:true,renewalUnchanged:true,
+                    permissionsUnchanged:true,boundaryProtected:true,heldLoad:25,priorReferences:2,optimize:true,refresh:true,
+                    exactTimers:4,addedSeconds:60,reset:true,canonicalReturn:true,history:true,coldReplay:true,immutable:true});
+                if(screenshotDir)for(const pose of ['rest-review','personal-prescription-review','rest-reset-review','personal-prescription-start','personal-prescription-logger','personal-prescription-history','return-start','return-logger','return-history']){
+                    const png=await readFile(resolve(screenshotDir,'continuous-method-'+direction+'-'+pose+'.png'));
+                    assert.equal(png.subarray(0,8).toString('hex'),'89504e470d0a1a0a',pose);
+                }
+                console.log('M3E_MOUNTED_CONTINUOUS_REST_METHOD_COMPOSITION',JSON.stringify(result));
+            }finally{await context.close();}
+        }
     }else if(process.env.PURSUIT_CONTINUOUS_PERSONAL_METHOD_ONLY==='1'){
         const context=await browser.createBrowserContext(),page=await context.newPage();
         try{

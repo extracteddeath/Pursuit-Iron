@@ -1,0 +1,59 @@
+name: M3E isolated continuous rest and method composition
+on:
+  push:
+    branches: ['draft/m3e-numeric-history-after-b926']
+    paths: ['.github/workflows/m3e-continuous-rest-method.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  composition:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+      - name: Execute both actual mounted rest and method authoring orders
+        run: |
+          export CHROME_BIN="$(command -v google-chrome || command -v chromium)"
+          export PURSUIT_CONTINUOUS_REST_METHOD_ONLY=1
+          export PURSUIT_UI_PARITY_SCREENSHOTS="$RUNNER_TEMP/continuous-rest-method"
+          node rewrite-engine/legacy-browser-staging-pilot.mjs
+      - name: Decode actual review and execution captures
+        run: |
+          python -m pip install --quiet Pillow
+          python - <<'PY'
+          import base64, hashlib, io, os, textwrap
+          from pathlib import Path
+          from PIL import Image
+          root=Path(os.environ['RUNNER_TEMP'])/'continuous-rest-method'
+          for prefix in ['rest-then-prescription','prescription-then-rest']:
+              for group,poses in [('reviews',['rest-review','personal-prescription-review','rest-reset-review']),('edit',['personal-prescription-start','personal-prescription-logger','personal-prescription-history']),('return',['return-start','return-logger','return-history'])]:
+                  frames=[]
+                  for pose in poses:
+                      path=root/('continuous-method-'+prefix+'-'+pose+'.png')
+                      frame=Image.open(path).convert('RGB')
+                      assert frame.width>300 and frame.height>600 and any(lo<hi for lo,hi in frame.getextrema())
+                      print(path.name,frame.size,hashlib.sha256(path.read_bytes()).hexdigest())
+                      frame.thumbnail((420,920),Image.Resampling.LANCZOS)
+                      frames.append(frame)
+                  sheet=Image.new('RGB',(sum(f.width for f in frames),max(f.height for f in frames)))
+                  x=0
+                  for frame in frames:
+                      sheet.paste(frame,(x,0));x+=frame.width
+                  out=io.BytesIO();sheet.save(out,'JPEG',quality=90)
+                  marker=prefix+'_'+group
+                  print('CONTINUOUS_REST_METHOD_IMAGE_BEGIN_'+marker)
+                  print('\n'.join(textwrap.wrap(base64.b64encode(out.getvalue()).decode(),1024)))
+                  print('CONTINUOUS_REST_METHOD_IMAGE_END_'+marker)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m3e-continuous-rest-method
+          path: ${{ runner.temp }}/continuous-rest-method/
+          if-no-files-found: ignore
+          retention-days: 7

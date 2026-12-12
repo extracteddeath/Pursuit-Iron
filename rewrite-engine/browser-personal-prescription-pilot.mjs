@@ -1,7 +1,7 @@
 // Isolated real Chromium IndexedDB acceptance; no invented actuals.
 export async function runBrowserPersonalPrescriptionPilot({composition=null,methodSwitch=false,sequential=null,continuousMethod=false}={}){
     if(sequential!==null&&(!['pair-first','method-first'].includes(sequential)||composition!==null||methodSwitch!==true))throw Error('Invalid sequential method pilot options');
-    if(continuousMethod&&(methodSwitch!==true||sequential!==null||composition!==null))throw Error('Invalid continuous method pilot options');
+    if(continuousMethod&&(methodSwitch!==true||sequential!==null||composition!==null&&!['rest-then-prescription','prescription-then-rest'].includes(composition)))throw Error('Invalid continuous method pilot options');
     const otherSlot='upper:triceps',expectedSets=sequential?5:3,expectedReceipts=sequential?2:1;
     const {openBrowserWorkspaceStore}=await import('./browser-workspace-store.mjs');
     const {createAppStorageOwnership}=await import('../modules/app-storage-ownership.js');
@@ -24,7 +24,7 @@ export async function runBrowserPersonalPrescriptionPilot({composition=null,meth
     const capture=async(name,el)=>{
         el?.scrollIntoView({block:'center',behavior:'instant'});
         await new Promise(r=>setTimeout(r,160));
-        if(globalThis.captureCustomShort)await globalThis.captureCustomShort(continuousMethod?'continuous-method-'+name:sequential?sequential+'-'+name:methodSwitch?(methodSwitch==='reverse'?'method-reverse-':'method-switch-')+name:composition?composition+'-'+name:name);
+        if(globalThis.captureCustomShort)await globalThis.captureCustomShort(continuousMethod?'continuous-method-'+(composition?composition+'-':'')+name:sequential?sequential+'-'+name:methodSwitch?(methodSwitch==='reverse'?'method-reverse-':'method-switch-')+name:composition?composition+'-'+name:name);
     };
     const wait=async(fn,msg)=>{const until=performance.now()+15000;
         while(performance.now()<until){const x=fn();if(x)return x;await new Promise(r=>setTimeout(r,25));}
@@ -76,7 +76,7 @@ export async function runBrowserPersonalPrescriptionPilot({composition=null,meth
         check((await controller.acceptPlan(created,{accepted:true,fingerprint:created.approvalFingerprint},'personal-prescription-plan')).status==='transaction_committed','saved personal program');
         const original=await store.read(),plan=original.plans[0];
 
-        let firstFinished,firstReceipt,firstReceipts,previousReceipt,editedSessions,baselineTargets,editedTargets,timerChecks=0,returnTimers=0,pairRevoked=false,pairUndo=false,pairReapply=false,boundaryProtected=false;
+        let firstFinished,firstReceipt,firstReceipts,previousReceipt,editedSessions,baselineTargets,editedTargets,timerChecks=0,returnTimers=0,resetVerified=false,pairRevoked=false,pairUndo=false,pairReapply=false,boundaryProtected=false;
         for(const [index,day] of (continuousMethod?[date,'2026-12-08','2026-12-15']:[date,'2026-12-08']).entries()){
             let sample={timebaseId:'personal-prescription-'+index,wallMs:Date.parse(day+'T15:00Z'),elapsedMs:0};
             const idle=()=>wait(()=>host.querySelector('[data-rewrite-page][aria-busy="false"]'),'settled screen');
@@ -256,7 +256,7 @@ export async function runBrowserPersonalPrescriptionPilot({composition=null,meth
                 if(composition==='prescription-then-rest'){await editRest();reapplied=await store.read();}
                 if(sequential==='method-first'){await editPair();reapplied=await store.read();}
                 if(composition){const week=reapplied.plans[0].weeks[1],row=week.sessions[0].exercises[0];
-                    check(restRevoked&&restUndo&&restReapply&&row.prescription.restSeconds===120&&same(row.prescription.reps,reps)&&row.prescription.rir===rir&&row.prescription.progressionMethod===prior.progressionMethod&&week.protectedSlotIds.includes(slot)&&week.audit.days[0].seconds-originalBefore.plans[0].weeks[1].audit.days[0].seconds===60,'exact composed row and audited timing');
+                    check(restRevoked&&restUndo&&restReapply&&row.prescription.restSeconds===120&&same(row.prescription.reps,reps)&&row.prescription.rir===rir&&row.prescription.progressionMethod===(continuousMethod?method:prior.progressionMethod)&&week.protectedSlotIds.includes(slot)&&week.audit.days[0].seconds-originalBefore.plans[0].weeks[1].audit.days[0].seconds===60,'exact composed row and audited timing');
                     check(same(reapplied.finishedWorkouts,originalBefore.finishedWorkouts)&&same(reapplied.coachingReceipts,originalBefore.coachingReceipts)&&same(reapplied.plans[0].customCatalogSnapshots,originalBefore.plans[0].customCatalogSnapshots),'composed immutable predecessors and catalog');}
                 if(composition){
                     // Use the real dedicated reset control; do not synthesize
@@ -285,7 +285,8 @@ export async function runBrowserPersonalPrescriptionPilot({composition=null,meth
                     await click('Undo last settings change');await idle();
                     reapplied=await store.read();
                     check(same(reapplied.plans[0].weeks,baseline.plans[0].weeks)&&same(reapplied.coachingReceipts,baseline.coachingReceipts),'exact reset undo before actual 120-second session');
-                    console.log('M3E_MOUNTED_PERSONAL_REST_RESET_REVIEW',JSON.stringify({direction:composition,publicControl:true,review:true,staleRefused:true,commit:true,exactRow:true,lockRetained:true,durationRestored:true,undo:true,immutable:true}));
+                    resetVerified=true;
+                    if(!continuousMethod)console.log('M3E_MOUNTED_PERSONAL_REST_RESET_REVIEW',JSON.stringify({direction:composition,publicControl:true,review:true,staleRefused:true,commit:true,exactRow:true,lockRetained:true,durationRestored:true,undo:true,immutable:true}));
                 }
                 const {restoreSavedConstruction,reviewPlanOperation}=await import('./plan-operations.mjs');
                 const saved=await restoreSavedConstruction(reapplied.plans[0],EXERCISES);check(saved.status==='saved_construction_ready','exact edited recipe');
@@ -377,6 +378,13 @@ export async function runBrowserPersonalPrescriptionPilot({composition=null,meth
         check(timerChecks===(sequential?3:2)&&legacy===localStorage.getItem('wpb:v1')&&live===localStorage.getItem('wpb:live'),'exact timer and original storage untouched');
         if(continuousMethod){
             check(boundaryProtected&&returnTimers===2,'boundary protected and exact return timers');
+            if(composition){
+                check(resetVerified,'actual separate rest reset verified');
+                return {direction:composition,actual:true,workouts:3,sets:9,receipts:3,publicRest:true,publicMethod:true,
+                    staleRefused:true,undo:true,reapply:true,exactDose:true,exactCatalog:true,identityLock:true,renewalUnchanged:true,
+                    permissionsUnchanged:true,boundaryProtected:true,heldLoad:25,priorReferences:2,optimize:true,refresh:true,
+                    exactTimers:4,addedSeconds:60,reset:true,canonicalReturn:true,history:true,coldReplay:true,immutable:true};
+            }
             return {actual:true,workouts:3,sets:9,receipts:3,publicReview:true,staleRefused:true,undo:true,reapply:true,
                 exactDose:true,exactCatalog:true,identityLock:true,renewalUnchanged:true,permissionsUnchanged:true,boundaryProtected:true,
                 heldLoad:25,priorReferences:2,optimize:true,refresh:true,exactTimers:4,canonicalReturn:true,history:true,coldReplay:true,immutable:true};

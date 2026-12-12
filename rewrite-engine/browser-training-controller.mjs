@@ -1280,6 +1280,13 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                 request.peakEvent={accepted:true,review:clone(r.detail)};
                 r=project();
             }
+            // Only construct a read-only projection; screen acceptance must
+            // independently acknowledge the exact readiness evidence before start.
+            if(r.reason==='SESSION_READINESS_REVIEW_REQUIRED'&&r.detail?.status==='readiness_ready'&&
+                request.readiness?.accepted===false&&request.readiness.review===undefined){
+                request.readiness={...request.readiness,accepted:true,review:clone(r.detail)};
+                r=project();
+            }
             // Build an exact read-only start preview for each source-bound
             // advanced row. Only accepting the complete preview may start.
             // The scheduled owner recompiles each review at commit time.

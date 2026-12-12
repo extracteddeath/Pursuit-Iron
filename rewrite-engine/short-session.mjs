@@ -44,14 +44,48 @@ export function reviewShortSession({session,protectedSlotIds=[],catalog,focus=[]
     // Fixed lifts and authored work are counted before ranking. Keep the
     // existing order for ties and the existing extra-set allocation.
     const covered=new Set(rows.filter(r=>r.fixed).flatMap(r=>r.focusMuscles));
-    const pending=[...ranked];
-    const uncovered=r=>r.focusMuscles.filter(m=>!covered.has(m)).length;
-    while(pending.length){
-        pending.sort((a,b)=>b.priority-a.priority||uncovered(b)-uncovered(a)||a.index-b.index);
-        const r=pending.shift();
-        r.sets=r.floor;
-        if(estimate()>cap)r.sets=0;
-        else r.focusMuscles.forEach(m=>covered.add(m));
+    const fillFloors=()=>{
+        const pending=ranked.filter(r=>!r.sets);
+        const uncovered=r=>r.focusMuscles.filter(m=>!covered.has(m)).length;
+        while(pending.length){
+            pending.sort((a,b)=>b.priority-a.priority||uncovered(b)-uncovered(a)||a.index-b.index);
+            const r=pending.shift();
+            r.sets=r.floor;
+            if(estimate()>cap)r.sets=0;
+            else r.focusMuscles.forEach(m=>covered.add(m));
+        }
+    };
+    fillFloors();
+    // An expensive first visit can crowd out another focus even when a
+    // later, cheaper visit to the first muscle would leave room for both.
+    // Preserve the existing selection unless a bounded exact coverage
+    // search can cover strictly more focused muscles at productive floors.
+    const fixedFocus=new Set(rows.filter(r=>r.fixed).flatMap(r=>r.focusMuscles));
+    const candidates=ranked.filter(r=>r.focused);
+    const uncoveredFocus=[...new Set(candidates.flatMap(r=>r.focusMuscles))].filter(m=>!fixedFocus.has(m));
+    if(uncoveredFocus.length>1&&uncoveredFocus.length<=12&&uncoveredFocus.some(m=>!covered.has(m))){
+        const bits=new Map(uncoveredFocus.map((m,i)=>[m,1<<i]));
+        const maskFor=r=>r.focusMuscles.reduce((mask,m)=>mask|(bits.get(m)??0),0);
+        const count=mask=>{let n=0;while(mask){mask&=mask-1;n++;}return n;};
+        const budget=cap-overheadSeconds-rows.filter(r=>r.fixed).reduce((n,r)=>n+cost(r.e,r.sets),0);
+        const states=new Map([[0,{seconds:0,visits:[]}]]);
+        for(const r of candidates){
+            const mask=maskFor(r),seconds=cost(r.e,r.floor);
+            if(!mask)continue;
+            for(const [prior,s] of [...states]){
+                const combined=prior|mask,total=s.seconds+seconds;
+                if(combined===prior||total>budget||total>=(states.get(combined)?.seconds??Infinity))continue;
+                states.set(combined,{seconds:total,visits:[...s.visits,r]});
+            }
+        }
+        const greedyCoverage=uncoveredFocus.filter(m=>covered.has(m)).length;
+        const best=[...states].sort(([a,x],[b,y])=>count(b)-count(a)||x.seconds-y.seconds||a-b)[0];
+        if(count(best[0])>greedyCoverage){
+            for(const r of ranked)r.sets=0;
+            covered.clear();fixedFocus.forEach(m=>covered.add(m));
+            for(const r of best[1].visits){r.sets=r.floor;r.focusMuscles.forEach(m=>covered.add(m));}
+            fillFloors();
+        }
     }
     // With multiple explicitly focused muscles, retain a balanced share
     // of their original direct dose before filling the earlier visit to

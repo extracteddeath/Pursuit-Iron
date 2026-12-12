@@ -1,6 +1,6 @@
 import {reviewExerciseAlternatives} from './exercise-alternatives.mjs';
 import {reviewLegacyAdvancedProgression,reviewLegacyAdvancedIssuance,reviewLegacyAdvancedExit} from './legacy-advanced-progression.mjs';
-import {restoreWorkout,workoutReceipts} from './session-runtime.mjs';
+import {issueWorkout,restoreWorkout,workoutReceipts} from './session-runtime.mjs';
 import {createBrowserTrainingController} from './browser-training-controller.mjs';
 import {applyExerciseFeedback} from './exercise-feedback.mjs';
 import {reviewObservedVolume,reviewVolumeExperiment} from './observed-volume.mjs';
@@ -1971,21 +1971,27 @@ test('short-session floor covers distinct focused muscles before duplicate focus
 test('reviewed source wave and e1RM issue, complete and replay actual work without changing the saved method',async()=>{
     // Use the actual reviewed source representation of both methods; the
     // ordinary scheduled controller still owns all calendar and history writes.
-    for(const interrupted of [false,true])for(const paired of interrupted?[false]:[false,true])for(const method of ['wave','e1rm','dynamic']){
+    for(const mode of ['ordinary','clock','changed-rest'])for(const paired of mode==='ordinary'?[false,true]:[false])for(const method of ['wave','e1rm','dynamic']){
+        const interrupted=mode==='clock',changedRest=mode==='changed-rest';
         let w=setup();const p=w.plans[0];p.preferences.includeWarmups=false;
+        if(changedRest)p.weeks.push(week(3));
+        // Archive test starts with two genuine block identities rather
+        // than treating one half of a block as an archived block.
+        if(mode==='ordinary'&&!paired){p.weeks[1].blockId='next-block';p.weeks[1].weekInBlock=1;}
         for(const wk of p.weeks){
             wk.phase='strength_accumulation';
             const id=method==='dynamic'?'incline_db_press':'barbell_bench',e=wk.sessions[0].exercises[0];
             e.exerciseId=id;e.slotId='upper:strength';
             const reps=method==='dynamic'?[4,5]:[3,5],ownership={sets:'engine',reps:'engine',rir:'engine',rest:'engine',progressionStyle:'engine'};
-            e.prescription={role:'primary_strength',reps,rir:2,restSeconds:180,progressionMethod:method,
+            const restSeconds=changedRest&&wk.absoluteWeek>1?120:180;
+            e.prescription={role:'primary_strength',reps,rir:2,restSeconds,progressionMethod:method,
                 loadingMode:'external_load',legacyLoadingConvention:method==='dynamic'?'dumbbell_per_hand':'barbell_total',ownership,policyVersion:'legacy-exact-baseline-v1'};
             if(method==='dynamic'){
                 e.prescription.legacyRepRangeException={schemaVersion:1,phase:wk.phase,exerciseId:id,slotId:e.slotId,
                     savedRange:[...reps],catalogRange:[5,20],issuanceBlocked:true,mayAuthorizeLoad:false};
             }else{
                 const reviewed=reviewLegacyAdvancedProgression({exerciseId:id,slotId:e.slotId,sets:e.sets,role:e.prescription.role,
-                    progressionStyle:method,reps,rirRange:[1,2],restSeconds:180,ownership,...(paired?{supersetGroup:'strength-pair'}:{})},{mode:'reviewed_preservation',pairMigrationMode:paired?'reviewed_sequential':undefined,
+                    progressionStyle:method,reps,rirRange:[1,2],restSeconds,ownership,...(paired?{supersetGroup:'strength-pair'}:{})},{mode:'reviewed_preservation',pairMigrationMode:paired?'reviewed_sequential':undefined,
                     phase:wk.phase,exercise:EXERCISES.find(x=>x.id===id),loadingConvention:'barbell_total'});
                 assert.equal(reviewed.status,'advanced_progression_ready');
                 e.prescription.legacyAdvancedProgression=reviewed.context;
@@ -2014,6 +2020,17 @@ test('reviewed source wave and e1RM issue, complete and replay actual work witho
         assert.equal(review.issuance.exercises[0].legacyAdvancedIssuance.context.method,method);
         const tamper=structuredClone(review.request);tamper.equipment[0].legacyAdvancedApproval.review.targets[0].load+=5;
         assert.equal(startScheduledWorkout(w,tamper).reason,'EXACT_LEGACY_ADVANCED_ISSUANCE_REVIEW_REQUIRED');
+        // Even if the caller modifies both the review and issued targets,
+        // the runtime must not admit inconsistent legacy common-load work.
+        for(const mutate of [
+            e=>{e.targets[0].load=55;e.legacyAdvancedIssuance.targets[0].load=55;},
+            e=>{e.targets[0].amrap=true;e.legacyAdvancedIssuance.targets[0].amrap=true;},
+            e=>{e.legacyAdvancedIssuance.referenceId='invented-reference';},
+            e=>{e.legacyAdvancedIssuance.reason='LEGACY_E1RM_EARNED_INCREMENT';e.legacyAdvancedIssuance.referenceId=null;}
+        ]){
+            const raw=structuredClone(review.issuance);mutate(raw.exercises[0]);
+            assert.equal(issueWorkout(raw).reason,'INVALID_LEGACY_ADVANCED_ISSUANCE');
+        }
         const start=await controller.start(review.request);assert.equal(start.status,'training_ready',JSON.stringify(start));
         if(paired){
             const group=w.activeWorkout.executionGroups[0];
@@ -2054,14 +2071,16 @@ test('reviewed source wave and e1RM issue, complete and replay actual work witho
         const renewed=await controller.reviewStart(next);
         assert.equal(renewed.status,'workout_start_review',JSON.stringify(renewed));
         assert.equal(renewed.issuance.exercises[0].legacyAdvancedIssuance.referenceId,receipt.receiptId);
-        const expected=interrupted||method==='dynamic'?50:52.5;
+        const expected=interrupted||changedRest||method==='dynamic'?50:52.5;
         assert.equal(renewed.rows[0].issuedTarget.load,expected);
-        if(!interrupted&&!paired){
+        if(mode==='ordinary'&&!paired){
             // Archive an actual completed source week in a detached logical
             // plan projection. Never mutate the scheduled source workspace.
             const before=structuredClone(w),archive=structuredClone(w.plans[0]),old=archive.weeks.shift();
             archive.archivedBlocks=[{blockId:old.blockId,weeks:[old]}];
             archive.continuous={mode:'guided'};
+            const {validatePlanHistory}=await import('./continuous-history.mjs');
+            assert.equal(validatePlanHistory(archive),true);
             const wk=archive.weeks[0],day=wk.sessions[0],row=day.exercises[0];
             const args={workspace:w,plan:archive,week:wk,session:day,exercise:row,identity:receipt.identity,
                 inventory:next.equipment[0].inventory,issuedAt:next.issuedAt,verifyReceipt:()=>null};
@@ -2098,7 +2117,30 @@ test('reviewed source wave and e1RM issue, complete and replay actual work witho
         }
         const invalid=structuredClone(w);invalid.coachingReceipts[0].sets[0].load=100;
         assert.equal(startScheduledWorkout(invalid,next).reason,'KNOWN_WORKOUT_RECEIPT_REPAIR_REQUIRED');
-        if(interrupted){
+        if(changedRest){
+            const previous=structuredClone(w);
+            assert.equal(renewed.issuance.exercises[0].legacyAdvancedIssuance.reason,'LEGACY_ADVANCED_CHANGED_REST_HOLD');
+            assert.ok(renewed.rows.every(r=>r.issuedTarget.load===50&&r.issuedTarget.restSeconds===120));
+            const issued=await controller.start(renewed.request);assert.equal(issued.status,'training_ready',JSON.stringify(issued));
+            for(const row of w.activeWorkout.rows){
+                const r=await controller.event(event(w,'complete',{rowId:row.id,actual:{load:row.issuedTarget.load,reps:5,rir:2,unit:'lb'}}));
+                assert.equal(r.status,'training_ready',JSON.stringify(r));
+            }
+            assert.equal((await controller.event(event(w,'finish'))).status,'training_ready');
+            assert.equal(w.finishedWorkouts.length,2);
+            assert.deepEqual(w.finishedWorkouts[0],previous.finishedWorkouts[0]);
+            assert.deepEqual(w.coachingReceipts[0],previous.coachingReceipts[0]);
+            const third=startReq(w,'2026-12-09','workout-3');delete third.equipment[0].calibrationLoad;
+            const thirdReview=await controller.reviewStart(third);
+            assert.equal(thirdReview.status,'workout_start_review',JSON.stringify(thirdReview));
+            const thirdLoad=method==='dynamic'?50:52.5;
+            assert.ok(thirdReview.rows.every(r=>r.issuedTarget.load===thirdLoad));
+            assert.equal(thirdReview.issuance.exercises[0].legacyAdvancedIssuance.referenceId,w.coachingReceipts[1].receiptId);
+            assert.deepEqual(restoreWorkout(JSON.parse(JSON.stringify(w.finishedWorkouts[1]))).state,w.finishedWorkouts[1]);
+            console.log('M3E_LEGACY_ADVANCED_REST_CONTINUITY',JSON.stringify({actual:true,method,completedWorkouts:2,
+                protectedSets:3,priorRest:180,nextRest:120,priorLoad:50,heldLoad:50,thirdLoad,
+                exactReference:true,oneExposureHold:true,tamperedReplayRefused:true,coldReplay:true,immutable:true}));
+        }else if(interrupted){
             const {clockInterruptedExposure}=await import('./workout-clock.mjs');
             assert.equal(clockInterruptedExposure(replay.state,'upper:strength'),true);
             assert.equal(renewed.issuance.exercises[0].legacyAdvancedIssuance.reason,'LEGACY_ADVANCED_CLOCK_INTERRUPTED_HOLD');

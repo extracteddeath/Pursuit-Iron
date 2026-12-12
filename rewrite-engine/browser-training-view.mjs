@@ -1139,6 +1139,7 @@ export function LegacyAdvancedReviewNotice({exercise}){
         LEGACY_ADVANCED_EXPLICIT_CALIBRATION:'Starting calibration · explicitly reviewed load; no comparable history is being inferred.',
         LEGACY_ADVANCED_HOLD_VERIFIED_LOAD:'Hold the last verified comparable load.',
         LEGACY_ADVANCED_CLOCK_INTERRUPTED_HOLD:'Keep the last verified load because the rest clock was interrupted during this exercise.',
+        LEGACY_ADVANCED_CHANGED_REST_HOLD:'Keep the last verified load while adapting to the new prescribed rest time.',
         LEGACY_REP_WAVE_EARNED_INCREMENT:'Reviewed increment supported by full comparable rep-wave exposure.',
         LEGACY_E1RM_EARNED_INCREMENT:'Reviewed increment supported by full comparable effort and capacity evidence.'
     }[r.reason]??label(r.reason);

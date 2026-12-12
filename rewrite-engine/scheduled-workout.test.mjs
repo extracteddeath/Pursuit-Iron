@@ -2360,6 +2360,52 @@ test('planned custom exercise scoped catalog supports actual ordinary progressio
     assert.equal(second.reviews[0].reason,'REP_RANGE_BRIDGE');
     assert.ok(second.workspace.activeWorkout.rows.every(x=>x.target.load===30&&x.target.repBridge?.kind==='capacity_supported_increment'));
     assert.equal(restoreWorkout(second.workspace.activeWorkout).status,'session_ready');
+    // Separate finite personal rest review: same saved movement and stock,
+    // independently audited timing, actual issued timer, unchanged history.
+    const restBefore=structuredClone(w),restPlan=w.plans[0],restWeek=restPlan.weeks[1];
+    const personalRestRequest={operation:'edit_program_rest',expectedWorkspaceRevision:w.revision,
+        sourcePlanId:restPlan.id,expectedPlanRevision:restPlan.revision,targetPolicyVersion:restPlan.policyVersion,
+        catalog:[...EXERCISES,snapshot.entry],restEdit:{weekId:restWeek.id,dayId:'upper',slotId:slot,restSeconds:120}};
+    const personalRest=await reviewPlanOperation(w,personalRestRequest);
+    assert.equal(personalRest.status,'operation_review',JSON.stringify(personalRest));
+    assert.deepEqual(w,restBefore);
+    const restDiff=personalRest.proposal.diff[0];
+    assert.equal(restDiff.previousSets,3);assert.equal(restDiff.proposedSets,3);
+    assert.equal(restDiff.from,90);assert.equal(restDiff.to,120);
+    assert.equal(restDiff.afterSeconds-restDiff.beforeSeconds,60);
+    assert.deepEqual(personalRest.proposal.plan.weeks.filter(x=>x.id!==restWeek.id),restPlan.weeks.filter(x=>x.id!==restWeek.id));
+    const invalidRestCatalog={...personalRestRequest,catalog:[...EXERCISES,{...snapshot.entry,name:'Altered personal name'}]};
+    assert.equal((await reviewPlanOperation(w,invalidRestCatalog)).reason,'EXACT_PERSONAL_REST_SCOPE_REQUIRED');
+    assert.equal((await reviewPlanOperation(w,{...personalRestRequest,restEdit:{...personalRestRequest.restEdit,weekId:restPlan.weeks[0].id}})).reason,'PROGRAM_REST_SLOT_PROTECTED');
+    const forgedRest=structuredClone(personalRest);forgedRest.proposal.plan.weeks[1].sessions[0].exercises[0].prescription.restSeconds=150;
+    forgedRest.approvalFingerprint=await fingerprint(forgedRest.proposal);
+    assert.equal((await applyPlanOperation(w,forgedRest,{accepted:true,fingerprint:forgedRest.approvalFingerprint})).reason,'PROGRAM_REST_REVIEW_CHANGED');
+    const restApplied=await applyPlanOperation(w,personalRest,{accepted:true,fingerprint:personalRest.approvalFingerprint});
+    assert.equal(restApplied.status,'operation_applied_for_persistence',JSON.stringify(restApplied));
+    const restState=restApplied.workspace,restEdited=restState.plans[0];
+    const restRecipe=await restoreSavedConstruction(restEdited,EXERCISES);
+    assert.equal(restRecipe.status,'saved_construction_ready',JSON.stringify(restRecipe));
+    const restStart=startScheduledWorkout(restState,issue(restState,'2026-12-08','personal-rest-edited'));
+    assert.equal(restStart.status,'training_ready',JSON.stringify(restStart));
+    assert.equal(restStart.reviews[0].referenceId,receipt.receiptId);
+    assert.deepEqual(restStart.workspace.activeWorkout.issuance.exercises[0].customCatalog,snapshot);
+    assert.ok(restStart.workspace.activeWorkout.rows.every(x=>x.issuedTarget.restSeconds===120));
+    assert.deepEqual(restStart.workspace.activeWorkout.rows.map(x=>x.target.load),second.workspace.activeWorkout.rows.map(x=>x.target.load));
+    let restActual=restStart.workspace;
+    for(const row of restActual.activeWorkout.rows.filter(r=>r.status==='pending')){
+        const logged=applyScheduledWorkoutEvent(restActual,event(restActual,'complete',{rowId:row.id,
+            actual:{load:row.target.load,reps:row.target.reps,rir:row.target.rir,unit:row.target.unit}}));
+        assert.equal(logged.status,'training_ready',JSON.stringify(logged));restActual=logged.workspace;
+        if(restActual.activeWorkout.rows.some(r=>r.status==='pending'))
+            assert.equal(restActual.activeWorkout.timer.deadline-restActual.activeWorkout.timer.startedAt,120000);
+    }
+    const restDone=applyScheduledWorkoutEvent(restActual,event(restActual,'finish'));
+    assert.equal(restDone.status,'training_ready',JSON.stringify(restDone));
+    assert.deepEqual(restDone.workspace.finishedWorkouts.slice(0,-1),w.finishedWorkouts);
+    assert.deepEqual(restDone.workspace.coachingReceipts.slice(0,-1),w.coachingReceipts);
+    assert.deepEqual(restoreWorkout(restDone.workspace.finishedWorkouts.at(-1)).state,restDone.workspace.finishedWorkouts.at(-1));
+    assert.deepEqual(w,restBefore);
+    console.log('M3E_PERSONAL_PROGRAM_REST',JSON.stringify({review:true,exactCatalog:true,forgedRefused:true,completedRefused:true,recipe:true,sets:3,previousRest:90,nextRest:120,addedSeconds:60,actual:true,timer:true,progressionUnchanged:true,coldReplay:true,immutable:true}));
     const different=startScheduledWorkout(w,issue(w,'2026-12-08','custom-other','B'));
     assert.equal(different.status,'training_ready',JSON.stringify(different));
     assert.equal(different.reviews[0].reason,'EXPLICIT_CALIBRATION');

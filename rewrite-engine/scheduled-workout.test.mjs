@@ -3099,6 +3099,66 @@ test('planned custom exercise scoped catalog supports actual ordinary progressio
             console.log('M3E_CONTINUOUS_PERSONAL_REST_METHOD_COMPOSITION',JSON.stringify({restFirst,workouts:3,sets:9,receipts:3,heldLoad:25,
                 exactDose:true,exactCatalog:true,identityLock:true,addedSeconds:60,reset:true,methodRetained:true,exactTimers:4,
                 canonicalReturn:true,priorReferences:2,renewalUnchanged:true,optimize:true,refresh:true,coldReplay:true,immutable:true}));
+            if(restFirst){
+                // Exercise the real renewal boundary once, rather than
+                // treating unchanged renewal metadata as executed renewal.
+                for(const [i,date] of [[3,'2026-12-22'],[4,'2026-12-29']]){
+                    const q=issue(branch,date,'continuous-composed-boundary-'+i);delete q.equipment[0].calibrationLoad;
+                    const predecessor=structuredClone(branch),started=startScheduledWorkout(branch,q);
+                    assert.equal(started.status,'training_ready',JSON.stringify({reason:started.reason,detail:started.detail}));
+                    assert.equal(started.reviews[0].referenceId,predecessor.coachingReceipts.at(-1).receiptId);
+                    assert.equal(started.workspace.activeWorkout.issuance.exercises[0].progressionContext.method,'double');
+                    assert.ok(started.workspace.activeWorkout.rows.every(r=>r.target.restSeconds===90));
+                    const done=finishThree(started);assert.deepEqual(done.timers,[90000,90000]);branch=done.workspace;
+                    assert.deepEqual(branch.finishedWorkouts.slice(0,-1),predecessor.finishedWorkouts);
+                    assert.deepEqual(branch.coachingReceipts.slice(0,-1),predecessor.coachingReceipts);
+                }
+                assert.equal(branch.finishedWorkouts.length,5);assert.ok(branch.plans[0].weeks.every(w=>w.status==='completed'));
+                const renewalController=createBrowserTrainingController({async read(){return structuredClone(branch);},async compareAndSwap(expected,next){
+                    if(expected.revision!==branch.revision||expected.fingerprint!==await fingerprint(branch)||next.revision!==branch.revision+1)return false;
+                    branch=structuredClone(next);return true;
+                }});
+                let serial=0;
+                const now='2027-01-05',renewalSession=createTrainingScreenSession(renewalController,{today:()=>now,
+                    clock:()=>({timebaseId:'composed-continuous-renewal',wallMs:Date.parse(now+'T15:00Z'),elapsedMs:0}),newId:()=> 'composed-renewal-'+(++serial)});
+                await renewalSession.select(methodPlan.id);
+                const completed=structuredClone(branch),review=await renewalSession.reviewNextBlock({workspaceRevision:branch.revision});
+                assert.equal(review.status,'renewal_review_ready',JSON.stringify(review));
+                assert.equal(review.action,'review_maintain_structure');
+                assert.deepEqual(branch,completed);
+                assert.equal((await renewalSession.acceptPlanSettings({accepted:true,fingerprint:review.review.approvalFingerprint})).status,'transaction_committed');
+                const renewed=branch.plans[0],nextWeek=renewed.weeks.at(-1),exit=completed.plans[0].weeks.at(-1);
+                assert.deepEqual(renewed.weeks.slice(0,5),completed.plans[0].weeks);
+                assert.deepEqual(nextWeek.sessions,exit.sessions);
+                assert.equal(nextWeek.sessions[0].exercises[0].prescription.progressionMethod,'double');
+                assert.equal(nextWeek.sessions[0].exercises[0].prescription.restSeconds,90);
+                assert.equal(nextWeek.sessions[0].exercises[0].reviewedPrescription,undefined);
+                assert.deepEqual(renewed.continuous,completed.plans[0].continuous);
+                assert.deepEqual(renewed.customCatalogSnapshots,completed.plans[0].customCatalogSnapshots);
+                assert.deepEqual(branch.coachingReceipts,completed.coachingReceipts);
+                assert.deepEqual(branch.finishedWorkouts,completed.finishedWorkouts);
+                assert.equal((await restoreSavedConstruction(renewed,EXERCISES)).status,'saved_construction_ready');
+                for(const operation of ['optimize','refresh']){
+                    const baseline=structuredClone(branch),recon=await renewalSession.reviewReconstruction({workspaceRevision:branch.revision,operation,fromWeekId:nextWeek.id});
+                    assert.equal(recon.status,'operation_unchanged',JSON.stringify(recon));assert.deepEqual(branch,baseline);
+                }
+                const q=issue(branch,now,'continuous-composed-renewed');delete q.equipment[0].calibrationLoad;
+                const issued=startScheduledWorkout(branch,q);
+                assert.equal(issued.status,'training_ready',JSON.stringify({reason:issued.reason,detail:issued.detail}));
+                assert.equal(issued.reviews[0].referenceId,completed.coachingReceipts.at(-1).receiptId);
+                assert.equal(issued.workspace.activeWorkout.issuance.exercises[0].progressionContext.method,'double');
+                assert.deepEqual(issued.workspace.activeWorkout.issuance.exercises[0].customCatalog,snapshot);
+                assert.ok(issued.workspace.activeWorkout.rows.every(r=>r.target.restSeconds===90));
+                const done=finishThree(issued);assert.deepEqual(done.timers,[90000,90000]);branch=done.workspace;
+                assert.equal(branch.finishedWorkouts.length,6);assert.equal(branch.coachingReceipts.length,6);
+                assert.deepEqual(branch.finishedWorkouts.slice(0,5),completed.finishedWorkouts);
+                assert.deepEqual(branch.coachingReceipts.slice(0,5),completed.coachingReceipts);
+                assert.deepEqual(branch.plans[0].weeks.slice(0,5),completed.plans[0].weeks);
+                assert.deepEqual(restoreWorkout(JSON.parse(JSON.stringify(branch.finishedWorkouts.at(-1)))).state,branch.finishedWorkouts.at(-1));
+                console.log('M3E_CONTINUOUS_COMPOSED_RENEWAL',JSON.stringify({workouts:6,sets:18,receipts:6,maintenance:true,
+                    priorInteriorRetained:true,canonicalNext:true,exactCatalog:true,permissionsUnchanged:true,reviewReadOnly:true,
+                    optimize:true,refresh:true,priorReference:true,exactTimers:2,coldReplay:true,immutable:true}));
+            }
         }
     }
     const different=startScheduledWorkout(w,issue(w,'2026-12-08','custom-other','B'));

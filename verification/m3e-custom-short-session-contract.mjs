@@ -183,3 +183,13 @@ const continuousResetExpected=[true,false].map(restFirst=>({restFirst,workouts:2
 assert.equal(continuousResetLines.length,2,continuousResetMarker+' must occur exactly twice');
 assert.deepEqual(continuousResetLines.map(l=>JSON.parse(l.slice(continuousResetPrefix.length))),continuousResetExpected);
 console.log(continuousResetMarker+'_CONTRACT',JSON.stringify({directions:2,fieldsPerDirection:18,exact:true}));
+
+const composedRenewalMarker='M3E_CONTINUOUS_COMPOSED_RENEWAL';
+const composedRenewalPrefix='# '+composedRenewalMarker+' ';
+const composedRenewalLines=readFileSync(process.argv[2],'utf8').split(/\r?\n/).filter(l=>l.startsWith(composedRenewalPrefix));
+const composedRenewalExpected={workouts:6,sets:18,receipts:6,maintenance:true,
+    priorInteriorRetained:true,canonicalNext:true,exactCatalog:true,permissionsUnchanged:true,reviewReadOnly:true,
+    optimize:true,refresh:true,priorReference:true,exactTimers:2,coldReplay:true,immutable:true};
+assert.equal(composedRenewalLines.length,1,composedRenewalMarker+' must occur exactly once');
+assert.deepEqual(JSON.parse(composedRenewalLines[0].slice(composedRenewalPrefix.length)),composedRenewalExpected);
+console.log(composedRenewalMarker+'_CONTRACT',JSON.stringify({fields:Object.keys(composedRenewalExpected).length,exact:true}));

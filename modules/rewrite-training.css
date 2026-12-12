@@ -1329,3 +1329,20 @@
   #root .wpb.wpb-rewrite-shell [data-program-section-directory] .wpb-ui-list-trailing,
   #root .wpb.wpb-rewrite-shell [data-program-section-directory] .wpb-ui-list-trailing svg{width:16px}
 }
+
+/* Calculator task first, followed by only its relevant inputs. The legacy
+   shared sheet does not receive this task context and is unaffected. */
+#root .wpb.wpb-rewrite-shell [data-calculator-task-context]{
+  display:grid;gap:var(--pi-m3-space-8,8px);min-width:0;
+}
+#root .wpb.wpb-rewrite-shell [data-calculator-task-context]>.wpb-calculator-fields{
+  display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr));
+  gap:var(--pi-m3-space-8,8px);min-width:0;
+}
+#root .wpb.wpb-rewrite-shell [data-calculator-task-context] label{
+  min-width:0;display:grid;gap:var(--pi-m3-space-4,4px);
+}
+#root .wpb.wpb-rewrite-shell [data-calculator-task-context] select{
+  width:100%;min-width:0;min-height:var(--pi-m3-touch-min,48px);
+}
+#root .wpb.wpb-rewrite-shell [data-calculator-task-context]>p{margin:0;overflow-wrap:anywhere}

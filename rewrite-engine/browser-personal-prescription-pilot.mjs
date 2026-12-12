@@ -423,7 +423,11 @@ export async function runBrowserPersonalPrescriptionPilot({composition=null,meth
                 const form=await wait(()=>rowEl()?.querySelector('form button[type=submit]:not(:disabled)')?.form,'actual rest row form');
                 if(index===0&&methodSwitch==='reverse')form.elements.load.value=String([25,20,25][position]);
                 form.elements.reps.value=String(row.target.reps);form.elements.rir.value=String(row.target.rir);
-                sample={...sample,wallMs:sample.wallMs+180000,elapsedMs:sample.elapsedMs+180000};
+                // Model the actual elapsed interval between completed sets:
+                // 10s transition + 35s work, then 45s recovery + 35s work.
+                // The runtime timer uses these actual timestamps, not plan estimates.
+                const elapsed=alternating&&index===1&&position>0?(position%2===1?45000:80000):180000;
+                sample={...sample,wallMs:sample.wallMs+elapsed,elapsedMs:sample.elapsedMs+elapsed};
                 form.requestSubmit();await wait(()=>rowEl()?.dataset.rowStatus==='performed','performed rest row');await idle();
                 const saved=await store.read();
                 if(alternating&&index===1&&position<executionRows.length-1){

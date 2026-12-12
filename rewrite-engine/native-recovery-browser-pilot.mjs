@@ -69,7 +69,7 @@ export async function runNativeRecoveryBrowserPilot({rolling=false}={}){
             host=document.createElement('div');(document.querySelector('[data-standalone-pilot-root]')??document.body).append(host);root=createRoot(host);root.render(createElement(RewriteTrainingScreen,{session:ui}));
             await navigateTrainingPage(host,'Home');
             await wait(()=>host.textContent.includes('Week '+sessionWeekOrdinal(plan,entry.weekId)+' of '+plan.weeks.at(-1).absoluteWeek),'absolute rolling Today week label');
-            await click('Review workout');
+            await click('Start workout');
             for(const b of request.equipment){
                 const area=()=>[...host.querySelectorAll('[data-start-equipment-slot]')].find(n=>n.dataset.startEquipmentSlot===b.slotId);
                 await wait(()=>area()?.dataset.startEquipmentStatus==='gym_binding_ready','ordinary verified stock '+b.slotId);

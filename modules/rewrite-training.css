@@ -1107,3 +1107,11 @@
 }
 #root .wpb.wpb-rewrite-shell .wpb-progress-empty-copy{max-width:36ch;line-height:var(--pi-m3-type-body-large-line,1.5rem)}
 #root .wpb.wpb-rewrite-shell [data-progress-empty-action]{min-height:var(--pi-m3-touch-min,48px);white-space:normal}
+
+/* One clear Today entry into the mandatory start review. Describe the review
+   rather than presenting a second button that performs the identical action. */
+#root .wpb.wpb-rewrite-shell .wpb-home-hero>.wpb-rewrite-today-start-help{
+  margin-block:var(--pi-m3-space-8,8px) var(--pi-m3-space-12,12px);
+  font-size:var(--pi-m3-type-body-small-size,.75rem);line-height:var(--pi-m3-type-body-small-line,1rem);
+  color:inherit;text-align:center;overflow-wrap:anywhere
+}

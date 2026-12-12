@@ -69,7 +69,7 @@ export async function runBrowserShortBodyweightDosePilot(){
             };
             await mount();const predecessor=await store.read();
             const review=async()=>{
-                await click('Review workout');const duration=await wait(()=>host.querySelector('select[name=sessionDuration]:not(:disabled)'),'duration');
+                await click('Start workout');const duration=await wait(()=>host.querySelector('select[name=sessionDuration]:not(:disabled)'),'duration');
                 if(index===0){
                     const load=await wait(()=>[...host.querySelectorAll('input')].find(e=>e.name===slots[0]&&!e.disabled),'dumbbell calibration');load.value='25';
                     const body=[...host.querySelectorAll('input')].find(e=>e.name===slot&&!e.disabled);if(body)body.value='0';

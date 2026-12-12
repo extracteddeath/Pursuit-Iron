@@ -88,7 +88,7 @@ export async function runMountedWaveRestoration(fixture){
         const change=(el,value)=>{const proto=el.tagName==='SELECT'?HTMLSelectElement.prototype:HTMLInputElement.prototype;
             Object.getOwnPropertyDescriptor(proto,'value').set.call(el,String(value));el.dispatchEvent(new Event(el.tagName==='SELECT'?'change':'input',{bubbles:true}));};
         root.render(createElement(RewriteTrainingScreen,{session:ui}));await navigateTrainingPage(host,'Home');
-        (await wait(()=>button('Review workout'),'open actual workout review')).click();
+        (await wait(()=>button('Start workout'),'open actual workout review')).click();
         for(const b of request.equipment){
             const area=()=>[...host.querySelectorAll('[data-start-equipment-slot]')].find(e=>e.dataset.startEquipmentSlot===b.slotId);
             await wait(()=>area(),'actual slot '+b.slotId);

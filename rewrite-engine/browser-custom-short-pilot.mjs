@@ -122,7 +122,7 @@ export async function runBrowserCustomShortPilot({readinessMode=false}={}){
                 console.log('M3E_MOUNTED_READINESS_PREFERENCES',JSON.stringify({actual:true,publicSettings:true,exactReview:true,readOnly:true,cancel:true,committed:true,recipeUnchanged:true,personalProgramUnchanged:true}));
             }
             const before=await store.read();
-            await click('Review workout');
+            await click('Start workout');
             const duration=await wait(()=>host.querySelector('select[name=sessionDuration]:not(:disabled)'),'duration selector');
             if(index===0){
                 const load=await wait(()=>[...host.querySelectorAll('input')].find(e=>e.name===slot&&!e.disabled),'exact calibration');

@@ -111,7 +111,7 @@ export async function runBrowserPersonalPrescriptionPilot({composition=null,meth
             };
             let mountedSession=await mount();
             const startReview=async()=>{
-                await click('Review workout');
+                await click('Start workout');
                 await wait(()=>host.querySelector('select[name=sessionDuration]:not(:disabled)'),'full-session equipment');
                 if(index===0){
                     for(const slotId of sequential?[slot,otherSlot]:[slot]){

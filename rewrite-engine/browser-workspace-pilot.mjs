@@ -1625,7 +1625,7 @@ export async function runBrowserWorkspacePilot(){
             const savedWeek=beforeMount.plans.find(p=>p.id===clockPreview.issuance.planId).weeks.find(w=>w.id===clockPreview.issuance.weekId);
             const savedDay=savedWeek.sessions.find(s=>s.dayId===clockPreview.issuance.dayId);
             check(Number(game.querySelector('[data-game-plan-working-sets]').dataset.gamePlanWorkingSets)===savedDay.exercises.reduce((n,e)=>n+e.sets,0),'game plan exact prescribed sets');
-            (await waitFor(()=>button('Review workout'),'remounted home workout review')).click();
+            (await waitFor(()=>button('Start workout'),'remounted home workout review')).click();
             check(same(beforeMount,await store.read()),'remount cannot write or leave a stale busy lock');
             const machine=await waitFor(()=>selectByOption('cable-c'),'registered machine selection');
             machine.value='cable-c';machine.dispatchEvent(new Event('change',{bubbles:true}));
@@ -4002,7 +4002,7 @@ export async function runBrowserWorkspacePilot(){
                 await navigateTrainingPage(host,page);
             };
             const selectStock=async()=>{
-                (await wait(()=>button('Review workout'),'open mounted equipment')).click();
+                (await wait(()=>button('Start workout'),'open mounted equipment')).click();
                 const area=()=>host.querySelector('[data-start-equipment-slot="'+slotId+'"]');
                 const gym=await wait(()=>{const e=area()?.querySelector('[data-start-equipment-field="Gym"]');return e&&!e.disabled&&[...e.options].some(o=>o.value===gymId)?e:null;},'exact gym choice');
                 change(gym,gymId);
@@ -4237,7 +4237,7 @@ export async function runBrowserWorkspacePilot(){
                 await wait(()=>testPanel.querySelector('[data-peak-test-reason="COMPLETED_ALIGNED_TEST_EVENT_REQUIRED"]')?.textContent.includes('Complete the aligned peak and taper'),'premature test refused');
                 check(same(restored,await fork.read()),'test refusal is read only');
                 await (await import('./browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Home');
-                (await wait(()=>button('Review workout'),'open peak workout review')).click();
+                (await wait(()=>button('Start workout'),'open peak workout review')).click();
                 const equipmentSlot=()=>[...host.querySelectorAll('[data-start-equipment-slot]')].find(e=>e.dataset.startEquipmentSlot===row.slotId);
                 const gym=await wait(()=>{const g=equipmentSlot()?.querySelector('[data-start-equipment-field="Gym"]');
                     return g&&!g.disabled&&[...g.options].some(o=>o.value===barGymId)?g:null;},'settled exact gym choice');
@@ -7651,7 +7651,7 @@ export async function runBrowserAutoCoachPilot(){
             const rowEl=id=>[...host.querySelectorAll('[data-row-id]')].find(e=>e.dataset.rowId===id);
             try{
                 root.render(createElement(RewriteTrainingScreen,{session:shortSession}));
-                (await wait(()=>button('Review workout'),'open short workout review')).click();
+                (await wait(()=>button('Start workout'),'open short workout review')).click();
                 const duration=await wait(()=>host.querySelector('select[name=sessionDuration]:not(:disabled)'),'session duration selector');
                 for(const e of day.exercises){
                     const field=await wait(()=>[...host.querySelectorAll('input')].find(f=>f.name===e.slotId&&!f.disabled),'registered calibration');

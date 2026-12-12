@@ -382,7 +382,7 @@ function FreestylePanel({dashboard,review,routineReview,busy,onReview,onStart,on
 
 function RewriteTodayHero({view,name,busy,onReview,onResume,onPlan,onCoach,children}){
     const next=view.nextSession,active=view.activeWorkout;
-    const [outlineOpen,setOutlineOpen]=useState(true),outlineId=useId();
+    const [outlineOpen,setOutlineOpen]=useState(true),outlineId=useId(),startHelpId=useId();
     if(!next&&!active){
         const boundary=view.mode?.coaching&&view.plan.continuous&&view.plan.weeks.length>0&&view.plan.weeks.every(w=>w.status==='completed');
         if(boundary)return h(UiCard,{className:'wpb-hero wpb-home-hero','data-today-continuous-boundary':true,'data-active-program-id':view.plan.id},
@@ -407,9 +407,9 @@ function RewriteTodayHero({view,name,busy,onReview,onResume,onPlan,onCoach,child
             h('div',{className:'wpb-preview-meta'},active?'Workout in progress · '+rows.filter(r=>r.status==='performed').length+' sets logged':
                 next.session.exercises.length+' exercises · '+sets+' working sets'+(Number.isFinite(seconds)?' · about '+Math.ceil(seconds/60)+' min':''))),
         active?h(UiAction,{variant:'primary',className:'wpb-primary-action',disabled:busy,onClick:onResume},h(Play,{size:18,fill:'currentColor'}),'Resume workout'):
-            view.canStart?h(UiAction,{variant:'primary',className:'wpb-primary-action',disabled:busy,onClick:onReview},h(Play,{size:18,fill:'currentColor'}),'Start workout'):
+            view.canStart?h(UiAction,{variant:'primary',className:'wpb-primary-action',disabled:busy,onClick:onReview,'data-today-start-review':true,'aria-describedby':startHelpId},h(Play,{size:18,fill:'currentColor'}),'Start workout'):
                 h('p',{role:'status'},'Not scheduled for today'),
-        !active&&next&&h('div',{className:'wpb-home-up-secondary'},action('Review workout',onReview,busy||!view.canStart,'text',{className:'wpb-home-preview-action'})),
+        !active&&next&&view.canStart&&h('p',{id:startHelpId,className:'wpb-rewrite-today-start-help'},'Review equipment and working sets before starting.'),
         next&&h('div',{className:'wpb-home-session-preview'},h('section',{className:'wpb-home-session-outline','aria-label':'Session outline'},
             h('h3',{className:'wpb-rewrite-outline-heading'},h(UiAction,{variant:'text',className:'wpb-home-outline-toggle',
                 'aria-expanded':outlineOpen,'aria-controls':outlineId,'data-today-outline-toggle':true,

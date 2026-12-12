@@ -133,7 +133,7 @@ export async function runBrowserPersonalOrderPilot({combined=false,sameWeek=fals
         unmount();store.close();store=await open();controller=createBrowserTrainingController(store);
         check(same(reapplied,await store.read()),'cold edited order');
         await mount();await navigateTrainingPage(document,'Home');
-        await click('Review workout');await wait(()=>host.querySelector('select[name=sessionDuration]:not(:disabled)'),'full-session equipment');
+        await click('Start workout');await wait(()=>host.querySelector('select[name=sessionDuration]:not(:disabled)'),'full-session equipment');
         for(const slotId of order){
             const load=await wait(()=>[...host.querySelectorAll('input')].find(e=>e.name===slotId&&!e.disabled),'calibration '+slotId);load.value='25';
         }
@@ -235,7 +235,7 @@ export async function runBrowserPersonalOrderPilot({combined=false,sameWeek=fals
             }
             unmount();store.close();store=await open();controller=createBrowserTrainingController(store);
             check(same(changed,await store.read()),'cold combined edit');session=await mount();await navigateTrainingPage(document,'Home');
-            await click('Review workout');await wait(()=>host.querySelector('select[name=sessionDuration]:not(:disabled)'),'combined registered equipment');
+            await click('Start workout');await wait(()=>host.querySelector('select[name=sessionDuration]:not(:disabled)'),'combined registered equipment');
             await click('Review prescribed sets');await wait(()=>button('Start reviewed workout'),'combined reviewed start');await idle();
             const start=session.lastStartReview;
             check(start?.reviews?.length===2&&done.coachingReceipts.every(r=>start.reviews.some(v=>v.slotId===r.identity.slotId&&v.referenceId===r.receiptId)),'both exact prior receipt references '+JSON.stringify(start?.reviews));

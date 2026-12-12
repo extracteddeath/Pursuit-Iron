@@ -230,7 +230,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
             const reopen=async()=>{unmount();store.close();await open();await session.select(planId);mount();await idle();};
             const named=async name=>(await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent===name&&!b.disabled),name)).click();
             const startForm=async loads=>{
-                await navigateTrainingPage(document,'Home');await idle();await named('Review workout');
+                await navigateTrainingPage(document,'Home');await idle();await named('Start workout');
                 const row=await wait(()=>host.querySelector('[data-start-equipment-slot]'),'equipment bindings');await idle();
                 const form=row.closest('form');for(const c of loads){const field=form.elements.namedItem(c.slotId);check(field,'exact calibration field');field.value=String(c.load);}
                 form.requestSubmit();
@@ -354,7 +354,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
             const reopen=async()=>{unmount();store.close();await open();await session.select(planId);mount();await idle();};
             const named=async name=>(await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent===name&&!b.disabled),name)).click();
             const reviewWorkout=async(startingLoads=calibrations)=>{
-                await navigateTrainingPage(document,'Home');await idle();await named('Review workout');
+                await navigateTrainingPage(document,'Home');await idle();await named('Start workout');
                 const row=await wait(()=>host.querySelector('[data-start-equipment-slot]'),'equipment bindings');
                 await idle();const form=row.closest('form');
                 for(const c of startingLoads)form.elements.namedItem(c.slotId).value=String(c.load);
@@ -668,7 +668,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
             const planReview=await controller.reviewPlan(planReq);check(planReview.status==='operation_review','audited setup switch plan '+JSON.stringify(planReview).slice(0,600));
             check((await controller.acceptPlan(planReview,{accepted:true,fingerprint:planReview.approvalFingerprint},'setup-switch-plan-create',{selectPlan:true})).status==='transaction_committed','actual approved scheduled plan');
             unmount();store.close();await open();await session.select(planReq.newPlanId);mount();await idle();await navigateTrainingPage(document,'Home');await idle();
-            await named('Review workout');
+            await named('Start workout');
             const pressStart=await wait(()=>host.querySelector('[data-start-equipment-slot="setup:press"]'),'scheduled angle start');
             const curlStart=await wait(()=>host.querySelector('[data-start-equipment-slot="setup:curl"]'),'scheduled attachment start');
             check(pressStart.querySelector('[data-start-setup-summary]').textContent.includes('Incline · 30°')&&curlStart.querySelector('[data-start-setup-summary]').textContent.includes('Rope'),'exact initial scheduled setup disclosures');
@@ -2548,7 +2548,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
         unmount();store.close();await open();await session.select(onePairPlan.id);mount();await idle();await navigateTrainingPage(document,'Home');await idle();
         const homeGame=await wait(()=>host.querySelector('[data-game-plan-working-sets]'),'one-pair actual scheduled game plan');
         check(Number(homeGame.dataset.gamePlanWorkingSets)===firstWorkingSets,'exact first scheduled working dose');
-        (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Review workout'&&!b.disabled),'mounted scheduled review')).click();
+        (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Start workout'&&!b.disabled),'mounted scheduled review')).click();
         await wait(()=>host.querySelectorAll('[data-start-fixed-stock]').length===firstDay.exercises.length,'actual fixed-stock disclosures');await idle();
         const equipmentRows=[...host.querySelectorAll('[data-start-equipment-slot]')];
         check(equipmentRows.length===firstDay.exercises.length&&equipmentRows.every(r=>r.dataset.startEquipmentStatus==='gym_binding_ready'&&r.dataset.startEquipmentGym===homeGym.id&&r.querySelector('[data-start-fixed-stock]').textContent.includes('Registered fixed weight: 20 lb. No lighter or heavier weight')),'every slot physically registered and disclosed');
@@ -2638,7 +2638,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
                 repeatProof={slotId:repeatedSlot,method:ctx.method,decision:decision.reason,previousContext:prior.progressionContext,currentContext:ctx,priorReps:priorRows.map(r=>r.reps),issuedReps:issued.map(r=>r.target.reps),priorReceiptId:prior.receiptId};
                 // Re-enter exact mounted Home path independently. No direct
                 // preview is used as a substitute for the actual UI review.
-                (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Review workout'&&!b.disabled),'second week mounted review')).click();
+                (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Start workout'&&!b.disabled),'second week mounted review')).click();
                 await wait(()=>host.querySelectorAll('[data-start-fixed-stock]').length===expectedSlots.length,'second week stock');await idle();
                 const form=host.querySelector('[data-start-equipment-slot]').closest('form');
                 for(const c of calibrations)form.elements.namedItem(c.slotId).value=String(c.load);
@@ -2814,7 +2814,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
             }else check(reviewed.issuance.exercises.every(e=>['hypertrophy_compound','hypertrophy_isolation'].includes(e.role)&&e.targets.every(t=>t.kind==='working')),'late days hypertrophy only');
             // Independently review the same targets via mounted Home for
             // all five days, then accept the actual mounted button.
-            (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Review workout'&&!b.disabled),'Hybrid mounted equipment review')).click();
+            (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Start workout'&&!b.disabled),'Hybrid mounted equipment review')).click();
             await wait(()=>host.querySelectorAll('[data-start-equipment-slot]').length===expectedSession.exercises.length,'Hybrid mounted physical binding');await idle();
             const equipmentRows=[...host.querySelectorAll('[data-start-equipment-slot]')];
             check(equipmentRows.every(r=>r.dataset.startEquipmentStatus==='gym_binding_ready'&&r.dataset.startEquipmentGym===hybridGymId),'mounted exact physical gym');
@@ -2886,7 +2886,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
             const anchorId=index===0?'barbell_bench':index===1?'back_squat':null;
             if(anchorId)check(references.some(r=>r.exerciseId===anchorId&&r.role==='primary_strength'&&r.previous.length===3&&r.current.length===3),'actual repeated strength anchor with exact three prior/current working sets');
             else check(references.some(r=>['hypertrophy_compound','hypertrophy_isolation'].includes(r.role)),'actual repeated later hypertrophy source');
-            (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Review workout'&&!b.disabled),'repeat-week mounted review')).click();
+            (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Start workout'&&!b.disabled),'repeat-week mounted review')).click();
             await wait(()=>host.querySelectorAll('[data-start-equipment-slot]').length===expectedSession.exercises.length,'repeat-week mounted physical scope');await idle();
             const form=host.querySelector('[data-start-equipment-slot]').closest('form');
             for(const c of calibrations)form.elements.namedItem(c.slotId).value=String(c.load);
@@ -3071,7 +3071,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
                 anchorEvidence.push({exerciseId:a.exerciseId,role:a.role,workingSets:work.length,warmups:warm.map(t=>t.load)});
             }
             if(index>=2)check(reviewed.issuance.exercises.every(e=>['hypertrophy_compound','hypertrophy_isolation'].includes(e.role)&&e.targets.every(t=>t.kind==='working')),'two later PHUL hypertrophy days');
-            (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Review workout'&&!b.disabled),'PHUL mounted review')).click();
+            (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Start workout'&&!b.disabled),'PHUL mounted review')).click();
             await wait(()=>host.querySelectorAll('[data-start-equipment-slot]').length===expectedSession.exercises.length,'PHUL mounted stock');await idle();
             const rows=[...host.querySelectorAll('[data-start-equipment-slot]')];
             check(rows.every(r=>r.dataset.startEquipmentStatus==='gym_binding_ready'&&r.dataset.startEquipmentGym===phulGymId),'mounted exact PHUL gym');
@@ -3135,7 +3135,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
                 const anchorId=dayAnchors.find(a=>a.role==='primary_strength')?.exerciseId??null;
                 check(dayAnchors.every(a=>references.some(r=>r.exerciseId===a.exerciseId&&r.role===a.role&&r.previous.length===3&&r.current.length===3)),'all repeated primary and secondary anchors have exact prior and current three-set doses');
                 if(!anchorId)check(references.some(r=>['hypertrophy_compound','hypertrophy_isolation'].includes(r.role))&&reviewed.issuance.exercises.every(e=>['hypertrophy_compound','hypertrophy_isolation'].includes(e.role)),'actual repeated later hypertrophy source with no strength role');
-                (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Review workout'&&!b.disabled),'repeat-week mounted review')).click();
+                (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Start workout'&&!b.disabled),'repeat-week mounted review')).click();
                 await wait(()=>host.querySelectorAll('[data-start-equipment-slot]').length===expectedSession.exercises.length,'repeat-week mounted physical scope');await idle();
                 const form=host.querySelector('[data-start-equipment-slot]').closest('form');
                 for(const c of calibrations)form.elements.namedItem(c.slotId).value=String(c.load);
@@ -3294,7 +3294,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
                 check(review.status==='workout_start_review'&&review.reviews.every(r=>r.referenceId==null)&&same(before,await store.read()),'independent exact first exposure');
                 const exact=r=>r.identity.gymId===bandGymId&&r.identity.equipmentInstanceId==='home-'+r.identity.exerciseId&&r.identity.attachmentId==='none'&&r.target.unit==='lb'&&r.target.load===(body(r.identity.exerciseId)?0:20);
                 check(review.rows.every(exact)&&review.rows.filter(r=>r.kind==='working').length===sets,'exact reviewed working targets');
-                (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Review workout'&&!b.disabled),'mounted bands review')).click();
+                (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Start workout'&&!b.disabled),'mounted bands review')).click();
                 await wait(()=>host.querySelectorAll('[data-start-equipment-slot]').length===day.exercises.length,'mounted mixed stock');await idle();
                 const rows=[...host.querySelectorAll('[data-start-equipment-slot]')];
                 check(rows.every(r=>r.dataset.startEquipmentStatus==='gym_binding_ready'&&r.dataset.startEquipmentGym===bandGymId),'mounted registered home');
@@ -3372,7 +3372,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
                         references.push({slotId:e.slotId,exerciseId:e.exerciseId,reason:decision.reason,receiptId:prior.receiptId,previous:previousActuals,current:rows.map(r=>({position:r.position,load:r.target.load,reps:r.target.reps,rir:r.target.rir}))});
                     }else check(decision.reason==='EXPLICIT_CALIBRATION'&&!decision.referenceId&&!decision.performanceReference,'new slot calibration cannot borrow any predecessor');
                 }
-                (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Review workout'&&!b.disabled),'mounted mixed repeat review')).click();
+                (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Start workout'&&!b.disabled),'mounted mixed repeat review')).click();
                 await wait(()=>host.querySelectorAll('[data-start-equipment-slot]').length===day.exercises.length,'mounted repeat stock');await idle();
                 const form=host.querySelector('[data-start-equipment-slot]').closest('form');
                 for(const c of calibrations)form.elements.namedItem(c.slotId).value=String(c.load);
@@ -3550,7 +3550,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
                         check(anchor&&anchor.targets.filter(t=>t.kind==='working').length===3&&anchor.targets.some(t=>t.kind==='warmup'),'garage real strength warmups and anchor');
                         if(weekIndex)check(references.some(r=>r.exerciseId===id&&r.previous.length===3),'garage repeat strength receipt');
                     }else check(review.issuance.exercises.every(e=>e.role.startsWith('hypertrophy_')&&e.targets.every(t=>t.kind==='working')),'garage later hypertrophy only');
-                    (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Review workout'&&!b.disabled),'garage mounted equipment review')).click();
+                    (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Start workout'&&!b.disabled),'garage mounted equipment review')).click();
                     await wait(()=>host.querySelectorAll('[data-start-equipment-slot]').length===day.exercises.length,'garage mounted exact stock');await idle();
                     const rows=[...host.querySelectorAll('[data-start-equipment-slot]')];
                     check(rows.every(r=>r.dataset.startEquipmentStatus==='gym_binding_ready'&&r.dataset.startEquipmentGym===gymId),'garage mounted registered gym');
@@ -3722,7 +3722,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
                         }else check(!decision.referenceId&&!decision.performanceReference,'new two-day slot never borrows another day');
                     }
                     check(review.issuance.exercises.every(e=>e.role.startsWith('hypertrophy_')&&e.targets.every(t=>t.kind==='working')),'two-day productive hypertrophy only');
-                    (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Review workout'&&!b.disabled),'two-day mounted equipment review')).click();
+                    (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Start workout'&&!b.disabled),'two-day mounted equipment review')).click();
                     await wait(()=>host.querySelectorAll('[data-start-equipment-slot]').length===day.exercises.length,'two-day mounted exact stock');await idle();
                     const rows=[...host.querySelectorAll('[data-start-equipment-slot]')];
                     check(rows.every(r=>r.dataset.startEquipmentStatus==='gym_binding_ready'&&r.dataset.startEquipmentGym===gymId),'two-day mounted registered gym');
@@ -3892,7 +3892,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
                         }else check(!decision.referenceId&&!decision.performanceReference,'new arnold slot never borrows another day');
                     }
                     check(review.issuance.exercises.every(e=>e.role.startsWith('hypertrophy_')&&e.targets.every(t=>t.kind==='working')),'arnold productive hypertrophy only');
-                    (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Review workout'&&!b.disabled),'arnold mounted equipment review')).click();
+                    (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Start workout'&&!b.disabled),'arnold mounted equipment review')).click();
                     await wait(()=>host.querySelectorAll('[data-start-equipment-slot]').length===day.exercises.length,'arnold mounted exact stock');await idle();
                     const rows=[...host.querySelectorAll('[data-start-equipment-slot]')];
                     check(rows.every(r=>r.dataset.startEquipmentStatus==='gym_binding_ready'&&r.dataset.startEquipmentGym===gymId),'arnold mounted registered gym');

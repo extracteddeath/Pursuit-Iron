@@ -66,7 +66,7 @@ export async function runBrowserShortPairPilot(){
             };
             await mount();const predecessor=await store.read();
             const review=async()=>{
-                await click('Review workout');const duration=await wait(()=>host.querySelector('select[name=sessionDuration]:not(:disabled)'),'duration');
+                await click('Start workout');const duration=await wait(()=>host.querySelector('select[name=sessionDuration]:not(:disabled)'),'duration');
                 if(index===0){
                     for(const slot of slots){const load=await wait(()=>[...host.querySelectorAll('input')].find(e=>e.name===slot&&!e.disabled),'calibration '+slot);load.value='40';}
                     duration.value='20';duration.dispatchEvent(new Event('change',{bubbles:true}));

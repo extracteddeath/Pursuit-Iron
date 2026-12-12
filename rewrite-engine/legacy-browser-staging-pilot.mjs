@@ -83,6 +83,10 @@ async function auditMountedDestinationGeometry(page,destination){
                 });
                 const search=main.querySelector('[data-settings-search]');
                 const outline=main.querySelector('[data-today-outline-toggle]'),outlineRect=outline?.getBoundingClientRect();
+                const start=main.querySelector('[data-today-start-review]'),hero=start?.closest('[data-rewrite-today-hero]');
+                const homeStart=start?{label:start.textContent.trim(),count:hero.querySelectorAll('[data-today-start-review]').length,
+                    duplicate:[...hero.querySelectorAll('button')].some(b=>b.textContent.trim()==='Review workout'),
+                    described:document.getElementById(start.getAttribute('aria-describedby'))?.textContent,height:start.getBoundingClientRect().height}:null;
                 const progressNav=destination==='Progress'?{
                     history:main.querySelectorAll('[data-rewrite-destination="History"]').length,
                     strength:main.querySelectorAll('[data-rewrite-destination="Strength"]').length,
@@ -92,7 +96,7 @@ async function auditMountedDestinationGeometry(page,destination){
                 const selected=[...nav.querySelectorAll('[aria-current="page"]')].map(b=>b.dataset.tab);
                 return {width:innerWidth,heading:title.textContent,headingInside:t.left>=bounds.left-1&&t.right<=bounds.right+1,
                     headingUnclipped:title.scrollWidth<=title.clientWidth+1&&title.scrollHeight<=title.clientHeight+1,
-                    overflow:main.scrollWidth>main.clientWidth+1,selected,tools,progressNav,
+                    overflow:main.scrollWidth>main.clientWidth+1,selected,tools,progressNav,homeStart,
                     homeOutline:outline?{height:outlineRect.height,inside:outlineRect.left>=bounds.left-1&&outlineRect.right<=bounds.right+1,
                         expanded:outline.getAttribute('aria-expanded')==='true',count:outline.querySelector('span')?.textContent,
                         rows:main.querySelectorAll('[data-today-outline-content] li').length}:null,
@@ -109,6 +113,8 @@ async function auditMountedDestinationGeometry(page,destination){
             if(destination==='Settings')assert.deepEqual(row.settingsSearch,{label:'Find a setting',shared:true});
             if(destination==='Home')assert.ok(row.homeOutline?.height>=47.9&&row.homeOutline.inside&&row.homeOutline.expanded&&
                 row.homeOutline.count===row.homeOutline.rows+' exercises',JSON.stringify(row));
+            if(destination==='Home')assert.ok(row.homeStart?.label==='Start workout'&&row.homeStart.count===1&&!row.homeStart.duplicate&&
+                row.homeStart.described==='Review equipment and working sets before starting.'&&row.homeStart.height>=47.9,JSON.stringify(row));
             if(destination==='Progress')assert.ok(row.progressNav.history===1&&row.progressNav.historyTab&&row.progressNav.strength===1&&
                 (!row.progressNav.emptyAction||['View next workout','Return to Today','Go to Today'].includes(row.progressNav.emptyAction)),JSON.stringify(row));
             results.push(row);
@@ -2117,7 +2123,7 @@ try{
                 }finally{await isolated.close();}
             }
             await navigate(page,'Home');
-            await click('Review workout');
+            await click('Start workout');
             await visible('[data-deferred-stock-review]');
             const fields=await page.evaluate(()=>{
                 const form=[...document.querySelectorAll('form')].find(f=>f.querySelector('[name="sessionDuration"]'));
@@ -4551,7 +4557,7 @@ try{
                             const now=new Date(),today=[now.getFullYear(),String(now.getMonth()+1).padStart(2,'0'),String(now.getDate()).padStart(2,'0')].join('-');
                             const due=calendarToday(selected,today);
                             check(first.dataset.nextSession===due.next.dayId,'actual next workout matches approved calendar');
-                            await click('Review workout');
+                            await click('Start workout');
                             const form=await waitFrame(doc=>[...doc.querySelectorAll('form')].find(f=>f.querySelector('[name="sessionDuration"]')),'first replacement workout equipment');
                             const next=selected.weeks.find(w=>w.id===due.next.weekId).sessions.find(s=>s.dayId===due.next.dayId);
                             const {resolveLoadInventory}=await import('/rewrite-engine/load-inventory.mjs');

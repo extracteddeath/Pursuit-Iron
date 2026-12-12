@@ -65,7 +65,7 @@ export async function runBrowserReducedDosePilot(method){
                 root.render(createElement(RewriteTrainingScreen,{session:presented}));await idle();
             };
             await mount();const predecessor=await store.read();
-            await click('Review workout');
+            await click('Start workout');
             await wait(()=>host.querySelector('select[name=sessionDuration]:not(:disabled)'),'equipment selection');
             if(index===0){const load=await wait(()=>[...host.querySelectorAll('input')].find(e=>e.name===slot&&!e.disabled),'calibration');load.value='40';}
             await click('Review prescribed sets');await wait(()=>button('Start reviewed workout'),'reviewed start');await idle();

@@ -1,5 +1,5 @@
 // Isolated real Chromium IndexedDB acceptance; no invented actuals.
-export async function runBrowserPersonalOrderPilot(){
+export async function runBrowserPersonalOrderPilot({combined=false}={}){
     const {openBrowserWorkspaceStore}=await import('./browser-workspace-store.mjs');
     const {createAppStorageOwnership}=await import('../modules/app-storage-ownership.js');
     const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
@@ -21,7 +21,7 @@ export async function runBrowserPersonalOrderPilot(){
     const capture=async(name,el)=>{
         el?.scrollIntoView({block:'center',behavior:'instant'});
         await new Promise(r=>setTimeout(r,160));
-        if(globalThis.captureCustomShort)await globalThis.captureCustomShort(name);
+        if(globalThis.captureCustomShort)await globalThis.captureCustomShort(combined?'combined-'+name:name);
     };
     const wait=async(fn,msg)=>{const until=performance.now()+15000;
         while(performance.now()<until){const x=fn();if(x)return x;await new Promise(r=>setTimeout(r,25));}
@@ -34,7 +34,7 @@ export async function runBrowserPersonalOrderPilot(){
     try{
         store=await open();check(await store.initializeEmpty({accepted:true}),'initialize isolated workspace');
         controller=createBrowserTrainingController(store);
-        const date='2026-12-01',at=Date.parse(date+'T12:00Z');
+        let date='2026-12-01';const at=Date.parse(date+'T12:00Z');
         const def=await controller.reviewProfileChange({workspaceRevision:(await store.read()).revision,id:'personal-order-definition',
             type:'custom_exercise',at,previousEventId:null,value:{exerciseId:id,name,baseExerciseId:'cable_curl',notes:'Exact setup',archived:false}});
         check(def.status==='profile_change_review',JSON.stringify(def));
@@ -84,6 +84,10 @@ export async function runBrowserPersonalOrderPilot(){
                 const presented={...session,reviewPlanSettings:async request=>{
                     const result=await session.reviewPlanSettings(request);
                     if(result.status==='operation_review')presented.lastSettingsReview=structuredClone(result);
+                    return result;
+                },reviewStart:async request=>{
+                    const result=await session.reviewStart(request);
+                    if(result.status==='workout_start_review')presented.lastStartReview=structuredClone(result);
                     return result;
                 }};
                 root.render(createElement(RewriteTrainingScreen,{session:presented}));await idle();return presented;
@@ -162,6 +166,87 @@ export async function runBrowserPersonalOrderPilot(){
         await capture('personal-order-history',details);check(same(done,await store.read()),'History read-only');
         unmount();store.close();store=await open();controller=createBrowserTrainingController(store);
         check(same(done,await store.read())&&legacy===localStorage.getItem('wpb:v1')&&live===localStorage.getItem('wpb:live'),'cold completed and original storage untouched');
+        if(combined){
+            // The earlier reversed six-set workout is now durable. Review
+            // week two from actual History, not a fresh synthetic program.
+            date='2026-12-08';
+            sample={timebaseId:'personal-order-prescription',wallMs:Date.parse(date+'T15:00Z'),elapsedMs:0};
+            let session=await mount();await navigateTrainingPage(document,'Program');
+            const nextWeek=done.plans[0].weeks[1],nextDay=nextWeek.sessions[0],personal=nextDay.exercises.find(e=>e.slotId===slot);
+            const prior=personal.prescription,reps=[Math.min(prior.reps[0]+1,prior.reps[1]),prior.reps[1]],rir=prior.rir===5?4:prior.rir+1;
+            const reviewPrescription=async()=>{
+                const picker=await wait(()=>host.querySelector('[data-program-edit-week]:not(:disabled)'),'next week picker');
+                picker.value=nextWeek.id;picker.dispatchEvent(new Event('change',{bubbles:true}));
+                const editor=await wait(()=>host.querySelector('[data-program-prescription-editor]'),'combined prescription editor');editor.open=true;
+                const form=await wait(()=>editor.querySelector('[data-program-prescription-slot="'+slot+'"]'),'combined personal form');
+                check(form.textContent.includes(name)&&!form.elements.method,'exact named personal form and retained method');
+                form.elements.sets.value=String(personal.sets);form.elements.repMin.value=String(reps[0]);
+                form.elements.repMax.value=String(reps[1]);form.elements.rir.value=String(rir);form.requestSubmit();
+                const review=await wait(()=>host.querySelector('[data-program-prescription-review]'),'combined named review');await idle();
+                check(review.textContent.includes('Week 2 · '+name)&&review.textContent.includes('Verified-history load progression stays engine-managed.'),'named reviewed change');
+                return review;
+            };
+            await reviewPrescription();check(same(done,await store.read()),'combined read-only review');
+            const stale=session.lastSettingsReview?.approvalFingerprint;check(typeof stale==='string','actual combined cancelled fingerprint');
+            await click('Cancel review');await idle();
+            check((await session.acceptPlanSettings({accepted:true,fingerprint:stale})).reason==='EXACT_PLAN_SETTINGS_APPROVAL_REQUIRED'&&same(done,await store.read()),'cancelled combined approval refused');
+            const review=await reviewPrescription();await capture('prescription-review',review);
+            await click('Apply reviewed settings');await wait(()=>button('Undo last settings change'),'combined commit');await idle();
+            const changed=await store.read(),changedWeek=changed.plans[0].weeks[1],changedRow=changedWeek.sessions[0].exercises.find(e=>e.slotId===slot);
+            check(same(changed.plans[0].weeks[0],done.plans[0].weeks[0])&&same(changedWeek.audit,nextWeek.audit),'first week and audited dose retained');
+            check(same(changed.plans[0].customCatalogSnapshots,done.plans[0].customCatalogSnapshots)&&same(changed.gymRegistry,done.gymRegistry),'exact catalog and stock retained');
+            check(same(changed.finishedWorkouts,done.finishedWorkouts)&&same(changed.coachingReceipts,done.coachingReceipts),'immutable actual predecessors');
+            check(changedRow.sets===3&&same(changedRow.prescription.reps,reps)&&changedRow.prescription.rir===rir&&changedRow.prescription.progressionMethod===prior.progressionMethod,'exact new prescription');
+            const saved=await restoreSavedConstruction(changed.plans[0],EXERCISES);check(saved.status==='saved_construction_ready','combined saved recipe');
+            for(const operation of ['optimize','refresh']){
+                const result=await reviewPlanOperation(changed,{operation,expectedWorkspaceRevision:changed.revision,sourcePlanId:planId,
+                    expectedPlanRevision:changed.plans[0].revision,targetPolicyVersion:plan.policyVersion,scopeWeekIds:[nextWeek.id],
+                    construction:saved.construction,recordConstructionRecipe:true});
+                check(result.status==='operation_unchanged','combined '+operation+' '+JSON.stringify({reason:result.reason,detail:result.detail}));
+            }
+            unmount();store.close();store=await open();controller=createBrowserTrainingController(store);
+            check(same(changed,await store.read()),'cold combined edit');session=await mount();await navigateTrainingPage(document,'Home');
+            await click('Review workout');await wait(()=>host.querySelector('select[name=sessionDuration]:not(:disabled)'),'combined registered equipment');
+            await click('Review prescribed sets');await wait(()=>button('Start reviewed workout'),'combined reviewed start');await idle();
+            const start=session.lastStartReview;
+            check(start?.reviews?.length===2&&done.coachingReceipts.every(r=>start.reviews.some(v=>v.slotId===r.identity.slotId&&v.referenceId===r.receiptId)),'both exact prior receipt references '+JSON.stringify(start?.reviews));
+            check(start.rows.length===6&&same(changed,await store.read()),'six reviewed sets read only');
+            await capture('prescription-start',host.querySelector('[data-preview-row]'));
+            await click('Start reviewed workout');await wait(()=>host.querySelector('[data-row-id]'),'combined actual logger');await idle();
+            const issued=(await store.read()).activeWorkout,context=issued.issuance.exercises.find(e=>e.identity.slotId===slot);
+            check(same(context.customCatalog,snapshot)&&same(context.progressionContext.reps,reps)&&context.progressionContext.rir===rir&&context.progressionContext.method===prior.progressionMethod,'exact issued catalog and progression context');
+            check(same(issued.rows.map(r=>r.identity.slotId),nextDay.exercises.flatMap(e=>Array(e.sets).fill(e.slotId))),'second actual order');
+            check(issued.rows.filter(r=>r.identity.slotId===slot).every(r=>r.issuedTarget.rir===rir&&r.issuedTarget.reps>=reps[0]&&r.issuedTarget.reps<=reps[1]&&[20,25,30].includes(r.issuedTarget.load)),'exact new targets');
+            for(const [index,row] of issued.rows.entries()){
+                const rowEl=()=>[...host.querySelectorAll('[data-row-id]')].find(e=>e.dataset.rowId===row.id);
+                const form=await wait(()=>rowEl()?.querySelector('form button[type=submit]:not(:disabled)')?.form,'combined actual row '+row.id);
+                form.elements.reps.value=String(row.target.reps);form.elements.rir.value=String(row.target.rir);
+                sample={...sample,wallMs:sample.wallMs+180000,elapsedMs:sample.elapsedMs+180000};
+                form.requestSubmit();await wait(()=>rowEl()?.dataset.rowStatus==='performed','combined performed row');await idle();
+                if(index===0){
+                    const state=await store.read();check(state.activeWorkout.timer.deadline-state.activeWorkout.timer.startedAt===90000,'exact 90 second timer');
+                    await capture('prescription-logger',rowEl());unmount();store.close();store=await open();controller=createBrowserTrainingController(store);
+                    await mount();await wait(()=>host.querySelector('[data-row-id]'),'combined cold active workout');
+                    check(same(state,await store.read()),'cold active timer and first actual row');
+                }
+            }
+            await click('Finish workout');await wait(()=>host.querySelector('[data-workout-completion]'),'combined second completion');await idle();
+            const final=await store.read(),second=final.finishedWorkouts.at(-1);
+            check(final.finishedWorkouts.length===2&&final.finishedWorkouts.every(w=>w.rows.length===6&&w.rows.every(r=>r.status==='performed')),'two real six-set completions');
+            check(final.coachingReceipts.length===4&&same(workoutReceipts(second).receipts,final.coachingReceipts.slice(2))&&same(final.coachingReceipts.slice(0,2),done.coachingReceipts),'four exact receipts');
+            check(same(final.finishedWorkouts[0],finished)&&same(final.history,original.history)&&same(final.plans[0].weeks.map(w=>w.sessions),changed.plans[0].weeks.map(w=>w.sessions)),'immutable history and reviewed prescriptions');
+            check(final.finishedWorkouts.every(w=>same(restoreWorkout(JSON.parse(JSON.stringify(w))).state,w)),'both workouts replay');
+            (await wait(()=>host.querySelector('[data-workout-completion-history]:not(:disabled)'),'combined completion History')).click();
+            const secondCard=await wait(()=>host.querySelector('[data-history-workout="'+second.workoutId+'"]'),'combined second History');
+            const secondDetails=secondCard.querySelector('[data-history-recorded-rows]');secondDetails.open=true;
+            check(secondDetails.querySelectorAll('[data-history-row]').length===6,'six second History rows');
+            await capture('prescription-history',secondDetails);check(same(final,await store.read()),'combined History read only');
+            unmount();store.close();store=await open();controller=createBrowserTrainingController(store);
+            check(same(final,await store.read())&&legacy===localStorage.getItem('wpb:v1')&&live===localStorage.getItem('wpb:live'),'combined cold completion and original storage untouched');
+            return {actual:true,workouts:2,sets:12,receipts:4,priorReferences:2,exactCatalog:true,methodRetained:true,
+                exactTargets:true,firstOrder:true,secondOrder:true,publicReview:true,staleRefused:true,optimize:true,refresh:true,
+                exactTimer:true,history:true,coldReplay:true,immutable:true};
+        }
         return {actual:true,publicReview:true,cancel:true,commit:true,undo:true,reapply:true,recipe:true,sets:6,unchangedAudit:true,
             unchangedOtherWeeks:true,optimize:true,refresh:true,actualOrder:true,receipts:2,coldReplay:true,immutable:true};
     }finally{unmount();store?.close();owner.release();}

@@ -8,3 +8,12 @@ const lines=readFileSync(process.argv[2],'utf8').split(/\r?\n/).filter(l=>l.star
 assert.equal(lines.length,1,marker+' must occur exactly once');
 assert.deepEqual(JSON.parse(lines[0].slice(prefix.length)),expected);
 console.log(marker+'_CONTRACT',JSON.stringify({fields:Object.keys(expected).length,exact:true}));
+
+const readinessMarker='M3E_CUSTOM_HISTORICAL_READINESS';
+const readinessExpected={actual:true,performedSets:2,omittedSets:4,recentMilliSets:2000,plannedMilliSets:3000,combinedMilliSets:5000,
+    canonicalOnly:true,changedCatalogIgnored:true,exactOverlap:true,corruptReplayRefused:true,immutable:true};
+const readinessPrefix='# '+readinessMarker+' ';
+const readinessLines=readFileSync(process.argv[2],'utf8').split(/\r?\n/).filter(l=>l.startsWith(readinessPrefix));
+assert.equal(readinessLines.length,1,readinessMarker+' must occur exactly once');
+assert.deepEqual(JSON.parse(readinessLines[0].slice(readinessPrefix.length)),readinessExpected);
+console.log(readinessMarker+'_CONTRACT',JSON.stringify({fields:Object.keys(readinessExpected).length,exact:true}));

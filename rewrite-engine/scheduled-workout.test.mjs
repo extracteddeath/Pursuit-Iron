@@ -3035,6 +3035,46 @@ test('scheduled manual amplifier cannot bypass adverse exact-scope lineage with 
     };
     checkDecision(h2);
     checkDecision(h3);
+    // Independently execute an interrupted reentry from the same accepted
+    // review. All stages can be logged but a recovered clock between
+    // actuals cannot certify that the original suspension is resolved.
+    const beforeInterrupted=structuredClone(w);
+    await act('start_manual_amplifier',{review:approved,approved:true});
+    const interruptedRows=w.activeWorkout.rows.filter(r=>r.kind==='extension');
+    const firstStage=interruptedRows[0];
+    await act('complete',{rowId:firstStage.id,actual:{load:firstStage.target.load,reps:firstStage.target.reps,rir:0,unit:'lb'}});
+    let recoveredSample={wallMs:w.activeWorkout.issuance.issuedAt+3600000,elapsedMs:2000,timebaseId:'manual-reentry-recovered-clock'};
+    const recovered=reviewScheduledClockRecovery(w,recoveredSample,'restart_remaining');
+    assert.equal(recovered.status,'workout_clock_recovery_review',JSON.stringify(recovered));
+    const recoveredRows=structuredClone(w.activeWorkout.rows);
+    const recoveredResult=await commitScheduledTraining(store,{...event(w,'recover_clock',{at:recovered.at,recovery:recovered,approved:true}),clockSample:recoveredSample},'event');
+    assert.equal(recoveredResult.status,'training_ready',JSON.stringify(recoveredResult));
+    assert.deepEqual(w.activeWorkout.rows,recoveredRows);
+    const afterRecovery=async(type,extra={})=>{
+        recoveredSample={...recoveredSample,wallMs:recoveredSample.wallMs+181000,elapsedMs:recoveredSample.elapsedMs+181000};
+        const projected=reviewScheduledWorkoutClock(w,recoveredSample);
+        const result=await commitScheduledTraining(store,{...event(w,type,{...extra,at:projected.logicalNow}),clockSample:recoveredSample},'event');
+        assert.equal(result.status,'training_ready',JSON.stringify(result));
+    };
+    for(const row of interruptedRows.slice(1))
+        await afterRecovery('complete',{rowId:row.id,actual:{load:row.target.load,reps:row.target.reps,rir:0,unit:'lb'}});
+    await afterRecovery('finish');
+    const interruptedSnapshot=w.finishedWorkouts.at(-1),interruptedReceipt=w.coachingReceipts.at(-1);
+    const {clockInterruptedExposure}=await import('./workout-clock.mjs');
+    const {reviewManualAmplifierLineage}=await import('./amplifier-progression.mjs');
+    assert.equal(clockInterruptedExposure(interruptedSnapshot,slot),true);
+    assert.equal(amplifierExposure(interruptedSnapshot,interruptedReceipt).status,'completed');
+    const interruptedLineage=reviewManualAmplifierLineage({workspace:w,identity:interruptedReceipt.identity,unit:interruptedReceipt.unit,
+        context:comparable,planId:interruptedReceipt.planId,dayId:interruptedReceipt.dayId,asOf:interruptedReceipt.completedAt+1,type:'drop_set'});
+    assert.equal(interruptedLineage.status,'hold_review');
+    assert.equal(interruptedLineage.hold?.receiptId,origin.receiptId);
+    assert.equal(interruptedLineage.reentry,undefined);
+    assert.deepEqual(w.finishedWorkouts.slice(0,-1),beforeInterrupted.finishedWorkouts);
+    assert.deepEqual(restoreWorkout(JSON.parse(JSON.stringify(interruptedSnapshot))).state,interruptedSnapshot);
+    console.log('M3E_MANUAL_INTERRUPTED_REENTRY',JSON.stringify({actual:true,performedStages:interruptedRows.length,clockRecovered:true,originalSuspensionRetained:true,coldReplay:true,immutable:true}));
+    // Return to the untouched fixture checkpoint for the uninterrupted
+    // acceptance path and its existing exact nine-workout assertions.
+    w=beforeInterrupted;
     await act('start_manual_amplifier',{review:approved,approved:true});
     for(const row of w.activeWorkout.rows.filter(r=>r.kind==='extension'))
         await act('complete',{rowId:row.id,actual:{load:row.target.load,reps:row.target.reps,rir:0,unit:'lb'}});

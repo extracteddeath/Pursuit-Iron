@@ -8,6 +8,10 @@ on:
       - 'rewrite-engine/browser-training-view.mjs'
       - 'rewrite-engine/plan-operations.mjs'
       - 'rewrite-engine/prescription-policy.mjs'
+      - 'modules/ui-primitives.js'
+      - 'modules/rewrite-training.css'
+      - 'modules/m3e-foundation.js'
+      - 'modules/presentation-theme.js'
       - '.github/workflows/m3e-personal-alternating-method.yml'
   workflow_dispatch:
 permissions:
@@ -28,7 +32,7 @@ jobs:
           export CHROME_BIN="$(command -v google-chrome || command -v chromium)"
           test -n "$CHROME_BIN"
           node scripts/finalize-release.mjs
-          PURSUIT_PERSONAL_ALTERNATING_METHOD_ONLY=1 PURSUIT_UI_PARITY_SCREENSHOTS="$RUNNER_TEMP/m3e-alternating-method" node rewrite-engine/legacy-browser-staging-pilot.mjs
+          PURSUIT_PERSONAL_ALTERNATING_METHOD_ONLY=1 PURSUIT_M3E_REVIEW_GEOMETRY=1 PURSUIT_UI_PARITY_SCREENSHOTS="$RUNNER_TEMP/m3e-alternating-method" node rewrite-engine/legacy-browser-staging-pilot.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:

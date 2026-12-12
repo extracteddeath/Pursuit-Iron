@@ -21,7 +21,7 @@ export async function runBrowserPersonalPrescriptionPilot({composition=null,meth
     const capture=async(name,el)=>{
         el?.scrollIntoView({block:'center',behavior:'instant'});
         await new Promise(r=>setTimeout(r,160));
-        if(globalThis.captureCustomShort)await globalThis.captureCustomShort(methodSwitch?'method-switch-'+name:composition?composition+'-'+name:name);
+        if(globalThis.captureCustomShort)await globalThis.captureCustomShort(methodSwitch?(methodSwitch==='reverse'?'method-reverse-':'method-switch-')+name:composition?composition+'-'+name:name);
     };
     const wait=async(fn,msg)=>{const until=performance.now()+15000;
         while(performance.now()<until){const x=fn();if(x)return x;await new Promise(r=>setTimeout(r,25));}
@@ -53,6 +53,11 @@ export async function runBrowserPersonalPrescriptionPilot({composition=null,meth
                 days:[{id:'upper',maximumSeconds:1800,overheadSeconds:60,maxVisits:4,maxBarbellVisits:0}],
                 visits:[{id:slot,exerciseId:id,dayId:'upper',requiredSets:3,minimumVisitSets:3,maximumSets:3,setupSeconds:45,activeSeconds:35,restSeconds:90,role:'hypertrophy_isolation'}],
                 minimumWorkingSets:3,maximumWorkingSets:3,minimumPreviousSetRatioPermille:0,maximumPreviousSetRatioPermille:null}]}};
+        if(methodSwitch==='reverse'){
+            const visit=construction.input.phases[0].visits[0];
+            visit.progressionSelection={status:'method_selected',method:'dynamic',source:'manual',reason:'EXPLICIT_METHOD_RETAINED'};
+            visit.loadingMode='external_load';
+        }
         const created=await controller.reviewPlan({operation:'create_program',expectedWorkspaceRevision:(await store.read()).revision,
             targetPolicyVersion:'rewrite-v1',newPlanId:planId,preferences,construction,calendar:{},recordConstructionRecipe:true});
         check(created.status==='operation_review',JSON.stringify(created).slice(0,4000));
@@ -145,10 +150,14 @@ export async function runBrowserPersonalPrescriptionPilot({composition=null,meth
                     picker.value=weekId;picker.dispatchEvent(new Event('change',{bubbles:true}));
                     const editor=await wait(()=>host.querySelector('[data-program-prescription-editor]'),'prescription editor');editor.open=true;
                     const form=await wait(()=>editor.querySelector('[data-program-prescription-slot="'+slot+'"]'),'personal prescription form');
-                    check(form.textContent.includes(name)&&!form.elements.method,'named personal editor retains method');
-                    form.elements.sets.value='3';form.elements.repMin.value=String(reps[0]);form.elements.repMax.value=String(reps[1]);form.elements.rir.value=String(rir);
-                    if(methodSwitch){const control=await wait(()=>form.querySelector('[data-personal-method-switch]:not(:disabled)'),'public method switch');control.click();}
-                    else form.requestSubmit();
+                    check(form.textContent.includes(name)&&!form.elements?.method,'named personal editor retains method');
+                    if(methodSwitch){
+                        if(methodSwitch==='reverse')check(!form.querySelector('[name=sets]'),'recipe-owned method exposes no dose editor');
+                        const control=await wait(()=>form.querySelector('[data-personal-method-switch]:not(:disabled)'),'public method switch');control.click();
+                    }else{
+                        form.elements.sets.value='3';form.elements.repMin.value=String(reps[0]);form.elements.repMax.value=String(reps[1]);form.elements.rir.value=String(rir);
+                        form.requestSubmit();
+                    }
                     const proposal=await wait(()=>host.querySelector('[data-program-prescription-review]'),'personal prescription proposal');await idle();
                     check(proposal.textContent.includes('Week 2 · '+name)&&
                         proposal.textContent.includes('3 × '+prior.reps.join('–')+' · '+prior.rir+' RIR → 3 × '+reps.join('–')+' · '+rir+' RIR')&&
@@ -225,7 +234,7 @@ export async function runBrowserPersonalPrescriptionPilot({composition=null,meth
                 const next=mountedSession.lastStartReview;
                 check(next?.reviews[0]?.referenceId===firstReceipt.receiptId,'exact first receipt progression reference '+JSON.stringify(next?.reviews));
                 check(next.rows.length===3&&next.rows.every(r=>r.target.rir===rir&&r.target.reps>=reps[0]&&r.target.reps<=reps[1]&&[20,25,30].includes(r.target.load)),'exact new issued targets');
-                if(methodSwitch)check(next.reviews[0].reason==='CHANGED_PRESCRIPTION_CONSERVATIVE_HOLD'&&next.rows.every(r=>r.target.load===25&&r.target.reps===reps[0]),'exact method boundary hold');
+                if(methodSwitch)check(next.reviews[0].reason==='CHANGED_PRESCRIPTION_CONSERVATIVE_HOLD'&&next.rows.every(r=>r.target.load===(methodSwitch==='reverse'?20:25)&&r.target.reps===reps[0]),'exact method boundary hold');
                 await capture('personal-prescription-start',host.querySelector('[data-preview-row]'));
             }else await startReview();
             const predecessor=await store.read();
@@ -237,6 +246,7 @@ export async function runBrowserPersonalPrescriptionPilot({composition=null,meth
             for(const [position,row] of active.rows.entries()){
                 const rowEl=()=>[...host.querySelectorAll('[data-row-id]')].find(e=>e.dataset.rowId===row.id);
                 const form=await wait(()=>rowEl()?.querySelector('form button[type=submit]:not(:disabled)')?.form,'actual rest row form');
+                if(index===0&&methodSwitch==='reverse')form.elements.load.value=String([25,20,25][position]);
                 form.elements.reps.value=String(row.target.reps);form.elements.rir.value=String(row.target.rir);
                 sample={...sample,wallMs:sample.wallMs+180000,elapsedMs:sample.elapsedMs+180000};
                 form.requestSubmit();await wait(()=>rowEl()?.dataset.rowStatus==='performed','performed rest row');await idle();
@@ -257,7 +267,7 @@ export async function runBrowserPersonalPrescriptionPilot({composition=null,meth
             check(same(workoutReceipts(finished).receipts,[receipt])&&same(restoreWorkout(finished).state,finished),'exact completed rest receipts');
             check(same(done.finishedWorkouts.slice(0,-1),predecessor.finishedWorkouts??[])&&same(done.coachingReceipts.slice(0,-1),predecessor.coachingReceipts??[]),'immutable rest predecessors');
             check(same(done.plans[0].weeks.map(w=>w.sessions),index===0?plan.weeks.map(w=>w.sessions):editedSessions),'exact reviewed prescriptions retained');
-            if(index===0){firstFinished=finished;firstReceipt=receipt;}
+            if(index===0){firstFinished=finished;firstReceipt=receipt;if(methodSwitch==='reverse')check(same(receipt.sets.map(s=>s.load),[25,20,25]),'actual unequal positional source');}
             else{
                 check(same(done.finishedWorkouts[0],firstFinished)&&same(done.coachingReceipts[0],firstReceipt),'first workout immutable');
                 (await wait(()=>host.querySelector('[data-workout-completion-history]:not(:disabled)'),'completion History')).click();

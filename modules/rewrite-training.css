@@ -2098,3 +2098,24 @@
 #root .wpb.wpb-rewrite-shell .wpb-rewrite-program-day-summary>p{margin:0;color:inherit;line-height:1.45}
 #root .wpb.wpb-rewrite-shell .wpb-rewrite-program-day-summary select{width:100%;min-height:48px;min-width:0}
 #root .wpb.wpb-rewrite-shell .wpb-rewrite-program-workspace [data-program-prescription-slot]{min-width:0}
+
+/* Task-focused gym approval keeps the editor mounted but not interactive. */
+#root .wpb.wpb-rewrite-shell [data-gym-preparation][hidden],
+#root .wpb.wpb-rewrite-shell [data-scheduled-review-sets] [data-preview-row][hidden]{display:none!important}
+#root .wpb.wpb-rewrite-shell [data-gym-preparation]{display:grid;gap:12px;min-width:0}
+#root .wpb.wpb-rewrite-shell [data-gym-review]{scroll-margin-block-start:88px}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-gym-review-summary{
+  display:grid;gap:8px;padding:16px;min-width:0;border-radius:var(--pi-m3-shape-extra-large,28px);
+  background:var(--pi-m3-primary-container);color:var(--pi-m3-on-primary-container);
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-gym-review-summary h3{margin:0;color:inherit;font-size:1.25rem;line-height:1.35}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-gym-review-summary dd{overflow-wrap:anywhere;color:inherit}
+#root .wpb.wpb-rewrite-shell .wpb-scheduled-review-set-heading{
+  display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px 12px;min-width:0;
+}
+#root .wpb.wpb-rewrite-shell .wpb-scheduled-review-set-heading h3{margin:0}
+#root .wpb.wpb-rewrite-shell .wpb-scheduled-review-set-heading button{min-height:48px;white-space:normal}
+#root .wpb.wpb-rewrite-shell .wpb-scheduled-review-exercise>[data-preview-row]{grid-template-columns:2.5rem minmax(0,1fr);gap:8px}
+#root .wpb.wpb-rewrite-shell .wpb-scheduled-review-exercise>[data-preview-row][data-preview-group-count]:not([data-preview-group-count="1"])>.wpb-scheduled-review-set-index{
+  font-weight:650;color:var(--pi-m3-on-surface);
+}

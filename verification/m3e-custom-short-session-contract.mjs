@@ -83,3 +83,12 @@ const reverseLines=readFileSync(process.argv[2],'utf8').split(/\r?\n/).filter(l=
 assert.equal(reverseLines.length,1,reverseMarker+' must occur exactly once');
 assert.deepEqual(JSON.parse(reverseLines[0].slice(reversePrefix.length)),reverseExpected);
 console.log(reverseMarker+'_CONTRACT',JSON.stringify({fields:Object.keys(reverseExpected).length,exact:true}));
+
+const restCompositionMarker='M3E_PERSONAL_REST_PRESCRIPTION_COMPOSITION';
+const restCompositionExpected=['rest_then_prescription','prescription_then_rest'].map(direction=>({direction,sets:3,addedSeconds:60,timers:2,
+    priorReference:true,exactCatalog:true,methodRetained:true,undo:true,reapply:true,optimize:true,refresh:true,coldReplay:true,immutable:true}));
+const restCompositionPrefix='# '+restCompositionMarker+' ';
+const restCompositionLines=readFileSync(process.argv[2],'utf8').split(/\r?\n/).filter(l=>l.startsWith(restCompositionPrefix));
+assert.equal(restCompositionLines.length,1,restCompositionMarker+' must occur exactly once');
+assert.deepEqual(JSON.parse(restCompositionLines[0].slice(restCompositionPrefix.length)),restCompositionExpected);
+console.log(restCompositionMarker+'_CONTRACT',JSON.stringify({directions:2,fieldsPerDirection:13,exact:true}));

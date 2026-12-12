@@ -1713,6 +1713,44 @@ try{
                     await page.waitForFunction(()=>document.querySelectorAll('[data-gallery-entry]').length===1);
                     assert.equal(await page.$eval('[data-gallery-entry]',el=>el.dataset.galleryEntry),'PI-6RCM-C60F-ZR00-000E-JF50-4M');
                     await capture(page,route+'-offline-cold-gallery-search');
+                    // Reuse the real cold-installed gallery journey: confirm the shared
+                    // presentation without creating a second gallery fixture or writes.
+                    const galleryViewport=page.viewport();
+                    const galleryGeometry=[];
+                    try{
+                        for(const width of [320,393,840,1280]){
+                            await page.setViewport({...galleryViewport,width});
+                            await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+                            const geometry=await page.$eval('[data-program-gallery]',panel=>{
+                                const field=panel.querySelector('[data-gallery-search]'),search=field.closest('.wpb-ui-search');
+                                const clear=search?.querySelector('[aria-label="Clear gallery search"]');
+                                const entry=panel.querySelector('[data-gallery-entry]'),summary=entry?.querySelector('summary');
+                                const action=entry?.querySelector('[data-gallery-use]'),starter=entry?.querySelector('[data-gallery-starter-summary]');
+                                const bounds=panel.getBoundingClientRect();
+                                const within=el=>{if(!el)return false;const b=el.getBoundingClientRect();return b.width>0&&b.left>=bounds.left-1&&b.right<=bounds.right+1;};
+                                const touch=el=>{if(!el)return false;const b=el.getBoundingClientRect();return b.width>=47.5&&b.height>=47.5;};
+                                return {sharedSearch:!!search&&search.getAttribute('role')==='search',
+                                    labeled:!!field.labels?.length&&field.labels[0].textContent==='Search gallery',
+                                    heading:!!entry?.querySelector('h3.wpb-ui-section-title'),
+                                    sharedDisclosure:!!summary?.classList.contains('wpb-ui-disclosure-summary'),
+                                    starter:!!starter?.textContent.startsWith('New starter:'),
+                                    contained:[field,clear,summary,action,starter].every(within),
+                                    touch:[clear,summary,action].every(touch),
+                                    noOverflow:panel.scrollWidth<=panel.clientWidth+1};
+                            });
+                            assert.ok(Object.values(geometry).every(Boolean),'shared gallery geometry '+width+' '+JSON.stringify(geometry));
+                            galleryGeometry.push({width,...geometry});
+                            await page.$eval('[data-program-gallery]',el=>el.scrollIntoView({block:'start',behavior:'instant'}));
+                            await capture(page,route+'-offline-gallery-shared-'+width);
+                        }
+                    }finally{await page.setViewport(galleryViewport);}
+                    await activateVisible('[data-program-gallery] [aria-label="Clear gallery search"]');
+                    await page.waitForFunction(()=>document.querySelector('[data-gallery-search]')?.value===''&&document.querySelectorAll('[data-gallery-entry]').length===12);
+                    assert.equal(await page.$('[data-program-gallery] [aria-label="Clear gallery search"]'),null);
+                    assert.deepEqual(await snapshot(),offlineBefore,'shared gallery search and clear are read-only');
+                    await page.type('[data-gallery-search]','Upper / Lower — 4 day');
+                    await page.waitForFunction(()=>document.querySelectorAll('[data-gallery-entry]').length===1);
+                    console.log('M3E_OFFLINE_GALLERY_SHARED_PRESENTATION',JSON.stringify({actual:true,chromiumOffline:true,workerControlled:true,geometry:galleryGeometry,clearRestoresTwelve:true,immutable:true}));
                     // The new audited starter must also be independently
                     // discoverable using actual cold cached modules.
                     await page.click('[data-gallery-search]');

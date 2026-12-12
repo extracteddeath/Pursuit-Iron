@@ -1641,6 +1641,32 @@ export async function runBrowserWorkspacePilot(){
             const explanations=[...host.querySelectorAll('[data-prescription-explanation]')];
             check(explanations.length===clockPreview.issuance.exercises.length&&explanations.every(e=>e.querySelector('[data-issuance-reason]')),'preview explanations use exact reviewed load decisions');
             check(same(beforeMount,await store.read()),'game plan and prescription explanation are read only');
+            const reviewSetList=host.querySelector('[data-scheduled-review-sets]');
+            const mountedRows=[...reviewSetList.querySelectorAll('[data-preview-row]')];
+            check(same(mountedRows.map(e=>e.dataset.previewRow),clockPreview.rows.map(r=>r.id)),'compact review preserves exact row identities and order');
+            const countVisible=()=>mountedRows.filter(e=>!e.hidden).reduce((sum,e)=>sum+Number(e.dataset.previewGroupCount),0);
+            check(countVisible()===clockPreview.rows.length,'compact set ranges cover every exact issued row');
+            let grouped=false;
+            for(let i=0;i<mountedRows.length;){
+                const row=mountedRows[i],count=Number(row.dataset.previewGroupCount),source=clockPreview.rows[i];
+                check(!row.hidden&&Number.isInteger(count)&&count>=1,'visible exact range starts at a real row');
+                if(count>1){
+                    grouped=true;
+                    check(source.kind==='working'&&!source.omissionReason&&clockPreview.rows.slice(i,i+count).every((r,j)=>r.identity.slotId===source.identity.slotId&&r.kind===source.kind&&!r.omissionReason&&same(r.target,source.target)&&mountedRows[i+j].hidden===(j>0)),
+                        'only identical consecutive non-omitted working rows group');
+                }
+                i+=count;
+            }
+            const expand=reviewSetList.querySelector('[data-preview-expand-sets]');
+            check(!!expand===grouped,'one expansion action only when exact ranges exist');
+            if(expand){
+                expand.click();await waitFor(()=>reviewSetList.dataset.previewExpanded==='true','all exact sets expanded');
+                check(mountedRows.every(e=>!e.hidden&&e.dataset.previewGroupCount==='1')&&mountedRows.every((e,i)=>e===reviewSetList.querySelectorAll('[data-preview-row]')[i]),'individual rows restored without changing identity');
+                expand.click();await waitFor(()=>reviewSetList.dataset.previewExpanded==='false','compact set ranges restored');
+                check(countVisible()===clockPreview.rows.length,'grouped dose restored');
+            }
+            check(same(beforeMount,await store.read()),'group and expand are read only');
+            console.log('M3E_SCHEDULED_COMPACT_SETS',JSON.stringify({actual:true,exactRows:mountedRows.length,grouped,fullCoverage:true,exactConsecutiveTargets:true,expandedRestored:true,immutable:true}));
             startButton.click();
             await waitFor(()=>host.querySelector('[data-row-id]'),'visual workout start');
             w=await store.read();

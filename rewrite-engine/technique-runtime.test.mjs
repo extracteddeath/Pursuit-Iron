@@ -324,7 +324,7 @@ test('an intervening unmarked straight workout cannot erase a replayed automatic
     adverse=complete(adverse,3,{...actual(90,2,0),techniqueBreakdown:true});
     const origin=finish(adverse),request={workspace,identity,unit:'lb',context,type:'myo_reps',asOf:200000};
     const hold=reviewAutomaticAmplifierHold({...request,guard:{receiptId:origin.receiptId,exposure:{adverse:true}}}).hold;
-    const visit=(id,time,marker,reentry,destination=workspace)=>{
+    const visit=(id,time,marker,reentry,destination=workspace,stageLimit=3)=>{
         const raw=setup();raw.workoutId=id;raw.issuedAt=time;
         const ex=raw.exercises[0];ex.progressionContext=context;
         if(!reentry)delete ex.technique;
@@ -333,7 +333,10 @@ test('an intervening unmarked straight workout cannot erase a replayed automatic
         const issued=issueWorkout(raw);assert.equal(issued.status,'session_ready',JSON.stringify(issued));
         let s=issued.state;
         for(let i=0;i<3;i++)s=complete(s,i,actual(90,10,1));
-        if(reentry)for(let i=3;i<6;i++)s=complete(s,i,actual(90,4,0));
+        if(reentry){
+            for(let i=3;i<3+stageLimit;i++)s=complete(s,i,actual(90,4,0));
+            if(stageLimit<3)s=apply(s,'stop_extensions',{rowId:s.rows[3+stageLimit].id});
+        }
         const r=finish(s,destination);
         destination.exerciseFeedbackEvents.push({id:id+'-feedback',workoutId:id,slotId:identity.slotId,
             at:r.completedAt+1,previousEventId:null,feedback:{discomfort:'none',fatigue:'moderate',stimulus:'moderate'}});
@@ -398,6 +401,35 @@ test('an intervening unmarked straight workout cannot erase a replayed automatic
     noFeedback.exerciseFeedbackEvents=noFeedback.exerciseFeedbackEvents.filter(e=>e.workoutId!==one.workoutId);
     visit('unreported-reentry',100000,null,restored.reentry,noFeedback);
     assert.equal(reviewAutomaticAmplifierHold({...request,workspace:noFeedback}).reason,'AMPLIFIER_HOLD_LINEAGE_REVIEW_REQUIRED');
+    // Independent branches of the same genuinely earned reentry. A
+    // stop or incomplete trial must not clear suspension merely because
+    // issuance contains an authorized marker.
+    for(const stageLimit of [0,1]){
+        const branch=structuredClone(workspace),predecessors=structuredClone(branch);
+        const trial=visit('incomplete-reentry-'+stageLimit,100000,null,restored.reentry,branch,stageLimit);
+        const snapshot=branch.finishedWorkouts.at(-1),derived=workoutReceipts(snapshot);
+        assert.deepEqual(restoreWorkout(snapshot).state,snapshot);
+        assert.equal(amplifierExposure(snapshot,trial).status,stageLimit?'partial':'not_performed');
+        assert.equal(derived.extensionReceipts.filter(r=>r.status==='performed').length,stageLimit);
+        assert.ok(derived.extensionReceipts.filter(r=>r.status==='skipped').every(r=>r.actual===null&&r.stopReason==='ATHLETE_STOP'));
+        const trialRequest={...request,workspace:branch};
+        assert.deepEqual(reviewAutomaticAmplifierHold(trialRequest).hold,hold);
+        visit('ordinary-after-incomplete-'+stageLimit,120000,null,null,branch);
+        assert.deepEqual(reviewAutomaticAmplifierHold(trialRequest).hold,hold);
+        const heldOne=visit('fresh-held-one-'+stageLimit,140000,hold,null,branch);
+        assert.deepEqual(reviewAutomaticAmplifierHold(trialRequest).hold,hold);
+        const heldTwo=visit('fresh-held-two-'+stageLimit,160000,hold,null,branch);
+        const earned=reviewAutomaticAmplifierHold(trialRequest);
+        assert.equal(earned.hold,null);
+        assert.deepEqual(earned.reentry.heldReceiptIds,[heldOne.receiptId,heldTwo.receiptId]);
+        assert.equal(earned.reentry.adverseReceiptId,origin.receiptId);
+        visit('completed-retrial-'+stageLimit,180000,null,earned.reentry,branch);
+        assert.equal(reviewAutomaticAmplifierHold(trialRequest).hold,null);
+        assert.deepEqual(branch.finishedWorkouts.slice(0,predecessors.finishedWorkouts.length),predecessors.finishedWorkouts);
+        assert.deepEqual(branch.coachingReceipts.slice(0,predecessors.coachingReceipts.length),predecessors.coachingReceipts);
+        assert.deepEqual(branch.exerciseFeedbackEvents.slice(0,predecessors.exerciseFeedbackEvents.length),predecessors.exerciseFeedbackEvents);
+    }
+    console.log('M3E_AUTOMATIC_AMPLIFIER_INCOMPLETE_REENTRY',JSON.stringify({actual:true,stoppedRetained:true,partialRetained:true,noInventedActuals:true,unmarkedRetained:true,oneFreshHeld:true,twoFreshReentry:true,completedRetrialClears:true,exactOrigin:true,coldReplay:true,immutable:true}));
     const reentered=visit('explicit-reentry',100000,null,restored.reentry);
     visit('ordinary-after-reentry',120000);
     assert.equal(reviewAutomaticAmplifierHold(request).hold,null);

@@ -8508,9 +8508,22 @@ async function runDefinitiveCompactLoggerFixture({store,controller,shortInput,sh
         const noteForm=await wait(()=>host.querySelector('.wpb-compact-notes-dialog [data-note-form="new"]'),'actual compact note editor');
         check(noteForm.elements.pinned&&host.querySelector('[data-note-scope]').value===rows[0].identity.exerciseId,'exact exercise note scope');
         const noteText='Eight-set fixture: control the eccentric';
-        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(noteForm.elements.noteText,noteText);
-        noteForm.elements.noteText.dispatchEvent(new Event('input',{bubbles:true}));
-        noteForm.elements.pinned.click();
+        // Wait for the real note dashboard and editor to settle before
+        // entering text, then wait for React to commit it before pinning.
+        // The previous fixture clicked two controlled fields in one task.
+        const readyNote=await wait(()=>{
+            const form=host.querySelector('.wpb-compact-notes-dialog [data-note-form="new"]');
+            return form?.elements.pinned&&!form.elements.pinned.disabled&&!form.elements.noteText.disabled&&
+                host.querySelector('main')?.getAttribute('aria-busy')==='false'?form:null;
+        },'settled note editor');
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(readyNote.elements.noteText,noteText);
+        readyNote.elements.noteText.dispatchEvent(new Event('input',{bubbles:true}));
+        const typedNote=await wait(()=>{
+            const form=host.querySelector('.wpb-compact-notes-dialog [data-note-form="new"]');
+            return form?.elements.noteText.value===noteText&&form.querySelector('button[type="submit"]:not(:disabled)')?form:null;
+        },'exact note text accepted before pin');
+        check(!typedNote.elements.pinned.checked,'new note begins unpinned');
+        typedNote.elements.pinned.click();
         // Controlled inputs can re-render before submission. Verify the exact
         // visible draft and checkbox on the mounted form rather than racing it.
         const settledNote=await wait(()=>{

@@ -12,7 +12,7 @@ assert.equal(execFileSync('git',['-C',root,'rev-parse','HEAD'],{encoding:'utf8'}
 const original=await import(pathToFileURL(resolve(root,'modules/engine-api.js')));
 const {config,ids}=await import(pathToFileURL(resolve(root,'verification/m265-generation-fixture.mjs')));
 const equipment=['barbell','bench','rack','dumbbell','machine','cable','smith','inclinebench','leg_press','bands'];
-for(const [scheme,frequency] of [['rippler',4],['jt',4],['gzclp',4],['strength_fb',3],['sbd_power',3],['sbd_power',4]]){
+for(const [scheme,frequency] of [['rippler',4],['jt',4],['gzclp',4],['strength_fb',3],['sbd_power',3],['sbd_power',4],['academy_prep',3],['academy_prep',4]]){
 const base=editBuilderTopology({name:scheme+' comparison',operation:'create_program',goal:'manual',experience:'intermediate',
     volumeApproach:'balanced',split:'upper_lower',count:4,minutes:120,barbellCap:2,equipment,
     musclePriorities:{},allowBodyweight:false,allowTricepsOnLower:false,allowSupersets:false,includeWarmups:false,
@@ -26,7 +26,7 @@ for(const minutes of [120,90]){
     const selected={...base,minutes};
     const normalized=normalizeBuilderChoices(selected);assert.equal(normalized.status,'builder_ready');
     const rewrite=planAutomaticCycle({...normalized.input,catalog:EXERCISES});
-    if(scheme==='sbd_power')assert.equal(rewrite.status,'cycle_constructed_for_review',JSON.stringify({frequency,minutes,reason:rewrite.reason,detail:rewrite.detail}));
+    if(['sbd_power','academy_prep'].includes(scheme))assert.equal(rewrite.status,'cycle_constructed_for_review',JSON.stringify({frequency,minutes,reason:rewrite.reason,detail:rewrite.detail}));
     if(rewrite.status!=='cycle_constructed_for_review'){
         console.log('TIERED_WAVE_REWRITE_COMPARISON_REFUSAL',JSON.stringify({scheme,minutes,reason:rewrite.reason,detail:rewrite.detail}));
     }
@@ -38,6 +38,13 @@ for(const minutes of [120,90]){
             const expected=['back_squat','barbell_bench','conventional_deadlift','barbell_bench'];
             w.sessions.forEach((d,i)=>{
                 assert.deepEqual(d.exercises.filter(e=>e.prescription.role.endsWith('_strength')).map(e=>[e.exerciseId,e.sets,e.prescription.role]),[[expected[i],i===3?3:4,i===3?'secondary_strength':'primary_strength']]);
+                assert.ok(d.exercises.some(e=>e.prescription.role.startsWith('hypertrophy_')));
+                assert.ok(d.exercises.every(e=>e.sets>=2));
+            });
+        }else if(scheme==='academy_prep'){
+            w.sessions.forEach((d,i)=>{
+                assert.deepEqual(d.exercises.filter(e=>e.prescription.role.endsWith('_strength')).map(e=>[e.exerciseId,e.sets,e.prescription.role]).sort(),
+                    base.anchors.filter(a=>a.dayId===d.dayId).map(a=>[a.exerciseId,a.sets,a.role]).sort());
                 assert.ok(d.exercises.some(e=>e.prescription.role.startsWith('hypertrophy_')));
                 assert.ok(d.exercises.every(e=>e.sets>=2));
             });

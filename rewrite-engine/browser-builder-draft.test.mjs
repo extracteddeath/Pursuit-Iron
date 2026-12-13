@@ -863,7 +863,7 @@ test('restored original structural families share exact builder and automatic to
         }
         for(const n of [2,3,4,5,6].filter(n=>!Object.hasOwn(frequencies,n)))assert.deepEqual(builderDays(split,n),[]);
     }
-    assert.equal(Object.keys(BUILDER_SPLITS).filter(k=>k!=='custom').length,22);
+    assert.equal(Object.keys(BUILDER_SPLITS).filter(k=>k!=='custom').length,23);
     assert.deepEqual(BUILDER_SPLITS.rippler,[4]);assert.deepEqual(BUILDER_SPLITS.jt,[4]);
     console.log('M3E_ORIGINAL_STRUCTURAL_SPLIT_INTENT',JSON.stringify({families:6,frequencyCases:11,exactTopology:true,draftRoundtrip:true,realIntent:true,wrongTopologyRefused:true}));
 });

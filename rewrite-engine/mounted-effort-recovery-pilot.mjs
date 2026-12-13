@@ -66,7 +66,9 @@ export async function verifyMountedEffortRecovery(issued,today){
         confirm.click();
         await wait(()=>writes===1&&button('Check again')&&host.querySelector('main[aria-busy="false"]'),'lost acknowledgement');
         const repaired=read();
-        check(same(repaired,{...before,revision:before.revision+1,activeWorkout:active}),'exact repaired workspace and original anchor');
+        const expected={...before,revision:before.revision+1,activeWorkout:active};
+        check(await fingerprint(repaired)===await fingerprint(expected),'exact canonical repaired workspace');
+        check(same(repaired.workoutClockAnchor,before.workoutClockAnchor),'exact original anchor');
         sample={wallMs:sample.wallMs+3600000,elapsedMs:12,timebaseId:'after-interruption'};
         button('Check again').click();
         const restart=await wait(()=>host.querySelector('[data-workout-header]')&&button('Restart remaining rest'),'logger and clock choice');
@@ -76,7 +78,7 @@ export async function verifyMountedEffortRecovery(issued,today){
         const done=read(),clock=reviewScheduledWorkoutClock(done,sample);
         check(attempts===2&&writes===2&&clock.status==='workout_clock_ready'&&clock.durationIncomplete&&
             clock.durationMs===projectWorkoutDuration(active,active.lastEventAt).durationMs,'one clock commit excludes unknown hour');
-        check(same(done.activeWorkout.rows,active.rows)&&same(done.activeWorkout.issuance,active.issuance)&&
+        check(same(done.activeWorkout.rows,active.rows)&&await fingerprint(done.activeWorkout.issuance)===await fingerprint(active.issuance)&&
             same(done.plans,before.plans)&&same(done.history,before.history)&&same(done.coachingReceipts,before.coachingReceipts)&&
             same(done.finishedWorkouts,before.finishedWorkouts),'exact prescriptions, actuals and history');
         check(same(restoreWorkout(done.activeWorkout).state,done.activeWorkout),'exact event replay');

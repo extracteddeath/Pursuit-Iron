@@ -274,8 +274,9 @@ try{
             const result=await page.evaluate(async()=>{const {runDefinitiveCompactLoggerPilot}=await import('/rewrite-engine/browser-workspace-pilot.mjs');return runDefinitiveCompactLoggerPilot();});
             assert.deepEqual(result,{actual:true,coldReplay:true,legacyUnchanged:true});
             const fit=markers.get('M3E_DEFINITIVE_EIGHT_SET_FIT');
-            assert.ok(fit?.actual&&fit.geometry.rows===8&&fit.geometry.contained&&fit.geometry.nonoverlap&&fit.geometry.touch&&fit.geometry.rest&&fit.geometry.footerInFlow&&fit.keyboardHeightRetained&&fit.readOnly&&fit.receiptDose);
-            assert.ok(Object.values(markers.get('M3E_COMPACT_NOTES_SAVE')??{}).length===7&&Object.values(markers.get('M3E_COMPACT_NOTES_SAVE')).every(v=>v===true));
+            assert.ok(fit?.actual&&fit.geometry.width===360&&fit.geometry.height===640&&fit.geometry.rows===8&&fit.geometry.heights.every(h=>h>=51&&h<=54)&&fit.geometry.contained&&fit.geometry.nonoverlap&&fit.geometry.touch&&fit.geometry.rest&&fit.geometry.footerInFlow&&fit.keyboardHeightRetained&&fit.readOnly&&fit.receiptDose);
+            assert.deepEqual(markers.get('M3E_COMPACT_NOTES_SAVE'),{actual:true,pinned:true,exactScope:true,activeUnchanged:true,timerUnchanged:true,historyUnchanged:true,returned:true});
+            assert.deepEqual(markers.get('M3E_MOUNTED_TUNING_REST_UNDO'),{actual:true,keepReadOnly:true,rest:true,target:true,exactRows:true,exactDeadline:true,history:true});
             console.log('M3E_FOCUSED_COMPACT_LOGGER',JSON.stringify(result));
         }finally{await context.close();}
     }else if(process.env.PURSUIT_SHORT_BODYWEIGHT_DOSE_ONLY==='1'){
@@ -3629,7 +3630,7 @@ try{
         });
         const featureMarkers=new Map();
         page.on('console',message=>{
-            const line=message.text(),match=/^(M3E_WORKOUT_RECAP_IMAGE|M3E_WEEKLY_RECAP_IMAGE|M3E_EXERCISE_FORM_REFERENCE|M3E_WORKOUT_RECAP_PRIVACY|M3E_WEEKLY_RECAP_PRIVACY_SHARE|M3E_LINEUP_PAIR_CONTEXT|M3E_PAIR_CONVERSION_MOUNTED|M3E_EXPLICIT_PARTNER_MOUNTED|M3E_PAIR_MODE_GEOMETRY|M3E_GENERAL_PAIR_UNDO_MOUNTED|M3E_ISSUED_PAIR_MOUNTED_UNDO|M3E_UNEQUAL_PAIR_MOUNTED|M3E_CUSTOM_PREPARATION_TIME|M3E_DEFINITIVE_EIGHT_SET_FIT) (.+)$/.exec(line);
+            const line=message.text(),match=/^(M3E_WORKOUT_RECAP_IMAGE|M3E_WEEKLY_RECAP_IMAGE|M3E_EXERCISE_FORM_REFERENCE|M3E_WORKOUT_RECAP_PRIVACY|M3E_WEEKLY_RECAP_PRIVACY_SHARE|M3E_LINEUP_PAIR_CONTEXT|M3E_PAIR_CONVERSION_MOUNTED|M3E_EXPLICIT_PARTNER_MOUNTED|M3E_PAIR_MODE_GEOMETRY|M3E_GENERAL_PAIR_UNDO_MOUNTED|M3E_ISSUED_PAIR_MOUNTED_UNDO|M3E_UNEQUAL_PAIR_MOUNTED|M3E_CUSTOM_PREPARATION_TIME|M3E_DEFINITIVE_EIGHT_SET_FIT|M3E_COMPACT_NOTES_SAVE|M3E_MOUNTED_TUNING_REST_UNDO) (.+)$/.exec(line);
             if(match){featureMarkers.set(match[1],JSON.parse(match[2]));console.log(line);}
         });
         const result=await page.evaluate(async()=>{const {runBrowserAutoCoachPilot}=await import('/rewrite-engine/browser-workspace-pilot.mjs');return runBrowserAutoCoachPilot();});
@@ -3644,6 +3645,8 @@ try{
         assert.deepEqual(featureMarkers.get('M3E_ISSUED_PAIR_MOUNTED_UNDO'),{actual:true,summary:true,preview:true,cancel:true,localOnly:true,exactRows:true,issuedRetained:true,coldReopen:true,exactUndo:true,orderEnforced:true,history:true});
         assert.deepEqual(featureMarkers.get('M3E_UNEQUAL_PAIR_MOUNTED'),{actual:true,review:true,explicitMode:true,exactOrder:true,tailRest:true,coldActive:true,receipts:true,coldCompleted:true,history:true});
         assert.deepEqual(featureMarkers.get('M3E_CUSTOM_PREPARATION_TIME'),{actual:true,engineBounds:true,exactDuration:true,readOnly:true,cancelRetains:true,reopen:true});
+        assert.deepEqual(featureMarkers.get('M3E_COMPACT_NOTES_SAVE'),{actual:true,pinned:true,exactScope:true,activeUnchanged:true,timerUnchanged:true,historyUnchanged:true,returned:true});
+        assert.deepEqual(featureMarkers.get('M3E_MOUNTED_TUNING_REST_UNDO'),{actual:true,keepReadOnly:true,rest:true,target:true,exactRows:true,exactDeadline:true,history:true});
         const eight=featureMarkers.get('M3E_DEFINITIVE_EIGHT_SET_FIT');
         for(const field of ['actual','keyboardHeightRetained','readOnly','receiptDose'])assert.equal(eight?.[field],true,field);
         assert.deepEqual([eight.geometry.width,eight.geometry.height,eight.geometry.rows],[360,640,8]);

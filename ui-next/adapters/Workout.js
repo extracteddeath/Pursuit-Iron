@@ -41,8 +41,7 @@ export class WorkoutAdapter extends Adapter{
     }
     unmount(){clearInterval(this.tick);}
     async loadHistory(){
-        const s=this.screen;
-        const r=await this.session.readHistory({workspaceRevision:s.workspaceRevision,limit:60});
+        const r=await this.fetch(rev=>this.session.readHistory({workspaceRevision:rev,limit:50}));
         if(r?.status==='training_history_ready'){this.hist=r;this.forceUpdate();}
     }
     get active(){return this.screen?.view?.activeWorkout??null;}

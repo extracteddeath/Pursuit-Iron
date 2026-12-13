@@ -12,5 +12,31 @@
    "Full Body B \u00b7 {{doneAll}}": "{{title}} \u00b7 {{doneAll}}",
    "The app closed at 32:14. All 4 logged sets are here; the clock kept running.": "{{recoverTxt}}"
   }
+ },
+ "Recap": {
+  "replace": {
+   "Workout complete \u00b7 Sat, Dec 12": "{{recapOver}}",
+   ">Full Body B</h1>": ">{{recapTitle}}</h1>",
+   "Week 5 of 5 \u00b7 Overreach. Block 3 is done.": "{{recapSub}}",
+   "2 today \u00b7 38 all-time": "{{prSub}}",
+   "Full Body B \u00b7 Thu": "{{nextSub}}",
+   "Block 3 ends today, so Auto Coach drafts Block 4 tonight. These targets apply if you keep the current program; nothing changes until you approve.": "{{nextNote}}"
+  },
+  "gate": {
+   "section:Personal records": "prsOn"
+  }
+ },
+ "RecapTablet": {
+  "replace": {
+   "Workout complete \u00b7 Sat, Dec 12": "{{recapOver}}",
+   ">Full Body B</h1>": ">{{recapTitle}}</h1>",
+   "Week 5 of 5 \u00b7 Overreach. Block 3 is done.": "{{recapSub}}",
+   "2 today \u00b7 38 all-time": "{{prSub}}",
+   "Full Body B \u00b7 Thu": "{{nextSub}}",
+   "Block 3 ends today, so Auto Coach drafts Block 4 tonight. These targets apply if you keep the current program; nothing changes until you approve.": "{{nextNote}}"
+  },
+  "gate": {
+   "section:Personal records": "prsOn"
+  }
  }
 }

@@ -15,6 +15,7 @@ try{
     await p.goto('http://127.0.0.1:'+server.address().port+'/ui-next/dev.html?today='+(process.env.TODAY??'2026-12-14')+'&theme='+(process.env.PAL??'ember')+'&mode='+(process.env.MODE??'light'));
     await p.waitForFunction(()=>document.documentElement.dataset.devReady==='1'||document.body.textContent.includes('DEV BOOT FAILED'),{timeout:0,polling:500});
     const failed=await p.evaluate(()=>document.body.textContent.includes('DEV BOOT FAILED')?document.body.textContent:null);if(failed){console.log(failed.slice(0,2000));process.exit(1);}
+    if(process.env.EVAL)console.log(JSON.stringify(await p.evaluate(async src=>{try{return await (0,eval)(src);}catch(e){return String(e);}},process.env.EVAL)).slice(0,Number(process.env.EVAL_MAX??3000)));
     for(const spec of routes){
         const [route,...acts]=spec.split('|');
         await p.evaluate(r=>globalThis.__nx.go(r),route);await new Promise(r=>setTimeout(r,1500));

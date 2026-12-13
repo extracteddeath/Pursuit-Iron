@@ -42,6 +42,19 @@ export class Adapter{
         this.busy=false;this.lastResult=r;this.forceUpdate();
         return r;
     }
+    // Read-only dashboards: fetch with the current workspace revision.
+    // The adapter can mount before the shell's own refresh lands.
+    async fetch(fn){
+        for(let i=0;i<40;i++){
+            const s=await this.session.read();
+            if(s?.reason==='TRAINING_COMMAND_PENDING'){await new Promise(res=>setTimeout(res,150));continue;}
+            this.ctx={...this.ctx,screen:s};
+            const r=await fn(s.workspaceRevision,s);
+            if(r?.reason==='TRAINING_COMMAND_PENDING'||/STALE/.test(String(r?.reason??''))){await new Promise(res=>setTimeout(res,150));continue;}
+            return r;
+        }
+        return {status:'stale',reason:'VIEW_STALE'};
+    }
     snack(msg,undo){this.setState({snack:{at:Date.now(),msg,fn:undo??null}});}
     mount(){}
     unmount(){}

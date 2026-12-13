@@ -1,9 +1,10 @@
-name: Mounted general PHUL builder
+name: Mounted general PHUL and PHAT builders
 on:
   push:
     branches: ['draft/m3e-numeric-history-after-b926']
     paths:
       - 'rewrite-engine/mounted-phul-builder.mjs'
+      - 'rewrite-engine/automatic-topologies.mjs'
       - '.github/workflows/phul-mounted-builder.yml'
 permissions:
   contents: read
@@ -21,3 +22,4 @@ jobs:
           export CHROME_BIN="$(command -v google-chrome || command -v chromium)"
           node scripts/finalize-release.mjs
           PURSUIT_GENERAL_PHUL_ONLY=1 node rewrite-engine/legacy-browser-staging-pilot.mjs
+          PURSUIT_GENERAL_PHAT_ONLY=1 node rewrite-engine/legacy-browser-staging-pilot.mjs

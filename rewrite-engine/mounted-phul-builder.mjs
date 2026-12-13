@@ -7,7 +7,9 @@ import {createTrainingScreenSession} from './browser-training-screen.mjs';
 import {RewriteTrainingScreen} from './browser-training-view.mjs';
 import {restoreWorkout} from './session-runtime.mjs';
 
-export async function runMountedPhulBuilder(){
+export async function runMountedPhulBuilder({split='phul'}={}){
+    if(!['phul','phat'].includes(split))throw Error('Unsupported mounted mixed method');
+    const title=split.toUpperCase(),count=split==='phat'?5:4;
     const check=(condition,message)=>{if(!condition)throw Error(message);};
     const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
     const owner=createAppStorageOwnership(navigator.locks);
@@ -45,22 +47,27 @@ export async function runMountedPhulBuilder(){
         const controller=createBrowserTrainingController(store);
         const initial=await store.read();mount(controller);
         await press('Create your first plan');
-        change(await wait(()=>field('Plan name'),'plan name'),'PHUL from split picker');
+        change(await wait(()=>field('Plan name'),'plan name'),title+' from split picker');
         await step(1);
         const picker=await wait(()=>field('Weekly split'),'weekly split');
-        check([...picker.options].some(o=>o.value==='phul'),'PHUL option present');
-        change(picker,'phul');
-        await wait(()=>picker.value==='phul'&&field('Days per week')?.value==='4','four-day PHUL');
+        check([...picker.options].some(o=>o.value===split),title+' option present');
+        change(picker,split);
+        await wait(()=>picker.value===split&&field('Days per week')?.value===String(count),title+' selected frequency');
         await step(4);
         const anchors=[...host.querySelectorAll('[data-builder-strength-exposure]')].map(e=>e.dataset.builderStrengthExposure);
         check(same(anchors,['d1:barbell_bench','d1:barbell_row','d2:back_squat','d2:rdl']),'editable power anchors '+JSON.stringify(anchors));
         await step(6);await press('Review new plan');
         await wait(()=>host.querySelector('[data-settings-review]')&&button('Apply reviewed plan'),'plan preview');
         const preview=creation?.proposal?.plan;
-        check(preview?.preferences.split==='phul'&&preview.weeks.length===4,'review PHUL plan');
+        check(preview?.preferences.split===split&&preview.weeks.length===4,'review '+title+' plan');
+        for(const week of preview.weeks){
+            check(week.sessions.length===count,'exact '+title+' frequency');
+            check(week.sessions.slice(0,2).every(d=>d.exercises.some(e=>e.prescription.role==='primary_strength')),'first two power days');
+            check(week.sessions.slice(2).every(d=>d.exercises.every(e=>e.prescription.role.startsWith('hypertrophy_'))),'remaining hypertrophy days');
+        }
         check(same(await store.read(),initial),'preview read only');
         await press('Apply reviewed plan');
-        await wait(()=>!host.querySelector('[data-settings-review]')&&host.innerText.includes('PHUL from split picker'),'plan saved');
+        await wait(()=>!host.querySelector('[data-settings-review]')&&host.innerText.includes(title+' from split picker'),'plan saved');
         const saved=await store.read(),plan=saved.plans[0],day=plan.weeks[0].sessions[0];
         check(saved.plans.length===1&&same(plan.weeks,preview.weeks)&&saved.selectedTrainingPlanId===plan.id,'approved plan saved exactly');
         // Register synthetic stock with the gym owner, then reopen the saved plan.
@@ -87,7 +94,7 @@ export async function runMountedPhulBuilder(){
         await press('Start reviewed workout');await wait(()=>host.querySelector('[data-workout-header]')&&host.querySelector('[data-row-id]'),'first issued logger');
         const issued=await store.read(),active=issued.activeWorkout,work=active.rows.filter(r=>r.kind==='working');
         const expected=day.exercises.flatMap(e=>Array(e.sets).fill(e.slotId));
-        check(same(work.map(r=>r.identity.slotId),expected)&&work.length===21,'exact first-day working rows');
+        check(same(work.map(r=>r.identity.slotId),expected)&&work.length===(split==='phul'?21:expected.length)&&work.length>0,'exact first-day working rows');
         check(same(restoreWorkout(active).state,active)&&same(issued.history,beforeIssue.history),'issued replay and history');
         return {split:plan.preferences.split,previewWeeks:preview.weeks.length,approvedPlan:plan.id,powerAnchors:anchors,
             firstDay:day.dayId,workingSets:work.length,registeredMovements:day.exercises.length,loggerMounted:true,exactReplay:true};

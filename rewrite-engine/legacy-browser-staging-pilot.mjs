@@ -257,17 +257,18 @@ let browser;
 try{
     browser=await puppeteer.launch({executablePath:process.env.CHROME_BIN||'/usr/bin/google-chrome',
         headless:true,protocolTimeout:process.env.PURSUIT_FREESTYLE_ONLY==='1'?2400000:uiBatchOnly||process.env.PURSUIT_SPECIALIZED_RECOVERY==='1'?1080000:600000,args:['--no-sandbox','--disable-dev-shm-usage']});
-    if(process.env.PURSUIT_GENERAL_PHUL_ONLY==='1'){
+    if(process.env.PURSUIT_GENERAL_PHUL_ONLY==='1'||process.env.PURSUIT_GENERAL_PHAT_ONLY==='1'){
+        const split=process.env.PURSUIT_GENERAL_PHAT_ONLY==='1'?'phat':'phul';
         const context=await browser.createBrowserContext(),page=await context.newPage();
         try{
             await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
             await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
             for(const url of ['/app.css','/modules/rewrite-training.css'])await page.addStyleTag({url});
-            const report=await page.evaluate(async()=>{
+            const report=await page.evaluate(async split=>{
                 const {runMountedPhulBuilder}=await import('/rewrite-engine/mounted-phul-builder.mjs');
-                return runMountedPhulBuilder();
-            });
-            console.log('M3E_MOUNTED_GENERAL_PHUL',JSON.stringify(report));
+                return runMountedPhulBuilder({split});
+            },split);
+            console.log('M3E_MOUNTED_GENERAL_'+split.toUpperCase(),JSON.stringify(report));
         }finally{await context.close();}
     }else if(process.env.PURSUIT_DEFINITIVE_COMPACT_ONLY==='1'){
         const context=await browser.createBrowserContext(),page=await context.newPage();

@@ -1,9 +1,10 @@
-name: Compare original and general builder PHUL
+name: Compare original and general builder PHUL and PHAT
 on:
   push:
     branches: ['draft/m3e-numeric-history-after-b926']
     paths:
       - 'verification/phul-original-builder-comparison.mjs'
+      - 'verification/phat-original-builder-comparison.mjs'
       - '.github/workflows/phul-original-builder-comparison.yml'
 permissions:
   contents: read
@@ -23,3 +24,4 @@ jobs:
         with:
           node-version: '22'
       - run: node verification/phul-original-builder-comparison.mjs baseline
+      - run: node verification/phat-original-builder-comparison.mjs baseline

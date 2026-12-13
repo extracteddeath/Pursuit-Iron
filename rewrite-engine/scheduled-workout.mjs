@@ -2247,13 +2247,16 @@ export function reviewScheduledPerformance(workspace,options){
 export function reviewScheduledWorkoutClock(workspace,sample){
     const replay=restoreWorkout(workspace?.activeWorkout);
     if(replay.status!=='session_ready')return fail('ACTIVE_WORKOUT_REPLAY_REQUIRED');
+    if(replay.reason==='TRANSITIONAL_EFFORT_POLICY_REVIEW_REQUIRED')return fail(replay.reason);
     return projectWorkoutClock(replay.state,workspace.workoutClockAnchor,sample);
 }
 // Platform delivery acknowledgement is separate from training events.
 export function reviewScheduledRestAlert(workspace,sample,previous){
     if(!workspace?.activeWorkout)return reconcileRestAlert({status:'rest_alert_idle'},previous);
     const replay=restoreWorkout(workspace.activeWorkout);
-    const review=replay.status==='session_ready'?reviewRestAlert(replay.state,workspace.workoutClockAnchor,sample):
+    const review=replay.reason==='TRANSITIONAL_EFFORT_POLICY_REVIEW_REQUIRED'?
+        {status:'rest_alert_unresolved',reason:replay.reason,alert:null}:
+        replay.status==='session_ready'?reviewRestAlert(replay.state,workspace.workoutClockAnchor,sample):
         {status:'rest_alert_unresolved',reason:'ACTIVE_WORKOUT_REPLAY_REQUIRED'};
     return {...reconcileRestAlert(review,previous,workspace.restAlertAcknowledgedId),review};
 }
@@ -2269,6 +2272,7 @@ function applyRestAlertAcknowledgement(workspace,request){
 export function reviewScheduledClockRecovery(workspace,sample,choice){
     const replay=restoreWorkout(workspace?.activeWorkout);
     if(replay.status!=='session_ready')return fail('ACTIVE_WORKOUT_REPLAY_REQUIRED');
+    if(replay.reason==='TRANSITIONAL_EFFORT_POLICY_REVIEW_REQUIRED')return fail(replay.reason);
     return reviewWorkoutClockRecovery(replay.state,workspace.workoutClockAnchor,sample,choice);
 }
 export function applyClockedScheduledTraining(workspace,request,kind){

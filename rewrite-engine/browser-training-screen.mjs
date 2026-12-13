@@ -16,7 +16,7 @@ const refuse=(reason,detail)=>({status:'training_screen_unresolved',reason,detai
 export function createTrainingScreenSession(controller,{clock,today,newId}={}){
     if(typeof controller?.readTrainingScreen!=='function'||typeof clock!=='function'||
         typeof today!=='function'||typeof newId!=='function')throw Error('TRAINING_SCREEN_CONTRACT_REQUIRED');
-    let selected=null,screen=null,pending=false,preview=null,planReview=null,lastCommit=null,legacyReview=null,historyReview=null,receiptRepairReview=null,profileReview=null,gymReview=null,injuryReview=null,injuryAdjustment=null,noteRetry=null,feedbackRetry=null,switchReview=null,additionReview=null,supplementalReview=null,manualAmplifierReview=null,adviceReview=null,adviceRetry=null,restoreReview=null;
+    let selected=null,screen=null,pending=false,preview=null,planReview=null,lastCommit=null,legacyReview=null,historyReview=null,receiptRepairReview=null,profileReview=null,gymReview=null,injuryReview=null,injuryAdjustment=null,noteRetry=null,feedbackRetry=null,switchReview=null,additionReview=null,supplementalReview=null,manualAmplifierReview=null,adviceReview=null,adviceRetry=null,levelRetry=null,restoreReview=null;
     let startReviewGeneration=0,planSettingsGeneration=0;
     function invalidateStartReview(){startReviewGeneration++;preview=null;}
     function invalidatePlanSettingsReview(){planSettingsGeneration++;planReview=null;}
@@ -1288,20 +1288,35 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             return result;
         }),
         applyLevel:({workspaceRevision,workoutRevision,review,sourceEventId,accepted}={})=>exclusive(async()=>{
-            await read();const active=workoutView(screen)?.activeWorkout;
-            if(!active||screen.workspaceRevision!==workspaceRevision||active.revision!==workoutRevision)return refuse('WORKOUT_VIEW_STALE');
             if(accepted!==true||!!review===!!sourceEventId)return refuse('EXACT_LEVEL_APPROVAL_REQUIRED');
-            if(review){
-                const fresh=reviewRemainingWorkingLoad(active,{slotId:review.slotId,load:review.load,
-                    stock:workoutView(screen).actualEntryStock?.bySlotId?.[review.slotId],expectedRevision:workoutRevision});
-                if(fresh.status!=='remaining_working_load_review'||JSON.stringify(fresh)!==JSON.stringify(review))return refuse(fresh.reason??'LEVEL_REVIEW_CHANGED');
-            }else if(active.events.at(-1)?.type!=='level_remaining'||active.events.at(-1)?.id!==sourceEventId)
-                return refuse('LEVEL_UNDO_REQUIRES_LATEST_CHANGE');
-            const sample=clock(),projection=await controller.reviewClock(sample);
-            if(projection.status!=='workout_clock_ready')return refuse('WORKOUT_CLOCK_REVIEW_REQUIRED',projection);
-            const result=await controller.event({expectedWorkspaceRevision:workspaceRevision,today:today(),clockSample:sample,
-                event:{id:newId(),workoutId:active.workoutId,expectedRevision:workoutRevision,at:projection.logicalNow,
-                    approved:true,...(review?{type:'level_remaining',review:structuredClone(review)}:{type:'undo_level_remaining',sourceEventId})}});
+            const key=JSON.stringify([workspaceRevision,workoutRevision,review??null,sourceEventId??null]);
+            if(levelRetry&&levelRetry.key!==key)return refuse('LEVEL_SAVE_UNCONFIRMED_RETRY_REQUIRED');
+            let request=levelRetry?.request;
+            if(!request){
+                await read();const active=workoutView(screen)?.activeWorkout;
+                if(!active||screen.workspaceRevision!==workspaceRevision||active.revision!==workoutRevision)return refuse('WORKOUT_VIEW_STALE');
+                if(review){
+                    const fresh=reviewRemainingWorkingLoad(active,{slotId:review.slotId,load:review.load,
+                        stock:workoutView(screen).actualEntryStock?.bySlotId?.[review.slotId],expectedRevision:workoutRevision});
+                    if(fresh.status!=='remaining_working_load_review'||JSON.stringify(fresh)!==JSON.stringify(review))return refuse(fresh.reason??'LEVEL_REVIEW_CHANGED');
+                }else if(active.events.at(-1)?.type!=='level_remaining'||active.events.at(-1)?.id!==sourceEventId)
+                    return refuse('LEVEL_UNDO_REQUIRES_LATEST_CHANGE');
+                const sample=clock(),projection=await controller.reviewClock(sample);
+                if(projection.status!=='workout_clock_ready')return refuse('WORKOUT_CLOCK_REVIEW_REQUIRED',projection);
+                request={expectedWorkspaceRevision:workspaceRevision,today:today(),clockSample:sample,
+                    event:{id:newId(),workoutId:active.workoutId,expectedRevision:workoutRevision,at:projection.logicalNow,
+                        approved:true,...(review?{type:'level_remaining',review:structuredClone(review)}:{type:'undo_level_remaining',sourceEventId})}};
+                levelRetry={key,request};
+            }
+            const result=await controller.event(request);
+            if(result.reason!=='PERSISTENCE_RESULT_UNKNOWN')levelRetry=null;
+            if(result.status==='training_ready')await read();
+            return result;
+        }),
+        retryLevelSave:()=>exclusive(async()=>{
+            if(!levelRetry)return refuse('NO_UNCONFIRMED_LEVEL_SAVE');
+            const result=await controller.event(levelRetry.request);
+            if(result.reason!=='PERSISTENCE_RESULT_UNKNOWN')levelRetry=null;
             if(result.status==='training_ready')await read();
             return result;
         }),

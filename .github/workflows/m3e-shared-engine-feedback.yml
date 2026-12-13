@@ -79,3 +79,9 @@ jobs:
           set -o pipefail
           node --test --test-name-pattern='named Strength Full Body uses' rewrite-engine/browser-builder-draft.test.mjs | tee "$RUNNER_TEMP/feedback-strength-full.log"
           grep -F 'M3E_NAMED_STRENGTH_FULL_BODY' "$RUNNER_TEMP/feedback-strength-full.log"
+      - name: Actual unregistered independent percentage stock
+        shell: bash
+        run: |
+          set -o pipefail
+          node --test --test-name-pattern='explicit logical percentage stock starts' rewrite-engine/browser-builder-draft.test.mjs | tee "$RUNNER_TEMP/feedback-logical-percentage.log"
+          test "$(grep -c '^# M3E_LOGICAL_PERCENTAGE_ISSUANCE' "$RUNNER_TEMP/feedback-logical-percentage.log")" -eq 2

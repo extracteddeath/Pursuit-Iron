@@ -188,6 +188,16 @@ const physicalTarget=(exerciseId,t)=>{
     const convention=(mode==='bodyweight'||garageGymMovementEligible(exercise)&&exercise.flags.bodyweight)&&t.load===0?'Zero added weight':mode==='external_load'?'Nominal band resistance':'';
     return target(t)+(convention?' · '+convention:'');
 };
+// A comparison is a presentation of the exact reviewed values, never a
+// recomputation or a substitute for the controller's approval fingerprint.
+function ProgramChangeComparison({before,after,description}){
+    return h('div',{className:'wpb-program-change-comparison','data-program-change-comparison':true,role:'group','aria-label':description},
+        h('div',{className:'wpb-program-change-before'},h('span',{className:'wpb-program-change-label'},'Before'),
+            h('strong',{'data-program-change-before':true},before)),
+        h('span',{className:'wpb-program-change-arrow','aria-hidden':true},'→'),
+        h('div',{className:'wpb-program-change-after'},h('span',{className:'wpb-program-change-label'},'After'),
+            h('strong',{'data-program-change-after':true},after)));
+}
 const section=(title,children,sectionKey,scope='program')=>h(UiCard,{as:'section',className:'wpb-rewrite-card',
     ...(typeof sectionKey==='string'?{['data-'+scope+'-section']:sectionKey,tabIndex:-1,'aria-label':title}:{})},
     h(UiSectionTitle,null,title),children);
@@ -7277,7 +7287,9 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                     h('p',null,'Clear the saved event only. Existing training dates, prescriptions and recorded workouts stay unchanged.')):
             prescriptionEditReview?h('div',{'data-program-prescription-review':true},visibleSettings.proposal.diff.map(d=>h('div',{key:d.weekId},
                 h('p',null,'Week '+d.week+' · '+planExerciseName(visibleSettings.proposal.plan,d.exerciseId)),
-                h('p',null,d.from.sets+' × '+d.from.reps.join('–')+' · '+d.from.rir+' RIR → '+d.to.sets+' × '+d.to.reps.join('–')+' · '+d.to.rir+' RIR'),
+                h(ProgramChangeComparison,{description:'Sets, reps and effort',before:d.from.sets+' × '+d.from.reps.join('–')+' · '+d.from.rir+' RIR',
+                    after:d.to.sets+' × '+d.to.reps.join('–')+' · '+d.to.rir+' RIR'}),
+                d.from.method!==d.to.method&&h(ProgramChangeComparison,{description:'Progression method',before:label(d.from.method),after:label(d.to.method)}),
                 h('p',null,'Weekly working sets '+d.previousSets+' → '+d.proposedSets+'; audited session '+d.beforeSeconds+' → '+d.afterSeconds+' seconds.'),
                 d.from.method!==d.to.method&&h('p',{'data-reviewed-progression-method':true},'Progression: '+label(d.from.method)+' → '+label(d.to.method)+'. A changed method may require reviewed starting-load calibration.'),
                 h('p',null,'Weight progression continues from your recorded workouts.'),
@@ -7297,14 +7309,16 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 h(RetainedPersonalReviewDetails,{plan:visibleSettings.proposal.plan,d,kind:'prescription'}),
                 d.ledgerChanges.length>0&&h('ul',null,d.ledgerChanges.map(t=>h('li',{key:t.id},label(t.id.replaceAll('.',' '))+': '+t.from/1000+' → '+t.to/1000)))))):
             restEditReview?h('div',{'data-program-rest-review':true},visibleSettings.proposal.diff.map(d=>h('div',{key:d.weekId},
-                h('p',null,'Week '+d.week+' · '+planExerciseName(visibleSettings.proposal.plan,d.exerciseId)+' · '+d.from+' → '+d.to+' seconds rest'),
+                h('p',null,'Week '+d.week+' · '+planExerciseName(visibleSettings.proposal.plan,d.exerciseId)),
+                h(ProgramChangeComparison,{description:'Rest between sets',before:d.from+' seconds',after:d.to+' seconds'}),
                 h('p',null,'Audited session '+d.beforeSeconds+' → '+d.afterSeconds+' seconds; '+d.proposedSets+' working sets unchanged.'),
                 h(RetainedPersonalReviewDetails,{plan:visibleSettings.proposal.plan,d,kind:'rest'})))):
             orderEditReview?h('div',{'data-exercise-order-review':true},
                 h('p',null,'Only exercise order changes. All working sets, prescriptions and audited duration stay unchanged.'),
                 visibleSettings.proposal.diff.map(d=>{const names=new Map(visibleSettings.proposal.plan.weeks.find(w=>w.id===d.weekId).sessions.find(s=>s.dayId===d.dayId).exercises.map(e=>[e.slotId,planExerciseName(visibleSettings.proposal.plan,e.exerciseId)]));
                     return h('div',{key:d.weekId},h('p',null,'Week '+d.week+' · '+d.previousSets+' working sets'),
-                        h('p',null,'Before: '+d.beforeOrder.map(id=>names.get(id)).join(' → ')),h('p',null,'After: '+d.afterOrder.map(id=>names.get(id)).join(' → ')));})):
+                        h('div',{className:'wpb-program-order-comparison'},h('p',null,'Before: '+d.beforeOrder.map(id=>names.get(id)).join(' → ')),
+                            h('p',null,'After: '+d.afterOrder.map(id=>names.get(id)).join(' → '))));})):
             visibleSettings.proposal.operation==='edit_exercise_pair'?h('div',{'data-pair-edit-review':true},
                 h('p',null,'No working sets or exercise prescriptions changed.'),
                 visibleSettings.proposal.diff.map(d=>{
@@ -7312,8 +7326,8 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                     const names=new Map((session?.exercises??[]).map(e=>[e.slotId,planExerciseName(plan,e.exerciseId)]));
                     const orderNames=ids=>ids.map(id=>names.get(id)??label(id)).join(' → ');
                     return h('div',{key:d.weekId},h('p',null,'Week '+d.week+' · '+label(d.from)+' → '+label(d.to)+' · '+d.previousSets+' sets · '+Math.round(d.beforeSeconds/60)+' → '+Math.round(d.afterSeconds/60)+' min'),
-                        h('p',null,'Before: '+orderNames(d.beforeOrder)),
-                        h('p',null,'Reviewed order: '+orderNames(d.afterOrder)));
+                        h('div',{className:'wpb-program-order-comparison'},h('p',null,'Before: '+orderNames(d.beforeOrder)),
+                            h('p',null,'Reviewed order: '+orderNames(d.afterOrder))));
                 }),
                 !visibleSettings.proposal.transition.recipeUpdated&&h('p',null,'Rebuilding your plan later may require another review. This change will not overwrite your original plan.')):
             visibleSettings.proposal.operation==='configure_phase_strategy'?h('div',{'data-phase-strategy-review':true},

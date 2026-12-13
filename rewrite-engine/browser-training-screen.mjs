@@ -1129,7 +1129,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
                     equipmentContext.sessionId!==screen.view.calendar.next?.id||equipmentContext.today!==today())))
                 return refuse('WORKOUT_REVIEW_STALE');
             if(!Array.isArray(calibrations))return refuse('CALIBRATION_REVIEW_REQUIRED');
-            if(maximumMinutes!==null&&![20,30,45].includes(maximumMinutes))return refuse('INVALID_SHORT_SESSION_DURATION');
+            if(maximumMinutes!==null&&(!Number.isSafeInteger(maximumMinutes)||maximumMinutes<10||maximumMinutes>150))return refuse('INVALID_SHORT_SESSION_DURATION');
             const exercises=screen.view.nextSession.session.exercises,ids=new Set(calibrations.map(c=>c?.slotId));
             if(!validSelections(selections,exercises))return refuse('INVALID_EQUIPMENT_SELECTION');
             if(ids.size!==calibrations.length||calibrations.some(c=>!exercises.some(e=>e.slotId===c?.slotId)||

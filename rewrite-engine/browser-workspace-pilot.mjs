@@ -412,6 +412,8 @@ export async function runBrowserWorkspacePilot(){
                 await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Home');
                 (await waitFor(()=>button('Start workout'),'Today swap preparation')).click();
                 const todaySwap=await waitFor(()=>host.querySelector('[data-preparation-alternative="upper:triceps"]:not(:disabled)'),'Today compatible exercise action');
+                todaySwap.closest('details').querySelector('summary').click();
+                check(todaySwap.closest('details').open,'Today replacement scope disclosed before leaving');
                 todaySwap.click();
                 await waitFor(()=>host.querySelector('[data-today-swap-scope]')&&button('Back to Today'),'explicit saved-plan replacement scope');
                 check(same(beforeSwap,await store.read()),'Today alternative navigation does not write');
@@ -419,7 +421,9 @@ export async function runBrowserWorkspacePilot(){
                 await waitFor(()=>button('Start workout'),'return to Today without issuing');
                 check(same(beforeSwap,await store.read()),'Today swap cancellation read-only');
                 button('Start workout').click();
-                (await waitFor(()=>host.querySelector('[data-preparation-alternative="upper:triceps"]:not(:disabled)'),'reopen Today compatible exercise action')).click();
+                const reopenedTodaySwap=await waitFor(()=>host.querySelector('[data-preparation-alternative="upper:triceps"]:not(:disabled)'),'reopen Today compatible exercise action');
+                reopenedTodaySwap.closest('details').querySelector('summary').click();
+                reopenedTodaySwap.click();
                 const alternatives=await waitFor(()=>host.querySelector('[data-exercise-alternatives]')&&
                     host.querySelector('main')?.getAttribute('aria-busy')==='false'&&
                     host.querySelector('[data-exercise-alternatives]'),'ready alternative ranking');

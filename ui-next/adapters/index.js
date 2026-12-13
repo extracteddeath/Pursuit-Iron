@@ -1,6 +1,8 @@
 // Board name → engine adapter. Add a line here when a board is ported.
 import {WorkoutAdapter} from './Workout.js';
 import {RecapAdapter} from './Recap.js';
-export const ADAPTERS={Workout:WorkoutAdapter,Recap:RecapAdapter};
+import {PlanAdapter} from './Plan.js';
+import {ProgressAdapter} from './Progress.js';
+export const ADAPTERS={Workout:WorkoutAdapter,Recap:RecapAdapter,Plan:PlanAdapter,Progress:ProgressAdapter};
 // Phone board → tablet board used at ≥840px.
-export const TABLET={Workout:'WorkoutTablet',Recap:'RecapTablet'};
+export const TABLET={Workout:'WorkoutTablet',Recap:'RecapTablet',Plan:'PlanTablet',Progress:'ProgressTablet'};

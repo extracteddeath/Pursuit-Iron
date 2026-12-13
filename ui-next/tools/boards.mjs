@@ -110,6 +110,7 @@ function gen(node,ind){
         if(k==='href'){
             const m=v.match(/^([A-Za-z0-9]+)\.dc\.html(?:#.*)?$/);
             if(m){props.push('href:"#'+m[1]+'"','onClick:N(c,'+JSON.stringify(m[1])+')');continue;}
+            if(v.includes('{{')){const e=expr(v);props.push('href:B('+e+')','onClick:D(c,'+e+')');continue;}
         }
         if(k==='class'&&isRoot){props.push('className:'+expr(v.replace(/\{\{\s*theme\s*\}\}/,'')));continue;}
         const name=EVENTS.test(k)?k:k.startsWith('aria-')||k.startsWith('data-')?k:(ATTR[k]??(k.includes('-')?camel(k):k));
@@ -160,6 +161,9 @@ const T=v=>!!v&&v!=='false'&&v!==0;
 const L=v=>Array.isArray(v)?v:[];
 const K=(el,i)=>el&&typeof el==='object'&&!Array.isArray(el)?{...el,key:el.key??i}:el;
 const N=(c,name)=>e=>{e.preventDefault();g(c,'$go')?.(name);};
+const B=v=>{const m=String(v??'').match(/^([A-Za-z0-9]+)[.]dc[.]html/);return m?'#'+m[1]:v;};
+// Dynamic links may carry params: "Session.dc.html?workoutId=…" → $go('Session',{workoutId})
+const D=(c,v)=>e=>{const m=String(v??'').match(/^([A-Za-z0-9]+)[.]dc[.]html(?:[?](.*))?/);if(m){e.preventDefault();g(c,'$go')?.(m[1],Object.fromEntries(new URLSearchParams(m[2]??'')));}};
 `;
 for(const name of names){
     rootDone=false;GATES={...(CONFIG[name]?.gate??{})};

@@ -38,5 +38,31 @@
   "gate": {
    "section:Personal records": "prsOn"
   }
+ },
+ "Plan": {
+  "replace": {
+   ">SekuFit Cycle<": ">{{planName}}<",
+   "Full body patterns \u00b7 5 days \u00b7 Auto Coach": "{{planSub}}",
+   ">Block 3<": ">{{blockLbl}}<"
+  }
+ },
+ "PlanTablet": {
+  "replace": {
+   "SekuFit Cycle \u00b7 full body patterns \u00b7 5 days \u00b7 Auto Coach": "{{planName}} \u00b7 {{planSub}}"
+  }
+ },
+ "Progress": {
+  "replace": {
+   ">935 lb<": ">{{clubV}}<",
+   "Squat + bench + deadlift, heaviest logged<br>Estimated from e1RM: <b>1,010 lb</b>": "{{clubSub1}}<br>{{clubSub2}} <b>{{clubEst}}</b>",
+   ">57</span>": ">{{scoreV}}</span>",
+   "<b>Strength Score \u00b7 Intermediate</b><br>Overhead press is the weakest pattern": "<b>{{scoreT}}</b><br>{{scoreD}}",
+   "This block \u00b7 7": "{{prSub}}",
+   "180.0 lb <span style=\"font-size:15px;color:var(--osv)\">+1.4 in 8 weeks": "{{bwV}} <span style=\"font-size:15px;color:var(--osv)\">{{bwD}}",
+   "href=\"Session.dc.html\"": "href=\"{{h.href}}\"",
+   "aria-label=\"935 of 1000 pounds, actual\"": "aria-label=\"{{clubAria}}\"",
+   "stroke-dasharray=\"235 252\"": "stroke-dasharray=\"{{clubDash}}\"",
+   ">94%</text>": ">{{clubPct}}</text>"
+  }
  }
 }

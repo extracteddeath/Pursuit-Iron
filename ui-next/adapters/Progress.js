@@ -1,0 +1,104 @@
+// Progress — boards Progress / ProgressTablet.
+// Overview: readStrengthDashboard (1,000 lb club, standards) and
+// readPerformanceDashboard.overview.recentImprovements (verified records).
+// Lift trends and History: readHistory (replayed finished workouts).
+// Volume: weekly working sets from history vs the plan's sets; muscle sets
+// from catalog credit. Body: readProfileDashboard (weights, measurements);
+// logging a bodyweight uses reviewProfileChange → acceptProfileChange.
+import {Adapter} from '../board.js';
+import {EXERCISES} from '../../modules/next-engine/exercise-db.js';
+import {exerciseName,sessionTitle} from '../models/today.mjs';
+
+const e1=(w,r)=>r<=10&&w>0?(r===1?w:w*(30+r)/30):0;
+const num=n=>Number.isInteger(n)?n.toLocaleString('en-US'):Number(n.toFixed(1)).toLocaleString('en-US');
+const WD=t=>new Date(t).toLocaleDateString('en-US',{weekday:'short'});
+const METRIC={estimated1RM:v=>'e1RM '+num(v/100),heaviestLoad:v=>'Heaviest '+num(v/100),totalLoadVolume:v=>'Session workload '+num(Math.round(v/100)),
+    highestSetVolume:v=>'Set workload '+num(Math.round(v/100)),totalReps:v=>v+' total reps',workingSets:v=>v+' working sets'};
+const metricTag=m=>METRIC[m.metric]?.(m.value)??m.metric.replace(/^repsAtLoad:(\d+)/,(_,l)=>'Reps at '+num(l/100)+': '+m.value).replace(/^loadAtReps:(\d+)/,(_,r)=>num(m.value/100)+' × '+r);
+const scopeEx=s=>{try{return JSON.parse(s)[0];}catch{return null;}};
+const monday=t=>{const d=new Date(t);d.setHours(0,0,0,0);return d.getTime()-((d.getDay()+6)%7)*86400000;};
+
+export class ProgressAdapter extends Adapter{
+    constructor(ctx){super(ctx);this.state={tab:ctx.params?.tab??'ov',len:'in'};this.d={};}
+    mount(){void this.load();}
+    async load(){
+        const [hist,perf,str,prof]=await Promise.all([
+            this.fetch(rev=>this.session.readHistory({workspaceRevision:rev,limit:50})),
+            this.fetch(rev=>this.session.readPerformanceDashboard({workspaceRevision:rev})),
+            this.fetch(rev=>this.session.readStrengthDashboard({workspaceRevision:rev})),
+            this.fetch(rev=>this.session.readProfileDashboard({workspaceRevision:rev}))]);
+        this.d={hist:hist?.status==='training_history_ready'?hist:null,perf:perf?.status==='performance_dashboard_ready'?perf:null,
+            str:str?.status==='strength_dashboard_ready'?str:null,prof:prof?.status==='profile_dashboard_ready'?prof:null};
+        this.forceUpdate();
+    }
+    renderVals(){
+        const st=this.state,{hist,perf,str,prof}=this.d,s=this.screen;
+        const tab=st.tab,ov=tab==='ov';
+        const workouts=hist?.workouts??[];
+        // 1,000 lb club
+        const sum=rows=>rows?.filter(r=>r.has).reduce((t,r)=>t+r.val,0)??0;
+        const lifted=sum(str?.lifted?.rows),est=sum(str?.estimated?.rows),missing=(str?.lifted?.rows??[]).filter(r=>!r.has).map(r=>r.label);
+        const stdOk=str?.standards?.status&&!/unresolved/.test(str.standards.status);
+        // Recent PRs: verified improvements grouped by exercise + workout
+        const imp=perf?.overview?.recentImprovements??[];
+        const groups=new Map();
+        for(const m of imp){const k=m.scope+'|'+m.workoutId;if(!groups.has(k))groups.set(k,{ex:scopeEx(m.scope),at:m.completedAt,ms:[]});groups.get(k).ms.push(m);}
+        const prs=[...groups.values()].sort((a,b)=>b.at-a.at).slice(0,3).map(g=>({n:exerciseName(s,g.ex),when:WD(g.at),
+            tags:g.ms.sort((a,b)=>(b.metric==='estimated1RM')-(a.metric==='estimated1RM')).slice(0,3).map(metricTag)}));
+        // Lift trends from history (most-trained four exercises)
+        const series=new Map();
+        for(const w of workouts.slice().reverse())for(const r of w.rows){
+            if(r.kind!=='working'||r.status!=='performed'||!r.actual)continue;
+            const id=r.identity.exerciseId,v=e1(r.actual.load,r.actual.reps);if(!v)continue;
+            if(!series.has(id))series.set(id,new Map());const m=series.get(id);m.set(w.workoutId,Math.max(m.get(w.workoutId)??0,v));
+        }
+        const line=vals=>{const lo=Math.min(...vals),hi=Math.max(...vals),span=hi-lo||1;return vals.map((v,i)=>(2+i*68/Math.max(1,vals.length-1)).toFixed(1)+','+(25-(v-lo)/span*22).toFixed(1)).join(' ');};
+        const look={up:['var(--pc)','var(--opc)','var(--p)'],flat:['var(--tc)','var(--otc)','var(--gold, #7A5A12)'],mixed:['var(--schh)','var(--osv)','var(--osv)']};
+        const plateaus=new Set((perf?.plateaus??[]).map(p=>scopeEx(p.scope)));
+        const trends=[...series.entries()].map(([id,m])=>[id,[...m.values()]]).filter(([,v])=>v.length>=2).sort((a,b)=>b[1].length-a[1].length).slice(0,4).map(([id,v],i)=>{
+            const d=v.at(-1)-v[0],k=plateaus.has(id)?'flat':d>0.5?'up':Math.abs(d)<=0.5?'flat':'mixed';
+            return {n:exerciseName(s,id),e:num(Math.round(v.at(-1))),pts:line(v),s:plateaus.has(id)?'Plateau':k==='up'?'Progressing':k==='flat'?'Holding':'Mixed',
+                bg:look[k][0],fg:look[k][1],c:look[k][2],line:i?'1px solid var(--schh)':'0'};});
+        // Volume: working sets per week (actual) vs planned
+        const plan=s.view?.plan,entries=plan?.calendar?.entries??[];
+        const byWeek=new Map();for(const w of workouts){const k=monday(w.finishedAt);byWeek.set(k,(byWeek.get(k)??0)+w.rows.filter(r=>r.kind==='working'&&r.status==='performed').length);}
+        const weekKeys=[...byWeek.keys()].sort((a,b)=>a-b).slice(-8);
+        const plannedSets=plan?.weeks?.[0]?.sessions?.reduce((t,x)=>t+x.exercises.reduce((n,e)=>n+e.sets,0),0)??0;
+        const mx=Math.max(1,plannedSets,...weekKeys.map(k=>byWeek.get(k)))*1.1;
+        const weeksV=weekKeys.map((k,i)=>{const v=byWeek.get(k);return {v,l:new Date(k).toLocaleDateString('en-US',{month:'short',day:'numeric'}),h:(v/mx*72).toFixed(1)+'%',
+            ph:plannedSets?(plannedSets/v*100).toFixed(1)+'%':'0%',c:i===weekKeys.length-1?'var(--p)':'var(--pc)'};});
+        const thisWeek=monday(Date.now()),direct=new Map(),credit=new Map();
+        for(const w of workouts.filter(w=>w.finishedAt>=thisWeek))for(const r of w.rows)if(r.kind==='working'&&r.status==='performed'){
+            for(const [m,c] of Object.entries(EXERCISES.find(e=>e.id===r.identity.exerciseId)?.muscles??{})){
+                if(c.role==='primary')direct.set(m,(direct.get(m)??0)+1);else credit.set(m,(credit.get(m)??0)+(c.credit??0.5));}}
+        const mus=[...new Set([...direct.keys(),...credit.keys()])].map(m=>[m,direct.get(m)??0,credit.get(m)??0]).sort((a,b)=>(b[1]+b[2])-(a[1]+a[2])).slice(0,8);
+        const vmx=Math.max(8,...mus.map(m=>m[1]+m[2]))*1.1;
+        const words=x=>x.replace(/_/g,' ').replace(/\b\w/g,c=>c.toUpperCase());
+        // Body
+        const weights=(prof?.profile?.weights??[]).slice().sort((a,b)=>a.at-b.at);
+        const unit=prof?.displayUnit??'lb';
+        const bw=weights.at(-1),bw0=weights[0];
+        const bwPts=weights.length>1?(()=>{const v=weights.map(x=>x.value),lo=Math.min(...v),hi=Math.max(...v),span=hi-lo||1;return v.map((x,i)=>(4+i*315/(v.length-1)).toFixed(0)+','+(64-(x-lo)/span*58).toFixed(1)).join(' ');})():'';
+        const meas=(prof?.measurements??[]).slice(0,6).map((m,i)=>({n:words(m.kind??m.label??'Measurement'),v:num(m.value)+' '+(m.unit??st.len),dl:'—',dc:'var(--osv)',line:i?'1px solid var(--schh)':'0'}));
+        return {
+            tabs:[['ov','Overview'],['vol','Volume'],['body','Body'],['hi','History']].map(([k,t])=>({t,on:tab===k?'true':'false',bg:tab===k?'var(--s)':'transparent',pick:()=>this.setState({tab:k})})),
+            ov,volTab:tab==='vol',body:tab==='body',hi:tab==='hi',
+            clubPct:Math.round(Math.min(1,lifted/1000)*100)+'%',clubDash:(Math.min(1,lifted/1000)*251.3).toFixed(1)+' 252',clubAria:Math.round(lifted)+' of 1000 pounds, actual',
+            clubV:lifted?num(Math.round(lifted))+' lb':'—',clubSub1:missing.length?'Log '+missing.join(', ').toLowerCase()+' to complete your total':'Squat + bench + deadlift, heaviest logged',
+            clubSub2:est?'Estimated from e1RM:':'',clubEst:est?num(Math.round(est))+' lb':'',
+            scoreV:stdOk?String(str.standards.score??'—'):'—',scoreT:stdOk?'Strength Score':'Strength Score',
+            scoreD:stdOk?(str.standards.summary??''):'Add bodyweight, sex and age in You to see standards',
+            prSub:imp.length?'Recent · '+imp.length:'None yet',prs,trends,
+            weeksV,vol:mus.map(([m,d,c])=>({m:words(m),d:(d/vmx*100).toFixed(1)+'%',c:(c/vmx*100).toFixed(1)+'%',t:Math.round(d+c)})),
+            bwV:bw?num(bw.value)+' '+unit:'No entries',bwD:bw&&bw0&&bw!==bw0?((bw.value-bw0.value>=0?'+':'−')+num(Math.abs(bw.value-bw0.value))+' since '+new Date(bw0.at).toLocaleDateString('en-US',{month:'short',day:'numeric'})):'',bwPts,
+            lenU:['in','cm'].map(t=>({t,on:st.len===t?'true':'false',bg:st.len===t?'var(--s)':'transparent',pick:()=>this.setState({len:t})})),meas,
+            hist:workouts.slice(0,20).map(w=>{const ses=plan?.weeks?.find(x=>x.id===w.weekId)?.sessions?.find(x=>x.dayId===w.dayId);
+                const lifts=new Set(w.rows.map(r=>r.identity.slotId)).size,sets=w.rows.filter(r=>r.kind==='working'&&r.status==='performed').length;
+                const prs=w.recapEvidence?.records?.groups?.length??0,dur=w.recapEvidence?.duration?.durationMs;
+                return {wd:WD(w.finishedAt),d:new Date(w.finishedAt).getDate(),n:ses?sessionTitle(ses):'Workout',
+                    s:lifts+' lifts · '+sets+' sets'+(dur>=60000?' · '+Math.round(dur/60000)+' min':''),pr:prs?prs+(prs===1?' PR':' PRs'):'',href:'Session.dc.html?workoutId='+encodeURIComponent(w.workoutId)};}),
+            deadOn:!!st.deadMsg,deadMsg:st.deadMsg??'',deadHide:()=>this.setState({deadMsg:''}),
+            dead0:()=>this.ctx.go('Body')
+        };
+    }
+}

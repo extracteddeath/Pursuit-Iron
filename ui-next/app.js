@@ -7,7 +7,7 @@
 //     stays complete while screens move over.
 // Boards navigate with $go('<Board>'); links between boards work as in the
 // prototype. At ≥840px a board's <Name>Tablet variant is used when it exists.
-import {createElement as h,Fragment,useCallback,useEffect,useMemo,useState} from 'react';
+import {createElement as h,Fragment,useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import {Frame,NavBar,Snackbar,Scroll,DetailBar,Note} from './kit.js';
 import {TodayScreen} from './screens/today.js';
 import {PrepScreen} from './screens/prep.js';
@@ -50,8 +50,12 @@ export function NextApp({session,initial,renderClassic,initialRoute}){
     const [nav,setNav]=useState(()=>({route:initialRoute??(initial?.view?.activeWorkout?'Workout':'Main'),params:{},stack:[]}));
     const {pal,mode}=usePalette(),wide=useWide();
     const refresh=useCallback(async()=>{const s=await session.read();setScreen(s);return s;},[session]);
+    const screenRef=useRef(initial);useEffect(()=>{screenRef.current=screen;},[screen]);
     const go=useCallback((name,params={})=>{
         name=ALIAS[name]??name;
+        // Boards link "Start workout" straight to Workout; without a workout in
+        // progress that means the start review first.
+        if(name==='Workout'&&!screenRef.current?.view?.activeWorkout)name='WorkoutPrep';
         if(name==='back'){setNav(n=>n.stack.length?{...n.stack.at(-1),stack:n.stack.slice(0,-1)}:{route:'Main',params:{},stack:[]});return;}
         setNav(n=>({route:name,params,stack:NAV.some(x=>x.id===name)?[]:[...n.stack,{route:n.route,params:n.params}].slice(-20)}));
         void refresh();

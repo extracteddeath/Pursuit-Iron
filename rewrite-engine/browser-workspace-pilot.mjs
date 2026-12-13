@@ -6255,7 +6255,7 @@ export async function runBrowserAutoCoachPilot(){
             check(same(beforeEvidence,await store.read()),'evidence read cannot modify training');
             check(host.querySelector('[data-coach-workspace]')?.dataset.coachEvidence==='reviewed','coach reviews the exact current block');
             await waitFor(()=>host.querySelector('[data-coach-summary]'),'coach boundary status');
-            check(host.querySelector('[data-coach-summary]').textContent.includes('Next assessment at a completed training boundary.'),'unassessed plan does not claim assessment');
+            check(host.querySelector('[data-coach-summary]').textContent.includes('Coach will review your progress when this block ends.'),'unassessed plan does not claim assessment');
             const coachProgress=host.querySelector('[data-coach-block-progress]');
             check(coachProgress&&coachProgress.value===baseline.weeks.filter(w=>w.blockId===baseline.weeks[0].blockId&&w.status==='completed').length&&
                 coachProgress.max===baseline.weeks.filter(w=>w.blockId===baseline.weeks[0].blockId).length,'coach block progress matches saved week statuses');

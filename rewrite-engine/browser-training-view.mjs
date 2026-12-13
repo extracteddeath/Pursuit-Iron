@@ -1268,6 +1268,8 @@ function PrescriptionExplanation({exercise,review,rows=[],className,showExercise
         EQUIPMENT_MAXIMUM_REACHED:'No heavier registered weight; keep the verified weight.',
         EXPLICIT_CALIBRATION:'Use the explicitly reviewed starting weight.',
         FIRST_EXPOSURE_LOAD_UNSET:'Enter the actual weight while training. Your first logged working sets establish the starting point.',
+        FIRST_EXPOSURE_CONSERVATIVE_BASELINE:'Use the conservative weight based on your actual first-session sets. No increase was earned from omitted sets.',
+        UNCONFIGURED_MANUAL_LOAD:'Enter the actual weight during training. No equipment availability or automatic weight increase is assumed.'
         BODYWEIGHT_LADDER_COMPLETE:'The verified bodyweight rep ladder is complete. Review the next rep target; no added weight is assumed.',
         ALL_SETS_EARNED_NEXT_INCREMENT:'All sets earned the next available weight.',
         LINEAR_COMPLETE_EXPOSURE:'Completed work earned the next available weight.'};
@@ -6628,7 +6630,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         if(maximumMinutes!==null&&(!Number.isSafeInteger(maximumMinutes)||maximumMinutes<10||maximumMinutes>150)){
             setMessage('Choose a session length from 10 to 150 minutes. Your workout has not started.');return;
         }
-        void run(()=>session.reviewStart({workspaceRevision:equipment.workspaceRevision,calibrations,maximumMinutes,manualTargets,
+        void run(()=>session.reviewStart({workspaceRevision:equipment.workspaceRevision,calibrations,maximumMinutes,manualTargets,manualUnit:data.get('unconfiguredLoadUnit')||'lb',
             equipmentContext:{planId:equipment.planId,sessionId:equipment.sessionId,today:equipment.today},
             selections}),
             result=>{
@@ -7760,6 +7762,10 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                             h('p',{className:'wpb-rewrite-support'},'Changing gyms reviews the exact equipment for this workout only. Confirm starting weights again where the equipment changes.'));
                     })()),
                 h('h3',{className:'wpb-scheduled-setup-heading'},'Equipment and starting weights'),
+                equipment.bindings.some(b=>b.review.manualContext)&&h('div',{'data-unconfigured-gym-setup':true},
+                    h('p',null,'No gym setup needed. Enter the actual weight while training.'),
+                    h('label',null,'Weight unit',h(UiField,{as:'select',name:'unconfiguredLoadUnit',defaultValue:'lb',disabled:busy},
+                        h('option',{value:'lb'},'lb'),h('option',{value:'kg'},'kg')))),
                 equipment.bindings.some(b=>b.review.status==='gym_binding_deferred'&&b.review.binding.inventory.unit===null)&&
                     h('label',null,'Unit for unconfigured equipment',h(UiField,{as:'select',name:'manualStockUnit',disabled:busy,defaultValue:''},
                         h('option',{value:''},'Choose actual weight unit'),h('option',{value:'lb'},'lb'),h('option',{value:'kg'},'kg'))),
@@ -7767,6 +7773,8 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                     h('p',null,'Confirm your available weights. Previously logged weights are filled in when the same equipment and exercise slot match. Add lighter weights for warm-ups or additional weights for progression if available.'),
                 equipment.bindings.map(b=>{
                 const current=b.review.binding,exercise=v.nextSession.session.exercises.find(e=>e.slotId===b.slotId);
+                if(b.review.manualContext)return h('div',{key:b.slotId,className:'wpb-scheduled-setup-exercise','data-start-equipment-slot':b.slotId,'data-start-equipment-status':b.review.status},
+                    h('h3',null,planExerciseName(v.plan,b.exerciseId)),h('p',{className:'wpb-rewrite-support'},'Weight entered during workout'));
                 const gym=b.gyms.find(g=>g.id===(b.request.gymId??current?.gymId));
                 const variant=gym?.variants.find(v=>v.id===(b.request.equipmentInstanceId??current?.equipmentInstanceId));
                 const selectField=(title,value,choices,onChange)=>h('label',null,title,

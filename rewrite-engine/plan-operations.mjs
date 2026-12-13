@@ -372,8 +372,33 @@ export async function reviewPlanOperation(workspace,request){
     const retained=await reviewPlanOperationOnce(workspace,{...request,retentionMode:'constructive'});
     // A failed alternative never weakens the original refusal. Preserve
     // its stable reason for existing consumers and expose the second cause.
-    if(retained.status==='operation_unresolved')return {...ordinary,
-        retentionAttempt:{reason:retained.reason,detail:retained.detail}};
+    if(retained.status==='operation_unresolved'){
+        // When a reviewed finite catalog composition already satisfies the
+        // exact recipe, a failed search for an improvement must not discard
+        // it. Independently reconstruct the entire requested unissued
+        // suffix with exact dose/roster reservations, just as the edit did.
+        // This is a no-op proof, not a claim that a better plan was found.
+        const source=workspace.plans.find(p=>p.id===request.sourcePlanId);
+        if(['optimize','refresh'].includes(request.operation)&&!workspace.activeWorkout&&source&&
+            !source.continuous&&!source.customCatalogSnapshots&&!source.archivedBlocks?.length&&
+            request.recordConstructionRecipe===true&&request.targetPolicyVersion===source.policyVersion&&
+            request.expectedPlanRevision===source.revision&&request.expectedWorkspaceRevision===workspace.revision&&
+            request.construction?.kind==='automatic'&&
+            source.weeks.some(w=>w.sessions.some(s=>s.exercises.some(e=>e.reviewedPrescription&&e.prescription?.restAdjustment)))){
+            const saved=await restoreSavedConstruction(source,request.construction.input.catalog);
+            if(saved.status==='saved_construction_ready'&&same(saved.construction,request.construction)){
+                const exact=structuredClone(source),scope=new Set(request.scopeWeekIds);
+                for(const w of exact.weeks.filter(w=>scope.has(w.id)))
+                    w.protectedSlotIds=[...new Set([...w.protectedSlotIds,...w.sessions.flatMap(s=>s.exercises.map(e=>e.slotId))])].sort(order);
+                const replay=await reviewPlanOperationOnce({...workspace,plans:workspace.plans.map(p=>p.id===source.id?exact:p)},
+                    {...request,retentionMode:'constructive'});
+                if(replay.status==='operation_unchanged'&&replay.evidence?.exactExecutable===true&&replay.evidence?.exactAudit===true)
+                    return {...replay,evidence:{...replay.evidence,kind:'reviewed_catalog_composition_reconstructed',
+                        improvementSearchUnresolved:true,preservedExistingPlan:true}};
+            }
+        }
+        return {...ordinary,retentionAttempt:{reason:retained.reason,detail:retained.detail}};
+    }
     return retained;
 }
 

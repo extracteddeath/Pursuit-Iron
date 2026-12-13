@@ -5611,3 +5611,54 @@ for(const minutes of [20,30])test('first-exposure load unset shortened '+minutes
     assert.deepEqual(initial,before);
     console.log('M3E_FIRST_EXPOSURE_SHORT',JSON.stringify({minutes,actual:true,omitted:omitted.length,noFabrication:true,coldReplay:true,nextWeight:minutes===20?null:40,immutable:true}));
 });
+
+
+test('unconfigured default gym manual weight logs actuals without a stock grid or gym registry',async()=>{
+    const {createTrainingScreenSession}=await import('./browser-training-screen.mjs');
+    const {unconfiguredWorkoutBinding}=await import('./manual-workout-context.mjs');
+    const {reviewUnconfiguredWorkoutBinding}=await import('./gym-registry.mjs');
+    let current=setup(),before=structuredClone(current);
+    const store={read:async()=>structuredClone(current),compareAndSwap:async(expected,next)=>{
+        if(expected.revision!==current.revision||expected.fingerprint!==await fingerprint(current))return false;
+        current=structuredClone(next);return true;
+    }};
+    let elapsedMs=0,ids=0;
+    const clock=()=>({wallMs:Date.parse('2026-12-01T15:00:00Z')+elapsedMs,elapsedMs,timebaseId:'unconfigured-first-load'});
+    const screen=createTrainingScreenSession(createBrowserTrainingController(store),{clock,today:()=> '2026-12-01',newId:()=> 'unconfigured-'+(++ids)});
+    assert.equal((await screen.read()).status,'training_screen_ready');
+    const setupView=await screen.reviewEquipment();
+    assert.equal(setupView.status,'screen_equipment_review',JSON.stringify(setupView).slice(0,2000));
+    assert.equal(setupView.bindings[0].review.manualContext,true);
+    assert.deepEqual(setupView.bindings[0].review.binding.inventory,{kind:'manual_actual',unit:'lb'});
+    assert.equal(reviewUnconfiguredWorkoutBinding(current,{slotId:'upper:curl',exerciseId:'db_curl',gymId:'other'}).reason,'UNCONFIGURED_CONTEXT_NOT_AVAILABLE');
+    assert.deepEqual(current,before);
+    const preview=await screen.reviewStart({workspaceRevision:current.revision,manualUnit:'kg'});
+    assert.equal(preview.status,'workout_start_review',JSON.stringify(preview).slice(0,3000));
+    assert.equal(preview.issuance.exercises[0].firstExposureLoad.policyVersion,'unconfigured-manual-load-v1');
+    assert.ok(preview.rows.every(r=>r.target.load===null&&r.target.unit==='kg'&&r.actual===null));
+    assert.deepEqual(current,before);
+    const forged=startReq(current);forged.equipment=[unconfiguredWorkoutBinding({slotId:'upper:curl',exerciseId:'db_curl',unit:'kg'})];
+    forged.equipment[0].equipmentInstanceId='pretend-machine';
+    assert.equal(startScheduledWorkout(current,forged).reason,'INVALID_UNCONFIGURED_WORKOUT_CONTEXT');
+    const started=await screen.acceptStart();
+    assert.equal(started.status,'training_ready',JSON.stringify(started).slice(0,3000));
+    assert.equal(current.gymRegistry,undefined);
+    const issued=structuredClone(current.activeWorkout.issuance);
+    for(const row of current.activeWorkout.rows){
+        elapsedMs+=1000;
+        const result=await screen.event({workspaceRevision:current.revision,workoutRevision:current.activeWorkout.revision,
+            type:'complete',rowId:row.id,actual:{load:17.5,reps:10,rir:2,unit:'kg'}});
+        assert.equal(result.status,'training_ready',JSON.stringify(result).slice(0,3000));
+    }
+    elapsedMs+=1000;
+    const done=await screen.event({workspaceRevision:current.revision,workoutRevision:current.activeWorkout.revision,type:'finish'});
+    assert.equal(done.status,'training_ready',JSON.stringify(done).slice(0,3000));
+    assert.equal(current.gymRegistry,undefined);
+    const finished=current.finishedWorkouts[0],receipt=current.coachingReceipts[0];
+    assert.deepEqual(finished.issuance,issued);
+    assert.equal(receipt.manualLoadContext,'unconfigured-manual-load-v1');
+    assert.ok(receipt.sets.every(s=>s.status==='performed'&&s.load===17.5&&s.recordIneligible===true));
+    assert.deepEqual(workoutReceipts(restoreWorkout(JSON.parse(JSON.stringify(finished))).state).receipts,current.coachingReceipts);
+    assert.deepEqual(current.history,before.history);
+    console.log('M3E_UNCONFIGURED_GYM_ACTUAL_LOGGING',JSON.stringify({actualAdapter:true,noGymRegistry:true,noGrid:true,unit:'kg',actualSets:3,load:17.5,forgeryRefused:true,noComparableRecord:true,coldReplay:true,immutable:true}));
+});

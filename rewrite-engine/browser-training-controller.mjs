@@ -216,6 +216,60 @@ const performanceScope=r=>JSON.stringify([r.identity.exerciseId,r.identity.gymId
     r.identity.equipmentInstanceId,r.identity.attachmentId,r.target.unit]);
 // Supplemental rows remain visible in verified history, but must not
 // become the previous prescribed value when a future plan changes dose.
+// Draft estimates reuse only reported effort on the first straight working set.
+function draftEffortEvidence(w,active){
+    if(!active||!Array.isArray(w.finishedWorkouts)||!Array.isArray(w.coachingReceipts))return {};
+    const byRowId={};
+    for(const row of active.rows.filter(r=>r.kind==='working'&&r.position===1&&r.status==='pending')){
+        const slot=row.identity.slotId,ex=workoutExerciseBySlot(active,slot);
+        const inventory=ex?.livePolicy?.inventory;
+        if(inventory?.kind!=='barbell'||!Number.isInteger(row.target.rir)||ex.temporaryLoad||ex.amplifierHold||ex.amplifierReentry||row.manualSupplementalSet||ex.technique||ex.strengthScheme||
+            active.issuance.freestyle||active.executionGroups?.length||effectiveEquipmentSwitches(active.events,slot)?.length!==0)continue;
+        const bound=reviewGymBinding(w,row.identity);
+        if(bound.status!=='gym_binding_ready'||JSON.stringify(bound.binding.inventory)!==JSON.stringify(inventory)||
+            inventory.unit!==row.target.unit)continue;
+        const history=(w.finishedWorkouts??[]).filter(s=>s.rows.some(r=>r.kind==='working'&&r.identity.slotId===slot))
+            .sort((a,b)=>b.finishedAt-a.finishedAt).slice(0,3);
+        if(history.length!==3||new Set(history.map(s=>s.workoutId)).size!==3||new Set(history.map(s=>s.finishedAt)).size!==3)continue;
+        const observations=[];
+        for(const snapshot of history){
+            if(!(snapshot.finishedAt<active.issuedAt&&active.issuedAt-snapshot.finishedAt<=42*86400000))break;
+            const replay=restoreWorkout(snapshot);
+            if(replay.status!=='session_ready'||replay.state.status!=='finished'||JSON.stringify(replay.state)!==JSON.stringify(snapshot))break;
+            const prior=workoutExerciseBySlot(snapshot,slot);
+            if(!prior||JSON.stringify(prior.livePolicy)!==JSON.stringify(ex.livePolicy)||JSON.stringify(prior.livePolicy?.inventory)!==JSON.stringify(inventory)||prior.technique||prior.strengthScheme||
+                snapshot.issuance.planId!==active.issuance.planId||snapshot.executionGroups?.length||
+                effectiveEquipmentSwitches(snapshot.events,slot)?.length!==0)break;
+            const receipts=workoutReceipts(snapshot);
+            if(receipts.status!=='receipts_ready')break;
+            const candidates=receipts.receipts.filter(r=>r.identity.slotId===slot);
+            const receipt=candidates[0];
+            if(candidates.length!==1||receipt.mixedEquipment||receipt.supplementalSets?.length||receipt.shortened||receipt.temporarySession||
+                receipt.temporaryLoad!==undefined||receipt.timeLimitedSession||receipt.unit!==row.target.unit||
+                !receipt.verified||!receipt.completed||receipt.sets.some(s=>s.status!=='performed'||s.pain||s.interrupted||
+                    s.nonComparable||s.techniqueBreakdown||s.recordIneligible)||
+                !['exerciseId','slotId','equipmentInstanceId','attachmentId','gymId'].every(k=>row.identity[k]&&receipt.identity[k]===row.identity[k]))break;
+            const saved=(w.coachingReceipts??[]).filter(r=>r.receiptId===receipt.receiptId);
+            if(saved.length!==1||JSON.stringify(saved[0])!==JSON.stringify(receipt))break;
+            const context=performanceComparisonContext(snapshot,receipt),actual=receipt.sets.find(s=>s.position===1);
+            if(context.clockInterruptedExposure||context.observedTechnique||!Number.isInteger(actual?.rir)||actual.rir<0||actual.rir>10||
+                !(actual.load>0)||!Number.isInteger(actual.reps)||actual.reps<1||actual.reps>10)break;
+            // The logger can prefill prescribed RIR. Old rows do not record
+            // interaction with that control, so matching values cannot establish reported effort.
+            const performed=snapshot.rows.filter(r=>r.kind==='working'&&r.identity.slotId===slot&&r.position===1);
+            if(performed.length!==1||performed[0].issuedTarget.rir===actual.rir||performed[0].target.restSeconds!==row.target.restSeconds||performed[0].actual?.rir!==actual.rir||performed[0].target.rir===actual.rir)break;
+            observations.push({load:actual.load,reps:actual.reps,rir:actual.rir,receiptId:receipt.receiptId});
+        }
+        if(observations.length!==3||observations.some(s=>s.load!==observations[0].load||s.reps!==observations[0].reps))continue;
+        const values=observations.map(s=>s.rir),low=Math.min(...values),high=Math.max(...values);
+        if(high-low>1)continue;
+        byRowId[row.id]={method:'reported-first-set-v1',workspaceRevision:w.revision,workoutId:active.workoutId,
+            workoutRevision:active.revision,rowId:row.id,asOf:active.issuedAt,identity:clone(row.identity),unit:row.target.unit,
+            plannedRir:row.target.rir,load:observations[0].load,reps:observations[0].reps,low,high,receiptIds:observations.map(s=>s.receiptId)};
+    }
+    return byRowId;
+}
+
 export function previousWorkoutActuals(w,active){
     const comparable=r=>r.kind==='working'&&!r.manualSupplementalSet;
     const scopes=new Set(active.rows.filter(comparable).map(performanceScope)),last=new Map();
@@ -440,7 +494,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
         }
         const pinnedNotes=active?readPinnedWorkoutNotes(w,[...new Set(active.rows.map(r=>r.identity.exerciseId))]):null;
         const previousActuals=active?previousWorkoutActuals(w,active):null;
-        return {status:'training_view_ready',workspaceRevision:w.revision,pinnedNotes,previousActuals,actualEntryStock:actualEntryStock(w,active),
+        return {status:'training_view_ready',workspaceRevision:w.revision,pinnedNotes,previousActuals,draftEffort:draftEffortEvidence(w,active),actualEntryStock:actualEntryStock(w,active),
             planRevision:plan.revision,plan:clone(plan),calendar,
             mode:trainingModeView(plan),
             peakEventChoices:active?[]:peakEventChoices(plan,today),

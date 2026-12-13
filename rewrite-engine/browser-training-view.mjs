@@ -1,3 +1,4 @@
+import {reviewDraftSetEffort} from './draft-set-effort.mjs';
 import {Fragment,createElement as h,useEffect,useId,useRef,useState,useMemo,useLayoutEffect} from 'react';
 import {UiAction,UiCard,UiReviewBody,UiChoice,UiField,UiSectionTitle,UiSummary,UiTag,UiRootHeader,UiListItem,UiSearchField,UiBanner,UiWavyProgress,UiStatTile} from '../modules/ui-primitives.js';
 import {TabBar} from '../modules/training-tab-bar.js';
@@ -1642,7 +1643,7 @@ function ActualDraftSteppers({stock,unit,busy,readOnlyLoad,onLoadDraft}){
         if(!field||field.disabled||field.readOnly||field.value==='')return;
         const current=Number(field.value);
         if(name==='reps'){
-            if(Number.isInteger(current)&&current>=1&&current<=100)field.value=String(Math.max(1,Math.min(100,current+direction)));
+            if(Number.isInteger(current)&&current>=1&&current<=100){field.value=String(Math.max(1,Math.min(100,current+direction)));field.dispatchEvent(new Event('input',{bubbles:true}));}
         }else if(known){
             const n=loadHundredths(current);if(n===null)return;
             const next=direction>0?nextLoadAbove(stock.loads,n):loadAtOrBelow(stock.loads,n-1);
@@ -1990,12 +1991,16 @@ function AmplifierReviewDialog({review,exercise,remaining,busy,retry,onAccept,on
                 action(retry?'Retry save':hold?'Record straight exposure':'Start reviewed amplifier',onAccept,busy||expired&&!retry,'primary'),
                 action('Cancel amplifier',onClose,busy,'text'))));
 }
-function WorkoutRow({row,busy,onEvent,onEditTarget,targetEditable=false,activeRow=false,last=null,previous=null,showLast=false,lastLimited=false,groupBlocked=false,extensionBlocked=false,editBlocked=false,undoBlocked=false,baseActual=null,palette,actualStock,onPlate=null}){
+function WorkoutRow({row,effort=null,effortFrame=null,busy,onEvent,onEditTarget,targetEditable=false,activeRow=false,last=null,previous=null,showLast=false,lastLimited=false,groupBlocked=false,extensionBlocked=false,editBlocked=false,undoBlocked=false,baseActual=null,palette,actualStock,onPlate=null}){
     const optionsId=useId(),activeOptionsId=useId();
     const [optionsOpen,setOptionsOpen]=useState(false);
     const loadFormKey=JSON.stringify([row.status,row.actual??row.target]);
+    const [repDraft,setRepDraft]=useState(null);
     const [plateDraft,setPlateDraft]=useState(null);
     const draftLoad=plateDraft?.key===loadFormKey?plateDraft.value:String((row.actual??row.target).load);
+    const draftReps=repDraft?.key===loadFormKey?repDraft.value:String((row.actual??row.target).reps);
+    const review=reviewDraftSetEffort(effort,{...effortFrame,rowId:row.id,load:Number(draftLoad),reps:Number(draftReps)});
+    const estimate=review.status==='estimated'?review:null;
     const done=row.status==='performed',editable=row.status==='pending'&&!groupBlocked&&!extensionBlocked||done&&row.kind!=='extension'&&!editBlocked;
     const rowName=row.kind==='extension'?label(row.techniqueType)+' stage '+row.stage:row.kind==='warmup'?'Warm-up':'Set '+(row.position??'');
     const rowNumber=row.kind==='warmup'?'W':row.kind==='extension'?'+'+row.stage:row.position;
@@ -2036,7 +2041,8 @@ function WorkoutRow({row,busy,onEvent,onEditTarget,targetEditable=false,activeRo
         extensionBlocked&&h('p',{'data-extension-order-blocked':true},'Complete or stop the current amplifier stage first.'),
         editBlocked&&done&&h('p',null,'This set is locked by your recorded review.'),
         editable&&h('form',{key:loadFormKey,onInput:event=>{
-            if(onPlate&&event.target?.name==='load')setPlateDraft({key:loadFormKey,value:event.target.value});
+            if(event.target?.name==='reps')setRepDraft({key:loadFormKey,value:event.target.value});
+            if(event.target?.name==='load')setPlateDraft({key:loadFormKey,value:event.target.value});
         },onSubmit:event=>{
             event.preventDefault();
             const f=new FormData(event.currentTarget),load=f.get('load'),reps=f.get('reps'),rir=f.get('rir');
@@ -2071,6 +2077,10 @@ function WorkoutRow({row,busy,onEvent,onEditTarget,targetEditable=false,activeRo
             activeRow&&!done&&h(ActualDraftSteppers,{stock:actualStock,unit:row.target.unit,busy,readOnlyLoad:row.kind==='extension',onLoadDraft:value=>setPlateDraft({key:loadFormKey,value})}),
             activeRow&&!done&&onPlate&&h(InlineWorkoutPlateStrip,{inventory:actualStock?.plateInventory,unit:row.target.unit,draftLoad,busy,rowId:row.id,
                 onOpen:e=>onPlate(row,e.currentTarget.closest('form')?.elements.namedItem('load')?.value??null)}),
+            activeRow&&!done&&row.kind==='working'&&h('details',{'data-draft-set-effort':estimate?'estimated':'unavailable'},
+                h('summary',null,estimate?'Estimated RIR · '+(estimate.low===estimate.high?estimate.low:estimate.low+'–'+estimate.high):'Estimated RIR unavailable'),
+                h('p',null,estimate?'Based on three matching first sets at '+estimate.load+' '+estimate.unit+' × '+estimate.reps+'. Planned RIR: '+estimate.plannedRir+'.':
+                    review.reason==='DRAFT_VIEW_STALE'?'Workout changed. Reopen the current set.':effort?'This weight and rep count do not match the verified sets.':'Needs three recent comparable first barbell sets with independently recorded effort.')),
             h(WorkoutEffortDraft,{initial:(row.actual??row.target).rir,palette,busy}),
             h('div',{className:'wpb-m3-set-options',id:activeOptionsId,hidden:activeRow&&!optionsOpen},
                 h('details',null,h('summary',null,'Set feedback'),
@@ -7717,7 +7727,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                     firstSlot&&workoutAdvice?.slotId===row.identity.slotId&&workoutAdvice.workspaceRevision===screen.workspaceRevision&&
                         workoutAdvice.workoutRevision===active.revision&&h(WorkoutAdvicePanel,{review:workoutAdvice,busy,onAccept:acceptWorkoutAdvice,onClose:()=>setWorkoutAdvice(null)}),
                     firstSlot&&h(OriginalSetHeader,{expressive:true,targetMode:showLast?'last':'target',onToggle:()=>setShowLast(v=>!v),unit:row.target.unit,disabled:busy}),
-                    h(WorkoutRow,{row,busy,onEvent:event,onEditTarget:editWorkoutTarget,targetEditable:!row.manualSupplementalSet&&ordinaryPendingTargetEditable(active,row),activeRow:row.id===focusRow?.id,previous,showLast,palette:THEMES[frameTheme].palette,
+                    h(WorkoutRow,{row,effort:workoutView.draftEffort?.[row.id],effortFrame:{workspaceRevision:screen.workspaceRevision,workoutId:active.workoutId,workoutRevision:active.revision},busy,onEvent:event,onEditTarget:editWorkoutTarget,targetEditable:!row.manualSupplementalSet&&ordinaryPendingTargetEditable(active,row),activeRow:row.id===focusRow?.id,previous,showLast,palette:THEMES[frameTheme].palette,
                         baseActual:row.kind==='extension'?active.rows.find(r=>r.id===row.baseRowId&&r.status==='performed')?.actual:null,
                         groupBlocked:row.status==='pending'&&row.kind!=='extension'&&!groupAllowsResolve(active,row),
                         extensionBlocked:row.status==='pending'&&!!pendingExtension&&row.id!==pendingExtension.id,

@@ -5363,8 +5363,8 @@ const DEFAULT_BUILDER_CHOICES={name:'',operation:'create_program',preset:'auto_c
     strengthStyle:'top_backoff',phases:[{phase:'hypertrophy_accumulation',weeks:4}],anchors:[],excludedExerciseIds:[],personalExerciseIds:[]};
 const DEFAULT_BUILDER_LIFT={dayId:'d1',exerciseId:'',sets:3,role:'primary_strength'};
 const CREATION_OPERATIONS=['create_program','create_cycle','create_continuous'];
-const BUILDER_STAGES=['Direction','Schedule & equipment','Priorities & preferences','Lifts & blocks','Review choices'];
-const BUILDER_GROUP_STAGE={'Training direction':0,'Weekly schedule':1,'Available equipment':1,'Training preferences':2,'Muscle priorities':2,'Excluded exercises':2,'Personal exercise preferences':2,'Required strength lifts':3,'Training blocks':3};
+const BUILDER_STAGES=['Direction','Schedule','Equipment','Priorities & preferences','Strength lifts','Training blocks','Review choices'];
+const BUILDER_GROUP_STAGE={'Training direction':0,'Weekly schedule':1,'Available equipment':2,'Training preferences':3,'Muscle priorities':3,'Excluded exercises':3,'Personal exercise preferences':3,'Required strength lifts':4,'Training blocks':5};
 
 // The original PI seed is an identifier only, not an executable prescription.
 const GALLERY_STARTERS=Object.freeze({
@@ -5530,17 +5530,17 @@ function BuilderForm({busy,onReview,failedReview,choices:q,setChoices:setQ,lift,
         const normalized=normalizeBuilderChoices(q);
         if(normalized.status!=='builder_ready'){
             const message=!q.name.trim()?'Enter a plan name in Direction.':
-                unassigned.length?'Reassign the '+unassigned.length+' required lift exposures in Lifts & blocks. No lifts were removed.':
-                !Number.isInteger(q.minutes)||q.minutes<40||q.minutes>240?'Choose 40–240 minutes per workout in Schedule & equipment.':
-                !Number.isInteger(q.barbellCap)||q.barbellCap<0||q.barbellCap>12?'Choose 0–12 barbell exercises per day in Schedule & equipment.':
-                !q.equipment.length?'Select available equipment in Schedule & equipment.':
-                q.phases.some(p=>!Number.isInteger(p.weeks)||p.weeks<1||p.weeks>104)||q.phases.reduce((n,p)=>n+p.weeks,0)>104?'Choose valid block lengths totaling no more than 104 weeks in Lifts & blocks.':
-                ({REVIEWED_STRENGTH_ANCHORS_REQUIRED:'Add a primary strength lift in Lifts & blocks.',AUTO_ROTATION_REQUIRES_TWO_WEEK_PEAK:'Auto Coach needs a peak of at least two weeks. Edit Lifts & blocks.',REVIEWED_PHASE_STRATEGY_REQUIRED:'Check the selected goal and its permitted phase lengths.',INVALID_LIFT_SELECTION:'Check the required lifts, working sets and training days in Lifts & blocks.',BUILDER_PERCENTAGE_FINITE_PLAN_REQUIRED:'Percentage loading currently requires a finite program or cycle. Your authored choices are retained.',BUILDER_PERCENTAGE_EQUIPMENT_REQUIRED:'Select barbell equipment for the percentage lift.',BUILDER_PERCENTAGE_SPEC_REQUIRED:'Check the authored lift protocol and its required exposure role.',BUILDER_PERCENTAGE_DOSE_REQUIRED:'Use the exact working-set count required by the selected protocol.',BUILDER_LINKED_PERCENTAGE_GROUP_REQUIRED:'For the same lift, add both Beginner main and FSL exposures on distinct days, or all three Texas volume, recovery and intensity exposures in that training order. Your draft is retained.',BUILDER_GZCLP_STAGE_SEQUENCE_REQUIRED:'Review the explicit GZCLP stages. Use one stage per saved block, start at stage 1, and only hold, advance one stage, or reset from stage 3 to stage 1.',BUILDER_PERCENTAGE_PHASE_REQUIRED:'Every selected block must match the percentage protocol’s supported phase and duration. Edit the blocks or remove that exposure.',REQUIRED_LIFT_EXCLUDED:'A required lift is excluded. Review lift selections and exclusions.',BUILDER_STRICT_DATES_REQUIRED:'Choose a valid first training week date in Schedule & equipment.',BUILDER_STRICT_ORDER_REQUIRED:'Assign each training day a different, increasing offset in Schedule & equipment.',PERSONAL_EXERCISE_BUILDER_SCOPE_REQUIRED:'Choose a productive block. Continuous personal exercises require one block, a manual or hypertrophy phase strategy and no automatic pairing.'}[normalized.reason]??'Review your choices: '+label(normalized.reason));
+                unassigned.length?'Reassign the '+unassigned.length+' required lift exposures in Strength lifts. No lifts were removed.':
+                !Number.isInteger(q.minutes)||q.minutes<40||q.minutes>240?'Choose 40–240 minutes per workout in Schedule.':
+                !Number.isInteger(q.barbellCap)||q.barbellCap<0||q.barbellCap>12?'Choose 0–12 barbell exercises per day in Schedule.':
+                !q.equipment.length?'Select available equipment in Equipment.':
+                q.phases.some(p=>!Number.isInteger(p.weeks)||p.weeks<1||p.weeks>104)||q.phases.reduce((n,p)=>n+p.weeks,0)>104?'Choose valid block lengths totaling no more than 104 weeks in Training blocks.':
+                ({REVIEWED_STRENGTH_ANCHORS_REQUIRED:'Add a primary strength lift in Strength lifts.',AUTO_ROTATION_REQUIRES_TWO_WEEK_PEAK:'Auto Coach needs a peak of at least two weeks. Edit Training blocks.',REVIEWED_PHASE_STRATEGY_REQUIRED:'Check the selected goal and its permitted phase lengths.',INVALID_LIFT_SELECTION:'Check the required lifts, working sets and training days in Strength lifts.',BUILDER_PERCENTAGE_FINITE_PLAN_REQUIRED:'Percentage loading currently requires a finite program or cycle. Your authored choices are retained.',BUILDER_PERCENTAGE_EQUIPMENT_REQUIRED:'Select barbell equipment in Equipment for the percentage lift.',BUILDER_PERCENTAGE_SPEC_REQUIRED:'Check the authored lift protocol and its required exposure role.',BUILDER_PERCENTAGE_DOSE_REQUIRED:'Use the exact working-set count required by the selected protocol.',BUILDER_LINKED_PERCENTAGE_GROUP_REQUIRED:'For the same lift, add both Beginner main and FSL exposures on distinct days, or all three Texas volume, recovery and intensity exposures in that training order. Your draft is retained.',BUILDER_GZCLP_STAGE_SEQUENCE_REQUIRED:'Review the explicit GZCLP stages. Use one stage per saved block, start at stage 1, and only hold, advance one stage, or reset from stage 3 to stage 1.',BUILDER_PERCENTAGE_PHASE_REQUIRED:'Every selected block must match the percentage protocol’s supported phase and duration. Edit the blocks or remove that exposure.',REQUIRED_LIFT_EXCLUDED:'A required lift is excluded. Review lift selections and exclusions.',BUILDER_STRICT_DATES_REQUIRED:'Choose a valid first training week date in Schedule.',BUILDER_STRICT_ORDER_REQUIRED:'Assign each training day a different, increasing offset in Schedule.',PERSONAL_EXERCISE_BUILDER_SCOPE_REQUIRED:'Choose a productive block. Continuous personal exercises require one block, a manual or hypertrophy phase strategy and no automatic pairing.'}[normalized.reason]??'Review your choices: '+label(normalized.reason));
             // Route the user to the relevant existing stage without changing any draft choices.
-            const correctionStage=BUILDER_STAGES.slice(0,4).findIndex(stage=>message.includes(stage));
+            const correctionStage=BUILDER_STAGES.slice(0,-1).findIndex(stage=>message.includes(stage));
             setError({message,stage:correctionStage<0?null:correctionStage});return;
         }
-        if(normalized.calendar.mode==='strict'&&today&&normalized.calendar.anchorDate<today){setError({message:'Choose a start date on or after today in Schedule & equipment.',stage:1});return;}
+        if(normalized.calendar.mode==='strict'&&today&&normalized.calendar.anchorDate<today){setError({message:'Choose a start date on or after today in Schedule.',stage:1});return;}
         setError('');onReview(normalized);
     }},
         h('div',{className:'wpb-rewrite-builder-stage-panel'},
@@ -5556,9 +5556,11 @@ function BuilderForm({busy,onReview,failedReview,choices:q,setChoices:setQ,lift,
             h(UiSectionTitle,{as:'h3',ref:stepHeading,tabIndex:-1},BUILDER_STAGES[step]),
             h('p',{className:'wpb-rewrite-support'},[
                 'Choose what you want to train for.',
-                'Set a realistic schedule and available equipment.',
+                'Choose your weekly split, training days and session length.',
+                'Select the equipment you can actually use.',
                 'Set muscle priorities and training options.',
-                'Choose required lifts and training blocks.',
+                'Choose required strength lifts and their placements.',
+                'Review your training blocks and their lengths.',
                 'Check your choices before creating your plan.'
             ][step])),
         error&&h('div',{className:'wpb-rewrite-builder-correction','data-builder-correction':true,ref:errorRegion,tabIndex:-1},
@@ -5586,7 +5588,7 @@ function BuilderForm({busy,onReview,failedReview,choices:q,setChoices:setQ,lift,
         grid(
         choose('Weekly split',q.split,Object.keys(BUILDER_SPLITS).map(value=>({value,label:publicSplitName(value)})),setSplit),
         choose('Days per week',q.count,BUILDER_SPLITS[q.split].map(n=>({value:n,label:String(n)})),v=>setQ(old=>editBuilderTopology(old,old.split,Number(v))))),
-        q.anchors.length>0&&h('p',{className:'wpb-rewrite-support'},'Your '+q.anchors.length+' required lift exposures remain assigned to their saved day numbers. Check their placement under Lifts & blocks after changing your schedule.'),
+        q.anchors.length>0&&h('p',{className:'wpb-rewrite-support'},'Your '+q.anchors.length+' required lift exposures remain assigned to their saved day numbers. Check their placement under Strength lifts after changing your schedule.'),
         unassigned.length>0&&h('p',{role:'status','data-builder-unassigned-lifts':true},unassigned.length+' required lift exposures need a new training day. None have been removed.'),
         h('div',{className:'wpb-rewrite-day-sequence','aria-label':'Weekly workout order'},days.map((d,i)=>h('div',{key:d.id},h('small',null,'Day '+(i+1)),h('strong',null,label(d.intent))))),
         grid(num('Maximum minutes per workout',q.minutes,40,240,v=>update('minutes',v)),
@@ -5674,9 +5676,9 @@ function BuilderForm({busy,onReview,failedReview,choices:q,setChoices:setQ,lift,
             !rotation&&i>0&&action(q.anchors.some(a=>a.percentageStages)?'Remove block and its stage':'Remove block',()=>setQ(old=>removeBuilderBlock(old,i)),busy))),
         !rotation&&q.operation!=='create_program'&&action('Add block',()=>update('phases',[...q.phases,{phase:'strength_accumulation',weeks:4}]),busy||q.phases.length>=8)]),
         h('div',{className:'wpb-rewrite-builder-summary','data-builder-summary':true},
-            h('span',{className:'wpb-rewrite-support'},step===4?'Requested training':'Draft at a glance'),
+            h('span',{className:'wpb-rewrite-support'},step===BUILDER_STAGES.length-1?'Requested training':'Draft at a glance'),
             h('strong',null,q.count+' days/week · '+q.minutes+' min/workout · '+q.phases.length+' '+(q.phases.length===1?'block':'blocks')+' · '+label(q.volumeApproach))),
-        step===4&&h('div',{'data-builder-choice-details':true,className:'wpb-rewrite-builder-review'},
+        step===BUILDER_STAGES.length-1&&h('div',{'data-builder-choice-details':true,className:'wpb-rewrite-builder-review'},
             h('div',{className:'wpb-rewrite-builder-review-groups','data-builder-edit-links':true,role:'group','aria-label':'Edit training choices'},
                 ...(()=>{
                     const reviewGroup=(index,children)=>h('section',{key:index,className:'wpb-builder-review-section','data-builder-review-section':index},
@@ -5694,7 +5696,8 @@ function BuilderForm({busy,onReview,failedReview,choices:q,setChoices:setQ,lift,
                                 h('div',null,h('dt',null,'Weekly split'),h('dd',null,publicSplitName(q.split))),
                                 h('div',null,h('dt',null,'Scheduling'),h('dd',null,q.scheduleMode==='strict'?'Strict · '+(q.scheduleAnchor||'Date not selected'):'Flexible')),
                                 q.scheduleMode==='strict'&&h('div',null,h('dt',null,'Week dates'),h('dd',null,days.map(d=>Number.isInteger(q.scheduleOffsets?.[d.id])?addCalendarDays(q.scheduleAnchor,q.scheduleOffsets[d.id])??'Date missing':'Unassigned').join(' · '))),
-                                h('div',null,h('dt',null,'Equipment types'),h('dd',null,q.equipment.length))),
+                                h('div',null,h('dt',null,'Session budget'),h('dd',null,q.minutes+' minutes')))]),
+                        reviewGroup(2,[
                             h('div',{className:'wpb-builder-review-equipment','data-builder-equipment-list':true},
                                 h('h5',null,'Selected equipment'),
                                 h('ul',null,q.equipment.map(id=>h('li',{key:id},label(id)))),
@@ -5707,26 +5710,28 @@ function BuilderForm({busy,onReview,failedReview,choices:q,setChoices:setQ,lift,
                             q.allowBodyweight&&q.equipment.length===GARAGE_GYM_EQUIPMENT.length&&GARAGE_GYM_EQUIPMENT.every(id=>q.equipment.includes(id))&&h('p',{className:'wpb-rewrite-support','data-builder-garage-setup':true},
                                 garageGymStarterAudit(EXERCISES)?.setupDisclosure??'Confirm your actual load-rated pull-up bar and equipment before training.'),
                             q.equipment.length===1&&q.equipment[0]==='dumbbell'&&h('p',{className:'wpb-rewrite-support','data-builder-dumbbell-stock':true},'Dumbbell-only plan. No bench or rack is assumed. Review actual available weights before issuing a workout; a single fixed weight may not suit every movement.')]),
-                        reviewGroup(2,[
+                        reviewGroup(3,[
                             h('p',null,'Focused muscles: '+(Object.entries(q.musclePriorities).filter(([,priority])=>['high','specialization','primary'].includes(priority)).map(([id])=>label(id)).join(', ')||'No explicit focus')),
                             h('p',null,'Excluded exercises: '+q.excludedExerciseIds.length+' · '+(q.automaticPairing==='none'?'No automatic pairing':label(q.automaticPairing))),
                             (q.personalExerciseIds??[]).length>0&&h('p',{'data-builder-personal-summary':true},'Personal exercise preferences: '+q.personalExerciseIds.map(id=>personalOptions.find(x=>x.entry.id===id)?.entry.name??id).join(' · '))]),
-                        reviewGroup(3,[
+                        reviewGroup(4,[
                             h('dl',{className:'wpb-rewrite-review-metrics'},
                                 h('div',null,h('dt',null,'Required lift exposures'),h('dd',null,q.anchors.length))),
                             unassigned.length>0&&h('p',{role:'status','data-builder-unassigned-lifts':true},'Required lift assignments need review before construction.'),
                             q.anchors.length>0&&h('details',null,h(UiSummary,{variant:'disclosure'},'Required lift placements'),h('ul',null,q.anchors.map(a=>h('li',{key:a.dayId+':'+a.exerciseId},a.dayId+' · '+label(a.exerciseId)+' · '+a.sets+' sets'+(a.percentage?' · '+(builderPercentageOption(a.percentage)?.label??label(a.percentage.scheme)):'')+(a.percentageStages?' · Saved stages '+a.percentageStages.join(' → '):'')+(days.some(d=>d.id===a.dayId)?' · '+label(days.find(d=>d.id===a.dayId).intent):' · Needs new day'))))),
+                            h('p',{className:'wpb-rewrite-support'},'Required lifts retain their assigned days until you edit them.')]),
+                        reviewGroup(5,[
                             h('h5',null,'Training blocks'),h('ol',{className:'wpb-builder-review-blocks'},q.phases.map((p,i)=>h('li',{key:i},h('strong',null,phaseTitle(p.phase)),h('span',null,p.weeks===''?'Weeks not set':p.weeks+' weeks'))))])
                     ];
                 })()),
             h('p',{className:'wpb-rewrite-support'},(q.scheduleMode==='strict'?'Review exact dates in the proposal. ':'Train in plan order on available days. ')+'Review your new plan before saving it.')),
-        step===4&&refusal&&h(UiCard,{className:'wpb-rewrite-card','data-builder-review-refusal':refusal.reason},
+        step===BUILDER_STAGES.length-1&&refusal&&h(UiCard,{className:'wpb-rewrite-card','data-builder-review-refusal':refusal.reason},
             h('h3',null,'Plan not ready'),
             h('p',{role:'status'},refusal.message),
             h('p',null,'Nothing was saved. Your draft is retained; edit the choices and review again.'),
             h('details',null,h(UiSummary,{variant:'disclosure'},'Review reason'),
                 h('p',null,refusal.reason),refusal.detail&&h('p',null,refusal.detail))),
-        step===4&&failure&&h(UiCard,{className:'wpb-rewrite-card','data-builder-feasibility':true},
+        step===BUILDER_STAGES.length-1&&failure&&h(UiCard,{className:'wpb-rewrite-card','data-builder-feasibility':true},
             h('h3',null,'Training constraints need review'),
             h('p',{role:'status'},'No plan was saved. We could not build a plan that fits all your choices'+
                 (failure.week?' in week '+failure.week:'')+'. This is not proof that every possible allocation is infeasible.'),
@@ -5756,8 +5761,8 @@ function BuilderForm({busy,onReview,failedReview,choices:q,setChoices:setQ,lift,
             BUILDER_SPLITS[q.split].some(n=>n>q.count)&&h('p',null,'Another training day may distribute the requested work more effectively. Changing the frequency requires reviewing lift placement.')),
 
         h('div',{className:'wpb-rewrite-builder-actions'},step>0&&action('Previous step',()=>move(step-1),busy,'text',{type:'button'}),
-            step<4&&action('Continue',()=>move(step+1),busy,'primary',{type:'button'}),
-            step===4&&action('Review new plan',undefined,busy,'primary',{type:'submit'})));
+            step<BUILDER_STAGES.length-1&&action('Continue',()=>move(step+1),busy,'primary',{type:'button'}),
+            step===BUILDER_STAGES.length-1&&action('Review new plan',undefined,busy,'primary',{type:'submit'})));
 }
 
 

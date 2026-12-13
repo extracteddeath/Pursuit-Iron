@@ -2795,3 +2795,14 @@
 @media(forced-colors:active){
   #root .wpb .wpb-m3-workout-logger[data-compact-chrome="closed"] [data-compact-row="true"][data-active="1"][data-done="0"]{outline:2px solid Highlight;outline-offset:-2px}
 }
+
+
+/* Definitive BuilderPolicies constraints: connected semantic rows with
+   distinct permission versus coaching scopes. Existing checkbox semantics,
+   palette and actual normalization are retained. */
+#root .wpb .wpb-builder-policy-list{display:grid;gap:2px;min-width:0;border-radius:var(--pi-m3-shape-large,16px);overflow:hidden}
+#root .wpb .wpb-builder-policy-toggle{display:grid;gap:0;min-width:0;padding:4px 12px 10px;background:var(--pi-m3-surface-container);color:var(--pi-m3-on-surface)}
+#root .wpb .wpb-builder-policy-toggle>label{display:flex;flex-direction:row-reverse;justify-content:space-between;align-items:center;gap:12px;min-height:48px;margin:0;padding:0;font-weight:600;cursor:pointer}
+#root .wpb .wpb-builder-policy-toggle>label>input[type=checkbox]{flex:none;accent-color:var(--pi-m3-primary)}
+#root .wpb .wpb-builder-policy-description{font-size:.75rem;line-height:1.4;color:var(--pi-m3-on-surface-variant);overflow-wrap:anywhere}
+#root .wpb [data-builder-strength-summary]>ul{grid-column:1/-1;padding-inline-start:18px;margin:0;line-height:1.45}

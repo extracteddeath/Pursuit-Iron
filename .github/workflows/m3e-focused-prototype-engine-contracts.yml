@@ -17,6 +17,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Compare all original production topology families and frequencies
+        run: node rewrite-engine/original-engine-topology-parity.mjs
       - name: Check changed browser and engine module syntax
         run: |
           for module in browser-training-view browser-training-screen browser-training-controller browser-builder-choices browser-builder-draft automatic-topologies scheduled-workout session-runtime warmup-policy; do

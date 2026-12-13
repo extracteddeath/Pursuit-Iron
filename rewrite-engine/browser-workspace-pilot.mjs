@@ -1640,6 +1640,8 @@ export async function runBrowserWorkspacePilot(){
             const startButton=await waitFor(()=>button('Start reviewed workout'),'visual prescription preview');
             const explanations=[...host.querySelectorAll('[data-prescription-explanation]')];
             check(explanations.length===clockPreview.issuance.exercises.length&&explanations.every(e=>e.querySelector('[data-issuance-reason]')),'preview explanations use exact reviewed load decisions');
+            const explanationGroup=host.querySelector('[data-scheduled-review-explanations]');
+            check(explanationGroup&&explanations.every(e=>explanationGroup.contains(e))&&!!(host.querySelector('[data-scheduled-review-sets]').compareDocumentPosition(explanationGroup)&Node.DOCUMENT_POSITION_FOLLOWING),'exact working targets precede secondary explanation disclosure');
             check(same(beforeMount,await store.read()),'game plan and prescription explanation are read only');
             const reviewSetList=host.querySelector('[data-scheduled-review-sets]');
             const mountedRows=[...reviewSetList.querySelectorAll('[data-preview-row]')];
@@ -2390,6 +2392,8 @@ export async function runBrowserWorkspacePilot(){
                 check(sections.length>0&&sections.every(e=>e.hidden===(e.dataset.programEditorDay!==chosen.dayId)),'all existing editor rows follow one day context');
                 check(autoHost.querySelector('[data-pair-focused-day]')?.dataset.pairFocusedDay===chosen.dayId,'pair editor shares exact day');
                 check(same(swapped,await store.read()),'day context read only');
+                const adaptive=summary.closest('[data-program-adaptive-workspace]'),editPane=adaptive?.querySelector('[data-program-edit-pane]');
+                check(adaptive&&editPane&&!editPane.contains(summary)&&[...adaptive.querySelectorAll('[data-program-editor-day]')].every(e=>editPane.contains(e)),'roster and exact edit controls have separate adaptive pane ownership');
                 const exerciseSelector=await waitAuto(()=>summary.querySelector('[data-program-exercise-scope]:not(:disabled)'),'focused exercise context');
                 check(same([...exerciseSelector.options].map(o=>o.value),['',...chosen.exercises.map(e=>e.slotId)]),'exercise choices exact selected workout');
                 const dayRows=()=>[...autoHost.querySelectorAll('[data-program-editor-slot]')].filter(e=>e.closest('[data-program-editor-day]')?.dataset.programEditorDay===chosen.dayId);
@@ -2404,6 +2408,7 @@ export async function runBrowserWorkspacePilot(){
                     exerciseSelector.dispatchEvent(new Event('change',{bubbles:true}));
                     await waitAuto(()=>[...summary.querySelectorAll('[data-program-day-roster]')].filter(e=>!e.hidden).map(e=>e.dataset.programDayRoster).join(',')===exercise.slotId,'exact focused roster');
                     check(dayRows().length===initialRows.length&&dayRows().every((e,i)=>e===initialRows[i]&&e.hidden===(e.dataset.programEditorSlot!==exercise.slotId)),'one exercise owns existing mounted controls without remount');
+                    check(editPane.querySelector('.wpb-rewrite-program-edit-heading')?.textContent==='Exercise settings','editor pane describes exact focused exercise scope');
                     check(autoHost.querySelector('[data-pair-focused-day]')?.dataset.pairFocusedDay===chosen.dayId,'pairing remains workout scoped');
                     if(typeof window.captureVerifiedOverview==='function'){
                         summary.closest('[data-program-day-context]').scrollIntoView({block:'center',behavior:'instant'});
@@ -6813,6 +6818,8 @@ export async function runBrowserAutoCoachPilot(){
                     check(recap.querySelector('[data-recap-line]').textContent===actualRows.length+' working sets · '+actualRows.reduce((n,r)=>n+r.actual.reps,0)+' reps','recap exact actual row totals');
                     recap.querySelector('[data-recap-prepare]').click();
                     const image=await wait(()=>recap.querySelector('[data-recap-download]'),'workout recap image');
+                    const ready=recap.querySelector('[data-recap-ready]'),previewImage=ready.querySelector('img');
+                    check(ready&&previewImage&&!!(image.compareDocumentPosition(previewImage)&Node.DOCUMENT_POSITION_FOLLOWING)&&!!(ready.querySelector('[data-recap-discard]').compareDocumentPosition(previewImage)&Node.DOCUMENT_POSITION_FOLLOWING),'recap download and discard precede long image preview');
                     const png=await (await fetch(image.href)).blob();
                     const bitmap=await createImageBitmap(png);check(png.type==='image/png'&&bitmap.width===1080&&bitmap.height>=900,'actual PNG workout image');bitmap.close();
                     if(i===0){
@@ -7126,6 +7133,8 @@ export async function runBrowserAutoCoachPilot(){
                 check(recapLines[0]===overview.week.workouts+' completed '+(overview.week.workouts===1?'workout':'workouts')&&recapLines[1]===actualSets.length+' working sets · '+overview.week.totalReps+' reps','weekly recap uses verified totals');
                 weeklyRecap.querySelector('[data-recap-prepare]').click();
                 const recapDownload=await wait(()=>weeklyRecap.querySelector('[data-recap-download]'),'weekly recap image');
+                const readyWeekly=weeklyRecap.querySelector('[data-recap-ready]'),weeklyImage=readyWeekly.querySelector('img');
+                check(weeklyImage&&!!(recapDownload.compareDocumentPosition(weeklyImage)&Node.DOCUMENT_POSITION_FOLLOWING)&&!!(readyWeekly.querySelector('[data-recap-discard]').compareDocumentPosition(weeklyImage)&Node.DOCUMENT_POSITION_FOLLOWING),'weekly recap actions precede long preview');
                 const recapPng=await (await fetch(recapDownload.href)).blob(),recapBitmap=await createImageBitmap(recapPng);
                 check(recapPng.type==='image/png'&&recapBitmap.width===1080&&recapBitmap.height>=900,'actual weekly PNG');recapBitmap.close();
                 const shareDescriptor=Object.getOwnPropertyDescriptor(navigator,'share'),canShareDescriptor=Object.getOwnPropertyDescriptor(navigator,'canShare');

@@ -1,3 +1,4 @@
+import {automaticSplitMatches,validPhulBlock,validPhatBlock,validMainLiftWaveBlock,validTexasBlock,validBeginnerWaveBlock,TIERED_WAVE_SCHEMES,validTieredWaveBlock} from './automatic-topologies.mjs';
 import {reviewConstrainedSession} from './constrained-session-policy.mjs';
 import {compilePercentagePrescription} from './percentage-prescription.mjs';
 import {allocateAutomaticExposures} from './automatic-exposures.mjs';
@@ -23,6 +24,20 @@ const INTENT={
     push:['chest','side_delts','front_delts','triceps'],
     pull:['back','rear_delts','biceps','traps','forearms'],
     legs:['quads','hamstrings','glutes','calves','core','adductors','abductors','lower_back'],
+    chest:['chest','triceps','front_delts','side_delts'],
+    back_day:['back','rear_delts','biceps','traps','forearms'],
+    shoulders:['side_delts','rear_delts','front_delts','traps','triceps'],
+    arms:['biceps','triceps','forearms','side_delts'],
+    torso:['chest','back','side_delts','rear_delts','front_delts','traps'],
+    limbs:['quads','hamstrings','glutes','calves','biceps','triceps','forearms','core','adductors','abductors','lower_back'],
+    glute:['glutes','hamstrings','quads','abductors','adductors','calves','core','lower_back'],
+    core_day:['core','adductors','abductors'],
+    // Original day-intent muscle scopes, not generic full-body aliases.
+    press_focus:['front_delts','triceps','side_delts','back'],
+    deadlift_focus:['hamstrings','glutes','back','calves','core','lower_back','traps','forearms','biceps'],
+    bench_focus:['chest','triceps','front_delts','side_delts','back','rear_delts'],
+    squat_focus:['quads','glutes','hamstrings','calves','core','adductors','abductors','lower_back'],
+    strength_full:[...MUSCLES],
     full:[...MUSCLES]
 };
 const prior={novice:[4,6,10],intermediate:[6,9,14],advanced:[6,10,16]};
@@ -118,18 +133,6 @@ export function referenceAthleteBounds(athlete){
             ...(overrides.length?{reviewedDoseBounds:structuredClone(overrides)}:{})}};
 }
 
-function splitMatches(split,intents){
-    const seq=intents.join(',');
-    switch(split){
-        case 'ulppl':return seq==='upper,lower,push,pull,legs';
-        case 'pplul':return seq==='push,pull,legs,upper,lower';
-        case 'arnold':return seq==='chest_back,shoulders_arms,legs,chest_back,shoulders_arms,legs';
-        case 'full_body':return intents.every(i=>i==='full');
-        case 'upper_lower':return intents.every((i,n)=>i===(n%2?'lower':'upper'));
-        case 'ppl':return intents.every((i,n)=>i===['push','pull','legs'][n%3]);
-        default:return false;
-    }
-}
 function matching(ex,intent,lowerTriceps){
     const direct=Object.entries(ex.muscles??{}).filter(([,v])=>v?.credit===1).map(([m])=>m);
     const allowed=INTENT[intent];
@@ -224,7 +227,8 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
         input.allowBodyweight,excluded)&&
         !(compactPull&&compactShoulderOnPush&&day.intent==='pull'&&!ex.flags.compound&&
             (ex.muscles.rear_delts?.credit===1||ex.muscles.side_delts?.credit===1))&&
-        (matching(ex,day.intent,input.allowTricepsOnLower)||
+        (matching(ex,input.split==='five31_beginner'?'strength_full':day.intent,input.allowTricepsOnLower)||
+            (TIERED_WAVE_SCHEMES.includes(input.split)&&phase.anchors.some(a=>a?.dayId===day.id&&a.exerciseId===ex.id&&a.percentage?.scheme===input.split&&a.percentage?.tier==='t2'))||
             (compactPpl&&day.intent==='pull'&&!ex.flags.compound&&
                 ((!compactCorePlacement&&ex.muscles.core?.credit===1)||(ex.movementFamily==='lateral_raise'&&ex.muscles.side_delts?.credit===1)))||
             (compactPull&&compactCorePlacement&&day.intent==='push'&&!ex.flags.compound&&ex.muscles.core?.credit===1)||
@@ -353,7 +357,7 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
         for(const ex of catalog){
             if(ex.custom===true||!id(ex.movementFamily)||ex.source==='pursuit_requested_variant_20261117'||
                 !usable(ex,day)||anchorGroups.has(JSON.stringify([day.id,family(ex)])))continue;
-            const row=visit(ex,day,0,phase.maximumAccessorySets??4);
+            const row=visit(ex,day,0,input.split==='texas'&&day.id===days[1].id?2:input.split==='texas'&&day.id===days[2].id?Math.min(3,phase.maximumAccessorySets??4):phase.maximumAccessorySets??4);
             if(!row)continue;
             const personalKey=JSON.stringify([day.id,ex.id]),reservation=phasePersonal.get(personalKey);
             if(reservation){
@@ -420,12 +424,12 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,comp
         Math.max(1000,Math.round(14000*1000/chestDirect.preferred)):1000;
     if(chestScale>1000&&input.phases?.some?.(p=>p?.phase==='hypertrophy_accumulation'))
         athlete.assumptions.focusedChestPolicy='advanced-five-day-chest-hypertrophy-v2';
-    // Two-day upper/lower is a narrowly scoped construction topology.
-    // It receives the same full reference bounds and independent audit;
-    // other splits still require their original minimum frequency.
-    if(!Array.isArray(input.days)||!int(input.days.length,input.split==='upper_lower'?2:3,6)||
+    // Preserve the original two-day Full Body option alongside two-day Upper/Lower.
+    // Both retain the same reference dose bounds and independent construction audit.
+    // Other topologies still require at least three days.
+    if(!Array.isArray(input.days)||!int(input.days.length,['upper_lower','full_body'].includes(input.split)?2:3,6)||
         input.days.some(d=>!d||!id(d.id)||!Object.hasOwn(INTENT,d.intent))||
-        !splitMatches(input.split,input.days.map(d=>d.intent))||
+        !automaticSplitMatches(input.split,input.days.map(d=>d.intent))||
         !Array.isArray(input.phases)||!int(input.phases.length,1,8))
         return fail('INVALID_OR_UNSUPPORTED_SPLIT');
     if(input.strengthExposureMode!==undefined&&!['auto','manual'].includes(input.strengthExposureMode))
@@ -436,11 +440,43 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,comp
         !int(continuity.focusDirectPermille,700,900)))
         return fail('INVALID_REVIEWED_STRENGTH_CONTINUITY');
     if(personalPhaseSource!==null&&(input.phases.length!==1||archivedSeedOnly))return fail('PERSONAL_PHASE_SINGLE_DESTINATION_REQUIRED');
+    // The fixed Beginner variant has eight deadlift and eight squat sets
+    // each week. The production catalog credits glutes 1 and .5 respectively,
+    // so its mandatory fractional glute dose is 12 sets before accessories.
+    // The general novice balanced reference ceiling is 10. Use a narrowly
+    // scoped provisional method reference ceiling equal to the mandatory dose,
+    // not a general relaxation of recovery, direct dose or user-reviewed caps.
+    // Keep explicit reduced/maintenance priorities and reviewed bounds intact.
+    if(input.split==='five31_beginner'&&input.athlete.experience==='novice'&&
+        input.athlete.volumeApproach==='balanced'&&
+        (input.athlete.musclePriorities.glutes??'normal')==='normal'&&
+        !(input.athlete.reviewedDoseBounds??[]).some(t=>t.id==='fractional.glutes'||t.id==='direct.glutes')&&
+        input.phases.every(p=>p&&validBeginnerWaveBlock(input.days,p.phase,p.weeks,p.anchors))){
+        const squat=input.catalog?.find(e=>e.id==='back_squat'),deadlift=input.catalog?.find(e=>e.id==='conventional_deadlift');
+        const glutes=athlete.bounds.find(t=>t.id==='fractional.glutes');
+        if(squat?.muscles?.glutes?.credit===.5&&deadlift?.muscles?.glutes?.credit===1&&glutes?.max===10000){
+            glutes.max=12000;
+            athlete.assumptions.namedBeginnerGluteReference={policy:'named-beginner-mandatory-glute-v1',
+                previousCeiling:10000,ceiling:12000,requiredFractionalDose:12000,empiricalIndividualLimit:false};
+        }
+    }
     const phases=[],exposureAssignments=[];
     for(const p of input.phases){
         if(!p||!Object.hasOwn(phaseCurves,p.phase)||!int(p.weeks,1,104)||
             (p.maximumAccessorySets!==undefined&&!int(p.maximumAccessorySets,2,8)))
             return fail('INVALID_PHASE_INTENT',p?.id);
+        if(input.split==='phul'&&!validPhulBlock(input.days,p.phase,p.anchors))
+            return fail('PHUL_POWER_DAYS_REQUIRED',p.id);
+        if(input.split==='phat'&&!validPhatBlock(input.days,p.phase,p.anchors))
+            return fail('PHAT_POWER_DAYS_REQUIRED',p.id);
+        if(input.split==='five_three_one'&&!validMainLiftWaveBlock(input.days,p.phase,p.weeks,p.anchors))
+            return fail('MAIN_LIFT_WAVE_REQUIRED',p.id);
+        if(input.split==='texas'&&!validTexasBlock(input.days,p.phase,p.weeks,p.anchors))
+            return fail('TEXAS_LINKED_DAYS_REQUIRED',p.id);
+        if(input.split==='five31_beginner'&&!validBeginnerWaveBlock(input.days,p.phase,p.weeks,p.anchors))
+            return fail('BEGINNER_LINKED_WAVE_REQUIRED',p.id);
+        if(TIERED_WAVE_SCHEMES.includes(input.split)&&!validTieredWaveBlock(input.split,input.days,p.phase,p.weeks,p.anchors))
+            return fail('TIERED_WAVE_COMPLETE_ANCHORS_REQUIRED',p.id);
         // An audited archived roster can contain an explicitly saved
         // lift outside automatic day-intent rules (e.g. deadlift on Pull).
         // For migration-only seed compilation, use the reference dose
@@ -487,8 +523,10 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,comp
             Math.ceil(11000*1000/chestDirect.min):null;
         const chestMinimumCurve=chestMinimum!==null&&chestMinimum<=2000?
             curve(Math.ceil(chestMinimum*phaseCurve.entryPermille/phaseCurve.exitPermille),chestMinimum):null;
-        phases.push({id:p.id,phase:p.phase,weeks:p.weeks,days:input.days.map(d=>({...d,minVisits:d.minVisits??Math.min(d.maxVisits,d.intent==='full'?3:2),balanceWorkload:true})),
+        phases.push({id:p.id,phase:p.phase,weeks:p.weeks,days:input.days.map((d,i)=>({...d,...(input.split==='texas'&&i===1?{maxVisits:Math.min(d.maxVisits,6)}:input.split==='texas'&&i===2?{maxVisits:Math.min(d.maxVisits,8)}:{}),minVisits:d.minVisits??Math.min(d.maxVisits,d.intent==='full'?3:2),balanceWorkload:true})),
             visits:options.visits,doseCurve:phaseCurve,
+            ...(['five_three_one','five31_beginner'].includes(input.split)&&!archivedSeedOnly?{terminalMainLiftDeload:input.split==='five31_beginner'?'named-531beg-deload-v1':'named-531-deload-v1'}:{}),
+            ...(input.split==='texas'&&!archivedSeedOnly?{texasRecoveryDay:input.days[1].id}:{}),
             ...(chestTargetCurve?{targetCurves:{'direct.chest':chestTargetCurve}}:{}),
             ...(chestMinimumCurve?{targetMinimumCurves:{'direct.chest':chestMinimumCurve}}:{}),
             minimumWorkingSets:continuation?.minimumWorkingSets??0,maximumWorkingSets:3600,

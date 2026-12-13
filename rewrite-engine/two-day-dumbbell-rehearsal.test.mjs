@@ -27,7 +27,8 @@ test('two day dumbbell upper lower canonical source candidate',()=>{
         phases:[{id:'block0',phase:'hypertrophy_accumulation',weeks:4,anchors:[],maximumAccessorySets:4}]};
     const before=structuredClone(raw),compiled=compileAutomaticIntent(raw);
     assert.equal(compiled.status,'automatic_intent_compiled',JSON.stringify(compiled).slice(0,2000));
-    assert.equal(compileAutomaticIntent({...raw,split:'full_body',days:raw.days.map(d=>({...d,intent:'full'}))}).reason,'INVALID_OR_UNSUPPORTED_SPLIT');
+    assert.equal(compileAutomaticIntent({...raw,split:'full_body',days:raw.days.map(d=>({...d,intent:'full'}))}).status,'automatic_intent_compiled');
+    assert.equal(compileAutomaticIntent({...raw,split:'ppl',days:raw.days.map((d,i)=>({...d,intent:['push','pull'][i]}))}).reason,'INVALID_OR_UNSUPPORTED_SPLIT');
     assert.equal(compileAutomaticIntent({...raw,days:[raw.days[0]]}).reason,'INVALID_OR_UNSUPPORTED_SPLIT');
     assert.equal(compileAutomaticIntent({...raw,days:[raw.days[1],raw.days[0]]}).reason,'INVALID_OR_UNSUPPORTED_SPLIT');
     const bounds=referenceAthleteBounds(raw.athlete);
@@ -39,7 +40,7 @@ test('two day dumbbell upper lower canonical source candidate',()=>{
     assert.ok(compiled.contract.phases[0].visits.every(v=>v.minimumVisitSets>=2));
     const r=planAutomaticCycle(raw);
     assert.deepEqual(raw,before);assert.deepEqual(EXERCISES,catalogBefore);
-    console.log('TWO_DAY_DUMBBELL_TOPOLOGY_AUDIT',JSON.stringify({actualCatalog:true,exactUpperLower:true,otherTwoDaySplitRefused:true,oneDayRefused:true,reversedTopologyRefused:true,strictEquipment:true,productiveOptions:true,immutable:true,eligible:EXERCISES.filter(eligible).length}));
+    console.log('TWO_DAY_DUMBBELL_TOPOLOGY_AUDIT',JSON.stringify({actualCatalog:true,exactUpperLower:true,otherTwoDaySplitRefused:true,twoDayFullBodyAccepted:true,oneDayRefused:true,reversedTopologyRefused:true,strictEquipment:true,productiveOptions:true,immutable:true,eligible:EXERCISES.filter(eligible).length}));
     if(r.status!=='cycle_constructed_for_review'){
         console.log('TWO_DAY_DUMBBELL_CANONICAL_WITHHELD',JSON.stringify({actualConstruction:false,reason:r.reason,detail:r.detail?.reason??null,unmet:r.detail?.result?.evidence?.unmet??null}));
         return;
@@ -67,7 +68,8 @@ test('two day dumbbell durable builder and exact scheduled execution',async()=>{
         liveAdjustmentEnabled:false,adaptiveRestEnabled:false,excludedExerciseIds,phases:[{phase:'hypertrophy_accumulation',weeks:4}],anchors:[]};
     const beforeChoices=structuredClone(q),storage={value:null,getItem(){return this.value;},setItem(k,v){this.value=v;},removeItem(){this.value=null;}};
     assert.deepEqual(builderDays('upper_lower',2),[{id:'d1',intent:'upper'},{id:'d2',intent:'lower'}]);
-    for(const split of ['full_body','ppl','ulppl','pplul'])assert.deepEqual(builderDays(split,2),[]);
+    assert.deepEqual(builderDays('full_body',2),[{id:'d1',intent:'full'},{id:'d2',intent:'full'}]);
+    for(const split of ['ppl','ulppl','pplul'])assert.deepEqual(builderDays(split,2),[]);
     const old={...q,count:4,anchors:[{dayId:'d4',exerciseId:'db_rdl',sets:3,role:'primary_strength'}]};
     const edited=editBuilderTopology(old,'upper_lower',2);
     assert.deepEqual(edited.anchors,old.anchors);assert.equal(normalizeBuilderChoices(edited).reason,'INVALID_LIFT_SELECTION');

@@ -1,3 +1,5 @@
+import {reviewExerciseAlternatives} from './exercise-alternatives.mjs';
+import {validUnconfiguredWorkoutBinding} from './manual-workout-context.mjs';
 import {reviewClockTrainingHistory,constrainClockStrengthProgression} from './clock-training-evidence.mjs';
 import {captureWorkoutClock,projectWorkoutClock,reviewWorkoutClockRecovery,reviewRestAlert,reconcileRestAlert,acknowledgeRestAlert} from './workout-clock.mjs';
 import {validAmplifierHistory} from './amplifier-history.mjs';
@@ -15,7 +17,7 @@ import {reviewStrengthEvidence,constrainStrengthIncrease} from './strength-evide
 import {reviewBoundaryLoads} from './boundary-load.mjs';
 import {validAccessoryRecoveryWeek,reviewAccessoryRecoveryBoundary,reviewPostPeakStrengthBoundary,reviewCrossPlanPeakBoundary} from './accessory-recovery.mjs';
 import {reviewTopBackoff} from './strength-scheme.mjs';
-import {reviewWarmups,warmupSetupSeconds} from './warmup-policy.mjs';
+import {reviewWarmups,warmupSetupSeconds,firstExposureWarmups} from './warmup-policy.mjs';
 import {reviewShortSession} from './short-session.mjs';
 import {calendarToday,initializeCalendar,validateCalendar,scheduleMode,dayNumber} from './training-calendar.mjs';
 import {validatePlanHistory,planWeekHistory} from './continuous-history.mjs';
@@ -174,7 +176,7 @@ function compileFreestyleChoices(workspace,choices){
         const targets=[];
         for(const t of q.targets){
             if(!t||Object.keys(t).sort().join(',')!=='load,reps,restSeconds,rir,unit'||
-                t.unit!==stock.unit||!stock.loads.includes(loadHundredths(t.load))||
+                t.unit!==stock.unit||!(t.load===null&&!b.manualStock&&stock.loads.some(n=>n>0)||stock.loads.includes(loadHundredths(t.load)))||
                 !int(t.reps,1,100)||!int(t.rir,0,10)||!int(t.restSeconds,0,900))
                 return fail('FREESTYLE_INVALID_TARGET_OR_STOCK');
             targets.push({load:t.load,reps:t.reps,rir:t.rir,restSeconds:t.restSeconds,unit:t.unit,kind:'working',owner:'manual'});
@@ -347,7 +349,7 @@ export function reviewFreestyleRoutine(snapshot,name){
         if(!rows.length)continue;
         if(rows.some(r=>JSON.stringify(r.identity)!==JSON.stringify(e.identity)))return fail('FREESTYLE_ROUTINE_SCOPE_CHANGED');
         choices.push({...structuredClone(e.identity),targets:rows.map(r=>Object.fromEntries(
-            ['load','unit','reps','rir','restSeconds'].map(k=>[k,r.target[k]])))});
+            ['load','unit','reps','rir','restSeconds'].map(k=>[k,k==='load'&&r.target.load===null?r.actual.load:r.target[k]])))});
     }
     if(!choices.length)return fail('FREESTYLE_ROUTINE_NO_COMPLETED_WORK');
     const executionGroups=[];
@@ -553,7 +555,7 @@ export function reviewFreestyleProgressionChoices(workspace,routineId,asOf){
         const rows=verified.rows.filter(matching),last=rows[0]?.issuedTarget;
         if(!last||rows.length!==q.targets.length||rows.some((r,i)=>r.identity.slotId!==q.slotId||r.position!==i+1||
             !equal(targetView(r.issuedTarget),targetView(last))||!equal(targetView(r.target),targetView(r.issuedTarget)))||
-            last.load<first.load||last.rir!==first.rir||last.restSeconds!==first.restSeconds||last.reps<first.reps||last.reps>first.reps+4){
+            last.load===null||last.load<first.load||last.rir!==first.rir||last.restSeconds!==first.restSeconds||last.reps<first.reps||last.reps>first.reps+4){
             if(paired)return fail('PAIRED_PROGRESSION_EXACT_PRESCRIPTION_REQUIRED');
             d.reason='Latest scope differs from routine; retain authored targets';add();continue;
         }
@@ -660,6 +662,55 @@ export function reviewSavedFreestyleIssuance(workspace,{routineId,workoutId,issu
     return reviewFreestyleIssuance(workspace,{workoutId,issuedAt,expectedWorkspaceRevision,choices:routine.choices,...(routine.executionGroups?.length?{pairedRoutineId:routineId}:{})});
 }
 
+// Read-only, one-session substitution authority. The exact source week
+// stays intact; audit a detached candidate and retain both identities in
+// the issued workout. This first slice is ordinary finite-plan work only;
+// continuous dose/recovery and already-issued week edits need their own
+// evidence reconciliation before they are enabled.
+export function reviewSessionOnlySubstitution(workspace,request){
+    if(!validWorkspace(workspace)||workspace.activeWorkout||request?.expectedWorkspaceRevision!==workspace.revision||
+        dayNumber(request.today)===null||!int(request.issuedAt,1,Number.MAX_SAFE_INTEGER)||
+        !key(request.choice?.slotId)||!key(request.choice?.exerciseId))
+        return fail('INVALID_OR_STALE_SESSION_SUBSTITUTION');
+    const plan=planFor(workspace,request.planId);
+    if(!plan||plan.revision!==request.expectedPlanRevision||!validatePlanHistory(plan)||!validateCalendar(plan)||
+        plan.continuous||plan.customCatalogSnapshots||plan.legacyPercentageMigration)
+        return fail('SESSION_SUBSTITUTION_PLAN_REVIEW_REQUIRED');
+    const next=calendarToday(plan,request.today);
+    if(!next.issueEligible||next.next?.id!==request.sessionId)return fail('NEXT_SESSION_NOT_ELIGIBLE');
+    const week=plan.weeks.find(w=>w.id===next.next.weekId),session=week?.sessions.find(s=>s.dayId===next.next.dayId);
+    const row=session?.exercises.find(e=>e.slotId===request.choice.slotId),policy=week?.constructionLimits?.swapPolicy;
+    if(!row||week.status!=='planned'||!policy||week.volumeExperiment||week.accessoryRecoverySlotIds?.length||
+        !['foundation','hypertrophy_accumulation','mixed_accumulation'].includes(week.phase))
+        return fail('SESSION_SUBSTITUTION_ORDINARY_PLANNED_SLOT_REQUIRED');
+    const equipment=policy.dayEquipment?.find(d=>d.dayId===session.dayId)?.equipment;
+    if(!Array.isArray(equipment))return fail('SWAP_ORIGINAL_CONSTRAINTS_REQUIRED');
+    const alternatives=reviewExerciseAlternatives({workspace,planId:plan.id,weekId:week.id,dayId:session.dayId,
+        slotId:row.slotId,catalog:EXERCISES,equipment,allowBodyweight:policy.allowBodyweight,
+        excludedExerciseIds:policy.excludedExerciseIds??[],asOf:request.issuedAt});
+    if(alternatives.status!=='swap_review_ready'||!alternatives.candidates.some(x=>x.exerciseId===request.choice.exerciseId))
+        return fail('SESSION_SUBSTITUTION_CANDIDATE_INELIGIBLE',alternatives.reason??null);
+    const before=auditFixedSwapWeek(week,EXERCISES);
+    const auditShape=x=>x&&JSON.stringify({...x,ledgers:[...x.ledgers].sort((a,b)=>a.id.localeCompare(b.id))});
+    if(before?.status!=='pass'||auditShape(before)!==auditShape(week.audit))
+        return fail('SESSION_SUBSTITUTION_SOURCE_AUDIT_REQUIRED');
+    const replacement={...structuredClone(row),exerciseId:request.choice.exerciseId};
+    const candidate=structuredClone(week),day=candidate.sessions.find(s=>s.dayId===session.dayId);
+    day.exercises=day.exercises.map(e=>e.slotId===row.slotId?replacement:e);
+    const after=auditFixedSwapWeek(candidate,EXERCISES);
+    if(after?.status!=='pass'||after.workingSets!==before.workingSets)
+        return fail('SESSION_SUBSTITUTION_DOSE_OR_TIME_REFUSED',after);
+    return {status:'session_substitution_review',policyVersion:'session-substitution-v1',
+        workspaceRevision:workspace.revision,planId:plan.id,planRevision:plan.revision,
+        sessionId:next.next.id,weekId:week.id,dayId:session.dayId,today:request.today,asOf:request.issuedAt,
+        slotId:row.slotId,sourceExerciseId:row.exerciseId,replacementExerciseId:replacement.exerciseId,
+        source:structuredClone(row),replacement:structuredClone(replacement),
+        audit:{beforeSets:before.workingSets,afterSets:after.workingSets,
+            beforeSeconds:before.days.find(d=>d.dayId===session.dayId).seconds,
+            afterSeconds:after.days.find(d=>d.dayId===session.dayId).seconds,
+            maximumSeconds:week.constructionLimits.days.find(d=>d.dayId===session.dayId).maximumSeconds},
+        mayAutoApply:false};
+}
 export function startScheduledWorkout(workspace,request){return startWorkout(workspace,request,false);}
 // Explicit detached pilot entry. Never called by the persistent command adapter.
 export function startLegacyPercentageShadowWorkout(workspace,request){return startWorkout(workspace,request,true);}
@@ -689,8 +740,21 @@ function startWorkout(workspace,request,shadow){
     }
     const today=calendarToday(plan,request.today);
     if(!today.issueEligible||today.next?.id!==request.sessionId)return fail('NEXT_SESSION_NOT_ELIGIBLE',today);
-    const week=plan.weeks.find(w=>w.id===today.next.weekId),session=week?.sessions.find(s=>s.dayId===today.next.dayId);
+    const week=plan.weeks.find(w=>w.id===today.next.weekId);
+    let session=week?.sessions.find(s=>s.dayId===today.next.dayId),sessionSubstitution=null;
     if(!week||!session||week.status==='completed'||!session.exercises.length)return fail('PLANNED_SESSION_REQUIRED');
+    if(request.sessionSubstitution!==undefined){
+        if(shadow||request.shortSession!==undefined||request.readiness?.temporaryLoads!==undefined)
+            return fail('SESSION_SUBSTITUTION_CONFLICT');
+        const q=request.sessionSubstitution;
+        const review=reviewSessionOnlySubstitution(workspace,{...request,choice:q?.choice});
+        if(review.status!=='session_substitution_review')return review;
+        if(q.accepted!==true||JSON.stringify(q.review)!==JSON.stringify(review))
+            return fail('EXACT_SESSION_SUBSTITUTION_APPROVAL_REQUIRED',review);
+        sessionSubstitution=review;
+        session={...structuredClone(session),exercises:session.exercises.map(e=>e.slotId===review.slotId?
+            structuredClone(review.replacement):structuredClone(e))};
+    }
     if(!validAccessoryRecoveryWeek(week))return fail('INVALID_ACCESSORY_RECOVERY_WEEK');
     const customRows=session.exercises.filter(e=>e.exerciseId.startsWith('custom:'));
     if(customRows.length&&(!source.customCatalogSnapshots||!validPlannedCustomRows(source)||
@@ -782,6 +846,43 @@ function startWorkout(workspace,request,shadow){
         // during bodyweight normalization or a prescription-boundary review.
         if(p.loadingMode==='bodyweight'&&b.calibrationLoad!==undefined&&b.calibrationLoad!==0)
             return fail('BODYWEIGHT_ZERO_ADDED_LOAD_REQUIRED',e.slotId);
+        // No physical stock has been recorded. Log actual loads in a
+        // separate logical scope; never use this as an exact inventory,
+        // award automatic increments or transfer a registered-machine load.
+        if(b.inventory?.kind==='manual_actual'){
+            const context=loadContext(week,e);
+            const bodyweight=p.loadingMode==='bodyweight'&&context.method==='ladder'&&EXERCISES.some(x=>x.id===e.exerciseId&&x.flags?.bodyweight===true);
+            const identity={exerciseId:e.exerciseId,slotId:e.slotId,gymId:b.gymId,
+                equipmentInstanceId:b.equipmentInstanceId,attachmentId:b.attachmentId};
+            if(!validUnconfiguredWorkoutBinding(e.exerciseId,b)||customCatalog||legacyAdvanced||shadow||returning||
+                temporaryRequest!==undefined||p.strengthScheme||p.straightCurve||p.percentageProtocol||p.advancedTechnique||
+                p.legacyLoadingConvention||p.progressionSelection?.source==='manual'||owned(p)||e.userOwned||e.protected||
+                week.protectedSlotIds?.includes(e.slotId)||!['hypertrophy_compound','hypertrophy_isolation'].includes(p.role)||
+                (!bodyweight&&!['double','dynamic','linear'].includes(context.method))||!['foundation','hypertrophy_accumulation','mixed_accumulation','strength_accumulation'].includes(context.phase)||
+                (!bodyweight&&(p.loadingMode??'external_load')!=='external_load'))
+                return fail('UNCONFIGURED_MANUAL_LOAD_NOT_SUPPORTED',e.slotId);
+            const problem=checkKnownEvidence(identity,b.inventory.unit);
+            if(problem)return fail(problem,e.slotId);
+            // Zero added resistance is an intrinsic property of a catalog
+            // bodyweight ladder, not a registered machine or guessed stock.
+            const ladder=bodyweight?reviewProgression({identity,prescription:context,
+                progressionContext:context,loadingMode:'bodyweight',asOf:request.issuedAt,
+                inventory:{kind:'exact',unit:b.inventory.unit,loads:[0]},history:workspace.coachingReceipts??[]}):null;
+            if(ladder&&ladder.status!=='progression_review')return fail('LOAD_REVIEW_REQUIRED',{slotId:e.slotId,reviewed:ladder});
+            if(ladder?.referenceId){
+                const evidenceProblem=checkKnownEvidence(identity,b.inventory.unit,ladder.referenceId);
+                if(evidenceProblem)return fail(evidenceProblem,e.slotId);
+                if(!workspace.finishedWorkouts?.some(w=>w.workoutId===(workspace.coachingReceipts??[]).find(r=>r.receiptId===ladder.referenceId)?.workoutId))
+                    return fail('BODYWEIGHT_LOGICAL_HISTORY_REPLAY_REQUIRED',e.slotId);
+            }
+            timingExercises.push({...e});
+            exercises.push({identity,unit:b.inventory.unit,role:p.role,activeSeconds:e.activeSeconds,progressionContext:context,
+                firstExposureLoad:{policyVersion:bodyweight?'unconfigured-bodyweight-v1':'unconfigured-manual-load-v1',inventory:structuredClone(b.inventory)},
+                targets:Array.from({length:e.sets},(_,i)=>({kind:'working',owner:'prescription',load:bodyweight?0:null,
+                    unit:b.inventory.unit,reps:ladder?.targets[i].reps??p.reps[0],rir:p.rir,restSeconds:p.restSeconds}))});
+            reviews.push({slotId:e.slotId,reason:ladder?.reason??'UNCONFIGURED_MANUAL_LOAD',referenceId:ladder?.referenceId??null});
+            continue;
+        }
         const inventory=resolveLoadInventory(b.inventory);
         if(inventory.status!=='inventory_ready'||!key(b.gymId)||!key(b.equipmentInstanceId)||!key(b.attachmentId))
             return fail('EQUIPMENT_BINDING_UNRESOLVED',e.slotId);
@@ -995,6 +1096,68 @@ function startWorkout(workspace,request,shadow){
             progressionContext,loadingMode:p.loadingMode??'external_load',asOf:request.issuedAt,
             inventory:b.inventory,calibrationLoad:b.calibrationLoad,positionBaselines:b.positionBaselines,
             restoration:b.restoration,history}));
+        // A genuinely new ordinary exercise does not need a pre-workout
+        // calibration. Keep every other refusal (invalid explicit load,
+        // missing/corrupt history, special method, recovery) authoritative.
+        const exactFirstHistory=history.filter(h=>h?.unit===inventory.unit&&Object.keys(identity).every(k=>h.identity?.[k]===identity[k]));
+        // A genuinely new productive strength exposure may select the
+        // working weight during training, including a top set. Existing
+        // history, specialized boundaries and taper/max testing stay fenced.
+        const topDiscovery=!!p.strengthScheme&&reviewed.reason==='APPROVED_TOP_SET_BASIS_REQUIRED';
+        const straightDiscovery=!p.strengthScheme&&reviewed.reason==='CALIBRATION_REQUIRED'&&
+            ['double','linear','dynamic'].includes(progressionContext.method);
+        if((topDiscovery||straightDiscovery)&&!exactFirstHistory.length&&b.calibrationLoad===undefined&&
+            b.strengthBasis===undefined&&b.positionBaselines===undefined&&b.restoration===undefined&&
+            b.manualPrescription===undefined&&b.manualInventory===undefined&&
+            !accessoryBoundary&&!legacyExit&&!reviewedCustomRestoration&&!legacyAdvanced&&!customCatalog&&
+            !shadow&&!returning&&!temporaryRequest&&!request.shortSession&&returnHistory.status==='ordinary_history'&&
+            !p.advancedTechnique&&!p.percentageProtocol&&!owned(p)&&!e.userOwned&&p.progressionSelection?.source!=='manual'&&
+            ['primary_strength','secondary_strength'].includes(p.role)&&week.phase==='strength_accumulation'&&
+            (!curve||curve.week===1&&curve.stage!=='taper')&&sharedStrengthMode==='off'&&
+            (p.loadingMode??'external_load')==='external_load'&&inventory.loads.some(n=>n>0)&&
+            !(session.executionGroups??[]).some(g=>g.optionIds.includes(e.slotId))){
+            const enabled=plan.preferences.includeWarmups!==false;
+            const warmups=firstExposureWarmups({role:p.role,unit:inventory.unit,enabled});
+            const setupSeconds=warmupSetupSeconds(e,warmups);
+            if(setupSeconds===null)return fail('WORKOUT_TIMING_UNRESOLVED',e.slotId);
+            const targets=Array.from({length:e.sets},(_,i)=>{
+                const row=p.strengthScheme?.rows[i];
+                return {kind:'working',owner:'prescription',load:null,unit:inventory.unit,
+                    reps:row?.reps[0]??p.reps[0],rir:row?.rir??p.rir,restSeconds:p.restSeconds,
+                    ...(row?{strengthSetKind:row.kind,repRange:[...row.reps]}:{})};
+            });
+            timingExercises.push({...e,setupSeconds});
+            exercises.push({identity,unit:inventory.unit,role:p.role,activeSeconds:e.activeSeconds,
+                ...(p.strengthScheme?{strengthScheme:structuredClone(p.strengthScheme)}:{progressionContext}),
+                firstExposureLoad:{policyVersion:'first-strength-discovery-v1',inventory:structuredClone(b.inventory),warmups:enabled},
+                targets:[...warmups,...targets]});
+            reviews.push({slotId:e.slotId,reason:'FIRST_STRENGTH_DISCOVERY',referenceId:null});
+            continue;
+        }
+        const onlyUnperformedFirstVisits=reviewed.reason==='FIRST_EXPOSURE_NO_ACTUAL_LOAD'&&exactFirstHistory.length>0&&
+            exactFirstHistory.every(h=>h.firstExposureLoad==='first-exposure-load-v2'&&h.verified===true&&h.completed===true&&
+                Array.isArray(h.sets)&&h.sets.length===h.plannedWorkingSets&&h.sets.every(s=>s.status==='skipped')&&
+                workspace.finishedWorkouts?.some(w=>w.workoutId===h.workoutId)&&!checkKnownEvidence(identity,inventory.unit,h.receiptId));
+        if((reviewed.reason==='CALIBRATION_REQUIRED'&&!exactFirstHistory.length||onlyUnperformedFirstVisits)&&b.calibrationLoad===undefined&&
+            b.positionBaselines===undefined&&b.restoration===undefined&&b.strengthBasis===undefined&&
+            b.manualPrescription===undefined&&b.manualInventory===undefined&&
+            !accessoryBoundary&&!legacyExit&&!reviewedCustomRestoration&&!legacyAdvanced&&
+            !shadow&&!returning&&!temporaryRequest&&returnHistory.status==='ordinary_history'&&
+            !p.strengthScheme&&!curve&&!p.advancedTechnique&&!p.percentageProtocol&&!owned(p)&&
+            !e.userOwned&&!e.protected&&!week.protectedSlotIds?.includes(e.slotId)&&
+            ['hypertrophy_compound','hypertrophy_isolation'].includes(p.role)&&
+            ['double','dynamic','linear'].includes(progressionContext.method)&&
+            ['foundation','hypertrophy_accumulation','mixed_accumulation','strength_accumulation'].includes(progressionContext.phase)&&
+            (p.loadingMode??'external_load')==='external_load'&&inventory.loads.some(n=>n>0)){
+            const targets=Array.from({length:e.sets},()=>({kind:'working',owner:'prescription',load:null,
+                unit:inventory.unit,reps:p.reps[0],rir:p.rir,restSeconds:p.restSeconds}));
+            timingExercises.push({...e});
+            exercises.push({identity,unit:inventory.unit,role:p.role,activeSeconds:e.activeSeconds,progressionContext,
+                ...(customCatalog?{customCatalog:structuredClone(customCatalog)}:{}),
+                firstExposureLoad:{policyVersion:'first-exposure-load-v2',inventory:structuredClone(b.inventory)},targets});
+            reviews.push({slotId:e.slotId,reason:'FIRST_EXPOSURE_LOAD_UNSET',referenceId:null});
+            continue;
+        }
         // A native, already reviewed productive block may prescribe a
         // smaller visit after repeated comparable hard misses. That is
         // not successful progression. Use the exact adjacent completed
@@ -1358,6 +1521,7 @@ function startWorkout(workspace,request,shadow){
         allowSupersets:(week.constructionLimits?.swapPolicy?.allowSupersets??plan.preferences.allowSupersets)===true,
         ...(shadow?{legacyPercentageShadow:true}:{}),
         ...(shortReview?{shortSession:shortReview}:{}),
+        ...(sessionSubstitution?{sessionSubstitution:structuredClone(sessionSubstitution)}:{}),
         ...(readiness?{readiness:structuredClone(readiness)}:{}),
         ...(temporaryReviews.length?{temporarySession:true}:{}),
         ...(peakEvent?{peakEvent:structuredClone(peakEvent)}:{}),

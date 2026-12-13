@@ -11,7 +11,7 @@ import {nextWorkoutFocusRow,groupAllowsResolve,groupAllowsUndo,groupFor} from '.
 import {hasManualAmplifierHold,remainingWorkingLoadPresets,reviewRemainingWorkingLoad,reviewAverageWorkingDrafts,ordinaryPendingTargetEditable,manualWarmupContext,reviewLiveExerciseOrder,reviewLiveSequence,reviewLivePairOptions,hasLivePairOption,reviewLiveRosterOmission,workoutExerciseBySlot,issueWorkout,reduceWorkout,restoreWorkout,workoutReceipts} from './session-runtime.mjs';
 import {addCalendarDays,dayNumber,validateCalendar,prepareCalendarFile,scheduleMode} from './training-calendar.mjs';
 import {verifyEncryptedWorkspaceBackup} from './workspace-backup.mjs';
-import {normalizeBuilderChoices,describeBuilderConstructionFailure,describeBuilderReviewRefusal,BUILDER_SPLITS,BUILDER_EQUIPMENT,DEFAULT_BUILDER_EQUIPMENT,BUILDER_MUSCLES,BUILDER_PHASES,BUILDER_PERCENTAGE_OPTIONS,builderPercentageOption,builderDays,editBuilderTopology,removeBuilderBlock,unresolvedBuilderAnchors} from './browser-builder-choices.mjs';
+import {normalizeBuilderChoices,describeBuilderConstructionFailure,describeBuilderReviewRefusal,BUILDER_SPLITS,BUILDER_EQUIPMENT,DEFAULT_BUILDER_EQUIPMENT,BUILDER_MUSCLES,BUILDER_PHASES,BUILDER_PERCENTAGE_OPTIONS,builderPercentageOption,builderDays,CUSTOM_DAY_INTENTS,editBuilderTopology,removeBuilderBlock,unresolvedBuilderAnchors} from './browser-builder-choices.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {bodyweightBandsStarterAudit,bodyweightBandsMovementMode} from './bodyweight-bands-starter.mjs';
 import {GARAGE_GYM_EQUIPMENT,garageGymStarterAudit,garageGymMovementEligible,TWO_DAY_DUMBBELL_EQUIPMENT,twoDayDumbbellStarterAudit} from './garage-gym-starter.mjs';
@@ -182,7 +182,7 @@ function ManualTargetFields({exercise,unit,busy}){
                 number('rir','RIR',{min:band[0],max:band[1],step:1,required:true,defaultValue:band[1]}));
         }));
 }
-const target=t=>t?`${t.load} ${t.unit} · ${t.reps} reps · ${t.rir===null?'RIR not set':t.rir+' RIR'}`:'Not issued';
+const target=t=>t?`${t.load===null?'Choose weight during workout':t.load+' '+t.unit} · ${t.reps} reps · ${t.rir===null?'RIR not set':t.rir+' RIR'}`:'Not issued';
 // Presentation only: preserve the issued or recorded number, unit and effort.
 const physicalTarget=(exerciseId,t)=>{
     if(!t)return target(t);
@@ -305,13 +305,13 @@ function FreestylePanel({dashboard,review,routineReview,busy,onReview,onStart,on
     const sameGym=o=>!choices.length||choices[0].gymId===o.gymId;
     const add=e=>{
         e.preventDefault();if(!option||busy||!sameGym(option))return;
-        const d=new FormData(e.currentTarget),sets=Number(d.get('sets')),load=Number(d.get('load')),reps=Number(d.get('reps')),rir=Number(d.get('rir')),restSeconds=Number(d.get('rest'));
-        if(['sets','load','reps','rir','rest'].some(k=>typeof d.get(k)!=='string'||!d.get(k).trim())){
-            setStockError('Choose a load and enter all set targets before adding this exercise.');return;
+        const d=new FormData(e.currentTarget),sets=Number(d.get('sets')),load=d.get('load')===''?(option.loads?.length===1&&option.loads[0]===0?0:null):Number(d.get('load')),reps=Number(d.get('reps')),rir=Number(d.get('rir')),restSeconds=Number(d.get('rest'));
+        if(['sets','reps','rir','rest'].some(k=>typeof d.get(k)!=='string'||!d.get(k).trim())){
+            setStockError('Enter the set targets before adding this exercise.');return;
         }
         const manualInventory=freestyleManualStockFromForm(option,d);
         if(option.deferredStock&&!manualInventory){setStockError('Enter the available loads, choose one for your sets, and confirm them.');return;}
-        if(!Number.isSafeInteger(sets)||sets<1||sets>20||!(manualInventory?.loads??option.loads).includes(load)||!Number.isSafeInteger(reps)||reps<1||reps>100||
+        if(!Number.isSafeInteger(sets)||sets<1||sets>20||!(load===null&&!option.deferredStock&&option.loads.some(n=>n>0)||(manualInventory?.loads??option.loads).includes(load))||!Number.isSafeInteger(reps)||reps<1||reps>100||
             !Number.isSafeInteger(rir)||rir<0||rir>10||!Number.isSafeInteger(restSeconds)||restSeconds<0||restSeconds>900||choices.length>=30){
             setStockError('Check the set targets and available load. Nothing was added to the workout.');return;
         }
@@ -326,7 +326,7 @@ function FreestylePanel({dashboard,review,routineReview,busy,onReview,onStart,on
         return [match.gymLabel,equipmentSetupLabel(match),attachmentChoiceLabel(q.attachmentId,attachmentIds)].join(' · ');
     };
     const rowText=q=>{
-        const describe=t=>(t.load===0?'Bodyweight (0 added '+t.unit+')':t.load+' '+t.unit)+' × '+t.reps+' @ '+t.rir+' RIR · '+t.restSeconds+'s rest';
+        const describe=t=>(t.load===null?'Choose weight during workout':t.load===0?'Bodyweight (0 added '+t.unit+')':t.load+' '+t.unit)+' × '+t.reps+' @ '+t.rir+' RIR · '+t.restSeconds+'s rest';
         const descriptions=q.targets.map(describe),same=descriptions.every(v=>v===descriptions[0]);
         return displayName(q.exerciseId)+' · '+q.targets.length+' '+(q.targets.length===1?'set':'sets')+' · '+
             (same?descriptions[0]:descriptions.map((v,i)=>'Set '+(i+1)+': '+v).join('; '))+(q.manualInventory?' · This workout only: '+q.manualInventory.loads.join(', ')+' '+q.manualInventory.unit:'')+' · '+exactSetup(q);
@@ -372,7 +372,7 @@ function FreestylePanel({dashboard,review,routineReview,busy,onReview,onStart,on
                 option&&sameGym(option)&&h('form',{key:selected,onSubmit:add,'data-freestyle-exercise-form':true,'data-freestyle-setup-instance':option.equipmentInstanceId,'data-freestyle-setup-attachment':option.attachmentId},
                     h('div',{'data-freestyle-selected-setup':true},h('p',null,exactSetup(option)),h(AttachmentFigure,{id:option.attachmentId})),
                     h('label',null,'Working sets',h(UiField,{name:'sets',type:'number',min:1,max:20,defaultValue:3,required:true,disabled:busy})),
-                    option.deferredStock?h(FreestyleManualStockFields,{option,busy}):h('label',null,option.loads.length===1&&option.loads[0]===0?'External load (bodyweight)':'Load ('+option.unit+')',h(UiField,{as:'select',name:'load',defaultValue:'',required:true,disabled:busy},h('option',{value:''},'Select load'),option.loads.map(n=>h('option',{key:n,value:String(n)},n===0?'Bodyweight · 0 added '+option.unit:n)))),
+                    option.deferredStock?h(FreestyleManualStockFields,{option,busy}):h('label',null,option.loads.length===1&&option.loads[0]===0?'External load (bodyweight)':'Load ('+option.unit+')',h(UiField,{as:'select',name:'load',defaultValue:'',disabled:busy},h('option',{value:''},option.loads.length===1&&option.loads[0]===0?'Bodyweight · no added load':'Choose during workout'),option.loads.map(n=>h('option',{key:n,value:String(n)},n===0?'Bodyweight · 0 added '+option.unit:n)))),
                     stockError&&h('p',{role:'alert'},stockError),
                     h('label',null,'Reps',h(UiField,{name:'reps',type:'number',min:1,max:100,defaultValue:10,required:true,disabled:busy})),
                     h('label',null,'RIR',h(UiField,{name:'rir',type:'number',min:0,max:10,defaultValue:2,required:true,disabled:busy})),
@@ -1267,6 +1267,10 @@ function PrescriptionExplanation({exercise,review,rows=[],className,showExercise
         LADDER_REPEAT_RUNG:'Repeat the verified bodyweight rep target before advancing.',
         EQUIPMENT_MAXIMUM_REACHED:'No heavier registered weight; keep the verified weight.',
         EXPLICIT_CALIBRATION:'Use the explicitly reviewed starting weight.',
+        FIRST_EXPOSURE_LOAD_UNSET:'Enter the actual weight while training. Your first logged working sets establish the starting point.',
+        FIRST_STRENGTH_DISCOVERY:'Choose the working weight during training. If you complete a suitable top set, the remaining back-off weight suggestions use that actual set.',
+        FIRST_EXPOSURE_CONSERVATIVE_BASELINE:'Use the conservative weight based on your actual first-session sets. No increase was earned from omitted sets.',
+        UNCONFIGURED_MANUAL_LOAD:'Enter the actual weight during training. No equipment availability or automatic weight increase is assumed.',
         BODYWEIGHT_LADDER_COMPLETE:'The verified bodyweight rep ladder is complete. Review the next rep target; no added weight is assumed.',
         ALL_SETS_EARNED_NEXT_INCREMENT:'All sets earned the next available weight.',
         LINEAR_COMPLETE_EXPOSURE:'Completed work earned the next available weight.'};
@@ -2106,7 +2110,7 @@ function WorkoutRow({row,bestSet=null,effort=null,effortFrame=null,busy,onEvent,
     const loadFormKey=JSON.stringify([row.status,row.actual??row.target,row.levelDraft??null]);
     const [repDraft,setRepDraft]=useState(null);
     const [plateDraft,setPlateDraft]=useState(null);
-    const draftLoad=plateDraft?.key===loadFormKey?plateDraft.value:String(entryDefault.load);
+    const draftLoad=plateDraft?.key===loadFormKey?plateDraft.value:String(entryDefault.load??'');
     const draftReps=repDraft?.key===loadFormKey?repDraft.value:String(entryDefault.reps);
     const review=reviewDraftSetEffort(effort,{...effortFrame,rowId:row.id,load:Number(draftLoad),reps:Number(draftReps)});
     const estimate=review.status==='estimated'?review:null;
@@ -2119,7 +2123,7 @@ function WorkoutRow({row,bestSet=null,effort=null,effortFrame=null,busy,onEvent,
         if(!form||!source||source.unit!==row.target.unit)return;
         for(const key of ['load','reps']){
             const input=form.elements.namedItem(key);
-            if(input&&!input.disabled&&!input.readOnly){input.value=String(source[key]);input.dispatchEvent(new Event('input',{bubbles:true}));}
+            if(input&&!input.disabled&&!input.readOnly){input.value=String(source[key]??'');input.dispatchEvent(new Event('input',{bubbles:true}));}
         }
     };
     const actualFlags=[['pain','Pain during set'],['techniqueBreakdown','Technique breakdown'],['interrupted','Interrupted set'],['nonComparable','Not comparable to normal training']];
@@ -2145,7 +2149,7 @@ function WorkoutRow({row,bestSet=null,effort=null,effortFrame=null,busy,onEvent,
         compactEligible&&h('div',{className:'wpb-compact-set-line'},
             h('button',{type:'button',className:'wpb-compact-set-summary','aria-label':rowName+' · '+compactStatus+' · '+(compactOpen?'Close set details':'Open set details'),'aria-expanded':compactOpen,onClick:()=>setCompactOpen(v=>!v),disabled:busy},
                 h('span',{className:'wpb-compact-set-number'},rowNumber),
-                h('span',{className:'wpb-compact-set-value'},h('strong',null,compactValue.load+' '+compactValue.unit+' × '+compactValue.reps),
+                h('span',{className:'wpb-compact-set-value'},h('strong',null,(compactValue.load===null||compactValue.load===''?'—':compactValue.load+' '+compactValue.unit)+' × '+compactValue.reps),
                     h('small',null,(showLast&&!done&&last?.actual?'Last · ':row.target.owner==='manual'?'Manual · ':'')+compactStatus+(bestSet?' · Best today':''))),
                 done&&h(Check,{size:18,'aria-hidden':true})),
             activeRow&&!done&&editable&&!showLast&&h(UiAction,{type:'button',variant:'primary',disabled:busy,className:'wpb-compact-log','data-compact-log':row.id,onClick:logCompact,'aria-label':'Log '+rowName},'Log')),
@@ -2201,10 +2205,10 @@ function WorkoutRow({row,bestSet=null,effort=null,effortFrame=null,busy,onEvent,
                             ((!showLast||row.kind!=='working')&&row.target.rir!=null?' · Target '+row.target.rir+' RIR':''),
                         onClick:e=>{const input=e.currentTarget.closest('form')?.elements.namedItem('load');if(input&&!input.disabled&&!input.readOnly){input.value=String(displayed.load);input.dispatchEvent(new Event('input',{bubbles:true}));}}},
                         h('span',null,displayed.load),h('span',null,'×'+displayed.reps)):
-                    h('span',{className:'mono wpb-m3-set-reference'},displayed?displayed.load+' × '+displayed.reps:'—')),
+                    h('span',{className:'mono wpb-m3-set-reference'},displayed?(displayed.load===null?'— × '+displayed.reps:displayed.load+' × '+displayed.reps):'—')),
             h('div',null,
                 h(UiField,{bare:true,className:'mono wpb-m3-set-value',name:'load',type:'number',inputMode:'decimal',min:0,step:'0.01',required:true,
-                    'aria-label':'Load ('+row.target.unit+')',disabled:busy,readOnly:row.kind==='extension',enterKeyHint:'next',onFocus:selectWorkoutNumericInput,onClick:selectWorkoutNumericInput,onKeyDown:e=>workoutNumericEnter(e,'Reps','form'),defaultValue:entryDefault.load})),
+                    'aria-label':'Load ('+row.target.unit+')',disabled:busy,readOnly:row.kind==='extension',enterKeyHint:'next',onFocus:selectWorkoutNumericInput,onClick:selectWorkoutNumericInput,onKeyDown:e=>workoutNumericEnter(e,'Reps','form'),defaultValue:entryDefault.load??''})),
             h('div',null,
                 h(UiField,{bare:true,className:'mono wpb-m3-set-value',name:'reps',type:'number',inputMode:'numeric',min:1,max:100,step:1,required:true,
                     'aria-label':'Reps',disabled:busy,enterKeyHint:'done',onFocus:selectWorkoutNumericInput,onClick:selectWorkoutNumericInput,onKeyDown:e=>workoutNumericEnter(e,null,'form'),defaultValue:entryDefault.reps})),
@@ -2220,7 +2224,7 @@ function WorkoutRow({row,bestSet=null,effort=null,effortFrame=null,busy,onEvent,
                 h('p',null,estimate?'Based on three matching first sets at '+estimate.load+' '+estimate.unit+' × '+estimate.reps+'. Actual effort is logged separately.':
                     review.reason==='DRAFT_VIEW_STALE'?'Workout changed. Reopen the current set.':effort?'This weight and rep count do not match the verified sets.':'Needs three recent comparable first barbell sets with independently recorded effort.')),
             activeRow&&!done&&row.kind==='working'&&h('div',{className:'wpb-m3-draft-fills','data-draft-fills':row.id},
-                h(UiAction,{type:'button',variant:'text',disabled:busy,onClick:e=>fillDraft(e,row.target),'data-draft-fill':'target'},'Target '+row.target.reps+' × '+row.target.load),
+                h(UiAction,{type:'button',variant:'text',disabled:busy,onClick:e=>fillDraft(e,row.target),'data-draft-fill':'target'},row.target.load===null?'Use target reps':'Target '+row.target.reps+' × '+row.target.load),
                 last?.actual?.unit===row.target.unit&&h(UiAction,{type:'button',variant:'text',disabled:busy,onClick:e=>fillDraft(e,last.actual),'data-draft-fill':'last'},'Last '+last.actual.reps+' × '+last.actual.load)),
             h(WorkoutEffortDraft,{initial:done?row.actual.rir:null,planned:row.target.rir,palette,busy}),
             h('div',{className:'wpb-m3-set-options',id:activeOptionsId,hidden:activeRow&&!optionsOpen},
@@ -4623,7 +4627,7 @@ function FutureTopologyEditor({plan,busy,onReview}){
     const editNewAnchor=(i,change)=>setNewAnchors(old=>old.map((a,j)=>i===j?{...a,...change}:a));
     const eligible=recipe?.kind==='automatic'&&recipe.input?.phases?.length===1&&
         recipe.input.phases[0].phase==='hypertrophy_accumulation'&&plan.calendar?.mode==='flexible'&&
-        !!BUILDER_SPLITS[original.split]?.includes(original.days)&&p.musclePriorities!==undefined;
+        original.split!=='custom'&&!!BUILDER_SPLITS[original.split]?.includes(original.days)&&p.musclePriorities!==undefined;
     const completed=plan.weeks.every(w=>w.status==='completed'),choices=BUILDER_SPLITS[split]??[];
     const targetDays=builderDays(split,days),mappingRequired=anchors.length>0;
     const retainedAnchorKeys=anchors.map((a,i)=>anchorDays[i]+':'+a.exerciseId),allAnchorKeys=[...retainedAnchorKeys,...newAnchors.map(a=>a.dayId+':'+a.exerciseId)];
@@ -4637,7 +4641,7 @@ function FutureTopologyEditor({plan,busy,onReview}){
         h('form',{onSubmit:e=>{e.preventDefault();if(completed&&changed&&choices.includes(days)&&mappingValid&&!busy)onReview({split,days,musclePriorities:priorities,...(mappingRequired?{anchorDayIds:anchorDays}:{}),...(newAnchors.length?{newAnchors}:{})});}},
             !completed&&h('p',null,'Finish your current block before changing the next one.'),
             h('label',null,'Future weekly split',h(UiField,{as:'select',name:'topologySplit',value:split,disabled:busy,onChange:e=>updateSplit(e.target.value)},
-                Object.keys(BUILDER_SPLITS).map(k=>h('option',{key:k,value:k},publicSplitName(k))))),
+                Object.keys(BUILDER_SPLITS).filter(k=>k!=='custom').map(k=>h('option',{key:k,value:k},publicSplitName(k))))),
             h('label',null,'Future days per week',h(UiField,{as:'select',name:'topologyDays',value:String(days),disabled:busy,onChange:e=>{const n=Number(e.target.value);if(n!==days)setAnchorDays(anchors.map(()=>''));setDays(n);}},
                 choices.map(n=>h('option',{key:n,value:String(n)},n)))),
             mappingRequired&&h('div',{'data-topology-anchor-mapping':true},h('h3',null,'Retain required lift exposures'),
@@ -5507,7 +5511,7 @@ function BuilderForm({busy,onReview,failedReview,choices:q,setChoices:setQ,lift,
         h('label',null,h(UiField,{type:'checkbox',checked:q[key],disabled:busy,'aria-describedby':description?'builder-policy-'+key:undefined,
             onChange:e=>key==='allowSupersets'&&!e.target.checked?setQ(old=>({...old,allowSupersets:false,automaticPairing:old.automaticPairing==='superset'?'none':old.automaticPairing})):update(key,e.target.checked)}),title),
         description&&h('small',{id:'builder-policy-'+key,className:'wpb-builder-policy-description'},description));
-    const days=builderDays(q.split,q.count);
+    const days=builderDays(q.split,q.count,q.customDayIntents);
     const currentRequest=normalizeBuilderChoices(q);
     const currentRefusal=failedReview?.key===JSON.stringify(currentRequest)?failedReview:null;
     const failure=currentRefusal?.report??null,refusal=currentRefusal?.refusal??null;
@@ -5555,7 +5559,7 @@ function BuilderForm({busy,onReview,failedReview,choices:q,setChoices:setQ,lift,
                 !Number.isInteger(q.barbellCap)||q.barbellCap<0||q.barbellCap>12?'Choose 0–12 barbell exercises per day in Schedule.':
                 !q.equipment.length?'Select available equipment in Equipment.':
                 q.phases.some(p=>!Number.isInteger(p.weeks)||p.weeks<1||p.weeks>104)||q.phases.reduce((n,p)=>n+p.weeks,0)>104?'Choose valid block lengths totaling no more than 104 weeks in Training blocks.':
-                ({REVIEWED_STRENGTH_ANCHORS_REQUIRED:'Add a primary strength lift in Strength lifts.',AUTO_ROTATION_REQUIRES_TWO_WEEK_PEAK:'Auto Coach needs a peak of at least two weeks. Edit Training blocks.',REVIEWED_PHASE_STRATEGY_REQUIRED:'Check the selected goal and its permitted phase lengths.',INVALID_LIFT_SELECTION:'Check the required lifts, working sets and training days in Strength lifts.',BUILDER_PERCENTAGE_FINITE_PLAN_REQUIRED:'Percentage loading currently requires a finite program or cycle. Your authored choices are retained.',BUILDER_PERCENTAGE_EQUIPMENT_REQUIRED:'Select barbell equipment in Equipment for the percentage lift.',BUILDER_PERCENTAGE_SPEC_REQUIRED:'Check the authored lift protocol and its required exposure role.',BUILDER_PERCENTAGE_DOSE_REQUIRED:'Use the exact working-set count required by the selected protocol.',BUILDER_LINKED_PERCENTAGE_GROUP_REQUIRED:'For the same lift, add both Beginner main and FSL exposures on distinct days, or all three Texas volume, recovery and intensity exposures in that training order. Your draft is retained.',BUILDER_GZCLP_STAGE_SEQUENCE_REQUIRED:'Review the explicit GZCLP stages. Use one stage per saved block, start at stage 1, and only hold, advance one stage, or reset from stage 3 to stage 1.',BUILDER_PERCENTAGE_PHASE_REQUIRED:'Every selected block must match the percentage protocol’s supported phase and duration. Edit the blocks or remove that exposure.',REQUIRED_LIFT_EXCLUDED:'A required lift is excluded. Review lift selections and exclusions.',BUILDER_STRICT_DATES_REQUIRED:'Choose a valid first training week date in Schedule.',BUILDER_STRICT_ORDER_REQUIRED:'Assign each training day a different, increasing offset in Schedule.',PERSONAL_EXERCISE_BUILDER_SCOPE_REQUIRED:'Choose a productive block. Continuous personal exercises require one block, a manual or hypertrophy phase strategy and no automatic pairing.'}[normalized.reason]??'Review your choices: '+label(normalized.reason));
+                ({PHUL_POWER_DAYS_REQUIRED:'For PHUL, use mixed accumulation and a primary strength lift on each of the first two days. Keep days three and four for hypertrophy.',PHAT_POWER_DAYS_REQUIRED:'For PHAT, use mixed accumulation and a primary strength lift on each of the first two days. Keep days three through five for hypertrophy. Review Strength lifts.',BEGINNER_LINKED_WAVE_REQUIRED:'Beginner Main-Lift Waves requires four-week strength blocks, with one main lift and one linked First Set Last lift each day. Review the linked exposures and training blocks.',TEXAS_LINKED_DAYS_REQUIRED:'Texas Method uses one-week strength blocks with squat and bench volume, recovery and intensity exposures on three separate days. Review the linked lifts and training blocks.',MAIN_LIFT_WAVE_REQUIRED:'Main-Lift Waves requires four strength weeks and one reviewed 5/3/1 main lift per day: overhead press, deadlift, bench and squat. Review Strength lifts and Training blocks; excluded lifts are never added to a saved plan.',REVIEWED_STRENGTH_ANCHORS_REQUIRED:'Add a primary strength lift in Strength lifts.',AUTO_ROTATION_REQUIRES_TWO_WEEK_PEAK:'Auto Coach needs a peak of at least two weeks. Edit Training blocks.',REVIEWED_PHASE_STRATEGY_REQUIRED:'Check the selected goal and its permitted phase lengths.',INVALID_LIFT_SELECTION:'Check the required lifts, working sets and training days in Strength lifts.',BUILDER_PERCENTAGE_FINITE_PLAN_REQUIRED:'Percentage loading currently requires a finite program or cycle. Your authored choices are retained.',BUILDER_PERCENTAGE_EQUIPMENT_REQUIRED:'Select barbell equipment in Equipment for the percentage lift.',BUILDER_PERCENTAGE_SPEC_REQUIRED:'Check the authored lift protocol and its required exposure role.',BUILDER_PERCENTAGE_DOSE_REQUIRED:'Use the exact working-set count required by the selected protocol.',BUILDER_LINKED_PERCENTAGE_GROUP_REQUIRED:'For the same lift, add both Beginner main and FSL exposures on distinct days, or all three Texas volume, recovery and intensity exposures in that training order. Your draft is retained.',BUILDER_GZCLP_STAGE_SEQUENCE_REQUIRED:'Review the explicit GZCLP stages. Use one stage per saved block, start at stage 1, and only hold, advance one stage, or reset from stage 3 to stage 1.',BUILDER_PERCENTAGE_PHASE_REQUIRED:'Every selected block must match the percentage protocol’s supported phase and duration. Edit the blocks or remove that exposure.',REQUIRED_LIFT_EXCLUDED:'A required lift is excluded. Review lift selections and exclusions.',BUILDER_STRICT_DATES_REQUIRED:'Choose a valid first training week date in Schedule.',BUILDER_STRICT_ORDER_REQUIRED:'Assign each training day a different, increasing offset in Schedule.',PERSONAL_EXERCISE_BUILDER_SCOPE_REQUIRED:'Choose a productive block. Continuous personal exercises require one block, a manual or hypertrophy phase strategy and no automatic pairing.'}[normalized.reason]??'Review your choices: '+label(normalized.reason));
             // Route the user to the relevant existing stage without changing any draft choices.
             const correctionStage=BUILDER_STAGES.slice(0,-1).findIndex(stage=>message.includes(stage));
             setError({message,stage:correctionStage<0?null:correctionStage});return;
@@ -5610,7 +5614,12 @@ function BuilderForm({busy,onReview,failedReview,choices:q,setChoices:setQ,lift,
         choose('Days per week',q.count,BUILDER_SPLITS[q.split].map(n=>({value:n,label:String(n)})),v=>setQ(old=>editBuilderTopology(old,old.split,Number(v))))),
         q.anchors.length>0&&h('p',{className:'wpb-rewrite-support'},'Your '+q.anchors.length+' required lift exposures remain assigned to their saved day numbers. Check their placement under Strength lifts after changing your schedule.'),
         unassigned.length>0&&h('p',{role:'status','data-builder-unassigned-lifts':true},unassigned.length+' required lift exposures need a new training day. None have been removed.'),
-        h('div',{className:'wpb-rewrite-day-sequence','aria-label':'Weekly workout order'},days.map((d,i)=>h('div',{key:d.id},h('small',null,'Day '+(i+1)),h('strong',null,label(d.intent))))),
+        q.split==='custom'?h('div',{className:'wpb-rewrite-field-grid','data-builder-custom-days':true},
+            days.map((d,i)=>h('label',{key:d.id},'Day '+(i+1)+' training focus',
+                h(UiField,{as:'select',value:d.intent,disabled:busy,'data-builder-custom-intent':d.id,onChange:event=>setQ(old=>({
+                    ...old,customDayIntents:old.customDayIntents.map((intent,j)=>j===i?event.target.value:intent)}))},
+                    CUSTOM_DAY_INTENTS.map(intent=>h('option',{key:intent,value:intent},label(intent))))))):
+            h('div',{className:'wpb-rewrite-day-sequence','aria-label':'Weekly workout order'},days.map((d,i)=>h('div',{key:d.id},h('small',null,'Day '+(i+1)),h('strong',null,label(d.intent))))),
         grid(num('Maximum minutes per workout',q.minutes,40,240,v=>update('minutes',v)),
         num('Maximum barbell exercises per day',q.barbellCap,0,12,v=>update('barbellCap',v))),
         choose('Scheduling mode',q.scheduleMode??'flexible',[{value:'flexible',label:'Flexible · train on available days'},{value:'strict',label:'Strict · repeat selected dates'}],v=>update('scheduleMode',v)),
@@ -6627,7 +6636,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         if(maximumMinutes!==null&&(!Number.isSafeInteger(maximumMinutes)||maximumMinutes<10||maximumMinutes>150)){
             setMessage('Choose a session length from 10 to 150 minutes. Your workout has not started.');return;
         }
-        void run(()=>session.reviewStart({workspaceRevision:equipment.workspaceRevision,calibrations,maximumMinutes,manualTargets,
+        void run(()=>session.reviewStart({workspaceRevision:equipment.workspaceRevision,calibrations,maximumMinutes,manualTargets,manualUnit:data.get('unconfiguredLoadUnit')||'lb',
             equipmentContext:{planId:equipment.planId,sessionId:equipment.sessionId,today:equipment.today},
             selections}),
             result=>{
@@ -7759,6 +7768,10 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                             h('p',{className:'wpb-rewrite-support'},'Changing gyms reviews the exact equipment for this workout only. Confirm starting weights again where the equipment changes.'));
                     })()),
                 h('h3',{className:'wpb-scheduled-setup-heading'},'Equipment and starting weights'),
+                equipment.bindings.some(b=>b.review.manualContext)&&h('div',{'data-unconfigured-gym-setup':true},
+                    h('p',null,'No gym setup needed. Enter the actual weight while training.'),
+                    h('label',null,'Weight unit',h(UiField,{as:'select',name:'unconfiguredLoadUnit',defaultValue:'lb',disabled:busy},
+                        h('option',{value:'lb'},'lb'),h('option',{value:'kg'},'kg')))),
                 equipment.bindings.some(b=>b.review.status==='gym_binding_deferred'&&b.review.binding.inventory.unit===null)&&
                     h('label',null,'Unit for unconfigured equipment',h(UiField,{as:'select',name:'manualStockUnit',disabled:busy,defaultValue:''},
                         h('option',{value:''},'Choose actual weight unit'),h('option',{value:'lb'},'lb'),h('option',{value:'kg'},'kg'))),
@@ -7766,6 +7779,15 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                     h('p',null,'Confirm your available weights. Previously logged weights are filled in when the same equipment and exercise slot match. Add lighter weights for warm-ups or additional weights for progression if available.'),
                 equipment.bindings.map(b=>{
                 const current=b.review.binding,exercise=v.nextSession.session.exercises.find(e=>e.slotId===b.slotId);
+                // A logical no-gym binding changes load entry, not plan replacement eligibility.
+                // Both binding types use the same read-only alternative review and consent path.
+                const alternativeOptions=gymId=>['hypertrophy_isolation','hypertrophy_compound'].includes(exercise?.prescription?.role)&&h('details',{className:'wpb-preparation-alternative-options'},
+                    h(UiSummary,{variant:'disclosure'},'Exercise alternatives'),
+                    h('p',{className:'wpb-rewrite-support'},'Review a saved-plan replacement for unissued weeks. Opening alternatives resets this workout setup; no workout starts and no plan changes without approval.'),
+                    action('Find alternatives',()=>loadAlternatives(v.nextSession.weekId,v.nextSession.session.dayId,b.slotId,gymId,true),busy,'text',{type:'button','data-preparation-alternative':b.slotId,'aria-label':'Find alternatives for '+planExerciseName(v.plan,b.exerciseId)}));
+                if(b.review.manualContext)return h('div',{key:b.slotId,className:'wpb-scheduled-setup-exercise','data-start-equipment-slot':b.slotId,'data-start-equipment-status':b.review.status},
+                    h('h3',null,planExerciseName(v.plan,b.exerciseId)),h('p',{className:'wpb-rewrite-support'},exercise?.prescription?.loadingMode==='bodyweight'?'Bodyweight only · no added weight':'Weight entered during workout'),
+                    alternativeOptions(null));
                 const gym=b.gyms.find(g=>g.id===(b.request.gymId??current?.gymId));
                 const variant=gym?.variants.find(v=>v.id===(b.request.equipmentInstanceId??current?.equipmentInstanceId));
                 const selectField=(title,value,choices,onChange)=>h('label',null,title,
@@ -7787,10 +7809,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                     className:'wpb-scheduled-setup-exercise','data-start-equipment-slot':b.slotId,'data-start-equipment-status':b.review.status,
                     'data-start-equipment-gym':current?.gymId,'data-start-equipment-instance':current?.equipmentInstanceId,'data-start-equipment-attachment':current?.attachmentId},
                     h('h3',null,planExerciseName(v.plan,b.exerciseId)),
-                    ['hypertrophy_isolation','hypertrophy_compound'].includes(exercise?.prescription?.role)&&h('details',{className:'wpb-preparation-alternative-options'},
-                        h(UiSummary,{variant:'disclosure'},'Exercise alternatives'),
-                        h('p',{className:'wpb-rewrite-support'},'Review a saved-plan replacement for unissued weeks. Opening alternatives resets this workout setup; no workout starts and no plan changes without approval.'),
-                        action('Find alternatives',()=>loadAlternatives(v.nextSession.weekId,v.nextSession.session.dayId,b.slotId,current?.gymId??null,true),busy,'text',{type:'button','data-preparation-alternative':b.slotId,'aria-label':'Find alternatives for '+planExerciseName(v.plan,b.exerciseId)})),
+                    alternativeOptions(current?.gymId??null),
                     v.nextSession?.session.exercises.find(e=>e.slotId===b.slotId)?.prescription?.legacyAdvancedProgression&&
                         h('p',{className:'wpb-rewrite-support'},'Saved advanced progression · enter a conservative starting load only if there is no comparable reviewed exposure.'),
                     v.nextSession?.session.exercises.find(e=>e.slotId===b.slotId)?.prescription?.legacyRepRangeException&&
@@ -7820,10 +7839,10 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                                         h('option',{value:''},'Use session unit'),h('option',{value:'lb'},'lb'),h('option',{value:'kg'},'kg'))),
                                     h('label',null,'Other available weights (comma separated)',h(UiField,{name:JSON.stringify(['manual-stock-loads',b.slotId]),disabled:busy,defaultValue:prior?.inventory.loads.join(', ')??'',placeholder:'Optional, include lighter warm-up loads'})))),
                             exercise?.prescription?.strengthScheme?h('div',{'data-initial-top-set-calibration':b.slotId},
-                                h('p',null,'For your first exposure on this exact equipment, enter a conservative top-set load. The engine checks the available back-off weights. If you have verified history, leave it blank to use that history.'),
+                                h('p',null,'Starting load is optional for eligible first strength exposures. Leave it blank to enter your actual top set during training, or enter a conservative starting load. Verified history is used when available. Other strength protocols may require a reviewed basis.'),
                                 h('input',{type:'hidden',name:JSON.stringify(['initial-top-set',b.slotId]),value:'yes'}),
-                                h('label',null,'Initial top-set load ('+(current.inventory.unit??'selected unit')+')',h(UiField,{key:JSON.stringify([current,'initial-top-set']),name:b.slotId,type:'number',min:.01,step:'0.01',disabled:busy,defaultValue:''}))):
-                                h('label',null,(b.review.status==='gym_binding_deferred'?'Actual available starting load':'Optional reviewed starting load')+' ('+(current.inventory.unit??'selected unit')+')',
+                                h('label',null,'Initial top-set load (optional) · '+(current.inventory.unit??'selected unit')+'',h(UiField,{key:JSON.stringify([current,'initial-top-set']),name:b.slotId,type:'number',min:.01,step:'0.01',disabled:busy,defaultValue:''}))):
+                                h('label',null,(b.review.status==='gym_binding_deferred'?'Actual available starting load':'Starting weight (optional)')+' ('+(current.inventory.unit??'selected unit')+')',
                                 h(UiField,{key:JSON.stringify([current,archivedLoads[b.slotId]?.fingerprint??null]),name:b.slotId,type:'number',
                                     min:0,step:'0.01',disabled:busy,defaultValue:archivedLoads[b.slotId]?.load??prior?.startingLoad??''})),
                             requiresManualPrescriptionReview(exercise?.prescription)&&h(ManualTargetFields,{key:JSON.stringify([b.slotId,current.inventory,exercise.prescription]),exercise,unit:current.inventory.unit??'selected unit',busy}),

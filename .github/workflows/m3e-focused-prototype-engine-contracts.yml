@@ -17,6 +17,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Compare all original production topology families and frequencies
+        run: node rewrite-engine/original-engine-topology-parity.mjs
+      - name: Check changed browser and engine module syntax
+        run: |
+          for module in browser-training-view browser-training-screen browser-training-controller browser-builder-choices browser-builder-draft automatic-topologies scheduled-workout session-runtime warmup-policy; do
+            node --check "rewrite-engine/$module.mjs"
+          done
       - name: Pairing, average drafts and reviewed tuning
         run: |
           set -o pipefail
@@ -48,3 +55,31 @@ jobs:
           grep -F '# M3E_PLANNED_PAIR_REMOVAL_RETENTION ' "$RUNNER_TEMP/prototype-plan.log"
           grep -F '# M3E_PLANNED_PAIR_REMOVAL_RENEWAL ' "$RUNNER_TEMP/prototype-plan.log"
           grep -F '# M3E_PLANNED_PAIR_RENEWAL_BACKUP ' "$RUNNER_TEMP/prototype-plan.log"
+      - name: Actual first-exposure issuance and original topology parity
+        run: |
+          set -o pipefail
+          node --test --test-name-pattern='first-exposure load unset|unconfigured default gym manual weight|unconfigured bodyweight ladder|session-only substitution audits|strict issuance requires exact next scheduled date|first strength discovery|fresh Freestyle unset weight|new physical machine and gym have unset|approved physical equipment switch before slot starts' rewrite-engine/scheduled-workout.test.mjs | tee "$RUNNER_TEMP/prototype-first-load.log"
+          grep -F '# M3E_FIRST_EXPOSURE_UNSET_LOAD ' "$RUNNER_TEMP/prototype-first-load.log"
+          grep -F '# M3E_DEFAULT_GYM_FIRST_EXPOSURE_SCREEN ' "$RUNNER_TEMP/prototype-first-load.log"
+          test "$(grep -Fc '# M3E_FIRST_EXPOSURE_PAIR ' "$RUNNER_TEMP/prototype-first-load.log")" = 2
+          test "$(grep -Fc '# M3E_FIRST_EXPOSURE_SHORT ' "$RUNNER_TEMP/prototype-first-load.log")" = 2
+          grep -F '# M3E_UNCONFIGURED_GYM_ACTUAL_LOGGING ' "$RUNNER_TEMP/prototype-first-load.log"
+          grep -F '# M3E_UNCONFIGURED_BODYWEIGHT_LADDER ' "$RUNNER_TEMP/prototype-first-load.log"
+          grep -F '# M3E_SESSION_ONLY_SUBSTITUTION ' "$RUNNER_TEMP/prototype-first-load.log"
+          test "$(grep -Fc '# M3E_FIRST_STRENGTH_DISCOVERY ' "$RUNNER_TEMP/prototype-first-load.log")" = 2
+          grep -F '# M3E_FREESTYLE_UNSET_LOAD ' "$RUNNER_TEMP/prototype-first-load.log"
+          node --test --test-name-pattern='restored original structural families|two-day Full Body retains original frequency|custom authored weekly topology|strict creation intent|PHUL gallery candidate|PHAT general builder|named 5/3/1 builder|named Texas method|named Beginner method|named tiered wave methods' rewrite-engine/browser-builder-draft.test.mjs | tee "$RUNNER_TEMP/prototype-original-topology.log"
+          grep -F '# M3E_ORIGINAL_STRUCTURAL_SPLIT_INTENT ' "$RUNNER_TEMP/prototype-original-topology.log"
+          grep -F '# M3E_TWO_DAY_FULL_BODY_CONSTRUCTION ' "$RUNNER_TEMP/prototype-original-topology.log"
+          grep -F '# PHUL_GENERAL_BUILDER_EXECUTION ' "$RUNNER_TEMP/prototype-original-topology.log"
+          grep -F '# PHAT_GENERAL_BUILDER_EXECUTION ' "$RUNNER_TEMP/prototype-original-topology.log"
+          grep -F '# M3E_NAMED_531_EXECUTION ' "$RUNNER_TEMP/prototype-original-topology.log"
+          grep -F '# M3E_NAMED_TEXAS_EXECUTION ' "$RUNNER_TEMP/prototype-original-topology.log"
+          grep -F '# M3E_NAMED_BEGINNER_EXECUTION ' "$RUNNER_TEMP/prototype-original-topology.log"
+          grep -F '# M3E_CUSTOM_AUTHORED_TOPOLOGY ' "$RUNNER_TEMP/prototype-original-topology.log"
+          test "$(grep -Fc '# M3E_NAMED_TIERED_WAVE_EXECUTION ' "$RUNNER_TEMP/prototype-original-topology.log")" = 2
+      - name: Actual primary and secondary wave renewal
+        run: |
+          set -o pipefail
+          node --test rewrite-engine/wave-renewal.test.mjs | tee "$RUNNER_TEMP/prototype-wave.log"
+          grep -F '# M3E_SECONDARY_WAVE_RENEWAL ' "$RUNNER_TEMP/prototype-wave.log"

@@ -1,4 +1,4 @@
-import {BUILDER_EQUIPMENT,BUILDER_MUSCLES,BUILDER_PHASES,BUILDER_SPLITS,validBuilderPercentage} from './browser-builder-choices.mjs';
+import {BUILDER_EQUIPMENT,BUILDER_MUSCLES,BUILDER_PHASES,BUILDER_SPLITS,validBuilderPercentage,validCustomDayIntents} from './browser-builder-choices.mjs';
 import {coachPhaseOptions} from './coach-phase.mjs';
 
 export const PLAN_BUILDER_DRAFT_KEY='wpb:rewrite-plan-builder:v1';
@@ -39,10 +39,13 @@ function copyChoices(choices){
     if(choices.scheduleMode!==undefined&&!['flexible','strict'].includes(choices.scheduleMode)||
         choices.scheduleAnchor!==undefined&&(typeof choices.scheduleAnchor!=='string'||choices.scheduleAnchor.length>10)||
         choices.scheduleOffsets!==undefined&&(!isRecord(choices.scheduleOffsets)||Object.entries(choices.scheduleOffsets).some(([k,n])=>!/^d[1-6]$/.test(k)||!Number.isInteger(n)||n<0||n>6)))return null;
+    if(choices.split==='custom'&&!validCustomDayIntents(choices.customDayIntents,choices.count)||
+        choices.customDayIntents!==undefined&&!validCustomDayIntents(choices.customDayIntents))return null;
     if(choices.personalExerciseIds!==undefined&&(!Array.isArray(choices.personalExerciseIds)||choices.personalExerciseIds.length>30||
         choices.personalExerciseIds.some(id=>!isId(id)||!id.startsWith('custom:'))||new Set(choices.personalExerciseIds).size!==choices.personalExerciseIds.length))return null;
     return {name:choices.name,count:choices.count,minutes:choices.minutes,barbellCap:choices.barbellCap,
         ...(choices.personalExerciseIds!==undefined?{personalExerciseIds:[...choices.personalExerciseIds]}:{}),
+        ...(choices.customDayIntents!==undefined?{customDayIntents:[...choices.customDayIntents]}:{}),
         ...(choices.scheduleMode!==undefined?{scheduleMode:choices.scheduleMode}:{}),
         ...(choices.scheduleAnchor!==undefined?{scheduleAnchor:choices.scheduleAnchor}:{}),
         ...(choices.scheduleOffsets!==undefined?{scheduleOffsets:{...choices.scheduleOffsets}}:{}),

@@ -1,6 +1,6 @@
 import {validPercentagePrescription} from './percentage-prescription.mjs';
 import {reviewPercentageLoading,estimateStrengthNumerator} from './strength-loading.mjs';
-import {loadHundredths,resolveLoadInventory} from './load-inventory.mjs';
+import {loadHundredths,resolveLoadInventory,nextLoadAbove} from './load-inventory.mjs';
 const int=(n,a,b)=>Number.isSafeInteger(n)&&n>=a&&n<=b;
 const fail=reason=>({status:'wave_renewal_unresolved',reason});
 // Compare each wave ordinal to its corresponding prior exposure rather
@@ -11,8 +11,8 @@ export function reviewWaveRenewal({exposures,nextProtocols,basis,inventory,incre
     if(!Array.isArray(exposures)||!Array.isArray(nextProtocols)||exposures.length!==nextProtocols.length||
         ![3,4].includes(exposures.length)||basis?.kind!=='training_max'||basis.approved!==true||
         stock.status!=='inventory_ready'||stock.unit!==basis.unit||!base)return fail('WAVE_COMPLETE_BLOCK_REQUIRED');
-    const first=exposures[0]?.protocol,scheme=first?.scheme;
-    if(!['rippler','jt'].includes(scheme)||first.tier!=='t1'||
+    const first=exposures[0]?.protocol,scheme=first?.scheme,tier=first?.tier;
+    if(!['rippler','jt'].includes(scheme)||!['t1','t2'].includes(tier)||
         (scheme==='rippler'&&exposures.length!==3))return fail('WAVE_PRIMARY_PROTOCOL_REQUIRED');
     const step=loadHundredths(increment);
     if(!step||step>(stock.unit==='lb'?1000:500)||step*1000>base*25)return fail('WAVE_BOUNDED_INCREMENT_REQUIRED');
@@ -21,7 +21,7 @@ export function reviewWaveRenewal({exposures,nextProtocols,basis,inventory,incre
     for(const [i,e] of exposures.entries()){
         const p=e.protocol,next=nextProtocols[i];
         if(!validPercentagePrescription(p)||!validPercentagePrescription(next)||
-            p.scheme!==scheme||next.scheme!==scheme||p.tier!=='t1'||next.tier!=='t1'||
+            p.scheme!==scheme||next.scheme!==scheme||p.tier!==tier||next.tier!==tier||
             p.phase!==first.phase||next.phase!==p.phase||p.week!==i+1||next.week!==i+1||
             p.weeks!==exposures.length||next.weeks!==exposures.length||
             p.blockId!==first.blockId||next.blockId!==nextProtocols[0].blockId||
@@ -44,16 +44,28 @@ export function reviewWaveRenewal({exposures,nextProtocols,basis,inventory,incre
             const c=candidate.targets[j],n=estimateStrengthNumerator(a);
             if(c.load>t.load){
                 increased=true;
-                if(n===null||loadHundredths(c.load)*(30+c.reps+c.rir)>n)supported=false;
+                if(n===null&&tier==='t2'){
+                    // High-rep secondary work deliberately sits outside the
+                    // reliable e1RM range. Use direct completed volume evidence
+                    // instead: at least two spare repetitions at the required
+                    // effort, at most one physical stock step and <=5% change.
+                    // No fabricated estimate or extrapolated strength maximum.
+                    const oldLoad=loadHundredths(t.load),newLoad=loadHundredths(c.load);
+                    if(!(a.reps>=t.reps+2&&a.reps<=20&&a.rir>=t.rir&&a.rir<=4&&
+                        (a.reps>10||a.reps+a.rir>12)&&newLoad===nextLoadAbove(stock.loads,oldLoad)&&
+                        newLoad*100<=oldLoad*105))supported=false;
+                }else if(n===null||loadHundredths(c.load)*(30+c.reps+c.rir)>n)supported=false;
             }
         }
-        const primary=scheme==='rippler'?work[2]:work[3],n=estimateStrengthNumerator(primary.actual);
+        // Secondary waves have three sets; use the final comparable secondary set.
+        // The original T1 evidence ordinal remains byte-for-byte unchanged.
+        const primary=tier==='t2'?work.at(-1):scheme==='rippler'?work[2]:work[3],n=estimateStrengthNumerator(primary.actual);
         evidence.push({week:i+1,position:primary.position,actualLoad:primary.actual.load,
             actualReps:primary.actual.reps,actualRir:primary.actual.rir,estimated1RM:n===null?null:n/3000});
     }
     const next=adequate&&supported&&increased?proposed:base;
-    return {status:'wave_renewal_review',policyVersion:'wave-renewal-v1',scheme,
+    return {status:'wave_renewal_review',policyVersion:tier==='t2'?'secondary-wave-renewal-v1':'wave-renewal-v1',scheme,
         reason:next>base?'WAVE_EARNED_INCREMENT':!adequate?'WAVE_HOLD_EFFORT_SHORTFALL':'WAVE_HOLD_CAPACITY_OR_STOCK',
         previousLoad:base/100,nextLoad:next/100,completedExposures:exposures.length,
-        primaryEvidence:evidence,mayAutoApply:false};
+        ...(tier==='t2'?{tier:'t2',secondaryEvidence:evidence}:{primaryEvidence:evidence}),mayAutoApply:false};
 }

@@ -1,3 +1,5 @@
+import {AUTOMATIC_SPLIT_FREQUENCIES,automaticSplitIntents,CUSTOM_DAY_INTENTS,CUSTOM_SPLIT_FREQUENCIES,validCustomDayIntents,validPhulBlock,validPhatBlock,validMainLiftWaveBlock,MAIN_LIFT_WAVE_DEFAULTS,validTexasBlock,TEXAS_DAY_TYPES,TEXAS_LIFTS,validBeginnerWaveBlock,BEGINNER_MAIN_LIFTS,TIERED_WAVE_SCHEMES,TIERED_WAVE_PRIMARY,TIERED_WAVE_SECONDARY,validTieredWaveBlock} from './automatic-topologies.mjs';
+export {CUSTOM_DAY_INTENTS,validCustomDayIntents};
 import {compilePercentagePrescription} from './percentage-prescription.mjs';
 import {continuousPreset} from './continuous-policy.mjs';
 import {reviewCoachPhaseStrategy} from './coach-phase.mjs';
@@ -6,9 +8,7 @@ import {dayNumber} from './training-calendar.mjs';
 // Normalize athlete-owned choices, never choose exercises or dose here.
 // Stable day identities and explicit anchors enter the same automatic
 // constructor used by comparison benchmarks, Optimize and Restart.
-export const BUILDER_SPLITS=Object.freeze({
-    full_body:[3,4,5,6],upper_lower:[2,3,4,5,6],ppl:[3,4,5,6],ulppl:[5],pplul:[5],arnold:[6]
-});
+export const BUILDER_SPLITS=Object.freeze({...AUTOMATIC_SPLIT_FREQUENCIES,custom:CUSTOM_SPLIT_FREQUENCIES});
 export const DEFAULT_BUILDER_EQUIPMENT=Object.freeze(['barbell','bench','rack','dumbbell','machine','cable','smith','inclinebench','leg_press','bands']);
 // Explicit opt-in only. Old default plans, drafts and recipes retain the prior list.
 export const BUILDER_EQUIPMENT=Object.freeze([...DEFAULT_BUILDER_EQUIPMENT,'pullup_bar']);
@@ -21,7 +21,9 @@ export const BUILDER_PERCENTAGE_OPTIONS=Object.freeze([
     {scheme:'madcow',label:'Madcow ramp',sets:5,weeks:[1]},
     {scheme:'gvt',label:'German Volume Training',sets:10,weeks:[1]},
     {scheme:'rippler',label:'Rippler wave',sets:5,weeks:[3]},
+    {scheme:'rippler',key:'rippler-t2',label:'Rippler · secondary wave',sets:3,weeks:[3],tier:'t2'},
     {scheme:'jt',label:'J&T wave',sets:6,weeks:[3,4]},
+    {scheme:'jt',key:'jt-t2',label:'J&T · secondary wave',sets:3,weeks:[3,4],tier:'t2'},
     {scheme:'gzclp',label:'GZCLP stage 1',sets:5,weeks:[1],stage:1},
     {scheme:'531beg',key:'531beg-main',label:'5/3/1 Beginner · main lift',sets:3,weeks:[4],group:'531beg-fsl-v1'},
     {scheme:'531beg',key:'531beg-fsl',label:'5/3/1 Beginner · FSL',sets:5,weeks:[4],tier:'t2',group:'531beg-fsl-v1'},
@@ -57,18 +59,59 @@ export function validBuilderStageSequence(stages){
 }
 const fail=reason=>({status:'builder_unresolved',reason});
 const integer=(v,min,max)=>Number.isSafeInteger(v)&&v>=min&&v<=max;
-export function builderDays(split,count){
-    if(!BUILDER_SPLITS[split]?.includes(count))return [];
-    const sequence={full_body:['full'],upper_lower:['upper','lower'],ppl:['push','pull','legs'],
-        ulppl:['upper','lower','push','pull','legs'],pplul:['push','pull','legs','upper','lower'],arnold:['chest_back','shoulders_arms','legs']}[split];
-    return Array.from({length:count},(_,i)=>({id:'d'+(i+1),intent:sequence[i%sequence.length]}));
+export function builderDays(split,count,customDayIntents){
+    const sequence=automaticSplitIntents(split,count,customDayIntents);
+    return sequence?sequence.map((intent,i)=>({id:'d'+(i+1),intent})):[];
 }
 // Schedule edits retain every authored exposure. A removed day remains an
 // unresolved assignment until the athlete moves or removes it explicitly.
 // The builder draft accepts d1–d6 even if the selected split has fewer days.
 export function editBuilderTopology(q,split,count){
     if(!BUILDER_SPLITS[split]?.includes(count))return q;
-    return {...q,split,count,anchors:q.anchors.map(a=>({...a}))};
+    const next={...q,split,count,anchors:q.anchors.map(a=>({...a}))};
+    if(['phul','phat'].includes(split)&&q.split!==split){
+        if(!next.anchors.length)next.anchors=[
+            {dayId:'d1',exerciseId:'barbell_bench',sets:3,role:'primary_strength'},
+            {dayId:'d1',exerciseId:'barbell_row',sets:3,role:'secondary_strength'},
+            {dayId:'d2',exerciseId:'back_squat',sets:3,role:'primary_strength'},
+            {dayId:'d2',exerciseId:'rdl',sets:3,role:'secondary_strength'}];
+        if(q.phases.length===1&&q.phases[0].phase==='hypertrophy_accumulation')
+            next.phases=[{...q.phases[0],phase:'mixed_accumulation'}];
+    }
+    if(split==='five_three_one'&&q.split!==split){
+        // Do not erase authored lifts or change explicitly authored block lengths.
+        if(!next.anchors.length)next.anchors=MAIN_LIFT_WAVE_DEFAULTS.map((exerciseId,i)=>({dayId:'d'+(i+1),exerciseId,sets:3,role:'primary_strength',percentage:{scheme:'531',tier:'t1'}}));
+        if(q.phases.length===1&&q.phases[0].phase==='hypertrophy_accumulation')
+            next.phases=[{...q.phases[0],phase:'strength_accumulation'}];
+    }
+    if(split==='texas'&&q.split!==split){
+        if(!next.anchors.length){
+            next.anchors=TEXAS_DAY_TYPES.flatMap((dayType,i)=>TEXAS_LIFTS.map(exerciseId=>({dayId:'d'+(i+1),exerciseId,sets:[5,2,1][i],role:'primary_strength',percentage:{scheme:'texas',tier:'t1',dayType}})));
+            // A fresh default hypertrophy block is not an authored Texas prescription.
+            if(q.phases.length===1&&q.phases[0].phase==='hypertrophy_accumulation')next.phases=[{phase:'strength_accumulation',weeks:1}];
+        }
+    }
+    if(split==='five31_beginner'&&q.split!==split){
+        if(!next.anchors.length){
+            next.anchors=BEGINNER_MAIN_LIFTS.flatMap((_,i)=>['t1','t2'].map((tier,j)=>({dayId:'d'+(i+1),exerciseId:BEGINNER_MAIN_LIFTS[(i+j)%3],sets:[3,5][j],role:['primary_strength','secondary_strength'][j],percentage:{scheme:'531beg',tier}})));
+            if(q.phases.length===1&&q.phases[0].phase==='hypertrophy_accumulation')next.phases=[{...q.phases[0],phase:'strength_accumulation'}];
+        }
+    }
+    if(TIERED_WAVE_SCHEMES.includes(split)&&q.split!==split&&!next.anchors.length){
+        next.anchors=TIERED_WAVE_PRIMARY.flatMap((exerciseId,i)=>[
+            {dayId:'d'+(i+1),exerciseId,sets:split==='rippler'?5:6,role:'primary_strength',percentage:{scheme:split,tier:'t1'}},
+            {dayId:'d'+(i+1),exerciseId:TIERED_WAVE_SECONDARY[i],sets:3,role:'secondary_strength',percentage:{scheme:split,tier:'t2'}}]);
+        if(q.phases.length===1&&q.phases[0].phase==='hypertrophy_accumulation')
+            next.phases=[{...q.phases[0],phase:'strength_accumulation',weeks:split==='rippler'?3:q.phases[0].weeks}];
+    }
+    if(split==='custom'){
+        const defaults={3:['upper','lower','full'],4:['upper','lower','push','pull'],
+            5:['upper','lower','pull','push','legs'],6:['upper','lower','push','pull','legs','full']};
+        const previous=q.customDayIntents??[];
+        next.customDayIntents=Array.from({length:count},(_,i)=>
+            CUSTOM_DAY_INTENTS.includes(previous[i])?previous[i]:defaults[count][i]);
+    }
+    return next;
 }
 // Removing a block explicitly removes only its corresponding authored stage.
 // Appending an unreviewed block leaves a missing trailing stage. Removing an
@@ -80,7 +123,7 @@ export function removeBuilderBlock(q,index){
         Array.isArray(a.percentageStages)&&index<a.percentageStages.length?{...a,percentageStages:a.percentageStages.filter((_,i)=>i!==index)}:a)};
 }
 export function unresolvedBuilderAnchors(q){
-    const days=builderDays(q.split,q.count);
+    const days=builderDays(q.split,q.count,q.customDayIntents);
     return q.anchors.filter(a=>!days.some(d=>d.id===a.dayId));
 }
 export function normalizeBuilderChoices(q){
@@ -101,7 +144,7 @@ export function normalizeBuilderChoices(q){
         q.phases.some(p=>!BUILDER_PHASES.includes(p.phase)||!integer(p.weeks,1,104))||
         q.phases.reduce((n,p)=>n+p.weeks,0)>104||
         q.operation==='create_program'&&q.phases.length!==1)return fail('INVALID_BUILDER_CHOICES');
-    const days=builderDays(q.split,q.count).map(d=>({...d,maximumSeconds:q.minutes*60,
+    const days=builderDays(q.split,q.count,q.customDayIntents).map(d=>({...d,maximumSeconds:q.minutes*60,
         overheadSeconds:420,maxVisits:12,maxBarbellVisits:q.barbellCap}));
     if(!days.length)return fail('INVALID_SPLIT_FREQUENCY');
     const scheduleMode=q.scheduleMode??'flexible';
@@ -122,6 +165,18 @@ export function normalizeBuilderChoices(q){
         return fail('INVALID_LIFT_SELECTION');
     if(q.anchors.some(a=>a.percentageStages!==undefined&&(a.percentage?.scheme!=='gzclp'||q.operation!=='create_cycle'||
         !validBuilderStageSequence(a.percentageStages)||a.percentageStages.length!==q.phases.length)))return fail('BUILDER_GZCLP_STAGE_SEQUENCE_REQUIRED');
+    if(q.split==='phul'&&q.phases.some(p=>!validPhulBlock(days,p.phase,q.anchors)))
+        return fail('PHUL_POWER_DAYS_REQUIRED');
+    if(q.split==='phat'&&q.phases.some(p=>!validPhatBlock(days,p.phase,q.anchors)))
+        return fail('PHAT_POWER_DAYS_REQUIRED');
+    if(q.split==='five_three_one'&&q.phases.some(p=>!validMainLiftWaveBlock(days,p.phase,p.weeks,q.anchors)))
+        return fail('MAIN_LIFT_WAVE_REQUIRED');
+    if(q.split==='texas'&&q.phases.some(p=>!validTexasBlock(days,p.phase,p.weeks,q.anchors)))
+        return fail('TEXAS_LINKED_DAYS_REQUIRED');
+    if(q.split==='five31_beginner'&&q.phases.some(p=>!validBeginnerWaveBlock(days,p.phase,p.weeks,q.anchors)))
+        return fail('BEGINNER_LINKED_WAVE_REQUIRED');
+    if(TIERED_WAVE_SCHEMES.includes(q.split)&&q.phases.some(p=>!validTieredWaveBlock(q.split,days,p.phase,p.weeks,q.anchors)))
+        return fail('TIERED_WAVE_COMPLETE_ANCHORS_REQUIRED');
     const authoredPercentage=q.anchors.filter(a=>a.percentage!==undefined);
     if(authoredPercentage.length){
         if(q.operation==='create_continuous')return fail('BUILDER_PERCENTAGE_FINITE_PLAN_REQUIRED');
@@ -145,6 +200,7 @@ export function normalizeBuilderChoices(q){
             !q.phases.some(p=>['foundation','hypertrophy_accumulation','mixed_accumulation'].includes(p.phase))))
         return fail('PERSONAL_EXERCISE_BUILDER_SCOPE_REQUIRED');
     const preferences={name:q.name.trim(),split:q.split,days:q.count,minutes:q.minutes,experience:q.experience,
+        ...(q.split==='custom'?{customDayIntents:[...q.customDayIntents]}:{}),
         ...(personalExerciseIds.length?{personalExerciseIds:[...personalExerciseIds]}:{}),
         volumeApproach:q.volumeApproach,musclePriorities:structuredClone(q.musclePriorities),
         focus:Object.keys(q.musclePriorities).filter(m=>['high','specialization','primary'].includes(q.musclePriorities[m])),

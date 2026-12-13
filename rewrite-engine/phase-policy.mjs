@@ -77,14 +77,20 @@ export function compileCyclePolicy(input){
         if(phase.weeks===1&&[phase.doseCurve,...Object.values(overrides),...Object.values(minimumCurves)]
             .some(c=>c.entryPermille!==c.exitPermille))
             return invalid('AMBIGUOUS_SINGLE_WEEK_CURVE',phase.id);
+        const beginner=phase.terminalMainLiftDeload==='named-531beg-deload-v1';
+        if(phase.terminalMainLiftDeload!==undefined&&(!['named-531-deload-v1','named-531beg-deload-v1'].includes(phase.terminalMainLiftDeload)||
+            phase.phase!=='strength_accumulation'||phase.weeks!==4||phase.visits.filter(v=>v.requiredSets>0).length!==(beginner?6:4)||
+            phase.visits.filter(v=>v.requiredSets>0).some(v=>beginner?(v.percentage?.scheme!=='531beg'||!['t1','t2'].includes(v.percentage?.tier)||v.requiredSets!==(v.percentage.tier==='t1'?3:5)):(v.percentage?.scheme!=='531'||v.percentage?.tier!=='t1'||v.requiredSets!==3))))
+            return invalid('INVALID_NAMED_531_DELOAD',phase.id);
         const weeks=[];
         for(let index=0;index<phase.weeks;index++){
+            const deload=phase.terminalMainLiftDeload!==undefined&&index===3;
             const targets=[];
             for(const t of bounds){
                 const c=Object.hasOwn(overrides,t.id)?overrides[t.id]:phase.doseCurve;
-                const scale=lerp(c.entryPermille,c.exitPermille,index,phase.weeks);
+                const scale=deload?Math.round(lerp(c.entryPermille,c.exitPermille,index,phase.weeks)*.55):lerp(c.entryPermille,c.exitPermille,index,phase.weeks);
                 const minimum=minimumCurves[t.id]??c;
-                const rawMin=Math.ceil(t.min*lerp(minimum.entryPermille,minimum.exitPermille,index,phase.weeks)/1000);
+                const rawMin=Math.ceil(t.min*lerp(minimum.entryPermille,minimum.exitPermille,index,phase.weeks)*(deload?.5:1)/1000);
                 // A provisional 6.054-set floor is six executable sets,
                 // not seven. Leave explicit target curves, positive floor
                 // identity, preferred dose, fractional ledgers and ceilings
@@ -104,21 +110,23 @@ export function compileCyclePolicy(input){
                 targets.push({...t,min,preferred});
             }
             weeks.push({days:structuredClone(phase.days),visits:structuredClone(phase.visits),
+                ...(deload?{terminalMainLiftDeload:phase.terminalMainLiftDeload,allocationPolicy:'capacity_balanced_v1'}:{}),
+                ...(phase.texasRecoveryDay?{texasRecoveryDay:phase.texasRecoveryDay}:{}),
                 ...(input.preserveRetainedFractionalDose===true?{preserveRetainedFractionalDose:true}:{}),
                 ...(input.preserveAboveReferenceDose===true?{preserveAboveReferenceDose:true}:{}),
                 ...(input.seedRetainedRoster===true?{seedRetainedRoster:true,seedAccessoryCap:input.seedAccessoryCap}:{}),
                 targets,recoveryBudgets:structuredClone(phase.recoveryBudgets),
                 muscleWindowBudgets:structuredClone(phase.muscleWindowBudgets),
                 pairs:structuredClone(phase.pairs),allowSupersets:input.allowSupersets===true,
-                automaticTechniques:structuredClone(phase.automaticTechniques),
+                automaticTechniques:deload||phase.texasRecoveryDay?false:structuredClone(phase.automaticTechniques),
                 retainPreviousVisits:phase.retainPreviousVisits===true,
                 preferRosterContinuity:phase.preferRosterContinuity===true,
                 ...(phase.doseMatchedPeakRetry===true?{doseMatchedPeakRetry:true}:{}),
                 minimumWorkingSets:phase.minimumWorkingSets,
                 maximumWorkingSets:phase.maximumWorkingSets,
-                minimumPreviousSetRatioPermille:phase.minimumPreviousSetRatioPermille,
-                maximumPreviousSetRatioPermille:phase.maximumPreviousSetRatioPermille,
-                minimumPreviousDoseRatios:structuredClone(phase.minimumPreviousDoseRatios??[])});
+                minimumPreviousSetRatioPermille:deload?450:phase.minimumPreviousSetRatioPermille,
+                maximumPreviousSetRatioPermille:deload?750:phase.maximumPreviousSetRatioPermille,
+                minimumPreviousDoseRatios:deload?[]:structuredClone(phase.minimumPreviousDoseRatios??[])});
         }
         blocks.push({id:phase.id,phase:phase.phase,weeks,
             allowSplitChangeFromPrevious:phase.allowSplitChangeFromPrevious===true});

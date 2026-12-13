@@ -1,3 +1,4 @@
+import {unconfiguredWorkoutBinding,validUnconfiguredWorkoutBinding,isUnconfiguredWorkoutIdentity} from './manual-workout-context.mjs';
 import {resolveLoadInventory,legacyStockCompatible,validDeferredInventory,confirmDeferredInventory} from './load-inventory.mjs';
 import {fingerprint} from './plan-operations.mjs';
 import {restoreWorkout,workoutReceipts} from './session-runtime.mjs';
@@ -145,6 +146,7 @@ export function readGymRegistry(workspace){
  // Never use current defaults or other physical scopes for a historical row.
  // Retired identities are still valid references, not executable bindings.
 export function historyEquipmentLabels(registry,identity){
+    if(isUnconfiguredWorkoutIdentity(identity))return {gymLabel:'Unconfigured gym',equipmentLabel:'Equipment not recorded',attachmentLabel:'Not recorded'};
     if(!identity||!Array.isArray(registry?.gyms))return null;
     const gym=registry.gyms.find(g=>g.id===identity.gymId);
     const movement=gym?.movements.find(m=>m.exerciseId===identity.exerciseId);
@@ -207,6 +209,19 @@ export async function commitGymRegistryUpdate(store,args){
 // New workout binding: the exact logical movement, gym, physical
 // instance and attachment define comparable load history. No inferred
 // machine equivalence, no hidden stock defaults, no relabeling units.
+// Only the training adapter may offer an unconfigured logical scope.
+// Never downgrade an existing active gym or explicit machine selection.
+export function reviewUnconfiguredWorkoutBinding(workspace,request){
+    const saved=readGymRegistry(workspace);
+    if(saved.status!=='gym_registry_ready')return saved;
+    if(saved.registry.gyms.some(g=>g.active)||request?.gymId!==undefined||
+        request?.equipmentInstanceId!==undefined||request?.attachmentId!==undefined||request?.manualInventory!==undefined)
+        return fail('UNCONFIGURED_CONTEXT_NOT_AVAILABLE');
+    const binding=unconfiguredWorkoutBinding(request);
+    if(!binding)return fail('INVALID_UNCONFIGURED_WORKOUT_CONTEXT');
+    return {status:'gym_binding_ready',registryRevision:saved.registry.revision,exerciseId:request.exerciseId,
+        gymLabel:'Unconfigured gym',equipmentLabel:'Equipment not recorded',binding,manualContext:true,mayAutoApply:false};
+}
 export function reviewGymBinding(workspace,request){
     const saved=readGymRegistry(workspace);
     if(saved.status!=='gym_registry_ready')return saved;
@@ -277,6 +292,15 @@ function resolveBinding(registry,request){
 }
 export function validateGymBindings(workspace,session,bindings){
     if(!validGymWorkspace(workspace))return fail('INVALID_SAVED_GYM_REGISTRY');
+    const manual=bindings.filter(b=>b.inventory?.kind==='manual_actual');
+    if(manual.length){
+        if(workspace.gymRegistry?.gyms.some(g=>g.active)||
+            manual.some(b=>!validUnconfiguredWorkoutBinding(session.exercises.find(e=>e.slotId===b.slotId)?.exerciseId,b)))
+            return fail('INVALID_UNCONFIGURED_WORKOUT_CONTEXT');
+        if(workspace.gymRegistry!==undefined&&manual.length!==bindings.length)
+            return fail('EXACT_GYM_BINDING_REQUIRED');
+        return {status:'gym_bindings_unconfigured'};
+    }
     if(workspace.gymRegistry===undefined)return {status:'gym_bindings_unconfigured'};
     for(const ex of session.exercises){
         const b=bindings.find(x=>x.slotId===ex.slotId);

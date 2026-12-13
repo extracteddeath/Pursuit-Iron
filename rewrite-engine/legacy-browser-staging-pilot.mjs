@@ -257,7 +257,20 @@ let browser;
 try{
     browser=await puppeteer.launch({executablePath:process.env.CHROME_BIN||'/usr/bin/google-chrome',
         headless:true,protocolTimeout:process.env.PURSUIT_FREESTYLE_ONLY==='1'?2400000:uiBatchOnly||process.env.PURSUIT_SPECIALIZED_RECOVERY==='1'?1080000:600000,args:['--no-sandbox','--disable-dev-shm-usage']});
-    if(process.env.PURSUIT_DEFINITIVE_COMPACT_ONLY==='1'){
+    if(process.env.PURSUIT_GENERAL_PHUL_ONLY==='1'||process.env.PURSUIT_GENERAL_PHAT_ONLY==='1'||process.env.PURSUIT_GENERAL_531_ONLY==='1'||process.env.PURSUIT_GENERAL_TEXAS_ONLY==='1'){
+        const split=process.env.PURSUIT_GENERAL_TEXAS_ONLY==='1'?'texas':process.env.PURSUIT_GENERAL_531_ONLY==='1'?'five_three_one':process.env.PURSUIT_GENERAL_PHAT_ONLY==='1'?'phat':'phul';
+        const context=await browser.createBrowserContext(),page=await context.newPage();
+        try{
+            await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+            await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
+            for(const url of ['/app.css','/modules/rewrite-training.css'])await page.addStyleTag({url});
+            const report=await page.evaluate(async split=>{
+                const {runMountedPhulBuilder}=await import('/rewrite-engine/mounted-phul-builder.mjs');
+                return runMountedPhulBuilder({split});
+            },split);
+            console.log('M3E_MOUNTED_GENERAL_'+split.toUpperCase(),JSON.stringify(report));
+        }finally{await context.close();}
+    }else if(process.env.PURSUIT_DEFINITIVE_COMPACT_ONLY==='1'){
         const context=await browser.createBrowserContext(),page=await context.newPage();
         try{
             await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
@@ -3990,7 +4003,7 @@ try{
             await builderStep(0);
             await page.click('[data-builder-mode-choice="create_cycle"]');
             await builderStep(5);
-            const blockOrder=()=>page.$eval('[data-builder-cycle-block]',els=>els.map(e=>({phase:e.querySelector('select')?.value,weeks:e.querySelector('input[type=number]')?.value})));
+            const blockOrder=()=>page.$$eval('[data-builder-cycle-block]',els=>els.map(e=>({phase:e.querySelector('select')?.value,weeks:e.querySelector('input[type=number]')?.value})));
             const originalBlocks=await blockOrder();
             assert.equal(originalBlocks.length,1);
             await clickText('Add block');
@@ -3999,11 +4012,11 @@ try{
             await page.click('[data-builder-cycle-block="1"] [data-builder-block-move="earlier"]');
             await page.waitForFunction(phase=>document.querySelector('[data-builder-cycle-block="0"] select')?.value===phase,{},addedBlocks[1].phase);
             assert.deepEqual(await blockOrder(),[addedBlocks[1],addedBlocks[0]]);
-            const blockTargets=await page.$eval('[data-builder-block-move]',els=>els.every(e=>{const r=e.getBoundingClientRect();return r.height>=47.9&&r.width>=47.9&&r.left>=0&&r.right<=innerWidth+1;}));
+            const blockTargets=await page.$$eval('[data-builder-block-move]',els=>els.every(e=>{const r=e.getBoundingClientRect();return r.height>=47.9&&r.width>=47.9&&r.left>=0&&r.right<=innerWidth+1;}));
             assert.equal(blockTargets,true);
             await capture(page,'definitive-builder-cycle-reordered-393');
             await builderStep(6);
-            assert.equal(await page.$eval('.wpb-builder-review-blocks>li',els=>els.length),2);
+            assert.equal(await page.$$eval('.wpb-builder-review-blocks>li',els=>els.length),2);
             await builderStep(5);
             assert.deepEqual(await blockOrder(),[addedBlocks[1],addedBlocks[0]]);
             await page.click('[data-builder-cycle-block="0"] [data-builder-block-move="later"]');

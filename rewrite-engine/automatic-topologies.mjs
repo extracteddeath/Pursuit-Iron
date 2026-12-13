@@ -93,3 +93,20 @@ export function validBeginnerWaveBlock(days,phase,weeks,anchors){
             a.sets===[3,5][j]&&a.role===['primary_strength','secondary_strength'][j]&&a.percentage?.scheme==='531beg'&&a.percentage?.tier===tier&&
             Object.keys(a.percentage).length===2&&a.exposure===undefined&&a.percentageStages===undefined)));
 }
+
+/** Fixed original four-day tiered wave variant. Secondary exposures use
+ * separate exact slot bases, not the primary slot's unreviewed estimate.
+ * A future reviewed editable variant can extend this contract explicitly. */
+export const TIERED_WAVE_SCHEMES=Object.freeze(['rippler','jt']);
+export const TIERED_WAVE_PRIMARY=Object.freeze(['back_squat','barbell_bench','conventional_deadlift','barbell_ohp']);
+export const TIERED_WAVE_SECONDARY=Object.freeze(['rdl','barbell_ohp','back_squat','barbell_bench']);
+export function validTieredWaveBlock(split,days,phase,weeks,anchors){
+    return TIERED_WAVE_SCHEMES.includes(split)&&
+        phase==='strength_accumulation'&&(split==='rippler'?weeks===3:[3,4].includes(weeks))&&
+        days.length===4&&Array.isArray(anchors)&&anchors.length===8&&
+        days.every((d,i)=>['t1','t2'].every((tier,j)=>anchors.some(a=>a?.dayId===d.id&&
+            a.exerciseId===(j?TIERED_WAVE_SECONDARY:TIERED_WAVE_PRIMARY)[i]&&
+            a.sets===(j?3:split==='rippler'?5:6)&&a.role===(j?'secondary_strength':'primary_strength')&&
+            a.percentage?.scheme===split&&a.percentage?.tier===tier&&Object.keys(a.percentage).length===2&&
+            a.exposure===undefined&&a.percentageStages===undefined)));
+}

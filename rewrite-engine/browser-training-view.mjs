@@ -192,11 +192,19 @@ const physicalTarget=(exerciseId,t)=>{
 // recomputation or a substitute for the controller's approval fingerprint.
 function ProgramChangeComparison({before,after,description}){
     return h('div',{className:'wpb-program-change-comparison','data-program-change-comparison':true,role:'group','aria-label':description},
+        h('h4',{className:'wpb-program-change-metric','data-program-change-metric':true},description),
         h('div',{className:'wpb-program-change-before'},h('span',{className:'wpb-program-change-label'},'Before'),
             h('strong',{'data-program-change-before':true},before)),
         h('span',{className:'wpb-program-change-arrow','aria-hidden':true},'→'),
         h('div',{className:'wpb-program-change-after'},h('span',{className:'wpb-program-change-label'},'After'),
             h('strong',{'data-program-change-after':true},after)));
+}
+function ProgramOrderComparison({before,after,names,afterLabel='After:'}){
+    return h('div',{className:'wpb-program-order-comparison','data-program-order-comparison':true,role:'group','aria-label':'Exercise order'},
+        ...[['Before:',before,'before'],[afterLabel,after,'after']].map(([title,ids,kind])=>
+            h('div',{key:kind,className:'wpb-program-order-'+kind},
+                h('h4',null,title),
+                h('ol',{'data-program-order-list':kind},ids.map(id=>h('li',{key:id,'data-program-order-review-slot':id},names.get(id)??label(id)))))));
 }
 const section=(title,children,sectionKey,scope='program')=>h(UiCard,{as:'section',className:'wpb-rewrite-card',
     ...(typeof sectionKey==='string'?{['data-'+scope+'-section']:sectionKey,tabIndex:-1,'aria-label':title}:{})},
@@ -7317,17 +7325,14 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 h('p',null,'Only exercise order changes. All working sets, prescriptions and audited duration stay unchanged.'),
                 visibleSettings.proposal.diff.map(d=>{const names=new Map(visibleSettings.proposal.plan.weeks.find(w=>w.id===d.weekId).sessions.find(s=>s.dayId===d.dayId).exercises.map(e=>[e.slotId,planExerciseName(visibleSettings.proposal.plan,e.exerciseId)]));
                     return h('div',{key:d.weekId},h('p',null,'Week '+d.week+' · '+d.previousSets+' working sets'),
-                        h('div',{className:'wpb-program-order-comparison'},h('p',null,'Before: '+d.beforeOrder.map(id=>names.get(id)).join(' → ')),
-                            h('p',null,'After: '+d.afterOrder.map(id=>names.get(id)).join(' → '))));})):
+                        h(ProgramOrderComparison,{before:d.beforeOrder,after:d.afterOrder,names}));})):
             visibleSettings.proposal.operation==='edit_exercise_pair'?h('div',{'data-pair-edit-review':true},
                 h('p',null,'No working sets or exercise prescriptions changed.'),
                 visibleSettings.proposal.diff.map(d=>{
                     const plan=visibleSettings.proposal.plan,session=plan.weeks.find(w=>w.id===d.weekId)?.sessions.find(s=>s.dayId===d.dayId);
                     const names=new Map((session?.exercises??[]).map(e=>[e.slotId,planExerciseName(plan,e.exerciseId)]));
-                    const orderNames=ids=>ids.map(id=>names.get(id)??label(id)).join(' → ');
                     return h('div',{key:d.weekId},h('p',null,'Week '+d.week+' · '+label(d.from)+' → '+label(d.to)+' · '+d.previousSets+' sets · '+Math.round(d.beforeSeconds/60)+' → '+Math.round(d.afterSeconds/60)+' min'),
-                        h('div',{className:'wpb-program-order-comparison'},h('p',null,'Before: '+orderNames(d.beforeOrder)),
-                            h('p',null,'Reviewed order: '+orderNames(d.afterOrder))));
+                        h(ProgramOrderComparison,{before:d.beforeOrder,after:d.afterOrder,names,afterLabel:'Reviewed order:'}));
                 }),
                 !visibleSettings.proposal.transition.recipeUpdated&&h('p',null,'Rebuilding your plan later may require another review. This change will not overwrite your original plan.')):
             visibleSettings.proposal.operation==='configure_phase_strategy'?h('div',{'data-phase-strategy-review':true},

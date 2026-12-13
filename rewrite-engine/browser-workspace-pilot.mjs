@@ -8366,7 +8366,7 @@ export async function runBrowserAutoCoachPilot(){
         if(typeof window.setDefinitiveCompactViewport==='function'){
             const input8=structuredClone(shortInput),phase8=input8.phases[0];
             phase8.id='compact-eight';phase8.weeks=1;
-            phase8.visits=phase8.visits.slice(0,1).map(v=>({...v,requiredSets:8,minimumVisitSets:8,maximumSets:8}));
+            phase8.visits=phase8.visits.slice(0,1).map(v=>({...v,id:'upper:compact-eight-curl',requiredSets:8,minimumVisitSets:8,maximumSets:8}));
             phase8.minimumWorkingSets=phase8.maximumWorkingSets=8;
             input8.athleteDoseBounds=input8.athleteDoseBounds.slice(0,1).map(v=>({...v,min:8000,preferred:8000,max:8000}));
             const before=await store.read(),made=await controller.reviewPlan({operation:'create_program',expectedWorkspaceRevision:before.revision,
@@ -8377,18 +8377,22 @@ export async function runBrowserAutoCoachPilot(){
             const date='2027-04-06',wall=Date.parse(date+'T15:00Z');
             let sample={timebaseId:'compact-eight-clock',wallMs:wall,elapsedMs:0};
             const ui=createTrainingScreenSession(controller,{today:()=>date,clock:()=>sample,newId:()=> 'compact-eight-ui-'+(++ids)});
-            await ui.select('browser-compact-eight');
+            check((await ui.select('browser-compact-eight')).status==='training_screen_ready','eight-set plan selected');
+            let startDiagnostic=null;
+            const observedUI={...ui,async reviewStart(request){const result=await ui.reviewStart(request);startDiagnostic={status:result.status,reason:result.reason,detail:result.detail};return result;}};
             const host=document.createElement('div');document.body.append(host);const root=createRoot(host);
-            const wait=async(fn,msg)=>{const until=performance.now()+8000;while(performance.now()<until){const v=fn();if(v)return v;await new Promise(r=>setTimeout(r,20));}throw Error(msg+' '+host.textContent);};
+            const wait=async(fn,msg)=>{const until=performance.now()+8000;while(performance.now()<until){const v=fn();if(v)return v;await new Promise(r=>setTimeout(r,20));}throw Error(msg+' '+JSON.stringify(startDiagnostic).slice(0,3000)+' '+(host.querySelector('main')?.innerText??host.innerText).slice(-2500));};
             const button=title=>[...host.querySelectorAll('button')].find(b=>b.textContent===title&&!b.disabled);
             const rowEl=id=>[...host.querySelectorAll('[data-row-id]')].find(e=>e.dataset.rowId===id);
             const tick=ms=>{sample={...sample,wallMs:sample.wallMs+ms,elapsedMs:sample.elapsedMs+ms};};
             try{
-                root.render(createElement(RewriteTrainingScreen,{session:ui}));
+                root.render(createElement(RewriteTrainingScreen,{session:observedUI}));
                 (await wait(()=>button('Start workout'),'eight-set prepare')).click();
                 const prep=await wait(()=>host.querySelector('[data-scheduled-preparation]:not([hidden])'),'eight-set equipment');
                 for(const field of prep.querySelectorAll('input[type=number]:not(:disabled)'))if(field.value==='')field.value='40';
                 (await wait(()=>button('Review prescribed sets'),'eight-set review')).click();
+                await wait(()=>startDiagnostic,'eight-set review response');
+                check(startDiagnostic.status==='workout_start_review','eight-set actual start review '+JSON.stringify(startDiagnostic).slice(0,3500));
                 (await wait(()=>button('Start reviewed workout'),'eight-set start')).click();
                 await wait(()=>host.querySelector('[data-row-id]'),'eight-set rendered');
                 const issued=await store.read(),rows=issued.activeWorkout.rows;

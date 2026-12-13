@@ -23,6 +23,29 @@ export function compilePairSchedule(a,b,count,transitionSeconds){
         recoverySecondsB:a.activeSeconds+waitSeconds+2*transitionSeconds};
 }
 
+// Unequal LIVE pairs only. Preserve the legacy equal-count schedule byte
+// shape; no change to planned allocation/time-credit or saved routines.
+// The remainder belongs to the longer exercise and uses ordinary rest.
+export function compileLiveAlternatingSchedule(a,b,countA,countB,transitionSeconds){
+    if(!int(countA,2,20)||!int(countB,2,20))return null;
+    if(countA===countB)return compilePairSchedule(a,b,countA,transitionSeconds);
+    const rounds=Math.min(countA,countB),base=compilePairSchedule(a,b,rounds,transitionSeconds);
+    if(!base)return null;
+    const order=[];
+    for(let i=0;i<Math.max(countA,countB);i++){if(i<countA)order.push(0);if(i<countB)order.push(1);}
+    const members=[a,b],lastEnd=[null,null];let end=0,delayTotal=0,previous=null;
+    for(const member of order){
+        const nextStart=previous===null?0:Math.max(end+(previous===member?0:transitionSeconds),
+            lastEnd[member]===null?0:lastEnd[member]+members[member].restSeconds);
+        delayTotal+=nextStart-end;end=nextStart+members[member].activeSeconds;lastEnd[member]=end;previous=member;
+    }
+    const serialRestSeconds=(countA-1)*a.restSeconds+(countB-1)*b.restSeconds;
+    // This estimate is advisory only; live groupRestTimer uses actual timestamps.
+    return {...base,kind:'unequal_live_v1',setsA:countA,setsB:countB,
+        tailMember:countA>countB?'A':'B',tailSets:Math.abs(countA-countB),
+        serialRestSeconds,pairedRestAndTransitionsSeconds:delayTotal,savedSeconds:serialRestSeconds-delayTotal};
+}
+
 // Validate structural pairs for both allocator and independent audit.
 // Exact required sets make the time offset independent of search choices.
 export function normalizePairs(pairs,options){

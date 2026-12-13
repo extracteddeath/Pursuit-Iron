@@ -7839,9 +7839,9 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                                         h('option',{value:''},'Use session unit'),h('option',{value:'lb'},'lb'),h('option',{value:'kg'},'kg'))),
                                     h('label',null,'Other available weights (comma separated)',h(UiField,{name:JSON.stringify(['manual-stock-loads',b.slotId]),disabled:busy,defaultValue:prior?.inventory.loads.join(', ')??'',placeholder:'Optional, include lighter warm-up loads'})))),
                             exercise?.prescription?.strengthScheme?h('div',{'data-initial-top-set-calibration':b.slotId},
-                                h('p',null,'For your first exposure on this exact equipment, enter a conservative top-set load. The engine checks the available back-off weights. If you have verified history, leave it blank to use that history.'),
+                                h('p',null,'Starting load is optional for eligible first strength exposures. Leave it blank to enter your actual top set during training, or enter a conservative starting load. Verified history is used when available. Other strength protocols may require a reviewed basis.'),
                                 h('input',{type:'hidden',name:JSON.stringify(['initial-top-set',b.slotId]),value:'yes'}),
-                                h('label',null,'Initial top-set load ('+(current.inventory.unit??'selected unit')+')',h(UiField,{key:JSON.stringify([current,'initial-top-set']),name:b.slotId,type:'number',min:.01,step:'0.01',disabled:busy,defaultValue:''}))):
+                                h('label',null,'Initial top-set load (optional) · '+(current.inventory.unit??'selected unit')+'',h(UiField,{key:JSON.stringify([current,'initial-top-set']),name:b.slotId,type:'number',min:.01,step:'0.01',disabled:busy,defaultValue:''}))):
                                 h('label',null,(b.review.status==='gym_binding_deferred'?'Actual available starting load':'Starting weight (optional)')+' ('+(current.inventory.unit??'selected unit')+')',
                                 h(UiField,{key:JSON.stringify([current,archivedLoads[b.slotId]?.fingerprint??null]),name:b.slotId,type:'number',
                                     min:0,step:'0.01',disabled:busy,defaultValue:archivedLoads[b.slotId]?.load??prior?.startingLoad??''})),

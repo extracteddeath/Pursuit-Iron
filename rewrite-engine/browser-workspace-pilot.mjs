@@ -4262,9 +4262,12 @@ export async function runBrowserWorkspacePilot(){
                     await mount('Home');
                     let input=await selectStock();
                     check(!!host.querySelector('[data-initial-top-set-calibration="'+slotId+'"]')&&input.value===''&&same(first,await fork.read()),'mounted initial top-set field blank and read only');
-                    (await wait(()=>button('Review prescribed sets'),'review missing top-set')).click();
-                    await wait(()=>host.textContent.includes('Complete Boundary Exposure Required')||host.textContent.toLowerCase().includes('complete boundary exposure required'),'missing initial basis refused');
-                    check(!button('Start reviewed workout')&&same(first,await fork.read()),'missing first top-set immutable');
+                    (await wait(()=>button('Review prescribed sets'),'review unset top-set')).click();
+                    await wait(()=>button('Start reviewed workout'),'unset first top-set discovery review');
+                    check(same(first,await fork.read()),'unset first top-set review immutable');
+                    (await wait(()=>button('Cancel workout review'),'cancel discovery preview')).click();
+                    input=await wait(()=>{const el=host.querySelector('[data-initial-top-set-calibration="'+slotId+'"] input[type="number"]');return el&&!el.disabled&&button('Review prescribed sets')?el:null;},'return to optional top-set input');
+                    check(input.value===''&&same(first,await fork.read()),'unset preview cancellation preserves state');
                     change(input,25);(await wait(()=>button('Review prescribed sets'),'review initial top-set')).click();
                     await wait(()=>button('Start reviewed workout'),'actual reviewed initial top-set');
                     check(same(first,await fork.read()),'first top-set review immutable');
@@ -4291,7 +4294,7 @@ export async function runBrowserWorkspacePilot(){
                     w=await fork.read();check(same(w.activeWorkout.rows.filter(r=>r.kind==='working').map(r=>r.target.load),exact.rows.filter(r=>r.kind==='working').map(r=>r.target.load))&&
                         same(w.finishedWorkouts,completed.finishedWorkouts)&&same(w.coachingReceipts,completed.coachingReceipts),'exact history-driven issuance');
                     const cold=await openFork();try{check(same(w,await cold.read()),'top-set cold replay');}finally{cold.close();}
-                    mountedTopSetEvidence={actual:true,initialLoads:loads,missingRefused:true,historyRefused:true,blankHistory:true,actualIssuance:2,exactReceipts:true,coldReplay:true,historyUnchanged:true};
+                    mountedTopSetEvidence={actual:true,initialLoads:loads,unsetReview:true,historyRefused:true,blankHistory:true,actualIssuance:2,exactReceipts:true,coldReplay:true,historyUnchanged:true};
                     console.log('M3E_INITIAL_TOP_SET_CALIBRATION',JSON.stringify(mountedTopSetEvidence));
                 }else{
                     const early=await ui.readNativeWaveOptions({workspaceRevision:w.revision});

@@ -1614,7 +1614,7 @@ function liveAdditionContext(workspace,request){
         state.issuance.legacyPercentageShadow||state.executionGroups?.length||state.issuance.executionGroups?.length||
         state.issuance.exercises.some(e=>e.technique||e.strengthScheme||e.percentageProtocol||e.legacyPercentage||e.legacyAdvancedIssuance||e.manualEffort)||
         state.rows.some(r=>r.kind==='extension'||r.manualWarmup||r.target.restSeconds!==r.issuedTarget.restSeconds)||
-        state.events.some(e=>['switch_equipment','undo_equipment_switch','replace_live_exercise'].includes(e.type)))
+        state.events.some(e=>['switch_equipment','undo_equipment_switch'].includes(e.type))||state.liveAddedExercises?.some(e=>e.liveSubstitution))
         return fail('LIVE_ADDITION_REQUIRES_ORDINARY_WORKOUT');
     const journal=readInjuryJournal(workspace);
     if(journal.status!=='injury_journal_ready'||journal.active.length)return fail('LIVE_ADDITION_REQUIRES_UNRESTRICTED_WORKOUT');

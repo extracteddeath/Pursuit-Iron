@@ -1,0 +1,211 @@
+# Definitive implementation reconciliation
+
+Source: actual user archive 1797152022-1eaf, COVERAGE.md, HANDOFF.md §14, SUGGESTED-FEATURES.md, tokens.json v2. Runtime through a701090516c4dd271d5d8fa7c028de31616fa36c. This is a **preliminary implementation crosswalk**, not a completed audit or acceptance report. Partial means an existing source owner or prior accepted behavior is identified, not that all states or current-build interactions pass. Changed means code committed, mounted evidence outstanding. Unverified means exact parity not checked. Open means new scope needs implementation. Native pending is separate release scope. Verify source contracts and all 390 final states incrementally. No design STATE chips or illustrative thresholds in product. Earlier baseline evidence is not latest-build screen acceptance.
+
+## Logger
+
+| ID | Requirement | Status | Existing basis / change | Remaining verification or implementation |
+|---|---|---|---|---|
+| W01 | Average Level | Changed | Existing average owner and mounted evidence 49080488944; a701090 asserts default and preview. | Custom reps, exact no-change/unloadable and protected backoff, durable Undo scope; re-run mounted. |
+| W02 | Optional actual RIR | Changed | b4248b7 and a701090; draft-set-effort.mjs and earlier effort recovery accepted. | Confirm actual null persisted, correction/estimate labels, 4+ and unknown on all row states. |
+| W03 | Compact rows | Partial | Existing single-exercise logger, original set-table primitives. | 52dp/8 rows at 360×640, keyboard collapse, notes/long names. |
+| W04 | Touch targets | Partial | Existing original primitives and geometry tests. | Verify all 48dp targets on final boards, including six effort choices. |
+| W05 | Target/Last/Both | Partial | WorkoutRow showLast and exact last-performance projection. | Both mode, variant/date disclosure, incomplete coverage. |
+| W06 | Warmups | Partial | manualWarmupContext, ManualWarmupPanel and mounted add/remove. | Full preview/skip/restore/expanded states. |
+| W07 | Equipment variants | Partial | reviewScheduledEquipmentSwitch, gym registry, exact owner history. | All partly logged and unavailable states, unit/calibration and combined amplifier evidence. |
+| W08 | Plates | Partial | reviewPlateLoading, InlineWorkoutPlateStrip, PlateCalcSheet. | All eight definitive states, field return, stock/Smith/kg. |
+| W09 | Tool hierarchy | Partial | OriginalWorkoutTools and labelled actions. | Only History/Warm-up/Swap + More, retain every existing tool. |
+| W10 | Explicit pairs | Partial | 49080488944 mounted partner/conversion; 49080488964 issued owner removal and Undo. | Required no-default choice, invalid reasons, mounted issued removal, cold reopen. |
+| W11 | Lineup | Partial | OriginalWorkoutLineup, live order/roster/add owner. | Full pair block move, skip/restore, gym-filter dose review. |
+| W12 | Row actions | Partial | WorkoutRow edit/undo/skip, ordinaryPendingTargetEditable. | Type/removal support and protected refusal states. |
+| W13 | Row records | Partial | reviewWorkoutBestSets; exact row Best today. | Historical variant PR/tie/first/pace/correction and no-estimate. |
+| W14 | Tuning | Partial | 49082318620 exact portable acceptance and consent; existing WorkoutAdvicePanel. | Keep/Use + durable Undo, definitive layout, no demo increases. |
+| W15 | Amplifier lifecycle | Partial | 49080488944 mounted manual reentry and 21 scheduled workouts. | Combined equipment/recovery, dependency-aware correction, pain stop states. |
+| W16 | Rest | Partial | Clock recovery 49087761118; control_rest/adjust_rest, exact rest alerts. | Final +/-15/custom/set vs exercise, pair rest/overrun layouts. |
+| W17 | Notes/setup | Partial | readWorkoutNotes, setup scope, pinned cues. | Inheritance, one-time vs persistent note, error states. |
+| W18 | Pain | Partial | Injury owner, flags and reviewed injury adjustments. | Session symptom then exact chosen change; later review. |
+| W19 | Finish | Partial | Existing finish, skip/short owner and completion guard. | Early finish exact omission preview, unsaved/discard/minimise states. |
+| W20 | Save/recovery | Partial | 49087761118 mounted lost ACK/clock recovery; CAS idempotency. | All storage full/denied/error/offline and retry states. |
+| W21 | Focus/accessibility | Partial | Focus mode, wake lock, numeric keyboard and steppers. | Large controls/RPE/dark gym/hardware keys, native IME. |
+
+## Today
+
+| ID | Requirement | Status | Existing basis / change | Remaining verification or implementation |
+|---|---|---|---|---|
+| T01 | Today states | Partial | Existing Home and active workout routing. | Nine final states/one primary. |
+| T02 | Preparation | Partial | reviewStart and existing reviewed start/equipment flow. | Final route, grouped rows, retained form and cancellation. |
+| T03 | Shorten | Partial | reviewShortSession, prior mounted short/reduced dose. | Full/45/30/20/custom, exact omitted alternatives. |
+| T04 | Schedule | Partial | training-calendar, reschedule_calendar. | Fixed/missed/keep/move review + durable Undo. |
+| T05 | Readiness | Partial | Existing readiness review and owner consent. | Withdraw on change, no health-only changes, final UI. |
+| T06 | Quick workout | Partial | Freestyle/routine owner and mounted tests. | Final quick-start flows and progression scope. |
+
+## Builder
+
+| ID | Requirement | Status | Existing basis / change | Remaining verification or implementation |
+|---|---|---|---|---|
+| B01 | Seven steps | Partial | Existing browser-builder-choices and mounted builder. | Reorder into seven definitive steps, preserve draft and inputs. |
+| B02 | Strength priorities | Partial | Existing strength-scheme, builder anchors and accepted specialized cases. | All four inclusion/importance/1–3 exposures and fit alternatives. |
+| B03 | Press preference | Partial | Existing personal lift selection prior contracts. | Verify coach/OHP/incline/flat and second press across future blocks. |
+| B04 | Cycle editor | Partial | Existing future topology/phase owner. | All requested editable block operations/lengths and read-only past. |
+| B05 | Phase adaptation | Partial | Existing future intent/topology and phase strategy. | Independent exercise/split policy and exact preview. |
+| B06 | 25 splits | Unverified | BUILDER_SPLITS exists. | Inventory all 25 and supported frequencies; verify no missing choices. |
+| B07 | Length buckets | Unverified | Existing builder duration and topology choices. | Reconcile all six 1111 buckets and 4/6/8/10/other/continuous. |
+| B08 | Constraints | Partial | Existing equipment/bodyweight/pair/barbell policy. | Separate allowance/suggestion, restrictions and exclusions. |
+| B09 | Volume | Partial | Dose ledger, focus/reduce and observed volume. | Final reference bands/direct vs credited, triceps on lower. |
+| B10 | Methods | Partial | Existing double/dynamic/ladder and specialized progression owners. | Seven exact user-facing choices and method-specific compatibility. |
+| B11 | Training max | Partial | Percentage basis, reviewed protocol loads, 531 wave tests. | Final TM review, stale/calibration/variant sharing. |
+| B12 | Amplifiers | Partial | Technique policy and authored/automatic/manual owner. | Per-type and per-day controls plus eligibility and scope. |
+| B13 | Build review | Partial | Existing reviewed weeks, exact audits and comparison. | Requested/generated diff, failure/alternative/retained draft. |
+| B14 | Import/template | Partial | Shared week/cycle decoder and review owner. | Final compatibility/equipment mapping/replace archive flow. |
+
+## Program
+
+| ID | Requirement | Status | Existing basis / change | Remaining verification or implementation |
+|---|---|---|---|---|
+| P01 | Program detail | Partial | Existing Program and plan-week history. | Definitive phases, volume/load wave and explanations. |
+| P02 | Day editor | Partial | Existing plan per-slot order/rest/prescription/pair reviews. | Unified scope, ownership/reset, full add/remove and menus. |
+| P03 | Compare blocks | Partial | reviewPlanComparison exists. | 2–3 block real data and per-lift comparisons. |
+| P04 | Cycle explorer | Partial | Existing cycle navigation and future intent. | Past/now/draft, exact skipped advance and return. |
+| P05 | Optimize/Refresh | Partial | 49076737123 actual reconstruction/retention. | Final exact scope/no-op/review and durable menu Undo. |
+| P06 | Restart | Partial | restart owner exists. | Copy/archive/history and final review verification. |
+| P07 | Remove deload | Partial | remove_planned_deload owner. | Dates/dose/keep/remove/no-double-deload final state. |
+| P08 | Library | Partial | Existing library filters/rows and selection. | LibraryManage search/sort, safe switch/archive/restore/delete. |
+| P09 | Share | Partial | exportSharedWeek/Cycle, decode. | Structure-only audit, text/copy/download/import preview. |
+| P10 | Edit persistence | Partial | commitPlanReview/undoPlanCommit and revision fences. | Unsaved prompt, durable menu Undo, blocked reasons and save failure. |
+
+## Coach
+
+| ID | Requirement | Status | Existing basis / change | Remaining verification or implementation |
+|---|---|---|---|---|
+| C01 | Modes | Partial | continuousPreset unified mode and migration. | Paused/migrated Endless state, due/queued tags. |
+| C02 | Future preferences | Partial | configure_future_intent and other future owners. | Apply-now/revoke exact scope and current block lock. |
+| C03 | Proposal | Partial | reviewContinuousRenewal and actual read-only owner. | Exact before/after, evidence dates, decline/later/insufficient final UI. |
+| C04 | Lifecycle | Partial | Recovery/restoration/maintenance and renewal owner tests. | Unified lane including peak/taper/return. |
+| C05 | Bounded automatic changes | Open | Existing explicit review; no permission to silently autoapply. | Implement opt-in caps/audit/Undo; off default. |
+| C06 | Decision history | Partial | Existing review/commit receipts and provenance. | Durable decline/revert/superseded history, exact caps. |
+| C07 | Peak date | Partial | reviewPeakEvent and peak mounted cases. | Full date conflict/test exclusions/post-peak return. |
+
+## History/progress
+
+| ID | Requirement | Status | Existing basis / change | Remaining verification or implementation |
+|---|---|---|---|---|
+| H01 | Variant lift charts | Partial | Performance records and gym-specific identities. | Separate lines and all metrics/time scopes. |
+| H02 | Volume | Partial | projectOriginalWeekVolume, dose and direct volume evidence. | Actual/planned/both, credited/reference and incomplete data. |
+| H03 | History | Partial | Existing history filters and archived legacy references. | Unmatched mapping, final calendar/search/pagination. |
+| H04 | Corrections | Partial | correct_finished_actual/receipt repair and dependency guards. | Exact impact/Undo/delete review incl. amplifier stages. |
+| H05 | Body | Partial | Profile bodyweight/measurement trends. | Local photo scope, separate exports, source precedence. |
+| H06 | Exercise editor | Partial | Custom exercise catalog/identity and live addition. | Duplicate/variant guard, favourites/exclusions/remap. |
+| H07 | Filters/alternatives | Partial | reviewExerciseAlternatives and current alternatives panel. | Reasons only, full filters, no transfer. |
+| H08 | Strength | Partial | Standards, strength club, achievements owners. | Honest missing basis/exclusions, detail/share. |
+| H09 | Recap | Partial | Existing workout completion, recap image. | Partial/empty/unsaved/correction and provisional next time. |
+
+## Settings/data
+
+| ID | Requirement | Status | Existing basis / change | Remaining verification or implementation |
+|---|---|---|---|---|
+| G01 | Gym editor | Partial | gym-registry and bindings. | All definitive variants/availability/setup/calibration states. |
+| G02 | Inventory | Partial | load-inventory and gym owner. | All inventories/gaps/mixed units/overrides and invalid states. |
+| G03 | Themes | Unverified | Existing theme roles; tokens.json v2 has 40 schemes. | All 20 IDs/modes, tonal Ember migration pending direct reconciliation, native dynamic. |
+| G04 | Settings | Partial | Existing Settings directory and search. | Every definitive scope label and route. |
+| G05 | Engine management | Partial | Existing authority/fresh/adoption owners; prior trial design contract. | Verify actual channel/14-day trial/rollback/integrity full lifecycle. |
+| G06 | Backup/restore | Partial | 49080488964 six-workout encrypted exact restore. | Merge vs replace/checkpoint/Undo and all final error states; do not weaken active refusal. |
+| G07 | CSV | Unverified | Existing import/export features need exact contract inspection. | Column mapping/unit/matching/preview/errors and separate exports. |
+| G08 | Onboarding | Partial | Verified staged legacy transfer and authority checks. | Copy-not-move, interruption/resume/rollback final journey. |
+| G09 | Injury | Partial | injury-journal and reviewed adjustment owners. | All active/resolved/reopen/stale/override final states. |
+| G10 | Search/reminders | Partial | GlobalSearchSheet, settings search. | Offline recent/clear, native reminders and web limits. |
+
+## Native
+
+| ID | Requirement | Status | Existing basis / change | Remaining verification or implementation |
+|---|---|---|---|---|
+| A01 | Health Connect | Native pending | No web integration claim. | Granular permissions/context only, revoked/empty/export. |
+| A02 | Rest notification | Native pending | Clock/alert owner verified. | OS delivery/actions/revision lock/privacy/denial. |
+| A03 | Widgets | Native pending | No native implementation proof. | Privacy, stale/no-plan, deep links. |
+| A04 | Wear | Native pending | No native implementation proof. | Phone authority, queued disconnected and duplicate refusal. |
+| A05 | Tile/shortcuts | Native pending | No native implementation proof. | Review/resume after process death. |
+| A06 | Accessibility/motion | Native pending | Web accessible primitives exist. | TalkBack/130–200%/insets/back/reduced motion/haptics on device. |
+
+## Suggested features 1–60 (crosswalk)
+
+Each inherits the unresolved status of its linked requirements; this is a mapping, not an additional completion count. Where the feature exceeds its linked requirement (e.g. session difficulty, soreness, trend labels, next-time projection, RPE, XP), separately confirm a real owner or mark unsupported. Never use demo values or inferred scores.
+
+| # | Feature | Requirement IDs |
+|---|---|---|
+| 1 | Estimated RIR | W02 |
+| 2 | Reviewed next-set change | W14 |
+| 3 | Amplifier lifecycle | W15 |
+| 4 | Amplifier history/correction | W15 H04 |
+| 5 | Level presets | W01 |
+| 6 | Pairs and suggestions | W10 B08 |
+| 7 | Plateau options | W14 H01 |
+| 8 | Today overrides | W12 W16 W18 |
+| 9 | Reason-ranked alternatives (revised) | H07 W07 |
+| 10 | Provisional next-time targets | H09 |
+| 11 | Difficulty rating | T05 C03 |
+| 12 | Weekly sets with today share | H02 H09 |
+| 13 | Coach evidence metrics | C03 |
+| 14 | Coach controls | C01 C02 C05 |
+| 15 | Decision history/revert | C06 |
+| 16 | Advanced builder | B01 B04 B05 B07 B08 B09 B10 B12 |
+| 17 | Shorten/swap/skip | T03 T04 |
+| 18 | Soreness | T05 W06 |
+| 19 | Strength milestone | H08 |
+| 20 | Trend labels | H01 |
+| 21 | Pinned setup | W17 |
+| 22 | Exercise tabs | W09 W05 H06 |
+| 23 | Row e1RM | W13 |
+| 24 | RPE display | W21 |
+| 25 | Routines | T06 P08 |
+| 26 | Recap/share | H09 |
+| 27 | Rest-day Today | T01 T06 |
+| 28 | Save/recovery | W20 |
+| 29 | Data states | W20 P10 G06 |
+| 30 | Library | P08 B14 P09 |
+| 31 | Global search | G10 |
+| 32 | Dynamic theme | G03 A06 |
+| 33 | Large controls/focus/dark gym | W21 |
+| 34 | Real achievements | H08 |
+| 35 | Health Connect | A01 |
+| 36 | Live notifications | A02 |
+| 37 | Widgets | A03 |
+| 38 | Wear | A04 |
+| 39 | Tile/shortcuts | A05 |
+| 40 | Motion/haptics | A06 |
+| 41 | Average default | W01 |
+| 42 | Optional unknown RIR | W02 |
+| 43 | Volume-key Focus | W21 A06 |
+| 44 | Preparation | T02 T03 |
+| 45 | Missed choices | T04 |
+| 46 | Readiness | T05 |
+| 47 | Third exposure | B02 B03 |
+| 48 | Phase adaptation | B05 |
+| 49 | Deload removal | P07 |
+| 50 | Scoped Optimize/Refresh/Restart | P05 P06 |
+| 51 | Yours ownership | P02 |
+| 52 | Lifecycle | C04 C07 |
+| 53 | Opt-in automatic | C05 C06 |
+| 54 | Variant chart lines | H01 |
+| 55 | Unmatched mapping | H03 H06 |
+| 56 | Trial and rollback | G05 |
+| 57 | Copy-not-move | G08 |
+| 58 | Widget privacy | A03 |
+| 59 | Guarded external log | A02 A04 |
+| 60 | 20 palettes | G03 |
+
+## Eleven acceptance journeys
+
+| # | Journey | Evidence / open gate |
+|---|---|---|
+| 1 | 5-day ULPPL, focus chest/arms/traps/forearms, bench/squat, incline/third exposure | Earlier engine fixtures; complete exact seven-step definitive journey unverified |
+| 2 | Existing cycle edit, Optimize/Refresh, compare, deload | 49076737123 owner reconstruction only; full final journey open |
+| 3 | Uneven-set Average and inline effort | Prior mounted 49080488944; new default and unknown tests a701090 pending |
+| 4 | Partly logged machine switch | Existing owner; exact definitive journey open |
+| 5 | Unequal pairs | Existing mounted pairing and owner-only issued removal; final no-default and mounted unpair open |
+| 6 | Myo/drop/partials | 49080488944 mounted acceptance, 21 scheduled workouts; final UI/recovery/equipment combination open |
+| 7 | Shorten/pause/recover/finish early | 49087761118 mounted recovery plus prior separate short fixtures; complete joined journey open |
+| 8 | History correction | Existing correction owner; final dependency-aware journey open |
+| 9 | Coach recovery/restoration/renewal | 49080488964 real pair-removal maintenance renewal plus prior recovery fixtures; full definitive sequence open |
+| 10 | Backup/migration | 49080488964 exact encrypted restoration, earlier migration owners; final onboarding/merge/checkpoint journey open |
+| 11 | Native system surfaces/accessibility | Native pending, no device proof |
+
+No final journey declared complete. Prior verified 68/68 focused tests and full feature batches remain baseline; latest changes need mounted acceptance and visual comparison.

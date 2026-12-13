@@ -1201,6 +1201,33 @@ function reduceWorkoutInternal(state,event,replay){
             row.acceptedLiveAdvice=structuredClone(advice);
             break;
         }
+        case 'undo_live_advice':{
+            const prior=state.events.at(-1);
+            if(event.approved!==true||Object.keys(event).sort().join(',')!=='approved,at,expectedRevision,id,sourceEventId,type,workoutId'||
+                prior?.type!=='accept_live_advice'||prior.id!==event.sourceEventId)
+                return refuse('TUNING_UNDO_REQUIRES_LATEST_CHANGE');
+            let previous=replay?.pairUndoPredecessor;
+            if(!previous){
+                let recovered=issueWorkoutWithPolicy(state.issuance,true),maximum=0,predecessor;
+                for(const entry of state.events.slice(0,-1)){
+                    if(recovered.status!=='session_ready')return refuse('TUNING_UNDO_REPLAY_REQUIRED');
+                    const before=recovered.state;
+                    recovered=reduceWorkoutInternal(before,entry,{retainedMaximum:maximum,pairUndoPredecessor:predecessor});
+                    if(recovered.status!=='session_ready'||recovered.reason==='ALREADY_APPLIED')return refuse('TUNING_UNDO_REPLAY_REQUIRED');
+                    maximum=advanceRestMaximum(before,recovered.state,entry,maximum);predecessor=before;
+                }
+                if(recovered.status!=='session_ready')return refuse('TUNING_UNDO_REPLAY_REQUIRED');
+                previous=recovered.state;
+            }
+            const original=previous.rows.find(r=>r.id===prior.rowId),current=state.rows.find(r=>r.id===prior.rowId);
+            if(previous.revision!==state.revision-1||original?.status!=='pending'||current?.status!=='pending'||
+                current.acceptedLiveAdvice?.id!==prior.adviceId)return refuse('TUNING_UNDO_SCOPE_CHANGED');
+            const reproduced=reduceWorkoutInternal(previous,prior);
+            if(reproduced.status!=='session_ready'||JSON.stringify(reproduced.state)!==JSON.stringify(state))
+                return refuse('TUNING_UNDO_SCOPE_CHANGED');
+            next.rows=structuredClone(previous.rows);
+            break;
+        }
         case 'stop_extensions':{
             if(!row||row.kind!=='extension'||row.status!=='pending')return refuse('INVALID_EXTENSION_STOP');
             const pending=next.rows.filter(r=>r.baseRowId===row.baseRowId&&r.status==='pending');
@@ -1282,7 +1309,7 @@ function reduceWorkoutInternal(state,event,replay){
             next.status='finished';next.finishedAt=event.at;next.timer=null;break;
         default:return refuse('UNKNOWN_SESSION_EVENT');
     }
-    if(!['level_remaining','undo_level_remaining'].includes(event.type))for(const row of next.rows.filter(r=>r.levelDraft)){
+    if(!['level_remaining','undo_level_remaining','undo_live_advice'].includes(event.type))for(const row of next.rows.filter(r=>r.levelDraft)){
         const previous=state.rows.find(r=>r.id===row.id);
         if(row.status!=='pending'||!previous||identityKey(row.identity)!==identityKey(previous.identity)||
             JSON.stringify(row.target)!==JSON.stringify(previous.target))delete row.levelDraft;

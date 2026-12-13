@@ -757,3 +757,45 @@ test('two-day Full Body retains original frequency and compiles exact full-body 
     assert.equal(compiled.status,'automatic_intent_compiled',JSON.stringify(compiled));
     assert.equal(compileAutomaticIntent({...normalized.input,catalog:EXERCISES,split:'ppl'}).reason,'INVALID_OR_UNSUPPORTED_SPLIT');
 });
+
+
+test('restored original structural families share exact builder and automatic topology authority',async()=>{
+    const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
+    const {compileAutomaticIntent}=await import('./automatic-intent.mjs');
+    const {builderDays,BUILDER_SPLITS}=await import('./browser-builder-choices.mjs');
+    const {splitSupportsTrainingDays}=await import('../modules/next-engine/topology.js');
+    const expected={
+        hybrid:{5:['upper','lower','push','pull','legs']},
+        bro:{5:['chest','back_day','shoulders','legs','arms'],6:['chest','back_day','shoulders','legs','arms','legs']},
+        glute_focus:{3:['glute','upper','glute'],4:['glute','upper','glute','upper'],5:['glute','upper','glute','upper','core_day']},
+        torso_limbs:{4:['torso','limbs','torso','limbs'],5:['torso','limbs','torso','limbs','torso']},
+        ppla:{4:['push','pull','legs','shoulders_arms'],5:['push','pull','legs','upper','shoulders_arms']},
+        ula:{5:['upper','lower','upper','lower','arms']}
+    };
+    for(const [split,frequencies] of Object.entries(expected)){
+        assert.deepEqual(BUILDER_SPLITS[split],Object.keys(frequencies).map(Number));
+        for(const [n,intents] of Object.entries(frequencies)){
+            const count=Number(n),q={...choices,name:split,operation:'create_program',split,count,
+                minutes:120,experience:'novice',volumeApproach:'balanced',automaticPairing:'none',
+                equipment:['barbell','bench','rack','dumbbell','machine','cable','smith','inclinebench','leg_press','bands'],
+                musclePriorities:{},anchors:[],excludedExerciseIds:[],phases:[{phase:'hypertrophy_accumulation',weeks:4}]};
+            assert.equal(splitSupportsTrainingDays(split,count),true);
+            assert.deepEqual(builderDays(split,count).map(d=>d.intent),intents);
+            const store=openBuilderDraftStore({scope:split+'-'+n,storage:inMemoryStorage()});
+            const draft={choices:q,lift:null,step:1};
+            assert.equal(store.write(draft),true);assert.deepEqual(store.read(),draft);
+            const normalized=normalizeBuilderChoices(store.read().choices);
+            assert.equal(normalized.status,'builder_ready');
+            const raw={...normalized.input,catalog:EXERCISES};
+            const result=compileAutomaticIntent(raw);
+            assert.equal(result.status,'automatic_intent_compiled',split+' '+n+' '+JSON.stringify(result).slice(0,1500));
+            const visits=result.contract.phases[0].visits;
+            assert.ok(raw.days.every(d=>visits.some(v=>v.dayId===d.id)),split+' '+n+' has an empty day');
+            const invalid={...raw,days:raw.days.map((d,i)=>i===0?{...d,intent:'full'}:d)};
+            assert.equal(compileAutomaticIntent(invalid).reason,'INVALID_OR_UNSUPPORTED_SPLIT');
+        }
+        for(const n of [2,3,4,5,6].filter(n=>!Object.hasOwn(frequencies,n)))assert.deepEqual(builderDays(split,n),[]);
+    }
+    assert.equal(Object.keys(BUILDER_SPLITS).length,12);
+    console.log('M3E_ORIGINAL_STRUCTURAL_SPLIT_INTENT',JSON.stringify({families:6,frequencyCases:11,exactTopology:true,draftRoundtrip:true,realIntent:true,wrongTopologyRefused:true}));
+});

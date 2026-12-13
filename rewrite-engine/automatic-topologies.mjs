@@ -13,6 +13,8 @@ const raw={
     five_three_one:{4:['press_focus','deadlift_focus','bench_focus','squat_focus']},
     texas:{3:['strength_full','strength_full','strength_full']},
     five31_beginner:{3:['squat_focus','bench_focus','deadlift_focus']},
+    rippler:{4:['squat_focus','bench_focus','deadlift_focus','press_focus']},
+    jt:{4:['squat_focus','bench_focus','deadlift_focus','press_focus']},
     ppl:byFrequency(['push','pull','legs'],[3,4,5,6]),
     ulppl:{5:['upper','lower','push','pull','legs']},
     pplul:{5:['push','pull','legs','upper','lower']},

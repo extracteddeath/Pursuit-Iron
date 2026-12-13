@@ -3966,7 +3966,7 @@ function NoteEditor({note=null,scope,busy,onSave,initialText='',initialPinned=fa
     }},
         h('label',null,'Training note',h(UiField,{as:'textarea',name:'noteText',value:text,required:true,maxLength:4000,disabled:busy,
             onChange:e=>setText(e.target.value)})),
-        scope.kind==='exercise'&&h('label',null,h(UiField,{type:'checkbox',name:'pinned',checked:pinned,disabled:busy,
+        scope.kind==='exercise'&&h('label',{className:'wpb-note-pin-choice'},h(UiField,{type:'checkbox',name:'pinned',checked:pinned,disabled:busy,
             onChange:e=>setPinned(e.target.checked)}),'Pin to this exercise across workouts'),
         action(note?'Save note changes':'Save note',undefined,busy||!text.trim(),'primary',{type:'submit'}));
 }
@@ -4108,9 +4108,9 @@ function WorkoutNotesPanel({dashboard:d,busy,onScope,onSave,onFeedback,onBack,fe
     },[focusSlot,d,busy,feedbackLocked]);
     return h('div',{ref:panel,'data-workout-notes':true},
         !inDialog&&action(d.finished?'Back to history':'Back to workout',onBack,busy),
-        section('Training notes',h('div',null,
-            h('p',null,'Session notes belong to this workout. Exercise notes carry across workouts and can be pinned. Notes do not change your targets.'),
-            h('label',null,'Note scope',h(UiField,{as:'select','data-note-scope':true,value:d.exerciseId??'',disabled:busy,
+        (inDialog?(_title,children)=>children:section)('Training notes',h('div',{className:inDialog?'wpb-compact-note-body':undefined},
+            h('p',{className:'wpb-rewrite-support'},inDialog?'Keep a note for this workout or pin it to the exercise.':'Session notes belong to this workout. Exercise notes carry across workouts and can be pinned. Notes do not change your targets.'),
+            h('label',null,inDialog?'Save note to':'Note scope',h(UiField,{as:'select','data-note-scope':true,value:d.exerciseId??'',disabled:busy,
                 onChange:e=>onScope(e.target.value||null)},h('option',{value:''},'This workout'),
                 d.exercises.map(v=>h('option',{key:v,value:v},label(v))))),
             h(NoteEditor,{key:JSON.stringify([d.workoutId,d.exerciseId,newNoteVersion]),scope:d.scope,busy,onSave}),

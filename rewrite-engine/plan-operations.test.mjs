@@ -903,3 +903,56 @@ test('planned terminal pair removal survives actual completed continuous renewal
     console.log('M3E_PLANNED_PAIR_REMOVAL_RENEWAL',JSON.stringify({sequential:true,superset:true,actualWorkouts:6,workingSets:36,receipts:12,
         terminalRemoved:true,renewedUnpaired:true,exactPriorWorkouts:true,readOnlyReview:true,coldReplay:true}));
 });
+
+
+test('shared feedback F5 composes ordinary catalog dose and rest in either order with exact reconstruction',async()=>{
+    const {programRestEditable}=await import('./plan-operations.mjs');
+    const {manualProgramPrescriptionBounds}=await import('./prescription-policy.mjs');
+    const initial=workspace();delete initial.activeWorkout;
+    for(const compound of [false,true]){
+        const c=construction(),phase=c.input.phases[0],visit=phase.visits[0];
+        phase.weeks=1;phase.maximumWorkingSets=4;visit.maximumSets=4;
+        if(compound){
+            c.input.equipment=['dumbbell','bench','inclinebench'];
+            c.input.athleteDoseBounds=[{id:'direct.back',min:0,preferred:0,max:4000,weight:1}];
+            // Use the actual catalog primary muscle credit instead of guessing a ledger.
+            const ex=EXERCISES.find(e=>e.id==='chest_supported_row');
+            assert.ok(ex);const primary=Object.entries(ex.muscles).find(([,m])=>m.credit===1)?.[0];
+            assert.ok(primary);c.input.athleteDoseBounds=[{id:'direct.'+primary,min:3000,preferred:3000,max:4000,weight:3}];
+            c.input.equipment=[...new Set([...c.input.equipment,'machine','cable'])];
+            visit.exerciseId=ex.id;visit.id='upper:row';visit.role='hypertrophy_compound';visit.restSeconds=150;
+        }else c.input.athleteDoseBounds[0].max=4000;
+        const made=await reviewPlanOperation(initial,request(initial,'create_program',{construction:c,recordConstructionRecipe:true}));
+        assert.equal(made.status,'operation_review',JSON.stringify(made).slice(0,4000));
+        const origin=(await accept(initial,made)).workspace;
+        for(const order of [['dose','rest'],['rest','dose']]){
+            let w=structuredClone(origin);
+            const original=structuredClone(w),rest=compound?165:120;
+            for(const action of order){
+                const p=w.plans[0],week=p.weeks[0],session=week.sessions[0],row=session.exercises[0];
+                const scope={weekId:week.id,dayId:session.dayId,slotId:row.slotId};
+                const base={expectedWorkspaceRevision:w.revision,sourcePlanId:p.id,expectedPlanRevision:p.revision,targetPolicyVersion:p.policyVersion,catalog:EXERCISES};
+                if(action==='rest')assert.equal(programRestEditable(week,session,row,EXERCISES,p),true);
+                else assert.ok(manualProgramPrescriptionBounds(week,session,row,EXERCISES)?.sets.includes(20));
+                const q=action==='rest'?{...base,operation:'edit_program_rest',restEdit:{...scope,restSeconds:rest}}:
+                    {...base,operation:'edit_program_prescription',prescriptionEdit:{...scope,sets:4,reps:row.prescription.reps,rir:row.prescription.rir}};
+                const before=structuredClone(w),r=await reviewPlanOperation(w,q);
+                assert.equal(r.status,'operation_review',JSON.stringify({compound,order,action,reason:r.reason,detail:r.detail,retention:r.retentionAttempt}).slice(0,4000));
+                assert.deepEqual(w,before);
+                const applied=await accept(w,r);assert.equal(applied.status,'operation_applied_for_persistence',JSON.stringify(applied).slice(0,2000));w=applied.workspace;
+            }
+            const p=w.plans[0],week=p.weeks[0],row=week.sessions[0].exercises[0];
+            assert.equal(row.sets,4);assert.equal(row.prescription.restSeconds,rest);
+            assert.equal(row.prescription.progressionMethod,original.plans[0].weeks[0].sessions[0].exercises[0].prescription.progressionMethod);
+            assert.equal(week.audit.status,'pass');assert.deepEqual(w.history,original.history);
+            const saved=await restoreSavedConstruction(p,EXERCISES);assert.equal(saved.status,'saved_construction_ready');
+            for(const operation of ['optimize','refresh']){
+                const r=await reviewPlanOperation(w,{operation,expectedWorkspaceRevision:w.revision,sourcePlanId:p.id,expectedPlanRevision:p.revision,
+                    targetPolicyVersion:p.policyVersion,construction:saved.construction,scopeWeekIds:[week.id],recordConstructionRecipe:true});
+                assert.ok(['operation_unchanged','operation_review'].includes(r.status),JSON.stringify({operation,reason:r.reason,detail:r.detail,retention:r.retentionAttempt}).slice(0,4000));
+                if(r.status==='operation_review')assert.deepEqual(r.proposal.plan.weeks[0].sessions[0].exercises[0],row);
+            }
+            console.log('M3E_COMPOSED_CATALOG_REST_DOSE',JSON.stringify({compound,order,sets:4,rest,actualReview:true,immutable:true,optimize:true,refresh:true}));
+        }
+    }
+});

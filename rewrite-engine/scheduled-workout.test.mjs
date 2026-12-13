@@ -5662,3 +5662,38 @@ test('unconfigured default gym manual weight logs actuals without a stock grid o
     assert.deepEqual(current.history,before.history);
     console.log('M3E_UNCONFIGURED_GYM_ACTUAL_LOGGING',JSON.stringify({actualAdapter:true,noGymRegistry:true,noGrid:true,unit:'kg',actualSets:3,load:17.5,forgeryRefused:true,noComparableRecord:true,coldReplay:true,immutable:true}));
 });
+
+
+test('unconfigured bodyweight ladder issues zero added load and progresses from actual repetitions',async()=>{
+    const {unconfiguredWorkoutBinding}=await import('./manual-workout-context.mjs');
+    let w=setup();for(const week of w.plans[0].weeks){
+        const e=week.sessions[0].exercises[0];e.exerciseId='pushup';
+        e.prescription={...e.prescription,role:'hypertrophy_compound',loadingMode:'bodyweight',progressionMethod:'ladder'};
+    }
+    const initial=structuredClone(w);
+    const request=(date,id)=>{const q=startReq(w,date,id);q.equipment=[unconfiguredWorkoutBinding({slotId:'upper:curl',exerciseId:'pushup',unit:'lb'})];return q;};
+    const start=startScheduledWorkout(w,request('2026-12-01','bw-unconfigured-first'));
+    assert.equal(start.status,'training_ready',JSON.stringify(start).slice(0,3000));w=start.workspace;
+    assert.equal(w.activeWorkout.issuance.exercises[0].firstExposureLoad.policyVersion,'unconfigured-bodyweight-v1');
+    assert.ok(w.activeWorkout.rows.every(r=>r.issuedTarget.load===0&&r.issuedTarget.reps===8&&r.actual===null));
+    const wrong=applyScheduledWorkoutEvent(w,event(w,'complete',{rowId:w.activeWorkout.rows[0].id,actual:{load:5,reps:8,rir:2,unit:'lb'}}));
+    assert.notEqual(wrong.status,'training_ready');
+    for(const row of w.activeWorkout.rows){
+        const logged=applyScheduledWorkoutEvent(w,event(w,'complete',{rowId:row.id,actual:{load:0,reps:10,rir:2,unit:'lb'}}));
+        assert.equal(logged.status,'training_ready',JSON.stringify(logged).slice(0,2000));w=logged.workspace;
+    }
+    const done=applyScheduledWorkoutEvent(w,event(w,'finish'));
+    assert.equal(done.status,'training_ready',JSON.stringify(done).slice(0,2000));w=done.workspace;
+    assert.equal(w.gymRegistry,undefined);
+    assert.equal(w.coachingReceipts[0].manualLoadContext,'unconfigured-bodyweight-v1');
+    assert.ok(w.coachingReceipts[0].sets.every(s=>s.load===0&&s.reps===10&&s.status==='performed'));
+    assert.deepEqual(workoutReceipts(restoreWorkout(JSON.parse(JSON.stringify(w.finishedWorkouts[0]))).state).receipts,w.coachingReceipts);
+    const lower=startScheduledWorkout(w,startReq(w,'2026-12-03','bw-lower'));
+    assert.equal(lower.status,'training_ready',JSON.stringify(lower).slice(0,2000));w=complete(lower.workspace).result.workspace;
+    const next=startScheduledWorkout(w,request('2026-12-08','bw-unconfigured-next'));
+    assert.equal(next.status,'training_ready',JSON.stringify(next).slice(0,2000));
+    assert.equal(next.reviews[0].referenceId,w.coachingReceipts[0].receiptId);
+    assert.ok(next.workspace.activeWorkout.rows.every(r=>r.issuedTarget.load===0&&r.issuedTarget.reps>8&&r.issuedTarget.reps<=12));
+    assert.deepEqual(w.history,initial.history);
+    console.log('M3E_UNCONFIGURED_BODYWEIGHT_LADDER',JSON.stringify({actual:true,zeroAdded:true,weightedActualRefused:true,noRegistry:true,coldReplay:true,verifiedRepProgression:true,nextReps:next.workspace.activeWorkout.rows[0].issuedTarget.reps}));
+});

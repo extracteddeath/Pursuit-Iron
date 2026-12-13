@@ -2766,3 +2766,32 @@
 #root .wpb .wpb-builder-cycle-block-order{display:flex;gap:4px;flex-wrap:wrap}
 #root .wpb .wpb-builder-cycle-block-order button{min-height:48px;min-width:48px;padding-inline:8px}
 @media(max-width:359px){#root .wpb .wpb-builder-cycle-block-heading{align-items:flex-start;flex-direction:column}}
+
+
+/* Definitive compact visual review: semantic row states and expressive
+   controls, without increasing the strict 52px row or 48px hit targets.
+   Retain saved palette roles; never hardcode the prototype Ember swatch. */
+@media(max-height:699px){
+  #root .wpb .wpb-m3-workout-logger[data-compact-chrome="closed"] [data-compact-row="true"][data-compact-open="false"]:not(:has(form:focus-within))[data-done="1"]{
+    background:var(--pi-m3-secondary-container);color:var(--pi-m3-on-secondary-container);
+    border-bottom-color:color-mix(in srgb,var(--pi-m3-on-secondary-container) 18%,transparent);
+  }
+  #root .wpb .wpb-m3-workout-logger[data-compact-chrome="closed"] [data-compact-row="true"][data-compact-open="false"]:not(:has(form:focus-within))[data-active="1"][data-done="0"]{
+    background:var(--pi-m3-surface-container);box-shadow:inset 0 0 0 2px var(--pi-m3-primary);
+    border-radius:12px;
+  }
+  #root .wpb .wpb-m3-workout-logger[data-compact-chrome="closed"] [data-done="1"] .wpb-compact-set-number{
+    background:color-mix(in srgb,var(--pi-m3-on-secondary-container) 12%,transparent);color:inherit;
+  }
+  #root .wpb .wpb-compact-set-value small{color:inherit;opacity:.88}
+  #root .wpb .wpb-compact-log{border-radius:999px}
+  #root .wpb [data-compact-chrome-toggle]{border-radius:999px}
+  #root .wpb .wpb-m3-workout-dock .wpb-rewrite-rest-card:has(.wpb-compact-rest-controls){
+    background:var(--pi-m3-secondary-container);color:var(--pi-m3-on-secondary-container);border-radius:16px;
+  }
+  #root .wpb .wpb-compact-rest-controls>button{border-radius:999px}
+  #root .wpb .wpb-m3-workout-shell:has([data-compact-chrome="closed"]) .wpb-m3-workout-dock>button{border-radius:999px}
+}
+@media(forced-colors:active){
+  #root .wpb .wpb-m3-workout-logger[data-compact-chrome="closed"] [data-compact-row="true"][data-active="1"][data-done="0"]{outline:2px solid Highlight;outline-offset:-2px}
+}

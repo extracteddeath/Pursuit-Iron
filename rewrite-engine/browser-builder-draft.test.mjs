@@ -1519,3 +1519,66 @@ test('shared feedback F5 copied nine-week program composes dose and rest in both
         console.log('M3E_DUPLICATE_REST_DOSE',JSON.stringify({order,sets:3,rest:165,sourceUnchanged:true,otherWeeksUnchanged:true,optimize:true,refresh:true}));
     }
 });
+
+
+test('initial individual percentage review accepts explicitly confirmed deferred stock and issues exact working sets',async()=>{
+    const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
+    const {reviewPlanOperation,applyPlanOperation,fingerprint}=await import('./plan-operations.mjs');
+    const {reviewGymRegistryUpdate,applyGymRegistryUpdate}=await import('./gym-registry.mjs');
+    const {createBrowserTrainingController}=await import('./browser-training-controller.mjs');
+    const {createTrainingScreenSession}=await import('./browser-training-screen.mjs');
+    const {restoreWorkout,workoutReceipts}=await import('./session-runtime.mjs');
+    const q=editBuilderTopology({...choices,name:'Deferred stock GZCLP',operation:'create_program',goal:'manual',experience:'intermediate',volumeApproach:'balanced',
+        minutes:120,barbellCap:2,automaticPairing:'none',strengthStyle:'straight_curve',includeWarmups:false,allowTricepsOnLower:false,
+        equipment:['barbell','bench','rack','dumbbell','machine','cable','smith','inclinebench','leg_press','bands'],
+        musclePriorities:{},excludedExerciseIds:[],anchors:[],phases:[{phase:'hypertrophy_accumulation',weeks:3}]},'gzclp',4);
+    const n=normalizeBuilderChoices(q);assert.equal(n.status,'builder_ready',n.reason);
+    let w={revision:0,plans:[],history:[]};
+    const created=await reviewPlanOperation(w,{operation:'create_program',expectedWorkspaceRevision:0,targetPolicyVersion:'rewrite-v1',newPlanId:'deferred-gzclp',preferences:n.preferences,
+        construction:{kind:'automatic',preferences:n.preferences,input:{...n.input,catalog:EXERCISES}},calendar:n.calendar,recordConstructionRecipe:true});
+    assert.equal(created.status,'operation_review',JSON.stringify({reason:created.reason,detail:created.detail}).slice(0,4000));
+    w=(await applyPlanOperation(w,created,{accepted:true,fingerprint:created.approvalFingerprint})).workspace;
+    const plan=w.plans[0],day=plan.weeks[0].sessions[0],slot=day.exercises.find(e=>e.exerciseId==='rdl').slotId;
+    const inventory={kind:'exact',unit:'lb',loads:[40,50,75,100,105]},deferred={kind:'deferred',scope:'rdl-bar',unit:'lb',minimum:40,maximum:200};
+    const gym={id:'g',label:'Synthetic partial stock',active:true,equipment:q.equipment,
+        stocks:[{id:'exact',label:'Known',inventory},{id:'deferred',label:'Confirm RDL stock',inventory:deferred}],
+        movements:[...new Set(day.exercises.map(e=>e.exerciseId))].map(exerciseId=>({exerciseId,defaultId:'A',
+            variants:[{id:'A',label:'A',active:true,stockId:exerciseId==='rdl'?'deferred':'exact',attachments:['none'],defaultAttachmentId:'none'}]}))};
+    const grq={operationId:'deferred-gym',expectedWorkspaceRevision:w.revision,expectedRegistryRevision:0,defaultGymId:'g',gyms:[gym]},gr=await reviewGymRegistryUpdate(w,grq);
+    assert.equal(gr.status,'gym_registry_review',JSON.stringify(gr));w=(await applyGymRegistryUpdate(w,{request:grq,review:gr,approval:{accepted:true,fingerprint:gr.approvalFingerprint}})).workspace;
+    const original=structuredClone(w),store={read:async()=>structuredClone(w),compareAndSwap:async(expected,next)=>{
+        if(expected.revision!==w.revision||expected.fingerprint!==await fingerprint(w))return false;w=structuredClone(next);return true;
+    }};
+    let serial=0,elapsedMs=0;
+    const screen=createTrainingScreenSession(createBrowserTrainingController(store),{today:()=> '2026-12-01',clock:()=>({timebaseId:'deferred-gz',elapsedMs,wallMs:Date.UTC(2026,11,1,15)+elapsedMs}),newId:()=> 'deferred-gz-'+(++serial)});
+    assert.equal((await screen.read()).status,'training_screen_ready');
+    const options=await screen.readInitialPercentageOptions({workspaceRevision:w.revision});
+    assert.equal(options.status,'initial_percentage_options_ready');
+    const missing=options.scopes.find(x=>x.slotId===slot);assert.equal(missing.bindings[0].deferredStock,true);assert.equal(missing.bindings[0].requiresStockConfirmation,true);
+    const args={workspaceRevision:w.revision,scopeId:missing.id,gymId:'g',equipmentInstanceId:'A',attachmentId:'none',load:100};
+    assert.equal((await screen.reviewInitialPercentageBasis(args)).reason,'EXACT_PERCENTAGE_STOCK_REQUIRED');
+    assert.equal((await screen.reviewInitialPercentageBasis({...args,manualInventory:{kind:'exact',unit:'kg',loads:[100]}})).reason,'EXACT_PERCENTAGE_STOCK_REQUIRED');
+    assert.equal((await screen.reviewInitialPercentageBasis({...args,manualInventory:{kind:'exact',unit:'lb',loads:[250]}})).reason,'EXACT_PERCENTAGE_STOCK_REQUIRED');
+    const reviewed=await screen.reviewInitialPercentageBasis({...args,manualInventory:inventory});
+    assert.equal(reviewed.status,'operation_review',JSON.stringify({reason:reviewed.reason,detail:reviewed.detail}).slice(0,4000));
+    assert.equal(reviewed.initialPercentageForecast.deferredStock,true);assert.equal(reviewed.initialPercentageForecast.requiresWorkoutStockConfirmation,true);
+    assert.deepEqual(reviewed.initialPercentageForecast.forecasts[0].targets.map(t=>[t.load,t.reps]),[[100,10],[100,10],[100,10]]);
+    assert.deepEqual(w,original);
+    assert.equal((await screen.acceptPlanSettings({accepted:true,fingerprint:reviewed.approvalFingerprint})).status,'transaction_committed');
+    const bench=day.exercises.find(e=>e.prescription.percentageProtocol?.tier==='t1');
+    const remaining=await screen.readInitialPercentageOptions({workspaceRevision:w.revision}),main=remaining.scopes.find(x=>x.slotId===bench.slotId);
+    assert.ok(main);const primary=await screen.reviewInitialPercentageBasis({workspaceRevision:w.revision,scopeId:main.id,gymId:'g',equipmentInstanceId:'A',attachmentId:'none',load:100});
+    assert.equal(primary.status,'operation_review',JSON.stringify(primary).slice(0,2000));assert.equal((await screen.acceptPlanSettings({accepted:true,fingerprint:primary.approvalFingerprint})).status,'transaction_committed');
+    const before=structuredClone(w),unconfirmed=await screen.reviewStart({workspaceRevision:w.revision,calibrations:[]});
+    assert.notEqual(unconfirmed.status,'workout_start_review');
+    const selections=[{slotId:slot,gymId:'g',equipmentInstanceId:'A',attachmentId:'none',manualInventory:inventory}];
+    const preview=await screen.reviewStart({workspaceRevision:w.revision,calibrations:[],selections});
+    assert.equal(preview.status,'workout_start_review',JSON.stringify({reason:preview.reason,detail:preview.detail}).slice(0,4000));
+    assert.deepEqual(w,before);assert.equal((await screen.acceptStart()).status,'training_ready');
+    for(const row of w.activeWorkout.rows){elapsedMs+=1000;const r=await screen.event({workspaceRevision:w.revision,workoutRevision:w.activeWorkout.revision,type:'complete',rowId:row.id,actual:{load:row.target.load??40,reps:row.target.reps,rir:row.target.rir,unit:row.target.unit}});assert.equal(r.status,'training_ready',JSON.stringify({reason:r.reason,detail:r.detail}).slice(0,2000));}
+    elapsedMs+=1000;assert.equal((await screen.event({workspaceRevision:w.revision,workoutRevision:w.activeWorkout.revision,type:'finish'})).status,'training_ready');
+    const finished=w.finishedWorkouts[0],cold=restoreWorkout(JSON.parse(JSON.stringify(finished)));assert.deepEqual(cold.state,finished);assert.deepEqual(workoutReceipts(cold.state).receipts,w.coachingReceipts);
+    assert.deepEqual(w.gymRegistry,original.gymRegistry);assert.deepEqual(w.history,original.history);
+    assert.equal(w.plans[0].trainingMaxBases.length,2);
+    console.log('M3E_DEFERRED_PERCENTAGE_BASIS',JSON.stringify({explicitStock:true,wrongUnitRefused:true,ceilingRefused:true,unconfirmedStartRefused:true,threeT2Sets:true,todayOnly:true,registryUnchanged:true,coldReplay:true}));
+});

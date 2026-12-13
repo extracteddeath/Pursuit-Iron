@@ -2704,6 +2704,6 @@
   #root .wpb .wpb-m3-workout-dock .wpb-rewrite-rest-card:has(.wpb-compact-rest-controls){padding:4px 8px;margin:0;border-radius:12px}
   #root .wpb .wpb-m3-workout-dock .wpb-rewrite-rest-card .wpb-compact-rest-controls{gap:2px}
   #root .wpb .wpb-m3-workout-dock .wpb-rewrite-rest-card .wpb-compact-rest-more:not([open])>summary{padding-inline:4px}
-  #root .wpb .wpb-m3-workout-shell:has([data-compact-chrome="closed"] form:focus-within) .wpb-m3-workout-dock>.wpb-ui-action{display:none}
-  #root .wpb .wpb-m3-workout-shell:has([data-compact-chrome="closed"] form:focus-within) .wpb-m3-workout-dock{padding-block:2px}
+  #root .wpb .wpb-m3-workout-shell:has([data-compact-chrome="closed"] input:is([name="load"],[name="reps"]):focus) .wpb-m3-workout-dock>.wpb-ui-action{display:none}
+  #root .wpb .wpb-m3-workout-shell:has([data-compact-chrome="closed"] input:is([name="load"],[name="reps"]):focus) .wpb-m3-workout-dock{padding-block:2px}
 }

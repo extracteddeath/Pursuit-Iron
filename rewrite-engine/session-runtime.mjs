@@ -990,6 +990,25 @@ export function reviewLiveSubstitution(state,r){
         targets,liveAddition:true,liveSubstitution:{sourceSlotId:q.sourceSlotId,sourceExerciseId:source.identity.exerciseId,
             replacementExerciseId:i.exerciseId}}};
 }
+// Undo only the exact latest substitution before any replacement work.
+// A completed set must never disappear from a workout's event history.
+export function reviewLiveSubstitutionUndo(state,sourceSlotId){
+    if(state?.status!=='active'||!key(sourceSlotId))return refuse('LIVE_SUBSTITUTION_UNDO_ACTIVE_REQUIRED');
+    const event=state.events.at(-1);
+    if(event?.type!=='replace_live_exercise'||event.review?.choice?.sourceSlotId!==sourceSlotId)
+        return refuse('LIVE_SUBSTITUTION_UNDO_LATEST_CHANGE_REQUIRED');
+    const replacementSlotId=event.review.identity.slotId,source=state.rows.filter(r=>r.identity.slotId===sourceSlotId),
+        replacement=state.rows.filter(r=>r.identity.slotId===replacementSlotId);
+    if(!source.length||!replacement.length||source.some(r=>r.status!=='skipped'||r.actual!==null||
+        r.liveSubstituted!==true||r.manualRosterOmission!==event.id)||
+        replacement.some(r=>r.status!=='pending'||r.actual!==null||r.manualSupplementalSet)||
+        state.executionGroups?.some(g=>g.optionIds.includes(replacementSlotId))||
+        !state.liveAddedExercises?.some(e=>e.identity.slotId===replacementSlotId&&e.liveSubstitution?.sourceSlotId===sourceSlotId))
+        return refuse('LIVE_SUBSTITUTION_UNDO_UNSTARTED_REPLACEMENT_REQUIRED');
+    return {status:'live_substitution_undo_review',policyVersion:'live-substitution-undo-v1',workoutId:state.workoutId,
+        revision:state.revision,sourceSlotId,replacementSlotId,eventId:event.id,
+        sourceRowIds:source.map(r=>r.id),replacementRowIds:replacement.map(r=>r.id)};
+}
 export function reduceWorkout(state,event){return reduceWorkoutInternal(state,event);}
 function reduceWorkoutInternal(state,event,replay){
     if(!state||state.schemaVersion!==1||!Array.isArray(state.events)||!Array.isArray(state.rows)||
@@ -1239,6 +1258,19 @@ function reduceWorkoutInternal(state,event,replay){
             next.rows.splice(index+ids.size,0,...e.targets.map((t,i)=>({id:JSON.stringify([e.identity.slotId,i+1]),
                 identity:structuredClone(e.identity),kind:'working',position:i+1,issuedTarget:structuredClone(t),
                 target:structuredClone(t),status:'pending',actual:null,completedAt:null,liveAddition:true})));
+            break;
+        }
+        case 'undo_live_substitution':{
+            if(event.approved!==true||event.rowId!==undefined||event.actual!==undefined||event.target!==undefined)
+                return refuse('EXACT_LIVE_SUBSTITUTION_UNDO_APPROVAL_REQUIRED');
+            const review=reviewLiveSubstitutionUndo(state,event.review?.sourceSlotId);
+            if(review.status!=='live_substitution_undo_review'||JSON.stringify(review)!==JSON.stringify(event.review))
+                return refuse(review.reason??'EXACT_LIVE_SUBSTITUTION_UNDO_APPROVAL_REQUIRED');
+            next.rows=next.rows.filter(r=>!review.replacementRowIds.includes(r.id));
+            next.liveAddedExercises=next.liveAddedExercises.filter(e=>e.identity.slotId!==review.replacementSlotId);
+            for(const r of next.rows.filter(r=>review.sourceRowIds.includes(r.id))){
+                r.status='pending';r.completedAt=null;delete r.manualRosterOmission;delete r.liveSubstituted;
+            }
             break;
         }
         case 'edit_live_roster':{

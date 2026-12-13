@@ -1,0 +1,23 @@
+name: Mounted general PHUL builder
+on:
+  push:
+    branches: ['draft/m3e-numeric-history-after-b926']
+    paths:
+      - 'rewrite-engine/mounted-phul-builder.mjs'
+      - '.github/workflows/phul-mounted-builder.yml'
+permissions:
+  contents: read
+jobs:
+  mounted:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+      - run: |
+          export CHROME_BIN="$(command -v google-chrome || command -v chromium)"
+          node scripts/finalize-release.mjs
+          PURSUIT_GENERAL_PHUL_ONLY=1 node rewrite-engine/legacy-browser-staging-pilot.mjs

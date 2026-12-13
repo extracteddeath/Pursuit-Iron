@@ -1,0 +1,95 @@
+import {createElement} from 'react';
+import {createRoot} from 'react-dom/client';
+import {createAppStorageOwnership} from '../modules/app-storage-ownership.js';
+import {openBrowserWorkspaceStore} from './browser-workspace-store.mjs';
+import {createBrowserTrainingController} from './browser-training-controller.mjs';
+import {createTrainingScreenSession} from './browser-training-screen.mjs';
+import {RewriteTrainingScreen} from './browser-training-view.mjs';
+import {restoreWorkout} from './session-runtime.mjs';
+
+export async function runMountedPhulBuilder(){
+    const check=(condition,message)=>{if(!condition)throw Error(message);};
+    const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+    const owner=createAppStorageOwnership(navigator.locks);
+    await owner.acquire();
+    const host=document.createElement('div');document.body.append(host);
+    let store,root,serial=0,creation,start;
+    const button=name=>[...host.querySelectorAll('button')].find(b=>b.textContent===name&&!b.disabled&&b.getClientRects().length);
+    const wait=async(fn,label)=>{
+        const until=performance.now()+15000;
+        while(performance.now()<until){const hit=fn();if(hit)return hit;await new Promise(r=>setTimeout(r,25));}
+        throw Error(label+' '+JSON.stringify({creation:creation?.reason,start:start?.reason,detail:start?.detail})+' '+host.innerText.slice(-1800));
+    };
+    const press=async name=>(await wait(()=>button(name),name)).click();
+    const change=(field,value)=>{
+        const proto=field.tagName==='SELECT'?HTMLSelectElement.prototype:HTMLInputElement.prototype;
+        Object.getOwnPropertyDescriptor(proto,'value').set.call(field,value);
+        field.dispatchEvent(new Event(field.tagName==='SELECT'?'change':'input',{bubbles:true}));
+    };
+    const field=label=>[...host.querySelectorAll('label')].find(el=>el.firstChild?.textContent===label)?.querySelector('input,select');
+    const step=async n=>{
+        (await wait(()=>host.querySelector('[data-builder-go-to="'+n+'"]:not(:disabled)'),'builder step '+n)).click();
+        await wait(()=>host.querySelector('.wpb-rewrite-builder')?.dataset.builderStep===String(n),'selected step '+n);
+    };
+    const mount=controller=>{
+        const session=createTrainingScreenSession(controller,{today:()=> '2026-12-01',newId:()=> 'mounted-phul-'+(++serial),
+            clock:()=>({timebaseId:'phul-clock',elapsedMs:1000,wallMs:Date.UTC(2026,11,1,12)})});
+        // Observe only requests made through the rendered controls.
+        const observed={...session,async reviewCreatePlan(q){creation=await session.reviewCreatePlan(q);return creation;},
+            async reviewStart(q){start=await session.reviewStart(q);return start;}};
+        root=createRoot(host);root.render(createElement(RewriteTrainingScreen,{session:observed}));
+    };
+    try{
+        store=await openBrowserWorkspaceStore({indexedDB,ownership:owner});
+        check(await store.initializeEmpty({accepted:true}),'initialize synthetic fresh workspace');
+        const controller=createBrowserTrainingController(store);
+        const initial=await store.read();mount(controller);
+        await press('Create your first plan');
+        change(await wait(()=>field('Plan name'),'plan name'),'PHUL from split picker');
+        await step(1);
+        const picker=await wait(()=>field('Weekly split'),'weekly split');
+        check([...picker.options].some(o=>o.value==='phul'),'PHUL option present');
+        change(picker,'phul');
+        await wait(()=>picker.value==='phul'&&field('Days per week')?.value==='4','four-day PHUL');
+        await step(4);
+        const anchors=[...host.querySelectorAll('[data-builder-strength-exposure]')].map(e=>e.dataset.builderStrengthExposure);
+        check(same(anchors,['d1:barbell_bench','d1:barbell_row','d2:back_squat','d2:rdl']),'editable power anchors '+JSON.stringify(anchors));
+        await step(6);await press('Review new plan');
+        await wait(()=>host.querySelector('[data-settings-review]')&&button('Apply reviewed plan'),'plan preview');
+        const preview=creation?.proposal?.plan;
+        check(preview?.preferences.split==='phul'&&preview.weeks.length===4,'review PHUL plan');
+        check(same(await store.read(),initial),'preview read only');
+        await press('Apply reviewed plan');
+        await wait(()=>!host.querySelector('[data-settings-review]')&&host.innerText.includes('PHUL from split picker'),'plan saved');
+        const saved=await store.read(),plan=saved.plans[0],day=plan.weeks[0].sessions[0];
+        check(saved.plans.length===1&&same(plan.weeks,preview.weeks)&&saved.selectedTrainingPlanId===plan.id,'approved plan saved exactly');
+        // Register synthetic stock with the gym owner, then reopen the saved plan.
+        const gym={id:'phul-gym',label:'Fixture gym',active:true,equipment:plan.preferences.equipment,
+            stocks:[{id:'stock',label:'Fixture stock',inventory:{kind:'grid',unit:'lb',minimum:5,maximum:200,increment:2.5}}],
+            movements:day.exercises.map(e=>({exerciseId:e.exerciseId,defaultId:'fixture-'+e.exerciseId,
+                variants:[{id:'fixture-'+e.exerciseId,label:'Fixture equipment',active:true,stockId:'stock',attachments:['none'],defaultAttachmentId:'none'}]}))};
+        const request={operationId:'register-phul',expectedWorkspaceRevision:saved.revision,
+            expectedRegistryRevision:saved.gymRegistry?.revision??0,defaultGymId:gym.id,gyms:[gym]};
+        const gr=await controller.reviewGyms(request);
+        check(gr.status==='gym_registry_review','gym owner '+gr.reason);
+        const applied=await controller.saveGyms({request,review:gr,approval:{accepted:true,fingerprint:gr.approvalFingerprint}});
+        check(applied.status==='gym_registry_update_ready','register stock '+applied.reason);
+        root.unmount();root=null;mount(controller);
+        await press('Start workout');
+        const prep=await wait(()=>host.querySelector('[data-scheduled-preparation]:not([hidden])'),'workout setup');
+        for(const e of day.exercises){
+            const input=await wait(()=>[...prep.querySelectorAll('[data-start-equipment-status="gym_binding_ready"] input')].find(f=>f.name===e.slotId&&!f.disabled),'registered slot '+e.slotId);
+            change(input,'40');
+        }
+        const beforeIssue=await store.read();
+        await press('Review prescribed sets');await wait(()=>button('Start reviewed workout'),'workout preview');
+        check(start.status==='workout_start_review'&&same(await store.read(),beforeIssue),'review without issue');
+        await press('Start reviewed workout');await wait(()=>host.querySelector('[data-workout-header]')&&host.querySelector('[data-row-id]'),'first issued logger');
+        const issued=await store.read(),active=issued.activeWorkout,work=active.rows.filter(r=>r.kind==='working');
+        const expected=day.exercises.flatMap(e=>Array(e.sets).fill(e.slotId));
+        check(same(work.map(r=>r.identity.slotId),expected)&&work.length===21,'exact first-day working rows');
+        check(same(restoreWorkout(active).state,active)&&same(issued.history,beforeIssue.history),'issued replay and history');
+        return {split:plan.preferences.split,previewWeeks:preview.weeks.length,approvedPlan:plan.id,powerAnchors:anchors,
+            firstDay:day.dayId,workingSets:work.length,registeredMovements:day.exercises.length,loggerMounted:true,exactReplay:true};
+    }finally{root?.unmount();store?.close();host.remove();owner.release();}
+}

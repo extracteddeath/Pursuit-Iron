@@ -24,6 +24,7 @@ jobs:
           grep -F '# M3E_AVERAGE_DRAFT_ATOMIC ' "$RUNNER_TEMP/prototype-domain.log"
           grep -F '# M3E_ATOMIC_PAIR_CONVERSION ' "$RUNNER_TEMP/prototype-domain.log"
           grep -F '# M3E_EXPLICIT_PARTNER_SELECTION ' "$RUNNER_TEMP/prototype-domain.log"
+          grep -F '# M3E_GENERAL_PAIR_UNDO ' "$RUNNER_TEMP/prototype-domain.log"
           grep -F '# M3E_PORTABLE_TUNING_FRAME ' "$RUNNER_TEMP/prototype-domain.log"
       - name: Registered inventory and active recovery transactions
         run: |

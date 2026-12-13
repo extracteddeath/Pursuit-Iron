@@ -568,3 +568,15 @@ test('latest ordinary pair addition conversion and removal each have exact repla
     assert.equal(reviewLiveSequence(again,{slotId:'a',action:'undo_change',sourceEventId:removed.events.at(-1).id}).reason,'LIVE_PAIR_UNDO_REQUIRES_LATEST_CHANGE');
     console.log('M3E_GENERAL_PAIR_UNDO',JSON.stringify({addition:true,conversion:true,removal:true,exactPriorGroup:true,staleRefused:true,immutable:true,coldReplay:true}));
 });
+
+
+test('repeated pair Undo reconstructs from a single forward replay without recursive prefix expansion',()=>{
+    const initial=start(),s=issueWorkout({...initial.issuance,exercises:initial.issuance.exercises.map(e=>({...e,role:'hypertrophy_isolation'}))}).state;
+    let current=s;
+    for(let i=0;i<24;i++){
+        current=apply(current,'edit_live_sequence',{approved:true,sequenceChange:{slotId:'a',action:'add'}});
+        current=apply(current,'edit_live_sequence',{approved:true,sequenceChange:{slotId:'a',action:'undo_change',sourceEventId:current.events.at(-1).id}});
+    }
+    assert.deepEqual(current.executionGroups,s.executionGroups);assert.deepEqual(current.rows,s.rows);assert.equal(current.events.length,48);
+    assert.deepEqual(restoreWorkout(current).state,current);
+});

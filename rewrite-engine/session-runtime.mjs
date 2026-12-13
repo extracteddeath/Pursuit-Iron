@@ -361,13 +361,13 @@ function advanceRestMaximum(before,after,event,maximum){
     return maximum;
 }
 function retainedRestMaximum(state){
-    let r=issueWorkoutWithPolicy(state.issuance,true),maximum=0;
+    let r=issueWorkoutWithPolicy(state.issuance,true),maximum=0,predecessor;
     for(const event of state.events){
         if(r.status!=='session_ready')return null;
         const before=r.state;
-        r=reduceWorkoutInternal(before,event,{retainedMaximum:maximum});
+        r=reduceWorkoutInternal(before,event,{retainedMaximum:maximum,pairUndoPredecessor:predecessor});
         if(r.status!=='session_ready'||r.reason==='ALREADY_APPLIED')return null;
-        maximum=advanceRestMaximum(before,r.state,event,maximum);
+        maximum=advanceRestMaximum(before,r.state,event,maximum);predecessor=before;
     }
     return r.status==='session_ready'&&timerIdentity(r.state)===timerIdentity(state)?maximum:null;
 }
@@ -538,7 +538,8 @@ export function reviewLiveExerciseOrder(state,q){
 // Live sequential pairing uses the existing execution group state machine.
 // A live group never overwrites issuance, and only an untouched live-created
 // group can be removed. Issued groups remain protected.
-export function reviewLiveSequence(state,q,catalog){
+export function reviewLiveSequence(state,q,catalog){return reviewLiveSequenceInternal(state,q,catalog);}
+function reviewLiveSequenceInternal(state,q,catalog,replayPredecessor){
     if(state?.issuance?.freestyle?.pairedRoutine&&state.issuance.freestyle.progression)return refuse('REVIEWED_PAIRED_PROGRESSION_TOPOLOGY_PROTECTED');
     if(state?.status!=='active'||!q||!key(q.slotId)||state.issuance.shortSession||
         state.issuance.temporarySession||state.issuance.interruptionReturn||
@@ -588,16 +589,20 @@ export function reviewLiveSequence(state,q,catalog){
         const prior=state.events.at(-1),choice=prior?.sequenceChange;
         if(prior?.type!=='edit_live_sequence'||prior.id!==q.sourceEventId||
             !['add','add_superset','remove','convert'].includes(choice?.action))return refuse('LIVE_PAIR_UNDO_REQUIRES_LATEST_CHANGE');
-        let recovered=issueWorkoutWithPolicy(state.issuance,true);
-        if(recovered.status!=='session_ready')return refuse('LIVE_PAIR_UNDO_REPLAY_REQUIRED');
-        let maximum=0;
-        for(const event of state.events.slice(0,-1)){
-            const before=recovered.state;
-            recovered=reduceWorkoutInternal(before,event,{retainedMaximum:maximum});
-            if(recovered.status!=='session_ready'||recovered.reason==='ALREADY_APPLIED')return refuse('LIVE_PAIR_UNDO_REPLAY_REQUIRED');
-            maximum=advanceRestMaximum(before,recovered.state,event,maximum);
+        let previous=replayPredecessor,maximum=0;
+        if(!previous){
+            let recovered=issueWorkoutWithPolicy(state.issuance,true),predecessor;
+            if(recovered.status!=='session_ready')return refuse('LIVE_PAIR_UNDO_REPLAY_REQUIRED');
+            for(const event of state.events.slice(0,-1)){
+                const before=recovered.state;
+                recovered=reduceWorkoutInternal(before,event,{retainedMaximum:maximum,pairUndoPredecessor:predecessor});
+                if(recovered.status!=='session_ready'||recovered.reason==='ALREADY_APPLIED')return refuse('LIVE_PAIR_UNDO_REPLAY_REQUIRED');
+                maximum=advanceRestMaximum(before,recovered.state,event,maximum);predecessor=before;
+            }
+            previous=recovered.state;
         }
-        const previous=recovered.state,review=reviewLiveSequence(previous,choice);
+        if(previous.revision!==state.revision-1)return refuse('LIVE_PAIR_UNDO_REPLAY_REQUIRED');
+        const review=reviewLiveSequence(previous,choice);
         if(review.status!=='live_sequence_review')return refuse('LIVE_PAIR_UNDO_SOURCE_CHANGED');
         const optionIds=review.optionIds??review.group.optionIds;
         if(!optionIds.includes(q.slotId)||state.rows.some(r=>optionIds.includes(r.identity.slotId)&&r.status!=='pending')||
@@ -1083,7 +1088,7 @@ function reduceWorkoutInternal(state,event,replay){
         case 'edit_live_sequence':{
             if(event.approved!==true||event.rowId!==undefined||event.actual!==undefined||event.target!==undefined)
                 return refuse('EXPLICIT_LIVE_SEQUENCE_APPROVAL_REQUIRED');
-            const review=reviewLiveSequence(state,event.sequenceChange);
+            const review=reviewLiveSequenceInternal(state,event.sequenceChange,undefined,replay?.pairUndoPredecessor);
             if(review.status!=='live_sequence_review')return refuse(review.reason);
             if(review.orderedRowIds){const byId=new Map(next.rows.map(r=>[r.id,r]));next.rows=review.orderedRowIds.map(id=>byId.get(id));}
             if(review.action==='undo_change')next.executionGroups=review.restoredGroups;
@@ -1395,13 +1400,13 @@ function restoreWorkoutWithLegacyAmplifierPolicy(snapshot){
     function replay(issuance){
         let result=issueWorkoutWithPolicy(issuance,true);
         if(result.status!=='session_ready')return result;
-        let maximum=0;
+        let maximum=0,predecessor;
         for(const event of snapshot.events){
             const before=result.state;
-            result=reduceWorkoutInternal(before,event,{retainedMaximum:maximum});
+            result=reduceWorkoutInternal(before,event,{retainedMaximum:maximum,pairUndoPredecessor:predecessor});
             if(result.status!=='session_ready'||result.reason==='ALREADY_APPLIED')
                 return refuse('RESTORED_EVENT_REPLAY_FAILED');
-            maximum=advanceRestMaximum(before,result.state,event,maximum);
+            maximum=advanceRestMaximum(before,result.state,event,maximum);predecessor=before;
         }
         if(result.state.workoutId!==snapshot.workoutId||result.state.revision!==snapshot.revision)
             return refuse('RESTORED_REVISION_MISMATCH');

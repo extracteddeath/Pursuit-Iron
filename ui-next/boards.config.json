@@ -91,5 +91,41 @@
   "gate": {
    "div:Technique": "cuesOn"
   }
+ },
+ "You": {
+  "replace": {
+   ">H</div>": ">{{initial}}</div>",
+   ">Haiden</div>": ">{{name}}</div>",
+   "Intermediate \u00b7 5 days a week \u00b7 lb": "{{youSub}}",
+   ">Intermediate</div><div style=\"font-size:13px\">Overhead press +4 lb to Intermediate</div>": ">{{stdLvl}}</div><div style=\"font-size:13px\">{{stdNext}}</div>",
+   ">Level 12</h2>": ">{{lvlT}}</h2>",
+   "640 / 900 XP to 13": "{{lvlXp}}",
+   "aria-label=\"Strength Score 57 of 100\"": "aria-label=\"{{scoreAria}}\"",
+   "stroke-dasharray=\"103.9 182.2\"": "stroke-dasharray=\"{{scoreDash}}\"",
+   ">57<": ">{{scoreV}}<"
+  }
+ },
+ "Settings": {
+  "gate": {
+   "a:Engine update": "engineUpdate"
+  }
+ },
+ "YouTablet": {
+  "replace": {
+   ">H</div>": ">{{initial}}</div>",
+   ">Haiden</div>": ">{{name}}</div>",
+   "Intermediate \u00b7 5 days a week \u00b7 lb": "{{youSub}}",
+   ">Intermediate</div><div style=\"font-size:13px\">Overhead press +4 lb to Intermediate</div>": ">{{stdLvl}}</div><div style=\"font-size:13px\">{{stdNext}}</div>",
+   ">Level 12</h2>": ">{{lvlT}}</h2>",
+   "640 / 900 XP to 13": "{{lvlXp}}",
+   "aria-label=\"Strength Score 57 of 100\"": "aria-label=\"{{scoreAria}}\"",
+   "stroke-dasharray=\"103.9 182.2\"": "stroke-dasharray=\"{{scoreDash}}\"",
+   ">57<": ">{{scoreV}}<"
+  }
+ },
+ "SettingsTablet": {
+  "gate": {
+   "a:Engine update": "engineUpdate"
+  }
  }
 }

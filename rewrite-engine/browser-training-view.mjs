@@ -5503,9 +5503,10 @@ function BuilderForm({busy,onReview,failedReview,choices:q,setChoices:setQ,lift,
     const values=xs=>xs.map(value=>({value,label:label(value)}));
     const num=(title,value,min,max,onChange)=>h('label',null,title,h(UiField,{type:'number',min,max,step:1,required:true,
         value,disabled:busy,onChange:e=>onChange(e.target.value===''?'':Number(e.target.value))}));
-    const toggle=(title,key,description)=>h('label',{key,className:'wpb-builder-policy-toggle','data-builder-policy':key},h(UiField,{type:'checkbox',checked:q[key],disabled:busy,
-        onChange:e=>key==='allowSupersets'&&!e.target.checked?setQ(old=>({...old,allowSupersets:false,automaticPairing:old.automaticPairing==='superset'?'none':old.automaticPairing})):update(key,e.target.checked)}),title,
-        description&&h('small',{className:'wpb-builder-policy-description'},description));
+    const toggle=(title,key,description)=>h('div',{key,className:'wpb-builder-policy-toggle','data-builder-policy':key},
+        h('label',null,h(UiField,{type:'checkbox',checked:q[key],disabled:busy,'aria-describedby':description?'builder-policy-'+key:undefined,
+            onChange:e=>key==='allowSupersets'&&!e.target.checked?setQ(old=>({...old,allowSupersets:false,automaticPairing:old.automaticPairing==='superset'?'none':old.automaticPairing})):update(key,e.target.checked)}),title),
+        description&&h('small',{id:'builder-policy-'+key,className:'wpb-builder-policy-description'},description));
     const days=builderDays(q.split,q.count);
     const currentRequest=normalizeBuilderChoices(q);
     const currentRefusal=failedReview?.key===JSON.stringify(currentRequest)?failedReview:null;

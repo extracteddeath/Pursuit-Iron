@@ -595,3 +595,38 @@ test('ordinary planned pair may be removed for this workout only and exact Undo 
     const first=apply(s,'complete',{rowId:g.rowIds[0],actual:actual()});assert.equal(reviewLiveSequence(first,choice).reason,'ISSUED_PAIR_NOT_UNSTARTED');
     console.log('M3E_ISSUED_PAIR_LOCAL_REMOVAL',JSON.stringify({localOnly:true,issuedRetained:true,setsRetained:true,startedProtected:true,exactUndo:true,coldReplay:true}));
 });
+
+
+test('unequal live scheduled alternating pairs preserve both doses, ordinary tail rest, undo and cold receipts',()=>{
+    for(const [countA,countB] of [[4,2],[2,4]]){
+        const initial=start(),s=issueWorkout({...initial.issuance,allowSupersets:true,
+            exercises:initial.issuance.exercises.map((e,i)=>({...e,role:'hypertrophy_isolation',activeSeconds:35,
+                targets:Array.from({length:i?countB:countA},()=>target())}))}).state;
+        const q={slotId:'a',action:'add_superset'},review=reviewLiveSequence(s,q,EXERCISES);
+        assert.equal(review.status,'live_sequence_review',JSON.stringify(review));
+        assert.equal(review.schedule.kind,'unequal_live_v1');
+        assert.deepEqual([review.schedule.setsA,review.schedule.setsB,review.schedule.rounds,review.schedule.tailSets],[countA,countB,2,2]);
+        const paired=apply(s,'edit_live_sequence',{approved:true,sequenceChange:q}),g=paired.executionGroups[0];
+        const [ar,br]=['a','b'].map(slot=>s.rows.filter(r=>r.identity.slotId===slot));
+        const expected=[ar[0],br[0],ar[1],br[1],...(countA>countB?ar:br).slice(2)].map(r=>r.id);
+        assert.deepEqual(g.rowIds,expected);assert.deepEqual(paired.rows,s.rows);assert.deepEqual(paired.issuance,s.issuance);
+        assert.deepEqual(restoreWorkout(paired).state,paired);
+        const undo=reviewLivePairOptions(paired,{slotId:'a',expectedRevision:paired.revision},EXERCISES).options.find(o=>o.choice.action==='undo_change');
+        assert.equal(undo.review.status,'live_sequence_review');
+        const undone=apply(paired,'edit_live_sequence',{approved:true,sequenceChange:undo.choice});
+        assert.deepEqual(undone.executionGroups,[]);assert.deepEqual(undone.rows,s.rows);
+        assert.equal(reduceWorkout(paired,event(paired,'complete',{rowId:expected[1],actual:actual()})).reason,'EXECUTION_GROUP_ORDER_REQUIRED');
+        let done=paired;
+        for(const [i,id] of expected.entries()){
+            const row=done.rows.find(r=>r.id===id);
+            done=apply(done,'complete',{rowId:id,actual:actual(row.target.load,row.target.reps,row.target.rir)});
+            if(i===4){assert.equal(done.timer.nextRowId,expected[5]);assert.equal(done.timer.deadline-done.timer.startedAt,90000);}
+            assert.deepEqual(restoreWorkout(done).state,done);
+        }
+        done=apply(done,'finish');const receipts=workoutReceipts(done);
+        assert.equal(receipts.status,'receipts_ready');
+        assert.deepEqual(receipts.receipts.map(r=>r.plannedWorkingSets).sort((a,b)=>a-b),[2,4]);
+        assert.deepEqual(restoreWorkout(done).state,done);
+    }
+    console.log('M3E_UNEQUAL_LIVE_ALTERNATING',JSON.stringify({bothDirections:true,exactOrder:true,tailRest:true,unchangedIssuance:true,undo:true,orderEnforced:true,coldReplay:true,exactReceiptDose:true}));
+});

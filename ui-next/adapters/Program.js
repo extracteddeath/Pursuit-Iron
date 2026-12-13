@@ -5,12 +5,15 @@
 //   sets / reps / RIR / method → reviewPlanSettings('edit_program_prescription')
 //   rest                       → reviewPlanSettings('edit_program_rest')
 //   order (one step)           → reviewPlanSettings('reorder_exercises')
+// Rest editability: programRestEditable (plan-operations.mjs), the engine's own gate.
 //   then acceptPlanSettings({accepted, fingerprint}).
 // What is editable comes from the engine's own bounds
 // (manualProgramPrescriptionBounds, personalExerciseOrderEditable); main
 // lifts, percentage, top-set and other protected rows stay locked.
 import {Adapter} from '../board.js';
-import {manualProgramPrescriptionBounds,personalExerciseOrderEditable,personalAuthoredRestEditable} from '../../rewrite-engine/prescription-policy.mjs';
+import {manualProgramPrescriptionBounds,personalExerciseOrderEditable} from '../../rewrite-engine/prescription-policy.mjs';
+// Canonical rest gate shared with the classic view (#1336 C1).
+import {programRestEditable} from '../../rewrite-engine/plan-operations.mjs';
 import {planCustomCatalog} from '../../rewrite-engine/custom-exercise-catalog.mjs';
 import {EXERCISES} from '../../modules/next-engine/exercise-db.js';
 import {publicSplitName} from '../../modules/next-engine/method-policy.js';
@@ -23,16 +26,6 @@ const WHY={PROGRAM_PRESCRIPTION_OUTSIDE_REVIEWED_POLICY:'outside what this lift 
 const why=r=>WHY[r]??words(r);
 const LABEL={chest:'Chest',back:'Back',side_delts:'Side delts',rear_delts:'Rear delts',front_delts:'Front delts',biceps:'Biceps',triceps:'Triceps',quads:'Quads',
     hamstrings:'Hamstrings',glutes:'Glutes',calves:'Calves',core:'Abs',traps:'Traps',forearms:'Forearms',adductors:'Adductors',abductors:'Abductors',neck:'Neck',lower_back:'Lower back'};
-// Same gate as the classic view's ProgramRestEditor (non-continuous scope).
-// Asked in #1336 to export one shared predicate so both views stop copying it.
-const restOk=(w,s,e,cat)=>{
-    const p=e.prescription;
-    return !(!['hypertrophy_isolation','hypertrophy_compound'].includes(p.role)||p.policyVersion!=='reference-prescription-v1'||
-        ((e.userOwned||w.protectedSlotIds?.includes(e.slotId))&&!personalAuthoredRestEditable(w,s,e,cat))||e.protected||p.owner==='manual'||
-        p.progressionSelection?.source==='manual'||Object.values(p.ownership??{}).includes('user')||p.advancedTechnique||p.strengthScheme||p.straightCurve||
-        p.percentageProtocol||p.legacyPercentageReference||p.legacyAdvancedProgression||p.legacyEffortProfile||s.executionGroups?.some(g=>g.optionIds.includes(e.slotId)));
-};
-
 export class ProgramAdapter extends Adapter{
     constructor(ctx){super(ctx);this.state={week:null,day:0,open:-1,cmp:false,staged:[],step:null,msg:''};}
     get plan(){return this.screen.view?.plan;}
@@ -121,7 +114,7 @@ export class ProgramAdapter extends Adapter{
             daySum:list.length+' exercises · '+list.reduce((t,e)=>t+this.cur(e).sets,0)+' sets · ~'+Math.round(est)+' min',
             lifts:list.map((e,i)=>{
                 const c=this.cur(e),p=e.prescription,open=S.open===i;
-                const bounds=manualProgramPrescriptionBounds(w,s,e,cat),orderOk=personalExerciseOrderEditable(w,s,e,cat),rest=restOk(w,s,e,cat);
+                const bounds=manualProgramPrescriptionBounds(w,s,e,cat),orderOk=personalExerciseOrderEditable(w,s,e,cat),rest=!!planCustomCatalog(plan,EXERCISES)&&programRestEditable(w,s,e,cat,plan);
                 const lock=what=>()=>this.setState({msg:exerciseName(this.screen,e.exerciseId)+': '+what+' is set by the program for this lift'});
                 const st=(l,key,d,[min,max],show,kind='rx')=>{
                     const ok=kind==='rest'?rest:!!bounds;

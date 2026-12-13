@@ -21,7 +21,7 @@ Use a private window (or clear site data) for a fresh seed. `theme=` takes any o
 
 ## Try it inside the app
 
-`rewrite-engine/browser-training-entry.mjs` has a guarded hook. Open the app with `?ui=next`, which sets `localStorage['pi:ui-next']='1'`. `?ui=classic` turns it off. When the flag is off, nothing changes. Before production: add `ui-next/` to `scripts/finalize-release.mjs` runtime files so it works offline, or remove the hook.
+ui-next is development-only and is not wired into the app. Run it with `ui-next/dev.html` (real engine session, local dev profile). The earlier entry hook was removed because the release build (`scripts/module-graph.mjs`) correctly refuses modules outside `modules/`, `vendor/` and `rewrite-engine/`. Shipping ui-next is a separate, approved step: add it to the release runtime files (offline manifest) and wire `mount.mjs` from the entry, coordinated with the engine programmer.
 
 ## How screens are built now (compiled boards + adapters)
 
@@ -56,7 +56,7 @@ ui-next/
   models/*.mjs        pure view-models: screen → plain values. All numbers and text decisions live here.
   screens/*.js        render a model with the kit, call session methods for actions
   app.js              navigation; PORTED decides which routes ui-next owns
-  mount.mjs           opt-in mount used by the entry hook
+  mount.mjs           mount for a future release hook (not wired: ui-next is development-only and outside the release graph; run it through dev.html)
   dev.html, dev.mjs   local harness with seeded real data
   fixtures/           real engine output used by model tests
   tools/shots.mjs     local screenshots

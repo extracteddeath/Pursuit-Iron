@@ -1,0 +1,62 @@
+// Programs — board ProgramLibrary (+ Tablet). Yours: screen.library (plans;
+// Open = session.select(planId) then Plan) and freestyle routines
+// (readFreestyleDashboard; Start → QuickStart with the routine). Templates:
+// the builder's split families (the only ones the engine builds — see
+// ENGINE-HANDOFF), each opening Builder preset. Code: reviewProgramShare →
+// acceptPlanSettings, with the board's default import options.
+import {Adapter} from '../board.js';
+
+const KIND={cycle:'Cycle',block:'Block',continuous:'Auto Coach'};
+const SPLIT={full_body:'Full body',upper_lower:'Upper / Lower',ppl:'Push / Pull / Legs',ulppl:'Upper / Lower + PPL',pplul:'PPL + Upper / Lower',arnold:'Arnold split'};
+const TPL=[['full_body','Full body','Every session trains the whole body','3 d','Full body'],['upper_lower','Upper / Lower','Balanced split','4 d','Split'],
+    ['ppl','Push / Pull / Legs','Higher volume','6 d','Split'],['ulppl','Upper / Lower + PPL','Five days, two rhythms','5 d','Split'],['pplul','PPL + Upper / Lower','Five days, push first','5 d','Split'],['arnold','Arnold split','Chest/back, shoulders/arms, legs','6 d','Split']];
+
+export class ProgramLibraryAdapter extends Adapter{
+    constructor(ctx){super(ctx);this.state={tab:0,tf:'All',code:''};this.free=null;}
+    mount(){void this.fetch(rev=>this.session.readFreestyleDashboard({workspaceRevision:rev})).then(f=>{this.free=f?.status==='freestyle_routines_ready'?f:null;this.forceUpdate();});}
+    async open(p){
+        if(p.id!==this.screen.selectedPlanId){
+            const r=await this.run(()=>this.session.select(p.id));
+            if(r?.status!=='training_screen_ready'){this.setState({deadMsg:'Can’t switch now · '+String(r?.reason??'').toLowerCase().replace(/_/g,' ')});return;}
+        }
+        this.ctx.go('Plan');
+    }
+    async share(){
+        const r=await this.run(()=>this.session.exportProgramShare({workspaceRevision:this.screen.workspaceRevision,kind:'program',title:''}),{refresh:false});
+        const code=r?.code??r?.share?.code;
+        if(!code){this.setState({deadMsg:'No code · '+String(r?.reason??r?.status??'').toLowerCase().replace(/_/g,' ')});return;}
+        try{await navigator.clipboard?.writeText(code);}catch{}
+        this.setState({deadMsg:'Share code copied: '+code});
+    }
+    async importCode(){
+        const code=this.state.code.trim();
+        const rv=await this.run(()=>this.session.reviewProgramShare({workspaceRevision:this.screen.workspaceRevision,code,repeatWeeks:1,equipment:'gym',allowBodyweight:true,
+            allowSupersets:true,includeWarmups:true,maximumSessionSeconds:75*60,legacyMapping:null}),{refresh:false});
+        if(rv?.status!=='operation_review'){this.setState({deadMsg:'Code not accepted · '+String(rv?.reason??rv?.status??'').toLowerCase().replace(/_/g,' ')});return;}
+        const r=await this.run(()=>this.session.acceptPlanSettings({accepted:true,fingerprint:rv.approvalFingerprint}));
+        if(/unresolved|refus/.test(r?.status??'')){this.setState({deadMsg:'Not imported · '+String(r?.reason??'').toLowerCase().replace(/_/g,' ')});return;}
+        this.ctx.go('Plan');
+    }
+    renderVals(){
+        const S=this.state,set=o=>this.setState(o),s=this.screen;
+        const seg=on=>({on:on?'true':'false',bg:on?'var(--s)':'transparent'});
+        const chip=on=>({on:on?'true':'false',r:on?'12px':'999px',bg:on?'var(--p)':'var(--sch)',fg:on?'var(--op)':'var(--os)'});
+        const act=(t,go,href)=>({t,href:href??'',isLink:!!href,isBtn:!href,go});
+        const plans=(s.library??[]).map(p=>{const on=p.id===s.selectedPlanId,done=p.completedWeeks>=p.weeks;
+            return {n:p.name,tag:on?'ACTIVE':done?'FINISHED':'SAVED',d:[KIND[p.kind]??p.kind,SPLIT[p.split]??'',p.weeks+' weeks',p.completedWeeks?p.completedWeeks+' done':''].filter(Boolean).join(' · '),
+                bg:on?'var(--pc)':'var(--scl)',fg:on?'var(--opc)':'var(--os)',
+                acts:[act(on?'Open':'Switch to',()=>void this.open(p)),...(on?[act('Share code',()=>void this.share())]:[])]};});
+        const routines=(this.free?.routines??[]).map(r=>({n:r.name,tag:'ROUTINE',d:'Routine · '+(r.exercises?.length??r.slots?.length??0)+' lifts',bg:'var(--scl)',fg:'var(--os)',
+            acts:[act('Start',()=>this.ctx.go('QuickStart',{routineId:r.id}))]}));
+        const c=S.code.replace(/[^A-Za-z0-9]/g,'');
+        return {
+            tabs:['Yours','Templates','Code'].map((t,i)=>({t,...seg(S.tab===i),pick:()=>set({tab:i})})),tMine:S.tab===0,tTpl:S.tab===1,tCode:S.tab===2,
+            mine:[...plans,...routines],
+            tf:['All','Full body','Split'].map(t=>({t,...chip(S.tf===t),pick:()=>set({tf:t})})),
+            tpl:TPL.filter(t=>S.tf==='All'||t[4]===S.tf).map(t=>({n:t[1],d:t[2],days:t[3],go:()=>this.ctx.go('Builder',{split:t[0]})})),
+            code:S.code,setCode:e=>set({code:e.target.value.toUpperCase().slice(0,64)}),codeOk:c.length>=10,codeBad:c.length>0&&c.length<10&&S.code.length>=6,
+            importCode:()=>void this.importCode(),
+            toastOn:!!S.deadMsg,toast:S.deadMsg??'',hideToast:()=>set({deadMsg:''}),deadOn:!!S.deadMsg,deadMsg:S.deadMsg??'',deadHide:()=>set({deadMsg:''}),dead0:()=>this.ctx.go('Builder'),dead1:()=>void this.importCode(),dead2:()=>this.ctx.go('ImportProgram')
+        };
+    }
+}

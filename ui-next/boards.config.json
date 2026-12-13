@@ -189,5 +189,10 @@
    "Calculators use your Home gym": "{{gymTxt}}",
    "From your Back Squat e1RM of <b style=\"color:var(--os)\">304</b>": "From your {{refLift}} e1RM of <b style=\"color:var(--os)\">{{refE1}}</b>"
   }
+ },
+ "ProgramLibrary": {
+  "replace": {
+   "<span class=\"emph\" style=\"font-size:17px\">Upper / Lower \u00b7 4 days</span><span style=\"font-size:13px;color:var(--osv);line-height:18px\">Shared by a friend \u00b7 4 days \u00b7 6-week blocks. 3 lifts need equipment you don't have; they'll be swapped in review.</span><a href=\"Builder.dc.html\" style=\"height:44px;border-radius:999px;background:var(--p);color:var(--op);font-size:14px;font-weight:700;display:flex;align-items:center;justify-content:center\">Review and add</a>": "<span class=\"emph\" style=\"font-size:17px\">Shared program</span><span style=\"font-size:13px;color:var(--osv);line-height:18px\">Pursuit checks it against your gym and swaps lifts you can't load. You review every change before it's added.</span><button onClick=\"{{importCode}}\" style=\"height:44px;border-radius:999px;background:var(--p);color:var(--op);font-size:14px;font-weight:700;display:flex;align-items:center;justify-content:center\">Review and add</button>"
+  }
  }
 }

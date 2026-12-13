@@ -439,6 +439,26 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,comp
         !int(continuity.focusDirectPermille,700,900)))
         return fail('INVALID_REVIEWED_STRENGTH_CONTINUITY');
     if(personalPhaseSource!==null&&(input.phases.length!==1||archivedSeedOnly))return fail('PERSONAL_PHASE_SINGLE_DESTINATION_REQUIRED');
+    // The fixed Beginner variant has eight deadlift and eight squat sets
+    // each week. The production catalog credits glutes 1 and .5 respectively,
+    // so its mandatory fractional glute dose is 12 sets before accessories.
+    // The general novice balanced reference ceiling is 10. Use a narrowly
+    // scoped provisional method reference ceiling equal to the mandatory dose,
+    // not a general relaxation of recovery, direct dose or user-reviewed caps.
+    // Keep explicit reduced/maintenance priorities and reviewed bounds intact.
+    if(input.split==='five31_beginner'&&input.athlete.experience==='novice'&&
+        input.athlete.volumeApproach==='balanced'&&
+        (input.athlete.musclePriorities.glutes??'normal')==='normal'&&
+        !(input.athlete.reviewedDoseBounds??[]).some(t=>t.id==='fractional.glutes'||t.id==='direct.glutes')&&
+        input.phases.every(p=>p&&validBeginnerWaveBlock(input.days,p.phase,p.weeks,p.anchors))){
+        const squat=input.catalog?.find(e=>e.id==='back_squat'),deadlift=input.catalog?.find(e=>e.id==='conventional_deadlift');
+        const glutes=athlete.bounds.find(t=>t.id==='fractional.glutes');
+        if(squat?.muscles?.glutes?.credit===.5&&deadlift?.muscles?.glutes?.credit===1&&glutes?.max===10000){
+            glutes.max=12000;
+            athlete.assumptions.namedBeginnerGluteReference={policy:'named-beginner-mandatory-glute-v1',
+                previousCeiling:10000,ceiling:12000,requiredFractionalDose:12000,empiricalIndividualLimit:false};
+        }
+    }
     const phases=[],exposureAssignments=[];
     for(const p of input.phases){
         if(!p||!Object.hasOwn(phaseCurves,p.phase)||!int(p.weeks,1,104)||

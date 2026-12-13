@@ -5852,6 +5852,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
     const [alternativesFromToday,setAlternativesFromToday]=useState(false);
     const [programDayScope,setProgramDayScope]=useState(null),[programExerciseScope,setProgramExerciseScope]=useState(null);
     const [compactChromeOpen,setCompactChromeOpen]=useState(false),[compactNotesWorkout,setCompactNotesWorkout]=useState(null);
+    const [compactSetupScope,setCompactSetupScope]=useState(null);
     const [globalSearchOpen,setGlobalSearchOpen]=useState(false),[exerciseSearchTarget,setExerciseSearchTarget]=useState(null),[workoutSearchIndex,setWorkoutSearchIndex]=useState(null),[exerciseNotes,setExerciseNotes]=useState(null),[archivedNoteInventory,setArchivedNoteInventory]=useState(null);
     const pending=useRef(null),generation=useRef(0);
     const trainingRoot=useRef(null),reviewAnchor=useRef(null),fullWorkoutPosition=useRef(null),pendingFocusScroll=useRef(null);
@@ -6074,6 +6075,18 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
     const automaticSlot=focusRow?.identity.slotId??railRows.at(-1)?.id;
     const selectedWorkoutIndex=Math.max(0,railRows.findIndex(r=>r.id===(focusMode?automaticSlot:(railRows.some(row=>row.id===railSlot)?railSlot:automaticSlot))));
     const selectedWorkoutSlot=railRows[selectedWorkoutIndex]?.id;
+    const compactExerciseId=active?.rows.find(r=>r.identity.slotId===selectedWorkoutSlot)?.identity.exerciseId;
+    const compactSetupKey=active&&compactExerciseId?JSON.stringify([active.workoutId,selectedWorkoutSlot,compactExerciseId]):null;
+    const compactPinned=(workoutView?.pinnedNotes?.notes??[]).filter(n=>n.scope.exerciseId===compactExerciseId);
+    const compactCues=(screen?.exerciseSetups??[]).find(s=>s.exerciseId===compactExerciseId)?.fields??[];
+    const compactSetupOpen=!!compactSetupKey&&compactSetupScope===compactSetupKey;
+    useEffect(()=>{
+        if(!compactSetupOpen||page!=='Workout')return;
+        const outside=e=>{if(!e.target?.closest?.('[data-compact-setup-panel],[data-compact-setup-toggle]'))setCompactSetupScope(null);};
+        const escape=e=>{if(e.key==='Escape')setCompactSetupScope(null);};
+        document.addEventListener('pointerdown',outside,true);document.addEventListener('keydown',escape);
+        return ()=>{document.removeEventListener('pointerdown',outside,true);document.removeEventListener('keydown',escape);};
+    },[compactSetupOpen,page]);
     const levelRows=active?.rows.filter(r=>r.identity.slotId===selectedWorkoutSlot&&r.kind==='working'&&r.status==='pending')??[];
     const levelStock=workoutView?.actualEntryStock?.bySlotId?.[selectedWorkoutSlot];
     const levelAvailable=levelRows.length>0&&levelRows.every(r=>!r.manualSupplementalSet&&!r.acceptedLiveAdvice&&ordinaryPendingTargetEditable(active,r))&&!!levelStock?.loads?.length;
@@ -7962,7 +7975,13 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                     h('strong',null,railRows[selectedWorkoutIndex]?.name??'Workout'),
                     h('small',null,'Exercise '+(selectedWorkoutIndex+1)+' of '+railRows.length+' · '+(railRows[selectedWorkoutIndex]?.completedSets??0)+'/'+(railRows[selectedWorkoutIndex]?.workingSets??0)+' sets'+(focusGroup?' · '+(focusGroup.kind==='superset'?'Alternating':'Sequential')+' '+(focusGroup.rowIds.indexOf(focusRow?.id)+1)+'/'+focusGroup.rowIds.length:''))),
                 h(UiAction,{variant:'icon','data-icon-only':true,'data-compact-notes-open':true,'aria-label':'Exercise and workout notes',title:'Exercise and workout notes',disabled:busy,onClick:()=>openCompactWorkoutNotes(active.workoutId,active.rows.find(r=>r.identity.slotId===selectedWorkoutSlot)?.identity.exerciseId??null)},h(Pencil,{size:20,'aria-hidden':true})),
+                (compactPinned.length>0||compactCues.length>0)&&h(UiAction,{variant:'icon','data-icon-only':true,'data-compact-setup-toggle':true,'aria-expanded':compactSetupOpen,'aria-label':compactSetupOpen?'Collapse pinned setup':'Expand pinned setup',title:'Pinned setup',disabled:busy,onClick:()=>setCompactSetupScope(compactSetupOpen?null:compactSetupKey)},h('span',{'aria-hidden':true},'⌖')),
                 action(compactChromeOpen?'Less':'Details',()=>setCompactChromeOpen(v=>!v),busy,'text',{'data-compact-chrome-toggle':true,'aria-expanded':compactChromeOpen,'aria-label':compactChromeOpen?'Collapse workout details':'Expand workout details'})),
+            compactSetupOpen&&(compactPinned.length>0||compactCues.length>0)&&h('section',{className:'wpb-compact-setup-panel','data-compact-setup-panel':true,'aria-label':'Pinned setup and exercise notes'},
+                h('strong',null,'Pinned setup'),
+                compactCues.length>0&&h('dl',null,compactCues.map(f=>h('div',{key:f.key},h('dt',null,f.key),h('dd',null,f.value)))),
+                compactPinned.map(n=>h('p',{key:n.id,'data-compact-pinned-note':n.id},n.text)),
+                action('Edit notes',()=>{setCompactSetupScope(null);openCompactWorkoutNotes(active.workoutId,compactExerciseId);},busy,'text',{type:'button'})),
             freestyleActive&&h('p',{'data-freestyle-active':true,className:'wpb-rewrite-support'},'Freestyle · unscheduled workout'),
             h('div',{className:'wpb-rewrite-workout-progress'},
                 h('div',{className:'wpb-m3-workout-summary-line'},

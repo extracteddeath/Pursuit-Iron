@@ -109,3 +109,10 @@ jobs:
           set -o pipefail
           node --test --test-name-pattern='logical Rippler and J&T renew both tiers' rewrite-engine/browser-builder-draft.test.mjs | tee "$RUNNER_TEMP/feedback-logical-waves.log"
           test "$(grep -c '^# M3E_LOGICAL_WAVE_RENEWAL' "$RUNNER_TEMP/feedback-logical-waves.log")" -eq 2
+      - name: Actual named SBD Power runtime
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          set -o pipefail
+          node --test --test-name-pattern='named SBD Power executes' rewrite-engine/browser-builder-draft.test.mjs | tee "$RUNNER_TEMP/feedback-sbd.log"
+          test "$(grep -c '^# M3E_NAMED_SBD_POWER' "$RUNNER_TEMP/feedback-sbd.log")" -eq 2

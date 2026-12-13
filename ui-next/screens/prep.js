@@ -8,9 +8,10 @@
 // offers one active gym. Custom length: any whole number of minutes, 10–150.
 import {createElement as h,Fragment,useEffect,useRef,useState} from 'react';
 import {DetailBar,Scroll,Overline,Chips,Grp,Li,Note,OutlineButton,Footer,Button,Bar} from '../kit.js';
+import {BasisPanel} from './basis.js';
 import {prepModel,calibrationSlots,calibrationRequest,calibrationRefusal,TIME_CHOICES,customMinutes} from '../models/prep.mjs';
 
-export function PrepScreen({session,screen,initialMinutes=null,onBack,onStarted}){
+export function PrepScreen({session,screen,initialMinutes=null,onBack,onStarted,onRefresh}){
     const [need,setNeed]=useState([]);
     const slots=calibrationSlots(screen,need);
     const [loads,setLoads]=useState({}),[choice,setChoice]=useState(initialMinutes),[customRaw,setCustomRaw]=useState('');
@@ -39,7 +40,7 @@ export function PrepScreen({session,screen,initialMinutes=null,onBack,onStarted}
             setReview(r);setBusy(false);
         },250);
         return ()=>clearTimeout(t);
-    },[JSON.stringify(calibrations),minutes,custom,need.join()]);
+    },[JSON.stringify(calibrations),minutes,custom,need.join(),screen.workspaceRevision]);
     const m=prepModel(screen,calibrations===null?null:review,{minutes});
     const start=async()=>{
         setBusy(true);setError(null);
@@ -71,7 +72,8 @@ export function PrepScreen({session,screen,initialMinutes=null,onBack,onStarted}
             needLoads&&h('span',{style:{fontSize:12,lineHeight:'17px',color:'var(--osv)'}},'Enter every starting load to see the full review.'),
             loading&&h('div',{className:'nx-note'},h('span',{className:'emph',style:{fontSize:15,lineHeight:'19px'}},'Preparing today…'),
                 h(Bar,{value:60}),h('span',{style:{fontSize:12,lineHeight:'17px',color:'var(--osv)'}},'Matching equipment and rounding loads to your plates.')),
-            !loading&&m.refusal&&(minutes?h(Note,{tone:'ec',icon:'warn',title:minutes+' minutes can\'t fit the required work',
+            !loading&&review?.reason==='PERCENTAGE_LOAD_REVIEW_REQUIRED'&&h(BasisPanel,{session,screen,onApproved:onRefresh}),
+            !loading&&m.refusal&&review?.reason!=='PERCENTAGE_LOAD_REVIEW_REQUIRED'&&(minutes?h(Note,{tone:'ec',icon:'warn',title:minutes+' minutes can\'t fit the required work',
                     actions:[m.minimum&&m.minimum<=150?h(OutlineButton,{key:'min',onClick:()=>{setChoice('custom');setCustomRaw(String(m.minimum));}},m.minimum+' min'):
                         minutes<45&&h(OutlineButton,{key:'up',onClick:()=>setMinutes(minutes===20?30:45)},(minutes===20?30:45)+' min'),
                         h(OutlineButton,{key:'full',onClick:()=>setMinutes(null)},'Full session')]},m.refusal):

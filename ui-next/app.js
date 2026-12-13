@@ -65,7 +65,7 @@ export function NextApp({session,initial,renderClassic,initialRoute}){
     if(route==='Main'){chrome=true;body=h(TodayScreen,{screen,onStart:m=>go('WorkoutPrep',{minutes:m}),onResume:()=>go('Workout'),
         onPlan:()=>go('Plan'),onSearch:()=>go('Search'),onCoach:()=>go('Coach'),onQuick:()=>go('QuickStart')});}
     else if(route==='Themes')body=h(ThemesScreen,{onBack:()=>go('back')});
-    else if(route==='WorkoutPrep')body=h(PrepScreen,{session,screen,initialMinutes:params.minutes??null,onBack:()=>go('back'),
+    else if(route==='WorkoutPrep')body=h(PrepScreen,{session,screen,initialMinutes:params.minutes??null,onBack:()=>go('back'),onRefresh:refresh,
         onStarted:async()=>{await refresh();go('Workout');}});
     else if(ADAPTERS[route]){
         const board=wide&&TABLET[route]?TABLET[route]:route;

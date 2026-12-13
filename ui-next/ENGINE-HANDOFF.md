@@ -20,10 +20,7 @@ gap; **P3** = polish or data quality.
    - **Engine today:** `readExerciseAlternatives` refuses while a workout is active (`SWAP_VIEW_STALE_OR_ACTIVE`).
    - **Design:** Swap in the logger offers ranked alternatives with scope "This workout" / "Rest of block". The pain flow ("Swap for today") does too.
    - **Need:** `reviewLiveExerciseSwap({workoutRevision, slotId, exerciseId, scope:'workout'|'block'})` → accept. Logged sets stay; pending sets move to the new exercise with a starting load. A block scope also edits the future plan, with the usual review.
-2. **P1 · Edit pinned setup and favourites during a workout.**
-   - **Engine today:** Profile events refuse during a workout: `exercise_setup` with `EXERCISE_SETUP_ACTIVE_WORKOUT_LOCK`, and `exercise_favorite` with `EXERCISE_FAVORITE_ACTIVE_WORKOUT_LOCK`.
-   - **Design:** You pin setup (Rack 4, Safeties 9, Seat 3 …) mid-set from the logger. That is exactly when it gets written down.
-   - **Need:** Allow these two event types while a workout is active. Neither affects prescriptions. Until then the logger pins a text note via `saveExerciseNote({pinned:true})`, which does work.
+2. **Resolved and verified on the shared head (60c46c11, 2969e7de) · Edit pinned setup and favourites during a workout.** `reviewProfileChange` → `acceptProfileChange` for `exercise_favorite` now works with a workout in progress (UI verified).
 3. **P2 · Change a set's type.**
    - **Design:** A set's number opens a sheet with Working / Warm-up / To-failure.
    - **Engine today:** The engine has no event for this on an issued row. Only added supplemental sets can be removed (`removeLiveSet`).
@@ -100,5 +97,5 @@ gap; **P3** = polish or data quality.
 
 ## Already with the other developer (not repeated here)
 
-- Not requiring weights during the start review. **Partly delivered on the shared head:** ordinary hypertrophy slots now start with the load unset (`FIRST_EXPOSURE_LOAD_UNSET`) and ui-next uses it. Anchored strength slots (`primary_strength`, top/back-off) still refuse with `CALIBRATION_REQUIRED`, and with no gym they refuse with `UNCONFIGURED_MANUAL_LOAD_NOT_SUPPORTED`. Reported in #1336. This includes `LOAD_REVIEW_REQUIRED` / `FULL_EXPOSURE_REDUCED_DOSE_REVIEW_REQUIRED` blocking the next start after a set below the rep range.
+- Not requiring weights during the start review. **Partly delivered on the shared head:** ordinary hypertrophy slots now start with the load unset (`FIRST_EXPOSURE_LOAD_UNSET`) and ui-next uses it. Anchored strength slots (`primary_strength`, top/back-off) still refuse with `CALIBRATION_REQUIRED`, and with no gym they refuse with `UNCONFIGURED_MANUAL_LOAD_NOT_SUPPORTED`. Reported in #1336 as F1; engine fix 0dc736a2/62b48a20/a092eeb4 verified by the UI: both gym and no-gym sample starts now review with no loads (`FIRST_STRENGTH_DISCOVERY`, `UNCONFIGURED_MANUAL_LOAD`). Open: percentage methods need a training max before start (F4). This includes `LOAD_REVIEW_REQUIRED` / `FULL_EXPOSURE_REDUCED_DOSE_REVIEW_REQUIRED` blocking the next start after a set below the rep range.
 - Builder split families, gym requirement and first-use loads. These were reported earlier.

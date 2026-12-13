@@ -43,6 +43,7 @@ const REASONS={
     GYM_MOVEMENT_NOT_CONFIGURED:'isn\'t set up at this gym yet.',
     ACTIVE_EQUIPMENT_INSTANCE_REQUIRED:'has no available machine at this gym.',
     CALIBRATION_REQUIRED:'needs a starting load.',
+    UNCONFIGURED_MANUAL_LOAD_NOT_SUPPORTED:'isn\'t set up at this gym, and today\'s method needs it to work out loads. Add it in Gyms.',
     WORKOUT_REVIEW_STALE:'Something changed since you opened this. Review again.',
     INVALID_SHORT_SESSION_DURATION:'That time isn\'t available.',
     ACTIVE_WORKOUT_LOCK:'A workout is already in progress.',
@@ -57,7 +58,7 @@ export function refusalText(screen,result){
     if(!result||result.status==='workout_start_review')return null;
     const need=minimumMinutes(result);
     if(need)return 'Today\'s main lifts need about '+need+' minutes. Choose '+need+' or more.';
-    const slot=result.detail?.slotId,inner=result.detail?.review?.reason??result.detail?.reviewed?.reason??result.reason;
+    const slot=typeof result.detail==='string'?result.detail:result.detail?.slotId,inner=result.detail?.review?.reason??result.detail?.reviewed?.reason??result.reason;
     const name=slot?exerciseName(screen,screen.view.nextSession.session.exercises.find(e=>e.slotId===slot)?.exerciseId):null;
     const text=REASONS[inner];
     if(text&&name&&/^(isn|has|needs)/.test(text))return name+' '+text;
@@ -99,7 +100,7 @@ export function prepModel(screen,review,{minutes=null}={}){
             reason:s?(s.reason==='protected'?'Kept · main lift':s.selectedSets===0?(s.reason==='focused'?'Dropped · focus muscle':'Dropped first · accessory'):
                 s.selectedSets<s.plannedSets?'Trimmed':s.reason==='focused'?'Kept · focus muscle':'Kept'):null,
             firstUse:review.reviews?.some(v=>v.slotId===slot&&v.reason==='EXPLICIT_CALIBRATION')??false,
-            unset:review.reviews?.some(v=>v.slotId===slot&&v.reason==='FIRST_EXPOSURE_LOAD_UNSET')??false});
+            unset:review.reviews?.some(v=>v.slotId===slot&&['FIRST_EXPOSURE_LOAD_UNSET','FIRST_STRENGTH_DISCOVERY','UNCONFIGURED_MANUAL_LOAD'].includes(v.reason))??false});
     }
     const working=review.rows.filter(r=>r.kind==='working');
     const keptSets=working.filter(r=>r.status!=='skipped').length;

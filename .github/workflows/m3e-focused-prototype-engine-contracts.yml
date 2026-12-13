@@ -48,3 +48,10 @@ jobs:
           grep -F '# M3E_PLANNED_PAIR_REMOVAL_RETENTION ' "$RUNNER_TEMP/prototype-plan.log"
           grep -F '# M3E_PLANNED_PAIR_REMOVAL_RENEWAL ' "$RUNNER_TEMP/prototype-plan.log"
           grep -F '# M3E_PLANNED_PAIR_RENEWAL_BACKUP ' "$RUNNER_TEMP/prototype-plan.log"
+      - name: Actual first-exposure issuance and original topology parity
+        run: |
+          set -o pipefail
+          node --test --test-name-pattern='first-exposure load unset|strict issuance requires exact next scheduled date' rewrite-engine/scheduled-workout.test.mjs | tee "$RUNNER_TEMP/prototype-first-load.log"
+          grep -F '# M3E_FIRST_EXPOSURE_UNSET_LOAD ' "$RUNNER_TEMP/prototype-first-load.log"
+          node --test --test-name-pattern='restored original structural families|two-day Full Body retains original frequency|strict creation intent' rewrite-engine/browser-builder-draft.test.mjs | tee "$RUNNER_TEMP/prototype-original-topology.log"
+          grep -F '# M3E_ORIGINAL_STRUCTURAL_SPLIT_INTENT ' "$RUNNER_TEMP/prototype-original-topology.log"

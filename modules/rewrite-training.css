@@ -2755,3 +2755,14 @@
 #root .wpb .wpb-preparation-gym{display:grid;gap:6px;margin-block-start:12px;min-width:0}
 #root .wpb .wpb-preparation-gym p{margin:0;line-height:1.4}
 #root .wpb .wpb-preparation-gym select{width:100%;min-height:48px}
+
+
+/* Draft cycle editor: sequence controls are separate from phase fields.
+   Use existing palette and accessible touch sizes, with no new model state. */
+#root .wpb .wpb-builder-cycle-summary{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 12px;align-items:center;padding:12px 16px;background:var(--pi-m3-secondary-container);color:var(--pi-m3-on-secondary-container);border-radius:var(--pi-m3-shape-large,16px)}
+#root .wpb .wpb-builder-cycle-summary>p{grid-column:1/-1;margin:0;color:inherit;line-height:1.4}
+#root .wpb .wpb-builder-cycle-block-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;min-width:0}
+#root .wpb .wpb-builder-cycle-block-heading>span{font-weight:650;color:var(--pi-m3-on-surface-variant)}
+#root .wpb .wpb-builder-cycle-block-order{display:flex;gap:4px;flex-wrap:wrap}
+#root .wpb .wpb-builder-cycle-block-order button{min-height:48px;min-width:48px;padding-inline:8px}
+@media(max-width:359px){#root .wpb .wpb-builder-cycle-block-heading{align-items:flex-start;flex-direction:column}}

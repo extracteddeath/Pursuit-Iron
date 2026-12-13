@@ -17,7 +17,8 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
     if(typeof controller?.readTrainingScreen!=='function'||typeof clock!=='function'||
         typeof today!=='function'||typeof newId!=='function')throw Error('TRAINING_SCREEN_CONTRACT_REQUIRED');
     let selected=null,screen=null,pending=false,preview=null,planReview=null,lastCommit=null,legacyReview=null,historyReview=null,receiptRepairReview=null,profileReview=null,gymReview=null,injuryReview=null,injuryAdjustment=null,noteRetry=null,feedbackRetry=null,switchReview=null,additionReview=null,supplementalReview=null,manualAmplifierReview=null,adviceReview=null,adviceRetry=null,levelRetry=null,restoreReview=null;
-    let startReviewGeneration=0,planSettingsGeneration=0;
+    let startReviewGeneration=0,planSettingsGeneration=0,workoutAdviceGeneration=0;
+    function invalidateWorkoutAdvice(){workoutAdviceGeneration++;adviceReview=null;adviceRetry=null;}
     function invalidateStartReview(){startReviewGeneration++;preview=null;}
     function invalidatePlanSettingsReview(){planSettingsGeneration++;planReview=null;}
     let freestyleReview=null,freestyleRoutineReview=null,restoreGeneration=0,switchGeneration=0,freestyleGeneration=0,manualAmplifierGeneration=0;
@@ -68,6 +69,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
         invalidateFreestyleReviews,
         invalidateStartReview,
         invalidatePlanSettingsReview,
+        invalidateWorkoutAdvice,
         readFreestyleDashboard:({workspaceRevision}={})=>exclusive(async()=>{
             invalidateFreestyleReviews();
             const current=await read();
@@ -1211,17 +1213,19 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             return result;
         }),
         reviewWorkoutAdvice:({workspaceRevision,workoutRevision,slotId}={})=>exclusive(async()=>{
-            adviceReview=null;
+            invalidateWorkoutAdvice();const generation=workoutAdviceGeneration;
             const current=await read(),active=workoutView(current)?.activeWorkout;
             if(!active||current.workspaceRevision!==workspaceRevision||active.revision!==workoutRevision)
                 return refuse('WORKOUT_VIEW_STALE');
             const result=await controller.reviewWorkoutAdvice({workspaceRevision,workoutRevision,slotId,sample:clock()});
+            if(generation!==workoutAdviceGeneration)return refuse('WORKOUT_ADVICE_REVOKED');
             if(result.status==='workout_advice_ready')adviceReview=structuredClone(result);
             return result;
         }),
         acceptWorkoutAdvice:({workspaceRevision,workoutRevision,kind,adviceId,accepted}={})=>exclusive(async()=>{
             const key=JSON.stringify([workspaceRevision,workoutRevision,kind,adviceId]);
             if(accepted!==true||!['live','rest'].includes(kind))return refuse('EXACT_WORKOUT_ADVICE_APPROVAL_REQUIRED');
+            const generation=workoutAdviceGeneration;
             let request;
             if(adviceRetry?.key===key)request=adviceRetry.request;
             else{
@@ -1233,13 +1237,14 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
                     return refuse('WORKOUT_VIEW_STALE');
                 const sample=clock(),projection=await controller.reviewClock(sample);
                 if(projection.status!=='workout_clock_ready')return refuse('WORKOUT_CLOCK_REVIEW_REQUIRED',projection);
+                if(generation!==workoutAdviceGeneration)return refuse('WORKOUT_ADVICE_REVOKED');
                 request={expectedWorkspaceRevision:workspaceRevision,today:today(),clockSample:sample,event:{
                     id:newId(),workoutId:active.workoutId,expectedRevision:workoutRevision,
                     type:kind==='live'?'accept_live_advice':'accept_rest_advice',at:projection.logicalNow,rowId:advice.rowId,adviceId}};
                 adviceRetry={key,request};
             }
             const result=await controller.event(request);
-            if(result.reason!=='PERSISTENCE_RESULT_UNKNOWN'){adviceReview=null;adviceRetry=null;}
+            if(result.reason!=='PERSISTENCE_RESULT_UNKNOWN'&&generation===workoutAdviceGeneration)invalidateWorkoutAdvice();
             if(result.status==='training_ready')await read();
             return result;
         }),

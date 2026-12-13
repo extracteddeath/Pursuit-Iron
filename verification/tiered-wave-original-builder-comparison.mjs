@@ -5,6 +5,7 @@ import {pathToFileURL} from 'node:url';
 import {normalizeBuilderChoices,editBuilderTopology} from '../rewrite-engine/browser-builder-choices.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {planAutomaticCycle} from '../rewrite-engine/automatic-intent.mjs';
+import {FULL_BODY_PATTERN_ROTATION} from '../rewrite-engine/automatic-topologies.mjs';
 
 const baseline='67c9649eeedab6e8d65bc219365061b60f61c1b6';
 const root=resolve(process.argv[2]);
@@ -12,7 +13,7 @@ assert.equal(execFileSync('git',['-C',root,'rev-parse','HEAD'],{encoding:'utf8'}
 const original=await import(pathToFileURL(resolve(root,'modules/engine-api.js')));
 const {config,ids}=await import(pathToFileURL(resolve(root,'verification/m265-generation-fixture.mjs')));
 const equipment=['barbell','bench','rack','dumbbell','machine','cable','smith','inclinebench','leg_press','bands'];
-for(const [scheme,frequency] of [['rippler',4],['jt',4],['gzclp',4],['strength_fb',3],['sbd_power',3],['sbd_power',4],['academy_prep',3],['academy_prep',4]]){
+for(const [scheme,frequency] of [['rippler',4],['jt',4],['gzclp',4],['strength_fb',3],['sbd_power',3],['sbd_power',4],['academy_prep',3],['academy_prep',4],...[2,3,4,5,6].map(n=>['full_body_patterns',n])]){
 const base=editBuilderTopology({name:scheme+' comparison',operation:'create_program',goal:'manual',experience:'intermediate',
     volumeApproach:'balanced',split:'upper_lower',count:4,minutes:120,barbellCap:2,equipment,
     musclePriorities:{},allowBodyweight:false,allowTricepsOnLower:false,allowSupersets:false,includeWarmups:false,
@@ -26,7 +27,7 @@ for(const minutes of [120,90]){
     const selected={...base,minutes};
     const normalized=normalizeBuilderChoices(selected);assert.equal(normalized.status,'builder_ready');
     const rewrite=planAutomaticCycle({...normalized.input,catalog:EXERCISES});
-    if(['sbd_power','academy_prep'].includes(scheme))assert.equal(rewrite.status,'cycle_constructed_for_review',JSON.stringify({frequency,minutes,reason:rewrite.reason,detail:rewrite.detail}));
+    if(['sbd_power','academy_prep','full_body_patterns'].includes(scheme))assert.equal(rewrite.status,'cycle_constructed_for_review',JSON.stringify({frequency,minutes,reason:rewrite.reason,detail:rewrite.detail}));
     if(rewrite.status!=='cycle_constructed_for_review'){
         console.log('TIERED_WAVE_REWRITE_COMPARISON_REFUSAL',JSON.stringify({scheme,minutes,reason:rewrite.reason,detail:rewrite.detail}));
     }
@@ -41,6 +42,14 @@ for(const minutes of [120,90]){
                 assert.ok(d.exercises.some(e=>e.prescription.role.startsWith('hypertrophy_')));
                 assert.ok(d.exercises.every(e=>e.sets>=2));
             });
+        }else if(scheme==='full_body_patterns'){
+            w.sessions.forEach((d,i)=>{
+                assert.ok(FULL_BODY_PATTERN_ROTATION[i].every(pattern=>d.exercises.some(e=>{
+                    const ex=EXERCISES.find(x=>x.id===e.exerciseId);
+                    return e.sets>=2&&ex?.flags.compound&&(ex.movementFamily===pattern||pattern==='leg_press'&&ex.movementFamily==='squat');
+                })));
+                assert.ok(d.exercises.every(e=>e.sets>=2));
+            });
         }else if(scheme==='academy_prep'){
             w.sessions.forEach((d,i)=>{
                 assert.deepEqual(d.exercises.filter(e=>e.prescription.role.endsWith('_strength')).map(e=>[e.exerciseId,e.sets,e.prescription.role]).sort(),
@@ -51,7 +60,7 @@ for(const minutes of [120,90]){
         }else assert.ok(w.sessions.every(d=>d.exercises.filter(e=>scheme==='strength_fb'?e.prescription.role.endsWith('_strength'):e.prescription.percentageProtocol?.scheme===scheme).length===2));
         return w.sessions.map(day=>summarize(day.exercises.map(e=>({id:e.exerciseId,sets:e.sets,reps:e.prescription.reps,role:e.prescription.role}))));
     }):null;
-    const oldConfig={...config,name:selected.name,split:scheme,goal:'strength',days:dayCount,weeks:weekCount,session:minutes===120?'s120':'s90',
+    const oldConfig={...config,name:selected.name,split:scheme,goal:scheme==='full_body_patterns'?'hypertrophy':'strength',days:dayCount,weeks:weekCount,session:minutes===120?'s120':'s90',
         experience:selected.experience,volumeApproach:'standard',barbellCap:selected.barbellCap,deload:false,
         noBodyweight:true,noSupersets:true,equipment:equipment.map(e=>e==='leg_press'?'legpress':e)};
     let program;

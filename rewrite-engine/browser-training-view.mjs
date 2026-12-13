@@ -6434,6 +6434,17 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         const selections=equipment.bindings.map(b=>b.slotId===slotId?{...b.request,...changes}:b.request);
         void reviewEquipment(selections);
     };
+    const changePreparationGym=gymId=>{
+        if(!equipment?.bindings.length||!equipment.bindings.every(b=>b.gyms.some(g=>g.id===gymId)))return;
+        // Existing exact assignments at this gym retain their variants and
+        // attachments. Different physical equipment requires its own review.
+        const selections=equipment.bindings.map(b=>{
+            const current=b.review.binding;
+            if(current?.gymId===gymId)return b.request;
+            return {...b.request,gymId,equipmentInstanceId:undefined,attachmentId:undefined};
+        });
+        void reviewEquipment(selections);
+    };
     // For unknown stock, the athlete confirms a single unit for the
     // session (individual exceptions can override it) and only actual
     // available weights. Historical load review uses the same evidence.
@@ -7615,7 +7626,20 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 h('div',{className:'wpb-scheduled-setup-overview','data-start-setup-overview':true},
                     h('h3',null,sessionName(v.nextSession?.session)),
                     h('p',null,equipment.bindings.length+' '+(equipment.bindings.length===1?'exercise':'exercises')+' to review'),
-                    h(WorkoutDurationChoice,{busy,onInvalidate:()=>setPreview(null)})),
+                    h(WorkoutDurationChoice,{busy,onInvalidate:()=>setPreview(null)}),
+                    (()=>{
+                        const bindings=equipment.bindings,gyms=[...new Map(bindings.flatMap(b=>b.gyms).map(g=>[g.id,g])).values()];
+                        if(gyms.length<2)return null;
+                        const assigned=[...new Set(bindings.map(b=>b.review.binding?.gymId??''))],selected=assigned.length===1?assigned[0]:'';
+                        const missing=gymId=>bindings.filter(b=>!b.gyms.some(g=>g.id===gymId));
+                        return h('div',{className:'wpb-preparation-gym','data-preparation-gym':true},
+                            h('label',null,'Training gym',h(UiField,{as:'select',value:selected,'data-preparation-gym-choice':true,disabled:busy,
+                                onChange:e=>changePreparationGym(e.target.value)},
+                                h('option',{value:'',disabled:true},'Individual equipment choices'),
+                                gyms.map(g=>h('option',{key:g.id,value:g.id,disabled:missing(g.id).length>0},g.label+(missing(g.id).length?' · '+missing(g.id).length+' unavailable':''))))),
+                            gyms.some(g=>missing(g.id).length>0)&&h('p',{className:'wpb-rewrite-support','data-preparation-gym-coverage':true},'A gym with unavailable exercises needs individual equipment review. Your planned exercises will not be silently replaced.'),
+                            h('p',{className:'wpb-rewrite-support'},'Changing gyms reviews the exact equipment for this workout only. Confirm starting weights again where the equipment changes.'));
+                    })()),
                 h('h3',{className:'wpb-scheduled-setup-heading'},'Equipment and starting weights'),
                 equipment.bindings.some(b=>b.review.status==='gym_binding_deferred'&&b.review.binding.inventory.unit===null)&&
                     h('label',null,'Unit for unconfigured equipment',h(UiField,{as:'select',name:'manualStockUnit',disabled:busy,defaultValue:''},

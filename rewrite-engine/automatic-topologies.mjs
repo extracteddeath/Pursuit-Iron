@@ -16,6 +16,7 @@ const raw={
     rippler:{4:['squat_focus','bench_focus','deadlift_focus','press_focus']},
     jt:{4:['squat_focus','bench_focus','deadlift_focus','press_focus']},
     gzclp:{4:['squat_focus','bench_focus','deadlift_focus','press_focus']},
+    strength_fb:{3:['strength_full','strength_full','strength_full']},
     ppl:byFrequency(['push','pull','legs'],[3,4,5,6]),
     ulppl:{5:['upper','lower','push','pull','legs']},
     pplul:{5:['push','pull','legs','upper','lower']},
@@ -126,4 +127,19 @@ export function validGzclpBlock(days,phase,weeks,anchors){
                 a.role===(j?'secondary_strength':'primary_strength')&&[1,2,3].includes(stage)&&a.sets===(j?3:[5,6,10][stage-1])&&
                 p.scheme==='gzclp'&&p.tier===tier&&Object.keys(p).length===3&&a.exposure===undefined;
         })));
+}
+
+
+// Strength Full Body is a distinct three-day strength structure, not
+// generic full-body hypertrophy with a strength label. Require a primary
+// and a different secondary anchor on every day; the catalog and full
+// construction audit remain responsible for feasibility and dose.
+export function validStrengthFullBlock(days,phase,weeks,anchors){
+    return phase==='strength_accumulation'&&Number.isInteger(weeks)&&weeks>=2&&days.length===3&&
+        Array.isArray(anchors)&&anchors.length===6&&
+        days.every(d=>{
+            const rows=anchors.filter(a=>a?.dayId===d.id),primary=rows.find(a=>a.role==='primary_strength'),secondary=rows.find(a=>a.role==='secondary_strength');
+            return rows.length===2&&!!primary&&!!secondary&&primary.exerciseId!==secondary.exerciseId&&
+                rows.every(a=>Number.isInteger(a.sets)&&a.sets>=2&&a.sets<=5&&a.percentage===undefined&&a.percentageStages===undefined);
+        })&&new Set(anchors.filter(a=>a.role==='primary_strength').map(a=>a.exerciseId)).size>=2;
 }

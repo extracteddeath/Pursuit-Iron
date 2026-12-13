@@ -356,7 +356,7 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
         for(const ex of catalog){
             if(ex.custom===true||!id(ex.movementFamily)||ex.source==='pursuit_requested_variant_20261117'||
                 !usable(ex,day)||anchorGroups.has(JSON.stringify([day.id,family(ex)])))continue;
-            const row=visit(ex,day,0,phase.maximumAccessorySets??4);
+            const row=visit(ex,day,0,input.split==='texas'&&day.id===days[1].id?2:phase.maximumAccessorySets??4);
             if(!row)continue;
             const personalKey=JSON.stringify([day.id,ex.id]),reservation=phasePersonal.get(personalKey);
             if(reservation){
@@ -498,9 +498,10 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,comp
             Math.ceil(11000*1000/chestDirect.min):null;
         const chestMinimumCurve=chestMinimum!==null&&chestMinimum<=2000?
             curve(Math.ceil(chestMinimum*phaseCurve.entryPermille/phaseCurve.exitPermille),chestMinimum):null;
-        phases.push({id:p.id,phase:p.phase,weeks:p.weeks,days:input.days.map(d=>({...d,minVisits:d.minVisits??Math.min(d.maxVisits,d.intent==='full'?3:2),balanceWorkload:true})),
+        phases.push({id:p.id,phase:p.phase,weeks:p.weeks,days:input.days.map((d,i)=>({...d,...(input.split==='texas'&&i===1?{maxVisits:Math.min(d.maxVisits,6)}:{}),minVisits:d.minVisits??Math.min(d.maxVisits,d.intent==='full'?3:2),balanceWorkload:true})),
             visits:options.visits,doseCurve:phaseCurve,
             ...(input.split==='five_three_one'&&!archivedSeedOnly?{terminalMainLiftDeload:'named-531-deload-v1'}:{}),
+            ...(input.split==='texas'&&!archivedSeedOnly?{texasRecoveryDay:input.days[1].id}:{}),
             ...(chestTargetCurve?{targetCurves:{'direct.chest':chestTargetCurve}}:{}),
             ...(chestMinimumCurve?{targetMinimumCurves:{'direct.chest':chestMinimumCurve}}:{}),
             minimumWorkingSets:continuation?.minimumWorkingSets??0,maximumWorkingSets:3600,

@@ -1121,6 +1121,8 @@ test('named Texas method executes two linked strength weeks with atomic basis ad
     const result=planAutomaticCycle(input);assert.equal(result.status,'cycle_constructed_for_review',JSON.stringify({reason:result.reason,detail:result.detail}).slice(0,12000));
     const weeks=result.proposal.weeks;assert.equal(weeks.length,2);
     for(const w of weeks){assert.equal(w.audit.status,'pass');assert.ok(w.audit.days.every(d=>d.seconds<=7200));
+        const recovery=w.sessions[1].exercises;assert.ok(recovery.reduce((n,e)=>n+e.sets,0)<=12);
+        assert.ok(recovery.filter(e=>!e.prescription.percentageProtocol).every(e=>e.sets===2&&e.prescription.rir>=4&&!e.prescription.advancedTechnique));
         for(const [i,d] of w.sessions.entries()){const mains=d.exercises.filter(e=>e.prescription.percentageProtocol);
             assert.equal(mains.length,2);assert.ok(mains.every(e=>e.sets===[5,2,1][i]&&e.prescription.percentageProtocol.dayType===['tx_volume','tx_recovery','tx_intensity'][i]));
         }}

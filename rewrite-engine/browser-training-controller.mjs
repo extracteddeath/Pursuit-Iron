@@ -46,7 +46,7 @@ import {reportedEffortEvidence} from './draft-set-effort.mjs';
 import {verifyManualAmplifierDecisionProvenance,verifyIssuedAmplifierDecisionProvenance} from './amplifier-progression.mjs';
 import {reviewFreestyleIssuance,reviewSavedFreestyleIssuance,readFreestyleRoutines,reviewFreestyleRoutineChange,reviewFreestyleRoutine,startScheduledWorkout,applyScheduledWorkoutEvent,applyClockedScheduledTraining,commitScheduledTraining,reviewScheduledPerformance,
     reviewScheduledWorkoutClock,reviewScheduledRestAlert,reviewScheduledClockRecovery,reviewActiveEffortReconciliation,
-    reviewFinishedReceiptRepair,verifyFreestyleProgressionProvenance,reviewScheduledEquipmentSwitch,reviewScheduledEquipmentSwitchUndo,readScheduledLiveAdditionOptions,reviewScheduledLiveExerciseAddition,reviewScheduledLiveSetAddition,reviewScheduledManualAmplifier,reviewSessionOnlySubstitution} from './scheduled-workout.mjs';
+    reviewFinishedReceiptRepair,verifyFreestyleProgressionProvenance,reviewScheduledEquipmentSwitch,reviewScheduledEquipmentSwitchUndo,readScheduledLiveAdditionOptions,reviewScheduledLiveExerciseAddition,readScheduledLiveSubstitutionOptions,reviewScheduledLiveSubstitution,reviewScheduledLiveSetAddition,reviewScheduledManualAmplifier,reviewSessionOnlySubstitution} from './scheduled-workout.mjs';
 
 const refused=(reason,detail=null)=>({status:'controller_unresolved',reason,detail});
 const clone=v=>structuredClone(v);
@@ -1659,6 +1659,8 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                 archivedHistoryCount:reference.archivedRecords});
         },
         async readLiveAdditionOptions(request){return readScheduledLiveAdditionOptions(await store.read(),clone(request));},
+        async readLiveSubstitutionOptions(request){return readScheduledLiveSubstitutionOptions(await store.read(),clone(request));},
+        async reviewLiveSubstitution(request){return reviewScheduledLiveSubstitution(await store.read(),clone(request));},
         async reviewLiveExerciseAddition(request){return reviewScheduledLiveExerciseAddition(await store.read(),clone(request));},
         async reviewLiveSetAddition(request){return reviewScheduledLiveSetAddition(await store.read(),clone(request));},
         async reviewManualAmplifier(request){return reviewScheduledManualAmplifier(await store.read(),clone(request));},

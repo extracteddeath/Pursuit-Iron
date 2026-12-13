@@ -3,9 +3,9 @@ import {DCLogic} from "../../tools/dclogic.js";
 export const PROPS={"dark":{"editor":"boolean","default":false},"$preview":{"width":390,"height":844}};
 
 export default class Component extends DCLogic {
-  constructor(p){ super(p); this.state = { theme: 0, sw: { dark: !!p.dark, comfort: false, wake: true, adapt: true, pm: false } }; }
+  constructor(p){ super(p); this.state = { sw: { comfort: false, wake: true, adapt: true, pm: false } }; }
   _rv() {
-    const { theme, sw } = this.state;
+    const { sw } = this.state;
     const tg = (k, t, d, i) => {
       const on = sw[k];
       return { t, d, on: on ? 'true' : 'false', line: '0',
@@ -13,18 +13,15 @@ export default class Component extends DCLogic {
         thumb: on ? 'var(--op)' : 'var(--ol)', size: on ? '24px' : '16px', x: on ? '24px' : '8px',
         flip: () => this.setState({ sw: { ...sw, [k]: !on } }) };
     };
-    const th = [['Ember', '#8F4C38'], ['Rose', '#FF6B8A'], ['Patrol', '#2563EB'], ['Wallpaper', 'conic-gradient(from 200deg,#8F4C38,#7A5A12,#006A6A,#65558F,#8F4C38)']];
     return {
-      themes: th.map((t, i) => ({ n: t[0], c: t[1], on: i === theme ? 'true' : 'false', r: i === theme ? '16px' : '28px',
-        ring: i === theme ? '0 0 0 3px var(--scl), 0 0 0 5px var(--os)' : 'none', pick: () => this.setState({ theme: i }) })),
-      look: [tg('dark', 'Dark theme', 'Follow system when off', 0), tg('comfort', 'Comfort motion', 'Replaces springs and morphs with instant changes', 1)],
+      themeName: 'Ember', themeMode: 'Follow system', themeSwatch: '#8F4C38',
+      look: [tg('comfort', 'Comfort motion', 'Replaces springs and morphs with instant changes', 1)],
       work: [
         tg('wake', 'Keep screen on', 'While a workout is open', 0),
         tg('adapt', 'Adaptive rest', 'Suggest rest from your actual sets', 1),
         tg('pm', '+/− weight entry', 'Steppers instead of the keyboard', 2)
       ],
       dirs: [
-        { t: 'Theme', d: '20 palettes from 1111 · light, dark, wallpaper colours', href: 'Themes.dc.html', line: '0' },
         { t: 'All settings', d: 'Search every setting by name', href: 'SettingsDirectory.dc.html', line: '0' },
         { t: 'Units and rounding', d: 'lb · 5 lb barbell steps · 2.5 lb dumbbells', href: 'Gyms.dc.html', line: '0' },
         { t: 'Gyms and equipment', d: 'Home gym active · plates, bars, machines', href: 'Gyms.dc.html', line: '0' },
@@ -40,5 +37,5 @@ export default class Component extends DCLogic {
       ]
     };
   }
-  renderVals() { return { ...this._rv(), theme: this.state.sw.dark ? 'dk' : 'lt' }; }
+  renderVals() { return { ...this._rv(), theme: this.props.dark ? 'dk' : 'lt' }; }
 }

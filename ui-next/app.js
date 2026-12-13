@@ -13,26 +13,22 @@ import {TodayScreen} from './screens/today.js';
 import {PrepScreen} from './screens/prep.js';
 import {BoardView} from './board.js';
 import {ADAPTERS,TABLET} from './adapters/index.js';
-import {readPresentationTheme} from '../modules/presentation-theme.js';
+import {readTheme} from './theme.js';
+import {ThemesScreen} from './screens/themes.js';
 
 const NAV=[{id:'Main',label:'Today',icon:'today'},{id:'Plan',label:'Plan',icon:'plan'},{id:'Progress',label:'Progress',icon:'progress'},
     {id:'Exercises',label:'Exercises',icon:'library'},{id:'You',label:'You',icon:'you'}];
 const ALIAS={today:'Main',plan:'Plan',progress:'Progress',library:'Exercises',you:'You',prep:'WorkoutPrep'};
 // Which routes ui-next owns. Everything else falls back to classic.
-export const PORTED=new Set(['Main','WorkoutPrep',...Object.keys(ADAPTERS)]);
+export const PORTED=new Set(['Main','WorkoutPrep','Themes',...Object.keys(ADAPTERS)]);
 
-// Light/dark: 'pi:ui-next-mode' = light | dark | system (default system).
-// The palette id is the app's saved theme (same ids as tokens.json).
-export function readMode(storage=globalThis.localStorage,mm=globalThis.matchMedia){
-    let pref='system';try{pref=storage?.getItem('pi:ui-next-mode')||'system';}catch{}
-    if(pref==='light'||pref==='dark')return pref;
-    return mm?.('(prefers-color-scheme: dark)')?.matches?'dark':'light';
-}
+// Palette and light/dark come from one model (theme.js), chosen only on the
+// Theme screen. Kept for callers: readMode() → the resolved mode.
+export function readMode(){return readTheme().mode;}
 function usePalette(){
-    const read=()=>({pal:readPresentationTheme(globalThis.localStorage),mode:readMode()});
-    const [v,setV]=useState(read);
+    const [v,setV]=useState(readTheme);
     useEffect(()=>{
-        const mq=globalThis.matchMedia?.('(prefers-color-scheme: dark)'),f=()=>setV(read());
+        const mq=globalThis.matchMedia?.('(prefers-color-scheme: dark)'),f=()=>setV(readTheme());
         mq?.addEventListener?.('change',f);addEventListener('storage',f);addEventListener('pi:theme',f);
         return ()=>{mq?.removeEventListener?.('change',f);removeEventListener('storage',f);removeEventListener('pi:theme',f);};
     },[]);
@@ -48,7 +44,7 @@ function useWide(){
 export function NextApp({session,initial,renderClassic,initialRoute}){
     const [screen,setScreen]=useState(initial),[snack,setSnack]=useState(null);
     const [nav,setNav]=useState(()=>({route:initialRoute??(initial?.view?.activeWorkout?'Workout':'Main'),params:{},stack:[]}));
-    const {pal,mode}=usePalette(),wide=useWide();
+    const theme=usePalette(),wide=useWide();
     const refresh=useCallback(async()=>{const s=await session.read();setScreen(s);return s;},[session]);
     const screenRef=useRef(initial);useEffect(()=>{screenRef.current=screen;},[screen]);
     const go=useCallback((name,params={})=>{
@@ -68,6 +64,7 @@ export function NextApp({session,initial,renderClassic,initialRoute}){
     let body,chrome=false;
     if(route==='Main'){chrome=true;body=h(TodayScreen,{screen,onStart:m=>go('WorkoutPrep',{minutes:m}),onResume:()=>go('Workout'),
         onPlan:()=>go('Plan'),onSearch:()=>go('Search'),onCoach:()=>go('Coach'),onQuick:()=>go('QuickStart')});}
+    else if(route==='Themes')body=h(ThemesScreen,{onBack:()=>go('back')});
     else if(route==='WorkoutPrep')body=h(PrepScreen,{session,screen,initialMinutes:params.minutes??null,onBack:()=>go('back'),
         onStarted:async()=>{await refresh();go('Workout');}});
     else if(ADAPTERS[route]){
@@ -79,6 +76,8 @@ export function NextApp({session,initial,renderClassic,initialRoute}){
         h(Fragment,null,h(DetailBar,{title:route,onBack:()=>go('back')}),
             h(Scroll,null,h(Note,null,'Not ported to ui-next yet. In the app this route shows the classic rewrite screen.')));}
     const navEl=chrome?h(NavBar,{items:NAV,current:NAV.some(n=>n.id===route)?route:null,onGo:go}):null;
-    return h('div',{className:'nx','data-ui-next':true,'data-pal':pal,'data-mode':mode,'data-route':route},h(Frame,{nav:navEl},body),
+    // "Dark gym mode" darkens the logger only; the app-wide choice is untouched.
+    const mode=route==='Workout'&&theme.gymDark?'dark':theme.mode;
+    return h('div',{className:'nx','data-ui-next':true,'data-pal':theme.palette,'data-mode':mode,'data-route':route},h(Frame,{nav:navEl},body),
         snack&&h(Snackbar,{text:snack,onClose:()=>setSnack(null)}));
 }

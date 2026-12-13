@@ -451,7 +451,7 @@ export default class Component extends DCLogic {
       snack: snackOn, snackMsg: snackOn ? st.snack.msg : '', undo: () => { if (st.snack) st.snack.fn(); this.setState({ snack: null }); },
       shOpts: st.sheet === 'opts', openOpts: () => this.setState({ sheet: 'opts' }),
       notFocus: !st.focus, focusOn: st.focus, exitFocus: () => this.setState({ focus: false }),
-      optRows: [['focus', 'Focus mode', 'Only the set you are on and the one after it'], ['dark', 'Dark gym mode', 'Dim surfaces, easier on the eyes between sets'], ['gripOn', 'Large controls', 'Bigger weight, rep and log targets for sweaty hands'], ['wake', 'Keep screen on', 'Holds a wake lock while this workout is open']]
+      optRows: [['focus', 'Focus mode', 'Only the set you are on and the one after it'], ['dark', 'Dark gym mode', 'Dark logger only; your theme elsewhere stays as set'], ['gripOn', 'Large controls', 'Bigger weight, rep and log targets for sweaty hands'], ['wake', 'Keep screen on', 'Holds a wake lock while this workout is open']]
         .map((o, k) => { const on = o[0] === 'wake' ? true : !!st[o[0]]; return { t: o[1], d: o[2], on: on ? 'true' : 'false', line: k ? '1px solid var(--schh)' : '0',
           track: on ? 'var(--p)' : 'var(--schh)', bord: on ? 'none' : 'inset 0 0 0 2px var(--ol)', thumb: on ? 'var(--op)' : 'var(--ol)', size: on ? '24px' : '16px', x: on ? '24px' : '8px',
           flip: () => { if (o[0] !== 'wake') this.setState({ [o[0]]: !st[o[0]] }); } }; }),

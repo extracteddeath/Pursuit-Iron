@@ -10,6 +10,7 @@ import {Adapter} from '../board.js';
 import {EXERCISES} from '../../modules/next-engine/exercise-db.js';
 import {reviewRemainingWorkingLoad} from '../../rewrite-engine/session-runtime.mjs';
 import {METHODS} from '../models/today.mjs';
+import {readTheme,setGymDark} from '../theme.js';
 
 const fmt=s=>{s=Math.max(0,Math.round(s));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0');};
 const e1=(w,r)=>Math.round(Number(w)*(1+Number(r)/30));
@@ -305,10 +306,10 @@ export class WorkoutAdapter extends Adapter{
                 pair:()=>void this.ev('edit_live_sequence',{sequenceChange:{slotId:e.slotId,action:'add_superset'}}).then(r=>{if(!this.fail(r,'Can\'t pair'))this.snack('Paired '+e.n);})})),
             pairHint:false,pairHintTxt:'',
             openOpts:()=>this.setState({sheet:'opts'}),shOpts:st.sheet==='opts',
-            optRows:[['focus','Focus mode','Only the set you are on and the one after it'],['dark','Dark gym mode','Dim surfaces, easier on the eyes between sets'],['gripOn','Large controls','Bigger weight, rep and log targets for sweaty hands']]
-                .map((o,k)=>{const on=!!st[o[0]];return {t:o[1],d:o[2],on:on?'true':'false',line:k?'1px solid var(--schh)':'0',
+            optRows:[['focus','Focus mode','Only the set you are on and the one after it'],['dark','Dark gym mode','Dark logger only; your theme elsewhere stays as set'],['gripOn','Large controls','Bigger weight, rep and log targets for sweaty hands']]
+                .map((o,k)=>{const on=o[0]==='dark'?readTheme().gymDark:!!st[o[0]];return {t:o[1],d:o[2],on:on?'true':'false',line:k?'1px solid var(--schh)':'0',
                     track:on?'var(--p)':'var(--schh)',bord:on?'none':'inset 0 0 0 2px var(--ol)',thumb:on?'var(--op)':'var(--ol)',size:on?'24px':'16px',x:on?'24px':'8px',
-                    flip:()=>{this.setState({[o[0]]:!st[o[0]]});if(o[0]==='dark'){try{localStorage.setItem('pi:ui-next-mode',on?'system':'dark');dispatchEvent(new Event('pi:theme'));}catch{}}}};}),
+                    flip:()=>{if(o[0]==='dark')setGymDark(!on);else this.setState({[o[0]]:!st[o[0]]});}};}),
             scaleOpts:[['rir','RIR'],['rpe','RPE']].map(([k,t])=>({t,on:st.scale===k?'true':'false',bg:st.scale===k?'var(--s)':'transparent',pick:()=>this.setState({scale:k})})),
             saveBanner:false,recoverBanner:!!st.recovered,recoverTxt:st.recovered?'All '+st.recovered.sets+' logged sets are here'+(a.timer?'; the rest timer picks up where it was.':'.'):'',dismissRecover:()=>this.setState({recovered:null}),
         };

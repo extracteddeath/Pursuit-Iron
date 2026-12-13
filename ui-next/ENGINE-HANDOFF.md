@@ -85,6 +85,14 @@ gap; **P3** = polish or data quality.
 - **Concurrent commands.** `TRAINING_COMMAND_PENDING` and `*_STALE` refusals are retried with a fresh `read()`.
 - **Finish early.** Pending rows are skipped one by one (`skip`) before `finish`, so they are recorded as omitted, not failed.
 
+## UI notes for the other developer (not engine)
+
+16. **One theme model.**
+    - **Where it's chosen:** Palette and light/dark are now chosen only on the Theme screen. In ui-next that's `ui-next/theme.js` + `screens/themes.js`.
+    - **Settings:** shows a summary row only.
+    - **The logger's "Dark gym mode"** is a logger-only override that never changes the app setting.
+    - **Classic screens:** The classic rewrite screens still draw Ember from `modules/presentation-theme.js` as 1111 orange `#FF8A3D`. The approved Ember is the tonal one (`tokens.json`, `#8F4C38` / `#FFB5A0`). Until those screens are replaced, the same palette id can look different between a classic fallback screen and a ui-next screen. Update the `ember` entry there, or keep the fallbacks to a minimum.
+
 ## Already with the other developer (not repeated here)
 
 - Not requiring weights during the start review. This includes `LOAD_REVIEW_REQUIRED` / `FULL_EXPOSURE_REDUCED_DOSE_REVIEW_REQUIRED` blocking the next start after a set below the rep range.

@@ -1,11 +1,10 @@
 // You and Settings — boards You, Settings (+ tablets).
 // You: readStrengthDashboard (achievements level/xp/stats, standards),
 // readProfileDashboard (bodyweight), readGymDashboard, readInjuryDashboard.
-// Settings: palette via applyPresentationTheme (the app's own theme store),
-// light/dark via pi:ui-next-mode, device preferences in localStorage.
+// Settings: the Theme row is a summary of theme.js (chosen only on Themes);
+// device preferences in localStorage.
 import {Adapter} from '../board.js';
-import {applyPresentationTheme,readPresentationTheme} from '../../modules/presentation-theme.js';
-import tokens from '../tokens.json' with {type:'json'};
+import {readTheme} from '../theme.js';
 
 const num=n=>Number(n).toLocaleString('en-US');
 const EXP={beginner:'Beginner',novice:'Novice',intermediate:'Intermediate',advanced:'Advanced',elite:'Elite'};
@@ -61,27 +60,22 @@ export class YouAdapter extends Adapter{
 const PREF='pi:ui-next:prefs';
 const readPrefs=()=>{try{return JSON.parse(localStorage.getItem(PREF)??'{}');}catch{return {};}};
 export class SettingsAdapter extends Adapter{
+    mount(){this.f=()=>this.forceUpdate();addEventListener('pi:theme',this.f);}
+    unmount(){removeEventListener('pi:theme',this.f);}
     renderVals(){
         const p=readPrefs(),save=o=>{try{localStorage.setItem(PREF,JSON.stringify({...readPrefs(),...o}));}catch{}this.forceUpdate();};
-        const mode=(()=>{try{return localStorage.getItem('pi:ui-next-mode')||'system';}catch{return 'system';}})();
-        const dark=mode==='dark';
-        const pal=readPresentationTheme(globalThis.localStorage);
-        const P=tokens.color.palettes;
-        const swatch=id=>P[id]?.[dark?'dark':'light']?.p??'#888';
         const tg=(on,t,d,flip)=>({t,d,on:on?'true':'false',line:'0',track:on?'var(--p)':'var(--schh)',bord:on?'none':'inset 0 0 0 2px var(--ol)',
             thumb:on?'var(--op)':'var(--ol)',size:on?'24px':'16px',x:on?'24px':'8px',flip});
-        const pick=[...new Set([pal,'ember','rose','patrol'])].slice(0,3);
-        const setMode=m=>{try{localStorage.setItem('pi:ui-next-mode',m);}catch{}dispatchEvent(new Event('pi:theme'));this.forceUpdate();};
+        // Theme is a read-only summary; palette and mode are chosen on Themes.
+        const th=readTheme();
         return {
             engineUpdate:false,
-            themes:[...pick.map(id=>({n:P[id]?.name??id,c:swatch(id),on:id===pal?'true':'false',r:id===pal?'16px':'28px',ring:id===pal?'0 0 0 3px var(--scl), 0 0 0 5px var(--os)':'none',
-                pick:()=>{applyPresentationTheme(id,{storage:localStorage});dispatchEvent(new Event('pi:theme'));this.forceUpdate();}})),
-                {n:'More',c:'conic-gradient(from 200deg,#8F4C38,#7A5A12,#006A6A,#65558F,#8F4C38)',on:'false',r:'28px',ring:'none',pick:()=>this.ctx.go('Themes')}],
-            look:[tg(dark,'Dark theme','Follow system when off',()=>setMode(dark?'system':'dark')),tg(!!p.comfort,'Comfort motion','Replaces springs and morphs with instant changes',()=>save({comfort:!p.comfort}))],
+            themeName:th.name,themeMode:th.prefLabel,themeSwatch:th.swatch,
+            look:[tg(!!p.comfort,'Comfort motion','Replaces springs and morphs with instant changes',()=>save({comfort:!p.comfort}))],
             work:[tg(p.wake!==false,'Keep screen on','While a workout is open',()=>save({wake:p.wake===false})),
                 tg(!!p.adapt,'Adaptive rest','Suggest rest from your actual sets',()=>save({adapt:!p.adapt})),
                 tg(!!p.pm,'+/− weight entry','Steppers instead of the keyboard',()=>save({pm:!p.pm}))],
-            dirs:[['Theme','20 palettes · light and dark','Themes'],['All settings','Search every setting by name','SettingsDirectory'],
+            dirs:[['All settings','Search every setting by name','SettingsDirectory'],
                 ['Units and rounding','Bar, plates and steps per gym','Gyms'],['Gyms and equipment','Plates, bars, machines','Gyms'],
                 ['Schedule','Training days and order','Schedule'],['Reminders','Training days and backups','Reminders'],
                 ['Health data','Health Connect · sleep, heart rate, weight','HealthData'],['Rest timer and alerts','Sound and vibration','Reminders'],

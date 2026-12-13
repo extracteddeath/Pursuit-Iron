@@ -1,0 +1,25 @@
+name: Compare original and general builder PHUL
+on:
+  push:
+    branches: ['draft/m3e-numeric-history-after-b926']
+    paths:
+      - 'verification/phul-original-builder-comparison.mjs'
+      - '.github/workflows/phul-original-builder-comparison.yml'
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 67c9649eeedab6e8d65bc219365061b60f61c1b6
+          path: baseline
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node verification/phul-original-builder-comparison.mjs baseline

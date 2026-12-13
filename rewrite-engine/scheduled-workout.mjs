@@ -75,7 +75,18 @@ function knownProgressionEvidence(workspace,asOf){
         group.push(snapshot);byWorkout.set(snapshot.workoutId,group);
         if(!Number.isSafeInteger(snapshot.finishedAt)||snapshot.finishedAt>asOf)continue;
         const hasSwitch=snapshot.events?.some(e=>e.type==='switch_equipment');
+        // An exactly replayed, entirely replaced slot is not a missing
+        // receipt. Never trust a snapshot's omission flags alone.
+        const hasReplacement=snapshot.events?.some(e=>e.type==='replace_live_exercise');
+        const replacementReplay=hasReplacement?restoreWorkout(snapshot):null;
+        const replaced=replacementReplay?.status==='session_ready'&&replacementReplay.state.status==='finished'&&
+            JSON.stringify(replacementReplay.state)===JSON.stringify(snapshot)?replacementReplay.state:null;
         for(const ex of snapshot.issuance?.exercises??[]){
+            if(replaced){
+                const rows=replaced.rows.filter(r=>r.identity.slotId===ex.identity.slotId&&r.kind==='working');
+                if(rows.length&&rows.every(r=>r.liveSubstituted===true&&r.status==='skipped'&&r.actual===null)&&
+                    !((workspace.coachingReceipts??[]).some(r=>r.workoutId===snapshot.workoutId&&r.identity.slotId===ex.identity.slotId)))continue;
+            }
             const projection=hasSwitch?equipmentAssignmentProjection(snapshot.issuance,snapshot.events,ex.identity.slotId):null;
             // Use the final row assignments rather than the union of
             // all proposed machines; unused or undone scopes have no exposure.

@@ -2707,3 +2707,8 @@
   #root .wpb .wpb-m3-workout-shell:has([data-compact-chrome="closed"] input:is([name="load"],[name="reps"]):focus) .wpb-m3-workout-dock>.wpb-ui-action{display:none}
   #root .wpb .wpb-m3-workout-shell:has([data-compact-chrome="closed"] input:is([name="load"],[name="reps"]):focus) .wpb-m3-workout-dock{padding-block:2px}
 }
+
+/* Searchable equipment stage: headings span the grid; every existing
+   checkbox remains a distinct full-width touch target at narrow widths. */
+#root .wpb .wpb-rewrite-builder-equipment>.wpb-builder-equipment-category{grid-column:1/-1;margin:8px 0 0;font-size:var(--pi-m3-type-label-large-size);font-weight:600;color:var(--pi-m3-on-surface-variant)}
+@media(max-width:480px){#root .wpb .wpb-rewrite-builder-equipment{grid-template-columns:minmax(0,1fr)}}

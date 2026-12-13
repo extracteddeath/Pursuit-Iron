@@ -2795,6 +2795,20 @@ try{
                 }
                 assert.deepEqual((await snapshot()).workspace,compactBefore.workspace,'compact toggle and resize preserve exact workspace');
                 await workoutViewport(360,640);
+                const compactDraft=await page.$(first+' input[name="reps"]');
+                const notesTouch=await page.$eval('[data-compact-notes-open]',el=>{const r=el.getBoundingClientRect();return r.width>=47.9&&r.height>=47.9&&r.left>=0&&r.right<=innerWidth+1;});
+                assert.equal(notesTouch,true);
+                await page.click('[data-compact-notes-open]');
+                await visible('.wpb-compact-notes-dialog [data-note-form="new"] textarea');
+                assert.equal(await page.$eval('main',el=>el.dataset.rewritePage),'Workout');
+                assert.equal(await page.$eval('.wpb-compact-notes-dialog [data-note-scope]',el=>!!el.value),true,'selected exercise scope');
+                await page.type('.wpb-compact-notes-dialog [data-note-form="new"] textarea','Unsaved fixture note');
+                await capture(page,'definitive-compact-notes-draft-360');
+                await page.click('.wpb-compact-notes-dialog button[aria-label="Close Workout notes"]');
+                await page.waitForFunction(()=>!document.querySelector('.wpb-compact-notes-dialog'));
+                assert.equal(await compactDraft.evaluate(el=>el.isConnected&&el.value==='8'),true,'notes dismissal retains exact mounted set draft');
+                assert.deepEqual((await snapshot()).workspace,compactBefore.workspace,'discarded note is read-only');
+                console.log('M3E_COMPACT_NOTES_DISMISS',JSON.stringify({actual:true,touch:true,exerciseScope:true,loggerMounted:true,draftRetained:true,readOnly:true}));
                 await capture(page,'definitive-compact-360-pending');
                 await page.click(first+' [data-compact-log]');
                 await workoutViewport(393);

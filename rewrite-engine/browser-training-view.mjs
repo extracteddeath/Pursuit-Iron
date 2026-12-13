@@ -4218,13 +4218,13 @@ function LibraryPlanPreview({preview,busy,onClose}){
     const volume=useMemo(()=>volumeOpen&&week?projectOriginalWeekVolume(week,planCustomCatalog(plan,EXERCISES)):null,[volumeOpen,week,plan]);
     return h('div',{'data-library-preview':plan.id,'data-library-preview-revision':preview.workspaceRevision},
         h('h3',null,plan.preferences?.name??plan.name??plan.id),
-        h('p',{className:'wpb-rewrite-support'},'Saved prescriptions only. Previewing this program does not switch training, start a workout or change your undo history.'),
+        h('p',{className:'wpb-rewrite-support'},'Preview this program without switching or changing your current training.'),
         nextSession&&h('p',{'data-library-next-week':nextSession.weekId,'data-library-next-day':nextSession.session.dayId},'Next planned workout: Week '+nextSession.absoluteWeek+' · '+sessionName(nextSession.session)),
         !nextSession&&h('p',null,'No next workout in the saved schedule.'),
         h('label',null,'Preview training week',h(UiField,{as:'select',value:weekId??'',disabled:busy,'data-library-preview-week':true,onChange:e=>{setWeekId(e.target.value);setVolumeOpen(false);}},
             weeks.map(w=>h('option',{key:w.id,value:w.id},'Week '+w.absoluteWeek+' · '+phaseTitle(w.phase)+(historical.includes(w)?' · Archived':' · '+label(w.status)))))),
         week&&h('div',{'data-library-preview-roster':week.id},
-            h('p',null,week.audit?.status==='pass'?week.audit.workingSets+' planned working sets':'Planned set audit not available'),
+            h('p',null,week.audit?.status==='pass'?week.audit.workingSets+' planned working sets':'Planned sets not available'),
             h(ReviewedWeekRoster,{key:week.id,week,plan}),
             h('div',{'data-library-preview-volume':week.id,'data-library-volume-status':volume?.status??'not_reviewed'},
                 h(OriginalPlanVolumeCard,{key:week.id,model:volume,week:week.absoluteWeek,open:volumeOpen,onToggle:()=>setVolumeOpen(open=>!open),label}))),
@@ -4235,11 +4235,11 @@ function ArchivedBlockInspector({block,plan}){
     const week=block.weeks.find(w=>w.id===weekId)??block.weeks[0];
     return h('details',{'data-archived-cycle-block':block.blockId},
         h('summary',null,phaseTitle(block.weeks[0].phase)+' · Weeks '+block.weeks[0].absoluteWeek+'–'+block.weeks.at(-1).absoluteWeek),
-        h('p',{className:'wpb-rewrite-support'},'Completed historical block · saved prescriptions, not logged actuals.'),
+        h('p',{className:'wpb-rewrite-support'},'Completed block · original planned workouts, not logged sets.'),
         h('label',null,'Historical week',h(UiField,{as:'select',value:week.id,onChange:e=>setWeekId(e.target.value),'data-archived-cycle-week':true},
             block.weeks.map(w=>h('option',{key:w.id,value:w.id},'Week '+w.absoluteWeek)))),
         h('div',{'data-archived-week-inspector':week.id},
-            h('p',null,week.audit?.status==='pass'?week.audit.workingSets+' planned working sets':'Planned set audit not available'),
+            h('p',null,week.audit?.status==='pass'?week.audit.workingSets+' planned working sets':'Planned sets not available'),
             h(ReviewedWeekRoster,{week,plan})));
 }
 function ScopedBlockComparison({plan,currentBlockId,blocks,busy,comparison,onCompare,onClear,children}){
@@ -4291,7 +4291,7 @@ function CoachWorkspaceOverview({view,comparison,busy,onCompare,onPlan,onProgram
             active?action('Resume workout',onWorkout,busy,'primary'):!boundary&&action('View training plan',onPlan,busy,'primary')),
         h('div',{className:'wpb-rewrite-coach-summary','data-coach-summary':true},
             h('p',null,mode.coaching.reason==='NO_REVIEWED_ASSESSMENT'?
-                (boundary?'Ready to review the next block.':'Next assessment at a completed training boundary.'):
+                (boundary?'Ready to review the next block.':'Coach will review your progress when this block ends.'):
                 'Coaching: '+label(mode.coaching.state)),
             h('p',{className:'wpb-rewrite-support'},mode.permissions.filter(p=>p.enabled).length+' of '+mode.permissions.length+' coaching permissions enabled. Review required before changes.')),
         h(UiSectionTitle,{as:'h3',className:'wpb-coach-evidence-heading'},'Training evidence'),
@@ -6599,25 +6599,25 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
     };
     const programSections=[
         ...(v?.mode.coaching?[['coach','Continuous coaching','Future blocks and coaching permissions',Activity]]:[]),
-        ...(v?[['cycle','Program and cycle','Blocks and volume comparison',Layers],
-            ['week','Edit a training week','Order, sets, rest and pairs',Pencil],
+        ...(v?[['cycle','Program and cycle','Training blocks and volume',Layers],
+            ['week','Edit a training week','Exercises, sets, reps and rest',Pencil],
             ['management','Program management','Rename, Optimize, Refresh, copy',Settings2],
-            ...(screen.hasArchivedLoadReference?[['archive','Original archived plan','Review archived restart options',HistoryIcon]]:[]),
-            ...(finalRecovery?[['deload','Final deload','Review removal of the unissued recovery block',Clock]]:[]),
-            ...(allInteriorRecoveryBlocks.length?[['interior-deload','Interior deload','Review recovery blocks and later-week dependencies',Clock]]:[]),
-            ...(hasPercentagePlan(v.plan)?[['percentage-basis','Percentage load basis','Review exact initial basis and stock forecasts',Target]]:[]),
+            ...(screen.hasArchivedLoadReference?[['archive','Original archived plan','Restart from an older plan',HistoryIcon]]:[]),
+            ...(finalRecovery?[['deload','Final deload','Remove an upcoming deload',Clock]]:[]),
+            ...(allInteriorRecoveryBlocks.length?[['interior-deload','Interior deload','Remove a mid-program deload',Clock]]:[]),
+            ...(hasPercentagePlan(v.plan)?[['percentage-basis','Percentage load basis','Starting weights and available equipment',Target]]:[]),
             ...(v.plan.peakEvent||v.peakEventChoices?.length>0?[['peak-event','Peak event and taper','Event date, lifts and rest window',Target]]:[]),
             ['schedule','Training schedule','Availability and calendar',Clock]]:[]),
         ['create',hasBuilderDraft?'Resume plan draft':'Create training plan','New program or cycle',Target]
     ];
     const coachHasVolume=!!(v?.plan.continuous&&!active&&(v.plan.weeks.every(w=>w.status==='completed')&&v.plan.continuous.permissions.volume||[...(v.plan.archivedBlocks??[]).flatMap(b=>b.weeks),...v.plan.weeks].some(w=>w.volumeExperiment)));
     const coachSections=v?.mode.canConfigure?[
-        ['preferences','Saved training preferences','Current programming choices',Layers],
+        ['preferences','Saved training preferences','Your current choices',Layers],
         ['limits','Future training preferences','Session limits, equipment and exclusions',Clock],
         ['programming','Future programming','Split, frequency and muscle priorities',Dumbbell],
         ['phase','Phase strategy','Future training phases and required lifts',Target],
         ['permissions','Coaching permissions','Control what Coach can propose',Settings2],
-        ...(coachHasVolume?[['volume','Volume experiment','Review productive volume adjustments',Activity]]:[])
+        ...(coachHasVolume?[['volume','Volume experiment','Review changes to training volume',Activity]]:[])
     ]:[];
     const jumpManagementSection=(scope,key)=>{
         const root=trainingRoot.current,anchor=key==='directory'?root?.querySelector('[data-'+scope+'-section-directory]'):root?.querySelector('[data-'+scope+'-section="'+key+'"]');
@@ -6832,19 +6832,10 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             h('p',{className:'wpb-rewrite-support'},'Reviewed recovery requires volume, phase and deload permission. Hypertrophy phase renewal requires separate phase permission, comparable completed workouts and reviewed block length. Cross-phase strength and peak personal programming require additional review.'))),
         page==='Coach'&&v&&!v.mode.coaching&&section('Continuous coaching',h('div',null,
             h('p',null,'This plan does not have an active continuous coaching configuration.'),action('Program management',()=>changePage('Program'),busy))),
-        screen&&managingProgram&&v&&h(UiCard,{as:'section',className:'wpb-you-settings-group','data-program-section-directory':true,tabIndex:-1,'aria-label':'Program sections'},
-            h(UiSectionTitle,{className:'wpb-rewrite-program-directory-title'},'Manage your program'),
-            programSections.map(([key,headline,supporting,Icon])=>h(UiListItem,{key,className:'wpb-you-settings-row',
-                disabled:busy||!!visibleSettings,'data-program-section-link':key,onClick:()=>jumpProgramSection(key),
-                leading:h(Icon,{size:18,'aria-hidden':true}),headline,supporting,
-                trailing:h(ChevronRight,{size:18,'aria-hidden':true})}))),
-        v&&managingProgram&&v.mode.coaching&&section(v.mode.presetTitle,h('div',null,
-            h('p',null,'Review your training evidence, future block decisions and coaching permissions in one place.'),
-            action('Open coaching workspace',()=>changePage('Coach'),busy,'primary',{'data-rewrite-destination':'Coach'})),'coach'),
         page==='Coach'&&coachSections.length>0&&h(UiCard,{as:'section',className:'wpb-you-settings-group','data-coach-section-directory':true,tabIndex:-1,'aria-label':'Coach sections'},
             h(UiSectionTitle,{className:'wpb-rewrite-program-directory-title'},'Manage coaching'),
             coachSections.map(([key,headline,supporting,Icon])=>h(UiListItem,{key,className:'wpb-you-settings-row',disabled:busy||!!visibleSettings,'data-coach-section-link':key,onClick:()=>jumpCoachSection(key),leading:h(Icon,{size:18,'aria-hidden':true}),headline,supporting,trailing:h(ChevronRight,{size:18,'aria-hidden':true})}))),
-        v&&managingProgram&&section('Program and cycle',h('div',null,
+        v&&managingProgram&&section('Program and cycle',h('div',{className:'wpb-program-training-overview','data-program-training-overview':true},
             h('div',{className:'wpb-rewrite-setting-summary'},h('strong',null,v.mode.status==='mode_ready'?(v.mode.presetTitle??label(v.mode.mode)):label(v.mode.reason)),
                 v.mode.customized&&h(UiTag,null,'Custom permissions')),
             h(CycleBlockList,{blocks,currentWeekId:active?.issuance?.weekId??next?.weekId,busy,
@@ -6865,6 +6856,15 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                     h('p',null,b.completedObservedWeeks+' of '+b.weekCount+' verified weeks'),
                     h('dl',null,Object.entries(b.plannedAverageMilliSets).filter(([id,n])=>id.startsWith('direct.')&&n>0)
                         .map(([id,n])=>h('div',{key:id},h('dt',null,label(id.slice(7))),h('dd',null,(n/1000).toLocaleString(undefined,{maximumFractionDigits:2})+' direct sets/week'))))))))),'cycle'),
+        screen&&managingProgram&&v&&h(UiCard,{as:'section',className:'wpb-you-settings-group','data-program-section-directory':true,tabIndex:-1,'aria-label':'Program sections'},
+            h(UiSectionTitle,{className:'wpb-rewrite-program-directory-title'},'Manage your program'),
+            programSections.map(([key,headline,supporting,Icon])=>h(UiListItem,{key,className:'wpb-you-settings-row',
+                disabled:busy||!!visibleSettings,'data-program-section-link':key,onClick:()=>jumpProgramSection(key),
+                leading:h(Icon,{size:18,'aria-hidden':true}),headline,supporting,
+                trailing:h(ChevronRight,{size:18,'aria-hidden':true})}))),
+        v&&managingProgram&&v.mode.coaching&&section(v.mode.presetTitle,h('div',null,
+            h('p',null,'Review your training evidence, future block decisions and coaching permissions in one place.'),
+            action('Open coaching workspace',()=>changePage('Coach'),busy,'primary',{'data-rewrite-destination':'Coach'})),'coach'),
         screen&&managingProgram&&section(v?'Create training plan':'Start your training plan',
             h('div',{className:'wpb-rewrite-program-create','data-program-create-options':v?'existing':'empty'},
                 !v&&h('p',{className:'wpb-rewrite-support'},hasBuilderDraft?'Continue your saved draft, or explore the available starters.':'Build a plan around your schedule, equipment and goals, or customize a starter.'),
@@ -6899,9 +6899,9 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 h('div',{className:'wpb-rewrite-program-edit-pane','data-program-edit-pane':true},
                 h('h3',{className:'wpb-rewrite-program-edit-heading'},focusedProgramSlot?'Exercise settings':focusedProgramDay?'Workout settings':'Week settings'),
                 v.plan.customCatalogSnapshots&&(v.plan.continuous||v.plan.archivedBlocks?.length||v.plan.futureBlockIntent||!v.plan.constructionRecipe)?
-                    h('p',{'data-personal-order-protected':true},'Personal exercise order changes require an exact finite saved construction.'):
+                    h('p',{'data-personal-order-protected':true},'Exercise order editing is not available for this program. Your workouts stay unchanged.'):
                 h('details',{'data-program-exercise-order':true},h(UiSummary,{variant:'disclosure'},'Edit exercise order'),
-                    h('p',null,'Move adjacent ordinary isolation exercises in this unissued week. Paired and specialized sessions stay protected. Sets and prescriptions do not change.'),
+                    h('p',null,'Move isolation exercises earlier or later in an upcoming workout. Paired and specialized exercises stay in order. Sets and targets stay the same.'),
                     week.sessions.map(s=>h('div',{key:s.dayId,'data-program-editor-day':s.dayId,hidden:!!focusedProgramDay&&focusedProgramDay!==s.dayId},!focusedProgramSlot&&h('h3',null,sessionName(s)),s.exercises.map((x,i)=>{
                         const eligible=e=>v.plan.customCatalogSnapshots?personalExerciseOrderEditable(week,s,e,planCustomCatalog(v.plan,EXERCISES)):
                             e?.prescription?.role==='hypertrophy_isolation'&&!e.prescription.advancedTechnique&&!e.prescription.percentageProtocol&&!e.prescription.legacyPercentageReference&&!e.prescription.legacyAdvancedProgression;
@@ -6914,18 +6914,18 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 v.plan.continuous&&v.plan.customCatalogSnapshots&&week.phase==='recovery'?
                     h('p',{'data-personal-continuous-pairing-protected':true},'Recovery pairing follows the reviewed productive baseline. Finish recovery before editing future productive groups.'):
                     h(ExercisePairEditor,{key:'pair:'+week.id+':'+v.plan.revision,week,plan:v.plan,focusedDay:focusedProgramDay,busy:busy||!!active||!!visibleSettings,onReview:reviewSettings})))):
-                h('p',{'data-program-week-protected':true},'This week is issued or completed. Its exercise order and prescriptions remain protected. Choose an unissued week to review pairing.')),'week'),
+                h('p',{'data-program-week-protected':true},'This week has already started or finished. Choose a future week to edit exercises and pairings.')),'week'),
         v&&managingProgram&&section('Program management',h('div',null,
             h(ProgramNameEditor,{key:'name:'+v.plan.id+':'+v.plan.revision,plan:v.plan,busy:busy||!!active||!!visibleSettings,onReview:reviewSettings}),
             h(ImportedProgramSource,{plan:v.plan}),
             action('Share or import program',()=>changePage('Data','program-share'),busy||!!active||!!visibleSettings,'tonal',{'data-program-share-shortcut':true}),
             v.plan.constructionRecipe?
                 h('div',null,
-                    h('p',{className:'wpb-rewrite-support'},'Review programming without changing completed or issued workouts.'),
+                    h('p',{className:'wpb-rewrite-support'},'Review changes to upcoming workouts without changing training you have already started or finished.'),
                     active&&h('p',null,'Finish or resolve your active workout before reviewing program changes.'),
                     h(ReconstructionScopeActions,{key:v.plan.id+':'+v.plan.revision,plan:v.plan,busy:busy||!!active||!!visibleSettings,onReview:reviewReconstruction}),
                     h('p',{className:'wpb-rewrite-support'},'Preview changes to upcoming weeks and training volume before approving. Nothing changes until you approve.'),
-                    !v.plan.weeks.some(w=>w.status==='planned')&&h('p',{className:'wpb-rewrite-support'},'No unissued weeks to update.'),
+                    !v.plan.weeks.some(w=>w.status==='planned')&&h('p',{className:'wpb-rewrite-support'},'No upcoming weeks to update.'),
                     h('details',null,h(UiSummary,{variant:'disclosure'},'Start a separate copy'),
                         h('p',null,'Restart and Duplicate create a separate plan with flexible scheduling. Your source plan is retained.'),
                         h('div',{className:'wpb-rewrite-management-actions'},['restart','duplicate'].map(op=>

@@ -6758,6 +6758,54 @@ export async function runBrowserAutoCoachPilot(){
             const visibleSlot=slot=>{const rows=[...pairHost.querySelectorAll('[data-workout-slot]:not([hidden])')];
                 return selectedSlot()===slot&&rows.length>0&&rows.every(el=>el.dataset.workoutSlot===slot);};
             const chooseSlot=slot=>pairHost.querySelectorAll('[aria-label="Workout exercises"] button')[pairedSlots.indexOf(slot)].click();
+            // Definitive issued-pair local removal: the saved program and
+            // issued prescriptions remain authoritative, including after reopening.
+            const issuedScope=()=>pairHost.querySelector('[data-scoped-pair-editor="'+initialSlot+'"]');
+            const openIssuedPair=async()=>{
+                (await pairWait(()=>pairHost.querySelector('[data-workout-slot="'+initialSlot+'"]:not([hidden]) [data-workout-tool="ss"]:not(:disabled)'),'open issued pair editor')).click();
+                return pairWait(issuedScope,'issued pair editor');
+            };
+            const issuedEditor=await openIssuedPair();
+            const summary=issuedEditor.querySelector('[data-pair-summary]');
+            check(summary?.dataset.pairSummary===pairIssued.activeWorkout.executionGroups[0].id&&
+                summary.querySelector('[data-pair-summary-mode]')?.dataset.pairSummaryMode==='superset'&&
+                summary.querySelector('[data-pair-summary-order]')?.textContent==='A1 · B1 · A2 · B2 · A3 · B3'&&
+                summary.querySelector('[data-pair-summary-rest]')?.textContent.includes(String(pairIssued.activeWorkout.executionGroups[0].schedule.transitionSeconds)),
+                'paired summary uses actual issued order and rest');
+            const unpairIssued=async()=>{
+                (await pairWait(()=>issuedScope()?.querySelector('[data-live-issued-unpair]:not(:disabled)'),'review local issued unpair')).click();
+                await pairWait(()=>issuedScope()?.querySelector('[data-live-sequence-review]'),'issued unpair review');
+            };
+            await unpairIssued();
+            check(issuedScope().textContent.includes('Your program and all prescribed sets stay the same')&&same(pairIssued,await store.read()),'local unpair preview and saved program protected');
+            (await pairWait(()=>pairButton('Cancel sequential pair change'),'cancel local issued unpair')).click();
+            await pairWait(()=>issuedScope()&&!issuedScope().querySelector('[data-live-sequence-review]'),'unpair cancelled');
+            check(same(pairIssued,await store.read()),'issued unpair cancellation read only');
+            await unpairIssued();
+            (await pairWait(()=>issuedScope()?.querySelector('[data-live-sequence-confirm]:not(:disabled)'),'approve local issued unpair')).click();
+            await pairWait(()=>!issuedScope()&&pairHost.querySelector('main')?.getAttribute('aria-busy')==='false','local unpair persisted');
+            const localUnpair=await store.read();
+            check(localUnpair.revision===pairIssued.revision+1&&localUnpair.activeWorkout.executionGroups.length===0&&
+                same(localUnpair.activeWorkout.rows,pairIssued.activeWorkout.rows)&&same(localUnpair.activeWorkout.issuance,pairIssued.activeWorkout.issuance)&&
+                same(localUnpair.activeWorkout.timer,pairIssued.activeWorkout.timer)&&same(localUnpair.plans,pairIssued.plans)&&
+                same(localUnpair.finishedWorkouts,pairIssued.finishedWorkouts)&&same(localUnpair.coachingReceipts,pairIssued.coachingReceipts),'issued unpair local only and exact protected prescriptions');
+            pairRoot.unmount();pairRoot=null;store.close();store=await open();controller=createBrowserTrainingController(store);
+            check(same(localUnpair,await store.read()),'issued unpair survives cold reopen');
+            pairedUI=pairUI();pairRoot=createRoot(pairHost);pairRoot.render(createElement(RewriteTrainingScreen,{session:pairedUI}));
+            await pairWait(()=>pairRow(pairOrder[0])?.querySelector('form'),'cold unpaired workout rendered');
+            await pairWait(()=>visibleSlot(initialSlot),'cold first exercise');
+            await openIssuedPair();
+            (await pairWait(()=>issuedScope()?.querySelector('[data-live-pair-change-undo]:not(:disabled)'),'durable issued unpair Undo')).click();
+            check(same(localUnpair,await store.read()),'Undo preview read only');
+            (await pairWait(()=>pairButton('Undo pair change'),'confirm exact issued pair Undo')).click();
+            await pairWait(()=>!issuedScope()&&pairHost.querySelector('main')?.getAttribute('aria-busy')==='false','issued pair Undo persisted');
+            const restoredIssuedPair=await store.read();
+            check(restoredIssuedPair.revision===localUnpair.revision+1&&same(restoredIssuedPair.activeWorkout.executionGroups,pairIssued.activeWorkout.executionGroups)&&
+                same(restoredIssuedPair.activeWorkout.rows,pairIssued.activeWorkout.rows)&&same(restoredIssuedPair.activeWorkout.issuance,pairIssued.activeWorkout.issuance)&&
+                same(restoredIssuedPair.activeWorkout.timer,pairIssued.activeWorkout.timer)&&same(restoredIssuedPair.plans,pairIssued.plans)&&
+                same(restoredIssuedPair.coachingReceipts,pairIssued.coachingReceipts)&&same(restoredIssuedPair.finishedWorkouts,pairIssued.finishedWorkouts),'exact restored issued pair without program or history change');
+            await pairWait(()=>pairRow(pairOrder[0])?.querySelector('form')&&pairRow(pairOrder[1])?.querySelector('[data-group-order-blocked]'),'restored pair order enforced');
+            console.log('M3E_ISSUED_PAIR_MOUNTED_UNDO',JSON.stringify({actual:true,summary:true,preview:true,cancel:true,localOnly:true,exactRows:true,issuedRetained:true,coldReopen:true,exactUndo:true,orderEnforced:true,history:true}));
             const firstForm=pairRow(pairOrder[0]).querySelector('form');
             const savedReps=firstForm.elements.reps.value;
             const draftReps=String(Number(savedReps)===99?98:Number(savedReps)+1);
@@ -6776,7 +6824,7 @@ export async function runBrowserAutoCoachPilot(){
             await pairWait(()=>visibleSlot(initialSlot)&&firstForm.isConnected&&firstForm.elements.reps.value===draftReps,'focus exit retains exact original unsaved draft');
             const readyForm=pairRow(pairOrder[0]).querySelector('form');
             readyForm.elements.reps.value=savedReps;
-            check(same(pairIssued,await store.read()),'navigation and draft edits leave all durable data unchanged');
+            check(same(restoredIssuedPair,await store.read()),'navigation and draft edits leave all durable data unchanged');
             tick(35000);
             const firstPair=await submit(pairOrder[0]);
             await pairWait(()=>visibleSlot(nextSlot)&&pairRow(pairOrder[1])?.querySelector('form'),'normal mode automatically follows the executable second member');

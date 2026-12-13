@@ -182,7 +182,7 @@ function ManualTargetFields({exercise,unit,busy}){
                 number('rir','RIR',{min:band[0],max:band[1],step:1,required:true,defaultValue:band[1]}));
         }));
 }
-const target=t=>t?`${t.load} ${t.unit} · ${t.reps} reps · ${t.rir===null?'RIR not set':t.rir+' RIR'}`:'Not issued';
+const target=t=>t?`${t.load===null?'Choose weight during workout':t.load+' '+t.unit} · ${t.reps} reps · ${t.rir===null?'RIR not set':t.rir+' RIR'}`:'Not issued';
 // Presentation only: preserve the issued or recorded number, unit and effort.
 const physicalTarget=(exerciseId,t)=>{
     if(!t)return target(t);
@@ -1267,6 +1267,7 @@ function PrescriptionExplanation({exercise,review,rows=[],className,showExercise
         LADDER_REPEAT_RUNG:'Repeat the verified bodyweight rep target before advancing.',
         EQUIPMENT_MAXIMUM_REACHED:'No heavier registered weight; keep the verified weight.',
         EXPLICIT_CALIBRATION:'Use the explicitly reviewed starting weight.',
+        FIRST_EXPOSURE_LOAD_UNSET:'Enter the actual weight while training. Your first logged working sets establish the starting point.',
         BODYWEIGHT_LADDER_COMPLETE:'The verified bodyweight rep ladder is complete. Review the next rep target; no added weight is assumed.',
         ALL_SETS_EARNED_NEXT_INCREMENT:'All sets earned the next available weight.',
         LINEAR_COMPLETE_EXPOSURE:'Completed work earned the next available weight.'};
@@ -2106,7 +2107,7 @@ function WorkoutRow({row,bestSet=null,effort=null,effortFrame=null,busy,onEvent,
     const loadFormKey=JSON.stringify([row.status,row.actual??row.target,row.levelDraft??null]);
     const [repDraft,setRepDraft]=useState(null);
     const [plateDraft,setPlateDraft]=useState(null);
-    const draftLoad=plateDraft?.key===loadFormKey?plateDraft.value:String(entryDefault.load);
+    const draftLoad=plateDraft?.key===loadFormKey?plateDraft.value:String(entryDefault.load??'');
     const draftReps=repDraft?.key===loadFormKey?repDraft.value:String(entryDefault.reps);
     const review=reviewDraftSetEffort(effort,{...effortFrame,rowId:row.id,load:Number(draftLoad),reps:Number(draftReps)});
     const estimate=review.status==='estimated'?review:null;
@@ -2119,7 +2120,7 @@ function WorkoutRow({row,bestSet=null,effort=null,effortFrame=null,busy,onEvent,
         if(!form||!source||source.unit!==row.target.unit)return;
         for(const key of ['load','reps']){
             const input=form.elements.namedItem(key);
-            if(input&&!input.disabled&&!input.readOnly){input.value=String(source[key]);input.dispatchEvent(new Event('input',{bubbles:true}));}
+            if(input&&!input.disabled&&!input.readOnly){input.value=String(source[key]??'');input.dispatchEvent(new Event('input',{bubbles:true}));}
         }
     };
     const actualFlags=[['pain','Pain during set'],['techniqueBreakdown','Technique breakdown'],['interrupted','Interrupted set'],['nonComparable','Not comparable to normal training']];
@@ -2201,10 +2202,10 @@ function WorkoutRow({row,bestSet=null,effort=null,effortFrame=null,busy,onEvent,
                             ((!showLast||row.kind!=='working')&&row.target.rir!=null?' · Target '+row.target.rir+' RIR':''),
                         onClick:e=>{const input=e.currentTarget.closest('form')?.elements.namedItem('load');if(input&&!input.disabled&&!input.readOnly){input.value=String(displayed.load);input.dispatchEvent(new Event('input',{bubbles:true}));}}},
                         h('span',null,displayed.load),h('span',null,'×'+displayed.reps)):
-                    h('span',{className:'mono wpb-m3-set-reference'},displayed?displayed.load+' × '+displayed.reps:'—')),
+                    h('span',{className:'mono wpb-m3-set-reference'},displayed?(displayed.load===null?'— × '+displayed.reps:displayed.load+' × '+displayed.reps):'—')),
             h('div',null,
                 h(UiField,{bare:true,className:'mono wpb-m3-set-value',name:'load',type:'number',inputMode:'decimal',min:0,step:'0.01',required:true,
-                    'aria-label':'Load ('+row.target.unit+')',disabled:busy,readOnly:row.kind==='extension',enterKeyHint:'next',onFocus:selectWorkoutNumericInput,onClick:selectWorkoutNumericInput,onKeyDown:e=>workoutNumericEnter(e,'Reps','form'),defaultValue:entryDefault.load})),
+                    'aria-label':'Load ('+row.target.unit+')',disabled:busy,readOnly:row.kind==='extension',enterKeyHint:'next',onFocus:selectWorkoutNumericInput,onClick:selectWorkoutNumericInput,onKeyDown:e=>workoutNumericEnter(e,'Reps','form'),defaultValue:entryDefault.load??''})),
             h('div',null,
                 h(UiField,{bare:true,className:'mono wpb-m3-set-value',name:'reps',type:'number',inputMode:'numeric',min:1,max:100,step:1,required:true,
                     'aria-label':'Reps',disabled:busy,enterKeyHint:'done',onFocus:selectWorkoutNumericInput,onClick:selectWorkoutNumericInput,onKeyDown:e=>workoutNumericEnter(e,null,'form'),defaultValue:entryDefault.reps})),
@@ -2220,7 +2221,7 @@ function WorkoutRow({row,bestSet=null,effort=null,effortFrame=null,busy,onEvent,
                 h('p',null,estimate?'Based on three matching first sets at '+estimate.load+' '+estimate.unit+' × '+estimate.reps+'. Actual effort is logged separately.':
                     review.reason==='DRAFT_VIEW_STALE'?'Workout changed. Reopen the current set.':effort?'This weight and rep count do not match the verified sets.':'Needs three recent comparable first barbell sets with independently recorded effort.')),
             activeRow&&!done&&row.kind==='working'&&h('div',{className:'wpb-m3-draft-fills','data-draft-fills':row.id},
-                h(UiAction,{type:'button',variant:'text',disabled:busy,onClick:e=>fillDraft(e,row.target),'data-draft-fill':'target'},'Target '+row.target.reps+' × '+row.target.load),
+                h(UiAction,{type:'button',variant:'text',disabled:busy,onClick:e=>fillDraft(e,row.target),'data-draft-fill':'target'},row.target.load===null?'Use target reps':'Target '+row.target.reps+' × '+row.target.load),
                 last?.actual?.unit===row.target.unit&&h(UiAction,{type:'button',variant:'text',disabled:busy,onClick:e=>fillDraft(e,last.actual),'data-draft-fill':'last'},'Last '+last.actual.reps+' × '+last.actual.load)),
             h(WorkoutEffortDraft,{initial:done?row.actual.rir:null,planned:row.target.rir,palette,busy}),
             h('div',{className:'wpb-m3-set-options',id:activeOptionsId,hidden:activeRow&&!optionsOpen},
@@ -7823,7 +7824,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                                 h('p',null,'For your first exposure on this exact equipment, enter a conservative top-set load. The engine checks the available back-off weights. If you have verified history, leave it blank to use that history.'),
                                 h('input',{type:'hidden',name:JSON.stringify(['initial-top-set',b.slotId]),value:'yes'}),
                                 h('label',null,'Initial top-set load ('+(current.inventory.unit??'selected unit')+')',h(UiField,{key:JSON.stringify([current,'initial-top-set']),name:b.slotId,type:'number',min:.01,step:'0.01',disabled:busy,defaultValue:''}))):
-                                h('label',null,(b.review.status==='gym_binding_deferred'?'Actual available starting load':'Optional reviewed starting load')+' ('+(current.inventory.unit??'selected unit')+')',
+                                h('label',null,(b.review.status==='gym_binding_deferred'?'Actual available starting load':'Starting weight (optional)')+' ('+(current.inventory.unit??'selected unit')+')',
                                 h(UiField,{key:JSON.stringify([current,archivedLoads[b.slotId]?.fingerprint??null]),name:b.slotId,type:'number',
                                     min:0,step:'0.01',disabled:busy,defaultValue:archivedLoads[b.slotId]?.load??prior?.startingLoad??''})),
                             requiresManualPrescriptionReview(exercise?.prescription)&&h(ManualTargetFields,{key:JSON.stringify([b.slotId,current.inventory,exercise.prescription]),exercise,unit:current.inventory.unit??'selected unit',busy}),

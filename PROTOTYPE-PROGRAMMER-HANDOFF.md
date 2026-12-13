@@ -203,3 +203,8 @@ UI programmer: preserve all existing local and remote UI work first. Identify it
 Both programmers: fetch before starting a work pass and again before pushing, preserve the other programmer's commits, use small scoped commits, stop and reconcile a non-fast-forward or overlapping file conflict. Engine programmer owns domain policies, persistence, progression and engine contracts; UI programmer owns prototype presentation and wiring. Shared controller/view-model changes require coordination. A separate local worktree or temporary safety branch is fine only for conflict-free integration, not as a competing product branch. Run the focused engine and mounted acceptance on the combined head. Keep production 1111 and frozen PR1334 untouched; no merge to main or release without user approval.
 
 Other programmer's old UI branch/commit and uncommitted changes are not yet identified or verified by the engine programmer; this instruction establishes the destination, not a claim that their UI has already been integrated.
+
+
+## Required two-way programmer feedback loop
+
+Read [ENGINE-UI-COLLABORATION.md](ENGINE-UI-COLLABORATION.md) and [shared fix exchange issue #1336](https://github.com/extracteddeath/Pursuit-Iron/issues/1336) at the beginning of EVERY work pass. Both roles must acknowledge new findings, adopt and verify each other's fixes, post exact reproducible defects and fix SHAs with CI evidence, and obtain recipient verification on the combined head. Maintain the single shared branch and coordinate overlapping controller/contract changes. The first engine-to-UI findings are posted in #1336; UI acknowledgement and integration are pending. No direct cross-session communication or automatic background monitoring is claimed.

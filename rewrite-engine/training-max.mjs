@@ -92,7 +92,7 @@ export function reviewTrainingMax({workspace,plan,request}={}){
         if(!predecessor||request.predecessorBlockId!==predecessor)return fail('IMMEDIATE_PERCENTAGE_PREDECESSOR_REQUIRED');
         const old=rows(plan,predecessor,request.identity);
         if(!validBlock(old,predecessor)||old.length!==1||old[0].week.status!=='completed'||
-            old[0].protocol.scheme!==target[0].protocol.scheme||(gz&&old[0].protocol.stage===undefined)||
+            old[0].protocol.scheme!==target[0].protocol.scheme||(gz&&(old[0].protocol.stage===undefined||old[0].protocol.tier!==target[0].protocol.tier))||
             prior.at(-1)?.blockId!==predecessor||(!gz&&!ns&&(old[0].protocol.tier!=='t1'||old[0].protocol.phase!==target[0].protocol.phase)))return fail(gz?'COMPLETED_GZCLP_STAGE_REQUIRED':ns?'COMPLETED_NSUNS_EXPOSURE_REQUIRED':'COMPLETED_RAMP_VOLUME_EXPOSURE_REQUIRED');
         const x=old[0],entry=plan.calendar?.entries.find(e=>e.weekId===x.week.id&&e.dayId===x.session.dayId);
         const snapshots=workspace.finishedWorkouts??[];

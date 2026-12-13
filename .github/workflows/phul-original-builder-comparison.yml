@@ -7,6 +7,7 @@ on:
       - 'verification/phat-original-builder-comparison.mjs'
       - 'verification/531-original-builder-comparison.mjs'
       - 'verification/texas-original-builder-comparison.mjs'
+      - 'verification/beginner-original-builder-comparison.mjs'
       - 'rewrite-engine/phase-policy.mjs'
       - 'rewrite-engine/automatic-intent.mjs'
       - '.github/workflows/phul-original-builder-comparison.yml'
@@ -33,3 +34,5 @@ jobs:
       - run: node verification/531-original-builder-comparison.mjs baseline
 
       - run: node verification/texas-original-builder-comparison.mjs baseline
+
+      - run: node verification/beginner-original-builder-comparison.mjs baseline

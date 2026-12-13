@@ -115,10 +115,10 @@ export function OriginalSetControls({narrowSet,warm=false,sub=false,done=false,p
 }
 
 // Original normal-mode effort choices; an exact numeric editor may accompany them.
-export function OriginalEffortChoices({value,onChoose,palette:C,disabled=false,capped=true,expressive=false}){
-    return _jsx("div", { className: expressive ? "wpb-m3-effort-choices" : "wpb-effort-scale wpb-s956-display-flex wpb-s956-gap-6 wpb-s960-flexwrap-nowrap", role: "group", "aria-label": "Reps in reserve", onKeyDown: expressive ? event => navigateChoiceRow(event,onChoose) : undefined, children: [0, 1, 2, 3, 4].map(v => {
-                                                    const on = value === v;
-                                                    return (_jsx(UiClickable, { type: "button", disabled, onClick: () => onChoose(v), className: expressive ? "" : "hit", title: v === 0 ? "Failure" : `${v} rep${v === 1 ? "" : "s"} in reserve`, "aria-label": v === 0 ? "Failure, no reps left" : `${v === 4 && capped ? "4 or more" : v} rep${v === 1 ? "" : "s"} left`, "aria-pressed": on, style: expressive ? undefined : { minWidth: 32, minHeight: 36, padding: "6px 8px", borderRadius: 12, border: `1px solid ${on ? C.muted : C.border}`, background: on ? C.cardHi : C.bg2, color: on ? C.text : C.muted, fontSize: 14, fontWeight: 700, cursor: "pointer" }, children: v === 4 && capped ? "4+" : v }, v));
+export function OriginalEffortChoices({value,onChoose,palette:C,disabled=false,capped=true,expressive=false,includeUnknown=false,unknownSelected=false}){
+    return _jsx("div", { className: expressive ? "wpb-m3-effort-choices" : "wpb-effort-scale wpb-s956-display-flex wpb-s956-gap-6 wpb-s960-flexwrap-nowrap", role: "group", "aria-label": "Reps in reserve", onKeyDown: expressive ? event => navigateChoiceRow(event,i=>onChoose(includeUnknown&&i===5?null:i)) : undefined, children: (includeUnknown?[0,1,2,3,4,null]:[0,1,2,3,4]).map(v => {
+                                                    const on = v===null?unknownSelected:value === v;
+                                                    return (_jsx(UiClickable, { type: "button", disabled, onClick: () => onChoose(v), className: expressive ? "" : "hit", title: v===null?"Unknown effort":v === 0 ? "Failure" : `${v} rep${v === 1 ? "" : "s"} in reserve`, "aria-label": v===null?"Unknown effort":v === 0 ? "Failure, no reps left" : `${v === 4 && capped ? "4 or more" : v} rep${v === 1 ? "" : "s"} left`, "aria-pressed": on, style: expressive ? undefined : { minWidth: 32, minHeight: 36, padding: "6px 8px", borderRadius: 12, border: `1px solid ${on ? C.muted : C.border}`, background: on ? C.cardHi : C.bg2, color: on ? C.text : C.muted, fontSize: 14, fontWeight: 700, cursor: "pointer" }, children: v===null?"?":v === 4 && capped ? "4+" : v }, v===null?'unknown':v));
                                                 }) });
 }
 

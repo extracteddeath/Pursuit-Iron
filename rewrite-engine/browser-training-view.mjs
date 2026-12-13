@@ -1874,7 +1874,7 @@ function LiveSequenceEditor({active,railRows,busy,onApply,scopeSlot=null}){
                             busy||remove.status!=='live_sequence_review','text',{'data-live-sequence-remove':true}));
             }));
 }
-function LiveExerciseOrder({active,railRows,busy,onApply,onSelect,selectedIndex}){
+function LiveExerciseOrder({active,railRows,busy,onApply,onSelect,onPair,selectedIndex}){
     const [open,setOpen]=useState(false),[draft,setDraft]=useState(null);
     const current=draft?.revision===active.revision?reviewLiveExerciseOrder(active,draft.choice):null;
     const names=new Map(railRows.map(r=>[r.id,r.name]));
@@ -1895,6 +1895,7 @@ function LiveExerciseOrder({active,railRows,busy,onApply,onSelect,selectedIndex}
                         const group=active.executionGroups?.find(g=>g.optionIds.includes(r.id));
                         const pairMode=group?.kind==='superset'?'Alternating superset':group?.kind==='ordered_sequence'?'Sequential pair':null;
                         const partner=group?.optionIds.filter(id=>id!==r.id).map(id=>names.get(id)).filter(Boolean).join(', ');
+                        const pairEditable=!!onPair&&['add','add_superset','remove'].some(action=>reviewLiveSequence(active,{slotId:r.id,action},EXERCISES).status==='live_sequence_review');
                         return h('div',{key:r.id,'data-live-order-slot':r.id,'data-lineup-pair-mode':pairMode??undefined,className:'wpb-m3-lineup-entry'},
                         h(UiAction,{variant:'text',disabled:busy,'data-workout-lineup-select':true,'aria-current':index===selectedIndex?'step':undefined,
                             onClick:()=>{close();onSelect(index);}},h('strong',null,(index+1)+'. '+r.name),h('small',null,r.completedSets+' / '+r.workingSets+' sets'),
@@ -1904,7 +1905,8 @@ function LiveExerciseOrder({active,railRows,busy,onApply,onSelect,selectedIndex}
                             disabled:busy||reviewLiveExerciseOrder(active,{slotId:r.id,direction}).status!=='live_exercise_order_review',
                             'aria-label':(direction===-1?'Move earlier: ':'Move later: ')+r.name,
                             title:direction===-1?'Move earlier':'Move later','data-live-order-direction':direction},
-                            h(direction===-1?ChevronUp:ChevronDown,{size:20,'aria-hidden':true}))));})))));
+                            h(direction===-1?ChevronUp:ChevronDown,{size:20,'aria-hidden':true}))),
+                        pairEditable&&action(group?'Edit pair':'Pair with next exercise',()=>{close();onPair(r.id);},busy,'text',{'data-lineup-pair-action':r.id,'aria-label':(group?'Edit pair: ':'Pair with next exercise: ')+r.name,style:{gridColumn:'1 / -1',justifySelf:'start',minHeight:48}}));})))));
 }
 function ManualWarmupPanel({context,stock,busy,onChange,onClose}){
     const {first,added}=context,slotId=first.identity.slotId;
@@ -7672,6 +7674,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                     h('strong',null,completedWorking+' / '+workingRows.length+' sets · '),
                     emptyFreestyle?h('span',null,'No exercises yet'):focusMode?h('span',{className:'wpb-m3-workout-exercise-position'},'Exercise '+(selectedWorkoutIndex+1)+' of '+railRows.length):
                         h(LiveExerciseOrder,{key:'order:'+active.workoutId,active,railRows,busy,selectedIndex:selectedWorkoutIndex,onSelect:chooseWorkoutExercise,
+                            onPair:slotId=>setPairTool({workoutId:active.workoutId,slotId}),
                             onApply:exerciseOrder=>run(()=>session.event({workspaceRevision:screen.workspaceRevision,workoutRevision:active.revision,type:'reorder_live_exercises',exerciseOrder}))}),
                     h('p',null,omittedWorking?omittedWorking+' skipped or omitted':remainingWorking+' remaining')),
                 h('progress',{value:workingRows.length-remainingWorking,max:Math.max(1,workingRows.length),'aria-label':'Working sets resolved, including omissions'})),

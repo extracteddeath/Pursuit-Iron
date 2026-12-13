@@ -546,6 +546,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
         })):null;
         const exerciseFavorites=profile.status==='training_profile_index_ready'?profile.exerciseFavorites:null;
         const exerciseSetups=profile.status==='training_profile_index_ready'?profile.exerciseSetups:null;
+        const preferredUnit=profile.status==='training_profile_index_ready'?profile.preferredUnit:'lb',preferredUnitEventId=profile.status==='training_profile_index_ready'?profile.preferredUnitEventId:null;
         // These are read-only labels for registered setups, not suggested
         // prescriptions. Never infer an angle from a catalog name or cues.
         const setupRegistry=readGymRegistry(w);
@@ -564,12 +565,12 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             mode:trainingModeView(p)}));
         if(!requested||!w.plans.some(p=>p.id===requested)){
             if(activeId)return refused('ACTIVE_WORKOUT_PLAN_REQUIRED');
-            return {status:'training_screen_selection_required',workspaceRevision:w.revision,library,personalExerciseOptions,personalExerciseLibrary,exerciseFavorites,exerciseSetups,registeredExerciseSetups,activeEquipmentLabels,...(freestyleView?{freestyleView,selectionLocked:true,workoutClockAnchor:clone(w.workoutClockAnchor)}:{})};
+            return {status:'training_screen_selection_required',workspaceRevision:w.revision,library,personalExerciseOptions,personalExerciseLibrary,exerciseFavorites,exerciseSetups,registeredExerciseSetups,activeEquipmentLabels,preferredUnit,preferredUnitEventId,...(freestyleView?{freestyleView,selectionLocked:true,workoutClockAnchor:clone(w.workoutClockAnchor)}:{})};
         }
         const view=projectView(w,{planId:requested,today});
         if(view.status!=='training_view_ready')return view;
         if(view.activeWorkout)clockView={workspaceRevision:w.revision,state:clone(view.activeWorkout),anchor:clone(w.workoutClockAnchor),acknowledgedId:w.restAlertAcknowledgedId};
-        return {status:'training_screen_ready',workspaceRevision:w.revision,library,personalExerciseOptions,personalExerciseLibrary,exerciseFavorites,exerciseSetups,registeredExerciseSetups,activeEquipmentLabels,
+        return {status:'training_screen_ready',workspaceRevision:w.revision,library,personalExerciseOptions,personalExerciseLibrary,exerciseFavorites,exerciseSetups,registeredExerciseSetups,activeEquipmentLabels,preferredUnit,preferredUnitEventId,
             selectedPlanId:requested,selectionLocked:!!w.activeWorkout,view,...(freestyleView?{freestyleView}:{}),
             hasArchivedLoadReference:w.legacyLibraryMaterialization?.plans.some(p=>p.planId===requested)===true,
             hasArchivedConstructionReference:!!w.legacyLibraryMaterialization&&(w.legacyLibraryMaterialization.plans.some(p=>p.planId===requested)||!!view.plan?.archivedRestartSource),
@@ -910,12 +911,13 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                 ...(overviewAsOf!==null?{overview:progressOverview(w,performance,overviewAsOf,timeZone)}:{}),
                 ...(volumeAsOf!==null?{loggedVolume:loggedProgressVolume(w,catalog,volumeAsOf,performance.historyCoverage)}:{})};
         },
-        async readStrengthDashboard({asOf,timeZone,catalog,displayUnit='lb',liftSelections={},standardSelections={},equivalentScopes=[]}={}){
+        async readStrengthDashboard({asOf,timeZone,catalog,displayUnit,liftSelections={},standardSelections={},equivalentScopes=[]}={}){
             const w=await store.read(),finished=w.finishedWorkouts??[];
             const performance=reviewScheduledPerformance(w,{includeStrengthEvidence:true});
             if(performance.status!=='performance_review')return performance;
             const profile=readTrainingProfile(w,asOf);
             if(profile.status!=='training_profile_ready')return profile;
+            if(displayUnit===undefined)displayUnit=profile.preferredUnit;
             if(finished.some(s=>s.finishedAt>asOf))return refused('STRENGTH_PROFILE_TIME_PRECEDES_HISTORY');
             const bodyWeight=profile.bodyWeight??undefined;
             const lifts=projectStrengthProfile(performance,{selections:liftSelections,displayUnit,bodyWeight});
@@ -1573,9 +1575,10 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
         },
         async readNotes(scope){return readTrainingNotes(await store.read(),clone(scope));},
         async saveNote(request){return commitTrainingNote(store,clone(request));},
-        async readProfileDashboard({asOf,displayUnit='lb'}={}){
+        async readProfileDashboard({asOf,displayUnit}={}){
             const w=await store.read(),profile=readTrainingProfile(w,asOf);
             if(profile.status!=='training_profile_ready')return profile;
+            if(displayUnit===undefined)displayUnit=profile.preferredUnit;
             const weight=projectBodyWeightTrend(w,{displayUnit});
             if(weight.status!=='bodyweight_trend_ready')return weight;
             const measurements=[...new Set(profile.bodyMeasurements.map(r=>r.site))].map(site=>
@@ -1674,7 +1677,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
         async readGyms(){const w=await store.read(),r=readGymRegistry(w);if(r.status!=='gym_registry_ready')return r;
             const profile=trainingProfileIndex(w.profileEvents);
             if(profile.status!=='training_profile_index_ready')return profile;
-            return {...r,customMovements:(liveCustomExerciseSnapshots(w)??[]).map(s=>({id:s.entry.id,name:s.entry.name})),
+            return {...r,preferredUnit:profile.preferredUnit,preferredUnitEventId:profile.preferredUnitEventId,customMovements:(liveCustomExerciseSnapshots(w)??[]).map(s=>({id:s.entry.id,name:s.entry.name})),
                 customMovementNames:profile.customExercises.map(d=>({id:d.exerciseId,name:d.name,archived:d.archived}))};},
         async reviewGyms(request){return reviewGymRegistryUpdate(await store.read(),clone(request));},
         async saveGyms(args){return commitGymRegistryUpdate(store,clone(args));},

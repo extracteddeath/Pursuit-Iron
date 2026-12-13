@@ -73,7 +73,7 @@ const lengthSites=new Set(['waist','chest','arms','thighs','hips','shoulders','c
 const knownDimension=s=>s==='body_fat'?'ratio':lengthSites.has(s)?'length':null;
 export function trainingProfileIndex(events=[]){
     if(!Array.isArray(events)||events.length>100000)return fail('INVALID_PROFILE_HISTORY');
-    const ids=new Set(),measurements=new Map(),bodyMeasurements=new Map(),bodyScopes=new Map(),goals=new Map(),customExercises=new Map(),favorites=new Map(),setups=new Map(),noteLinks=new Map();let settings=blank(),previous=null,at=0;
+    const ids=new Set(),measurements=new Map(),bodyMeasurements=new Map(),bodyScopes=new Map(),goals=new Map(),customExercises=new Map(),favorites=new Map(),setups=new Map(),noteLinks=new Map();let settings=blank(),previous=null,unitPreference=null,at=0;
     for(const e of events){
         if(!fields(e,['id','at','type','previousEventId','value'])||!key(e.id)||ids.has(e.id)||!time(e.at)||e.at<at)
             return fail('INVALID_PROFILE_EVENT');
@@ -81,6 +81,11 @@ export function trainingProfileIndex(events=[]){
             if(e.previousEventId!==(previous?.id??null)||!profile(e.value)||
                 e.value.birthDate!==null&&Date.parse(e.value.birthDate+'T00:00:00Z')>e.at)return fail('INVALID_PROFILE_SETTINGS');
             settings=clone(e.value);previous=e;
+        }else if(e.type==='preferred_unit'){
+            if(!fields(e.value,['unit'])||!unit(e.value.unit)||
+                e.previousEventId!==(unitPreference?.id??null)||e.value.unit===unitPreference?.value.unit)
+                return fail('INVALID_PREFERRED_UNIT_LINEAGE');
+            unitPreference=e;
         }else if(e.type==='weigh_in'||e.type==='remove_weigh_in'){
             const v=e.value,prior=measurements.get(v?.measurementId);
             if(!key(v?.measurementId)||e.previousEventId!==(prior?.id??null)||
@@ -158,7 +163,7 @@ export function trainingProfileIndex(events=[]){
         dates.add(k);scopes.set(e.site,d);
     }
     body.sort((a,b)=>a.observedAt-b.observedAt||a.site.localeCompare(b.site));
-    return {status:'training_profile_index_ready',settings,profileEventId:previous?.id??null,profileAt:previous?.at??null,weights,bodyMeasurements:body,bodyMeasurementDimensions:Object.fromEntries(bodyScopes),exerciseGoals:[...goals.values()].map(e=>({...clone(e.value),eventId:e.id})),customExercises:[...customExercises.values()].map(e=>({...clone(e.value),eventId:e.id})),exerciseFavorites:[...favorites.values()].map(e=>({...clone(e.value),eventId:e.id})),exerciseSetups:[...setups.values()].map(e=>({...clone(e.value),eventId:e.id})),legacyNoteLinks:[...noteLinks.values()].map(e=>({...clone(e.value),eventId:e.id})),events:clone(events)};
+    return {status:'training_profile_index_ready',settings,preferredUnit:unitPreference?.value.unit??'lb',preferredUnitEventId:unitPreference?.id??null,profileEventId:previous?.id??null,profileAt:previous?.at??null,weights,bodyMeasurements:body,bodyMeasurementDimensions:Object.fromEntries(bodyScopes),exerciseGoals:[...goals.values()].map(e=>({...clone(e.value),eventId:e.id})),customExercises:[...customExercises.values()].map(e=>({...clone(e.value),eventId:e.id})),exerciseFavorites:[...favorites.values()].map(e=>({...clone(e.value),eventId:e.id})),exerciseSetups:[...setups.values()].map(e=>({...clone(e.value),eventId:e.id})),legacyNoteLinks:[...noteLinks.values()].map(e=>({...clone(e.value),eventId:e.id})),events:clone(events)};
 }
 function ageAt(birth,asOf){
     if(!birth)return null;
@@ -175,7 +180,7 @@ export function readTrainingProfile(workspace,asOf){
     // editing a backdated weigh-in must not replace the current setting.
     const useOverride=!!settings.bodyWeightOverride&&(!latest||latest.observedAt<=index.profileAt);
     const weight=useOverride?settings.bodyWeightOverride:latest?.mass??null;
-    return {status:'training_profile_ready',workspaceRevision:workspace?.revision,settings,profileEventId:index.profileEventId,
+    return {status:'training_profile_ready',workspaceRevision:workspace?.revision,settings,preferredUnit:index.preferredUnit,preferredUnitEventId:index.preferredUnitEventId,profileEventId:index.profileEventId,
         weights:index.weights,bodyMeasurements:index.bodyMeasurements,customExercises:index.customExercises,exerciseFavorites:index.exerciseFavorites,exerciseSetups:index.exerciseSetups,legacyNoteLinks:index.legacyNoteLinks,bodyWeight:weight,bodyWeightSource:useOverride?'explicit_profile_override':latest?'latest_weigh_in':null,
         age:ageAt(settings.birthDate,asOf),ageEstimated:settings.birthEstimated,asOf,mayAutoApply:false};
 }
@@ -192,9 +197,10 @@ export function reviewHistoricalBodyWeight(workspace,{at,maximumAgeDays=7}={}){
         measurementId:entry.measurementId,eventId:entry.eventId,bodyWeight:entry.mass,
         ageDays:(at-entry.observedAt)/86400000,interpolated:false,mayAutoApply:false};
 }
-export function projectBodyWeightTrend(workspace,{displayUnit='lb'}={}){
+export function projectBodyWeightTrend(workspace,{displayUnit}={}){
     const index=trainingProfileIndex(workspace?.profileEvents);
     if(index.status!=='training_profile_index_ready')return index;
+    if(displayUnit===undefined)displayUnit=index.preferredUnit;
     if(!unit(displayUnit))return fail('INVALID_BODYWEIGHT_DISPLAY_UNIT');
     const convert=x=>x.unit===displayUnit?x.value:x.unit==='kg'?x.value/0.45359237:x.value*0.45359237;
     const rows=index.weights.map(e=>({measurementId:e.measurementId,observedAt:e.observedAt,value:convert(e.mass),unit:displayUnit}));
@@ -234,6 +240,7 @@ export async function applyProfileEvent(workspace,request){
         if(existing)return await fingerprint(existing)===await fingerprint(e)?{status:'profile_already_applied',workspace}:fail('PROFILE_EVENT_ID_CONFLICT');
         if(e.id.startsWith('legacy-profile:'))return fail('RESERVED_LEGACY_PROFILE_EVENT_ID');
         if(request.expectedWorkspaceRevision!==workspace.revision)return fail('STALE_WORKSPACE');
+        if(e.type==='preferred_unit'&&workspace.activeWorkout)return fail('PREFERRED_UNIT_ACTIVE_WORKOUT_LOCK');
         if(e.type==='legacy_note_link'){
             if(workspace.activeWorkout)return fail('LEGACY_NOTE_LINK_ACTIVE_WORKOUT_LOCK');
             const v=e.value;

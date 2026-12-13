@@ -976,7 +976,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             if(!stock)return refuse('GYM_STOCK_UNAVAILABLE');
             return controller.reviewPlates(stock.inventory,target);
         }),
-        readProfileDashboard:({workspaceRevision,displayUnit='lb'}={})=>exclusive(async()=>{
+        readProfileDashboard:({workspaceRevision,displayUnit}={})=>exclusive(async()=>{
             const current=await read();
             if(!['training_screen_ready','training_screen_selection_required'].includes(current?.status)||
                 current.workspaceRevision!==workspaceRevision)return refuse('PROFILE_VIEW_STALE');
@@ -999,7 +999,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             if(result.status==='profile_change_review')profileReview=structuredClone(result);
             return result;
         }),
-        acceptProfileChange:({fingerprint,accepted,displayUnit='lb'}={})=>exclusive(async()=>{
+        acceptProfileChange:({fingerprint,accepted,displayUnit}={})=>exclusive(async()=>{
             if(accepted!==true||!profileReview||fingerprint!==profileReview.approvalFingerprint)
                 return refuse('EXACT_PROFILE_CHANGE_APPROVAL_REQUIRED');
             const result=await controller.saveProfileEvent(profileReview.proposal.request);
@@ -1010,7 +1010,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             profileReview=null;await read();
             return {...result,dashboard:await controller.readProfileDashboard({asOf:clock().wallMs,displayUnit})};
         }),
-        readStrengthDashboard:({workspaceRevision,displayUnit='lb',liftSelections={},standardSelections={},equivalentScopes=[]}={})=>exclusive(async()=>{
+        readStrengthDashboard:({workspaceRevision,displayUnit,liftSelections={},standardSelections={},equivalentScopes=[]}={})=>exclusive(async()=>{
             const current=await read();
             if(!['training_screen_ready','training_screen_selection_required'].includes(current?.status)||
                 current.workspaceRevision!==workspaceRevision)return refuse('STRENGTH_VIEW_STALE');
@@ -1146,7 +1146,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
                     });
                     const request=bindingRequest(e,selections);
                     return {slotId:e.slotId,exerciseId:e.exerciseId,gyms,
-                        request,review:await resolveWorkoutBinding(request)};
+                        request,review:await resolveWorkoutBinding(request,screen.preferredUnit??'lb')};
                 }));
                 const current=await controller.readTrainingScreen({planId:selected,today:today()});
                 if(current.status!=='training_screen_ready'||current.workspaceRevision!==screen.workspaceRevision||
@@ -1179,7 +1179,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             if(today()!==request.today)return refuse('ARCHIVED_LOAD_VIEW_STALE');
             return controller.acceptStagedCalibration(request,review,{accepted:true,fingerprint});
         }),
-        reviewStart:({workspaceRevision,calibrations=[],selections=[],equipmentContext,maximumMinutes=null,manualTargets=[],manualUnit='lb',substitutionChoice}={})=>exclusive(async()=>{
+        reviewStart:({workspaceRevision,calibrations=[],selections=[],equipmentContext,maximumMinutes=null,manualTargets=[],manualUnit,substitutionChoice}={})=>exclusive(async()=>{
             invalidateStartReview();const generation=startReviewGeneration;legacyReview=null;
             await read();
             if(!startable()||screen.workspaceRevision!==workspaceRevision||
@@ -1187,6 +1187,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
                     equipmentContext.sessionId!==screen.view.calendar.next?.id||equipmentContext.today!==today())))
                 return refuse('WORKOUT_REVIEW_STALE');
             if(!Array.isArray(calibrations))return refuse('CALIBRATION_REVIEW_REQUIRED');
+            if(manualUnit===undefined)manualUnit=screen.preferredUnit??'lb';
             if(!['lb','kg'].includes(manualUnit))return refuse('INVALID_MANUAL_LOAD_UNIT');
             if(maximumMinutes!==null&&(!Number.isSafeInteger(maximumMinutes)||maximumMinutes<10||maximumMinutes>150))return refuse('INVALID_SHORT_SESSION_DURATION');
             const sample=clock(),date=today();

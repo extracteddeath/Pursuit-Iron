@@ -3863,12 +3863,13 @@ function WorkoutAdvicePanel({review,active,busy,onAccept,onClose}){
         }),
         action('Close coaching review',onClose,busy,'text'));
 }
-function ExerciseAlternativesPanel({dashboard:d,busy,onGym,onBack,onReview,review,onAccept,onCancel}){
+function ExerciseAlternativesPanel({dashboard:d,busy,onGym,onBack,onReview,review,onAccept,onCancel,fromToday=false}){
     const [query,setQuery]=useState('');
     const name=id=>d.candidateNames?.[id]??exerciseName(id);
     const matches=d.candidates.filter(c=>name(c.exerciseId).toLowerCase().includes(query.toLowerCase()));
     return h('div',{'data-exercise-alternatives':true},
-        action('Back to plan',onBack,busy),
+        action(fromToday?'Back to Today':'Back to plan',onBack,busy),
+        fromToday&&h('p',{className:'wpb-rewrite-support','data-today-swap-scope':true},'This is a saved-plan replacement for eligible unissued weeks, not a one-workout substitution. Review the scope before applying. Return to Today to review equipment and starting weights again.'),
         section('Compatible exercise alternatives',h('div',null,
             h('h3',null,name(d.sourceExerciseId)),
             h('p',null,d.sourceWorkingSets+' working sets · '+d.prescription.reps.join('–')+' reps · '+d.prescription.rir+' RIR'),
@@ -5840,6 +5841,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         [gymDashboard,setGymDashboard]=useState(null),[gymChange,setGymChange]=useState(null),[plate,setPlate]=useState(null),[calculator,setCalculator]=useState(null),
         [injuries,setInjuries]=useState(null),[injuryChange,setInjuryChange]=useState(null),[injuryAdjustment,setInjuryAdjustment]=useState(null),[workoutNotes,setWorkoutNotes]=useState(null),
         [workoutEquipment,setWorkoutEquipment]=useState(null),[workoutEquipmentReview,setWorkoutEquipmentReview]=useState(null),[workoutAddition,setWorkoutAddition]=useState(null),[workoutAdditionReview,setWorkoutAdditionReview]=useState(null),[alternatives,setAlternatives]=useState(null),[focusMode,setFocusMode]=useState(false),[showLast,setShowLast]=useState(false),[workoutAdvice,setWorkoutAdvice]=useState(null);
+    const [alternativesFromToday,setAlternativesFromToday]=useState(false);
     const [programDayScope,setProgramDayScope]=useState(null),[programExerciseScope,setProgramExerciseScope]=useState(null);
     const [compactChromeOpen,setCompactChromeOpen]=useState(false),[compactNotesWorkout,setCompactNotesWorkout]=useState(null);
     const [globalSearchOpen,setGlobalSearchOpen]=useState(false),[exerciseSearchTarget,setExerciseSearchTarget]=useState(null),[workoutSearchIndex,setWorkoutSearchIndex]=useState(null),[exerciseNotes,setExerciseNotes]=useState(null),[archivedNoteInventory,setArchivedNoteInventory]=useState(null);
@@ -6324,8 +6326,10 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         workspaceRevision:screen.workspaceRevision,workoutId,exerciseId}),result=>{
         if(result.status==='workout_notes_ready')setWorkoutNotes(result);
     });
-    const loadAlternatives=(weekId,dayId,slotId,gymId=null)=>{
-        setPage('Alternatives');setAlternatives(null);setSettingsReview(null);
+    const loadAlternatives=(weekId,dayId,slotId,gymId=null,fromToday=false)=>{
+        session.invalidateStartReview();session.invalidatePlanSettingsReview?.();
+        setAlternativesFromToday(fromToday);setPage('Alternatives');setAlternatives(null);setSettingsReview(null);setPreview(null);
+        if(fromToday){setEquipment(null);setArchivedReview(null);setArchivedLoads({});}
         void run(()=>session.readExerciseAlternatives({workspaceRevision:screen.workspaceRevision,weekId,dayId,slotId,gymId}),result=>{
             if(result.status==='swap_review_ready')setAlternatives(result);
         });
@@ -7728,6 +7732,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                     className:'wpb-scheduled-setup-exercise','data-start-equipment-slot':b.slotId,'data-start-equipment-status':b.review.status,
                     'data-start-equipment-gym':current?.gymId,'data-start-equipment-instance':current?.equipmentInstanceId,'data-start-equipment-attachment':current?.attachmentId},
                     h('h3',null,planExerciseName(v.plan,b.exerciseId)),
+                    ['hypertrophy_isolation','hypertrophy_compound'].includes(exercise?.prescription?.role)&&action('Find alternatives',()=>loadAlternatives(v.nextSession.weekId,v.nextSession.session.dayId,b.slotId,current?.gymId??null,true),busy,'text',{type:'button','data-preparation-alternative':b.slotId,'aria-label':'Find alternatives for '+planExerciseName(v.plan,b.exerciseId)}),
                     v.nextSession?.session.exercises.find(e=>e.slotId===b.slotId)?.prescription?.legacyAdvancedProgression&&
                         h('p',{className:'wpb-rewrite-support'},'Saved advanced progression · enter a conservative starting load only if there is no comparable reviewed exposure.'),
                     v.nextSession?.session.exercises.find(e=>e.slotId===b.slotId)?.prescription?.legacyRepRangeException&&
@@ -7909,15 +7914,15 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             setMessage('Workspace restored.');setPage('Home');
         }}),
         page==='Alternatives'&&(alternatives&&alternatives.workspaceRevision===screen?.workspaceRevision?
-            h(ExerciseAlternativesPanel,{dashboard:alternatives,busy,onBack:()=>changePage('Plan'),
-                onGym:gymId=>loadAlternatives(alternatives.weekId,alternatives.dayId,alternatives.slotId,gymId),
+            h(ExerciseAlternativesPanel,{dashboard:alternatives,busy,fromToday:alternativesFromToday,onBack:()=>changePage(alternativesFromToday?'Home':'Plan'),
+                onGym:gymId=>loadAlternatives(alternatives.weekId,alternatives.dayId,alternatives.slotId,gymId,alternativesFromToday),
                 onReview:reviewAlternative,review:visibleSettings?.proposal.operation==='swap_exercise'?visibleSettings:null,
                 onAccept:()=>run(()=>session.acceptPlanSettings({accepted:true,fingerprint:visibleSettings.approvalFingerprint}),result=>{
                     if(['transaction_committed','transaction_already_applied'].includes(result.status)){
-                        setSettingsReview(null);setAlternatives(null);setUndoRevision(result.workspace.revision);setComparison(null);setPage('Plan');
+                        setSettingsReview(null);setAlternatives(null);setUndoRevision(result.workspace.revision);setComparison(null);setPage(alternativesFromToday?'Home':'Plan');
                     }else if(result.reason!=='PERSISTENCE_RESULT_UNKNOWN')setSettingsReview(null);
-                }),onCancel:()=>setSettingsReview(null)}):
-            h('div',null,h('p',null,'Alternative review unavailable.'),action('Back to plan',()=>changePage('Plan'),busy))),
+                }),onCancel:cancelPlanReview}):
+            h('div',null,h('p',null,'Alternative review unavailable.'),action(alternativesFromToday?'Back to Today':'Back to plan',()=>changePage(alternativesFromToday?'Home':'Plan'),busy))),
         page==='Workout equipment'&&(workoutEquipment&&workoutEquipment.workspaceRevision===screen?.workspaceRevision?
             h(WorkoutEquipmentPanel,{dashboard:workoutEquipment,busy,review:workoutEquipmentReview,
                 onReview:reviewWorkoutEquipment,onAccept:acceptWorkoutEquipment,onInvalidate:session.invalidateWorkoutEquipmentReview,

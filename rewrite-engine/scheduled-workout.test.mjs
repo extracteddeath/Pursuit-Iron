@@ -1,6 +1,6 @@
 import {reviewExerciseAlternatives} from './exercise-alternatives.mjs';
 import {reviewLegacyAdvancedProgression,reviewLegacyAdvancedIssuance,reviewLegacyAdvancedExit} from './legacy-advanced-progression.mjs';
-import {issueWorkout,reduceWorkout,restoreWorkout,workoutReceipts,reviewLiveSetAddition,hasManualAmplifierHold} from './session-runtime.mjs';
+import {issueWorkout,reduceWorkout,restoreWorkout,workoutReceipts,reviewLiveSetAddition,hasManualAmplifierHold,reviewRemainingWorkingLoad} from './session-runtime.mjs';
 import {createBrowserTrainingController} from './browser-training-controller.mjs';
 import {applyExerciseFeedback} from './exercise-feedback.mjs';
 import {reviewObservedVolume,reviewVolumeExperiment} from './observed-volume.mjs';
@@ -12,7 +12,7 @@ import {reviewShortSession} from './short-session.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {initializeCalendar,calendarToday} from './training-calendar.mjs';
-import {startScheduledWorkout,applyScheduledWorkoutEvent,commitScheduledTraining,reviewScheduledPerformance,reviewScheduledWorkoutClock,reviewScheduledClockRecovery,reviewScheduledRestAlert,reviewFinishedReceiptRepair,applyFinishedReceiptRepair,reviewScheduledLiveSetAddition} from './scheduled-workout.mjs';
+import {startScheduledWorkout,applyScheduledWorkoutEvent,commitScheduledTraining,reviewScheduledPerformance,reviewScheduledWorkoutClock,reviewScheduledClockRecovery,reviewScheduledRestAlert,reviewFinishedReceiptRepair,applyFinishedReceiptRepair,reviewScheduledLiveSetAddition,reviewScheduledRemainingWorkingLoad} from './scheduled-workout.mjs';
 import {reviewPlanOperation,applyPlanOperation,fingerprint,restoreSavedConstruction} from './plan-operations.mjs';
 
 const exercise=(slotId,exerciseId)=>({slotId,exerciseId,sets:3,activeSeconds:35,setupSeconds:45,
@@ -5210,4 +5210,35 @@ test('shortened bodyweight ladder retains actual positions only at a smaller sav
     assert.deepEqual(restoreWorkout(done.finishedWorkouts[1]).state,done.finishedWorkouts[1]);
     console.log('M3E_SHORT_BODYWEIGHT_REDUCED_DOSE',JSON.stringify({actual:true,sourcePerformed:2,sourceOmitted:2,nextSets:2,
         zeroAddedLoad:true,nextReps:10,exactReference:true,extraPositionRefused:true,harderRefused:true,missingSnapshotRefused:true,coldReplay:true,immutable:true}));
+});
+
+
+test('Level workspace authority rejects forged stock and commits only one exact reviewed event',async()=>{
+    const {reviewGymRegistryUpdate,applyGymRegistryUpdate,reviewGymBinding}=await import('./gym-registry.mjs');
+    const initial=setup(),gym={id:'g',label:'Gym',active:true,equipment:['dumbbell'],
+        stocks:[{id:'rack',label:'rack',inventory:{kind:'exact',unit:'lb',loads:[20,30,40,50]}}],
+        movements:[{exerciseId:'db_curl',defaultId:'A',variants:[{id:'A',label:'A',active:true,stockId:'rack',attachments:['none'],defaultAttachmentId:'none'}]}]};
+    const request={operationId:'gym-level',expectedWorkspaceRevision:0,expectedRegistryRevision:0,defaultGymId:'g',gyms:[gym]};
+    const registry=await reviewGymRegistryUpdate(initial,request);assert.equal(registry.status,'gym_registry_review');
+    const w=(await applyGymRegistryUpdate(initial,{request,review:registry,approval:{accepted:true,fingerprint:registry.approvalFingerprint}})).workspace;
+    const start=startReq(w),binding=reviewGymBinding(w,{slotId:'upper:curl',exerciseId:'db_curl'});
+    start.equipment=[{...binding.binding,calibrationLoad:40}];
+    const issued=startScheduledWorkout(w,start);assert.equal(issued.status,'training_ready');
+    const base=issued.workspace,before=structuredClone(base),state=base.activeWorkout;
+    const q={expectedWorkspaceRevision:base.revision,expectedRevision:state.revision,slotId:'upper:curl',load:50};
+    const review=reviewScheduledRemainingWorkingLoad(base,q);assert.equal(review.status,'remaining_working_load_review',JSON.stringify(review));
+    const forged=reviewRemainingWorkingLoad(state,{slotId:q.slotId,load:999,stock:{unit:'lb',loads:[99900]},expectedRevision:state.revision});
+    assert.equal(forged.status,'remaining_working_load_review');
+    assert.equal(applyScheduledWorkoutEvent(base,event(base,'level_remaining',{review:forged,approved:true})).reason,'LEVEL_REQUIRES_EXACT_STOCK');
+    const command=event(base,'level_remaining',{review,approved:true});
+    const applied=applyScheduledWorkoutEvent(base,command);assert.equal(applied.status,'training_ready',JSON.stringify(applied));
+    const after=applied.workspace;assert.equal(after.revision,base.revision+1);
+    assert.deepEqual(after.activeWorkout.rows.map(r=>r.target.load),[50,50,50]);
+    assert.deepEqual(after.activeWorkout.rows.map(r=>r.issuedTarget),state.rows.map(r=>r.issuedTarget));
+    assert.deepEqual(after.plans,base.plans);assert.deepEqual(after.gymRegistry,base.gymRegistry);
+    assert.equal(applyScheduledWorkoutEvent(after,command).reason,'ALREADY_APPLIED');
+    const undo=applyScheduledWorkoutEvent(after,event(after,'undo_level_remaining',{sourceEventId:command.event.id,approved:true}));
+    assert.equal(undo.status,'training_ready');assert.deepEqual(undo.workspace.activeWorkout.rows,state.rows);
+    assert.deepEqual(restoreWorkout(undo.workspace.activeWorkout).state,undo.workspace.activeWorkout);
+    assert.deepEqual(base,before);
 });

@@ -3997,7 +3997,7 @@ try{
             await page.waitForFunction(()=>document.querySelectorAll('[data-builder-cycle-block]').length===2);
             const addedBlocks=await blockOrder();
             await page.click('[data-builder-cycle-block="1"] [data-builder-block-move="earlier"]');
-            await page.waitForFunction(phase=>document.querySelector('[data-builder-cycle-block="0"] select')?.value===phase,addedBlocks[1].phase);
+            await page.waitForFunction(phase=>document.querySelector('[data-builder-cycle-block="0"] select')?.value===phase,{},addedBlocks[1].phase);
             assert.deepEqual(await blockOrder(),[addedBlocks[1],addedBlocks[0]]);
             const blockTargets=await page.$eval('[data-builder-block-move]',els=>els.every(e=>{const r=e.getBoundingClientRect();return r.height>=47.9&&r.width>=47.9&&r.left>=0&&r.right<=innerWidth+1;}));
             assert.equal(blockTargets,true);
@@ -4007,7 +4007,7 @@ try{
             await builderStep(5);
             assert.deepEqual(await blockOrder(),[addedBlocks[1],addedBlocks[0]]);
             await page.click('[data-builder-cycle-block="0"] [data-builder-block-move="later"]');
-            await page.waitForFunction(phase=>document.querySelector('[data-builder-cycle-block="0"] select')?.value===phase,addedBlocks[0].phase);
+            await page.waitForFunction(phase=>document.querySelector('[data-builder-cycle-block="0"] select')?.value===phase,{},addedBlocks[0].phase);
             assert.deepEqual(await blockOrder(),addedBlocks);
             await clickText('Remove block');
             await page.waitForFunction(()=>document.querySelectorAll('[data-builder-cycle-block]').length===1);

@@ -3385,8 +3385,11 @@ try{
         await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
         await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
         let manualReentry=null,feedbackPath=null,amplifierRevocation=null,manualPartials=null,mountedPartials=null,stoppedPartials=null;
+        const averageMarkers=new Map();
         page.on('console',message=>{
             if(/^M3E_(LIVE_SET_ADDITION|MANUAL_AMPLIFIER_ACCEPTANCE|MANUAL_AMPLIFIER_MOUNTED_REENTRY|MANUAL_AMPLIFIER_FEEDBACK_PATH|MANUAL_AMPLIFIER_CONSENT_REVOCATION|MANUAL_LENGTHENED_PARTIALS|MANUAL_PARTIALS_MOUNTED_HISTORY|MANUAL_PARTIALS_STOP) /.test(message.text()))console.log(message.text());
+            const marker=/^(M3E_ATOMIC_LEVEL|M3E_AVERAGE_DRAFT_MOUNTED) (.+)$/.exec(message.text());
+            if(marker){averageMarkers.set(marker[1],JSON.parse(marker[2]));console.log(message.text());}
             if(message.text().startsWith('M3E_MANUAL_PARTIALS_STOP '))stoppedPartials=JSON.parse(message.text().slice('M3E_MANUAL_PARTIALS_STOP '.length));
             if(message.text().startsWith('M3E_MANUAL_PARTIALS_MOUNTED_HISTORY '))mountedPartials=JSON.parse(message.text().slice('M3E_MANUAL_PARTIALS_MOUNTED_HISTORY '.length));
             if(message.text().startsWith('M3E_MANUAL_LENGTHENED_PARTIALS '))manualPartials=JSON.parse(message.text().slice('M3E_MANUAL_LENGTHENED_PARTIALS '.length));
@@ -3406,6 +3409,7 @@ try{
         assert.deepEqual(manualReentry,{actual:true,workouts:6,heldExposures:2,adverseOrigin:true,unmarkedVisits:2,actualToolbar:true,
             holdCancel:true,holdConsent:true,toleranceForms:true,reentryDisclosure:true,reentryCancel:true,reentryConsent:true,
             performedStages:3,exactLineage:true,coldReplay:true,immutable:true});
+        assert.deepEqual(averageMarkers.get('M3E_AVERAGE_DRAFT_MOUNTED'),{actual:true,typedSource:true,readOnlyReview:true,atomic:true,entryDefaults:true,prescribedRepsUnchanged:true,historyUnchanged:true,undo:true});
         const backupVerification=result.M3E_BACKUP_FILE_VERIFICATION;
         for(const key of ['actualBlob','wrongPasswordRefused','correctPasswordVerified','tamperRefused','passwordInvalidation','fileInvalidation','noRestoreApproval','immutable'])assert.equal(backupVerification?.[key],true,'backup file verification '+key);
         console.log('M3E_BACKUP_FILE_VERIFICATION',JSON.stringify(backupVerification));
@@ -3490,7 +3494,7 @@ try{
         });
         const featureMarkers=new Map();
         page.on('console',message=>{
-            const line=message.text(),match=/^(M3E_WORKOUT_RECAP_IMAGE|M3E_WEEKLY_RECAP_IMAGE|M3E_EXERCISE_FORM_REFERENCE|M3E_WORKOUT_RECAP_PRIVACY|M3E_WEEKLY_RECAP_PRIVACY_SHARE) (.+)$/.exec(line);
+            const line=message.text(),match=/^(M3E_WORKOUT_RECAP_IMAGE|M3E_WEEKLY_RECAP_IMAGE|M3E_EXERCISE_FORM_REFERENCE|M3E_WORKOUT_RECAP_PRIVACY|M3E_WEEKLY_RECAP_PRIVACY_SHARE|M3E_LINEUP_PAIR_CONTEXT|M3E_PAIR_CONVERSION_MOUNTED) (.+)$/.exec(line);
             if(match){featureMarkers.set(match[1],JSON.parse(match[2]));console.log(line);}
         });
         const result=await page.evaluate(async()=>{const {runBrowserAutoCoachPilot}=await import('/rewrite-engine/browser-workspace-pilot.mjs');return runBrowserAutoCoachPilot();});
@@ -3498,6 +3502,8 @@ try{
             M3E_WEEKLY_RECAP_IMAGE:['actual','exactTotals','png','discard','readOnly'],M3E_WORKOUT_RECAP_PRIVACY:['actual','exactSummary','hiddenDetails','actualPng','staleImageInvalidated','defaultRetained','immutable'],M3E_WEEKLY_RECAP_PRIVACY_SHARE:['actual','exactSummary','actualPng','staleImageInvalidated','explicitOnly','exactShareBytes','singleFlight','cancel','failureFallback','unsupportedFallback','defaultRetained','immutable','simulatedShare'],M3E_EXERCISE_FORM_REFERENCE:['actual','exactCatalog','explicitExternal','readOnly']})){
             for(const field of fields)assert.equal(featureMarkers.get(marker)?.[field],true,marker+' '+field);
         }
+        assert.deepEqual(featureMarkers.get('M3E_LINEUP_PAIR_CONTEXT'),{sequential:true,alternating:true,scoped:true,touch:true,cancel:true,immutable:true});
+        assert.deepEqual(featureMarkers.get('M3E_PAIR_CONVERSION_MOUNTED'),{actual:true,scoped:true,readOnly:true,cancel:true,atomic:true,reverse:true,exactSchedule:true,immutable:true});
         assert.deepEqual(result.weeklySets,[8,8,4,8]);assert.equal(result.finishedWorkouts,4);
         assert.equal(result.legacyUnchanged,true);assert.equal(result.M3E_ARCHIVED_CYCLE_COMPARISON?.writes,0);
         console.log('M3E_ARCHIVED_CYCLE_COMPARISON',JSON.stringify(result.M3E_ARCHIVED_CYCLE_COMPARISON));

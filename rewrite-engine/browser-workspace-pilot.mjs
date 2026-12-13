@@ -278,8 +278,8 @@ export async function runBrowserWorkspacePilot(){
                 const chooseLift=async(day,exercise)=>{
                     change(field('Training day'),day);change(field('Exercise'),exercise);
                     (await waitFor(()=>button('Add lift exposure'),'add explicit lift')).click();
-                    await waitFor(()=>host.textContent.includes(day+' · '+exercise.replaceAll('_',' ').replace(/\b\w/g,c=>c.toUpperCase())),
-                        'lift exposure recorded');
+                    await waitFor(()=>[...host.querySelectorAll('[data-builder-strength-exposure]')].some(el=>el.dataset.builderStrengthExposure===day+':'+exercise),
+                        'exact lift exposure identity recorded');
                 };
                 await chooseLift('d1','barbell_bench');
                 await chooseLift('d1','back_squat');
@@ -8542,6 +8542,16 @@ async function runDefinitiveCompactLoggerFixture({store,controller,shortInput,sh
         (await wait(()=>host.querySelector('.wpb-compact-notes-dialog button[aria-label="Close Workout notes"]'),'close notes')).click();
         await wait(()=>!host.querySelector('.wpb-compact-notes-dialog')&&rowEl(rows[4].id)?.isConnected,'logger returned');
         console.log('M3E_COMPACT_NOTES_SAVE',JSON.stringify({actual:true,pinned:true,exactScope:true,activeUnchanged:true,timerUnchanged:true,historyUnchanged:true,returned:true}));
+        const inlineSetup=await wait(()=>host.querySelector('[data-compact-setup-toggle]:not(:disabled)'),'actual inline pinned setup control');
+        inlineSetup.click();
+        const pinnedPanel=await wait(()=>host.querySelector('[data-compact-setup-panel]'),'expanded inline setup');
+        check(pinnedPanel.querySelector('[data-compact-pinned-note]')?.textContent===noteText,'inline shows exact persisted pinned note');
+        check(rowEl(rows[4].id)?.isConnected&&same(noted,await store.read()),'inline setup retains current row and makes no writes');
+        await window.captureVerifiedOverview?.('definitive-compact-inline-pinned-setup');
+        rowEl(rows[4].id).dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}));
+        await wait(()=>!host.querySelector('[data-compact-setup-panel]'),'outside pointer collapses inline setup');
+        check(same(noted,await store.read()),'inline collapse makes no writes');
+        console.log('M3E_COMPACT_INLINE_SETUP',JSON.stringify({actual:true,exactPinnedText:true,rowRetained:true,readOnly:true,outsideCollapse:true}));
         await window.setDefinitiveCompactViewport(393,852);
         await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
         const tuningBase=await store.read();

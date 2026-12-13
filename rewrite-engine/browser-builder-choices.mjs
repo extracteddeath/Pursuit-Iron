@@ -1,4 +1,5 @@
-import {AUTOMATIC_SPLIT_FREQUENCIES,automaticSplitIntents} from './automatic-topologies.mjs';
+import {AUTOMATIC_SPLIT_FREQUENCIES,automaticSplitIntents,CUSTOM_DAY_INTENTS,CUSTOM_SPLIT_FREQUENCIES,validCustomDayIntents} from './automatic-topologies.mjs';
+export {CUSTOM_DAY_INTENTS,validCustomDayIntents};
 import {compilePercentagePrescription} from './percentage-prescription.mjs';
 import {continuousPreset} from './continuous-policy.mjs';
 import {reviewCoachPhaseStrategy} from './coach-phase.mjs';
@@ -7,7 +8,7 @@ import {dayNumber} from './training-calendar.mjs';
 // Normalize athlete-owned choices, never choose exercises or dose here.
 // Stable day identities and explicit anchors enter the same automatic
 // constructor used by comparison benchmarks, Optimize and Restart.
-export const BUILDER_SPLITS=AUTOMATIC_SPLIT_FREQUENCIES;
+export const BUILDER_SPLITS=Object.freeze({...AUTOMATIC_SPLIT_FREQUENCIES,custom:CUSTOM_SPLIT_FREQUENCIES});
 export const DEFAULT_BUILDER_EQUIPMENT=Object.freeze(['barbell','bench','rack','dumbbell','machine','cable','smith','inclinebench','leg_press','bands']);
 // Explicit opt-in only. Old default plans, drafts and recipes retain the prior list.
 export const BUILDER_EQUIPMENT=Object.freeze([...DEFAULT_BUILDER_EQUIPMENT,'pullup_bar']);
@@ -56,8 +57,8 @@ export function validBuilderStageSequence(stages){
 }
 const fail=reason=>({status:'builder_unresolved',reason});
 const integer=(v,min,max)=>Number.isSafeInteger(v)&&v>=min&&v<=max;
-export function builderDays(split,count){
-    const sequence=automaticSplitIntents(split,count);
+export function builderDays(split,count,customDayIntents){
+    const sequence=automaticSplitIntents(split,count,customDayIntents);
     return sequence?sequence.map((intent,i)=>({id:'d'+(i+1),intent})):[];
 }
 // Schedule edits retain every authored exposure. A removed day remains an
@@ -65,7 +66,15 @@ export function builderDays(split,count){
 // The builder draft accepts d1–d6 even if the selected split has fewer days.
 export function editBuilderTopology(q,split,count){
     if(!BUILDER_SPLITS[split]?.includes(count))return q;
-    return {...q,split,count,anchors:q.anchors.map(a=>({...a}))};
+    const next={...q,split,count,anchors:q.anchors.map(a=>({...a}))};
+    if(split==='custom'){
+        const defaults={3:['upper','lower','full'],4:['upper','lower','push','pull'],
+            5:['upper','lower','pull','push','legs'],6:['upper','lower','push','pull','legs','full']};
+        const previous=q.customDayIntents??[];
+        next.customDayIntents=Array.from({length:count},(_,i)=>
+            CUSTOM_DAY_INTENTS.includes(previous[i])?previous[i]:defaults[count][i]);
+    }
+    return next;
 }
 // Removing a block explicitly removes only its corresponding authored stage.
 // Appending an unreviewed block leaves a missing trailing stage. Removing an
@@ -77,7 +86,7 @@ export function removeBuilderBlock(q,index){
         Array.isArray(a.percentageStages)&&index<a.percentageStages.length?{...a,percentageStages:a.percentageStages.filter((_,i)=>i!==index)}:a)};
 }
 export function unresolvedBuilderAnchors(q){
-    const days=builderDays(q.split,q.count);
+    const days=builderDays(q.split,q.count,q.customDayIntents);
     return q.anchors.filter(a=>!days.some(d=>d.id===a.dayId));
 }
 export function normalizeBuilderChoices(q){
@@ -98,7 +107,7 @@ export function normalizeBuilderChoices(q){
         q.phases.some(p=>!BUILDER_PHASES.includes(p.phase)||!integer(p.weeks,1,104))||
         q.phases.reduce((n,p)=>n+p.weeks,0)>104||
         q.operation==='create_program'&&q.phases.length!==1)return fail('INVALID_BUILDER_CHOICES');
-    const days=builderDays(q.split,q.count).map(d=>({...d,maximumSeconds:q.minutes*60,
+    const days=builderDays(q.split,q.count,q.customDayIntents).map(d=>({...d,maximumSeconds:q.minutes*60,
         overheadSeconds:420,maxVisits:12,maxBarbellVisits:q.barbellCap}));
     if(!days.length)return fail('INVALID_SPLIT_FREQUENCY');
     const scheduleMode=q.scheduleMode??'flexible';
@@ -142,6 +151,7 @@ export function normalizeBuilderChoices(q){
             !q.phases.some(p=>['foundation','hypertrophy_accumulation','mixed_accumulation'].includes(p.phase))))
         return fail('PERSONAL_EXERCISE_BUILDER_SCOPE_REQUIRED');
     const preferences={name:q.name.trim(),split:q.split,days:q.count,minutes:q.minutes,experience:q.experience,
+        ...(q.split==='custom'?{customDayIntents:[...q.customDayIntents]}:{}),
         ...(personalExerciseIds.length?{personalExerciseIds:[...personalExerciseIds]}:{}),
         volumeApproach:q.volumeApproach,musclePriorities:structuredClone(q.musclePriorities),
         focus:Object.keys(q.musclePriorities).filter(m=>['high','specialization','primary'].includes(q.musclePriorities[m])),

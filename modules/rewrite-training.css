@@ -2429,14 +2429,32 @@
   font-size:clamp(14px,2vw,19px);font-variant-numeric:tabular-nums;line-height:1.35;
 }
 #root .wpb.wpb-rewrite-shell .wpb-program-change-arrow{align-self:center;text-align:center;color:var(--pi-m3-on-surface-variant)}
-#root .wpb.wpb-rewrite-shell .wpb-program-order-comparison{display:grid;gap:8px}
-#root .wpb.wpb-rewrite-shell .wpb-program-order-comparison>p{
-  margin:0;padding:12px;border-radius:var(--pi-m3-shape-medium,12px);background:var(--pi-m3-surface-container);
+#root .wpb.wpb-rewrite-shell .wpb-program-change-metric{
+  grid-column:1/-1;margin:0;font-size:var(--pi-m3-type-title-small-size,.875rem);
+  font-weight:600;line-height:1.4;color:var(--pi-m3-on-surface);
 }
-#root .wpb.wpb-rewrite-shell .wpb-program-order-comparison>p:last-child{
+#root .wpb.wpb-rewrite-shell .wpb-program-order-comparison{
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;min-width:0;
+}
+#root .wpb.wpb-rewrite-shell .wpb-program-order-comparison>div{
+  min-width:0;padding:12px 10px;border-radius:var(--pi-m3-shape-medium,12px);
+  background:var(--pi-m3-surface-container);overflow-wrap:anywhere;
+}
+#root .wpb.wpb-rewrite-shell .wpb-program-order-comparison>div:last-child{
   background:var(--pi-m3-primary-container);color:var(--pi-m3-on-primary-container);
+}
+#root .wpb.wpb-rewrite-shell .wpb-program-order-comparison h4{margin:0 0 8px;font-size:.875rem;font-weight:600;color:inherit}
+#root .wpb.wpb-rewrite-shell .wpb-program-order-comparison ol{
+  margin:0;padding-inline-start:1.25em;display:grid;gap:8px;line-height:1.4;
+}
+#root .wpb.wpb-rewrite-shell .wpb-program-order-comparison li{padding-inline-start:2px}
+#root .wpb.wpb-rewrite-shell .wpb-program-order-comparison li::marker{font-variant-numeric:tabular-nums;font-weight:600}
+@media(max-width:359px){
+  #root .wpb.wpb-rewrite-shell .wpb-program-order-comparison{grid-template-columns:minmax(0,1fr)}
+  #root .wpb.wpb-rewrite-shell .wpb-program-change-comparison{gap:4px;grid-template-columns:minmax(0,1fr) 16px minmax(0,1fr)}
+  #root .wpb.wpb-rewrite-shell .wpb-program-change-comparison>div{padding:10px 8px}
 }
 @media(forced-colors:active){
   #root .wpb.wpb-rewrite-shell .wpb-program-change-comparison>div,
-  #root .wpb.wpb-rewrite-shell .wpb-program-order-comparison>p{border:1px solid CanvasText;background:Canvas;color:CanvasText}
+  #root .wpb.wpb-rewrite-shell .wpb-program-order-comparison>div{border:1px solid CanvasText;background:Canvas;color:CanvasText}
 }

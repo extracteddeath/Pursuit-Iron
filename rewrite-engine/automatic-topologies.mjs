@@ -15,6 +15,7 @@ const raw={
     five31_beginner:{3:['squat_focus','bench_focus','deadlift_focus']},
     rippler:{4:['squat_focus','bench_focus','deadlift_focus','press_focus']},
     jt:{4:['squat_focus','bench_focus','deadlift_focus','press_focus']},
+    gzclp:{4:['squat_focus','bench_focus','deadlift_focus','press_focus']},
     ppl:byFrequency(['push','pull','legs'],[3,4,5,6]),
     ulppl:{5:['upper','lower','push','pull','legs']},
     pplul:{5:['push','pull','legs','upper','lower']},
@@ -111,4 +112,18 @@ export function validTieredWaveBlock(split,days,phase,weeks,anchors){
             a.sets===(j?3:split==='rippler'?5:6)&&a.role===(j?'secondary_strength':'primary_strength')&&
             a.percentage?.scheme===split&&a.percentage?.tier===tier&&Object.keys(a.percentage).length===2&&
             a.exposure===undefined&&a.percentageStages===undefined)));
+}
+
+
+// Fixed four-day original-inspired GZCLP variant. Both tiers have an
+// independently reviewed stage and working-weight basis for each slot.
+// Future stage choices are intent only; completed exact work authorizes renewal.
+export function validGzclpBlock(days,phase,weeks,anchors){
+    return phase==='strength_accumulation'&&weeks===1&&days.length===4&&Array.isArray(anchors)&&anchors.length===8&&
+        days.every((d,i)=>['t1','t2'].every((tier,j)=>anchors.some(a=>{
+            const p=a?.percentage,stage=p?.stage;
+            return a?.dayId===d.id&&a.exerciseId===(j?TIERED_WAVE_SECONDARY:TIERED_WAVE_PRIMARY)[i]&&
+                a.role===(j?'secondary_strength':'primary_strength')&&[1,2,3].includes(stage)&&a.sets===(j?3:[5,6,10][stage-1])&&
+                p.scheme==='gzclp'&&p.tier===tier&&Object.keys(p).length===3&&a.exposure===undefined;
+        })));
 }

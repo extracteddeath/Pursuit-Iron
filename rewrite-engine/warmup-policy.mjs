@@ -8,6 +8,15 @@ const ramps={
     secondary_strength:[[600,5,60],[800,3,90]]
 };
 const fail=reason=>({status:'warmup_unresolved',reason});
+
+// First exposure: retain the warm-up structure and time budget, but let
+// the athlete choose actual warm-up weights. No percentage of an unknown
+// working load, guessed bar weight, or invented equipment is prescribed.
+export function firstExposureWarmups({role,unit,enabled}={}){
+    if(typeof enabled!=='boolean'||!['lb','kg'].includes(unit)||!Object.hasOwn(ramps,role))return null;
+    return enabled?ramps[role].map(([,reps,restSeconds])=>({kind:'warmup',load:null,reps,rir:null,unit,owner:'prescription',restSeconds})):[];
+}
+
 export function reviewWarmups({role,workingTargets,inventory,enabled=true,loadingMode='external_load',paired=false}={}){
     if(typeof enabled!=='boolean'||!Array.isArray(workingTargets)||!workingTargets.length)
         return fail('INVALID_WARMUP_REQUEST');

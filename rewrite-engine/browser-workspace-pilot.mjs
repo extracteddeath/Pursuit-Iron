@@ -8015,7 +8015,11 @@ export async function runBrowserAutoCoachPilot(){
                 }
                 if(index===0){
                     for(const minutes of [20,45,30]){
-                        duration.value=String(minutes);duration.dispatchEvent(new Event('change',{bubbles:true}));
+                        duration.value=minutes===30?'custom':String(minutes);duration.dispatchEvent(new Event('change',{bubbles:true}));
+                        if(minutes===30){
+                            const custom=await wait(()=>host.querySelector('[name="customSessionMinutes"]'),'custom duration field');
+                            check(custom.value==='30'&&custom.min==='10'&&custom.max==='150','custom duration has exact engine bounds');
+                        }
                         (await wait(()=>button('Review prescribed sets'),'review requested duration')).click();
                         const review=await wait(()=>host.querySelector('[data-short-session-review]')?.textContent.includes(minutes+' minute session')&&
                             button('Start reviewed workout')&&host.querySelector('[data-short-session-review]'),'exact short review '+minutes);
@@ -8027,6 +8031,16 @@ export async function runBrowserAutoCoachPilot(){
                         check(preparation?.hidden&&preparation.contains(duration)&&!host.querySelector('[data-today-start-review]')&&
                             !!host.querySelector('[data-scheduled-focused-review]')&&!!confirmation.querySelector('[data-scheduled-review-overview]'),
                             'focused scheduled review retains hidden mounted preparation without competing Today action');
+                        if(minutes===30){
+                            const values=[...new FormData(preparation.querySelector('form')).entries()];
+                            check(values.some(([k,v])=>k==='customSessionMinutes'&&v==='30'),'custom duration in retained actual form');
+                            (await wait(()=>button('Cancel workout review'),'cancel custom duration review')).click();
+                            await wait(()=>!preparation.hidden&&!host.querySelector('[data-scheduled-start-review]'),'custom duration setup restored');
+                            check(same(values,[...new FormData(preparation.querySelector('form')).entries()])&&same(before,await store.read()),'custom duration cancellation retains all inputs and workspace');
+                            (await wait(()=>button('Review prescribed sets'),'reopen custom duration review')).click();
+                            await wait(()=>host.querySelector('[data-short-session-review]')?.textContent.includes('30 minute session')&&button('Start reviewed workout'),'custom duration review restored');
+                            console.log('M3E_CUSTOM_PREPARATION_TIME',JSON.stringify({actual:true,engineBounds:true,exactDuration:true,readOnly:true,cancelRetains:true,reopen:true}));
+                        }
                         if(minutes!==30){
                             const values=[...new FormData(preparation.querySelector('form')).entries()];
                             (await wait(()=>button('Cancel workout review'),'return to preparation')).click();

@@ -5914,6 +5914,33 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
     },[page,busy,freestyleReview,freestyleRoutineReview]);
     useEffect(()=>page==='Workout'&&active?.workoutId&&keepAwake&&wakeSupported?holdWorkoutScreenAwake():undefined,
         [page,active?.workoutId,keepAwake,wakeSupported]);
+    // A soft keyboard or resized window can conceal a still-focused
+    // numeric editor under the persistent rest dock. Keep that existing
+    // field visible without changing focus, draft, timer or execution state.
+    useEffect(()=>{
+        if(page!=='Workout'||!active?.workoutId)return;
+        let frame=0;
+        const reveal=()=>{
+            cancelAnimationFrame(frame);
+            frame=requestAnimationFrame(()=>{
+                const field=document.activeElement,main=trainingRoot.current;
+                if(!main?.contains(field)||!field.matches('input:is([name="load"],[name="reps"],[name="rir"])')||
+                    !field.closest('[data-row-id]'))return;
+                const viewport=window.visualViewport;
+                if((viewport?.height??window.innerHeight)>699)return;
+                const dock=main.closest('.wpb-m3-workout-shell')?.querySelector('[data-workout-navigation]')??main.querySelector('[data-workout-navigation]');
+                const chrome=main.querySelector('[data-workout-header]'),r=field.getBoundingClientRect(),m=main.getBoundingClientRect();
+                const top=Math.max(m.top,chrome?.getBoundingClientRect().bottom??m.top,viewport?.offsetTop??0);
+                const bottom=Math.min(m.bottom,dock?.getBoundingClientRect().top??m.bottom,(viewport?.offsetTop??0)+(viewport?.height??window.innerHeight));
+                if(r.top<top+4||r.bottom>bottom-4)field.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
+            });
+        };
+        window.addEventListener('resize',reveal);
+        window.visualViewport?.addEventListener('resize',reveal);
+        const main=trainingRoot.current;
+        main?.addEventListener('focusin',reveal);
+        return ()=>{cancelAnimationFrame(frame);window.removeEventListener('resize',reveal);window.visualViewport?.removeEventListener('resize',reveal);main?.removeEventListener('focusin',reveal);};
+    },[page,active?.workoutId]);
     const [warmupEditor,setWarmupEditor]=useState(null);
     // The incumbent App.js update listener is not mounted on this route.
     const [updateWorker,setUpdateWorker]=useState(null),[updateApplying,setUpdateApplying]=useState(false);

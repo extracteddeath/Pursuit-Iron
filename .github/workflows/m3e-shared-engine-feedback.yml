@@ -41,9 +41,10 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          node --test --test-name-pattern='partial default gym starts|unconfigured default gym manual weight|unconfigured bodyweight ladder|first strength discovery' rewrite-engine/scheduled-workout.test.mjs | tee "$RUNNER_TEMP/feedback-start.log"
+          node --test --test-name-pattern='partial default gym starts|unconfigured default gym manual weight|unconfigured bodyweight ladder|first strength discovery|durable preferred unit controls' rewrite-engine/scheduled-workout.test.mjs | tee "$RUNNER_TEMP/feedback-start.log"
           grep -F 'M3E_PARTIAL_GYM_MIXED_ISSUANCE' "$RUNNER_TEMP/feedback-start.log"
           grep -F 'M3E_LIVE_PROFILE_METADATA' "$RUNNER_TEMP/feedback-start.log"
+          grep -F 'M3E_DURABLE_PREFERRED_UNIT' "$RUNNER_TEMP/feedback-start.log"
       - name: Actual UI-reported ULPPL anchor case
         shell: bash
         run: |

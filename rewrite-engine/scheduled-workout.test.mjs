@@ -6172,3 +6172,34 @@ for(const [partial,mixed] of [[false,false],[true,false],[false,true],[true,true
     assert.deepEqual(w.plans[0].weeks.map(q=>q.sessions),plan);assert.deepEqual(w.history,history);
     console.log('M3E_LOGICAL_LIVE_SUBSTITUTION',JSON.stringify({actualScreen:true,confirmedStock:true,wrongStockRefused:true,undoReapply:true,partial,mixed,preservedSets:partial?1:0,replacementSets:partial?2:3,physicalPRExcluded:true,registryUnchanged:true,coldReplay:true,planUnchanged:true}));
 });
+
+
+test('durable preferred unit controls actual manual workout issuance after reopening and preserves explicit override',async()=>{
+    const {createTrainingScreenSession}=await import('./browser-training-screen.mjs');
+    let w=setup(),serial=0,elapsedMs=0;
+    const store={read:async()=>structuredClone(w),compareAndSwap:async(expected,next)=>{
+        if(expected.revision!==w.revision||expected.fingerprint!==await fingerprint(w))return false;
+        w=structuredClone(next);return true;
+    }};
+    const reopen=()=>createTrainingScreenSession(createBrowserTrainingController(store),{today:()=> '2026-12-01',
+        clock:()=>({timebaseId:'durable-unit-test',elapsedMs,wallMs:Date.UTC(2026,11,1,15)+elapsedMs}),newId:()=> 'unit-'+(++serial)});
+    let screen=reopen();const initial=await screen.read();assert.equal(initial.preferredUnit,'lb');assert.equal(initial.preferredUnitEventId,null);
+    const before=structuredClone(w),review=await screen.reviewProfileChange({workspaceRevision:w.revision,type:'preferred_unit',value:{unit:'kg'}});
+    assert.equal(review.status,'profile_change_review',JSON.stringify(review));assert.deepEqual(w,before);
+    assert.equal((await screen.acceptProfileChange({accepted:true,fingerprint:'bad'})).reason,'EXACT_PROFILE_CHANGE_APPROVAL_REQUIRED');
+    assert.equal((await screen.acceptProfileChange({accepted:true,fingerprint:review.approvalFingerprint})).status,'profile_event_ready');
+    assert.deepEqual(w.plans,before.plans);assert.deepEqual(w.history,before.history);assert.equal(w.gymRegistry,before.gymRegistry);
+    w=JSON.parse(JSON.stringify(w));screen=reopen();const cold=await screen.read();assert.equal(cold.preferredUnit,'kg');assert.ok(cold.preferredUnitEventId);
+    const equipment=await screen.reviewEquipment();assert.equal(equipment.status,'screen_equipment_review');assert.ok(equipment.bindings.every(b=>b.review.binding.inventory.unit==='kg'));
+    const override=await screen.reviewStart({workspaceRevision:w.revision,manualUnit:'lb'});assert.equal(override.status,'workout_start_review');assert.ok(override.rows.every(r=>r.target.unit==='lb'));
+    const preferred=await screen.reviewStart({workspaceRevision:w.revision});assert.equal(preferred.status,'workout_start_review');assert.ok(preferred.rows.every(r=>r.target.unit==='kg'));
+    assert.equal((await screen.acceptStart()).status,'training_ready');
+    assert.equal((await screen.reviewProfileChange({workspaceRevision:w.revision,type:'preferred_unit',previousEventId:cold.preferredUnitEventId,value:{unit:'lb'}})).reason,'PROFILE_VIEW_STALE_OR_ACTIVE');
+    for(const row of w.activeWorkout.rows){elapsedMs+=1000;assert.equal((await screen.event({workspaceRevision:w.revision,workoutRevision:w.activeWorkout.revision,type:'complete',rowId:row.id,actual:{load:17.5,reps:10,rir:2,unit:'kg'}})).status,'training_ready');}
+    elapsedMs+=1000;assert.equal((await screen.event({workspaceRevision:w.revision,workoutRevision:w.activeWorkout.revision,type:'finish'})).status,'training_ready');
+    const receipts=structuredClone(w.coachingReceipts),finished=structuredClone(w.finishedWorkouts);
+    const changed=await screen.reviewProfileChange({workspaceRevision:w.revision,type:'preferred_unit',previousEventId:cold.preferredUnitEventId,value:{unit:'lb'}});
+    assert.equal(changed.status,'profile_change_review',JSON.stringify(changed));assert.equal((await screen.acceptProfileChange({accepted:true,fingerprint:changed.approvalFingerprint})).status,'profile_event_ready');
+    assert.deepEqual(w.coachingReceipts,receipts);assert.deepEqual(w.finishedWorkouts,finished);assert.equal((await screen.read()).preferredUnit,'lb');
+    console.log('M3E_DURABLE_PREFERRED_UNIT',JSON.stringify({actualScreen:true,coldReopen:true,manualDefault:'kg',explicitOverride:'lb',activeLocked:true,actualHistoryUnchanged:true}));
+});

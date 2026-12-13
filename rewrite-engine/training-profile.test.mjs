@@ -272,3 +272,23 @@ test('custom exercise definitions are revision-bound durable reference records, 
     const protect=({revision,profileEvents,...rest})=>rest;
     assert.deepEqual(protect(w),protect(before));
 });
+
+
+test('preferred unit journal is independently revisioned and never relabels historical mass',async()=>{
+    let w=structuredClone(initial);
+    const apply=async e=>{const r=await applyProfileEvent(w,{expectedWorkspaceRevision:w.revision,event:e});assert.equal(r.status,'profile_event_ready',JSON.stringify(r));w=r.workspace;};
+    assert.equal(trainingProfileIndex().preferredUnit,'lb');assert.equal(trainingProfileIndex().preferredUnitEventId,null);
+    await apply(profile);await apply(weigh('actual','2026-11-02','2026-11-02',{value:200,unit:'lb'}));
+    await apply(event('units-kg','preferred_unit','2026-11-03',null,{unit:'kg'}));
+    const current=readTrainingProfile(w,date('2026-11-04'));
+    assert.equal(current.preferredUnit,'kg');assert.equal(current.preferredUnitEventId,'units-kg');assert.equal(current.profileEventId,'profile');
+    assert.deepEqual(current.bodyWeight,{value:200,unit:'lb'});
+    assert.ok(Math.abs(projectBodyWeightTrend(w).rows[0].value-90.718474)<1e-9);
+    assert.equal(projectBodyWeightTrend(w,{displayUnit:'lb'}).rows[0].value,200);
+    for(const e of [event('bad-unit','preferred_unit','2026-11-04','units-kg',{unit:'stone'}),event('wrong-lineage','preferred_unit','2026-11-04',null,{unit:'lb'}),event('same','preferred_unit','2026-11-04','units-kg',{unit:'kg'})])
+        assert.equal((await applyProfileEvent(w,{expectedWorkspaceRevision:w.revision,event:e})).reason,'INVALID_PREFERRED_UNIT_LINEAGE');
+    await apply(event('units-lb','preferred_unit','2026-11-04','units-kg',{unit:'lb'}));
+    assert.equal(trainingProfileIndex(JSON.parse(JSON.stringify(w.profileEvents))).preferredUnit,'lb');assert.deepEqual(w.history,initial.history);
+    const backup=await createEncryptedWorkspaceBackup(w,'test preferred unit backup');
+    assert.equal(backup.status,'encrypted_backup_ready');assert.equal((await reviewWorkspaceRestore(initial,backup.backup,'test preferred unit backup')).status,'workspace_restore_review');
+});

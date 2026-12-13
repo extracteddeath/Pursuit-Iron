@@ -7848,6 +7848,9 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                     firstSlot&&issued?.amplifierReentry&&h('p',null,'Amplifier reentry after verified tolerated straight-set exposures.'),
                     firstSlot&&workoutAdvice?.slotId===row.identity.slotId&&workoutAdvice.workspaceRevision===screen.workspaceRevision&&
                         workoutAdvice.workoutRevision===active.revision&&h(WorkoutAdvicePanel,{review:workoutAdvice,busy,onAccept:acceptWorkoutAdvice,onClose:()=>{session.invalidateWorkoutAdvice();setWorkoutAdvice(null);}}),
+                    firstSlot&&active.events.at(-1)?.type==='accept_live_advice'&&active.rows.some(r=>r.id===active.events.at(-1).rowId&&r.identity.slotId===row.identity.slotId&&r.status==='pending')&&
+                        h('div',{'data-tuning-applied':true},h('p',{className:'wpb-rewrite-support'},'Suggested target applied for this workout.'),
+                            action('Undo suggested target',()=>run(()=>session.undoWorkoutAdvice({workspaceRevision:screen.workspaceRevision,workoutRevision:active.revision,sourceEventId:active.events.at(-1).id,accepted:true})),busy,'text',{'data-tuning-undo':true})),
                     firstSlot&&h(OriginalSetHeader,{expressive:true,targetMode:showLast?'last':'target',onToggle:()=>setShowLast(v=>!v),unit:row.target.unit,disabled:busy}),
                     h(WorkoutRow,{row,bestSet:bestWorkoutSets[row.id],effort:workoutView.draftEffort?.[row.id],effortFrame:{workspaceRevision:screen.workspaceRevision,workoutId:active.workoutId,workoutRevision:active.revision},busy,onEvent:event,onEditTarget:editWorkoutTarget,targetEditable:!row.manualSupplementalSet&&ordinaryPendingTargetEditable(active,row),activeRow:row.id===focusRow?.id,previous,showLast,palette:THEMES[frameTheme].palette,
                         baseActual:row.kind==='extension'?active.rows.find(r=>r.id===row.baseRowId&&r.status==='performed')?.actual:null,

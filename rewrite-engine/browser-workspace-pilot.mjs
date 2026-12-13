@@ -7800,7 +7800,10 @@ export async function runBrowserAutoCoachPilot(){
         const log=async(row,load,reps,rir)=>{
             const form=await wait(()=>rowEl(row.id)?.dataset.rowStatus==='pending'&&rowEl(row.id).querySelector('form button[type=submit]:not(:disabled)')?.form,'amplifier row ready');
             if(load!==undefined)form.elements.load.value=String(load);
-            form.elements.reps.value=String(reps);form.elements.rir.value=String(rir);
+            form.elements.reps.value=String(reps);
+            const chip=[...form.querySelectorAll('[data-effort-picker] [role="group"] button')].find(b=>b.textContent===String(rir));
+            check(chip,'actual amplifier effort control available');chip.click();
+            await wait(()=>form.elements.rir.value===String(rir)&&form.elements.rirSource.value==='reported','confirmed amplifier effort');
             advance(row.kind==='extension'?30000:180000);form.requestSubmit();
             await wait(()=>rowEl(row.id)?.dataset.rowStatus==='performed','amplifier actual persisted');
             return store.read();
@@ -7813,7 +7816,7 @@ export async function runBrowserAutoCoachPilot(){
             }
             const base=w.activeWorkout.rows.filter(r=>r.kind==='working').at(-1);
             const extensions=w.activeWorkout.rows.filter(r=>r.kind==='extension');
-            check(base.actual.load===40&&base.issuedTarget.load===50&&same(extensions.map(r=>r.issuedTarget.load),expectedLoads)&&
+            check(base.actual.load===40&&base.actual.rir===1&&base.actual.rirSource==='reported'&&base.issuedTarget.load===50&&same(extensions.map(r=>r.issuedTarget.load),expectedLoads)&&
                 extensions.every(r=>r.baseRowId===base.id),
                 ampType+' uses final actual working load rather than top or issued load');
             await wait(()=>rowEl(extensions[0].id)?.querySelector('form'),'first extension controls');

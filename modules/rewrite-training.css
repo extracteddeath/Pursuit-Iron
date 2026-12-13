@@ -2407,3 +2407,36 @@
   gap:12px;
   border-radius:var(--pi-m3-shape-large,16px);
 }
+
+/* Exact before/after values share one surface with an emphasized result.
+   No hardcoded palette or separate card for each metric. */
+#root .wpb.wpb-rewrite-shell .wpb-program-change-comparison{
+  display:grid;grid-template-columns:minmax(0,1fr) 20px minmax(0,1fr);gap:8px;
+  align-items:stretch;min-width:0;
+}
+#root .wpb.wpb-rewrite-shell .wpb-program-change-comparison>div{
+  display:grid;align-content:center;gap:6px;min-width:0;padding:12px 10px;
+  border-radius:var(--pi-m3-shape-medium,12px);overflow-wrap:anywhere;
+}
+#root .wpb.wpb-rewrite-shell .wpb-program-change-before{
+  background:var(--pi-m3-surface-container);color:var(--pi-m3-on-surface);
+}
+#root .wpb.wpb-rewrite-shell .wpb-program-change-after{
+  background:var(--pi-m3-primary-container);color:var(--pi-m3-on-primary-container);
+}
+#root .wpb.wpb-rewrite-shell .wpb-program-change-label{font-size:12px;line-height:1.35}
+#root .wpb.wpb-rewrite-shell .wpb-program-change-comparison strong{
+  font-size:clamp(14px,2vw,19px);font-variant-numeric:tabular-nums;line-height:1.35;
+}
+#root .wpb.wpb-rewrite-shell .wpb-program-change-arrow{align-self:center;text-align:center;color:var(--pi-m3-on-surface-variant)}
+#root .wpb.wpb-rewrite-shell .wpb-program-order-comparison{display:grid;gap:8px}
+#root .wpb.wpb-rewrite-shell .wpb-program-order-comparison>p{
+  margin:0;padding:12px;border-radius:var(--pi-m3-shape-medium,12px);background:var(--pi-m3-surface-container);
+}
+#root .wpb.wpb-rewrite-shell .wpb-program-order-comparison>p:last-child{
+  background:var(--pi-m3-primary-container);color:var(--pi-m3-on-primary-container);
+}
+@media(forced-colors:active){
+  #root .wpb.wpb-rewrite-shell .wpb-program-change-comparison>div,
+  #root .wpb.wpb-rewrite-shell .wpb-program-order-comparison>p{border:1px solid CanvasText;background:Canvas;color:CanvasText}
+}

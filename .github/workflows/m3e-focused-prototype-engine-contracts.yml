@@ -37,5 +37,6 @@ jobs:
       - name: Planned pair removal and reconstruction
         run: |
           set -o pipefail
-          node --test --test-name-pattern='planned per-day pair removal' rewrite-engine/plan-operations.test.mjs | tee "$RUNNER_TEMP/prototype-plan.log"
+          node --test --test-name-pattern='planned per-day pair removal|planned terminal pair removal' rewrite-engine/plan-operations.test.mjs | tee "$RUNNER_TEMP/prototype-plan.log"
           grep -F '# M3E_PLANNED_PAIR_REMOVAL_RETENTION ' "$RUNNER_TEMP/prototype-plan.log"
+          grep -F '# M3E_PLANNED_PAIR_REMOVAL_RENEWAL ' "$RUNNER_TEMP/prototype-plan.log"

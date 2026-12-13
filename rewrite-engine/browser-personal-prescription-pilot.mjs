@@ -37,13 +37,16 @@ export async function runBrowserPersonalPrescriptionPilot({composition=null,meth
     const click=async title=>(await wait(()=>button(title),title)).click();
     const exactComparison=(proposal,description,before,after)=>{
         const row=[...proposal.querySelectorAll('[data-program-change-comparison]')].find(e=>e.getAttribute('aria-label')===description);
-        return row?.querySelector('[data-program-change-before]')?.textContent===before&&row?.querySelector('[data-program-change-after]')?.textContent===after;
+        return row?.querySelector('[data-program-change-metric]')?.textContent===description&&row?.querySelector('[data-program-change-before]')?.textContent===before&&row?.querySelector('[data-program-change-after]')?.textContent===after;
     };
     const focusedReview=proposal=>{
         const main=host.querySelector('[data-program-focused-review]');
         check(main?.contains(proposal)&&main.querySelector('.wpb-root-header h1')?.textContent==='Review changes'&&
             main.querySelector('.wpb-root-back')&&!main.querySelector('[data-program-directory-shortcut]'),'focused Program review header and cancellation');
-        check(main.querySelector('[data-program-edit-week]')&&main.querySelector('[data-program-section="week"]'),'Program editor remains mounted');
+        const editor=main.querySelector('[data-program-section="week"]');
+        check(main.querySelector('[data-program-edit-week]')&&editor&&getComputedStyle(editor).display==='none','Program editor remains mounted but hidden during review');
+        const surface=proposal.closest('section.wpb-rewrite-card');
+        check(surface&&surface.getBoundingClientRect().height>0&&[...main.children].filter(el=>el.matches('section')&&getComputedStyle(el).display!=='none').length===1,'only the approval surface is visible');
     };
     const unmount=()=>{root?.unmount();disposeLayout?.();disposeMotion?.();host?.remove();root=null;host=null;disposeMotion=null;disposeLayout=null;};
     const id='custom:mounted-personal-prescription',slot='upper:personal-curl',name='Personal cable curl',planId='mounted-personal-prescription';
@@ -169,6 +172,9 @@ export async function runBrowserPersonalPrescriptionPilot({composition=null,meth
                         await click('Review pair change');
                         const proposal=await wait(()=>host.querySelector('[data-pair-edit-review]'),'public sequential review');await idle();
                         focusedReview(proposal);
+                        const diff=mountedSession.lastSettingsReview.proposal.diff[0];
+                        const slotsFor=kind=>[...proposal.querySelectorAll('[data-program-order-list="'+kind+'"] [data-program-order-review-slot]')].map(el=>el.dataset.programOrderReviewSlot);
+                        check(same(slotsFor('before'),diff.beforeOrder)&&same(slotsFor('after'),diff.afterOrder),'exact visible before and after slot order');
                         check(proposal.textContent.includes(expectedSets+' sets')&&proposal.textContent.includes('Personal cable curl')&&
                             proposal.textContent.includes('No working sets or exercise prescriptions changed.'),'exact visible unequal sequence');
                         return proposal;

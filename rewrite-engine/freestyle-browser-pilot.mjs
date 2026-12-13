@@ -1079,7 +1079,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
         const focusedBuilder=await wait(()=>host.querySelector('.wpb-rewrite-builder'),'hamstring focused draft');await idle();
         const focusedValue=title=>[...focusedBuilder.querySelectorAll('label')].find(l=>l.firstChild?.textContent===title)?.querySelector('input,select')?.value;
         check(focusedValue('Plan name')==='PPL — hamstring emphasis'&&focusedValue('Weekly split')==='ppl'&&focusedValue('Days per week')==='6'&&focusedValue('Hamstrings')==='high','exact editable focused choices');
-        await click('[data-builder-go-to="4"]');await wait(()=>host.querySelector('[data-builder-choice-details]'),'focused choice review');await idle();
+        await click('[data-builder-go-to="6"]');await wait(()=>host.querySelector('[data-builder-choice-details]'),'focused choice review');await idle();
         await capture('program-gallery-hamstring-choices');
         (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Review new plan'&&!b.disabled),'construct focused starter')).click();
         const focusedReview=await wait(()=>host.querySelector('[data-settings-review]'),'canonical focused engine review');await idle();
@@ -1100,7 +1100,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
         const hybridBuilder=await wait(()=>host.querySelector('.wpb-rewrite-builder'),'hybrid editable draft');await idle();
         const hybridValue=title=>[...hybridBuilder.querySelectorAll('label')].find(l=>l.firstChild?.textContent===title)?.querySelector('input,select')?.value;
         check(hybridValue('Plan name')==='Hybrid Strength + Size'&&hybridValue('Weekly split')==='ulppl'&&hybridValue('Days per week')==='5'&&hybridValue('Maximum minutes per workout')==='90','exact hybrid five day choices');
-        await click('[data-builder-go-to="4"]');await wait(()=>host.querySelector('[data-builder-choice-details]'),'hybrid choices');await idle();
+        await click('[data-builder-go-to="6"]');await wait(()=>host.querySelector('[data-builder-choice-details]'),'hybrid choices');await idle();
         const hybridChoices=host.querySelector('[data-builder-choice-details]');
         check([...hybridChoices.querySelectorAll('.wpb-builder-review-blocks>li')].some(row=>row.querySelector('strong')?.textContent==='Strength + hypertrophy'&&row.querySelector('span')?.textContent==='4 weeks')&&hybridChoices.textContent.includes('d1 · Barbell Bench · 3 sets')&&hybridChoices.textContent.includes('d2 · Back Squat · 3 sets'),'exact mixed phase and explicit strength anchors');
         const hybridDetails=hybridChoices.querySelector('details');if(hybridDetails)hybridDetails.open=true;
@@ -1489,7 +1489,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
         await click('[data-home-gallery-open]');await wait(()=>host.querySelector('[data-gallery-count="12"]'),'gallery after restored workout history');await idle();
         await click('[data-gallery-use="PI-B8P4-C680-0000-FWJV-04EE-0AP"]');
         await wait(()=>host.querySelector('.wpb-rewrite-builder'),'gallery-origin creation draft');await idle();
-        await click('[data-builder-go-to="4"]');await wait(()=>host.querySelector('[data-builder-choice-details]'),'gallery-origin choices');await idle();
+        await click('[data-builder-go-to="6"]');await wait(()=>host.querySelector('[data-builder-choice-details]'),'gallery-origin choices');await idle();
         (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Review new plan'&&!b.disabled),'review gallery creation')).click();
         await wait(()=>host.querySelector('[data-settings-review]'),'actual gallery creation review');await idle();
         const galleryCommitReview=host.querySelector('[data-settings-review]');
@@ -1516,7 +1516,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
         await click('[data-gallery-use="PI-6RK4-C400-1G00-000F-46K0-JG"]');await wait(()=>host.querySelector('.wpb-rewrite-builder'),'dumbbell starter draft');await idle();
         const dbBuilder=host.querySelector('.wpb-rewrite-builder'),dbValue=title=>[...dbBuilder.querySelectorAll('label')].find(l=>l.firstChild?.textContent===title)?.querySelector('input,select')?.value;
         check(dbValue('Plan name')==='Dumbbell Push / Pull / Legs'&&dbValue('Weekly split')==='ppl'&&dbValue('Days per week')==='3','exact dumbbell starter intent');
-        await click('[data-builder-go-to="4"]');await wait(()=>host.querySelector('[data-builder-choice-details]'),'equipment-limited choices');await idle();
+        await click('[data-builder-go-to="6"]');await wait(()=>host.querySelector('[data-builder-choice-details]'),'equipment-limited choices');await idle();
         await capture('program-gallery-dumbbell-choices');
         (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Review new plan'&&!b.disabled),'construct equipment-limited plan')).click();
         await wait(()=>host.querySelector('[data-settings-review]'),'dumbbell canonical review');await idle();
@@ -1545,7 +1545,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
         await click('[data-gallery-use="PI-6R32-C400-0G00-000F-4CG0-S0"]');await wait(()=>host.querySelector('.wpb-rewrite-builder'),'one pair starter draft');await idle();
         const onePairBuilder=host.querySelector('.wpb-rewrite-builder'),onePairValue=title=>[...onePairBuilder.querySelectorAll('label')].find(l=>l.firstChild?.textContent===title)?.querySelector('input,select')?.value;
         check(onePairValue('Plan name')==='One Pair of Dumbbells'&&onePairValue('Weekly split')==='full_body'&&onePairValue('Days per week')==='3'&&onePairValue('Experience')==='novice','exact one pair builder intent');
-        await click('[data-builder-go-to="4"]');await wait(()=>host.querySelector('[data-builder-choice-details]'),'one pair choices');await idle();
+        await click('[data-builder-go-to="6"]');await wait(()=>host.querySelector('[data-builder-choice-details]'),'one pair choices');await idle();
         await capture('program-gallery-one-pair-choices');
         (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Review new plan'&&!b.disabled),'construct one pair plan')).click();
         await wait(()=>host.querySelector('[data-settings-review]'),'canonical one pair review');await idle();
@@ -2513,7 +2513,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
         if(existingDraft){existingDraft.open=true;(await wait(()=>[...existingDraft.querySelectorAll('button')].find(b=>b.textContent==='Discard plan draft'&&!b.disabled),'explicit prior draft discard')).click();await idle();}
         await click('[data-gallery-open]');await wait(()=>host.querySelector('[data-gallery-count="12"]'),'one pair commit gallery');await idle();
         await click('[data-gallery-use="PI-6R32-C400-0G00-000F-4CG0-S0"]');await wait(()=>host.querySelector('.wpb-rewrite-builder'),'one pair commit draft');await idle();
-        await click('[data-builder-go-to="4"]');await wait(()=>host.querySelector('[data-builder-choice-details]'),'one pair durable choices');await idle();
+        await click('[data-builder-go-to="6"]');await wait(()=>host.querySelector('[data-builder-choice-details]'),'one pair durable choices');await idle();
         const equipmentSummary=host.querySelector('[data-builder-equipment-list]');
         check(equipmentSummary?.querySelector('h5')?.textContent==='Selected equipment'&&same([...equipmentSummary.querySelectorAll('li')].map(n=>n.textContent),['Dumbbell'])&&equipmentSummary.querySelector('p')?.textContent==='Bodyweight movements excluded.'&&host.querySelector('[data-builder-dumbbell-stock]')?.textContent.includes('single fixed weight may not suit every movement'),'equipment and fixed stock still explicit at final choices');
         host.querySelector('[data-builder-dumbbell-stock]').scrollIntoView({block:'center',behavior:'instant'});await capture('program-gallery-one-pair-equipment-disclosure');
@@ -2734,7 +2734,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
         if(previousHybridDraft){previousHybridDraft.open=true;(await wait(()=>[...previousHybridDraft.querySelectorAll('button')].find(b=>b.textContent==='Discard plan draft'&&!b.disabled),'discard explicit prior draft')).click();await idle();}
         await click('[data-gallery-open]');await wait(()=>host.querySelector('[data-gallery-count="12"]'),'hybrid commit gallery');await idle();
         await click('[data-gallery-use="PI-6S5M-C60F-ZR00-000F-2GC0-4W"]');await wait(()=>host.querySelector('.wpb-rewrite-builder'),'hybrid commit draft');await idle();
-        await click('[data-builder-go-to="4"]');await wait(()=>host.querySelector('[data-builder-choice-details]'),'hybrid durable choices');await idle();
+        await click('[data-builder-go-to="6"]');await wait(()=>host.querySelector('[data-builder-choice-details]'),'hybrid durable choices');await idle();
         const hybridAnchorDetails=host.querySelector('[data-builder-choice-details] details');
         check(hybridAnchorDetails,'explicit required lifts at final review');hybridAnchorDetails.open=true;hybridAnchorDetails.scrollIntoView({block:'center',behavior:'instant'});
         await capture('program-gallery-hybrid-anchor-disclosure');
@@ -2994,7 +2994,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
         const phulBuilder=await wait(()=>host.querySelector('.wpb-rewrite-builder'),'editable PHUL draft');await idle();
         const phulValue=title=>[...phulBuilder.querySelectorAll('label')].find(l=>l.firstChild?.textContent===title)?.querySelector('input,select')?.value;
         check(phulValue('Plan name')==='PHUL — power & hypertrophy'&&phulValue('Weekly split')==='upper_lower'&&phulValue('Days per week')==='4'&&phulValue('Maximum minutes per workout')==='90','exact editable PHUL choices');
-        await click('[data-builder-go-to="4"]');await wait(()=>host.querySelector('[data-builder-choice-details]'),'PHUL final choices');await idle();
+        await click('[data-builder-go-to="6"]');await wait(()=>host.querySelector('[data-builder-choice-details]'),'PHUL final choices');await idle();
         const phulChoices=host.querySelector('[data-builder-choice-details]');
         const phulBlocks=[...phulChoices.querySelectorAll('.wpb-builder-review-blocks > li')];
         const phulLiftRows=[...phulChoices.querySelectorAll('[data-builder-review-section="3"] details li')].map(li=>li.textContent);
@@ -3236,7 +3236,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
         const bandsBuilder=await wait(()=>host.querySelector('.wpb-rewrite-builder'),'editable bands draft');await idle();
         const bandsValue=title=>[...bandsBuilder.querySelectorAll('label')].find(l=>l.firstChild?.textContent===title)?.querySelector('input,select')?.value;
         check(bandsValue('Plan name')==='Bodyweight & Bands'&&bandsValue('Weekly split')==='full_body'&&bandsValue('Days per week')==='3'&&bandsValue('Maximum minutes per workout')==='90'&&bandsValue('Experience')==='novice','exact editable source-audited choices');
-        await click('[data-builder-go-to="4"]');await wait(()=>host.querySelector('[data-builder-choice-details]'),'bands final choices');await idle();
+        await click('[data-builder-go-to="6"]');await wait(()=>host.querySelector('[data-builder-choice-details]'),'bands final choices');await idle();
         const bandsEquipment=host.querySelector('[data-builder-equipment-list]');
         check(bandsEquipment?.querySelector('h5')?.textContent==='Selected equipment'&&JSON.stringify([...bandsEquipment.querySelectorAll('li')].map(x=>x.textContent))===JSON.stringify(["Bands"])&&bandsEquipment.querySelector('p')?.textContent==='Bodyweight movements allowed.'&&host.querySelector('[data-builder-band-setup]')?.textContent===bandsAudit.setupDisclosure&&host.querySelector('[data-builder-choice-details]').textContent.includes('Excluded exercises: '+bandsAudit.excludedExerciseIds.length),'exact band-only and enabled bodyweight disclosure '+bandsEquipment?.textContent);
         bandsEquipment.scrollIntoView({block:'center',behavior:'instant'});await capture('program-gallery-bodyweight-bands-choices');
@@ -3481,7 +3481,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
             const builder=await wait(()=>host.querySelector('.wpb-rewrite-builder'),'editable garage draft');await idle();
             const value=title=>[...builder.querySelectorAll('label')].find(l=>l.firstChild?.textContent===title)?.querySelector('input,select')?.value;
             check(value('Plan name')==='Garage Gym'&&value('Weekly split')==='upper_lower'&&value('Days per week')==='4'&&value('Maximum minutes per workout')==='90'&&value('Experience')==='intermediate','garage editable direction');
-            await click('[data-builder-go-to="4"]');await wait(()=>host.querySelector('[data-builder-choice-details]'),'garage final choices');await idle();
+            await click('[data-builder-go-to="6"]');await wait(()=>host.querySelector('[data-builder-choice-details]'),'garage final choices');await idle();
             const equipment=host.querySelector('[data-builder-equipment-list]');
             check(equipment?.querySelector('h5')?.textContent==='Selected equipment'&&JSON.stringify([...equipment.querySelectorAll('li')].map(x=>x.textContent))===JSON.stringify(["Barbell","Bench","Dumbbell","Pullup Bar"])&&equipment.querySelector('p')?.textContent==='Bodyweight movements allowed.'&&host.querySelector('[data-builder-garage-setup]')?.textContent===audit.setupDisclosure&&host.querySelector('[data-builder-choice-details]').textContent.includes('Excluded exercises: '+audit.excludedExerciseIds.length),'garage exact equipment and exclusions '+equipment?.textContent);
             equipment.scrollIntoView({block:'center',behavior:'instant'});await capture('program-gallery-garage-choices');
@@ -3660,7 +3660,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
             const builder=await wait(()=>host.querySelector('.wpb-rewrite-builder'),'editable two-day draft');await idle();
             const value=title=>[...builder.querySelectorAll('label')].find(l=>l.firstChild?.textContent===title)?.querySelector('input,select')?.value;
             check(value('Plan name')==='Dumbbell Upper / Lower — 2 day'&&value('Weekly split')==='upper_lower'&&value('Days per week')==='2'&&value('Maximum minutes per workout')==='90'&&value('Experience')==='novice'&&value('Volume approach')==='minimalist','two-day editable direction');
-            await click('[data-builder-go-to="4"]');await wait(()=>host.querySelector('[data-builder-choice-details]'),'two-day final choices');await idle();
+            await click('[data-builder-go-to="6"]');await wait(()=>host.querySelector('[data-builder-choice-details]'),'two-day final choices');await idle();
             const equipment=host.querySelector('[data-builder-equipment-list]');
             check(equipment?.querySelector('h5')?.textContent==='Selected equipment'&&JSON.stringify([...equipment.querySelectorAll('li')].map(x=>x.textContent))===JSON.stringify(["Dumbbell","Bench"])&&equipment.querySelector('p')?.textContent==='Bodyweight movements excluded.'&&host.querySelector('[data-builder-two-day-setup]')?.textContent===audit.setupDisclosure&&host.querySelector('[data-builder-choice-details]').textContent.includes('Excluded exercises: '+audit.excludedExerciseIds.length),'two-day exact equipment and exclusions '+equipment?.textContent);
             equipment.scrollIntoView({block:'center',behavior:'instant'});await capture('program-gallery-two-day-choices');
@@ -3827,7 +3827,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
             const builder=await wait(()=>host.querySelector('.wpb-rewrite-builder'),'editable Arnold draft');await idle();
             const value=title=>[...builder.querySelectorAll('label')].find(l=>l.firstChild?.textContent===title)?.querySelector('input,select')?.value;
             check(value('Plan name')==='Arnold Split — 6 day'&&value('Weekly split')==='arnold'&&value('Days per week')==='6'&&value('Maximum minutes per workout')==='90'&&value('Experience')==='advanced'&&value('Volume approach')==='high_volume','Arnold editable direction');
-            await click('[data-builder-go-to="4"]');await wait(()=>host.querySelector('[data-builder-choice-details]'),'Arnold final choices');await idle();
+            await click('[data-builder-go-to="6"]');await wait(()=>host.querySelector('[data-builder-choice-details]'),'Arnold final choices');await idle();
             const equipment=host.querySelector('[data-builder-equipment-list]');
             check(equipment?.querySelector('h5')?.textContent==='Selected equipment'&&JSON.stringify([...equipment.querySelectorAll('li')].map(x=>x.textContent))===JSON.stringify(["Barbell","Bench","Rack","Dumbbell","Machine","Cable","Smith","Inclinebench","Leg Press","Bands"])&&equipment.querySelector('p')?.textContent==='Bodyweight movements excluded.'&&host.querySelector('[data-builder-arnold-order]')?.textContent.includes('Day 6 Legs')&&host.querySelector('[data-builder-choice-details]').textContent.includes('Excluded exercises: 0'),'exact Arnold equipment and topology '+equipment?.textContent);
             equipment.scrollIntoView({block:'center',behavior:'instant'});await capture('program-gallery-arnold-choices');

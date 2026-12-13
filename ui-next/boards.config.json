@@ -183,5 +183,11 @@
   "replace": {
    "<div class=\"li\"><span style=\"flex:1\"><span style=\"display:block;font-size:15px;font-weight:600\">Dumbbells</span><span style=\"display:block;font-size:12px;color:var(--osv)\">Pairs, every 5 lb</span></span><span class=\"num\" style=\"font-size:15px;font-weight:700\">5\u2013120</span></div>\n        <div class=\"li\"><span style=\"flex:1\"><span style=\"display:block;font-size:15px;font-weight:600\">Cable stack</span><span style=\"display:block;font-size:12px;color:var(--osv)\">Step and add-on weights</span></span><span class=\"num\" style=\"font-size:15px;font-weight:700\">10 \u00b7 +2.5</span></div>": "<sc-for list=\"{{grids}}\" as=\"g\"><div class=\"li\"><span style=\"flex:1\"><span style=\"display:block;font-size:15px;font-weight:600\">{{g.n}}</span><span style=\"display:block;font-size:12px;color:var(--osv)\">{{g.d}}</span></span><span class=\"num\" style=\"font-size:15px;font-weight:700\">{{g.v}}</span></div></sc-for>"
   }
+ },
+ "Tools": {
+  "replace": {
+   "Calculators use your Home gym": "{{gymTxt}}",
+   "From your Back Squat e1RM of <b style=\"color:var(--os)\">304</b>": "From your {{refLift}} e1RM of <b style=\"color:var(--os)\">{{refE1}}</b>"
+  }
  }
 }

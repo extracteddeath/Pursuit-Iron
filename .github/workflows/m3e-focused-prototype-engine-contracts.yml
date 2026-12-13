@@ -25,6 +25,7 @@ jobs:
           grep -F '# M3E_ATOMIC_PAIR_CONVERSION ' "$RUNNER_TEMP/prototype-domain.log"
           grep -F '# M3E_EXPLICIT_PARTNER_SELECTION ' "$RUNNER_TEMP/prototype-domain.log"
           grep -F '# M3E_GENERAL_PAIR_UNDO ' "$RUNNER_TEMP/prototype-domain.log"
+          grep -F '# M3E_ISSUED_PAIR_LOCAL_REMOVAL ' "$RUNNER_TEMP/prototype-domain.log"
           grep -F '# M3E_PORTABLE_TUNING_FRAME ' "$RUNNER_TEMP/prototype-domain.log"
       - name: Registered inventory and active recovery transactions
         run: |
@@ -32,3 +33,9 @@ jobs:
           node --test --test-name-pattern='Level workspace authority|active transitional effort repair' rewrite-engine/scheduled-workout.test.mjs | tee "$RUNNER_TEMP/prototype-owner.log"
           grep -F '# M3E_AVERAGE_DRAFT_STOCK_AUTHORITY ' "$RUNNER_TEMP/prototype-owner.log"
           grep -F '# M3E_ACTIVE_EFFORT_RECONCILIATION ' "$RUNNER_TEMP/prototype-owner.log"
+          grep -F '# M3E_EFFORT_RECOVERY_INTERRUPTED_STORE ' "$RUNNER_TEMP/prototype-owner.log"
+      - name: Planned pair removal and reconstruction
+        run: |
+          set -o pipefail
+          node --test --test-name-pattern='planned per-day pair removal' rewrite-engine/plan-operations.test.mjs | tee "$RUNNER_TEMP/prototype-plan.log"
+          grep -F '# M3E_PLANNED_PAIR_REMOVAL_RETENTION ' "$RUNNER_TEMP/prototype-plan.log"

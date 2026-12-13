@@ -23,11 +23,21 @@ export const AUTOMATIC_TOPOLOGIES=Object.freeze(Object.fromEntries(Object.entrie
     [split,Object.freeze(Object.fromEntries(Object.entries(counts).map(([n,intents])=>[n,Object.freeze(intents)])))])));
 export const AUTOMATIC_SPLIT_FREQUENCIES=Object.freeze(Object.fromEntries(Object.entries(AUTOMATIC_TOPOLOGIES).map(([split,counts])=>
     [split,Object.freeze(Object.keys(counts).map(Number))])));
-export function automaticSplitIntents(split,count){
+// Custom is an authored stable weekly sequence, not an automatic family
+// alias. Explicit choices are required at the engine boundary.
+export const CUSTOM_DAY_INTENTS=Object.freeze(['full','upper','lower','push','pull','legs','chest','back_day','shoulders','arms','chest_back','shoulders_arms','torso','limbs','glute','core_day']);
+export const CUSTOM_SPLIT_FREQUENCIES=Object.freeze([3,4,5,6]);
+export function validCustomDayIntents(intents,count=intents?.length){
+    return CUSTOM_SPLIT_FREQUENCIES.includes(count)&&Array.isArray(intents)&&intents.length===count&&
+        intents.every(intent=>CUSTOM_DAY_INTENTS.includes(intent));
+}
+export function automaticSplitIntents(split,count,customDayIntents){
+    if(split==='custom')return validCustomDayIntents(customDayIntents,count)?Object.freeze([...customDayIntents]):null;
     return Object.hasOwn(AUTOMATIC_TOPOLOGIES,split)&&Number.isInteger(count)?
         AUTOMATIC_TOPOLOGIES[split][count]??null:null;
 }
 export function automaticSplitMatches(split,intents){
+    if(split==='custom')return validCustomDayIntents(intents);
     const expected=Array.isArray(intents)?automaticSplitIntents(split,intents.length):null;
     return !!expected&&expected.every((intent,i)=>intent===intents[i]);
 }

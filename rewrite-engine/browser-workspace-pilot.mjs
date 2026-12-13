@@ -8081,6 +8081,34 @@ export async function runBrowserAutoCoachPilot(){
                     await wait(()=>!scope(),'lineup pair review dismissed');
                     check(same(supersetted,await store.read()),'lineup pair cancellation preserves durable state');
                     console.log('M3E_LINEUP_PAIR_CONTEXT',JSON.stringify({sequential:true,alternating:true,scoped:true,touch:true,cancel:true,immutable:true}));
+                    // Convert the actual scoped alternating group in one
+                    // transaction, then reverse it without changing dose.
+                    const openConversion=async()=>{
+                        (await wait(()=>host.querySelector('[data-workout-slot="'+slots[2]+'"]:not([hidden]) [data-workout-tool="ss"]:not(:disabled)'),'open conversion editor')).click();
+                        await wait(scope,'scoped conversion editor');
+                        (await wait(()=>scope()?.querySelector('[data-live-sequence-convert]:not(:disabled)'),'eligible pair conversion')).click();
+                        await wait(()=>scope()?.querySelector('[data-live-sequence-review]'),'conversion review');
+                    };
+                    await openConversion();
+                    check(same(supersetted,await store.read()),'conversion preview read only');
+                    (await wait(()=>button('Cancel pair conversion'),'cancel conversion')).click();
+                    await wait(()=>scope()&&!host.querySelector('[data-live-sequence-review]'),'conversion cancelled');
+                    check(same(supersetted,await store.read()),'conversion cancel immutable');
+                    (await wait(()=>scope()?.querySelector('[data-live-sequence-convert]:not(:disabled)'),'review conversion again')).click();
+                    (await wait(()=>button('Apply pair conversion'),'confirm sequential conversion')).click();
+                    await wait(()=>!scope()&&host.querySelector('main')?.getAttribute('aria-busy')==='false','conversion committed');
+                    const sequentialized=await store.read(),convertedGroup=sequentialized.activeWorkout.executionGroups.find(g=>g.optionIds.includes(slots[2]));
+                    check(convertedGroup?.kind==='ordered_sequence'&&convertedGroup.schedule===null&&sequentialized.revision===supersetted.revision+1&&
+                        same(convertedGroup.optionIds,ss.optionIds)&&same(sequentialized.activeWorkout.rows,supersetted.activeWorkout.rows)&&
+                        same(sequentialized.activeWorkout.issuance,supersetted.activeWorkout.issuance)&&same(sequentialized.activeWorkout.timer,supersetted.activeWorkout.timer),'conversion exact atomic scope');
+                    await openConversion();
+                    (await wait(()=>button('Apply pair conversion'),'confirm alternating conversion')).click();
+                    await wait(()=>!scope()&&host.querySelector('main')?.getAttribute('aria-busy')==='false','reverse conversion committed');
+                    const convertedBack=await store.read(),reverseGroup=convertedBack.activeWorkout.executionGroups.find(g=>g.optionIds.includes(slots[2]));
+                    check(reverseGroup?.kind==='superset'&&same(reverseGroup.rowIds,ss.rowIds)&&same(reverseGroup.schedule,ss.schedule)&&
+                        convertedBack.revision===sequentialized.revision+1&&same(convertedBack.activeWorkout.rows,supersetted.activeWorkout.rows)&&
+                        same(convertedBack.plans,supersetted.plans)&&same(convertedBack.coachingReceipts,supersetted.coachingReceipts),'reverse conversion exact schedule and history');
+                    console.log('M3E_PAIR_CONVERSION_MOUNTED',JSON.stringify({actual:true,scoped:true,readOnly:true,cancel:true,atomic:true,reverse:true,exactSchedule:true,immutable:true}));
                 }
                 const orderedActive=(await store.read()).activeWorkout,executionRows=[],seenGroups=new Set();
                 for(const r of orderedActive.rows){const g=orderedActive.executionGroups.find(g=>g.rowIds.includes(r.id));if(!g)executionRows.push(r);else if(!seenGroups.has(g.id)){seenGroups.add(g.id);executionRows.push(...g.rowIds.map(id=>orderedActive.rows.find(x=>x.id===id)));}}
@@ -8106,7 +8134,7 @@ export async function runBrowserAutoCoachPilot(){
         }
         check(same(w.finishedWorkouts.slice(0,-2),shortBefore.finishedWorkouts),'short journey preserves earlier coach, bridge and amplifier workouts');
         check(liveOrderEvidence&&w.finishedWorkouts.at(-1).events.filter(e=>e.type==='reorder_live_exercises').length===2,'completed order events survive cold replay');liveOrderEvidence.coldRecovery=true;
-        check(liveSequenceEvidence&&w.finishedWorkouts.at(-1).events.filter(e=>e.type==='edit_live_sequence'&&e.sequenceChange.action!=='add_superset').length===3&&w.finishedWorkouts.at(-1).executionGroups.some(g=>g.kind==='ordered_sequence'),'completed sequential pair and events survive cold recovery');liveSequenceEvidence.coldRecovery=true;
+        check(liveSequenceEvidence&&w.finishedWorkouts.at(-1).events.filter(e=>e.type==='edit_live_sequence'&&['add','remove'].includes(e.sequenceChange.action)).length===3&&w.finishedWorkouts.at(-1).events.filter(e=>e.type==='edit_live_sequence'&&e.sequenceChange.action==='convert').length===2&&w.finishedWorkouts.at(-1).executionGroups.some(g=>g.kind==='ordered_sequence'),'completed sequential pair and events survive cold recovery');liveSequenceEvidence.coldRecovery=true;
         check(liveSupersetEvidence&&w.finishedWorkouts.at(-1).executionGroups.some(g=>g.kind==='superset'),'alternating superset survives completed cold replay');liveSupersetEvidence.coldRecovery=true;
         check(liveRosterEvidence&&w.finishedWorkouts.at(-1).events.filter(e=>e.type==='edit_live_roster').length===2,'whole exercise omission and restore events survive completed cold replay');liveRosterEvidence.coldRecovery=true;
         const futureTopologyEvidence=await runFutureTopologyBrowserJourney({store,controller,check,same,createTrainingScreenSession,RewriteTrainingScreen,createElement,createRoot,EXERCISES,calendarToday});

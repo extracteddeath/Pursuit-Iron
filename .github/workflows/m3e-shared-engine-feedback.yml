@@ -73,3 +73,9 @@ jobs:
           node --test --test-name-pattern='shared feedback F5 copied nine-week|initial individual percentage review accepts' rewrite-engine/browser-builder-draft.test.mjs | tee "$RUNNER_TEMP/feedback-copy-stock.log"
           test "$(grep -c '^# M3E_DUPLICATE_REST_DOSE' "$RUNNER_TEMP/feedback-copy-stock.log")" -eq 2
           grep -F 'M3E_DEFERRED_PERCENTAGE_BASIS' "$RUNNER_TEMP/feedback-copy-stock.log"
+      - name: Actual Strength Full Body construction and scheduled runtime
+        shell: bash
+        run: |
+          set -o pipefail
+          node --test --test-name-pattern='named Strength Full Body uses' rewrite-engine/browser-builder-draft.test.mjs | tee "$RUNNER_TEMP/feedback-strength-full.log"
+          grep -F 'M3E_NAMED_STRENGTH_FULL_BODY' "$RUNNER_TEMP/feedback-strength-full.log"

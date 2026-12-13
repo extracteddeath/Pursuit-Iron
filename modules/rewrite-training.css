@@ -2206,3 +2206,19 @@
 @container progress-overview (min-width:760px){
   #root .wpb.wpb-rewrite-shell .wpb-progress-overview-lead{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:20px}
 }
+
+
+/* Programmatic review focus belongs to the task region, not a second
+   inset frame. Keep a visible focus boundary and normal descendant rings. */
+#root .wpb.wpb-rewrite-shell [data-gym-review][tabindex="-1"]:focus-visible,
+#root .wpb.wpb-rewrite-shell [data-scheduled-start-review][tabindex="-1"]:focus-visible{
+  outline:none!important;box-shadow:none;
+}
+#root .wpb.wpb-rewrite-shell section.wpb-rewrite-card:has(>[data-gym-review][tabindex="-1"]:focus-visible),
+#root .wpb.wpb-rewrite-shell section.wpb-rewrite-card:has(>[data-scheduled-start-review][tabindex="-1"]:focus-visible){
+  outline:2px solid var(--pi-m3-focus-ring,var(--wpb-focus));outline-offset:-2px;
+}
+@media(forced-colors:active){
+  #root .wpb.wpb-rewrite-shell section.wpb-rewrite-card:has(>[data-gym-review][tabindex="-1"]:focus-visible),
+  #root .wpb.wpb-rewrite-shell section.wpb-rewrite-card:has(>[data-scheduled-start-review][tabindex="-1"]:focus-visible){outline-color:Highlight}
+}

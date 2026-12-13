@@ -4499,12 +4499,12 @@ function FutureTopologyConsent({review,busy,onApply}){
         c.anchorChanges?.length>0&&h('div',{'data-reviewed-anchor-mapping':true},h('h4',null,'Retained lift exposures'),
             c.anchorChanges.map((a,i)=>h('p',{key:i},exerciseName(a.exerciseId)+' · '+a.sets+' sets · '+label(a.role)+' · '+label(a.fromDayId)+' → '+label(a.toDayId))),
             h('p',null,'Review starting weights for exercises moved to a different day. Your training history stays unchanged.')),
-        c.newStrengthExposures?.length>0&&h('div',{'data-reviewed-new-strength-exposures':true},h('h4',null,'New required strength exposures'),
+        c.newStrengthExposures?.length>0&&h('div',{'data-reviewed-new-strength-exposures':true},h('h4',null,'New strength lift sessions'),
             c.newStrengthExposures.map((a,i)=>h('p',{key:i,'data-reviewed-new-lift':a.exerciseId,'data-reviewed-day':a.dayId,'data-reviewed-sets':a.sets,'data-reviewed-role':a.role},exerciseName(a.exerciseId)+' · '+label(a.dayId)+' · '+a.sets+' sets · '+label(a.role))),
             h('p',null,'Review equipment and starting weights for new lifts. Your recorded workouts and previous targets stay unchanged.')),
         h('p',{'data-topology-working-sets':true},c.workingSets.before+' → '+c.workingSets.after+' working sets'),
         c.history&&h('p',{'data-topology-rolling-history':true},c.history.archivedWeeks+' archived weeks retained · '+c.history.activeWeeks+' active weeks · '+c.history.totalWeeks+' total weeks. Completed training stays unchanged.'),
-        c.capacity?.length>0&&h('details',{open:true,'data-topology-capacity-review':true},h(UiSummary,{variant:'disclosure'},'Reviewed workout capacity'),
+        c.capacity?.length>0&&h('details',{open:true,'data-topology-capacity-review':true},h(UiSummary,{variant:'disclosure'},'Workout time and equipment'),
             c.capacity.map(d=>h(CoachAuditRow,{key:d.dayId,'data-topology-capacity':d.dayId,'data-seconds':d.seconds,'data-maximum-seconds':d.maximumSeconds,
                 'data-visits':d.visits,'data-max-visits':d.maxVisits,'data-barbell-visits':d.barbellVisits,'data-max-barbell-visits':d.maxBarbellVisits,
                 title:label(d.intent??d.dayId),value:'Estimated '+Math.ceil(d.seconds/60)+' of '+Math.floor(d.maximumSeconds/60)+' minutes',
@@ -4519,7 +4519,7 @@ function FutureTopologyConsent({review,busy,onApply}){
                 title:label(d.id.slice(7).replaceAll('_',' ')),value:d.before/1000+' → '+d.after/1000+' direct sets',
                 detail:'Reviewed range: '+d.min/1000+'–'+d.max/1000+' sets'}))),
         h('p',null,'Review exercises, estimated workout times and muscle volume above. Your completed workouts stay the same.'),
-        h('label',null,h(UiField,{type:'checkbox',name:'futureTopologyConsent',checked:accepted,disabled:busy,onChange:e=>setAccepted(e.target.checked)}),'I approve the reviewed future programming and dose changes.'),
+        h('label',null,h(UiField,{type:'checkbox',name:'futureTopologyConsent',checked:accepted,disabled:busy,onChange:e=>setAccepted(e.target.checked)}),'I approve these changes to my future workouts and training volume.'),
         action('Apply reviewed future programming',()=>onApply({futureTopologyConsentFingerprint:t.futureTopologyConsentFingerprint}),busy||!accepted,'primary'));
 }
 function FutureIntentConsent({review,busy,onApply}){
@@ -6828,7 +6828,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         page==='Coach'&&v?.mode.coaching&&h(CoachWorkspaceOverview,{view:v,comparison:compared,busy,onCompare:reviewComparison,
             onPlan:()=>changePage('Plan'),onProgram:()=>changePage('Program'),onWorkout:()=>changePage('Workout')}),
         page==='Coach'&&v?.mode.coaching&&v.plan.customCatalogSnapshots?.length>0&&section('Personal exercise coaching',h('div',{'data-personal-coach-scope':true},
-            h('p',null,'Your saved personal movements retain their exact equipment scope and productive prescriptions. Reviewed same-structure renewal is available after sufficient actual evidence.'),
+            h('p',null,'Keep your personal exercises and equipment settings. Review the next block after logging enough workouts.'),
             h('p',{className:'wpb-rewrite-support'},'Reviewed recovery requires volume, phase and deload permission. Hypertrophy phase renewal requires separate phase permission, comparable completed workouts and reviewed block length. Cross-phase strength and peak personal programming require additional review.'))),
         page==='Coach'&&v&&!v.mode.coaching&&section('Continuous coaching',h('div',null,
             h('p',null,'This plan does not have an active continuous coaching configuration.'),action('Program management',()=>changePage('Program'),busy))),
@@ -7013,13 +7013,13 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 const baseline=history.find(w=>w.id===selection.productiveDoseBaselineWeekId);
                 if(!baseline)return null;
                 return h('div',{className:'wpb-coach-phase-evidence','data-native-phase-review':decision.nextPhase},
-                    h('h3',null,'Exact phase programming'),
+                    h('h3',null,'Training plan for this phase'),
                     Object.entries(plan.preferences.musclePriorities??{}).some(([,p])=>['high','specialization','primary'].includes(p))&&
                         h('details',{'data-phase-retained-priorities':true},h(UiSummary,{variant:'disclosure'},'Retained muscle priorities'),
                             h('p',null,'Your muscle priorities stay the same. The next phase has its own volume and effort targets. Peak training does not replace your regular training volume.'),
                             h('ul',null,Object.entries(plan.preferences.musclePriorities).filter(([,p])=>['high','specialization','primary'].includes(p)).map(([m,p])=>
                                 h('li',{key:m,'data-phase-retained-priority':m,'data-priority':p},label(m)+' · '+label(p))))),
-                    h('p',{'data-phase-productive-baseline':baseline.id},'Productive baseline: Week '+baseline.absoluteWeek+' · '+baseline.audit.workingSets+' working sets'),
+                    h('p',{'data-phase-productive-baseline':baseline.id},'Regular training: Week '+baseline.absoluteWeek+' · '+baseline.audit.workingSets+' working sets'),
                     h('ul',{className:'wpb-coach-phase-evidence-weeks'},decision.evidenceWeekIds.map(id=>{
                         const w=history.find(x=>x.id===id);
                         return h('li',{key:id,'data-phase-evidence-week':id},'Week '+w.absoluteWeek+' · '+w.sessions.length+' completed workouts');
@@ -7055,7 +7055,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                     h('h3',null,restoring?'Restore productive training':'Review a recovery week'),
                     h('p',null,restoring?'Return to your regular training volume after recovery.':'Train a little less during recovery. Your regular training plan is preserved.'),
                     h('p',{'data-recovery-working-sets':true,className:'wpb-rewrite-coach-dose'},prior.audit.workingSets+' → '+next.audit.workingSets+' working sets'),
-                    h('p',{'data-recovery-productive-baseline':productive.id,className:'wpb-rewrite-support'},'Productive baseline: Week '+productive.absoluteWeek+' · '+productive.audit.workingSets+' working sets'),
+                    h('p',{'data-recovery-productive-baseline':productive.id,className:'wpb-rewrite-support'},'Regular training: Week '+productive.absoluteWeek+' · '+productive.audit.workingSets+' working sets'),
                     assessment?.status==='coach_assessment_ready'&&Array.isArray(assessment.evidence)&&
                         h('details',{open:true,'data-recovery-observed-evidence':assessment.reason},h(UiSummary,{variant:'disclosure'},'Why Coach recommends this'),
                             h('p',null,assessment.reason==='REPEATED_BROAD_HARD_MISSES'?
@@ -7082,7 +7082,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                         return h('li',{key:w.id,'data-recovery-evidence-week':w.id,'data-evidence-archived':archived?'true':'false'},
                             'Week '+w.absoluteWeek+' · '+phaseTitle(w.phase)+' · '+w.sessions.length+' completed workouts'+(archived?' · Archived history':''));
                     })),
-                    h('details',{open:true,'data-recovery-capacity-review':true},h(UiSummary,{variant:'disclosure'},'Reviewed workout capacity'),
+                    h('details',{open:true,'data-recovery-capacity-review':true},h(UiSummary,{variant:'disclosure'},'Workout time and equipment'),
                         next.sessions.map(s=>{const a=next.audit.days.find(d=>d.dayId===s.dayId),l=next.constructionLimits?.days?.find(d=>d.dayId===s.dayId);
                             if(!a||!l)return null;
                             return h(CoachAuditRow,{key:s.dayId,'data-recovery-capacity':s.dayId,'data-audited-seconds':a.seconds,'data-maximum-seconds':l.maximumSeconds,
@@ -7118,7 +7118,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 const assessment=visibleSettings.proposal.transition.adaptation?.assessment;
                 const resumed=!bridge&&prior.coachMaintenanceDecision?.action==='review_evidence_maintenance';
                 return h('div',{'data-native-maintenance-review':true,'data-maintenance-action':decision.action},
-                    h('h3',null,bridge?'Collect a second productive training week':'Continue productive training'),
+                    h('h3',null,bridge?'Complete another week':'Continue training'),
                     h('p',{className:'wpb-rewrite-coach-dose','data-maintenance-working-sets':true},prior.audit.workingSets+' → '+next.audit.workingSets+' working sets'),
                     h('p',null,exactDose?'Direct muscle volume is retained.':'Review the changed direct muscle volume before accepting.'),
                     h('p',null,changed.length?changed.length+' exercise effort targets change for the next week.':'Prescribed effort targets are unchanged.'),
@@ -7323,7 +7323,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                                 (d.availability?' · '+label(d.availability):'')+
                                 (d.restoredSkip?' · Original skip retained: '+d.restoredSkip.skipReason:'')))))),
 
-            visibleSettings.proposal.transition?.adaptation?.action==='review_evidence_maintenance'&&h('p',{'data-evidence-maintenance-review':true},'This is a maintenance week with the same productive prescriptions. Two completed comparable productive weeks are still required before adaptive coaching. Review and approve this week to continue.'),
+            visibleSettings.proposal.transition?.adaptation?.action==='review_evidence_maintenance'&&h('p',{'data-evidence-maintenance-review':true},'Keep your current workout targets for another week. Coach needs two comparable completed training weeks before recommending a change. Review and approve this week to continue.'),
             visibleSettings.proposal.operation==='advance_future_topology'?h(FutureTopologyConsent,{key:visibleSettings.approvalFingerprint,review:visibleSettings,busy,onApply:applySettings}):
             visibleSettings.proposal.operation==='advance_future_intent'?h(FutureIntentConsent,{key:visibleSettings.approvalFingerprint,review:visibleSettings,busy,onApply:applySettings}):
             queuedReview?h(QueuedRoundConsent,{key:visibleSettings.approvalFingerprint,review:visibleSettings,busy,onApply:applySettings}):

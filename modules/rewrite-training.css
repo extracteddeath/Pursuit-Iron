@@ -2352,9 +2352,9 @@
   background:transparent;color:var(--pi-m3-on-surface-variant);
 }
 #root .wpb.wpb-rewrite-shell [data-program-section-directory] .wpb-ui-list-content{overflow-wrap:anywhere}
-@media(min-width:840px){
-  #root .wpb.wpb-rewrite-shell [data-program-section-directory]{
-    grid-template-columns:repeat(2,minmax(0,1fr));column-gap:16px;
-  }
-  #root .wpb.wpb-rewrite-shell [data-program-section-directory]>.wpb-rewrite-program-directory-title{grid-column:1/-1}
+#root .wpb.wpb-rewrite-shell .wpb-program-directory-grid{
+  display:grid;grid-template-columns:minmax(0,1fr);gap:0 16px;min-width:0;
+}
+@container program-directory (min-width:640px){
+  #root .wpb.wpb-rewrite-shell .wpb-program-directory-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
 }

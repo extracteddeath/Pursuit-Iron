@@ -2152,3 +2152,25 @@
 }
 #root .wpb.wpb-rewrite-shell .wpb-rewrite-training [data-future-topology-consent] [data-topology-dose-expand]{min-height:48px;max-width:100%;white-space:normal}
 #root .wpb.wpb-rewrite-shell .wpb-rewrite-recap-ready>img{margin-block-start:4px}
+
+/* Keep exact target explanations available after the actionable set list. */
+#root .wpb.wpb-rewrite-shell .wpb-scheduled-review-explanations{
+  display:grid;gap:2px;min-width:0;
+}
+#root .wpb.wpb-rewrite-shell .wpb-scheduled-review-explanations>h3{margin:0 0 8px}
+#root .wpb.wpb-rewrite-shell .wpb-scheduled-review-explanations>details{
+  border:0;border-block-end:1px solid var(--pi-m3-outline-variant);border-radius:0;padding:0 0 4px;background:transparent;min-width:0;
+}
+#root .wpb.wpb-rewrite-shell .wpb-scheduled-review-explanations>details>summary{
+  min-height:48px;align-content:center;overflow-wrap:anywhere;
+}
+#root .wpb.wpb-rewrite-shell .wpb-builder-review-equipment{display:grid;gap:8px;min-width:0}
+#root .wpb.wpb-rewrite-shell .wpb-builder-review-equipment>h5{margin:0;font-size:.875rem;font-weight:600}
+#root .wpb.wpb-rewrite-shell .wpb-builder-review-equipment>ul{
+  display:flex;flex-wrap:wrap;gap:6px;list-style:none;padding:0;margin:0;
+}
+#root .wpb.wpb-rewrite-shell .wpb-builder-review-equipment>ul>li{
+  padding:6px 10px;max-width:100%;overflow-wrap:anywhere;border-radius:8px;
+  background:var(--pi-m3-surface-container-low);color:var(--pi-m3-on-surface-container-low);
+  font-size:.8125rem;line-height:1.25rem;
+}

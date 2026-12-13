@@ -155,3 +155,6 @@
    button label is regular weight; the footnote uses normal line height. */
 .nx .nx-hero .go{font-weight:400;font-variation-settings:normal}
 .nx-hero .foot{line-height:normal}
+/* Compiled boards (ui-next/boards) assume the browser defaults the
+   prototype canvas had: 16px text and normal line height. */
+.nx .pi{font-size:16px;line-height:normal}

@@ -1,0 +1,16 @@
+{
+ "Workout": {
+  "replace": {
+   "Full Body B \u00b7 Exercise": "{{title}} \u00b7 Exercise",
+   "Full Body B \u00b7 {{doneAll}}": "{{title}} \u00b7 {{doneAll}}",
+   "The app closed at 32:14. All 4 logged sets are here; the clock kept running.": "{{recoverTxt}}"
+  }
+ },
+ "WorkoutTablet": {
+  "replace": {
+   "Full Body B \u00b7 Exercise": "{{title}} \u00b7 Exercise",
+   "Full Body B \u00b7 {{doneAll}}": "{{title}} \u00b7 {{doneAll}}",
+   "The app closed at 32:14. All 4 logged sets are here; the clock kept running.": "{{recoverTxt}}"
+  }
+ }
+}

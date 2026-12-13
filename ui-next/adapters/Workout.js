@@ -1,0 +1,453 @@
+// Workout logger — board Workout (+ WorkoutTablet at ≥840).
+// Reads screen.view.activeWorkout and drives it only through session
+// commands: event(complete | undo | edit_actual | skip | finish |
+// reorder_live_exercises | pause/resume_workout_duration), adjustRest,
+// applyLevel, reviewLiveSetAddition/acceptLiveSetAddition,
+// saveExerciseNote, saveWorkoutNote, saveWorkoutFeedback.
+// Values the board needs that the engine does not provide yet are listed in
+// ui-next/ENGINE-HANDOFF.md and are either left out (gated) or shown empty.
+import {Adapter} from '../board.js';
+import {EXERCISES} from '../../modules/next-engine/exercise-db.js';
+import {reviewRemainingWorkingLoad} from '../../rewrite-engine/session-runtime.mjs';
+import {METHODS} from '../models/today.mjs';
+
+const fmt=s=>{s=Math.max(0,Math.round(s));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0');};
+const e1=(w,r)=>Math.round(Number(w)*(1+Number(r)/30));
+const num=n=>Number.isInteger(n)?String(n):String(Number(Number(n).toFixed(2)));
+const words=id=>String(id??'').replace(/[_:-]+/g,' ').replace(/\b\w/g,c=>c.toUpperCase());
+const MUSCLE=m=>words(m).replace(/^Delts /,'');
+const PROGD={double:'Build reps, then raise the load',dynamic:'Progress each set from its previous result',ladder:'Build reps in steps before adding load',
+    linear:'Add load as successful sessions accumulate',wave:'Vary load and reps across the block',percentage:'Set loads from a percentage of your max',top_set:'One heavy top set, then lighter back-offs'};
+const DAY=t=>new Date(t).toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'});
+const radOf=(i,n)=>n===1?'24px':i===0?'24px 24px 8px 8px':(i===n-1?'8px 8px 24px 24px':'8px');
+const plateList=(w,bar=45,inv)=>{
+    let r=(Number(w)-bar)/2;const out=[];if(!(r>0))return out;
+    const pairs=(inv?.platePairs??[{weight:45,pairs:9},{weight:35,pairs:9},{weight:25,pairs:9},{weight:10,pairs:9},{weight:5,pairs:9},{weight:2.5,pairs:9}]).slice().sort((a,b)=>b.weight-a.weight);
+    for(const p of pairs){let n=p.pairs;while(n>0&&r>=p.weight-1e-9){out.push(p.weight);r-=p.weight;n--;}}
+    return r>1e-6?null:out;
+};
+
+export class WorkoutAdapter extends Adapter{
+    constructor(ctx){
+        super(ctx);
+        this.drafts={};   // rowId → {w,r,rir}: what the athlete has typed but not logged
+        this.state={pos:null,sel:null,sheet:null,last:false,warmOpen:false,focus:false,scale:'rir',dark:false,gripOn:false,restMin:false,
+            snack:null,lineup:false,exTab:'today',whyOpen:false,skipConfirm:false,levelW:null,levelAvg:true,feel:{},finNote:''};
+        this.hist=null;this.notes=null;
+    }
+    mount(){
+        this.tick=setInterval(()=>this.forceUpdate(),1000);
+        void this.loadHistory();
+    }
+    unmount(){clearInterval(this.tick);}
+    async loadHistory(){
+        const s=this.screen;
+        const r=await this.session.readHistory({workspaceRevision:s.workspaceRevision,limit:60});
+        if(r?.status==='training_history_ready'){this.hist=r;this.forceUpdate();}
+    }
+    get active(){return this.screen?.view?.activeWorkout??null;}
+    // Exercise groups in live order, with rows warm-ups → working → extensions.
+    model(){
+        const a=this.active,v=this.screen.view;
+        const order=[...new Set(a.rows.map(r=>r.identity.slotId))];
+        const stockBy=v.actualEntryStock?.bySlotId??{};
+        const prev=v.previousActuals?.byRowId??{};
+        const groups=a.executionGroups??[];
+        return order.map((slotId,idx)=>{
+            const rows=a.rows.filter(r=>r.identity.slotId===slotId);
+            const iss=a.issuance.exercises?.find(e=>e.identity.slotId===slotId)??a.issuance.freestyle?.exercises?.find?.(e=>e.identity?.slotId===slotId)??null;
+            const exerciseId=rows[0].identity.exerciseId,cat=EXERCISES.find(e=>e.id===exerciseId);
+            const custom=this.screen.personalExerciseLibrary?.find?.(x=>x.entry?.id===exerciseId)?.entry;
+            const stock=stockBy[slotId];
+            const loads=(stock?.loads??[]).map(x=>x/100);
+            const steps=loads.slice(1).map((x,i)=>+(x-loads[i]).toFixed(2)).filter(x=>x>0);
+            const step=steps.length?Math.min(...steps):5;
+            const bar=!!stock?.plateInventory||!!cat?.flags?.barbell;
+            const db=(cat?.equipment??[]).includes('dumbbell')&&!bar;
+            const pc=iss?.progressionContext;
+            const method=pc?.method??null;
+            const range=Array.isArray(pc?.reps)?pc.reps:null;
+            const group=groups.find(g=>g.optionIds?.includes?.(slotId));
+            return {slotId,exerciseId,idx,rows,iss,cat,stock,loads,step,bar,db,method,range,group,
+                n:custom?.name??cat?.name??words(exerciseId),unit:rows[0].target?.unit??'lb',
+                barWeight:stock?.plateInventory?.barWeight??45,plateInv:stock?.plateInventory??null,
+                rest:rows.find(r=>r.kind==='working')?.target?.restSeconds??120,prev};
+        });
+    }
+    draft(row){
+        const d=this.drafts[row.id];if(d)return d;
+        const t=row.target??row.issuedTarget;
+        return {w:num(t.load),r:String(Array.isArray(t.reps)?t.reps[0]:t.reps),rir:''};
+    }
+    setDraft(row,patch){this.drafts[row.id]={...this.draft(row),...patch};this.forceUpdate();}
+    loadable(ex,w){
+        const n=Number(w);if(!Number.isFinite(n)||n<0)return false;
+        if(!ex.loads.length)return true;
+        return ex.loads.some(x=>Math.abs(x-n)<1e-6);
+    }
+    snap(ex,w,dir){
+        const n=Number(w)||0;
+        if(!ex.loads.length){const k=dir<0?Math.floor(n/ex.step):Math.ceil(n/ex.step);return num(Math.max(0,k*ex.step));}
+        const below=ex.loads.filter(x=>x<=n+1e-9),above=ex.loads.filter(x=>x>=n-1e-9);
+        return num(dir<0?(below.at(-1)??ex.loads[0]):(above[0]??ex.loads.at(-1)));
+    }
+    best(exerciseId){
+        let b=0;
+        for(const w of this.hist?.workouts??[])for(const s of w.recapEvidence?.strength??[]){
+            try{if(JSON.parse(s.scope)[0]===exerciseId)b=Math.max(b,s.estimated1RM/100);}catch{}
+        }
+        return b||null;
+    }
+    sessions(exerciseId,n=4){
+        const out=[];
+        for(const w of this.hist?.workouts??[]){
+            const rows=w.rows.filter(r=>r.identity.exerciseId===exerciseId&&r.kind==='working'&&r.status==='performed'&&r.actual);
+            if(rows.length)out.push({at:w.finishedAt,rows});
+            if(out.length>=n)break;
+        }
+        return out;
+    }
+    async ev(type,extra={}){
+        const s=this.screen,a=this.active;
+        const {$retried,...ex}=extra;
+        const r=await this.run(()=>this.session.event({workspaceRevision:s.workspaceRevision,workoutRevision:a.revision,type,...ex}));
+        // The app was closed or the device clock reference changed: the engine
+        // needs an explicit clock recovery before the next event. Recover
+        // (keeping the remaining rest when a timer runs), then retry once.
+        if(r?.reason==='WORKOUT_CLOCK_REVIEW_REQUIRED'&&!extra.$retried){
+            const ok=await this.recover();
+            if(ok)return this.ev(type,{...extra,$retried:true});
+        }
+        return r;
+    }
+    async recover(){
+        const a=this.active,s=this.screen;
+        const choice=a.timer?'restart_remaining':'dismiss_countdown';
+        const r=await this.run(()=>this.session.recoverClock({workspaceRevision:s.workspaceRevision,workoutRevision:a.revision,choice,accepted:true}));
+        if(r?.status==='training_ready'){this.setState({recovered:{at:Date.now(),sets:this.active.rows.filter(x=>x.status==='performed'&&x.kind==='working').length}});return true;}
+        this.fail(r,'Clock not recovered');return false;
+    }
+    fail(r,prefix){
+        if(r?.status==='training_ready'||r?.status==='busy')return false;
+        const why=String(r?.detail?.reason??r?.reason??r?.status??'unknown').toLowerCase().replace(/_/g,' ');
+        this.snack((prefix??'Not saved')+' · '+why);return true;
+    }
+    renderVals(){
+        const a=this.active,st=this.state,now=Date.now();
+        if(!a)return {...this.emptyVals(),deadOn:true,deadMsg:'No workout in progress.'};
+        const list=this.model();
+        // The current exercise is sticky: finishing its last set shows the
+        // "done" card with Next, as on the board, instead of jumping ahead.
+        if(st.pos==null)st.pos=Math.max(0,list.findIndex(e=>e.rows.some(r=>r.status==='pending')));
+        const pos=Math.min(list.length-1,Math.max(0,st.pos));
+        const ex=list[pos],unit=ex.unit,stepTxt=num(ex.step)+' '+unit;
+        const best=this.best(ex.exerciseId);
+        const working=r=>r.kind==='working',warm=r=>r.kind==='warmup';
+        const doneRow=r=>r.status!=='pending';
+        const firstOpen=ex.rows.findIndex(r=>r.status==='pending');
+        const selIdx=st.sel&&st.sel.slot===ex.slotId?ex.rows.findIndex(r=>r.id===st.sel.rowId):firstOpen;
+        const warmN=ex.rows.filter(warm).length,warmDone=ex.rows.filter(warm).every(doneRow);
+        const hideWarm=warmN>0&&warmDone&&!st.warmOpen&&!(selIdx>=0&&warm(ex.rows[selIdx]));
+        let workNo=0;
+        const labels=ex.rows.map(r=>r.kind==='warmup'?'W':r.kind==='extension'?'E':String(++workNo));
+        const rangeTxt=(r)=>{const t=r.target??r.issuedTarget,rr=ex.range&&working(r)&&['double','dynamic','ladder'].includes(ex.method)?ex.range:null;
+            return (rr?(rr[0]===rr[1]?rr[0]:rr[0]+'–'+rr[1]):(Array.isArray(t.reps)?t.reps.join('–'):t.reps))+' @ '+num(t.load);};
+        const lastOf=r=>ex.prev[r.id]?.actual??null;
+        const bestIdx=(()=>{let bi=-1,bv=0;ex.rows.forEach((r,j)=>{if(r.status==='performed'&&working(r)){const v=e1(r.actual.load,r.actual.reps);if(v>bv){bv=v;bi=j;}}});return bi;})();
+        const timer=a.timer,left=timer?(timer.deadline-now)/1000:0,over=!!timer&&left<=0;
+        const logRow=async(row,i)=>{
+            if(row.status==='performed'){
+                const r=await this.ev('undo',{rowId:row.id});
+                if(!this.fail(r,'Couldn\'t undo'))this.snack((warm(row)?'Warm-up':'Set '+labels[i])+' un-logged');
+                return;
+            }
+            if(row.status==='skipped')return;
+            const d=this.draft(row),w=Number(d.w),reps=Number(d.r);
+            if(!(reps>=1&&reps<=100)){this.snack('Enter the reps you did');return;}
+            if(!this.loadable(ex,d.w)){this.snack(d.w+' '+unit+' can\'t be loaded on this equipment');return;}
+            const rir=warm(row)||d.rir===''||d.rir==='?'?null:Math.min(10,Number(d.rir));
+            const actual={load:w,unit,reps,rir,...(rir!==null?{rirSource:'reported'}:{})};
+            const r=await this.ev('complete',{rowId:row.id,actual});
+            if(this.fail(r))return;
+            delete this.drafts[row.id];
+            this.setState({sel:null,restMin:false,snack:{at:Date.now(),msg:(warm(row)?'Warm-up':'Set')+' logged',fn:()=>void this.ev('undo',{rowId:row.id})}});
+        };
+        const editLogged=async(row)=>{
+            const d=this.draft(row);
+            const rir=warm(row)||d.rir===''||d.rir==='?'?null:Number(d.rir);
+            const r=await this.ev('edit_actual',{rowId:row.id,actual:{load:Number(d.w),unit,reps:Number(d.r),rir,...(rir!==null?{rirSource:'reported'}:{})}});
+            if(!this.fail(r,'Couldn\'t correct')){delete this.drafts[row.id];this.snack('Set corrected');}
+        };
+        const effortOf=(row,d)=>{
+            if(warm(row))return {hint:'Warm-up · no estimate',hintFg:'var(--osv)',hintW:500};
+            const t=row.target??row.issuedTarget,plan=t.rir,planTxt=Number.isInteger(plan)?' · plan '+plan:'';
+            const w=Number(d.w),r=Number(d.r);
+            if(!(w>0)||!(r>0))return {hint:'No estimate · enter load and reps'+planTxt,hintFg:'var(--osv)',hintW:500};
+            if(!this.loadable(ex,d.w))return {hint:'No estimate · this load can’t be made'+planTxt,hintFg:'var(--osv)',hintW:500};
+            if(!best)return {hint:'No estimate yet · not enough comparable history'+planTxt,hintFg:'var(--osv)',hintW:500};
+            const x=Math.round(30*(best/w-1)-r);
+            if(x<0)return {hint:'★ Possible PR attempt · estimate above your best e1RM'+planTxt,hintFg:'var(--p)',hintW:700};
+            const off=Number.isInteger(plan)&&Math.abs(x-plan)>=2;
+            return {hint:'Estimated ~'+x+' RIR'+planTxt+(off?(x>plan?' · lighter than planned':' · harder than planned'):''),hintFg:off?'var(--p)':'var(--osv)',hintW:off?700:500};
+        };
+        const sets=ex.rows.map((row,i)=>({row,i})).filter(({i})=>!st.focus||i===selIdx||i===ex.rows.findIndex((r,j)=>j>selIdx&&r.status==='pending'))
+            .filter(({row})=>!(hideWarm&&warm(row))).map(({row,i})=>{
+            const d=row.status==='performed'&&!this.drafts[row.id]?{w:num(row.actual.load),r:String(row.actual.reps),rir:row.actual.rir===null?'':String(row.actual.rir)}:this.draft(row);
+            const done=doneRow(row),active=i===selIdx,label=labels[i],t=row.target??row.issuedTarget;
+            const rating=active&&!done&&!warm(row);
+            const last=lastOf(row);
+            const pl=ex.bar?plateList(d.w,ex.barWeight,ex.plateInv):[];
+            const beat=working(row)&&best&&e1(d.w,d.r)>best;
+            const skipped=row.status==='skipped';
+            const sub=warm(row)?'Warm-up':skipped?(row.omissionReason==='TIME_LIMIT'?'Omitted · short session':'Skipped'):
+                st.last?(last?'RIR '+(last.rir??'–'):'—'):
+                (i===bestIdx?(beat?'★ PR · e1RM '+e1(d.w,d.r):'★ Best today · e1RM '+e1(d.w,d.r)):(beat&&!done?'PR pace · e1RM '+e1(d.w,d.r)+' if logged':'RIR '+(t.rir??'–')));
+            const rirShown=warm(row)?'–':d.rir===''?(done?'–':String(t.rir??'–')):(st.scale==='rpe'&&d.rir!=='?'?String(10-Number(d.rir)):d.rir);
+            const edited=done&&!skipped&&this.drafts[row.id];
+            return {
+                sugOn:false,label,w:d.w,r:d.r,rir:rirShown,
+                rirFg:warm(row)?'var(--os)':done?'var(--opc)':(d.rir===''?'var(--osv)':(Number(d.rir)!==t.rir?'var(--p)':'var(--os)')),
+                ref:st.last?(last?last.reps+' @ '+num(last.load):'—'):rangeTxt(row),sub,
+                subFg:done&&!warm(row)?'var(--opc)':((i===bestIdx||(beat&&!done))&&!st.last?'var(--p)':'var(--osv)'),
+                bg:skipped?'var(--sch)':done?(warm(row)?'var(--sch)':'var(--pc)'):(active?'var(--sc)':'var(--scl)'),
+                selRing:active&&done?'inset 0 0 0 2px var(--p)':'none',mar:active?'6px 0':'0',
+                logLbl:edited?'Save':done?'Logged':'Log',logBg:done&&!edited?'var(--pc)':'var(--p)',logFg:done&&!edited?'var(--opc)':'var(--op)',
+                nfg:warm(row)?'var(--osv)':(done?'var(--opc)':'var(--os)'),cell:done?'var(--veil)':'var(--sch)',cfg2:done?'var(--opc)':'var(--os)',active,rating,
+                pressed:done?'true':'false',cr:done?'16px':'999px',cbg:done?'var(--p)':'transparent',cfg:done?'var(--op)':'var(--osv)',ring:done?'none':'inset 0 0 0 1.5px var(--ov)',
+                myo:false,minis:[],
+                tap:()=>edited?void editLogged(row):void logRow(row,i),pick:()=>this.setState({sel:{slot:ex.slotId,rowId:row.id}}),
+                setW:e=>this.setDraft(row,{w:e.target.value.replace(/[^0-9.]/g,'')}),setR:e=>this.setDraft(row,{r:e.target.value.replace(/[^0-9]/g,'')}),
+                wUp:()=>this.setDraft(row,{w:this.loadable(ex,d.w)?this.snap(ex,Number(d.w)+ex.step,1):this.snap(ex,d.w,1)}),
+                wDown:()=>this.setDraft(row,{w:this.loadable(ex,d.w)?this.snap(ex,Math.max(0,Number(d.w)-ex.step),-1):this.snap(ex,d.w,-1)}),
+                rUp:()=>this.setDraft(row,{r:String(Math.min(100,(Number(d.r)||0)+1))}),rDown:()=>this.setDraft(row,{r:String(Math.max(1,(Number(d.r)||1)-1))}),
+                delay:(i*40)+'ms',
+                plates:(pl??[]).map(v=>({w:v>=25?'12px':(v>=10?'9px':'6px'),h:v>=35?'36px':(v>=25?'30px':(v>=10?'24px':'16px')),c:v>=25?'var(--p)':(v>=10?'#C9A35A':'var(--osv)')})),
+                plateTxt:pl===null?'can’t make this load':pl.length?pl.map(num).join(' · '):'empty bar',
+                ...effortOf(row,d),
+                unload:!done&&!this.loadable(ex,d.w),lo:this.snap(ex,d.w,-1),hi:this.snap(ex,d.w,1),
+                snapLo:()=>this.setDraft(row,{w:this.snap(ex,d.w,-1)}),snapHi:()=>this.setDraft(row,{w:this.snap(ex,d.w,1)}),
+                quick:warm(row)||done?[]:[['Target',t],['Last',last]].filter(q=>q[1]).map(([k,q])=>({t:k+' '+q.reps+' × '+num(q.load),go:()=>this.setDraft(row,{w:num(q.load),r:String(q.reps)})}))
+                    .concat([{t:'−10% · '+this.snap(ex,Number(d.w)*0.9,-1),go:()=>this.setDraft(row,{w:this.snap(ex,Number(d.w)*0.9,-1)})}]),
+                openType:()=>this.setState({sheet:'type',typeFor:row.id}),remLbl:row.manualSupplementalSet?' or remove':'',
+                pcls:over&&active&&!done?'pulse':'',compact:!active,rad:active?'24px':'18px',pad:active?'14px 14px 16px':'6px',
+                rate:['0','1','2','3','4+','?'].map(v=>{const on=v===d.rir||(v==='4+'&&Number(d.rir)>=4);
+                    return {t:st.scale==='rpe'?({'0':'10','1':'9','2':'8','3':'7','4+':'≤6','?':'?'})[v]:v,on:on?'true':'false',r:on?'12px':'999px',bg:on?'var(--p)':'var(--sch)',fg:on?'var(--op)':'var(--os)',
+                        pick:()=>this.setDraft(row,{rir:on?'':(v==='4+'?'4':v)})};})
+            };
+        });
+        // Session totals
+        let doneAll=0,workAll=0,vol=0;
+        for(const e of list)for(const r of e.rows)if(working(r)&&r.status!=='skipped'){workAll++;if(r.status==='performed'){doneAll++;vol+=r.actual.load*r.actual.reps;}}
+        const exDone=e=>e.rows.filter(r=>working(r)&&r.status==='performed').length,exWork=e=>e.rows.filter(r=>working(r)&&r.status!=='skipped').length;
+        const go=p=>this.setState({pos:p,sel:null,warmOpen:false});
+        const allDone=a.rows.every(r=>r.status!=='pending');
+        // Elapsed: issuedAt → now, minus paused spans recorded as events.
+        let paused=null,pausedMs=0;
+        for(const e of a.events){if(e.type==='pause_workout_duration')paused=e.at;if(e.type==='resume_workout_duration'&&paused){pausedMs+=e.at-paused;paused=null;}}
+        const elapsedS=((paused??now)-a.issuedAt-pausedMs)/1000;
+        const title=this.sessionTitle();
+        const wv=(W,p,A=3,L=22)=>{const x1=Math.max(0,Math.min(1,p))*W,y=6;let d='M0,'+y;for(let x=2;x<=x1;x+=2)d+=' L'+x+','+(y+A*Math.sin(x/L*2*Math.PI)).toFixed(2);return {on:d,off:x1+8<W?'M'+(x1+(p>0?8:0))+','+y+' L'+W+','+y:'M0,0'};};
+        const frac=workAll?doneAll/workAll:0;
+        const nextRow=ex.rows.find(r=>r.status==='pending'&&working(r));
+        const restLabel=(()=>{if(!timer)return '';const src=a.rows.find(r=>r.id===timer.sourceRowId);const e=src&&list.find(x=>x.slotId===src.identity.slotId);
+            const nx=e?.rows.find(r=>r.status==='pending');return nx?'next · '+rangeTxt(nx):'lift done'+(pos<list.length-1?' · '+list[pos+1].n+' next':' · finish when ready');})();
+        const adjust=async(sec,dismiss=false,again=false)=>{const s=this.screen,a=this.active;const r=await this.run(()=>this.session.adjustRest({workspaceRevision:s.workspaceRevision,workoutRevision:a.revision,timer:a.timer,...(dismiss?{dismiss:true}:{remainingSeconds:Math.max(0,Math.min(900,Math.round(sec)))})}));
+            if(r?.reason==='WORKOUT_CLOCK_REVIEW_REQUIRED'&&!again&&await this.recover())return adjust(sec,dismiss,true);this.fail(r,'Rest not changed');};
+        const coachTip=this.coachTip(ex,best,selIdx,sets);
+        const pins=(this.screen.view.pinnedNotes?.notes??[]).filter(n=>n.scope?.exerciseId===ex.exerciseId);
+        const pinNote=pins.map(n=>n.text).join(' · ');
+        const lv=this.levelVals(ex,list,a);
+        const sheetV=this.sheetVals(ex,list,a,{doneAll,workAll,vol,allDone,elapsedS,title,best,exDone,exWork,unit,labels});
+        const snackOn=!!(st.snack&&now-st.snack.at<6000);
+        const wide=!!this.ctx.wide;
+        return {
+            ...this.emptyVals(),...sheetV,...lv,
+            theme:'',grip:st.gripOn?'grip':'',wide,narrow:!wide,rootW:'100%',rootH:'100%',restX:wide?'max(12px, calc(50% - 390px))':'12px',
+            mainMax:wide?'780px':'100%',mainTop:wide?'28px':'10px',footPad:wide?'12px 24px 16px':'10px 12px 18px',
+            shX:wide?'calc(50% - 300px)':'0',shB:wide?'40px':'0',shR:wide?'28px':'28px 28px 0 0',shMax:wide?'720px':'760px',
+            title,ex:{n:ex.n,bar:ex.bar,db:ex.db},unit,step:stepTxt,wLbl:'Weight · '+unit,
+            elapsed:fmt(elapsedS),paused:!!paused,timerAria:paused?'Resume workout timer':'Pause workout timer',
+            toggleTimer:()=>void this.ev(paused?'resume_workout_duration':'pause_workout_duration').then(r=>this.fail(r,'Timer unchanged')),
+            pos:pos+1,total:list.length,doneAll,workAll,sessWave:wv(358,frac),sideWave:wv(272,frac),
+            rail:list.map((e,p)=>{const sel=p===pos,fin=exWork(e)>0&&exDone(e)===exWork(e),skipped=exWork(e)===0&&e.rows.some(r=>r.status==='skipped');
+                return {n:e.n,ss:'',tag:String(p+1),wr:sel?'20px':'28px',ring:'none',cnt:skipped?'skipped':exDone(e)+'/'+exWork(e),sel:sel?'true':'false',r:sel?'14px':'999px',
+                    bg:sel?'var(--p)':(fin?'var(--pc)':'var(--sch)'),fg:sel?'var(--op)':(fin?'var(--opc)':'var(--os)'),go:()=>go(p)};}),
+            progLbl:ex.method?(METHODS[ex.method]??words(ex.method)):'Plan',
+            headSub:[ex.cat?.equipment?.includes('barbell')?'Barbell '+num(ex.barWeight)+' '+unit:words((ex.cat?.equipment??[])[0]??'')].filter(Boolean).join(' · ')||title,
+            coach:coachTip,showCoach:!st.focus&&!!coachTip&&!(exWork(ex)>0&&exDone(ex)===exWork(ex)&&pos<list.length-1),
+            pinShow:!!pinNote,pinHasSetup:false,pinHasNote:!!pinNote,pinNote,pinEmpty:!st.focus&&!pinNote,pinAria:pinNote,setupView:[],
+            openPin:()=>this.setState({sheet:'pin',pinDraft:pins[0]?.text??''}),
+            notFocus:!st.focus,focusOn:st.focus,exitFocus:()=>this.setState({focus:false}),
+            tP:st.last?'false':'true',lP:st.last?'true':'false',tBg:st.last?'transparent':'var(--pc)',lBg:st.last?'var(--pc)':'transparent',
+            showTarget:()=>this.setState({last:false}),showLast:()=>this.setState({last:true}),refLabel:st.last?'Last':'Target',
+            effLbl:st.scale==='rpe'?'RPE':'RIR',rateLbl:st.scale==='rpe'?'RPE (optional)':'Reps left (optional)',
+            warmCollapsed:hideWarm,warmTxt:warmN+' warm-ups done',expandWarm:()=>this.setState({warmOpen:true}),warmGen:false,
+            sets,exDone:exDone(ex),exWork:exWork(ex),
+            liftDone:exWork(ex)>0&&exDone(ex)===exWork(ex)&&pos<list.length-1,
+            doneSummary:(()=>{const w=ex.rows.filter(r=>working(r)&&r.status==='performed');if(!w.length)return '';const top=w.reduce((x,r)=>e1(r.actual.load,r.actual.reps)>e1(x.actual.load,x.actual.reps)?r:x,w[0]);
+                const v=e1(top.actual.load,top.actual.reps);return w.length+' sets · best '+top.actual.reps+' × '+num(top.actual.load)+(best&&v>best?' · new e1RM '+v:'');})(),
+            doneCta:pos<list.length-1?'Next · '+list[pos+1].n:'',next:()=>pos<list.length-1&&go(pos+1),prev:()=>pos>0&&go(pos-1),prevFg:pos>0?'var(--os)':'var(--dis)',
+            nextLbl:pos<list.length-1?'Next · '+list[pos+1].n:'Last exercise',
+            finLbl:allDone?'Finish':'Finish early',finBg:allDone?'var(--p)':'var(--sch)',finFg:allDone?'var(--op)':'var(--os)',
+            resting:!!timer,restBig:!!timer&&!st.restMin,restMini:!!timer&&st.restMin,restCollapse:()=>this.setState({restMin:true}),restExpand:()=>this.setState({restMin:false}),
+            restTxt:over?'+'+fmt(-left):fmt(left),restPct:timer?Math.min(100,(1-left/((timer.deadline-timer.startedAt)/1000))*100)+'%':'0%',
+            restDash:timer?(Math.min(1,Math.max(0,1-left/((timer.deadline-timer.startedAt)/1000)))*69.1).toFixed(1)+' 69.1':'0 69.1',
+            restLabel:over?'REST DONE · '+restLabel:'REST · '+restLabel,restBg:over?'var(--otc)':'var(--p)',skipLbl:over?'Dismiss':'Skip',
+            restPlus:()=>void adjust(Math.max(0,left)+15),restMinus:()=>void adjust(Math.max(0,left-15)),skipRest:()=>void adjust(0,true),
+            restBottom:snackOn?'148px':'92px',mainPad:timer&&!st.restMin?'128px':(timer||snackOn?'72px':'16px'),
+            snack:snackOn,snackMsg:snackOn?st.snack.msg:'',undo:()=>{const f=st.snack?.fn;this.setState({snack:null});if(f)f();},
+            lineup:st.lineup,openLineup:()=>this.setState({lineup:true}),closeLineup:()=>this.setState({lineup:false}),
+            lineList:list.map((e,p)=>({i:p+1,n:e.n,cnt:exDone(e)+'/'+exWork(e),st:p===pos?'current':(exWork(e)&&exDone(e)===exWork(e)?'done':(exDone(e)?'started':'up next')),
+                bg:p===pos?'var(--pc)':'var(--s)',go:()=>{go(p);this.setState({lineup:false});},
+                up:()=>void this.ev('reorder_live_exercises',{exerciseOrder:{slotId:e.slotId,direction:-1}}).then(r=>this.fail(r,'Can\'t move this exercise')),
+                down:()=>void this.ev('reorder_live_exercises',{exerciseOrder:{slotId:e.slotId,direction:1}}).then(r=>this.fail(r,'Can\'t move this exercise')),
+                upFg:p?'var(--os)':'var(--dis)',dnFg:p<list.length-1?'var(--os)':'var(--dis)',
+                pairTxt:'Pair',pairAria:'Pairing during a workout is not available yet',pbg:'var(--sch)',pfg:'var(--osv)',pair:()=>this.snack('Pairing during a workout isn\'t available yet')})),
+            pairHint:false,pairHintTxt:'',
+            openOpts:()=>this.setState({sheet:'opts'}),shOpts:st.sheet==='opts',
+            optRows:[['focus','Focus mode','Only the set you are on and the one after it'],['dark','Dark gym mode','Dim surfaces, easier on the eyes between sets'],['gripOn','Large controls','Bigger weight, rep and log targets for sweaty hands']]
+                .map((o,k)=>{const on=!!st[o[0]];return {t:o[1],d:o[2],on:on?'true':'false',line:k?'1px solid var(--schh)':'0',
+                    track:on?'var(--p)':'var(--schh)',bord:on?'none':'inset 0 0 0 2px var(--ol)',thumb:on?'var(--op)':'var(--ol)',size:on?'24px':'16px',x:on?'24px':'8px',
+                    flip:()=>{this.setState({[o[0]]:!st[o[0]]});if(o[0]==='dark'){try{localStorage.setItem('pi:ui-next-mode',on?'system':'dark');dispatchEvent(new Event('pi:theme'));}catch{}}}};}),
+            scaleOpts:[['rir','RIR'],['rpe','RPE']].map(([k,t])=>({t,on:st.scale===k?'true':'false',bg:st.scale===k?'var(--s)':'transparent',pick:()=>this.setState({scale:k})})),
+            saveBanner:false,recoverBanner:!!st.recovered,recoverTxt:st.recovered?'All '+st.recovered.sets+' logged sets are here'+(a.timer?'; the rest timer picks up where it was.':'.'):'',dismissRecover:()=>this.setState({recovered:null}),
+        };
+    }
+    sessionTitle(){
+        const a=this.active,v=this.screen.view;
+        const w=v.plan?.weeks?.find(x=>x.id===a.issuance.weekId),s=w?.sessions?.find(x=>x.dayId===a.issuance.dayId);
+        return s?.label&&s.label!==s.dayId?s.label:words(s?.intent??(a.issuance.freestyle?'Quick workout':'Workout'));
+    }
+    coachTip(ex,best,selIdx,sets){
+        const cand=selIdx>=0?ex.rows[selIdx]:null;
+        if(cand&&cand.kind==='working'&&cand.status==='pending'&&best){
+            const d=this.draft(cand);
+            if(e1(d.w,d.r)>best)return {t:'PR in reach.',d:d.r+' × '+d.w+' is an e1RM of '+e1(d.w,d.r)+' (best '+Math.round(best)+').',bg:'var(--tc)',fg:'var(--os)',icon:'M12 3l2.6 5.6 6.1.6-4.6 4.1 1.3 6L12 16.3 6.6 19.3l1.3-6L3.3 9.2l6.1-.6z'};
+        }
+        const t=cand?.target;
+        if(!t||cand.kind!=='working')return null;
+        const range=ex.range&&['double','dynamic','ladder'].includes(ex.method)?ex.range[0]+'–'+ex.range[1]:String(t.reps);
+        const head={double:'Chase reps.',dynamic:'Set by set.',linear:'Linear.',ladder:'Rep ladder.',wave:'Wave.',percentage:'Percentage.'}[ex.method]??'Today.';
+        const body={double:'Hit the top of '+range+' on every set and the load goes up next time.',dynamic:'Each set’s result sets the next. Aim '+range+' at RIR '+t.rir+'.',
+            linear:'Same load across sets; success adds load next time.'}[ex.method]??('Aim '+range+' @ '+num(t.load)+' at RIR '+t.rir+'.');
+        return {t:head,d:body,bg:'var(--sch)',fg:'var(--os)',icon:'M4 17l6-6 4 4 6-8'};
+    }
+    levelVals(ex,list,a){
+        const st=this.state,pend=ex.rows.filter(r=>r.kind==='working'&&r.status==='pending');
+        const avgW=pend.length?Number(this.snap(ex,pend.reduce((t,r)=>t+Number(this.draft(r).w),0)/pend.length,-1)):0;
+        const lvW=st.levelW??avgW;
+        const stock=this.screen.view.actualEntryStock?.bySlotId?.[ex.slotId];
+        const review=pend.length?reviewRemainingWorkingLoad(a,{slotId:ex.slotId,load:lvW,stock,expectedRevision:a.revision}):null;
+        const ok=review?.status==='remaining_working_load_review';
+        const firstW=ex.rows.find(r=>r.kind==='working'),lastDone=ex.rows.filter(r=>r.kind==='working'&&r.status==='performed').at(-1);
+        return {
+            shLevel:st.sheet==='level',openLevel:()=>this.setState({sheet:'level',levelW:null}),levelNone:!pend.length,levelAny:pend.length>0,
+            levelPicks:[['Average',avgW],['Next set',pend[0]&&Number(this.draft(pend[0]).w)],['Top set',firstW&&(firstW.actual?.load??firstW.target.load)],['Last logged',lastDone?.actual?.load]]
+                .filter(o=>o[1]).map(([t,w])=>{const on=lvW===w;return {t:t+' · '+num(w),on:on?'true':'false',bg:on?'var(--p)':'var(--sch)',fg:on?'var(--op)':'var(--os)',r:on?'12px':'999px',pick:()=>this.setState({levelW:w})};}),
+            levelW:num(lvW),levelDn:()=>this.setState({levelW:Number(this.snap(ex,lvW-ex.step,-1))}),levelUp:()=>this.setState({levelW:Number(this.snap(ex,lvW+ex.step,1))}),
+            levelOk:ok,levelBad:!ok&&pend.length>0,
+            levelRows:pend.map(r=>({n:'Set '+r.position,from:num(r.target.load),to:num(lvW),same:r.target.load===lvW?'·':'→'})),
+            levelApply:async()=>{if(!ok)return;const s=this.screen;
+                const r=await this.run(()=>this.session.applyLevel({workspaceRevision:s.workspaceRevision,workoutRevision:a.revision,review,accepted:true}));
+                if(!this.fail(r,'Not levelled')){pend.forEach(p=>delete this.drafts[p.id]);
+                    const id=this.active?.events.at(-1)?.id;
+                    this.setState({sheet:null,snack:{at:Date.now(),msg:pend.length+' sets levelled to '+num(lvW)+' '+ex.unit,
+                        fn:()=>void this.run(()=>this.session.applyLevel({workspaceRevision:this.screen.workspaceRevision,workoutRevision:this.active.revision,sourceEventId:id,accepted:true}))}});}}
+        };
+    }
+    sheetVals(ex,list,a,{doneAll,workAll,vol,allDone,elapsedS,title,best,exDone,exWork,unit,labels}){
+        const st=this.state,sh=st.sheet,sk=(k,o)=>this.setState({sheet:k,...(o||{})});
+        const pend=ex.rows.filter(r=>r.status==='pending');
+        const titles={ex:[ex.n,(ex.method?(METHODS[ex.method]??words(ex.method)):'')],level:['Level remaining sets',ex.n],pin:['Pinned for '+ex.n,'A note shown every time you do this exercise'],
+            notes:['Session notes','Saved with this workout'],leave:['Leave this workout?',doneAll+' sets logged so far'],opts:['Workout options','Applies to this device'],
+            fin:[st.saved?'Workout saved':(allDone?'Finish workout':'Finish early?'),title+' · '+fmt(elapsedS)],add:['Add to this workout',ex.n],
+            type:['Set',ex.n+' · set type'],why:['Why this prescription',ex.n],prog:['Exercise progression',ex.n],exmenu:[ex.n,'Exercise options for today']};
+        const sess=this.sessions(ex.exerciseId,4);
+        const hist=sess.map((s,k)=>{const sets=s.rows.map(r=>r.actual.reps+' @ '+num(r.actual.load));const e=Math.max(...s.rows.map(r=>e1(r.actual.load,r.actual.reps)));
+            return {d:DAY(s.at),sets,e:e||'—',rad:radOf(k,sess.length),ampOn:false,amp:''};});
+        const finish=async()=>{
+            // Pending rows are recorded as skipped (omitted, not failed), then the workout finishes.
+            for(const r of this.active.rows.filter(x=>x.status==='pending')){
+                const res=await this.ev('skip',{rowId:r.id});
+                if(this.fail(res,'Couldn\'t finish'))return;
+            }
+            const workoutId=this.active.workoutId;
+            const res=await this.ev('finish');
+            if(this.fail(res,'Couldn\'t finish'))return;
+            if(st.finNote.trim())await this.run(()=>this.session.saveWorkoutNote({workspaceRevision:this.screen.workspaceRevision,workoutId,action:'create',text:st.finNote.trim()}));
+            this.setState({saved:true,sheet:null});
+            this.ctx.go('Recap',{workoutId,performance:res.performance??null});
+        };
+        const tf=st.typeFor?a.rows.find(r=>r.id===st.typeFor):null;
+        const records=(()=>{let hw=0,bs=null,be=0;for(const s of sess)for(const r of s.rows){hw=Math.max(hw,r.actual.load);const v=e1(r.actual.load,r.actual.reps);if(v>be){be=v;bs=num(r.actual.load)+'×'+r.actual.reps;}}
+            return [{v:hw?num(hw)+' '+unit:'—',l:'Heaviest'},{v:best?Math.round(best)+' '+unit:'—',l:'Best e1RM'},{v:bs??'—',l:'Best set'}];})();
+        const trend=(()=>{const v=sess.slice().reverse().map(s=>Math.max(...s.rows.map(r=>e1(r.actual.load,r.actual.reps))));
+            if(v.length<2)return {trendPts:'',trendArea:'',trendDots:'',goalLine:'',trendDelta:'',trendAria:'Not enough sessions for a trend yet',trendSub:v.length+' session'+(v.length===1?'':'s')};
+            const top=Math.max(...v)*1.03,bot=Math.min(...v)*0.95,y=x=>(8+(top-x)/(top-bot||1)*96).toFixed(1),X=i=>(10+i*300/(v.length-1)).toFixed(1);
+            const pts=v.map((x,i)=>X(i)+','+y(x));
+            return {trendPts:pts.join(' '),trendArea:'M'+pts.join(' L')+' L310,104 L10,104 Z',
+                trendDots:v.map((x,i)=>{const r=i===v.length-1?5.5:3;return 'M'+(Number(X(i))-r)+' '+y(x)+' a'+r+' '+r+' 0 1 0 '+2*r+' 0 a'+r+' '+r+' 0 1 0 '+(-2*r)+' 0';}).join(' '),
+                goalLine:'',trendDelta:(v.at(-1)-v[0]>=0?'+':'')+(v.at(-1)-v[0])+' '+unit+' over '+v.length+' sessions',trendAria:'Estimated 1RM '+v[0]+' to '+v.at(-1),trendSub:v.length+' sessions · e1RM'};})();
+        const nextW=pend.find(r=>r.kind==='working');
+        return {
+            sheetOpen:!!sh&&!!titles[sh],sheetTitle:sh&&titles[sh]?titles[sh][0]:'',sheetSub:sh&&titles[sh]?titles[sh][1]:'',
+            closeSheet:()=>{if(sh==='pin'&&(st.pinDraft??'')!==((this.screen.view.pinnedNotes?.notes??[]).find(n=>n.scope?.exerciseId===ex.exerciseId)?.text??''))void this.savePin(ex);
+                this.setState({sheet:st.ret||null,ret:null,skipConfirm:false});},
+            shEx:sh==='ex',shFin:sh==='fin',shPin:sh==='pin',shNotes:sh==='notes',shLeave:sh==='leave',shType:sh==='type'&&!!tf,shAdd:sh==='add',
+            shWhy:sh==='why',shProg:false,shExMenu:false,shPlat:false,shHurt:false,shSwap:false,shInfo:false,shHist:false,
+            openEx:()=>sk('ex',{exTab:'today',whyOpen:false,skipConfirm:false,ret:null}),openHistQ:()=>sk('ex',{exTab:'hist',whyOpen:false,ret:null}),
+            openFinish:()=>sk('fin'),openNotes:()=>sk('notes',{ret:sh==='ex'?'ex':null}),openLeave:()=>sk('leave'),openAdd:()=>sk('add'),
+            openSwap:()=>this.snack('Swapping an exercise during a workout isn\'t available yet'),openProg:()=>sk('why',{ret:sh==='ex'?'ex':null}),
+            exTabs:[['today','Today'],['hist','History'],['about','About']].map(([k,t])=>{const on=(st.exTab||'today')===k;return {t,on:on?'true':'false',bar:on?'56px':'0px',go:()=>this.setState({exTab:k})};}),
+            tabToday:(st.exTab||'today')==='today',tabHist:st.exTab==='hist',tabAbout:st.exTab==='about',
+            whyOpen:!!st.whyOpen,whyAria:st.whyOpen?'true':'false',whyRot:st.whyOpen?'90deg':'0deg',toggleWhy:()=>this.setState({whyOpen:!st.whyOpen}),
+            progDesc:PROGD[ex.method]??'',whyText:(this.coachTip(ex,best,ex.rows.indexOf(nextW),[])??{}).d??'',
+            whyRows:[{k:'Method',v:ex.method?(METHODS[ex.method]??words(ex.method)):'—'},{k:'Last time',v:(()=>{const l=nextW&&ex.prev[nextW.id]?.actual;return l?l.reps+' @ '+num(l.load)+' · RIR '+(l.rir??'–'):'—';})()},
+                {k:'Range',v:ex.range?ex.range.join('–')+' reps':'—'},{k:'Today',v:nextW?(nextW.target.reps+' @ '+num(nextW.target.load)+' · plan RIR '+nextW.target.rir):'All sets logged'}],
+            stats:(()=>{const w=ex.rows.filter(r=>r.kind==='working');const rirs=w.map(r=>r.target.rir).filter(Number.isInteger);const lo=Math.min(...rirs),hi=Math.max(...rirs);
+                return [{v:ex.range?ex.range.join('–'):String(w[0]?.target.reps??'—'),l:'Reps'},{v:rirs.length?(lo===hi?lo:lo+'–'+hi):'—',l:'RIR'},{v:String(exWork(ex)),l:'Sets'},{v:fmt(ex.rest),l:'Rest'}];})(),
+            records,...trend,hist,histEmpty:!sess.length,
+            infoMus:Object.entries(ex.cat?.muscles??{}).map(([m,v])=>({t:MUSCLE(m),fg:v.role==='primary'?'var(--op)':'var(--os)',bg:v.role==='primary'?'var(--p)':'transparent;box-shadow:inset 0 0 0 1px var(--ov)'})),
+            infoCues:[],equipTxt:(ex.cat?.equipment??[]).map(words).join(' · '),
+            exActs:[
+                ...(pend.some(r=>r.kind==='warmup')?[{t:'Skip warm-ups',d:'Mark today’s warm-ups as not needed',go:async()=>{for(const r of pend.filter(x=>x.kind==='warmup')){const res=await this.ev('skip',{rowId:r.id});if(this.fail(res,'Not skipped'))return;}this.setState({sheet:null,sel:null});}}]:[]),
+                ...(pend.some(r=>r.kind==='working')?[{t:'Level remaining sets',d:'Same load for every set left',go:()=>sk('level',{levelW:null})}]:[]),
+                {t:st.skipConfirm?'Tap again to skip for today':'Skip exercise for today',d:'Stays in your program; nothing counts against it',fg:'var(--err)',
+                    go:async()=>{if(!st.skipConfirm)return this.setState({skipConfirm:true});
+                        for(const r of pend){const res=await this.ev('skip',{rowId:r.id});if(this.fail(res,'Not skipped'))return;}
+                        this.setState({sheet:null,skipConfirm:false,pos:Math.min(list.length-1,(st.pos??ex.idx)+1)});}}
+            ].map((x,i,arr)=>({...x,fg:x.fg||'var(--os)',rad:i===arr.length-1?'8px 8px 24px 24px':'8px'})),
+            tuners:[],platOpts:[],progOpts:[],
+            pinNoteRaw:st.pinDraft??'',setPinNote:e=>this.setState({pinDraft:e.target.value}),setupEdit:[],setupNone:true,setupAdd:[],
+            savePin:()=>this.savePin(ex),
+            _unused:async()=>{const pins=(this.screen.view.pinnedNotes?.notes??[]).filter(n=>n.scope?.exerciseId===ex.exerciseId);const text=(st.pinDraft??'').trim();
+                const p=pins[0];const r=await this.run(()=>this.session.saveExerciseNote({workspaceRevision:this.screen.workspaceRevision,exerciseId:ex.exerciseId,
+                    ...(p?{noteId:p.id,noteRevision:p.revision,action:text?'edit':'delete'}:{action:'create'}),text,pinned:true}));
+                if(!r||r.status?.endsWith('_ready')||r.status==='training_ready'||r.status==='transaction_committed')this.setState({sheet:null});else this.fail(r,'Note not saved');},
+            finStats:[{v:doneAll+'/'+workAll,l:'working sets'},{v:Math.round(vol/100)/10+'k',l:unit+' moved'},{v:'—',l:'PRs'}],
+            finEarly:!allDone,finEarlyTxt:(workAll-doneAll)+' sets not logged will be saved as omitted, not failed. Progression, volume and streaks ignore them.',
+            finPre:!st.saved,finSaved:!!st.saved,save:()=>void finish(),
+            feel:[],lastNote:'',repeatOpts:[],routineLbl:'Save as routine',saveRoutine:()=>this.snack('Saving a workout as a routine from here isn\'t available yet'),
+            typeOpts:tf?[['working','W','Working set','Counts toward volume and progression'],['warmup','Wu','Warm-up','Not counted; no RIR']].map((o,k)=>{const on=tf.kind===o[0];
+                return {k:o[1],t:o[2],d:o[3],sel:on,on:on?'true':'false',line:k?'1px solid var(--schh)':'0',r:on?'12px':'999px',bg:on?'var(--p)':'var(--sch)',fg:on?'var(--op)':'var(--os)',
+                    pick:()=>{if(!on)this.snack('Changing a set’s type isn’t available yet');}};}):[],
+            typeCanRemove:!!tf?.manualSupplementalSet&&tf.status==='pending',typeLocked:!tf?.manualSupplementalSet,
+            typeRemove:async()=>{const r=await this.run(()=>this.session.removeLiveSet({workspaceRevision:this.screen.workspaceRevision,workoutRevision:a.revision,rowId:tf.id,accepted:true}));
+                if(!this.fail(r,'Not removed'))this.setState({sheet:null,typeFor:null,sel:null});},
+            addTypes:[{k:'W',t:'Working set',d:'One more set after the last one',tint:'var(--pc)',tfg:'var(--opc)',
+                pick:async()=>{const s=this.screen;const rv=await this.run(()=>this.session.reviewLiveSetAddition({workspaceRevision:s.workspaceRevision,workoutRevision:a.revision,slotId:ex.slotId}),{refresh:false});
+                    if(!rv?.status?.endsWith('review')){this.fail(rv,'Can\'t add a set');return;}
+                    const r=await this.run(()=>this.session.acceptLiveSetAddition({review:rv,accepted:true}));if(!this.fail(r,'Set not added'))this.setState({sheet:null});}}],
+            ssSuggest:false
+        };
+    }
+    async savePin(ex){
+        const pins=(this.screen.view.pinnedNotes?.notes??[]).filter(n=>n.scope?.exerciseId===ex.exerciseId);const text=(this.state.pinDraft??'').trim();
+        const p=pins[0];if(!p&&!text)return;
+        const r=await this.run(()=>this.session.saveExerciseNote({workspaceRevision:this.screen.workspaceRevision,exerciseId:ex.exerciseId,
+            ...(p?{noteId:p.id,noteRevision:p.revision,action:text?'edit':'delete'}:{action:'create'}),text,pinned:true}));
+        if(r?.status&&/unresolved|refus|error/.test(r.status))this.fail(r,'Note not saved');else this.snack(text?'Pinned for '+ex.n:'Note removed');
+    }
+    emptyVals(){return {ampShow:false,amp:{},pairs:[],inj:false,deadOn:false,deadMsg:'',deadHide:()=>this.setState({deadMsg:''}),saveBanner:false,recoverBanner:false,
+        alts:[],areas:[],sevs:[],acts:[],scopes:[],prList:[],prs:'0',celebrate:'Workout saved',celebrateSub:''};}
+}

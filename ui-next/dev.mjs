@@ -15,8 +15,9 @@ import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 const params=new URLSearchParams(location.search);
 const platform=(()=>{
     const timebaseId=crypto.randomUUID();
-    const fixed=params.get('today');
-    const today=()=>fixed||new Date().toISOString().slice(0,10);
+    // dev.setToday() moves the calendar so simulated history spans days.
+    globalThis.__devToday=params.get('today');
+    const today=()=>globalThis.__devToday||new Date().toISOString().slice(0,10);
     return {newId:()=>crypto.randomUUID(),today,clock:()=>({timebaseId,wallMs:Date.now(),elapsedMs:Math.floor(performance.now())})};
 })();
 
@@ -81,11 +82,53 @@ export async function openDevSession(){
     return {session,screen,store,controller,platform};
 }
 
+const addDays=(iso,n)=>new Date(Date.parse(iso+'T12:00:00Z')+n*86400000).toISOString().slice(0,10);
+// Train N scheduled sessions through the real protocol (start review → accept
+// → complete every row near target → finish), one day apart, so Progress,
+// History and the logger have real evidence. Returns the last finish result.
+export async function simulate(session,n=6,{startDay}={}){
+    const guess={barbell:95,'rack:dumbbell':30,machine:80,cable:30,bodyweight:0};
+    let day=startDay??addDays(globalThis.__devToday||new Date().toISOString().slice(0,10),-2*n),last=null;
+    for(let i=0;i<n;i++){
+        globalThis.__devToday=day;
+        let s=await session.read();
+        const ex=s.view?.nextSession?.session?.exercises??[];
+        const cal=ex.filter(e=>e.prescription?.loadStatus==='calibration_or_verified_history_required')
+            .map(e=>({slotId:e.slotId,load:guess[stockOf(e.exerciseId)]??50}));
+        const r=await session.reviewStart({workspaceRevision:s.workspaceRevision,calibrations:cal});
+        if(r.status!=='workout_start_review')throw Error('simulate review '+i+': '+JSON.stringify(r).slice(0,400));
+        const a=await session.acceptStart({});
+        if(a.status!=='training_ready'&&a.status!=='training_screen_ready')throw Error('simulate start '+i+': '+JSON.stringify(a).slice(0,300));
+        for(let guard=0;guard<200;guard++){
+            s=await session.read();const w=s.view.activeWorkout;
+            const row=w?.rows.find(x=>x.status==='pending');if(!row)break;
+            const t=row.target??row.issuedTarget;
+            const reps=Array.isArray(t.reps)?((i+guard)%3===0?t.reps[1]:t.reps[0]):t.reps;
+            const actual={load:t.load,unit:t.unit,reps,
+                ...(row.kind==='warmup'?{rir:null}:{rir:t.rir??2,rirSource:'reported'})};
+            const e=await session.event({workspaceRevision:s.workspaceRevision,workoutRevision:w.revision,type:'complete',rowId:row.id,actual});
+            if(e.status!=='training_ready')throw Error('simulate complete '+i+': '+JSON.stringify(e).slice(0,500));
+        }
+        s=await session.read();
+        last=await session.event({workspaceRevision:s.workspaceRevision,workoutRevision:s.view.activeWorkout.revision,type:'finish'});
+        if(last.status!=='training_ready')throw Error('simulate finish '+i+': '+JSON.stringify(last).slice(0,500));
+        console.log('SIM',i+1,'of',n,day);
+        day=addDays(day,i%3===2?2:1);
+    }
+    globalThis.__devToday=day;
+    return last;
+}
+
 async function main(){
     applyPresentationTheme(params.get('theme')||readPresentationTheme(localStorage),{storage:localStorage});
     if(params.get('mode'))localStorage.setItem('pi:ui-next-mode',params.get('mode'));
     const dev=await openDevSession();
-    globalThis.__dev=dev;
+    globalThis.__dev=dev;dev.simulate=(n,o)=>simulate(dev.session,n,o);
+    if(params.get('history')&&!dev.screen.view?.plan?.calendar?.entries?.some(e=>e.status==='completed')){
+        const target=params.get('today');
+        await simulate(dev.session,Number(params.get('history')),{startDay:new Date(Date.parse(target+'T12:00:00Z')-Number(params.get('history'))*1.4*86400000).toISOString().slice(0,10)});
+        globalThis.__devToday=target;dev.screen=await dev.session.read();
+    }
     if(params.has('dumpstart')){const ex=dev.screen.view.nextSession.session.exercises;const guess={barbell:95,'rack:dumbbell':30,machine:80,cable:30,bodyweight:0};const cal=ex.filter(e=>e.prescription.loadStatus==='calibration_or_verified_history_required').map(e=>({slotId:e.slotId,load:guess[stockOf(e.exerciseId)]??50}));dev.cal=cal;dev.start=await dev.session.reviewStart({workspaceRevision:dev.screen.workspaceRevision,calibrations:cal});dev.short=await dev.session.reviewStart({workspaceRevision:dev.screen.workspaceRevision,calibrations:cal,maximumMinutes:45});}
     const {NextApp}=await import('./app.js');
     const {RewriteTrainingScreen}=await import('../rewrite-engine/browser-training-view.mjs');

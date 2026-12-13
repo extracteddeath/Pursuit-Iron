@@ -1,0 +1,11 @@
+/* GENERATED from CoachTablet.dc.html — do not edit. */
+.b-CoachTablet .pi *{scrollbar-width:none}
+.b-CoachTablet .pi *::-webkit-scrollbar{display:none}
+.b-CoachTablet .pi main>*,.b-CoachTablet .pi aside>*,.b-CoachTablet .pi main>sc-if>*{flex-shrink:0}
+.b-CoachTablet .pi{font-family:"Roboto Flex",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+.b-CoachTablet .disp{font-weight:780;font-variation-settings:'wdth' 118,'wght' 780,'opsz' 96}
+.b-CoachTablet .emph{font-weight:680;font-variation-settings:'wdth' 108,'wght' 680}
+.b-CoachTablet .num{font-variant-numeric:tabular-nums}
+.b-CoachTablet .pi button,.b-CoachTablet .pi a{font:inherit;border:0;cursor:pointer;text-decoration:none;transition:all 300ms cubic-bezier(.3,1.4,.5,1)}
+.b-CoachTablet .pi button:active,.b-CoachTablet .pi a:active{transform:scale(.96)}
+.b-CoachTablet .ov{font-size:12px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;color:var(--osv)}

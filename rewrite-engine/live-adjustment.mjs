@@ -144,3 +144,22 @@ export function reviewWorkoutTuning(state,{slotId,expectedRevision,asOf}={}){
     return {status:'workout_tuning_review',workoutId:state.workoutId,workoutRevision:state.revision,slotId,asOf,
         effortEvidencePolicy:state.issuance.effortEvidencePolicy??null,live,rest,mayAutoApply:false};
 }
+
+
+// Platform-neutral acceptance construction. The reducer independently
+// rederives the advice from its own state, so a client cannot forge a
+// load, repetition or timer decision by submitting a fabricated event.
+export function reviewWorkoutTuningAcceptance(state,{kind,advice,accepted,expectedRevision,asOf,eventId}={}){
+    const refuse=reason=>({status:'workout_tuning_acceptance_unresolved',reason,event:null});
+    if(accepted!==true||!['live','rest'].includes(kind)||!advice||
+        typeof eventId!=='string'||!eventId.length||eventId.length>160)
+        return refuse('EXACT_WORKOUT_ADVICE_APPROVAL_REQUIRED');
+    const frame=reviewWorkoutTuning(state,{slotId:advice.slotId,expectedRevision,asOf});
+    if(frame.status!=='workout_tuning_review')return refuse(frame.reason);
+    const current=frame[kind].advice;
+    if(!current||JSON.stringify(current)!==JSON.stringify(advice))
+        return refuse('WORKOUT_ADVICE_STALE_OR_UNAVAILABLE');
+    return {status:'workout_tuning_acceptance_ready',event:{
+        id:eventId,workoutId:state.workoutId,expectedRevision,type:kind==='live'?'accept_live_advice':'accept_rest_advice',
+        at:asOf,rowId:current.rowId,adviceId:current.id},mayAutoApply:false};
+}

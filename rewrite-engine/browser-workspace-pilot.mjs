@@ -409,8 +409,17 @@ export async function runBrowserWorkspacePilot(){
                 // Reuse the existing unissued explicit cable block and UI
                 // mount; no extra training or independent storage fixture.
                 const beforeSwap=structuredClone(w),beforePlan=beforeSwap.plans[0];
-                await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Plan');
-                (await waitFor(()=>button('Find alternatives'),'open compatible exercise search')).click();
+                await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Home');
+                (await waitFor(()=>button('Start workout'),'Today swap preparation')).click();
+                const todaySwap=await waitFor(()=>host.querySelector('[data-preparation-alternative="upper:triceps"]:not(:disabled)'),'Today compatible exercise action');
+                todaySwap.click();
+                await waitFor(()=>host.querySelector('[data-today-swap-scope]')&&button('Back to Today'),'explicit saved-plan replacement scope');
+                check(same(beforeSwap,await store.read()),'Today alternative navigation does not write');
+                button('Back to Today').click();
+                await waitFor(()=>button('Start workout'),'return to Today without issuing');
+                check(same(beforeSwap,await store.read()),'Today swap cancellation read-only');
+                button('Start workout').click();
+                (await waitFor(()=>host.querySelector('[data-preparation-alternative="upper:triceps"]:not(:disabled)'),'reopen Today compatible exercise action')).click();
                 const alternatives=await waitFor(()=>host.querySelector('[data-exercise-alternatives]')&&
                     host.querySelector('main')?.getAttribute('aria-busy')==='false'&&
                     host.querySelector('[data-exercise-alternatives]'),'ready alternative ranking');
@@ -435,7 +444,7 @@ export async function runBrowserWorkspacePilot(){
                 check(same(beforeSwap,await store.read()),'cancellation does not change programming');
                 (await waitFor(swapButton,'reopen exact replacement review')).click();
                 (await waitFor(()=>button('Apply reviewed replacement'),'consent to exact replacement')).click();
-                await waitFor(()=>button('Undo last plan change'),'replacement committed');
+                await waitFor(()=>button('Undo last plan change')&&button('Start workout'),'replacement committed and returned to Today');
                 const swapped=await store.read(),swappedPlan=swapped.plans[0];
                 check(swapped.revision===beforeSwap.revision+1&&swappedPlan.weeks.length===beforePlan.weeks.length&&
                     swappedPlan.weeks.every((week,i)=>{
@@ -445,11 +454,12 @@ export async function runBrowserWorkspacePilot(){
                             week.protectedSlotIds.includes(row.slotId)&&week.exerciseSwapSelections?.some(e=>e.slotId===row.slotId&&e.exerciseId===row.exerciseId);
                     })&&same(swapped.finishedWorkouts??[],beforeSwap.finishedWorkouts??[]),'actual swap retains exact dose, prescriptions and history');
                 (await waitFor(()=>button('Undo last plan change'),'undo actual replacement')).click();
-                await waitFor(()=>!button('Undo last plan change')&&button('Find alternatives'),'replacement undo');
+                await waitFor(()=>!button('Undo last plan change')&&button('Start workout'),'replacement undo in Today');
                 w=await store.read();p=w.plans[0];
                 check(w.revision===swapped.revision+1&&same({...p,revision:beforePlan.revision},beforePlan),
                     'replacement undo restores original plan at monotonic revision');
                 console.log('REWRITE_BROWSER_EXERCISE_SWAP',{ranked:true,search:true,cancelUnchanged:true,consented:true,protected:true,undo:true});
+                console.log('M3E_TODAY_REVIEWED_BLOCK_SWAP',JSON.stringify({actual:true,explicitBlockScope:true,cancelUnchanged:true,consented:true,exactDose:true,history:true,undo:true,returnedToday:true}));
 
             }finally{root.unmount();host.remove();}
         }

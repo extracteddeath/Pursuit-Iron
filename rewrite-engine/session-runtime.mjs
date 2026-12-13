@@ -1,5 +1,5 @@
 import {firstExposureWarmups} from './warmup-policy.mjs';
-import {validUnconfiguredInventory,isUnconfiguredWorkoutIdentity} from './manual-workout-context.mjs';
+import {validUnconfiguredInventory,isUnconfiguredWorkoutIdentity,UNCONFIGURED_GYM_ID,validLogicalReplacementStock} from './manual-workout-context.mjs';
 import {partitionEquipmentRows,scopedEquipmentReceiptId,validEquipmentReceiptPartition} from './mixed-equipment-receipts.mjs';
 import {validLiveCustomSnapshot,validFreestyleCustomSnapshot} from './custom-exercise-catalog.mjs';
 import {applyUnstartedEquipmentSwitch,applyEquipmentSwitchUndo,effectiveEquipmentSwitches,equipmentActualDependency} from './equipment-switch.mjs';
@@ -96,6 +96,8 @@ function refreshFirstStrengthBackoffs(state,slotId){
     for(const row of rows.filter(r=>r.position>1&&r.status==='pending'))row.target={...structuredClone(row.issuedTarget),load:n>0?n/100:null};
 }
 function unsetLoadActualStock(state,row,actual){
+    const replacement=state.liveAddedExercises?.find(e=>e.identity.slotId===row.identity.slotId&&e.logicalReplacementStock);
+    if(replacement)return validLogicalReplacementStock(replacement.inventory,actual.unit)&&replacement.inventory.loads.includes(actual.load);
     const issued=state.issuance.exercises.find(e=>e.identity.slotId===row.identity.slotId),q=issued?.firstExposureLoad;
     if(!q)return true;
     if(!fields.every(k=>issued.identity[k]===row.identity[k]))return false;
@@ -991,16 +993,22 @@ export function reviewLiveSubstitution(state,r){
     const q=r?.choice,source=q&&workoutExerciseBySlot(state,q.sourceSlotId),i=r?.identity;
     if(state?.status!=='active'||state.issuance.freestyle||state.issuance.sessionSubstitution||
         state.liveAddedExercises?.length||state.events.some(e=>e.type==='edit_live_roster')||
-        state.executionGroups?.length||!q||r.status!=='live_substitution_review'||!['live-substitution-v1','live-substitution-v2'].includes(r.policyVersion)||
+        state.executionGroups?.length||!q||r.status!=='live_substitution_review'||!['live-substitution-v1','live-substitution-v2','live-substitution-logical-v1'].includes(r.policyVersion)||
         r.workoutId!==state.workoutId||r.revision!==state.revision||!source||!validIdentity(i)||!fields.every(k=>i[k]===q[k])||
         !i.slotId.startsWith('live-replace:')||workoutExercises(state).some(e=>e.identity.slotId===i.slotId||e.identity.exerciseId===i.exerciseId)||
         source.identity.gymId!==i.gymId||source.identity.exerciseId===i.exerciseId||source.unit!==q.unit||source.customCatalog||
         !['hypertrophy_compound','hypertrophy_isolation'].includes(source.role)||r.role!==source.role||
         source.targets.some(t=>t.kind!=='working'||t.owner!=='prescription')||!validActual({load:q.load,reps:1,rir:1,unit:q.unit})||q.load<=0)
         return refuse('INVALID_LIVE_SUBSTITUTION');
-    const omit=reviewLiveSubstitutionSource(state,q.sourceSlotId),partial=!!omit.preservedRowIds?.length;
+    const omit=reviewLiveSubstitutionSource(state,q.sourceSlotId),partial=!!omit.preservedRowIds?.length,
+        logical=r.policyVersion==='live-substitution-logical-v1';
+    if(logical?partial||source.identity.gymId!==UNCONFIGURED_GYM_ID||!isUnconfiguredWorkoutIdentity(source.identity)||
+        !isUnconfiguredWorkoutIdentity(i)||source.firstExposureLoad?.policyVersion!=='unconfigured-manual-load-v1'||
+        !validLogicalReplacementStock(q.manualInventory,q.unit)||JSON.stringify(q.manualInventory)!==JSON.stringify(r.inventory):
+        isUnconfiguredWorkoutIdentity(source.identity)||isUnconfiguredWorkoutIdentity(i)||q.manualInventory!==undefined)
+        return refuse('EXACT_LOGICAL_REPLACEMENT_STOCK_REQUIRED');
     if(omit.status!=='live_roster_review'||JSON.stringify(omit.rowIds)!==JSON.stringify(r.sourceRowIds)||
-        r.policyVersion!==(partial?'live-substitution-v2':'live-substitution-v1')||
+        r.policyVersion!==(logical?'live-substitution-logical-v1':partial?'live-substitution-v2':'live-substitution-v1')||
         (partial?JSON.stringify(omit.preservedRowIds)!==JSON.stringify(r.preservedRowIds):r.preservedRowIds!==undefined)||
         omit.workingSets+(omit.preservedRowIds?.length??0)!==source.targets.length)
         return refuse('LIVE_SUBSTITUTION_EXACT_PENDING_SUFFIX_REQUIRED');
@@ -1017,7 +1025,7 @@ export function reviewLiveSubstitution(state,r){
         restSeconds:t.restSeconds,owner:'manual'}));
     return {status:'live_substitution_ready',sourceRowIds:omit.rowIds,exercise:{identity:structuredClone(i),unit:q.unit,
         role:source.role,activeSeconds:r.activeSeconds,setupSeconds:r.setupSeconds,inventory:structuredClone(r.inventory),
-        targets,liveAddition:true,liveSubstitution:{sourceSlotId:q.sourceSlotId,sourceExerciseId:source.identity.exerciseId,
+        targets,liveAddition:true,...(logical?{logicalReplacementStock:true}:{}),liveSubstitution:{sourceSlotId:q.sourceSlotId,sourceExerciseId:source.identity.exerciseId,
             replacementExerciseId:i.exerciseId}}};
 }
 // Undo only the exact latest substitution before any replacement work.
@@ -1409,6 +1417,8 @@ function reduceWorkoutInternal(state,event,replay){
             if(!row||row.manualWarmup===true||row.kind==='extension'||row.status!=='pending'||!validActual(event.target)||
                 event.target.unit!==row.issuedTarget.unit||!int(event.target.restSeconds,0,900))
                 return refuse('INVALID_PENDING_EDIT');
+            if(state.liveAddedExercises?.some(e=>e.identity.slotId===row.identity.slotId&&e.logicalReplacementStock)&&
+                !unsetLoadActualStock(state,row,event.target))return refuse('LOGICAL_REPLACEMENT_STOCK_REQUIRED');
             if(group?.kind==='superset'&&event.target.restSeconds!==row.issuedTarget.restSeconds)
                 return refuse('SUPERSET_REST_CHANGE_REQUIRES_REVIEW');
             row.target={...row.target,...structuredClone(event.target),owner:'manual',kind:row.kind};
@@ -1617,7 +1627,7 @@ export function workoutReceipts(state){
                     issuedRir:r.issuedTarget.rir,issuedAmrap:r.issuedTarget.amrap}:{}),
                 ...(r.issuedTarget.repBridge&&r.target.owner==='prescription'?{issuedBridge:structuredClone(r.issuedTarget.repBridge)}:{}),
                 ...Object.fromEntries(['pain','interrupted','nonComparable','techniqueBreakdown'].filter(k=>r.actual[k]===true).map(k=>[k,true])),
-                ...(r.actual.nonComparable===true||percentage?.logicalPercentageStock===true||percentage?.firstExposureLoad?.policyVersion==='unconfigured-manual-load-v1'?{recordIneligible:true}:{}),
+                ...(r.actual.nonComparable===true||workoutExerciseBySlot(state,slotId)?.logicalReplacementStock===true||percentage?.logicalPercentageStock===true||percentage?.firstExposureLoad?.policyVersion==='unconfigured-manual-load-v1'?{recordIneligible:true}:{}),
                 ...(percentage?.legacyPercentage||manualEffort||r.target.owner==='manual'||r.issuedTarget.amrap===true||r.issuedTarget.percentage===true||r.issuedTarget.failure===true?{nonComparable:true}:{})}:{position:r.position,status:'skipped',
                     ...(r.liveSubstituted?{omissionReason:'LIVE_SUBSTITUTION',issuedLoad:r.issuedTarget.load,
                         issuedReps:r.issuedTarget.reps}:r.omissionReason?{omissionReason:r.omissionReason,issuedLoad:r.issuedTarget.load,

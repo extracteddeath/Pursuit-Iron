@@ -31,3 +31,13 @@ export function validUnconfiguredWorkoutBinding(exerciseId,binding){
     return !!canonical&&Object.keys(binding).sort().join(',')===Object.keys(canonical).sort().join(',')&&
         Object.keys(canonical).every(k=>k==='inventory'?validUnconfiguredInventory(binding.inventory)&&canonical.inventory.unit===binding.inventory.unit:canonical[k]===binding[k]);
 }
+
+// Workout-local confirmed stock for ordinary logical replacements. Never
+// register it or interpret it as a physical-machine inventory.
+export function validLogicalReplacementStock(stock,unit){
+    return !!stock&&Object.keys(stock).sort().join(',')==='kind,loads,unit'&&
+        stock.kind==='exact'&&stock.unit===unit&&['lb','kg'].includes(unit)&&
+        Array.isArray(stock.loads)&&stock.loads.length>=1&&stock.loads.length<=100&&
+        stock.loads.every((n,i)=>Number.isFinite(n)&&n>0&&n<=100000&&
+            Math.abs(n*100-Math.round(n*100))<1e-6&&(i===0||n>stock.loads[i-1]));
+}

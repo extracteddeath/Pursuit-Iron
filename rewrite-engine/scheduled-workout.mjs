@@ -1,5 +1,5 @@
 import {reviewExerciseAlternatives} from './exercise-alternatives.mjs';
-import {validUnconfiguredWorkoutBinding} from './manual-workout-context.mjs';
+import {validUnconfiguredWorkoutBinding,isUnconfiguredWorkoutIdentity,UNCONFIGURED_GYM_ID,validLogicalReplacementStock} from './manual-workout-context.mjs';
 import {reviewClockTrainingHistory,constrainClockStrengthProgression} from './clock-training-evidence.mjs';
 import {captureWorkoutClock,projectWorkoutClock,reviewWorkoutClockRecovery,reviewRestAlert,reconcileRestAlert,acknowledgeRestAlert} from './workout-clock.mjs';
 import {validAmplifierHistory} from './amplifier-history.mjs';
@@ -40,7 +40,7 @@ import {fingerprint,auditFixedSwapWeek} from './plan-operations.mjs';
 import {visitPrescription} from './prescription-policy.mjs';
 import {readInjuryJournal} from './injury-journal.mjs';
 import {reviewUnstartedEquipmentSwitch,reviewEquipmentSwitchUndo,equipmentAssignmentProjection} from './equipment-switch.mjs';
-import {reviewGymBinding,readGymRegistry} from './gym-registry.mjs';
+import {reviewGymBinding,readGymRegistry,reviewUnconfiguredWorkoutBinding} from './gym-registry.mjs';
 import {validateGymBindings} from './gym-registry.mjs';
 
 const fail=(reason,detail=null)=>({status:'training_unresolved',reason,detail});
@@ -1605,7 +1605,7 @@ export function reviewScheduledEquipmentSwitchUndo(workspace,request){
 }
 // Ad-hoc work is audited against the original issued week's limits but
 // remains a distinct event and receipt, never a regenerated plan.
-function liveAdditionContext(workspace,request){
+function liveAdditionContext(workspace,request,{allowLogicalReplacement=false}={}){
     if(!validWorkspace(workspace)||request?.expectedWorkspaceRevision!==workspace.revision)return fail('WORKOUT_VIEW_STALE');
     const restored=restoreWorkout(workspace.activeWorkout),state=restored.state;
     if(restored.status!=='session_ready'||state.status!=='active'||request.expectedRevision!==state.revision)
@@ -1626,6 +1626,10 @@ function liveAdditionContext(workspace,request){
     const gyms=new Set(state.rows.map(r=>r.identity.gymId)),saved=readGymRegistry(workspace);
     if(gyms.size!==1||saved.status!=='gym_registry_ready')return fail('LIVE_ADDITION_EXACT_GYM_REQUIRED');
     const gym=saved.registry.gyms.find(g=>g.active&&gyms.has(g.id));
+    if(!gym&&allowLogicalReplacement&&gyms.has(UNCONFIGURED_GYM_ID)&&
+        !saved.registry.gyms.some(g=>g.active&&g.id===saved.registry.defaultGymId)&&
+        state.rows.every(r=>isUnconfiguredWorkoutIdentity(r.identity)))
+        return {status:'live_addition_context_ready',state,plan,week,day,logical:true,options:[],registryRevision:saved.registry.revision};
     if(!gym)return fail('LIVE_ADDITION_EXACT_GYM_REQUIRED');
     const custom=liveCustomExerciseSnapshots(workspace),baseCatalog=planCustomCatalog(plan),auditCatalog=baseCatalog&&mergeHistoricalCustomCatalog(baseCatalog,[state]);
     if(!custom||!auditCatalog)return fail('LIVE_ADDITION_CUSTOM_CATALOG_REVIEW_REQUIRED');
@@ -1741,7 +1745,7 @@ export function readScheduledLiveAdditionOptions(workspace,request){
 // Reuse canonical same-family eligibility and the exact saved week audit.
 // Source exercise remains immutable; only the unstarted workout slot is replaced.
 function liveSubstitutionContext(workspace,request){
-    const c=liveAdditionContext(workspace,request),slot=request?.sourceSlotId;
+    const c=liveAdditionContext(workspace,request,{allowLogicalReplacement:true}),slot=request?.sourceSlotId;
     if(c.status!=='live_addition_context_ready')return c;
     if(c.state.issuance.sessionSubstitution||c.state.liveAddedExercises?.length||
         c.state.rows.some(r=>r.manualSupplementalSet)||c.state.events.some(e=>e.type==='edit_live_roster'))
@@ -1752,21 +1756,32 @@ function liveSubstitutionContext(workspace,request){
         row.exerciseId.startsWith('custom:')||issued.customCatalog)
         return fail('LIVE_SUBSTITUTION_UNSTARTED_SLOT_REQUIRED');
     const gym=readGymRegistry(workspace).registry.gyms.find(g=>g.active&&g.id===issued.identity.gymId);
-    if(!gym)return fail('LIVE_SUBSTITUTION_EXACT_GYM_REQUIRED');
+    if(!gym&&!c.logical)return fail('LIVE_SUBSTITUTION_EXACT_GYM_REQUIRED');
+    if(c.logical&&(omit.preservedRowIds?.length||issued.firstExposureLoad?.policyVersion!=='unconfigured-manual-load-v1'))return fail('LOGICAL_SUBSTITUTION_UNSTARTED_MANUAL_SLOT_REQUIRED');
     // The alternatives policy expects a planned week. Use a read-only
     // projection of this issued week, preserving every actual restriction.
     const plan=structuredClone(c.plan);plan.weeks.find(w=>w.id===c.week.id).status='planned';
     const policy=c.week.constructionLimits.swapPolicy,
-        equipment=policy.dayEquipment.find(d=>d.dayId===c.day.dayId)?.equipment.filter(k=>gym.equipment.includes(k))??[];
+        equipment=policy.dayEquipment.find(d=>d.dayId===c.day.dayId)?.equipment.filter(k=>c.logical||gym.equipment.includes(k))??[];
     const alternatives=reviewExerciseAlternatives({workspace:{...workspace,plans:workspace.plans.map(p=>p.id===plan.id?plan:p)},
         planId:plan.id,weekId:c.week.id,dayId:c.day.dayId,slotId:slot,catalog:EXERCISES,equipment,
         allowBodyweight:policy.allowBodyweight,excludedExerciseIds:policy.excludedExerciseIds??[],asOf:c.state.lastEventAt});
     if(alternatives.status!=='swap_review_ready')return fail(alternatives.reason);
     const options=[];
     for(const a of alternatives.candidates){
-        const movement=gym.movements.find(m=>m.exerciseId===a.exerciseId),ex=EXERCISES.find(e=>e.id===a.exerciseId);
-        if(!movement||!ex||ex.flags.bodyweight||ex.flags.barbell||!compatibleLiveSubstitution(issued,ex)||
+        const movement=gym?.movements.find(m=>m.exerciseId===a.exerciseId),ex=EXERCISES.find(e=>e.id===a.exerciseId);
+        if(!ex||ex.flags.bodyweight||ex.flags.barbell||!compatibleLiveSubstitution(issued,ex)||
             workoutExercises(c.state).some(e=>e.identity.exerciseId===ex.id))continue;
+        if(c.logical){
+            const scope=reviewUnconfiguredWorkoutBinding(workspace,{slotId:slot,exerciseId:ex.id,unit:issued.unit});
+            if(scope.status==='gym_binding_ready'&&scope.binding.gymId===issued.identity.gymId){
+                const b=scope.binding;
+                options.push({exerciseId:ex.id,name:ex.name,gymId:b.gymId,gymLabel:scope.gymLabel,equipmentInstanceId:b.equipmentInstanceId,
+                    equipmentLabel:scope.equipmentLabel,attachmentId:b.attachmentId,unit:issued.unit,loads:[],requiresManualInventory:true});
+            }
+            continue;
+        }
+        if(!movement)continue;
         for(const v of movement.variants.filter(v=>v.active))for(const attachmentId of v.attachments){
             const binding=reviewGymBinding(workspace,{slotId:slot,exerciseId:ex.id,gymId:gym.id,equipmentInstanceId:v.id,attachmentId});
             const stock=binding.status==='gym_binding_ready'?resolveLoadInventory(binding.binding.inventory):null;
@@ -1788,12 +1803,13 @@ export function readScheduledLiveSubstitutionOptions(workspace,request){
 export function reviewScheduledLiveSubstitution(workspace,request){
     const q=request?.choice,c=liveSubstitutionContext(workspace,{...request,sourceSlotId:q?.sourceSlotId});
     if(c.status!=='live_substitution_context_ready')return c;
-    if(!q||Object.keys(q).sort().join(',')!=='attachmentId,equipmentInstanceId,exerciseId,gymId,load,slotId,sourceSlotId,unit'||
+    if(!q||Object.keys(q).sort().join(',')!==(c.logical?'attachmentId,equipmentInstanceId,exerciseId,gymId,load,manualInventory,slotId,sourceSlotId,unit':'attachmentId,equipmentInstanceId,exerciseId,gymId,load,slotId,sourceSlotId,unit')||
         !key(q.slotId)||!q.slotId.startsWith('live-replace:')||
-        !c.options.some(o=>['exerciseId','gymId','equipmentInstanceId','attachmentId','unit'].every(k=>o[k]===q[k])&&o.loads.includes(q.load)))
+        !c.options.some(o=>['exerciseId','gymId','equipmentInstanceId','attachmentId','unit'].every(k=>o[k]===q[k])&&
+            (c.logical?validLogicalReplacementStock(q.manualInventory,q.unit)&&q.manualInventory.loads.includes(q.load):o.loads.includes(q.load))))
         return fail('EXACT_LIVE_SUBSTITUTION_CHOICE_REQUIRED');
     const identity=Object.fromEntries(['exerciseId','slotId','gymId','equipmentInstanceId','attachmentId'].map(k=>[k,q[k]]));
-    const b=reviewGymBinding(workspace,identity);
+    const b=c.logical?{status:'gym_binding_ready',binding:{inventory:q.manualInventory}}:reviewGymBinding(workspace,identity);
     if(b.status!=='gym_binding_ready')return fail('LIVE_SUBSTITUTION_EXACT_STOCK_REQUIRED');
     const before=auditFixedSwapWeek(c.week,EXERCISES),shape=a=>a&&JSON.stringify({...a,ledgers:[...a.ledgers].sort((a,b)=>a.id.localeCompare(b.id))});
     if(before?.status!=='pass'||shape(before)!==shape(c.week.audit))return fail('LIVE_SUBSTITUTION_SOURCE_AUDIT_REQUIRED');
@@ -1806,7 +1822,7 @@ export function reviewScheduledLiveSubstitution(workspace,request){
         [{...e,exerciseId:q.exerciseId,activeSeconds,setupSeconds}]);
     const after=auditFixedSwapWeek(candidate,EXERCISES);
     if(after?.status!=='pass'||after.workingSets!==before.workingSets)return fail('LIVE_SUBSTITUTION_DOSE_OR_TIME_REFUSED',after);
-    const review={status:'live_substitution_review',policyVersion:partial?'live-substitution-v2':'live-substitution-v1',workoutId:c.state.workoutId,
+    const review={status:'live_substitution_review',policyVersion:c.logical?'live-substitution-logical-v1':partial?'live-substitution-v2':'live-substitution-v1',workoutId:c.state.workoutId,
         revision:c.state.revision,choice:structuredClone(q),identity,sourceRowIds:c.omit.rowIds,...(partial?{preservedRowIds:c.omit.preservedRowIds}:{}),role:c.issued.role,
         inventory:structuredClone(b.binding.inventory),activeSeconds,setupSeconds,
         audit:{beforeSets:before.workingSets,afterSets:after.workingSets,

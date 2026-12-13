@@ -5017,7 +5017,7 @@ function WaveRestorationConsent({preview,plan,busy,onStart}){
     };
     return h('div',{className:'wpb-wave-restoration','data-wave-restoration-consent':true},
         h('h3',null,'Return to regular training weights'),
-        h('p',{className:'wpb-rewrite-support'},postPeak?'Your lighter peak-week weights do not replace your regular training weights. Review the new targets before starting.':'Your lighter recovery weights do not replace your regular training weights. Review the targets before starting.'),
+        h('p',{className:'wpb-rewrite-support'},postPeak?'Compare your lighter peak-week sets with the targets for your next workout.':'Compare your lighter recovery-week sets with the targets for your next workout.'),
         reviews.map(r=>{
             const names=preview.waveRestorationLabels?.[r.slotId];
             return h('div',{key:r.slotId,className:'wpb-wave-restoration-row','data-wave-restoration-slot':r.slotId},
@@ -5026,7 +5026,13 @@ function WaveRestorationConsent({preview,plan,busy,onStart}){
                     names?[names.gym,names.equipment,r.identity.attachmentId==='none'?null:label(r.identity.attachmentId)].filter(Boolean).join(' · '):'Same verified equipment'),
                 r.crossPlan&&h('p',{className:'wpb-rewrite-support','data-restoration-source-plan':r.crossPlan.sourcePlanId,'data-restoration-destination-plan':r.crossPlan.destinationPlanId},
                     'From '+names?.sourcePlan+' → '+names?.destinationPlan+' · verified prior cycle'),
-                h('p',{className:'wpb-wave-restoration-target','data-wave-restoration-summary':true},describe(r.targets,r.unit)),
+                h('div',{className:'wpb-wave-restoration-comparison','aria-label':'Workout weight comparison','data-wave-restoration-comparison':r.slotId},
+                    h('div',{className:'wpb-wave-restoration-before'},
+                        h('h4',null,isPostPeak(r)?'Peak week':'Recovery week'),
+                        h('p',{'data-wave-restoration-previous':true},describe(r.recovery.sets,r.unit))),
+                    h('div',{className:'wpb-wave-restoration-after'},
+                        h('h4',null,'Next workout'),
+                        h('p',{className:'wpb-wave-restoration-target','data-wave-restoration-summary':true},describe(r.targets,r.unit)))),
                 h('details',null,h(UiSummary,{variant:'disclosure'},'Source workouts and exact sets'),
                     ...[['Productive workout',r.productive],[isPostPeak(r)?'Peak taper workout':'Recovery workout',r.recovery]].map(([title,e])=>h('details',{key:e.receiptId},
                         h(UiSummary,{variant:'inline-disclosure','data-wave-restoration-source':e.receiptId},title+' · '+new Date(e.completedAt).toLocaleDateString()),

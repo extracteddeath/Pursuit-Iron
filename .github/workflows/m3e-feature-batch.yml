@@ -2,6 +2,8 @@ name: M3E isolated feature batch
 on:
   push:
     branches: ['draft/m3e-numeric-history-after-b926']
+    paths-ignore:
+      - '**/*.md'
 permissions:
   contents: read
 concurrency:
@@ -13,6 +15,16 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - name: Verify exact build and record visual provenance
+        shell: bash
+        run: |
+          actual_sha="$(git rev-parse HEAD)"
+          test "$actual_sha" = "$GITHUB_SHA"
+          mkdir -p "$RUNNER_TEMP/m3e-batch"
+          printf 'commit=%s\nrun_id=%s\nrun_attempt=%s\n' "$actual_sha" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" > "$RUNNER_TEMP/m3e-batch/build-provenance.txt"
+          echo "M3E_VISUAL_BUILD_SHA=$actual_sha"
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -68,7 +80,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: m3e-feature-batch-visuals
+          name: m3e-feature-batch-visuals-${{ github.sha }}
           path: ${{ runner.temp }}/m3e-batch/
           if-no-files-found: ignore
           retention-days: 7

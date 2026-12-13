@@ -1,0 +1,33 @@
+// One native-portable topology authority for automatic construction and builder.
+// Preserve the rewrite's supported frequencies and original main topology
+// sequences for each restored family. These are weekly structures, not
+// branded loading protocols; do not expose protocol-dependent families here
+// until their dose and progression contracts are implemented.
+const repeat=(pattern,n)=>Array.from({length:n},(_,i)=>pattern[i%pattern.length]);
+const byFrequency=(pattern,counts)=>Object.fromEntries(counts.map(n=>[n,repeat(pattern,n)]));
+const raw={
+    full_body:byFrequency(['full'],[2,3,4,5,6]),
+    upper_lower:byFrequency(['upper','lower'],[2,3,4,5,6]),
+    ppl:byFrequency(['push','pull','legs'],[3,4,5,6]),
+    ulppl:{5:['upper','lower','push','pull','legs']},
+    pplul:{5:['push','pull','legs','upper','lower']},
+    arnold:{6:['chest_back','shoulders_arms','legs','chest_back','shoulders_arms','legs']},
+    hybrid:{5:['upper','lower','push','pull','legs']},
+    bro:{5:['chest','back_day','shoulders','legs','arms'],6:['chest','back_day','shoulders','legs','arms','legs']},
+    glute_focus:{3:['glute','upper','glute'],4:['glute','upper','glute','upper'],5:['glute','upper','glute','upper','core_day']},
+    torso_limbs:{4:['torso','limbs','torso','limbs'],5:['torso','limbs','torso','limbs','torso']},
+    ppla:{4:['push','pull','legs','shoulders_arms'],5:['push','pull','legs','upper','shoulders_arms']},
+    ula:{5:['upper','lower','upper','lower','arms']}
+};
+export const AUTOMATIC_TOPOLOGIES=Object.freeze(Object.fromEntries(Object.entries(raw).map(([split,counts])=>
+    [split,Object.freeze(Object.fromEntries(Object.entries(counts).map(([n,intents])=>[n,Object.freeze(intents)])))])));
+export const AUTOMATIC_SPLIT_FREQUENCIES=Object.freeze(Object.fromEntries(Object.entries(AUTOMATIC_TOPOLOGIES).map(([split,counts])=>
+    [split,Object.freeze(Object.keys(counts).map(Number))])));
+export function automaticSplitIntents(split,count){
+    return Object.hasOwn(AUTOMATIC_TOPOLOGIES,split)&&Number.isInteger(count)?
+        AUTOMATIC_TOPOLOGIES[split][count]??null:null;
+}
+export function automaticSplitMatches(split,intents){
+    const expected=Array.isArray(intents)?automaticSplitIntents(split,intents.length):null;
+    return !!expected&&expected.every((intent,i)=>intent===intents[i]);
+}

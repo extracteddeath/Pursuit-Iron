@@ -1853,7 +1853,7 @@ function LiveRosterEditor({active,railRows,busy,onApply}){
 }
 function LiveSequenceEditor({active,railRows,busy,onApply,scopeSlot=null}){
     const [draft,setDraft]=useState(null),names=new Map(railRows.map(r=>[r.id,r.name]));
-    const [partnerChoice,setPartnerChoice]=useState('');
+    const [partnerChoice,setPartnerChoice]=useState(''),[partnerMode,setPartnerMode]=useState('');
     const review=draft?.revision===active.revision?reviewLiveSequence(active,draft.choice,EXERCISES):null;
     const reviewRef=useRef(null);
     useEffect(()=>{if(review&&reviewRef.current){reviewRef.current.focus({preventScroll:true});reviewRef.current.scrollIntoView({block:'center',behavior:'instant'});}},[draft,active.revision]);
@@ -1873,18 +1873,32 @@ function LiveSequenceEditor({active,railRows,busy,onApply,scopeSlot=null}){
                 const options=reviewLivePairOptions(active,{slotId:r.id,expectedRevision:active.revision,includePartners:!!scopeSlot},EXERCISES);
                 const group=options.group,findOption=action=>options.options?.find(o=>o.choice.action===action);
                 const add=findOption('add'),remove=findOption('remove'),superset=findOption('add_superset'),convert=findOption('convert'),undo=findOption('undo_selection'),undoChange=findOption('undo_change'),unpairIssued=findOption('unpair_issued');
-                const partners=options.partners.flatMap(p=>p.options.filter(o=>o.review.status==='live_sequence_review'));
-                const selected=partners.find(o=>JSON.stringify([o.choice.partnerSlotId,o.choice.kind])===partnerChoice);
+                const partners=options.partners;
+                const eligible=p=>p.options.some(o=>o.review.status==='live_sequence_review');
+                const chosenPartner=partners.find(p=>p.partnerSlotId===partnerChoice&&eligible(p));
+                const selected=chosenPartner?.options.find(o=>o.choice.kind===partnerMode&&o.review.status==='live_sequence_review');
+                const sets=id=>active.rows.filter(row=>row.identity.slotId===id&&row.kind==='working').length;
+                const reason=o=>o.review.status==='live_sequence_review'?'Available':label(o.review.reason);
                 return h('div',{key:r.id,'data-live-sequence-slot':r.id},h('p',null,r.name+(group?' · '+label(group.kind):'')),
                     undoChange?.review.status==='live_sequence_review'&&action('Undo last pair change',()=>setDraft({revision:active.revision,choice:undoChange.choice}),busy,'text',{'data-live-pair-change-undo':true}),
-                    !group?h('div',null,action('Pair with next exercise',()=>setDraft({revision:active.revision,choice:{slotId:r.id,action:'add'}}),
+                    !group?h('div',null,!scopeSlot&&action('Pair with next exercise',()=>setDraft({revision:active.revision,choice:{slotId:r.id,action:'add'}}),
                         busy||add?.review.status!=='live_sequence_review','text',{'data-live-sequence-add':true}),
-                        action('Superset with next exercise',()=>setDraft({revision:active.revision,choice:{slotId:r.id,action:'add_superset'}}),
+                        !scopeSlot&&action('Superset with next exercise',()=>setDraft({revision:active.revision,choice:{slotId:r.id,action:'add_superset'}}),
                             busy||superset?.review.status!=='live_sequence_review','text',{'data-live-superset-add':true}),
-                        scopeSlot&&partners.length>0&&h('div',null,h('label',null,'Choose a partner',
-                            h('select',{'data-live-partner-choice':true,value:selected?partnerChoice:'',disabled:busy,onChange:e=>setPartnerChoice(e.target.value)},
-                                h('option',{value:''},'Select exercise and pairing type'),
-                                partners.map(o=>{const value=JSON.stringify([o.choice.partnerSlotId,o.choice.kind]);return h('option',{key:value,value},names.get(o.choice.partnerSlotId)+' · '+(o.choice.kind==='superset'?'Superset':'Sequential'));}))),
+                        scopeSlot&&h('div',{'data-pair-partner-step':true},h('label',null,'Choose a partner',
+                            h('select',{'data-live-partner-choice':true,value:chosenPartner?partnerChoice:'',disabled:busy,onChange:e=>{setPartnerChoice(e.target.value);setPartnerMode('');}},
+                                h('option',{value:''},'Select exercise'),
+                                partners.map(p=>h('option',{key:p.partnerSlotId,value:p.partnerSlotId,disabled:!eligible(p)},names.get(p.partnerSlotId)+' · '+sets(p.partnerSlotId)+' sets'+(eligible(p)?'':' · unavailable'))))),
+                            !partners.some(eligible)&&h('p',{role:'status'},'No compatible partner. You can add an exercise from today’s lineup.'),
+                            partners.filter(p=>!eligible(p)).map(p=>h('p',{key:p.partnerSlotId,className:'wpb-rewrite-support','data-pair-refused-partner':p.partnerSlotId},names.get(p.partnerSlotId)+' — '+p.options.map(o=>(o.choice.kind==='superset'?'Alternate: ':'Sequential: ')+reason(o)).join(' · '))),
+                            chosenPartner&&h('fieldset',{'data-live-pair-mode':true},
+                                h('legend',null,'Choose pairing mode'),
+                                h('p',null,sets(r.id)+' sets + '+sets(chosenPartner.partnerSlotId)+' sets'),
+                                ...chosenPartner.options.slice().reverse().map(o=>h('label',{key:o.choice.kind},
+                                    h('input',{type:'radio',name:'live-pair-mode',value:o.choice.kind,checked:partnerMode===o.choice.kind,disabled:busy||o.review.status!=='live_sequence_review',onChange:()=>setPartnerMode(o.choice.kind)}),
+                                    o.choice.kind==='superset'?'Alternate':'One after the other',
+                                    h('small',null,o.review.status!=='live_sequence_review'?reason(o):o.choice.kind==='superset'?'Alternate compatible sets; exact rest shown in review.':'Finish all sets of the first exercise, then the second. Ordinary rest retained.'))),
+                                h('p',{className:'wpb-rewrite-support'},'Nothing is preselected. Choose a mode to review.')),
                             action('Review selected pair',()=>setDraft({revision:active.revision,choice:selected.choice}),busy||!selected,'tonal',{'data-live-partner-review':true}))):
                         h(Fragment,null,unpairIssued?.review.status==='live_sequence_review'&&action('Unpair this workout',()=>setDraft({revision:active.revision,choice:unpairIssued.choice}),busy,'text',{'data-live-issued-unpair':true}),action('Unpair exercises',()=>setDraft({revision:active.revision,choice:remove.choice}),
                             busy||remove?.review.status!=='live_sequence_review','text',{'data-live-sequence-remove':true}),

@@ -47,7 +47,7 @@ export function reviewLiveAdjustment(state,slotId){
     const base=loadHundredths(pending.target.load);
     const comparable=r=>allowedRow(r)&&sameScope(r,pending)&&r.status==='performed'&&r.actual&&
         r.actual.unit===pending.target.unit&&loadHundredths(r.actual.load)===base&&
-        loadHundredths(r.target.load)===base&&int(r.actual.reps,1,100)&&int(r.actual.rir,0,10)&&r.actual.rirSource!=='prefilled'&&
+        loadHundredths(r.target.load)===base&&int(r.actual.reps,1,100)&&int(r.actual.rir,0,10)&&(state.issuance.effortEvidencePolicy!=='reported-effort-v1'||r.actual.rirSource!=='prefilled')&&
         r.actual.interrupted!==true&&r.actual.nonComparable!==true&&r.actual.pain!==true&&
         r.actual.techniqueBreakdown!==true;
     if(base===null||base<=0||!comparable(source))return hold('COMPARABLE_SAME_LOAD_OBSERVATION_REQUIRED');
@@ -108,7 +108,7 @@ export function reviewAdaptiveRest(state,slotId,asOf){
     const base=loadHundredths(pending.target.load);
     const comparable=r=>allowedRow(r)&&sameScope(r,pending)&&r.status==='performed'&&
         r.actual?.unit===pending.target.unit&&loadHundredths(r.actual.load)===base&&
-        loadHundredths(r.target.load)===base&&int(r.actual.reps,1,100)&&int(r.actual.rir,0,10)&&r.actual.rirSource!=='prefilled'&&
+        loadHundredths(r.target.load)===base&&int(r.actual.reps,1,100)&&int(r.actual.rir,0,10)&&(state.issuance.effortEvidencePolicy!=='reported-effort-v1'||r.actual.rirSource!=='prefilled')&&
         !r.actual.pain&&!r.actual.interrupted&&!r.actual.nonComparable&&!r.actual.techniqueBreakdown;
     if(base===null||base<=0||![prior,source].every(comparable))
         return holdRest('COMPARABLE_SAME_LOAD_OBSERVATIONS_REQUIRED');

@@ -72,7 +72,10 @@ export function constrainAmplifierProgression({workspace,reviewed,identity,unit,
 // Runtime hold is not a permanent plan edit. Follow the exact local
 // receipt chain until two consecutive tolerated held exposures exist.
 // Missing feedback keeps the optional extension off, not the workout.
-export function reviewAutomaticAmplifierHold({workspace,identity,unit,context,asOf,type,guard}={}){
+export function reviewAutomaticAmplifierHold(args){
+    return reviewAutomaticAmplifierHoldInternal(args,true);
+}
+function reviewAutomaticAmplifierHoldInternal({workspace,identity,unit,context,asOf,type,guard}={},strictEffort){
     const hold=id=>({policyVersion:'amplifier-exposure-hold-v1',type,
         receiptId:id,reason:'ADVERSE_PREVIOUS_EXTENSION'});
     const matching=(workspace.coachingReceipts??[]).filter(r=>r.unit===unit&&
@@ -128,10 +131,10 @@ export function reviewAutomaticAmplifierHold({workspace,identity,unit,context,as
         missing.push(r);
     }
     if(!matching.length)return {status:'hold_review',hold:null};
-    const comparable=(r,state,ctx,origin)=>!!(ctx&&state&&
+    const comparable=(r,state,ctx,origin,requireReported=strictEffort)=>!!(ctx&&state&&
         issuedFor(state)?.amplifierHold?.receiptId===origin&&
         amplifierExposure(state,r).status==='straight_only'&&!clockInterruptedExposure(state,identity.slotId)&&
-        !hasPrefilledEffort(state,identity,unit)&&
+        (!requireReported||!hasPrefilledEffort(state,identity,unit))&&
         !r.shortened&&!r.timeLimitedSession&&!r.temporarySession&&r.temporaryLoad===undefined&&
         !r.interruptionReturn&&!r.mixedEquipment&&!r.manualEffort&&same(r.progressionContext,ctx)&&
         r.plannedWorkingSets===ctx.sets&&r.sets.length===ctx.sets&&r.sets.every(s=>
@@ -199,7 +202,7 @@ export function reviewAutomaticAmplifierHold({workspace,identity,unit,context,as
             // marker shape. Later feedback corrections are not backdated.
             if(!actualOrigin?.adverse||actualOrigin.pain||!ctx||
                 held.some(x=>!x||x.completedAt<=adverse.completedAt||x.completedAt>issuedAt||
-                    issuedAt-x.completedAt>42*86400000||!comparable(x,replayFor(x),ctx,adverse.receiptId))||
+                    issuedAt-x.completedAt>42*86400000||!comparable(x,replayFor(x),ctx,adverse.receiptId,state.issuance.effortEvidencePolicy==='reported-effort-v1'))||
                 held[0].completedAt>=held[1].completedAt||
                 !same(preceding.map(x=>x.receiptId),[...resolution.heldReceiptIds].reverse())||
                 missingSince(held[0].completedAt,issuedAt)||newerAdverse(adverse,issuedAt,r.receiptId)||
@@ -240,7 +243,10 @@ export function reviewAutomaticAmplifierHold({workspace,identity,unit,context,as
 // Manual-only reentry: explicit straight-exposure events, not ordinary
 // unmarked visits, can establish the two consecutive tolerated holds.
 export function reviewManualAmplifierLineage(args){
-    const {workspace,identity,unit,context,asOf}=args,automatic=reviewAutomaticAmplifierHold(args);
+    return reviewManualAmplifierLineageInternal(args,true);
+}
+function reviewManualAmplifierLineageInternal(args,strictEffort){
+    const {workspace,identity,unit,context,asOf}=args,automatic=reviewAutomaticAmplifierHoldInternal(args,strictEffort);
     if(automatic.status!=='hold_review'||!automatic.hold)return automatic;
     const originId=automatic.hold.receiptId;
     const matches=r=>r.unit===unit&&fields.every(k=>r.identity?.[k]===identity[k]);
@@ -257,10 +263,10 @@ export function reviewManualAmplifierLineage(args){
     const origin=receipts.find(r=>r.receiptId===originId),originState=origin&&replay(origin);
     if(!originState)return fail('AMPLIFIER_HOLD_LINEAGE_REVIEW_REQUIRED',originId);
     if(amplifierExposure(originState,origin).pain||origin.planId!==args.planId||origin.dayId!==args.dayId)return automatic;
-    const held=(r,state,ctx)=>!!(state&&ctx&&r.completedAt>origin.completedAt&&
+    const held=(r,state,ctx,requireReported)=>!!(state&&ctx&&r.completedAt>origin.completedAt&&
         r.planId===origin.planId&&r.dayId===origin.dayId&&same(r.progressionContext,ctx)&&
         amplifierExposure(state,r).status==='straight_only'&&!clockInterruptedExposure(state,identity.slotId)&&
-        !hasPrefilledEffort(state,identity,unit)&&
+        (!requireReported||!hasPrefilledEffort(state,identity,unit))&&
         !r.shortened&&!r.timeLimitedSession&&!r.temporarySession&&r.temporaryLoad===undefined&&
         !r.interruptionReturn&&!r.mixedEquipment&&!r.manualEffort&&!(r.supplementalSets?.length)&&
         r.plannedWorkingSets===ctx.sets&&r.sets.length===ctx.sets&&r.sets.every(s=>
@@ -271,11 +277,11 @@ export function reviewManualAmplifierLineage(args){
             e.at>=origin.completedAt&&e.at<=r.completedAt&&
             same(e.review.actuals,state.rows.filter(row=>row.kind==='working'&&row.identity.slotId===identity.slotId)
                 .map(row=>({id:row.id,actual:row.actual,target:row.target})))));
-    function proof(at,ctx){
+    function proof(at,ctx,requireReported=strictEffort){
         const prior=receipts.filter(r=>r.completedAt<=at).slice(0,2);
         if(prior.length!==2||prior[0].completedAt<=prior[1].completedAt||prior.some(r=>at-r.completedAt>42*86400000))return null;
         const states=prior.map(replay);
-        if(!states.every(Boolean)||!prior.every((r,i)=>held(r,states[i],ctx)))return null;
+        if(!states.every(Boolean)||!prior.every((r,i)=>held(r,states[i],ctx,requireReported)))return null;
         for(const snapshot of snapshots){
             if(snapshot.finishedAt<prior[1].completedAt||snapshot.finishedAt>at)continue;
             if(!snapshot.rows?.some(row=>row.kind==='working'&&matches({identity:row.identity,unit:row.issuedTarget?.unit})))continue;
@@ -301,7 +307,7 @@ export function reviewManualAmplifierLineage(args){
         if(!state||markers.length!==1)return fail('AMPLIFIER_HOLD_LINEAGE_REVIEW_REQUIRED',receipt.receiptId);
         const marker=markers[0],ctx=state.issuance.exercises.find(e=>e.identity.slotId===identity.slotId)?.progressionContext;
         if(receipt.planId!==origin.planId||receipt.dayId!==origin.dayId||marker.approved!==true||marker.review.reentry.reviewedAt>marker.at||
-            !same(marker.review.reentry,proof(marker.review.reentry.reviewedAt,ctx)))return fail('AMPLIFIER_HOLD_LINEAGE_REVIEW_REQUIRED',receipt.receiptId);
+            !same(marker.review.reentry,proof(marker.review.reentry.reviewedAt,ctx,state.issuance.effortEvidencePolicy==='reported-effort-v1')))return fail('AMPLIFIER_HOLD_LINEAGE_REVIEW_REQUIRED',receipt.receiptId);
         // Completing the stages alone does not establish tolerance if the
         // clock had to be recovered within this exact physical exposure.
         if(amplifierExposure(state,receipt).status==='completed'&&
@@ -327,9 +333,9 @@ export function verifyManualAmplifierDecisionProvenance(workspace,state,slotId=n
         const held=e.type==='record_manual_amplifier_hold';
         const asOf=held?e.at:q.reentry?.reviewedAt;
         if(!Number.isSafeInteger(asOf)||asOf<state.issuance.issuedAt||asOf>e.at)return false;
-        const reviewed=reviewManualAmplifierLineage({workspace:prior,identity:ex.identity,unit:ex.unit,
+        const reviewed=reviewManualAmplifierLineageInternal({workspace:prior,identity:ex.identity,unit:ex.unit,
             planId:state.issuance.planId,dayId:state.issuance.dayId,context:ex.progressionContext,
-            asOf,type:held?q.type:q.protocol?.type});
+            asOf,type:held?q.type:q.protocol?.type},state.issuance.effortEvidencePolicy==='reported-effort-v1');
         if(reviewed.status!=='hold_review'||(held?!same(reviewed.hold,q.hold):
             reviewed.hold!==null||!same(reviewed.reentry,q.reentry)))return false;
     }
@@ -351,8 +357,8 @@ export function verifyIssuedAmplifierDecisionProvenance(workspace,state,slotId=n
         coachingReceipts:(workspace.coachingReceipts??[]).filter(r=>r.workoutId!==state.workoutId&&r.completedAt<=asOf)};
     for(const ex of marked){
         const type=ex.amplifierHold?.type??ex.technique?.protocol?.type;
-        const reviewed=reviewAutomaticAmplifierHold({workspace:prior,identity:ex.identity,unit:ex.unit,
-            context:ex.progressionContext,asOf,type});
+        const reviewed=reviewAutomaticAmplifierHoldInternal({workspace:prior,identity:ex.identity,unit:ex.unit,
+            context:ex.progressionContext,asOf,type},state.issuance.effortEvidencePolicy==='reported-effort-v1');
         if(reviewed.status!=='hold_review'||(ex.amplifierHold?
             !same(reviewed.hold,ex.amplifierHold):
             reviewed.hold!==null||!same(reviewed.reentry,ex.amplifierReentry)))return false;

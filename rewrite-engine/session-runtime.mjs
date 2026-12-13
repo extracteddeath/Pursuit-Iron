@@ -73,7 +73,7 @@ export function validFreestyleIssuance(input){
     const empty=Array.isArray(input?.exercises)&&input.exercises.length===0;
     const progression=f?.progression,reconfirmed=f?.reconfirmedRoutine,paired=f?.pairedRoutine;
     if(!f||Object.keys(f).sort().join(',')!==(empty?'emptyGymId,inventory,kind,schemaVersion':progression&&paired?'inventory,kind,pairedRoutine,progression,schemaVersion':progression?'inventory,kind,progression,schemaVersion':reconfirmed&&paired?'inventory,kind,pairedRoutine,reconfirmedRoutine,schemaVersion':reconfirmed?'inventory,kind,reconfirmedRoutine,schemaVersion':paired?'inventory,kind,pairedRoutine,schemaVersion':'inventory,kind,schemaVersion')||f.schemaVersion!==1||f.kind!=='authored_unscheduled'||
-        input.planRevision!=='freestyle-v1'||Object.keys(input).some(k=>!['workoutId','planRevision','issuedAt','exercises','freestyle','restTimerPolicy',...(paired?['executionGroups']:[])].includes(k))||
+        input.planRevision!=='freestyle-v1'||Object.keys(input).some(k=>!['workoutId','planRevision','issuedAt','exercises','freestyle','restTimerPolicy','effortEvidencePolicy',...(paired?['executionGroups']:[])].includes(k))||
         !Array.isArray(input.exercises)||!int(input.exercises.length,0,30)||!Array.isArray(f.inventory)||f.inventory.length!==input.exercises.length||empty&&!key(f.emptyGymId))
         return false;
     const slots=new Set(),gyms=new Set();
@@ -171,6 +171,11 @@ function issueWorkoutWithPolicy(input,replaying){
     // issuance is preserved only when reconstructing recorded events.
     if(!replaying&&input.exercises.some(e=>e?.technique))
         input={...input,amplifierTriggerPolicy:'all-working-sets-v2'};
+    if(input.effortEvidencePolicy!==undefined&&input.effortEvidencePolicy!=='reported-effort-v1')
+        return refuse('INVALID_EFFORT_EVIDENCE_POLICY');
+    // Preserve historical replay authority. Newly issued workouts carry the
+    // stricter evidence contract for their entire event stream.
+    if(!replaying)input={...input,effortEvidencePolicy:'reported-effort-v1'};
     if(input.restTimerPolicy!==undefined&&input.restTimerPolicy!=='exact-source-v2')
         return refuse('INVALID_REST_TIMER_POLICY');
     if(!replaying)input={...input,restTimerPolicy:'exact-source-v2'};

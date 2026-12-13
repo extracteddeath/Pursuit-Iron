@@ -95,3 +95,23 @@ test('known prefilled RIR cannot drive live rep, weight or rest advice; explicit
     const accepted=apply(r,'accept_live_advice',{rowId:r.rows[2].id,adviceId:decision.advice.id});
     assert.deepEqual(restoreWorkout(accepted).state,accepted);
 });
+
+
+test('unversioned live advice history retains its original evidence and new sessions refuse known prefill',()=>{
+    const policy={enabled:true,adaptiveRest:true,role:'hypertrophy_isolation',method:'double',reps:[8,12],rir:2,
+        inventory:{kind:'grid',unit:'lb',minimum:5,maximum:200,increment:5}};
+    let s=start({livePolicy:policy});
+    assert.equal(s.issuance.effortEvidencePolicy,'reported-effort-v1');
+    const historic=structuredClone(s);delete historic.issuance.effortEvidencePolicy;
+    let old=restoreWorkout(historic).state;
+    old=complete(old,0,{...actual(6,0),rirSource:'prefilled'});
+    old=complete(old,1,{...actual(6,0),rirSource:'prefilled'});
+    const decision=advice(old);
+    assert.equal(decision.reason,'suggest_load_reduction');
+    old=apply(old,'accept_live_advice',{rowId:old.rows[2].id,adviceId:decision.advice.id});
+    assert.deepEqual(restoreWorkout(old).state,old);
+    s=complete(s,0,{...actual(6,0),rirSource:'prefilled'});
+    s=complete(s,1,{...actual(6,0),rirSource:'prefilled'});
+    assert.equal(advice(s).status,'live_hold');
+    assert.equal(reviewAdaptiveRest(s,'a',s.lastEventAt).status,'rest_hold');
+});

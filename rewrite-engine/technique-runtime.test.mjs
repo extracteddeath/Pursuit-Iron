@@ -658,3 +658,23 @@ test('prefilled final effort cannot trigger any amplifier; same numeric reported
         assert.deepEqual(restoreWorkout(reported).state,reported);
     }
 });
+
+
+test('historical unversioned amplifier events replay under their original effort rules; new issuance cannot omit the guard',()=>{
+    let s=start('myo_reps');
+    assert.equal(s.issuance.effortEvidencePolicy,'reported-effort-v1');
+    s=complete(s,0,actual(100));s=complete(s,1,actual(100));
+    const old=structuredClone(complete(s,2,{...actual(90),rirSource:'reported'}));
+    delete old.issuance.effortEvidencePolicy;
+    old.events.at(-1).actual.rirSource='prefilled';
+    old.rows[2].actual.rirSource='prefilled';
+    assert.deepEqual(restoreWorkout(old).state,old);
+    const restored=restoreWorkout(old).state;
+    assert.equal(restored.rows.length,6);
+    const modern=complete(s,2,{...actual(90),rirSource:'prefilled'});
+    assert.equal(modern.rows.length,3);
+    assert.deepEqual(restoreWorkout(modern).state,modern);
+    const invalid=setup();invalid.effortEvidencePolicy='unknown';
+    assert.equal(issueWorkout(invalid).reason,'INVALID_EFFORT_EVIDENCE_POLICY');
+    console.log('M3E_EFFORT_POLICY_REPLAY',JSON.stringify({legacyExact:true,modernGuard:true,modernReplay:true,unknownRefused:true}));
+});

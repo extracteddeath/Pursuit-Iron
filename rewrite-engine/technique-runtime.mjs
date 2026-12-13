@@ -47,7 +47,7 @@ export function extensionRows(state,base,manualConfig){
     // A numeric draft is not a report of exertion. Legacy unmarked actuals
     // retain their established interpretation; explicitly prefilled effort
     // cannot authorize additional near-failure work.
-    if(base.actual?.rirSource==='prefilled')return {reason:'FINAL_WORKING_EFFORT_NOT_REPORTED',rows:[]};
+    if(state.issuance.effortEvidencePolicy==='reported-effort-v1'&&base.actual?.rirSource==='prefilled')return {reason:'FINAL_WORKING_EFFORT_NOT_REPORTED',rows:[]};
     const checked=reviewTechniqueLoads({technique:config.protocol,inventory:config.inventory,
         slotId:base.identity.slotId,workingSets:work.length,
         baseSet:{...base.actual,position:base.position,slotId:base.identity.slotId,
@@ -171,7 +171,7 @@ export function reviewManualAmplifierHold(state,q){
         !['drop_set','myo_reps','lengthened_partials'].includes(q.type)||q.baseRowId!==work.at(-1)?.id||
         work.length!==ctx.sets||work.some(r=>r.status!=='performed'||r.target.owner!=='prescription'||
             r.actual?.pain||r.actual?.interrupted||r.actual?.nonComparable||r.actual?.techniqueBreakdown||
-            r.actual?.rir==null||r.actual.rirSource==='prefilled'||r.actual.rir<ctx.rir||r.actual.reps<ctx.reps[0]||
+            r.actual?.rir==null||(state.issuance.effortEvidencePolicy==='reported-effort-v1'&&r.actual.rirSource==='prefilled')||r.actual.rir<ctx.rir||r.actual.reps<ctx.reps[0]||
             r.issuedTarget.repBridge||r.issuedTarget.amrap||r.issuedTarget.failure||
             ['exerciseId','slotId','gymId','equipmentInstanceId','attachmentId'].some(k=>r.identity[k]!==ex.identity[k]))||
         JSON.stringify(q.actuals)!==JSON.stringify(work.map(r=>({id:r.id,actual:r.actual,target:r.target}))))

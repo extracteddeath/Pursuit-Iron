@@ -5519,6 +5519,15 @@ function BuilderForm({busy,onReview,failedReview,choices:q,setChoices:setQ,lift,
             weeks:p.phase==='peak'?3:p.phase==='hypertrophy_accumulation'?6:4})):old.phases};
     });
     const phaseChange=(i,k,v)=>setQ(old=>({...old,phases:old.phases.map((p,j)=>i===j?{...p,[k]:v}:p)}));
+    const moveDraftBlock=(index,direction)=>setQ(old=>{
+        const other=index+direction;
+        // Authored per-block percentage stages have explicit succession
+        // constraints. Do not reorder their meaning behind the athlete.
+        if(rotation||old.operation==='create_program'||old.anchors.some(a=>a.percentageStages)||
+            other<0||other>=old.phases.length)return old;
+        const phases=[...old.phases];[phases[index],phases[other]]=[phases[other],phases[index]];
+        return {...old,phases};
+    });
     const lifts=EXERCISES.filter(e=>e.flags?.compound&&!e.flags?.bodyweight&&!q.excludedExerciseIds.includes(e.id)).map(e=>({value:e.id,label:e.name??label(e.id)}));
     const percentageOption=builderPercentageOption(lift.percentage);
     const selectedLift=EXERCISES.find(e=>e.id===lift.exerciseId);
@@ -5675,7 +5684,16 @@ function BuilderForm({busy,onReview,failedReview,choices:q,setChoices:setQ,lift,
                         action('Use stage 1 in every block',()=>update('anchors',q.anchors.map((b,j)=>{if(i!==j)return b;const {percentageStages,...rest}=b;return rest;})),busy,'text'))),
             action('Remove exposure',()=>update('anchors',q.anchors.filter((_,j)=>i!==j)),busy)))]),
         group('Training blocks',[
-        q.phases.map((p,i)=>h('div',{key:i,className:'wpb-rewrite-builder-block'},rotation?h('h4',null,label(p.phase)):choose('Phase '+(i+1),p.phase,values(BUILDER_PHASES),v=>phaseChange(i,'phase',v)),
+        h('div',{className:'wpb-builder-cycle-summary','data-builder-cycle-summary':true},
+            h('strong',null,q.phases.reduce((n,p)=>n+(Number.isFinite(p.weeks)?p.weeks:0),0)+' weeks total'),
+            h('span',null,q.phases.length+' '+(q.phases.length===1?'block':'blocks')),
+            h('p',{className:'wpb-rewrite-support'},rotation?'Your selected coaching strategy sets the phase order. Review each duration.':'Arrange blocks in training order. Review the full cycle before saving.')),
+        !rotation&&q.anchors.some(a=>a.percentageStages)&&h('p',{className:'wpb-rewrite-support'},'Block order is protected by your explicitly assigned lift-loading stages. Edit those stages before changing the order.'),
+        q.phases.map((p,i)=>h('div',{key:i,className:'wpb-rewrite-builder-block','data-builder-cycle-block':i},
+            h('div',{className:'wpb-builder-cycle-block-heading'},h('span',null,'Block '+(i+1)),!rotation&&q.operation!=='create_program'&&q.phases.length>1&&!q.anchors.some(a=>a.percentageStages)&&h('div',{className:'wpb-builder-cycle-block-order'},
+                action('Move earlier',()=>moveDraftBlock(i,-1),busy||i===0,'text',{type:'button','data-builder-block-move':'earlier','aria-label':'Move block '+(i+1)+' earlier'}),
+                action('Move later',()=>moveDraftBlock(i,1),busy||i===q.phases.length-1,'text',{type:'button','data-builder-block-move':'later','aria-label':'Move block '+(i+1)+' later'}))),
+            rotation?h('h4',null,label(p.phase)):choose('Phase '+(i+1),p.phase,values(BUILDER_PHASES),v=>phaseChange(i,'phase',v)),
             num('Weeks',p.weeks,rotation?Math.max(p.phase==='peak'?2:1,strategy.phases[i].minWeeks):1,
                 rotation?strategy.phases[i].maxWeeks:104,v=>phaseChange(i,'weeks',v)),
             !rotation&&i>0&&action(q.anchors.some(a=>a.percentageStages)?'Remove block and its stage':'Remove block',()=>setQ(old=>removeBuilderBlock(old,i)),busy))),

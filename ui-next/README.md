@@ -23,6 +23,28 @@ Use a private window (or clear site data) for a fresh seed. `theme=` takes any o
 
 `rewrite-engine/browser-training-entry.mjs` has a guarded hook. Open the app with `?ui=next`, which sets `localStorage['pi:ui-next']='1'`. `?ui=classic` turns it off. When the flag is off, nothing changes. Before production: add `ui-next/` to `scripts/finalize-release.mjs` runtime files so it works offline, or remove the hook.
 
+## How screens are built now (compiled boards + adapters)
+
+The prototype's boards are compiled, not re-typed:
+
+```bash
+node ui-next/tools/boards.mjs <dir with the handoff's .dc.html files> Main Workout Plan …
+```
+
+- **`boards/<Name>.js` + `.css`.** These hold the board's exact markup and styles as a React render function. **Don't edit them; recompile.**
+- **`boards.config.json`.** Holds per-board fixes so the source boards stay untouched:
+  - `replace` binds text the board hard-codes (e.g. "Full Body B" → `{{title}}`). It can also inject a `<sc-for>` loop.
+  - `gate` wraps a part in a condition. Use it to hide what the engine can't back yet.
+- **`adapters/<Name>.js`.** One small class per board. It reads the screen and the dashboards (`this.fetch(rev => session.readX({workspaceRevision: rev}))`), keeps UI-only state, calls session commands through `this.run(...)`, and returns the same keys the board's demo logic returned. `boards/logic/<Name>.js` is that demo logic, kept as the reference for which keys a board expects.
+- **`adapters/index.js`.** Registers a board, plus its tablet variant used at ≥840px.
+- **`board.js`.** Holds `BoardView` and the `Adapter` base class. `run` retries `TRAINING_COMMAND_PENDING` and refreshes. `fetch` reads with a fresh revision and retries stale or pending refusals.
+- **Navigation.** Board links call `$go('<Board>')`; dynamic links may carry params (`Session.dc.html?workoutId=…`). A board that isn't registered falls back to the classic rewrite screen.
+
+### Checking a port
+
+- **Compile check:** `node ui-next/tools/protoshots.mjs out Main Workout`. This renders compiled boards with their own demo logic, to compare with the handoff's screen exports.
+- **Real data:** use `PROFILE=/tmp/nx-profile node ui-next/tools/dump.mjs 8`. It seeds a persistent browser profile on port 8765 with 8 simulated workouts through the real protocol, starts a 9th, and writes `/tmp/fx-*.json`. Then run `PROFILE=/tmp/nx-profile node ui-next/tools/look.mjs out "Workout" "Progress|document.querySelectorAll('[role=tab]')[1].click()"`. It screenshots routes after optional in-page actions. `SIZE=1280x800`, `MODE=dark` and `EVAL='…'` are available.
+
 ## Structure
 
 ```
@@ -47,7 +69,25 @@ Rules that keep it simple:
 3. **Every engine action keeps its exact review → accept protocol** (`reviewStart` → `acceptStart`, `reviewPlan…` → `acceptPlanSettings`). Screens re-request the review whenever the form changes, so what is shown is what the engine would issue. The session runs one command at a time: retry `TRAINING_COMMAND_PENDING` (see `screens/prep.js`).
 4. **Every tap target is at least 48dp, and every screen is checked at 320 and 1280** with `tools/shots.mjs` before it is called done.
 
-## Ported so far
+## Ported so far (engine-backed)
+
+| Route | Boards | Engine |
+|---|---|---|
+| Today | hand-ported (screens/today.js) | `read()` |
+| Workout preparation | hand-ported (screens/prep.js) | `reviewStart`, `acceptStart` |
+| Workout logger | Workout, WorkoutTablet | `event` (complete/undo/edit_actual/skip/finish/reorder/pause/resume/edit_live_sequence), `adjustRest`, `recoverClock`, `applyLevel`, live set addition, `saveExerciseNote`, `readHistory` |
+| Recap | Recap, RecapTablet | `readHistory` (recapEvidence), `saveWorkoutFeedback` |
+| Plan | Plan, PlanTablet | plan weeks, calendar, week audit ledgers |
+| Progress | Progress, ProgressTablet | `readHistory`, `readPerformanceDashboard`, `readStrengthDashboard`, `readProfileDashboard` |
+| Exercises | Exercises, ExercisesTablet | catalog, favourites (`reviewProfileChange`), `readHistory`, `readGymDashboard` |
+| You, Settings | You(+Tablet), Settings(+Tablet) | strength/achievements, profile, gyms, injuries; palette via `applyPresentationTheme` |
+| Coach | Coach, CoachTablet | plan/mode, `readHistory`, `reviewNextBlock` |
+| Workout detail | Session | `readHistory`, `reviewHistoryCorrection` → `acceptHistoryCorrection`, workout notes |
+| Gyms | Gyms | `readGymDashboard`, `reviewGymChange` → `acceptGymChange` |
+
+Not ported yet (classic fallback): Builder, BuilderAdvanced, Onboarding, Program, ProgramLibrary, Search, Tools, Data, Injuries, Reminders, CoachManage, CoachProposal, CoachModes, CoachPermissions, Review, StrengthStandards, TodayRest, LiftDetail, Body, Themes, QuickStart, GymEditor, ExerciseEditor and the remaining spec boards. Engine gaps found while porting are in **ENGINE-HANDOFF.md**.
+
+## Ported so far (first pass)
 
 | Route | Prototype board | Engine calls | Brief items |
 |---|---|---|---|

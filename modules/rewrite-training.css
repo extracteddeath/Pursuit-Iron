@@ -2691,3 +2691,19 @@
   #root .wpb .wpb-rewrite-rest-card:has(.wpb-compact-rest-more:not([open]))>details:not([open]){display:none}
   #root .wpb .wpb-m3-workout-dock{gap:4px;padding-block:4px max(4px,env(safe-area-inset-bottom))}
 }
+
+/* A closed compact overview retains the eight-row work surface. Secondary
+   session actions remain reachable by expanding Details; no engine state
+   or draft ownership changes with this presentation. */
+@media(max-height:699px){
+  #root .wpb .wpb-m3-workout-logger[data-compact-chrome="closed"] .wpb-m3-supplemental-actions{display:none}
+  #root .wpb .wpb-m3-workout-logger[data-compact-chrome="closed"] [data-compact-row="true"][data-compact-open="false"]:not(:has(form:focus-within)){box-sizing:border-box;min-height:52px;padding:0 4px}
+  #root .wpb .wpb-m3-workout-logger[data-compact-chrome="closed"] [data-compact-row="true"]>.wpb-compact-set-line{min-height:51px}
+  #root .wpb .wpb-m3-workout-logger[data-compact-chrome="closed"] .wpb-compact-set-summary{min-height:51px}
+  #root .wpb .wpb-m3-workout-shell:has([data-compact-chrome="closed"]) .wpb-level-dock{display:none!important}
+  #root .wpb .wpb-m3-workout-dock .wpb-rewrite-rest-card:has(.wpb-compact-rest-controls){padding:4px 8px;margin:0;border-radius:12px}
+  #root .wpb .wpb-m3-workout-dock .wpb-rewrite-rest-card .wpb-compact-rest-controls{gap:2px}
+  #root .wpb .wpb-m3-workout-dock .wpb-rewrite-rest-card .wpb-compact-rest-more:not([open])>summary{padding-inline:4px}
+  #root .wpb .wpb-m3-workout-shell:has([data-compact-chrome="closed"] form:focus-within) .wpb-m3-workout-dock>.wpb-ui-action{display:none}
+  #root .wpb .wpb-m3-workout-shell:has([data-compact-chrome="closed"] form:focus-within) .wpb-m3-workout-dock{padding-block:2px}
+}

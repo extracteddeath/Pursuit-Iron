@@ -4060,6 +4060,28 @@ try{
             await setBuilderField('Exercise','barbell_bench');
             await setBuilderField('Required working sets','8');
             await clickText('Add lift exposure');
+            const strengthExposure='[data-builder-strength-exposure="d1:barbell_bench"]';
+            await visible(strengthExposure);
+            await page.click(strengthExposure+' details > summary');
+            const editedSets=strengthExposure+' input[type="number"]';
+            await page.$eval(editedSets,el=>{
+                Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,'7');
+                el.dispatchEvent(new Event('input',{bubbles:true}));
+            });
+            await page.waitForFunction(selector=>document.querySelector(selector)?.textContent.includes('7 sets'),{},strengthExposure);
+            await builderStep(6);
+            assert.ok(await page.$eval('[data-builder-review-section="4"]',el=>el.textContent.includes('7 sets')));
+            await builderStep(4);
+            assert.equal(await page.$eval(editedSets,el=>el.value),'7');
+            await page.$eval(editedSets,el=>{
+                Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,'8');
+                el.dispatchEvent(new Event('input',{bubbles:true}));
+            });
+            await page.waitForFunction(selector=>document.querySelector(selector)?.textContent.includes('8 sets'),{},strengthExposure);
+            assert.equal(await page.$eval('[data-builder-strength-summary] [data-builder-strength-lift="barbell_bench"]',el=>el.textContent.includes('1 exposures')),true);
+            assert.deepEqual(await probe(),genesis);
+            await capture(page,'definitive-builder-strength-exposure-edit-393');
+            console.log('M3E_BUILDER_STRENGTH_EXPOSURE_EDIT',JSON.stringify({actual:true,edited:true,reviewRetained:true,reversible:true,readOnly:true}));
             await setBuilderField('Exercise','barbell_ohp');
             await setBuilderField('Required working sets','3');
             await clickText('Add lift exposure');

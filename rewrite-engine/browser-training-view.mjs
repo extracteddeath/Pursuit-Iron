@@ -5728,7 +5728,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
     const [newNoteVersion,setNewNoteVersion]=useState(0);
     const [feedbackTarget,setFeedbackTarget]=useState(null);
     const [pairTool,setPairTool]=useState(null);
-    const [levelSheet,setLevelSheet]=useState(null);
+    const [levelSheet,setLevelSheet]=useState(null),[levelSaveUnknown,setLevelSaveUnknown]=useState(false);
     const [frameTheme,setFrameTheme]=useState(()=>readPresentationTheme());
     const [workoutCompletion,setWorkoutCompletion]=useState(null);
     const loadBuilderDraft=()=>({session,value:builderDraftStore?.read()??null});
@@ -5880,6 +5880,11 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
     const levelStock=workoutView?.actualEntryStock?.bySlotId?.[selectedWorkoutSlot];
     const levelAvailable=levelRows.length>0&&levelRows.every(r=>!r.manualSupplementalSet&&!r.acceptedLiveAdvice&&ordinaryPendingTargetEditable(active,r))&&!!levelStock?.loads?.length;
     const latestLevel=active?.events.at(-1)?.type==='level_remaining'?active.events.at(-1):null;
+    const settleLevel=result=>{
+        if(result.status==='training_ready'){setLevelSaveUnknown(false);setLevelSheet(null);}
+        else if(result.reason==='PERSISTENCE_RESULT_UNKNOWN'){setLevelSaveUnknown(true);setLevelSheet(null);setMessage('Level save unconfirmed. Retry the original request to check whether it was recorded.');}
+        else {setLevelSaveUnknown(false);}
+    };
     const chooseWorkoutExercise=index=>{
         if(!active||busy||pending.current)return;
         const slot=railRows[index]?.id;if(!slot)return;
@@ -7835,7 +7840,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             h(LiveSequenceEditor,{key:'scoped-pair:'+active.workoutId+':'+pairTool.slotId,scopeSlot:pairTool.slotId,active,railRows,busy,
                 onApply:sequenceChange=>run(()=>session.event({workspaceRevision:screen.workspaceRevision,workoutRevision:active.revision,type:'edit_live_sequence',sequenceChange}),result=>{if(result.status==='training_ready')setPairTool(null);})}),
             action('Close exercise pairing',()=>setPairTool(null),busy,'text')),
-        page==='Workout'&&active&&levelSheet?.workoutId===active.workoutId&&levelSheet.revision===active.revision&&h(LevelRemainingSheet,{active,slotId:levelSheet.slotId,stock:workoutView.actualEntryStock?.bySlotId?.[levelSheet.slotId],busy,onClose:()=>setLevelSheet(null),onApply:review=>run(()=>session.applyLevel({workspaceRevision:screen.workspaceRevision,workoutRevision:active.revision,review,accepted:true}),result=>{if(result.status==='training_ready')setLevelSheet(null);})}),
+        page==='Workout'&&active&&levelSheet?.workoutId===active.workoutId&&levelSheet.revision===active.revision&&h(LevelRemainingSheet,{active,slotId:levelSheet.slotId,stock:workoutView.actualEntryStock?.bySlotId?.[levelSheet.slotId],busy,onClose:()=>setLevelSheet(null),onApply:review=>run(()=>session.applyLevel({workspaceRevision:screen.workspaceRevision,workoutRevision:active.revision,review,accepted:true}),settleLevel)}),
         globalSearchOpen&&searchAvailable&&h(GlobalSearchSheet,{sources:searchSources,onPick:pickGlobalSearch,onClose:()=>setGlobalSearchOpen(false),scopeDescription:'Search exercises, saved programs, completed workouts, settings and app destinations.',coverageDescription:currentWorkoutSearch?(currentWorkoutSearch.complete?'All '+currentWorkoutSearch.total+' verified completed workouts indexed. Original archive references are separate.':'Latest '+currentWorkoutSearch.workouts.length+' of '+currentWorkoutSearch.total+' verified completed workouts indexed. Open Training history for older workouts.'):'Completed workout search unavailable. Open Training history to review recorded workouts.',searchLabel:'Search exercises, programs, settings and app destinations',searchPlaceholder:'Exercises, programs, workouts, settings'}),
         calculator&&calculator.dashboard.workspaceRevision===screen?.workspaceRevision&&h(RewriteCalculator,{dashboard:calculator.dashboard,tab:calculator.tab,contextRow:calculator.contextRow,initialDraftLoad:calculator.initialDraftLoad,contextInventory:calculator.contextInventory,onClose:()=>setCalculator(null)}),
         page!=='Home'&&page!=='Workout'&&active&&h('div',{className:'wpb-rewrite-resume'},
@@ -7871,9 +7876,10 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                         h('p',null,'Restart remaining rest to preserve the active exercise sequence.'):
                         action('Dismiss countdown',()=>recover('dismiss_countdown'),busy)),
                 ),
-            (levelAvailable||latestLevel)&&h('div',{className:'wpb-level-dock',style:{gridColumn:'1 / -1',display:'flex',gap:8}},
-                levelAvailable&&action('Level',()=>setLevelSheet({workoutId:active.workoutId,revision:active.revision,slotId:selectedWorkoutSlot}),busy,'tonal',{'data-level-open':true}),
-                latestLevel&&action('Undo Level',()=>run(()=>session.applyLevel({workspaceRevision:screen.workspaceRevision,workoutRevision:active.revision,sourceEventId:latestLevel.id,accepted:true})),busy,'text',{'data-level-undo':true})),
+            (levelAvailable||latestLevel||levelSaveUnknown)&&h('div',{className:'wpb-level-dock',style:{display:'flex',gap:8}},
+                levelSaveUnknown?action('Retry Level save',()=>run(()=>session.retryLevelSave(),settleLevel),busy,'tonal',{'data-level-retry':true}):h(Fragment,null,
+                    levelAvailable&&action('Level',()=>setLevelSheet({workoutId:active.workoutId,revision:active.revision,slotId:selectedWorkoutSlot}),busy,'tonal',{'data-level-open':true}),
+                    latestLevel&&action('Undo Level',()=>run(()=>session.applyLevel({workspaceRevision:screen.workspaceRevision,workoutRevision:active.revision,sourceEventId:latestLevel.id,accepted:true}),settleLevel),busy,'text',{'data-level-undo':true}))),
             h(UiAction,{variant:'tonal','data-icon-only':true,'aria-label':'Previous exercise',disabled:busy||selectedWorkoutIndex===0,onClick:()=>chooseWorkoutExercise(selectedWorkoutIndex-1)},
                 h(ChevronLeft,{size:22,'aria-hidden':true})),
             focusMode&&focusRow?h(UiAction,{variant:'primary',disabled:busy||focusRow.status!=='pending',onClick:submitFocusedSet,'data-workout-dock-log':true},

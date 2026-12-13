@@ -257,8 +257,8 @@ let browser;
 try{
     browser=await puppeteer.launch({executablePath:process.env.CHROME_BIN||'/usr/bin/google-chrome',
         headless:true,protocolTimeout:process.env.PURSUIT_FREESTYLE_ONLY==='1'?2400000:uiBatchOnly||process.env.PURSUIT_SPECIALIZED_RECOVERY==='1'?1080000:600000,args:['--no-sandbox','--disable-dev-shm-usage']});
-    if(process.env.PURSUIT_GENERAL_PHUL_ONLY==='1'||process.env.PURSUIT_GENERAL_PHAT_ONLY==='1'){
-        const split=process.env.PURSUIT_GENERAL_PHAT_ONLY==='1'?'phat':'phul';
+    if(process.env.PURSUIT_GENERAL_PHUL_ONLY==='1'||process.env.PURSUIT_GENERAL_PHAT_ONLY==='1'||process.env.PURSUIT_GENERAL_531_ONLY==='1'){
+        const split=process.env.PURSUIT_GENERAL_531_ONLY==='1'?'five_three_one':process.env.PURSUIT_GENERAL_PHAT_ONLY==='1'?'phat':'phul';
         const context=await browser.createBrowserContext(),page=await context.newPage();
         try{
             await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});

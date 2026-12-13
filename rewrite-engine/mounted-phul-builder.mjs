@@ -8,8 +8,8 @@ import {RewriteTrainingScreen} from './browser-training-view.mjs';
 import {restoreWorkout} from './session-runtime.mjs';
 
 export async function runMountedPhulBuilder({split='phul'}={}){
-    if(!['phul','phat'].includes(split))throw Error('Unsupported mounted mixed method');
-    const title=split.toUpperCase(),count=split==='phat'?5:4;
+    if(!['phul','phat','five_three_one'].includes(split))throw Error('Unsupported mounted method');
+    const wave=split==='five_three_one',title=wave?'Main-Lift Waves':split.toUpperCase(),count=split==='phat'?5:4;
     const check=(condition,message)=>{if(!condition)throw Error(message);};
     const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
     const owner=createAppStorageOwnership(navigator.locks);
@@ -55,15 +55,18 @@ export async function runMountedPhulBuilder({split='phul'}={}){
         await wait(()=>picker.value===split&&field('Days per week')?.value===String(count),title+' selected frequency');
         await step(4);
         const anchors=[...host.querySelectorAll('[data-builder-strength-exposure]')].map(e=>e.dataset.builderStrengthExposure);
-        check(same(anchors,['d1:barbell_bench','d1:barbell_row','d2:back_squat','d2:rdl']),'editable power anchors '+JSON.stringify(anchors));
+        check(same(anchors,wave?['d1:barbell_ohp','d2:conventional_deadlift','d3:barbell_bench','d4:back_squat']:['d1:barbell_bench','d1:barbell_row','d2:back_squat','d2:rdl']),'editable anchors '+JSON.stringify(anchors));
         await step(6);await press('Review new plan');
         await wait(()=>host.querySelector('[data-settings-review]')&&button('Apply reviewed plan'),'plan preview');
         const preview=creation?.proposal?.plan;
         check(preview?.preferences.split===split&&preview.weeks.length===4,'review '+title+' plan');
         for(const week of preview.weeks){
             check(week.sessions.length===count,'exact '+title+' frequency');
-            check(week.sessions.slice(0,2).every(d=>d.exercises.some(e=>e.prescription.role==='primary_strength')),'first two power days');
-            check(week.sessions.slice(2).every(d=>d.exercises.every(e=>e.prescription.role.startsWith('hypertrophy_'))),'remaining hypertrophy days');
+            if(wave)check(week.sessions.every(d=>d.exercises.filter(e=>e.prescription.percentageProtocol?.scheme==='531').length===1),'canonical main lift per day');
+            else{
+                check(week.sessions.slice(0,2).every(d=>d.exercises.some(e=>e.prescription.role==='primary_strength')),'first two power days');
+                check(week.sessions.slice(2).every(d=>d.exercises.every(e=>e.prescription.role.startsWith('hypertrophy_'))),'remaining hypertrophy days');
+            }
         }
         check(same(await store.read(),initial),'preview read only');
         await press('Apply reviewed plan');
@@ -73,7 +76,7 @@ export async function runMountedPhulBuilder({split='phul'}={}){
         // Register synthetic stock with the gym owner, then reopen the saved plan.
         const gym={id:'phul-gym',label:'Fixture gym',active:true,equipment:plan.preferences.equipment,
             stocks:[{id:'stock',label:'Fixture stock',inventory:{kind:'grid',unit:'lb',minimum:5,maximum:200,increment:2.5}}],
-            movements:day.exercises.map(e=>({exerciseId:e.exerciseId,defaultId:'fixture-'+e.exerciseId,
+            movements:(wave?[...new Map(plan.weeks.flatMap(w=>w.sessions.flatMap(d=>d.exercises)).map(e=>[e.exerciseId,e])).values()]:day.exercises).map(e=>({exerciseId:e.exerciseId,defaultId:'fixture-'+e.exerciseId,
                 variants:[{id:'fixture-'+e.exerciseId,label:'Fixture equipment',active:true,stockId:'stock',attachments:['none'],defaultAttachmentId:'none'}]}))};
         const request={operationId:'register-phul',expectedWorkspaceRevision:saved.revision,
             expectedRegistryRevision:saved.gymRegistry?.revision??0,defaultGymId:gym.id,gyms:[gym]};
@@ -82,9 +85,31 @@ export async function runMountedPhulBuilder({split='phul'}={}){
         const applied=await controller.saveGyms({request,review:gr,approval:{accepted:true,fingerprint:gr.approvalFingerprint}});
         check(applied.status==='gym_registry_update_ready','register stock '+applied.reason);
         root.unmount();root=null;mount(controller);
+        if(wave){
+            const {navigateTrainingPage}=await import('./browser-ui-navigation-pilot.mjs');
+            await navigateTrainingPage(document,'Program');
+            for(let i=0;i<4;i++){
+                await press('Load initial basis options');
+                const scope=await wait(()=>{const el=host.querySelector('[data-percentage-scope]');return el&&!el.disabled&&el.options.length>1?el:null;},'initial lift scope');
+                change(scope,scope.options[1].value);
+                const binding=await wait(()=>{const el=host.querySelector('[data-percentage-binding]');return el&&!el.disabled&&el.options.length>1?el:null;},'registered equipment');
+                change(binding,binding.options[1].value);
+                change(await wait(()=>host.querySelector('[data-percentage-load]:not(:disabled)'),'basis load'),'100');
+                const before=await store.read();
+                await press('Review initial percentage basis');
+                const review=await wait(()=>host.querySelector('[data-initial-percentage-review]'),'basis review');
+                check(review.querySelectorAll('[data-percentage-forecast-week]').length===4&&same(before,await store.read()),'four-week forecast read-only');
+                await press('Apply reviewed settings');
+                await wait(()=>host.querySelectorAll('[data-saved-percentage-basis]').length===i+1&&!host.querySelector('[data-settings-review]'),'basis approved');
+            }
+            const based=await store.read();check(based.plans[0].trainingMaxBases.length===4&&based.plans[0].trainingMaxBases.every(b=>b.load===100),'four exact reviewed bases');
+            check(same(based.plans[0].weeks,plan.weeks)&&same(based.history,saved.history),'basis changes do not change plan or history');
+            await navigateTrainingPage(document,'Home');
+        }
         await press('Start workout');
         const prep=await wait(()=>host.querySelector('[data-scheduled-preparation]:not([hidden])'),'workout setup');
         for(const e of day.exercises){
+            if(wave&&e.prescription.percentageProtocol)continue;
             const input=await wait(()=>[...prep.querySelectorAll('[data-start-equipment-status="gym_binding_ready"] input')].find(f=>f.name===e.slotId&&!f.disabled),'registered slot '+e.slotId);
             change(input,'40');
         }
@@ -96,7 +121,8 @@ export async function runMountedPhulBuilder({split='phul'}={}){
         const expected=day.exercises.flatMap(e=>Array(e.sets).fill(e.slotId));
         check(same(work.map(r=>r.identity.slotId),expected)&&work.length===(split==='phul'?21:expected.length)&&work.length>0,'exact first-day working rows');
         check(same(restoreWorkout(active).state,active)&&same(issued.history,beforeIssue.history),'issued replay and history');
+        if(wave){const main=work.filter(r=>r.identity.slotId===anchors[0]);check(same(main.map(r=>r.target.load),[65,75,85]),'exact main-lift loads');}
         return {split:plan.preferences.split,previewWeeks:preview.weeks.length,approvedPlan:plan.id,powerAnchors:anchors,
-            firstDay:day.dayId,workingSets:work.length,registeredMovements:day.exercises.length,loggerMounted:true,exactReplay:true};
+            firstDay:day.dayId,workingSets:work.length,registeredMovements:day.exercises.length,loggerMounted:true,exactReplay:true,...(wave?{reviewedBases:4,exactMainLoads:[65,75,85]}:{})};
     }finally{root?.unmount();store?.close();host.remove();owner.release();}
 }

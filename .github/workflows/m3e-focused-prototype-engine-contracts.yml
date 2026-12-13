@@ -41,3 +41,4 @@ jobs:
           node --test --test-name-pattern='planned per-day pair removal|planned terminal pair removal' rewrite-engine/plan-operations.test.mjs | tee "$RUNNER_TEMP/prototype-plan.log"
           grep -F '# M3E_PLANNED_PAIR_REMOVAL_RETENTION ' "$RUNNER_TEMP/prototype-plan.log"
           grep -F '# M3E_PLANNED_PAIR_REMOVAL_RENEWAL ' "$RUNNER_TEMP/prototype-plan.log"
+          grep -F '# M3E_PLANNED_PAIR_RENEWAL_BACKUP ' "$RUNNER_TEMP/prototype-plan.log"

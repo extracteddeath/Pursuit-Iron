@@ -1,4 +1,4 @@
-import {createElement as h,useEffect,useId,useRef,useState,useMemo,useLayoutEffect} from 'react';
+import {Fragment,createElement as h,useEffect,useId,useRef,useState,useMemo,useLayoutEffect} from 'react';
 import {UiAction,UiCard,UiReviewBody,UiChoice,UiField,UiSectionTitle,UiSummary,UiTag,UiRootHeader,UiListItem,UiSearchField,UiBanner,UiWavyProgress,UiStatTile} from '../modules/ui-primitives.js';
 import {TabBar} from '../modules/training-tab-bar.js';
 import {Play,ChevronLeft,ChevronRight,Layers,History as HistoryIcon,Settings2,Activity,HardDrive,Dumbbell,Trophy,Check,Minus,Pencil,Pin,Flame,TrendingUp,X,Maximize2,Minimize2,MoreHorizontal,CheckCircle2,Target,Timer,Heart,Clock,Palette,Info,ChevronUp,ChevronDown,SkipForward,Search} from 'lucide-react';
@@ -381,43 +381,42 @@ function FreestylePanel({dashboard,review,routineReview,busy,onReview,onStart,on
                 h(UiAction,{type:'submit',variant:'tonal',disabled:busy||!sourceEntry||!routineName.trim(),'data-freestyle-save':true},'Review save routine'))));
 }
 
-function RewriteTodayHero({view,name,busy,onReview,onResume,onPlan,onCoach,children}){
+function RewriteTodayHero({view,name,busy,onReview,onResume,onPlan,onCoach,weekStrip,children}){
     const next=view.nextSession,active=view.activeWorkout;
     const [outlineOpen,setOutlineOpen]=useState(true),outlineId=useId(),startHelpId=useId();
     if(!next&&!active){
         const boundary=view.mode?.coaching&&view.plan.continuous&&view.plan.weeks.length>0&&view.plan.weeks.every(w=>w.status==='completed');
-        if(boundary)return h(UiCard,{className:'wpb-hero wpb-home-hero','data-today-continuous-boundary':true,'data-active-program-id':view.plan.id},
+        if(boundary)return h(Fragment,null,h(UiCard,{className:'wpb-hero wpb-home-hero','data-today-continuous-boundary':true,'data-active-program-id':view.plan.id},
             h('h2',null,'Training block complete'),
             h('p',{className:'wpb-home-workout-context'},name??'Saved training'),
             h('p',null,'Review your completed training and the next block before continuing.'),
             view.plan.futureBlockIntent&&h('p',{'data-today-future-draft':true},'You have saved future preferences to review. They are not active yet.'),
             action('Review next training block',onCoach,busy,'primary',{'data-rewrite-destination':'Coach'}),
-            action('View completed plan',onPlan,busy,'text'));
-        return h(UiCard,{className:'wpb-hero wpb-home-hero'},h('h2',null,'No remaining workouts'),action('Open program and cycles',onPlan,busy,'primary'));
+            action('View completed plan',onPlan,busy,'text')),weekStrip);
+        return h(Fragment,null,h(UiCard,{className:'wpb-hero wpb-home-hero'},h('h2',null,'No remaining workouts'),action('Open program and cycles',onPlan,busy,'primary')),weekStrip);
     }
     const week=next&&view.plan.weeks.find(w=>w.id===next.weekId);
     const seconds=week?.audit?.days?.find(d=>d.dayId===next.session.dayId)?.seconds;
     const rows=active?.rows.filter(r=>r.kind==='working');
     const sets=next?.session.exercises.reduce((n,e)=>n+e.sets,0);
-    return h(UiCard,{className:'wpb-hero wpb-home-hero','data-rewrite-today-hero':true,
+    return h(Fragment,null,h(UiCard,{className:'wpb-hero wpb-home-hero','data-rewrite-today-hero':true,
         'data-home-active-workout':active?true:undefined,'data-active-program-id':view.plan.id},
         h('div',{className:'wpb-home-session-summary wpb-rewrite-home-summary','data-today-session-heading':true},
             h('h2',{className:'wpb-home-workout-title','data-next-session':next?.session.dayId},sessionName(next?.session)),
             h('p',{className:'wpb-home-workout-context pi-t-caption-mt2'},
                 h('span',{'data-active-program-name':true},name??'Saved training'),next?' · '+phaseTitle(next.phase)+' · Week '+next.absoluteWeek:''),
-            h('div',{className:'wpb-preview-meta'},active?'Workout in progress · '+rows.filter(r=>r.status==='performed').length+' sets logged':
-                next.session.exercises.length+' exercises · '+sets+' working sets'+(Number.isFinite(seconds)?' · about '+Math.ceil(seconds/60)+' min':''))),
+            h('dl',{className:'wpb-today-task-metrics','data-today-task-metrics':true},
+                ...(active?[[rows.filter(r=>r.status==='performed').length,'Sets logged'],[rows.filter(r=>r.status==='pending').length,'Sets remaining']]:[[next.session.exercises.length,'Exercises'],[sets,'Working sets'],...(Number.isFinite(seconds)?[[Math.ceil(seconds/60)+' min','Estimated time']]:[])]).map(([value,title])=>h('div',{key:title},h('dt',null,title),h('dd',null,value))))),
         active?h(UiAction,{variant:'primary',className:'wpb-primary-action',disabled:busy,onClick:onResume},h(Play,{size:18,fill:'currentColor'}),'Resume workout'):
             view.canStart?h(UiAction,{variant:'primary',className:'wpb-primary-action',disabled:busy,onClick:onReview,'data-today-start-review':true,'aria-describedby':startHelpId},h(Play,{size:18,fill:'currentColor'}),'Start workout'):
                 h('p',{role:'status'},'Not scheduled for today'),
-        !active&&next&&view.canStart&&h('p',{id:startHelpId,className:'wpb-rewrite-today-start-help'},'Review equipment and working sets before starting.'),
-        next&&h('div',{className:'wpb-home-session-preview'},h('section',{className:'wpb-home-session-outline','aria-label':'Session outline'},
+        !active&&next&&view.canStart&&h('p',{id:startHelpId,className:'wpb-rewrite-today-start-help'},'Review equipment and working sets before starting.')),weekStrip,
+        next&&h(UiCard,{as:'section',className:'wpb-rewrite-card wpb-today-outline-surface','data-today-outline-surface':true,'aria-label':'Session outline'},h('div',{className:'wpb-home-session-outline'},
             h('h3',{className:'wpb-rewrite-outline-heading'},h(UiAction,{variant:'text',className:'wpb-home-outline-toggle',
                 'aria-expanded':outlineOpen,'aria-controls':outlineId,'data-today-outline-toggle':true,
                 onClick:()=>setOutlineOpen(open=>!open)},h('strong',null,'Session outline'),
                 h('span',null,next.session.exercises.length+' exercises'),h(ChevronDown,{size:18,'aria-hidden':true}))),
-            h('div',{id:outlineId,hidden:!outlineOpen,'data-today-outline-content':true},sessionOutline(next.session,view.plan)))),
-        children);
+            h('div',{id:outlineId,hidden:!outlineOpen,'data-today-outline-content':true},sessionOutline(next.session,view.plan))),children));
 }
 const PRIMARY_PAGE={home:'Home',plan:'Plan',progress:'Progress',library:'Exercises',profile:'Profile'};
 const PRIMARY_TAB={Home:'home',Plan:'plan',Program:'plan',Coach:'plan',Workout:'home',Progress:'progress',History:'progress',Lifts:'progress',Volume:'progress',Body:'progress',Strength:'progress',Exercises:'library',Alternatives:'plan',Profile:'profile',Settings:'profile',Gyms:'profile',Recovery:'profile',Data:'profile',Notes:'home','Workout equipment':'home'};
@@ -6667,8 +6666,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             action(updateApplying?'Restarting…':'Restart to update',applyAppUpdate,!screen||!!active||!!screen?.selectionLocked||busy||updateApplying,'primary')),
         page==='Home'&&!focusedHomeReview&&h('div',{className:'wpb-home-context'},h('p',{className:'wpb-home-brand'},
             h('span',{className:'wpb-home-date','data-home-calendar-date':calendarDay===null?undefined:v.calendar.today},todayHeading))),
-        v&&!freestyleActive&&!focusedHomeReview&&page==='Home'&&h(RewriteHomeWeek,{view:v,onOpenPlan:()=>changePage('Plan')}),
-        v&&!freestyleActive&&!focusedHomeReview&&page==='Home'&&h(RewriteTodayHero,{view:v,name,busy,onReview:()=>reviewEquipment(),onResume:()=>changePage('Workout'),onPlan:()=>changePage('Plan'),onCoach:()=>changePage('Coach')},
+        v&&!freestyleActive&&!focusedHomeReview&&page==='Home'&&h(RewriteTodayHero,{view:v,name,busy,onReview:()=>reviewEquipment(),onResume:()=>changePage('Workout'),onPlan:()=>changePage('Plan'),onCoach:()=>changePage('Coach'),weekStrip:h(RewriteHomeWeek,{view:v,onOpenPlan:()=>changePage('Plan')})},
             next&&h(PlannedPairActions,{session:next.session,plan:v.plan,weekId:next.weekId,busy:busy||!!visibleSettings,editable:!active&&!(v.plan.continuous&&v.plan.customCatalogSnapshots&&v.plan.weeks.find(w=>w.id===next.weekId)?.phase==='recovery')&&v.plan.weeks.find(w=>w.id===next.weekId)?.status==='planned',onReview:reviewSettings})),
         page==='Home'&&freestyleActive&&h(UiCard,{className:'wpb-hero wpb-home-hero','data-freestyle-resume':true},
             h('h2',null,'Freestyle workout'),h('p',null,completedWorking+' working sets logged · no scheduled session'),

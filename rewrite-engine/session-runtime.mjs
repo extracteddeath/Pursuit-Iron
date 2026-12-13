@@ -956,6 +956,40 @@ export function reviewLiveRosterOmission(state,q){
     }
     return {status:'live_roster_review',action:q.action,slotId:q.slotId,rowIds:rows.map(r=>r.id),workingSets:rows.filter(r=>r.kind==='working').length};
 }
+// A live replacement is an atomic omission and a separately identified
+// manual exposure, never a mutation of the immutable issued prescription.
+export function reviewLiveSubstitution(state,r){
+    const q=r?.choice,source=q&&workoutExerciseBySlot(state,q.sourceSlotId),i=r?.identity;
+    if(state?.status!=='active'||state.issuance.freestyle||state.issuance.sessionSubstitution||
+        state.liveAddedExercises?.length||state.events.some(e=>['edit_live_roster','replace_live_exercise'].includes(e.type))||
+        state.executionGroups?.length||!q||r.status!=='live_substitution_review'||r.policyVersion!=='live-substitution-v1'||
+        r.workoutId!==state.workoutId||r.revision!==state.revision||!source||!validIdentity(i)||!fields.every(k=>i[k]===q[k])||
+        !i.slotId.startsWith('live-replace:')||workoutExercises(state).some(e=>e.identity.slotId===i.slotId||e.identity.exerciseId===i.exerciseId)||
+        source.identity.gymId!==i.gymId||source.identity.exerciseId===i.exerciseId||source.unit!==q.unit||source.customCatalog||
+        !['hypertrophy_compound','hypertrophy_isolation'].includes(source.role)||r.role!==source.role||
+        source.targets.some(t=>t.kind!=='working'||t.owner!=='prescription')||!validActual({load:q.load,reps:1,rir:1,unit:q.unit})||q.load<=0)
+        return refuse('INVALID_LIVE_SUBSTITUTION');
+    const omit=reviewLiveRosterOmission(state,{slotId:q.sourceSlotId,action:'omit'});
+    if(omit.status!=='live_roster_review'||JSON.stringify(omit.rowIds)!==JSON.stringify(r.sourceRowIds)||
+        omit.workingSets!==source.targets.length)return refuse('LIVE_SUBSTITUTION_UNSTARTED_SLOT_REQUIRED');
+    const original=EXERCISES.find(e=>e.id===source.identity.exerciseId),replacement=EXERCISES.find(e=>e.id===i.exerciseId);
+    if(!original||!replacement||original.movementFamily!==replacement.movementFamily||
+        ['compound','barbell','bodyweight','unilateral'].some(k=>!!original.flags[k]!==!!replacement.flags[k])||
+        source.targets.some(t=>t.reps<replacement.practicalReps[0]||t.reps>replacement.practicalReps[1]))
+        return refuse('LIVE_SUBSTITUTION_CATALOG_INCOMPATIBLE');
+    const stock=resolveLoadInventory(r.inventory),a=r.audit;
+    if(stock.status!=='inventory_ready'||stock.unit!==q.unit||!stock.loads.includes(loadHundredths(q.load))||
+        !a||!int(a.beforeSets,1,3600)||a.afterSets!==a.beforeSets||!int(a.beforeSeconds,1,86400)||
+        !int(a.afterSeconds,1,a.maximumSeconds)||!int(a.maximumSeconds,1,86400)||
+        !int(r.activeSeconds,1,600)||!int(r.setupSeconds,0,7200))
+        return refuse('LIVE_SUBSTITUTION_EXACT_STOCK_AND_AUDIT_REQUIRED');
+    const targets=source.targets.map(t=>({kind:'working',load:q.load,reps:t.reps,rir:t.rir,unit:q.unit,
+        restSeconds:t.restSeconds,owner:'manual'}));
+    return {status:'live_substitution_ready',sourceRowIds:omit.rowIds,exercise:{identity:structuredClone(i),unit:q.unit,
+        role:source.role,activeSeconds:r.activeSeconds,setupSeconds:r.setupSeconds,inventory:structuredClone(r.inventory),
+        targets,liveAddition:true,liveSubstitution:{sourceSlotId:q.sourceSlotId,sourceExerciseId:source.identity.exerciseId,
+            replacementExerciseId:i.exerciseId}}};
+}
 export function reduceWorkout(state,event){return reduceWorkoutInternal(state,event);}
 function reduceWorkoutInternal(state,event,replay){
     if(!state||state.schemaVersion!==1||!Array.isArray(state.events)||!Array.isArray(state.rows)||
@@ -1190,6 +1224,21 @@ function reduceWorkoutInternal(state,event,replay){
             for(const [index,t] of e.targets.entries())next.rows.push({
                 id:JSON.stringify([e.identity.slotId,index+1]),identity:structuredClone(e.identity),kind:'working',
                 position:index+1,issuedTarget:structuredClone(t),target:structuredClone(t),status:'pending',actual:null,completedAt:null,liveAddition:true});
+            break;
+        }
+        case 'replace_live_exercise':{
+            if(event.approved!==true||event.rowId!==undefined||event.actual!==undefined||event.target!==undefined)
+                return refuse('EXACT_LIVE_SUBSTITUTION_APPROVAL_REQUIRED');
+            const reviewed=reviewLiveSubstitution(state,event.review);
+            if(reviewed.status!=='live_substitution_ready')return refuse(reviewed.reason);
+            const e=reviewed.exercise,ids=new Set(reviewed.sourceRowIds),index=next.rows.findIndex(r=>ids.has(r.id));
+            for(const r of next.rows.filter(r=>ids.has(r.id))){
+                r.status='skipped';r.completedAt=event.at;r.manualRosterOmission=event.id;r.liveSubstituted=true;
+            }
+            next.liveAddedExercises=[...(next.liveAddedExercises??[]),e];
+            next.rows.splice(index+ids.size,0,...e.targets.map((t,i)=>({id:JSON.stringify([e.identity.slotId,i+1]),
+                identity:structuredClone(e.identity),kind:'working',position:i+1,issuedTarget:structuredClone(t),
+                target:structuredClone(t),status:'pending',actual:null,completedAt:null,liveAddition:true})));
             break;
         }
         case 'edit_live_roster':{
@@ -1438,7 +1487,7 @@ export function workoutReceipts(state){
     if(!state||state.status!=='finished'||!int(state.finishedAt,1,Number.MAX_SAFE_INTEGER))
         return refuse('FINISHED_WORKOUT_REQUIRED');
     const grouped=new Map(),slots=new Map();
-    for(const r of state.rows)if(r.kind==='working'&&!r.manualSupplementalSet){
+    for(const r of state.rows)if(r.kind==='working'&&!r.manualSupplementalSet&&!r.liveSubstituted){
         const slot=slots.get(r.identity.slotId)??[];slot.push(r);slots.set(r.identity.slotId,slot);
         const id=identityKey(r.identity),group=grouped.get(id)??[];
         group.push(r);grouped.set(id,group);
@@ -1462,6 +1511,7 @@ export function workoutReceipts(state){
         receipts.push({identity:structuredClone(group[0].identity),unit:group[0].issuedTarget.unit,
             receiptId:mixed?scopedEquipmentReceiptId(state.workoutId,group[0].identity):JSON.stringify([state.workoutId,group[0].identity.slotId]),
             ...(mixed?{mixedEquipment:true}:{}),...(group[0].liveAddition===true?{liveAddition:true}:{}),
+            ...(workoutExerciseBySlot(state,slotId)?.liveSubstitution?{liveSubstitution:structuredClone(workoutExerciseBySlot(state,slotId).liveSubstitution)}:{}),
             workoutId:state.workoutId,planRevision:state.planRevision,sessionRevision:state.revision,
             ...(state.issuance.planId?{planId:state.issuance.planId,weekId:state.issuance.weekId,
                 dayId:state.issuance.dayId}:{}),

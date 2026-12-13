@@ -712,12 +712,22 @@ test('planned per-day pair removal owns exact empty groups through Optimize and 
         assert.equal(remaining.status,'planned_pair_removals_ready');assert.deepEqual(remaining.options,[]);
         assert.equal(saved.status,'saved_construction_ready',JSON.stringify(saved));
         const {createBrowserTrainingController}=await import('./browser-training-controller.mjs');
-        const controller=createBrowserTrainingController({read:async()=>structuredClone(changed.workspace)});
         for(const operation of ['optimize','refresh']){
+            let persisted=structuredClone(changed.workspace);
+            const controller=createBrowserTrainingController({
+                async read(){return structuredClone(persisted);},
+                async compareAndSwap(expected,next){
+                    if(expected.revision!==persisted.revision||expected.fingerprint!==await fingerprint(persisted))return false;
+                    persisted=structuredClone(next);return true;
+                }
+            });
             const rr=await controller.reviewPlan({operation,expectedWorkspaceRevision:changed.workspace.revision,sourcePlanId:np.id,expectedPlanRevision:np.revision,targetPolicyVersion:np.policyVersion,construction:saved.construction,scopeWeekIds:np.weeks.map(w=>w.id),recordConstructionRecipe:true});
             assert.ok(['operation_unchanged','operation_review'].includes(rr.status),JSON.stringify(rr));
-            const reconstructed=rr.status==='operation_review'?(await accept(changed.workspace,rr)).workspace:changed.workspace;
-            assert.ok(reconstructed,JSON.stringify(rr));
+            if(rr.status==='operation_review'){
+                const commit=await controller.acceptPlan(rr,{accepted:true,fingerprint:rr.approvalFingerprint},operation+'-unpaired');
+                assert.equal(commit.status,'transaction_committed',JSON.stringify(commit));
+            }
+            const reconstructed=persisted;
             const weeks=reconstructed.plans[0].weeks;
             assert.deepEqual(weeks[0].sessions[0].executionGroups??[],[]);
             assert.deepEqual(weeks[0].sessions[0].exercises,straightRows);

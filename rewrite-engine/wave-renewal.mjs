@@ -1,6 +1,6 @@
 import {validPercentagePrescription} from './percentage-prescription.mjs';
 import {reviewPercentageLoading,estimateStrengthNumerator} from './strength-loading.mjs';
-import {loadHundredths,resolveLoadInventory} from './load-inventory.mjs';
+import {loadHundredths,resolveLoadInventory,nextLoadAbove} from './load-inventory.mjs';
 const int=(n,a,b)=>Number.isSafeInteger(n)&&n>=a&&n<=b;
 const fail=reason=>({status:'wave_renewal_unresolved',reason});
 // Compare each wave ordinal to its corresponding prior exposure rather
@@ -44,7 +44,17 @@ export function reviewWaveRenewal({exposures,nextProtocols,basis,inventory,incre
             const c=candidate.targets[j],n=estimateStrengthNumerator(a);
             if(c.load>t.load){
                 increased=true;
-                if(n===null||loadHundredths(c.load)*(30+c.reps+c.rir)>n)supported=false;
+                if(n===null&&tier==='t2'){
+                    // High-rep secondary work deliberately sits outside the
+                    // reliable e1RM range. Use direct completed volume evidence
+                    // instead: at least two spare repetitions at the required
+                    // effort, at most one physical stock step and <=5% change.
+                    // No fabricated estimate or extrapolated strength maximum.
+                    const oldLoad=loadHundredths(t.load),newLoad=loadHundredths(c.load);
+                    if(!(a.reps>=t.reps+2&&a.reps<=20&&a.rir>=t.rir&&a.rir<=4&&
+                        (a.reps>10||a.reps+a.rir>12)&&newLoad===nextLoadAbove(stock.loads,oldLoad)&&
+                        newLoad*100<=oldLoad*105))supported=false;
+                }else if(n===null||loadHundredths(c.load)*(30+c.reps+c.rir)>n)supported=false;
             }
         }
         // Secondary waves have three sets; use the final comparable secondary set.

@@ -58,6 +58,12 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             ...(s.manualInventory!==undefined?{manualInventory:s.manualInventory,
                 loadingConvention:e.prescription?.legacyLoadingConvention??(e.prescription?.loadingMode==='bodyweight'?'bodyweight':undefined)}:{})};
     };
+    async function resolveWorkoutBinding(request,manualUnit='lb'){
+        const result=await controller.reviewGymBinding(request);
+        if(result.reason==='ACTIVE_GYM_REQUIRED'&&typeof controller.reviewUnconfiguredWorkoutBinding==='function')
+            return controller.reviewUnconfiguredWorkoutBinding({...request,unit:manualUnit});
+        return result;
+    }
     return Object.freeze({
         read:()=>exclusive(read),
         acceptEffortRecovery:({review,accepted}={})=>exclusive(async()=>{
@@ -1088,7 +1094,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
                     });
                     const request=bindingRequest(e,selections);
                     return {slotId:e.slotId,exerciseId:e.exerciseId,gyms,
-                        request,review:await controller.reviewGymBinding(request)};
+                        request,review:await resolveWorkoutBinding(request)};
                 }));
                 const current=await controller.readTrainingScreen({planId:selected,today:today()});
                 if(current.status!=='training_screen_ready'||current.workspaceRevision!==screen.workspaceRevision||
@@ -1121,7 +1127,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             if(today()!==request.today)return refuse('ARCHIVED_LOAD_VIEW_STALE');
             return controller.acceptStagedCalibration(request,review,{accepted:true,fingerprint});
         }),
-        reviewStart:({workspaceRevision,calibrations,selections=[],equipmentContext,maximumMinutes=null,manualTargets=[]}={})=>exclusive(async()=>{
+        reviewStart:({workspaceRevision,calibrations=[],selections=[],equipmentContext,maximumMinutes=null,manualTargets=[],manualUnit='lb'}={})=>exclusive(async()=>{
             invalidateStartReview();const generation=startReviewGeneration;legacyReview=null;
             await read();
             if(!startable()||screen.workspaceRevision!==workspaceRevision||
@@ -1129,6 +1135,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
                     equipmentContext.sessionId!==screen.view.calendar.next?.id||equipmentContext.today!==today())))
                 return refuse('WORKOUT_REVIEW_STALE');
             if(!Array.isArray(calibrations))return refuse('CALIBRATION_REVIEW_REQUIRED');
+            if(!['lb','kg'].includes(manualUnit))return refuse('INVALID_MANUAL_LOAD_UNIT');
             if(maximumMinutes!==null&&(!Number.isSafeInteger(maximumMinutes)||maximumMinutes<10||maximumMinutes>150))return refuse('INVALID_SHORT_SESSION_DURATION');
             const exercises=screen.view.nextSession.session.exercises,ids=new Set(calibrations.map(c=>c?.slotId));
             if(!validSelections(selections,exercises))return refuse('INVALID_EQUIPMENT_SELECTION');
@@ -1144,9 +1151,13 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
                 return refuse('EXACT_MANUAL_TARGET_INPUT_REQUIRED');
             const equipment=[];
             for(const e of exercises){
-                const bound=await controller.reviewGymBinding(bindingRequest(e,selections));
+                const bound=await resolveWorkoutBinding(bindingRequest(e,selections),manualUnit);
                 if(bound.status!=='gym_binding_ready')return refuse('GYM_BINDING_REVIEW_REQUIRED',{slotId:e.slotId,review:bound});
                 const c=calibrations.find(c=>c.slotId===e.slotId),manual=manualTargets.find(m=>m.slotId===e.slotId);
+                if(bound.manualContext){
+                    if(c||manual)return refuse('UNCONFIGURED_LOG_ACTUAL_WEIGHT_DURING_WORKOUT',e.slotId);
+                    equipment.push(structuredClone(bound.binding));continue;
+                }
                 // A first top/back-off calibration is explicitly chosen, not an
                 // ordinary starting load or an inferred new maximum. Null source
                 // makes the canonical strength review refuse any existing exact

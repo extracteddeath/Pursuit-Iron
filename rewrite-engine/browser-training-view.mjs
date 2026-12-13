@@ -2388,6 +2388,7 @@ function VerifiedProgressOverview({model,scopes,busy,navigationBusy=busy,onScope
     const scopePeers=setupScopePeers(scopes,'equipmentLabels');
     const scopeName=id=>{const s=scopes.find(v=>v.id===id);return s?[(s.exerciseName??exerciseName(s.exerciseId)),setupScopeText(s,s.equipmentLabels,scopePeers),s.unit].join(' · '):id;};
     const durationMinutes=Math.floor(w.durationMs/60000);
+    const weekdayLabel=date=>new Intl.DateTimeFormat(undefined,{weekday:'short',timeZone:'UTC'}).format(new Date(date+'T12:00:00Z'));
     return h('div',{'data-verified-progress-overview':true},
         h('div',{className:'wpb-progress-overview-lead','data-progress-overview-lead':true},
         section('Last 7 days',h('div',{className:'wpb-progress-week-content'},
@@ -2404,8 +2405,11 @@ function VerifiedProgressOverview({model,scopes,busy,navigationBusy=busy,onScope
         section('Consistency · last 4 weeks',h('div',null,
             h('p',{'data-overview-trained-days':m.trainedDays,className:'wpb-progress-consistency-count'},h('strong',null,m.trainedDays),h('span',null,' of 28 days with completed workouts')),
             h('p',{'data-overview-streak-weeks':m.streakWeeks},m.streakWeeks?m.streakWeeks+'-week '+(m.partial?'verified ':'')+'training streak':'No current '+(m.partial?'verified ':'')+'weekly training streak'),
+            h('div',{className:'wpb-progress-calendar-labels','data-overview-weekday-labels':true,'aria-hidden':true},
+                m.days.slice(0,7).map(d=>h('span',{key:d.date},weekdayLabel(d.date)))),
             h('ol',{className:'wpb-verified-activity-grid','aria-label':'Last 28 calendar days'},m.days.map(d=>h('li',{key:d.date,'data-overview-day':d.date,'data-workout-count':d.workouts,
-                'aria-label':d.date+': '+d.workouts+' completed workouts',title:d.date+': '+d.workouts+' completed workouts'},d.workouts>0?h('button',{type:'button',disabled:busy,onClick:()=>onDay(d.date),'data-overview-open-day':d.date,'aria-label':'View completed workouts on '+d.date},h('span',null,d.date.slice(-2)),h('strong',null,d.workouts)):h('span',{className:'wpb-overview-rest-day'},h('span',null,d.date.slice(-2)),h('strong',null,'–')))))))),
+                'aria-label':d.date+': '+d.workouts+' completed workouts',title:d.date+': '+d.workouts+' completed workouts'},d.workouts>0?h('button',{type:'button',disabled:busy,onClick:()=>onDay(d.date),'data-overview-open-day':d.date,'aria-label':'View completed workouts on '+d.date},h('span',null,d.date.slice(-2)),h('strong',null,d.workouts)):h('span',{className:'wpb-overview-rest-day'},h('span',null,d.date.slice(-2)),h('strong',null,'–'))))),
+            h('p',{className:'wpb-rewrite-support wpb-progress-calendar-key'},'Select a training day to view its workouts. A dash means no completed workouts.')))),
         m.featured&&section('Strength trend',h('div',null,
             h('p',{'data-overview-featured-scope':m.featured.scope,className:'wpb-history-full-scope'},scopeName(m.featured.scope)),
             h('p',null,m.featured.workouts+' workouts in the last 8 weeks · Estimated 1RM: '+n(m.featured.first/100)+' → '+n(m.featured.latest/100)+' '+JSON.parse(m.featured.scope)[4]),

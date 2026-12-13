@@ -1,4 +1,4 @@
-import {AUTOMATIC_SPLIT_FREQUENCIES,automaticSplitIntents,CUSTOM_DAY_INTENTS,CUSTOM_SPLIT_FREQUENCIES,validCustomDayIntents,validPhulBlock,validPhatBlock,validMainLiftWaveBlock,MAIN_LIFT_WAVE_DEFAULTS,validTexasBlock,TEXAS_DAY_TYPES,TEXAS_LIFTS,validBeginnerWaveBlock,BEGINNER_MAIN_LIFTS,TIERED_WAVE_SCHEMES,TIERED_WAVE_PRIMARY,TIERED_WAVE_SECONDARY,validTieredWaveBlock} from './automatic-topologies.mjs';
+import {AUTOMATIC_SPLIT_FREQUENCIES,automaticSplitIntents,CUSTOM_DAY_INTENTS,CUSTOM_SPLIT_FREQUENCIES,validCustomDayIntents,validPhulBlock,validPhatBlock,validMainLiftWaveBlock,MAIN_LIFT_WAVE_DEFAULTS,validTexasBlock,TEXAS_DAY_TYPES,TEXAS_LIFTS,validBeginnerWaveBlock,BEGINNER_MAIN_LIFTS,TIERED_WAVE_SCHEMES,TIERED_WAVE_PRIMARY,TIERED_WAVE_SECONDARY,validTieredWaveBlock,validGzclpBlock} from './automatic-topologies.mjs';
 export {CUSTOM_DAY_INTENTS,validCustomDayIntents};
 import {compilePercentagePrescription} from './percentage-prescription.mjs';
 import {continuousPreset} from './continuous-policy.mjs';
@@ -25,6 +25,7 @@ export const BUILDER_PERCENTAGE_OPTIONS=Object.freeze([
     {scheme:'jt',label:'J&T wave',sets:6,weeks:[3,4]},
     {scheme:'jt',key:'jt-t2',label:'J&T · secondary wave',sets:3,weeks:[3,4],tier:'t2'},
     {scheme:'gzclp',label:'GZCLP stage 1',sets:5,weeks:[1],stage:1},
+    {scheme:'gzclp',key:'gzclp-t2',label:'GZCLP secondary stage 1',sets:3,weeks:[1],stage:1,tier:'t2'},
     {scheme:'531beg',key:'531beg-main',label:'5/3/1 Beginner · main lift',sets:3,weeks:[4],group:'531beg-fsl-v1'},
     {scheme:'531beg',key:'531beg-fsl',label:'5/3/1 Beginner · FSL',sets:5,weeks:[4],tier:'t2',group:'531beg-fsl-v1'},
     {scheme:'texas',key:'texas-volume',label:'Texas Method · volume',sets:5,weeks:[1],dayType:'tx_volume',group:'texas-v1'},
@@ -104,6 +105,12 @@ export function editBuilderTopology(q,split,count){
         if(q.phases.length===1&&q.phases[0].phase==='hypertrophy_accumulation')
             next.phases=[{...q.phases[0],phase:'strength_accumulation',weeks:split==='rippler'?3:q.phases[0].weeks}];
     }
+    if(split==='gzclp'&&q.split!==split&&!next.anchors.length){
+        next.anchors=TIERED_WAVE_PRIMARY.flatMap((exerciseId,i)=>[
+            {dayId:'d'+(i+1),exerciseId,sets:5,role:'primary_strength',percentage:{scheme:'gzclp',tier:'t1',stage:1}},
+            {dayId:'d'+(i+1),exerciseId:TIERED_WAVE_SECONDARY[i],sets:3,role:'secondary_strength',percentage:{scheme:'gzclp',tier:'t2',stage:1}}]);
+        if(q.phases.length===1&&q.phases[0].phase==='hypertrophy_accumulation')next.phases=[{phase:'strength_accumulation',weeks:1}];
+    }
     if(split==='custom'){
         const defaults={3:['upper','lower','full'],4:['upper','lower','push','pull'],
             5:['upper','lower','pull','push','legs'],6:['upper','lower','push','pull','legs','full']};
@@ -177,6 +184,7 @@ export function normalizeBuilderChoices(q){
         return fail('BEGINNER_LINKED_WAVE_REQUIRED');
     if(TIERED_WAVE_SCHEMES.includes(q.split)&&q.phases.some(p=>!validTieredWaveBlock(q.split,days,p.phase,p.weeks,q.anchors)))
         return fail('TIERED_WAVE_COMPLETE_ANCHORS_REQUIRED');
+    if(q.split==='gzclp'&&q.phases.some(p=>!validGzclpBlock(days,p.phase,p.weeks,q.anchors)))return fail('GZCLP_COMPLETE_TIERED_ANCHORS_REQUIRED');
     const authoredPercentage=q.anchors.filter(a=>a.percentage!==undefined);
     if(authoredPercentage.length){
         if(q.operation==='create_continuous')return fail('BUILDER_PERCENTAGE_FINITE_PLAN_REQUIRED');
@@ -218,7 +226,7 @@ export function normalizeBuilderChoices(q){
             maximumAccessorySets:q.volumeApproach==='high_volume'?5:4,
             anchors:q.anchors.map(a=>{
                 const {percentageStages,...base}=a;
-                if(percentageStages){const stage=percentageStages[i];return {...base,sets:[5,6,10][stage-1],percentage:{...base.percentage,stage}};}
+                if(percentageStages){const stage=percentageStages[i];return {...base,sets:base.percentage.tier==='t2'?3:[5,6,10][stage-1],percentage:{...base.percentage,stage}};}
                 return {...base,sets:p.phase==='peak'?Math.min(2,a.sets):a.sets};
             })}))};
     let configuration;

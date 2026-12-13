@@ -5241,6 +5241,24 @@ test('Level workspace authority rejects forged stock and commits only one exact 
     assert.equal(undo.status,'training_ready');assert.deepEqual(undo.workspace.activeWorkout.rows,state.rows);
     assert.deepEqual(restoreWorkout(undo.workspace.activeWorkout).state,undo.workspace.activeWorkout);
     assert.deepEqual(base,before);
+    // The average path must use the same registered inventory authority,
+    // including draft inputs and the entire stock list, not just the mean.
+    const pending=state.rows.filter(r=>r.kind==='working'&&r.status==='pending');
+    const draftInput=pending.map((row,i)=>({rowId:row.id,load:i===0?20:50,reps:i===0?9:12,unit:'lb'}));
+    const average=reviewScheduledRemainingWorkingLoad(base,{...q,averageDrafts:draftInput});
+    assert.equal(average.status,'average_working_draft_review',JSON.stringify(average));
+    assert.equal(average.load,40);assert.equal(average.reps,11);
+    const forgedAverage=structuredClone(average);forgedAverage.stock.loads.push(99900);
+    assert.notEqual(applyScheduledWorkoutEvent(base,event(base,'level_remaining',{review:forgedAverage,approved:true})).status,'training_ready');
+    const avgCommand=event(base,'level_remaining',{review:average,approved:true});
+    const avgApplied=applyScheduledWorkoutEvent(base,avgCommand);assert.equal(avgApplied.status,'training_ready',JSON.stringify(avgApplied));
+    assert.equal(avgApplied.workspace.revision,base.revision+1);
+    assert.ok(avgApplied.workspace.activeWorkout.rows.every((row,i)=>row.target.reps===state.rows[i].target.reps&&row.actual===null&&row.levelDraft?.reps===11));
+    assert.equal(applyScheduledWorkoutEvent(avgApplied.workspace,avgCommand).reason,'ALREADY_APPLIED');
+    const avgUndo=applyScheduledWorkoutEvent(avgApplied.workspace,event(avgApplied.workspace,'undo_level_remaining',{sourceEventId:avgCommand.event.id,approved:true}));
+    assert.equal(avgUndo.status,'training_ready');assert.deepEqual(avgUndo.workspace.activeWorkout.rows,state.rows);
+    assert.deepEqual(base,before);
+    console.log('M3E_AVERAGE_DRAFT_STOCK_AUTHORITY',JSON.stringify({registeredStock:true,forgedStockRefused:true,atomic:true,idempotent:true,exactUndo:true,immutable:true}));
 });
 
 

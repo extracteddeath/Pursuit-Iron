@@ -90,8 +90,9 @@ Rules that keep it simple:
 | Tools | Tools | default gym's barbell inventory (plates), Epley, best history e1RM |
 | Programs | ProgramLibrary, ProgramLibraryTablet | `screen.library`, `select`, `exportProgramShare`, `reviewReconstruction('duplicate')`, `reviewProgramShare` → `acceptPlanSettings`, freestyle routines |
 | New program | Builder, BuilderTablet | `normalizeBuilderChoices` → `reviewCreatePlan` (dose ledger, Day 1 preview) → `acceptPlanSettings` |
+| Program editor | Program, ProgramTablet | `view.plan` unissued weeks; `manualProgramPrescriptionBounds`, `personalExerciseOrderEditable`; `reviewPlanSettings` (`edit_program_prescription`, `edit_program_rest`, `reorder_exercises`) → `acceptPlanSettings`, one reviewed change at a time |
 
-Not ported yet (classic fallback): BuilderAdvanced, Onboarding, Program, Data, InjuryDetail, Reminders, CoachManage, CoachProposal, CoachModes, CoachPermissions, Review, StrengthStandards, TodayRest, LiftDetail, Body, QuickStart, GymEditor, ExerciseEditor and the remaining spec boards. Engine gaps found while porting are in **ENGINE-HANDOFF.md**.
+Not ported yet (classic fallback): BuilderAdvanced, Onboarding, ProgramDetail, Data, InjuryDetail, Reminders, CoachManage, CoachProposal, CoachModes, CoachPermissions, Review, StrengthStandards, TodayRest, LiftDetail, Body, QuickStart, GymEditor, ExerciseEditor and the remaining spec boards. Engine gaps found while porting are in **ENGINE-HANDOFF.md**.
 
 ## Ported so far (first pass)
 

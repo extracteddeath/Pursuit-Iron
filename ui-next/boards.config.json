@@ -212,5 +212,21 @@
   "replace": {
    "<span class=\"emph\" style=\"font-size:17px\">Upper / Lower \u00b7 4 days</span><span style=\"font-size:13px;color:var(--osv);line-height:18px\">Shared by a friend \u00b7 4 days \u00b7 6-week blocks. 3 lifts need equipment you don't have; they'll be swapped in review.</span><a href=\"BuilderTablet.dc.html\" style=\"height:44px;border-radius:999px;background:var(--p);color:var(--op);font-size:14px;font-weight:700;display:flex;align-items:center;justify-content:center\">Review and add</a>": "<span class=\"emph\" style=\"font-size:17px\">Shared program</span><span style=\"font-size:13px;color:var(--osv);line-height:18px\">Pursuit checks it against your gym and swaps lifts you can't load. You review every change before it's added.</span><button onClick=\"{{importCode}}\" style=\"height:44px;border-radius:999px;background:var(--p);color:var(--op);font-size:14px;font-weight:700;display:flex;align-items:center;justify-content:center\">Review and add</button>"
   }
+ },
+ "Program": {
+  "replace": {
+   "<h1 class=\"emph\" style=\"margin:0;font-size:22px;line-height:26px\">SekuFit Cycle</h1>": "<h1 class=\"emph\" style=\"margin:0;font-size:22px;line-height:26px\">{{title}}</h1>",
+   "Program \u00b7 full body patterns \u00b7 5 days": "{{sub}}",
+   "<span style=\"text-align:right\">Block 3</span><span style=\"text-align:right\">Block 4</span>": "<span style=\"text-align:right\">{{colA}}</span><span style=\"text-align:right\">{{colB}}</span>",
+   "Block 4 is a draft from Coach. Changes there are reviewed before they apply.": "{{cmpNote}}"
+  }
+ },
+ "ProgramTablet": {
+  "replace": {
+   "<h1 class=\"emph\" style=\"margin:0;font-size:22px;line-height:26px\">SekuFit Cycle</h1>": "<h1 class=\"emph\" style=\"margin:0;font-size:22px;line-height:26px\">{{title}}</h1>",
+   "Program \u00b7 full body patterns \u00b7 5 days": "{{sub}}",
+   "<span style=\"text-align:right\">Block 3</span><span style=\"text-align:right\">Block 4</span>": "<span style=\"text-align:right\">{{colA}}</span><span style=\"text-align:right\">{{colB}}</span>",
+   "Block 4 is a draft from Coach. Changes there are reviewed before they apply.": "{{cmpNote}}"
+  }
  }
 }

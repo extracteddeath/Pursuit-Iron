@@ -383,7 +383,7 @@ export function realizePrescriptionRows(policy,phase,week,weeks,rows,catalog,blo
                 visit.techniqueSource==='manual'?'manual':'authored',
                 phase,experience:visit.techniqueExperience};
         }
-        if((policy.terminalMainLiftDeload==='named-531-deload-v1'&&week===4&&weeks===4||policy.texasRecoveryDay===visit.dayId)&&visit.role.startsWith('hypertrophy_')){
+        if((['named-531-deload-v1','named-531beg-deload-v1'].includes(policy.terminalMainLiftDeload)&&week===4&&weeks===4||policy.texasRecoveryDay===visit.dayId)&&visit.role.startsWith('hypertrophy_')){
             // A lighter entire session, not just a lighter main lift. Keep ordinary
             // accessory identities and rep ranges; stop well short of failure.
             prescription.rir=Math.max(4,prescription.rir);

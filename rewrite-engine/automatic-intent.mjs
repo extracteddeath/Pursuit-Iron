@@ -1,4 +1,4 @@
-import {automaticSplitMatches,validPhulBlock,validPhatBlock,validMainLiftWaveBlock,validTexasBlock} from './automatic-topologies.mjs';
+import {automaticSplitMatches,validPhulBlock,validPhatBlock,validMainLiftWaveBlock,validTexasBlock,validBeginnerWaveBlock} from './automatic-topologies.mjs';
 import {reviewConstrainedSession} from './constrained-session-policy.mjs';
 import {compilePercentagePrescription} from './percentage-prescription.mjs';
 import {allocateAutomaticExposures} from './automatic-exposures.mjs';
@@ -227,7 +227,7 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
         input.allowBodyweight,excluded)&&
         !(compactPull&&compactShoulderOnPush&&day.intent==='pull'&&!ex.flags.compound&&
             (ex.muscles.rear_delts?.credit===1||ex.muscles.side_delts?.credit===1))&&
-        (matching(ex,day.intent,input.allowTricepsOnLower)||
+        (matching(ex,input.split==='five31_beginner'?'strength_full':day.intent,input.allowTricepsOnLower)||
             (compactPpl&&day.intent==='pull'&&!ex.flags.compound&&
                 ((!compactCorePlacement&&ex.muscles.core?.credit===1)||(ex.movementFamily==='lateral_raise'&&ex.muscles.side_delts?.credit===1)))||
             (compactPull&&compactCorePlacement&&day.intent==='push'&&!ex.flags.compound&&ex.muscles.core?.credit===1)||
@@ -452,6 +452,8 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,comp
             return fail('MAIN_LIFT_WAVE_REQUIRED',p.id);
         if(input.split==='texas'&&!validTexasBlock(input.days,p.phase,p.weeks,p.anchors))
             return fail('TEXAS_LINKED_DAYS_REQUIRED',p.id);
+        if(input.split==='five31_beginner'&&!validBeginnerWaveBlock(input.days,p.phase,p.weeks,p.anchors))
+            return fail('BEGINNER_LINKED_WAVE_REQUIRED',p.id);
         // An audited archived roster can contain an explicitly saved
         // lift outside automatic day-intent rules (e.g. deadlift on Pull).
         // For migration-only seed compilation, use the reference dose
@@ -500,7 +502,7 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,comp
             curve(Math.ceil(chestMinimum*phaseCurve.entryPermille/phaseCurve.exitPermille),chestMinimum):null;
         phases.push({id:p.id,phase:p.phase,weeks:p.weeks,days:input.days.map((d,i)=>({...d,...(input.split==='texas'&&i===1?{maxVisits:Math.min(d.maxVisits,6)}:input.split==='texas'&&i===2?{maxVisits:Math.min(d.maxVisits,8)}:{}),minVisits:d.minVisits??Math.min(d.maxVisits,d.intent==='full'?3:2),balanceWorkload:true})),
             visits:options.visits,doseCurve:phaseCurve,
-            ...(input.split==='five_three_one'&&!archivedSeedOnly?{terminalMainLiftDeload:'named-531-deload-v1'}:{}),
+            ...(['five_three_one','five31_beginner'].includes(input.split)&&!archivedSeedOnly?{terminalMainLiftDeload:input.split==='five31_beginner'?'named-531beg-deload-v1':'named-531-deload-v1'}:{}),
             ...(input.split==='texas'&&!archivedSeedOnly?{texasRecoveryDay:input.days[1].id}:{}),
             ...(chestTargetCurve?{targetCurves:{'direct.chest':chestTargetCurve}}:{}),
             ...(chestMinimumCurve?{targetMinimumCurves:{'direct.chest':chestMinimumCurve}}:{}),

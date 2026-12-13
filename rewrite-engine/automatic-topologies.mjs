@@ -12,6 +12,7 @@ const raw={
     phat:{5:['upper','lower','back_day','legs','chest']},
     five_three_one:{4:['press_focus','deadlift_focus','bench_focus','squat_focus']},
     texas:{3:['strength_full','strength_full','strength_full']},
+    five31_beginner:{3:['squat_focus','bench_focus','deadlift_focus']},
     ppl:byFrequency(['push','pull','legs'],[3,4,5,6]),
     ulppl:{5:['upper','lower','push','pull','legs']},
     pplul:{5:['push','pull','legs','upper','lower']},
@@ -82,4 +83,13 @@ export function validTexasBlock(days,phase,weeks,anchors){
         days.every((d,i)=>TEXAS_LIFTS.every(exerciseId=>anchors.some(a=>a?.dayId===d.id&&a.exerciseId===exerciseId&&
             a.sets===[5,2,1][i]&&a.role==='primary_strength'&&a.percentage?.scheme==='texas'&&a.percentage?.tier==='t1'&&
             a.percentage?.dayType===TEXAS_DAY_TYPES[i]&&Object.keys(a.percentage).length===3&&a.exposure===undefined&&a.percentageStages===undefined)));
+}
+
+
+export const BEGINNER_MAIN_LIFTS=Object.freeze(['back_squat','barbell_bench','conventional_deadlift']);
+export function validBeginnerWaveBlock(days,phase,weeks,anchors){
+    return phase==='strength_accumulation'&&weeks===4&&days.length===3&&Array.isArray(anchors)&&anchors.length===6&&
+        days.every((d,i)=>['t1','t2'].every((tier,j)=>anchors.some(a=>a?.dayId===d.id&&a.exerciseId===BEGINNER_MAIN_LIFTS[(i+j)%3]&&
+            a.sets===[3,5][j]&&a.role===['primary_strength','secondary_strength'][j]&&a.percentage?.scheme==='531beg'&&a.percentage?.tier===tier&&
+            Object.keys(a.percentage).length===2&&a.exposure===undefined&&a.percentageStages===undefined)));
 }

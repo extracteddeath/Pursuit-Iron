@@ -2622,3 +2622,14 @@
 .wpb-pair-dialog [data-live-sequence-review] p{margin:0;overflow-wrap:anywhere}
 .wpb-pair-dialog button{min-height:48px;min-width:48px}
 @media(forced-colors:active){.wpb-pair-dialog .wpb-pair-mode-option:has(input:checked){outline:2px solid Highlight}}
+
+/* Paired state uses the actual execution group, not inferred set totals. */
+.wpb-pair-dialog .wpb-pair-summary{display:grid;gap:8px;padding:16px;border-radius:var(--pi-m3-shape-extraLarge,28px);background:var(--pi-m3-primary-container);color:var(--pi-m3-on-primary-container);min-width:0}
+.wpb-pair-dialog .wpb-pair-summary-member{display:grid;grid-template-columns:24px minmax(0,1fr);align-items:center;gap:8px;min-width:0}
+.wpb-pair-dialog .wpb-pair-summary-member>span{display:grid;place-items:center;border-radius:50%;width:24px;height:24px;background:var(--pi-m3-primary);color:var(--pi-m3-on-primary);font-size:.75rem;font-weight:600}
+.wpb-pair-dialog .wpb-pair-summary-member strong{overflow-wrap:anywhere}
+.wpb-pair-dialog .wpb-pair-summary dl{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:8px 12px;margin:4px 0 0;font-size:.875rem;line-height:1.4}
+.wpb-pair-dialog .wpb-pair-summary dd{margin:0;text-align:end;font-weight:600;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.wpb-pair-dialog .wpb-pair-summary p{margin:0;line-height:1.4}
+.wpb-pair-dialog [data-live-sequence-remove][hidden]{display:none!important}
+@media(forced-colors:active){.wpb-pair-dialog .wpb-pair-summary{border:1px solid CanvasText}}

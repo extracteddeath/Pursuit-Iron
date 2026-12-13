@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {reviewPerformanceReceipts,reviewFinishedPerformance,reviewPRNotifications} from './performance-records.mjs';
+import {reviewPerformanceReceipts,reviewFinishedPerformance,reviewPRNotifications,reviewWorkoutBestSets} from './performance-records.mjs';
 import {issueWorkout,reduceWorkout} from './session-runtime.mjs';
 const identity={exerciseId:'bench',slotId:'upper:bench',gymId:'gym',equipmentInstanceId:'rack',attachmentId:'none'};
 function receipt(n,rows,extra={}){
@@ -281,4 +281,16 @@ test('verified recency history scope filters before pagination and exposes exact
     assert.equal((await controller.readHistory({filter:{exerciseId:'bench',equipmentScope:JSON.stringify(['bench','gym','rack','none','g'])}})).reason,'HISTORY_EQUIPMENT_SCOPE_UNAVAILABLE');
     assert.equal((await controller.readHistory({filter:{exerciseId:'other',equipmentScope:scope}})).reason,'HISTORY_EQUIPMENT_SCOPE_UNAVAILABLE');
     assert.deepEqual(workspace,original);
+});
+
+
+test('session best set uses canonical estimated 1RM, exact equipment, actuals and stable ties',()=>{
+    const row=(id,load,reps,patch={})=>({id,identity:{...identity},kind:'working',status:'performed',target:{unit:'lb'},actual:{load,reps,rir:2,unit:'lb'},...patch});
+    const rows=[row('a',225,8),row('b',245,2),row('c',225,8),row('d',300,1,{status:'pending'}),row('e',500,1,{kind:'warmup'}),row('f',500,1,{kind:'extension'}),row('g',500,1,{manualSupplementalSet:true}),row('h',500,11),row('i',500,1,{actual:{load:500,reps:1,unit:'lb',pain:true}}),row('j',500,1,{actual:{load:500,reps:1,unit:'lb',nonComparable:true}}),row('k',100,8,{identity:{...identity,equipmentInstanceId:'other'}})];
+    const original=structuredClone(rows);
+    assert.deepEqual(reviewWorkoutBestSets(rows),{a:{rowId:'a',value:28500,unit:'lb'},k:{rowId:'k',value:12667,unit:'lb'}});
+    assert.deepEqual(rows,original);
+    assert.equal(reviewWorkoutBestSets(rows.filter(r=>r.id!=='a')).c.value,28500);
+    assert.equal(reviewWorkoutBestSets([row('single',100,1)]).single.value,10000);
+    assert.deepEqual(reviewWorkoutBestSets([]),{});
 });

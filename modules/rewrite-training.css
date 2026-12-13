@@ -2554,3 +2554,12 @@
 }
 #root .wpb.wpb-rewrite-shell .wpb-progress-calendar-labels+.wpb-verified-activity-grid{margin-block-start:4px}
 #root .wpb.wpb-rewrite-shell .wpb-progress-calendar-key{margin-block:8px 0;line-height:1.4}
+
+/* Prototype active-set context: keep neighboring rows flat and compact. */
+#root .wpb .wpb-m3-workout-logger .wpb-rewrite-logger-row[data-best-estimated-1rm]{background:var(--pi-m3-primary-container);color:var(--pi-m3-on-primary-container)}
+#root .wpb .wpb-m3-workout-logger .wpb-m3-best-set-label{margin:4px;font-size:var(--pi-m3-type-label-medium-size);font-weight:700;color:var(--pi-m3-on-primary-container)}
+#root .wpb .wpb-m3-effort-estimate{border:0;background:transparent;padding:0 4px;margin:4px 0}
+#root .wpb .wpb-m3-effort-estimate summary{min-height:48px;display:flex;align-items:center;font-size:var(--pi-m3-type-body-small-size);font-weight:600;cursor:pointer}
+#root .wpb .wpb-m3-draft-fills{display:flex;flex-wrap:wrap;gap:6px;padding:0 4px 4px}
+#root .wpb .wpb-m3-draft-fills button{min-height:48px;border:1px solid var(--pi-m3-outline-variant);border-radius:999px;padding-inline:12px}
+@media(forced-colors:active){#root .wpb .wpb-m3-workout-logger .wpb-rewrite-logger-row[data-best-estimated-1rm]{outline:2px solid Highlight;outline-offset:-2px}}

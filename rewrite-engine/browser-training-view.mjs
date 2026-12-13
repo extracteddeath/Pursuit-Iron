@@ -1,4 +1,5 @@
 import {reviewDraftSetEffort} from './draft-set-effort.mjs';
+import {reviewWorkoutBestSets} from './performance-records.mjs';
 import {Fragment,createElement as h,useEffect,useId,useRef,useState,useMemo,useLayoutEffect} from 'react';
 import {UiAction,UiCard,UiReviewBody,UiChoice,UiField,UiSectionTitle,UiSummary,UiTag,UiRootHeader,UiListItem,UiSearchField,UiBanner,UiWavyProgress,UiStatTile} from '../modules/ui-primitives.js';
 import {TabBar} from '../modules/training-tab-bar.js';
@@ -1991,7 +1992,7 @@ function AmplifierReviewDialog({review,exercise,remaining,busy,retry,onAccept,on
                 action(retry?'Retry save':hold?'Record straight exposure':'Start reviewed amplifier',onAccept,busy||expired&&!retry,'primary'),
                 action('Cancel amplifier',onClose,busy,'text'))));
 }
-function WorkoutRow({row,effort=null,effortFrame=null,busy,onEvent,onEditTarget,targetEditable=false,activeRow=false,last=null,previous=null,showLast=false,lastLimited=false,groupBlocked=false,extensionBlocked=false,editBlocked=false,undoBlocked=false,baseActual=null,palette,actualStock,onPlate=null}){
+function WorkoutRow({row,bestSet=null,effort=null,effortFrame=null,busy,onEvent,onEditTarget,targetEditable=false,activeRow=false,last=null,previous=null,showLast=false,lastLimited=false,groupBlocked=false,extensionBlocked=false,editBlocked=false,undoBlocked=false,baseActual=null,palette,actualStock,onPlate=null}){
     const optionsId=useId(),activeOptionsId=useId();
     const [optionsOpen,setOptionsOpen]=useState(false);
     const loadFormKey=JSON.stringify([row.status,row.actual??row.target]);
@@ -2005,6 +2006,14 @@ function WorkoutRow({row,effort=null,effortFrame=null,busy,onEvent,onEditTarget,
     const rowName=row.kind==='extension'?label(row.techniqueType)+' stage '+row.stage:row.kind==='warmup'?'Warm-up':'Set '+(row.position??'');
     const rowNumber=row.kind==='warmup'?'W':row.kind==='extension'?'+'+row.stage:row.position;
     const displayed=showLast&&row.kind==='working'?last?.actual:row.target;
+    const fillDraft=(event,source)=>{
+        const form=event.currentTarget.closest('form');
+        if(!form||!source||source.unit!==row.target.unit)return;
+        for(const key of ['load','reps']){
+            const input=form.elements.namedItem(key);
+            if(input&&!input.disabled&&!input.readOnly){input.value=String(source[key]);input.dispatchEvent(new Event('input',{bubbles:true}));}
+        }
+    };
     const actualFlags=[['pain','Pain during set'],['techniqueBreakdown','Technique breakdown'],['interrupted','Interrupted set'],['nonComparable','Not comparable to normal training']];
     // Time-limited omissions remain individual immutable issued rows,
     // but do not need editable-row controls or an unusable undo button.
@@ -2014,7 +2023,7 @@ function WorkoutRow({row,effort=null,effortFrame=null,busy,onEvent,onEditTarget,
                 h('strong',null,rowName),
                 h('span',{'data-target':true},target(row.target)),
                 h('span',{className:'wpb-m3-omission-label'},'Omitted for time')));
-    return h('section',{'data-row-id':row.id,'data-row-kind':row.kind,'data-row-status':row.status,'data-target-owner':row.target.owner,'data-target-reps':row.target.reps,'data-active':activeRow?'1':'0','data-done':done?'1':'0',className:'wpb-rewrite-logger-row'},
+    return h('section',{'data-row-id':row.id,'data-row-kind':row.kind,'data-row-status':row.status,'data-target-owner':row.target.owner,'data-target-reps':row.target.reps,'data-active':activeRow?'1':'0','data-done':done?'1':'0','data-best-estimated-1rm':bestSet?.value,className:'wpb-rewrite-logger-row'},
         h('h3',{className:editable&&row.kind!=='extension'?'wpb-m3-visually-hidden':'wpb-rewrite-logger-row-title'},rowName),
         row.kind==='extension'&&h('p',{'data-extension-protocol':true},'Optional extension · '+row.target.repRange.join('–')+' reps · '+label(row.target.rangeOfMotion)+' · '+(row.restBeforeSeconds===0?'No prescribed rest before this stage':row.restBeforeSeconds+'s rest before this stage')+'. '+(row.target.rangeOfMotion==='lengthened_partial'?'Use only the controlled lengthened portion of the movement. Do not force a deeper stretch. ':'')+'Stop if pain or technique breakdown occurs.'),
         row.kind==='extension'&&baseActual&&h('p',{'data-extension-base':true},'Based on final actual working set: '+target(baseActual)+'.'),
@@ -2037,6 +2046,7 @@ function WorkoutRow({row,effort=null,effortFrame=null,busy,onEvent,onEditTarget,
         row.target.owner==='manual'&&h(UiTag,null,'Manual target'),
         row.status!=='pending'&&h(UiTag,null,row.omissionReason==='TIME_LIMIT'?'Omitted for time':label(row.status)),
         done&&h('p',{'data-actual':true},'Actual: '+target(row.actual)),
+        bestSet&&h('p',{className:'wpb-m3-best-set-label','data-best-set-label':true},'★ Best today · Estimated 1RM '+(bestSet.value/100).toLocaleString(undefined,{maximumFractionDigits:2})+' '+bestSet.unit),
         groupBlocked&&h('p',{'data-group-order-blocked':true},'Complete or skip the next set in the exercise sequence first.'),
         extensionBlocked&&h('p',{'data-extension-order-blocked':true},'Complete or stop the current amplifier stage first.'),
         editBlocked&&done&&h('p',null,'This set is locked by your recorded review.'),
@@ -2077,10 +2087,13 @@ function WorkoutRow({row,effort=null,effortFrame=null,busy,onEvent,onEditTarget,
             activeRow&&!done&&h(ActualDraftSteppers,{stock:actualStock,unit:row.target.unit,busy,readOnlyLoad:row.kind==='extension',onLoadDraft:value=>setPlateDraft({key:loadFormKey,value})}),
             activeRow&&!done&&onPlate&&h(InlineWorkoutPlateStrip,{inventory:actualStock?.plateInventory,unit:row.target.unit,draftLoad,busy,rowId:row.id,
                 onOpen:e=>onPlate(row,e.currentTarget.closest('form')?.elements.namedItem('load')?.value??null)}),
-            activeRow&&!done&&row.kind==='working'&&h('details',{'data-draft-set-effort':estimate?'estimated':'unavailable'},
-                h('summary',null,estimate?'Estimated RIR · '+(estimate.low===estimate.high?estimate.low:estimate.low+'–'+estimate.high):'Estimated RIR unavailable'),
-                h('p',null,estimate?'Based on three matching first sets at '+estimate.load+' '+estimate.unit+' × '+estimate.reps+'. Planned RIR: '+estimate.plannedRir+'.':
+            activeRow&&!done&&row.kind==='working'&&h('details',{'data-draft-set-effort':estimate?'estimated':'unavailable',className:'wpb-m3-effort-estimate'},
+                h('summary',null,(estimate?'Estimated '+(estimate.low===estimate.high?'~'+estimate.low:estimate.low+'–'+estimate.high)+' RIR':'No effort estimate yet')+' · Plan '+(row.target.rir==null?'not set':row.target.rir+' RIR')),
+                h('p',null,estimate?'Based on three matching first sets at '+estimate.load+' '+estimate.unit+' × '+estimate.reps+'. Actual effort is logged separately.':
                     review.reason==='DRAFT_VIEW_STALE'?'Workout changed. Reopen the current set.':effort?'This weight and rep count do not match the verified sets.':'Needs three recent comparable first barbell sets with independently recorded effort.')),
+            activeRow&&!done&&row.kind==='working'&&h('div',{className:'wpb-m3-draft-fills','data-draft-fills':row.id},
+                h(UiAction,{type:'button',variant:'text',disabled:busy,onClick:e=>fillDraft(e,row.target),'data-draft-fill':'target'},'Target '+row.target.reps+' × '+row.target.load),
+                last?.actual?.unit===row.target.unit&&h(UiAction,{type:'button',variant:'text',disabled:busy,onClick:e=>fillDraft(e,last.actual),'data-draft-fill':'last'},'Last '+last.actual.reps+' × '+last.actual.load)),
             h(WorkoutEffortDraft,{initial:(row.actual??row.target).rir,palette,busy}),
             h('div',{className:'wpb-m3-set-options',id:activeOptionsId,hidden:activeRow&&!optionsOpen},
                 h('details',null,h('summary',null,'Set feedback'),
@@ -5717,6 +5730,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
     const lastVibration=useRef(null);
     const workoutView=screen?.freestyleView??screen?.view;
     const active=workoutView?.activeWorkout,freestyleActive=!!active?.issuance?.freestyle;
+    const bestWorkoutSets=useMemo(()=>reviewWorkoutBestSets(active?.rows),[active?.rows]);
     const [freestyleDashboard,setFreestyleDashboard]=useState(null),[freestyleReview,setFreestyleReview]=useState(null),[freestyleRoutineReview,setFreestyleRoutineReview]=useState(null);
     // Review content replaces the draft and may sit far below an active
     // program's Today card. Bring the new review into view, without moving
@@ -7727,7 +7741,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                     firstSlot&&workoutAdvice?.slotId===row.identity.slotId&&workoutAdvice.workspaceRevision===screen.workspaceRevision&&
                         workoutAdvice.workoutRevision===active.revision&&h(WorkoutAdvicePanel,{review:workoutAdvice,busy,onAccept:acceptWorkoutAdvice,onClose:()=>setWorkoutAdvice(null)}),
                     firstSlot&&h(OriginalSetHeader,{expressive:true,targetMode:showLast?'last':'target',onToggle:()=>setShowLast(v=>!v),unit:row.target.unit,disabled:busy}),
-                    h(WorkoutRow,{row,effort:workoutView.draftEffort?.[row.id],effortFrame:{workspaceRevision:screen.workspaceRevision,workoutId:active.workoutId,workoutRevision:active.revision},busy,onEvent:event,onEditTarget:editWorkoutTarget,targetEditable:!row.manualSupplementalSet&&ordinaryPendingTargetEditable(active,row),activeRow:row.id===focusRow?.id,previous,showLast,palette:THEMES[frameTheme].palette,
+                    h(WorkoutRow,{row,bestSet:bestWorkoutSets[row.id],effort:workoutView.draftEffort?.[row.id],effortFrame:{workspaceRevision:screen.workspaceRevision,workoutId:active.workoutId,workoutRevision:active.revision},busy,onEvent:event,onEditTarget:editWorkoutTarget,targetEditable:!row.manualSupplementalSet&&ordinaryPendingTargetEditable(active,row),activeRow:row.id===focusRow?.id,previous,showLast,palette:THEMES[frameTheme].palette,
                         baseActual:row.kind==='extension'?active.rows.find(r=>r.id===row.baseRowId&&r.status==='performed')?.actual:null,
                         groupBlocked:row.status==='pending'&&row.kind!=='extension'&&!groupAllowsResolve(active,row),
                         extensionBlocked:row.status==='pending'&&!!pendingExtension&&row.id!==pendingExtension.id,

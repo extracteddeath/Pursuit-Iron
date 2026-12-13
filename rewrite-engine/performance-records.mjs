@@ -37,6 +37,22 @@ const metrics=sets=>{
     return {...m,...Object.fromEntries(Object.entries(byLoad).map(([l,r])=>['repsAtLoad:'+l,r])),
         ...Object.fromEntries(Object.entries(byReps).map(([r,l])=>['loadAtReps:'+r,l]))};
 };
+// Session-only highlight for actual ordinary sets, using the record estimator.
+// Caller supplies current replay-verified workout rows. Never awards a PR.
+export function reviewWorkoutBestSets(rows){
+    const groups=new Map();
+    for(const r of Array.isArray(rows)?rows:[]){
+        const a=r?.actual;
+        if(r?.kind!=='working'||r.status!=='performed'||r.manualSupplementalSet||
+            !key(r.id)||!a||bad(a)||a.nonComparable||!['lb','kg'].includes(a.unit)||
+            a.unit!==r.target?.unit||!integer(a.reps,1,10)||!(cents(a.load)>0)||
+            !['exerciseId','gymId','equipmentInstanceId','attachmentId'].every(k=>key(r.identity?.[k])))continue;
+        const value=metrics([a]).estimated1RM;
+        const id=scope({identity:r.identity,unit:a.unit}),prior=groups.get(id);
+        if(!prior||value>prior.value)groups.set(id,{rowId:r.id,value,unit:a.unit});
+    }
+    return Object.fromEntries([...groups.values()].map(r=>[r.rowId,r]));
+}
 function validSupplemental(r){
     if(r.supplementalSets===undefined)return true;
     if(!Array.isArray(r.supplementalSets)||r.supplementalSets.length!==1||r.mixedEquipment||r.plannedWorkingSets>=20)return false;

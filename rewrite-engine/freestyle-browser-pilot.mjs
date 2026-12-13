@@ -846,7 +846,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
         const firstWeeklyLines=[...firstWeeklyRecap.querySelectorAll('[data-recap-line]')].map(n=>n.textContent);check(firstWeeklyLines[0]==='1 completed workout'&&!firstWeeklyLines.includes('0 kg × reps'),'weekly singular grammar and unused unit');
         await prepareRecap(firstWeeklyRecap,{index:1,text:'3 working sets · 27 reps',capture:'freestyle-rich-weekly-recap'});
         const richRecapEvidence={actual:true,exactWorkingRows:true,exactTimer:true,exactStrength:true,estimateDisclosure:true,identifiersExcluded:true,weeklyTrainedDays:true,actualPng:true,discard:true,readOnly:same(complete,await store.read()),durationMs:300000,estimated1RM:3250};
-        (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='View logged muscle volume'&&!b.disabled),'open verified volume')).click();
+        (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='View training volume'&&!b.disabled),'open verified volume')).click();
         const recovery=await wait(()=>host.querySelector('[data-muscle-recovery-evidence]'),'mounted recovery evidence');await idle();
         const direct=[...recovery.querySelectorAll('[data-muscle-recovery-row]')];
         check(direct.length>0&&direct.every(r=>r.dataset.recoverySets==='3'&&r.dataset.recoverySessions==='1'&&Number(r.dataset.recoveryLastCompleted)===complete.finishedWorkouts[0].finishedAt),'exact direct recovery exposure');
@@ -917,7 +917,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
         check(same(old,[localStorage.getItem('wpb:v1'),localStorage.getItem('wpb:live')]),'original storage unchanged');
         await navigateTrainingPage(document,'Progress');await idle();
         await wait(()=>host.querySelector('[data-overview-working-sets]'),'restored Progress');
-        (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='View logged muscle volume'&&!b.disabled),'open restored volume')).click();
+        (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='View training volume'&&!b.disabled),'open restored volume')).click();
         const restoredRecovery=await wait(()=>host.querySelector('[data-muscle-recovery-evidence]'),'restored recovery evidence');await idle();
         await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
         const rail=host.querySelector('.wpb-rewrite-progress-tabs'),tabs=[...rail.querySelectorAll('[role="tab"]')];

@@ -46,10 +46,7 @@ gap; **P3** = polish or data quality.
 
 ## Today and starting a workout
 
-8. **P1 · Short session lengths.**
-   - **Engine today:** `session.reviewStart` accepts only 20/30/45 minutes (`INVALID_SHORT_SESSION_DURATION`). The classic form still offers a custom length of 10–150 minutes and the controller supports it.
-   - **Design:** Has a "Custom" chip.
-   - **Need:** Allow any integer from 10 to 150 in `reviewStart`, or confirm 20/30/45 only. In that case the design drops Custom.
+8. **Resolved on the shared head · Short session lengths.** `reviewStart` now accepts any whole number of minutes from 10 to 150. The Custom chip is UI work (pending in ui-next).
 9. **P2 · Readiness check-in.**
    - **Design:** Today asks "How do you feel? Fresh / Normal / Beat up" and shows sleep and resting heart rate.
    - **Engine today:** `readinessMode` is a plan preference used inside the start review. There is no daily self-report input and no health-data read.
@@ -103,5 +100,5 @@ gap; **P3** = polish or data quality.
 
 ## Already with the other developer (not repeated here)
 
-- Not requiring weights during the start review. This includes `LOAD_REVIEW_REQUIRED` / `FULL_EXPOSURE_REDUCED_DOSE_REVIEW_REQUIRED` blocking the next start after a set below the rep range.
+- Not requiring weights during the start review. **Partly delivered on the shared head:** ordinary hypertrophy slots now start with the load unset (`FIRST_EXPOSURE_LOAD_UNSET`) and ui-next uses it. Anchored strength slots (`primary_strength`, top/back-off) still refuse with `CALIBRATION_REQUIRED`, and with no gym they refuse with `UNCONFIGURED_MANUAL_LOAD_NOT_SUPPORTED`. Reported in #1336. This includes `LOAD_REVIEW_REQUIRED` / `FULL_EXPOSURE_REDUCED_DOSE_REVIEW_REQUIRED` blocking the next start after a set below the rep range.
 - Builder split families, gym requirement and first-use loads. These were reported earlier.

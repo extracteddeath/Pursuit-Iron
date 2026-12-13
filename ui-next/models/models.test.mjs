@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {todayModel,sessionTitle,doseText} from './today.mjs';
-import {prepModel,calibrationSlots,calibrationRequest,refusalText} from './prep.mjs';
+import {prepModel,calibrationSlots,calibrationRefusal,calibrationRequest,refusalText} from './prep.mjs';
 
 const load=f=>JSON.parse(readFileSync(new URL('../fixtures/'+f,import.meta.url)));
 const screen=load('screen-ready.json'),full=load('start-review.json'),short=load('start-review-45.json');
@@ -35,8 +35,13 @@ test('dose text',()=>{
     assert.equal(sessionTitle({dayId:'d1',intent:'chest_back'}),'Chest + Back');
 });
 test('prep: calibration slots and request',()=>{
-    const slots=calibrationSlots(screen);
-    assert.equal(slots.length,screen.view.nextSession.session.exercises.length);
+    // Only slots the engine refused are asked for; ordinary work starts unset.
+    assert.equal(calibrationSlots(screen).length,0);
+    const all=screen.view.nextSession.session.exercises.map(e=>e.slotId);
+    const slots=calibrationSlots(screen,all);
+    assert.equal(slots.length,all.length);
+    assert.equal(calibrationRefusal({reason:'LOAD_REVIEW_REQUIRED',detail:{slotId:'d1:x',reviewed:{reason:'CALIBRATION_REQUIRED'}}}),'d1:x');
+    assert.equal(calibrationRefusal({reason:'GYM_BINDING_REVIEW_REQUIRED',detail:{slotId:'d1:x'}}),null);
     assert.equal(calibrationRequest(slots,{}),null,'incomplete form cannot start');
     const loads=Object.fromEntries(slots.map(s=>[s.slotId,'50']));
     assert.equal(calibrationRequest(slots,loads).length,slots.length);

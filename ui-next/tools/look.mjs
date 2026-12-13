@@ -12,7 +12,7 @@ const [w,hh]=(process.env.SIZE??'393x852').split('x').map(Number);
 try{
     const p=await b.newPage();const errs=[];p.on('pageerror',e=>errs.push(process.env.STACK?String(e.stack):String(e)));p.on('console',m=>{if(m.type()==='error')errs.push(m.text());});
     await p.setViewport({width:w,height:hh,deviceScaleFactor:2,isMobile:w<840,hasTouch:w<840});
-    await p.goto('http://127.0.0.1:'+server.address().port+'/ui-next/dev.html?today='+(process.env.TODAY??'2026-12-14')+'&theme='+(process.env.PAL??'ember')+'&mode='+(process.env.MODE??'light'));
+    await p.goto('http://127.0.0.1:'+server.address().port+'/ui-next/dev.html?today='+(process.env.TODAY??'2026-12-14')+'&theme='+(process.env.PAL??'ember')+'&mode='+(process.env.MODE??'light')+(process.env.QS??''));
     await p.waitForFunction(()=>document.documentElement.dataset.devReady==='1'||document.body.textContent.includes('DEV BOOT FAILED'),{timeout:0,polling:500});
     const failed=await p.evaluate(()=>document.body.textContent.includes('DEV BOOT FAILED')?document.body.textContent:null);if(failed){console.log(failed.slice(0,2000));process.exit(1);}
     if(process.env.EVAL)console.log(JSON.stringify(await p.evaluate(async src=>{try{return await (0,eval)(src);}catch(e){return String(e);}},process.env.EVAL)).slice(0,Number(process.env.EVAL_MAX??3000)));

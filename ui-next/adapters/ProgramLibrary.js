@@ -5,11 +5,15 @@
 // ENGINE-HANDOFF), each opening Builder preset. Code: reviewProgramShare →
 // acceptPlanSettings, with the board's default import options.
 import {Adapter} from '../board.js';
+import {BUILDER_SPLITS} from '../../rewrite-engine/browser-builder-choices.mjs';
+import {methodPolicyForSplit,publicSplitName} from '../../modules/next-engine/method-policy.js';
 
 const KIND={cycle:'Cycle',block:'Block',continuous:'Auto Coach'};
-const SPLIT={full_body:'Full body',upper_lower:'Upper / Lower',ppl:'Push / Pull / Legs',ulppl:'Upper / Lower + PPL',pplul:'PPL + Upper / Lower',arnold:'Arnold split'};
-const TPL=[['full_body','Full body','Every session trains the whole body','3 d','Full body'],['upper_lower','Upper / Lower','Balanced split','4 d','Split'],
-    ['ppl','Push / Pull / Legs','Higher volume','6 d','Split'],['ulppl','Upper / Lower + PPL','Five days, two rhythms','5 d','Split'],['pplul','PPL + Upper / Lower','Five days, push first','5 d','Split'],['arnold','Arnold split','Chest/back, shoulders/arms, legs','6 d','Split']];
+// Templates are the engine's split families (BUILDER_SPLITS), named by
+// publicSplitName; each opens the builder with that family preset.
+const named=k=>methodPolicyForSplit(k).mode==='pursuit_interpretation';
+const TPL=Object.entries(BUILDER_SPLITS).filter(([k])=>k!=='custom').map(([k,n])=>[k,publicSplitName(k),named(k)?'Named method · Pursuit interpretation':'Pursuit structure',
+    n.length===1?n[0]+' d':n[0]+'–'+n[n.length-1]+' d',named(k)?'Named':'Splits']);
 
 export class ProgramLibraryAdapter extends Adapter{
     constructor(ctx){super(ctx);this.state={tab:Number(ctx.params?.tab)||0,tf:'All',code:''};this.free=null;}
@@ -49,7 +53,7 @@ export class ProgramLibraryAdapter extends Adapter{
         const chip=on=>({on:on?'true':'false',r:on?'12px':'999px',bg:on?'var(--p)':'var(--sch)',fg:on?'var(--op)':'var(--os)'});
         const act=(t,go,href)=>({t,href:href??'',isLink:!!href,isBtn:!href,go});
         const plans=(s.library??[]).map(p=>{const on=p.id===s.selectedPlanId,done=p.completedWeeks>=p.weeks;
-            return {n:p.name,tag:on?'ACTIVE':done?'FINISHED':'SAVED',d:[KIND[p.kind]??p.kind,SPLIT[p.split]??'',p.weeks+' weeks',p.completedWeeks?p.completedWeeks+' done':''].filter(Boolean).join(' · '),
+            return {n:p.name,tag:on?'ACTIVE':done?'FINISHED':'SAVED',d:[KIND[p.kind]??p.kind,publicSplitName(p.split)??'',p.weeks+' weeks',p.completedWeeks?p.completedWeeks+' done':''].filter(Boolean).join(' · '),
                 bg:on?'var(--pc)':'var(--scl)',fg:on?'var(--opc)':'var(--os)',
                 acts:[act(on?'Open':'Switch to',()=>void this.open(p)),...(on?[act('Share code',()=>void this.share(p)),act('Duplicate',()=>void this.duplicate())]:[])]};});
         const routines=(this.free?.routines??[]).map(r=>({n:r.name,tag:'ROUTINE',d:'Routine · '+(r.exercises?.length??r.slots?.length??0)+' lifts',bg:'var(--scl)',fg:'var(--os)',
@@ -58,7 +62,7 @@ export class ProgramLibraryAdapter extends Adapter{
         return {
             tabs:['Yours','Templates','Code'].map((t,i)=>({t,...seg(S.tab===i),pick:()=>set({tab:i})})),tMine:S.tab===0,tTpl:S.tab===1,tCode:S.tab===2,
             mine:[...plans,...routines],
-            tf:['All','Full body','Split'].map(t=>({t,...chip(S.tf===t),pick:()=>set({tf:t})})),
+            tf:['All','Named','Splits'].map(t=>({t,...chip(S.tf===t),pick:()=>set({tf:t})})),
             tpl:TPL.filter(t=>S.tf==='All'||t[4]===S.tf).map(t=>({n:t[1],d:t[2],days:t[3],go:()=>this.ctx.go('Builder',{split:t[0]})})),
             code:S.code,setCode:e=>set({code:e.target.value.trim()}),codeOk:c.length>=10,codeBad:c.length>0&&c.length<10&&S.code.length>=6,
             importCode:()=>void this.importCode(),

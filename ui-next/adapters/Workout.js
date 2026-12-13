@@ -14,7 +14,7 @@ import {readTheme,setGymDark} from '../theme.js';
 
 const fmt=s=>{s=Math.max(0,Math.round(s));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0');};
 const e1=(w,r)=>Math.round(Number(w)*(1+Number(r)/30));
-const num=n=>Number.isInteger(n)?String(n):String(Number(Number(n).toFixed(2)));
+const num=n=>n==null?'—':Number.isInteger(n)?String(n):String(Number(Number(n).toFixed(2)));
 const words=id=>String(id??'').replace(/[_:-]+/g,' ').replace(/\b\w/g,c=>c.toUpperCase());
 const MUSCLE=m=>words(m).replace(/^Delts /,'');
 const PROGD={double:'Build reps, then raise the load',dynamic:'Progress each set from its previous result',ladder:'Build reps in steps before adding load',
@@ -77,7 +77,8 @@ export class WorkoutAdapter extends Adapter{
     draft(row){
         const d=this.drafts[row.id];if(d)return d;
         const t=row.target??row.issuedTarget;
-        return {w:num(t.load),r:String(Array.isArray(t.reps)?t.reps[0]:t.reps),rir:''};
+        // A first exposure may be issued with the load unset: the athlete enters it.
+        return {w:t.load==null?'':num(t.load),r:String(Array.isArray(t.reps)?t.reps[0]:t.reps),rir:''};
     }
     setDraft(row,patch){this.drafts[row.id]={...this.draft(row),...patch};this.forceUpdate();}
     loadable(ex,w){
@@ -163,6 +164,7 @@ export class WorkoutAdapter extends Adapter{
             }
             if(row.status==='skipped')return;
             const d=this.draft(row),w=Number(d.w),reps=Number(d.r);
+            if(d.w===''){this.snack('Enter the weight you used');return;}
             if(!(reps>=1&&reps<=100)){this.snack('Enter the reps you did');return;}
             if(!this.loadable(ex,d.w)){this.snack(d.w+' '+unit+' can\'t be loaded on this equipment');return;}
             const rir=warm(row)||d.rir===''||d.rir==='?'?null:Math.min(10,Number(d.rir));
@@ -226,8 +228,8 @@ export class WorkoutAdapter extends Adapter{
                 ...effortOf(row,d),
                 unload:!done&&!this.loadable(ex,d.w),lo:this.snap(ex,d.w,-1),hi:this.snap(ex,d.w,1),
                 snapLo:()=>this.setDraft(row,{w:this.snap(ex,d.w,-1)}),snapHi:()=>this.setDraft(row,{w:this.snap(ex,d.w,1)}),
-                quick:warm(row)||done?[]:[['Target',t],['Last',last]].filter(q=>q[1]).map(([k,q])=>({t:k+' '+q.reps+' × '+num(q.load),go:()=>this.setDraft(row,{w:num(q.load),r:String(q.reps)})}))
-                    .concat([{t:'−10% · '+this.snap(ex,Number(d.w)*0.9,-1),go:()=>this.setDraft(row,{w:this.snap(ex,Number(d.w)*0.9,-1)})}]),
+                quick:warm(row)||done?[]:[['Target',t],['Last',last]].filter(q=>q[1]&&q[1].load!=null).map(([k,q])=>({t:k+' '+q.reps+' × '+num(q.load),go:()=>this.setDraft(row,{w:num(q.load),r:String(q.reps)})}))
+                    .concat(d.w===''?[]:[{t:'−10% · '+this.snap(ex,Number(d.w)*0.9,-1),go:()=>this.setDraft(row,{w:this.snap(ex,Number(d.w)*0.9,-1)})}]),
                 openType:()=>this.setState({sheet:'type',typeFor:row.id}),remLbl:row.manualSupplementalSet?' or remove':'',
                 pcls:over&&active&&!done?'pulse':'',compact:!active,rad:active?'24px':'18px',pad:active?'14px 14px 16px':'6px',
                 rate:['0','1','2','3','4+','?'].map(v=>{const on=v===d.rir||(v==='4+'&&Number(d.rir)>=4);
@@ -311,7 +313,7 @@ export class WorkoutAdapter extends Adapter{
                     track:on?'var(--p)':'var(--schh)',bord:on?'none':'inset 0 0 0 2px var(--ol)',thumb:on?'var(--op)':'var(--ol)',size:on?'24px':'16px',x:on?'24px':'8px',
                     flip:()=>{if(o[0]==='dark')setGymDark(!on);else this.setState({[o[0]]:!st[o[0]]});}};}),
             scaleOpts:[['rir','RIR'],['rpe','RPE']].map(([k,t])=>({t,on:st.scale===k?'true':'false',bg:st.scale===k?'var(--s)':'transparent',pick:()=>this.setState({scale:k})})),
-            saveBanner:false,recoverBanner:!!st.recovered,recoverTxt:st.recovered?'All '+st.recovered.sets+' logged sets are here'+(a.timer?'; the rest timer picks up where it was.':'.'):'',dismissRecover:()=>this.setState({recovered:null}),
+            saveBanner:false,recoverBanner:!!st.recovered,recoverTxt:st.recovered?(st.recovered.sets===0?'Nothing logged yet; your workout is where you left it':st.recovered.sets===1?'Your 1 logged set is here':'All '+st.recovered.sets+' logged sets are here')+(a.timer?'; the rest timer picks up where it was.':'.'):'',dismissRecover:()=>this.setState({recovered:null}),
         };
     }
     sessionTitle(){

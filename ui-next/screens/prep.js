@@ -8,10 +8,11 @@
 // offers one active gym and only 20/30/45 minutes.
 import {createElement as h,Fragment,useEffect,useRef,useState} from 'react';
 import {DetailBar,Scroll,Overline,Chips,Grp,Li,Note,OutlineButton,Footer,Button,Bar} from '../kit.js';
-import {prepModel,calibrationSlots,calibrationRequest,TIME_CHOICES} from '../models/prep.mjs';
+import {prepModel,calibrationSlots,calibrationRequest,calibrationRefusal,TIME_CHOICES} from '../models/prep.mjs';
 
 export function PrepScreen({session,screen,initialMinutes=null,onBack,onStarted}){
-    const slots=calibrationSlots(screen);
+    const [need,setNeed]=useState([]);
+    const slots=calibrationSlots(screen,need);
     const [loads,setLoads]=useState({}),[minutes,setMinutes]=useState(initialMinutes);
     const [review,setReview]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState(null);
     const ticket=useRef(0);
@@ -28,10 +29,14 @@ export function PrepScreen({session,screen,initialMinutes=null,onBack,onStarted}
                 if(r?.reason!=='TRAINING_COMMAND_PENDING'||mine!==ticket.current)break;
                 await new Promise(res=>setTimeout(res,150));
             }
-            if(mine===ticket.current){setReview(r);setBusy(false);}
+            if(mine!==ticket.current)return;
+            // Ask only for loads the engine actually requires, one refusal at a time.
+            const slot=calibrationRefusal(r);
+            if(slot&&!need.includes(slot)){setBusy(false);setNeed(n=>[...n,slot]);return;}
+            setReview(r);setBusy(false);
         },250);
         return ()=>clearTimeout(t);
-    },[JSON.stringify(calibrations),minutes]);
+    },[JSON.stringify(calibrations),minutes,need.join()]);
     const m=prepModel(screen,calibrations===null?null:review,{minutes});
     const start=async()=>{
         setBusy(true);setError(null);
@@ -50,7 +55,7 @@ export function PrepScreen({session,screen,initialMinutes=null,onBack,onStarted}
             h(Chips,{label:'Session length',options:TIME_CHOICES,value:minutes,onChange:setMinutes}),
             slots.length>0&&h(Fragment,null,
                 h(Note,{tone:'tc',icon:'info',title:slots.length===1?'1 exercise needs a starting load':slots.length+' exercises need a starting load'},
-                    'No history yet. Pick a load you could lift for the top of the rep range with the target reps in reserve. Pursuit progresses from what you log.'),
+                    'No history yet for '+(slots.length===1?'this lift':'these lifts')+'. Pick a load you could lift for the top of the rep range with the target reps in reserve. Everything else starts without a weight — enter it as you train.'),
                 h(Grp,{label:'Starting loads'},slots.map(s=>h('div',{key:s.slotId,className:'nx-li',role:'listitem'},
                     h('span',{className:'b'},h('span',{className:'t'},s.name),h('span',{className:'s'},(s.reps?.join('–')??'')+' reps · RIR '+s.rir)),
                     h('label',{style:{width:104,flex:'none'}},h('span',{className:'s',style:{display:'block',fontSize:11,color:'var(--osv)',marginBottom:2}},'Load · lb'),
@@ -75,7 +80,7 @@ export function PrepScreen({session,screen,initialMinutes=null,onBack,onStarted}
                 !shortened&&h(Overline,null,m.sets+' working sets'+(m.minutes?'':'')),
                 h(Grp,{label:'Exercises'},m.groups.map(g=>h(Li,{key:g.slotId,title:g.name,'data-slot':g.slotId,
                     sub:g.allOmitted?h(Fragment,null,h('s',null,g.fullDose),' omitted today'):
-                        h(Fragment,null,g.dose,g.omitted?h(Fragment,null,' ',h('b',null,'(−'+g.omitted+')')):null),
+                        h(Fragment,null,g.dose,g.unset?' · weight as you go':null,g.omitted?h(Fragment,null,' ',h('b',null,'(−'+g.omitted+')')):null),
                     trail:g.warmups&&!g.allOmitted?'+'+g.warmups+' warm-ups':null}))),
                 shortened&&h('span',{style:{fontSize:12,lineHeight:'17px',color:'var(--osv)'}},'Omitted work is recorded as omitted for today, not done. Progression doesn\'t treat it as failed.')),
             error&&h(Note,{tone:'ec',icon:'warn',title:'Didn\'t start'},error+'. Your choices are kept.')),

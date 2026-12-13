@@ -43,7 +43,7 @@ async function seed(session){
     const done=await session.acceptPlanSettings({accepted:true,fingerprint:review.approvalFingerprint});
     if(done.status!=='transaction_committed'&&done.status!=='training_screen_ready')console.warn('seed accept',done);
     s=await session.read();
-    await seedGym(session,s);
+    if(!new URLSearchParams(location.search).has('nogym'))await seedGym(session,s);
     return session.read();
 }
 

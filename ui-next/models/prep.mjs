@@ -3,15 +3,25 @@
 // Output: plain values. The engine decides; this only explains.
 import {exerciseName,sessionTitle} from './today.mjs';
 
-const fmtLoad=n=>String(Number.isInteger(n)?n:Number(n.toFixed(2)));
+const fmtLoad=n=>n==null?'—':String(Number.isInteger(n)?n:Number(n.toFixed(2)));
 const mins=s=>Math.round(s/60);
 export const TIME_CHOICES=[{value:null,label:'Full'},{value:45,label:'45 min'},{value:30,label:'30 min'},{value:20,label:'20 min'}];
 
-// Exercises whose first load must be chosen by the athlete before start.
-export function calibrationSlots(screen){
+// Exercises whose first load must be chosen before start. The engine decides:
+// ordinary hypertrophy work starts with the load unset (FIRST_EXPOSURE_LOAD_UNSET,
+// weight entered in the logger); only slots it refuses with CALIBRATION_REQUIRED
+// are asked for. `need` is the set of slot IDs refused so far.
+export function calibrationSlots(screen,need=[]){
     const ex=screen?.view?.nextSession?.session?.exercises??[];
-    return ex.filter(e=>e.prescription?.loadStatus==='calibration_or_verified_history_required')
-        .map(e=>({slotId:e.slotId,name:exerciseName(screen,e.exerciseId),reps:e.prescription.reps,rir:e.prescription.rir}));
+    return ex.filter(e=>need.includes(e.slotId))
+        .map(e=>({slotId:e.slotId,name:exerciseName(screen,e.exerciseId),reps:e.prescription?.reps,rir:e.prescription?.rir,
+            topSet:!!e.prescription?.strengthScheme}));
+}
+// The slot a refusal asks a starting load for, or null.
+export function calibrationRefusal(result){
+    const inner=result?.detail?.reviewed?.reason??result?.detail?.review?.reason;
+    if(result?.reason==='LOAD_REVIEW_REQUIRED'&&inner==='CALIBRATION_REQUIRED')return result.detail.slotId??null;
+    return null;
 }
 
 // Turn the form's text loads into the request array; null when incomplete.
@@ -20,7 +30,8 @@ export function calibrationRequest(slots,loads){
     for(const s of slots){
         const raw=String(loads[s.slotId]??'').trim();if(raw==='')return null;
         const n=Number(raw);if(!Number.isFinite(n)||n<0)return null;
-        out.push({slotId:s.slotId,load:n});
+        // Top/back-off schemes take an explicit first top set, never a guessed max.
+        out.push({slotId:s.slotId,load:n,...(s.topSet?{kind:'initial_top_set'}:{})});
     }
     return out;
 }
@@ -71,12 +82,13 @@ export function prepModel(screen,review,{minutes=null}={}){
         const s=selection.get(slot);
         const full=[];
         for(const r of working){const last=full.at(-1),key=r.target.load;if(last&&last.key===key)last.n++;else full.push({key,n:1,t:r.target});}
-        const text=list=>list.map(x=>x.n+' × '+fmtLoad(x.t.load)+' × '+reps(slot,x.t.reps)).join(' · ');
+        const text=list=>list.map(x=>x.t.load==null?x.n+' × '+reps(slot,x.t.reps):x.n+' × '+fmtLoad(x.t.load)+' × '+reps(slot,x.t.reps)).join(' · ');
         groups.push({slotId:slot,name:exerciseName(screen,e.identity.exerciseId),
             dose:text(parts)||null,fullDose:text(full),
             warmups:warm.length,omitted:omitted.length,allOmitted:kept.length===0&&omitted.length>0,
             reason:s?({protected:'Kept · main lift',focused:'Kept · focus muscle',ordinary:s.selectedSets<s.plannedSets?'Dropped first · accessory':'Kept'}[s.reason]??null):null,
-            firstUse:review.reviews?.some(v=>v.slotId===slot&&v.reason==='EXPLICIT_CALIBRATION')??false});
+            firstUse:review.reviews?.some(v=>v.slotId===slot&&v.reason==='EXPLICIT_CALIBRATION')??false,
+            unset:review.reviews?.some(v=>v.slotId===slot&&v.reason==='FIRST_EXPOSURE_LOAD_UNSET')??false});
     }
     const working=review.rows.filter(r=>r.kind==='working');
     const keptSets=working.filter(r=>r.status!=='skipped').length;

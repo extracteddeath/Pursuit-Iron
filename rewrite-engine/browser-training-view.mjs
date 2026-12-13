@@ -8,7 +8,7 @@ import {continuousPreset} from './continuous-policy.mjs';
 import {planWeekHistory} from './continuous-history.mjs';
 import {coachPhaseOptions} from './coach-phase.mjs';
 import {nextWorkoutFocusRow,groupAllowsResolve,groupAllowsUndo,groupFor} from './pair-runtime.mjs';
-import {hasManualAmplifierHold,reviewRemainingWorkingLoad,ordinaryPendingTargetEditable,manualWarmupContext,reviewLiveExerciseOrder,reviewLiveSequence,reviewLiveRosterOmission,workoutExerciseBySlot,issueWorkout,reduceWorkout,restoreWorkout,workoutReceipts} from './session-runtime.mjs';
+import {hasManualAmplifierHold,remainingWorkingLoadPresets,reviewRemainingWorkingLoad,ordinaryPendingTargetEditable,manualWarmupContext,reviewLiveExerciseOrder,reviewLiveSequence,reviewLiveRosterOmission,workoutExerciseBySlot,issueWorkout,reduceWorkout,restoreWorkout,workoutReceipts} from './session-runtime.mjs';
 import {addCalendarDays,dayNumber,validateCalendar,prepareCalendarFile,scheduleMode} from './training-calendar.mjs';
 import {verifyEncryptedWorkspaceBackup} from './workspace-backup.mjs';
 import {normalizeBuilderChoices,describeBuilderConstructionFailure,describeBuilderReviewRefusal,BUILDER_SPLITS,BUILDER_EQUIPMENT,DEFAULT_BUILDER_EQUIPMENT,BUILDER_MUSCLES,BUILDER_PHASES,BUILDER_PERCENTAGE_OPTIONS,builderPercentageOption,builderDays,editBuilderTopology,removeBuilderBlock,unresolvedBuilderAnchors} from './browser-builder-choices.mjs';
@@ -1933,14 +1933,11 @@ function ManualWarmupPanel({context,stock,busy,onChange,onClose}){
 function LevelRemainingSheet({active,slotId,stock,busy,onClose,onApply}){
     const rows=active.rows.filter(r=>r.identity.slotId===slotId&&r.kind==='working');
     const pending=rows.filter(r=>r.status==='pending'),first=pending[0],unit=first?.target.unit;
-    const comparable=r=>first&&['exerciseId','gymId','equipmentInstanceId','attachmentId'].every(k=>r.identity[k]===first.identity[k])&&r.target.unit===unit;
-    const sameScope=rows.filter(comparable),top=sameScope.length?Math.max(...sameScope.map(r=>r.target.load)):null;
-    const last=sameScope.filter(r=>r.status==='performed'&&r.actual?.unit===unit).sort((a,b)=>b.completedAt-a.completedAt)[0]?.actual.load;
     const [value,setValue]=useState(()=>String(first?.target.load??''));
     const load=value.trim()===''?null:Number(value),n=loadHundredths(load);
     const review=reviewRemainingWorkingLoad(active,{slotId,load,stock,expectedRevision:active.revision});
     const ready=review.status==='remaining_working_load_review';
-    const presets=[['Next set',first?.target.load],['Top set',top],['Last logged',last]].filter(([,v])=>Number.isFinite(v));
+    const presets=remainingWorkingLoadPresets(active,slotId,stock);
     const bump=direction=>{
         if(n===null||!stock?.loads?.length)return;
         const next=direction>0?nextLoadAbove(stock.loads,n):loadAtOrBelow(stock.loads,n-1);
@@ -1949,8 +1946,8 @@ function LevelRemainingSheet({active,slotId,stock,busy,onClose,onApply}){
     return h(SessionChoiceDialog,{title:'Level remaining sets',onClose,className:'wpb-level-dialog'},
         h('div',{'data-level-review':slotId},
             h('p',{className:'wpb-rewrite-support'},exerciseName(first?.identity.exerciseId??rows[0]?.identity.exerciseId)),
-            h('div',{className:'wpb-m3-draft-fills'},presets.map(([label,weight])=>h(UiAction,{key:label,variant:load===weight?'primary':'tonal',
-                disabled:busy||!stock?.loads?.includes(loadHundredths(weight)),onClick:()=>setValue(String(weight)),'aria-pressed':load===weight,'data-level-preset':label},label+' · '+weight))),
+            h('div',{className:'wpb-m3-draft-fills'},presets.map(({id,label,load:weight,available})=>h(UiAction,{key:id,variant:load===weight?'primary':'tonal',
+                disabled:busy||!available,onClick:()=>setValue(String(weight)),'aria-pressed':load===weight,'data-level-preset':label},label+' · '+weight))),
             h('div',{className:'wpb-level-weight'},h('label',null,'Load for remaining sets ('+(unit??'')+')',
                 h(UiField,{type:'number',inputMode:'decimal',min:0,step:'0.01',value,onChange:e=>setValue(e.target.value),disabled:busy,'data-level-load':true})),
                 action('−',()=>bump(-1),busy||n===null,'tonal',{'aria-label':'Decrease level weight'}),

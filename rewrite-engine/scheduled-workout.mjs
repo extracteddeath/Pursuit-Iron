@@ -852,12 +852,15 @@ function startWorkout(workspace,request,shadow){
         if(b.inventory?.kind==='manual_actual'){
             const context=loadContext(week,e);
             const bodyweight=p.loadingMode==='bodyweight'&&context.method==='ladder'&&EXERCISES.some(x=>x.id===e.exerciseId&&x.flags?.bodyweight===true);
+            // A protected straight strength anchor protects the dose, not a guessed load.
+            // In a logical scope, record actuals only.
+            const straightStrength=['primary_strength','secondary_strength'].includes(p.role)&&!bodyweight;
             const identity={exerciseId:e.exerciseId,slotId:e.slotId,gymId:b.gymId,
                 equipmentInstanceId:b.equipmentInstanceId,attachmentId:b.attachmentId};
             if(!validUnconfiguredWorkoutBinding(e.exerciseId,b)||customCatalog||legacyAdvanced||shadow||returning||
                 temporaryRequest!==undefined||p.strengthScheme||p.straightCurve||p.percentageProtocol||p.advancedTechnique||
-                p.legacyLoadingConvention||p.progressionSelection?.source==='manual'||owned(p)||e.userOwned||e.protected||
-                week.protectedSlotIds?.includes(e.slotId)||!['hypertrophy_compound','hypertrophy_isolation'].includes(p.role)||
+                p.legacyLoadingConvention||p.progressionSelection?.source==='manual'||owned(p)||e.userOwned||
+                !straightStrength&&(e.protected||week.protectedSlotIds?.includes(e.slotId)||!['hypertrophy_compound','hypertrophy_isolation'].includes(p.role))||
                 (!bodyweight&&!['double','dynamic','linear'].includes(context.method))||!['foundation','hypertrophy_accumulation','mixed_accumulation','strength_accumulation'].includes(context.phase)||
                 (!bodyweight&&(p.loadingMode??'external_load')!=='external_load'))
                 return fail('UNCONFIGURED_MANUAL_LOAD_NOT_SUPPORTED',e.slotId);
@@ -1112,7 +1115,8 @@ function startWorkout(workspace,request,shadow){
             !accessoryBoundary&&!legacyExit&&!reviewedCustomRestoration&&!legacyAdvanced&&!customCatalog&&
             !shadow&&!returning&&!temporaryRequest&&!request.shortSession&&returnHistory.status==='ordinary_history'&&
             !p.advancedTechnique&&!p.percentageProtocol&&!owned(p)&&!e.userOwned&&p.progressionSelection?.source!=='manual'&&
-            ['primary_strength','secondary_strength'].includes(p.role)&&week.phase==='strength_accumulation'&&
+            ['primary_strength','secondary_strength'].includes(p.role)&&
+             (topDiscovery?week.phase==='strength_accumulation':['foundation','hypertrophy_accumulation','mixed_accumulation','strength_accumulation'].includes(week.phase))&&
             (!curve||curve.week===1&&curve.stage!=='taper')&&sharedStrengthMode==='off'&&
             (p.loadingMode??'external_load')==='external_load'&&inventory.loads.some(n=>n>0)&&
             !(session.executionGroups??[]).some(g=>g.optionIds.includes(e.slotId))){

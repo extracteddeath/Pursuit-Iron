@@ -2727,3 +2727,31 @@
   #root .wpb .wpb-m3-workout-shell:has([data-compact-chrome="closed"]) .wpb-m3-workout-dock>button{padding-block:0;min-height:48px}
   #root .wpb .wpb-m3-workout-shell:has([data-compact-chrome="closed"]) .wpb-m3-workout-dock .wpb-rewrite-rest-card:has(.wpb-compact-rest-controls){padding-block:2px}
 }
+
+
+/* Compact notes: one opaque task surface, not a translucent stack of cards.
+   Keep native checkbox semantics and a full-size label hit area. */
+.wpb .wpb-compact-notes-dialog{
+  background:var(--pi-m3-surface-container-high,var(--wpb-bg,#171719))!important;
+  color:var(--pi-m3-on-surface,var(--wpb-text,#f1f1f1));
+  max-width:480px;
+}
+.wpb .wpb-compact-notes-dialog .wpb-compact-note-body{display:grid;gap:12px;padding:4px 16px 16px;min-width:0}
+.wpb .wpb-compact-notes-dialog .wpb-compact-note-body>p{margin:0;line-height:1.4}
+.wpb .wpb-compact-notes-dialog [data-note-form]{display:grid;gap:12px;min-width:0}
+.wpb .wpb-compact-notes-dialog label{min-width:0;margin:0;display:grid;gap:6px}
+.wpb .wpb-compact-notes-dialog textarea{min-height:104px;width:100%;resize:vertical;line-height:1.4}
+.wpb .wpb-compact-notes-dialog select{min-height:48px;width:100%;min-width:0}
+.wpb .wpb-compact-notes-dialog .wpb-note-pin-choice{
+  display:flex;align-items:center;gap:12px;min-height:48px;font-weight:500;cursor:pointer;
+}
+.wpb .wpb-compact-notes-dialog .wpb-note-pin-choice input[type="checkbox"]{
+  width:20px!important;height:20px!important;min-width:20px!important;min-height:20px!important;
+  flex:0 0 20px;margin:0;accent-color:var(--pi-m3-primary);
+}
+.wpb .wpb-compact-notes-dialog [data-note-form]>button[type="submit"]{min-height:48px;width:100%}
+.wpb .wpb-compact-notes-dialog [data-saved-note]{padding:12px;overflow-wrap:anywhere}
+.wpb .wpb-compact-notes-dialog [data-saved-note] p{margin:0 0 8px}
+#root .wpb .wpb-preparation-gym{display:grid;gap:6px;margin-block-start:12px;min-width:0}
+#root .wpb .wpb-preparation-gym p{margin:0;line-height:1.4}
+#root .wpb .wpb-preparation-gym select{width:100%;min-height:48px}

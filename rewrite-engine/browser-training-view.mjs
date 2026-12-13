@@ -6340,7 +6340,12 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
     const reviewComparison=blockIds=>run(()=>session.comparePlan({workspaceRevision:screen.workspaceRevision,...(Array.isArray(blockIds)?{blockIds}:{})}),result=>{
         setComparison(result.status==='plan_comparison_ready'?result:null);
     });
+    const programReviewReturn=useRef(null);
     const reviewSettings=values=>{
+        if(page==='Program'&&['edit_program_prescription','edit_program_rest','reorder_exercises','edit_exercise_pair'].includes(values.kind)){
+            const root=trainingRoot.current,trigger=document.activeElement;
+            programReviewReturn.current={scroll:root?.scrollTop??0,trigger:root?.contains(trigger)?trigger:null};
+        }
         setSettingsReview(null);
         return run(()=>session.reviewPlanSettings({workspaceRevision:screen.workspaceRevision,...values}),result=>{
             if(result.status==='operation_review')setSettingsReview(result);
@@ -6470,6 +6475,22 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
     const prescriptionEditReview=visibleSettings?.proposal.operation==='edit_program_prescription';
     const workoutReviewPreferences=visibleSettings?.proposal.operation==='configure_workout_reviews';
     const showSettingsReview=['Program','Coach'].includes(page)||pairEditReview&&['Home','Plan'].includes(page)||workoutReviewPreferences&&page==='Settings';
+    const focusedProgramReview=page==='Program'&&!creatingPlan&&!!(prescriptionEditReview||restEditReview||orderEditReview||pairEditReview);
+    const cancelPlanReview=()=>{session.invalidatePlanSettingsReview?.();setSettingsReview(null);};
+    const wasFocusedProgramReview=useRef(false);
+    useEffect(()=>{
+        if(focusedProgramReview){wasFocusedProgramReview.current=true;return;}
+        if(!wasFocusedProgramReview.current||busy)return;
+        wasFocusedProgramReview.current=false;
+        const saved=programReviewReturn.current;programReviewReturn.current=null;
+        if(page!=='Program'||!saved)return;
+        const root=trainingRoot.current;
+        if(root){root.scrollTop=saved.scroll;
+            const trigger=saved.trigger;
+            if(trigger?.isConnected&&!trigger.disabled&&root.contains(trigger))trigger.focus({preventScroll:true});
+            else root.querySelector('[data-program-section="week"]')?.focus({preventScroll:true});
+        }
+    },[focusedProgramReview,busy,page]);
     const visibleReviewId=showSettingsReview?visibleSettings?.approvalFingerprint:null;
     useEffect(()=>{
         if(!visibleReviewId||busy)return;
@@ -6632,7 +6653,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
     const fromProgramShare=page==='Data'&&settingsFocus==='program-share';
     const parentPage=settingsPanel||fromSettingsDirectory?'Settings':fromProgramShare?'Program':{Program:'Plan',Coach:'Program',History:'Progress',Strength:'Progress',Settings:'Profile',Gyms:'Profile',Recovery:'Profile',Data:'Profile',Workout:'Home',Alternatives:'Plan',Notes:active?'Workout':'History','Workout equipment':'Workout'}[page];
     return h(OriginalAppFrame,{theme:frameTheme,palette:THEMES[frameTheme].palette,adaptive:true,rootProps:{className:'wpb-rewrite-shell','data-rewrite-app-shell':true},frameClassName:'wpb-rewrite-tab-shell'+(page==='Workout'&&active?' wpb-m3-workout-shell':'')},
-        h('main',{ref:trainingRoot,onPointerDownCapture:page==='Workout'?dismissWorkoutNumericSelection:undefined,className:'wpb-rewrite-training'+(page==='Home'?' wpb-home':page==='Plan'?' wpb-plan':page==='Workout'?' wpb-workout':PROGRESS_PAGES[page]?' wpb-progress':''),'aria-busy':busy,'data-rewrite-page':page,'data-freestyle-focused-review':focusedFreestyleReview||undefined,'data-scheduled-focused-review':focusedScheduledReview||undefined,'data-scheduled-focused-preparation':focusedScheduledPreparation||undefined,'data-plan-creation':creatingPlan||undefined,'data-focus-mode':page==='Workout'?'false':undefined},
+        h('main',{ref:trainingRoot,onPointerDownCapture:page==='Workout'?dismissWorkoutNumericSelection:undefined,className:'wpb-rewrite-training'+(page==='Home'?' wpb-home':page==='Plan'?' wpb-plan':page==='Workout'?' wpb-workout':PROGRESS_PAGES[page]?' wpb-progress':''),'aria-busy':busy,'data-rewrite-page':page,'data-program-focused-review':focusedProgramReview||undefined,'data-freestyle-focused-review':focusedFreestyleReview||undefined,'data-scheduled-focused-review':focusedScheduledReview||undefined,'data-scheduled-focused-preparation':focusedScheduledPreparation||undefined,'data-plan-creation':creatingPlan||undefined,'data-focus-mode':page==='Workout'?'false':undefined},
         h('div',{className:'wpb-rewrite-chrome'},
             page==='Workout'&&active?h('header',{className:'wpb-m3-workout-topbar','data-workout-header':true},
                 h('h1',{className:'wpb-m3-visually-hidden'},'Workout'),
@@ -6668,14 +6689,14 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 h(UiAction,{variant:'primary','data-icon-only':true,'data-workout-header-control':'finish',className:'wpb-m3-finish',onClick:()=>event('finish'),
                     disabled:!canFinishWorkout,'aria-label':'Finish workout',title:'Finish workout'},
                     h(CheckCircle2,{size:22,'aria-hidden':true}),h('span',{className:'wpb-m3-visually-hidden'},'Finish workout'))):
-            h(UiRootHeader,{title:focusedGymReview?'Review gym':focusedScheduledReview?'Review workout':focusedScheduledPreparation?'Prepare workout':creatingPlan?'New plan':settingsPanel?SETTINGS_TITLES[settingsPanel]:PAGE_TITLE[page]??page,
-                actions:page==='Profile'||managingProgram||page==='Coach'&&coachSections.length>0||searchAvailable?[
+            h(UiRootHeader,{title:focusedProgramReview?'Review changes':focusedGymReview?'Review gym':focusedScheduledReview?'Review workout':focusedScheduledPreparation?'Prepare workout':creatingPlan?'New plan':settingsPanel?SETTINGS_TITLES[settingsPanel]:PAGE_TITLE[page]??page,
+                actions:!focusedProgramReview&&(page==='Profile'||managingProgram||page==='Coach'&&coachSections.length>0||searchAvailable)?[
                     managingProgram&&v&&h(UiAction,{key:'program-sections',variant:'icon','data-icon-only':true,'data-program-directory-shortcut':true,'aria-label':'Program sections',title:'Program sections',disabled:busy||!!visibleSettings,onClick:()=>jumpProgramSection('directory')},h(Layers,{size:22,'aria-hidden':true})),
                     page==='Coach'&&coachSections.length>0&&h(UiAction,{key:'coach-sections',variant:'icon','data-icon-only':true,'data-coach-directory-shortcut':true,'aria-label':'Coach sections',title:'Coach sections',disabled:busy||!!visibleSettings,onClick:()=>jumpCoachSection('directory')},h(Layers,{size:22,'aria-hidden':true})),
                     page==='Profile'&&h(UiAction,{key:'settings',variant:'icon','data-icon-only':true,'data-profile-settings-shortcut':true,'aria-label':'Settings',title:'Settings',disabled:busy,onClick:()=>changePage('Settings')},h(Settings2,{size:22,'aria-hidden':true})),
                     searchAvailable&&h(UiAction,{key:'search',variant:'icon','data-icon-only':true,className:'wpb-root-search','aria-label':'Search',title:'Search',onClick:openGlobalSearch},h(Search,{size:20,'aria-hidden':true}))
                 ].filter(Boolean):null,
-                onBack:focusedGymReview?()=>{if(!busy)setGymChange(null);}:focusedScheduledReview?()=>{if(!busy)cancelScheduledReview();}:focusedScheduledPreparation?()=>{if(!busy)cancelScheduledPreparation();}:creatingPlan?()=>{if(!busy)showBuilder(false);}:parentPage&&!PROGRESS_PAGES[page]?()=>{
+                onBack:focusedProgramReview?()=>{if(!busy)cancelPlanReview();}:focusedGymReview?()=>{if(!busy)setGymChange(null);}:focusedScheduledReview?()=>{if(!busy)cancelScheduledReview();}:focusedScheduledPreparation?()=>{if(!busy)cancelScheduledPreparation();}:creatingPlan?()=>{if(!busy)showBuilder(false);}:parentPage&&!PROGRESS_PAGES[page]?()=>{
                     if(busy)return;
                     if(parentPage==='Settings')settingsReturnFocus.current=settingsPanel??{Gyms:'gyms',Recovery:'injuries',Data:'data'}[page]??null;
                     changePage(parentPage,null,null,parentPage==='Settings');
@@ -7328,7 +7349,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             visibleSettings.proposal.operation==='advance_future_intent'?h(FutureIntentConsent,{key:visibleSettings.approvalFingerprint,review:visibleSettings,busy,onApply:applySettings}):
             queuedReview?h(QueuedRoundConsent,{key:visibleSettings.approvalFingerprint,review:visibleSettings,busy,onApply:applySettings}):
                 action(removalReview?'Remove reviewed deload':reconstruction?'Apply reviewed plan':'Apply reviewed settings',()=>applySettings(),busy,'primary'),
-            action('Cancel review',()=>{session.invalidatePlanSettingsReview?.();setSettingsReview(null);},busy))),
+            action('Cancel review',cancelPlanReview,busy,'text'))),
         !creatingPlan&&!focusedScheduledReview&&!focusedScheduledPreparation&&['Program','Coach','Plan','Home','Settings'].includes(page)&&undoRevision===screen?.workspaceRevision&&action(['Program','Coach','Settings'].includes(page)?'Undo last settings change':'Undo last plan change',undoSettings,busy),
         currentEquipment&&page==='Home'&&!active&&h('div',{'data-scheduled-preparation':true,hidden:focusedScheduledReview,ref:scheduledPreparationAnchor,tabIndex:-1},section('Workout setup',
             h('form',{className:'wpb-scheduled-setup-form',onSubmit:reviewStart,onChange:()=>{session.invalidateStartReview();setPreview(null);setArchivedReview(null);if(startLoadIssue)setMessage('');}},

@@ -99,7 +99,10 @@ async function auditMountedDestinationGeometry(page,destination){
                     headingReadable:!!workoutHeading&&workoutHeading.scrollWidth<=workoutHeading.clientWidth+1,
                     planRoute:!!main.querySelector('[data-home-week-strip] button[aria-label="Open this week in Plan"]'),
                     duplicate:[...hero.querySelectorAll('button')].some(b=>b.textContent.trim()==='Review workout'),
-                    described:document.getElementById(start.getAttribute('aria-describedby'))?.textContent,height:start.getBoundingClientRect().height}:null;
+                    described:document.getElementById(start.getAttribute('aria-describedby'))?.textContent,height:start.getBoundingClientRect().height,
+                    taskFirst:!!(main.querySelector('[data-home-week-strip]')&&(hero.compareDocumentPosition(main.querySelector('[data-home-week-strip]'))&Node.DOCUMENT_POSITION_FOLLOWING)),
+                    outlineSeparate:!!main.querySelector('[data-today-outline-surface]')&&!hero.contains(outline),
+                    metricsReadable:[...hero.querySelectorAll('[data-today-task-metrics] dd')].length>=2&&[...hero.querySelectorAll('[data-today-task-metrics] dd')].every(n=>n.scrollWidth<=n.clientWidth+1)}:null;
                 const progressNav=destination==='Progress'?{
                     history:main.querySelectorAll('[data-rewrite-destination="History"]').length,
                     strength:main.querySelectorAll('[data-rewrite-destination="Strength"]').length,
@@ -154,7 +157,7 @@ async function auditMountedDestinationGeometry(page,destination){
                 row.homeOutline.count===row.homeOutline.rows+' exercises',JSON.stringify(row));
             if(destination==='Home')assert.ok(row.homeStart?.label==='Start workout'&&row.homeStart.count===1&&!row.homeStart.duplicate&&
                 row.homeStart.described==='Review equipment and working sets before starting.'&&row.homeStart.height>=47.9&&
-                row.homeStart.staticHeading&&row.homeStart.headingReadable&&row.homeStart.planRoute,JSON.stringify(row));
+                row.homeStart.staticHeading&&row.homeStart.headingReadable&&row.homeStart.planRoute&&row.homeStart.taskFirst&&row.homeStart.outlineSeparate&&row.homeStart.metricsReadable,JSON.stringify(row));
             if(destination==='Progress')assert.ok(row.progressNav.history===1&&row.progressNav.historyTab&&row.progressNav.strength===1&&
                 (!row.progressNav.emptyAction||['View next workout','Return to Today','Go to Today'].includes(row.progressNav.emptyAction)),JSON.stringify(row));
             results.push(row);
@@ -1269,7 +1272,7 @@ try{
                 await page.waitForFunction(()=>document.querySelector('[data-today-outline-toggle]')?.getAttribute('aria-expanded')==='true'&&
                     document.querySelector('[data-today-outline-content]')?.hidden===false);
                 assert.deepEqual(await snapshot(),beforeOutline,'Today outline toggle is presentation only');
-                console.log('M3E_TODAY_OUTLINE_CONTEXT',JSON.stringify({actual:true,collapse:true,expand:true,immutable:true}));
+                console.log('M3E_TODAY_OUTLINE_CONTEXT',JSON.stringify({actual:true,collapse:true,expand:true,taskFirst:true,independentOutline:true,geometry:true,immutable:true}));
                 for(const destination of ['Plan','Program','Progress','Exercises','Profile','Settings']){
                     await navigate(page,destination);
                     await auditMountedDestinationGeometry(page,destination);

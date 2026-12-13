@@ -43,6 +43,32 @@ if(program){
         assert.ok(Number.isInteger(cell.sets)&&cell.sets>=0);
         return {id:original.nextExerciseIdForShellExercise(original.EX_BY_ID[id])??id,sets:cell.sets,reps:cell.reps,role:cell.role};
     }))));
-    console.log('PHUL_ORIGINAL_BUILDER_COMPARISON',JSON.stringify({baseline,seed:265265,dayNames:program.days.map(d=>d.name),
+    console.log('PHUL_ORIGINAL_BUILDER_COMPARISON',JSON.stringify({baseline,seed:265265,dayNames:program.days.map(d=>d.label),dayIntents:program.days.map(d=>d.focus),
         original:weeks,rewritten,equalDailySets:weeks.every((w,i)=>w.every((d,j)=>d.sets===rewritten[i][j].sets))}));
 }
+
+const edited=structuredClone(selected);
+edited.anchors.find(a=>a.exerciseId==='barbell_row').sets=2;
+const editInput=normalizeBuilderChoices(edited);
+assert.equal(editInput.status,'builder_ready');
+const editResult=planAutomaticCycle({...editInput.input,catalog:EXERCISES});
+assert.equal(editResult.status,'cycle_constructed_for_review',editResult.reason);
+for(const week of editResult.proposal.weeks){
+    assert.equal(week.audit.status,'pass');
+    assert.equal(week.sessions[0].exercises.find(e=>e.exerciseId==='barbell_row').sets,2);
+    assert.ok(week.sessions.slice(2).every(d=>d.exercises.every(e=>e.prescription.role.startsWith('hypertrophy_'))));
+}
+assert.equal(selected.anchors.find(a=>a.exerciseId==='barbell_row').sets,3);
+
+// Repeat both constructors with one shared preference edit. The original
+// session band also has a lower bound; the rewrite uses the upper time cap.
+const longer=normalizeBuilderChoices({...selected,minutes:120});
+const larger=planAutomaticCycle({...longer.input,catalog:EXERCISES});
+assert.equal(larger.status,'cycle_constructed_for_review',larger.reason);
+const longerOriginal=original.generateNextProgramForShell({config:{...oldConfig,session:'s120'},
+    banned:[],legacyExercises:original.EXERCISES,seed:265265,makeId:ids('phul-120')}).program;
+assert.deepEqual(longerOriginal.days.map(d=>d.focus),['upper','lower','upper','lower']);
+const editedOriginalSets=Array.from({length:4},(_,i)=>longerOriginal.days.reduce((n,d)=>
+    n+d.exercises.reduce((total,id,slot)=>total+original.getNextShellCell(longerOriginal,d,slot,i+1).sets,0),0));
+console.log('PHUL_PREFERENCE_EDIT_COMPARISON',JSON.stringify({minutes:120,originalWeeklySets:editedOriginalSets,
+    rewriteWeeklySets:larger.proposal.weeks.map(w=>w.audit.workingSets),independentAnchorEditSets:2,originalDraftAnchorSets:3}));

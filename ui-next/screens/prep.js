@@ -5,20 +5,23 @@
 // Every form change re-requests the review, so what is shown is always what
 // the engine would issue. Nothing starts until the athlete taps Start.
 // Not shown yet: "Where" (gym choice) and "Custom" length — the engine
-// offers one active gym and only 20/30/45 minutes.
+// offers one active gym. Custom length: any whole number of minutes, 10–150.
 import {createElement as h,Fragment,useEffect,useRef,useState} from 'react';
 import {DetailBar,Scroll,Overline,Chips,Grp,Li,Note,OutlineButton,Footer,Button,Bar} from '../kit.js';
-import {prepModel,calibrationSlots,calibrationRequest,calibrationRefusal,TIME_CHOICES} from '../models/prep.mjs';
+import {prepModel,calibrationSlots,calibrationRequest,calibrationRefusal,TIME_CHOICES,customMinutes} from '../models/prep.mjs';
 
 export function PrepScreen({session,screen,initialMinutes=null,onBack,onStarted}){
     const [need,setNeed]=useState([]);
     const slots=calibrationSlots(screen,need);
-    const [loads,setLoads]=useState({}),[minutes,setMinutes]=useState(initialMinutes);
+    const [loads,setLoads]=useState({}),[choice,setChoice]=useState(initialMinutes),[customRaw,setCustomRaw]=useState('');
+    const custom=choice==='custom',minutes=custom?customMinutes(customRaw):choice;
+    const setMinutes=v=>setChoice(v);
+    const customBad=custom&&customRaw.trim()!==''&&minutes===null;
     const [review,setReview]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState(null);
     const ticket=useRef(0);
     const calibrations=calibrationRequest(slots,loads);
     useEffect(()=>{
-        if(calibrations===null){setReview(null);return;}
+        if(calibrations===null||(custom&&minutes===null)){setReview(null);return;}
         const mine=++ticket.current;setBusy(true);
         const t=setTimeout(async()=>{
             // The session runs one command at a time; wait our turn instead of
@@ -36,7 +39,7 @@ export function PrepScreen({session,screen,initialMinutes=null,onBack,onStarted}
             setReview(r);setBusy(false);
         },250);
         return ()=>clearTimeout(t);
-    },[JSON.stringify(calibrations),minutes,need.join()]);
+    },[JSON.stringify(calibrations),minutes,custom,need.join()]);
     const m=prepModel(screen,calibrations===null?null:review,{minutes});
     const start=async()=>{
         setBusy(true);setError(null);
@@ -46,13 +49,17 @@ export function PrepScreen({session,screen,initialMinutes=null,onBack,onStarted}
         else setError(String(r.reason??r.status).toLowerCase().replace(/_/g,' '));
     };
     const needLoads=slots.length>0&&calibrations===null;
-    const loading=!needLoads&&(busy||!review);
+    const loading=!needLoads&&!(custom&&minutes===null)&&(busy||!review);
     const shortened=m.ready&&m.summary;
     return h(Fragment,null,
         h(DetailBar,{title:m.title,sub:m.sub,onBack}),
         h(Scroll,{deep:true},
             h(Overline,null,'Time'),
-            h(Chips,{label:'Session length',options:TIME_CHOICES,value:minutes,onChange:setMinutes}),
+            h(Chips,{label:'Session length',options:TIME_CHOICES,value:choice,onChange:setMinutes}),
+            custom&&h('label',{style:{display:'flex',alignItems:'center',gap:12,padding:'0 4px'}},
+                h('input',{className:'nx-fld num',inputMode:'numeric',value:customRaw,placeholder:'e.g. 35',style:{width:104},'aria-label':'Custom session length in minutes',
+                    'data-prep-custom':true,autoFocus:true,onChange:e=>setCustomRaw(e.target.value)}),
+                h('span',{style:{fontSize:13,color:customBad?'var(--err)':'var(--osv)'}},customBad?'Enter 10 to 150 minutes':'minutes · 10 to 150')),
             slots.length>0&&h(Fragment,null,
                 h(Note,{tone:'tc',icon:'info',title:slots.length===1?'1 exercise needs a starting load':slots.length+' exercises need a starting load'},
                     'No history yet for '+(slots.length===1?'this lift':'these lifts')+'. Pick a load you could lift for the top of the rep range with the target reps in reserve. Everything else starts without a weight — enter it as you train.'),
@@ -65,7 +72,8 @@ export function PrepScreen({session,screen,initialMinutes=null,onBack,onStarted}
             loading&&h('div',{className:'nx-note'},h('span',{className:'emph',style:{fontSize:15,lineHeight:'19px'}},'Preparing today…'),
                 h(Bar,{value:60}),h('span',{style:{fontSize:12,lineHeight:'17px',color:'var(--osv)'}},'Matching equipment and rounding loads to your plates.')),
             !loading&&m.refusal&&(minutes?h(Note,{tone:'ec',icon:'warn',title:minutes+' minutes can\'t fit the required work',
-                    actions:[minutes<45&&h(OutlineButton,{key:'up',onClick:()=>setMinutes(minutes===20?30:45)},(minutes===20?30:45)+' min'),
+                    actions:[m.minimum&&m.minimum<=150?h(OutlineButton,{key:'min',onClick:()=>{setChoice('custom');setCustomRaw(String(m.minimum));}},m.minimum+' min'):
+                        minutes<45&&h(OutlineButton,{key:'up',onClick:()=>setMinutes(minutes===20?30:45)},(minutes===20?30:45)+' min'),
                         h(OutlineButton,{key:'full',onClick:()=>setMinutes(null)},'Full session')]},m.refusal):
                 h(Note,{tone:'ec',icon:'warn',title:'Can\'t start yet'},m.refusal)),
             !loading&&shortened&&h(Note,{tone:'pc'},
@@ -74,7 +82,7 @@ export function PrepScreen({session,screen,initialMinutes=null,onBack,onStarted}
                         h('span',{className:'disp num',style:{fontSize:16,lineHeight:'18px'}},m.summary.before.sets+' sets · '+m.summary.before.minutes+' min')),
                     h('div',{style:{display:'flex',flexDirection:'column',gap:2,flex:1}},h('span',{style:{fontSize:12,lineHeight:'17px',color:'var(--osv)'}},'After'),
                         h('span',{className:'disp num',style:{fontSize:16,lineHeight:'18px'}},m.summary.after.sets+' sets · ≈'+m.summary.after.minutes+' min'))),
-                h('span',{style:{display:'block',marginTop:8}},'Kept: '+(m.groups.filter(g=>g.reason?.startsWith('Kept ·')).map(g=>g.name).join(', ')||'main lifts')+
+                h('span',{style:{display:'block',marginTop:8}},'Kept: '+(m.groups.filter(g=>!g.allOmitted&&g.reason?.startsWith('Kept ·')).map(g=>g.name).join(', ')||'main lifts')+
                     '. Dropped first: accessories. Times are estimates.')),
             !loading&&m.ready&&h(Fragment,null,
                 !shortened&&h(Overline,null,m.sets+' working sets'+(m.minutes?'':'')),

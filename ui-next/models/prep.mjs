@@ -5,7 +5,9 @@ import {exerciseName,sessionTitle} from './today.mjs';
 
 const fmtLoad=n=>n==null?'—':String(Number.isInteger(n)?n:Number(n.toFixed(2)));
 const mins=s=>Math.round(s/60);
-export const TIME_CHOICES=[{value:null,label:'Full'},{value:45,label:'45 min'},{value:30,label:'30 min'},{value:20,label:'20 min'}];
+export const TIME_CHOICES=[{value:null,label:'Full'},{value:45,label:'45 min'},{value:30,label:'30 min'},{value:20,label:'20 min'},{value:'custom',label:'Custom'}];
+// reviewStart accepts any whole number of minutes from 10 to 150.
+export const customMinutes=raw=>{const n=Number(String(raw??'').trim());return Number.isSafeInteger(n)&&n>=10&&n<=150?n:null;};
 
 // Exercises whose first load must be chosen before start. The engine decides:
 // ordinary hypertrophy work starts with the load unset (FIRST_EXPOSURE_LOAD_UNSET,
@@ -45,8 +47,16 @@ const REASONS={
     INVALID_SHORT_SESSION_DURATION:'That time isn\'t available.',
     ACTIVE_WORKOUT_LOCK:'A workout is already in progress.',
 };
+// The shortest length the engine says can hold the protected work, or null.
+export function minimumMinutes(result){
+    const d=result?.detail;
+    return result?.reason==='EXACT_SHORT_SESSION_REVIEW_REQUIRED'&&d?.reason==='PROTECTED_WORK_EXCEEDS_TIME_BUDGET'&&Number.isFinite(d.detail?.requiredSeconds)?
+        Math.ceil(d.detail.requiredSeconds/60):null;
+}
 export function refusalText(screen,result){
     if(!result||result.status==='workout_start_review')return null;
+    const need=minimumMinutes(result);
+    if(need)return 'Today\'s main lifts need about '+need+' minutes. Choose '+need+' or more.';
     const slot=result.detail?.slotId,inner=result.detail?.review?.reason??result.detail?.reviewed?.reason??result.reason;
     const name=slot?exerciseName(screen,screen.view.nextSession.session.exercises.find(e=>e.slotId===slot)?.exerciseId):null;
     const text=REASONS[inner];
@@ -61,7 +71,7 @@ export function prepModel(screen,review,{minutes=null}={}){
         sub:'Review before starting'+(isNaN(day)?'':' · '+day.toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric',timeZone:'UTC'})),
         loading:!review};
     if(!review||review.status!=='workout_start_review')return {...base,ready:false,refusal:refusalText(screen,review),
-        infeasible:review?.reason==='SHORT_SESSION_INFEASIBLE'||review?.detail?.reason==='SHORT_SESSION_INFEASIBLE'};
+        infeasible:review?.reason==='SHORT_SESSION_INFEASIBLE'||review?.detail?.reason==='SHORT_SESSION_INFEASIBLE'||!!minimumMinutes(review),minimum:minimumMinutes(review)};
     const range=new Map(next.session.exercises.map(e=>[e.slotId,e.prescription?.reps]));
     const reps=(slot,r)=>{const x=range.get(slot);return Array.isArray(x)?(x[0]===x[1]?String(x[0]):x.join('–')):String(r);};
     const short=review.issuance?.shortSession??null;
@@ -86,7 +96,8 @@ export function prepModel(screen,review,{minutes=null}={}){
         groups.push({slotId:slot,name:exerciseName(screen,e.identity.exerciseId),
             dose:text(parts)||null,fullDose:text(full),
             warmups:warm.length,omitted:omitted.length,allOmitted:kept.length===0&&omitted.length>0,
-            reason:s?({protected:'Kept · main lift',focused:'Kept · focus muscle',ordinary:s.selectedSets<s.plannedSets?'Dropped first · accessory':'Kept'}[s.reason]??null):null,
+            reason:s?(s.reason==='protected'?'Kept · main lift':s.selectedSets===0?(s.reason==='focused'?'Dropped · focus muscle':'Dropped first · accessory'):
+                s.selectedSets<s.plannedSets?'Trimmed':s.reason==='focused'?'Kept · focus muscle':'Kept'):null,
             firstUse:review.reviews?.some(v=>v.slotId===slot&&v.reason==='EXPLICIT_CALIBRATION')??false,
             unset:review.reviews?.some(v=>v.slotId===slot&&v.reason==='FIRST_EXPOSURE_LOAD_UNSET')??false});
     }

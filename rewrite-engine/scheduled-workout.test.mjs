@@ -5818,3 +5818,55 @@ for(const topBackoff of [false,true])test('first strength discovery '+(topBackof
     assert.deepEqual(w.history,before.history);
     console.log('M3E_FIRST_STRENGTH_DISCOVERY',JSON.stringify({topBackoff,actual:true,blankWarmups:true,actualDerivedBackoffs:topBackoff,undo:true,stockRefused:true,coldReplay:true,warmupReceipts:3,workingReceipts:3,nextFromActual:true}));
 });
+
+
+test('fresh Freestyle unset weight logs actual registered stock and saves explicit routine weight',async()=>{
+    const {reviewGymRegistryUpdate,applyGymRegistryUpdate}=await import('./gym-registry.mjs');
+    const {createTrainingScreenSession}=await import('./browser-training-screen.mjs');
+    const {reviewFreestyleRoutine}=await import('./scheduled-workout.mjs');
+    const initial=setup(),gym={id:'g',label:'Gym',active:true,equipment:['dumbbell'],
+        stocks:[{id:'rack',label:'rack',inventory:{kind:'exact',unit:'lb',loads:[20,30,40,50]}}],
+        movements:[{exerciseId:'db_curl',defaultId:'A',variants:[{id:'A',label:'A',active:true,stockId:'rack',attachments:['none'],defaultAttachmentId:'none'}]}]};
+    const q={operationId:'freestyle-gym',expectedWorkspaceRevision:0,expectedRegistryRevision:0,defaultGymId:'g',gyms:[gym]};
+    const gr=await reviewGymRegistryUpdate(initial,q);
+    assert.equal(gr.status,'gym_registry_review');
+    let current=(await applyGymRegistryUpdate(initial,{request:q,review:gr,approval:{accepted:true,fingerprint:gr.approvalFingerprint}})).workspace;
+    const before=structuredClone(current);
+    const store={read:async()=>structuredClone(current),compareAndSwap:async(expected,next)=>{
+        if(expected.revision!==current.revision||expected.fingerprint!==await fingerprint(current))return false;
+        current=structuredClone(next);return true;
+    }};
+    let elapsedMs=0,ids=0;
+    const clock=()=>({wallMs:Date.parse('2026-12-01T15:00:00Z')+elapsedMs,elapsedMs,timebaseId:'freestyle-blank-weight'});
+    const screen=createTrainingScreenSession(createBrowserTrainingController(store),{clock,today:()=> '2026-12-01',newId:()=> 'freestyle-blank-'+(++ids)});
+    assert.equal((await screen.read()).status,'training_screen_ready');
+    const choices=[{exerciseId:'db_curl',gymId:'g',equipmentInstanceId:'A',attachmentId:'none',
+        targets:Array.from({length:3},()=>({load:null,reps:10,rir:2,restSeconds:90,unit:'lb'}))}];
+    const preview=await screen.reviewFreestyleStart({workspaceRevision:current.revision,choices});
+    assert.equal(preview.status,'freestyle_issuance_review',JSON.stringify(preview).slice(0,3000));
+    assert.ok(preview.state.rows.every(r=>r.issuedTarget.load===null&&r.actual===null));
+    assert.deepEqual(current,before);
+    const started=await screen.acceptFreestyleStart({accepted:true,review:preview});
+    assert.equal(started.status,'training_ready',JSON.stringify(started).slice(0,2000));
+    const first=current.activeWorkout.rows[0];
+    const invalid=await screen.event({workspaceRevision:current.revision,workoutRevision:current.activeWorkout.revision,
+        type:'complete',rowId:first.id,actual:{load:35,reps:10,rir:2,unit:'lb'}});
+    assert.notEqual(invalid.status,'training_ready');
+    for(const row of current.activeWorkout.rows){
+        elapsedMs+=1000;
+        const logged=await screen.event({workspaceRevision:current.revision,workoutRevision:current.activeWorkout.revision,
+            type:'complete',rowId:row.id,actual:{load:30,reps:12,rir:2,unit:'lb'}});
+        assert.equal(logged.status,'training_ready',JSON.stringify(logged).slice(0,2000));
+    }
+    elapsedMs+=1000;
+    const done=await screen.event({workspaceRevision:current.revision,workoutRevision:current.activeWorkout.revision,type:'finish'});
+    assert.equal(done.status,'training_ready',JSON.stringify(done).slice(0,2000));
+    assert.deepEqual(current.plans,before.plans);assert.deepEqual(current.gymRegistry,before.gymRegistry);
+    const finished=current.finishedWorkouts[0],replay=restoreWorkout(JSON.parse(JSON.stringify(finished)));
+    assert.equal(replay.status,'session_ready');assert.deepEqual(workoutReceipts(replay.state).receipts,current.coachingReceipts);
+    const routine=reviewFreestyleRoutine(finished,'First workout');
+    assert.equal(routine.status,'freestyle_routine_review',JSON.stringify(routine).slice(0,2000));
+    assert.ok(routine.choices[0].targets.every(t=>t.load===30&&t.reps===10));
+    assert.ok(finished.issuance.exercises[0].targets.every(t=>t.load===null));
+    console.log('M3E_FREESTYLE_UNSET_LOAD',JSON.stringify({actualAdapter:true,blankTargets:true,invalidStockRefused:true,actualSets:3,coldReplay:true,planAndRegistryUnchanged:true,routineReviewFromActual:true}));
+});

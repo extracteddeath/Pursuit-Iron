@@ -2563,3 +2563,15 @@
 #root .wpb .wpb-m3-draft-fills{display:flex;flex-wrap:wrap;gap:6px;padding:0 4px 4px}
 #root .wpb .wpb-m3-draft-fills button{min-height:48px;border:1px solid var(--pi-m3-outline-variant);border-radius:999px;padding-inline:12px}
 @media(forced-colors:active){#root .wpb .wpb-m3-workout-logger .wpb-rewrite-logger-row[data-best-estimated-1rm]{outline:2px solid Highlight;outline-offset:-2px}}
+
+
+/* Prototype Level sheet: compact weight choice and flat before/after rows. */
+.wpb-level-dialog .wpb-level-weight{display:grid;grid-template-columns:minmax(0,1fr) 48px 48px;align-items:end;gap:8px;margin-block:12px}
+.wpb-level-dialog .wpb-level-weight label{display:grid;gap:6px;min-width:0}
+.wpb-level-dialog .wpb-level-weight input{width:100%;min-width:0;min-height:48px;box-sizing:border-box;font-variant-numeric:tabular-nums}
+.wpb-level-dialog .wpb-level-weight button,.wpb-level-dock button{min-height:48px;min-width:48px}
+.wpb-level-dialog .wpb-level-rows{display:grid;background:var(--pi-m3-surface-container);border-radius:var(--pi-m3-shape-medium);padding-inline:12px}
+.wpb-level-dialog .wpb-level-rows>div{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:44px;font-variant-numeric:tabular-nums}
+.wpb-level-dialog .wpb-level-rows>div+div{border-top:1px solid var(--pi-m3-outline-variant)}
+.wpb-level-dialog [data-level-apply]{width:100%;min-height:48px;margin-block:8px}
+.wpb-level-dock{flex:0 0 auto;min-width:0}

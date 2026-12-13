@@ -2599,3 +2599,26 @@
 #root .wpb [data-tuning-applied]{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:8px 12px;margin:8px 4px;background:var(--pi-m3-secondary-container);color:var(--pi-m3-on-secondary-container);border-radius:var(--pi-m3-shape-medium)}
 #root .wpb [data-tuning-applied] p{margin:0;flex:1 1 150px}
 #root .wpb [data-tuning-undo]{min-height:48px}
+
+/* Definitive pairing board: scoped task, explicit mode, flat radio rows.
+   The legacy unscoped pairing editor is intentionally unaffected. */
+.wpb-pair-dialog [data-scoped-pair-editor]{border:0;background:transparent;padding:0;margin:0;min-width:0}
+.wpb-pair-dialog [data-scoped-pair-editor]>summary{display:none}
+.wpb-pair-dialog [data-live-sequence-slot],.wpb-pair-dialog [data-pair-partner-step]{display:grid;gap:12px;min-width:0}
+.wpb-pair-dialog .wpb-pair-current,.wpb-pair-dialog .wpb-pair-members{display:grid;gap:4px;margin:0;overflow-wrap:anywhere;font-weight:600}
+.wpb-pair-dialog .wpb-pair-current small,.wpb-pair-dialog .wpb-pair-members small{font-weight:400;color:var(--pi-m3-on-surface-variant)}
+.wpb-pair-dialog [data-pair-partner-step]>label{display:grid;gap:6px;min-width:0}
+.wpb-pair-dialog [data-live-partner-choice]{width:100%;min-width:0;min-height:48px}
+.wpb-pair-dialog [data-live-pair-mode]{display:grid;gap:8px;min-width:0;margin:4px 0;padding:0;border:0}
+.wpb-pair-dialog [data-live-pair-mode]>legend{font-size:var(--pi-m3-type-label-large-size,.875rem);font-weight:600;margin-bottom:12px}
+.wpb-pair-dialog .wpb-pair-mode-option{display:grid;grid-template-columns:24px minmax(0,1fr);align-items:center;gap:12px;min-height:64px;margin:0;padding:10px 8px;border-radius:var(--pi-m3-shape-medium,12px);cursor:pointer}
+.wpb-pair-dialog .wpb-pair-mode-option input{width:20px;height:20px;margin:0;accent-color:var(--pi-m3-primary)}
+.wpb-pair-dialog .wpb-pair-mode-option span{display:grid;gap:4px;min-width:0;overflow-wrap:anywhere}
+.wpb-pair-dialog .wpb-pair-mode-option small{font-weight:400;line-height:1.4;color:var(--pi-m3-on-surface-variant)}
+.wpb-pair-dialog .wpb-pair-mode-option:has(input:checked){background:var(--pi-m3-secondary-container);color:var(--pi-m3-on-secondary-container)}
+.wpb-pair-dialog .wpb-pair-mode-option[data-pair-mode-available="false"]{cursor:default}
+.wpb-pair-dialog .wpb-pair-constraint{margin:0;padding:12px;border-radius:var(--pi-m3-shape-large,16px);background:var(--pi-m3-surface-container-high);color:var(--pi-m3-on-surface);line-height:1.4}
+.wpb-pair-dialog [data-live-sequence-review]{display:grid;gap:12px;min-width:0}
+.wpb-pair-dialog [data-live-sequence-review] p{margin:0;overflow-wrap:anywhere}
+.wpb-pair-dialog button{min-height:48px;min-width:48px}
+@media(forced-colors:active){.wpb-pair-dialog .wpb-pair-mode-option:has(input:checked){outline:2px solid Highlight}}

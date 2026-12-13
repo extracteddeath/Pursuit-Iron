@@ -5016,8 +5016,8 @@ function WaveRestorationConsent({preview,plan,busy,onStart}){
         return groups.map(({count,t})=>count+' × '+t.reps+' at '+t.load+' '+unit+' · '+t.rir+' RIR').join('; ');
     };
     return h('div',{className:'wpb-wave-restoration','data-wave-restoration-consent':true},
-        h('h3',null,'Return to productive loads'),
-        h('p',{className:'wpb-rewrite-support'},postPeak?'Peak taper loads do not replace your productive baseline. Review the new targets before starting.':'Recovery loads do not replace your productive baseline. Review the restored targets before starting.'),
+        h('h3',null,'Return to regular training weights'),
+        h('p',{className:'wpb-rewrite-support'},postPeak?'Your lighter peak-week weights do not replace your regular training weights. Review the new targets before starting.':'Your lighter recovery weights do not replace your regular training weights. Review the targets before starting.'),
         reviews.map(r=>{
             const names=preview.waveRestorationLabels?.[r.slotId];
             return h('div',{key:r.slotId,className:'wpb-wave-restoration-row','data-wave-restoration-slot':r.slotId},
@@ -7298,7 +7298,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 h(ProgramChangeComparison,{description:'Sets, reps and effort',before:d.from.sets+' × '+d.from.reps.join('–')+' · '+d.from.rir+' RIR',
                     after:d.to.sets+' × '+d.to.reps.join('–')+' · '+d.to.rir+' RIR'}),
                 d.from.method!==d.to.method&&h(ProgramChangeComparison,{description:'Progression method',before:label(d.from.method),after:label(d.to.method)}),
-                h('p',null,'Weekly working sets '+d.previousSets+' → '+d.proposedSets+'; audited session '+d.beforeSeconds+' → '+d.afterSeconds+' seconds.'),
+                h('p',{className:'wpb-program-change-impact'},'Weekly working sets '+d.previousSets+' → '+d.proposedSets+'; estimated workout time '+d.beforeSeconds+' → '+d.afterSeconds+' seconds.'),
                 d.from.method!==d.to.method&&h('p',{'data-reviewed-progression-method':true},'Progression: '+label(d.from.method)+' → '+label(d.to.method)+'. A changed method may require reviewed starting-load calibration.'),
                 h('p',null,'Weight progression continues from your recorded workouts.'),
                 visibleSettings.proposal.plan.continuous&&d.from.method!==d.to.method&&h('p',{'data-continuous-week-method-review':true},
@@ -7319,10 +7319,10 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             restEditReview?h('div',{'data-program-rest-review':true},visibleSettings.proposal.diff.map(d=>h('div',{key:d.weekId},
                 h('p',null,'Week '+d.week+' · '+planExerciseName(visibleSettings.proposal.plan,d.exerciseId)),
                 h(ProgramChangeComparison,{description:'Rest between sets',before:d.from+' seconds',after:d.to+' seconds'}),
-                h('p',null,'Audited session '+d.beforeSeconds+' → '+d.afterSeconds+' seconds; '+d.proposedSets+' working sets unchanged.'),
+                h('p',{className:'wpb-program-change-impact'},'Estimated workout time '+d.beforeSeconds+' → '+d.afterSeconds+' seconds; '+d.proposedSets+' working sets unchanged.'),
                 h(RetainedPersonalReviewDetails,{plan:visibleSettings.proposal.plan,d,kind:'rest'})))):
             orderEditReview?h('div',{'data-exercise-order-review':true},
-                h('p',null,'Only exercise order changes. All working sets, prescriptions and audited duration stay unchanged.'),
+                h('p',null,'Only exercise order changes. Sets, reps, effort and estimated workout time stay the same.'),
                 visibleSettings.proposal.diff.map(d=>{const names=new Map(visibleSettings.proposal.plan.weeks.find(w=>w.id===d.weekId).sessions.find(s=>s.dayId===d.dayId).exercises.map(e=>[e.slotId,planExerciseName(visibleSettings.proposal.plan,e.exerciseId)]));
                     return h('div',{key:d.weekId},h('p',null,'Week '+d.week+' · '+d.previousSets+' working sets'),
                         h(ProgramOrderComparison,{before:d.beforeOrder,after:d.afterOrder,names}));})):

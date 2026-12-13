@@ -372,3 +372,31 @@ test('Level reviews only eligible pending working rows with exact stock, no muta
     assert.equal(reviewRemainingWorkingLoad(done,{...request,expectedRevision:done.revision}).reason,'NO_REMAINING_WORKING_SETS');
     assert.deepEqual(s,before);
 });
+
+
+test('Level applies atomically, rejects changed reviews and restores exact target ownership on immediate Undo',()=>{
+    let s=start();s=apply(s,'complete',{rowId:s.rows[1].id,actual:actual(35,8,2)});
+    const snapshot=structuredClone(s),review=reviewRemainingWorkingLoad(s,{slotId:'a',load:40,
+        stock:{unit:'lb',loads:[3500,4000]},expectedRevision:s.revision});
+    assert.equal(review.status,'remaining_working_load_review');
+    const command=event(s,'level_remaining',{review,approved:true});
+    assert.equal(reduceWorkout(s,{...command,approved:false}).reason,'EXACT_LEVEL_APPROVAL_REQUIRED');
+    const tampered=structuredClone(command);tampered.review.changes.pop();
+    assert.equal(reduceWorkout(s,tampered).reason,'LEVEL_REVIEW_CHANGED');
+    const changed=reduceWorkout(s,command).state;
+    assert.equal(changed.revision,s.revision+1);
+    assert.deepEqual(changed.rows.slice(2,4).map(r=>r.target.load),[40,40]);
+    assert.ok(changed.rows.slice(2,4).every(r=>r.target.owner==='manual'));
+    assert.deepEqual(changed.rows.slice(0,2),s.rows.slice(0,2));
+    assert.deepEqual(changed.rows.slice(4),s.rows.slice(4));
+    assert.deepEqual(changed.rows.map(r=>r.issuedTarget),s.rows.map(r=>r.issuedTarget));
+    assert.deepEqual(changed.timer,s.timer);assert.deepEqual(changed.issuance,s.issuance);
+    assert.deepEqual(restoreWorkout(JSON.parse(JSON.stringify(changed))).state,changed);
+    assert.equal(reduceWorkout(changed,command).reason,'ALREADY_APPLIED');
+    const reverted=apply(changed,'undo_level_remaining',{sourceEventId:command.id,approved:true});
+    assert.deepEqual(reverted.rows,s.rows);assert.deepEqual(reverted.timer,s.timer);
+    assert.deepEqual(restoreWorkout(JSON.parse(JSON.stringify(reverted))).state,reverted);
+    const logged=apply(changed,'complete',{rowId:changed.rows[2].id,actual:actual(40,8,2)});
+    assert.equal(reduceWorkout(logged,event(logged,'undo_level_remaining',{sourceEventId:command.id,approved:true})).reason,'LEVEL_UNDO_REQUIRES_LATEST_CHANGE');
+    assert.deepEqual(s,snapshot);
+});

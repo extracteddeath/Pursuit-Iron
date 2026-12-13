@@ -1,7 +1,7 @@
 import test from 'node:test';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import assert from 'node:assert/strict';
-import {issueWorkout,reduceWorkout,restRemainingSeconds,workoutReceipts,restoreWorkout,reviewOrdinaryPendingTarget,reviewRemainingWorkingLoad,reviewManualWarmupChange,reviewLiveExerciseOrder,reviewLiveSequence,reviewLiveRosterOmission} from './session-runtime.mjs';
+import {issueWorkout,reduceWorkout,restRemainingSeconds,workoutReceipts,restoreWorkout,reviewOrdinaryPendingTarget,reviewRemainingWorkingLoad,remainingWorkingLoadPresets,reviewManualWarmupChange,reviewLiveExerciseOrder,reviewLiveSequence,reviewLiveRosterOmission} from './session-runtime.mjs';
 import {reviewProgression} from './double-progression.mjs';
 const identity=slotId=>({slotId,exerciseId:slotId==='a'?'db_curl':'cable_triceps',gymId:'gym-a',
     equipmentInstanceId:slotId==='a'?'db-a':'cable-a',attachmentId:'none'});
@@ -399,4 +399,22 @@ test('Level applies atomically, rejects changed reviews and restores exact targe
     const logged=apply(changed,'complete',{rowId:changed.rows[2].id,actual:actual(40,8,2)});
     assert.equal(reduceWorkout(logged,event(logged,'undo_level_remaining',{sourceEventId:command.id,approved:true})).reason,'LEVEL_UNDO_REQUIRES_LATEST_CHANGE');
     assert.deepEqual(s,snapshot);
+});
+
+
+test('Level presets preserve original ascending ramp average using actuals and exact stock',()=>{
+    let s=start();
+    s=apply(s,'complete',{rowId:s.rows[1].id,actual:actual(25,8,2)});
+    const stock={unit:'lb',loads:[2500,3000,3250,3500,4000]},before=structuredClone(s);
+    assert.deepEqual(remainingWorkingLoadPresets(s,'a',stock),[
+        {id:'next',label:'Next set',load:35,available:true},
+        {id:'top',label:'Top set',load:35,available:true},
+        {id:'last',label:'Last logged',load:25,available:true},
+        {id:'average',label:'Average load',load:32.5,available:true}]);
+    assert.deepEqual(s,before);
+    const flat=start();
+    assert.equal(remainingWorkingLoadPresets(flat,'a',stock).some(p=>p.id==='average'),false);
+    assert.deepEqual(remainingWorkingLoadPresets(s,'a',{unit:'kg',loads:[3500]}),[]);
+    assert.equal(remainingWorkingLoadPresets(s,'a',{unit:'lb',loads:[3000,3500]}).find(p=>p.id==='last').available,false);
+    assert.equal(remainingWorkingLoadPresets(s,'a',{unit:'lb',loads:[3000,3500]}).find(p=>p.id==='average').load,30);
 });

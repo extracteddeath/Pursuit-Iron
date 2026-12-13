@@ -8497,8 +8497,16 @@ async function runDefinitiveCompactLoggerFixture({store,controller,shortInput,sh
         Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(noteForm.elements.noteText,noteText);
         noteForm.elements.noteText.dispatchEvent(new Event('input',{bubbles:true}));
         noteForm.elements.pinned.click();
-        await wait(()=>noteForm.querySelector('button[type="submit"]:not(:disabled)'),'note ready');
-        noteForm.requestSubmit();
+        // Controlled inputs can re-render before submission. Verify the exact
+        // visible draft and checkbox on the mounted form rather than racing it.
+        const settledNote=await wait(()=>{
+            const form=host.querySelector('.wpb-compact-notes-dialog [data-note-form="new"]');
+            if(!form?.elements.pinned?.checked||form.elements.noteText.value!==noteText||
+                !form.querySelector('button[type="submit"]:not(:disabled)'))return null;
+            return form;
+        },'exact pinned note draft ready');
+        check(new FormData(settledNote).get('pinned')!==null&&new FormData(settledNote).get('noteText')===noteText,'actual pinned note submission values');
+        settledNote.requestSubmit();
         await wait(()=>host.querySelector('.wpb-compact-notes-dialog [data-saved-note]')?.textContent.includes(noteText)&&host.querySelector('main')?.getAttribute('aria-busy')==='false','saved note visible');
         const noted=await store.read();
         check(same(noted.activeWorkout,resting.activeWorkout)&&same(noted.finishedWorkouts,resting.finishedWorkouts)&&same(noted.coachingReceipts,resting.coachingReceipts),'note save changes no active actuals, timer or history');

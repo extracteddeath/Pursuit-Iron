@@ -788,23 +788,36 @@ function startWorkout(workspace,request,shadow){
         // award automatic increments or transfer a registered-machine load.
         if(b.inventory?.kind==='manual_actual'){
             const context=loadContext(week,e);
+            const bodyweight=p.loadingMode==='bodyweight'&&context.method==='ladder'&&EXERCISES.some(x=>x.id===e.exerciseId&&x.flags?.bodyweight===true);
             const identity={exerciseId:e.exerciseId,slotId:e.slotId,gymId:b.gymId,
                 equipmentInstanceId:b.equipmentInstanceId,attachmentId:b.attachmentId};
             if(!validUnconfiguredWorkoutBinding(e.exerciseId,b)||customCatalog||legacyAdvanced||shadow||returning||
                 temporaryRequest!==undefined||p.strengthScheme||p.straightCurve||p.percentageProtocol||p.advancedTechnique||
                 p.legacyLoadingConvention||p.progressionSelection?.source==='manual'||owned(p)||e.userOwned||e.protected||
                 week.protectedSlotIds?.includes(e.slotId)||!['hypertrophy_compound','hypertrophy_isolation'].includes(p.role)||
-                !['double','dynamic','linear'].includes(context.method)||!['foundation','hypertrophy_accumulation','mixed_accumulation','strength_accumulation'].includes(context.phase)||
-                (p.loadingMode??'external_load')!=='external_load')
+                (!bodyweight&&!['double','dynamic','linear'].includes(context.method))||!['foundation','hypertrophy_accumulation','mixed_accumulation','strength_accumulation'].includes(context.phase)||
+                (!bodyweight&&(p.loadingMode??'external_load')!=='external_load'))
                 return fail('UNCONFIGURED_MANUAL_LOAD_NOT_SUPPORTED',e.slotId);
             const problem=checkKnownEvidence(identity,b.inventory.unit);
             if(problem)return fail(problem,e.slotId);
+            // Zero added resistance is an intrinsic property of a catalog
+            // bodyweight ladder, not a registered machine or guessed stock.
+            const ladder=bodyweight?reviewProgression({identity,prescription:context,
+                progressionContext:context,loadingMode:'bodyweight',asOf:request.issuedAt,
+                inventory:{kind:'exact',unit:b.inventory.unit,loads:[0]},history:workspace.coachingReceipts??[]}):null;
+            if(ladder&&ladder.status!=='progression_review')return fail('LOAD_REVIEW_REQUIRED',{slotId:e.slotId,reviewed:ladder});
+            if(ladder?.referenceId){
+                const evidenceProblem=checkKnownEvidence(identity,b.inventory.unit,ladder.referenceId);
+                if(evidenceProblem)return fail(evidenceProblem,e.slotId);
+                if(!workspace.finishedWorkouts?.some(w=>w.workoutId===(workspace.coachingReceipts??[]).find(r=>r.receiptId===ladder.referenceId)?.workoutId))
+                    return fail('BODYWEIGHT_LOGICAL_HISTORY_REPLAY_REQUIRED',e.slotId);
+            }
             timingExercises.push({...e});
             exercises.push({identity,unit:b.inventory.unit,role:p.role,activeSeconds:e.activeSeconds,progressionContext:context,
-                firstExposureLoad:{policyVersion:'unconfigured-manual-load-v1',inventory:structuredClone(b.inventory)},
-                targets:Array.from({length:e.sets},()=>({kind:'working',owner:'prescription',load:null,
-                    unit:b.inventory.unit,reps:p.reps[0],rir:p.rir,restSeconds:p.restSeconds}))});
-            reviews.push({slotId:e.slotId,reason:'UNCONFIGURED_MANUAL_LOAD',referenceId:null});
+                firstExposureLoad:{policyVersion:bodyweight?'unconfigured-bodyweight-v1':'unconfigured-manual-load-v1',inventory:structuredClone(b.inventory)},
+                targets:Array.from({length:e.sets},(_,i)=>({kind:'working',owner:'prescription',load:bodyweight?0:null,
+                    unit:b.inventory.unit,reps:ladder?.targets[i].reps??p.reps[0],rir:p.rir,restSeconds:p.restSeconds}))});
+            reviews.push({slotId:e.slotId,reason:ladder?.reason??'UNCONFIGURED_MANUAL_LOAD',referenceId:ladder?.referenceId??null});
             continue;
         }
         const inventory=resolveLoadInventory(b.inventory);

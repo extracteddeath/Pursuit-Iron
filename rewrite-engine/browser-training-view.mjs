@@ -1891,15 +1891,20 @@ function LiveExerciseOrder({active,railRows,busy,onApply,onSelect,selectedIndex}
                     h('p',null,'After: '+current.after.map(id=>names.get(id)).join(' → ')),
                     action('Apply workout order',()=>onApply(draft.choice),busy,'primary'),
                     action('Cancel workout order',()=>setDraft(null),busy,'text')):
-                    h('div',{className:'wpb-m3-lineup-list'},railRows.map((r,index)=>h('div',{key:r.id,'data-live-order-slot':r.id,className:'wpb-m3-lineup-entry'},
+                    h('div',{className:'wpb-m3-lineup-list'},railRows.map((r,index)=>{
+                        const group=active.executionGroups?.find(g=>g.optionIds.includes(r.id));
+                        const pairMode=group?.kind==='superset'?'Alternating superset':group?.kind==='sequential'?'Sequential pair':null;
+                        const partner=group?.optionIds.filter(id=>id!==r.id).map(id=>names.get(id)).filter(Boolean).join(', ');
+                        return h('div',{key:r.id,'data-live-order-slot':r.id,'data-lineup-pair-mode':pairMode??undefined,className:'wpb-m3-lineup-entry'},
                         h(UiAction,{variant:'text',disabled:busy,'data-workout-lineup-select':true,'aria-current':index===selectedIndex?'step':undefined,
-                            onClick:()=>{close();onSelect(index);}},h('strong',null,(index+1)+'. '+r.name),h('small',null,r.completedSets+' / '+r.workingSets+' sets')),
+                            onClick:()=>{close();onSelect(index);}},h('strong',null,(index+1)+'. '+r.name),h('small',null,r.completedSets+' / '+r.workingSets+' sets'),
+                            pairMode&&h('small',{'data-lineup-pair-summary':true},pairMode+(partner?' · '+partner:''))),
                         [-1,1].map(direction=>h(UiAction,{key:direction,variant:'tonal','data-icon-only':true,
                             onClick:()=>setDraft({revision:active.revision,choice:{slotId:r.id,direction}}),
                             disabled:busy||reviewLiveExerciseOrder(active,{slotId:r.id,direction}).status!=='live_exercise_order_review',
                             'aria-label':(direction===-1?'Move earlier: ':'Move later: ')+r.name,
                             title:direction===-1?'Move earlier':'Move later','data-live-order-direction':direction},
-                            h(direction===-1?ChevronUp:ChevronDown,{size:20,'aria-hidden':true})))))))));
+                            h(direction===-1?ChevronUp:ChevronDown,{size:20,'aria-hidden':true}))));})))));
 }
 function ManualWarmupPanel({context,stock,busy,onChange,onClose}){
     const {first,added}=context,slotId=first.identity.slotId;
@@ -2081,8 +2086,8 @@ function WorkoutRow({row,bestSet=null,effort=null,effortFrame=null,busy,onEvent,
                 h(UiField,{bare:true,className:'mono wpb-m3-set-value',name:'reps',type:'number',inputMode:'numeric',min:1,max:100,step:1,required:true,
                     'aria-label':'Reps',disabled:busy,enterKeyHint:'done',onFocus:selectWorkoutNumericInput,onClick:selectWorkoutNumericInput,onKeyDown:e=>workoutNumericEnter(e,null,'form'),defaultValue:(row.actual??row.target).reps})),
             h(UiAction,{variant:activeRow?'primary':'tonal',className:'wpb-rewrite-log-submit',type:'submit',disabled:busy,
-                'data-icon-only':true,'aria-label':done?'Save actual':'Complete set'},
-                h(done?Pencil:Check,{size:19,strokeWidth:2.5,'aria-hidden':true}))),
+                'data-icon-only':activeRow&&!done?undefined:true,'aria-label':done?'Save actual':'Complete set'},
+                activeRow&&!done?'Log':h(done?Pencil:Check,{size:19,strokeWidth:2.5,'aria-hidden':true}))),
         h('div',{className:'wpb-m3-row-details',id:optionsId,hidden:!activeRow&&!optionsOpen},
             activeRow&&!done&&h(ActualDraftSteppers,{stock:actualStock,unit:row.target.unit,busy,readOnlyLoad:row.kind==='extension',onLoadDraft:value=>setPlateDraft({key:loadFormKey,value})}),
             activeRow&&!done&&onPlate&&h(InlineWorkoutPlateStrip,{inventory:actualStock?.plateInventory,unit:row.target.unit,draftLoad,busy,rowId:row.id,

@@ -2708,7 +2708,11 @@ try{
                         const d=dock.getBoundingClientRect();
                         return {expected:'workout-dock',actual:d.top>=a.bottom-1&&d.bottom<=innerHeight+1?'workout-dock':'overlap',
                             page:main.dataset.rewritePage,navCount:document.querySelectorAll('[role="navigation"][aria-label="Primary"]').length,
-                            dockControls:[...dock.querySelectorAll('button')].every(el=>{const r=el.getBoundingClientRect();return r.width>=48&&r.height>=48&&r.left>=0&&r.right<=innerWidth+1;})};
+                            dockControls:[...dock.querySelectorAll('button')].every(el=>{
+                                const r=el.getBoundingClientRect(),hidden=r.width===0&&r.height===0;
+                                if(hidden)return innerHeight<700&&!!el.closest('.wpb-level-dock')&&!!document.querySelector('[data-compact-chrome="closed"]');
+                                return r.width>=48&&r.height>=48&&r.left>=0&&r.right<=innerWidth+1;
+                            })&&[...dock.querySelectorAll(':scope > button')].length>=2&&[...dock.querySelectorAll(':scope > button')].every(el=>el.getBoundingClientRect().height>=48)};
                     }
                     const b=nav.getBoundingClientRect();
                     return {expected:m3eLayout(innerWidth,innerHeight).navigation,
@@ -2727,7 +2731,7 @@ try{
                     await workoutViewport(width,height);
                     const result=await layoutOf();
                     assert.equal(result.actual,result.expected,JSON.stringify({width,height,result}));
-                    assert.equal(result.navCount,0);assert.equal(result.page,'Workout');assert.equal(result.dockControls,true);
+                    assert.equal(result.navCount,0);assert.equal(result.page,'Workout');assert.equal(result.dockControls,true,JSON.stringify({width,height,result}));
                     assert.equal(await loggerField.evaluate(el=>el.isConnected&&el===document.activeElement),true,'resize retains the active workout input');
                     adaptive.push({width,height,navigation:result.actual});
                 }

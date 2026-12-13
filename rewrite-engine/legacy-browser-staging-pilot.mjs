@@ -117,7 +117,10 @@ async function auditMountedDestinationGeometry(page,destination){
                         const rect=b.getBoundingClientRect(),content=b.querySelector('.wpb-ui-list-content'),c=content.getBoundingClientRect();
                         return {key:b.dataset.programSectionLink,width:rect.width,height:rect.height,textWidth:c.width,readable:content.scrollWidth<=content.clientWidth+1,inside:rect.left>=bounds.left-1&&rect.right<=bounds.right+1};
                     });
-                    const r=shortcut?.getBoundingClientRect();return {rows,shortcut:r?{width:r.width,height:r.height,label:shortcut.getAttribute('aria-label'),inside:r.left>=bounds.left-1&&r.right<=bounds.right+1,aboveFold:r.top>=bounds.top-1&&r.bottom<=bounds.bottom+1}:null};
+                    const overview=main.querySelector('[data-program-training-overview]'),grid=directory.querySelector('.wpb-program-directory-grid');
+                    const available=directory.clientWidth-parseFloat(getComputedStyle(directory).paddingLeft)-parseFloat(getComputedStyle(directory).paddingRight);
+                    const columns=grid?getComputedStyle(grid).gridTemplateColumns.split(' ').length:0;
+                    const r=shortcut?.getBoundingClientRect();return {rows,overviewFirst:!!overview&&!!(overview.compareDocumentPosition(directory)&Node.DOCUMENT_POSITION_FOLLOWING),available,columns,shortcut:r?{width:r.width,height:r.height,label:shortcut.getAttribute('aria-label'),inside:r.left>=bounds.left-1&&r.right<=bounds.right+1,aboveFold:r.top>=bounds.top-1&&r.bottom<=bounds.bottom+1}:null};
                 })():null;
                 const planSessionSummary=destination==='Plan'?[...main.querySelectorAll('[data-plan-task-summary]')].map(summary=>{
                     const dose=summary.querySelector('.wpb-plan-session-dose-summary'),lead=summary.querySelector('.wpb-plan-session-lead'),link=summary.closest('button');
@@ -149,6 +152,7 @@ async function auditMountedDestinationGeometry(page,destination){
             if(destination==='Program'){
                 const d=row.programDirectory;
                 assert.ok(d?.rows.length&&d.rows.every(r=>r.readable&&r.inside&&r.width>=47.9&&r.height>=47.9&&r.textWidth>=100),JSON.stringify(row));
+                assert.ok(d.overviewFirst&&d.columns===(d.available>=640?2:1),JSON.stringify(row));
                 assert.ok(d.shortcut?.label==='Program sections'&&d.shortcut.width>=47.9&&d.shortcut.height>=47.9&&d.shortcut.inside&&d.shortcut.aboveFold,JSON.stringify(row));
             }
             if(destination==='Settings')assert.deepEqual(row.settingsSearch,{label:'Find a setting',shared:true});

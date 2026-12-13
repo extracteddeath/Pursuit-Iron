@@ -1259,14 +1259,14 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
                 const current=await read(),active=workoutView(current)?.activeWorkout,prior=active?.events.at(-1);
                 if(!active||current.workspaceRevision!==workspaceRevision||active.revision!==workoutRevision)
                     return refuse('WORKOUT_VIEW_STALE');
-                if(prior?.type!=='accept_live_advice'||prior.id!==sourceEventId)
+                if(!['accept_live_advice','accept_rest_advice'].includes(prior?.type)||prior.id!==sourceEventId)
                     return refuse('TUNING_UNDO_REQUIRES_LATEST_CHANGE');
                 const generation=workoutAdviceGeneration,sample=clock(),projection=await controller.reviewClock(sample);
                 if(projection.status!=='workout_clock_ready')return refuse('WORKOUT_CLOCK_REVIEW_REQUIRED',projection);
                 if(generation!==workoutAdviceGeneration)return refuse('WORKOUT_ADVICE_REVOKED');
                 request={expectedWorkspaceRevision:workspaceRevision,today:today(),clockSample:sample,event:{
                     id:newId(),workoutId:active.workoutId,expectedRevision:workoutRevision,at:projection.logicalNow,
-                    type:'undo_live_advice',sourceEventId,approved:true}};
+                    type:prior.type==='accept_rest_advice'?'undo_rest_advice':'undo_live_advice',sourceEventId,approved:true}};
                 adviceRetry={key,request};
             }
             const result=await controller.event(request);

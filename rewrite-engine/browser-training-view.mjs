@@ -5503,8 +5503,9 @@ function BuilderForm({busy,onReview,failedReview,choices:q,setChoices:setQ,lift,
     const values=xs=>xs.map(value=>({value,label:label(value)}));
     const num=(title,value,min,max,onChange)=>h('label',null,title,h(UiField,{type:'number',min,max,step:1,required:true,
         value,disabled:busy,onChange:e=>onChange(e.target.value===''?'':Number(e.target.value))}));
-    const toggle=(title,key)=>h('label',{key},h(UiField,{type:'checkbox',checked:q[key],disabled:busy,
-        onChange:e=>key==='allowSupersets'&&!e.target.checked?setQ(old=>({...old,allowSupersets:false,automaticPairing:old.automaticPairing==='superset'?'none':old.automaticPairing})):update(key,e.target.checked)}),title);
+    const toggle=(title,key,description)=>h('label',{key,className:'wpb-builder-policy-toggle','data-builder-policy':key},h(UiField,{type:'checkbox',checked:q[key],disabled:busy,
+        onChange:e=>key==='allowSupersets'&&!e.target.checked?setQ(old=>({...old,allowSupersets:false,automaticPairing:old.automaticPairing==='superset'?'none':old.automaticPairing})):update(key,e.target.checked)}),title,
+        description&&h('small',{className:'wpb-builder-policy-description'},description));
     const days=builderDays(q.split,q.count);
     const currentRequest=normalizeBuilderChoices(q);
     const currentRefusal=failedReview?.key===JSON.stringify(currentRequest)?failedReview:null;
@@ -5622,9 +5623,15 @@ function BuilderForm({busy,onReview,failedReview,choices:q,setChoices:setQ,lift,
         })),
         h('p',{className:'wpb-rewrite-support'},'Only equipment supported by plan generation is listed. Register exact available loads and machine variants in Gyms before starting a workout.')]),
         group('Training preferences',[
-        h('div',{className:'wpb-rewrite-field-grid'},toggle('Allow bodyweight exercises','allowBodyweight'),toggle('Allow triceps on lower days','allowTricepsOnLower'),
-        toggle('Allow supersets','allowSupersets'),toggle('Include warm-ups','includeWarmups'),
-        toggle('Review live target adjustments','liveAdjustmentEnabled'),toggle('Review adaptive rest','adaptiveRestEnabled')),
+        h('div',{className:'wpb-builder-policy-list','data-builder-policy-group':'constraints'},
+            toggle('Allow bodyweight exercises','allowBodyweight','Include eligible movements using bodyweight.'),
+            toggle('Allow triceps on lower days','allowTricepsOnLower','Permit direct arm work on lower-body days.'),
+            toggle('Allow supersets','allowSupersets','Permit alternating pairs; generation is a separate choice.'),
+            toggle('Include warm-ups','includeWarmups','Generate reviewed warm-up rows where supported.')),
+        h('h4',null,'Coaching during workouts'),
+        h('div',{className:'wpb-builder-policy-list','data-builder-policy-group':'coaching'},
+            toggle('Review live target adjustments','liveAdjustmentEnabled','Review a proposed change before applying it.'),
+            toggle('Review adaptive rest','adaptiveRestEnabled','Review suggested rest changes before applying them.')),
         choose('Generate exercise pairs',q.automaticPairing,[{value:'none',label:'No automatic pairs'},
             {value:'ordered_sequence',label:'Sequential pairs · normal rest'},...(q.allowSupersets?[{value:'superset',label:'Alternating supersets · reviewed rest'}]:[])],v=>update('automaticPairing',v)),
         q.automaticPairing!=='none'&&h('p',null,'Pairs link compatible adjacent accessories without changing sets or rep targets. Review the generated groups before applying. No suitable pair means the original workout is retained. Unpair a specific planned workout from Home or Plan without removing its exercises.')]),

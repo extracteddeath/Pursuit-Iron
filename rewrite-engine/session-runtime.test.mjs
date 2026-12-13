@@ -1,7 +1,7 @@
 import test from 'node:test';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import assert from 'node:assert/strict';
-import {issueWorkout,reduceWorkout,restRemainingSeconds,workoutReceipts,restoreWorkout,reviewOrdinaryPendingTarget,reviewManualWarmupChange,reviewLiveExerciseOrder,reviewLiveSequence,reviewLiveRosterOmission} from './session-runtime.mjs';
+import {issueWorkout,reduceWorkout,restRemainingSeconds,workoutReceipts,restoreWorkout,reviewOrdinaryPendingTarget,reviewRemainingWorkingLoad,reviewManualWarmupChange,reviewLiveExerciseOrder,reviewLiveSequence,reviewLiveRosterOmission} from './session-runtime.mjs';
 import {reviewProgression} from './double-progression.mjs';
 const identity=slotId=>({slotId,exerciseId:slotId==='a'?'db_curl':'cable_triceps',gymId:'gym-a',
     equipmentInstanceId:slotId==='a'?'db-a':'cable-a',attachmentId:'none'});
@@ -340,4 +340,35 @@ test('reviewed supplemental set executes, removes pending work, cold replays and
     s=apply(s,'finish');assert.deepEqual(restoreWorkout(JSON.parse(JSON.stringify(s))).state,s);
     const receipt=workoutReceipts(s).receipts[0];assert.equal(receipt.plannedWorkingSets,2);assert.equal(receipt.sets.length,2);
     assert.equal(receipt.supplementalSets[0].actual.reps,8);assert.equal(receipt.supplementalSets[0].position,3);
+});
+
+
+test('Level reviews only eligible pending working rows with exact stock, no mutation or partial review',()=>{
+    let s=start();
+    s=apply(s,'complete',{rowId:s.rows[1].id,actual:actual(35,8,2)});
+    s=apply(s,'edit_pending',{rowId:s.rows[2].id,target:{load:40,reps:9,rir:3,restSeconds:120,unit:'lb'}});
+    const before=structuredClone(s),stock={unit:'lb',loads:[3500,4000,4500]};
+    const request={slotId:'a',load:40,stock,expectedRevision:s.revision};
+    const review=reviewRemainingWorkingLoad(s,request);
+    assert.equal(review.status,'remaining_working_load_review');
+    assert.equal(review.workoutId,s.workoutId);assert.equal(review.workoutRevision,s.revision);
+    assert.deepEqual(review.changes.map(c=>c.rowId),[s.rows[2].id,s.rows[3].id]);
+    assert.deepEqual(review.changes.map(c=>c.changed),[false,true]);
+    assert.deepEqual(review.changes.map(c=>c.target),[
+        {load:40,reps:9,rir:3,restSeconds:120,unit:'lb'},
+        {load:40,reps:8,rir:2,restSeconds:90,unit:'lb'}]);
+    assert.deepEqual(review.changes.map(c=>c.before),s.rows.slice(2,4).map(r=>r.target));
+    assert.deepEqual(s,before);
+    assert.equal(reviewRemainingWorkingLoad(s,{...request,load:42}).reason,'LEVEL_REQUIRES_EXACT_STOCK');
+    assert.equal(reviewRemainingWorkingLoad(s,{...request,stock:{unit:'kg',loads:[4000]}}).reason,'LEVEL_REQUIRES_EXACT_STOCK');
+    assert.equal(reviewRemainingWorkingLoad(s,{...request,expectedRevision:s.revision-1}).reason,'STALE_LEVEL_REVIEW');
+    const protectedState=structuredClone(s);protectedState.rows[3].manualSupplementalSet=true;
+    assert.equal(reviewRemainingWorkingLoad(protectedState,request).reason,'LEVEL_REQUIRES_SPECIALIZED_REVIEW');
+    const mixed=structuredClone(s);mixed.rows[3].identity.equipmentInstanceId='other-stock';
+    assert.equal(reviewRemainingWorkingLoad(mixed,request).reason,'LEVEL_MIXED_EQUIPMENT_SCOPE');
+    const equal=structuredClone(s);equal.rows[3].target.load=40;
+    assert.equal(reviewRemainingWorkingLoad(equal,request).reason,'LEVEL_UNCHANGED');
+    let done=s;for(const row of s.rows.slice(2,4))done=apply(done,'complete',{rowId:row.id,actual:actual(40)});
+    assert.equal(reviewRemainingWorkingLoad(done,{...request,expectedRevision:done.revision}).reason,'NO_REMAINING_WORKING_SETS');
+    assert.deepEqual(s,before);
 });

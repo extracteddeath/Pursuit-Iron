@@ -676,6 +676,16 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                             gymLabel:review.gymLabel,equipmentLabel:review.equipmentLabel,unit:review.binding.inventory.unit}];
                     }));
                 });
+                if(!previousBasis&&['rippler','jt','gzclp'].includes(rows[0].protocol.scheme)){
+                    const logical=reviewUnconfiguredWorkoutBinding(w,{slotId,exerciseId});
+                    if(logical.status==='gym_binding_ready'){
+                        const b=logical.binding;
+                        bindings.push({id:JSON.stringify([b.gymId,b.equipmentInstanceId,b.attachmentId]),gymId:b.gymId,
+                            equipmentInstanceId:b.equipmentInstanceId,attachmentId:b.attachmentId,gymLabel:logical.gymLabel,
+                            equipmentLabel:'Unregistered equipment · confirm loads',unit:null,deferredStock:true,
+                            requiresStockConfirmation:true,logicalPercentageStock:true});
+                    }
+                }
                 return {id,blockId,slotId,exerciseId,scheme:rows[0].protocol.scheme,basisKind:rows[0].protocol.basisKind,
                     firstWeek:rows[0].week.absoluteWeek,lastWeek:rows.at(-1).week.absoluteWeek,bindings,
                     ...(previousBasis?{previousBasis:clone(previousBasis)}:{}),...(predecessorBlockId?{predecessorBlockId}:{}),...(fromWeek?{fromWeek}:{}),...(priorStage?{priorStage,nextStage}:{})};
@@ -758,6 +768,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             const {blockId,slotId,exerciseId,rows}=scope;
             const binding=reviewGymBinding(w,{slotId,exerciseId,gymId,equipmentInstanceId,attachmentId,...(manualInventory!==undefined?{manualInventory:clone(manualInventory)}:{})});
             if(binding.status!=='gym_binding_ready'||!['lb','kg'].includes(binding.binding.inventory.unit))return refused('EXACT_PERCENTAGE_STOCK_REQUIRED',binding);
+            if(binding.logicalPercentageStock&&(mode!=='initialize'||!['rippler','jt','gzclp'].includes(rows[0].protocol.scheme)))return refused('LOGICAL_PERCENTAGE_INITIAL_SCOPE_ONLY');
             const identity={exerciseId,slotId,gymId,equipmentInstanceId,attachmentId},inventory=binding.binding.inventory;
             const rebind=mode==='rebind',advance=mode==='advance'||protocolAdvance,previousBasis=scope.previousBasis;
             if((advance||recover||recalibrate)&&(!['exerciseId','slotId','gymId','equipmentInstanceId','attachmentId'].every(k=>identity[k]===previousBasis.identity[k])||
@@ -768,7 +779,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                 ...(recalibrate?{recalibration:{...common,load,inventory,fromWeek:scope.fromWeek,...(mode==='return_recalibrate'?{cause:'interruption'}:{})}}:
                     rebind?{equipmentRebind:{...common,load,expectedBasisRevision:previousBasis.revision}}:
                     {trainingMax:{...common,action:advance?'advance':recover?'recover':'initialize',
-                        ...(advance?{predecessorBlockId:scope.predecessorBlockId,...(mode==='protocol_reset'?{resetLoad:load}:{increment:load}),...(protocolAdvance?{inventory}:{})}:recover?{predecessorBlockId:scope.predecessorBlockId,load,inventory}:{load})}})};
+                        ...(advance?{predecessorBlockId:scope.predecessorBlockId,...(mode==='protocol_reset'?{resetLoad:load}:{increment:load}),...(protocolAdvance?{inventory}:{})}:recover?{predecessorBlockId:scope.predecessorBlockId,load,inventory}:{load,...(binding.logicalPercentageStock?{inventory}:{})})}})};
             const review=await reviewPlanOperation(w,request);
             if(review.status!=='operation_review')return review;
             const transition=review.proposal.transition,
@@ -779,7 +790,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                 forecasts.push({weekId:row.week.id,absoluteWeek:row.week.absoluteWeek,targets:forecast.targets});
             }
             return {...review,initialPercentageForecast:{basis:clone(basis),gymLabel:binding.gymLabel,equipmentLabel:binding.equipmentLabel,
-                inventory:clone(inventory),forecasts,mode,scheme:rows[0].protocol.scheme,...(binding.binding.manualInventory?{deferredStock:true,requiresWorkoutStockConfirmation:true}:{}),...(previousBasis?{previousBasis:clone(previousBasis)}:{}),
+                inventory:clone(inventory),forecasts,mode,scheme:rows[0].protocol.scheme,...(binding.binding.manualInventory?{deferredStock:true,requiresWorkoutStockConfirmation:true}:{}),...(binding.logicalPercentageStock?{logicalPercentageStock:true}:{}),...(previousBasis?{previousBasis:clone(previousBasis)}:{}),
                 ...(advance||recover?{evidence:clone(transition.trainingMax.evidence)}:recalibrate?{evidence:clone(transition.recalibration.evidence),
                     effectiveWeek:scope.fromWeek,record:clone(transition.recalibration.record)}:{})}};
         },

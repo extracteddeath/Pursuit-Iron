@@ -5803,6 +5803,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         [injuries,setInjuries]=useState(null),[injuryChange,setInjuryChange]=useState(null),[injuryAdjustment,setInjuryAdjustment]=useState(null),[workoutNotes,setWorkoutNotes]=useState(null),
         [workoutEquipment,setWorkoutEquipment]=useState(null),[workoutEquipmentReview,setWorkoutEquipmentReview]=useState(null),[workoutAddition,setWorkoutAddition]=useState(null),[workoutAdditionReview,setWorkoutAdditionReview]=useState(null),[alternatives,setAlternatives]=useState(null),[focusMode,setFocusMode]=useState(false),[showLast,setShowLast]=useState(false),[workoutAdvice,setWorkoutAdvice]=useState(null);
     const [programDayScope,setProgramDayScope]=useState(null),[programExerciseScope,setProgramExerciseScope]=useState(null);
+    const [compactChromeOpen,setCompactChromeOpen]=useState(false);
     const [globalSearchOpen,setGlobalSearchOpen]=useState(false),[exerciseSearchTarget,setExerciseSearchTarget]=useState(null),[workoutSearchIndex,setWorkoutSearchIndex]=useState(null),[exerciseNotes,setExerciseNotes]=useState(null),[archivedNoteInventory,setArchivedNoteInventory]=useState(null);
     const pending=useRef(null),generation=useRef(0);
     const trainingRoot=useRef(null),reviewAnchor=useRef(null),fullWorkoutPosition=useRef(null),pendingFocusScroll=useRef(null);
@@ -7841,7 +7842,12 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 onAccept:acceptHistoryCorrection,onCancel:()=>setHistoryCorrection(null),receiptRepair:historyReceiptRepair?.status==='receipt_repair_not_needed'||historyReceiptRepair?.workspaceRevision===screen.workspaceRevision?historyReceiptRepair:null,
                 onCheckReceipts:checkHistoryReceipts,onApplyReceipts:applyHistoryReceipts,onCancelReceipts:cancelHistoryReceipts}):
             h('div',null,h('p',null,'History has not been loaded.'),action('Load training history',()=>loadHistory(),busy||!screen))),
-        page==='Workout'&&(!active?h('p',null,'No active workout'):h('div',{className:'wpb-m3-workout-logger'},
+        page==='Workout'&&(!active?h('p',null,'No active workout'):h('div',{className:'wpb-m3-workout-logger','data-compact-chrome':!emptyFreestyle&&!compactChromeOpen?'closed':'open'},
+            !emptyFreestyle&&h('div',{className:'wpb-compact-workout-overview','data-compact-workout-overview':true},
+                h('div',{className:'wpb-compact-workout-heading'},
+                    h('strong',null,railRows[selectedWorkoutIndex]?.name??'Workout'),
+                    h('small',null,'Exercise '+(selectedWorkoutIndex+1)+' of '+railRows.length+' · '+(railRows[selectedWorkoutIndex]?.completedSets??0)+'/'+(railRows[selectedWorkoutIndex]?.workingSets??0)+' sets'+(focusGroup?' · '+(focusGroup.kind==='superset'?'Alternating':'Sequential')+' '+(focusGroup.rowIds.indexOf(focusRow?.id)+1)+'/'+focusGroup.rowIds.length:''))),
+                action(compactChromeOpen?'Less':'Details',()=>setCompactChromeOpen(v=>!v),busy,'text',{'data-compact-chrome-toggle':true,'aria-expanded':compactChromeOpen,'aria-label':compactChromeOpen?'Collapse workout details':'Expand workout details'})),
             freestyleActive&&h('p',{'data-freestyle-active':true,className:'wpb-rewrite-support'},'Freestyle · unscheduled workout'),
             h('div',{className:'wpb-rewrite-workout-progress'},
                 h('div',{className:'wpb-m3-workout-summary-line'},

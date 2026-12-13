@@ -2503,7 +2503,7 @@ try{
                 const originalRir=await page.$eval(rirSelector,el=>el.value);
                 assert.equal(originalRir,'','new actual effort starts blank');
                 const choices=numeric+' [aria-label="Reps in reserve"] button';
-                assert.equal(await page.$eval(choices,els=>els.filter(el=>el.getAttribute('aria-pressed')==='true').length),0);
+                assert.equal(await page.$$eval(choices,els=>els.filter(el=>el.getAttribute('aria-pressed')==='true').length),0);
                 const effortContext=()=>page.$eval(numeric,el=>({plan:el.querySelector('[data-planned-effort]').textContent,
                     estimate:el.querySelector('[data-draft-set-effort]').textContent}));
                 const contextBefore=await effortContext();assert.match(contextBefore.plan,/^Plan: /);
@@ -2567,7 +2567,7 @@ try{
                 const exactGeometry=await page.$eval(rirSelector,el=>{const r=el.getBoundingClientRect();return {width:r.width,height:r.height};});
                 assert.ok(exactGeometry.width>=48&&exactGeometry.height>=48,JSON.stringify(exactGeometry));
                 await typeRir('5');
-                assert.deepEqual(await page.$eval(choices,els=>els.filter(el=>el.getAttribute('aria-pressed')==='true').map(el=>el.textContent)),['4+']);
+                assert.deepEqual(await page.$$eval(choices,els=>els.filter(el=>el.getAttribute('aria-pressed')==='true').map(el=>el.textContent)),['4+']);
                 assert.deepEqual(await effortContext(),contextBefore,'reporting actual effort preserves plan and estimate');
                 await typeRir(originalRir);
                 await page.keyboard.press('Enter');

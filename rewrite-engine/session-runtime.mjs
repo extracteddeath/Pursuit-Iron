@@ -453,6 +453,9 @@ export function reviewAverageWorkingDrafts(state,{slotId,stock,expectedRevision,
             !pending.some(r=>r.id===d.rowId)||d.unit!==unit||!int(d.reps,1,100)||
             !stock.loads.includes(loadHundredths(d.load))))return refuse('LEVEL_INVALID_DRAFT');
     const rows=state.rows.filter(r=>r.kind==='working'&&!r.manualSupplementalSet&&identityKey(r.identity)===scope&&r.target.unit===unit&&['pending','performed'].includes(r.status));
+    // Do not use the legacy positive-load average to convert an unweighted
+    // pending set into a loaded one as a side effect of a batch review.
+    if(pending.some(r=>r.target.load<=0||(drafts.find(d=>d.rowId===r.id)?.load??r.target.load)<=0))return refuse('LEVEL_AVERAGE_REQUIRES_POSITIVE_PENDING_LOADS');
     const entered=rows.map(r=>{
         const value=r.status==='performed'?r.actual:drafts.find(d=>d.rowId===r.id)??r.target;
         return {rowId:r.id,load:value?.load,reps:value?.reps,unit:value?.unit};

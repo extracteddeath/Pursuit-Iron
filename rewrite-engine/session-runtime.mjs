@@ -29,6 +29,30 @@ const ok=(state,reason)=>({status:'session_ready',reason,state});
 const validActual=a=>a&&loadHundredths(a.load)!==null&&int(a.reps,1,100)&&
     (a.rir===null||int(a.rir,0,10))&&['lb','kg'].includes(a.unit);
 const validActualEffort=a=>validActual(a)&&(a.rirSource===undefined||a.rir!==null&&['reported','prefilled'].includes(a.rirSource));
+// A first exposure has a real prescription but no chosen working weight.
+// This narrowly scoped version accepts only ordinary scheduled accessory work
+// with confirmed physical stock. Actuals remain numeric and stock checked.
+function validUnsetLoadExercise(ex,input){
+    const q=ex.firstExposureLoad,context=ex.progressionContext;
+    const stock=resolveLoadInventory(q?.inventory);
+    return q?.policyVersion==='first-exposure-load-v1'&&Object.keys(q).sort().join(',')==='inventory,policyVersion'&&
+        !!input.planId&&!input.freestyle&&!input.shortSession&&!input.temporarySession&&!input.interruptionReturn&&
+        ['hypertrophy_compound','hypertrophy_isolation'].includes(ex.role)&&
+        validProgressionContext(context)&&['double','dynamic','linear'].includes(context.method)&&
+        ['foundation','hypertrophy_accumulation','mixed_accumulation','strength_accumulation'].includes(context.phase)&&
+        !context.straightCurve&&!ex.strengthScheme&&!ex.percentageProtocol&&!ex.legacyPercentage&&!ex.legacyAdvancedIssuance&&
+        !ex.manualEffort&&!ex.technique&&!ex.amplifierHold&&!ex.amplifierReentry&&!ex.temporaryLoad&&!ex.interruptionReturn&&!ex.livePolicy&&
+        !ex.warmupsEnabled&&!input.executionGroups?.some(g=>g.optionIds.includes(ex.identity.slotId))&&
+        stock.status==='inventory_ready'&&stock.unit===ex.unit&&stock.loads.some(n=>n>0)&&
+        ex.targets.every(t=>t&&t.load===null&&t.kind==='working'&&t.owner==='prescription'&&
+            int(t.reps,context.reps[0],context.reps[1])&&t.rir===context.rir&&!t.repBridge&&!t.amrap&&!t.percentage&&!t.failure);
+}
+function unsetLoadActualStock(state,row,actual){
+    const q=state.issuance.exercises.find(e=>e.identity.slotId===row.identity.slotId)?.firstExposureLoad;
+    if(!q)return true;
+    const stock=resolveLoadInventory(q.inventory);
+    return stock.status==='inventory_ready'&&stock.unit===actual.unit&&actual.load>0&&stock.loads.includes(loadHundredths(actual.load));
+}
 const identityKey=i=>JSON.stringify(fields.map(k=>i[k]));
 // Use the reviewed event's inventory, not a mutable row or guessed grid.
 function supplementalActualStock(state,row,actual){
@@ -190,6 +214,7 @@ function issueWorkoutWithPolicy(input,replaying){
         if(!validIdentity(exercise?.identity)||slots.has(exercise.identity.slotId)||
             !['lb','kg'].includes(exercise.unit)||!Array.isArray(exercise.targets)||
             !int(exercise.targets.length,1,30))return refuse('INVALID_ISSUED_EXERCISE');
+        if(exercise.firstExposureLoad!==undefined&&!validUnsetLoadExercise(exercise,input))return refuse('INVALID_FIRST_EXPOSURE_LOAD');
         if(exercise.customCatalog!==undefined?!validLiveCustomSnapshot(exercise.customCatalog,exercise.identity.exerciseId):
             !replaying&&exercise.identity.exerciseId.startsWith('custom:'))return refuse('PLANNED_CUSTOM_SNAPSHOT_REQUIRED');
         if(exercise.warmupsEnabled!==undefined&&(typeof exercise.warmupsEnabled!=='boolean'||
@@ -222,7 +247,7 @@ function issueWorkoutWithPolicy(input,replaying){
         slots.add(exercise.identity.slotId);
         let position=0,workingSeen=false;
         for(const [index,t] of exercise.targets.entries()){
-            if(!t||!['warmup','working'].includes(t.kind)||!validActual(t)||t.unit!==exercise.unit||
+            if(!t||!['warmup','working'].includes(t.kind)||!(exercise.firstExposureLoad!==undefined?t.load===null&&int(t.reps,1,100)&&int(t.rir,0,10):validActual(t))||t.unit!==exercise.unit||
                 !int(t.restSeconds,0,900)||!['prescription','manual'].includes(t.owner)||
                 (t.kind==='warmup'&&workingSeen))return refuse('INVALID_ISSUED_TARGET');
             if(t.kind==='working'){workingSeen=true;position++;}
@@ -379,7 +404,7 @@ export function ordinaryPendingTargetEditable(state,row){
         state.issuance.shortSession||state.issuance.temporarySession||state.issuance.interruptionReturn||
         groupFor(state,row.id)||state.rows.some(r=>r.kind==='extension'&&r.status==='pending'))return false;
     const issued=state.issuance.freestyle?workoutExerciseBySlot(state,row.identity.slotId):state.issuance.exercises.find(e=>e.identity.slotId===row.identity.slotId);
-    return !!issued&&!issued.technique&&!issued.strengthScheme&&!issued.percentageProtocol&&!issued.legacyPercentage&&
+    return !!issued&&!issued.firstExposureLoad&&!issued.technique&&!issued.strengthScheme&&!issued.percentageProtocol&&!issued.legacyPercentage&&
         !issued.legacyAdvancedIssuance&&!issued.temporaryLoad&&!issued.interruptionReturn&&!issued.manualEffort&&
         !row.issuedTarget.repBridge&&!row.issuedTarget.amrap&&!row.issuedTarget.percentage&&!row.issuedTarget.failure&&
         !state.rows.some(r=>r.identity.slotId===row.identity.slotId&&r.kind==='extension');
@@ -913,6 +938,7 @@ function reduceWorkoutInternal(state,event,replay){
         if(!validActualEffort(event.actual)||event.actual.unit!==row.issuedTarget.unit||
             JSON.stringify(event.before)!==JSON.stringify(row.actual))
             return refuse('STALE_OR_INVALID_HISTORY_CORRECTION');
+        if(!unsetLoadActualStock(state,row,event.actual))return refuse('FIRST_EXPOSURE_ACTUAL_STOCK_REQUIRED');
         if(JSON.stringify(event.actual)===JSON.stringify(row.actual))return refuse('HISTORY_CORRECTION_UNCHANGED');
         if(equipmentActualDependency(state,row))return refuse('EQUIPMENT_SWITCH_ACTUAL_DEPENDENCY_REVIEW_REQUIRED');
         if(next.rows.some(r=>r.manualSupplementalSet&&r.identity.slotId===row.identity.slotId))return refuse('SUPPLEMENTAL_SET_HISTORY_REQUIRES_RECONCILIATION');
@@ -977,6 +1003,7 @@ function reduceWorkoutInternal(state,event,replay){
             if(!row||row.status!=='pending'||!validActualEffort(event.actual)||
                 event.actual.unit!==row.issuedTarget.unit)return refuse('INVALID_COMPLETION');
             if(!supplementalActualStock(state,row,event.actual))return refuse('SUPPLEMENTAL_ACTUAL_STOCK_REQUIRED');
+            if(!unsetLoadActualStock(state,row,event.actual))return refuse('FIRST_EXPOSURE_ACTUAL_STOCK_REQUIRED');
             if(!groupAllowsResolve(next,row))return refuse('EXECUTION_GROUP_ORDER_REQUIRED');
             if(row.kind==='extension'&&!extensionCanComplete(next,row,event.actual))
                 return refuse('EXTENSION_SEQUENCE_OR_LOAD_MISMATCH');
@@ -1035,6 +1062,7 @@ function reduceWorkoutInternal(state,event,replay){
             if(!row||row.status!=='performed'||!validActualEffort(event.actual)||
                 event.actual.unit!==row.issuedTarget.unit)return refuse('INVALID_ACTUAL_EDIT');
             if(!supplementalActualStock(state,row,event.actual))return refuse('SUPPLEMENTAL_ACTUAL_STOCK_REQUIRED');
+            if(!unsetLoadActualStock(state,row,event.actual))return refuse('FIRST_EXPOSURE_ACTUAL_STOCK_REQUIRED');
             if(equipmentActualDependency(state,row))return refuse('EQUIPMENT_SWITCH_ACTUAL_DEPENDENCY_REVIEW_REQUIRED');
             if(!row.manualSupplementalSet&&next.rows.some(r=>r.manualSupplementalSet&&r.identity.slotId===row.identity.slotId))return refuse('SUPPLEMENTAL_SET_PROTECTS_BASE');
             if(row.kind==='extension'||next.rows.some(r=>r.kind==='extension'&&r.identity.slotId===row.identity.slotId))return refuse('EXTENSION_CORRECTION_REQUIRES_REVIEW');

@@ -14,6 +14,9 @@ on:
       - 'rewrite-engine/training-profile.test.mjs'
       - 'rewrite-engine/scheduled-workout.test.mjs'
       - 'rewrite-engine/browser-builder-draft.test.mjs'
+      - 'rewrite-engine/prescription-policy.mjs'
+      - 'rewrite-engine/plan-operations.mjs'
+      - 'rewrite-engine/plan-operations.test.mjs'
       - '.github/workflows/m3e-shared-engine-feedback.yml'
   workflow_dispatch:
 permissions:
@@ -42,3 +45,9 @@ jobs:
           grep -F 'M3E_UI_SAMPLE_STRENGTH_DISCOVERY' "$RUNNER_TEMP/feedback-builder.log"
       - name: Profile journal and gym registry regression
         run: node --test rewrite-engine/training-profile.test.mjs rewrite-engine/gym-registry.test.mjs
+      - name: Composed ordinary rest and prescription edits
+        shell: bash
+        run: |
+          set -o pipefail
+          node --test --test-name-pattern='shared feedback F5 composes|manual program rest edit|manual program prescription edit' rewrite-engine/plan-operations.test.mjs | tee "$RUNNER_TEMP/feedback-edits.log"
+          test "$(grep -c 'M3E_COMPOSED_CATALOG_REST_DOSE' "$RUNNER_TEMP/feedback-edits.log")" -eq 4

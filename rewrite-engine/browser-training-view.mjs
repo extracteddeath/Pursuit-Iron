@@ -1270,7 +1270,7 @@ function PrescriptionExplanation({exercise,review,rows=[],className,showExercise
         FIRST_EXPOSURE_LOAD_UNSET:'Enter the actual weight while training. Your first logged working sets establish the starting point.',
         FIRST_STRENGTH_DISCOVERY:'Choose the working weight during training. If you complete a suitable top set, the remaining back-off weight suggestions use that actual set.',
         FIRST_EXPOSURE_CONSERVATIVE_BASELINE:'Use the conservative weight based on your actual first-session sets. No increase was earned from omitted sets.',
-        UNCONFIGURED_MANUAL_LOAD:'Enter the actual weight during training. No equipment availability or automatic weight increase is assumed.'
+        UNCONFIGURED_MANUAL_LOAD:'Enter the actual weight during training. No equipment availability or automatic weight increase is assumed.',
         BODYWEIGHT_LADDER_COMPLETE:'The verified bodyweight rep ladder is complete. Review the next rep target; no added weight is assumed.',
         ALL_SETS_EARNED_NEXT_INCREMENT:'All sets earned the next available weight.',
         LINEAR_COMPLETE_EXPOSURE:'Completed work earned the next available weight.'};

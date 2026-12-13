@@ -2501,7 +2501,12 @@ try{
                 // draft inputs, including values beyond the quick choice scale.
                 const rirSelector=numeric+' [data-effort-picker] input[name="rir"]';
                 const originalRir=await page.$eval(rirSelector,el=>el.value);
+                assert.equal(originalRir,'','new actual effort starts blank');
                 const choices=numeric+' [aria-label="Reps in reserve"] button';
+                assert.equal(await page.$eval(choices,els=>els.filter(el=>el.getAttribute('aria-pressed')==='true').length),0);
+                const effortContext=()=>page.$eval(numeric,el=>({plan:el.querySelector('[data-planned-effort]').textContent,
+                    estimate:el.querySelector('[data-draft-set-effort]').textContent}));
+                const contextBefore=await effortContext();assert.match(contextBefore.plan,/^Plan: /);
                 await page.click(choices+':nth-child(3)');
                 await page.waitForFunction((selector,choices)=>document.querySelector(selector)?.value==='2'&&document.querySelectorAll(choices)[2]?.getAttribute('aria-pressed')==='true',{},rirSelector,choices);
                 // Connected toggle group: keyboard navigation follows the same
@@ -2510,7 +2515,7 @@ try{
                     await page.keyboard.press(key);
                     await page.waitForFunction((selector,choices,index)=>{
                         const buttons=[...document.querySelectorAll(choices)];
-                        return document.querySelector(selector)?.value===String(index)&&
+                        return document.querySelector(selector)?.value===(index===5?'':String(index))&&
                             buttons[index]===document.activeElement&&
                             buttons.filter(b=>b.getAttribute('aria-pressed')==='true').length===1&&
                             buttons[index].getAttribute('aria-pressed')==='true';
@@ -2519,8 +2524,9 @@ try{
                 await page.focus(choices+':nth-child(3)');
                 await checkEffortKey('ArrowRight',3);
                 await checkEffortKey('Home',0);
+                await checkEffortKey('ArrowLeft',5);
                 await checkEffortKey('ArrowLeft',4);
-                await checkEffortKey('End',4);
+                await checkEffortKey('End',5);
                 await checkEffortKey('ArrowRight',0);
                 // Wait for the existing 140ms paint transition and the
                 // interruptible shape spring, then verify exact semantic roles.
@@ -2528,7 +2534,7 @@ try{
                 // outer connected corners alone cannot satisfy this gate.
                 const settledEffort=async(index,round)=>page.waitForFunction((choices,index,round)=>{
                     const buttons=[...document.querySelectorAll(choices)];
-                    if(buttons.length!==5)return false;
+                    if(buttons.length!==6)return false;
                     const ctx=document.createElement('canvas').getContext('2d');
                     const normalize=color=>{ctx.fillStyle='#010203';ctx.fillStyle=color.trim();return ctx.fillStyle;};
                     return buttons.every((b,i)=>{
@@ -2561,7 +2567,8 @@ try{
                 const exactGeometry=await page.$eval(rirSelector,el=>{const r=el.getBoundingClientRect();return {width:r.width,height:r.height};});
                 assert.ok(exactGeometry.width>=48&&exactGeometry.height>=48,JSON.stringify(exactGeometry));
                 await typeRir('5');
-                assert.equal(await page.$$eval(choices,els=>els.filter(el=>el.getAttribute('aria-pressed')==='true').length),0);
+                assert.deepEqual(await page.$eval(choices,els=>els.filter(el=>el.getAttribute('aria-pressed')==='true').map(el=>el.textContent)),['4+']);
+                assert.deepEqual(await effortContext(),contextBefore,'reporting actual effort preserves plan and estimate');
                 await typeRir(originalRir);
                 await page.keyboard.press('Enter');
                 await page.waitForFunction(selector=>document.querySelector(selector)?.getBoundingClientRect().height===0,{},rirSelector);
@@ -2747,12 +2754,16 @@ try{
                     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,'8');
                     el.dispatchEvent(new Event('input',{bubbles:true}));
                 });
+                await page.click(first+' button[aria-label="Unknown effort"]');
+                assert.equal(await page.$eval(first+' input[name="rir"]',el=>el.value),'');
                 await page.click(first+' button[aria-label="Complete set"]');
                 await visible('[data-workout-navigation] [data-rest-card]');
                 const logged=await snapshot();
                 assert.equal(logged.raw,raw);assert.deepEqual(logged.workspace.gymRegistry,started.workspace.gymRegistry);
                 assert.equal(logged.workspace.activeWorkout.rows.filter(r=>r.status==='performed'&&r.kind==='working').length,1);
                 assert.equal(logged.workspace.activeWorkout.rows.find(r=>r.status==='performed'&&r.kind==='working').actual.reps,8);
+                const unknown=logged.workspace.activeWorkout.rows.find(r=>r.status==='performed'&&r.kind==='working');
+                assert.equal(unknown.actual.rir,null);assert.equal(unknown.actual.rirSource,undefined);
                 const restLayouts=[];
                 for(const width of [393,320,840]){
                     await workoutViewport(width);
@@ -2773,6 +2784,21 @@ try{
                 await workoutViewport(393);
                 assert.deepEqual((await snapshot()).workspace,logged.workspace,'active rest layout and timer ticks do not write training state');
                 console.log('M3E_ACTIVE_REST_GEOMETRY',JSON.stringify(restLayouts));
+                const performed='[data-row-kind="working"][data-row-status="performed"]';
+                await page.click(performed+' .wpb-m3-set-index');
+                await page.click(performed+' button[aria-label="2 reps left"]');
+                await page.click(performed+' button[aria-label="Save actual"]');
+                let edited;
+                for(let i=0;i<100;i++){
+                    edited=(await snapshot()).workspace;
+                    if(edited.activeWorkout.rows.find(r=>r.id===unknown.id)?.actual?.rir===2)break;
+                    await new Promise(resolve=>setTimeout(resolve,50));
+                }
+                const corrected=edited.activeWorkout.rows.find(r=>r.id===unknown.id);
+                assert.deepEqual(corrected.actual,{...unknown.actual,rir:2,rirSource:'reported'});
+                assert.deepEqual(corrected.target,unknown.target);assert.deepEqual(corrected.issuedTarget,unknown.issuedTarget);
+                assert.deepEqual(edited.history,logged.workspace.history);
+                assert.deepEqual(edited.activeWorkout.issuance,logged.workspace.activeWorkout.issuance);
             }
             const beforeCold=await snapshot();
             await page.reload({waitUntil:'load'});await visible('[data-row-id]');
@@ -2782,6 +2808,12 @@ try{
             assert.deepEqual(recovered.workspace.activeWorkout.timer,beforeCold.workspace.activeWorkout.timer,'cold reopen preserves durable timer identity and control state');
             if(route==='recommended')assert.equal(recovered.workspace.activeWorkout.rows.filter(r=>r.kind==='working'&&r.status==='performed').length,1,'logged set survives cold reopen');
             else assert.deepEqual(recovered.workspace.activeWorkout.rows,started.workspace.activeWorkout.rows);
+            if(route==='recommended'){
+                const corrected=recovered.workspace.activeWorkout.rows.find(r=>r.kind==='working'&&r.status==='performed');
+                assert.equal(corrected.actual.rir,2);assert.equal(corrected.actual.rirSource,'reported');
+                console.log('W02_MOUNTED_OPTIONAL_EFFORT',JSON.stringify({blank:true,sixChoices:true,keyboardWrap:true,
+                    exactFive:true,planAndEstimateRetained:true,persistedNull:true,correctedReported:true,coldReplay:true}));
+            }
             console.log('REWRITE_ACTIVE_REST_COLD_ACCEPTANCE',JSON.stringify({route,logged:recovered.workspace.activeWorkout.rows.filter(r=>r.kind==='working'&&r.status==='performed').length,timerPreserved:true,sourceUnchanged:true}));
             await page.evaluate(()=>history.replaceState(null,'','#restore-original-app'));
             await page.reload({waitUntil:'load'});

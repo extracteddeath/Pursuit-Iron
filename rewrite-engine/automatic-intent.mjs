@@ -1,3 +1,4 @@
+import {automaticSplitMatches} from './automatic-topologies.mjs';
 import {reviewConstrainedSession} from './constrained-session-policy.mjs';
 import {compilePercentagePrescription} from './percentage-prescription.mjs';
 import {allocateAutomaticExposures} from './automatic-exposures.mjs';
@@ -23,6 +24,14 @@ const INTENT={
     push:['chest','side_delts','front_delts','triceps'],
     pull:['back','rear_delts','biceps','traps','forearms'],
     legs:['quads','hamstrings','glutes','calves','core','adductors','abductors','lower_back'],
+    chest:['chest','triceps','front_delts','side_delts'],
+    back_day:['back','rear_delts','biceps','traps','forearms'],
+    shoulders:['side_delts','rear_delts','front_delts','traps','triceps'],
+    arms:['biceps','triceps','forearms','side_delts'],
+    torso:['chest','back','side_delts','rear_delts','front_delts','traps'],
+    limbs:['quads','hamstrings','glutes','calves','biceps','triceps','forearms','core','adductors','abductors','lower_back'],
+    glute:['glutes','hamstrings','quads','abductors','adductors','calves','core','lower_back'],
+    core_day:['core','adductors','abductors'],
     full:[...MUSCLES]
 };
 const prior={novice:[4,6,10],intermediate:[6,9,14],advanced:[6,10,16]};
@@ -118,18 +127,6 @@ export function referenceAthleteBounds(athlete){
             ...(overrides.length?{reviewedDoseBounds:structuredClone(overrides)}:{})}};
 }
 
-function splitMatches(split,intents){
-    const seq=intents.join(',');
-    switch(split){
-        case 'ulppl':return seq==='upper,lower,push,pull,legs';
-        case 'pplul':return seq==='push,pull,legs,upper,lower';
-        case 'arnold':return seq==='chest_back,shoulders_arms,legs,chest_back,shoulders_arms,legs';
-        case 'full_body':return intents.every(i=>i==='full');
-        case 'upper_lower':return intents.every((i,n)=>i===(n%2?'lower':'upper'));
-        case 'ppl':return intents.every((i,n)=>i===['push','pull','legs'][n%3]);
-        default:return false;
-    }
-}
 function matching(ex,intent,lowerTriceps){
     const direct=Object.entries(ex.muscles??{}).filter(([,v])=>v?.credit===1).map(([m])=>m);
     const allowed=INTENT[intent];
@@ -425,7 +422,7 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,comp
     // Other topologies still require at least three days.
     if(!Array.isArray(input.days)||!int(input.days.length,['upper_lower','full_body'].includes(input.split)?2:3,6)||
         input.days.some(d=>!d||!id(d.id)||!Object.hasOwn(INTENT,d.intent))||
-        !splitMatches(input.split,input.days.map(d=>d.intent))||
+        !automaticSplitMatches(input.split,input.days.map(d=>d.intent))||
         !Array.isArray(input.phases)||!int(input.phases.length,1,8))
         return fail('INVALID_OR_UNSUPPORTED_SPLIT');
     if(input.strengthExposureMode!==undefined&&!['auto','manual'].includes(input.strengthExposureMode))

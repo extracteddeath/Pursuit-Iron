@@ -1121,6 +1121,30 @@ async function reviewExerciseOrder(workspace,request,source){
         previousSets:before.workingSets,proposedSets:after.workingSets,beforeOrder,afterOrder:session.exercises.map(e=>e.slotId)}],[week.id],
         {exerciseOrderRequest:structuredClone(request),recipeUpdated:saved.status==='saved_construction_ready'});
 }
+// Platform-neutral planned pairing discovery. The returned exact requests
+// are review inputs, never approval tokens; the normal plan owner still
+// checks revision, catalog, audit, eligibility and consent on application.
+export async function reviewPlannedPairRemovals(workspace,{planId,weekId,dayId,expectedWorkspaceRevision,expectedPlanRevision}={},catalog){
+    if(!validateWorkspace(workspace)||workspace.revision!==expectedWorkspaceRevision)
+        return fail('STALE_WORKSPACE');
+    const plan=workspace.plans.find(p=>p.id===planId);
+    if(!plan||plan.revision!==expectedPlanRevision)return fail('STALE_PLAN');
+    if(workspace.activeWorkout)return fail('EXPLICIT_PAIR_EDIT_REQUIRED');
+    const week=plan.weeks.find(w=>w.id===weekId),session=week?.sessions.find(s=>s.dayId===dayId);
+    if(!session||week.status!=='planned')return fail('UNISSUED_PAIR_SCOPE_REQUIRED');
+    if(!Array.isArray(catalog)||!catalog.length)return fail('EXPLICIT_PAIR_EDIT_REQUIRED');
+    const options=[];
+    for(const group of session.executionGroups??[]){
+        const request={operation:'edit_exercise_pair',expectedWorkspaceRevision,sourcePlanId:planId,expectedPlanRevision,
+            targetPolicyVersion:plan.policyVersion,catalog,pairEdit:{action:'remove',weekIds:[weekId],dayId,groupId:group.id}};
+        const review=await reviewPlanOperation(workspace,request);
+        options.push({groupId:group.id,kind:group.kind,optionIds:[...group.optionIds],eligible:review.status==='operation_review',
+            reason:review.status==='operation_review'?null:review.reason,
+            ...(review.status==='operation_review'?{review}: {})});
+    }
+    return {status:'planned_pair_removals_ready',workspaceRevision:expectedWorkspaceRevision,planRevision:expectedPlanRevision,
+        planId,weekId,dayId,options,mayAutoApply:false};
+}
 // Explicit pairing edit: exact rows are retained, only reviewed order/group
 // and independently audited timing may change. Never regenerate a workout
 // just to link or unlink two existing exercises.

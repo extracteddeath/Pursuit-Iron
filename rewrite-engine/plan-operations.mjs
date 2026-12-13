@@ -957,9 +957,20 @@ async function reviewProgramRest(workspace,request,source){
     if(!validateWorkspace(candidate))return fail('INVALID_PROGRAM_REST_WORKSPACE');
     if(row.reviewedPrescription||source.customCatalogSnapshots&&source.continuous){
         if(saved.status!=='saved_construction_ready')return fail('EXACT_PERSONAL_REST_RECIPE_REQUIRED');
-        const preflight=await reviewPlanOperation(candidate,{operation:'optimize',expectedWorkspaceRevision:workspace.revision,
+        // Ordinary catalog composition can need constructive verification of
+        // an unissued suffix. Reserve every row in a temporary copy; the
+        // persisted edit remains week-local and no audit is bypassed.
+        const catalogComposition=!source.customCatalogSnapshots&&!row.exerciseId.startsWith('custom:')&&!!row.reviewedPrescription;
+        const exact=catalogComposition?structuredClone(next):next;
+        const suffix=exact.weeks.slice(exact.weeks.findIndex(w=>w.id===week.id));
+        if(catalogComposition){
+            if(suffix.some(w=>w.status!=='planned'))return fail('UNISSUED_PROGRAM_PRESCRIPTION_REQUIRED');
+            for(const w of suffix)w.protectedSlotIds=[...new Set([...w.protectedSlotIds,...w.sessions.flatMap(s=>s.exercises.map(e=>e.slotId))])].sort(order);
+        }
+        const preflight=await reviewPlanOperation(catalogComposition?{...candidate,plans:candidate.plans.map(p=>p.id===exact.id?exact:p)}:candidate,{operation:'optimize',expectedWorkspaceRevision:workspace.revision,
             sourcePlanId:next.id,expectedPlanRevision:next.revision,targetPolicyVersion:next.policyVersion,
-            scopeWeekIds:[week.id],construction:saved.construction,recordConstructionRecipe:true});
+            scopeWeekIds:catalogComposition?suffix.map(w=>w.id):[week.id],construction:saved.construction,recordConstructionRecipe:true,
+            ...(catalogComposition?{retentionMode:'constructive'}:{})});
         if(preflight.status!=='operation_unchanged')return fail('PERSONAL_REST_PRESCRIPTION_RECONSTRUCTION_REQUIRED',preflight.reason);
     }
     return envelopeReview(workspace,request,source,next,[{kind:'program_rest',weekId:week.id,week:week.absoluteWeek,dayId:q.dayId,slotId:q.slotId,
@@ -1051,8 +1062,8 @@ async function reviewProgramPrescription(workspace,request,source){
     // audit: all existing rows are temporarily reserved so no solver change
     // can compensate for an invalid athlete edit. The temporary locks are
     // never persisted. Reuse the actual phase and predecessor constraints.
-    if(row.prescription.restAdjustment||personalMethodChange){
-        // A composed same-dose edit must reproduce the exact single week
+    if(row.prescription.restAdjustment&&(source.customCatalogSnapshots||row.exerciseId.startsWith('custom:'))||personalMethodChange){
+        // A composed personal same-dose edit must reproduce the exact single week
         // without widening its scope or replacing the saved rest choice.
         const composed=await reviewPlanOperation(candidate,{operation:'optimize',expectedWorkspaceRevision:workspace.revision,
             sourcePlanId:next.id,expectedPlanRevision:next.revision,targetPolicyVersion:next.policyVersion,

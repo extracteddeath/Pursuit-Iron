@@ -29,7 +29,7 @@ import {compileReviewedLegacyPercentage} from './legacy-percentage-issuance-cont
 import {resolveLoadInventory,loadHundredths,validDeferredInventory} from './load-inventory.mjs';
 import {compileTechnique} from './technique-policy.mjs';
 import {reviewManualAmplifier,reviewManualAmplifierHold} from './technique-runtime.mjs';
-import {issueWorkout,reduceWorkout,restoreWorkout,workoutReceipts,validFreestyleIssuance,freestyleStockInventory,freestyleDeferredConvention,validFreestyleManualStock,reviewManualWarmupChange,reviewLiveSequence,reviewLiveExerciseAddition,reviewLiveSubstitution,compatibleLiveSubstitution,reviewLiveRosterOmission,reviewLiveSetAddition,hasManualAmplifierHold,workoutExercises,workoutExerciseBySlot,reviewRemainingWorkingLoad,reviewAverageWorkingDrafts} from './session-runtime.mjs';
+import {issueWorkout,reduceWorkout,restoreWorkout,workoutReceipts,validFreestyleIssuance,freestyleStockInventory,freestyleDeferredConvention,validFreestyleManualStock,reviewManualWarmupChange,reviewLiveSequence,reviewLiveExerciseAddition,reviewLiveSubstitution,compatibleLiveSubstitution,reviewLiveSubstitutionSource,reviewLiveRosterOmission,reviewLiveSetAddition,hasManualAmplifierHold,workoutExercises,workoutExerciseBySlot,reviewRemainingWorkingLoad,reviewAverageWorkingDrafts} from './session-runtime.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {liveCustomExerciseSnapshots,mergeHistoricalCustomCatalog,planCustomCatalog,validPlannedCustomRows,freestyleCatalogEntry} from './custom-exercise-catalog.mjs';
 import {reviewFinishedPerformance,reviewPRNotifications,referenceOnlyHistoryCoverage} from './performance-records.mjs';
@@ -1747,7 +1747,7 @@ function liveSubstitutionContext(workspace,request){
         c.state.rows.some(r=>r.manualSupplementalSet)||c.state.events.some(e=>e.type==='edit_live_roster'))
         return fail('LIVE_SUBSTITUTION_REQUIRES_ORIGINAL_ROSTER');
     const row=c.day.exercises.find(e=>e.slotId===slot),issued=workoutExerciseBySlot(c.state,slot);
-    const omit=reviewLiveRosterOmission(c.state,{slotId:slot,action:'omit'});
+    const omit=reviewLiveSubstitutionSource(c.state,slot);
     if(!row||!issued||omit.status!=='live_roster_review'||issued.targets.some(t=>t.kind!=='working')||
         row.exerciseId.startsWith('custom:')||issued.customCatalog)
         return fail('LIVE_SUBSTITUTION_UNSTARTED_SLOT_REQUIRED');
@@ -1783,7 +1783,7 @@ export function readScheduledLiveSubstitutionOptions(workspace,request){
     const c=liveSubstitutionContext(workspace,request);
     return c.status==='live_substitution_context_ready'?{status:'live_substitution_options_ready',
         workspaceRevision:workspace.revision,workoutRevision:c.state.revision,sourceSlotId:c.row.slotId,
-        sourceExerciseId:c.row.exerciseId,sets:c.row.sets,options:c.options}:c;
+        sourceExerciseId:c.row.exerciseId,sets:c.omit.workingSets,...(c.omit.preservedRowIds?{preservedSets:c.omit.preservedRowIds.length}:{}),options:c.options}:c;
 }
 export function reviewScheduledLiveSubstitution(workspace,request){
     const q=request?.choice,c=liveSubstitutionContext(workspace,{...request,sourceSlotId:q?.sourceSlotId});
@@ -1800,11 +1800,14 @@ export function reviewScheduledLiveSubstitution(workspace,request){
     const candidate=structuredClone(c.week),day=candidate.sessions.find(s=>s.dayId===c.day.dayId);
     const replacement=EXERCISES.find(e=>e.id===q.exerciseId),activeSeconds=c.row.activeSeconds,
         setupSeconds=Math.max(c.row.setupSeconds,replacement.flags.compound?165:45);
-    day.exercises=day.exercises.map(e=>e.slotId===c.row.slotId?{...e,exerciseId:q.exerciseId,activeSeconds,setupSeconds}:e);
+    const partial=!!c.omit.preservedRowIds?.length;
+    day.exercises=day.exercises.flatMap(e=>e.slotId!==c.row.slotId?[e]:partial?
+        [{...e,sets:c.omit.preservedRowIds.length},{...e,slotId:q.slotId,sets:c.omit.workingSets,exerciseId:q.exerciseId,activeSeconds,setupSeconds}]:
+        [{...e,exerciseId:q.exerciseId,activeSeconds,setupSeconds}]);
     const after=auditFixedSwapWeek(candidate,EXERCISES);
     if(after?.status!=='pass'||after.workingSets!==before.workingSets)return fail('LIVE_SUBSTITUTION_DOSE_OR_TIME_REFUSED',after);
-    const review={status:'live_substitution_review',policyVersion:'live-substitution-v1',workoutId:c.state.workoutId,
-        revision:c.state.revision,choice:structuredClone(q),identity,sourceRowIds:c.omit.rowIds,role:c.issued.role,
+    const review={status:'live_substitution_review',policyVersion:partial?'live-substitution-v2':'live-substitution-v1',workoutId:c.state.workoutId,
+        revision:c.state.revision,choice:structuredClone(q),identity,sourceRowIds:c.omit.rowIds,...(partial?{preservedRowIds:c.omit.preservedRowIds}:{}),role:c.issued.role,
         inventory:structuredClone(b.binding.inventory),activeSeconds,setupSeconds,
         audit:{beforeSets:before.workingSets,afterSets:after.workingSets,
             beforeSeconds:before.days.find(d=>d.dayId===day.dayId).seconds,

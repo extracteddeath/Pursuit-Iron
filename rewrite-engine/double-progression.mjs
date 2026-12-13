@@ -172,6 +172,25 @@ export function reviewProgression(request,requiredMethod=request?.prescription?.
             evidence:{observedPositions:performed.map(s=>s.position),
                 omittedPositions:[...positions.values()].filter(s=>s.status==='skipped').map(s=>s.position),mayAutoIncrease:false}};
     }
+    if(h.partialLiveSubstitution===true){
+        // A reviewed substitution is an incomplete source exposure, not
+        // failed work. Preserve actuals and the unperformed target provenance;
+        // no increment or penalty from the replaced positions.
+        const skipped=[...positions.values()].filter(r=>r.status==='skipped');
+        if(bodyweight||!['double','dynamic','linear'].includes(p.method)||h.plannedWorkingSets!==p.sets||
+            !performed.length||!skipped.length||skipped.some(r=>r.omissionReason!=='LIVE_SUBSTITUTION')||
+            h.mixedEquipment||h.shortened||h.temporarySession||h.temporaryLoad||h.interruptionReturn||
+            h.manualEffort||h.percentageProtocol||h.strengthScheme||h.progressionContext?.straightCurve||
+            JSON.stringify(h.progressionContext)!==JSON.stringify(request.progressionContext))
+            return refused('PARTIAL_SUBSTITUTION_CONTEXT_REVIEW_REQUIRED',h.receiptId);
+        const held=Array.from({length:p.sets},(_,i)=>loadHundredths(positions.get(i+1).status==='performed'?
+            positions.get(i+1).load:positions.get(i+1).issuedLoad));
+        if(held.some(n=>n===null||n<=0||!inventory.loads.includes(n))||
+            (p.method!=='dynamic'&&new Set(held).size!==1))
+            return refused('PARTIAL_SUBSTITUTION_LOAD_REVIEW_REQUIRED',h.receiptId);
+        return {...review('HOLD_AFTER_PARTIAL_SUBSTITUTION',rows(held,Array(p.sets).fill(minReps)),h.receiptId),
+            evidence:{observedPositions:performed.map(r=>r.position),substitutedPositions:skipped.map(r=>r.position),mayAutoIncrease:false}};
+    }
     if(h.shortened===true){
         // A deliberately shorter exposure does not earn a new increment
         // or justify regression. Omitted targets are issued intent, NOT

@@ -930,7 +930,8 @@ function validateLiveSetAddition(state,r){
     return {status:'live_set_addition_ready',baseRowId:base.id,position:rows.length+1,identity:structuredClone(base.identity),
         target:{kind:'working',...expected,owner:'manual'}};
 }
-export function reviewLiveRosterOmission(state,q){
+export function reviewLiveRosterOmission(state,q){return reviewLiveRosterOmissionInternal(state,q,false);}
+function reviewLiveRosterOmissionInternal(state,q,allowPartial){
     if(state?.status!=='active'||!q||Object.keys(q).sort().join(',')!=='action,slotId'||!key(q.slotId)||
         !['omit','restore'].includes(q.action)||state.issuance.shortSession||state.issuance.temporarySession||
         state.issuance.interruptionReturn||state.rows.some(r=>r.kind==='extension'&&r.status==='pending'))
@@ -945,6 +946,21 @@ export function reviewLiveRosterOmission(state,q){
             r.issuedTarget.percentage||r.issuedTarget.failure||r.kind==='working'&&r.target.owner!=='prescription'&&ex.liveAddition!==true&&!state.issuance.freestyle))
         return refuse('LIVE_ROSTER_PROTECTED_SLOT');
     if(q.action==='omit'){
+        if(allowPartial){
+            const pending=rows.filter(r=>r.status==='pending'),performed=rows.filter(r=>r.status==='performed');
+            // A clean performed prefix and an untouched remaining suffix;
+            // no existing omissions, warmups, edited drafts or advanced rows.
+            if(performed.length>0&&pending.length>0&&rows.length===performed.length+pending.length&&
+                rows.every((r,i)=>r.kind==='working'&&!r.manualRosterOmission&&!r.manualSupplementalSet&&
+                    r.status===(i<performed.length?'performed':'pending')&&
+                    JSON.stringify(r.target)===JSON.stringify(r.issuedTarget)&&
+                    Number.isFinite(r.issuedTarget.load)&&r.issuedTarget.load>0&&
+                    (r.status==='pending'?r.actual===null:r.actual&&r.actual.load>0&&
+                        !['pain','interrupted','nonComparable','techniqueBreakdown'].some(k=>r.actual[k]===true)))){
+                return {status:'live_roster_review',action:q.action,slotId:q.slotId,
+                    rowIds:pending.map(r=>r.id),workingSets:pending.length,preservedRowIds:performed.map(r=>r.id)};
+            }
+        }
         if(rows.some(r=>r.status!=='pending'||r.manualRosterOmission)||
             !state.rows.some(r=>r.kind==='working'&&r.identity.slotId!==q.slotId&&r.status!=='skipped'))
             return refuse('LIVE_ROSTER_REQUIRES_UNSTARTED_SLOT_AND_RETAINED_WORK');
@@ -968,20 +984,26 @@ export function compatibleLiveSubstitution(source,replacement){
         Array.isArray(source.targets)&&source.targets.length>0&&
         source.targets.every(t=>t.reps>=replacement.practicalReps[0]&&t.reps<=replacement.practicalReps[1]);
 }
+export function reviewLiveSubstitutionSource(state,slotId){
+    return reviewLiveRosterOmissionInternal(state,{slotId,action:'omit'},true);
+}
 export function reviewLiveSubstitution(state,r){
     const q=r?.choice,source=q&&workoutExerciseBySlot(state,q.sourceSlotId),i=r?.identity;
     if(state?.status!=='active'||state.issuance.freestyle||state.issuance.sessionSubstitution||
         state.liveAddedExercises?.length||state.events.some(e=>e.type==='edit_live_roster')||
-        state.executionGroups?.length||!q||r.status!=='live_substitution_review'||r.policyVersion!=='live-substitution-v1'||
+        state.executionGroups?.length||!q||r.status!=='live_substitution_review'||!['live-substitution-v1','live-substitution-v2'].includes(r.policyVersion)||
         r.workoutId!==state.workoutId||r.revision!==state.revision||!source||!validIdentity(i)||!fields.every(k=>i[k]===q[k])||
         !i.slotId.startsWith('live-replace:')||workoutExercises(state).some(e=>e.identity.slotId===i.slotId||e.identity.exerciseId===i.exerciseId)||
         source.identity.gymId!==i.gymId||source.identity.exerciseId===i.exerciseId||source.unit!==q.unit||source.customCatalog||
         !['hypertrophy_compound','hypertrophy_isolation'].includes(source.role)||r.role!==source.role||
         source.targets.some(t=>t.kind!=='working'||t.owner!=='prescription')||!validActual({load:q.load,reps:1,rir:1,unit:q.unit})||q.load<=0)
         return refuse('INVALID_LIVE_SUBSTITUTION');
-    const omit=reviewLiveRosterOmission(state,{slotId:q.sourceSlotId,action:'omit'});
+    const omit=reviewLiveSubstitutionSource(state,q.sourceSlotId),partial=!!omit.preservedRowIds?.length;
     if(omit.status!=='live_roster_review'||JSON.stringify(omit.rowIds)!==JSON.stringify(r.sourceRowIds)||
-        omit.workingSets!==source.targets.length)return refuse('LIVE_SUBSTITUTION_UNSTARTED_SLOT_REQUIRED');
+        r.policyVersion!==(partial?'live-substitution-v2':'live-substitution-v1')||
+        (partial?JSON.stringify(omit.preservedRowIds)!==JSON.stringify(r.preservedRowIds):r.preservedRowIds!==undefined)||
+        omit.workingSets+(omit.preservedRowIds?.length??0)!==source.targets.length)
+        return refuse('LIVE_SUBSTITUTION_EXACT_PENDING_SUFFIX_REQUIRED');
     const replacement=EXERCISES.find(e=>e.id===i.exerciseId);
     if(!compatibleLiveSubstitution(source,replacement))
         return refuse('LIVE_SUBSTITUTION_CATALOG_INCOMPATIBLE');
@@ -991,7 +1013,7 @@ export function reviewLiveSubstitution(state,r){
         !int(a.afterSeconds,1,a.maximumSeconds)||!int(a.maximumSeconds,1,86400)||
         !int(r.activeSeconds,1,600)||!int(r.setupSeconds,0,7200))
         return refuse('LIVE_SUBSTITUTION_EXACT_STOCK_AND_AUDIT_REQUIRED');
-    const targets=source.targets.map(t=>({kind:'working',load:q.load,reps:t.reps,rir:t.rir,unit:q.unit,
+    const targets=source.targets.slice(-omit.workingSets).map(t=>({kind:'working',load:q.load,reps:t.reps,rir:t.rir,unit:q.unit,
         restSeconds:t.restSeconds,owner:'manual'}));
     return {status:'live_substitution_ready',sourceRowIds:omit.rowIds,exercise:{identity:structuredClone(i),unit:q.unit,
         role:source.role,activeSeconds:r.activeSeconds,setupSeconds:r.setupSeconds,inventory:structuredClone(r.inventory),
@@ -1005,9 +1027,12 @@ export function reviewLiveSubstitutionUndo(state,sourceSlotId){
     const event=state.events.at(-1);
     if(event?.type!=='replace_live_exercise'||event.review?.choice?.sourceSlotId!==sourceSlotId)
         return refuse('LIVE_SUBSTITUTION_UNDO_LATEST_CHANGE_REQUIRED');
-    const replacementSlotId=event.review.identity.slotId,source=state.rows.filter(r=>r.identity.slotId===sourceSlotId),
+    const replacementSlotId=event.review.identity.slotId,source=state.rows.filter(r=>event.review.sourceRowIds.includes(r.id)),
+        preserved=state.rows.filter(r=>r.identity.slotId===sourceSlotId&&!event.review.sourceRowIds.includes(r.id)),
         replacement=state.rows.filter(r=>r.identity.slotId===replacementSlotId);
-    if(!source.length||!replacement.length||source.some(r=>r.status!=='skipped'||r.actual!==null||
+    if(!source.length||!replacement.length||source.length!==event.review.sourceRowIds.length||
+        JSON.stringify(preserved.map(r=>r.id))!==JSON.stringify(event.review.preservedRowIds??[])||
+        preserved.some(r=>r.status!=='performed'||!r.actual)||source.some(r=>r.status!=='skipped'||r.actual!==null||
         r.liveSubstituted!==true||r.manualRosterOmission!==event.id)||
         replacement.some(r=>r.status!=='pending'||r.actual!==null||r.manualSupplementalSet)||
         state.executionGroups?.some(g=>g.optionIds.includes(replacementSlotId))||
@@ -1180,6 +1205,8 @@ function reduceWorkoutInternal(state,event,replay){
                 return refuse('PRE_SWITCH_ACTUAL_UNDO_REQUIRES_EQUIPMENT_REVIEW');
             if(row.omissionReason==='TIME_LIMIT')return refuse('SHORT_SESSION_OMISSION_REQUIRES_REVIEW');
             if(row.manualRosterOmission)return refuse('LIVE_ROSTER_RESTORE_REQUIRES_WHOLE_SLOT');
+            if(next.liveAddedExercises?.some(e=>e.liveSubstitution?.sourceSlotId===row.identity.slotId))
+                return refuse('LIVE_SUBSTITUTION_UNDO_REQUIRES_REVIEW');
             if(!row.manualSupplementalSet&&next.rows.some(r=>r.manualSupplementalSet&&r.identity.slotId===row.identity.slotId))return refuse('SUPPLEMENTAL_SET_PROTECTS_BASE');
             if(!groupAllowsUndo(next,row))return refuse('EXECUTION_GROUP_UNDO_REQUIRES_REVERSE_ORDER');
             if(row.kind==='extension')return refuse('EXTENSION_CORRECTION_REQUIRES_REVIEW');
@@ -1527,7 +1554,9 @@ export function workoutReceipts(state){
     if(!state||state.status!=='finished'||!int(state.finishedAt,1,Number.MAX_SAFE_INTEGER))
         return refuse('FINISHED_WORKOUT_REQUIRED');
     const grouped=new Map(),slots=new Map();
-    for(const r of state.rows)if(r.kind==='working'&&!r.manualSupplementalSet&&!r.liveSubstituted){
+    const partialSources=new Set(state.rows.filter(r=>r.kind==='working'&&r.status==='performed'&&!r.liveSubstituted&&
+        state.rows.some(s=>s.identity.slotId===r.identity.slotId&&s.liveSubstituted)).map(r=>r.identity.slotId));
+    for(const r of state.rows)if(r.kind==='working'&&!r.manualSupplementalSet&&(!r.liveSubstituted||partialSources.has(r.identity.slotId))){
         const slot=slots.get(r.identity.slotId)??[];slot.push(r);slots.set(r.identity.slotId,slot);
         const id=identityKey(r.identity),group=grouped.get(id)??[];
         group.push(r);grouped.set(id,group);
@@ -1575,6 +1604,7 @@ export function workoutReceipts(state){
             ...(interruptionReturn?{interruptionReturn:structuredClone(interruptionReturn)}:{}),
             ...(state.issuance.shortSession?.omittedSets>0?{timeLimitedSession:true}:{}),
             ...(group.some(r=>r.omissionReason==='TIME_LIMIT')?{shortened:true}:{}),
+            ...(partialSources.has(slotId)?{partialLiveSubstitution:true}:{}),
             sets:group.map(r=>r.status==='performed'?{position:r.position,status:'performed',
                 load:r.actual.load,reps:r.actual.reps,rir:r.actual.rir,
                 ...(percentage?.percentageProtocol?{issuedLoad:r.issuedTarget.load,issuedReps:r.issuedTarget.reps,
@@ -1589,7 +1619,8 @@ export function workoutReceipts(state){
                 ...Object.fromEntries(['pain','interrupted','nonComparable','techniqueBreakdown'].filter(k=>r.actual[k]===true).map(k=>[k,true])),
                 ...(r.actual.nonComparable===true||percentage?.logicalPercentageStock===true||percentage?.firstExposureLoad?.policyVersion==='unconfigured-manual-load-v1'?{recordIneligible:true}:{}),
                 ...(percentage?.legacyPercentage||manualEffort||r.target.owner==='manual'||r.issuedTarget.amrap===true||r.issuedTarget.percentage===true||r.issuedTarget.failure===true?{nonComparable:true}:{})}:{position:r.position,status:'skipped',
-                    ...(r.omissionReason?{omissionReason:r.omissionReason,issuedLoad:r.issuedTarget.load,
+                    ...(r.liveSubstituted?{omissionReason:'LIVE_SUBSTITUTION',issuedLoad:r.issuedTarget.load,
+                        issuedReps:r.issuedTarget.reps}:r.omissionReason?{omissionReason:r.omissionReason,issuedLoad:r.issuedTarget.load,
                         issuedReps:r.issuedTarget.reps}:{})})});
         const extra=state.rows.filter(r=>r.manualSupplementalSet&&r.identity.slotId===slotId);
         if(extra.length){

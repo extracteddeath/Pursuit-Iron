@@ -1271,7 +1271,7 @@ function PrescriptionExplanation({exercise,review,rows=[],className,showExercise
         ALL_SETS_EARNED_NEXT_INCREMENT:'All sets earned the next available weight.',
         LINEAR_COMPLETE_EXPOSURE:'Completed work earned the next available weight.'};
     return h('details',{'data-prescription-explanation':exercise.identity.slotId,className},
-        h(UiSummary,{variant:review||showExerciseName?'disclosure':undefined},review||showExerciseName?exerciseName:'Why these targets?'),
+        h(UiSummary,{variant:review||showExerciseName?'disclosure':undefined,...(showExerciseName?{style:{minHeight:'var(--pi-m3-touch-min, 48px)',boxSizing:'border-box',alignContent:'center'},'data-scheduled-exercise-label':exercise.identity.exerciseId}:{})},review||showExerciseName?exerciseName:'Why these targets?'),
         h('p',null,working.length+' working '+(working.length===1?'set':'sets')+' · '+label(exercise.role??'saved prescription')),
         review&&h('p',{'data-issuance-reason':review.reason},'Load decision: '+(decisionText[review.reason]??label(review.reason))),
         review?.nativeHardMissReduction&&h('p',{'data-native-hard-miss-reduction':true,className:'wpb-rewrite-support'},

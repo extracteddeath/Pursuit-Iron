@@ -391,6 +391,28 @@ export function reviewOrdinaryPendingTarget(state,rowId,target,stock){
 // Read-only contract for the Level remaining sets review. A later atomic
 // acceptance event must revalidate this projection and exact physical stock;
 // never implement the apply action as a sequence of independent set edits.
+// Level preset projection: use performed actuals, not superseded targets,
+// for the current workout's load ramp. Never include warmups, extensions,
+// skipped rows or another equipment/attachment/unit. Original average
+// action used the mean of the entered working weights; exact physical
+// inventory replaces the incumbent's nominal increment rounding.
+export function remainingWorkingLoadPresets(state,slotId,stock){
+    if(state?.status!=='active')return [];
+    const first=state.rows.find(r=>r.identity.slotId===slotId&&r.kind==='working'&&r.status==='pending');
+    if(!first)return [];
+    const unit=first.target.unit,scope=identityKey(first.identity);
+    if(stock?.unit!==unit||!Array.isArray(stock.loads)||!stock.loads.length)return [];
+    const rows=state.rows.filter(r=>r.kind==='working'&&!r.manualSupplementalSet&&identityKey(r.identity)===scope&&r.target.unit===unit&&['pending','performed'].includes(r.status));
+    const weights=rows.map(r=>r.status==='performed'?(r.actual?.unit===unit?r.actual.load:null):r.target.load).filter(w=>Number.isFinite(w)&&w>0);
+    const last=rows.filter(r=>r.status==='performed'&&r.actual?.unit===unit&&Number.isFinite(r.actual.load)).sort((a,b)=>b.completedAt-a.completedAt)[0]?.actual.load;
+    const presets=[{id:'next',label:'Next set',load:first.target.load},{id:'top',label:'Top set',load:weights.length?Math.max(...weights):null},{id:'last',label:'Last logged',load:last}];
+    if(weights.some((w,i)=>i>0&&w>weights[i-1])&&new Set(weights).size>1){
+        const mean=weights.reduce((a,w)=>a+w,0)/weights.length*100;
+        const nearest=stock.loads.filter(n=>Number.isSafeInteger(n)&&n>0).reduce((best,n)=>best===null||Math.abs(n-mean)<Math.abs(best-mean)||Math.abs(n-mean)===Math.abs(best-mean)&&n<best?n:best,null);
+        if(nearest!==null)presets.push({id:'average',label:'Average load',load:nearest/100});
+    }
+    return presets.filter(p=>Number.isFinite(p.load)).map(p=>({...p,available:stock.loads.includes(loadHundredths(p.load))}));
+}
 export function reviewRemainingWorkingLoad(state,{slotId,load,stock,expectedRevision}={}){
     if(state?.status!=='active'||expectedRevision!==state.revision)return refuse('STALE_LEVEL_REVIEW');
     if(!key(slotId))return refuse('INVALID_LEVEL_SLOT');

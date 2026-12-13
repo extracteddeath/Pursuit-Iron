@@ -5469,7 +5469,10 @@ function BuilderForm({busy,onReview,failedReview,choices:q,setChoices:setQ,lift,
                 q.scheduleMode==='strict'&&h('div',null,h('dt',null,'Week dates'),h('dd',null,days.map(d=>Number.isInteger(q.scheduleOffsets?.[d.id])?addCalendarDays(q.scheduleAnchor,q.scheduleOffsets[d.id])??'Date missing':'Unassigned').join(' · '))),
                 h('div',null,h('dt',null,'Equipment types'),h('dd',null,q.equipment.length)),
                 h('div',null,h('dt',null,'Required lift exposures'),h('dd',null,q.anchors.length))),
-            h('p',{'data-builder-equipment-list':true},'Selected equipment: '+q.equipment.map(label).join(', ')+(q.allowBodyweight?' · Bodyweight movements allowed.':'. Bodyweight movements excluded.')),
+            h('div',{className:'wpb-builder-review-equipment','data-builder-equipment-list':true},
+                h('h5',null,'Selected equipment'),
+                h('ul',null,q.equipment.map(id=>h('li',{key:id},label(id)))),
+                h('p',{className:'wpb-rewrite-support'},q.allowBodyweight?'Bodyweight movements allowed.':'Bodyweight movements excluded.')),
             q.equipment.length===1&&q.equipment[0]==='bands'&&q.allowBodyweight&&h('p',{className:'wpb-rewrite-support','data-builder-band-setup':true},
                 bodyweightBandsStarterAudit(EXERCISES)?.setupDisclosure??'Confirm your actual band resistance and secure support before training.'),
             q.split==='arnold'&&q.count===6&&h('p',{className:'wpb-rewrite-support','data-builder-arnold-order':true},'Day 1 Chest + Back · Day 2 Shoulders + Arms · Day 3 Legs · Day 4 Chest + Back · Day 5 Shoulders + Arms · Day 6 Legs.'),
@@ -7400,9 +7403,11 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                     exerciseName(preview.issuance.exercises.find(e=>e.identity.slotId===s.slotId)?.identity.exerciseId??s.slotId))+
                     ' · '+s.selectedSets+' / '+s.plannedSets+' sets · '+label(s.reason))))),
             preview.issuance.exercises.filter(e=>e.legacyAdvancedIssuance).map(e=>h(LegacyAdvancedReviewNotice,{key:'advanced:'+e.identity.slotId,exercise:e})),
-            preview.issuance.exercises.map(e=>h(PrescriptionExplanation,{key:e.identity.slotId,exercise:e,
-                review:preview.reviews?.find(r=>r.slotId===e.identity.slotId),rows:preview.rows.filter(r=>r.identity.slotId===e.identity.slotId)})),
             h(ScheduledReviewSetList,{key:preview.request.workoutId,preview,scheduledSession:v.nextSession.session,busy}),
+            h('section',{className:'wpb-scheduled-review-explanations','data-scheduled-review-explanations':true,'aria-label':'Target explanations'},
+                h('h3',null,'Why these targets?'),
+                preview.issuance.exercises.map(e=>h(PrescriptionExplanation,{key:e.identity.slotId,exercise:e,
+                    review:preview.reviews?.find(r=>r.slotId===e.identity.slotId),rows:preview.rows.filter(r=>r.identity.slotId===e.identity.slotId)}))),
             preview.issuance.readiness?h(ReadinessStartConsent,{key:preview.request.workoutId,preview,plan:v.plan,busy,onStart:consent=>run(()=>session.acceptStart(consent),result=>{
                 setPreview(null);setEquipment(null);setArchivedReview(null);setArchivedLoads({});if(result.status==='training_ready'){setWorkoutCompletion(null);setPage('Workout');}
             })}):preview.waveRestorationReviews?.length?h(WaveRestorationConsent,{key:preview.request.workoutId,preview,plan:v.plan,busy,onStart:consent=>run(()=>session.acceptStart(consent),result=>{

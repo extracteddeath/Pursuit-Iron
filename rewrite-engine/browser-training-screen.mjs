@@ -1070,13 +1070,28 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
                 result.planRevision!==screen.view.planRevision))return refuse('PLAN_COMPARISON_STALE');
             return result;
         }),
-        async reviewEquipment({selections=[]}={}){
+        reviewSessionOnlySubstitution:({workspaceRevision,choice}={})=>exclusive(async()=>{
+            invalidateStartReview();await read();
+            if(!startable()||screen.workspaceRevision!==workspaceRevision)return refuse('WORKOUT_REVIEW_STALE');
+            return controller.reviewSessionOnlySubstitution({expectedWorkspaceRevision:workspaceRevision,
+                expectedPlanRevision:screen.view.planRevision,planId:screen.selectedPlanId,
+                sessionId:screen.view.calendar.next.id,today:today(),issuedAt:clock().wallMs,choice});
+        }),
+        async reviewEquipment({selections=[],substitutionChoice}={}){
             return exclusive(async()=>{
                 legacyReview=null;preview=null;
                 await read();
                 if(!startable())return refuse('NEXT_WORKOUT_NOT_READY');
                 const context={planId:screen.selectedPlanId,sessionId:screen.view.calendar.next.id,today:today()};
-                const exercises=screen.view.nextSession.session.exercises;
+                let exercises=screen.view.nextSession.session.exercises;
+                let substitutionReview;
+                if(substitutionChoice!==undefined){
+                    substitutionReview=await controller.reviewSessionOnlySubstitution({expectedWorkspaceRevision:screen.workspaceRevision,
+                        expectedPlanRevision:screen.view.planRevision,planId:context.planId,sessionId:context.sessionId,
+                        today:context.today,issuedAt:clock().wallMs,choice:substitutionChoice});
+                    if(substitutionReview.status!=='session_substitution_review')return substitutionReview;
+                    exercises=exercises.map(e=>e.slotId===substitutionReview.slotId?substitutionReview.replacement:e);
+                }
                 if(!validSelections(selections,exercises))return refuse('INVALID_EQUIPMENT_SELECTION');
                 const inventory=await controller.readGyms();
                 if(inventory.status!=='gym_registry_ready')return inventory;
@@ -1101,7 +1116,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
                     current.selectedPlanId!==context.planId||current.view.calendar.next?.id!==context.sessionId||
                     !current.view.canStart||today()!==context.today)
                     return refuse('WORKOUT_REVIEW_STALE');
-                return {status:'screen_equipment_review',workspaceRevision:screen.workspaceRevision,...context,bindings};
+                return {status:'screen_equipment_review',workspaceRevision:screen.workspaceRevision,...context,bindings,...(substitutionReview?{substitutionReview}:{})};
             });
         },
         reviewArchivedLoad:({workspaceRevision,slotId,selection}={})=>exclusive(async()=>{
@@ -1127,7 +1142,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             if(today()!==request.today)return refuse('ARCHIVED_LOAD_VIEW_STALE');
             return controller.acceptStagedCalibration(request,review,{accepted:true,fingerprint});
         }),
-        reviewStart:({workspaceRevision,calibrations=[],selections=[],equipmentContext,maximumMinutes=null,manualTargets=[],manualUnit='lb'}={})=>exclusive(async()=>{
+        reviewStart:({workspaceRevision,calibrations=[],selections=[],equipmentContext,maximumMinutes=null,manualTargets=[],manualUnit='lb',substitutionChoice}={})=>exclusive(async()=>{
             invalidateStartReview();const generation=startReviewGeneration;legacyReview=null;
             await read();
             if(!startable()||screen.workspaceRevision!==workspaceRevision||
@@ -1137,7 +1152,16 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             if(!Array.isArray(calibrations))return refuse('CALIBRATION_REVIEW_REQUIRED');
             if(!['lb','kg'].includes(manualUnit))return refuse('INVALID_MANUAL_LOAD_UNIT');
             if(maximumMinutes!==null&&(!Number.isSafeInteger(maximumMinutes)||maximumMinutes<10||maximumMinutes>150))return refuse('INVALID_SHORT_SESSION_DURATION');
-            const exercises=screen.view.nextSession.session.exercises,ids=new Set(calibrations.map(c=>c?.slotId));
+            const sample=clock(),date=today();
+            let exercises=screen.view.nextSession.session.exercises,substitutionReview;
+            if(substitutionChoice!==undefined){
+                substitutionReview=await controller.reviewSessionOnlySubstitution({expectedWorkspaceRevision:screen.workspaceRevision,
+                    expectedPlanRevision:screen.view.planRevision,planId:screen.selectedPlanId,
+                    sessionId:screen.view.calendar.next.id,today:date,issuedAt:sample.wallMs,choice:substitutionChoice});
+                if(substitutionReview.status!=='session_substitution_review')return substitutionReview;
+                exercises=exercises.map(e=>e.slotId===substitutionReview.slotId?substitutionReview.replacement:e);
+            }
+            const ids=new Set(calibrations.map(c=>c?.slotId));
             if(!validSelections(selections,exercises))return refuse('INVALID_EQUIPMENT_SELECTION');
             if(ids.size!==calibrations.length||calibrations.some(c=>!exercises.some(e=>e.slotId===c?.slotId)||
                 typeof c.load!=='number'||!Number.isFinite(c.load)||c.load<0||
@@ -1171,10 +1195,10 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
                     ...(manual?{manualPrescription:{accepted:false,targets:manual.targets.map(t=>({
                         position:t.position,load:t.load,reps:t.reps,rir:t.rir,unit:bound.binding.inventory.unit}))}}:{})});
             }
-            const sample=clock(),date=today();
             const request={expectedWorkspaceRevision:screen.workspaceRevision,expectedPlanRevision:screen.view.planRevision,
                 planId:screen.selectedPlanId,sessionId:screen.view.calendar.next.id,today:date,
                 workoutId:newId(),issuedAt:sample.wallMs,clockSample:sample,equipment,
+                ...(substitutionReview?{sessionSubstitution:{accepted:true,choice:structuredClone(substitutionChoice),review:substitutionReview}}:{}),
                 ...(screen.view.plan?.preferences?.readinessMode&&screen.view.plan.preferences.readinessMode!=='off'?{readiness:{catalog:EXERCISES,accepted:false}}:{}),
                 ...(maximumMinutes===null?{}:{shortSession:{maximumMinutes,catalog:EXERCISES,accepted:false}})};
             const result=await controller.reviewStart(request);
@@ -1182,9 +1206,11 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             if(result.status==='workout_start_review')preview=structuredClone(result);
             return result;
         }),
-        acceptStart:({peakEventAccepted=false,peakEventReview,waveRestorationAccepted=false,waveRestorationReviews,readinessAccepted=false,readinessReview}={})=>exclusive(async()=>{
+        acceptStart:({peakEventAccepted=false,peakEventReview,waveRestorationAccepted=false,waveRestorationReviews,readinessAccepted=false,readinessReview,sessionSubstitutionAccepted=false,sessionSubstitutionReview}={})=>exclusive(async()=>{
             if(!preview)return refuse('WORKOUT_START_REVIEW_REQUIRED');
             const request=preview.request,sample=clock();
+            if(request.sessionSubstitution&&(sessionSubstitutionAccepted!==true||JSON.stringify(sessionSubstitutionReview)!==JSON.stringify(request.sessionSubstitution.review)))
+                return refuse('EXACT_SESSION_SUBSTITUTION_APPROVAL_REQUIRED');
             if(preview.waveRestorationReviews?.length&&(waveRestorationAccepted!==true||
                 JSON.stringify(waveRestorationReviews)!==JSON.stringify(preview.waveRestorationReviews)))
                 return refuse('EXACT_WAVE_RESTORATION_APPROVAL_REQUIRED');

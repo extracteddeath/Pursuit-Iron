@@ -326,6 +326,23 @@ function issueWorkoutWithPolicy(input,replaying){
                 ((t.reps<context.reps[0]||t.reps>context.reps[1])&&!t.repBridge))))
             return refuse('INVALID_ISSUED_PROGRESSION_CONTEXT');
     }
+    if(input.sessionSubstitution!==undefined){
+        const q=input.sessionSubstitution,ex=input.exercises.find(e=>e.identity.slotId===q?.slotId);
+        if(q?.status!=='session_substitution_review'||q.policyVersion!=='session-substitution-v1'||
+            input.freestyle||input.shortSession||input.temporarySession||input.interruptionReturn||
+            q.planId!==input.planId||String(q.planRevision)!==input.planRevision||q.weekId!==input.weekId||
+            q.dayId!==input.dayId||q.asOf!==input.issuedAt||!key(q.sessionId)||!ex||
+            !key(q.sourceExerciseId)||q.sourceExerciseId===q.replacementExerciseId||
+            q.source?.slotId!==q.slotId||q.source.exerciseId!==q.sourceExerciseId||
+            q.replacement?.exerciseId!==q.replacementExerciseId||ex.identity.exerciseId!==q.replacementExerciseId||
+            JSON.stringify({...q.source,exerciseId:q.replacementExerciseId})!==JSON.stringify(q.replacement)||
+            q.replacement.prescription?.role!==ex.role||ex.targets.filter(t=>t.kind==='working').length!==q.replacement.sets||
+            ex.strengthScheme||ex.percentageProtocol||ex.technique||ex.manualEffort||
+            q.audit?.beforeSets!==q.audit?.afterSets||!int(q.audit?.afterSets,1,1000)||
+            !int(q.audit?.beforeSeconds,1,86400)||!int(q.audit?.afterSeconds,1,q.audit?.maximumSeconds)||
+            !int(q.audit?.maximumSeconds,1,86400)||q.mayAutoApply!==false)
+            return refuse('INVALID_SESSION_SUBSTITUTION_ISSUANCE');
+    }
     if(input.interruptionReturn!==undefined){
         const q=input.interruptionReturn;
         if(q.status!=='interruption_review'||q.policyVersion!=='interruption-return-v1'||q.asOf!==input.issuedAt||
@@ -1407,6 +1424,7 @@ export function workoutReceipts(state){
             ...(percentage?.firstExposureLoad?.policyVersion==='first-exposure-load-v2'?{firstExposureLoad:'first-exposure-load-v2'}:{}),
             ...(percentage?.firstExposureLoad?.policyVersion==='unconfigured-manual-load-v1'?{manualLoadContext:'unconfigured-manual-load-v1'}:{}),
             ...(percentage?.firstExposureLoad?.policyVersion==='unconfigured-bodyweight-v1'?{manualLoadContext:'unconfigured-bodyweight-v1'}:{}),
+            ...(state.issuance.sessionSubstitution?.slotId===slotId?{sessionSubstitution:{policyVersion:'session-substitution-v1',sourceExerciseId:state.issuance.sessionSubstitution.sourceExerciseId,replacementExerciseId:state.issuance.sessionSubstitution.replacementExerciseId}}:{}),
             ...(state.issuance.freestyle?.progression?.decisions.some(d=>d.slotId===slotId)?{
                 freestyleProgression:structuredClone(state.issuance.freestyle.progression)}:{}),
             ...(manualEffort?{manualEffort:structuredClone(manualEffort)}:{}),

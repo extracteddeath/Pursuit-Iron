@@ -7834,7 +7834,25 @@ export async function runBrowserAutoCoachPilot(){
             try{
                 root.render(createElement(RewriteTrainingScreen,{session:shortSession}));
                 (await wait(()=>button('Start workout'),'open short workout review')).click();
-                const duration=await wait(()=>host.querySelector('select[name=sessionDuration]:not(:disabled)'),'session duration selector');
+                const inspectPreparation=async()=>{
+                    const preparation=await wait(()=>host.querySelector('[data-scheduled-focused-preparation] [data-scheduled-preparation]:not([hidden])'),'focused workout preparation');
+                    const duration=await wait(()=>preparation.querySelector('select[name=sessionDuration]:not(:disabled)'),'session duration selector');
+                    const firstExercise=preparation.querySelector('[data-start-equipment-slot]');
+                    check(!!firstExercise&&!!duration.closest('[data-start-setup-overview]')&&!!(duration.compareDocumentPosition(firstExercise)&Node.DOCUMENT_POSITION_FOLLOWING)&&
+                        !host.querySelector('[data-today-start-review]')&&host.querySelector('[data-freestyle-entry]')?.hidden&&!!button('Cancel setup'),
+                        'workout length first, independent setup task, no competing actions');
+                    check(same(before,await store.read()),'preparation is read only');
+                    return duration;
+                };
+                let duration=await inspectPreparation();
+                if(index===0){
+                    (await wait(()=>button('Cancel setup'),'cancel workout setup')).click();
+                    await wait(()=>button('Start workout')&&!host.querySelector('[data-scheduled-preparation]'),'setup cancelled to Today');
+                    check(same(before,await store.read()),'setup cancellation leaves workspace unchanged');
+                    (await wait(()=>button('Start workout'),'reopen setup')).click();
+                    duration=await inspectPreparation();
+                    console.log('M3E_FOCUSED_WORKOUT_PREPARATION',JSON.stringify({actual:true,durationFirst:true,exclusiveTask:true,cancelReturns:true,reopen:true,immutable:true}));
+                }
                 for(const e of day.exercises){
                     const field=await wait(()=>[...host.querySelectorAll('input')].find(f=>f.name===e.slotId&&!f.disabled),'registered calibration');
                     if(index===0)field.value='40';

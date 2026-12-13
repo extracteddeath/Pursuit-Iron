@@ -6018,7 +6018,10 @@ for(const partial of [false,true])test('actual live substitution preserves compl
     if(partial){
         assert.deepEqual(reviewed.preservedRowIds,[preserved.id]);
         assert.equal(reviewed.sourceRowIds.length,2);
-        assert.ok(reviewed.audit.afterSeconds>reviewed.audit.beforeSeconds);
+        // Two visits add one setup but remove one intra-visit rest.
+        // The canonical time oracle is setup + sets*active + (sets-1)*rest.
+        assert.equal(reviewed.audit.afterSeconds-reviewed.audit.beforeSeconds,
+            reviewed.setupSeconds-source.targets[0].restSeconds);
     }
     const forged=structuredClone(reviewed);forged.audit.afterSets++;
     assert.equal((await screen.acceptLiveSubstitution({workspaceRevision:w.revision,review:forged,accepted:true})).reason,'EXACT_LIVE_SUBSTITUTION_APPROVAL_REQUIRED');

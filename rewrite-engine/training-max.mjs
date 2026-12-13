@@ -74,7 +74,7 @@ export function reviewTrainingMax({workspace,plan,request}={}){
     const predecessor=priorBlocks.find(id=>rows(plan,id,request.identity).some(x=>x.protocol));
     const logical=isUnconfiguredWorkoutIdentity(request.identity);
     if(logical){
-        if(request.action!=='initialize'||!['rippler','jt','gzclp'].includes(target[0].protocol.scheme))return fail('LOGICAL_PERCENTAGE_INITIAL_SCOPE_ONLY');
+        if(!['initialize','advance'].includes(request.action)||!['rippler','jt','gzclp'].includes(target[0].protocol.scheme))return fail('LOGICAL_PERCENTAGE_INITIAL_SCOPE_ONLY');
         const bound=reviewGymBinding(workspace,{...request.identity,manualInventory:request.inventory});
         if(bound.status!=='gym_binding_ready'||!bound.logicalPercentageStock||bound.binding.inventory.unit!==request.unit||!eq(bound.binding.inventory,request.inventory))
             return fail('EXACT_LOGICAL_PERCENTAGE_STOCK_REQUIRED');
@@ -121,6 +121,7 @@ export function reviewTrainingMax({workspace,plan,request}={}){
             !registered||!eq(registered,basis)||request.revision===basis.revision)
             return fail('TRAINING_MAX_BASIS_CHANGED');
         if(!gz&&request.resetLoad!==undefined)return fail(ns?'NSUNS_RESET_REASSESSMENT_REQUIRED':'RAMP_VOLUME_RESET_REASSESSMENT_REQUIRED');
+        if(logical&&(!issued.logicalPercentageStock||!eq(issued.percentageInventory,request.inventory)))return fail('LOGICAL_RENEWAL_EXACT_COMPARABLE_STOCK_REQUIRED');
         if(!gz&&!ns&&!eq(issued.percentageInventory,request.inventory))return fail('RAMP_VOLUME_INVENTORY_CHANGED');
         const reviewed=(gz?reviewGzclpProgression:ns?reviewNsunsProgression:reviewRampVolumeProgression)({protocol:x.protocol,basis,inventory:request.inventory,
             working:replay.state.rows.filter(r=>r.kind==='working'&&same(r.identity,request.identity)),
@@ -162,6 +163,7 @@ export function reviewTrainingMax({workspace,plan,request}={}){
             if(!issued||!eq(issued.percentageProtocol,x.protocol)||issued.unit!==request.unit||
                 (basis&&!eq(basis,issued.percentageBasis)))return fail('TRAINING_MAX_BASIS_CHANGED');
             basis=issued.percentageBasis;
+            if(logical&&issued.logicalPercentageStock!==true)return fail('LOGICAL_RENEWAL_EXACT_COMPARABLE_STOCK_REQUIRED');
             if(wave&&!eq(issued.percentageInventory,request.inventory))return fail('WAVE_INVENTORY_CHANGED');
             const work=replay.state.rows.filter(r=>r.kind==='working'&&same(r.identity,request.identity));
             if(wave){exposures.push({protocol:x.protocol,working:work,workoutId:snap.workoutId});continue;}

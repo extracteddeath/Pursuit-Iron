@@ -4095,7 +4095,7 @@ function ExerciseFeedbackForm({row,busy,onSave}){
         action('Save exercise feedback',undefined,busy||!changed||!Object.values(feedback).some(Boolean),'primary',{type:'submit'}),
         row.event?.feedback&&action('Clear feedback',()=>onSave({slotId:row.slotId,previousEventId:row.event.id,feedback:null}),busy));
 }
-function WorkoutNotesPanel({dashboard:d,busy,onScope,onSave,onFeedback,onBack,feedbackLocked,newNoteVersion,focusSlot}){
+function WorkoutNotesPanel({dashboard:d,busy,onScope,onSave,onFeedback,onBack,feedbackLocked,newNoteVersion,focusSlot,inDialog=false}){
     const panel=useRef(null),focused=useRef(false);
     useLayoutEffect(()=>{
         if(!focusSlot||busy||feedbackLocked||focused.current)return;
@@ -4107,7 +4107,7 @@ function WorkoutNotesPanel({dashboard:d,busy,onScope,onSave,onFeedback,onBack,fe
         form.elements[report.missing[0]??'fatigue'].focus({preventScroll:true});
     },[focusSlot,d,busy,feedbackLocked]);
     return h('div',{ref:panel,'data-workout-notes':true},
-        action(d.finished?'Back to history':'Back to workout',onBack,busy),
+        !inDialog&&action(d.finished?'Back to history':'Back to workout',onBack,busy),
         section('Training notes',h('div',null,
             h('p',null,'Session notes belong to this workout. Exercise notes carry across workouts and can be pinned. Notes do not change your targets.'),
             h('label',null,'Note scope',h(UiField,{as:'select','data-note-scope':true,value:d.exerciseId??'',disabled:busy,
@@ -5813,7 +5813,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         [injuries,setInjuries]=useState(null),[injuryChange,setInjuryChange]=useState(null),[injuryAdjustment,setInjuryAdjustment]=useState(null),[workoutNotes,setWorkoutNotes]=useState(null),
         [workoutEquipment,setWorkoutEquipment]=useState(null),[workoutEquipmentReview,setWorkoutEquipmentReview]=useState(null),[workoutAddition,setWorkoutAddition]=useState(null),[workoutAdditionReview,setWorkoutAdditionReview]=useState(null),[alternatives,setAlternatives]=useState(null),[focusMode,setFocusMode]=useState(false),[showLast,setShowLast]=useState(false),[workoutAdvice,setWorkoutAdvice]=useState(null);
     const [programDayScope,setProgramDayScope]=useState(null),[programExerciseScope,setProgramExerciseScope]=useState(null);
-    const [compactChromeOpen,setCompactChromeOpen]=useState(false);
+    const [compactChromeOpen,setCompactChromeOpen]=useState(false),[compactNotesWorkout,setCompactNotesWorkout]=useState(null);
     const [globalSearchOpen,setGlobalSearchOpen]=useState(false),[exerciseSearchTarget,setExerciseSearchTarget]=useState(null),[workoutSearchIndex,setWorkoutSearchIndex]=useState(null),[exerciseNotes,setExerciseNotes]=useState(null),[archivedNoteInventory,setArchivedNoteInventory]=useState(null);
     const pending=useRef(null),generation=useRef(0);
     const trainingRoot=useRef(null),reviewAnchor=useRef(null),fullWorkoutPosition=useRef(null),pendingFocusScroll=useRef(null);
@@ -6079,7 +6079,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         setBusy(true);setScreen(null);setPreview(null);setEquipment(null);setSettingsQuery('');settingsReturnFocus.current=null;setGlobalSearchOpen(false);setExerciseSearchTarget(null);setWorkoutSearchIndex(null);setExerciseNotes(null);setArchivedNoteInventory(null);
         showBuilder(false);setDraftState(loadBuilderDraft());
         setComparison(null);setSettingsReview(null);setVolumeReport(null);setVolumeCandidates(null);setUndoRevision(null);setLibraryOpen(false);setLibraryQuery('');setLibraryExactId(null);setLibraryMode('all');setLibraryStatus('all');setLibraryOrder('saved');setLibraryPreview(null);
-        setArchivedReview(null);setArchivedLoads({});setPlanWeek(null);setHistory(null);setHistoryCorrection(null);setHistoryReceiptRepair(null);setPerformanceReturn(null);setDashboard(null);setStrength(null);setProfile(null);setProfileChange(null);setGymDashboard(null);setGymChange(null);setPlate(null);setCalculator(null);setInjuries(null);setInjuryChange(null);setInjuryAdjustment(null);setWorkoutNotes(null);setWorkoutEquipment(null);setWorkoutEquipmentReview(null);setWorkoutAddition(null);setWorkoutAdditionReview(null);setAlternatives(null);setFocusMode(false);setShowLast(false);setWorkoutAdvice(null);setRestVibration(readRestVibrationPreference());setWorkoutHistory(null);setWorkoutCompletion(null);lastVibration.current=null;
+        setArchivedReview(null);setArchivedLoads({});setPlanWeek(null);setHistory(null);setHistoryCorrection(null);setHistoryReceiptRepair(null);setPerformanceReturn(null);setDashboard(null);setStrength(null);setProfile(null);setProfileChange(null);setGymDashboard(null);setGymChange(null);setPlate(null);setCalculator(null);setInjuries(null);setInjuryChange(null);setInjuryAdjustment(null);setWorkoutNotes(null);setCompactNotesWorkout(null);setWorkoutEquipment(null);setWorkoutEquipmentReview(null);setWorkoutAddition(null);setWorkoutAdditionReview(null);setAlternatives(null);setFocusMode(false);setShowLast(false);setWorkoutAdvice(null);setRestVibration(readRestVibrationPreference());setWorkoutHistory(null);setWorkoutCompletion(null);lastVibration.current=null;
         async function open(){
             if(pending.current)await pending.current.promise;
             if(token===generation.current)await run(()=>session.read(),undefined,true);
@@ -6343,6 +6343,11 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         setFeedbackTarget(slotId?{workoutId,slotId,fromCompletion:page==='Home'}:null);
         setPage('Notes');setWorkoutNotes(null);void loadWorkoutNotes(workoutId,exerciseId);
     };
+    const openCompactWorkoutNotes=(workoutId,exerciseId=null)=>{
+        setFeedbackTarget(null);setWorkoutNotes(null);setCompactNotesWorkout(workoutId);
+        void loadWorkoutNotes(workoutId,exerciseId);
+    };
+    const closeCompactWorkoutNotes=()=>{if(!busy){setCompactNotesWorkout(null);setWorkoutNotes(null);}};
     // Commit the dashboard and screen revision together. An intermediate
     // revision mismatch unmounts the whole panel, losing unrelated drafts.
     const saveWorkoutNote=choices=>run(()=>session.saveWorkoutNote({workspaceRevision:screen.workspaceRevision,
@@ -6364,7 +6369,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         if(!retainSettingsSearch){setSettingsQuery('');settingsReturnFocus.current=null;}
         setGlobalSearchOpen(false);setExerciseSearchTarget(null);setSettingsFocus(focus);
         setLibraryOpen(false);setLibraryQuery('');setLibraryExactId(null);setLibraryMode('all');setLibraryStatus('all');setLibraryPreview(null);setCalculator(null);
-        setPage(name);if(name==='Plan'){setPlanWeek(null);setPlanSessionDetail(null);}setPreview(null);setEquipment(null);setSettingsReview(null);setArchivedReview(null);setArchivedLoads({});
+        setCompactNotesWorkout(null);setPage(name);if(name==='Plan'){setPlanWeek(null);setPlanSessionDetail(null);}setPreview(null);setEquipment(null);setSettingsReview(null);setArchivedReview(null);setArchivedLoads({});
         setHistoryCorrection(null);setHistoryReceiptRepair(null);setProfileChange(null);setGymChange(null);setPlate(null);setInjuryChange(null);setInjuryAdjustment(null);
         if(name==='History'&&screen){
             // Keep only the prior applied query on return from notes or another
@@ -7857,6 +7862,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 h('div',{className:'wpb-compact-workout-heading'},
                     h('strong',null,railRows[selectedWorkoutIndex]?.name??'Workout'),
                     h('small',null,'Exercise '+(selectedWorkoutIndex+1)+' of '+railRows.length+' · '+(railRows[selectedWorkoutIndex]?.completedSets??0)+'/'+(railRows[selectedWorkoutIndex]?.workingSets??0)+' sets'+(focusGroup?' · '+(focusGroup.kind==='superset'?'Alternating':'Sequential')+' '+(focusGroup.rowIds.indexOf(focusRow?.id)+1)+'/'+focusGroup.rowIds.length:''))),
+                h(UiAction,{variant:'icon','data-icon-only':true,'data-compact-notes-open':true,'aria-label':'Exercise and workout notes',title:'Exercise and workout notes',disabled:busy,onClick:()=>openCompactWorkoutNotes(active.workoutId,active.rows.find(r=>r.identity.slotId===selectedWorkoutSlot)?.identity.exerciseId??null)},h(Pencil,{size:20,'aria-hidden':true})),
                 action(compactChromeOpen?'Less':'Details',()=>setCompactChromeOpen(v=>!v),busy,'text',{'data-compact-chrome-toggle':true,'aria-expanded':compactChromeOpen,'aria-label':compactChromeOpen?'Collapse workout details':'Expand workout details'})),
             freestyleActive&&h('p',{'data-freestyle-active':true,className:'wpb-rewrite-support'},'Freestyle · unscheduled workout'),
             h('div',{className:'wpb-rewrite-workout-progress'},
@@ -7991,6 +7997,11 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 if(r.status==='training_ready'){setEmptyDiscard(null);setPage('Home');}
             }),busy,'primary',{'data-empty-freestyle-confirm-discard':true}),
             action('Keep workout',()=>setEmptyDiscard(null),busy,'text',{'data-empty-freestyle-cancel-discard':true})),
+        page==='Workout'&&active&&compactNotesWorkout===active.workoutId&&h(SessionChoiceDialog,{title:'Workout notes',className:'wpb-compact-notes-dialog',onClose:closeCompactWorkoutNotes,dismissible:!busy},
+            workoutNotes?.workoutId===active.workoutId&&workoutNotes.workspaceRevision===screen?.workspaceRevision?
+                h(WorkoutNotesPanel,{dashboard:workoutNotes,busy,feedbackLocked:true,newNoteVersion,inDialog:true,
+                    onScope:exerciseId=>loadWorkoutNotes(active.workoutId,exerciseId),onSave:saveWorkoutNote,onBack:closeCompactWorkoutNotes}):
+                h('div',{role:'status'},busy?'Loading notes…':'Notes unavailable. Close and reopen to try again.')),
         page==='Workout'&&active&&pairTool?.workoutId===active.workoutId&&h(SessionChoiceDialog,{title:'Pair with…',className:'wpb-pair-dialog',onClose:()=>setPairTool(null)},
             h(LiveSequenceEditor,{key:'scoped-pair:'+active.workoutId+':'+pairTool.slotId,scopeSlot:pairTool.slotId,active,railRows,busy,
                 onApply:sequenceChange=>run(()=>session.event({workspaceRevision:screen.workspaceRevision,workoutRevision:active.revision,type:'edit_live_sequence',sequenceChange}),result=>{if(result.status==='training_ready')setPairTool(null);})}),

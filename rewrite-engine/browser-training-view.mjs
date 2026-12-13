@@ -4458,7 +4458,7 @@ function FutureTopologyEditor({plan,busy,onReview}){
                 h('p',null,publicSplitName(original.split)+' · '+original.days+' days → '+publicSplitName(split)+' · '+days+' days'),
                 BUILDER_MUSCLES.filter(m=>(priorities[m]??topologyDefaultPriority(m))!==(original.musclePriorities[m]??topologyDefaultPriority(m))).map(m=>
                     h('p',{key:m},label(m)+': '+label(original.musclePriorities[m]??topologyDefaultPriority(m))+' → '+label(priorities[m]??topologyDefaultPriority(m))))),
-            changed&&action('Reset topology choices',()=>{setSplit(original.split);setDays(original.days);setPriorities({...original.musclePriorities});setAnchorDays(originalDays);setNewAnchors([]);},busy,'text',{type:'button'}),
+            changed&&action('Reset changes',()=>{setSplit(original.split);setDays(original.days);setPriorities({...original.musclePriorities});setAnchorDays(originalDays);setNewAnchors([]);},busy,'text',{type:'button'}),
             action('Review future programming',undefined,busy||!completed||!changed||!choices.includes(days)||!mappingValid,'tonal',{type:'submit'})));
 }
 function FuturePhaseStrategyEditor({plan,busy,onReview}){
@@ -4502,7 +4502,7 @@ function FutureTopologyConsent({review,busy,onApply}){
         c.newStrengthExposures?.length>0&&h('div',{'data-reviewed-new-strength-exposures':true},h('h4',null,'New required strength exposures'),
             c.newStrengthExposures.map((a,i)=>h('p',{key:i,'data-reviewed-new-lift':a.exerciseId,'data-reviewed-day':a.dayId,'data-reviewed-sets':a.sets,'data-reviewed-role':a.role},exerciseName(a.exerciseId)+' · '+label(a.dayId)+' · '+a.sets+' sets · '+label(a.role))),
             h('p',null,'Review equipment and starting weights for new lifts. Your recorded workouts and previous targets stay unchanged.')),
-        h('p',{'data-topology-working-sets':true},c.workingSets.before+' → '+c.workingSets.after+' audited working sets'),
+        h('p',{'data-topology-working-sets':true},c.workingSets.before+' → '+c.workingSets.after+' working sets'),
         c.history&&h('p',{'data-topology-rolling-history':true},c.history.archivedWeeks+' archived weeks retained · '+c.history.activeWeeks+' active weeks · '+c.history.totalWeeks+' total weeks. Completed training stays unchanged.'),
         c.capacity?.length>0&&h('details',{open:true,'data-topology-capacity-review':true},h(UiSummary,{variant:'disclosure'},'Reviewed workout capacity'),
             c.capacity.map(d=>h(CoachAuditRow,{key:d.dayId,'data-topology-capacity':d.dayId,'data-seconds':d.seconds,'data-maximum-seconds':d.maximumSeconds,
@@ -4528,7 +4528,7 @@ function FutureIntentConsent({review,busy,onApply}){
     return h('div',{'data-future-intent-consent':true},
         h('h3',null,'Approve future limits and actual training'),
         h('dl',{className:'wpb-rewrite-review-metrics'},Object.entries(consent.draft.proposed).map(([key,n])=>h('div',{key},h('dt',null,futureFieldLabel[key]),h('dd',null,futureValueText(consent.draft.before[key],key)+' → '+futureValueText(n,key))))),
-        h('p',null,consent.workingSets+' audited working sets. Completed weeks are retained.'),
+        h('p',null,consent.workingSets+' working sets. Completed weeks are retained.'),
         h('p',{'data-future-dose-total':true},consent.previousWorkingSets+' → '+consent.workingSets+' weekly working sets'),
         h('details',{'data-future-direct-dose-review':true},h('summary',null,'Direct muscle volume'),
             h('ul',null,consent.directDose.map(t=>h('li',{key:t.id,'data-future-direct-dose':t.id,'data-previous-milli-sets':t.previous??'','data-proposed-milli-sets':t.actual},label(t.id.slice(7).replaceAll('_',' '))+': '+(t.previous===null?'Not recorded':t.previous/1000)+' → '+t.actual/1000+' direct sets')))),
@@ -6995,7 +6995,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 h('h3',null,phaseTitle(visibleSettings.proposal.transition.phaseSelection.fromPhase)+' → '+phaseTitle(visibleSettings.proposal.transition.phaseSelection.nextPhase)),
                 h('p',null,visibleSettings.proposal.transition.phaseSelection.productiveWeeks+' completed productive weeks · '+visibleSettings.proposal.transition.phaseSelection.weeks+' reviewed future weeks'),
                 h('div',{className:'wpb-coach-phase-dose-hero'},
-                    h('p',{className:'wpb-rewrite-coach-dose','data-phase-dose-summary':true},[visibleSettings.proposal.diff[0]?.previousSets,...visibleSettings.proposal.diff.map(d=>d.proposedSets)].join(' → ')+' audited weekly working sets')),
+                    h('p',{className:'wpb-rewrite-coach-dose','data-phase-dose-summary':true},[visibleSettings.proposal.diff[0]?.previousSets,...visibleSettings.proposal.diff.map(d=>d.proposedSets)].join(' → ')+' weekly working sets')),
                 h('p',null,'Check how your training volume and main lifts will change in the next phase.'),
                 visibleSettings.proposal.transition.phaseSelection.requiredAnchors.length>0&&h('details',{className:'wpb-coach-phase-anchors'},
                     h(UiSummary,{variant:'disclosure'},'Required strength exposures · '+visibleSettings.proposal.transition.phaseSelection.requiredAnchors.length),
@@ -7235,7 +7235,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                     h(ReviewedTimeAndProtection,{week:reviewedWeek,prior,plan:proposal.plan}),
                     h(ReviewedWeekRoster,{week:reviewedWeek,plan:visibleSettings.proposal.plan}),
                     h(ReviewedProgrammingChanges,{diff:d,week:reviewedWeek,prior,plan:proposal.plan,priorPlan:prior?v.plan:null}),
-                    d.doseComparison?.status!=='dose_comparison_ready'?h('p',null,'Detailed dose comparison unavailable'):
+                    d.doseComparison?.status!=='dose_comparison_ready'?h('p',null,'Detailed volume comparison unavailable'):
                         h(ReviewedDoseComparison,{comparison:d.doseComparison}));
             })):
             visibleSettings.proposal.operation==='rename_program'?h('div',{'data-program-name-review':true},

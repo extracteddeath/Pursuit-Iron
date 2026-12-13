@@ -3759,10 +3759,10 @@ try{
                 const last=await readStage();
                 assert.equal(last.selectedVisible,true,JSON.stringify(last));
                 const editGeometry=await page.$eval('[data-builder-edit-links]',el=>{
-                    const bounds=el.getBoundingClientRect();return [...el.querySelectorAll('button')].map(b=>{const r=b.getBoundingClientRect();return {stage:b.dataset.builderEditStage,w:r.width,h:r.height,inside:r.left>=bounds.left-1&&r.right<=bounds.right+1};});
+                    const bounds=el.getBoundingClientRect();return [...el.querySelectorAll('button')].map(b=>{const r=b.getBoundingClientRect();return {stage:b.dataset.builderEditStage,section:b.closest('[data-builder-review-section]')?.dataset.builderReviewSection,w:r.width,h:r.height,inside:r.left>=bounds.left-1&&r.right<=bounds.right+1};});
                 });
                 assert.deepEqual(editGeometry.map(x=>x.stage),['0','1','2','3']);
-                assert.ok(editGeometry.every(x=>x.w>=47.9&&x.h>=47.9&&x.inside),JSON.stringify(editGeometry));
+                assert.ok(editGeometry.every(x=>x.w>=47.9&&x.h>=47.9&&x.inside&&x.stage===x.section),JSON.stringify(editGeometry));
                 await capture(page,'m3e-builder-edit-review-'+width);
                 await page.$eval('[data-builder-edit-stage="1"]',el=>el.scrollIntoView({block:'center',behavior:'instant'}));
                 await page.click('[data-builder-edit-stage="1"]');

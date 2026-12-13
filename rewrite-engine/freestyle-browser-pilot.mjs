@@ -1102,7 +1102,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
         check(hybridValue('Plan name')==='Hybrid Strength + Size'&&hybridValue('Weekly split')==='ulppl'&&hybridValue('Days per week')==='5'&&hybridValue('Maximum minutes per workout')==='90','exact hybrid five day choices');
         await click('[data-builder-go-to="4"]');await wait(()=>host.querySelector('[data-builder-choice-details]'),'hybrid choices');await idle();
         const hybridChoices=host.querySelector('[data-builder-choice-details]');
-        check(hybridChoices.textContent.includes('Strength + hypertrophy · 4 weeks')&&hybridChoices.textContent.includes('d1 · Barbell Bench · 3 sets')&&hybridChoices.textContent.includes('d2 · Back Squat · 3 sets'),'exact mixed phase and explicit strength anchors');
+        check([...hybridChoices.querySelectorAll('.wpb-builder-review-blocks>li')].some(row=>row.querySelector('strong')?.textContent==='Strength + hypertrophy'&&row.querySelector('span')?.textContent==='4 weeks')&&hybridChoices.textContent.includes('d1 · Barbell Bench · 3 sets')&&hybridChoices.textContent.includes('d2 · Back Squat · 3 sets'),'exact mixed phase and explicit strength anchors');
         const hybridDetails=hybridChoices.querySelector('details');if(hybridDetails)hybridDetails.open=true;
         await capture('program-gallery-hybrid-choices');
         (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Review new plan'&&!b.disabled),'construct hybrid')).click();

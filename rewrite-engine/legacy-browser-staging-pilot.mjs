@@ -3589,6 +3589,7 @@ try{
         assert.deepEqual(featureMarkers.get('M3E_PAIR_MODE_GEOMETRY'),{actual:true,choices:2,touch:true,contained:true,noDefault:true});
         assert.deepEqual(featureMarkers.get('M3E_GENERAL_PAIR_UNDO_MOUNTED'),{actual:true,review:true,cancel:true,atomic:true,exactGroups:true,exactRows:true,timer:true,issuance:true,history:true,reapply:true});
         assert.deepEqual(featureMarkers.get('M3E_ISSUED_PAIR_MOUNTED_UNDO'),{actual:true,summary:true,preview:true,cancel:true,localOnly:true,exactRows:true,issuedRetained:true,coldReopen:true,exactUndo:true,orderEnforced:true,history:true});
+        assert.deepEqual(featureMarkers.get('M3E_UNEQUAL_PAIR_MOUNTED'),{actual:true,review:true,explicitMode:true,exactOrder:true,tailRest:true,coldActive:true,receipts:true,coldCompleted:true,history:true});
         assert.deepEqual(featureMarkers.get('M3E_EXPLICIT_PARTNER_MOUNTED'),{actual:true,scoped:true,nonadjacent:true,readOnly:true,atomic:true,exactOrder:true,undo:true,immutable:true});
         assert.deepEqual(result.weeklySets,[8,8,4,8]);assert.equal(result.finishedWorkouts,4);
         assert.equal(result.legacyUnchanged,true);assert.equal(result.M3E_ARCHIVED_CYCLE_COMPARISON?.writes,0);

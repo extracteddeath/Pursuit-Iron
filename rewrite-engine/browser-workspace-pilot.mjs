@@ -6142,7 +6142,13 @@ export async function runBrowserAutoCoachPilot(){
             check(same(w,await store.read()),'coach navigation is read only');
             const coachOverview=host.querySelector('[data-coach-workspace]');
             const nextAction=coachOverview.querySelector('[data-coach-next-action="plan"]');
-            const evidenceMetrics=coachOverview.querySelector('.wpb-rewrite-review-metrics');
+            const evidenceMetrics=coachOverview.querySelector('[data-coach-evidence-content]');
+            const plannedDose=coachOverview.querySelector('.wpb-coach-planned-dose dd');
+            check(evidenceMetrics?.dataset.coachEvidenceContent==='pending'&&
+                !!evidenceMetrics.querySelector('[data-coach-evidence-pending]')&&
+                !evidenceMetrics.querySelector('[data-coach-recorded-dose]')&&
+                plannedDose?.textContent===String(baseline.weeks[0].audit.status==='pass'?baseline.weeks[0].audit.workingSets:'Not verified'),
+                'Coach distinguishes the exact planned workload from unreviewed completed training');
             check(nextAction?.querySelector('button[data-action="primary"]')?.textContent==='View training plan'&&
                 !!(nextAction.compareDocumentPosition(evidenceMetrics)&Node.DOCUMENT_POSITION_FOLLOWING)&&
                 !!(nextAction.compareDocumentPosition(coachOverview.querySelector('[data-coach-summary]'))&Node.DOCUMENT_POSITION_FOLLOWING)&&
@@ -6254,6 +6260,14 @@ export async function runBrowserAutoCoachPilot(){
             await waitFor(()=>host.querySelector('[data-coach-evidence="reviewed"]')&&host.querySelector('main')?.getAttribute('aria-busy')==='false','coach evidence read settled with current comparison');
             check(same(beforeEvidence,await store.read()),'evidence read cannot modify training');
             check(host.querySelector('[data-coach-workspace]')?.dataset.coachEvidence==='reviewed','coach reviews the exact current block');
+            const reviewedCoach=host.querySelector('[data-coach-evidence-content]');
+            const recordedDose=reviewedCoach.querySelector('[data-coach-recorded-dose]');
+            check(reviewedCoach.dataset.coachEvidenceContent==='reviewed'&&
+                !reviewedCoach.querySelector('[data-coach-evidence-pending]')&&
+                recordedDose?.querySelector('h4')?.textContent==='Completed training'&&
+                [...recordedDose.querySelectorAll('dd')].length===2&&
+                reviewedCoach.querySelector('.wpb-coach-planned-dose dd')?.textContent===plannedDose.textContent,
+                'Reviewed training records appear separately without changing planned workload');
             await waitFor(()=>host.querySelector('[data-coach-summary]'),'coach boundary status');
             check(host.querySelector('[data-coach-summary]').textContent.includes('Coach will review your progress when this block ends.'),'unassessed plan does not claim assessment');
             const coachProgress=host.querySelector('[data-coach-block-progress]');

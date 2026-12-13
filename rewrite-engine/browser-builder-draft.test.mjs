@@ -1643,3 +1643,77 @@ test('named Strength Full Body uses actual three-day strength anchors and access
     assert.equal(sets,weeks.reduce((n,w)=>n+w.audit.workingSets,0));assert.equal(w.finishedWorkouts.length,6);assert.deepEqual(w.plans[0].weeks.map(w=>w.sessions),planned);assert.deepEqual(q,before);
     console.log('M3E_NAMED_STRENGTH_FULL_BODY',JSON.stringify({workouts:6,sets,receipts,weeklySets:weeks.map(w=>w.audit.workingSets),sixAnchors:true,accessoryVolume:true,noForcedDeadlift:true,stableSplit:true,coldReplay:true}));
 });
+
+
+test('explicit logical percentage stock starts a named Rippler workout without gym or movement registration',async()=>{
+    const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
+    const {reviewPlanOperation,applyPlanOperation,fingerprint}=await import('./plan-operations.mjs');
+    const {reviewGymRegistryUpdate,applyGymRegistryUpdate}=await import('./gym-registry.mjs');
+    const {createBrowserTrainingController}=await import('./browser-training-controller.mjs');
+    const {createTrainingScreenSession}=await import('./browser-training-screen.mjs');
+    const {restoreWorkout,workoutReceipts}=await import('./session-runtime.mjs');
+    const q=editBuilderTopology({...choices,name:'Logical Rippler',operation:'create_program',goal:'manual',experience:'intermediate',volumeApproach:'balanced',
+        minutes:120,barbellCap:2,automaticPairing:'none',strengthStyle:'straight_curve',includeWarmups:false,allowTricepsOnLower:false,
+        equipment:['barbell','bench','rack','dumbbell','machine','cable','smith','inclinebench','leg_press','bands'],
+        musclePriorities:{},excludedExerciseIds:[],anchors:[],phases:[{phase:'hypertrophy_accumulation',weeks:3}]},'rippler',4);
+    const n=normalizeBuilderChoices(q);assert.equal(n.status,'builder_ready',n.reason);
+    const inventory={kind:'exact',unit:'lb',loads:Array.from({length:31},(_,i)=>40+i*5)};
+    for(const partial of [false,true]){
+        let w={revision:0,plans:[],history:[]};
+        const created=await reviewPlanOperation(w,{operation:'create_program',expectedWorkspaceRevision:0,targetPolicyVersion:'rewrite-v1',newPlanId:'logical-rippler',preferences:n.preferences,
+            construction:{kind:'automatic',preferences:n.preferences,input:{...n.input,catalog:EXERCISES}},calendar:n.calendar,recordConstructionRecipe:true});
+        assert.equal(created.status,'operation_review',JSON.stringify({reason:created.reason,detail:created.detail}).slice(0,4000));
+        w=(await applyPlanOperation(w,created,{accepted:true,fingerprint:created.approvalFingerprint})).workspace;
+        const day=w.plans[0].weeks[0].sessions[0],percent=day.exercises.filter(e=>e.prescription.percentageProtocol);
+        assert.equal(percent.length,2);
+        if(partial){
+            const gym={id:'home',label:'Synthetic partial gym',active:true,equipment:q.equipment,
+                stocks:[{id:'exact',label:'Known',inventory}],
+                movements:[{exerciseId:'back_squat',defaultId:'A',variants:[{id:'A',label:'A',active:true,stockId:'exact',attachments:['none'],defaultAttachmentId:'none'}]}]};
+            const rq={operationId:'partial',expectedWorkspaceRevision:w.revision,expectedRegistryRevision:0,defaultGymId:'home',gyms:[gym]},gr=await reviewGymRegistryUpdate(w,rq);
+            assert.equal(gr.status,'gym_registry_review',JSON.stringify(gr));w=(await applyGymRegistryUpdate(w,{request:rq,review:gr,approval:{accepted:true,fingerprint:gr.approvalFingerprint}})).workspace;
+        }
+        const original=structuredClone(w),store={read:async()=>structuredClone(w),compareAndSwap:async(expected,next)=>{
+            if(expected.revision!==w.revision||expected.fingerprint!==await fingerprint(w))return false;w=structuredClone(next);return true;
+        }};
+        let serial=0,elapsedMs=0;
+        const screen=createTrainingScreenSession(createBrowserTrainingController(store),{today:()=> '2026-12-01',clock:()=>({timebaseId:'logical-rippler',elapsedMs,wallMs:Date.UTC(2026,11,1,15)+elapsedMs}),newId:()=> 'logical-rippler-'+(++serial)});
+        assert.equal((await screen.read()).status,'training_screen_ready');
+        const selections=[];
+        for(const e of percent){
+            const options=await screen.readInitialPercentageOptions({workspaceRevision:w.revision}),scope=options.scopes.find(x=>x.slotId===e.slotId),b=scope.bindings[0];
+            assert.ok(b);const logical=!partial||e.exerciseId==='rdl';assert.equal(b.logicalPercentageStock===true,logical);
+            const args={workspaceRevision:w.revision,scopeId:scope.id,gymId:b.gymId,equipmentInstanceId:b.equipmentInstanceId,attachmentId:b.attachmentId,load:100};
+            if(logical){
+                assert.equal((await screen.reviewInitialPercentageBasis(args)).reason,'EXACT_PERCENTAGE_STOCK_REQUIRED');
+                assert.equal((await screen.reviewInitialPercentageBasis({...args,gymId:'unconfigured-training-v1:other',manualInventory:inventory})).reason,'EXACT_PERCENTAGE_STOCK_REQUIRED');
+            }
+            const before=structuredClone(w),review=await screen.reviewInitialPercentageBasis({...args,...(logical?{manualInventory:inventory}:{})});
+            assert.equal(review.status,'operation_review',JSON.stringify({partial,reason:review.reason,detail:review.detail}).slice(0,4000));
+            assert.equal(review.initialPercentageForecast.logicalPercentageStock===true,logical);
+            assert.equal(review.initialPercentageForecast.forecasts.length,3);
+            assert.deepEqual(w,before);
+            assert.equal((await screen.acceptPlanSettings({accepted:true,fingerprint:review.approvalFingerprint})).status,'transaction_committed');
+            selections.push({slotId:e.slotId,gymId:b.gymId,equipmentInstanceId:b.equipmentInstanceId,attachmentId:b.attachmentId,...(logical?{manualInventory:inventory}:{})});
+        }
+        assert.equal(w.plans[0].trainingMaxBases.length,2);
+        const before=structuredClone(w);
+        const refused=await screen.reviewStart({workspaceRevision:w.revision,calibrations:[]});
+        assert.notEqual(refused.status,'workout_start_review');
+        const preview=await screen.reviewStart({workspaceRevision:w.revision,calibrations:[],selections});
+        assert.equal(preview.status,'workout_start_review',JSON.stringify({partial,reason:preview.reason,detail:preview.detail}).slice(0,4000));
+        assert.deepEqual(w,before);assert.equal((await screen.acceptStart()).status,'training_ready');
+        for(const row of w.activeWorkout.rows){elapsedMs+=1000;const result=await screen.event({workspaceRevision:w.revision,workoutRevision:w.activeWorkout.revision,type:'complete',rowId:row.id,actual:{load:row.target.load??40,reps:row.target.reps,rir:row.target.rir,unit:row.target.unit}});assert.equal(result.status,'training_ready',JSON.stringify({reason:result.reason,detail:result.detail}).slice(0,2000));}
+        elapsedMs+=1000;assert.equal((await screen.event({workspaceRevision:w.revision,workoutRevision:w.activeWorkout.revision,type:'finish'})).status,'training_ready');
+        const receipts=w.coachingReceipts.filter(r=>r.percentageProtocol);
+        assert.equal(receipts.length,2);assert.equal(receipts.reduce((n,r)=>n+r.sets.length,0),8);
+        for(const r of receipts){
+            const logical=!partial||r.identity.exerciseId==='rdl';
+            assert.equal(r.logicalPercentageStock===true,logical);
+            assert.ok(r.sets.every(s=>s.load===s.issuedLoad&&(s.recordIneligible===true)===logical));
+        }
+        const finished=w.finishedWorkouts[0],cold=restoreWorkout(JSON.parse(JSON.stringify(finished)));assert.deepEqual(cold.state,finished);assert.deepEqual(workoutReceipts(cold.state).receipts,w.coachingReceipts);
+        assert.deepEqual(w.gymRegistry,original.gymRegistry);assert.deepEqual(w.history,original.history);
+        console.log('M3E_LOGICAL_PERCENTAGE_ISSUANCE',JSON.stringify({partial,registeredBases:2,workingProtocolSets:8,explicitStock:true,unconfirmedRefused:true,wrongScopeRefused:true,physicalPRExcluded:true,registryUnchanged:true,coldReplay:true}));
+    }
+});

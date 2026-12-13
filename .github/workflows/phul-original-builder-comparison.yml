@@ -6,6 +6,7 @@ on:
       - 'verification/phul-original-builder-comparison.mjs'
       - 'verification/phat-original-builder-comparison.mjs'
       - 'verification/531-original-builder-comparison.mjs'
+      - 'verification/texas-original-builder-comparison.mjs'
       - 'rewrite-engine/phase-policy.mjs'
       - '.github/workflows/phul-original-builder-comparison.yml'
 permissions:
@@ -29,3 +30,5 @@ jobs:
       - run: node verification/phat-original-builder-comparison.mjs baseline
 
       - run: node verification/531-original-builder-comparison.mjs baseline
+
+      - run: node verification/texas-original-builder-comparison.mjs baseline

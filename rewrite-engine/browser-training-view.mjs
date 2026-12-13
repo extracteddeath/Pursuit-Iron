@@ -1624,17 +1624,19 @@ function ReviewedWeekRoster({week,plan}){
 // applying a previous load cannot mutate an issued prescription or its history.
 function WorkoutEffortDraft({initial,palette,busy}){
     const [value,setValue]=useState(initial??'');
+    const [reported,setReported]=useState(false);
     const [exactOpen,setExactOpen]=useState(false);
     const beyond=value!==''&&Number(value)>4;
     return h('div',{'data-effort-picker':true,className:'wpb-m3-effort'},
         h('button',{type:'button',className:'hit wpb-m3-effort-exact-link','data-effort-exact-toggle':true,
             'aria-label':'Enter exact reps in reserve (optional)','aria-expanded':exactOpen,disabled:busy,onClick:()=>setExactOpen(v=>!v)},
             beyond?'Reps left · '+value:'Reps left'),
-        h(OriginalEffortChoices,{expressive:true,palette,value:value===''?null:Number(value),capped:false,disabled:busy,onChoose:v=>{setValue(String(v));setExactOpen(false);}}),
+        h('input',{type:'hidden',name:'rirSource',value:reported?'reported':'prefilled'}),
+        h(OriginalEffortChoices,{expressive:true,palette,value:value===''?null:Number(value),capped:false,disabled:busy,onChoose:v=>{setValue(String(v));setReported(true);setExactOpen(false);}}),
         h('div',{hidden:!exactOpen,className:'wpb-m3-effort-exact-field'},
             h('label',null,'Exact RIR (0–10, or blank)',h(UiField,{bare:true,className:'mono wpb-m3-set-value',name:'rir',type:'number',inputMode:'numeric',min:0,max:10,step:1,
                 'aria-label':'RIR (optional)',disabled:busy,value,enterKeyHint:'done',onFocus:selectWorkoutNumericInput,onClick:selectWorkoutNumericInput,
-                onKeyDown:e=>{workoutNumericEnter(e,null,'form');if(e.key==='Enter')setExactOpen(false);},onChange:e=>setValue(e.target.value)}))));
+                onKeyDown:e=>{workoutNumericEnter(e,null,'form');if(e.key==='Enter'){setReported(true);setExactOpen(false);}},onChange:e=>{setValue(e.target.value);setReported(true);}}))));
 
 }
 function ActualDraftSteppers({stock,unit,busy,readOnlyLoad,onLoadDraft}){
@@ -2095,6 +2097,9 @@ function WorkoutRow({row,bestSet=null,effort=null,effortFrame=null,busy,onEvent,
             if(load===null||load===''||reps===null||reps==='')return;
             const actual={...(done?row.actual:{}),load:Number(load),reps:Number(reps),
                 rir:rir===''?null:Number(rir),unit:row.target.unit};
+            if(actual.rir===null)delete actual.rirSource;
+            else if(f.get('rirSource')==='reported')actual.rirSource='reported';
+            else if(!done||actual.load!==row.actual.load||actual.reps!==row.actual.reps||actual.rir!==row.actual.rir)actual.rirSource='prefilled';
             for(const [key] of actualFlags){if(f.has(key))actual[key]=true;else delete actual[key];}
             onEvent(done?'edit_actual':'complete',row.id,actual);
         }},

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {reviewDraftSetEffort} from './draft-set-effort.mjs';
+import {reviewDraftSetEffort,reportedEffortEvidence} from './draft-set-effort.mjs';
 
 test('draft entry projects verified effort only for the exact current row and inputs',()=>{
     const frame={workspaceRevision:43,workoutId:'synthetic',workoutRevision:2,rowId:'first'};
@@ -13,4 +13,15 @@ test('draft entry projects verified effort only for the exact current row and in
     assert.deepEqual(report.differenceFromPlan,[-2,-1]);
     assert.deepEqual(reviewDraftSetEffort(JSON.parse(JSON.stringify(evidence)),draft),report);
     assert.deepEqual(draft,{...frame,load:100,reps:8});
+});
+
+test('effort provenance distinguishes explicitly confirmed plan values from defaults and legacy rows',()=>{
+    const row={target:{rir:2},issuedTarget:{rir:2},actual:{rir:2}};
+    assert.equal(reportedEffortEvidence(row),'unavailable');
+    assert.equal(reportedEffortEvidence({...row,actual:{rir:2,rirSource:'reported'}}),'reported');
+    assert.equal(reportedEffortEvidence({...row,actual:{rir:1,rirSource:'prefilled'}}),null);
+    assert.equal(reportedEffortEvidence({...row,actual:{rir:1}}),'legacy_different');
+    assert.equal(reportedEffortEvidence({...row,actual:{rir:null,rirSource:'reported'}}),null);
+    assert.equal(reportedEffortEvidence({...row,actual:{rir:11,rirSource:'reported'}}),null);
+    assert.equal(reportedEffortEvidence({...row,actual:{rir:1,rirSource:'unknown'}}),null);
 });

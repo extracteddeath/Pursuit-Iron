@@ -41,6 +41,7 @@ import {executablePredecessor} from './catalog-contract.mjs';
 import {liveCustomExerciseSnapshots,mergeHistoricalCustomCatalog,freestyleCatalogEntry} from './custom-exercise-catalog.mjs';
 import {projectWorkoutClock,projectWorkoutDuration,reviewRestAlert,reconcileRestAlert} from './workout-clock.mjs';
 import {reviewLiveAdjustment,reviewAdaptiveRest} from './live-adjustment.mjs';
+import {reportedEffortEvidence} from './draft-set-effort.mjs';
 import {verifyManualAmplifierDecisionProvenance,verifyIssuedAmplifierDecisionProvenance} from './amplifier-progression.mjs';
 import {reviewFreestyleIssuance,reviewSavedFreestyleIssuance,readFreestyleRoutines,reviewFreestyleRoutineChange,reviewFreestyleRoutine,startScheduledWorkout,applyScheduledWorkoutEvent,applyClockedScheduledTraining,commitScheduledTraining,reviewScheduledPerformance,
     reviewScheduledWorkoutClock,reviewScheduledRestAlert,reviewScheduledClockRecovery,
@@ -257,15 +258,18 @@ function draftEffortEvidence(w,active){
             // The logger can prefill prescribed RIR. Old rows do not record
             // interaction with that control, so matching values cannot establish reported effort.
             const performed=snapshot.rows.filter(r=>r.kind==='working'&&r.identity.slotId===slot&&r.position===1);
-            if(performed.length!==1||performed[0].issuedTarget.rir===actual.rir||performed[0].target.restSeconds!==row.target.restSeconds||performed[0].actual?.rir!==actual.rir||performed[0].target.rir===actual.rir)break;
-            observations.push({load:actual.load,reps:actual.reps,rir:actual.rir,receiptId:receipt.receiptId});
+            if(performed.length!==1||performed[0].target.restSeconds!==row.target.restSeconds||performed[0].actual?.rir!==actual.rir)break;
+            const effortSource=reportedEffortEvidence(performed[0]);
+            if(!['reported','legacy_different'].includes(effortSource))break;
+            observations.push({load:actual.load,reps:actual.reps,rir:actual.rir,receiptId:receipt.receiptId,effortSource});
         }
         if(observations.length!==3||observations.some(s=>s.load!==observations[0].load||s.reps!==observations[0].reps))continue;
         const values=observations.map(s=>s.rir),low=Math.min(...values),high=Math.max(...values);
         if(high-low>1)continue;
         byRowId[row.id]={method:'reported-first-set-v1',workspaceRevision:w.revision,workoutId:active.workoutId,
             workoutRevision:active.revision,rowId:row.id,asOf:active.issuedAt,identity:clone(row.identity),unit:row.target.unit,
-            plannedRir:row.target.rir,load:observations[0].load,reps:observations[0].reps,low,high,receiptIds:observations.map(s=>s.receiptId)};
+            plannedRir:row.target.rir,load:observations[0].load,reps:observations[0].reps,low,high,receiptIds:observations.map(s=>s.receiptId),
+            effortSources:observations.map(s=>s.effortSource)};
     }
     return byRowId;
 }

@@ -441,3 +441,17 @@ test('Original average Level rep drafts are separate from durable prescription a
     assert.deepEqual(applied.rows[1].actual,s.rows[1].actual);
     assert.deepEqual(restoreWorkout(applied).state,applied);
 });
+
+test('explicit actual effort provenance is optional, validated and replayable without changing legacy receipts',()=>{
+    const s=start(),rowId=s.rows[1].id;
+    const reported={...actual(35,8,2),rirSource:'reported'};
+    const logged=apply(s,'complete',{rowId,actual:reported});
+    assert.deepEqual(logged.rows[1].actual,reported);
+    assert.deepEqual(restoreWorkout(logged).state,logged);
+    assert.equal(reduceWorkout(s,event(s,'complete',{rowId,actual:{...reported,rir:null}})).reason,'INVALID_COMPLETION');
+    assert.equal(reduceWorkout(s,event(s,'complete',{rowId,actual:{...reported,rirSource:'fake'}})).reason,'INVALID_COMPLETION');
+    const edited=apply(logged,'edit_actual',{rowId,actual:{...reported,rir:1,rirSource:'prefilled'}});
+    assert.deepEqual(restoreWorkout(edited).state,edited);
+    assert.equal(edited.rows[1].actual.rirSource,'prefilled');
+    assert.equal(s.rows[1].actual,null);
+});

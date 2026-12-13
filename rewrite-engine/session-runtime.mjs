@@ -28,6 +28,7 @@ const refuse=(reason)=>({status:'session_unresolved',reason,state:null});
 const ok=(state,reason)=>({status:'session_ready',reason,state});
 const validActual=a=>a&&loadHundredths(a.load)!==null&&int(a.reps,1,100)&&
     (a.rir===null||int(a.rir,0,10))&&['lb','kg'].includes(a.unit);
+const validActualEffort=a=>validActual(a)&&(a.rirSource===undefined||a.rir!==null&&['reported','prefilled'].includes(a.rirSource));
 const identityKey=i=>JSON.stringify(fields.map(k=>i[k]));
 // Use the reviewed event's inventory, not a mutable row or guessed grid.
 function supplementalActualStock(state,row,actual){
@@ -765,7 +766,7 @@ function reduceWorkoutInternal(state,event,replay){
             next.issuance.temporarySession||next.issuance.interruptionReturn||
             (!issued.technique&&next.rows.some(r=>r.kind==='extension'&&r.identity.slotId===row.identity.slotId)))
             return refuse('HISTORY_CORRECTION_REQUIRES_SPECIALIZED_REVIEW');
-        if(!validActual(event.actual)||event.actual.unit!==row.issuedTarget.unit||
+        if(!validActualEffort(event.actual)||event.actual.unit!==row.issuedTarget.unit||
             JSON.stringify(event.before)!==JSON.stringify(row.actual))
             return refuse('STALE_OR_INVALID_HISTORY_CORRECTION');
         if(JSON.stringify(event.actual)===JSON.stringify(row.actual))return refuse('HISTORY_CORRECTION_UNCHANGED');
@@ -829,7 +830,7 @@ function reduceWorkoutInternal(state,event,replay){
             break;
         }
         case 'complete':{
-            if(!row||row.status!=='pending'||!validActual(event.actual)||
+            if(!row||row.status!=='pending'||!validActualEffort(event.actual)||
                 event.actual.unit!==row.issuedTarget.unit)return refuse('INVALID_COMPLETION');
             if(!supplementalActualStock(state,row,event.actual))return refuse('SUPPLEMENTAL_ACTUAL_STOCK_REQUIRED');
             if(!groupAllowsResolve(next,row))return refuse('EXECUTION_GROUP_ORDER_REQUIRED');
@@ -887,7 +888,7 @@ function reduceWorkoutInternal(state,event,replay){
             else if(group&&next.timer?.executionGroupId===group.id)next.timer=groupRestTimer(next,group,event.at);
             break;
         case 'edit_actual':
-            if(!row||row.status!=='performed'||!validActual(event.actual)||
+            if(!row||row.status!=='performed'||!validActualEffort(event.actual)||
                 event.actual.unit!==row.issuedTarget.unit)return refuse('INVALID_ACTUAL_EDIT');
             if(!supplementalActualStock(state,row,event.actual))return refuse('SUPPLEMENTAL_ACTUAL_STOCK_REQUIRED');
             if(equipmentActualDependency(state,row))return refuse('EQUIPMENT_SWITCH_ACTUAL_DEPENDENCY_REVIEW_REQUIRED');

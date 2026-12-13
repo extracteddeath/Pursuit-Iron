@@ -8024,8 +8024,39 @@ export async function runBrowserAutoCoachPilot(){
                     const reverse=await wait(()=>panel.querySelector('[data-live-order-slot="'+slots[0]+'"] [data-live-order-direction="-1"]:not(:disabled)'),'reverse reviewed order');reverse.click();
                     (await wait(()=>button('Apply workout order'),'restore original order')).click();
                     await wait(()=>!host.querySelector('[data-live-order-review]')&&host.querySelector('main')?.getAttribute('aria-busy')==='false','restored live order settled');
-                    const restored=await store.read();check(same(restored.activeWorkout.rows,active.rows)&&same(restored.plans,issued.plans),'explicit reverse restores original rows');(await wait(()=>host.querySelector('[aria-label="Close Today’s exercises"]'),'close original exercise list')).click();
+                    let restored=await store.read();check(same(restored.activeWorkout.rows,active.rows)&&same(restored.plans,issued.plans),'explicit reverse restores original rows');(await wait(()=>host.querySelector('[aria-label="Close Today’s exercises"]'),'close original exercise list')).click();
                     liveOrderEvidence={review:true,cancel:true,applied:true,restored:true,protectedWorkspace:true};
+                    const selectionBase=structuredClone(restored);
+                    const selectedScope=()=>host.querySelector('[data-scoped-pair-editor="'+slots[0]+'"]');
+                    const openSelection=async()=>{
+                        [...host.querySelectorAll('.wpb-ex-nav-step')][0].click();
+                        (await wait(()=>host.querySelector('[data-workout-slot="'+slots[0]+'"]:not([hidden]) [data-workout-tool="ss"]:not(:disabled)'),'open explicit partner editor')).click();
+                        await wait(selectedScope,'scoped selection');
+                    };
+                    await openSelection();
+                    const picker=await wait(()=>selectedScope()?.querySelector('[data-live-partner-choice]'),'partner select');
+                    const partnerValue=JSON.stringify([slots[2],'ordered_sequence']);
+                    check([...picker.options].some(o=>o.value===partnerValue),'nonadjacent partner offered');
+                    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(picker,partnerValue);
+                    picker.dispatchEvent(new Event('change',{bubbles:true}));
+                    (await wait(()=>selectedScope()?.querySelector('[data-live-partner-review]:not(:disabled)'),'review selected partner')).click();
+                    await wait(()=>selectedScope()?.querySelector('[data-pair-order-review]'),'review exact new order');
+                    check(same(selectionBase,await store.read()),'selected partner preview read only');
+                    (await wait(()=>button('Apply selected pair'),'apply selected partner')).click();
+                    await wait(()=>!selectedScope()&&host.querySelector('main')?.getAttribute('aria-busy')==='false','selected pair persisted');
+                    const chosen=await store.read(),selectedGroup=chosen.activeWorkout.executionGroups.find(g=>g.optionIds.includes(slots[0]));
+                    check(chosen.revision===selectionBase.revision+1&&same(selectedGroup?.optionIds,[slots[0],slots[2]])&&
+                        same([...new Set(chosen.activeWorkout.rows.map(r=>r.identity.slotId))],[slots[0],slots[2],slots[1],...slots.slice(3)])&&
+                        same(chosen.activeWorkout.issuance,selectionBase.activeWorkout.issuance)&&same(chosen.plans,selectionBase.plans),'selected exact partner and order');
+                    await openSelection();
+                    (await wait(()=>selectedScope()?.querySelector('[data-live-partner-undo]:not(:disabled)'),'review selected partner undo')).click();
+                    (await wait(()=>selectedScope()?.querySelector('[data-live-sequence-confirm]:not(:disabled)'),'confirm exact selection undo')).click();
+                    await wait(()=>!selectedScope()&&host.querySelector('main')?.getAttribute('aria-busy')==='false','selected pair undo persisted');
+                    restored=await store.read();
+                    check(restored.revision===chosen.revision+1&&same(restored.activeWorkout.rows,selectionBase.activeWorkout.rows)&&
+                        same(restored.activeWorkout.executionGroups,selectionBase.activeWorkout.executionGroups)&&same(restored.activeWorkout.timer,selectionBase.activeWorkout.timer)&&
+                        same(restored.coachingReceipts,selectionBase.coachingReceipts),'selected pair undo exact original order and history');
+                    console.log('M3E_EXPLICIT_PARTNER_MOUNTED',JSON.stringify({actual:true,scoped:true,nonadjacent:true,readOnly:true,atomic:true,exactOrder:true,undo:true,immutable:true}));
                     const sequencePanel=await wait(()=>host.querySelector('[data-live-sequence-editor]'),'live sequential pair editor');sequencePanel.open=true;
                     const choosePair=()=>wait(()=>sequencePanel.querySelector('[data-live-sequence-slot="'+slots[0]+'"] [data-live-sequence-add]:not(:disabled)'),'pair first two exercises');
                     (await choosePair()).click();await wait(()=>host.querySelector('[data-live-sequence-review]'),'live sequence preview');

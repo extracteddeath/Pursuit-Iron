@@ -20,7 +20,7 @@ const capture=(page,name)=>screenshotDir?page.screenshot({path:resolve(screensho
 // its existing browser fixture owns the proposal and all training actions.
 async function auditMountedReviewGeometry(page,name,theme){
     const selector=name.endsWith('-start')?'[data-scheduled-start-review]':'[data-settings-review]';
-    const original=page.viewport(),rows=[];
+    const original=page.viewport(),rows=[],programFocusRows=[];
     try{
         for(const width of [320,393,840,1280]){
             await page.setViewport({...original,width,height:width>=840?900:852});
@@ -46,7 +46,23 @@ async function auditMountedReviewGeometry(page,name,theme){
                 surface.scrollIntoView({block:'start',behavior:'instant'});
                 await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
                 const h=heading.getBoundingClientRect(),chrome=root.querySelector('.wpb-rewrite-chrome')?.getBoundingClientRect();
-                return {width:innerWidth,bodyWidth:rect.width,overflow:body.scrollWidth>body.clientWidth+1||rect.left<bounds.left-1||rect.right>bounds.right+1,
+                const programEdit=root.dataset.rewritePage==='Program'&&!!body.querySelector('[data-program-prescription-review],[data-program-rest-review],[data-exercise-order-review],[data-pair-edit-review]');
+                let programFocus=null;
+                if(programEdit){
+                    const back=root.querySelector('.wpb-root-back'),editor=root.querySelector('[data-program-section="week"]');
+                    const competing=[...root.children].filter(el=>el!==surface&&!el.classList.contains('wpb-rewrite-chrome')&&el.getAttribute('role')!=='status');
+                    const comparisons=[...body.querySelectorAll('[data-program-change-comparison]')].map(group=>{
+                        const g=group.getBoundingClientRect(),before=group.querySelector('[data-program-change-before]'),after=group.querySelector('[data-program-change-after]');
+                        return {label:group.getAttribute('aria-label'),contained:[before,after].every(el=>{
+                            if(!el)return false;const b=el.getBoundingClientRect();return b.width>0&&b.left>=g.left-1&&b.right<=g.right+1&&el.scrollWidth<=el.clientWidth+1&&el.scrollHeight<=el.clientHeight+1;
+                        })};
+                    });
+                    programFocus={width:innerWidth,focused:root.hasAttribute('data-program-focused-review'),title:root.querySelector('.wpb-root-header h1')?.textContent,
+                        back:!!back&&back.getBoundingClientRect().height>=47.9&&back.getBoundingClientRect().width>=47.9,
+                        editorRetained:!!editor&&getComputedStyle(editor).display==='none',competingHidden:competing.every(el=>getComputedStyle(el).display==='none'),
+                        noDirectory:!root.querySelector('[data-program-directory-shortcut]'),comparisons};
+                }
+                return {programFocus,width:innerWidth,bodyWidth:rect.width,overflow:body.scrollWidth>body.clientWidth+1||rect.left<bounds.left-1||rect.right>bounds.right+1,
                     headingReachable:h.top>=(chrome?.bottom??bounds.top)-1&&h.bottom<=bounds.bottom+1,
                     headingUnclipped:heading.scrollWidth<=heading.clientWidth+1&&heading.scrollHeight<=heading.clientHeight+1,
                     sharedLayout:scheduled?style.display==='grid'&&getComputedStyle(body).gridTemplateColumns.trim().split(/\s+/).length===1:style.display==='flex'&&style.flexDirection==='column',actions};
@@ -59,13 +75,20 @@ async function auditMountedReviewGeometry(page,name,theme){
                 assert.ok(action.height>=47.9&&action.width>=47.9,name+' 48px action '+JSON.stringify(action));
                 assert.ok(action.contained&&action.reachable,name+' reachable action '+JSON.stringify(action));
             }
-            rows.push(row);await capture(page,name+'-'+theme+'-'+width);
+            const {programFocus,...existingGeometry}=row;
+            if(programFocus){
+                assert.ok(programFocus.focused&&programFocus.title==='Review changes'&&programFocus.back&&programFocus.editorRetained&&programFocus.competingHidden&&programFocus.noDirectory,name+' focused Program task '+JSON.stringify(programFocus));
+                assert.ok(programFocus.comparisons.every(c=>c.contained),name+' exact comparison geometry '+JSON.stringify(programFocus));
+                programFocusRows.push(programFocus);
+            }
+            rows.push(existingGeometry);await capture(page,name+'-'+theme+'-'+width);
         }
     }finally{
         await page.setViewport(original);
         await page.evaluate(selector=>document.querySelector(selector)?.scrollIntoView({block:'center',behavior:'instant'}),selector);
     }
     console.log('M3E_MOUNTED_REVIEW_GEOMETRY',JSON.stringify({name,theme,rows}));
+    if(programFocusRows.length)console.log('M3E_PROGRAM_FOCUSED_REVIEW_GEOMETRY',JSON.stringify({name,theme,rows:programFocusRows}));
 }
 // Audit the real installed destination, not a parallel component demo.
 // Only the existing recommended migration journey calls this helper.

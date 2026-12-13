@@ -7131,6 +7131,10 @@ export async function runBrowserAutoCoachPilot(){
                 check(Number(actualOverview.querySelector('[data-overview-duration-ms]').dataset.overviewDurationMs)===overview.week.durationMs&&Number(actualOverview.querySelector('[data-overview-improvement-count]').dataset.overviewImprovementCount)===overview.improvementCount,'exact timer and improvement projection');
                 const weeklyRecap=actualOverview.querySelector('[data-rewrite-recap="weekly-recap"]');
                 check(weeklyRecap,'actual weekly recap');
+                check(!lead.contains(weeklyRecap)&&Boolean(lead.compareDocumentPosition(weeklyRecap)&Node.DOCUMENT_POSITION_FOLLOWING),'Progress activity and consistency precede optional recap sharing');
+                const improvements=actualOverview.querySelector('[data-overview-improvement-count]');
+                check(improvements&&Boolean(improvements.compareDocumentPosition(weeklyRecap)&Node.DOCUMENT_POSITION_FOLLOWING),'Progress improvements precede optional recap sharing');
+                console.log('M3E_PROGRESS_RECAP_PLACEMENT',JSON.stringify({actual:true,activityFirst:true,consistencyFirst:true,improvementsFirst:true,immutable:same(after,await store.read())}));
                 weeklyRecap.open=true;
                 const recapLines=[...weeklyRecap.querySelectorAll('[data-recap-line]')].map(n=>n.textContent);
                 check(recapLines[0]===overview.week.workouts+' completed '+(overview.week.workouts===1?'workout':'workouts')&&recapLines[1]===actualSets.length+' working sets · '+overview.week.totalReps+' reps','weekly recap uses verified totals');

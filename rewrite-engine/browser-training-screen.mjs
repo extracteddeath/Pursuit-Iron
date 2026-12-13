@@ -60,7 +60,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
     };
     async function resolveWorkoutBinding(request,manualUnit='lb'){
         const result=await controller.reviewGymBinding(request);
-        if(result.reason==='ACTIVE_GYM_REQUIRED'&&typeof controller.reviewUnconfiguredWorkoutBinding==='function')
+        if(['ACTIVE_GYM_REQUIRED','GYM_MOVEMENT_NOT_CONFIGURED'].includes(result.reason)&&typeof controller.reviewUnconfiguredWorkoutBinding==='function')
             return controller.reviewUnconfiguredWorkoutBinding({...request,unit:manualUnit});
         return result;
     }

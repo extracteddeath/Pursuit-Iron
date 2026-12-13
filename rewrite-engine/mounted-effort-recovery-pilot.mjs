@@ -35,7 +35,7 @@ export async function verifyMountedEffortRecovery(issued,today){
     check((await createEncryptedWorkspaceBackup(before,'synthetic recovery passphrase')).reason==='ACTIVE_WORKOUT_BACKUP_REVIEW_REQUIRED','active export refused');
     const key='pi-test-recovery-'+crypto.randomUUID();
     const read=()=>JSON.parse(sessionStorage.getItem(key));
-    let attempts=0,writes=0,serial=0;
+    let attempts=0,writes=0,serial=0,screenReads=0;
     const store={read:async()=>read(),async compareAndSwap(expected,next){
         const prior=read();attempts++;
         check(expected.revision===prior.revision&&expected.fingerprint===await fingerprint(prior),'exact CAS');
@@ -48,7 +48,8 @@ export async function verifyMountedEffortRecovery(issued,today){
     const mount=()=>{
         const session=createTrainingScreenSession(createBrowserTrainingController(store),{
             today:()=>today,clock:()=>({...sample}),newId:()=> 'mounted-recovery-'+(++serial)});
-        root=createRoot(host);root.render(createElement(RewriteTrainingScreen,{session}));
+        const observed={...session,async read(){const result=await session.read();screenReads++;return result;}};
+        root=createRoot(host);root.render(createElement(RewriteTrainingScreen,{session:observed}));
     };
     const wait=async(fn,label)=>{
         const end=performance.now()+10000;
@@ -58,10 +59,11 @@ export async function verifyMountedEffortRecovery(issued,today){
     const button=label=>[...host.querySelectorAll('button')].find(b=>!b.disabled&&b.textContent===label);
     try{
         sessionStorage.setItem(key,JSON.stringify(before));mount();
-        (await wait(()=>button('Check again'),'initial consent')).click();
-        await wait(()=>button('Confirm and resume')&&host.querySelector('main[aria-busy="false"]'),'readonly check');
+        const firstCheck=await wait(()=>button('Check again'),'initial consent'),initialReads=screenReads;
+        firstCheck.click();
+        const confirm=await wait(()=>screenReads>initialReads&&host.querySelector('main[aria-busy="false"]')&&button('Confirm and resume'),'readonly check');
         check(attempts===0&&same(read(),before)&&!host.querySelector('[data-workout-header]'),'no approval bypass');
-        button('Confirm and resume').click();
+        confirm.click();
         await wait(()=>writes===1&&button('Check again')&&host.querySelector('main[aria-busy="false"]'),'lost acknowledgement');
         const repaired=read();
         check(same(repaired,{...before,revision:before.revision+1,activeWorkout:active}),'exact repaired workspace and original anchor');

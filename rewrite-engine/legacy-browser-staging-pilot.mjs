@@ -3387,7 +3387,7 @@ try{
         let manualReentry=null,feedbackPath=null,amplifierRevocation=null,manualPartials=null,mountedPartials=null,stoppedPartials=null;
         const averageMarkers=new Map();
         page.on('console',message=>{
-            if(/^M3E_(LIVE_SET_ADDITION|MANUAL_AMPLIFIER_ACCEPTANCE|MANUAL_AMPLIFIER_MOUNTED_REENTRY|MANUAL_AMPLIFIER_FEEDBACK_PATH|MANUAL_AMPLIFIER_CONSENT_REVOCATION|MANUAL_LENGTHENED_PARTIALS|MANUAL_PARTIALS_MOUNTED_HISTORY|MANUAL_PARTIALS_STOP) /.test(message.text()))console.log(message.text());
+            if(/^M3E_(MOUNTED_EFFORT_CLOCK_RECOVERY|LIVE_SET_ADDITION|MANUAL_AMPLIFIER_ACCEPTANCE|MANUAL_AMPLIFIER_MOUNTED_REENTRY|MANUAL_AMPLIFIER_FEEDBACK_PATH|MANUAL_AMPLIFIER_CONSENT_REVOCATION|MANUAL_LENGTHENED_PARTIALS|MANUAL_PARTIALS_MOUNTED_HISTORY|MANUAL_PARTIALS_STOP) /.test(message.text()))console.log(message.text());
             const marker=/^(M3E_ATOMIC_LEVEL|M3E_AVERAGE_DRAFT_MOUNTED) (.+)$/.exec(message.text());
             if(marker){averageMarkers.set(marker[1],JSON.parse(marker[2]));console.log(message.text());}
             if(message.text().startsWith('M3E_MANUAL_PARTIALS_STOP '))stoppedPartials=JSON.parse(message.text().slice('M3E_MANUAL_PARTIALS_STOP '.length));

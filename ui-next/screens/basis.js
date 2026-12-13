@@ -14,14 +14,10 @@ import {readUnit} from '../adapters/Onboarding.js';
 // Weights available for an unregistered or stock-deferred lift: the athlete
 // confirms a range and step, and this becomes the exact list the engine asks
 // for (manualInventory {kind:'exact'}). Nothing is written to a gym.
-// The last range the athlete confirmed per exercise, kept on this device to
-// prefill the next confirmation (each workout still confirms it).
-export const stockMemory={get:id=>{try{return JSON.parse(localStorage.getItem('pi:ui-next-stock:'+id)??'null');}catch{return null;}},
-    set:(id,v)=>{try{localStorage.setItem('pi:ui-next-stock:'+id,JSON.stringify(v));}catch{}}};
 export function stockFromRange(from,to,step,unit){
     const a=Number(from),b=Number(to),d=Number(step);
     if(!(a>0&&b>=a&&d>0))return null;
-    const n=Math.floor((b-a)/d+1e-9)+1;if(n>400)return null;
+    const n=Math.floor((b-a)/d+1e-9)+1;if(n>100)return null; // engine accepts at most 100 loads
     return {kind:'exact',unit,loads:Array.from({length:n},(_,i)=>Number((a+i*d).toFixed(2)))};
 }
 
@@ -59,8 +55,7 @@ export function BasisPanel({session,screen,onApproved}){
         let manualInventory;
         if(b.requiresStockConfirmation){
             const st=raw[sp.id+':stock']??{};manualInventory=stockFromRange(st.from,st.to,st.step,b.unit??readUnit());
-            if(!manualInventory){setRev(x=>({...x,[sp.id]:{bad:'Enter the lightest and heaviest weight you can load and the step between them'}}));return;}
-            stockMemory.set(sp.exerciseId,{from:st.from,to:st.to,step:st.step});
+            if(!manualInventory){setRev(x=>({...x,[sp.id]:{bad:'Enter the lightest and heaviest weight you can load and the step (at most 100 weights)'}}));return;}
         }
         if(!(n>0)){setRev(x=>({...x,[sp.id]:{bad:'Enter a '+(KIND[sp.basisKind]??KIND.training_max).one}}));return;}
         setBusy(true);
@@ -79,8 +74,10 @@ export function BasisPanel({session,screen,onApproved}){
         await onApproved?.();
     };
     return h(Fragment,null,
-        h(Note,{tone:'tc',icon:'info',title:scopes.length===1?'1 '+K.one+' to set':scopes.length+' '+K.many+' to set'},
-            'This method works out its loads from each lift\'s '+K.one+'. Enter '+K.ask+'. You approve each one; Pursuit never guesses it.'),
+        (()=>{const now=scopes.filter(sp=>today.has(sp.slotId)).length;
+            return now?h(Note,{tone:'tc',icon:'info',title:scopes.length===1?'1 '+K.one+' to set':scopes.length+' '+K.many+' to set'},
+                'This method works out its loads from each lift\'s '+K.one+'. Enter '+K.ask+'. You approve each one; Pursuit never guesses it.'):
+            h(Note,{tone:'pc',icon:'info',title:scopes.length+' more for later sessions'},'Today\'s lifts are set. You can set these now or before those sessions.');})(),
         h(Grp,{label:'Training maxes'},scopes.map(sp=>{
             const s=rev[sp.id],day=String(sp.slotId).split(':')[0].replace(/^d/,'Day '),b=sp.bindings[0];
             const tier={primary_strength:'Main lift',secondary_strength:'Secondary'}[role(sp)];

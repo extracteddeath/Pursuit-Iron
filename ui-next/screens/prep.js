@@ -8,7 +8,7 @@
 // offers one active gym. Custom length: any whole number of minutes, 10–150.
 import {createElement as h,Fragment,useEffect,useRef,useState} from 'react';
 import {DetailBar,Scroll,Overline,Chips,Grp,Li,Note,OutlineButton,Footer,Button,Bar} from '../kit.js';
-import {BasisPanel,stockFromRange,stockMemory} from './basis.js';
+import {BasisPanel,stockFromRange} from './basis.js';
 import {exerciseName} from '../models/today.mjs';
 import {readUnit} from '../adapters/Onboarding.js';
 import {prepModel,calibrationSlots,calibrationRequest,calibrationRefusal,TIME_CHOICES,customMinutes} from '../models/prep.mjs';
@@ -28,11 +28,11 @@ export function PrepScreen({session,screen,initialMinutes=null,onBack,onStarted,
     const calibrations=calibrationRequest(slots,loads);
     // Lifts whose approved basis uses weights you confirmed (no registered gym
     // stock): the engine needs that list again for each workout, as a
-    // workout-local selection. Prefilled from the last confirmation on this device.
+    // workout-local selection. Never stored: the athlete confirms it each time.
     const logical=(screen.view?.nextSession?.session?.exercises??[]).flatMap(e=>{
         const b=(screen.view?.plan?.trainingMaxBases??[]).find(x=>x.identity?.slotId===e.slotId&&String(x.identity?.gymId).startsWith('unconfigured-training-v1'));
         return b?[{slotId:e.slotId,exerciseId:e.exerciseId,identity:b.identity,unit:b.unit}]:[];});
-    const [stockRaw,setStockRaw]=useState(()=>Object.fromEntries(logical.map(l=>[l.slotId,stockMemory.get(l.exerciseId)??{}])));
+    const [stockRaw,setStockRaw]=useState({});
     const selections=logical.map(l=>{const r=stockRaw[l.slotId]??{},inv=stockFromRange(r.from,r.to,r.step,l.unit);
         return inv?{slotId:l.slotId,gymId:l.identity.gymId,equipmentInstanceId:l.identity.equipmentInstanceId,attachmentId:l.identity.attachmentId,manualInventory:inv}:null;});
     const stockMissing=selections.some(x=>!x);
@@ -81,7 +81,7 @@ export function PrepScreen({session,screen,initialMinutes=null,onBack,onStarted,
                 h(Grp,{label:'Available weights'},logical.map(l=>h('div',{key:l.slotId,className:'nx-li',role:'listitem','data-prep-stock':l.slotId,style:{flexWrap:'wrap',rowGap:6}},
                     h('span',{className:'b'},h('span',{className:'t'},exerciseName(screen,l.exerciseId)),h('span',{className:'s'},'lightest · heaviest · step ('+l.unit+')')),
                     ...['from','to','step'].map(k=>h('input',{key:k,className:'nx-fld num',inputMode:'decimal',style:{width:72},value:stockRaw[l.slotId]?.[k]??'','data-prep-stock-field':k,
-                        'aria-label':exerciseName(screen,l.exerciseId)+' '+k,onChange:e=>{const v=e.target.value;setStockRaw(x=>{const n={...x,[l.slotId]:{...(x[l.slotId]??{}),[k]:v}};stockMemory.set(l.exerciseId,n[l.slotId]);return n;});}})))))),
+                        'aria-label':exerciseName(screen,l.exerciseId)+' '+k,onChange:e=>{const v=e.target.value;setStockRaw(x=>({...x,[l.slotId]:{...(x[l.slotId]??{}),[k]:v}}));}})))))),
             slots.length>0&&h(Fragment,null,
                 h(Note,{tone:'tc',icon:'info',title:slots.length===1?'1 exercise needs a starting load':slots.length+' exercises need a starting load'},
                     'No history yet for '+(slots.length===1?'this lift':'these lifts')+'. Pick a load you could lift for the top of the rep range with the target reps in reserve. Everything else starts without a weight — enter it as you train.'),
@@ -93,7 +93,8 @@ export function PrepScreen({session,screen,initialMinutes=null,onBack,onStarted,
             needLoads&&h('span',{style:{fontSize:12,lineHeight:'17px',color:'var(--osv)'}},'Enter every starting load to see the full review.'),
             loading&&h('div',{className:'nx-note'},h('span',{className:'emph',style:{fontSize:15,lineHeight:'19px'}},'Preparing today…'),
                 h(Bar,{value:60}),h('span',{style:{fontSize:12,lineHeight:'17px',color:'var(--osv)'}},'Matching equipment and rounding loads to your plates.')),
-            !loading&&BASIS_REASONS.includes(review?.reason)&&h(BasisPanel,{session,screen,onApproved:onRefresh}),
+            // Lists only scopes still awaiting a reviewed basis; renders nothing otherwise.
+            h(BasisPanel,{session,screen,onApproved:onRefresh}),
             !loading&&m.refusal&&!BASIS_REASONS.includes(review?.reason)&&(minutes?h(Note,{tone:'ec',icon:'warn',title:minutes+' minutes can\'t fit the required work',
                     actions:[m.minimum&&m.minimum<=150?h(OutlineButton,{key:'min',onClick:()=>{setChoice('custom');setCustomRaw(String(m.minimum));}},m.minimum+' min'):
                         minutes<45&&h(OutlineButton,{key:'up',onClick:()=>setMinutes(minutes===20?30:45)},(minutes===20?30:45)+' min'),

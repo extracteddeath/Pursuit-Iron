@@ -660,6 +660,18 @@ export function reviewLivePairOptions(state,{slotId,expectedRevision,includePart
         group:group?structuredClone(group):null,options:choices.map(choice=>({
             choice,review:reviewLiveSequence(state,choice,catalog)})),partners,mayAutoApply:false};
 }
+// Cheap availability check: do not enumerate every partner on the logger
+// render path. Stop once a usable action is found.
+export function hasLivePairOption(state,slotId,catalog){
+    if(state?.status!=='active')return false;
+    const options=reviewLivePairOptions(state,{slotId,expectedRevision:state.revision,includePartners:false},catalog);
+    if(options.status!=='live_pair_options_ready')return false;
+    if(options.options.some(o=>o.review.status==='live_sequence_review'))return true;
+    if(options.group)return false;
+    const beforeSlots=[...new Set(state.rows.map(r=>r.identity.slotId))];
+    return beforeSlots.some(partnerSlotId=>partnerSlotId!==slotId&&
+        reviewLiveSequence(state,{slotId,partnerSlotId,action:'select',kind:'ordered_sequence',beforeSlots},catalog).status==='live_sequence_review');
+}
 // Whole-slot omission is an explicit skipped exposure, not deletion of
 // issued rows. Restore only a complete untouched omission from this event.
 // Additional work is a replayed event, never an edit to immutable issuance.

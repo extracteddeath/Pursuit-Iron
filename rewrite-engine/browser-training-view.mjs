@@ -8,7 +8,7 @@ import {continuousPreset} from './continuous-policy.mjs';
 import {planWeekHistory} from './continuous-history.mjs';
 import {coachPhaseOptions} from './coach-phase.mjs';
 import {nextWorkoutFocusRow,groupAllowsResolve,groupAllowsUndo,groupFor} from './pair-runtime.mjs';
-import {hasManualAmplifierHold,remainingWorkingLoadPresets,reviewRemainingWorkingLoad,reviewAverageWorkingDrafts,ordinaryPendingTargetEditable,manualWarmupContext,reviewLiveExerciseOrder,reviewLiveSequence,reviewLivePairOptions,reviewLiveRosterOmission,workoutExerciseBySlot,issueWorkout,reduceWorkout,restoreWorkout,workoutReceipts} from './session-runtime.mjs';
+import {hasManualAmplifierHold,remainingWorkingLoadPresets,reviewRemainingWorkingLoad,reviewAverageWorkingDrafts,ordinaryPendingTargetEditable,manualWarmupContext,reviewLiveExerciseOrder,reviewLiveSequence,reviewLivePairOptions,hasLivePairOption,reviewLiveRosterOmission,workoutExerciseBySlot,issueWorkout,reduceWorkout,restoreWorkout,workoutReceipts} from './session-runtime.mjs';
 import {addCalendarDays,dayNumber,validateCalendar,prepareCalendarFile,scheduleMode} from './training-calendar.mjs';
 import {verifyEncryptedWorkspaceBackup} from './workspace-backup.mjs';
 import {normalizeBuilderChoices,describeBuilderConstructionFailure,describeBuilderReviewRefusal,BUILDER_SPLITS,BUILDER_EQUIPMENT,DEFAULT_BUILDER_EQUIPMENT,BUILDER_MUSCLES,BUILDER_PHASES,BUILDER_PERCENTAGE_OPTIONS,builderPercentageOption,builderDays,editBuilderTopology,removeBuilderBlock,unresolvedBuilderAnchors} from './browser-builder-choices.mjs';
@@ -1910,7 +1910,7 @@ function LiveExerciseOrder({active,railRows,busy,onApply,onSelect,onPair,selecte
                         const group=active.executionGroups?.find(g=>g.optionIds.includes(r.id));
                         const pairMode=group?.kind==='superset'?'Alternating superset':group?.kind==='ordered_sequence'?'Sequential pair':null;
                         const partner=group?.optionIds.filter(id=>id!==r.id).map(id=>names.get(id)).filter(Boolean).join(', ');
-                        const pairEditable=!!onPair&&['add','add_superset','remove'].some(action=>reviewLiveSequence(active,{slotId:r.id,action},EXERCISES).status==='live_sequence_review');
+                        const pairEditable=!!onPair&&hasLivePairOption(active,r.id,EXERCISES);
                         return h('div',{key:r.id,'data-live-order-slot':r.id,'data-lineup-pair-mode':pairMode??undefined,className:'wpb-m3-lineup-entry'},
                         h(UiAction,{variant:'text',disabled:busy,'data-workout-lineup-select':true,'aria-current':index===selectedIndex?'step':undefined,
                             onClick:()=>{close();onSelect(index);}},h('strong',null,(index+1)+'. '+r.name),h('small',null,r.completedSets+' / '+r.workingSets+' sets'),
@@ -7774,7 +7774,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 const held=hasManualAmplifierHold(active,row.identity.slotId);
                 const heldWork=held&&row.kind==='working';
                 const canReviewSupplemental=!held&&!!issued&&['hypertrophy_isolation','hypertrophy_compound'].includes(issued.role)&&!issued.livePolicy&&!issued.technique&&!issued.amplifierHold&&!issued.amplifierReentry&&!issued.manualEffort&&!issued.strengthScheme&&!issued.percentageProtocol&&!issued.legacyPercentage&&!issued.legacyAdvancedIssuance&&(freestyleActive||!issued.liveAddition)&&!active.executionGroups?.length&&!active.issuance.shortSession&&!active.issuance.temporarySession&&!active.issuance.interruptionReturn&&!active.rows.some(r=>r.kind==='extension'||r.manualSupplementalSet&&(!freestyleActive||r.identity.slotId===row.identity.slotId))&&slotRows.filter(r=>r.kind==='working').every(r=>r.status==='performed'&&r.target.owner===(freestyleActive?'manual':'prescription')&&!r.actual?.pain&&!r.actual?.interrupted&&!r.actual?.nonComparable&&!r.actual?.techniqueBreakdown)&&!!warmupStock?.loads?.length;
-                const pairAvailable=firstSlot&&!focusMode&&['add','add_superset','remove'].some(action=>reviewLiveSequence(active,{slotId:row.identity.slotId,action},EXERCISES).status==='live_sequence_review');
+                const pairAvailable=firstSlot&&!focusMode&&hasLivePairOption(active,row.identity.slotId,EXERCISES);
                 const finalWork=slotRows.filter(r=>r.kind==='working').at(-1);
                 const amplifierEligible=canReviewSupplemental&&!!finalWork&&finalWork.status==='performed'&&finalWork.actual?.rir!=null&&finalWork.actual.rir<=2&&active.timer?.sourceRowId===finalWork.id&&active.timer.startedAt===finalWork.completedAt&&!active.timer.control;
                 const straightOnly=!held&&!!finalWork&&workoutView.straightReviewSlot===row.identity.slotId;

@@ -1,0 +1,33 @@
+name: M3E focused prototype engine contracts
+on:
+  push:
+    branches:
+      - draft/m3e-numeric-history-after-b926
+    paths:
+      - 'rewrite-engine/**'
+      - '.github/workflows/m3e-focused-prototype-engine-contracts.yml'
+permissions:
+  contents: read
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Pairing, average drafts and reviewed tuning
+        run: |
+          set -o pipefail
+          node --test rewrite-engine/session-runtime.test.mjs rewrite-engine/live-adjustment.test.mjs rewrite-engine/technique-runtime.test.mjs | tee "$RUNNER_TEMP/prototype-domain.log"
+          grep -F '# M3E_AVERAGE_DRAFT_ATOMIC ' "$RUNNER_TEMP/prototype-domain.log"
+          grep -F '# M3E_ATOMIC_PAIR_CONVERSION ' "$RUNNER_TEMP/prototype-domain.log"
+          grep -F '# M3E_EXPLICIT_PARTNER_SELECTION ' "$RUNNER_TEMP/prototype-domain.log"
+          grep -F '# M3E_PORTABLE_TUNING_FRAME ' "$RUNNER_TEMP/prototype-domain.log"
+      - name: Registered inventory and active recovery transactions
+        run: |
+          set -o pipefail
+          node --test --test-name-pattern='Level workspace authority|active transitional effort repair' rewrite-engine/scheduled-workout.test.mjs | tee "$RUNNER_TEMP/prototype-owner.log"
+          grep -F '# M3E_AVERAGE_DRAFT_STOCK_AUTHORITY ' "$RUNNER_TEMP/prototype-owner.log"
+          grep -F '# M3E_ACTIVE_EFFORT_RECONCILIATION ' "$RUNNER_TEMP/prototype-owner.log"

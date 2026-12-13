@@ -1729,6 +1729,13 @@ export async function runBrowserWorkspacePilot(){
             check(up!==undefined||down!==undefined,'registered fixture provides at least one exact stock increment');
             stockStepperEvidence={unit:stock.unit,initialLoad,next:up===undefined?null:up/100,previous:down===undefined?null:down/100,sourceUnchanged:true};console.log('M3E_EXACT_STOCK_STEPPERS',JSON.stringify(stockStepperEvidence));
             const repsDraft=loggingForm.elements.reps.value;
+            const effortPicker=loggingForm.querySelector('[data-effort-picker]');
+            check(loggingForm.elements.rir.value===''&&[...effortPicker.querySelectorAll('[aria-pressed="true"]')].length===0&&effortPicker.querySelector('[data-planned-effort]'),'new actual effort is blank and planned effort separately labelled');
+            const unknown=effortPicker.querySelector('button[aria-label="Unknown effort"]');
+            check(unknown&&effortPicker.querySelector('button[aria-label="4 or more reps left"]'),'definitive unknown and 4+ choices');
+            unknown.click();
+            await waitFor(()=>unknown.getAttribute('aria-pressed')==='true'&&loggingForm.elements.rir.value==='','unknown choice remains null');
+            check(JSON.stringify(await store.read())===initialDraft,'unknown effort selection is read only');
             const effortChoice=loggingForm.querySelector('[data-effort-picker] button[aria-label="2 reps left"]');
             check(effortChoice,'original effort choice is available');
             effortChoice.click();
@@ -2146,7 +2153,7 @@ export async function runBrowserWorkspacePilot(){
             }
             level=await openLevel();
             const averageButton=await waitFor(()=>level.querySelector('[data-level-preset="Average load"]:not(:disabled)'),'average from real entries');
-            averageButton.click();
+            check(averageButton.getAttribute('aria-pressed')==='true','Average is selected by default before any click');
             await waitFor(()=>level.querySelectorAll('[data-level-rep-draft]').length===levelCandidates.length,'exact average rep entry disclosure');
             check(same(restoredLevel,await store.read()),'average preview read only');
             (await waitFor(()=>level.querySelector('[data-level-apply]:not(:disabled)'),'apply reviewed average')).click();

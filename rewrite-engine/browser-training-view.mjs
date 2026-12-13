@@ -5532,6 +5532,14 @@ function BuilderForm({busy,onReview,failedReview,choices:q,setChoices:setQ,lift,
         return {...old,phases};
     });
     const lifts=EXERCISES.filter(e=>e.flags?.compound&&!e.flags?.bodyweight&&!q.excludedExerciseIds.includes(e.id)).map(e=>({value:e.id,label:e.name??label(e.id)}));
+    // Named lift groups are shortcuts into the exact existing exposure
+    // editor, not guessed placement or new progression prescriptions.
+    const strengthGroups=[
+        {name:'Bench press',ids:['barbell_bench','paused_bench','incline_smith','incline_db_press']},
+        {name:'Squat',ids:['back_squat']},
+        {name:'Deadlift',ids:['conventional_deadlift']},
+        {name:'Overhead press',ids:['barbell_ohp']}
+    ];
     const percentageOption=builderPercentageOption(lift.percentage);
     const selectedLift=EXERCISES.find(e=>e.id===lift.exerciseId);
     const group=(title,children)=>h('fieldset',{className:'wpb-rewrite-builder-group',hidden:BUILDER_GROUP_STAGE[title]!==step,
@@ -5667,6 +5675,18 @@ function BuilderForm({busy,onReview,failedReview,choices:q,setChoices:setQ,lift,
             q.anchors.length===0?h('p',{className:'wpb-rewrite-support'},'No required lifts selected. The builder will use your other training choices, subject to goal requirements.'):
                 h('ul',null,[...new Set(q.anchors.map(a=>a.exerciseId))].map(id=>h('li',{key:id,'data-builder-strength-lift':id},
                     exerciseName(id)+' · '+q.anchors.filter(a=>a.exerciseId===id).length+' exposures')))),
+        h('div',{className:'wpb-builder-lift-groups','data-builder-lift-groups':true},
+            strengthGroups.map(group=>{
+                const entries=q.anchors.filter(a=>group.ids.includes(a.exerciseId));
+                const choices=lifts.filter(l=>group.ids.includes(l.value));
+                return h('div',{key:group.name,className:'wpb-builder-lift-group','data-builder-lift-group':group.name},
+                    h('div',null,h('strong',null,group.name),
+                        h('p',null,entries.length?entries.length+' '+(entries.length===1?'exposure':'exposures')+' per week · '+entries.map(a=>exerciseName(a.exerciseId)).join(' / '):'Not required as a main lift')),
+                    choices.length>0&&action(entries.length?'Add exposure':'Choose lift',()=>setLift(old=>{
+                        const {percentage,percentageStages,...rest}=old;
+                        return {...rest,exerciseId:choices[0].value,sets:3,role:'primary_strength'};
+                    }),busy,'text',{'data-builder-lift-shortcut':group.name,'aria-label':'Choose '+group.name+' for next exposure'}));
+            })),
         unassigned.length>0&&h('p',{role:'status','data-builder-unassigned-lifts':true},'Reassign or explicitly remove the '+unassigned.length+' exposures whose saved days are no longer in the schedule.'),
         choose('Strength style',q.strengthStyle,values(['straight_curve','top_backoff']),v=>update('strengthStyle',v)),
         choose('Training day',days.some(d=>d.id===lift.dayId)?lift.dayId:days[0]?.id,days.map(d=>({value:d.id,label:d.id+' · '+label(d.intent)})),v=>setLift(old=>({...old,dayId:v}))),
@@ -5691,7 +5711,9 @@ function BuilderForm({busy,onReview,failedReview,choices:q,setChoices:setQ,lift,
             !a.percentage&&h('details',null,h(UiSummary,{variant:'disclosure'},'Edit sets and exposure role'),
                 h('div',{className:'wpb-rewrite-field-grid'},
                     num('Working sets for '+exerciseName(a.exerciseId),a.sets,1,8,v=>update('anchors',q.anchors.map((b,j)=>i===j?{...b,sets:v}:b))),
-                    choose('Role for '+exerciseName(a.exerciseId),a.role,values(['primary_strength','secondary_strength']),v=>update('anchors',q.anchors.map((b,j)=>i===j?{...b,role:v}:b))))),
+                    choose('Role for '+exerciseName(a.exerciseId),a.role,values(['primary_strength','secondary_strength']),v=>update('anchors',q.anchors.map((b,j)=>i===j?{...b,role:v}:b))),
+                    strengthGroups[0].ids.includes(a.exerciseId)&&choose('Pressing variation',a.exerciseId,
+                        lifts.filter(l=>strengthGroups[0].ids.includes(l.value)&&!q.anchors.some((b,j)=>j!==i&&b.dayId===a.dayId&&b.exerciseId===l.value)),v=>update('anchors',q.anchors.map((b,j)=>i===j?{...b,exerciseId:v}:b))))),
             a.percentage?.scheme==='gzclp'&&q.operation==='create_cycle'&&h('div',{'data-builder-gzclp-stages':a.dayId+':'+a.exerciseId},
                 h('p',null,'Optional explicit stage sequence. Every block must last one week. A saved successor requires qualifying actual performance and a separate load review before issuance.'),
                 !a.percentageStages?action('Choose stages by block',()=>update('anchors',q.anchors.map((b,j)=>i===j?{...b,percentageStages:q.phases.map(()=>1)}:b)),busy,'tonal'):

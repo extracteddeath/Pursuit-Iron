@@ -64,5 +64,32 @@
    "stroke-dasharray=\"235 252\"": "stroke-dasharray=\"{{clubDash}}\"",
    ">94%</text>": ">{{clubPct}}</text>"
   }
+ },
+ "Exercises": {
+  "replace": {
+   "Search 353 exercises": "{{searchPh}}",
+   "<button onClick=\"{{dead2}}\" role=\"radio\" aria-checked=\"true\" style=\"height:40px;padding:0 14px;border-radius:12px;background:var(--p);color:var(--op);font-size:14px;font-weight:700\">A \u00b7 Barbell</button>": "<sc-for list=\"{{variants}}\" as=\"v\"><button onClick=\"{{v.pick}}\" role=\"radio\" aria-checked=\"{{v.on}}\" style=\"height:40px;padding:0 14px;border-radius:{{v.r}};background:{{v.bg}};color:{{v.fg}};font-size:14px;font-weight:700\">{{v.t}}</button></sc-for>",
+   "<button onClick=\"{{dead3}}\" role=\"radio\" aria-checked=\"false\" style=\"height:40px;padding:0 14px;border-radius:999px;background:var(--sch);color:var(--os);font-size:14px;font-weight:600\">B \u00b7 Smith</button>": "",
+   "Each variant keeps its own history. Rack 4 \u00b7 safeties at 9 \u00b7 pinned note: \"belt from set 1\".": "{{setupTxt}}",
+   "Brace before you unrack \u00b7 knees track over toes \u00b7 drive the floor away.": "{{sel.cues}}",
+   "Setup at Home gym": "{{setupHead}}",
+   "e1RM lb": "e1RM {{unit}}",
+   ">Favorite<": ">{{favLbl}}<",
+   ">Ban<": ">{{banLbl}}<"
+  },
+  "gate": {
+   "div:Cues": "cuesOn"
+  }
+ },
+ "ExercisesTablet": {
+  "replace": {
+   "12 sessions \u00b7 since Sep 14": "{{sessTxt}}",
+   "<span>Sep 14</span><span>Oct</span><span>Nov</span><span>Dec 12</span>": "<span>{{axis0}}</span><span>{{axis1}}</span>",
+   ">Home gym \u00b7 Commercial<": ">{{availTxt}}<",
+   "Search 353 exercises": "{{searchPh}}"
+  },
+  "gate": {
+   "div:Technique": "cuesOn"
+  }
  }
 }

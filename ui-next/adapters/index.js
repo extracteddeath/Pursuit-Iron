@@ -3,6 +3,7 @@ import {WorkoutAdapter} from './Workout.js';
 import {RecapAdapter} from './Recap.js';
 import {PlanAdapter} from './Plan.js';
 import {ProgressAdapter} from './Progress.js';
-export const ADAPTERS={Workout:WorkoutAdapter,Recap:RecapAdapter,Plan:PlanAdapter,Progress:ProgressAdapter};
+import {ExercisesAdapter} from './Exercises.js';
+export const ADAPTERS={Workout:WorkoutAdapter,Recap:RecapAdapter,Plan:PlanAdapter,Progress:ProgressAdapter,Exercises:ExercisesAdapter};
 // Phone board → tablet board used at ≥840px.
-export const TABLET={Workout:'WorkoutTablet',Recap:'RecapTablet',Plan:'PlanTablet',Progress:'ProgressTablet'};
+export const TABLET={Workout:'WorkoutTablet',Recap:'RecapTablet',Plan:'PlanTablet',Progress:'ProgressTablet',Exercises:'ExercisesTablet'};

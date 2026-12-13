@@ -2333,3 +2333,28 @@
   #root .wpb.wpb-rewrite-shell .wpb-scheduled-setup-exercise{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 16px}
   #root .wpb.wpb-rewrite-shell .wpb-scheduled-setup-exercise>:not(label){grid-column:1/-1}
 }
+
+/* Program: current training before administration. Keep the directory
+   immediately reachable from the existing header shortcut. */
+#root .wpb.wpb-rewrite-shell .wpb-program-training-overview{
+  display:grid;gap:16px;min-width:0;
+}
+#root .wpb.wpb-rewrite-shell [data-program-section-directory]{
+  container-type:inline-size;container-name:program-directory;
+  padding-block:8px;
+}
+#root .wpb.wpb-rewrite-shell [data-program-section-directory] .wpb-ui-list-item{
+  min-height:56px;padding-block:8px;border-radius:0;
+  border-block-end:1px solid var(--pi-m3-outline-variant);
+}
+#root .wpb.wpb-rewrite-shell [data-program-section-directory] .wpb-ui-list-item:last-child{border-block-end:0}
+#root .wpb.wpb-rewrite-shell [data-program-section-directory] .wpb-ui-list-leading{
+  background:transparent;color:var(--pi-m3-on-surface-variant);
+}
+#root .wpb.wpb-rewrite-shell [data-program-section-directory] .wpb-ui-list-content{overflow-wrap:anywhere}
+@media(min-width:840px){
+  #root .wpb.wpb-rewrite-shell [data-program-section-directory]{
+    grid-template-columns:repeat(2,minmax(0,1fr));column-gap:16px;
+  }
+  #root .wpb.wpb-rewrite-shell [data-program-section-directory]>.wpb-rewrite-program-directory-title{grid-column:1/-1}
+}

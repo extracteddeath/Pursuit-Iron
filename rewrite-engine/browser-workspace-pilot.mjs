@@ -8360,6 +8360,84 @@ export async function runBrowserAutoCoachPilot(){
             check(w.finishedWorkouts.at(-1).executionGroups.some(g=>g.schedule?.kind==='unequal_live_v1'),'unequal completed group cold replay');
             console.log('M3E_UNEQUAL_PAIR_MOUNTED',JSON.stringify({actual:true,review:true,explicitMode:true,exactOrder:true,tailRest:true,coldActive:true,receipts:true,coldCompleted:true,history:true}));
         }
+        // Real eight-set short-height fixture, issued by the same owner
+        // as every scheduled workout. Geometry is measured only after the
+        // installed app stylesheet and actual viewport are ready.
+        if(typeof window.setDefinitiveCompactViewport==='function'){
+            const input8=structuredClone(shortInput),phase8=input8.phases[0];
+            phase8.id='compact-eight';phase8.weeks=1;
+            phase8.visits=phase8.visits.slice(0,1).map(v=>({...v,requiredSets:8,minimumVisitSets:8,maximumSets:8}));
+            phase8.minimumWorkingSets=phase8.maximumWorkingSets=8;
+            input8.athleteDoseBounds=input8.athleteDoseBounds.slice(0,1).map(v=>({...v,min:8000,preferred:8000,max:8000}));
+            const before=await store.read(),made=await controller.reviewPlan({operation:'create_program',expectedWorkspaceRevision:before.revision,
+                targetPolicyVersion:'rewrite-v1',newPlanId:'browser-compact-eight',preferences:shortPrefs,
+                construction:{kind:'explicit',preferences:shortPrefs,input:input8},calendar:{}});
+            check(made.status==='operation_review','eight-set plan '+JSON.stringify(made).slice(0,2000));
+            check((await controller.acceptPlan(made,approved(made),'browser-compact-eight-create')).status==='transaction_committed','eight-set plan committed');
+            const date='2027-04-06',wall=Date.parse(date+'T15:00Z');
+            let sample={timebaseId:'compact-eight-clock',wallMs:wall,elapsedMs:0};
+            const ui=createTrainingScreenSession(controller,{today:()=>date,clock:()=>sample,newId:()=> 'compact-eight-ui-'+(++ids)});
+            await ui.select('browser-compact-eight');
+            const host=document.createElement('div');document.body.append(host);const root=createRoot(host);
+            const wait=async(fn,msg)=>{const until=performance.now()+8000;while(performance.now()<until){const v=fn();if(v)return v;await new Promise(r=>setTimeout(r,20));}throw Error(msg+' '+host.textContent);};
+            const button=title=>[...host.querySelectorAll('button')].find(b=>b.textContent===title&&!b.disabled);
+            const rowEl=id=>[...host.querySelectorAll('[data-row-id]')].find(e=>e.dataset.rowId===id);
+            const tick=ms=>{sample={...sample,wallMs:sample.wallMs+ms,elapsedMs:sample.elapsedMs+ms};};
+            try{
+                root.render(createElement(RewriteTrainingScreen,{session:ui}));
+                (await wait(()=>button('Start workout'),'eight-set prepare')).click();
+                const prep=await wait(()=>host.querySelector('[data-scheduled-preparation]:not([hidden])'),'eight-set equipment');
+                for(const field of prep.querySelectorAll('input[type=number]:not(:disabled)'))if(field.value==='')field.value='40';
+                (await wait(()=>button('Review prescribed sets'),'eight-set review')).click();
+                (await wait(()=>button('Start reviewed workout'),'eight-set start')).click();
+                await wait(()=>host.querySelector('[data-row-id]'),'eight-set rendered');
+                const issued=await store.read(),rows=issued.activeWorkout.rows;
+                check(rows.length===8&&rows.every(r=>r.kind==='working'),'actual eight issued working sets');
+                for(const row of rows.slice(0,4)){
+                    tick(120000);
+                    const form=await wait(()=>rowEl(row.id)?.querySelector('form button[type=submit]:not(:disabled)')?.form,'first four actuals');
+                    form.elements.rir.value='2';form.requestSubmit();
+                    await wait(()=>rowEl(row.id)?.dataset.rowStatus==='performed'&&host.querySelector('main')?.getAttribute('aria-busy')==='false','four actuals settled');
+                }
+                const resting=await store.read();
+                check(resting.activeWorkout.rows.filter(r=>r.status==='performed').length===4&&!!resting.activeWorkout.timer,'four actuals and real rest');
+                check(!document.getElementById('root'),'isolated compact visual root');host.id='root';
+                const {readPresentationTheme,applyPresentationTheme}=await import('../modules/presentation-theme.js');
+                applyPresentationTheme(readPresentationTheme(),{storage:{setItem(){}}});
+                await window.prepareVerifiedOverviewStyles?.();
+                await window.setDefinitiveCompactViewport(360,640);
+                await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+                const main=host.querySelector('main'),dock=host.querySelector('[data-workout-navigation]'),bounds=el=>el.getBoundingClientRect();
+                main.scrollTop=0;
+                const all=rows.map(r=>rowEl(r.id)),rects=all.map(bounds),frame=bounds(main),footer=bounds(dock),top=bounds(host.querySelector('[data-workout-header]'));
+                const geometry={width:innerWidth,height:innerHeight,rows:all.length,heights:rects.map(r=>r.height),
+                    contained:rects.every(r=>r.left>=frame.left-1&&r.right<=frame.right+1&&r.top>=top.bottom-1&&r.bottom<=frame.bottom+1),
+                    nonoverlap:rects.slice(1).every((r,i)=>r.top>=rects[i].bottom-1),
+                    touch:all.every(el=>bounds(el.querySelector('.wpb-compact-set-summary')).height>=47.9),
+                    rest:bounds(dock.querySelector('[data-rest-card]')).height>0,footerInFlow:footer.top>=frame.bottom-1&&footer.bottom<=innerHeight+1};
+                await window.captureVerifiedOverview?.('definitive-eight-set-resting-360x640');
+                check(geometry.rows===8&&geometry.heights.every(h=>h>=51&&h<=54)&&geometry.contained&&geometry.nonoverlap&&geometry.touch&&geometry.rest&&geometry.footerInFlow,'definitive eight-set fit '+JSON.stringify(geometry));
+                const activeRow=rowEl(rows[4].id),summary=activeRow.querySelector('.wpb-compact-set-summary');summary.click();
+                const reps=await wait(()=>activeRow.querySelector('input[name="reps"]'),'compact numeric editor');reps.focus();
+                await window.setDefinitiveCompactViewport(360,390);
+                await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+                check(reps.isConnected&&document.activeElement===reps&&bounds(reps).height>=47.9,'focused compact numeric editor retained');
+                await window.captureVerifiedOverview?.('definitive-eight-set-keyboard-height');
+                reps.blur();await window.setDefinitiveCompactViewport(360,640);summary.click();
+                check(same(resting,await store.read()),'compact fit and keyboard-height changes do not write actuals');
+                await window.setDefinitiveCompactViewport(393,852);
+                for(const row of rows.slice(4)){
+                    tick(120000);
+                    const form=await wait(()=>rowEl(row.id)?.querySelector('form button[type=submit]:not(:disabled)')?.form,'remaining actuals');
+                    form.requestSubmit();await wait(()=>rowEl(row.id)?.dataset.rowStatus==='performed'&&host.querySelector('main')?.getAttribute('aria-busy')==='false','remaining set settled');
+                }
+                (await wait(()=>button('Finish workout'),'finish eight-set fixture')).click();
+                await wait(()=>host.querySelector('[data-workout-completion]'),'eight-set completion');
+                w=await store.read();check(!w.activeWorkout&&w.coachingReceipts.filter(r=>r.workoutId===issued.activeWorkout.workoutId).flatMap(r=>r.sets).filter(r=>r.status==='performed').length===8,'eight actual receipts');
+                console.log('M3E_DEFINITIVE_EIGHT_SET_FIT',JSON.stringify({actual:true,geometry,keyboardHeightRetained:true,readOnly:true,receiptDose:true}));
+            }finally{root.unmount();host.remove();await window.setDefinitiveCompactViewport(393,852);}
+            await reopen();
+        }
         const futureTopologyEvidence=await runFutureTopologyBrowserJourney({store,controller,check,same,createTrainingScreenSession,RewriteTrainingScreen,createElement,createRoot,EXERCISES,calendarToday});
         const authoredTopologyEvidence=await runFutureTopologyBrowserJourney({store,controller,check,same,createTrainingScreenSession,RewriteTrainingScreen,createElement,createRoot,EXERCISES,calendarToday,anchored:true});
         const phaseStrategyEvidence=await runFutureTopologyBrowserJourney({store,controller,check,same,createTrainingScreenSession,RewriteTrainingScreen,createElement,createRoot,EXERCISES,calendarToday,anchored:true,phaseStrategy:true});

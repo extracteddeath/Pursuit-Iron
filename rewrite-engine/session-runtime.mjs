@@ -48,8 +48,9 @@ function validUnsetLoadExercise(ex,input){
             int(t.reps,context.reps[0],context.reps[1])&&t.rir===context.rir&&!t.repBridge&&!t.amrap&&!t.percentage&&!t.failure);
 }
 function unsetLoadActualStock(state,row,actual){
-    const q=state.issuance.exercises.find(e=>e.identity.slotId===row.identity.slotId)?.firstExposureLoad;
+    const issued=state.issuance.exercises.find(e=>e.identity.slotId===row.identity.slotId),q=issued?.firstExposureLoad;
     if(!q)return true;
+    if(!fields.every(k=>issued.identity[k]===row.identity[k]))return false;
     const stock=resolveLoadInventory(q.inventory);
     return stock.status==='inventory_ready'&&stock.unit===actual.unit&&actual.load>0&&stock.loads.includes(loadHundredths(actual.load));
 }
@@ -973,6 +974,10 @@ function reduceWorkoutInternal(state,event,replay){
             next.rows=undone.state.rows;break;
         }
         case 'switch_equipment': {
+            // Unset targets are bound to the confirmed initial equipment.
+            // A switch needs a separate first-exposure reassignment contract.
+            if(state.issuance.exercises.some(e=>e.firstExposureLoad&&e.identity.slotId===(event.review?.slotId??event.review?.identity?.slotId)))
+                return refuse('FIRST_EXPOSURE_EQUIPMENT_SWITCH_REQUIRES_REVIEW');
             const switched=applyUnstartedEquipmentSwitch(state,event);
             if(switched.status!=='equipment_switch_applied')return refuse(switched.reason);
             next.rows=switched.state.rows;
@@ -1213,6 +1218,7 @@ function reduceWorkoutInternal(state,event,replay){
             break;
         }
         case 'edit_pending':
+            if(row&&state.issuance.exercises.some(e=>e.firstExposureLoad&&e.identity.slotId===row.identity.slotId))return refuse('FIRST_EXPOSURE_LOG_ACTUAL_LOAD');
             if(!row||row.manualWarmup===true||row.kind==='extension'||row.status!=='pending'||!validActual(event.target)||
                 event.target.unit!==row.issuedTarget.unit||!int(event.target.restSeconds,0,900))
                 return refuse('INVALID_PENDING_EDIT');

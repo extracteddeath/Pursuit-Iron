@@ -634,3 +634,20 @@ test('manual Drop and Myo use final actual load, explicit consent, stop, separat
         assert.equal(amplifierExposure(s,receipts.receipts[0]).type,type);assert.deepEqual(restoreWorkout(s).state,s);
     }
 });
+
+
+test('prefilled final effort cannot trigger any amplifier; same numeric reported effort can',()=>{
+    for(const type of ['myo_reps','drop_set','lengthened_partials']){
+        let s=start(type);s=complete(s,0,actual(100));s=complete(s,1,actual(100));
+        const draft=complete(s,2,{...actual(90),rirSource:'prefilled'});
+        assert.equal(draft.rows.length,3);
+        assert.equal(draft.rows[2].extensionResolution,'FINAL_WORKING_EFFORT_NOT_REPORTED');
+        assert.equal(restRemainingSeconds(draft,draft.lastEventAt),90);
+        assert.deepEqual(restoreWorkout(draft).state,draft);
+        const reported=complete(s,2,{...actual(90),rirSource:'reported'});
+        assert.ok(reported.rows.length>3);
+        assert.equal(reported.rows[3].baseRowId,reported.rows[2].id);
+        assert.equal(reported.rows[3].target.load,type==='drop_set'?70:90);
+        assert.deepEqual(restoreWorkout(reported).state,reported);
+    }
+});

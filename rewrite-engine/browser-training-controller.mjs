@@ -37,7 +37,7 @@ import {reviewVolumeExperimentOutcome,reviewVolumeExperiment,reviewVolumeExperim
 import {deriveBrowserRenewalInputs,deriveVolumeExperimentTemplate} from './browser-renewal-inputs.mjs';
 import {planWeekHistory} from './continuous-history.mjs';
 import {trainingModeView} from './training-mode-view.mjs';
-import {restoreWorkout,workoutExerciseBySlot,workoutReceipts,freestyleStockInventory,freestyleDeferredConvention} from './session-runtime.mjs';
+import {restoreWorkout,reviewLiveSubstitutionUndo,workoutExerciseBySlot,workoutReceipts,freestyleStockInventory,freestyleDeferredConvention} from './session-runtime.mjs';
 import {executablePredecessor} from './catalog-contract.mjs';
 import {liveCustomExerciseSnapshots,mergeHistoricalCustomCatalog,freestyleCatalogEntry} from './custom-exercise-catalog.mjs';
 import {projectWorkoutClock,projectWorkoutDuration,reviewRestAlert,reconcileRestAlert} from './workout-clock.mjs';
@@ -1659,6 +1659,11 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                 archivedHistoryCount:reference.archivedRecords});
         },
         async readLiveAdditionOptions(request){return readScheduledLiveAdditionOptions(await store.read(),clone(request));},
+        async reviewLiveSubstitutionUndo({expectedWorkspaceRevision,expectedRevision,sourceSlotId}={}){
+            const w=await store.read(),restored=restoreWorkout(w.activeWorkout);
+            if(w.revision!==expectedWorkspaceRevision||restored.status!=='session_ready'||restored.state.revision!==expectedRevision)return refused('WORKOUT_VIEW_STALE');
+            return reviewLiveSubstitutionUndo(restored.state,sourceSlotId);
+        },
         async readLiveSubstitutionOptions(request){return readScheduledLiveSubstitutionOptions(await store.read(),clone(request));},
         async reviewLiveSubstitution(request){return reviewScheduledLiveSubstitution(await store.read(),clone(request));},
         async reviewLiveExerciseAddition(request){return reviewScheduledLiveExerciseAddition(await store.read(),clone(request));},

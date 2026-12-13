@@ -7116,6 +7116,9 @@ export async function runBrowserAutoCoachPilot(){
                 const overviewRead=await controller.readPerformanceDashboard({scope:flexScope,overviewAsOf,timeZone:overviewZone}),overview=overviewRead.overview;
                 const actualOverview=await wait(()=>host.querySelector('[data-verified-progress-overview]'),'actual Progress overview');
                 check(overview?.status==='ready'&&overview.days.length===28&&overview.week.workouts>=1&&overview.week.workingSets>0,'actual completed history overview');
+                const lead=actualOverview.querySelector('[data-progress-overview-lead]'),weekHero=lead?.querySelector('.wpb-progress-week-hero'),consistency=lead?.querySelector('.wpb-progress-consistency-count');
+                check(lead&&weekHero&&consistency&&Number(weekHero.querySelector('[data-overview-workouts] strong').textContent)===overview.week.workouts&&Number(consistency.querySelector('strong').textContent)===overview.trainedDays&&lead.querySelectorAll('[data-overview-day]').length===28,'adaptive Progress lead uses exact weekly count and verified consistency');
+                console.log('M3E_PROGRESS_ADAPTIVE_LEAD',JSON.stringify({actual:true,workouts:overview.week.workouts,trainedDays:overview.trainedDays,calendarDays:28,exactSummary:true,immutable:same(after,await store.read())}));
                 const dayNodes=[...actualOverview.querySelectorAll('[data-overview-day]')];
                 const zoneDate=at=>{const p=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:overviewZone,year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(at).map(x=>[x.type,x.value]));return p.year+'-'+p.month+'-'+p.day;};
                 const completed=after.finishedWorkouts.filter(s=>s.finishedAt<=overviewAsOf),weekActual=completed.filter(s=>zoneDate(s.finishedAt)>=overview.from&&zoneDate(s.finishedAt)<=overview.through);

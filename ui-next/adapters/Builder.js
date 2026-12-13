@@ -8,6 +8,7 @@ import {Adapter} from '../board.js';
 import {normalizeBuilderChoices,editBuilderTopology,builderDays,BUILDER_SPLITS} from '../../rewrite-engine/browser-builder-choices.mjs';
 import {methodPolicyForSplit,publicSplitName} from '../../modules/next-engine/method-policy.js';
 import {exerciseName,doseText} from '../models/today.mjs';
+import {builderDraft,resetBuilderDraft,ADV_DEFAULTS,EQUIPMENT_PRESETS} from '../models/builder-draft.mjs';
 
 const MUSCLES=[['Chest','chest'],['Lats','back'],['Upper back','traps'],['Side delts','side_delts'],['Rear delts','rear_delts'],['Biceps','biceps'],['Triceps','triceps'],
     ['Quads','quads'],['Hamstrings','hamstrings'],['Glutes','glutes'],['Calves','calves'],['Forearms','forearms'],['Abs','core'],['Neck','neck']];
@@ -30,19 +31,25 @@ export class BuilderAdapter extends Adapter{
     constructor(ctx){
         super(ctx);
         const split=ctx.params?.split,days=split?(BUILDER_SPLITS[split]??[4]).find(d=>d>=3&&d<=6)??4:4;
-        this.state={step:0,kind:1,goal:0,exp:1,days,len:60,split:split??recommend(days),mus:{},review:null,msg:''};
+        // Returning from Advanced settings resumes the same draft; a template
+        // or a fresh "New program" starts a new one.
+        if(builderDraft.state&&!split&&ctx.params?.resume)this.state={...builderDraft.state,review:null,msg:''};
+        else{resetBuilderDraft();this.state={step:0,kind:1,goal:0,exp:1,days,len:60,split:split??recommend(days),mus:{},review:null,msg:''};}
+        builderDraft.state=this.state;
+        if(this.state.step===5)void this.review();
     }
+    setState(u){super.setState(u);builderDraft.state=this.state;}
     choices(){
-        const S=this.state,p=this.screen.plan?.preferences??{},ops=['create_program','create_cycle','create_continuous'];
+        const S=this.state,A={...ADV_DEFAULTS,...builderDraft.adv},ops=['create_program','create_cycle','create_continuous'];
         const phases=S.kind===0?[[GOAL_PHASE[S.goal],6]]:S.kind===1?CYCLE[S.goal]:[[GOAL_PHASE[S.goal],6]];
         const name=publicSplitName(S.split)+' · '+S.days+' days',named=methodPolicyForSplit(S.split).mode==='pursuit_interpretation';
         const base={name,operation:ops[S.kind],...(S.kind===2?{preset:'auto_coach',goal:S.goal===0?'hypertrophy':'manual'}:{}),
-            experience:['novice','intermediate','advanced'][S.exp],volumeApproach:p.volumeApproach??'balanced',minutes:S.len,barbellCap:p.barbellCap??2,
-            equipment:p.equipment??['barbell','bench','rack','dumbbell','machine','cable'],
+            experience:['novice','intermediate','advanced'][S.exp],volumeApproach:A.volumeApproach,minutes:S.len,barbellCap:A.barbellCap,
+            equipment:[...EQUIPMENT_PRESETS[A.equipment].list],
             musclePriorities:Object.fromEntries(Object.entries(S.mus).filter(([,v])=>v).map(([k,v])=>[k,v===1?'high':'maintenance'])),
-            allowBodyweight:p.allowBodyweight??true,allowTricepsOnLower:p.allowTricepsOnLower??true,allowSupersets:p.allowSupersets??true,includeWarmups:p.includeWarmups??true,
-            automaticPairing:'none',strengthStyle:p.strengthStyle??'top_backoff',
-            split:null,count:S.days,phases:named?[{phase:'hypertrophy_accumulation',weeks:NAMED_WEEKS[S.split]??6}]:phases.map(([phase,weeks])=>({phase,weeks})),anchors:[],excludedExerciseIds:[]};
+            allowBodyweight:A.allowBodyweight,allowTricepsOnLower:A.allowTricepsOnLower,allowSupersets:A.allowSupersets,includeWarmups:A.includeWarmups,
+            automaticPairing:A.allowSupersets?A.automaticPairing:'none',strengthStyle:A.strengthStyle,
+            split:null,count:S.days,phases:named?[{phase:'hypertrophy_accumulation',weeks:NAMED_WEEKS[S.split]??6}]:phases.map(([phase,weeks])=>({phase,weeks:A.blockWeeks??weeks})),anchors:[],excludedExerciseIds:[]};
         return editBuilderTopology(base,S.split,S.days);
     }
     async review(){
@@ -58,6 +65,7 @@ export class BuilderAdapter extends Adapter{
         const rv=this.state.review;if(!rv||rv==='pending')return;
         const r=await this.run(()=>this.session.acceptPlanSettings({accepted:true,fingerprint:rv.approvalFingerprint}));
         if(/unresolved|refus/.test(r?.status??'')){this.setState({msg:'Not created · '+words(r?.reason)});return;}
+        resetBuilderDraft();
         this.ctx.go('Plan');
     }
     renderVals(){

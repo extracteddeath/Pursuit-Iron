@@ -110,6 +110,9 @@ function gen(node,ind){
         if(k==='href'){
             const m=v.match(/^([A-Za-z0-9]+)\.dc\.html(?:#.*)?$/);
             if(m){props.push('href:"#'+m[1]+'"','onClick:N(c,'+JSON.stringify(m[1])+')');continue;}
+            // Static link with params: "Builder.dc.html?resume=1" → $go('Builder',{resume:'1'})
+            const q=v.match(/^([A-Za-z0-9]+)\.dc\.html\?[^{}]*$/);
+            if(q){props.push('href:"#'+q[1]+'"','onClick:D(c,'+JSON.stringify(v)+')');continue;}
             if(v.includes('{{')){const e=expr(v);props.push('href:B('+e+')','onClick:D(c,'+e+')');continue;}
         }
         if(k==='class'&&isRoot){props.push('className:'+expr(v.replace(/\{\{\s*theme\s*\}\}/,'')));continue;}

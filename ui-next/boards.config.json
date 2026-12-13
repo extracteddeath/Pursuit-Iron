@@ -228,5 +228,15 @@
    "<span style=\"text-align:right\">Block 3</span><span style=\"text-align:right\">Block 4</span>": "<span style=\"text-align:right\">{{colA}}</span><span style=\"text-align:right\">{{colB}}</span>",
    "Block 4 is a draft from Coach. Changes there are reviewed before they apply.": "{{cmpNote}}"
   }
+ },
+ "BuilderAdvanced": {
+  "replace": {
+   "href=\"Builder.dc.html\"": "href=\"Builder.dc.html?resume=1\""
+  }
+ },
+ "BuilderAdvancedTablet": {
+  "replace": {
+   "href=\"BuilderTablet.dc.html\"": "href=\"BuilderTablet.dc.html?resume=1\""
+  }
  }
 }

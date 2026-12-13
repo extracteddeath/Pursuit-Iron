@@ -12,7 +12,7 @@ const TPL=[['full_body','Full body','Every session trains the whole body','3 d',
     ['ppl','Push / Pull / Legs','Higher volume','6 d','Split'],['ulppl','Upper / Lower + PPL','Five days, two rhythms','5 d','Split'],['pplul','PPL + Upper / Lower','Five days, push first','5 d','Split'],['arnold','Arnold split','Chest/back, shoulders/arms, legs','6 d','Split']];
 
 export class ProgramLibraryAdapter extends Adapter{
-    constructor(ctx){super(ctx);this.state={tab:0,tf:'All',code:''};this.free=null;}
+    constructor(ctx){super(ctx);this.state={tab:Number(ctx.params?.tab)||0,tf:'All',code:''};this.free=null;}
     mount(){void this.fetch(rev=>this.session.readFreestyleDashboard({workspaceRevision:rev})).then(f=>{this.free=f?.status==='freestyle_routines_ready'?f:null;this.forceUpdate();});}
     async open(p){
         if(p.id!==this.screen.selectedPlanId){
@@ -21,12 +21,18 @@ export class ProgramLibraryAdapter extends Adapter{
         }
         this.ctx.go('Plan');
     }
-    async share(){
-        const r=await this.run(()=>this.session.exportProgramShare({workspaceRevision:this.screen.workspaceRevision,kind:'program',title:''}),{refresh:false});
-        const code=r?.code??r?.share?.code;
+    async share(p){
+        const r=await this.run(()=>this.session.exportProgramShare({workspaceRevision:this.screen.workspaceRevision,kind:'cycle',title:p.name.slice(0,100)}),{refresh:false});
+        const code=['program_share_ready','program_cycle_share_ready'].includes(r?.status)?r.code:null;
         if(!code){this.setState({deadMsg:'No code · '+String(r?.reason??r?.status??'').toLowerCase().replace(/_/g,' ')});return;}
         try{await navigator.clipboard?.writeText(code);}catch{}
-        this.setState({deadMsg:'Share code copied: '+code});
+        this.setState({deadMsg:'Share code copied · paste it to whoever you’re sharing with'});
+    }
+    async duplicate(){
+        const rv=await this.run(()=>this.session.reviewReconstruction({workspaceRevision:this.screen.workspaceRevision,operation:'duplicate',calendar:{mode:'flexible'}}),{refresh:false});
+        if(rv?.status!=='operation_review'){this.setState({deadMsg:'Can’t duplicate · '+String(rv?.reason??rv?.status??'').toLowerCase().replace(/_/g,' ')});return;}
+        const r=await this.run(()=>this.session.acceptPlanSettings({accepted:true,fingerprint:rv.approvalFingerprint}));
+        this.setState({deadMsg:/unresolved|refus/.test(r?.status??'')?'Not duplicated · '+String(r?.reason??'').toLowerCase().replace(/_/g,' '):'Duplicated · the copy is now active'});
     }
     async importCode(){
         const code=this.state.code.trim();
@@ -45,16 +51,16 @@ export class ProgramLibraryAdapter extends Adapter{
         const plans=(s.library??[]).map(p=>{const on=p.id===s.selectedPlanId,done=p.completedWeeks>=p.weeks;
             return {n:p.name,tag:on?'ACTIVE':done?'FINISHED':'SAVED',d:[KIND[p.kind]??p.kind,SPLIT[p.split]??'',p.weeks+' weeks',p.completedWeeks?p.completedWeeks+' done':''].filter(Boolean).join(' · '),
                 bg:on?'var(--pc)':'var(--scl)',fg:on?'var(--opc)':'var(--os)',
-                acts:[act(on?'Open':'Switch to',()=>void this.open(p)),...(on?[act('Share code',()=>void this.share())]:[])]};});
+                acts:[act(on?'Open':'Switch to',()=>void this.open(p)),...(on?[act('Share code',()=>void this.share(p)),act('Duplicate',()=>void this.duplicate())]:[])]};});
         const routines=(this.free?.routines??[]).map(r=>({n:r.name,tag:'ROUTINE',d:'Routine · '+(r.exercises?.length??r.slots?.length??0)+' lifts',bg:'var(--scl)',fg:'var(--os)',
             acts:[act('Start',()=>this.ctx.go('QuickStart',{routineId:r.id}))]}));
-        const c=S.code.replace(/[^A-Za-z0-9]/g,'');
+        const c=S.code;
         return {
             tabs:['Yours','Templates','Code'].map((t,i)=>({t,...seg(S.tab===i),pick:()=>set({tab:i})})),tMine:S.tab===0,tTpl:S.tab===1,tCode:S.tab===2,
             mine:[...plans,...routines],
             tf:['All','Full body','Split'].map(t=>({t,...chip(S.tf===t),pick:()=>set({tf:t})})),
             tpl:TPL.filter(t=>S.tf==='All'||t[4]===S.tf).map(t=>({n:t[1],d:t[2],days:t[3],go:()=>this.ctx.go('Builder',{split:t[0]})})),
-            code:S.code,setCode:e=>set({code:e.target.value.toUpperCase().slice(0,64)}),codeOk:c.length>=10,codeBad:c.length>0&&c.length<10&&S.code.length>=6,
+            code:S.code,setCode:e=>set({code:e.target.value.trim()}),codeOk:c.length>=10,codeBad:c.length>0&&c.length<10&&S.code.length>=6,
             importCode:()=>void this.importCode(),
             toastOn:!!S.deadMsg,toast:S.deadMsg??'',hideToast:()=>set({deadMsg:''}),deadOn:!!S.deadMsg,deadMsg:S.deadMsg??'',deadHide:()=>set({deadMsg:''}),dead0:()=>this.ctx.go('Builder'),dead1:()=>void this.importCode(),dead2:()=>this.ctx.go('ImportProgram')
         };

@@ -12,6 +12,7 @@ import {InjuriesAdapter} from './Injuries.js';
 import {SearchAdapter} from './Search.js';
 import {ToolsAdapter} from './Tools.js';
 import {ProgramLibraryAdapter} from './ProgramLibrary.js';
-export const ADAPTERS={Workout:WorkoutAdapter,Recap:RecapAdapter,Plan:PlanAdapter,Progress:ProgressAdapter,Exercises:ExercisesAdapter,You:YouAdapter,Settings:SettingsAdapter,Coach:CoachAdapter,Session:SessionAdapter,Gyms:GymsAdapter,Injuries:InjuriesAdapter,Search:SearchAdapter,Tools:ToolsAdapter,ProgramLibrary:ProgramLibraryAdapter};
+import {BuilderAdapter} from './Builder.js';
+export const ADAPTERS={Workout:WorkoutAdapter,Recap:RecapAdapter,Plan:PlanAdapter,Progress:ProgressAdapter,Exercises:ExercisesAdapter,You:YouAdapter,Settings:SettingsAdapter,Coach:CoachAdapter,Session:SessionAdapter,Gyms:GymsAdapter,Injuries:InjuriesAdapter,Search:SearchAdapter,Tools:ToolsAdapter,ProgramLibrary:ProgramLibraryAdapter,Builder:BuilderAdapter};
 // Phone board → tablet board used at ≥840px.
-export const TABLET={Workout:'WorkoutTablet',Recap:'RecapTablet',Plan:'PlanTablet',Progress:'ProgressTablet',Exercises:'ExercisesTablet',You:'YouTablet',Settings:'SettingsTablet',Coach:'CoachTablet',Gyms:'GymsTablet',Injuries:'InjuriesTablet',Search:'SearchTablet'};
+export const TABLET={Workout:'WorkoutTablet',Recap:'RecapTablet',Plan:'PlanTablet',Progress:'ProgressTablet',Exercises:'ExercisesTablet',You:'YouTablet',Settings:'SettingsTablet',Coach:'CoachTablet',Gyms:'GymsTablet',Injuries:'InjuriesTablet',Search:'SearchTablet',Builder:'BuilderTablet',ProgramLibrary:'ProgramLibraryTablet'};

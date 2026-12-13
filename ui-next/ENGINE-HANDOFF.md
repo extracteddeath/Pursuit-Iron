@@ -79,6 +79,12 @@ gap; **P3** = polish or data quality.
     - **Design:** Settings shows an "Engine update · stable — review what changes" banner, and Data has the Training engine section.
     - **Engine today:** No read exposes the engine version, channel or a pending update. The banner is hidden.
 
+## Programs and the builder
+
+17. **P2 · Builder session length below 40 minutes.** `normalizeBuilderChoices` refuses `minutes` under 40 (`INVALID_BUILDER_CHOICES`). The prototype's builder offers 20 min. ui-next shows 40 / 60 / 75 / 90 / 120 for now. Either allow 20–39 or confirm 40 is the floor, and the prototype will drop 20.
+18. **P2 · Short share codes.** `exportProgramShare` returns the whole program as a signed payload, thousands of characters long. The prototype's Code tab expects a short code that a person can read out or type (about 10 characters), with an error for a mistyped code. ui-next copies the long code to the clipboard and accepts a pasted one. A short code needs somewhere to resolve it, so this goes with Firebase accounts, not now. Until then the long code is the only path.
+19. **P3 · Remove a saved plan.** The session API has no command to delete or archive a plan from the library (only `duplicate` through `reviewReconstruction`, `rename_program` through `reviewPlanSettings`, and the internal cycle archives). The prototype's library manager (`LibraryManage`) needs a reviewed delete or archive.
+
 ## Behaviour the UI now handles (no change needed, but please keep stable)
 
 - **Clock timebase change.** After the app is reopened, every workout event is refused with `WORKOUT_CLOCK_REVIEW_REQUIRED` until `recoverClock` runs. The logger shows the board's "Workout restored" banner, recovers (`restart_remaining` when a rest timer is running), then retries the command once.
@@ -92,6 +98,8 @@ gap; **P3** = polish or data quality.
     - **Settings:** shows a summary row only.
     - **The logger's "Dark gym mode"** is a logger-only override that never changes the app setting.
     - **Classic screens:** The classic rewrite screens still draw Ember from `modules/presentation-theme.js` as 1111 orange `#FF8A3D`. The approved Ember is the tonal one (`tokens.json`, `#8F4C38` / `#FFB5A0`). Until those screens are replaced, the same palette id can look different between a classic fallback screen and a ui-next screen. Update the `ember` entry there, or keep the fallbacks to a minimum.
+
+20. **Classic screen crash on a profile with no plan (not engine logic, the classic view).** `browser-training-view.mjs` line ~7100 renders `FreestylePanel` when `freestyleDashboard?.workspaceRevision===screen.workspaceRevision`. With no dashboard and a screen that has no `workspaceRevision`, both sides are `undefined`, so it renders with `dashboard:null` and throws at `dashboard.options` (line 300). A `freestyleDashboard&&` guard fixes it.
 
 ## Already with the other developer (not repeated here)
 

@@ -1,0 +1,92 @@
+// New program — board Builder (+ Tablet). Six steps map onto the engine's
+// builder choices (normalizeBuilderChoices); reaching the review step runs
+// reviewCreatePlan, whose dose ledger fills "Weekly direct sets" and whose
+// first session is the Day 1 preview. Create = acceptPlanSettings → Plan.
+// Equipment, session cap and strength style come from the current plan when
+// there is one (BuilderAdvanced edits them; not ported yet).
+import {Adapter} from '../board.js';
+import {normalizeBuilderChoices,BUILDER_SPLITS} from '../../rewrite-engine/browser-builder-choices.mjs';
+import {exerciseName,doseText} from '../models/today.mjs';
+
+const MUSCLES=[['Chest','chest'],['Lats','back'],['Upper back','traps'],['Side delts','side_delts'],['Rear delts','rear_delts'],['Biceps','biceps'],['Triceps','triceps'],
+    ['Quads','quads'],['Hamstrings','hamstrings'],['Glutes','glutes'],['Calves','calves'],['Forearms','forearms'],['Abs','core'],['Neck','neck']];
+const LABEL=Object.fromEntries([...MUSCLES.map(([l,k])=>[k,l]),['front_delts','Front delts'],['adductors','Adductors'],['abductors','Abductors'],['lower_back','Lower back']]);
+const SPLITS=[['full_body','Full body','Every muscle 2–3× a week.'],['upper_lower','Upper / Lower','Fewer exercises per day, more time per muscle.'],
+    ['ulppl','Upper / Lower / Push / Pull / Legs','High weekly volume; longer sessions.'],['ppl','Push / Pull / Legs','Classic; each muscle once or twice a week.'],
+    ['pplul','Push / Pull / Legs / Upper / Lower','Five days, push first.'],['arnold','Arnold split','Chest/back, shoulders/arms, legs, twice.']];
+const GOAL_PHASE=['hypertrophy_accumulation','strength_accumulation','mixed_accumulation'];
+const CYCLE=[[['hypertrophy_accumulation',5],['mixed_accumulation',4]],[['hypertrophy_accumulation',4],['strength_accumulation',4],['peak',2]],[['hypertrophy_accumulation',5],['strength_accumulation',4]]];
+const LENS=[40,60,75,90,120]; // engine floor is 40 min (ENGINE-HANDOFF 17)
+const recommend=days=>days<=3?'full_body':days===4?'upper_lower':days===5?'ulppl':'ppl';
+const words=r=>String(r??'').toLowerCase().replace(/_/g,' ');
+
+export class BuilderAdapter extends Adapter{
+    constructor(ctx){
+        super(ctx);
+        const split=ctx.params?.split,days=split?(BUILDER_SPLITS[split]??[4]).find(d=>d>=3&&d<=6)??4:4;
+        this.state={step:0,kind:1,goal:0,exp:1,days,len:60,split:split??recommend(days),mus:{},review:null,msg:''};
+    }
+    choices(){
+        const S=this.state,p=this.screen.plan?.preferences??{},ops=['create_program','create_cycle','create_continuous'];
+        const phases=S.kind===0?[[GOAL_PHASE[S.goal],6]]:S.kind===1?CYCLE[S.goal]:[[GOAL_PHASE[S.goal],6]];
+        const name=SPLITS.find(s=>s[0]===S.split)[1]+' · '+S.days+' days';
+        return {name,operation:ops[S.kind],...(S.kind===2?{preset:'auto_coach',goal:S.goal===0?'hypertrophy':'manual'}:{}),
+            experience:['novice','intermediate','advanced'][S.exp],volumeApproach:p.volumeApproach??'balanced',minutes:S.len,barbellCap:p.barbellCap??2,
+            equipment:p.equipment??['barbell','bench','rack','dumbbell','machine','cable'],
+            musclePriorities:Object.fromEntries(Object.entries(S.mus).filter(([,v])=>v).map(([k,v])=>[k,v===1?'high':'maintenance'])),
+            allowBodyweight:p.allowBodyweight??true,allowTricepsOnLower:p.allowTricepsOnLower??true,allowSupersets:p.allowSupersets??true,includeWarmups:p.includeWarmups??true,
+            automaticPairing:'none',strengthStyle:p.strengthStyle??'top_backoff',split:S.split,count:S.days,
+            phases:phases.map(([phase,weeks])=>({phase,weeks})),anchors:[],excludedExerciseIds:[]};
+    }
+    async review(){
+        const q=this.choices(),n=normalizeBuilderChoices(q);
+        if(n.status!=='builder_ready'){this.setState({review:null,msg:'These choices don’t build · '+words(n.reason)});return;}
+        this.setState({review:'pending',msg:''});
+        const r=await this.run(()=>this.session.reviewCreatePlan({workspaceRevision:this.screen.workspaceRevision,operation:q.operation,
+            preferences:n.preferences,kind:n.kind,input:n.input,configuration:n.configuration,calendar:n.calendar}),{refresh:false});
+        if(r?.status!=='operation_review'){this.setState({review:null,msg:r?.reason==='ACTIVE_WORKOUT_LOCK'?'Finish or end your workout first, then create the program.':'Can’t build this · '+words(r?.reason)});return;}
+        this.setState({review:r});
+    }
+    async create(){
+        const rv=this.state.review;if(!rv||rv==='pending')return;
+        const r=await this.run(()=>this.session.acceptPlanSettings({accepted:true,fingerprint:rv.approvalFingerprint}));
+        if(/unresolved|refus/.test(r?.status??'')){this.setState({msg:'Not created · '+words(r?.reason)});return;}
+        this.ctx.go('Plan');
+    }
+    renderVals(){
+        const S=this.state,set=o=>this.setState({...o,review:null}),step=S.step;
+        const sel=on=>({r:on?'16px':'28px',bg:on?'var(--p)':'var(--scl)',fg:on?'var(--op)':'var(--os)',on:on?'true':'false'});
+        const pill=on=>({r:on?'12px':'999px',bg:on?'var(--p)':'var(--sch)',fg:on?'var(--op)':'var(--os)',on:on?'true':'false'});
+        const rv=S.review&&S.review!=='pending'?S.review:null;
+        const ledger=rv?.proposal?.diff?.[0]?.doseComparison?.ledger??[];
+        const direct=ledger.filter(x=>x.id.startsWith('direct.')).map(x=>({k:x.id.slice(7),v:Math.round((Number(x.after)||0)/1000)}));
+        const prio=S.mus,rows=direct.filter(x=>x.v>0||prio[x.k]).sort((a,b)=>(prio[b.k]===1)-(prio[a.k]===1)||b.v-a.v).slice(0,8);
+        const day1=rv?.proposal?.plan?.weeks?.[0]?.sessions?.[0];
+        const preview=day1?'Day 1 preview: '+day1.exercises.slice(0,6).map(e=>exerciseName(this.screen,e.exerciseId??e.identity?.exerciseId)+' '+doseText(e).replace(' × ','×')).join(' · '):
+            S.review==='pending'?'Building your first block…':S.msg||'';
+        const weeks=this.choices().phases.reduce((n,p)=>n+p.weeks,0),splits=SPLITS.filter(s=>BUILDER_SPLITS[s[0]].includes(S.days));
+        return {
+            sT:step===0,s0:step===1,s1:step===2,s2:step===3,s3:step===4,s4:step===5,notLast:step<5,
+            kinds:[['Fixed program','One block that repeats. You change it when you want to.'],['Cycle','Blocks in phases, e.g. hypertrophy → strength → peak, with deloads.'],['Auto Coach','Continuous training. Each block is drafted from your results; you approve every change.']]
+                .map((k,i)=>({t:k[0],d:k[1],...sel(S.kind===i),pick:()=>set({kind:i})})),
+            stepTxt:(step+1)+' of 6',bars:[0,1,2,3,4,5].map(i=>i<=step?'var(--p)':'var(--schh)'),
+            back:()=>step>0&&this.setState({step:step-1}),backFg:step>0?'var(--p)':'var(--ol)',
+            next:()=>{const n=Math.min(5,step+1);this.setState({step:n});if(n===5&&!S.review)void this.review();},
+            goals:[['Hypertrophy','Build muscle. Moderate reps, volume drives progress.'],['Strength','Get stronger on the big lifts. Heavier top sets, lower reps.'],['Powerbuilding','Both: strength blocks around hypertrophy work.']]
+                .map((g,i)=>({t:g[0],d:g[1],...sel(S.goal===i),pick:()=>set({goal:i})})),
+            exp:['New','Intermediate','Advanced'].map((t,i)=>({t,on:S.exp===i?'true':'false',bg:S.exp===i?'var(--s)':'transparent',pick:()=>set({exp:i})})),
+            days:[3,4,5,6].map((d,i)=>{const on=S.days===d;return {t:d,on:on?'true':'false',bg:on?'var(--p)':'var(--sch)',fg:on?'var(--op)':'var(--os)',
+                r:on?'16px':(i===0?'28px 8px 8px 28px':i===3?'8px 28px 28px 8px':'8px'),
+                pick:()=>set({days:d,split:BUILDER_SPLITS[S.split].includes(d)?S.split:recommend(d)})};}),
+            lens:LENS.map(m=>({t:m+' min',...pill(S.len===m),pick:()=>set({len:m})})),
+            splits:splits.map(s=>({t:s[1],d:s[2],rec:s[0]===recommend(S.days),...sel(S.split===s[0]),pick:()=>set({split:s[0]})})),
+            musc:MUSCLES.map(([t,k])=>{const v=S.mus[k]||0;
+                return {t,stLbl:['normal','focus','reduce'][v],icon:['','+ ','− '][v],r:v===1?'12px':'999px',bg:v===1?'var(--p)':(v===2?'var(--tc)':'var(--sch)'),fg:v===1?'var(--op)':(v===2?'var(--otc)':'var(--os)'),
+                    tap:()=>set({mus:{...S.mus,[k]:(v+1)%3}})};}),
+            sum:[{v:S.days+'×',l:'per week'},{v:'≤'+S.len+'m',l:'per session'},S.kind===0?{v:weeks+' wk',l:'repeats'}:S.kind===1?{v:weeks+' wk',l:this.choices().phases.length+' blocks'}:{v:'Ongoing',l:'blocks you approve'}],
+            rev:rows.map(r=>({m:LABEL[r.k]??r.k,v:r.v,w:Math.min(100,r.v/20*100)+'%',c:prio[r.k]===1?'var(--p)':(prio[r.k]===2?'#C9A35A':'var(--ov)')})),
+            focusCount:Object.values(S.mus).filter(v=>v===1).length,
+            preview,create:()=>void this.create(),createOff:!rv||this.busy,createOp:rv&&!this.busy?'1':'.5'
+        };
+    }
+}

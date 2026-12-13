@@ -194,5 +194,23 @@
   "replace": {
    "<span class=\"emph\" style=\"font-size:17px\">Upper / Lower \u00b7 4 days</span><span style=\"font-size:13px;color:var(--osv);line-height:18px\">Shared by a friend \u00b7 4 days \u00b7 6-week blocks. 3 lifts need equipment you don't have; they'll be swapped in review.</span><a href=\"Builder.dc.html\" style=\"height:44px;border-radius:999px;background:var(--p);color:var(--op);font-size:14px;font-weight:700;display:flex;align-items:center;justify-content:center\">Review and add</a>": "<span class=\"emph\" style=\"font-size:17px\">Shared program</span><span style=\"font-size:13px;color:var(--osv);line-height:18px\">Pursuit checks it against your gym and swaps lifts you can't load. You review every change before it's added.</span><button onClick=\"{{importCode}}\" style=\"height:44px;border-radius:999px;background:var(--p);color:var(--op);font-size:14px;font-weight:700;display:flex;align-items:center;justify-content:center\">Review and add</button>"
   }
+ },
+ "Builder": {
+  "replace": {
+   "Day 1 preview: Back Squat 4\u00d76\u20138 \u00b7 Chest-Supported Row 3\u00d78\u201312 \u00b7 Incline DB Press 3\u00d78\u201312 \u00b7 RDL 3\u00d78 \u00b7 Cable Lateral Raise 3\u00d712\u201320": "{{preview}}",
+   "<a href=\"Plan.dc.html\" class=\"emph\" style=\"flex:1;height:52px;border-radius:999px;background:var(--p);color:var(--op);font-size:16px;display:flex;align-items:center;justify-content:center\">Create program</a>": "<button onClick=\"{{create}}\" disabled=\"{{createOff}}\" class=\"emph\" style=\"flex:1;height:52px;border-radius:999px;background:var(--p);color:var(--op);font-size:16px;display:flex;align-items:center;justify-content:center;opacity:{{createOp}}\">Create program</button>",
+   "href=\"Data.dc.html\"": "href=\"ProgramLibrary.dc.html?tab=2\""
+  }
+ },
+ "BuilderTablet": {
+  "replace": {
+   "Day 1 preview: Back Squat 4\u00d76\u20138 \u00b7 Chest-Supported Row 3\u00d78\u201312 \u00b7 Incline DB Press 3\u00d78\u201312 \u00b7 RDL 3\u00d78 \u00b7 Cable Lateral Raise 3\u00d712\u201320": "{{preview}}",
+   "<a href=\"PlanTablet.dc.html\" class=\"emph\" style=\"flex:1;height:52px;border-radius:999px;background:var(--p);color:var(--op);font-size:16px;display:flex;align-items:center;justify-content:center\">Create program</a>": "<button onClick=\"{{create}}\" disabled=\"{{createOff}}\" class=\"emph\" style=\"flex:1;height:52px;border-radius:999px;background:var(--p);color:var(--op);font-size:16px;display:flex;align-items:center;justify-content:center;opacity:{{createOp}}\">Create program</button>"
+  }
+ },
+ "ProgramLibraryTablet": {
+  "replace": {
+   "<span class=\"emph\" style=\"font-size:17px\">Upper / Lower \u00b7 4 days</span><span style=\"font-size:13px;color:var(--osv);line-height:18px\">Shared by a friend \u00b7 4 days \u00b7 6-week blocks. 3 lifts need equipment you don't have; they'll be swapped in review.</span><a href=\"BuilderTablet.dc.html\" style=\"height:44px;border-radius:999px;background:var(--p);color:var(--op);font-size:14px;font-weight:700;display:flex;align-items:center;justify-content:center\">Review and add</a>": "<span class=\"emph\" style=\"font-size:17px\">Shared program</span><span style=\"font-size:13px;color:var(--osv);line-height:18px\">Pursuit checks it against your gym and swaps lifts you can't load. You review every change before it's added.</span><button onClick=\"{{importCode}}\" style=\"height:44px;border-radius:999px;background:var(--p);color:var(--op);font-size:14px;font-weight:700;display:flex;align-items:center;justify-content:center\">Review and add</button>"
+  }
  }
 }

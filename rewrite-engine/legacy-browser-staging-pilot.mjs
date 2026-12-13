@@ -3730,15 +3730,18 @@ try{
             await setBuilderField('Weekly split','ppl');
             await setBuilderField('Days per week','3');
             await setBuilderField('Maximum minutes per workout','40');
-            assert.ok(await page.evaluate(()=>{
+            const builderContract=await page.evaluate(()=>{
                 const builder=document.querySelector('.wpb-rewrite-builder'),summary=builder?.querySelector('[data-builder-summary]');
                 const groups=[...builder?.querySelectorAll('legend')??[]].map(x=>x.textContent);
                 const split=[...builder.querySelectorAll('label')].find(l=>l.firstChild?.textContent==='Weekly split');
-                return groups.length===8&&groups.includes('Weekly schedule')&&groups.includes('Required strength lifts')&&
-                    split.querySelector('select').selectedOptions[0].textContent==='PPL'&&
-                    summary?.textContent.includes('3 days/week · 40 min/workout')&&builder.querySelectorAll('.wpb-rewrite-day-sequence>div').length===3&&
-                    builder.scrollWidth<=builder.clientWidth+2;
-            }),'compact builder groups, exact selected summary, weekly sequence and no horizontal overflow');
+                return {groups,split:split?.querySelector('select')?.selectedOptions[0]?.textContent,
+                    summary:summary?.textContent,days:builder.querySelectorAll('.wpb-rewrite-day-sequence>div').length,
+                    noOverflow:builder.scrollWidth<=builder.clientWidth+2};
+            });
+            assert.deepEqual(builderContract.groups,['Training direction','Weekly schedule','Available equipment','Training preferences','Muscle priorities','Excluded exercises','Personal exercise preferences','Required strength lifts','Training blocks']);
+            assert.equal(builderContract.split,'PPL',JSON.stringify(builderContract));
+            assert.ok(builderContract.summary.includes('3 days/week · 40 min/workout')&&builderContract.days===3&&builderContract.noOverflow,JSON.stringify(builderContract));
+            console.log('M3E_BUILDER_GROUP_CONTRACT',JSON.stringify(builderContract));
             await builderStep(1);
             const stageGeometry=[];
             for(const width of [320,393,840,1280]){

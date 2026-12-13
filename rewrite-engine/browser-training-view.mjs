@@ -1238,7 +1238,7 @@ export function LegacyAdvancedReviewNotice({exercise}){
         r.referenceId&&h('p',null,'Based on a replay-verified exposure, not a reconstructed strength estimate.'),
         h('p',null,'Starting the reviewed workout confirms these exact issued targets. The saved program is not changed.'));
 }
-function PrescriptionExplanation({exercise,review,rows=[],className}){
+function PrescriptionExplanation({exercise,review,rows=[],className,showExerciseName=false}){
     const working=rows.filter(r=>r.kind==='working'&&r.omissionReason!=='TIME_LIMIT');
     const method=exercise.legacyAdvancedIssuance?.context.method??exercise.progressionContext?.method;
     const exerciseName=exercise.customCatalog?.entry.name??EXERCISES.find(e=>e.id===exercise.identity.exerciseId)?.name??label(exercise.identity.exerciseId);
@@ -1269,8 +1269,8 @@ function PrescriptionExplanation({exercise,review,rows=[],className}){
         ALL_SETS_EARNED_NEXT_INCREMENT:'All sets earned the next available weight.',
         LINEAR_COMPLETE_EXPOSURE:'Completed work earned the next available weight.'};
     return h('details',{'data-prescription-explanation':exercise.identity.slotId,className},
-        h(UiSummary,{variant:review?'disclosure':undefined},review?exerciseName:'Why these targets?'),
-        h('p',null,working.length+' issued working sets · '+label(exercise.role??'saved prescription')),
+        h(UiSummary,{variant:review||showExerciseName?'disclosure':undefined},review||showExerciseName?exerciseName:'Why these targets?'),
+        h('p',null,working.length+' working '+(working.length===1?'set':'sets')+' · '+label(exercise.role??'saved prescription')),
         review&&h('p',{'data-issuance-reason':review.reason},'Load decision: '+(decisionText[review.reason]??label(review.reason))),
         review?.nativeHardMissReduction&&h('p',{'data-native-hard-miss-reduction':true,className:'wpb-rewrite-support'},
             'The previous working sets fell below the rep target at the recorded effort. Your reviewed block now calls for '+
@@ -7485,7 +7485,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             h(ScheduledReviewSetList,{key:preview.request.workoutId,preview,scheduledSession:v.nextSession.session,busy}),
             h('section',{className:'wpb-scheduled-review-explanations','data-scheduled-review-explanations':true,'aria-label':'Target explanations'},
                 h('h3',null,'Why these targets?'),
-                preview.issuance.exercises.map(e=>h(PrescriptionExplanation,{key:e.identity.slotId,exercise:e,
+                preview.issuance.exercises.map(e=>h(PrescriptionExplanation,{key:e.identity.slotId,exercise:e,showExerciseName:true,
                     review:preview.reviews?.find(r=>r.slotId===e.identity.slotId),rows:preview.rows.filter(r=>r.identity.slotId===e.identity.slotId)}))),
             preview.issuance.readiness?h(ReadinessStartConsent,{key:preview.request.workoutId,preview,plan:v.plan,busy,onStart:consent=>run(()=>session.acceptStart(consent),result=>{
                 setPreview(null);setEquipment(null);setArchivedReview(null);setArchivedLoads({});if(result.status==='training_ready'){setWorkoutCompletion(null);setPage('Workout');}

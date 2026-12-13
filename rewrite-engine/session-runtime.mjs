@@ -138,7 +138,7 @@ const FREESTYLE_EVENTS=new Set(['complete','skip','undo','edit_actual','edit_pen
     'pause_workout_duration','resume_workout_duration','reset_workout_duration']);
 function validFreestyleEvent(state,event){
     if(!validFreestyleIssuance(state.issuance)||!FREESTYLE_EVENTS.has(event.type))return false;
-    if(event.type==='edit_live_sequence'&&(!['add','add_superset','remove','convert'].includes(event.sequenceChange?.action)||state.issuance.freestyle.pairedRoutine&&state.issuance.freestyle.progression))return false;
+    if(event.type==='edit_live_sequence'&&(!['add','add_superset','remove','convert','select','undo_selection'].includes(event.sequenceChange?.action)||state.issuance.freestyle.pairedRoutine&&state.issuance.freestyle.progression))return false;
     if(event.type==='edit_manual_warmup'&&event.warmupChange?.action==='add'){
         const q=event.warmupChange,review=reviewManualWarmupChange(state,q);
         if(review.status!=='manual_warmup_review')return false;
@@ -544,9 +544,46 @@ export function reviewLiveSequence(state,q,catalog){
         state.issuance.temporarySession||state.issuance.interruptionReturn||
         state.rows.some(r=>r.kind==='extension'&&r.status==='pending'))
         return refuse('LIVE_SEQUENCE_REQUIRES_ORDINARY_SESSION');
+    // Select a particular partner, moving only whole untouched ordinary
+    // slots through the existing adjacent-order guard. Neither issued
+    // prescriptions nor any unrelated group is rewritten.
+    if(q.action==='select'){
+        if(Object.keys(q).sort().join(',')!=='action,beforeSlots,kind,partnerSlotId,slotId'||!key(q.partnerSlotId)||
+            q.partnerSlotId===q.slotId||!['ordered_sequence','superset'].includes(q.kind))return refuse('INVALID_LIVE_PAIR_SELECTION');
+        const before=[...new Set(state.rows.map(r=>r.identity.slotId))];
+        if(JSON.stringify(q.beforeSlots)!==JSON.stringify(before)||!before.includes(q.slotId)||!before.includes(q.partnerSlotId))
+            return refuse('STALE_LIVE_PAIR_SELECTION');
+        let projected=state,slots=before;
+        const destination=before.indexOf(q.slotId)+(before.indexOf(q.partnerSlotId)>before.indexOf(q.slotId)?1:0);
+        while(slots.indexOf(q.partnerSlotId)!==destination){
+            const direction=slots.indexOf(q.partnerSlotId)>destination?-1:1;
+            const step=reviewLiveExerciseOrder(projected,{slotId:q.partnerSlotId,direction});
+            if(step.status!=='live_exercise_order_review')return step;
+            const byId=new Map(projected.rows.map(r=>[r.id,r]));
+            projected={...projected,rows:step.rowIds.map(id=>byId.get(id))};slots=step.after;
+        }
+        const addition=reviewLiveSequence(projected,{slotId:q.slotId,action:q.kind==='superset'?'add_superset':'add'},catalog);
+        if(addition.status!=='live_sequence_review')return addition;
+        if(JSON.stringify(addition.optionIds)!==JSON.stringify([q.slotId,q.partnerSlotId]))return refuse('LIVE_PAIR_SELECTION_SCOPE_CHANGED');
+        return {...addition,action:'select',kind:q.kind,beforeSlots:before,afterSlots:slots,orderedRowIds:projected.rows.map(r=>r.id)};
+    }
+    if(q.action==='undo_selection'){
+        if(Object.keys(q).sort().join(',')!=='action,slotId,sourceEventId'||!key(q.sourceEventId))return refuse('INVALID_LIVE_PAIR_SELECTION_UNDO');
+        const prior=state.events.at(-1),selection=prior?.sequenceChange;
+        if(prior?.type!=='edit_live_sequence'||prior.id!==q.sourceEventId||selection?.action!=='select'||
+            ![selection.slotId,selection.partnerSlotId].includes(q.slotId))return refuse('LIVE_PAIR_UNDO_REQUIRES_LATEST_SELECTION');
+        const removal=reviewLiveSequence(state,{slotId:q.slotId,action:'remove'},catalog);
+        if(removal.status!=='live_sequence_review'||removal.group.id!=='live-sequence:'+prior.id)
+            return refuse('LIVE_PAIR_UNDO_GROUP_CHANGED');
+        const current=[...new Set(state.rows.map(r=>r.identity.slotId))],before=selection.beforeSlots;
+        if(!Array.isArray(before)||before.length!==current.length||new Set(before).size!==current.length||before.some(id=>!current.includes(id)))
+            return refuse('LIVE_PAIR_UNDO_ORDER_CHANGED');
+        return {status:'live_sequence_review',action:'undo_selection',group:removal.group,optionIds:removal.group.optionIds,
+            beforeSlots:current,afterSlots:before,orderedRowIds:before.flatMap(id=>state.rows.filter(r=>r.identity.slotId===id).map(r=>r.id))};
+    }
     if(q.action==='remove'&&Object.keys(q).sort().join(',')==='action,slotId'){
         const group=state.executionGroups.find(g=>g.optionIds.includes(q.slotId));
-        if(!group||!(state.events.some(e=>e.type==='edit_live_sequence'&&['add','add_superset','convert'].includes(e.sequenceChange?.action)&&group.id==='live-sequence:'+e.id)||state.issuance.freestyle?.pairedRoutine&&state.issuance.executionGroups?.some(g=>g.id===group.id&&['ordered_sequence','superset'].includes(g.kind)))||
+        if(!group||!(state.events.some(e=>e.type==='edit_live_sequence'&&['add','add_superset','convert','select'].includes(e.sequenceChange?.action)&&group.id==='live-sequence:'+e.id)||state.issuance.freestyle?.pairedRoutine&&state.issuance.executionGroups?.some(g=>g.id===group.id&&['ordered_sequence','superset'].includes(g.kind)))||
             group.rowIds.some(id=>state.rows.find(r=>r.id===id)?.status!=='pending')||state.timer?.executionGroupId===group.id)
             return refuse('LIVE_SEQUENCE_UNSTARTED_AUTHORED_GROUP_REQUIRED');
         return {status:'live_sequence_review',action:'remove',group:structuredClone(group)};
@@ -612,9 +649,16 @@ export function reviewLivePairOptions(state,{slotId,expectedRevision}={},catalog
     const group=state.executionGroups.find(g=>g.optionIds.includes(slotId));
     const choices=group?[{slotId,action:'remove'},{slotId,action:'convert',groupId:group.id,kind:group.kind==='superset'?'ordered_sequence':'superset'}]:
         [{slotId,action:'add'},{slotId,action:'add_superset'}];
+    const beforeSlots=[...new Set(state.rows.map(r=>r.identity.slotId))],prior=state.events.at(-1);
+    if(group&&prior?.sequenceChange?.action==='select'&&group.id==='live-sequence:'+prior.id)
+        choices.push({slotId,action:'undo_selection',sourceEventId:prior.id});
+    const partners=group?[]:beforeSlots.filter(id=>id!==slotId).map(partnerSlotId=>({partnerSlotId,options:['ordered_sequence','superset'].map(kind=>{
+        const choice={action:'select',slotId,partnerSlotId,kind,beforeSlots:[...beforeSlots]};
+        return {choice,review:reviewLiveSequence(state,choice,catalog)};
+    })}));
     return {status:'live_pair_options_ready',workoutId:state.workoutId,workoutRevision:state.revision,slotId,
         group:group?structuredClone(group):null,options:choices.map(choice=>({
-            choice,review:reviewLiveSequence(state,choice,catalog)})),mayAutoApply:false};
+            choice,review:reviewLiveSequence(state,choice,catalog)})),partners,mayAutoApply:false};
 }
 // Whole-slot omission is an explicit skipped exposure, not deletion of
 // issued rows. Restore only a complete untouched omission from this event.
@@ -997,7 +1041,8 @@ function reduceWorkoutInternal(state,event,replay){
                 return refuse('EXPLICIT_LIVE_SEQUENCE_APPROVAL_REQUIRED');
             const review=reviewLiveSequence(state,event.sequenceChange);
             if(review.status!=='live_sequence_review')return refuse(review.reason);
-            if(review.action==='remove')next.executionGroups=next.executionGroups.filter(g=>g.id!==review.group.id);
+            if(review.orderedRowIds){const byId=new Map(next.rows.map(r=>[r.id,r]));next.rows=review.orderedRowIds.map(id=>byId.get(id));}
+            if(['remove','undo_selection'].includes(review.action))next.executionGroups=next.executionGroups.filter(g=>g.id!==review.group.id);
             else{
                 const id='live-sequence:'+event.id;
                 if(!key(id)||next.executionGroups.some(g=>g.id===id))return refuse('LIVE_SEQUENCE_ID_CONFLICT');

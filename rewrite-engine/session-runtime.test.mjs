@@ -525,3 +525,31 @@ test('live pair conversion is atomic, exact, reversible before execution and pre
     assert.deepEqual(removed.executionGroups,[]);assert.deepEqual(removed.rows,s.rows);
     console.log('M3E_ATOMIC_PAIR_CONVERSION',JSON.stringify({atomic:true,exactGroup:true,permission:true,catalog:true,consent:true,reverse:true,startedProtected:true,immutable:true,coldReplay:true}));
 });
+
+
+test('explicit nonadjacent partner selection moves only eligible whole slots and exact Undo restores order',()=>{
+    const initial=start(),exercises=initial.issuance.exercises.map(e=>({...e,role:'hypertrophy_isolation'}));
+    exercises.push({...structuredClone(exercises[1]),identity:{...identity('c'),equipmentInstanceId:'cable-c'}});
+    const s=issueWorkout({...initial.issuance,exercises}).state,before=structuredClone(s);
+    const choices=reviewLivePairOptions(s,{slotId:'a',expectedRevision:s.revision},EXERCISES);
+    const option=choices.partners.find(p=>p.partnerSlotId==='c').options.find(o=>o.choice.kind==='ordered_sequence');
+    assert.equal(option.review.status,'live_sequence_review',JSON.stringify(option.review));
+    assert.deepEqual(option.review.afterSlots,['a','c','b']);assert.deepEqual(option.review.optionIds,['a','c']);
+    assert.equal(reviewLiveSequence(s,{...option.choice,beforeSlots:['c','a','b']}).reason,'STALE_LIVE_PAIR_SELECTION');
+    const protectedState=apply(s,'complete',{rowId:s.rows.find(r=>r.identity.slotId==='b').id,actual:actual()});
+    assert.equal(reviewLiveSequence(protectedState,option.choice).reason,'LIVE_ORDER_PROTECTED_SLOT');
+    assert.equal(reduceWorkout(s,event(s,'edit_live_sequence',{sequenceChange:option.choice})).reason,'EXPLICIT_LIVE_SEQUENCE_APPROVAL_REQUIRED');
+    const paired=apply(s,'edit_live_sequence',{approved:true,sequenceChange:option.choice});
+    assert.equal(paired.revision,s.revision+1);assert.deepEqual(paired.rows.map(r=>r.id),option.review.orderedRowIds);
+    assert.deepEqual(paired.rows.map(r=>r.id).sort(),s.rows.map(r=>r.id).sort());assert.deepEqual(paired.issuance,s.issuance);assert.deepEqual(paired.timer,s.timer);
+    assert.deepEqual(restoreWorkout(paired).state,paired);
+    const undoChoice=reviewLivePairOptions(paired,{slotId:'c',expectedRevision:paired.revision},EXERCISES).options.find(o=>o.choice.action==='undo_selection').choice;
+    const undone=apply(paired,'edit_live_sequence',{approved:true,sequenceChange:undoChoice});
+    assert.deepEqual(undone.rows,s.rows);assert.deepEqual(undone.executionGroups,s.executionGroups);assert.deepEqual(restoreWorkout(undone).state,undone);
+    const first=apply(paired,'complete',{rowId:paired.executionGroups[0].rowIds[0],actual:actual()});
+    assert.equal(reviewLiveSequence(first,undoChoice).reason,'LIVE_PAIR_UNDO_REQUIRES_LATEST_SELECTION');
+    const backward=reviewLivePairOptions(s,{slotId:'c',expectedRevision:s.revision},EXERCISES).partners.find(p=>p.partnerSlotId==='a').options[0];
+    assert.equal(backward.review.status,'live_sequence_review');assert.deepEqual(backward.review.afterSlots,['b','c','a']);
+    assert.deepEqual(s,before);
+    console.log('M3E_EXPLICIT_PARTNER_SELECTION',JSON.stringify({atomic:true,explicitPartner:true,nonadjacent:true,backward:true,protectedCrossing:true,exactUndo:true,staleRefused:true,consent:true,coldReplay:true,immutable:true}));
+});

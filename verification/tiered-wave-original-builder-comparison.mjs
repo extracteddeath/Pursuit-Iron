@@ -12,11 +12,11 @@ assert.equal(execFileSync('git',['-C',root,'rev-parse','HEAD'],{encoding:'utf8'}
 const original=await import(pathToFileURL(resolve(root,'modules/engine-api.js')));
 const {config,ids}=await import(pathToFileURL(resolve(root,'verification/m265-generation-fixture.mjs')));
 const equipment=['barbell','bench','rack','dumbbell','machine','cable','smith','inclinebench','leg_press','bands'];
-for(const scheme of ['rippler','jt','gzclp','strength_fb']){
+for(const [scheme,frequency] of [['rippler',4],['jt',4],['gzclp',4],['strength_fb',3],['sbd_power',3],['sbd_power',4]]){
 const base=editBuilderTopology({name:scheme+' comparison',operation:'create_program',goal:'manual',experience:'intermediate',
     volumeApproach:'balanced',split:'upper_lower',count:4,minutes:120,barbellCap:2,equipment,
     musclePriorities:{},allowBodyweight:false,allowTricepsOnLower:false,allowSupersets:false,includeWarmups:false,
-    strengthStyle:'straight_curve',phases:[{phase:'hypertrophy_accumulation',weeks:3}],anchors:[],excludedExerciseIds:[]},scheme,scheme==='strength_fb'?3:4);
+    strengthStyle:'straight_curve',phases:[{phase:'hypertrophy_accumulation',weeks:3}],anchors:[],excludedExerciseIds:[]},scheme,frequency);
 const snapshot=structuredClone(base),weekCount=base.phases[0].weeks,dayCount=base.count;
 const summarize=rows=>({sets:rows.reduce((n,e)=>n+e.sets,0),
     strength:rows.filter(e=>e.role?.endsWith('_strength')).map(e=>[e.id,e.sets,e.reps]),
@@ -26,6 +26,7 @@ for(const minutes of [120,90]){
     const selected={...base,minutes};
     const normalized=normalizeBuilderChoices(selected);assert.equal(normalized.status,'builder_ready');
     const rewrite=planAutomaticCycle({...normalized.input,catalog:EXERCISES});
+    if(scheme==='sbd_power')assert.equal(rewrite.status,'cycle_constructed_for_review',JSON.stringify({frequency,minutes,reason:rewrite.reason,detail:rewrite.detail}));
     if(rewrite.status!=='cycle_constructed_for_review'){
         console.log('TIERED_WAVE_REWRITE_COMPARISON_REFUSAL',JSON.stringify({scheme,minutes,reason:rewrite.reason,detail:rewrite.detail}));
     }
@@ -33,7 +34,14 @@ for(const minutes of [120,90]){
         assert.equal(w.audit.status,'pass');
         assert.ok(w.audit.days.every(d=>d.seconds<=minutes*60));
         assert.equal(w.sessions.length,dayCount);
-        assert.ok(w.sessions.every(d=>d.exercises.filter(e=>scheme==='strength_fb'?e.prescription.role.endsWith('_strength'):e.prescription.percentageProtocol?.scheme===scheme).length===2));
+        if(scheme==='sbd_power'){
+            const expected=['back_squat','barbell_bench','conventional_deadlift','barbell_bench'];
+            w.sessions.forEach((d,i)=>{
+                assert.deepEqual(d.exercises.filter(e=>e.prescription.role.endsWith('_strength')).map(e=>[e.exerciseId,e.sets,e.prescription.role]),[[expected[i],i===3?3:4,i===3?'secondary_strength':'primary_strength']]);
+                assert.ok(d.exercises.some(e=>e.prescription.role.startsWith('hypertrophy_')));
+                assert.ok(d.exercises.every(e=>e.sets>=2));
+            });
+        }else assert.ok(w.sessions.every(d=>d.exercises.filter(e=>scheme==='strength_fb'?e.prescription.role.endsWith('_strength'):e.prescription.percentageProtocol?.scheme===scheme).length===2));
         return w.sessions.map(day=>summarize(day.exercises.map(e=>({id:e.exerciseId,sets:e.sets,reps:e.prescription.reps,role:e.prescription.role}))));
     }):null;
     const oldConfig={...config,name:selected.name,split:scheme,goal:'strength',days:dayCount,weeks:weekCount,session:minutes===120?'s120':'s90',
@@ -42,10 +50,10 @@ for(const minutes of [120,90]){
     let program;
     try{
         program=original.generateNextProgramForShell({config:oldConfig,banned:[],legacyExercises:original.EXERCISES,
-            seed:265265,makeId:ids(scheme+'-read-only-'+minutes)}).program;
+            seed:265265,makeId:ids(scheme+'-'+frequency+'-read-only-'+minutes)}).program;
     }catch(error){
         if(!(error instanceof original.NextShellAdapterError))throw error;
-        console.log('TIERED_WAVE_ORIGINAL_CONSTRUCTION_REFUSAL',JSON.stringify({scheme,baseline,minutes,reason:error.message,code:error.code,rewritten,comparisonComplete:false}));
+        console.log('TIERED_WAVE_ORIGINAL_CONSTRUCTION_REFUSAL',JSON.stringify({scheme,frequency,baseline,minutes,reason:error.message,code:error.code,rewritten,comparisonComplete:false}));
     }
     if(program){
         assert.equal(program.days.length,dayCount);
@@ -55,7 +63,7 @@ for(const minutes of [120,90]){
             return {id:original.nextExerciseIdForShellExercise(original.EX_BY_ID[id])??id,sets:cell.sets,reps:cell.reps,role:cell.role};
         }))));
         const totals=w=>w?.map(days=>days.reduce((n,d)=>n+d.sets,0))??null;
-        console.log('TIERED_WAVE_ORIGINAL_BUILDER_COMPARISON',JSON.stringify({scheme,baseline,seed:265265,minutes,
+        console.log('TIERED_WAVE_ORIGINAL_BUILDER_COMPARISON',JSON.stringify({scheme,frequency,baseline,seed:265265,minutes,
             originalDayIntents:program.days.map(d=>d.focus),rewriteDayIntents:normalized.input.days.map(d=>d.intent),
             originalWeeklySets:totals(weeks),rewriteWeeklySets:totals(rewritten),
             original:weeks,rewritten,comparisonComplete:!!rewritten,

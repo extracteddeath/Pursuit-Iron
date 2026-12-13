@@ -8050,6 +8050,11 @@ export async function runBrowserAutoCoachPilot(){
                     picker.dispatchEvent(new Event('change',{bubbles:true}));
                     const modes=await wait(()=>selectedScope()?.querySelector('[data-live-pair-mode]'),'explicit mode choices');
                     check(!modes.querySelector('input:checked')&&selectedScope().querySelector('[data-live-partner-review]').disabled,'no pairing mode selected by default');
+                    const modeRows=[...modes.querySelectorAll('.wpb-pair-mode-option')],modeBounds=modes.getBoundingClientRect();
+                    check(modeRows.length===2&&modeRows.every(el=>{const r=el.getBoundingClientRect();return r.height>=47.5&&r.left>=modeBounds.left-1&&r.right<=modeBounds.right+1&&el.scrollWidth<=el.clientWidth+1;})&&
+                        selectedScope().querySelector('[data-live-partner-review]').getBoundingClientRect().height>=47.5,
+                        'definitive pairing mode rows have full 48px targets and contained descriptions');
+                    console.log('M3E_PAIR_MODE_GEOMETRY',JSON.stringify({actual:true,choices:2,touch:true,contained:true,noDefault:true}));
                     check(same(selectionBase,await store.read()),'partner choice alone is read only');
                     (await wait(()=>modes.querySelector('input[value="ordered_sequence"]:not(:disabled)'),'eligible sequential mode')).click();
                     (await wait(()=>selectedScope()?.querySelector('[data-live-partner-review]:not(:disabled)'),'review selected partner')).click();
@@ -8166,6 +8171,28 @@ export async function runBrowserAutoCoachPilot(){
                         convertedBack.revision===sequentialized.revision+1&&same(convertedBack.activeWorkout.rows,supersetted.activeWorkout.rows)&&
                         same(convertedBack.plans,supersetted.plans)&&same(convertedBack.coachingReceipts,supersetted.coachingReceipts),'reverse conversion exact schedule and history');
                     console.log('M3E_PAIR_CONVERSION_MOUNTED',JSON.stringify({actual:true,scoped:true,readOnly:true,cancel:true,atomic:true,reverse:true,exactSchedule:true,immutable:true}));
+                    (await wait(()=>host.querySelector('[data-workout-slot="'+slots[2]+'"]:not([hidden]) [data-workout-tool="ss"]:not(:disabled)'),'open general pair undo')).click();
+                    await wait(scope,'general pair undo editor');
+                    (await wait(()=>scope()?.querySelector('[data-live-pair-change-undo]:not(:disabled)'),'review latest conversion undo')).click();
+                    check(same(convertedBack,await store.read()),'general pair undo review read only');
+                    (await wait(()=>button('Cancel pair selection'),'cancel pair undo')).click();
+                    await wait(()=>scope()&&!host.querySelector('[data-live-sequence-review]'),'general undo cancelled');
+                    check(same(convertedBack,await store.read()),'general undo cancel read only');
+                    (await wait(()=>scope()?.querySelector('[data-live-pair-change-undo]:not(:disabled)'),'review general pair undo again')).click();
+                    (await wait(()=>button('Undo pair change'),'approve latest conversion undo')).click();
+                    await wait(()=>!scope()&&host.querySelector('main')?.getAttribute('aria-busy')==='false','general pair undo committed');
+                    const generalUndo=await store.read();
+                    check(generalUndo.revision===convertedBack.revision+1&&same(generalUndo.activeWorkout.executionGroups,sequentialized.activeWorkout.executionGroups)&&
+                        same(generalUndo.activeWorkout.rows,convertedBack.activeWorkout.rows)&&same(generalUndo.activeWorkout.timer,convertedBack.activeWorkout.timer)&&
+                        same(generalUndo.activeWorkout.issuance,convertedBack.activeWorkout.issuance)&&same(generalUndo.plans,convertedBack.plans)&&same(generalUndo.coachingReceipts,convertedBack.coachingReceipts)&&
+                        same(generalUndo.finishedWorkouts,convertedBack.finishedWorkouts),'general undo exact previous groups and protected workspace');
+                    await openConversion();
+                    (await wait(()=>button('Apply pair conversion'),'reapply alternating conversion after undo')).click();
+                    await wait(()=>!scope()&&host.querySelector('main')?.getAttribute('aria-busy')==='false','general pair reapply committed');
+                    const rePair=await store.read(),rePairGroup=rePair.activeWorkout.executionGroups.find(g=>g.optionIds.includes(slots[2]));
+                    check(rePair.revision===generalUndo.revision+1&&rePairGroup.kind==='superset'&&same(rePairGroup.rowIds,ss.rowIds)&&same(rePairGroup.schedule,ss.schedule)&&
+                        same(rePair.activeWorkout.rows,convertedBack.activeWorkout.rows)&&same(rePair.plans,convertedBack.plans),'general undo reapply exact schedule and targets');
+                    console.log('M3E_GENERAL_PAIR_UNDO_MOUNTED',JSON.stringify({actual:true,review:true,cancel:true,atomic:true,exactGroups:true,exactRows:true,timer:true,issuance:true,history:true,reapply:true}));
                 }
                 const orderedActive=(await store.read()).activeWorkout,executionRows=[],seenGroups=new Set();
                 for(const r of orderedActive.rows){const g=orderedActive.executionGroups.find(g=>g.rowIds.includes(r.id));if(!g)executionRows.push(r);else if(!seenGroups.has(g.id)){seenGroups.add(g.id);executionRows.push(...g.rowIds.map(id=>orderedActive.rows.find(x=>x.id===id)));}}
@@ -8191,7 +8218,7 @@ export async function runBrowserAutoCoachPilot(){
         }
         check(same(w.finishedWorkouts.slice(0,-2),shortBefore.finishedWorkouts),'short journey preserves earlier coach, bridge and amplifier workouts');
         check(liveOrderEvidence&&w.finishedWorkouts.at(-1).events.filter(e=>e.type==='reorder_live_exercises').length===2,'completed order events survive cold replay');liveOrderEvidence.coldRecovery=true;
-        check(liveSequenceEvidence&&w.finishedWorkouts.at(-1).events.filter(e=>e.type==='edit_live_sequence'&&['add','remove'].includes(e.sequenceChange.action)).length===3&&w.finishedWorkouts.at(-1).events.filter(e=>e.type==='edit_live_sequence'&&e.sequenceChange.action==='convert').length===2&&w.finishedWorkouts.at(-1).executionGroups.some(g=>g.kind==='ordered_sequence'),'completed sequential pair and events survive cold recovery');liveSequenceEvidence.coldRecovery=true;
+        check(liveSequenceEvidence&&w.finishedWorkouts.at(-1).events.filter(e=>e.type==='edit_live_sequence'&&['add','remove'].includes(e.sequenceChange.action)).length===3&&w.finishedWorkouts.at(-1).events.filter(e=>e.type==='edit_live_sequence'&&e.sequenceChange.action==='convert').length===3&&w.finishedWorkouts.at(-1).events.filter(e=>e.type==='edit_live_sequence'&&e.sequenceChange.action==='undo_change').length===1&&w.finishedWorkouts.at(-1).executionGroups.some(g=>g.kind==='ordered_sequence'),'completed sequential pair and events survive cold recovery');liveSequenceEvidence.coldRecovery=true;
         check(liveSupersetEvidence&&w.finishedWorkouts.at(-1).executionGroups.some(g=>g.kind==='superset'),'alternating superset survives completed cold replay');liveSupersetEvidence.coldRecovery=true;
         check(liveRosterEvidence&&w.finishedWorkouts.at(-1).events.filter(e=>e.type==='edit_live_roster').length===2,'whole exercise omission and restore events survive completed cold replay');liveRosterEvidence.coldRecovery=true;
         const futureTopologyEvidence=await runFutureTopologyBrowserJourney({store,controller,check,same,createTrainingScreenSession,RewriteTrainingScreen,createElement,createRoot,EXERCISES,calendarToday});

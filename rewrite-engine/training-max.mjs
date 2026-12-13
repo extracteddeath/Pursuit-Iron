@@ -126,7 +126,7 @@ export function reviewTrainingMax({workspace,plan,request}={}){
         if(!predecessor||request.predecessorBlockId!==predecessor)return fail('IMMEDIATE_PERCENTAGE_PREDECESSOR_REQUIRED');
         const old=rows(plan,predecessor,request.identity);
         if(!validBlock(old,predecessor)||old.some(x=>x.week.status!=='completed')||
-            old[0].protocol.scheme!==target[0].protocol.scheme||old[0].protocol.tier!=='t1'||target[0].protocol.tier!=='t1')
+            old[0].protocol.scheme!==target[0].protocol.scheme||old[0].protocol.tier!==target[0].protocol.tier||(!wave&&target[0].protocol.tier!=='t1'))
             return fail('COMPATIBLE_COMPLETED_MAIN_LIFT_BLOCK_REQUIRED');
         const finished=workspace.finishedWorkouts??[];
         if(!Array.isArray(finished)||finished.length>20000||new Set(finished.map(w=>w.workoutId)).size!==finished.length)

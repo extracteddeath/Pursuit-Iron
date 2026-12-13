@@ -1,7 +1,7 @@
 import test from 'node:test';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import assert from 'node:assert/strict';
-import {issueWorkout,reduceWorkout,restRemainingSeconds,workoutReceipts,restoreWorkout,reviewOrdinaryPendingTarget,reviewRemainingWorkingLoad,remainingWorkingLoadPresets,reviewAverageWorkingDrafts,reviewManualWarmupChange,reviewLiveExerciseOrder,reviewLiveSequence,reviewLiveRosterOmission} from './session-runtime.mjs';
+import {issueWorkout,reduceWorkout,restRemainingSeconds,workoutReceipts,restoreWorkout,reviewOrdinaryPendingTarget,reviewRemainingWorkingLoad,remainingWorkingLoadPresets,reviewAverageWorkingDrafts,reviewManualWarmupChange,reviewLiveExerciseOrder,reviewLiveSequence,reviewLivePairOptions,reviewLiveRosterOmission} from './session-runtime.mjs';
 import {reviewProgression} from './double-progression.mjs';
 const identity=slotId=>({slotId,exerciseId:slotId==='a'?'db_curl':'cable_triceps',gymId:'gym-a',
     equipmentInstanceId:slotId==='a'?'db-a':'cable-a',attachmentId:'none'});
@@ -503,6 +503,10 @@ test('live pair conversion is atomic, exact, reversible before execution and pre
     const paired=apply(s,'edit_live_sequence',{approved:true,sequenceChange:{slotId:'a',action:'add'}}),g=paired.executionGroups[0];
     const choice={slotId:'b',action:'convert',groupId:g.id,kind:'superset'};
     const review=reviewLiveSequence(paired,choice,EXERCISES);assert.equal(review.status,'live_sequence_review',JSON.stringify(review));
+    const options=reviewLivePairOptions(paired,{slotId:'b',expectedRevision:paired.revision},EXERCISES);
+    assert.deepEqual(JSON.parse(JSON.stringify(options)),options);assert.equal(options.mayAutoApply,false);
+    assert.deepEqual(options.options.find(o=>o.choice.action==='convert'),{choice,review});
+    assert.equal(reviewLivePairOptions(paired,{slotId:'b',expectedRevision:paired.revision-1},EXERCISES).reason,'STALE_LIVE_PAIR_OPTIONS');
     assert.deepEqual(review.previousGroup,g);assert.equal(review.schedule.rounds,2);
     assert.equal(reviewLiveSequence(paired,{...choice,groupId:'stale'},EXERCISES).reason,'STALE_OR_UNCHANGED_LIVE_SEQUENCE_CONVERSION');
     assert.equal(reviewLiveSequence(paired,choice,[]).reason,'SUPERSET_INELIGIBLE_EXERCISE');

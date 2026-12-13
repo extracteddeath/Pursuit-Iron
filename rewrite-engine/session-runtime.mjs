@@ -603,6 +603,19 @@ export function reviewLiveSequence(state,q,catalog){
     return {status:'live_sequence_review',action:'add',optionIds,
         rowIds:optionIds.flatMap(id=>state.rows.filter(r=>r.identity.slotId===id).map(r=>r.id))};
 }
+// Platform-independent options for a scoped pairing editor. Native and
+// web can consume the same JSON command choices and refusal reasons.
+// This projection grants no write authority; reducer/CAS revalidate.
+export function reviewLivePairOptions(state,{slotId,expectedRevision}={},catalog){
+    if(state?.status!=='active'||state.revision!==expectedRevision||!key(slotId)||
+        !state.rows.some(r=>r.identity.slotId===slotId))return refuse('STALE_LIVE_PAIR_OPTIONS');
+    const group=state.executionGroups.find(g=>g.optionIds.includes(slotId));
+    const choices=group?[{slotId,action:'remove'},{slotId,action:'convert',groupId:group.id,kind:group.kind==='superset'?'ordered_sequence':'superset'}]:
+        [{slotId,action:'add'},{slotId,action:'add_superset'}];
+    return {status:'live_pair_options_ready',workoutId:state.workoutId,workoutRevision:state.revision,slotId,
+        group:group?structuredClone(group):null,options:choices.map(choice=>({
+            choice,review:reviewLiveSequence(state,choice,catalog)})),mayAutoApply:false};
+}
 // Whole-slot omission is an explicit skipped exposure, not deletion of
 // issued rows. Restore only a complete untouched omission from this event.
 // Additional work is a replayed event, never an edit to immutable issuance.

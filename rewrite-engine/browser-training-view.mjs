@@ -8,7 +8,7 @@ import {continuousPreset} from './continuous-policy.mjs';
 import {planWeekHistory} from './continuous-history.mjs';
 import {coachPhaseOptions} from './coach-phase.mjs';
 import {nextWorkoutFocusRow,groupAllowsResolve,groupAllowsUndo,groupFor} from './pair-runtime.mjs';
-import {hasManualAmplifierHold,remainingWorkingLoadPresets,reviewRemainingWorkingLoad,reviewAverageWorkingDrafts,ordinaryPendingTargetEditable,manualWarmupContext,reviewLiveExerciseOrder,reviewLiveSequence,reviewLiveRosterOmission,workoutExerciseBySlot,issueWorkout,reduceWorkout,restoreWorkout,workoutReceipts} from './session-runtime.mjs';
+import {hasManualAmplifierHold,remainingWorkingLoadPresets,reviewRemainingWorkingLoad,reviewAverageWorkingDrafts,ordinaryPendingTargetEditable,manualWarmupContext,reviewLiveExerciseOrder,reviewLiveSequence,reviewLivePairOptions,reviewLiveRosterOmission,workoutExerciseBySlot,issueWorkout,reduceWorkout,restoreWorkout,workoutReceipts} from './session-runtime.mjs';
 import {addCalendarDays,dayNumber,validateCalendar,prepareCalendarFile,scheduleMode} from './training-calendar.mjs';
 import {verifyEncryptedWorkspaceBackup} from './workspace-backup.mjs';
 import {normalizeBuilderChoices,describeBuilderConstructionFailure,describeBuilderReviewRefusal,BUILDER_SPLITS,BUILDER_EQUIPMENT,DEFAULT_BUILDER_EQUIPMENT,BUILDER_MUSCLES,BUILDER_PHASES,BUILDER_PERCENTAGE_OPTIONS,builderPercentageOption,builderDays,editBuilderTopology,removeBuilderBlock,unresolvedBuilderAnchors} from './browser-builder-choices.mjs';
@@ -1857,23 +1857,26 @@ function LiveSequenceEditor({active,railRows,busy,onApply,scopeSlot=null}){
     return h('details',{'data-live-sequence-editor':true,...(scopeSlot?{open:true,'data-scoped-pair-editor':scopeSlot}:{})},h('summary',null,'Edit this workout’s exercise pairs'),
         h('p',null,active.issuance.freestyle?'Sequential pairs finish all sets of A before B, with normal rest and unequal set counts. Changes apply to this workout only. Completed pairs can be saved. Alternating supersets require compatible isolation exercises, equal sets and verified loads (registered or confirmed for this workout). Confirm both stations are available before applying.':'Sequential pairs finish all sets of A before B, with normal rest and unequal set counts. Alternating supersets require compatible exercises, equal set counts, allowed supersets and sufficient recovery. Confirm both stations are available.'),
         review?.status==='live_sequence_review'?h('div',{'data-live-sequence-review':true,ref:reviewRef,tabIndex:-1},
-            h('p',null,(review.action==='add'?'Sequential pair: ':review.action==='add_superset'?'Alternating superset: ':'Unpair: ')+(review.optionIds??review.group.optionIds).map(id=>names.get(id)).join(' → ')),
+            h('p',null,(review.action==='convert'?(review.kind==='superset'?'Convert to alternating superset: ':'Convert to sequential pair: '):review.action==='add'?'Sequential pair: ':review.action==='add_superset'?'Alternating superset: ':'Unpair: ')+(review.optionIds??review.group.optionIds).map(id=>names.get(id)).join(' → ')),
             !review.schedule&&review.action!=='remove'&&h('p',null,review.optionIds.map(id=>names.get(id)+' · '+active.rows.filter(r=>r.identity.slotId===id&&r.kind==='working').length+' working sets').join(' → ')+' · ordinary rest retained.'),
             review.schedule&&active.issuance.freestyle&&review.optionIds?.some(id=>active.issuance.freestyle.inventory.find(i=>i.slotId===id)?.manualStock)&&h('p',{'data-superset-local-stock':true},'Confirmed loads apply only to this workout. Saving the superset will not save the stock confirmation.'),
             review.schedule&&h('p',{'data-superset-rounds':review.schedule.rounds},review.schedule.rounds+' rounds · '+review.schedule.rounds+' sets per exercise'),
             review.schedule&&h('p',null,active.issuance.freestyle?'Confirm both stations are available. Recovery uses actual completion times; 30s per set is an estimate only. ':null,'Transition '+review.schedule.transitionSeconds+' s · recovery A '+review.schedule.recoverySecondsA+' s · recovery B '+review.schedule.recoverySecondsB+' s. Original working targets stay unchanged.'),
-            action(active.issuance.freestyle&&review.action==='add_superset'?'Apply alternating superset':'Apply sequential pair change',()=>onApply(draft.choice),busy,'primary',{'data-live-sequence-confirm':true}),
-            action(active.issuance.freestyle&&review.action==='add_superset'?'Cancel superset review':'Cancel sequential pair change',()=>setDraft(null),busy,'text')):
+            action(review.action==='convert'?'Apply pair conversion':active.issuance.freestyle&&review.action==='add_superset'?'Apply alternating superset':'Apply sequential pair change',()=>onApply(draft.choice),busy,'primary',{'data-live-sequence-confirm':true}),
+            action(review.action==='convert'?'Cancel pair conversion':active.issuance.freestyle&&review.action==='add_superset'?'Cancel superset review':'Cancel sequential pair change',()=>setDraft(null),busy,'text')):
             railRows.filter(r=>!scopeSlot||scopeSlot===r.id).map(r=>{
-                const group=active.executionGroups.find(g=>g.optionIds.includes(r.id));
-                const add=reviewLiveSequence(active,{slotId:r.id,action:'add'},EXERCISES),remove=reviewLiveSequence(active,{slotId:r.id,action:'remove'},EXERCISES),superset=reviewLiveSequence(active,{slotId:r.id,action:'add_superset'},EXERCISES);
+                const options=reviewLivePairOptions(active,{slotId:r.id,expectedRevision:active.revision},EXERCISES);
+                const group=options.group,findOption=action=>options.options?.find(o=>o.choice.action===action);
+                const add=findOption('add'),remove=findOption('remove'),superset=findOption('add_superset'),convert=findOption('convert');
                 return h('div',{key:r.id,'data-live-sequence-slot':r.id},h('p',null,r.name+(group?' · '+label(group.kind):'')),
                     !group?h('div',null,action('Pair with next exercise',()=>setDraft({revision:active.revision,choice:{slotId:r.id,action:'add'}}),
-                        busy||add.status!=='live_sequence_review','text',{'data-live-sequence-add':true}),
+                        busy||add?.review.status!=='live_sequence_review','text',{'data-live-sequence-add':true}),
                         action('Superset with next exercise',()=>setDraft({revision:active.revision,choice:{slotId:r.id,action:'add_superset'}}),
-                            busy||superset.status!=='live_sequence_review','text',{'data-live-superset-add':true})):
-                        action('Unpair exercises',()=>setDraft({revision:active.revision,choice:{slotId:r.id,action:'remove'}}),
-                            busy||remove.status!=='live_sequence_review','text',{'data-live-sequence-remove':true}));
+                            busy||superset?.review.status!=='live_sequence_review','text',{'data-live-superset-add':true})):
+                        h(Fragment,null,action('Unpair exercises',()=>setDraft({revision:active.revision,choice:remove.choice}),
+                            busy||remove?.review.status!=='live_sequence_review','text',{'data-live-sequence-remove':true}),
+                            action(group.kind==='superset'?'Convert to sequential pair':'Convert to superset',()=>setDraft({revision:active.revision,choice:convert.choice}),
+                                busy||convert?.review.status!=='live_sequence_review','text',{'data-live-sequence-convert':true})));
             }));
 }
 function LiveExerciseOrder({active,railRows,busy,onApply,onSelect,onPair,selectedIndex}){

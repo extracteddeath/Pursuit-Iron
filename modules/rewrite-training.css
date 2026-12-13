@@ -1780,6 +1780,29 @@
   margin:8px 0 0;padding-top:12px;border-top:1px solid var(--pi-m3-outline-variant,var(--pi-color-divider));
 }
 #root .wpb.wpb-rewrite-shell .wpb-coach-evidence-metrics{margin:0}
+#root .wpb.wpb-rewrite-shell .wpb-coach-evidence-content{
+  display:grid;gap:12px;min-width:0
+}
+#root .wpb.wpb-rewrite-shell .wpb-coach-evidence-content p{margin:0}
+#root .wpb.wpb-rewrite-shell .wpb-coach-planned-dose{
+  margin:0;padding:16px;min-width:0;border-radius:16px;
+  background:var(--pi-m3-surface-container,var(--pi-color-control));
+}
+#root .wpb.wpb-rewrite-shell .wpb-coach-planned-dose>div{
+  display:grid;gap:4px;min-width:0
+}
+#root .wpb.wpb-rewrite-shell .wpb-coach-planned-dose dt{
+  font-size:.875rem;line-height:1.4;color:var(--pi-m3-on-surface-variant,var(--pi-color-on-muted))
+}
+#root .wpb.wpb-rewrite-shell .wpb-coach-planned-dose dd{
+  margin:0;font-size:1.75rem;line-height:1.2;font-weight:500;
+  font-variant-numeric:tabular-nums;overflow-wrap:anywhere
+}
+#root .wpb.wpb-rewrite-shell .wpb-coach-recorded-dose{
+  display:grid;gap:8px;min-width:0;padding-block-start:12px;
+  border-block-start:1px solid var(--pi-m3-outline-variant,var(--pi-color-divider))
+}
+#root .wpb.wpb-rewrite-shell .wpb-coach-recorded-dose h4{margin:0;font-size:.875rem;font-weight:600}
 #root .wpb.wpb-rewrite-shell .wpb-coach-evidence-actions{display:grid;gap:4px;min-width:0}
 #root .wpb.wpb-rewrite-shell .wpb-coach-evidence-actions>button{min-height:48px;max-width:100%;white-space:normal}
 

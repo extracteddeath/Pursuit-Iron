@@ -315,7 +315,7 @@
    instead of drawing a second ring through the section heading.
    Native focus rings of all interactive descendants remain untouched. */
 #root .wpb.wpb-rewrite-shell .wpb-ui-review-body[data-settings-review][tabindex="-1"]:focus-visible{
-  outline:none!important;box-shadow:none;
+  outline:none!important;box-shadow:none!important;
 }
 #root .wpb.wpb-rewrite-shell section.wpb-rewrite-card:has(>.wpb-ui-review-body[data-settings-review][tabindex="-1"]:focus-visible){
   outline:2px solid var(--pi-m3-focus-ring,var(--wpb-focus));outline-offset:-2px;
@@ -2212,7 +2212,7 @@
    inset frame. Keep a visible focus boundary and normal descendant rings. */
 #root .wpb.wpb-rewrite-shell [data-gym-review][tabindex="-1"]:focus-visible,
 #root .wpb.wpb-rewrite-shell [data-scheduled-start-review][tabindex="-1"]:focus-visible{
-  outline:none!important;box-shadow:none;
+  outline:none!important;box-shadow:none!important;
 }
 #root .wpb.wpb-rewrite-shell section.wpb-rewrite-card:has(>[data-gym-review][tabindex="-1"]:focus-visible),
 #root .wpb.wpb-rewrite-shell section.wpb-rewrite-card:has(>[data-scheduled-start-review][tabindex="-1"]:focus-visible){
@@ -2357,4 +2357,29 @@
 }
 @container program-directory (min-width:640px){
   #root .wpb.wpb-rewrite-shell .wpb-program-directory-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+
+/* A focused task needs one surface boundary. Suppress decorative inherited
+   depth only on the non-interactive focused review region; actual button,
+   input and disclosure focus indicators remain unchanged. */
+#root .wpb.wpb-rewrite-shell section.wpb-rewrite-card:has(>.wpb-ui-review-body[tabindex="-1"]:focus-visible){
+  box-shadow:none!important;
+}
+#root .wpb.wpb-rewrite-shell [data-scheduled-focused-review] .wpb-scheduled-review-overview{
+  border-radius:var(--pi-m3-shape-extra-large,28px);
+}
+#root .wpb.wpb-rewrite-shell [data-verified-progress-overview]>[data-rewrite-recap="weekly-recap"]{
+  margin-block:12px 16px;
+  padding:0 12px;
+  border:1px solid var(--pi-m3-outline-variant);
+  border-radius:var(--pi-m3-shape-large,16px);
+  background:var(--pi-m3-surface-container);
+}
+#root .wpb.wpb-rewrite-shell [data-verified-progress-overview]>[data-rewrite-recap="weekly-recap"]>summary{
+  min-height:48px;
+  padding-block:8px;
+  box-sizing:border-box;
+}
+@media(forced-colors:active){
+  #root .wpb.wpb-rewrite-shell [data-verified-progress-overview]>[data-rewrite-recap="weekly-recap"]{border-color:CanvasText;background:Canvas}
 }

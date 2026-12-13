@@ -270,13 +270,14 @@ try{
             await page.exposeFunction('setDefinitiveCompactViewport',(width,height)=>page.setViewport({width,height,deviceScaleFactor:2,isMobile:true,hasTouch:true}).then(()=>true));
             if(screenshotDir)await page.exposeFunction('captureVerifiedOverview',name=>capture(page,name).then(()=>true));
             const markers=new Map();
-            page.on('console',message=>{const line=message.text(),match=/^(M3E_DEFINITIVE_EIGHT_SET_FIT|M3E_COMPACT_NOTES_SAVE|M3E_MOUNTED_TUNING_REST_UNDO) (.+)$/.exec(line);if(match){markers.set(match[1],JSON.parse(match[2]));console.log(line);}});
+            page.on('console',message=>{const line=message.text(),match=/^(M3E_DEFINITIVE_EIGHT_SET_FIT|M3E_COMPACT_NOTES_SAVE|M3E_MOUNTED_TUNING_REST_UNDO|M3E_PREPARATION_GYM_SWITCH) (.+)$/.exec(line);if(match){markers.set(match[1],JSON.parse(match[2]));console.log(line);}});
             const result=await page.evaluate(async()=>{const {runDefinitiveCompactLoggerPilot}=await import('/rewrite-engine/browser-workspace-pilot.mjs');return runDefinitiveCompactLoggerPilot();});
             assert.deepEqual(result,{actual:true,coldReplay:true,legacyUnchanged:true});
             const fit=markers.get('M3E_DEFINITIVE_EIGHT_SET_FIT');
             assert.ok(fit?.actual&&fit.geometry.width===360&&fit.geometry.height===640&&fit.geometry.rows===8&&fit.geometry.heights.every(h=>h>=51&&h<=54)&&fit.geometry.contained&&fit.geometry.nonoverlap&&fit.geometry.touch&&fit.geometry.rest&&fit.geometry.footerInFlow&&fit.keyboardHeightRetained&&fit.readOnly&&fit.receiptDose);
             assert.deepEqual(markers.get('M3E_COMPACT_NOTES_SAVE'),{actual:true,pinned:true,exactScope:true,activeUnchanged:true,timerUnchanged:true,historyUnchanged:true,returned:true});
             assert.deepEqual(markers.get('M3E_MOUNTED_TUNING_REST_UNDO'),{actual:true,keepReadOnly:true,rest:true,target:true,exactRows:true,exactDeadline:true,history:true});
+            assert.deepEqual(markers.get('M3E_PREPARATION_GYM_SWITCH'),{actual:true,exactBinding:true,calibrationCleared:true,durationRetained:true,readOnly:true});
             console.log('M3E_FOCUSED_COMPACT_LOGGER',JSON.stringify(result));
         }finally{await context.close();}
     }else if(process.env.PURSUIT_SHORT_BODYWEIGHT_DOSE_ONLY==='1'){
@@ -3986,6 +3987,36 @@ try{
             }
             await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
             console.log('M3E_BUILDER_STAGE_GEOMETRY',JSON.stringify(stageGeometry));
+            await builderStep(0);
+            await page.click('[data-builder-mode-choice="create_cycle"]');
+            await builderStep(5);
+            const blockOrder=()=>page.$eval('[data-builder-cycle-block]',els=>els.map(e=>({phase:e.querySelector('select')?.value,weeks:e.querySelector('input[type=number]')?.value})));
+            const originalBlocks=await blockOrder();
+            assert.equal(originalBlocks.length,1);
+            await clickText('Add block');
+            await page.waitForFunction(()=>document.querySelectorAll('[data-builder-cycle-block]').length===2);
+            const addedBlocks=await blockOrder();
+            await page.click('[data-builder-cycle-block="1"] [data-builder-block-move="earlier"]');
+            await page.waitForFunction(phase=>document.querySelector('[data-builder-cycle-block="0"] select')?.value===phase,addedBlocks[1].phase);
+            assert.deepEqual(await blockOrder(),[addedBlocks[1],addedBlocks[0]]);
+            const blockTargets=await page.$eval('[data-builder-block-move]',els=>els.every(e=>{const r=e.getBoundingClientRect();return r.height>=47.9&&r.width>=47.9&&r.left>=0&&r.right<=innerWidth+1;}));
+            assert.equal(blockTargets,true);
+            await capture(page,'definitive-builder-cycle-reordered-393');
+            await builderStep(6);
+            assert.equal(await page.$eval('.wpb-builder-review-blocks>li',els=>els.length),2);
+            await builderStep(5);
+            assert.deepEqual(await blockOrder(),[addedBlocks[1],addedBlocks[0]]);
+            await page.click('[data-builder-cycle-block="0"] [data-builder-block-move="later"]');
+            await page.waitForFunction(phase=>document.querySelector('[data-builder-cycle-block="0"] select')?.value===phase,addedBlocks[0].phase);
+            assert.deepEqual(await blockOrder(),addedBlocks);
+            await clickText('Remove block');
+            await page.waitForFunction(()=>document.querySelectorAll('[data-builder-cycle-block]').length===1);
+            assert.deepEqual(await blockOrder(),originalBlocks);
+            await builderStep(0);
+            await page.click('[data-builder-mode-choice="create_program"]');
+            await builderStep(2);
+            assert.deepEqual(await probe(),genesis);
+            console.log('M3E_BUILDER_CYCLE_DRAFT_ORDER',JSON.stringify({actual:true,exactBlockOrder:true,durationPreserved:true,reviewRetained:true,reversible:true,touch:true,readOnly:true}));
             await capture(page,'fresh-plan-creation');
             assert.deepEqual(await probe(),genesis);
             console.log('M3E_PRISTINE_DESIGN_ACCEPTANCE',JSON.stringify({actual:true,palettes:themeGeometry.length,builder:stageGeometry.length,correction:true,offlineDraft:true,immutable:true}));

@@ -102,7 +102,7 @@ jobs:
           node --test --test-name-pattern='actual live substitution preserves|actual logical live substitution requires|session-only substitution audits' rewrite-engine/scheduled-workout.test.mjs | tee "$RUNNER_TEMP/feedback-live-replace.log"
           grep -F 'M3E_ACTUAL_LIVE_SUBSTITUTION' "$RUNNER_TEMP/feedback-live-replace.log"
           grep -F 'M3E_PARTIAL_LIVE_SUBSTITUTION' "$RUNNER_TEMP/feedback-live-replace.log"
-          grep -F 'M3E_LOGICAL_LIVE_SUBSTITUTION' "$RUNNER_TEMP/feedback-live-replace.log"
+          test "$(grep -c '^# M3E_LOGICAL_LIVE_SUBSTITUTION' "$RUNNER_TEMP/feedback-live-replace.log")" -eq 4
           grep -F 'M3E_SESSION_ONLY_SUBSTITUTION' "$RUNNER_TEMP/feedback-live-replace.log"
       - name: Actual logical repeated wave renewal
         if: ${{ !cancelled() }}

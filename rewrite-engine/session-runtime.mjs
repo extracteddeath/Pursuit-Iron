@@ -35,14 +35,15 @@ const validActualEffort=a=>validActual(a)&&(a.rirSource===undefined||a.rir!==nul
 function validUnsetLoadExercise(ex,input){
     const q=ex.firstExposureLoad,context=ex.progressionContext;
     const stock=resolveLoadInventory(q?.inventory);
-    return q?.policyVersion==='first-exposure-load-v1'&&Object.keys(q).sort().join(',')==='inventory,policyVersion'&&
-        !!input.planId&&!input.freestyle&&!input.shortSession&&!input.temporarySession&&!input.interruptionReturn&&
+    const extended=q?.policyVersion==='first-exposure-load-v2';
+    return (extended||q?.policyVersion==='first-exposure-load-v1')&&Object.keys(q).sort().join(',')==='inventory,policyVersion'&&
+        !!input.planId&&!input.freestyle&&(extended||!input.shortSession)&&!input.temporarySession&&!input.interruptionReturn&&
         ['hypertrophy_compound','hypertrophy_isolation'].includes(ex.role)&&
         validProgressionContext(context)&&['double','dynamic','linear'].includes(context.method)&&
         ['foundation','hypertrophy_accumulation','mixed_accumulation','strength_accumulation'].includes(context.phase)&&
         !context.straightCurve&&!ex.strengthScheme&&!ex.percentageProtocol&&!ex.legacyPercentage&&!ex.legacyAdvancedIssuance&&
         !ex.manualEffort&&!ex.technique&&!ex.amplifierHold&&!ex.amplifierReentry&&!ex.temporaryLoad&&!ex.interruptionReturn&&!ex.livePolicy&&
-        !ex.warmupsEnabled&&!input.executionGroups?.some(g=>g.optionIds.includes(ex.identity.slotId))&&
+        !ex.warmupsEnabled&&(extended||!input.executionGroups?.some(g=>g.optionIds.includes(ex.identity.slotId)))&&
         stock.status==='inventory_ready'&&stock.unit===ex.unit&&stock.loads.some(n=>n>0)&&
         ex.targets.every(t=>t&&t.load===null&&t.kind==='working'&&t.owner==='prescription'&&
             int(t.reps,context.reps[0],context.reps[1])&&t.rir===context.rir&&!t.repBridge&&!t.amrap&&!t.percentage&&!t.failure);
@@ -1394,6 +1395,7 @@ export function workoutReceipts(state){
             ...(state.issuance.planId?{planId:state.issuance.planId,weekId:state.issuance.weekId,
                 dayId:state.issuance.dayId}:{}),
             ...(context?{progressionContext:structuredClone(context)}:{}),
+            ...(percentage?.firstExposureLoad?.policyVersion==='first-exposure-load-v2'?{firstExposureLoad:'first-exposure-load-v2'}:{}),
             ...(state.issuance.freestyle?.progression?.decisions.some(d=>d.slotId===slotId)?{
                 freestyleProgression:structuredClone(state.issuance.freestyle.progression)}:{}),
             ...(manualEffort?{manualEffort:structuredClone(manualEffort)}:{}),

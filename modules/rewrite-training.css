@@ -2272,3 +2272,34 @@
 #root .wpb.wpb-rewrite-shell .wpb-coach-phase-evidence [data-phase-capacity]{
   font-size:.875rem;line-height:1.4;color:var(--pi-m3-on-surface-variant);overflow-wrap:anywhere;
 }
+
+/* Final builder review: the edit action belongs to the information it edits.
+   On larger workspaces the same four sections form a readable two-column grid. */
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-builder-review{container-type:inline-size;container-name:builder-review}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-builder-review-groups{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;min-width:0}
+#root .wpb.wpb-rewrite-shell .wpb-builder-review-section{
+  display:grid;align-content:start;gap:12px;min-width:0;
+  padding-block:0 16px;border-block-end:1px solid var(--pi-m3-outline-variant);
+}
+#root .wpb.wpb-rewrite-shell .wpb-builder-review-section>header{
+  display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 12px;min-width:0;
+}
+#root .wpb.wpb-rewrite-shell .wpb-builder-review-section>header>h4{flex:1 1 8rem;margin:0;font-size:1rem;font-weight:650;overflow-wrap:anywhere}
+#root .wpb.wpb-rewrite-shell .wpb-builder-review-section>header>button{
+  min-height:48px;min-width:48px;max-width:100%;white-space:normal;text-align:start;
+}
+#root .wpb.wpb-rewrite-shell .wpb-builder-review-plan-name{font-size:1.25rem;line-height:1.6rem;overflow-wrap:anywhere}
+#root .wpb.wpb-rewrite-shell .wpb-builder-review-section>dl{margin:0;min-width:0}
+#root .wpb.wpb-rewrite-shell .wpb-builder-review-section>p{overflow-wrap:anywhere}
+#root .wpb.wpb-rewrite-shell .wpb-builder-review-section>h5{margin:0;font-size:.875rem;font-weight:650}
+#root .wpb.wpb-rewrite-shell .wpb-builder-review-blocks{
+  list-style:none;padding:0;margin:0;display:grid;gap:2px;min-width:0;
+}
+#root .wpb.wpb-rewrite-shell .wpb-builder-review-blocks>li{
+  display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 12px;padding:12px;
+  background:var(--pi-m3-surface-container-low);color:var(--pi-m3-on-surface-container-low);border-radius:8px;min-width:0;overflow-wrap:anywhere;
+}
+#root .wpb.wpb-rewrite-shell .wpb-builder-review-blocks>li>span{font-variant-numeric:tabular-nums;font-size:.875rem}
+@container builder-review (min-width:680px){
+  #root .wpb.wpb-rewrite-shell .wpb-rewrite-builder-review-groups{grid-template-columns:repeat(2,minmax(0,1fr));gap:24px}
+}

@@ -83,9 +83,12 @@ Rules that keep it simple:
 | You, Settings | You(+Tablet), Settings(+Tablet) | strength/achievements, profile, gyms, injuries; palette via `applyPresentationTheme` |
 | Coach | Coach, CoachTablet | plan/mode, `readHistory`, `reviewNextBlock` |
 | Workout detail | Session | `readHistory`, `reviewHistoryCorrection` → `acceptHistoryCorrection`, workout notes |
-| Gyms | Gyms | `readGymDashboard`, `reviewGymChange` → `acceptGymChange` |
+| Gyms | Gyms, GymsTablet | `readGymDashboard`, `reviewGymChange` → `acceptGymChange` |
+| Theme | hand-ported (screens/themes.js) | `theme.js`: one model; Settings shows a summary row |
+| Injury journal | Injuries, InjuriesTablet | `readInjuryDashboard`, `reviewInjuryChange` → `acceptInjuryChange` |
+| Search | Search, SearchTablet | catalog, `readHistory`, fixed settings index, offline help |
 
-Not ported yet (classic fallback): Builder, BuilderAdvanced, Onboarding, Program, ProgramLibrary, Search, Tools, Data, Injuries, Reminders, CoachManage, CoachProposal, CoachModes, CoachPermissions, Review, StrengthStandards, TodayRest, LiftDetail, Body, Themes, QuickStart, GymEditor, ExerciseEditor and the remaining spec boards. Engine gaps found while porting are in **ENGINE-HANDOFF.md**.
+Not ported yet (classic fallback): Builder, BuilderAdvanced, Onboarding, Program, ProgramLibrary, Tools, Data, InjuryDetail, Reminders, CoachManage, CoachProposal, CoachModes, CoachPermissions, Review, StrengthStandards, TodayRest, LiftDetail, Body, QuickStart, GymEditor, ExerciseEditor and the remaining spec boards. Engine gaps found while porting are in **ENGINE-HANDOFF.md**.
 
 ## Ported so far (first pass)
 

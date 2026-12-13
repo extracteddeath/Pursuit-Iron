@@ -38,6 +38,7 @@ jobs:
           grep -F '# M3E_EFFORT_RECOVERY_INTERRUPTED_STORE ' "$RUNNER_TEMP/prototype-owner.log"
           grep -F '# M3E_EFFORT_RECOVERY_CLOCK_AUTHORITY ' "$RUNNER_TEMP/prototype-owner.log"
           grep -F '# M3E_REVIEWED_TUNING_CONSENT ' "$RUNNER_TEMP/prototype-owner.log"
+          grep -F '# M3E_SCREEN_TUNING_UNDO ' "$RUNNER_TEMP/prototype-owner.log"
       - name: Planned pair removal and reconstruction
         run: |
           set -o pipefail

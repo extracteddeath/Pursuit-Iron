@@ -7779,8 +7779,15 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                     h('p',null,'Confirm your available weights. Previously logged weights are filled in when the same equipment and exercise slot match. Add lighter weights for warm-ups or additional weights for progression if available.'),
                 equipment.bindings.map(b=>{
                 const current=b.review.binding,exercise=v.nextSession.session.exercises.find(e=>e.slotId===b.slotId);
+                // A logical no-gym binding changes load entry, not plan replacement eligibility.
+                // Both binding types use the same read-only alternative review and consent path.
+                const alternativeOptions=gymId=>['hypertrophy_isolation','hypertrophy_compound'].includes(exercise?.prescription?.role)&&h('details',{className:'wpb-preparation-alternative-options'},
+                    h(UiSummary,{variant:'disclosure'},'Exercise alternatives'),
+                    h('p',{className:'wpb-rewrite-support'},'Review a saved-plan replacement for unissued weeks. Opening alternatives resets this workout setup; no workout starts and no plan changes without approval.'),
+                    action('Find alternatives',()=>loadAlternatives(v.nextSession.weekId,v.nextSession.session.dayId,b.slotId,gymId,true),busy,'text',{type:'button','data-preparation-alternative':b.slotId,'aria-label':'Find alternatives for '+planExerciseName(v.plan,b.exerciseId)}));
                 if(b.review.manualContext)return h('div',{key:b.slotId,className:'wpb-scheduled-setup-exercise','data-start-equipment-slot':b.slotId,'data-start-equipment-status':b.review.status},
-                    h('h3',null,planExerciseName(v.plan,b.exerciseId)),h('p',{className:'wpb-rewrite-support'},exercise?.prescription?.loadingMode==='bodyweight'?'Bodyweight only · no added weight':'Weight entered during workout'));
+                    h('h3',null,planExerciseName(v.plan,b.exerciseId)),h('p',{className:'wpb-rewrite-support'},exercise?.prescription?.loadingMode==='bodyweight'?'Bodyweight only · no added weight':'Weight entered during workout'),
+                    alternativeOptions(null));
                 const gym=b.gyms.find(g=>g.id===(b.request.gymId??current?.gymId));
                 const variant=gym?.variants.find(v=>v.id===(b.request.equipmentInstanceId??current?.equipmentInstanceId));
                 const selectField=(title,value,choices,onChange)=>h('label',null,title,
@@ -7802,10 +7809,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                     className:'wpb-scheduled-setup-exercise','data-start-equipment-slot':b.slotId,'data-start-equipment-status':b.review.status,
                     'data-start-equipment-gym':current?.gymId,'data-start-equipment-instance':current?.equipmentInstanceId,'data-start-equipment-attachment':current?.attachmentId},
                     h('h3',null,planExerciseName(v.plan,b.exerciseId)),
-                    ['hypertrophy_isolation','hypertrophy_compound'].includes(exercise?.prescription?.role)&&h('details',{className:'wpb-preparation-alternative-options'},
-                        h(UiSummary,{variant:'disclosure'},'Exercise alternatives'),
-                        h('p',{className:'wpb-rewrite-support'},'Review a saved-plan replacement for unissued weeks. Opening alternatives resets this workout setup; no workout starts and no plan changes without approval.'),
-                        action('Find alternatives',()=>loadAlternatives(v.nextSession.weekId,v.nextSession.session.dayId,b.slotId,current?.gymId??null,true),busy,'text',{type:'button','data-preparation-alternative':b.slotId,'aria-label':'Find alternatives for '+planExerciseName(v.plan,b.exerciseId)})),
+                    alternativeOptions(current?.gymId??null),
                     v.nextSession?.session.exercises.find(e=>e.slotId===b.slotId)?.prescription?.legacyAdvancedProgression&&
                         h('p',{className:'wpb-rewrite-support'},'Saved advanced progression · enter a conservative starting load only if there is no comparable reviewed exposure.'),
                     v.nextSession?.session.exercises.find(e=>e.slotId===b.slotId)?.prescription?.legacyRepRangeException&&

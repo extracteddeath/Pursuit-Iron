@@ -1858,7 +1858,7 @@ function LiveSequenceEditor({active,railRows,busy,onApply,scopeSlot=null}){
     const reviewRef=useRef(null);
     useEffect(()=>{if(review&&reviewRef.current){reviewRef.current.focus({preventScroll:true});reviewRef.current.scrollIntoView({block:'center',behavior:'instant'});}},[draft,active.revision]);
     return h('details',{'data-live-sequence-editor':true,...(scopeSlot?{open:true,'data-scoped-pair-editor':scopeSlot}:{})},h('summary',null,'Edit this workout’s exercise pairs'),
-        h('p',null,active.issuance.freestyle?'Sequential pairs finish all sets of A before B, with normal rest and unequal set counts. Changes apply to this workout only. Completed pairs can be saved. Alternating supersets require compatible isolation exercises, equal sets and verified loads (registered or confirmed for this workout). Confirm both stations are available before applying.':'Sequential pairs finish all sets of A before B, with normal rest and unequal set counts. Alternating supersets require compatible exercises, equal set counts, allowed supersets and sufficient recovery. Confirm both stations are available.'),
+        !scopeSlot&&h('p',null,active.issuance.freestyle?'Sequential pairs finish all sets of A before B, with normal rest and unequal set counts. Changes apply to this workout only. Completed pairs can be saved. Alternating supersets require compatible isolation exercises, equal sets and verified loads (registered or confirmed for this workout). Confirm both stations are available before applying.':'Sequential pairs finish all sets of A before B, with normal rest and unequal set counts. Alternating supersets require compatible exercises, equal set counts, allowed supersets and sufficient recovery. Confirm both stations are available.'),
         review?.status==='live_sequence_review'?h('div',{'data-live-sequence-review':true,ref:reviewRef,tabIndex:-1},
             h('p',null,(review.action==='unpair_issued'?'Unpair for this workout: ':review.action==='undo_change'?'Undo pairing change: ':review.action==='undo_selection'?'Undo pairing and restore order: ':review.action==='select'?(review.kind==='superset'?'Alternating superset: ':'Sequential pair: '):review.action==='convert'?(review.kind==='superset'?'Convert to alternating superset: ':'Convert to sequential pair: '):review.action==='add'?'Sequential pair: ':review.action==='add_superset'?'Alternating superset: ':'Unpair: ')+(review.optionIds??review.group.optionIds).map(id=>names.get(id)).join(' → ')),
             !review.schedule&&!['remove','undo_selection','undo_change','unpair_issued'].includes(review.action)&&h('p',null,review.optionIds.map(id=>names.get(id)+' · '+active.rows.filter(r=>r.identity.slotId===id&&r.kind==='working').length+' working sets').join(' → ')+' · ordinary rest retained.'),
@@ -1879,7 +1879,7 @@ function LiveSequenceEditor({active,railRows,busy,onApply,scopeSlot=null}){
                 const selected=chosenPartner?.options.find(o=>o.choice.kind===partnerMode&&o.review.status==='live_sequence_review');
                 const sets=id=>active.rows.filter(row=>row.identity.slotId===id&&row.kind==='working').length;
                 const reason=o=>o.review.status==='live_sequence_review'?'Available':label(o.review.reason);
-                return h('div',{key:r.id,'data-live-sequence-slot':r.id},h('p',null,r.name+(group?' · '+label(group.kind):'')),
+                return h('div',{key:r.id,'data-live-sequence-slot':r.id},h('p',{className:scopeSlot?'wpb-pair-current':undefined},r.name+(group?' · '+label(group.kind):''),scopeSlot&&h('small',null,active.rows.filter(row=>row.identity.slotId===r.id&&row.kind==='working'&&row.status==='pending').length+' sets left')),
                     undoChange?.review.status==='live_sequence_review'&&action('Undo last pair change',()=>setDraft({revision:active.revision,choice:undoChange.choice}),busy,'text',{'data-live-pair-change-undo':true}),
                     !group?h('div',null,!scopeSlot&&action('Pair with next exercise',()=>setDraft({revision:active.revision,choice:{slotId:r.id,action:'add'}}),
                         busy||add?.review.status!=='live_sequence_review','text',{'data-live-sequence-add':true}),
@@ -1893,11 +1893,12 @@ function LiveSequenceEditor({active,railRows,busy,onApply,scopeSlot=null}){
                             partners.filter(p=>!eligible(p)).map(p=>h('p',{key:p.partnerSlotId,className:'wpb-rewrite-support','data-pair-refused-partner':p.partnerSlotId},names.get(p.partnerSlotId)+' — '+p.options.map(o=>(o.choice.kind==='superset'?'Alternate: ':'Sequential: ')+reason(o)).join(' · '))),
                             chosenPartner&&h('fieldset',{'data-live-pair-mode':true},
                                 h('legend',null,'Choose pairing mode'),
-                                h('p',null,sets(r.id)+' sets + '+sets(chosenPartner.partnerSlotId)+' sets'),
-                                ...chosenPartner.options.slice().reverse().map(o=>h('label',{key:o.choice.kind},
+                                h('p',{className:'wpb-pair-members'},h('strong',null,r.name+' + '+names.get(chosenPartner.partnerSlotId)),h('small',null,sets(r.id)+' sets + '+sets(chosenPartner.partnerSlotId)+' sets')),
+                                ...chosenPartner.options.slice().reverse().map(o=>h('label',{key:o.choice.kind,className:'wpb-pair-mode-option','data-pair-mode-available':o.review.status==='live_sequence_review'}, 
                                     h('input',{type:'radio',name:'live-pair-mode',value:o.choice.kind,checked:partnerMode===o.choice.kind,disabled:busy||o.review.status!=='live_sequence_review',onChange:()=>setPartnerMode(o.choice.kind)}),
-                                    o.choice.kind==='superset'?'Alternate':'One after the other',
-                                    h('small',null,o.review.status!=='live_sequence_review'?reason(o):o.choice.kind==='superset'?'Alternate compatible sets; exact rest shown in review.':'Finish all sets of the first exercise, then the second. Ordinary rest retained.'))),
+                                    h('span',null,h('strong',null,o.choice.kind==='superset'?'Alternate':'One after the other'),
+                                    h('small',null,o.review.status!=='live_sequence_review'?reason(o):o.choice.kind==='superset'?'Alternate compatible sets; exact rest shown in review.':'Finish all sets of the first exercise, then the second. Ordinary rest retained.')))),
+                                sets(r.id)!==sets(chosenPartner.partnerSlotId)&&!chosenPartner.options.some(o=>o.choice.kind==='superset'&&o.review.status==='live_sequence_review')&&h('p',{className:'wpb-pair-constraint',role:'status'},'Alternating pairs currently require equal set counts. One after the other keeps both exercises’ prescribed sets and rest when available.'),
                                 h('p',{className:'wpb-rewrite-support'},'Nothing is preselected. Choose a mode to review.')),
                             action('Review selected pair',()=>setDraft({revision:active.revision,choice:selected.choice}),busy||!selected,'tonal',{'data-live-partner-review':true}))):
                         h(Fragment,null,unpairIssued?.review.status==='live_sequence_review'&&action('Unpair this workout',()=>setDraft({revision:active.revision,choice:unpairIssued.choice}),busy,'text',{'data-live-issued-unpair':true}),action('Unpair exercises',()=>setDraft({revision:active.revision,choice:remove.choice}),
@@ -7928,7 +7929,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 if(r.status==='training_ready'){setEmptyDiscard(null);setPage('Home');}
             }),busy,'primary',{'data-empty-freestyle-confirm-discard':true}),
             action('Keep workout',()=>setEmptyDiscard(null),busy,'text',{'data-empty-freestyle-cancel-discard':true})),
-        page==='Workout'&&active&&pairTool?.workoutId===active.workoutId&&h(SessionChoiceDialog,{title:'Exercise pairing',onClose:()=>setPairTool(null)},
+        page==='Workout'&&active&&pairTool?.workoutId===active.workoutId&&h(SessionChoiceDialog,{title:'Pair with…',className:'wpb-pair-dialog',onClose:()=>setPairTool(null)},
             h(LiveSequenceEditor,{key:'scoped-pair:'+active.workoutId+':'+pairTool.slotId,scopeSlot:pairTool.slotId,active,railRows,busy,
                 onApply:sequenceChange=>run(()=>session.event({workspaceRevision:screen.workspaceRevision,workoutRevision:active.revision,type:'edit_live_sequence',sequenceChange}),result=>{if(result.status==='training_ready')setPairTool(null);})}),
             action('Close exercise pairing',()=>setPairTool(null),busy,'text')),

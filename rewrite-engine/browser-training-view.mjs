@@ -7106,7 +7106,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             h('h2',null,'Freestyle workout'),h('p',null,completedWorking+' working sets logged · no scheduled session'),
             action('Resume workout',()=>changePage('Workout'),busy,'primary')),
         page==='Home'&&screen&&!active&&h('div',{'data-freestyle-entry':true,hidden:focusedScheduledReview||focusedScheduledPreparation},
-            freestyleDashboard?.workspaceRevision===screen.workspaceRevision?h(FreestylePanel,{dashboard:freestyleDashboard,review:freestyleReview,routineReview:freestyleRoutineReview,busy,
+            freestyleDashboard&&freestyleDashboard.workspaceRevision===screen.workspaceRevision?h(FreestylePanel,{dashboard:freestyleDashboard,review:freestyleReview,routineReview:freestyleRoutineReview,busy,
                 onReview:choices=>run(()=>session.reviewFreestyleStart({workspaceRevision:screen.workspaceRevision,...choices}),r=>setFreestyleReview(r.status==='freestyle_issuance_review'?r:null)),
                 onStart:()=>run(()=>session.acceptFreestyleStart({review:freestyleReview,accepted:true}),r=>{if(r.status==='training_ready'){setFreestyleDashboard(null);setFreestyleReview(null);setWorkoutCompletion(null);setPage('Workout');}else if(r.reason!=='PERSISTENCE_RESULT_UNKNOWN')setFreestyleReview(null);}),
                 onCancel:()=>run(()=>session.cancelFreestyleStart(),()=>setFreestyleReview(null)),

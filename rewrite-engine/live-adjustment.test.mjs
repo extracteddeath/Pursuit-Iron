@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {issueWorkout,reduceWorkout,restoreWorkout,workoutReceipts} from './session-runtime.mjs';
-import {reviewLiveAdjustment,reviewAdaptiveRest} from './live-adjustment.mjs';
+import {reviewLiveAdjustment,reviewAdaptiveRest,reviewWorkoutTuning} from './live-adjustment.mjs';
 const identity=slotId=>({slotId,exerciseId:'cable_triceps',gymId:'gym-a',
     equipmentInstanceId:'cable-a',attachmentId:'rope'});
 const start=(overrides={})=>issueWorkout({workoutId:'live',planRevision:'p1',issuedAt:1000,
@@ -114,4 +114,26 @@ test('unversioned live advice history retains its original evidence and new sess
     s=complete(s,1,{...actual(6,0),rirSource:'prefilled'});
     assert.equal(advice(s).status,'live_hold');
     assert.equal(reviewAdaptiveRest(s,'a',s.lastEventAt).status,'rest_hold');
+});
+
+
+test('portable tuning review binds both independent decisions to one immutable revision and logical clock',()=>{
+    const policy={enabled:true,adaptiveRest:true,role:'hypertrophy_isolation',method:'double',reps:[8,12],rir:2,
+        inventory:{kind:'grid',unit:'lb',minimum:5,maximum:200,increment:5}};
+    let s=complete(start({livePolicy:policy}),0,{...actual(),rirSource:'reported'});
+    s=complete(s,1,{...actual(),rirSource:'reported'});
+    const before=structuredClone(s),q={slotId:'a',expectedRevision:s.revision,asOf:s.lastEventAt};
+    const review=reviewWorkoutTuning(s,q);assert.equal(review.status,'workout_tuning_review');
+    assert.equal(review.live.reason,'suggest_load_reduction');assert.equal(review.rest.status,'rest_review');
+    assert.equal(review.effortEvidencePolicy,'reported-effort-v1');assert.equal(review.mayAutoApply,false);
+    assert.deepEqual(JSON.parse(JSON.stringify(review)),review);assert.deepEqual(s,before);
+    assert.equal(reviewWorkoutTuning(s,{...q,expectedRevision:s.revision-1}).reason,'WORKOUT_TUNING_VIEW_STALE');
+    assert.equal(reviewWorkoutTuning(s,{...q,asOf:s.lastEventAt-1}).reason,'WORKOUT_TUNING_CLOCK_REQUIRED');
+    assert.equal(reviewWorkoutTuning(s,{...q,slotId:'other'}).reason,'WORKOUT_TUNING_SLOT_REQUIRED');
+    const accepted=apply(s,'accept_live_advice',{rowId:s.rows[2].id,adviceId:review.live.advice.id});
+    assert.equal(reviewWorkoutTuning(accepted,q).reason,'WORKOUT_TUNING_VIEW_STALE');
+    const fresh=reviewWorkoutTuning(accepted,{...q,expectedRevision:accepted.revision,asOf:accepted.lastEventAt});
+    assert.equal(fresh.live.status,'live_hold');assert.equal(fresh.rest.status,'rest_hold');
+    assert.deepEqual(restoreWorkout(accepted).state,accepted);
+    console.log('M3E_PORTABLE_TUNING_FRAME',JSON.stringify({exactRevision:true,logicalClock:true,scope:true,serializable:true,reviewOnly:true,staleRefused:true,independentChoices:true,coldReplay:true}));
 });

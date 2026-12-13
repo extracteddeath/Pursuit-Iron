@@ -131,3 +131,16 @@ export function reviewAdaptiveRest(state,slotId,asOf){
     return {status:'rest_review',reason:'REPEATED_SAME_LOAD_HARD_MISSES',
         advice:{...advice,id:JSON.stringify(advice)}};
 }
+
+// Shared read-only review frame for web and native adapters. A platform
+// supplies the already reconciled logical clock, never wall time alone.
+// Accepted decisions still go through their exact event IDs and reducer.
+export function reviewWorkoutTuning(state,{slotId,expectedRevision,asOf}={}){
+    const refuse=reason=>({status:'workout_tuning_unresolved',reason});
+    if(state?.status!=='active'||state.revision!==expectedRevision)return refuse('WORKOUT_TUNING_VIEW_STALE');
+    if(!int(asOf,state.lastEventAt,Number.MAX_SAFE_INTEGER))return refuse('WORKOUT_TUNING_CLOCK_REQUIRED');
+    if(typeof slotId!=='string'||!state.rows.some(r=>r.identity.slotId===slotId&&r.kind==='working'))return refuse('WORKOUT_TUNING_SLOT_REQUIRED');
+    const live=reviewLiveAdjustment(state,slotId),rest=reviewAdaptiveRest(state,slotId,asOf);
+    return {status:'workout_tuning_review',workoutId:state.workoutId,workoutRevision:state.revision,slotId,asOf,
+        effortEvidencePolicy:state.issuance.effortEvidencePolicy??null,live,rest,mayAutoApply:false};
+}

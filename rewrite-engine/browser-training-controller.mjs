@@ -40,7 +40,7 @@ import {restoreWorkout,workoutExerciseBySlot,workoutReceipts,freestyleStockInven
 import {executablePredecessor} from './catalog-contract.mjs';
 import {liveCustomExerciseSnapshots,mergeHistoricalCustomCatalog,freestyleCatalogEntry} from './custom-exercise-catalog.mjs';
 import {projectWorkoutClock,projectWorkoutDuration,reviewRestAlert,reconcileRestAlert} from './workout-clock.mjs';
-import {reviewLiveAdjustment,reviewAdaptiveRest} from './live-adjustment.mjs';
+import {reviewLiveAdjustment,reviewAdaptiveRest,reviewWorkoutTuning} from './live-adjustment.mjs';
 import {reportedEffortEvidence} from './draft-set-effort.mjs';
 import {verifyManualAmplifierDecisionProvenance,verifyIssuedAmplifierDecisionProvenance} from './amplifier-progression.mjs';
 import {reviewFreestyleIssuance,reviewSavedFreestyleIssuance,readFreestyleRoutines,reviewFreestyleRoutineChange,reviewFreestyleRoutine,startScheduledWorkout,applyScheduledWorkoutEvent,applyClockedScheduledTraining,commitScheduledTraining,reviewScheduledPerformance,
@@ -1473,9 +1473,9 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             if(replay.status!=='session_ready')return refused('ACTIVE_WORKOUT_REPLAY_REQUIRED');
             const projection=reviewScheduledWorkoutClock(w,sample);
             if(projection.status!=='workout_clock_ready')return projection;
-            return {status:'workout_advice_ready',workspaceRevision,workoutRevision,slotId,
-                live:reviewLiveAdjustment(replay.state,slotId),
-                rest:reviewAdaptiveRest(replay.state,slotId,projection.logicalNow)};
+            const tuning=reviewWorkoutTuning(replay.state,{slotId,expectedRevision:workoutRevision,asOf:projection.logicalNow});
+            if(tuning.status!=='workout_tuning_review')return refused(tuning.reason);
+            return {status:'workout_advice_ready',workspaceRevision,workoutRevision,slotId,live:tuning.live,rest:tuning.rest};
         },
         async reviewClock(sample){sample=clone(sample);return reviewScheduledWorkoutClock(await store.read(),sample);},
         async reviewRestAlert(sample,previous){sample=clone(sample);previous=clone(previous);

@@ -2090,6 +2090,7 @@ function AmplifierReviewDialog({review,exercise,remaining,busy,retry,onAccept,on
 function WorkoutRow({row,bestSet=null,effort=null,effortFrame=null,busy,onEvent,onEditTarget,targetEditable=false,activeRow=false,last=null,previous=null,showLast=false,lastLimited=false,groupBlocked=false,extensionBlocked=false,editBlocked=false,undoBlocked=false,baseActual=null,palette,actualStock,onPlate=null}){
     const optionsId=useId(),activeOptionsId=useId();
     const [optionsOpen,setOptionsOpen]=useState(false);
+    const [compactOpen,setCompactOpen]=useState(false),compactForm=useRef(null);
     const entryDefault=row.actual??(row.levelDraft?{...row.target,load:row.levelDraft.load,reps:row.levelDraft.reps}:row.target);
     const loadFormKey=JSON.stringify([row.status,row.actual??row.target,row.levelDraft??null]);
     const [repDraft,setRepDraft]=useState(null);
@@ -2111,6 +2112,16 @@ function WorkoutRow({row,bestSet=null,effort=null,effortFrame=null,busy,onEvent,
         }
     };
     const actualFlags=[['pain','Pain during set'],['techniqueBreakdown','Technique breakdown'],['interrupted','Interrupted set'],['nonComparable','Not comparable to normal training']];
+    // The short-height view is an alternate presentation of the same form,
+    // never a second draft or a separate logging command.
+    const compactEligible=row.kind==='working'&&!row.target.repBridge&&!row.manualSupplementalSet&&!row.omissionReason;
+    const compactValue=done?row.actual:showLast&&last?.actual?last.actual:{load:draftLoad,reps:draftReps,unit:row.target.unit};
+    const compactStatus=done?(row.actual.rir===null?'RIR ?':'RIR '+row.actual.rir):row.status==='skipped'?'Skipped':groupBlocked||extensionBlocked?'Waiting':activeRow?'Current set':'Pending';
+    const logCompact=()=>{
+        const form=compactForm.current;
+        if(!form||!form.checkValidity()){setCompactOpen(true);return;}
+        form.requestSubmit();
+    };
     // Time-limited omissions remain individual immutable issued rows,
     // but do not need editable-row controls or an unusable undo button.
     if(row.kind==='working'&&row.status==='skipped'&&row.omissionReason==='TIME_LIMIT')
@@ -2119,7 +2130,14 @@ function WorkoutRow({row,bestSet=null,effort=null,effortFrame=null,busy,onEvent,
                 h('strong',null,rowName),
                 h('span',{'data-target':true},target(row.target)),
                 h('span',{className:'wpb-m3-omission-label'},'Omitted for time')));
-    return h('section',{'data-row-id':row.id,'data-row-kind':row.kind,'data-row-status':row.status,'data-target-owner':row.target.owner,'data-target-reps':row.target.reps,'data-active':activeRow?'1':'0','data-done':done?'1':'0','data-best-estimated-1rm':bestSet?.value,className:'wpb-rewrite-logger-row'},
+    return h('section',{'data-row-id':row.id,'data-row-kind':row.kind,'data-row-status':row.status,'data-target-owner':row.target.owner,'data-target-reps':row.target.reps,'data-active':activeRow?'1':'0','data-done':done?'1':'0','data-best-estimated-1rm':bestSet?.value,'data-compact-row':compactEligible?'true':undefined,'data-compact-open':compactOpen?'true':'false',className:'wpb-rewrite-logger-row'},
+        compactEligible&&h('div',{className:'wpb-compact-set-line'},
+            h('button',{type:'button',className:'wpb-compact-set-summary','aria-label':rowName+' · '+compactStatus+' · '+(compactOpen?'Close set details':'Open set details'),'aria-expanded':compactOpen,onClick:()=>setCompactOpen(v=>!v),disabled:busy},
+                h('span',{className:'wpb-compact-set-number'},rowNumber),
+                h('span',{className:'wpb-compact-set-value'},h('strong',null,compactValue.load+' '+compactValue.unit+' × '+compactValue.reps),
+                    h('small',null,(showLast&&!done&&last?.actual?'Last · ':row.target.owner==='manual'?'Manual · ':'')+compactStatus+(bestSet?' · Best today':''))),
+                done&&h(Check,{size:18,'aria-hidden':true})),
+            activeRow&&!done&&editable&&!showLast&&h(UiAction,{type:'button',variant:'primary',disabled:busy,className:'wpb-compact-log','data-compact-log':row.id,onClick:logCompact,'aria-label':'Log '+rowName},'Log')),
         h('h3',{className:editable&&row.kind!=='extension'?'wpb-m3-visually-hidden':'wpb-rewrite-logger-row-title'},rowName),
         row.kind==='extension'&&h('p',{'data-extension-protocol':true},'Optional extension · '+row.target.repRange.join('–')+' reps · '+label(row.target.rangeOfMotion)+' · '+(row.restBeforeSeconds===0?'No prescribed rest before this stage':row.restBeforeSeconds+'s rest before this stage')+'. '+(row.target.rangeOfMotion==='lengthened_partial'?'Use only the controlled lengthened portion of the movement. Do not force a deeper stretch. ':'')+'Stop if pain or technique breakdown occurs.'),
         row.kind==='extension'&&baseActual&&h('p',{'data-extension-base':true},'Based on final actual working set: '+target(baseActual)+'.'),
@@ -2146,7 +2164,7 @@ function WorkoutRow({row,bestSet=null,effort=null,effortFrame=null,busy,onEvent,
         groupBlocked&&h('p',{'data-group-order-blocked':true},'Complete or skip the next set in the exercise sequence first.'),
         extensionBlocked&&h('p',{'data-extension-order-blocked':true},'Complete or stop the current amplifier stage first.'),
         editBlocked&&done&&h('p',null,'This set is locked by your recorded review.'),
-        editable&&h('form',{key:loadFormKey,onInput:event=>{
+        editable&&h('form',{key:loadFormKey,ref:compactForm,onInput:event=>{
             if(event.target?.name==='reps')setRepDraft({key:loadFormKey,value:event.target.value});
             if(event.target?.name==='load')setPlateDraft({key:loadFormKey,value:event.target.value});
         },onSubmit:event=>{

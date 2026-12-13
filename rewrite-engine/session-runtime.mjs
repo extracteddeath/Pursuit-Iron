@@ -1,3 +1,4 @@
+import {firstExposureWarmups} from './warmup-policy.mjs';
 import {validUnconfiguredInventory,isUnconfiguredWorkoutIdentity} from './manual-workout-context.mjs';
 import {partitionEquipmentRows,scopedEquipmentReceiptId,validEquipmentReceiptPartition} from './mixed-equipment-receipts.mjs';
 import {validLiveCustomSnapshot,validFreestyleCustomSnapshot} from './custom-exercise-catalog.mjs';
@@ -13,7 +14,7 @@ import {validProgressionContext} from './phase-load-continuity.mjs';
 import {compileLegacyEffortProfile} from './legacy-effort-profile.mjs';
 import {compileRuntimeGroups,groupFor,groupAllowsResolve,groupAllowsUndo,groupRestTimer,freestyleSupersetSchedule} from './pair-runtime.mjs';
 import {compilePairSchedule,compileLiveAlternatingSchedule,validateCatalogPairs} from './pair-policy.mjs';
-import {loadHundredths,resolveLoadInventory,validDeferredInventory,confirmDeferredInventory} from './load-inventory.mjs';
+import {loadHundredths,loadAtOrBelow,resolveLoadInventory,validDeferredInventory,confirmDeferredInventory} from './load-inventory.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {validateLivePolicy,reviewLiveAdjustment,reviewAdaptiveRest} from './live-adjustment.mjs';
 import {validateIssuedTechnique,extensionRows,extensionCanComplete,mustStopExtension,reviewTechniqueActualCorrection,reviewManualAmplifier,reviewManualAmplifierHold} from './technique-runtime.mjs';
@@ -33,8 +34,35 @@ const validActualEffort=a=>validActual(a)&&(a.rirSource===undefined||a.rir!==nul
 // A first exposure has a real prescription but no chosen working weight.
 // This narrowly scoped version accepts only ordinary scheduled accessory work
 // with confirmed physical stock. Actuals remain numeric and stock checked.
+function validFirstStrengthDiscovery(ex,input){
+    const q=ex.firstExposureLoad,scheme=ex.strengthScheme,context=ex.progressionContext;
+    const stock=resolveLoadInventory(q.inventory);
+    const warmups=firstExposureWarmups({role:ex.role,unit:ex.unit,enabled:q.warmups});
+    const work=ex.targets.filter(t=>t?.kind==='working');
+    if(Object.keys(q).sort().join(',')!=='inventory,policyVersion,warmups'||!input.planId||input.freestyle||
+        input.temporarySession||input.interruptionReturn||input.shortSession||input.executionGroups?.some(g=>g.optionIds.includes(ex.identity.slotId))||
+        !warmups||stock.status!=='inventory_ready'||stock.unit!==ex.unit||!stock.loads.some(n=>n>0)||
+        isUnconfiguredWorkoutIdentity(ex.identity)||ex.warmupsEnabled!==undefined||ex.percentageProtocol||ex.legacyPercentage||
+        ex.legacyAdvancedIssuance||ex.technique||ex.manualEffort||ex.livePolicy||ex.temporaryLoad||ex.interruptionReturn||
+        ex.amplifierHold||ex.amplifierReentry||JSON.stringify(ex.targets.slice(0,warmups.length))!==JSON.stringify(warmups)||
+        ex.targets.length!==warmups.length+work.length)return false;
+    const top=scheme!==undefined;
+    if(top?ex.role!=='primary_strength'||context!==undefined||!validStrengthScheme(scheme)||
+        scheme.phase!=='strength_accumulation'||scheme.curve&&scheme.curve.week!==1||scheme.sets!==work.length:
+        !validProgressionContext(context)||context.phase!=='strength_accumulation'||
+        !['double','linear','dynamic'].includes(context.method)||context.straightCurve&&context.straightCurve.week!==1||
+        context.sets!==work.length)return false;
+    return work.every((t,i)=>{
+        const expected=top?scheme.rows[i]:context;
+        return t.load===null&&t.unit===ex.unit&&t.owner==='prescription'&&
+            int(t.reps,expected.reps[0],expected.reps[1])&&t.rir===expected.rir&&
+            !t.repBridge&&!t.amrap&&!t.failure&&!t.percentage&&
+            (top?t.strengthSetKind===expected.kind&&JSON.stringify(t.repRange)===JSON.stringify(expected.reps):t.strengthSetKind===undefined);
+    });
+}
 function validUnsetLoadExercise(ex,input){
     const q=ex.firstExposureLoad,context=ex.progressionContext;
+    if(q?.policyVersion==='first-strength-discovery-v1')return validFirstStrengthDiscovery(ex,input);
     const stock=resolveLoadInventory(q?.inventory);
     const bodyweight=q?.policyVersion==='unconfigured-bodyweight-v1';
     const manual=q?.policyVersion==='unconfigured-manual-load-v1';
@@ -52,6 +80,20 @@ function validUnsetLoadExercise(ex,input){
             !isUnconfiguredWorkoutIdentity(ex.identity)&&stock.status==='inventory_ready'&&stock.unit===ex.unit&&stock.loads.some(n=>n>0))&&
         ex.targets.every(t=>t&&(bodyweight?t.load===0:t.load===null)&&t.kind==='working'&&t.owner==='prescription'&&
             int(t.reps,context.reps[0],context.reps[1])&&t.rir===context.rir&&!t.repBridge&&!t.amrap&&!t.percentage&&!t.failure);
+}
+// Recommendations are a projection of the performed top set, never an
+// invented issued weight. Recompute only pending backoffs after edits/undo;
+// logged targets and actuals remain historical facts.
+function refreshFirstStrengthBackoffs(state,slotId){
+    const ex=state.issuance.exercises.find(e=>e.identity.slotId===slotId);
+    if(ex?.firstExposureLoad?.policyVersion!=='first-strength-discovery-v1'||!ex.strengthScheme)return;
+    const rows=state.rows.filter(r=>r.identity.slotId===slotId&&r.kind==='working');
+    const actual=rows.find(r=>r.position===1&&r.status==='performed')?.actual;
+    const stock=resolveLoadInventory(ex.firstExposureLoad.inventory);
+    const usable=actual&&actual.rir!==null&&actual.rir>=ex.strengthScheme.rows[0].rir&&
+        actual.reps>=ex.strengthScheme.rows[0].reps[0]&&!actual.pain&&!actual.interrupted&&!actual.nonComparable&&!actual.techniqueBreakdown;
+    const n=usable?loadAtOrBelow(stock.loads,Math.floor(loadHundredths(actual.load)*900/1000)):null;
+    for(const row of rows.filter(r=>r.position>1&&r.status==='pending'))row.target={...structuredClone(row.issuedTarget),load:n>0?n/100:null};
 }
 function unsetLoadActualStock(state,row,actual){
     const issued=state.issuance.exercises.find(e=>e.identity.slotId===row.identity.slotId),q=issued?.firstExposureLoad;
@@ -258,7 +300,7 @@ function issueWorkoutWithPolicy(input,replaying){
         slots.add(exercise.identity.slotId);
         let position=0,workingSeen=false;
         for(const [index,t] of exercise.targets.entries()){
-            if(!t||!['warmup','working'].includes(t.kind)||!(exercise.firstExposureLoad!==undefined?(exercise.firstExposureLoad.policyVersion==='unconfigured-bodyweight-v1'?t.load===0:t.load===null)&&int(t.reps,1,100)&&int(t.rir,0,10):validActual(t))||t.unit!==exercise.unit||
+            if(!t||!['warmup','working'].includes(t.kind)||!(exercise.firstExposureLoad!==undefined?(exercise.firstExposureLoad.policyVersion==='unconfigured-bodyweight-v1'?t.load===0:t.load===null)&&int(t.reps,1,100)&&(int(t.rir,0,10)||exercise.firstExposureLoad.policyVersion==='first-strength-discovery-v1'&&t.kind==='warmup'&&t.rir===null):validActual(t))||t.unit!==exercise.unit||
                 !int(t.restSeconds,0,900)||!['prescription','manual'].includes(t.owner)||
                 (t.kind==='warmup'&&workingSeen))return refuse('INVALID_ISSUED_TARGET');
             if(t.kind==='working'){workingSeen=true;position++;}
@@ -289,7 +331,7 @@ function issueWorkoutWithPolicy(input,replaying){
             working.some((t,i)=>t.strengthSetKind!==scheme.rows[i].kind||t.rir!==scheme.rows[i].rir||
                 t.reps<scheme.rows[i].reps[0]||t.reps>scheme.rows[i].reps[1]||t.repBridge!==undefined||
                 JSON.stringify(t.repRange)!==JSON.stringify(scheme.rows[i].reps)||
-                (i>0&&loadHundredths(t.load)>Math.floor(loadHundredths(working[0].load)*.9)))))
+                (i>0&&exercise.firstExposureLoad?.policyVersion!=='first-strength-discovery-v1'&&loadHundredths(t.load)>Math.floor(loadHundredths(working[0].load)*.9)))))
             return refuse('INVALID_ISSUED_STRENGTH_SCHEME');
         if(scheme===undefined&&working.some(t=>t.strengthSetKind!==undefined))return refuse('STRENGTH_SCHEME_REQUIRED');
         const context=exercise.progressionContext;
@@ -1378,6 +1420,7 @@ function reduceWorkoutInternal(state,event,replay){
             next.status='finished';next.finishedAt=event.at;next.timer=null;break;
         default:return refuse('UNKNOWN_SESSION_EVENT');
     }
+    if(row&&['complete','undo','edit_actual','skip'].includes(event.type))refreshFirstStrengthBackoffs(next,row.identity.slotId);
     if(!['level_remaining','undo_level_remaining','undo_live_advice','undo_rest_advice'].includes(event.type))for(const row of next.rows.filter(r=>r.levelDraft)){
         const previous=state.rows.find(r=>r.id===row.id);
         if(row.status!=='pending'||!previous||identityKey(row.identity)!==identityKey(previous.identity)||
@@ -1422,6 +1465,7 @@ export function workoutReceipts(state){
                 dayId:state.issuance.dayId}:{}),
             ...(context?{progressionContext:structuredClone(context)}:{}),
             ...(percentage?.firstExposureLoad?.policyVersion==='first-exposure-load-v2'?{firstExposureLoad:'first-exposure-load-v2'}:{}),
+            ...(percentage?.firstExposureLoad?.policyVersion==='first-strength-discovery-v1'?{firstExposureLoad:'first-strength-discovery-v1'}:{}),
             ...(percentage?.firstExposureLoad?.policyVersion==='unconfigured-manual-load-v1'?{manualLoadContext:'unconfigured-manual-load-v1'}:{}),
             ...(percentage?.firstExposureLoad?.policyVersion==='unconfigured-bodyweight-v1'?{manualLoadContext:'unconfigured-bodyweight-v1'}:{}),
             ...(state.issuance.sessionSubstitution?.slotId===slotId?{sessionSubstitution:{policyVersion:'session-substitution-v1',sourceExerciseId:state.issuance.sessionSubstitution.sourceExerciseId,replacementExerciseId:state.issuance.sessionSubstitution.replacementExerciseId}}:{}),

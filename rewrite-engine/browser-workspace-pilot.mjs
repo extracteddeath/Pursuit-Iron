@@ -8422,8 +8422,12 @@ export async function runBrowserAutoCoachPilot(){
                 await window.setDefinitiveCompactViewport(360,390);
                 await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
                 check(reps.isConnected&&document.activeElement===reps&&bounds(reps).height>=47.9,'focused compact numeric editor retained');
+                const navigationButtons=[...dock.querySelectorAll(':scope > button')];
+                check(navigationButtons.length>=2&&navigationButtons.every(b=>bounds(b).height===0),'temporary narrow keyboard dock removes only secondary navigation');
                 await window.captureVerifiedOverview?.('definitive-eight-set-keyboard-height');
                 reps.blur();await window.setDefinitiveCompactViewport(360,640);summary.click();
+                await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+                check(navigationButtons.every(b=>b.isConnected&&bounds(b).height>=47.9),'normal compact dock returns after editing');
                 check(same(resting,await store.read()),'compact fit and keyboard-height changes do not write actuals');
                 await window.setDefinitiveCompactViewport(393,852);
                 for(const row of rows.slice(4)){

@@ -222,12 +222,22 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
         }
         return ex.movementFamily;
     };
+    // Three competition-lift days leave only one dedicated upper pressing
+    // day. Spread small shoulder accessories across the lower-focused days
+    // and permit a non-barbell press accessory after squat. This is not a
+    // second strength anchor or a change to the prescribed weekly split.
+    // Keep all catalog credits, equipment, exclusions, set/visit/time caps.
+    const sbdThreeDayAccessory=(ex,day)=>input.split==='sbd_power'&&days.length===3&&
+        ['squat_focus','deadlift_focus'].includes(day.intent)&&!ex.flags.barbell&&
+        (!ex.flags.compound&&['front_delts','side_delts','rear_delts'].some(m=>ex.muscles[m]?.credit===1)||
+            day.intent==='squat_focus'&&ex.flags.compound&&ex.muscles.front_delts?.credit===1);
     const exact=new Map(),anchorGroups=new Set();
     const usable=(ex,day)=>catalogExerciseEligible(ex,new Set(day.equipmentOverride??input.equipment),
         input.allowBodyweight,excluded)&&
         !(compactPull&&compactShoulderOnPush&&day.intent==='pull'&&!ex.flags.compound&&
             (ex.muscles.rear_delts?.credit===1||ex.muscles.side_delts?.credit===1))&&
         (matching(ex,input.split==='five31_beginner'?'strength_full':day.intent,input.allowTricepsOnLower)||
+            sbdThreeDayAccessory(ex,day)||
             ((TIERED_WAVE_SCHEMES.includes(input.split)||input.split==='gzclp')&&phase.anchors.some(a=>a?.dayId===day.id&&a.exerciseId===ex.id&&a.percentage?.scheme===input.split&&a.percentage?.tier==='t2'))||
             (compactPpl&&day.intent==='pull'&&!ex.flags.compound&&
                 ((!compactCorePlacement&&ex.muscles.core?.credit===1)||(ex.movementFamily==='lateral_raise'&&ex.muscles.side_delts?.credit===1)))||

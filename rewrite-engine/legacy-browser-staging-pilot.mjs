@@ -3576,6 +3576,7 @@ try{
             return true;
         });
         await page.exposeFunction('setCoachDesignViewport',width=>page.setViewport({width,height:width>=840?900:852,deviceScaleFactor:2,isMobile:true,hasTouch:true}).then(()=>true));
+        await page.exposeFunction('setDefinitiveCompactViewport',(width,height)=>page.setViewport({width,height,deviceScaleFactor:2,isMobile:true,hasTouch:true}).then(()=>true));
         if(screenshotDir)await page.exposeFunction('captureVerifiedOverview',name=>capture(page,name).then(()=>true));
         // Retain the original PNG bytes from this isolated Auto Coach fixture
         // alongside the screenshots, so both export modes can be inspected.
@@ -3589,7 +3590,7 @@ try{
         });
         const featureMarkers=new Map();
         page.on('console',message=>{
-            const line=message.text(),match=/^(M3E_WORKOUT_RECAP_IMAGE|M3E_WEEKLY_RECAP_IMAGE|M3E_EXERCISE_FORM_REFERENCE|M3E_WORKOUT_RECAP_PRIVACY|M3E_WEEKLY_RECAP_PRIVACY_SHARE|M3E_LINEUP_PAIR_CONTEXT|M3E_PAIR_CONVERSION_MOUNTED|M3E_EXPLICIT_PARTNER_MOUNTED|M3E_PAIR_MODE_GEOMETRY|M3E_GENERAL_PAIR_UNDO_MOUNTED|M3E_ISSUED_PAIR_MOUNTED_UNDO|M3E_UNEQUAL_PAIR_MOUNTED|M3E_CUSTOM_PREPARATION_TIME) (.+)$/.exec(line);
+            const line=message.text(),match=/^(M3E_WORKOUT_RECAP_IMAGE|M3E_WEEKLY_RECAP_IMAGE|M3E_EXERCISE_FORM_REFERENCE|M3E_WORKOUT_RECAP_PRIVACY|M3E_WEEKLY_RECAP_PRIVACY_SHARE|M3E_LINEUP_PAIR_CONTEXT|M3E_PAIR_CONVERSION_MOUNTED|M3E_EXPLICIT_PARTNER_MOUNTED|M3E_PAIR_MODE_GEOMETRY|M3E_GENERAL_PAIR_UNDO_MOUNTED|M3E_ISSUED_PAIR_MOUNTED_UNDO|M3E_UNEQUAL_PAIR_MOUNTED|M3E_CUSTOM_PREPARATION_TIME|M3E_DEFINITIVE_EIGHT_SET_FIT) (.+)$/.exec(line);
             if(match){featureMarkers.set(match[1],JSON.parse(match[2]));console.log(line);}
         });
         const result=await page.evaluate(async()=>{const {runBrowserAutoCoachPilot}=await import('/rewrite-engine/browser-workspace-pilot.mjs');return runBrowserAutoCoachPilot();});
@@ -3604,6 +3605,11 @@ try{
         assert.deepEqual(featureMarkers.get('M3E_ISSUED_PAIR_MOUNTED_UNDO'),{actual:true,summary:true,preview:true,cancel:true,localOnly:true,exactRows:true,issuedRetained:true,coldReopen:true,exactUndo:true,orderEnforced:true,history:true});
         assert.deepEqual(featureMarkers.get('M3E_UNEQUAL_PAIR_MOUNTED'),{actual:true,review:true,explicitMode:true,exactOrder:true,tailRest:true,coldActive:true,receipts:true,coldCompleted:true,history:true});
         assert.deepEqual(featureMarkers.get('M3E_CUSTOM_PREPARATION_TIME'),{actual:true,engineBounds:true,exactDuration:true,readOnly:true,cancelRetains:true,reopen:true});
+        const eight=featureMarkers.get('M3E_DEFINITIVE_EIGHT_SET_FIT');
+        for(const field of ['actual','keyboardHeightRetained','readOnly','receiptDose'])assert.equal(eight?.[field],true,field);
+        assert.deepEqual([eight.geometry.width,eight.geometry.height,eight.geometry.rows],[360,640,8]);
+        assert.ok(eight.geometry.heights.every(h=>h>=51&&h<=54)&&eight.geometry.contained&&eight.geometry.nonoverlap&&eight.geometry.touch&&eight.geometry.rest&&eight.geometry.footerInFlow);
+
         assert.deepEqual(featureMarkers.get('M3E_EXPLICIT_PARTNER_MOUNTED'),{actual:true,scoped:true,nonadjacent:true,readOnly:true,atomic:true,exactOrder:true,undo:true,immutable:true});
         assert.deepEqual(result.weeklySets,[8,8,4,8]);assert.equal(result.finishedWorkouts,4);
         assert.equal(result.legacyUnchanged,true);assert.equal(result.M3E_ARCHIVED_CYCLE_COMPARISON?.writes,0);

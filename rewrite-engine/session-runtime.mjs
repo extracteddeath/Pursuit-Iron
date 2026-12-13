@@ -1,3 +1,4 @@
+import {validUnconfiguredInventory,isUnconfiguredWorkoutIdentity} from './manual-workout-context.mjs';
 import {partitionEquipmentRows,scopedEquipmentReceiptId,validEquipmentReceiptPartition} from './mixed-equipment-receipts.mjs';
 import {validLiveCustomSnapshot,validFreestyleCustomSnapshot} from './custom-exercise-catalog.mjs';
 import {applyUnstartedEquipmentSwitch,applyEquipmentSwitchUndo,effectiveEquipmentSwitches,equipmentActualDependency} from './equipment-switch.mjs';
@@ -35,7 +36,8 @@ const validActualEffort=a=>validActual(a)&&(a.rirSource===undefined||a.rir!==nul
 function validUnsetLoadExercise(ex,input){
     const q=ex.firstExposureLoad,context=ex.progressionContext;
     const stock=resolveLoadInventory(q?.inventory);
-    const extended=q?.policyVersion==='first-exposure-load-v2';
+    const manual=q?.policyVersion==='unconfigured-manual-load-v1';
+    const extended=manual||q?.policyVersion==='first-exposure-load-v2';
     return (extended||q?.policyVersion==='first-exposure-load-v1')&&Object.keys(q).sort().join(',')==='inventory,policyVersion'&&
         !!input.planId&&!input.freestyle&&(extended||!input.shortSession)&&!input.temporarySession&&!input.interruptionReturn&&
         ['hypertrophy_compound','hypertrophy_isolation'].includes(ex.role)&&
@@ -44,7 +46,8 @@ function validUnsetLoadExercise(ex,input){
         !context.straightCurve&&!ex.strengthScheme&&!ex.percentageProtocol&&!ex.legacyPercentage&&!ex.legacyAdvancedIssuance&&
         !ex.manualEffort&&!ex.technique&&!ex.amplifierHold&&!ex.amplifierReentry&&!ex.temporaryLoad&&!ex.interruptionReturn&&!ex.livePolicy&&
         !ex.warmupsEnabled&&(extended||!input.executionGroups?.some(g=>g.optionIds.includes(ex.identity.slotId)))&&
-        stock.status==='inventory_ready'&&stock.unit===ex.unit&&stock.loads.some(n=>n>0)&&
+        (manual?validUnconfiguredInventory(q.inventory)&&q.inventory.unit===ex.unit&&isUnconfiguredWorkoutIdentity(ex.identity):
+            !isUnconfiguredWorkoutIdentity(ex.identity)&&stock.status==='inventory_ready'&&stock.unit===ex.unit&&stock.loads.some(n=>n>0))&&
         ex.targets.every(t=>t&&t.load===null&&t.kind==='working'&&t.owner==='prescription'&&
             int(t.reps,context.reps[0],context.reps[1])&&t.rir===context.rir&&!t.repBridge&&!t.amrap&&!t.percentage&&!t.failure);
 }
@@ -52,6 +55,8 @@ function unsetLoadActualStock(state,row,actual){
     const issued=state.issuance.exercises.find(e=>e.identity.slotId===row.identity.slotId),q=issued?.firstExposureLoad;
     if(!q)return true;
     if(!fields.every(k=>issued.identity[k]===row.identity[k]))return false;
+    if(q.policyVersion==='unconfigured-manual-load-v1')return validUnconfiguredInventory(q.inventory)&&
+        isUnconfiguredWorkoutIdentity(row.identity)&&q.inventory.unit===actual.unit&&actual.load>0&&loadHundredths(actual.load)!==null;
     const stock=resolveLoadInventory(q.inventory);
     return stock.status==='inventory_ready'&&stock.unit===actual.unit&&actual.load>0&&stock.loads.includes(loadHundredths(actual.load));
 }
@@ -1396,6 +1401,7 @@ export function workoutReceipts(state){
                 dayId:state.issuance.dayId}:{}),
             ...(context?{progressionContext:structuredClone(context)}:{}),
             ...(percentage?.firstExposureLoad?.policyVersion==='first-exposure-load-v2'?{firstExposureLoad:'first-exposure-load-v2'}:{}),
+            ...(percentage?.firstExposureLoad?.policyVersion==='unconfigured-manual-load-v1'?{manualLoadContext:'unconfigured-manual-load-v1'}:{}),
             ...(state.issuance.freestyle?.progression?.decisions.some(d=>d.slotId===slotId)?{
                 freestyleProgression:structuredClone(state.issuance.freestyle.progression)}:{}),
             ...(manualEffort?{manualEffort:structuredClone(manualEffort)}:{}),
@@ -1422,7 +1428,7 @@ export function workoutReceipts(state){
                     issuedRir:r.issuedTarget.rir,issuedAmrap:r.issuedTarget.amrap}:{}),
                 ...(r.issuedTarget.repBridge&&r.target.owner==='prescription'?{issuedBridge:structuredClone(r.issuedTarget.repBridge)}:{}),
                 ...Object.fromEntries(['pain','interrupted','nonComparable','techniqueBreakdown'].filter(k=>r.actual[k]===true).map(k=>[k,true])),
-                ...(r.actual.nonComparable===true?{recordIneligible:true}:{}),
+                ...(r.actual.nonComparable===true||percentage?.firstExposureLoad?.policyVersion==='unconfigured-manual-load-v1'?{recordIneligible:true}:{}),
                 ...(percentage?.legacyPercentage||manualEffort||r.target.owner==='manual'||r.issuedTarget.amrap===true||r.issuedTarget.percentage===true||r.issuedTarget.failure===true?{nonComparable:true}:{})}:{position:r.position,status:'skipped',
                     ...(r.omissionReason?{omissionReason:r.omissionReason,issuedLoad:r.issuedTarget.load,
                         issuedReps:r.issuedTarget.reps}:{})})});

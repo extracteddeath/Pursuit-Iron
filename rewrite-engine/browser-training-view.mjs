@@ -4279,10 +4279,10 @@ function CoachWorkspaceOverview({view,comparison,busy,onCompare,onPlan,onProgram
     const evidence=comparison?.blocks.find(b=>b.blockId===week?.blockId);
     return h(UiCard,{as:'section',className:'wpb-rewrite-card','data-coach-workspace':mode.preset,'data-coach-evidence':evidence?'reviewed':'not_reviewed'},
         h('div',{className:'wpb-rewrite-setting-summary'},h('h2',null,mode.presetTitle),mode.customized&&h(UiTag,null,'Custom permissions')),
-        h('p',{className:'wpb-rewrite-support'},mode.preset==='auto_coach'?'Evidence-led continuation within your reviewed permissions.':'Continue training with future changes under your direction.'),
+        h('p',{className:'wpb-rewrite-support'},mode.preset==='auto_coach'?'Your training adapts to your progress, with your approval.':'Stay in control of how your training changes.'),
         h('div',{className:'wpb-coach-current-phase'},
             h('h3',null,phaseTitle(week?.phase)),
-            h('p',null,week?'Week '+week.absoluteWeek+' · '+completed+' of '+blockWeeks.length+' block weeks completed':'No verified training week'),
+            h('p',null,week?'Week '+week.absoluteWeek+' · '+completed+' of '+blockWeeks.length+' block weeks completed':'No training week yet'),
             week&&h('progress',{className:'wpb-rewrite-coach-progress',value:completed,max:Math.max(1,blockWeeks.length),'aria-label':'Completed block weeks','data-coach-block-progress':true})),
         h('div',{className:'wpb-rewrite-coach-next','data-coach-next-action':active?'resume':boundary?'boundary':'plan'},
             h(UiSectionTitle,{as:'h3'},boundary&&!active?'Block status':'Next action'),
@@ -4297,9 +4297,9 @@ function CoachWorkspaceOverview({view,comparison,busy,onCompare,onPlan,onProgram
         h(UiSectionTitle,{as:'h3',className:'wpb-coach-evidence-heading'},'Training evidence'),
         h('dl',{className:'wpb-rewrite-review-metrics wpb-coach-evidence-metrics'},
             h('div',null,h('dt',null,'Planned working sets this week'),h('dd',null,week?.audit?.status==='pass'?week.audit.workingSets:'Not audited')),
-            h('div',null,h('dt',null,'Observed average per verified week'),h('dd',null,evidence?.observedAverageWorkingSets!=null?evidence.observedAverageWorkingSets:'Not available')),
-            h('div',null,h('dt',null,'Verified observed weeks in block'),h('dd',null,evidence?evidence.completedObservedWeeks:'Not reviewed'))),
-        h('p',{className:'wpb-rewrite-support'},'The observed average covers complete verified weeks in this block, not a prediction of recovery.'),
+            h('div',null,h('dt',null,'Average sets per completed week'),h('dd',null,evidence?.observedAverageWorkingSets!=null?evidence.observedAverageWorkingSets:'Not available')),
+            h('div',null,h('dt',null,'Completed weeks with training records'),h('dd',null,evidence?evidence.completedObservedWeeks:'Not reviewed'))),
+        h('p',{className:'wpb-rewrite-support'},'Based on completed training weeks only.'),
         h('div',{className:'wpb-coach-evidence-actions'},
             action('Review training evidence',()=>onCompare(week?.blockId?[week.blockId]:undefined),busy||!week,'tonal'),
             action('Program management',onProgram,busy,'text')));
@@ -4326,7 +4326,7 @@ function CoachPreferenceSummary({plan,coaching=true}){
         ['Equipment',Array.isArray(p.equipment)&&p.equipment.length?p.equipment.map(label).join(', '):null]
     ];
     return h('div',{'data-coach-preference-summary':true},
-        h('p',{className:'wpb-rewrite-support'},'These are the saved programming choices, not a new prescription. Existing issued and completed workouts stay protected.'),
+        h('p',{className:'wpb-rewrite-support'},'Your saved training preferences. Changing them will not alter workouts you have started or completed.'),
         h('dl',{className:'wpb-rewrite-review-metrics'},fields.map(([name,value])=>h('div',{key:name},
             h('dt',null,name),h('dd',null,value??'Not recorded')))),
         plan.legacyContinuousRehearsal&&!plan.legacyQueuedRenewal&&h('p',null,'A saved next-round configuration requires a separate review at the completed boundary.'),
@@ -4369,14 +4369,14 @@ function FutureIntentEditor({plan,busy,onReview}){
     const legacyBlocked=plan.legacyContinuousRehearsal&&!plan.legacyQueuedRenewal;
     const localProposed={...Object.fromEntries(supplied.map(([k,val])=>[k,Number(val)])),...(bodyweight!==''?{allowBodyweight:bodyweight==='true'}:{}),...(supersets!==''?{allowSupersets:supersets==='true'}:{}),...(editExclusions?{excludedExerciseIds:exclusions}:{}),...(editEquipment?{equipment:[...equipment].sort()}: {})};
     return h('div',{'data-future-intent-editor':true},
-        h('p',null,'Save future programming preferences for a separate reviewed productive block. Current workouts, dose and exercises stay unchanged. Recovery and phase reviews take priority. A change that conflicts with the existing roster requires a separate programming review.'),
+        h('p',null,'Save preferences for your next training block. Your current workouts stay the same. You will review any changes before they take effect.'),
         draft&&h('div',{'data-saved-future-intent':true},
             h('h3',null,'Saved draft — not active'),
             h('dl',{className:'wpb-rewrite-review-metrics'},Object.entries(draft.proposed).map(([k,n])=>h('div',{key:k},h('dt',null,futureFieldLabel[k]),h('dd',null,futureValueText(draft.before[k],k)+' → '+futureValueText(n,k))))),
             action('Review discarding draft',()=>onReview({kind:'future_intent',futureIntent:{action:'discard_draft'}}),busy,'tonal'),
             h('p',{className:'wpb-rewrite-support'},plan.weeks.every(w=>w.status==='completed')?'Review this saved draft in Next training block above.':'Finish the current block before reviewing these saved changes.')),
         legacyBlocked?h('p',null,'Review the saved legacy next round before changing its future intent.'):
-        !recipe?h('p',null,'A verified construction recipe is required before editing.'):
+        !recipe?h('p',null,'This program needs to be updated before you can edit these preferences.'):
         h('form',{onSubmit:e=>{e.preventDefault();if(valid)onReview({kind:'future_intent',futureIntent:{action:'save_draft',...localProposed}});}},
             h('dl',{className:'wpb-rewrite-review-metrics','data-future-recorded-values':true},Object.keys(futureFieldLabel).map(k=>h('div',{key:k},
                 h('dt',null,futureFieldLabel[k]),h('dd',null,recorded(k)===undefined?'Not recorded':futureValueText(recorded(k),k))))),
@@ -4425,10 +4425,10 @@ function FutureTopologyEditor({plan,busy,onReview}){
     const changed=newAnchors.length>0||split!==original.split||days!==original.days||anchorDays.some((id,i)=>id!==originalDays[i])||BUILDER_MUSCLES.some(m=>(priorities[m]??topologyDefaultPriority(m))!==(original.musclePriorities[m]??topologyDefaultPriority(m)));
     const updateSplit=v=>{if(v!==split)setAnchorDays(anchors.map(()=>''));setSplit(v);const options=BUILDER_SPLITS[v]??[];if(!options.includes(days))setDays(options[0]??0);};
     return h('details',{'data-future-topology-editor':true},h('summary',null,'Split, frequency, muscle priorities and lifts'),
-        h('p',null,'Review new training at a completed productive block. This reconstructs future prescriptions; it never rewrites completed workouts. Recovery and phase reviews take priority.'),
-        !eligible?h('p',null,'This first reviewed reconstruction path requires a verified single-phase automatic hypertrophy recipe and flexible scheduling. Other configurations need a separate mapping review.'):
+        h('p',null,'After finishing your current block, review changes to future workouts. Your completed workouts stay the same.'),
+        !eligible?h('p',null,'Currently available for automatically generated single-phase hypertrophy programs with flexible scheduling. Other programs need a separate review.'):
         h('form',{onSubmit:e=>{e.preventDefault();if(completed&&changed&&choices.includes(days)&&mappingValid&&!busy)onReview({split,days,musclePriorities:priorities,...(mappingRequired?{anchorDayIds:anchorDays}:{}),...(newAnchors.length?{newAnchors}:{})});}},
-            !completed&&h('p',null,'Finish all current workouts before requesting reconstruction.'),
+            !completed&&h('p',null,'Finish your current block before changing the next one.'),
             h('label',null,'Future weekly split',h(UiField,{as:'select',name:'topologySplit',value:split,disabled:busy,onChange:e=>updateSplit(e.target.value)},
                 Object.keys(BUILDER_SPLITS).map(k=>h('option',{key:k,value:k},publicSplitName(k))))),
             h('label',null,'Future days per week',h(UiField,{as:'select',name:'topologyDays',value:String(days),disabled:busy,onChange:e=>{const n=Number(e.target.value);if(n!==days)setAnchorDays(anchors.map(()=>''));setDays(n);}},
@@ -4475,7 +4475,7 @@ function FuturePhaseStrategyEditor({plan,busy,onReview}){
     return h('details',{'data-phase-strategy-editor':true},h(UiSummary,{variant:'disclosure'},'Future phase strategy'),
         h('p',null,'Set the training goal and minimum productive block lengths. Current workouts are unchanged. Coach still requires completed comparable training, phase permission and readiness before proposing a new block.'),
         plan.customCatalogSnapshots&&h('p',null,'Personal programs can review a powerbuilding rotation, including eligible reviewed pairs. Use at least two peak weeks for comparable completed evidence.'),
-        !eligible?h('p',null,'A verified automatic construction recipe is required.'):
+        !eligible?h('p',null,'This option requires a compatible automatically generated program.'):
         h('form',{onSubmit:e=>{e.preventDefault();if(valid&&changed&&!busy)onReview({kind:'configure_phase_strategy',phaseStrategy:{goal,
             phases:choice.phases.map(p=>({phase:p.phase,weeks:weeks[p.phase]}))}});}},
             h('label',null,'Future training goal',h(UiField,{as:'select',name:'phaseStrategyGoal',value:goal,disabled:busy,onChange:e=>choose(e.target.value)},
@@ -4498,10 +4498,10 @@ function FutureTopologyConsent({review,busy,onApply}){
             h('p',{key:m},label(m)+': '+label(c.before.musclePriorities[m]??topologyDefaultPriority(m))+' → '+label(c.after.musclePriorities[m]??topologyDefaultPriority(m)))),
         c.anchorChanges?.length>0&&h('div',{'data-reviewed-anchor-mapping':true},h('h4',null,'Retained lift exposures'),
             c.anchorChanges.map((a,i)=>h('p',{key:i},exerciseName(a.exerciseId)+' · '+a.sets+' sets · '+label(a.role)+' · '+label(a.fromDayId)+' → '+label(a.toDayId))),
-            h('p',null,'Moved slots require the ordinary verified starting-load review. Historical equipment and actuals remain attached to their original identities.')),
+            h('p',null,'Review starting weights for exercises moved to a different day. Your training history stays unchanged.')),
         c.newStrengthExposures?.length>0&&h('div',{'data-reviewed-new-strength-exposures':true},h('h4',null,'New required strength exposures'),
             c.newStrengthExposures.map((a,i)=>h('p',{key:i,'data-reviewed-new-lift':a.exerciseId,'data-reviewed-day':a.dayId,'data-reviewed-sets':a.sets,'data-reviewed-role':a.role},exerciseName(a.exerciseId)+' · '+label(a.dayId)+' · '+a.sets+' sets · '+label(a.role))),
-            h('p',null,'New lift slots require verified equipment and starting loads. Your recorded workouts and prior prescriptions stay unchanged.')),
+            h('p',null,'Review equipment and starting weights for new lifts. Your recorded workouts and previous targets stay unchanged.')),
         h('p',{'data-topology-working-sets':true},c.workingSets.before+' → '+c.workingSets.after+' audited working sets'),
         c.history&&h('p',{'data-topology-rolling-history':true},c.history.archivedWeeks+' archived weeks retained · '+c.history.activeWeeks+' active weeks · '+c.history.totalWeeks+' total weeks. Completed training stays unchanged.'),
         c.capacity?.length>0&&h('details',{open:true,'data-topology-capacity-review':true},h(UiSummary,{variant:'disclosure'},'Reviewed workout capacity'),
@@ -4518,7 +4518,7 @@ function FutureTopologyConsent({review,busy,onApply}){
                 hidden:!showAllDose&&d.before===d.after,style:!showAllDose&&d.before===d.after?{display:'none'}:undefined,
                 title:label(d.id.slice(7).replaceAll('_',' ')),value:d.before/1000+' → '+d.after/1000+' direct sets',
                 detail:'Reviewed range: '+d.min/1000+'–'+d.max/1000+' sets'}))),
-        h('p',null,'Review the actual exercise roster, session times, direct and fractional muscle dose above. Completed training is retained.'),
+        h('p',null,'Review exercises, estimated workout times and muscle volume above. Your completed workouts stay the same.'),
         h('label',null,h(UiField,{type:'checkbox',name:'futureTopologyConsent',checked:accepted,disabled:busy,onChange:e=>setAccepted(e.target.checked)}),'I approve the reviewed future programming and dose changes.'),
         action('Apply reviewed future programming',()=>onApply({futureTopologyConsentFingerprint:t.futureTopologyConsentFingerprint}),busy||!accepted,'primary'));
 }
@@ -4610,12 +4610,12 @@ function VolumeExperimentPanel({report,busy,onRead,onReview,onChange,onCancelCan
             outcome.reason&&h('p',null,label(outcome.reason)),
             resolved?h('p',null,report.decision?'Recorded decision: '+label(report.decision.disposition):'A reviewed reversal is already recorded.'):
                 measured?h('div',null,
-                    h('p',null,'Record a decision only if you currently tolerate this dose. This does not change any prescribed sets.'),
+                    h('p',null,'Confirm only if your current training volume feels manageable. Your planned sets stay the same.'),
                     h('label',null,h(UiField,{type:'checkbox',checked:tolerated,disabled:busy,onChange:revise(setTolerated)}),' Recovery is adequate'),
                     h('label',null,h(UiField,{type:'checkbox',checked:noDiscomfort,disabled:busy,onChange:revise(setNoDiscomfort)}),' No discomfort from this dose'),
                     action('Review retaining current dose',()=>submit('retain_current_dose'),busy||!tolerated||!noDiscomfort,'primary')):
                 inconclusive?action('Review closure without conclusion',()=>submit('close_without_conclusion'),busy,'tonal'):
-                    h('p',null,'Continue collecting comparable training evidence. No dose decision is available yet.')),
+                    h('p',null,'Keep training as planned. There is not enough information to recommend a volume change yet.')),
         start&&h('details',null,h(UiSummary,{variant:'disclosure'},'Review a one-set experiment'),
             h('p',null,'Requires four stable comparable completed weeks, stalled performance, an eligible isolation exercise and room inside the original time and volume limits.'),
             h('label',null,'Muscle',h(UiField,{as:'select',value:muscle,disabled:busy,onChange:revise(setMuscle)},
@@ -4632,7 +4632,7 @@ function VolumeExperimentPanel({report,busy,onRead,onReview,onChange,onCancelCan
         reverse&&action('Review removal of the experimental set',selectReverse,busy,'tonal'),
         candidateCurrent&&candidateReport?.status==='volume_candidates_ready'&&h('div',{'data-volume-experiment-candidates':true},
             h('h3',null,'Eligible exercise options'),
-            h('p',null,'Select one exercise to review its exact audited next week. Nothing has been applied.'),
+            h('p',null,'Choose an exercise to see how next week would change. Nothing has changed yet.'),
             candidateReport.candidates.map(c=>action((EXERCISES.find(e=>e.id===c.exerciseId)?.name??label(c.exerciseId))+' · '+c.before+' → '+c.after+' sets',
                 ()=>onChange({...candidateReport.selection,selectedSlotId:c.slotId}),busy,'tonal',{key:c.slotId})),
             action('Cancel exercise selection',onCancelCandidates,busy,'tonal')));
@@ -5504,7 +5504,7 @@ function BuilderForm({busy,onReview,failedReview,choices:q,setChoices:setQ,lift,
                             h('h5',null,'Training blocks'),h('ol',{className:'wpb-builder-review-blocks'},q.phases.map((p,i)=>h('li',{key:i},h('strong',null,phaseTitle(p.phase)),h('span',null,p.weeks===''?'Weeks not set':p.weeks+' weeks'))))])
                     ];
                 })()),
-            h('p',{className:'wpb-rewrite-support'},(q.scheduleMode==='strict'?'Review exact dates in the proposal. ':'Train in plan order on available days. ')+'Review new plan constructs the actual proposal. Nothing is saved until you approve.')),
+            h('p',{className:'wpb-rewrite-support'},(q.scheduleMode==='strict'?'Review exact dates in the proposal. ':'Train in plan order on available days. ')+'Review your new plan before saving it.')),
         step===4&&refusal&&h(UiCard,{className:'wpb-rewrite-card','data-builder-review-refusal':refusal.reason},
             h('h3',null,'Plan not ready'),
             h('p',{role:'status'},refusal.message),
@@ -5513,7 +5513,7 @@ function BuilderForm({busy,onReview,failedReview,choices:q,setChoices:setQ,lift,
                 h('p',null,refusal.reason),refusal.detail&&h('p',null,refusal.detail))),
         step===4&&failure&&h(UiCard,{className:'wpb-rewrite-card','data-builder-feasibility':true},
             h('h3',null,'Training constraints need review'),
-            h('p',{role:'status'},'No plan was saved. The bounded search could not satisfy the requested constraints'+
+            h('p',{role:'status'},'No plan was saved. We could not build a plan that fits all your choices'+
                 (failure.week?' in week '+failure.week:'')+'. This is not proof that every possible allocation is infeasible.'),
             h('p',null,'Muscle-volume estimates below are provisional coaching targets, not measured biological minimums. Your time, equipment, exclusions and required lifts still apply.'),
             failure.deficits.length>0&&h('ul',null,failure.deficits.map(t=>h('li',{key:t.id},
@@ -5531,7 +5531,7 @@ function BuilderForm({busy,onReview,failedReview,choices:q,setChoices:setQ,lift,
                 h('h4',null,'Session capacity in the closest attempted allocation'),
                 failure.capacityClassification==='time_saturated_attempt'&&h('p',null,'The missing work has no candidate with enough session time in this attempt.'),
                 failure.capacityClassification==='capacity_blocked_attempt'&&h('p',null,'All options for the remaining work meet at least one binding limit in this attempt.'),
-                failure.capacityClassification==='no_eligible_candidates'&&h('p',null,'At least one missing dose has no eligible exercise option. Review equipment, exclusions and the split.'),
+                failure.capacityClassification==='no_eligible_candidates'&&h('p',null,'Some muscles do not have a suitable exercise with your current choices. Review equipment, exclusions and your split.'),
                 h('ul',null,failure.sessionCapacity.map(d=>h('li',{key:d.id},
                     'Day '+d.id.slice(1)+' · '+d.usedMinutes+' / '+d.maximumMinutes+' min · '+d.visits+' / '+d.maxVisits+' exercise visits')))),
             h('p',null,'Review the available equipment, required lifts, session length and muscle priorities. Changes require a new review; none are applied automatically.'),
@@ -6919,7 +6919,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                     h('p',{className:'wpb-rewrite-support'},'Review programming without changing completed or issued workouts.'),
                     active&&h('p',null,'Finish or resolve your active workout before reviewing program changes.'),
                     h(ReconstructionScopeActions,{key:v.plan.id+':'+v.plan.revision,plan:v.plan,busy:busy||!!active||!!visibleSettings,onReview:reviewReconstruction}),
-                    h('p',{className:'wpb-rewrite-support'},'Both actions show actual proposed weeks and dose changes before you approve. No changes are saved by requesting a review.'),
+                    h('p',{className:'wpb-rewrite-support'},'Preview changes to upcoming weeks and training volume before approving. Nothing changes until you approve.'),
                     !v.plan.weeks.some(w=>w.status==='planned')&&h('p',{className:'wpb-rewrite-support'},'No unissued weeks to update.'),
                     h('details',null,h(UiSummary,{variant:'disclosure'},'Start a separate copy'),
                         h('p',null,'Restart and Duplicate create a separate plan with flexible scheduling. Your source plan is retained.'),
@@ -6927,7 +6927,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                             action(label(op),()=>reviewReconstruction(op),busy||!!active||!!visibleSettings,'tonal',{key:op}))))):
                 screen.hasArchivedConstructionReference?
                     h(MigratedPlanReview,{key:v.plan.id+':'+v.plan.revision,plan:v.plan,busy:busy||!!active||!!visibleSettings||!v.plan.weeks.some(w=>w.status==='planned'),onReview:reviewReconstruction}):
-                    h('p',null,'This plan needs a verified construction mapping before it can be regenerated. Your existing training is retained.')),'management'),
+                    h('p',null,'This plan needs an update before it can be rebuilt. Your current training stays unchanged.')),'management'),
         v&&managingProgram&&screen.hasArchivedLoadReference&&section('Original archived plan',
             h(ArchivedRestartReview,{key:v.plan.id+':'+v.plan.revision,busy:busy||!!active||!!visibleSettings,onReview:reviewReconstruction}),'archive'),
         v&&managingProgram&&finalRecovery&&section('Final deload',h('div',null,
@@ -6996,7 +6996,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 h('p',null,visibleSettings.proposal.transition.phaseSelection.productiveWeeks+' completed productive weeks · '+visibleSettings.proposal.transition.phaseSelection.weeks+' reviewed future weeks'),
                 h('div',{className:'wpb-coach-phase-dose-hero'},
                     h('p',{className:'wpb-rewrite-coach-dose','data-phase-dose-summary':true},[visibleSettings.proposal.diff[0]?.previousSets,...visibleSettings.proposal.diff.map(d=>d.proposedSets)].join(' → ')+' audited weekly working sets')),
-                h('p',null,'Review the phase-specific volume changes and required strength exposures. This is not a same-phase dose adjustment.'),
+                h('p',null,'Check how your training volume and main lifts will change in the next phase.'),
                 visibleSettings.proposal.transition.phaseSelection.requiredAnchors.length>0&&h('details',{className:'wpb-coach-phase-anchors'},
                     h(UiSummary,{variant:'disclosure'},'Required strength exposures · '+visibleSettings.proposal.transition.phaseSelection.requiredAnchors.length),
                     visibleSettings.proposal.transition.phaseSelection.requiredAnchors.map(a=>h('p',{key:a.slotId},exerciseName(a.exerciseId)+' · '+label(a.dayId)+' · '+a.sets+' productive baseline sets')))),
@@ -7011,7 +7011,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                     h('h3',null,'Exact phase programming'),
                     Object.entries(plan.preferences.musclePriorities??{}).some(([,p])=>['high','specialization','primary'].includes(p))&&
                         h('details',{'data-phase-retained-priorities':true},h(UiSummary,{variant:'disclosure'},'Retained muscle priorities'),
-                            h('p',null,'Your selected muscle priorities stay in place. The new phase has its own reviewed volume ranges and effort targets; a peak is not a new productive baseline.'),
+                            h('p',null,'Your muscle priorities stay the same. The next phase has its own volume and effort targets. Peak training does not replace your regular training volume.'),
                             h('ul',null,Object.entries(plan.preferences.musclePriorities).filter(([,p])=>['high','specialization','primary'].includes(p)).map(([m,p])=>
                                 h('li',{key:m,'data-phase-retained-priority':m,'data-priority':p},label(m)+' · '+label(p))))),
                     h('p',{'data-phase-productive-baseline':baseline.id},'Productive baseline: Week '+baseline.absoluteWeek+' · '+baseline.audit.workingSets+' working sets'),
@@ -7048,7 +7048,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 const assessment=visibleSettings.proposal.transition.adaptation?.assessment;
                 return h('div',{'data-native-recovery-review':d.action},
                     h('h3',null,restoring?'Restore productive training':'Review a recovery week'),
-                    h('p',null,restoring?'Return to the productive baseline, not the reduced recovery workload.':'Temporarily reduce training stress. Your productive baseline is retained.'),
+                    h('p',null,restoring?'Return to your regular training volume after recovery.':'Train a little less during recovery. Your regular training plan is preserved.'),
                     h('p',{'data-recovery-working-sets':true,className:'wpb-rewrite-coach-dose'},prior.audit.workingSets+' → '+next.audit.workingSets+' working sets'),
                     h('p',{'data-recovery-productive-baseline':productive.id,className:'wpb-rewrite-support'},'Productive baseline: Week '+productive.absoluteWeek+' · '+productive.audit.workingSets+' working sets'),
                     assessment?.status==='coach_assessment_ready'&&Array.isArray(assessment.evidence)&&
@@ -7254,7 +7254,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 h('p',null,d.from.sets+' × '+d.from.reps.join('–')+' · '+d.from.rir+' RIR → '+d.to.sets+' × '+d.to.reps.join('–')+' · '+d.to.rir+' RIR'),
                 h('p',null,'Weekly working sets '+d.previousSets+' → '+d.proposedSets+'; audited session '+d.beforeSeconds+' → '+d.afterSeconds+' seconds.'),
                 d.from.method!==d.to.method&&h('p',{'data-reviewed-progression-method':true},'Progression: '+label(d.from.method)+' → '+label(d.to.method)+'. A changed method may require reviewed starting-load calibration.'),
-                h('p',null,'Verified-history load progression stays engine-managed. Exact saved-recipe reconstruction passed.'),
+                h('p',null,'Weight progression continues from your recorded workouts.'),
                 visibleSettings.proposal.plan.continuous&&d.from.method!==d.to.method&&h('p',{'data-continuous-week-method-review':true},
                     'Only this week changes. The next week and Coach renewal keep their original progression method.'),
                 d.methodReset===true&&h('p',{'data-canonical-method-reset-review':true},
@@ -7289,7 +7289,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                         h('p',null,'Before: '+orderNames(d.beforeOrder)),
                         h('p',null,'Reviewed order: '+orderNames(d.afterOrder)));
                 }),
-                !visibleSettings.proposal.transition.recipeUpdated&&h('p',null,'A later regeneration may need a reviewed construction mapping; this edit does not overwrite the old recipe.')):
+                !visibleSettings.proposal.transition.recipeUpdated&&h('p',null,'Rebuilding your plan later may require another review. This change will not overwrite your original plan.')):
             visibleSettings.proposal.operation==='configure_phase_strategy'?h('div',{'data-phase-strategy-review':true},
                 h('p',null,'Training goal: '+label(visibleSettings.proposal.transition.phaseStrategyReview.before.goal)+' → '+label(visibleSettings.proposal.transition.phaseStrategyReview.after.goal)),
                 ...Object.entries(visibleSettings.proposal.transition.phaseStrategyReview.after.phaseStrategy.weeksByPhase).map(([p,n])=>h('p',{key:p},phaseTitle(p)+': '+(visibleSettings.proposal.transition.phaseStrategyReview.before.phaseStrategy?.weeksByPhase?.[p]??'Not configured')+' → '+n+' weeks')),

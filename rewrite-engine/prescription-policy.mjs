@@ -383,6 +383,11 @@ export function realizePrescriptionRows(policy,phase,week,weeks,rows,catalog,blo
                 visit.techniqueSource==='manual'?'manual':'authored',
                 phase,experience:visit.techniqueExperience};
         }
+        if(policy.terminalMainLiftDeload==='named-531-deload-v1'&&week===4&&weeks===4&&visit.role.startsWith('hypertrophy_')){
+            // A lighter entire session, not just a lighter main lift. Keep ordinary
+            // accessory identities and rep ranges; stop well short of failure.
+            prescription.rir=Math.max(4,prescription.rir);
+        }
         if(prescription.advancedTechnique||['e1rm','wave'].includes(prescription.progressionMethod))delete prescription.repFlex;
         byDay.get(visit.dayId).exercises.push({slotId:visit.id,exerciseId:visit.exerciseId,
             sets:row.sets,prescription,activeSeconds:visit.activeSeconds,setupSeconds:visit.setupSeconds});

@@ -1065,6 +1065,10 @@ test('named 5/3/1 builder requires four canonical main-lift waves and real sched
         act('finish');const finished=w.finishedWorkouts.at(-1),cold=restoreWorkout(JSON.parse(JSON.stringify(finished)));assert.deepEqual(cold.state,finished);
         const derived=workoutReceipts(cold.state);assert.equal(derived.status,'receipts_ready');assert.deepEqual(w.coachingReceipts.filter(r=>r.workoutId===finished.workoutId),derived.receipts);receipts+=derived.receipts.length;
     }
+    assert.deepEqual(weeks.slice(0,3).map(w=>w.audit.workingSets),[70,78,78]);
+    assert.ok(weeks[3].audit.workingSets<=Math.floor(weeks[2].audit.workingSets*.75));
+    assert.ok(weeks[3].sessions.every(d=>d.exercises.filter(e=>e.prescription.role.startsWith('hypertrophy_')).every(e=>e.sets>=2&&e.prescription.rir>=4&&!e.prescription.advancedTechnique)));
+    console.log('M3E_NAMED_531_WHOLE_SESSION_DELOAD',JSON.stringify({productiveWeeks:weeks.slice(0,3).map(w=>w.audit.workingSets),deloadSets:weeks[3].audit.workingSets,mainLiftSets:12,accessoryRirFloor:4,audited:true}));
     assert.equal(percentageSets,48);assert.equal(sets,weeks.reduce((sum,w)=>sum+w.audit.workingSets,0));assert.equal(w.finishedWorkouts.length,16);
     assert.deepEqual(w.plans[0].weeks.map(w=>w.sessions),planned);assert.deepEqual(q,before);
     console.log('M3E_NAMED_531_EXECUTION',JSON.stringify({workouts:16,sets,percentageSets,receipts,weeklySets:weeks.map(w=>w.audit.workingSets),fourLiftBasis:true,exactWaves:true,deload:true,coldReplay:true,immutable:true}));

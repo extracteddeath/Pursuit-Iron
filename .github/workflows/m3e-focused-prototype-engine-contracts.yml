@@ -51,7 +51,7 @@ jobs:
       - name: Actual first-exposure issuance and original topology parity
         run: |
           set -o pipefail
-          node --test --test-name-pattern='first-exposure load unset|unconfigured default gym manual weight|unconfigured bodyweight ladder|session-only substitution audits|strict issuance requires exact next scheduled date|first strength discovery|new physical machine and gym have unset|approved physical equipment switch before slot starts' rewrite-engine/scheduled-workout.test.mjs | tee "$RUNNER_TEMP/prototype-first-load.log"
+          node --test --test-name-pattern='first-exposure load unset|unconfigured default gym manual weight|unconfigured bodyweight ladder|session-only substitution audits|strict issuance requires exact next scheduled date|first strength discovery|fresh Freestyle unset weight|new physical machine and gym have unset|approved physical equipment switch before slot starts' rewrite-engine/scheduled-workout.test.mjs | tee "$RUNNER_TEMP/prototype-first-load.log"
           grep -F '# M3E_FIRST_EXPOSURE_UNSET_LOAD ' "$RUNNER_TEMP/prototype-first-load.log"
           grep -F '# M3E_DEFAULT_GYM_FIRST_EXPOSURE_SCREEN ' "$RUNNER_TEMP/prototype-first-load.log"
           test "$(grep -Fc '# M3E_FIRST_EXPOSURE_PAIR ' "$RUNNER_TEMP/prototype-first-load.log")" = 2
@@ -60,6 +60,7 @@ jobs:
           grep -F '# M3E_UNCONFIGURED_BODYWEIGHT_LADDER ' "$RUNNER_TEMP/prototype-first-load.log"
           grep -F '# M3E_SESSION_ONLY_SUBSTITUTION ' "$RUNNER_TEMP/prototype-first-load.log"
           test "$(grep -Fc '# M3E_FIRST_STRENGTH_DISCOVERY ' "$RUNNER_TEMP/prototype-first-load.log")" = 2
+          grep -F '# M3E_FREESTYLE_UNSET_LOAD ' "$RUNNER_TEMP/prototype-first-load.log"
           node --test --test-name-pattern='restored original structural families|two-day Full Body retains original frequency|custom authored weekly topology|strict creation intent' rewrite-engine/browser-builder-draft.test.mjs | tee "$RUNNER_TEMP/prototype-original-topology.log"
           grep -F '# M3E_ORIGINAL_STRUCTURAL_SPLIT_INTENT ' "$RUNNER_TEMP/prototype-original-topology.log"
           grep -F '# M3E_TWO_DAY_FULL_BODY_CONSTRUCTION ' "$RUNNER_TEMP/prototype-original-topology.log"

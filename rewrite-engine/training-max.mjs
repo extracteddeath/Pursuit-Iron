@@ -10,6 +10,7 @@ import {planWeekHistory,validatePlanHistory} from './continuous-history.mjs';
 import {validateCalendar} from './training-calendar.mjs';
 import {validPercentagePrescription,reviewProtocolLoads} from './percentage-prescription.mjs';
 import {reviewGymBinding} from './gym-registry.mjs';
+import {isUnconfiguredWorkoutIdentity} from './manual-workout-context.mjs';
 import {restoreWorkout} from './session-runtime.mjs';
 import {estimateStrengthNumerator} from './strength-loading.mjs';
 import {loadHundredths} from './load-inventory.mjs';
@@ -59,6 +60,7 @@ export function reviewTrainingMax({workspace,plan,request}={}){
         !key(request.blockId)||!key(request.revision)||!int(request.asOf,1,Number.MAX_SAFE_INTEGER)||
         !['lb','kg'].includes(request.unit)||(request.groupIdentities===undefined&&!fields.every(k=>key(request.identity?.[k])))||
         workspace?.activeWorkout)return fail('INVALID_TRAINING_MAX_REQUEST');
+    if(request.groupIdentities?.some?.(isUnconfiguredWorkoutIdentity))return fail('LOGICAL_SHARED_PERCENTAGE_UNSUPPORTED');
     if(request.groupIdentities!==undefined)return request.groupKind==='531beg-fsl-v1'?
         reviewSupplementalGroup({workspace,plan,request}):request.groupKind===undefined||request.groupKind==='texas-v1'?
             reviewTexasGroup({workspace,plan,request}):fail('UNKNOWN_SHARED_BASIS_GROUP');
@@ -70,6 +72,13 @@ export function reviewTrainingMax({workspace,plan,request}={}){
     const prior=planWeekHistory(plan).filter(w=>w.absoluteWeek<target[0].week.absoluteWeek);
     const priorBlocks=[...new Set(prior.map(w=>w.blockId))].reverse();
     const predecessor=priorBlocks.find(id=>rows(plan,id,request.identity).some(x=>x.protocol));
+    const logical=isUnconfiguredWorkoutIdentity(request.identity);
+    if(logical){
+        if(request.action!=='initialize'||!['rippler','jt','gzclp'].includes(target[0].protocol.scheme))return fail('LOGICAL_PERCENTAGE_INITIAL_SCOPE_ONLY');
+        const bound=reviewGymBinding(workspace,{...request.identity,manualInventory:request.inventory});
+        if(bound.status!=='gym_binding_ready'||!bound.logicalPercentageStock||bound.binding.inventory.unit!==request.unit||!eq(bound.binding.inventory,request.inventory))
+            return fail('EXACT_LOGICAL_PERCENTAGE_STOCK_REQUIRED');
+    }
     if(request.action==='recover'){
         if(!predecessor||request.predecessorBlockId!==predecessor||prior.at(-1)?.blockId!==predecessor)
             return fail('IMMEDIATE_RECOVERY_PREDECESSOR_REQUIRED');
@@ -196,6 +205,8 @@ export function reviewTrainingMax({workspace,plan,request}={}){
     }
     const basis={approved:true,planId:plan.id,blockId:request.blockId,kind:target[0].protocol.basisKind,
         identity:structuredClone(request.identity),revision:request.revision,approvedAt:request.asOf,load:load/100,unit:request.unit};
+    if(logical&&target.some(x=>reviewProtocolLoads({protocol:x.protocol,basis,identity:request.identity,planId:plan.id,inventory:request.inventory,asOf:request.asOf}).status!=='progression_review'))
+        return fail('LOGICAL_PERCENTAGE_STOCK_FORECAST_UNRESOLVED');
     return {status:'training_max_review',policyVersion:'training-max-v1',basis,evidence,mayAutoApply:false};
 }
 

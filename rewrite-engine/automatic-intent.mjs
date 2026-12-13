@@ -1,4 +1,4 @@
-import {automaticSplitMatches,validPhulBlock,validPhatBlock,validMainLiftWaveBlock} from './automatic-topologies.mjs';
+import {automaticSplitMatches,validPhulBlock,validPhatBlock,validMainLiftWaveBlock,validTexasBlock} from './automatic-topologies.mjs';
 import {reviewConstrainedSession} from './constrained-session-policy.mjs';
 import {compilePercentagePrescription} from './percentage-prescription.mjs';
 import {allocateAutomaticExposures} from './automatic-exposures.mjs';
@@ -37,6 +37,7 @@ const INTENT={
     deadlift_focus:['hamstrings','glutes','back','calves','core','lower_back','traps','forearms','biceps'],
     bench_focus:['chest','triceps','front_delts','side_delts','back','rear_delts'],
     squat_focus:['quads','glutes','hamstrings','calves','core','adductors','abductors','lower_back'],
+    strength_full:[...MUSCLES],
     full:[...MUSCLES]
 };
 const prior={novice:[4,6,10],intermediate:[6,9,14],advanced:[6,10,16]};
@@ -449,6 +450,8 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,comp
             return fail('PHAT_POWER_DAYS_REQUIRED',p.id);
         if(input.split==='five_three_one'&&!validMainLiftWaveBlock(input.days,p.phase,p.weeks,p.anchors))
             return fail('MAIN_LIFT_WAVE_REQUIRED',p.id);
+        if(input.split==='texas'&&!validTexasBlock(input.days,p.phase,p.weeks,p.anchors))
+            return fail('TEXAS_LINKED_DAYS_REQUIRED',p.id);
         // An audited archived roster can contain an explicitly saved
         // lift outside automatic day-intent rules (e.g. deadlift on Pull).
         // For migration-only seed compilation, use the reference dose

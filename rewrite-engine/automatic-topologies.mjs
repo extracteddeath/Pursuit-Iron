@@ -11,6 +11,7 @@ const raw={
     phul:{4:['upper','lower','upper','lower']},
     phat:{5:['upper','lower','back_day','legs','chest']},
     five_three_one:{4:['press_focus','deadlift_focus','bench_focus','squat_focus']},
+    texas:{3:['strength_full','strength_full','strength_full']},
     ppl:byFrequency(['push','pull','legs'],[3,4,5,6]),
     ulppl:{5:['upper','lower','push','pull','legs']},
     pplul:{5:['push','pull','legs','upper','lower']},
@@ -69,4 +70,16 @@ export function validMainLiftWaveBlock(days,phase,weeks,anchors){
         days.every((day,i)=>anchors.some(a=>a?.dayId===day.id&&a.exerciseId===MAIN_LIFT_WAVE_DEFAULTS[i]&&
             a.sets===3&&a.role==='primary_strength'&&a.percentage?.scheme==='531'&&a.percentage?.tier==='t1'&&
             Object.keys(a.percentage).length===2&&a.exposure===undefined&&a.percentageStages===undefined));
+}
+
+
+// Named Texas interpretation: two linked lifts, with real volume/recovery/intensity
+// prescriptions for each, not an ordinary full-body alias. One week per basis block.
+export const TEXAS_DAY_TYPES=Object.freeze(['tx_volume','tx_recovery','tx_intensity']);
+export const TEXAS_LIFTS=Object.freeze(['back_squat','barbell_bench']);
+export function validTexasBlock(days,phase,weeks,anchors){
+    return phase==='strength_accumulation'&&weeks===1&&days.length===3&&Array.isArray(anchors)&&anchors.length===6&&
+        days.every((d,i)=>TEXAS_LIFTS.every(exerciseId=>anchors.some(a=>a?.dayId===d.id&&a.exerciseId===exerciseId&&
+            a.sets===[5,2,1][i]&&a.role==='primary_strength'&&a.percentage?.scheme==='texas'&&a.percentage?.tier==='t1'&&
+            a.percentage?.dayType===TEXAS_DAY_TYPES[i]&&Object.keys(a.percentage).length===3&&a.exposure===undefined&&a.percentageStages===undefined)));
 }

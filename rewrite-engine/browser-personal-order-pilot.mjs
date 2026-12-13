@@ -101,9 +101,9 @@ export async function runBrowserPersonalOrderPilot({combined=false,sameWeek=fals
             const earlier=await wait(()=>row.querySelector('[data-order-direction="-1"]:not(:disabled)'),'move earlier button');
             earlier.click();const proposal=await wait(()=>host.querySelector('[data-exercise-order-review]'),'order review');await idle();
             check(proposal.textContent.includes('Week 1 · 6 working sets')&&
-                proposal.textContent.includes('Before: '+order.map(x=>names.get(x)).join(' → '))&&
-                proposal.textContent.includes('After: '+reversed.map(x=>names.get(x)).join(' → '))&&
-                proposal.textContent.includes('audited duration stay unchanged'),'exact named order review '+proposal.textContent);
+                same([...proposal.querySelectorAll('[data-program-order-list="before"] [data-program-order-review-slot]')].map(n=>[n.dataset.programOrderReviewSlot,n.textContent]),order.map(x=>[x,names.get(x)]))&&
+                same([...proposal.querySelectorAll('[data-program-order-list="after"] [data-program-order-review-slot]')].map(n=>[n.dataset.programOrderReviewSlot,n.textContent]),reversed.map(x=>[x,names.get(x)]))&&
+                proposal.textContent.includes('Sets, reps, effort and estimated workout time stay the same.'),'exact named order review '+proposal.textContent);
             return proposal;
         };
         await reviewOrder();check(same(original,await store.read()),'read-only order preview');
@@ -183,7 +183,12 @@ export async function runBrowserPersonalOrderPilot({combined=false,sameWeek=fals
                 form.elements.sets.value=String(personal.sets);form.elements.repMin.value=String(reps[0]);
                 form.elements.repMax.value=String(reps[1]);form.elements.rir.value=String(rir);form.requestSubmit();
                 const review=await wait(()=>host.querySelector('[data-program-prescription-review]'),'combined named review');await idle();
-                check(review.textContent.includes('Week 2 · '+name)&&review.textContent.includes('Verified-history load progression stays engine-managed.'),'named reviewed change');
+                const comparison=review.querySelector('[data-program-change-comparison]');
+                check(review.textContent.includes('Week 2 · '+name)&&review.textContent.includes('Weight progression continues from your recorded workouts.')&&
+                    comparison?.querySelector('[data-program-change-metric]')?.textContent==='Sets, reps and effort'&&
+                    comparison.querySelector('[data-program-change-before]')?.textContent===personal.sets+' × '+prior.reps.join('–')+' · '+prior.rir+' RIR'&&
+                    comparison.querySelector('[data-program-change-after]')?.textContent===personal.sets+' × '+reps.join('–')+' · '+rir+' RIR'&&
+                    !review.querySelector('[data-reviewed-progression-method]'),'named reviewed change with exact unchanged-method comparison');
                 return review;
             };
             await reviewPrescription();check(same(done,await store.read()),'combined read-only review');
@@ -208,8 +213,8 @@ export async function runBrowserPersonalOrderPilot({combined=false,sameWeek=fals
                     (await wait(()=>row.querySelector('[data-order-direction="-1"]:not(:disabled)'),'authored row can move')).click();
                     const proposal=await wait(()=>host.querySelector('[data-exercise-order-review]'),'same-week order review');await idle();
                     check(proposal.textContent.includes('Week 2 · 6 working sets')&&
-                        proposal.textContent.includes('Before: '+authoredOrder.map(x=>names.get(x)).join(' → '))&&
-                        proposal.textContent.includes('After: '+newOrder.map(x=>names.get(x)).join(' → ')),'exact same-week order disclosure');
+                        same([...proposal.querySelectorAll('[data-program-order-list="before"] [data-program-order-review-slot]')].map(n=>[n.dataset.programOrderReviewSlot,n.textContent]),authoredOrder.map(x=>[x,names.get(x)]))&&
+                        same([...proposal.querySelectorAll('[data-program-order-list="after"] [data-program-order-review-slot]')].map(n=>[n.dataset.programOrderReviewSlot,n.textContent]),newOrder.map(x=>[x,names.get(x)])),'exact same-week order disclosure');
                     return proposal;
                 };
                 await reviewSameWeek();check(same(authored,await store.read()),'read-only same-week order');

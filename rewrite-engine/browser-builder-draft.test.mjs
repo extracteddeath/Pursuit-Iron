@@ -1072,4 +1072,29 @@ test('named 5/3/1 builder requires four canonical main-lift waves and real sched
     assert.equal(percentageSets,48);assert.equal(sets,weeks.reduce((sum,w)=>sum+w.audit.workingSets,0));assert.equal(w.finishedWorkouts.length,16);
     assert.deepEqual(w.plans[0].weeks.map(w=>w.sessions),planned);assert.deepEqual(q,before);
     console.log('M3E_NAMED_531_EXECUTION',JSON.stringify({workouts:16,sets,percentageSets,receipts,weeklySets:weeks.map(w=>w.audit.workingSets),fourLiftBasis:true,exactWaves:true,deload:true,coldReplay:true,immutable:true}));
+    // Use the actual completed four-lift block, not a manufactured predecessor.
+    const {createBrowserTrainingController}=await import('./browser-training-controller.mjs');
+    const controller=createBrowserTrainingController({read:async()=>structuredClone(w),compareAndSwap:async()=>{throw Error('read-only review');}});
+    const completed=structuredClone(w),options=await controller.readNativeWaveOptions({workspaceRevision:w.revision,planId});
+    assert.equal(options.status,'native_wave_options_ready',JSON.stringify(options).slice(0,6000));
+    assert.deepEqual(options.sourceWeeks,[1,2,3,4]);assert.equal(options.lifts.length,4);
+    const asOf=Date.UTC(2026,11,17,15),args={workspaceRevision:w.revision,planId,blockId:'block1',basisRevision:'earned-wave-2',asOf,
+        choices:options.lifts.map(l=>({slotId:l.slotId,increment:5}))};
+    const nextReview=await controller.reviewNativeWaveAppend(args);
+    assert.equal(nextReview.status,'operation_review',JSON.stringify({reason:nextReview.reason,detail:nextReview.detail}).slice(0,9000));
+    assert.deepEqual(w,completed);assert.equal(nextReview.nativeWaveForecast.forecasts.length,4);
+    assert.deepEqual(nextReview.proposal.plan.weeks.slice(0,4),completed.plans[0].weeks);
+    assert.deepEqual(nextReview.proposal.plan.weeks.slice(4).map(w=>w.audit.workingSets),[70,78,78,48]);
+    assert.ok(nextReview.proposal.plan.weeks[7].sessions.every(d=>d.exercises.filter(e=>e.prescription.role.startsWith('hypertrophy_')).every(e=>e.prescription.rir>=4)));
+    assert.notEqual((await controller.reviewNativeWaveAppend({...args,choices:args.choices.slice(1)})).status,'operation_review');
+    const {nativeWaveForecast,...canonical}=nextReview;await apply(canonical);
+    assert.deepEqual(w.finishedWorkouts,completed.finishedWorkouts);assert.deepEqual(w.coachingReceipts,completed.coachingReceipts);
+    const day=w.plans[0].weeks[4].sessions[0],today='2026-12-17';
+    const next=startScheduledWorkout(w,{expectedWorkspaceRevision:w.revision,expectedPlanRevision:w.plans[0].revision,planId,sessionId:calendarToday(w.plans[0],today).next.id,
+        workoutId:'named-wave-16',today,issuedAt:asOf,equipment:day.exercises.map(e=>({slotId:e.slotId,gymId,equipmentInstanceId:e.exerciseId,attachmentId:'none',inventory,...(e.prescription.percentageProtocol?{}:{calibrationLoad:40})}))});
+    assert.equal(next.status,'training_ready',JSON.stringify({reason:next.reason,detail:next.detail}));
+    const forecast=nativeWaveForecast.forecasts.find(f=>f.identity.slotId===identity(q.anchors[0]).slotId);
+    assert.deepEqual(next.workspace.activeWorkout.rows.filter(r=>r.kind==='working'&&r.identity.slotId===forecast.identity.slotId).map(r=>r.target.load),forecast.weeks[0].targets.map(t=>t.load));
+    console.log('M3E_NAMED_531_RENEWAL',JSON.stringify({sourceWorkouts:16,lifts:4,appendedWeeks:[5,6,7,8],weeklySets:[70,78,78,48],exactFirstIssue:true,historyImmutable:true,reviewReadOnly:true}));
+
 });

@@ -65,12 +65,19 @@ export async function runBrowserShortPairPilot(){
                 root.render(createElement(RewriteTrainingScreen,{session:presented}));await idle();
             };
             await mount();const predecessor=await store.read();
+            let retainedSetup=null;
+            const setupValues=()=>{const form=host.querySelector('[data-scheduled-preparation] form');return form?[...new FormData(form).entries()]:null;};
             const review=async()=>{
-                await click('Start workout');const duration=await wait(()=>host.querySelector('select[name=sessionDuration]:not(:disabled)'),'duration');
-                if(index===0){
+                const returning=retainedSetup!==null;
+                if(!returning)await click('Start workout');
+                const duration=await wait(()=>host.querySelector('select[name=sessionDuration]:not(:disabled)'),'duration');
+                if(returning){
+                    check(host.querySelector('[data-scheduled-focused-preparation]')&&duration.value==='20'&&same(setupValues(),retainedSetup),'cancel returns to the exact retained workout setup');
+                }else if(index===0){
                     for(const slot of slots){const load=await wait(()=>[...host.querySelectorAll('input')].find(e=>e.name===slot&&!e.disabled),'calibration '+slot);load.value='40';}
                     duration.value='20';duration.dispatchEvent(new Event('change',{bubbles:true}));
                 }
+                if(index===0&&!returning)retainedSetup=setupValues();
                 await click('Review prescribed sets');await wait(()=>button('Start reviewed workout'),'reviewed start');await idle();
                 check(same(predecessor,await store.read()),'read-only preview');
             };

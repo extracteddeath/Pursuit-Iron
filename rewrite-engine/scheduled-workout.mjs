@@ -1,3 +1,4 @@
+import {validUnconfiguredWorkoutBinding} from './manual-workout-context.mjs';
 import {reviewClockTrainingHistory,constrainClockStrengthProgression} from './clock-training-evidence.mjs';
 import {captureWorkoutClock,projectWorkoutClock,reviewWorkoutClockRecovery,reviewRestAlert,reconcileRestAlert,acknowledgeRestAlert} from './workout-clock.mjs';
 import {validAmplifierHistory} from './amplifier-history.mjs';
@@ -782,6 +783,30 @@ function startWorkout(workspace,request,shadow){
         // during bodyweight normalization or a prescription-boundary review.
         if(p.loadingMode==='bodyweight'&&b.calibrationLoad!==undefined&&b.calibrationLoad!==0)
             return fail('BODYWEIGHT_ZERO_ADDED_LOAD_REQUIRED',e.slotId);
+        // No physical stock has been recorded. Log actual loads in a
+        // separate logical scope; never use this as an exact inventory,
+        // award automatic increments or transfer a registered-machine load.
+        if(b.inventory?.kind==='manual_actual'){
+            const context=loadContext(week,e);
+            const identity={exerciseId:e.exerciseId,slotId:e.slotId,gymId:b.gymId,
+                equipmentInstanceId:b.equipmentInstanceId,attachmentId:b.attachmentId};
+            if(!validUnconfiguredWorkoutBinding(e.exerciseId,b)||customCatalog||legacyAdvanced||shadow||returning||
+                temporaryRequest!==undefined||p.strengthScheme||p.straightCurve||p.percentageProtocol||p.advancedTechnique||
+                p.legacyLoadingConvention||p.progressionSelection?.source==='manual'||owned(p)||e.userOwned||e.protected||
+                week.protectedSlotIds?.includes(e.slotId)||!['hypertrophy_compound','hypertrophy_isolation'].includes(p.role)||
+                !['double','dynamic','linear'].includes(context.method)||!['foundation','hypertrophy_accumulation','mixed_accumulation','strength_accumulation'].includes(context.phase)||
+                (p.loadingMode??'external_load')!=='external_load')
+                return fail('UNCONFIGURED_MANUAL_LOAD_NOT_SUPPORTED',e.slotId);
+            const problem=checkKnownEvidence(identity,b.inventory.unit);
+            if(problem)return fail(problem,e.slotId);
+            timingExercises.push({...e});
+            exercises.push({identity,unit:b.inventory.unit,role:p.role,activeSeconds:e.activeSeconds,progressionContext:context,
+                firstExposureLoad:{policyVersion:'unconfigured-manual-load-v1',inventory:structuredClone(b.inventory)},
+                targets:Array.from({length:e.sets},()=>({kind:'working',owner:'prescription',load:null,
+                    unit:b.inventory.unit,reps:p.reps[0],rir:p.rir,restSeconds:p.restSeconds}))});
+            reviews.push({slotId:e.slotId,reason:'UNCONFIGURED_MANUAL_LOAD',referenceId:null});
+            continue;
+        }
         const inventory=resolveLoadInventory(b.inventory);
         if(inventory.status!=='inventory_ready'||!key(b.gymId)||!key(b.equipmentInstanceId)||!key(b.attachmentId))
             return fail('EQUIPMENT_BINDING_UNRESOLVED',e.slotId);

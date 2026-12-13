@@ -2222,3 +2222,53 @@
   #root .wpb.wpb-rewrite-shell section.wpb-rewrite-card:has(>[data-gym-review][tabindex="-1"]:focus-visible),
   #root .wpb.wpb-rewrite-shell section.wpb-rewrite-card:has(>[data-scheduled-start-review][tabindex="-1"]:focus-visible){outline-color:Highlight}
 }
+
+/* Coach phase review: decision and exact evidence are separate visual levels.
+   All review data stays mounted; native disclosures keep the long audit reachable. */
+#root .wpb.wpb-rewrite-shell .wpb-coach-phase-decision,
+#root .wpb.wpb-rewrite-shell .wpb-coach-phase-evidence{
+  display:grid;gap:12px;min-width:0;
+}
+#root .wpb.wpb-rewrite-shell .wpb-coach-phase-decision>:is(h3,p),
+#root .wpb.wpb-rewrite-shell .wpb-coach-phase-evidence>:is(h3,p){margin:0;overflow-wrap:anywhere}
+#root .wpb.wpb-rewrite-shell .wpb-coach-phase-dose-hero{
+  padding:16px;border-radius:var(--pi-m3-shape-extra-large,28px);
+  background:var(--pi-m3-primary-container);color:var(--pi-m3-on-primary-container);min-width:0;
+}
+#root .wpb.wpb-rewrite-shell .wpb-coach-phase-dose-hero>p{
+  color:inherit;margin:0;font-size:1.25rem;line-height:1.65rem;font-weight:650;
+  font-variant-numeric:tabular-nums;overflow-wrap:anywhere;
+}
+#root .wpb.wpb-rewrite-shell .wpb-coach-phase-evidence-weeks{
+  display:flex;flex-wrap:wrap;gap:6px;list-style:none;padding:0;margin:0;
+}
+#root .wpb.wpb-rewrite-shell .wpb-coach-phase-evidence-weeks>li{
+  background:var(--pi-m3-surface-container-low);color:var(--pi-m3-on-surface-container-low);
+  padding:8px 12px;border-radius:12px;font-size:.875rem;line-height:1.25rem;max-width:100%;
+  overflow-wrap:anywhere;
+}
+#root .wpb.wpb-rewrite-shell .wpb-coach-phase-decision>details,
+#root .wpb.wpb-rewrite-shell .wpb-coach-phase-evidence details{
+  border:0;border-block-end:1px solid var(--pi-m3-outline-variant);border-radius:0;
+  background:transparent;padding:0 0 8px;min-width:0;margin:0;
+}
+#root .wpb.wpb-rewrite-shell .wpb-coach-phase-decision>details>summary,
+#root .wpb.wpb-rewrite-shell .wpb-coach-phase-evidence details>summary{
+  min-height:48px;align-content:center;overflow-wrap:anywhere;font-weight:600;
+}
+#root .wpb.wpb-rewrite-shell .wpb-coach-phase-evidence [data-native-phase-week]>details{
+  margin-inline-start:8px;
+}
+#root .wpb.wpb-rewrite-shell .wpb-coach-phase-evidence :is([data-phase-day],[data-native-phase-week])>ul{
+  list-style:none;padding:0;margin:0;display:grid;gap:0;min-width:0;
+}
+#root .wpb.wpb-rewrite-shell .wpb-coach-phase-evidence [data-native-phase-week] ul:has(>[data-phase-direct-dose]){
+  list-style:none;padding:0;margin:0;display:grid;gap:0;min-width:0;
+}
+#root .wpb.wpb-rewrite-shell .wpb-coach-phase-evidence :is([data-phase-exercise],[data-phase-direct-dose]){
+  padding:8px 0;border-block-end:1px solid var(--pi-m3-outline-variant);
+  font-size:.875rem;line-height:1.4;overflow-wrap:anywhere;
+}
+#root .wpb.wpb-rewrite-shell .wpb-coach-phase-evidence [data-phase-capacity]{
+  font-size:.875rem;line-height:1.4;color:var(--pi-m3-on-surface-variant);overflow-wrap:anywhere;
+}

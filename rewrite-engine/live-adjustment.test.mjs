@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {issueWorkout,reduceWorkout,restoreWorkout,workoutReceipts} from './session-runtime.mjs';
-import {reviewLiveAdjustment,reviewAdaptiveRest,reviewWorkoutTuning} from './live-adjustment.mjs';
+import {reviewLiveAdjustment,reviewAdaptiveRest,reviewWorkoutTuning,reviewWorkoutTuningAcceptance} from './live-adjustment.mjs';
 const identity=slotId=>({slotId,exerciseId:'cable_triceps',gymId:'gym-a',
     equipmentInstanceId:'cable-a',attachmentId:'rope'});
 const start=(overrides={})=>issueWorkout({workoutId:'live',planRevision:'p1',issuedAt:1000,
@@ -130,7 +130,24 @@ test('portable tuning review binds both independent decisions to one immutable r
     assert.equal(reviewWorkoutTuning(s,{...q,expectedRevision:s.revision-1}).reason,'WORKOUT_TUNING_VIEW_STALE');
     assert.equal(reviewWorkoutTuning(s,{...q,asOf:s.lastEventAt-1}).reason,'WORKOUT_TUNING_CLOCK_REQUIRED');
     assert.equal(reviewWorkoutTuning(s,{...q,slotId:'other'}).reason,'WORKOUT_TUNING_SLOT_REQUIRED');
-    const accepted=apply(s,'accept_live_advice',{rowId:s.rows[2].id,adviceId:review.live.advice.id});
+    const acceptanceInput={kind:'live',advice:review.live.advice,accepted:true,expectedRevision:s.revision,asOf:s.lastEventAt+1000,eventId:'portable-accept'};
+    const command=reviewWorkoutTuningAcceptance(s,acceptanceInput);
+    assert.equal(command.status,'workout_tuning_acceptance_ready');assert.equal(command.mayAutoApply,false);
+    assert.deepEqual(JSON.parse(JSON.stringify(command)),command);
+    assert.equal(reviewWorkoutTuningAcceptance(s,{...acceptanceInput,accepted:false}).reason,'EXACT_WORKOUT_ADVICE_APPROVAL_REQUIRED');
+    assert.equal(reviewWorkoutTuningAcceptance(s,{...acceptanceInput,advice:{...review.live.advice,to:{load:5,reps:8}}}).reason,'WORKOUT_ADVICE_STALE_OR_UNAVAILABLE');
+    const restInput={...acceptanceInput,kind:'rest',advice:review.rest.advice};
+    assert.equal(reviewWorkoutTuningAcceptance(s,{...restInput,asOf:s.timer.deadline}).reason,'WORKOUT_ADVICE_STALE_OR_UNAVAILABLE');
+    const restCommand=reviewWorkoutTuningAcceptance(s,restInput);
+    assert.equal(restCommand.status,'workout_tuning_acceptance_ready');
+    const rested=reduceWorkout(s,restCommand.event).state;
+    assert.equal(rested.timer.deadline,s.timer.deadline+30000);assert.deepEqual(rested.rows.map(r=>r.target),s.rows.map(r=>r.target));
+    assert.deepEqual(restoreWorkout(rested).state,rested);
+    const accepted=reduceWorkout(s,command.event).state;
+    assert.ok(accepted);assert.equal(accepted.rows[2].target.load,95);
+    assert.equal(reviewWorkoutTuningAcceptance(accepted,acceptanceInput).reason,'WORKOUT_TUNING_VIEW_STALE');
+    assert.deepEqual(s,before);
+    console.log('M3E_PORTABLE_TUNING_ACCEPTANCE',JSON.stringify({explicit:true,forgeryRefused:true,expiredRestRefused:true,independentRest:true,independentLoad:true,serializable:true,staleRefused:true,coldReplay:true,immutable:true}));
     assert.equal(reviewWorkoutTuning(accepted,q).reason,'WORKOUT_TUNING_VIEW_STALE');
     const fresh=reviewWorkoutTuning(accepted,{...q,expectedRevision:accepted.revision,asOf:accepted.lastEventAt});
     assert.equal(fresh.live.status,'live_hold');assert.equal(fresh.rest.status,'rest_hold');

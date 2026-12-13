@@ -2789,6 +2789,31 @@ try{
                 assert.equal(logged.workspace.activeWorkout.rows.find(r=>r.status==='performed'&&r.kind==='working').actual.reps,8);
                 const unknown=logged.workspace.activeWorkout.rows.find(r=>r.status==='performed'&&r.kind==='working');
                 assert.equal(unknown.actual.rir,null);assert.equal(unknown.actual.rirSource,undefined);
+                const compactRestLayouts=[];
+                for(const [width,height] of [[360,640],[320,640],[844,390]]){
+                    await workoutViewport(width,height);
+                    const layout=await page.evaluate(()=>{
+                        const card=document.querySelector('[data-rest-card]'),controls=card?.querySelector('.wpb-compact-rest-controls'),details=controls?.querySelector('details');
+                        const bounds=el=>el.getBoundingClientRect();
+                        const buttons=[...(controls?.querySelectorAll(':scope > button')??[])];
+                        return {width:innerWidth,height:innerHeight,visible:bounds(controls).height>0,
+                            originalHidden:bounds(card.querySelector('.wpb-rest-actions')).height===0,
+                            common:buttons.length===2&&buttons.every(el=>Math.min(bounds(el).width,bounds(el).height)>=47.9),
+                            more:!details.open&&bounds(details.querySelector('summary')).height>=47.9,
+                            contained:bounds(controls).left>=0&&bounds(controls).right<=innerWidth+1};
+                    });
+                    assert.ok(layout.visible&&layout.originalHidden&&layout.common&&layout.more&&layout.contained,JSON.stringify(layout));
+                    compactRestLayouts.push(layout);
+                    await page.click('.wpb-compact-rest-more > summary');
+                    const advanced=await page.$$eval('.wpb-compact-rest-more button',els=>els.map(el=>({name:el.textContent.trim(),visible:el.getBoundingClientRect().height>=47.9})));
+                    assert.deepEqual(advanced.map(v=>v.name),['Restart rest','Pause rest','Skip rest']);
+                    assert.ok(advanced.every(v=>v.visible),JSON.stringify(advanced));
+                    await page.click('.wpb-compact-rest-more > summary');
+                    await capture(page,'definitive-compact-rest-'+width+'x'+height);
+                }
+                assert.deepEqual((await snapshot()).workspace,logged.workspace,'compact rest disclosure retains exact durable timer and workout');
+                console.log('M3E_COMPACT_REST_CONTROLS',JSON.stringify({actual:true,layouts:compactRestLayouts,advancedReachable:true,readOnly:true}));
+                await workoutViewport(393);
                 const restLayouts=[];
                 for(const width of [393,320,840]){
                     await workoutViewport(width);

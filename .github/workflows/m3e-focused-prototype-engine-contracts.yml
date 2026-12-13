@@ -29,6 +29,7 @@ jobs:
           grep -F '# M3E_PORTABLE_TUNING_FRAME ' "$RUNNER_TEMP/prototype-domain.log"
           grep -F '# M3E_PORTABLE_TUNING_ACCEPTANCE ' "$RUNNER_TEMP/prototype-domain.log"
           grep -F '# M3E_TUNING_UNDO ' "$RUNNER_TEMP/prototype-domain.log"
+          grep -F '# M3E_REST_ADVICE_UNDO ' "$RUNNER_TEMP/prototype-domain.log"
       - name: Registered inventory and active recovery transactions
         run: |
           set -o pipefail
@@ -39,6 +40,7 @@ jobs:
           grep -F '# M3E_EFFORT_RECOVERY_CLOCK_AUTHORITY ' "$RUNNER_TEMP/prototype-owner.log"
           grep -F '# M3E_REVIEWED_TUNING_CONSENT ' "$RUNNER_TEMP/prototype-owner.log"
           grep -F '# M3E_SCREEN_TUNING_UNDO ' "$RUNNER_TEMP/prototype-owner.log"
+          grep -F '# M3E_SCREEN_REST_UNDO ' "$RUNNER_TEMP/prototype-owner.log"
       - name: Planned pair removal and reconstruction
         run: |
           set -o pipefail

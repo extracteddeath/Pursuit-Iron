@@ -5489,3 +5489,49 @@ test('first-exposure load unset issues, records actual stock, cold replays and p
     assert.deepEqual(w.history,initial.history);
     console.log('M3E_FIRST_EXPOSURE_UNSET_LOAD',JSON.stringify({actualIssuance:true,blankTargets:true,invalidActualRefused:true,undo:true,coldReplay:true,actualReceipts:true,earnedNextLoad:42.5,immutable:true}));
 });
+
+
+test('first-exposure load unset through default registered gym screen adapter, including custom duration review',async()=>{
+    const {reviewGymRegistryUpdate,applyGymRegistryUpdate}=await import('./gym-registry.mjs');
+    const {createTrainingScreenSession}=await import('./browser-training-screen.mjs');
+    const initial=setup(),gym={id:'g',label:'Gym',active:true,equipment:['dumbbell'],
+        stocks:[{id:'rack',label:'rack',inventory:{kind:'exact',unit:'lb',loads:[20,30,40,50]}}],
+        movements:[{exerciseId:'db_curl',defaultId:'A',variants:[{id:'A',label:'A',active:true,stockId:'rack',attachments:['none'],defaultAttachmentId:'none'}]}]};
+    const request={operationId:'default-gym',expectedWorkspaceRevision:0,expectedRegistryRevision:0,defaultGymId:'g',gyms:[gym]};
+    const registered=await reviewGymRegistryUpdate(initial,request);
+    assert.equal(registered.status,'gym_registry_review');
+    let current=(await applyGymRegistryUpdate(initial,{request,review:registered,approval:{accepted:true,fingerprint:registered.approvalFingerprint}})).workspace;
+    const before=structuredClone(current);
+    const store={read:async()=>structuredClone(current),compareAndSwap:async(expected,next)=>{
+        if(expected.revision!==current.revision||expected.fingerprint!==await fingerprint(current))return false;
+        current=structuredClone(next);return true;
+    }};
+    let elapsedMs=0,ids=0;
+    const clock=()=>({wallMs:Date.parse('2026-12-01T15:00:00Z')+elapsedMs,elapsedMs,timebaseId:'default-gym-first-load'});
+    const screen=createTrainingScreenSession(createBrowserTrainingController(store),{clock,today:()=> '2026-12-01',newId:()=> 'default-gym-first-'+(++ids)});
+    assert.equal((await screen.read()).status,'training_screen_ready');
+    for(const maximumMinutes of [9,151,20.5]){
+        const bad=await screen.reviewStart({workspaceRevision:current.revision,calibrations:[{slotId:'upper:curl',load:40}],maximumMinutes});
+        assert.equal(bad.reason,'INVALID_SHORT_SESSION_DURATION');
+    }
+    const custom=await screen.reviewStart({workspaceRevision:current.revision,calibrations:[{slotId:'upper:curl',load:40}],maximumMinutes:37});
+    assert.equal(custom.status,'workout_start_review',JSON.stringify(custom).slice(0,3000));
+    assert.equal(custom.issuance.shortSession.maximumMinutes,37);
+    assert.deepEqual(current,before);
+    const preview=await screen.reviewStart({workspaceRevision:current.revision,calibrations:[]});
+    assert.equal(preview.status,'workout_start_review',JSON.stringify(preview).slice(0,3000));
+    assert.equal(preview.issuance.exercises[0].identity.gymId,'g');
+    assert.equal(preview.issuance.exercises[0].identity.equipmentInstanceId,'A');
+    assert.ok(preview.rows.every(r=>r.issuedTarget.load===null));
+    assert.deepEqual(current,before);
+    const started=await screen.acceptStart();
+    assert.equal(started.status,'training_ready',JSON.stringify(started).slice(0,3000));
+    assert.deepEqual(current.gymRegistry,before.gymRegistry);
+    const row=current.activeWorkout.rows[0];
+    elapsedMs+=1000;
+    const logged=await screen.event({workspaceRevision:current.revision,workoutRevision:current.activeWorkout.revision,type:'complete',
+        rowId:row.id,actual:{load:40,reps:12,rir:2,unit:'lb'}});
+    assert.equal(logged.status,'training_ready',JSON.stringify(logged).slice(0,3000));
+    assert.equal(restoreWorkout(JSON.parse(JSON.stringify(current.activeWorkout))).status,'session_ready');
+    console.log('M3E_DEFAULT_GYM_FIRST_EXPOSURE_SCREEN',JSON.stringify({actualAdapter:true,defaultGym:true,emptyCalibration:true,readOnlyReview:true,customMinutes:37,invalidDurationRefused:true,loggedActual:true,coldReplay:true,registryUnchanged:true}));
+});

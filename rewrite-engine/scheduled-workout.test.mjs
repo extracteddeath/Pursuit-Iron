@@ -712,8 +712,19 @@ test('screen coaching review accepts exact clocked advice without changing issue
     assert.deepEqual(current,before);
     assert.equal((await session.acceptWorkoutAdvice({...context(),kind:'rest',adviceId:review.rest.advice.id,accepted:false})).reason,
         'EXACT_WORKOUT_ADVICE_APPROVAL_REQUIRED');
+    session.invalidateWorkoutAdvice();
+    assert.equal((await session.acceptWorkoutAdvice({...context(),kind:'rest',adviceId:review.rest.advice.id,accepted:true})).reason,'EXACT_WORKOUT_ADVICE_APPROVAL_REQUIRED');
+    assert.deepEqual(current,before);
+    // Revoking while an asynchronous read is pending must not recreate
+    // approval authority when that response eventually arrives.
+    const pending=session.reviewWorkoutAdvice({...context(),slotId:slot});
+    session.invalidateWorkoutAdvice();
+    assert.equal((await pending).reason,'WORKOUT_ADVICE_REVOKED');
+    assert.deepEqual(current,before);
+    const reopened=await session.reviewWorkoutAdvice({...context(),slotId:slot});
+    assert.equal(reopened.status,'workout_advice_ready');
     elapsedMs+=1000;
-    const rest=await session.acceptWorkoutAdvice({...context(),kind:'rest',adviceId:review.rest.advice.id,accepted:true});
+    const rest=await session.acceptWorkoutAdvice({...context(),kind:'rest',adviceId:reopened.rest.advice.id,accepted:true});
     assert.equal(rest.status,'training_ready',JSON.stringify(rest));
     assert.equal(current.activeWorkout.timer.deadline,before.activeWorkout.timer.deadline+30000);
     assert.deepEqual(current.activeWorkout.rows.map(r=>r.issuedTarget),before.activeWorkout.rows.map(r=>r.issuedTarget));
@@ -730,6 +741,9 @@ test('screen coaching review accepts exact clocked advice without changing issue
     assert.deepEqual(current.activeWorkout.rows.map(r=>r.issuedTarget),before.activeWorkout.rows.map(r=>r.issuedTarget));
     assert.deepEqual(current.activeWorkout.rows.map(r=>r.actual),before.activeWorkout.rows.map(r=>r.actual));
     assert.deepEqual(current.plans,before.plans);
+    assert.deepEqual(restoreWorkout(current.activeWorkout).state,current.activeWorkout);
+    console.log('M3E_REVIEWED_TUNING_CONSENT',JSON.stringify({declineReadOnly:true,closeRevoked:true,inFlightReadRevoked:true,freshReviewAccepted:true,
+        restFirst:true,staleLiveRefused:true,loadSecond:true,issuedTargetsUnchanged:true,actualsUnchanged:true,planUnchanged:true,coldReplay:true}));
 });
 
 test('finished straight-set history corrections append an audit event and rebuild records atomically',async()=>{

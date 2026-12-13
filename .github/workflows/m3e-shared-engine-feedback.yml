@@ -17,6 +17,13 @@ on:
       - 'rewrite-engine/prescription-policy.mjs'
       - 'rewrite-engine/plan-operations.mjs'
       - 'rewrite-engine/plan-operations.test.mjs'
+      - 'rewrite-engine/automatic-topologies.mjs'
+      - 'rewrite-engine/automatic-intent.mjs'
+      - 'rewrite-engine/browser-builder-choices.mjs'
+      - 'rewrite-engine/percentage-prescription.mjs'
+      - 'rewrite-engine/gzclp-progression.mjs'
+      - 'rewrite-engine/gzclp-progression.test.mjs'
+      - 'rewrite-engine/training-max.mjs'
       - '.github/workflows/m3e-shared-engine-feedback.yml'
   workflow_dispatch:
 permissions:
@@ -51,3 +58,11 @@ jobs:
           set -o pipefail
           node --test --test-name-pattern='shared feedback F5 composes|manual program rest edit|manual program prescription edit' rewrite-engine/plan-operations.test.mjs | tee "$RUNNER_TEMP/feedback-edits.log"
           test "$(grep -c 'M3E_COMPOSED_CATALOG_REST_DOSE' "$RUNNER_TEMP/feedback-edits.log")" -eq 4
+      - name: Exact GZCLP tier and named construction
+        shell: bash
+        run: |
+          set -o pipefail
+          node --test rewrite-engine/gzclp-progression.test.mjs | tee "$RUNNER_TEMP/feedback-gzclp.log"
+          grep -F 'M3E_GZCLP_SECONDARY_STAGE_REVIEW' "$RUNNER_TEMP/feedback-gzclp.log"
+          node --test --test-name-pattern='named GZCLP tiered construction|restored original structural families|named tiered wave methods' rewrite-engine/browser-builder-draft.test.mjs | tee "$RUNNER_TEMP/feedback-gzclp-builder.log"
+          grep -F 'M3E_NAMED_GZCLP_EXECUTION' "$RUNNER_TEMP/feedback-gzclp-builder.log"

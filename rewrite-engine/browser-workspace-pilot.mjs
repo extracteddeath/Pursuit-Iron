@@ -8269,6 +8269,82 @@ export async function runBrowserAutoCoachPilot(){
         check(liveSequenceEvidence&&w.finishedWorkouts.at(-1).events.filter(e=>e.type==='edit_live_sequence'&&['add','remove'].includes(e.sequenceChange.action)).length===3&&w.finishedWorkouts.at(-1).events.filter(e=>e.type==='edit_live_sequence'&&e.sequenceChange.action==='convert').length===3&&w.finishedWorkouts.at(-1).events.filter(e=>e.type==='edit_live_sequence'&&e.sequenceChange.action==='undo_change').length===1&&w.finishedWorkouts.at(-1).executionGroups.some(g=>g.kind==='ordered_sequence'),'completed sequential pair and events survive cold recovery');liveSequenceEvidence.coldRecovery=true;
         check(liveSupersetEvidence&&w.finishedWorkouts.at(-1).executionGroups.some(g=>g.kind==='superset'),'alternating superset survives completed cold replay');liveSupersetEvidence.coldRecovery=true;
         check(liveRosterEvidence&&w.finishedWorkouts.at(-1).events.filter(e=>e.type==='edit_live_roster').length===2,'whole exercise omission and restore events survive completed cold replay');liveRosterEvidence.coldRecovery=true;
+        // Independent unequal live scheduled fixture. Reuse the real registered
+        // equipment and actual reviewed Today issuance; never seed runtime rows.
+        {
+            const unequalInput=structuredClone(shortInput),unequalPhase=unequalInput.phases[0];
+            unequalPhase.id='unequal-h';unequalPhase.weeks=1;
+            unequalPhase.visits=unequalPhase.visits.slice(0,2).map((v,i)=>({...v,requiredSets:i?2:4,minimumVisitSets:i?2:4,maximumSets:i?2:4}));
+            unequalPhase.minimumWorkingSets=unequalPhase.maximumWorkingSets=6;
+            unequalInput.athleteDoseBounds=unequalInput.athleteDoseBounds.slice(0,2).map((v,i)=>({...v,min:i?2000:4000,preferred:i?2000:4000,max:i?2000:4000}));
+            const base=await store.read(),made=await controller.reviewPlan({operation:'create_program',expectedWorkspaceRevision:base.revision,
+                targetPolicyVersion:'rewrite-v1',newPlanId:'browser-unequal',preferences:shortPrefs,
+                construction:{kind:'explicit',preferences:shortPrefs,input:unequalInput},calendar:{}});
+            check(made.status==='operation_review','unequal fixture plan '+JSON.stringify(made).slice(0,2000));
+            check((await controller.acceptPlan(made,approved(made),'browser-unequal-create')).status==='transaction_committed','unequal plan saved');
+            const date='2027-03-30',wall=Date.parse(date+'T15:00Z');let sample={timebaseId:'unequal-a',wallMs:wall,elapsedMs:0};
+            const makeUI=()=>createTrainingScreenSession(controller,{today:()=>date,clock:()=>sample,newId:()=> 'unequal-ui-'+(++ids)});
+            let ui=makeUI();await ui.select('browser-unequal');
+            const host=document.createElement('div');document.body.append(host);let root=createRoot(host);
+            const wait=async(fn,msg)=>{const until=globalThis.performance.now()+8000;while(globalThis.performance.now()<until){const v=fn();if(v)return v;await new Promise(r=>setTimeout(r,20));}throw Error(msg+' '+host.textContent);};
+            const button=title=>[...host.querySelectorAll('button')].find(b=>b.textContent===title&&!b.disabled);
+            const rowEl=id=>[...host.querySelectorAll('[data-row-id]')].find(e=>e.dataset.rowId===id);
+            const tick=ms=>{sample={...sample,wallMs:sample.wallMs+ms,elapsedMs:sample.elapsedMs+ms};};
+            try{
+                root.render(createElement(RewriteTrainingScreen,{session:ui}));
+                (await wait(()=>button('Start workout'),'unequal workout preparation')).click();
+                const preparation=await wait(()=>host.querySelector('[data-scheduled-preparation]:not([hidden])'),'actual unequal setup');
+                for(const field of preparation.querySelectorAll('input[type=number]:not(:disabled)'))if(field.value==='')field.value='40';
+                (await wait(()=>button('Review prescribed sets'),'review unequal ordinary issuance')).click();
+                (await wait(()=>button('Start reviewed workout'),'start unequal ordinary issuance')).click();
+                await wait(()=>host.querySelector('[data-row-id]'),'unequal ordinary workout');
+                const issued=await store.read(),slots=[...new Set(issued.activeWorkout.rows.map(r=>r.identity.slotId))];
+                const [ar,br]=slots.map(slot=>issued.activeWorkout.rows.filter(r=>r.identity.slotId===slot&&r.kind==='working'));
+                check(slots.length===2&&[ar.length,br.length].sort().join(',')==='2,4'&&issued.activeWorkout.executionGroups.length===0,'exact unequal issued rows');
+                const scope=()=>host.querySelector('[data-scoped-pair-editor="'+slots[0]+'"]');
+                const openPair=async()=>{
+                    (await wait(()=>host.querySelector('[data-workout-slot="'+slots[0]+'"]:not([hidden]) [data-workout-tool="ss"]:not(:disabled)'),'unequal scoped pair')).click();
+                    await wait(scope,'unequal pair editor');
+                };
+                await openPair();
+                const picker=await wait(()=>scope()?.querySelector('[data-live-partner-choice]'),'unequal partner');
+                Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(picker,slots[1]);
+                picker.dispatchEvent(new Event('change',{bubbles:true}));
+                const mode=await wait(()=>scope()?.querySelector('[data-live-pair-mode]'),'unequal explicit mode');
+                check(!mode.querySelector('input:checked'),'no default unequal mode');
+                (await wait(()=>mode.querySelector('input[value="superset"]:not(:disabled)'),'unequal alternating available')).click();
+                (await wait(()=>scope()?.querySelector('[data-live-partner-review]:not(:disabled)'),'review unequal pair')).click();
+                await wait(()=>scope()?.querySelector('[data-superset-rounds]')?.textContent.includes('2 alternating rounds'),'exact unequal review rounds');
+                check(scope().textContent.includes('sets with normal rest')&&same(issued,await store.read()),'unequal preview discloses tail and is read only');
+                (await wait(()=>button('Apply selected pair'),'approve unequal pairing')).click();
+                await wait(()=>!scope()&&host.querySelector('main')?.getAttribute('aria-busy')==='false','unequal pair committed');
+                const paired=await store.read(),group=paired.activeWorkout.executionGroups[0],order=[ar[0],br[0],ar[1],br[1],...(ar.length>br.length?ar:br).slice(2)].map(r=>r.id);
+                check(group?.schedule.kind==='unequal_live_v1'&&same(group.rowIds,order)&&same(paired.activeWorkout.rows,issued.activeWorkout.rows)&&same(paired.activeWorkout.issuance,issued.activeWorkout.issuance)&&same(paired.plans,issued.plans),'exact unequal committed order and dose');
+                check(!rowEl(order[1])?.querySelector('form'),'out-of-order blocked in mounted logger');
+                for(const [i,id] of order.entries()){
+                    tick(180000);
+                    const form=await wait(()=>rowEl(id)?.querySelector('form button[type=submit]:not(:disabled)')?.form,'unequal executable row');
+                    form.requestSubmit();await wait(()=>rowEl(id)?.dataset.rowStatus==='performed','unequal performed actual');
+                    await wait(()=>host.querySelector('main')?.getAttribute('aria-busy')==='false','unequal actual settled');
+                    const saved=await store.read();
+                    if(i===4){
+                        check(saved.activeWorkout.timer.nextRowId===order[5]&&saved.activeWorkout.timer.deadline-saved.activeWorkout.timer.startedAt===90000,'actual unmatched same-station full rest');
+                        root.unmount();root=null;store.close();store=await open();controller=createBrowserTrainingController(store);
+                        check(same(saved,await store.read()),'unequal active tail survives cold IndexedDB reopen');
+                        ui=makeUI();root=createRoot(host);root.render(createElement(RewriteTrainingScreen,{session:ui}));
+                        await wait(()=>rowEl(order[5])?.querySelector('form'),'cold unequal tail rendered');
+                    }
+                }
+                (await wait(()=>button('Finish workout'),'finish unequal workout')).click();
+                await wait(()=>host.querySelector('[data-workout-completion]'),'unequal completion');
+                w=await store.read();const receipts=w.coachingReceipts.filter(r=>r.workoutId===issued.activeWorkout.workoutId);
+                check(!w.activeWorkout&&receipts.length===2&&same(receipts.map(r=>r.sets.filter(s=>s.status==='performed').length).sort(),[2,4])&&
+                    same(w.finishedWorkouts.slice(0,-1),issued.finishedWorkouts),'unequal exact receipt counts and preceding history');
+            }finally{root?.unmount();host.remove();}
+            await reopen();
+            check(w.finishedWorkouts.at(-1).executionGroups.some(g=>g.schedule?.kind==='unequal_live_v1'),'unequal completed group cold replay');
+            console.log('M3E_UNEQUAL_PAIR_MOUNTED',JSON.stringify({actual:true,review:true,explicitMode:true,exactOrder:true,tailRest:true,coldActive:true,receipts:true,coldCompleted:true,history:true}));
+        }
         const futureTopologyEvidence=await runFutureTopologyBrowserJourney({store,controller,check,same,createTrainingScreenSession,RewriteTrainingScreen,createElement,createRoot,EXERCISES,calendarToday});
         const authoredTopologyEvidence=await runFutureTopologyBrowserJourney({store,controller,check,same,createTrainingScreenSession,RewriteTrainingScreen,createElement,createRoot,EXERCISES,calendarToday,anchored:true});
         const phaseStrategyEvidence=await runFutureTopologyBrowserJourney({store,controller,check,same,createTrainingScreenSession,RewriteTrainingScreen,createElement,createRoot,EXERCISES,calendarToday,anchored:true,phaseStrategy:true});

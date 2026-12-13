@@ -12,12 +12,12 @@ assert.equal(execFileSync('git',['-C',root,'rev-parse','HEAD'],{encoding:'utf8'}
 const original=await import(pathToFileURL(resolve(root,'modules/engine-api.js')));
 const {config,ids}=await import(pathToFileURL(resolve(root,'verification/m265-generation-fixture.mjs')));
 const equipment=['barbell','bench','rack','dumbbell','machine','cable','smith','inclinebench','leg_press','bands'];
-for(const scheme of ['rippler','jt']){
+for(const scheme of ['rippler','jt','gzclp']){
 const base=editBuilderTopology({name:scheme+' comparison',operation:'create_program',goal:'manual',experience:'intermediate',
     volumeApproach:'balanced',split:'upper_lower',count:4,minutes:120,barbellCap:2,equipment,
     musclePriorities:{},allowBodyweight:false,allowTricepsOnLower:false,allowSupersets:false,includeWarmups:false,
     strengthStyle:'straight_curve',phases:[{phase:'hypertrophy_accumulation',weeks:3}],anchors:[],excludedExerciseIds:[]},scheme,4);
-const snapshot=structuredClone(base);
+const snapshot=structuredClone(base),weekCount=base.phases[0].weeks;
 const summarize=rows=>({sets:rows.reduce((n,e)=>n+e.sets,0),
     strength:rows.filter(e=>e.role?.endsWith('_strength')).map(e=>[e.id,e.sets,e.reps]),
     hypertrophySets:rows.filter(e=>e.role?.startsWith('hypertrophy_')).reduce((n,e)=>n+e.sets,0),
@@ -36,7 +36,7 @@ for(const minutes of [120,90]){
         assert.ok(w.sessions.every(d=>d.exercises.filter(e=>e.prescription.percentageProtocol?.scheme===scheme).length===2));
         return w.sessions.map(day=>summarize(day.exercises.map(e=>({id:e.exerciseId,sets:e.sets,reps:e.prescription.reps,role:e.prescription.role}))));
     }):null;
-    const oldConfig={...config,name:selected.name,split:scheme,goal:'strength',days:4,weeks:3,session:minutes===120?'s120':'s90',
+    const oldConfig={...config,name:selected.name,split:scheme,goal:'strength',days:4,weeks:weekCount,session:minutes===120?'s120':'s90',
         experience:selected.experience,volumeApproach:'standard',barbellCap:selected.barbellCap,deload:false,
         noBodyweight:true,noSupersets:true,equipment:equipment.map(e=>e==='leg_press'?'legpress':e)};
     let program;
@@ -49,7 +49,7 @@ for(const minutes of [120,90]){
     }
     if(program){
         assert.equal(program.days.length,4);
-        const weeks=Array.from({length:3},(_,i)=>program.days.map(day=>summarize(day.exercises.map((id,slot)=>{
+        const weeks=Array.from({length:weekCount},(_,i)=>program.days.map(day=>summarize(day.exercises.map((id,slot)=>{
             const cell=original.getNextShellCell(program,day,slot,i+1);
             assert.ok(Number.isInteger(cell.sets)&&cell.sets>=0);
             return {id:original.nextExerciseIdForShellExercise(original.EX_BY_ID[id])??id,sets:cell.sets,reps:cell.reps,role:cell.role};

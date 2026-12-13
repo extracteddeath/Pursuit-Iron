@@ -2756,8 +2756,33 @@ try{
                 });
                 await page.click(first+' button[aria-label="Unknown effort"]');
                 assert.equal(await page.$eval(first+' input[name="rir"]',el=>el.value),'');
-                await page.click(first+' button[aria-label="Complete set"]');
+                const compactBefore=await snapshot(),compactLayouts=[];
+                await page.evaluate(()=>document.activeElement?.blur());
+                for(const [width,height] of [[360,640],[320,640],[844,390]]){
+                    await workoutViewport(width,height);
+                    const layout=await page.$eval(first,row=>{
+                        const summary=row.querySelector('.wpb-compact-set-summary'),form=row.querySelector('form'),log=row.querySelector('[data-compact-log]');
+                        const a=summary.getBoundingClientRect(),b=log.getBoundingClientRect(),c=row.getBoundingClientRect();
+                        return {width:innerWidth,height:innerHeight,summaryTouch:a.height>=48,logTouch:Math.min(b.width,b.height)>=48,
+                            compact:c.height>=52&&c.height<=64,contained:a.left>=c.left-1&&b.right<=c.right+1&&a.right<=b.left+1,
+                            draft:form.elements.reps.value==='8'&&form.elements.rir.value==='',formCollapsed:form.getBoundingClientRect().height===0,
+                            noOverflow:row.scrollWidth<=row.clientWidth+1};
+                    });
+                    assert.ok(layout.summaryTouch&&layout.logTouch&&layout.compact&&layout.contained&&layout.draft&&layout.formCollapsed&&layout.noOverflow,JSON.stringify(layout));
+                    compactLayouts.push(layout);
+                    await page.click(first+' .wpb-compact-set-summary');
+                    await visible(first+' input[name="reps"]');
+                    assert.equal(await page.$eval(first+' input[name="reps"]',el=>el.value),'8');
+                    await page.click(first+' .wpb-compact-set-summary');
+                    await page.waitForFunction(selector=>document.querySelector(selector)?.getBoundingClientRect().height===0,{},first+' form');
+                }
+                assert.deepEqual((await snapshot()).workspace,compactBefore.workspace,'compact toggle and resize preserve exact workspace');
+                await workoutViewport(360,640);
+                await capture(page,'definitive-compact-360-pending');
+                await page.click(first+' [data-compact-log]');
+                await workoutViewport(393);
                 await visible('[data-workout-navigation] [data-rest-card]');
+                console.log('M3E_COMPACT_SET_ROWS',JSON.stringify({actual:true,layouts:compactLayouts,retainedDraft:true,readOnlyToggle:true,sameFormLog:true}));
                 const logged=await snapshot();
                 assert.equal(logged.raw,raw);assert.deepEqual(logged.workspace.gymRegistry,started.workspace.gymRegistry);
                 assert.equal(logged.workspace.activeWorkout.rows.filter(r=>r.status==='performed'&&r.kind==='working').length,1);

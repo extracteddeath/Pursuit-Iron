@@ -5870,3 +5870,68 @@ test('fresh Freestyle unset weight logs actual registered stock and saves explic
     assert.ok(finished.issuance.exercises[0].targets.every(t=>t.load===null));
     console.log('M3E_FREESTYLE_UNSET_LOAD',JSON.stringify({actualAdapter:true,blankTargets:true,invalidStockRefused:true,actualSets:3,coldReplay:true,planAndRegistryUnchanged:true,routineReviewFromActual:true}));
 });
+
+
+test('partial default gym starts with mixed exact stock and scoped manual actuals, never downgrading registered movements',async()=>{
+    const {reviewGymRegistryUpdate,applyGymRegistryUpdate,reviewGymBinding,reviewUnconfiguredWorkoutBinding,validateGymBindings}=await import('./gym-registry.mjs');
+    const {unconfiguredWorkoutBinding}=await import('./manual-workout-context.mjs');
+    const {createTrainingScreenSession}=await import('./browser-training-screen.mjs');
+    let current=setup();
+    for(const week of current.plans[0].weeks)week.sessions[0].exercises.push(exercise('upper:pushdown','cable_pushdown'));
+    const gym={id:'g',label:'Default gym',active:true,equipment:['dumbbell','cable'],
+        stocks:[{id:'rack',label:'Rack',inventory:{kind:'exact',unit:'lb',loads:[20,30,40,50]}}],
+        movements:[{exerciseId:'db_curl',defaultId:'A',variants:[{id:'A',label:'A',active:true,stockId:'rack',attachments:['none'],defaultAttachmentId:'none'}]}]};
+    const q={operationId:'partial-gym',expectedWorkspaceRevision:current.revision,expectedRegistryRevision:0,defaultGymId:'g',gyms:[gym]};
+    const gr=await reviewGymRegistryUpdate(current,q);assert.equal(gr.status,'gym_registry_review',JSON.stringify(gr));
+    current=(await applyGymRegistryUpdate(current,{request:q,review:gr,approval:{accepted:true,fingerprint:gr.approvalFingerprint}})).workspace;
+    const before=structuredClone(current),session=current.plans[0].weeks[0].sessions[0];
+    const registered=reviewGymBinding(current,{slotId:'upper:curl',exerciseId:'db_curl'}).binding;
+    const req={slotId:'upper:pushdown',exerciseId:'cable_pushdown',unit:'lb'};
+    assert.equal(reviewGymBinding(current,req).reason,'GYM_MOVEMENT_NOT_CONFIGURED');
+    const missing=reviewUnconfiguredWorkoutBinding(current,req);
+    assert.equal(missing.status,'gym_binding_ready');assert.equal(missing.manualContext,true);
+    assert.equal(missing.binding.gymId,'unconfigured-training-v1:g');
+    assert.equal(missing.gymLabel,'Default gym');
+    assert.equal(reviewUnconfiguredWorkoutBinding(current,{slotId:'upper:curl',exerciseId:'db_curl'}).reason,'UNCONFIGURED_CONTEXT_NOT_AVAILABLE');
+    assert.equal(reviewUnconfiguredWorkoutBinding(current,{...req,gymId:'g'}).reason,'UNCONFIGURED_CONTEXT_NOT_AVAILABLE');
+    assert.equal(validateGymBindings(current,session,[registered,missing.binding]).status,'gym_bindings_mixed');
+    for(const defaultGymId of [undefined,'other']){
+        const forged=unconfiguredWorkoutBinding({...req,defaultGymId});
+        assert.equal(validateGymBindings(current,session,[registered,forged]).reason,'INVALID_UNCONFIGURED_WORKOUT_CONTEXT');
+    }
+    const store={read:async()=>structuredClone(current),compareAndSwap:async(expected,next)=>{
+        if(expected.revision!==current.revision||expected.fingerprint!==await fingerprint(current))return false;
+        current=structuredClone(next);return true;
+    }};
+    let elapsedMs=0,ids=0;
+    const clock=()=>({wallMs:Date.parse('2026-12-01T15:00:00Z')+elapsedMs,elapsedMs,timebaseId:'partial-gym'});
+    const screen=createTrainingScreenSession(createBrowserTrainingController(store),{clock,today:()=> '2026-12-01',newId:()=> 'partial-'+(++ids)});
+    assert.equal((await screen.read()).status,'training_screen_ready');
+    const equipment=await screen.reviewEquipment();
+    assert.equal(equipment.status,'screen_equipment_review',JSON.stringify(equipment).slice(0,2000));
+    assert.equal(equipment.bindings.find(b=>b.slotId===req.slotId).review.manualContext,true);
+    const preview=await screen.reviewStart({workspaceRevision:current.revision,calibrations:[]});
+    assert.equal(preview.status,'workout_start_review',JSON.stringify(preview).slice(0,3000));
+    assert.equal(preview.issuance.exercises.find(e=>e.identity.slotId===req.slotId).firstExposureLoad.policyVersion,'unconfigured-manual-load-v1');
+    assert.ok(preview.rows.every(r=>r.target.load===null));
+    assert.deepEqual(current,before);
+    const start=await screen.acceptStart();assert.equal(start.status,'training_ready',JSON.stringify(start).slice(0,3000));
+    for(const row of current.activeWorkout.rows){
+        elapsedMs+=1000;
+        const actual={load:row.identity.slotId===req.slotId?17.5:30,reps:10,rir:2,unit:'lb'};
+        const logged=await screen.event({workspaceRevision:current.revision,workoutRevision:current.activeWorkout.revision,type:'complete',rowId:row.id,actual});
+        assert.equal(logged.status,'training_ready',JSON.stringify(logged).slice(0,3000));
+    }
+    elapsedMs+=1000;
+    const done=await screen.event({workspaceRevision:current.revision,workoutRevision:current.activeWorkout.revision,type:'finish'});
+    assert.equal(done.status,'training_ready',JSON.stringify(done).slice(0,3000));
+    const manual=current.coachingReceipts.find(r=>r.identity.slotId===req.slotId);
+    const exact=current.coachingReceipts.find(r=>r.identity.slotId==='upper:curl');
+    assert.equal(manual.identity.gymId,'unconfigured-training-v1:g');assert.equal(exact.identity.gymId,'g');
+    assert.ok(manual.sets.every(s=>s.load===17.5&&s.recordIneligible===true));
+    assert.ok(exact.sets.every(s=>s.load===30&&s.recordIneligible!==true));
+    assert.deepEqual(current.gymRegistry,before.gymRegistry);assert.deepEqual(current.history,before.history);
+    const restored=restoreWorkout(JSON.parse(JSON.stringify(current.finishedWorkouts[0])));
+    assert.equal(restored.status,'session_ready');assert.deepEqual(workoutReceipts(restored.state).receipts,current.coachingReceipts);
+    console.log('M3E_PARTIAL_GYM_MIXED_ISSUANCE',JSON.stringify({actualAdapter:true,manualScope:manual.identity.gymId,registeredScope:exact.identity.gymId,manualSets:3,exactSets:3,forgeryRefused:true,registeredDowngradeRefused:true,coldReplay:true,registryUnchanged:true}));
+});

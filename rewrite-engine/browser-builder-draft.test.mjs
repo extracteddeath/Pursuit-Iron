@@ -735,7 +735,7 @@ test('seven-stage drafts migrate each legacy stage without dropping incomplete a
 
 test('two-day Full Body retains original frequency and compiles exact full-body training intent',async()=>{
     const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
-    const {compileAutomaticIntent}=await import('./automatic-intent.mjs');
+    const {compileAutomaticIntent,planAutomaticCycle}=await import('./automatic-intent.mjs');
     const {splitSupportsTrainingDays}=await import('../modules/next-engine/topology.js');
     const q={...choices,name:'Two-day Full Body',operation:'create_program',split:'full_body',count:2,
         minutes:120,experience:'novice',volumeApproach:'balanced',automaticPairing:'none',
@@ -756,6 +756,17 @@ test('two-day Full Body retains original frequency and compiles exact full-body 
     const compiled=compileAutomaticIntent({...normalized.input,catalog:EXERCISES});
     assert.equal(compiled.status,'automatic_intent_compiled',JSON.stringify(compiled));
     assert.equal(compileAutomaticIntent({...normalized.input,catalog:EXERCISES,split:'ppl'}).reason,'INVALID_OR_UNSUPPORTED_SPLIT');
+    const actual=planAutomaticCycle({...normalized.input,catalog:EXERCISES});
+    assert.equal(actual.status,'cycle_constructed_for_review',JSON.stringify(actual.detail??actual.reason).slice(0,5000));
+    assert.equal(actual.proposal.weeks.length,4);
+    for(const week of actual.proposal.weeks){
+        assert.equal(week.audit.status,'pass');
+        assert.deepEqual(week.sessions.map(s=>s.dayId),['d1','d2']);
+        assert.ok(week.sessions.every(s=>s.exercises.length>0));
+        assert.ok(week.audit.days.every(d=>d.seconds<=7200));
+        assert.equal(week.audit.workingSets,week.sessions.flatMap(s=>s.exercises).reduce((n,e)=>n+e.sets,0));
+    }
+    console.log('M3E_TWO_DAY_FULL_BODY_CONSTRUCTION',JSON.stringify({actual:true,weeks:4,sessions:8,allAuditsPass:true,timeCap:true,weeklySets:actual.proposal.weeks.map(w=>w.audit.workingSets)}));
 });
 
 

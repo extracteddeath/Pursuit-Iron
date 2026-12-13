@@ -35,7 +35,7 @@ test('a durable plan reconciles interrupted approval while a refused attempt lea
 test('corrupt, unsupported, and inaccessible draft storage leave the editor usable',()=>{
     const scope='workspace-a',storage=inMemoryStorage(),store=openBuilderDraftStore({scope,storage});
     const writeRaw=raw=>storage.setItem(PLAN_BUILDER_DRAFT_KEY,raw);
-    for(const raw of ['{', 'x'.repeat(250001), JSON.stringify({version:2,scope,draft:{choices,lift}}),
+    for(const raw of ['{', 'x'.repeat(250001), JSON.stringify({version:3,scope,draft:{choices,lift}}),
         JSON.stringify({version:1,scope,draft:{choices:{...choices,phases:[null]},lift}}),
         JSON.stringify({version:1,scope,draft:{choices:{...choices,split:'constructor'},lift}})]){
         writeRaw(raw);
@@ -54,7 +54,7 @@ test('guided creation stage persists without authorizing construction or crossin
     assert.equal(store.write(draft),true);
     assert.deepEqual(store.read(),draft);
     assert.equal(openBuilderDraftStore({scope:'workspace-b',storage}).read(),null);
-    assert.equal(store.write({...draft,step:5}),false);
+    assert.equal(store.write({...draft,step:7}),false);
     assert.equal(store.write({...draft,step:-1}),false);
     assert.deepEqual(store.read(),draft);
 });
@@ -716,4 +716,18 @@ test('Garage Gym physical source candidate preserves exact equipment and upper l
         console.log('GARAGE_GYM_CANONICAL_WITHHELD',JSON.stringify({actualConstruction:true,reason:'HOME_EQUIPMENT_INTENT_NOT_REALIZED',pullupWeeks,usesDumbbells,usesBench}));return;
     }
     console.log('GARAGE_GYM_CANONICAL_CANDIDATE',JSON.stringify({actualConstruction:true,exactPhysicalEquipment:true,exactAnchors:true,lateHypertrophy:true,productiveSets:true,timeCap:true,immutable:true,weeks:4,sessions:16,pullupWeeks,weeklySets:weeks.map(w=>w.audit.workingSets),maximumMinutes:Math.max(...weeks.flatMap(w=>w.audit.days.map(d=>d.seconds)))/60}));
+});
+
+test('seven-stage drafts migrate each legacy stage without dropping incomplete authored values',()=>{
+    const storage=inMemoryStorage(),scope='seven-stage',store=openBuilderDraftStore({scope,storage});
+    for(const [oldStep,newStep] of [[0,0],[1,1],[2,3],[3,4],[4,6]]){
+        const old={choices,lift,step:oldStep};
+        storage.setItem(PLAN_BUILDER_DRAFT_KEY,JSON.stringify({version:1,scope,draft:old}));
+        const migrated=store.read();assert.deepEqual(migrated,{...old,step:newStep});
+        assert.equal(store.write(migrated),true);
+        assert.equal(JSON.parse(storage.getItem(PLAN_BUILDER_DRAFT_KEY)).version,2);
+        assert.deepEqual(store.read(),migrated);
+    }
+    for(let step=0;step<7;step++){const d={choices,lift,step};assert.equal(store.write(d),true);assert.deepEqual(store.read(),d);}
+    console.log('M3E_SEVEN_STEP_DRAFT_MIGRATION',JSON.stringify({oldStages:5,newStages:7,exactChoices:true,incompleteLift:true,roundTrip:true}));
 });

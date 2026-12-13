@@ -1,0 +1,99 @@
+// Local development harness for ui-next. Seeds a fresh workspace in this
+// browser origin through the real store, controller and screen session (the
+// same protocol the app uses), then mounts the ui-next shell. Development
+// only: never imported by the app, never touches the original app's storage.
+import {createElement} from 'react';
+import {createRoot} from 'react-dom/client';
+import {openBrowserWorkspaceStore} from '../rewrite-engine/browser-workspace-store.mjs';
+import {createBrowserTrainingController} from '../rewrite-engine/browser-training-controller.mjs';
+import {createTrainingScreenSession} from '../rewrite-engine/browser-training-screen.mjs';
+import {createAppStorageOwnership} from '../modules/app-storage-ownership.js';
+import {normalizeBuilderChoices} from '../rewrite-engine/browser-builder-choices.mjs';
+import {readPresentationTheme,applyPresentationTheme} from '../modules/presentation-theme.js';
+import {EXERCISES} from '../modules/next-engine/exercise-db.js';
+
+const params=new URLSearchParams(location.search);
+const platform=(()=>{
+    const timebaseId=crypto.randomUUID();
+    const fixed=params.get('today');
+    const today=()=>fixed||new Date().toISOString().slice(0,10);
+    return {newId:()=>crypto.randomUUID(),today,clock:()=>({timebaseId,wallMs:Date.now(),elapsedMs:Math.floor(performance.now())})};
+})();
+
+// A realistic default: the acceptance journey from the revision brief.
+export const SAMPLE_CHOICES={name:'SekuFit Cycle',operation:'create_cycle',experience:'advanced',volumeApproach:'high_volume',
+    minutes:75,barbellCap:2,equipment:['barbell','bench','rack','dumbbell','machine','cable','inclinebench','leg_press','pullup_bar'],
+    musclePriorities:{chest:'high',biceps:'high',triceps:'high',traps:'high',forearms:'high'},
+    allowBodyweight:true,allowTricepsOnLower:true,allowSupersets:true,includeWarmups:true,automaticPairing:'none',
+    strengthStyle:'top_backoff',split:'ulppl',count:5,
+    phases:[{phase:'hypertrophy_accumulation',weeks:5},{phase:'strength_accumulation',weeks:4}],
+    anchors:[{dayId:'d1',exerciseId:'barbell_bench',sets:4,role:'primary_strength'},{dayId:'d2',exerciseId:'back_squat',sets:4,role:'primary_strength'},
+        {dayId:'d3',exerciseId:'incline_db_press',sets:3,role:'secondary_strength'}],
+    excludedExerciseIds:[]};
+
+async function seed(session){
+    let s=await session.read();
+    if(s.status==='training_screen_ready')return s;
+    const normal=normalizeBuilderChoices(SAMPLE_CHOICES);
+    if(normal.status!=='builder_ready')throw Error('seed choices: '+JSON.stringify(normal));
+    const review=await session.reviewCreatePlan({workspaceRevision:s.workspaceRevision,operation:SAMPLE_CHOICES.operation,
+        preferences:normal.preferences,kind:normal.kind,input:normal.input,configuration:normal.configuration,calendar:normal.calendar});
+    if(review.status!=='operation_review')throw Error('seed review: '+JSON.stringify(review).slice(0,400));
+    const done=await session.acceptPlanSettings({accepted:true,fingerprint:review.approvalFingerprint});
+    if(done.status!=='transaction_committed'&&done.status!=='training_screen_ready')console.warn('seed accept',done);
+    s=await session.read();
+    await seedGym(session,s);
+    return session.read();
+}
+
+export const stockOf=id=>{const eq=EXERCISES.find(e=>e.id===id)?.equipment??[];
+    return eq.includes('barbell')?'barbell':eq.includes('dumbbell')?'rack:dumbbell':eq.includes('cable')?'cable':
+        eq.some(x=>['machine','leg_press','smith'].includes(x))?'machine':eq.length===0||eq.every(x=>['pullup_bar','bench','bands'].includes(x))?'bodyweight':'machine';};
+// A complete home gym covering every exercise in the seeded plan.
+async function seedGym(session,s){
+    const ids=[...new Set(s.view.plan.weeks.flatMap(w=>w.sessions.flatMap(x=>x.exercises.map(e=>e.exerciseId))))];
+    const stocks=[
+        {id:'barbell',label:'Olympic barbell',inventory:{kind:'barbell',unit:'lb',barWeight:45,platePairs:[{weight:45,pairs:4},{weight:35,pairs:1},{weight:25,pairs:2},{weight:10,pairs:2},{weight:5,pairs:2},{weight:2.5,pairs:2}]}},
+        {id:'rack:dumbbell',label:'Dumbbells',inventory:{kind:'grid',unit:'lb',minimum:5,maximum:120,increment:5}},
+        {id:'machine',label:'Machines',inventory:{kind:'grid',unit:'lb',minimum:10,maximum:300,increment:10}},
+        {id:'cable',label:'Cable stack',inventory:{kind:'grid',unit:'lb',minimum:5,maximum:200,increment:5}},
+        {id:'bodyweight',label:'Bodyweight',inventory:{kind:'exact',unit:'lb',loads:[0]}}];
+    const stockFor=stockOf;
+    const _unused=id=>{const eq=EXERCISES.find(e=>e.id===id)?.equipment??[];
+        return eq.includes('barbell')?'barbell':eq.includes('dumbbell')?'rack:dumbbell':eq.includes('cable')?'cable':
+            eq.some(x=>['machine','leg_press','smith'].includes(x))?'machine':eq.length===0||eq.every(x=>['pullup_bar','bench','bands'].includes(x))?'bodyweight':'machine';};
+    const gym={id:'home',label:'Home gym',active:true,equipment:[...new Set(EXERCISES.filter(e=>ids.includes(e.id)).flatMap(e=>e.equipment))],
+        stocks,movements:ids.map(id=>({exerciseId:id,defaultId:'A',variants:[{id:'A',label:'Standard',stockId:stockFor(id),active:true,attachments:['none'],defaultAttachmentId:'none'}]}))};
+    const r=await session.reviewGymChange({workspaceRevision:s.workspaceRevision,registryRevision:0,gyms:[gym],defaultGymId:'home'});
+    if(r.status!=='gym_registry_review')throw Error('seed gym review: '+JSON.stringify(r).slice(0,500));
+    const a=await session.acceptGymChange({fingerprint:r.approvalFingerprint,accepted:true});
+    if(!['gym_registry_update_ready','gym_registry_already_applied'].includes(a.status))throw Error('seed gym accept: '+JSON.stringify(a).slice(0,500));
+}
+
+export async function openDevSession(){
+    const owner=createAppStorageOwnership(navigator.locks);
+    await owner.acquire();
+    const store=await openBrowserWorkspaceStore({indexedDB,ownership:owner});
+    try{await store.read();}catch(e){if(e.code==='WORKSPACE_NOT_INITIALIZED')await store.initializeEmpty({accepted:true});else throw e;}
+    const controller=createBrowserTrainingController(store);
+    const session=createTrainingScreenSession(controller,platform);
+    const screen=await seed(session);
+    return {session,screen,store,controller,platform};
+}
+
+async function main(){
+    applyPresentationTheme(params.get('theme')||readPresentationTheme(localStorage),{storage:localStorage});
+    const dev=await openDevSession();
+    globalThis.__dev=dev;
+    if(params.has('dumpstart')){const ex=dev.screen.view.nextSession.session.exercises;const guess={barbell:95,'rack:dumbbell':30,machine:80,cable:30,bodyweight:0};const cal=ex.filter(e=>e.prescription.loadStatus==='calibration_or_verified_history_required').map(e=>({slotId:e.slotId,load:guess[stockOf(e.exerciseId)]??50}));dev.cal=cal;dev.start=await dev.session.reviewStart({workspaceRevision:dev.screen.workspaceRevision,calibrations:cal});dev.short=await dev.session.reviewStart({workspaceRevision:dev.screen.workspaceRevision,calibrations:cal,maximumMinutes:45});}
+    const {NextApp}=await import('./app.js');
+    const {RewriteTrainingScreen}=await import('../rewrite-engine/browser-training-view.mjs');
+    const {openBuilderDraftStore}=await import('../rewrite-engine/browser-builder-draft.mjs');
+    const builderDraftStore=openBuilderDraftStore({scope:'ui-next-dev',committedPlanIds:dev.screen.library?.map(p=>p.id)??[]});
+    const root=createRoot(document.getElementById('root'));
+    const render=()=>root.render(createElement(NextApp,{session:dev.session,initial:dev.screen,
+        renderClassic:()=>createElement(RewriteTrainingScreen,{session:dev.session,builderDraftStore})}));
+    render();
+    document.documentElement.dataset.devReady='1';
+}
+if(!params.has('noboot'))main().catch(e=>{document.body.textContent='DEV BOOT FAILED: '+(e.stack||e);console.error(e);});

@@ -41,8 +41,12 @@ export async function openRewriteScreenRoute({storage=globalThis.localStorage,in
         applyPresentationTheme(readPresentationTheme(storage),{storage});
         const builderDraftStore=openBuilderDraftStore({scope:route.builderDraftScope,
             committedPlanIds:initial.library.map(plan=>plan.id)});
-        return {...route,status:'rewrite_screen_ready',session,initial,
-            element:createElement(RewriteTrainingScreen,{session,builderDraftStore})};
+        // Opt-in ui-next shell (off unless ?ui=next or localStorage pi:ui-next=1).
+        // It renders ported screens and falls back to RewriteTrainingScreen.
+        const next=await import('../ui-next/mount.mjs').catch(()=>null);
+        const element=next?.uiNextEnabled(storage)?next.nextElement({session,initial,builderDraftStore}):
+            createElement(RewriteTrainingScreen,{session,builderDraftStore});
+        return {...route,status:'rewrite_screen_ready',session,initial,element};
     }catch(error){
         await route?.close?.();
         return {status:'rewrite_screen_unresolved',reason:error?.code??error?.message??'REWRITE_SCREEN_ROUTE_FAILED',

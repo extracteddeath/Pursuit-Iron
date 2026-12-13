@@ -658,3 +658,49 @@ test('known append-only floor bridge catalog revision preserves exact earlier sa
         knownAppendOnly:true,exactExpandedFingerprint:true,alteredAdditionRefused:true,alteredBaseRefused:true,unknownRefused:true,
         reorderedRefused:true,duplicateRefused:true,missingRefused:true,optimize:true,refresh:true,immutableWorkspace:true,originalCatalogUnchanged:true}));
 });
+
+
+test('planned per-day pair removal owns exact empty groups through Optimize and Refresh',async()=>{
+    for(const kind of ['ordered_sequence','superset']){
+        const initial=workspace();delete initial.activeWorkout;
+        const c=construction();
+        c.preferences={...preferences,allowSupersets:true};c.input.allowSupersets=true;
+        c.input.equipment.push('dumbbell');
+        c.input.athleteDoseBounds.push({id:'direct.biceps',min:3000,preferred:3000,max:3000,weight:3});
+        const phase=c.input.phases[0];
+        phase.visits.push({...phase.visits[0],id:'upper:curl',exerciseId:'db_curl'});
+        phase.minimumWorkingSets=phase.maximumWorkingSets=6;
+        phase.pairs=[{id:'upper:pair',kind,optionIds:['upper:extension','upper:curl'],...(kind==='superset'?{transitionSeconds:15}:{})}];
+        const made=await reviewPlanOperation(initial,request(initial,'create_program',{preferences:c.preferences,construction:c,recordConstructionRecipe:true}));
+        assert.equal(made.status,'operation_review',JSON.stringify(made));
+        const applied=await accept(initial,made);assert.equal(applied.status,'operation_applied_for_persistence',JSON.stringify(applied));
+        const w=applied.workspace,p=w.plans[0],week=p.weeks[0],before=structuredClone(w);
+        assert.equal(week.sessions[0].executionGroups[0].kind,kind);
+        const q={operation:'edit_exercise_pair',expectedWorkspaceRevision:w.revision,sourcePlanId:p.id,expectedPlanRevision:p.revision,targetPolicyVersion:p.policyVersion,catalog:EXERCISES,pairEdit:{action:'remove',weekIds:[week.id],dayId:'upper',groupId:'upper:pair'}};
+        const reviewed=await reviewPlanOperation(w,q);assert.equal(reviewed.status,'operation_review',JSON.stringify(reviewed));
+        const after=reviewed.proposal.plan.weeks[0];
+        assert.deepEqual(after.sessions[0].executionGroups??[],[]);
+        assert.deepEqual(after.constructionLimits.swapPolicy.pairs,[]);
+        assert.equal(after.reviewedPairEdit,true);
+        assert.deepEqual(after.sessions[0].exercises,week.sessions[0].exercises);
+        assert.equal(after.audit.workingSets,week.audit.workingSets);
+        assert.deepEqual(reviewed.proposal.plan.weeks[1],p.weeks[1]);
+        assert.equal((await reviewPlanOperation({...w,activeWorkout:{}},q)).reason,'EXPLICIT_PAIR_EDIT_REQUIRED');
+        const changed=await accept(w,reviewed);assert.equal(changed.status,'operation_applied_for_persistence',JSON.stringify(changed));
+        const np=changed.workspace.plans[0],saved=await restoreSavedConstruction(np,EXERCISES);
+        assert.equal(saved.status,'saved_construction_ready',JSON.stringify(saved));
+        for(const operation of ['optimize','refresh']){
+            const rr=await reviewPlanOperation(changed.workspace,{operation,expectedWorkspaceRevision:changed.workspace.revision,sourcePlanId:np.id,expectedPlanRevision:np.revision,targetPolicyVersion:np.policyVersion,construction:saved.construction,scopeWeekIds:np.weeks.map(w=>w.id),recordConstructionRecipe:true});
+            assert.ok(['operation_unchanged','operation_review'].includes(rr.status),JSON.stringify(rr));
+            const reconstructed=rr.status==='operation_review'?(await accept(changed.workspace,rr)).workspace:changed.workspace;
+            assert.ok(reconstructed,JSON.stringify(rr));
+            const weeks=reconstructed.plans[0].weeks;
+            assert.deepEqual(weeks[0].sessions[0].executionGroups??[],[]);
+            assert.deepEqual(weeks[0].sessions[0].exercises,after.sessions[0].exercises);
+            assert.deepEqual(weeks[1].sessions[0].executionGroups,p.weeks[1].sessions[0].executionGroups);
+            assert.deepEqual(reconstructed.history,w.history);
+        }
+        assert.deepEqual(w,before);
+    }
+    console.log('M3E_PLANNED_PAIR_REMOVAL_RETENTION',JSON.stringify({sequential:true,superset:true,weekLocal:true,exactDose:true,exactOtherWeek:true,optimize:true,refresh:true,immutable:true}));
+});

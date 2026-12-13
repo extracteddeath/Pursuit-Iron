@@ -318,7 +318,8 @@ export async function runBrowserWorkspacePilot(){
                 (await waitFor(()=>button('Resume plan draft'),'reopen unfinished builder')).click();
                 await waitFor(()=>field('Plan name')?.value==='Browser automatic plan','draft name survives reopening');
                 check(field('Weekly split').value==='full_body'&&field('Days per week').value==='3'&&field('Weeks').value==='2'&&
-                    field('Exercise').value==='back_squat'&&host.textContent.includes('d2 · Incline Db Press')&&
+                    field('Exercise').value==='back_squat'&&
+                    ['d1:barbell_bench','d1:back_squat','d2:incline_db_press','d3:back_squat'].every(id=>host.querySelector('[data-builder-strength-exposure="'+id+'"]'))&&
                     [...host.querySelectorAll('.wpb-rewrite-builder button')].filter(el=>el.textContent==='Remove exposure').length===4,
                     'draft preserves schedule, blocks and authored lift exposures');
                 check(field('Scheduling mode').value==='strict'&&field('First training week').value==='2026-12-02'&&field('Day 2 date offset').value==='2'&&field('Day 3 date offset').value==='4','strict schedule choices survive route and builder reopen');

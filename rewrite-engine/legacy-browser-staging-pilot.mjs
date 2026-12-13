@@ -2610,10 +2610,11 @@ try{
                 await capture(page,route+'-full-workout-lineup');
                 const fullList=await page.$$eval(list+' [data-live-order-slot]',els=>els.map(el=>({
                     id:el.dataset.liveOrderSlot,name:el.querySelector('[data-workout-lineup-select]').innerText,
+                    selectors:el.querySelectorAll('[data-workout-lineup-select]').length,order:[...el.querySelectorAll('[data-live-order-direction]')].map(b=>b.dataset.liveOrderDirection),pair:el.querySelectorAll('[data-lineup-pair-action]').length,
                     buttons:[...el.querySelectorAll('button')].map(b=>({w:Math.round(b.getBoundingClientRect().width*1024)/1024,h:Math.round(b.getBoundingClientRect().height*1024)/1024,layoutW:b.offsetWidth,layoutH:b.offsetHeight}))
                 })));
                 assert.deepEqual(fullList.map(x=>x.id),[...new Set(started.workspace.activeWorkout.rows.map(r=>r.identity.slotId))]);
-                assert.ok(fullList.every(x=>x.name&&x.buttons.length===3&&x.buttons.every(b=>b.w>=48&&b.h>=48&&b.layoutW>=48&&b.layoutH>=48)),JSON.stringify({fullList}));
+                assert.ok(fullList.every(x=>x.name&&x.selectors===1&&x.order.join(',')==='-1,1'&&x.pair<=1&&x.buttons.length===3+x.pair&&x.buttons.every(b=>b.w>=48&&b.h>=48&&b.layoutW>=48&&b.layoutH>=48)),JSON.stringify({fullList}));
                 await page.click('[aria-label="Close Today’s exercises"]');
                 await page.waitForFunction(selector=>!document.querySelector(selector),{timeout:5000},list);
                 await page.focus(trigger);await page.keyboard.press('Enter');await visible(list);

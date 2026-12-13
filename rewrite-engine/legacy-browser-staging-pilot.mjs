@@ -4003,7 +4003,7 @@ try{
             await builderStep(0);
             await page.click('[data-builder-mode-choice="create_cycle"]');
             await builderStep(5);
-            const blockOrder=()=>page.$eval('[data-builder-cycle-block]',els=>els.map(e=>({phase:e.querySelector('select')?.value,weeks:e.querySelector('input[type=number]')?.value})));
+            const blockOrder=()=>page.$$eval('[data-builder-cycle-block]',els=>els.map(e=>({phase:e.querySelector('select')?.value,weeks:e.querySelector('input[type=number]')?.value})));
             const originalBlocks=await blockOrder();
             assert.equal(originalBlocks.length,1);
             await clickText('Add block');
@@ -4012,11 +4012,11 @@ try{
             await page.click('[data-builder-cycle-block="1"] [data-builder-block-move="earlier"]');
             await page.waitForFunction(phase=>document.querySelector('[data-builder-cycle-block="0"] select')?.value===phase,{},addedBlocks[1].phase);
             assert.deepEqual(await blockOrder(),[addedBlocks[1],addedBlocks[0]]);
-            const blockTargets=await page.$eval('[data-builder-block-move]',els=>els.every(e=>{const r=e.getBoundingClientRect();return r.height>=47.9&&r.width>=47.9&&r.left>=0&&r.right<=innerWidth+1;}));
+            const blockTargets=await page.$$eval('[data-builder-block-move]',els=>els.every(e=>{const r=e.getBoundingClientRect();return r.height>=47.9&&r.width>=47.9&&r.left>=0&&r.right<=innerWidth+1;}));
             assert.equal(blockTargets,true);
             await capture(page,'definitive-builder-cycle-reordered-393');
             await builderStep(6);
-            assert.equal(await page.$eval('.wpb-builder-review-blocks>li',els=>els.length),2);
+            assert.equal(await page.$$eval('.wpb-builder-review-blocks>li',els=>els.length),2);
             await builderStep(5);
             assert.deepEqual(await blockOrder(),[addedBlocks[1],addedBlocks[0]]);
             await page.click('[data-builder-cycle-block="0"] [data-builder-block-move="later"]');

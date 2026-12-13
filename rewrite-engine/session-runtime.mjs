@@ -956,7 +956,9 @@ function reviewLiveRosterOmissionInternal(state,q,allowPartial){
                 rows.every((r,i)=>r.kind==='working'&&!r.manualRosterOmission&&!r.manualSupplementalSet&&
                     r.status===(i<performed.length?'performed':'pending')&&
                     JSON.stringify(r.target)===JSON.stringify(r.issuedTarget)&&
-                    Number.isFinite(r.issuedTarget.load)&&r.issuedTarget.load>0&&
+                    (Number.isFinite(r.issuedTarget.load)&&r.issuedTarget.load>0||
+                        r.issuedTarget.load===null&&ex.firstExposureLoad?.policyVersion==='unconfigured-manual-load-v1'&&
+                        isUnconfiguredWorkoutIdentity(r.identity))&&
                     (r.status==='pending'?r.actual===null:r.actual&&r.actual.load>0&&
                         !['pain','interrupted','nonComparable','techniqueBreakdown'].some(k=>r.actual[k]===true)))){
                 return {status:'live_roster_review',action:q.action,slotId:q.slotId,
@@ -993,7 +995,7 @@ export function reviewLiveSubstitution(state,r){
     const q=r?.choice,source=q&&workoutExerciseBySlot(state,q.sourceSlotId),i=r?.identity;
     if(state?.status!=='active'||state.issuance.freestyle||state.issuance.sessionSubstitution||
         state.liveAddedExercises?.length||state.events.some(e=>e.type==='edit_live_roster')||
-        state.executionGroups?.length||!q||r.status!=='live_substitution_review'||!['live-substitution-v1','live-substitution-v2','live-substitution-logical-v1'].includes(r.policyVersion)||
+        state.executionGroups?.length||!q||r.status!=='live_substitution_review'||!['live-substitution-v1','live-substitution-v2','live-substitution-logical-v1','live-substitution-logical-v2'].includes(r.policyVersion)||
         r.workoutId!==state.workoutId||r.revision!==state.revision||!source||!validIdentity(i)||!fields.every(k=>i[k]===q[k])||
         !i.slotId.startsWith('live-replace:')||workoutExercises(state).some(e=>e.identity.slotId===i.slotId||e.identity.exerciseId===i.exerciseId)||
         source.identity.gymId!==i.gymId||source.identity.exerciseId===i.exerciseId||source.unit!==q.unit||source.customCatalog||
@@ -1001,14 +1003,14 @@ export function reviewLiveSubstitution(state,r){
         source.targets.some(t=>t.kind!=='working'||t.owner!=='prescription')||!validActual({load:q.load,reps:1,rir:1,unit:q.unit})||q.load<=0)
         return refuse('INVALID_LIVE_SUBSTITUTION');
     const omit=reviewLiveSubstitutionSource(state,q.sourceSlotId),partial=!!omit.preservedRowIds?.length,
-        logical=r.policyVersion==='live-substitution-logical-v1';
-    if(logical?partial||source.identity.gymId!==UNCONFIGURED_GYM_ID||!isUnconfiguredWorkoutIdentity(source.identity)||
+        logical=['live-substitution-logical-v1','live-substitution-logical-v2'].includes(r.policyVersion);
+    if(logical?!isUnconfiguredWorkoutIdentity(source.identity)||
         !isUnconfiguredWorkoutIdentity(i)||source.firstExposureLoad?.policyVersion!=='unconfigured-manual-load-v1'||
         !validLogicalReplacementStock(q.manualInventory,q.unit)||JSON.stringify(q.manualInventory)!==JSON.stringify(r.inventory):
         isUnconfiguredWorkoutIdentity(source.identity)||isUnconfiguredWorkoutIdentity(i)||q.manualInventory!==undefined)
         return refuse('EXACT_LOGICAL_REPLACEMENT_STOCK_REQUIRED');
     if(omit.status!=='live_roster_review'||JSON.stringify(omit.rowIds)!==JSON.stringify(r.sourceRowIds)||
-        r.policyVersion!==(logical?'live-substitution-logical-v1':partial?'live-substitution-v2':'live-substitution-v1')||
+        r.policyVersion!==(logical?(partial||source.identity.gymId!==UNCONFIGURED_GYM_ID?'live-substitution-logical-v2':'live-substitution-logical-v1'):partial?'live-substitution-v2':'live-substitution-v1')||
         (partial?JSON.stringify(omit.preservedRowIds)!==JSON.stringify(r.preservedRowIds):r.preservedRowIds!==undefined)||
         omit.workingSets+(omit.preservedRowIds?.length??0)!==source.targets.length)
         return refuse('LIVE_SUBSTITUTION_EXACT_PENDING_SUFFIX_REQUIRED');

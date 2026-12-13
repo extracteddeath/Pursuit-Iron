@@ -1,5 +1,5 @@
 import {reviewExerciseAlternatives} from './exercise-alternatives.mjs';
-import {validUnconfiguredWorkoutBinding,isUnconfiguredWorkoutIdentity,UNCONFIGURED_GYM_ID,validLogicalReplacementStock} from './manual-workout-context.mjs';
+import {validUnconfiguredWorkoutBinding,isUnconfiguredWorkoutIdentity,UNCONFIGURED_GYM_ID,unconfiguredDefaultGymId,validLogicalReplacementStock} from './manual-workout-context.mjs';
 import {reviewClockTrainingHistory,constrainClockStrengthProgression} from './clock-training-evidence.mjs';
 import {captureWorkoutClock,projectWorkoutClock,reviewWorkoutClockRecovery,reviewRestAlert,reconcileRestAlert,acknowledgeRestAlert} from './workout-clock.mjs';
 import {validAmplifierHistory} from './amplifier-history.mjs';
@@ -26,7 +26,7 @@ import {constrainAmplifierProgression,reviewAutomaticAmplifierHold,reviewManualA
 import {reviewManualPrescriptionIssuance} from './manual-prescription-issuance.mjs';
 import {reviewLegacyAdvancedIssuance,reviewLegacyAdvancedExit} from './legacy-advanced-progression.mjs';
 import {compileReviewedLegacyPercentage} from './legacy-percentage-issuance-contract.mjs';
-import {resolveLoadInventory,loadHundredths,validDeferredInventory} from './load-inventory.mjs';
+import {resolveLoadInventory,loadHundredths,validDeferredInventory,confirmDeferredInventory} from './load-inventory.mjs';
 import {compileTechnique} from './technique-policy.mjs';
 import {reviewManualAmplifier,reviewManualAmplifierHold} from './technique-runtime.mjs';
 import {issueWorkout,reduceWorkout,restoreWorkout,workoutReceipts,validFreestyleIssuance,freestyleStockInventory,freestyleDeferredConvention,validFreestyleManualStock,reviewManualWarmupChange,reviewLiveSequence,reviewLiveExerciseAddition,reviewLiveSubstitution,compatibleLiveSubstitution,reviewLiveSubstitutionSource,reviewLiveRosterOmission,reviewLiveSetAddition,hasManualAmplifierHold,workoutExercises,workoutExerciseBySlot,reviewRemainingWorkingLoad,reviewAverageWorkingDrafts} from './session-runtime.mjs';
@@ -1624,12 +1624,18 @@ function liveAdditionContext(workspace,request,{allowLogicalReplacement=false}={
         !policy||week.audit?.status!=='pass'||!limits.days.some(d=>d.dayId===day.dayId))
         return fail('LIVE_ADDITION_REQUIRES_AUDITED_PRODUCTIVE_SESSION');
     const gyms=new Set(state.rows.map(r=>r.identity.gymId)),saved=readGymRegistry(workspace);
-    if(gyms.size!==1||saved.status!=='gym_registry_ready')return fail('LIVE_ADDITION_EXACT_GYM_REQUIRED');
+    if(saved.status!=='gym_registry_ready')return fail('LIVE_ADDITION_EXACT_GYM_REQUIRED');
+    const defaultGym=saved.registry.gyms.find(g=>g.active&&g.id===saved.registry.defaultGymId);
+    const source=workoutExerciseBySlot(state,request?.sourceSlotId);
+    if(allowLogicalReplacement&&isUnconfiguredWorkoutIdentity(source?.identity)){
+        const scope=unconfiguredDefaultGymId(source.identity);
+        const exactScope=defaultGym?scope===defaultGym.id:source.identity.gymId===UNCONFIGURED_GYM_ID;
+        if(exactScope&&state.rows.every(r=>isUnconfiguredWorkoutIdentity(r.identity)?
+            r.identity.gymId===source.identity.gymId:defaultGym&&r.identity.gymId===defaultGym.id))
+            return {status:'live_addition_context_ready',state,plan,week,day,logical:true,logicalGym:defaultGym??null,options:[],registryRevision:saved.registry.revision};
+    }
+    if(gyms.size!==1)return fail('LIVE_ADDITION_EXACT_GYM_REQUIRED');
     const gym=saved.registry.gyms.find(g=>g.active&&gyms.has(g.id));
-    if(!gym&&allowLogicalReplacement&&gyms.has(UNCONFIGURED_GYM_ID)&&
-        !saved.registry.gyms.some(g=>g.active&&g.id===saved.registry.defaultGymId)&&
-        state.rows.every(r=>isUnconfiguredWorkoutIdentity(r.identity)))
-        return {status:'live_addition_context_ready',state,plan,week,day,logical:true,options:[],registryRevision:saved.registry.revision};
     if(!gym)return fail('LIVE_ADDITION_EXACT_GYM_REQUIRED');
     const custom=liveCustomExerciseSnapshots(workspace),baseCatalog=planCustomCatalog(plan),auditCatalog=baseCatalog&&mergeHistoricalCustomCatalog(baseCatalog,[state]);
     if(!custom||!auditCatalog)return fail('LIVE_ADDITION_CUSTOM_CATALOG_REVIEW_REQUIRED');
@@ -1757,12 +1763,12 @@ function liveSubstitutionContext(workspace,request){
         return fail('LIVE_SUBSTITUTION_UNSTARTED_SLOT_REQUIRED');
     const gym=readGymRegistry(workspace).registry.gyms.find(g=>g.active&&g.id===issued.identity.gymId);
     if(!gym&&!c.logical)return fail('LIVE_SUBSTITUTION_EXACT_GYM_REQUIRED');
-    if(c.logical&&(omit.preservedRowIds?.length||issued.firstExposureLoad?.policyVersion!=='unconfigured-manual-load-v1'))return fail('LOGICAL_SUBSTITUTION_UNSTARTED_MANUAL_SLOT_REQUIRED');
+    if(c.logical&&issued.firstExposureLoad?.policyVersion!=='unconfigured-manual-load-v1')return fail('LOGICAL_SUBSTITUTION_MANUAL_SLOT_REQUIRED');
     // The alternatives policy expects a planned week. Use a read-only
     // projection of this issued week, preserving every actual restriction.
     const plan=structuredClone(c.plan);plan.weeks.find(w=>w.id===c.week.id).status='planned';
     const policy=c.week.constructionLimits.swapPolicy,
-        equipment=policy.dayEquipment.find(d=>d.dayId===c.day.dayId)?.equipment.filter(k=>c.logical||gym.equipment.includes(k))??[];
+        equipment=policy.dayEquipment.find(d=>d.dayId===c.day.dayId)?.equipment.filter(k=>c.logical?(!c.logicalGym||c.logicalGym.equipment.includes(k)):gym.equipment.includes(k))??[];
     const alternatives=reviewExerciseAlternatives({workspace:{...workspace,plans:workspace.plans.map(p=>p.id===plan.id?plan:p)},
         planId:plan.id,weekId:c.week.id,dayId:c.day.dayId,slotId:slot,catalog:EXERCISES,equipment,
         allowBodyweight:policy.allowBodyweight,excludedExerciseIds:policy.excludedExerciseIds??[],asOf:c.state.lastEventAt});
@@ -1809,6 +1815,19 @@ export function reviewScheduledLiveSubstitution(workspace,request){
             (c.logical?validLogicalReplacementStock(q.manualInventory,q.unit)&&q.manualInventory.loads.includes(q.load):o.loads.includes(q.load))))
         return fail('EXACT_LIVE_SUBSTITUTION_CHOICE_REQUIRED');
     const identity=Object.fromEntries(['exerciseId','slotId','gymId','equipmentInstanceId','attachmentId'].map(k=>[k,q[k]]));
+    // For a logical movement at a saved default gym, every applicable
+    // saved limit remains authoritative. No physical stock is inferred.
+    if(c.logicalGym){
+        const ex=EXERCISES.find(e=>e.id===q.exerciseId),eq=ex?.equipment??[];
+        const modes=[...(eq.includes('dumbbell')?['dumbbell_per_hand']:[]),
+            ...(eq.includes('cable')?['cable_stack']:[]),...(eq.includes('machine')?['machine_stack']:[])];
+        const limits=c.logicalGym.stocks.map(s=>s.inventory).filter(i=>validDeferredInventory(i)&&i.scope.startsWith('limit:'));
+        // Only explicit supported conventions are executable in this slice.
+        if(!modes.length||eq.some(k=>['barbell','smith'].includes(k))||
+            modes.some(convention=>confirmDeferredInventory({kind:'deferred',scope:'logical-replacement',unit:q.unit,convention},
+                q.manualInventory,convention,limits).status!=='inventory_ready'))
+            return fail('LOGICAL_SUBSTITUTION_SAVED_STOCK_LIMIT_REQUIRED');
+    }
     const b=c.logical?{status:'gym_binding_ready',binding:{inventory:q.manualInventory}}:reviewGymBinding(workspace,identity);
     if(b.status!=='gym_binding_ready')return fail('LIVE_SUBSTITUTION_EXACT_STOCK_REQUIRED');
     const before=auditFixedSwapWeek(c.week,EXERCISES),shape=a=>a&&JSON.stringify({...a,ledgers:[...a.ledgers].sort((a,b)=>a.id.localeCompare(b.id))});
@@ -1822,7 +1841,7 @@ export function reviewScheduledLiveSubstitution(workspace,request){
         [{...e,exerciseId:q.exerciseId,activeSeconds,setupSeconds}]);
     const after=auditFixedSwapWeek(candidate,EXERCISES);
     if(after?.status!=='pass'||after.workingSets!==before.workingSets)return fail('LIVE_SUBSTITUTION_DOSE_OR_TIME_REFUSED',after);
-    const review={status:'live_substitution_review',policyVersion:c.logical?'live-substitution-logical-v1':partial?'live-substitution-v2':'live-substitution-v1',workoutId:c.state.workoutId,
+    const review={status:'live_substitution_review',policyVersion:c.logical?(partial||c.logicalGym?'live-substitution-logical-v2':'live-substitution-logical-v1'):partial?'live-substitution-v2':'live-substitution-v1',workoutId:c.state.workoutId,
         revision:c.state.revision,choice:structuredClone(q),identity,sourceRowIds:c.omit.rowIds,...(partial?{preservedRowIds:c.omit.preservedRowIds}:{}),role:c.issued.role,
         inventory:structuredClone(b.binding.inventory),activeSeconds,setupSeconds,
         audit:{beforeSets:before.workingSets,afterSets:after.workingSets,

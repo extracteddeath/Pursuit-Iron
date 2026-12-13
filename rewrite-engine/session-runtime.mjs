@@ -438,7 +438,7 @@ export function reviewRemainingWorkingLoad(state,{slotId,load,stock,expectedRevi
         const changed=before.load!==load;
         if(changed&&reviewOrdinaryPendingTarget(state,row.id,target,stock).status!=='pending_target_review')
             return refuse('LEVEL_TARGET_REFUSED');
-        changes.push({rowId:row.id,position:row.position,before,target,changed});
+        changes.push({rowId:row.id,position:row.position,before,target,changed,...(changed&&row.levelDraft?{previousDraft:structuredClone(row.levelDraft)}:{})});
     }
     if(!changes.some(c=>c.changed))return refuse('LEVEL_UNCHANGED');
     return {status:'remaining_working_load_review',workoutId:state.workoutId,workoutRevision:state.revision,
@@ -1018,9 +1018,9 @@ function reduceWorkoutInternal(state,event,replay){
                 row.levelDraft={load:draft.load,reps:draft.reps,unit:draft.unit,sourceEventId:event.id};
             }else for(const change of fresh.changes.filter(c=>c.changed)){
                 const row=next.rows.find(r=>r.id===change.rowId);
-                // Keep old load-only Undo semantics; a previous average
-                // draft must be explicitly undone before another Level.
-                if(row.levelDraft)return refuse('LEVEL_EXISTING_DRAFT_REQUIRES_RESOLUTION');
+                // A new load-only decision supersedes the previous
+                // actual-entry suggestion. Its exact prior value is in the review.
+                delete row.levelDraft;
             }
             break;
         }
@@ -1039,6 +1039,10 @@ function reduceWorkoutInternal(state,event,replay){
                 const expected={...change.before,...change.target,owner:'manual',kind:'working'};
                 if(row?.status!=='pending'||JSON.stringify(row.target)!==JSON.stringify(expected))return refuse('LEVEL_UNDO_TARGET_CHANGED');
                 row.target=structuredClone(change.before);
+                if(!average){
+                    if(row.levelDraft)return refuse('LEVEL_UNDO_DRAFT_CHANGED');
+                    if(change.previousDraft)row.levelDraft=structuredClone(change.previousDraft);
+                }
             }
             break;
         }

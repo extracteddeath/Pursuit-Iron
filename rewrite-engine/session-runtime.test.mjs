@@ -479,3 +479,20 @@ test('average Level accepts weight and separate rep-entry drafts atomically, wit
     assert.deepEqual(s,before);
     console.log('M3E_AVERAGE_DRAFT_ATOMIC',JSON.stringify({atomic:true,repsSeparate:true,actualUntouched:true,exactUndo:true,coldReplay:true,consumedOnLog:true}));
 });
+
+
+test('load-only Level replaces an average entry suggestion and Undo restores its exact ownership',()=>{
+    let s=start();s=apply(s,'complete',{rowId:s.rows[1].id,actual:actual(25,11,2)});
+    const stock={unit:'lb',loads:[2500,3500,4000,4500]};
+    const drafts=[{rowId:s.rows[2].id,load:45,reps:10,unit:'lb'},{rowId:s.rows[3].id,load:45,reps:12,unit:'lb'}];
+    const average=reviewAverageWorkingDrafts(s,{slotId:'a',stock,expectedRevision:s.revision,drafts});
+    s=apply(s,'level_remaining',{review:average,approved:true});
+    const before=structuredClone(s),replacement=reviewRemainingWorkingLoad(s,{slotId:'a',stock,load:45,expectedRevision:s.revision});
+    assert.equal(replacement.status,'remaining_working_load_review');
+    assert.deepEqual(replacement.changes[0].previousDraft,s.rows[2].levelDraft);
+    const replaced=apply(s,'level_remaining',{review:replacement,approved:true});
+    assert.ok(replaced.rows.slice(2,4).every(r=>r.target.load===45&&!r.levelDraft&&r.actual===null&&r.target.reps===8));
+    const undone=apply(replaced,'undo_level_remaining',{sourceEventId:replaced.events.at(-1).id,approved:true});
+    assert.deepEqual(undone.rows,before.rows);assert.deepEqual(restoreWorkout(undone).state,undone);
+    assert.deepEqual(s,before);
+});

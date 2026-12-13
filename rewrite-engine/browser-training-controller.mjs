@@ -1568,7 +1568,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
         },
         async reviewProfileChange({workspaceRevision,id,at,type,value,previousEventId}={}){
             const w=await store.read();
-            if(w.revision!==workspaceRevision||w.activeWorkout)return refused('PROFILE_VIEW_STALE_OR_ACTIVE');
+            if(w.revision!==workspaceRevision||w.activeWorkout&&!['exercise_setup','exercise_favorite'].includes(type))return refused('PROFILE_VIEW_STALE_OR_ACTIVE');
             if(type==='exercise_goal'){
                 const performance=reviewScheduledPerformance(w);
                 if(performance.status!=='performance_review')return performance;

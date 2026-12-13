@@ -1,4 +1,4 @@
-import {AUTOMATIC_SPLIT_FREQUENCIES,automaticSplitIntents,CUSTOM_DAY_INTENTS,CUSTOM_SPLIT_FREQUENCIES,validCustomDayIntents,validPhulBlock,validPhatBlock,validMainLiftWaveBlock,MAIN_LIFT_WAVE_DEFAULTS,validTexasBlock,TEXAS_DAY_TYPES,TEXAS_LIFTS,validBeginnerWaveBlock,BEGINNER_MAIN_LIFTS,TIERED_WAVE_SCHEMES,TIERED_WAVE_PRIMARY,TIERED_WAVE_SECONDARY,validTieredWaveBlock,validGzclpBlock,validStrengthFullBlock,validSbdBlock} from './automatic-topologies.mjs';
+import {AUTOMATIC_SPLIT_FREQUENCIES,automaticSplitIntents,CUSTOM_DAY_INTENTS,CUSTOM_SPLIT_FREQUENCIES,validCustomDayIntents,validPhulBlock,validPhatBlock,validMainLiftWaveBlock,MAIN_LIFT_WAVE_DEFAULTS,validTexasBlock,TEXAS_DAY_TYPES,TEXAS_LIFTS,validBeginnerWaveBlock,BEGINNER_MAIN_LIFTS,TIERED_WAVE_SCHEMES,TIERED_WAVE_PRIMARY,TIERED_WAVE_SECONDARY,validTieredWaveBlock,validGzclpBlock,validStrengthFullBlock,validSbdBlock,validAcademyPrepBlock} from './automatic-topologies.mjs';
 export {CUSTOM_DAY_INTENTS,validCustomDayIntents};
 import {compilePercentagePrescription} from './percentage-prescription.mjs';
 import {continuousPreset} from './continuous-policy.mjs';
@@ -124,6 +124,17 @@ export function editBuilderTopology(q,split,count){
         if(q.phases.length===1&&q.phases[0].phase==='hypertrophy_accumulation')
             next.phases=[{...q.phases[0],phase:'strength_accumulation'}];
     }
+    if(split==='academy_prep'&&q.split!==split&&!next.anchors.length){
+        next.anchors=[
+            {dayId:'d1',exerciseId:'back_squat',sets:3,role:'primary_strength'},
+            {dayId:'d1',exerciseId:'barbell_bench',sets:2,role:'secondary_strength'},
+            {dayId:'d2',exerciseId:'barbell_bench',sets:3,role:'primary_strength'},
+            {dayId:'d2',exerciseId:'back_squat',sets:2,role:'secondary_strength'},
+            {dayId:'d3',exerciseId:'incline_db_press',sets:3,role:'primary_strength'},
+            {dayId:'d3',exerciseId:'back_squat',sets:2,role:'secondary_strength'}];
+        if(q.phases.length===1&&q.phases[0].phase==='hypertrophy_accumulation')
+            next.phases=[{...q.phases[0],phase:'strength_accumulation'}];
+    }
     if(split==='sbd_power'&&q.split!==split&&!next.anchors.length){
         next.anchors=['back_squat','barbell_bench','conventional_deadlift',...(count===4?['barbell_bench']:[])].map((exerciseId,i)=>
             ({dayId:'d'+(i+1),exerciseId,sets:i===3?3:4,role:i===3?'secondary_strength':'primary_strength'}));
@@ -204,6 +215,7 @@ export function normalizeBuilderChoices(q){
     if(TIERED_WAVE_SCHEMES.includes(q.split)&&q.phases.some(p=>!validTieredWaveBlock(q.split,days,p.phase,p.weeks,q.anchors)))
         return fail('TIERED_WAVE_COMPLETE_ANCHORS_REQUIRED');
     if(q.split==='gzclp'&&q.phases.some(p=>!validGzclpBlock(days,p.phase,p.weeks,q.anchors)))return fail('GZCLP_COMPLETE_TIERED_ANCHORS_REQUIRED');
+    if(q.split==='academy_prep'&&q.phases.some(p=>!validAcademyPrepBlock(days,p.phase,p.weeks,q.anchors)))return fail('ACADEMY_PREP_STRENGTH_DAYS_REQUIRED');
     if(q.split==='strength_fb'&&q.phases.some(p=>!validStrengthFullBlock(days,p.phase,p.weeks,q.anchors)))return fail('STRENGTH_FULL_BODY_ANCHORS_REQUIRED');
     if(q.split==='sbd_power'&&q.phases.some(p=>!validSbdBlock(days,p.phase,p.weeks,q.anchors)))return fail('SBD_COMPETITION_ANCHORS_REQUIRED');
     const authoredPercentage=q.anchors.filter(a=>a.percentage!==undefined);

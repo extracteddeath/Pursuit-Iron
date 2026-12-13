@@ -17,6 +17,7 @@ const raw={
     jt:{4:['squat_focus','bench_focus','deadlift_focus','press_focus']},
     gzclp:{4:['squat_focus','bench_focus','deadlift_focus','press_focus']},
     strength_fb:{3:['strength_full','strength_full','strength_full']},
+    academy_prep:{3:['strength_full','strength_full','strength_full'],4:['strength_full','strength_full','strength_full','full']},
     sbd_power:{3:['squat_focus','bench_focus','deadlift_focus'],4:['squat_focus','bench_focus','deadlift_focus','upper']},
     ppl:byFrequency(['push','pull','legs'],[3,4,5,6]),
     ulppl:{5:['upper','lower','push','pull','legs']},
@@ -154,4 +155,13 @@ export function validSbdBlock(days,phase,weeks,anchors){
             a.exerciseId===['back_squat','barbell_bench','conventional_deadlift','barbell_bench'][i]&&
             a.role===(i===3?'secondary_strength':'primary_strength')&&a.sets===(i===3?3:4)&&
             a.percentage===undefined&&a.percentageStages===undefined&&a.exposure===undefined));
+}
+
+// Three strength exposures and optional general full-body day.
+// This is strength preparation, not a running or test prediction program.
+export function validAcademyPrepBlock(days,phase,weeks,anchors){
+    return Array.isArray(days)&&[3,4].includes(days.length)&&
+        days.slice(0,3).every(d=>d.intent==='strength_full')&&
+        (days.length===3||days[3].intent==='full')&&
+        validStrengthFullBlock(days.slice(0,3),phase,weeks,anchors);
 }

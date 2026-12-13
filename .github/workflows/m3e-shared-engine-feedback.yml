@@ -119,3 +119,8 @@ jobs:
           set -o pipefail
           node --test --test-name-pattern='named SBD Power executes' rewrite-engine/browser-builder-draft.test.mjs | tee "$RUNNER_TEMP/feedback-sbd.log"
           test "$(grep -c '^# M3E_NAMED_SBD_POWER' "$RUNNER_TEMP/feedback-sbd.log")" -eq 2
+      - name: Actual named Academy Prep runtime
+        run: |
+          set -o pipefail
+          node --test --test-name-pattern='named Academy Prep executes' rewrite-engine/browser-builder-draft.test.mjs | tee "$RUNNER_TEMP/feedback-academy.log"
+          test "$(grep -c '^# M3E_NAMED_ACADEMY_PREP' "$RUNNER_TEMP/feedback-academy.log")" -eq 2

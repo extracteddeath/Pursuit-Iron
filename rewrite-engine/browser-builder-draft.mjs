@@ -52,12 +52,12 @@ function copyChoices(choices){
         excludedExerciseIds:[...choices.excludedExerciseIds]};
 }
 function copyLift({dayId,exerciseId,sets,role,percentage,percentageStages}){return {dayId,exerciseId,sets,role,...(percentage===undefined?{}:{percentage:{...percentage}}),...(percentageStages===undefined?{}:{percentageStages:[...percentageStages]})};}
-function copyDraft(draft){
-    if(!isRecord(draft)||draft.step!==undefined&&(!Number.isInteger(draft.step)||draft.step<0||draft.step>4)||
+function copyDraft(draft,version=2){
+    if(!isRecord(draft)||draft.step!==undefined&&(!Number.isInteger(draft.step)||draft.step<0||draft.step>(version===1?4:6))||
         (draft.choices===null&&draft.lift===null&&draft.step===undefined))return null;
     const choices=copyChoices(draft.choices),lift=validLift(draft.lift,true)?copyLift(draft.lift):null;
     if((choices===null&&draft.choices!==null)||(lift===null&&draft.lift!==null))return null;
-    return {choices,lift,...(draft.step!==undefined?{step:draft.step}:{}),...(isId(draft.applyingPlanId)?{applyingPlanId:draft.applyingPlanId}:{})};
+    return {choices,lift,...(draft.step!==undefined?{step:version===1?[0,1,3,4,6][draft.step]:draft.step}:{}),...(isId(draft.applyingPlanId)?{applyingPlanId:draft.applyingPlanId}:{})};
 }
 
 // A tab-local presentation record. The caller supplies the verified workspace
@@ -70,8 +70,8 @@ export function openBuilderDraftStore({scope,committedPlanIds=[],storage}={}){
                 const raw=getStorage().getItem(PLAN_BUILDER_DRAFT_KEY);
                 if(!raw||raw.length>maxLength)return null;
                 const value=JSON.parse(raw);
-                if(value?.version!==1||value.scope!==scope||!scope)return null;
-                const draft=copyDraft(value.draft);
+                if(![1,2].includes(value?.version)||value.scope!==scope||!scope)return null;
+                const draft=copyDraft(value.draft,value.version);
                 if(draft?.applyingPlanId&&committedPlanIds.includes(draft.applyingPlanId))return null;
                 return draft;
             }catch{return null;}
@@ -84,7 +84,7 @@ export function openBuilderDraftStore({scope,committedPlanIds=[],storage}={}){
                 else{
                     const valid=copyDraft(draft);
                     if(!valid)return false;
-                    const raw=JSON.stringify({version:1,scope,draft:valid});
+                    const raw=JSON.stringify({version:2,scope,draft:valid});
                     if(raw.length>maxLength)return false;
                     target.setItem(PLAN_BUILDER_DRAFT_KEY,raw);
                 }

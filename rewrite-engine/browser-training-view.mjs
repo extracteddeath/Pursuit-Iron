@@ -11,7 +11,7 @@ import {nextWorkoutFocusRow,groupAllowsResolve,groupAllowsUndo,groupFor} from '.
 import {hasManualAmplifierHold,remainingWorkingLoadPresets,reviewRemainingWorkingLoad,reviewAverageWorkingDrafts,ordinaryPendingTargetEditable,manualWarmupContext,reviewLiveExerciseOrder,reviewLiveSequence,reviewLivePairOptions,hasLivePairOption,reviewLiveRosterOmission,workoutExerciseBySlot,issueWorkout,reduceWorkout,restoreWorkout,workoutReceipts} from './session-runtime.mjs';
 import {addCalendarDays,dayNumber,validateCalendar,prepareCalendarFile,scheduleMode} from './training-calendar.mjs';
 import {verifyEncryptedWorkspaceBackup} from './workspace-backup.mjs';
-import {normalizeBuilderChoices,describeBuilderConstructionFailure,describeBuilderReviewRefusal,BUILDER_SPLITS,BUILDER_EQUIPMENT,DEFAULT_BUILDER_EQUIPMENT,BUILDER_MUSCLES,BUILDER_PHASES,BUILDER_PERCENTAGE_OPTIONS,builderPercentageOption,builderDays,editBuilderTopology,removeBuilderBlock,unresolvedBuilderAnchors} from './browser-builder-choices.mjs';
+import {normalizeBuilderChoices,describeBuilderConstructionFailure,describeBuilderReviewRefusal,BUILDER_SPLITS,BUILDER_EQUIPMENT,DEFAULT_BUILDER_EQUIPMENT,BUILDER_MUSCLES,BUILDER_PHASES,BUILDER_PERCENTAGE_OPTIONS,builderPercentageOption,builderDays,CUSTOM_DAY_INTENTS,editBuilderTopology,removeBuilderBlock,unresolvedBuilderAnchors} from './browser-builder-choices.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {bodyweightBandsStarterAudit,bodyweightBandsMovementMode} from './bodyweight-bands-starter.mjs';
 import {GARAGE_GYM_EQUIPMENT,garageGymStarterAudit,garageGymMovementEligible,TWO_DAY_DUMBBELL_EQUIPMENT,twoDayDumbbellStarterAudit} from './garage-gym-starter.mjs';
@@ -4626,7 +4626,7 @@ function FutureTopologyEditor({plan,busy,onReview}){
     const editNewAnchor=(i,change)=>setNewAnchors(old=>old.map((a,j)=>i===j?{...a,...change}:a));
     const eligible=recipe?.kind==='automatic'&&recipe.input?.phases?.length===1&&
         recipe.input.phases[0].phase==='hypertrophy_accumulation'&&plan.calendar?.mode==='flexible'&&
-        !!BUILDER_SPLITS[original.split]?.includes(original.days)&&p.musclePriorities!==undefined;
+        original.split!=='custom'&&!!BUILDER_SPLITS[original.split]?.includes(original.days)&&p.musclePriorities!==undefined;
     const completed=plan.weeks.every(w=>w.status==='completed'),choices=BUILDER_SPLITS[split]??[];
     const targetDays=builderDays(split,days),mappingRequired=anchors.length>0;
     const retainedAnchorKeys=anchors.map((a,i)=>anchorDays[i]+':'+a.exerciseId),allAnchorKeys=[...retainedAnchorKeys,...newAnchors.map(a=>a.dayId+':'+a.exerciseId)];
@@ -4640,7 +4640,7 @@ function FutureTopologyEditor({plan,busy,onReview}){
         h('form',{onSubmit:e=>{e.preventDefault();if(completed&&changed&&choices.includes(days)&&mappingValid&&!busy)onReview({split,days,musclePriorities:priorities,...(mappingRequired?{anchorDayIds:anchorDays}:{}),...(newAnchors.length?{newAnchors}:{})});}},
             !completed&&h('p',null,'Finish your current block before changing the next one.'),
             h('label',null,'Future weekly split',h(UiField,{as:'select',name:'topologySplit',value:split,disabled:busy,onChange:e=>updateSplit(e.target.value)},
-                Object.keys(BUILDER_SPLITS).map(k=>h('option',{key:k,value:k},publicSplitName(k))))),
+                Object.keys(BUILDER_SPLITS).filter(k=>k!=='custom').map(k=>h('option',{key:k,value:k},publicSplitName(k))))),
             h('label',null,'Future days per week',h(UiField,{as:'select',name:'topologyDays',value:String(days),disabled:busy,onChange:e=>{const n=Number(e.target.value);if(n!==days)setAnchorDays(anchors.map(()=>''));setDays(n);}},
                 choices.map(n=>h('option',{key:n,value:String(n)},n)))),
             mappingRequired&&h('div',{'data-topology-anchor-mapping':true},h('h3',null,'Retain required lift exposures'),
@@ -5510,7 +5510,7 @@ function BuilderForm({busy,onReview,failedReview,choices:q,setChoices:setQ,lift,
         h('label',null,h(UiField,{type:'checkbox',checked:q[key],disabled:busy,'aria-describedby':description?'builder-policy-'+key:undefined,
             onChange:e=>key==='allowSupersets'&&!e.target.checked?setQ(old=>({...old,allowSupersets:false,automaticPairing:old.automaticPairing==='superset'?'none':old.automaticPairing})):update(key,e.target.checked)}),title),
         description&&h('small',{id:'builder-policy-'+key,className:'wpb-builder-policy-description'},description));
-    const days=builderDays(q.split,q.count);
+    const days=builderDays(q.split,q.count,q.customDayIntents);
     const currentRequest=normalizeBuilderChoices(q);
     const currentRefusal=failedReview?.key===JSON.stringify(currentRequest)?failedReview:null;
     const failure=currentRefusal?.report??null,refusal=currentRefusal?.refusal??null;
@@ -5613,7 +5613,12 @@ function BuilderForm({busy,onReview,failedReview,choices:q,setChoices:setQ,lift,
         choose('Days per week',q.count,BUILDER_SPLITS[q.split].map(n=>({value:n,label:String(n)})),v=>setQ(old=>editBuilderTopology(old,old.split,Number(v))))),
         q.anchors.length>0&&h('p',{className:'wpb-rewrite-support'},'Your '+q.anchors.length+' required lift exposures remain assigned to their saved day numbers. Check their placement under Strength lifts after changing your schedule.'),
         unassigned.length>0&&h('p',{role:'status','data-builder-unassigned-lifts':true},unassigned.length+' required lift exposures need a new training day. None have been removed.'),
-        h('div',{className:'wpb-rewrite-day-sequence','aria-label':'Weekly workout order'},days.map((d,i)=>h('div',{key:d.id},h('small',null,'Day '+(i+1)),h('strong',null,label(d.intent))))),
+        q.split==='custom'?h('div',{className:'wpb-rewrite-field-grid','data-builder-custom-days':true},
+            days.map((d,i)=>h('label',{key:d.id},'Day '+(i+1)+' training focus',
+                h(UiField,{as:'select',value:d.intent,disabled:busy,'data-builder-custom-intent':d.id,onChange:event=>setQ(old=>({
+                    ...old,customDayIntents:old.customDayIntents.map((intent,j)=>j===i?event.target.value:intent)}))},
+                    CUSTOM_DAY_INTENTS.map(intent=>h('option',{key:intent,value:intent},label(intent))))))):
+            h('div',{className:'wpb-rewrite-day-sequence','aria-label':'Weekly workout order'},days.map((d,i)=>h('div',{key:d.id},h('small',null,'Day '+(i+1)),h('strong',null,label(d.intent))))),
         grid(num('Maximum minutes per workout',q.minutes,40,240,v=>update('minutes',v)),
         num('Maximum barbell exercises per day',q.barbellCap,0,12,v=>update('barbellCap',v))),
         choose('Scheduling mode',q.scheduleMode??'flexible',[{value:'flexible',label:'Flexible · train on available days'},{value:'strict',label:'Strict · repeat selected dates'}],v=>update('scheduleMode',v)),

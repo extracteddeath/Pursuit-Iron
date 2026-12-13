@@ -731,3 +731,29 @@ test('seven-stage drafts migrate each legacy stage without dropping incomplete a
     for(let step=0;step<7;step++){const d={choices,lift,step};assert.equal(store.write(d),true);assert.deepEqual(store.read(),d);}
     console.log('M3E_SEVEN_STEP_DRAFT_MIGRATION',JSON.stringify({oldStages:5,newStages:7,exactChoices:true,incompleteLift:true,roundTrip:true}));
 });
+
+
+test('two-day Full Body retains original frequency and compiles exact full-body training intent',async()=>{
+    const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
+    const {compileAutomaticIntent}=await import('./automatic-intent.mjs');
+    const {splitSupportsTrainingDays}=await import('../modules/next-engine/topology.js');
+    const q={...choices,name:'Two-day Full Body',operation:'create_program',split:'full_body',count:2,
+        minutes:120,experience:'novice',volumeApproach:'balanced',automaticPairing:'none',
+        equipment:['barbell','bench','rack','dumbbell','machine','cable','smith','inclinebench','leg_press','bands'],
+        musclePriorities:{},anchors:[],excludedExerciseIds:[],
+        phases:[{phase:'hypertrophy_accumulation',weeks:4}],
+        scheduleMode:'strict',scheduleAnchor:'2026-12-14',scheduleOffsets:{d1:0,d2:3}};
+    assert.equal(splitSupportsTrainingDays('full_body',2),true);
+    const store=openBuilderDraftStore({scope:'two-day-full-body',storage:inMemoryStorage()});
+    const draft={choices:q,lift:null,step:1};
+    assert.equal(store.write(draft),true);
+    assert.deepEqual(store.read(),draft);
+    const normalized=normalizeBuilderChoices(store.read().choices);
+    assert.equal(normalized.status,'builder_ready');
+    assert.deepEqual(normalized.input.days.map(d=>[d.id,d.intent]),[['d1','full'],['d2','full']]);
+    assert.deepEqual(normalized.calendar,{mode:'strict',anchorDate:'2026-12-14',
+        patterns:[{dayId:'d1',offset:0},{dayId:'d2',offset:3}],minimumGapDays:1});
+    const compiled=compileAutomaticIntent({...normalized.input,catalog:EXERCISES});
+    assert.equal(compiled.status,'automatic_intent_compiled',JSON.stringify(compiled));
+    assert.equal(compileAutomaticIntent({...normalized.input,catalog:EXERCISES,split:'ppl'}).reason,'INVALID_OR_UNSUPPORTED_SPLIT');
+});

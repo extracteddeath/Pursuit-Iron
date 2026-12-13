@@ -356,6 +356,7 @@ function advanceRestMaximum(before,after,event,maximum){
         (t.startedAt!==p.startedAt&&event.type!=='recover_clock')||
         (['stop_extensions','start_manual_amplifier'].includes(event.type)&&t.deadline!==p.deadline))
         return t.deadline-t.startedAt;
+    if(event.type==='undo_rest_advice')return t.deadline-t.startedAt;
     if(event.type==='adjust_rest'||event.type==='accept_rest_advice')
         return Math.max(maximum,restRemainingMs(t,event.at));
     return maximum;
@@ -1201,10 +1202,11 @@ function reduceWorkoutInternal(state,event,replay){
             row.acceptedLiveAdvice=structuredClone(advice);
             break;
         }
+        case 'undo_rest_advice':
         case 'undo_live_advice':{
-            const prior=state.events.at(-1);
+            const restUndo=event.type==='undo_rest_advice',prior=state.events.at(-1);
             if(event.approved!==true||Object.keys(event).sort().join(',')!=='approved,at,expectedRevision,id,sourceEventId,type,workoutId'||
-                prior?.type!=='accept_live_advice'||prior.id!==event.sourceEventId)
+                prior?.type!==(restUndo?'accept_rest_advice':'accept_live_advice')||prior.id!==event.sourceEventId)
                 return refuse('TUNING_UNDO_REQUIRES_LATEST_CHANGE');
             let previous=replay?.pairUndoPredecessor;
             if(!previous){
@@ -1221,11 +1223,17 @@ function reduceWorkoutInternal(state,event,replay){
             }
             const original=previous.rows.find(r=>r.id===prior.rowId),current=state.rows.find(r=>r.id===prior.rowId);
             if(previous.revision!==state.revision-1||original?.status!=='pending'||current?.status!=='pending'||
-                current.acceptedLiveAdvice?.id!==prior.adviceId)return refuse('TUNING_UNDO_SCOPE_CHANGED');
+                (restUndo?current.acceptedRestAdvice?.id:current.acceptedLiveAdvice?.id)!==prior.adviceId)return refuse('TUNING_UNDO_SCOPE_CHANGED');
+            if(restUndo&&(!previous.timer||!state.timer||previous.timer.sourceRowId!==state.timer.sourceRowId||
+                previous.timer.startedAt!==state.timer.startedAt||previous.timer.control||state.timer.control||state.timer.executionGroupId!==undefined))
+                return refuse('TUNING_UNDO_SCOPE_CHANGED');
             const reproduced=reduceWorkoutInternal(previous,prior);
             if(reproduced.status!=='session_ready'||JSON.stringify(reproduced.state)!==JSON.stringify(state))
                 return refuse('TUNING_UNDO_SCOPE_CHANGED');
             next.rows=structuredClone(previous.rows);
+            // Restore the original deadline, not the old remaining duration.
+            // Measured elapsed time still counts; an expired original timer stays expired.
+            if(restUndo)next.timer=structuredClone(previous.timer);
             break;
         }
         case 'stop_extensions':{
@@ -1309,7 +1317,7 @@ function reduceWorkoutInternal(state,event,replay){
             next.status='finished';next.finishedAt=event.at;next.timer=null;break;
         default:return refuse('UNKNOWN_SESSION_EVENT');
     }
-    if(!['level_remaining','undo_level_remaining','undo_live_advice'].includes(event.type))for(const row of next.rows.filter(r=>r.levelDraft)){
+    if(!['level_remaining','undo_level_remaining','undo_live_advice','undo_rest_advice'].includes(event.type))for(const row of next.rows.filter(r=>r.levelDraft)){
         const previous=state.rows.find(r=>r.id===row.id);
         if(row.status!=='pending'||!previous||identityKey(row.identity)!==identityKey(previous.identity)||
             JSON.stringify(row.target)!==JSON.stringify(previous.target))delete row.levelDraft;

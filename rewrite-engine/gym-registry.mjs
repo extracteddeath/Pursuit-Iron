@@ -229,7 +229,24 @@ export function reviewUnconfiguredWorkoutBinding(workspace,request){
     return {status:'gym_binding_ready',registryRevision:saved.registry.revision,exerciseId:request.exerciseId,
         gymLabel:gym?.label??'Unconfigured gym',equipmentLabel:'Equipment not recorded',binding,manualContext:true,mayAutoApply:false};
 }
+// Explicit, workout-local percentage stock in a logical scope. Never
+// register a gym or treat it as physically equivalent to a machine.
+export function reviewLogicalPercentageStock(workspace,request){
+    const scope=reviewUnconfiguredWorkoutBinding(workspace,{slotId:request?.slotId,exerciseId:request?.exerciseId,unit:request?.manualInventory?.unit??'lb'});
+    if(scope.status!=='gym_binding_ready')return scope;
+    const b=scope.binding;
+    if(!['gymId','equipmentInstanceId','attachmentId'].every(k=>request?.[k]===b[k]))
+        return fail('EXACT_LOGICAL_PERCENTAGE_SCOPE_REQUIRED');
+    const saved=readGymRegistry(workspace),gym=saved.registry.gyms.find(g=>g.active&&g.id===saved.registry.defaultGymId);
+    if(request.manualInventory===undefined)return {...scope,status:'gym_binding_deferred',logicalPercentageStock:true,reason:'CONFIRM_AVAILABLE_LOADS_FOR_THIS_WORKOUT'};
+    const stock=confirmDeferredInventory({kind:'deferred',scope:'logical-percentage',unit:null,convention:'barbell_total'},
+        request.manualInventory,'barbell_total',gym?.stocks.map(s=>s.inventory)??[]);
+    if(stock.status!=='inventory_ready')return fail(stock.reason,request.slotId);
+    return {...scope,manualContext:false,logicalPercentageStock:true,
+        binding:{...b,inventory:stock.inventory,manualInventory:clone(stock.inventory),logicalPercentageStock:true}};
+}
 export function reviewGymBinding(workspace,request){
+    if(isUnconfiguredWorkoutIdentity(request))return reviewLogicalPercentageStock(workspace,request);
     const saved=readGymRegistry(workspace);
     if(saved.status!=='gym_registry_ready')return saved;
     const reviewed=resolveBinding(saved.registry,request);
@@ -299,6 +316,14 @@ function resolveBinding(registry,request){
 }
 export function validateGymBindings(workspace,session,bindings){
     if(!validGymWorkspace(workspace))return fail('INVALID_SAVED_GYM_REGISTRY');
+    const logical=bindings.filter(b=>b.logicalPercentageStock===true||b.inventory?.kind!=='manual_actual'&&isUnconfiguredWorkoutIdentity({...b,exerciseId:session.exercises.find(e=>e.slotId===b.slotId)?.exerciseId}));
+    for(const b of logical){
+        const ex=session.exercises.find(e=>e.slotId===b.slotId),p=ex?.prescription?.percentageProtocol;
+        if(!p||!['rippler','jt','gzclp'].includes(p.scheme))return fail('LOGICAL_PERCENTAGE_STOCK_UNSUPPORTED',b.slotId);
+        const reviewed=reviewLogicalPercentageStock(workspace,{...b,exerciseId:ex.exerciseId});
+        if(reviewed.status!=='gym_binding_ready'||!same(reviewed.binding,Object.fromEntries(Object.keys(reviewed.binding).map(k=>[k,b[k]]))))
+            return fail('EXACT_LOGICAL_PERCENTAGE_STOCK_REQUIRED',b.slotId);
+    }
     const manual=bindings.filter(b=>b.inventory?.kind==='manual_actual');
     if(manual.length){
         for(const b of manual){
@@ -308,7 +333,7 @@ export function validateGymBindings(workspace,session,bindings){
                 return fail('INVALID_UNCONFIGURED_WORKOUT_CONTEXT',b.slotId);
         }
         if(!workspace.gymRegistry?.gyms.some(g=>g.active)){
-            if(workspace.gymRegistry!==undefined&&manual.length!==bindings.length)return fail('EXACT_GYM_BINDING_REQUIRED');
+            if(workspace.gymRegistry!==undefined&&manual.length+logical.length!==bindings.length)return fail('EXACT_GYM_BINDING_REQUIRED');
             return {status:'gym_bindings_unconfigured'};
         }
     }
@@ -316,7 +341,7 @@ export function validateGymBindings(workspace,session,bindings){
     for(const ex of session.exercises){
         const b=bindings.find(x=>x.slotId===ex.slotId);
         if(!b||!key(b.gymId)||!key(b.equipmentInstanceId)||!key(b.attachmentId))return fail('EXACT_GYM_BINDING_REQUIRED',ex.slotId);
-        if(b.inventory?.kind==='manual_actual')continue; // validated above against current default gym
+        if(b.inventory?.kind==='manual_actual'||logical.includes(b))continue; // validated above against current default gym
         const r=resolveBinding(workspace.gymRegistry,{slotId:ex.slotId,exerciseId:ex.exerciseId,
             gymId:b.gymId,equipmentInstanceId:b.equipmentInstanceId,attachmentId:b.attachmentId,
             ...(b.manualInventory!==undefined?{manualInventory:b.manualInventory,

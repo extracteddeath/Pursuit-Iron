@@ -8044,10 +8044,14 @@ export async function runBrowserAutoCoachPilot(){
                     };
                     await openSelection();
                     const picker=await wait(()=>selectedScope()?.querySelector('[data-live-partner-choice]'),'partner select');
-                    const partnerValue=JSON.stringify([slots[2],'ordered_sequence']);
-                    check([...picker.options].some(o=>o.value===partnerValue),'nonadjacent partner offered');
+                    const partnerValue=slots[2];
+                    check([...picker.options].some(o=>o.value===partnerValue&&!o.disabled),'nonadjacent partner offered');
                     Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(picker,partnerValue);
                     picker.dispatchEvent(new Event('change',{bubbles:true}));
+                    const modes=await wait(()=>selectedScope()?.querySelector('[data-live-pair-mode]'),'explicit mode choices');
+                    check(!modes.querySelector('input:checked')&&selectedScope().querySelector('[data-live-partner-review]').disabled,'no pairing mode selected by default');
+                    check(same(selectionBase,await store.read()),'partner choice alone is read only');
+                    (await wait(()=>modes.querySelector('input[value="ordered_sequence"]:not(:disabled)'),'eligible sequential mode')).click();
                     (await wait(()=>selectedScope()?.querySelector('[data-live-partner-review]:not(:disabled)'),'review selected partner')).click();
                     await wait(()=>selectedScope()?.querySelector('[data-pair-order-review]'),'review exact new order');
                     check(same(selectionBase,await store.read()),'selected partner preview read only');

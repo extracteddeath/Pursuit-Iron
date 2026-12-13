@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {issueWorkout,reduceWorkout,restoreWorkout,workoutReceipts} from './session-runtime.mjs';
-import {reviewLiveAdjustment} from './live-adjustment.mjs';
+import {reviewLiveAdjustment,reviewAdaptiveRest} from './live-adjustment.mjs';
 const identity=slotId=>({slotId,exerciseId:'cable_triceps',gymId:'gym-a',
     equipmentInstanceId:'cable-a',attachmentId:'rope'});
 const start=(overrides={})=>issueWorkout({workoutId:'live',planRevision:'p1',issuedAt:1000,
@@ -77,4 +77,21 @@ test('accepted advice remains explicit manual intent even if source is undone, a
     const receipt=workoutReceipts(s).receipts[0];
     assert.deepEqual(receipt.sets.map(r=>[r.position,r.status,r.load??null]),
         [[1,'skipped',null],[2,'performed',100],[3,'performed',95],[4,'skipped',null]]);
+});
+
+test('known prefilled RIR cannot drive live rep, weight or rest advice; explicit reports can',()=>{
+    const policy={enabled:true,adaptiveRest:true,role:'hypertrophy_isolation',method:'double',reps:[8,12],rir:2,
+        inventory:{kind:'grid',unit:'lb',minimum:5,maximum:200,increment:5}};
+    let s=complete(start({livePolicy:policy}),0,{...actual(8,2),rirSource:'prefilled'});
+    assert.equal(advice(s).status,'live_hold');
+    s=complete(s,1,{...actual(6,0),rirSource:'prefilled'});
+    assert.equal(advice(s).status,'live_hold');
+    assert.equal(reviewAdaptiveRest(s,'a',s.lastEventAt).status,'rest_hold');
+    let r=complete(start({livePolicy:policy}),0,{...actual(6,0),rirSource:'reported'});
+    r=complete(r,1,{...actual(6,0),rirSource:'reported'});
+    assert.equal(advice(r).reason,'suggest_load_reduction');
+    assert.equal(reviewAdaptiveRest(r,'a',r.lastEventAt).status,'rest_review');
+    const decision=advice(r);
+    const accepted=apply(r,'accept_live_advice',{rowId:r.rows[2].id,adviceId:decision.advice.id});
+    assert.deepEqual(restoreWorkout(accepted).state,accepted);
 });

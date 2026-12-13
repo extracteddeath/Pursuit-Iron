@@ -553,3 +553,18 @@ test('explicit nonadjacent partner selection moves only eligible whole slots and
     assert.deepEqual(s,before);
     console.log('M3E_EXPLICIT_PARTNER_SELECTION',JSON.stringify({atomic:true,explicitPartner:true,nonadjacent:true,backward:true,protectedCrossing:true,exactUndo:true,staleRefused:true,consent:true,coldReplay:true,immutable:true}));
 });
+
+
+test('latest ordinary pair addition conversion and removal each have exact replay-backed Undo',()=>{
+    const initial=start(),s=issueWorkout({...initial.issuance,allowSupersets:true,exercises:initial.issuance.exercises.map(e=>({...e,role:'hypertrophy_isolation',activeSeconds:35,targets:e.targets.filter(t=>t.kind==='working').slice(0,2)}))}).state;
+    const add=apply(s,'edit_live_sequence',{approved:true,sequenceChange:{slotId:'a',action:'add'}});
+    const undo=(state,slotId='a')=>apply(state,'edit_live_sequence',{approved:true,sequenceChange:{slotId,action:'undo_change',sourceEventId:state.events.at(-1).id}});
+    assert.deepEqual(undo(add).executionGroups,s.executionGroups);
+    const converted=apply(add,'edit_live_sequence',{approved:true,sequenceChange:{slotId:'a',action:'convert',groupId:add.executionGroups[0].id,kind:'superset'}});
+    const restored=undo(converted,'b');assert.deepEqual(restored.executionGroups,add.executionGroups);assert.deepEqual(restoreWorkout(restored).state,restored);
+    const removed=apply(restored,'edit_live_sequence',{approved:true,sequenceChange:{slotId:'a',action:'remove'}});
+    const again=undo(removed);assert.deepEqual(again.executionGroups,restored.executionGroups);assert.deepEqual(again.rows,s.rows);assert.deepEqual(again.issuance,s.issuance);
+    assert.deepEqual(restoreWorkout(again).state,again);
+    assert.equal(reviewLiveSequence(again,{slotId:'a',action:'undo_change',sourceEventId:removed.events.at(-1).id}).reason,'LIVE_PAIR_UNDO_REQUIRES_LATEST_CHANGE');
+    console.log('M3E_GENERAL_PAIR_UNDO',JSON.stringify({addition:true,conversion:true,removal:true,exactPriorGroup:true,staleRefused:true,immutable:true,coldReplay:true}));
+});

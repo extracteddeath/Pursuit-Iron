@@ -138,7 +138,7 @@ const FREESTYLE_EVENTS=new Set(['complete','skip','undo','edit_actual','edit_pen
     'pause_workout_duration','resume_workout_duration','reset_workout_duration']);
 function validFreestyleEvent(state,event){
     if(!validFreestyleIssuance(state.issuance)||!FREESTYLE_EVENTS.has(event.type))return false;
-    if(event.type==='edit_live_sequence'&&(!['add','add_superset','remove','convert','select','undo_selection'].includes(event.sequenceChange?.action)||state.issuance.freestyle.pairedRoutine&&state.issuance.freestyle.progression))return false;
+    if(event.type==='edit_live_sequence'&&(!['add','add_superset','remove','convert','select','undo_selection','undo_change'].includes(event.sequenceChange?.action)||state.issuance.freestyle.pairedRoutine&&state.issuance.freestyle.progression))return false;
     if(event.type==='edit_manual_warmup'&&event.warmupChange?.action==='add'){
         const q=event.warmupChange,review=reviewManualWarmupChange(state,q);
         if(review.status!=='manual_warmup_review')return false;
@@ -581,6 +581,35 @@ export function reviewLiveSequence(state,q,catalog){
         return {status:'live_sequence_review',action:'undo_selection',group:removal.group,optionIds:removal.group.optionIds,
             beforeSlots:current,afterSlots:before,orderedRowIds:before.flatMap(id=>state.rows.filter(r=>r.identity.slotId===id).map(r=>r.id))};
     }
+    // Undo an ordinary pair action using independently replayed preceding
+    // events, never a caller-provided previous group or arbitrary snapshot.
+    if(q.action==='undo_change'){
+        if(Object.keys(q).sort().join(',')!=='action,slotId,sourceEventId'||!key(q.sourceEventId))return refuse('INVALID_LIVE_PAIR_UNDO');
+        const prior=state.events.at(-1),choice=prior?.sequenceChange;
+        if(prior?.type!=='edit_live_sequence'||prior.id!==q.sourceEventId||
+            !['add','add_superset','remove','convert'].includes(choice?.action))return refuse('LIVE_PAIR_UNDO_REQUIRES_LATEST_CHANGE');
+        let recovered=issueWorkoutWithPolicy(state.issuance,true);
+        if(recovered.status!=='session_ready')return refuse('LIVE_PAIR_UNDO_REPLAY_REQUIRED');
+        let maximum=0;
+        for(const event of state.events.slice(0,-1)){
+            const before=recovered.state;
+            recovered=reduceWorkoutInternal(before,event,{retainedMaximum:maximum});
+            if(recovered.status!=='session_ready'||recovered.reason==='ALREADY_APPLIED')return refuse('LIVE_PAIR_UNDO_REPLAY_REQUIRED');
+            maximum=advanceRestMaximum(before,recovered.state,event,maximum);
+        }
+        const previous=recovered.state,review=reviewLiveSequence(previous,choice);
+        if(review.status!=='live_sequence_review')return refuse('LIVE_PAIR_UNDO_SOURCE_CHANGED');
+        const optionIds=review.optionIds??review.group.optionIds;
+        if(!optionIds.includes(q.slotId)||state.rows.some(r=>optionIds.includes(r.identity.slotId)&&r.status!=='pending')||
+            JSON.stringify(previous.rows)!==JSON.stringify(state.rows)||JSON.stringify(previous.timer)!==JSON.stringify(state.timer))
+            return refuse('LIVE_PAIR_UNDO_SCOPE_CHANGED');
+        // Re-apply the exact latest command to prove current topology.
+        const replayed=reduceWorkoutInternal(previous,prior,{retainedMaximum:maximum});
+        if(replayed.status!=='session_ready'||JSON.stringify(replayed.state.executionGroups)!==JSON.stringify(state.executionGroups))
+            return refuse('LIVE_PAIR_UNDO_GROUP_CHANGED');
+        return {status:'live_sequence_review',action:'undo_change',optionIds,
+            restoredGroups:structuredClone(previous.executionGroups),sourceEventId:prior.id};
+    }
     if(q.action==='remove'&&Object.keys(q).sort().join(',')==='action,slotId'){
         const group=state.executionGroups.find(g=>g.optionIds.includes(q.slotId));
         if(!group||!(state.events.some(e=>e.type==='edit_live_sequence'&&['add','add_superset','convert','select'].includes(e.sequenceChange?.action)&&group.id==='live-sequence:'+e.id)||state.issuance.freestyle?.pairedRoutine&&state.issuance.executionGroups?.some(g=>g.id===group.id&&['ordered_sequence','superset'].includes(g.kind)))||
@@ -652,6 +681,9 @@ export function reviewLivePairOptions(state,{slotId,expectedRevision,includePart
     const beforeSlots=[...new Set(state.rows.map(r=>r.identity.slotId))],prior=state.events.at(-1);
     if(group&&prior?.sequenceChange?.action==='select'&&group.id==='live-sequence:'+prior.id)
         choices.push({slotId,action:'undo_selection',sourceEventId:prior.id});
+    if(prior?.type==='edit_live_sequence'&&['add','add_superset','remove','convert'].includes(prior.sequenceChange?.action)&&
+        (prior.sequenceChange.slotId===slotId||group?.optionIds.includes(prior.sequenceChange.slotId)))
+        choices.push({slotId,action:'undo_change',sourceEventId:prior.id});
     const partners=group||includePartners!==true?[]:beforeSlots.filter(id=>id!==slotId).map(partnerSlotId=>({partnerSlotId,options:['ordered_sequence','superset'].map(kind=>{
         const choice={action:'select',slotId,partnerSlotId,kind,beforeSlots:[...beforeSlots]};
         return {choice,review:reviewLiveSequence(state,choice,catalog)};
@@ -1054,7 +1086,8 @@ function reduceWorkoutInternal(state,event,replay){
             const review=reviewLiveSequence(state,event.sequenceChange);
             if(review.status!=='live_sequence_review')return refuse(review.reason);
             if(review.orderedRowIds){const byId=new Map(next.rows.map(r=>[r.id,r]));next.rows=review.orderedRowIds.map(id=>byId.get(id));}
-            if(['remove','undo_selection'].includes(review.action))next.executionGroups=next.executionGroups.filter(g=>g.id!==review.group.id);
+            if(review.action==='undo_change')next.executionGroups=review.restoredGroups;
+            else if(['remove','undo_selection'].includes(review.action))next.executionGroups=next.executionGroups.filter(g=>g.id!==review.group.id);
             else{
                 const id='live-sequence:'+event.id;
                 if(!key(id)||next.executionGroups.some(g=>g.id===id))return refuse('LIVE_SEQUENCE_ID_CONFLICT');

@@ -305,13 +305,13 @@ function FreestylePanel({dashboard,review,routineReview,busy,onReview,onStart,on
     const sameGym=o=>!choices.length||choices[0].gymId===o.gymId;
     const add=e=>{
         e.preventDefault();if(!option||busy||!sameGym(option))return;
-        const d=new FormData(e.currentTarget),sets=Number(d.get('sets')),load=Number(d.get('load')),reps=Number(d.get('reps')),rir=Number(d.get('rir')),restSeconds=Number(d.get('rest'));
-        if(['sets','load','reps','rir','rest'].some(k=>typeof d.get(k)!=='string'||!d.get(k).trim())){
-            setStockError('Choose a load and enter all set targets before adding this exercise.');return;
+        const d=new FormData(e.currentTarget),sets=Number(d.get('sets')),load=d.get('load')===''?(option.loads?.length===1&&option.loads[0]===0?0:null):Number(d.get('load')),reps=Number(d.get('reps')),rir=Number(d.get('rir')),restSeconds=Number(d.get('rest'));
+        if(['sets','reps','rir','rest'].some(k=>typeof d.get(k)!=='string'||!d.get(k).trim())){
+            setStockError('Enter the set targets before adding this exercise.');return;
         }
         const manualInventory=freestyleManualStockFromForm(option,d);
         if(option.deferredStock&&!manualInventory){setStockError('Enter the available loads, choose one for your sets, and confirm them.');return;}
-        if(!Number.isSafeInteger(sets)||sets<1||sets>20||!(manualInventory?.loads??option.loads).includes(load)||!Number.isSafeInteger(reps)||reps<1||reps>100||
+        if(!Number.isSafeInteger(sets)||sets<1||sets>20||!(load===null&&!option.deferredStock&&option.loads.some(n=>n>0)||(manualInventory?.loads??option.loads).includes(load))||!Number.isSafeInteger(reps)||reps<1||reps>100||
             !Number.isSafeInteger(rir)||rir<0||rir>10||!Number.isSafeInteger(restSeconds)||restSeconds<0||restSeconds>900||choices.length>=30){
             setStockError('Check the set targets and available load. Nothing was added to the workout.');return;
         }
@@ -326,7 +326,7 @@ function FreestylePanel({dashboard,review,routineReview,busy,onReview,onStart,on
         return [match.gymLabel,equipmentSetupLabel(match),attachmentChoiceLabel(q.attachmentId,attachmentIds)].join(' · ');
     };
     const rowText=q=>{
-        const describe=t=>(t.load===0?'Bodyweight (0 added '+t.unit+')':t.load+' '+t.unit)+' × '+t.reps+' @ '+t.rir+' RIR · '+t.restSeconds+'s rest';
+        const describe=t=>(t.load===null?'Choose weight during workout':t.load===0?'Bodyweight (0 added '+t.unit+')':t.load+' '+t.unit)+' × '+t.reps+' @ '+t.rir+' RIR · '+t.restSeconds+'s rest';
         const descriptions=q.targets.map(describe),same=descriptions.every(v=>v===descriptions[0]);
         return displayName(q.exerciseId)+' · '+q.targets.length+' '+(q.targets.length===1?'set':'sets')+' · '+
             (same?descriptions[0]:descriptions.map((v,i)=>'Set '+(i+1)+': '+v).join('; '))+(q.manualInventory?' · This workout only: '+q.manualInventory.loads.join(', ')+' '+q.manualInventory.unit:'')+' · '+exactSetup(q);
@@ -372,7 +372,7 @@ function FreestylePanel({dashboard,review,routineReview,busy,onReview,onStart,on
                 option&&sameGym(option)&&h('form',{key:selected,onSubmit:add,'data-freestyle-exercise-form':true,'data-freestyle-setup-instance':option.equipmentInstanceId,'data-freestyle-setup-attachment':option.attachmentId},
                     h('div',{'data-freestyle-selected-setup':true},h('p',null,exactSetup(option)),h(AttachmentFigure,{id:option.attachmentId})),
                     h('label',null,'Working sets',h(UiField,{name:'sets',type:'number',min:1,max:20,defaultValue:3,required:true,disabled:busy})),
-                    option.deferredStock?h(FreestyleManualStockFields,{option,busy}):h('label',null,option.loads.length===1&&option.loads[0]===0?'External load (bodyweight)':'Load ('+option.unit+')',h(UiField,{as:'select',name:'load',defaultValue:'',required:true,disabled:busy},h('option',{value:''},'Select load'),option.loads.map(n=>h('option',{key:n,value:String(n)},n===0?'Bodyweight · 0 added '+option.unit:n)))),
+                    option.deferredStock?h(FreestyleManualStockFields,{option,busy}):h('label',null,option.loads.length===1&&option.loads[0]===0?'External load (bodyweight)':'Load ('+option.unit+')',h(UiField,{as:'select',name:'load',defaultValue:'',disabled:busy},h('option',{value:''},option.loads.length===1&&option.loads[0]===0?'Bodyweight · no added load':'Choose during workout'),option.loads.map(n=>h('option',{key:n,value:String(n)},n===0?'Bodyweight · 0 added '+option.unit:n)))),
                     stockError&&h('p',{role:'alert'},stockError),
                     h('label',null,'Reps',h(UiField,{name:'reps',type:'number',min:1,max:100,defaultValue:10,required:true,disabled:busy})),
                     h('label',null,'RIR',h(UiField,{name:'rir',type:'number',min:0,max:10,defaultValue:2,required:true,disabled:busy})),

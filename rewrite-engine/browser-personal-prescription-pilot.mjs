@@ -237,7 +237,7 @@ export async function runBrowserPersonalPrescriptionPilot({composition=null,meth
                     const proposal=await wait(()=>host.querySelector('[data-program-prescription-review]'),'personal prescription proposal');await idle();
                     check(proposal.textContent.includes('Week 2 · '+name)&&
                         proposal.textContent.includes('3 × '+prior.reps.join('–')+' · '+prior.rir+' RIR → 3 × '+reps.join('–')+' · '+rir+' RIR')&&
-                        proposal.textContent.includes('Verified-history load progression stays engine-managed.'),'exact visible prescription proposal '+proposal.textContent);
+                        proposal.textContent.includes('Weight progression continues from your recorded workouts.'),'exact visible prescription proposal '+proposal.textContent);
                     if(methodSwitch){const methodReview=proposal.querySelector('[data-reviewed-progression-method]');
                         check(methodReview?.textContent.includes('Double')&&methodReview.textContent.includes('Dynamic'),'explicit method boundary disclosure');}
                     if(alternating&&sequential==='pair-first'){

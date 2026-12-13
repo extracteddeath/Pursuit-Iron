@@ -35,6 +35,16 @@ export async function runBrowserPersonalPrescriptionPilot({composition=null,meth
     };
     const button=title=>[...host.querySelectorAll('button')].find(b=>b.textContent===title&&!b.disabled);
     const click=async title=>(await wait(()=>button(title),title)).click();
+    const exactComparison=(proposal,description,before,after)=>{
+        const row=[...proposal.querySelectorAll('[data-program-change-comparison]')].find(e=>e.getAttribute('aria-label')===description);
+        return row?.querySelector('[data-program-change-before]')?.textContent===before&&row?.querySelector('[data-program-change-after]')?.textContent===after;
+    };
+    const focusedReview=proposal=>{
+        const main=host.querySelector('[data-program-focused-review]');
+        check(main?.contains(proposal)&&main.querySelector('.wpb-root-header h1')?.textContent==='Review changes'&&
+            main.querySelector('.wpb-root-back')&&!main.querySelector('[data-program-directory-shortcut]'),'focused Program review header and cancellation');
+        check(main.querySelector('[data-program-edit-week]')&&main.querySelector('[data-program-section="week"]'),'Program editor remains mounted');
+    };
     const unmount=()=>{root?.unmount();disposeLayout?.();disposeMotion?.();host?.remove();root=null;host=null;disposeMotion=null;disposeLayout=null;};
     const id='custom:mounted-personal-prescription',slot='upper:personal-curl',name='Personal cable curl',planId='mounted-personal-prescription';
     try{
@@ -158,6 +168,7 @@ export async function runBrowserPersonalPrescriptionPilot({composition=null,meth
                         }
                         await click('Review pair change');
                         const proposal=await wait(()=>host.querySelector('[data-pair-edit-review]'),'public sequential review');await idle();
+                        focusedReview(proposal);
                         check(proposal.textContent.includes(expectedSets+' sets')&&proposal.textContent.includes('Personal cable curl')&&
                             proposal.textContent.includes('No working sets or exercise prescriptions changed.'),'exact visible unequal sequence');
                         return proposal;
@@ -194,7 +205,8 @@ export async function runBrowserPersonalPrescriptionPilot({composition=null,meth
                         check(!form.elements.restSeconds.disabled,'composed rest editable');
                         form.elements.restSeconds.value='120';form.requestSubmit();
                         const proposal=await wait(()=>host.querySelector('[data-program-rest-review]'),'composed rest review');await idle();
-                        check(proposal.textContent.includes('Week 2 · '+name+' · 90 → 120 seconds rest')&&
+                        focusedReview(proposal);
+                        check(proposal.textContent.includes('Week 2 · '+name)&&exactComparison(proposal,'Rest between sets','90 seconds','120 seconds')&&
                             proposal.textContent.includes('Audited session '+seconds+' → '+(seconds+60)+' seconds; 3 working sets unchanged.'),'exact composed rest review '+proposal.textContent);
                         if(composition==='prescription-then-rest'){
                             const owned=baseWeek.sessions[0].exercises[0];
@@ -235,8 +247,9 @@ export async function runBrowserPersonalPrescriptionPilot({composition=null,meth
                         form.requestSubmit();
                     }
                     const proposal=await wait(()=>host.querySelector('[data-program-prescription-review]'),'personal prescription proposal');await idle();
+                    focusedReview(proposal);
                     check(proposal.textContent.includes('Week 2 · '+name)&&
-                        proposal.textContent.includes('3 × '+prior.reps.join('–')+' · '+prior.rir+' RIR → 3 × '+reps.join('–')+' · '+rir+' RIR')&&
+                        exactComparison(proposal,'Sets, reps and effort','3 × '+prior.reps.join('–')+' · '+prior.rir+' RIR','3 × '+reps.join('–')+' · '+rir+' RIR')&&
                         proposal.textContent.includes('Weight progression continues from your recorded workouts.'),'exact visible prescription proposal '+proposal.textContent);
                     if(methodSwitch){const methodReview=proposal.querySelector('[data-reviewed-progression-method]');
                         check(methodReview?.textContent.includes('Double')&&methodReview.textContent.includes('Dynamic'),'explicit method boundary disclosure');}
@@ -252,8 +265,8 @@ export async function runBrowserPersonalPrescriptionPilot({composition=null,meth
                 await reviewPrescription();check(same(before,await store.read()),'prescription review read only');
                 const cancelledFingerprint=mountedSession.lastSettingsReview?.approvalFingerprint;
                 check(typeof cancelledFingerprint==='string','exact cancelled prescription fingerprint');
-                await click('Cancel review');await idle();
-                check(!host.querySelector('[data-program-prescription-review]')&&same(before,await store.read()),'prescription cancel immutable');
+                (await wait(()=>host.querySelector('[data-program-focused-review] .wpb-root-back'),'focused review Back')).click();await idle();
+                check(!host.querySelector('[data-program-focused-review]')&&!host.querySelector('[data-program-prescription-review]')&&same(before,await store.read()),'prescription back cancels without writing');
                 const stale=await mountedSession.acceptPlanSettings({accepted:true,fingerprint:cancelledFingerprint});
                 check(stale.reason==='EXACT_PLAN_SETTINGS_APPROVAL_REQUIRED'&&same(before,await store.read()),'cancelled exact prescription refused');
                 const proposal=await reviewPrescription();await capture('personal-prescription-review',proposal);
@@ -289,7 +302,7 @@ export async function runBrowserPersonalPrescriptionPilot({composition=null,meth
                         const form=await wait(()=>editor.querySelector('[data-program-rest-slot="'+slot+'"]'),'reset personal form');
                         const reset=await wait(()=>form.querySelector('[data-program-rest-reset]:not(:disabled)'),'actual reference-rest reset control');
                         reset.click();const proposal=await wait(()=>host.querySelector('[data-program-rest-review]'),'reset rest review');await idle();
-                        check(proposal.textContent.includes('120 → 90 seconds rest')&&proposal.querySelector('[data-retained-personal-prescription]')?.textContent.includes('Your reviewed prescription stays at '+row.sets+' × '+row.prescription.reps.join('–')+' · '+row.prescription.rir+' RIR.'),'exact reset review and retained prescription');
+                        check(exactComparison(proposal,'Rest between sets','120 seconds','90 seconds')&&proposal.querySelector('[data-retained-personal-prescription]')?.textContent.includes('Your reviewed prescription stays at '+row.sets+' × '+row.prescription.reps.join('–')+' · '+row.prescription.rir+' RIR.'),'exact reset review and retained prescription');
                         return proposal;
                     };
                     await reviewReset();check(same(baseline,await store.read()),'reset preview read only');

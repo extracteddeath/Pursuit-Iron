@@ -455,3 +455,27 @@ test('explicit actual effort provenance is optional, validated and replayable wi
     assert.equal(edited.rows[1].actual.rirSource,'prefilled');
     assert.equal(s.rows[1].actual,null);
 });
+
+
+test('average Level accepts weight and separate rep-entry drafts atomically, with exact Undo and cold replay',()=>{
+    let s=start();s=apply(s,'complete',{rowId:s.rows[1].id,actual:actual(25,11,2)});
+    const stock={unit:'lb',loads:[2500,3500,4000,4500]};
+    const drafts=[{rowId:s.rows[2].id,load:45,reps:10,unit:'lb'},{rowId:s.rows[3].id,load:45,reps:12,unit:'lb'}];
+    const review=reviewAverageWorkingDrafts(s,{slotId:'a',stock,expectedRevision:s.revision,drafts});
+    assert.equal(review.status,'average_working_draft_review');
+    const before=structuredClone(s),applied=apply(s,'level_remaining',{review,approved:true});
+    assert.equal(applied.revision,s.revision+1);
+    assert.deepEqual(applied.rows.slice(2,4).map(r=>[r.target.load,r.target.reps,r.levelDraft.reps,r.actual]),[[40,8,11,null],[40,8,11,null]]);
+    assert.deepEqual(applied.rows.map(r=>r.issuedTarget),s.rows.map(r=>r.issuedTarget));
+    assert.deepEqual(applied.rows[1],s.rows[1]);assert.deepEqual(applied.timer,s.timer);
+    assert.deepEqual(restoreWorkout(applied).state,applied);
+    const bad=structuredClone(review);bad.drafts[0].reps++;
+    assert.equal(reduceWorkout(s,event(s,'level_remaining',{review:bad,approved:true})).reason,'LEVEL_REVIEW_CHANGED');
+    const undone=apply(applied,'undo_level_remaining',{approved:true,sourceEventId:applied.events.at(-1).id});
+    assert.deepEqual(undone.rows,before.rows);assert.deepEqual(restoreWorkout(undone).state,undone);
+    const logged=apply(applied,'complete',{rowId:s.rows[2].id,actual:actual(40,12,1)});
+    assert.equal(logged.rows[2].levelDraft,undefined);assert.equal(logged.rows[2].actual.reps,12);
+    assert.equal(logged.rows[3].levelDraft.reps,11);assert.deepEqual(restoreWorkout(logged).state,logged);
+    assert.deepEqual(s,before);
+    console.log('M3E_AVERAGE_DRAFT_ATOMIC',JSON.stringify({atomic:true,repsSeparate:true,actualUntouched:true,exactUndo:true,coldReplay:true,consumedOnLog:true}));
+});

@@ -27,7 +27,7 @@ import {compileReviewedLegacyPercentage} from './legacy-percentage-issuance-cont
 import {resolveLoadInventory,loadHundredths,validDeferredInventory} from './load-inventory.mjs';
 import {compileTechnique} from './technique-policy.mjs';
 import {reviewManualAmplifier,reviewManualAmplifierHold} from './technique-runtime.mjs';
-import {issueWorkout,reduceWorkout,restoreWorkout,workoutReceipts,validFreestyleIssuance,freestyleStockInventory,freestyleDeferredConvention,validFreestyleManualStock,reviewManualWarmupChange,reviewLiveSequence,reviewLiveExerciseAddition,reviewLiveSetAddition,hasManualAmplifierHold,workoutExercises,workoutExerciseBySlot,reviewRemainingWorkingLoad} from './session-runtime.mjs';
+import {issueWorkout,reduceWorkout,restoreWorkout,workoutReceipts,validFreestyleIssuance,freestyleStockInventory,freestyleDeferredConvention,validFreestyleManualStock,reviewManualWarmupChange,reviewLiveSequence,reviewLiveExerciseAddition,reviewLiveSetAddition,hasManualAmplifierHold,workoutExercises,workoutExerciseBySlot,reviewRemainingWorkingLoad,reviewAverageWorkingDrafts} from './session-runtime.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {liveCustomExerciseSnapshots,mergeHistoricalCustomCatalog,planCustomCatalog,validPlannedCustomRows,freestyleCatalogEntry} from './custom-exercise-catalog.mjs';
 import {reviewFinishedPerformance,reviewPRNotifications,referenceOnlyHistoryCoverage} from './performance-records.mjs';
@@ -1724,7 +1724,7 @@ export function reviewScheduledManualAmplifier(workspace,request){
 }
 // Level preview uses the actual workout equipment authority. Never trust
 // a weight list supplied by a UI. Freestyle may use its reviewed local stock.
-export function reviewScheduledRemainingWorkingLoad(workspace,{expectedWorkspaceRevision,expectedRevision,slotId,load}={}){
+export function reviewScheduledRemainingWorkingLoad(workspace,{expectedWorkspaceRevision,expectedRevision,slotId,load,averageDrafts}={}){
     if(!validWorkspace(workspace)||workspace.revision!==expectedWorkspaceRevision)return fail('STALE_WORKSPACE');
     const replay=restoreWorkout(workspace.activeWorkout);
     if(replay.status!=='session_ready'||JSON.stringify(replay.state)!==JSON.stringify(workspace.activeWorkout))return fail('ACTIVE_WORKOUT_REPLAY_REQUIRED');
@@ -1739,7 +1739,7 @@ export function reviewScheduledRemainingWorkingLoad(workspace,{expectedWorkspace
         if(binding.status==='gym_binding_ready')stock=resolveLoadInventory(binding.binding.inventory);
     }
     if(stock?.status!=='inventory_ready')return fail('LEVEL_REQUIRES_EXACT_STOCK');
-    return reviewRemainingWorkingLoad(state,{slotId,load,stock,expectedRevision});
+    return averageDrafts!==undefined?reviewAverageWorkingDrafts(state,{slotId,stock,expectedRevision,drafts:averageDrafts}):reviewRemainingWorkingLoad(state,{slotId,load,stock,expectedRevision});
 }
 export function applyScheduledWorkoutEvent(workspace,request){
     return applyScheduledWorkoutEventInternal(workspace,request,false);
@@ -1766,9 +1766,9 @@ function applyScheduledWorkoutEventInternal(workspace,request,clockReviewed){
         return fail('CLOCKED_EVENT_REQUIRES_CLOCK_AUTHORITY');
     const state=restored.state;
     if(event.type==='level_remaining'){
-        const q=event.review,fresh=reviewScheduledRemainingWorkingLoad(workspace,{expectedWorkspaceRevision:workspace.revision,
-            expectedRevision:state.revision,slotId:q?.slotId,load:q?.load});
-        if(event.approved!==true||fresh.status!=='remaining_working_load_review'||JSON.stringify(fresh)!==JSON.stringify(q))
+        const q=event.review,average=q?.status==='average_working_draft_review',fresh=reviewScheduledRemainingWorkingLoad(workspace,{expectedWorkspaceRevision:workspace.revision,
+            expectedRevision:state.revision,slotId:q?.slotId,load:q?.load,...(average?{averageDrafts:q.inputDrafts}: {})});
+        if(event.approved!==true||fresh.status!==(average?'average_working_draft_review':'remaining_working_load_review')||JSON.stringify(fresh)!==JSON.stringify(q))
             return fail(fresh.reason??'EXACT_LEVEL_APPROVAL_REQUIRED',fresh);
     }
     if(state.issuance.freestyle!==undefined)return applyFreestyleEvent(workspace,state,event);

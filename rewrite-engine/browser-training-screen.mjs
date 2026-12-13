@@ -10,7 +10,7 @@ import {effectiveEquipmentSwitches} from './equipment-switch.mjs';
 import {registeredSetupMetadata} from './gym-registry.mjs';
 import {requiresManualPrescriptionReview} from './manual-prescription-issuance.mjs';
 import {timerIdentity} from './workout-clock.mjs';
-import {reviewRemainingWorkingLoad,reviewOrdinaryPendingTarget,reviewManualWarmupChange,reviewLiveExerciseOrder,reviewLiveSequence,reviewLiveRosterOmission} from './session-runtime.mjs';
+import {reviewRemainingWorkingLoad,reviewAverageWorkingDrafts,reviewOrdinaryPendingTarget,reviewManualWarmupChange,reviewLiveExerciseOrder,reviewLiveSequence,reviewLiveRosterOmission} from './session-runtime.mjs';
 
 const refuse=(reason,detail)=>({status:'training_screen_unresolved',reason,detail});
 export function createTrainingScreenSession(controller,{clock,today,newId}={}){
@@ -1296,9 +1296,10 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
                 await read();const active=workoutView(screen)?.activeWorkout;
                 if(!active||screen.workspaceRevision!==workspaceRevision||active.revision!==workoutRevision)return refuse('WORKOUT_VIEW_STALE');
                 if(review){
-                    const fresh=reviewRemainingWorkingLoad(active,{slotId:review.slotId,load:review.load,
-                        stock:workoutView(screen).actualEntryStock?.bySlotId?.[review.slotId],expectedRevision:workoutRevision});
-                    if(fresh.status!=='remaining_working_load_review'||JSON.stringify(fresh)!==JSON.stringify(review))return refuse(fresh.reason??'LEVEL_REVIEW_CHANGED');
+                    const average=review.status==='average_working_draft_review',stock=workoutView(screen).actualEntryStock?.bySlotId?.[review.slotId];
+                    const fresh=average?reviewAverageWorkingDrafts(active,{slotId:review.slotId,stock,expectedRevision:workoutRevision,drafts:review.inputDrafts}):
+                        reviewRemainingWorkingLoad(active,{slotId:review.slotId,load:review.load,stock,expectedRevision:workoutRevision});
+                    if(fresh.status!==(average?'average_working_draft_review':'remaining_working_load_review')||JSON.stringify(fresh)!==JSON.stringify(review))return refuse(fresh.reason??'LEVEL_REVIEW_CHANGED');
                 }else if(active.events.at(-1)?.type!=='level_remaining'||active.events.at(-1)?.id!==sourceEventId)
                     return refuse('LEVEL_UNDO_REQUIRES_LATEST_CHANGE');
                 const sample=clock(),projection=await controller.reviewClock(sample);

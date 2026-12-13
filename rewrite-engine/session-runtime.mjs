@@ -150,7 +150,8 @@ function validFreestyleEvent(state,event){
         const q=event.review,row=state.rows.find(r=>r.identity.slotId===q?.slotId&&r.kind==='working'&&r.status==='pending');
         const inventory=state.issuance.freestyle.inventory.find(v=>v.slotId===q?.slotId)?.inventory??state.liveAddedExercises?.find(e=>e.identity.slotId===q?.slotId)?.inventory;
         const stock=freestyleStockInventory(row?.identity.exerciseId,inventory);
-        return stock.status==='inventory_ready'&&stock.unit===q?.unit&&stock.loads.includes(loadHundredths(q?.load));
+        return stock.status==='inventory_ready'&&stock.unit===q?.unit&&stock.loads.includes(loadHundredths(q?.load))&&
+            (q.status!=='average_working_draft_review'||JSON.stringify(q.stock)===JSON.stringify({unit:stock.unit,loads:[...new Set(stock.loads)].sort((a,b)=>a-b)}));
     }
     const value=event.type==='edit_pending'?event.target:
         ['complete','edit_actual','correct_finished_actual'].includes(event.type)?event.actual:null;
@@ -444,8 +445,7 @@ export function reviewRemainingWorkingLoad(state,{slotId,load,stock,expectedRevi
         slotId,identity:structuredClone(first.identity),load,unit,changes};
 }
 // Original average-load action also seeded unlogged REP DRAFTS without
-// changing prescribed reps. Keep that projection separate from the durable
-// Level event; it cannot create actuals or change progression targets.
+// changing prescribed reps. Accepted suggestions live separately on pending rows.
 export function reviewAverageWorkingDrafts(state,{slotId,stock,expectedRevision,drafts=[]}={}){
     if(state?.status!=='active'||expectedRevision!==state.revision)return refuse('STALE_LEVEL_REVIEW');
     const pending=state.rows.filter(r=>r.identity.slotId===slotId&&r.kind==='working'&&r.status==='pending');
@@ -473,7 +473,11 @@ export function reviewAverageWorkingDrafts(state,{slotId,stock,expectedRevision,
     const load=nearest/100,reps=Math.round(entered.reduce((a,v)=>a+v.reps,0)/entered.length);
     const weightReview=reviewRemainingWorkingLoad(state,{slotId,load,stock,expectedRevision});
     if(weightReview.status!=='remaining_working_load_review'&&weightReview.reason!=='LEVEL_UNCHANGED')return weightReview;
+    const canonicalStock={unit,loads:[...new Set(stock.loads)].sort((a,b)=>a-b)};
+    if(canonicalStock.loads.some(n=>!Number.isSafeInteger(n)||n<0))return refuse('LEVEL_REQUIRES_EXACT_STOCK');
     return {status:'average_working_draft_review',workoutId:state.workoutId,workoutRevision:state.revision,slotId,unit,
+        stock:canonicalStock,inputDrafts:pending.flatMap(r=>drafts.filter(d=>d.rowId===r.id).map(d=>structuredClone(d))),
+        previousDrafts:pending.map(r=>({rowId:r.id,draft:structuredClone(r.levelDraft??null)})),
         sourceRows:entered,load,reps,weightReview:weightReview.status==='remaining_working_load_review'?weightReview:null,
         drafts:pending.filter(r=>(drafts.find(d=>d.rowId===r.id)?.load??r.target.load)>0).map(r=>({rowId:r.id,load,reps,unit})),mayAutoApply:false};
 }
@@ -1001,18 +1005,36 @@ function reduceWorkoutInternal(state,event,replay){
         case 'level_remaining':{
             const q=event.review;
             if(event.approved!==true||Object.keys(event).sort().join(',')!=='approved,at,expectedRevision,id,review,type,workoutId')return refuse('EXACT_LEVEL_APPROVAL_REQUIRED');
-            const fresh=reviewRemainingWorkingLoad(state,{slotId:q?.slotId,load:q?.load,stock:{unit:q?.unit,loads:[loadHundredths(q?.load)]},expectedRevision:state.revision});
-            if(fresh.status!=='remaining_working_load_review'||JSON.stringify(fresh)!==JSON.stringify(q))return refuse(fresh.reason??'LEVEL_REVIEW_CHANGED');
-            for(const change of fresh.changes.filter(c=>c.changed)){
+            const average=q?.status==='average_working_draft_review';
+            const fresh=average?reviewAverageWorkingDrafts(state,{slotId:q.slotId,stock:q.stock,expectedRevision:state.revision,drafts:q.inputDrafts}):
+                reviewRemainingWorkingLoad(state,{slotId:q?.slotId,load:q?.load,stock:{unit:q?.unit,loads:[loadHundredths(q?.load)]},expectedRevision:state.revision});
+            if(fresh.status!==(average?'average_working_draft_review':'remaining_working_load_review')||JSON.stringify(fresh)!==JSON.stringify(q))return refuse(fresh.reason??'LEVEL_REVIEW_CHANGED');
+            for(const change of (average?fresh.weightReview?.changes??[]:fresh.changes).filter(c=>c.changed)){
                 const row=next.rows.find(r=>r.id===change.rowId);
                 row.target={...row.target,...structuredClone(change.target),owner:'manual',kind:'working'};
+            }
+            if(average)for(const draft of fresh.drafts){
+                const row=next.rows.find(r=>r.id===draft.rowId);
+                row.levelDraft={load:draft.load,reps:draft.reps,unit:draft.unit,sourceEventId:event.id};
+            }else for(const change of fresh.changes.filter(c=>c.changed)){
+                const row=next.rows.find(r=>r.id===change.rowId);
+                // Keep old load-only Undo semantics; a previous average
+                // draft must be explicitly undone before another Level.
+                if(row.levelDraft)return refuse('LEVEL_EXISTING_DRAFT_REQUIRES_RESOLUTION');
             }
             break;
         }
         case 'undo_level_remaining':{
             const prior=state.events.at(-1);
             if(event.approved!==true||Object.keys(event).sort().join(',')!=='approved,at,expectedRevision,id,sourceEventId,type,workoutId'||prior?.type!=='level_remaining'||prior.id!==event.sourceEventId)return refuse('LEVEL_UNDO_REQUIRES_LATEST_CHANGE');
-            for(const change of prior.review.changes.filter(c=>c.changed)){
+            const average=prior.review.status==='average_working_draft_review';
+            if(average)for(const draft of prior.review.drafts){
+                const row=next.rows.find(r=>r.id===draft.rowId);
+                if(row?.status!=='pending'||JSON.stringify(row.levelDraft)!==JSON.stringify({load:draft.load,reps:draft.reps,unit:draft.unit,sourceEventId:prior.id}))return refuse('LEVEL_UNDO_DRAFT_CHANGED');
+                const previous=prior.review.previousDrafts.find(d=>d.rowId===draft.rowId)?.draft;
+                if(previous)row.levelDraft=structuredClone(previous);else delete row.levelDraft;
+            }
+            for(const change of (average?prior.review.weightReview?.changes??[]:prior.review.changes).filter(c=>c.changed)){
                 const row=next.rows.find(r=>r.id===change.rowId);
                 const expected={...change.before,...change.target,owner:'manual',kind:'working'};
                 if(row?.status!=='pending'||JSON.stringify(row.target)!==JSON.stringify(expected))return refuse('LEVEL_UNDO_TARGET_CHANGED');
@@ -1118,6 +1140,11 @@ function reduceWorkoutInternal(state,event,replay){
             if(!next.rows.some(r=>r.kind==='working'&&r.status==='performed'))return refuse('NO_COMPLETED_WORK');
             next.status='finished';next.finishedAt=event.at;next.timer=null;break;
         default:return refuse('UNKNOWN_SESSION_EVENT');
+    }
+    if(!['level_remaining','undo_level_remaining'].includes(event.type))for(const row of next.rows.filter(r=>r.levelDraft)){
+        const previous=state.rows.find(r=>r.id===row.id);
+        if(row.status!=='pending'||!previous||identityKey(row.identity)!==identityKey(previous.identity)||
+            JSON.stringify(row.target)!==JSON.stringify(previous.target))delete row.levelDraft;
     }
     next.revision++;next.lastEventAt=event.at;next.events.push(structuredClone(event));
     return ok(next,'EVENT_APPLIED');

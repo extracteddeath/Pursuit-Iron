@@ -736,7 +736,45 @@ test('planned per-day pair removal owns exact empty groups through Optimize and 
             assert.deepEqual(weeks[1].sessions[0].executionGroups,p.weeks[1].sessions[0].executionGroups);
             assert.deepEqual(reconstructed.history,w.history);
         }
+        const {initializeCalendar,calendarToday}=await import('./training-calendar.mjs');
+        const {startScheduledWorkout,applyScheduledWorkoutEvent}=await import('./scheduled-workout.mjs');
+        const {restoreWorkout,workoutReceipts}=await import('./session-runtime.mjs');
+        const scheduled=structuredClone(changed.workspace),plan=scheduled.plans[0];
+        plan.calendar=initializeCalendar(plan,{}).calendar;
+        const today='2026-12-01',sessionId=calendarToday(plan,today).next.id;
+        const started=startScheduledWorkout(scheduled,{expectedWorkspaceRevision:scheduled.revision,
+            expectedPlanRevision:plan.revision,planId:plan.id,sessionId,today,
+            workoutId:'removed-'+kind,issuedAt:Date.parse(today+'T15:00:00Z'),
+            equipment:after.sessions[0].exercises.map(e=>({slotId:e.slotId,gymId:'fixture',
+                equipmentInstanceId:'fixture:'+e.exerciseId,attachmentId:'none',calibrationLoad:40,
+                inventory:{kind:'grid',unit:'lb',minimum:20,maximum:100,increment:2.5}}))});
+        assert.equal(started.status,'training_ready',JSON.stringify({reason:started.reason,detail:started.detail}));
+        let training=started.workspace;
+        assert.deepEqual(training.activeWorkout.executionGroups??[],[]);
+        const rows=training.activeWorkout.rows;
+        assert.deepEqual(rows.filter(r=>r.kind==='working').map(r=>r.identity.slotId),
+            after.sessions[0].exercises.flatMap(e=>Array(e.sets).fill(e.slotId)));
+        const act=(type,extra={})=>{
+            const active=training.activeWorkout;
+            const result=applyScheduledWorkoutEvent(training,{expectedWorkspaceRevision:training.revision,today,
+                event:{id:active.workoutId+':'+(active.revision+1),workoutId:active.workoutId,type,
+                    expectedRevision:active.revision,at:active.lastEventAt+1000,...extra}});
+            assert.equal(result.status,'training_ready',JSON.stringify({reason:result.reason}));
+            training=result.workspace;
+        };
+        for(const row of rows)act('complete',{rowId:row.id,actual:{load:row.issuedTarget.load,
+            reps:row.issuedTarget.reps,rir:row.issuedTarget.rir,unit:row.issuedTarget.unit}});
+        act('finish');
+        const finished=training.finishedWorkouts.at(-1),replayed=restoreWorkout(JSON.parse(JSON.stringify(finished)));
+        assert.equal(replayed.status,'session_ready');assert.deepEqual(replayed.state,finished);
+        assert.deepEqual(finished.executionGroups??[],[]);
+        const receipts=workoutReceipts(finished);
+        assert.equal(receipts.status,'receipts_ready');assert.equal(receipts.receipts.length,2);
+        assert.deepEqual(training.coachingReceipts,receipts.receipts);
+        assert.equal(receipts.receipts.flatMap(r=>r.sets).filter(s=>s.status==='performed').length,6);
+        assert.deepEqual(training.plans[0].weeks[1].sessions,p.weeks[1].sessions);
+        assert.deepEqual(training.history,w.history);
         assert.deepEqual(w,before);
     }
-    console.log('M3E_PLANNED_PAIR_REMOVAL_RETENTION',JSON.stringify({sequential:true,superset:true,weekLocal:true,exactDose:true,exactOtherWeek:true,optimize:true,refresh:true,immutable:true}));
+    console.log('M3E_PLANNED_PAIR_REMOVAL_RETENTION',JSON.stringify({sequential:true,superset:true,weekLocal:true,exactDose:true,exactOtherWeek:true,optimize:true,refresh:true,immutable:true,completedSetsPerKind:6,exactReceiptsPerKind:2,coldReplay:true}));
 });

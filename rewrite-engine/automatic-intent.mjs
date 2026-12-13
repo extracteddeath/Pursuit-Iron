@@ -1,4 +1,4 @@
-import {automaticSplitMatches,validPhulBlock,validPhatBlock,validMainLiftWaveBlock,validTexasBlock,validBeginnerWaveBlock} from './automatic-topologies.mjs';
+import {automaticSplitMatches,validPhulBlock,validPhatBlock,validMainLiftWaveBlock,validTexasBlock,validBeginnerWaveBlock,TIERED_WAVE_SCHEMES,validTieredWaveBlock} from './automatic-topologies.mjs';
 import {reviewConstrainedSession} from './constrained-session-policy.mjs';
 import {compilePercentagePrescription} from './percentage-prescription.mjs';
 import {allocateAutomaticExposures} from './automatic-exposures.mjs';
@@ -228,6 +228,7 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
         !(compactPull&&compactShoulderOnPush&&day.intent==='pull'&&!ex.flags.compound&&
             (ex.muscles.rear_delts?.credit===1||ex.muscles.side_delts?.credit===1))&&
         (matching(ex,input.split==='five31_beginner'?'strength_full':day.intent,input.allowTricepsOnLower)||
+            (TIERED_WAVE_SCHEMES.includes(input.split)&&phase.anchors.some(a=>a?.dayId===day.id&&a.exerciseId===ex.id&&a.percentage?.scheme===input.split&&a.percentage?.tier==='t2'))||
             (compactPpl&&day.intent==='pull'&&!ex.flags.compound&&
                 ((!compactCorePlacement&&ex.muscles.core?.credit===1)||(ex.movementFamily==='lateral_raise'&&ex.muscles.side_delts?.credit===1)))||
             (compactPull&&compactCorePlacement&&day.intent==='push'&&!ex.flags.compound&&ex.muscles.core?.credit===1)||
@@ -474,6 +475,8 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,comp
             return fail('TEXAS_LINKED_DAYS_REQUIRED',p.id);
         if(input.split==='five31_beginner'&&!validBeginnerWaveBlock(input.days,p.phase,p.weeks,p.anchors))
             return fail('BEGINNER_LINKED_WAVE_REQUIRED',p.id);
+        if(TIERED_WAVE_SCHEMES.includes(input.split)&&!validTieredWaveBlock(input.split,input.days,p.phase,p.weeks,p.anchors))
+            return fail('TIERED_WAVE_COMPLETE_ANCHORS_REQUIRED',p.id);
         // An audited archived roster can contain an explicitly saved
         // lift outside automatic day-intent rules (e.g. deadlift on Pull).
         // For migration-only seed compilation, use the reference dose

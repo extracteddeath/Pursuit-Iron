@@ -807,6 +807,43 @@ test('restored original structural families share exact builder and automatic to
         }
         for(const n of [2,3,4,5,6].filter(n=>!Object.hasOwn(frequencies,n)))assert.deepEqual(builderDays(split,n),[]);
     }
-    assert.equal(Object.keys(BUILDER_SPLITS).length,12);
+    assert.equal(Object.keys(BUILDER_SPLITS).filter(k=>k!=='custom').length,12);
     console.log('M3E_ORIGINAL_STRUCTURAL_SPLIT_INTENT',JSON.stringify({families:6,frequencyCases:11,exactTopology:true,draftRoundtrip:true,realIntent:true,wrongTopologyRefused:true}));
+});
+
+
+test('custom authored weekly topology retains stable day identities and compiles actual construction intent',async()=>{
+    const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
+    const {compileAutomaticIntent,planAutomaticCycle}=await import('./automatic-intent.mjs');
+    const {builderDays,BUILDER_SPLITS,editBuilderTopology}=await import('./browser-builder-choices.mjs');
+    const {splitSupportsTrainingDays}=await import('../modules/next-engine/topology.js');
+    assert.deepEqual(BUILDER_SPLITS.custom,[3,4,5,6]);
+    assert.deepEqual(builderDays('custom',3),[]);
+    for(const count of BUILDER_SPLITS.custom){
+        const q=editBuilderTopology({...choices,anchors:[]},'custom',count);
+        assert.equal(splitSupportsTrainingDays('custom',count),true);
+        assert.equal(q.customDayIntents.length,count);
+        assert.equal(builderDays('custom',count,q.customDayIntents).length,count);
+    }
+    const q={...choices,name:'Authored weekly split',operation:'create_program',split:'custom',count:3,
+        customDayIntents:['lower','upper','full'],minutes:120,experience:'novice',volumeApproach:'balanced',
+        automaticPairing:'none',equipment:['barbell','bench','rack','dumbbell','machine','cable','smith','inclinebench','leg_press','bands'],
+        musclePriorities:{},anchors:[],excludedExerciseIds:[],phases:[{phase:'hypertrophy_accumulation',weeks:4}],
+        scheduleMode:'strict',scheduleAnchor:'2026-12-14',scheduleOffsets:{d1:0,d2:2,d3:4}};
+    const store=openBuilderDraftStore({scope:'custom-authored',storage:inMemoryStorage()});
+    const draft={choices:q,lift:null,step:1};assert.equal(store.write(draft),true);assert.deepEqual(store.read(),draft);
+    const normalized=normalizeBuilderChoices(store.read().choices);
+    assert.equal(normalized.status,'builder_ready');
+    assert.deepEqual(normalized.input.days.map(d=>[d.id,d.intent]),[['d1','lower'],['d2','upper'],['d3','full']]);
+    assert.deepEqual(normalized.preferences.customDayIntents,q.customDayIntents);
+    assert.deepEqual(normalized.calendar.patterns,[{dayId:'d1',offset:0},{dayId:'d2',offset:2},{dayId:'d3',offset:4}]);
+    assert.equal(normalizeBuilderChoices({...q,customDayIntents:['full','unknown','upper']}).reason,'INVALID_SPLIT_FREQUENCY');
+    const raw={...normalized.input,catalog:EXERCISES};
+    assert.equal(compileAutomaticIntent(raw).status,'automatic_intent_compiled');
+    assert.equal(compileAutomaticIntent({...raw,days:raw.days.map((d,i)=>i===1?{...d,intent:'unknown'}:d)}).reason,'INVALID_OR_UNSUPPORTED_SPLIT');
+    const actual=planAutomaticCycle(raw);
+    assert.equal(actual.status,'cycle_constructed_for_review',JSON.stringify(actual.detail??actual.reason).slice(0,5000));
+    assert.equal(actual.proposal.weeks.length,4);
+    assert.ok(actual.proposal.weeks.every(w=>w.audit.status==='pass'&&JSON.stringify(w.sessions.map(s=>s.dayId))===JSON.stringify(['d1','d2','d3'])&&w.audit.days.every(d=>d.seconds<=7200)));
+    console.log('M3E_CUSTOM_AUTHORED_TOPOLOGY',JSON.stringify({frequencies:[3,4,5,6],actual:true,stableDays:true,strictDraft:true,invalidRefused:true,weeks:4,audited:true}));
 });

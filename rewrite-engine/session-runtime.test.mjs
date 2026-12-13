@@ -1,7 +1,7 @@
 import test from 'node:test';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import assert from 'node:assert/strict';
-import {issueWorkout,reduceWorkout,restRemainingSeconds,workoutReceipts,restoreWorkout,reviewOrdinaryPendingTarget,reviewRemainingWorkingLoad,remainingWorkingLoadPresets,reviewManualWarmupChange,reviewLiveExerciseOrder,reviewLiveSequence,reviewLiveRosterOmission} from './session-runtime.mjs';
+import {issueWorkout,reduceWorkout,restRemainingSeconds,workoutReceipts,restoreWorkout,reviewOrdinaryPendingTarget,reviewRemainingWorkingLoad,remainingWorkingLoadPresets,reviewAverageWorkingDrafts,reviewManualWarmupChange,reviewLiveExerciseOrder,reviewLiveSequence,reviewLiveRosterOmission} from './session-runtime.mjs';
 import {reviewProgression} from './double-progression.mjs';
 const identity=slotId=>({slotId,exerciseId:slotId==='a'?'db_curl':'cable_triceps',gymId:'gym-a',
     equipmentInstanceId:slotId==='a'?'db-a':'cable-a',attachmentId:'none'});
@@ -417,4 +417,27 @@ test('Level presets preserve original ascending ramp average using actuals and e
     assert.deepEqual(remainingWorkingLoadPresets(s,'a',{unit:'kg',loads:[3500]}),[]);
     assert.equal(remainingWorkingLoadPresets(s,'a',{unit:'lb',loads:[3000,3500]}).find(p=>p.id==='last').available,false);
     assert.equal(remainingWorkingLoadPresets(s,'a',{unit:'lb',loads:[3000,3500]}).find(p=>p.id==='average').load,30);
+});
+
+
+test('Original average Level rep drafts are separate from durable prescription and actual history',()=>{
+    let s=start();s=apply(s,'complete',{rowId:s.rows[1].id,actual:actual(25,11,2)});
+    const before=structuredClone(s),stock={unit:'lb',loads:[2500,3500,4000,4500]};
+    const drafts=[{rowId:s.rows[2].id,load:45,reps:10,unit:'lb'},{rowId:s.rows[3].id,load:45,reps:12,unit:'lb'}];
+    const q={slotId:'a',stock,expectedRevision:s.revision,drafts};
+    const review=reviewAverageWorkingDrafts(s,q);
+    assert.equal(review.status,'average_working_draft_review');
+    assert.equal(review.load,40);assert.equal(review.reps,11);
+    assert.equal(review.mayAutoApply,false);
+    assert.deepEqual(review.drafts,drafts.map(d=>({...d,load:40,reps:11})));
+    assert.deepEqual(review.sourceRows.map(r=>r.rowId),s.rows.slice(1,4).map(r=>r.id));
+    assert.deepEqual(s,before);
+    assert.equal(reviewAverageWorkingDrafts(s,{...q,drafts:[{...drafts[0],rowId:s.rows[1].id}]}).reason,'LEVEL_INVALID_DRAFT');
+    assert.equal(reviewAverageWorkingDrafts(s,{...q,drafts:[{...drafts[0],load:42}]}).reason,'LEVEL_INVALID_DRAFT');
+    assert.equal(reviewAverageWorkingDrafts(s,{...q,expectedRevision:s.revision-1}).reason,'STALE_LEVEL_REVIEW');
+    const applied=apply(s,'level_remaining',{review:review.weightReview,approved:true});
+    assert.deepEqual(applied.rows.slice(2,4).map(r=>r.target.reps),[8,8]);
+    assert.deepEqual(applied.rows.slice(2,4).map(r=>r.actual),[null,null]);
+    assert.deepEqual(applied.rows[1].actual,s.rows[1].actual);
+    assert.deepEqual(restoreWorkout(applied).state,applied);
 });

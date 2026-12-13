@@ -437,6 +437,37 @@ export function reviewRemainingWorkingLoad(state,{slotId,load,stock,expectedRevi
     return {status:'remaining_working_load_review',workoutId:state.workoutId,workoutRevision:state.revision,
         slotId,identity:structuredClone(first.identity),load,unit,changes};
 }
+// Original average-load action also seeded unlogged REP DRAFTS without
+// changing prescribed reps. Keep that projection separate from the durable
+// Level event; it cannot create actuals or change progression targets.
+export function reviewAverageWorkingDrafts(state,{slotId,stock,expectedRevision,drafts=[]}={}){
+    if(state?.status!=='active'||expectedRevision!==state.revision)return refuse('STALE_LEVEL_REVIEW');
+    const pending=state.rows.filter(r=>r.identity.slotId===slotId&&r.kind==='working'&&r.status==='pending');
+    if(!pending.length)return refuse('NO_REMAINING_WORKING_SETS');
+    if(pending.some(r=>r.manualSupplementalSet||r.acceptedLiveAdvice||!ordinaryPendingTargetEditable(state,r)))return refuse('LEVEL_REQUIRES_SPECIALIZED_REVIEW');
+    const first=pending[0],unit=first.target.unit,scope=identityKey(first.identity);
+    if(pending.some(r=>identityKey(r.identity)!==scope||r.target.unit!==unit))return refuse('LEVEL_MIXED_EQUIPMENT_SCOPE');
+    if(stock?.unit!==unit||!Array.isArray(stock.loads)||!stock.loads.length)return refuse('LEVEL_REQUIRES_EXACT_STOCK');
+    if(!Array.isArray(drafts)||new Set(drafts.map(d=>d?.rowId)).size!==drafts.length||
+        drafts.some(d=>!d||Object.keys(d).sort().join(',')!=='load,reps,rowId,unit'||
+            !pending.some(r=>r.id===d.rowId)||d.unit!==unit||!int(d.reps,1,100)||
+            !stock.loads.includes(loadHundredths(d.load))))return refuse('LEVEL_INVALID_DRAFT');
+    const rows=state.rows.filter(r=>r.kind==='working'&&!r.manualSupplementalSet&&identityKey(r.identity)===scope&&r.target.unit===unit&&['pending','performed'].includes(r.status));
+    const entered=rows.map(r=>{
+        const value=r.status==='performed'?r.actual:drafts.find(d=>d.rowId===r.id)??r.target;
+        return {rowId:r.id,load:value?.load,reps:value?.reps,unit:value?.unit};
+    }).filter(v=>v.unit===unit&&Number.isFinite(v.load)&&v.load>0&&int(v.reps,1,100));
+    if(!entered.some((v,i)=>i>0&&v.load>entered[i-1].load)||new Set(entered.map(v=>v.load)).size<2)return refuse('LEVEL_AVERAGE_REQUIRES_RAMP');
+    const mean=entered.reduce((a,v)=>a+v.load,0)/entered.length*100;
+    const nearest=stock.loads.filter(n=>Number.isSafeInteger(n)&&n>0).reduce((best,n)=>best===null||Math.abs(n-mean)<Math.abs(best-mean)||Math.abs(n-mean)===Math.abs(best-mean)&&n<best?n:best,null);
+    if(nearest===null)return refuse('LEVEL_REQUIRES_EXACT_STOCK');
+    const load=nearest/100,reps=Math.round(entered.reduce((a,v)=>a+v.reps,0)/entered.length);
+    const weightReview=reviewRemainingWorkingLoad(state,{slotId,load,stock,expectedRevision});
+    if(weightReview.status!=='remaining_working_load_review'&&weightReview.reason!=='LEVEL_UNCHANGED')return weightReview;
+    return {status:'average_working_draft_review',workoutId:state.workoutId,workoutRevision:state.revision,slotId,unit,
+        sourceRows:entered,load,reps,weightReview:weightReview.status==='remaining_working_load_review'?weightReview:null,
+        drafts:pending.filter(r=>(drafts.find(d=>d.rowId===r.id)?.load??r.target.load)>0).map(r=>({rowId:r.id,load,reps,unit})),mayAutoApply:false};
+}
 // Additional preparatory rows are authored events, never working prescriptions.
 // Existing issued rows keep their identities and original targets.
 export function manualWarmupContext(state,slotId){

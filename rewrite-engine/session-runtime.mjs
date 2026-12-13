@@ -11,7 +11,7 @@ import {validIssuedBridge} from './rep-flex.mjs';
 import {validProgressionContext} from './phase-load-continuity.mjs';
 import {compileLegacyEffortProfile} from './legacy-effort-profile.mjs';
 import {compileRuntimeGroups,groupFor,groupAllowsResolve,groupAllowsUndo,groupRestTimer,freestyleSupersetSchedule} from './pair-runtime.mjs';
-import {compilePairSchedule,validateCatalogPairs} from './pair-policy.mjs';
+import {compilePairSchedule,compileLiveAlternatingSchedule,validateCatalogPairs} from './pair-policy.mjs';
 import {loadHundredths,resolveLoadInventory,validDeferredInventory,confirmDeferredInventory} from './load-inventory.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {validateLivePolicy,reviewLiveAdjustment,reviewAdaptiveRest} from './live-adjustment.mjs';
@@ -666,11 +666,11 @@ function reviewLiveSequenceInternal(state,q,catalog,replayPredecessor){
         if(state.issuance.allowSupersets!==true)return refuse('LIVE_SUPERSETS_NOT_AUTHORIZED');
         const [a,b]=optionIds.map(id=>state.issuance.exercises.find(e=>e.identity.slotId===id));
         const [ar,br]=optionIds.map(id=>state.rows.filter(r=>r.identity.slotId===id));
-        if(ar.length<2||ar.length!==br.length||[ar,br].some(rs=>rs.some(r=>r.kind!=='working'||r.target.owner!=='prescription'||
+        if(ar.length<2||br.length<2||ar.length!==a.targets.length||br.length!==b.targets.length||[ar,br].some(rs=>rs.some(r=>r.kind!=='working'||r.target.owner!=='prescription'||
             r.target.restSeconds!==rs[0].issuedTarget.restSeconds||r.issuedTarget.restSeconds!==rs[0].issuedTarget.restSeconds)))
             return refuse('LIVE_SUPERSET_REQUIRES_EQUAL_ORDINARY_WORKING_ROWS');
-        const schedule=compilePairSchedule({activeSeconds:a.activeSeconds,restSeconds:ar[0].issuedTarget.restSeconds},
-            {activeSeconds:b.activeSeconds,restSeconds:br[0].issuedTarget.restSeconds},ar.length,20);
+        const schedule=compileLiveAlternatingSchedule({activeSeconds:a.activeSeconds,restSeconds:ar[0].issuedTarget.restSeconds},
+            {activeSeconds:b.activeSeconds,restSeconds:br[0].issuedTarget.restSeconds},ar.length,br.length,20);
         if(!schedule||schedule.savedSeconds<=0)return refuse('LIVE_SUPERSET_RECOVERY_SCHEDULE_UNAVAILABLE');
         // The scheduled transaction validates the canonical catalog at
         // consent time. Replay relies on the immutable issued rows/timing,
@@ -681,7 +681,7 @@ function reviewLiveSequenceInternal(state,q,catalog,replayPredecessor){
             if(reviewed?.status!=='pairs_ready')return refuse(reviewed?.reason??'LIVE_SUPERSET_CATALOG_REQUIRED');
         }
         return {status:'live_sequence_review',action:'add_superset',kind:'superset',optionIds,
-            rowIds:ar.flatMap((r,i)=>[r.id,br[i].id]),schedule};
+            rowIds:Array.from({length:Math.max(ar.length,br.length)},(_,i)=>[ar[i]?.id,br[i]?.id].filter(Boolean)).flat(),schedule};
     }
     return {status:'live_sequence_review',action:'add',optionIds,
         rowIds:optionIds.flatMap(id=>state.rows.filter(r=>r.identity.slotId===id).map(r=>r.id))};

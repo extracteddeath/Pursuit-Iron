@@ -1851,6 +1851,22 @@ function LiveRosterEditor({active,railRows,busy,onApply}){
                     action(omitted?'Restore exercise':'Skip exercise',()=>setDraft({revision:active.revision,choice}),busy||reviewLiveRosterOmission(active,choice).status!=='live_roster_review','text',{'data-live-roster-action':choice.action}));
             }));
 }
+function ScopedPairSummary({active,group,names}){
+    const members=group.optionIds;
+    const counts=new Map(members.map(id=>[id,0]));
+    const order=group.rowIds.map(id=>active.rows.find(row=>row.id===id)).filter(row=>row?.kind==='working').map(row=>{
+        const slot=row.identity.slotId,n=(counts.get(slot)??0)+1;counts.set(slot,n);
+        return String.fromCharCode(65+members.indexOf(slot))+n;
+    });
+    const remaining=group.rowIds.map(id=>active.rows.find(row=>row.id===id)).filter(row=>row?.kind==='working'&&row.status==='pending').length;
+    return h('section',{className:'wpb-pair-summary','data-pair-summary':group.id,'aria-label':'Current exercise pair'},
+        ...members.map((id,i)=>h('div',{className:'wpb-pair-summary-member',key:id},h('span',{'aria-hidden':true},String.fromCharCode(65+i)),h('strong',null,names.get(id)))),
+        h('dl',null,h('dt',null,'Mode'),h('dd',{'data-pair-summary-mode':group.kind},group.kind==='superset'?'Alternate':'One after the other'),
+            h('dt',null,'Order'),h('dd',{'data-pair-summary-order':true},order.join(' · ')),
+            h('dt',null,'Rest'),h('dd',{'data-pair-summary-rest':true},group.schedule?'Transition '+group.schedule.transitionSeconds+' s · recovery A '+group.schedule.recoverySecondsA+' s · recovery B '+group.schedule.recoverySecondsB+' s':'Normal rest for each exercise'),
+            h('dt',null,'Sets left'),h('dd',null,remaining)),
+        group.rowIds.some(id=>active.rows.find(row=>row.id===id)?.status!=='pending')&&h('p',{role:'status'},'This pair has started. Completed sets and their rest history cannot be changed by unpairing.'));
+}
 function LiveSequenceEditor({active,railRows,busy,onApply,scopeSlot=null}){
     const [draft,setDraft]=useState(null),names=new Map(railRows.map(r=>[r.id,r.name]));
     const [partnerChoice,setPartnerChoice]=useState(''),[partnerMode,setPartnerMode]=useState('');
@@ -1901,8 +1917,8 @@ function LiveSequenceEditor({active,railRows,busy,onApply,scopeSlot=null}){
                                 sets(r.id)!==sets(chosenPartner.partnerSlotId)&&!chosenPartner.options.some(o=>o.choice.kind==='superset'&&o.review.status==='live_sequence_review')&&h('p',{className:'wpb-pair-constraint',role:'status'},'Alternating pairs currently require equal set counts. One after the other keeps both exercises’ prescribed sets and rest when available.'),
                                 h('p',{className:'wpb-rewrite-support'},'Nothing is preselected. Choose a mode to review.')),
                             action('Review selected pair',()=>setDraft({revision:active.revision,choice:selected.choice}),busy||!selected,'tonal',{'data-live-partner-review':true}))):
-                        h(Fragment,null,unpairIssued?.review.status==='live_sequence_review'&&action('Unpair this workout',()=>setDraft({revision:active.revision,choice:unpairIssued.choice}),busy,'text',{'data-live-issued-unpair':true}),action('Unpair exercises',()=>setDraft({revision:active.revision,choice:remove.choice}),
-                            busy||remove?.review.status!=='live_sequence_review','text',{'data-live-sequence-remove':true}),
+                        h(Fragment,null,scopeSlot&&h(ScopedPairSummary,{active,group,names}),unpairIssued?.review.status==='live_sequence_review'&&action('Unpair this workout',()=>setDraft({revision:active.revision,choice:unpairIssued.choice}),busy,'text',{'data-live-issued-unpair':true}),action('Unpair exercises',()=>setDraft({revision:active.revision,choice:remove.choice}),
+                            busy||remove?.review.status!=='live_sequence_review','text',{'data-live-sequence-remove':true,hidden:!!scopeSlot&&unpairIssued?.review.status==='live_sequence_review'}),
                             action(group.kind==='superset'?'Convert to sequential pair':'Convert to superset',()=>setDraft({revision:active.revision,choice:convert.choice}),
                                 busy||convert?.review.status!=='live_sequence_review','text',{'data-live-sequence-convert':true}),
                             undo?.review.status==='live_sequence_review'&&action('Undo pair selection',()=>setDraft({revision:active.revision,choice:undo.choice}),busy,'text',{'data-live-partner-undo':true})));

@@ -1760,7 +1760,7 @@ test('logical GZCLP renews both tiers from actual completed work without gym reg
     const apply=async r=>{assert.equal(r.status,'operation_review',JSON.stringify({reason:r.reason,detail:r.detail}).slice(0,9000));const a=await applyPlanOperation(w,r,{accepted:true,fingerprint:r.approvalFingerprint});assert.equal(a.status,'operation_applied_for_persistence',a.reason);w=a.workspace;};
     await apply(await reviewPlanOperation(w,{operation:'create_cycle',expectedWorkspaceRevision:0,targetPolicyVersion:'rewrite-v1',newPlanId:planId,preferences:n.preferences,
         construction:{kind:'automatic',preferences:n.preferences,input},calendar:n.calendar,recordConstructionRecipe:true}));
-    const controller=createBrowserTrainingController({read:async()=>structuredClone(w)});
+    const controller=createBrowserTrainingController({read:async()=>structuredClone(w),compareAndSwap:async()=>{throw Error('READ_ONLY_REVIEW_MUST_NOT_WRITE');}});
     const identity=a=>({exerciseId:a.exerciseId,slotId:a.dayId+':'+a.exerciseId,gymId:'unconfigured-training-v1',equipmentInstanceId:'unconfigured:'+a.exerciseId,attachmentId:'not-recorded'});
     const planned=structuredClone(w.plans[0].weeks.map(w=>w.sessions));let sets=0,percentageSets=0,receipts=0,advances=[];
     for(let block=0;block<2;block++){

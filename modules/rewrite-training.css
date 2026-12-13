@@ -2672,3 +2672,22 @@
   #root .wpb .wpb-rewrite-rest-card .wpb-rewrite-rest-exact{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
   #root .wpb .wpb-m3-workout-logger:has(.wpb-compact-set-line) .wpb-m3-workout-slot-context .wpb-m3-workout-context-meta{display:none}
 }
+
+/* Short-height workout overview is an actual view disclosure, not removal
+   of the original tools. Expand to return to the complete navigation,
+   reference columns, setup context and labeled exercise actions. */
+.wpb-compact-workout-overview{display:none}
+@media(max-height:699px){
+  #root .wpb .wpb-compact-workout-overview{display:flex;align-items:center;gap:4px;padding:0 8px;min-height:48px;border-bottom:1px solid var(--pi-m3-outline-variant)}
+  #root .wpb .wpb-compact-workout-heading{display:flex;flex-direction:column;flex:1;min-width:0;gap:1px}
+  #root .wpb .wpb-compact-workout-heading strong{font-size:1rem;line-height:1.2;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+  #root .wpb .wpb-compact-workout-heading small{font-size:.75rem;line-height:1.25;color:var(--pi-m3-on-surface-variant);overflow-wrap:anywhere}
+  #root .wpb [data-compact-chrome-toggle]{min-height:48px;min-width:48px;flex:none}
+  #root .wpb .wpb-m3-workout-logger[data-compact-chrome="closed"]:not(:has([role="dialog"]))> :is(.wpb-rewrite-workout-progress,.wpb-ex-nav,.wpb-rewrite-workout-display){display:none}
+  #root .wpb .wpb-m3-workout-logger[data-compact-chrome="closed"]:not(:has([role="dialog"])) .wpb-rewrite-workout-canvas>.wpb-workout-side{display:none}
+  #root .wpb .wpb-m3-workout-logger[data-compact-chrome="closed"]:not(:has([role="dialog"])) .wpb-rewrite-logger-item> :is(.wpb-m3-exercise-heading,.wpb-m3-workout-slot-context,.wpb-m3-labeled-tools,.wpb-m3-set-header,.wpb-rewrite-logger-guidance,.wpb-m3-workout-setup,.wpb-workout-pinned-notes:not([open])){display:none}
+  #root .wpb .wpb-m3-workout-logger[data-compact-chrome="closed"] .wpb-rewrite-workout-canvas{display:block;min-width:0}
+  #root .wpb .wpb-m3-workout-logger[data-compact-chrome="closed"] .wpb-rewrite-workout-rows{margin:0;padding:0}
+  #root .wpb .wpb-rewrite-rest-card:has(.wpb-compact-rest-more:not([open]))>details:not([open]){display:none}
+  #root .wpb .wpb-m3-workout-dock{gap:4px;padding-block:4px max(4px,env(safe-area-inset-bottom))}
+}

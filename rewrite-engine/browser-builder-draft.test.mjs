@@ -1323,3 +1323,79 @@ test('named tiered wave methods construct and execute two complete independently
         console.log('M3E_NAMED_TIERED_WAVE_EXECUTION',JSON.stringify({scheme,workouts:24,sets,percentageSets,receipts,weeklySets:weeks.map(w=>w.audit.workingSets),advances,independentBases:true,exactLoads:true,coldReplay:true}));
     }
 });
+
+
+test('UI sample ULPPL anchors discover first actual strength loads in hypertrophy and without a gym',async()=>{
+    // Exact preference/anchor shape reported by UI-e02bdb35-1, not an illustrative plan.
+    const choices={name:'Shared integration fixture',operation:'create_cycle',experience:'advanced',volumeApproach:'high_volume',
+        minutes:75,barbellCap:2,equipment:['barbell','bench','rack','dumbbell','machine','cable','inclinebench','leg_press','pullup_bar'],
+        musclePriorities:{chest:'high',biceps:'high',triceps:'high',traps:'high',forearms:'high'},
+        allowBodyweight:true,allowTricepsOnLower:true,allowSupersets:true,includeWarmups:true,automaticPairing:'none',
+        strengthStyle:'top_backoff',split:'ulppl',count:5,
+        phases:[{phase:'hypertrophy_accumulation',weeks:5},{phase:'strength_accumulation',weeks:4}],
+        anchors:[{dayId:'d1',exerciseId:'barbell_bench',sets:4,role:'primary_strength'},{dayId:'d2',exerciseId:'back_squat',sets:4,role:'primary_strength'},
+            {dayId:'d3',exerciseId:'incline_db_press',sets:3,role:'secondary_strength'}],excludedExerciseIds:[]};
+    const normal=normalizeBuilderChoices(choices);assert.equal(normal.status,'builder_ready',JSON.stringify(normal));
+    const {createTrainingScreenSession}=await import('./browser-training-screen.mjs');
+    const {createBrowserTrainingController}=await import('./browser-training-controller.mjs');
+    const {reviewGymRegistryUpdate,applyGymRegistryUpdate}=await import('./gym-registry.mjs');
+    const {fingerprint}=await import('./plan-operations.mjs');
+    const {restoreWorkout,workoutReceipts}=await import('./session-runtime.mjs');
+    let w={revision:0,plans:[],history:[]},serial=0,elapsedMs=0;
+    const store={async read(){return structuredClone(w);},async compareAndSwap(expected,next){
+        if(expected.revision!==w.revision||expected.fingerprint!==await fingerprint(w))return false;
+        w=structuredClone(next);return true;
+    }};
+    const screen=createTrainingScreenSession(createBrowserTrainingController(store),{today:()=> '2026-12-01',
+        clock:()=>({timebaseId:'shared-anchor-fixture',elapsedMs,wallMs:Date.UTC(2026,11,1,15)+elapsedMs}),newId:()=> 'shared-anchor-'+(++serial)});
+    const review=await screen.reviewCreatePlan({...normal,workspaceRevision:0});
+    assert.equal(review.status,'operation_review',JSON.stringify({reason:review.reason,detail:review.detail}).slice(0,3000));
+    const saved=await screen.acceptPlanSettings({accepted:true,fingerprint:review.approvalFingerprint});
+    assert.equal(saved.status,'transaction_committed',saved.reason);
+    const before=structuredClone(w),day=w.plans[0].weeks[0].sessions[0],bench=day.exercises.find(e=>e.exerciseId==='barbell_bench');
+    assert.ok(bench);assert.equal(bench.prescription.role,'primary_strength');
+    assert.equal(w.plans[0].weeks[0].phase,'hypertrophy_accumulation');
+    assert.equal(bench.prescription.strengthScheme,undefined);
+    const trace=[];
+    for(const registered of [false,true]){
+        w=structuredClone(before);
+        if(registered){
+            const gym={id:'test-gym',label:'Synthetic gym',active:true,equipment:choices.equipment,
+                stocks:[{id:'load',label:'Synthetic grid',inventory:{kind:'grid',unit:'lb',minimum:5,maximum:200,increment:5}},
+                    {id:'body',label:'Zero added',inventory:{kind:'exact',unit:'lb',loads:[0]}}],
+                movements:day.exercises.map(e=>({exerciseId:e.exerciseId,defaultId:'A',
+                    variants:[{id:'A',label:'A',active:true,stockId:e.prescription.loadingMode==='bodyweight'?'body':'load',
+                        attachments:['none'],defaultAttachmentId:'none'}]}))};
+            const request={operationId:'shared-anchor-gym',expectedWorkspaceRevision:w.revision,expectedRegistryRevision:0,defaultGymId:gym.id,gyms:[gym]};
+            const gr=await reviewGymRegistryUpdate(w,request);assert.equal(gr.status,'gym_registry_review',JSON.stringify(gr));
+            w=(await applyGymRegistryUpdate(w,{request,review:gr,approval:{accepted:true,fingerprint:gr.approvalFingerprint}})).workspace;
+        }
+        const baseline=structuredClone(w);assert.equal((await screen.read()).status,'training_screen_ready');
+        const preview=await screen.reviewStart({workspaceRevision:w.revision,calibrations:[]});
+        assert.equal(preview.status,'workout_start_review',JSON.stringify({reason:preview.reason,detail:preview.detail,registered}).slice(0,3000));
+        const issued=preview.issuance.exercises.find(e=>e.identity.slotId===bench.slotId);
+        assert.equal(issued.firstExposureLoad.policyVersion,registered?'first-strength-discovery-v1':'unconfigured-manual-load-v1');
+        assert.ok(issued.targets.every(r=>r.load===null));
+        assert.deepEqual(w,baseline);
+        const start=await screen.acceptStart();assert.equal(start.status,'training_ready',JSON.stringify(start).slice(0,2000));
+        const rows=w.activeWorkout.rows.filter(r=>r.identity.slotId===bench.slotId);
+        for(const row of w.activeWorkout.rows){
+            elapsedMs+=1000;
+            const actual={load:row.issuedTarget.load??(row.kind==='warmup'?20:40),reps:row.target.reps,rir:row.kind==='warmup'?null:row.target.rir,unit:row.target.unit};
+            const logged=await screen.event({workspaceRevision:w.revision,workoutRevision:w.activeWorkout.revision,type:'complete',rowId:row.id,actual});
+            assert.equal(logged.status,'training_ready',JSON.stringify({reason:logged.reason,detail:logged.detail,registered,slot:row.identity.slotId}).slice(0,2000));
+        }
+        elapsedMs+=1000;
+        const done=await screen.event({workspaceRevision:w.revision,workoutRevision:w.activeWorkout.revision,type:'finish'});
+        assert.equal(done.status,'training_ready',JSON.stringify(done).slice(0,2000));
+        const receipt=w.coachingReceipts.find(r=>r.identity.slotId===bench.slotId);
+        assert.equal(receipt.sets.length,bench.sets);assert.ok(receipt.sets.every(r=>r.load===40&&r.status==='performed'));
+        if(!registered)assert.ok(receipt.sets.every(r=>r.recordIneligible===true));
+        const restored=restoreWorkout(JSON.parse(JSON.stringify(w.finishedWorkouts[0])));
+        assert.equal(restored.status,'session_ready');assert.deepEqual(workoutReceipts(restored.state).receipts,w.coachingReceipts);
+        assert.deepEqual(w.gymRegistry,baseline.gymRegistry);assert.deepEqual(w.history,baseline.history);
+        assert.deepEqual(w.plans[0].weeks.map(x=>x.sessions),baseline.plans[0].weeks.map(x=>x.sessions));
+        trace.push({registered,phase:'hypertrophy_accumulation',blankIssued:true,warmups:rows.filter(r=>r.kind==='warmup').length,workingSets:receipt.sets.length,coldReplay:true});
+    }
+    console.log('M3E_UI_SAMPLE_STRENGTH_DISCOVERY',JSON.stringify(trace));
+});

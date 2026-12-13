@@ -1622,21 +1622,23 @@ function ReviewedWeekRoster({week,plan}){
 // These are transient form drafts. Only explicit form submission sends the
 // reviewed actual through the revision-bound workout event; selecting a chip or
 // applying a previous load cannot mutate an issued prescription or its history.
-function WorkoutEffortDraft({initial,palette,busy}){
+function WorkoutEffortDraft({initial,planned,palette,busy}){
     const [value,setValue]=useState(initial??'');
     const [reported,setReported]=useState(false);
+    const [unknownSelected,setUnknownSelected]=useState(false);
     const [exactOpen,setExactOpen]=useState(false);
     const beyond=value!==''&&Number(value)>4;
     return h('div',{'data-effort-picker':true,className:'wpb-m3-effort'},
         h('button',{type:'button',className:'hit wpb-m3-effort-exact-link','data-effort-exact-toggle':true,
             'aria-label':'Enter exact reps in reserve (optional)','aria-expanded':exactOpen,disabled:busy,onClick:()=>setExactOpen(v=>!v)},
-            beyond?'Reps left · '+value:'Reps left'),
+            beyond?'Reps in reserve · '+value:'Reps in reserve (optional)'),
+        h('span',{className:'wpb-rewrite-support','data-planned-effort':true},'Plan: '+(planned==null?'not set':planned+' RIR')),
         h('input',{type:'hidden',name:'rirSource',value:reported?'reported':'prefilled'}),
-        h(OriginalEffortChoices,{expressive:true,palette,value:value===''?null:Number(value),capped:false,disabled:busy,onChoose:v=>{setValue(String(v));setReported(true);setExactOpen(false);}}),
+        h(OriginalEffortChoices,{expressive:true,palette,value:value===''?null:Math.min(4,Number(value)),capped:true,includeUnknown:true,unknownSelected,disabled:busy,onChoose:v=>{setValue(v===null?'':String(v));setUnknownSelected(v===null);setReported(true);setExactOpen(false);}}),
         h('div',{hidden:!exactOpen,className:'wpb-m3-effort-exact-field'},
             h('label',null,'Exact RIR (0–10, or blank)',h(UiField,{bare:true,className:'mono wpb-m3-set-value',name:'rir',type:'number',inputMode:'numeric',min:0,max:10,step:1,
                 'aria-label':'RIR (optional)',disabled:busy,value,enterKeyHint:'done',onFocus:selectWorkoutNumericInput,onClick:selectWorkoutNumericInput,
-                onKeyDown:e=>{workoutNumericEnter(e,null,'form');if(e.key==='Enter'){setReported(true);setExactOpen(false);}},onChange:e=>{setValue(e.target.value);setReported(true);}}))));
+                onKeyDown:e=>{workoutNumericEnter(e,null,'form');if(e.key==='Enter'){setReported(true);setExactOpen(false);}},onChange:e=>{setValue(e.target.value);setUnknownSelected(e.target.value==='');setReported(true);}}))));
 
 }
 function ActualDraftSteppers({stock,unit,busy,readOnlyLoad,onLoadDraft}){
@@ -1951,14 +1953,14 @@ function LevelRemainingSheet({active,slotId,stock,drafts=[],busy,onClose,onApply
     const rows=active.rows.filter(r=>r.identity.slotId===slotId&&r.kind==='working');
     const pending=rows.filter(r=>r.status==='pending'),first=pending[0],unit=first?.target.unit;
     const [value,setValue]=useState(()=>String(first?.target.load??''));
-    const [averageSelected,setAverageSelected]=useState(false);
+    const [averageSelected,setAverageSelected]=useState(true);
     const average=reviewAverageWorkingDrafts(active,{slotId,stock,expectedRevision:active.revision,drafts});
     const averageReady=average.status==='average_working_draft_review';
     const load=value.trim()===''?null:Number(value),n=loadHundredths(load);
     const review=averageSelected?average:reviewRemainingWorkingLoad(active,{slotId,load,stock,expectedRevision:active.revision});
     const ready=review.status==='remaining_working_load_review'||review.status==='average_working_draft_review';
     const presets=remainingWorkingLoadPresets(active,slotId,stock).filter(p=>p.id!=='average');
-    if(averageReady)presets.push({id:'average',label:'Average load',load:average.load,available:true});
+    presets.unshift({id:'average',label:'Average load',load:averageReady?average.load:null,available:averageReady});
     const bump=direction=>{
         if(n===null||!stock?.loads?.length)return;
         const next=direction>0?nextLoadAbove(stock.loads,n):loadAtOrBelow(stock.loads,n-1);
@@ -1970,7 +1972,7 @@ function LevelRemainingSheet({active,slotId,stock,drafts=[],busy,onClose,onApply
             h('div',{className:'wpb-m3-draft-fills'},presets.map(({id,label,load:weight,available})=>{
                 const selected=id==='average'?averageSelected:!averageSelected&&load===weight;
                 return h(UiAction,{key:id,variant:selected?'primary':'tonal',
-                    disabled:busy||!available,onClick:()=>{setAverageSelected(id==='average');setValue(String(weight));},'aria-pressed':selected,'data-level-preset':label},label+' · '+weight);
+                    disabled:busy||!available,onClick:()=>{setAverageSelected(id==='average');setValue(String(weight));},'aria-pressed':selected,'data-level-preset':label},label+(weight===null?'':' · '+weight));
             })),
             h('div',{className:'wpb-level-weight'},h('label',null,'Load for remaining sets ('+(unit??'')+')',
                 h(UiField,{type:'number',inputMode:'decimal',min:0,step:'0.01',value,onChange:e=>{setAverageSelected(false);setValue(e.target.value);},disabled:busy,'data-level-load':true})),
@@ -1979,9 +1981,9 @@ function LevelRemainingSheet({active,slotId,stock,drafts=[],busy,onClose,onApply
             h('div',{className:'wpb-level-rows'},pending.map(r=>h('div',{key:r.id,'data-level-row':r.id},
                 h('strong',null,'Set '+r.position),h('span',null,r.target.load+' → '+(ready?review.load:r.target.load)+' '+r.target.unit),
                 averageSelected&&averageReady&&h('span',{'data-level-rep-draft':r.id},'Rep entry: '+(drafts.find(d=>d.rowId===r.id)?.reps??r.levelDraft?.reps??r.target.reps)+' → '+average.reps)))),
-            h('p',{className:'wpb-rewrite-support'},averageSelected?'Average fills your unlogged rep entries. Prescribed reps, RIR and rest stay the same. Logged sets, warm-ups and amplifiers are untouched.':'Only eligible unlogged working sets change. Prescribed reps, RIR and rest stay the same. A changed weight replaces a previous average rep entry. Logged sets, warm-ups and amplifiers are untouched.'),
+            h('p',{className:'wpb-rewrite-support'},averageSelected?'Average uses positive entered working loads and reps, including drafts, rounded to available equipment. Average fills your unlogged rep entries. Prescribed reps, RIR and rest stay the same. Logged sets, warm-ups and amplifiers are untouched.':'Only eligible unlogged working sets change. Prescribed reps, RIR and rest stay the same. A changed weight replaces a previous average rep entry. Logged sets, warm-ups and amplifiers are untouched.'),
             !ready&&h('p',{role:'status'},review.reason==='LEVEL_UNCHANGED'?'Choose a different weight to change the remaining sets.':review.reason==='LEVEL_REQUIRES_EXACT_STOCK'?'Choose an available weight on this equipment.':'These sets need a separate review. Nothing will change.'),
-            action('Level sets',()=>onApply(review),busy||!ready,'primary',{'data-level-apply':true}),
+            action('Level '+pending.length+' sets',()=>onApply(review),busy||!ready,'primary',{'data-level-apply':true}),
             action('Cancel',onClose,busy,'text')));
 }
 function PendingTargetEditor({row,stock,busy,onSave}){
@@ -2159,7 +2161,7 @@ function WorkoutRow({row,bestSet=null,effort=null,effortFrame=null,busy,onEvent,
             activeRow&&!done&&row.kind==='working'&&h('div',{className:'wpb-m3-draft-fills','data-draft-fills':row.id},
                 h(UiAction,{type:'button',variant:'text',disabled:busy,onClick:e=>fillDraft(e,row.target),'data-draft-fill':'target'},'Target '+row.target.reps+' × '+row.target.load),
                 last?.actual?.unit===row.target.unit&&h(UiAction,{type:'button',variant:'text',disabled:busy,onClick:e=>fillDraft(e,last.actual),'data-draft-fill':'last'},'Last '+last.actual.reps+' × '+last.actual.load)),
-            h(WorkoutEffortDraft,{initial:(row.actual??row.target).rir,palette,busy}),
+            h(WorkoutEffortDraft,{initial:done?row.actual.rir:null,planned:row.target.rir,palette,busy}),
             h('div',{className:'wpb-m3-set-options',id:activeOptionsId,hidden:activeRow&&!optionsOpen},
                 h('details',null,h('summary',null,'Set feedback'),
                     actualFlags.map(([key,title])=>h('label',{key},h(UiField,{type:'checkbox',name:key,defaultChecked:row.actual?.[key]===true,disabled:busy}),title))),

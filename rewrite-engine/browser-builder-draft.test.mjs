@@ -1479,3 +1479,43 @@ test('named GZCLP tiered construction issues independent stage transitions from 
     assert.equal(percentageSets,65);assert.equal(w.finishedWorkouts.length,8);assert.deepEqual(w.plans[0].weeks.map(w=>w.sessions),planned);assert.deepEqual(q,original);
     console.log('M3E_NAMED_GZCLP_EXECUTION',JSON.stringify({workouts:8,sets,percentageSets,receipts,weeklySets:weeks.map(w=>w.audit.workingSets),advances,independentBases:true,exactLoads:true,coldReplay:true}));
 });
+
+
+test('shared feedback F5 copied nine-week program composes dose and rest in both orders',async()=>{
+    const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
+    const {reviewPlanOperation,applyPlanOperation,restoreSavedConstruction,programRestEditable}=await import('./plan-operations.mjs');
+    const {manualProgramPrescriptionBounds}=await import('./prescription-policy.mjs');
+    const q={...choices,name:'Shared duplicate fixture',operation:'create_cycle',experience:'intermediate',volumeApproach:'balanced',
+        split:'upper_lower',count:4,minutes:60,barbellCap:2,equipment:['barbell','bench','rack','dumbbell','machine','cable'],
+        musclePriorities:{},anchors:[],excludedExerciseIds:[],allowBodyweight:false,allowSupersets:false,automaticPairing:'none',
+        allowTricepsOnLower:false,includeWarmups:true,phases:[{phase:'hypertrophy_accumulation',weeks:5},{phase:'mixed_accumulation',weeks:4}]};
+    const n=normalizeBuilderChoices(q);assert.equal(n.status,'builder_ready',n.reason);
+    const construction={kind:'automatic',preferences:n.preferences,input:{...n.input,catalog:EXERCISES}};
+    let w={revision:0,plans:[],history:[]};
+    const accept=async(w,r)=>{assert.equal(r.status,'operation_review',JSON.stringify({reason:r.reason,detail:r.detail,retention:r.retentionAttempt}).slice(0,4000));const a=await applyPlanOperation(w,r,{accepted:true,fingerprint:r.approvalFingerprint});assert.equal(a.status,'operation_applied_for_persistence',a.reason);return a.workspace;};
+    w=await accept(w,await reviewPlanOperation(w,{operation:'create_cycle',expectedWorkspaceRevision:0,targetPolicyVersion:'rewrite-v1',newPlanId:'source',preferences:n.preferences,construction,calendar:n.calendar,recordConstructionRecipe:true}));
+    const source=structuredClone(w.plans[0]);
+    const saved=await restoreSavedConstruction(source,EXERCISES);assert.equal(saved.status,'saved_construction_ready');
+    w=await accept(w,await reviewPlanOperation(w,{operation:'duplicate',expectedWorkspaceRevision:w.revision,sourcePlanId:'source',expectedPlanRevision:source.revision,targetPolicyVersion:'rewrite-v1',newPlanId:'copy',preferences:n.preferences,construction:saved.construction,calendar:n.calendar,recordConstructionRecipe:true}));
+    const origin=structuredClone(w),p=origin.plans.find(p=>p.id==='copy'),week=p.weeks[0],day=week.sessions.find(s=>s.dayId==='d1'),row=day.exercises.find(e=>e.slotId==='d1:chest_supported_row');
+    assert.ok(row,'reported exact row must exist');assert.equal(row.sets,2);assert.equal(row.prescription.restSeconds,150);
+    for(const order of [['dose','rest'],['rest','dose']]){
+        w=structuredClone(origin);
+        for(const action of order){
+            const p=w.plans.find(p=>p.id==='copy'),week=p.weeks[0],session=week.sessions.find(s=>s.dayId==='d1'),row=session.exercises.find(e=>e.slotId==='d1:chest_supported_row');
+            const base={expectedWorkspaceRevision:w.revision,sourcePlanId:p.id,expectedPlanRevision:p.revision,targetPolicyVersion:p.policyVersion,catalog:EXERCISES},scope={weekId:week.id,dayId:session.dayId,slotId:row.slotId};
+            assert.ok(action==='rest'?programRestEditable(week,session,row,EXERCISES,p):manualProgramPrescriptionBounds(week,session,row,EXERCISES));
+            const before=structuredClone(w),review=await reviewPlanOperation(w,action==='rest'?{...base,operation:'edit_program_rest',restEdit:{...scope,restSeconds:165}}:{...base,operation:'edit_program_prescription',prescriptionEdit:{...scope,sets:3,reps:row.prescription.reps,rir:row.prescription.rir}});
+            assert.deepEqual(w,before);assert.equal(review.status,'operation_review',JSON.stringify({order,action,reason:review.reason,detail:review.detail}).slice(0,3000));w=await accept(w,review);
+        }
+        const copy=w.plans.find(p=>p.id==='copy'),r=copy.weeks[0].sessions.find(s=>s.dayId==='d1').exercises.find(e=>e.slotId===row.slotId);
+        assert.equal(r.sets,3);assert.equal(r.prescription.restSeconds,165);assert.deepEqual(copy.weeks.slice(1),p.weeks.slice(1));assert.deepEqual(w.plans.find(p=>p.id==='source'),source);assert.deepEqual(w.history,origin.history);
+        const recipe=await restoreSavedConstruction(copy,EXERCISES);assert.equal(recipe.status,'saved_construction_ready');
+        for(const operation of ['optimize','refresh']){
+            const rr=await reviewPlanOperation(w,{operation,expectedWorkspaceRevision:w.revision,sourcePlanId:copy.id,expectedPlanRevision:copy.revision,targetPolicyVersion:copy.policyVersion,construction:recipe.construction,scopeWeekIds:copy.weeks.map(w=>w.id),recordConstructionRecipe:true});
+            assert.ok(['operation_unchanged','operation_review'].includes(rr.status),JSON.stringify({operation,reason:rr.reason,detail:rr.detail,retention:rr.retentionAttempt}).slice(0,3000));
+            if(rr.status==='operation_review')assert.deepEqual(rr.proposal.plan.weeks[0].sessions.find(s=>s.dayId==='d1').exercises.find(e=>e.slotId===row.slotId),r);
+        }
+        console.log('M3E_DUPLICATE_REST_DOSE',JSON.stringify({order,sets:3,rest:165,sourceUnchanged:true,otherWeeksUnchanged:true,optimize:true,refresh:true}));
+    }
+});

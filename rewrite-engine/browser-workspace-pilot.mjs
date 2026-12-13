@@ -7251,6 +7251,11 @@ export async function runBrowserAutoCoachPilot(){
                 check(same(after,await store.read()),'progress comparison layout immutable');
                 console.log('M3E_PROGRESS_COMPARISON_PRESENTATION',JSON.stringify({rows:comparisonRows.length,exact:true,scoped:true,source:true,touch:true,immutable:true}));
                 const activityGrid=actualOverview.querySelector('.wpb-verified-activity-grid');
+                const weekdayRow=actualOverview.querySelector('[data-overview-weekday-labels]');
+                const weekdayNames=overview.days.slice(0,7).map(d=>new Intl.DateTimeFormat(undefined,{weekday:'short',timeZone:'UTC'}).format(new Date(d.date+'T12:00:00Z')));
+                check(weekdayRow&&same([...weekdayRow.children].map(n=>n.textContent),weekdayNames)&&
+                    [...weekdayRow.children].every((n,i)=>Math.abs(n.getBoundingClientRect().left-activityGrid.children[i].getBoundingClientRect().left)<1.5)&&
+                    same(after,await store.read()),'weekday headings follow exact rolling civil days and align with calendar columns');
                 check(getComputedStyle(activityGrid).display==='grid'&&getComputedStyle(activityGrid).gridTemplateColumns.split(' ').length===7&&
                     [...activityGrid.querySelectorAll('button')].every(b=>b.getBoundingClientRect().height>=47.5)&&
                     getComputedStyle(document.documentElement).getPropertyValue('--wpb-theme-bg').trim(),'actual styled seven-column calendar and touch targets');

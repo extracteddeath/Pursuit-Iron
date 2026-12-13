@@ -249,14 +249,14 @@ export async function applyProfileEvent(workspace,request){
             if(v.targetExerciseId!==null&&(known(v.sourceExerciseId)||!targetKnown(v.targetExerciseId)))return fail('LEGACY_NOTE_LINK_IDENTITY_REQUIRED');
         }
         if(e.type==='exercise_setup'){
-            if(workspace.activeWorkout)return fail('EXERCISE_SETUP_ACTIVE_WORKOUT_LOCK');
+            // Metadata only; the active issuance, rows and receipts are not modified.
             if(!fields(e.value,['exerciseId','fields'])||!key(e.value.exerciseId)||!validExerciseSetupFields(e.value.fields))return fail('INVALID_EXERCISE_SETUP');
             const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
             const definition=index.customExercises.find(x=>x.exerciseId===e.value.exerciseId);
             if(!EXERCISES.some(x=>x.id===e.value.exerciseId)&&(!definition||definition.archived&&e.value.fields.length))return fail('EXERCISE_SETUP_REFERENCE_REQUIRED');
         }
         if(e.type==='exercise_favorite'){
-            if(workspace.activeWorkout)return fail('EXERCISE_FAVORITE_ACTIVE_WORKOUT_LOCK');
+            // Metadata only; the active issuance, rows and receipts are not modified.
             if(!fields(e.value,['exerciseId','favorite'])||!key(e.value.exerciseId)||typeof e.value.favorite!=='boolean')return fail('INVALID_EXERCISE_FAVORITE');
             const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
             const definition=index.customExercises.find(x=>x.exerciseId===e.value.exerciseId);

@@ -8411,7 +8411,13 @@ async function runDefinitiveCompactLoggerFixture({store,controller,shortInput,sh
         root.render(createElement(RewriteTrainingScreen,{session:observedUI}));
         (await wait(()=>button('Start workout'),'eight-set prepare')).click();
         const prep=await wait(()=>host.querySelector('[data-scheduled-preparation]:not([hidden])'),'eight-set equipment');
-        for(const field of prep.querySelectorAll('input[type=number]:not(:disabled)'))if(field.value==='')field.value='40';
+        // Wait for the exact settled registered binding and its real input,
+        // rather than a transient preparation shell during async review.
+        const field=await wait(()=>prep.querySelector('[data-start-equipment-slot="upper:compact-eight-curl"][data-start-equipment-status="gym_binding_ready"] input[name="upper:compact-eight-curl"]:not(:disabled)'),'eight-set exact registered calibration');
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(field,'40');
+        field.dispatchEvent(new Event('input',{bubbles:true}));
+        await wait(()=>field.isConnected&&field.value==='40'&&button('Review prescribed sets')&&host.querySelector('main')?.getAttribute('aria-busy')==='false','eight-set calibration settled');
+        check(new FormData(field.form).get(field.name)==='40','actual submitted calibration 40 lb');
         (await wait(()=>button('Review prescribed sets'),'eight-set review')).click();
         await wait(()=>startDiagnostic,'eight-set review response');
         check(startDiagnostic.status==='workout_start_review','eight-set actual start review '+JSON.stringify(startDiagnostic).slice(0,3500));
@@ -8454,7 +8460,12 @@ async function runDefinitiveCompactLoggerFixture({store,controller,shortInput,sh
         const reps=await wait(()=>activeRow.querySelector('input[name="reps"]'),'compact numeric editor');reps.focus();
         await window.setDefinitiveCompactViewport(360,390);
         await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
-        check(reps.isConnected&&document.activeElement===reps&&bounds(reps).height>=47.9,'focused compact numeric editor retained');
+        // Resizing can leave the focused field behind the persistent timer.
+        // Verify it is actually visible, not merely focused in the DOM.
+        reps.scrollIntoView({block:'center',behavior:'instant'});
+        await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+        const editRect=bounds(reps),editFrame=bounds(main),editDock=bounds(dock);
+        check(reps.isConnected&&document.activeElement===reps&&editRect.height>=47.9&&editRect.top>=editFrame.top&&editRect.bottom<=Math.min(editFrame.bottom,editDock.top)+1,'focused compact numeric editor visible '+JSON.stringify({field:editRect.toJSON(),frame:editFrame.toJSON(),dock:editDock.toJSON()}));
         const navigationButtons=[...dock.querySelectorAll(':scope > button')];
         check(navigationButtons.length>=2&&navigationButtons.every(b=>bounds(b).height===0),'temporary narrow keyboard dock removes only secondary navigation');
         await window.captureVerifiedOverview?.('definitive-eight-set-keyboard-height');

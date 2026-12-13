@@ -1641,6 +1641,11 @@ export async function runBrowserWorkspacePilot(){
             const explanations=[...host.querySelectorAll('[data-prescription-explanation]')];
             check(explanations.length===clockPreview.issuance.exercises.length&&explanations.every(e=>e.querySelector('[data-issuance-reason]')),'preview explanations use exact reviewed load decisions');
             const explanationGroup=host.querySelector('[data-scheduled-review-explanations]');
+            check(explanations.every(e=>{
+                const summary=e.querySelector('summary');
+                return summary&&summary.textContent.trim()&&summary.textContent.trim()!=='Why these targets?'&&
+                    summary.getBoundingClientRect().height>=47.5;
+            }),'scheduled explanation rows have identifiable exercise labels and full touch targets');
             check(explanationGroup&&explanations.every(e=>explanationGroup.contains(e))&&!!(host.querySelector('[data-scheduled-review-sets]').compareDocumentPosition(explanationGroup)&Node.DOCUMENT_POSITION_FOLLOWING),'exact working targets precede secondary explanation disclosure');
             check(same(beforeMount,await store.read()),'game plan and prescription explanation are read only');
             const reviewSetList=host.querySelector('[data-scheduled-review-sets]');

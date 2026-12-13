@@ -149,6 +149,29 @@ export function reviewProgression(request,requiredMethod=request?.prescription?.
     if(positions.size!==h.plannedWorkingSets)return refused('INCOMPLETE_RECEIPT');
     const performed=[...positions.values()].filter(r=>r.status==='performed');
     if(performed.some(nonComparable))return refused('NON_COMPARABLE_EXPOSURE_REVIEW_REQUIRED',h.receiptId);
+    // First-session weight discovery may be uneven or incomplete. Keep the
+    // actual evidence; do not manufacture a performed set or grant an increase.
+    // Omitted positions had no issued weight, so only the observed minimum
+    // registered weight may seed the next prescription.
+    if(h.firstExposureLoad==='first-exposure-load-v2'&&
+        !bodyweight&&['double','dynamic','linear'].includes(p.method)&&
+        !h.mixedEquipment&&!h.temporarySession&&!h.temporaryLoad&&!h.interruptionReturn&&
+        !h.clockInterruptedExposure&&!h.manualEffort&&!h.percentageProtocol&&!h.strengthScheme&&
+        !h.progressionContext?.straightCurve&&JSON.stringify(h.progressionContext)===JSON.stringify(request.progressionContext)&&
+        h.plannedWorkingSets===p.sets&&
+        (performed.length!==p.sets||new Set(performed.map(s=>s.load)).size!==1&&p.method!=='dynamic')){
+        if(!performed.length)return refused('FIRST_EXPOSURE_NO_ACTUAL_LOAD',h.receiptId);
+        const loads=performed.map(s=>loadHundredths(s.load));
+        if(performed.some(s=>s.recordIneligible||s.load<=0||s.reps<minReps||
+            s.rir!==null&&s.rir<p.rir)||loads.some(n=>n===null||!inventory.loads.includes(n)))
+            return refused('FIRST_EXPOSURE_BASELINE_REVIEW_REQUIRED',h.receiptId);
+        const weakest=Math.min(...loads);
+        return {...review('FIRST_EXPOSURE_CONSERVATIVE_BASELINE',rows(Array.from({length:p.sets},(_,i)=>
+            p.method==='dynamic'&&positions.get(i+1)?.status==='performed'?loadHundredths(positions.get(i+1).load):weakest),
+            Array(p.sets).fill(minReps)),h.receiptId),
+            evidence:{observedPositions:performed.map(s=>s.position),
+                omittedPositions:[...positions.values()].filter(s=>s.status==='skipped').map(s=>s.position),mayAutoIncrease:false}};
+    }
     if(h.shortened===true){
         // A deliberately shorter exposure does not earn a new increment
         // or justify regression. Omitted targets are issued intent, NOT

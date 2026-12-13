@@ -9,6 +9,7 @@ const raw={
     full_body:byFrequency(['full'],[2,3,4,5,6]),
     upper_lower:byFrequency(['upper','lower'],[2,3,4,5,6]),
     phul:{4:['upper','lower','upper','lower']},
+    phat:{5:['upper','lower','back_day','legs','chest']},
     ppl:byFrequency(['push','pull','legs'],[3,4,5,6]),
     ulppl:{5:['upper','lower','push','pull','legs']},
     pplul:{5:['push','pull','legs','upper','lower']},
@@ -45,6 +46,15 @@ export function automaticSplitMatches(split,intents){
 
 export function validPhulBlock(days,phase,anchors){
     return phase==='mixed_accumulation'&&Array.isArray(anchors)&&days.length===4&&
+        days.slice(0,2).every(d=>anchors.some(a=>a?.dayId===d.id&&a.role==='primary_strength'))&&
+        anchors.every(a=>a&&days.slice(0,2).some(d=>d.id===a.dayId)&&
+            ['primary_strength','secondary_strength'].includes(a.role)&&!a.percentage);
+}
+
+// PHAT retains the original five-day split, with two power sessions and three
+// hypertrophy sessions. Require actual strength roles rather than a renamed split.
+export function validPhatBlock(days,phase,anchors){
+    return phase==='mixed_accumulation'&&Array.isArray(anchors)&&days.length===5&&
         days.slice(0,2).every(d=>anchors.some(a=>a?.dayId===d.id&&a.role==='primary_strength'))&&
         anchors.every(a=>a&&days.slice(0,2).some(d=>d.id===a.dayId)&&
             ['primary_strength','secondary_strength'].includes(a.role)&&!a.percentage);

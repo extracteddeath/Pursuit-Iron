@@ -1,4 +1,4 @@
-import {AUTOMATIC_SPLIT_FREQUENCIES,automaticSplitIntents,CUSTOM_DAY_INTENTS,CUSTOM_SPLIT_FREQUENCIES,validCustomDayIntents,validPhulBlock} from './automatic-topologies.mjs';
+import {AUTOMATIC_SPLIT_FREQUENCIES,automaticSplitIntents,CUSTOM_DAY_INTENTS,CUSTOM_SPLIT_FREQUENCIES,validCustomDayIntents,validPhulBlock,validPhatBlock} from './automatic-topologies.mjs';
 export {CUSTOM_DAY_INTENTS,validCustomDayIntents};
 import {compilePercentagePrescription} from './percentage-prescription.mjs';
 import {continuousPreset} from './continuous-policy.mjs';
@@ -67,7 +67,7 @@ export function builderDays(split,count,customDayIntents){
 export function editBuilderTopology(q,split,count){
     if(!BUILDER_SPLITS[split]?.includes(count))return q;
     const next={...q,split,count,anchors:q.anchors.map(a=>({...a}))};
-    if(split==='phul'&&q.split!=='phul'){
+    if(['phul','phat'].includes(split)&&q.split!==split){
         if(!next.anchors.length)next.anchors=[
             {dayId:'d1',exerciseId:'barbell_bench',sets:3,role:'primary_strength'},
             {dayId:'d1',exerciseId:'barbell_row',sets:3,role:'secondary_strength'},
@@ -139,6 +139,8 @@ export function normalizeBuilderChoices(q){
         !validBuilderStageSequence(a.percentageStages)||a.percentageStages.length!==q.phases.length)))return fail('BUILDER_GZCLP_STAGE_SEQUENCE_REQUIRED');
     if(q.split==='phul'&&q.phases.some(p=>!validPhulBlock(days,p.phase,q.anchors)))
         return fail('PHUL_POWER_DAYS_REQUIRED');
+    if(q.split==='phat'&&q.phases.some(p=>!validPhatBlock(days,p.phase,q.anchors)))
+        return fail('PHAT_POWER_DAYS_REQUIRED');
     const authoredPercentage=q.anchors.filter(a=>a.percentage!==undefined);
     if(authoredPercentage.length){
         if(q.operation==='create_continuous')return fail('BUILDER_PERCENTAGE_FINITE_PLAN_REQUIRED');

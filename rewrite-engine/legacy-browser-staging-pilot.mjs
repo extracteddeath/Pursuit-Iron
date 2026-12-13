@@ -3752,6 +3752,13 @@ try{
             await clickText('Review new plan');
             await visible('[data-builder-correction-stage="0"]');
             assert.ok(await page.$eval('[data-builder-correction]',el=>el.textContent.includes('Enter a plan name in Direction.')&&document.activeElement===el));
+            assert.ok(await page.$eval('[data-builder-correction]',el=>{
+                const form=el.closest('form'),summary=form.querySelector('[data-builder-choice-details]');
+                return !!(el.compareDocumentPosition(summary)&Node.DOCUMENT_POSITION_FOLLOWING)&&
+                    !form.querySelector('[data-builder-edit-stage="0"]')&&
+                    !!form.querySelector('[data-builder-edit-stage="1"]')&&
+                    el.querySelector('[data-builder-correction-stage="0"]').getBoundingClientRect().height>=47.5;
+            }),'correction precedes summary and owns the only contextual edit action for its stage');
             await capture(page,'m3e-builder-correction-direction');
             await page.click('[data-builder-correction-stage="0"]');
             await page.waitForFunction(()=>document.querySelector('.wpb-rewrite-builder')?.dataset.builderStep==='0');

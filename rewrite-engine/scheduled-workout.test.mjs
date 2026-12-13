@@ -6073,3 +6073,77 @@ for(const partial of [false,true])test('actual live substitution preserves compl
     }
     if(!partial)console.log('M3E_ACTUAL_LIVE_SUBSTITUTION',JSON.stringify({actualScreen:true,exactOptionEligibility:true,undoAndReapply:true,priorSetUnchanged:true,forgeryRefused:true,wrongStockRefused:true,startedSlotRefused:true,threeReplacementSets:true,sourceReceiptNotFabricated:true,originalReturn:true,coldReplay:true,planUnchanged:true}));
 });
+
+
+test('actual logical live substitution requires confirmed stock and preserves unconfigured history',async()=>{
+    const {createTrainingScreenSession}=await import('./browser-training-screen.mjs');
+    const preferences={split:'full_body',includeWarmups:false},visit=(id,exerciseId)=>({id,exerciseId,dayId:'upper',
+        requiredSets:3,minimumVisitSets:3,maximumSets:3,setupSeconds:45,activeSeconds:35,restSeconds:90,role:'hypertrophy_isolation'});
+    const phase=id=>({id,phase:'hypertrophy_accumulation',weeks:1,doseCurve:{entryPermille:1000,exitPermille:1000},
+        days:[{id:'upper',maximumSeconds:1800,overheadSeconds:60,maxVisits:3,maxBarbellVisits:0}],
+        visits:[visit('upper:curl','db_curl'),visit('upper:extension','overhead_cable_triceps')],
+        minimumWorkingSets:6,maximumWorkingSets:6,minimumPreviousSetRatioPermille:1000,maximumPreviousSetRatioPermille:1000});
+    const construction={kind:'explicit',preferences,input:{policyVersion:'explicit-phase-curves-v1',catalog:EXERCISES,equipment:['dumbbell','cable'],allowBodyweight:false,excludedExerciseIds:[],
+        athleteDoseBounds:['biceps','triceps'].map(m=>({id:'direct.'+m,min:3000,preferred:3000,max:4000,weight:3})),phases:[phase('h1'),phase('h2'),phase('h3')]}};
+    const initial={revision:0,plans:[]},created=await reviewPlanOperation(initial,{operation:'create_cycle',expectedWorkspaceRevision:0,targetPolicyVersion:'v1',newPlanId:'p',
+        preferences,construction,calendar:{},recordConstructionRecipe:true});
+    assert.equal(created.status,'operation_review',JSON.stringify(created).slice(0,3000));
+    let w=(await applyPlanOperation(initial,created,{accepted:true,fingerprint:created.approvalFingerprint})).workspace;
+
+    const plan=structuredClone(w.plans[0].weeks.map(q=>q.sessions)),history=structuredClone(w.history);
+    let serial=0,elapsedMs=0;
+    const store={read:async()=>structuredClone(w),compareAndSwap:async(expected,next)=>{
+        if(expected.revision!==w.revision||expected.fingerprint!==await fingerprint(w))return false;
+        w=structuredClone(next);return true;
+    }};
+    const screen=createTrainingScreenSession(createBrowserTrainingController(store),{today:()=> '2026-12-01',
+        clock:()=>({timebaseId:'logical-live-replace',elapsedMs,wallMs:Date.UTC(2026,11,1,15)+elapsedMs}),newId:()=> 'logical-swap-'+(++serial)});
+    const start=await screen.reviewStart({workspaceRevision:w.revision,manualUnit:'kg'});
+    assert.equal(start.status,'workout_start_review',JSON.stringify(start).slice(0,3000));
+    assert.ok(start.rows.every(r=>r.target.load===null&&r.target.unit==='kg'));
+    assert.equal((await screen.acceptStart()).status,'training_ready');
+    const issued=structuredClone(w.activeWorkout.issuance),other=w.activeWorkout.rows.find(r=>r.identity.slotId==='upper:extension');
+    elapsedMs+=1000;
+    assert.equal((await screen.event({workspaceRevision:w.revision,workoutRevision:w.activeWorkout.revision,type:'complete',rowId:other.id,actual:{load:17.5,reps:12,rir:2,unit:'kg'}})).status,'training_ready');
+    const retained=structuredClone(w.activeWorkout.rows.find(r=>r.id===other.id)),sourceSlotId='upper:curl';
+    const options=await screen.readLiveSubstitutionOptions({workspaceRevision:w.revision,workoutRevision:w.activeWorkout.revision,sourceSlotId});
+    assert.equal(options.status,'live_substitution_options_ready',JSON.stringify(options).slice(0,3000));
+    assert.ok(options.options.length>0&&options.options.every(o=>o.requiresManualInventory===true&&o.loads.length===0&&o.gymId==='unconfigured-training-v1'));
+    const option=options.options.find(o=>o.exerciseId==='cable_curl');assert.ok(option);
+    const choice={sourceSlotId,exerciseId:option.exerciseId,gymId:option.gymId,equipmentInstanceId:option.equipmentInstanceId,attachmentId:option.attachmentId,unit:'kg',load:20,
+        manualInventory:{kind:'exact',unit:'kg',loads:[15,17.5,20,22.5]}};
+    const before=structuredClone(w),args={workspaceRevision:w.revision,workoutRevision:w.activeWorkout.revision,choice};
+    const {manualInventory,...unconfirmed}=choice;
+    for(const bad of [unconfirmed,{...choice,load:21},{...choice,gymId:'g'},{...choice,manualInventory:{...manualInventory,unit:'lb'}},
+        {...choice,manualInventory:{...manualInventory,loads:[20,15]}},{...choice,manualInventory:{...manualInventory,loads:[20,20]}}])
+        assert.notEqual((await screen.reviewLiveSubstitution({...args,choice:bad})).status,'live_substitution_review');
+    const reviewed=await screen.reviewLiveSubstitution(args);
+    assert.equal(reviewed.status,'live_substitution_review',JSON.stringify(reviewed).slice(0,3000));assert.equal(reviewed.policyVersion,'live-substitution-logical-v1');
+    assert.deepEqual(reviewed.inventory,manualInventory);assert.deepEqual(w,before);
+    elapsedMs+=1000;assert.equal((await screen.acceptLiveSubstitution({workspaceRevision:w.revision,review:reviewed,accepted:true})).status,'training_ready');
+    const undo=await screen.reviewLiveSubstitutionUndo({workspaceRevision:w.revision,workoutRevision:w.activeWorkout.revision,sourceSlotId});
+    assert.equal(undo.status,'live_substitution_undo_review');elapsedMs+=1000;
+    assert.equal((await screen.acceptLiveSubstitution({workspaceRevision:w.revision,review:undo,accepted:true})).status,'training_ready');
+    assert.deepEqual(w.activeWorkout.rows,before.activeWorkout.rows);
+    const again=await screen.reviewLiveSubstitution({workspaceRevision:w.revision,workoutRevision:w.activeWorkout.revision,choice});
+    assert.equal(again.status,'live_substitution_review');elapsedMs+=1000;
+    assert.equal((await screen.acceptLiveSubstitution({workspaceRevision:w.revision,review:again,accepted:true})).status,'training_ready');
+    const replacement=w.activeWorkout.rows.filter(r=>r.identity.slotId===again.identity.slotId);
+    assert.equal(replacement.length,3);assert.ok(replacement.every(r=>r.target.load===20));
+    assert.deepEqual(w.activeWorkout.issuance,issued);assert.deepEqual(w.activeWorkout.rows.find(r=>r.id===other.id),retained);
+    elapsedMs+=1000;const unchanged=structuredClone(w);
+    assert.notEqual((await screen.event({workspaceRevision:w.revision,workoutRevision:w.activeWorkout.revision,type:'complete',rowId:replacement[0].id,actual:{load:21,reps:12,rir:2,unit:'kg'}})).status,'training_ready');
+    assert.deepEqual(w,unchanged);
+    for(const row of w.activeWorkout.rows.filter(r=>r.status==='pending')){
+        elapsedMs+=1000;const logged=await screen.event({workspaceRevision:w.revision,workoutRevision:w.activeWorkout.revision,type:'complete',rowId:row.id,actual:{load:row.target.load??17.5,reps:12,rir:2,unit:'kg'}});
+        assert.equal(logged.status,'training_ready',JSON.stringify(logged).slice(0,3000));
+    }
+    elapsedMs+=1000;assert.equal((await screen.event({workspaceRevision:w.revision,workoutRevision:w.activeWorkout.revision,type:'finish'})).status,'training_ready');
+    const finished=w.finishedWorkouts.at(-1),receipts=w.coachingReceipts.filter(r=>r.workoutId===finished.workoutId);
+    assert.equal(receipts.length,2);assert.ok(!receipts.some(r=>r.identity.exerciseId==='db_curl'));
+    assert.ok(receipts.find(r=>r.identity.exerciseId==='cable_curl').sets.every(r=>r.load===20&&r.recordIneligible===true));
+    const cold=restoreWorkout(JSON.parse(JSON.stringify(finished)));assert.equal(cold.status,'session_ready');assert.deepEqual(cold.state,finished);
+    assert.deepEqual(workoutReceipts(cold.state).receipts,receipts);assert.equal(w.gymRegistry,undefined);
+    assert.deepEqual(w.plans[0].weeks.map(q=>q.sessions),plan);assert.deepEqual(w.history,history);
+    console.log('M3E_LOGICAL_LIVE_SUBSTITUTION',JSON.stringify({actualScreen:true,confirmedStock:true,wrongStockRefused:true,undoReapply:true,replacementSets:3,physicalPRExcluded:true,registryUnchanged:true,coldReplay:true,planUnchanged:true}));
+});

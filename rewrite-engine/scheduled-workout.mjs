@@ -17,7 +17,7 @@ import {reviewStrengthEvidence,constrainStrengthIncrease} from './strength-evide
 import {reviewBoundaryLoads} from './boundary-load.mjs';
 import {validAccessoryRecoveryWeek,reviewAccessoryRecoveryBoundary,reviewPostPeakStrengthBoundary,reviewCrossPlanPeakBoundary} from './accessory-recovery.mjs';
 import {reviewTopBackoff} from './strength-scheme.mjs';
-import {reviewWarmups,warmupSetupSeconds} from './warmup-policy.mjs';
+import {reviewWarmups,warmupSetupSeconds,firstExposureWarmups} from './warmup-policy.mjs';
 import {reviewShortSession} from './short-session.mjs';
 import {calendarToday,initializeCalendar,validateCalendar,scheduleMode,dayNumber} from './training-calendar.mjs';
 import {validatePlanHistory,planWeekHistory} from './continuous-history.mjs';
@@ -1100,6 +1100,40 @@ function startWorkout(workspace,request,shadow){
         // calibration. Keep every other refusal (invalid explicit load,
         // missing/corrupt history, special method, recovery) authoritative.
         const exactFirstHistory=history.filter(h=>h?.unit===inventory.unit&&Object.keys(identity).every(k=>h.identity?.[k]===identity[k]));
+        // A genuinely new productive strength exposure may select the
+        // working weight during training, including a top set. Existing
+        // history, specialized boundaries and taper/max testing stay fenced.
+        const topDiscovery=!!p.strengthScheme&&reviewed.reason==='APPROVED_TOP_SET_BASIS_REQUIRED';
+        const straightDiscovery=!p.strengthScheme&&reviewed.reason==='CALIBRATION_REQUIRED'&&
+            ['double','linear','dynamic'].includes(progressionContext.method);
+        if((topDiscovery||straightDiscovery)&&!exactFirstHistory.length&&b.calibrationLoad===undefined&&
+            b.strengthBasis===undefined&&b.positionBaselines===undefined&&b.restoration===undefined&&
+            b.manualPrescription===undefined&&b.manualInventory===undefined&&
+            !accessoryBoundary&&!legacyExit&&!reviewedCustomRestoration&&!legacyAdvanced&&!customCatalog&&
+            !shadow&&!returning&&!temporaryRequest&&!request.shortSession&&returnHistory.status==='ordinary_history'&&
+            !p.advancedTechnique&&!p.percentageProtocol&&!owned(p)&&!e.userOwned&&p.progressionSelection?.source!=='manual'&&
+            ['primary_strength','secondary_strength'].includes(p.role)&&week.phase==='strength_accumulation'&&
+            (!curve||curve.week===1&&curve.stage!=='taper')&&sharedStrengthMode==='off'&&
+            (p.loadingMode??'external_load')==='external_load'&&inventory.loads.some(n=>n>0)&&
+            !(session.executionGroups??[]).some(g=>g.optionIds.includes(e.slotId))){
+            const enabled=plan.preferences.includeWarmups!==false;
+            const warmups=firstExposureWarmups({role:p.role,unit:inventory.unit,enabled});
+            const setupSeconds=warmupSetupSeconds(e,warmups);
+            if(setupSeconds===null)return fail('WORKOUT_TIMING_UNRESOLVED',e.slotId);
+            const targets=Array.from({length:e.sets},(_,i)=>{
+                const row=p.strengthScheme?.rows[i];
+                return {kind:'working',owner:'prescription',load:null,unit:inventory.unit,
+                    reps:row?.reps[0]??p.reps[0],rir:row?.rir??p.rir,restSeconds:p.restSeconds,
+                    ...(row?{strengthSetKind:row.kind,repRange:[...row.reps]}:{})};
+            });
+            timingExercises.push({...e,setupSeconds});
+            exercises.push({identity,unit:inventory.unit,role:p.role,activeSeconds:e.activeSeconds,
+                ...(p.strengthScheme?{strengthScheme:structuredClone(p.strengthScheme)}:{progressionContext}),
+                firstExposureLoad:{policyVersion:'first-strength-discovery-v1',inventory:structuredClone(b.inventory),warmups:enabled},
+                targets:[...warmups,...targets]});
+            reviews.push({slotId:e.slotId,reason:'FIRST_STRENGTH_DISCOVERY',referenceId:null});
+            continue;
+        }
         const onlyUnperformedFirstVisits=reviewed.reason==='FIRST_EXPOSURE_NO_ACTUAL_LOAD'&&exactFirstHistory.length>0&&
             exactFirstHistory.every(h=>h.firstExposureLoad==='first-exposure-load-v2'&&h.verified===true&&h.completed===true&&
                 Array.isArray(h.sets)&&h.sets.length===h.plannedWorkingSets&&h.sets.every(s=>s.status==='skipped')&&

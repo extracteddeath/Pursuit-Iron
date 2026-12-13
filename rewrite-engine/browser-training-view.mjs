@@ -1345,6 +1345,17 @@ function InlineWorkoutHistory({entry,busy,onClose,onPage}){
 }
 // The original heading owns info, history and skip. These controls only
 // present exact issued facts or invoke the existing revision-bound roster event.
+function WorkoutDurationChoice({busy,onInvalidate}){
+    const [duration,setDuration]=useState(''),[custom,setCustom]=useState('30');
+    return h('div',{className:'wpb-definitive-duration','data-workout-duration-choice':true},
+        h('label',null,'Session length',h(UiField,{as:'select',name:'sessionDuration',disabled:busy,value:duration,
+            onChange:e=>{setDuration(e.target.value);onInvalidate();}},
+            h('option',{value:''},'Full prescribed session'),
+            [45,30,20].map(minutes=>h('option',{key:minutes,value:String(minutes)},minutes+' minutes')),
+            h('option',{value:'custom'},'Custom time'))),
+        duration==='custom'&&h('label',null,'Available minutes',h(UiField,{type:'number',name:'customSessionMinutes',inputMode:'numeric',min:10,max:150,step:1,required:true,disabled:busy,value:custom,onChange:e=>{setCustom(e.target.value);onInvalidate();}})),
+        h('p',{className:'wpb-rewrite-support'},duration==='custom'?'Enter 10–150 minutes. Your plan stays unchanged; review any omitted sets before starting.':'Short on time? Keep priority exercises. Skipped sets will not count as failed sets.'));
+}
 function WorkoutExerciseHeading({name,issued,active,slotId,busy,onHistory,onEquipment,onRoster,equipmentLabels={},setupCues=[]}){
     const [panel,setPanel]=useState(null);
     const catalog=issued?.customCatalog?.entry??EXERCISES.find(e=>e.id===issued?.identity.exerciseId);
@@ -6471,7 +6482,10 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
             setMessage('Confirm actual available weights and their unit for equipment that was not configured.');return;
         }
         const duration=data.get('sessionDuration');
-        const maximumMinutes=duration===null||duration===''?null:Number(duration);
+        const maximumMinutes=duration===null||duration===''?null:Number(duration==='custom'?data.get('customSessionMinutes'):duration);
+        if(maximumMinutes!==null&&(!Number.isSafeInteger(maximumMinutes)||maximumMinutes<10||maximumMinutes>150)){
+            setMessage('Choose a session length from 10 to 150 minutes. Your workout has not started.');return;
+        }
         void run(()=>session.reviewStart({workspaceRevision:equipment.workspaceRevision,calibrations,maximumMinutes,manualTargets,
             equipmentContext:{planId:equipment.planId,sessionId:equipment.sessionId,today:equipment.today},
             selections}),
@@ -7585,10 +7599,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 h('div',{className:'wpb-scheduled-setup-overview','data-start-setup-overview':true},
                     h('h3',null,sessionName(v.nextSession?.session)),
                     h('p',null,equipment.bindings.length+' '+(equipment.bindings.length===1?'exercise':'exercises')+' to review'),
-                    h('label',null,'Session length',h(UiField,{as:'select',name:'sessionDuration',disabled:busy,defaultValue:'',
-                        onChange:()=>setPreview(null)},h('option',{value:''},'Full prescribed session'),
-                        [45,30,20].map(minutes=>h('option',{key:minutes,value:String(minutes)},minutes+' minutes')))),
-                    h('p',{className:'wpb-rewrite-support'},'Short on time? Keep priority exercises. Skipped sets will not count as failed sets.')),
+                    h(WorkoutDurationChoice,{busy,onInvalidate:()=>setPreview(null)})),
                 h('h3',{className:'wpb-scheduled-setup-heading'},'Equipment and starting weights'),
                 equipment.bindings.some(b=>b.review.status==='gym_binding_deferred'&&b.review.binding.inventory.unit===null)&&
                     h('label',null,'Unit for unconfigured equipment',h(UiField,{as:'select',name:'manualStockUnit',disabled:busy,defaultValue:''},

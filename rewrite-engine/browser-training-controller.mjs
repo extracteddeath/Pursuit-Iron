@@ -1,5 +1,5 @@
 import {trainingProfileIndex,readTrainingProfile,applyProfileEvent,commitProfileEvent,projectBodyWeightTrend,projectBodyMeasurementTrend,reviewHistoricalBodyWeight,savedStrengthOptions,readArchivedExerciseGoals,archivedGoalCopyValue} from './training-profile.mjs';
-import {readGymRegistry,reviewGymRegistryUpdate,commitGymRegistryUpdate,reviewGymBinding,historyEquipmentLabels,registeredSetupMetadata} from './gym-registry.mjs';
+import {readGymRegistry,reviewGymRegistryUpdate,commitGymRegistryUpdate,reviewGymBinding,reviewUnconfiguredWorkoutBinding,historyEquipmentLabels,registeredSetupMetadata} from './gym-registry.mjs';
 import {reviewLegacyInjuryImport,commitLegacyInjuryImport} from './legacy-injury-import.mjs';
 import {readInjuryJournal,applyInjuryEvent,commitInjuryEvent,reviewInjuryRestrictions} from './injury-journal.mjs';
 import {reviewCatalogInjuryRestrictions,reviewCatalogInjuryAdjustment,commitCatalogInjuryAdjustment} from './injury-catalog.mjs';
@@ -1654,6 +1654,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
         async reviewGyms(request){return reviewGymRegistryUpdate(await store.read(),clone(request));},
         async saveGyms(args){return commitGymRegistryUpdate(store,clone(args));},
         async reviewGymBinding(request){return reviewGymBinding(await store.read(),clone(request));},
+        async reviewUnconfiguredWorkoutBinding(request){return reviewUnconfiguredWorkoutBinding(await store.read(),clone(request));},
         async reviewStagedCalibration(request){return reviewStagedLegacyCalibration(await store.read(),clone(request));},
         async acceptStagedCalibration(request,review,approval){return acceptStagedLegacyCalibration(await store.read(),clone(request),clone(review),clone(approval));},
         async readInjuryDashboard(){

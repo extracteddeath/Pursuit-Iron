@@ -1072,9 +1072,14 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                 !actual||typeof actual.load!=='number'||!Number.isSafeInteger(actual.reps)||
                 !(actual.rir===null||Number.isSafeInteger(actual.rir)))
                 return refused('EXACT_HISTORY_ACTUAL_REQUIRED');
+            const corrected={...clone(row.actual),load:actual.load,reps:actual.reps,rir:actual.rir};
+            // An old explicit confirmation belongs to its original performance.
+            // A correction does not automatically confirm the effort of the edited set.
+            if(corrected.rir===null)delete corrected.rirSource;
+            else if(['load','reps','rir'].some(k=>corrected[k]!==row.actual[k]))corrected.rirSource='prefilled';
             const request={expectedWorkspaceRevision:workspaceRevision,event:{
                 id,at,workoutId,expectedRevision:workoutRevision,type:'correct_finished_actual',rowId,
-                before:clone(row.actual),actual:{...clone(row.actual),load:actual.load,reps:actual.reps,rir:actual.rir}}};
+                before:clone(row.actual),actual:corrected}};
             const result=applyScheduledWorkoutEvent(w,request);
             if(result.status!=='training_ready')return result;
             if(result.reason!=='HISTORY_ACTUAL_CORRECTED'||result.performance?.status!=='performance_review')

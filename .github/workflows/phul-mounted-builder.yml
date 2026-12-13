@@ -24,3 +24,4 @@ jobs:
           PURSUIT_GENERAL_PHUL_ONLY=1 node rewrite-engine/legacy-browser-staging-pilot.mjs
           PURSUIT_GENERAL_PHAT_ONLY=1 node rewrite-engine/legacy-browser-staging-pilot.mjs
           PURSUIT_GENERAL_531_ONLY=1 node rewrite-engine/legacy-browser-staging-pilot.mjs
+          PURSUIT_GENERAL_TEXAS_ONLY=1 node rewrite-engine/legacy-browser-staging-pilot.mjs

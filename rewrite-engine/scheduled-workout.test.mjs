@@ -729,6 +729,7 @@ test('screen coaching review accepts exact clocked advice without changing issue
     assert.equal(current.activeWorkout.timer.deadline,before.activeWorkout.timer.deadline+30000);
     assert.deepEqual(current.activeWorkout.rows.map(r=>r.issuedTarget),before.activeWorkout.rows.map(r=>r.issuedTarget));
     assert.deepEqual(current.activeWorkout.rows.map(r=>r.actual),before.activeWorkout.rows.map(r=>r.actual));
+    const beforeLive=structuredClone(current);
     const fresh=await session.reviewWorkoutAdvice({...context(),slotId:slot});
     assert.equal(fresh.live.status,'live_review');
     assert.equal(fresh.rest.status,'rest_hold');
@@ -744,6 +745,32 @@ test('screen coaching review accepts exact clocked advice without changing issue
     assert.deepEqual(restoreWorkout(current.activeWorkout).state,current.activeWorkout);
     console.log('M3E_REVIEWED_TUNING_CONSENT',JSON.stringify({declineReadOnly:true,closeRevoked:true,inFlightReadRevoked:true,freshReviewAccepted:true,
         restFirst:true,staleLiveRefused:true,loadSecond:true,issuedTargetsUnchanged:true,actualsUnchanged:true,planUnchanged:true,coldReplay:true}));
+    const applied=structuredClone(current),sourceEventId=applied.activeWorkout.events.at(-1).id;
+    const undoRequest={...context(),sourceEventId,accepted:true};
+    assert.equal((await session.undoWorkoutAdvice({...undoRequest,accepted:false})).reason,'EXACT_WORKOUT_ADVICE_APPROVAL_REQUIRED');
+    assert.equal((await session.undoWorkoutAdvice({...undoRequest,sourceEventId:'not-the-event'})).reason,'TUNING_UNDO_REQUIRES_LATEST_CHANGE');
+    assert.deepEqual(current,applied);
+    // New adapter instance: Undo authority is derived from durable events,
+    // not a transient review dialog or snackbar.
+    const reopenedSession=createTrainingScreenSession(createBrowserTrainingController(store),{clock,today:()=>request.today,newId:()=> 'advice-event-'+(++ids)});
+    assert.equal((await reopenedSession.read()).status,'training_screen_ready');
+    elapsedMs+=1000;
+    const undone=await reopenedSession.undoWorkoutAdvice(undoRequest);
+    assert.equal(undone.status,'training_ready',JSON.stringify(undone));
+    assert.equal(current.revision,applied.revision+1);
+    assert.equal(current.activeWorkout.events.at(-1).type,'undo_live_advice');
+    assert.deepEqual(current.activeWorkout.rows,beforeLive.activeWorkout.rows);
+    assert.deepEqual(current.activeWorkout.timer,beforeLive.activeWorkout.timer);
+    assert.deepEqual(current.activeWorkout.issuance,beforeLive.activeWorkout.issuance);
+    assert.deepEqual(current.plans,beforeLive.plans);
+    assert.deepEqual(current.coachingReceipts,beforeLive.coachingReceipts);
+    assert.deepEqual(current.finishedWorkouts,beforeLive.finishedWorkouts);
+    assert.deepEqual(restoreWorkout(current.activeWorkout).state,current.activeWorkout);
+    const undoneSnapshot=structuredClone(current);
+    assert.equal((await reopenedSession.undoWorkoutAdvice(undoRequest)).reason,'WORKOUT_VIEW_STALE');
+    assert.deepEqual(current,undoneSnapshot);
+    console.log('M3E_SCREEN_TUNING_UNDO',JSON.stringify({explicit:true,wrongEventRefused:true,coldAdapter:true,oneCommit:true,exactRows:true,timer:true,issuance:true,history:true,coldReplay:true,staleRefused:true}));
+
 });
 
 test('finished straight-set history corrections append an audit event and rebuild records atomically',async()=>{

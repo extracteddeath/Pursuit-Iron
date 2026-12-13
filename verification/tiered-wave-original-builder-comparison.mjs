@@ -12,12 +12,12 @@ assert.equal(execFileSync('git',['-C',root,'rev-parse','HEAD'],{encoding:'utf8'}
 const original=await import(pathToFileURL(resolve(root,'modules/engine-api.js')));
 const {config,ids}=await import(pathToFileURL(resolve(root,'verification/m265-generation-fixture.mjs')));
 const equipment=['barbell','bench','rack','dumbbell','machine','cable','smith','inclinebench','leg_press','bands'];
-for(const scheme of ['rippler','jt','gzclp']){
+for(const scheme of ['rippler','jt','gzclp','strength_fb']){
 const base=editBuilderTopology({name:scheme+' comparison',operation:'create_program',goal:'manual',experience:'intermediate',
     volumeApproach:'balanced',split:'upper_lower',count:4,minutes:120,barbellCap:2,equipment,
     musclePriorities:{},allowBodyweight:false,allowTricepsOnLower:false,allowSupersets:false,includeWarmups:false,
-    strengthStyle:'straight_curve',phases:[{phase:'hypertrophy_accumulation',weeks:3}],anchors:[],excludedExerciseIds:[]},scheme,4);
-const snapshot=structuredClone(base),weekCount=base.phases[0].weeks;
+    strengthStyle:'straight_curve',phases:[{phase:'hypertrophy_accumulation',weeks:3}],anchors:[],excludedExerciseIds:[]},scheme,scheme==='strength_fb'?3:4);
+const snapshot=structuredClone(base),weekCount=base.phases[0].weeks,dayCount=base.count;
 const summarize=rows=>({sets:rows.reduce((n,e)=>n+e.sets,0),
     strength:rows.filter(e=>e.role?.endsWith('_strength')).map(e=>[e.id,e.sets,e.reps]),
     hypertrophySets:rows.filter(e=>e.role?.startsWith('hypertrophy_')).reduce((n,e)=>n+e.sets,0),
@@ -32,11 +32,11 @@ for(const minutes of [120,90]){
     const rewritten=rewrite.status==='cycle_constructed_for_review'?rewrite.proposal.weeks.map(w=>{
         assert.equal(w.audit.status,'pass');
         assert.ok(w.audit.days.every(d=>d.seconds<=minutes*60));
-        assert.equal(w.sessions.length,4);
-        assert.ok(w.sessions.every(d=>d.exercises.filter(e=>e.prescription.percentageProtocol?.scheme===scheme).length===2));
+        assert.equal(w.sessions.length,dayCount);
+        assert.ok(w.sessions.every(d=>d.exercises.filter(e=>scheme==='strength_fb'?e.prescription.role.endsWith('_strength'):e.prescription.percentageProtocol?.scheme===scheme).length===2));
         return w.sessions.map(day=>summarize(day.exercises.map(e=>({id:e.exerciseId,sets:e.sets,reps:e.prescription.reps,role:e.prescription.role}))));
     }):null;
-    const oldConfig={...config,name:selected.name,split:scheme,goal:'strength',days:4,weeks:weekCount,session:minutes===120?'s120':'s90',
+    const oldConfig={...config,name:selected.name,split:scheme,goal:'strength',days:dayCount,weeks:weekCount,session:minutes===120?'s120':'s90',
         experience:selected.experience,volumeApproach:'standard',barbellCap:selected.barbellCap,deload:false,
         noBodyweight:true,noSupersets:true,equipment:equipment.map(e=>e==='leg_press'?'legpress':e)};
     let program;
@@ -48,7 +48,7 @@ for(const minutes of [120,90]){
         console.log('TIERED_WAVE_ORIGINAL_CONSTRUCTION_REFUSAL',JSON.stringify({scheme,baseline,minutes,reason:error.message,code:error.code,rewritten,comparisonComplete:false}));
     }
     if(program){
-        assert.equal(program.days.length,4);
+        assert.equal(program.days.length,dayCount);
         const weeks=Array.from({length:weekCount},(_,i)=>program.days.map(day=>summarize(day.exercises.map((id,slot)=>{
             const cell=original.getNextShellCell(program,day,slot,i+1);
             assert.ok(Number.isInteger(cell.sets)&&cell.sets>=0);

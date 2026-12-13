@@ -1631,7 +1631,7 @@ test('registered gym inventory binds actual scheduled issuance and cannot be byp
 });
 
 
-test('new physical machine and gym require independent load calibration while the original scope retains actual progression',async()=>{
+test('new physical machine and gym have unset independent loads while the original scope retains actual progression',async()=>{
     const {reviewGymRegistryUpdate,applyGymRegistryUpdate,reviewGymBinding}=await import('./gym-registry.mjs');
     const initial=setup();initial.plans[0].weeks.forEach(w=>{w.sessions=w.sessions.filter(s=>s.dayId==='upper');});
     delete initial.plans[0].calendar;
@@ -1651,8 +1651,14 @@ test('new physical machine and gym require independent load calibration while th
     }
     const first=start(w,'2026-12-01','first',{},40);assert.equal(first.status,'training_ready',JSON.stringify(first));
     const done=complete(first.workspace).result.workspace;
-    assert.equal(start(done,'2026-12-08','other-machine',{equipmentInstanceId:'B'}).reason,'LOAD_REVIEW_REQUIRED');
-    assert.equal(start(done,'2026-12-08','other-gym',{gymId:'other'}).reason,'LOAD_REVIEW_REQUIRED');
+    for(const [id,options] of [['other-machine',{equipmentInstanceId:'B'}],['other-gym',{gymId:'other'}]]){
+        const unset=start(done,'2026-12-08',id,options);
+        assert.equal(unset.status,'training_ready',JSON.stringify(unset).slice(0,2000));
+        assert.equal(unset.reviews[0].reason,'FIRST_EXPOSURE_LOAD_UNSET');
+        assert.equal(unset.reviews[0].referenceId,null);
+        assert.ok(unset.workspace.activeWorkout.rows.every(r=>r.issuedTarget.load===null&&r.actual===null));
+        assert.deepEqual(unset.workspace.coachingReceipts,done.coachingReceipts);
+    }
     const a=start(done,'2026-12-08','original',{});assert.equal(a.status,'training_ready',JSON.stringify(a));
     assert.equal(a.workspace.activeWorkout.rows[0].issuedTarget.load,42.5);
     const b=start(done,'2026-12-08','different',{equipmentInstanceId:'B'},25);assert.equal(b.status,'training_ready',JSON.stringify(b));
@@ -1701,8 +1707,11 @@ test('approved physical equipment switch before slot starts preserves issuance a
     const progressed=startScheduledWorkout(done,next);assert.equal(progressed.status,'training_ready',JSON.stringify(progressed));
     assert.ok(progressed.workspace.activeWorkout.rows.every(x=>x.issuedTarget.load===27.5),JSON.stringify(progressed.reviews));
     next.equipment=[reviewGymBinding(done,{slotId:'upper:curl',exerciseId:'db_curl',equipmentInstanceId:'A'}).binding];
-    assert.equal(startScheduledWorkout(done,next).reason,'LOAD_REVIEW_REQUIRED');
-    // Start on the abandoned A scope with fresh calibration, then switch
+    const abandoned=startScheduledWorkout(done,next);
+    assert.equal(abandoned.status,'training_ready',JSON.stringify(abandoned).slice(0,2000));
+    assert.equal(abandoned.reviews[0].reason,'FIRST_EXPOSURE_LOAD_UNSET');
+    assert.ok(abandoned.workspace.activeWorkout.rows.every(r=>r.issuedTarget.load===null));
+    // Start on the abandoned A scope with optional explicit calibration, then switch
     // to the previously logged B scope using its actual receipt.
     next.equipment[0].calibrationLoad=40;
     const original=startScheduledWorkout(done,next);assert.equal(original.status,'training_ready',JSON.stringify(original));

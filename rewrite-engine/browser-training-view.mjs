@@ -3773,21 +3773,49 @@ function WorkspaceBackupPanel({session,screen,busy,run,onRestored}){
                 }),locked||!safetyExact||!saved,'primary'),
                 action('Cancel restore review',()=>run(()=>session.cancelRestore(),result=>{if(result.status==='workspace_restore_cancelled'){clearVerification();resetReview();setRestorePassword('');setSafetyPassword('');}}),busy)))));
 }
-function WorkoutAdvicePanel({review,busy,onAccept,onClose}){
-    return h('div',{'data-workout-advice':true},
-        h('h4',null,'Current workout coaching'),
+function WorkoutAdvicePanel({review,active,busy,onAccept,onClose}){
+    const explanations={
+        suggest_load_reduction:'The last two matching sets missed the rep range at the planned effort. A smaller available weight may help.',
+        suggest_rep_cap:'Your previous matching set supports fewer reps at the planned effort. Keep the weight and use the reviewed rep count.',
+        REPEATED_SAME_LOAD_HARD_MISSES:'The last two matching sets were harder than planned. Try a longer rest before your next set.',
+        COMPARABLE_SAME_LOAD_OBSERVATION_REQUIRED:'Log a comparable set with actual effort before reviewing a change.',
+        COMPARABLE_SAME_LOAD_OBSERVATIONS_REQUIRED:'Two matching sets with actual effort are needed.',
+        RETAIN_CURRENT_TARGET:'Your current target still fits the recorded sets.',
+        PROTECTED_PENDING_TARGET:'This target is protected. Keep the plan unless you review a separate change.',
+        BELOW_RANGE_CAPACITY_REVIEW:'Your last set suggests a lower capacity. No verified change is available here.',
+        CURRENT_LOAD_UNAVAILABLE:'The current weight is not verified on this equipment.',
+        UNMODIFIED_ACTIVE_REST_REQUIRED:'The previous countdown has changed or ended.',
+        STRUCTURED_OR_TEMPORARY_REST_PROTECTED:'This rest interval is protected by the workout structure.',
+        LIVE_POLICY_NOT_ENABLED:'Next-set coaching is turned off.',
+        ADAPTIVE_REST_NOT_ENABLED:'Adaptive rest is turned off.',
+        NO_PENDING_WORK:'No remaining working set needs a change.',
+        COMPARABLE_SET_SEQUENCE_REQUIRED:'More comparable sets are needed.',
+        NON_COMPARABLE_SET_ORDER:'The completed sets cannot be compared in order.',
+        REPEATED_HARD_MISSES_REQUIRED:'There is no repeated hard miss to support longer rest.',
+        REST_LIMIT_REACHED:'The rest interval is already at the supported limit.'
+    };
+    return h('div',{'data-workout-advice':true,className:'wpb-definitive-tuning'},
+        h('h4',null,'Suggested change'),
+        h('p',{className:'wpb-rewrite-support'},'Based on your recorded sets · today only'),
         ...['live','rest'].map(kind=>{
-            const result=review[kind],a=result.advice;
-            return h(UiCard,{key:kind,className:'wpb-rewrite-card'},
-                h('h4',null,kind==='live'?'Remaining set target':'Rest interval'),
-                h('p',null,label(result.reason)),
-                a&&h('div',null,
-                    h('p',null,kind==='live'?a.from.load+' → '+a.to.load+' '+a.unit+' · '+a.from.reps+' → '+a.to.reps+' reps':
-                        a.plannedRestSeconds+' → '+a.proposedRestSeconds+' seconds'),
-                    h('ul',null,a.evidence.map(e=>h('li',{key:e.rowId},'Set '+e.position+' · '+target(e.actual??e)))),
-                    h('p',null,kind==='live'?'Only this pending target changes; no earned progression or plan change.':'Only this active countdown changes; actual rest duration is not measured.'),
-                    action(kind==='live'?'Accept reviewed target':'Accept reviewed rest',()=>onAccept(kind,a.id),busy,'primary')));
-        }),action('Close coaching review',onClose,busy));
+            const result=review[kind],a=result.advice,next=a&&active.rows.find(r=>r.id===a.rowId);
+            const live=kind==='live',unit=a?.unit??next?.target.unit;
+            const format=t=>t.load+' '+unit+' × '+t.reps;
+            return h(UiCard,{key:kind,className:'wpb-rewrite-card wpb-definitive-tuning-card','data-tuning-kind':kind,'data-tuning-state':a?'proposal':'unavailable'},
+                h('h4',null,a&&next&&live?'Set '+next.position+': '+format(a.from)+' → '+format(a.to)+'?':live?'Next set':'Rest interval'),
+                h('p',null,explanations[result.reason]??'No verified change is available. Your plan stays the same.'),
+                a&&h(Fragment,null,
+                    h('div',{className:'wpb-definitive-tuning-evidence','data-tuning-evidence':true},a.evidence.map(e=>h('div',{key:e.rowId},h('strong',null,'Set '+e.position),h('span',null,target(e.actual??e))))),
+                    h('div',{className:'wpb-definitive-tuning-comparison','data-tuning-comparison':true},
+                        h('div',null,h('small',null,'Plan'),h('strong',null,live?format(a.from):a.plannedRestSeconds+' s')),
+                        h('div',null,h('small',null,'Suggested'),h('strong',null,live?format(a.to):a.proposedRestSeconds+' s'))),
+                    live&&next&&h('p',{className:'wpb-rewrite-support'},'Planned effort: '+(next.target.rir==null?'not set':next.target.rir+' RIR')+' · unchanged'),
+                    h('p',{className:'wpb-rewrite-support'},live?'Verified available load. Today only — your program and logged sets stay the same.':'Only this active countdown changes; actual rest duration is not measured.'),
+                    h('div',{className:'wpb-definitive-tuning-actions'},
+                        action('Keep plan',onClose,busy,'outlined',{'data-tuning-keep':kind}),
+                        action(live?(a.from.load!==a.to.load?'Use '+a.to.load+' '+unit:'Use '+a.to.reps+' reps'):'Use '+a.proposedRestSeconds+' s',()=>onAccept(kind,a.id),busy,'primary',{'data-tuning-use':kind}))));
+        }),
+        action('Close coaching review',onClose,busy,'text'));
 }
 function ExerciseAlternativesPanel({dashboard:d,busy,onGym,onBack,onReview,review,onAccept,onCancel}){
     const [query,setQuery]=useState('');
@@ -7847,7 +7875,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                     firstSlot&&issued?.amplifierHold&&h('p',null,'Amplifier held: '+label(issued.amplifierHold.reason)),
                     firstSlot&&issued?.amplifierReentry&&h('p',null,'Amplifier reentry after verified tolerated straight-set exposures.'),
                     firstSlot&&workoutAdvice?.slotId===row.identity.slotId&&workoutAdvice.workspaceRevision===screen.workspaceRevision&&
-                        workoutAdvice.workoutRevision===active.revision&&h(WorkoutAdvicePanel,{review:workoutAdvice,busy,onAccept:acceptWorkoutAdvice,onClose:()=>{session.invalidateWorkoutAdvice();setWorkoutAdvice(null);}}),
+                        workoutAdvice.workoutRevision===active.revision&&h(WorkoutAdvicePanel,{review:workoutAdvice,active,busy,onAccept:acceptWorkoutAdvice,onClose:()=>{session.invalidateWorkoutAdvice();setWorkoutAdvice(null);}}),
                     firstSlot&&active.events.at(-1)?.type==='accept_live_advice'&&active.rows.some(r=>r.id===active.events.at(-1).rowId&&r.identity.slotId===row.identity.slotId&&r.status==='pending')&&
                         h('div',{'data-tuning-applied':true},h('p',{className:'wpb-rewrite-support'},'Suggested target applied for this workout.'),
                             action('Undo suggested target',()=>run(()=>session.undoWorkoutAdvice({workspaceRevision:screen.workspaceRevision,workoutRevision:active.revision,sourceEventId:active.events.at(-1).id,accepted:true})),busy,'text',{'data-tuning-undo':true})),

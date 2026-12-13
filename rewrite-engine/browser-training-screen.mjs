@@ -10,6 +10,7 @@ import {effectiveEquipmentSwitches} from './equipment-switch.mjs';
 import {registeredSetupMetadata} from './gym-registry.mjs';
 import {requiresManualPrescriptionReview} from './manual-prescription-issuance.mjs';
 import {timerIdentity} from './workout-clock.mjs';
+import {reviewWorkoutTuningAcceptance} from './live-adjustment.mjs';
 import {reviewRemainingWorkingLoad,reviewAverageWorkingDrafts,reviewOrdinaryPendingTarget,reviewManualWarmupChange,reviewLiveExerciseOrder,reviewLiveSequence,reviewLiveRosterOmission} from './session-runtime.mjs';
 
 const refuse=(reason,detail)=>({status:'training_screen_unresolved',reason,detail});
@@ -1238,9 +1239,10 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
                 const sample=clock(),projection=await controller.reviewClock(sample);
                 if(projection.status!=='workout_clock_ready')return refuse('WORKOUT_CLOCK_REVIEW_REQUIRED',projection);
                 if(generation!==workoutAdviceGeneration)return refuse('WORKOUT_ADVICE_REVOKED');
-                request={expectedWorkspaceRevision:workspaceRevision,today:today(),clockSample:sample,event:{
-                    id:newId(),workoutId:active.workoutId,expectedRevision:workoutRevision,
-                    type:kind==='live'?'accept_live_advice':'accept_rest_advice',at:projection.logicalNow,rowId:advice.rowId,adviceId}};
+                const acceptance=reviewWorkoutTuningAcceptance(active,{kind,advice,accepted:true,expectedRevision:workoutRevision,
+                    asOf:projection.logicalNow,eventId:newId()});
+                if(acceptance.status!=='workout_tuning_acceptance_ready')return refuse(acceptance.reason);
+                request={expectedWorkspaceRevision:workspaceRevision,today:today(),clockSample:sample,event:acceptance.event};
                 adviceRetry={key,request};
             }
             const result=await controller.event(request);

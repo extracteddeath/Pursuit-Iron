@@ -10,7 +10,7 @@ import {effectiveEquipmentSwitches} from './equipment-switch.mjs';
 import {registeredSetupMetadata} from './gym-registry.mjs';
 import {requiresManualPrescriptionReview} from './manual-prescription-issuance.mjs';
 import {timerIdentity} from './workout-clock.mjs';
-import {reviewOrdinaryPendingTarget,reviewManualWarmupChange,reviewLiveExerciseOrder,reviewLiveSequence,reviewLiveRosterOmission} from './session-runtime.mjs';
+import {reviewRemainingWorkingLoad,reviewOrdinaryPendingTarget,reviewManualWarmupChange,reviewLiveExerciseOrder,reviewLiveSequence,reviewLiveRosterOmission} from './session-runtime.mjs';
 
 const refuse=(reason,detail)=>({status:'training_screen_unresolved',reason,detail});
 export function createTrainingScreenSession(controller,{clock,today,newId}={}){
@@ -1284,6 +1284,24 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
                 type,at:projection.logicalNow,...(type==='discard_empty_freestyle'?{approved:true}:{}),...(rowId!==undefined?{rowId}:{}),
                 ...(actual!==undefined?{actual:structuredClone(actual)}:{}),...(reviewedTarget?{target:reviewedTarget}:{}),...(reviewedWarmup?{warmupChange:reviewedWarmup,approved:true}:{}),...(reviewedOrder?{exerciseOrder:reviewedOrder,approved:true}:{}),...(reviewedSequence?{sequenceChange:reviewedSequence,approved:true}:{}),...(reviewedRoster?{rosterChange:reviewedRoster,approved:true}:{})}};
             const result=await controller.event(request);
+            if(result.status==='training_ready')await read();
+            return result;
+        }),
+        applyLevel:({workspaceRevision,workoutRevision,review,sourceEventId,accepted}={})=>exclusive(async()=>{
+            await read();const active=workoutView(screen)?.activeWorkout;
+            if(!active||screen.workspaceRevision!==workspaceRevision||active.revision!==workoutRevision)return refuse('WORKOUT_VIEW_STALE');
+            if(accepted!==true||!!review===!!sourceEventId)return refuse('EXACT_LEVEL_APPROVAL_REQUIRED');
+            if(review){
+                const fresh=reviewRemainingWorkingLoad(active,{slotId:review.slotId,load:review.load,
+                    stock:workoutView(screen).actualEntryStock?.bySlotId?.[review.slotId],expectedRevision:workoutRevision});
+                if(fresh.status!=='remaining_working_load_review'||JSON.stringify(fresh)!==JSON.stringify(review))return refuse(fresh.reason??'LEVEL_REVIEW_CHANGED');
+            }else if(active.events.at(-1)?.type!=='level_remaining'||active.events.at(-1)?.id!==sourceEventId)
+                return refuse('LEVEL_UNDO_REQUIRES_LATEST_CHANGE');
+            const sample=clock(),projection=await controller.reviewClock(sample);
+            if(projection.status!=='workout_clock_ready')return refuse('WORKOUT_CLOCK_REVIEW_REQUIRED',projection);
+            const result=await controller.event({expectedWorkspaceRevision:workspaceRevision,today:today(),clockSample:sample,
+                event:{id:newId(),workoutId:active.workoutId,expectedRevision:workoutRevision,at:projection.logicalNow,
+                    approved:true,...(review?{type:'level_remaining',review:structuredClone(review)}:{type:'undo_level_remaining',sourceEventId})}});
             if(result.status==='training_ready')await read();
             return result;
         }),

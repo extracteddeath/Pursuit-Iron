@@ -190,8 +190,8 @@ const physicalTarget=(exerciseId,t)=>{
 };
 // A comparison is a presentation of the exact reviewed values, never a
 // recomputation or a substitute for the controller's approval fingerprint.
-function ProgramChangeComparison({before,after,description}){
-    return h('div',{className:'wpb-program-change-comparison','data-program-change-comparison':true,role:'group','aria-label':description},
+function ProgramChangeComparison({before,after,description,methodChange=false}){
+    return h('div',{className:'wpb-program-change-comparison','data-program-change-comparison':true,'data-reviewed-progression-method':methodChange||undefined,role:'group','aria-label':description},
         h('h4',{className:'wpb-program-change-metric','data-program-change-metric':true},description),
         h('div',{className:'wpb-program-change-before'},h('span',{className:'wpb-program-change-label'},'Before'),
             h('strong',{'data-program-change-before':true},before)),
@@ -7297,9 +7297,9 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 h('p',null,'Week '+d.week+' · '+planExerciseName(visibleSettings.proposal.plan,d.exerciseId)),
                 h(ProgramChangeComparison,{description:'Sets, reps and effort',before:d.from.sets+' × '+d.from.reps.join('–')+' · '+d.from.rir+' RIR',
                     after:d.to.sets+' × '+d.to.reps.join('–')+' · '+d.to.rir+' RIR'}),
-                d.from.method!==d.to.method&&h(ProgramChangeComparison,{description:'Progression method',before:label(d.from.method),after:label(d.to.method)}),
+                d.from.method!==d.to.method&&h(ProgramChangeComparison,{description:'Progression method',methodChange:true,before:label(d.from.method),after:label(d.to.method)}),
                 h('p',{className:'wpb-program-change-impact'},'Weekly working sets '+d.previousSets+' → '+d.proposedSets+'; estimated workout time '+d.beforeSeconds+' → '+d.afterSeconds+' seconds.'),
-                d.from.method!==d.to.method&&h('p',{'data-reviewed-progression-method':true},'Progression: '+label(d.from.method)+' → '+label(d.to.method)+'. A changed method may require reviewed starting-load calibration.'),
+                d.from.method!==d.to.method&&h('p',{className:'wpb-rewrite-support'},'Changing how weights progress may require reviewing your starting weight.'),
                 h('p',null,'Weight progression continues from your recorded workouts.'),
                 visibleSettings.proposal.plan.continuous&&d.from.method!==d.to.method&&h('p',{'data-continuous-week-method-review':true},
                     'Only this week changes. The next week and Coach renewal keep their original progression method.'),

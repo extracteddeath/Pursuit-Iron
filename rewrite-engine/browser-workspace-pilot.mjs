@@ -487,6 +487,8 @@ export async function runBrowserWorkspacePilot(){
             check((await dc.start(req)).status==='training_ready','supplemental audited start');
             const makeSession=()=>createTrainingScreenSession(dc,{today:()=>today,clock:()=>sample,newId:()=> 'supplemental-event-'+(++ids)});
             let ui=makeSession();await ui.select(dp.id);
+            const {verifyMountedEffortRecovery}=await import('./mounted-effort-recovery-pilot.mjs');
+            await verifyMountedEffortRecovery(detached,today);
             const tick=()=>{sample={...sample,wallMs:sample.wallMs+1000,elapsedMs:sample.elapsedMs+1000};};
             for(const r of detached.activeWorkout.rows){tick();check((await ui.event({workspaceRevision:detached.revision,workoutRevision:detached.activeWorkout.revision,type:'complete',rowId:r.id,actual:{load:40,reps:r.target.reps,rir:2,unit:'lb'}})).status==='training_ready','supplemental base completed');}
             const original=structuredClone(detached),baseSample=structuredClone(sample);

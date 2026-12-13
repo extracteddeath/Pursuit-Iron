@@ -5950,6 +5950,9 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 if(token!==generation.current)return;
                 if(result?.reason&&!['training_ready','workout_start_review','screen_equipment_review','training_screen_ready','training_screen_selection_required'].includes(result.status))
                     setMessage(reasonText(result.reason));
+                // The write may already be durable. Keep the recovery review mounted
+                // until Check again reads the authoritative workspace.
+                if(screen?.status==='training_screen_effort_recovery_required'&&result?.reason==='PERSISTENCE_RESULT_UNKNOWN')return;
                 if(after&&!settleTogether)after(result);
                 const next=resultIsScreen?result:await session.read();
                 if(token===generation.current){

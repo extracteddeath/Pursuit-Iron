@@ -37,8 +37,12 @@ async function auditMountedReviewGeometry(page,name,theme){
                     return {height:b.height,width:b.width,contained:b.left>=rect.left-1&&b.right<=rect.right+1,
                         reachable:b.top>=(chrome?.bottom??bounds.top)-1&&b.bottom<=bounds.bottom+1};
                 });
-                const surface=body.closest('section.wpb-rewrite-card'),heading=surface?.querySelector(':scope > h2');
-                if(!surface||!heading)throw Error('Review section heading unavailable');
+                const surface=body.closest('section.wpb-rewrite-card');
+                // Focused workout confirmation uses the app-bar title and a real
+                // session heading instead of a redundant section heading.
+                const scheduled=selector==='[data-scheduled-start-review]';
+                const heading=scheduled?body.querySelector(':scope > [data-scheduled-review-overview] > h3'):surface?.querySelector(':scope > h2');
+                if(!surface||!heading||!heading.textContent.trim()||(scheduled&&surface.getAttribute('aria-label')!=='Confirm workout'))throw Error('Review section heading unavailable: '+selector);
                 surface.scrollIntoView({block:'start',behavior:'instant'});
                 await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
                 const h=heading.getBoundingClientRect(),chrome=root.querySelector('.wpb-rewrite-chrome')?.getBoundingClientRect();

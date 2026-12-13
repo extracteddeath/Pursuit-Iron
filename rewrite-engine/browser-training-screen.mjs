@@ -951,7 +951,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             profileReview=null;
             const current=await read();
             if(!['training_screen_ready','training_screen_selection_required'].includes(current?.status)||
-                current.workspaceRevision!==workspaceRevision||current.selectionLocked)return refuse('PROFILE_VIEW_STALE_OR_ACTIVE');
+                current.workspaceRevision!==workspaceRevision||current.selectionLocked&&!['exercise_setup','exercise_favorite'].includes(type))return refuse('PROFILE_VIEW_STALE_OR_ACTIVE');
             const at=clock().wallMs,requestValue=structuredClone(value);
             if(['weigh_in','body_measurement'].includes(type)&&requestValue?.measurementId===undefined){
                 requestValue.measurementId=newId();

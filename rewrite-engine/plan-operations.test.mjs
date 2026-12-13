@@ -687,6 +687,18 @@ test('planned per-day pair removal owns exact empty groups through Optimize and 
         const reviewed=await reviewPlanOperation(w,q);assert.equal(reviewed.status,'operation_review',JSON.stringify(reviewed));
         assert.deepEqual(JSON.parse(JSON.stringify(portable.options[0].review)),JSON.parse(JSON.stringify(reviewed)));
         const after=reviewed.proposal.plan.weeks[0];
+        assert.equal(after.reviewedExerciseOrder,undefined);
+        // Pair removal keeps the current row order in its own review. After
+        // removal, the ordinary constructor owns order until an order edit.
+        // Build an independent unpaired control and compare executable bytes.
+        const straight=structuredClone(c);
+        straight.input.phases[0].pairs=[];
+        const control=await reviewPlanOperation(initial,request(initial,'create_program',{
+            preferences:straight.preferences,construction:straight,recordConstructionRecipe:true}));
+        assert.equal(control.status,'operation_review',JSON.stringify(control));
+        const straightRows=control.proposal.plan.weeks[0].sessions[0].exercises;
+        assert.deepEqual(straightRows.map(e=>e.slotId),['upper:curl','upper:extension']);
+        assert.deepEqual(after.sessions[0].exercises.map(e=>e.slotId),['upper:extension','upper:curl']);
         assert.deepEqual(after.sessions[0].executionGroups??[],[]);
         assert.deepEqual(after.constructionLimits.swapPolicy.pairs,[]);
         assert.equal(after.reviewedPairEdit,true);
@@ -699,14 +711,18 @@ test('planned per-day pair removal owns exact empty groups through Optimize and 
         const remaining=await reviewPlannedPairRemovals(changed.workspace,{...scope,expectedWorkspaceRevision:changed.workspace.revision,expectedPlanRevision:np.revision},EXERCISES);
         assert.equal(remaining.status,'planned_pair_removals_ready');assert.deepEqual(remaining.options,[]);
         assert.equal(saved.status,'saved_construction_ready',JSON.stringify(saved));
+        const {createBrowserTrainingController}=await import('./browser-training-controller.mjs');
+        const controller=createBrowserTrainingController({read:async()=>structuredClone(changed.workspace)});
         for(const operation of ['optimize','refresh']){
-            const rr=await reviewPlanOperation(changed.workspace,{operation,expectedWorkspaceRevision:changed.workspace.revision,sourcePlanId:np.id,expectedPlanRevision:np.revision,targetPolicyVersion:np.policyVersion,construction:saved.construction,scopeWeekIds:np.weeks.map(w=>w.id),recordConstructionRecipe:true});
+            const rr=await controller.reviewPlan({operation,expectedWorkspaceRevision:changed.workspace.revision,sourcePlanId:np.id,expectedPlanRevision:np.revision,targetPolicyVersion:np.policyVersion,construction:saved.construction,scopeWeekIds:np.weeks.map(w=>w.id),recordConstructionRecipe:true});
             assert.ok(['operation_unchanged','operation_review'].includes(rr.status),JSON.stringify(rr));
             const reconstructed=rr.status==='operation_review'?(await accept(changed.workspace,rr)).workspace:changed.workspace;
             assert.ok(reconstructed,JSON.stringify(rr));
             const weeks=reconstructed.plans[0].weeks;
             assert.deepEqual(weeks[0].sessions[0].executionGroups??[],[]);
-            assert.deepEqual(weeks[0].sessions[0].exercises,after.sessions[0].exercises);
+            assert.deepEqual(weeks[0].sessions[0].exercises,straightRows);
+            assert.deepEqual(weeks[0].sessions[0].exercises,[after.sessions[0].exercises[1],after.sessions[0].exercises[0]]);
+            assert.deepEqual(weeks[1].sessions,p.weeks[1].sessions);
             assert.deepEqual(weeks[1].sessions[0].executionGroups,p.weeks[1].sessions[0].executionGroups);
             assert.deepEqual(reconstructed.history,w.history);
         }

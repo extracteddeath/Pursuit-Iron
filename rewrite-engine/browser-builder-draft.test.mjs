@@ -1184,6 +1184,17 @@ test('named Beginner method executes two linked waves with atomic basis advancem
     assert.equal(normalizeBuilderChoices({...q,phases:[{phase:'strength_accumulation',weeks:2}]}).reason,'BEGINNER_LINKED_WAVE_REQUIRED');
     const input={...n.input,catalog:EXERCISES};
     assert.equal(compileAutomaticIntent({...input,phases:input.phases.map(p=>({...p,anchors:p.anchors.slice(1)}))}).reason,'BEGINNER_LINKED_WAVE_REQUIRED');
+    const compiled=compileAutomaticIntent(input);
+    assert.equal(compiled.status,'automatic_intent_compiled');
+    assert.deepEqual(compiled.assumptions.namedBeginnerGluteReference,{policy:'named-beginner-mandatory-glute-v1',previousCeiling:10000,ceiling:12000,requiredFractionalDose:12000,empiricalIndividualLimit:false});
+    assert.equal(compiled.contract.athleteDoseBounds.find(t=>t.id==='fractional.glutes').max,12000);
+    assert.equal(compiled.contract.athleteDoseBounds.find(t=>t.id==='direct.glutes').max,10000);
+    const explicit={...input,athlete:{...input.athlete,reviewedDoseBounds:[{id:'fractional.glutes',min:4000,preferred:6000,max:10000}]}};
+    const explicitCompiled=compileAutomaticIntent(explicit);
+    assert.equal(explicitCompiled.status,'automatic_intent_compiled');
+    assert.equal(explicitCompiled.assumptions.namedBeginnerGluteReference,undefined);
+    assert.equal(explicitCompiled.contract.athleteDoseBounds.find(t=>t.id==='fractional.glutes').max,10000);
+    assert.notEqual(planAutomaticCycle(explicit).status,'cycle_constructed_for_review');
     const result=planAutomaticCycle(input);assert.equal(result.status,'cycle_constructed_for_review',JSON.stringify({reason:result.reason,detail:result.detail}).slice(0,12000));
     const weeks=result.proposal.weeks;assert.equal(weeks.length,8);
     for(const w of weeks){assert.equal(w.audit.status,'pass');assert.ok(w.audit.days.every(d=>d.seconds<=7200));

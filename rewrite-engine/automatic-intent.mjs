@@ -1,4 +1,4 @@
-import {automaticSplitMatches,validPhulBlock,validPhatBlock,validMainLiftWaveBlock,validTexasBlock,validBeginnerWaveBlock,TIERED_WAVE_SCHEMES,validTieredWaveBlock,validGzclpBlock,validStrengthFullBlock} from './automatic-topologies.mjs';
+import {automaticSplitMatches,validPhulBlock,validPhatBlock,validMainLiftWaveBlock,validTexasBlock,validBeginnerWaveBlock,TIERED_WAVE_SCHEMES,validTieredWaveBlock,validGzclpBlock,validStrengthFullBlock,validSbdBlock} from './automatic-topologies.mjs';
 import {reviewConstrainedSession} from './constrained-session-policy.mjs';
 import {compilePercentagePrescription} from './percentage-prescription.mjs';
 import {allocateAutomaticExposures} from './automatic-exposures.mjs';
@@ -479,6 +479,7 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,comp
             return fail('TIERED_WAVE_COMPLETE_ANCHORS_REQUIRED',p.id);
         if(input.split==='gzclp'&&!validGzclpBlock(input.days,p.phase,p.weeks,p.anchors))return fail('GZCLP_COMPLETE_TIERED_ANCHORS_REQUIRED',p.id);
         if(input.split==='strength_fb'&&!validStrengthFullBlock(input.days,p.phase,p.weeks,p.anchors))return fail('STRENGTH_FULL_BODY_ANCHORS_REQUIRED',p.id);
+        if(input.split==='sbd_power'&&!validSbdBlock(input.days,p.phase,p.weeks,p.anchors))return fail('SBD_COMPETITION_ANCHORS_REQUIRED',p.id);
         // An audited archived roster can contain an explicitly saved
         // lift outside automatic day-intent rules (e.g. deadlift on Pull).
         // For migration-only seed compilation, use the reference dose

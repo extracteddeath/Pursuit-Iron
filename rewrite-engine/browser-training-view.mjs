@@ -7901,7 +7901,8 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                     firstSlot&&warmupContext&&warmupEditor?.workoutId===active.workoutId&&warmupEditor.slotId===row.identity.slotId&&
                         h(ManualWarmupPanel,{context:warmupContext,stock:warmupStock,busy,onChange:editManualWarmup,onClose:()=>setWarmupEditor(null)}),
                     firstSlot&&setupCues.length>0&&h('details',{'data-workout-setup-cues':id},h('summary',null,'Saved setup cues'),h('p',{className:'wpb-rewrite-support'},'Exercise reminders only; verify the actual equipment.'),h('dl',null,setupCues.map(f=>h('div',{key:f.key},h('dt',null,f.key),h('dd',null,f.value))))),
-                    firstSlot&&notes.length>0&&h('div',{'data-workout-exercise-notes':id},
+                    firstSlot&&notes.length>0&&h('details',{'data-workout-exercise-notes':id,className:'wpb-workout-pinned-notes'},
+                        h('summary',null,'Pinned notes ('+notes.length+')'),
                         notes.map(n=>h(UiCard,{key:n.id,className:'wpb-rewrite-card'},
                             h('p',null,'Pinned · '+label(id)),h('p',null,n.text)))),
                     firstSlot&&issued?.liveAddition===true&&h('p',{'data-live-added-exercise':true},freestyleActive?'Added to Freestyle · manual targets':'Added for this workout · manual targets; original program unchanged.'),
@@ -7977,7 +7978,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 rest:clock.remainingSeconds,restMax:Math.ceil((active.timer.control?.maximumMs??(active.timer.deadline-active.timer.startedAt))/1000),
                 paused:clock.paused===true,focus:focusMode,narrowSet:true,palette:THEMES[frameTheme].palette,
                 formattedTime:Math.floor(clock.remainingSeconds/60)+':'+String(clock.remainingSeconds%60).padStart(2,'0'),
-                exactCountdown:true,disabled:busy,
+                exactCountdown:true,compactControls:true,disabled:busy,
                 onReset:!active.timer.executionGroupId&&!active.rows.some(r=>r.kind==='extension'&&r.status==='pending')?
                     ()=>adjustRest(undefined,false,'restart'):undefined,
                 onPause:!active.timer.executionGroupId&&!active.rows.some(r=>r.kind==='extension'&&r.status==='pending')&&clock.remainingSeconds>0?

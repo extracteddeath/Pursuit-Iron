@@ -1007,7 +1007,7 @@ function startWorkout(workspace,request,shadow){
             timingExercises.push({...e,setupSeconds});
             exercises.push({identity,unit:inventory.unit,role:p.role,activeSeconds:e.activeSeconds,
                 percentageProtocol:structuredClone(protocol),percentageBasis:structuredClone(basis),
-                percentageInventory:structuredClone(b.inventory),targets:[...warmups.targets,...targets]});
+                percentageInventory:structuredClone(b.inventory),...(b.logicalPercentageStock===true?{logicalPercentageStock:true}:{}),targets:[...warmups.targets,...targets]});
             reviews.push({slotId:e.slotId,reason:reviewed.reason,referenceId:reviewed.referenceId,
                 percentageBasis:structuredClone(basis)});
             continue;

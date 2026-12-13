@@ -257,7 +257,28 @@ let browser;
 try{
     browser=await puppeteer.launch({executablePath:process.env.CHROME_BIN||'/usr/bin/google-chrome',
         headless:true,protocolTimeout:process.env.PURSUIT_FREESTYLE_ONLY==='1'?2400000:uiBatchOnly||process.env.PURSUIT_SPECIALIZED_RECOVERY==='1'?1080000:600000,args:['--no-sandbox','--disable-dev-shm-usage']});
-    if(process.env.PURSUIT_SHORT_BODYWEIGHT_DOSE_ONLY==='1'){
+    if(process.env.PURSUIT_DEFINITIVE_COMPACT_ONLY==='1'){
+        const context=await browser.createBrowserContext(),page=await context.newPage();
+        try{
+            await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+            await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
+            let stylesReady=false;
+            await page.exposeFunction('prepareVerifiedOverviewStyles',async()=>{
+                if(!stylesReady){for(const url of ['/app.css','/modules/rewrite-training.css','/modules/workout-machine-switch.css'])await page.addStyleTag({url});stylesReady=true;}
+                return true;
+            });
+            await page.exposeFunction('setDefinitiveCompactViewport',(width,height)=>page.setViewport({width,height,deviceScaleFactor:2,isMobile:true,hasTouch:true}).then(()=>true));
+            if(screenshotDir)await page.exposeFunction('captureVerifiedOverview',name=>capture(page,name).then(()=>true));
+            const markers=new Map();
+            page.on('console',message=>{const line=message.text(),match=/^(M3E_DEFINITIVE_EIGHT_SET_FIT|M3E_COMPACT_NOTES_SAVE|M3E_MOUNTED_TUNING_REST_UNDO) (.+)$/.exec(line);if(match){markers.set(match[1],JSON.parse(match[2]));console.log(line);}});
+            const result=await page.evaluate(async()=>{const {runDefinitiveCompactLoggerPilot}=await import('/rewrite-engine/browser-workspace-pilot.mjs');return runDefinitiveCompactLoggerPilot();});
+            assert.deepEqual(result,{actual:true,coldReplay:true,legacyUnchanged:true});
+            const fit=markers.get('M3E_DEFINITIVE_EIGHT_SET_FIT');
+            assert.ok(fit?.actual&&fit.geometry.rows===8&&fit.geometry.contained&&fit.geometry.nonoverlap&&fit.geometry.touch&&fit.geometry.rest&&fit.geometry.footerInFlow&&fit.keyboardHeightRetained&&fit.readOnly&&fit.receiptDose);
+            assert.ok(Object.values(markers.get('M3E_COMPACT_NOTES_SAVE')??{}).length===7&&Object.values(markers.get('M3E_COMPACT_NOTES_SAVE')).every(v=>v===true));
+            console.log('M3E_FOCUSED_COMPACT_LOGGER',JSON.stringify(result));
+        }finally{await context.close();}
+    }else if(process.env.PURSUIT_SHORT_BODYWEIGHT_DOSE_ONLY==='1'){
         const context=await browser.createBrowserContext(),page=await context.newPage();
         try{
             page.on('pageerror',e=>console.error('SHORT_BODYWEIGHT_DOSE_PAGE_ERROR',e.stack??String(e)));

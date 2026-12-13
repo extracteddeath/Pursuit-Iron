@@ -2997,7 +2997,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
         await click('[data-builder-go-to="6"]');await wait(()=>host.querySelector('[data-builder-choice-details]'),'PHUL final choices');await idle();
         const phulChoices=host.querySelector('[data-builder-choice-details]');
         const phulBlocks=[...phulChoices.querySelectorAll('.wpb-builder-review-blocks > li')];
-        const phulLiftRows=[...phulChoices.querySelectorAll('[data-builder-review-section="3"] details li')].map(li=>li.textContent);
+        const phulLiftRows=[...phulChoices.querySelectorAll('[data-builder-review-section="4"] details li')].map(li=>li.textContent);
         check(phulBlocks.length===1&&phulBlocks[0].querySelector('strong')?.textContent==='Strength + hypertrophy'&&phulBlocks[0].querySelector('span')?.textContent==='4 weeks'&&phulLiftRows.length===4&&['d1 · Barbell Bench · 3 sets','d1 · Barbell Row · 3 sets','d2 · Back Squat · 3 sets','d2 · Rdl · 3 sets'].every(s=>phulLiftRows.some(t=>t===s||t.startsWith(s+' · '))),'exact reviewed choices and early required lifts');
         const phulDetails=phulChoices.querySelector('details');check(phulDetails,'PHUL detailed choices');phulDetails.open=true;phulDetails.scrollIntoView({block:'center',behavior:'instant'});await capture('program-gallery-phul-choices');
         const reviewPhul=async()=>{

@@ -1277,6 +1277,45 @@ try{
                     await navigate(page,destination);
                     await auditMountedDestinationGeometry(page,destination);
                     await capture(page,route+'-'+destination.toLowerCase());
+                    if(destination==='Program'){
+                        const before=await snapshot(),original=page.viewport();
+                        const selectedWeek=await page.$eval('[data-program-edit-week]',el=>({original:el.value,planned:[...el.options].find(o=>/· Planned$/i.test(o.textContent.trim()))?.value}));
+                        assert.ok(selectedWeek.planned,'recommended fixture includes an unissued week');
+                        const geometry=[];
+                        try{
+                            await page.select('[data-program-edit-week]',selectedWeek.planned);
+                            await page.waitForSelector('[data-program-day-scope]:not(:disabled)');
+                            const day=await page.$eval('[data-program-day-scope]',el=>[...el.options].find(o=>o.value)?.value);
+                            assert.ok(day);await page.select('[data-program-day-scope]',day);
+                            await page.waitForSelector('[data-program-exercise-scope]:not(:disabled)');
+                            const slot=await page.$eval('[data-program-exercise-scope]',el=>[...el.options].find(o=>o.value)?.value);
+                            assert.ok(slot);await page.select('[data-program-exercise-scope]',slot);
+                            await page.waitForFunction(slot=>document.querySelector('[data-program-exercise-scope]')?.value===slot&&document.querySelector('.wpb-rewrite-program-edit-heading')?.textContent==='Exercise settings',{},slot);
+                            await page.evaluate(()=>{window.__adaptiveProgramPane=document.querySelector('[data-program-edit-pane]');});
+                            for(const width of [320,393,840,1280]){
+                                await page.setViewport({...original,width,height:width>=840?900:852});
+                                const row=await page.$eval('[data-program-adaptive-workspace]',async el=>{
+                                    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+                                    const context=el.querySelector('[data-program-day-context]'),pane=el.querySelector('[data-program-edit-pane]'),bounds=el.getBoundingClientRect(),a=context.getBoundingClientRect(),b=pane.getBoundingClientRect();
+                                    const available=el.clientWidth,split=b.left>=a.right-1&&Math.abs(b.top-a.top)<=2;
+                                    return {available,split,samePane:window.__adaptiveProgramPane===pane,contained:[a,b].every(r=>r.left>=bounds.left-1&&r.right<=bounds.right+1),overflow:el.scrollWidth>available+1,
+                                        scope:context.querySelector('[data-program-exercise-scope]').value,touch:context.querySelector('[data-program-exercise-scope]').getBoundingClientRect().height};
+                                });
+                                assert.ok(row.samePane&&row.contained&&!row.overflow&&row.scope===slot&&row.touch>=47.9&&row.split===(row.available>=640),JSON.stringify(row));
+                                geometry.push({width,...row});
+                                await page.$eval('[data-program-adaptive-workspace]',el=>el.scrollIntoView({block:'start',behavior:'instant'}));
+                                await capture(page,route+'-program-adaptive-editor-'+width);
+                            }
+                            assert.ok(geometry.some(row=>row.split),'expanded viewport must make the actual Program pane wide enough for two columns');
+                            assert.deepEqual(await snapshot(),before,'adaptive Program geometry and selection are read-only');
+                            console.log('M3E_PROGRAM_ADAPTIVE_GEOMETRY',JSON.stringify({actual:true,geometry,immutable:true}));
+                        }finally{
+                            await page.setViewport(original);
+                            await page.evaluate(()=>{delete window.__adaptiveProgramPane;});
+                            await page.select('[data-program-day-scope]','');
+                            await page.select('[data-program-edit-week]',selectedWeek.original);
+                        }
+                    }
                     if(destination==='Exercises'){
                         await page.waitForSelector('.wpb-library-filter-strip--muscles button',{timeout:30000});
                         const filters=await page.evaluate(async()=>{

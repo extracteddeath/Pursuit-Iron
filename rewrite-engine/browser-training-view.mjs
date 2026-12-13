@@ -6785,6 +6785,15 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
     const jumpCoachSection=key=>jumpManagementSection('coach',key);
     const fromProgramShare=page==='Data'&&settingsFocus==='program-share';
     const parentPage=settingsPanel||fromSettingsDirectory?'Settings':fromProgramShare?'Program':{Program:'Plan',Coach:'Program',History:'Progress',Strength:'Progress',Settings:'Profile',Gyms:'Profile',Recovery:'Profile',Data:'Profile',Workout:'Home',Alternatives:'Plan',Notes:active?'Workout':'History','Workout equipment':'Workout'}[page];
+    if(screen?.status==='training_screen_effort_recovery_required')return h(OriginalAppFrame,{theme:frameTheme,palette:THEMES[frameTheme].palette,adaptive:true,rootProps:{className:'wpb-rewrite-shell','data-rewrite-app-shell':true},frameClassName:'wpb-rewrite-tab-shell'},
+        h('main',{className:'wpb-rewrite-training','aria-busy':busy,'data-active-effort-recovery':true},
+            h(UiRootHeader,{title:'Resume saved workout'}),
+            h(UiCard,{className:'wpb-rewrite-card'},h('h2',null,'Your workout needs a small compatibility update'),
+                h('p',null,'Your completed sets, weights, reps, effort reports and rest timer have been checked. Confirm to keep them and continue your workout.'),
+                h('p',null,'This will not change your program or delete any workout history.'),
+                message&&h('p',{role:'status'},message),
+                action('Confirm and resume',()=>run(()=>session.acceptEffortRecovery({review:screen.effortRecovery,accepted:true}),result=>{if(result.status==='training_ready')setPage('Workout');}),busy,'primary',{'data-confirm-effort-recovery':true}),
+                action('Check again',()=>run(()=>session.read(),null,true),busy,'text'))));
     return h(OriginalAppFrame,{theme:frameTheme,palette:THEMES[frameTheme].palette,adaptive:true,rootProps:{className:'wpb-rewrite-shell','data-rewrite-app-shell':true},frameClassName:'wpb-rewrite-tab-shell'+(page==='Workout'&&active?' wpb-m3-workout-shell':'')},
         h('main',{ref:trainingRoot,onPointerDownCapture:page==='Workout'?dismissWorkoutNumericSelection:undefined,className:'wpb-rewrite-training'+(page==='Home'?' wpb-home':page==='Plan'?' wpb-plan':page==='Workout'?' wpb-workout':PROGRESS_PAGES[page]?' wpb-progress':''),'aria-busy':busy,'data-rewrite-page':page,'data-program-focused-review':focusedProgramReview||undefined,'data-freestyle-focused-review':focusedFreestyleReview||undefined,'data-scheduled-focused-review':focusedScheduledReview||undefined,'data-scheduled-focused-preparation':focusedScheduledPreparation||undefined,'data-plan-creation':creatingPlan||undefined,'data-focus-mode':page==='Workout'?'false':undefined},
         h('div',{className:'wpb-rewrite-chrome'},

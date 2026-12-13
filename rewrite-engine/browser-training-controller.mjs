@@ -517,6 +517,14 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
         clockView=null;
         const w=await store.read();
         const activeId=w.activeWorkout?.issuance?.planId;
+        if(w.activeWorkout?.issuance?.effortEvidencePolicy===undefined&&w.activeWorkout?.events?.some(e=>e.actual?.rirSource==='prefilled')){
+            const replay=restoreWorkout(w.activeWorkout);
+            if(replay.reason==='TRANSITIONAL_EFFORT_POLICY_REVIEW_REQUIRED'){
+                const review=await reviewActiveEffortReconciliation(w,{expectedWorkspaceRevision:w.revision,expectedRevision:w.activeWorkout.revision});
+                if(review.status!=='active_effort_reconciliation_review')return refused(review.reason);
+                return {status:'training_screen_effort_recovery_required',workspaceRevision:w.revision,selectionLocked:true,library:[],effortRecovery:review};
+            }
+        }
         let freestyleView=null;
         if(w.activeWorkout?.issuance?.freestyle){
             const r=restoreWorkout(w.activeWorkout);

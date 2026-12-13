@@ -58,6 +58,13 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
     };
     return Object.freeze({
         read:()=>exclusive(read),
+        acceptEffortRecovery:({review,accepted}={})=>exclusive(async()=>{
+            const current=await read();
+            if(accepted!==true||current.status!=='training_screen_effort_recovery_required'||JSON.stringify(current.effortRecovery)!==JSON.stringify(review))return refuse('EXACT_EFFORT_RECOVERY_APPROVAL_REQUIRED');
+            const result=await controller.acceptActiveEffortReconciliation({review:structuredClone(review),accepted:true});
+            if(result.status==='training_ready')await read();
+            return result;
+        }),
         invalidateFreestyleReviews,
         invalidateStartReview,
         invalidatePlanSettingsReview,

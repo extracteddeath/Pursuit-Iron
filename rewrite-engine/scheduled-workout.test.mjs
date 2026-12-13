@@ -5288,7 +5288,12 @@ test('active transitional effort repair is explicit, exact, atomic and idempoten
     let saved=structuredClone(base),writes=0;
     const store={read:async()=>structuredClone(saved),compareAndSwap:async(expected,next)=>{
         assert.equal(expected.revision,saved.revision);assert.equal(expected.fingerprint,await fingerprint(saved));saved=structuredClone(next);writes++;return true;}};
-    const controller=createBrowserTrainingController(store),result=await controller.acceptActiveEffortReconciliation({review,accepted:true});
+    const controller=createBrowserTrainingController(store);
+    const {createTrainingScreenSession}=await import('./browser-training-screen.mjs');
+    const screen=createTrainingScreenSession(controller,{clock:()=>({wallMs:active.lastEventAt,elapsedMs:1000,timebaseId:'test'}),today:()=> '2026-12-01',newId:()=> 'recovery'});
+    const blocked=await screen.read();assert.equal(blocked.status,'training_screen_effort_recovery_required');assert.deepEqual(blocked.effortRecovery,review);
+    assert.equal((await screen.acceptEffortRecovery({review,accepted:false})).reason,'EXACT_EFFORT_RECOVERY_APPROVAL_REQUIRED');assert.equal(writes,0);
+    const result=await screen.acceptEffortRecovery({review,accepted:true});
     assert.equal(result.status,'training_ready',JSON.stringify(result));assert.equal(writes,1);
     assert.deepEqual(saved,{...before,revision:before.revision+1,activeWorkout:active});
     assert.equal((await controller.acceptActiveEffortReconciliation({review,accepted:true})).reason,'ALREADY_APPLIED');assert.equal(writes,1);

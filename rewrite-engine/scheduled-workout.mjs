@@ -998,24 +998,28 @@ function startWorkout(workspace,request,shadow){
         // A genuinely new ordinary exercise does not need a pre-workout
         // calibration. Keep every other refusal (invalid explicit load,
         // missing/corrupt history, special method, recovery) authoritative.
-        if(reviewed.reason==='CALIBRATION_REQUIRED'&&b.calibrationLoad===undefined&&
+        const exactFirstHistory=history.filter(h=>h?.unit===inventory.unit&&Object.keys(identity).every(k=>h.identity?.[k]===identity[k]));
+        const onlyUnperformedFirstVisits=reviewed.reason==='FIRST_EXPOSURE_NO_ACTUAL_LOAD'&&exactFirstHistory.length>0&&
+            exactFirstHistory.every(h=>h.firstExposureLoad==='first-exposure-load-v2'&&h.verified===true&&h.completed===true&&
+                Array.isArray(h.sets)&&h.sets.length===h.plannedWorkingSets&&h.sets.every(s=>s.status==='skipped')&&
+                workspace.finishedWorkouts?.some(w=>w.workoutId===h.workoutId)&&!checkKnownEvidence(identity,inventory.unit,h.receiptId));
+        if((reviewed.reason==='CALIBRATION_REQUIRED'&&!exactFirstHistory.length||onlyUnperformedFirstVisits)&&b.calibrationLoad===undefined&&
             b.positionBaselines===undefined&&b.restoration===undefined&&b.strengthBasis===undefined&&
             b.manualPrescription===undefined&&b.manualInventory===undefined&&
-            !accessoryBoundary&&!legacyExit&&!reviewedCustomRestoration&&!customCatalog&&!legacyAdvanced&&
-            !shadow&&!returning&&!temporaryRequest&&!request.shortSession&&returnHistory.status==='ordinary_history'&&
+            !accessoryBoundary&&!legacyExit&&!reviewedCustomRestoration&&!legacyAdvanced&&
+            !shadow&&!returning&&!temporaryRequest&&returnHistory.status==='ordinary_history'&&
             !p.strengthScheme&&!curve&&!p.advancedTechnique&&!p.percentageProtocol&&!owned(p)&&
             !e.userOwned&&!e.protected&&!week.protectedSlotIds?.includes(e.slotId)&&
             ['hypertrophy_compound','hypertrophy_isolation'].includes(p.role)&&
             ['double','dynamic','linear'].includes(progressionContext.method)&&
             ['foundation','hypertrophy_accumulation','mixed_accumulation','strength_accumulation'].includes(progressionContext.phase)&&
-            (p.loadingMode??'external_load')==='external_load'&&inventory.loads.some(n=>n>0)&&
-            !(session.executionGroups??[]).some(g=>g.optionIds.includes(e.slotId))&&
-            !history.some(h=>h?.unit===inventory.unit&&Object.keys(identity).every(k=>h.identity?.[k]===identity[k]))){
+            (p.loadingMode??'external_load')==='external_load'&&inventory.loads.some(n=>n>0)){
             const targets=Array.from({length:e.sets},()=>({kind:'working',owner:'prescription',load:null,
                 unit:inventory.unit,reps:p.reps[0],rir:p.rir,restSeconds:p.restSeconds}));
             timingExercises.push({...e});
             exercises.push({identity,unit:inventory.unit,role:p.role,activeSeconds:e.activeSeconds,progressionContext,
-                firstExposureLoad:{policyVersion:'first-exposure-load-v1',inventory:structuredClone(b.inventory)},targets});
+                ...(customCatalog?{customCatalog:structuredClone(customCatalog)}:{}),
+                firstExposureLoad:{policyVersion:'first-exposure-load-v2',inventory:structuredClone(b.inventory)},targets});
             reviews.push({slotId:e.slotId,reason:'FIRST_EXPOSURE_LOAD_UNSET',referenceId:null});
             continue;
         }

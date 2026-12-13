@@ -5761,3 +5761,60 @@ test('session-only substitution audits and executes one replacement while retain
     assert.deepEqual(w.plans[0].weeks.map(q=>q.sessions),before.plans[0].weeks.map(q=>q.sessions));
     console.log('M3E_SESSION_ONLY_SUBSTITUTION',JSON.stringify({actual:true,sourceAudit:true,consent:true,forgeryRefused:true,blankReplacementLoad:true,actualReplacementReceipt:true,coldReplay:true,originalReturn:true,sourceProgressionRetained:true,planPrescriptionsUnchanged:true}));
 });
+
+
+for(const topBackoff of [false,true])test('first strength discovery '+(topBackoff?'top backoff':'straight')+' preserves warmup actuals and cold replay',async()=>{
+    const {compileTopBackoff}=await import('./strength-scheme.mjs');
+    let w=setup(),p=w.plans[0];p.preferences.includeWarmups=true;
+    for(const week of p.weeks){
+        week.phase='strength_accumulation';week.sessions=week.sessions.filter(s=>s.dayId==='upper');
+        const scheme=topBackoff?compileTopBackoff({phase:week.phase,role:'primary_strength',sets:3,rir:2,experience:'advanced'}):null;
+        week.sessions[0].exercises=[{...exercise('upper:bench','barbell_bench'),
+            prescription:{role:'primary_strength',reps:[3,5],rir:2,restSeconds:180,progressionMethod:'double',...(scheme?{strengthScheme:scheme}:{})}}];
+    }
+    delete p.calendar;p.calendar=initializeCalendar(p,{}).calendar;
+    const before=structuredClone(w),q=startReq(w);delete q.equipment[0].calibrationLoad;
+    const first=startScheduledWorkout(w,q);
+    assert.equal(first.status,'training_ready',JSON.stringify(first).slice(0,3000));w=first.workspace;
+    assert.equal(first.reviews[0].reason,'FIRST_STRENGTH_DISCOVERY');
+    assert.ok(w.activeWorkout.rows.every(r=>r.issuedTarget.load===null&&r.actual===null));
+    assert.deepEqual(w.activeWorkout.rows.filter(r=>r.kind==='warmup').map(r=>r.target.reps),[5,3,1]);
+    const forged=structuredClone(w.activeWorkout.issuance);forged.exercises[0].targets[0].load=30;
+    assert.equal(issueWorkout(forged).reason,'INVALID_FIRST_EXPOSURE_LOAD');
+    for(const row of w.activeWorkout.rows.filter(r=>r.kind==='warmup')){
+        const logged=applyScheduledWorkoutEvent(w,event(w,'complete',{rowId:row.id,actual:{load:30,reps:row.target.reps,rir:null,unit:'lb'}}));
+        assert.equal(logged.status,'training_ready',JSON.stringify(logged).slice(0,2000));w=logged.workspace;
+    }
+    const top=w.activeWorkout.rows.find(r=>r.position===1);
+    const actual={load:80,reps:5,rir:2,unit:'lb'};
+    const invalid=applyScheduledWorkoutEvent(w,event(w,'complete',{rowId:top.id,actual:{...actual,load:81}}));
+    assert.notEqual(invalid.status,'training_ready');
+    let log=applyScheduledWorkoutEvent(w,event(w,'complete',{rowId:top.id,actual}));
+    assert.equal(log.status,'training_ready',JSON.stringify(log).slice(0,3000));w=log.workspace;
+    const pending=()=>w.activeWorkout.rows.filter(r=>r.kind==='working'&&r.status==='pending');
+    assert.ok(pending().every(r=>r.issuedTarget.load===null&&r.target.load===(topBackoff?70:null)));
+    const undone=applyScheduledWorkoutEvent(w,event(w,'undo',{rowId:top.id}));
+    assert.equal(undone.status,'training_ready',JSON.stringify(undone).slice(0,2000));w=undone.workspace;
+    assert.ok(pending().every(r=>r.target.load===null));
+    log=applyScheduledWorkoutEvent(w,event(w,'complete',{rowId:top.id,actual}));
+    assert.equal(log.status,'training_ready');w=log.workspace;
+    assert.deepEqual(restoreWorkout(JSON.parse(JSON.stringify(w.activeWorkout))).state,w.activeWorkout);
+    for(const row of pending()){
+        log=applyScheduledWorkoutEvent(w,event(w,'complete',{rowId:row.id,
+            actual:{load:topBackoff?70:80,reps:topBackoff?6:5,rir:topBackoff?3:2,unit:'lb'}}));
+        assert.equal(log.status,'training_ready',JSON.stringify(log).slice(0,3000));w=log.workspace;
+    }
+    const done=applyScheduledWorkoutEvent(w,event(w,'finish'));
+    assert.equal(done.status,'training_ready',JSON.stringify(done).slice(0,2000));w=done.workspace;
+    assert.ok(w.finishedWorkouts[0].issuance.exercises[0].targets.every(t=>t.load===null));
+    const derived=workoutReceipts(restoreWorkout(JSON.parse(JSON.stringify(w.finishedWorkouts[0]))).state);
+    assert.deepEqual(derived.receipts,w.coachingReceipts);assert.deepEqual(derived.warmupReceipts,w.warmupReceipts);
+    assert.equal(w.coachingReceipts[0].sets.length,3);assert.equal(w.warmupReceipts.length,3);
+    const next=startReq(w,'2026-12-08','second-strength');delete next.equipment[0].calibrationLoad;
+    const second=startScheduledWorkout(w,next);
+    assert.equal(second.status,'training_ready',JSON.stringify(second).slice(0,3000));
+    assert.equal(second.reviews[0].referenceId,w.coachingReceipts[0].receiptId);
+    assert.ok(second.workspace.activeWorkout.rows.filter(r=>r.kind==='working').every(r=>r.target.load>0));
+    assert.deepEqual(w.history,before.history);
+    console.log('M3E_FIRST_STRENGTH_DISCOVERY',JSON.stringify({topBackoff,actual:true,blankWarmups:true,actualDerivedBackoffs:topBackoff,undo:true,stockRefused:true,coldReplay:true,warmupReceipts:3,workingReceipts:3,nextFromActual:true}));
+});

@@ -17,6 +17,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Check changed browser and engine module syntax
+        run: |
+          for module in browser-training-view browser-training-screen browser-training-controller browser-builder-choices browser-builder-draft automatic-topologies scheduled-workout session-runtime warmup-policy; do
+            node --check "rewrite-engine/$module.mjs"
+          done
       - name: Pairing, average drafts and reviewed tuning
         run: |
           set -o pipefail

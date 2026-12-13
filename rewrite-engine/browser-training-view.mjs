@@ -2365,7 +2365,7 @@ function VerifiedOverviewTrend({points,unit}){
 }
 function VerifiedProgressOverview({model,scopes,busy,navigationBusy=busy,onScope,onVolume,onStrength,onDay,onImprovement}){
     if(!model)return null;
-    if(model.status!=='ready')return section('Training overview',h('p',null,'Recent activity is unavailable. Verified individual records remain accessible below.'));
+    if(model.status!=='ready')return section('Training overview',h('p',null,'Recent activity is unavailable. You can still view individual workout records below.'));
     const m=model,w=m.week,n=v=>Number(v).toLocaleString(undefined,{maximumFractionDigits:1});
     const scopePeers=setupScopePeers(scopes,'equipmentLabels');
     const scopeName=id=>{const s=scopes.find(v=>v.id===id);return s?[(s.exerciseName??exerciseName(s.exerciseId)),setupScopeText(s,s.equipmentLabels,scopePeers),s.unit].join(' · '):id;};
@@ -2375,33 +2375,26 @@ function VerifiedProgressOverview({model,scopes,busy,navigationBusy=busy,onScope
         section('Last 7 days',h('div',{className:'wpb-progress-week-content'},
             h('div',{className:'wpb-progress-week-hero'},h('p',{className:'wpb-rewrite-support'},m.from+' – '+m.through+' · '+m.timeZone),
             h('h3',{'data-overview-workouts':w.workouts},h('strong',null,w.workouts),h('span',null,' completed '+(w.workouts===1?'workout':'workouts')))),
-            m.partial&&h('p',{className:'wpb-rewrite-support'},'Verified replacement history only. Older archived or unmatched activity is not included.'),
+            m.partial&&h('p',{className:'wpb-rewrite-support'},'Some older workouts are not included in this summary.'),
             h('dl',{className:'wpb-rewrite-record-grid wpb-overview-week-metrics'},
                 h('div',null,h('dt',null,'Working sets'),h('dd',{'data-overview-working-sets':w.workingSets},w.workingSets)),
                 h('div',null,h('dt',null,'Reps'),h('dd',{'data-overview-reps':w.totalReps},w.totalReps)),
                 ...Object.entries(w.loadVolumeByUnit).map(([unit,value])=>h('div',{key:unit},h('dt',null,unit+' × reps'),h('dd',{'data-overview-volume-unit':unit,'data-overview-volume':value},n(value)))),
-                h('div',null,h('dt',null,'Recorded timer'),h('dd',{'data-overview-duration-ms':w.durationMs},Math.floor(durationMinutes/60)+'h '+durationMinutes%60+'m'))),
-            w.incompleteDurations>0&&h('p',{className:'wpb-rewrite-support'},w.incompleteDurations+' workout timers have incomplete elapsed evidence; unmeasured time is excluded.'),
-            action('View logged muscle volume',onVolume,busy,'tonal'),
-            w.workouts>0&&h(RecapImage,{kind:'weekly-recap',title:'Training recap',subtitle:m.from+' – '+m.through+' · '+m.timeZone,busy,
-                summaryLines:[w.workouts+' completed '+(w.workouts===1?'workout':'workouts'),w.workingSets+' working sets · '+w.totalReps+' reps',m.days.slice(-7).filter(d=>d.workouts>0).length+' of 7 days trained'],
-                summaryDisclosure:(m.partial?'Partial verified history; older or unmatched activity excluded. ':'Available verified history. ')+'Working sets only. Dates, loads, exercise names and records are hidden.',
-                lines:[w.workouts+' completed '+(w.workouts===1?'workout':'workouts'),w.workingSets+' working sets · '+w.totalReps+' reps',...Object.entries(w.loadVolumeByUnit).filter(([,value])=>value>0).map(([unit,value])=>n(value)+' '+unit+' × reps'),Math.floor(durationMinutes/60)+'h '+durationMinutes%60+'m recorded timer',m.improvementCount+' improved metrics',m.days.slice(-7).filter(d=>d.workouts>0).length+' of 7 days trained',
-                    ...(m.verifiedRecordCount>0?[m.verifiedRecordCount+' verified personal-record '+(m.verifiedRecordCount===1?'metric':'metrics')]:[]),
-                    ...(m.withheldRecordCount>0?[m.withheldRecordCount+' record '+(m.withheldRecordCount===1?'claim':'claims')+' withheld: earlier history is incomplete.']:[])],
-                disclosure:(m.partial?'Partial verified history; older or unmatched activity excluded. ':'Available verified history. ')+(w.incompleteDurations?'Incomplete timer evidence: unmeasured time excluded. ':'')+'Working sets only; units are not pooled.'}))),
+                h('div',null,h('dt',null,'Time logged'),h('dd',{'data-overview-duration-ms':w.durationMs},Math.floor(durationMinutes/60)+'h '+durationMinutes%60+'m'))),
+            w.incompleteDurations>0&&h('p',{className:'wpb-rewrite-support'},w.incompleteDurations+' workouts have missing timer data. Only recorded time is shown.'),
+            action('View training volume',onVolume,busy,'tonal'))),
         section('Consistency · last 4 weeks',h('div',null,
             h('p',{'data-overview-trained-days':m.trainedDays,className:'wpb-progress-consistency-count'},h('strong',null,m.trainedDays),h('span',null,' of 28 days with completed workouts')),
             h('p',{'data-overview-streak-weeks':m.streakWeeks},m.streakWeeks?m.streakWeeks+'-week '+(m.partial?'verified ':'')+'training streak':'No current '+(m.partial?'verified ':'')+'weekly training streak'),
             h('ol',{className:'wpb-verified-activity-grid','aria-label':'Last 28 calendar days'},m.days.map(d=>h('li',{key:d.date,'data-overview-day':d.date,'data-workout-count':d.workouts,
                 'aria-label':d.date+': '+d.workouts+' completed workouts',title:d.date+': '+d.workouts+' completed workouts'},d.workouts>0?h('button',{type:'button',disabled:busy,onClick:()=>onDay(d.date),'data-overview-open-day':d.date,'aria-label':'View completed workouts on '+d.date},h('span',null,d.date.slice(-2)),h('strong',null,d.workouts)):h('span',{className:'wpb-overview-rest-day'},h('span',null,d.date.slice(-2)),h('strong',null,'–')))))))),
-        m.featured&&section('Frequently trained equipment',h('div',null,
+        m.featured&&section('Strength trend',h('div',null,
             h('p',{'data-overview-featured-scope':m.featured.scope,className:'wpb-history-full-scope'},scopeName(m.featured.scope)),
             h('p',null,m.featured.workouts+' workouts in the last 8 weeks · Estimated 1RM: '+n(m.featured.first/100)+' → '+n(m.featured.latest/100)+' '+JSON.parse(m.featured.scope)[4]),
             h(VerifiedOverviewTrend,{points:m.featured.points,unit:JSON.parse(m.featured.scope)[4]}),
             action('View strength trend',()=>onScope(m.featured.scope),busy,'tonal',{'data-overview-open-scope':m.featured.scope}))),
-        section('Recent verified improvements',h('div',null,
-            h('p',{'data-overview-improvement-count':m.improvementCount},m.improvementCount+' improved metrics in the last 7 days'),
+        section('Recent improvements',h('div',null,
+            h('p',{'data-overview-improvement-count':m.improvementCount},m.improvementCount===0?'No new improvements recorded this week.':m.improvementCount+' '+(m.improvementCount===1?'improvement':'improvements')+' in the last 7 days'),
             m.recentImprovements.map(e=>{
                 const unit=JSON.parse(e.scope)[4];
                 return h('div',{key:e.id,'data-overview-improvement':e.id},
@@ -2411,9 +2404,16 @@ function VerifiedProgressOverview({model,scopes,busy,navigationBusy=busy,onScope
                         h('div',null,h('dt',null,'Previous'),h('dd',{'data-overview-previous-value':e.previous},recordValue(e.metric,e.previous,unit))),
                         h('div',null,h('dt',null,'Improved'),h('dd',{'data-overview-improved-value':e.value},recordValue(e.metric,e.value,unit)))),
                     h('div',{className:'wpb-overview-improvement-actions'},
-                        action('Equipment records',()=>onScope(e.scope),busy,'text',{'aria-label':'View equipment records','data-overview-open-scope':e.scope}),
-                        action('Source workout',()=>onImprovement(e.id),busy,'text',{'aria-label':'View source workout','data-overview-open-improvement':e.id,'data-overview-source-workout':e.workoutId})));
+                        action('Exercise records',()=>onScope(e.scope),busy,'text',{'aria-label':'View equipment records','data-overview-open-scope':e.scope}),
+                        action('View workout',()=>onImprovement(e.id),busy,'text',{'aria-label':'View source workout','data-overview-open-improvement':e.id,'data-overview-source-workout':e.workoutId})));
             }))),
+        w.workouts>0&&h(RecapImage,{kind:'weekly-recap',title:'Training recap',subtitle:m.from+' – '+m.through+' · '+m.timeZone,busy,
+                summaryLines:[w.workouts+' completed '+(w.workouts===1?'workout':'workouts'),w.workingSets+' working sets · '+w.totalReps+' reps',m.days.slice(-7).filter(d=>d.workouts>0).length+' of 7 days trained'],
+                summaryDisclosure:(m.partial?'Partial verified history; older or unmatched activity excluded. ':'Available verified history. ')+'Working sets only. Dates, loads, exercise names and records are hidden.',
+                lines:[w.workouts+' completed '+(w.workouts===1?'workout':'workouts'),w.workingSets+' working sets · '+w.totalReps+' reps',...Object.entries(w.loadVolumeByUnit).filter(([,value])=>value>0).map(([unit,value])=>n(value)+' '+unit+' × reps'),Math.floor(durationMinutes/60)+'h '+durationMinutes%60+'m recorded timer',m.improvementCount+' improved metrics',m.days.slice(-7).filter(d=>d.workouts>0).length+' of 7 days trained',
+                    ...(m.verifiedRecordCount>0?[m.verifiedRecordCount+' verified personal-record '+(m.verifiedRecordCount===1?'metric':'metrics')]:[]),
+                    ...(m.withheldRecordCount>0?[m.withheldRecordCount+' record '+(m.withheldRecordCount===1?'claim':'claims')+' withheld: earlier history is incomplete.']:[])],
+                disclosure:(m.partial?'Partial verified history; older or unmatched activity excluded. ':'Available verified history. ')+(w.incompleteDurations?'Incomplete timer evidence: unmeasured time excluded. ':'')+'Working sets only; units are not pooled.'}),
         section('Strength standards',h('div',null,h('p',null,'Compare verified lifts, strength standards and training achievements.'),
             action('Open strength standards',onStrength,navigationBusy,'tonal',{'data-overview-open-strength':true,'data-rewrite-destination':'Strength'}))));
 }

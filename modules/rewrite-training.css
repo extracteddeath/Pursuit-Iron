@@ -855,11 +855,16 @@
    selecting its existing Reps left label; it is not an extra visible box. */
 #root .wpb .wpb-m3-effort{display:flex;flex-wrap:wrap;gap:4px;padding-inline:4px;align-items:center}
 #root .wpb .wpb-m3-effort-exact-link{flex:0 0 auto;min-height:48px;min-width:48px;padding:0 2px;font-size:var(--pi-m3-type-label-small-size);color:var(--pi-m3-on-surface-variant);background:transparent;border:0;text-decoration:underline;text-underline-offset:2px}
-#root .wpb .wpb-m3-effort .wpb-m3-effort-choices{display:flex;flex:1 1 248px;min-width:0;flex-wrap:nowrap}
+/* Definitive optional effort: six choices, with a separate planned label.
+   Keep 48px touch rectangles; narrow panes wrap rather than overflow. */
+#root .wpb .wpb-m3-effort .wpb-m3-effort-choices{display:flex;flex:1 0 100%;min-width:0;flex-wrap:wrap}
+#root .wpb .wpb-m3-effort [data-planned-effort]{margin-inline-start:auto;min-width:0;overflow-wrap:anywhere}
+#root .wpb .wpb-m3-effort-exact-link{max-width:none;white-space:normal;text-align:start}
+#root .wpb .wpb-m3-effort .wpb-m3-effort-choices>button{flex:1 0 var(--pi-m3-touch-min);min-width:var(--pi-m3-touch-min);min-height:var(--pi-m3-touch-min)}
 #root .wpb .wpb-m3-effort-exact-field{flex:1 0 100%;padding:4px}
 #root .wpb .wpb-m3-effort-exact-field[hidden]{display:none!important}
 .wpb-m3-effort-exact-field label{display:flex;align-items:center;gap:8px}
-@media(max-width:340px){#root .wpb .wpb-m3-effort-exact-link{font-size:11px;max-width:60px;white-space:normal;line-height:1.2}}
+@media(max-width:340px){#root .wpb .wpb-m3-effort-exact-link{font-size:11px;white-space:normal;line-height:1.2}}
 
 /* Original text-style Target/Last header, rather than a filled box. */
 #root .wpb .wpb-m3-workout-logger .wpb-m3-set-reference-toggle{background:transparent;color:var(--pi-m3-on-surface-variant);border-radius:0;font-weight:700;text-decoration:underline;text-underline-offset:2px}
@@ -869,7 +874,7 @@
    48px choices in a single row; text zoom still permits a safe wrap. */
 #root .wpb .wpb-m3-workout-logger .wpb-m3-actual-step{background:transparent;border-color:transparent}
 @media(max-width:340px){
-  #root .wpb .wpb-m3-workout-logger .wpb-m3-effort-exact-link{flex-basis:56px;max-width:56px}
+  #root .wpb .wpb-m3-workout-logger .wpb-m3-effort-exact-link{flex-basis:auto;max-width:100%}
 }
 
 /* Original title/actions sit together, rather than spending a second

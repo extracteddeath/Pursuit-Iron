@@ -3833,7 +3833,7 @@ try{
             await visible('.wpb-rewrite-builder');
             assert.equal(await page.$eval('.wpb-rewrite-builder',form=>
                 [...form.querySelectorAll('label')].find(label=>label.firstChild?.textContent==='Experience').querySelector('select').value),'advanced');
-            await builderStep(3);
+            await builderStep(4);
             await setBuilderField('Exercise','barbell_bench');
             await setBuilderField('Required working sets','');
             await page.evaluate(async()=>{await navigator.serviceWorker.ready;});
@@ -3848,15 +3848,15 @@ try{
                     return {name:value('Plan name'),experience:value('Experience'),lift:value('Exercise'),sets:value('Required working sets')};
                 });
                 assert.deepEqual(draft,{name:'',experience:'advanced',lift:'barbell_bench',sets:''});
-                assert.equal(await page.$eval('.wpb-rewrite-builder',form=>form.dataset.builderStep),'3');
-                assert.deepEqual(await page.$eval('.wpb-rewrite-builder',form=>[...form.querySelectorAll('fieldset:not([hidden]) legend')].map(x=>x.textContent)),['Required strength lifts','Training blocks']);
+                assert.equal(await page.$eval('.wpb-rewrite-builder',form=>form.dataset.builderStep),'4');
+                assert.deepEqual(await page.$eval('.wpb-rewrite-builder',form=>[...form.querySelectorAll('fieldset:not([hidden]) legend')].map(x=>x.textContent)),['Required strength lifts']);
                 assert.equal(await page.$('[data-settings-review]'),null);
                 assert.deepEqual(await probe(),genesis);
             }finally{await page.evaluate(()=>fetch('/__startup-network?blocked=0',{method:'POST'}));}
             await setBuilderField('Exercise','');
             await setBuilderField('Required working sets','3');
             // An invalid draft remains editable; the exact correction is actionable and read-only.
-            await builderStep(4);
+            await builderStep(6);
             await clickText('Review new plan');
             await visible('[data-builder-correction-stage="0"]');
             assert.ok(await page.$eval('[data-builder-correction]',el=>el.textContent.includes('Enter a plan name in Direction.')&&document.activeElement===el));
@@ -3864,7 +3864,7 @@ try{
                 const form=el.closest('form'),summary=form.querySelector('[data-builder-choice-details]');
                 return !!(el.compareDocumentPosition(summary)&Node.DOCUMENT_POSITION_FOLLOWING)&&
                     !form.querySelector('[data-builder-edit-stage="0"]')&&
-                    !!form.querySelector('[data-builder-edit-stage="1"]')&&
+                    !!form.querySelector('[data-builder-edit-stage="2"]')&&
                     el.querySelector('[data-builder-correction-stage="0"]').getBoundingClientRect().height>=47.5;
             }),'correction precedes summary and owns the only contextual edit action for its stage');
             await capture(page,'m3e-builder-correction-direction');
@@ -3894,7 +3894,7 @@ try{
                 // Keep mobile/touch emulation unchanged: changing those
                 // flags can reload Chromium and exit the open draft.
                 await page.setViewport({width,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
-                await builderStep(4);
+                await builderStep(6);
                 const readStage=()=>page.$eval('.wpb-rewrite-builder',form=>{
                     const buttons=[...form.querySelectorAll('[data-builder-go-to]')],selected=buttons.filter(b=>b.getAttribute('aria-current')==='step');
                     const nav=form.querySelector('.wpb-rewrite-builder-stages'),n=nav.getBoundingClientRect(),s=selected[0]?.getBoundingClientRect();
@@ -3907,14 +3907,14 @@ try{
                 const editGeometry=await page.$eval('[data-builder-edit-links]',el=>{
                     const bounds=el.getBoundingClientRect();return [...el.querySelectorAll('button')].map(b=>{const r=b.getBoundingClientRect();return {stage:b.dataset.builderEditStage,section:b.closest('[data-builder-review-section]')?.dataset.builderReviewSection,w:r.width,h:r.height,inside:r.left>=bounds.left-1&&r.right<=bounds.right+1};});
                 });
-                assert.deepEqual(editGeometry.map(x=>x.stage),['0','1','2','3']);
+                assert.deepEqual(editGeometry.map(x=>x.stage),['0','1','2','3','4','5']);
                 assert.ok(editGeometry.every(x=>x.w>=47.9&&x.h>=47.9&&x.inside&&x.stage===x.section),JSON.stringify(editGeometry));
                 await capture(page,'m3e-builder-edit-review-'+width);
-                await page.$eval('[data-builder-edit-stage="1"]',el=>el.scrollIntoView({block:'center',behavior:'instant'}));
-                await page.click('[data-builder-edit-stage="1"]');
-                await page.waitForFunction(()=>document.querySelector('.wpb-rewrite-builder')?.dataset.builderStep==='1');
+                await page.$eval('[data-builder-edit-stage="2"]',el=>el.scrollIntoView({block:'center',behavior:'instant'}));
+                await page.click('[data-builder-edit-stage="2"]');
+                await page.waitForFunction(()=>document.querySelector('.wpb-rewrite-builder')?.dataset.builderStep==='2');
                 const g=await readStage();
-                assert.equal(g.controls,5);assert.equal(g.current,1);assert.ok(g.minimumTouch>=48);assert.equal(g.noOverflow,true);
+                assert.equal(g.controls,7);assert.equal(g.current,1);assert.ok(g.minimumTouch>=48);assert.equal(g.noOverflow,true);
                 assert.equal(g.selectedVisible,true,JSON.stringify(g));
                 const equipmentGeometry=await page.$eval('.wpb-rewrite-builder-equipment',grid=>{
                     const bounds=grid.getBoundingClientRect(),labels=[...grid.querySelectorAll('label')];
@@ -3942,10 +3942,10 @@ try{
             assert.deepEqual(await probe(),genesis);
             console.log('M3E_PRISTINE_DESIGN_ACCEPTANCE',JSON.stringify({actual:true,palettes:themeGeometry.length,builder:stageGeometry.length,correction:true,offlineDraft:true,immutable:true}));
             if(uiBatchOnly)return;
-            await builderStep(2);
+            await builderStep(3);
             for(const [title,value] of [['Chest','high'],['Triceps','specialization'],['Biceps','high'],['Traps','high'],['Forearms','high'],['Front Delts','maintenance']])
                 await setBuilderField(title,value);
-            await builderStep(4);
+            await builderStep(6);
             await clickText('Review new plan');
             await visible('[data-constrained-session-review]');
             assert.ok(await page.evaluate(()=>document.querySelector('[data-constrained-session-review]').textContent.includes('reference shortfalls')));
@@ -3963,7 +3963,7 @@ try{
                 await page.waitForFunction(checked=>[...document.querySelectorAll('label')].find(l=>l.textContent==='Allow supersets')?.querySelector('input')?.checked===checked,{timeout:30000},checked);
             };
             await setPairPermission(true);
-            await builderStep(4);
+            await builderStep(6);
             await clickText('Review new plan');
             await visible('[data-superset-advisory]');
             assert.ok(await page.evaluate(()=>document.querySelector('[data-superset-advisory]').textContent.includes('audited workout time remain unchanged')));
@@ -3976,7 +3976,7 @@ try{
             console.log('REWRITE_SUPERSET_ADVISORY_BROWSER',JSON.stringify({explicitPermission:true,reviewOnly:true,cancelUnchanged:true}));
             // An actually impossible authored workload must still fail,
             // even though estimated volume can now be reviewed separately.
-            await builderStep(3);
+            await builderStep(4);
             await setBuilderField('Training day','d1');
             await setBuilderField('Exercise','barbell_bench');
             await setBuilderField('Required working sets','8');
@@ -3984,7 +3984,7 @@ try{
             await setBuilderField('Exercise','barbell_ohp');
             await setBuilderField('Required working sets','3');
             await clickText('Add lift exposure');
-            await builderStep(4);
+            await builderStep(6);
             await clickText('Review new plan');
             await visible('[data-builder-feasibility]');
             assert.ok(await page.evaluate(()=>document.querySelector('[data-builder-feasibility]').textContent.includes('week 1')));
@@ -4016,7 +4016,7 @@ try{
                     lifts:[...builder.querySelectorAll('button')].filter(b=>b.textContent==='Remove exposure').length};
             }),{name:'',lifts:0});
             assert.deepEqual(await probe(),genesis);
-            await builderStep(4);
+            await builderStep(6);
             await clickText('Review new plan');
             await page.waitForFunction(()=>document.querySelector('.wpb-rewrite-builder [role="status"]')?.textContent.includes('Enter a plan name'));
             assert.equal(await page.$('[data-settings-review]'),null);
@@ -4030,7 +4030,7 @@ try{
                 field.dispatchEvent(new Event('input',{bubbles:true}));
                 field.dispatchEvent(new Event('change',{bubbles:true}));
             });
-            await builderStep(4);
+            await builderStep(6);
             await page.evaluate(()=>[...document.forms].find(f=>[...f.querySelectorAll('label')].some(l=>l.textContent==='Plan name')).requestSubmit());
             await visible('[data-settings-review]');
             await page.waitForFunction(()=>[...document.querySelectorAll('button')].some(b=>b.textContent==='Apply reviewed plan'&&!b.disabled));
@@ -4068,7 +4068,7 @@ try{
             await setBuilderField('Maximum minutes per workout','40');
             for(const [title,value] of [['Chest','high'],['Triceps','specialization'],['Biceps','high'],['Traps','high'],['Forearms','high'],['Front Delts','maintenance']])
                 await setBuilderField(title,value);
-            await builderStep(4);
+            await builderStep(6);
             await clickText('Review new plan');
             await visible('[data-constrained-session-review]');
             assert.deepEqual(await probe(),saved);
@@ -5818,14 +5818,14 @@ try{
                                     changeField(field('Plan name'),'Offline taper verification');
                                     builder.querySelector('[data-builder-mode-choice="create_cycle"]').click();
                                     await waitReady(()=>builder.querySelector('[data-builder-mode-choice="create_cycle"]').checked);
-                                    doc.querySelector('[data-builder-go-to="3"]').click();
-                                    await waitReady(()=>builder.dataset.builderStep==='3');
+                                    doc.querySelector('[data-builder-go-to="4"]').click();
+                                    await waitReady(()=>builder.dataset.builderStep==='4');
                                     changeField(field('Phase 1'),'strength_accumulation');
                                     buttonNamed('Add block').click();
                                     await waitReady(()=>field('Phase 2'));
                                     changeField(field('Phase 2'),'peak');
-                                    doc.querySelector('[data-builder-go-to="4"]').click();
-                                    await waitReady(()=>builder.dataset.builderStep==='4');
+                                    doc.querySelector('[data-builder-go-to="6"]').click();
+                                    await waitReady(()=>builder.dataset.builderStep==='6');
                                     builder.requestSubmit();
                                     await waitReady(()=>doc.querySelector('[data-settings-review]'));
                                     check(JSON.stringify(await probe())===JSON.stringify(restored),'offline cycle preview preserves existing plan');

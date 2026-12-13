@@ -677,7 +677,15 @@ test('planned per-day pair removal owns exact empty groups through Optimize and 
         const w=applied.workspace,p=w.plans[0],week=p.weeks[0],before=structuredClone(w);
         assert.equal(week.sessions[0].executionGroups[0].kind,kind);
         const q={operation:'edit_exercise_pair',expectedWorkspaceRevision:w.revision,sourcePlanId:p.id,expectedPlanRevision:p.revision,targetPolicyVersion:p.policyVersion,catalog:EXERCISES,pairEdit:{action:'remove',weekIds:[week.id],dayId:'upper',groupId:'upper:pair'}};
+        const {reviewPlannedPairRemovals}=await import('./plan-operations.mjs');
+        const scope={planId:p.id,weekId:week.id,dayId:'upper',expectedWorkspaceRevision:w.revision,expectedPlanRevision:p.revision};
+        const portable=await reviewPlannedPairRemovals(w,scope,EXERCISES);
+        assert.equal(portable.status,'planned_pair_removals_ready',JSON.stringify(portable));
+        assert.equal(portable.mayAutoApply,false);assert.equal(portable.options.length,1);
+        assert.equal(portable.options[0].eligible,true);assert.equal(portable.options[0].groupId,'upper:pair');
+        assert.equal((await reviewPlannedPairRemovals(w,{...scope,expectedPlanRevision:p.revision+1},EXERCISES)).reason,'STALE_PLAN');
         const reviewed=await reviewPlanOperation(w,q);assert.equal(reviewed.status,'operation_review',JSON.stringify(reviewed));
+        assert.deepEqual(JSON.parse(JSON.stringify(portable.options[0].review)),JSON.parse(JSON.stringify(reviewed)));
         const after=reviewed.proposal.plan.weeks[0];
         assert.deepEqual(after.sessions[0].executionGroups??[],[]);
         assert.deepEqual(after.constructionLimits.swapPolicy.pairs,[]);
@@ -688,6 +696,8 @@ test('planned per-day pair removal owns exact empty groups through Optimize and 
         assert.equal((await reviewPlanOperation({...w,activeWorkout:{}},q)).reason,'EXPLICIT_PAIR_EDIT_REQUIRED');
         const changed=await accept(w,reviewed);assert.equal(changed.status,'operation_applied_for_persistence',JSON.stringify(changed));
         const np=changed.workspace.plans[0],saved=await restoreSavedConstruction(np,EXERCISES);
+        const remaining=await reviewPlannedPairRemovals(changed.workspace,{...scope,expectedWorkspaceRevision:changed.workspace.revision,expectedPlanRevision:np.revision},EXERCISES);
+        assert.equal(remaining.status,'planned_pair_removals_ready');assert.deepEqual(remaining.options,[]);
         assert.equal(saved.status,'saved_construction_ready',JSON.stringify(saved));
         for(const operation of ['optimize','refresh']){
             const rr=await reviewPlanOperation(changed.workspace,{operation,expectedWorkspaceRevision:changed.workspace.revision,sourcePlanId:np.id,expectedPlanRevision:np.revision,targetPolicyVersion:np.policyVersion,construction:saved.construction,scopeWeekIds:np.weeks.map(w=>w.id),recordConstructionRecipe:true});

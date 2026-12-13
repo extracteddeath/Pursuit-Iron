@@ -405,6 +405,7 @@ function RewriteTodayHero({view,name,busy,onReview,onResume,onPlan,onCoach,weekS
             h('h2',{className:'wpb-home-workout-title','data-next-session':next?.session.dayId},sessionName(next?.session)),
             h('p',{className:'wpb-home-workout-context pi-t-caption-mt2'},
                 h('span',{'data-active-program-name':true},name??'Saved training'),next?' · '+phaseTitle(next.phase)+' · Week '+next.absoluteWeek:''),
+            active&&h('p',{className:'wpb-home-workout-context','data-today-active-status':true},'Workout in progress'),
             h('dl',{className:'wpb-today-task-metrics','data-today-task-metrics':true},
                 ...(active?[[rows.filter(r=>r.status==='performed').length,'Sets logged'],[rows.filter(r=>r.status==='pending').length,'Sets remaining']]:[[next.session.exercises.length,'Exercises'],[sets,'Working sets'],...(Number.isFinite(seconds)?[[Math.ceil(seconds/60)+' min','Estimated time']]:[])]).map(([value,title])=>h('div',{key:title},h('dt',null,title),h('dd',null,value))))),
         active?h(UiAction,{variant:'primary',className:'wpb-primary-action',disabled:busy,onClick:onResume},h(Play,{size:18,fill:'currentColor'}),'Resume workout'):
@@ -6648,7 +6649,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 h(UiAction,{variant:'primary','data-icon-only':true,'data-workout-header-control':'finish',className:'wpb-m3-finish',onClick:()=>event('finish'),
                     disabled:!canFinishWorkout,'aria-label':'Finish workout',title:'Finish workout'},
                     h(CheckCircle2,{size:22,'aria-hidden':true}),h('span',{className:'wpb-m3-visually-hidden'},'Finish workout'))):
-            h(UiRootHeader,{title:focusedGymReview?'Review equipment':focusedScheduledReview?'Review workout':creatingPlan?'New plan':settingsPanel?SETTINGS_TITLES[settingsPanel]:PAGE_TITLE[page]??page,
+            h(UiRootHeader,{title:focusedGymReview?'Review gym':focusedScheduledReview?'Review workout':creatingPlan?'New plan':settingsPanel?SETTINGS_TITLES[settingsPanel]:PAGE_TITLE[page]??page,
                 actions:page==='Profile'||managingProgram||page==='Coach'&&coachSections.length>0||searchAvailable?[
                     managingProgram&&v&&h(UiAction,{key:'program-sections',variant:'icon','data-icon-only':true,'data-program-directory-shortcut':true,'aria-label':'Program sections',title:'Program sections',disabled:busy||!!visibleSettings,onClick:()=>jumpProgramSection('directory')},h(Layers,{size:22,'aria-hidden':true})),
                     page==='Coach'&&coachSections.length>0&&h(UiAction,{key:'coach-sections',variant:'icon','data-icon-only':true,'data-coach-directory-shortcut':true,'aria-label':'Coach sections',title:'Coach sections',disabled:busy||!!visibleSettings,onClick:()=>jumpCoachSection('directory')},h(Layers,{size:22,'aria-hidden':true})),

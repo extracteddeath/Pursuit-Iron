@@ -5952,7 +5952,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                 if(token===generation.current){
                     if(after&&settleTogether)after(result);
                     setScreen(next);
-                    if((next.status==='training_screen_ready'||next.freestyleView)&&next.selectionLocked&&!screen?.selectionLocked)setPage('Workout');
+                    if((next.status==='training_screen_ready'||next.freestyleView)&&next.selectionLocked&&(!screen?.selectionLocked||screen.status==='training_screen_effort_recovery_required'))setPage('Workout');
                     if(next.reason)setMessage(reasonText(next.reason));
                 }
             }catch(error){if(token===generation.current)setMessage(label(error?.message??'Training command failed'));}

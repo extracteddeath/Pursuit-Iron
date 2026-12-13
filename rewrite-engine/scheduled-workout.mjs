@@ -176,7 +176,7 @@ function compileFreestyleChoices(workspace,choices){
         const targets=[];
         for(const t of q.targets){
             if(!t||Object.keys(t).sort().join(',')!=='load,reps,restSeconds,rir,unit'||
-                t.unit!==stock.unit||!stock.loads.includes(loadHundredths(t.load))||
+                t.unit!==stock.unit||!(t.load===null&&!b.manualStock&&stock.loads.some(n=>n>0)||stock.loads.includes(loadHundredths(t.load)))||
                 !int(t.reps,1,100)||!int(t.rir,0,10)||!int(t.restSeconds,0,900))
                 return fail('FREESTYLE_INVALID_TARGET_OR_STOCK');
             targets.push({load:t.load,reps:t.reps,rir:t.rir,restSeconds:t.restSeconds,unit:t.unit,kind:'working',owner:'manual'});
@@ -349,7 +349,7 @@ export function reviewFreestyleRoutine(snapshot,name){
         if(!rows.length)continue;
         if(rows.some(r=>JSON.stringify(r.identity)!==JSON.stringify(e.identity)))return fail('FREESTYLE_ROUTINE_SCOPE_CHANGED');
         choices.push({...structuredClone(e.identity),targets:rows.map(r=>Object.fromEntries(
-            ['load','unit','reps','rir','restSeconds'].map(k=>[k,r.target[k]])))});
+            ['load','unit','reps','rir','restSeconds'].map(k=>[k,k==='load'&&r.target.load===null?r.actual.load:r.target[k]])))});
     }
     if(!choices.length)return fail('FREESTYLE_ROUTINE_NO_COMPLETED_WORK');
     const executionGroups=[];
@@ -555,7 +555,7 @@ export function reviewFreestyleProgressionChoices(workspace,routineId,asOf){
         const rows=verified.rows.filter(matching),last=rows[0]?.issuedTarget;
         if(!last||rows.length!==q.targets.length||rows.some((r,i)=>r.identity.slotId!==q.slotId||r.position!==i+1||
             !equal(targetView(r.issuedTarget),targetView(last))||!equal(targetView(r.target),targetView(r.issuedTarget)))||
-            last.load<first.load||last.rir!==first.rir||last.restSeconds!==first.restSeconds||last.reps<first.reps||last.reps>first.reps+4){
+            last.load===null||last.load<first.load||last.rir!==first.rir||last.restSeconds!==first.restSeconds||last.reps<first.reps||last.reps>first.reps+4){
             if(paired)return fail('PAIRED_PROGRESSION_EXACT_PRESCRIPTION_REQUIRED');
             d.reason='Latest scope differs from routine; retain authored targets';add();continue;
         }

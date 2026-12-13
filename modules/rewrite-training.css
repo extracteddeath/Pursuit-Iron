@@ -2383,3 +2383,27 @@
 @media(forced-colors:active){
   #root .wpb.wpb-rewrite-shell [data-verified-progress-overview]>[data-rewrite-recap="weekly-recap"]{border-color:CanvasText;background:Canvas}
 }
+
+/* Program exercise changes are a focused decision, not a new editor.
+   Keep underlying editors mounted (including unsaved native input values)
+   but remove competing surfaces from layout, focus and accessibility. */
+#root .wpb.wpb-rewrite-shell [data-program-focused-review]>:not(.wpb-rewrite-chrome):not([role="status"]):not(section:has(>[data-settings-review])){
+  display:none!important;
+}
+#root .wpb.wpb-rewrite-shell [data-program-focused-review]>section:has(>[data-settings-review]){
+  margin-block:12px 24px;
+  padding:clamp(12px,3vw,24px);
+  min-width:0;
+  border-radius:var(--pi-m3-shape-extra-large,28px);
+}
+#root .wpb.wpb-rewrite-shell [data-program-focused-review] [data-settings-review]{
+  gap:16px;
+}
+#root .wpb.wpb-rewrite-shell [data-program-focused-review] [data-settings-review]>p:first-child{
+  color:var(--pi-m3-on-surface-variant);
+}
+#root .wpb.wpb-rewrite-shell [data-program-focused-review] [data-settings-review] :is([data-program-prescription-review],[data-program-rest-review],[data-exercise-order-review],[data-pair-edit-review])>div{
+  padding:16px;
+  gap:12px;
+  border-radius:var(--pi-m3-shape-large,16px);
+}

@@ -48,7 +48,7 @@ Source: actual user archive 1797152022-1eaf, COVERAGE.md, HANDOFF.md §14, SUGGE
 | B03 | Press preference | Partial | Existing personal lift selection prior contracts. | Verify coach/OHP/incline/flat and second press across future blocks. |
 | B04 | Cycle editor | Partial | Existing future topology/phase owner. | All requested editable block operations/lengths and read-only past. |
 | B05 | Phase adaptation | Partial | Existing future intent/topology and phase strategy. | Independent exercise/split policy and exact preview. |
-| B06 | 25 splits | Unverified | BUILDER_SPLITS exists. | Inventory all 25 and supported frequencies; verify no missing choices. |
+| B06 | 25 standard splits + Custom | Partial / release-blocking | Original catalog verified: 26 total including Custom; 6 rewrite families; two-day Full Body eligibility added. | Restore 20 omitted families and every supported frequency; independently verify actual engine and mounted journeys. |
 | B07 | Length buckets | Unverified | Existing builder duration and topology choices. | Reconcile all six 1111 buckets and 4/6/8/10/other/continuous. |
 | B08 | Constraints | Partial | Existing equipment/bodyweight/pair/barbell policy. | Separate allowance/suggestion, restrictions and exclusions. |
 | B09 | Volume | Partial | Dose ledger, focus/reduce and observed volume. | Final reference bands/direct vs credited, triceps on lower. |
@@ -358,3 +358,49 @@ Rematerialized exact private definitive archive via Library listing, same SHA256
 a6ee93f/0de619a/a2af86d implement actual compact inline setup and pinned notes: exact selected exercise from active slot, controller-provided pinned notes and saved setup fields; compact-only pin action in existing overview, independent expandable bounded tonal surface, edit opens real scoped notes editor, no writes on open/collapse; not a duplicate editor or guessed note. ff475f0 adds active-row reveal above dock and outside click collapse (not pointerdown so Log clicks aren't disrupted). f87428c and 045afe5 add actual persisted note text/read-only/current row/outside collapse marker M3E_COMPACT_INLINE_SETUP and actual mounted screenshot capture; stable lift identity assertion. 3504c40/a444e19 add prototype-informed bench/squat/deadlift/overhead group summaries with exact authored frequency and shortcut into existing explicit exposure editor; standard bench variant edit retains day/dose/role, excludes duplicate/excluded variants, percentage prescriptions protected. 045afe5 mounted variant change/reversal test M3E_BUILDER_PRESS_VARIATION. Transformed source syntax checks passed for main changes; no local browser execution. Latest exact 045afe5 queued compact 49113799901, feature 49113799914, focused 49113799915, gallery 49113799916, renewal 49113799900, recovery 49113799898, high-volume 49113799897. At latest observation 49112503029/49112503002 queued, 49112387270 active, 49112387242/49111482210 success, 49111482252/49111224274/49110811249 failures above. No cancellation initiated. Continue latest exact and intermediate verification.
 
 Remaining: actual matched prototype comparisons and complete visual fidelity, native keyboard, strength importance/quick frequency controls with real engine semantics (not simulated), full advanced builder, session-only replacement scope (not implemented; requires audit, issuance, exact receipt identity, replay and progression isolation), Today block acceptance, all 83/60/11. Preserve production 1111, frozen PR1334, personal data, theme, original logger efficiency; no release/deploy/APK/merge/force push/cancellation. Latest implementation/test checkpoint 045afe566f86473cd31421f127bf9b3e7a16566a.
+
+
+## User-directed full original engine parity corrections — 2026-12-13
+
+User rejects mandatory pre-workout weights and reduction of the original split catalog. These are release-blocking engine/UX regressions, not reasons to simplify the definitive design. Scoped 100% prior milestone did not certify original feature parity. No prior accepted evidence is discarded, but no full engine parity claim is authorized.
+
+**Original catalog audit:** main `modules/next-engine/topology.js` exports SUPPORTED_SPLIT_FAMILIES (26 including custom), with `candidateStructures` and `splitSupportsTrainingDays` as frequency authority. `modules/next-engine/method-policy.js` differentiates native structures and Pursuit interpretations. Before this pass rewrite `browser-builder-choices.mjs` and `automatic-intent.mjs` permit six families. Preserve all existing newer frequencies while restoring all 25 original named families plus Custom, with real engine behavior rather than labels or remapping to unrelated topology.
+
+| Family | Original supported days (2–6 range) | Rewrite state |
+| --- | --- | --- |
+| full_body | 2,3,4,5,6 | Two-day eligibility restored in this pass; actual construction pending |
+| upper_lower | 2,4,6 | Existing 2–6 |
+| ppl | 3,5,6 | Existing 3–6 |
+| ulppl | 5 | Existing |
+| pplul | 5 | Existing |
+| arnold | 6 | Existing |
+| custom | 3,4,5,6 | Not offered by automatic builder; restore authored/compatible topology |
+| hybrid | 5 | Missing builder family |
+| phat | 5 | Missing builder family |
+| bro | 5,6 | Missing builder family |
+| glute_focus | 3,4,5 | Missing builder family |
+| torso_limbs | 4,5 | Missing builder family |
+| ppla | 4,5 | Missing builder family |
+| ula | 5 | Missing builder family |
+| full_body_patterns | 2,3,4,5,6 | Missing builder family |
+| phul | 4 | Missing builder family |
+| five_three_one | 4 | Missing topology; existing partial protocol support is not parity |
+| academy_prep | 3,4 | Missing builder family |
+| gzclp | 4 | Missing topology; existing partial protocol support is not parity |
+| rippler | 4 | Missing topology; existing partial protocol support is not parity |
+| jt | 4 | Missing topology; existing partial protocol support is not parity |
+| sbd_power | 3,4 | Missing builder family |
+| five31_beginner | 3 | Missing topology; existing partial protocol support is not parity |
+| strength_fb | 3 | Missing builder family |
+| texas | 3 | Missing topology; existing partial protocol support is not parity |
+| upper_lower_alt | 3 | Missing builder family |
+
+First scoped implementation: 154a721 admits exactly two-day Full Body automatic input, retaining split match and reference/audit gates; df67ea6 exposes the same builder frequency; 38de2d3 adds original source frequency assertion, actual strict draft roundtrip, exact normalized day intent/calendar, real automatic intent compilation and invalid two-day PPL refusal. No local execution (git DNS blocked); exact CI and end-to-end construction/issuance/renewal still required. Do not mark B06 complete. Derive further topology parity from original source including exact day sequences, priority/volume, split-specific strength exposures, pattern rotation, alternating structure semantics (do not introduce rotating weeks into the user's stable weekly splits), protocols and custom authored day identities. Verify generated week quality, allocation/time/equipment/anchors/phase constraints, manual/custom creation, Auto Coach/Endless/Optimize/Refresh, migrated preferences, schedule/draft recovery, replay and actual mounted builder at every supported frequency; no silent fallback. No legacy generator runtime fallback.
+
+**No mandatory first-use loads:** confirmed `double-progression.mjs` returns CALIBRATION_REQUIRED on absent first baseline and scheduled setup in `browser-training-view.mjs` requires deferred inventory or explicit starting load; previous exact compact tests worked around this with entered 40 lb rather than resolving product regression. Design and implement explicit unknown/unprescribed external-load state, not fake 0 or invented calibration. Ordinary new exercise can issue sets with reps/RIR and null target load, user supplies actual working weight at the logger, optional warmups/recommendations, first verified compatible receipt establishes baseline. For genuinely load-dependent percentage/top-set programs permit first-session calibration during logging before computing dependent targets; no fabricated percentage basis. Preserve history-derived load continuity and actual registered machine/unit identity, bodyweight semantics, equipment safety, skip/undo/partial completion, mixed positions, persistence/replay/cold reopen, PR/e1RM and receipt invariants. No forced onboarding or pre-workout calibration. Audit scheduled, shortened, Freestyle, manual routines, migrated plans, session-only swaps and Coach.
+
+**Gym:** use saved/default gym automatically; allow minimal default equipment context and ordinary unconfigured equipment without forced registration or stock entry. No guessed stock, cross-gym transfer, fake receipt or silent substitution. Ask for equipment details contextually only when required for actual calculation/identity; validate registered stock when configured, permit valid manual actual load where not configured. User's no-load instruction applies even to new gyms/exercises; ensure session-only substitution and cold replay preserve scope.
+
+**Custom duration:** preserve existing 10–150 minute custom path and exact prior T02 6/6 mounted evidence; validate all intended current paths, do not regress to 20/30/45 only. **Draft schedule:** designer reports local failure. Current source contains explicit strict creation roundtrip and schedule-offset preservation test. Reproduce exact command, head and failure before changing behavior; preserve strict calendar and incomplete draft semantics; do not weaken assertions. New two-day test is separate, not a claim that reported failure was reproduced or fixed.
+
+Full original-to-rewrite feature parity audit is a release gate in addition to all 83 requirements/60 suggestions/11 journeys and matched definitive prototype comparison. Production 1111, frozen PR1334, original logger efficiency, personal data, theme preserved; no deployment, merge, APK, force push or intentional cancellation. Prioritize no-load issuance and catalog restoration together with outstanding definitive work. 

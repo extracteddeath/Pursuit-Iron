@@ -1,3 +1,4 @@
+import {reviewExerciseAlternatives} from './exercise-alternatives.mjs';
 import {validUnconfiguredWorkoutBinding} from './manual-workout-context.mjs';
 import {reviewClockTrainingHistory,constrainClockStrengthProgression} from './clock-training-evidence.mjs';
 import {captureWorkoutClock,projectWorkoutClock,reviewWorkoutClockRecovery,reviewRestAlert,reconcileRestAlert,acknowledgeRestAlert} from './workout-clock.mjs';
@@ -661,6 +662,55 @@ export function reviewSavedFreestyleIssuance(workspace,{routineId,workoutId,issu
     return reviewFreestyleIssuance(workspace,{workoutId,issuedAt,expectedWorkspaceRevision,choices:routine.choices,...(routine.executionGroups?.length?{pairedRoutineId:routineId}:{})});
 }
 
+// Read-only, one-session substitution authority. The exact source week
+// stays intact; audit a detached candidate and retain both identities in
+// the issued workout. This first slice is ordinary finite-plan work only;
+// continuous dose/recovery and already-issued week edits need their own
+// evidence reconciliation before they are enabled.
+export function reviewSessionOnlySubstitution(workspace,request){
+    if(!validWorkspace(workspace)||workspace.activeWorkout||request?.expectedWorkspaceRevision!==workspace.revision||
+        dayNumber(request.today)===null||!int(request.issuedAt,1,Number.MAX_SAFE_INTEGER)||
+        !key(request.choice?.slotId)||!key(request.choice?.exerciseId))
+        return fail('INVALID_OR_STALE_SESSION_SUBSTITUTION');
+    const plan=planFor(workspace,request.planId);
+    if(!plan||plan.revision!==request.expectedPlanRevision||!validatePlanHistory(plan)||!validateCalendar(plan)||
+        plan.continuous||plan.customCatalogSnapshots||plan.legacyPercentageMigration)
+        return fail('SESSION_SUBSTITUTION_PLAN_REVIEW_REQUIRED');
+    const next=calendarToday(plan,request.today);
+    if(!next.issueEligible||next.next?.id!==request.sessionId)return fail('NEXT_SESSION_NOT_ELIGIBLE');
+    const week=plan.weeks.find(w=>w.id===next.next.weekId),session=week?.sessions.find(s=>s.dayId===next.next.dayId);
+    const row=session?.exercises.find(e=>e.slotId===request.choice.slotId),policy=week?.constructionLimits?.swapPolicy;
+    if(!row||week.status!=='planned'||!policy||week.volumeExperiment||week.accessoryRecoverySlotIds?.length||
+        !['foundation','hypertrophy_accumulation','mixed_accumulation'].includes(week.phase))
+        return fail('SESSION_SUBSTITUTION_ORDINARY_PLANNED_SLOT_REQUIRED');
+    const equipment=policy.dayEquipment?.find(d=>d.dayId===session.dayId)?.equipment;
+    if(!Array.isArray(equipment))return fail('SWAP_ORIGINAL_CONSTRAINTS_REQUIRED');
+    const alternatives=reviewExerciseAlternatives({workspace,planId:plan.id,weekId:week.id,dayId:session.dayId,
+        slotId:row.slotId,catalog:EXERCISES,equipment,allowBodyweight:policy.allowBodyweight,
+        excludedExerciseIds:policy.excludedExerciseIds??[],asOf:request.issuedAt});
+    if(alternatives.status!=='swap_review_ready'||!alternatives.candidates.some(x=>x.exerciseId===request.choice.exerciseId))
+        return fail('SESSION_SUBSTITUTION_CANDIDATE_INELIGIBLE',alternatives.reason??null);
+    const before=auditFixedSwapWeek(week,EXERCISES);
+    const auditShape=x=>x&&JSON.stringify({...x,ledgers:[...x.ledgers].sort((a,b)=>a.id.localeCompare(b.id))});
+    if(before?.status!=='pass'||auditShape(before)!==auditShape(week.audit))
+        return fail('SESSION_SUBSTITUTION_SOURCE_AUDIT_REQUIRED');
+    const replacement={...structuredClone(row),exerciseId:request.choice.exerciseId};
+    const candidate=structuredClone(week),day=candidate.sessions.find(s=>s.dayId===session.dayId);
+    day.exercises=day.exercises.map(e=>e.slotId===row.slotId?replacement:e);
+    const after=auditFixedSwapWeek(candidate,EXERCISES);
+    if(after?.status!=='pass'||after.workingSets!==before.workingSets)
+        return fail('SESSION_SUBSTITUTION_DOSE_OR_TIME_REFUSED',after);
+    return {status:'session_substitution_review',policyVersion:'session-substitution-v1',
+        workspaceRevision:workspace.revision,planId:plan.id,planRevision:plan.revision,
+        sessionId:next.next.id,weekId:week.id,dayId:session.dayId,today:request.today,asOf:request.issuedAt,
+        slotId:row.slotId,sourceExerciseId:row.exerciseId,replacementExerciseId:replacement.exerciseId,
+        source:structuredClone(row),replacement:structuredClone(replacement),
+        audit:{beforeSets:before.workingSets,afterSets:after.workingSets,
+            beforeSeconds:before.days.find(d=>d.dayId===session.dayId).seconds,
+            afterSeconds:after.days.find(d=>d.dayId===session.dayId).seconds,
+            maximumSeconds:week.constructionLimits.days.find(d=>d.dayId===session.dayId).maximumSeconds},
+        mayAutoApply:false};
+}
 export function startScheduledWorkout(workspace,request){return startWorkout(workspace,request,false);}
 // Explicit detached pilot entry. Never called by the persistent command adapter.
 export function startLegacyPercentageShadowWorkout(workspace,request){return startWorkout(workspace,request,true);}
@@ -690,8 +740,21 @@ function startWorkout(workspace,request,shadow){
     }
     const today=calendarToday(plan,request.today);
     if(!today.issueEligible||today.next?.id!==request.sessionId)return fail('NEXT_SESSION_NOT_ELIGIBLE',today);
-    const week=plan.weeks.find(w=>w.id===today.next.weekId),session=week?.sessions.find(s=>s.dayId===today.next.dayId);
+    const week=plan.weeks.find(w=>w.id===today.next.weekId);
+    let session=week?.sessions.find(s=>s.dayId===today.next.dayId),sessionSubstitution=null;
     if(!week||!session||week.status==='completed'||!session.exercises.length)return fail('PLANNED_SESSION_REQUIRED');
+    if(request.sessionSubstitution!==undefined){
+        if(shadow||request.shortSession!==undefined||request.readiness?.temporaryLoads!==undefined)
+            return fail('SESSION_SUBSTITUTION_CONFLICT');
+        const q=request.sessionSubstitution;
+        const review=reviewSessionOnlySubstitution(workspace,{...request,choice:q?.choice});
+        if(review.status!=='session_substitution_review')return review;
+        if(q.accepted!==true||JSON.stringify(q.review)!==JSON.stringify(review))
+            return fail('EXACT_SESSION_SUBSTITUTION_APPROVAL_REQUIRED',review);
+        sessionSubstitution=review;
+        session={...structuredClone(session),exercises:session.exercises.map(e=>e.slotId===review.slotId?
+            structuredClone(review.replacement):structuredClone(e))};
+    }
     if(!validAccessoryRecoveryWeek(week))return fail('INVALID_ACCESSORY_RECOVERY_WEEK');
     const customRows=session.exercises.filter(e=>e.exerciseId.startsWith('custom:'));
     if(customRows.length&&(!source.customCatalogSnapshots||!validPlannedCustomRows(source)||
@@ -1424,6 +1487,7 @@ function startWorkout(workspace,request,shadow){
         allowSupersets:(week.constructionLimits?.swapPolicy?.allowSupersets??plan.preferences.allowSupersets)===true,
         ...(shadow?{legacyPercentageShadow:true}:{}),
         ...(shortReview?{shortSession:shortReview}:{}),
+        ...(sessionSubstitution?{sessionSubstitution:structuredClone(sessionSubstitution)}:{}),
         ...(readiness?{readiness:structuredClone(readiness)}:{}),
         ...(temporaryReviews.length?{temporarySession:true}:{}),
         ...(peakEvent?{peakEvent:structuredClone(peakEvent)}:{}),

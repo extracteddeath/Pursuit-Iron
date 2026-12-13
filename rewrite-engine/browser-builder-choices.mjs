@@ -1,4 +1,4 @@
-import {AUTOMATIC_SPLIT_FREQUENCIES,automaticSplitIntents,CUSTOM_DAY_INTENTS,CUSTOM_SPLIT_FREQUENCIES,validCustomDayIntents,validPhulBlock,validPhatBlock,validMainLiftWaveBlock,MAIN_LIFT_WAVE_DEFAULTS,validTexasBlock,TEXAS_DAY_TYPES,TEXAS_LIFTS,validBeginnerWaveBlock,BEGINNER_MAIN_LIFTS} from './automatic-topologies.mjs';
+import {AUTOMATIC_SPLIT_FREQUENCIES,automaticSplitIntents,CUSTOM_DAY_INTENTS,CUSTOM_SPLIT_FREQUENCIES,validCustomDayIntents,validPhulBlock,validPhatBlock,validMainLiftWaveBlock,MAIN_LIFT_WAVE_DEFAULTS,validTexasBlock,TEXAS_DAY_TYPES,TEXAS_LIFTS,validBeginnerWaveBlock,BEGINNER_MAIN_LIFTS,TIERED_WAVE_SCHEMES,TIERED_WAVE_PRIMARY,TIERED_WAVE_SECONDARY,validTieredWaveBlock} from './automatic-topologies.mjs';
 export {CUSTOM_DAY_INTENTS,validCustomDayIntents};
 import {compilePercentagePrescription} from './percentage-prescription.mjs';
 import {continuousPreset} from './continuous-policy.mjs';
@@ -21,7 +21,9 @@ export const BUILDER_PERCENTAGE_OPTIONS=Object.freeze([
     {scheme:'madcow',label:'Madcow ramp',sets:5,weeks:[1]},
     {scheme:'gvt',label:'German Volume Training',sets:10,weeks:[1]},
     {scheme:'rippler',label:'Rippler wave',sets:5,weeks:[3]},
+    {scheme:'rippler',key:'rippler-t2',label:'Rippler · secondary wave',sets:3,weeks:[3],tier:'t2'},
     {scheme:'jt',label:'J&T wave',sets:6,weeks:[3,4]},
+    {scheme:'jt',key:'jt-t2',label:'J&T · secondary wave',sets:3,weeks:[3,4],tier:'t2'},
     {scheme:'gzclp',label:'GZCLP stage 1',sets:5,weeks:[1],stage:1},
     {scheme:'531beg',key:'531beg-main',label:'5/3/1 Beginner · main lift',sets:3,weeks:[4],group:'531beg-fsl-v1'},
     {scheme:'531beg',key:'531beg-fsl',label:'5/3/1 Beginner · FSL',sets:5,weeks:[4],tier:'t2',group:'531beg-fsl-v1'},
@@ -95,6 +97,13 @@ export function editBuilderTopology(q,split,count){
             if(q.phases.length===1&&q.phases[0].phase==='hypertrophy_accumulation')next.phases=[{...q.phases[0],phase:'strength_accumulation'}];
         }
     }
+    if(TIERED_WAVE_SCHEMES.includes(split)&&q.split!==split&&!next.anchors.length){
+        next.anchors=TIERED_WAVE_PRIMARY.flatMap((exerciseId,i)=>[
+            {dayId:'d'+(i+1),exerciseId,sets:split==='rippler'?5:6,role:'primary_strength',percentage:{scheme:split,tier:'t1'}},
+            {dayId:'d'+(i+1),exerciseId:TIERED_WAVE_SECONDARY[i],sets:3,role:'secondary_strength',percentage:{scheme:split,tier:'t2'}}]);
+        if(q.phases.length===1&&q.phases[0].phase==='hypertrophy_accumulation')
+            next.phases=[{...q.phases[0],phase:'strength_accumulation',weeks:split==='rippler'?3:q.phases[0].weeks}];
+    }
     if(split==='custom'){
         const defaults={3:['upper','lower','full'],4:['upper','lower','push','pull'],
             5:['upper','lower','pull','push','legs'],6:['upper','lower','push','pull','legs','full']};
@@ -166,6 +175,8 @@ export function normalizeBuilderChoices(q){
         return fail('TEXAS_LINKED_DAYS_REQUIRED');
     if(q.split==='five31_beginner'&&q.phases.some(p=>!validBeginnerWaveBlock(days,p.phase,p.weeks,q.anchors)))
         return fail('BEGINNER_LINKED_WAVE_REQUIRED');
+    if(TIERED_WAVE_SCHEMES.includes(q.split)&&q.phases.some(p=>!validTieredWaveBlock(q.split,days,p.phase,p.weeks,q.anchors)))
+        return fail('TIERED_WAVE_COMPLETE_ANCHORS_REQUIRED');
     const authoredPercentage=q.anchors.filter(a=>a.percentage!==undefined);
     if(authoredPercentage.length){
         if(q.operation==='create_continuous')return fail('BUILDER_PERCENTAGE_FINITE_PLAN_REQUIRED');

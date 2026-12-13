@@ -86,6 +86,27 @@ export async function runNativeRecoveryBrowserPilot({rolling=false}={}){
                     card.querySelector('[data-wave-restoration-equipment]')?.dataset.waveRestorationEquipment===r.identity.equipmentInstanceId&&
                     card.textContent.includes('Verified recovery gym');
             })&&same(before,await store.read()),'exact mounted ordinary source, load and equipment disclosure');
+            const groupedText=(sets,unit)=>{
+                const groups=[];
+                for(const t of sets){
+                    const last=groups.at(-1);
+                    if(last&&last.load===t.load&&last.reps===t.reps&&last.rir===t.rir)last.count++;
+                    else groups.push({load:t.load,reps:t.reps,rir:t.rir,count:1});
+                }
+                return groups.map(g=>g.count+' × '+g.reps+' at '+g.load+' '+unit+' · '+g.rir+' RIR').join('; ');
+            };
+            check(expected.every(r=>{
+                const card=cards.find(c=>c.dataset.waveRestorationSlot===r.slotId);
+                const comparison=card.querySelector('[data-wave-restoration-comparison]');
+                const previous=comparison?.querySelector('[data-wave-restoration-previous]');
+                const next=comparison?.querySelector('[data-wave-restoration-summary]');
+                if(!previous||!next)return false;
+                const bounds=card.getBoundingClientRect(),p=previous.getBoundingClientRect(),n=next.getBoundingClientRect();
+                return same([...comparison.querySelectorAll('h4')].map(h=>h.textContent),['Recovery week','Next workout'])&&
+                    previous.textContent===groupedText(r.recovery.sets,r.unit)&&next.textContent===groupedText(r.targets,r.unit)&&
+                    [p,n].every(x=>x.width>0&&x.height>0&&x.left>=bounds.left-1&&x.right<=bounds.right+1)&&
+                    (p.right<=n.left+1||p.bottom<=n.top+1);
+            }),'visible exact recovery-to-next comparison, readable labels and nonoverlapping layout');
             const start=()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Start reviewed workout');
             const ack=panel.querySelector('[data-wave-restoration-acknowledgement]');
             check(start()?.disabled&&ack&&!ack.checked,'ordinary start locked');
@@ -114,6 +135,7 @@ export async function runNativeRecoveryBrowserPilot({rolling=false}={}){
                 check(r.bottom>0&&r.top<innerHeight&&r.right>0&&r.left<innerWidth,'restoration screenshot target in viewport '+name+' '+JSON.stringify(r.toJSON()));
                 await globalThis.captureOrdinaryRestoration?.(name);};
             await reveal(panel.querySelector('h3'),'ordinary-restoration-review');
+            await reveal(cards[0].querySelector('[data-wave-restoration-comparison]'),'ordinary-restoration-comparison');
             const detail=cards[0].querySelector('details');detail.open=true;for(const d of detail.querySelectorAll('details'))d.open=true;
             await reveal(detail.querySelector('[data-wave-restoration-source]'),'ordinary-restoration-exact-sources');
             detail.open=false;await reveal(ack,'ordinary-restoration-revoked');

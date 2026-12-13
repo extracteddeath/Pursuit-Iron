@@ -2580,3 +2580,22 @@
 .wpb-level-dialog .wpb-level-rows>div+div{border-top:1px solid var(--pi-m3-outline-variant)}
 .wpb-level-dialog [data-level-apply]{width:100%;min-height:48px;margin-block:8px}
 .wpb-level-dock{flex:0 0 auto;min-width:0}
+
+
+/* Definitive reviewed tuning: actual evidence and exact comparison, with
+   existing palette tokens and two explicit actions. No prototype state chips. */
+#root .wpb .wpb-definitive-tuning{display:grid;gap:8px;margin:8px 4px;min-width:0}
+#root .wpb .wpb-definitive-tuning>h4,#root .wpb .wpb-definitive-tuning>p{margin:0}
+#root .wpb .wpb-definitive-tuning-card{display:grid;gap:12px;padding:16px;min-width:0}
+#root .wpb .wpb-definitive-tuning-card[data-tuning-state="proposal"]{background:var(--pi-m3-secondary-container);color:var(--pi-m3-on-secondary-container);border-radius:var(--pi-m3-shape-extraLarge)}
+#root .wpb .wpb-definitive-tuning-card h4,#root .wpb .wpb-definitive-tuning-card p{margin:0;overflow-wrap:anywhere}
+#root .wpb .wpb-definitive-tuning-evidence{display:grid;gap:4px}
+#root .wpb .wpb-definitive-tuning-evidence>div{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0;padding:8px;border-radius:var(--pi-m3-shape-medium);background:var(--pi-m3-surface-container);color:var(--pi-m3-on-surface)}
+#root .wpb .wpb-definitive-tuning-comparison{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+#root .wpb .wpb-definitive-tuning-comparison>div{display:grid;gap:4px;min-width:0;overflow-wrap:anywhere}
+#root .wpb .wpb-definitive-tuning-comparison strong{font-size:var(--pi-m3-type-title-medium-size);font-variant-numeric:tabular-nums}
+#root .wpb .wpb-definitive-tuning-actions{display:flex;gap:8px;flex-wrap:wrap}
+#root .wpb .wpb-definitive-tuning-actions button{min-height:48px;min-width:48px;flex:1 1 auto}
+#root .wpb [data-tuning-applied]{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:8px 12px;margin:8px 4px;background:var(--pi-m3-secondary-container);color:var(--pi-m3-on-secondary-container);border-radius:var(--pi-m3-shape-medium)}
+#root .wpb [data-tuning-applied] p{margin:0;flex:1 1 150px}
+#root .wpb [data-tuning-undo]{min-height:48px}

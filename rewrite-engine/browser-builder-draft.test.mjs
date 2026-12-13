@@ -863,7 +863,7 @@ test('restored original structural families share exact builder and automatic to
         }
         for(const n of [2,3,4,5,6].filter(n=>!Object.hasOwn(frequencies,n)))assert.deepEqual(builderDays(split,n),[]);
     }
-    assert.equal(Object.keys(BUILDER_SPLITS).filter(k=>k!=='custom').length,23);
+    assert.equal(Object.keys(BUILDER_SPLITS).filter(k=>k!=='custom').length,24);
     assert.deepEqual(BUILDER_SPLITS.rippler,[4]);assert.deepEqual(BUILDER_SPLITS.jt,[4]);
     console.log('M3E_ORIGINAL_STRUCTURAL_SPLIT_INTENT',JSON.stringify({families:6,frequencyCases:11,exactTopology:true,draftRoundtrip:true,realIntent:true,wrongTopologyRefused:true}));
 });
@@ -2011,3 +2011,58 @@ test('named Academy Prep executes actual three strength days and optional full-b
 });
 
 
+
+
+test('named Full Body Patterns executes actual stable movement pattern rotation at every frequency at both frequencies',async()=>{
+    const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
+    const {planAutomaticCycle,compileAutomaticIntent}=await import('./automatic-intent.mjs');
+    const {reviewPlanOperation,applyPlanOperation}=await import('./plan-operations.mjs');
+    const {calendarToday}=await import('./training-calendar.mjs');
+    const {startScheduledWorkout,applyScheduledWorkoutEvent}=await import('./scheduled-workout.mjs');
+    const {restoreWorkout,workoutReceipts}=await import('./session-runtime.mjs');
+    for(const count of [2,3,4,5,6]){
+    const q=editBuilderTopology({...choices,name:'Full Body Patterns fixture',operation:'create_program',goal:'manual',experience:'intermediate',volumeApproach:'balanced',
+        minutes:120,barbellCap:2,automaticPairing:'none',strengthStyle:'straight_curve',includeWarmups:false,allowTricepsOnLower:false,
+        equipment:['barbell','bench','rack','dumbbell','machine','cable','smith','inclinebench','leg_press','bands'],
+        musclePriorities:{},excludedExerciseIds:['conventional_deadlift','barbell_ohp'],anchors:[],phases:[{phase:'hypertrophy_accumulation',weeks:2}]},'full_body_patterns',count);
+    const before=structuredClone(q),n=normalizeBuilderChoices(q);assert.equal(n.status,'builder_ready',n.reason);
+    assert.equal(q.anchors.length,0);assert.deepEqual(n.input.days.map(d=>d.intent),Array(count).fill('full'));
+    const {FULL_BODY_PATTERN_ROTATION}=await import('./automatic-topologies.mjs');
+    const input={...n.input,catalog:EXERCISES};
+    const patterns=compileAutomaticIntent(input);assert.equal(patterns.status,'automatic_intent_compiled',JSON.stringify(patterns).slice(0,3000));
+    assert.equal(compileAutomaticIntent({...input,excludedExerciseIds:EXERCISES.filter(e=>e.movementFamily==='hip_hinge').map(e=>e.id)}).reason,'FULL_BODY_PATTERN_UNAVAILABLE');
+    const hasPattern=(e,pattern)=>{const ex=EXERCISES.find(x=>x.id===e.exerciseId);return ex?.flags.compound&&
+        (ex.movementFamily===pattern||pattern==='leg_press'&&ex.movementFamily==='squat');};
+    const built=planAutomaticCycle(input);assert.equal(built.status,'cycle_constructed_for_review',JSON.stringify({reason:built.reason,detail:built.detail}).slice(0,12000));
+    const weeks=built.proposal.weeks;assert.equal(weeks.length,2);
+    for(const wk of weeks){
+        assert.equal(wk.audit.status,'pass');assert.ok(wk.audit.days.every(d=>d.seconds<=7200));
+        for(const [i,day] of wk.sessions.entries()){
+            assert.ok(FULL_BODY_PATTERN_ROTATION[i].every(pattern=>day.exercises.some(e=>e.sets>=2&&hasPattern(e,pattern))));
+            assert.ok(day.exercises.every(e=>!e.prescription.role.endsWith('_strength')));
+            assert.ok(day.exercises.some(e=>e.prescription.role.startsWith('hypertrophy_')));
+            assert.ok(day.exercises.every(e=>e.sets>=2&&!q.excludedExerciseIds.includes(e.exerciseId)));
+        }
+    }
+    let w={revision:0,plans:[],history:[]};
+    const review=await reviewPlanOperation(w,{operation:'create_program',expectedWorkspaceRevision:0,targetPolicyVersion:'rewrite-v1',newPlanId:'full-body-patterns',preferences:n.preferences,
+        construction:{kind:'automatic',preferences:n.preferences,input},calendar:n.calendar,recordConstructionRecipe:true});
+    assert.equal(review.status,'operation_review',JSON.stringify({reason:review.reason,detail:review.detail}).slice(0,4000));
+    const applied=await applyPlanOperation(w,review,{accepted:true,fingerprint:review.approvalFingerprint});assert.equal(applied.status,'operation_applied_for_persistence');w=applied.workspace;
+    const planned=structuredClone(w.plans[0].weeks.map(w=>w.sessions));let sets=0,receipts=0;
+    for(let i=0;i<count*2;i++){
+        const plan=w.plans[0],today=new Date(Date.UTC(2026,11,1+Math.floor(i/count)*7+[0,1,2,3,4,5][i%count])).toISOString().slice(0,10),day=planned[Math.floor(i/count)][i%count];
+        const start=startScheduledWorkout(w,{expectedWorkspaceRevision:w.revision,expectedPlanRevision:plan.revision,planId:plan.id,workoutId:'strength-fb-'+i,
+            sessionId:calendarToday(plan,today).next.id,today,issuedAt:Date.parse(today+'T15:00Z'),
+            equipment:day.exercises.map(e=>({slotId:e.slotId,gymId:'synthetic',equipmentInstanceId:e.exerciseId,attachmentId:'none',
+                inventory:{kind:'grid',unit:'lb',minimum:5,maximum:200,increment:2.5},calibrationLoad:40}))});
+        assert.equal(start.status,'training_ready',JSON.stringify({reason:start.reason,detail:start.detail}).slice(0,5000));w=start.workspace;
+        const act=(type,extra={})=>{const active=w.activeWorkout,out=applyScheduledWorkoutEvent(w,{expectedWorkspaceRevision:w.revision,today,event:{id:active.workoutId+':'+(active.revision+1),type,workoutId:active.workoutId,expectedRevision:active.revision,at:active.lastEventAt+1000,...extra}});assert.equal(out.status,'training_ready',out.reason);w=out.workspace;};
+        for(const row of w.activeWorkout.rows){act('complete',{rowId:row.id,actual:{load:row.target.load,reps:row.target.reps,rir:row.target.rir,unit:row.target.unit}});if(row.kind==='working')sets++;}
+        act('finish');const finished=w.finishedWorkouts.at(-1),cold=restoreWorkout(JSON.parse(JSON.stringify(finished)));assert.deepEqual(cold.state,finished);
+        const derived=workoutReceipts(cold.state);assert.equal(derived.status,'receipts_ready');assert.deepEqual(w.coachingReceipts.filter(r=>r.workoutId===finished.workoutId),derived.receipts);receipts+=derived.receipts.length;
+    }
+    assert.equal(sets,weeks.reduce((n,w)=>n+w.audit.workingSets,0));assert.equal(w.finishedWorkouts.length,count*2);assert.deepEqual(w.plans[0].weeks.map(w=>w.sessions),planned);assert.deepEqual(q,before);
+    console.log('M3E_NAMED_FULL_BODY_PATTERNS',JSON.stringify({count,workouts:count*2,sets,receipts,weeklySets:weeks.map(w=>w.audit.workingSets),patternRotation:true,requiredCompoundVisits:true,noForcedDeadlift:true,accessoryVolume:true,stableSplit:true,coldReplay:true}));
+    }
+});

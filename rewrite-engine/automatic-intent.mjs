@@ -1,4 +1,4 @@
-import {automaticSplitMatches,validPhulBlock,validPhatBlock,validMainLiftWaveBlock,validTexasBlock,validBeginnerWaveBlock,TIERED_WAVE_SCHEMES,validTieredWaveBlock,validGzclpBlock,validStrengthFullBlock,validSbdBlock,validAcademyPrepBlock} from './automatic-topologies.mjs';
+import {automaticSplitMatches,validPhulBlock,validPhatBlock,validMainLiftWaveBlock,validTexasBlock,validBeginnerWaveBlock,TIERED_WAVE_SCHEMES,validTieredWaveBlock,validGzclpBlock,validStrengthFullBlock,validSbdBlock,validAcademyPrepBlock,FULL_BODY_PATTERN_ROTATION} from './automatic-topologies.mjs';
 import {reviewConstrainedSession} from './constrained-session-policy.mjs';
 import {compilePercentagePrescription} from './percentage-prescription.mjs';
 import {allocateAutomaticExposures} from './automatic-exposures.mjs';
@@ -356,6 +356,29 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
         if(exact.has(row.id)||anchorGroups.has(group))return fail('CONFLICTING_REQUIRED_LIFTS',a);
         exact.set(row.id,row);anchorGroups.add(group);
     }
+    // Pattern emphasis is a construction constraint, not just a day label.
+    // Reserve a real eligible compound for each pattern, retaining an
+    // authored anchor that already meets it. Never override equipment,
+    // exclusions, authored choices, barbell caps or dose/time ceilings.
+    if(input.split==='full_body_patterns'){
+        for(const [i,day] of days.entries()){
+            for(const pattern of FULL_BODY_PATTERN_ROTATION[i]){
+                const matches=ex=>ex?.flags?.compound&&
+                    (ex.movementFamily===pattern||pattern==='leg_press'&&ex.movementFamily==='squat');
+                if([...exact.values()].some(v=>v.dayId===day.id&&matches(byId.get(v.exerciseId))&&v.requiredSets>=2))continue;
+                const occupied=[...exact.values()].filter(v=>v.dayId===day.id&&byId.get(v.exerciseId)?.flags?.barbell).length;
+                const candidates=catalog.filter(ex=>matches(ex)&&!ex.custom&&ex.source!=='pursuit_requested_variant_20261117'&&
+                    !personalByBase.has(ex.id)&&usable(ex,day)&&!anchorGroups.has(JSON.stringify([day.id,family(ex)]))&&
+                    (!ex.flags.barbell||occupied<day.maxBarbellVisits))
+                    .sort((a,b)=>Number(a.flags.barbell)-Number(b.flags.barbell)||
+                        Number(b.movementFamily===pattern)-Number(a.movementFamily===pattern)||quality(b)-quality(a)||order(a.id,b.id));
+                let row;
+                for(const ex of candidates){row=visit(ex,day,2,phase.maximumAccessorySets??4);if(row)break;}
+                if(!row)return fail('FULL_BODY_PATTERN_UNAVAILABLE',{dayId:day.id,pattern});
+                exact.set(row.id,row);anchorGroups.add(JSON.stringify([day.id,family(byId.get(row.exerciseId))]));
+            }
+        }
+    }
     // An authored pair is an explicit exercise choice, not a ranked suggestion.
     // Keep its members available before family pruning in every automatic
     // phase/queued renewal, using the same eligibility and prescription compiler.
@@ -437,7 +460,7 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,comp
     // Preserve the original two-day Full Body option alongside two-day Upper/Lower.
     // Both retain the same reference dose bounds and independent construction audit.
     // Other topologies still require at least three days.
-    if(!Array.isArray(input.days)||!int(input.days.length,['upper_lower','full_body'].includes(input.split)?2:3,6)||
+    if(!Array.isArray(input.days)||!int(input.days.length,['upper_lower','full_body','full_body_patterns'].includes(input.split)?2:3,6)||
         input.days.some(d=>!d||!id(d.id)||!Object.hasOwn(INTENT,d.intent))||
         !automaticSplitMatches(input.split,input.days.map(d=>d.intent))||
         !Array.isArray(input.phases)||!int(input.phases.length,1,8))

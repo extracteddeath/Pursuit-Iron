@@ -7,6 +7,7 @@ const repeat=(pattern,n)=>Array.from({length:n},(_,i)=>pattern[i%pattern.length]
 const byFrequency=(pattern,counts)=>Object.fromEntries(counts.map(n=>[n,repeat(pattern,n)]));
 const raw={
     full_body:byFrequency(['full'],[2,3,4,5,6]),
+    full_body_patterns:byFrequency(['full'],[2,3,4,5,6]),
     upper_lower:byFrequency(['upper','lower'],[2,3,4,5,6]),
     phul:{4:['upper','lower','upper','lower']},
     phat:{5:['upper','lower','back_day','legs','chest']},
@@ -165,3 +166,12 @@ export function validAcademyPrepBlock(days,phase,weeks,anchors){
         (days.length===3||days[3].intent==='full')&&
         validStrengthFullBlock(days.slice(0,3),phase,weeks,anchors);
 }
+
+// Stable within-week lower/upper movement pattern emphasis. All sessions
+// remain full-body; reserve two real compound visits, then let the same
+// allocator fill the remaining dose. No alternating week or forced barbell.
+export const FULL_BODY_PATTERN_ROTATION=Object.freeze([
+    ['squat','horizontal_press'],['hip_hinge','vertical_pull'],
+    ['leg_press','horizontal_pull'],['hip_hinge','vertical_press'],
+    ['squat','vertical_pull'],['leg_press','horizontal_press']
+].map(Object.freeze));

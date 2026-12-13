@@ -124,3 +124,8 @@ jobs:
           set -o pipefail
           node --test --test-name-pattern='named Academy Prep executes' rewrite-engine/browser-builder-draft.test.mjs | tee "$RUNNER_TEMP/feedback-academy.log"
           test "$(grep -c '^# M3E_NAMED_ACADEMY_PREP' "$RUNNER_TEMP/feedback-academy.log")" -eq 2
+      - name: Actual named Full Body Patterns runtime
+        run: |
+          set -o pipefail
+          node --test --test-name-pattern='named Full Body Patterns executes' rewrite-engine/browser-builder-draft.test.mjs | tee "$RUNNER_TEMP/feedback-patterns.log"
+          test "$(grep -c '^# M3E_NAMED_FULL_BODY_PATTERNS' "$RUNNER_TEMP/feedback-patterns.log")" -eq 5

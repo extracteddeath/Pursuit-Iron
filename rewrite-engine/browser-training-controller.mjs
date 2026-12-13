@@ -45,7 +45,7 @@ import {reportedEffortEvidence} from './draft-set-effort.mjs';
 import {verifyManualAmplifierDecisionProvenance,verifyIssuedAmplifierDecisionProvenance} from './amplifier-progression.mjs';
 import {reviewFreestyleIssuance,reviewSavedFreestyleIssuance,readFreestyleRoutines,reviewFreestyleRoutineChange,reviewFreestyleRoutine,startScheduledWorkout,applyScheduledWorkoutEvent,applyClockedScheduledTraining,commitScheduledTraining,reviewScheduledPerformance,
     reviewScheduledWorkoutClock,reviewScheduledRestAlert,reviewScheduledClockRecovery,reviewActiveEffortReconciliation,
-    reviewFinishedReceiptRepair,verifyFreestyleProgressionProvenance,reviewScheduledEquipmentSwitch,reviewScheduledEquipmentSwitchUndo,readScheduledLiveAdditionOptions,reviewScheduledLiveExerciseAddition,reviewScheduledLiveSetAddition,reviewScheduledManualAmplifier} from './scheduled-workout.mjs';
+    reviewFinishedReceiptRepair,verifyFreestyleProgressionProvenance,reviewScheduledEquipmentSwitch,reviewScheduledEquipmentSwitchUndo,readScheduledLiveAdditionOptions,reviewScheduledLiveExerciseAddition,reviewScheduledLiveSetAddition,reviewScheduledManualAmplifier,reviewSessionOnlySubstitution} from './scheduled-workout.mjs';
 
 const refused=(reason,detail=null)=>({status:'controller_unresolved',reason,detail});
 const clone=v=>structuredClone(v);
@@ -1336,6 +1336,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             return commitPlanReview(store,clone(review),clone(approval),operationId,{selectPlan});
         },
         async undoPlan(request){return undoPlanCommit(store,clone(request));},
+        async reviewSessionOnlySubstitution(request){return reviewSessionOnlySubstitution(await store.read(),clone(request));},
         async reviewStart(request){
             request=clone(request);
             const w=await store.read();

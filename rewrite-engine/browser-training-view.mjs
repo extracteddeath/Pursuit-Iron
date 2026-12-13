@@ -5887,6 +5887,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
     },[focusMode,page]);
     const toggleWorkoutFocus=()=>{
         if(!active||busy)return;
+        session.invalidateWorkoutAdvice();setWorkoutAdvice(null);
         if(!focusMode){
             fullWorkoutPosition.current={workoutId:active.workoutId,top:trainingRoot.current?.scrollTop??0,railSlot};
             pendingFocusScroll.current=0;
@@ -5918,6 +5919,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
     const chooseWorkoutExercise=index=>{
         if(!active||busy||pending.current)return;
         const slot=railRows[index]?.id;if(!slot)return;
+        session.invalidateWorkoutAdvice();setWorkoutAdvice(null);
         fullWorkoutPosition.current=null;pendingFocusScroll.current=null;setRailSlot(slot);setFocusMode(false);
         requestAnimationFrame(()=>{
             const root=trainingRoot.current,row=[...(root?.querySelectorAll('[data-workout-slot]:not([hidden])')??[])].find(el=>el.dataset.workoutSlot===slot);

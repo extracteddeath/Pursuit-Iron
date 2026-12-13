@@ -1,10 +1,11 @@
-name: Mounted general PHUL and PHAT builders
+name: Mounted general PHUL, PHAT, 5/3/1 and Texas builders
 on:
   push:
     branches: ['draft/m3e-numeric-history-after-b926']
     paths:
       - 'rewrite-engine/mounted-phul-builder.mjs'
       - 'rewrite-engine/automatic-topologies.mjs'
+      - 'rewrite-engine/automatic-intent.mjs'
       - '.github/workflows/phul-mounted-builder.yml'
 permissions:
   contents: read

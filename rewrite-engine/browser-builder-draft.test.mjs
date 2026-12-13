@@ -1485,10 +1485,11 @@ test('shared feedback F5 copied nine-week program composes dose and rest in both
     const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
     const {reviewPlanOperation,applyPlanOperation,restoreSavedConstruction,programRestEditable}=await import('./plan-operations.mjs');
     const {manualProgramPrescriptionBounds}=await import('./prescription-policy.mjs');
+    for(const exactUiDefaults of [false,true]){
     const q={...choices,name:'Shared duplicate fixture',operation:'create_cycle',experience:'intermediate',volumeApproach:'balanced',
         split:'upper_lower',count:4,minutes:60,barbellCap:2,equipment:['barbell','bench','rack','dumbbell','machine','cable'],
-        musclePriorities:{},anchors:[],excludedExerciseIds:[],allowBodyweight:false,allowSupersets:false,automaticPairing:'none',
-        allowTricepsOnLower:false,includeWarmups:true,phases:[{phase:'hypertrophy_accumulation',weeks:5},{phase:'mixed_accumulation',weeks:4}]};
+        musclePriorities:{},anchors:[],excludedExerciseIds:[],allowBodyweight:exactUiDefaults,allowSupersets:exactUiDefaults,automaticPairing:'none',
+        allowTricepsOnLower:exactUiDefaults,includeWarmups:true,phases:[{phase:'hypertrophy_accumulation',weeks:5},{phase:'mixed_accumulation',weeks:4}]};
     const n=normalizeBuilderChoices(q);assert.equal(n.status,'builder_ready',n.reason);
     const construction={kind:'automatic',preferences:n.preferences,input:{...n.input,catalog:EXERCISES}};
     let w={revision:0,plans:[],history:[]};
@@ -1499,6 +1500,15 @@ test('shared feedback F5 copied nine-week program composes dose and rest in both
     w=await accept(w,await reviewPlanOperation(w,{operation:'duplicate',expectedWorkspaceRevision:w.revision,sourcePlanId:'source',expectedPlanRevision:source.revision,targetPolicyVersion:'rewrite-v1',newPlanId:'copy',preferences:n.preferences,construction:saved.construction,calendar:n.calendar,recordConstructionRecipe:true}));
     const origin=structuredClone(w),p=origin.plans.find(p=>p.id==='copy'),week=p.weeks[0],day=week.sessions.find(s=>s.dayId==='d1'),row=day.exercises.find(e=>e.slotId==='d1:chest_supported_row');
     assert.ok(row,'reported exact row must exist');assert.equal(row.sets,2);assert.equal(row.prescription.restSeconds,150);
+    if(!exactUiDefaults){
+        const refused=await reviewPlanOperation(w,{operation:'edit_program_prescription',expectedWorkspaceRevision:w.revision,sourcePlanId:p.id,
+            expectedPlanRevision:p.revision,targetPolicyVersion:p.policyVersion,catalog:EXERCISES,
+            prescriptionEdit:{weekId:week.id,dayId:day.dayId,slotId:row.slotId,sets:3,reps:row.prescription.reps,rir:row.prescription.rir}});
+        assert.equal(refused.reason,'PROGRAM_PRESCRIPTION_DOSE_OR_TIME_REVIEW_REQUIRED');
+        assert.ok(refused.detail.issues.includes('TIME:d1'));assert.deepEqual(w,origin);
+        console.log('M3E_DUPLICATE_TIME_CAP_REFUSAL',JSON.stringify({seconds:refused.detail.days.find(d=>d.dayId==='d1').seconds,cap:3600,unchanged:true}));
+        continue;
+    }
     for(const order of [['dose','rest'],['rest','dose']]){
         w=structuredClone(origin);
         for(const action of order){
@@ -1517,6 +1527,7 @@ test('shared feedback F5 copied nine-week program composes dose and rest in both
             if(rr.status==='operation_review')assert.deepEqual(rr.proposal.plan.weeks[0].sessions.find(s=>s.dayId==='d1').exercises.find(e=>e.slotId===row.slotId),r);
         }
         console.log('M3E_DUPLICATE_REST_DOSE',JSON.stringify({order,sets:3,rest:165,sourceUnchanged:true,otherWeeksUnchanged:true,optimize:true,refresh:true}));
+    }
     }
 });
 

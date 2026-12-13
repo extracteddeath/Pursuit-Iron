@@ -1,4 +1,4 @@
-import {AUTOMATIC_SPLIT_FREQUENCIES,automaticSplitIntents,CUSTOM_DAY_INTENTS,CUSTOM_SPLIT_FREQUENCIES,validCustomDayIntents,validPhulBlock,validPhatBlock} from './automatic-topologies.mjs';
+import {AUTOMATIC_SPLIT_FREQUENCIES,automaticSplitIntents,CUSTOM_DAY_INTENTS,CUSTOM_SPLIT_FREQUENCIES,validCustomDayIntents,validPhulBlock,validPhatBlock,validMainLiftWaveBlock,MAIN_LIFT_WAVE_DEFAULTS} from './automatic-topologies.mjs';
 export {CUSTOM_DAY_INTENTS,validCustomDayIntents};
 import {compilePercentagePrescription} from './percentage-prescription.mjs';
 import {continuousPreset} from './continuous-policy.mjs';
@@ -76,6 +76,12 @@ export function editBuilderTopology(q,split,count){
         if(q.phases.length===1&&q.phases[0].phase==='hypertrophy_accumulation')
             next.phases=[{...q.phases[0],phase:'mixed_accumulation'}];
     }
+    if(split==='five_three_one'&&q.split!==split){
+        // Do not erase authored lifts or change explicitly authored block lengths.
+        if(!next.anchors.length)next.anchors=MAIN_LIFT_WAVE_DEFAULTS.map((exerciseId,i)=>({dayId:'d'+(i+1),exerciseId,sets:3,role:'primary_strength',percentage:{scheme:'531',tier:'t1'}}));
+        if(q.phases.length===1&&q.phases[0].phase==='hypertrophy_accumulation')
+            next.phases=[{...q.phases[0],phase:'strength_accumulation'}];
+    }
     if(split==='custom'){
         const defaults={3:['upper','lower','full'],4:['upper','lower','push','pull'],
             5:['upper','lower','pull','push','legs'],6:['upper','lower','push','pull','legs','full']};
@@ -141,6 +147,8 @@ export function normalizeBuilderChoices(q){
         return fail('PHUL_POWER_DAYS_REQUIRED');
     if(q.split==='phat'&&q.phases.some(p=>!validPhatBlock(days,p.phase,q.anchors)))
         return fail('PHAT_POWER_DAYS_REQUIRED');
+    if(q.split==='five_three_one'&&q.phases.some(p=>!validMainLiftWaveBlock(days,p.phase,p.weeks,q.anchors)))
+        return fail('MAIN_LIFT_WAVE_REQUIRED');
     const authoredPercentage=q.anchors.filter(a=>a.percentage!==undefined);
     if(authoredPercentage.length){
         if(q.operation==='create_continuous')return fail('BUILDER_PERCENTAGE_FINITE_PLAN_REQUIRED');

@@ -1,4 +1,4 @@
-import {automaticSplitMatches,validPhulBlock,validPhatBlock} from './automatic-topologies.mjs';
+import {automaticSplitMatches,validPhulBlock,validPhatBlock,validMainLiftWaveBlock} from './automatic-topologies.mjs';
 import {reviewConstrainedSession} from './constrained-session-policy.mjs';
 import {compilePercentagePrescription} from './percentage-prescription.mjs';
 import {allocateAutomaticExposures} from './automatic-exposures.mjs';
@@ -32,6 +32,11 @@ const INTENT={
     limbs:['quads','hamstrings','glutes','calves','biceps','triceps','forearms','core','adductors','abductors','lower_back'],
     glute:['glutes','hamstrings','quads','abductors','adductors','calves','core','lower_back'],
     core_day:['core','adductors','abductors'],
+    // Original day-intent muscle scopes, not generic full-body aliases.
+    press_focus:['front_delts','triceps','side_delts','back'],
+    deadlift_focus:['hamstrings','glutes','back','calves','core','lower_back','traps','forearms','biceps'],
+    bench_focus:['chest','triceps','front_delts','side_delts','back','rear_delts'],
+    squat_focus:['quads','glutes','hamstrings','calves','core','adductors','abductors','lower_back'],
     full:[...MUSCLES]
 };
 const prior={novice:[4,6,10],intermediate:[6,9,14],advanced:[6,10,16]};
@@ -442,6 +447,8 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,comp
             return fail('PHUL_POWER_DAYS_REQUIRED',p.id);
         if(input.split==='phat'&&!validPhatBlock(input.days,p.phase,p.anchors))
             return fail('PHAT_POWER_DAYS_REQUIRED',p.id);
+        if(input.split==='five_three_one'&&!validMainLiftWaveBlock(input.days,p.phase,p.weeks,p.anchors))
+            return fail('MAIN_LIFT_WAVE_REQUIRED',p.id);
         // An audited archived roster can contain an explicitly saved
         // lift outside automatic day-intent rules (e.g. deadlift on Pull).
         // For migration-only seed compilation, use the reference dose

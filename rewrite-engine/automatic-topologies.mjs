@@ -10,6 +10,7 @@ const raw={
     upper_lower:byFrequency(['upper','lower'],[2,3,4,5,6]),
     phul:{4:['upper','lower','upper','lower']},
     phat:{5:['upper','lower','back_day','legs','chest']},
+    five_three_one:{4:['press_focus','deadlift_focus','bench_focus','squat_focus']},
     ppl:byFrequency(['push','pull','legs'],[3,4,5,6]),
     ulppl:{5:['upper','lower','push','pull','legs']},
     pplul:{5:['push','pull','legs','upper','lower']},
@@ -58,4 +59,14 @@ export function validPhatBlock(days,phase,anchors){
         days.slice(0,2).every(d=>anchors.some(a=>a?.dayId===d.id&&a.role==='primary_strength'))&&
         anchors.every(a=>a&&days.slice(0,2).some(d=>d.id===a.dayId)&&
             ['primary_strength','secondary_strength'].includes(a.role)&&!a.percentage);
+}
+
+// Named main-lift wave is deliberately distinct from arbitrary authored 5/3/1
+// slots on other splits. Preserve the original four main-lift day identities.
+export const MAIN_LIFT_WAVE_DEFAULTS=Object.freeze(['barbell_ohp','conventional_deadlift','barbell_bench','back_squat']);
+export function validMainLiftWaveBlock(days,phase,weeks,anchors){
+    return phase==='strength_accumulation'&&weeks===4&&days.length===4&&Array.isArray(anchors)&&anchors.length===4&&
+        days.every((day,i)=>anchors.some(a=>a?.dayId===day.id&&a.exerciseId===MAIN_LIFT_WAVE_DEFAULTS[i]&&
+            a.sets===3&&a.role==='primary_strength'&&a.percentage?.scheme==='531'&&a.percentage?.tier==='t1'&&
+            Object.keys(a.percentage).length===2&&a.exposure===undefined&&a.percentageStages===undefined));
 }

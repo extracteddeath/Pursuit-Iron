@@ -80,6 +80,17 @@ export function visitPrescription(ex,role,phase,week=1,weeks=1,effortContext){
 // Only ordinary personal isolation rows with an exact reviewed rest
 // choice may compose effort/range with rest. No new dose, timing or
 // progression method is authorized by this exception.
+// Ordinary catalog prescriptions can compose independent reviewed rest and dose.
+// Personal/custom rows keep their narrower existing retention contract.
+function composableCatalogRest(row){
+    const p=row?.prescription,q=row?.reviewedPrescription;
+    return !!p&&typeof row.exerciseId==='string'&&!row.exerciseId.startsWith('custom:')&&
+        ['hypertrophy_isolation','hypertrophy_compound'].includes(p.role)&&
+        ['double','dynamic','linear','ladder'].includes(p.progressionMethod)&&p.progressionSelection?.source!=='manual'&&
+        validReviewedRest(p)&&Object.keys(p.restAdjustment).sort().join(',')==='policyVersion,referenceSeconds,source'&&
+        (!q||q.policyVersion==='reviewed-program-prescription-v1'&&q.progression==='engine'&&q.method===undefined&&
+            Object.keys(q).sort().join(',')==='policyVersion,progression');
+}
 function composablePersonalRest(row){
     const p=row?.prescription;
     return !!p&&row.exerciseId.startsWith('custom:')&&p.role==='hypertrophy_isolation'&&
@@ -98,13 +109,14 @@ export function manualProgramPrescriptionBounds(week,session,row,catalog){
         p.owner==='manual'||Object.values(p.ownership??{}).includes('user')||p.progressionSelection?.source==='manual'&&!authoredMethod||
         !['double','dynamic','linear','ladder'].includes(p.progressionMethod)||p.advancedTechnique||p.strengthScheme||p.straightCurve||
         p.percentageProtocol||p.legacyPercentageReference||p.legacyAdvancedProgression||p.legacyEffortProfile||
-        p.legacyRepRangeException||p.manualRirRange||p.techniqueContext||(p.restAdjustment&&!composablePersonalRest(row))||
+        p.legacyRepRangeException||p.manualRirRange||p.techniqueContext||(p.restAdjustment&&!composablePersonalRest(row)&&!composableCatalogRest(row))||
         session.executionGroups?.some(g=>g.optionIds.includes(row.slotId)))return null;
     const reps=intersect(phaseRules[week.phase][p.role==='hypertrophy_isolation'?'isolation':'compound'],ex.practicalReps);
     if(!validBand(reps))return null;
     const minimumRir=Math.max(p.role==='hypertrophy_compound'?1:0,p.effortContext?.experience==='novice'?2:0,
         p.effortContext&&p.role==='hypertrophy_isolation'&&['hypertrophy_accumulation','mixed_accumulation'].includes(week.phase)?1:0);
-    if(p.restAdjustment)return {sets:[row.sets,row.sets],reps:[reps[0],Math.min(reps[1],p.reps[1])],rir:[minimumRir,5],methods:[p.progressionMethod]};
+    if(p.restAdjustment)return composableCatalogRest(row)?{sets:[2,20],reps,rir:[minimumRir,5],methods:[p.progressionMethod]}:
+        {sets:[row.sets,row.sets],reps:[reps[0],Math.min(reps[1],p.reps[1])],rir:[minimumRir,5],methods:[p.progressionMethod]};
     return {sets:[2,20],reps,rir:[minimumRir,5],methods:(p.loadingMode??(ex.flags?.bodyweight?'bodyweight':'external_load'))==='external_load'?['double','dynamic','linear','ladder']:[p.progressionMethod]};
 }
 // A personal prescription owns the row, not the position in an unpaired
@@ -128,8 +140,17 @@ export function personalExerciseOrderEditable(week,session,row,catalog){
 // Shared UI/engine eligibility for rest-only changes to an authored
 // personal row. Its existing prescription lock is never removed.
 export function personalAuthoredRestEditable(week,session,row,catalog){
-    return !!row?.reviewedPrescription&&['double','dynamic'].includes(row.prescription?.progressionMethod)&&
+    if(!row?.reviewedPrescription)return false;
+    if(row.exerciseId.startsWith('custom:'))return ['double','dynamic'].includes(row.prescription?.progressionMethod)&&
         personalExerciseOrderEditable(week,session,row,catalog);
+    const q=row.reviewedPrescription,p=row.prescription;
+    if(row.userOwned!==true||!week?.protectedSlotIds?.includes(row.slotId)||
+        q.policyVersion!=='reviewed-program-prescription-v1'||q.progression!=='engine'||q.method!==undefined||
+        Object.keys(q).sort().join(',')!=='policyVersion,progression'||p?.progressionSelection?.source==='manual')return false;
+    const bounds=manualProgramPrescriptionBounds(week,session,row,catalog);
+    return !!bounds&&validBand(p.reps)&&row.sets>=bounds.sets[0]&&row.sets<=bounds.sets[1]&&
+        p.reps[0]>=bounds.reps[0]&&p.reps[1]<=bounds.reps[1]&&Number.isSafeInteger(p.rir)&&
+        p.rir>=bounds.rir[0]&&p.rir<=bounds.rir[1]&&bounds.methods.includes(p.progressionMethod);
 }
 // A method chosen in the original recipe owns the method, not the
 // working dose. Only this separate method-only review can replace it.

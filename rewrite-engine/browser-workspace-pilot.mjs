@@ -8248,12 +8248,12 @@ async function runFutureTopologyBrowserJourney({store,controller,check,same,crea
                 !button('Apply reviewed future programming')&&same(before,await store.read()),'separate exact third exposure consent');
             (await wait(()=>button('Cancel review'),'cancel additional exposure')).click();
             await wait(()=>!host.querySelector('[data-future-topology-consent]'),'additional exposure cancellation');
-            (await wait(()=>button('Reset topology choices'),'reset additional exposure draft')).click();
+            (await wait(()=>button('Reset changes'),'reset additional exposure draft')).click();
             await wait(()=>!form.elements['new-lift-0']&&!host.querySelector('[data-topology-local-comparison]'),'additional exposure reset');
             check(same(before,await store.read()),'additional exposure preview and cancellation immutable');
             console.log('M3E_ADDITIONAL_STRENGTH_EXPOSURE_REVIEW',JSON.stringify({actualPredecessors:6,retained:current,added:extra,workingSets:[p.weeks.at(-1).audit.workingSets,week.audit.workingSets],separateConsent:true,duplicateRefused:true,cancel:true,historyUnchanged:true}));
         }
-        await edit();(await wait(()=>button('Reset topology choices'),'reset topology')).click();
+        await edit();(await wait(()=>button('Reset changes'),'reset topology')).click();
         await wait(()=>!host.querySelector('[data-topology-local-comparison]'),'local topology reset');
         if(anchored)check(form.elements['anchor-day-0'].value==='d1'&&form.elements['anchor-day-1'].value==='d3','reset restores original required days');
         check(same(before,await store.read()),'topology local edits read only');

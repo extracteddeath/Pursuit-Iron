@@ -29,12 +29,13 @@ const additional={
 function compileAdditional({scheme,tier,blockId,week,weeks,phase,dayType,stage}){
     const spec=Object.hasOwn(additional,scheme)?additional[scheme]:null;
     if(!spec||!key(blockId)||!int(weeks,1,12)||!int(week,1,weeks)||
-        !['t1','t2'].includes(tier)||(tier==='t2'&&!spec.t2)||
+        !['t1','t2'].includes(tier)||(tier==='t2'&&!spec.t2&&!(scheme==='gzclp'&&stage!==undefined))||
         (scheme==='gvt'?!['hypertrophy_accumulation','mixed_accumulation'].includes(phase):
             !['strength_accumulation','intensification','mixed_accumulation'].includes(phase))||
         (scheme==='texas'?(!Object.hasOwn(spec.days,dayType)||tier!=='t1'):dayType!==undefined))return null;
-    if(stage!==undefined&&(scheme!=='gzclp'||tier!=='t1'||weeks!==1||!int(stage,1,3)))return null;
-    const staged=stage===undefined?null:Array.from({length:[5,6,10][stage-1]},(_,i)=>[1000,4-stage,i===[5,6,10][stage-1]-1]);
+    if(stage!==undefined&&(scheme!=='gzclp'||weeks!==1||!int(stage,1,3)))return null;
+    const staged=stage===undefined?null:tier==='t2'?Array.from({length:3},()=>[1000,[10,8,6][stage-1]]):
+        Array.from({length:[5,6,10][stage-1]},(_,i)=>[1000,4-stage,i===[5,6,10][stage-1]-1]);
     const table=staged??(tier==='t2'?spec.t2:spec.days?spec.days[dayType]:spec.waves?spec.waves[(week-1)%spec.waves.length]:spec.rows);
     return {policyVersion:stage===undefined?'percentage-prescription-v2':'percentage-prescription-v3',scheme,tier,blockId,week,weeks,phase,
         ...(stage!==undefined?{stage}:{}),

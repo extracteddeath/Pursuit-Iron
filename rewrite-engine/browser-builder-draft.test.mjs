@@ -516,6 +516,62 @@ test('PHUL gallery candidate requires four audited mixed-phase weeks and exact e
         assert.equal(w.audit.workingSets,w.sessions.flatMap(d=>d.exercises).reduce((n,e)=>n+e.sets,0));
     }
     assert.deepEqual(q,before);
+    // Use the split selector and review/accept commands used by the general builder.
+    const selected=editBuilderTopology({...q,split:'upper_lower',anchors:[],phases:[{phase:'hypertrophy_accumulation',weeks:4}]},'phul',4);
+    assert.deepEqual(selected.anchors,q.anchors);
+    const general=normalizeBuilderChoices(selected);
+    assert.equal(general.status,'builder_ready');assert.equal(general.preferences.split,'phul');
+    assert.deepEqual({...general.input,split:n.input.split},n.input);
+    assert.equal(normalizeBuilderChoices({...selected,anchors:[]}).reason,'PHUL_POWER_DAYS_REQUIRED');
+    const changed=structuredClone(selected);changed.anchors[1].sets=2;
+    assert.equal(normalizeBuilderChoices(changed).input.phases[0].anchors[1].sets,2);
+    assert.deepEqual(editBuilderTopology(changed,'phul',4),changed);
+    assert.equal(normalizeBuilderChoices({...selected,excludedExerciseIds:['barbell_bench']}).reason,'REQUIRED_LIFT_EXCLUDED');
+    const {createTrainingScreenSession}=await import('./browser-training-screen.mjs');
+    const {createBrowserTrainingController}=await import('./browser-training-controller.mjs');
+    const {fingerprint}=await import('./plan-operations.mjs');
+    const {calendarToday}=await import('./training-calendar.mjs');
+    const {startScheduledWorkout,applyScheduledWorkoutEvent}=await import('./scheduled-workout.mjs');
+    const {restoreWorkout,workoutReceipts}=await import('./session-runtime.mjs');
+    let w={revision:0,plans:[],history:[]},serial=0;
+    const store={async read(){return structuredClone(w);},async compareAndSwap(expected,next){
+        if(expected.revision!==w.revision||expected.fingerprint!==await fingerprint(w))return false;
+        w=structuredClone(next);return true;
+    }};
+    const screen=createTrainingScreenSession(createBrowserTrainingController(store),{today:()=> '2026-12-01',
+        clock:()=>({timebaseId:'fixture',elapsedMs:0,wallMs:Date.UTC(2026,11,1)}),newId:()=> 'general-phul-'+(++serial)});
+    const review=await screen.reviewCreatePlan({...general,workspaceRevision:0});
+    assert.equal(review.status,'operation_review',review.reason);
+    assert.deepEqual(review.proposal.plan.weeks.map(w=>w.sessions),weeks.map(w=>w.sessions));
+    const commit=await screen.acceptPlanSettings({accepted:true,fingerprint:review.approvalFingerprint});
+    assert.equal(commit.status,'transaction_committed',JSON.stringify({status:commit.status,reason:commit.reason}));
+    const planned=structuredClone(w.plans[0].weeks.map(w=>w.sessions));
+    let sets=0,receipts=0;
+    for(let i=0;i<16;i++){
+        const plan=w.plans[0],today=new Date(Date.UTC(2026,11,1+i)).toISOString().slice(0,10);
+        const next=calendarToday(plan,today).next,day=planned[Math.floor(i/4)][i%4];
+        assert.equal(next.dayId,day.dayId);
+        const start=startScheduledWorkout(w,{expectedWorkspaceRevision:w.revision,expectedPlanRevision:plan.revision,
+            planId:plan.id,workoutId:'phul-'+i,sessionId:next.id,today,issuedAt:Date.parse(today+'T15:00Z'),
+            equipment:day.exercises.map(e=>({slotId:e.slotId,gymId:'synthetic',equipmentInstanceId:e.exerciseId,
+                attachmentId:'none',inventory:{kind:'grid',unit:'lb',minimum:5,maximum:200,increment:2.5},calibrationLoad:40}))});
+        assert.equal(start.status,'training_ready',JSON.stringify({reason:start.reason,detail:start.detail}));w=start.workspace;
+        const act=(type,extra={})=>{const active=w.activeWorkout;
+            const done=applyScheduledWorkoutEvent(w,{expectedWorkspaceRevision:w.revision,today,event:{
+                id:active.workoutId+':'+(active.revision+1),type,workoutId:active.workoutId,expectedRevision:active.revision,
+                at:active.lastEventAt+1000,...extra}});
+            assert.equal(done.status,'training_ready',done.reason);w=done.workspace;};
+        for(const row of w.activeWorkout.rows){act('complete',{rowId:row.id,actual:{load:row.target.load,reps:row.target.reps,
+            rir:row.target.rir,unit:row.target.unit}});if(row.kind==='working')sets++;}
+        act('finish');
+        const finished=w.finishedWorkouts.at(-1),cold=restoreWorkout(JSON.parse(JSON.stringify(finished)));
+        assert.deepEqual(cold.state,finished);
+        const derived=workoutReceipts(cold.state);assert.equal(derived.status,'receipts_ready');
+        assert.deepEqual(w.coachingReceipts.filter(r=>r.workoutId===finished.workoutId),derived.receipts);receipts+=derived.receipts.length;
+    }
+    assert.equal(sets,351);assert.equal(w.finishedWorkouts.length,16);
+    assert.deepEqual(w.plans[0].weeks.map(w=>w.sessions),planned);
+    console.log('PHUL_GENERAL_BUILDER_EXECUTION',JSON.stringify({fourWeekGalleryMatch:true,workouts:16,sets,receipts,coldReplay:true}));
     console.log('PHUL_GALLERY_CANONICAL_CANDIDATE',JSON.stringify({actualConstruction:true,exactAnchors:true,lateHypertrophy:true,productiveSets:true,timeCap:true,immutableChoices:true,weeks:4,sessions:16,weeklySets:weeks.map(w=>w.audit.workingSets),maximumMinutes:Math.max(...weeks.flatMap(w=>w.audit.days.map(d=>d.seconds)))/60}));
 });
 
@@ -807,7 +863,7 @@ test('restored original structural families share exact builder and automatic to
         }
         for(const n of [2,3,4,5,6].filter(n=>!Object.hasOwn(frequencies,n)))assert.deepEqual(builderDays(split,n),[]);
     }
-    assert.equal(Object.keys(BUILDER_SPLITS).filter(k=>k!=='custom').length,12);
+    assert.equal(Object.keys(BUILDER_SPLITS).filter(k=>k!=='custom').length,13);
     console.log('M3E_ORIGINAL_STRUCTURAL_SPLIT_INTENT',JSON.stringify({families:6,frequencyCases:11,exactTopology:true,draftRoundtrip:true,realIntent:true,wrongTopologyRefused:true}));
 });
 

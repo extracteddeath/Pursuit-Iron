@@ -1,4 +1,4 @@
-import {automaticSplitMatches} from './automatic-topologies.mjs';
+import {automaticSplitMatches,validPhulBlock} from './automatic-topologies.mjs';
 import {reviewConstrainedSession} from './constrained-session-policy.mjs';
 import {compilePercentagePrescription} from './percentage-prescription.mjs';
 import {allocateAutomaticExposures} from './automatic-exposures.mjs';
@@ -438,6 +438,8 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,comp
         if(!p||!Object.hasOwn(phaseCurves,p.phase)||!int(p.weeks,1,104)||
             (p.maximumAccessorySets!==undefined&&!int(p.maximumAccessorySets,2,8)))
             return fail('INVALID_PHASE_INTENT',p?.id);
+        if(input.split==='phul'&&!validPhulBlock(input.days,p.phase,p.anchors))
+            return fail('PHUL_POWER_DAYS_REQUIRED',p.id);
         // An audited archived roster can contain an explicitly saved
         // lift outside automatic day-intent rules (e.g. deadlift on Pull).
         // For migration-only seed compilation, use the reference dose

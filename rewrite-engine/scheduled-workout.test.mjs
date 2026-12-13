@@ -5300,5 +5300,36 @@ test('active transitional effort repair is explicit, exact, atomic and idempoten
     assert.deepEqual(restoreWorkout(saved.activeWorkout).state,saved.activeWorkout);
     const done=applyScheduledWorkoutEvent(saved,event(saved,'finish'));assert.equal(done.status,'training_ready',JSON.stringify(done));
     assert.deepEqual(base,before);
+    // A conflicting write must not consume the review or alter the workout.
+    let interrupted=structuredClone(base),attempts=0,commits=0,failBeforeCommit=true;
+    const interruptedStore={read:async()=>structuredClone(interrupted),compareAndSwap:async(expected,next)=>{
+        attempts++;
+        assert.equal(expected.revision,interrupted.revision);
+        assert.equal(expected.fingerprint,await fingerprint(interrupted));
+        if(failBeforeCommit)return false;
+        interrupted=structuredClone(next);commits++;
+        throw Error('simulated lost acknowledgement after durable commit');
+    }};
+    const openScreen=()=>createTrainingScreenSession(createBrowserTrainingController(interruptedStore),{clock:()=>({wallMs:active.lastEventAt,elapsedMs:1000,timebaseId:'test'}),today:()=> '2026-12-01',newId:()=> 'recovery'});
+    const interruptedScreen=openScreen(),pending=await interruptedScreen.read();
+    assert.deepEqual(pending.effortRecovery,review);
+    const forged={...review,candidateFingerprint:'wrong'};
+    assert.equal((await interruptedScreen.acceptEffortRecovery({review:forged,accepted:true})).reason,'EXACT_EFFORT_RECOVERY_APPROVAL_REQUIRED');
+    assert.equal(attempts,0);
+    assert.equal((await interruptedScreen.acceptEffortRecovery({review,accepted:true})).reason,'CONCURRENT_WORKSPACE_CHANGE');
+    assert.equal(attempts,1);assert.equal(commits,0);assert.deepEqual(interrupted,before);
+    assert.deepEqual((await interruptedScreen.read()).effortRecovery,review);
+    failBeforeCommit=false;
+    assert.equal((await interruptedScreen.acceptEffortRecovery({review,accepted:true})).reason,'PERSISTENCE_RESULT_UNKNOWN');
+    assert.equal(attempts,2);assert.equal(commits,1);
+    assert.deepEqual(interrupted,saved);
+    const coldScreen=openScreen(),cold=await coldScreen.read();
+    assert.equal(cold.status,'training_screen_ready',JSON.stringify(cold));
+    assert.equal(cold.selectionLocked,true);
+    assert.deepEqual(cold.view.activeWorkout,active);
+    assert.equal((await coldScreen.acceptEffortRecovery({review,accepted:true})).reason,'EXACT_EFFORT_RECOVERY_APPROVAL_REQUIRED');
+    assert.equal(attempts,2);assert.equal(commits,1);
+    assert.deepEqual(interrupted,saved);
+    console.log('M3E_EFFORT_RECOVERY_INTERRUPTED_STORE',JSON.stringify({forgedRefused:true,conflictReadOnly:true,lostAcknowledgement:true,oneCommit:true,coldResume:true,staleApprovalRefused:true,exactWorkspace:true}));
     console.log('M3E_ACTIVE_EFFORT_RECONCILIATION',JSON.stringify({explicit:true,exactReplay:true,forgeryRefused:true,blockedBeforeApproval:true,oneWrite:true,idempotent:true,historyUnchanged:true,resumable:true}));
 });

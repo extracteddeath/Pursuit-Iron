@@ -44,7 +44,7 @@ import {reviewLiveAdjustment,reviewAdaptiveRest} from './live-adjustment.mjs';
 import {reportedEffortEvidence} from './draft-set-effort.mjs';
 import {verifyManualAmplifierDecisionProvenance,verifyIssuedAmplifierDecisionProvenance} from './amplifier-progression.mjs';
 import {reviewFreestyleIssuance,reviewSavedFreestyleIssuance,readFreestyleRoutines,reviewFreestyleRoutineChange,reviewFreestyleRoutine,startScheduledWorkout,applyScheduledWorkoutEvent,applyClockedScheduledTraining,commitScheduledTraining,reviewScheduledPerformance,
-    reviewScheduledWorkoutClock,reviewScheduledRestAlert,reviewScheduledClockRecovery,
+    reviewScheduledWorkoutClock,reviewScheduledRestAlert,reviewScheduledClockRecovery,reviewActiveEffortReconciliation,
     reviewFinishedReceiptRepair,verifyFreestyleProgressionProvenance,reviewScheduledEquipmentSwitch,reviewScheduledEquipmentSwitchUndo,readScheduledLiveAdditionOptions,reviewScheduledLiveExerciseAddition,reviewScheduledLiveSetAddition,reviewScheduledManualAmplifier} from './scheduled-workout.mjs';
 
 const refused=(reason,detail=null)=>({status:'controller_unresolved',reason,detail});
@@ -1461,6 +1461,8 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
         },
         async start(request){return commitScheduledTraining(store,clone(request),'start');},
         async event(request){return commitScheduledTraining(store,clone(request),'event');},
+        async reviewActiveEffortReconciliation(request){return reviewActiveEffortReconciliation(await store.read(),clone(request));},
+        async acceptActiveEffortReconciliation(request){return commitScheduledTraining(store,clone(request),'active_effort_reconciliation');},
         async feedback(request){return commitScheduledTraining(store,clone(request),'exercise_feedback');},
         async acknowledgeRestAlert(request){return commitScheduledTraining(store,clone(request),'rest_alert_ack');},
         async reviewWorkoutAdvice({workspaceRevision,workoutRevision,slotId,sample}={}){

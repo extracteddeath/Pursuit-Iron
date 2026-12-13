@@ -1741,6 +1741,47 @@ export function reviewScheduledRemainingWorkingLoad(workspace,{expectedWorkspace
     if(stock?.status!=='inventory_ready')return fail('LEVEL_REQUIRES_EXACT_STOCK');
     return averageDrafts!==undefined?reviewAverageWorkingDrafts(state,{slotId,stock,expectedRevision,drafts:averageDrafts}):reviewRemainingWorkingLoad(state,{slotId,load,stock,expectedRevision});
 }
+// A transitional active snapshot may be independently reconstructed but
+// must not acquire a new persisted policy as a side effect of logging.
+export async function reviewActiveEffortReconciliation(workspace,{expectedWorkspaceRevision,expectedRevision}={}){
+    if(!validWorkspace(workspace)||workspace.revision!==expectedWorkspaceRevision||
+        workspace.activeWorkout?.revision!==expectedRevision)return fail('STALE_WORKSPACE');
+    const source=workspace.activeWorkout,replay=restoreWorkout(source);
+    if(replay.reason!=='TRANSITIONAL_EFFORT_POLICY_REVIEW_REQUIRED'||source.status!=='active'||
+        replay.state.issuance.effortEvidencePolicy!=='reported-effort-v1')return fail('NO_TRANSITIONAL_EFFORT_RECONCILIATION');
+    const candidate=replay.state,unmarked=structuredClone(candidate);delete unmarked.issuance.effortEvidencePolicy;
+    if(JSON.stringify(unmarked)!==JSON.stringify(source)||JSON.stringify(restoreWorkout(candidate).state)!==JSON.stringify(candidate))
+        return fail('EXACT_TRANSITIONAL_EFFORT_REPLAY_REQUIRED');
+    if(candidate.issuance.freestyle){
+        if(!validFreestyleIssuance(candidate.issuance)||!verifyFreestyleProgressionProvenance(workspace,candidate))
+            return fail('FREESTYLE_RECONCILIATION_AUTHORITY_REQUIRED');
+    }else{
+        const plan=planFor(workspace,candidate.issuance.planId);
+        const entry=plan?.calendar?.entries.find(e=>e.workoutId===candidate.workoutId&&e.status==='issued');
+        if(!plan||!validateCalendar(plan)||!entry||entry.weekId!==candidate.issuance.weekId||entry.dayId!==candidate.issuance.dayId||
+            !verifyIssuedAmplifierDecisionProvenance(workspace,candidate)||!verifyManualAmplifierDecisionProvenance(workspace,candidate))
+            return fail('TRANSITIONAL_EFFORT_WORKOUT_AUTHORITY_REQUIRED');
+    }
+    return {status:'active_effort_reconciliation_review',policyVersion:'reported-effort-v1',workspaceRevision:workspace.revision,
+        workoutRevision:source.revision,workoutId:source.workoutId,sourceFingerprint:await fingerprint(source),
+        candidateFingerprint:await fingerprint(candidate),mayAutoApply:false};
+}
+export async function applyActiveEffortReconciliation(workspace,request){
+    const q=request?.review;
+    if(request?.accepted!==true||q?.status!=='active_effort_reconciliation_review')return fail('EXACT_EFFORT_RECONCILIATION_APPROVAL_REQUIRED');
+    // Identical retry after commit is harmless; no second revision.
+    if(workspace?.revision===q.workspaceRevision+1&&workspace.activeWorkout?.workoutId===q.workoutId&&
+        workspace.activeWorkout.revision===q.workoutRevision&&workspace.activeWorkout.issuance.effortEvidencePolicy===q.policyVersion&&
+        await fingerprint(workspace.activeWorkout)===q.candidateFingerprint){
+        const source=structuredClone(workspace.activeWorkout);delete source.issuance.effortEvidencePolicy;
+        if(await fingerprint(source)===q.sourceFingerprint)return ready(workspace,'ALREADY_APPLIED');
+    }
+    const fresh=await reviewActiveEffortReconciliation(workspace,{expectedWorkspaceRevision:q.workspaceRevision,expectedRevision:q.workoutRevision});
+    if(fresh.status!=='active_effort_reconciliation_review'||JSON.stringify(fresh)!==JSON.stringify(q))
+        return fail(fresh.reason??'EFFORT_RECONCILIATION_REVIEW_CHANGED');
+    const candidate=restoreWorkout(workspace.activeWorkout).state;
+    return ready({...structuredClone(workspace),revision:workspace.revision+1,activeWorkout:candidate},'EFFORT_POLICY_RECONCILED');
+}
 export function applyScheduledWorkoutEvent(workspace,request){
     return applyScheduledWorkoutEventInternal(workspace,request,false);
 }
@@ -1762,6 +1803,7 @@ function applyScheduledWorkoutEventInternal(workspace,request,clockReviewed){
     if(prior)return JSON.stringify(prior)===JSON.stringify(event)?
         ready(workspace,'ALREADY_APPLIED'):fail('EVENT_ID_CONFLICT');
     if(request.expectedWorkspaceRevision!==workspace.revision)return fail('STALE_WORKSPACE');
+    if(restored.reason==='TRANSITIONAL_EFFORT_POLICY_REVIEW_REQUIRED')return fail('TRANSITIONAL_EFFORT_POLICY_REVIEW_REQUIRED');
     if(!clockReviewed&&(workspace.workoutClockAnchor!==undefined||['recover_clock','pause_workout_duration','resume_workout_duration','reset_workout_duration'].includes(event.type)))
         return fail('CLOCKED_EVENT_REQUIRES_CLOCK_AUTHORITY');
     const state=restored.state;
@@ -2269,14 +2311,15 @@ export function applyClockedScheduledTraining(workspace,request,kind){
 
 export async function commitScheduledTraining(store,request,kind){
     if(!store||typeof store.read!=='function'||typeof store.compareAndSwap!=='function'||
-        !['start','freestyle_start','freestyle_routine','event','exercise_feedback','rest_alert_ack','history_receipt_repair'].includes(kind))return fail('INVALID_TRAINING_STORE');
+        !['start','freestyle_start','freestyle_routine','event','exercise_feedback','rest_alert_ack','history_receipt_repair','active_effort_reconciliation'].includes(kind))return fail('INVALID_TRAINING_STORE');
     try{
         const current=await store.read();
         if(current?.legacyPercentageShadow===true||current?.activeWorkout?.issuance?.legacyPercentageShadow===true)
             return fail('LEGACY_PERCENTAGE_SHADOW_PERSISTENCE_FORBIDDEN');
         const clocked=kind==='start'?request?.clockSample!==undefined:
             kind==='event'&&(current.workoutClockAnchor!==undefined||request?.clockSample!==undefined);
-        const result=kind==='freestyle_routine'?applyFreestyleRoutineChange(current,request):
+        const result=kind==='active_effort_reconciliation'?await applyActiveEffortReconciliation(current,request):
+            kind==='freestyle_routine'?applyFreestyleRoutineChange(current,request):
             kind==='freestyle_start'?startFreestyleWorkout(current,request):
             kind==='history_receipt_repair'?applyFinishedReceiptRepair(current,request):
             kind==='rest_alert_ack'?applyRestAlertAcknowledgement(current,request):

@@ -5242,3 +5242,40 @@ test('Level workspace authority rejects forged stock and commits only one exact 
     assert.deepEqual(restoreWorkout(undo.workspace.activeWorkout).state,undo.workspace.activeWorkout);
     assert.deepEqual(base,before);
 });
+
+
+test('active transitional effort repair is explicit, exact, atomic and idempotent without changing history',async()=>{
+    const {reviewActiveEffortReconciliation,applyActiveEffortReconciliation}=await import('./scheduled-workout.mjs');
+    const {compileTechnique}=await import('./technique-policy.mjs');
+    const initial=setup(),started=startScheduledWorkout(initial,startReq(initial));
+    assert.equal(started.status,'training_ready');
+    const w=started.workspace,issuance=structuredClone(w.activeWorkout.issuance),ex=issuance.exercises[0];
+    const protocol=compileTechnique(EXERCISES.find(e=>e.id===ex.identity.exerciseId),'hypertrophy_isolation','hypertrophy_accumulation','advanced','drop_set').proposal;
+    assert.ok(protocol);
+    ex.technique={protocol,inventory:{kind:'grid',unit:'lb',minimum:5,maximum:100,increment:2.5}};
+    let active=issueWorkout(issuance).state;assert.ok(active);
+    for(const row of active.rows){
+        const result=reduceWorkout(active,{id:'actual-'+row.id,type:'complete',workoutId:active.workoutId,expectedRevision:active.revision,at:active.lastEventAt+1000,rowId:row.id,actual:{load:40,reps:12,rir:1,unit:'lb',rirSource:'prefilled'}});
+        assert.equal(result.status,'session_ready');active=result.state;
+    }
+    const legacy=structuredClone(active);delete legacy.issuance.effortEvidencePolicy;
+    const base={...w,revision:w.revision+active.revision,activeWorkout:legacy},before=structuredClone(base);
+    assert.equal(restoreWorkout(legacy).reason,'TRANSITIONAL_EFFORT_POLICY_REVIEW_REQUIRED');
+    assert.equal(applyScheduledWorkoutEvent(base,event(base,'finish')).reason,'TRANSITIONAL_EFFORT_POLICY_REVIEW_REQUIRED');
+    const review=await reviewActiveEffortReconciliation(base,{expectedWorkspaceRevision:base.revision,expectedRevision:legacy.revision});
+    assert.equal(review.status,'active_effort_reconciliation_review',JSON.stringify(review));
+    assert.deepEqual(base,before);
+    assert.equal((await applyActiveEffortReconciliation(base,{review,accepted:false})).reason,'EXACT_EFFORT_RECONCILIATION_APPROVAL_REQUIRED');
+    assert.equal((await applyActiveEffortReconciliation(base,{review:{...review,candidateFingerprint:'tampered'},accepted:true})).reason,'EFFORT_RECONCILIATION_REVIEW_CHANGED');
+    let saved=structuredClone(base),writes=0;
+    const store={read:async()=>structuredClone(saved),compareAndSwap:async(expected,next)=>{
+        assert.equal(expected.revision,saved.revision);assert.equal(expected.fingerprint,await fingerprint(saved));saved=structuredClone(next);writes++;return true;}};
+    const controller=createBrowserTrainingController(store),result=await controller.acceptActiveEffortReconciliation({review,accepted:true});
+    assert.equal(result.status,'training_ready',JSON.stringify(result));assert.equal(writes,1);
+    assert.deepEqual(saved,{...before,revision:before.revision+1,activeWorkout:active});
+    assert.equal((await controller.acceptActiveEffortReconciliation({review,accepted:true})).reason,'ALREADY_APPLIED');assert.equal(writes,1);
+    assert.deepEqual(restoreWorkout(saved.activeWorkout).state,saved.activeWorkout);
+    const done=applyScheduledWorkoutEvent(saved,event(saved,'finish'));assert.equal(done.status,'training_ready',JSON.stringify(done));
+    assert.deepEqual(base,before);
+    console.log('M3E_ACTIVE_EFFORT_RECONCILIATION',JSON.stringify({explicit:true,exactReplay:true,forgeryRefused:true,blockedBeforeApproval:true,oneWrite:true,idempotent:true,historyUnchanged:true,resumable:true}));
+});

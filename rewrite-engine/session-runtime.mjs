@@ -1248,6 +1248,25 @@ export function workoutReceipts(state){
 // Rebuild from issuance and ordered events, rather than trusting saved
 // timer/actual/target summaries. Persisted snapshots are never authority.
 export function restoreWorkout(snapshot){
+    const original=restoreWorkoutWithLegacyAmplifierPolicy(snapshot);
+    // The short-lived experimental strict implementation omitted its
+    // policy marker. Only consider it when exact prefilled evidence exists
+    // and the original reconstruction cannot reproduce the saved state.
+    if(snapshot?.issuance?.effortEvidencePolicy!==undefined||
+        !snapshot?.events?.some?.(e=>e.actual?.rirSource==='prefilled')||
+        original.status==='session_ready'&&JSON.stringify(original.state)===JSON.stringify(snapshot))return original;
+    const modern=restoreWorkoutWithLegacyAmplifierPolicy({...snapshot,
+        issuance:{...snapshot.issuance,effortEvidencePolicy:'reported-effort-v1'}});
+    if(modern.status!=='session_ready')return original;
+    const historical=structuredClone(modern.state);delete historical.issuance.effortEvidencePolicy;
+    if(JSON.stringify(historical)!==JSON.stringify(snapshot))return original;
+    // Finished history retains its exact serialized identity. Active
+    // workouts return an explicitly versioned reconstruction; the owner
+    // must reconcile that marker before issuing another durable command.
+    return snapshot.status==='finished'?ok(historical,'REPLAYED_TRANSITIONAL_EFFORT'):
+        ok(modern.state,'TRANSITIONAL_EFFORT_POLICY_REVIEW_REQUIRED');
+}
+function restoreWorkoutWithLegacyAmplifierPolicy(snapshot){
     if(!snapshot||!Array.isArray(snapshot.events)||snapshot.events.length>5000)
         return refuse('INVALID_RESTORED_SESSION');
     function replay(issuance){

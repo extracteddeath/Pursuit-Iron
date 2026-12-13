@@ -678,3 +678,22 @@ test('historical unversioned amplifier events replay under their original effort
     assert.equal(issueWorkout(invalid).reason,'INVALID_EFFORT_EVIDENCE_POLICY');
     console.log('M3E_EFFORT_POLICY_REPLAY',JSON.stringify({legacyExact:true,modernGuard:true,modernReplay:true,unknownRefused:true}));
 });
+
+
+test('transitional strict effort snapshots recover only from exact independently reconstructed events',()=>{
+    let s=start('myo_reps');s=complete(s,0,actual(100));s=complete(s,1,actual(100));
+    s=complete(s,2,{...actual(90),rirSource:'prefilled'});
+    assert.equal(s.rows.length,3);
+    const transition=structuredClone(s);delete transition.issuance.effortEvidencePolicy;
+    const review=restoreWorkout(transition);
+    assert.equal(review.reason,'TRANSITIONAL_EFFORT_POLICY_REVIEW_REQUIRED');
+    assert.deepEqual(review.state,s);
+    assert.equal(transition.issuance.effortEvidencePolicy,undefined);
+    const finished=apply(s,'finish'),historical=structuredClone(finished);delete historical.issuance.effortEvidencePolicy;
+    const restored=restoreWorkout(historical);
+    assert.equal(restored.reason,'REPLAYED_TRANSITIONAL_EFFORT');
+    assert.deepEqual(restored.state,historical);
+    assert.deepEqual(workoutReceipts(restored.state),workoutReceipts(finished));
+    const forged=structuredClone(transition);forged.rows[2].actual.reps++;
+    assert.notEqual(restoreWorkout(forged).reason,'TRANSITIONAL_EFFORT_POLICY_REVIEW_REQUIRED');
+});

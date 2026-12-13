@@ -643,7 +643,7 @@ export function reviewLiveSequence(state,q,catalog){
 // Platform-independent options for a scoped pairing editor. Native and
 // web can consume the same JSON command choices and refusal reasons.
 // This projection grants no write authority; reducer/CAS revalidate.
-export function reviewLivePairOptions(state,{slotId,expectedRevision}={},catalog){
+export function reviewLivePairOptions(state,{slotId,expectedRevision,includePartners=true}={},catalog){
     if(state?.status!=='active'||state.revision!==expectedRevision||!key(slotId)||
         !state.rows.some(r=>r.identity.slotId===slotId))return refuse('STALE_LIVE_PAIR_OPTIONS');
     const group=state.executionGroups.find(g=>g.optionIds.includes(slotId));
@@ -652,7 +652,7 @@ export function reviewLivePairOptions(state,{slotId,expectedRevision}={},catalog
     const beforeSlots=[...new Set(state.rows.map(r=>r.identity.slotId))],prior=state.events.at(-1);
     if(group&&prior?.sequenceChange?.action==='select'&&group.id==='live-sequence:'+prior.id)
         choices.push({slotId,action:'undo_selection',sourceEventId:prior.id});
-    const partners=group?[]:beforeSlots.filter(id=>id!==slotId).map(partnerSlotId=>({partnerSlotId,options:['ordered_sequence','superset'].map(kind=>{
+    const partners=group||includePartners!==true?[]:beforeSlots.filter(id=>id!==slotId).map(partnerSlotId=>({partnerSlotId,options:['ordered_sequence','superset'].map(kind=>{
         const choice={action:'select',slotId,partnerSlotId,kind,beforeSlots:[...beforeSlots]};
         return {choice,review:reviewLiveSequence(state,choice,catalog)};
     })}));

@@ -49,7 +49,7 @@ async function auditMountedReviewGeometry(page,name,theme){
                 return {width:innerWidth,bodyWidth:rect.width,overflow:body.scrollWidth>body.clientWidth+1||rect.left<bounds.left-1||rect.right>bounds.right+1,
                     headingReachable:h.top>=(chrome?.bottom??bounds.top)-1&&h.bottom<=bounds.bottom+1,
                     headingUnclipped:heading.scrollWidth<=heading.clientWidth+1&&heading.scrollHeight<=heading.clientHeight+1,
-                    sharedLayout:style.display==='flex'&&style.flexDirection==='column',actions};
+                    sharedLayout:scheduled?style.display==='grid'&&getComputedStyle(body).gridTemplateColumns.trim().split(/\s+/).length===1:style.display==='flex'&&style.flexDirection==='column',actions};
             },selector);
             assert.equal(row.width,width);
             assert.equal(row.overflow,false,name+' horizontal overflow '+JSON.stringify(row));

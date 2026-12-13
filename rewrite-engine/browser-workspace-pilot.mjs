@@ -2095,6 +2095,27 @@ export async function runBrowserWorkspacePilot(){
             check(Object.values(protection).every(Boolean),'pending edit protection: '+JSON.stringify(protection));
             console.log('M3E_PENDING_TARGET_PROTECTION',JSON.stringify(protection));
             pendingEditEvidence={rowId:pending.id,originalPreserved:true,otherRowsUnchanged:true,timerUnchanged:true,stockRefused:true,invalidRefused:true,staleRefused:true,cancelled:true,sourceUnchanged:true};
+            const levelCandidates=edited.activeWorkout.rows.filter(r=>r.identity.slotId===pending.identity.slotId&&r.kind==='working'&&r.status==='pending');
+            const levelLoad=pendingStock.loads.find(n=>levelCandidates.some(r=>Math.round(r.target.load*100)!==n))/100;
+            check(Number.isFinite(levelLoad)&&levelCandidates.length>0,'eligible real Level fixture');
+            const openLevel=async()=>{(await waitFor(()=>host.querySelector('[data-level-open]:not(:disabled)'),'Level dock action')).click();return waitFor(()=>host.querySelector('[data-level-review]'),'Level sheet');};
+            let level=await openLevel();
+            check(level.querySelectorAll('[data-level-row]').length===levelCandidates.length&&same(edited,await store.read()),'Level lists exact pending working rows without writes');
+            (await waitFor(()=>[...level.querySelectorAll('button')].find(b=>b.textContent==='Cancel'&&!b.disabled),'cancel Level')).click();
+            await waitFor(()=>!host.querySelector('[data-level-review]'),'Level dismissed');check(same(edited,await store.read()),'Level cancel immutable');
+            level=await openLevel();
+            const field=level.querySelector('[data-level-load]');
+            const setter=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;
+            setter.call(field,String(levelLoad));field.dispatchEvent(new Event('input',{bubbles:true}));
+            (await waitFor(()=>level.querySelector('[data-level-apply]:not(:disabled)'),'valid reviewed Level')).click();
+            await waitFor(()=>!host.querySelector('[data-level-review]')&&host.querySelector('[data-level-undo]:not(:disabled)'),'Level persisted');
+            const leveled=await store.read(),changedIds=new Set(levelCandidates.filter(r=>r.target.load!==levelLoad).map(r=>r.id));
+            check(leveled.revision===edited.revision+1&&leveled.activeWorkout.events.at(-1)?.type==='level_remaining'&&
+                leveled.activeWorkout.rows.every((r,i)=>changedIds.has(r.id)?r.target.load===levelLoad&&r.target.reps===edited.activeWorkout.rows[i].target.reps&&r.target.rir===edited.activeWorkout.rows[i].target.rir&&r.target.restSeconds===edited.activeWorkout.rows[i].target.restSeconds&&same(r.issuedTarget,edited.activeWorkout.rows[i].issuedTarget):same(r,edited.activeWorkout.rows[i]))&&same(leveled.plans,edited.plans)&&same(leveled.coachingReceipts,edited.coachingReceipts)&&same(leveled.activeWorkout.timer,edited.activeWorkout.timer),'Level atomic exact target protection');
+            (await waitFor(()=>host.querySelector('[data-level-undo]:not(:disabled)'),'Undo Level')).click();
+            await waitFor(()=>!host.querySelector('[data-level-undo]')&&host.querySelector('main')?.getAttribute('aria-busy')==='false','Level undo settled');
+            const restoredLevel=await store.read();check(restoredLevel.revision===leveled.revision+1&&restoredLevel.activeWorkout.events.at(-1)?.type==='undo_level_remaining'&&same(restoredLevel.activeWorkout.rows,edited.activeWorkout.rows)&&same(restoredLevel.activeWorkout.timer,edited.activeWorkout.timer)&&same(restoredLevel.plans,edited.plans),'Undo Level restores exact row ownership and timer');
+            console.log('M3E_ATOMIC_LEVEL',JSON.stringify({actual:true,rows:levelCandidates.length,changed:changedIds.size,review:true,cancel:true,atomic:true,undo:true,protected:true}));
         }finally{root.unmount();host.remove();}
 
         w=await store.read();

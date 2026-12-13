@@ -1,6 +1,6 @@
 # Definitive implementation reconciliation
 
-Source: actual user archive 1797152022-1eaf, COVERAGE.md, HANDOFF.md §14, SUGGESTED-FEATURES.md, tokens.json v2. Runtime through a701090516c4dd271d5d8fa7c028de31616fa36c. This is a **preliminary implementation crosswalk**, not a completed audit or acceptance report. Partial means an existing source owner or prior accepted behavior is identified, not that all states or current-build interactions pass. Changed means code committed, mounted evidence outstanding. Unverified means exact parity not checked. Open means new scope needs implementation. Native pending is separate release scope. Verify source contracts and all 390 final states incrementally. No design STATE chips or illustrative thresholds in product. Earlier baseline evidence is not latest-build screen acceptance.
+Source: actual user archive 1797152022-1eaf, COVERAGE.md, HANDOFF.md §14, SUGGESTED-FEATURES.md, tokens.json v2. Runtime through 1a3fdaff0a5b366e5f186480b2b032b8a78b223b. This is a **preliminary implementation crosswalk**, not a completed audit or acceptance report. Partial means an existing source owner or prior accepted behavior is identified, not that all states or current-build interactions pass. Changed means code committed, mounted evidence outstanding. Unverified means exact parity not checked. Open means new scope needs implementation. Native pending is separate release scope. Verify source contracts and all 390 final states incrementally. No design STATE chips or illustrative thresholds in product. Earlier baseline evidence is not latest-build screen acceptance.
 
 ## Logger
 
@@ -15,11 +15,11 @@ Source: actual user archive 1797152022-1eaf, COVERAGE.md, HANDOFF.md §14, SUGGE
 | W07 | Equipment variants | Partial | reviewScheduledEquipmentSwitch, gym registry, exact owner history. | All partly logged and unavailable states, unit/calibration and combined amplifier evidence. |
 | W08 | Plates | Partial | reviewPlateLoading, InlineWorkoutPlateStrip, PlateCalcSheet. | All eight definitive states, field return, stock/Smith/kg. |
 | W09 | Tool hierarchy | Partial | OriginalWorkoutTools and labelled actions. | Only History/Warm-up/Swap + More, retain every existing tool. |
-| W10 | Explicit pairs | Partial | 49080488944 mounted partner/conversion; 49080488964 issued owner removal and Undo. | Required no-default choice, invalid reasons, mounted issued removal, cold reopen. |
+| W10 | Explicit pairs | Partial | 49080488944 mounted partner/conversion; 49080488964 issued owner removal and Undo. | 307efef separates scoped partner and mode with no default, shows refusals; e5e89b7 adds actual mounted checks (pending). Issued removal/cold reopen still open. Definitive unequal alternating round example conflicts with currently supported equal-set superset contract; do not imply support before engine implementation. |
 | W11 | Lineup | Partial | OriginalWorkoutLineup, live order/roster/add owner. | Full pair block move, skip/restore, gym-filter dose review. |
 | W12 | Row actions | Partial | WorkoutRow edit/undo/skip, ordinaryPendingTargetEditable. | Type/removal support and protected refusal states. |
 | W13 | Row records | Partial | reviewWorkoutBestSets; exact row Best today. | Historical variant PR/tie/first/pace/correction and no-estimate. |
-| W14 | Tuning | Partial | 49082318620 exact portable acceptance and consent; existing WorkoutAdvicePanel. | Keep/Use + durable Undo, definitive layout, no demo increases. |
+| W14 | Tuning | Partial | 49082318620 exact portable acceptance and consent; existing WorkoutAdvicePanel. | b8bb4ea/46a3103/a623f63/f579e13 add replay-bound latest-event next-set Undo, actual reducer test and persistent visible action; 1a3fda requires marker (pending). Rest Undo, Keep/Use design and dependency-aware durability beyond latest event still open. |
 | W15 | Amplifier lifecycle | Partial | 49080488944 mounted manual reentry and 21 scheduled workouts. | Combined equipment/recovery, dependency-aware correction, pain stop states. |
 | W16 | Rest | Partial | Clock recovery 49087761118; control_rest/adjust_rest, exact rest alerts. | Final +/-15/custom/set vs exercise, pair rest/overrun layouts. |
 | W17 | Notes/setup | Partial | readWorkoutNotes, setup scope, pinned cues. | Inheritance, one-time vs persistent note, error states. |
@@ -209,3 +209,7 @@ Each inherits the unresolved status of its linked requirements; this is a mappin
 | 11 | Native system surfaces/accessibility | Native pending, no device proof |
 
 No final journey declared complete. Prior verified 68/68 focused tests and full feature batches remain baseline; latest changes need mounted acceptance and visual comparison.
+
+### Continuation evidence — latest scoped logger changes
+
+Requested 49091640266 and 49091814095 failed obsolete five-choice assertion (actual six controls, 48px, contained/nonoverlap); 49091856741 failed keyboard wrap at old five-choice expectation. Newer c14a1a3 added real unknown receipt/cold correction and six-choice keyboard tests but its feature run 49092579890 failed collection evaluator TypeError. 98c9d08 fixes both single-element-vs-collection calls without weakening checks. 49091856740, 49092579947, 49092704466 focused success by status; final six-choice, null actual and default Average mounted acceptance pending. New mode selection and tuning Undo implemented, not independently accepted yet. No other ID promoted to complete. Next exact runs 49092837082/49092837111. No full journey certified; no new app screenshot inspection claimed.

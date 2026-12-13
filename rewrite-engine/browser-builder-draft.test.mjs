@@ -1399,3 +1399,83 @@ test('UI sample ULPPL anchors discover first actual strength loads in hypertroph
     }
     console.log('M3E_UI_SAMPLE_STRENGTH_DISCOVERY',JSON.stringify(trace));
 });
+
+
+test('named GZCLP tiered construction issues independent stage transitions from actual completed workouts',async()=>{
+    const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
+    const {planAutomaticCycle,compileAutomaticIntent}=await import('./automatic-intent.mjs');
+    const {reviewPlanOperation,applyPlanOperation}=await import('./plan-operations.mjs');
+    const {reviewGymRegistryUpdate,applyGymRegistryUpdate}=await import('./gym-registry.mjs');
+    const {calendarToday}=await import('./training-calendar.mjs');
+    const {startScheduledWorkout,applyScheduledWorkoutEvent}=await import('./scheduled-workout.mjs');
+    const {restoreWorkout,workoutReceipts}=await import('./session-runtime.mjs');
+    const {compilePercentagePrescription}=await import('./percentage-prescription.mjs');
+    const q0=editBuilderTopology({...choices,name:'Named GZCLP',operation:'create_cycle',goal:'manual',experience:'intermediate',volumeApproach:'balanced',
+        minutes:120,barbellCap:2,automaticPairing:'none',strengthStyle:'straight_curve',includeWarmups:false,allowTricepsOnLower:false,
+        equipment:['barbell','bench','rack','dumbbell','machine','cable','smith','inclinebench','leg_press','bands'],
+        musclePriorities:{},excludedExerciseIds:[],anchors:[],phases:[{phase:'hypertrophy_accumulation',weeks:3}]},'gzclp',4);
+    const q={...q0,phases:Array.from({length:2},()=>({...q0.phases[0]})),
+        anchors:q0.anchors.map(a=>({...a,percentageStages:a.dayId==='d1'?[1,2]:[1,1]}))};
+    const original=structuredClone(q),n=normalizeBuilderChoices(q);assert.equal(n.status,'builder_ready',n.reason);
+    assert.equal(q.anchors.length,8);assert.deepEqual(n.input.days.map(d=>d.intent),['squat_focus','bench_focus','deadlift_focus','press_focus']);
+    assert.equal(normalizeBuilderChoices({...q,anchors:q.anchors.slice(1)}).reason,'GZCLP_COMPLETE_TIERED_ANCHORS_REQUIRED');
+    const input={...n.input,catalog:EXERCISES};
+    assert.equal(compileAutomaticIntent({...input,phases:input.phases.map(p=>({...p,anchors:p.anchors.slice(1)}))}).reason,'GZCLP_COMPLETE_TIERED_ANCHORS_REQUIRED');
+    const constructed=planAutomaticCycle(input);
+    assert.equal(constructed.status,'cycle_constructed_for_review',JSON.stringify({reason:constructed.reason,detail:constructed.detail}).slice(0,12000));
+    const weeks=constructed.proposal.weeks;assert.equal(weeks.length,2);
+    for(const wk of weeks){
+        assert.equal(wk.audit.status,'pass');assert.ok(wk.audit.days.every(d=>d.seconds<=7200));
+        for(const d of wk.sessions){
+            const mains=d.exercises.filter(e=>e.prescription.percentageProtocol);
+            assert.equal(mains.length,2);assert.deepEqual(mains.map(e=>e.prescription.percentageProtocol.tier).sort(),['t1','t2']);
+            assert.ok(d.exercises.some(e=>!e.prescription.percentageProtocol));
+            for(const e of mains){
+                const p=e.prescription.percentageProtocol;
+                assert.deepEqual(p,compilePercentagePrescription({scheme:'gzclp',tier:p.tier,stage:p.stage,blockId:wk.blockId,week:1,weeks:1,phase:wk.phase}));
+                assert.equal(e.sets,p.rows.length);
+            }
+        }
+    }
+    let w={revision:0,plans:[],history:[]};const planId='named-gzclp',gymId='gzclp-gym',inventory={kind:'grid',unit:'lb',minimum:5,maximum:500,increment:.5};
+    const apply=async r=>{assert.equal(r.status,'operation_review',JSON.stringify({reason:r.reason,detail:r.detail}).slice(0,9000));const a=await applyPlanOperation(w,r,{accepted:true,fingerprint:r.approvalFingerprint});assert.equal(a.status,'operation_applied_for_persistence',a.reason);w=a.workspace;};
+    await apply(await reviewPlanOperation(w,{operation:'create_cycle',expectedWorkspaceRevision:0,targetPolicyVersion:'rewrite-v1',newPlanId:planId,preferences:n.preferences,
+        construction:{kind:'automatic',preferences:n.preferences,input},calendar:n.calendar,recordConstructionRecipe:true}));
+    const exercises=[...new Set(weeks.flatMap(w=>w.sessions.flatMap(d=>d.exercises.map(e=>e.exerciseId))))];
+    const gym={id:gymId,label:'Synthetic GZCLP gym',active:true,equipment:q.equipment,stocks:[{id:'stock',label:'Stock',inventory}],movements:exercises.map(exerciseId=>({exerciseId,defaultId:exerciseId,variants:[{id:exerciseId,label:exerciseId,active:true,stockId:'stock',attachments:['none'],defaultAttachmentId:'none'}]}))};
+    const grq={operationId:'gzclp-stock',expectedWorkspaceRevision:w.revision,expectedRegistryRevision:0,defaultGymId:gymId,gyms:[gym]},gr=await reviewGymRegistryUpdate(w,grq);
+    const ga=await applyGymRegistryUpdate(w,{request:grq,review:gr,approval:{accepted:true,fingerprint:gr.approvalFingerprint}});assert.equal(ga.status,'gym_registry_update_ready',ga.reason);w=ga.workspace;
+    const identity=a=>({exerciseId:a.exerciseId,slotId:a.dayId+':'+a.exerciseId,gymId,equipmentInstanceId:a.exerciseId,attachmentId:'none'});
+    const planned=structuredClone(w.plans[0].weeks.map(w=>w.sessions));let sets=0,percentageSets=0,receipts=0,advances=[];
+    for(let block=0;block<2;block++){
+        const asOf=Date.UTC(2026,11,1+block*7,12),previousReceipts=structuredClone(w.coachingReceipts??[]);
+        for(const anchor of q.anchors){
+            const id=identity(anchor),request={operation:'configure_training_max',sourcePlanId:planId,expectedWorkspaceRevision:w.revision,expectedPlanRevision:w.plans[0].revision,targetPolicyVersion:'rewrite-v1',trainingMax:{action:block===0?'initialize':'advance',identity:id,blockId:'block'+block,revision:'basis-'+block+'-'+id.slotId,asOf,unit:'lb',inventory,...(block===0?{load:100}:{predecessorBlockId:'block0',increment:1})}};
+            await apply(await reviewPlanOperation(w,request));
+            const basis=w.plans[0].trainingMaxBases.find(b=>b.blockId==='block'+block&&b.identity.slotId===id.slotId);
+            assert.ok(basis);assert.equal(basis.sharedGroup,undefined);
+            if(block){assert.equal(basis.load,anchor.dayId==='d1'?100:100.5);advances.push({slot:id.slotId,tier:anchor.percentage.tier,stage:anchor.percentageStages[1],load:basis.load});}
+        }
+        assert.deepEqual(w.coachingReceipts??[],previousReceipts);
+        for(let dayIndex=0;dayIndex<4;dayIndex++){
+            const today=new Date(Date.UTC(2026,11,1+block*7+[0,2,4,6][dayIndex])).toISOString().slice(0,10),plan=w.plans[0],day=planned[block][dayIndex],issuedAt=Date.parse(today+'T15:00Z');
+            const issue=startScheduledWorkout(w,{expectedWorkspaceRevision:w.revision,expectedPlanRevision:plan.revision,planId,sessionId:calendarToday(plan,today).next.id,workoutId:'gzclp-'+block+'-'+dayIndex,today,issuedAt,
+                equipment:day.exercises.map(e=>({slotId:e.slotId,gymId,equipmentInstanceId:e.exerciseId,attachmentId:'none',inventory,...(e.prescription.percentageProtocol?{}:{calibrationLoad:40})}))});
+            assert.equal(issue.status,'training_ready',JSON.stringify({reason:issue.reason,detail:issue.detail}).slice(0,6000));w=issue.workspace;
+            const main=w.activeWorkout.rows.filter(r=>r.kind==='working'&&day.exercises.some(e=>e.slotId===r.identity.slotId&&e.prescription.percentageProtocol));
+            assert.equal(main.length,block===1&&dayIndex===0?9:8);percentageSets+=main.length;
+            const act=(type,extra={})=>{const active=w.activeWorkout,out=applyScheduledWorkoutEvent(w,{expectedWorkspaceRevision:w.revision,today,event:{id:active.workoutId+':'+(active.revision+1),type,workoutId:active.workoutId,expectedRevision:active.revision,at:active.lastEventAt+1000,...extra}});assert.equal(out.status,'training_ready',out.reason);w=out.workspace;};
+            for(const r of w.activeWorkout.rows){
+                const e=day.exercises.find(e=>e.slotId===r.identity.slotId),p=e.prescription.percentageProtocol;
+                if(p){const basis=plan.trainingMaxBases.find(b=>b.blockId==='block'+block&&b.identity.slotId===r.identity.slotId);assert.equal(r.target.load,basis.load);}
+                const miss=p&&block===0&&dayIndex===0&&r.position===e.sets;
+                act('complete',{rowId:r.id,actual:{load:r.target.load,reps:miss?r.target.reps-1:r.target.reps+(p?2:0),rir:miss?0:r.target.rir,unit:r.target.unit}});
+                if(r.kind==='working')sets++;
+            }
+            act('finish');const finished=w.finishedWorkouts.at(-1),cold=restoreWorkout(JSON.parse(JSON.stringify(finished)));assert.deepEqual(cold.state,finished);
+            const derived=workoutReceipts(cold.state);assert.equal(derived.status,'receipts_ready');assert.deepEqual(w.coachingReceipts.filter(r=>r.workoutId===finished.workoutId),derived.receipts);receipts+=derived.receipts.length;
+        }
+    }
+    assert.equal(percentageSets,65);assert.equal(w.finishedWorkouts.length,8);assert.deepEqual(w.plans[0].weeks.map(w=>w.sessions),planned);assert.deepEqual(q,original);
+    console.log('M3E_NAMED_GZCLP_EXECUTION',JSON.stringify({workouts:8,sets,percentageSets,receipts,weeklySets:weeks.map(w=>w.audit.workingSets),advances,independentBases:true,exactLoads:true,coldReplay:true}));
+});

@@ -132,7 +132,7 @@ export function validFreestyleIssuance(input){
     }
     return empty||gyms.size===1;
 }
-const FREESTYLE_EVENTS=new Set(['complete','skip','undo','edit_actual','edit_pending','finish','correct_finished_actual',
+const FREESTYLE_EVENTS=new Set(['complete','skip','undo','edit_actual','edit_pending','level_remaining','undo_level_remaining','finish','correct_finished_actual',
     'reorder_live_exercises','edit_live_roster','edit_manual_warmup','edit_live_sequence','add_live_exercise','add_live_set','remove_live_set','adjust_rest','dismiss_rest','control_rest','recover_clock',
     'pause_workout_duration','resume_workout_duration','reset_workout_duration']);
 function validFreestyleEvent(state,event){
@@ -144,6 +144,12 @@ function validFreestyleEvent(state,event){
         const inventory=state.issuance.freestyle.inventory.find(v=>v.slotId===q.slotId)?.inventory??state.liveAddedExercises?.find(e=>e.identity.slotId===q.slotId)?.inventory;
         const stock=freestyleStockInventory(review.identity.exerciseId,inventory);
         return stock.status==='inventory_ready'&&stock.unit===review.target.unit&&stock.loads.includes(loadHundredths(review.target.load));
+    }
+    if(event.type==='level_remaining'){
+        const q=event.review,row=state.rows.find(r=>r.identity.slotId===q?.slotId&&r.kind==='working'&&r.status==='pending');
+        const inventory=state.issuance.freestyle.inventory.find(v=>v.slotId===q?.slotId)?.inventory??state.liveAddedExercises?.find(e=>e.identity.slotId===q?.slotId)?.inventory;
+        const stock=freestyleStockInventory(row?.identity.exerciseId,inventory);
+        return stock.status==='inventory_ready'&&stock.unit===q?.unit&&stock.loads.includes(loadHundredths(q?.load));
     }
     const value=event.type==='edit_pending'?event.target:
         ['complete','edit_actual','correct_finished_actual'].includes(event.type)?event.actual:null;
@@ -390,7 +396,7 @@ export function reviewRemainingWorkingLoad(state,{slotId,load,stock,expectedRevi
     if(!key(slotId))return refuse('INVALID_LEVEL_SLOT');
     const rows=state.rows.filter(r=>r.identity.slotId===slotId&&r.kind==='working'&&r.status==='pending');
     if(!rows.length)return refuse('NO_REMAINING_WORKING_SETS');
-    if(rows.some(r=>r.manualSupplementalSet||!ordinaryPendingTargetEditable(state,r)))return refuse('LEVEL_REQUIRES_SPECIALIZED_REVIEW');
+    if(rows.some(r=>r.manualSupplementalSet||r.acceptedLiveAdvice||!ordinaryPendingTargetEditable(state,r)))return refuse('LEVEL_REQUIRES_SPECIALIZED_REVIEW');
     const first=rows[0],unit=first.target.unit,scope=identityKey(first.identity);
     if(rows.some(r=>identityKey(r.identity)!==scope||r.target.unit!==unit))return refuse('LEVEL_MIXED_EQUIPMENT_SCOPE');
     const hundredths=loadHundredths(load);
@@ -927,6 +933,28 @@ function reduceWorkoutInternal(state,event,replay){
                 next.rows.splice(next.rows.findIndex(r=>r.id===review.firstRowId),0,
                     {id,identity:review.identity,kind:'warmup',position:null,issuedTarget:structuredClone(target),target,
                         status:'pending',actual:null,completedAt:null,manualWarmup:true});
+            }
+            break;
+        }
+        case 'level_remaining':{
+            const q=event.review;
+            if(event.approved!==true||Object.keys(event).sort().join(',')!=='approved,at,expectedRevision,id,review,type,workoutId')return refuse('EXACT_LEVEL_APPROVAL_REQUIRED');
+            const fresh=reviewRemainingWorkingLoad(state,{slotId:q?.slotId,load:q?.load,stock:{unit:q?.unit,loads:[loadHundredths(q?.load)]},expectedRevision:state.revision});
+            if(fresh.status!=='remaining_working_load_review'||JSON.stringify(fresh)!==JSON.stringify(q))return refuse(fresh.reason??'LEVEL_REVIEW_CHANGED');
+            for(const change of fresh.changes.filter(c=>c.changed)){
+                const row=next.rows.find(r=>r.id===change.rowId);
+                row.target={...row.target,...structuredClone(change.target),owner:'manual',kind:'working'};
+            }
+            break;
+        }
+        case 'undo_level_remaining':{
+            const prior=state.events.at(-1);
+            if(event.approved!==true||Object.keys(event).sort().join(',')!=='approved,at,expectedRevision,id,sourceEventId,type,workoutId'||prior?.type!=='level_remaining'||prior.id!==event.sourceEventId)return refuse('LEVEL_UNDO_REQUIRES_LATEST_CHANGE');
+            for(const change of prior.review.changes.filter(c=>c.changed)){
+                const row=next.rows.find(r=>r.id===change.rowId);
+                const expected={...change.before,...change.target,owner:'manual',kind:'working'};
+                if(row?.status!=='pending'||JSON.stringify(row.target)!==JSON.stringify(expected))return refuse('LEVEL_UNDO_TARGET_CHANGED');
+                row.target=structuredClone(change.before);
             }
             break;
         }

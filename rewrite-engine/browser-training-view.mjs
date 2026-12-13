@@ -1893,7 +1893,7 @@ function LiveExerciseOrder({active,railRows,busy,onApply,onSelect,selectedIndex}
                     action('Cancel workout order',()=>setDraft(null),busy,'text')):
                     h('div',{className:'wpb-m3-lineup-list'},railRows.map((r,index)=>{
                         const group=active.executionGroups?.find(g=>g.optionIds.includes(r.id));
-                        const pairMode=group?.kind==='superset'?'Alternating superset':group?.kind==='sequential'?'Sequential pair':null;
+                        const pairMode=group?.kind==='superset'?'Alternating superset':group?.kind==='ordered_sequence'?'Sequential pair':null;
                         const partner=group?.optionIds.filter(id=>id!==r.id).map(id=>names.get(id)).filter(Boolean).join(', ');
                         return h('div',{key:r.id,'data-live-order-slot':r.id,'data-lineup-pair-mode':pairMode??undefined,className:'wpb-m3-lineup-entry'},
                         h(UiAction,{variant:'text',disabled:busy,'data-workout-lineup-select':true,'aria-current':index===selectedIndex?'step':undefined,

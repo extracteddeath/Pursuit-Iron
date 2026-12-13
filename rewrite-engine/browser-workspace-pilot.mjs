@@ -8419,10 +8419,17 @@ async function runDefinitiveCompactLoggerFixture({store,controller,shortInput,sh
         await wait(()=>host.querySelector('[data-row-id]'),'eight-set rendered');
         const issued=await store.read(),rows=issued.activeWorkout.rows;
         check(rows.length===8&&rows.every(r=>r.kind==='working'),'actual eight issued working sets');
-        for(const row of rows.slice(0,4)){
+        for(const [i,row] of rows.slice(0,4).entries()){ 
             tick(120000);
             const form=await wait(()=>rowEl(row.id)?.querySelector('form button[type=submit]:not(:disabled)')?.form,'first four actuals');
-            form.elements.rir.value='2';form.requestSubmit();
+            if(i>=2){
+                const missed=Math.max(1,row.target.reps-2);
+                Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(form.elements.reps,String(missed));
+                form.elements.reps.dispatchEvent(new Event('input',{bubbles:true}));
+                (await wait(()=>form.querySelector('button[aria-label="Failure, no reps left"]:not(:disabled)'),'reported hard miss effort')).click();
+            }else (await wait(()=>form.querySelector('button[aria-label="2 reps left"]:not(:disabled)'),'reported planned effort')).click();
+            await wait(()=>form.elements.rirSource?.value==='reported','actual effort recorded');
+            form.requestSubmit();
             await wait(()=>rowEl(row.id)?.dataset.rowStatus==='performed'&&host.querySelector('main')?.getAttribute('aria-busy')==='false','four actuals settled');
         }
         const resting=await store.read();
@@ -8473,6 +8480,37 @@ async function runDefinitiveCompactLoggerFixture({store,controller,shortInput,sh
         await wait(()=>!host.querySelector('.wpb-compact-notes-dialog')&&rowEl(rows[4].id)?.isConnected,'logger returned');
         console.log('M3E_COMPACT_NOTES_SAVE',JSON.stringify({actual:true,pinned:true,exactScope:true,activeUnchanged:true,timerUnchanged:true,historyUnchanged:true,returned:true}));
         await window.setDefinitiveCompactViewport(393,852);
+        await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+        const tuningBase=await store.read();
+        const openTuning=async()=>{
+            (await wait(()=>host.querySelector('[data-workout-tool="progression"]:not(:disabled)'),'actual coaching tool')).click();
+            await wait(()=>host.querySelector('[data-workout-advice]'),'actual tuning review');
+        };
+        const tuningButton=(kind,verb)=>host.querySelector('[data-tuning-'+verb+'="'+kind+'"]:not(:disabled)');
+        const exactBefore=()=>store.read();
+        const assertRetained=(next,previous)=>check(same(next.plans,previous.plans)&&same(next.finishedWorkouts,previous.finishedWorkouts)&&same(next.coachingReceipts,previous.coachingReceipts)&&same(next.activeWorkout.issuance,previous.activeWorkout.issuance)&&same(next.activeWorkout.rows.map(r=>r.actual),previous.activeWorkout.rows.map(r=>r.actual)),'tuning retains original program, targets and actual history');
+        await openTuning();
+        await wait(()=>tuningButton('rest','keep')&&tuningButton('live','keep'),'both actual tuning proposals');
+        await window.captureVerifiedOverview?.('definitive-mounted-tuning-review');
+        tuningButton('rest','keep').click();
+        await wait(()=>!host.querySelector('[data-workout-advice]'),'keep plan closes review');
+        check(same(tuningBase,await exactBefore()),'Keep plan read-only');
+        for(const kind of ['rest','live']){
+            const prior=await exactBefore();
+            await openTuning();
+            (await wait(()=>tuningButton(kind,'use'),'exact suggested '+kind)).click();
+            await wait(()=>host.querySelector('[data-tuning-applied][data-tuning-kind="'+(kind==='rest'?'rest':'target')+'"] [data-tuning-undo]:not(:disabled)'),'actual applied '+kind);
+            const applied=await exactBefore();assertRetained(applied,prior);
+            check(applied.activeWorkout.events.at(-1).type===(kind==='rest'?'accept_rest_advice':'accept_live_advice'),'exact accepted event');
+            if(kind==='rest')check(applied.activeWorkout.timer.deadline===prior.activeWorkout.timer.deadline+30000,'actual 30-second reviewed extension');
+            else check(applied.activeWorkout.rows[4].target.load<prior.activeWorkout.rows[4].target.load,'actual reviewed lower next-set load');
+            await window.captureVerifiedOverview?.('definitive-mounted-'+kind+'-undo');
+            host.querySelector('[data-tuning-undo]').click();
+            await wait(()=>!host.querySelector('[data-tuning-applied]')&&host.querySelector('main')?.getAttribute('aria-busy')==='false','mounted Undo settled');
+            const undone=await exactBefore();assertRetained(undone,prior);
+            check(same(undone.activeWorkout.rows,prior.activeWorkout.rows)&&same(undone.activeWorkout.timer,prior.activeWorkout.timer)&&undone.activeWorkout.events.at(-1).type===(kind==='rest'?'undo_rest_advice':'undo_live_advice'),'exact restored rows and original deadline');
+        }
+        console.log('M3E_MOUNTED_TUNING_REST_UNDO',JSON.stringify({actual:true,keepReadOnly:true,rest:true,target:true,exactRows:true,exactDeadline:true,history:true}));
         for(const row of rows.slice(4)){
             tick(120000);
             const form=await wait(()=>rowEl(row.id)?.querySelector('form button[type=submit]:not(:disabled)')?.form,'remaining actuals');

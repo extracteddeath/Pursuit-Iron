@@ -382,6 +382,33 @@ export function reviewOrdinaryPendingTarget(state,rowId,target,stock){
     if(['load','reps','rir','restSeconds','unit'].every(k=>row.target[k]===target[k]))return refuse('PENDING_TARGET_UNCHANGED');
     return {status:'pending_target_review',target:structuredClone(target)};
 }
+// Read-only contract for the Level remaining sets review. A later atomic
+// acceptance event must revalidate this projection and exact physical stock;
+// never implement the apply action as a sequence of independent set edits.
+export function reviewRemainingWorkingLoad(state,{slotId,load,stock,expectedRevision}={}){
+    if(state?.status!=='active'||expectedRevision!==state.revision)return refuse('STALE_LEVEL_REVIEW');
+    if(!key(slotId))return refuse('INVALID_LEVEL_SLOT');
+    const rows=state.rows.filter(r=>r.identity.slotId===slotId&&r.kind==='working'&&r.status==='pending');
+    if(!rows.length)return refuse('NO_REMAINING_WORKING_SETS');
+    if(rows.some(r=>r.manualSupplementalSet||!ordinaryPendingTargetEditable(state,r)))return refuse('LEVEL_REQUIRES_SPECIALIZED_REVIEW');
+    const first=rows[0],unit=first.target.unit,scope=identityKey(first.identity);
+    if(rows.some(r=>identityKey(r.identity)!==scope||r.target.unit!==unit))return refuse('LEVEL_MIXED_EQUIPMENT_SCOPE');
+    const hundredths=loadHundredths(load);
+    if(hundredths===null||stock?.unit!==unit||!Array.isArray(stock.loads)||!stock.loads.includes(hundredths))
+        return refuse('LEVEL_REQUIRES_EXACT_STOCK');
+    const changes=[];
+    for(const row of rows){
+        const before=structuredClone(row.target);
+        const target={load,reps:before.reps,rir:before.rir,restSeconds:before.restSeconds,unit};
+        const changed=before.load!==load;
+        if(changed&&reviewOrdinaryPendingTarget(state,row.id,target,stock).status!=='pending_target_review')
+            return refuse('LEVEL_TARGET_REFUSED');
+        changes.push({rowId:row.id,position:row.position,before,target,changed});
+    }
+    if(!changes.some(c=>c.changed))return refuse('LEVEL_UNCHANGED');
+    return {status:'remaining_working_load_review',workoutId:state.workoutId,workoutRevision:state.revision,
+        slotId,identity:structuredClone(first.identity),load,unit,changes};
+}
 // Additional preparatory rows are authored events, never working prescriptions.
 // Existing issued rows keep their identities and original targets.
 export function manualWarmupContext(state,slotId){

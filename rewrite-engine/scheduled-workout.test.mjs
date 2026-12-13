@@ -12,7 +12,7 @@ import {reviewShortSession} from './short-session.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {initializeCalendar,calendarToday} from './training-calendar.mjs';
-import {startScheduledWorkout,applyScheduledWorkoutEvent,commitScheduledTraining,reviewScheduledPerformance,reviewScheduledWorkoutClock,reviewScheduledClockRecovery,reviewScheduledRestAlert,reviewFinishedReceiptRepair,applyFinishedReceiptRepair,reviewScheduledLiveSetAddition,reviewScheduledRemainingWorkingLoad} from './scheduled-workout.mjs';
+import {startScheduledWorkout,reviewSessionOnlySubstitution,applyScheduledWorkoutEvent,commitScheduledTraining,reviewScheduledPerformance,reviewScheduledWorkoutClock,reviewScheduledClockRecovery,reviewScheduledRestAlert,reviewFinishedReceiptRepair,applyFinishedReceiptRepair,reviewScheduledLiveSetAddition,reviewScheduledRemainingWorkingLoad} from './scheduled-workout.mjs';
 import {reviewPlanOperation,applyPlanOperation,fingerprint,restoreSavedConstruction} from './plan-operations.mjs';
 
 const exercise=(slotId,exerciseId)=>({slotId,exerciseId,sets:3,activeSeconds:35,setupSeconds:45,
@@ -5696,4 +5696,68 @@ test('unconfigured bodyweight ladder issues zero added load and progresses from 
     assert.ok(next.workspace.activeWorkout.rows.every(r=>r.issuedTarget.load===0&&r.issuedTarget.reps>8&&r.issuedTarget.reps<=12));
     assert.deepEqual(w.history,initial.history);
     console.log('M3E_UNCONFIGURED_BODYWEIGHT_LADDER',JSON.stringify({actual:true,zeroAdded:true,weightedActualRefused:true,noRegistry:true,coldReplay:true,verifiedRepProgression:true,nextReps:next.workspace.activeWorkout.rows[0].issuedTarget.reps}));
+});
+
+
+test('session-only substitution audits and executes one replacement while retaining source programming and progression',async()=>{
+    const preferences={split:'full_body'},visit=(id,exerciseId)=>({id,exerciseId,dayId:'upper',
+        requiredSets:3,minimumVisitSets:3,maximumSets:3,setupSeconds:45,activeSeconds:35,
+        restSeconds:90,role:'hypertrophy_isolation'});
+    const phase=id=>({id,phase:'hypertrophy_accumulation',weeks:1,
+        doseCurve:{entryPermille:1000,exitPermille:1000},
+        days:[{id:'upper',maximumSeconds:1800,overheadSeconds:60,maxVisits:3,maxBarbellVisits:0}],
+        visits:[visit('upper:curl','db_curl'),visit('upper:extension','overhead_cable_triceps')],
+        minimumWorkingSets:6,maximumWorkingSets:6,minimumPreviousSetRatioPermille:1000,
+        maximumPreviousSetRatioPermille:1000});
+    const construction={kind:'explicit',preferences,input:{policyVersion:'explicit-phase-curves-v1',
+        catalog:EXERCISES,equipment:['dumbbell','cable'],allowBodyweight:false,excludedExerciseIds:[],
+        athleteDoseBounds:['biceps','triceps'].map(m=>({id:'direct.'+m,min:3000,preferred:3000,max:4000,weight:3})),
+        phases:[phase('h1'),phase('h2'),phase('h3')]}};
+    const initial={revision:0,plans:[]},created=await reviewPlanOperation(initial,{
+        operation:'create_cycle',expectedWorkspaceRevision:0,targetPolicyVersion:'v1',newPlanId:'p',
+        preferences,construction,calendar:{},recordConstructionRecipe:true});
+    assert.equal(created.status,'operation_review',JSON.stringify(created).slice(0,2000));
+    let w=(await applyPlanOperation(initial,created,{accepted:true,fingerprint:created.approvalFingerprint})).workspace;
+    const first=startScheduledWorkout(w,startReq(w,'2026-12-01','original-exposure'));
+    assert.equal(first.status,'training_ready',JSON.stringify(first).slice(0,2000));w=complete(first.workspace).result.workspace;
+    const prior=w.coachingReceipts.find(r=>r.identity.slotId==='upper:curl'),before=structuredClone(w);
+    const req=startReq(w,'2026-12-08','one-session-swap'),choice={slotId:'upper:curl',exerciseId:'cable_curl'};
+    const reviewed=reviewSessionOnlySubstitution(w,{...req,choice});
+    assert.equal(reviewed.status,'session_substitution_review',JSON.stringify(reviewed).slice(0,3000));
+    assert.equal(reviewed.audit.beforeSets,reviewed.audit.afterSets);
+    assert.equal(reviewed.sourceExerciseId,'db_curl');assert.equal(reviewed.replacementExerciseId,'cable_curl');
+    assert.equal(reviewSessionOnlySubstitution(w,{...req,choice:{...choice,exerciseId:'barbell_bench'}}).reason,'SESSION_SUBSTITUTION_CANDIDATE_INELIGIBLE');
+    assert.deepEqual(w,before);
+    req.sessionSubstitution={choice,accepted:false,review:reviewed};
+    assert.equal(startScheduledWorkout(w,req).reason,'EXACT_SESSION_SUBSTITUTION_APPROVAL_REQUIRED');
+    req.sessionSubstitution.accepted=true;
+    const forged=structuredClone(req);forged.sessionSubstitution.review.audit.afterSets++;
+    assert.equal(startScheduledWorkout(w,forged).reason,'EXACT_SESSION_SUBSTITUTION_APPROVAL_REQUIRED');
+    delete req.equipment.find(b=>b.slotId===choice.slotId).calibrationLoad;
+    const swapped=startScheduledWorkout(w,req);
+    assert.equal(swapped.status,'training_ready',JSON.stringify(swapped).slice(0,3000));
+    w=swapped.workspace;
+    assert.deepEqual(w.plans[0].weeks.map(q=>q.sessions),before.plans[0].weeks.map(q=>q.sessions));
+    assert.equal(w.activeWorkout.issuance.sessionSubstitution.sourceExerciseId,'db_curl');
+    assert.ok(w.activeWorkout.rows.filter(r=>r.identity.slotId===choice.slotId).every(r=>r.identity.exerciseId==='cable_curl'&&r.issuedTarget.load===null));
+    for(const row of w.activeWorkout.rows){
+        const logged=applyScheduledWorkoutEvent(w,event(w,'complete',{rowId:row.id,actual:{load:row.identity.slotId===choice.slotId?30:row.target.load,reps:12,rir:2,unit:'lb'}}));
+        assert.equal(logged.status,'training_ready',JSON.stringify(logged).slice(0,3000));w=logged.workspace;
+    }
+    const done=applyScheduledWorkoutEvent(w,event(w,'finish'));
+    assert.equal(done.status,'training_ready',JSON.stringify(done).slice(0,3000));w=done.workspace;
+    const receipt=w.coachingReceipts.find(r=>r.workoutId==='one-session-swap'&&r.identity.slotId===choice.slotId);
+    assert.equal(receipt.identity.exerciseId,'cable_curl');
+    assert.deepEqual(receipt.sessionSubstitution,{policyVersion:'session-substitution-v1',sourceExerciseId:'db_curl',replacementExerciseId:'cable_curl'});
+    assert.ok(receipt.sets.every(s=>s.status==='performed'&&s.load===30));
+    assert.deepEqual(w.coachingReceipts.slice(0,before.coachingReceipts.length),before.coachingReceipts);
+    const replay=restoreWorkout(JSON.parse(JSON.stringify(w.finishedWorkouts.at(-1))));
+    assert.equal(replay.status,'session_ready');assert.deepEqual(workoutReceipts(replay.state).receipts,w.coachingReceipts.filter(r=>r.workoutId==='one-session-swap'));
+    const next=startReq(w,'2026-12-15','original-return');delete next.equipment.find(b=>b.slotId===choice.slotId).calibrationLoad;
+    const returned=startScheduledWorkout(w,next);
+    assert.equal(returned.status,'training_ready',JSON.stringify(returned).slice(0,3000));
+    assert.equal(returned.reviews.find(r=>r.slotId===choice.slotId).referenceId,prior.receiptId);
+    assert.ok(returned.workspace.activeWorkout.rows.filter(r=>r.identity.slotId===choice.slotId).every(r=>r.identity.exerciseId==='db_curl'&&r.issuedTarget.load>=40));
+    assert.deepEqual(w.plans[0].weeks.map(q=>q.sessions),before.plans[0].weeks.map(q=>q.sessions));
+    console.log('M3E_SESSION_ONLY_SUBSTITUTION',JSON.stringify({actual:true,sourceAudit:true,consent:true,forgeryRefused:true,blankReplacementLoad:true,actualReplacementReceipt:true,coldReplay:true,originalReturn:true,sourceProgressionRetained:true,planPrescriptionsUnchanged:true}));
 });

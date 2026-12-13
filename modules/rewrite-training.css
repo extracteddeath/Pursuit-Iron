@@ -2717,3 +2717,13 @@
    checkbox remains a distinct full-width touch target at narrow widths. */
 #root .wpb .wpb-rewrite-builder-equipment>.wpb-builder-equipment-category{grid-column:1/-1;margin:8px 0 0;font-size:var(--pi-m3-type-label-large-size);font-weight:600;color:var(--pi-m3-on-surface-variant)}
 @media(max-width:480px){#root .wpb .wpb-rewrite-builder-equipment{grid-template-columns:minmax(0,1fr)}}
+
+/* The actual 360x640 rest capture had 72px top chrome before the
+   exercise overview. Remove destination-only decorative padding, not
+   the 48px header targets, so eight 52px working rows can fit. */
+@media(max-height:699px){
+  #root .wpb .wpb-rewrite-training[data-rewrite-page="Workout"]:has([data-compact-chrome="closed"])>.wpb-rewrite-chrome{padding-block:0;--pi-rewrite-scroll-clearance:49px}
+  #root .wpb .wpb-rewrite-training[data-rewrite-page="Workout"]:has([data-compact-chrome="closed"]){scroll-padding-top:49px}
+  #root .wpb .wpb-m3-workout-shell:has([data-compact-chrome="closed"]) .wpb-m3-workout-dock>button{padding-block:0;min-height:48px}
+  #root .wpb .wpb-m3-workout-shell:has([data-compact-chrome="closed"]) .wpb-m3-workout-dock .wpb-rewrite-rest-card:has(.wpb-compact-rest-controls){padding-block:2px}
+}

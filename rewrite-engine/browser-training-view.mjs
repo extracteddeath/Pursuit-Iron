@@ -1251,7 +1251,7 @@ function PrescriptionExplanation({exercise,review,rows=[],className}){
         ALL_SETS_EARNED_NEXT_INCREMENT:'All sets earned the next available weight.',
         LINEAR_COMPLETE_EXPOSURE:'Completed work earned the next available weight.'};
     return h('details',{'data-prescription-explanation':exercise.identity.slotId,className},
-        h(UiSummary,{variant:review?'disclosure':undefined},review?exerciseName+' · Why these targets?':'Why this prescription?'),
+        h(UiSummary,{variant:review?'disclosure':undefined},review?exerciseName:'Why these targets?'),
         h('p',null,working.length+' issued working sets · '+label(exercise.role??'saved prescription')),
         review&&h('p',{'data-issuance-reason':review.reason},'Load decision: '+(decisionText[review.reason]??label(review.reason))),
         review?.nativeHardMissReduction&&h('p',{'data-native-hard-miss-reduction':true,className:'wpb-rewrite-support'},
@@ -6989,13 +6989,13 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                     if(result.status==='operation_review')setSettingsReview(result);
                     else if(result.status==='volume_candidates_ready')setVolumeCandidates({revision:screen.workspaceRevision,planId:v.plan.id,result});
                 });}}),'volume','coach'),
-        showSettingsReview&&visibleSettings&&section(workoutReviewPreferences?'Review workout permissions':prescriptionEditReview?'Review program prescription':restEditReview?'Review programmed rest':orderEditReview?'Review exercise order':pairEditReview?'Review exercise pairing':volumeDecisionReview?'Review volume decision':removalReview?(visibleSettings.proposal.transition?.record?.interior?'Review interior deload removal':'Review final deload removal'):reconstruction?'Review '+label(visibleSettings.proposal.operation):'Review plan settings',h(UiReviewBody,{'data-settings-review':true,ref:reviewAnchor,tabIndex:-1,role:'region','aria-label':'Reviewed plan proposal'},
+        showSettingsReview&&visibleSettings&&section(workoutReviewPreferences?'Review workout permissions':prescriptionEditReview?'Review exercise changes':restEditReview?'Review programmed rest':orderEditReview?'Review exercise order':pairEditReview?'Review exercise pairing':volumeDecisionReview?'Review volume decision':removalReview?(visibleSettings.proposal.transition?.record?.interior?'Review interior deload removal':'Review final deload removal'):reconstruction?'Review '+label(visibleSettings.proposal.operation):'Review plan settings',h(UiReviewBody,{'data-settings-review':true,ref:reviewAnchor,tabIndex:-1,role:'region','aria-label':'Reviewed plan proposal'},
             h('p',null,removalReview?'Only the listed unissued recovery weeks and their scheduled sessions will be removed. All remaining weeks and recorded workouts are retained.':reconstruction?'Review the exact proposed weeks before applying. The source plan and recorded workouts remain protected.':
-                prescriptionEditReview?'Only the reviewed unissued exercise changes. Recorded workouts and unrelated prescriptions are retained.':
+                prescriptionEditReview?'Only the selected future exercise changes. Completed workouts and other exercises stay the same.':
                 visibleSettings.proposal.transition?.phaseSelection?'Review the new phase, its working sets, lift exposures and session capacity. Completed workouts stay unchanged.':
                 visibleSettings.proposal.transition?.automaticRecovery?'Review the proposed recovery or restoration prescriptions. Completed workouts and the productive baseline stay protected.':
                 visibleSettings.proposal.transition?.futureTopologyConsent?'Review the reconstructed future exercises and muscle volume. Completed workouts stay unchanged.':
-                visibleSettings.proposal.transition?.coachMaintenanceRequest?'Review the proposed productive week, including any effort changes. Completed workouts stay unchanged.':'Only the reviewed settings will change. Recorded workouts and prescribed sets are retained.'),
+                visibleSettings.proposal.transition?.coachMaintenanceRequest?'Review the proposed productive week, including any effort changes. Completed workouts stay unchanged.':'Only the changes shown below will be applied. Completed workouts and planned sets stay the same.'),
             visibleSettings.proposal.transition?.phaseSelection&&h('div',{className:'wpb-coach-phase-decision','data-coach-phase-transition':true},
                 h('h3',null,phaseTitle(visibleSettings.proposal.transition.phaseSelection.fromPhase)+' → '+phaseTitle(visibleSettings.proposal.transition.phaseSelection.nextPhase)),
                 h('p',null,visibleSettings.proposal.transition.phaseSelection.productiveWeeks+' completed productive weeks · '+visibleSettings.proposal.transition.phaseSelection.weeks+' reviewed future weeks'),

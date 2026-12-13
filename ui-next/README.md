@@ -14,9 +14,9 @@ python3 -m http.server 8000          # from the repo root
 - a 9-week ULPPL cycle built by the real builder (`normalizeBuilderChoices` → `reviewCreatePlan` → `acceptPlanSettings`);
 - a home gym covering every exercise.
 
-Use a private window (or clear site data) for a fresh seed. `theme=` takes any of the 20 palette ids. With no `theme`, the saved choice is used.
+Use a private window (or clear site data) for a fresh seed. `theme=` takes any of the 20 palette ids; `mode=light|dark|system` sets light or dark (stored as `pi:ui-next-mode`, default `system`). With no `theme`, the saved choice is used.
 
-- Screenshots at 320/393/840/1280 in two palettes: `CHROME_BIN=/usr/bin/google-chrome node ui-next/tools/shots.mjs out/`
+- Screenshots (Ember light/dark, Sage, 320/393/840/1280, plus the session menu): `CHROME_BIN=/usr/bin/google-chrome node ui-next/tools/shots.mjs out/`
 - Model tests (real engine output as fixtures): `node --test ui-next/models/models.test.mjs`
 
 ## Try it inside the app
@@ -27,7 +27,10 @@ Use a private window (or clear site data) for a fresh seed. `theme=` takes any o
 
 ```
 ui-next/
-  kit.css, kit.js     components from the prototype (cards, rows, chips, sheets, nav bar/rail…)
+  kit.css, kit.js     components copied from the prototype boards (same markup, sizes, radii, icons)
+  tokens.json         the definitive design tokens (copy of the handoff's tokens.json)
+  palettes.css        GENERATED from tokens.json by tools/palettes.mjs: 20 palettes × light/dark
+  fonts/              Roboto Flex (OFL), bundled so the PWA works offline
   models/*.mjs        pure view-models: screen → plain values. All numbers and text decisions live here.
   screens/*.js        render a model with the kit, call session methods for actions
   app.js              navigation; PORTED decides which routes ui-next owns
@@ -39,7 +42,7 @@ ui-next/
 
 Rules that keep it simple:
 
-1. **Colours come only from the existing theme projection** (`--pi-m3-*` from `presentation-theme.js`). The kit has no palette of its own, so all 20 palettes, saved choices and light/dark keep working.
+1. **Match the board, not an approximation.** Open the board's `.dc.html` from the handoff and copy its markup, sizes and colour roles (`--s`, `--pc`, `--opc`…) into the kit. Colours come from `palettes.css`, keyed by the app's saved palette id (`data-pal`) and light/dark (`data-mode`) on the `.nx` root, so they are the prototype's exact values. Ember is the tonal Ember (approved Dec 13 2026). An unknown palette id falls back to the rewrite's `--pi-m3-*` projection. Compare `tools/shots.mjs` output with the board before calling a screen done.
 2. **Models are pure and tested; screens are thin.** When a number looks wrong, fix the model and add a test with a real fixture.
 3. **Every engine action keeps its exact review → accept protocol** (`reviewStart` → `acceptStart`, `reviewPlan…` → `acceptPlanSettings`). Screens re-request the review whenever the form changes, so what is shown is what the engine would issue. The session runs one command at a time: retry `TRAINING_COMMAND_PENDING` (see `screens/prep.js`).
 4. **Every tap target is at least 48dp, and every screen is checked at 320 and 1280** with `tools/shots.mjs` before it is called done.
@@ -48,8 +51,10 @@ Rules that keep it simple:
 
 | Route | Prototype board | Engine calls | Brief items |
 |---|---|---|---|
-| Today | Main, TodayStates (start / resume / block complete / none / select / unavailable) | `read()` | T01 (partial) |
+| Today | Main (hero, insight, Review and start + session menu, outline, This week, Quick workout), TodayStates | `read()` | T01 (partial) |
 | Workout preparation | WorkoutPrep | `reviewStart({calibrations, maximumMinutes})`, `acceptStart()` | T02, T03 |
+
+Left out of Today until the engine backs them (shown in the board, not faked here): the readiness check-in (Fresh / Normal / Beat up, sleep, RHR), "Train a different day" and "Skip today" in the session menu, the block-end Coach card, and a progression insight ("Squat +5 lb to 245") — the hero shows the first-use-load insight instead. The tablet two-pane layout (TodayTablet) is not ported; wide screens use the phone column with a nav rail.
 
 Everything else (logger, Plan, Program, Coach, Progress, Exercises, You) still renders classic through the fallback.
 

@@ -15,17 +15,22 @@ export function exerciseName(screen,id){
 }
 export const doseText=e=>e.sets+' × '+(Array.isArray(e.prescription?.reps)?(e.prescription.reps[0]===e.prescription.reps[1]?e.prescription.reps[0]:e.prescription.reps.join('–')):'reviewed');
 
-function weekStrip(view){
+export const METHODS={double:'Double progression',linear:'Linear',percentage:'Percentage',wave:'Wave loading',ladder:'Rep ladder',dynamic:'Dynamic double progression',top_set:'Top set + back-off'};
+const fmtDate=iso=>{const d=new Date(iso+'T12:00:00Z');return isNaN(d)?null:d.toLocaleDateString('en-US',{weekday:'long',month:'short',day:'numeric',timeZone:'UTC'});};
+
+// Board Main "This week": Mon–Sun tiles. Done = a completed session that day,
+// Today = today, a dated planned session = its short title, otherwise the date.
+function weekStrip(view,titleOf){
     const today=view.calendar?.today,day=dayNumber(today);
     if(day===null||day===undefined)return null;
     const first=day-((day+3)%7+7)%7,entries=view.plan.calendar?.entries??[];
     const trained=new Set(entries.filter(e=>e.status==='completed').map(e=>dayNumber(e.completedOn??e.date)).filter(n=>n!==null&&n<=day));
-    const scheduled=new Set(entries.filter(e=>['planned','issued'].includes(e.status)&&e.date).map(e=>e.date));
-    return ['M','T','W','T','F','S','S'].map((label,i)=>{
-        const n=first+i,date=addCalendarDays(today,n-day),d=new Date(n*86400000).getUTCDate();
-        const kind=trained.has(n)?'done':n===day?'today':scheduled.has(date)?'planned':'';
-        return {key:n,label,mark:trained.has(n)?'✓':String(d),kind,
-            aria:new Date(n*86400000).toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric',timeZone:'UTC'})+(trained.has(n)?', trained':'')};
+    const dated=new Map(entries.filter(e=>['planned','issued'].includes(e.status)&&e.date).map(e=>[e.date,e]));
+    return ['M','T','W','T','F','S','S'].map((d,i)=>{
+        const n=first+i,date=addCalendarDays(today,n-day),num=String(new Date(n*86400000).getUTCDate());
+        const kind=trained.has(n)?'done':n===day?'today':dated.has(date)?'planned':'';
+        return {key:n,d,s:kind==='done'?'Done':kind==='today'?'Today':kind==='planned'?titleOf(dated.get(date)):num,kind,
+            aria:new Date(n*86400000).toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric',timeZone:'UTC'})+(kind==='done'?', trained':kind==='today'?', today':'')};
     });
 }
 
@@ -34,30 +39,33 @@ export function todayModel(screen){
     if(screen?.status!=='training_screen_ready')return {state:'unavailable',reason:screen?.reason??'TRAINING_SCREEN_UNAVAILABLE'};
     const view=screen.view,plan=view.plan,next=view.nextSession,active=view.activeWorkout;
     const planName=screen.library?.find(p=>p.id===screen.selectedPlanId)?.name??'Saved training';
-    const lastWeek=plan.weeks.at(-1)?.absoluteWeek;
-    const base={planName,week:weekStrip(view),mode:view.mode?.mode??null};
+    const titleOf=e=>{const w=plan.weeks.find(x=>x.id===e.weekId);return sessionTitle(w?.sessions?.find(s=>s.dayId===e.dayId))||'Train';};
+    const base={planName,date:fmtDate(view.calendar?.today),week:weekStrip(view,titleOf),mode:view.mode?.mode??null};
     if(active){
         const rows=active.rows.filter(r=>r.kind==='working');
         const done=rows.filter(r=>r.status==='performed').length,left=rows.filter(r=>r.status==='pending').length;
-        return {...base,state:'resume',kicker:'In progress',title:sessionTitle(next?.session??active.session),
-            context:planName,metrics:[[done,'Sets logged'],[left,'Sets left']],primary:'Resume workout'};
+        return {...base,state:'resume',over:planName+' · in progress',title:sessionTitle(next?.session??active.session),
+            dose:done+' of '+(done+left)+' working sets logged',primary:'Resume workout'};
     }
     if(!next){
         const complete=plan.weeks.length>0&&plan.weeks.every(w=>w.status==='completed');
-        return {...base,state:complete?'complete':'none',kicker:complete?'Block complete':'Nothing scheduled',
-            title:complete?'What next?':'No remaining workouts',context:planName};
+        return {...base,state:complete?'complete':'none',over:planName+(complete?' · block complete':''),
+            title:complete?'What next?':'No remaining workouts',dose:complete?'Review the block and plan the next one.':'Nothing is scheduled in this plan.'};
     }
     const week=plan.weeks.find(w=>w.id===next.weekId);
+    const blockWeeks=plan.weeks.filter(w=>w.blockId===week?.blockId).length;
     const seconds=week?.audit?.days?.find(d=>d.dayId===next.session.dayId)?.seconds;
     const exercises=next.session.exercises;
     const sets=exercises.reduce((n,e)=>n+e.sets,0);
     const firstUse=exercises.filter(e=>e.prescription?.loadStatus==='calibration_or_verified_history_required').length;
-    return {...base,state:view.canStart?'start':'blocked',
-        kicker:phaseTitle(next.phase)+' · week '+next.absoluteWeek+(lastWeek?' of '+lastWeek:''),
-        title:sessionTitle(next.session),context:planName,
-        metrics:[[exercises.length,'Exercises'],[sets,'Working sets'],...(Number.isFinite(seconds)?[['~'+Math.ceil(seconds/60)+' min','Estimated']]:[])],
-        note:firstUse?firstUse+(firstUse===1?' exercise needs':' exercises need')+' a starting load — you\'ll set it in the review.':null,
+    const over=[planName,week?.weekInBlock&&blockWeeks?'Week '+week.weekInBlock+' of '+blockWeeks:'Week '+next.absoluteWeek,phaseTitle(next.phase)].join(' · ');
+    return {...base,state:view.canStart?'start':'blocked',over,title:sessionTitle(next.session),
+        dose:exercises.length+' exercises · '+sets+' working sets'+(Number.isFinite(seconds)?' · ~'+Math.ceil(seconds/60)+' min':''),
+        // The hero insight is the one thing to know before starting. Today the
+        // engine exposes first-use loads; progression notes plug in here later.
+        insight:firstUse?{t:firstUse===exercises.length?'Starting loads needed.':firstUse+' new '+(firstUse===1?'exercise.':'exercises.'),
+            d:'You\'ll pick '+(firstUse===1?'a starting load':'each starting load')+' in the review. Pursuit progresses from what you log.'}:null,
         primary:'Review and start',
-        outline:exercises.map(e=>({slotId:e.slotId,name:exerciseName(screen,e.exerciseId),dose:doseText(e),
-            rir:e.prescription?.rir??null,firstUse:e.prescription?.loadStatus==='calibration_or_verified_history_required'}))};
+        outline:exercises.map((e,i)=>({n:i+1,slotId:e.slotId,name:exerciseName(screen,e.exerciseId),dose:doseText(e),
+            tag:[METHODS[e.prescription?.progressionMethod]??null,e.prescription?.loadStatus==='calibration_or_verified_history_required'?'first time':null].filter(Boolean).join(' · ')}))};
 }

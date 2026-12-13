@@ -1,36 +1,69 @@
-// Today (boards Main, TodayStates). Renders todayModel; owns no training data.
+// Today — board Main (prototype Main.dc.html), markup and sizes copied.
+// Renders todayModel; owns no training data. Parts of the board the engine
+// can't back yet are left out rather than faked: the readiness check-in
+// (Fresh / Normal / Beat up, sleep, RHR), "Train a different day" and
+// "Skip today" in the session menu, and the block-end Coach card.
 import {createElement as h,Fragment,useState} from 'react';
-import {Card,Metrics,Button,Overline,Group,Row,WeekStrip,AppBar,Scroll,IconButton,Tag} from '../kit.js';
+import {Icon,Scroll,Sheet,Segmented} from '../kit.js';
 import {todayModel} from '../models/today.mjs';
 
-export function TodayScreen({screen,onStart,onResume,onPlan,onSearch}){
+const LENGTHS=[{value:null,label:'Full'},{value:45,label:'45 m'},{value:30,label:'30 m'},{value:20,label:'20 m'}];
+
+export function TodayScreen({screen,onStart,onResume,onPlan,onSearch,onCoach,onQuick}){
     const m=todayModel(screen);
-    const [outline,setOutline]=useState(true);
-    const date=new Date().toLocaleDateString(undefined,{weekday:'long',month:'short',day:'numeric'});
+    const [open,setOpen]=useState(true),[menu,setMenu]=useState(false),[len,setLen]=useState(null);
+    const hero=['start','blocked','resume','complete','none'].includes(m.state);
     return h(Fragment,null,
-        h(AppBar,{title:'Today',sub:date,actions:h(IconButton,{icon:'search',label:'Search',onClick:onSearch})}),
+        h('header',{className:'nx-top'},
+            h('div',null,m.date&&h('div',{className:'date'},m.date),h('h1',{className:'disp'},'Today')),
+            h('div',{className:'acts'},
+                h('button',{type:'button',className:'nx-round','aria-label':'Search',onClick:onSearch},h(Icon,{name:'search',size:20})),
+                h('button',{type:'button',className:'nx-coach','aria-label':'Open Coach',onClick:onCoach},h(Icon,{name:'star',size:20}),'Auto Coach'))),
         h(Scroll,null,
-            m.state==='select'&&h(Card,{hero:true},h('h2',{className:'t-disp t-title'},'Choose a program'),
-                h('p',{className:'t-mute'},'Pick which saved program Today should follow.'),h(Button,{onClick:onPlan},'Open programs')),
-            m.state==='unavailable'&&h(Card,{tone:'ec',hero:true},h('h2',{className:'t-emph t-title'},'Training is unavailable'),
-                h('p',null,'Pursuit couldn\'t read your training ('+String(m.reason).toLowerCase().replace(/_/g,' ')+'). Nothing was changed.')),
-            ['start','blocked','resume'].includes(m.state)&&h(Card,{tone:'pc',hero:true,'data-today-hero':m.state},
-                h('p',{className:'t-over',style:{color:'inherit',opacity:.85}},m.kicker),
-                h('h2',{className:'t-disp',style:{fontSize:30,lineHeight:'34px'}},m.title),
-                h('p',{className:'t-small',style:{opacity:.88}},m.context),
-                h(Metrics,{items:m.metrics}),
-                m.note&&h('p',{className:'t-small',style:{opacity:.92}},m.note),
-                h('div',{style:{display:'flex',gap:8,marginTop:4}},
-                    m.state==='resume'?h(Button,{kind:'onpc',full:true,icon:'play',onClick:onResume,'data-today-primary':'resume'},m.primary):
-                        h(Button,{kind:'onpc',full:true,icon:'play',onClick:onStart,disabled:m.state!=='start','data-today-primary':'start'},m.primary))),
-            ['complete','none'].includes(m.state)&&h(Card,{hero:true},h('p',{className:'t-over'},m.kicker),
-                h('h2',{className:'t-disp t-title'},m.title),h('p',{className:'t-mute'},m.context),h(Button,{onClick:onPlan},'Open Plan')),
-            m.week&&h(Card,null,h('div',{style:{display:'flex',alignItems:'center'}},h('strong',{className:'t-emph t-title-m',style:{flex:1}},'This week'),
-                h(Button,{kind:'text',size:'s',onClick:onPlan},'Plan')),h(WeekStrip,{days:m.week})),
-            m.outline&&h(Fragment,null,
-                h('button',{type:'button',className:'nx-row tap',style:{borderRadius:20},'aria-expanded':outline,onClick:()=>setOutline(!outline)},
-                    h('span',{className:'body'},h('span',{className:'title'},'Session outline'),h('span',{className:'sub'},m.outline.length+' exercises')),
-                    h('span',{className:'trail t-small t-mute'},outline?'Hide':'Show')),
-                outline&&h(Group,{label:'Session outline'},m.outline.map(o=>h(Row,{key:o.slotId,title:o.name,
-                    sub:o.rir!=null?'RIR '+o.rir+(o.firstUse?' · first time':''):null,trail:h('span',{className:'t-emph num'},o.dose)}))))));
+            m.state==='select'&&h('section',{className:'nx-hero'},h('div',{className:'in'},
+                h('h2',{className:'disp'},'Choose a program'),h('div',{className:'dose'},'Pick which saved program Today should follow.'),
+                h('div',{className:'acts'},h('button',{type:'button',className:'go emph',onClick:onPlan},'Open programs')))),
+            m.state==='unavailable'&&h('div',{className:'nx-note','data-tone':'ec',role:'alert'},
+                h('div',{className:'head'},h(Icon,{name:'warn',size:18}),h('span',{className:'emph t'},'Training is unavailable')),
+                h('div',{className:'body'},'Pursuit couldn\'t read your training ('+String(m.reason).toLowerCase().replace(/_/g,' ')+'). Nothing was changed.')),
+            hero&&h('section',{className:'nx-hero','data-today-hero':m.state},
+                h('div',{className:'blob','aria-hidden':true},h('i'),h('i')),
+                h('div',{className:'in'},
+                    h('div',{className:'over'},m.over),
+                    h('h2',{className:'disp'},m.title),
+                    h('div',{className:'dose num'},m.dose),
+                    m.insight&&h('div',{className:'insight'},h(Icon,{name:'trend',size:18}),h('span',null,h('b',null,m.insight.t),' ',m.insight.d)),
+                    (m.state==='start'||m.state==='blocked')&&h(Fragment,null,
+                        h('div',{className:'acts'},
+                            h('button',{type:'button',className:'go emph',onClick:()=>onStart(null),disabled:m.state!=='start','data-today-primary':'start'},
+                                h(Icon,{name:'play',size:22}),m.primary),
+                            h('button',{type:'button',className:'more','aria-label':'Session options: shorten',onClick:()=>setMenu(true)},h(Icon,{name:'more',size:22}))),
+                        h('div',{className:'foot'},'Equipment and working sets are reviewed before you begin.')),
+                    m.state==='resume'&&h('div',{className:'acts'},h('button',{type:'button',className:'go emph',onClick:onResume,'data-today-primary':'resume'},
+                        h(Icon,{name:'play',size:22}),m.primary)),
+                    (m.state==='complete'||m.state==='none')&&h('div',{className:'acts'},h('button',{type:'button',className:'go emph',onClick:onPlan},'Open Plan')))),
+            m.outline&&h('section',{className:'nx-outline'},
+                h('button',{type:'button','aria-expanded':open?'true':'false',onClick:()=>setOpen(!open)},
+                    h('span',{className:'emph',style:{fontSize:16}},'Session outline ',h('span',{style:{color:'var(--osv)',fontWeight:500}},'· '+m.outline.length)),
+                    h(Icon,{name:'down',size:22})),
+                open&&m.outline.map(l=>h('div',{key:l.slotId,className:'it'},
+                    h('span',{className:'emph num n'},l.n),
+                    h('div',{style:{minWidth:0}},h('div',{className:'name'},l.name),l.tag&&h('div',{className:'tag'},l.tag)),
+                    h('span',{className:'num dose'},l.dose)))),
+            m.week&&h('section',{style:{display:'flex',flexDirection:'column',gap:10}},
+                h('div',{className:'nx-weekh'},h('h3',{className:'emph'},'This week'),
+                    h('a',{href:'#plan',onClick:e=>{e.preventDefault();onPlan();}},'Plan')),
+                h('div',{className:'nx-week',role:'list'},m.week.map(d=>h('div',{key:d.key,role:'listitem','data-k':d.kind,'aria-label':d.aria},
+                    h('span',{className:'d'},d.d),h('span',{className:'num s'},d.s))))),
+            onQuick&&h('button',{type:'button',className:'nx-link',onClick:onQuick},
+                h('div',{className:'ic'},h(Icon,{name:'bolt',size:22})),
+                h('div',{style:{flex:1,minWidth:0}},h('div',{className:'emph t'},'Quick workout'),h('div',{className:'d'},'Pick lifts or a routine and go. Your plan stays put.')),
+                h(Icon,{name:'chev',size:20}))),
+        menu&&h(Sheet,{title:'Today\'s session',onClose:()=>setMenu(false)},
+            h('div',null,
+                h('div',{className:'ov',style:{marginBottom:8}},'Short on time?'),
+                h(Segmented,{label:'Session length',options:LENGTHS,value:len,onChange:setLen}),
+                h('div',{className:'hint',style:{marginTop:8}},'Keeps main lifts and your focus muscles first. Nothing moves to another day.')),
+            h('button',{type:'button',className:'nx-btn',onClick:()=>{setMenu(false);onStart(len);}},
+                len?'Review '+len+'-minute workout':'Review full workout')));
 }

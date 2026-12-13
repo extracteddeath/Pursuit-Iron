@@ -14,18 +14,20 @@ test('today: next session hero from real plan',()=>{
     const m=todayModel(screen);
     assert.equal(m.state,'start');
     assert.equal(m.title,'Upper');
-    assert.match(m.kicker,/^Hypertrophy · week 1 of 9$/);
-    assert.equal(m.metrics[0][0],screen.view.nextSession.session.exercises.length);
-    assert.equal(m.metrics[1][0],screen.view.nextSession.session.exercises.reduce((n,e)=>n+e.sets,0));
+    const ex=screen.view.nextSession.session.exercises;
+    assert.equal(m.over,'SekuFit Cycle · Week 1 of 5 · Hypertrophy');
+    assert.match(m.dose,new RegExp('^'+ex.length+' exercises · '+ex.reduce((n,e)=>n+e.sets,0)+' working sets · ~\\d+ min$'));
+    assert.equal(m.date,'Monday, Dec 14');
+    assert.equal(m.outline[0].n,1);assert.match(m.outline[0].tag,/^Double progression · first time$/);
     assert.ok(m.outline.every(o=>o.name&&!/_/.test(o.name)),'names are human, never ids');
-    assert.ok(m.note.includes('starting load'),'first-use loads are announced, not hidden');
-    assert.equal(m.week.length,7);
+    assert.ok(m.insight.d.includes('starting load'),'first-use loads are announced, not hidden');
+    assert.equal(m.week.length,7);assert.equal(m.week.find(d=>d.kind==='today').s,'Today');
 });
 test('today: other states',()=>{
     assert.equal(todayModel({status:'training_screen_selection_required',library:[]}).state,'select');
     assert.equal(todayModel({status:'training_screen_unresolved',reason:'X'}).state,'unavailable');
     const active=structuredClone(screen);active.view.activeWorkout={rows:[{kind:'working',status:'performed'},{kind:'working',status:'pending'},{kind:'warmup',status:'pending'}]};
-    const m=todayModel(active);assert.equal(m.state,'resume');assert.deepEqual(m.metrics,[[1,'Sets logged'],[1,'Sets left']]);
+    const m=todayModel(active);assert.equal(m.state,'resume');assert.equal(m.dose,'1 of 2 working sets logged');
 });
 test('dose text',()=>{
     assert.equal(doseText({sets:4,prescription:{reps:[5,6]}}),'4 × 5–6');
@@ -44,7 +46,7 @@ test('prep: full review groups identical targets',()=>{
     const m=prepModel(screen,full);
     assert.ok(m.ready);
     const bench=m.groups.find(g=>g.slotId==='d1:barbell_bench');
-    assert.ok(bench.warmups>0&&/× 95 lb × 5/.test(bench.dose),bench.dose);
+    assert.ok(bench.warmups>0&&/^\d × 95 × 5–6$/.test(bench.dose),bench.dose);
     assert.equal(m.summary,null);
     assert.equal(m.sets,full.rows.filter(r=>r.kind==='working').length);
 });

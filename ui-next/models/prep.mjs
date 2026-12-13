@@ -3,7 +3,7 @@
 // Output: plain values. The engine decides; this only explains.
 import {exerciseName,sessionTitle} from './today.mjs';
 
-const fmtLoad=(n,unit)=>(Number.isInteger(n)?n:Number(n.toFixed(2)))+' '+unit;
+const fmtLoad=n=>String(Number.isInteger(n)?n:Number(n.toFixed(2)));
 const mins=s=>Math.round(s/60);
 export const TIME_CHOICES=[{value:null,label:'Full'},{value:45,label:'45 min'},{value:30,label:'30 min'},{value:20,label:'20 min'}];
 
@@ -45,8 +45,14 @@ export function refusalText(screen,result){
 
 export function prepModel(screen,review,{minutes=null}={}){
     const next=screen.view.nextSession;
-    const base={title:sessionTitle(next.session),sub:'Review before starting · week '+next.absoluteWeek};
-    if(!review||review.status!=='workout_start_review')return {...base,ready:false,refusal:refusalText(screen,review)};
+    const day=new Date((screen.view.calendar?.today??'')+'T12:00:00Z');
+    const base={title:sessionTitle(next.session),
+        sub:'Review before starting'+(isNaN(day)?'':' · '+day.toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric',timeZone:'UTC'})),
+        loading:!review};
+    if(!review||review.status!=='workout_start_review')return {...base,ready:false,refusal:refusalText(screen,review),
+        infeasible:review?.reason==='SHORT_SESSION_INFEASIBLE'||review?.detail?.reason==='SHORT_SESSION_INFEASIBLE'};
+    const range=new Map(next.session.exercises.map(e=>[e.slotId,e.prescription?.reps]));
+    const reps=(slot,r)=>{const x=range.get(slot);return Array.isArray(x)?(x[0]===x[1]?String(x[0]):x.join('–')):String(r);};
     const short=review.issuance?.shortSession??null;
     const selection=new Map((short?.selections??[]).map(s=>[s.slotId,s]));
     const groups=[];
@@ -58,13 +64,16 @@ export function prepModel(screen,review,{minutes=null}={}){
         // Group identical targets so "3 × 95 lb × 5" reads at a glance.
         const parts=[];
         for(const r of kept){
-            const t=r.target,key=[t.load,t.unit,t.reps,t.rir].join('|');
+            const t=r.target,key=[t.load,t.unit].join('|');
             const last=parts.at(-1);
             if(last&&last.key===key)last.n++;else parts.push({key,n:1,t});
         }
         const s=selection.get(slot);
+        const full=[];
+        for(const r of working){const last=full.at(-1),key=r.target.load;if(last&&last.key===key)last.n++;else full.push({key,n:1,t:r.target});}
+        const text=list=>list.map(x=>x.n+' × '+fmtLoad(x.t.load)+' × '+reps(slot,x.t.reps)).join(' · ');
         groups.push({slotId:slot,name:exerciseName(screen,e.identity.exerciseId),
-            dose:parts.map(p=>p.n+' × '+fmtLoad(p.t.load,p.t.unit)+' × '+p.t.reps+(p.t.rir!=null?' · RIR '+p.t.rir:'')).join(', ')||null,
+            dose:text(parts)||null,fullDose:text(full),
             warmups:warm.length,omitted:omitted.length,allOmitted:kept.length===0&&omitted.length>0,
             reason:s?({protected:'Kept · main lift',focused:'Kept · focus muscle',ordinary:s.selectedSets<s.plannedSets?'Dropped first · accessory':'Kept'}[s.reason]??null):null,
             firstUse:review.reviews?.some(v=>v.slotId===slot&&v.reason==='EXPLICIT_CALIBRATION')??false});

@@ -1,97 +1,77 @@
-// ui-next kit: stateless presentation components that mirror the definitive
-// prototype boards. No engine imports, storage, or training decisions here —
-// screens pass plain view-model values in and callbacks out.
-import {createElement as h,Fragment,useEffect,useId} from 'react';
+// ui-next kit: stateless presentation components copied from the definitive
+// prototype boards (markup, sizes and icons match Main / WorkoutPrep). No
+// engine imports, storage or training decisions here — screens pass plain
+// view-model values in and callbacks out.
+import {createElement as h,Fragment,useEffect} from 'react';
 
-const cx=(...a)=>a.filter(Boolean).join(' ');
+const svg=(size,kids,{fill='none',sw=2.2,...rest}={})=>h('svg',{width:size,height:size,viewBox:'0 0 24 24',fill,stroke:fill==='none'?'currentColor':undefined,
+    strokeWidth:sw,strokeLinecap:'round',strokeLinejoin:'round','aria-hidden':true,...rest},kids);
+const p=d=>h('path',{d});
+const ICONS={
+    back:s=>svg(s,p('M15 6l-6 6 6 6')),chev:s=>svg(s,p('M9 6l6 6-6 6')),down:s=>svg(s,p('M6 9l6 6 6-6')),
+    search:s=>svg(s,[h('circle',{key:1,cx:11,cy:11,r:7}),h('path',{key:2,d:'M20 20l-4-4'})]),
+    star:s=>svg(s,p('M12 3l2.4 5.2L20 9l-4 4 1 5.6L12 16l-5 2.6L8 13 4 9l5.6-.8z')),
+    trend:s=>svg(s,p('M4 17l6-6 4 4 6-8')),play:s=>svg(s,p('M8 5v14l11-7z'),{fill:'currentColor'}),
+    more:s=>svg(s,[5,12,19].map(y=>h('circle',{key:y,cx:12,cy:y,r:2})),{fill:'currentColor'}),
+    bolt:s=>svg(s,p('M13 3L5 14h6l-1 7 8-11h-6z')),info:s=>svg(s,p('M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 11v6M12 7.5h.01')),
+    warn:s=>svg(s,p('M12 3l10 18H2zM12 10v5M12 18h.01')),
+    today:(s,sw)=>svg(s,p('M3 11l9-7 9 7v9H3z'),{sw}),
+    plan:(s,sw)=>svg(s,[h('rect',{key:1,x:4,y:5,width:16,height:15,rx:3}),h('path',{key:2,d:'M4 10h16M9 3v4M15 3v4'})],{sw}),
+    progress:(s,sw)=>svg(s,p('M4 19l5-6 4 3 7-9'),{sw}),library:(s,sw)=>svg(s,p('M3 9v6M6 6v12M18 6v12M21 9v6M6 12h12'),{sw}),
+    you:(s,sw)=>svg(s,[h('circle',{key:1,cx:12,cy:8,r:4}),h('path',{key:2,d:'M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6'})],{sw}),
+};
+export function Icon({name,size=20,sw}){return (ICONS[name]??ICONS.info)(size,sw);}
 
-export function Frame({nav,children}){
-    return h('div',{className:'nx-frame'},h('div',{className:'nx-main'},children),nav);
+export function Frame({nav,children}){return h('div',{className:'nx-frame'},h('div',{className:'nx-main'},children),nav);}
+export function Scroll({children,deep=false}){return h('main',{className:'nx-scroll'+(deep?' deep':'')},h('div',{className:'nx-col'},children));}
+// Detail header: back + emphasised title + sub (WorkoutPrep).
+export function DetailBar({title,sub,onBack}){
+    return h('header',{className:'nx-appbar'},
+        h('button',{type:'button',className:'back','aria-label':'Back',onClick:onBack},h(Icon,{name:'back',size:24})),
+        h('div',{style:{flex:1,minWidth:0}},h('h1',{className:'emph'},title),sub&&h('div',{className:'sub'},sub)));
 }
-export function AppBar({title,sub,onBack,actions}){
-    return h('header',{className:cx('nx-appbar',onBack&&'deep')},
-        onBack&&h(IconButton,{icon:'back',label:'Back',onClick:onBack}),
-        h('div',{style:{flex:1,minWidth:0}},h('h1',{className:'t-disp t-headline'},title),sub&&h('p',{className:'t-small t-mute'},sub)),
-        actions);
+export function Overline({children}){return h('div',{className:'ov',style:{padding:'0 4px'}},children);}
+// Tinted note card with optional icon title, body and outlined actions.
+export function Note({tone,icon,title,children,actions}){
+    return h('div',{className:'nx-note','data-tone':tone,role:tone==='ec'?'alert':undefined},
+        (icon||title)&&h('div',{className:'head'},icon&&h(Icon,{name:icon,size:18}),title&&h('span',{className:'emph t'},title)),
+        children&&h('div',{className:'body'},children),
+        actions&&h('div',{className:'row'},actions));
 }
-export function Scroll({children,wide=false}){
-    return h('main',{className:'nx-scroll'},wide?children:h('div',{className:'nx-col'},children));
+export function OutlineButton({children,...rest}){return h('button',{type:'button',className:'nx-obtn',...rest},children);}
+export function Grp({children,label}){return h('div',{className:'nx-grp',role:label?'list':undefined,'aria-label':label},children);}
+export function Li({title,sub,trail,...rest}){
+    return h('div',{className:'nx-li',role:'listitem',...rest},
+        h('span',{className:'b'},h('span',{className:'t'},title),sub&&h('span',{className:'s'},sub)),
+        trail&&h('span',{className:'r'},trail));
 }
-export function Card({tone,hero=false,children,className,...rest}){
-    return h('section',{...rest,'data-tone':tone,className:cx('nx-card',hero&&'nx-hero',className)},children);
-}
-export function Overline({children}){return h('div',{className:'t-over',style:{padding:'0 4px'}},children);}
-export function Group({children,label}){return h('div',{className:'nx-group',role:label?'group':undefined,'aria-label':label},children);}
-export function Row({title,sub,lead,trail,onClick,state,...rest}){
-    const inner=[lead&&h('span',{key:'l',className:'lead'},lead),
-        h('span',{key:'b',className:'body'},h('span',{className:'title'},title),sub&&h('span',{className:'sub'},sub)),
-        trail!==undefined?h('span',{key:'t',className:'trail'},trail):onClick&&h('span',{key:'t',className:'trail'},h(Icon,{name:'chev',size:18}))];
-    return onClick?h('button',{...rest,type:'button',className:'nx-row tap',onClick,'data-state':state},inner):
-        h('div',{...rest,className:'nx-row','data-state':state},inner);
-}
-export function Button({kind='filled',size,full,icon,children,...rest}){
-    return h('button',{type:'button',...rest,className:'nx-btn','data-kind':kind,'data-size':size,'data-full':full?'':undefined},
-        icon&&h(Icon,{name:icon,size:18}),children);
-}
-export function IconButton({icon,label,tone,onClick,...rest}){
-    return h('button',{type:'button',...rest,className:'nx-ibtn','data-tone':tone,'aria-label':label,title:label,onClick},h('span',null,h(Icon,{name:icon,size:22})));
-}
-export function Chips({options,value,onChange,label,multi=false}){
-    return h('div',{className:'nx-chips',role:multi?'group':'radiogroup','aria-label':label},
-        options.map(o=>{const on=multi?value.includes(o.value):value===o.value;
-            return h('button',{key:String(o.value),type:'button',className:'nx-chip',role:multi?'checkbox':'radio','aria-checked':on?'true':'false',
-                disabled:o.disabled,onClick:()=>onChange(o.value)},h('span',null,on&&!multi?'✓ ':'',o.label));}));
+export function Chips({options,value,onChange,label}){
+    return h('div',{className:'nx-chips',role:'radiogroup','aria-label':label},options.map(o=>{const on=value===o.value;
+        return h('button',{key:String(o.value),type:'button',className:'nx-chip',role:'radio','aria-checked':on?'true':'false',onClick:()=>onChange(o.value)},
+            h('span',null,(on?'✓ ':'')+o.label));}));
 }
 export function Segmented({options,value,onChange,label}){
-    return h('div',{className:'nx-seg',role:'radiogroup','aria-label':label},
-        options.map(o=>h('button',{key:o.value,type:'button',role:'radio','aria-checked':value===o.value?'true':'false',onClick:()=>onChange(o.value)},o.label)));
+    return h('div',{className:'nx-seg',role:'radiogroup','aria-label':label},options.map(o=>h('button',{key:String(o.value),type:'button',
+        role:'radio','aria-checked':value===o.value?'true':'false',className:'num',onClick:()=>onChange(o.value)},o.label)));
 }
-export function Metrics({items}){
-    return h('dl',{className:'nx-metrics'},items.map(([v,l])=>h('div',{key:l},h('dt',null,l),h('dd',{className:'t-disp num'},v))));
+export function Button({kind,full,children,...rest}){
+    return h('button',{type:'button',...rest,className:'nx-btn','data-kind':kind,'data-full':full?'':undefined},children);
 }
-export function Facts({items}){
-    return h('dl',{className:'nx-dl'},items.map(([k,v])=>h('div',{key:k},h('dt',null,k),h('dd',{className:'num'},v))));
-}
-export function NumberField({label,value,unit,onChange,...rest}){
-    const id=useId();
-    return h('div',{className:'nx-field'},h('label',{htmlFor:id},label+(unit?' · '+unit:'')),
-        h('input',{id,inputMode:'decimal',value,onFocus:e=>e.target.select(),onChange:e=>onChange(e.target.value),...rest}));
-}
-export function Tag({tone,children}){return h('span',{className:'nx-tag','data-tone':tone},children);}
-export function Bar({value}){return h('div',{className:'nx-bar',role:'progressbar','aria-valuenow':Math.round(value),'aria-valuemin':0,'aria-valuemax':100},h('i',{style:{width:Math.max(0,Math.min(100,value))+'%'}}));}
-export function Banner({tone='tc',icon='info',title,children,actions}){
-    return h(Card,{tone,role:tone==='ec'?'alert':'status'},
-        h('div',{style:{display:'flex',gap:10,alignItems:'flex-start'}},h(Icon,{name:icon,size:20}),
-            h('div',{style:{flex:1,display:'flex',flexDirection:'column',gap:4}},title&&h('strong',{className:'t-emph t-title-m'},title),children&&h('div',{className:'t-body'},children))),
-        actions&&h('div',{style:{display:'flex',gap:8,flexWrap:'wrap'}},actions));
-}
-export function WeekStrip({days}){
-    return h('div',{className:'nx-week',role:'list'},days.map(d=>h('div',{key:d.key,role:'listitem','data-k':d.kind,'aria-label':d.aria},d.label,h('b',null,d.mark??'·'))));
-}
-export function Sheet({title,sub,onClose,children,foot}){
+export function Bar({value}){return h('div',{className:'nx-bar',role:'progressbar','aria-valuenow':Math.round(value),'aria-valuemin':0,'aria-valuemax':100},h('i',{style:{width:value+'%'}}));}
+export function Footer({children}){return h('div',{className:'nx-foot'},h('div',null,children));}
+export function Sheet({title,label,onClose,children}){
     useEffect(()=>{const k=e=>{if(e.key==='Escape')onClose?.();};addEventListener('keydown',k);return ()=>removeEventListener('keydown',k);},[onClose]);
-    return h(Fragment,null,h('div',{className:'nx-scrim',onClick:onClose}),
-        h('section',{className:'nx-sheet',role:'dialog','aria-modal':'true','aria-label':title},
-            h('div',{className:'handle'}),
-            h('div',{className:'head'},h('div',{style:{flex:1}},h('h2',{className:'t-emph t-title'},title),sub&&h('p',{className:'t-small t-mute'},sub)),
-                onClose&&h(IconButton,{icon:'close',label:'Close',onClick:onClose})),
-            h('div',{className:'content'},children),foot&&h('div',{className:'nx-foot'},foot)));
+    return h(Fragment,null,h('button',{type:'button',className:'nx-scrim','aria-label':'Close',onClick:onClose}),
+        h('section',{className:'nx-sheet',role:'dialog','aria-modal':'true','aria-label':label??title},
+            h('div',{className:'handle'}),h('h2',{className:'disp'},title),children));
 }
 export function Snackbar({text,action,onAction,onClose}){
     useEffect(()=>{const t=setTimeout(()=>onClose?.(),6000);return ()=>clearTimeout(t);},[text]);
-    return h('div',{className:'nx-snack',role:'status'},h('span',{style:{flex:1}},text),action&&h(Button,{kind:'text',size:'s',onClick:onAction},action));
+    return h('div',{className:'nx-snack',role:'status'},h('span',{style:{flex:1}},text),
+        action&&h('button',{type:'button',onClick:onAction,style:{height:40,padding:'0 12px',borderRadius:999,color:'var(--ip)',fontWeight:800}},action));
 }
-export function Footer({children}){return h('div',{className:'nx-foot'},children);}
 export function NavBar({items,current,onGo}){
-    return h('nav',{className:'nx-nav','aria-label':'Primary'},items.map(i=>h('a',{key:i.id,href:'#'+i.id,'aria-current':current===i.id?'page':undefined,
-        onClick:e=>{e.preventDefault();onGo(i.id);}},h('span',{className:'pill'},h(Icon,{name:i.icon,size:22})),i.label)));
-}
-const P={back:'M15 6l-6 6 6 6',chev:'M9 6l6 6-6 6',close:'M6 6l12 12M18 6L6 18',check:'M5 12l5 5 9-10',plus:'M12 5v14M5 12h14',
-    play:'M7 5l12 7-12 7z',info:'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 11v6M12 7.5h.01',warn:'M12 3l10 18H2zM12 10v5M12 18h.01',
-    today:'M3 11l9-7 9 7v9H3zM9 20v-6h6v6',plan:'M4 5h16v15H4zM4 10h16M9 3v4M15 3v4',progress:'M4 19l5-6 4 3 7-9',
-    library:'M3 9v6M6 6v12M18 6v12M21 9v6M6 12h12',you:'M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM4 21c1-4 4-6 8-6s7 2 8 6',
-    clock:'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2',gym:'M3 9v6M6 6v12M18 6v12M21 9v6M6 12h12',lock:'M6 11h12v9H6zM8 11V8a4 4 0 0 1 8 0v3',
-    more:'M12 5h.01M12 12h.01M12 19h.01',search:'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4'};
-export function Icon({name,size=20}){
-    return h('svg',{width:size,height:size,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:2.2,strokeLinecap:'round',strokeLinejoin:'round','aria-hidden':true},h('path',{d:P[name]??P.info}));
+    return h('nav',{className:'nx-nav','aria-label':'Primary'},items.map(i=>{const on=current===i.id;
+        return h('a',{key:i.id,href:'#'+i.id,'aria-current':on?'page':undefined,onClick:e=>{e.preventDefault();onGo(i.id);}},
+            h('span',{className:'pill'},h(Icon,{name:i.icon,size:22,sw:on?2.2:1.8})),i.label);}));
 }

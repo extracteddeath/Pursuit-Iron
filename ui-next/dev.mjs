@@ -83,6 +83,7 @@ export async function openDevSession(){
 
 async function main(){
     applyPresentationTheme(params.get('theme')||readPresentationTheme(localStorage),{storage:localStorage});
+    if(params.get('mode'))localStorage.setItem('pi:ui-next-mode',params.get('mode'));
     const dev=await openDevSession();
     globalThis.__dev=dev;
     if(params.has('dumpstart')){const ex=dev.screen.view.nextSession.session.exercises;const guess={barbell:95,'rack:dumbbell':30,machine:80,cable:30,bodyweight:0};const cal=ex.filter(e=>e.prescription.loadStatus==='calibration_or_verified_history_required').map(e=>({slotId:e.slotId,load:guess[stockOf(e.exerciseId)]??50}));dev.cal=cal;dev.start=await dev.session.reviewStart({workspaceRevision:dev.screen.workspaceRevision,calibrations:cal});dev.short=await dev.session.reviewStart({workspaceRevision:dev.screen.workspaceRevision,calibrations:cal,maximumMinutes:45});}

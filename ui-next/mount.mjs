@@ -14,7 +14,9 @@ export function uiNextEnabled(storage=globalThis.localStorage,loc=globalThis.loc
 }
 export function ensureKitStyles(doc=globalThis.document){
     if(!doc||doc.querySelector('link[data-ui-next-kit]'))return;
-    const l=doc.createElement('link');l.rel='stylesheet';l.href=new URL('./kit.css',import.meta.url).href;l.dataset.uiNextKit='1';doc.head.append(l);
+    for(const f of ['./fonts/roboto-flex.css','./kit.css','./palettes.css']){
+        const l=doc.createElement('link');l.rel='stylesheet';l.href=new URL(f,import.meta.url).href;l.dataset.uiNextKit=f;doc.head.append(l);
+    }
 }
 export function nextElement({session,initial,builderDraftStore}){
     ensureKitStyles();

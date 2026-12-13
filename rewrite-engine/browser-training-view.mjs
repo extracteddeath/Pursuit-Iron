@@ -7787,6 +7787,13 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                     action('Find alternatives',()=>loadAlternatives(v.nextSession.weekId,v.nextSession.session.dayId,b.slotId,gymId,true),busy,'text',{type:'button','data-preparation-alternative':b.slotId,'aria-label':'Find alternatives for '+planExerciseName(v.plan,b.exerciseId)}));
                 if(b.review.manualContext)return h('div',{key:b.slotId,className:'wpb-scheduled-setup-exercise','data-start-equipment-slot':b.slotId,'data-start-equipment-status':b.review.status},
                     h('h3',null,planExerciseName(v.plan,b.exerciseId)),h('p',{className:'wpb-rewrite-support'},exercise?.prescription?.loadingMode==='bodyweight'?'Bodyweight only · no added weight':'Weight entered during workout'),
+                    // A missing movement at the default gym must not hide a
+                    // registered alternative at another gym. Explicit selection
+                    // returns to the exact physical binding and stock review.
+                    b.gyms.length>0&&h('label',null,'Gym',h(UiField,{as:'select',value:'',disabled:busy,'data-start-equipment-field':'Gym',
+                        onChange:e=>changeEquipment(b.slotId,{gymId:e.target.value,equipmentInstanceId:undefined,attachmentId:undefined})},
+                        h('option',{value:'',disabled:true},'Use registered equipment instead'),
+                        b.gyms.map(g=>h('option',{key:g.id,value:g.id},g.label)))),
                     alternativeOptions(null));
                 const gym=b.gyms.find(g=>g.id===(b.request.gymId??current?.gymId));
                 const variant=gym?.variants.find(v=>v.id===(b.request.equipmentInstanceId??current?.equipmentInstanceId));

@@ -2770,6 +2770,19 @@ try{
                     });
                     assert.ok(layout.summaryTouch&&layout.logTouch&&layout.compact&&layout.contained&&layout.draft&&layout.formCollapsed&&layout.noOverflow,JSON.stringify(layout));
                     compactLayouts.push(layout);
+                    const chrome=await page.$eval('[data-compact-workout-overview]',el=>{
+                        const root=el.closest('.wpb-m3-workout-logger'),toggle=el.querySelector('[data-compact-chrome-toggle]');
+                        const heading=root.querySelector('[data-workout-slot]:not([hidden]) [data-workout-exercise-heading]');
+                        return {height:el.getBoundingClientRect().height,touch:Math.min(toggle.getBoundingClientRect().width,toggle.getBoundingClientRect().height),
+                            collapsed:toggle.getAttribute('aria-expanded')==='false'&&heading.getBoundingClientRect().height===0&&root.querySelector('.wpb-ex-nav').getBoundingClientRect().height===0};
+                    });
+                    assert.ok(chrome.height>=48&&chrome.touch>=47.9&&chrome.collapsed,JSON.stringify(chrome));
+                    await page.click('[data-compact-chrome-toggle]');
+                    await visible('[data-workout-slot]:not([hidden]) [data-workout-exercise-heading]');
+                    await visible('.wpb-ex-nav');
+                    await page.click('[data-compact-chrome-toggle]');
+                    await page.waitForFunction(()=>document.querySelector('[data-compact-chrome-toggle]')?.getAttribute('aria-expanded')==='false');
+                    layout.chrome=chrome;layout.toolsReachable=true;
                     await page.click(first+' .wpb-compact-set-summary');
                     await visible(first+' input[name="reps"]');
                     assert.equal(await page.$eval(first+' input[name="reps"]',el=>el.value),'8');
@@ -3576,7 +3589,7 @@ try{
         });
         const featureMarkers=new Map();
         page.on('console',message=>{
-            const line=message.text(),match=/^(M3E_WORKOUT_RECAP_IMAGE|M3E_WEEKLY_RECAP_IMAGE|M3E_EXERCISE_FORM_REFERENCE|M3E_WORKOUT_RECAP_PRIVACY|M3E_WEEKLY_RECAP_PRIVACY_SHARE|M3E_LINEUP_PAIR_CONTEXT|M3E_PAIR_CONVERSION_MOUNTED|M3E_EXPLICIT_PARTNER_MOUNTED|M3E_PAIR_MODE_GEOMETRY|M3E_GENERAL_PAIR_UNDO_MOUNTED|M3E_ISSUED_PAIR_MOUNTED_UNDO|M3E_UNEQUAL_PAIR_MOUNTED) (.+)$/.exec(line);
+            const line=message.text(),match=/^(M3E_WORKOUT_RECAP_IMAGE|M3E_WEEKLY_RECAP_IMAGE|M3E_EXERCISE_FORM_REFERENCE|M3E_WORKOUT_RECAP_PRIVACY|M3E_WEEKLY_RECAP_PRIVACY_SHARE|M3E_LINEUP_PAIR_CONTEXT|M3E_PAIR_CONVERSION_MOUNTED|M3E_EXPLICIT_PARTNER_MOUNTED|M3E_PAIR_MODE_GEOMETRY|M3E_GENERAL_PAIR_UNDO_MOUNTED|M3E_ISSUED_PAIR_MOUNTED_UNDO|M3E_UNEQUAL_PAIR_MOUNTED|M3E_CUSTOM_PREPARATION_TIME) (.+)$/.exec(line);
             if(match){featureMarkers.set(match[1],JSON.parse(match[2]));console.log(line);}
         });
         const result=await page.evaluate(async()=>{const {runBrowserAutoCoachPilot}=await import('/rewrite-engine/browser-workspace-pilot.mjs');return runBrowserAutoCoachPilot();});
@@ -3590,6 +3603,7 @@ try{
         assert.deepEqual(featureMarkers.get('M3E_GENERAL_PAIR_UNDO_MOUNTED'),{actual:true,review:true,cancel:true,atomic:true,exactGroups:true,exactRows:true,timer:true,issuance:true,history:true,reapply:true});
         assert.deepEqual(featureMarkers.get('M3E_ISSUED_PAIR_MOUNTED_UNDO'),{actual:true,summary:true,preview:true,cancel:true,localOnly:true,exactRows:true,issuedRetained:true,coldReopen:true,exactUndo:true,orderEnforced:true,history:true});
         assert.deepEqual(featureMarkers.get('M3E_UNEQUAL_PAIR_MOUNTED'),{actual:true,review:true,explicitMode:true,exactOrder:true,tailRest:true,coldActive:true,receipts:true,coldCompleted:true,history:true});
+        assert.deepEqual(featureMarkers.get('M3E_CUSTOM_PREPARATION_TIME'),{actual:true,engineBounds:true,exactDuration:true,readOnly:true,cancelRetains:true,reopen:true});
         assert.deepEqual(featureMarkers.get('M3E_EXPLICIT_PARTNER_MOUNTED'),{actual:true,scoped:true,nonadjacent:true,readOnly:true,atomic:true,exactOrder:true,undo:true,immutable:true});
         assert.deepEqual(result.weeklySets,[8,8,4,8]);assert.equal(result.finishedWorkouts,4);
         assert.equal(result.legacyUnchanged,true);assert.equal(result.M3E_ARCHIVED_CYCLE_COMPARISON?.writes,0);

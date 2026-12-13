@@ -5916,6 +5916,23 @@ test('partial default gym starts with mixed exact stock and scoped manual actual
     assert.ok(preview.rows.every(r=>r.target.load===null));
     assert.deepEqual(current,before);
     const start=await screen.acceptStart();assert.equal(start.status,'training_ready',JSON.stringify(start).slice(0,3000));
+    // Reuse the actual active session to verify the UI-requested metadata path.
+    const active=structuredClone(current.activeWorkout),activePlans=structuredClone(current.plans);
+    assert.equal((await screen.reviewProfileChange({workspaceRevision:current.revision,type:'profile',value:{}})).reason,'PROFILE_VIEW_STALE_OR_ACTIVE');
+    for(const [type,value] of [['exercise_setup',{exerciseId:'db_curl',fields:[{key:'seat',value:'4'}]}],
+        ['exercise_favorite',{exerciseId:'db_curl',favorite:true}]]){
+        elapsedMs+=1000;
+        const reviewed=await screen.reviewProfileChange({workspaceRevision:current.revision,type,value});
+        assert.equal(reviewed.status,'profile_change_review',JSON.stringify(reviewed).slice(0,2000));
+        assert.equal((await screen.acceptProfileChange({accepted:true,fingerprint:'wrong'})).reason,'EXACT_PROFILE_CHANGE_APPROVAL_REQUIRED');
+        const saved=await screen.acceptProfileChange({accepted:true,fingerprint:reviewed.approvalFingerprint});
+        assert.equal(saved.status,'profile_event_ready',JSON.stringify(saved).slice(0,2000));
+        assert.deepEqual(current.activeWorkout,active);assert.deepEqual(current.plans,activePlans);
+    }
+    const activeScreen=await screen.read();
+    assert.equal(activeScreen.exerciseSetups.find(e=>e.exerciseId==='db_curl').fields[0].value,'4');
+    assert.equal(activeScreen.exerciseFavorites.find(e=>e.exerciseId==='db_curl').favorite,true);
+    console.log('M3E_LIVE_PROFILE_METADATA',JSON.stringify({actualScreen:true,setup:true,favorite:true,unrelatedProfileLocked:true,wrongApprovalRefused:true,workoutUnchanged:true,plansUnchanged:true}));
     for(const row of current.activeWorkout.rows){
         elapsedMs+=1000;
         const actual={load:row.identity.slotId===req.slotId?17.5:30,reps:10,rir:2,unit:'lb'};

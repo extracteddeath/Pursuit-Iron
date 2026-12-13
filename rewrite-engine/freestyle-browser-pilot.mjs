@@ -1059,7 +1059,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
         (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Resume plan draft'&&!b.disabled),'resume protected draft')).click();
         await wait(()=>host.querySelector('.wpb-rewrite-builder'),'retained starter draft');await idle();
         check([...host.querySelectorAll('.wpb-rewrite-builder label')].find(l=>l.firstChild?.textContent==='Plan name')?.querySelector('input')?.value==='Upper / Lower — 4 day','original starter draft retained');
-        await click('[data-builder-go-to="4"]');await wait(()=>host.querySelector('[data-builder-choice-details]'),'starter choices review');await idle();
+        await click('[data-builder-go-to="6"]');await wait(()=>host.querySelector('[data-builder-choice-details]'),'starter choices review');await idle();
         await capture('program-gallery-starter-choices');
         (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Review new plan'&&!b.disabled),'construct reviewed starter')).click();
         const reviewed=await wait(()=>host.querySelector('[data-settings-review]'),'canonical engine review');await idle();

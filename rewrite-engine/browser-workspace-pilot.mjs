@@ -598,9 +598,23 @@ export async function runBrowserWorkspacePilot(){
                 const rowEl=id=>[...shell.querySelectorAll('[data-row-id]')].find(e=>e.dataset.rowId===id);
                 const log=async(row,reps=row.target.reps,rir=row.target.rir)=>{
                     const form=await find(()=>{const e=rowEl(row.id);return e?.dataset.rowStatus==='pending'&&e.querySelector('form button[type=submit]:not(:disabled)')?.form;},'mounted exact next set');
-                    form.elements.reps.value=String(reps);form.elements.rir.value=String(rir);
+                    form.elements.reps.value=String(reps);
+                    // Real athlete confirmation, including a chip that
+                    // already equals the prescription. Directly assigning
+                    // a DOM value leaves the effort draft unconfirmed.
+                    const picker=form.querySelector('[data-effort-picker]');
+                    const chip=[...picker.querySelectorAll('[role="group"] button')].find(b=>b.textContent===String(rir));
+                    if(chip)chip.click();
+                    else{
+                        picker.querySelector('[data-effort-exact-toggle]').click();
+                        await find(()=>!form.elements.rir.closest('[hidden]'),'exact effort field visible');
+                        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(form.elements.rir,String(rir));
+                        form.elements.rir.dispatchEvent(new Event('input',{bubbles:true}));
+                    }
+                    await find(()=>form.elements.rir.value===String(rir)&&form.elements.rirSource.value==='reported','explicit effort provenance');
                     tick();form.requestSubmit();
-                    await find(()=>ready()&&detached.activeWorkout?.rows.find(x=>x.id===row.id)?.status==='performed','mounted actual row saved');
+                    const saved=await find(()=>{const actual=detached.activeWorkout?.rows.find(x=>x.id===row.id);return ready()&&actual?.status==='performed'&&actual;},'mounted actual row saved');
+                    check(saved.actual.rir===rir&&saved.actual.rirSource==='reported','exact athlete-reported effort durable');
                 };
                 const finish=async()=>{
                     tick();(await find(()=>btn('Finish workout'),'mounted finish')).click();

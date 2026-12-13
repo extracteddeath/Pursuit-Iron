@@ -145,6 +145,17 @@ test('portable tuning review binds both independent decisions to one immutable r
     assert.deepEqual(restoreWorkout(rested).state,rested);
     const accepted=reduceWorkout(s,command.event).state;
     assert.ok(accepted);assert.equal(accepted.rows[2].target.load,95);
+    const undo=ev(accepted,'undo_live_advice',{approved:true,sourceEventId:command.event.id});
+    const refused=reduceWorkout(accepted,{...undo,approved:false});
+    assert.equal(refused.reason,'TUNING_UNDO_REQUIRES_LATEST_CHANGE');
+    const undone=reduceWorkout(accepted,undo);
+    assert.equal(undone.status,'session_ready',JSON.stringify(undone));
+    assert.deepEqual(undone.state.rows,s.rows);assert.deepEqual(undone.state.timer,s.timer);
+    assert.deepEqual(undone.state.issuance,s.issuance);assert.deepEqual(restoreWorkout(undone.state).state,undone.state);
+    assert.equal(reduceWorkout(undone.state,undo).reason,'ALREADY_APPLIED');
+    const logged=complete(accepted,2,actual(8,2,95));
+    assert.equal(reduceWorkout(logged,ev(logged,'undo_live_advice',{approved:true,sourceEventId:command.event.id})).reason,'TUNING_UNDO_REQUIRES_LATEST_CHANGE');
+    console.log('M3E_TUNING_UNDO',JSON.stringify({exactRows:true,timer:true,issuance:true,coldReplay:true,explicit:true,duplicateSafe:true,loggedRefused:true}));
     assert.equal(reviewWorkoutTuningAcceptance(accepted,acceptanceInput).reason,'WORKOUT_TUNING_VIEW_STALE');
     assert.deepEqual(s,before);
     console.log('M3E_PORTABLE_TUNING_ACCEPTANCE',JSON.stringify({explicit:true,forgeryRefused:true,expiredRestRefused:true,independentRest:true,independentLoad:true,serializable:true,staleRefused:true,coldReplay:true,immutable:true}));

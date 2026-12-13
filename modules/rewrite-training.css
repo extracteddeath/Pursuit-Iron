@@ -2826,3 +2826,15 @@
   #root .wpb .wpb-compact-setup-panel dd{margin:0;overflow-wrap:anywhere}
   #root .wpb .wpb-compact-setup-panel button{min-height:48px;justify-self:start}
 }
+
+
+/* Main-lift overview uses the actual authored exposure count. The existing
+   exact day/role/set editor remains the source of truth. */
+#root .wpb .wpb-builder-lift-groups{display:grid;gap:8px;min-width:0}
+#root .wpb .wpb-builder-lift-group{
+  display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px;
+  padding:12px 16px;border-radius:20px;background:var(--pi-m3-surface-container);color:var(--pi-m3-on-surface);min-width:0
+}
+#root .wpb .wpb-builder-lift-group p{margin:4px 0 0;font-size:.8125rem;line-height:1.4;color:var(--pi-m3-on-surface-variant);overflow-wrap:anywhere}
+#root .wpb .wpb-builder-lift-group button{min-height:48px;min-width:48px;border-radius:999px;white-space:normal}
+@media(max-width:359px){#root .wpb .wpb-builder-lift-group{grid-template-columns:minmax(0,1fr)}#root .wpb .wpb-builder-lift-group button{justify-self:start}}

@@ -392,9 +392,20 @@ export async function reviewPlanOperation(workspace,request){
                     w.protectedSlotIds=[...new Set([...w.protectedSlotIds,...w.sessions.flatMap(s=>s.exercises.map(e=>e.slotId))])].sort(order);
                 const replay=await reviewPlanOperationOnce({...workspace,plans:workspace.plans.map(p=>p.id===source.id?exact:p)},
                     {...request,retentionMode:'constructive'});
-                if(replay.status==='operation_unchanged'&&replay.evidence?.exactExecutable===true&&replay.evidence?.exactAudit===true)
+                const audited=source.weeks.filter(w=>scope.has(w.id));
+                // NO_EXECUTABLE_OR_POLICY_CHANGE is reached only after
+                // construction and executable equality. Audit the persisted
+                // weeks independently, allowing ledger ordering alone.
+                if(replay.status==='operation_unchanged'&&replay.reason==='NO_EXECUTABLE_OR_POLICY_CHANGE'&&
+                    audited.length===scope.size&&audited.every(w=>{
+                        const audit=auditFixedSwapWeek(w,request.construction.input.catalog);
+                        return audit?.status==='pass'&&same(auditSorted(audit),auditSorted(w.audit));
+                    }))
                     return {...replay,evidence:{...replay.evidence,kind:'reviewed_catalog_composition_reconstructed',
-                        improvementSearchUnresolved:true,preservedExistingPlan:true}};
+                        operation:request.operation,weekIds:audited.map(w=>w.id),exactExecutable:true,exactAudit:true,
+                        recipeFingerprint:await fingerprint(source.constructionRecipe),improvementSearchUnresolved:true,preservedExistingPlan:true}};
+                return {...ordinary,retentionAttempt:{reason:retained.reason,detail:retained.detail},
+                    exactRetentionAttempt:{status:replay.status,reason:replay.reason,detail:replay.detail}};
             }
         }
         return {...ordinary,retentionAttempt:{reason:retained.reason,detail:retained.detail}};

@@ -8411,6 +8411,25 @@ async function runDefinitiveCompactLoggerFixture({store,controller,shortInput,sh
         root.render(createElement(RewriteTrainingScreen,{session:observedUI}));
         (await wait(()=>button('Start workout'),'eight-set prepare')).click();
         const prep=await wait(()=>host.querySelector('[data-scheduled-preparation]:not([hidden])'),'eight-set equipment');
+        const gymPicker=prep.querySelector('[data-preparation-gym-choice]');
+        if(gymPicker?.querySelector('option[value="compact-second-gym"]')){
+            const baseline=await store.read(),duration=prep.querySelector('[name="sessionDuration"]');
+            const change=(el,value)=>{Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(el,value);el.dispatchEvent(new Event('change',{bubbles:true}));};
+            const original=await wait(()=>prep.querySelector('[data-start-equipment-gym="short-gym"] input[name="upper:compact-eight-curl"]:not(:disabled)'),'original registered gym');
+            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(original,'40');
+            original.dispatchEvent(new Event('input',{bubbles:true}));
+            change(duration,'custom');
+            const custom=await wait(()=>prep.querySelector('[name="customSessionMinutes"]'),'custom duration');
+            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(custom,'65');custom.dispatchEvent(new Event('input',{bubbles:true}));
+            change(gymPicker,'compact-second-gym');
+            const second=await wait(()=>prep.querySelector('[data-start-equipment-gym="compact-second-gym"] input[name="upper:compact-eight-curl"]:not(:disabled)'),'second gym exact binding');
+            check(second.value===''&&duration.value==='custom'&&custom.value==='65','changed physical calibration cleared, duration retained');
+            change(prep.querySelector('[data-preparation-gym-choice]'),'short-gym');
+            await wait(()=>prep.querySelector('[data-start-equipment-gym="short-gym"] input[name="upper:compact-eight-curl"]:not(:disabled)'),'original gym restored');
+            check(same(baseline,await store.read()),'whole gym selection read only');
+            change(duration,'');
+            console.log('M3E_PREPARATION_GYM_SWITCH',JSON.stringify({actual:true,exactBinding:true,calibrationCleared:true,durationRetained:true,readOnly:true}));
+        }
         // Wait for the exact settled registered binding and its real input,
         // rather than a transient preparation shell during async review.
         const field=await wait(()=>prep.querySelector('[data-start-equipment-slot="upper:compact-eight-curl"][data-start-equipment-status="gym_binding_ready"] input[name="upper:compact-eight-curl"]:not(:disabled)'),'eight-set exact registered calibration');
@@ -8460,10 +8479,8 @@ async function runDefinitiveCompactLoggerFixture({store,controller,shortInput,sh
         const reps=await wait(()=>activeRow.querySelector('input[name="reps"]'),'compact numeric editor');reps.focus();
         await window.setDefinitiveCompactViewport(360,390);
         await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
-        // Resizing can leave the focused field behind the persistent timer.
-        // Verify it is actually visible, not merely focused in the DOM.
-        reps.scrollIntoView({block:'center',behavior:'instant'});
-        await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+        // The mounted resize owner, not the test, must reveal the field.
+        await wait(()=>{const r=bounds(reps),m=bounds(main),d=bounds(dock);return r.top>=m.top&&r.bottom<=Math.min(m.bottom,d.top)+1;},'keyboard editor automatically revealed');
         const editRect=bounds(reps),editFrame=bounds(main),editDock=bounds(dock);
         check(reps.isConnected&&document.activeElement===reps&&editRect.height>=47.9&&editRect.top>=editFrame.top&&editRect.bottom<=Math.min(editFrame.bottom,editDock.top)+1,'focused compact numeric editor visible '+JSON.stringify({field:editRect.toJSON(),frame:editFrame.toJSON(),dock:editDock.toJSON()}));
         const navigationButtons=[...dock.querySelectorAll(':scope > button')];
@@ -8562,7 +8579,10 @@ export async function runDefinitiveCompactLoggerPilot(){
         const gym={id:'short-gym',label:'Short-session gym',active:true,equipment:['cable'],
             stocks:[{id:'short-stock',label:'Cable stock',inventory:{kind:'grid',unit:'lb',minimum:20,maximum:100,increment:2.5}}],
             movements:[{exerciseId:'cable_curl',defaultId:'short-cable_curl',variants:[{id:'short-cable_curl',label:'Cable curl',active:true,stockId:'short-stock',attachments:['rope'],defaultAttachmentId:'rope'}]}]};
-        const request={operationId:'compact-gym-create',expectedWorkspaceRevision:(await store.read()).revision,expectedRegistryRevision:0,defaultGymId:gym.id,gyms:[gym]};
+        const secondGym={...structuredClone(gym),id:'compact-second-gym',label:'Second training gym',
+            stocks:[{id:'compact-second-stock',label:'Second cable stock',inventory:{kind:'grid',unit:'lb',minimum:20,maximum:100,increment:5}}],
+            movements:[{exerciseId:'cable_curl',defaultId:'compact-second-curl',variants:[{id:'compact-second-curl',label:'Second cable curl',active:true,stockId:'compact-second-stock',attachments:['rope'],defaultAttachmentId:'rope'}]}]};
+        const request={operationId:'compact-gym-create',expectedWorkspaceRevision:(await store.read()).revision,expectedRegistryRevision:0,defaultGymId:gym.id,gyms:[gym,secondGym]};
         const reviewed=await controller.reviewGyms(request);
         check(reviewed.status==='gym_registry_review','compact actual gym review '+JSON.stringify(reviewed).slice(0,2000));
         check((await controller.saveGyms({request,review:reviewed,approval:approved(reviewed)})).status==='gym_registry_update_ready','compact actual gym saved');

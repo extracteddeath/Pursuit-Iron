@@ -95,6 +95,8 @@ gap; **P3** = polish or data quality.
 
 21. **P3 · Builder fields the prototype's Advanced settings shows but the engine doesn't take.** Deload cadence (every block / every other / when needed), weekly volume ramp, max sets per muscle per session, rep ranges by role (compound / isolation), RIR ramp across the block, exercise variety between blocks. ui-next shows only real `normalizeBuilderChoices` fields (block length, volume approach, equipment, barbell cap, bodyweight, triceps on lower days, strength style, warm-ups, supersets, automatic pairing). Either add the fields or confirm they stay engine-owned; then the design drops those rows.
 
+22. **P2 · App-wide unit preference.** Onboarding asks lb or kg, but the engine has no unit setting: units come from gym inventory, and `reviewStart` takes `manualUnit` per call. ui-next keeps the choice on the device and passes it as `manualUnit`. A profile-level preferred unit (used for new gyms, manual loads and display) would make it durable and sync with accounts later.
+
 20. **Classic screen crash on a profile with no plan (not engine logic, the classic view).** `browser-training-view.mjs` line ~7100 renders `FreestylePanel` when `freestyleDashboard?.workspaceRevision===screen.workspaceRevision`. With no dashboard and a screen that has no `workspaceRevision`, both sides are `undefined`, so it renders with `dashboard:null` and throws at `dashboard.options` (line 300). A `freestyleDashboard&&` guard fixes it.
 
 ## Already with the other developer (not repeated here)

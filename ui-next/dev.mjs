@@ -78,7 +78,7 @@ export async function openDevSession(){
     try{await store.read();}catch(e){if(e.code==='WORKSPACE_NOT_INITIALIZED')await store.initializeEmpty({accepted:true});else throw e;}
     const controller=createBrowserTrainingController(store);
     const session=createTrainingScreenSession(controller,platform);
-    const screen=await seed(session);
+    const screen=new URLSearchParams(location.search).has('empty')?await session.read():await seed(session);
     return {session,screen,store,controller,platform};
 }
 

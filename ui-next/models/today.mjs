@@ -63,8 +63,10 @@ export function todayModel(screen){
         dose:exercises.length+' exercises · '+sets+' working sets'+(Number.isFinite(seconds)?' · ~'+Math.ceil(seconds/60)+' min':''),
         // The hero insight is the one thing to know before starting. Today the
         // engine exposes first-use loads; progression notes plug in here later.
-        insight:firstUse?{t:firstUse===exercises.length?'Starting loads needed.':firstUse+' new '+(firstUse===1?'exercise.':'exercises.'),
-            d:'You\'ll pick '+(firstUse===1?'a starting load':'each starting load')+' in the review. Pursuit progresses from what you log.'}:null,
+        // First exposures start without a weight: you enter it as you lift
+        // (the review asks up front only where the engine requires it).
+        insight:firstUse?{t:firstUse===exercises.length?'First session.':firstUse+' new '+(firstUse===1?'exercise.':'exercises.'),
+            d:'No weights to enter now. Log what you lift and Pursuit progresses from it.'}:null,
         primary:'Review and start',
         outline:exercises.map((e,i)=>({n:i+1,slotId:e.slotId,name:exerciseName(screen,e.exerciseId),dose:doseText(e),
             tag:[METHODS[e.prescription?.progressionMethod]??null,e.prescription?.loadStatus==='calibration_or_verified_history_required'?'first time':null].filter(Boolean).join(' · ')}))};

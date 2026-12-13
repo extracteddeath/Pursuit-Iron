@@ -20,7 +20,7 @@ test('today: next session hero from real plan',()=>{
     assert.equal(m.date,'Monday, Dec 14');
     assert.equal(m.outline[0].n,1);assert.match(m.outline[0].tag,/^Double progression · first time$/);
     assert.ok(m.outline.every(o=>o.name&&!/_/.test(o.name)),'names are human, never ids');
-    assert.ok(m.insight.d.includes('starting load'),'first-use loads are announced, not hidden');
+    assert.ok(m.insight.d.includes('No weights to enter'),'first exposures are announced as weight-as-you-go');
     assert.equal(m.week.length,7);assert.equal(m.week.find(d=>d.kind==='today').s,'Today');
 });
 test('today: other states',()=>{

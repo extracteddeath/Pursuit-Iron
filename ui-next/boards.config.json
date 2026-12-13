@@ -238,5 +238,15 @@
   "replace": {
    "href=\"BuilderTablet.dc.html\"": "href=\"BuilderTablet.dc.html?resume=1\""
   }
+ },
+ "Onboarding": {
+  "replace": {
+   "<a href=\"{{doneHref}}\" class=\"emph\"": "<a href=\"#\" onClick=\"{{done}}\" class=\"emph\""
+  }
+ },
+ "OnboardingTablet": {
+  "replace": {
+   "<a href=\"{{doneHref}}\" class=\"emph\"": "<a href=\"#\" onClick=\"{{done}}\" class=\"emph\""
+  }
  }
 }

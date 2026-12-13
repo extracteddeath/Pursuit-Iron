@@ -2435,11 +2435,15 @@
 #root .wpb.wpb-rewrite-shell [data-program-focused-review]>:not(.wpb-rewrite-chrome):not([role="status"]):not(section:has(>[data-settings-review])){
   display:none!important;
 }
-#root .wpb.wpb-rewrite-shell [data-program-focused-review]>section:has(>[data-settings-review]){
-  margin-block:12px 24px;
-  padding:clamp(12px,3vw,24px);
+#root .wpb.wpb-rewrite-shell [data-program-focused-review]>section:has(>[data-settings-review]),
+#root .wpb.wpb-rewrite-shell [data-scheduled-focused-review]>section:has(>[data-scheduled-start-review]){
+  margin-block:8px 24px;
+  padding:8px 0 16px;
   min-width:0;
-  border-radius:var(--pi-m3-shape-extra-large,28px);
+  border:0;
+  border-radius:0;
+  background:transparent;
+  box-shadow:none!important;
 }
 #root .wpb.wpb-rewrite-shell [data-program-focused-review] [data-settings-review]{
   gap:16px;
@@ -2448,9 +2452,12 @@
   color:var(--pi-m3-on-surface-variant);
 }
 #root .wpb.wpb-rewrite-shell [data-program-focused-review] [data-settings-review] :is([data-program-prescription-review],[data-program-rest-review],[data-exercise-order-review],[data-pair-edit-review])>div{
-  padding:16px;
+  padding:4px 0 16px;
   gap:12px;
-  border-radius:var(--pi-m3-shape-large,16px);
+  border-radius:0;
+  background:transparent;
+  color:var(--pi-m3-on-surface);
+  border-block-end:1px solid var(--pi-m3-outline-variant);
 }
 
 /* Exact before/after values share one surface with an emphasized result.
@@ -2502,4 +2509,33 @@
 @media(forced-colors:active){
   #root .wpb.wpb-rewrite-shell .wpb-program-change-comparison>div,
   #root .wpb.wpb-rewrite-shell .wpb-program-order-comparison>div{border:1px solid CanvasText;background:Canvas;color:CanvasText}
+}
+
+
+/* Focused decisions use the destination as their surface, rather than
+   nesting a dialog-like card inside a full-screen task. Preserve a visible
+   keyboard focus cue on the region and native rings on all controls. */
+#root .wpb.wpb-rewrite-shell :is([data-program-focused-review],[data-scheduled-focused-review])>section.wpb-rewrite-card:has(>.wpb-ui-review-body[tabindex="-1"]:focus-visible){
+  outline:none;
+}
+#root .wpb.wpb-rewrite-shell [data-program-focused-review]>section:has(>[data-settings-review]:focus-visible)>h2,
+#root .wpb.wpb-rewrite-shell [data-scheduled-focused-review] [data-scheduled-start-review]:focus-visible>.wpb-scheduled-review-overview{
+  outline:2px solid var(--pi-m3-focus-ring,var(--wpb-focus));outline-offset:2px;
+}
+#root .wpb.wpb-rewrite-shell [data-scheduled-focused-review] .wpb-scheduled-review-explanations>details>.wpb-ui-disclosure-summary,
+#root .wpb.wpb-rewrite-shell [data-scheduled-focused-review] .wpb-wave-restoration-row details>.wpb-ui-disclosure-summary{
+  background:transparent;color:var(--pi-m3-on-surface);padding-inline:4px;border-radius:0;
+}
+#root .wpb.wpb-rewrite-shell [data-scheduled-focused-review] .wpb-wave-restoration-row>details{
+  border:0;background:transparent;padding:0;
+}
+#root .wpb.wpb-rewrite-shell [data-scheduled-focused-review] .wpb-wave-restoration-comparison>div{
+  border:0;
+}
+#root .wpb.wpb-rewrite-shell [data-scheduled-focused-review] .wpb-wave-restoration-comparison>.wpb-wave-restoration-before{
+  background:transparent;padding-inline-start:0;
+}
+@media(forced-colors:active){
+  #root .wpb.wpb-rewrite-shell :is([data-program-focused-review],[data-scheduled-focused-review])>section.wpb-rewrite-card:has(>.wpb-ui-review-body[tabindex="-1"]:focus-visible){outline:2px solid Highlight}
+  #root .wpb.wpb-rewrite-shell [data-scheduled-focused-review] .wpb-wave-restoration-comparison>div{border:1px solid CanvasText}
 }

@@ -631,6 +631,13 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             if(reviewed.status==='live_substitution_review')substitutionReview={workspaceRevision,review:structuredClone(reviewed),request:null};
             return reviewed;
         }),
+        reviewLiveSubstitutionUndo:({workspaceRevision,workoutRevision,sourceSlotId}={})=>exclusive(async()=>{
+            substitutionReview=null;const current=await read(),active=workoutView(current)?.activeWorkout;
+            if(!active||current.workspaceRevision!==workspaceRevision||active.revision!==workoutRevision)return refuse('WORKOUT_VIEW_STALE');
+            const reviewed=await controller.reviewLiveSubstitutionUndo({expectedWorkspaceRevision:workspaceRevision,expectedRevision:workoutRevision,sourceSlotId});
+            if(reviewed.status==='live_substitution_undo_review')substitutionReview={workspaceRevision,review:structuredClone(reviewed),request:null};
+            return reviewed;
+        }),
         acceptLiveSubstitution:({workspaceRevision,review,accepted}={})=>exclusive(async()=>{
             if(accepted!==true||substitutionReview?.workspaceRevision!==workspaceRevision||JSON.stringify(review)!==JSON.stringify(substitutionReview.review))
                 return refuse('EXACT_LIVE_SUBSTITUTION_APPROVAL_REQUIRED');
@@ -641,7 +648,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
                 if(projection.status!=='workout_clock_ready')return refuse('WORKOUT_CLOCK_REVIEW_REQUIRED',projection);
                 substitutionReview.request={expectedWorkspaceRevision:workspaceRevision,today:today(),clockSample:sample,
                     event:{id:newId(),workoutId:active.workoutId,expectedRevision:active.revision,at:projection.logicalNow,
-                        type:'replace_live_exercise',review:structuredClone(substitutionReview.review),approved:true}};
+                        type:substitutionReview.review.status==='live_substitution_undo_review'?'undo_live_substitution':'replace_live_exercise',review:structuredClone(substitutionReview.review),approved:true}};
             }
             const result=await controller.event(substitutionReview.request);
             if(result.reason!=='PERSISTENCE_RESULT_UNKNOWN')substitutionReview=null;

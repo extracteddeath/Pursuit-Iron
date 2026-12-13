@@ -1,4 +1,5 @@
 import {trainingProfileIndex,readTrainingProfile,applyProfileEvent,commitProfileEvent,projectBodyWeightTrend,projectBodyMeasurementTrend,reviewHistoricalBodyWeight,savedStrengthOptions,readArchivedExerciseGoals,archivedGoalCopyValue} from './training-profile.mjs';
+import {isUnconfiguredWorkoutIdentity} from './manual-workout-context.mjs';
 import {readGymRegistry,reviewGymRegistryUpdate,commitGymRegistryUpdate,reviewGymBinding,reviewUnconfiguredWorkoutBinding,historyEquipmentLabels,registeredSetupMetadata} from './gym-registry.mjs';
 import {reviewLegacyInjuryImport,commitLegacyInjuryImport} from './legacy-injury-import.mjs';
 import {readInjuryJournal,applyInjuryEvent,commitInjuryEvent,reviewInjuryRestrictions} from './injury-journal.mjs';
@@ -332,11 +333,11 @@ function initialPercentageScopes(plan,mode='initialize'){
         const prior=rows.filter(x=>x.week.absoluteWeek<first.week.absoluteWeek&&x.exercise.slotId===slotId&&x.exercise.exerciseId===exerciseId);
         if(mode==='protocol_advance'||mode==='protocol_reset'){
             const protocol=first.protocol,scheme=protocol.scheme,wave=['rippler','jt'].includes(scheme),staged=scheme==='gzclp'&&protocol.stage!==undefined;
-            if(previousBasis||!prior.length||protocol.tier!=='t1'||(!wave&&!staged&&!['nsuns','madcow','gvt'].includes(scheme)))return [];
+            if(previousBasis||!prior.length||(!wave&&!staged&&protocol.tier!=='t1')||(!wave&&!staged&&!['nsuns','madcow','gvt'].includes(scheme)))return [];
             const predecessorBlockId=prior.at(-1).week.blockId,predecessor=prior.filter(x=>x.week.blockId===predecessorBlockId);
             const basis=(plan.trainingMaxBases??[]).find(b=>b.blockId===predecessorBlockId&&b.identity.slotId===slotId&&b.identity.exerciseId===exerciseId);
             if(!basis||basis.sharedGroup!==undefined||planWeekHistory(plan).filter(w=>w.absoluteWeek<first.week.absoluteWeek).at(-1)?.blockId!==predecessorBlockId||
-                predecessor.some(x=>x.week.status!=='completed'||!validPercentagePrescription(x.protocol)||x.protocol.scheme!==scheme||x.protocol.tier!=='t1')||
+                predecessor.some(x=>x.week.status!=='completed'||!validPercentagePrescription(x.protocol)||x.protocol.scheme!==scheme||x.protocol.tier!==protocol.tier)||
                 predecessor.length!==group.length)return [];
             if(wave&&(![3,4].includes(group.length)||(scheme==='rippler'&&group.length!==3)||
                 predecessor.some((x,i)=>x.protocol.phase!==group[i].protocol.phase||JSON.stringify(x.protocol.rows)!==JSON.stringify(group[i].protocol.rows))))return [];
@@ -676,13 +677,13 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                             gymLabel:review.gymLabel,equipmentLabel:review.equipmentLabel,unit:review.binding.inventory.unit}];
                     }));
                 });
-                if(!previousBasis&&['rippler','jt','gzclp'].includes(rows[0].protocol.scheme)){
+                if((!previousBasis||predecessorBlockId&&isUnconfiguredWorkoutIdentity(previousBasis.identity))&&['rippler','jt','gzclp'].includes(rows[0].protocol.scheme)){
                     const logical=reviewUnconfiguredWorkoutBinding(w,{slotId,exerciseId});
-                    if(logical.status==='gym_binding_ready'){
+                    if(logical.status==='gym_binding_ready'&&(!previousBasis||['gymId','equipmentInstanceId','attachmentId'].every(k=>logical.binding[k]===previousBasis.identity[k]))){
                         const b=logical.binding;
                         bindings.push({id:JSON.stringify([b.gymId,b.equipmentInstanceId,b.attachmentId]),gymId:b.gymId,
                             equipmentInstanceId:b.equipmentInstanceId,attachmentId:b.attachmentId,gymLabel:logical.gymLabel,
-                            equipmentLabel:'Unregistered equipment · confirm loads',unit:null,deferredStock:true,
+                            equipmentLabel:'Unregistered equipment · confirm loads',unit:previousBasis?.unit??null,deferredStock:true,
                             requiresStockConfirmation:true,logicalPercentageStock:true});
                     }
                 }
@@ -725,7 +726,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
         async reviewInitialPercentageBasis({workspaceRevision,planId,scopeId,gymId,equipmentInstanceId,attachmentId,load,asOf,basisRevision,manualInventory,mode='initialize'}={}){
             const w=await store.read(),plan=w.plans.find(p=>p.id===planId);
             if(w.revision!==workspaceRevision||w.activeWorkout||!plan)return refused('PERCENTAGE_BASIS_VIEW_STALE_OR_ACTIVE');
-            if(manualInventory!==undefined&&mode!=='initialize')return refused('INITIAL_INDIVIDUAL_DEFERRED_STOCK_ONLY');
+            if(manualInventory!==undefined&&mode!=='initialize'&&!(['protocol_advance','protocol_reset'].includes(mode)&&gymId?.startsWith('unconfigured-training-v1')))return refused('INITIAL_INDIVIDUAL_DEFERRED_STOCK_ONLY');
             if(['shared_initialize','shared_advance','shared_recover','shared_recalibrate','shared_return_recalibrate'].includes(mode)){
                 const scope=sharedPercentageScopes(plan,mode).find(x=>x.id===scopeId);
                 if(!scope)return refused('EXACT_SHARED_PERCENTAGE_SCOPE_REQUIRED');
@@ -768,7 +769,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             const {blockId,slotId,exerciseId,rows}=scope;
             const binding=reviewGymBinding(w,{slotId,exerciseId,gymId,equipmentInstanceId,attachmentId,...(manualInventory!==undefined?{manualInventory:clone(manualInventory)}:{})});
             if(binding.status!=='gym_binding_ready'||!['lb','kg'].includes(binding.binding.inventory.unit))return refused('EXACT_PERCENTAGE_STOCK_REQUIRED',binding);
-            if(binding.logicalPercentageStock&&(mode!=='initialize'||!['rippler','jt','gzclp'].includes(rows[0].protocol.scheme)))return refused('LOGICAL_PERCENTAGE_INITIAL_SCOPE_ONLY');
+            if(binding.logicalPercentageStock&&(!['initialize','protocol_advance','protocol_reset'].includes(mode)||!['rippler','jt','gzclp'].includes(rows[0].protocol.scheme)))return refused('LOGICAL_PERCENTAGE_INITIAL_SCOPE_ONLY');
             const identity={exerciseId,slotId,gymId,equipmentInstanceId,attachmentId},inventory=binding.binding.inventory;
             const rebind=mode==='rebind',advance=mode==='advance'||protocolAdvance,previousBasis=scope.previousBasis;
             if((advance||recover||recalibrate)&&(!['exerciseId','slotId','gymId','equipmentInstanceId','attachmentId'].every(k=>identity[k]===previousBasis.identity[k])||

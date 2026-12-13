@@ -2633,3 +2633,22 @@
 .wpb-pair-dialog .wpb-pair-summary p{margin:0;line-height:1.4}
 .wpb-pair-dialog [data-live-sequence-remove][hidden]{display:none!important}
 @media(forced-colors:active){.wpb-pair-dialog .wpb-pair-summary{border:1px solid CanvasText}}
+
+/* Short-height logger: collapsed rows stay flat, and the same actual-entry
+   form remains mounted. A focused numeric input always keeps its editor. */
+.wpb-compact-set-line{display:none}
+@media(max-height:699px){
+  #root .wpb .wpb-m3-workout-logger [data-compact-row="true"]{padding:0 4px;margin-block-end:0;min-height:52px}
+  #root .wpb .wpb-m3-workout-logger [data-compact-row="true"]>.wpb-compact-set-line{display:flex;align-items:center;gap:4px;min-height:52px}
+  #root .wpb .wpb-m3-workout-logger [data-compact-row="true"][data-compact-open="false"]:not(:has(form:focus-within))>:not(.wpb-compact-set-line){display:none!important}
+  #root .wpb .wpb-compact-set-summary{display:grid;grid-template-columns:32px minmax(0,1fr) auto;gap:8px;align-items:center;flex:1 1 0;min-width:0;min-height:52px;padding:4px 6px;text-align:start;border:0;background:transparent;color:inherit}
+  #root .wpb .wpb-compact-set-number{display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--pi-m3-surface-container-high);color:var(--pi-m3-on-surface)}
+  #root .wpb .wpb-compact-set-value{display:flex;align-items:baseline;gap:4px 8px;flex-wrap:wrap;min-width:0;line-height:1.25;font-variant-numeric:tabular-nums}
+  #root .wpb .wpb-compact-set-value strong{font-size:.9375rem;overflow-wrap:anywhere}
+  #root .wpb .wpb-compact-set-value small{font-size:.75rem;overflow-wrap:anywhere}
+  #root .wpb .wpb-compact-log{min-width:48px;min-height:48px;padding-inline:12px;flex:none}
+  #root .wpb [data-compact-row="true"][data-compact-open="true"]>.wpb-compact-set-line .wpb-compact-log,
+  #root .wpb [data-compact-row="true"]:has(form:focus-within)>.wpb-compact-set-line .wpb-compact-log{display:none}
+  #root .wpb .wpb-m3-workout-logger .wpb-rewrite-logger-exercise{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+}
+@media(forced-colors:active){.wpb-compact-set-summary:focus-visible{outline:2px solid Highlight}}

@@ -5476,7 +5476,7 @@ function ProgramGallery({busy,protectedDraft,onSelect,onClose}){
 }
 
 function BuilderForm({busy,onReview,failedReview,choices:q,setChoices:setQ,lift,setLift,step,setStep,today,personalOptions=[]}){
-    const [error,setError]=useState(''),[excludeQuery,setExcludeQuery]=useState('');
+    const [error,setError]=useState(''),[excludeQuery,setExcludeQuery]=useState(''),[equipmentQuery,setEquipmentQuery]=useState('');
     const stepHeading=useRef(null),focusStep=useRef(false),errorRegion=useRef(null);
     useLayoutEffect(()=>{if(error&&errorRegion.current){errorRegion.current.scrollIntoView({block:'center',behavior:'instant'});errorRegion.current.focus({preventScroll:true});}},[error]);
     const move=next=>{if(!busy&&next!==step){focusStep.current=true;setError('');setStep(next);}};
@@ -5602,10 +5602,15 @@ function BuilderForm({busy,onReview,failedReview,choices:q,setChoices:setQ,lift,
                     const scheduleOffsets={...(old.scheduleOffsets??{})};if(e.target.value==='')delete scheduleOffsets[d.id];else scheduleOffsets[d.id]=Number(e.target.value);return {...old,scheduleOffsets};
                 })},h('option',{value:''},'Select a day'),[0,1,2,3,4,5,6].map(n=>h('option',{key:n,value:n},q.scheduleAnchor&&addCalendarDays(q.scheduleAnchor,n)?addCalendarDays(q.scheduleAnchor,n):n===0?'First date':'First date + '+n+' days')))))))]),
         group('Available equipment',[
-        h('p',{className:'wpb-rewrite-support'},q.equipment.length+' equipment types selected'),
-        h('div',{className:'wpb-rewrite-field-grid wpb-rewrite-builder-equipment'},
-        BUILDER_EQUIPMENT.map(id=>h('label',{key:id,'data-selected':q.equipment.includes(id)?'true':'false'},h(UiField,{type:'checkbox',checked:q.equipment.includes(id),disabled:busy,
-            onChange:e=>update('equipment',e.target.checked?[...q.equipment,id]:q.equipment.filter(x=>x!==id))}),label(id))))]),
+        h('p',{className:'wpb-rewrite-support'},q.equipment.length+' of '+BUILDER_EQUIPMENT.length+' equipment types selected'),
+        h('label',null,'Find equipment',h(UiField,{type:'search',value:equipmentQuery,disabled:busy,placeholder:'Search equipment',onChange:e=>setEquipmentQuery(e.target.value)})),
+        h('div',{className:'wpb-rewrite-field-grid wpb-rewrite-builder-equipment','data-builder-equipment-search':true},
+        ...[['Benches',['bench','inclinebench']],['Bars and racks',['barbell','rack','smith','pullup_bar']],['Machines',['machine','cable','leg_press']],['Free weights and bands',['dumbbell','bands']]].flatMap(([groupName,ids])=>{
+            const visible=ids.filter(id=>BUILDER_EQUIPMENT.includes(id)&&(label(id)+' '+groupName+' '+({bench:'flat bench',inclinebench:'adjustable incline bench',smith:'smith machine',cable:'cable machine',pullup_bar:'pull up bar'}[id]??'')).toLowerCase().includes(equipmentQuery.trim().toLowerCase()));
+            return visible.length?[h('h4',{key:groupName,className:'wpb-builder-equipment-category'},groupName),...visible.map(id=>h('label',{key:id,'data-selected':q.equipment.includes(id)?'true':'false'},h(UiField,{type:'checkbox',checked:q.equipment.includes(id),disabled:busy,
+                onChange:e=>update('equipment',e.target.checked?[...q.equipment,id]:q.equipment.filter(x=>x!==id))}),({bench:'Bench',inclinebench:'Adjustable / incline bench',smith:'Smith machine',cable:'Cable machine'}[id]??label(id))))]:[];
+        })),
+        h('p',{className:'wpb-rewrite-support'},'Only equipment supported by plan generation is listed. Register exact available loads and machine variants in Gyms before starting a workout.')]),
         group('Training preferences',[
         h('div',{className:'wpb-rewrite-field-grid'},toggle('Allow bodyweight exercises','allowBodyweight'),toggle('Allow triceps on lower days','allowTricepsOnLower'),
         toggle('Allow supersets','allowSupersets'),toggle('Include warm-ups','includeWarmups'),

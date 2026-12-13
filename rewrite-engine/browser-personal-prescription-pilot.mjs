@@ -207,7 +207,7 @@ export async function runBrowserPersonalPrescriptionPilot({composition=null,meth
                         const proposal=await wait(()=>host.querySelector('[data-program-rest-review]'),'composed rest review');await idle();
                         focusedReview(proposal);
                         check(proposal.textContent.includes('Week 2 · '+name)&&exactComparison(proposal,'Rest between sets','90 seconds','120 seconds')&&
-                            proposal.textContent.includes('Audited session '+seconds+' → '+(seconds+60)+' seconds; 3 working sets unchanged.'),'exact composed rest review '+proposal.textContent);
+                            proposal.textContent.includes('Estimated workout time '+seconds+' → '+(seconds+60)+' seconds; 3 working sets unchanged.'),'exact composed rest review '+proposal.textContent);
                         if(composition==='prescription-then-rest'){
                             const owned=baseWeek.sessions[0].exercises[0];
                             check(proposal.querySelector('[data-retained-personal-prescription]')?.textContent.includes('Your reviewed prescription stays at '+owned.sets+' × '+owned.prescription.reps.join('–')+' · '+owned.prescription.rir+' RIR.'),'exact retained prescription disclosure');

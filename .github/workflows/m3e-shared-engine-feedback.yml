@@ -66,3 +66,10 @@ jobs:
           grep -F 'M3E_GZCLP_SECONDARY_STAGE_REVIEW' "$RUNNER_TEMP/feedback-gzclp.log"
           node --test --test-name-pattern='named GZCLP tiered construction|restored original structural families|named tiered wave methods' rewrite-engine/browser-builder-draft.test.mjs | tee "$RUNNER_TEMP/feedback-gzclp-builder.log"
           grep -F 'M3E_NAMED_GZCLP_EXECUTION' "$RUNNER_TEMP/feedback-gzclp-builder.log"
+      - name: Copied cycle composition and deferred percentage stock
+        shell: bash
+        run: |
+          set -o pipefail
+          node --test --test-name-pattern='shared feedback F5 copied nine-week|initial individual percentage review accepts' rewrite-engine/browser-builder-draft.test.mjs | tee "$RUNNER_TEMP/feedback-copy-stock.log"
+          test "$(grep -c '^# M3E_DUPLICATE_REST_DOSE' "$RUNNER_TEMP/feedback-copy-stock.log")" -eq 2
+          grep -F 'M3E_DEFERRED_PERCENTAGE_BASIS' "$RUNNER_TEMP/feedback-copy-stock.log"

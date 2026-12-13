@@ -496,3 +496,28 @@ test('load-only Level replaces an average entry suggestion and Undo restores its
     assert.deepEqual(undone.rows,before.rows);assert.deepEqual(restoreWorkout(undone).state,undone);
     assert.deepEqual(s,before);
 });
+
+
+test('live pair conversion is atomic, exact, reversible before execution and preserves issued sets',()=>{
+    const initial=start(),s=issueWorkout({...initial.issuance,allowSupersets:true,exercises:initial.issuance.exercises.map(e=>({...e,role:'hypertrophy_isolation',activeSeconds:35,targets:e.targets.filter(t=>t.kind==='working').slice(0,2)}))}).state;
+    const paired=apply(s,'edit_live_sequence',{approved:true,sequenceChange:{slotId:'a',action:'add'}}),g=paired.executionGroups[0];
+    const choice={slotId:'b',action:'convert',groupId:g.id,kind:'superset'};
+    const review=reviewLiveSequence(paired,choice,EXERCISES);assert.equal(review.status,'live_sequence_review',JSON.stringify(review));
+    assert.deepEqual(review.previousGroup,g);assert.equal(review.schedule.rounds,2);
+    assert.equal(reviewLiveSequence(paired,{...choice,groupId:'stale'},EXERCISES).reason,'STALE_OR_UNCHANGED_LIVE_SEQUENCE_CONVERSION');
+    assert.equal(reviewLiveSequence(paired,choice,[]).reason,'SUPERSET_INELIGIBLE_EXERCISE');
+    assert.equal(reduceWorkout(paired,event(paired,'edit_live_sequence',{sequenceChange:choice})).reason,'EXPLICIT_LIVE_SEQUENCE_APPROVAL_REQUIRED');
+    const converted=apply(paired,'edit_live_sequence',{approved:true,sequenceChange:choice});
+    assert.equal(converted.revision,paired.revision+1);assert.equal(converted.executionGroups.length,1);assert.equal(converted.executionGroups[0].kind,'superset');
+    assert.deepEqual(converted.rows,paired.rows);assert.deepEqual(converted.issuance,paired.issuance);assert.deepEqual(converted.timer,paired.timer);
+    assert.deepEqual(restoreWorkout(converted).state,converted);
+    const backChoice={...choice,groupId:converted.executionGroups[0].id,kind:'ordered_sequence'};
+    const back=apply(converted,'edit_live_sequence',{approved:true,sequenceChange:backChoice});
+    assert.deepEqual(back.executionGroups[0].rowIds,g.rowIds);assert.equal(back.executionGroups[0].schedule,null);
+    assert.deepEqual(restoreWorkout(back).state,back);
+    const first=apply(converted,'complete',{rowId:converted.executionGroups[0].rowIds[0],actual:actual()});
+    assert.equal(reviewLiveSequence(first,backChoice,EXERCISES).reason,'LIVE_SEQUENCE_UNSTARTED_AUTHORED_GROUP_REQUIRED');
+    const removed=apply(back,'edit_live_sequence',{approved:true,sequenceChange:{slotId:'a',action:'remove'}});
+    assert.deepEqual(removed.executionGroups,[]);assert.deepEqual(removed.rows,s.rows);
+    console.log('M3E_ATOMIC_PAIR_CONVERSION',JSON.stringify({atomic:true,exactGroup:true,permission:true,catalog:true,consent:true,reverse:true,startedProtected:true,immutable:true,coldReplay:true}));
+});

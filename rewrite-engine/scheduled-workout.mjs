@@ -1831,7 +1831,7 @@ function applyScheduledWorkoutEventInternal(workspace,request,clockReviewed){
     const entry=source.calendar?.entries.find(e=>e.workoutId===state.workoutId&&e.status==='issued');
     if(!entry||entry.weekId!==state.issuance.weekId||entry.dayId!==state.issuance.dayId)
         return fail('ISSUED_CALENDAR_LINK_MISSING');
-    if(event.type==='edit_live_sequence'&&event.sequenceChange?.action==='add_superset'){
+    if(event.type==='edit_live_sequence'&&(event.sequenceChange?.action==='add_superset'||event.sequenceChange?.action==='convert'&&event.sequenceChange.kind==='superset')){
         const reviewed=reviewLiveSequence(state,event.sequenceChange,EXERCISES);
         if(reviewed.status!=='live_sequence_review'||event.approved!==true)return fail(reviewed.reason??'EXPLICIT_LIVE_SEQUENCE_APPROVAL_REQUIRED');
     }

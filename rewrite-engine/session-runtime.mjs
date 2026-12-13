@@ -138,7 +138,7 @@ const FREESTYLE_EVENTS=new Set(['complete','skip','undo','edit_actual','edit_pen
     'pause_workout_duration','resume_workout_duration','reset_workout_duration']);
 function validFreestyleEvent(state,event){
     if(!validFreestyleIssuance(state.issuance)||!FREESTYLE_EVENTS.has(event.type))return false;
-    if(event.type==='edit_live_sequence'&&(!['add','add_superset','remove'].includes(event.sequenceChange?.action)||state.issuance.freestyle.pairedRoutine&&state.issuance.freestyle.progression))return false;
+    if(event.type==='edit_live_sequence'&&(!['add','add_superset','remove','convert'].includes(event.sequenceChange?.action)||state.issuance.freestyle.pairedRoutine&&state.issuance.freestyle.progression))return false;
     if(event.type==='edit_manual_warmup'&&event.warmupChange?.action==='add'){
         const q=event.warmupChange,review=reviewManualWarmupChange(state,q);
         if(review.status!=='manual_warmup_review')return false;
@@ -546,10 +546,25 @@ export function reviewLiveSequence(state,q,catalog){
         return refuse('LIVE_SEQUENCE_REQUIRES_ORDINARY_SESSION');
     if(q.action==='remove'&&Object.keys(q).sort().join(',')==='action,slotId'){
         const group=state.executionGroups.find(g=>g.optionIds.includes(q.slotId));
-        if(!group||!(state.events.some(e=>e.type==='edit_live_sequence'&&['add','add_superset'].includes(e.sequenceChange?.action)&&group.id==='live-sequence:'+e.id)||state.issuance.freestyle?.pairedRoutine&&state.issuance.executionGroups?.some(g=>g.id===group.id&&['ordered_sequence','superset'].includes(g.kind)))||
+        if(!group||!(state.events.some(e=>e.type==='edit_live_sequence'&&['add','add_superset','convert'].includes(e.sequenceChange?.action)&&group.id==='live-sequence:'+e.id)||state.issuance.freestyle?.pairedRoutine&&state.issuance.executionGroups?.some(g=>g.id===group.id&&['ordered_sequence','superset'].includes(g.kind)))||
             group.rowIds.some(id=>state.rows.find(r=>r.id===id)?.status!=='pending')||state.timer?.executionGroupId===group.id)
             return refuse('LIVE_SEQUENCE_UNSTARTED_AUTHORED_GROUP_REQUIRED');
         return {status:'live_sequence_review',action:'remove',group:structuredClone(group)};
+    }
+    // Conversion is one revision-bound event, not remove followed by a
+    // separately fallible add. Reuse both ordinary eligibility contracts.
+    if(q.action==='convert'){
+        if(Object.keys(q).sort().join(',')!=='action,groupId,kind,slotId'||!key(q.groupId)||!['ordered_sequence','superset'].includes(q.kind))
+            return refuse('INVALID_LIVE_SEQUENCE_CONVERSION');
+        const removal=reviewLiveSequence(state,{slotId:q.slotId,action:'remove'},catalog);
+        if(removal.status!=='live_sequence_review')return removal;
+        const group=removal.group;
+        if(group.id!==q.groupId||group.kind===q.kind)return refuse('STALE_OR_UNCHANGED_LIVE_SEQUENCE_CONVERSION');
+        const without={...state,executionGroups:state.executionGroups.filter(g=>g.id!==group.id)};
+        const addition=reviewLiveSequence(without,{slotId:group.optionIds[0],action:q.kind==='superset'?'add_superset':'add'},catalog);
+        if(addition.status!=='live_sequence_review')return addition;
+        if(JSON.stringify(addition.optionIds)!==JSON.stringify(group.optionIds))return refuse('LIVE_SEQUENCE_CONVERSION_SCOPE_CHANGED');
+        return {...addition,action:'convert',kind:q.kind,previousGroup:group};
     }
     if(!['add','add_superset'].includes(q.action)||Object.keys(q).sort().join(',')!=='action,slotId')return refuse('INVALID_LIVE_SEQUENCE_CHANGE');
     // Same eligibility as ordinary live order: adjacent, unstarted, nonpaired
@@ -973,6 +988,7 @@ function reduceWorkoutInternal(state,event,replay){
             else{
                 const id='live-sequence:'+event.id;
                 if(!key(id)||next.executionGroups.some(g=>g.id===id))return refuse('LIVE_SEQUENCE_ID_CONFLICT');
+                if(review.action==='convert')next.executionGroups=next.executionGroups.filter(g=>g.id!==review.previousGroup.id);
                 next.executionGroups.push({id,kind:review.kind??'ordered_sequence',optionIds:review.optionIds,rowIds:review.rowIds,schedule:review.schedule??null});
             }
             break;

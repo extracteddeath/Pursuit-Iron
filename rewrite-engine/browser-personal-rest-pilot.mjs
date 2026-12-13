@@ -122,8 +122,12 @@ export async function runBrowserPersonalRestPilot({continuous=false}={}){
                     field.value='120';form.requestSubmit();
                     const proposal=await wait(()=>host.querySelector('[data-program-rest-review]'),'rest proposal');await idle();
                     const expected=before.plans[0].weeks[1].audit.days[0].seconds;
-                    check(proposal.textContent.includes('Week 2 · '+name+' · 90 → 120 seconds rest')&&
-                        proposal.textContent.includes('Audited session '+expected+' → '+(expected+60)+' seconds; 3 working sets unchanged.'),'exact visible rest proposal '+proposal.textContent);
+                    const comparison=proposal.querySelector('[data-program-change-comparison]');
+                    check([...proposal.querySelectorAll('p')].some(p=>p.textContent==='Week 2 · '+name)&&
+                        comparison?.querySelector('[data-program-change-metric]')?.textContent==='Rest between sets'&&
+                        comparison.querySelector('[data-program-change-before]')?.textContent==='90 seconds'&&
+                        comparison.querySelector('[data-program-change-after]')?.textContent==='120 seconds'&&
+                        proposal.querySelector('.wpb-program-change-impact')?.textContent==='Estimated workout time '+expected+' → '+(expected+60)+' seconds; 3 working sets unchanged.','exact visible rest proposal '+proposal.textContent);
                     return proposal;
                 };
                 await reviewRest();check(same(before,await store.read()),'rest review read only');

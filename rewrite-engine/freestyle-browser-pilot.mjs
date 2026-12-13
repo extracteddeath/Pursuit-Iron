@@ -2514,7 +2514,8 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
         await click('[data-gallery-open]');await wait(()=>host.querySelector('[data-gallery-count="12"]'),'one pair commit gallery');await idle();
         await click('[data-gallery-use="PI-6R32-C400-0G00-000F-4CG0-S0"]');await wait(()=>host.querySelector('.wpb-rewrite-builder'),'one pair commit draft');await idle();
         await click('[data-builder-go-to="4"]');await wait(()=>host.querySelector('[data-builder-choice-details]'),'one pair durable choices');await idle();
-        check(host.querySelector('[data-builder-equipment-list]')?.textContent==='Selected equipment: Dumbbell. Bodyweight movements excluded.'&&host.querySelector('[data-builder-dumbbell-stock]')?.textContent.includes('single fixed weight may not suit every movement'),'equipment and fixed stock still explicit at final choices');
+        const equipmentSummary=host.querySelector('[data-builder-equipment-list]');
+        check(equipmentSummary?.querySelector('h5')?.textContent==='Selected equipment'&&same([...equipmentSummary.querySelectorAll('li')].map(n=>n.textContent),['Dumbbell'])&&equipmentSummary.querySelector('p')?.textContent==='Bodyweight movements excluded.'&&host.querySelector('[data-builder-dumbbell-stock]')?.textContent.includes('single fixed weight may not suit every movement'),'equipment and fixed stock still explicit at final choices');
         host.querySelector('[data-builder-dumbbell-stock]').scrollIntoView({block:'center',behavior:'instant'});await capture('program-gallery-one-pair-equipment-disclosure');
         (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Review new plan'&&!b.disabled),'review one pair commit')).click();
         const onePairCommitReview=await wait(()=>host.querySelector('[data-settings-review]'),'one pair commit review');await idle();

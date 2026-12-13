@@ -29,7 +29,7 @@ import {compileReviewedLegacyPercentage} from './legacy-percentage-issuance-cont
 import {resolveLoadInventory,loadHundredths,validDeferredInventory} from './load-inventory.mjs';
 import {compileTechnique} from './technique-policy.mjs';
 import {reviewManualAmplifier,reviewManualAmplifierHold} from './technique-runtime.mjs';
-import {issueWorkout,reduceWorkout,restoreWorkout,workoutReceipts,validFreestyleIssuance,freestyleStockInventory,freestyleDeferredConvention,validFreestyleManualStock,reviewManualWarmupChange,reviewLiveSequence,reviewLiveExerciseAddition,reviewLiveSubstitution,reviewLiveRosterOmission,reviewLiveSetAddition,hasManualAmplifierHold,workoutExercises,workoutExerciseBySlot,reviewRemainingWorkingLoad,reviewAverageWorkingDrafts} from './session-runtime.mjs';
+import {issueWorkout,reduceWorkout,restoreWorkout,workoutReceipts,validFreestyleIssuance,freestyleStockInventory,freestyleDeferredConvention,validFreestyleManualStock,reviewManualWarmupChange,reviewLiveSequence,reviewLiveExerciseAddition,reviewLiveSubstitution,compatibleLiveSubstitution,reviewLiveRosterOmission,reviewLiveSetAddition,hasManualAmplifierHold,workoutExercises,workoutExerciseBySlot,reviewRemainingWorkingLoad,reviewAverageWorkingDrafts} from './session-runtime.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {liveCustomExerciseSnapshots,mergeHistoricalCustomCatalog,planCustomCatalog,validPlannedCustomRows,freestyleCatalogEntry} from './custom-exercise-catalog.mjs';
 import {reviewFinishedPerformance,reviewPRNotifications,referenceOnlyHistoryCoverage} from './performance-records.mjs';
@@ -1765,13 +1765,16 @@ function liveSubstitutionContext(workspace,request){
     const options=[];
     for(const a of alternatives.candidates){
         const movement=gym.movements.find(m=>m.exerciseId===a.exerciseId),ex=EXERCISES.find(e=>e.id===a.exerciseId);
-        if(!movement||!ex||ex.flags.bodyweight||ex.flags.barbell)continue;
+        if(!movement||!ex||ex.flags.bodyweight||ex.flags.barbell||!compatibleLiveSubstitution(issued,ex)||
+            workoutExercises(c.state).some(e=>e.identity.exerciseId===ex.id))continue;
         for(const v of movement.variants.filter(v=>v.active))for(const attachmentId of v.attachments){
             const binding=reviewGymBinding(workspace,{slotId:slot,exerciseId:ex.id,gymId:gym.id,equipmentInstanceId:v.id,attachmentId});
             const stock=binding.status==='gym_binding_ready'?resolveLoadInventory(binding.binding.inventory):null;
             if(stock?.status!=='inventory_ready'||stock.unit!==issued.unit)continue;
+            const loads=stock.loads.filter(n=>n>0).map(n=>n/100);
+            if(!loads.length)continue;
             options.push({exerciseId:ex.id,name:ex.name,gymId:gym.id,gymLabel:gym.label,equipmentInstanceId:v.id,
-                equipmentLabel:v.label,attachmentId,unit:stock.unit,loads:stock.loads.filter(n=>n>0).map(n=>n/100)});
+                equipmentLabel:v.label,attachmentId,unit:stock.unit,loads});
         }
     }
     return {...c,status:'live_substitution_context_ready',row,issued,omit,options};

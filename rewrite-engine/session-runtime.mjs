@@ -958,6 +958,16 @@ export function reviewLiveRosterOmission(state,q){
 }
 // A live replacement is an atomic omission and a separately identified
 // manual exposure, never a mutation of the immutable issued prescription.
+// Shared eligibility for discovery and replay. An option that would fail
+// the runtime's exact catalog constraints must not be advertised in the logger.
+export function compatibleLiveSubstitution(source,replacement){
+    const original=EXERCISES.find(e=>e.id===source?.identity?.exerciseId);
+    return !!original&&!!replacement&&original.id!==replacement.id&&
+        original.movementFamily===replacement.movementFamily&&
+        ['compound','barbell','bodyweight','unilateral'].every(k=>!!original.flags[k]===!!replacement.flags[k])&&
+        Array.isArray(source.targets)&&source.targets.length>0&&
+        source.targets.every(t=>t.reps>=replacement.practicalReps[0]&&t.reps<=replacement.practicalReps[1]);
+}
 export function reviewLiveSubstitution(state,r){
     const q=r?.choice,source=q&&workoutExerciseBySlot(state,q.sourceSlotId),i=r?.identity;
     if(state?.status!=='active'||state.issuance.freestyle||state.issuance.sessionSubstitution||
@@ -972,10 +982,8 @@ export function reviewLiveSubstitution(state,r){
     const omit=reviewLiveRosterOmission(state,{slotId:q.sourceSlotId,action:'omit'});
     if(omit.status!=='live_roster_review'||JSON.stringify(omit.rowIds)!==JSON.stringify(r.sourceRowIds)||
         omit.workingSets!==source.targets.length)return refuse('LIVE_SUBSTITUTION_UNSTARTED_SLOT_REQUIRED');
-    const original=EXERCISES.find(e=>e.id===source.identity.exerciseId),replacement=EXERCISES.find(e=>e.id===i.exerciseId);
-    if(!original||!replacement||original.movementFamily!==replacement.movementFamily||
-        ['compound','barbell','bodyweight','unilateral'].some(k=>!!original.flags[k]!==!!replacement.flags[k])||
-        source.targets.some(t=>t.reps<replacement.practicalReps[0]||t.reps>replacement.practicalReps[1]))
+    const replacement=EXERCISES.find(e=>e.id===i.exerciseId);
+    if(!compatibleLiveSubstitution(source,replacement))
         return refuse('LIVE_SUBSTITUTION_CATALOG_INCOMPATIBLE');
     const stock=resolveLoadInventory(r.inventory),a=r.audit;
     if(stock.status!=='inventory_ready'||stock.unit!==q.unit||!stock.loads.includes(loadHundredths(q.load))||

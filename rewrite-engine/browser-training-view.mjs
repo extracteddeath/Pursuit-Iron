@@ -5753,6 +5753,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
     const [supplementalSetReview,setSupplementalSetReview]=useState(null);
     const [manualAmplifierReview,setManualAmplifierReview]=useState(null);
     useEffect(()=>()=>session.invalidateManualAmplifierReview(),[session]);
+    useEffect(()=>()=>session.invalidateWorkoutAdvice(),[session]);
     const [amplifierRetry,setAmplifierRetry]=useState(false);
     const [newNoteVersion,setNewNoteVersion]=useState(0);
     const [feedbackTarget,setFeedbackTarget]=useState(null);
@@ -6249,7 +6250,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         if(result.status==='training_ready'){setWorkoutNotes(result.dashboard);setMessage(choices.feedback?'Exercise feedback saved.':'Exercise feedback cleared.');}
     },false,true);
     const changePage=(name,focus=null,exactWorkoutId=null,retainSettingsSearch=false,performanceScope=null,historyQuery=null)=>{
-        session.invalidateStartReview();session.invalidatePlanSettingsReview?.();session.invalidateManualAmplifierReview();setManualAmplifierReview(null);setAmplifierRetry(false);
+        session.invalidateStartReview();session.invalidatePlanSettingsReview?.();session.invalidateWorkoutAdvice();setWorkoutAdvice(null);session.invalidateManualAmplifierReview();setManualAmplifierReview(null);setAmplifierRetry(false);
         setPerformanceReturn(null);
         // A completion announcement belongs to the immediately saved workout, not a later corrected History view.
         if(name!=='Home'){setWorkoutCompletion(null);session.invalidateFreestyleReviews();setFreestyleDashboard(null);setFreestyleReview(null);setFreestyleRoutineReview(null);}
@@ -7824,7 +7825,7 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                     firstSlot&&issued?.amplifierHold&&h('p',null,'Amplifier held: '+label(issued.amplifierHold.reason)),
                     firstSlot&&issued?.amplifierReentry&&h('p',null,'Amplifier reentry after verified tolerated straight-set exposures.'),
                     firstSlot&&workoutAdvice?.slotId===row.identity.slotId&&workoutAdvice.workspaceRevision===screen.workspaceRevision&&
-                        workoutAdvice.workoutRevision===active.revision&&h(WorkoutAdvicePanel,{review:workoutAdvice,busy,onAccept:acceptWorkoutAdvice,onClose:()=>setWorkoutAdvice(null)}),
+                        workoutAdvice.workoutRevision===active.revision&&h(WorkoutAdvicePanel,{review:workoutAdvice,busy,onAccept:acceptWorkoutAdvice,onClose:()=>{session.invalidateWorkoutAdvice();setWorkoutAdvice(null);}}),
                     firstSlot&&h(OriginalSetHeader,{expressive:true,targetMode:showLast?'last':'target',onToggle:()=>setShowLast(v=>!v),unit:row.target.unit,disabled:busy}),
                     h(WorkoutRow,{row,bestSet:bestWorkoutSets[row.id],effort:workoutView.draftEffort?.[row.id],effortFrame:{workspaceRevision:screen.workspaceRevision,workoutId:active.workoutId,workoutRevision:active.revision},busy,onEvent:event,onEditTarget:editWorkoutTarget,targetEditable:!row.manualSupplementalSet&&ordinaryPendingTargetEditable(active,row),activeRow:row.id===focusRow?.id,previous,showLast,palette:THEMES[frameTheme].palette,
                         baseActual:row.kind==='extension'?active.rows.find(r=>r.id===row.baseRowId&&r.status==='performed')?.actual:null,

@@ -2119,3 +2119,36 @@
 #root .wpb.wpb-rewrite-shell .wpb-scheduled-review-exercise>[data-preview-row][data-preview-group-count]:not([data-preview-group-count="1"])>.wpb-scheduled-review-set-index{
   font-weight:650;color:var(--pi-m3-on-surface);
 }
+
+
+/* Adaptive Program editing: the actual available pane width, not the device
+   width, determines whether the exact roster and editor can sit side by side. */
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-program-workspace{container-type:inline-size;container-name:program-workspace}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-program-panes{
+  display:grid;grid-template-columns:minmax(0,1fr);gap:16px;align-items:start;min-width:0;
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-program-edit-pane{display:grid;gap:8px;min-width:0}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-program-edit-heading{margin:0 0 4px;font-size:1.125rem;line-height:1.5rem}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-program-edit-pane>details{
+  border:0;border-block-end:1px solid var(--pi-m3-outline-variant);border-radius:0;background:transparent;padding:0 0 8px;min-width:0;
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-program-edit-pane>details>summary{min-height:48px;align-content:center;cursor:pointer}
+@container program-workspace (min-width:640px){
+  #root .wpb.wpb-rewrite-shell .wpb-rewrite-program-panes{grid-template-columns:minmax(240px,0.9fr) minmax(0,1.35fr);gap:24px}
+}
+@container program-workspace (min-width:900px){
+  #root .wpb.wpb-rewrite-shell .wpb-rewrite-program-panes{grid-template-columns:minmax(280px,0.8fr) minmax(0,1.4fr)}
+}
+/* Evidence is subordinate to the Coach decision, not a stack of cards. */
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-training [data-future-topology-consent]>details,
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-training [data-future-topology-consent]>details details{
+  border:0;border-block-end:1px solid var(--pi-m3-outline-variant);border-radius:0;background:transparent;padding:0 0 8px;min-width:0;
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-training [data-future-topology-consent]>details>summary{
+  min-height:48px;align-content:center;font-weight:600;
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-training [data-future-topology-consent] [data-topology-dose-summary]{
+  color:var(--pi-m3-on-surface-variant);margin-block:4px 8px;font-size:0.875rem;line-height:1.25rem;
+}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-training [data-future-topology-consent] [data-topology-dose-expand]{min-height:48px;max-width:100%;white-space:normal}
+#root .wpb.wpb-rewrite-shell .wpb-rewrite-recap-ready>img{margin-block-start:4px}

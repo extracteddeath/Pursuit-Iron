@@ -961,7 +961,7 @@ export function reviewLiveRosterOmission(state,q){
 export function reviewLiveSubstitution(state,r){
     const q=r?.choice,source=q&&workoutExerciseBySlot(state,q.sourceSlotId),i=r?.identity;
     if(state?.status!=='active'||state.issuance.freestyle||state.issuance.sessionSubstitution||
-        state.liveAddedExercises?.length||state.events.some(e=>['edit_live_roster','replace_live_exercise'].includes(e.type))||
+        state.liveAddedExercises?.length||state.events.some(e=>e.type==='edit_live_roster')||
         state.executionGroups?.length||!q||r.status!=='live_substitution_review'||r.policyVersion!=='live-substitution-v1'||
         r.workoutId!==state.workoutId||r.revision!==state.revision||!source||!validIdentity(i)||!fields.every(k=>i[k]===q[k])||
         !i.slotId.startsWith('live-replace:')||workoutExercises(state).some(e=>e.identity.slotId===i.slotId||e.identity.exerciseId===i.exerciseId)||

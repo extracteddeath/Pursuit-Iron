@@ -868,7 +868,38 @@ test('planned terminal pair removal survives actual completed continuous renewal
         assert.equal(saved.coachingReceipts.length,6);
         assert.equal(third.rows.filter(r=>r.kind==='working'&&r.status==='performed').length,6);
         assert.deepEqual(saved.history,initial.history);
+        // Exercise the real encrypted backup owner with completed training
+        // and exact renewal evidence, never a synthetic receipt-only export.
+        const {createEncryptedWorkspaceBackup,verifyEncryptedWorkspaceBackup,reviewWorkspaceRestore,restoreWorkspaceBackup}=await import('./workspace-backup.mjs');
+        const password='fixture-only renewal backup passphrase';
+        const completed=structuredClone(saved);
+        const encrypted=await createEncryptedWorkspaceBackup(completed,password);
+        assert.equal(encrypted.status,'encrypted_backup_ready',JSON.stringify({reason:encrypted.reason,detail:encrypted.detail}));
+        const verified=await verifyEncryptedWorkspaceBackup(encrypted.backup,password);
+        assert.equal(verified.status,'encrypted_backup_verified');
+        assert.equal(verified.summary.finishedWorkouts,3);assert.equal(verified.unmatchedReceipts,0);
+        let restored={revision:0,plans:[],history:[],activeWorkout:null},writes=0;
+        const restoreStore={read:async()=>structuredClone(restored),compareAndSwapRestore:async(expected,next)=>{
+            if(expected.revision!==restored.revision||expected.fingerprint!==await fingerprint(restored))return false;
+            restored=structuredClone(next);writes++;return true;}};
+        const restoreReview=await reviewWorkspaceRestore(restored,encrypted.backup,password);
+        assert.equal(restoreReview.status,'workspace_restore_review');
+        const args={backup:encrypted.backup,password,review:restoreReview,approval:{accepted:true,fingerprint:restoreReview.approvalFingerprint},safetyPassword:password};
+        assert.equal((await restoreWorkspaceBackup(restoreStore,args)).reason,'CURRENT_SAFETY_BACKUP_REQUIRED');
+        assert.equal(writes,0);
+        const safety=await createEncryptedWorkspaceBackup(restored,password);
+        assert.equal(safety.status,'encrypted_backup_ready');
+        const restoredResult=await restoreWorkspaceBackup(restoreStore,{...args,safetyBackup:safety.backup});
+        assert.equal(restoredResult.status,'workspace_restored',JSON.stringify(restoredResult));assert.equal(restoredResult.notifyNewPR,false);
+        assert.equal(writes,1);
+        assert.deepEqual(restored.plans,completed.plans);
+        assert.deepEqual(restored.finishedWorkouts,completed.finishedWorkouts);
+        assert.deepEqual(restored.coachingReceipts,completed.coachingReceipts);
+        assert.deepEqual(restored.history,completed.history);
+        assert.equal(restored.operationUndo,undefined);
+        assert.deepEqual(saved,completed);
     }
+    console.log('M3E_PLANNED_PAIR_RENEWAL_BACKUP',JSON.stringify({encrypted:true,workouts:6,receipts:12,exactPlans:true,exactActuals:true,safetyRequired:true,oneRestorePerKind:true,noNewPR:true,sourceImmutable:true}));
     console.log('M3E_PLANNED_PAIR_REMOVAL_RENEWAL',JSON.stringify({sequential:true,superset:true,actualWorkouts:6,workingSets:36,receipts:12,
         terminalRemoved:true,renewedUnpaired:true,exactPriorWorkouts:true,readOnlyReview:true,coldReplay:true}));
 });

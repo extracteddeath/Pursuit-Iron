@@ -314,6 +314,8 @@ function issueWorkoutWithPolicy(input,replaying){
         if(exercise.legacyAdvancedIssuance!==undefined&&!validLegacyAdvancedIssued(exercise,input))return refuse('INVALID_LEGACY_ADVANCED_ISSUANCE');
         if(exercise.legacyPercentage!==undefined&&!validReviewedLegacyPercentage(exercise,input))
             return refuse('INVALID_LEGACY_PERCENTAGE_ISSUANCE');
+        if(exercise.logicalPercentageStock!==undefined&&(exercise.logicalPercentageStock!==true||!exercise.percentageProtocol||!isUnconfiguredWorkoutIdentity(exercise.identity)||!['rippler','jt','gzclp'].includes(exercise.percentageProtocol.scheme)))return refuse('INVALID_LOGICAL_PERCENTAGE_STOCK');
+        if(exercise.percentageProtocol&&isUnconfiguredWorkoutIdentity(exercise.identity)&&exercise.logicalPercentageStock!==true)return refuse('EXACT_LOGICAL_PERCENTAGE_STOCK_REQUIRED');
         if(exercise.percentageProtocol!==undefined&&(
             exercise.progressionContext||scheme||exercise.technique||exercise.livePolicy||exercise.temporaryLoad||
             !exercise.role?.endsWith('_strength')||!validateIssuedPercentage({
@@ -1476,7 +1478,7 @@ export function workoutReceipts(state){
             ...(scheme?{strengthScheme:structuredClone(scheme)}:{}),
             ...(percentage?.legacyPercentage?{legacyPercentage:structuredClone(percentage.legacyPercentage)}:{}),
             ...(percentage?.percentageProtocol?{percentageProtocol:structuredClone(percentage.percentageProtocol),
-                percentageBasis:structuredClone(percentage.percentageBasis)}:{}),
+                percentageBasis:structuredClone(percentage.percentageBasis),...(percentage.logicalPercentageStock?{logicalPercentageStock:true}:{})}:{}),
             verified:true,completed:true,completedAt:state.finishedAt,plannedWorkingSets:mixed?all.length:group.length,
             ...(state.issuance.temporarySession?{temporarySession:true}:{}),
             ...(temporaryLoad?{temporaryLoad:structuredClone(temporaryLoad)}:{}),
@@ -1495,7 +1497,7 @@ export function workoutReceipts(state){
                     issuedRir:r.issuedTarget.rir,issuedAmrap:r.issuedTarget.amrap}:{}),
                 ...(r.issuedTarget.repBridge&&r.target.owner==='prescription'?{issuedBridge:structuredClone(r.issuedTarget.repBridge)}:{}),
                 ...Object.fromEntries(['pain','interrupted','nonComparable','techniqueBreakdown'].filter(k=>r.actual[k]===true).map(k=>[k,true])),
-                ...(r.actual.nonComparable===true||percentage?.firstExposureLoad?.policyVersion==='unconfigured-manual-load-v1'?{recordIneligible:true}:{}),
+                ...(r.actual.nonComparable===true||percentage?.logicalPercentageStock===true||percentage?.firstExposureLoad?.policyVersion==='unconfigured-manual-load-v1'?{recordIneligible:true}:{}),
                 ...(percentage?.legacyPercentage||manualEffort||r.target.owner==='manual'||r.issuedTarget.amrap===true||r.issuedTarget.percentage===true||r.issuedTarget.failure===true?{nonComparable:true}:{})}:{position:r.position,status:'skipped',
                     ...(r.omissionReason?{omissionReason:r.omissionReason,issuedLoad:r.issuedTarget.load,
                         issuedReps:r.issuedTarget.reps}:{})})});

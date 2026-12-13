@@ -253,7 +253,7 @@ test('automatic amplifier reentry needs two comparable tolerated held exposures 
     const request={workspace,identity,unit:'lb',context,type:'myo_reps',asOf:100000};
     const first=reviewAutomaticAmplifierHold({...request,guard:{receiptId:origin.receiptId,exposure:{adverse:true}}});
     assert.equal(first.hold.receiptId,origin.receiptId);
-    function held(id,time,feedback,short=false){
+    function held(id,time,feedback,short=false,rirSource){
         const raw=setup();raw.workoutId=id;raw.issuedAt=time;
         const ex=raw.exercises[0];delete ex.technique;
         ex.amplifierHold=structuredClone(first.hold);ex.progressionContext=context;
@@ -266,7 +266,7 @@ test('automatic amplifier reentry needs two comparable tolerated held exposures 
         }
         const issued=issueWorkout(raw);assert.equal(issued.status,'session_ready',JSON.stringify(issued));
         let s=issued.state;
-        for(let i=0;i<3;i++)s=complete(s,i,actual(90,10,1));
+        for(let i=0;i<3;i++)s=complete(s,i,{...actual(90,10,1),...(rirSource?{rirSource}:{})});
         const r=finish(s);
         if(feedback)workspace.exerciseFeedbackEvents.push({id:id+'-feedback',workoutId:id,slotId:identity.slotId,
             at:r.completedAt+1,previousEventId:null,feedback});
@@ -307,6 +307,13 @@ test('automatic amplifier reentry needs two comparable tolerated held exposures 
     assert.deepEqual(accepted.reentry.heldReceiptIds,[three.receiptId,four.receiptId]);
     assert.deepEqual(workspace.finishedWorkouts.slice(0,-1),before.finishedWorkouts);
     assert.deepEqual(workspace.coachingReceipts.slice(0,-1),before.coachingReceipts);
+    held('held-prefilled',90000,tolerated,false,'prefilled');
+    assert.equal(reviewAutomaticAmplifierHold(request).hold.receiptId,origin.receiptId);
+    const explicitOne=held('held-explicit-one',110000,tolerated,false,'reported');
+    const later={...request,asOf:150000};
+    assert.equal(reviewAutomaticAmplifierHold(later).hold.receiptId,origin.receiptId);
+    const explicitTwo=held('held-explicit-two',130000,tolerated,false,'reported');
+    assert.deepEqual(reviewAutomaticAmplifierHold(later).reentry.heldReceiptIds,[explicitOne.receiptId,explicitTwo.receiptId]);
     console.log('M3E_AMPLIFIER_SHORT_REENTRY_GUARD',JSON.stringify({actual:true,protectedSets:3,omittedSets:2,
         completeShortNotComparable:true,noOlderBypass:true,oneFullStillHeld:true,twoFullReentry:true,exactLineage:true,coldReplay:true,immutable:true}));
 });

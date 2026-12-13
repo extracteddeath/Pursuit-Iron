@@ -7,6 +7,10 @@ import {loadHundredths} from './load-inventory.mjs';
 const fail=(reason,detail=null)=>({status:'progression_unresolved',reason,detail,targets:null});
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const fields=['exerciseId','slotId','gymId','equipmentInstanceId','attachmentId'];
+// Receipt numerics alone cannot prove that the athlete reported effort.
+const hasPrefilledEffort=(state,identity,unit)=>state.rows.some(row=>
+    row.kind==='working'&&row.status==='performed'&&row.actual?.unit===unit&&
+    fields.every(k=>row.identity?.[k]===identity[k])&&row.actual.rirSource==='prefilled');
 const manualDecision=e=>e.type==='record_manual_amplifier_hold'||
     e.type==='start_manual_amplifier'&&e.review?.reentry!==undefined;
 // Extensions never award ordinary load/rep progression. A verified adverse
@@ -127,6 +131,7 @@ export function reviewAutomaticAmplifierHold({workspace,identity,unit,context,as
     const comparable=(r,state,ctx,origin)=>!!(ctx&&state&&
         issuedFor(state)?.amplifierHold?.receiptId===origin&&
         amplifierExposure(state,r).status==='straight_only'&&!clockInterruptedExposure(state,identity.slotId)&&
+        !hasPrefilledEffort(state,identity,unit)&&
         !r.shortened&&!r.timeLimitedSession&&!r.temporarySession&&r.temporaryLoad===undefined&&
         !r.interruptionReturn&&!r.mixedEquipment&&!r.manualEffort&&same(r.progressionContext,ctx)&&
         r.plannedWorkingSets===ctx.sets&&r.sets.length===ctx.sets&&r.sets.every(s=>
@@ -255,6 +260,7 @@ export function reviewManualAmplifierLineage(args){
     const held=(r,state,ctx)=>!!(state&&ctx&&r.completedAt>origin.completedAt&&
         r.planId===origin.planId&&r.dayId===origin.dayId&&same(r.progressionContext,ctx)&&
         amplifierExposure(state,r).status==='straight_only'&&!clockInterruptedExposure(state,identity.slotId)&&
+        !hasPrefilledEffort(state,identity,unit)&&
         !r.shortened&&!r.timeLimitedSession&&!r.temporarySession&&r.temporaryLoad===undefined&&
         !r.interruptionReturn&&!r.mixedEquipment&&!r.manualEffort&&!(r.supplementalSets?.length)&&
         r.plannedWorkingSets===ctx.sets&&r.sets.length===ctx.sets&&r.sets.every(s=>

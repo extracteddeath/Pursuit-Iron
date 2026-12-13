@@ -7732,7 +7732,10 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
                     className:'wpb-scheduled-setup-exercise','data-start-equipment-slot':b.slotId,'data-start-equipment-status':b.review.status,
                     'data-start-equipment-gym':current?.gymId,'data-start-equipment-instance':current?.equipmentInstanceId,'data-start-equipment-attachment':current?.attachmentId},
                     h('h3',null,planExerciseName(v.plan,b.exerciseId)),
-                    ['hypertrophy_isolation','hypertrophy_compound'].includes(exercise?.prescription?.role)&&action('Find alternatives',()=>loadAlternatives(v.nextSession.weekId,v.nextSession.session.dayId,b.slotId,current?.gymId??null,true),busy,'text',{type:'button','data-preparation-alternative':b.slotId,'aria-label':'Find alternatives for '+planExerciseName(v.plan,b.exerciseId)}),
+                    ['hypertrophy_isolation','hypertrophy_compound'].includes(exercise?.prescription?.role)&&h('details',{className:'wpb-preparation-alternative-options'},
+                        h(UiSummary,{variant:'disclosure'},'Exercise alternatives'),
+                        h('p',{className:'wpb-rewrite-support'},'Review a saved-plan replacement for unissued weeks. Opening alternatives resets this workout setup; no workout starts and no plan changes without approval.'),
+                        action('Find alternatives',()=>loadAlternatives(v.nextSession.weekId,v.nextSession.session.dayId,b.slotId,current?.gymId??null,true),busy,'text',{type:'button','data-preparation-alternative':b.slotId,'aria-label':'Find alternatives for '+planExerciseName(v.plan,b.exerciseId)})),
                     v.nextSession?.session.exercises.find(e=>e.slotId===b.slotId)?.prescription?.legacyAdvancedProgression&&
                         h('p',{className:'wpb-rewrite-support'},'Saved advanced progression · enter a conservative starting load only if there is no comparable reviewed exposure.'),
                     v.nextSession?.session.exercises.find(e=>e.slotId===b.slotId)?.prescription?.legacyRepRangeException&&

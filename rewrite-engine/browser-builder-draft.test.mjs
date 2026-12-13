@@ -757,7 +757,7 @@ test('two-day Full Body retains original frequency and compiles exact full-body 
     assert.equal(compiled.status,'automatic_intent_compiled',JSON.stringify(compiled));
     assert.equal(compileAutomaticIntent({...normalized.input,catalog:EXERCISES,split:'ppl'}).reason,'INVALID_OR_UNSUPPORTED_SPLIT');
     const actual=planAutomaticCycle({...normalized.input,catalog:EXERCISES});
-    assert.equal(actual.status,'cycle_constructed_for_review',JSON.stringify(actual.detail??actual.reason).slice(0,5000));
+    assert.equal(actual.status,'cycle_constructed_for_review',JSON.stringify(actual.detail??actual.reason??actual.status).slice(0,5000));
     assert.equal(actual.proposal.weeks.length,4);
     for(const week of actual.proposal.weeks){
         assert.equal(week.audit.status,'pass');
@@ -842,7 +842,7 @@ test('custom authored weekly topology retains stable day identities and compiles
     assert.equal(compileAutomaticIntent(raw).status,'automatic_intent_compiled');
     assert.equal(compileAutomaticIntent({...raw,days:raw.days.map((d,i)=>i===1?{...d,intent:'unknown'}:d)}).reason,'INVALID_OR_UNSUPPORTED_SPLIT');
     const actual=planAutomaticCycle(raw);
-    assert.equal(actual.status,'cycle_constructed_for_review',JSON.stringify(actual.detail??actual.reason).slice(0,5000));
+    assert.equal(actual.status,'cycle_constructed_for_review',JSON.stringify(actual.detail??actual.reason??actual.status).slice(0,5000));
     assert.equal(actual.proposal.weeks.length,4);
     assert.ok(actual.proposal.weeks.every(w=>w.audit.status==='pass'&&JSON.stringify(w.sessions.map(s=>s.dayId))===JSON.stringify(['d1','d2','d3'])&&w.audit.days.every(d=>d.seconds<=7200)));
     console.log('M3E_CUSTOM_AUTHORED_TOPOLOGY',JSON.stringify({frequencies:[3,4,5,6],actual:true,stableDays:true,strictDraft:true,invalidRefused:true,weeks:4,audited:true}));

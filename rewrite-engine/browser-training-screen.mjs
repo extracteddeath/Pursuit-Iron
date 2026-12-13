@@ -1250,6 +1250,30 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             if(result.status==='training_ready')await read();
             return result;
         }),
+        undoWorkoutAdvice:({workspaceRevision,workoutRevision,sourceEventId,accepted}={})=>exclusive(async()=>{
+            if(accepted!==true)return refuse('EXACT_WORKOUT_ADVICE_APPROVAL_REQUIRED');
+            const key=JSON.stringify(['undo',workspaceRevision,workoutRevision,sourceEventId]);
+            if(adviceRetry&&adviceRetry.key!==key)return refuse('WORKOUT_ADVICE_SAVE_UNCONFIRMED_RETRY_REQUIRED');
+            let request=adviceRetry?.request;
+            if(!request){
+                const current=await read(),active=workoutView(current)?.activeWorkout,prior=active?.events.at(-1);
+                if(!active||current.workspaceRevision!==workspaceRevision||active.revision!==workoutRevision)
+                    return refuse('WORKOUT_VIEW_STALE');
+                if(prior?.type!=='accept_live_advice'||prior.id!==sourceEventId)
+                    return refuse('TUNING_UNDO_REQUIRES_LATEST_CHANGE');
+                const generation=workoutAdviceGeneration,sample=clock(),projection=await controller.reviewClock(sample);
+                if(projection.status!=='workout_clock_ready')return refuse('WORKOUT_CLOCK_REVIEW_REQUIRED',projection);
+                if(generation!==workoutAdviceGeneration)return refuse('WORKOUT_ADVICE_REVOKED');
+                request={expectedWorkspaceRevision:workspaceRevision,today:today(),clockSample:sample,event:{
+                    id:newId(),workoutId:active.workoutId,expectedRevision:workoutRevision,at:projection.logicalNow,
+                    type:'undo_live_advice',sourceEventId,approved:true}};
+                adviceRetry={key,request};
+            }
+            const result=await controller.event(request);
+            if(result.reason!=='PERSISTENCE_RESULT_UNKNOWN')invalidateWorkoutAdvice();
+            if(result.status==='training_ready')await read();
+            return result;
+        }),
         event:({workspaceRevision,workoutRevision,type,rowId,actual,target,warmupChange,exerciseOrder,sequenceChange,rosterChange,approved}={})=>exclusive(async()=>{
             await read();
             const active=workoutView(screen)?.activeWorkout;

@@ -127,7 +127,10 @@ export function groupRestTimer(state,group,at){
     let deadline=restReference(source)+seconds*1000;
     if(group.kind==='superset'&&pending){
         const same=performed.filter(r=>r.identity.slotId===pending.identity.slotId).at(-1);
-        deadline=restReference(source)+group.schedule.transitionSeconds*1000;
+        // A longer member's unmatched tail is straight work, not a
+        // station transition. Its own full actual rest remains required.
+        const sameStationTail=group.schedule.kind==='unequal_live_v1'&&source.identity.slotId===pending.identity.slotId;
+        deadline=restReference(source)+(sameStationTail?0:group.schedule.transitionSeconds)*1000;
         if(same)deadline=Math.max(deadline,restReference(same)+
             Math.max(same.issuedTarget.restSeconds,same.target.restSeconds)*1000);
     }

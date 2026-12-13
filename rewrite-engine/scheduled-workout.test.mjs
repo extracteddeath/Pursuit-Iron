@@ -5990,6 +5990,15 @@ test('actual live substitution preserves completed sets and original progression
     const retained=structuredClone(w.activeWorkout.rows.find(r=>r.id===other.id)),sourceSlotId='upper:curl';
     const options=await screen.readLiveSubstitutionOptions({workspaceRevision:w.revision,workoutRevision:w.activeWorkout.revision,sourceSlotId});
     assert.equal(options.status,'live_substitution_options_ready',JSON.stringify(options).slice(0,3000));
+    const {compatibleLiveSubstitution}=await import('./session-runtime.mjs');
+    const source=issued.exercises.find(e=>e.identity.slotId===sourceSlotId);
+    const catalogEntry=id=>EXERCISES.find(e=>e.id===id);
+    assert.ok(options.options.every(o=>o.loads.length>0&&compatibleLiveSubstitution(source,catalogEntry(o.exerciseId))&&
+        !issued.exercises.some(e=>e.identity.exerciseId===o.exerciseId)));
+    assert.equal(compatibleLiveSubstitution(source,catalogEntry('db_curl')),false);
+    assert.equal(compatibleLiveSubstitution(source,catalogEntry('overhead_cable_triceps')),false);
+    assert.equal(compatibleLiveSubstitution({...source,targets:source.targets.map(t=>({...t,reps:999}))},catalogEntry('cable_curl')),false);
+    assert.equal(compatibleLiveSubstitution({...source,targets:[]},catalogEntry('cable_curl')),false);
     const option=options.options.find(o=>o.exerciseId==='cable_curl');assert.ok(option);
     const choice={sourceSlotId,exerciseId:'cable_curl',gymId:option.gymId,equipmentInstanceId:option.equipmentInstanceId,attachmentId:option.attachmentId,unit:option.unit,load:30};
     const before=structuredClone(w),args={workspaceRevision:w.revision,workoutRevision:w.activeWorkout.revision,choice};
@@ -6032,5 +6041,5 @@ test('actual live substitution preserves completed sets and original progression
     const next=startReq(w,'2026-12-15','live-original-return');delete next.equipment.find(e=>e.slotId===sourceSlotId).calibrationLoad;
     const returned=startScheduledWorkout(w,next);assert.equal(returned.status,'training_ready',JSON.stringify({reason:returned.reason,detail:returned.detail}).slice(0,3000));
     assert.equal(returned.reviews.find(r=>r.slotId===sourceSlotId).referenceId,previous.find(r=>r.identity.slotId===sourceSlotId).receiptId);
-    console.log('M3E_ACTUAL_LIVE_SUBSTITUTION',JSON.stringify({actualScreen:true,undoAndReapply:true,priorSetUnchanged:true,forgeryRefused:true,wrongStockRefused:true,startedSlotRefused:true,threeReplacementSets:true,sourceReceiptNotFabricated:true,originalReturn:true,coldReplay:true,planUnchanged:true}));
+    console.log('M3E_ACTUAL_LIVE_SUBSTITUTION',JSON.stringify({actualScreen:true,exactOptionEligibility:true,undoAndReapply:true,priorSetUnchanged:true,forgeryRefused:true,wrongStockRefused:true,startedSlotRefused:true,threeReplacementSets:true,sourceReceiptNotFabricated:true,originalReturn:true,coldReplay:true,planUnchanged:true}));
 });

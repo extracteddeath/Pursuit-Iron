@@ -6106,8 +6106,20 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
         if(!compactSetupOpen||page!=='Workout')return;
         const outside=e=>{if(!e.target?.closest?.('[data-compact-setup-panel],[data-compact-setup-toggle]'))setCompactSetupScope(null);};
         const escape=e=>{if(e.key==='Escape')setCompactSetupScope(null);};
-        document.addEventListener('pointerdown',outside,true);document.addEventListener('keydown',escape);
-        return ()=>{document.removeEventListener('pointerdown',outside,true);document.removeEventListener('keydown',escape);};
+        // Close after the outside click, not on pointer-down: moving
+        // rows before the click would interfere with the actual Log action.
+        document.addEventListener('click',outside);document.addEventListener('keydown',escape);
+        const frame=requestAnimationFrame(()=>{
+            const root=trainingRoot.current;
+            if(!root||window.innerHeight>699)return;
+            const row=root.querySelector('[data-workout-slot]:not([hidden]) [data-active="1"]');
+            if(!row)return;
+            const dock=root.closest('.wpb-m3-workout-shell')?.querySelector('[data-workout-navigation]')??root.querySelector('[data-workout-navigation]');
+            const bottom=Math.min(root.getBoundingClientRect().bottom,dock?.getBoundingClientRect().top??window.innerHeight);
+            const excess=row.getBoundingClientRect().bottom-bottom+4;
+            if(excess>0)root.scrollTop+=excess;
+        });
+        return ()=>{cancelAnimationFrame(frame);document.removeEventListener('click',outside);document.removeEventListener('keydown',escape);};
     },[compactSetupOpen,page]);
     const levelRows=active?.rows.filter(r=>r.identity.slotId===selectedWorkoutSlot&&r.kind==='working'&&r.status==='pending')??[];
     const levelStock=workoutView?.actualEntryStock?.bySlotId?.[selectedWorkoutSlot];

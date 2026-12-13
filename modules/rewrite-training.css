@@ -2539,3 +2539,18 @@
   #root .wpb.wpb-rewrite-shell :is([data-program-focused-review],[data-scheduled-focused-review])>section.wpb-rewrite-card:has(>.wpb-ui-review-body[tabindex="-1"]:focus-visible){outline:2px solid Highlight}
   #root .wpb.wpb-rewrite-shell [data-scheduled-focused-review] .wpb-wave-restoration-comparison>div{border:1px solid CanvasText}
 }
+
+
+/* Progress uses the actual rolling 28-day date order. Weekday labels
+   align to those dates, not an assumed Monday or Sunday start. */
+#root .wpb.wpb-rewrite-shell .wpb-progress-calendar-labels{
+  display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;
+  margin-block:12px 0;min-width:0;text-align:center;
+  font-size:.6875rem;font-weight:600;line-height:1.4;
+  color:var(--pi-m3-on-surface-variant,var(--pi-color-on-muted));
+}
+#root .wpb.wpb-rewrite-shell .wpb-progress-calendar-labels>span{
+  min-width:0;overflow-wrap:anywhere;
+}
+#root .wpb.wpb-rewrite-shell .wpb-progress-calendar-labels+.wpb-verified-activity-grid{margin-block-start:4px}
+#root .wpb.wpb-rewrite-shell .wpb-progress-calendar-key{margin-block:8px 0;line-height:1.4}

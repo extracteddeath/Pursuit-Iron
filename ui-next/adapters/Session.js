@@ -1,0 +1,78 @@
+// Workout detail — board Session (from Progress → History). Shows a finished
+// workout from readHistory; corrections are reviewed and accepted one set at a
+// time (reviewHistoryCorrection → acceptHistoryCorrection), so records, e1RM
+// and next loads recompute from the corrected sets. The workout note uses
+// readWorkoutNotes / saveWorkoutNote. Deleting a workout has no engine
+// command yet (ENGINE-HANDOFF), so that button is hidden.
+import {Adapter} from '../board.js';
+import {exerciseName,sessionTitle} from '../models/today.mjs';
+
+const e1=(w,r)=>r<=10&&w>0?Math.round(r===1?w:w*(30+r)/30):0;
+const num=n=>Number.isInteger(n)?String(n):String(Number(Number(n).toFixed(2)));
+
+export class SessionAdapter extends Adapter{
+    constructor(ctx){super(ctx);this.state={edits:{},note:null};this.hist=null;this.notes=null;}
+    mount(){void this.load();}
+    async load(){
+        const h=await this.fetch(rev=>this.session.readHistory({workspaceRevision:rev,limit:50}));
+        this.hist=h?.status==='training_history_ready'?h:null;
+        const w=this.workout();
+        if(w){const n=await this.fetch(rev=>this.session.readWorkoutNotes({workspaceRevision:rev,workoutId:w.workoutId}));this.notes=n?.status==='workout_notes_ready'?n:null;}
+        this.forceUpdate();
+    }
+    workout(){const id=this.ctx.params?.workoutId;return (this.hist?.workouts??[]).find(w=>!id||w.workoutId===id)??null;}
+    renderVals(){
+        const st=this.state,w=this.workout(),s=this.screen;
+        if(!w)return {title:this.hist?'Workout not found':'Loading…',sub:'',lifts:[],stats:[],corrected:false,delOn:false,showDel:false,confirmDel:false};
+        const plan=s.view?.plan,ses=plan?.weeks?.find(x=>x.id===w.weekId)?.sessions?.find(x=>x.dayId===w.dayId);
+        const work=w.rows.filter(r=>r.kind==='working'&&r.status==='performed'&&r.actual);
+        const bySlot=new Map();for(const r of work){if(!bySlot.has(r.identity.slotId))bySlot.set(r.identity.slotId,[]);bySlot.get(r.identity.slotId).push(r);}
+        const best=new Map();for(const x of this.hist.workouts)if(x.finishedAt<w.finishedAt)for(const r of x.rows)if(r.kind==='working'&&r.status==='performed'&&r.actual)
+            best.set(r.identity.exerciseId,Math.max(best.get(r.identity.exerciseId)??0,e1(r.actual.load,r.actual.reps)));
+        let vol=0,prs=0,changed=0;
+        const val=(r,k)=>st.edits[r.id]?.[k]??(k==='w'?num(r.actual.load):String(r.actual.reps));
+        const lifts=[...bySlot.values()].map(rows=>{
+            const id=rows[0].identity.exerciseId;
+            const top=Math.max(...rows.map(r=>e1(Number(val(r,'w')),Number(val(r,'r')))));
+            const pr=best.has(id)&&top>best.get(id);if(pr)prs++;
+            return {n:exerciseName(s,id),pr:pr?'PR · e1RM '+top:'',ampOn:false,ampRows:[],
+                sets:rows.map((r,si)=>{const c=val(r,'w')!==num(r.actual.load)||val(r,'r')!==String(r.actual.reps);if(c)changed++;
+                    vol+=Number(val(r,'w'))*Number(val(r,'r'));
+                    const set=(k,v)=>this.setState({edits:{...st.edits,[r.id]:{...st.edits[r.id],[k]:v}}});
+                    return {k:si+1,w:val(r,'w'),r:val(r,'r'),rir:'RIR '+(r.actual.rir??'–'),note:c?'was '+r.actual.reps+' × '+num(r.actual.load):'',noteFg:'var(--p)',bg:c?'var(--tc)':'transparent',
+                        setW:e=>set('w',e.target.value.replace(/[^0-9.]/g,'')),setR:e=>set('r',e.target.value.replace(/[^0-9]/g,''))};})};
+        });
+        const dur=w.recapEvidence?.duration?.durationMs;
+        const gym=Object.values(w.equipmentLabelsByRowId??{})[0]?.gymLabel;
+        const save=async()=>{
+            for(const [rowId,ed] of Object.entries(st.edits)){
+                const row=w.rows.find(r=>r.id===rowId);if(!row)continue;
+                const load=Number(ed.w??row.actual.load),reps=Number(ed.r??row.actual.reps);
+                if(load===row.actual.load&&reps===row.actual.reps)continue;
+                const rv=await this.run(()=>this.session.reviewHistoryCorrection({workspaceRevision:this.screen.workspaceRevision,workoutId:w.workoutId,workoutRevision:w.revision,rowId,
+                    actual:{...row.actual,load,reps}}),{refresh:false});
+                if(!rv?.approvalFingerprint){this.snack('Not corrected · '+String(rv?.reason??rv?.status??'').toLowerCase().replace(/_/g,' '));return;}
+                const r=await this.run(()=>this.session.acceptHistoryCorrection({fingerprint:rv.approvalFingerprint,accepted:true}));
+                if(/unresolved|refus/.test(r?.status??'')){this.snack('Not corrected · '+String(r?.reason??'').toLowerCase().replace(/_/g,' '));return;}
+                await this.load();
+            }
+            this.setState({edits:{}});this.snack('Corrections saved');
+        };
+        const note=this.notes?.notes?.[0];
+        const saveNote=async()=>{
+            const text=(st.note??'').trim();if(st.note===null||text===(note?.text??''))return;
+            const r=await this.run(()=>this.session.saveWorkoutNote({workspaceRevision:this.screen.workspaceRevision,workoutId:w.workoutId,
+                ...(note?{noteId:note.id,noteRevision:note.revision,action:text?'edit':'delete'}:{action:'create'}),text}));
+            if(/unresolved|refus/.test(r?.status??''))this.snack('Note not saved');else{this.snack('Note saved');void this.load();}
+        };
+        return {
+            title:ses?sessionTitle(ses):'Workout',
+            sub:[new Date(w.finishedAt).toLocaleDateString('en-US',{weekday:'long',month:'short',day:'numeric'}),dur>=60000?Math.round(dur/60000)+' min':null,gym].filter(Boolean).join(' · '),
+            stats:[{v:String(work.length),l:'working sets'},{v:(vol>=1000?Math.round(vol/100)/10+'k':String(Math.round(vol))),l:(work[0]?.actual.unit??'lb')+' moved'},{v:String(prs),l:prs===1?'PR':'PRs'}],
+            lifts,corrected:changed>0,corrTxt:changed+(changed===1?' set changed.':' sets changed.')+' Records, e1RM and next loads recompute from the corrected sets; the original entry is kept.',
+            saveCorr:()=>void save(),discard:()=>this.setState({edits:{}}),ampCorr:false,
+            noteTxt:st.note??note?.text??'',setNote:e=>this.setState({note:e.target.value}),saveNote:()=>void saveNote(),
+            delOn:false,showDel:false,confirmDel:false,delTxt:''
+        };
+    }
+}

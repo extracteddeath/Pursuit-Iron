@@ -6,6 +6,7 @@ import {ProgressAdapter} from './Progress.js';
 import {ExercisesAdapter} from './Exercises.js';
 import {YouAdapter,SettingsAdapter} from './You.js';
 import {CoachAdapter} from './Coach.js';
-export const ADAPTERS={Workout:WorkoutAdapter,Recap:RecapAdapter,Plan:PlanAdapter,Progress:ProgressAdapter,Exercises:ExercisesAdapter,You:YouAdapter,Settings:SettingsAdapter,Coach:CoachAdapter};
+import {SessionAdapter} from './Session.js';
+export const ADAPTERS={Workout:WorkoutAdapter,Recap:RecapAdapter,Plan:PlanAdapter,Progress:ProgressAdapter,Exercises:ExercisesAdapter,You:YouAdapter,Settings:SettingsAdapter,Coach:CoachAdapter,Session:SessionAdapter};
 // Phone board → tablet board used at ≥840px.
 export const TABLET={Workout:'WorkoutTablet',Recap:'RecapTablet',Plan:'PlanTablet',Progress:'ProgressTablet',Exercises:'ExercisesTablet',You:'YouTablet',Settings:'SettingsTablet',Coach:'CoachTablet'};

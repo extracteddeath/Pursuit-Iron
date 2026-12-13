@@ -127,5 +127,39 @@
   "gate": {
    "a:Engine update": "engineUpdate"
   }
+ },
+ "Coach": {
+  "replace": {
+   "<div style=\"display:grid;grid-template-columns:3fr 2fr 1fr 2fr;gap:4px\">\n        <div style=\"height:10px;border-radius:999px;background:var(--p)\"></div>\n        <div style=\"height:10px;border-radius:999px;background:var(--p)\"></div>\n        <div style=\"height:10px;border-radius:999px;background:var(--schh);box-shadow:inset 0 0 0 1.5px var(--ov)\"></div>\n        <div style=\"height:10px;border-radius:999px;background:var(--schh);box-shadow:inset 0 0 0 1.5px var(--ov)\"></div>\n      </div>\n      <div style=\"display:grid;grid-template-columns:3fr 2fr 1fr 2fr;gap:4px;font-size:11px;font-weight:600;color:var(--osv);white-space:nowrap\"><span>Accumulation</span><span>Overreach</span><span style=\"color:var(--p);font-weight:800\">Deload</span><span>Strength</span></div>\n    ": "<div style=\"display:grid;grid-template-columns:{{phaseCols}};gap:4px\"><sc-for list=\"{{phases}}\" as=\"p\"><div style=\"height:10px;border-radius:999px;background:{{p.bg}};box-shadow:{{p.bd}}\"></div></sc-for></div>\n      <div style=\"display:grid;grid-template-columns:{{phaseCols}};gap:4px;font-size:11px;font-weight:600;color:var(--osv);white-space:nowrap\"><sc-for list=\"{{phases}}\" as=\"p\"><span style=\"color:{{p.fg}};font-weight:{{p.w}};overflow:hidden;text-overflow:ellipsis\">{{p.t}}</span></sc-for></div>\n    ",
+   "SekuFit Cycle \u00b7 Block 3": "{{coachOver}}",
+   ">Week 5 of 5<": ">{{coachWeek}}<",
+   "Next decision \u00b7 after today": "{{nextOver}}",
+   ">Block 4 is drafted<": ">{{nextTitle}}<",
+   "Deload first, then a 4-week Strength phase. Four changes, built from 23 completed workouts.": "{{nextText}}",
+   "Reminder set for Sunday evening. If it's still unreviewed Monday, the deload week starts with Block 3's exercises at deload dose.": "{{snoozeTxt}}",
+   "<a href=\"Review.dc.html\" class=\"emph\"": "<button onClick=\"{{review}}\" class=\"emph\"",
+   ">Review changes</a>": ">{{reviewLbl}}</button>",
+   "4 days a week from January \u00b7 arms priority": "{{queuedTxt}}"
+  },
+  "gate": {
+   "section:Queued for next boundary": "queuedOn"
+  }
+ },
+ "CoachTablet": {
+  "replace": {
+   "<div style=\"display:grid;grid-template-columns:3fr 2fr 1fr 2fr;gap:4px\">\n        <div style=\"height:10px;border-radius:999px;background:var(--p)\"></div>\n        <div style=\"height:10px;border-radius:999px;background:var(--p)\"></div>\n        <div style=\"height:10px;border-radius:999px;background:var(--schh);box-shadow:inset 0 0 0 1.5px var(--ov)\"></div>\n        <div style=\"height:10px;border-radius:999px;background:var(--schh);box-shadow:inset 0 0 0 1.5px var(--ov)\"></div>\n      </div>\n      <div style=\"display:grid;grid-template-columns:3fr 2fr 1fr 2fr;gap:4px;font-size:11px;font-weight:600;color:var(--osv);white-space:nowrap\"><span>Accumulation</span><span>Overreach</span><span style=\"color:var(--p);font-weight:800\">Deload</span><span>Strength</span></div>\n    ": "<div style=\"display:grid;grid-template-columns:{{phaseCols}};gap:4px\"><sc-for list=\"{{phases}}\" as=\"p\"><div style=\"height:10px;border-radius:999px;background:{{p.bg}};box-shadow:{{p.bd}}\"></div></sc-for></div>\n      <div style=\"display:grid;grid-template-columns:{{phaseCols}};gap:4px;font-size:11px;font-weight:600;color:var(--osv);white-space:nowrap\"><sc-for list=\"{{phases}}\" as=\"p\"><span style=\"color:{{p.fg}};font-weight:{{p.w}};overflow:hidden;text-overflow:ellipsis\">{{p.t}}</span></sc-for></div>\n    ",
+   "SekuFit Cycle \u00b7 Block 3": "{{coachOver}}",
+   ">Week 5 of 5<": ">{{coachWeek}}<",
+   "Next decision \u00b7 after today": "{{nextOver}}",
+   ">Block 4 is drafted<": ">{{nextTitle}}<",
+   "Deload first, then a 4-week Strength phase. Four changes, built from 23 completed workouts.": "{{nextText}}",
+   "Reminder set for Sunday evening. If it's still unreviewed Monday, the deload week starts with Block 3's exercises at deload dose.": "{{snoozeTxt}}",
+   ">Review changes</a>": ">{{reviewLbl}}</button>",
+   "4 days a week from January \u00b7 arms priority": "{{queuedTxt}}",
+   "<a href=\"ReviewTablet.dc.html\" class=\"emph\"": "<button onClick=\"{{review}}\" class=\"emph\""
+  },
+  "gate": {
+   "section:Queued for next boundary": "queuedOn"
+  }
  }
 }

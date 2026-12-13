@@ -1,0 +1,70 @@
+// Coach — board Coach (+ CoachTablet). Mode from screen.view.mode and the
+// plan's continuous settings; the phase strip from plan weeks; "Planned vs
+// observed" from readHistory against the plan's prescriptions; the next
+// decision is reviewNextBlock (continuous plans, after the block's last
+// week). Review opens the proposal (board CoachProposal) with that review.
+import {Adapter} from '../board.js';
+import {phaseTitle} from '../models/today.mjs';
+
+const on=b=>b?'true':'false';
+const PERMS=[['volume','Volume','Add or trim sets from repeated comparable exposures'],['deload','Deload and recovery','Only after broad repeated hard misses'],
+    ['exercises','Exercises','Swap lifts that stall or bother you'],['phase','Phase','Advance or repeat a phase from your evidence'],
+    ['split','Split','Change how days are organised'],['frequency','Frequency','Change training days per week']];
+
+export class CoachAdapter extends Adapter{
+    constructor(ctx){super(ctx);this.state={snoozed:false};this.hist=null;}
+    mount(){void this.load();}
+    async load(){const h=await this.fetch(rev=>this.session.readHistory({workspaceRevision:rev,limit:50}));this.hist=h?.status==='training_history_ready'?h:null;this.forceUpdate();}
+    renderVals(){
+        const st=this.state,s=this.screen,v=s.view;
+        if(s?.status!=='training_screen_ready')return {coachOver:'No program',coachWeek:'',phases:[],phaseCols:'1fr',changes:[],evidence:[],perms:[],nextTitle:'Choose a program first',nextText:'',nextOver:'',reviewLbl:'Open programs',review:()=>this.ctx.go('ProgramLibrary')};
+        const plan=v.plan,mode=v.mode?.mode,auto=!!plan.continuous&&plan.continuous.preset==='auto_coach';
+        const lib=s.library?.find(p=>p.id===s.selectedPlanId);
+        const curWeek=plan.weeks.find(w=>w.id===v.nextSession?.weekId)??plan.weeks.at(-1);
+        const block=plan.weeks.filter(w=>w.blockId===curWeek?.blockId);
+        const blocks=[...new Set(plan.weeks.map(w=>w.blockId))];
+        // Phase strip: consecutive weeks with the same phase across the plan.
+        const segs=[];for(const w of plan.weeks){const last=segs.at(-1);if(last&&last.phase===w.phase)last.n++;else segs.push({phase:w.phase,n:1,start:w.absoluteWeek});}
+        const cur=curWeek?.absoluteWeek??0;
+        const phases=segs.map(g=>{const done=g.start+g.n-1<cur,now=cur>=g.start&&cur<g.start+g.n;
+            return {t:phaseTitle(g.phase),bg:done||now?'var(--p)':'var(--schh)',bd:done||now?'none':'inset 0 0 0 1.5px var(--ov)',fg:now?'var(--p)':'var(--osv)',w:now?800:600};});
+        // Planned vs observed for the current block from finished workouts.
+        const blockWeekIds=new Set(block.map(w=>w.id));
+        const fin=(this.hist?.workouts??[]).filter(w=>blockWeekIds.has(w.weekId));
+        const planned=block.filter(w=>w.status!=='planned'||fin.some(f=>f.weekId===w.id)).reduce((t,w)=>t+w.sessions.reduce((n,x)=>n+x.exercises.reduce((m,e)=>m+e.sets,0),0),0);
+        let done=0,rirDiff=0,rirN=0;
+        for(const w of fin)for(const r of w.rows)if(r.kind==='working'&&r.status==='performed'){done++;if(Number.isInteger(r.actual?.rir)&&Number.isInteger(r.target?.rir)){rirDiff+=r.actual.rir-r.target.rir;rirN++;}}
+        const prs=fin.reduce((t,w)=>t+(w.recapEvidence?.records?.groups?.length??0),0);
+        const allDone=plan.weeks.every(w=>w.status==='completed');
+        const remaining=plan.weeks.filter(w=>w.blockId===curWeek?.blockId&&w.status!=='completed').reduce((t,w)=>t+w.sessions.length,0)-
+            (v.plan.calendar?.entries??[]).filter(e=>blockWeekIds.has(e.weekId)&&e.status==='completed'&&plan.weeks.find(w=>w.id===e.weekId)?.status!=='completed').length;
+        const review=async()=>{
+            if(!plan.continuous){this.ctx.go('CoachModes');return;}
+            const r=await this.run(()=>this.session.reviewNextBlock({workspaceRevision:this.screen.workspaceRevision}),{refresh:false});
+            if(r?.status==='renewal_review_ready'||r?.status==='operation_review')this.ctx.go('CoachProposal',{review:r});
+            else this.setState({deadMsg:'Not ready yet · '+String(r?.reason??'').toLowerCase().replace(/_/g,' ')});
+        };
+        const perms=plan.continuous?.permissions??null;
+        const pickMode=m=>{if((m==='auto')!==auto)this.ctx.go('CoachModes',{want:m});};
+        return {
+            gC:on(!auto),aC:on(auto),gBg:auto?'transparent':'var(--s)',gFg:auto?'var(--osv)':'var(--os)',aBg:auto?'var(--p)':'transparent',aFg:auto?'var(--op)':'var(--osv)',
+            pickGuided:()=>pickMode('guided'),pickAuto:()=>pickMode('auto'),
+            coachOver:(lib?.name??'Program')+' · Block '+(blocks.indexOf(curWeek?.blockId)+1),coachWeek:curWeek?'Week '+curWeek.weekInBlock+' of '+block.length:'',
+            phases,phaseCols:segs.map(g=>g.n+'fr').join(' '),
+            nextOver:plan.continuous?(allDone?'Next decision · now':'Next decision · after this block'):'Fixed '+(mode==='fixed_block'?'block':'cycle'),
+            nextTitle:plan.continuous?(allDone?'Next block is ready to draft':remaining+' session'+(remaining===1?'':'s')+' left in this block'):'Auto Coach is off',
+            nextText:plan.continuous?(allDone?'Auto Coach drafts it from your completed workouts. Nothing changes until you approve.':'When the block ends, Auto Coach drafts the next one from what you logged. You review every change first.')
+                :'This program runs as written. Turn on Auto Coach to have each block drafted from your results; you approve every change.',
+            changes:[],snoozed:st.snoozed,snoozeTxt:'Reminder set. The next block waits for your review.',
+            reviewLbl:plan.continuous?(allDone?'Review changes':'Preview next block'):'Coaching options',review:()=>void review(),
+            laterP:on(st.snoozed),laterLbl:st.snoozed?'Reminded':'Later',later:()=>this.setState({snoozed:!st.snoozed}),
+            evidence:[{v:done+' / '+planned,l:'working sets done'},{v:rirN?(rirDiff/rirN>=0?'+':'')+(rirDiff/rirN).toFixed(1):'—',l:'avg RIR vs target'},
+                {v:String(prs),l:'PRs this block'},{v:'—',l:'broad hard misses'}],
+            perms:PERMS.map(([k,t,d],i)=>{const p=perms?!!perms[k]:false;return {t,d,on:on(p),line:'0',rad:i===0?'24px 24px 8px 8px':(i===PERMS.length-1?'8px 8px 24px 24px':'8px'),
+                track:p?'var(--p)':'var(--schh)',bord:p?'none':'inset 0 0 0 2px var(--ol)',thumb:p?'var(--op)':'var(--ol)',size:p?'24px':'16px',x:p?'24px':'8px',
+                flip:()=>this.ctx.go('CoachPermissions')};}),
+            queuedOn:!!plan.continuous?.queuedPreferences,queuedTxt:'',
+            deadOn:!!st.deadMsg,deadMsg:st.deadMsg??'',deadHide:()=>this.setState({deadMsg:''}),dead0:()=>this.ctx.go('CoachPermissions')
+        };
+    }
+}

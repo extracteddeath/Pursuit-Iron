@@ -52,6 +52,8 @@ export function NextApp({session,initial,renderClassic,initialRoute}){
     const refresh=useCallback(async()=>{const s=await session.read();setScreen(s);return s;},[session]);
     const screenRef=useRef(initial);useEffect(()=>{screenRef.current=screen;},[screen]);
     const go=useCallback((name,params={})=>{
+        // Tablet boards link to "<Name>Tablet"; routes are phone names.
+        name=String(name).replace(/Tablet$/,'');
         name=ALIAS[name]??name;
         // Boards link "Start workout" straight to Workout; without a workout in
         // progress that means the start review first.

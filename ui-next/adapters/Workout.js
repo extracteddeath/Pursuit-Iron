@@ -301,7 +301,8 @@ export class WorkoutAdapter extends Adapter{
                 up:()=>void this.ev('reorder_live_exercises',{exerciseOrder:{slotId:e.slotId,direction:-1}}).then(r=>this.fail(r,'Can\'t move this exercise')),
                 down:()=>void this.ev('reorder_live_exercises',{exerciseOrder:{slotId:e.slotId,direction:1}}).then(r=>this.fail(r,'Can\'t move this exercise')),
                 upFg:p?'var(--os)':'var(--dis)',dnFg:p<list.length-1?'var(--os)':'var(--dis)',
-                pairTxt:'Pair',pairAria:'Pairing during a workout is not available yet',pbg:'var(--sch)',pfg:'var(--osv)',pair:()=>this.snack('Pairing during a workout isn\'t available yet')})),
+                pairTxt:'Pair',pairAria:'Pair '+e.n+' with the exercise before it',pbg:'var(--sch)',pfg:'var(--os)',
+                pair:()=>void this.ev('edit_live_sequence',{sequenceChange:{slotId:e.slotId,action:'add_superset'}}).then(r=>{if(!this.fail(r,'Can\'t pair'))this.snack('Paired '+e.n);})})),
             pairHint:false,pairHintTxt:'',
             openOpts:()=>this.setState({sheet:'opts'}),shOpts:st.sheet==='opts',
             optRows:[['focus','Focus mode','Only the set you are on and the one after it'],['dark','Dark gym mode','Dim surfaces, easier on the eyes between sets'],['gripOn','Large controls','Bigger weight, rep and log targets for sweaty hands']]

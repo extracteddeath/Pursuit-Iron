@@ -1,0 +1,91 @@
+# Engine handoff — what the definitive UI needs from the rewrite engine
+
+Found while porting the prototype boards onto the real session API in `ui-next/`
+(branch `claude/ui-next`). Every item below was checked against the engine code
+or a real refusal from it. The UI already ships each affected part as either:
+- **hidden**: gated in `ui-next/boards.config.json`, or
+- **degraded**: shows a plain notice instead of the action.
+
+When an engine change lands, the matching adapter in `ui-next/adapters/` is the
+only place that needs updating.
+
+Items the other developer is already handling are left out (see the note at the end).
+
+Priority: **P1** = a core flow the design depends on; **P2** = visible feature
+gap; **P3** = polish or data quality.
+
+## Workout logger (board Workout, adapter `adapters/Workout.js`)
+
+1. **P1 · Swap an exercise during a workout.**
+   - **Engine today:** `readExerciseAlternatives` refuses while a workout is active (`SWAP_VIEW_STALE_OR_ACTIVE`).
+   - **Design:** Swap in the logger offers ranked alternatives with scope "This workout" / "Rest of block". The pain flow ("Swap for today") does too.
+   - **Need:** `reviewLiveExerciseSwap({workoutRevision, slotId, exerciseId, scope:'workout'|'block'})` → accept. Logged sets stay; pending sets move to the new exercise with a starting load. A block scope also edits the future plan, with the usual review.
+2. **P1 · Edit pinned setup and favourites during a workout.**
+   - **Engine today:** Profile events refuse during a workout: `exercise_setup` with `EXERCISE_SETUP_ACTIVE_WORKOUT_LOCK`, and `exercise_favorite` with `EXERCISE_FAVORITE_ACTIVE_WORKOUT_LOCK`.
+   - **Design:** You pin setup (Rack 4, Safeties 9, Seat 3 …) mid-set from the logger. That is exactly when it gets written down.
+   - **Need:** Allow these two event types while a workout is active. Neither affects prescriptions. Until then the logger pins a text note via `saveExerciseNote({pinned:true})`, which does work.
+3. **P2 · Change a set's type.**
+   - **Design:** A set's number opens a sheet with Working / Warm-up / To-failure.
+   - **Engine today:** The engine has no event for this on an issued row. Only added supplemental sets can be removed (`removeLiveSet`).
+   - **Need:** An `edit_row_kind` event (working ↔ warm-up; to-failure sets target RIR 0), reviewed like `edit_pending`.
+4. **P2 · Progression method "for today" from the logger.**
+   - **Design:** The exercise sheet lets you switch method for this workout, e.g. Linear or Double, with "Plateau options".
+   - **Engine today:** Method changes go through `reviewPlanSettings` only, which edits the plan.
+   - **Need:** A session-only method override, or confirmation that this stays plan-level. In that case the design will route to Program.
+5. **P2 · Exercise technique cues.**
+   - **Design:** The logger's About tab and the Exercises detail show 2–3 cues per lift.
+   - **Engine today:** `EXERCISES` has muscles, equipment and fatigue, but no cues or how-to text.
+   - **Need:** A `cues: string[]` field in the catalog. Custom exercises need a way to add their own.
+6. **P3 · Muscle feel at finish.**
+   - **Design:** The finish sheet asks per muscle: Barely / Good / Too much.
+   - **Engine today:** Feedback is per exercise slot (`stimulus` / `fatigue` / `discomfort` / `preference`).
+   - **Need:** Either accept per-muscle feedback, or confirm the mapping the UI should use: each muscle is mapped to the exercises whose primary muscle it is, and Barely/Good/Too much go to `stimulus` low/moderate/high.
+7. **P3 · Session effort (Easy / Right / Hard) on the recap.**
+   - **Engine today:** No session-level field. The UI writes `fatigue` low/moderate/high on every performed exercise.
+   - **Need:** A session-level rating, if Auto Coach should weigh it once rather than per exercise.
+
+## Today and starting a workout
+
+8. **P1 · Short session lengths.**
+   - **Engine today:** `session.reviewStart` accepts only 20/30/45 minutes (`INVALID_SHORT_SESSION_DURATION`). The classic form still offers a custom length of 10–150 minutes and the controller supports it.
+   - **Design:** Has a "Custom" chip.
+   - **Need:** Allow any integer from 10 to 150 in `reviewStart`, or confirm 20/30/45 only. In that case the design drops Custom.
+9. **P2 · Readiness check-in.**
+   - **Design:** Today asks "How do you feel? Fresh / Normal / Beat up" and shows sleep and resting heart rate.
+   - **Engine today:** `readinessMode` is a plan preference used inside the start review. There is no daily self-report input and no health-data read.
+   - **Need:** `recordReadiness({date, level, sleepMinutes?, restingHr?})`, and the start review should consider it. The card is hidden until then.
+10. **P2 · Skip today / train a different day.**
+    - **Design:** The session menu offers "Skip today (counts as passed)" and "Train Full Body C instead (B moves to Monday)".
+    - **Engine today:** No calendar command for this exists on the session.
+    - **Need:** `reviewSessionSkip` / `reviewSessionSwapDay` → accept, with Undo. Those rows are hidden until then.
+11. **P2 · Progression headline.**
+    - **Design:** The Today hero shows the most important change since last time, e.g. "Squat +5 lb to 245 — you hit the top of 6–8 at 2 RIR".
+    - **Engine today:** Loads are only known at `reviewStart`, so Today can't show this. The UI shows first-use and starting-load notes instead.
+    - **Need:** A cheap read of the next session's predicted targets with a one-line reason per exercise. This also feeds the recap's "Next time" list, item 12.
+12. **P2 · Next-time targets on the recap.**
+    - **Design:** Each exercise shows "↑ 250 × 6–8 — top set hit 8 reps at 2 RIR".
+    - **Engine today:** After finishing, the next session has doses but no loads. The UI shows doses only.
+    - **Need:** The same read as item 11.
+
+## Progress, You, Settings
+
+13. **P2 · Display name.**
+    - **Design:** You shows the athlete's name and initial.
+    - **Engine today:** The profile has no name field. The UI shows "You".
+14. **P3 · History paging for trends.**
+    - **Engine today:** `readHistory` caps `limit` at 50, so lift trends only see the last 50 workouts.
+    - **Need:** Confirm `readPerformanceDashboard({scope})` should be the source for long e1RM series, or add an e1RM series per exercise to it.
+15. **P3 · Engine version and update channel.**
+    - **Design:** Settings shows an "Engine update · stable — review what changes" banner, and Data has the Training engine section.
+    - **Engine today:** No read exposes the engine version, channel or a pending update. The banner is hidden.
+
+## Behaviour the UI now handles (no change needed, but please keep stable)
+
+- **Clock timebase change.** After the app is reopened, every workout event is refused with `WORKOUT_CLOCK_REVIEW_REQUIRED` until `recoverClock` runs. The logger shows the board's "Workout restored" banner, recovers (`restart_remaining` when a rest timer is running), then retries the command once.
+- **Concurrent commands.** `TRAINING_COMMAND_PENDING` and `*_STALE` refusals are retried with a fresh `read()`.
+- **Finish early.** Pending rows are skipped one by one (`skip`) before `finish`, so they are recorded as omitted, not failed.
+
+## Already with the other developer (not repeated here)
+
+- Not requiring weights during the start review. This includes `LOAD_REVIEW_REQUIRED` / `FULL_EXPOSURE_REDUCED_DOSE_REVIEW_REQUIRED` blocking the next start after a set below the rep range.
+- Builder split families, gym requirement and first-use loads. These were reported earlier.

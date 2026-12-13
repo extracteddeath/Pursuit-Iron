@@ -2437,9 +2437,9 @@ try{
                         const contained=rects.every(r=>r.left>=bounds.left-1&&r.right<=bounds.right+1&&r.top>=bounds.top-1&&r.bottom<=bounds.bottom+1);
                         const nonoverlap=rects.every((r,i)=>rects.slice(i+1).every(s=>r.right<=s.left+1||s.right<=r.left+1||r.bottom<=s.top+1||s.bottom<=r.top+1));
                         const stepGroups=[...root.closest('[data-row-id]').querySelectorAll('.wpb-m3-actual-step-group')].map(el=>el.getBoundingClientRect());
-                        return {choices:choices.length,exact:!!exact,exactHidden:exact?.getBoundingClientRect().height===0,contained,nonoverlap,minimum:Math.min(...rects.map(r=>Math.min(r.width,r.height))),height:bounds.height,sideBySide:stepGroups.length===2&&Math.abs(stepGroups[0].top-stepGroups[1].top)<=1};
+                        return {choices:choices.length,unknown:choices.some(b=>b.getAttribute('aria-label')==='Unknown effort'),capped:choices.some(b=>b.textContent==='4+'),planned:!!root.querySelector('[data-planned-effort]'),exact:!!exact,exactHidden:exact?.getBoundingClientRect().height===0,contained,nonoverlap,minimum:Math.min(...rects.map(r=>Math.min(r.width,r.height))),height:bounds.height,sideBySide:stepGroups.length===2&&Math.abs(stepGroups[0].top-stepGroups[1].top)<=1};
                     });
-                    assert.ok(effort?.choices===5&&effort.exact&&effort.exactHidden&&effort.contained&&effort.nonoverlap&&effort.minimum>=48,JSON.stringify({width,effort}));
+                    assert.ok(effort?.choices===6&&effort.unknown&&effort.capped&&effort.planned&&effort.exact&&effort.exactHidden&&effort.contained&&effort.nonoverlap&&effort.minimum>=48,JSON.stringify({width,effort}));
                     if(width===320)assert.ok(effort.sideBySide,JSON.stringify({width,effort}));
                     const stepAlignment=await page.evaluate(()=>{
                         const pane=document.querySelector('.wpb-rewrite-workout-rows'),row=pane.querySelector('[data-workout-slot]:not([hidden]) [data-active="1"]');

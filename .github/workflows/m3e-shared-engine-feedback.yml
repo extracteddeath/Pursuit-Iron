@@ -87,3 +87,10 @@ jobs:
           set -o pipefail
           node --test --test-name-pattern='explicit logical percentage stock starts' rewrite-engine/browser-builder-draft.test.mjs | tee "$RUNNER_TEMP/feedback-logical-percentage.log"
           test "$(grep -c '^# M3E_LOGICAL_PERCENTAGE_ISSUANCE' "$RUNNER_TEMP/feedback-logical-percentage.log")" -eq 2
+      - name: Actual logical GZCLP progression and renewal
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          set -o pipefail
+          node --test --test-name-pattern='logical GZCLP renews both tiers' rewrite-engine/browser-builder-draft.test.mjs | tee "$RUNNER_TEMP/feedback-logical-renewal.log"
+          grep -F 'M3E_LOGICAL_GZCLP_RENEWAL' "$RUNNER_TEMP/feedback-logical-renewal.log"

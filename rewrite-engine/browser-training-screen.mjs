@@ -17,7 +17,7 @@ const refuse=(reason,detail)=>({status:'training_screen_unresolved',reason,detai
 export function createTrainingScreenSession(controller,{clock,today,newId}={}){
     if(typeof controller?.readTrainingScreen!=='function'||typeof clock!=='function'||
         typeof today!=='function'||typeof newId!=='function')throw Error('TRAINING_SCREEN_CONTRACT_REQUIRED');
-    let selected=null,screen=null,pending=false,preview=null,planReview=null,lastCommit=null,legacyReview=null,historyReview=null,receiptRepairReview=null,profileReview=null,gymReview=null,injuryReview=null,injuryAdjustment=null,noteRetry=null,feedbackRetry=null,switchReview=null,additionReview=null,supplementalReview=null,manualAmplifierReview=null,adviceReview=null,adviceRetry=null,levelRetry=null,restoreReview=null;
+    let selected=null,screen=null,pending=false,preview=null,planReview=null,lastCommit=null,legacyReview=null,historyReview=null,receiptRepairReview=null,profileReview=null,gymReview=null,injuryReview=null,injuryAdjustment=null,noteRetry=null,feedbackRetry=null,switchReview=null,additionReview=null,substitutionReview=null,supplementalReview=null,manualAmplifierReview=null,adviceReview=null,adviceRetry=null,levelRetry=null,restoreReview=null;
     let startReviewGeneration=0,planSettingsGeneration=0,workoutAdviceGeneration=0;
     function invalidateWorkoutAdvice(){workoutAdviceGeneration++;adviceReview=null;adviceRetry=null;}
     function invalidateStartReview(){startReviewGeneration++;preview=null;}
@@ -617,6 +617,36 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             const current=await read(),active=workoutView(current)?.activeWorkout;
             if(!active||current.workspaceRevision!==workspaceRevision||active.revision!==workoutRevision)return refuse('WORKOUT_VIEW_STALE');
             return controller.readLiveAdditionOptions({expectedWorkspaceRevision:workspaceRevision,expectedRevision:workoutRevision});
+        }),
+        readLiveSubstitutionOptions:({workspaceRevision,workoutRevision,sourceSlotId}={})=>exclusive(async()=>{
+            const current=await read(),active=workoutView(current)?.activeWorkout;
+            if(!active||current.workspaceRevision!==workspaceRevision||active.revision!==workoutRevision)return refuse('WORKOUT_VIEW_STALE');
+            return controller.readLiveSubstitutionOptions({expectedWorkspaceRevision:workspaceRevision,expectedRevision:workoutRevision,sourceSlotId});
+        }),
+        reviewLiveSubstitution:({workspaceRevision,workoutRevision,choice}={})=>exclusive(async()=>{
+            substitutionReview=null;const current=await read(),active=workoutView(current)?.activeWorkout;
+            if(!active||current.workspaceRevision!==workspaceRevision||active.revision!==workoutRevision)return refuse('WORKOUT_VIEW_STALE');
+            const reviewed=await controller.reviewLiveSubstitution({expectedWorkspaceRevision:workspaceRevision,expectedRevision:workoutRevision,
+                choice:{...structuredClone(choice),slotId:'live-replace:'+newId()}});
+            if(reviewed.status==='live_substitution_review')substitutionReview={workspaceRevision,review:structuredClone(reviewed),request:null};
+            return reviewed;
+        }),
+        acceptLiveSubstitution:({workspaceRevision,review,accepted}={})=>exclusive(async()=>{
+            if(accepted!==true||substitutionReview?.workspaceRevision!==workspaceRevision||JSON.stringify(review)!==JSON.stringify(substitutionReview.review))
+                return refuse('EXACT_LIVE_SUBSTITUTION_APPROVAL_REQUIRED');
+            if(!substitutionReview.request){
+                const current=await read(),active=workoutView(current)?.activeWorkout;
+                if(!active||current.workspaceRevision!==workspaceRevision||active.revision!==review.revision)return refuse('WORKOUT_VIEW_STALE');
+                const sample=clock(),projection=await controller.reviewClock(sample);
+                if(projection.status!=='workout_clock_ready')return refuse('WORKOUT_CLOCK_REVIEW_REQUIRED',projection);
+                substitutionReview.request={expectedWorkspaceRevision:workspaceRevision,today:today(),clockSample:sample,
+                    event:{id:newId(),workoutId:active.workoutId,expectedRevision:active.revision,at:projection.logicalNow,
+                        type:'replace_live_exercise',review:structuredClone(substitutionReview.review),approved:true}};
+            }
+            const result=await controller.event(substitutionReview.request);
+            if(result.reason!=='PERSISTENCE_RESULT_UNKNOWN')substitutionReview=null;
+            if(result.status==='training_ready')await read();
+            return result;
         }),
         reviewLiveExerciseAddition:({workspaceRevision,workoutRevision,choice}={})=>exclusive(async()=>{
             additionReview=null;const current=await read(),active=workoutView(current)?.activeWorkout;

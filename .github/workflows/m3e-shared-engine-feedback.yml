@@ -1,0 +1,44 @@
+name: M3E shared engine feedback contracts
+on:
+  push:
+    branches:
+      - draft/m3e-numeric-history-after-b926
+    paths:
+      - 'rewrite-engine/manual-workout-context.mjs'
+      - 'rewrite-engine/gym-registry.mjs'
+      - 'rewrite-engine/browser-training-controller.mjs'
+      - 'rewrite-engine/browser-training-screen.mjs'
+      - 'rewrite-engine/scheduled-workout.mjs'
+      - 'rewrite-engine/session-runtime.mjs'
+      - 'rewrite-engine/training-profile.mjs'
+      - 'rewrite-engine/training-profile.test.mjs'
+      - 'rewrite-engine/scheduled-workout.test.mjs'
+      - 'rewrite-engine/browser-builder-draft.test.mjs'
+      - '.github/workflows/m3e-shared-engine-feedback.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  feedback:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Actual mixed gym and live profile transactions
+        shell: bash
+        run: |
+          set -o pipefail
+          node --test --test-name-pattern='partial default gym starts|unconfigured default gym manual weight|unconfigured bodyweight ladder|first strength discovery' rewrite-engine/scheduled-workout.test.mjs | tee "$RUNNER_TEMP/feedback-start.log"
+          grep -F 'M3E_PARTIAL_GYM_MIXED_ISSUANCE' "$RUNNER_TEMP/feedback-start.log"
+          grep -F 'M3E_LIVE_PROFILE_METADATA' "$RUNNER_TEMP/feedback-start.log"
+      - name: Actual UI-reported ULPPL anchor case
+        shell: bash
+        run: |
+          set -o pipefail
+          node --test --test-name-pattern='UI sample ULPPL anchors discover' rewrite-engine/browser-builder-draft.test.mjs | tee "$RUNNER_TEMP/feedback-builder.log"
+          grep -F 'M3E_UI_SAMPLE_STRENGTH_DISCOVERY' "$RUNNER_TEMP/feedback-builder.log"
+      - name: Profile journal and gym registry regression
+        run: node --test rewrite-engine/training-profile.test.mjs rewrite-engine/gym-registry.test.mjs

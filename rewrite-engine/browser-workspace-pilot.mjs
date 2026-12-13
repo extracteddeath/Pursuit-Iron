@@ -2130,6 +2130,39 @@ export async function runBrowserWorkspacePilot(){
             await waitFor(()=>!host.querySelector('[data-level-undo]')&&host.querySelector('main')?.getAttribute('aria-busy')==='false','Level undo settled');
             const restoredLevel=await store.read();check(restoredLevel.revision===leveled.revision+1&&restoredLevel.activeWorkout.events.at(-1)?.type==='undo_level_remaining'&&same(restoredLevel.activeWorkout.rows,edited.activeWorkout.rows)&&same(restoredLevel.activeWorkout.timer,edited.activeWorkout.timer)&&same(restoredLevel.plans,edited.plans),'Undo Level restores exact row ownership and timer');
             console.log('M3E_ATOMIC_LEVEL',JSON.stringify({actual:true,rows:levelCandidates.length,changed:changedIds.size,review:true,cancel:true,atomic:true,undo:true,protected:true}));
+            // Capture real unlogged numeric entries, not prescribed rep targets.
+            const priorWorking=restoredLevel.activeWorkout.rows.filter(r=>r.identity.slotId===pending.identity.slotId&&r.kind==='working'&&r.status==='performed');
+            check(priorWorking.length>0&&levelCandidates.length>0,'average fixture includes performed and pending work');
+            const high=pendingStock.loads.filter(n=>n>Math.round(priorWorking.at(-1).actual.load*100)).at(-1)/100;
+            check(Number.isFinite(high),'average fixture has ascending registered stock');
+            for(const row of levelCandidates){
+                const form=await waitFor(()=>rowElement(row.id)?.querySelector('form'),'actual draft row');
+                for(const [name,value] of [['load',high],['reps',17]]){
+                    setter.call(form.elements[name],String(value));
+                    form.elements[name].dispatchEvent(new Event('input',{bubbles:true}));
+                }
+            }
+            level=await openLevel();
+            const averageButton=await waitFor(()=>level.querySelector('[data-level-preset="Average load"]:not(:disabled)'),'average from real entries');
+            averageButton.click();
+            await waitFor(()=>level.querySelectorAll('[data-level-rep-draft]').length===levelCandidates.length,'exact average rep entry disclosure');
+            check(same(restoredLevel,await store.read()),'average preview read only');
+            (await waitFor(()=>level.querySelector('[data-level-apply]:not(:disabled)'),'apply reviewed average')).click();
+            await waitFor(()=>!host.querySelector('[data-level-review]')&&host.querySelector('[data-level-undo]:not(:disabled)'),'average persisted');
+            const avgSaved=await store.read(),avgReview=avgSaved.activeWorkout.events.at(-1).review;
+            check(avgReview.status==='average_working_draft_review'&&avgReview.inputDrafts.length===levelCandidates.length&&
+                avgReview.inputDrafts.every(d=>d.load===high&&d.reps===17)&&avgSaved.revision===restoredLevel.revision+1,'exact entered average source and atomic revision');
+            for(const row of levelCandidates){
+                const saved=avgSaved.activeWorkout.rows.find(r=>r.id===row.id),form=rowElement(row.id)?.querySelector('form');
+                check(saved.levelDraft?.reps===avgReview.reps&&saved.target.reps===row.target.reps&&saved.actual===null&&
+                    form?.elements.reps.value===String(avgReview.reps)&&form?.elements.load.value===String(avgReview.load),'durable average actual-entry default, unchanged target reps');
+            }
+            check(same(avgSaved.activeWorkout.issuance,restoredLevel.activeWorkout.issuance)&&same(avgSaved.coachingReceipts,restoredLevel.coachingReceipts)&&same(avgSaved.activeWorkout.timer,restoredLevel.activeWorkout.timer),'average immutable issuance history and timer');
+            (await waitFor(()=>host.querySelector('[data-level-undo]:not(:disabled)'),'undo average')).click();
+            await waitFor(()=>!host.querySelector('[data-level-undo]')&&host.querySelector('main')?.getAttribute('aria-busy')==='false','average undo settled');
+            const avgUndone=await store.read();
+            check(same(avgUndone.activeWorkout.rows,restoredLevel.activeWorkout.rows)&&same(avgUndone.activeWorkout.timer,restoredLevel.activeWorkout.timer),'average exact Undo');
+            console.log('M3E_AVERAGE_DRAFT_MOUNTED',JSON.stringify({actual:true,typedSource:true,readOnlyReview:true,atomic:true,entryDefaults:true,prescribedRepsUnchanged:true,historyUnchanged:true,undo:true}));
         }finally{root.unmount();host.remove();}
 
         w=await store.read();

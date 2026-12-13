@@ -1956,7 +1956,8 @@ function LevelRemainingSheet({active,slotId,stock,drafts=[],busy,onClose,onApply
     const [averageSelected,setAverageSelected]=useState(true);
     const average=reviewAverageWorkingDrafts(active,{slotId,stock,expectedRevision:active.revision,drafts});
     const averageReady=average.status==='average_working_draft_review';
-    const load=value.trim()===''?null:Number(value),n=loadHundredths(load);
+    const visibleValue=averageSelected&&averageReady?String(average.load):value;
+    const load=visibleValue.trim()===''?null:Number(visibleValue),n=loadHundredths(load);
     const review=averageSelected?average:reviewRemainingWorkingLoad(active,{slotId,load,stock,expectedRevision:active.revision});
     const ready=review.status==='remaining_working_load_review'||review.status==='average_working_draft_review';
     const presets=remainingWorkingLoadPresets(active,slotId,stock).filter(p=>p.id!=='average');
@@ -1975,7 +1976,7 @@ function LevelRemainingSheet({active,slotId,stock,drafts=[],busy,onClose,onApply
                     disabled:busy||!available,onClick:()=>{setAverageSelected(id==='average');setValue(String(weight));},'aria-pressed':selected,'data-level-preset':label},label+(weight===null?'':' · '+weight));
             })),
             h('div',{className:'wpb-level-weight'},h('label',null,'Load for remaining sets ('+(unit??'')+')',
-                h(UiField,{type:'number',inputMode:'decimal',min:0,step:'0.01',value,onChange:e=>{setAverageSelected(false);setValue(e.target.value);},disabled:busy,'data-level-load':true})),
+                h(UiField,{type:'number',inputMode:'decimal',min:0,step:'0.01',value:visibleValue,onChange:e=>{setAverageSelected(false);setValue(e.target.value);},disabled:busy,'data-level-load':true})),
                 action('−',()=>bump(-1),busy||n===null,'tonal',{'aria-label':'Decrease level weight'}),
                 action('+',()=>bump(1),busy||n===null,'tonal',{'aria-label':'Increase level weight'})),
             h('div',{className:'wpb-level-rows'},pending.map(r=>h('div',{key:r.id,'data-level-row':r.id},

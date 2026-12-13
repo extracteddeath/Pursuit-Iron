@@ -778,3 +778,97 @@ test('planned per-day pair removal owns exact empty groups through Optimize and 
     }
     console.log('M3E_PLANNED_PAIR_REMOVAL_RETENTION',JSON.stringify({sequential:true,superset:true,weekLocal:true,exactDose:true,exactOtherWeek:true,optimize:true,refresh:true,immutable:true,completedSetsPerKind:6,exactReceiptsPerKind:2,coldReplay:true}));
 });
+
+
+test('planned terminal pair removal survives actual completed continuous renewal',async()=>{
+    const {continuousPreset}=await import('./continuous-policy.mjs');
+    const {deriveBrowserRenewalInputs}=await import('./browser-renewal-inputs.mjs');
+    const {createBrowserTrainingController}=await import('./browser-training-controller.mjs');
+    const {initializeCalendar,calendarToday}=await import('./training-calendar.mjs');
+    const {startScheduledWorkout,applyScheduledWorkoutEvent}=await import('./scheduled-workout.mjs');
+    const {nextWorkoutFocusRow}=await import('./pair-runtime.mjs');
+    const {restoreWorkout,workoutReceipts}=await import('./session-runtime.mjs');
+    for(const kind of ['ordered_sequence','superset']){
+        const initial=workspace();delete initial.activeWorkout;
+        const c=construction();c.preferences={...preferences,allowSupersets:true};
+        c.input.allowSupersets=true;c.input.equipment.push('dumbbell');
+        c.input.athleteDoseBounds.push({id:'direct.biceps',min:3000,preferred:3000,max:3000,weight:3});
+        const phase=c.input.phases[0];
+        phase.visits.push({...phase.visits[0],id:'upper:curl',exerciseId:'db_curl'});
+        phase.minimumWorkingSets=phase.maximumWorkingSets=6;
+        phase.pairs=[{id:'upper:pair',kind,optionIds:['upper:extension','upper:curl'],...(kind==='superset'?{transitionSeconds:15}:{})}];
+        const made=await reviewPlanOperation(initial,request(initial,'create_continuous',{preferences:c.preferences,
+            configuration:continuousPreset('auto_coach',{phase:false}).configuration,construction:c,recordConstructionRecipe:true,calendar:{}}));
+        assert.equal(made.status,'operation_review',JSON.stringify(made));
+        let saved=(await accept(initial,made)).workspace;
+        assert.ok(saved);const p=saved.plans[0];
+        if(!p.calendar)p.calendar=initializeCalendar(p,{}).calendar;
+        const terminal=p.weeks.at(-1),review=await reviewPlanOperation(saved,{operation:'edit_exercise_pair',
+            expectedWorkspaceRevision:saved.revision,sourcePlanId:p.id,expectedPlanRevision:p.revision,
+            targetPolicyVersion:p.policyVersion,catalog:EXERCISES,pairEdit:{action:'remove',weekIds:[terminal.id],dayId:'upper',groupId:'upper:pair'}});
+        assert.equal(review.status,'operation_review',JSON.stringify(review));
+        saved=(await accept(saved,review)).workspace;
+        assert.ok(saved);
+        assert.equal(saved.plans[0].weeks[0].sessions[0].executionGroups[0].kind,kind);
+        assert.deepEqual(saved.plans[0].weeks[1].sessions[0].executionGroups??[],[]);
+        const perform=(today,id,expectedGroup)=>{
+            const plan=saved.plans[0],entry=calendarToday(plan,today).next,day=plan.weeks.find(w=>w.id===entry.weekId).sessions.find(s=>s.dayId===entry.dayId);
+            const started=startScheduledWorkout(saved,{expectedWorkspaceRevision:saved.revision,expectedPlanRevision:plan.revision,
+                planId:plan.id,sessionId:entry.id,today,workoutId:id,issuedAt:Date.parse(today+'T15:00:00Z'),
+                equipment:day.exercises.map(e=>({slotId:e.slotId,gymId:'fixture',equipmentInstanceId:'fixture:'+e.exerciseId,
+                    attachmentId:'none',calibrationLoad:40,inventory:{kind:'grid',unit:'lb',minimum:20,maximum:100,increment:2.5}}))});
+            assert.equal(started.status,'training_ready',JSON.stringify({reason:started.reason,detail:started.detail}));
+            saved=started.workspace;
+            assert.deepEqual((saved.activeWorkout.executionGroups??[]).map(g=>g.kind),expectedGroup?[expectedGroup]:[]);
+            const act=(type,extra={})=>{
+                const a=saved.activeWorkout,result=applyScheduledWorkoutEvent(saved,{expectedWorkspaceRevision:saved.revision,today,
+                    event:{id:a.workoutId+':'+(a.revision+1),workoutId:a.workoutId,type,expectedRevision:a.revision,
+                        at:Math.max(a.lastEventAt+1000,a.timer?.deadline??0),...extra}});
+                assert.equal(result.status,'training_ready',JSON.stringify({reason:result.reason,detail:result.detail}));
+                saved=result.workspace;
+            };
+            for(let row; (row=nextWorkoutFocusRow(saved.activeWorkout));){
+                act('complete',{rowId:row.id,actual:{load:row.issuedTarget.load,reps:row.issuedTarget.reps,
+                    rir:row.issuedTarget.rir,rirSource:'reported',unit:row.issuedTarget.unit}});
+            }
+            act('finish');
+            const finished=saved.finishedWorkouts.at(-1),replay=restoreWorkout(JSON.parse(JSON.stringify(finished)));
+            assert.equal(replay.status,'session_ready');assert.deepEqual(replay.state,finished);
+            const receipts=workoutReceipts(finished);assert.equal(receipts.status,'receipts_ready');
+            assert.equal(receipts.receipts.length,2);
+            assert.equal(receipts.receipts.flatMap(r=>r.sets).filter(s=>s.status==='performed').length,6);
+            return finished;
+        };
+        const first=perform('2026-12-01',kind+'-paired',kind);
+        const second=perform('2026-12-08',kind+'-removed',null);
+        const before=structuredClone(saved),plan=saved.plans[0];
+        assert.ok(plan.weeks.every(w=>w.status==='completed'));
+        const inputs=await deriveBrowserRenewalInputs(plan,EXERCISES,'h-renewed');
+        assert.equal(inputs.status,'renewal_inputs_ready',JSON.stringify(inputs));
+        const store={read:async()=>structuredClone(saved),compareAndSwap:async(expected,next)=>{
+            if(expected.revision!==saved.revision||expected.fingerprint!==await fingerprint(saved))return false;
+            saved=structuredClone(next);return true;}};
+        const controller=createBrowserTrainingController(store);
+        const renewed=await controller.reviewRenewal({planId:plan.id,expectedWorkspaceRevision:saved.revision,
+            expectedPlanRevision:plan.revision,targetPolicyVersion:plan.policyVersion,asOf:Date.parse('2026-12-09T15:00:00Z'),
+            templates:inputs.templates,recoveryConstraints:inputs.recoveryConstraints,restorationConstraints:inputs.restorationConstraints});
+        assert.equal(renewed.status,'renewal_review_ready',JSON.stringify(renewed));
+        assert.equal(renewed.action,'review_maintain_structure');
+        assert.equal(renewed.mayAutoApply,false);assert.deepEqual(saved,before);
+        const next=renewed.review.proposal.plan.weeks.at(-1);
+        assert.deepEqual(next.sessions[0].executionGroups??[],[]);
+        assert.equal(next.audit.workingSets,6);
+        assert.deepEqual(renewed.review.proposal.plan.weeks.slice(0,2),plan.weeks);
+        const applied=await controller.acceptPlan(renewed.review,{accepted:true,fingerprint:renewed.review.approvalFingerprint},kind+'-renewal');
+        assert.equal(applied.status,'transaction_committed',JSON.stringify(applied));
+        assert.deepEqual(saved.finishedWorkouts,before.finishedWorkouts);
+        assert.deepEqual(saved.coachingReceipts,before.coachingReceipts);
+        const third=perform('2026-12-15',kind+'-renewed',null);
+        assert.deepEqual(saved.finishedWorkouts.slice(0,2),[first,second]);
+        assert.equal(saved.coachingReceipts.length,6);
+        assert.equal(third.rows.filter(r=>r.kind==='working'&&r.status==='performed').length,6);
+        assert.deepEqual(saved.history,initial.history);
+    }
+    console.log('M3E_PLANNED_PAIR_REMOVAL_RENEWAL',JSON.stringify({sequential:true,superset:true,actualWorkouts:6,workingSets:36,receipts:12,
+        terminalRemoved:true,renewedUnpaired:true,exactPriorWorkouts:true,readOnlyReview:true,coldReplay:true}));
+});

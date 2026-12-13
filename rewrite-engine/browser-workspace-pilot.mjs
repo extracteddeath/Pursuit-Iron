@@ -8429,6 +8429,23 @@ export async function runBrowserAutoCoachPilot(){
                 await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
                 check(navigationButtons.every(b=>b.isConnected&&bounds(b).height>=47.9),'normal compact dock returns after editing');
                 check(same(resting,await store.read()),'compact fit and keyboard-height changes do not write actuals');
+                (await wait(()=>host.querySelector('[data-compact-notes-open]:not(:disabled)'),'compact note entry')).click();
+                const noteForm=await wait(()=>host.querySelector('.wpb-compact-notes-dialog [data-note-form="new"]'),'actual compact note editor');
+                check(noteForm.elements.pinned&&host.querySelector('[data-note-scope]').value===rows[0].identity.exerciseId,'exact exercise note scope');
+                const noteText='Eight-set fixture: control the eccentric';
+                Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(noteForm.elements.noteText,noteText);
+                noteForm.elements.noteText.dispatchEvent(new Event('input',{bubbles:true}));
+                noteForm.elements.pinned.click();
+                await wait(()=>noteForm.querySelector('button[type="submit"]:not(:disabled)'),'note ready');
+                noteForm.requestSubmit();
+                await wait(()=>host.querySelector('.wpb-compact-notes-dialog [data-saved-note]')?.textContent.includes(noteText)&&host.querySelector('main')?.getAttribute('aria-busy')==='false','saved note visible');
+                const noted=await store.read();
+                check(same(noted.activeWorkout,resting.activeWorkout)&&same(noted.finishedWorkouts,resting.finishedWorkouts)&&same(noted.coachingReceipts,resting.coachingReceipts),'note save changes no active actuals, timer or history');
+                check(noted.trainingNotes.some(n=>n.text===noteText&&n.pinned&&n.scope.exerciseId===rows[0].identity.exerciseId),'exact saved pinned note');
+                await window.captureVerifiedOverview?.('definitive-compact-notes-saved');
+                (await wait(()=>host.querySelector('.wpb-compact-notes-dialog button[aria-label="Close Workout notes"]'),'close notes')).click();
+                await wait(()=>!host.querySelector('.wpb-compact-notes-dialog')&&rowEl(rows[4].id)?.isConnected,'logger returned');
+                console.log('M3E_COMPACT_NOTES_SAVE',JSON.stringify({actual:true,pinned:true,exactScope:true,activeUnchanged:true,timerUnchanged:true,historyUnchanged:true,returned:true}));
                 await window.setDefinitiveCompactViewport(393,852);
                 for(const row of rows.slice(4)){
                     tick(120000);

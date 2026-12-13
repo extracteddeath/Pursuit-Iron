@@ -74,7 +74,8 @@ export function prepModel(screen,review,{minutes=null}={}){
     if(!review||review.status!=='workout_start_review')return {...base,ready:false,refusal:refusalText(screen,review),
         infeasible:review?.reason==='SHORT_SESSION_INFEASIBLE'||review?.detail?.reason==='SHORT_SESSION_INFEASIBLE'||!!minimumMinutes(review),minimum:minimumMinutes(review)};
     const range=new Map(next.session.exercises.map(e=>[e.slotId,e.prescription?.reps]));
-    const reps=(slot,r)=>{const x=range.get(slot);return Array.isArray(x)?(x[0]===x[1]?String(x[0]):x.join('–')):String(r);};
+    // Percentage work prescribes exact reps per set (and AMRAP); otherwise show the range.
+    const reps=(slot,r,t)=>{if(t?.percentage)return String(r)+(t.amrap?'+':'');const x=range.get(slot);return Array.isArray(x)?(x[0]===x[1]?String(x[0]):x.join('–')):String(r);};
     const short=review.issuance?.shortSession??null;
     const selection=new Map((short?.selections??[]).map(s=>[s.slotId,s]));
     const groups=[];
@@ -86,14 +87,14 @@ export function prepModel(screen,review,{minutes=null}={}){
         // Group identical targets so "3 × 95 lb × 5" reads at a glance.
         const parts=[];
         for(const r of kept){
-            const t=r.target,key=[t.load,t.unit].join('|');
+            const t=r.target,key=[t.load,t.unit,t.percentage?t.reps+(t.amrap?'+':''):''].join('|');
             const last=parts.at(-1);
             if(last&&last.key===key)last.n++;else parts.push({key,n:1,t});
         }
         const s=selection.get(slot);
         const full=[];
-        for(const r of working){const last=full.at(-1),key=r.target.load;if(last&&last.key===key)last.n++;else full.push({key,n:1,t:r.target});}
-        const text=list=>list.map(x=>x.t.load==null?x.n+' × '+reps(slot,x.t.reps):x.n+' × '+fmtLoad(x.t.load)+' × '+reps(slot,x.t.reps)).join(' · ');
+        for(const r of working){const last=full.at(-1),key=r.target.load+'|'+(r.target.percentage?r.target.reps+(r.target.amrap?'+':''):'');if(last&&last.key===key)last.n++;else full.push({key,n:1,t:r.target});}
+        const text=list=>list.map(x=>x.t.load==null?x.n+' × '+reps(slot,x.t.reps,x.t):x.n+' × '+fmtLoad(x.t.load)+' × '+reps(slot,x.t.reps,x.t)).join(' · ');
         groups.push({slotId:slot,name:exerciseName(screen,e.identity.exerciseId),
             dose:text(parts)||null,fullDose:text(full),
             warmups:warm.length,omitted:omitted.length,allOmitted:kept.length===0&&omitted.length>0,

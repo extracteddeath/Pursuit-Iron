@@ -8,9 +8,13 @@
 // offers one active gym. Custom length: any whole number of minutes, 10–150.
 import {createElement as h,Fragment,useEffect,useRef,useState} from 'react';
 import {DetailBar,Scroll,Overline,Chips,Grp,Li,Note,OutlineButton,Footer,Button,Bar} from '../kit.js';
-import {BasisPanel} from './basis.js';
+import {BasisPanel,stockFromRange,stockMemory} from './basis.js';
+import {exerciseName} from '../models/today.mjs';
 import {readUnit} from '../adapters/Onboarding.js';
 import {prepModel,calibrationSlots,calibrationRequest,calibrationRefusal,TIME_CHOICES,customMinutes} from '../models/prep.mjs';
+
+// Refusals that mean a percentage basis (training max etc.) still needs review.
+const BASIS_REASONS=['PERCENTAGE_LOAD_REVIEW_REQUIRED','REGISTERED_TRAINING_MAX_REQUIRED'];
 
 export function PrepScreen({session,screen,initialMinutes=null,onBack,onStarted,onRefresh}){
     const [need,setNeed]=useState([]);
@@ -22,15 +26,25 @@ export function PrepScreen({session,screen,initialMinutes=null,onBack,onStarted,
     const [review,setReview]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState(null);
     const ticket=useRef(0);
     const calibrations=calibrationRequest(slots,loads);
+    // Lifts whose approved basis uses weights you confirmed (no registered gym
+    // stock): the engine needs that list again for each workout, as a
+    // workout-local selection. Prefilled from the last confirmation on this device.
+    const logical=(screen.view?.nextSession?.session?.exercises??[]).flatMap(e=>{
+        const b=(screen.view?.plan?.trainingMaxBases??[]).find(x=>x.identity?.slotId===e.slotId&&String(x.identity?.gymId).startsWith('unconfigured-training-v1'));
+        return b?[{slotId:e.slotId,exerciseId:e.exerciseId,identity:b.identity,unit:b.unit}]:[];});
+    const [stockRaw,setStockRaw]=useState(()=>Object.fromEntries(logical.map(l=>[l.slotId,stockMemory.get(l.exerciseId)??{}])));
+    const selections=logical.map(l=>{const r=stockRaw[l.slotId]??{},inv=stockFromRange(r.from,r.to,r.step,l.unit);
+        return inv?{slotId:l.slotId,gymId:l.identity.gymId,equipmentInstanceId:l.identity.equipmentInstanceId,attachmentId:l.identity.attachmentId,manualInventory:inv}:null;});
+    const stockMissing=selections.some(x=>!x);
     useEffect(()=>{
-        if(calibrations===null||(custom&&minutes===null)){setReview(null);return;}
+        if(calibrations===null||stockMissing||(custom&&minutes===null)){setReview(null);return;}
         const mine=++ticket.current;setBusy(true);
         const t=setTimeout(async()=>{
             // The session runs one command at a time; wait our turn instead of
             // showing a refusal for a review that was merely queued.
             let r;
             for(let i=0;i<40;i++){
-                r=await session.reviewStart({workspaceRevision:screen.workspaceRevision,calibrations,maximumMinutes:minutes,manualUnit:readUnit()});
+                r=await session.reviewStart({workspaceRevision:screen.workspaceRevision,calibrations,maximumMinutes:minutes,manualUnit:readUnit(),...(selections.length?{selections}:{})});
                 if(r?.reason!=='TRAINING_COMMAND_PENDING'||mine!==ticket.current)break;
                 await new Promise(res=>setTimeout(res,150));
             }
@@ -41,7 +55,7 @@ export function PrepScreen({session,screen,initialMinutes=null,onBack,onStarted,
             setReview(r);setBusy(false);
         },250);
         return ()=>clearTimeout(t);
-    },[JSON.stringify(calibrations),minutes,custom,need.join(),screen.workspaceRevision]);
+    },[JSON.stringify(calibrations),JSON.stringify(selections),minutes,custom,need.join(),screen.workspaceRevision]);
     const m=prepModel(screen,calibrations===null?null:review,{minutes});
     const start=async()=>{
         setBusy(true);setError(null);
@@ -51,7 +65,7 @@ export function PrepScreen({session,screen,initialMinutes=null,onBack,onStarted,
         else setError(String(r.reason??r.status).toLowerCase().replace(/_/g,' '));
     };
     const needLoads=slots.length>0&&calibrations===null;
-    const loading=!needLoads&&!(custom&&minutes===null)&&(busy||!review);
+    const loading=!needLoads&&!stockMissing&&!(custom&&minutes===null)&&(busy||!review);
     const shortened=m.ready&&m.summary;
     return h(Fragment,null,
         h(DetailBar,{title:m.title,sub:m.sub,onBack}),
@@ -62,6 +76,12 @@ export function PrepScreen({session,screen,initialMinutes=null,onBack,onStarted,
                 h('input',{className:'nx-fld num',inputMode:'numeric',value:customRaw,placeholder:'e.g. 35',style:{width:104},'aria-label':'Custom session length in minutes',
                     'data-prep-custom':true,autoFocus:true,onChange:e=>setCustomRaw(e.target.value)}),
                 h('span',{style:{fontSize:13,color:customBad?'var(--err)':'var(--osv)'}},customBad?'Enter 10 to 150 minutes':'minutes · 10 to 150')),
+            logical.length>0&&h(Fragment,null,
+                h(Note,{tone:'tc',icon:'info',title:'Confirm the weights you can load'},'These lifts aren\'t set up at your gym, so today\'s loads come from the weights you confirm here. Your gym isn\'t changed.'),
+                h(Grp,{label:'Available weights'},logical.map(l=>h('div',{key:l.slotId,className:'nx-li',role:'listitem','data-prep-stock':l.slotId,style:{flexWrap:'wrap',rowGap:6}},
+                    h('span',{className:'b'},h('span',{className:'t'},exerciseName(screen,l.exerciseId)),h('span',{className:'s'},'lightest · heaviest · step ('+l.unit+')')),
+                    ...['from','to','step'].map(k=>h('input',{key:k,className:'nx-fld num',inputMode:'decimal',style:{width:72},value:stockRaw[l.slotId]?.[k]??'','data-prep-stock-field':k,
+                        'aria-label':exerciseName(screen,l.exerciseId)+' '+k,onChange:e=>{const v=e.target.value;setStockRaw(x=>{const n={...x,[l.slotId]:{...(x[l.slotId]??{}),[k]:v}};stockMemory.set(l.exerciseId,n[l.slotId]);return n;});}})))))),
             slots.length>0&&h(Fragment,null,
                 h(Note,{tone:'tc',icon:'info',title:slots.length===1?'1 exercise needs a starting load':slots.length+' exercises need a starting load'},
                     'No history yet for '+(slots.length===1?'this lift':'these lifts')+'. Pick a load you could lift for the top of the rep range with the target reps in reserve. Everything else starts without a weight — enter it as you train.'),
@@ -73,8 +93,8 @@ export function PrepScreen({session,screen,initialMinutes=null,onBack,onStarted,
             needLoads&&h('span',{style:{fontSize:12,lineHeight:'17px',color:'var(--osv)'}},'Enter every starting load to see the full review.'),
             loading&&h('div',{className:'nx-note'},h('span',{className:'emph',style:{fontSize:15,lineHeight:'19px'}},'Preparing today…'),
                 h(Bar,{value:60}),h('span',{style:{fontSize:12,lineHeight:'17px',color:'var(--osv)'}},'Matching equipment and rounding loads to your plates.')),
-            !loading&&review?.reason==='PERCENTAGE_LOAD_REVIEW_REQUIRED'&&h(BasisPanel,{session,screen,onApproved:onRefresh}),
-            !loading&&m.refusal&&review?.reason!=='PERCENTAGE_LOAD_REVIEW_REQUIRED'&&(minutes?h(Note,{tone:'ec',icon:'warn',title:minutes+' minutes can\'t fit the required work',
+            !loading&&BASIS_REASONS.includes(review?.reason)&&h(BasisPanel,{session,screen,onApproved:onRefresh}),
+            !loading&&m.refusal&&!BASIS_REASONS.includes(review?.reason)&&(minutes?h(Note,{tone:'ec',icon:'warn',title:minutes+' minutes can\'t fit the required work',
                     actions:[m.minimum&&m.minimum<=150?h(OutlineButton,{key:'min',onClick:()=>{setChoice('custom');setCustomRaw(String(m.minimum));}},m.minimum+' min'):
                         minutes<45&&h(OutlineButton,{key:'up',onClick:()=>setMinutes(minutes===20?30:45)},(minutes===20?30:45)+' min'),
                         h(OutlineButton,{key:'full',onClick:()=>setMinutes(null)},'Full session')]},m.refusal):

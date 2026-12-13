@@ -268,12 +268,13 @@ export async function runBrowserWorkspacePilot(){
                     (await waitFor(()=>host.querySelector('[data-builder-go-to="'+index+'"]'),'builder stage '+index)).click();
                     await waitFor(()=>host.querySelector('.wpb-rewrite-builder')?.dataset.builderStep===String(index),'visible stage '+index);
                     const stages=[...host.querySelectorAll('[aria-label="Plan creation stages"] button')];
-                    check(stages.length===5&&stages.filter(b=>b.getAttribute('aria-current')==='step').length===1&&
+                    check(stages.length===7&&stages.filter(b=>b.getAttribute('aria-current')==='step').length===1&&
                         stages[index].getAttribute('aria-current')==='step'&&stages.every(b=>b.getAttribute('aria-label')?.startsWith('Step ')),
                         'compact builder stage navigation retains complete accessible names and current state');
                 };
-                await stage(3);
+                await stage(5);
                 change(field('Weeks'),2);
+                await stage(4);
                 const chooseLift=async(day,exercise)=>{
                     change(field('Training day'),day);change(field('Exercise'),exercise);
                     (await waitFor(()=>button('Add lift exposure'),'add explicit lift')).click();
@@ -294,7 +295,7 @@ export async function runBrowserWorkspacePilot(){
                 change(field('First training week'),'2026-12-02');
                 for(const [i,n] of [[1,0],[2,2],[3,4]])change(field('Day '+i+' date offset'),n);
                 await waitFor(()=>field('Day 3 date offset')?.value==='4','explicit strict date offsets');
-                await stage(3);
+                await stage(4);
                 check([...host.querySelectorAll('.wpb-rewrite-builder button')].filter(el=>el.textContent==='Remove exposure').length===4,'schedule edits retain authored lift exposures');
                 await navigateTrainingPage(document,'Home');
                 await navigateTrainingPage(document,'Program');
@@ -309,7 +310,7 @@ export async function runBrowserWorkspacePilot(){
                     'draft preserves schedule, blocks and authored lift exposures');
                 check(field('Scheduling mode').value==='strict'&&field('First training week').value==='2026-12-02'&&field('Day 2 date offset').value==='2'&&field('Day 3 date offset').value==='4','strict schedule choices survive route and builder reopen');
                 check(same(baseline,await store.read()),'builder draft leaves persisted training intact');
-                await stage(4);
+                await stage(6);
                 check(host.querySelector('[data-builder-choice-details]')?.textContent.includes('Browser automatic plan'),'review stage reflects draft choices');
                 (await waitFor(()=>button('Review new plan'),'review builder choices')).click();
                 await waitFor(()=>button('Apply reviewed plan'),'actual automatic construction preview');
@@ -3264,7 +3265,7 @@ export async function runBrowserWorkspacePilot(){
             const multiChoices={...draftChoices,name:'Personal mounted cycle',phases:[...draftChoices.phases,{phase:'strength_accumulation',weeks:2}],
                 personalExerciseIds:[],automaticPairing:'ordered_sequence'};
             const draftStore=openBuilderDraftStore({scope:'personal-builder-multiblock'});
-            check(draftStore.write({choices:multiChoices,lift:null,step:2}),'seed editable personal builder draft');
+            check(draftStore.write({choices:multiChoices,lift:null,step:3}),'seed editable personal builder draft');
             const makeMultiSession=()=>createTrainingScreenSession(controller,{today:()=>personalDate,clock:()=>({timebaseId:'personal-multi',wallMs:personalAt,elapsedMs:0}),newId:()=> 'personal-multi-ui-'+(++visualIds)});
             let multiSession=makeMultiSession();await multiSession.select(personalPlanId);
             const renderMulti=key=>personalRoot.render(createElement(RewriteTrainingScreen,{key,session:multiSession,builderDraftStore:draftStore}));
@@ -3283,7 +3284,7 @@ export async function runBrowserWorkspacePilot(){
             multiSession=makeMultiSession();renderMulti('personal-multi-remount');await openDraft();
             await waitPersonal(()=>checkbox()?.checked,'personal choice recovered after remount');
             check(same(beforeRemount,await store.read()),'personal builder draft remount read-only');
-            (await waitPersonal(()=>personalHost.querySelector('[data-builder-go-to="4"]'),'personal builder summary stage')).click();
+            (await waitPersonal(()=>personalHost.querySelector('[data-builder-go-to="6"]'),'personal builder summary stage')).click();
             await waitPersonal(()=>personalHost.querySelector('[data-builder-personal-summary]')?.textContent.includes(personalName),'personal name on builder summary');
             const multiBefore=await store.read();
             (await waitPersonal(()=>personalButton('Review new plan'),'review actual personal multiblock')).click();
@@ -3337,12 +3338,12 @@ export async function runBrowserWorkspacePilot(){
             // block-scoped top/back-off protocols in this maintenance fixture.
             const coachChoices={...draftChoices,name:'Personal automatic Coach',operation:'create_continuous',goal:'manual',preset:'auto_coach',strengthStyle:'straight_curve',
                 includeWarmups:false,automaticPairing:'none',personalExerciseIds:[]};
-            check(draftStore.write({choices:coachChoices,lift:null,step:2}),'seed continuous editable draft');
+            check(draftStore.write({choices:coachChoices,lift:null,step:3}),'seed continuous editable draft');
             multiSession=makeMultiSession();await multiSession.select(personalPlanId);
             renderMulti('personal-coach-builder');await openDraft();
             (await waitPersonal(checkbox,'continuous personal preference')).click();
             await waitPersonal(()=>checkbox()?.checked&&draftStore.read()?.choices.personalExerciseIds.includes(personalId),'continuous choice persisted');
-            (await waitPersonal(()=>personalHost.querySelector('[data-builder-go-to="4"]'),'continuous review stage')).click();
+            (await waitPersonal(()=>personalHost.querySelector('[data-builder-go-to="6"]'),'continuous review stage')).click();
             await waitPersonal(()=>personalHost.querySelector('[data-builder-personal-summary]')?.textContent.includes(personalName),'continuous choice summary');
             const coachBefore=await store.read();
             (await waitPersonal(()=>personalButton('Review new plan'),'review continuous personal plan')).click();
@@ -5635,7 +5636,7 @@ export async function runBrowserWorkspacePilot(){
                 automaticPairing:'none',liveAdjustmentEnabled:false,adaptiveRestEnabled:false,scheduleMode:'flexible',strengthStyle:prefs.strengthStyle,
                 phases:staged?[1,2,3,1].map(()=>({phase:'strength_accumulation',weeks:1})):[{phase:'strength_accumulation',weeks:2}],anchors:prefs.anchors.filter(a=>a!==baseAnchor),excludedExerciseIds:prefs.excludedExerciseIds};
             const lift=linked?{dayId:'d1',exerciseId:'barbell_bench',sets:3,role:'primary_strength'}:{...baseAnchor,sets:3,role:'primary_strength'};
-            check((linked||!!baseAnchor)&&draftStore.write({choices,lift,step:3}),'ordinary editable percentage builder draft');
+            check((linked||!!baseAnchor)&&draftStore.write({choices,lift,step:4}),'ordinary editable percentage builder draft');
             const makeUI=()=>createTrainingScreenSession(pc,{today:()=>barDay,clock:()=>barClock,newId:()=> 'percentage-builder-'+(++serial)});
             let ui=makeUI();await ui.select(barPlanId);
             const host=document.createElement('div');document.body.append(host);const root=createRoot(host);
@@ -5727,10 +5728,10 @@ export async function runBrowserWorkspacePilot(){
                     check(normalizeBuilderChoices(partial).reason==='BUILDER_LINKED_PERCENTAGE_GROUP_REQUIRED','canonical incomplete group refused');
                     ui=makeUI();await render('linked-partial-remount');await openDraft();
                     check(same(draftStore.read().choices,partial),'linked partial draft recovered');
-                    await go(4);(await wait(()=>button('Review new plan'),'review partial group')).click();
+                    await go(6);(await wait(()=>button('Review new plan'),'review partial group')).click();
                     await wait(()=>host.textContent.includes('For the same lift, add both Beginner main and FSL'),'mounted partial group refusal');
                     check(!button('Apply reviewed plan')&&same(before,await fork.read())&&same(partial,draftStore.read().choices),'mounted partial group refusal read only');
-                    await go(3);for(let i=1;i<f.anchors.length;i++)await addMember(i);
+                    await go(4);for(let i=1;i<f.anchors.length;i++)await addMember(i);
                     const exactDraft=structuredClone(draftStore.read().choices);
                     check(same(exactDraft.anchors,[...choices.anchors,...f.anchors]),'all linked authored roles and day assignments');
                     const normalized=normalizeBuilderChoices(exactDraft);
@@ -5739,7 +5740,7 @@ export async function runBrowserWorkspacePilot(){
                     check(canonical.status==='cycle_constructed_for_review','linked canonical construction '+JSON.stringify({scheme:authoring,reason:canonical.reason,detail:canonical.detail}).slice(0,10000));
                     const expected=canonical.proposal.weeks.flatMap(w=>w.sessions.flatMap(s=>s.exercises.filter(e=>e.prescription.percentageProtocol?.scheme===authoring)));
                     check(expected.length===f.weeks*f.parts.length&&canonical.proposal.weeks.every(w=>w.audit.status==='pass'),'linked full audited proposal');
-                    await go(4);
+                    await go(6);
                     const review=async()=>{(await wait(()=>button('Review new plan'),'review linked builder')).click();
                         await wait(()=>{const rejected=host.querySelector('[data-builder-review-refusal]');if(rejected)throw Error(rejected.textContent);return button('Apply reviewed plan');},'actual linked audited proposal');};
                     await review();
@@ -5880,24 +5881,24 @@ export async function runBrowserWorkspacePilot(){
                     await wait(()=>get()?.percentageStages?.[1]===3,'invalid stage choice persisted');
                     ui=makeUI();await render('staged-invalid-remount');await openDraft();
                     check(field('Block 2 GZCLP stage').value==='3','invalid authored draft remains editable after remount');
-                    await go(4);(await wait(()=>button('Review new plan'),'invalid stage review')).click();
+                    await go(6);(await wait(()=>button('Review new plan'),'invalid stage review')).click();
                     await wait(()=>host.textContent.includes('Review the explicit GZCLP stages'),'invalid sequence refusal');
                     check(!button('Apply reviewed plan')&&same(before,await fork.read()),'invalid sequence cannot construct');
-                    await go(3);change(field('Block 2 GZCLP stage'),2);
+                    await go(4);change(field('Block 2 GZCLP stage'),2);
                     await wait(()=>get()?.percentageStages?.[1]===2,'stage 2 retained');
                     change(field('Block 3 GZCLP stage'),3);
                     await wait(()=>same(get()?.percentageStages,[1,2,3,1]),'actual stage sequence persisted');
                     authored=get();
                     ui=makeUI();await render('staged-valid-remount');await openDraft();
                     check(same(get(),authored)&&field('Block 2 GZCLP stage').value==='2'&&field('Block 3 GZCLP stage').value==='3','all exact stages recovered');
-                    await go(4);check(host.querySelector('[data-builder-choice-details]')?.textContent.includes('1 → 2 → 3 → 1'),'actual staged summary');
+                    await go(6);check(host.querySelector('[data-builder-choice-details]')?.textContent.includes('1 → 2 → 3 → 1'),'actual staged summary');
                     const {normalizeBuilderChoices}=await import('./browser-builder-choices.mjs');
                     const {planAutomaticCycle}=await import('./automatic-intent.mjs');
                     // Real invalid placement, not a mocked error or a reduced
                     // construction policy. An upper-body compound cannot be
                     // required on the lower day of this ULPPL split.
                     const validDraftRecord=structuredClone(draftStore.read()),validDraft=validDraftRecord.choices;
-                    await go(3);change(field('Move Barbell Bench exposure'),'d2');
+                    await go(4);change(field('Move Barbell Bench exposure'),'d2');
                     await wait(()=>get()?.dayId==='d2','actual incompatible required lift placement');
                     const invalidDraft=structuredClone(draftStore.read().choices);
                     const invalid=normalizeBuilderChoices(invalidDraft);
@@ -5908,14 +5909,14 @@ export async function runBrowserWorkspacePilot(){
                         calendar:invalid.calendar,recordConstructionRecipe:true});
                     check(refusal.reason==='CONSTRUCTION_UNRESOLVED'&&refusal.detail?.reason==='REQUIRED_LIFT_UNAVAILABLE'&&same(before,await fork.read()),
                         'canonical incompatible placement refused '+JSON.stringify({reason:refusal.reason,detail:refusal.detail?.reason}));
-                    await go(4);(await wait(()=>button('Review new plan'),'actual incompatible placement review')).click();
+                    await go(6);(await wait(()=>button('Review new plan'),'actual incompatible placement review')).click();
                     const refusalPanel=await wait(()=>host.querySelector('[data-builder-review-refusal="CONSTRUCTION_UNRESOLVED"]'),'mounted refusal explanation');
                     await wait(()=>host.querySelector('main')?.getAttribute('aria-busy')==='false','refusal settled');
                     check(refusalPanel.textContent.includes('REQUIRED_LIFT_UNAVAILABLE')&&refusalPanel.textContent.includes('Nothing was saved')&&
                         !button('Apply reviewed plan')&&same(invalidDraft,draftStore.read().choices)&&same(before,await fork.read()),'actual refusal retains exact draft and workspace');
-                    await go(3);change(field('Move Barbell Bench exposure'),'d1');
+                    await go(4);change(field('Move Barbell Bench exposure'),'d1');
                     await wait(()=>same(draftStore.read()?.choices,validDraft),'corrected exact original placement');
-                    await go(4);check(!host.querySelector('[data-builder-review-refusal]'),'stale refusal cleared after editing choices');
+                    await go(6);check(!host.querySelector('[data-builder-review-refusal]'),'stale refusal cleared after editing choices');
                     builderRefusalEvidence={actual:true,reason:'CONSTRUCTION_UNRESOLVED',detail:'REQUIRED_LIFT_UNAVAILABLE',draftRetained:true,workspaceUnchanged:true,correctedPlacement:true,staleRefusalCleared:true};
                     const normalized=normalizeBuilderChoices(draftStore.read().choices);
                     check(normalized.status==='builder_ready','actual staged normalized intent');
@@ -5946,10 +5947,10 @@ export async function runBrowserWorkspacePilot(){
                     check(same((await fork.read()).plans,before.plans)&&same((await fork.read()).finishedWorkouts,before.finishedWorkouts),'staged creation exact undo');
                     check(same((await fork.read()).coachingReceipts,before.coachingReceipts),'staged creation undo preserves receipts');
                     // Exercise actual authored issuance without sacrificing the earlier exact creation undo.
-                    check(draftStore.write({...validDraftRecord,step:3}),'restore exact reviewed draft after staged creation undo');
+                    check(draftStore.write({...validDraftRecord,step:4}),'restore exact reviewed draft after staged creation undo');
                     ui=makeUI();await ui.select(barPlanId);await render('staged-reapply-remount');await openDraft();
                     check(same(draftStore.read().choices,validDraft),'reapplied staged draft retains exact authored choices');
-                    await go(4);await review();(await wait(()=>button('Apply reviewed plan'),'reapply actual staged plan')).click();
+                    await go(6);await review();(await wait(()=>button('Apply reviewed plan'),'reapply actual staged plan')).click();
                     await wait(()=>button('Undo last settings change')&&host.querySelector('main')?.getAttribute('aria-busy')==='false','staged reapply settled');
                     const reapplyState=await fork.read(),reapplied=reapplyState.plans.find(p=>p.preferences.name===name);
                     check(reapplied?.kind==='cycle'&&same(reapplied.preferences,plan.preferences)&&
@@ -5965,11 +5966,11 @@ export async function runBrowserWorkspacePilot(){
                 }else{
                 ui=makeUI();await render('percentage-builder-remount');await openDraft();
                 check(field('Lift loading protocol').value==='531'&&draftStore.read()?.choices.anchors.some(a=>same(a,authored)),'cold component draft recovery');
-                await go(4);(await wait(()=>button('Review new plan'),'incompatible review')).click();
+                await go(6);(await wait(()=>button('Review new plan'),'incompatible review')).click();
                 await wait(()=>host.textContent.includes('Every selected block must match the percentage protocol'),'explicit incompatible duration refusal');
                 check(!button('Apply reviewed plan')&&same(before,await fork.read()),'incompatible duration cannot construct');
-                await go(3);change(field('Weeks'),4);await wait(()=>draftStore.read()?.choices.phases[0].weeks===4,'compatible duration retained');
-                await go(4);check(host.querySelector('[data-builder-choice-details]')?.textContent.includes(name),'actual choice summary');
+                await go(5);change(field('Weeks'),4);await wait(()=>draftStore.read()?.choices.phases[0].weeks===4,'compatible duration retained');
+                await go(6);check(host.querySelector('[data-builder-choice-details]')?.textContent.includes(name),'actual choice summary');
                 const review=async()=>{(await wait(()=>button('Review new plan'),'review percentage builder')).click();await wait(()=>{const rejected=host.querySelector('[data-builder-review-refusal]');if(rejected)throw Error('actual audited percentage proposal: '+rejected.dataset.builderReviewRefusal+' '+rejected.textContent);return button('Apply reviewed plan');},'actual audited percentage proposal');};
                 await review();
                 const previewRows=[...host.querySelectorAll('[data-reviewed-percentage-protocol="531"]')];

@@ -27,7 +27,7 @@ import {compileReviewedLegacyPercentage} from './legacy-percentage-issuance-cont
 import {resolveLoadInventory,loadHundredths,validDeferredInventory} from './load-inventory.mjs';
 import {compileTechnique} from './technique-policy.mjs';
 import {reviewManualAmplifier,reviewManualAmplifierHold} from './technique-runtime.mjs';
-import {issueWorkout,reduceWorkout,restoreWorkout,workoutReceipts,validFreestyleIssuance,freestyleStockInventory,freestyleDeferredConvention,validFreestyleManualStock,reviewManualWarmupChange,reviewLiveSequence,reviewLiveExerciseAddition,reviewLiveSetAddition,hasManualAmplifierHold,workoutExercises,workoutExerciseBySlot} from './session-runtime.mjs';
+import {issueWorkout,reduceWorkout,restoreWorkout,workoutReceipts,validFreestyleIssuance,freestyleStockInventory,freestyleDeferredConvention,validFreestyleManualStock,reviewManualWarmupChange,reviewLiveSequence,reviewLiveExerciseAddition,reviewLiveSetAddition,hasManualAmplifierHold,workoutExercises,workoutExerciseBySlot,reviewRemainingWorkingLoad} from './session-runtime.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {liveCustomExerciseSnapshots,mergeHistoricalCustomCatalog,planCustomCatalog,validPlannedCustomRows,freestyleCatalogEntry} from './custom-exercise-catalog.mjs';
 import {reviewFinishedPerformance,reviewPRNotifications,referenceOnlyHistoryCoverage} from './performance-records.mjs';
@@ -1722,6 +1722,25 @@ export function reviewScheduledManualAmplifier(workspace,request){
     const verified=reviewManualAmplifier(c.state,review);
     return verified.status==='manual_amplifier_ready'?{...review,stages:verified.rows.map(r=>({stage:r.stage,load:r.target.load,unit:r.target.unit,reps:[...r.target.repRange],restBeforeSeconds:r.restBeforeSeconds}))}:fail(verified.reason);
 }
+// Level preview uses the actual workout equipment authority. Never trust
+// a weight list supplied by a UI. Freestyle may use its reviewed local stock.
+export function reviewScheduledRemainingWorkingLoad(workspace,{expectedWorkspaceRevision,expectedRevision,slotId,load}={}){
+    if(!validWorkspace(workspace)||workspace.revision!==expectedWorkspaceRevision)return fail('STALE_WORKSPACE');
+    const replay=restoreWorkout(workspace.activeWorkout);
+    if(replay.status!=='session_ready'||JSON.stringify(replay.state)!==JSON.stringify(workspace.activeWorkout))return fail('ACTIVE_WORKOUT_REPLAY_REQUIRED');
+    const state=replay.state,row=state.rows.find(r=>r.identity.slotId===slotId&&r.kind==='working'&&r.status==='pending');
+    if(!row)return fail('NO_REMAINING_WORKING_SETS');
+    let stock;
+    if(state.issuance.freestyle){
+        const inventory=freestyleStockForSlot(state,slotId)?.inventory;
+        stock=freestyleStockInventory(row.identity.exerciseId,inventory);
+    }else{
+        const binding=reviewGymBinding(workspace,row.identity);
+        if(binding.status==='gym_binding_ready')stock=resolveLoadInventory(binding.binding.inventory);
+    }
+    if(stock?.status!=='inventory_ready')return fail('LEVEL_REQUIRES_EXACT_STOCK');
+    return reviewRemainingWorkingLoad(state,{slotId,load,stock,expectedRevision});
+}
 export function applyScheduledWorkoutEvent(workspace,request){
     return applyScheduledWorkoutEventInternal(workspace,request,false);
 }
@@ -1746,6 +1765,12 @@ function applyScheduledWorkoutEventInternal(workspace,request,clockReviewed){
     if(!clockReviewed&&(workspace.workoutClockAnchor!==undefined||['recover_clock','pause_workout_duration','resume_workout_duration','reset_workout_duration'].includes(event.type)))
         return fail('CLOCKED_EVENT_REQUIRES_CLOCK_AUTHORITY');
     const state=restored.state;
+    if(event.type==='level_remaining'){
+        const q=event.review,fresh=reviewScheduledRemainingWorkingLoad(workspace,{expectedWorkspaceRevision:workspace.revision,
+            expectedRevision:state.revision,slotId:q?.slotId,load:q?.load});
+        if(event.approved!==true||fresh.status!=='remaining_working_load_review'||JSON.stringify(fresh)!==JSON.stringify(q))
+            return fail(fresh.reason??'EXACT_LEVEL_APPROVAL_REQUIRED',fresh);
+    }
     if(state.issuance.freestyle!==undefined)return applyFreestyleEvent(workspace,state,event);
     // A cold-replayed active trial must still possess its original
     // predecessor authority before recording another optional stage.

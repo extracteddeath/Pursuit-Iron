@@ -17,6 +17,7 @@ const raw={
     jt:{4:['squat_focus','bench_focus','deadlift_focus','press_focus']},
     gzclp:{4:['squat_focus','bench_focus','deadlift_focus','press_focus']},
     strength_fb:{3:['strength_full','strength_full','strength_full']},
+    sbd_power:{3:['squat_focus','bench_focus','deadlift_focus'],4:['squat_focus','bench_focus','deadlift_focus','upper']},
     ppl:byFrequency(['push','pull','legs'],[3,4,5,6]),
     ulppl:{5:['upper','lower','push','pull','legs']},
     pplul:{5:['push','pull','legs','upper','lower']},
@@ -142,4 +143,15 @@ export function validStrengthFullBlock(days,phase,weeks,anchors){
             return rows.length===2&&!!primary&&!!secondary&&primary.exerciseId!==secondary.exerciseId&&
                 rows.every(a=>Number.isInteger(a.sets)&&a.sets>=2&&a.sets<=5&&a.percentage===undefined&&a.percentageStages===undefined);
         })&&new Set(anchors.filter(a=>a.role==='primary_strength').map(a=>a.exerciseId)).size>=2;
+}
+
+// Fixed SBD strength wave: separate competition lift days and an optional
+// upper secondary bench exposure. Uses actual straight/top-backoff strength
+// curves rather than a generic named hypertrophy split or a fabricated TM.
+export function validSbdBlock(days,phase,weeks,anchors){
+    return phase==='strength_accumulation'&&Number.isInteger(weeks)&&weeks>=2&&[3,4].includes(days.length)&&
+        Array.isArray(anchors)&&anchors.length===days.length&&days.every((d,i)=>anchors.some(a=>a?.dayId===d.id&&
+            a.exerciseId===['back_squat','barbell_bench','conventional_deadlift','barbell_bench'][i]&&
+            a.role===(i===3?'secondary_strength':'primary_strength')&&a.sets===(i===3?3:4)&&
+            a.percentage===undefined&&a.percentageStages===undefined&&a.exposure===undefined));
 }

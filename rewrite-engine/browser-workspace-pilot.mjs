@@ -8091,9 +8091,22 @@ export async function runBrowserAutoCoachPilot(){
                     const scoped=await wait(scope,'scoped original pairing editor');
                     check(scoped.querySelectorAll('[data-live-sequence-slot]').length===1,'toolbar opens only selected exercise pair');
                     const beforeSuperset=await store.read();
-                    const reviewSuperset=async()=>{(await wait(()=>scope()?.querySelector('[data-live-superset-add]:not(:disabled)'),'review compatible live superset')).click();await wait(()=>host.querySelector('[data-live-sequence-review]')?.textContent.includes('Alternating superset'),'superset review');};
+                    const reviewSuperset=async()=>{
+                        const picker=await wait(()=>scope()?.querySelector('[data-live-partner-choice]'),'choose compatible superset partner');
+                        check([...picker.options].some(o=>o.value===slots[3]&&!o.disabled),'adjacent compatible partner offered');
+                        if(picker.value!==slots[3]){
+                            Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(picker,slots[3]);
+                            picker.dispatchEvent(new Event('change',{bubbles:true}));
+                            await wait(()=>scope()?.querySelector('[data-live-pair-mode]'),'explicit superset mode');
+                            check(!scope().querySelector('[data-live-pair-mode] input:checked')&&scope().querySelector('[data-live-partner-review]').disabled,'superset mode never preselected');
+                        }
+                        (await wait(()=>scope()?.querySelector('[data-live-pair-mode] input[value="superset"]:not(:disabled)'),'choose alternating superset')).click();
+                        check(same(beforeSuperset,await store.read()),'partner and mode selection read only');
+                        (await wait(()=>scope()?.querySelector('[data-live-partner-review]:not(:disabled)'),'review compatible live superset')).click();
+                        await wait(()=>host.querySelector('[data-live-sequence-review]')?.textContent.includes('Alternating superset'),'superset review');
+                    };
                     await reviewSuperset();
-                    (await wait(()=>button('Cancel sequential pair change'),'cancel scoped superset review')).click();
+                    (await wait(()=>button('Cancel pair selection'),'cancel scoped superset review')).click();
                     await wait(()=>scope()&&!host.querySelector('[data-live-sequence-review]'),'scoped review cancelled');
                     check(same(beforeSuperset,await store.read()),'scoped superset review cancellation changes no durable state');
                     await reviewSuperset();
@@ -8103,7 +8116,7 @@ export async function runBrowserAutoCoachPilot(){
                     (await wait(()=>host.querySelector('[data-workout-slot="'+slots[2]+'"]:not([hidden]) [data-workout-tool="ss"]:not(:disabled)'),'reopen original Superset tool')).click();
                     await wait(scope,'reopened scoped editor');
                     await reviewSuperset();
-                    (await wait(()=>button('Apply sequential pair change'),'apply alternating superset')).click();
+                    (await wait(()=>button('Apply selected pair'),'apply alternating superset')).click();
                     await wait(()=>!host.querySelector('[data-live-sequence-review]')&&host.querySelector('main')?.getAttribute('aria-busy')==='false','superset applied');
                     const supersetted=await store.read(),ss=supersetted.activeWorkout.executionGroups.find(g=>g.kind==='superset');
                     check(ss&&same(ss.optionIds,slots.slice(2))&&ss.schedule.recoverySecondsA>=90&&ss.schedule.recoverySecondsB>=90&&same(supersetted.activeWorkout.rows,active.rows)&&same(supersetted.activeWorkout.issuance,active.issuance)&&same(supersetted.plans,beforeSuperset.plans)&&same(supersetted.coachingReceipts,beforeSuperset.coachingReceipts),'live superset preserves exact prescriptions and receipts');

@@ -21,6 +21,7 @@ import {THEMES,readPresentationTheme,applyPresentationTheme} from '../modules/pr
 import {m3eColorRoles} from '../modules/m3e-foundation.js';
 import {requiresManualPrescriptionReview} from './manual-prescription-issuance.mjs';
 import {manualProgramPrescriptionBounds,personalExerciseOrderEditable,personalAuthoredRestEditable,personalMethodSwitchBounds} from './prescription-policy.mjs';
+import {programRestEditable} from './plan-operations.mjs';
 import {WorkoutExerciseRail,OriginalWorkoutLineup,OriginalWorkoutTimerFace} from '../modules/workout-exercise-rail.js';
 import {OriginalRestCard} from '../modules/workout-rest-actions.js';
 import {OriginalSetHeader,OriginalSetControls,OriginalEffortChoices,OriginalWorkoutTools,selectNumericInput as selectWorkoutNumericInput,dismissWorkoutNumericSelection,workoutNumericEnter,OriginalActualStepButton} from '../modules/original-workout-set-table.js';
@@ -1795,11 +1796,8 @@ function ProgramRestEditor({week,plan,busy,onReview,focusedDay=null,focusedSlot=
     const continuousScope=continuousPersonalRestScope(plan,week);
     if(plan.customCatalogSnapshots&&(plan.continuous&&!continuousScope||plan.archivedBlocks?.length||plan.futureBlockIntent||!plan.constructionRecipe))
         return h('p',{'data-personal-rest-protected':true},'This personal program week retains its reviewed rest targets. Renewal boundaries and archived training need separate review.');
-    const restEditable=(s,e)=>{
-        const p=e.prescription,reference=p.role==='hypertrophy_isolation'?90:p.role==='hypertrophy_compound'?150:null;
-        const continuousSelection=continuousScope&&continuousPersonalRestSelection(week,s,e);
-        return !(continuousScope&&!continuousSelection||reference===null||p.policyVersion!=='reference-prescription-v1'||((e.userOwned||week.protectedSlotIds?.includes(e.slotId))&&!continuousSelection&&!personalAuthoredRestEditable(week,s,e,planCustomCatalog(plan,EXERCISES)))||e.protected||p.owner==='manual'||p.progressionSelection?.source==='manual'&&!continuousSelection||Object.values(p.ownership??{}).includes('user')||p.advancedTechnique||p.strengthScheme||p.straightCurve||p.percentageProtocol||p.legacyPercentageReference||p.legacyAdvancedProgression||p.legacyEffortProfile||s.executionGroups?.some(g=>g.optionIds.includes(e.slotId)));
-    };
+    const catalog=planCustomCatalog(plan,EXERCISES);
+    const restEditable=(s,e)=>!!catalog&&programRestEditable(week,s,e,catalog,plan);
     return h('details',{'data-program-rest-editor':true},h(UiSummary,{variant:'disclosure'},'Edit programmed rest'),
         h('p',null,continuousScope?'Review rest for a saved personal exercise in this week only. The next week and Coach renewal are unchanged. Working sets, reps and effort stay unchanged.':'Review rest for an ordinary hypertrophy exercise in this week. Longer rest must still fit the saved session time. Working sets, reps and effort stay unchanged.'),
         focusedSlot&&!week.sessions.some(s=>s.dayId===focusedDay&&s.exercises.some(e=>e.slotId===focusedSlot&&restEditable(s,e)))&&h('p',{'data-program-slot-rest-protected':true},'This exercise retains its saved rest in the selected week.'),

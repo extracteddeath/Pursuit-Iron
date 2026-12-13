@@ -7994,6 +7994,22 @@ export async function runBrowserAutoCoachPilot(){
                     check(ss&&same(ss.optionIds,slots.slice(2))&&ss.schedule.recoverySecondsA>=90&&ss.schedule.recoverySecondsB>=90&&same(supersetted.activeWorkout.rows,active.rows)&&same(supersetted.activeWorkout.issuance,active.issuance)&&same(supersetted.plans,beforeSuperset.plans)&&same(supersetted.coachingReceipts,beforeSuperset.coachingReceipts),'live superset preserves exact prescriptions and receipts');
                     liveSupersetEvidence={review:true,applied:true,protectedWorkspace:true,rounds:ss.schedule.rounds,originalToolbar:true,cancel:true,dismiss:true,reopen:true};
                     check(!host.querySelector('[data-scoped-pair-editor]'),'successful scoped pairing closes editor');
+                    (await wait(()=>host.querySelector('[data-workout-lineup-trigger]'),'paired lineup link')).click();
+                    const pairedLineup=await wait(()=>host.querySelector('[data-live-exercise-order]'),'paired lineup');
+                    const pairSummary=slot=>pairedLineup.querySelector('[data-live-order-slot="'+slot+'"] [data-lineup-pair-summary]');
+                    check(slots.slice(0,2).every(slot=>pairSummary(slot)?.textContent.startsWith('Sequential pair · '))&&slots.slice(2).every(slot=>pairSummary(slot)?.textContent.startsWith('Alternating superset · ')),'lineup distinguishes actual sequential and alternating pairs');
+                    const lineupPair=pairedLineup.querySelector('[data-lineup-pair-action="'+slots[2]+'"]');
+                    check(lineupPair&&!lineupPair.disabled&&lineupPair.getBoundingClientRect().height>=47.5,'lineup offers accessible scoped pair action');
+                    lineupPair.click();
+                    await wait(scope,'lineup opens scoped pair editor');
+                    check(!host.querySelector('[data-live-exercise-order]'),'lineup closes before scoped review');
+                    (await wait(()=>scope()?.querySelector('[data-live-sequence-remove]:not(:disabled)'),'lineup unpair review')).click();
+                    await wait(()=>scope()?.querySelector('[data-live-sequence-review]'),'lineup unpair preview');
+                    check(same(supersetted,await store.read()),'lineup pair preview is read only');
+                    (await wait(()=>button('Close exercise pairing'),'dismiss lineup pair review')).click();
+                    await wait(()=>!scope(),'lineup pair review dismissed');
+                    check(same(supersetted,await store.read()),'lineup pair cancellation preserves durable state');
+                    console.log('M3E_LINEUP_PAIR_CONTEXT',JSON.stringify({sequential:true,alternating:true,scoped:true,touch:true,cancel:true,immutable:true}));
                 }
                 const orderedActive=(await store.read()).activeWorkout,executionRows=[],seenGroups=new Set();
                 for(const r of orderedActive.rows){const g=orderedActive.executionGroups.find(g=>g.rowIds.includes(r.id));if(!g)executionRows.push(r);else if(!seenGroups.has(g.id)){seenGroups.add(g.id);executionRows.push(...g.rowIds.map(id=>orderedActive.rows.find(x=>x.id===id)));}}

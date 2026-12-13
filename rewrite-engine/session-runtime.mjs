@@ -49,7 +49,7 @@ function validFirstStrengthDiscovery(ex,input){
     const top=scheme!==undefined;
     if(top?ex.role!=='primary_strength'||context!==undefined||!validStrengthScheme(scheme)||
         scheme.phase!=='strength_accumulation'||scheme.curve&&scheme.curve.week!==1||scheme.sets!==work.length:
-        !validProgressionContext(context)||context.phase!=='strength_accumulation'||
+        !validProgressionContext(context)||!['foundation','hypertrophy_accumulation','mixed_accumulation','strength_accumulation'].includes(context.phase)||
         !['double','linear','dynamic'].includes(context.method)||context.straightCurve&&context.straightCurve.week!==1||
         context.sets!==work.length)return false;
     return work.every((t,i)=>{
@@ -69,7 +69,7 @@ function validUnsetLoadExercise(ex,input){
     const extended=bodyweight||manual||q?.policyVersion==='first-exposure-load-v2';
     return (extended||q?.policyVersion==='first-exposure-load-v1')&&Object.keys(q).sort().join(',')==='inventory,policyVersion'&&
         !!input.planId&&!input.freestyle&&(extended||!input.shortSession)&&!input.temporarySession&&!input.interruptionReturn&&
-        ['hypertrophy_compound','hypertrophy_isolation'].includes(ex.role)&&
+        (['hypertrophy_compound','hypertrophy_isolation'].includes(ex.role)||manual&&['primary_strength','secondary_strength'].includes(ex.role))&&
         validProgressionContext(context)&&(bodyweight?context.method==='ladder':['double','dynamic','linear'].includes(context.method))&&
         ['foundation','hypertrophy_accumulation','mixed_accumulation','strength_accumulation'].includes(context.phase)&&
         !context.straightCurve&&!ex.strengthScheme&&!ex.percentageProtocol&&!ex.legacyPercentage&&!ex.legacyAdvancedIssuance&&

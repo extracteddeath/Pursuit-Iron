@@ -420,10 +420,10 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,comp
         Math.max(1000,Math.round(14000*1000/chestDirect.preferred)):1000;
     if(chestScale>1000&&input.phases?.some?.(p=>p?.phase==='hypertrophy_accumulation'))
         athlete.assumptions.focusedChestPolicy='advanced-five-day-chest-hypertrophy-v2';
-    // Two-day upper/lower is a narrowly scoped construction topology.
-    // It receives the same full reference bounds and independent audit;
-    // other splits still require their original minimum frequency.
-    if(!Array.isArray(input.days)||!int(input.days.length,input.split==='upper_lower'?2:3,6)||
+    // Preserve the original two-day Full Body option alongside two-day Upper/Lower.
+    // Both retain the same reference dose bounds and independent construction audit.
+    // Other topologies still require at least three days.
+    if(!Array.isArray(input.days)||!int(input.days.length,['upper_lower','full_body'].includes(input.split)?2:3,6)||
         input.days.some(d=>!d||!id(d.id)||!Object.hasOwn(INTENT,d.intent))||
         !splitMatches(input.split,input.days.map(d=>d.intent))||
         !Array.isArray(input.phases)||!int(input.phases.length,1,8))

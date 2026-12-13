@@ -8360,107 +8360,8 @@ export async function runBrowserAutoCoachPilot(){
             check(w.finishedWorkouts.at(-1).executionGroups.some(g=>g.schedule?.kind==='unequal_live_v1'),'unequal completed group cold replay');
             console.log('M3E_UNEQUAL_PAIR_MOUNTED',JSON.stringify({actual:true,review:true,explicitMode:true,exactOrder:true,tailRest:true,coldActive:true,receipts:true,coldCompleted:true,history:true}));
         }
-        // Real eight-set short-height fixture, issued by the same owner
-        // as every scheduled workout. Geometry is measured only after the
-        // installed app stylesheet and actual viewport are ready.
         if(typeof window.setDefinitiveCompactViewport==='function'){
-            const input8=structuredClone(shortInput),phase8=input8.phases[0];
-            phase8.id='compact-eight';phase8.weeks=1;
-            phase8.visits=phase8.visits.slice(0,1).map(v=>({...v,id:'upper:compact-eight-curl',requiredSets:8,minimumVisitSets:8,maximumSets:8}));
-            phase8.minimumWorkingSets=phase8.maximumWorkingSets=8;
-            input8.athleteDoseBounds=input8.athleteDoseBounds.slice(0,1).map(v=>({...v,min:8000,preferred:8000,max:8000}));
-            const before=await store.read(),made=await controller.reviewPlan({operation:'create_program',expectedWorkspaceRevision:before.revision,
-                targetPolicyVersion:'rewrite-v1',newPlanId:'browser-compact-eight',preferences:shortPrefs,
-                construction:{kind:'explicit',preferences:shortPrefs,input:input8},calendar:{}});
-            check(made.status==='operation_review','eight-set plan '+JSON.stringify(made).slice(0,2000));
-            check((await controller.acceptPlan(made,approved(made),'browser-compact-eight-create')).status==='transaction_committed','eight-set plan committed');
-            const date='2027-04-06',wall=Date.parse(date+'T15:00Z');
-            let sample={timebaseId:'compact-eight-clock',wallMs:wall,elapsedMs:0};
-            const ui=createTrainingScreenSession(controller,{today:()=>date,clock:()=>sample,newId:()=> 'compact-eight-ui-'+(++ids)});
-            check((await ui.select('browser-compact-eight')).status==='training_screen_ready','eight-set plan selected');
-            let startDiagnostic=null;
-            const observedUI={...ui,async reviewStart(request){const result=await ui.reviewStart(request);startDiagnostic={status:result.status,reason:result.reason,detail:result.detail};return result;}};
-            const host=document.createElement('div');document.body.append(host);const root=createRoot(host);
-            const wait=async(fn,msg)=>{const until=performance.now()+8000;while(performance.now()<until){const v=fn();if(v)return v;await new Promise(r=>setTimeout(r,20));}throw Error(msg+' '+JSON.stringify(startDiagnostic).slice(0,3000)+' '+(host.querySelector('main')?.innerText??host.innerText).slice(-2500));};
-            const button=title=>[...host.querySelectorAll('button')].find(b=>b.textContent===title&&!b.disabled);
-            const rowEl=id=>[...host.querySelectorAll('[data-row-id]')].find(e=>e.dataset.rowId===id);
-            const tick=ms=>{sample={...sample,wallMs:sample.wallMs+ms,elapsedMs:sample.elapsedMs+ms};};
-            try{
-                root.render(createElement(RewriteTrainingScreen,{session:observedUI}));
-                (await wait(()=>button('Start workout'),'eight-set prepare')).click();
-                const prep=await wait(()=>host.querySelector('[data-scheduled-preparation]:not([hidden])'),'eight-set equipment');
-                for(const field of prep.querySelectorAll('input[type=number]:not(:disabled)'))if(field.value==='')field.value='40';
-                (await wait(()=>button('Review prescribed sets'),'eight-set review')).click();
-                await wait(()=>startDiagnostic,'eight-set review response');
-                check(startDiagnostic.status==='workout_start_review','eight-set actual start review '+JSON.stringify(startDiagnostic).slice(0,3500));
-                (await wait(()=>button('Start reviewed workout'),'eight-set start')).click();
-                await wait(()=>host.querySelector('[data-row-id]'),'eight-set rendered');
-                const issued=await store.read(),rows=issued.activeWorkout.rows;
-                check(rows.length===8&&rows.every(r=>r.kind==='working'),'actual eight issued working sets');
-                for(const row of rows.slice(0,4)){
-                    tick(120000);
-                    const form=await wait(()=>rowEl(row.id)?.querySelector('form button[type=submit]:not(:disabled)')?.form,'first four actuals');
-                    form.elements.rir.value='2';form.requestSubmit();
-                    await wait(()=>rowEl(row.id)?.dataset.rowStatus==='performed'&&host.querySelector('main')?.getAttribute('aria-busy')==='false','four actuals settled');
-                }
-                const resting=await store.read();
-                check(resting.activeWorkout.rows.filter(r=>r.status==='performed').length===4&&!!resting.activeWorkout.timer,'four actuals and real rest');
-                check(!document.getElementById('root'),'isolated compact visual root');host.id='root';
-                const {readPresentationTheme,applyPresentationTheme}=await import('../modules/presentation-theme.js');
-                applyPresentationTheme(readPresentationTheme(),{storage:{setItem(){}}});
-                await window.prepareVerifiedOverviewStyles?.();
-                await window.setDefinitiveCompactViewport(360,640);
-                await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
-                const main=host.querySelector('main'),dock=host.querySelector('[data-workout-navigation]'),bounds=el=>el.getBoundingClientRect();
-                main.scrollTop=0;
-                const all=rows.map(r=>rowEl(r.id)),rects=all.map(bounds),frame=bounds(main),footer=bounds(dock),top=bounds(host.querySelector('[data-workout-header]'));
-                const geometry={width:innerWidth,height:innerHeight,rows:all.length,heights:rects.map(r=>r.height),
-                    contained:rects.every(r=>r.left>=frame.left-1&&r.right<=frame.right+1&&r.top>=top.bottom-1&&r.bottom<=frame.bottom+1),
-                    nonoverlap:rects.slice(1).every((r,i)=>r.top>=rects[i].bottom-1),
-                    touch:all.every(el=>bounds(el.querySelector('.wpb-compact-set-summary')).height>=47.9),
-                    rest:bounds(dock.querySelector('[data-rest-card]')).height>0,footerInFlow:footer.top>=frame.bottom-1&&footer.bottom<=innerHeight+1};
-                await window.captureVerifiedOverview?.('definitive-eight-set-resting-360x640');
-                check(geometry.rows===8&&geometry.heights.every(h=>h>=51&&h<=54)&&geometry.contained&&geometry.nonoverlap&&geometry.touch&&geometry.rest&&geometry.footerInFlow,'definitive eight-set fit '+JSON.stringify(geometry));
-                const activeRow=rowEl(rows[4].id),summary=activeRow.querySelector('.wpb-compact-set-summary');summary.click();
-                const reps=await wait(()=>activeRow.querySelector('input[name="reps"]'),'compact numeric editor');reps.focus();
-                await window.setDefinitiveCompactViewport(360,390);
-                await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
-                check(reps.isConnected&&document.activeElement===reps&&bounds(reps).height>=47.9,'focused compact numeric editor retained');
-                const navigationButtons=[...dock.querySelectorAll(':scope > button')];
-                check(navigationButtons.length>=2&&navigationButtons.every(b=>bounds(b).height===0),'temporary narrow keyboard dock removes only secondary navigation');
-                await window.captureVerifiedOverview?.('definitive-eight-set-keyboard-height');
-                reps.blur();await window.setDefinitiveCompactViewport(360,640);summary.click();
-                await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
-                check(navigationButtons.every(b=>b.isConnected&&bounds(b).height>=47.9),'normal compact dock returns after editing');
-                check(same(resting,await store.read()),'compact fit and keyboard-height changes do not write actuals');
-                (await wait(()=>host.querySelector('[data-compact-notes-open]:not(:disabled)'),'compact note entry')).click();
-                const noteForm=await wait(()=>host.querySelector('.wpb-compact-notes-dialog [data-note-form="new"]'),'actual compact note editor');
-                check(noteForm.elements.pinned&&host.querySelector('[data-note-scope]').value===rows[0].identity.exerciseId,'exact exercise note scope');
-                const noteText='Eight-set fixture: control the eccentric';
-                Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(noteForm.elements.noteText,noteText);
-                noteForm.elements.noteText.dispatchEvent(new Event('input',{bubbles:true}));
-                noteForm.elements.pinned.click();
-                await wait(()=>noteForm.querySelector('button[type="submit"]:not(:disabled)'),'note ready');
-                noteForm.requestSubmit();
-                await wait(()=>host.querySelector('.wpb-compact-notes-dialog [data-saved-note]')?.textContent.includes(noteText)&&host.querySelector('main')?.getAttribute('aria-busy')==='false','saved note visible');
-                const noted=await store.read();
-                check(same(noted.activeWorkout,resting.activeWorkout)&&same(noted.finishedWorkouts,resting.finishedWorkouts)&&same(noted.coachingReceipts,resting.coachingReceipts),'note save changes no active actuals, timer or history');
-                check(noted.trainingNotes.some(n=>n.text===noteText&&n.pinned&&n.scope.exerciseId===rows[0].identity.exerciseId),'exact saved pinned note');
-                await window.captureVerifiedOverview?.('definitive-compact-notes-saved');
-                (await wait(()=>host.querySelector('.wpb-compact-notes-dialog button[aria-label="Close Workout notes"]'),'close notes')).click();
-                await wait(()=>!host.querySelector('.wpb-compact-notes-dialog')&&rowEl(rows[4].id)?.isConnected,'logger returned');
-                console.log('M3E_COMPACT_NOTES_SAVE',JSON.stringify({actual:true,pinned:true,exactScope:true,activeUnchanged:true,timerUnchanged:true,historyUnchanged:true,returned:true}));
-                await window.setDefinitiveCompactViewport(393,852);
-                for(const row of rows.slice(4)){
-                    tick(120000);
-                    const form=await wait(()=>rowEl(row.id)?.querySelector('form button[type=submit]:not(:disabled)')?.form,'remaining actuals');
-                    form.requestSubmit();await wait(()=>rowEl(row.id)?.dataset.rowStatus==='performed'&&host.querySelector('main')?.getAttribute('aria-busy')==='false','remaining set settled');
-                }
-                (await wait(()=>button('Finish workout'),'finish eight-set fixture')).click();
-                await wait(()=>host.querySelector('[data-workout-completion]'),'eight-set completion');
-                w=await store.read();check(!w.activeWorkout&&w.coachingReceipts.filter(r=>r.workoutId===issued.activeWorkout.workoutId).flatMap(r=>r.sets).filter(r=>r.status==='performed').length===8,'eight actual receipts');
-                console.log('M3E_DEFINITIVE_EIGHT_SET_FIT',JSON.stringify({actual:true,geometry,keyboardHeightRetained:true,readOnly:true,receiptDose:true}));
-            }finally{root.unmount();host.remove();await window.setDefinitiveCompactViewport(393,852);}
+            w=await runDefinitiveCompactLoggerFixture({store,controller,shortInput,shortPrefs});
             await reopen();
         }
         const futureTopologyEvidence=await runFutureTopologyBrowserJourney({store,controller,check,same,createTrainingScreenSession,RewriteTrainingScreen,createElement,createRoot,EXERCISES,calendarToday});
@@ -8472,6 +8373,157 @@ export async function runBrowserAutoCoachPilot(){
     }finally{store?.close();owner.release();}
 }
 
+
+
+ // Shared actual fixture: the full regression batch and focused lane both
+ // call this same mounted journey; no synthetic rows or relaxed geometry.
+async function runDefinitiveCompactLoggerFixture({store,controller,shortInput,shortPrefs}){
+    const {createTrainingScreenSession}=await import('./browser-training-screen.mjs');
+    const {RewriteTrainingScreen}=await import('./browser-training-view.mjs');
+    const {createElement}=await import('react');
+    const {createRoot}=await import('react-dom/client');
+    const check=(v,m)=>{if(!v)throw Error(m);},same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+    const approved=r=>({accepted:true,fingerprint:r.approvalFingerprint});
+    let ids=0,w;
+    const input8=structuredClone(shortInput),phase8=input8.phases[0];
+    shortPrefs={...shortPrefs,liveAdjustmentEnabled:true,adaptiveRestEnabled:true};
+    phase8.id='compact-eight';phase8.weeks=1;
+    phase8.visits=phase8.visits.slice(0,1).map(v=>({...v,id:'upper:compact-eight-curl',requiredSets:8,minimumVisitSets:8,maximumSets:8}));
+    phase8.minimumWorkingSets=phase8.maximumWorkingSets=8;
+    input8.athleteDoseBounds=input8.athleteDoseBounds.slice(0,1).map(v=>({...v,min:8000,preferred:8000,max:8000}));
+    const before=await store.read(),made=await controller.reviewPlan({operation:'create_program',expectedWorkspaceRevision:before.revision,
+        targetPolicyVersion:'rewrite-v1',newPlanId:'browser-compact-eight',preferences:shortPrefs,
+        construction:{kind:'explicit',preferences:shortPrefs,input:input8},calendar:{}});
+    check(made.status==='operation_review','eight-set plan '+JSON.stringify(made).slice(0,2000));
+    check((await controller.acceptPlan(made,approved(made),'browser-compact-eight-create')).status==='transaction_committed','eight-set plan committed');
+    const date='2027-04-06',wall=Date.parse(date+'T15:00Z');
+    let sample={timebaseId:'compact-eight-clock',wallMs:wall,elapsedMs:0};
+    const ui=createTrainingScreenSession(controller,{today:()=>date,clock:()=>sample,newId:()=> 'compact-eight-ui-'+(++ids)});
+    check((await ui.select('browser-compact-eight')).status==='training_screen_ready','eight-set plan selected');
+    let startDiagnostic=null;
+    const observedUI={...ui,async reviewStart(request){const result=await ui.reviewStart(request);startDiagnostic={status:result.status,reason:result.reason,detail:result.detail};return result;}};
+    const host=document.createElement('div');document.body.append(host);const root=createRoot(host);
+    const wait=async(fn,msg)=>{const until=performance.now()+8000;while(performance.now()<until){const v=fn();if(v)return v;await new Promise(r=>setTimeout(r,20));}throw Error(msg+' '+JSON.stringify(startDiagnostic).slice(0,3000)+' '+(host.querySelector('main')?.innerText??host.innerText).slice(-2500));};
+    const button=title=>[...host.querySelectorAll('button')].find(b=>b.textContent===title&&!b.disabled);
+    const rowEl=id=>[...host.querySelectorAll('[data-row-id]')].find(e=>e.dataset.rowId===id);
+    const tick=ms=>{sample={...sample,wallMs:sample.wallMs+ms,elapsedMs:sample.elapsedMs+ms};};
+    try{
+        root.render(createElement(RewriteTrainingScreen,{session:observedUI}));
+        (await wait(()=>button('Start workout'),'eight-set prepare')).click();
+        const prep=await wait(()=>host.querySelector('[data-scheduled-preparation]:not([hidden])'),'eight-set equipment');
+        for(const field of prep.querySelectorAll('input[type=number]:not(:disabled)'))if(field.value==='')field.value='40';
+        (await wait(()=>button('Review prescribed sets'),'eight-set review')).click();
+        await wait(()=>startDiagnostic,'eight-set review response');
+        check(startDiagnostic.status==='workout_start_review','eight-set actual start review '+JSON.stringify(startDiagnostic).slice(0,3500));
+        (await wait(()=>button('Start reviewed workout'),'eight-set start')).click();
+        await wait(()=>host.querySelector('[data-row-id]'),'eight-set rendered');
+        const issued=await store.read(),rows=issued.activeWorkout.rows;
+        check(rows.length===8&&rows.every(r=>r.kind==='working'),'actual eight issued working sets');
+        for(const row of rows.slice(0,4)){
+            tick(120000);
+            const form=await wait(()=>rowEl(row.id)?.querySelector('form button[type=submit]:not(:disabled)')?.form,'first four actuals');
+            form.elements.rir.value='2';form.requestSubmit();
+            await wait(()=>rowEl(row.id)?.dataset.rowStatus==='performed'&&host.querySelector('main')?.getAttribute('aria-busy')==='false','four actuals settled');
+        }
+        const resting=await store.read();
+        check(resting.activeWorkout.rows.filter(r=>r.status==='performed').length===4&&!!resting.activeWorkout.timer,'four actuals and real rest');
+        check(!document.getElementById('root'),'isolated compact visual root');host.id='root';
+        const {readPresentationTheme,applyPresentationTheme}=await import('../modules/presentation-theme.js');
+        applyPresentationTheme(readPresentationTheme(),{storage:{setItem(){}}});
+        await window.prepareVerifiedOverviewStyles?.();
+        await window.setDefinitiveCompactViewport(360,640);
+        await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+        const main=host.querySelector('main'),dock=host.querySelector('[data-workout-navigation]'),bounds=el=>el.getBoundingClientRect();
+        main.scrollTop=0;
+        const all=rows.map(r=>rowEl(r.id)),rects=all.map(bounds),frame=bounds(main),footer=bounds(dock),top=bounds(host.querySelector('[data-workout-header]'));
+        const geometry={width:innerWidth,height:innerHeight,rows:all.length,heights:rects.map(r=>r.height),
+            contained:rects.every(r=>r.left>=frame.left-1&&r.right<=frame.right+1&&r.top>=top.bottom-1&&r.bottom<=frame.bottom+1),
+            nonoverlap:rects.slice(1).every((r,i)=>r.top>=rects[i].bottom-1),
+            touch:all.every(el=>bounds(el.querySelector('.wpb-compact-set-summary')).height>=47.9),
+            rest:bounds(dock.querySelector('[data-rest-card]')).height>0,footerInFlow:footer.top>=frame.bottom-1&&footer.bottom<=innerHeight+1};
+        await window.captureVerifiedOverview?.('definitive-eight-set-resting-360x640');
+        check(geometry.rows===8&&geometry.heights.every(h=>h>=51&&h<=54)&&geometry.contained&&geometry.nonoverlap&&geometry.touch&&geometry.rest&&geometry.footerInFlow,'definitive eight-set fit '+JSON.stringify(geometry));
+        const activeRow=rowEl(rows[4].id),summary=activeRow.querySelector('.wpb-compact-set-summary');summary.click();
+        const reps=await wait(()=>activeRow.querySelector('input[name="reps"]'),'compact numeric editor');reps.focus();
+        await window.setDefinitiveCompactViewport(360,390);
+        await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+        check(reps.isConnected&&document.activeElement===reps&&bounds(reps).height>=47.9,'focused compact numeric editor retained');
+        const navigationButtons=[...dock.querySelectorAll(':scope > button')];
+        check(navigationButtons.length>=2&&navigationButtons.every(b=>bounds(b).height===0),'temporary narrow keyboard dock removes only secondary navigation');
+        await window.captureVerifiedOverview?.('definitive-eight-set-keyboard-height');
+        reps.blur();await window.setDefinitiveCompactViewport(360,640);summary.click();
+        await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+        check(navigationButtons.every(b=>b.isConnected&&bounds(b).height>=47.9),'normal compact dock returns after editing');
+        check(same(resting,await store.read()),'compact fit and keyboard-height changes do not write actuals');
+        (await wait(()=>host.querySelector('[data-compact-notes-open]:not(:disabled)'),'compact note entry')).click();
+        const noteForm=await wait(()=>host.querySelector('.wpb-compact-notes-dialog [data-note-form="new"]'),'actual compact note editor');
+        check(noteForm.elements.pinned&&host.querySelector('[data-note-scope]').value===rows[0].identity.exerciseId,'exact exercise note scope');
+        const noteText='Eight-set fixture: control the eccentric';
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(noteForm.elements.noteText,noteText);
+        noteForm.elements.noteText.dispatchEvent(new Event('input',{bubbles:true}));
+        noteForm.elements.pinned.click();
+        await wait(()=>noteForm.querySelector('button[type="submit"]:not(:disabled)'),'note ready');
+        noteForm.requestSubmit();
+        await wait(()=>host.querySelector('.wpb-compact-notes-dialog [data-saved-note]')?.textContent.includes(noteText)&&host.querySelector('main')?.getAttribute('aria-busy')==='false','saved note visible');
+        const noted=await store.read();
+        check(same(noted.activeWorkout,resting.activeWorkout)&&same(noted.finishedWorkouts,resting.finishedWorkouts)&&same(noted.coachingReceipts,resting.coachingReceipts),'note save changes no active actuals, timer or history');
+        check(noted.trainingNotes.some(n=>n.text===noteText&&n.pinned&&n.scope.exerciseId===rows[0].identity.exerciseId),'exact saved pinned note');
+        await window.captureVerifiedOverview?.('definitive-compact-notes-saved');
+        (await wait(()=>host.querySelector('.wpb-compact-notes-dialog button[aria-label="Close Workout notes"]'),'close notes')).click();
+        await wait(()=>!host.querySelector('.wpb-compact-notes-dialog')&&rowEl(rows[4].id)?.isConnected,'logger returned');
+        console.log('M3E_COMPACT_NOTES_SAVE',JSON.stringify({actual:true,pinned:true,exactScope:true,activeUnchanged:true,timerUnchanged:true,historyUnchanged:true,returned:true}));
+        await window.setDefinitiveCompactViewport(393,852);
+        for(const row of rows.slice(4)){
+            tick(120000);
+            const form=await wait(()=>rowEl(row.id)?.querySelector('form button[type=submit]:not(:disabled)')?.form,'remaining actuals');
+            form.requestSubmit();await wait(()=>rowEl(row.id)?.dataset.rowStatus==='performed'&&host.querySelector('main')?.getAttribute('aria-busy')==='false','remaining set settled');
+        }
+        (await wait(()=>button('Finish workout'),'finish eight-set fixture')).click();
+        await wait(()=>host.querySelector('[data-workout-completion]'),'eight-set completion');
+        w=await store.read();check(!w.activeWorkout&&w.coachingReceipts.filter(r=>r.workoutId===issued.activeWorkout.workoutId).flatMap(r=>r.sets).filter(r=>r.status==='performed').length===8,'eight actual receipts');
+        console.log('M3E_DEFINITIVE_EIGHT_SET_FIT',JSON.stringify({actual:true,geometry,keyboardHeightRetained:true,readOnly:true,receiptDose:true}));
+    }finally{root.unmount();host.remove();await window.setDefinitiveCompactViewport(393,852);}
+
+    return w;
+}
+export async function runDefinitiveCompactLoggerPilot(){
+    const {openBrowserWorkspaceStore}=await import('./browser-workspace-store.mjs');
+    const {createAppStorageOwnership}=await import('../modules/app-storage-ownership.js');
+    const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
+    const {createBrowserTrainingController}=await import('./browser-training-controller.mjs');
+    const check=(v,m)=>{if(!v)throw Error(m);},same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+    const approved=r=>({accepted:true,fingerprint:r.approvalFingerprint});
+    const owner=createAppStorageOwnership(navigator.locks);await owner.acquire();
+    const legacy=localStorage.getItem('wpb:v1'),live=localStorage.getItem('wpb:live');
+    let store;
+    try{
+        store=await openBrowserWorkspaceStore({indexedDB,ownership:owner});
+        check(await store.initializeEmpty({accepted:true}),'isolated compact workspace initialized');
+        const controller=createBrowserTrainingController(store);
+        const shortPrefs={focus:['biceps','triceps'],includeWarmups:false,allowSupersets:true};
+        const shortInput={policyVersion:'explicit-phase-curves-v1',catalog:EXERCISES,equipment:['cable'],allowSupersets:true,
+            excludedExerciseIds:[],allowBodyweight:false,
+            athleteDoseBounds:[{id:'direct.biceps',min:8000,preferred:8000,max:8000,weight:3}],
+            phases:[{id:'compact-eight',phase:'hypertrophy_accumulation',weeks:1,doseCurve:{entryPermille:1000,exitPermille:1000},
+                days:[{id:'upper',maximumSeconds:2700,overheadSeconds:420,maxVisits:4,maxBarbellVisits:0}],
+                visits:[{id:'upper:compact-eight-curl',exerciseId:'cable_curl',dayId:'upper',requiredSets:8,minimumVisitSets:8,maximumSets:8,
+                    setupSeconds:45,activeSeconds:35,restSeconds:90,role:'hypertrophy_isolation',
+                    effortContext:{experience:'novice',volumeApproach:'balanced'}}],
+                minimumWorkingSets:8,maximumWorkingSets:8,minimumPreviousSetRatioPermille:1000,maximumPreviousSetRatioPermille:1000}]};
+        const gym={id:'short-gym',label:'Short-session gym',active:true,equipment:['cable'],
+            stocks:[{id:'short-stock',label:'Cable stock',inventory:{kind:'grid',unit:'lb',minimum:20,maximum:100,increment:2.5}}],
+            movements:[{exerciseId:'cable_curl',defaultId:'short-cable_curl',variants:[{id:'short-cable_curl',label:'Cable curl',active:true,stockId:'short-stock',attachments:['rope'],defaultAttachmentId:'rope'}]}]};
+        const request={operationId:'compact-gym-create',expectedWorkspaceRevision:(await store.read()).revision,expectedRegistryRevision:0,defaultGymId:gym.id,gyms:[gym]};
+        const reviewed=await controller.reviewGyms(request);
+        check(reviewed.status==='gym_registry_review','compact actual gym review '+JSON.stringify(reviewed).slice(0,2000));
+        check((await controller.saveGyms({request,review:reviewed,approval:approved(reviewed)})).status==='gym_registry_update_ready','compact actual gym saved');
+        const completed=await runDefinitiveCompactLoggerFixture({store,controller,shortInput,shortPrefs});
+        store.close();store=await openBrowserWorkspaceStore({indexedDB,ownership:owner});
+        check(same(completed,await store.read()),'compact completed cold replay');
+        check(localStorage.getItem('wpb:v1')===legacy&&localStorage.getItem('wpb:live')===live,'compact legacy storage unchanged');
+        return {actual:true,coldReplay:true,legacyUnchanged:true};
+    }finally{store?.close();owner.release();}
+}
 
 // Real persisted review/consent journey using the accepted six-workout topology fixture.
 async function runFutureTopologyBrowserJourney({store,controller,check,same,createTrainingScreenSession,RewriteTrainingScreen,createElement,createRoot,EXERCISES,calendarToday,anchored=false,phaseStrategy=false,renewed=false,initialReplay=false,rolling=false,advancedTopology=false,observedRecovery=false}){

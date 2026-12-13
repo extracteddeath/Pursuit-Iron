@@ -5376,8 +5376,11 @@ function BuilderForm({busy,onReview,failedReview,choices:q,setChoices:setQ,lift,
                 'Set a realistic schedule and available equipment.',
                 'Set muscle priorities and training options.',
                 'Choose required lifts and training blocks.',
-                'Check your choices before engine review.'
+                'Check your choices before creating your plan.'
             ][step])),
+        error&&h('div',{className:'wpb-rewrite-builder-correction','data-builder-correction':true,ref:errorRegion,tabIndex:-1},
+            h('p',{role:'status'},error.message),
+            error.stage!==null&&action('Edit '+BUILDER_STAGES[error.stage],()=>move(error.stage),busy,'tonal',{type:'button','data-builder-correction-stage':error.stage})),
         group('Training direction',[
         h('label',null,'Plan name',h(UiField,{required:true,maxLength:80,value:q.name,disabled:busy,onChange:e=>update('name',e.target.value)})),
         h('div',{className:'wpb-rewrite-builder-mode-group',role:'radiogroup','aria-label':'Training mode','data-builder-mode-choices':true},
@@ -5495,7 +5498,7 @@ function BuilderForm({busy,onReview,failedReview,choices:q,setChoices:setQ,lift,
                 ...(()=>{
                     const reviewGroup=(index,children)=>h('section',{key:index,className:'wpb-builder-review-section','data-builder-review-section':index},
                         h('header',null,h('h4',null,BUILDER_STAGES[index]),
-                            action('Edit '+BUILDER_STAGES[index],()=>move(index),busy,'text',{type:'button','data-builder-edit-stage':index})),...children);
+                            (!error||error.stage!==index)&&action('Edit '+BUILDER_STAGES[index],()=>move(index),busy,'text',{type:'button','data-builder-edit-stage':index})),...children);
                     return [
                         reviewGroup(0,[
                             h('strong',{className:'wpb-builder-review-plan-name'},q.name.trim()||'Unnamed plan'),
@@ -5568,9 +5571,7 @@ function BuilderForm({busy,onReview,failedReview,choices:q,setChoices:setQ,lift,
             failure.constrainedCoverage&&q.minutes<60&&q.count<=3&&h('p',null,'With only '+(q.minutes*q.count)+' minutes per week, consider a longer session or moving secondary lift exposures to distribute work. If you cannot add time, review a more limited set of focus muscles. Do not expect every high-volume target to fit.'),
             failure.constrainedCoverage&&q.minutes<60&&q.count<=3&&action('Review 60-minute sessions',()=>update('minutes',60),busy,'tonal'),
             BUILDER_SPLITS[q.split].some(n=>n>q.count)&&h('p',null,'Another training day may distribute the requested work more effectively. Changing the frequency requires reviewing lift placement.')),
-        error&&h('div',{className:'wpb-rewrite-builder-correction','data-builder-correction':true,ref:errorRegion,tabIndex:-1},
-            h('p',{role:'status'},error.message),
-            error.stage!==null&&action('Edit '+BUILDER_STAGES[error.stage],()=>move(error.stage),busy,'tonal',{type:'button','data-builder-correction-stage':error.stage})),
+
         h('div',{className:'wpb-rewrite-builder-actions'},step>0&&action('Previous step',()=>move(step-1),busy,'text',{type:'button'}),
             step<4&&action('Continue',()=>move(step+1),busy,'primary',{type:'button'}),
             step===4&&action('Review new plan',undefined,busy,'primary',{type:'submit'})));

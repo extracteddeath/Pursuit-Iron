@@ -6498,13 +6498,16 @@ export function RewriteTrainingScreen({session,builderDraftStore}){
     const focusedGymReview=page==='Gyms'&&gymChange?.proposal.workspaceRevision===screen?.workspaceRevision&&!!gymChange;
     const focusedScheduledPreparation=page==='Home'&&!active&&!!currentEquipment&&!focusedScheduledReview;
     const focusedHomeReview=focusedFreestyleReview||focusedScheduledReview||focusedScheduledPreparation;
-    const scheduledReviewAnchor=useRef(null),scheduledPreparationAnchor=useRef(null),returnToPreparation=useRef(false);
+    const scheduledReviewAnchor=useRef(null),scheduledPreparationAnchor=useRef(null),returnToPreparation=useRef(false),preparationFocused=useRef(false);
     const cancelScheduledReview=()=>{session.invalidateStartReview();returnToPreparation.current=true;setPreview(null);};
     const cancelScheduledPreparation=()=>{session.invalidateStartReview();returnToPreparation.current=false;setPreview(null);setEquipment(null);setArchivedReview(null);setArchivedLoads({});setMessage('');};
     useEffect(()=>{
+        if(!focusedScheduledPreparation)preparationFocused.current=false;
         if(busy)return;
-        const anchor=focusedScheduledReview?scheduledReviewAnchor.current:focusedScheduledPreparation?scheduledPreparationAnchor.current:null;
+        const focusPreparation=focusedScheduledPreparation&&(!preparationFocused.current||returnToPreparation.current);
+        const anchor=focusedScheduledReview?scheduledReviewAnchor.current:focusPreparation?scheduledPreparationAnchor.current:null;
         if(!anchor)return;
+        if(focusPreparation)preparationFocused.current=true;
         returnToPreparation.current=false;
         const root=trainingRoot.current,chrome=root?.querySelector('.wpb-rewrite-chrome');
         anchor.focus({preventScroll:true});

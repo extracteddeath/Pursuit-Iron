@@ -584,11 +584,23 @@ function reviewLiveSequenceInternal(state,q,catalog,replayPredecessor){
     }
     // Undo an ordinary pair action using independently replayed preceding
     // events, never a caller-provided previous group or arbitrary snapshot.
+    if(q.action==='unpair_issued'){
+        if(Object.keys(q).sort().join(',')!=='action,groupId,slotId'||!key(q.groupId))return refuse('INVALID_ISSUED_PAIR_REMOVAL');
+        const group=state.executionGroups.find(g=>g.id===q.groupId&&g.optionIds.includes(q.slotId));
+        const issued=state.issuance.executionGroups?.find(g=>g.id===q.groupId);
+        if(!group||!issued||!['ordered_sequence','superset'].includes(group.kind)||JSON.stringify(group.optionIds)!==JSON.stringify(issued.optionIds)||
+            state.timer?.executionGroupId===group.id||group.rowIds.some(id=>state.rows.find(r=>r.id===id)?.status!=='pending'))return refuse('ISSUED_PAIR_NOT_UNSTARTED');
+        if(state.issuance.freestyle||state.issuance.peakEvent||state.issuance.legacyPercentageShadow)return refuse('ISSUED_PAIR_SPECIALIZED_SCOPE_PROTECTED');
+        const members=group.optionIds.map(id=>state.issuance.exercises.find(e=>e.identity.slotId===id));
+        if(members.some(e=>!e||!['hypertrophy_isolation','hypertrophy_compound'].includes(e.role)||e.technique||e.amplifierHold||e.amplifierReentry||e.percentageProtocol||e.legacyPercentage||e.legacyAdvancedIssuance||e.strengthScheme||e.manualEffort||e.temporaryLoad||e.interruptionReturn)||
+            group.rowIds.some(id=>{const r=state.rows.find(x=>x.id===id);return !['warmup','working'].includes(r.kind)||r.manualSupplementalSet||r.issuedTarget.repBridge||r.issuedTarget.amrap||r.issuedTarget.percentage||r.issuedTarget.failure;}))return refuse('ISSUED_PAIR_SPECIALIZED_SCOPE_PROTECTED');
+        return {status:'live_sequence_review',action:'unpair_issued',group:structuredClone(group),optionIds:[...group.optionIds],plannedPairRetained:true};
+    }
     if(q.action==='undo_change'){
         if(Object.keys(q).sort().join(',')!=='action,slotId,sourceEventId'||!key(q.sourceEventId))return refuse('INVALID_LIVE_PAIR_UNDO');
         const prior=state.events.at(-1),choice=prior?.sequenceChange;
         if(prior?.type!=='edit_live_sequence'||prior.id!==q.sourceEventId||
-            !['add','add_superset','remove','convert'].includes(choice?.action))return refuse('LIVE_PAIR_UNDO_REQUIRES_LATEST_CHANGE');
+            !['add','add_superset','remove','convert','unpair_issued'].includes(choice?.action))return refuse('LIVE_PAIR_UNDO_REQUIRES_LATEST_CHANGE');
         let previous=replayPredecessor,maximum=0;
         if(!previous){
             let recovered=issueWorkoutWithPolicy(state.issuance,true),predecessor;
@@ -683,10 +695,11 @@ export function reviewLivePairOptions(state,{slotId,expectedRevision,includePart
     const group=state.executionGroups.find(g=>g.optionIds.includes(slotId));
     const choices=group?[{slotId,action:'remove'},{slotId,action:'convert',groupId:group.id,kind:group.kind==='superset'?'ordered_sequence':'superset'}]:
         [{slotId,action:'add'},{slotId,action:'add_superset'}];
+    if(group&&state.issuance.executionGroups?.some(g=>g.id===group.id)&&!state.issuance.freestyle)choices.push({slotId,action:'unpair_issued',groupId:group.id});
     const beforeSlots=[...new Set(state.rows.map(r=>r.identity.slotId))],prior=state.events.at(-1);
     if(group&&prior?.sequenceChange?.action==='select'&&group.id==='live-sequence:'+prior.id)
         choices.push({slotId,action:'undo_selection',sourceEventId:prior.id});
-    if(prior?.type==='edit_live_sequence'&&['add','add_superset','remove','convert'].includes(prior.sequenceChange?.action)&&
+    if(prior?.type==='edit_live_sequence'&&['add','add_superset','remove','convert','unpair_issued'].includes(prior.sequenceChange?.action)&&
         (prior.sequenceChange.slotId===slotId||group?.optionIds.includes(prior.sequenceChange.slotId)))
         choices.push({slotId,action:'undo_change',sourceEventId:prior.id});
     const partners=group||includePartners!==true?[]:beforeSlots.filter(id=>id!==slotId).map(partnerSlotId=>({partnerSlotId,options:['ordered_sequence','superset'].map(kind=>{
@@ -1092,7 +1105,7 @@ function reduceWorkoutInternal(state,event,replay){
             if(review.status!=='live_sequence_review')return refuse(review.reason);
             if(review.orderedRowIds){const byId=new Map(next.rows.map(r=>[r.id,r]));next.rows=review.orderedRowIds.map(id=>byId.get(id));}
             if(review.action==='undo_change')next.executionGroups=review.restoredGroups;
-            else if(['remove','undo_selection'].includes(review.action))next.executionGroups=next.executionGroups.filter(g=>g.id!==review.group.id);
+            else if(['remove','undo_selection','unpair_issued'].includes(review.action))next.executionGroups=next.executionGroups.filter(g=>g.id!==review.group.id);
             else{
                 const id='live-sequence:'+event.id;
                 if(!key(id)||next.executionGroups.some(g=>g.id===id))return refuse('LIVE_SEQUENCE_ID_CONFLICT');

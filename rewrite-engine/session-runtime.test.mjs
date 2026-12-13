@@ -580,3 +580,18 @@ test('repeated pair Undo reconstructs from a single forward replay without recur
     assert.deepEqual(current.executionGroups,s.executionGroups);assert.deepEqual(current.rows,s.rows);assert.equal(current.events.length,48);
     assert.deepEqual(restoreWorkout(current).state,current);
 });
+
+
+test('ordinary planned pair may be removed for this workout only and exact Undo retains original issued group',()=>{
+    const initial=start(),s=issueWorkout({...initial.issuance,exercises:initial.issuance.exercises.map(e=>({...e,role:'hypertrophy_isolation'})),executionGroups:[{id:'planned-a-b',kind:'ordered_sequence',optionIds:['a','b'],schedule:null}]}).state;
+    assert.ok(s);const g=s.executionGroups[0],choice={action:'unpair_issued',slotId:'a',groupId:g.id};
+    assert.equal(reviewLiveSequence(s,choice).status,'live_sequence_review');assert.equal(reviewLiveSequence(s,choice).plannedPairRetained,true);
+    assert.equal(reviewLiveSequence(s,{action:'remove',slotId:'a'}).reason,'LIVE_SEQUENCE_UNSTARTED_AUTHORED_GROUP_REQUIRED');
+    const removed=apply(s,'edit_live_sequence',{approved:true,sequenceChange:choice});
+    assert.deepEqual(removed.executionGroups,[]);assert.deepEqual(removed.rows,s.rows);assert.deepEqual(removed.issuance,s.issuance);
+    assert.deepEqual(restoreWorkout(removed).state,removed);
+    const undone=apply(removed,'edit_live_sequence',{approved:true,sequenceChange:{action:'undo_change',slotId:'a',sourceEventId:removed.events.at(-1).id}});
+    assert.deepEqual(undone.executionGroups,s.executionGroups);assert.deepEqual(restoreWorkout(undone).state,undone);
+    const first=apply(s,'complete',{rowId:g.rowIds[0],actual:actual()});assert.equal(reviewLiveSequence(first,choice).reason,'ISSUED_PAIR_NOT_UNSTARTED');
+    console.log('M3E_ISSUED_PAIR_LOCAL_REMOVAL',JSON.stringify({localOnly:true,issuedRetained:true,setsRetained:true,startedProtected:true,exactUndo:true,coldReplay:true}));
+});

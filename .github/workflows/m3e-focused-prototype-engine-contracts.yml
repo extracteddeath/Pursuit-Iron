@@ -59,6 +59,7 @@ jobs:
           grep -F '# M3E_UNCONFIGURED_GYM_ACTUAL_LOGGING ' "$RUNNER_TEMP/prototype-first-load.log"
           grep -F '# M3E_UNCONFIGURED_BODYWEIGHT_LADDER ' "$RUNNER_TEMP/prototype-first-load.log"
           grep -F '# M3E_SESSION_ONLY_SUBSTITUTION ' "$RUNNER_TEMP/prototype-first-load.log"
-          node --test --test-name-pattern='restored original structural families|two-day Full Body retains original frequency|strict creation intent' rewrite-engine/browser-builder-draft.test.mjs | tee "$RUNNER_TEMP/prototype-original-topology.log"
+          node --test --test-name-pattern='restored original structural families|two-day Full Body retains original frequency|custom authored weekly topology|strict creation intent' rewrite-engine/browser-builder-draft.test.mjs | tee "$RUNNER_TEMP/prototype-original-topology.log"
           grep -F '# M3E_ORIGINAL_STRUCTURAL_SPLIT_INTENT ' "$RUNNER_TEMP/prototype-original-topology.log"
           grep -F '# M3E_TWO_DAY_FULL_BODY_CONSTRUCTION ' "$RUNNER_TEMP/prototype-original-topology.log"
+          grep -F '# M3E_CUSTOM_AUTHORED_TOPOLOGY ' "$RUNNER_TEMP/prototype-original-topology.log"

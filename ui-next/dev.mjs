@@ -93,9 +93,16 @@ export async function simulate(session,n=6,{startDay}={}){
         globalThis.__devToday=day;
         let s=await session.read();
         const ex=s.view?.nextSession?.session?.exercises??[];
-        const cal=ex.filter(e=>e.prescription?.loadStatus==='calibration_or_verified_history_required')
-            .map(e=>({slotId:e.slotId,load:guess[stockOf(e.exerciseId)]??50}));
-        const r=await session.reviewStart({workspaceRevision:s.workspaceRevision,calibrations:cal});
+        // Ask only for loads the engine refuses without (like Prep); everything
+        // else starts unset and gets an actual weight below.
+        const cal=[];let r;
+        for(let k=0;k<20;k++){
+            r=await session.reviewStart({workspaceRevision:s.workspaceRevision,calibrations:cal});
+            const slot=r.reason==='LOAD_REVIEW_REQUIRED'&&r.detail?.reviewed?.reason==='CALIBRATION_REQUIRED'?r.detail.slotId:null;
+            if(!slot)break;
+            const e=ex.find(x=>x.slotId===slot);
+            cal.push({slotId:slot,load:guess[stockOf(e?.exerciseId)]??50,...(e?.prescription?.strengthScheme?{kind:'initial_top_set'}:{})});
+        }
         if(r.status!=='workout_start_review')throw Error('simulate review '+i+': '+JSON.stringify(r).slice(0,400));
         const a=await session.acceptStart({});
         if(a.status!=='training_ready'&&a.status!=='training_screen_ready')throw Error('simulate start '+i+': '+JSON.stringify(a).slice(0,300));
@@ -104,7 +111,14 @@ export async function simulate(session,n=6,{startDay}={}){
             const row=w?.rows.find(x=>x.status==='pending');if(!row)break;
             const t=row.target??row.issuedTarget;
             const reps=Array.isArray(t.reps)?((i+guard)%3===0?t.reps[1]:t.reps[0]):t.reps;
-            const actual={load:t.load,unit:t.unit,reps,
+            // Unset first-exposure target: a stock load near the usual guess.
+            let load=t.load;
+            if(load==null){
+                const g=guess[stockOf(row.identity.exerciseId)]??50,st=s.view.actualEntryStock?.bySlotId?.[row.identity.slotId]?.loads?.map(x=>x/100);
+                load=st?.length?st.reduce((b,x)=>Math.abs(x-g)<Math.abs(b-g)?x:b,st[0]):g;
+                if(row.kind!=='warmup'&&load<=0)load=st?.find(x=>x>0)??g;
+            }
+            const actual={load,unit:t.unit,reps,
                 ...(row.kind==='warmup'?{rir:null}:{rir:t.rir??2,rirSource:'reported'})};
             const e=await session.event({workspaceRevision:s.workspaceRevision,workoutRevision:w.revision,type:'complete',rowId:row.id,actual});
             if(e.status!=='training_ready')throw Error('simulate complete '+i+': '+JSON.stringify(e).slice(0,500));

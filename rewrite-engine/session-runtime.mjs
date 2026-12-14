@@ -1102,10 +1102,12 @@ function reduceWorkoutInternal(state,event,replay){
         const approved=state.percentageDiscoveries?.find(d=>d.slotId===ex?.identity.slotId);
         // Until the full specialized composition contract is implemented,
         // only straight logging and timer commands may alter this workout.
-        if(!['complete','skip','undo','edit_actual','correct_finished_actual','finish','approve_percentage_discovery',
+        if(!['complete','skip','undo','edit_actual','correct_finished_actual','finish','approve_percentage_discovery','abandon_percentage_discovery',
             'pause_workout_duration','resume_workout_duration','reset_workout_duration','recover_clock','control_rest','adjust_rest','dismiss_rest'].includes(event.type))
             return refuse('DEFERRED_PERCENTAGE_COMPOSITION_REQUIRES_REVIEW');
-        if(event.type==='finish'&&deferred.some(e=>!state.percentageDiscoveries?.some(d=>d.slotId===e.identity.slotId)))
+        const unresolved=deferred.some(e=>!state.percentageDiscoveries?.some(d=>d.slotId===e.identity.slotId));
+        if(unresolved&&row&&!ex&&['complete','skip'].includes(event.type))return refuse('CALIBRATION_MUST_BE_RESOLVED_FIRST');
+        if(event.type==='finish'&&unresolved)
             return refuse('DEFERRED_PERCENTAGE_APPROVAL_REQUIRED');
         if(ex){
             if(row.kind==='working'&&!approved)return refuse('DEFERRED_PERCENTAGE_APPROVAL_REQUIRED');
@@ -1170,6 +1172,21 @@ function reduceWorkoutInternal(state,event,replay){
         return ok(next,'HISTORY_ACTUAL_CORRECTED');
     }
     switch(event.type){
+        case 'abandon_percentage_discovery':{
+            const selected=deferred[0],slotId=selected?.identity.slotId;
+            if(event.approved!==true||row||event.actual!==undefined||event.target!==undefined||
+                deferred.length!==1||event.slotId!==slotId||state.percentageDiscoveries?.length||
+                state.rows.some(r=>r.status==='performed'&&(r.kind!=='warmup'||r.identity.slotId!==slotId)))
+                return refuse('EXACT_UNAPPROVED_CALIBRATION_ABANDONMENT_REQUIRED');
+            // Reopen the scheduled occurrence at the owner boundary. The
+            // calibration itself remains a finished, replayable actual.
+            for(const r of next.rows.filter(r=>r.status==='pending')){
+                r.status='skipped';r.completedAt=event.at;r.omissionReason='CALIBRATION_ABANDONED';
+            }
+            next.abandonedPercentageDiscovery={slotId,eventId:event.id};
+            next.status='finished';next.finishedAt=event.at;next.timer=null;
+            break;
+        }
         case 'approve_percentage_discovery':{
             const review=sameWorkoutPercentageReview(state,{slotId:event.review?.slotId,basisRevision:event.review?.basisRevision});
             if(event.approved!==true||row||event.actual!==undefined||event.target!==undefined||
@@ -1627,7 +1644,7 @@ export function workoutReceipts(state){
     const grouped=new Map(),slots=new Map();
     const partialSources=new Set(state.rows.filter(r=>r.kind==='working'&&r.status==='performed'&&!r.liveSubstituted&&
         state.rows.some(s=>s.identity.slotId===r.identity.slotId&&s.liveSubstituted)).map(r=>r.identity.slotId));
-    for(const r of state.rows)if(r.kind==='working'&&!r.manualSupplementalSet&&(!r.liveSubstituted||partialSources.has(r.identity.slotId))){
+    for(const r of state.rows)if(!state.abandonedPercentageDiscovery&&r.kind==='working'&&!r.manualSupplementalSet&&(!r.liveSubstituted||partialSources.has(r.identity.slotId))){
         const slot=slots.get(r.identity.slotId)??[];slot.push(r);slots.set(r.identity.slotId,slot);
         const id=identityKey(r.identity),group=grouped.get(id)??[];
         group.push(r);grouped.set(id,group);
@@ -1716,7 +1733,7 @@ export function workoutReceipts(state){
         target:structuredClone(r.issuedTarget),completedAt:r.completedAt,
         ...(r.stopReason?{stopReason:r.stopReason}:{})
     }));
-    const warmupReceipts=state.rows.filter(r=>r.kind==='warmup').map(r=>({
+    const warmupReceipts=state.rows.filter(r=>r.kind==='warmup'&&(!state.abandonedPercentageDiscovery||r.status==='performed')).map(r=>({
         workoutId:state.workoutId,rowId:r.id,identity:structuredClone(r.identity),
         status:r.status,target:structuredClone(r.issuedTarget),actual:structuredClone(r.actual),
         completedAt:r.completedAt,...(r.omissionReason?{omissionReason:r.omissionReason}:{})

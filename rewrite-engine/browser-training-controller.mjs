@@ -1,7 +1,7 @@
 import {reviewScheduledPercentageDiscovery} from './scheduled-workout.mjs';
 import {verifiedPercentageLateEntry} from './percentage-omission.mjs';
 import {reviewProgramIntegrity} from './program-integrity.mjs';
-import {reviewFinishedWorkoutRemovalPreflight,reviewFinishedWorkoutRemoval,commitFinishedWorkoutRemoval,reviewFinishedWorkoutRemovalUndo,commitFinishedWorkoutRemovalUndo} from './finished-workout-removal.mjs';
+import {reviewFinishedWorkoutRemovalPreflight,reviewFinishedWorkoutRemoval,commitFinishedWorkoutRemoval,reviewFinishedWorkoutRemovalUndo,commitFinishedWorkoutRemovalUndo,readFinishedWorkoutRemovals} from './finished-workout-removal.mjs';
 import {reviewCsvHistoryImport,commitCsvHistoryImport,readCsvHistoryImports} from './csv-history-import.mjs';
 import {trainingProfileIndex,readTrainingProfile,applyProfileEvent,commitProfileEvent,projectBodyWeightTrend,projectBodyMeasurementTrend,reviewHistoricalBodyWeight,savedStrengthOptions,readArchivedExerciseGoals,archivedGoalCopyValue} from './training-profile.mjs';
 import {isUnconfiguredWorkoutIdentity} from './manual-workout-context.mjs';
@@ -1622,6 +1622,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
         },
         async reviewFinishedWorkoutRemoval(request){const {EXERCISES:catalog}=await import('../modules/next-engine/exercise-db.js');return reviewFinishedWorkoutRemoval(await store.read(),catalog,clone(request));},
         async acceptFinishedWorkoutRemoval(args){const {EXERCISES:catalog}=await import('../modules/next-engine/exercise-db.js');return commitFinishedWorkoutRemoval(store,catalog,clone(args));},
+        async readFinishedWorkoutRemovals(request){return readFinishedWorkoutRemovals(await store.read(),clone(request));},
         async reviewFinishedWorkoutRemovalUndo(request){return reviewFinishedWorkoutRemovalUndo(await store.read(),clone(request));},
         async acceptFinishedWorkoutRemovalUndo(args){return commitFinishedWorkoutRemovalUndo(store,clone(args));},
         async readProgramIntegrity({workspaceRevision,asOf}={}){

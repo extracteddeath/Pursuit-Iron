@@ -6512,9 +6512,10 @@ test('actual standalone finished workout removal preflight preserves all stored 
     assert.equal(gr.status,'gym_registry_review');
     let current=(await applyGymRegistryUpdate(initial,{request:q,review:gr,approval:{accepted:true,fingerprint:gr.approvalFingerprint}})).workspace;
     const before=structuredClone(current);
+    let loseResponse=false;
     const store={read:async()=>structuredClone(current),compareAndSwap:async(expected,next)=>{
         if(expected.revision!==current.revision||expected.fingerprint!==await fingerprint(current))return false;
-        current=structuredClone(next);return true;
+        current=structuredClone(next);if(loseResponse){loseResponse=false;throw Error('lost response after write');}return true;
     }};
     let elapsedMs=0,ids=0;
     const clock=()=>({wallMs:Date.parse('2026-12-01T15:00:00Z')+elapsedMs,elapsedMs,timebaseId:'freestyle-blank-weight'});
@@ -6569,22 +6570,52 @@ test('actual standalone finished workout removal preflight preserves all stored 
     assert.equal((await screen.acceptFinishedWorkoutRemoval({accepted:false,fingerprint:removal.approvalFingerprint})).reason,'EXACT_REMOVAL_APPROVAL_REQUIRED');
     assert.equal((await screen.acceptFinishedWorkoutRemoval({accepted:true,fingerprint:'bad'})).reason,'EXACT_REMOVAL_APPROVAL_REQUIRED');
     assert.deepEqual(current,saved);
+    loseResponse=true;
+    const uncertain=await screen.acceptFinishedWorkoutRemoval({accepted:true,fingerprint:removal.approvalFingerprint});
+    assert.equal(uncertain.reason,'PERSISTENCE_RESULT_UNKNOWN');
+    assert.equal(screen.cancelFinishedWorkoutRemoval().reason,'REMOVAL_RETRY_REQUIRED');
     const removed=await screen.acceptFinishedWorkoutRemoval({accepted:true,fingerprint:removal.approvalFingerprint});
-    assert.equal(removed.status,'finished_workout_removed',JSON.stringify(removed));
+    assert.equal(removed.status,'finished_workout_removal_already_applied',JSON.stringify(removed));
+    assert.equal(current.finishedWorkoutRemovalJournal.length,1);
     assert.equal(current.finishedWorkouts.length,0);assert.equal(current.coachingReceipts.length,0);
     assert.deepEqual(current.gymRegistry,saved.gymRegistry);
     const {reservedRemovedWorkoutIds,verifyFinishedWorkoutRemovalJournal}=await import('./finished-workout-removal-journal.mjs');
     assert.equal(reservedRemovedWorkoutIds(current).has(finished.workoutId),true);
     assert.equal(await verifyFinishedWorkoutRemovalJournal(current),true);
-    const {createEncryptedWorkspaceBackup,verifyEncryptedWorkspaceBackup}=await import('./workspace-backup.mjs');
+    const {reviewFreestyleIssuance,startScheduledWorkout}=await import('./scheduled-workout.mjs');
+    assert.equal(reviewFreestyleIssuance(current,{...preview.request,expectedWorkspaceRevision:current.revision}).reason,'WORKOUT_ID_ALREADY_USED');
+    assert.equal(startScheduledWorkout(current,{expectedWorkspaceRevision:current.revision,workoutId:finished.workoutId,today:'2026-12-01',issuedAt:clock().wallMs}).reason,'WORKOUT_ID_ALREADY_USED');
+    const {reviewCsvHistoryImport}=await import('./csv-history-import.mjs');
+    const csv='date,workout,program,exercise,set,kind,status,load,unit,reps,rir,rpe_source\r\n'+
+        '2026-12-01,'+finished.workoutId+',Freestyle,Curl,1,working,performed,30,lb,12,2,reported\r\n';
+    const duplicate=await reviewCsvHistoryImport(current,{workspaceRevision:current.revision,csv});
+    assert.equal(duplicate.status,'csv_history_import_unchanged',JSON.stringify(duplicate));
+    const {createEncryptedWorkspaceBackup,verifyEncryptedWorkspaceBackup,reviewWorkspaceRestore,restoreWorkspaceBackup}=await import('./workspace-backup.mjs');
     const backup=await createEncryptedWorkspaceBackup(current,'synthetic-removal-password');
     assert.equal(backup.status,'encrypted_backup_ready',JSON.stringify(backup).slice(0,500));
     assert.equal((await verifyEncryptedWorkspaceBackup(backup.backup,'synthetic-removal-password')).status,'encrypted_backup_verified');
+    let destination={revision:0,plans:[],history:[]};
+    const restoreStore={read:async()=>structuredClone(destination),compareAndSwapRestore:async(expected,next)=>{
+        if(expected.revision!==destination.revision||expected.fingerprint!==await fingerprint(destination))return false;
+        destination=structuredClone(next);return true;}};
+    const safety=await createEncryptedWorkspaceBackup(destination,'synthetic-safety-password');
+    const rr=await reviewWorkspaceRestore(destination,backup.backup,'synthetic-removal-password');
+    assert.equal(rr.status,'workspace_restore_review',JSON.stringify(rr));
+    assert.ok(rr.proposal.replacementCoverage.some(x=>x.key==='finishedWorkoutRemovalJournal'&&x.replacement===1));
+    assert.equal((await restoreWorkspaceBackup(restoreStore,{backup:backup.backup,password:'synthetic-removal-password',review:rr,
+        approval:{accepted:true,fingerprint:rr.approvalFingerprint},safetyBackup:safety.backup,safetyPassword:'synthetic-safety-password'})).status,'workspace_restored');
+    assert.equal(destination.finishedWorkouts.length,0);assert.equal(destination.finishedWorkoutRemovalUndo,undefined);
+    assert.equal(reservedRemovedWorkoutIds(destination).has(finished.workoutId),true);
+    assert.equal(await verifyFinishedWorkoutRemovalJournal(destination),true);
     const corruptRemoval=structuredClone(current);corruptRemoval.finishedWorkoutRemovalUndo.retained.snapshot.value.rows[0].actual.load=999;
     assert.equal(await verifyFinishedWorkoutRemovalJournal(corruptRemoval),false);
     current=JSON.parse(JSON.stringify(current));
     const reopened=createTrainingScreenSession(createBrowserTrainingController(store),{clock,today:()=> '2026-12-01',newId:()=> 'freestyle-blank-'+(++ids)});
     await reopened.read();
+    const removedHistory=await reopened.readFinishedWorkoutRemovals({workspaceRevision:current.revision});
+    assert.equal(removedHistory.status,'finished_workout_removal_history_ready');
+    assert.equal(removedHistory.entries[0].removalId,removed.receipt.operationId);
+    assert.equal(removedHistory.entries[0].mayUndo,true);
     const undo=await reopened.reviewFinishedWorkoutRemovalUndo({workspaceRevision:current.revision,removalId:removed.receipt.operationId});
     assert.equal(undo.status,'finished_workout_removal_undo_review',JSON.stringify(undo));
     const stale=structuredClone(current);stale.revision++;
@@ -6595,8 +6626,10 @@ test('actual standalone finished workout removal preflight preserves all stored 
     assert.deepEqual(current.extensionReceipts,saved.extensionReceipts);assert.deepEqual(current.warmupReceipts,saved.warmupReceipts);
     assert.equal(reservedRemovedWorkoutIds(current).has(finished.workoutId),false);
     assert.equal(await verifyFinishedWorkoutRemovalJournal(current),true);
+    const restoredHistory=await reopened.readFinishedWorkoutRemovals({workspaceRevision:current.revision});
+    assert.equal(restoredHistory.entries[0].outcome,'undone');assert.equal(restoredHistory.entries[0].mayUndo,false);
     console.log('M3E_FINISHED_WORKOUT_REMOVAL_TRANSACTION',JSON.stringify({actualScreen:true,explicitConsent:true,removedFromHistory:true,
-        reservedIdentity:true,encryptedBackup:true,corruptionRefused:true,coldUndo:true,expiredUndoRefused:true,exactActualsRestored:true}));
+        reservedIdentity:true,actualReissueRefused:true,csvDuplicateRefused:true,encryptedBackup:true,encryptedRestore:true,lostResponseRetry:true,corruptionRefused:true,coldUndo:true,expiredUndoRefused:true,exactActualsRestored:true}));
     console.log('M3E_FINISHED_WORKOUT_REMOVAL_PREFLIGHT',JSON.stringify({actualFreestyle:true,readOnly:true,recordsRecomputed:true,
         corruptReceiptRefused:true,programRefused:true,activeRefused:true,laterRefused:true,unknownRefused:true,staleRefused:true,mayRemove:false}));
 });

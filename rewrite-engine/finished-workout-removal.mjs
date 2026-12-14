@@ -121,8 +121,12 @@ export async function commitFinishedWorkoutRemoval(store,catalog,{request,review
         next.finishedWorkoutRemovalUndo={removalId:operationId,workoutId:id,retained,afterRevision:next.revision,
             afterFingerprint:await fingerprint(withoutUndo(next))};
         if(!await verifyFinishedWorkoutRemovalJournal(next))return fail('REMOVAL_RESULT_INTEGRITY_REQUIRED');
-        if(!await store.compareAndSwap({revision:w.revision,fingerprint:fresh.proposal.workspaceFingerprint},next))
+        if(!await store.compareAndSwap({revision:w.revision,fingerprint:fresh.proposal.workspaceFingerprint},next)){
+            const latest=await store.read(),r=journal(latest).find(e=>e.operationId===operationId);
+            if(await verifyFinishedWorkoutRemovalJournal(latest)&&r?.kind==='remove'&&r.approvalFingerprint===approval.fingerprint)
+                return {status:'finished_workout_removal_already_applied',receipt:r,workspaceRevision:latest.revision,notifyNewPR:false};
             return fail('REMOVAL_WORKSPACE_CHANGED');
+        }
         return {status:'finished_workout_removed',receipt,workspaceRevision:next.revision,notifyNewPR:false};
     }catch{return fail('PERSISTENCE_RESULT_UNKNOWN');}
 }
@@ -157,7 +161,30 @@ export async function commitFinishedWorkoutRemovalUndo(store,{request,review,app
         next.finishedWorkoutRemovalJournal.push(receipt);
         if(!await verifyFinishedWorkoutRemovalJournal(next)||reviewFinishedReceiptRepair(next,inverse.workoutId).status!=='receipt_repair_not_needed'||
             reviewScheduledPerformance(next).status!=='performance_review')return fail('REMOVAL_UNDO_RESULT_INTEGRITY_REQUIRED');
-        if(!await store.compareAndSwap({revision:w.revision,fingerprint:fresh.proposal.workspaceFingerprint},next))return fail('REMOVAL_WORKSPACE_CHANGED');
+        if(!await store.compareAndSwap({revision:w.revision,fingerprint:fresh.proposal.workspaceFingerprint},next)){
+            const latest=await store.read(),r=journal(latest).find(e=>e.operationId===operationId);
+            if(await verifyFinishedWorkoutRemovalJournal(latest)&&r?.kind==='undo'&&r.approvalFingerprint===approval.fingerprint)
+                return {status:'finished_workout_removal_undo_already_applied',receipt:r,workspaceRevision:latest.revision,notifyNewPR:false};
+            return fail('REMOVAL_WORKSPACE_CHANGED');
+        }
         return {status:'finished_workout_removal_undone',receipt,workspaceRevision:next.revision,notifyNewPR:false};
     }catch{return fail('PERSISTENCE_RESULT_UNKNOWN');}
+}
+
+// A durable cold-reopen projection, never a substitute for the exact
+// reviewed inverse. Retained snapshots stay outside UI history.
+export async function readFinishedWorkoutRemovals(w,{workspaceRevision,offset=0,limit=20}={}){
+    if(w?.revision!==workspaceRevision||!Number.isSafeInteger(offset)||offset<0||
+        !Number.isSafeInteger(limit)||limit<1||limit>50||!await verifyFinishedWorkoutRemovalJournal(w))
+        return fail('REMOVAL_HISTORY_STALE_OR_INVALID');
+    const rows=journal(w),entries=[];
+    for(const r of rows.filter(e=>e.kind==='remove')){
+        const undo=rows.find(e=>e.kind==='undo'&&e.removalId===r.operationId);
+        const eligible=!undo&&(await reviewFinishedWorkoutRemovalUndo(w,{workspaceRevision,removalId:r.operationId})).status==='finished_workout_removal_undo_review';
+        entries.push({removalId:r.operationId,workoutId:r.workoutId,outcome:undo?'undone':'removed',
+            workspaceRevision:r.workspaceRevision,undoRevision:undo?.workspaceRevision??null,mayUndo:!!eligible});
+    }
+    entries.reverse();
+    return {status:'finished_workout_removal_history_ready',workspaceRevision,total:entries.length,offset,limit,
+        entries:entries.slice(offset,offset+limit),hasMore:offset+limit<entries.length};
 }

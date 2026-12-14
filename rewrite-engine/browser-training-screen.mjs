@@ -464,7 +464,9 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
         reviewFinishedWorkoutRemovalPreflight:({workspaceRevision,workoutId,workoutRevision}={})=>exclusive(async()=>{
             return controller.reviewFinishedWorkoutRemovalPreflight({workspaceRevision,workoutId,workoutRevision,asOf:clock().wallMs});
         }),
+        readFinishedWorkoutRemovals:({workspaceRevision,offset=0,limit=20}={})=>exclusive(()=>controller.readFinishedWorkoutRemovals({workspaceRevision,offset,limit})),
         reviewFinishedWorkoutRemoval:({workspaceRevision,workoutId,workoutRevision}={})=>exclusive(async()=>{
+            if(removalReview?.unknown)return refuse('REMOVAL_RETRY_REQUIRED');
             removalReview=null;
             const request={workspaceRevision,workoutId,workoutRevision,asOf:clock().wallMs};
             const review=await controller.reviewFinishedWorkoutRemoval(request);
@@ -472,6 +474,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             return review;
         }),
         reviewFinishedWorkoutRemovalUndo:({workspaceRevision,removalId}={})=>exclusive(async()=>{
+            if(removalReview?.unknown)return refuse('REMOVAL_RETRY_REQUIRED');
             removalReview=null;
             const request={workspaceRevision,removalId},review=await controller.reviewFinishedWorkoutRemovalUndo(request);
             if(review.status==='finished_workout_removal_undo_review')removalReview={request,review:structuredClone(review),operationId:newId(),undo:true};
@@ -483,9 +486,10 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             const args={request,review,operationId,approval:{accepted:true,fingerprint}};
             const result=undo?await controller.acceptFinishedWorkoutRemovalUndo(args):await controller.acceptFinishedWorkoutRemoval(args);
             if(result.reason!=='PERSISTENCE_RESULT_UNKNOWN')removalReview=null;
+            else removalReview.unknown=true;
             await read();return result;
         }),
-        cancelFinishedWorkoutRemoval:()=>{removalReview=null;return {status:'finished_workout_removal_review_cancelled'};},
+        cancelFinishedWorkoutRemoval:()=>{if(removalReview?.unknown)return refuse('REMOVAL_RETRY_REQUIRED');removalReview=null;return {status:'finished_workout_removal_review_cancelled'};},
         readProgramIntegrity:({workspaceRevision}={})=>exclusive(async()=>{
             // This read must remain available even if a malformed plan
             // prevents the normal selected-plan projection from opening.

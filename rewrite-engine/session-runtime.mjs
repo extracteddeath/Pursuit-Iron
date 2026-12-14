@@ -351,7 +351,7 @@ function issueWorkoutWithPolicy(input,replaying){
                 input.shortSession||input.temporarySession||input.interruptionReturn||scheme||exercise.percentageProtocol||
                 exercise.technique||exercise.customCatalog||!['hypertrophy_compound','hypertrophy_isolation'].includes(exercise.role)||
                 !validProgressionContext(context)||context.phase!=='hypertrophy_accumulation'||
-                !['double','dynamic'].includes(context.method)||context.repFlex||context.straightCurve||
+                !['double','dynamic'].includes(context.method)||context.straightCurve||
                 !key(q.productiveReceiptId)||!key(q.recoveryReceiptId)||q.productiveReceiptId===q.recoveryReceiptId||
                 JSON.stringify(q.identity)!==JSON.stringify(exercise.identity)||JSON.stringify(q.context)!==JSON.stringify(context)||
                 stock.status!=='inventory_ready'||stock.unit!==exercise.unit||

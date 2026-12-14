@@ -31,8 +31,9 @@ export class InjuriesAdapter extends Adapter{
         const active=(d?.active??[]).map(e=>({t:title(e.report),when:'Since '+when(e.report.onset?Date.parse(e.report.onset+'T12:00:00Z'):e.at),
             d:[LEVEL[e.report.level],e.report.note].filter(Boolean).join(' · ')||'Reported',prot:[IMPACT[e.report.impact]],
             resolve:()=>void this.change('resolve',e.injuryId,e.id,null),open:()=>this.ctx.go('InjuryDetail',{injuryId:e.injuryId})}));
-        const resolved=[...latest.values()].filter(e=>e.action==='resolve').map(e=>{const rep=lastReport.get(e.injuryId)?.report;
-            return {t:rep?title(rep):'Injury',d:'Resolved '+when(e.at),reopen:()=>rep&&void this.change('report',e.injuryId,e.id,rep)};});
+        // Resolved injuries with their last report (readInjuryDashboard.injuryHistory); reopen is a reviewed report.
+        const resolved=(d?.injuryHistory??[]).filter(h=>h.state==='resolved').map(h=>{const at=h.history.find(e=>e.id===h.latestEventId)?.at;
+            return {t:title(h.lastReport),d:'Feels fine since '+(at?when(at):'—'),reopen:()=>void this.change('report',h.injuryId,h.latestEventId,h.lastReport)};});
         return {noneActive:active.length===0,active,resolved,
             deadOn:!!st.deadMsg,deadMsg:st.deadMsg??'',deadHide:()=>this.setState({deadMsg:''}),
             dead0:()=>this.ctx.go('InjuryDetail')};

@@ -39,9 +39,11 @@ export class InjuryDetailAdapter extends Adapter{
         if(ok&&isNew)this.ctx.go('InjuryDetail',{injuryId:rv.proposal.request.event.injuryId});
         return ok;
     }
-    events(){const id=this.ctx.params?.injuryId;return (this.d?.reports??[]).filter(e=>e.injuryId===id).sort((a,b)=>a.at-b.at);}
+    // injuryHistory (12c540b1): validated per-injury lineage with the last report body.
+    events(){const id=this.ctx.params?.injuryId,h=this.d?.injuryHistory?.find(x=>x.injuryId===id);
+        return h?h.history.slice().sort((a,b)=>a.at-b.at):(this.d?.reports??[]).filter(e=>e.injuryId===id);}
     renderVals(){
-        const S=this.state,set=o=>this.setState(o),conf=k=>S.confirm===k,ev=this.events(),last=ev.at(-1),rep=[...ev].reverse().find(e=>e.action==='report')?.report;
+        const S=this.state,set=o=>this.setState(o),conf=k=>S.confirm===k,ev=this.events(),last=ev.at(-1),rep=this.d?.injuryHistory?.find(x=>x.injuryId===this.ctx.params?.injuryId)?.lastReport??[...ev].reverse().find(e=>e.action==='report')?.report;
         const base={st:{},stl:[],facts:[],prot:[],aff:[],hist:[],levels:[],impacts:[],regions:[],sides:[],newOn:false,toastOn:!!S.toast,toast:S.toast,hideToast:()=>set({toast:''})};
         if(!this.ctx.params?.injuryId){
             const N=S.ed??{region:null,side:'unspecified',level:'sore',impact:'reduce',note:'',onset:new Date().toISOString().slice(0,10)};
@@ -56,8 +58,7 @@ export class InjuryDetailAdapter extends Adapter{
                 save:()=>N.region?void this.change('report',{region:N.region,side:N.side,level:N.level,impact:N.impact,note:N.note,onset:N.onset},'Reported · protection is on'):set({toast:'Pick where it hurts'}),
                 saveLbl:'Review and report',cancel:()=>this.ctx.go('Injuries')};
         }
-        // readInjuryDashboard returns only the latest event per injury, so a resolved
-        // injury has no report body here (ENGINE-HANDOFF 27): show it, allow removal.
+        // Fallback for an engine without injuryHistory: no report body for a resolved injury.
         if(!rep&&last?.action==='resolve')return {...base,title:'Resolved injury',sub:'Feels fine since '+D(last.at),view:true,editing:false,
             facts:[{k:'Status',v:'Feels fine since '+D(last.at)}],prot:[{n:'Protection',d:'Ended '+D(last.at)}],affOn:false,histOn:false,
             primary:()=>conf('remove')?void this.change('remove',null,'Removed from journal'):set({confirm:'remove'}),

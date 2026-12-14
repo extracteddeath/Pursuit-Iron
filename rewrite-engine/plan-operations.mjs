@@ -2487,6 +2487,23 @@ async function exactNativeWaveConstraints(workspace,plan,wave){
         return options.status==='native_wave_options_ready'&&same(options.constraints,wave.constraints);
     }catch{return false;}
 }
+// Advanced finite hypertrophy controls may enter a reviewed continuous
+// lifecycle only while their original topology and hard dose limits hold.
+const hasAdvancedDoseControls=p=>p?.weeklyVolumeRamp==='flat'||p?.maximumAccessorySets!==undefined||Object.keys(p?.directSessionCaps??{}).length>0;
+const advancedDosePermissions=c=>validContinuous(c)&&['phase','exercises','split','frequency'].every(k=>c.permissions[k]===false);
+const advancedDoseOperations=new Set(['configure_continuous','advance_continuous','rename_program','configure_workout_reviews',
+    'configure_calendar','reschedule_calendar','optimize','refresh']);
+const advancedDoseActions=new Set(['review_maintain_structure','review_recovery_week','review_volume_reduction','review_productive_restoration','review_evidence_maintenance']);
+function advancedDoseWeeksValid(plan,weeks,catalog){
+    const prefs=plan.preferences,cap=prefs.maximumAccessorySets,caps=prefs.directSessionCaps??{},byId=new Map(catalog.map(e=>[e.id,e]));
+    if(cap!==undefined&&!int(cap,2,8)||Object.values(caps).some(n=>!int(n,1,20)))return false;
+    return weeks.every(w=>w.audit?.status==='pass'&&['hypertrophy_accumulation','recovery'].includes(w.phase)&&w.sessions.every(day=>{
+        if(day.exercises.some(e=>!byId.has(e.exerciseId)||
+            cap!==undefined&&e.prescription?.role?.startsWith('hypertrophy_')&&e.sets>cap))return false;
+        return Object.entries(caps).every(([muscle,n])=>day.exercises.reduce((sum,e)=>sum+
+            (byId.get(e.exerciseId)?.muscles?.[muscle]?.credit===1?e.sets:0),0)<=n);
+    }));
+}
 async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligibility}={}){
     try{
         if(!validateWorkspace(workspace)||!request||!operations.has(request.operation)||
@@ -2497,6 +2514,12 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
         const source=existing?workspace.plans.find(p=>p.id===request.sourcePlanId):null;
         if(existing&&(!source||source.revision!==request.expectedPlanRevision))
             return fail('STALE_OR_MISSING_SOURCE');
+        if(source?.continuous&&hasAdvancedDoseControls(source.preferences)&&
+            (!advancedDoseOperations.has(op)||!advancedDosePermissions(source.continuous)||
+                op==='configure_continuous'&&!advancedDosePermissions(request.configuration)||
+                op==='advance_continuous'&&(!advancedDoseActions.has(request.coachAction)||request.volumeExperiment!==undefined||
+                    request.amplifierSuspension!==undefined||request.amplifierRestoration!==undefined||request.userDirectedChanges?.length)))
+            return fail('ADVANCED_DOSE_CONTROL_SCOPE_REQUIRES_REVIEW');
         if(futureSequentialEligibility!==undefined&&(typeof futureSequentialEligibility!=='boolean'||op!=='advance_continuous'||
             request.coachAction!=='review_maintain_structure'||source?.futureBlockIntent?.proposed?.allowSupersets!==futureSequentialEligibility||
             request.construction?.input?.allowSupersets!==futureSequentialEligibility))return fail('EXACT_FUTURE_SEQUENTIAL_ELIGIBILITY_REQUIRED');
@@ -2822,7 +2845,8 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
                     source.legacyContinuousRehearsal||source.legacyPercentageMigration||source.legacyQueuedRenewal||
                     source.peakEvent||source.futureBlockIntent||source.trainingMaxBases?.length||source.percentageRecalibrations?.length||
                     (!['full_body','upper_lower','ppl','ulppl','pplul'].includes(source.preferences.split)&&!exactCustomTopology)||
-                    source.preferences.weeklyVolumeRamp==='flat'||source.preferences.maximumAccessorySets!==undefined||Object.keys(source.preferences.directSessionCaps??{}).length||
+                    hasAdvancedDoseControls(source.preferences)&&(!advancedDosePermissions(configuration)||multiBlock||terminalPeak||terminalStrength||
+                        source.weeks.some(w=>w.phase!=='hypertrophy_accumulation'))||
                     source.weeks.length<2||blocks.size>4||
                     (multiBlock&&source.weeks.filter(w=>w.blockId===source.weeks.at(-1).blockId).length<2)||
                     source.weeks.some(w=>!supportedPhase(w)||w.audit?.status!=='pass'||
@@ -2834,6 +2858,15 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
                 const {EXERCISES:catalog}=await import('../modules/next-engine/exercise-db.js');
                 const saved=await restoreSavedConstruction(source,catalog);
                 if(saved.status!=='saved_construction_ready')return fail('FIXED_COACH_CONVERSION_REQUIRES_VERIFIED_RECIPE',saved);
+                if(hasAdvancedDoseControls(source.preferences)){
+                    const phase=saved.construction.input.phases[0],prefs=source.preferences;
+                    if(saved.construction.kind!=='automatic'||saved.construction.input.phases.length!==1||
+                        (prefs.maximumAccessorySets!==undefined&&phase.maximumAccessorySets!==prefs.maximumAccessorySets)||
+                        !same(phase.directSessionCaps??{},prefs.directSessionCaps??{})||
+                        (prefs.weeklyVolumeRamp==='flat'&&phase.weeklyVolumeRamp!=='flat')||
+                        !advancedDoseWeeksValid(source,source.weeks,saved.construction.input.catalog))
+                        return fail('EXACT_ADVANCED_DOSE_RECIPE_REQUIRED');
+                }
                 if(customTopology&&(saved.construction.kind!=='automatic'||saved.construction.input.split!=='custom'||
                     !same(saved.construction.input.days.map(d=>[d.id,d.intent]),intents.map((intent,i)=>['d'+(i+1),intent]))))
                     return fail('EXACT_CUSTOM_COACH_TOPOLOGY_REQUIRED');
@@ -3543,6 +3576,11 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
                 next.constructionRecipe=await captureConstructionRecipe(next,priorRecipe.construction);
                 transition.customMaintenanceRequest=structuredClone(derivedRecovery?transition.automaticRecoveryRequest:request);
             }
+            if(hasAdvancedDoseControls(source.preferences)){
+                if(!advancedDoseWeeksValid(next,appended,constructionInput.catalog))
+                    return fail('ADVANCED_DOSE_CONTROL_LIMIT_CHANGED');
+                transition.advancedDoseRequest=structuredClone(request);
+            }
             return await envelopeReview(workspace,request,source,next,
                 appended.map(w=>summarize(source.weeks.at(-1),w,constructionInput.catalog)),null,transition);
         }
@@ -3755,6 +3793,18 @@ export async function applyPlanOperation(workspace,review,approval){
         if(p.workspaceRevision!==workspace.revision||p.workspaceFingerprint!==await fingerprint(workspace))
             return fail('STALE_REVIEW');
         const current=workspace.plans.find(x=>x.id===p.plan.id);
+        if(current?.continuous&&hasAdvancedDoseControls(current.preferences)){
+            if(!advancedDoseOperations.has(p.operation)||!advancedDosePermissions(p.plan.continuous)||
+                !same(current.preferences.maximumAccessorySets,p.plan.preferences.maximumAccessorySets)||
+                !same(current.preferences.directSessionCaps,p.plan.preferences.directSessionCaps)||
+                !same(current.preferences.weeklyVolumeRamp,p.plan.preferences.weeklyVolumeRamp))
+                return fail('ADVANCED_DOSE_CONTROL_SCOPE_REQUIRES_REVIEW');
+            if(p.operation==='advance_continuous'){
+                const rebuilt=await reviewPlanOperation(workspace,p.transition?.advancedDoseRequest);
+                if(rebuilt.status!=='operation_review'||rebuilt.approvalFingerprint!==review.approvalFingerprint)
+                    return fail('ADVANCED_DOSE_CONTROL_REVIEW_CHANGED');
+            }
+        }
         if(['create_program','create_cycle','create_continuous','optimize','refresh','restart','duplicate'].includes(p.operation)){
             // A hash detects accidental byte changes, but a freshly hashed
             // mutated proposal is not proof of executable construction.

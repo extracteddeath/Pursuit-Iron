@@ -57,7 +57,8 @@ export function todayModel(screen){
     const seconds=week?.audit?.days?.find(d=>d.dayId===next.session.dayId)?.seconds;
     const exercises=next.session.exercises;
     const sets=exercises.reduce((n,e)=>n+e.sets,0);
-    const firstUse=exercises.filter(e=>e.prescription?.loadStatus==='calibration_or_verified_history_required').length;
+    // Percentage lifts take their loads from a training max, not from a first logged set.
+    const firstUse=exercises.filter(e=>e.prescription?.loadStatus==='calibration_or_verified_history_required'&&!e.prescription?.percentageProtocol).length;
     const over=[planName,week?.weekInBlock&&blockWeeks?'Week '+week.weekInBlock+' of '+blockWeeks:'Week '+next.absoluteWeek,phaseTitle(next.phase)].join(' · ');
     return {...base,state:view.canStart?'start':'blocked',over,title:sessionTitle(next.session),
         dose:exercises.length+' exercises · '+sets+' working sets'+(Number.isFinite(seconds)?' · ~'+Math.ceil(seconds/60)+' min':''),

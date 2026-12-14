@@ -18,7 +18,7 @@ export function TodayScreen({screen,onStart,onResume,onPlan,onSearch,onCoach,onQ
             h('div',null,m.date&&h('div',{className:'date'},m.date),h('h1',{className:'disp'},'Today')),
             h('div',{className:'acts'},
                 h('button',{type:'button',className:'nx-round','aria-label':'Search',onClick:onSearch},h(Icon,{name:'search',size:20})),
-                h('button',{type:'button',className:'nx-coach','aria-label':'Open Coach',onClick:onCoach},h(Icon,{name:'star',size:20}),'Auto Coach'))),
+                h('button',{type:'button',className:'nx-coach','aria-label':'Open Coach',onClick:onCoach},h(Icon,{name:'star',size:20}),screen?.view?.plan?.continuous?'Auto Coach':'Coach'))),
         h(Scroll,null,
             m.state==='select'&&h('section',{className:'nx-hero'},h('div',{className:'in'},
                 h('h2',{className:'disp'},'Choose a program'),h('div',{className:'dose'},'Pick which saved program Today should follow.'),

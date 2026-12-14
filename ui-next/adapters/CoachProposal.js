@@ -18,6 +18,13 @@ const PERM={volume:'sets',deload:'a deload',exercises:'exercise choice',phase:'p
 const REASON={NO_BROAD_RECOVERY_SIGNAL:'Your sessions were completed as planned with no broad recovery problems, so the structure carries on.'};
 const d=ms=>new Date(ms).toLocaleDateString('en-US',{month:'short',day:'numeric'});
 
+// Comparability reasons (observed-volume.mjs), athlete words.
+const WHY={PRESCRIPTION_OR_EQUIPMENT_CONTEXT_CHANGED:'the plan or equipment changed from the week before',INELIGIBLE_EXPOSURES:'some sets can’t be compared',
+    COMPARABLE_WINDOW_INTERRUPTED:'a week in between didn’t count',UNVERIFIED_COMPARABLE_LOAD:'loads weren’t from registered equipment',EFFORT_UNKNOWN:'reps left (RIR) weren’t logged',
+    INCOMPLETE_WORK:'sets were skipped',ADVERSE_OR_NONCOMPARABLE_ACTUAL:'a set went badly or differently',TECHNIQUE_ADVERSE:'technique was flagged',
+    CLOCK_INTERRUPTED:'a workout was interrupted',TIME_LIMITED:'a session was shortened',TEMPORARY_OR_RETURN_EXPOSURE:'a temporary change or comeback session',
+    SUPPLEMENTAL_WORK:'extra sets were added',SPECIALIZED_PRESCRIPTION:'strength or percentage work isn’t used for volume',MIXED_EQUIPMENT:'equipment was mixed',
+    PRESCRIPTION_CONTEXT_UNAVAILABLE:'the plan details weren’t available'};
 export class CoachProposalAdapter extends Adapter{
     constructor(ctx){super(ctx);this.state={s:0,r:ctx.params?.review??null,msg:'',reason:null};
         // Block numbers are fixed when the draft opens (approval adds a block).
@@ -25,7 +32,10 @@ export class CoachProposalAdapter extends Adapter{
     mount(){if(!this.state.r)void this.draft();}
     async draft(){
         const r=await this.run(()=>this.session.reviewNextBlock({workspaceRevision:this.screen.workspaceRevision}),{refresh:false});
-        if(r?.status==='renewal_review_ready'||r?.status==='operation_review')this.setState({r,s:0,reason:null});
+        if(r?.status==='renewal_review_ready'||r?.status==='operation_review'){this.setState({r,s:0,reason:null});
+            // Read-only diagnostics: why weeks do or don't count as steady volume evidence.
+            const c=await this.fetch(rev=>this.session.readCoachComparability({workspaceRevision:rev}));
+            if(c?.status==='volume_observation_ready')this.setState({cmp:c.comparability});}
         else this.setState({s:6,reason:r?.reason??r?.status});
     }
     async approve(){
@@ -73,7 +83,12 @@ export class CoachProposalAdapter extends Adapter{
             keptOn:prio.length+excl.length>0,kept:[...prio,...excl],
             why:[{k:'Assessment',v:words(a?.state??'')+' · '+words(a?.reason??'')},
                 {k:'Last '+ev.length+' weeks',v:done+' of '+planned+' sets done · '+misses+' hard miss'+(misses===1?'':'es')},
-                {k:'Comparable weeks',v:String(vol?.comparableWeeks??0)},
+                ...(S.cmp?(()=>{const c=S.cmp,bad=c.weeks.filter(w=>!w.inComparableWindow).at(-1);
+                    const why=[...new Set([...(bad?.reasons??[]),...(bad?.excluded??[]).flatMap(x=>x.reasons)])].map(x=>WHY[x]??words(x));
+                    return [{k:'Steady weeks for volume',v:c.contiguousComparableWeeks+' of '+c.requiredComparableWeeks+(c.contiguousComparableWeeks>=c.requiredComparableWeeks?' · enough to judge volume':'')},
+                        ...(c.contiguousComparableWeeks<c.requiredComparableWeeks&&why.length?[{k:'Not counted before that',v:why.slice(0,3).join('; ')}]:[]),
+                        {k:'How this works',v:'Coach only judges volume from weeks run the same way. A planned ramp changes each week, so it shows your work but doesn’t prove a dose.'}];})()
+                    :[{k:'Comparable weeks',v:String(vol?.comparableWeeks??0)}]),
                 ...(flagged.length?[{k:'Exercises to review',v:flagged.map(e=>exerciseName(scr,e.identity.exerciseId)).join(', ')}]:[])],
             cmpTitle:'Weekly sets: block '+blocks+' → block '+n,muscles,
             perEx:diff?[...(diff.added??[]).map(id=>({k:name(id),v:'added'})),...(diff.removed??[]).map(id=>({k:name(id),v:'removed'})),

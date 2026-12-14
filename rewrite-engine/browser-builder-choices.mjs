@@ -160,6 +160,8 @@ export function removeBuilderBlock(q,index){
         Array.isArray(a.percentageStages)&&index<a.percentageStages.length?{...a,percentageStages:a.percentageStages.filter((_,i)=>i!==index)}:a)};
 }
 export function unresolvedBuilderAnchors(q){
+    if(q.weeklyVolumeRamp==='flat'&&(q.operation!=='create_program'||q.phases.length!==1||q.phases[0].phase!=='hypertrophy_accumulation'||
+        !['full_body','upper_lower','ppl','ulppl','pplul','custom','full_body_patterns'].includes(q.split)))return fail('FLAT_VOLUME_RAMP_ORDINARY_FINITE_HYPERTROPHY_REQUIRED');
     const days=builderDays(q.split,q.count,q.customDayIntents);
     return q.anchors.filter(a=>!days.some(d=>d.id===a.dayId));
 }
@@ -169,6 +171,7 @@ export function normalizeBuilderChoices(q){
         !['novice','intermediate','advanced'].includes(q.experience)||
         !['minimalist','balanced','high_volume'].includes(q.volumeApproach)||
         !integer(q.minutes,40,240)||!integer(q.barbellCap,0,12)||
+        q.weeklyVolumeRamp!==undefined&&!['standard','flat'].includes(q.weeklyVolumeRamp)||
         !Array.isArray(q.equipment)||!q.equipment.length||new Set(q.equipment).size!==q.equipment.length||
         q.equipment.some(e=>!BUILDER_EQUIPMENT.includes(e))||
         !q.musclePriorities||Object.entries(q.musclePriorities).some(([m,v])=>!BUILDER_MUSCLES.includes(m)||
@@ -247,6 +250,7 @@ export function normalizeBuilderChoices(q){
     const preferences={name:q.name.trim(),split:q.split,days:q.count,minutes:q.minutes,experience:q.experience,
         ...(q.split==='custom'?{customDayIntents:[...q.customDayIntents]}:{}),
         ...(personalExerciseIds.length?{personalExerciseIds:[...personalExerciseIds]}:{}),
+        ...(q.weeklyVolumeRamp!==undefined?{weeklyVolumeRamp:q.weeklyVolumeRamp}:{}),
         volumeApproach:q.volumeApproach,musclePriorities:structuredClone(q.musclePriorities),
         focus:Object.keys(q.musclePriorities).filter(m=>['high','specialization','primary'].includes(q.musclePriorities[m])),
         equipment:[...q.equipment],barbellCap:q.barbellCap,allowBodyweight:q.allowBodyweight,
@@ -261,6 +265,7 @@ export function normalizeBuilderChoices(q){
         excludedExerciseIds:[...q.excludedExerciseIds],strengthExposureMode:'auto',strengthStyle:q.strengthStyle,
         phases:q.phases.map((p,i)=>({id:'block'+i,phase:p.phase,weeks:p.weeks,
             maximumAccessorySets:q.volumeApproach==='high_volume'?5:4,
+            ...(q.weeklyVolumeRamp!==undefined?{weeklyVolumeRamp:q.weeklyVolumeRamp}:{}),
             anchors:q.anchors.map(a=>{
                 const {percentageStages,...base}=a;
                 if(percentageStages){const stage=percentageStages[i];return {...base,sets:base.percentage.tier==='t2'?3:[5,6,10][stage-1],percentage:{...base.percentage,stage}};}

@@ -2129,3 +2129,40 @@ test('named Upper Lower Alternate executes actual alternating three-day weeks wi
     console.log('M3E_NAMED_UPPER_LOWER_ALT',JSON.stringify({count,workouts:count*4,sets,receipts,weeklySets:weeks.map(w=>w.audit.workingSets),alternatingWeeks:true,explicitSelection:true,noForcedDeadlift:true,accessoryVolume:true,stableDayIds:true,coldReplay:true}));
     }
 });
+
+
+test('advanced weekly volume ramp controls actual audited finite hypertrophy targets and persists draft intent',async()=>{
+    const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
+    const {compileAutomaticIntent,planAutomaticCycle}=await import('./automatic-intent.mjs');
+    const {compileCyclePolicy}=await import('./phase-policy.mjs');
+    const {reviewPlanOperation,applyPlanOperation}=await import('./plan-operations.mjs');
+    const q={...choices,name:'Flat ramp fixture',operation:'create_program',goal:'manual',split:'full_body',count:3,
+        experience:'intermediate',volumeApproach:'balanced',minutes:120,barbellCap:2,automaticPairing:'none',strengthStyle:'straight_curve',
+        equipment:['barbell','bench','rack','dumbbell','machine','cable','smith','inclinebench','leg_press','bands'],
+        musclePriorities:{},anchors:[],excludedExerciseIds:[],phases:[{phase:'hypertrophy_accumulation',weeks:3}],weeklyVolumeRamp:'flat'};
+    const store=openBuilderDraftStore({scope:'flat-ramp',storage:inMemoryStorage()}),draft={choices:q,lift:null,step:2};
+    assert.equal(store.write(draft),true);assert.deepEqual(store.read(),draft);
+    assert.equal(normalizeBuilderChoices({...q,weeklyVolumeRamp:'unknown'}).status,'builder_unresolved');
+    assert.equal(normalizeBuilderChoices({...q,operation:'create_continuous'}).reason,'FLAT_VOLUME_RAMP_ORDINARY_FINITE_HYPERTROPHY_REQUIRED');
+    const normalized=normalizeBuilderChoices(q);assert.equal(normalized.status,'builder_ready');
+    assert.equal(normalized.preferences.weeklyVolumeRamp,'flat');
+    const input={...normalized.input,catalog:EXERCISES};
+    const normal=normalizeBuilderChoices({...q,weeklyVolumeRamp:'standard'});
+    const standard=compileAutomaticIntent({...normal.input,catalog:EXERCISES}),flat=compileAutomaticIntent(input);
+    assert.equal(flat.status,'automatic_intent_compiled');assert.equal(standard.status,'automatic_intent_compiled');
+    const f=compileCyclePolicy(flat.contract),s=compileCyclePolicy(standard.contract);
+    assert.equal(f.status,'policy_compiled');assert.equal(s.status,'policy_compiled');
+    const targets=x=>x.contract.blocks[0].weeks.map(w=>w.targets);
+    assert.deepEqual(targets(f)[0],targets(f)[1]);assert.deepEqual(targets(f)[0],targets(f)[2]);
+    assert.deepEqual(targets(f)[0],targets(s)[0]);assert.notDeepEqual(targets(s)[0],targets(s)[2]);
+    const built=planAutomaticCycle(input);assert.equal(built.status,'cycle_constructed_for_review',JSON.stringify(built).slice(0,3000));
+    assert.ok(built.proposal.weeks.every(w=>w.audit.status==='pass'&&w.audit.days.every(d=>d.seconds<=7200)&&w.sessions.every(s=>s.exercises.every(e=>e.sets>=2))));
+    let w={revision:0,plans:[],history:[]};
+    const review=await reviewPlanOperation(w,{operation:'create_program',expectedWorkspaceRevision:0,targetPolicyVersion:'rewrite-v1',newPlanId:'flat-ramp',
+        preferences:normalized.preferences,construction:{kind:'automatic',preferences:normalized.preferences,input},calendar:normalized.calendar,recordConstructionRecipe:true});
+    assert.equal(review.status,'operation_review',JSON.stringify(review).slice(0,3000));
+    const applied=await applyPlanOperation(w,review,{accepted:true,fingerprint:review.approvalFingerprint});
+    assert.equal(applied.status,'operation_applied_for_persistence');assert.equal(applied.workspace.plans[0].preferences.weeklyVolumeRamp,'flat');
+    assert.equal(applied.workspace.plans[0].constructionRecipe.input.phases[0].weeklyVolumeRamp,'flat');
+    console.log('M3E_ADVANCED_WEEKLY_VOLUME_RAMP',JSON.stringify({flatTargets:true,standardRampRetained:true,actualConstruction:true,draftAndRecipePersisted:true,weeklySets:built.proposal.weeks.map(w=>w.audit.workingSets)}));
+});

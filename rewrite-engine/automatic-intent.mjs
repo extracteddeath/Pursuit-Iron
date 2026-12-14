@@ -512,6 +512,12 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,comp
         if(!p||!Object.hasOwn(phaseCurves,p.phase)||!int(p.weeks,1,104)||
             (p.maximumAccessorySets!==undefined&&!int(p.maximumAccessorySets,2,8)))
             return fail('INVALID_PHASE_INTENT',p?.id);
+        if(p.weeklyVolumeRamp!==undefined&&!['standard','flat'].includes(p.weeklyVolumeRamp))
+            return fail('INVALID_WEEKLY_VOLUME_RAMP',p.id);
+        if(p.weeklyVolumeRamp==='flat'&&(input.phases.length!==1||p.phase!=='hypertrophy_accumulation'||
+            !['full_body','upper_lower','ppl','ulppl','pplul','custom','full_body_patterns'].includes(input.split)||
+            p.reviewedProductiveContinuation||input.predecessorWeek))
+            return fail('FLAT_VOLUME_RAMP_ORDINARY_FINITE_HYPERTROPHY_REQUIRED',p.id);
         if(input.split==='phul'&&!validPhulBlock(input.days,p.phase,p.anchors))
             return fail('PHUL_POWER_DAYS_REQUIRED',p.id);
         if(input.split==='phat'&&!validPhatBlock(input.days,p.phase,p.anchors))
@@ -550,13 +556,13 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,comp
             p.phase!=='hypertrophy_accumulation'||p.weeks!==1||
             !int(continuation.minimumWorkingSets,1,3600)))
             return fail('INVALID_PRODUCTIVE_CONTINUATION',p.id);
-        const phaseCurve=continuation?curve(base.exitPermille):p.weeks===1?curve(base.entryPermille):base;
+        const phaseCurve=continuation?curve(base.exitPermille):p.weeks===1||p.weeklyVolumeRamp==='flat'?curve(base.entryPermille):base;
         const recovery=p.phase==='recovery'||p.phase==='peak';
         const doseContinuity=athlete.bounds.filter(t=>t.id.startsWith('direct.')&&t.weight>=3)
             .map(t=>({id:t.id,permille:recovery?500:p.phase==='strength_accumulation'?
                 (continuity?.focusDirectPermille??700):700}));
         let chestTargetCurve;
-        const phaseTarget=experimentalMinutes!==null?(p.phase==='hypertrophy_accumulation'?(experimentalMinutes===120?16000:15000):
+        const phaseTarget=p.weeklyVolumeRamp!=='flat'&&experimentalMinutes!==null?(p.phase==='hypertrophy_accumulation'?(experimentalMinutes===120?16000:15000):
             p.phase==='strength_accumulation'?(experimentalMinutes===120?13000:11000):null):null;
         if(phaseTarget!==null&&chestDirect.preferred>0&&Math.min(chestDirect.max,chestFractional.max)>=phaseTarget){
             // Target the productive phase exit, not a blanket increase
@@ -565,7 +571,7 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,comp
             chestTargetCurve=curve(Math.round(scale*phaseCurve.entryPermille/phaseCurve.exitPermille),Math.round(scale));
             athlete.assumptions.focusedChestPolicy='productive-phase-chest-v3';
             athlete.assumptions.focusedChestExperiment={minutes:experimentalMinutes,policy:'productive-phase-chest-v3'};
-        }else if(chestScale>1000&&p.phase==='hypertrophy_accumulation'){
+        }else if(chestScale>1000&&p.phase==='hypertrophy_accumulation'&&p.weeklyVolumeRamp!=='flat'){
             chestTargetCurve=curve(Math.round(phaseCurve.entryPermille*chestScale/1000),Math.round(phaseCurve.exitPermille*chestScale/1000));
         }
         // A preferred-only target lost to competing visits in later

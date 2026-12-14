@@ -134,3 +134,8 @@ jobs:
           set -o pipefail
           node --test --test-name-pattern='named Upper Lower Alternate executes' rewrite-engine/browser-builder-draft.test.mjs | tee "$RUNNER_TEMP/feedback-alternate.log"
           grep -F 'M3E_NAMED_UPPER_LOWER_ALT' "$RUNNER_TEMP/feedback-alternate.log"
+      - name: Actual advanced weekly volume target ramp
+        run: |
+          set -o pipefail
+          node --test --test-name-pattern='advanced weekly volume ramp controls' rewrite-engine/browser-builder-draft.test.mjs | tee "$RUNNER_TEMP/feedback-ramp.log"
+          grep -F 'M3E_ADVANCED_WEEKLY_VOLUME_RAMP' "$RUNNER_TEMP/feedback-ramp.log"

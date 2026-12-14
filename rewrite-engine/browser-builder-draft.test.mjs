@@ -2745,7 +2745,7 @@ for(const scenario of ['ordinary','focused','composed','composed_recovery','comp
         const forged=structuredClone(renewal.review);
         forged.proposal.plan.weeks.at(-1).coachRecoveryDecision.temporaryAccessoryOmissions[0].exerciseId='forged';
         forged.approvalFingerprint=await fingerprint(forged.proposal);
-        assert.notEqual((await applyPlanOperation(w,forged,{accepted:true,fingerprint:forged.approvalFingerprint})).status,'operation_applied');
+        assert.equal((await applyPlanOperation(w,forged,{accepted:true,fingerprint:forged.approvalFingerprint})).reason,'ADVANCED_DOSE_CONTROL_REVIEW_CHANGED');
         assert.deepEqual(w,before);
     }
     assert.equal(renewal.status,'renewal_review_ready',JSON.stringify(renewal).slice(0,7000));

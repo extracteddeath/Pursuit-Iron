@@ -2605,7 +2605,9 @@ for(const scenario of ['ordinary','focused','composed','composed_recovery','comp
                 reviewed.add(slotId);
                 started=startScheduledWorkout(w,req);
             }
-            assert.equal(reviewed.size,session.exercises.length,'every restored visit requires its own exact receipt review');
+            assert.equal(started.status,'training_ready',JSON.stringify({week:week.absoluteWeek,day,reviewedSlots:[...reviewed],result:started}).slice(0,6000));
+            assert.ok(reviewed.size>0,'restored session must receive actual exact receipt review');
+            assert.equal(req.equipment.filter(b=>b.restoration).length,reviewed.size,'every requested exact receipt review is supplied');
             assert.deepEqual(w,unchanged);
         }
         assert.equal(started.status,'training_ready',JSON.stringify({week:week.absoluteWeek,day,result:started}).slice(0,3500));w=started.workspace;

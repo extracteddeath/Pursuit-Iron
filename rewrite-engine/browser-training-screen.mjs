@@ -290,6 +290,16 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             if(review.status==='operation_review')planReview={review:structuredClone(review),id:newId()};
             return review;
         }),
+        readCoachComparability:({workspaceRevision}={})=>exclusive(async()=>{
+            const current=await read();
+            if(current?.status!=='training_screen_ready'||current.workspaceRevision!==workspaceRevision||current.selectionLocked)
+                return refuse('COACH_EVIDENCE_VIEW_STALE_OR_ACTIVE');
+            const result=await controller.readCoachComparability({workspaceRevision,planId:current.selectedPlanId,
+                catalog:EXERCISES,asOf:clock().wallMs});
+            const after=await read();
+            return after.workspaceRevision===workspaceRevision&&after.selectedPlanId===current.selectedPlanId&&!after.selectionLocked?
+                result:refuse('COACH_EVIDENCE_VIEW_STALE_OR_ACTIVE');
+        }),
         readVolumeExperiment:({workspaceRevision}={})=>exclusive(async()=>{
             const current=await read();
             if(current?.status!=='training_screen_ready'||current.workspaceRevision!==workspaceRevision||

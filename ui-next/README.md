@@ -97,8 +97,11 @@ Rules that keep it simple:
 | Next-block proposal | CoachProposal (spec board; Summary/Details tabs) | `reviewNextBlock` renewal review (assessment, diff, transition, volumeEvidence, exerciseEffectiveness) → Approve `acceptPlanSettings` → Undo `undoPlanSettings` |
 | Quick workout | QuickStart (spec board) | `readFreestyleDashboard` options/routines → `reviewFreestyleStart` → confirm → `acceptFreestyleStart`; the logger follows `freestyleView` for Freestyle workouts |
 | Training max from a logged set | (in Prep's training-max list) | recent Freestyle set → `readPercentageDiscovery` → `reviewInitialPercentageBasis({discoverySource})` → Approve |
+| Strength share card | StrengthDetail (spec board, Share card state; from Strength standards) | `readStrengthDashboard` first-choice selection; image drawn on device (canvas), Web Share with files or a PNG download |
+| Workload check | Prep card; ProgramDetail setting | `issuance.readiness` signals; `readinessAccepted` + exact `readinessReview` in review mode; `reviewPlanSettings({kind:'configure_workout_reviews'})` → confirm |
+| Rest day | Today hero (fixed weekdays) | `calendar.next.date > today`; early start only when `canStart`, else Quick workout |
 
-Not ported yet (classic fallback): ProgramDetail, Data, InjuryDetail, Reminders, CoachManage, CoachProposal, CoachModes, CoachPermissions, Review, StrengthStandards, TodayRest, LiftDetail, Body, QuickStart, GymEditor, ExerciseEditor and the remaining spec boards. Engine gaps found while porting are in **ENGINE-HANDOFF.md**.
+Not ported yet (classic fallback): ProgramDetail, Data, InjuryDetail, Reminders, CoachManage, CoachProposal, CoachModes, CoachPermissions, Review, LiftDetail, Body, QuickStart, GymEditor, ExerciseEditor and the remaining spec boards. Engine gaps found while porting are in **ENGINE-HANDOFF.md**.
 
 ## Ported so far (first pass)
 

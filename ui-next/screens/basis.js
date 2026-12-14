@@ -38,7 +38,7 @@ export function forecastText(f){
 }
 
 export function BasisPanel({session,screen,onApproved}){
-    const [hist,setHist]=useState([]),[opts,setOpts]=useState(null),[raw,setRaw]=useState({}),[rev,setRev]=useState({}),[busy,setBusy]=useState(false),[err,setErr]=useState(null);
+    const [hist,setHist]=useState([]),[opts,setOpts]=useState(null),[raw,setRaw]=useState({}),[rev,setRev]=useState({}),[busy,setBusy]=useState(false),[pickReset,setPickReset]=useState({}),[err,setErr]=useState(null);
     const load=async()=>{
         const r=await pending(()=>session.readInitialPercentageOptions({workspaceRevision:screen.workspaceRevision}));
         if(r?.status==='initial_percentage_options_ready')setOpts(r);else setErr('Training maxes unavailable · '+words(r?.reason??r?.status));
@@ -60,20 +60,26 @@ export function BasisPanel({session,screen,onApproved}){
     // protocol advance (Rippler/J&T/GZCLP). Renewals take a small nominal step;
     // the engine decides from your completed block whether it is earned.
     const scopes=[...(opts.scopes??[]).map(x=>({...x,mode:'initialize'})),...(opts.advanceScopes??[]).map(x=>({...x,mode:'advance'})),
-        ...(opts.protocolAdvanceScopes??[]).map(x=>({...x,mode:'protocol_advance'}))].sort((a,b)=>today.has(b.slotId)-today.has(a.slotId));
+        ...(opts.protocolAdvanceScopes??[]).map(x=>({...x,mode:'protocol_advance'})),
+        // GZCLP stage-3 reset: the athlete enters the lighter restart weight (absolute, not a step).
+        ...(opts.protocolResetScopes??[]).map(x=>({...x,mode:'protocol_reset'}))].sort((a,b)=>today.has(b.slotId)-today.has(a.slotId))
+        // A lift offered both an advance and a stage-3 reset shows one row; the
+        // athlete chooses which to review ("Restart lighter" / "Keep stage 3").
+        .filter((sp,_,all)=>{const key=sp.slotId+'|'+sp.blockId,both=all.some(x=>x.mode==='protocol_reset'&&x.slotId+'|'+x.blockId===key)&&all.some(x=>x.mode==='protocol_advance'&&x.slotId+'|'+x.blockId===key);
+            if(!both)return true;sp.both=true;return pickReset[key]?sp.mode==='protocol_reset':sp.mode==='protocol_advance';});
     const anchors=screen.view?.plan?.preferences?.anchors??[];
     const role=sp=>anchors.find(a=>sp.slotId===a.dayId+':'+a.exerciseId)?.role;
     if(!scopes.length)return null;
     const K=kindOf(scopes);
     const review=async(sp,{rebuild=false}={})=>{
         const renew=sp.mode!=='initialize';
-        const n=Number(String(raw[sp.id]??(renew?STEP(sp):'')).trim()),b=sp.bindings[0];
+        const reset=sp.mode==='protocol_reset',n=Number(String(raw[sp.id]??(renew&&!reset?STEP(sp):'')).trim()),b=sp.bindings[0];
         let manualInventory;
         if(b.requiresStockConfirmation){
             const st=raw[sp.id+':stock']??{};manualInventory=stockFromRange(st.from,st.to,st.step,b.unit??readUnit(screen));
             if(!manualInventory){setRev(x=>({...x,[sp.id]:{bad:'Enter the lightest and heaviest weight you can load and the step (at most 100 weights)'}}));return;}
         }
-        if(!(n>0)){setRev(x=>({...x,[sp.id]:{bad:renew?'Pick a step':'Enter a '+(KIND[sp.basisKind]??KIND.training_max).one}}));return;}
+        if(!(n>0)){setRev(x=>({...x,[sp.id]:{bad:reset?'Enter the lighter weight to restart from':renew?'Pick a step':'Enter a '+(KIND[sp.basisKind]??KIND.training_max).one}}));return;}
         setBusy(true);
         const r=await pending(()=>session.reviewInitialPercentageBasis({workspaceRevision:screen.workspaceRevision,scopeId:sp.id,
             gymId:b.gymId,equipmentInstanceId:b.equipmentInstanceId,attachmentId:b.attachmentId,load:n,...(renew?{mode:sp.mode}:{}),...(manualInventory?{manualInventory}:{}),...(rebuild?{reconstructEarnedStage:true}:{})}));
@@ -82,6 +88,8 @@ export function BasisPanel({session,screen,onApproved}){
         const stageUp=r?.detail?.reason==='GZCLP_NEXT_STAGE_CONSTRUCTION_REQUIRED'&&!rebuild;
         setRev(x=>({...x,[sp.id]:r?.status==='operation_review'?{review:r}:{rebuild:stageUp?(r.detail.detail?.nextStage??2):null,bad:/BOUNDED/.test(inner??'')?'That step is too big for this max. Try a smaller one.':
             r?.detail?.reason==='GZCLP_NEXT_STAGE_CONSTRUCTION_REQUIRED'?'Your misses move this lift to stage '+(r.detail.detail?.nextStage??'2')+', but the next block was planned at stage '+(r.detail.detail?.previousStage??'1')+'. Review a rebuild of this lift\'s next block at stage '+(r.detail.detail?.nextStage??'2')+' (same weight, the stage\'s sets and reps).':
+            [inner,r?.reason,r?.detail?.reason].includes('GZCLP_RESET_LOAD_REVIEW_REQUIRED')?(p=>'Pick a restart weight your equipment can load, between 70% and 90% of last block'+(p?' ('+fmt(p*0.7)+'–'+fmt(p*0.9)+' '+(sp.previousBasis?.unit??'lb')+')':'')+', and no heavier than your recent sets support.')(sp.previousBasis?.load):
+            [inner,r?.reason,r?.detail?.reason].includes('GZCLP_RESET_REQUIRES_DIFFICULT_SINGLES')||[inner,r?.reason,r?.detail?.reason].includes('GZCLP_SECONDARY_RESET_REQUIRES_HARD_MISS')?'A restart needs a real stage-3 miss. Your last block doesn’t show one, so keep stage 3.':
             [inner,r?.detail?.reason].includes('GZCLP_AMBIGUOUS_REP_MISS_REVIEW_REQUIRED')?'Some sets came up short without being marked all-out (0 reps left), so Pursuit can\'t tell a real miss from a choice to stop. Correct those sets in history, or keep the stage.':
             'Not accepted · '+words(inner??r?.reason??r?.status)}}));
     };
@@ -120,7 +128,7 @@ export function BasisPanel({session,screen,onApproved}){
             return h('div',{key:sp.id,className:'nx-li',role:'listitem','data-basis-scope':sp.id,style:{flexWrap:'wrap',rowGap:8}},
                 h('span',{className:'b'},h('span',{className:'t'},exerciseName(screen,sp.exerciseId)),
                     h('span',{className:'s'},[today.has(sp.slotId)?'Today':day,tier,(sp.firstWeek===sp.lastWeek?'week '+sp.firstWeek:'weeks '+sp.firstWeek+'–'+sp.lastWeek),
-                    sp.mode!=='initialize'&&sp.previousBasis?'last block '+fmt(sp.previousBasis.load)+' '+sp.previousBasis.unit:null].filter(Boolean).join(' · '))),
+                    sp.mode==='protocol_reset'?'stage 3 done · restart lighter at stage 1':null,sp.mode!=='initialize'&&sp.previousBasis?'last block '+fmt(sp.previousBasis.load)+' '+sp.previousBasis.unit:null].filter(Boolean).join(' · '))),
                 !b?h('span',{className:'s',style:{flexBasis:'100%',color:'var(--err)'}},'Not set up at your gym yet, so its loads can\'t be worked out. Add it in Gyms.'):
                 s?.review&&s.review.initialPercentageForecast?.inventory?.kind==='exact'&&b.requiresStockConfirmation?h('span',{className:'s',style:{flexBasis:'100%'}},'Using the weights you confirmed for this program only; your gym isn\'t changed.'):null,
                 !b?null:
@@ -129,8 +137,8 @@ export function BasisPanel({session,screen,onApproved}){
                     h(OutlineButton,{onClick:()=>setRev(x=>({...x,[sp.id]:undefined})),disabled:busy},'Change'),
                     h(Button,{onClick:()=>void approve(sp),disabled:busy,'data-basis-approve':sp.id},'Approve')):
                 h(Fragment,null,
-                    h('label',{style:{width:104,flex:'none'}},h('span',{className:'s',style:{display:'block',fontSize:11,color:'var(--osv)',marginBottom:2}},(sp.mode!=='initialize'?'Step':(KIND[sp.basisKind]??KIND.training_max).short)+' · '+(b?.unit??sp.previousBasis?.unit??'lb')),
-                        h('input',{className:'nx-fld num',inputMode:'decimal',value:raw[sp.id]??(sp.mode!=='initialize'?STEP(sp):''),placeholder:'–','data-basis-load':sp.id,'aria-label':exerciseName(screen,sp.exerciseId)+' '+day+' '+(KIND[sp.basisKind]??KIND.training_max).one,
+                    h('label',{style:{width:104,flex:'none'}},h('span',{className:'s',style:{display:'block',fontSize:11,color:'var(--osv)',marginBottom:2}},(sp.mode==='protocol_reset'?'Restart at':sp.mode!=='initialize'?'Step':(KIND[sp.basisKind]??KIND.training_max).short)+' · '+(b?.unit??sp.previousBasis?.unit??'lb')),
+                        h('input',{className:'nx-fld num',inputMode:'decimal',value:raw[sp.id]??(sp.mode!=='initialize'&&sp.mode!=='protocol_reset'?STEP(sp):''),placeholder:'–','data-basis-load':sp.id,'aria-label':exerciseName(screen,sp.exerciseId)+' '+day+' '+(KIND[sp.basisKind]??KIND.training_max).one,
                             onChange:e=>setRaw(x=>({...x,[sp.id]:e.target.value}))})),
                     b?.requiresStockConfirmation&&h('span',{style:{flexBasis:'100%',display:'flex',alignItems:'center',gap:8,flexWrap:'wrap'}},
                         h('span',{className:'s'},'Weights you can load ('+(b.unit??readUnit(screen))+'):'),
@@ -138,6 +146,8 @@ export function BasisPanel({session,screen,onApproved}){
                             'aria-label':exerciseName(screen,sp.exerciseId)+' '+l+' weight','data-basis-stock':k,
                             value:raw[sp.id+':stock']?.[k]??'',onChange:e=>setRaw(x=>({...x,[sp.id+':stock']:{...(x[sp.id+':stock']??{}),[k]:e.target.value}}))}))),
                     h(OutlineButton,{onClick:()=>void review(sp),disabled:busy,'data-basis-review':sp.id},'Review'),
+                    sp.both&&h(OutlineButton,{onClick:()=>{const key=sp.slotId+'|'+sp.blockId;setPickReset(x=>({...x,[key]:!x[key]}));setRev(x=>({...x,[sp.id]:undefined}));},disabled:busy,'data-basis-alt':sp.id},
+                        sp.mode==='protocol_reset'?'Keep stage 3 instead':'Restart lighter instead'),
                     sp.basisKind==='training_max'&&!b?.requiresStockConfirmation&&hist.filter(c=>c.row.identity.exerciseId===sp.exerciseId&&
                         ['gymId','equipmentInstanceId','attachmentId'].every(k=>c.row.identity[k]===b?.[k])).slice(0,2).map(c=>
                         h(OutlineButton,{key:c.row.id,onClick:()=>void fromSet(sp,c),disabled:busy,'data-basis-from-set':sp.id},

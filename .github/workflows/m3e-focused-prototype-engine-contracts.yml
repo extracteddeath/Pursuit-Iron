@@ -24,6 +24,11 @@ jobs:
           for module in browser-training-view browser-training-screen browser-training-controller browser-builder-choices browser-builder-draft automatic-topologies scheduled-workout session-runtime warmup-policy; do
             node --check "rewrite-engine/$module.mjs"
           done
+      - name: Exact injury protection Undo after cold clock recovery
+        run: |
+          set -o pipefail
+          node --test rewrite-engine/injury-adjustment.test.mjs | tee "$RUNNER_TEMP/prototype-injury-undo.log"
+          test "$(grep -Fc '# M3E_F17_INJURY_UNDO_CLOCK_RECOVERY ' "$RUNNER_TEMP/prototype-injury-undo.log")" = 2
       - name: Pairing, average drafts and reviewed tuning
         run: |
           set -o pipefail

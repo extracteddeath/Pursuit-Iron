@@ -34,6 +34,20 @@ export function PrepScreen({session,screen,initialMinutes=null,onBack,onStarted,
     const [stockRaw,setStockRaw]=useState({});
     // Same-workout percentage calibration: today's lifts (1–2) whose training max is found in this workout.
     const [disc,setDisc]=useState([]),[seq,setSeq]=useState(false),[basisN,setBasisN]=useState(0),[waveOk,setWaveOk]=useState(false);
+    // Last time: the heaviest performed working set per exercise (same slot first) from recent history.
+    const [last,setLast]=useState(null);
+    useEffect(()=>{let live=true;(async()=>{
+        let h0=null;
+        for(let i=0;i<40&&live;i++){const cur=await session.read();
+            h0=cur?.workspaceRevision!=null?await session.readHistory({workspaceRevision:cur.workspaceRevision,limit:50}):null;
+            if(h0?.status==='training_history_ready')break;await new Promise(r=>setTimeout(r,200));}
+        if(!live||!h0?.workouts)return;
+        const bySlot={},byEx={};
+        for(const w of h0.workouts){for(const r of w.rows){if(r.kind!=='working'||r.status!=='performed'||r.actual?.load==null)continue;
+            const v={load:r.actual.load,reps:r.actual.reps,unit:r.actual.unit,at:w.finishedAt??w.completedAt};
+            for(const [m,key] of [[bySlot,r.identity.slotId],[byEx,r.identity.exerciseId]]){const o=m[key];
+                if(!o||o.wid===w.workoutId&&(v.load>o.load||v.load===o.load&&v.reps>o.reps))m[key]={...v,wid:w.workoutId};}}}
+        setLast({bySlot,byEx});})();return ()=>{live=false;};},[screen.workspaceRevision]);
     const discArgs=disc.length?{percentageDiscoverySlotIds:disc,...(seq&&disc.length===2?{percentageDiscoverySequence:'per-slot-v1'}:{})}:{};
     const selections=logical.map(l=>{const r=stockRaw[l.slotId]??{},inv=stockFromRange(r.from,r.to,r.step,l.unit);
         return inv?{slotId:l.slotId,gymId:l.identity.gymId,equipmentInstanceId:l.identity.equipmentInstanceId,attachmentId:l.identity.attachmentId,manualInventory:inv}:null;});
@@ -126,7 +140,7 @@ export function PrepScreen({session,screen,initialMinutes=null,onBack,onStarted,
                 !shortened&&h(Overline,null,m.sets+' working sets'+(m.minutes?'':'')),
                 h(Grp,{label:'Exercises'},m.groups.map(g=>h(Li,{key:g.slotId,title:g.name,'data-slot':g.slotId,
                     sub:g.allOmitted?h(Fragment,null,h('s',null,g.fullDose),' omitted today'):
-                        h(Fragment,null,g.dose,g.unset?' · weight as you go':null,g.omitted?h(Fragment,null,' ',h('b',null,'(−'+g.omitted+')')):null),
+                        h(Fragment,null,g.dose,g.unset?' · weight as you go':null,g.omitted?h(Fragment,null,' ',h('b',null,'(−'+g.omitted+')')):null,sinceLast(g,last)),
                     trail:g.warmups&&!g.allOmitted?'+'+g.warmups+' warm-ups':null}))),
                 shortened&&h('span',{style:{fontSize:12,lineHeight:'17px',color:'var(--osv)'}},'Omitted work is recorded as omitted for today, not done. Progression doesn\'t treat it as failed.')),
             error&&h(Note,{tone:'ec',icon:'warn',title:'Didn\'t start'},error+'. Your choices are kept.')),
@@ -155,4 +169,13 @@ function WaveRestore({screen,reviews,ok,setOk}){
                     t.length&&('Today: '+t.length+' × '+t[0].load+' '+r.unit+' × '+t[0].reps+(t[0].rir!=null?' @ RIR '+t[0].rir:''))].filter(Boolean).join(' · ')));})),
         h('label',{style:{display:'flex',gap:10,alignItems:'center',fontSize:14,lineHeight:'19px'}},
             h('input',{type:'checkbox',checked:ok,'data-wave-ok':'1',onChange:e=>setOk(e.target.checked)}),'I’ve checked these loads'));
+}
+
+// "What changed since last time": today's top working target vs last session's heaviest set.
+function sinceLast(g,last){
+    const l=last?.bySlot?.[g.slotId]??last?.byEx?.[g.exerciseId];
+    if(!l||!g.top||g.top.load==null||g.top.unit!==l.unit)return null;
+    const d=Math.round((g.top.load-l.load)*100)/100;
+    const txt=d>0?'+'+d+' '+l.unit:d<0?'−'+(-d)+' '+l.unit:'same weight';
+    return h('span',{className:'num','data-since':g.slotId,style:{display:'block',fontSize:12,color:d>0?'var(--p)':'var(--osv)'}},'Last time '+l.load+' '+l.unit+' × '+l.reps+' · '+txt);
 }

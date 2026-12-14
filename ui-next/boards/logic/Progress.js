@@ -41,5 +41,5 @@ export default class Component extends DCLogic {
       ]
     };
   }
-  renderVals() { return { ...this._rv(), deadOn: !!(this.state && this.state.deadMsg), deadMsg: (this.state && this.state.deadMsg) || '', deadHide: () => this.setState({ deadMsg: '' }), dead0: () => this.setState({ deadMsg: "Log bodyweight: today's value, or fill from Health Connect if connected." }),  theme: this.props.dark ? 'dk' : 'lt' }; }
+  renderVals() { return { ...this._rv(), timeOn: true, timeRows: [['Upper', '51 → 63 min', '+12', 'var(--err)'], ['Lower', '48 → 50 min', '+2', 'var(--osv)'], ['Full Body', '60 → 58 min', '−2', 'var(--osv)']].map(([d, v, diff, fg]) => ({ d, v, diff, fg })), timeNote: 'Average of your last 4 of each, from first set to finish. On a busy day, pick a shorter session in the start review.', deadOn: !!(this.state && this.state.deadMsg), deadMsg: (this.state && this.state.deadMsg) || '', deadHide: () => this.setState({ deadMsg: '' }), dead0: () => this.setState({ deadMsg: "Log bodyweight: today's value, or fill from Health Connect if connected." }),  theme: this.props.dark ? 'dk' : 'lt' }; }
 }

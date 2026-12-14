@@ -31,6 +31,23 @@ export class ProgressAdapter extends Adapter{
             str:str?.status==='strength_dashboard_ready'?str:null,prof:prof?.status==='profile_dashboard_ready'?prof:null};
         this.forceUpdate();
     }
+    // Planned vs actual session time per day type (planned: the week's audit seconds for that day;
+    // actual: first completed set to finish). Last 4 of each; needs 2+ to show.
+    timeVals(workouts){
+        const plan=this.screen.view?.plan,weeks=new Map((plan?.weeks??[]).map(w=>[w.id,w]));
+        const by=new Map();
+        for(const w of workouts){if(w.planId!==plan?.id||!w.weekId)continue;
+            const wk=weeks.get(w.weekId),ses=wk?.sessions?.find(x=>x.dayId===w.dayId),planned=wk?.audit?.days?.find(d=>d.dayId===w.dayId)?.seconds;
+            const first=Math.min(...w.rows.map(r=>r.completedAt).filter(Number.isFinite));
+            if(!ses||!Number.isFinite(planned)||!Number.isFinite(first)||!Number.isFinite(w.finishedAt))continue;
+            const act=(w.finishedAt-first)/1000;if(act<60)continue;
+            const k=sessionTitle(ses),l=by.get(k)??[];if(l.length<4)l.push({planned,act});by.set(k,l);}
+        const rows=[...by.entries()].filter(([,l])=>l.length>=2).map(([d,l])=>{const p=Math.round(l.reduce((a,x)=>a+x.planned,0)/l.length/60),a=Math.round(l.reduce((s2,x)=>s2+x.act,0)/l.length/60),diff=a-p;
+            return {d,v:p+' → '+a+' min',diff:(diff>0?'+':diff<0?'−':'±')+Math.abs(diff),fg:diff>=10?'var(--err)':'var(--osv)',over:diff};});
+        const worst=rows.slice().sort((x,y)=>y.over-x.over)[0];
+        return {timeOn:rows.length>0,timeRows:rows,
+            timeNote:'Average of your last 4 of each, from first set to finish.'+(worst&&worst.over>=10?' '+worst.d+' runs about '+worst.over+' min long; on a busy day pick a shorter session in the start review.':'')};
+    }
     renderVals(){
         const st=this.state,{hist,perf,str,prof}=this.d,s=this.screen;
         const tab=st.tab,ov=tab==='ov';
@@ -83,6 +100,7 @@ export class ProgressAdapter extends Adapter{
         return {
             tabs:[['ov','Overview'],['vol','Volume'],['body','Body'],['hi','History']].map(([k,t])=>({t,on:tab===k?'true':'false',bg:tab===k?'var(--s)':'transparent',pick:()=>this.setState({tab:k})})),
             ov,volTab:tab==='vol',body:tab==='body',hi:tab==='hi',
+            ...this.timeVals(workouts),
             clubPct:Math.round(Math.min(1,lifted/1000)*100)+'%',clubDash:(Math.min(1,lifted/1000)*251.3).toFixed(1)+' 252',clubAria:Math.round(lifted)+' of 1000 pounds, actual',
             clubV:lifted?num(Math.round(lifted))+' lb':'—',clubSub1:missing.length?'Log '+missing.join(', ').toLowerCase()+' to complete your total':'Squat + bench + deadlift, heaviest logged',
             clubSub2:est?'Estimated from e1RM:':'',clubEst:est?num(Math.round(est))+' lb':'',

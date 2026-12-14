@@ -95,7 +95,8 @@ export function prepModel(screen,review,{minutes=null}={}){
         const full=[];
         for(const r of working){const last=full.at(-1),key=r.target.load+'|'+(r.target.percentage?r.target.reps+(r.target.amrap?'+':''):'');if(last&&last.key===key)last.n++;else full.push({key,n:1,t:r.target});}
         const text=list=>list.map(x=>x.t.load==null?x.n+' × '+reps(slot,x.t.reps,x.t):x.n+' × '+fmtLoad(x.t.load)+' × '+reps(slot,x.t.reps,x.t)).join(' · ');
-        groups.push({slotId:slot,name:exerciseName(screen,e.identity.exerciseId),
+        const top=kept.filter(r=>r.target.load!=null).sort((x,y)=>y.target.load-x.target.load)[0]?.target??null;
+        groups.push({slotId:slot,exerciseId:e.identity.exerciseId,top,name:exerciseName(screen,e.identity.exerciseId),
             dose:text(parts)||null,fullDose:text(full),
             warmups:warm.length,omitted:omitted.length,allOmitted:kept.length===0&&omitted.length>0,
             reason:s?(s.reason==='protected'?'Kept · main lift':s.selectedSets===0?(s.reason==='focused'?'Dropped · focus muscle':'Dropped first · accessory'):

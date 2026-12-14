@@ -627,7 +627,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             if(review.status==='operation_review')planReview={review:structuredClone(review),id:newId()};
             return review;
         }),
-        reviewNextBlock:({workspaceRevision,userDirectedChanges=[],reviewTemporaryAccessoryOmission}={})=>exclusive(async()=>{
+        reviewNextBlock:({workspaceRevision,userDirectedChanges=[],reviewTemporaryAccessoryOmission,reconsideredDeclineId}={})=>exclusive(async()=>{
             planReview=null;preview=null;
             await read();
             if(screen?.status!=='training_screen_ready'||screen.workspaceRevision!==workspaceRevision)
@@ -638,6 +638,15 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             if(reviewTemporaryAccessoryOmission!==undefined&&(reviewTemporaryAccessoryOmission!==true||p.legacyContinuousRehearsal))
                 return refuse('TEMPORARY_RECOVERY_OMISSION_SCOPE_REQUIRED');
             if(p.weeks.some(w=>w.status!=='completed'))return refuse('TRAINING_BOUNDARY_NOT_COMPLETED');
+            if(reconsideredDeclineId!==undefined){
+                if(typeof reconsideredDeclineId!=='string'||!reconsideredDeclineId||userDirectedChanges.length||reviewTemporaryAccessoryOmission!==undefined)
+                    return refuse('EXACT_COACHING_RECONSIDERATION_REQUIRED');
+                const result=await controller.reviewReconsideredRenewal({workspaceRevision,planId:p.id,
+                    declineId:reconsideredDeclineId,asOf:clock().wallMs});
+                if(result.status==='renewal_review_ready')
+                    planReview={review:structuredClone(result.review),id:newId(),reconsideredDeclineId};
+                return result;
+            }
             if(p.legacyContinuousRehearsal&&!p.legacyQueuedRenewal){
                 if(p.continuous.preset==='auto_coach'){
                     const review=await controller.reviewPlan({operation:'advance_legacy_queued_round',sourcePlanId:p.id,
@@ -735,6 +744,8 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             if(accepted!==true||!planReview||fingerprint!==planReview.review.approvalFingerprint)
                 return refuse('EXACT_PLAN_SETTINGS_APPROVAL_REQUIRED');
             const {review,id}=planReview;
+            if(planReview.reconsideredDeclineId!==undefined&&reconsideredDeclineId!==planReview.reconsideredDeclineId)
+                return refuse('EXACT_COACHING_RECONSIDERATION_REQUIRED');
             const queued=review.proposal.operation==='advance_legacy_queued_round';
             if(queued&&(queuedPreferenceFingerprint!==review.proposal.transition.preferenceFingerprint||
                 queuedDoseLossFingerprint!==review.proposal.transition.doseLossFingerprint))

@@ -3232,7 +3232,13 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
                 constructionInput.retainProtectedPredecessor=true;
                 if(customScope.snapshots&&['review_maintain_structure','review_productive_restoration','review_evidence_maintenance'].includes(adaptation.action)||
                     adaptation.action==='review_productive_restoration'&&derivedRecovery&&
-                    exit.coachRecoveryDecision?.temporaryAccessoryOmissions?.length)
+                    exit.coachRecoveryDecision?.temporaryAccessoryOmissions?.length||
+                    // An explicitly reviewed evidence week after native
+                    // recovery cannot change any productive prescription.
+                    // Reserve the actual restored rows, not a new forecast.
+                    adaptation.action==='review_evidence_maintenance'&&hasAdvancedDoseControls(source.preferences)&&
+                    exit.coachRecoveryDecision?.action==='review_productive_restoration'&&
+                    exit.coachRecoveryDecision.nativeReplay)
                     constructionInput.retainExactMaintenancePredecessor=true;
             }
         }

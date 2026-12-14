@@ -1553,6 +1553,16 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                     }
                     reviewedRestoration.add(slotId);binding.restoration={approved:true,recoveryReceiptId,productiveReceiptId,...crossPlan};
                     waveRestorations.push({slotId,recoveryReceiptId,productiveReceiptId,recovery:clone(recovery),productive:clone(productive),...(crossPlan?{crossPlan}:{})});
+                }else if(r.reason==='EXACT_OMITTED_PRODUCTIVE_START_REVIEW_REQUIRED'){
+                    const q=restoration?.omittedRecoveryCalibration;
+                    if(reviewedRestoration.has(slotId)||binding.restoration!==undefined||restoration?.approved!==true||
+                        restoration.recoveryReceiptId!==undefined||q?.policyVersion!=='omitted-productive-calibration-v1'||
+                        reviewed?.status!=='progression_review'||reviewed.referenceId!==restoration.productiveReceiptId)break;
+                    const productive=(w.coachingReceipts??[]).find(x=>x.receiptId===restoration.productiveReceiptId);
+                    if(!productive||productive.planId!==request.planId||productive.identity?.slotId!==slotId)break;
+                    reviewedRestoration.add(slotId);binding.restoration=clone(restoration);
+                    waveRestorations.push({slotId,productiveReceiptId:productive.receiptId,productive:clone(productive),
+                        omittedRecoveryCalibration:clone(q)});
                 }else if(r.reason==='EXACT_PRODUCTIVE_RESTORATION_START_REVIEW_REQUIRED'){
                     if(reviewedRestoration.has(slotId)||binding.restoration!==undefined||restoration?.approved!==true||
                         reviewed?.status!=='progression_review'||reviewed.referenceId!==restoration.productiveReceiptId)break;
@@ -1586,11 +1596,12 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                 const exercise=r.workspace.activeWorkout.issuance.exercises.find(e=>e.identity.slotId===x.slotId),
                     receipt=r.reviews?.find(e=>e.slotId===x.slotId);
                 if(!exercise||receipt?.referenceId!==x.productiveReceiptId||
-                    x.reentryCalibration&&JSON.stringify(exercise.productiveReentryCalibration)!==JSON.stringify(x.reentryCalibration))return null;
+                    x.reentryCalibration&&JSON.stringify(exercise.productiveReentryCalibration)!==JSON.stringify(x.reentryCalibration)||
+                    x.omittedRecoveryCalibration&&JSON.stringify(exercise.omittedProductiveCalibration)!==JSON.stringify(x.omittedRecoveryCalibration))return null;
                 const summarize=q=>({receiptId:q.receiptId,workoutId:q.workoutId,completedAt:q.completedAt,
                     sets:q.sets.map(s=>({position:s.position,load:s.load,reps:s.reps,rir:s.rir}))});
                 return {slotId:x.slotId,identity:clone(exercise.identity),unit:exercise.unit,
-                    recovery:summarize(x.recovery),productive:summarize(x.productive),
+                    ...(x.omittedRecoveryCalibration?{recovery:null,omittedRecoveryCalibration:clone(x.omittedRecoveryCalibration)}:{recovery:summarize(x.recovery)}),productive:summarize(x.productive),
                     targets:clone(exercise.targets.filter(t=>t.kind==='working')),reason:receipt.reason,...(x.ordinaryRecovery?{ordinaryRecovery:true}:{}),...(x.crossPlan?{crossPlan:x.crossPlan}:{}),
                     ...(x.reentryCalibration?{reentryCalibration:clone(x.reentryCalibration)}:{})};
             });

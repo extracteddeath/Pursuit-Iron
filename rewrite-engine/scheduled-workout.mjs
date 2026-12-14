@@ -1178,7 +1178,13 @@ function startWorkout(workspace,request,shadow){
             reviewedCustomRestoration={...calibrated,calibration:restoration.omittedRecoveryCalibration};
         }
         const reentryRequested=b.restoration?.reentryCalibration!==undefined;
-        if(!omitted&&(b.restoration===undefined||customRestorationRequested||reentryRequested)&&decision?.action==='review_productive_restoration'&&
+        // A supplied ordinary approval must traverse the same source-week
+        // verification as its read-only preview. Do not let a caller bypass
+        // the exact native decision by supplying only two receipt IDs.
+        const nativeRestorationRequested=!omitted&&!customCatalog&&!reentryRequested&&b.restoration!==undefined&&
+            decision?.action==='review_productive_restoration'&&!!decision.nativeReplay&&
+            returnHistory.status==='ordinary_history'&&!accessoryBoundary&&!returning&&!temporaryRequest&&!request.shortSession;
+        if(!omitted&&(b.restoration===undefined||customRestorationRequested||reentryRequested||nativeRestorationRequested)&&decision?.action==='review_productive_restoration'&&
             returnHistory.status==='ordinary_history'&&!accessoryBoundary&&!returning&&!temporaryRequest&&!request.shortSession){
             const matching=history.filter(r=>r.unit===inventory.unit&&
                 ['exerciseId','slotId','gymId','equipmentInstanceId','attachmentId'].every(k=>r.identity?.[k]===identity[k]))
@@ -1201,6 +1207,8 @@ function startWorkout(workspace,request,shadow){
                 const restoration={approved:true,recoveryReceiptId:recovery.receiptId,productiveReceiptId:productive.receiptId};
                 if(customRestorationRequested&&JSON.stringify(b.restoration)!==JSON.stringify(restoration))
                     return fail('CUSTOM_PLANNED_RESTORATION_APPROVAL_MISMATCH',e.slotId);
+                if(nativeRestorationRequested&&JSON.stringify(b.restoration)!==JSON.stringify(restoration))
+                    return fail('EXACT_NATIVE_PRODUCTIVE_RESTORATION_APPROVAL_MISMATCH',e.slotId);
                 const boundaryRequest={identity,context:progressionContext,scheme:p.strengthScheme,
                     inventory:b.inventory,history,asOf:request.issuedAt,restoration,
                     loadingMode:p.loadingMode??'external_load',role:p.role};
@@ -1234,7 +1242,7 @@ function startWorkout(workspace,request,shadow){
                     if(!reviewedCustomRestoration)return fail('LOAD_REVIEW_REQUIRED',{slotId:e.slotId,restoration,reviewed});
                 }else{
                     if(reentryRequested)return fail('PRODUCTIVE_REENTRY_CALIBRATION_NOT_REQUIRED',e.slotId);
-                    if(!customRestorationRequested)
+                    if(!customRestorationRequested&&!nativeRestorationRequested)
                         return fail('EXACT_PRODUCTIVE_RESTORATION_START_REVIEW_REQUIRED',{slotId:e.slotId,restoration,reviewed});
                     reviewedCustomRestoration=reviewed;
                 }
@@ -1244,6 +1252,8 @@ function startWorkout(workspace,request,shadow){
             return fail('CUSTOM_PLANNED_RESTORATION_APPROVAL_MISMATCH',e.slotId);
         if(reentryRequested&&reviewedCustomRestoration?.reason!=='REVIEWED_PRODUCTIVE_REENTRY_CALIBRATION')
             return fail('PRODUCTIVE_REENTRY_CALIBRATION_APPROVAL_MISMATCH',e.slotId);
+        if(nativeRestorationRequested&&!reviewedCustomRestoration)
+            return fail('EXACT_NATIVE_PRODUCTIVE_RESTORATION_APPROVAL_MISMATCH',e.slotId);
         const legacyExit=!accessoryBoundary&&!p.strengthScheme&&!curve&&returnHistory.status==='ordinary_history'?reviewLegacyAdvancedExit({workspace,plan,week,session,exercise:e,identity,inventory:b.inventory,
             issuedAt:request.issuedAt,calibrationLoad:b.calibrationLoad,verifyReceipt:id=>checkKnownEvidence(identity,inventory.unit,id)}):null;
         let reviewed=reviewedCustomRestoration??accessoryBoundary??legacyExit??(p.strengthScheme?reviewTopBackoff({scheme:p.strengthScheme,identity,

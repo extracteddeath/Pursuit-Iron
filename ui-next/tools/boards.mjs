@@ -170,7 +170,14 @@ const D=(c,v)=>e=>{const m=String(v??'').match(/^([A-Za-z0-9]+)[.]dc[.]html(?:[?
 `;
 for(const name of names){
     rootDone=false;GATES={...(CONFIG[name]?.gate??{})};
-    let html=readFileSync(join(srcDir,name+'.dc.html'),'utf8');
+ let html=readFileSync(join(srcDir,name+'.dc.html'),'utf8');
+    // "spec": the board is a design spec with a demo STATE switcher; drop the
+    // switcher so the adapter picks the state (st.s0, st.s1 …) from real data.
+    if(CONFIG[name]?.spec){
+        const re=/<div[^>]*role="tablist" aria-label="Demo state"[^>]*>[\s\S]*?<\/sc-for><\/div>/;
+        if(!re.test(html))throw Error(name+': spec board without a Demo state switcher');
+        html=html.replace(re,'');
+    }
     // "replace": sample text the board hard-codes → a value binding.
     for(const [from,to] of Object.entries(CONFIG[name]?.replace??{})){
         const body=html.slice(0,html.indexOf('<script type="text/x-dc"'));

@@ -97,6 +97,8 @@ gap; **P3** = polish or data quality.
 
 22. **P2 · App-wide unit preference.** Onboarding asks lb or kg, but the engine has no unit setting: units come from gym inventory, and `reviewStart` takes `manualUnit` per call. ui-next keeps the choice on the device and passes it as `manualUnit`. A profile-level preferred unit (used for new gyms, manual loads and display) would make it durable and sync with accounts later.
 
+23. **P2 · Turn on Auto Coach for an existing program or cycle.** `reviewPlanSettings({kind:'coaching'})` requires a continuous plan (`CONTINUOUS_PLAN_REQUIRED`). The design lets a fixed program or cycle switch to continuous "from the next block, with a review". ui-next sends the athlete to the builder with Auto Coach selected. Needed: a reviewed conversion (keep history and the current block; continuous from the next block).
+
 20. **Classic screen crash on a profile with no plan (not engine logic, the classic view).** `browser-training-view.mjs` line ~7100 renders `FreestylePanel` when `freestyleDashboard?.workspaceRevision===screen.workspaceRevision`. With no dashboard and a screen that has no `workspaceRevision`, both sides are `undefined`, so it renders with `dashboard:null` and throws at `dashboard.options` (line 300). A `freestyleDashboard&&` guard fixes it.
 
 ## Already with the other developer (not repeated here)

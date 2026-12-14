@@ -23,6 +23,7 @@ on:
       - 'rewrite-engine/percentage-prescription.mjs'
       - 'rewrite-engine/gzclp-progression.mjs'
       - 'rewrite-engine/gzclp-progression.test.mjs'
+      - 'rewrite-engine/same-workout-percentage.mjs'
       - 'rewrite-engine/training-max.mjs'
       - 'rewrite-engine/training-max.test.mjs'
       - '.github/workflows/m3e-shared-engine-feedback.yml'
@@ -171,3 +172,8 @@ jobs:
           node --test --test-name-pattern='earned GZCLP stage reconstruction rebuilds' rewrite-engine/browser-builder-draft.test.mjs | tee "$RUNNER_TEMP/feedback-earned-stage.log"
           grep -F 'M3E_EARNED_GZCLP_STAGE_RECONSTRUCTION' "$RUNNER_TEMP/feedback-earned-stage.log"
           grep -F 'M3E_NONFINAL_GZCLP_STAGE_RECONSTRUCTION' "$RUNNER_TEMP/feedback-earned-stage.log"
+      - name: Actual same workout percentage calibration and approval
+        run: |
+          set -o pipefail
+          node --test --test-name-pattern='actual same workout percentage calibration approval' rewrite-engine/training-max.test.mjs | tee "$RUNNER_TEMP/feedback-same-workout-percentage.log"
+          grep -F 'M3E_SAME_WORKOUT_PERCENTAGE_DISCOVERY' "$RUNNER_TEMP/feedback-same-workout-percentage.log"

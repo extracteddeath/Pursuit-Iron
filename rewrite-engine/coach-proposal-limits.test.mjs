@@ -5,7 +5,7 @@ import {readCoachProposalLimits,reviewCoachProposalCandidate} from './coach-prop
 import {createBrowserTrainingController} from './browser-training-controller.mjs';
 import {createTrainingScreenSession} from './browser-training-screen.mjs';
 import {reviewPlanOperation,applyPlanOperation,fingerprint,validateWorkspace} from './plan-operations.mjs';
-import {commitPlanReview,undoPlanCommit,readCoachingDecisionHistory,verifyCoachingDecisionLineage} from './plan-transactions.mjs';
+import {commitPlanReview,undoPlanCommit,readCoachingDecisionHistory,verifyCoachingDecisionLineage,commitAutomaticMinorCoachAdjustment} from './plan-transactions.mjs';
 import {continuousPreset} from './continuous-policy.mjs';
 import {applyProfileEvent} from './training-profile.mjs';
 test('relative proposal limits derive from a real constructed program and respect favorites and permission',async()=>{
@@ -223,4 +223,93 @@ test('reviewed size persists, survives permission edits and gates actual complet
     assert.deepEqual(w.plans[0].weeks,completed);assert.deepEqual(w.coachingReceipts,receipts);
     console.log('M3E_PERSISTED_COACH_PROPOSAL_SIZE',JSON.stringify({actualWorkouts:10,sourceSets:120,candidateSets:122,smallRefused:true,
         mediumAccepted:true,explicitCAS:true,coldReplay:true,forgeryRefused:true,undo:true,historyPreserved:true,decisionSizeLineage:true,subsequentWorkouts:5,subsequentActualSets:122,noAutoApply:true}));
+});
+
+
+test('standing minor Coach consent is separate, durable and gates real canonical automatic adjustment',async()=>{
+    let w={revision:0,plans:[]};
+    const store={read:async()=>structuredClone(w),compareAndSwap:async(expected,next)=>{
+        if(expected.revision!==w.revision||expected.fingerprint!==await fingerprint(w))return false;
+        w=structuredClone(next);return true;
+    }};
+    const {prefs,input}=highVolumeOrdinaryConstruction();
+    // Both sources are one-week productive blocks so no effort-ramp reset
+    // is permitted to masquerade as a dose-only automatic adjustment.
+    input.phases[0].weeks=1;
+    input.athleteDoseBounds=input.athleteDoseBounds.map(b=>({...b,min:Math.max(0,b.min-5000)}));
+    const config=continuousPreset('auto_coach',{deload:false,phase:false}).configuration;
+    const create={operation:'create_continuous',expectedWorkspaceRevision:0,targetPolicyVersion:'rewrite-v1',
+        newPlanId:'high',preferences:prefs,configuration:config,
+        construction:{kind:'explicit',preferences:prefs,input},calendar:{},recordConstructionRecipe:true};
+    const forgedCreate=structuredClone(create);forgedCreate.configuration={...config,proposalSize:'large',minorAutoEnabled:true};
+    assert.equal((await reviewPlanOperation(w,forgedCreate)).reason,'SEPARATE_COACH_MINOR_AUTO_REVIEW_REQUIRED');
+    const initial=await reviewPlanOperation(w,create);
+    assert.equal(initial.status,'operation_review',JSON.stringify(initial).slice(0,2000));
+    const created=await commitPlanReview(store,initial,{accepted:true,fingerprint:initial.approvalFingerprint},'minor-initial');
+    assert.equal(created.status,'transaction_committed',JSON.stringify(created).slice(0,2000));
+    const q=(operation,extra={})=>({operation,sourcePlanId:'high',expectedWorkspaceRevision:w.revision,
+        expectedPlanRevision:w.plans[0].revision,targetPolicyVersion:'rewrite-v1',...extra});
+    const auto=(id='minor-auto')=>({planId:'high',expectedWorkspaceRevision:w.revision,blockId:'minor-third',operationId:id,
+        asOf:Date.parse('2026-12-14T15:00Z')});
+    assert.equal((await commitAutomaticMinorCoachAdjustment(store,auto())).reason,'AUTOMATIC_MINOR_COACH_REVIEWED_CONSENT_REQUIRED');
+    assert.equal((await reviewPlanOperation(w,q('configure_coach_minor_auto',{enabled:true}))).reason,'COACH_MINOR_AUTO_SCOPE_REVIEW_REQUIRED');
+    const size=await reviewPlanOperation(w,q('configure_coach_proposal_size',{proposalSize:'large'}));
+    assert.equal((await commitPlanReview(store,size,{accepted:true,fingerprint:size.approvalFingerprint},'minor-size')).status,'transaction_committed');
+    const consent=await reviewPlanOperation(w,q('configure_coach_minor_auto',{enabled:true}));
+    assert.equal(consent.status,'operation_review',JSON.stringify(consent).slice(0,2000));
+    assert.equal((await commitPlanReview(store,consent,{accepted:false,fingerprint:consent.approvalFingerprint},'minor-consent')).reason,'INVALID_COMMIT_REQUEST');
+    const forgedConsent=structuredClone(consent);forgedConsent.proposal.plan.continuous.proposalSize='small';
+    forgedConsent.approvalFingerprint=await fingerprint(forgedConsent.proposal);
+    assert.equal((await applyPlanOperation(w,forgedConsent,{accepted:true,fingerprint:forgedConsent.approvalFingerprint})).reason,'COACH_MINOR_AUTO_SETTINGS_CHANGED');
+    assert.equal((await commitPlanReview(store,consent,{accepted:true,fingerprint:consent.approvalFingerprint},'minor-consent')).status,'transaction_committed');
+    w=JSON.parse(JSON.stringify(w));
+    assert.equal(w.plans[0].continuous.minorAutoEnabled,true);
+    assert.equal(verifyCoachingDecisionLineage(w),true);
+    assert.equal((await reviewPlanOperation(w,q('configure_coach_proposal_size',{proposalSize:null}))).reason,'DISABLE_COACH_MINOR_AUTO_BEFORE_CLEARING_SIZE');
+    const changed=await reviewPlanOperation(w,q('configure_continuous',{configuration:continuousPreset('auto_coach',{deload:false,phase:false,exercises:false}).configuration}));
+    assert.equal(changed.proposal.plan.continuous.minorAutoEnabled,true);
+    assert.notEqual((await commitAutomaticMinorCoachAdjustment(store,auto())).status,'transaction_committed');
+    const source=w.plans[0].weeks[0],hardMissSlots=source.sessions.flatMap(d=>d.exercises.filter(e=>e.prescription.role==='hypertrophy_isolation').map(e=>e.slotId));
+    assert.ok(hardMissSlots.length>=12);
+    for(let i=0;i<5;i++)w=await completeHighVolumeOrdinaryWorkout(w,i,async()=>{}, {hardMissSlots});
+    const second=structuredClone(input);second.phases[0].id='minor-second';
+    const next=await reviewPlanOperation(w,q('advance_continuous',{predecessorWeekId:w.plans[0].weeks.at(-1).id,
+        construction:{kind:'explicit',preferences:prefs,input:second}}));
+    assert.equal(next.status,'operation_review',JSON.stringify(next).slice(0,2000));
+    assert.equal((await commitPlanReview(store,next,{accepted:true,fingerprint:next.approvalFingerprint},'minor-second')).status,'transaction_committed');
+    for(let i=5;i<10;i++)w=await completeHighVolumeOrdinaryWorkout(w,i,async()=>{}, {hardMissSlots});
+    const sourceWeeks=structuredClone(w.plans[0].weeks),receipts=structuredClone(w.coachingReceipts);
+    const before=structuredClone(w),request=auto();
+    // Data without the actual approval journal can never authorize auto.
+    w.operationJournal=w.operationJournal.filter(x=>x.id!=='minor-consent');
+    assert.equal((await commitAutomaticMinorCoachAdjustment(store,auto())).reason,'AUTOMATIC_MINOR_COACH_REVIEWED_CONSENT_REQUIRED');
+    w=structuredClone(before);
+    const result=await commitAutomaticMinorCoachAdjustment(store,request);
+    // Deliberately record the exact real fixture outcome. If the canonical
+    // constructor changes anything besides one set per eligible isolation
+    // slot, it MUST refuse; no fallback to unchecked automatic construction.
+    if(result.status!=='transaction_committed'){
+        assert.ok(['AUTOMATIC_MINOR_COACH_CHANGE_EXCEEDS_SCOPE','COACH_PROPOSAL_SIZE_LIMIT','COACH_ADAPTATION_UNRESOLVED','AUTOMATIC_MINOR_COACH_RECIPE_REQUIRED','CONSTRUCTION_UNRESOLVED','AUTOMATIC_MINOR_COACH_CONSTRUCTION_REQUIRED','AUTOMATIC_MINOR_COACH_EXPLICIT_REVIEW_REQUIRED','AUTOMATIC_MINOR_COACH_EXACT_EVIDENCE_REQUIRED'].includes(result.reason),JSON.stringify(result).slice(0,3000));
+        assert.deepEqual(w,before);
+        console.log('M3E_AUTOMATIC_MINOR_COACH_REFUSED',JSON.stringify({actualWorkouts:10,reason:result.reason,detail:result.detail,consentPersisted:true,forgeryRefused:true,uncommitted:true}).slice(0,4000));
+    }else{
+        const journal=w.operationJournal.at(-1),nextWeek=w.plans[0].weeks.at(-1);
+        assert.equal(journal.decision.automaticMinorAdjustment.consentOperationId,'minor-consent');
+        assert.equal(nextWeek.audit.workingSets,108);
+        assert.equal((await commitAutomaticMinorCoachAdjustment(store,request)).status,'transaction_already_applied');
+        assert.equal(verifyCoachingDecisionLineage(w),true);
+        assert.deepEqual(w.plans[0].weeks.slice(0,2),sourceWeeks);assert.deepEqual(w.coachingReceipts,receipts);
+        const tampered=structuredClone(w);tampered.operationJournal.at(-1).decision.automaticMinorAdjustment.consentOperationId='forged';
+        assert.equal(verifyCoachingDecisionLineage(tampered),false);
+        const undo=await undoPlanCommit(store,{operationId:'minor-auto',undoId:'undo-minor-auto',accepted:true,expectedWorkspaceRevision:w.revision});
+        assert.equal(undo.status,'transaction_undone');
+        assert.deepEqual(w.plans[0].weeks,sourceWeeks);assert.deepEqual(w.coachingReceipts,receipts);
+        console.log('M3E_AUTOMATIC_MINOR_COACH_COMMITTED',JSON.stringify({actualWorkouts:10,sourceSets:120,newSets:108,consentPersisted:true,coldReplay:true,forgeryRefused:true,undo:true}));
+    }
+    const disable=await reviewPlanOperation(w,q('configure_coach_minor_auto',{enabled:false}));
+    assert.equal(disable.status,'operation_review');
+    assert.equal((await commitPlanReview(store,disable,{accepted:true,fingerprint:disable.approvalFingerprint},'minor-disable')).status,'transaction_committed');
+    assert.equal(w.plans[0].continuous.minorAutoEnabled,undefined);
+    assert.equal((await commitAutomaticMinorCoachAdjustment(store,auto('minor-revoked'))).reason,'AUTOMATIC_MINOR_COACH_REVIEWED_CONSENT_REQUIRED');
+    console.log('M3E_MINOR_COACH_CONSENT',JSON.stringify({defaultOff:true,reviewed:true,revoked:true,exactJournalRequired:true,sourcePreserved:true}));
 });

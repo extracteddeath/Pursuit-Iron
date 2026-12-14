@@ -344,8 +344,10 @@ function initialPercentageScopes(plan,mode='initialize'){
                 predecessor.some((x,i)=>x.protocol.phase!==group[i].protocol.phase||JSON.stringify(x.protocol.rows)!==JSON.stringify(group[i].protocol.rows))))return [];
             if(!wave&&group.length!==1)return [];
             const priorStage=predecessor[0].protocol.stage;
-            if(staged&&(!priorStage||(mode==='protocol_reset'?(priorStage!==3||protocol.stage!==1):
-                ![priorStage,priorStage+1].includes(protocol.stage))))return [];
+            // Authored target stages can become stale after actual hard
+            // misses. Keep the exact predecessor scope discoverable;
+            // canonical review still decides the earned stage and load.
+            if(staged&&(!priorStage||(mode==='protocol_reset'&&priorStage!==3)))return [];
             if(!staged&&mode==='protocol_reset')return [];
             if(['madcow','gvt'].includes(scheme)&&predecessor[0].protocol.phase!==protocol.phase)return [];
             return [{id,blockId,slotId,exerciseId,rows:group,previousBasis:basis,predecessorBlockId,

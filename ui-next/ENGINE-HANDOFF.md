@@ -118,3 +118,15 @@ gap; **P3** = polish or data quality.
     **Resolved (12c540b1):** `injuryHistory` mounted in InjuryDetail (name, history, Reopen with `previousEventId=latestEventId`) and Injuries (resolved list + reopen).
 
 28. **Resolved (505dac44 + 3e0f993b, mounted in UI-40) · Auto Coach decision history.** `readCoachingDecisionHistory` lists committed coaching transactions only (approved / undone, with dates and plan revisions where recorded); `undoCoachingDecision` undoes where `mayUndo`. Drafts, declines and superseded proposals are not recorded, so the UI and prototype no longer show them. Original request: CoachManage shows pause/resume and the six `continuous.permissions` (reviewed coaching changes, Undo latest). The prototype’s decision history (drafted / approved / declined blocks and swaps, each with date, reason and Undo where allowed) has no engine read. Needed: a read-only per-plan list of coaching proposals and their outcomes (approved, declined, superseded, undone) with the plan revision each produced. Design decision recorded in the prototype: Auto Coach never applies changes without approval (no auto-apply toggle; matches `mayAutoApply:false`), and it checks in at block ends only (no cadence choice).
+
+29. **Open · user-approved: relative proposal limits and opt-in auto-apply for small changes (2026-12-14).**
+   The user approved two Auto Coach capabilities. The prototype CoachManage (and its tablet board) shows them under "Proposed · waiting on engine support"; ui-next keeps them hidden (`engOn:false`) until an engine operation exists.
+   - **Proposal size: Small / Medium / Large.** This is a cap relative to each muscle's current weekly sets in the active block, about ±10%, ±20% or ±30%, with a minimum of ±1 set. It is not a fixed number, because programs differ (80 sets vs 155).
+     - In strength or peak phases, main-lift slots stay within ±1 set.
+     - Swaps are a share of accessories per block (1 in 10, 1 in 5, 1 in 3). Main lifts and favourites are never swapped.
+     - The UI needs a read that returns, per muscle, the current weekly sets and the allowed range under each size. It also needs the accessory count and the maximum swaps, so the screen can show "Chest 12 → 10–14" from the athlete's own program.
+   - **Apply small changes without asking (opt-in, off by default).** The user explicitly approved changing the ask-every-time rule (decision 28) **only** for this narrow scope:
+     - It covers changes inside the chosen size that are at most ±1 set per slot, or rest-time tweaks.
+     - Each applied change must be recorded in coaching decision history with its evidence, and must be undoable like any approval.
+     - Anything bigger, and any change to phase, split, frequency or exercise, still waits for review.
+     - Applying must use the same exact consent, CAS and receipt rules, with the stored opt-in as the consent source; it never relies on an inferred approval.

@@ -53,7 +53,7 @@ export class CoachManageAdapter extends Adapter{
     renderVals(){
         const S=this.state,set=o=>this.setState(o),plan=this.screen.view?.plan,c=plan?.continuous;
         if(!c)return {pT:'Auto Coach is off',pD:'This program is fixed. Turn on Auto Coach from Coaching mode.',pBtn:'Open',pBg:'var(--sch)',pFg:'var(--os)',flipPause:()=>this.ctx.go('CoachModes'),
-            cadTxt:'',perms:[],reads:[],hist:[],engOn:false,toastOn:!!S.toast,toast:S.toast,hideToast:()=>set({toast:''})};
+            cadTxt:'',perms:[],reads:[],hist:[],engOn:false,sizes:[],sizeD:'',limRows:[],limNote:'',swapT:'',auto:{},flipAuto:()=>{},autoD:'',toastOn:!!S.toast,toast:S.toast,hideToast:()=>set({toast:''})};
         const paused=c.preset!=='auto_coach',P=c.permissions;
         const weeks=plan.weeks,cur=weeks.find(w=>w.id===this.screen.view.nextSession?.weekId)??weeks.at(-1),left=weeks.filter(w=>w.blockId===cur.blockId&&w.status!=='completed').length;
         const pend=k=>S.pending?.key===k;
@@ -78,7 +78,7 @@ export class CoachManageAdapter extends Adapter{
                 // A settings change not in the coaching journal keeps its immediate Undo.
                 if(S.undo&&!es.some(e=>e.mayUndo))rows.unshift({k:'↺',t:S.undo,d:'Just now · you can undo your latest change',bg:'var(--pc)',fg:'var(--opc)',canUndo:true,ul:'Undo',undo:()=>void this.undoLast()});
                 return rows.length?rows:[{k:'i',t:'No approved changes yet',d:'Changes you approve at block check-ins show here.',bg:'var(--sch)',fg:'var(--os)',canUndo:false,ul:'',undo:()=>{}}];})(),
-            engOn:false,toastOn:!!S.toast,toast:S.toast,hideToast:()=>set({toast:''})
+            engOn:false,sizes:[],sizeD:'',limRows:[],limNote:'',swapT:'',auto:{},flipAuto:()=>{},autoD:'',toastOn:!!S.toast,toast:S.toast,hideToast:()=>set({toast:''})
         };
     }
 }

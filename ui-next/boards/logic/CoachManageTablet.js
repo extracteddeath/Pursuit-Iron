@@ -19,5 +19,21 @@ export default class Component extends DCLogic {
       hist: H.map((h, i) => S.rev[i] === 2 ? { k: '↺', t: h[1], d: 'Undone just now · ' + h[2].toLowerCase(), bg: 'var(--sch)', fg: 'var(--osv)', canUndo: false, ul: '', undo: () => {} } : ({ k: h[0], t: h[1], d: h[2], bg: h[3], fg: h[4], canUndo: !!h[5], ul: S.rev[i] === 1 ? 'Confirm' : h[5], undo: () => set({ rev: { ...S.rev, [i]: (S.rev[i] || 0) + 1 } }) }))
     };
   }
-  renderVals() { return { ...this._rv(), engOn: true, theme: this.props.dark ? 'dk' : 'lt' }; }
+
+  _lim() {
+    const S = this.state, set = (o) => this.setState(o);
+    const size = S.limSize ?? 1, pct = [0.1, 0.2, 0.3][size], strength = !!S.limStrength;
+    const muscles = [['Chest', 12, true], ['Back', 14, false], ['Quads', 16, true], ['Side delts', 10, false]];
+    const sw = (on) => on ? { on: 'true', track: 'var(--p)', bord: 'none', x: '24px', size: '24px', thumb: 'var(--op)' } : { on: 'false', track: 'var(--schh)', bord: 'inset 0 0 0 2px var(--ol)', x: '6px', size: '16px', thumb: 'var(--ol)' };
+    return {
+      sizes: ['Small', 'Medium', 'Large'].map((t, i) => ({ t, on: size === i ? 'true' : 'false', bg: size === i ? 'var(--s)' : 'transparent', pick: () => set({ limSize: i }) })),
+      sizeD: ['Up to about 10% of a muscle\'s weekly sets per block.', 'Up to about 20% of a muscle\'s weekly sets per block.', 'Up to about 30% of a muscle\'s weekly sets per block.'][size] + ' Scales with your program.',
+      limRows: muscles.map(([m, n, main], i) => { const d = Math.max(1, Math.round(n * pct)), dd = strength && main ? 1 : d; return { m, now: String(n), range: (n - dd) + '–' + (n + dd), line: i ? '1px solid var(--schh)' : '0' }; }),
+      limNote: (strength ? 'Strength phase: main lifts stay within ±1 set. ' : '') + 'Weekly sets in this block, and the most a proposal could change them to.',
+      swapT: 'Up to ' + ['1 in 10', '1 in 5', '1 in 3'][size] + ' accessories per block (up to ' + [1, 3, 5][size] + ' of your 14). Main lifts and favourites are never swapped.',
+      auto: sw(!!S.autoOn), flipAuto: () => set({ autoOn: !S.autoOn }),
+      autoD: 'Only changes inside the size above: ±1 set and rest tweaks. Each one is listed in Decision history with Undo. Bigger changes still wait for you.'
+    };
+  }
+  renderVals() { return { ...this._rv(), ...this._lim(), engOn: true, theme: this.props.dark ? 'dk' : 'lt' }; }
 }

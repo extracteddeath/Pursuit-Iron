@@ -2,7 +2,39 @@ import {planWeekHistory} from './continuous-history.mjs';
 import {restoreWorkout,workoutReceipts} from './session-runtime.mjs';
 import {discoveryPolicy} from './same-workout-percentage.mjs';
 
-// The sole exception to first-week discovery is a replay-proven, explicitly
+// A week becomes "issued" after its first day, not after all its slots
+// have been exposed. For independently programmed first-week Rippler/J&T
+// slots, prove the current occurrence has never issued and replay every
+// already-completed occurrence of the week before allowing discovery.
+export function verifiedUnissuedFirstWeekSlot(workspace,plan,week,dayId,slotId,exerciseId,asOf){
+    if(!plan||week?.weekInBlock!==1||week.status!=='issued'||!Number.isSafeInteger(asOf))return false;
+    const sessions=week.sessions.filter(d=>d.exercises.some(e=>e.slotId===slotId&&e.exerciseId===exerciseId));
+    if(sessions.length!==1||sessions[0].dayId!==dayId)return false;
+    const protocol=sessions[0].exercises.find(e=>e.slotId===slotId)?.prescription?.percentageProtocol;
+    if(!['rippler','jt'].includes(protocol?.scheme)||protocol.week!==1||
+        plan.trainingMaxBases?.some(b=>b.blockId===week.blockId&&b.identity.slotId===slotId))return false;
+    const entries=plan.calendar?.entries.filter(e=>e.weekId===week.id)??[];
+    if(entries.length!==week.sessions.length||new Set(entries.map(e=>e.dayId)).size!==entries.length||
+        entries.some(e=>!week.sessions.some(d=>d.dayId===e.dayId)||!['completed','planned'].includes(e.status)))return false;
+    const target=entries.find(e=>e.dayId===dayId);
+    if(target?.status!=='planned'||target.workoutId||target.startedOn||!entries.some(e=>e.status==='completed'))return false;
+    const snapshots=workspace.finishedWorkouts??[];
+    if(snapshots.some(s=>s.issuance?.planId===plan.id&&s.issuance.exercises?.some(e=>e.identity.slotId===slotId&&e.identity.exerciseId===exerciseId))||
+        (workspace.coachingReceipts??[]).some(r=>r.identity?.slotId===slotId&&r.identity?.exerciseId===exerciseId))return false;
+    for(const entry of entries.filter(e=>e.status==='completed')){
+        const matches=snapshots.filter(s=>s.workoutId===entry.workoutId);
+        if(matches.length!==1)return false;
+        const snap=matches[0],replay=restoreWorkout(snap);
+        if(replay.status!=='session_ready'||replay.state.status!=='finished'||JSON.stringify(replay.state)!==JSON.stringify(snap)||
+            snap.finishedAt>asOf||snap.issuance.planId!==plan.id||snap.issuance.weekId!==week.id||snap.issuance.dayId!==entry.dayId)return false;
+        const receipts=workoutReceipts(replay.state);
+        if(receipts.status!=='receipts_ready'||!['receipts','extensionReceipts','warmupReceipts'].every(k=>
+            JSON.stringify(receipts[k])===JSON.stringify((workspace[k==='receipts'?'coachingReceipts':k]??[]).filter(r=>r.workoutId===snap.workoutId))))return false;
+    }
+    return true;
+}
+
+// The exception to discovery after the first week is a replay-proven, explicitly
 // omitted initial slot. Require exact completed calendar linkage and all
 // published receipts, not a saved omission flag or a missing history row.
 export function verifiedPercentageLateEntry(workspace,plan,protocol,identity,inventory,asOf){

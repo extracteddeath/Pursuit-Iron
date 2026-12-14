@@ -296,7 +296,7 @@ export function reviewInitialPercentageEquipmentRebind({workspace,plan,request}=
         !int(request.asOf,1,Number.MAX_SAFE_INTEGER)||!fields.every(k=>key(request.identity?.[k])))
         return fail('INVALID_PERCENTAGE_EQUIPMENT_REBIND');
     const prior=findTrainingMaxBasis(plan,request.blockId,request.identity);
-    if(!prior||prior.sharedGroup!==undefined||prior.revision!==request.expectedBasisRevision||
+    if(!prior||prior.discovery!==undefined||prior.sharedGroup!==undefined||prior.revision!==request.expectedBasisRevision||
         prior.revision===request.revision||request.asOf<=prior.approvedAt||
         prior.unit!==request.unit||same(prior.identity,request.identity)||
         prior.identity.exerciseId!==request.identity.exerciseId||prior.identity.gymId!==request.identity.gymId||

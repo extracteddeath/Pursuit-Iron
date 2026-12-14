@@ -139,3 +139,8 @@ jobs:
           set -o pipefail
           node --test --test-name-pattern='advanced weekly volume ramp controls' rewrite-engine/browser-builder-draft.test.mjs | tee "$RUNNER_TEMP/feedback-ramp.log"
           grep -F 'M3E_ADVANCED_WEEKLY_VOLUME_RAMP' "$RUNNER_TEMP/feedback-ramp.log"
+      - name: Actual in-workout percentage discovery and completed-source basis
+        run: |
+          set -o pipefail
+          node --test --test-name-pattern='actual registered in-workout percentage discovery' rewrite-engine/training-max.test.mjs | tee "$RUNNER_TEMP/feedback-discovery.log"
+          grep -F 'M3E_PERCENTAGE_DISCOVERY_FROM_ACTUAL' "$RUNNER_TEMP/feedback-discovery.log"

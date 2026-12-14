@@ -2400,7 +2400,9 @@ test('actual named tiered builder partial completion preserves accessories and i
     assert.equal(ga.status,'gym_registry_update_ready',ga.reason);w=ga.workspace;screen=reopen();await screen.read();
     // Other days have explicit approved bases; only day one's pair uses
     // in-session discovery. This keeps calendar history genuine.
-    for(const e of initial.weeks[0].sessions.slice(1).flatMap(s=>s.exercises.filter(e=>e.prescription.percentageProtocol))){
+    const inWeekCase=scheme==='rippler'&&!withWarmups;
+    const laterDays=initial.weeks[0].sessions.slice(inWeekCase?2:1);
+    for(const e of laterDays.flatMap(s=>s.exercises.filter(e=>e.prescription.percentageProtocol))){
         const basis=await screen.reviewInitialPercentageBasis({workspaceRevision:w.revision,
             scopeId:JSON.stringify([initial.weeks[0].blockId,e.slotId,e.exerciseId]),gymId:'g',equipmentInstanceId:'A',attachmentId:'none',load:150});
         assert.equal(basis.status,'operation_review',JSON.stringify(basis).slice(0,3000));
@@ -2458,7 +2460,34 @@ test('actual named tiered builder partial completion preserves accessories and i
     assert.deepEqual(derived.warmupReceipts,w.warmupReceipts);
     const firstReceipts=structuredClone(w.coachingReceipts),firstSnapshot=structuredClone(done);
     for(const date of ['2026-12-03','2026-12-05','2026-12-07']){
-        day=date;elapsedMs=0;screen=reopen();await screen.read();await start();
+        day=date;elapsedMs=0;screen=reopen();await screen.read();
+        if(inWeekCase&&date==='2026-12-03'){
+            const expected=initial.weeks[0].sessions[1].exercises.filter(e=>e.prescription.percentageProtocol).map(e=>e.slotId);
+            const saved=structuredClone(w);
+            assert.equal(w.plans[0].weeks[0].status,'issued');
+            const opts=await screen.readInitialPercentageOptions({workspaceRevision:w.revision});
+            assert.deepEqual(opts.inWeekDiscoveryScopes.map(x=>x.slotId),expected);
+            assert.ok(opts.inWeekDiscoveryScopes.every(x=>x.discoveryOnly&&x.bindings.length===1));
+            assert.equal((await screen.reviewInitialPercentageBasis({workspaceRevision:w.revision,scopeId:opts.inWeekDiscoveryScopes[0].id,
+                mode:'in_week_discovery',gymId:'g',equipmentInstanceId:'A',attachmentId:'none',load:150})).reason,'EXACT_IN_WORKOUT_FIRST_WEEK_DISCOVERY_REQUIRED');
+            assert.deepEqual(w,saved);
+            assert.notEqual((await screen.reviewStart({workspaceRevision:w.revision})).status,'workout_start_review');
+            // An altered prior day's receipt cannot establish an independent unissued slot.
+            w.coachingReceipts[0].sets[0].reps+=1;
+            const corrupted=structuredClone(w);screen=reopen();await screen.read();
+            assert.deepEqual((await screen.readInitialPercentageOptions({workspaceRevision:w.revision})).inWeekDiscoveryScopes,[]);
+            assert.notEqual((await screen.reviewStart({workspaceRevision:w.revision,percentageDiscoverySlotIds:expected,percentageDiscoverySequence:'per-slot-v1'})).status,'workout_start_review');
+            assert.deepEqual(w,corrupted);
+            w=structuredClone(saved);screen=reopen();await screen.read();
+            await start({percentageDiscoverySlotIds:expected,percentageDiscoverySequence:'per-slot-v1'});
+            for(const slotId of expected){
+                const found=await performCalibration(slotId,225);
+                assert.equal(found.status,'same_workout_percentage_review',JSON.stringify(found).slice(0,4000));
+                assert.equal((await approve(found)).status,'training_ready');
+                for(const row of w.activeWorkout.rows.filter(r=>r.identity.slotId===slotId&&r.kind==='working'))await log(row);
+            }
+            console.log('M3E_FIRST_WEEK_UNISSUED_PERCENTAGE_DISCOVERY',JSON.stringify({actualScreen:true,scheme,slots:expected.length,priorReplayRequired:true,typedMaxRefused:true,corruptReceiptsRefused:true,approved:true}));
+        }else await start();
         for(const row of w.activeWorkout.rows.filter(r=>r.status==='pending'))await log(row);
         assert.equal((await event('finish')).status,'training_ready');
     }

@@ -1,9 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createHighVolumeOrdinaryPlan} from './high-volume-ordinary-fixture.mjs';
-import {readCoachProposalLimits} from './coach-proposal-limits.mjs';
+import {createHighVolumeOrdinaryPlan,highVolumeOrdinaryConstruction} from './high-volume-ordinary-fixture.mjs';
+import {readCoachProposalLimits,reviewCoachProposalCandidate} from './coach-proposal-limits.mjs';
 import {createBrowserTrainingController} from './browser-training-controller.mjs';
 import {createTrainingScreenSession} from './browser-training-screen.mjs';
+import {reviewPlanOperation} from './plan-operations.mjs';
+import {continuousPreset} from './continuous-policy.mjs';
 import {applyProfileEvent} from './training-profile.mjs';
 test('relative proposal limits derive from a real constructed program and respect favorites and permission',async()=>{
     let w=await createHighVolumeOrdinaryPlan({revision:0,plans:[]},async()=>{});
@@ -32,4 +34,55 @@ test('relative proposal limits derive from a real constructed program and respec
     const no=readCoachProposalLimits(off,q());assert.equal(no.status,'coach_proposal_limits_ready');
     assert.ok(no.sizes.every(s=>s.maximumSwaps===0&&s.muscles.every(m=>m.minimumSets===m.currentSets&&m.maximumSets===m.currentSets)));
     console.log('M3E_RELATIVE_COACH_PROPOSAL_PREVIEW',JSON.stringify({actualConstructedSets:120,accessories:r.accessoryCount,swapLimits:r.sizes.map(x=>x.maximumSwaps),chest,protectedFavorites:next.protectedFavoriteCount,readOnly:true,permissionRefusal:true,noAutoApply:true}));
+});
+
+
+test('relative candidate gate compares executable constructed weeks and refuses out-of-scope or corrupt proposals',async()=>{
+    const w=await createHighVolumeOrdinaryPlan({revision:0,plans:[]},async()=>{});
+    const p=w.plans[0],week=p.weeks[0],q={planId:p.id,weekId:week.id,expectedWorkspaceRevision:w.revision};
+    const original=structuredClone(w);
+    const compare=(candidate,size='small',workspace=w)=>reviewCoachProposalCandidate(workspace,{...q,size,candidate});
+    const unchanged=compare(p.weeks[1]);
+    assert.equal(unchanged.status,'coach_proposal_candidate_within_limits',JSON.stringify(unchanged));
+    assert.equal(unchanged.changedSlots.length,0);assert.equal(unchanged.workingSets,120);
+    // Construct an independently audited higher-dose week; do not change
+    // only its displayed totals. The original remains exactly untouched.
+    const {prefs,input}=highVolumeOrdinaryConstruction();
+    const visit=input.phases[0].visits.find(v=>v.id==='push:cable_fly');
+    assert.ok(visit);visit.requiredSets=6;visit.maximumSets=6;
+    for(const [m,credit] of Object.entries(input.catalog.find(e=>e.id===visit.exerciseId).muscles)){
+        if(credit.credit!==1)continue;
+        const bound=input.athleteDoseBounds.find(x=>x.id==='direct.'+m);
+        assert.ok(bound);bound.min+=2000;bound.preferred+=2000;bound.max+=2000;
+    }
+    input.phases[0].minimumWorkingSets=122;input.phases[0].maximumWorkingSets=122;
+    const reviewed=await reviewPlanOperation({revision:0,plans:[]},{operation:'create_continuous',expectedWorkspaceRevision:0,
+        targetPolicyVersion:'rewrite-v1',newPlanId:'high',preferences:prefs,configuration:continuousPreset('auto_coach').configuration,
+        construction:{kind:'explicit',preferences:prefs,input},calendar:{},recordConstructionRecipe:true});
+    assert.equal(reviewed.status,'operation_review',JSON.stringify(reviewed).slice(0,3000));
+    const candidate=reviewed.proposal.plan.weeks[0];
+    assert.equal(candidate.audit.workingSets,122);
+    const small=compare(candidate);
+    assert.equal(small.reason,'DIRECT_MUSCLE_SET_LIMIT_EXCEEDED',JSON.stringify(small));
+    assert.equal(small.detail.muscle,'chest');
+    const medium=compare(candidate,'medium');
+    assert.equal(medium.status,'coach_proposal_candidate_within_limits',JSON.stringify(medium));
+    assert.equal(medium.workingSets,122);assert.equal(medium.changedSlots.length,1);
+    assert.equal(medium.requiresExplicitApproval,true);assert.equal(medium.mayAutoApply,false);
+    const damaged=structuredClone(candidate);damaged.audit.workingSets--;
+    assert.equal(compare(damaged,'medium').reason,'CANDIDATE_DOSE_RECONCILIATION_REQUIRED');
+    const ledger=structuredClone(candidate);ledger.audit.ledgers.find(x=>x.id==='direct.chest').actual-=1000;
+    assert.equal(compare(ledger,'medium').reason,'CANDIDATE_DOSE_RECONCILIATION_REQUIRED');
+    const phase=structuredClone(candidate);phase.phase='recovery';
+    assert.equal(compare(phase,'medium').reason,'SAME_PHASE_AUDITED_CANDIDATE_REQUIRED');
+    const reordered=structuredClone(candidate);reordered.sessions[0].exercises.reverse();
+    assert.equal(compare(reordered,'medium').reason,'EXACT_DAY_AND_SLOT_STRUCTURE_REQUIRED');
+    const off=structuredClone(w);off.plans[0].continuous.permissions.volume=false;
+    assert.equal(compare(candidate,'medium',off).reason,'COACH_VOLUME_PERMISSION_REQUIRED');
+    const mainSwap=structuredClone(candidate);
+    mainSwap.sessions[0].exercises.find(e=>e.prescription.role==='primary_strength').exerciseId='incline_db_press';
+    assert.equal(compare(mainSwap,'medium').reason,'PROTECTED_OR_UNPERMITTED_SWAP');
+    assert.deepEqual(w,original);
+    console.log('M3E_RELATIVE_COACH_CANDIDATE_GATE',JSON.stringify({before:120,candidate:122,smallRefusal:small.detail,mediumAccepted:true,
+        changedSlots:medium.changedSlots,auditTamperRefused:true,phaseAndOrderRefused:true,permissionRefused:true,mainSwapRefused:true,noWrite:true,noAutoApply:true}));
 });

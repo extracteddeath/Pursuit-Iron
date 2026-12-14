@@ -165,3 +165,8 @@ jobs:
           set -o pipefail
           node --test --test-name-pattern='observed muscle dose uses replayed' rewrite-engine/scheduled-workout.test.mjs | tee "$RUNNER_TEMP/feedback-comparability.log"
           test "$(grep -c '^# M3E_COACH_COMPARABILITY_REASONS' "$RUNNER_TEMP/feedback-comparability.log")" -eq 2
+      - name: Actual earned GZCLP stage reconstruction
+        run: |
+          set -o pipefail
+          node --test --test-name-pattern='earned GZCLP stage reconstruction rebuilds' rewrite-engine/browser-builder-draft.test.mjs | tee "$RUNNER_TEMP/feedback-earned-stage.log"
+          grep -F 'M3E_EARNED_GZCLP_STAGE_RECONSTRUCTION' "$RUNNER_TEMP/feedback-earned-stage.log"

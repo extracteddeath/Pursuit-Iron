@@ -423,7 +423,9 @@ export class WorkoutAdapter extends Adapter{
             // Permanent partial finish (percentage-partial-completion-v1): everything else is done; this
             // lift's working sets are recorded as omitted, nothing is invented, and its max is found next week.
             const rest=this.active.rows.filter(r=>r.identity.slotId!==slot);
-            const canOmit=seq&&rest.some(r=>r.kind==='working')&&rest.every(r=>r.status==='performed');
+            // Approved percentage slots must be fully performed; ordinary rows performed or explicitly skipped (67b07314).
+            const pctSlots=new Set(list.filter(e=>e.iss?.deferredPercentage).map(e=>e.slotId));
+            const canOmit=seq&&rest.some(r=>r.kind==='working')&&rest.every(r=>r.status==='performed'||(r.status==='skipped'&&!pctSlots.has(r.identity.slotId)));
             if(canOmit){const conf=st.calOmit===slot;
                 return {...off,on:true,t:'This set can’t set today’s max',d:why+' '+(conf?'Finishing now records '+ex.n+'’s working sets as omitted today (not failed, nothing made up). Your calibration and every other set are kept, and you find its max in next week’s session. This can’t be undone.':
                     'Everything else is done. You can finish now without '+ex.n+'’s working sets'+(canRetry?', or try one more calibration set.':'.')),

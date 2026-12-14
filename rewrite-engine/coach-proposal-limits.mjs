@@ -48,8 +48,8 @@ export function readCoachProposalLimits(workspace,{planId,weekId,expectedWorkspa
             muscles:direct.map(x=>{const current=x.actual/1000,delta=p.continuous.permissions.volume?Math.max(1,Math.floor(current*percent/100)):0;
                 return {muscle:x.id.slice(7),currentSets:current,minimumSets:Math.max(0,current-delta),maximumSets:current+delta};}),
             mainLiftMaximumSetChange:['strength_accumulation','peak'].includes(week.phase)?(p.continuous.permissions.volume?1:0):null})),
-        // No settings are persisted and no proposals are authorized here.
-        limitsEnforced:false,mayAutoApply:false,requiresConstructionAudit:true};
+        selectedSize:p.continuous.proposalSize??null,
+        limitsEnforced:p.continuous.proposalSize!==undefined,mayAutoApply:false,requiresConstructionAudit:true};
 }
 
 
@@ -84,6 +84,10 @@ export function reviewCoachProposalCandidate(workspace,{planId,weekId,expectedWo
                 !Number.isSafeInteger(other.sets)||other.sets<1||other.sets>20)
                 return reject('EXACT_DAY_AND_SLOT_STRUCTURE_REQUIRED',row.slotId);
             const swap=other.exerciseId!==row.exerciseId,delta=other.sets-row.sets;
+            if(delta!==0&&(row.protected||row.userOwned||before.protectedSlotIds?.includes(row.slotId)||
+                row.prescription.owner==='manual'||Object.values(row.prescription.ownership??{}).includes('user')||
+                row.prescription.progressionSelection?.source==='manual'))
+                return reject('PROTECTED_SLOT_DOSE_CHANGE',row.slotId);
             if(swap){
                 if(isMainLift(row)||swapProtected(before,favorites,{day,row})||!p.continuous.permissions.exercises)
                     return reject('PROTECTED_OR_UNPERMITTED_SWAP',row.slotId);
@@ -121,4 +125,48 @@ export function reviewCoachProposalCandidate(workspace,{planId,weekId,expectedWo
         workspaceRevision:workspace.revision,planId,planRevision:p.revision,sourceWeekId:before.id,
         candidateWeekId:candidate.id,size,swaps,maximumSwaps:limit.maximumSwaps,changedSlots,direct,
         workingSets:candidate.audit.workingSets,requiresConstructionAudit:true,requiresExplicitApproval:true,mayAutoApply:false};
+}
+
+// Relative limits are always measured from the completed exit, not each
+// preceding proposed week. This prevents a sequence of small changes from
+// bypassing the reviewed size within one proposal.
+export function reviewSizedCoachAppend(workspace,source,next,request){
+    const size=source.continuous?.proposalSize;
+    if(size===undefined)return {status:'coach_size_not_selected'};
+    const history=planWeekHistory(source),appended=planWeekHistory(next).slice(history.length),exit=history.at(-1);
+    const reject=(reason,detail=null)=>({status:'coach_proposal_candidate_refused',reason,detail,mayAutoApply:false});
+    if(!exit||exit.status!=='completed'||!appended.length)return reject('COMPLETED_CONTINUOUS_BOUNDARY_REQUIRED');
+    // Recovery and actual phase transitions retain their separate, existing
+    // explicit review authority. Never permit a mixed same-phase and
+    // different-phase batch to evade this size gate.
+    const samePhase=appended.every(w=>w.phase===exit.phase);
+    if(!samePhase||exit.phase==='recovery'){
+        const action=request.coachAction;
+        if(appended.some(w=>w.phase===exit.phase)||!appended.every(w=>w.phase===appended[0].phase))
+            return reject('SEPARATE_COACH_PHASE_REVIEW_REQUIRED');
+        if(!['review_next_phase','review_recovery_week','review_productive_restoration'].includes(action)&&
+            !request.userDirectedChanges?.includes('phase'))
+            return reject('SEPARATE_COACH_PHASE_REVIEW_REQUIRED');
+        return {status:'coach_size_separate_phase_review',size,sourceWeekId:exit.id,action:action??'user_directed_phase'};
+    }
+    const candidates=[];
+    for(const candidate of appended){
+        const checked=reviewCoachProposalCandidate(workspace,{planId:source.id,weekId:exit.id,
+            expectedWorkspaceRevision:workspace.revision,size,candidate});
+        if(checked.status!=='coach_proposal_candidate_within_limits')return checked;
+        candidates.push(checked);
+    }
+    // Eligibility is deliberately not permission to auto-commit. It is
+    // useful for a later explicit, separately journaled opt-in policy.
+    const bySlot=new Map(exit.sessions.flatMap(d=>d.exercises.map(e=>[e.slotId,e])));
+    const minorOnly=appended.length===1&&candidates[0].changedSlots.length>0&&
+        candidates[0].changedSlots.every(c=>c.fromExerciseId===c.toExerciseId&&Math.abs(c.toSets-c.fromSets)===1)&&
+        appended[0].sessions.every(d=>d.exercises.every(e=>{
+            const prior=bySlot.get(e.slotId);
+            return prior&&same(prior.prescription,e.prescription)&&
+                (!candidates[0].changedSlots.some(c=>c.slotId===e.slotId)||
+                    !isMainLift(prior)&&!swapProtected(exit,new Set(),{day:d,row:prior}));
+        }));
+    return {status:'coach_sized_append_ready',size,sourceWeekId:exit.id,candidates,
+        minorDoseCandidate:minorOnly,requiresExplicitApproval:true,mayAutoApply:false};
 }

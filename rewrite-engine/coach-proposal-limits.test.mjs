@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createHighVolumeOrdinaryPlan,highVolumeOrdinaryConstruction} from './high-volume-ordinary-fixture.mjs';
+import {createHighVolumeOrdinaryPlan,highVolumeOrdinaryConstruction,completeHighVolumeOrdinaryWorkout} from './high-volume-ordinary-fixture.mjs';
 import {readCoachProposalLimits,reviewCoachProposalCandidate} from './coach-proposal-limits.mjs';
 import {createBrowserTrainingController} from './browser-training-controller.mjs';
 import {createTrainingScreenSession} from './browser-training-screen.mjs';
-import {reviewPlanOperation} from './plan-operations.mjs';
+import {reviewPlanOperation,applyPlanOperation,fingerprint,validateWorkspace} from './plan-operations.mjs';
+import {commitPlanReview,undoPlanCommit,readCoachingDecisionHistory} from './plan-transactions.mjs';
 import {continuousPreset} from './continuous-policy.mjs';
 import {applyProfileEvent} from './training-profile.mjs';
 test('relative proposal limits derive from a real constructed program and respect favorites and permission',async()=>{
@@ -85,4 +86,77 @@ test('relative candidate gate compares executable constructed weeks and refuses 
     assert.deepEqual(w,original);
     console.log('M3E_RELATIVE_COACH_CANDIDATE_GATE',JSON.stringify({before:120,candidate:122,smallRefusal:small.detail,mediumAccepted:true,
         changedSlots:medium.changedSlots,auditTamperRefused:true,phaseAndOrderRefused:true,permissionRefused:true,mainSwapRefused:true,noWrite:true,noAutoApply:true}));
+});
+
+test('reviewed size persists, survives permission edits and gates actual completed-boundary append with CAS and Undo',async()=>{
+    let w=await createHighVolumeOrdinaryPlan({revision:0,plans:[]},async()=>{});
+    const store={read:async()=>structuredClone(w),compareAndSwap:async(expected,next)=>{
+        if(expected.revision!==w.revision||expected.fingerprint!==await fingerprint(w))return false;
+        w=structuredClone(next);return true;
+    }};
+    let seq=0;
+    const reopen=()=>createTrainingScreenSession(createBrowserTrainingController(store),{today:()=> '2026-12-01',
+        clock:()=>({wallMs:Date.parse('2026-12-01T15:00Z'),elapsedMs:0,timebaseId:'relative-setting'}),newId:()=> 'relative-setting-'+(++seq)});
+    let screen=reopen();await screen.read();
+    const original=structuredClone(w.plans[0].weeks);
+    const setting=await screen.reviewPlanSettings({workspaceRevision:w.revision,kind:'coach_proposal_size',proposalSize:'small'});
+    assert.equal(setting.status,'operation_review',JSON.stringify(setting));
+    assert.equal((await screen.acceptPlanSettings({accepted:false,fingerprint:setting.approvalFingerprint})).reason,'EXACT_PLAN_SETTINGS_APPROVAL_REQUIRED');
+    const applied=await screen.acceptPlanSettings({accepted:true,fingerprint:setting.approvalFingerprint});
+    assert.equal(applied.status,'transaction_committed',JSON.stringify(applied).slice(0,2000));
+    assert.equal(w.plans[0].continuous.proposalSize,'small');assert.deepEqual(w.plans[0].weeks,original);
+    screen=reopen();await screen.read();
+    const projection=await screen.readCoachProposalLimits({workspaceRevision:w.revision});
+    assert.equal(projection.selectedSize,'small');assert.equal(projection.limitsEnforced,true);
+    const q=(op,more={})=>({operation:op,sourcePlanId:'high',expectedWorkspaceRevision:w.revision,
+        expectedPlanRevision:w.plans[0].revision,targetPolicyVersion:'rewrite-v1',...more});
+    const changed=await reviewPlanOperation(w,q('configure_continuous',{configuration:continuousPreset('auto_coach',{frequency:true}).configuration}));
+    assert.equal(changed.status,'operation_review',JSON.stringify(changed).slice(0,2000));
+    assert.equal(changed.proposal.plan.continuous.proposalSize,'small');
+    const forged=structuredClone(setting);forged.proposal.plan.continuous.proposalSize='large';
+    forged.approvalFingerprint=await fingerprint(forged.proposal);
+    assert.notEqual((await applyPlanOperation(w,forged,{accepted:true,fingerprint:forged.approvalFingerprint})).status,'operation_applied_for_persistence');
+    // Actual scheduled workouts, not hand-marked completion. Fixture logs
+    // every working set and persists exact receipts for two full weeks.
+    for(let i=0;i<10;i++)w=await completeHighVolumeOrdinaryWorkout(w,i,async()=>{});
+    assert.ok(w.plans[0].weeks.every(x=>x.status==='completed'));
+    const completed=structuredClone(w.plans[0].weeks),receipts=structuredClone(w.coachingReceipts);
+    const renewal=(sets=6)=>{
+        const {prefs,input}=highVolumeOrdinaryConstruction(),phase=input.phases[0],visit=phase.visits.find(v=>v.id==='push:cable_fly');
+        phase.id='relative-renewal';phase.weeks=1;visit.requiredSets=visit.maximumSets=sets;
+        for(const [m,credit] of Object.entries(input.catalog.find(e=>e.id===visit.exerciseId).muscles)){
+            if(credit.credit!==1)continue;
+            const bound=input.athleteDoseBounds.find(x=>x.id==='direct.'+m);
+            bound.min+=(sets-4)*1000;bound.preferred+=(sets-4)*1000;bound.max+=(sets-4)*1000;
+        }
+        phase.minimumWorkingSets=phase.maximumWorkingSets=120+sets-4;
+        phase.maximumPreviousSetRatioPermille=1100;
+        return q('advance_continuous',{predecessorWeekId:w.plans[0].weeks.at(-1).id,construction:{kind:'explicit',preferences:prefs,input}});
+    };
+    const refused=await reviewPlanOperation(w,renewal());
+    assert.equal(refused.reason,'COACH_PROPOSAL_SIZE_LIMIT',JSON.stringify(refused).slice(0,3000));
+    assert.equal(refused.detail.reason,'DIRECT_MUSCLE_SET_LIMIT_EXCEEDED');
+    const medium=await reviewPlanOperation(w,q('configure_coach_proposal_size',{proposalSize:'medium'}));
+    assert.equal(medium.status,'operation_review',JSON.stringify(medium).slice(0,2000));
+    const saved=await commitPlanReview(store,medium,{accepted:true,fingerprint:medium.approvalFingerprint},'relative-medium');
+    assert.equal(saved.status,'transaction_committed',JSON.stringify(saved).slice(0,2000));
+    w=JSON.parse(JSON.stringify(w));assert.equal(validateWorkspace(w),true);
+    const review=await reviewPlanOperation(w,renewal());
+    assert.equal(review.status,'operation_review',JSON.stringify(review).slice(0,3000));
+    assert.equal(review.proposal.transition.relativeCoachReview.size,'medium');
+    assert.equal(review.proposal.transition.relativeCoachReview.candidates[0].workingSets,122);
+    const tampered=structuredClone(review);tampered.proposal.transition.relativeCoachReview.size='large';
+    tampered.approvalFingerprint=await fingerprint(tampered.proposal);
+    assert.equal((await applyPlanOperation(w,tampered,{accepted:true,fingerprint:tampered.approvalFingerprint})).reason,'COACH_PROPOSAL_SIZE_REVIEW_CHANGED');
+    const committed=await commitPlanReview(store,review,{accepted:true,fingerprint:review.approvalFingerprint},'relative-renewal');
+    assert.equal(committed.status,'transaction_committed',JSON.stringify(committed).slice(0,2000));
+    assert.deepEqual(w.plans[0].weeks.slice(0,2),completed);assert.deepEqual(w.coachingReceipts,receipts);
+    assert.equal(w.plans[0].weeks.at(-1).audit.workingSets,122);
+    const history=await readCoachingDecisionHistory(w,{workspaceRevision:w.revision,planId:'high'});
+    assert.ok(history.entries.some(x=>x.operation==='configure_coach_proposal_size'));
+    const undone=await undoPlanCommit(store,{operationId:'relative-renewal',undoId:'undo-relative-renewal',accepted:true,expectedWorkspaceRevision:w.revision});
+    assert.equal(undone.status,'transaction_undone',JSON.stringify(undone).slice(0,2000));
+    assert.deepEqual(w.plans[0].weeks,completed);assert.deepEqual(w.coachingReceipts,receipts);
+    console.log('M3E_PERSISTED_COACH_PROPOSAL_SIZE',JSON.stringify({actualWorkouts:10,sourceSets:120,candidateSets:122,smallRefused:true,
+        mediumAccepted:true,explicitCAS:true,coldReplay:true,forgeryRefused:true,undo:true,historyPreserved:true,noAutoApply:true}));
 });

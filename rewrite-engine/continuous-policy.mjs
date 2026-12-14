@@ -17,6 +17,7 @@ export function continuousPreset(preset,overrides={}){
 }
 export function validContinuous(c){
     return c?.schemaVersion===1&&c.kind==='continuous'&&['guided','auto_coach'].includes(c.preset)&&
+        (c.proposalSize===undefined||['small','medium','large'].includes(c.proposalSize))&&
         !!c.permissions&&Object.keys(c.permissions).length===COACH_PERMISSIONS.length&&
         COACH_PERMISSIONS.every(k=>own(c.permissions,k)&&typeof c.permissions[k]==='boolean');
 }

@@ -8,7 +8,7 @@ const journal=w=>w.operationJournal??[];
 const validJournal=w=>Array.isArray(journal(w))&&journal(w).every(e=>key(e?.id)&&
     ['commit','undo','decline'].includes(e.kind)&&key(e.approvalFingerprint))&&
     new Set(journal(w).map(e=>e.id)).size===journal(w).length;
-const coachingOperations=new Set(['configure_continuous','migrate_continuous','configure_phase_strategy','advance_continuous',
+const coachingOperations=new Set(['configure_coach_proposal_size','configure_continuous','migrate_continuous','configure_phase_strategy','advance_continuous',
     'advance_legacy_queued_round','advance_future_intent','advance_future_topology','resolve_volume_experiment']);
 const validTime=n=>Number.isSafeInteger(n)&&n>=0&&n<=8640000000000000;
 const hash=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);

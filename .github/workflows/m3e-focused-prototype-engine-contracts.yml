@@ -52,6 +52,7 @@ jobs:
           node --test rewrite-engine/coach-proposal-limits.test.mjs | tee "$RUNNER_TEMP/prototype-relative-coach.log"
           grep -F '# M3E_RELATIVE_COACH_PROPOSAL_PREVIEW ' "$RUNNER_TEMP/prototype-relative-coach.log"
           grep -F '# M3E_RELATIVE_COACH_CANDIDATE_GATE ' "$RUNNER_TEMP/prototype-relative-coach.log"
+          grep -F '# M3E_PERSISTED_COACH_PROPOSAL_SIZE ' "$RUNNER_TEMP/prototype-relative-coach.log"
       - name: Pairing, average drafts and reviewed tuning
         run: |
           set -o pipefail

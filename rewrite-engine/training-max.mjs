@@ -11,7 +11,7 @@ import {validateCalendar} from './training-calendar.mjs';
 import {validPercentagePrescription,reviewProtocolLoads} from './percentage-prescription.mjs';
 import {reviewGymBinding} from './gym-registry.mjs';
 import {isUnconfiguredWorkoutIdentity} from './manual-workout-context.mjs';
-import {restoreWorkout,workoutReceipts} from './session-runtime.mjs';
+import {restoreWorkout,workoutReceipts,workoutExerciseBySlot} from './session-runtime.mjs';
 import {estimateStrengthNumerator} from './strength-loading.mjs';
 import {loadHundredths,resolveLoadInventory} from './load-inventory.mjs';
 const key=s=>typeof s==='string'&&s.length>0&&s.length<=160;
@@ -198,9 +198,9 @@ export function reviewTrainingMax({workspace,plan,request}={}){
             replay.state.issuance.dayId!==x.session.dayId||replay.state.issuance.shortSession||replay.state.issuance.temporarySession)
             return fail('EXACT_COMPLETED_PROTOCOL_REPLAY_REQUIRED',x.week.id);
         if(clockInterruptedExposure(replay.state,request.identity.slotId))return fail('CLOCK_INTERRUPTED_PROTOCOL_REASSESSMENT_REQUIRED',x.week.id);
-        const issued=replay.state.issuance.exercises.find(e=>same(e.identity,request.identity));
+        const issued=workoutExerciseBySlot(replay.state,request.identity.slotId);
         const basis=issued?.percentageBasis,registered=findTrainingMaxBasis(plan,predecessor,request.identity);
-        if(!issued||!eq(issued.percentageProtocol,x.protocol)||issued.unit!==request.unit||
+        if(!issued||!same(issued.identity,request.identity)||!eq(issued.percentageProtocol,x.protocol)||issued.unit!==request.unit||
             !registered||!eq(registered,basis)||request.revision===basis.revision)
             return fail('TRAINING_MAX_BASIS_CHANGED');
         if(!gz&&request.resetLoad!==undefined)return fail(ns?'NSUNS_RESET_REASSESSMENT_REQUIRED':'RAMP_VOLUME_RESET_REASSESSMENT_REQUIRED');
@@ -242,8 +242,8 @@ export function reviewTrainingMax({workspace,plan,request}={}){
                 if(wave)return fail('CLOCK_INTERRUPTED_PROTOCOL_REASSESSMENT_REQUIRED',x.week.id);
                 clockInterruptedWorkoutIds.push(snap.workoutId);
             }
-            const issued=replay.state.issuance.exercises.find(e=>same(e.identity,request.identity));
-            if(!issued||!eq(issued.percentageProtocol,x.protocol)||issued.unit!==request.unit||
+            const issued=workoutExerciseBySlot(replay.state,request.identity.slotId);
+            if(!issued||!same(issued.identity,request.identity)||!eq(issued.percentageProtocol,x.protocol)||issued.unit!==request.unit||
                 (basis&&!eq(basis,issued.percentageBasis)))return fail('TRAINING_MAX_BASIS_CHANGED');
             basis=issued.percentageBasis;
             if(logical&&issued.logicalPercentageStock!==true)return fail('LOGICAL_RENEWAL_EXACT_COMPARABLE_STOCK_REQUIRED');

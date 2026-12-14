@@ -344,6 +344,29 @@ function issueWorkoutWithPolicy(input,replaying){
             return refuse('INVALID_ISSUED_STRENGTH_SCHEME');
         if(scheme===undefined&&working.some(t=>t.strengthSetKind!==undefined))return refuse('STRENGTH_SCHEME_REQUIRED');
         const context=exercise.progressionContext;
+        const reentryCalibration=exercise.productiveReentryCalibration;
+        if(reentryCalibration!==undefined){
+            const q=reentryCalibration,stock=resolveLoadInventory(q?.inventory);
+            if(!q||q.policyVersion!=='productive-reentry-calibration-v1'||!input.planId||input.freestyle||
+                input.shortSession||input.temporarySession||input.interruptionReturn||scheme||exercise.percentageProtocol||
+                exercise.technique||exercise.customCatalog||!['hypertrophy_compound','hypertrophy_isolation'].includes(exercise.role)||
+                !validProgressionContext(context)||context.phase!=='hypertrophy_accumulation'||
+                !['double','dynamic'].includes(context.method)||context.repFlex||context.straightCurve||
+                !key(q.productiveReceiptId)||!key(q.recoveryReceiptId)||q.productiveReceiptId===q.recoveryReceiptId||
+                JSON.stringify(q.identity)!==JSON.stringify(exercise.identity)||JSON.stringify(q.context)!==JSON.stringify(context)||
+                stock.status!=='inventory_ready'||stock.unit!==exercise.unit||
+                !Array.isArray(q.normalBoundary?.caps)||q.normalBoundary.caps.length!==position||
+                !Array.isArray(q.limits)||q.limits.length!==position||!Array.isArray(q.targets)||
+                JSON.stringify(q.targets)!==JSON.stringify(working.map((t,i)=>({position:i+1,load:t.load,unit:t.unit,reps:t.reps,rir:t.rir})))||
+                q.limits.some((v,i)=>!v||v.position!==i+1||!int(v.minimum,0,500000)||!int(v.ceiling,v.minimum,500000)||
+                    !int(q.normalBoundary.caps[i],v.ceiling,500000)||
+                    !stock.loads.includes(loadHundredths(working[i].load))||
+                    loadHundredths(working[i].load)<v.minimum||loadHundredths(working[i].load)>v.ceiling||
+                    working[i].load<=0||working[i].owner!=='prescription'||working[i].repBridge||
+                    working[i].reps!==context.reps[0]||working[i].rir!==context.rir)||
+                context.method==='double'&&new Set(working.map(t=>t.load)).size!==1)
+                return refuse('INVALID_PRODUCTIVE_REENTRY_CALIBRATION');
+        }
         const effort=exercise.manualEffort;
         if(effort!==undefined&&(!effort||effort.schemaVersion!==1||!validProgressionContext(context)||
             !Array.isArray(effort.range)||effort.range.length!==2||!int(effort.range[0],0,10)||

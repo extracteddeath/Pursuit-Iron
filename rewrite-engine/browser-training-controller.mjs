@@ -1132,7 +1132,10 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                         groups:recapPR.notifications.map(g=>({scope:g.scope,metrics:g.metrics.map(m=>({metric:m.metric,previous:m.previous,value:m.value}))}))}:{available:false,withheld:0,groups:[]},
                     strengthAvailable:recapPerformance?.status==='performance_review',
                     strength:recapPerformance?.status==='performance_review'?recapPerformance.strengthEvidence.map(e=>({scope:e.scope,estimated1RM:e.estimated1RM})):[]};
-                workouts.push({workoutId:state.workoutId,revision:state.revision,finishedAt:state.finishedAt,recapEvidence,
+                const lastCorrection=state.events.at(-1);
+                const historyCorrectionUndo=lastCorrection?.type==='correct_finished_actual'&&lastCorrection.undoCorrectionId===undefined?
+                    {sourceEventId:lastCorrection.id,rowId:lastCorrection.rowId,at:lastCorrection.at,mayReview:!w.activeWorkout}:null;
+                workouts.push({workoutId:state.workoutId,revision:state.revision,finishedAt:state.finishedAt,recapEvidence,historyCorrectionUndo,
                     ...(reports.length?{straightSetReports:reports}:{}),
                     ...(state.issuance.freestyle?.progression?{freestyleProgression:clone(state.issuance.freestyle.progression)}:{}),
                     planId:state.issuance.planId,dayId:state.issuance.dayId,weekId:state.issuance.weekId,...(state.issuance.freestyle?{freestyle:true}:{}),

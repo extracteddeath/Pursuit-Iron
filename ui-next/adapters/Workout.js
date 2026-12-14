@@ -272,7 +272,7 @@ export class WorkoutAdapter extends Adapter{
             toggleTimer:()=>void this.ev(paused?'resume_workout_duration':'pause_workout_duration').then(r=>this.fail(r,'Timer unchanged')),
             pos:pos+1,total:list.length,doneAll,workAll,sessWave:wv(358,frac),sideWave:wv(272,frac),
             rail:list.map((e,p)=>{const sel=p===pos,fin=exWork(e)>0&&exDone(e)===exWork(e),skipped=exWork(e)===0&&e.rows.some(r=>r.status==='skipped');
-                return {n:e.n,ss:'',tag:String(p+1),wr:sel?'20px':'28px',ring:'none',cnt:skipped?'skipped':exDone(e)+'/'+exWork(e),sel:sel?'true':'false',r:sel?'14px':'999px',
+                return {n:e.n,ss:'',tag:String(p+1),wr:sel?'20px':'28px',ring:'none',cnt:skipped?(e.rows.some(r=>r.liveSubstituted)?'swapped':'skipped'):exDone(e)+'/'+exWork(e),sel:sel?'true':'false',r:sel?'14px':'999px',
                     bg:sel?'var(--p)':(fin?'var(--pc)':'var(--sch)'),fg:sel?'var(--op)':(fin?'var(--opc)':'var(--os)'),go:()=>go(p)};}),
             progLbl:ex.method?(METHODS[ex.method]??words(ex.method)):'Plan',
             headSub:[ex.cat?.equipment?.includes('barbell')?'Barbell '+num(ex.barWeight)+' '+unit:words((ex.cat?.equipment??[])[0]??'')].filter(Boolean).join(' · ')||title,
@@ -358,10 +358,102 @@ export class WorkoutAdapter extends Adapter{
                         fn:()=>void this.run(()=>this.session.applyLevel({workspaceRevision:this.screen.workspaceRevision,workoutRevision:this.active.revision,sourceEventId:id,accepted:true}))}});}}
         };
     }
+    // Live swap (today only): readLiveSubstitutionOptions → pick an option and
+    // a starting weight (logical options also need the weights you can load,
+    // confirmed for this workout) → reviewLiveSubstitution → explicit Swap →
+    // acceptLiveSubstitution. The original's logged sets stay; only its pending
+    // sets move. Undo: reviewLiveSubstitutionUndo → explicit confirm → accept.
+    async openSwap(ex){
+        const s=this.screen,a=this.active;
+        if(ex.slotId.startsWith('live-replace:')||ex.rows.some(r=>r.liveSubstituted))return this.undoSwap(ex);
+        this.setState({sheet:'swap',swap:{loading:true,source:ex.slotId,options:[],sel:null,raw:{},review:null,err:''}});
+        const r=await this.run(()=>this.session.readLiveSubstitutionOptions({workspaceRevision:s.workspaceRevision,workoutRevision:a.revision,sourceSlotId:ex.slotId}),{refresh:false});
+        const why={LIVE_SUBSTITUTION_UNSTARTED_SLOT_REQUIRED:'This lift has logged sets in a way that can\'t be swapped now.'}[r?.reason];
+        this.setState({swap:{...this.state.swap,loading:false,options:r?.options??[],sets:r?.sets,preserved:r?.preservedSets??0,
+            err:r?.status==='live_substitution_options_ready'?(r.options.length?'':'No alternative fits this slot with the equipment you have.'):(why??'Can\'t swap · '+words(r?.reason))}});
+    }
+    swapChoice(){
+        const w=this.state.swap,o=w?.options[w.sel];if(!o)return null;
+        const load=Number(w.raw.load);
+        if(o.requiresManualInventory){
+            const a=Number(w.raw.from),b=Number(w.raw.to),d=Number(w.raw.step);
+            if(!(a>0&&b>=a&&d>0))return {bad:'Enter the lightest and heaviest weight you can load and the step'};
+            const n=Math.floor((b-a)/d+1e-9)+1;if(n>100)return {bad:'At most 100 weights'};
+            const loads=Array.from({length:n},(_,i)=>Number((a+i*d).toFixed(2)));
+            if(!loads.includes(load))return {bad:'Pick a starting weight from that range'};
+            return {choice:{sourceSlotId:w.source,exerciseId:o.exerciseId,gymId:o.gymId,equipmentInstanceId:o.equipmentInstanceId,attachmentId:o.attachmentId,unit:o.unit,load,manualInventory:{kind:'exact',unit:o.unit,loads}}};
+        }
+        if(!o.loads.includes(load))return {bad:'Pick a starting weight this equipment can make'};
+        return {choice:{sourceSlotId:w.source,exerciseId:o.exerciseId,gymId:o.gymId,equipmentInstanceId:o.equipmentInstanceId,attachmentId:o.attachmentId,unit:o.unit,load}};
+    }
+    async swapReview(){
+        const c=this.swapChoice();if(!c)return;
+        if(c.bad){this.setState({swap:{...this.state.swap,err:c.bad}});return;}
+        const r=await this.ev2(()=>this.session.reviewLiveSubstitution({workspaceRevision:this.screen.workspaceRevision,workoutRevision:this.active.revision,choice:c.choice}));
+        this.setState({swap:{...this.state.swap,review:r?.status==='live_substitution_review'?r:null,err:r?.status==='live_substitution_review'?'':'Not allowed · '+words(r?.reason)}});
+    }
+    async swapAccept(){
+        let rv=this.state.swap?.review;if(!rv)return;
+        let r=await this.run(()=>this.session.acceptLiveSubstitution({workspaceRevision:this.screen.workspaceRevision,review:rv,accepted:true}));
+        // The clock reference changed: recover, then re-review the same choice.
+        // Apply only if the engine's review is the same swap the athlete approved.
+        if(r?.reason==='WORKOUT_CLOCK_REVIEW_REQUIRED'&&await this.recover()){
+            const {slotId,...choice}=rv.choice;
+            const again=await this.run(()=>this.session.reviewLiveSubstitution({workspaceRevision:this.screen.workspaceRevision,workoutRevision:this.active.revision,choice}),{refresh:false});
+            const same=again?.status==='live_substitution_review'&&JSON.stringify([again.sourceRowIds,again.identity.exerciseId,again.choice.load,again.inventory])===JSON.stringify([rv.sourceRowIds,rv.identity.exerciseId,rv.choice.load,rv.inventory]);
+            if(!same){this.setState({swap:{...this.state.swap,review:again?.status==='live_substitution_review'?again:null,err:'The workout changed. Check the swap again.'}});return;}
+            rv=again;r=await this.run(()=>this.session.acceptLiveSubstitution({workspaceRevision:this.screen.workspaceRevision,review:rv,accepted:true}));
+        }
+        if(r?.status!=='training_ready'){this.setState({swap:{...this.state.swap,err:'Not swapped · '+words(r?.reason)}});return;}
+        this.setState({sheet:null,swap:null});this.snack('Swapped for today. Tap Swap on it to undo.');
+    }
+    async undoSwap(ex){
+        const src=ex.rows.find(r=>r.liveSubstituted)?ex.slotId:null,a=this.active;
+        const pend=this.state.undoSwap;
+        if(pend&&pend.key===ex.slotId){
+            let r=await this.run(()=>this.session.acceptLiveSubstitution({workspaceRevision:this.screen.workspaceRevision,review:pend.review,accepted:true}));
+            if(r?.reason==='WORKOUT_CLOCK_REVIEW_REQUIRED'&&await this.recover()){
+                const again=await this.run(()=>this.session.reviewLiveSubstitutionUndo({workspaceRevision:this.screen.workspaceRevision,workoutRevision:this.active.revision,sourceSlotId:pend.review.sourceSlotId}),{refresh:false});
+                if(again?.status==='live_substitution_undo_review'&&again.eventId===pend.review.eventId)
+                    r=await this.run(()=>this.session.acceptLiveSubstitution({workspaceRevision:this.screen.workspaceRevision,review:again,accepted:true}));
+            }
+            this.setState({undoSwap:null});this.snack(r?.status==='training_ready'?'Swap undone':'Couldn\'t undo · '+words(r?.reason));return;
+        }
+        // A replacement's original slot comes from its replace_live_exercise event.
+        const sourceSlotId=src??[...a.events].reverse().find(e=>e.type==='replace_live_exercise'&&e.review?.identity?.slotId===ex.slotId)?.review?.choice?.sourceSlotId;
+        const r=await this.ev2(()=>this.session.reviewLiveSubstitutionUndo({workspaceRevision:this.screen.workspaceRevision,workoutRevision:a.revision,sourceSlotId}));
+        if(r?.status!=='live_substitution_undo_review'){this.snack('Can\'t undo this swap · '+words(r?.reason));return;}
+        this.setState({undoSwap:{key:ex.slotId,review:r}});this.snack('Undo the swap? The original comes back with its pending sets. Tap Swap again to confirm.');
+    }
+    swapVals(ex){
+        const w=this.state.swap,setW=o=>this.setState({swap:{...this.state.swap,...o,review:null,err:''}});
+        if(!w)return {alts:[],scopes:[],swapSelOn:false,swapErrOn:false,swapErr:'',swapNote:''};
+        const o=w.options[w.sel],unit=o?.unit??'lb';
+        const loadsTxt=o&&!o.requiresManualInventory?(o.loads.length>6?o.loads[0]+'–'+o.loads.at(-1)+' '+unit:o.loads.join(' · ')+' '+unit):'';
+        const field=k=>({v:w.raw[k]??'',set:e=>setW({raw:{...w.raw,[k]:e.target.value}})});
+        return {
+            scopes:[],
+            alts:w.options.map((x,i)=>({rank:i+1,n:x.name,tint:i===w.sel?'var(--p)':'var(--sch)',
+                why:x.requiresManualInventory?'Not set up at your gym · you confirm the weights':(x.gymLabel??'')+(x.equipmentLabel?' · '+x.equipmentLabel:''),
+                start:i===w.sel?'selected':'',pick:()=>setW({sel:i,raw:{}})})),
+            swapNote:w.loading?'Finding alternatives…':(w.preserved?w.preserved+' logged set'+(w.preserved===1?'':'s')+' stay with '+ex.n+'; ':'')+(w.sets?w.sets+' set'+(w.sets===1?'':'s')+' move to the swap.':''),
+            swapSelOn:!!o,swapSelName:o?.name??'',swapLogical:!!o?.requiresManualInventory,swapLoadsTxt:loadsTxt?'This equipment can load '+loadsTxt:'',
+            swapUnit:unit,swFrom:field('from'),swTo:field('to'),swStep:field('step'),swLoad:field('load'),
+            swapReviewOn:!!w.review,swapReviewTxt:w.review?(w.review.sourceRowIds?.length??0)+' sets of '+ex.n+' → '+o?.name+' at '+w.review.choice.load+' '+unit+' to start · today only':'',
+            swapReview:()=>void this.swapReview(),swapAccept:()=>void this.swapAccept(),
+            swapErrOn:!!w.err,swapErr:w.err??''
+        };
+    }
+    // A read/review that may need the clock recovered first (like ev()).
+    async ev2(fn){
+        let r=await this.run(fn,{refresh:false});
+        if(r?.reason==='WORKOUT_CLOCK_REVIEW_REQUIRED'&&await this.recover())r=await this.run(fn,{refresh:false});
+        return r;
+    }
     sheetVals(ex,list,a,{doneAll,workAll,vol,allDone,elapsedS,title,best,exDone,exWork,unit,labels}){
         const st=this.state,sh=st.sheet,sk=(k,o)=>this.setState({sheet:k,...(o||{})});
         const pend=ex.rows.filter(r=>r.status==='pending');
-        const titles={ex:[ex.n,(ex.method?(METHODS[ex.method]??words(ex.method)):'')],level:['Level remaining sets',ex.n],pin:['Pinned for '+ex.n,'A note shown every time you do this exercise'],
+        const titles={swap:['Swap for today',ex.n],ex:[ex.n,(ex.method?(METHODS[ex.method]??words(ex.method)):'')],level:['Level remaining sets',ex.n],pin:['Pinned for '+ex.n,'A note shown every time you do this exercise'],
             notes:['Session notes','Saved with this workout'],leave:['Leave this workout?',doneAll+' sets logged so far'],opts:['Workout options','Applies to this device'],
             fin:[st.saved?'Workout saved':(allDone?'Finish workout':'Finish early?'),title+' · '+fmt(elapsedS)],add:['Add to this workout',ex.n],
             type:['Set',ex.n+' · set type'],why:['Why this prescription',ex.n],prog:['Exercise progression',ex.n],exmenu:[ex.n,'Exercise options for today']};
@@ -397,10 +489,11 @@ export class WorkoutAdapter extends Adapter{
             closeSheet:()=>{if(sh==='pin'&&(st.pinDraft??'')!==((this.screen.view.pinnedNotes?.notes??[]).find(n=>n.scope?.exerciseId===ex.exerciseId)?.text??''))void this.savePin(ex);
                 this.setState({sheet:st.ret||null,ret:null,skipConfirm:false});},
             shEx:sh==='ex',shFin:sh==='fin',shPin:sh==='pin',shNotes:sh==='notes',shLeave:sh==='leave',shType:sh==='type'&&!!tf,shAdd:sh==='add',
-            shWhy:sh==='why',shProg:false,shExMenu:false,shPlat:false,shHurt:false,shSwap:false,shInfo:false,shHist:false,
+            ...this.swapVals(ex),
+            shWhy:sh==='why',shProg:false,shExMenu:false,shPlat:false,shHurt:false,shSwap:sh==='swap',shInfo:false,shHist:false,
             openEx:()=>sk('ex',{exTab:'today',whyOpen:false,skipConfirm:false,ret:null}),openHistQ:()=>sk('ex',{exTab:'hist',whyOpen:false,ret:null}),
             openFinish:()=>sk('fin'),openNotes:()=>sk('notes',{ret:sh==='ex'?'ex':null}),openLeave:()=>sk('leave'),openAdd:()=>sk('add'),
-            openSwap:()=>this.snack('Swapping an exercise during a workout isn\'t available yet'),openProg:()=>sk('why',{ret:sh==='ex'?'ex':null}),
+            openSwap:()=>void this.openSwap(ex),openProg:()=>sk('why',{ret:sh==='ex'?'ex':null}),
             exTabs:[['today','Today'],['hist','History'],['about','About']].map(([k,t])=>{const on=(st.exTab||'today')===k;return {t,on:on?'true':'false',bar:on?'56px':'0px',go:()=>this.setState({exTab:k})};}),
             tabToday:(st.exTab||'today')==='today',tabHist:st.exTab==='hist',tabAbout:st.exTab==='about',
             whyOpen:!!st.whyOpen,whyAria:st.whyOpen?'true':'false',whyRot:st.whyOpen?'90deg':'0deg',toggleWhy:()=>this.setState({whyOpen:!st.whyOpen}),

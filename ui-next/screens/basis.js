@@ -54,7 +54,7 @@ export function BasisPanel({session,screen,onApproved}){
         const n=Number(String(raw[sp.id]??'').trim()),b=sp.bindings[0];
         let manualInventory;
         if(b.requiresStockConfirmation){
-            const st=raw[sp.id+':stock']??{};manualInventory=stockFromRange(st.from,st.to,st.step,b.unit??readUnit());
+            const st=raw[sp.id+':stock']??{};manualInventory=stockFromRange(st.from,st.to,st.step,b.unit??readUnit(screen));
             if(!manualInventory){setRev(x=>({...x,[sp.id]:{bad:'Enter the lightest and heaviest weight you can load and the step (at most 100 weights)'}}));return;}
         }
         if(!(n>0)){setRev(x=>({...x,[sp.id]:{bad:'Enter a '+(KIND[sp.basisKind]??KIND.training_max).one}}));return;}
@@ -96,7 +96,7 @@ export function BasisPanel({session,screen,onApproved}){
                         h('input',{className:'nx-fld num',inputMode:'decimal',value:raw[sp.id]??'',placeholder:'–','data-basis-load':sp.id,'aria-label':exerciseName(screen,sp.exerciseId)+' '+day+' '+(KIND[sp.basisKind]??KIND.training_max).one,
                             onChange:e=>setRaw(x=>({...x,[sp.id]:e.target.value}))})),
                     b?.requiresStockConfirmation&&h('span',{style:{flexBasis:'100%',display:'flex',alignItems:'center',gap:8,flexWrap:'wrap'}},
-                        h('span',{className:'s'},'Weights you can load ('+(b.unit??readUnit())+'):'),
+                        h('span',{className:'s'},'Weights you can load ('+(b.unit??readUnit(screen))+'):'),
                         ...[['from','lightest'],['to','heaviest'],['step','step']].map(([k,l])=>h('input',{key:k,className:'nx-fld num',inputMode:'decimal',style:{width:76},placeholder:l,
                             'aria-label':exerciseName(screen,sp.exerciseId)+' '+l+' weight','data-basis-stock':k,
                             value:raw[sp.id+':stock']?.[k]??'',onChange:e=>setRaw(x=>({...x,[sp.id+':stock']:{...(x[sp.id+':stock']??{}),[k]:e.target.value}}))}))),

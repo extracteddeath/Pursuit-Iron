@@ -10,7 +10,6 @@ import {createElement as h,Fragment,useEffect,useRef,useState} from 'react';
 import {DetailBar,Scroll,Overline,Chips,Grp,Li,Note,OutlineButton,Footer,Button,Bar} from '../kit.js';
 import {BasisPanel,stockFromRange} from './basis.js';
 import {exerciseName} from '../models/today.mjs';
-import {readUnit} from '../adapters/Onboarding.js';
 import {prepModel,calibrationSlots,calibrationRequest,calibrationRefusal,TIME_CHOICES,customMinutes} from '../models/prep.mjs';
 
 // Refusals that mean a percentage basis (training max etc.) still needs review.
@@ -44,7 +43,7 @@ export function PrepScreen({session,screen,initialMinutes=null,onBack,onStarted,
             // showing a refusal for a review that was merely queued.
             let r;
             for(let i=0;i<40;i++){
-                r=await session.reviewStart({workspaceRevision:screen.workspaceRevision,calibrations,maximumMinutes:minutes,manualUnit:readUnit(),...(selections.length?{selections}:{})});
+                r=await session.reviewStart({workspaceRevision:screen.workspaceRevision,calibrations,maximumMinutes:minutes,...(selections.length?{selections}:{})});
                 if(r?.reason!=='TRAINING_COMMAND_PENDING'||mine!==ticket.current)break;
                 await new Promise(res=>setTimeout(res,150));
             }

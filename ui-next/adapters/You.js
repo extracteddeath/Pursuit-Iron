@@ -5,6 +5,7 @@
 // device preferences in localStorage.
 import {Adapter} from '../board.js';
 import {readTheme} from '../theme.js';
+import {readUnit,savePreferredUnit} from './Onboarding.js';
 
 const num=n=>Number(n).toLocaleString('en-US');
 const EXP={beginner:'Beginner',novice:'Novice',intermediate:'Intermediate',advanced:'Advanced',elite:'Elite'};
@@ -74,7 +75,10 @@ export class SettingsAdapter extends Adapter{
             look:[tg(!!p.comfort,'Comfort motion','Replaces springs and morphs with instant changes',()=>save({comfort:!p.comfort}))],
             work:[tg(p.wake!==false,'Keep screen on','While a workout is open',()=>save({wake:p.wake===false})),
                 tg(!!p.adapt,'Adaptive rest','Suggest rest from your actual sets',()=>save({adapt:!p.adapt})),
-                tg(!!p.pm,'+/− weight entry','Steppers instead of the keyboard',()=>save({pm:!p.pm}))],
+                tg(!!p.pm,'+/− weight entry','Steppers instead of the keyboard',()=>save({pm:!p.pm})),
+                // Engine preferred unit (reviewed profile event); gym stock and logged sets keep their own units.
+                tg(readUnit(this.screen)==='kg','Use kilograms','New manual weights and displays · gyms keep their own units',
+                    ()=>void savePreferredUnit(this,readUnit(this.screen)==='kg'?'lb':'kg').then(()=>this.forceUpdate()))],
             dirs:[['All settings','Search every setting by name','SettingsDirectory'],
                 ['Units and rounding','Bar, plates and steps per gym','Gyms'],['Gyms and equipment','Plates, bars, machines','Gyms'],
                 ['Schedule','Training days and order','Schedule'],['Reminders','Training days and backups','Reminders'],

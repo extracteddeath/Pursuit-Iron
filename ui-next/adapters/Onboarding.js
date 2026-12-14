@@ -5,18 +5,25 @@
 //   equipment preset), then "Build my program" opens the Builder.
 //   Restore a backup / Upgrade from the old app: the existing reviewed import
 //   flows (Data and backup). Nothing is restored or migrated from this screen.
-// Units: there is no app-wide unit setting in the engine (ENGINE-HANDOFF 22);
-// the choice is kept on this device and used as the manual-load unit when a
-// workout starts without registered stock.
+// Units: the engine's durable preferred unit (profile event preferred_unit,
+// reviewed and accepted; #1336 item 22). Registered stock and logged units are
+// never converted.
 import {Adapter} from '../board.js';
 import {builderDraft,resetBuilderDraft} from '../models/builder-draft.mjs';
 
-export const UNIT_KEY='pi:ui-next-unit';
-export const readUnit=()=>{try{return localStorage.getItem(UNIT_KEY)==='kg'?'kg':'lb';}catch{return 'lb';}};
+// The engine's preferred unit for new manual weights (defaults to lb).
+export const readUnit=screen=>screen?.preferredUnit==='kg'?'kg':'lb';
+export async function savePreferredUnit(adapter,unit){
+    const s=adapter.screen;if(readUnit(s)===unit)return true;
+    const rv=await adapter.run(()=>adapter.session.reviewProfileChange({workspaceRevision:s.workspaceRevision,type:'preferred_unit',value:{unit},previousEventId:s.preferredUnitEventId??null}),{refresh:false});
+    if(rv?.status!=='profile_change_review')return false;
+    const r=await adapter.run(()=>adapter.session.acceptProfileChange({fingerprint:rv.approvalFingerprint,accepted:true}));
+    return r?.status==='profile_event_ready';
+}
 const GYMS=[['Full gym','Barbells, machines, cables','full'],['Home gym','Rack, barbell, dumbbells','home'],['Dumbbells only','Adjustable or fixed','dumbbell']];
 
 export class OnboardingAdapter extends Adapter{
-    constructor(ctx){super(ctx);this.state={step:0,path:0,unit:readUnit(),exp:1,gym:0};}
+    constructor(ctx){super(ctx);this.state={step:0,path:0,unit:readUnit(ctx.screen),exp:1,gym:0};}
     finish(){
         resetBuilderDraft();
         builderDraft.state={step:1,kind:1,goal:0,exp:this.state.exp,days:4,len:60,split:'upper_lower',mus:{},review:null,msg:''};
@@ -30,7 +37,8 @@ export class OnboardingAdapter extends Adapter{
         return {
             bars:[0,1,2].map(i=>i<=S.step?'var(--p)':'var(--schh)'),
             s0:S.step===0,s1new:S.step===1,s1restore:false,s2:S.step===2,showFoot:S.step<2,
-            units:['lb','kg'].map(t=>({t,...seg(S.unit===t),pick:()=>{try{localStorage.setItem(UNIT_KEY,t);}catch{}set({unit:t});}})),
+            // Choosing the unit here is the explicit consent; the engine reviews it first.
+            units:['lb','kg'].map(t=>({t,...seg(S.unit===t),pick:async()=>{set({unit:t});if(!await savePreferredUnit(this,t))set({unit:readUnit(this.screen)});}})),
             paths:[['Start fresh','Build a program from your goal, schedule and gym'],['Restore a backup','Bring back programs, history and settings from a file'],['Upgrade from the old app','Move your programs and history over; you review it first']]
                 .map((p,i)=>({t:p[0],d:p[1],...card(S.path===i),pick:()=>set({path:i})})),
             exp:[['New to lifting','Under a year of consistent training'],['Intermediate','1–4 years; you know RIR and progression'],['Advanced','4+ years; progress takes planning']]

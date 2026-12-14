@@ -50,11 +50,21 @@ export class BuilderAdapter extends Adapter{
             allowBodyweight:A.allowBodyweight,allowTricepsOnLower:A.allowTricepsOnLower,allowSupersets:A.allowSupersets,includeWarmups:A.includeWarmups,
             automaticPairing:A.allowSupersets?A.automaticPairing:'none',strengthStyle:A.strengthStyle,
             split:null,count:S.days,phases:named?[{phase:'hypertrophy_accumulation',weeks:NAMED_WEEKS[S.split]??6}]:phases.map(([phase,weeks])=>({phase,weeks:A.blockWeeks??weeks})),anchors:[],excludedExerciseIds:[]};
-        return editBuilderTopology(base,S.split,S.days);
+        const goalBuilt=editBuilderTopology(base,S.split,S.days);
+        // Families the engine seeds with its own anchors and block (named methods,
+        // Strength Full Body, SBD, Academy Prep, U/L Alternate …): when the goal's
+        // phases don't fit, use the engine's own seeded single block instead.
+        if(named||normalizeBuilderChoices(goalBuilt).status==='builder_ready')return goalBuilt;
+        const seeded=editBuilderTopology({...base,phases:[{phase:'hypertrophy_accumulation',weeks:A.blockWeeks??6}]},S.split,S.days);
+        if(normalizeBuilderChoices(seeded).status==='builder_ready')return seeded;
+        const program=editBuilderTopology({...base,operation:'create_program',phases:[{phase:'hypertrophy_accumulation',weeks:A.blockWeeks??6}]},S.split,S.days);
+        return normalizeBuilderChoices(program).status==='builder_ready'?program:goalBuilt;
     }
     async review(){
         const q=this.choices(),n=normalizeBuilderChoices(q);
-        if(n.status!=='builder_ready'){this.setState({review:null,msg:'These choices don’t build · '+words(n.reason)});return;}
+        if(n.status!=='builder_ready'){const why={BUILDER_PERCENTAGE_FINITE_PLAN_REQUIRED:'This method runs as a fixed program or cycle, not Auto Coach. Go back and pick one of those.',
+            REVIEWED_PHASE_STRATEGY_REQUIRED:'This method runs as a fixed program or cycle, not Auto Coach. Go back and pick one of those.'}[n.reason];
+            this.setState({review:null,msg:why??'These choices don’t build · '+words(n.reason)});return;}
         this.setState({review:'pending',msg:''});
         const r=await this.run(()=>this.session.reviewCreatePlan({workspaceRevision:this.screen.workspaceRevision,operation:q.operation,
             preferences:n.preferences,kind:n.kind,input:n.input,configuration:n.configuration,calendar:n.calendar}),{refresh:false});

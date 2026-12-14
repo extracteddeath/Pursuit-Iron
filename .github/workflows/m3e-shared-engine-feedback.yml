@@ -160,6 +160,7 @@ jobs:
           node --test --test-name-pattern='actual fixed native program converts|actual fixed Coach conversion identifies' rewrite-engine/scheduled-workout.test.mjs | tee "$RUNNER_TEMP/feedback-fixed-coach.log"
           grep -F 'M3E_FIXED_AUTO_COACH_CONVERSION' "$RUNNER_TEMP/feedback-fixed-coach.log"
           grep -F 'M3E_FIXED_CYCLE_AUTO_COACH_CONVERSION' "$RUNNER_TEMP/feedback-fixed-coach.log"
+          grep -F 'M3E_FIXED_MIXED_PHASE_AUTO_COACH_CONVERSION' "$RUNNER_TEMP/feedback-fixed-coach.log"
           grep -F 'M3E_FIXED_COACH_IN_PROGRESS_WEEK' "$RUNNER_TEMP/feedback-fixed-coach.log"
       - name: Actual Coach comparable-week diagnostics
         run: |
@@ -179,3 +180,4 @@ jobs:
           node --test --test-name-pattern='actual same workout percentage calibration approval' rewrite-engine/training-max.test.mjs | tee "$RUNNER_TEMP/feedback-same-workout-percentage.log"
           grep -F 'M3E_SAME_WORKOUT_PERCENTAGE_DISCOVERY' "$RUNNER_TEMP/feedback-same-workout-percentage.log"
           grep -F 'M3E_SAME_WORKOUT_PERCENTAGE_SOURCE_RECONCILIATION' "$RUNNER_TEMP/feedback-same-workout-percentage.log"
+          grep -F 'M3E_ABANDONED_CALIBRATION_REOPEN_INTEGRITY' "$RUNNER_TEMP/feedback-same-workout-percentage.log"

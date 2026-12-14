@@ -2776,8 +2776,9 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
         }
         if(op==='configure_continuous'||op==='migrate_continuous'){
             if(request.targetPolicyVersion!==source.policyVersion)return fail('METADATA_CHANGE_CANNOT_UPGRADE_ENGINE');
-            // A native ordinary fixed program or same-phase cycle can become
-            // continuous without rewriting or discarding any existing block.
+            // A native ordinary fixed program or reviewed mixed-phase cycle can
+            // become continuous without rewriting any existing block. The final
+            // block must still be the supported ordinary hypertrophy renewal base.
             if(op==='configure_continuous'&&!source.continuous){
                 const configuration=request.configuration;
                 if(workspace.activeWorkout)return fail('ACTIVE_WORKOUT_LOCK');
@@ -2785,6 +2786,9 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
                 if(issued)return fail('FIXED_COACH_CONVERSION_WEEK_IN_PROGRESS',{weekId:issued.id,absoluteWeek:issued.absoluteWeek});
                 const blocks=new Set(source.weeks.map(w=>w.blockId));
                 const multiBlock=blocks.size>1;
+                const terminalBlockId=source.weeks.at(-1)?.blockId;
+                const supportedPhase=w=>w.blockId===terminalBlockId?w.phase==='hypertrophy_accumulation':
+                    ['foundation','mixed_accumulation','hypertrophy_accumulation'].includes(w.phase);
                 if(request.conversion!=='after_current_block'||!validContinuous(configuration)||
                     configuration.preset!=='auto_coach'||source.kind!==(multiBlock?'cycle':'program')||
                     source.archivedBlocks?.length||source.customCatalogSnapshots||source.legacyContinuousMode||
@@ -2794,7 +2798,7 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
                     source.preferences.weeklyVolumeRamp==='flat'||Object.keys(source.preferences.directSessionCaps??{}).length||
                     source.weeks.length<2||blocks.size>4||
                     (multiBlock&&source.weeks.filter(w=>w.blockId===source.weeks.at(-1).blockId).length<2)||
-                    source.weeks.some(w=>w.phase!=='hypertrophy_accumulation'||w.audit?.status!=='pass'||
+                    source.weeks.some(w=>!supportedPhase(w)||w.audit?.status!=='pass'||
                         w.sessions.some(d=>d.exercises.some(e=>!['hypertrophy_compound','hypertrophy_isolation'].includes(e.prescription.role)||
                             e.prescription.percentageProtocol||e.prescription.strengthScheme||e.prescription.advancedTechnique||
                             e.prescription.owner==='manual'))))

@@ -6283,7 +6283,8 @@ test('durable preferred unit controls actual manual workout issuance after reope
 });
 
 
-for(const multi of [false,true])test('actual fixed native program converts to Auto Coach without rewriting existing training '+(multi?'cycle':'program'),async()=>{
+for(const variant of ['program','cycle','mixed-phase cycle'])test('actual fixed native program converts to Auto Coach without rewriting existing training '+variant,async()=>{
+    const multi=variant!=='program',mixed=variant==='mixed-phase cycle';
     const {createTrainingScreenSession}=await import('./browser-training-screen.mjs');
     const preferences={split:'full_body',includeWarmups:false},visit=(id,exerciseId)=>({id,exerciseId,dayId:'upper',
         requiredSets:3,minimumVisitSets:3,maximumSets:3,setupSeconds:45,activeSeconds:35,restSeconds:90,role:'hypertrophy_isolation'});
@@ -6294,6 +6295,7 @@ for(const multi of [false,true])test('actual fixed native program converts to Au
             visits:[visit('upper:curl','db_curl'),visit('upper:extension','overhead_cable_triceps')],
             minimumWorkingSets:6,maximumWorkingSets:6,minimumPreviousSetRatioPermille:1000,maximumPreviousSetRatioPermille:1000}]}};
     if(multi)construction.input.phases.push({...structuredClone(construction.input.phases[0]),id:'h2'});
+    if(mixed)construction.input.phases[0].phase='mixed_accumulation';
     const originalWeeks=multi?4:2;
     const initial={revision:0,plans:[],history:[{id:'retained-legacy-reference'}]};
     const created=await reviewPlanOperation(initial,{operation:multi?'create_cycle':'create_program',expectedWorkspaceRevision:0,targetPolicyVersion:'v1',newPlanId:'p',
@@ -6322,6 +6324,7 @@ for(const multi of [false,true])test('actual fixed native program converts to Au
     assert.equal(review.proposal.transition.boundaryWeekId,before.plans[0].weeks.at(-1).id);
     assert.equal(review.proposal.diff[0].effective,multi?'after_existing_cycle':'after_current_block');
     assert.deepEqual(review.proposal.plan.weeks,before.plans[0].weeks);
+    if(mixed)assert.deepEqual(review.proposal.plan.weeks.map(w=>w.phase),['mixed_accumulation','mixed_accumulation','hypertrophy_accumulation','hypertrophy_accumulation']);
     const forged=structuredClone(review);forged.proposal.transition.boundaryWeekId='other';
     forged.approvalFingerprint=await fingerprint(forged.proposal);
     assert.equal((await applyPlanOperation(w,forged,{accepted:true,fingerprint:forged.approvalFingerprint})).reason,'FIXED_COACH_CONVERSION_REVIEW_CHANGED');
@@ -6362,6 +6365,10 @@ for(const multi of [false,true])test('actual fixed native program converts to Au
     assert.equal(w.plans[0].weeks[originalWeeks].status,'planned');assert.deepEqual(w.coachingReceipts,completed.coachingReceipts);
     const next=startReq(w,now,'converted-next-workout');for(const e of next.equipment)delete e.calibrationLoad;
     const issued=startScheduledWorkout(w,next);assert.equal(issued.status,'training_ready',JSON.stringify(issued).slice(0,3000));
+    if(mixed){
+        assert.deepEqual(w.plans[0].weeks.map(w=>w.phase),['mixed_accumulation','mixed_accumulation','hypertrophy_accumulation','hypertrophy_accumulation','hypertrophy_accumulation']);
+        console.log('M3E_FIXED_MIXED_PHASE_AUTO_COACH_CONVERSION',JSON.stringify({actualScreen:true,completedWeeksPreserved:originalWeeks,terminalHypertrophyRenewal:true,renewedIssuance:true,historyUnchanged:true,undoReapply:true,coldReplay:true}));
+    }
     console.log(multi?'M3E_FIXED_CYCLE_AUTO_COACH_CONVERSION':'M3E_FIXED_AUTO_COACH_CONVERSION',JSON.stringify({actualScreen:true,completedWeeksPreserved:originalWeeks,activeRefused:true,
         exactApproval:true,undoReapply:true,coldReplay:true,earlyRenewalRefused:true,actualRenewal:true,renewedIssuance:true,historyUnchanged:true}));
 });

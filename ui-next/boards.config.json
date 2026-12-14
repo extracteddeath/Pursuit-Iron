@@ -449,5 +449,8 @@
  },
  "VolumeAnalytics": {
   "replace": {}
+ },
+ "BlockCompare": {
+  "replace": {}
  }
 }

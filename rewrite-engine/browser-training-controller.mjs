@@ -30,7 +30,7 @@ import {reviewExerciseAlternatives,canReplaceRecordedSwap} from './exercise-alte
 import {reviewMigratedConstruction} from './migrated-construction-inputs.mjs';
 import {reviewStagedLegacyCalibration,acceptStagedLegacyCalibration} from './staged-legacy-calibration.mjs';
 import {independentExerciseFitsGym} from './independent-exercise-definition.mjs';
-import {commitPlanReview,undoPlanCommit,readCoachingDecisionHistory,undoCoachingDecision,declineCoachingReview} from './plan-transactions.mjs';
+import {commitPlanReview,undoPlanCommit,readCoachingDecisionHistory,undoCoachingDecision,declineCoachingReview,commitAutomaticMinorCoachAdjustment} from './plan-transactions.mjs';
 import {calendarToday,dayNumber} from './training-calendar.mjs';
 import {peakEventChoices,reviewPeakEvent,reviewEventStrengthTest} from './peak-event.mjs';
 import {validPercentagePrescription,reviewProtocolLoads} from './percentage-prescription.mjs';
@@ -1488,6 +1488,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             return seeded.status==='operation_unresolved'?{...first,seededAttempt:{reason:seeded.reason,detail:seeded.detail}}:seeded;
         },
         async reviewRenewal(request){request=clone(request);return reviewContinuousRenewal(await store.read(),request);},
+        async applyAutomaticMinorCoach(request){return commitAutomaticMinorCoachAdjustment(store,clone(request));},
         async reviewReconsideredRenewal(request){
             const {reviewReconsideredRenewal}=await import('./reconsidered-renewal.mjs');
             return reviewReconsideredRenewal(await store.read(),clone(request));

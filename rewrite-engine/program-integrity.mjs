@@ -1,4 +1,4 @@
-import {validateWorkspace,restoreSavedConstruction,fingerprint} from './plan-operations.mjs';
+import {validateWorkspace,restoreSavedConstruction} from './plan-operations.mjs';
 import {restoreWorkout,workoutReceipts} from './session-runtime.mjs';
 import {verifySameWorkoutPercentageBasis} from './percentage-omission.mjs';
 
@@ -13,8 +13,8 @@ export async function reviewProgramIntegrity(workspace,catalog,{workspaceRevisio
     if(workspace?.revision!==workspaceRevision||!Array.isArray(workspace?.plans)||workspace.plans.length>1000||
         !Number.isSafeInteger(asOf)||asOf<1||!Array.isArray(catalog))
         return {status:'program_integrity_unresolved',reason:'PROGRAM_INTEGRITY_VIEW_STALE_OR_INVALID'};
-    const global=check('workspace',safe(()=>validateWorkspace(workspace))?'pass':'review_required',
-        safe(()=>validateWorkspace(workspace))?'WORKSPACE_STRUCTURE_VALID':'WORKSPACE_STRUCTURE_REVIEW_REQUIRED');
+    const valid=safe(()=>validateWorkspace(workspace));
+    const global=check('workspace',valid?'pass':'review_required',valid?'WORKSPACE_STRUCTURE_VALID':'WORKSPACE_STRUCTURE_REVIEW_REQUIRED');
     const finished=Array.isArray(workspace.finishedWorkouts)?workspace.finishedWorkouts:[];
     const active=workspace.activeWorkout;
     const byId=new Map();

@@ -1586,7 +1586,8 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
         reviewPlates(inventory,target){return reviewPlateLoading(clone(inventory),target);},
         async readProgramIntegrity({workspaceRevision,asOf}={}){
             const w=await store.read();
-            const result=await reviewProgramIntegrity(w,EXERCISES,{workspaceRevision,asOf});
+            const {EXERCISES:catalog}=await import('../modules/next-engine/exercise-db.js');
+            const result=await reviewProgramIntegrity(w,catalog,{workspaceRevision,asOf});
             const after=await store.read();
             return after.revision===workspaceRevision?result:refused('PROGRAM_INTEGRITY_VIEW_STALE_OR_INVALID');
         },

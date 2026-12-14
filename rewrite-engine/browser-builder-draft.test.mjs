@@ -2585,7 +2585,7 @@ for(const scenario of ['ordinary','focused','composed','composed_recovery'])test
         assert.equal(typeof entry.date,'string','strict calendar must supply the actual date');
         day=entry.date;
         const equipment=session.exercises.map(e=>({slotId:e.slotId,gymId:'g',equipmentInstanceId:'stock:'+e.exerciseId,attachmentId:'none',
-            inventory:{kind:'grid',unit:'lb',minimum:5,maximum:300,increment:5},
+            inventory:{kind:'grid',unit:'lb',minimum:5,maximum:300,increment:recovering?1:5},
             ...(!(w.coachingReceipts??[]).some(r=>r.identity.slotId===e.slotId&&r.identity.exerciseId===e.exerciseId)?{calibrationLoad:50}:{})}));
         const req={expectedWorkspaceRevision:w.revision,expectedPlanRevision:p.revision,planId:p.id,sessionId:entry.id,workoutId:'custom-coach-workout-'+(++ordinal),
             today:day,issuedAt:Date.parse(day+'T15:00Z'),equipment};
@@ -2596,7 +2596,10 @@ for(const scenario of ['ordinary','focused','composed','composed_recovery'])test
         for(const row of w.activeWorkout.rows)event('complete',{rowId:row.id,actual:{load:row.target.load,reps:hardMisses?1:row.target.reps,rir:hardMisses?0:row.target.rir,unit:row.target.unit}});
         event('finish');
     };
-    while(w.plans[0].weeks.some(x=>x.status!=='completed'))performNext({hardMisses:recovering});
+    while(w.plans[0].weeks.some(x=>x.status!=='completed')){
+        const nextWeek=w.plans[0].weeks.find(x=>x.status!=='completed');
+        performNext({hardMisses:recovering&&nextWeek.absoluteWeek>=3});
+    }
     assert.equal(ordinal,4*intents.length);
     day='2027-03-29';w=JSON.parse(JSON.stringify(w));screen=reopen();await screen.read();
     const before=structuredClone(w),renewal=await screen.reviewNextBlock({workspaceRevision:w.revision});

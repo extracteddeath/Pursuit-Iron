@@ -2582,6 +2582,33 @@ for(const scenario of ['ordinary','focused','composed','composed_recovery','comp
 });
 
 
+test('actual custom builder fixed program converts fixture export mounts exact omitted-slot start review',async()=>{
+    const {buildAcceptanceFixture}=await import('./test-fixtures/export-fixture.mjs');
+    const {createBrowserTrainingController}=await import('./browser-training-controller.mjs');
+    const {createTrainingScreenSession}=await import('./browser-training-screen.mjs');
+    const {fingerprint}=await import('./plan-operations.mjs');
+    const fixture=await buildAcceptanceFixture('composed_recovery','restoration_planned');
+    const w=fixture.workspace,before=structuredClone(w);
+    assert.equal(fixture.synthetic,true);assert.equal(w.finishedWorkouts.length,15);
+    assert.equal(w.plans[0].weeks.at(-1).audit.workingSets,80);
+    assert.equal(await fingerprint(w),fixture.workspaceFingerprint);
+    let n=0;
+    const screen=createTrainingScreenSession(createBrowserTrainingController({
+        read:async()=>structuredClone(w),compareAndSwap:async()=>{throw Error('read-only export mount');}
+    }),{today:()=>fixture.today,clock:()=>fixture.clock,newId:()=>fixture.nextIdPrefix+(++n)});
+    const mounted=await screen.read();
+    assert.equal(mounted.status,'training_screen_ready',JSON.stringify(mounted).slice(0,2000));
+    const start=await screen.reviewStart({workspaceRevision:w.revision});
+    assert.equal(start.status,'workout_start_review',JSON.stringify(start).slice(0,5000));
+    assert.ok(start.waveRestorationReviews?.length>0);
+    const omitted=start.waveRestorationReviews.filter(x=>x.omittedRecoveryCalibration);
+    assert.ok(omitted.every(x=>x.recovery===null&&x.omittedRecoveryCalibration.productiveReceiptId===x.productiveReceiptId));
+    assert.equal((await screen.acceptStart({waveRestorationAccepted:false})).reason,'EXACT_WAVE_RESTORATION_APPROVAL_REQUIRED');
+    assert.deepEqual(w,before);
+    console.log('M3E_SYNTHETIC_FIXTURE_SCREEN_MOUNT',JSON.stringify({scenario:fixture.scenario,stage:fixture.stage,
+        actualWorkouts:15,exactStock:true,reviewReady:true,explicitConsentRequired:true,noWrite:true,omittedReviews:omitted.length}));
+});
+
 test('actual advanced accessory cap composes with flat ramp and direct session caps without changing dose bounds',async()=>{
     const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
     const {compileAutomaticIntent,planAutomaticCycle}=await import('./automatic-intent.mjs');

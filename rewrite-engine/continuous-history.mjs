@@ -1,3 +1,4 @@
+import {validTemporaryRecoveryRoster} from './continuous-policy.mjs';
 // Logical rolling history. Archived blocks retain the exact original weeks;
 // no renumbering, aggregation, or deletion. A persistence adapter can later
 // store these immutable segments separately. This module performs no I/O.
@@ -97,6 +98,17 @@ export function validatePlanHistory(plan){
                 (layoutStart===null&&native.sourceHistoryLayoutFingerprint!==undefined)||
                 !int(native.sourcePlanRevision,1,plan.revision)||! /^[0-9a-f]{64}$/.test(native.sourceRecipeFingerprint)||
                 ! /^[0-9a-f]{64}$/.test(native.constraintsFingerprint)))return false;
+            if(recovery?.temporaryAccessoryOmissions!==undefined&&(!native||recovery.action!=='review_recovery_week'||
+                recovery.restoredTemporaryAccessoryOmissions!==undefined||
+                !validTemporaryRecoveryRoster(prior[1],w,recovery.temporaryAccessoryOmissions)))return false;
+            const omitted=prior[1]?.coachRecoveryDecision?.temporaryAccessoryOmissions;
+            if(recovery?.restoredTemporaryAccessoryOmissions!==undefined||restoring&&omitted!==undefined){
+                if(!native||!restoring||!Array.isArray(omitted)||
+                    JSON.stringify(recovery.restoredTemporaryAccessoryOmissions)!==JSON.stringify(omitted)||
+                    !validTemporaryRecoveryRoster(prior[0],prior[1],omitted)||
+                    JSON.stringify(w.sessions)!==JSON.stringify(prior[0].sessions)||
+                    w.audit?.workingSets!==prior[0].audit?.workingSets)return false;
+            }
             if(!plan.continuous||i<2||w.weekInBlock!==1||!recovery||w.coachPhaseDecision!==undefined||
                 recovery.policyVersion!=='coach-recovery-decision-v1'||!int(recovery.asOf,1,Number.MAX_SAFE_INTEGER)||
                 !['review_recovery_week','review_volume_reduction','review_productive_restoration'].includes(recovery.action)||

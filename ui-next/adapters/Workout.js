@@ -370,7 +370,8 @@ export class WorkoutAdapter extends Adapter{
         if(ex.slotId.startsWith('live-replace:')||ex.rows.some(r=>r.liveSubstituted))return this.undoSwap(ex);
         this.setState({sheet:'swap',swap:{loading:true,source:ex.slotId,options:[],sel:null,raw:{},review:null,err:''}});
         const r=await this.run(()=>this.session.readLiveSubstitutionOptions({workspaceRevision:s.workspaceRevision,workoutRevision:a.revision,sourceSlotId:ex.slotId}),{refresh:false});
-        const why={LIVE_SUBSTITUTION_UNSTARTED_SLOT_REQUIRED:'This lift has logged sets in a way that can\'t be swapped now.'}[r?.reason];
+        const started=ex.rows.some(x=>x.status==='performed');
+        const why={LIVE_SUBSTITUTION_UNSTARTED_SLOT_REQUIRED:started?'Swapping after logged sets needs the remaining sets to have target weights; this lift doesn\'t yet (first session). Swap before your first set, or finish it as planned.':'This lift can\'t be swapped right now.'}[r?.reason];
         this.setState({swap:{...this.state.swap,loading:false,options:r?.options??[],sets:r?.sets,preserved:r?.preservedSets??0,
             err:r?.status==='live_substitution_options_ready'?(r.options.length?'':'No alternative fits this slot with the equipment you have.'):(why??'Can\'t swap · '+words(r?.reason))}});
     }

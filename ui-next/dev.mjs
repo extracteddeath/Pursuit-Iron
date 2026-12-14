@@ -52,7 +52,10 @@ export const stockOf=id=>{const eq=EXERCISES.find(e=>e.id===id)?.equipment??[];
         eq.some(x=>['machine','leg_press','smith'].includes(x))?'machine':eq.length===0||eq.every(x=>['pullup_bar','bench','bands'].includes(x))?'bodyweight':'machine';};
 // A complete home gym covering every exercise in the seeded plan.
 async function seedGym(session,s){
-    const ids=[...new Set(s.view.plan.weeks.flatMap(w=>w.sessions.flatMap(x=>x.exercises.map(e=>e.exerciseId))))];
+    // ?fullgym registers every catalog movement (alternatives for live swaps);
+    // otherwise only the plan's movements.
+    const ids=new URLSearchParams(location.search).has('fullgym')?EXERCISES.filter(e=>!String(e.id).startsWith('custom:')).map(e=>e.id):
+        [...new Set(s.view.plan.weeks.flatMap(w=>w.sessions.flatMap(x=>x.exercises.map(e=>e.exerciseId))))];
     const stocks=[
         {id:'barbell',label:'Olympic barbell',inventory:{kind:'barbell',unit:'lb',barWeight:45,platePairs:[{weight:45,pairs:4},{weight:35,pairs:1},{weight:25,pairs:2},{weight:10,pairs:2},{weight:5,pairs:2},{weight:2.5,pairs:2}]}},
         {id:'rack:dumbbell',label:'Dumbbells',inventory:{kind:'grid',unit:'lb',minimum:5,maximum:120,increment:5}},

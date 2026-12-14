@@ -454,7 +454,11 @@ async function twoSlotCalibrationJourney(withWarmups,sequential,permanentStop=fa
         for(const row of performed)assert.equal((await event('complete',{rowId:row.id,actual:{
             load:row.target.load,reps:row.target.reps,rir:row.target.rir,unit:'lb'}})).status,'training_ready');
         // A real set at the bottom of registered stock cannot support this wave.
-        const calibration=w.activeWorkout.rows.find(r=>r.kind==='warmup'&&r.identity.slotId===slots[1]);
+        const warmups=w.activeWorkout.rows.filter(r=>r.kind==='warmup'&&r.identity.slotId===slots[1]);
+        const calibration=warmups.at(-1);
+        for(const prep of warmups.slice(0,-1)){
+            assert.equal((await event('complete',{rowId:prep.id,actual:{load:45,reps:prep.target.reps,rir:null,unit:'lb'}})).status,'training_ready');
+        }
         assert.equal((await event('complete',{rowId:calibration.id,actual:{load:45,reps:5,rir:2,unit:'lb'}})).status,'training_ready');
         const failed=await review(slots[1]);
         assert.ok(['SAME_WORKOUT_PERCENTAGE_FORECAST_UNRESOLVED','SAME_WORKOUT_PERCENTAGE_BLOCK_FORECAST_UNRESOLVED'].includes(failed.reason),JSON.stringify(failed));
@@ -497,7 +501,9 @@ async function twoSlotCalibrationJourney(withWarmups,sequential,permanentStop=fa
             assert.equal((await event('finish')).status,'training_ready');
             const done=w.finishedWorkouts.at(-1),receipts=workoutReceipts(restoreWorkout(done).state);
             assert.deepEqual(receipts.receipts.map(r=>r.sets.length),[5,3]);
-            assert.equal(receipts.warmupReceipts.length,3);
+            assert.equal(receipts.warmupReceipts.length,auxiliaryCount+1);
+            assert.deepEqual(receipts.receipts[0].sets.map(s=>[s.load,s.reps,s.rir]),
+                saved.activeWorkout.rows.filter(r=>r.kind==='working'&&r.identity.slotId===slots[0]).map(r=>[r.actual.load,r.actual.reps,r.actual.rir]));
             assert.equal(receipts.warmupReceipts.find(r=>r.rowId===calibration.id).actual.load,45);
             assert.equal(receipts.warmupReceipts.find(r=>r.rowId===extra.id).actual.load,125);
             assert.deepEqual(receipts.receipts,w.coachingReceipts);
@@ -506,7 +512,7 @@ async function twoSlotCalibrationJourney(withWarmups,sequential,permanentStop=fa
             const next=await screen.reviewStart({workspaceRevision:w.revision});assert.equal(next.status,'workout_start_review',JSON.stringify(next));
             assert.equal((await screen.acceptStart()).status,'training_ready');
             assert.deepEqual(w.activeWorkout.issuance.exercises.map(e=>e.percentageBasis.load),[116.55,138.75]);
-            console.log('M3E_PARTIAL_PERCENTAGE_CALIBRATION_RETRY',JSON.stringify({actualScreen:true,originalActualRetained:true,additionalActual:true,declineAndCASRefused:true,workingSets:8,auxiliaryReceipts:3,coldReplay:true,nextWeekIssuance:true}));
+            console.log('M3E_PARTIAL_PERCENTAGE_CALIBRATION_RETRY',JSON.stringify({actualScreen:true,withWarmups,originalActualRetained:true,additionalActual:true,declineAndCASRefused:true,workingSets:8,auxiliaryReceipts:auxiliaryCount+1,coldReplay:true,nextWeekIssuance:true}));
             return;
         }
         w=JSON.parse(JSON.stringify(w));day='2026-12-08';screen=reopen();
@@ -588,4 +594,4 @@ async function twoSlotCalibrationJourney(withWarmups,sequential,permanentStop=fa
 for(const [withWarmups,sequential] of [[false,false],[true,false],[false,true],[true,true]])test('actual same workout percentage calibration approval supports two independent slots with atomic partial abandonment'+(withWarmups?' with preparation':'')+(sequential?' sequential':''),()=>twoSlotCalibrationJourney(withWarmups,sequential));
 test('permanent stop after actual percentage work and an unusable second calibration preserves the issued occurrence',()=>twoSlotCalibrationJourney(false,true,true));
 
-test('permanent stop after actual percentage work permits a reviewed additional real calibration attempt',()=>twoSlotCalibrationJourney(false,true,true,true));
+for(const withWarmups of [false,true])test('permanent stop after actual percentage work permits a reviewed additional real calibration attempt'+(withWarmups?' with preparation':''),()=>twoSlotCalibrationJourney(withWarmups,true,true,true));

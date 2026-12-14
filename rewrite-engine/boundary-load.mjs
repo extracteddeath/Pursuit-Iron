@@ -180,7 +180,7 @@ export function reviewProductiveReentryCalibration(request={}){
     const {identity,context,scheme,inventory,history,asOf,restoration,loadingMode='external_load',role}=request;
     if(scheme||loadingMode!=='external_load'||!['hypertrophy_compound','hypertrophy_isolation'].includes(role)||
         !validProgressionContext(context)||context.phase!=='hypertrophy_accumulation'||
-        !['double','dynamic'].includes(context.method)||context.straightCurve||context.repFlex||
+        !['double','dynamic'].includes(context.method)||context.straightCurve||
         !Array.isArray(history)||restoration?.approved!==true)return fail('PRODUCTIVE_REENTRY_CALIBRATION_SCOPE_REQUIRED');
     const normal=reviewBoundaryLoads({...request,restoration:{approved:true,recoveryReceiptId:restoration.recoveryReceiptId,
         productiveReceiptId:restoration.productiveReceiptId}});

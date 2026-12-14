@@ -2208,7 +2208,7 @@ test('advanced direct session caps constrain actual audited muscle dose without 
 });
 
 
-test('earned GZCLP stage reconstruction rebuilds an actual preplanned stage-one block',async()=>{
+for(const nonFinal of [false,true])test('earned GZCLP stage reconstruction rebuilds an actual preplanned stage-one block '+(nonFinal?'with future block':'at final block'),async()=>{
     const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
     const {planAutomaticCycle,compileAutomaticIntent}=await import('./automatic-intent.mjs');
     const {reviewPlanOperation,applyPlanOperation}=await import('./plan-operations.mjs');
@@ -2222,8 +2222,8 @@ test('earned GZCLP stage reconstruction rebuilds an actual preplanned stage-one 
         minutes:120,barbellCap:2,automaticPairing:'none',strengthStyle:'straight_curve',includeWarmups:false,allowTricepsOnLower:false,
         equipment:['barbell','bench','rack','dumbbell','machine','cable','smith','inclinebench','leg_press','bands'],
         musclePriorities:{},excludedExerciseIds:[],anchors:[],phases:[{phase:'hypertrophy_accumulation',weeks:3}]},'gzclp',4);
-    const q={...q0,phases:Array.from({length:2},()=>({...q0.phases[0]})),
-        anchors:q0.anchors.map(a=>({...a,percentageStages:[1,1]}))};
+    const q={...q0,phases:Array.from({length:nonFinal?3:2},()=>({...q0.phases[0]})),
+        anchors:q0.anchors.map(a=>({...a,percentageStages:nonFinal?[1,1,1]:[1,1]}))};
     const original=structuredClone(q),n=normalizeBuilderChoices(q);assert.equal(n.status,'builder_ready',n.reason);
     assert.equal(q.anchors.length,8);assert.deepEqual(n.input.days.map(d=>d.intent),['squat_focus','bench_focus','deadlift_focus','press_focus']);
     assert.equal(normalizeBuilderChoices({...q,anchors:q.anchors.slice(1)}).reason,'GZCLP_COMPLETE_TIERED_ANCHORS_REQUIRED');
@@ -2231,7 +2231,7 @@ test('earned GZCLP stage reconstruction rebuilds an actual preplanned stage-one 
     assert.equal(compileAutomaticIntent({...input,phases:input.phases.map(p=>({...p,anchors:p.anchors.slice(1)}))}).reason,'GZCLP_COMPLETE_TIERED_ANCHORS_REQUIRED');
     const constructed=planAutomaticCycle(input);
     assert.equal(constructed.status,'cycle_constructed_for_review',JSON.stringify({reason:constructed.reason,detail:constructed.detail}).slice(0,12000));
-    const weeks=constructed.proposal.weeks;assert.equal(weeks.length,2);
+    const weeks=constructed.proposal.weeks;assert.equal(weeks.length,nonFinal?3:2);
     for(const wk of weeks){
         assert.equal(wk.audit.status,'pass');assert.ok(wk.audit.days.every(d=>d.seconds<=7200));
         for(const d of wk.sessions){
@@ -2288,6 +2288,10 @@ test('earned GZCLP stage reconstruction rebuilds an actual preplanned stage-one 
                 assert.equal(tr.toStage,2);assert.equal(tr.fromStage,1);assert.equal(tr.slotId,id.slotId);
                 assert.equal(review.initialPercentageForecast.forecasts[0].targets.length,anchor.percentage.tier==='t1'?6:3);
                 assert.deepEqual(review.proposal.plan.weeks[0],before.plans[0].weeks[0]);
+                assert.equal(tr.futureWeekReviews.length,nonFinal?1:0);
+                if(nonFinal){const mainRows=wk=>wk.sessions.flatMap(d=>d.exercises.filter(e=>e.prescription.percentageProtocol));
+                    assert.deepEqual(mainRows(review.proposal.plan.weeks[2]),mainRows(before.plans[0].weeks[2]));
+                    assert.equal(review.proposal.plan.weeks[2].status,'planned');}
                 assert.equal((await screen.acceptPlanSettings({accepted:true,fingerprint:'forged'})).status,'training_screen_unresolved');
                 assert.deepEqual(w,before);
                 assert.equal((await screen.acceptPlanSettings({accepted:true,fingerprint:review.approvalFingerprint})).status,'transaction_committed');
@@ -2329,5 +2333,20 @@ test('earned GZCLP stage reconstruction rebuilds an actual preplanned stage-one 
     }
     assert.equal(percentageSets,65);assert.equal(w.finishedWorkouts.length,8);assert.deepEqual(w.plans[0].weeks[0].sessions,planned[0]);assert.equal(rebuilds,2);assert.deepEqual(q,original);
     assert.equal(w.gymRegistry,undefined);assert.ok(w.coachingReceipts.filter(r=>r.percentageProtocol).every(r=>r.logicalPercentageStock&&r.sets.every(s=>s.recordIneligible)));
+    if(nonFinal){
+        assert.equal(w.plans[0].weeks[2].status,'planned');
+        assert.equal(w.plans[0].trainingMaxBases.filter(b=>b.blockId==='block2').length,0);
+        const nextOpts=await controller.readInitialPercentageOptions({workspaceRevision:w.revision,planId});
+        const stale=nextOpts.protocolAdvanceScopes.find(s=>s.blockId==='block2'&&s.slotId===identity(q.anchors[0]).slotId);
+        assert.ok(stale,'stale future stage must remain reviewable');
+        const id=identity(q.anchors[0]);
+        const review=await controller.reviewInitialPercentageBasis({workspaceRevision:w.revision,planId,scopeId:stale.id,gymId:id.gymId,
+            equipmentInstanceId:id.equipmentInstanceId,attachmentId:id.attachmentId,load:1,asOf:Date.UTC(2026,11,15,12),basisRevision:'future-earned',
+            mode:'protocol_advance',manualInventory:inventory,reconstructEarnedStage:true});
+        assert.equal(review.status,'operation_review',JSON.stringify(review).slice(0,6000));
+        assert.equal(review.proposal.transition.earnedStageReconstruction.toStage,2);
+        assert.deepEqual(review.proposal.plan.weeks.slice(0,2),w.plans[0].weeks.slice(0,2));
+        console.log('M3E_NONFINAL_GZCLP_STAGE_RECONSTRUCTION',JSON.stringify({actualScreen:true,completedBlocks:2,untouchedFutureAnchors:true,staleFutureReviewable:true,earnedHoldOrIncrement:true,noPrematureBasis:true}));
+    }
     console.log('M3E_EARNED_GZCLP_STAGE_RECONSTRUCTION',JSON.stringify({workouts:8,sets,percentageSets,receipts,weeklySets:weeks.map(w=>w.audit.workingSets),advances,independentBases:true,exactLoads:true,coldReplay:true,rebuilds,actualScreen:true,undoReapply:true,completedPrefixUnchanged:true}));
 });

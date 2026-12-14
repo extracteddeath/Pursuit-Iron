@@ -284,6 +284,11 @@ test('standing minor Coach consent is separate, durable and gates real canonical
     w.operationJournal=w.operationJournal.filter(x=>x.id!=='minor-consent');
     assert.equal((await commitAutomaticMinorCoachAdjustment(store,auto())).reason,'AUTOMATIC_MINOR_COACH_REVIEWED_CONSENT_REQUIRED');
     w=structuredClone(before);
+    w.coachingReceipts[0].sets[0].reps++;
+    const corruptEvidence=structuredClone(w);
+    assert.notEqual((await commitAutomaticMinorCoachAdjustment(store,auto())).status,'transaction_committed');
+    assert.deepEqual(w,corruptEvidence);
+    w=structuredClone(before);
     const result=await commitAutomaticMinorCoachAdjustment(store,request);
     // Deliberately record the exact real fixture outcome. If the canonical
     // constructor changes anything besides one set per eligible isolation
@@ -304,6 +309,7 @@ test('standing minor Coach consent is separate, durable and gates real canonical
         const undo=await undoPlanCommit(store,{operationId:'minor-auto',undoId:'undo-minor-auto',accepted:true,expectedWorkspaceRevision:w.revision});
         assert.equal(undo.status,'transaction_undone');
         assert.deepEqual(w.plans[0].weeks,sourceWeeks);assert.deepEqual(w.coachingReceipts,receipts);
+        assert.equal((await commitAutomaticMinorCoachAdjustment(store,auto('minor-repeat'))).reason,'AUTOMATIC_MINOR_COACH_BOUNDARY_ALREADY_DECIDED');
         console.log('M3E_AUTOMATIC_MINOR_COACH_COMMITTED',JSON.stringify({actualWorkouts:10,sourceSets:120,newSets:108,consentPersisted:true,coldReplay:true,forgeryRefused:true,undo:true}));
     }
     const disable=await reviewPlanOperation(w,q('configure_coach_minor_auto',{enabled:false}));

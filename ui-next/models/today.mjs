@@ -64,6 +64,14 @@ export function todayModel(screen){
     const isFirst=e=>e.prescription?.loadStatus==='calibration_or_verified_history_required'&&!e.prescription?.percentageProtocol&&!trained.has(e.exerciseId);
     const firstUse=exercises.filter(isFirst).length;
     const over=[planName,week?.weekInBlock&&blockWeeks?'Week '+week.weekInBlock+' of '+blockWeeks:'Week '+next.absoluteWeek,phaseTitle(next.phase)].join(' · ');
+    // Fixed weekdays: when the next workout is dated after today, today is a rest
+    // day. Starting early stays possible (the engine decides via canStart).
+    const today=view.calendar?.today,nd=view.calendar?.next?.date;
+    const rest=view.calendar?.mode==='strict'&&today&&nd&&nd>today;
+    const gap=rest?dayNumber(nd)-dayNumber(today):0;
+    const restFields=rest?{state:'rest',over:'Rest day',title:'Recover',dose:gap===1?'Back at it tomorrow.':gap+' days until your next workout.',
+        restNext:{t:sessionTitle(next.session),d:[gap===1?'tomorrow':fmtDate(nd),phaseTitle(next.phase),Number.isFinite(seconds)?'~'+Math.ceil(seconds/60)+' min':null].filter(Boolean).join(' · ')},
+        canEarly:!!view.canStart}:{};
     return {...base,state:view.canStart?'start':'blocked',over,title:sessionTitle(next.session),
         dose:exercises.length+' exercises · '+sets+' working sets'+(Number.isFinite(seconds)?' · ~'+Math.ceil(seconds/60)+' min':''),
         // The hero insight is the one thing to know before starting. Today the
@@ -74,5 +82,5 @@ export function todayModel(screen){
             d:'No weights to enter now. Log what you lift and Pursuit progresses from it.'}:null,
         primary:'Review and start',
         outline:exercises.map((e,i)=>({n:i+1,slotId:e.slotId,name:exerciseName(screen,e.exerciseId),dose:doseText(e),
-            tag:[METHODS[e.prescription?.progressionMethod]??null,isFirst(e)?'first time':null].filter(Boolean).join(' · ')}))};
+            tag:[METHODS[e.prescription?.progressionMethod]??null,isFirst(e)?'first time':null].filter(Boolean).join(' · ')})),...restFields};
 }

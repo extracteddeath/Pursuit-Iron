@@ -11,8 +11,9 @@ const LENGTHS=[{value:null,label:'Full'},{value:45,label:'45 m'},{value:30,label
 
 export function TodayScreen({screen,onStart,onResume,onPlan,onSearch,onCoach,onQuick}){
     const m=todayModel(screen);
-    const [open,setOpen]=useState(true),[menu,setMenu]=useState(false),[len,setLen]=useState(null);
-    const hero=['start','blocked','resume','complete','none'].includes(m.state);
+    const [open,setOpen]=useState(m.state!=='rest'),[menu,setMenu]=useState(false),[len,setLen]=useState(null);
+    const hero=['start','blocked','resume','complete','none','rest'].includes(m.state);
+    const [early,setEarly]=useState(false);
     return h(Fragment,null,
         h('header',{className:'nx-top'},
             h('div',null,m.date&&h('div',{className:'date'},m.date),h('h1',{className:'disp'},'Today')),
@@ -41,6 +42,12 @@ export function TodayScreen({screen,onStart,onResume,onPlan,onSearch,onCoach,onQ
                         h('div',{className:'foot'},'Equipment and working sets are reviewed before you begin.')),
                     m.state==='resume'&&h('div',{className:'acts'},h('button',{type:'button',className:'go emph',onClick:onResume,'data-today-primary':'resume'},
                         h(Icon,{name:'play',size:22}),m.primary)),
+                    m.state==='rest'&&h(Fragment,null,
+                        h('div',{className:'insight','data-rest-next':''},h(Icon,{name:'plan',size:18}),h('span',null,'Next: ',h('b',null,m.restNext.t),' · '+m.restNext.d)),
+                        h('div',{className:'acts'},
+                            h('button',{type:'button',className:'go emph',onClick:()=>setOpen(true),'data-today-primary':'see'},'See '+(m.restNext.d.startsWith('tomorrow')?'tomorrow':'next workout')),
+                            (m.canEarly||onQuick)&&h('button',{type:'button',className:'more','aria-label':'Train anyway','data-rest-early':'',onClick:()=>m.canEarly?(early?onStart(null):setEarly(true)):onQuick()},h(Icon,{name:'bolt',size:22}))),
+                        h('div',{className:'foot'},m.canEarly?(early?'Tap again to start it today. Later dates stay as they are.':'Rest is part of the plan. You can still start early.'):'Train anyway with a quick workout. Extra sessions don\'t move your plan forward.')),
                     (m.state==='complete'||m.state==='none')&&h('div',{className:'acts'},h('button',{type:'button',className:'go emph',onClick:onPlan},'Open Plan')))),
             m.outline&&h('section',{className:'nx-outline'},
                 h('button',{type:'button','aria-expanded':open?'true':'false',onClick:()=>setOpen(!open)},

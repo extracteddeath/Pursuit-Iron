@@ -190,4 +190,5 @@ jobs:
           grep -F '# M3E_PARTIAL_PERCENTAGE_STOP_REFUSAL ' "$RUNNER_TEMP/feedback-same-workout-percentage.log"
           test "$(grep -c '^# M3E_PARTIAL_PERCENTAGE_CALIBRATION_RETRY ' "$RUNNER_TEMP/feedback-same-workout-percentage.log")" -eq 2
           test "$(grep -c '^# M3E_PERMANENT_PARTIAL_PERCENTAGE_LATE_ENTRY ' "$RUNNER_TEMP/feedback-same-workout-percentage.log")" -eq 2
+          test "$(grep -c '^# M3E_PERMANENT_PARTIAL_PERCENTAGE_EXTENDED ' "$RUNNER_TEMP/feedback-same-workout-percentage.log")" -eq 8
           test "$(grep -c '^# M3E_SAME_WORKOUT_PERCENTAGE_SEQUENTIAL ' "$RUNNER_TEMP/feedback-same-workout-percentage.log")" -eq 2

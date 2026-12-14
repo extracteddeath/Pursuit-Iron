@@ -384,5 +384,7 @@
    "<div class=\"li\"><span style=\"flex:1\"><span style=\"display:block;font-size:15px;font-weight:600\">Import CSV</span><span style=\"display:block;font-size:12px;color:var(--osv)\">Preview before anything is added</span></span><span style=\"font-size:13px;font-weight:700;color:var(--p)\">Choose</span></div>": "<button onClick=\"{{csvIn}}\" class=\"li\"><span style=\"flex:1\"><span style=\"display:block;font-size:15px;font-weight:600\">Import CSV</span><span style=\"display:block;font-size:12px;color:var(--osv)\">Preview before anything is added</span></span><span style=\"font-size:13px;font-weight:700;color:var(--p)\">Choose</span></button>",
    "<div class=\"li\"><span style=\"flex:1\"><span style=\"display:block;font-size:15px;font-weight:600\">Share or add a program</span><span style=\"display:block;font-size:12px;color:var(--osv)\">Program codes, no account needed</span></span><span style=\"font-size:13px;font-weight:700;color:var(--p)\">Open</span></div>": "<button onClick=\"{{share}}\" class=\"li\"><span style=\"flex:1\"><span style=\"display:block;font-size:15px;font-weight:600\">Share or add a program</span><span style=\"display:block;font-size:12px;color:var(--osv)\">Program codes, no account needed</span></span><span style=\"font-size:13px;font-weight:700;color:var(--p)\">Open</span></button>"
   }
- }
+ },
+ "StrengthStandards": {},
+ "StrengthStandardsTablet": {}
 }

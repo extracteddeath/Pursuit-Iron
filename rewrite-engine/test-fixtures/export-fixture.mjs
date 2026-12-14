@@ -2,12 +2,14 @@
 import {writeFile} from 'node:fs/promises';
 import {runAdvancedCustomJourney,ADVANCED_CUSTOM_SCENARIOS} from './advanced-custom.mjs';
 import {runTerminalPeakJourney} from './terminal-peak.mjs';
+import {runStandaloneRemovalJourney,REMOVAL_SCENARIOS} from './standalone-removal.mjs';
 import {pathToFileURL} from 'node:url';
 
 export async function buildAcceptanceFixture(scenario,stage){
     if(typeof stage!=='string'||!stage)throw Error('A concrete fixture stage is required');
     const result=scenario==='terminal_peak'?await runTerminalPeakJourney({stopAt:stage}):
-        ADVANCED_CUSTOM_SCENARIOS.includes(scenario)?await runAdvancedCustomJourney(scenario,{stopAt:stage}):null;
+        ADVANCED_CUSTOM_SCENARIOS.includes(scenario)?await runAdvancedCustomJourney(scenario,{stopAt:stage}):
+        REMOVAL_SCENARIOS.includes(scenario)?await runStandaloneRemovalJourney(scenario.slice('removal_'.length),{stopAt:stage}):null;
     if(result?.synthetic!==true||result.stage!==stage||result.scenario!==scenario)
         throw Error('Fixture stage did not complete; no fixture exported');
     return result;

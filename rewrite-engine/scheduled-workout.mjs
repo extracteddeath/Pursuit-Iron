@@ -2294,6 +2294,18 @@ function applyScheduledWorkoutEventInternal(workspace,request,clockReviewed){
     const old=workspace.coachingReceipts??[],ids=new Set(old.map(r=>r.receiptId));
     if(receipts.receipts.some(r=>ids.has(r.receiptId)))return fail('DUPLICATE_WORKOUT_RECEIPT');
     const plan=structuredClone(source),done=plan.calendar.entries.find(e=>e.id===entry.id);
+    if(applied.state.abandonedPercentageDiscovery){
+        if(receipts.receipts.length||receipts.extensionReceipts.length)return fail('ABANDONED_CALIBRATION_RECEIPT_CONFLICT');
+        done.status='planned';delete done.workoutId;delete done.startedOn;
+        if(scheduleMode(plan.calendar)==='flexible')done.date=null;
+        const week=plan.weeks.find(w=>w.id===entry.weekId);
+        if(!week)return fail('ISSUED_WEEK_MISSING');
+        week.status=plan.calendar.entries.some(e=>e.weekId===week.id&&e.status!=='planned')?'issued':'planned';
+        plan.revision++;
+        if(!validateCalendar(plan))return fail('ABANDONED_CALIBRATION_CALENDAR_CONFLICT');
+        const saved=publishCompletedWorkout(workspace,nextState(workspace,plan),applied.state,receipts,false,false);
+        return {...saved,reason:'PERCENTAGE_CALIBRATION_ABANDONED',reopenedSessionId:done.id};
+    }
     done.status='completed';done.completedOn=request.today;
     const week=plan.weeks.find(w=>w.id===entry.weekId);
     if(!week)return fail('ISSUED_WEEK_MISSING');

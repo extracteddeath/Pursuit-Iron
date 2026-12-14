@@ -12,6 +12,7 @@ import {verifyLegacyInjuryImports} from './legacy-injury-import.mjs';
 import {verifyLegacyGymArchive} from './captured-gym-import.mjs';
 import {readPinnedWorkoutNotes} from './training-notes.mjs';
 import {exerciseFeedbackIndex} from './exercise-feedback.mjs';
+import {verifyCsvHistoryImports} from './csv-history-import.mjs';
 
 const VERSION='pursuit-iron-encrypted-workspace-v1',ITERATIONS=600000,MAX=32*1024*1024;
 const encoder=new TextEncoder(),decoder=new TextDecoder('utf-8',{fatal:true});
@@ -39,6 +40,7 @@ const summary=w=>({revision:w.revision,plans:w.plans.length,
     stagedLegacySources:w.legacyLibraryStage?.batch.results.length??0,
     savedFreestyleRoutines:readFreestyleRoutines(w).routines?.length??0,
     otherStoredHistoryRecords:(w.history??[]).length,
+    ...(w.csvHistoryImports?{csvReferenceSets:w.csvHistoryImports.reduce((n,b)=>n+b.rows.length,0),csvReferenceBatches:w.csvHistoryImports.length}:{}),
     originalArchivePresent:!!w.legacyLibraryStage,
     ...(w.legacyLibraryStage?{
         originalHistoryRecords:w.legacyLibraryStage.inventory.history.total,
@@ -61,6 +63,7 @@ function metadataFailure(w){
 }
 async function inspect(w){
     if(!validateWorkspace(w)||w.legacyPercentageShadow===true)return fail('INVALID_BACKUP_WORKSPACE');
+    if(!await verifyCsvHistoryImports(w))return fail('INVALID_CSV_REFERENCE_HISTORY');
     if(w.activeWorkout)return fail('ACTIVE_WORKOUT_BACKUP_REVIEW_REQUIRED');
     for(const name of ['finishedWorkouts','coachingReceipts','extensionReceipts','warmupReceipts','trainingNotes','history'])
         if(w[name]!==undefined&&!Array.isArray(w[name]))return fail('INVALID_BACKUP_COLLECTION',name);
@@ -150,6 +153,7 @@ async function replacementCoverage(before,after){
         ['finishedWorkouts',before.finishedWorkouts??[],after.finishedWorkouts??[]],
         ['coachingReceipts',before.coachingReceipts??[],after.coachingReceipts??[]],
         ['history',before.history??[],after.history??[]],
+        ...(before.csvHistoryImports||after.csvHistoryImports?[['csvHistoryImports',before.csvHistoryImports??[],after.csvHistoryImports??[]]]:[]),
         ['trainingNotes',before.trainingNotes??[],after.trainingNotes??[]],
         ['exerciseFeedbackEvents',before.exerciseFeedbackEvents??[],after.exerciseFeedbackEvents??[]],
         ['freestyleRoutineEvents',before.freestyleRoutineEvents??[],after.freestyleRoutineEvents??[]],
@@ -166,6 +170,7 @@ async function replacementCoverage(before,after){
 }
 export async function reviewWorkspaceRestore(current,backup,password){
     if(!validateWorkspace(current)||current.activeWorkout)return fail('INACTIVE_VALID_WORKSPACE_REQUIRED');
+    if(!await verifyCsvHistoryImports(current))return fail('INVALID_CURRENT_CSV_REFERENCE_HISTORY');
     if(!await verifyBrowserEngineAuthority(current))return fail('INVALID_CURRENT_ENGINE_AUTHORITY');
     const metadata=metadataFailure(current);if(metadata)return fail(metadata.replace('INVALID_BACKUP_','INVALID_CURRENT_'));
     if(trainingProfileIndex(current.profileEvents).status!=='training_profile_index_ready')return fail('INVALID_CURRENT_TRAINING_PROFILE_HISTORY');

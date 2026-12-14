@@ -30,6 +30,8 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
     // passphrase, or presentation changes. This does not abort a writer
     // already in flight; that writer retains its CAS and approval fences.
     function invalidateRestoreReview(){restoreGeneration++;restoreReview=null;}
+    let csvHistoryReview=null,csvHistoryGeneration=0;
+    function invalidateCsvHistoryReview(){csvHistoryGeneration++;csvHistoryReview=null;}
     const workoutView=s=>s?.freestyleView??s?.view;
     async function read(){
         screen=await controller.readTrainingScreen({planId:selected,today:today()});
@@ -441,6 +443,24 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             const after=await read();
             return after.workspaceRevision===workspaceRevision?result:refuse('MIGRATION_INVENTORY_STALE');
         }),
+        invalidateCsvHistoryReview,
+        reviewCsvHistoryImport:({workspaceRevision,csv}={})=>exclusive(async()=>{
+            invalidateCsvHistoryReview();const generation=csvHistoryGeneration;
+            const current=await read();
+            if(!['training_screen_ready','training_screen_selection_required'].includes(current?.status)||current.workspaceRevision!==workspaceRevision||current.selectionLocked)
+                return refuse('CSV_IMPORT_VIEW_STALE_OR_ACTIVE');
+            const result=await controller.reviewCsvHistoryImport({workspaceRevision,csv});
+            if(generation!==csvHistoryGeneration)return refuse('CSV_IMPORT_REVIEW_INVALIDATED');
+            if(result.status==='csv_history_import_review')csvHistoryReview=structuredClone(result);
+            return result;
+        }),
+        acceptCsvHistoryImport:({workspaceRevision,csv,fingerprint,accepted}={})=>exclusive(async()=>{
+            if(accepted!==true||!csvHistoryReview||csvHistoryReview.approvalFingerprint!==fingerprint||csvHistoryReview.proposal.workspaceRevision!==workspaceRevision)
+                return refuse('EXACT_CSV_IMPORT_APPROVAL_REQUIRED');
+            const result=await controller.acceptCsvHistoryImport({request:{workspaceRevision,csv},review:csvHistoryReview,approval:{accepted:true,fingerprint}});
+            invalidateCsvHistoryReview();await read();return result;
+        }),
+        readCsvHistoryImports:({workspaceRevision,offset=0,limit=50}={})=>exclusive(()=>controller.readCsvHistoryImports({workspaceRevision,offset,limit})),
         readProgramIntegrity:({workspaceRevision}={})=>exclusive(async()=>{
             // This read must remain available even if a malformed plan
             // prevents the normal selected-plan projection from opening.

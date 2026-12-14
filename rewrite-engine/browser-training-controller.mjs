@@ -1,6 +1,7 @@
 import {reviewScheduledPercentageDiscovery} from './scheduled-workout.mjs';
 import {verifiedPercentageLateEntry} from './percentage-omission.mjs';
 import {reviewProgramIntegrity} from './program-integrity.mjs';
+import {reviewCsvHistoryImport,commitCsvHistoryImport,readCsvHistoryImports} from './csv-history-import.mjs';
 import {trainingProfileIndex,readTrainingProfile,applyProfileEvent,commitProfileEvent,projectBodyWeightTrend,projectBodyMeasurementTrend,reviewHistoricalBodyWeight,savedStrengthOptions,readArchivedExerciseGoals,archivedGoalCopyValue} from './training-profile.mjs';
 import {isUnconfiguredWorkoutIdentity} from './manual-workout-context.mjs';
 import {readGymRegistry,reviewGymRegistryUpdate,commitGymRegistryUpdate,reviewGymBinding,reviewUnconfiguredWorkoutBinding,historyEquipmentLabels,registeredSetupMetadata} from './gym-registry.mjs';
@@ -1584,6 +1585,9 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
         async reviewClockRecovery(sample,choice){sample=clone(sample);choice=clone(choice);
             return reviewScheduledClockRecovery(await store.read(),sample,choice);},
         reviewPlates(inventory,target){return reviewPlateLoading(clone(inventory),target);},
+        async reviewCsvHistoryImport(request){return reviewCsvHistoryImport(await store.read(),clone(request));},
+        async acceptCsvHistoryImport(args){return commitCsvHistoryImport(store,clone(args));},
+        async readCsvHistoryImports(request){return readCsvHistoryImports(await store.read(),clone(request));},
         async readProgramIntegrity({workspaceRevision,asOf}={}){
             const w=await store.read();
             const {EXERCISES:catalog}=await import('../modules/next-engine/exercise-db.js');

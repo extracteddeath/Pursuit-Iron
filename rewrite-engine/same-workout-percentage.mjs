@@ -41,7 +41,7 @@ export function sameWorkoutPercentageReview(state,{slotId,basisRevision}={}){
         !int(calibration.completedAt,state.issuedAt,state.lastEventAt)||actual?.unit!==ex.unit||
         !int(actual.reps,3,8)||!int(actual.rir,1,4)||actual.rirSource==='prefilled'||
         actual.pain||actual.interrupted||actual.nonComparable||actual.techniqueBreakdown||
-        clockInterruptedExposure(state,slotId))return fail('CLEAN_SAME_WORKOUT_CALIBRATION_REQUIRED');
+        clockInterruptedExposure(state,slotId)||state.events.some(e=>e.type==='recover_clock'&&e.at>=calibration.completedAt))return fail('CLEAN_SAME_WORKOUT_CALIBRATION_REQUIRED');
     const stock=resolveLoadInventory(ex.percentageInventory),n=estimateStrengthNumerator(actual);
     if(stock.status!=='inventory_ready'||!stock.loads.includes(loadHundredths(actual.load))||n===null)
         return fail('EXACT_CALIBRATION_STOCK_AND_EFFORT_REQUIRED');

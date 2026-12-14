@@ -2528,3 +2528,64 @@ test('actual named tiered builder partial completion preserves accessories and i
         ordinaryLockedBeforeApproval:true,ordinaryUnlockedAfterApproval:true,unfinishedAccessoryRefused:true,
         exactReceipts:true,partialOmission:true,lateEntryCompleted:true,lateEntryOptionVerified:true,corruptOptionRefused:true,skippedAccessoryReissuedUnset:skipSlot!==null,coldReplay:true}));
 });
+
+test('actual custom builder fixed program converts to adaptive Coach without changing authored days',async()=>{
+    const {createTrainingScreenSession}=await import('./browser-training-screen.mjs');
+    const {createBrowserTrainingController}=await import('./browser-training-controller.mjs');
+    const {fingerprint}=await import('./plan-operations.mjs');
+    const {startScheduledWorkout,applyScheduledWorkoutEvent}=await import('./scheduled-workout.mjs');
+    const q={...choices,name:'Custom Coach parity fixture',operation:'create_program',split:'custom',count:3,
+        customDayIntents:['lower','upper','full'],minutes:120,experience:'novice',volumeApproach:'balanced',
+        automaticPairing:'none',equipment:['barbell','bench','rack','dumbbell','machine','cable','smith','inclinebench','leg_press','bands'],
+        musclePriorities:{},anchors:[],excludedExerciseIds:[],includeWarmups:false,phases:[{phase:'hypertrophy_accumulation',weeks:4}],
+        scheduleMode:'strict',scheduleAnchor:'2027-03-01',scheduleOffsets:{d1:0,d2:2,d3:4}};
+    const normal=normalizeBuilderChoices(q);assert.equal(normal.status,'builder_ready',JSON.stringify(normal));
+    let w={revision:0,plans:[],history:[{id:'old-reference'}]},day='2027-03-01',serial=0,ordinal=0;
+    const store={read:async()=>structuredClone(w),compareAndSwap:async(expected,next)=>{
+        if(expected.revision!==w.revision||expected.fingerprint!==await fingerprint(w))return false;
+        w=structuredClone(next);return true;}};
+    const reopen=()=>createTrainingScreenSession(createBrowserTrainingController(store),{today:()=>day,
+        clock:()=>({timebaseId:'custom-coach',wallMs:Date.parse(day+'T15:00Z'),elapsedMs:0}),newId:()=> 'custom-coach-'+(++serial)});
+    let screen=reopen();await screen.read();
+    const created=await screen.reviewCreatePlan({...normal,workspaceRevision:w.revision});assert.equal(created.status,'operation_review',JSON.stringify(created).slice(0,3000));
+    assert.equal((await screen.acceptPlanSettings({accepted:true,fingerprint:created.approvalFingerprint})).status,'transaction_committed');
+    const authored=[['d1','lower'],['d2','upper'],['d3','full']];
+    const fixed=structuredClone(w);
+    const convert=()=>screen.reviewPlanSettings({workspaceRevision:w.revision,kind:'coaching',preset:'auto_coach',permissions:{phase:false}});
+    const changed=await convert();assert.equal(changed.status,'operation_review',JSON.stringify(changed).slice(0,4000));
+    assert.deepEqual(changed.proposal.plan.weeks,fixed.plans[0].weeks);assert.deepEqual(changed.proposal.plan.preferences,fixed.plans[0].preferences);
+    assert.equal((await screen.acceptPlanSettings({accepted:true,fingerprint:changed.approvalFingerprint})).status,'transaction_committed');
+    assert.equal((await screen.undoPlanSettings({workspaceRevision:w.revision,accepted:true})).status,'transaction_undone');
+    const second=await convert();assert.equal(second.status,'operation_review');
+    assert.equal((await screen.acceptPlanSettings({accepted:true,fingerprint:second.approvalFingerprint})).status,'transaction_committed');
+    const performNext=()=>{
+        const p=w.plans[0],entry=p.calendar.entries.find(x=>x.status==='planned'),week=p.weeks.find(x=>x.id===entry.weekId),session=week.sessions.find(s=>s.dayId===entry.dayId);
+        day=entry.scheduledDate??new Date(Date.UTC(2027,2,1+7*(week.absoluteWeek-1)+2*week.sessions.indexOf(session))).toISOString().slice(0,10);
+        const equipment=session.exercises.map(e=>({slotId:e.slotId,gymId:'g',equipmentInstanceId:'stock:'+e.exerciseId,attachmentId:'none',
+            inventory:{kind:'grid',unit:'lb',minimum:5,maximum:300,increment:5},
+            ...(!(w.coachingReceipts??[]).some(r=>r.identity.slotId===e.slotId&&r.identity.exerciseId===e.exerciseId)?{calibrationLoad:50}:{})}));
+        const req={expectedWorkspaceRevision:w.revision,expectedPlanRevision:p.revision,planId:p.id,sessionId:entry.id,workoutId:'custom-coach-workout-'+(++ordinal),
+            today:day,issuedAt:Date.parse(day+'T15:00Z'),equipment};
+        const started=startScheduledWorkout(w,req);assert.equal(started.status,'training_ready',JSON.stringify({week:week.absoluteWeek,day,result:started}).slice(0,3500));w=started.workspace;
+        const event=(type,extra={})=>{const live=w.activeWorkout,r=applyScheduledWorkoutEvent(w,{expectedWorkspaceRevision:w.revision,today:day,
+            event:{id:'e'+live.revision,type,workoutId:live.workoutId,expectedRevision:live.revision,at:live.lastEventAt+1000,...extra}});
+            assert.equal(r.status,'training_ready',JSON.stringify(r).slice(0,3000));w=r.workspace;};
+        for(const row of w.activeWorkout.rows)event('complete',{rowId:row.id,actual:{load:row.target.load,reps:row.target.reps,rir:row.target.rir,unit:row.target.unit}});
+        event('finish');
+    };
+    while(w.plans[0].weeks.some(x=>x.status!=='completed'))performNext();
+    assert.equal(ordinal,12);
+    day='2027-03-29';w=JSON.parse(JSON.stringify(w));screen=reopen();await screen.read();
+    const before=structuredClone(w),renewal=await screen.reviewNextBlock({workspaceRevision:w.revision});
+    assert.equal(renewal.status,'renewal_review_ready',JSON.stringify(renewal).slice(0,5000));assert.equal(renewal.action,'review_maintain_structure');
+    const next=renewal.review.proposal.plan.weeks.at(-1);
+    assert.deepEqual(next.sessions.map(s=>[s.dayId,s.intent]),authored);
+    assert.equal(next.audit.status,'pass');assert.deepEqual(w,before);
+    assert.equal((await screen.acceptPlanSettings({accepted:true,fingerprint:renewal.review.approvalFingerprint})).status,'transaction_committed');
+    assert.deepEqual(w.plans[0].weeks.slice(0,4),before.plans[0].weeks);assert.deepEqual(w.coachingReceipts,before.coachingReceipts);
+    while(w.plans[0].weeks.at(-1).status!=='completed')performNext();
+    assert.equal(ordinal,15);
+    assert.deepEqual(w.finishedWorkouts.slice(0,12),before.finishedWorkouts);assert.deepEqual(w.history,before.history);
+    console.log('M3E_CUSTOM_FIXED_ADAPTIVE_RENEWAL',JSON.stringify({actualBuilder:true,actualScreen:true,authoredDays:authored,strictCalendar:true,
+        completedOriginalWorkouts:12,completedRenewedWorkouts:3,renewedSets:next.audit.workingSets,historyUnchanged:true,undoReapply:true,coldReplay:true}));
+});

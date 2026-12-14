@@ -2,7 +2,7 @@ name: M3E fixed terminal peak and injury history
 on:
   push:
     branches: ['draft/m3e-numeric-history-after-b926']
-    paths: ['rewrite-engine/coach-phase.test.mjs','rewrite-engine/accessory-recovery.mjs','rewrite-engine/plan-operations.mjs','rewrite-engine/injury-journal.test.mjs','rewrite-engine/csv-history-import.mjs','rewrite-engine/csv-history-import.test.mjs','rewrite-engine/workspace-backup.mjs','rewrite-engine/browser-training-controller.mjs','.github/workflows/m3e-fixed-peak-injury.yml']
+    paths: ['rewrite-engine/coach-phase.test.mjs','rewrite-engine/browser-builder-draft.test.mjs','rewrite-engine/accessory-recovery.mjs','rewrite-engine/plan-operations.mjs','rewrite-engine/injury-journal.test.mjs','rewrite-engine/csv-history-import.mjs','rewrite-engine/csv-history-import.test.mjs','rewrite-engine/workspace-backup.mjs','rewrite-engine/browser-training-controller.mjs','.github/workflows/m3e-fixed-peak-injury.yml']
 jobs:
   focused:
     runs-on: ubuntu-latest
@@ -17,3 +17,5 @@ jobs:
         run: node --test rewrite-engine/csv-history-import.test.mjs
       - name: Actual fixed terminal peak cycle
         run: node --test --test-name-pattern='actual fixed terminal peak cycle converts' rewrite-engine/coach-phase.test.mjs
+      - name: Actual Custom fixed to adaptive lifecycle
+        run: node --test --test-name-pattern='actual custom builder fixed program converts' rewrite-engine/browser-builder-draft.test.mjs

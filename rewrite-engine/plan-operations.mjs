@@ -2812,12 +2812,16 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
                 // A terminal strength boundary must remain an ordinary double-progression
                 // prescription, not a percentage, wave or top/backoff program masquerading as one.
                 const terminalStrength=source.weeks.at(-1)?.phase==='strength_accumulation';
+                const customTopology=source.preferences.split==='custom',intents=source.preferences.customDayIntents;
+                const exactCustomTopology=customTopology&&Array.isArray(intents)&&int(intents.length,3,6)&&
+                    source.preferences.days===intents.length&&source.weeks.every(w=>
+                        same(w.sessions.map(s=>[s.dayId,s.intent]),intents.map((intent,i)=>['d'+(i+1),intent])));
                 if(request.conversion!=='after_current_block'||!validContinuous(configuration)||
                     configuration.preset!=='auto_coach'||source.kind!==(multiBlock?'cycle':'program')||
                     source.archivedBlocks?.length||source.customCatalogSnapshots||source.legacyContinuousMode||
                     source.legacyContinuousRehearsal||source.legacyPercentageMigration||source.legacyQueuedRenewal||
                     source.peakEvent||source.futureBlockIntent||source.trainingMaxBases?.length||source.percentageRecalibrations?.length||
-                    !['full_body','upper_lower','ppl','ulppl','pplul'].includes(source.preferences.split)||
+                    (!['full_body','upper_lower','ppl','ulppl','pplul'].includes(source.preferences.split)&&!exactCustomTopology)||
                     source.preferences.weeklyVolumeRamp==='flat'||Object.keys(source.preferences.directSessionCaps??{}).length||
                     source.weeks.length<2||blocks.size>4||
                     (multiBlock&&source.weeks.filter(w=>w.blockId===source.weeks.at(-1).blockId).length<2)||
@@ -2830,6 +2834,9 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
                 const {EXERCISES:catalog}=await import('../modules/next-engine/exercise-db.js');
                 const saved=await restoreSavedConstruction(source,catalog);
                 if(saved.status!=='saved_construction_ready')return fail('FIXED_COACH_CONVERSION_REQUIRES_VERIFIED_RECIPE',saved);
+                if(customTopology&&(saved.construction.kind!=='automatic'||saved.construction.input.split!=='custom'||
+                    !same(saved.construction.input.days.map(d=>[d.id,d.intent]),intents.map((intent,i)=>['d'+(i+1),intent]))))
+                    return fail('EXACT_CUSTOM_COACH_TOPOLOGY_REQUIRED');
                 const next={...structuredClone(source),revision:source.revision+1,kind:'continuous',continuous:structuredClone(configuration)};
                 if(terminalPeak){
                     if(saved.construction.kind!=='automatic')return fail('TERMINAL_PEAK_AUTOMATIC_RECIPE_REQUIRED');

@@ -2627,6 +2627,7 @@ for(const scenario of ['ordinary','focused','composed','composed_recovery','comp
     assert.equal(reversedHistory.entries[0].mayUndo,false);
     const second=await convert();assert.equal(second.status,'operation_review');
     assert.equal((await screen.acceptPlanSettings({accepted:true,fingerprint:second.approvalFingerprint})).status,'transaction_committed');
+    const omittedCalibrations=new Set();
     const performNext=({hardMisses=false}={})=>{
         const p=w.plans[0],entry=p.calendar.entries.find(x=>x.status==='planned'),week=p.weeks.find(x=>x.id===entry.weekId),session=week.sessions.find(s=>s.dayId===entry.dayId);
         assert.equal(typeof entry.date,'string','strict calendar must supply the actual date');
@@ -2641,13 +2642,26 @@ for(const scenario of ['ordinary','focused','composed','composed_recovery','comp
             const unchanged=structuredClone(w),reviewed=new Set();
             // Explicitly accept each exact productive/recovery receipt pair.
             // A first refusal is not a completed issuance or a silent bypass.
-            while(started.reason==='EXACT_PRODUCTIVE_RESTORATION_START_REVIEW_REQUIRED'){
+            while(['EXACT_PRODUCTIVE_RESTORATION_START_REVIEW_REQUIRED','EXACT_OMITTED_PRODUCTIVE_START_REVIEW_REQUIRED'].includes(started.reason)){
                 const {slotId,restoration,reviewed:loadReview}=started.detail;
                 assert.ok(!reviewed.has(slotId)&&restoration.approved===true);
                 assert.equal(loadReview.status,'progression_review');
                 assert.deepEqual(w,unchanged);
                 const binding=req.equipment.find(e=>e.slotId===slotId);
                 assert.ok(binding&&!binding.restoration);
+                if(restoration.omittedRecoveryCalibration){
+                    const q=restoration.omittedRecoveryCalibration;
+                    assert.equal(loadReview.reason,'REVIEWED_OMITTED_PRODUCTIVE_CALIBRATION');
+                    assert.equal(restoration.recoveryReceiptId,undefined);
+                    assert.equal(q.policyVersion,'omitted-productive-calibration-v1');
+                    assert.deepEqual(q.targets,loadReview.targets);
+                    assert.ok(q.targets.every((t,i)=>Math.round(t.load*100)>=q.limits[i].minimum&&Math.round(t.load*100)<=q.limits[i].ceiling));
+                    const forged=structuredClone(req);forged.equipment.find(e=>e.slotId===slotId).restoration=structuredClone(restoration);
+                    forged.equipment.find(e=>e.slotId===slotId).restoration.omittedRecoveryCalibration.omittedWorkoutId='forged';
+                    assert.equal(startScheduledWorkout(w,forged).reason,'OMITTED_PRODUCTIVE_CALIBRATION_APPROVAL_MISMATCH');
+                    assert.deepEqual(w,unchanged);
+                    omittedCalibrations.add(slotId);
+                }
                 if(restoration.reentryCalibration){
                     const q=restoration.reentryCalibration;
                     assert.equal(loadReview.reason,'REVIEWED_PRODUCTIVE_REENTRY_CALIBRATION');
@@ -2674,6 +2688,10 @@ for(const scenario of ['ordinary','focused','composed','composed_recovery','comp
             assert.equal(started.status,'training_ready',JSON.stringify({week:week.absoluteWeek,day,reviewedSlots:[...reviewed],result:started}).slice(0,6000));
             assert.ok(reviewed.size>0,'restored session must receive actual exact receipt review');
             assert.equal(req.equipment.filter(b=>b.restoration).length,reviewed.size,'every requested exact receipt review is supplied');
+            for(const b of req.equipment.filter(b=>b.restoration?.omittedRecoveryCalibration)){
+                const issued=started.workspace.activeWorkout.issuance.exercises.find(e=>e.identity.slotId===b.slotId);
+                assert.deepEqual(issued.omittedProductiveCalibration,b.restoration.omittedRecoveryCalibration);
+            }
             for(const b of req.equipment.filter(b=>b.restoration?.reentryCalibration)){
                 const issued=started.workspace.activeWorkout.issuance.exercises.find(e=>e.identity.slotId===b.slotId);
                 assert.deepEqual(issued.productiveReentryCalibration,b.restoration.reentryCalibration);
@@ -2819,9 +2837,7 @@ for(const scenario of ['ordinary','focused','composed','composed_recovery','comp
         }
         if(approvedOmissions){
             console.log('M3E_TEMPORARY_RECOVERY_PRODUCTIVE_PLAN_RESTORED',JSON.stringify({actualWorkouts:ordinal,productive:80,recovery:60,restored:80,exactRoster:true,exactDose:true,optimizeRefresh:true,noInventedReceipts:true}));
-            // Issuance of previously omitted slots has a separate source-bound
-            // calibration authority; do not mark their actual return complete yet.
-            return;
+            assert.deepEqual(w.finishedWorkouts.slice(0,4*intents.length),before.finishedWorkouts);
         }
         while(w.plans[0].weeks.at(-1).status!=='completed'){
             const started=performNext();
@@ -2835,6 +2851,11 @@ for(const scenario of ['ordinary','focused','composed','composed_recovery','comp
         assert.equal(ordinal,6*intents.length);
         assert.deepEqual(w.finishedWorkouts.slice(0,4*intents.length),before.finishedWorkouts);
         assert.deepEqual(w.coachingReceipts.slice(0,before.coachingReceipts.length),before.coachingReceipts);
+        if(approvedOmissions){
+            assert.deepEqual([...omittedCalibrations].sort(),approvedOmissions.map(o=>o.slotId).sort());
+            assert.ok(approvedOmissions.every(o=>!w.coachingReceipts.some(r=>r.weekId===w.plans[0].weeks.at(-2).id&&r.identity.slotId===o.slotId)));
+            console.log('M3E_TEMPORARY_RECOVERY_OMISSION_FULL_LIFECYCLE',JSON.stringify({actualWorkouts:ordinal,productive:80,recovery:60,restored:80,omissions:approvedOmissions.length,exactCalibration:true,forgedRefused:true,noInventedReceipts:true,optimizeRefresh:true}));
+        }
         console.log('M3E_ADVANCED_CONSTRAINED_RECOVERY_RESTORATION',JSON.stringify({actualWorkouts:ordinal,
             productive:productive.audit.workingSets,recovery:reduced.audit.workingSets,restored:restored.audit.workingSets,
             exactDirectDose:true,stableRoster:true,allCaps:true,optimizeRefresh:true,coldReplay:true,actualHistoryPreserved:true}));

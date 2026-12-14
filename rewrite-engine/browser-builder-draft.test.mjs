@@ -2693,7 +2693,8 @@ for(const scenario of ['ordinary','focused','composed','composed_recovery','comp
     }
     assert.equal(ordinal,4*intents.length);
     day='2027-03-29';w=JSON.parse(JSON.stringify(w));screen=reopen();await screen.read();
-    const before=structuredClone(w),renewal=await screen.reviewNextBlock({workspaceRevision:w.revision});
+    const before=structuredClone(w);let renewal=await screen.reviewNextBlock({workspaceRevision:w.revision});
+    let approvedOmissions=null;
     if(recovering&&!dense){
         assert.equal(renewal.status,'renewal_waiting',JSON.stringify(renewal).slice(0,3000));
         assert.equal(renewal.detail?.action,'review_recovery_week');
@@ -2733,7 +2734,19 @@ for(const scenario of ['ordinary','focused','composed','composed_recovery','comp
         assert.deepEqual(w,before);
         console.log('M3E_TEMPORARY_RECOVERY_OMISSION_PREVIEW',JSON.stringify({actualWorkouts:ordinal,productive:80,proposed:preview.proposedSets,
             omissions:preview.omissions.length,exactBaseline:true,independentAudit:true,deterministic:true,corruptEvidenceRefused:true,noWrite:true,mayAccept:false}));
-        return;
+        renewal=await screen.reviewNextBlock({workspaceRevision:w.revision,reviewTemporaryAccessoryOmission:true});
+        assert.equal(renewal.status,'renewal_review_ready',JSON.stringify(renewal).slice(0,7000));
+        approvedOmissions=renewal.review.proposal.plan.weeks.at(-1).coachRecoveryDecision.temporaryAccessoryOmissions;
+        assert.deepEqual(approvedOmissions,preview.omissions);
+        assert.equal(renewal.review.proposal.plan.weeks.at(-1).audit.workingSets,60);
+        assert.equal(renewal.review.proposal.plan.continuous.permissions.exercises,false);
+        assert.deepEqual(w,before);
+        const {applyPlanOperation}=await import('./plan-operations.mjs');
+        const forged=structuredClone(renewal.review);
+        forged.proposal.plan.weeks.at(-1).coachRecoveryDecision.temporaryAccessoryOmissions[0].exerciseId='forged';
+        forged.approvalFingerprint=await fingerprint(forged.proposal);
+        assert.notEqual((await applyPlanOperation(w,forged,{accepted:true,fingerprint:forged.approvalFingerprint})).status,'operation_applied');
+        assert.deepEqual(w,before);
     }
     assert.equal(renewal.status,'renewal_review_ready',JSON.stringify(renewal).slice(0,7000));
     if(recovering){
@@ -2766,6 +2779,13 @@ for(const scenario of ['ordinary','focused','composed','composed_recovery','comp
             assert.deepEqual(w,unchanged);
         };
         await verifyConstrainedReplay(renewal.review);
+        if(approvedOmissions){
+            const refused=await screen.acceptPlanSettings({accepted:false,fingerprint:renewal.review.approvalFingerprint});
+            assert.notEqual(refused.status,'transaction_committed');assert.deepEqual(w,before);
+            // A decline need not retain the transient preview; explicitly rebuild.
+            renewal=await screen.reviewNextBlock({workspaceRevision:w.revision,reviewTemporaryAccessoryOmission:true});
+            assert.equal(renewal.status,'renewal_review_ready',JSON.stringify(renewal).slice(0,5000));
+        }
         const recoveryCommit=await screen.acceptPlanSettings({accepted:true,fingerprint:renewal.review.approvalFingerprint});
         assert.equal(recoveryCommit.status,'transaction_committed',JSON.stringify({reason:recoveryCommit.reason,detail:recoveryCommit.detail}).slice(0,4000));
         for(const operation of ['optimize','refresh']){
@@ -2773,11 +2793,18 @@ for(const scenario of ['ordinary','focused','composed','composed_recovery','comp
             assert.equal(r.status,'operation_unchanged',JSON.stringify(r).slice(0,4000));assert.deepEqual(w,saved);
         }
         while(w.plans[0].weeks.at(-1).status!=='completed')performNext();
+        if(approvedOmissions){
+            const reducedWeek=w.plans[0].weeks.at(-1);
+            assert.equal(reducedWeek.audit.workingSets,60);assert.deepEqual(reducedWeek.coachRecoveryDecision.temporaryAccessoryOmissions,approvedOmissions);
+            assert.ok(approvedOmissions.every(o=>!w.coachingReceipts.some(r=>r.weekId===reducedWeek.id&&r.identity.slotId===o.slotId)));
+            console.log('M3E_TEMPORARY_RECOVERY_OMISSION_ACCEPTED',JSON.stringify({actualWorkouts:ordinal,productive:80,recovery:60,omissions:approvedOmissions.length,exactConsent:true,forgedRefused:true,optimizeRefresh:true,noInventedReceipts:true}));
+        }
         day='2027-04-05';w=JSON.parse(JSON.stringify(w));screen=reopen();await screen.read();
         const returnReview=await screen.reviewNextBlock({workspaceRevision:w.revision});
         assert.equal(returnReview.status,'renewal_review_ready',JSON.stringify(returnReview).slice(0,7000));
         assert.equal(returnReview.action,'review_productive_restoration');
         const restored=returnReview.review.proposal.plan.weeks.at(-1);
+        if(approvedOmissions)assert.deepEqual(restored.coachRecoveryDecision.restoredTemporaryAccessoryOmissions,approvedOmissions);
         checkLimits(restored);
         assert.equal(restored.audit.workingSets,productive.audit.workingSets);
         assert.deepEqual(restored.sessions.map(s=>s.exercises.map(e=>[e.slotId,e.exerciseId,e.sets])),
@@ -2789,6 +2816,12 @@ for(const scenario of ['ordinary','focused','composed','composed_recovery','comp
         for(const operation of ['optimize','refresh']){
             const saved=structuredClone(w),r=await screen.reviewReconstruction({workspaceRevision:w.revision,operation});
             assert.equal(r.status,'operation_unchanged',JSON.stringify(r).slice(0,4000));assert.deepEqual(w,saved);
+        }
+        if(approvedOmissions){
+            console.log('M3E_TEMPORARY_RECOVERY_PRODUCTIVE_PLAN_RESTORED',JSON.stringify({actualWorkouts:ordinal,productive:80,recovery:60,restored:80,exactRoster:true,exactDose:true,optimizeRefresh:true,noInventedReceipts:true}));
+            // Issuance of previously omitted slots has a separate source-bound
+            // calibration authority; do not mark their actual return complete yet.
+            return;
         }
         while(w.plans[0].weeks.at(-1).status!=='completed'){
             const started=performNext();

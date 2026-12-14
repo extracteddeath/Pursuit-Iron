@@ -179,7 +179,7 @@ jobs:
       - name: Actual same workout percentage calibration and approval
         run: |
           set -o pipefail
-          node --test --test-name-pattern='actual same workout percentage calibration approval' rewrite-engine/training-max.test.mjs | tee "$RUNNER_TEMP/feedback-same-workout-percentage.log"
+          node --test --test-name-pattern='actual same workout percentage calibration approval|permanent stop after actual percentage work' rewrite-engine/training-max.test.mjs | tee "$RUNNER_TEMP/feedback-same-workout-percentage.log"
           grep -F 'M3E_SAME_WORKOUT_PERCENTAGE_DISCOVERY' "$RUNNER_TEMP/feedback-same-workout-percentage.log"
           grep -F 'M3E_SAME_WORKOUT_PERCENTAGE_SOURCE_RECONCILIATION' "$RUNNER_TEMP/feedback-same-workout-percentage.log"
           grep -F 'M3E_ABANDONED_CALIBRATION_REOPEN_INTEGRITY' "$RUNNER_TEMP/feedback-same-workout-percentage.log"
@@ -187,4 +187,5 @@ jobs:
           grep -F 'M3E_SAME_WORKOUT_PERCENTAGE_WARMUPS' "$RUNNER_TEMP/feedback-same-workout-percentage.log"
           grep -F '# M3E_SAME_WORKOUT_PERCENTAGE_MULTISLOT ' "$RUNNER_TEMP/feedback-same-workout-percentage.log"
           grep -F '# M3E_SAME_WORKOUT_PERCENTAGE_MULTISLOT_WARMUPS ' "$RUNNER_TEMP/feedback-same-workout-percentage.log"
+          grep -F '# M3E_PARTIAL_PERCENTAGE_STOP_REFUSAL ' "$RUNNER_TEMP/feedback-same-workout-percentage.log"
           test "$(grep -c '^# M3E_SAME_WORKOUT_PERCENTAGE_SEQUENTIAL ' "$RUNNER_TEMP/feedback-same-workout-percentage.log")" -eq 2

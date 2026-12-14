@@ -408,7 +408,7 @@ for(const [scheme,tier,expectedLoads,withWarmups=false] of [['531','t1',[75,85,9
 });
 
 
-for(const [withWarmups,sequential] of [[false,false],[true,false],[false,true],[true,true]])test('actual same workout percentage calibration approval supports two independent slots with atomic partial abandonment'+(withWarmups?' with preparation':'')+(sequential?' sequential':''),async()=>{
+async function twoSlotCalibrationJourney(withWarmups,sequential,permanentStop=false){
     const {reviewGymRegistryUpdate,applyGymRegistryUpdate}=await import('./gym-registry.mjs');
     const {createTrainingScreenSession}=await import('./browser-training-screen.mjs');
     const {createBrowserTrainingController}=await import('./browser-training-controller.mjs');
@@ -445,6 +445,46 @@ for(const [withWarmups,sequential] of [[false,false],[true,false],[false,true],[
         }
         assert.equal((await event('complete',{rowId:row.id,actual:{load,reps:5,rir:2,unit:'lb'}})).status,'training_ready');
         const r=await review(slotId);assert.equal(r.status,'same_workout_percentage_review',JSON.stringify(r).slice(0,4000));return r;};
+    if(permanentStop){
+        await startBoth();
+        const issuance=structuredClone(w.activeWorkout.issuance);
+        const first=await calibrate(slots[0],105);
+        assert.equal((await approve(first)).status,'training_ready');
+        const performed=w.activeWorkout.rows.filter(r=>r.kind==='working'&&r.identity.slotId===slots[0]);
+        for(const row of performed)assert.equal((await event('complete',{rowId:row.id,actual:{
+            load:row.target.load,reps:row.target.reps,rir:row.target.rir,unit:'lb'}})).status,'training_ready');
+        // A real set at the bottom of registered stock cannot support this wave.
+        const calibration=w.activeWorkout.rows.find(r=>r.kind==='warmup'&&r.identity.slotId===slots[1]);
+        assert.equal((await event('complete',{rowId:calibration.id,actual:{load:45,reps:5,rir:2,unit:'lb'}})).status,'training_ready');
+        const failed=await review(slots[1]);
+        assert.ok(['SAME_WORKOUT_PERCENTAGE_FORECAST_UNRESOLVED','SAME_WORKOUT_PERCENTAGE_BLOCK_FORECAST_UNRESOLVED'].includes(failed.reason),JSON.stringify(failed));
+        const saved=structuredClone(w);
+        const pending=w.activeWorkout.rows.filter(r=>r.kind==='working'&&r.identity.slotId===slots[1]);
+        assert.equal(performed.length,5);assert.equal(pending.length,3);
+        assert.ok(pending.every(r=>r.status==='pending'&&r.actual===null&&r.issuedTarget.load===null));
+        assert.equal((await event('skip',{rowId:pending[0].id})).reason,'DEFERRED_PERCENTAGE_APPROVAL_REQUIRED');
+        assert.equal((await event('finish')).reason,'DEFERRED_PERCENTAGE_APPROVAL_REQUIRED');
+        assert.equal((await abandon()).reason,'EXACT_UNAPPROVED_CALIBRATION_ABANDONMENT_REQUIRED');
+        assert.deepEqual(w,saved);
+        // A plan-level initial basis cannot silently repair an issued block.
+        assert.equal((await screen.reviewInitialPercentageBasis({workspaceRevision:w.revision,scopeId:slots[1],
+            gymId:'g',equipmentInstanceId:'bar',attachmentId:'none',load:125})).reason,'PERCENTAGE_BASIS_VIEW_STALE_OR_ACTIVE');
+        assert.deepEqual(w,saved);
+        w=JSON.parse(JSON.stringify(w));day='2026-12-08';screen=reopen();
+        const cold=await screen.read();assert.equal(cold.selectionLocked,true);
+        assert.deepEqual(cold.view.activeWorkout.issuance,issuance);
+        assert.deepEqual(restoreWorkout(w.activeWorkout).state,saved.activeWorkout);
+        assert.deepEqual(w.plans[0].trainingMaxBases,[first.basis]);
+        assert.deepEqual(w.activeWorkout.rows.filter(r=>r.kind==='working'&&r.status==='performed').map(r=>r.id),performed.map(r=>r.id));
+        assert.equal(w.activeWorkout.rows.find(r=>r.id===calibration.id).actual.load,45);
+        assert.equal(workoutReceipts(w.activeWorkout).reason,'FINISHED_WORKOUT_REQUIRED');
+        assert.equal((await screen.reviewStart({workspaceRevision:w.revision})).reason,'WORKOUT_REVIEW_STALE');
+        assert.deepEqual(w,saved);
+        console.log('M3E_PARTIAL_PERCENTAGE_STOP_REFUSAL',JSON.stringify({forecast:failed.reason,performedWorkingSets:5,
+            pendingUnloadedSets:3,secondCalibrationActual:45,approvedBases:1,finishRefused:true,abandonRefused:true,
+            planLevelBasisLocked:true,nextStartLocked:true,coldReplay:true,workspaceUnchanged:true}));
+        return;
+    }
     await startBoth();const priorId=w.activeWorkout.workoutId,original=structuredClone(w.activeWorkout.issuance);
     const a=await calibrate(slots[0],105);assert.equal((await approve(a)).status,'training_ready');
     assert.equal(w.plans[0].trainingMaxBases.length,1);
@@ -505,4 +545,6 @@ for(const [withWarmups,sequential] of [[false,false],[true,false],[false,true],[
     assert.deepEqual(w.activeWorkout.issuance.exercises.map(e=>e.percentageBasis.load),[116.55,138.75]);
     if(sequential)console.log('M3E_SAME_WORKOUT_PERCENTAGE_SEQUENTIAL',JSON.stringify({actualScreen:true,withWarmups,slots:2,firstSlotWorkBeforeSecondApproval:true,unapprovedSlotLocked:true,postWorkAbandonRefused:true,prematureFinishRefused:true,activeOccurrenceRetained:true,exactColdResume:true,workingSets:8,receiptSeparation:true,nextWeekIssuance:true}));
     else console.log(withWarmups?'M3E_SAME_WORKOUT_PERCENTAGE_MULTISLOT_WARMUPS':'M3E_SAME_WORKOUT_PERCENTAGE_MULTISLOT',JSON.stringify({actualScreen:true,slots:2,preparationRows:auxiliaryCount-2,calibrationRows:2,partialApproval:true,allWorkLocked:true,atomicAbandonment:true,revokedExactBasis:true,missingAlteredOrphanRegistryRefused:true,revokedBasisRefused:true,auxiliaryActualsRetained:true,coldReplay:true,workingSets:8,nextWeekIssuance:true}));
-});
+}
+for(const [withWarmups,sequential] of [[false,false],[true,false],[false,true],[true,true]])test('actual same workout percentage calibration approval supports two independent slots with atomic partial abandonment'+(withWarmups?' with preparation':'')+(sequential?' sequential':''),()=>twoSlotCalibrationJourney(withWarmups,sequential));
+test('permanent stop after actual percentage work and an unusable second calibration preserves the issued occurrence',()=>twoSlotCalibrationJourney(false,true,true));

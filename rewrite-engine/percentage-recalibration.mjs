@@ -1,5 +1,5 @@
 import {planWeekHistory} from './continuous-history.mjs';
-import {restoreWorkout,workoutReceipts} from './session-runtime.mjs';
+import {restoreWorkout,workoutReceipts,workoutExercises} from './session-runtime.mjs';
 import {validPercentagePrescription} from './percentage-prescription.mjs';
 import {reviewPercentageLoading,estimateStrengthNumerator} from './strength-loading.mjs';
 import {loadHundredths} from './load-inventory.mjs';
@@ -106,7 +106,7 @@ function reviewSlotRecalibration({workspace,plan,request},shared=false){
         r.state.issuance.weekId!==prior.week.id||r.state.issuance.dayId!==prior.session.dayId||
         r.state.issuance.shortSession||r.state.issuance.temporarySession)
         return fail('EXACT_FAILED_WORKOUT_REPLAY_REQUIRED');
-    const issued=r.state.issuance.exercises.find(e=>same(e.identity,id));
+    const issued=workoutExercises(r.state).find(e=>same(e.identity,id));
     if(!issued||!eq(issued.percentageBasis,base)||!eq(issued.percentageProtocol,prior.protocol)||
         !eq(issued.percentageInventory,request.inventory))return fail('RECALIBRATION_BASIS_OR_INVENTORY_CHANGED');
     const receiptId=JSON.stringify([snap.workoutId,id.slotId]);
@@ -204,7 +204,7 @@ function reviewRecoveredSlot({workspace,plan,request,old,target,predecessor},sha
             r.state.issuance.dayId!==x.session.dayId||r.state.issuance.shortSession||r.state.issuance.temporarySession)
             return fail('RECOVERY_EXACT_REPLAY_REQUIRED',x.week.id);
         last=snap.finishedAt;
-        const issued=r.state.issuance.exercises.find(e=>same(e.identity,id));
+        const issued=workoutExercises(r.state).find(e=>same(e.identity,id));
         if(!issued||!eq(issued.percentageBasis,expected)||!eq(issued.percentageProtocol,x.protocol)||
             !eq(issued.percentageInventory,request.inventory))return fail('RECOVERY_BASIS_OR_INVENTORY_CHANGED');
         const receiptId=JSON.stringify([snap.workoutId,id.slotId]);

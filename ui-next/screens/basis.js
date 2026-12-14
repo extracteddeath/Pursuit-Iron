@@ -37,7 +37,7 @@ export function forecastText(f){
     return 'Week '+w.absoluteWeek+': '+w.targets.map(t=>fmt(t.load)+'×'+t.reps+(t.amrap?'+':'')).join(' · ')+' '+(w.targets[0]?.unit??'');
 }
 
-export function BasisPanel({session,screen,onApproved}){
+export function BasisPanel({session,screen,onApproved,disc=[],setDisc=()=>{}}){
     const [hist,setHist]=useState([]),[opts,setOpts]=useState(null),[raw,setRaw]=useState({}),[rev,setRev]=useState({}),[busy,setBusy]=useState(false),[pickReset,setPickReset]=useState({}),[err,setErr]=useState(null);
     const load=async()=>{
         const r=await pending(()=>session.readInitialPercentageOptions({workspaceRevision:screen.workspaceRevision}));
@@ -145,7 +145,12 @@ export function BasisPanel({session,screen,onApproved}){
                         ...[['from','lightest'],['to','heaviest'],['step','step']].map(([k,l])=>h('input',{key:k,className:'nx-fld num',inputMode:'decimal',style:{width:76},placeholder:l,
                             'aria-label':exerciseName(screen,sp.exerciseId)+' '+l+' weight','data-basis-stock':k,
                             value:raw[sp.id+':stock']?.[k]??'',onChange:e=>setRaw(x=>({...x,[sp.id+':stock']:{...(x[sp.id+':stock']??{}),[k]:e.target.value}}))}))),
-                    h(OutlineButton,{onClick:()=>void review(sp),disabled:busy,'data-basis-review':sp.id},'Review'),
+                    disc.includes(sp.slotId)?null:h(OutlineButton,{onClick:()=>void review(sp),disabled:busy,'data-basis-review':sp.id},'Review'),
+                    // First-block 5/3/1, Rippler or J&T: find the max from a calibration set in today's workout.
+                    sp.mode==='initialize'&&sp.basisKind==='training_max'&&today.has(sp.slotId)&&h(OutlineButton,{disabled:busy||(!disc.includes(sp.slotId)&&disc.length>=2),'data-basis-today':sp.id,
+                        onClick:()=>setDisc(d=>d.includes(sp.slotId)?d.filter(x=>x!==sp.slotId):[...d,sp.slotId].slice(0,2))},
+                        disc.includes(sp.slotId)?'Enter it instead':'Find it in today’s workout'),
+                    disc.includes(sp.slotId)&&h('span',{className:'s',style:{flexBasis:'100%'}},'Today starts with a calibration set for this lift. You approve the max it gives before its working sets.'),
                     sp.both&&h(OutlineButton,{onClick:()=>{const key=sp.slotId+'|'+sp.blockId;setPickReset(x=>({...x,[key]:!x[key]}));setRev(x=>({...x,[sp.id]:undefined}));},disabled:busy,'data-basis-alt':sp.id},
                         sp.mode==='protocol_reset'?'Keep stage 3 instead':'Restart lighter instead'),
                     sp.basisKind==='training_max'&&!b?.requiresStockConfirmation&&hist.filter(c=>c.row.identity.exerciseId===sp.exerciseId&&

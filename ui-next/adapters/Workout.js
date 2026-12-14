@@ -28,6 +28,14 @@ const plateList=(w,bar=45,inv)=>{
     return r>1e-6?null:out;
 };
 
+const CAL_WHY={CLEAN_SAME_WORKOUT_CALIBRATION_REQUIRED:'Log the calibration set with 3–8 reps and 1–4 reps left (rated, not prefilled), with no pain or interruption flags.',
+    EXACT_CALIBRATION_STOCK_AND_EFFORT_REQUIRED:'Use a weight this equipment can load and rate the reps you had left.',
+    SAME_WORKOUT_PERCENTAGE_FORECAST_UNRESOLVED:'The max from this set would put some planned sets below what your equipment can load (for example the light sets). A heavier calibration set fixes this.',
+    SAME_WORKOUT_PERCENTAGE_BLOCK_FORECAST_UNRESOLVED:'The max from this set is too light for the whole block: some planned sets (like the deload week) would fall below what your equipment can load, such as the empty bar. A heavier calibration set fixes this.',
+    UNRESOLVED_DEFERRED_PERCENTAGE_SLOT_REQUIRED:'This lift’s max is already set for today.',
+    EXACT_UNAPPROVED_CALIBRATION_ABANDONMENT_REQUIRED:'You can’t stop now: working sets have started or a max is already approved. Finish the remaining calibration instead.',
+    DEFERRED_PERCENTAGE_APPROVAL_REQUIRED:'Approve today’s max first.',
+    SAME_WORKOUT_PERCENTAGE_REGISTRY_RECONCILIATION_REQUIRED:'Saved training maxes changed since this workout started. Reopen the workout.'};
 export class WorkoutAdapter extends Adapter{
     constructor(ctx){
         super(ctx);
@@ -152,7 +160,8 @@ export class WorkoutAdapter extends Adapter{
         const warmN=ex.rows.filter(warm).length,warmDone=ex.rows.filter(warm).every(doneRow);
         const hideWarm=warmN>0&&warmDone&&!st.warmOpen&&!(selIdx>=0&&warm(ex.rows[selIdx]));
         let workNo=0;
-        const labels=ex.rows.map(r=>r.kind==='warmup'?'W':r.kind==='extension'?'E':String(++workNo));
+        const calR=this.calRow(ex);
+        const labels=ex.rows.map(r=>r===calR?'C':r.kind==='warmup'?'W':r.kind==='extension'?'E':String(++workNo));
         const rangeTxt=(r)=>{const t=r.target??r.issuedTarget,rr=ex.range&&working(r)&&['double','dynamic','ladder'].includes(ex.method)?ex.range:null;
             return (rr?(rr[0]===rr[1]?rr[0]:rr[0]+'–'+rr[1]):(Array.isArray(t.reps)?t.reps.join('–'):t.reps))+' @ '+num(t.load);};
         const lastOf=r=>ex.prev[r.id]?.actual??null;
@@ -169,7 +178,9 @@ export class WorkoutAdapter extends Adapter{
             if(d.w===''){this.snack('Enter the weight you used');return;}
             if(!(reps>=1&&reps<=100)){this.snack('Enter the reps you did');return;}
             if(!this.loadable(ex,d.w)){this.snack(d.w+' '+unit+' can\'t be loaded on this equipment');return;}
-            const rir=warm(row)||d.rir===''||d.rir==='?'?null:Math.min(10,Number(d.rir));
+            if(row===calR&&(d.rir===''||d.rir==='?')){this.snack('Rate the reps you had left (1–4) for the calibration set');return;}
+            if(working(row)&&(row.target??row.issuedTarget)?.load==null&&ex.iss?.deferredPercentage){this.snack('Approve today’s training max first');return;}
+            const rir=(warm(row)&&row!==calR)||d.rir===''||d.rir==='?'?null:Math.min(10,Number(d.rir));
             const actual={load:w,unit,reps,rir,...(rir!==null?{rirSource:'reported'}:{})};
             const r=await this.ev('complete',{rowId:row.id,actual});
             if(this.fail(r))return;
@@ -198,19 +209,20 @@ export class WorkoutAdapter extends Adapter{
             .filter(({row})=>!(hideWarm&&warm(row))).map(({row,i})=>{
             const d=row.status==='performed'&&!this.drafts[row.id]?{w:num(row.actual.load),r:String(row.actual.reps),rir:row.actual.rir===null?'':String(row.actual.rir)}:this.draft(row);
             const done=doneRow(row),active=i===selIdx,label=labels[i],t=row.target??row.issuedTarget;
-            const rating=active&&!done&&!warm(row);
+            const rating=active&&!done&&(!warm(row)||row===calR);
             const last=lastOf(row);
             const pl=ex.bar?plateList(d.w,ex.barWeight,ex.plateInv):[];
             const beat=working(row)&&best&&e1(d.w,d.r)>best;
             const skipped=row.status==='skipped';
-            const sub=warm(row)?'Warm-up':skipped?(row.omissionReason==='TIME_LIMIT'?'Omitted · short session':'Skipped'):
+            const firstCal=calR?.percentageCalibrationRetry?ex.rows.find(r=>r.id===calR.retrySourceRowId):null;
+            const sub=row===firstCal?'First calibration · kept':row===calR?(done?'Calibration · '+(row.actual.rir!=null?row.actual.rir+' left':'no RIR'):'Calibration · about 5 reps, 1–4 left'):(working(row)&&(row.target??row.issuedTarget)?.load==null&&ex.iss?.deferredPercentage)?'Locked · approve today’s max':warm(row)?'Warm-up':skipped?(row.omissionReason==='TIME_LIMIT'?'Omitted · short session':'Skipped'):
                 st.last?(last?'RIR '+(last.rir??'–'):'—'):
                 (i===bestIdx?(beat?'★ PR · e1RM '+e1(d.w,d.r):'★ Best today · e1RM '+e1(d.w,d.r)):(beat&&!done?'PR pace · e1RM '+e1(d.w,d.r)+' if logged':'RIR '+(t.rir??'–')));
-            const rirShown=warm(row)?'–':d.rir===''?(done?'–':String(t.rir??'–')):(st.scale==='rpe'&&d.rir!=='?'?String(10-Number(d.rir)):d.rir);
+            const rirShown=warm(row)&&row!==calR?'–':d.rir===''?(done?'–':String(t.rir??'–')):(st.scale==='rpe'&&d.rir!=='?'?String(10-Number(d.rir)):d.rir);
             const edited=done&&!skipped&&this.drafts[row.id];
             return {
                 sugOn:false,label,w:d.w,r:d.r,rir:rirShown,
-                rirFg:warm(row)?'var(--os)':done?'var(--opc)':(d.rir===''?'var(--osv)':(Number(d.rir)!==t.rir?'var(--p)':'var(--os)')),
+                rirFg:warm(row)&&row!==calR?'var(--os)':done?'var(--opc)':(d.rir===''?'var(--osv)':(Number(d.rir)!==t.rir?'var(--p)':'var(--os)')),
                 ref:st.last?(last?last.reps+' @ '+num(last.load):'—'):rangeTxt(row),sub,
                 subFg:done&&!warm(row)?'var(--opc)':((i===bestIdx||(beat&&!done))&&!st.last?'var(--p)':'var(--osv)'),
                 bg:skipped?'var(--sch)':done?(warm(row)?'var(--sch)':'var(--pc)'):(active?'var(--sc)':'var(--scl)'),
@@ -315,7 +327,7 @@ export class WorkoutAdapter extends Adapter{
                     track:on?'var(--p)':'var(--schh)',bord:on?'none':'inset 0 0 0 2px var(--ol)',thumb:on?'var(--op)':'var(--ol)',size:on?'24px':'16px',x:on?'24px':'8px',
                     flip:()=>{if(o[0]==='dark')setGymDark(!on);else this.setState({[o[0]]:!st[o[0]]});}};}),
             scaleOpts:[['rir','RIR'],['rpe','RPE']].map(([k,t])=>({t,on:st.scale===k?'true':'false',bg:st.scale===k?'var(--s)':'transparent',pick:()=>this.setState({scale:k})})),
-            saveBanner:false,recoverBanner:!!st.recovered,recoverTxt:st.recovered?(st.recovered.sets===0?'Nothing logged yet; your workout is where you left it':st.recovered.sets===1?'Your 1 logged set is here':'All '+st.recovered.sets+' logged sets are here')+(a.timer?'; the rest timer picks up where it was.':'.'):'',dismissRecover:()=>this.setState({recovered:null}),
+            cal:this.calVals(list,ex),saveBanner:false,recoverBanner:!!st.recovered,recoverTxt:st.recovered?(st.recovered.sets===0?'Nothing logged yet; your workout is where you left it':st.recovered.sets===1?'Your 1 logged set is here':'All '+st.recovered.sets+' logged sets are here')+(a.timer?'; the rest timer picks up where it was.':'.'):'',dismissRecover:()=>this.setState({recovered:null}),
         };
     }
     sessionTitle(){
@@ -365,6 +377,56 @@ export class WorkoutAdapter extends Adapter{
     // confirmed for this workout) → reviewLiveSubstitution → explicit Swap →
     // acceptLiveSubstitution. The original's logged sets stay; only its pending
     // sets move. Undo: reviewLiveSubstitutionUndo → explicit confirm → accept.
+    // ── Same-workout percentage calibration (engine same-workout-percentage-v1) ──
+    // A deferred percentage slot issues one calibration row (kind warmup; a retry
+    // adds one more) and working rows with no load until the athlete approves the
+    // training max reviewed from that set. Nothing is suggested or auto-applied.
+    calPending(ex){return !!ex.iss?.deferredPercentage&&ex.rows.some(r=>r.kind==='working'&&(r.target??r.issuedTarget)?.load==null);}
+    calRow(ex){if(!ex.iss?.deferredPercentage)return null;
+        const retry=ex.rows.filter(r=>r.percentageCalibrationRetry===true).at(-1);if(retry)return retry;
+        const n=ex.iss.targets.filter(t=>t.kind==='warmup').length;return ex.rows.filter(r=>r.kind==='warmup')[n-1]??null;}
+    async calEv(fn,args){const s=this.screen,a=this.active;
+        let r=await this.run(()=>fn({workspaceRevision:s.workspaceRevision,workoutRevision:a.revision,...args}));
+        if(r?.reason==='WORKOUT_CLOCK_REVIEW_REQUIRED'&&await this.recover()){const s2=this.screen,a2=this.active;r=await this.run(()=>fn({workspaceRevision:s2.workspaceRevision,workoutRevision:a2.revision,...args}));}
+        return r;}
+    calVals(list,ex){
+        const st=this.state,off={on:false,btnOn:false,altOn:false,t:'',d:'',btn:'',alt:'',go:()=>{},altGo:()=>{}};
+        const pend=list.filter(e=>this.calPending(e));if(!pend.length)return off;
+        const seq=this.active.issuance?.percentageDiscoverySequence==='per-slot-v1';
+        if(!this.calPending(ex)){const o=pend[0];
+            const ok=list.filter(e=>e.iss?.deferredPercentage&&!this.calPending(e)).map(e=>e.n);
+            return {...off,on:true,t:'Find today’s max first',d:(seq&&ok.length?'You can train '+ok.join(' and ')+' now. ':'')+
+                (seq&&ok.length?'Other exercises':'Working sets')+' unlock once '+pend.map(e=>e.n).join(' and ')+' '+(pend.length>1?'have':'has')+' an approved training max.',
+                btnOn:true,btn:'Go to '+o.n,go:()=>this.setState({pos:o.idx,sel:null})};}
+        const row=this.calRow(ex),slot=ex.slotId,rv=st.calRev?.[slot],u=ex.unit;
+        // Whole-attempt abandonment exists only before any working set is logged.
+        const worked=this.active.rows.some(r=>r.kind==='working'&&r.status!=='pending');
+        const abandon=worked?{}:{altOn:true,alt:st.calStop===slot?'Confirm: stop and keep the session':'Stop finding it today',altGo:async()=>{
+            if(st.calStop!==slot){this.setState({calStop:slot});this.snack('This ends today’s attempt for the whole workout. Logged sets stay in history; the session stays on your calendar to start again. Tap again to confirm.');return;}
+            const r=await this.calEv(this.session.abandonSameWorkoutPercentage,{slotId:slot,accepted:true});
+            if(r?.status==='training_ready'){this.setState({calStop:null});this.snack('Stopped. The session is back on your calendar.');this.ctx.go('Main');}
+            else{this.setState({calStop:null});this.snack(CAL_WHY[r?.reason]??('Can’t stop now · '+String(r?.reason??'').toLowerCase().replace(/_/g,' ')));}}};
+        if(!row||row.status==='pending')return {...off,on:true,t:'Find today’s training max · '+ex.n,
+            d:'Warm up, then log one set of about 5 reps with 1–4 reps left (3–8 reps counts). Use any weight you can load and rate the reps left. Working sets stay locked until you approve the max it gives.',...abandon};
+        if(rv?.status==='same_workout_percentage_review'){
+            const b=rv.basis,a=b.discovery.actual,tg=rv.targets.map(t=>num(t.load)+'×'+t.reps+(t.amrap?'+':'')).join(' · ');
+            return {...off,on:true,t:'Training max '+num(b.load)+' '+u+' from '+num(a.load)+' × '+a.reps+' at '+a.rir+' left',
+                d:'Today: '+tg+'. This sets the max for the whole block (90% of the estimate from this set). Approve to unlock your working sets.',
+                btnOn:true,btn:'Approve',go:async()=>{const r=await this.calEv(this.session.acceptSameWorkoutPercentage,{review:rv,accepted:true});
+                    if(r?.status==='training_ready'){this.setState({calRev:{...st.calRev,[slot]:undefined},pos:ex.idx,sel:null});this.snack('Training max '+num(b.load)+' '+u+' approved · working sets unlocked');}
+                    else{this.setState({calRev:{...st.calRev,[slot]:undefined}});this.snack((CAL_WHY[r?.reason]??'Not approved')+' · review again');}},
+                altOn:true,alt:'Not yet',altGo:()=>this.setState({calRev:{...st.calRev,[slot]:undefined}})};}
+        if(rv&&rv.status!=='same_workout_percentage_review'){
+            const why=CAL_WHY[rv.reason]??String(rv.reason??'').toLowerCase().replace(/_/g,' ');
+            const canRetry=seq&&/FORECAST_UNRESOLVED$/.test(rv.reason??'')&&!ex.rows.some(r=>r.percentageCalibrationRetry);
+            return {...off,on:true,t:'This set can’t set today’s max',d:why+(canRetry?'':' Undo the calibration set to change it.'),
+                btnOn:canRetry,btn:'Add one more calibration set',go:async()=>{const r=await this.calEv(this.session.retrySameWorkoutPercentage,{slotId:slot,sourceRowId:row.id,accepted:true});
+                    if(r?.status==='training_ready'){this.setState({calRev:{...st.calRev,[slot]:undefined}});this.snack('Calibration set added · your first one stays logged');}else this.snack(CAL_WHY[r?.reason]??'Can’t add another set');},
+                ...(canRetry?{}:abandon),...(canRetry?{altOn:true,alt:'Back',altGo:()=>this.setState({calRev:{...st.calRev,[slot]:undefined}})}:{})};}
+        return {...off,on:true,t:'Calibration logged · '+num(row.actual.load)+' × '+row.actual.reps+(row.actual.rir!=null?' at '+row.actual.rir+' left':''),
+            d:'Review the training max this set gives before your working sets.',btnOn:true,btn:'Review today’s max',
+            go:async()=>{const r=await this.calEv(this.session.reviewSameWorkoutPercentage,{slotId:slot});this.setState({calRev:{...st.calRev,[slot]:r}});},...abandon};
+    }
     async openSwap(ex){
         const s=this.screen,a=this.active;
         if(ex.slotId.startsWith('live-replace:')||ex.rows.some(r=>r.liveSubstituted))return this.undoSwap(ex);
@@ -547,6 +609,6 @@ export class WorkoutAdapter extends Adapter{
             ...(p?{noteId:p.id,noteRevision:p.revision,action:text?'edit':'delete'}:{action:'create'}),text,pinned:true}));
         if(r?.status&&/unresolved|refus|error/.test(r.status))this.fail(r,'Note not saved');else this.snack(text?'Pinned for '+ex.n:'Note removed');
     }
-    emptyVals(){return {ampShow:false,amp:{},pairs:[],inj:false,deadOn:false,deadMsg:'',deadHide:()=>this.setState({deadMsg:''}),saveBanner:false,recoverBanner:false,
+    emptyVals(){return {cal:{on:false},ampShow:false,amp:{},pairs:[],inj:false,deadOn:false,deadMsg:'',deadHide:()=>this.setState({deadMsg:''}),saveBanner:false,recoverBanner:false,
         alts:[],areas:[],sevs:[],acts:[],scopes:[],prList:[],prs:'0',celebrate:'Workout saved',celebrateSub:''};}
 }

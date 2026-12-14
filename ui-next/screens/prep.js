@@ -32,6 +32,9 @@ export function PrepScreen({session,screen,initialMinutes=null,onBack,onStarted,
         const b=(screen.view?.plan?.trainingMaxBases??[]).find(x=>x.identity?.slotId===e.slotId&&String(x.identity?.gymId).startsWith('unconfigured-training-v1'));
         return b?[{slotId:e.slotId,exerciseId:e.exerciseId,identity:b.identity,unit:b.unit}]:[];});
     const [stockRaw,setStockRaw]=useState({});
+    // Same-workout percentage calibration: today's lifts (1–2) whose training max is found in this workout.
+    const [disc,setDisc]=useState([]),[seq,setSeq]=useState(false);
+    const discArgs=disc.length?{percentageDiscoverySlotIds:disc,...(seq&&disc.length===2?{percentageDiscoverySequence:'per-slot-v1'}:{})}:{};
     const selections=logical.map(l=>{const r=stockRaw[l.slotId]??{},inv=stockFromRange(r.from,r.to,r.step,l.unit);
         return inv?{slotId:l.slotId,gymId:l.identity.gymId,equipmentInstanceId:l.identity.equipmentInstanceId,attachmentId:l.identity.attachmentId,manualInventory:inv}:null;});
     const stockMissing=selections.some(x=>!x);
@@ -43,7 +46,7 @@ export function PrepScreen({session,screen,initialMinutes=null,onBack,onStarted,
             // showing a refusal for a review that was merely queued.
             let r;
             for(let i=0;i<40;i++){
-                r=await session.reviewStart({workspaceRevision:screen.workspaceRevision,calibrations,maximumMinutes:minutes,...(selections.length?{selections}:{})});
+                r=await session.reviewStart({workspaceRevision:screen.workspaceRevision,calibrations,maximumMinutes:minutes,...(selections.length?{selections}:{}),...discArgs});
                 if(r?.reason!=='TRAINING_COMMAND_PENDING'||mine!==ticket.current)break;
                 await new Promise(res=>setTimeout(res,150));
             }
@@ -54,7 +57,7 @@ export function PrepScreen({session,screen,initialMinutes=null,onBack,onStarted,
             setReview(r);setBusy(false);
         },250);
         return ()=>clearTimeout(t);
-    },[JSON.stringify(calibrations),JSON.stringify(selections),minutes,custom,need.join(),screen.workspaceRevision]);
+    },[JSON.stringify(calibrations),JSON.stringify(selections),minutes,custom,need.join(),screen.workspaceRevision,disc.join(),seq]);
     const m=prepModel(screen,calibrations===null?null:review,{minutes});
     const start=async()=>{
         setBusy(true);setError(null);
@@ -93,7 +96,9 @@ export function PrepScreen({session,screen,initialMinutes=null,onBack,onStarted,
             loading&&h('div',{className:'nx-note'},h('span',{className:'emph',style:{fontSize:15,lineHeight:'19px'}},'Preparing today…'),
                 h(Bar,{value:60}),h('span',{style:{fontSize:12,lineHeight:'17px',color:'var(--osv)'}},'Matching equipment and rounding loads to your plates.')),
             // Lists only scopes still awaiting a reviewed basis; renders nothing otherwise.
-            h(BasisPanel,{session,screen,onApproved:onRefresh}),
+            h(BasisPanel,{session,screen,onApproved:onRefresh,disc,setDisc}),
+            disc.length===2&&h('label',{style:{display:'flex',gap:10,alignItems:'center',fontSize:13,lineHeight:'18px',color:'var(--os)'}},
+                h('input',{type:'checkbox',checked:seq,'data-disc-seq':'1',onChange:e=>setSeq(e.target.checked)}),'One lift at a time: train the first lift’s sets as soon as its max is approved, before the second calibration.'),
             !loading&&m.refusal&&!BASIS_REASONS.includes(review?.reason)&&(minutes?h(Note,{tone:'ec',icon:'warn',title:minutes+' minutes can\'t fit the required work',
                     actions:[m.minimum&&m.minimum<=150?h(OutlineButton,{key:'min',onClick:()=>{setChoice('custom');setCustomRaw(String(m.minimum));}},m.minimum+' min'):
                         minutes<45&&h(OutlineButton,{key:'up',onClick:()=>setMinutes(minutes===20?30:45)},(minutes===20?30:45)+' min'),

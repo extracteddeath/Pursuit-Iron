@@ -45,8 +45,9 @@ export function NextApp({session,initial,renderClassic,initialRoute}){
     const [screen,setScreen]=useState(initial),[snack,setSnack]=useState(null);
     const [nav,setNav]=useState(()=>({route:initialRoute??((initial?.freestyleView??initial?.view)?.activeWorkout?'Workout':'Main'),params:{},stack:[]}));
     const theme=usePalette(),wide=useWide();
-    const refresh=useCallback(async()=>{const s=await session.read();setScreen(s);return s;},[session]);
     const screenRef=useRef(initial);useEffect(()=>{screenRef.current=screen;},[screen]);
+    // Keep the ref current immediately: go('Workout') right after a start must see the new workout.
+    const refresh=useCallback(async()=>{const s=await session.read();screenRef.current=s;setScreen(s);return s;},[session]);
     const go=useCallback((name,params={})=>{
         // Tablet boards link to "<Name>Tablet"; routes are phone names.
         name=String(name).replace(/Tablet$/,'');

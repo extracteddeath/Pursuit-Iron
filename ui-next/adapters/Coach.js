@@ -4,17 +4,27 @@
 // decision is reviewNextBlock (continuous plans, after the block's last
 // week). Review opens the proposal (board CoachProposal) with that review.
 import {Adapter} from '../board.js';
-import {phaseTitle} from '../models/today.mjs';
+import {phaseTitle,exerciseName} from '../models/today.mjs';
 
 const on=b=>b?'true':'false';
 const PERMS=[['volume','Volume','Add or trim sets from repeated comparable exposures'],['deload','Deload and recovery','Only after broad repeated hard misses'],
     ['exercises','Exercises','Swap lifts that stall or bother you'],['phase','Phase','Advance or repeat a phase from your evidence'],
     ['split','Split','Change how days are organised'],['frequency','Frequency','Change training days per week']];
 
+// Saved next-round preferences (native futureBlockIntent.proposed or a migrated
+// queue), in words. They never apply until the next block is reviewed.
+const QF={days:v=>v+' days a week',count:v=>v+' days a week',minutes:v=>v+'-minute sessions',maxVisits:v=>'at most '+v+' exercises a session',barbellCap:v=>'at most '+v+' barbell lifts a session',allowSupersets:v=>v?'supersets allowed':'no supersets',
+    allowBodyweight:v=>v?'bodyweight allowed':'no bodyweight',equipment:v=>v.length+' equipment types',split:v=>'split '+String(v).replace(/_/g,' '),
+    excludedExerciseIds:(v,s)=>'no '+v.map(id=>exerciseName(s,id)).join(', '),musclePriorities:v=>Object.entries(v).filter(([,x])=>x==='high').map(([k])=>k+' priority').join(', ')||'priorities changed'};
+function queuedText(q,s){if(!q||typeof q!=='object')return 'Preferences saved';
+    return Object.entries(q).map(([k,v])=>QF[k]?QF[k](v,s):k.replace(/([A-Z])/g,' $1').toLowerCase()).filter(Boolean).join(' · ')||'Preferences saved';}
 export class CoachAdapter extends Adapter{
     constructor(ctx){super(ctx);this.state={snoozed:false};this.hist=null;}
     mount(){void this.load();}
-    async load(){const h=await this.fetch(rev=>this.session.readHistory({workspaceRevision:rev,limit:50}));this.hist=h?.status==='training_history_ready'?h:null;this.forceUpdate();}
+    async load(){const h=await this.fetch(rev=>this.session.readHistory({workspaceRevision:rev,limit:50}));this.hist=h?.status==='training_history_ready'?h:null;
+        // Read-only: preferences queued for the next round in a migrated plan.
+        const q=this.session.readMigratedQueuedPreferences?await this.fetch(rev=>this.session.readMigratedQueuedPreferences({workspaceRevision:rev})):null;
+        this.queued=q?.status==='queued_preferences_ready'?q.pending:null;this.forceUpdate();}
     renderVals(){
         const st=this.state,s=this.screen,v=s.view;
         if(s?.status!=='training_screen_ready')return {coachOver:'No program',coachWeek:'',phases:[],phaseCols:'1fr',changes:[],evidence:[],perms:[],nextTitle:'Choose a program first',nextText:'',nextOver:'',reviewLbl:'Open programs',review:()=>this.ctx.go('ProgramLibrary')};
@@ -63,7 +73,8 @@ export class CoachAdapter extends Adapter{
             perms:PERMS.map(([k,t,d],i)=>{const p=perms?!!perms[k]:false;return {t,d,on:on(p),line:'0',rad:i===0?'24px 24px 8px 8px':(i===PERMS.length-1?'8px 8px 24px 24px':'8px'),
                 track:p?'var(--p)':'var(--schh)',bord:p?'none':'inset 0 0 0 2px var(--ol)',thumb:p?'var(--op)':'var(--ol)',size:p?'24px':'16px',x:p?'24px':'8px',
                 flip:()=>this.ctx.go('CoachPermissions')};}),
-            queuedOn:!!plan.continuous?.queuedPreferences,queuedTxt:'',
+            queuedOn:!!(plan.futureBlockIntent?.proposed||this.queued),
+            queuedTxt:queuedText(plan.futureBlockIntent?.proposed??this.queued?.queued,s)+' · applies only after you review the next block',
             deadOn:!!st.deadMsg,deadMsg:st.deadMsg??'',deadHide:()=>this.setState({deadMsg:''}),dead0:()=>this.ctx.go('CoachPermissions')
         };
     }

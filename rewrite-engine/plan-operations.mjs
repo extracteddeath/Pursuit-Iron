@@ -1638,6 +1638,11 @@ export async function reviewAutomaticMinorCoachAdjustment(workspace,{planId,expe
                     e.prescription.legacyPercentageReference||e.prescription.legacyEffortProfile||e.prescription.manualRirRange))))
             return fail('AUTOMATIC_MINOR_COACH_SCOPE_REQUIRES_REVIEW');
         const journal=workspace.operationJournal??[];
+        // Undo is an athlete decision, not an invitation to re-run the same
+        // automatic change with a new operation ID or plan revision.
+        if(journal.some(r=>r.kind==='commit'&&r.planId===planId&&
+            r.decision?.automaticMinorAdjustment?.sourceWeekId===exit.id))
+            return fail('AUTOMATIC_MINOR_COACH_BOUNDARY_ALREADY_DECIDED');
         if(journal.some(r=>r.kind==='decline'&&r.planId===planId&&r.operation==='advance_continuous'&&
             r.decision?.sourcePlanRevision===source.revision&&!journal.some(c=>c.decision?.reconsiders===r.id)))
             return fail('AUTOMATIC_MINOR_COACH_DECLINED_BOUNDARY');

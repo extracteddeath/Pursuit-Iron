@@ -1154,6 +1154,16 @@ function reduceWorkoutInternal(state,event,replay){
         hasManualAmplifierHold(state,row.identity.slotId))
         return refuse('MANUAL_AMPLIFIER_HOLD_PROTECTS_WORK');
     if(correcting){
+        if(event.undoCorrectionId!==undefined){
+            const prior=state.events.at(-1);
+            // An undo is a compensating correction, not an event deletion.
+            // Restore the exact original actual (including effort provenance).
+            if(prior?.type!=='correct_finished_actual'||prior.undoCorrectionId!==undefined||
+                prior.id!==event.undoCorrectionId||prior.rowId!==event.rowId||
+                JSON.stringify(prior.actual)!==JSON.stringify(event.before)||
+                JSON.stringify(prior.before)!==JSON.stringify(event.actual))
+                return refuse('HISTORY_UNDO_REQUIRES_LATEST_CORRECTION');
+        }
         const issued=workoutExerciseBySlot(next,row?.identity.slotId);
         // Actual-only corrections preserve original set identity, order,
         // completion times and the issued group schedule. Ordinary paired

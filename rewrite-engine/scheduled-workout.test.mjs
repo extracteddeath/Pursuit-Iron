@@ -843,6 +843,56 @@ test('finished straight-set history corrections append an audit event and rebuil
     assert.equal(committed.status,'training_ready');assert.deepEqual(saved,next);
 });
 
+test('actual reviewed history correction undo restores exact evidence without rewriting issuance',async()=>{
+    let w=setup();
+    for(const [date,id] of [['2026-12-01','undo-first'],['2026-12-03','undo-other'],['2026-12-05','undo-second']]){
+        const r=startScheduledWorkout(w,startReq(w,date,id));
+        assert.equal(r.status,'training_ready',JSON.stringify(r));
+        w=complete(r.workspace).result.workspace;
+    }
+    const original=structuredClone(w),snapshot=w.finishedWorkouts[0],row=snapshot.rows[0];
+    const correction={expectedWorkspaceRevision:w.revision,event:{id:'history-correction',workoutId:snapshot.workoutId,
+        type:'correct_finished_actual',expectedRevision:snapshot.revision,at:Date.parse('2026-12-06T15:00Z'),
+        rowId:row.id,before:structuredClone(row.actual),actual:{...row.actual,load:50,rirSource:'prefilled'}}};
+    const changed=applyScheduledWorkoutEvent(w,correction);
+    assert.equal(changed.status,'training_ready',JSON.stringify(changed));
+    let saved=JSON.parse(JSON.stringify(changed.workspace));
+    const store={read:async()=>structuredClone(saved),compareAndSwap:async(expected,replacement)=>{
+        if(expected.revision!==saved.revision||expected.fingerprint!==await fingerprint(saved))return false;
+        saved=structuredClone(replacement);return true;
+    }};
+    const controller=createBrowserTrainingController(store);
+    const args={workspaceRevision:saved.revision,workoutId:snapshot.workoutId,
+        workoutRevision:saved.finishedWorkouts[0].revision,sourceEventId:'history-correction',
+        id:'undo-history-correction',at:Date.parse('2026-12-07T15:00Z')};
+    const beforeReview=structuredClone(saved);
+    assert.equal((await controller.reviewHistoryCorrectionUndo({...args,sourceEventId:'wrong'})).reason,'HISTORY_UNDO_REQUIRES_LATEST_CORRECTION');
+    const review=await controller.reviewHistoryCorrectionUndo(args);
+    assert.equal(review.status,'history_correction_review',JSON.stringify(review));
+    assert.deepEqual(saved,beforeReview);
+    assert.deepEqual(review.proposal.request.event.actual,row.actual);
+    const forged=structuredClone(review.proposal.request);forged.event.actual.load=55;
+    assert.equal(applyScheduledWorkoutEvent(saved,forged).reason,'HISTORY_UNDO_REQUIRES_LATEST_CORRECTION');
+    const undone=await controller.event(review.proposal.request);
+    assert.equal(undone.status,'training_ready',JSON.stringify(undone));
+    const restored=saved.finishedWorkouts[0];
+    assert.deepEqual(restored.rows,snapshot.rows);
+    assert.deepEqual(restored.issuance,snapshot.issuance);
+    assert.equal(restored.finishedAt,snapshot.finishedAt);
+    assert.deepEqual(restored.events.slice(0,-2),snapshot.events);
+    assert.equal(restored.events.at(-1).undoCorrectionId,'history-correction');
+    assert.deepEqual(saved.plans,original.plans);
+    assert.deepEqual(saved.finishedWorkouts.slice(1),original.finishedWorkouts.slice(1));
+    assert.deepEqual(saved.coachingReceipts,original.coachingReceipts);
+    assert.deepEqual(reviewScheduledPerformance(saved),reviewScheduledPerformance(original));
+    assert.deepEqual(restoreWorkout(JSON.parse(JSON.stringify(restored))).state,restored);
+    assert.equal((await controller.event(review.proposal.request)).reason,'ALREADY_APPLIED');
+    assert.equal((await controller.reviewHistoryCorrectionUndo({...args,workspaceRevision:saved.revision,
+        workoutRevision:restored.revision,id:'second-undo'})).reason,'HISTORY_UNDO_REQUIRES_LATEST_CORRECTION');
+    console.log('M3E_HISTORY_CORRECTION_UNDO',JSON.stringify({coldReview:true,exactActual:true,forgedInverseRefused:true,
+        historyPreserved:true,receiptsRestored:true,recordsRestored:true,priorIssuancePreserved:true,replay:true,duplicateRefused:true}));
+});
+
 test('observed muscle dose uses replayed four-week history and distinguishes progress from stalled performance',async()=>{
     for(const progressing of [true,false]){
         let w=setup();const p=w.plans[0];

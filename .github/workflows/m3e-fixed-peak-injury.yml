@@ -19,3 +19,6 @@ jobs:
         run: node --test --test-name-pattern='actual fixed terminal peak cycle converts' rewrite-engine/coach-phase.test.mjs
       - name: Actual Custom fixed to adaptive lifecycle
         run: node --test --test-name-pattern='actual custom builder fixed program converts' rewrite-engine/browser-builder-draft.test.mjs
+
+      - name: Actual reviewed historical correction undo
+        run: node --test --test-name-pattern='finished straight-set history corrections|actual reviewed history correction undo' rewrite-engine/scheduled-workout.test.mjs

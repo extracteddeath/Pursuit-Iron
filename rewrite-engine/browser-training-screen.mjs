@@ -1192,6 +1192,17 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             if(result.status==='history_correction_review')historyReview=structuredClone(result);
             return result;
         }),
+        reviewHistoryCorrectionUndo:({workspaceRevision,workoutId,workoutRevision,sourceEventId}={})=>exclusive(async()=>{
+            historyReview=null;
+            const current=await read();
+            if(!['training_screen_ready','training_screen_selection_required'].includes(current?.status)||
+                current.workspaceRevision!==workspaceRevision||current.selectionLocked)
+                return refuse('HISTORY_CORRECTION_VIEW_STALE_OR_ACTIVE');
+            const result=await controller.reviewHistoryCorrectionUndo({workspaceRevision,workoutId,workoutRevision,
+                sourceEventId,id:newId(),at:clock().wallMs});
+            if(result.status==='history_correction_review')historyReview=structuredClone(result);
+            return result;
+        }),
         acceptHistoryCorrection:({fingerprint,accepted,offset=0,archiveOffset=0,archiveProgramId='',filter={}}={})=>exclusive(async()=>{
             if(accepted!==true||!historyReview||historyReview.approvalFingerprint!==fingerprint)
                 return refuse('EXACT_HISTORY_CORRECTION_APPROVAL_REQUIRED');

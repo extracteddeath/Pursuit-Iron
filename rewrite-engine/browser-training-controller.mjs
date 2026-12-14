@@ -1177,6 +1177,24 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             const proposal={request,correction:result.correction};
             return {status:'history_correction_review',proposal,approvalFingerprint:await fingerprint(proposal)};
         },
+        async reviewHistoryCorrectionUndo({workspaceRevision,workoutId,workoutRevision,sourceEventId,id,at}={}){
+            const w=await store.read();
+            if(w.revision!==workspaceRevision||w.activeWorkout)return refused('HISTORY_CORRECTION_VIEW_STALE_OR_ACTIVE');
+            const snapshot=w.finishedWorkouts?.find(s=>s.workoutId===workoutId);
+            const prior=snapshot?.events.at(-1);
+            if(snapshot?.revision!==workoutRevision||prior?.type!=='correct_finished_actual'||
+                prior.undoCorrectionId!==undefined||prior.id!==sourceEventId)
+                return refused('HISTORY_UNDO_REQUIRES_LATEST_CORRECTION');
+            const request={expectedWorkspaceRevision:workspaceRevision,event:{
+                id,at,workoutId,expectedRevision:workoutRevision,type:'correct_finished_actual',
+                rowId:prior.rowId,before:clone(prior.actual),actual:clone(prior.before),undoCorrectionId:prior.id}};
+            const result=applyScheduledWorkoutEvent(w,request);
+            if(result.status!=='training_ready')return result;
+            if(result.reason!=='HISTORY_ACTUAL_CORRECTED'||result.performance?.status!=='performance_review')
+                return refused('HISTORY_CORRECTION_REVIEW_UNAVAILABLE');
+            const proposal={request,correction:{...result.correction,undoCorrectionId:prior.id}};
+            return {status:'history_correction_review',proposal,approvalFingerprint:await fingerprint(proposal)};
+        },
         async readLibrary(){
             const w=await store.read();
             return {workspaceRevision:w.revision,plans:clone(w.plans),

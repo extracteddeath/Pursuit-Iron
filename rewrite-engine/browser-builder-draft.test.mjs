@@ -2629,7 +2629,22 @@ for(const scenario of ['ordinary','focused','composed','composed_recovery','comp
             assert.ok(week.audit.days.every(d=>d.seconds<=7200));
         };
         checkLimits(reduced);
-        assert.equal((await screen.acceptPlanSettings({accepted:true,fingerprint:renewal.review.approvalFingerprint})).status,'transaction_committed');
+        const verifyConstrainedReplay=async review=>{
+            const {applyPlanOperation}=await import('./plan-operations.mjs');
+            const original=review.proposal.transition.advancedDoseRequest;
+            assert.deepEqual(original,review.proposal.transition.automaticRecoveryRequest);
+            assert.equal(original.construction,undefined,'derived construction is not a valid external recovery request');
+            const forged=structuredClone(review);
+            forged.proposal.transition.advancedDoseRequest={...original,construction:{kind:'explicit'}};
+            forged.approvalFingerprint=await fingerprint(forged.proposal);
+            const unchanged=structuredClone(w);
+            const rejected=await applyPlanOperation(w,forged,{accepted:true,fingerprint:forged.approvalFingerprint});
+            assert.equal(rejected.reason,'ADVANCED_DOSE_CONTROL_REVIEW_CHANGED',JSON.stringify(rejected).slice(0,3000));
+            assert.deepEqual(w,unchanged);
+        };
+        await verifyConstrainedReplay(renewal.review);
+        const recoveryCommit=await screen.acceptPlanSettings({accepted:true,fingerprint:renewal.review.approvalFingerprint});
+        assert.equal(recoveryCommit.status,'transaction_committed',JSON.stringify({reason:recoveryCommit.reason,detail:recoveryCommit.detail}).slice(0,4000));
         for(const operation of ['optimize','refresh']){
             const saved=structuredClone(w),r=await screen.reviewReconstruction({workspaceRevision:w.revision,operation});
             assert.equal(r.status,'operation_unchanged',JSON.stringify(r).slice(0,4000));assert.deepEqual(w,saved);
@@ -2645,7 +2660,9 @@ for(const scenario of ['ordinary','focused','composed','composed_recovery','comp
         assert.deepEqual(restored.sessions.map(s=>s.exercises.map(e=>[e.slotId,e.exerciseId,e.sets])),
             productive.sessions.map(s=>s.exercises.map(e=>[e.slotId,e.exerciseId,e.sets])));
         assert.deepEqual(restored.audit.ledgers.map(l=>[l.id,l.actual]),productive.audit.ledgers.map(l=>[l.id,l.actual]));
-        assert.equal((await screen.acceptPlanSettings({accepted:true,fingerprint:returnReview.review.approvalFingerprint})).status,'transaction_committed');
+        await verifyConstrainedReplay(returnReview.review);
+        const restorationCommit=await screen.acceptPlanSettings({accepted:true,fingerprint:returnReview.review.approvalFingerprint});
+        assert.equal(restorationCommit.status,'transaction_committed',JSON.stringify({reason:restorationCommit.reason,detail:restorationCommit.detail}).slice(0,4000));
         for(const operation of ['optimize','refresh']){
             const saved=structuredClone(w),r=await screen.reviewReconstruction({workspaceRevision:w.revision,operation});
             assert.equal(r.status,'operation_unchanged',JSON.stringify(r).slice(0,4000));assert.deepEqual(w,saved);

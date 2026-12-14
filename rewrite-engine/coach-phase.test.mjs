@@ -705,3 +705,9 @@ test('actual fixed terminal peak cycle converts to Auto Coach and restores produ
     const {runTerminalPeakJourney}=await import('./test-fixtures/terminal-peak.mjs');
     await runTerminalPeakJourney();
 });
+
+test('actual fixed terminal peak cycle converts exact declined phase proposal after cold reopen',async()=>{
+    const {buildAcceptanceFixture}=await import('./test-fixtures/export-fixture.mjs');
+    const {assertReconsideredRenewal}=await import('./test-fixtures/reconsideration-assertions.mjs');
+    await assertReconsideredRenewal(await buildAcceptanceFixture('terminal_peak','peak_boundary'),'review_next_phase');
+});

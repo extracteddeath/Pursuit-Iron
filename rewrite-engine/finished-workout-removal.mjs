@@ -2,6 +2,7 @@ import {validateWorkspace,fingerprint} from './plan-operations.mjs';
 import {reviewFinishedReceiptRepair,reviewScheduledPerformance,readFreestyleRoutines} from './scheduled-workout.mjs';
 import {validGymWorkspace} from './gym-registry.mjs';
 import {reviewProgramIntegrity} from './program-integrity.mjs';
+import {verifyFinishedWorkoutRemovalJournal} from './finished-workout-removal-journal.mjs';
 
 // Deliberately narrow proof of eligibility, not a removal authorization.
 // Unknown metadata, program dependencies and specialized runtime scopes
@@ -10,7 +11,7 @@ const refuse=(reason,detail=null)=>({status:'finished_workout_removal_preflight_
 const recordFamilies=['coachingReceipts','extensionReceipts','warmupReceipts'];
 const allowed=new Set(['revision','plans','activeWorkout','finishedWorkouts',...recordFamilies,
     'gymRegistry','gymRegistryJournal','history','trainingNotes','exerciseFeedbackEvents','profileEvents','injuryEvents',
-    'freestyleRoutineEvents','operationJournal','csvHistoryImports']);
+    'freestyleRoutineEvents','operationJournal','csvHistoryImports','finishedWorkoutRemovalJournal','finishedWorkoutRemovalUndo']);
 const emptyOnly=['history','trainingNotes','exerciseFeedbackEvents','profileEvents','injuryEvents','freestyleRoutineEvents','operationJournal','csvHistoryImports'];
 const ordinary=w=>w.issuance?.freestyle?.kind==='authored_unscheduled'&&
     Object.keys(w.issuance.freestyle).every(k=>['schemaVersion','kind','inventory'].includes(k))&&
@@ -35,6 +36,7 @@ export async function reviewFinishedWorkoutRemovalPreflight(workspace,catalog,{w
         if(Object.keys(workspace).some(k=>!allowed.has(k))||emptyOnly.some(k=>workspace[k]!==undefined&&
             (!Array.isArray(workspace[k])||workspace[k].length)))
             return refuse('REMOVAL_OTHER_EVIDENCE_REVIEW_REQUIRED');
+        if(!await verifyFinishedWorkoutRemovalJournal(workspace))return refuse('REMOVAL_JOURNAL_INTEGRITY_REQUIRED');
         if(!validGymWorkspace(workspace)||readFreestyleRoutines(workspace).status!=='freestyle_routines_ready')
             return refuse('REMOVAL_REGISTRY_REVIEW_REQUIRED');
         const ids=new Set(workspace.finishedWorkouts.map(w=>w.workoutId));
@@ -74,4 +76,88 @@ export async function reviewFinishedWorkoutRemovalPreflight(workspace,catalog,{w
             scope:'latest_ordinary_standalone_no_program_or_other_evidence',mayRemove:false,mayAutoApply:false,
             priorIssuancePreserved:true,notifyNewPR:false};
     }catch{return refuse('REMOVAL_PREFLIGHT_UNRESOLVED');}
+}
+
+// Only this exact reviewed transaction may change active history. The
+// retained inverse is bounded to one workout and its original positions.
+const journal=w=>w.finishedWorkoutRemovalJournal??[];
+const withoutUndo=w=>{const {finishedWorkoutRemovalUndo,...rest}=w;return rest;};
+const key=v=>typeof v==='string'&&v.length>0&&v.length<=160;
+const fail=reason=>({status:'finished_workout_removal_unresolved',reason,mayAutoApply:false});
+const seal=async body=>({...body,integrityFingerprint:await fingerprint(body)});
+export async function reviewFinishedWorkoutRemoval(w,catalog,request){
+    const preflight=await reviewFinishedWorkoutRemovalPreflight(w,catalog,request);
+    if(preflight.status!=='finished_workout_removal_preflight_ready')return preflight;
+    if(journal(w).length>=999)return fail('REMOVAL_JOURNAL_LIMIT');
+    const proposal={...preflight.proof,policyVersion:'standalone-workout-removal-v1',
+        retainsLatestUndo:true,retainsIdentityReservation:true,notifyNewPR:false,mayAutoApply:false};
+    return {status:'finished_workout_removal_review',proposal,approvalFingerprint:await fingerprint(proposal)};
+}
+function retainedRows(w,id){
+    return {snapshot:{index:w.finishedWorkouts.findIndex(x=>x.workoutId===id),value:structuredClone(w.finishedWorkouts.find(x=>x.workoutId===id))},
+        receipts:Object.fromEntries(recordFamilies.map(k=>[k,(w[k]??[]).flatMap((r,index)=>r.workoutId===id?[{index,value:structuredClone(r)}]:[])]))};
+}
+export async function commitFinishedWorkoutRemoval(store,catalog,{request,review,approval,operationId}={}){
+    if(!key(operationId)||approval?.accepted!==true||approval.fingerprint!==review?.approvalFingerprint)return fail('EXACT_REMOVAL_APPROVAL_REQUIRED');
+    try{
+        const w=await store.read();
+        if(!await verifyFinishedWorkoutRemovalJournal(w))return fail('REMOVAL_JOURNAL_INTEGRITY_REQUIRED');
+        const prior=journal(w).find(r=>r.operationId===operationId);
+        if(prior)return prior.kind==='remove'&&prior.approvalFingerprint===approval.fingerprint?
+            {status:'finished_workout_removal_already_applied',receipt:prior,workspaceRevision:w.revision,notifyNewPR:false}:fail('REMOVAL_OPERATION_ID_CONFLICT');
+        const fresh=await reviewFinishedWorkoutRemoval(w,catalog,request);
+        if(fresh.status!=='finished_workout_removal_review')return fresh;
+        if(fresh.approvalFingerprint!==approval.fingerprint||await fingerprint(review.proposal)!==fresh.approvalFingerprint)
+            return fail('EXACT_REMOVAL_APPROVAL_REQUIRED');
+        const id=fresh.proposal.workoutId,retained=retainedRows(w,id),next=structuredClone(w);
+        next.revision++;
+        next.finishedWorkouts=next.finishedWorkouts.filter(r=>r.workoutId!==id);
+        for(const k of recordFamilies)if(Object.hasOwn(next,k))next[k]=next[k].filter(r=>r.workoutId!==id);
+        const receipt=await seal({kind:'remove',operationId,workoutId:id,workspaceRevision:next.revision,
+            snapshotFingerprint:fresh.proposal.snapshotFingerprint,retainedFingerprint:await fingerprint(retained),
+            approvalFingerprint:fresh.approvalFingerprint});
+        next.finishedWorkoutRemovalJournal=[...journal(w),receipt];
+        delete next.finishedWorkoutRemovalUndo;
+        next.finishedWorkoutRemovalUndo={removalId:operationId,workoutId:id,retained,afterRevision:next.revision,
+            afterFingerprint:await fingerprint(withoutUndo(next))};
+        if(!await verifyFinishedWorkoutRemovalJournal(next))return fail('REMOVAL_RESULT_INTEGRITY_REQUIRED');
+        if(!await store.compareAndSwap({revision:w.revision,fingerprint:fresh.proposal.workspaceFingerprint},next))
+            return fail('REMOVAL_WORKSPACE_CHANGED');
+        return {status:'finished_workout_removed',receipt,workspaceRevision:next.revision,notifyNewPR:false};
+    }catch{return fail('PERSISTENCE_RESULT_UNKNOWN');}
+}
+export async function reviewFinishedWorkoutRemovalUndo(w,{workspaceRevision,removalId}={}){
+    if(w?.revision!==workspaceRevision||w.activeWorkout||!await verifyFinishedWorkoutRemovalJournal(w))return fail('REMOVAL_UNDO_STALE_OR_INVALID');
+    const inverse=w.finishedWorkoutRemovalUndo;
+    if(!inverse||inverse.removalId!==removalId||inverse.afterRevision!==w.revision||
+        inverse.afterFingerprint!==await fingerprint(withoutUndo(w)))return fail('REMOVAL_UNDO_EXPIRED');
+    const proposal={policyVersion:'standalone-workout-removal-undo-v1',workspaceRevision,removalId,workoutId:inverse.workoutId,
+        workspaceFingerprint:await fingerprint(w),retainedFingerprint:await fingerprint(inverse.retained),mayAutoApply:false,notifyNewPR:false};
+    return {status:'finished_workout_removal_undo_review',proposal,approvalFingerprint:await fingerprint(proposal)};
+}
+export async function commitFinishedWorkoutRemovalUndo(store,{request,review,approval,operationId}={}){
+    if(!key(operationId)||approval?.accepted!==true||approval.fingerprint!==review?.approvalFingerprint)return fail('EXACT_REMOVAL_UNDO_APPROVAL_REQUIRED');
+    try{
+        const w=await store.read();
+        if(!await verifyFinishedWorkoutRemovalJournal(w))return fail('REMOVAL_JOURNAL_INTEGRITY_REQUIRED');
+        const prior=journal(w).find(r=>r.operationId===operationId);
+        if(prior)return prior.kind==='undo'&&prior.approvalFingerprint===approval.fingerprint?
+            {status:'finished_workout_removal_undo_already_applied',receipt:prior,workspaceRevision:w.revision,notifyNewPR:false}:fail('REMOVAL_OPERATION_ID_CONFLICT');
+        const fresh=await reviewFinishedWorkoutRemovalUndo(w,request);
+        if(fresh.status!=='finished_workout_removal_undo_review')return fresh;
+        if(fresh.approvalFingerprint!==approval.fingerprint||await fingerprint(review.proposal)!==fresh.approvalFingerprint)
+            return fail('EXACT_REMOVAL_UNDO_APPROVAL_REQUIRED');
+        const next=structuredClone(w),inverse=next.finishedWorkoutRemovalUndo,{snapshot,receipts}=inverse.retained;
+        next.finishedWorkouts.splice(snapshot.index,0,snapshot.value);
+        for(const k of recordFamilies)for(const {index,value} of receipts[k])next[k].splice(index,0,value);
+        next.revision++;
+        delete next.finishedWorkoutRemovalUndo;
+        const receipt=await seal({kind:'undo',operationId,removalId:inverse.removalId,workoutId:inverse.workoutId,
+            workspaceRevision:next.revision,approvalFingerprint:fresh.approvalFingerprint});
+        next.finishedWorkoutRemovalJournal.push(receipt);
+        if(!await verifyFinishedWorkoutRemovalJournal(next)||reviewFinishedReceiptRepair(next,inverse.workoutId).status!=='receipt_repair_not_needed'||
+            reviewScheduledPerformance(next).status!=='performance_review')return fail('REMOVAL_UNDO_RESULT_INTEGRITY_REQUIRED');
+        if(!await store.compareAndSwap({revision:w.revision,fingerprint:fresh.proposal.workspaceFingerprint},next))return fail('REMOVAL_WORKSPACE_CHANGED');
+        return {status:'finished_workout_removal_undone',receipt,workspaceRevision:next.revision,notifyNewPR:false};
+    }catch{return fail('PERSISTENCE_RESULT_UNKNOWN');}
 }

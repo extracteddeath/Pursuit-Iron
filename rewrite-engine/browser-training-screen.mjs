@@ -30,7 +30,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
     // passphrase, or presentation changes. This does not abort a writer
     // already in flight; that writer retains its CAS and approval fences.
     function invalidateRestoreReview(){restoreGeneration++;restoreReview=null;}
-    let csvHistoryReview=null,csvHistoryGeneration=0;
+    let csvHistoryReview=null,csvHistoryGeneration=0,removalReview=null;
     function invalidateCsvHistoryReview(){csvHistoryGeneration++;csvHistoryReview=null;}
     const workoutView=s=>s?.freestyleView??s?.view;
     async function read(){
@@ -464,6 +464,28 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
         reviewFinishedWorkoutRemovalPreflight:({workspaceRevision,workoutId,workoutRevision}={})=>exclusive(async()=>{
             return controller.reviewFinishedWorkoutRemovalPreflight({workspaceRevision,workoutId,workoutRevision,asOf:clock().wallMs});
         }),
+        reviewFinishedWorkoutRemoval:({workspaceRevision,workoutId,workoutRevision}={})=>exclusive(async()=>{
+            removalReview=null;
+            const request={workspaceRevision,workoutId,workoutRevision,asOf:clock().wallMs};
+            const review=await controller.reviewFinishedWorkoutRemoval(request);
+            if(review.status==='finished_workout_removal_review')removalReview={request,review:structuredClone(review),operationId:newId(),undo:false};
+            return review;
+        }),
+        reviewFinishedWorkoutRemovalUndo:({workspaceRevision,removalId}={})=>exclusive(async()=>{
+            removalReview=null;
+            const request={workspaceRevision,removalId},review=await controller.reviewFinishedWorkoutRemovalUndo(request);
+            if(review.status==='finished_workout_removal_undo_review')removalReview={request,review:structuredClone(review),operationId:newId(),undo:true};
+            return review;
+        }),
+        acceptFinishedWorkoutRemoval:({fingerprint,accepted}={})=>exclusive(async()=>{
+            if(accepted!==true||!removalReview||fingerprint!==removalReview.review.approvalFingerprint)return refuse('EXACT_REMOVAL_APPROVAL_REQUIRED');
+            const {request,review,operationId,undo}=removalReview;
+            const args={request,review,operationId,approval:{accepted:true,fingerprint}};
+            const result=undo?await controller.acceptFinishedWorkoutRemovalUndo(args):await controller.acceptFinishedWorkoutRemoval(args);
+            if(result.reason!=='PERSISTENCE_RESULT_UNKNOWN')removalReview=null;
+            await read();return result;
+        }),
+        cancelFinishedWorkoutRemoval:()=>{removalReview=null;return {status:'finished_workout_removal_review_cancelled'};},
         readProgramIntegrity:({workspaceRevision}={})=>exclusive(async()=>{
             // This read must remain available even if a malformed plan
             // prevents the normal selected-plan projection from opening.

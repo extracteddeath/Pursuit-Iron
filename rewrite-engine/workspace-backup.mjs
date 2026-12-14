@@ -1,3 +1,4 @@
+import {verifyFinishedWorkoutRemovalJournal} from './finished-workout-removal-journal.mjs';
 import {verifyLegacyProfileArchive} from './legacy-profile-import.mjs';
 import {verifyLibraryStageArchive,verifyLibraryMaterialization,verifyInitialTransferAssemblyReceipt} from './legacy-library-stage.mjs';
 import {verifyBrowserEngineAuthority,verifyFreshAuthorityGenesis} from './browser-engine-authority.mjs';
@@ -64,6 +65,7 @@ function metadataFailure(w){
 async function inspect(w){
     if(!validateWorkspace(w)||w.legacyPercentageShadow===true)return fail('INVALID_BACKUP_WORKSPACE');
     if(!await verifyCsvHistoryImports(w))return fail('INVALID_CSV_REFERENCE_HISTORY');
+    if(!await verifyFinishedWorkoutRemovalJournal(w))return fail('INVALID_WORKOUT_REMOVAL_JOURNAL');
     if(w.activeWorkout)return fail('ACTIVE_WORKOUT_BACKUP_REVIEW_REQUIRED');
     for(const name of ['finishedWorkouts','coachingReceipts','extensionReceipts','warmupReceipts','trainingNotes','history'])
         if(w[name]!==undefined&&!Array.isArray(w[name]))return fail('INVALID_BACKUP_COLLECTION',name);
@@ -153,6 +155,7 @@ async function replacementCoverage(before,after){
         ['finishedWorkouts',before.finishedWorkouts??[],after.finishedWorkouts??[]],
         ['coachingReceipts',before.coachingReceipts??[],after.coachingReceipts??[]],
         ['history',before.history??[],after.history??[]],
+        ...(before.finishedWorkoutRemovalJournal||after.finishedWorkoutRemovalJournal?[['finishedWorkoutRemovalJournal',before.finishedWorkoutRemovalJournal??[],after.finishedWorkoutRemovalJournal??[]]]:[]),
         ...(before.operationJournal?.some(r=>r.decision)||after.operationJournal?.some(r=>r.decision)?[['operationJournal',before.operationJournal??[],after.operationJournal??[]]]:[]),
         ...(before.csvHistoryImports||after.csvHistoryImports?[['csvHistoryImports',before.csvHistoryImports??[],after.csvHistoryImports??[]]]:[]),
         ['trainingNotes',before.trainingNotes??[],after.trainingNotes??[]],
@@ -172,6 +175,7 @@ async function replacementCoverage(before,after){
 export async function reviewWorkspaceRestore(current,backup,password){
     if(!validateWorkspace(current)||current.activeWorkout)return fail('INACTIVE_VALID_WORKSPACE_REQUIRED');
     if(!await verifyCsvHistoryImports(current))return fail('INVALID_CURRENT_CSV_REFERENCE_HISTORY');
+    if(!await verifyFinishedWorkoutRemovalJournal(current))return fail('INVALID_CURRENT_WORKOUT_REMOVAL_JOURNAL');
     if(!await verifyBrowserEngineAuthority(current))return fail('INVALID_CURRENT_ENGINE_AUTHORITY');
     const metadata=metadataFailure(current);if(metadata)return fail(metadata.replace('INVALID_BACKUP_','INVALID_CURRENT_'));
     if(trainingProfileIndex(current.profileEvents).status!=='training_profile_index_ready')return fail('INVALID_CURRENT_TRAINING_PROFILE_HISTORY');
@@ -258,6 +262,7 @@ export async function restoreWorkspaceBackup(store,{backup,password,review,appro
         next.revision=Math.max(current.revision,next.revision)+1;
         if(!Number.isSafeInteger(next.revision)||next.revision>=Number.MAX_SAFE_INTEGER)return fail('RESTORE_REVISION_EXHAUSTED');
         delete next.operationUndo;
+        delete next.finishedWorkoutRemovalUndo;
         if(!await verifyBrowserEngineAuthority(next))return fail('INVALID_ADOPTED_ENGINE_AUTHORITY');
         // Preserve imported journals/actuals and never manufacture PRs.
         const ok=await store.compareAndSwapRestore({revision:current.revision,fingerprint:fresh.proposal.currentFingerprint},next);

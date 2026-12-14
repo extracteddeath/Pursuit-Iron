@@ -1,3 +1,4 @@
+import {reservedRemovedWorkoutIds} from './finished-workout-removal-journal.mjs';
 import {verifiedPercentageLateEntry,verifySameWorkoutPercentageBasis} from './percentage-omission.mjs';
 export {verifySameWorkoutPercentageBasis} from './percentage-omission.mjs';
 import {deferredPercentageTargets,sameWorkoutPercentageReview,discoveryPolicy} from './same-workout-percentage.mjs';
@@ -242,7 +243,7 @@ export function reviewFreestyleIssuance(workspace,request){
         !['choices,expectedWorkspaceRevision,issuedAt,workoutId','choices,emptyGymId,expectedWorkspaceRevision,issuedAt,workoutId','choices,expectedWorkspaceRevision,issuedAt,progressionRoutineId,workoutId','choices,expectedWorkspaceRevision,issuedAt,reconfirmedRoutineId,workoutId','choices,expectedWorkspaceRevision,issuedAt,pairedRoutineId,workoutId'].includes(Object.keys(request).sort().join(',')))
         return fail('INVALID_OR_STALE_FREESTYLE_REQUEST');
     if(workspace.activeWorkout)return fail('ACTIVE_WORKOUT_REQUIRES_RESUME');
-    if((workspace.finishedWorkouts??[]).some(w=>w.workoutId===request.workoutId)||
+    if(reservedRemovedWorkoutIds(workspace).has(request.workoutId)||(workspace.finishedWorkouts??[]).some(w=>w.workoutId===request.workoutId)||
         (workspace.coachingReceipts??[]).some(r=>r.workoutId===request.workoutId))
         return fail('WORKOUT_ID_ALREADY_USED');
     if(freestyleCalendarConflict(workspace,request.workoutId))return fail('FREESTYLE_AUTHORITY_CONFLICT');
@@ -751,7 +752,7 @@ function startWorkout(workspace,request,shadow){
         return fail('INVALID_OR_STALE_START_REQUEST');
     const active=workspace.activeWorkout;
     if(active)return fail('ACTIVE_WORKOUT_REQUIRES_RESUME');
-    if((workspace.finishedWorkouts??[]).some(w=>w.workoutId===request.workoutId)||
+    if(reservedRemovedWorkoutIds(workspace).has(request.workoutId)||(workspace.finishedWorkouts??[]).some(w=>w.workoutId===request.workoutId)||
         (workspace.coachingReceipts??[]).some(r=>r.workoutId===request.workoutId))
         return fail('WORKOUT_ID_ALREADY_USED');
     const source=planFor(workspace,request.planId);

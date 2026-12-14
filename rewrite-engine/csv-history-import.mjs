@@ -1,3 +1,4 @@
+import {reservedRemovedWorkoutIds} from './finished-workout-removal-journal.mjs';
 import {fingerprint,validateWorkspace} from './plan-operations.mjs';
 import {dayNumber} from './training-calendar.mjs';
 
@@ -93,7 +94,7 @@ export async function reviewCsvHistoryImport(w,{workspaceRevision,csv}={}){
         if(w?.revision!==workspaceRevision||!validateWorkspace(w)||w.activeWorkout)return fail('CSV_IMPORT_VIEW_STALE_OR_ACTIVE');
         if(!await verifyCsvHistoryImports(w))return fail('CSV_REFERENCE_HISTORY_INTEGRITY_REQUIRED');
         const incoming=normalize(csv),groups=grouped(incoming),existing=grouped((w.csvHistoryImports??[]).flatMap(b=>b.rows));
-        const native=new Set([...(w.finishedWorkouts??[]).map(x=>x.workoutId),...(w.coachingReceipts??[]).map(x=>x.workoutId)]);
+        const native=new Set([...reservedRemovedWorkoutIds(w),...(w.finishedWorkouts??[]).map(x=>x.workoutId),...(w.coachingReceipts??[]).map(x=>x.workoutId)]);
         const added=[];let existingWorkouts=0,existingRows=0;
         for(const [id,rows] of groups){
             if(native.has(id)){existingWorkouts++;existingRows+=rows.length;continue;}
@@ -121,7 +122,7 @@ export async function commitCsvHistoryImport(store,{request,review,approval}={})
         if(approval?.accepted!==true||approval.fingerprint!==fresh.approvalFingerprint||
             review?.approvalFingerprint!==fresh.approvalFingerprint||await fingerprint(review.proposal)!==fresh.approvalFingerprint)
             return fail('EXACT_CSV_IMPORT_APPROVAL_REQUIRED');
-        const incoming=normalize(request.csv),native=new Set([...(w.finishedWorkouts??[]).map(x=>x.workoutId),...(w.coachingReceipts??[]).map(x=>x.workoutId)]),
+        const incoming=normalize(request.csv),native=new Set([...reservedRemovedWorkoutIds(w),...(w.finishedWorkouts??[]).map(x=>x.workoutId),...(w.coachingReceipts??[]).map(x=>x.workoutId)]),
             existing=new Set((w.csvHistoryImports??[]).flatMap(b=>b.rows.map(r=>r.workout)));
         const body={policyVersion:'csv-reference-history-v1',importedAtRevision:w.revision+1,sourceFingerprint:fresh.proposal.sourceFingerprint,
             rows:incoming.filter(r=>!native.has(r.workout)&&!existing.has(r.workout))};

@@ -54,7 +54,7 @@ export async function createHighVolumeOrdinaryPlan(initial,persist){
     check(created.status==='operation_applied_for_persistence',JSON.stringify(created).slice(0,3000));
     await persist(initial,created.workspace);return created.workspace;
 }
-export async function completeHighVolumeOrdinaryWorkout(workspace,i,persist,{hardMiss=false,expectedSets=24,recovery=false,restoration=false,earnSlot=null,verifyEarnedSlot=null,expectedReadiness=null}={}){
+export async function completeHighVolumeOrdinaryWorkout(workspace,i,persist,{hardMiss=false,expectedSets=24,recovery=false,restoration=false,earnSlot=null,verifyEarnedSlot=null,expectedReadiness=null,hardMissSlots=[]}={}){
     let w=workspace;
     const p=w.plans.find(p=>p.id==='high'),today=highVolumeOrdinaryDates[i],next=calendarToday(p,today).next,
         week=p.weeks.find(x=>x.id===next.weekId),session=week.sessions.find(s=>s.dayId===next.dayId),workoutId='high-ordinary-'+i;
@@ -99,10 +99,11 @@ export async function completeHighVolumeOrdinaryWorkout(workspace,i,persist,{har
         await save(applyScheduledWorkoutEvent(w,{expectedWorkspaceRevision:w.revision,today,event:{
             id:'high-ordinary-event-'+a.revision,type,workoutId,expectedRevision:a.revision,at:a.lastEventAt+1000,...extra}}));
     };
+    const misses=row=>row.kind==='working'&&(hardMiss||hardMissSlots.includes(row.identity.slotId));
     for(const row of [...w.activeWorkout.rows])await apply('complete',{rowId:row.id,actual:{
-        load:row.target.load,unit:'lb',reps:hardMiss&&row.kind==='working'?Math.max(1,row.target.reps-2):
+        load:row.target.load,unit:'lb',reps:misses(row)?Math.max(1,row.target.reps-2):
             earnSlot&&row.kind==='working'&&row.identity.slotId===earnSlot?session.exercises.find(e=>e.slotId===earnSlot).prescription.reps[1]:row.target.reps,
-        rir:hardMiss&&row.kind==='working'?0:earnSlot&&row.kind==='working'&&row.identity.slotId===earnSlot?Math.min(10,row.target.rir+2):row.target.rir}});
+        rir:misses(row)?0:earnSlot&&row.kind==='working'&&row.identity.slotId===earnSlot?Math.min(10,row.target.rir+2):row.target.rir}});
     await apply('finish');
     const receipts=w.coachingReceipts.filter(r=>r.workoutId===workoutId);
     check(receipts.length===6&&receipts.reduce((a,r)=>a+r.sets.length,0)===expectedSets,'exact completed workout dose');

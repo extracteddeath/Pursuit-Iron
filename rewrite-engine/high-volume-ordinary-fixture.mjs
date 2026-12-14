@@ -54,7 +54,7 @@ export async function createHighVolumeOrdinaryPlan(initial,persist){
     check(created.status==='operation_applied_for_persistence',JSON.stringify(created).slice(0,3000));
     await persist(initial,created.workspace);return created.workspace;
 }
-export async function completeHighVolumeOrdinaryWorkout(workspace,i,persist,{hardMiss=false,expectedSets=24,recovery=false,restoration=false,earnSlot=null,verifyEarnedSlot=null}={}){
+export async function completeHighVolumeOrdinaryWorkout(workspace,i,persist,{hardMiss=false,expectedSets=24,recovery=false,restoration=false,earnSlot=null,verifyEarnedSlot=null,expectedReadiness=null}={}){
     let w=workspace;
     const p=w.plans.find(p=>p.id==='high'),today=highVolumeOrdinaryDates[i],next=calendarToday(p,today).next,
         week=p.weeks.find(x=>x.id===next.weekId),session=week.sessions.find(s=>s.dayId===next.dayId),workoutId='high-ordinary-'+i;
@@ -65,12 +65,28 @@ export async function completeHighVolumeOrdinaryWorkout(workspace,i,persist,{har
     const priorReceipt=(e,weekId)=>w.coachingReceipts.find(r=>r.weekId===weekId&&r.dayId===session.dayId&&r.identity.slotId===e.slotId);
     const productiveWeek=restoration?p.weeks.at(-3):recovery?p.weeks.at(-2):null;
     const recoveryWeek=restoration?p.weeks.at(-2):null;
-    await save(startScheduledWorkout(w,{expectedWorkspaceRevision:w.revision,expectedPlanRevision:p.revision,
+    const startRequest={expectedWorkspaceRevision:w.revision,expectedPlanRevision:p.revision,
         planId:p.id,sessionId:next.id,workoutId,today,issuedAt:Date.parse(today+'T15:00Z'),
         equipment:session.exercises.map(e=>({slotId:e.slotId,gymId:'g',equipmentInstanceId:e.exerciseId,
             attachmentId:'none',inventory:{kind:'grid',unit:'lb',minimum:5,maximum:300,increment:5},calibrationLoad:100,
             ...(restoration?{restoration:{approved:true,recoveryReceiptId:priorReceipt(e,recoveryWeek.id)?.receiptId,
-                productiveReceiptId:priorReceipt(e,productiveWeek.id)?.receiptId}}:{})}))}));
+                productiveReceiptId:priorReceipt(e,productiveWeek.id)?.receiptId}}:{})})),
+        ...(expectedReadiness?{readiness:{catalog:EXERCISES,accepted:false}}:{})};
+    let started=startScheduledWorkout(w,startRequest);
+    if(expectedReadiness){
+        check(p.preferences.readinessMode===expectedReadiness,'exact persisted readiness mode');
+        if(started.reason==='SESSION_READINESS_REVIEW_REQUIRED'){
+            check(expectedReadiness==='review'&&started.detail.reviewRequired===true,'exact review-mode refusal');
+            const review=started.detail;
+            const forged=startScheduledWorkout(w,{...startRequest,readiness:{catalog:EXERCISES,accepted:true,review:{...review,signals:[]}}});
+            check(forged.reason==='SESSION_READINESS_REVIEW_REQUIRED','forged readiness refused');
+            started=startScheduledWorkout(w,{...startRequest,readiness:{catalog:EXERCISES,accepted:true,review}});
+        }
+        check(started.status==='training_ready'&&started.readiness?.status==='readiness_ready'&&
+            JSON.stringify(started.workspace.activeWorkout.issuance.readiness)===JSON.stringify(started.readiness),
+            'actual readiness issuance '+JSON.stringify(started).slice(0,2500));
+    }
+    await save(started);
     if(verifyEarnedSlot){
         const receipt=priorReceipt({slotId:verifyEarnedSlot},p.weeks.at(-2).id);
         const issued=w.activeWorkout.rows.filter(row=>row.kind==='working'&&row.identity.slotId===verifyEarnedSlot);

@@ -271,8 +271,14 @@ test('actual registered in-workout percentage discovery previews clean performed
     const applied=await screen.acceptPlanSettings({accepted:true,fingerprint:review.approvalFingerprint});assert.equal(applied.status,'transaction_committed',JSON.stringify(applied).slice(0,3500));
     assert.deepEqual(w.finishedWorkouts,snapshots);assert.deepEqual(w.coachingReceipts,receipts);
     assert.equal(w.plans[0].trainingMaxBases[0].load,116.55);assert.deepEqual(w.plans[0].trainingMaxBases[0].discovery,live.evidence);
+    const sourceSnapshot=w.finishedWorkouts.find(x=>x.workoutId===source.workoutId),sourceRow=sourceSnapshot.rows.find(r=>r.id===source.rowId);
+    const correction=applyScheduledWorkoutEvent(w,{expectedWorkspaceRevision:w.revision,event:{id:'correct-discovery',workoutId:source.workoutId,
+        type:'correct_finished_actual',expectedRevision:sourceSnapshot.revision,at:sourceSnapshot.lastEventAt+1000,rowId:source.rowId,
+        before:structuredClone(sourceRow.actual),actual:{...sourceRow.actual,load:110}}});
+    assert.equal(correction.reason,'HISTORY_PERCENTAGE_DISCOVERY_REASSESSMENT_REQUIRED');
+    assert.deepEqual(w.finishedWorkouts,snapshots);assert.deepEqual(w.coachingReceipts,receipts);
     const issued=startScheduledWorkout(w,start(w,0));assert.equal(issued.status,'training_ready',JSON.stringify(issued).slice(0,4000));
     assert.deepEqual(issued.workspace.activeWorkout.rows.map(r=>r.target.load),[75,85,95]);
     assert.deepEqual(restoreWorkout(JSON.parse(JSON.stringify(issued.workspace.activeWorkout))).state,issued.workspace.activeWorkout);
-    console.log('M3E_PERCENTAGE_DISCOVERY_FROM_ACTUAL',JSON.stringify({actualScreen:true,activeReadOnly:true,finishedApproval:true,coldReplay:true,historyUnchanged:true,estimatedTrainingMax:116.55,issuedLoads:[75,85,95]}));
+    console.log('M3E_PERCENTAGE_DISCOVERY_FROM_ACTUAL',JSON.stringify({actualScreen:true,activeReadOnly:true,finishedApproval:true,coldReplay:true,historyUnchanged:true,sourceCorrectionProtected:true,estimatedTrainingMax:116.55,issuedLoads:[75,85,95]}));
 });

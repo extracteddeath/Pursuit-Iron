@@ -2262,6 +2262,12 @@ function correctFinishedWorkout(workspace,request,snapshot){
     if(workspace.finishedWorkouts.some(w=>w.workoutId!==snapshot.workoutId&&w.events?.some(e=>
         e.type==='switch_equipment'&&(e.review?.referenceId===correctedReceiptId||e.review?.historyPartition?.some(r=>r.receiptId===correctedReceiptId)))))
         return fail('HISTORY_EQUIPMENT_SWITCH_DECISION_REASSESSMENT_REQUIRED',correctedReceiptId);
+    // Initial discovery evidence belongs to the exact completed source
+    // row, including Freestyle. A generic actual correction must not
+    // retroactively invalidate an approved training max.
+    if(workspace.plans.some(p=>(p.trainingMaxBases??[]).some(b=>
+        b.discovery?.workoutId===snapshot.workoutId&&b.discovery.rowId===edited.id)))
+        return fail('HISTORY_PERCENTAGE_DISCOVERY_REASSESSMENT_REQUIRED',correctedReceiptId);
     const editedExercise=workoutExerciseBySlot(replay.state,edited.identity.slotId);
     // Only the latest verified top/backoff exposure can be corrected without
     // a separate downstream strength review. Later or ambiguous same-equipment

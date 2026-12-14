@@ -2648,7 +2648,7 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
                     configuration.preset!=='auto_coach'||source.kind!=='program'||
                     source.archivedBlocks?.length||source.customCatalogSnapshots||source.legacyContinuousMode||
                     source.legacyContinuousRehearsal||source.legacyPercentageMigration||source.legacyQueuedRenewal||
-                    source.peakEvent||source.futureBlockIntent||source.trainingMaxRegistry||
+                    source.peakEvent||source.futureBlockIntent||source.trainingMaxBases?.length||source.percentageRecalibrations?.length||
                     !['full_body','upper_lower','ppl','ulppl','pplul'].includes(source.preferences.split)||
                     source.preferences.weeklyVolumeRamp==='flat'||Object.keys(source.preferences.directSessionCaps??{}).length||
                     source.weeks.length<2||new Set(source.weeks.map(w=>w.blockId)).size!==1||

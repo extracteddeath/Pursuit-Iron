@@ -32,7 +32,7 @@ export async function fixtureSnapshot({workspace,today,scenario,stage,serial,gym
         assert.deepEqual(binding.binding.inventory,inventory);
     }
     return {schemaVersion:1,synthetic:true,scenario,stage,today,selectedPlanId:saved.plans[0].id,
-        clock:{timebaseId:'fixture-mounted-'+scenario,wallMs:Date.parse(today+'T15:00Z'),elapsedMs:0},
+        clock:{timebaseId:'fixture-mounted-'+scenario,wallMs:Math.max(Date.parse(today+'T15:00Z'),...((saved.finishedWorkouts??[]).map(x=>x.finishedAt+1))),elapsedMs:0},
         nextIdPrefix:'fixture-mounted-'+scenario+'-'+serial+'-',workspaceFingerprint:await fingerprint(saved),
         workspace:saved};
 }

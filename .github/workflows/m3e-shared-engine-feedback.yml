@@ -170,3 +170,4 @@ jobs:
           set -o pipefail
           node --test --test-name-pattern='earned GZCLP stage reconstruction rebuilds' rewrite-engine/browser-builder-draft.test.mjs | tee "$RUNNER_TEMP/feedback-earned-stage.log"
           grep -F 'M3E_EARNED_GZCLP_STAGE_RECONSTRUCTION' "$RUNNER_TEMP/feedback-earned-stage.log"
+          grep -F 'M3E_NONFINAL_GZCLP_STAGE_RECONSTRUCTION' "$RUNNER_TEMP/feedback-earned-stage.log"

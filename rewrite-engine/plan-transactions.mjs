@@ -1,4 +1,4 @@
-import {applyPlanOperation,fingerprint} from './plan-operations.mjs';
+import {applyPlanOperation,fingerprint,reviewAutomaticMinorCoachAdjustment} from './plan-operations.mjs';
 
 const key=v=>typeof v==='string'&&v.length>0&&v.length<=160;
 const fail=(reason,detail=null)=>({status:'transaction_unresolved',reason,detail});
@@ -8,7 +8,7 @@ const journal=w=>w.operationJournal??[];
 const validJournal=w=>Array.isArray(journal(w))&&journal(w).every(e=>key(e?.id)&&
     ['commit','undo','decline'].includes(e.kind)&&key(e.approvalFingerprint))&&
     new Set(journal(w).map(e=>e.id)).size===journal(w).length;
-const coachingOperations=new Set(['configure_coach_proposal_size','configure_continuous','migrate_continuous','configure_phase_strategy','advance_continuous',
+const coachingOperations=new Set(['configure_coach_proposal_size','configure_coach_minor_auto','configure_continuous','migrate_continuous','configure_phase_strategy','advance_continuous',
     'advance_legacy_queued_round','advance_future_intent','advance_future_topology','resolve_volume_experiment']);
 const validTime=n=>Number.isSafeInteger(n)&&n>=0&&n<=8640000000000000;
 const hash=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
@@ -61,9 +61,11 @@ function decisionMetadata(review,recordedAt){
         (p.operation==='advance_continuous'?(t.phaseSelection?'review_next_phase':firstNew?.coachRecoveryDecision?.action??firstNew?.coachMaintenanceDecision?.action):undefined);
     const sizeChange=p.operation==='configure_coach_proposal_size'?p.diff.find(x=>x.kind==='coach_proposal_size'):null;
     const sized=t.relativeCoachReview;
+    const minor=p.operation==='configure_coach_minor_auto'?p.diff.find(x=>x.kind==='coach_minor_auto'):null;
     return {sourcePlanRevision:p.sourcePlanRevision,resultPlanRevision:p.plan.revision,
         reason:action??p.operation,recordedAt:recordedAt??null,
         ...(sizeChange?{proposalSizeChange:{from:sizeChange.from,to:sizeChange.to}}:{}),
+        ...(minor?{minorAutoChange:{from:minor.from,to:minor.to}}:{}),
         ...(sized?{relativeSizeApplied:{size:sized.size,sourceWeekId:sized.sourceWeekId,
             scope:sized.status==='coach_sized_append_ready'?'same_phase':'separate_phase_review'}}:{})};
 }
@@ -80,6 +82,30 @@ function validSizeDecision(r){
         a&&Object.keys(a).sort().join(',')==='scope,size,sourceWeekId'&&proposalSize(a.size)&&
         key(a.sourceWeekId)&&['same_phase','separate_phase_review'].includes(a.scope);
 }
+// Only a real reviewed consent transaction can confer standing authority.
+// An undone setting is ignored as of the specified historical boundary.
+function activeMinorConsent(rows,planId,beforeRevision=Infinity){
+    const settings=rows.filter(r=>r.kind==='commit'&&r.operation==='configure_coach_minor_auto'&&
+        r.planId===planId&&r.workspaceRevision<beforeRevision&&!rows.some(u=>u.kind==='undo'&&
+            u.commitId===r.id&&u.workspaceRevision<beforeRevision));
+    const last=settings.at(-1);
+    return last?.decision?.minorAutoChange?.to===true?last:null;
+}
+function validMinorDecision(r,rows){
+    const d=r.decision,c=d?.minorAutoChange,a=d?.automaticMinorAdjustment;
+    if(r.kind==='commit'&&r.operation==='configure_coach_minor_auto'){
+        if(!c||Object.keys(c).sort().join(',')!=='from,to'||typeof c.from!=='boolean'||
+            typeof c.to!=='boolean'||c.from===c.to||!validDecision(d))return false;
+    }else if(c!==undefined)return false;
+    if(a===undefined)return true;
+    if(r.kind!=='commit'||r.operation!=='advance_continuous'||!a||
+        Object.keys(a).sort().join(',')!=='asOf,blockId,consentOperationId,scope,sourceWeekId'||
+        !key(a.blockId)||!key(a.sourceWeekId)||!key(a.consentOperationId)||!validTime(a.asOf)||a.asOf===0||
+        a.scope!=='bounded_accessory_reduction_only'||d.relativeSizeApplied?.scope!=='same_phase'||
+        d.relativeSizeApplied.sourceWeekId!==a.sourceWeekId||d.recordedAt!==a.asOf||!validDecision(d))return false;
+    return activeMinorConsent(rows,r.planId,r.workspaceRevision)?.id===a.consentOperationId;
+}
+const sameAutomaticRequest=(a,q)=>a&&q&&a.asOf===q.asOf&&a.blockId===q.blockId&&a.scope==='bounded_accessory_reduction_only';
 function validDecision(d){
     return d&&Number.isSafeInteger(d.sourcePlanRevision)&&d.sourcePlanRevision>=0&&
         Number.isSafeInteger(d.resultPlanRevision)&&d.resultPlanRevision===d.sourcePlanRevision+1&&
@@ -91,7 +117,7 @@ export function verifyCoachingDecisionLineage(w){
     if(!validJournal(w))return false;
     const rows=journal(w),used=new Set();
     for(const r of rows){
-        if(!validSizeDecision(r))return false;
+        if(!validSizeDecision(r)||!validMinorDecision(r,rows))return false;
         if(r.decision?.candidateFingerprint!==undefined&&!hash(r.decision.candidateFingerprint))return false;
         if(r.decision?.renewalSeed!==undefined&&(r.kind!=='decline'||r.operation!=='advance_continuous'||!validRenewalSeed(r.decision.renewalSeed)||!hash(r.decision.candidateFingerprint)))return false;
         if(r.decision?.reconsiders===undefined)continue;
@@ -108,7 +134,7 @@ export async function readCoachingDecisionHistory(workspace,{workspaceRevision,p
     if(!key(planId)||!workspace.plans?.some(p=>p.id===planId))return fail('COACHING_HISTORY_PLAN_REQUIRED');
     if(!Number.isSafeInteger(offset)||offset<0||!Number.isSafeInteger(limit)||limit<1||limit>50)
         return fail('INVALID_COACHING_HISTORY_PAGE');
-    if(!validJournal(workspace)||!journal(workspace).every(validSizeDecision))return fail('INVALID_OPERATION_JOURNAL');
+    if(!validJournal(workspace)||!journal(workspace).every(r=>validSizeDecision(r)&&validMinorDecision(r,journal(workspace))))return fail('INVALID_OPERATION_JOURNAL');
     const receipts=journal(workspace),commits=receipts.filter(r=>r.kind==='commit'&&r.planId===planId&&coachingOperations.has(r.operation));
     const entries=[];
     for(const c of commits){
@@ -131,6 +157,8 @@ export async function readCoachingDecisionHistory(workspace,{workspaceRevision,p
         entries.push({operationId:c.id,operation:c.operation,outcome:u?'undone':'approved',reason:c.decision?.reason??c.operation,
             recordedAt:c.decision?.recordedAt??null,sourcePlanRevision:c.decision?.sourcePlanRevision??null,
             ...(c.decision?.proposalSizeChange?{proposalSizeChange:structuredClone(c.decision.proposalSizeChange)}:{}),
+            ...(c.decision?.minorAutoChange?{minorAutoChange:structuredClone(c.decision.minorAutoChange)}:{}),
+            ...(c.decision?.automaticMinorAdjustment?{authority:'standing_consent',automaticMinorAdjustment:structuredClone(c.decision.automaticMinorAdjustment)}:{}),
             ...(c.decision?.relativeSizeApplied?{relativeSizeApplied:structuredClone(c.decision.relativeSizeApplied)}:{}),
             ...(c.decision?.reconsiders?{reconsiders:c.decision.reconsiders}:{}),
             resultPlanRevision:c.decision?.resultPlanRevision??null,workspaceRevision:c.workspaceRevision,
@@ -165,7 +193,7 @@ const replay=(w,r)=>({status:'transaction_already_applied',receipt:structuredClo
 // writing the supplied replacement, including the transaction journal.
 // A false result means nothing was written. A thrown/unknown result is
 // recoverable by re-reading the durable operation ID, never by regenerating.
-export async function commitPlanReview(store,review,approval,operationId,{selectPlan=false,recordedAt}={}){
+export async function commitPlanReview(store,review,approval,operationId,{selectPlan=false,recordedAt,automaticMinorRequest}={}){
     if(!hasStore(store)||!key(operationId)||approval?.accepted!==true||
         !key(review?.approvalFingerprint)||approval.fingerprint!==review.approvalFingerprint||
         (recordedAt!==undefined&&!validTime(recordedAt)))
@@ -175,8 +203,23 @@ export async function commitPlanReview(store,review,approval,operationId,{select
         if(!validJournal(current))return fail('INVALID_OPERATION_JOURNAL');
         const existing=journal(current).find(r=>r.id===operationId);
         if(existing)return existing.kind==='commit'&&existing.approvalFingerprint===review.approvalFingerprint&&
-            existing.decision?.reconsiders===approval.reconsideredDeclineId?
+            existing.decision?.reconsiders===approval.reconsideredDeclineId&&
+            (automaticMinorRequest===undefined?!existing.decision?.automaticMinorAdjustment:
+                sameAutomaticRequest(existing.decision?.automaticMinorAdjustment,automaticMinorRequest))?
             replay(current,existing):fail('OPERATION_ID_CONFLICT');
+        let automaticMinorAdjustment;
+        if(automaticMinorRequest!==undefined){
+            if(selectPlan||approval.reconsideredDeclineId!==undefined||
+                automaticMinorRequest.planId!==review.proposal?.sourcePlanId||recordedAt!==automaticMinorRequest.asOf||
+                !verifyCoachingDecisionLineage(current))return fail('AUTOMATIC_MINOR_COACH_EXACT_TRANSACTION_REQUIRED');
+            const consent=activeMinorConsent(journal(current),automaticMinorRequest.planId);
+            if(!consent)return fail('AUTOMATIC_MINOR_COACH_REVIEWED_CONSENT_REQUIRED');
+            const rebuilt=await reviewAutomaticMinorCoachAdjustment(current,automaticMinorRequest);
+            if(rebuilt.status!=='automatic_minor_coach_ready'||rebuilt.review.approvalFingerprint!==review.approvalFingerprint)
+                return fail('AUTOMATIC_MINOR_COACH_REVIEW_CHANGED',rebuilt.reason??null);
+            automaticMinorAdjustment={consentOperationId:consent.id,scope:rebuilt.consentScope,
+                sourceWeekId:rebuilt.sourceWeekId,asOf:automaticMinorRequest.asOf,blockId:automaticMinorRequest.blockId};
+        }
         const reconsider=approval.reconsideredDeclineId;
         let candidate;
         if(reconsider!==undefined){
@@ -201,7 +244,8 @@ export async function commitPlanReview(store,review,approval,operationId,{select
         const receipt={id:operationId,kind:'commit',operation:review.proposal.operation,planId,
             approvalFingerprint:review.approvalFingerprint,workspaceRevision:next.revision,
             ...(coachingOperations.has(review.proposal.operation)?{decision:{...decisionMetadata(review,recordedAt),
-                ...(reconsider!==undefined?{candidateFingerprint:candidate,reconsiders:reconsider}:{})}}:{})};
+                ...(reconsider!==undefined?{candidateFingerprint:candidate,reconsiders:reconsider}:{}),
+                ...(automaticMinorAdjustment?{automaticMinorAdjustment}:{})}}:{})};
         next.operationJournal=[...structuredClone(journal(current)),receipt];
         // Browser creation and plan acceptance select their resulting plan
         // in the same CAS, not a second write after the review is saved.
@@ -218,10 +262,35 @@ export async function commitPlanReview(store,review,approval,operationId,{select
         if(swapped!==true){
             const latest=await store.read(),r=journal(latest).find(e=>e.id===operationId);
             if(r?.kind==='commit'&&r.approvalFingerprint===review.approvalFingerprint&&
-                r.decision?.reconsiders===approval.reconsideredDeclineId)return replay(latest,r);
+                r.decision?.reconsiders===approval.reconsideredDeclineId&&
+                (automaticMinorRequest===undefined?!r.decision?.automaticMinorAdjustment:
+                    sameAutomaticRequest(r.decision?.automaticMinorAdjustment,automaticMinorRequest)))return replay(latest,r);
             return fail('CONCURRENT_WORKSPACE_CHANGE');
         }
         return {status:'transaction_committed',receipt,workspace:next};
+    }catch(e){return fail('PERSISTENCE_RESULT_UNKNOWN',String(e?.message??e));}
+}
+// Invoked by a scheduling/controller owner at a completed boundary. It
+// derives the entire candidate internally and the commit re-derives it
+// under the real CAS. No per-candidate consent is invented by a view.
+export async function commitAutomaticMinorCoachAdjustment(store,request){
+    if(!hasStore(store)||!key(request?.operationId)||!key(request.planId)||
+        !key(request.blockId)||!validTime(request.asOf)||request.asOf===0)
+        return fail('INVALID_AUTOMATIC_MINOR_COACH_REQUEST');
+    try{
+        const current=await store.read();
+        if(!verifyCoachingDecisionLineage(current))return fail('INVALID_OPERATION_JOURNAL');
+        const existing=journal(current).find(r=>r.id===request.operationId);
+        if(existing)return existing.kind==='commit'&&existing.planId===request.planId&&
+            sameAutomaticRequest(existing.decision?.automaticMinorAdjustment,request)?
+            replay(current,existing):fail('OPERATION_ID_CONFLICT');
+        if(current.revision!==request.expectedWorkspaceRevision)return fail('AUTOMATIC_MINOR_COACH_STALE_OR_ACTIVE');
+        if(!activeMinorConsent(journal(current),request.planId))return fail('AUTOMATIC_MINOR_COACH_REVIEWED_CONSENT_REQUIRED');
+        const reviewed=await reviewAutomaticMinorCoachAdjustment(current,request);
+        if(reviewed.status!=='automatic_minor_coach_ready')return fail(reviewed.reason,reviewed.detail);
+        const {review}=reviewed;
+        return commitPlanReview(store,review,{accepted:true,fingerprint:review.approvalFingerprint},
+            request.operationId,{recordedAt:request.asOf,automaticMinorRequest:request});
     }catch(e){return fail('PERSISTENCE_RESULT_UNKNOWN',String(e?.message??e));}
 }
 export async function undoPlanCommit(store,request){

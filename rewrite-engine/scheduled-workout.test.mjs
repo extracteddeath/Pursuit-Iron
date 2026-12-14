@@ -883,7 +883,11 @@ test('actual reviewed history correction undo restores exact evidence without re
     assert.equal(restored.events.at(-1).undoCorrectionId,'history-correction');
     assert.deepEqual(saved.plans,original.plans);
     assert.deepEqual(saved.finishedWorkouts.slice(1),original.finishedWorkouts.slice(1));
-    assert.deepEqual(saved.coachingReceipts,original.coachingReceipts);
+    const expectedReceipts=original.coachingReceipts.map(receipt=>receipt.workoutId===snapshot.workoutId?
+        {...receipt,sessionRevision:restored.revision}:receipt);
+    assert.equal(restored.revision,snapshot.revision+2);
+    assert.deepEqual(saved.coachingReceipts,expectedReceipts);
+    assert.deepEqual(saved.coachingReceipts.filter(r=>r.workoutId===snapshot.workoutId),workoutReceipts(restored).receipts);
     assert.deepEqual(reviewScheduledPerformance(saved),reviewScheduledPerformance(original));
     assert.deepEqual(restoreWorkout(JSON.parse(JSON.stringify(restored))).state,restored);
     assert.equal((await controller.event(review.proposal.request)).reason,'ALREADY_APPLIED');

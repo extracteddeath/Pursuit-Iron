@@ -843,7 +843,7 @@ test('finished straight-set history corrections append an audit event and rebuil
     assert.equal(committed.status,'training_ready');assert.deepEqual(saved,next);
 });
 
-test('observed muscle dose uses replayed four-week history and distinguishes progress from stalled performance',()=>{
+test('observed muscle dose uses replayed four-week history and distinguishes progress from stalled performance',async()=>{
     for(const progressing of [true,false]){
         let w=setup();const p=w.plans[0];
         p.weeks=[1,2,3,4].map(week);delete p.calendar;

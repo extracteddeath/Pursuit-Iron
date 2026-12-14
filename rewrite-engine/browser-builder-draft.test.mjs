@@ -2666,3 +2666,46 @@ for(const highVolume of [false,true])test('actual custom builder fixed program c
     console.log('M3E_CUSTOM_FIXED_ADAPTIVE_RENEWAL',JSON.stringify({actualBuilder:true,actualScreen:true,authoredDays:authored,strictCalendar:true,
         completedOriginalWorkouts:4*intents.length,completedRenewedWorkouts:intents.length,highVolume,renewedSets:next.audit.workingSets,historyUnchanged:true,undoReapply:true,coldReplay:true}));
 });
+
+
+test('actual advanced accessory cap composes with flat ramp and direct session caps without changing dose bounds',async()=>{
+    const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
+    const {compileAutomaticIntent,planAutomaticCycle}=await import('./automatic-intent.mjs');
+    const {reviewPlanOperation,applyPlanOperation}=await import('./plan-operations.mjs');
+    const q={...choices,name:'Composed accessory cap fixture',operation:'create_program',goal:'manual',split:'full_body',count:3,
+        experience:'intermediate',volumeApproach:'balanced',minutes:120,barbellCap:2,automaticPairing:'none',strengthStyle:'straight_curve',
+        equipment:['barbell','bench','rack','dumbbell','machine','cable','smith','inclinebench','leg_press','bands'],
+        musclePriorities:{},anchors:[],excludedExerciseIds:[],phases:[{phase:'hypertrophy_accumulation',weeks:3}],
+        maximumAccessorySets:3,weeklyVolumeRamp:'flat',directSessionCaps:{chest:4,biceps:4}};
+    const draft={choices:q,lift:null,step:2},store=openBuilderDraftStore({scope:'accessory-cap',storage:inMemoryStorage()});
+    assert.equal(store.write(draft),true);assert.deepEqual(store.read(),draft);
+    assert.equal(normalizeBuilderChoices({...q,maximumAccessorySets:1}).reason,'ACCESSORY_SET_CAP_ORDINARY_FINITE_HYPERTROPHY_REQUIRED');
+    const normalized=normalizeBuilderChoices(q),defaulted=normalizeBuilderChoices({...q,maximumAccessorySets:undefined});
+    assert.equal(normalized.status,'builder_ready',JSON.stringify(normalized));assert.equal(defaulted.status,'builder_ready');
+    assert.equal(defaulted.input.phases[0].maximumAccessorySets,4);
+    const input={...normalized.input,catalog:EXERCISES};
+    const compiled=compileAutomaticIntent(input),original=compileAutomaticIntent({...defaulted.input,catalog:EXERCISES});
+    assert.equal(compiled.status,'automatic_intent_compiled');assert.equal(original.status,'automatic_intent_compiled');
+    assert.deepEqual(compiled.contract.athleteDoseBounds,original.contract.athleteDoseBounds);
+    const built=planAutomaticCycle(input);assert.equal(built.status,'cycle_constructed_for_review',JSON.stringify(built).slice(0,6000));
+    for(const wk of built.proposal.weeks){
+        assert.equal(wk.audit.status,'pass');
+        for(const day of wk.sessions){
+            assert.ok(day.exercises.filter(e=>e.prescription.role.startsWith('hypertrophy_')).every(e=>e.sets>=2&&e.sets<=3));
+            for(const [muscle,cap] of Object.entries(q.directSessionCaps)){
+                const dose=day.exercises.reduce((n,e)=>n+(EXERCISES.find(x=>x.id===e.exerciseId)?.muscles[muscle]?.credit===1?e.sets:0),0);
+                assert.ok(dose<=cap);
+            }
+        }
+    }
+    const w={revision:0,plans:[],history:[]};
+    const review=await reviewPlanOperation(w,{operation:'create_program',expectedWorkspaceRevision:0,targetPolicyVersion:'rewrite-v1',newPlanId:'accessory-cap',
+        preferences:normalized.preferences,construction:{kind:'automatic',preferences:normalized.preferences,input},calendar:normalized.calendar,recordConstructionRecipe:true});
+    assert.equal(review.status,'operation_review',JSON.stringify(review).slice(0,3000));
+    const applied=await applyPlanOperation(w,review,{accepted:true,fingerprint:review.approvalFingerprint});
+    assert.equal(applied.status,'operation_applied_for_persistence');
+    assert.equal(applied.workspace.plans[0].preferences.maximumAccessorySets,3);
+    assert.equal(applied.workspace.plans[0].constructionRecipe.input.phases[0].maximumAccessorySets,3);
+    console.log('M3E_ADVANCED_ACCESSORY_CAP_COMPOSITION',JSON.stringify({actualConstruction:true,cap:3,flatRamp:true,directCaps:true,weeklyBoundsUnchanged:true,
+        noSingleSets:true,recipePersisted:true,weeklySets:built.proposal.weeks.map(w=>w.audit.workingSets)}));
+});

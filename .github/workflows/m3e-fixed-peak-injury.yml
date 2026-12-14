@@ -28,3 +28,6 @@ jobs:
 
       - name: Actual standalone removal preflight
         run: node --test --test-name-pattern='actual standalone finished workout removal preflight' rewrite-engine/scheduled-workout.test.mjs
+
+      - name: Actual composed advanced accessory cap
+        run: node --test --test-name-pattern='actual advanced accessory cap composes' rewrite-engine/browser-builder-draft.test.mjs

@@ -2822,7 +2822,7 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
                     source.legacyContinuousRehearsal||source.legacyPercentageMigration||source.legacyQueuedRenewal||
                     source.peakEvent||source.futureBlockIntent||source.trainingMaxBases?.length||source.percentageRecalibrations?.length||
                     (!['full_body','upper_lower','ppl','ulppl','pplul'].includes(source.preferences.split)&&!exactCustomTopology)||
-                    source.preferences.weeklyVolumeRamp==='flat'||Object.keys(source.preferences.directSessionCaps??{}).length||
+                    source.preferences.weeklyVolumeRamp==='flat'||source.preferences.maximumAccessorySets!==undefined||Object.keys(source.preferences.directSessionCaps??{}).length||
                     source.weeks.length<2||blocks.size>4||
                     (multiBlock&&source.weeks.filter(w=>w.blockId===source.weeks.at(-1).blockId).length<2)||
                     source.weeks.some(w=>!supportedPhase(w)||w.audit?.status!=='pass'||

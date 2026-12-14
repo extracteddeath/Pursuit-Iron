@@ -183,6 +183,11 @@ export function normalizeBuilderChoices(q){
         q.phases.some(p=>!BUILDER_PHASES.includes(p.phase)||!integer(p.weeks,1,104))||
         q.phases.reduce((n,p)=>n+p.weeks,0)>104||
         q.operation==='create_program'&&q.phases.length!==1)return fail('INVALID_BUILDER_CHOICES');
+    if(q.maximumAccessorySets!==undefined&&(!integer(q.maximumAccessorySets,2,8)||q.operation!=='create_program'||
+        q.phases.length!==1||q.phases[0].phase!=='hypertrophy_accumulation'||
+        !['full_body','upper_lower','ppl','ulppl','pplul','custom'].includes(q.split)||
+        q.automaticPairing&&q.automaticPairing!=='none'||q.personalExerciseIds?.length||q.anchors.some(a=>a.percentage!==undefined)))
+        return fail('ACCESSORY_SET_CAP_ORDINARY_FINITE_HYPERTROPHY_REQUIRED');
     if(q.weeklyVolumeRamp==='flat'&&(q.operation!=='create_program'||q.phases.length!==1||q.phases[0].phase!=='hypertrophy_accumulation'||
         !['full_body','upper_lower','ppl','ulppl','pplul','custom','full_body_patterns'].includes(q.split)))return fail('FLAT_VOLUME_RAMP_ORDINARY_FINITE_HYPERTROPHY_REQUIRED');
     if(q.directSessionCaps!==undefined&&(!validDirectSessionCaps(q.directSessionCaps)||q.operation!=='create_program'||
@@ -256,6 +261,7 @@ export function normalizeBuilderChoices(q){
     const preferences={name:q.name.trim(),split:q.split,days:q.count,minutes:q.minutes,experience:q.experience,
         ...(q.split==='custom'?{customDayIntents:[...q.customDayIntents]}:{}),
         ...(personalExerciseIds.length?{personalExerciseIds:[...personalExerciseIds]}:{}),
+        ...(q.maximumAccessorySets!==undefined?{maximumAccessorySets:q.maximumAccessorySets}:{}),
         ...(q.directSessionCaps!==undefined?{directSessionCaps:structuredClone(q.directSessionCaps)}:{}),
         ...(q.weeklyVolumeRamp!==undefined?{weeklyVolumeRamp:q.weeklyVolumeRamp}:{}),
         volumeApproach:q.volumeApproach,musclePriorities:structuredClone(q.musclePriorities),
@@ -271,7 +277,7 @@ export function normalizeBuilderChoices(q){
         allowTricepsOnLower:q.allowTricepsOnLower,allowSupersets:q.allowSupersets,
         excludedExerciseIds:[...q.excludedExerciseIds],strengthExposureMode:'auto',strengthStyle:q.strengthStyle,
         phases:q.phases.map((p,i)=>({id:'block'+i,phase:p.phase,weeks:p.weeks,
-            maximumAccessorySets:q.volumeApproach==='high_volume'?5:4,
+            maximumAccessorySets:q.maximumAccessorySets??(q.volumeApproach==='high_volume'?5:4),
             ...(q.directSessionCaps!==undefined?{directSessionCaps:structuredClone(q.directSessionCaps)}:{}),
             ...(q.weeklyVolumeRamp!==undefined?{weeklyVolumeRamp:q.weeklyVolumeRamp}:{}),
             anchors:q.anchors.map(a=>{

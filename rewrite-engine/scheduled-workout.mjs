@@ -71,7 +71,8 @@ function loadContext(week,e){
 // working exposures. Exclude them from progression only after exact replay
 // and reconciliation, not just because a saved flag claims abandonment.
 function verifiedAbandonedCalibration(workspace,snapshot){
-    if(!snapshot?.abandonedPercentageDiscovery||!snapshot.events?.some(e=>e.type==='abandon_percentage_discovery'))return false;
+    if(!snapshot?.abandonedPercentageDiscovery||!snapshot.events?.some(e=>e.type==='abandon_percentage_discovery')||
+        workspace.plans.some(p=>(p.trainingMaxBases??[]).some(b=>b.discovery?.workoutId===snapshot.workoutId)))return false;
     const replay=restoreWorkout(snapshot);
     if(replay.status!=='session_ready'||JSON.stringify(replay.state)!==JSON.stringify(snapshot))return false;
     const receipts=workoutReceipts(replay.state);
@@ -90,6 +91,7 @@ export function verifySameWorkoutPercentageBasis(workspace,basis,asOf){
     const snapshot=snapshots[0],replay=restoreWorkout(snapshot);
     if(replay.status!=='session_ready'||replay.state.status!=='finished'||snapshot.finishedAt>asOf||
         JSON.stringify(replay.state)!==JSON.stringify(snapshot))return false;
+    if(replay.state.abandonedPercentageDiscovery)return false;
     const state=replay.state,decision=state.percentageDiscoveries?.find(x=>x.slotId===basis.identity.slotId),
         source=state.rows.find(r=>r.id===d.rowId);
     if(!decision||JSON.stringify(decision.basis)!==JSON.stringify(basis)||source?.kind!=='warmup'||
@@ -812,8 +814,10 @@ function startWorkout(workspace,request,shadow){
         new Set(request.equipment.map(e=>e.slotId)).size!==request.equipment.length)
         return fail('EXACT_EQUIPMENT_BINDINGS_REQUIRED');
     const discoverySlots=request.percentageDiscoverySlotIds;
-    if(discoverySlots!==undefined&&(!Array.isArray(discoverySlots)||discoverySlots.length!==1||
-        !session.exercises.some(e=>e.slotId===discoverySlots[0]&&e.prescription?.percentageProtocol)||
+    if(discoverySlots!==undefined&&(!Array.isArray(discoverySlots)||!int(discoverySlots.length,1,2)||
+        new Set(discoverySlots).size!==discoverySlots.length||
+        !discoverySlots.every(id=>session.exercises.some(e=>e.slotId===id&&e.prescription?.percentageProtocol))||
+        new Set(session.exercises.filter(e=>discoverySlots.includes(e.slotId)).map(e=>e.exerciseId)).size!==discoverySlots.length||
         typeof plan.preferences.includeWarmups!=='boolean'||shadow||request.shortSession||request.sessionSubstitution||request.readiness?.temporaryLoads||
         source.peakEvent||source.customCatalogSnapshots||source.legacyContinuousRehearsal))
         return fail('SAME_WORKOUT_PERCENTAGE_DISCOVERY_SCOPE_REQUIRED');
@@ -1594,6 +1598,11 @@ function startWorkout(workspace,request,shadow){
         if(shortReview.status!=='short_session_review'||q.accepted!==true||
             JSON.stringify(q.review)!==JSON.stringify(shortReview))return fail('EXACT_SHORT_SESSION_REVIEW_REQUIRED',shortReview);
     }
+    if(discoverySlots?.length>1){
+        const audit=week.audit?.days?.find(d=>d.dayId===session.dayId),cap=week.constructionLimits?.days?.find(d=>d.dayId===session.dayId);
+        const added=timingExercises.reduce((n,e)=>n+Math.max(0,e.setupSeconds-session.exercises.find(x=>x.slotId===e.slotId).setupSeconds),0);
+        if(audit&&cap&&audit.seconds+added>cap.maximumSeconds)return fail('CALIBRATION_EXCEEDS_AUDITED_SESSION_TIME',session.dayId);
+    }
     if(shadow){
         const caps=plan.legacyPercentageMigration.sessionCaps;
         const cap=Array.isArray(caps)&&caps.find(c=>c.weekId===week.id&&c.dayId===session.dayId);
@@ -2339,6 +2348,17 @@ function applyScheduledWorkoutEventInternal(workspace,request,clockReviewed){
     const plan=structuredClone(source),done=plan.calendar.entries.find(e=>e.id===entry.id);
     if(applied.state.abandonedPercentageDiscovery){
         if(receipts.receipts.length||receipts.extensionReceipts.length)return fail('ABANDONED_CALIBRATION_RECEIPT_CONFLICT');
+        // All decisions in this active occurrence were reconciled above. A partial
+        // multi-slot abandonment revokes exactly those initial bases, not other
+        // plan history. The abandoned snapshot retains its full event stream.
+        const decisions=state.percentageDiscoveries??[];
+        if(decisions.length){
+            const owned=(plan.trainingMaxBases??[]).filter(b=>b.discovery?.workoutId===state.workoutId);
+            if(owned.length!==decisions.length||decisions.some(d=>!owned.some(b=>JSON.stringify(b)===JSON.stringify(d.basis))))
+                return fail('ABANDONED_CALIBRATION_REGISTRY_CONFLICT');
+            plan.trainingMaxBases=plan.trainingMaxBases.filter(b=>!owned.some(x=>JSON.stringify(x)===JSON.stringify(b)));
+            if(!validTrainingMaxRegistry(plan))return fail('ABANDONED_CALIBRATION_REGISTRY_CONFLICT');
+        }
         done.status='planned';delete done.workoutId;delete done.startedOn;
         if(scheduleMode(plan.calendar)==='flexible')done.date=null;
         const week=plan.weeks.find(w=>w.id===entry.weekId);

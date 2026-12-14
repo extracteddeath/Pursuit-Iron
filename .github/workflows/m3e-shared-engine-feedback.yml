@@ -184,3 +184,4 @@ jobs:
           grep -F 'M3E_ABANDONED_CALIBRATION_REOPEN_INTEGRITY' "$RUNNER_TEMP/feedback-same-workout-percentage.log"
           test "$(grep -c '^# M3E_SAME_WORKOUT_PERCENTAGE_METHOD' "$RUNNER_TEMP/feedback-same-workout-percentage.log")" -eq 5
           grep -F 'M3E_SAME_WORKOUT_PERCENTAGE_WARMUPS' "$RUNNER_TEMP/feedback-same-workout-percentage.log"
+          grep -F 'M3E_SAME_WORKOUT_PERCENTAGE_MULTISLOT' "$RUNNER_TEMP/feedback-same-workout-percentage.log"

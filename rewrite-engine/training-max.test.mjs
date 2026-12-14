@@ -8,7 +8,7 @@ import {initializeCalendar,calendarToday} from './training-calendar.mjs';
 import {startScheduledWorkout,applyScheduledWorkoutEvent,applyClockedScheduledTraining,reviewScheduledClockRecovery} from './scheduled-workout.mjs';
 const identity={exerciseId:'barbell_bench',slotId:'upper:bench',gymId:'g',equipmentInstanceId:'bar',attachmentId:'none'};
 const inventory={kind:'grid',unit:'lb',minimum:45,maximum:400,increment:5};
-function setup(scheme='531',tier='t1'){
+function setup(scheme='531',tier='t1',second=false){
     const waveWeeks=scheme==='531'?4:3;
     const p={id:'p',revision:1,policyVersion:'v1',preferences:{includeWarmups:false},trainingMaxBases:[],
         weeks:Array.from({length:scheme==='531'?8:waveWeeks},(_,i)=>{
@@ -21,6 +21,11 @@ function setup(scheme='531',tier='t1'){
                         progressionMethod:'percentage',progressionSelection:{source:'manual',reason:'AUTHORED_PERCENTAGE_PROTOCOL'},
                         percentageProtocol:protocol}}]}]};
         })};
+    if(second)for(const w of p.weeks){
+        const base=w.sessions[0].exercises[0],protocol=compilePercentagePrescription({scheme,tier:'t2',blockId:w.blockId,week:w.weekInBlock,weeks:waveWeeks,phase:w.phase});
+        w.sessions[0].exercises.push({...structuredClone(base),slotId:'upper:rdl',exerciseId:'rdl',sets:protocol.rows.length,
+            prescription:{...structuredClone(base.prescription),role:'secondary_strength',reps:[Math.min(...protocol.rows.map(r=>r.reps)),Math.max(...protocol.rows.map(r=>r.reps))],percentageProtocol:protocol}});
+    }
     const calendar=initializeCalendar(p);assert.equal(calendar.status,'calendar_ready',calendar.reason);
     p.calendar=calendar.calendar;
     return {revision:0,plans:[p]};
@@ -400,4 +405,68 @@ for(const [scheme,tier,expectedLoads,withWarmups=false] of [['531','t1',[75,85,9
         trainingMax:116.55,issuedLoads:expectedLoads,nextWeekIssuance:true,abandonedActualRetained:true,sameOccurrenceReopened:true}));
     if(withWarmups)console.log('M3E_SAME_WORKOUT_PERCENTAGE_WARMUPS',JSON.stringify({actualScreen:true,preparationRows:prepCount,calibrationRows:1,workingSets:expectedLoads.length,abandonReopen:true,orderedPreparation:true,atomicCAS:true,coldReplay:true,nextWeekIssuance:true,receiptSeparation:true}));
     else console.log('M3E_SAME_WORKOUT_PERCENTAGE_METHOD',JSON.stringify({scheme,tier,workingSets:expectedLoads.length,issuedLoads:expectedLoads,actualScreen:true,atomicCAS:true,coldReplay:true,nextWeekIssuance:true}));
+});
+
+
+test('actual same workout percentage calibration approval supports two independent slots with atomic partial abandonment',async()=>{
+    const {reviewGymRegistryUpdate,applyGymRegistryUpdate}=await import('./gym-registry.mjs');
+    const {createTrainingScreenSession}=await import('./browser-training-screen.mjs');
+    const {createBrowserTrainingController}=await import('./browser-training-controller.mjs');
+    const {fingerprint}=await import('./plan-operations.mjs');
+    const {workoutReceipts}=await import('./session-runtime.mjs');
+    const slots=[identity.slotId,'upper:rdl'];
+    let w=setup('rippler','t1',true),serial=0,elapsedMs=0,day='2026-12-01',failCAS=false;
+    const gym={id:'g',label:'Gym',active:true,equipment:['barbell','rack','bench'],stocks:[{id:'stock',label:'Bar stock',inventory}],
+        movements:['barbell_bench','rdl'].map(exerciseId=>({exerciseId,defaultId:'bar',variants:[{id:'bar',label:'Bar',active:true,stockId:'stock',attachments:['none'],defaultAttachmentId:'none'}]}))};
+    const q={operationId:'multi-calibration-gym',expectedWorkspaceRevision:0,expectedRegistryRevision:0,defaultGymId:'g',gyms:[gym]};
+    const gr=await reviewGymRegistryUpdate(w,q);assert.equal(gr.status,'gym_registry_review',JSON.stringify(gr));
+    w=(await applyGymRegistryUpdate(w,{request:q,review:gr,approval:{accepted:true,fingerprint:gr.approvalFingerprint}})).workspace;
+    const store={read:async()=>structuredClone(w),compareAndSwap:async(expected,next)=>{
+        if(failCAS||expected.revision!==w.revision||expected.fingerprint!==await fingerprint(w))return false;
+        w=structuredClone(next);return true;
+    }};
+    const reopen=()=>createTrainingScreenSession(createBrowserTrainingController(store),{today:()=>day,
+        clock:()=>({timebaseId:'multi-calibration',elapsedMs,wallMs:Date.parse(day+'T15:00Z')+elapsedMs}),newId:()=> 'multi-cal-'+(++serial)});
+    let screen=reopen();await screen.read();
+    const startBoth=async()=>{const review=await screen.reviewStart({workspaceRevision:w.revision,percentageDiscoverySlotIds:slots});
+        assert.equal(review.status,'workout_start_review',JSON.stringify(review).slice(0,4000));assert.equal((await screen.acceptStart()).status,'training_ready');};
+    const event=async(type,extra={})=>{elapsedMs+=1000;return screen.event({workspaceRevision:w.revision,workoutRevision:w.activeWorkout.revision,type,...extra});};
+    const review=slotId=>screen.reviewSameWorkoutPercentage({workspaceRevision:w.revision,workoutRevision:w.activeWorkout.revision,slotId});
+    const approve=r=>screen.acceptSameWorkoutPercentage({workspaceRevision:w.revision,workoutRevision:w.activeWorkout.revision,review:r,accepted:true});
+    const abandon=()=>screen.abandonSameWorkoutPercentage({workspaceRevision:w.revision,workoutRevision:w.activeWorkout.revision,slotId:slots[1],accepted:true});
+    const calibrate=async(slotId,load)=>{const row=w.activeWorkout.rows.find(r=>r.identity.slotId===slotId&&r.kind==='warmup');
+        assert.equal((await event('complete',{rowId:row.id,actual:{load,reps:5,rir:2,unit:'lb'}})).status,'training_ready');
+        const r=await review(slotId);assert.equal(r.status,'same_workout_percentage_review',JSON.stringify(r).slice(0,4000));return r;};
+    await startBoth();const priorId=w.activeWorkout.workoutId,original=structuredClone(w.activeWorkout.issuance);
+    const a=await calibrate(slots[0],105);assert.equal((await approve(a)).status,'training_ready');
+    assert.equal(w.plans[0].trainingMaxBases.length,1);
+    const working=w.activeWorkout.rows.find(r=>r.identity.slotId===slots[0]&&r.kind==='working');
+    assert.equal((await event('complete',{rowId:working.id,actual:{load:working.target.load,reps:working.target.reps,rir:working.target.rir,unit:'lb'}})).reason,'ALL_PERCENTAGE_CALIBRATIONS_REQUIRE_APPROVAL');
+    assert.equal((await event('skip',{rowId:working.id})).reason,'ALL_PERCENTAGE_CALIBRATIONS_REQUIRE_APPROVAL');
+    w=JSON.parse(JSON.stringify(w));screen=reopen();await screen.read();
+    assert.deepEqual(w.activeWorkout.issuance,original);
+    const pending=await calibrate(slots[1],125);assert.equal(pending.basis.load,138.75);
+    const partial=structuredClone(w);failCAS=true;assert.equal((await abandon()).reason,'CONCURRENT_WORKSPACE_CHANGE');failCAS=false;assert.deepEqual(w,partial);
+    assert.equal((await abandon()).reason,'PERCENTAGE_CALIBRATION_ABANDONED');
+    assert.equal(w.activeWorkout,null);assert.deepEqual(w.plans[0].trainingMaxBases,[]);assert.deepEqual(w.coachingReceipts,[]);
+    assert.equal(w.warmupReceipts.length,2);assert.equal(w.finishedWorkouts[0].workoutId,priorId);
+    assert.deepEqual(w.finishedWorkouts[0].abandonedPercentageDiscovery.revokedBasisRevisions,[a.basis.revision]);
+    assert.deepEqual(restoreWorkout(w.finishedWorkouts[0]).state,w.finishedWorkouts[0]);
+    assert.equal(w.plans[0].weeks[0].status,'planned');
+    await startBoth();const id=w.activeWorkout.workoutId;assert.notEqual(id,priorId);
+    const first=await calibrate(slots[0],105);assert.equal((await approve(first)).status,'training_ready');
+    const second=await calibrate(slots[1],125);assert.equal((await approve(second)).status,'training_ready');
+    assert.deepEqual(w.plans[0].trainingMaxBases.map(b=>b.load),[116.55,138.75]);
+    assert.notEqual((await abandon()).status,'training_ready');
+    w=JSON.parse(JSON.stringify(w));screen=reopen();await screen.read();
+    for(const row of w.activeWorkout.rows.filter(r=>r.kind==='working'))assert.equal((await event('complete',{rowId:row.id,actual:{load:row.target.load,reps:row.target.reps,rir:row.target.rir,unit:'lb'}})).status,'training_ready');
+    assert.equal((await event('finish')).status,'training_ready');
+    const done=w.finishedWorkouts.at(-1),receipts=workoutReceipts(restoreWorkout(done).state);
+    assert.equal(receipts.receipts.length,2);assert.deepEqual(receipts.receipts.map(r=>r.sets.length),[5,3]);assert.equal(receipts.warmupReceipts.length,2);
+    assert.deepEqual(receipts.receipts,w.coachingReceipts);
+    day='2026-12-08';elapsedMs=0;
+    const next=await screen.reviewStart({workspaceRevision:w.revision});assert.equal(next.status,'workout_start_review',JSON.stringify(next).slice(0,4000));
+    assert.equal((await screen.acceptStart()).status,'training_ready');
+    assert.deepEqual(w.activeWorkout.issuance.exercises.map(e=>e.percentageBasis.load),[116.55,138.75]);
+    console.log('M3E_SAME_WORKOUT_PERCENTAGE_MULTISLOT',JSON.stringify({actualScreen:true,slots:2,partialApproval:true,allWorkLocked:true,atomicAbandonment:true,revokedExactBasis:true,auxiliaryActualsRetained:true,coldReplay:true,workingSets:8,nextWeekIssuance:true}));
 });

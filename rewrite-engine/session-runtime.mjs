@@ -1107,6 +1107,8 @@ function reduceWorkoutInternal(state,event,replay){
             return refuse('DEFERRED_PERCENTAGE_COMPOSITION_REQUIRES_REVIEW');
         const unresolved=deferred.some(e=>!state.percentageDiscoveries?.some(d=>d.slotId===e.identity.slotId));
         if(unresolved&&row&&!ex&&['complete','skip'].includes(event.type))return refuse('CALIBRATION_MUST_BE_RESOLVED_FIRST');
+        if(deferred.length>1&&unresolved&&row?.kind==='working'&&['complete','skip'].includes(event.type))
+            return refuse('ALL_PERCENTAGE_CALIBRATIONS_REQUIRE_APPROVAL');
         if(event.type==='finish'&&unresolved)
             return refuse('DEFERRED_PERCENTAGE_APPROVAL_REQUIRED');
         if(ex){
@@ -1180,17 +1182,20 @@ function reduceWorkoutInternal(state,event,replay){
     }
     switch(event.type){
         case 'abandon_percentage_discovery':{
-            const selected=deferred[0],slotId=selected?.identity.slotId;
+            const selected=deferred.find(e=>e.identity.slotId===event.slotId),slotId=selected?.identity.slotId;
+            const decisions=state.percentageDiscoveries??[];
             if(event.approved!==true||row||event.actual!==undefined||event.target!==undefined||
-                deferred.length!==1||event.slotId!==slotId||state.percentageDiscoveries?.length||
-                state.rows.some(r=>r.status==='performed'&&(r.kind!=='warmup'||r.identity.slotId!==slotId)))
+                !selected||!int(deferred.length,1,2)||decisions.some(d=>d.slotId===slotId)||
+                state.rows.some(r=>r.status==='performed'&&(r.kind!=='warmup'||!deferred.some(e=>e.identity.slotId===r.identity.slotId)))||
+                (deferred.length===1&&decisions.length)||
+                (deferred.length>1&&state.events.some(e=>['complete','skip'].includes(e.type)&&state.rows.some(r=>r.id===e.rowId&&r.kind==='working'))))
                 return refuse('EXACT_UNAPPROVED_CALIBRATION_ABANDONMENT_REQUIRED');
             // Reopen the scheduled occurrence at the owner boundary. The
             // calibration itself remains a finished, replayable actual.
             for(const r of next.rows.filter(r=>r.status==='pending')){
                 r.status='skipped';r.completedAt=event.at;r.omissionReason='CALIBRATION_ABANDONED';
             }
-            next.abandonedPercentageDiscovery={slotId,eventId:event.id};
+            next.abandonedPercentageDiscovery={slotId,eventId:event.id,...(deferred.length>1?{revokedBasisRevisions:decisions.map(d=>d.basis.revision)}:{})};
             next.status='finished';next.finishedAt=event.at;next.timer=null;
             break;
         }

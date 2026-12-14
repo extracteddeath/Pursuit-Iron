@@ -2673,7 +2673,13 @@ for(const scenario of ['ordinary','focused','composed','composed_recovery','comp
                     assert.equal(startScheduledWorkout(w,forged).reason,'PRODUCTIVE_REENTRY_CALIBRATION_APPROVAL_MISMATCH');
                     assert.deepEqual(w,unchanged);
                     console.log('M3E_PRODUCTIVE_REENTRY_CALIBRATION_REVIEW',JSON.stringify({slotId,normalBoundary:q.normalBoundary,targets:q.targets,
-                        exactConsent:true,forgedRefused:true,noWrite:true,stockIncrement:fine?0.1:1}));
+                        exactConsent:true,forgedRefused:true,noWrite:true,repFlex:!!q.context.repFlex,inRange:q.targets.every(t=>t.reps>=q.context.reps[0]&&t.reps<=q.context.reps[1]),stockIncrement:fine?0.1:1}));
+                }
+                if(!restoration.reentryCalibration&&!restoration.omittedRecoveryCalibration&&week.coachRecoveryDecision.nativeReplay){
+                    const forged=structuredClone(req),bad=forged.equipment.find(e=>e.slotId===slotId);
+                    bad.restoration={...structuredClone(restoration),productiveReceiptId:'forged-productive-receipt'};
+                    assert.equal(startScheduledWorkout(w,forged).reason,'EXACT_NATIVE_PRODUCTIVE_RESTORATION_APPROVAL_MISMATCH');
+                    assert.deepEqual(w,unchanged);
                 }
                 binding.restoration=structuredClone(restoration);
                 reviewed.add(slotId);

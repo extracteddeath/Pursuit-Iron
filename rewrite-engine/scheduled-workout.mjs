@@ -18,7 +18,8 @@ import {reviewSharedStrength,constrainSharedStrength} from './shared-strength.mj
 import {reviewTemporaryLoads,temporaryReturnHistory} from './temporary-load.mjs';
 import {reviewSessionReadiness} from './session-readiness.mjs';
 import {reviewStrengthEvidence,constrainStrengthIncrease} from './strength-evidence.mjs';
-import {reviewBoundaryLoads,reviewProductiveReentryCalibration} from './boundary-load.mjs';
+import {reviewBoundaryLoads,reviewProductiveReentryCalibration,reviewOmittedProductiveCalibration} from './boundary-load.mjs';
+import {validTemporaryRecoveryRoster} from './continuous-policy.mjs';
 import {validAccessoryRecoveryWeek,reviewAccessoryRecoveryBoundary,reviewPostPeakStrengthBoundary,reviewCrossPlanPeakBoundary} from './accessory-recovery.mjs';
 import {reviewTopBackoff} from './strength-scheme.mjs';
 import {reviewWarmups,warmupSetupSeconds,firstExposureWarmups} from './warmup-policy.mjs';
@@ -1132,8 +1133,52 @@ function startWorkout(workspace,request,shadow){
         // start preview; do not grant arbitrary or cross-plan restoration.
         const decision=week.coachRecoveryDecision;
         let reviewedCustomRestoration=null;
+        const omitted=decision?.restoredTemporaryAccessoryOmissions?.find(o=>o.slotId===e.slotId);
+        const omittedRequested=b.restoration?.omittedRecoveryCalibration!==undefined;
+        if(omitted||omittedRequested){
+            const weeks=planWeekHistory(plan),baseline=weeks.find(x=>x.id===decision?.evidenceWeekIds?.[0]),
+                recoveryWeek=weeks.find(x=>x.id===decision?.evidenceWeekIds?.[1]);
+            const oldDay=baseline?.sessions.find(d=>d.dayId===session.dayId),
+                oldExercise=oldDay?.exercises.find(x=>x.slotId===e.slotId);
+            const recoveryEntry=plan.calendar?.entries.find(x=>x.weekId===recoveryWeek?.id&&x.dayId===session.dayId);
+            const snapshots=(workspace.finishedWorkouts??[]).filter(x=>x.workoutId===recoveryEntry?.workoutId);
+            const replay=snapshots.length===1?restoreWorkout(snapshots[0]):null;
+            const derived=replay?.status==='session_ready'?workoutReceipts(replay.state):null;
+            const matching=history.filter(r=>r.unit===inventory.unit&&Object.keys(identity).every(k=>r.identity?.[k]===identity[k]))
+                .sort((a,b)=>b.completedAt-a.completedAt);
+            const productive=matching[0];
+            const clock=strengthHistory(),annotated=clock.status==='clock_evidence_ready'?clock.history.find(r=>r.receiptId===productive?.receiptId):null;
+            if(!omitted||!decision.nativeReplay||decision.action!=='review_productive_restoration'||
+                recoveryWeek?.status!=='completed'||baseline?.status!=='completed'||
+                !validTemporaryRecoveryRoster(baseline,recoveryWeek,recoveryWeek.coachRecoveryDecision?.temporaryAccessoryOmissions)||
+                JSON.stringify(decision.restoredTemporaryAccessoryOmissions)!==JSON.stringify(recoveryWeek.coachRecoveryDecision.temporaryAccessoryOmissions)||
+                JSON.stringify(oldExercise)!==JSON.stringify(e)||omitted.dayId!==session.dayId||
+                recoveryEntry?.status!=='completed'||replay?.state?.status!=='finished'||JSON.stringify(replay.state)!==JSON.stringify(snapshots[0])||
+                replay.state.issuance.planId!==plan.id||replay.state.issuance.weekId!==recoveryWeek.id||replay.state.issuance.dayId!==session.dayId||
+                replay.state.issuance.exercises.some(x=>x.identity.slotId===e.slotId)||
+                derived?.status!=='receipts_ready'||!['receipts','extensionReceipts','warmupReceipts'].every(k=>
+                    JSON.stringify(derived[k])===JSON.stringify((workspace[k==='receipts'?'coachingReceipts':k]??[]).filter(r=>r.workoutId===snapshots[0].workoutId)))||
+                (workspace.coachingReceipts??[]).some(r=>r.planId===plan.id&&r.weekId===recoveryWeek.id&&r.identity?.slotId===e.slotId)||
+                !productive||productive.planId!==plan.id||productive.weekId!==baseline.id||productive.dayId!==session.dayId||
+                matching[1]?.completedAt===productive.completedAt||productive.completedAt>=snapshots[0].finishedAt||
+                !annotated||!workspace.finishedWorkouts?.some(x=>x.workoutId===productive.workoutId)||
+                checkKnownEvidence(identity,inventory.unit,productive.receiptId)||customCatalog||returning||temporaryRequest||request.shortSession||
+                accessoryBoundary||returnHistory.status!=='ordinary_history'||b.calibrationLoad!==undefined||
+                b.positionBaselines!==undefined||b.strengthBasis!==undefined)
+                return fail('EXACT_OMITTED_PRODUCTIVE_SOURCE_REQUIRED',e.slotId);
+            const calibrated=reviewOmittedProductiveCalibration({identity,context:progressionContext,inventory:b.inventory,
+                productive:annotated,asOf:request.issuedAt,omission:omitted});
+            if(calibrated.status!=='progression_review')return fail('LOAD_REVIEW_REQUIRED',{slotId:e.slotId,reviewed:calibrated});
+            const restoration={approved:true,productiveReceiptId:productive.receiptId,
+                omittedRecoveryCalibration:{...calibrated.calibration,recoveryWeekId:recoveryWeek.id,
+                    omittedWorkoutId:snapshots[0].workoutId}};
+            if(!omittedRequested)return fail('EXACT_OMITTED_PRODUCTIVE_START_REVIEW_REQUIRED',{slotId:e.slotId,restoration,reviewed:calibrated});
+            if(JSON.stringify(b.restoration)!==JSON.stringify(restoration))
+                return fail('OMITTED_PRODUCTIVE_CALIBRATION_APPROVAL_MISMATCH',e.slotId);
+            reviewedCustomRestoration={...calibrated,calibration:restoration.omittedRecoveryCalibration};
+        }
         const reentryRequested=b.restoration?.reentryCalibration!==undefined;
-        if((b.restoration===undefined||customRestorationRequested||reentryRequested)&&decision?.action==='review_productive_restoration'&&
+        if(!omitted&&(b.restoration===undefined||customRestorationRequested||reentryRequested)&&decision?.action==='review_productive_restoration'&&
             returnHistory.status==='ordinary_history'&&!accessoryBoundary&&!returning&&!temporaryRequest&&!request.shortSession){
             const matching=history.filter(r=>r.unit===inventory.unit&&
                 ['exerciseId','slotId','gymId','equipmentInstanceId','attachmentId'].every(k=>r.identity?.[k]===identity[k]))
@@ -1563,6 +1608,7 @@ function startWorkout(workspace,request,shadow){
                 reps:[...p.reps],rir:p.rir,inventory:structuredClone(b.inventory)}}:{}),
             ...(temporaryLoad?{temporaryLoad:structuredClone(temporaryLoad)}:{}),
             ...(reviewed.reason==='REVIEWED_PRODUCTIVE_REENTRY_CALIBRATION'?{productiveReentryCalibration:structuredClone(reviewed.calibration)}:{}),
+            ...(reviewed.reason==='REVIEWED_OMITTED_PRODUCTIVE_CALIBRATION'?{omittedProductiveCalibration:structuredClone(reviewed.calibration)}:{}),
             ...(p.strengthScheme?{strengthScheme:structuredClone(p.strengthScheme)}:{progressionContext}),targets:[...warmups.targets,...targets],...(amplifierHold?{amplifierHold}:{}),...(holdReview.reentry?{amplifierReentry:structuredClone(holdReview.reentry)}:{}),...(p.advancedTechnique&&!amplifierHold?{technique:{
                 protocol:structuredClone(p.advancedTechnique),inventory:structuredClone(b.inventory)}}:{})});
         // Fixed stock is an inventory fact, not a different progression
@@ -1609,6 +1655,7 @@ function startWorkout(workspace,request,shadow){
                 actualSets:[...fixedSource.sets].sort((a,b)=>a.position-b.position).map(s=>({position:s.position,load:s.load,reps:s.reps,rir:s.rir}))}:null;
         reviews.push({slotId:e.slotId,reason:reviewed.reason,referenceId:reviewed.referenceId??null,
             ...(reviewed.reason==='REVIEWED_PRODUCTIVE_REENTRY_CALIBRATION'?{productiveReentryCalibration:structuredClone(reviewed.calibration)}:{}),
+            ...(reviewed.reason==='REVIEWED_OMITTED_PRODUCTIVE_CALIBRATION'?{omittedProductiveCalibration:structuredClone(reviewed.calibration)}:{}),
             ...(fixedStockReference?{fixedStockReference}:performanceReference?{performanceReference}:{}),
             ...(reviewed.evidence?.reviewedNativeHardMissReduction&&performanceReference?
                 {nativeHardMissReduction:structuredClone(reviewed.evidence.reviewedNativeHardMissReduction)}:{}),

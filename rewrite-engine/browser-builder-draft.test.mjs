@@ -2529,8 +2529,8 @@ test('actual named tiered builder partial completion preserves accessories and i
         exactReceipts:true,partialOmission:true,lateEntryCompleted:true,lateEntryOptionVerified:true,corruptOptionRefused:true,skippedAccessoryReissuedUnset:skipSlot!==null,coldReplay:true}));
 });
 
-for(const scenario of ['ordinary','focused','composed'])test('actual custom builder fixed program converts to adaptive Coach without changing authored days '+(scenario==='focused'?'advanced focused five-day':scenario==='composed'?'composed advanced constraints':'ordinary three-day'),async()=>{
-    const highVolume=scenario==='focused',composed=scenario==='composed';
+for(const scenario of ['ordinary','focused','composed','composed_recovery'])test('actual custom builder fixed program converts to adaptive Coach without changing authored days '+(scenario==='focused'?'advanced focused five-day':scenario==='composed'?'composed advanced constraints':scenario==='composed_recovery'?'composed actual recovery restoration':'ordinary three-day'),async()=>{
+    const highVolume=scenario==='focused',recovering=scenario==='composed_recovery',composed=scenario==='composed'||recovering;
     const {createTrainingScreenSession}=await import('./browser-training-screen.mjs');
     const {createBrowserTrainingController}=await import('./browser-training-controller.mjs');
     const {fingerprint}=await import('./plan-operations.mjs');
@@ -2556,7 +2556,7 @@ for(const scenario of ['ordinary','focused','composed'])test('actual custom buil
     assert.equal((await screen.acceptPlanSettings({accepted:true,fingerprint:created.approvalFingerprint})).status,'transaction_committed');
     const authored=intents.map((intent,i)=>['d'+(i+1),intent]);
     const fixed=structuredClone(w);
-    const convert=()=>screen.reviewPlanSettings({workspaceRevision:w.revision,kind:'coaching',preset:'auto_coach',permissions:{phase:false,...(composed?{exercises:false,split:false,frequency:false}:{})}});
+    const convert=()=>screen.reviewPlanSettings({workspaceRevision:w.revision,kind:'coaching',preset:'auto_coach',permissions:{phase:recovering,...(composed?{exercises:false,split:false,frequency:false}:{})}});
     const changed=await convert();assert.equal(changed.status,'operation_review',JSON.stringify(changed).slice(0,4000));
     const emptyHistory=await screen.readCoachingDecisionHistory({workspaceRevision:w.revision});
     assert.equal(emptyHistory.status,'coaching_decision_history_ready',JSON.stringify(emptyHistory));
@@ -2580,7 +2580,7 @@ for(const scenario of ['ordinary','focused','composed'])test('actual custom buil
     assert.equal(reversedHistory.entries[0].mayUndo,false);
     const second=await convert();assert.equal(second.status,'operation_review');
     assert.equal((await screen.acceptPlanSettings({accepted:true,fingerprint:second.approvalFingerprint})).status,'transaction_committed');
-    const performNext=()=>{
+    const performNext=({hardMisses=false}={})=>{
         const p=w.plans[0],entry=p.calendar.entries.find(x=>x.status==='planned'),week=p.weeks.find(x=>x.id===entry.weekId),session=week.sessions.find(s=>s.dayId===entry.dayId);
         assert.equal(typeof entry.date,'string','strict calendar must supply the actual date');
         day=entry.date;
@@ -2593,14 +2593,61 @@ for(const scenario of ['ordinary','focused','composed'])test('actual custom buil
         const event=(type,extra={})=>{const live=w.activeWorkout,r=applyScheduledWorkoutEvent(w,{expectedWorkspaceRevision:w.revision,today:day,
             event:{id:'e'+live.revision,type,workoutId:live.workoutId,expectedRevision:live.revision,at:live.lastEventAt+1000,...extra}});
             assert.equal(r.status,'training_ready',JSON.stringify(r).slice(0,3000));w=r.workspace;};
-        for(const row of w.activeWorkout.rows)event('complete',{rowId:row.id,actual:{load:row.target.load,reps:row.target.reps,rir:row.target.rir,unit:row.target.unit}});
+        for(const row of w.activeWorkout.rows)event('complete',{rowId:row.id,actual:{load:row.target.load,reps:hardMisses?1:row.target.reps,rir:hardMisses?0:row.target.rir,unit:row.target.unit}});
         event('finish');
     };
-    while(w.plans[0].weeks.some(x=>x.status!=='completed'))performNext();
+    while(w.plans[0].weeks.some(x=>x.status!=='completed'))performNext({hardMisses:recovering});
     assert.equal(ordinal,4*intents.length);
     day='2027-03-29';w=JSON.parse(JSON.stringify(w));screen=reopen();await screen.read();
     const before=structuredClone(w),renewal=await screen.reviewNextBlock({workspaceRevision:w.revision});
-    assert.equal(renewal.status,'renewal_review_ready',JSON.stringify(renewal).slice(0,5000));assert.equal(renewal.action,'review_maintain_structure');
+    assert.equal(renewal.status,'renewal_review_ready',JSON.stringify(renewal).slice(0,7000));
+    if(recovering){
+        const productive=before.plans[0].weeks.at(-1);
+        assert.equal(renewal.action,'review_recovery_week',JSON.stringify(renewal).slice(0,2000));
+        const reduced=renewal.review.proposal.plan.weeks.at(-1);
+        assert.equal(reduced.phase,'recovery');assert.ok(reduced.audit.workingSets<productive.audit.workingSets);
+        assert.deepEqual(w,before);
+        const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
+        const checkLimits=week=>{
+            assert.equal(week.audit.status,'pass');
+            assert.ok(week.sessions.flatMap(s=>s.exercises).every(e=>e.sets<=3));
+            for(const day of week.sessions)for(const [muscle,cap] of Object.entries(q.directSessionCaps))
+                assert.ok(day.exercises.reduce((n,e)=>n+(EXERCISES.find(x=>x.id===e.exerciseId)?.muscles[muscle]?.credit===1?e.sets:0),0)<=cap);
+            assert.deepEqual(week.sessions.map(s=>[s.dayId,s.intent]),authored);
+            assert.ok(week.audit.days.every(d=>d.seconds<=7200));
+        };
+        checkLimits(reduced);
+        assert.equal((await screen.acceptPlanSettings({accepted:true,fingerprint:renewal.review.approvalFingerprint})).status,'transaction_committed');
+        for(const operation of ['optimize','refresh']){
+            const saved=structuredClone(w),r=await screen.reviewReconstruction({workspaceRevision:w.revision,operation});
+            assert.equal(r.status,'operation_unchanged',JSON.stringify(r).slice(0,4000));assert.deepEqual(w,saved);
+        }
+        while(w.plans[0].weeks.at(-1).status!=='completed')performNext();
+        day='2027-04-05';w=JSON.parse(JSON.stringify(w));screen=reopen();await screen.read();
+        const returnReview=await screen.reviewNextBlock({workspaceRevision:w.revision});
+        assert.equal(returnReview.status,'renewal_review_ready',JSON.stringify(returnReview).slice(0,7000));
+        assert.equal(returnReview.action,'review_productive_restoration');
+        const restored=returnReview.review.proposal.plan.weeks.at(-1);
+        checkLimits(restored);
+        assert.equal(restored.audit.workingSets,productive.audit.workingSets);
+        assert.deepEqual(restored.sessions.map(s=>s.exercises.map(e=>[e.slotId,e.exerciseId,e.sets])),
+            productive.sessions.map(s=>s.exercises.map(e=>[e.slotId,e.exerciseId,e.sets])));
+        assert.deepEqual(restored.audit.ledgers.map(l=>[l.id,l.actual]),productive.audit.ledgers.map(l=>[l.id,l.actual]));
+        assert.equal((await screen.acceptPlanSettings({accepted:true,fingerprint:returnReview.review.approvalFingerprint})).status,'transaction_committed');
+        for(const operation of ['optimize','refresh']){
+            const saved=structuredClone(w),r=await screen.reviewReconstruction({workspaceRevision:w.revision,operation});
+            assert.equal(r.status,'operation_unchanged',JSON.stringify(r).slice(0,4000));assert.deepEqual(w,saved);
+        }
+        while(w.plans[0].weeks.at(-1).status!=='completed')performNext();
+        assert.equal(ordinal,18);
+        assert.deepEqual(w.finishedWorkouts.slice(0,12),before.finishedWorkouts);
+        assert.deepEqual(w.coachingReceipts.slice(0,before.coachingReceipts.length),before.coachingReceipts);
+        console.log('M3E_ADVANCED_CONSTRAINED_RECOVERY_RESTORATION',JSON.stringify({actualWorkouts:ordinal,
+            productive:productive.audit.workingSets,recovery:reduced.audit.workingSets,restored:restored.audit.workingSets,
+            exactDirectDose:true,stableRoster:true,allCaps:true,optimizeRefresh:true,coldReplay:true,actualHistoryPreserved:true}));
+        return;
+    }
+    assert.equal(renewal.action,'review_maintain_structure');
     const coldHistory=await screen.readCoachingDecisionHistory({workspaceRevision:w.revision});
     assert.equal(coldHistory.total,2);assert.deepEqual(coldHistory.entries.map(e=>e.outcome),['approved','undone']);
     assert.ok(coldHistory.entries.every(e=>!e.mayUndo));

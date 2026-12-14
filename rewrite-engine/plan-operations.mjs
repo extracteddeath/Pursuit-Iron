@@ -2490,7 +2490,12 @@ async function exactNativeWaveConstraints(workspace,plan,wave){
 // Advanced finite hypertrophy controls may enter a reviewed continuous
 // lifecycle only while their original topology and hard dose limits hold.
 const hasAdvancedDoseControls=p=>p?.weeklyVolumeRamp==='flat'||p?.maximumAccessorySets!==undefined||Object.keys(p?.directSessionCaps??{}).length>0;
-const advancedDosePermissions=c=>validContinuous(c)&&['phase','exercises','split','frequency'].every(k=>c.permissions[k]===false);
+// Phase permission may authorize a reviewed deload/return only when
+// the athlete also enables deload and volume. No phase strategy or
+// topology/roster changes may be introduced in this restricted scope.
+const advancedDosePermissions=c=>validContinuous(c)&&['exercises','split','frequency'].every(k=>c.permissions[k]===false)&&
+    (!c.permissions.phase||c.permissions.deload&&c.permissions.volume);
+const advancedDoseStrategy=p=>!p.phaseStrategy&&(!p.goal||p.goal==='manual');
 const advancedDoseOperations=new Set(['configure_continuous','advance_continuous','rename_program','configure_workout_reviews',
     'configure_calendar','reschedule_calendar','optimize','refresh']);
 const advancedDoseActions=new Set(['review_maintain_structure','review_recovery_week','review_volume_reduction','review_productive_restoration','review_evidence_maintenance']);
@@ -2515,7 +2520,7 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
         if(existing&&(!source||source.revision!==request.expectedPlanRevision))
             return fail('STALE_OR_MISSING_SOURCE');
         if(source?.continuous&&hasAdvancedDoseControls(source.preferences)&&
-            (!advancedDoseOperations.has(op)||!advancedDosePermissions(source.continuous)||
+            (!advancedDoseOperations.has(op)||!advancedDosePermissions(source.continuous)||!advancedDoseStrategy(source.preferences)||
                 op==='configure_continuous'&&!advancedDosePermissions(request.configuration)||
                 op==='advance_continuous'&&(!advancedDoseActions.has(request.coachAction)||request.volumeExperiment!==undefined||
                     request.amplifierSuspension!==undefined||request.amplifierRestoration!==undefined||request.userDirectedChanges?.length)))
@@ -2845,7 +2850,7 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
                     source.legacyContinuousRehearsal||source.legacyPercentageMigration||source.legacyQueuedRenewal||
                     source.peakEvent||source.futureBlockIntent||source.trainingMaxBases?.length||source.percentageRecalibrations?.length||
                     (!['full_body','upper_lower','ppl','ulppl','pplul'].includes(source.preferences.split)&&!exactCustomTopology)||
-                    hasAdvancedDoseControls(source.preferences)&&(!advancedDosePermissions(configuration)||multiBlock||terminalPeak||terminalStrength||
+                    hasAdvancedDoseControls(source.preferences)&&(!advancedDosePermissions(configuration)||!advancedDoseStrategy(source.preferences)||multiBlock||terminalPeak||terminalStrength||
                         source.weeks.some(w=>w.phase!=='hypertrophy_accumulation'))||
                     source.weeks.length<2||blocks.size>4||
                     (multiBlock&&source.weeks.filter(w=>w.blockId===source.weeks.at(-1).blockId).length<2)||
@@ -3794,7 +3799,7 @@ export async function applyPlanOperation(workspace,review,approval){
             return fail('STALE_REVIEW');
         const current=workspace.plans.find(x=>x.id===p.plan.id);
         if(current?.continuous&&hasAdvancedDoseControls(current.preferences)){
-            if(!advancedDoseOperations.has(p.operation)||!advancedDosePermissions(p.plan.continuous)||
+            if(!advancedDoseOperations.has(p.operation)||!advancedDosePermissions(p.plan.continuous)||!advancedDoseStrategy(p.plan.preferences)||
                 !same(current.preferences.maximumAccessorySets,p.plan.preferences.maximumAccessorySets)||
                 !same(current.preferences.directSessionCaps,p.plan.preferences.directSessionCaps)||
                 !same(current.preferences.weeklyVolumeRamp,p.plan.preferences.weeklyVolumeRamp))

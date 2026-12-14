@@ -3,8 +3,10 @@
 // (reviewNextBlock → renewal_review_ready: assessment, review.proposal with
 // diff/transition, exerciseEffectiveness, volumeEvidence). Approve =
 // acceptPlanSettings({fingerprint}); Undo right after = undoPlanSettings.
-// Decline and Later change nothing in the engine (the block simply isn't
-// approved); "Repeat block" has no engine operation and is hidden.
+// Decline is a recorded decision (declineCoachingReview) that changes no plan;
+// Later changes nothing. Approving the exact same candidate after a decline
+// links the two (reconsideredDeclineId) — the engine checks the candidate is
+// byte-identical. "Repeat block" has no engine operation and is hidden.
 //   s0 summary · s1 details · s2 approved · s3 declined · s4 later
 //   s5 out of date · s6 not ready yet
 import {Adapter} from '../board.js';
@@ -29,7 +31,21 @@ export class CoachProposalAdapter extends Adapter{
     constructor(ctx){super(ctx);this.state={s:0,r:ctx.params?.review??null,msg:'',reason:null};
         // Block numbers are fixed when the draft opens (approval adds a block).
         this.blocks=[...new Set((ctx.screen.view?.plan?.weeks??[]).map(w=>w.blockId))].length;}
-    mount(){if(!this.state.r)void this.draft();}
+    mount(){if(!this.state.r)void this.draft();void this.loadDeclines();}
+    async loadDeclines(){
+        const h=await this.fetch(rev=>this.session.readCoachingDecisionHistory({workspaceRevision:rev,offset:0,limit:50}));
+        this.declines=(h?.entries??[]).filter(e=>e.outcome==='declined'&&!e.reconsideredBy);this.forceUpdate();
+    }
+    // A still-open decline of this same draft (same operation, same source plan revision).
+    priorDecline(){if(this.noLink)return null;const p=(this.state.r?.review??this.state.r)?.proposal;
+        return p?(this.declines??[]).filter(e=>e.operation===p.operation&&e.sourcePlanRevision===p.sourcePlanRevision).at(-1)??null:null;}
+    async decline(){
+        const rv=this.state.r?.review??this.state.r;
+        if(!this.state.dConfirm){this.setState({dConfirm:true,msg:'Decline this draft? It\'s noted in Coach history; nothing in your plan changes. Tap again to confirm.'});return;}
+        const r=await this.run(()=>this.session.declineCoachingReview({fingerprint:rv.approvalFingerprint,declined:true}));
+        if(['coaching_decline_recorded','coaching_decline_already_recorded'].includes(r?.status)){this.setState({s:3,dConfirm:false,msg:''});void this.loadDeclines();return;}
+        this.setState({dConfirm:false,msg:'Not declined · '+words(r?.reason??r?.status)});
+    }
     async draft(){
         const r=await this.run(()=>this.session.reviewNextBlock({workspaceRevision:this.screen.workspaceRevision}),{refresh:false});
         if(r?.status==='renewal_review_ready'||r?.status==='operation_review'){this.setState({r,s:0,reason:null});
@@ -40,7 +56,12 @@ export class CoachProposalAdapter extends Adapter{
     }
     async approve(){
         const rv=this.state.r?.review??this.state.r;
-        const r=await this.run(()=>this.session.acceptPlanSettings({accepted:true,fingerprint:rv.approvalFingerprint}));
+        const prior=this.priorDecline();
+        let r=await this.run(()=>this.session.acceptPlanSettings({accepted:true,fingerprint:rv.approvalFingerprint,...(prior?{reconsideredDeclineId:prior.operationId}:{})}));
+        // The engine didn't accept it as the exact declined candidate. Nothing was applied;
+        // redraft and let the athlete approve that on its own (no lineage claimed).
+        if(prior&&r?.reason==='EXACT_COACHING_RECONSIDERATION_REQUIRED'){this.noLink=true;await this.draft();
+            this.setState({msg:'This isn’t the exact draft you declined, so it’s a new decision. Check it, then approve.'});return;}
         if(r?.status==='transaction_committed'||r?.status==='training_screen_ready'){this.setState({s:2});return;}
         if(/STALE|FINGERPRINT|APPROVAL_REQUIRED/.test(r?.reason??''))this.setState({s:5});
         else this.setState({msg:'Not approved · '+words(r?.reason??r?.status)});
@@ -74,7 +95,7 @@ export class CoachProposalAdapter extends Adapter{
             title:'Block '+n+' proposal',
             sub:p?'Drafted from '+fin+' workout'+(fin===1?'':'s')+(first?' ('+d(first)+' – '+d(last)+')':''):'',
             headline:t?.phaseSelection?phaseTitle(t.phaseSelection.nextPhase)+' block · '+(t.phaseSelection.weeks??newWeeks.length)+' weeks'+(days?' · '+days+' days':''):'',
-            headDetail:REASON[a?.reason]??(a?.reason?words(a.reason):''),
+            headDetail:(REASON[a?.reason]??(a?.reason?words(a.reason):''))+(this.priorDecline()?' You declined this same draft on '+d(this.priorDecline().recordedAt)+'; approving it now reconsiders that.':''),
             changes:diff?[
                 ...(t?.phaseSelection&&t.phaseSelection.fromPhase!==t.phaseSelection.nextPhase?[{k:'Phase',v:phaseTitle(t.phaseSelection.fromPhase)+' → '+phaseTitle(t.phaseSelection.nextPhase)}]:[]),
                 {k:'Weekly sets',v:diff.previousSets+' → '+diff.proposedSets},
@@ -94,12 +115,12 @@ export class CoachProposalAdapter extends Adapter{
             perEx:diff?[...(diff.added??[]).map(id=>({k:name(id),v:'added'})),...(diff.removed??[]).map(id=>({k:name(id),v:'removed'})),
                 ...(diff.changed??[]).slice(0,12).map(id=>({k:name(id),v:'sets, reps or load adjusted'}))]:[],
             approvedTitle:'Block '+n+' approved',approvedText:'It starts with your next session. Workouts you\'ve logged don\'t change.',
-            declinedText:'Nothing was changed. The new block isn’t applied; you can draft again from Coach when you’re ready.',
+            declinedText:'Declined and noted in your Coach history. Nothing in your plan changed; draft again from Coach when you’re ready.',
             laterText:'Nothing was changed. Coach keeps the draft ready until you decide.',
             staleText:'Something changed since this was drafted, so it can’t be approved. Make a new draft.',
             notEnoughText:S.reason==='TRAINING_BOUNDARY_NOT_COMPLETED'?'This block isn’t finished yet. Coach drafts the next one after its last session.':'No draft yet · '+words(S.reason),
             repeatOn:false,
-            a:{b0:()=>this.ctx.go('back'),b1:()=>set({s:3}),b2:()=>void this.approve(),b3:()=>void this.undo(),b4:()=>{},b5:()=>void this.draft()},
+            a:{b0:()=>this.ctx.go('back'),b1:()=>void this.decline(),b2:()=>void this.approve(),b3:()=>void this.undo(),b4:()=>{},b5:()=>void this.draft()},
             toastOn:!!S.msg,toast:S.msg,hideToast:()=>set({msg:''})
         };
     }

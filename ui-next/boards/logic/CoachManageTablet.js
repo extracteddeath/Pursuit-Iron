@@ -9,7 +9,7 @@ export default class Component extends DCLogic {
     const sw = (on) => ({ on: on ? 'true' : 'false', track: on ? 'var(--p)' : 'var(--schh)', bord: on ? 'none' : 'inset 0 0 0 2px var(--ol)', thumb: on ? 'var(--op)' : 'var(--ol)', size: on ? '24px' : '16px', x: on ? '24px' : '8px' });
     const seg = (on) => ({ on: on ? 'true' : 'false', bg: on ? 'var(--s)' : 'transparent' });
     const chip = (on) => ({ on: on ? 'true' : 'false', r: on ? '12px' : '999px', bg: on ? 'var(--p)' : 'var(--sch)', fg: on ? 'var(--op)' : 'var(--os)' });
-    const H = [['✓', 'Next block approved', 'Approved Dec 12 · plan v14', 'var(--pc)', 'var(--opc)', 'Undo'], ['↺', 'Deload approved', 'Undone Nov 22 · approved Nov 21 · plan v12', 'var(--sch)', 'var(--osv)', ''], ['✓', 'Coaching settings changed', 'Approved Nov 9 · plan v11', 'var(--pc)', 'var(--opc)', '']];
+    const H = [['✓', 'Next block approved', 'Approved Dec 12 · plan v14', 'var(--pc)', 'var(--opc)', 'Undo'], ['↺', 'Deload approved', 'Undone Nov 22 · approved Nov 21 · plan v12', 'var(--sch)', 'var(--osv)', ''], ['✕', 'Exercise swap declined', 'Declined Nov 15 · nothing changed', 'var(--sch)', 'var(--osv)', ''], ['✓', 'Coaching settings changed', 'Approved Nov 9 · plan v11', 'var(--pc)', 'var(--opc)', '']];
     return {
       pT: S.pause ? 'Auto Coach is paused' : 'Auto Coach is on', pD: S.pause ? 'Your plan runs as written. Nothing is reviewed until you resume.' : 'Next check-in after today: block 3 ends.', pBtn: S.pause ? 'Resume' : 'Pause', pBg: S.pause ? 'var(--sch)' : 'var(--pc)', pFg: S.pause ? 'var(--os)' : 'var(--opc)', flipPause: () => set({ pause: !S.pause }),
       cadTxt: 'At the end of each block Auto Coach looks at what you logged and drafts the next block for your approval.',

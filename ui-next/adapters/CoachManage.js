@@ -69,8 +69,10 @@ export class CoachManageAdapter extends Adapter{
             hist:(()=>{
                 const es=this.h?.entries??[];
                 const rows=es.map(e=>{const undone=e.outcome==='undone',conf=S.hConfirm===e.operationId;
+                    if(e.outcome==='declined')return {k:'✕',t:this.label(e).replace(/ approved$/,'')+' declined',
+                        d:'Declined '+when(e.recordedAt)+(e.reconsideredBy?' · later approved':'')+' · nothing changed',bg:'var(--sch)',fg:'var(--osv)',canUndo:false,ul:'',undo:()=>{}};
                     return {k:undone?'↺':'✓',t:this.label(e),
-                        d:(undone?'Undone '+when(e.undo?.recordedAt)+' · approved '+when(e.recordedAt):'Approved '+when(e.recordedAt))+(e.resultPlanRevision?' · plan v'+e.resultPlanRevision:''),
+                        d:(undone?'Undone '+when(e.undo?.recordedAt)+' · approved '+when(e.recordedAt):'Approved '+when(e.recordedAt))+(e.reconsiders?' · after you declined it':'')+(e.resultPlanRevision?' · plan v'+e.resultPlanRevision:''),
                         bg:undone?'var(--sch)':'var(--pc)',fg:undone?'var(--osv)':'var(--opc)',
                         canUndo:!!e.mayUndo,ul:conf?'Confirm':'Undo',undo:()=>void this.undoDecision(e)};});
                 // A settings change not in the coaching journal keeps its immediate Undo.

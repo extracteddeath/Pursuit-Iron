@@ -293,11 +293,11 @@
    ">Weekly sets: block 3 \u2192 block 4<": ">{{cmpTitle}}<",
    ">Block 4 approved<": ">{{approvedTitle}}<",
    ">It starts after Thursday. Today and Thursday run block 3 as planned.<": ">{{approvedText}}<",
-   ">Block 3 repeats with your results, or you can edit preferences and get a new draft.<": ">{{declinedText}}<",
    ">Block 3 keeps going. Today shows \"Review\" until you decide.<": ">{{laterText}}<",
    ">You changed your focus after it was drafted. Approve isn't available; make a new draft.<": ">{{staleText}}<",
    ">Only 4 workouts since the last block. Block 3 continues; next check after 3 more.<": ">{{notEnoughText}}<",
-   "<span style=\"font-size:10px;font-weight:800;letter-spacing:.08em;color:var(--osv);flex:none;padding-right:2px\">STATE</span>": ""
+   "<span style=\"font-size:10px;font-weight:800;letter-spacing:.08em;color:var(--osv);flex:none;padding-right:2px\">STATE</span>": "",
+   ">Declined and noted in your Coach history. Nothing in your plan changed; draft again from Coach when you\u2019re ready.<": ">{{declinedText}}<"
   },
   "gate": {
    "div:Kept as you set them": "keptOn",

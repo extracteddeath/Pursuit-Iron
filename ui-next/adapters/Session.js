@@ -115,7 +115,7 @@ export class SessionAdapter extends Adapter{
             ...(()=>{const ok=this.rm?.status==='finished_workout_removal_preflight_ready';
                 return {delOn:ok,showDel:ok&&!st.del,confirmDel:ok&&!!st.del,askDel:()=>this.setState({del:!st.del}),doDel:()=>void this.remove(w),
                     delTxt:'Delete this workout? '+(prs?'Its '+prs+(prs===1?' PR':' PRs')+' and the':'The')+' records it set are recalculated from what’s left. You can undo this from History until you change anything else.',
-                    delNoteOn:!!this.rm&&!ok,delNote:'Only your latest workout outside a program can be deleted for now.'};})()
+                    delNoteOn:!!this.rm&&!ok,delNote:({REMOVAL_PROGRAM_DEPENDENCY_REVIEW_REQUIRED:'Can’t be deleted yet: your program may have used it.',REMOVAL_LATER_WORKOUT_DEPENDENCY:'Only your most recent workout can be deleted; later workouts build on this one.'})[this.rm?.reason]??'Only your latest workout outside a program can be deleted for now.'};})()
         };
     }
 }

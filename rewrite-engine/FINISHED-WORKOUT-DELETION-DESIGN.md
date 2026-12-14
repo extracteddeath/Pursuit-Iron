@@ -25,3 +25,6 @@ First proposed scope: latest fully replayable ordinary standalone Freestyle work
 
 ## First preflight implementation (pending exact verification)
 1d5a9874 + 46b42ae7 add the read-only screen/controller reviewFinishedWorkoutRemovalPreflight; narrow no-program standalone scope, exact replay/receipts, before/after record counts and remaining integrity, stale reread. Always mayRemove:false and no mutation. This does not implement removal, tombstones, identity reservation, backup Undo or scheduled-workout deletion. Latest exact 49244620486 queued.
+
+## Verified first executable transaction
+4659fd99 + 22cab3b1 implement the narrow no-program ordinary standalone scope with exact reviewed removal, tombstone reservation, one bounded inverse, cold read/Undo, encrypted restore preserving reservation and discarding Undo, actual issuance and CSV duplicate refusal, lost response retry. Exact 49247518248/job151509050534 SUCCESS. Independent UI acceptance pending. No scheduled or dependent removal support; no guarantee on migrated or fresh-authority profiles until separately proven. This is training-log removal, not permanent data erasure. The original retained inverse may persist until superseded or backup restore; Undo expires on any workspace change. See latest handoff for APIs.

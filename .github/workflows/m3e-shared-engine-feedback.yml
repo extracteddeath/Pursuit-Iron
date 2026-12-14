@@ -158,3 +158,8 @@ jobs:
           set -o pipefail
           node --test --test-name-pattern='actual fixed native program converts' rewrite-engine/scheduled-workout.test.mjs | tee "$RUNNER_TEMP/feedback-fixed-coach.log"
           grep -F 'M3E_FIXED_AUTO_COACH_CONVERSION' "$RUNNER_TEMP/feedback-fixed-coach.log"
+      - name: Actual Coach comparable-week diagnostics
+        run: |
+          set -o pipefail
+          node --test --test-name-pattern='observed muscle dose uses replayed' rewrite-engine/scheduled-workout.test.mjs | tee "$RUNNER_TEMP/feedback-comparability.log"
+          test "$(grep -c '^# M3E_COACH_COMPARABILITY_REASONS' "$RUNNER_TEMP/feedback-comparability.log")" -eq 2

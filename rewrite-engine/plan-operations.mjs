@@ -17,7 +17,7 @@ import {compileCoachAdaptation} from './coach-adaptation.mjs';
 import {reviewExerciseEffectiveness,auditAmplifierCarryover,reviewAmplifierSuspension,reviewAmplifierRestoration,openAmplifierSuspensions,reviewRecoveryAmplifierSuspensions} from './exercise-effectiveness.mjs';
 import {reviewVolumeExperiment,reviewVolumeExperimentReversal,reviewVolumeExperimentDecision} from './observed-volume.mjs';
 import {reviewExerciseAlternatives,canReplaceRecordedSwap} from './exercise-alternatives.mjs';
-import {validContinuous,reviewLegacyContinuous,reviewContinuousTransition} from './continuous-policy.mjs';
+import {validContinuous,reviewLegacyContinuous,reviewContinuousTransition,validTemporaryRecoveryRoster} from './continuous-policy.mjs';
 import {planCycle} from './phase-policy.mjs';
 import {planAutomaticCycle} from './automatic-intent.mjs';
 import {authoredTechnique} from './constructive-retention.mjs';
@@ -1667,7 +1667,8 @@ async function reviewNativeRecoveryReconstruction(workspace,request,source,catal
     const {reviewContinuousRenewal}=await import('./continuous-renewal.mjs');
     const replay=await reviewContinuousRenewal(historical,{planId:boundary.id,expectedWorkspaceRevision:workspace.revision,
         expectedPlanRevision:boundary.revision,targetPolicyVersion:boundary.policyVersion,asOf:decision.asOf,
-        templates:inputs.templates,recoveryConstraints:inputs.recoveryConstraints,restorationConstraints:inputs.restorationConstraints});
+        templates:inputs.templates,recoveryConstraints:inputs.recoveryConstraints,restorationConstraints:inputs.restorationConstraints,
+        ...(decision.temporaryAccessoryOmissions?{reviewTemporaryAccessoryOmission:true}:{})});
     const rebuilt=replay.review?.proposal?.plan;
     if(replay.status!=='renewal_review_ready'||replay.action!==decision.action||!rebuilt||
         !same(rebuilt.weeks,source.weeks)||!same(rebuilt.archivedBlocks??[],source.archivedBlocks??[])||!same(rebuilt.calendar,source.calendar)||
@@ -2905,13 +2906,20 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
                 revision:source.revision+1,kind:'continuous',continuous:structuredClone(reviewed.configuration)},[]);
         }
         let derivedRecovery=null;
+        const omissionReview=request.reviewTemporaryAccessoryOmission===true;
+        if(request.reviewTemporaryAccessoryOmission!==undefined&&(!omissionReview||op!=='advance_continuous'||
+            request.coachAction!=='review_recovery_week'||!request.recoveryConstraints||request.restorationConstraints!==undefined||
+            source.customCatalogSnapshots||source.legacyContinuousRehearsal||source.legacyPercentageMigration||
+            source.peakEvent||!source.constructionRecipe||source.weeks.at(-1)?.sessions.some(d=>d.executionGroups?.length)))
+            return fail('TEMPORARY_RECOVERY_OMISSION_SCOPE_REQUIRED');
         if(request.recoveryConstraints!==undefined||request.restorationConstraints!==undefined){
             const restoring=request.restorationConstraints!==undefined;
             if((restoring&&request.recoveryConstraints!==undefined)||op!=='advance_continuous'||request.coachAction!==(restoring?'review_productive_restoration':'review_recovery_week')||request.userDirectedChanges?.length||
                 request.targetPolicyVersion!==source.policyVersion||request.construction!==undefined)
                 return fail('INVALID_AUTOMATIC_RECOVERY_REQUEST');
-            derivedRecovery=deriveRecoveryConstruction({workspace,plan:source,asOf:request.asOf,constraints:request.restorationConstraints??request.recoveryConstraints,action:request.coachAction});
-            if(derivedRecovery.status!=='recovery_construction_ready')return fail('AUTOMATIC_RECOVERY_UNRESOLVED',derivedRecovery);
+            derivedRecovery=deriveRecoveryConstruction({workspace,plan:source,asOf:request.asOf,constraints:request.restorationConstraints??request.recoveryConstraints,action:request.coachAction,
+                ...(omissionReview?{previewTemporaryAccessoryOmission:true}:{})});
+            if(derivedRecovery.status!==(omissionReview?'temporary_recovery_omission_review':'recovery_construction_ready'))return fail('AUTOMATIC_RECOVERY_UNRESOLVED',derivedRecovery);
             request={...request,construction:derivedRecovery.construction};
         }
         if(!request.construction||!['automatic','explicit'].includes(request.construction.kind))
@@ -3049,6 +3057,7 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
                     return fail('RECOVERY_AMPLIFIER_REVIEW_REQUIRED',recoveryAmplifierReview);
                 const compiled=compileCoachAdaptation({...context,action:request.coachAction,volumeExperiment,
                     amplifierSuspension,amplifierRestoration,recoveryAmplifierSuspensions:recoveryAmplifierReview.suspensions,
+                    ...(omissionReview?{previewTemporaryAccessoryOmission:true}:{}),
                     ...(futureSequentialEligibility!==undefined?{futureSequentialEligibility}:{})});
                 if(compiled.status!=='adaptation_compiled')return fail('COACH_ADAPTATION_UNRESOLVED',compiled);
                 constructionInput=compiled.input;adaptation=compiled.evidence;
@@ -3270,8 +3279,26 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
                 id:id+':week:'+(offset+i+1),status:'planned',protectedSlotIds:[]}));
             const reviewedPairDoseChange=phaseSelection&&constructionInput.carryPairPredecessor===true?'phase':
                 ['review_recovery_week','review_productive_restoration'].includes(adaptation?.action);
+            const recoveryExit=source.weeks.at(-1);
+            const previousOmissions=recoveryExit.coachRecoveryDecision?.temporaryAccessoryOmissions;
+            const restoringOmissions=adaptation?.action==='review_productive_restoration'&&previousOmissions!==undefined;
+            const temporaryRecovery=omissionReview?{productive:recoveryExit,omissions:adaptation?.temporaryAccessoryOmissions}:
+                restoringOmissions?{productive:constructionInput.predecessorWeek,omissions:previousOmissions}:null;
+            if(temporaryRecovery){
+                const {productive,omissions}=temporaryRecovery;
+                if(!derivedRecovery||appended.length!==1||!validTemporaryRecoveryRoster(productive,
+                    omissionReview?appended[0]:recoveryExit,omissions)||
+                    (omissionReview&&!same(omissions,derivedRecovery.omissions))||
+                    (restoringOmissions&&(!recoveryExit.coachRecoveryDecision.nativeReplay||
+                        !same(appended[0].sessions,productive.sessions)||
+                        appended[0].audit.workingSets!==productive.audit.workingSets||
+                        !same(appended[0].audit.ledgers.map(t=>[t.id,t.actual]).sort((a,b)=>order(a[0],b[0])),
+                            productive.audit.ledgers.map(t=>[t.id,t.actual]).sort((a,b)=>order(a[0],b[0]))))))
+                    return fail('EXACT_TEMPORARY_RECOVERY_ROSTER_REQUIRED');
+            }
             const transition=reviewContinuousTransition({configuration:source.continuous,
-                previous:source.weeks.at(-1),weeks:appended,userDirectedChanges:request.userDirectedChanges??[],reviewedPairDoseChange});
+                previous:recoveryExit,weeks:appended,userDirectedChanges:request.userDirectedChanges??[],reviewedPairDoseChange,
+                ...(temporaryRecovery?{temporaryRecovery}:{})});
             if(transition.status!=='continuous_transition_ready')return fail(transition.reason,transition.detail);
             if(adaptation){
                 if(appended.some(w=>w.audit.workingSets!==adaptation.proposedSets))return fail('ADAPTATION_DOSE_MISMATCH');
@@ -3415,7 +3442,9 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
                         action:adaptation.action,sourceWeekId:source.weeks.at(-1).id,
                         evidenceWeekIds:priorWeeks.slice(-2).map(w=>w.id),
                         fromPhase:source.weeks.at(-1).phase,nextPhase:appended[0].phase,
-                        asOf:request.asOf};
+                        asOf:request.asOf,
+                        ...(omissionReview?{temporaryAccessoryOmissions:structuredClone(temporaryRecovery.omissions)}:{}),
+                        ...(restoringOmissions?{restoredTemporaryAccessoryOmissions:structuredClone(temporaryRecovery.omissions)}:{})};
                     // Native canonical constraints are independently derivable
                     // from the exact historical recipe. Do not bless arbitrary
                     // caller templates or specialized recoveries. Retain the
@@ -3528,9 +3557,11 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
             if(rolling.status!=='history_ready')return fail('CONTINUOUS_HISTORY_UNRESOLVED',rolling);
             if(derivedRecovery){
                 transition.automaticRecovery=derivedRecovery.evidence;
+                if(temporaryRecovery&&!appended[0].coachRecoveryDecision?.nativeReplay)return fail('TEMPORARY_RECOVERY_NATIVE_REPLAY_REQUIRED');
                 transition.automaticRecoveryRequest={operation:op,expectedWorkspaceRevision:request.expectedWorkspaceRevision,
                     sourcePlanId:source.id,expectedPlanRevision:source.revision,targetPolicyVersion:request.targetPolicyVersion,
                     predecessorWeekId:request.predecessorWeekId,coachAction:request.coachAction,asOf:request.asOf,
+                    ...(omissionReview?{reviewTemporaryAccessoryOmission:true}:{}),
                     ...(request.restorationConstraints!==undefined?{restorationConstraints:structuredClone(request.restorationConstraints)}:
                         {recoveryConstraints:structuredClone(request.recoveryConstraints)})};
             }

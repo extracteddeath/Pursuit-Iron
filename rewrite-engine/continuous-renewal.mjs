@@ -58,6 +58,8 @@ export async function reviewContinuousRenewal(workspace,request){
     if(!action)return hold('ATHLETE_OR_EVIDENCE_REVIEW_REQUIRED',assessment);
     const automaticRecovery=action==='review_recovery_week'&&request.recoveryConstraints!==undefined;
     const automaticRestoration=action==='review_productive_restoration'&&request.restorationConstraints!==undefined;
+    if(request.reviewTemporaryAccessoryOmission!==undefined&&(request.reviewTemporaryAccessoryOmission!==true||!automaticRecovery))
+        return hold('TEMPORARY_RECOVERY_OMISSION_SCOPE_REQUIRED');
     const template=request.templates?.[action];
     if(!template&&!automaticRecovery&&!automaticRestoration)return hold('RENEWAL_TEMPLATE_REQUIRED',{action,assessment});
     if(!actions.includes(action))return hold('INVALID_RENEWAL_ACTION');
@@ -84,6 +86,7 @@ export async function reviewContinuousRenewal(workspace,request){
         coachAction:action,asOf:request.asOf,
         ...(suspension!==undefined?{amplifierSuspension:structuredClone(suspension)}:{}),
         ...(restoration!==undefined?{amplifierRestoration:structuredClone(restoration)}:{}),
+        ...(request.reviewTemporaryAccessoryOmission===true?{reviewTemporaryAccessoryOmission:true}:{}),
         ...(automaticRecovery?{recoveryConstraints:request.recoveryConstraints}:automaticRestoration?{restorationConstraints:request.restorationConstraints}:{construction:template})});
     if(review.status!=='operation_review')return hold('RENEWAL_CONSTRUCTION_UNRESOLVED',{action,review,assessment,exerciseEffectiveness});
     // Offer the experiment as a separate executable alternative, never

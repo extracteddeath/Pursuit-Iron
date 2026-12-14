@@ -24,6 +24,7 @@ on:
       - 'rewrite-engine/gzclp-progression.mjs'
       - 'rewrite-engine/gzclp-progression.test.mjs'
       - 'rewrite-engine/training-max.mjs'
+      - 'rewrite-engine/training-max.test.mjs'
       - '.github/workflows/m3e-shared-engine-feedback.yml'
   workflow_dispatch:
 permissions:
@@ -144,3 +145,8 @@ jobs:
           set -o pipefail
           node --test --test-name-pattern='actual registered in-workout percentage discovery' rewrite-engine/training-max.test.mjs | tee "$RUNNER_TEMP/feedback-discovery.log"
           grep -F 'M3E_PERCENTAGE_DISCOVERY_FROM_ACTUAL' "$RUNNER_TEMP/feedback-discovery.log"
+      - name: Actual advanced direct session muscle caps
+        run: |
+          set -o pipefail
+          node --test --test-name-pattern='advanced direct session caps constrain' rewrite-engine/browser-builder-draft.test.mjs | tee "$RUNNER_TEMP/feedback-caps.log"
+          grep -F 'M3E_ADVANCED_DIRECT_SESSION_CAPS' "$RUNNER_TEMP/feedback-caps.log"

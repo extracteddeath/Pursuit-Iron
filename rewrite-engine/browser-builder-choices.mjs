@@ -1,6 +1,7 @@
 import {AUTOMATIC_SPLIT_FREQUENCIES,automaticSplitIntents,CUSTOM_DAY_INTENTS,CUSTOM_SPLIT_FREQUENCIES,validCustomDayIntents,validPhulBlock,validPhatBlock,validMainLiftWaveBlock,MAIN_LIFT_WAVE_DEFAULTS,validTexasBlock,TEXAS_DAY_TYPES,TEXAS_LIFTS,validBeginnerWaveBlock,BEGINNER_MAIN_LIFTS,TIERED_WAVE_SCHEMES,TIERED_WAVE_PRIMARY,TIERED_WAVE_SECONDARY,validTieredWaveBlock,validGzclpBlock,validStrengthFullBlock,validSbdBlock,validAcademyPrepBlock} from './automatic-topologies.mjs';
 export {CUSTOM_DAY_INTENTS,validCustomDayIntents};
 import {compilePercentagePrescription} from './percentage-prescription.mjs';
+import {validDirectSessionCaps} from './automatic-intent.mjs';
 import {continuousPreset} from './continuous-policy.mjs';
 import {reviewCoachPhaseStrategy} from './coach-phase.mjs';
 import {dayNumber} from './training-calendar.mjs';
@@ -184,6 +185,11 @@ export function normalizeBuilderChoices(q){
         q.operation==='create_program'&&q.phases.length!==1)return fail('INVALID_BUILDER_CHOICES');
     if(q.weeklyVolumeRamp==='flat'&&(q.operation!=='create_program'||q.phases.length!==1||q.phases[0].phase!=='hypertrophy_accumulation'||
         !['full_body','upper_lower','ppl','ulppl','pplul','custom','full_body_patterns'].includes(q.split)))return fail('FLAT_VOLUME_RAMP_ORDINARY_FINITE_HYPERTROPHY_REQUIRED');
+    if(q.directSessionCaps!==undefined&&(!validDirectSessionCaps(q.directSessionCaps)||q.operation!=='create_program'||
+        q.phases.length!==1||q.phases[0].phase!=='hypertrophy_accumulation'||
+        !['full_body','upper_lower','ppl','ulppl','pplul','custom','full_body_patterns'].includes(q.split)||
+        q.automaticPairing&&q.automaticPairing!=='none'||q.personalExerciseIds?.length))
+        return fail('DIRECT_SESSION_CAPS_ORDINARY_FINITE_HYPERTROPHY_REQUIRED');
     const days=builderDays(q.split,q.count,q.customDayIntents).map(d=>({...d,maximumSeconds:q.minutes*60,
         overheadSeconds:420,maxVisits:12,maxBarbellVisits:q.barbellCap}));
     if(!days.length)return fail('INVALID_SPLIT_FREQUENCY');
@@ -250,6 +256,7 @@ export function normalizeBuilderChoices(q){
     const preferences={name:q.name.trim(),split:q.split,days:q.count,minutes:q.minutes,experience:q.experience,
         ...(q.split==='custom'?{customDayIntents:[...q.customDayIntents]}:{}),
         ...(personalExerciseIds.length?{personalExerciseIds:[...personalExerciseIds]}:{}),
+        ...(q.directSessionCaps!==undefined?{directSessionCaps:structuredClone(q.directSessionCaps)}:{}),
         ...(q.weeklyVolumeRamp!==undefined?{weeklyVolumeRamp:q.weeklyVolumeRamp}:{}),
         volumeApproach:q.volumeApproach,musclePriorities:structuredClone(q.musclePriorities),
         focus:Object.keys(q.musclePriorities).filter(m=>['high','specialization','primary'].includes(q.musclePriorities[m])),
@@ -265,6 +272,7 @@ export function normalizeBuilderChoices(q){
         excludedExerciseIds:[...q.excludedExerciseIds],strengthExposureMode:'auto',strengthStyle:q.strengthStyle,
         phases:q.phases.map((p,i)=>({id:'block'+i,phase:p.phase,weeks:p.weeks,
             maximumAccessorySets:q.volumeApproach==='high_volume'?5:4,
+            ...(q.directSessionCaps!==undefined?{directSessionCaps:structuredClone(q.directSessionCaps)}:{}),
             ...(q.weeklyVolumeRamp!==undefined?{weeklyVolumeRamp:q.weeklyVolumeRamp}:{}),
             anchors:q.anchors.map(a=>{
                 const {percentageStages,...base}=a;

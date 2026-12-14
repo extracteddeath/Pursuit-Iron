@@ -2166,3 +2166,43 @@ test('advanced weekly volume ramp controls actual audited finite hypertrophy tar
     assert.equal(applied.workspace.plans[0].constructionRecipe.input.phases[0].weeklyVolumeRamp,'flat');
     console.log('M3E_ADVANCED_WEEKLY_VOLUME_RAMP',JSON.stringify({flatTargets:true,standardRampRetained:true,actualConstruction:true,draftAndRecipePersisted:true,weeklySets:built.proposal.weeks.map(w=>w.audit.workingSets)}));
 });
+
+
+test('advanced direct session caps constrain actual audited muscle dose without lowering weekly targets',async()=>{
+    const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
+    const {compileAutomaticIntent,planAutomaticCycle}=await import('./automatic-intent.mjs');
+    const {reviewPlanOperation,applyPlanOperation}=await import('./plan-operations.mjs');
+    const q={...choices,name:'Direct session cap fixture',operation:'create_program',goal:'manual',split:'full_body',count:3,
+        experience:'intermediate',volumeApproach:'balanced',minutes:120,barbellCap:2,automaticPairing:'none',strengthStyle:'straight_curve',
+        equipment:['barbell','bench','rack','dumbbell','machine','cable','smith','inclinebench','leg_press','bands'],
+        musclePriorities:{},anchors:[],excludedExerciseIds:[],phases:[{phase:'hypertrophy_accumulation',weeks:3}],directSessionCaps:{chest:4,biceps:4}};
+    const store=openBuilderDraftStore({scope:'direct-caps',storage:inMemoryStorage()}),draft={choices:q,lift:null,step:2};
+    assert.equal(store.write(draft),true);assert.deepEqual(store.read(),draft);
+    assert.equal(normalizeBuilderChoices({...q,directSessionCaps:{chest:0}}).reason,'DIRECT_SESSION_CAPS_ORDINARY_FINITE_HYPERTROPHY_REQUIRED');
+    assert.equal(normalizeBuilderChoices({...q,operation:'create_continuous'}).reason,'DIRECT_SESSION_CAPS_ORDINARY_FINITE_HYPERTROPHY_REQUIRED');
+    const normalized=normalizeBuilderChoices(q);assert.equal(normalized.status,'builder_ready');
+    const input={...normalized.input,catalog:EXERCISES},compiled=compileAutomaticIntent(input);
+    assert.equal(compiled.status,'automatic_intent_compiled');
+    const ordinary=normalizeBuilderChoices({...q,directSessionCaps:undefined});
+    assert.deepEqual(compiled.contract.athleteDoseBounds,compileAutomaticIntent({...ordinary.input,catalog:EXERCISES}).contract.athleteDoseBounds);
+    assert.equal(compiled.contract.phases[0].muscleWindowBudgets.length,6);
+    const built=planAutomaticCycle(input);assert.equal(built.status,'cycle_constructed_for_review',JSON.stringify(built).slice(0,6000));
+    const actual=[];
+    for(const wk of built.proposal.weeks){
+        assert.equal(wk.audit.status,'pass');
+        for(const day of wk.sessions){
+            const dose=Object.fromEntries(Object.keys(q.directSessionCaps).map(m=>[m,day.exercises.reduce((n,e)=>n+(EXERCISES.find(x=>x.id===e.exerciseId)?.muscles[m]?.credit===1?e.sets:0),0)]));
+            assert.ok(Object.entries(dose).every(([m,n])=>n<=q.directSessionCaps[m]));
+            actual.push({week:wk.weekInBlock,day:day.dayId,...dose});
+        }
+    }
+    let w={revision:0,plans:[],history:[]};
+    const review=await reviewPlanOperation(w,{operation:'create_program',expectedWorkspaceRevision:0,targetPolicyVersion:'rewrite-v1',newPlanId:'direct-caps',
+        preferences:normalized.preferences,construction:{kind:'automatic',preferences:normalized.preferences,input},calendar:normalized.calendar,recordConstructionRecipe:true});
+    assert.equal(review.status,'operation_review',JSON.stringify(review).slice(0,4000));
+    const applied=await applyPlanOperation(w,review,{accepted:true,fingerprint:review.approvalFingerprint});
+    assert.equal(applied.status,'operation_applied_for_persistence');
+    assert.deepEqual(applied.workspace.plans[0].preferences.directSessionCaps,q.directSessionCaps);
+    assert.deepEqual(applied.workspace.plans[0].constructionRecipe.input.phases[0].directSessionCaps,q.directSessionCaps);
+    console.log('M3E_ADVANCED_DIRECT_SESSION_CAPS',JSON.stringify({weeklyTargetsUnchanged:true,actual,draftAndRecipePersisted:true,weeklySets:built.proposal.weeks.map(w=>w.audit.workingSets)}));
+});

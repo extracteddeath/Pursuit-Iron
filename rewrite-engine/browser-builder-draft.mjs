@@ -1,5 +1,6 @@
 import {BUILDER_EQUIPMENT,BUILDER_MUSCLES,BUILDER_PHASES,BUILDER_SPLITS,validBuilderPercentage,validCustomDayIntents} from './browser-builder-choices.mjs';
 import {coachPhaseOptions} from './coach-phase.mjs';
+import {validDirectSessionCaps} from './automatic-intent.mjs';
 
 export const PLAN_BUILDER_DRAFT_KEY='wpb:rewrite-plan-builder:v1';
 const maxLength=250000;
@@ -36,6 +37,7 @@ function copyChoices(choices){
         !Array.isArray(choices.excludedExerciseIds)||!choices.excludedExerciseIds.every(isId))return null;
     // Optional v1 extension: old drafts are read exactly as before. New
     // scheduling fields are intent only, never a persisted calendar/proposal.
+    if(choices.directSessionCaps!==undefined&&!validDirectSessionCaps(choices.directSessionCaps))return null;
     if(choices.weeklyVolumeRamp!==undefined&&!['standard','flat'].includes(choices.weeklyVolumeRamp))return null;
     if(choices.scheduleMode!==undefined&&!['flexible','strict'].includes(choices.scheduleMode)||
         choices.scheduleAnchor!==undefined&&(typeof choices.scheduleAnchor!=='string'||choices.scheduleAnchor.length>10)||
@@ -45,6 +47,7 @@ function copyChoices(choices){
     if(choices.personalExerciseIds!==undefined&&(!Array.isArray(choices.personalExerciseIds)||choices.personalExerciseIds.length>30||
         choices.personalExerciseIds.some(id=>!isId(id)||!id.startsWith('custom:'))||new Set(choices.personalExerciseIds).size!==choices.personalExerciseIds.length))return null;
     return {name:choices.name,count:choices.count,minutes:choices.minutes,barbellCap:choices.barbellCap,
+        ...(choices.directSessionCaps!==undefined?{directSessionCaps:{...choices.directSessionCaps}}:{}),
         ...(choices.weeklyVolumeRamp!==undefined?{weeklyVolumeRamp:choices.weeklyVolumeRamp}:{}),
         ...(choices.personalExerciseIds!==undefined?{personalExerciseIds:[...choices.personalExerciseIds]}:{}),
         ...(choices.customDayIntents!==undefined?{customDayIntents:[...choices.customDayIntents]}:{}),

@@ -16,6 +16,14 @@ const CORE=['chest','back','side_delts','rear_delts','front_delts','biceps',
     'triceps','quads','hamstrings','glutes','calves','core'];
 const OPTIONAL=['traps','forearms','adductors','abductors','neck','lower_back'];
 const MUSCLES=new Set([...CORE,...OPTIONAL]);
+// Explicit per-muscle direct-set limits, not automatic inferred fatigue.
+// Four selected muscles keep the independent window ledger bounded at
+// every supported frequency; unspecified muscles keep ordinary policy.
+export function validDirectSessionCaps(caps){
+    return !!caps&&typeof caps==='object'&&!Array.isArray(caps)&&
+        Object.keys(caps).length>=1&&Object.keys(caps).length<=4&&
+        Object.entries(caps).every(([m,n])=>MUSCLES.has(m)&&Number.isSafeInteger(n)&&n>=2&&n<=20);
+}
 const INTENT={
     upper:['chest','back','side_delts','rear_delts','front_delts','biceps','triceps','traps','forearms','neck'],
     chest_back:['chest','back','traps'],
@@ -512,6 +520,11 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,comp
         if(!p||!Object.hasOwn(phaseCurves,p.phase)||!int(p.weeks,1,104)||
             (p.maximumAccessorySets!==undefined&&!int(p.maximumAccessorySets,2,8)))
             return fail('INVALID_PHASE_INTENT',p?.id);
+        if(p.directSessionCaps!==undefined&&(!validDirectSessionCaps(p.directSessionCaps)||
+            input.phases.length!==1||p.phase!=='hypertrophy_accumulation'||
+            !['full_body','upper_lower','ppl','ulppl','pplul','custom','full_body_patterns'].includes(input.split)||
+            p.muscleWindowBudgets!==undefined||p.automaticTechniques||p.reviewedProductiveContinuation||input.predecessorWeek))
+            return fail('DIRECT_SESSION_CAPS_ORDINARY_FINITE_HYPERTROPHY_REQUIRED',p.id);
         if(p.weeklyVolumeRamp!==undefined&&!['standard','flat'].includes(p.weeklyVolumeRamp))
             return fail('INVALID_WEEKLY_VOLUME_RAMP',p.id);
         if(p.weeklyVolumeRamp==='flat'&&(input.phases.length!==1||p.phase!=='hypertrophy_accumulation'||
@@ -592,7 +605,9 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,comp
             minimumWorkingSets:continuation?.minimumWorkingSets??0,maximumWorkingSets:3600,
             minimumPreviousSetRatioPermille:continuation?1000:recovery?450:650,
             maximumPreviousSetRatioPermille:null,minimumPreviousDoseRatios:doseContinuity,
-            recoveryBudgets:p.recoveryBudgets,muscleWindowBudgets:p.muscleWindowBudgets,retainPreviousVisits:p.retainPreviousVisits===true,
+            recoveryBudgets:p.recoveryBudgets,muscleWindowBudgets:p.directSessionCaps!==undefined?input.days.flatMap(d=>Object.entries(p.directSessionCaps).map(([muscle,n])=>({
+                id:'cap-'+d.id+'-'+muscle,kind:'direct',muscle,dayIds:[d.id],maximumMilliSets:n*1000
+            }))):p.muscleWindowBudgets,retainPreviousVisits:p.retainPreviousVisits===true,
             preferRosterContinuity:input.preferRosterContinuity!==false,
             ...(p.phase==='peak'&&athlete.assumptions.focusedChestPolicy==='productive-phase-chest-v3'?{doseMatchedPeakRetry:true}:{}),
             allowSplitChangeFromPrevious:p.allowSplitChangeFromPrevious===true,

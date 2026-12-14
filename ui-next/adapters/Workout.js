@@ -136,7 +136,7 @@ export class WorkoutAdapter extends Adapter{
         const a=this.active,s=this.screen;
         const choice=a.timer?'restart_remaining':'dismiss_countdown';
         const r=await this.run(()=>this.session.recoverClock({workspaceRevision:s.workspaceRevision,workoutRevision:a.revision,choice,accepted:true}));
-        if(r?.status==='training_ready'){this.setState({recovered:{at:Date.now(),sets:this.active.rows.filter(x=>x.status==='performed'&&x.kind==='working').length}});return true;}
+        if(r?.status==='training_ready'){this.recoveredAt=Date.now();this.setState({recovered:{at:Date.now(),sets:this.active.rows.filter(x=>x.status==='performed'&&x.kind!=='warmup'||x.status==='performed'&&x.kind==='warmup'&&this.calibrationRow(x)).length}});return true;}
         this.fail(r,'Clock not recovered');return false;
     }
     fail(r,prefix){
@@ -383,6 +383,7 @@ export class WorkoutAdapter extends Adapter{
     // adds one more) and working rows with no load until the athlete approves the
     // training max reviewed from that set. Nothing is suggested or auto-applied.
     calPending(ex){return !!ex.iss?.deferredPercentage&&ex.rows.some(r=>r.kind==='working'&&(r.target??r.issuedTarget)?.load==null);}
+    calibrationRow(row){const ex=this.model?.().find?.(e=>e.slotId===row.identity?.slotId);return !!ex&&this.calRow(ex)?.id===row.id;}
     calRow(ex){if(!ex.iss?.deferredPercentage)return null;
         const retry=ex.rows.filter(r=>r.percentageCalibrationRetry===true).at(-1);if(retry)return retry;
         const n=ex.iss.targets.filter(t=>t.kind==='warmup').length;return ex.rows.filter(r=>r.kind==='warmup')[n-1]??null;}
@@ -415,6 +416,10 @@ export class WorkoutAdapter extends Adapter{
                 d:'Today: '+tg+'. This sets the max for the rest of the block (90% of the estimate from this set). Approve to unlock your working sets.',
                 btnOn:true,btn:'Approve',go:async()=>{const r=await this.calEv(this.session.acceptSameWorkoutPercentage,{review:rv,accepted:true});
                     if(r?.status==='training_ready'){this.setState({calRev:{...st.calRev,[slot]:undefined},pos:ex.idx,sel:null});this.snack('Training max '+num(b.load)+' '+u+' approved · working sets unlocked');}
+                    // A clock recovery between review and approval makes the review stale (F14): the
+                    // calibration set itself stays valid, so fetch a fresh review and show it again.
+                    else if(this.recoveredAt&&Date.now()-this.recoveredAt<10000){const f=await this.calEv(this.session.reviewSameWorkoutPercentage,{slotId:slot});
+                        this.setState({calRev:{...this.state.calRev,[slot]:f}});this.snack('Workout restored · check the max again, then approve');}
                     else{this.setState({calRev:{...st.calRev,[slot]:undefined}});this.snack((CAL_WHY[r?.reason]??'Not approved')+' · review again');}},
                 altOn:true,alt:'Not yet',altGo:()=>this.setState({calRev:{...st.calRev,[slot]:undefined}})};}
         if(rv&&rv.status!=='same_workout_percentage_review'){

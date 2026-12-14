@@ -24,7 +24,10 @@ export function verifiedPercentageLateEntry(workspace,plan,protocol,identity,inv
     if(!issued||JSON.stringify(issued.identity)!==JSON.stringify(identity)||JSON.stringify(issued.percentageProtocol)!==JSON.stringify(prior)||
         JSON.stringify(issued.percentageInventory)!==JSON.stringify(inventory))return null;
     const receipts=workoutReceipts(replay.state);
-    if(receipts.status!=='receipts_ready'||receipts.receipts.length!==1||receipts.receipts.some(r=>r.identity.slotId===identity.slotId)||
+    const expectedSlots=new Set(replay.state.rows.filter(r=>r.kind==='working'&&r.identity.slotId!==identity.slotId).map(r=>r.identity.slotId));
+    if(receipts.status!=='receipts_ready'||!expectedSlots.size||receipts.receipts.length!==expectedSlots.size||
+        new Set(receipts.receipts.map(r=>r.identity.slotId)).size!==expectedSlots.size||
+        receipts.receipts.some(r=>!expectedSlots.has(r.identity.slotId))||
         !['receipts','extensionReceipts','warmupReceipts'].every(k=>JSON.stringify(receipts[k])===
             JSON.stringify((workspace[k==='receipts'?'coachingReceipts':k]??[]).filter(r=>r.workoutId===snap.workoutId))))return null;
     return {policyVersion:'percentage-late-entry-v1',fromWeek:2,omittedWorkoutId:snap.workoutId,

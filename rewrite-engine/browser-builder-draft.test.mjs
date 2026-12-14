@@ -2353,3 +2353,132 @@ for(const {nonFinal,reset} of [{nonFinal:false,reset:false},{nonFinal:true,reset
     if(reset)console.log('M3E_GZCLP_STAGE_THREE_RESET_LIFECYCLE',JSON.stringify({actualScreen:true,workouts:16,percentageSets,rebuilds,resetLoad:85,stageOneIssued:true,undoReapply:true,coldReplay:true,completedPrefixUnchanged:true}));
     console.log('M3E_EARNED_GZCLP_STAGE_RECONSTRUCTION',JSON.stringify({workouts:reset?16:8,sets,percentageSets,receipts,weeklySets:weeks.map(w=>w.audit.workingSets),advances,independentBases:true,exactLoads:true,coldReplay:true,rebuilds,actualScreen:true,undoReapply:true,completedPrefixUnchanged:true}));
 });
+
+
+// UI-F11: a real builder-produced day has ordinary accessories in addition
+// to its two percentage slots. A synthetic two-exercise day cannot prove this.
+for(const scheme of ['rippler','jt'])for(const withWarmups of [false,true])
+test('actual named tiered builder partial completion preserves accessories and issues late entry '+scheme+' '+withWarmups,async()=>{
+    const {createTrainingScreenSession}=await import('./browser-training-screen.mjs');
+    const {createBrowserTrainingController}=await import('./browser-training-controller.mjs');
+    const {reviewGymRegistryUpdate,applyGymRegistryUpdate}=await import('./gym-registry.mjs');
+    const {fingerprint}=await import('./plan-operations.mjs');
+    const {restoreWorkout,workoutReceipts}=await import('./session-runtime.mjs');
+    const q=editBuilderTopology({...choices,name:'Real partial '+scheme,operation:'create_program',goal:'manual',
+        experience:'intermediate',volumeApproach:'balanced',minutes:120,barbellCap:2,automaticPairing:'none',
+        strengthStyle:'straight_curve',includeWarmups:withWarmups,allowTricepsOnLower:false,
+        equipment:['barbell','bench','rack','dumbbell','machine','cable','smith','inclinebench','leg_press','bands'],
+        musclePriorities:{},excludedExerciseIds:[],anchors:[],phases:[{phase:'hypertrophy_accumulation',weeks:3}]},scheme,4);
+    const normal=normalizeBuilderChoices(q);assert.equal(normal.status,'builder_ready',normal.reason);
+    let w={revision:0,plans:[],history:[]},serial=0,elapsedMs=0,day='2026-12-01';
+    const store={read:async()=>structuredClone(w),compareAndSwap:async(expected,next)=>{
+        if(expected.revision!==w.revision||expected.fingerprint!==await fingerprint(w))return false;
+        w=structuredClone(next);return true;
+    }};
+    const reopen=()=>createTrainingScreenSession(createBrowserTrainingController(store),{today:()=>day,
+        clock:()=>({timebaseId:'builder-partial',elapsedMs,wallMs:Date.parse(day+'T15:00Z')+elapsedMs}),
+        newId:()=> 'builder-partial-'+(++serial)});
+    let screen=reopen();await screen.read();
+    const create=await screen.reviewCreatePlan({...normal,workspaceRevision:w.revision});
+    assert.equal(create.status,'operation_review',JSON.stringify(create).slice(0,4000));
+    assert.equal((await screen.acceptPlanSettings({accepted:true,fingerprint:create.approvalFingerprint})).status,'transaction_committed');
+    const initial=structuredClone(w.plans[0]),firstDay=initial.weeks[0].sessions[0],mains=firstDay.exercises.filter(e=>e.prescription.percentageProtocol);
+    const accessories=firstDay.exercises.filter(e=>!e.prescription.percentageProtocol);
+    assert.equal(mains.length,2);assert.ok(accessories.length>0);
+    const primary=mains.find(e=>e.prescription.percentageProtocol.tier==='t1'),secondary=mains.find(e=>e.prescription.percentageProtocol.tier==='t2');
+    assert.equal(primary.exerciseId,'back_squat');assert.equal(secondary.exerciseId,'rdl');
+    const allExercises=[...new Set(initial.weeks.flatMap(w=>w.sessions.flatMap(d=>d.exercises.map(e=>e.exerciseId))))];
+    const strengthExercises=new Set(initial.weeks.flatMap(w=>w.sessions.flatMap(d=>d.exercises.filter(e=>e.prescription.percentageProtocol).map(e=>e.exerciseId))));
+    const gym={id:'g',label:'Registered fixture',active:true,equipment:q.equipment,stocks:[
+        {id:'bar',label:'Bar stock',inventory:{kind:'grid',unit:'lb',minimum:45,maximum:500,increment:5}},
+        {id:'accessory',label:'Accessory stock',inventory:{kind:'grid',unit:'lb',minimum:5,maximum:300,increment:5}}],
+        movements:allExercises.map(exerciseId=>({exerciseId,defaultId:'A',variants:[{id:'A',label:'A',active:true,
+            stockId:strengthExercises.has(exerciseId)?'bar':'accessory',attachments:['none'],defaultAttachmentId:'none'}]}))};
+    const request={operationId:'builder-partial-gym',expectedWorkspaceRevision:w.revision,expectedRegistryRevision:0,defaultGymId:'g',gyms:[gym]};
+    const gr=await reviewGymRegistryUpdate(w,request);assert.equal(gr.status,'gym_registry_review',JSON.stringify(gr));
+    const ga=await applyGymRegistryUpdate(w,{request,review:gr,approval:{accepted:true,fingerprint:gr.approvalFingerprint}});
+    assert.equal(ga.status,'gym_registry_update_ready',ga.reason);w=ga.workspace;screen=reopen();await screen.read();
+    // Other days have explicit approved bases; only day one's pair uses
+    // in-session discovery. This keeps calendar history genuine.
+    for(const e of initial.weeks[0].sessions.slice(1).flatMap(s=>s.exercises.filter(e=>e.prescription.percentageProtocol))){
+        const basis=await screen.reviewInitialPercentageBasis({workspaceRevision:w.revision,
+            scopeId:JSON.stringify([initial.weeks[0].blockId,e.slotId,e.exerciseId]),gymId:'g',equipmentInstanceId:'A',attachmentId:'none',load:150});
+        assert.equal(basis.status,'operation_review',JSON.stringify(basis).slice(0,3000));
+        assert.equal((await screen.acceptPlanSettings({accepted:true,fingerprint:basis.approvalFingerprint})).status,'transaction_committed');
+    }
+    const start=async(extra={})=>{
+        const review=await screen.reviewStart({workspaceRevision:w.revision,...extra});
+        assert.equal(review.status,'workout_start_review',JSON.stringify(review).slice(0,4000));
+        assert.equal((await screen.acceptStart()).status,'training_ready');
+    };
+    const event=async(type,extra={})=>{elapsedMs+=1000;return screen.event({workspaceRevision:w.revision,workoutRevision:w.activeWorkout.revision,type,...extra});};
+    const log=async(row,load=row.target.load??40,rir=row.target.rir)=>{const result=await event('complete',{rowId:row.id,actual:{load,reps:row.target.reps,rir,unit:'lb'}});
+        assert.equal(result.status,'training_ready',JSON.stringify({row:row.id,result}).slice(0,3500));};
+    const review=slotId=>screen.reviewSameWorkoutPercentage({workspaceRevision:w.revision,workoutRevision:w.activeWorkout.revision,slotId});
+    const approve=r=>screen.acceptSameWorkoutPercentage({workspaceRevision:w.revision,workoutRevision:w.activeWorkout.revision,review:r,accepted:true});
+    const performCalibration=async(slotId,load)=>{
+        const rows=w.activeWorkout.rows.filter(r=>r.identity.slotId===slotId&&r.kind==='warmup');
+        for(const row of rows.slice(0,-1))await log(row,45,null);
+        await log(rows.at(-1),load,2);return review(slotId);
+    };
+    await start({percentageDiscoverySlotIds:[primary.slotId,secondary.slotId],percentageDiscoverySequence:'per-slot-v1'});
+    const early=w.activeWorkout.rows.find(r=>r.identity.slotId===accessories[0].slotId&&r.kind==='working');
+    const before=structuredClone(w);
+    assert.equal((await event('complete',{rowId:early.id,actual:{load:40,reps:early.target.reps,rir:early.target.rir,unit:'lb'}})).reason,'CALIBRATION_MUST_BE_RESOLVED_FIRST');
+    assert.deepEqual(w,before);
+    const first=await performCalibration(primary.slotId,225);assert.equal(first.status,'same_workout_percentage_review',JSON.stringify(first));
+    assert.equal((await approve(first)).status,'training_ready');
+    for(const row of w.activeWorkout.rows.filter(r=>r.identity.slotId===primary.slotId&&r.kind==='working'))await log(row);
+    const omitted=await performCalibration(secondary.slotId,45);
+    assert.ok(['SAME_WORKOUT_PERCENTAGE_FORECAST_UNRESOLVED','SAME_WORKOUT_PERCENTAGE_BLOCK_FORECAST_UNRESOLVED'].includes(omitted.reason),JSON.stringify(omitted));
+    const stop=()=>screen.finishPartialSameWorkoutPercentage({workspaceRevision:w.revision,workoutRevision:w.activeWorkout.revision,slotId:secondary.slotId,accepted:true});
+    assert.equal((await stop()).reason,'EXACT_PARTIAL_PERCENTAGE_COMPLETION_REQUIRED');
+    // In one configuration explicitly skip a whole accessory first visit,
+    // and perform all others; never silently discard pending accessories.
+    const skipSlot=withWarmups&&accessories.length>1?accessories.at(-1).slotId:null;
+    const accessoryRows=w.activeWorkout.rows.filter(r=>accessories.some(e=>e.slotId===r.identity.slotId));
+    for(const row of accessoryRows){
+        if(row.identity.slotId===skipSlot)assert.equal((await event('skip',{rowId:row.id})).status,'training_ready');
+        else await log(row);
+    }
+    const saved=structuredClone(w.activeWorkout);w=JSON.parse(JSON.stringify(w));screen=reopen();await screen.read();
+    assert.equal((await stop()).status,'training_ready');
+    assert.equal(w.activeWorkout,null);
+    const done=w.finishedWorkouts.at(-1),derived=workoutReceipts(restoreWorkout(done).state);
+    assert.deepEqual(restoreWorkout(done).state,done);
+    assert.equal(derived.receipts.length,1+accessories.length);
+    assert.ok(!derived.receipts.some(r=>r.identity.slotId===secondary.slotId));
+    assert.deepEqual(derived.receipts,w.coachingReceipts);
+    for(const receipt of derived.receipts){
+        const rows=saved.rows.filter(r=>r.kind==='working'&&r.identity.slotId===receipt.identity.slotId);
+        assert.deepEqual(receipt.sets.map(r=>r.status),rows.map(r=>r.status));
+        assert.deepEqual(receipt.sets.filter(r=>r.status==='performed').map(r=>[r.load,r.reps,r.rir]),
+            rows.filter(r=>r.status==='performed').map(r=>[r.actual.load,r.actual.reps,r.actual.rir]));
+    }
+    assert.deepEqual(derived.warmupReceipts,w.warmupReceipts);
+    const firstReceipts=structuredClone(w.coachingReceipts),firstSnapshot=structuredClone(done);
+    for(const date of ['2026-12-03','2026-12-05','2026-12-07']){
+        day=date;elapsedMs=0;screen=reopen();await screen.read();await start();
+        for(const row of w.activeWorkout.rows.filter(r=>r.status==='pending'))await log(row);
+        assert.equal((await event('finish')).status,'training_ready');
+    }
+    assert.equal(w.plans[0].weeks[0].status,'completed');
+    day='2026-12-08';elapsedMs=0;w=JSON.parse(JSON.stringify(w));screen=reopen();await screen.read();
+    // The explicit late-entry choice is still required, even with all
+    // accessory receipts present.
+    assert.notEqual((await screen.reviewStart({workspaceRevision:w.revision})).status,'workout_start_review');
+    await start({percentageDiscoverySlotIds:[secondary.slotId]});
+    const late=await performCalibration(secondary.slotId,150);
+    assert.equal(late.status,'same_workout_percentage_review',JSON.stringify(late));
+    assert.equal(late.basis.discovery.lateEntry.omittedWorkoutId,firstSnapshot.workoutId);
+    assert.equal((await approve(late)).status,'training_ready');
+    for(const row of w.activeWorkout.rows.filter(r=>r.status==='pending'))await log(row);
+    assert.equal((await event('finish')).status,'training_ready');
+    assert.deepEqual(w.finishedWorkouts[0],firstSnapshot);
+    assert.deepEqual(w.coachingReceipts.slice(0,firstReceipts.length),firstReceipts);
+    assert.equal(w.coachingReceipts.filter(r=>r.identity.slotId===secondary.slotId).length,1);
+    console.log('M3E_BUILDER_PARTIAL_ACCESSORIES',JSON.stringify({actualBuilder:true,actualScreen:true,scheme,withWarmups,
+        accessories:accessories.length,explicitlySkippedAccessory:skipSlot!==null,firstWeekWorkouts:4,
+        ordinaryLockedBeforeApproval:true,ordinaryUnlockedAfterApproval:true,unfinishedAccessoryRefused:true,
+        exactReceipts:true,partialOmission:true,lateEntryCompleted:true,coldReplay:true}));
+});

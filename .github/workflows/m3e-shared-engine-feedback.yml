@@ -176,6 +176,11 @@ jobs:
           grep -F 'M3E_EARNED_GZCLP_STAGE_RECONSTRUCTION' "$RUNNER_TEMP/feedback-earned-stage.log"
           grep -F 'M3E_NONFINAL_GZCLP_STAGE_RECONSTRUCTION' "$RUNNER_TEMP/feedback-earned-stage.log"
           grep -F 'M3E_GZCLP_STAGE_THREE_RESET_LIFECYCLE' "$RUNNER_TEMP/feedback-earned-stage.log"
+      - name: Actual builder percentage partial completion with accessories
+        run: |
+          set -o pipefail
+          node --test --test-name-pattern='actual named tiered builder partial completion' rewrite-engine/browser-builder-draft.test.mjs | tee "$RUNNER_TEMP/feedback-builder-partial.log"
+          test "$(grep -c '^# M3E_BUILDER_PARTIAL_ACCESSORIES ' "$RUNNER_TEMP/feedback-builder-partial.log")" -eq 4
       - name: Actual same workout percentage calibration and approval
         run: |
           set -o pipefail

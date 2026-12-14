@@ -1080,6 +1080,15 @@ export function reviewLiveSubstitutionUndo(state,sourceSlotId){
         revision:state.revision,sourceSlotId,replacementSlotId,eventId:event.id,
         sourceRowIds:source.map(r=>r.id),replacementRowIds:replacement.map(r=>r.id)};
 }
+// Independent ordinary accessory rows do not need an unapproved
+// percentage basis. Their own issued prescription, stock and group order
+// remain authoritative. Do not unlock another strength/protocol/technique.
+function ordinarySequentialAccessory(ex){
+    return !!ex&&['hypertrophy_compound','hypertrophy_isolation'].includes(ex.role)&&
+        !ex.percentageProtocol&&!ex.strengthScheme&&!ex.technique&&!ex.legacyPercentage&&!ex.legacyAdvancedIssuance&&
+        !ex.temporaryLoad&&!ex.interruptionReturn&&!ex.manualEffort&&
+        ['double','dynamic','linear'].includes(ex.progressionContext?.method);
+}
 export function reduceWorkout(state,event){return reduceWorkoutInternal(state,event);}
 function reduceWorkoutInternal(state,event,replay){
     if(!state||state.schemaVersion!==1||!Array.isArray(state.events)||!Array.isArray(state.rows)||
@@ -1109,7 +1118,12 @@ function reduceWorkoutInternal(state,event,replay){
             'pause_workout_duration','resume_workout_duration','reset_workout_duration','recover_clock','control_rest','adjust_rest','dismiss_rest'].includes(event.type))
             return refuse('DEFERRED_PERCENTAGE_COMPOSITION_REQUIRES_REVIEW');
         const unresolved=deferred.some(e=>!state.percentageDiscoveries?.some(d=>d.slotId===e.identity.slotId));
-        if(unresolved&&row&&!ex&&['complete','skip'].includes(event.type))return refuse('CALIBRATION_MUST_BE_RESOLVED_FIRST');
+        if(unresolved&&row&&!ex&&['complete','skip'].includes(event.type)){
+            const ordinary=state.issuance.exercises.find(e=>e.identity.slotId===row.identity.slotId);
+            if(state.issuance.percentageDiscoverySequence!=='per-slot-v1'||!state.percentageDiscoveries?.length||
+                !ordinarySequentialAccessory(ordinary))
+                return refuse('CALIBRATION_MUST_BE_RESOLVED_FIRST');
+        }
         if(deferred.length>1&&unresolved&&row?.kind==='working'&&['complete','skip'].includes(event.type)&&
             state.issuance.percentageDiscoverySequence!=='per-slot-v1')
             return refuse('ALL_PERCENTAGE_CALIBRATIONS_REQUIRE_APPROVAL');
@@ -1205,17 +1219,23 @@ function reduceWorkoutInternal(state,event,replay){
         }
         case 'finish_partial_percentage_discovery':{
             // Only a week-one independent Rippler/J&T slot with no working
-            // exposure may be omitted. All other work must actually be done.
+            // exposure may be omitted. The approved lift must be completed;
+            // independent accessory rows must have explicit actuals or skips.
             const selected=deferred.find(e=>e.identity.slotId===event.slotId),decisions=state.percentageDiscoveries??[];
             const omitted=state.rows.filter(r=>r.identity.slotId===event.slotId),work=omitted.filter(r=>r.kind==='working');
             const other=state.rows.filter(r=>r.identity.slotId!==event.slotId);
+            const ordinary=state.issuance.exercises.filter(e=>!e.deferredPercentage);
+            const approvedSlot=decisions[0]?.slotId;
+            const approvedWork=other.filter(r=>r.identity.slotId===approvedSlot&&r.kind==='working');
             if(Object.keys(event).sort().join(',')!=='approved,at,expectedRevision,id,slotId,type,workoutId'||
                 event.approved!==true||state.issuance.percentageDiscoverySequence!=='per-slot-v1'||
-                deferred.length!==2||state.issuance.exercises.length!==2||!selected||
+                deferred.length!==2||!selected||ordinary.some(e=>!ordinarySequentialAccessory(e))||
                 !['rippler','jt'].includes(selected.percentageProtocol.scheme)||selected.percentageProtocol.week!==1||
                 selected.percentageProtocol.weeks<2||decisions.length!==1||decisions[0].slotId===event.slotId||
                 !work.length||work.some(r=>r.status!=='pending'||r.actual!==null||r.issuedTarget.load!==null)||
-                !other.some(r=>r.kind==='working')||other.some(r=>r.status!=='performed')||
+                !approvedWork.length||approvedWork.some(r=>r.status!=='performed')||
+                other.some(r=>r.identity.slotId===approvedSlot?r.status!=='performed':
+                    !ordinary.some(e=>e.identity.slotId===r.identity.slotId)||!['performed','skipped'].includes(r.status))||
                 omitted.some(r=>!['pending','performed'].includes(r.status)))
                 return refuse('EXACT_PARTIAL_PERCENTAGE_COMPLETION_REQUIRED');
             for(const r of next.rows.filter(r=>r.identity.slotId===event.slotId&&r.status==='pending')){
@@ -1796,7 +1816,8 @@ export function workoutReceipts(state){
         target:structuredClone(r.issuedTarget),completedAt:r.completedAt,
         ...(r.stopReason?{stopReason:r.stopReason}:{})
     }));
-    const warmupReceipts=state.rows.filter(r=>r.kind==='warmup'&&(!state.abandonedPercentageDiscovery&&!state.partialPercentageCompletion||r.status==='performed')).map(r=>({
+    const warmupReceipts=state.rows.filter(r=>r.kind==='warmup'&&(!state.abandonedPercentageDiscovery||r.status==='performed')&&
+        (!state.partialPercentageCompletion||r.identity.slotId!==state.partialPercentageCompletion.slotId||r.status==='performed')).map(r=>({
         workoutId:state.workoutId,rowId:r.id,identity:structuredClone(r.identity),
         status:r.status,target:structuredClone(r.issuedTarget),actual:structuredClone(r.actual),
         completedAt:r.completedAt,...(r.omissionReason?{omissionReason:r.omissionReason}:{})

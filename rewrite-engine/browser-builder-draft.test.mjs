@@ -2648,6 +2648,19 @@ for(const scenario of ['ordinary','focused','composed','composed_recovery','comp
                 assert.deepEqual(w,unchanged);
                 const binding=req.equipment.find(e=>e.slotId===slotId);
                 assert.ok(binding&&!binding.restoration);
+                if(restoration.reentryCalibration){
+                    const q=restoration.reentryCalibration;
+                    assert.equal(loadReview.reason,'REVIEWED_PRODUCTIVE_REENTRY_CALIBRATION');
+                    assert.equal(q.policyVersion,'productive-reentry-calibration-v1');
+                    assert.deepEqual(q.targets,loadReview.targets);
+                    assert.ok(q.targets.every((t,i)=>Math.round(t.load*100)>=q.limits[i].minimum&&Math.round(t.load*100)<=q.limits[i].ceiling));
+                    const forged=structuredClone(req);forged.equipment.find(e=>e.slotId===slotId).restoration=structuredClone(restoration);
+                    forged.equipment.find(e=>e.slotId===slotId).restoration.reentryCalibration.targets[0].load+=1;
+                    assert.equal(startScheduledWorkout(w,forged).reason,'PRODUCTIVE_REENTRY_CALIBRATION_APPROVAL_MISMATCH');
+                    assert.deepEqual(w,unchanged);
+                    console.log('M3E_PRODUCTIVE_REENTRY_CALIBRATION_REVIEW',JSON.stringify({slotId,normalBoundary:q.normalBoundary,targets:q.targets,
+                        exactConsent:true,forgedRefused:true,noWrite:true,stockIncrement:fine?0.1:1}));
+                }
                 binding.restoration=structuredClone(restoration);
                 reviewed.add(slotId);
                 started=startScheduledWorkout(w,req);
@@ -2661,6 +2674,10 @@ for(const scenario of ['ordinary','focused','composed','composed_recovery','comp
             assert.equal(started.status,'training_ready',JSON.stringify({week:week.absoluteWeek,day,reviewedSlots:[...reviewed],result:started}).slice(0,6000));
             assert.ok(reviewed.size>0,'restored session must receive actual exact receipt review');
             assert.equal(req.equipment.filter(b=>b.restoration).length,reviewed.size,'every requested exact receipt review is supplied');
+            for(const b of req.equipment.filter(b=>b.restoration?.reentryCalibration)){
+                const issued=started.workspace.activeWorkout.issuance.exercises.find(e=>e.identity.slotId===b.slotId);
+                assert.deepEqual(issued.productiveReentryCalibration,b.restoration.reentryCalibration);
+            }
             assert.deepEqual(w,unchanged);
         }
         assert.equal(started.status,'training_ready',JSON.stringify({week:week.absoluteWeek,day,result:started}).slice(0,3500));w=started.workspace;

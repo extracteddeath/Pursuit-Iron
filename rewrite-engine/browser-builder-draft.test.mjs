@@ -2208,7 +2208,7 @@ test('advanced direct session caps constrain actual audited muscle dose without 
 });
 
 
-for(const nonFinal of [false,true])test('earned GZCLP stage reconstruction rebuilds an actual preplanned stage-one block '+(nonFinal?'with future block':'at final block'),async()=>{
+for(const {nonFinal,reset} of [{nonFinal:false,reset:false},{nonFinal:true,reset:false},{nonFinal:false,reset:true}])test('earned GZCLP stage reconstruction rebuilds an actual preplanned stage-one block '+(reset?'after stage-three reset':nonFinal?'with future block':'at final block'),async()=>{
     const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
     const {planAutomaticCycle,compileAutomaticIntent}=await import('./automatic-intent.mjs');
     const {reviewPlanOperation,applyPlanOperation}=await import('./plan-operations.mjs');
@@ -2222,8 +2222,8 @@ for(const nonFinal of [false,true])test('earned GZCLP stage reconstruction rebui
         minutes:120,barbellCap:2,automaticPairing:'none',strengthStyle:'straight_curve',includeWarmups:false,allowTricepsOnLower:false,
         equipment:['barbell','bench','rack','dumbbell','machine','cable','smith','inclinebench','leg_press','bands'],
         musclePriorities:{},excludedExerciseIds:[],anchors:[],phases:[{phase:'hypertrophy_accumulation',weeks:3}]},'gzclp',4);
-    const q={...q0,phases:Array.from({length:nonFinal?3:2},()=>({...q0.phases[0]})),
-        anchors:q0.anchors.map(a=>({...a,percentageStages:nonFinal?[1,1,1]:[1,1]}))};
+    const q={...q0,phases:Array.from({length:reset?4:nonFinal?3:2},()=>({...q0.phases[0]})),
+        anchors:q0.anchors.map(a=>({...a,percentageStages:reset?(a.dayId==='d1'?[1,2,3,3]:[1,1,1,1]):nonFinal?[1,1,1]:[1,1]}))};
     const original=structuredClone(q),n=normalizeBuilderChoices(q);assert.equal(n.status,'builder_ready',n.reason);
     assert.equal(q.anchors.length,8);assert.deepEqual(n.input.days.map(d=>d.intent),['squat_focus','bench_focus','deadlift_focus','press_focus']);
     assert.equal(normalizeBuilderChoices({...q,anchors:q.anchors.slice(1)}).reason,'GZCLP_COMPLETE_TIERED_ANCHORS_REQUIRED');
@@ -2231,7 +2231,7 @@ for(const nonFinal of [false,true])test('earned GZCLP stage reconstruction rebui
     assert.equal(compileAutomaticIntent({...input,phases:input.phases.map(p=>({...p,anchors:p.anchors.slice(1)}))}).reason,'GZCLP_COMPLETE_TIERED_ANCHORS_REQUIRED');
     const constructed=planAutomaticCycle(input);
     assert.equal(constructed.status,'cycle_constructed_for_review',JSON.stringify({reason:constructed.reason,detail:constructed.detail}).slice(0,12000));
-    const weeks=constructed.proposal.weeks;assert.equal(weeks.length,nonFinal?3:2);
+    const weeks=constructed.proposal.weeks;assert.equal(weeks.length,reset?4:nonFinal?3:2);
     for(const wk of weeks){
         assert.equal(wk.audit.status,'pass');assert.ok(wk.audit.days.every(d=>d.seconds<=7200));
         for(const d of wk.sessions){
@@ -2252,22 +2252,24 @@ for(const nonFinal of [false,true])test('earned GZCLP stage reconstruction rebui
     const controller=createBrowserTrainingController({read:async()=>structuredClone(w),compareAndSwap:async()=>{throw Error('READ_ONLY_REVIEW_MUST_NOT_WRITE');}});
     const identity=a=>({exerciseId:a.exerciseId,slotId:a.dayId+':'+a.exerciseId,gymId:'unconfigured-training-v1',equipmentInstanceId:'unconfigured:'+a.exerciseId,attachmentId:'not-recorded'});
     const planned=structuredClone(w.plans[0].weeks.map(w=>w.sessions));let sets=0,percentageSets=0,receipts=0,advances=[],rebuilds=0;
-    for(let block=0;block<2;block++){
+    for(let block=0;block<(reset?4:2);block++){
         const asOf=Date.UTC(2026,11,1+block*7,12),previousReceipts=structuredClone(w.coachingReceipts??[]);
         for(const anchor of q.anchors){
             const id=identity(anchor),request={operation:'configure_training_max',sourcePlanId:planId,expectedWorkspaceRevision:w.revision,expectedPlanRevision:w.plans[0].revision,targetPolicyVersion:'rewrite-v1',trainingMax:{action:block===0?'initialize':'advance',identity:id,blockId:'block'+block,revision:'basis-'+block+'-'+id.slotId,asOf,unit:'lb',inventory,...(block===0?{load:100}:{predecessorBlockId:'block0',increment:1})}};
+            const resetting=reset&&block===3&&anchor.dayId==='d1',mode=resetting?'protocol_reset':block?'protocol_advance':'initialize';
             const opts=await controller.readInitialPercentageOptions({workspaceRevision:w.revision,planId});
-            const scopes=block?opts.protocolAdvanceScopes:opts.scopes,scope=scopes.find(s=>s.slotId===id.slotId&&s.blockId==='block'+block);
+            const scopes=resetting?opts.protocolResetScopes:block?opts.protocolAdvanceScopes:opts.scopes,scope=scopes.find(s=>s.slotId===id.slotId&&s.blockId==='block'+block);
             assert.ok(scope,JSON.stringify({block,id,opts}).slice(0,3000));assert.equal(scope.bindings[0].logicalPercentageStock,true);
-            if(block){
+            if(block&&!reset){
                 const bad=await reviewPlanOperation(w,{...request,trainingMax:{...request.trainingMax,inventory:{...inventory,loads:inventory.loads.slice(1)}}});
                 assert.equal(bad.status,'operation_unresolved');assert.ok(JSON.stringify(bad).includes('LOGICAL_RENEWAL_EXACT_COMPARABLE_STOCK_REQUIRED'));
             }
             let review=await controller.reviewInitialPercentageBasis({workspaceRevision:w.revision,planId,scopeId:scope.id,gymId:id.gymId,
-                equipmentInstanceId:id.equipmentInstanceId,attachmentId:id.attachmentId,load:block?1:100,asOf,basisRevision:'basis-'+block+'-'+id.slotId,
-                mode:block?'protocol_advance':'initialize',manualInventory:inventory});
-            if(block&&anchor.dayId==='d1'){
+                equipmentInstanceId:id.equipmentInstanceId,attachmentId:id.attachmentId,load:resetting?85:block?1:100,asOf,basisRevision:'basis-'+block+'-'+id.slotId,
+                mode,manualInventory:inventory});
+            if(resetting||!reset&&block&&anchor.dayId==='d1'){
                 assert.equal(review.detail?.reason,'GZCLP_NEXT_STAGE_CONSTRUCTION_REQUIRED',JSON.stringify(review).slice(0,3000));
+                if(resetting){const bad=await controller.reviewInitialPercentageBasis({workspaceRevision:w.revision,planId,scopeId:scope.id,gymId:id.gymId,equipmentInstanceId:id.equipmentInstanceId,attachmentId:id.attachmentId,load:95,asOf,basisRevision:'invalid-reset-'+id.slotId,mode,manualInventory:inventory,reconstructEarnedStage:true});assert.notEqual(bad.status,'operation_review');assert.ok(JSON.stringify(bad).includes('GZCLP_RESET_LOAD_REVIEW_REQUIRED'));}
                 const {createTrainingScreenSession}=await import('./browser-training-screen.mjs');
                 const store={read:async()=>structuredClone(w),compareAndSwap:async(expected,next)=>{
                     if(expected.revision!==w.revision)return false;
@@ -2282,12 +2284,12 @@ for(const nonFinal of [false,true])test('earned GZCLP stage reconstruction rebui
                 const before=structuredClone(w);
                 review=await screen.reviewInitialPercentageBasis({workspaceRevision:w.revision,scopeId:scope.id,
                     gymId:id.gymId,equipmentInstanceId:id.equipmentInstanceId,attachmentId:id.attachmentId,
-                    load:1,mode:'protocol_advance',manualInventory:inventory,reconstructEarnedStage:true});
+                    load:resetting?85:1,mode,manualInventory:inventory,reconstructEarnedStage:true});
                 assert.equal(review.status,'operation_review',JSON.stringify({reason:review.reason,detail:review.detail}).slice(0,6000));
                 assert.deepEqual(w,before);const tr=review.proposal.transition.earnedStageReconstruction;
-                assert.equal(tr.toStage,2);assert.equal(tr.fromStage,1);assert.equal(tr.slotId,id.slotId);
-                assert.equal(review.initialPercentageForecast.forecasts[0].targets.length,anchor.percentage.tier==='t1'?6:3);
-                assert.deepEqual(review.proposal.plan.weeks[0],before.plans[0].weeks[0]);
+                assert.equal(tr.toStage,resetting?1:2);assert.equal(tr.fromStage,resetting?3:1);assert.equal(tr.slotId,id.slotId);
+                assert.equal(review.initialPercentageForecast.forecasts[0].targets.length,anchor.percentage.tier==='t1'?(resetting?5:6):3);
+                assert.deepEqual(review.proposal.plan.weeks.slice(0,block),before.plans[0].weeks.slice(0,block));
                 assert.equal(tr.futureWeekReviews.length,nonFinal?1:0);
                 if(nonFinal){const mainRows=wk=>wk.sessions.flatMap(d=>d.exercises.filter(e=>e.prescription.percentageProtocol));
                     assert.deepEqual(mainRows(review.proposal.plan.weeks[2]),mainRows(before.plans[0].weeks[2]));
@@ -2300,7 +2302,7 @@ for(const nonFinal of [false,true])test('earned GZCLP stage reconstruction rebui
                 assert.deepEqual(w.plans[0].weeks,before.plans[0].weeks);
                 review=await screen.reviewInitialPercentageBasis({workspaceRevision:w.revision,scopeId:scope.id,
                     gymId:id.gymId,equipmentInstanceId:id.equipmentInstanceId,attachmentId:id.attachmentId,
-                    load:1,mode:'protocol_advance',manualInventory:inventory,reconstructEarnedStage:true});
+                    load:resetting?85:1,mode,manualInventory:inventory,reconstructEarnedStage:true});
                 assert.equal((await screen.acceptPlanSettings({accepted:true,fingerprint:review.approvalFingerprint})).status,'transaction_committed');
                 rebuilds++;
             }else{
@@ -2309,7 +2311,7 @@ for(const nonFinal of [false,true])test('earned GZCLP stage reconstruction rebui
             }
             const basis=w.plans[0].trainingMaxBases.find(b=>b.blockId==='block'+block&&b.identity.slotId===id.slotId);
             assert.ok(basis);assert.equal(basis.sharedGroup,undefined);
-            if(block){assert.equal(basis.load,anchor.dayId==='d1'?100:100.5);advances.push({slot:id.slotId,tier:anchor.percentage.tier,stage:anchor.dayId==='d1'?2:1,load:basis.load});}
+            if(block){assert.equal(basis.load,anchor.dayId==='d1'?(resetting?85:100):100+.5*block);advances.push({slot:id.slotId,tier:anchor.percentage.tier,stage:anchor.dayId==='d1'?(reset?(resetting?1:block+1):2):1,load:basis.load});}
         }
         assert.deepEqual(w.coachingReceipts??[],previousReceipts);
         for(let dayIndex=0;dayIndex<4;dayIndex++){
@@ -2318,20 +2320,20 @@ for(const nonFinal of [false,true])test('earned GZCLP stage reconstruction rebui
                 equipment:day.exercises.map(e=>e.prescription.percentageProtocol?reviewGymBinding(w,{...identity({dayId:day.dayId,exerciseId:e.exerciseId}),manualInventory:inventory}).binding:reviewUnconfiguredWorkoutBinding(w,{slotId:e.slotId,exerciseId:e.exerciseId}).binding)});
             assert.equal(issue.status,'training_ready',JSON.stringify({reason:issue.reason,detail:issue.detail}).slice(0,6000));w=issue.workspace;
             const main=w.activeWorkout.rows.filter(r=>r.kind==='working'&&day.exercises.some(e=>e.slotId===r.identity.slotId&&e.prescription.percentageProtocol));
-            assert.equal(main.length,block===1&&dayIndex===0?9:8);percentageSets+=main.length;
+            assert.equal(main.length,dayIndex===0?(reset?([8,9,13,8][block]):block===1?9:8):8);percentageSets+=main.length;
             const act=(type,extra={})=>{const active=w.activeWorkout,out=applyScheduledWorkoutEvent(w,{expectedWorkspaceRevision:w.revision,today,event:{id:active.workoutId+':'+(active.revision+1),type,workoutId:active.workoutId,expectedRevision:active.revision,at:active.lastEventAt+1000,...extra}});assert.equal(out.status,'training_ready',out.reason);w=out.workspace;};
             for(const r of w.activeWorkout.rows){
                 const e=day.exercises.find(e=>e.slotId===r.identity.slotId),p=e.prescription.percentageProtocol;
                 if(p){const basis=plan.trainingMaxBases.find(b=>b.blockId==='block'+block&&b.identity.slotId===r.identity.slotId);assert.equal(r.target.load,basis.load);}
-                const miss=p&&block===0&&dayIndex===0&&r.position===e.sets;
-                act('complete',{rowId:r.id,actual:{load:r.target.load??40,reps:miss?r.target.reps-1:r.target.reps+(p?2:0),rir:miss?0:r.target.rir,unit:r.target.unit}});
+                const miss=p&&(reset?block<3:block===0)&&dayIndex===0&&r.position===e.sets;
+                act('complete',{rowId:r.id,actual:{load:r.target.load??40,reps:miss?Math.max(1,r.target.reps-1):r.target.reps+(p?2:0),rir:miss?0:r.target.rir,unit:r.target.unit}});
                 if(r.kind==='working')sets++;
             }
             act('finish');const finished=w.finishedWorkouts.at(-1),cold=restoreWorkout(JSON.parse(JSON.stringify(finished)));assert.deepEqual(cold.state,finished);
             const derived=workoutReceipts(cold.state);assert.equal(derived.status,'receipts_ready');assert.deepEqual(w.coachingReceipts.filter(r=>r.workoutId===finished.workoutId),derived.receipts);receipts+=derived.receipts.length;
         }
     }
-    assert.equal(percentageSets,65);assert.equal(w.finishedWorkouts.length,8);assert.deepEqual(w.plans[0].weeks[0].sessions,planned[0]);assert.equal(rebuilds,2);assert.deepEqual(q,original);
+    assert.equal(percentageSets,reset?134:65);assert.equal(w.finishedWorkouts.length,reset?16:8);assert.deepEqual(w.plans[0].weeks[0].sessions,planned[0]);assert.equal(rebuilds,2);assert.deepEqual(q,original);
     assert.equal(w.gymRegistry,undefined);assert.ok(w.coachingReceipts.filter(r=>r.percentageProtocol).every(r=>r.logicalPercentageStock&&r.sets.every(s=>s.recordIneligible)));
     if(nonFinal){
         assert.equal(w.plans[0].weeks[2].status,'planned');
@@ -2348,5 +2350,6 @@ for(const nonFinal of [false,true])test('earned GZCLP stage reconstruction rebui
         assert.deepEqual(review.proposal.plan.weeks.slice(0,2),w.plans[0].weeks.slice(0,2));
         console.log('M3E_NONFINAL_GZCLP_STAGE_RECONSTRUCTION',JSON.stringify({actualScreen:true,completedBlocks:2,untouchedFutureAnchors:true,staleFutureReviewable:true,earnedHoldOrIncrement:true,noPrematureBasis:true}));
     }
-    console.log('M3E_EARNED_GZCLP_STAGE_RECONSTRUCTION',JSON.stringify({workouts:8,sets,percentageSets,receipts,weeklySets:weeks.map(w=>w.audit.workingSets),advances,independentBases:true,exactLoads:true,coldReplay:true,rebuilds,actualScreen:true,undoReapply:true,completedPrefixUnchanged:true}));
+    if(reset)console.log('M3E_GZCLP_STAGE_THREE_RESET_LIFECYCLE',JSON.stringify({actualScreen:true,workouts:16,percentageSets,rebuilds,resetLoad:85,stageOneIssued:true,undoReapply:true,coldReplay:true,completedPrefixUnchanged:true}));
+    console.log('M3E_EARNED_GZCLP_STAGE_RECONSTRUCTION',JSON.stringify({workouts:reset?16:8,sets,percentageSets,receipts,weeklySets:weeks.map(w=>w.audit.workingSets),advances,independentBases:true,exactLoads:true,coldReplay:true,rebuilds,actualScreen:true,undoReapply:true,completedPrefixUnchanged:true}));
 });

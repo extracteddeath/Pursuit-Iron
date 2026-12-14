@@ -6510,3 +6510,31 @@ for(const scenario of ['partial','completed'])test('actual standalone finished w
     await runStandaloneRemovalJourney(scenario);
 });
 
+test('actual standalone finished workout removal preflight mounts all five exported synthetic fixtures without writes',async()=>{
+    const {buildAcceptanceFixture}=await import('./test-fixtures/export-fixture.mjs');
+    const {REMOVAL_SCENARIOS}=await import('./test-fixtures/standalone-removal.mjs');
+    const {createTrainingScreenSession}=await import('./browser-training-screen.mjs');
+    for(const scenario of REMOVAL_SCENARIOS){
+        const f=await buildAcceptanceFixture(scenario,'removal_boundary'),w=f.workspace;
+        assert.equal(await fingerprint(w),f.workspaceFingerprint);
+        const target=w.finishedWorkouts.find(x=>x.workoutId===f.targetWorkoutId);
+        assert.ok(target);
+        let ids=0;
+        const screen=createTrainingScreenSession(createBrowserTrainingController({
+            read:async()=>structuredClone(w),compareAndSwap:async()=>{throw Error('read-only fixture');}
+        }),{today:()=>f.today,clock:()=>f.clock,newId:()=>f.nextIdPrefix+(++ids)});
+        await screen.read();
+        const r=await screen.reviewFinishedWorkoutRemovalPreflight({workspaceRevision:w.revision,workoutId:target.workoutId,workoutRevision:target.revision});
+        assert.equal(r.status,'finished_workout_removal_preflight_ready',JSON.stringify(r));
+        assert.equal(r.mayRemove,false);
+        assert.equal(await fingerprint(w),f.workspaceFingerprint);
+        const removed=await buildAcceptanceFixture(scenario,'removed'),after=removed.workspace;
+        assert.ok(removed.removalId);assert.ok(!after.finishedWorkouts.some(x=>x.workoutId===removed.targetWorkoutId));
+        const controller=createBrowserTrainingController({read:async()=>structuredClone(after),compareAndSwap:async()=>{throw Error('read-only fixture');}});
+        const undo=await controller.reviewFinishedWorkoutRemovalUndo({workspaceRevision:after.revision,removalId:removed.removalId});
+        assert.equal(undo.status,'finished_workout_removal_undo_review',JSON.stringify(undo));
+        assert.equal(await fingerprint(after),removed.workspaceFingerprint);
+        console.log('M3E_STANDALONE_REMOVAL_FIXTURE_MOUNT',JSON.stringify({scenario,preflight:true,undoReview:true,actualHistory:true,immutable:true}));
+    }
+});
+

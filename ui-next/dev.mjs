@@ -51,7 +51,7 @@ export const stockOf=id=>{const eq=EXERCISES.find(e=>e.id===id)?.equipment??[];
     return eq.includes('barbell')?'barbell':eq.includes('dumbbell')?'rack:dumbbell':eq.includes('cable')?'cable':
         eq.some(x=>['machine','leg_press','smith'].includes(x))?'machine':eq.length===0||eq.every(x=>['pullup_bar','bench','bands'].includes(x))?'bodyweight':'machine';};
 // A complete home gym covering every exercise in the seeded plan.
-async function seedGym(session,s){
+export async function seedGym(session,s){
     // ?fullgym registers every catalog movement (alternatives for live swaps);
     // otherwise only the plan's movements.
     const ids=new URLSearchParams(location.search).has('fullgym')?EXERCISES.filter(e=>!String(e.id).startsWith('custom:')).map(e=>e.id):

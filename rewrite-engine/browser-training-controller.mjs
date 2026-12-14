@@ -1468,6 +1468,10 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             return seeded.status==='operation_unresolved'?{...first,seededAttempt:{reason:seeded.reason,detail:seeded.detail}}:seeded;
         },
         async reviewRenewal(request){request=clone(request);return reviewContinuousRenewal(await store.read(),request);},
+        async reviewReconsideredRenewal(request){
+            const {reviewReconsideredRenewal}=await import('./reconsidered-renewal.mjs');
+            return reviewReconsideredRenewal(await store.read(),clone(request));
+        },
         async reviewLegacyContinuousRenewal(request,catalog){
             const {reviewMaterializedLegacyContinuousRenewal}=await import('./legacy-continuous-transfer.mjs');
             return reviewMaterializedLegacyContinuousRenewal(await store.read(),clone(request),clone(catalog));

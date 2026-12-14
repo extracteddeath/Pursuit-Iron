@@ -904,6 +904,25 @@ test('observed muscle dose uses replayed four-week history and distinguishes pro
         const limited=reviewObservedVolume({...args,workspace:correction.workspace});
         assert.equal(limited.status,'volume_observation_ready');
         assert.equal(limited.comparableWeeks,0);
+        const diagnosticWorkspace=structuredClone(correction.workspace);
+        diagnosticWorkspace.plans[0].continuous=continuousPreset('auto_coach').configuration;
+        const diagBefore=structuredClone(diagnosticWorkspace);
+        const {createTrainingScreenSession}=await import('./browser-training-screen.mjs');
+        const diagnosticScreen=createTrainingScreenSession(createBrowserTrainingController({
+            read:async()=>structuredClone(diagnosticWorkspace),compareAndSwap:async()=>{throw Error('READ_ONLY_DIAGNOSTIC');}
+        }),{today:()=> '2026-12-25',clock:()=>({timebaseId:'comparable-reason',wallMs:args.asOf,elapsedMs:0}),newId:()=> 'diagnostic'});
+        assert.equal((await diagnosticScreen.read()).status,'training_screen_ready');
+        const diagnostics=await diagnosticScreen.readCoachComparability({workspaceRevision:diagnosticWorkspace.revision});
+        assert.equal(diagnostics.status,'volume_observation_ready',JSON.stringify(diagnostics));
+        assert.equal(diagnostics.comparableWeeks,0);
+        assert.equal(diagnostics.comparability.eligibleWeeks,3);
+        assert.equal(diagnostics.comparability.contiguousComparableWeeks,0);
+        assert.ok(diagnostics.comparability.weeks.at(-1).excluded.some(e=>e.reasons.includes('ADVERSE_OR_NONCOMPARABLE_ACTUAL')));
+        assert.ok(diagnostics.comparability.weeks.slice(0,-1).every(e=>e.reasons.includes('COMPARABLE_WINDOW_INTERRUPTED')));
+        assert.deepEqual(diagnosticWorkspace,diagBefore);
+        assert.notEqual((await diagnosticScreen.readCoachComparability({workspaceRevision:diagnosticWorkspace.revision-1})).status,'volume_observation_ready');
+        console.log('M3E_COACH_COMPARABILITY_REASONS',JSON.stringify({actualScreen:true,eligibleWeeks:3,contiguousComparableWeeks:0,
+            adverseReason:true,interruptedWindow:true,noWrites:true,staleRefused:true}));
         const observed=limited.observations.find(x=>x.target==='direct.biceps');
         assert.deepEqual(observed.observedDirectMilliSets,[3000,3000,3000,3000]);
         assert.deepEqual(observed.comparableDirectMilliSets,[]);

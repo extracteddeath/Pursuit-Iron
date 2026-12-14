@@ -42,7 +42,7 @@ export function validTrainingMaxRegistry(plan){
             !loadHundredths(b.load)||!['lb','kg'].includes(b.unit)||!fields.every(k=>key(b.identity?.[k])))return false;
         if(b.discovery!==undefined){
             const d=b.discovery,n=estimateStrengthNumerator(d?.actual);
-            if(!d||d.policyVersion!=='initial-percentage-discovery-v1'||!key(d.workoutId)||!key(d.rowId)||
+            if(!d||!['initial-percentage-discovery-v1','same-workout-percentage-v1'].includes(d.policyVersion)||!key(d.workoutId)||!key(d.rowId)||
                 !fields.every(k=>key(d.sourceIdentity?.[k]))||
                 !['exerciseId','gymId','equipmentInstanceId','attachmentId'].every(k=>d.sourceIdentity[k]===b.identity[k])||
                 b.kind!=='training_max'||d.actual?.unit!==b.unit||!int(d.actual.reps,3,8)||!int(d.actual.rir,1,4)||

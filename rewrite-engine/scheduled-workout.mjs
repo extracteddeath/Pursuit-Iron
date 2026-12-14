@@ -1223,17 +1223,19 @@ function startWorkout(workspace,request,shadow){
                 (!unperformedBoundary||h.progressionContext?.phase===progressionContext.phase)&&
                 Array.isArray(h.sets)&&h.sets.length===h.plannedWorkingSets&&h.sets.every(s=>s.status==='skipped')&&
                 workspace.finishedWorkouts?.some(w=>w.workoutId===h.workoutId)&&!checkKnownEvidence(identity,inventory.unit,h.receiptId));
-        if((reviewed.reason==='CALIBRATION_REQUIRED'&&!exactFirstHistory.length||onlyUnperformedFirstVisits)&&b.calibrationLoad===undefined&&
-            b.positionBaselines===undefined&&b.restoration===undefined&&b.strengthBasis===undefined&&
-            b.manualPrescription===undefined&&b.manualInventory===undefined&&
-            !accessoryBoundary&&!legacyExit&&!reviewedCustomRestoration&&!legacyAdvanced&&
-            !shadow&&!returning&&!temporaryRequest&&returnHistory.status==='ordinary_history'&&
-            !p.strengthScheme&&!curve&&!p.advancedTechnique&&!p.percentageProtocol&&!owned(p)&&
-            !e.userOwned&&!e.protected&&!week.protectedSlotIds?.includes(e.slotId)&&
-            ['hypertrophy_compound','hypertrophy_isolation'].includes(p.role)&&
-            ['double','dynamic','linear'].includes(progressionContext.method)&&
-            ['foundation','hypertrophy_accumulation','mixed_accumulation','strength_accumulation'].includes(progressionContext.phase)&&
-            (p.loadingMode??'external_load')==='external_load'&&inventory.loads.some(n=>n>0)){
+        const firstExposureEligibility={
+            startingEvidence:reviewed.reason==='CALIBRATION_REQUIRED'&&!exactFirstHistory.length||onlyUnperformedFirstVisits,
+            noExplicitLoad:b.calibrationLoad===undefined&&b.positionBaselines===undefined&&b.restoration===undefined&&b.strengthBasis===undefined&&b.manualPrescription===undefined&&b.manualInventory===undefined,
+            ordinaryBoundary:!accessoryBoundary&&!legacyExit&&!reviewedCustomRestoration&&!legacyAdvanced,
+            ordinarySession:!shadow&&!returning&&!temporaryRequest&&returnHistory.status==='ordinary_history',
+            ordinaryPrescription:!p.strengthScheme&&!curve&&!p.advancedTechnique&&!p.percentageProtocol&&!owned(p),
+            unprotected:!e.userOwned&&!e.protected&&!week.protectedSlotIds?.includes(e.slotId),
+            accessoryRole:['hypertrophy_compound','hypertrophy_isolation'].includes(p.role),
+            ordinaryMethod:['double','dynamic','linear'].includes(progressionContext.method),
+            productivePhase:['foundation','hypertrophy_accumulation','mixed_accumulation','strength_accumulation'].includes(progressionContext.phase),
+            externalStock:(p.loadingMode??'external_load')==='external_load'&&inventory.loads.some(n=>n>0)
+        };
+        if(Object.values(firstExposureEligibility).every(Boolean)){
             const targets=Array.from({length:e.sets},()=>({kind:'working',owner:'prescription',load:null,
                 unit:inventory.unit,reps:p.reps[0],rir:p.rir,restSeconds:p.restSeconds}));
             timingExercises.push({...e});
@@ -1359,7 +1361,13 @@ function startWorkout(workspace,request,shadow){
                 reviewed={...reviewed,evidence:{...reviewed.evidence,strengthTrend:evidence}};
         }
         if(reviewed.status!=='progression_review'||reviewed.targets.length!==e.sets)
-            return fail('LOAD_REVIEW_REQUIRED',{slotId:e.slotId,reviewed});
+            return fail('LOAD_REVIEW_REQUIRED',{slotId:e.slotId,reviewed,...(unperformedBoundary&&exactFirstHistory.length&&exactFirstHistory.every(h=>h.sets?.every(r=>r.status==='skipped'))?{
+                firstExposureDiagnostic:{...firstExposureEligibility,
+                    historyChecks:exactFirstHistory.map(h=>({firstExposure:h.firstExposureLoad==='first-exposure-load-v2',
+                        verified:h.verified===true,completed:h.completed===true,samePhase:h.progressionContext?.phase===progressionContext.phase,
+                        exactCount:h.sets?.length===h.plannedWorkingSets,snapshotExists:!!workspace.finishedWorkouts?.some(w=>w.workoutId===h.workoutId),
+                        knownEvidence:checkKnownEvidence(identity,inventory.unit,h.receiptId)}))}
+            }:{})});
         const sourceProblem=checkKnownEvidence(identity,inventory.unit,reviewed.referenceId);
         if(sourceProblem)return fail(sourceProblem,e.slotId);
         // An explicitly changed personal method must use a replayable actual

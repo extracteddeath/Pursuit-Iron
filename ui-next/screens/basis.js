@@ -37,7 +37,7 @@ export function forecastText(f){
     return 'Week '+w.absoluteWeek+': '+w.targets.map(t=>fmt(t.load)+'×'+t.reps+(t.amrap?'+':'')).join(' · ')+' '+(w.targets[0]?.unit??'');
 }
 
-export function BasisPanel({session,screen,onApproved,disc=[],setDisc=()=>{}}){
+export function BasisPanel({session,screen,onApproved,disc=[],setDisc=()=>{},onCount=()=>{}}){
     const [hist,setHist]=useState([]),[opts,setOpts]=useState(null),[raw,setRaw]=useState({}),[rev,setRev]=useState({}),[busy,setBusy]=useState(false),[pickReset,setPickReset]=useState({}),[err,setErr]=useState(null);
     const load=async()=>{
         const r=await pending(()=>session.readInitialPercentageOptions({workspaceRevision:screen.workspaceRevision}));
@@ -73,6 +73,7 @@ export function BasisPanel({session,screen,onApproved,disc=[],setDisc=()=>{}}){
     const lateSlots=new Set(scopes.filter(x=>x.mode==='late_entry').map(x=>x.slotId));
     const anchors=screen.view?.plan?.preferences?.anchors??[];
     const role=sp=>anchors.find(a=>sp.slotId===a.dayId+':'+a.exerciseId)?.role;
+    queueMicrotask(()=>onCount(scopes.length));
     if(!scopes.length)return null;
     const K=kindOf(scopes);
     const review=async(sp,{rebuild=false}={})=>{

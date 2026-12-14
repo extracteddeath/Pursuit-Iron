@@ -33,7 +33,7 @@ export function PrepScreen({session,screen,initialMinutes=null,onBack,onStarted,
         return b?[{slotId:e.slotId,exerciseId:e.exerciseId,identity:b.identity,unit:b.unit}]:[];});
     const [stockRaw,setStockRaw]=useState({});
     // Same-workout percentage calibration: today's lifts (1–2) whose training max is found in this workout.
-    const [disc,setDisc]=useState([]),[seq,setSeq]=useState(false);
+    const [disc,setDisc]=useState([]),[seq,setSeq]=useState(false),[basisN,setBasisN]=useState(0);
     const discArgs=disc.length?{percentageDiscoverySlotIds:disc,...(seq&&disc.length===2?{percentageDiscoverySequence:'per-slot-v1'}:{})}:{};
     const selections=logical.map(l=>{const r=stockRaw[l.slotId]??{},inv=stockFromRange(r.from,r.to,r.step,l.unit);
         return inv?{slotId:l.slotId,gymId:l.identity.gymId,equipmentInstanceId:l.identity.equipmentInstanceId,attachmentId:l.identity.attachmentId,manualInventory:inv}:null;});
@@ -96,9 +96,12 @@ export function PrepScreen({session,screen,initialMinutes=null,onBack,onStarted,
             loading&&h('div',{className:'nx-note'},h('span',{className:'emph',style:{fontSize:15,lineHeight:'19px'}},'Preparing today…'),
                 h(Bar,{value:60}),h('span',{style:{fontSize:12,lineHeight:'17px',color:'var(--osv)'}},'Matching equipment and rounding loads to your plates.')),
             // Lists only scopes still awaiting a reviewed basis; renders nothing otherwise.
-            h(BasisPanel,{session,screen,onApproved:onRefresh,disc,setDisc}),
+            h(BasisPanel,{session,screen,onApproved:onRefresh,disc,setDisc,onCount:setBasisN}),
             disc.length===2&&h('label',{style:{display:'flex',gap:10,alignItems:'center',fontSize:13,lineHeight:'18px',color:'var(--os)'}},
                 h('input',{type:'checkbox',checked:seq,'data-disc-seq':'1',onChange:e=>setSeq(e.target.checked)}),'One lift at a time: train the first lift’s sets as soon as its max is approved, before the second calibration.'),
+            // A required max with nothing to set it from here (block already under way): say so, don't go blank.
+            !loading&&review?.reason==='REGISTERED_TRAINING_MAX_REQUIRED'&&!basisN&&h(Note,{tone:'ec',icon:'warn',title:'Can\'t start yet'},
+                (typeof review.detail==='string'?exerciseName(screen,review.detail.split(':').slice(1).join(':')):'A lift')+' has no training max, and this block has already started, so it can\'t be set here. Pursuit won\'t guess one.'),
             !loading&&m.refusal&&!BASIS_REASONS.includes(review?.reason)&&(minutes?h(Note,{tone:'ec',icon:'warn',title:minutes+' minutes can\'t fit the required work',
                     actions:[m.minimum&&m.minimum<=150?h(OutlineButton,{key:'min',onClick:()=>{setChoice('custom');setCustomRaw(String(m.minimum));}},m.minimum+' min'):
                         minutes<45&&h(OutlineButton,{key:'up',onClick:()=>setMinutes(minutes===20?30:45)},(minutes===20?30:45)+' min'),

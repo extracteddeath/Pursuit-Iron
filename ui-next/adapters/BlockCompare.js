@@ -19,15 +19,19 @@ export class BlockCompareAdapter extends Adapter{
         const S=this.state,set=o=>this.setState(o),scr=this.screen,plan=scr.view?.plan;
         const base={toastOn:!!S.toast,toast:S.toast,hideToast:()=>set({toast:''}),blocks:[],table:[],mus:[],exs:[],exOn:false,exT:'',cols:'1fr',foot:''};
         if(!plan)return {...base,foot:'No program yet.'};
-        const ids=[...new Set(plan.weeks.map(w=>w.blockId))];
+        // A Coach draft (CoachProposal › Compare) adds its new blocks as "draft" columns; nothing is applied.
+        const draft=this.ctx.params?.draft;
+        const extra=draft?draft.weeks.filter(w=>!plan.weeks.some(x=>x.id===w.id)):[];
+        const weeksAll=[...plan.weeks,...extra];
+        const ids=[...new Set(weeksAll.map(w=>w.blockId))];
         if(ids.length<2)return {...base,blocks:ids.map((id,i)=>({t:'Block '+(i+1),on:'true',r:'12px',bg:'var(--p)',fg:'var(--op)',pick:()=>{}})),
             foot:'Only one block so far. Blocks can be compared once the next one is approved.'};
         const cur=scr.view?.nextSession?.weekId?plan.weeks.find(w=>w.id===scr.view.nextSession.weekId)?.blockId:null;
-        const info=ids.map((id,i)=>{const ws=plan.weeks.filter(w=>w.blockId===id);
+        const info=ids.map((id,i)=>{const ws=weeksAll.filter(w=>w.blockId===id),isDraft=ws.every(w=>extra.includes(w));
             const done=ws.every(w=>w.status==='completed');
             const ref=ws.find(w=>!/deload|recovery/.test(String(w.phase)))??ws[0];
             const days=ref.sessions.length,secs=(ref.audit?.days??[]).map(d=>d.seconds).filter(Number.isFinite);
-            return {id,i,ws,ref,label:'Block '+(i+1)+' · '+(id===cur?'now':done?'done':'next'),
+            return {id,i,ws,ref,label:'Block '+(i+1)+' · '+(isDraft?'draft':id===cur?'now':done?'done':'next'),
                 sets:ref.audit?.workingSets??ref.sessions.reduce((a,s)=>a+s.exercises.reduce((b,e)=>b+e.sets,0),0),days,
                 split:[...new Set(ref.sessions.map(sessionTitle))].join(' · '),avg:secs.length?Math.round(secs.reduce((a,b)=>a+b,0)/secs.length/60):null,
                 phase:phaseTitle(ref.phase),weeks:ws.length,
@@ -59,6 +63,6 @@ export class BlockCompareAdapter extends Adapter{
         return {...base,
             blocks:info.map(x=>{const on=sel.includes(x.i);return {t:(on?'✓ ':'')+x.label,on:on?'true':'false',r:on?'12px':'999px',bg:on?'var(--p)':'var(--sch)',fg:on?'var(--op)':'var(--os)',pick:()=>toggle(x.i)};}),
             cols,table,mus,exOn:exs.length>0,exT:'Working sets per exercise · B'+(A.i+1)+' → B'+(B.i+1),exs:shown,
-            foot:'Planned numbers from each block’s first full week. Changes in colour. A Coach draft appears here once approved.'};
+            foot:'Planned numbers from each block’s first full week. Changes in colour.'+(extra.length?' The draft isn’t applied until you approve it in Coach.':'')};
     }
 }

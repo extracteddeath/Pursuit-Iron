@@ -113,6 +113,7 @@ export class CoachProposalAdapter extends Adapter{
                     :[{k:'Comparable weeks',v:String(vol?.comparableWeeks??0)}]),
                 ...(flagged.length?[{k:'Exercises to review',v:flagged.map(e=>exerciseName(scr,e.identity.exerciseId)).join(', ')}]:[])],
             cmpTitle:'Weekly sets: block '+blocks+' → block '+n,muscles,
+            cmpGo:()=>p?.plan&&this.ctx.go('BlockCompare',{draft:p.plan}),
             perEx:diff?[...(diff.added??[]).map(id=>({k:name(id),v:'added'})),...(diff.removed??[]).map(id=>({k:name(id),v:'removed'})),
                 ...(diff.changed??[]).slice(0,12).map(id=>({k:name(id),v:'sets, reps or load adjusted'}))]:[],
             approvedTitle:'Block '+n+' approved',approvedText:'It starts with your next session. Workouts you\'ve logged don\'t change.',

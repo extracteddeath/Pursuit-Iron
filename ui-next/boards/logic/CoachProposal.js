@@ -21,5 +21,5 @@ export default class Component extends DCLogic {
       }
     };
   }
-  renderVals() { return { ...this._rv(), reconOn: false, reconT: 'You declined a draft on Dec 10. This one is freshly made.', reconGo: () => {}, theme: this.props.dark ? 'dk' : 'lt' }; }
+  renderVals() { return { ...this._rv(), cmpGo: () => {}, reconOn: false, reconT: 'You declined a draft on Dec 10. This one is freshly made.', reconGo: () => {}, theme: this.props.dark ? 'dk' : 'lt' }; }
 }

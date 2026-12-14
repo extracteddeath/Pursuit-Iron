@@ -1,5 +1,5 @@
 import {reservedRemovedWorkoutIds} from './finished-workout-removal-journal.mjs';
-import {verifiedPercentageLateEntry,verifySameWorkoutPercentageBasis} from './percentage-omission.mjs';
+import {verifiedPercentageLateEntry,verifiedUnissuedFirstWeekSlot,verifySameWorkoutPercentageBasis} from './percentage-omission.mjs';
 export {verifySameWorkoutPercentageBasis} from './percentage-omission.mjs';
 import {deferredPercentageTargets,sameWorkoutPercentageReview,discoveryPolicy} from './same-workout-percentage.mjs';
 import {reviewExerciseAlternatives} from './exercise-alternatives.mjs';
@@ -1030,10 +1030,11 @@ function startWorkout(workspace,request,shadow){
                 const evidenceProblem=lateEntry?null:checkKnownEvidence(identity,inventory.unit);
                 if(evidenceProblem)return fail(evidenceProblem,e.slotId);
                 const rows=planWeekHistory(plan).filter(w=>w.blockId===protocol.blockId);
+                const firstWeekUnissued=protocol.week===1&&verifiedUnissuedFirstWeekSlot(workspace,plan,week,session.dayId,e.slotId,e.exerciseId,request.issuedAt);
                 if(registered||b.percentageBasis!==undefined||b.calibrationLoad!==undefined||b.manualInventory!==undefined||
                     returning||temporaryRequest||bindings.status!=='gym_bindings_ready'||protocol.week!==1&&!lateEntry||
                     requiresSupplementalBasis(plan,protocol.blockId,identity.exerciseId)||texasSlots(plan,protocol.blockId,identity.exerciseId).length>=3||
-                    rows.length!==protocol.weeks||rows.some((w,i)=>w.weekInBlock!==i+1||w.status!==(lateEntry&&i===0?'completed':'planned'))||
+                    rows.length!==protocol.weeks||rows.some((w,i)=>w.weekInBlock!==i+1||w.status!==(i===0?(lateEntry?'completed':firstWeekUnissued?'issued':'planned'):'planned'))||
                     planWeekHistory(plan).some(w=>w.absoluteWeek<week.absoluteWeek&&(!lateEntry||w.blockId!==protocol.blockId)&&w.sessions.some(d=>d.exercises.some(x=>x.slotId===e.slotId&&x.exerciseId===e.exerciseId&&x.prescription?.percentageProtocol)))||
                     (workspace.coachingReceipts??[]).some(x=>x.identity?.exerciseId===identity.exerciseId&&x.identity?.gymId===identity.gymId&&x.identity?.equipmentInstanceId===identity.equipmentInstanceId&&x.identity?.attachmentId===identity.attachmentId))
                     return fail('UNISSUED_REGISTERED_INITIAL_PERCENTAGE_DISCOVERY_REQUIRED',e.slotId);

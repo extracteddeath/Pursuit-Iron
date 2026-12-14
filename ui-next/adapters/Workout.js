@@ -35,6 +35,7 @@ const CAL_WHY={CLEAN_SAME_WORKOUT_CALIBRATION_REQUIRED:'Log the calibration set 
     UNRESOLVED_DEFERRED_PERCENTAGE_SLOT_REQUIRED:'This lift’s max is already set for today.',
     EXACT_UNAPPROVED_CALIBRATION_ABANDONMENT_REQUIRED:'You can’t stop now: working sets have started or a max is already approved. Finish the remaining calibration instead.',
     DEFERRED_PERCENTAGE_APPROVAL_REQUIRED:'Approve today’s max first.',
+    EXACT_PARTIAL_PERCENTAGE_COMPLETION_REQUIRED:'Finishing without this lift is only possible for a two-lift first-week Rippler or J&T session with everything else done.',
     SAME_WORKOUT_PERCENTAGE_REGISTRY_RECONCILIATION_REQUIRED:'Saved training maxes changed since this workout started. Reopen the workout.'};
 export class WorkoutAdapter extends Adapter{
     constructor(ctx){
@@ -419,6 +420,22 @@ export class WorkoutAdapter extends Adapter{
         if(rv&&rv.status!=='same_workout_percentage_review'){
             const why=CAL_WHY[rv.reason]??String(rv.reason??'').toLowerCase().replace(/_/g,' ');
             const canRetry=seq&&/FORECAST_UNRESOLVED$/.test(rv.reason??'')&&!ex.rows.some(r=>r.percentageCalibrationRetry);
+            // Permanent partial finish (percentage-partial-completion-v1): everything else is done; this
+            // lift's working sets are recorded as omitted, nothing is invented, and its max is found next week.
+            const rest=this.active.rows.filter(r=>r.identity.slotId!==slot);
+            const canOmit=seq&&rest.some(r=>r.kind==='working')&&rest.every(r=>r.status==='performed');
+            if(canOmit){const conf=st.calOmit===slot;
+                return {...off,on:true,t:'This set can’t set today’s max',d:why+' '+(conf?'Finishing now records '+ex.n+'’s working sets as omitted today (not failed, nothing made up). Your calibration and every other set are kept, and you find its max in next week’s session. This can’t be undone.':
+                    'Everything else is done. You can finish now without '+ex.n+'’s working sets'+(canRetry?', or try one more calibration set.':'.')),
+                    btnOn:true,btn:conf?'Confirm: finish without '+ex.n:'Finish without '+ex.n,go:async()=>{
+                        if(!conf){this.setState({calOmit:slot});return;}
+                        const r=await this.calEv(this.session.finishPartialSameWorkoutPercentage,{slotId:slot,accepted:true});
+                        this.setState({calOmit:null});
+                        if(r?.status==='training_ready'){this.snack('Workout finished · '+ex.n+' omitted, its max comes next week');this.ctx.go('Main');}
+                        else this.snack(CAL_WHY[r?.reason]??('Can’t finish this way · '+String(r?.reason??'').toLowerCase().replace(/_/g,' ')));},
+                    altOn:canRetry||conf,alt:conf?'Cancel':'Add one more calibration set',altGo:async()=>{if(conf){this.setState({calOmit:null});return;}
+                        const r=await this.calEv(this.session.retrySameWorkoutPercentage,{slotId:slot,sourceRowId:row.id,accepted:true});
+                        if(r?.status==='training_ready'){this.setState({calRev:{...st.calRev,[slot]:undefined}});this.snack('Calibration set added · your first one stays logged');}else this.snack(CAL_WHY[r?.reason]??'Can’t add another set');}};}
             return {...off,on:true,t:'This set can’t set today’s max',d:why+(canRetry?'':' Undo the calibration set to change it.'),
                 btnOn:canRetry,btn:'Add one more calibration set',go:async()=>{const r=await this.calEv(this.session.retrySameWorkoutPercentage,{slotId:slot,sourceRowId:row.id,accepted:true});
                     if(r?.status==='training_ready'){this.setState({calRev:{...st.calRev,[slot]:undefined}});this.snack('Calibration set added · your first one stays logged');}else this.snack(CAL_WHY[r?.reason]??'Can’t add another set');},

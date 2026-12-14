@@ -992,10 +992,29 @@ export function compatibleLiveSubstitution(source,replacement){
 export function reviewLiveSubstitutionSource(state,slotId){
     return reviewLiveRosterOmissionInternal(state,{slotId,action:'omit'},true);
 }
+// Only currently active, independently identified substitutions contribute to
+// the next audit. An undone event never participates in the effective roster.
+export function activeLiveSubstitutionReviews(state){
+    const added=state?.liveAddedExercises??[],reviews=[];
+    if(!Array.isArray(added)||added.some(e=>!e.liveSubstitution))return null;
+    const sourceSlots=new Set(),replacementSlots=new Set();
+    for(const e of added){
+        const slot=e.identity?.slotId,source=e.liveSubstitution.sourceSlotId;
+        if(sourceSlots.has(source)||replacementSlots.has(slot))return null;
+        const event=state.events.findLast(v=>v.type==='replace_live_exercise'&&v.review?.identity?.slotId===slot&&
+            v.review.choice?.sourceSlotId===source);
+        if(!event||!state.issuance.exercises.some(x=>x.identity.slotId===source)||
+            !event.review.sourceRowIds.every(id=>state.rows.some(row=>row.id===id&&row.identity.slotId===source&&
+                row.status==='skipped'&&row.liveSubstituted===true&&row.manualRosterOmission===event.id)))return null;
+        sourceSlots.add(source);replacementSlots.add(slot);reviews.push(event.review);
+    }
+    return reviews;
+}
 export function reviewLiveSubstitution(state,r){
-    const q=r?.choice,source=q&&workoutExerciseBySlot(state,q.sourceSlotId),i=r?.identity;
+    const q=r?.choice,source=q&&state?.issuance?.exercises?.find(e=>e.identity.slotId===q.sourceSlotId),i=r?.identity;
+    const prior=activeLiveSubstitutionReviews(state);
     if(state?.status!=='active'||state.issuance.freestyle||state.issuance.sessionSubstitution||
-        state.liveAddedExercises?.length||state.events.some(e=>e.type==='edit_live_roster')||
+        !prior||prior.some(p=>p.choice.sourceSlotId===q?.sourceSlotId)||state.rows.some(x=>x.manualSupplementalSet)||state.events.some(e=>e.type==='edit_live_roster')||
         state.executionGroups?.length||!q||r.status!=='live_substitution_review'||!['live-substitution-v1','live-substitution-v2','live-substitution-logical-v1','live-substitution-logical-v2'].includes(r.policyVersion)||
         r.workoutId!==state.workoutId||r.revision!==state.revision||!source||!validIdentity(i)||!fields.every(k=>i[k]===q[k])||
         !i.slotId.startsWith('live-replace:')||workoutExercises(state).some(e=>e.identity.slotId===i.slotId||e.identity.exerciseId===i.exerciseId)||
@@ -1024,6 +1043,9 @@ export function reviewLiveSubstitution(state,r){
         !int(a.afterSeconds,1,a.maximumSeconds)||!int(a.maximumSeconds,1,86400)||
         !int(r.activeSeconds,1,600)||!int(r.setupSeconds,0,7200))
         return refuse('LIVE_SUBSTITUTION_EXACT_STOCK_AND_AUDIT_REQUIRED');
+    const previous=prior.at(-1)?.audit;
+    if(previous&&(a.beforeSets!==previous.afterSets||a.beforeSeconds!==previous.afterSeconds||
+        a.maximumSeconds!==previous.maximumSeconds))return refuse('LIVE_SUBSTITUTION_CUMULATIVE_AUDIT_REQUIRED');
     const targets=source.targets.slice(-omit.workingSets).map(t=>({kind:'working',load:q.load,reps:t.reps,rir:t.rir,unit:q.unit,
         restSeconds:t.restSeconds,owner:'manual'}));
     return {status:'live_substitution_ready',sourceRowIds:omit.rowIds,exercise:{identity:structuredClone(i),unit:q.unit,

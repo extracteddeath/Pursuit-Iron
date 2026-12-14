@@ -17,17 +17,24 @@ const wave=(W,p,H=12,A=3,L=22)=>{const x1=Math.max(0,Math.min(1,p))*W,y=H/2;let 
 const TIERS=[600,800,1000,1200,1500];
 const BIG3={back_squat:'squat',barbell_bench:'bench',conventional_deadlift:'deadlift'};
 
+// The dashboard with each standard and lift pinned to its first equipment choice
+// (the same selection the You page summarises, so both show one score).
+export async function readStrengthSelected(a){
+    let d=await a.fetch(rev=>a.session.readStrengthDashboard({workspaceRevision:rev}));
+    if(d?.status==='strength_dashboard_ready'){
+        const ss=Object.fromEntries(Object.entries(d.standards?.choices??{}).filter(([,v])=>v.length).map(([k,v])=>[k,v[0].scope]));
+        const ls=Object.fromEntries(Object.entries(d.lifts?.choices??{}).filter(([,v])=>v.length).map(([k,v])=>[k,v[0].scope]));
+        d=await a.fetch(rev=>a.session.readStrengthDashboard({workspaceRevision:rev,standardSelections:ss,liftSelections:ls}));
+    }
+    return d;
+}
+
 export class StrengthStandardsAdapter extends Adapter{
     constructor(ctx){super(ctx);this.state={basis:'e1',editing:false,draft:null,toast:''};this.d=null;this.p=null;}
     mount(){void this.load();}
     async load(){
         const p=await this.fetch(rev=>this.session.readProfileDashboard({workspaceRevision:rev}));this.p=p?.profile??null;
-        let d=await this.fetch(rev=>this.session.readStrengthDashboard({workspaceRevision:rev}));
-        if(d?.status==='strength_dashboard_ready'){
-            const ss=Object.fromEntries(Object.entries(d.standards?.choices??{}).filter(([,v])=>v.length).map(([k,v])=>[k,v[0].scope]));
-            const ls=Object.fromEntries(Object.entries(d.lifts?.choices??{}).filter(([,v])=>v.length).map(([k,v])=>[k,v[0].scope]));
-            d=await this.fetch(rev=>this.session.readStrengthDashboard({workspaceRevision:rev,standardSelections:ss,liftSelections:ls}));
-        }
+        const d=await readStrengthSelected(this);
         this.d=d?.status==='strength_dashboard_ready'?d:null;this.forceUpdate();
     }
     async profileChange(type,value,previousEventId){

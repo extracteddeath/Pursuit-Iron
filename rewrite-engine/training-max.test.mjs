@@ -8,19 +8,21 @@ import {initializeCalendar,calendarToday} from './training-calendar.mjs';
 import {startScheduledWorkout,applyScheduledWorkoutEvent,applyClockedScheduledTraining,reviewScheduledClockRecovery} from './scheduled-workout.mjs';
 const identity={exerciseId:'barbell_bench',slotId:'upper:bench',gymId:'g',equipmentInstanceId:'bar',attachmentId:'none'};
 const inventory={kind:'grid',unit:'lb',minimum:45,maximum:400,increment:5};
-function setup(){
+function setup(scheme='531',tier='t1'){
+    const waveWeeks=scheme==='531'?4:3;
     const p={id:'p',revision:1,policyVersion:'v1',preferences:{includeWarmups:false},trainingMaxBases:[],
-        weeks:Array.from({length:8},(_,i)=>{
-            const blockId=i<4?'s1':'s2',week=i%4+1;
-            const protocol=compilePercentagePrescription({scheme:'531',blockId,week,weeks:4,phase:'strength_accumulation'});
+        weeks:Array.from({length:scheme==='531'?8:waveWeeks},(_,i)=>{
+            const blockId=i<waveWeeks?'s1':'s2',week=i%waveWeeks+1;
+            const protocol=compilePercentagePrescription({scheme,tier,blockId,week,weeks:waveWeeks,phase:'strength_accumulation'});
             return {id:'p:week:'+(i+1),absoluteWeek:i+1,weekInBlock:week,blockId,phase:'strength_accumulation',
                 status:'planned',protectedSlotIds:[],sessions:[{dayId:'upper',exercises:[{
-                    slotId:identity.slotId,exerciseId:identity.exerciseId,sets:3,activeSeconds:35,setupSeconds:405,
-                    prescription:{role:'primary_strength',reps:[1,5],rir:2,restSeconds:240,loadingMode:'external_load',
+                    slotId:identity.slotId,exerciseId:identity.exerciseId,sets:protocol.rows.length,activeSeconds:35,setupSeconds:405,
+                    prescription:{role:tier==='t2'?'secondary_strength':'primary_strength',reps:scheme==='531'?[1,5]:[Math.min(...protocol.rows.map(r=>r.reps)),Math.max(...protocol.rows.map(r=>r.reps))],rir:2,restSeconds:240,loadingMode:'external_load',
                         progressionMethod:'percentage',progressionSelection:{source:'manual',reason:'AUTHORED_PERCENTAGE_PROTOCOL'},
                         percentageProtocol:protocol}}]}]};
         })};
-    p.calendar=initializeCalendar(p).calendar;
+    const calendar=initializeCalendar(p);assert.equal(calendar.status,'calendar_ready',calendar.reason);
+    p.calendar=calendar.calendar;
     return {revision:0,plans:[p]};
 }
 const initial={action:'initialize',identity,blockId:'s1',revision:'tm1',load:250,unit:'lb',asOf:Date.parse('2026-12-01T12:00Z')};
@@ -289,16 +291,7 @@ for(const [scheme,tier,expectedLoads] of [['531','t1',[75,85,95]],['rippler','t1
     const {createBrowserTrainingController}=await import('./browser-training-controller.mjs');
     const {fingerprint}=await import('./plan-operations.mjs');
     const {workoutReceipts}=await import('./session-runtime.mjs');
-    let w=setup(),serial=0,elapsedMs=0,day='2026-12-01',failCAS=false;
-    if(scheme!=='531'){
-        const p=w.plans[0];p.weeks=p.weeks.slice(0,3);
-        for(const [i,week] of p.weeks.entries()){
-            const protocol=compilePercentagePrescription({scheme,tier,blockId:week.blockId,week:i+1,weeks:3,phase:week.phase});
-            const ex=week.sessions[0].exercises[0];ex.sets=protocol.rows.length;
-            ex.prescription={...ex.prescription,role:tier==='t2'?'secondary_strength':'primary_strength',reps:[Math.min(...protocol.rows.map(r=>r.reps)),Math.max(...protocol.rows.map(r=>r.reps))],percentageProtocol:protocol};
-        }
-        p.calendar=initializeCalendar(p).calendar;
-    }
+    let w=setup(scheme,tier),serial=0,elapsedMs=0,day='2026-12-01',failCAS=false;
     const gym={id:'g',label:'Gym',active:true,equipment:['barbell','rack','bench'],
         stocks:[{id:'stock',label:'Bar stock',inventory}],
         movements:[{exerciseId:'barbell_bench',defaultId:'bar',variants:[{id:'bar',label:'Bar',active:true,stockId:'stock',attachments:['none'],defaultAttachmentId:'none'}]}]};

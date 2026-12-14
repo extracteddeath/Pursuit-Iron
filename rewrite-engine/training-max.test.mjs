@@ -8,11 +8,11 @@ import {initializeCalendar,calendarToday} from './training-calendar.mjs';
 import {startScheduledWorkout,applyScheduledWorkoutEvent,applyClockedScheduledTraining,reviewScheduledClockRecovery,verifySameWorkoutPercentageBasis} from './scheduled-workout.mjs';
 const identity={exerciseId:'barbell_bench',slotId:'upper:bench',gymId:'g',equipmentInstanceId:'bar',attachmentId:'none'};
 const inventory={kind:'grid',unit:'lb',minimum:45,maximum:400,increment:5};
-function setup(scheme='531',tier='t1',second=false){
+function setup(scheme='531',tier='t1',second=false,blocks=scheme==='531'?2:1){
     const waveWeeks=scheme==='531'?4:3;
     const p={id:'p',revision:1,policyVersion:'v1',preferences:{includeWarmups:false},trainingMaxBases:[],
-        weeks:Array.from({length:scheme==='531'?8:waveWeeks},(_,i)=>{
-            const blockId=i<waveWeeks?'s1':'s2',week=i%waveWeeks+1;
+        weeks:Array.from({length:blocks*waveWeeks},(_,i)=>{
+            const blockId='s'+(Math.floor(i/waveWeeks)+1),week=i%waveWeeks+1;
             const protocol=compilePercentagePrescription({scheme,tier,blockId,week,weeks:waveWeeks,phase:'strength_accumulation'});
             return {id:'p:week:'+(i+1),absoluteWeek:i+1,weekInBlock:week,blockId,phase:'strength_accumulation',
                 status:'planned',protectedSlotIds:[],sessions:[{dayId:'upper',exercises:[{
@@ -409,14 +409,14 @@ for(const [scheme,tier,expectedLoads,withWarmups=false] of [['531','t1',[75,85,9
 
 
 async function twoSlotCalibrationJourney(withWarmups,sequential,permanentStop=false,retryRecovery=false,lateEntry=false,
-    {scheme='rippler',stopStage='failed',extended=false}={}){
+    {scheme='rippler',stopStage='failed',extended=false,renewal=false}={}){
     const {reviewGymRegistryUpdate,applyGymRegistryUpdate}=await import('./gym-registry.mjs');
     const {createTrainingScreenSession}=await import('./browser-training-screen.mjs');
     const {createBrowserTrainingController}=await import('./browser-training-controller.mjs');
     const {fingerprint}=await import('./plan-operations.mjs');
     const {workoutReceipts}=await import('./session-runtime.mjs');
     const slots=[identity.slotId,'upper:rdl'];
-    let w=setup(scheme,'t1',true),serial=0,elapsedMs=0,day='2026-12-01',failCAS=false;
+    let w=setup(scheme,'t1',true,renewal?3:1),serial=0,elapsedMs=0,day='2026-12-01',failCAS=false;
     w.plans[0].preferences.includeWarmups=withWarmups;
     const auxiliaryCount=withWarmups?7:2;
     const gym={id:'g',label:'Gym',active:true,equipment:['barbell','rack','bench'],stocks:[{id:'stock',label:'Bar stock',inventory}],
@@ -527,7 +527,7 @@ async function twoSlotCalibrationJourney(withWarmups,sequential,permanentStop=fa
             assert.equal((await screen.acceptStart()).status,'training_ready');
             const late=w.activeWorkout.issuance.exercises.find(e=>e.identity.slotId===slots[1]).deferredPercentage.lateEntry;
             assert.equal(late.omittedWorkoutId,done.workoutId);assert.equal(late.fromWeek,2);
-            const second=await calibrate(slots[1],125);
+            const second=await calibrate(slots[1],renewal?150:125);
             assert.deepEqual(second.basis.discovery.lateEntry,late);assert.equal(second.forecasts.length,2);
             if(extended){
                 const good=structuredClone(w);
@@ -571,7 +571,55 @@ async function twoSlotCalibrationJourney(withWarmups,sequential,permanentStop=fa
             }
             const third=await screen.reviewStart({workspaceRevision:w.revision});assert.equal(third.status,'workout_start_review',JSON.stringify(third).slice(0,4000));
             assert.equal((await screen.acceptStart()).status,'training_ready');
-            assert.deepEqual(w.activeWorkout.issuance.exercises.map(e=>e.percentageBasis.load),[116.55,138.75]);
+            assert.deepEqual(w.activeWorkout.issuance.exercises.map(e=>e.percentageBasis.load),[116.55,renewal?166.5:138.75]);
+            if(renewal){
+                const finishActual=async(extra=0)=>{
+                    for(const row of w.activeWorkout.rows.filter(r=>r.status==='pending')){
+                        const work=row.kind==='working';
+                        assert.equal((await event('complete',{rowId:row.id,actual:{load:row.target.load,
+                            reps:row.target.reps+(work?extra:0),rir:work&&extra?3:row.target.rir,unit:'lb'}})).status,'training_ready');
+                    }
+                    assert.equal((await event('finish')).status,'training_ready');
+                };
+                await finishActual(2);
+                const originalHistory=structuredClone(w.finishedWorkouts),originalReceipts=structuredClone(w.coachingReceipts);
+                const advanceSlot=async(blockId,slot,increment)=>{
+                    const r=await screen.reviewInitialPercentageBasis({workspaceRevision:w.revision,
+                        scopeId:JSON.stringify([blockId,slot,slot===slots[0]?'barbell_bench':'rdl']),
+                        gymId:'g',equipmentInstanceId:'bar',attachmentId:'none',load:increment,mode:'protocol_advance'});
+                    assert.equal(r.status,'operation_review',JSON.stringify(r).slice(0,4000));
+                    assert.equal((await screen.acceptPlanSettings({fingerprint:r.approvalFingerprint,accepted:true})).status,'transaction_committed');
+                    return r.initialPercentageForecast;
+                };
+                day='2026-12-22';elapsedMs=0;screen=reopen();await screen.read();
+                const fullBefore=structuredClone(w);
+                w.finishedWorkouts[0].partialPercentageCompletion.eventId='bad-renewal';
+                const badRequest={action:'advance',identity:{...identity,slotId:slots[1],exerciseId:'rdl'},blockId:'s2',
+                    predecessorBlockId:'s1',revision:'bad-renewal',unit:'lb',inventory,increment:4,asOf:Date.parse(day+'T15:00Z')};
+                assert.equal(reviewTrainingMax({workspace:w,plan:w.plans[0],request:badRequest}).reason,'EXACT_PERCENTAGE_OMISSION_REPLAY_REQUIRED');
+                w=structuredClone(fullBefore);screen=reopen();await screen.read();
+                await advanceSlot('s2',slots[0],2.5);
+                const held=await advanceSlot('s2',slots[1],4);
+                assert.equal(held.evidence.reason,'WAVE_HOLD_INITIAL_OMISSION');
+                assert.equal(held.basis.load,166.5);assert.equal(held.evidence.completedExposures,2);
+                assert.deepEqual(w.finishedWorkouts,originalHistory);assert.deepEqual(w.coachingReceipts,originalReceipts);
+                for(const date of ['2026-12-22','2026-12-29','2027-01-05']){
+                    day=date;elapsedMs=0;w=JSON.parse(JSON.stringify(w));screen=reopen();await screen.read();
+                    const q=await screen.reviewStart({workspaceRevision:w.revision});
+                    assert.equal(q.status,'workout_start_review',JSON.stringify(q).slice(0,4000));
+                    assert.equal((await screen.acceptStart()).status,'training_ready');await finishActual(2);
+                }
+                day='2027-01-12';elapsedMs=0;screen=reopen();await screen.read();
+                await advanceSlot('s3',slots[0],2.5);
+                const earned=await advanceSlot('s3',slots[1],4);
+                assert.equal(earned.evidence.reason,'WAVE_EARNED_INCREMENT',JSON.stringify(earned));
+                assert.equal(earned.basis.load,170.5);
+                const q=await screen.reviewStart({workspaceRevision:w.revision});assert.equal(q.status,'workout_start_review',JSON.stringify(q).slice(0,4000));
+                assert.equal((await screen.acceptStart()).status,'training_ready');
+                assert.equal(w.activeWorkout.issuance.exercises.find(e=>e.identity.slotId===slots[1]).percentageBasis.load,170.5);
+                console.log('M3E_LATE_ENTRY_WAVE_RENEWAL',JSON.stringify({actualScreen:true,initialOmissionHold:true,completedExposures:2,
+                    corruptedOmissionRefused:true,historyUnchanged:true,renewedBlockCompleted:true,earnedNextBasis:170.5,nextBlockIssued:true}));
+            }
             console.log(extended?'M3E_PERMANENT_PARTIAL_PERCENTAGE_EXTENDED':'M3E_PERMANENT_PARTIAL_PERCENTAGE_LATE_ENTRY',JSON.stringify({actualScreen:true,withWarmups,
                 ...(extended?{scheme,stopStage,auxiliaryReceipts:expectedAux,laterCorruptionRefused:true}:{}),preservedWorkingSets:performed.length,
                 omittedWorkingSets:3,noFabricatedReceipt:true,corruptOmissionRefused:true,atomicConsent:true,lateWeek:2,thirdWeekIssuance:true,coldReplay:true}));
@@ -703,3 +751,6 @@ for(const withWarmups of [false,true])test('permanent stop after actual percenta
 
 for(const withWarmups of [false,true])for(const [scheme,stopStage] of [['jt','failed'],['rippler','before'],['rippler','retry-pending'],['rippler','retry-performed']])
     test('permanent stop after actual percentage work supports '+scheme+' '+stopStage+' '+withWarmups,()=>twoSlotCalibrationJourney(withWarmups,true,true,false,true,{scheme,stopStage,extended:true}));
+
+test('permanent stop after actual percentage work renews a late-entry wave conservatively then earns an increment from a complete wave',
+    ()=>twoSlotCalibrationJourney(false,true,true,false,true,{extended:true,renewal:true}));

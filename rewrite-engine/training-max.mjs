@@ -2,6 +2,7 @@ import {clockInterruptedExposure} from './workout-clock.mjs';
 import {reviewRecoveredBlock,validPercentageRecalibrations} from './percentage-recalibration.mjs';
 import {reviewSupplementalGroup,validSupplementalGroups,requiresSupplementalBasis} from './supplemental-basis.mjs';
 import {reviewWaveRenewal} from './wave-renewal.mjs';
+import {verifiedPercentageLateEntry,verifySameWorkoutPercentageBasis} from './percentage-omission.mjs';
 import {reviewTexasGroup,validTexasGroups,texasSlots} from './texas-progression.mjs';
 import {reviewRampVolumeProgression} from './ramp-volume-progression.mjs';
 import {reviewNsunsProgression} from './nsuns-progression.mjs';
@@ -230,6 +231,11 @@ export function reviewTrainingMax({workspace,plan,request}={}){
         const snapshots=new Map(finished.map(w=>[w.workoutId,w]));
         if(wave&&(prior.at(-1)?.blockId!==predecessor||request.resetLoad!==undefined||old.length!==target.length||
             ![3,4].includes(old.length)||(target[0].protocol.scheme==='rippler'&&old.length!==3)))return fail('COMPLETE_IMMEDIATE_WAVE_REQUIRED');
+        const registeredBasis=findTrainingMaxBasis(plan,predecessor,request.identity);
+        const late=wave?registeredBasis?.discovery?.lateEntry:undefined;
+        if(late&&(!verifySameWorkoutPercentageBasis(workspace,registeredBasis,request.asOf)||
+            !eq(verifiedPercentageLateEntry(workspace,plan,old[1]?.protocol,request.identity,request.inventory,request.asOf),late)))
+            return fail('EXACT_PERCENTAGE_OMISSION_REPLAY_REQUIRED');
         const samples=[],exposures=[],clockInterruptedWorkoutIds=[];let basis=null,previousTime=0;
         for(const x of old){
             const entry=plan.calendar?.entries.find(e=>e.weekId===x.week.id&&e.dayId===x.session.dayId);
@@ -240,6 +246,19 @@ export function reviewTrainingMax({workspace,plan,request}={}){
                 replay.state.issuance.dayId!==x.session.dayId||replay.state.issuance.shortSession||replay.state.issuance.temporarySession)
                 return fail('EXACT_COMPLETED_PROTOCOL_REPLAY_REQUIRED',x.week.id);
             previousTime=snap.finishedAt;
+            if(late){
+                if(!eq(replay.state,snap))return fail('EXACT_PERCENTAGE_OMISSION_REPLAY_REQUIRED');
+                const receipts=workoutReceipts(replay.state);
+                if(receipts.status!=='receipts_ready'||!['receipts','extensionReceipts','warmupReceipts'].every(k=>
+                    eq(receipts[k],(workspace[k==='receipts'?'coachingReceipts':k]??[]).filter(r=>r.workoutId===snap.workoutId))))
+                    return fail('EXACT_LATE_ENTRY_RENEWAL_RECEIPTS_REQUIRED');
+                if(x.protocol.week===1){
+                    if(snap.workoutId!==late.omittedWorkoutId||snap.partialPercentageCompletion?.eventId!==late.omissionEventId)
+                        return fail('EXACT_PERCENTAGE_OMISSION_REPLAY_REQUIRED');
+                    exposures.push({protocol:x.protocol,omitted:true,workoutId:snap.workoutId});
+                    continue;
+                }
+            }
             const clockInterrupted=clockInterruptedExposure(replay.state,request.identity.slotId);
             if(clockInterrupted){
                 if(wave)return fail('CLOCK_INTERRUPTED_PROTOCOL_REASSESSMENT_REQUIRED',x.week.id);
@@ -269,7 +288,7 @@ export function reviewTrainingMax({workspace,plan,request}={}){
             return fail('STALE_OR_INCOMPATIBLE_TRAINING_MAX');
         if(wave){
             const reviewed=reviewWaveRenewal({exposures,nextProtocols:target.map(x=>x.protocol),basis,
-                inventory:request.inventory,increment:request.increment});
+                inventory:request.inventory,increment:request.increment,...(late?{verifiedLateEntry:late}:{})});
             if(reviewed.status!=='wave_renewal_review')return fail('WAVE_RENEWAL_UNRESOLVED',reviewed);
             load=loadHundredths(reviewed.nextLoad);
             evidence={...reviewed,predecessorBlockId:predecessor,previousBasis:structuredClone(basis),

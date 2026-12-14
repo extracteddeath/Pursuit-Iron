@@ -1,4 +1,4 @@
-import {validPercentagePrescription} from './percentage-prescription.mjs';
+import {validPercentagePrescription,validPercentageLateEntry} from './percentage-prescription.mjs';
 import {reviewPercentageLoading,estimateStrengthNumerator} from './strength-loading.mjs';
 import {loadHundredths,resolveLoadInventory,nextLoadAbove} from './load-inventory.mjs';
 const int=(n,a,b)=>Number.isSafeInteger(n)&&n>=a&&n<=b;
@@ -6,7 +6,7 @@ const fail=reason=>({status:'wave_renewal_unresolved',reason});
 // Compare each wave ordinal to its corresponding prior exposure rather
 // than comparing the last heavy week with the new lighter opening week.
 // Conservative app-specific renewal, not a canonical named program.
-export function reviewWaveRenewal({exposures,nextProtocols,basis,inventory,increment}={}){
+export function reviewWaveRenewal({exposures,nextProtocols,basis,inventory,increment,verifiedLateEntry}={}){
     const base=loadHundredths(basis?.load),stock=resolveLoadInventory(inventory);
     if(!Array.isArray(exposures)||!Array.isArray(nextProtocols)||exposures.length!==nextProtocols.length||
         ![3,4].includes(exposures.length)||basis?.kind!=='training_max'||basis.approved!==true||
@@ -16,6 +16,13 @@ export function reviewWaveRenewal({exposures,nextProtocols,basis,inventory,incre
         (scheme==='rippler'&&exposures.length!==3))return fail('WAVE_PRIMARY_PROTOCOL_REQUIRED');
     const step=loadHundredths(increment);
     if(!step||step>(stock.unit==='lb'?1000:500)||step*1000>base*25)return fail('WAVE_BOUNDED_INCREMENT_REQUIRED');
+    const late=basis.discovery?.lateEntry;
+    if(late!==undefined&&(!validPercentageLateEntry(late,first)||basis.discovery.policyVersion!=='same-workout-percentage-v1'||
+        JSON.stringify(late)!==JSON.stringify(verifiedLateEntry)||
+        exposures[0]?.omitted!==true||exposures[0]?.workoutId!==late.omittedWorkoutId||
+        exposures[0]?.working!==undefined||exposures.slice(1).some(e=>e.omitted===true))||
+        late===undefined&&verifiedLateEntry!==undefined)
+        return fail('WAVE_EXACT_INITIAL_OMISSION_REQUIRED');
     const proposed=base+step, evidence=[];
     let adequate=true,supported=true,increased=false;
     for(const [i,e] of exposures.entries()){
@@ -27,6 +34,12 @@ export function reviewWaveRenewal({exposures,nextProtocols,basis,inventory,incre
             p.blockId!==first.blockId||next.blockId!==nextProtocols[0].blockId||
             JSON.stringify(p.rows)!==JSON.stringify(next.rows))return fail('WAVE_CORRESPONDING_ORDINAL_REQUIRED');
         const old=reviewPercentageLoading({basis,inventory,rows:p.rows});
+        if(late&&i===0){
+            // An omitted exposure cannot earn an increase. Confirm the
+            // original stock can support the newly issued opening week.
+            if(old.status!=='progression_review')return fail('WAVE_EXACT_ISSUED_ROWS_REQUIRED');
+            continue;
+        }
         const candidate=reviewPercentageLoading({basis:{...basis,load:proposed/100},inventory,rows:next.rows});
         if(old.status!=='progression_review'||!Array.isArray(e.working)||e.working.length!==p.rows.length)
             return fail('WAVE_EXACT_ISSUED_ROWS_REQUIRED');
@@ -63,9 +76,11 @@ export function reviewWaveRenewal({exposures,nextProtocols,basis,inventory,incre
         evidence.push({week:i+1,position:primary.position,actualLoad:primary.actual.load,
             actualReps:primary.actual.reps,actualRir:primary.actual.rir,estimated1RM:n===null?null:n/3000});
     }
-    const next=adequate&&supported&&increased?proposed:base;
-    return {status:'wave_renewal_review',policyVersion:tier==='t2'?'secondary-wave-renewal-v1':'wave-renewal-v1',scheme,
-        reason:next>base?'WAVE_EARNED_INCREMENT':!adequate?'WAVE_HOLD_EFFORT_SHORTFALL':'WAVE_HOLD_CAPACITY_OR_STOCK',
-        previousLoad:base/100,nextLoad:next/100,completedExposures:exposures.length,
+    if(late&&!adequate)return fail('WAVE_LATE_ENTRY_EFFORT_REASSESSMENT_REQUIRED');
+    const next=!late&&adequate&&supported&&increased?proposed:base;
+    return {status:'wave_renewal_review',policyVersion:late?'late-entry-wave-hold-v1':tier==='t2'?'secondary-wave-renewal-v1':'wave-renewal-v1',scheme,
+        reason:late?'WAVE_HOLD_INITIAL_OMISSION':next>base?'WAVE_EARNED_INCREMENT':!adequate?'WAVE_HOLD_EFFORT_SHORTFALL':'WAVE_HOLD_CAPACITY_OR_STOCK',
+        previousLoad:base/100,nextLoad:next/100,completedExposures:evidence.length,
+        ...(late?{omittedInitialExposure:structuredClone(late)}:{}),
         ...(tier==='t2'?{tier:'t2',secondaryEvidence:evidence}:{primaryEvidence:evidence}),mayAutoApply:false};
 }

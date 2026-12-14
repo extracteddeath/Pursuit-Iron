@@ -285,7 +285,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
         // These metadata operations retain existing executable weeks.
         // Do not synthesize a replacement training construction from an
         // incomplete migrated preference snapshot.
-        reviewPlanSettings:({workspaceRevision,kind,preset,permissions,proposalSize,calendar,deload,decision,pairEdit,futureIntent,exerciseOrder,restEdit,prescriptionEdit,workoutReviews,programName,phaseStrategy,peakEvent}={})=>exclusive(async()=>{
+        reviewPlanSettings:({workspaceRevision,kind,preset,permissions,proposalSize,minorAutoEnabled,calendar,deload,decision,pairEdit,futureIntent,exerciseOrder,restEdit,prescriptionEdit,workoutReviews,programName,phaseStrategy,peakEvent}={})=>exclusive(async()=>{
             invalidatePlanSettingsReview();const generation=planSettingsGeneration;
             await read();
             if(screen?.status!=='training_screen_ready'||screen.workspaceRevision!==workspaceRevision)
@@ -302,6 +302,8 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
                     ...(!p.continuous?{conversion:'after_current_block',...(phaseStrategy!==undefined?{phaseStrategy:structuredClone(phaseStrategy)}:{})}:{})};
             }else if(kind==='coach_proposal_size'){
                 request={...request,operation:'configure_coach_proposal_size',proposalSize};
+            }else if(kind==='coach_minor_auto'){
+                request={...request,operation:'configure_coach_minor_auto',enabled:minorAutoEnabled};
             }else if(kind==='future_intent'){
                 request={...request,operation:'configure_future_intent',futureIntent:structuredClone(futureIntent)};
             }else if(kind==='peak_event'){

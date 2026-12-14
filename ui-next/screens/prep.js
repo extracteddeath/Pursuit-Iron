@@ -33,7 +33,7 @@ export function PrepScreen({session,screen,initialMinutes=null,onBack,onStarted,
         return b?[{slotId:e.slotId,exerciseId:e.exerciseId,identity:b.identity,unit:b.unit}]:[];});
     const [stockRaw,setStockRaw]=useState({});
     // Same-workout percentage calibration: today's lifts (1–2) whose training max is found in this workout.
-    const [disc,setDisc]=useState([]),[seq,setSeq]=useState(false),[basisN,setBasisN]=useState(0);
+    const [disc,setDisc]=useState([]),[seq,setSeq]=useState(false),[basisN,setBasisN]=useState(0),[waveOk,setWaveOk]=useState(false);
     const discArgs=disc.length?{percentageDiscoverySlotIds:disc,...(seq&&disc.length===2?{percentageDiscoverySequence:'per-slot-v1'}:{})}:{};
     const selections=logical.map(l=>{const r=stockRaw[l.slotId]??{},inv=stockFromRange(r.from,r.to,r.step,l.unit);
         return inv?{slotId:l.slotId,gymId:l.identity.gymId,equipmentInstanceId:l.identity.equipmentInstanceId,attachmentId:l.identity.attachmentId,manualInventory:inv}:null;});
@@ -64,7 +64,8 @@ export function PrepScreen({session,screen,initialMinutes=null,onBack,onStarted,
     const m=prepModel(screen,calibrations===null?null:review,{minutes});
     const start=async()=>{
         setBusy(true);setError(null);
-        const r=await session.acceptStart({});
+        const waves=review?.waveRestorationReviews;
+        const r=await session.acceptStart(waves?.length?{waveRestorationAccepted:true,waveRestorationReviews:waves}:{});
         setBusy(false);
         if(r.status==='training_ready'||r.status==='training_screen_ready')onStarted(r);
         else setError(String(r.reason??r.status).toLowerCase().replace(/_/g,' '));
@@ -118,6 +119,9 @@ export function PrepScreen({session,screen,initialMinutes=null,onBack,onStarted,
                         h('span',{className:'disp num',style:{fontSize:16,lineHeight:'18px'}},m.summary.after.sets+' sets · ≈'+m.summary.after.minutes+' min'))),
                 h('span',{style:{display:'block',marginTop:8}},'Kept: '+(m.groups.filter(g=>!g.allOmitted&&g.reason?.startsWith('Kept ·')).map(g=>g.name).join(', ')||'main lifts')+
                     '. Dropped first: accessories. Times are estimates.')),
+            // Loads restored after a peak, recovery or omission: shown with the evidence they
+            // come from and started only with explicit consent (never applied silently).
+            !loading&&m.ready&&review?.waveRestorationReviews?.length>0&&h(WaveRestore,{screen,reviews:review.waveRestorationReviews,ok:waveOk,setOk:setWaveOk}),
             !loading&&m.ready&&h(Fragment,null,
                 !shortened&&h(Overline,null,m.sets+' working sets'+(m.minutes?'':'')),
                 h(Grp,{label:'Exercises'},m.groups.map(g=>h(Li,{key:g.slotId,title:g.name,'data-slot':g.slotId,
@@ -128,6 +132,27 @@ export function PrepScreen({session,screen,initialMinutes=null,onBack,onStarted,
             error&&h(Note,{tone:'ec',icon:'warn',title:'Didn\'t start'},error+'. Your choices are kept.')),
         h(Footer,null,
             shortened&&h(Button,{kind:'text',onClick:()=>setMinutes(null)},'Back to full'),
-            h(Button,{full:true,disabled:busy||!m.ready,onClick:start,'data-prep-start':true,'data-prep-minutes':String(m.ready?(m.summary?minutes:'full'):'')},
+            h(Button,{full:true,disabled:busy||!m.ready||(review?.waveRestorationReviews?.length>0&&!waveOk),onClick:start,'data-prep-start':true,'data-prep-minutes':String(m.ready?(m.summary?minutes:'full'):'')},
                 busy&&!loading?'Starting…':minutes&&shortened?'Start '+minutes+' min':'Start workout')));
+}
+
+const WAVE_WHY={RESTORE_PRODUCTIVE_BOUNDARY_LOAD:'Rebuilt from your sets before the lighter weeks',RESTORE_PRE_PEAK_STRENGTH_CAPACITY:'Strength lift: rebuilt from your sets before the peak',RESTORE_PRE_PEAK_ACCESSORY_BASELINE:'Accessory: rebuilt from your sets before the peak',
+    REVIEWED_PRODUCTIVE_REENTRY_CALIBRATION:'Re-entry calibration: a conservative load from your last two clean sessions, not a restored max',
+    REVIEWED_OMITTED_PRODUCTIVE_CALIBRATION:'Returning after it was left out: a conservative load from your last clean session'};
+const setsTxt=(x,u)=>x?.sets?.length?x.sets.length+' × '+x.sets[0].load+' '+u+' × '+x.sets[0].reps+(x.sets[0].rir!=null?' @ RIR '+x.sets[0].rir:''):null;
+const day=t=>new Date(t).toLocaleDateString('en-US',{month:'short',day:'numeric'});
+function WaveRestore({screen,reviews,ok,setOk}){
+    return h(Fragment,null,
+        h(Note,{tone:'tc',icon:'info',title:reviews.length===1?'1 lift returns to earlier loads':reviews.length+' lifts return to earlier loads'},
+            'After a lighter phase, these start from what you actually lifted before it. Check them, then confirm to start.'),
+        h(Grp,{label:'Restored loads'},reviews.map(r=>{const src=r.productive??r.reentryCalibration?.productive??r.omittedRecoveryCalibration?.productive;
+            const rec=r.recovery,t=r.targets?.filter(x=>x.kind==='working')??[];
+            const special=r.reentryCalibration||r.omittedRecoveryCalibration;
+            return h('div',{key:r.slotId,className:'nx-li',role:'listitem','data-wave':r.slotId,style:{flexDirection:'column',alignItems:'stretch',gap:4}},
+                h('span',{className:'t'},exerciseName(screen,r.identity.exerciseId)+(special?' · calibration':'')),
+                h('span',{className:'s'},WAVE_WHY[r.reason]??String(r.reason??'').toLowerCase().replace(/_/g,' ')),
+                h('span',{className:'s num'},[src&&('Before: '+setsTxt(src,r.unit)+(src.completedAt?' · '+day(src.completedAt):'')),rec&&('Lighter phase: '+setsTxt(rec,r.unit)),
+                    t.length&&('Today: '+t.length+' × '+t[0].load+' '+r.unit+' × '+t[0].reps+(t[0].rir!=null?' @ RIR '+t[0].rir:''))].filter(Boolean).join(' · ')));})),
+        h('label',{style:{display:'flex',gap:10,alignItems:'center',fontSize:14,lineHeight:'19px'}},
+            h('input',{type:'checkbox',checked:ok,'data-wave-ok':'1',onChange:e=>setOk(e.target.checked)}),'I’ve checked these loads'));
 }

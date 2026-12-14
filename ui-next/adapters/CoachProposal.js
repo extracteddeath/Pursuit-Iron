@@ -39,7 +39,7 @@ export class CoachProposalAdapter extends Adapter{
     // A still-open decline of this same draft (same operation, same source plan revision).
     // Latest still-open decline for this plan's current source revision.
     priorDecline(){const p=(this.state.r?.review??this.state.r)?.proposal;
-        return p?(this.declines??[]).filter(e=>e.sourcePlanRevision===p.sourcePlanRevision).at(-1)??null:null;}
+        return p?(this.declines??[]).filter(e=>e.canReviewExactRenewal===true&&e.sourcePlanRevision===p.sourcePlanRevision).at(-1)??null:null;}
     async decline(){
         const rv=this.state.r?.review??this.state.r;
         if(!this.state.dConfirm){this.setState({dConfirm:true,msg:'Decline this draft? It\'s noted in Coach history; nothing in your plan changes. Tap again to confirm.'});return;}

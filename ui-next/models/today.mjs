@@ -58,7 +58,11 @@ export function todayModel(screen){
     const exercises=next.session.exercises;
     const sets=exercises.reduce((n,e)=>n+e.sets,0);
     // Percentage lifts take their loads from a training max, not from a first logged set.
-    const firstUse=exercises.filter(e=>e.prescription?.loadStatus==='calibration_or_verified_history_required'&&!e.prescription?.percentageProtocol).length;
+    // An exercise already trained in a completed week of this plan starts from that history
+    // (the start review resolves its load), so only genuinely new ones are "first time".
+    const trained=new Set(plan.weeks.filter(w=>w.status==='completed').flatMap(w=>w.sessions.flatMap(x=>x.exercises.map(e=>e.exerciseId))));
+    const isFirst=e=>e.prescription?.loadStatus==='calibration_or_verified_history_required'&&!e.prescription?.percentageProtocol&&!trained.has(e.exerciseId);
+    const firstUse=exercises.filter(isFirst).length;
     const over=[planName,week?.weekInBlock&&blockWeeks?'Week '+week.weekInBlock+' of '+blockWeeks:'Week '+next.absoluteWeek,phaseTitle(next.phase)].join(' · ');
     return {...base,state:view.canStart?'start':'blocked',over,title:sessionTitle(next.session),
         dose:exercises.length+' exercises · '+sets+' working sets'+(Number.isFinite(seconds)?' · ~'+Math.ceil(seconds/60)+' min':''),
@@ -70,5 +74,5 @@ export function todayModel(screen){
             d:'No weights to enter now. Log what you lift and Pursuit progresses from it.'}:null,
         primary:'Review and start',
         outline:exercises.map((e,i)=>({n:i+1,slotId:e.slotId,name:exerciseName(screen,e.exerciseId),dose:doseText(e),
-            tag:[METHODS[e.prescription?.progressionMethod]??null,e.prescription?.loadStatus==='calibration_or_verified_history_required'?'first time':null].filter(Boolean).join(' · ')}))};
+            tag:[METHODS[e.prescription?.progressionMethod]??null,isFirst(e)?'first time':null].filter(Boolean).join(' · ')}))};
 }

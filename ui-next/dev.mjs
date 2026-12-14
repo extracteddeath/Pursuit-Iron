@@ -11,6 +11,7 @@ import {createAppStorageOwnership} from '../modules/app-storage-ownership.js';
 import {normalizeBuilderChoices} from '../rewrite-engine/browser-builder-choices.mjs';
 import {readPresentationTheme,applyPresentationTheme} from '../modules/presentation-theme.js';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
+import {fingerprint} from '../rewrite-engine/plan-operations.mjs';
 
 const params=new URLSearchParams(location.search);
 const platform=(()=>{
@@ -74,7 +75,31 @@ export async function seedGym(session,s){
     if(!['gym_registry_update_ready','gym_registry_already_applied'].includes(a.status))throw Error('seed gym accept: '+JSON.stringify(a).slice(0,500));
 }
 
+// ?fixture=NAME mounts an engine-exported synthetic acceptance fixture
+// (rewrite-engine/test-fixtures/export-fixture.mjs, saved to ui-next/.dev-fixtures/NAME.json)
+// in a fresh in-memory store with the fixture's own clock, today and id prefix.
+// Nothing is persisted; reload restarts from the fixture.
+async function openFixtureSession(name){
+    if(!/^[a-z0-9_-]+$/.test(name))throw Error('fixture name');
+    const fx=await (await fetch('./.dev-fixtures/'+name+'.json')).json();
+    if(fx.synthetic!==true||!fx.workspace)throw Error('not a synthetic fixture');
+    let w=structuredClone(fx.workspace);
+    if(await fingerprint(w)!==fx.workspaceFingerprint)throw Error('fixture fingerprint mismatch');
+    const store={read:async()=>structuredClone(w),compareAndSwap:async(expected,next)=>{
+        if(expected.revision!==w.revision||expected.fingerprint!==await fingerprint(w))return false;
+        w=structuredClone(next);return true;}};
+    let serial=0;const t0=performance.now();
+    globalThis.__devToday=fx.today;
+    const plat={today:()=>globalThis.__devToday,newId:()=>fx.nextIdPrefix+'ui-'+(++serial),
+        clock:()=>({timebaseId:fx.clock.timebaseId,wallMs:fx.clock.wallMs+Math.floor(performance.now()-t0),elapsedMs:fx.clock.elapsedMs+Math.floor(performance.now()-t0)})};
+    const controller=createBrowserTrainingController(store);
+    const session=createTrainingScreenSession(controller,plat);
+    globalThis.__fixture={scenario:fx.scenario,stage:fx.stage,targetWorkoutId:fx.targetWorkoutId??null,removalId:fx.removalId??null};
+    return {session,screen:await session.read(),store,controller,platform:plat};
+}
+
 export async function openDevSession(){
+    if(params.get('fixture'))return openFixtureSession(params.get('fixture'));
     const owner=createAppStorageOwnership(navigator.locks);
     await owner.acquire();
     const store=await openBrowserWorkspaceStore({indexedDB,ownership:owner});

@@ -153,3 +153,8 @@ jobs:
           set -o pipefail
           node --test --test-name-pattern='advanced direct session caps constrain' rewrite-engine/browser-builder-draft.test.mjs | tee "$RUNNER_TEMP/feedback-caps.log"
           grep -F 'M3E_ADVANCED_DIRECT_SESSION_CAPS' "$RUNNER_TEMP/feedback-caps.log"
+      - name: Actual fixed native program to Auto Coach conversion
+        run: |
+          set -o pipefail
+          node --test --test-name-pattern='actual fixed native program converts' rewrite-engine/scheduled-workout.test.mjs | tee "$RUNNER_TEMP/feedback-fixed-coach.log"
+          grep -F 'M3E_FIXED_AUTO_COACH_CONVERSION' "$RUNNER_TEMP/feedback-fixed-coach.log"

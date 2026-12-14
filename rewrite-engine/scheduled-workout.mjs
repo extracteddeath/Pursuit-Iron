@@ -29,7 +29,7 @@ import {compileReviewedLegacyPercentage} from './legacy-percentage-issuance-cont
 import {resolveLoadInventory,loadHundredths,validDeferredInventory,confirmDeferredInventory} from './load-inventory.mjs';
 import {compileTechnique} from './technique-policy.mjs';
 import {reviewManualAmplifier,reviewManualAmplifierHold} from './technique-runtime.mjs';
-import {issueWorkout,reduceWorkout,restoreWorkout,workoutReceipts,validFreestyleIssuance,freestyleStockInventory,freestyleDeferredConvention,validFreestyleManualStock,reviewManualWarmupChange,reviewLiveSequence,reviewLiveExerciseAddition,reviewLiveSubstitution,compatibleLiveSubstitution,reviewLiveSubstitutionSource,reviewLiveRosterOmission,reviewLiveSetAddition,hasManualAmplifierHold,workoutExercises,workoutExerciseBySlot,reviewRemainingWorkingLoad,reviewAverageWorkingDrafts} from './session-runtime.mjs';
+import {issueWorkout,reduceWorkout,restoreWorkout,workoutReceipts,validFreestyleIssuance,freestyleStockInventory,freestyleDeferredConvention,validFreestyleManualStock,reviewManualWarmupChange,reviewLiveSequence,reviewLiveExerciseAddition,reviewLiveSubstitution,compatibleLiveSubstitution,reviewLiveSubstitutionSource,activeLiveSubstitutionReviews,reviewLiveRosterOmission,reviewLiveSetAddition,hasManualAmplifierHold,workoutExercises,workoutExerciseBySlot,reviewRemainingWorkingLoad,reviewAverageWorkingDrafts} from './session-runtime.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {liveCustomExerciseSnapshots,mergeHistoricalCustomCatalog,planCustomCatalog,validPlannedCustomRows,freestyleCatalogEntry} from './custom-exercise-catalog.mjs';
 import {reviewFinishedPerformance,reviewPRNotifications,referenceOnlyHistoryCoverage} from './performance-records.mjs';
@@ -1614,7 +1614,7 @@ function liveAdditionContext(workspace,request,{allowLogicalReplacement=false}={
         state.issuance.legacyPercentageShadow||state.executionGroups?.length||state.issuance.executionGroups?.length||
         state.issuance.exercises.some(e=>e.technique||e.strengthScheme||e.percentageProtocol||e.legacyPercentage||e.legacyAdvancedIssuance||e.manualEffort)||
         state.rows.some(r=>r.kind==='extension'||r.manualWarmup||r.target.restSeconds!==r.issuedTarget.restSeconds)||
-        state.events.some(e=>['switch_equipment','undo_equipment_switch'].includes(e.type))||state.liveAddedExercises?.some(e=>e.liveSubstitution))
+        state.events.some(e=>['switch_equipment','undo_equipment_switch'].includes(e.type))||(!allowLogicalReplacement&&state.liveAddedExercises?.some(e=>e.liveSubstitution)))
         return fail('LIVE_ADDITION_REQUIRES_ORDINARY_WORKOUT');
     const journal=readInjuryJournal(workspace);
     if(journal.status!=='injury_journal_ready'||journal.active.length)return fail('LIVE_ADDITION_REQUIRES_UNRESTRICTED_WORKOUT');
@@ -1753,7 +1753,8 @@ export function readScheduledLiveAdditionOptions(workspace,request){
 function liveSubstitutionContext(workspace,request){
     const c=liveAdditionContext(workspace,request,{allowLogicalReplacement:true}),slot=request?.sourceSlotId;
     if(c.status!=='live_addition_context_ready')return c;
-    if(c.state.issuance.sessionSubstitution||c.state.liveAddedExercises?.length||
+    const prior=activeLiveSubstitutionReviews(c.state);
+    if(c.state.issuance.sessionSubstitution||!prior||prior.some(p=>p.choice.sourceSlotId===slot)||
         c.state.rows.some(r=>r.manualSupplementalSet)||c.state.events.some(e=>e.type==='edit_live_roster'))
         return fail('LIVE_SUBSTITUTION_REQUIRES_ORIGINAL_ROSTER');
     const row=c.day.exercises.find(e=>e.slotId===slot),issued=workoutExerciseBySlot(c.state,slot);
@@ -1798,7 +1799,7 @@ function liveSubstitutionContext(workspace,request){
                 equipmentLabel:v.label,attachmentId,unit:stock.unit,loads});
         }
     }
-    return {...c,status:'live_substitution_context_ready',row,issued,omit,options};
+    return {...c,status:'live_substitution_context_ready',row,issued,omit,options,prior};
 }
 export function readScheduledLiveSubstitutionOptions(workspace,request){
     const c=liveSubstitutionContext(workspace,request);
@@ -1830,9 +1831,29 @@ export function reviewScheduledLiveSubstitution(workspace,request){
     }
     const b=c.logical?{status:'gym_binding_ready',binding:{inventory:q.manualInventory}}:reviewGymBinding(workspace,identity);
     if(b.status!=='gym_binding_ready')return fail('LIVE_SUBSTITUTION_EXACT_STOCK_REQUIRED');
-    const before=auditFixedSwapWeek(c.week,EXERCISES),shape=a=>a&&JSON.stringify({...a,ledgers:[...a.ledgers].sort((a,b)=>a.id.localeCompare(b.id))});
+    let before=auditFixedSwapWeek(c.week,EXERCISES);
+    const shape=a=>a&&JSON.stringify({...a,ledgers:[...a.ledgers].sort((a,b)=>a.id.localeCompare(b.id))});
     if(before?.status!=='pass'||shape(before)!==shape(c.week.audit))return fail('LIVE_SUBSTITUTION_SOURCE_AUDIT_REQUIRED');
     const candidate=structuredClone(c.week),day=candidate.sessions.find(s=>s.dayId===c.day.dayId);
+    // Replay every still-active substitution onto the original audited week.
+    // Never audit the next replacement in isolation against the original roster.
+    const maximumSeconds=c.week.constructionLimits.days.find(d=>d.dayId===day.dayId).maximumSeconds;
+    for(const prior of c.prior){
+        const source=day.exercises.find(e=>e.slotId===prior.choice.sourceSlotId),
+            preserved=prior.preservedRowIds?.length??0,replaced=prior.sourceRowIds.length;
+        if(!source||source.sets!==preserved+replaced||
+            prior.audit.beforeSets!==before.workingSets||
+            prior.audit.beforeSeconds!==before.days.find(d=>d.dayId===day.dayId).seconds||
+            prior.audit.maximumSeconds!==maximumSeconds)return fail('LIVE_SUBSTITUTION_CUMULATIVE_AUDIT_REQUIRED');
+        day.exercises=day.exercises.flatMap(e=>e.slotId!==source.slotId?[e]:preserved?
+            [{...e,sets:preserved},{...e,slotId:prior.choice.slotId,sets:replaced,exerciseId:prior.choice.exerciseId,activeSeconds:prior.activeSeconds,setupSeconds:prior.setupSeconds}]:
+            [{...e,exerciseId:prior.choice.exerciseId,activeSeconds:prior.activeSeconds,setupSeconds:prior.setupSeconds}]);
+        const projected=auditFixedSwapWeek(candidate,EXERCISES);
+        if(projected?.status!=='pass'||projected.workingSets!==prior.audit.afterSets||
+            projected.days.find(d=>d.dayId===day.dayId).seconds!==prior.audit.afterSeconds)
+            return fail('LIVE_SUBSTITUTION_CUMULATIVE_AUDIT_REQUIRED');
+        before=projected;
+    }
     const replacement=EXERCISES.find(e=>e.id===q.exerciseId),activeSeconds=c.row.activeSeconds,
         setupSeconds=Math.max(c.row.setupSeconds,replacement.flags.compound?165:45);
     const partial=!!c.omit.preservedRowIds?.length;

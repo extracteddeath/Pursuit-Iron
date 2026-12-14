@@ -1567,7 +1567,8 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                     // Ordinary observed-recovery restoration needs the same
                     // explicit, source-bound load disclosure and approval as
                     // wave and post-peak restoration. Do not auto-apply it.
-                    waveRestorations.push({slotId,recoveryReceiptId,productiveReceiptId,recovery:clone(recovery),productive:clone(productive),ordinaryRecovery:true});
+                    waveRestorations.push({slotId,recoveryReceiptId,productiveReceiptId,recovery:clone(recovery),productive:clone(productive),ordinaryRecovery:true,
+                        ...(restoration.reentryCalibration?{reentryCalibration:clone(restoration.reentryCalibration)}:{})});
                 }else break;
                 r=project();
             }
@@ -1584,12 +1585,14 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             const waveRestorationReviews=waveRestorations.map(x=>{
                 const exercise=r.workspace.activeWorkout.issuance.exercises.find(e=>e.identity.slotId===x.slotId),
                     receipt=r.reviews?.find(e=>e.slotId===x.slotId);
-                if(!exercise||receipt?.referenceId!==x.productiveReceiptId)return null;
+                if(!exercise||receipt?.referenceId!==x.productiveReceiptId||
+                    x.reentryCalibration&&JSON.stringify(exercise.productiveReentryCalibration)!==JSON.stringify(x.reentryCalibration))return null;
                 const summarize=q=>({receiptId:q.receiptId,workoutId:q.workoutId,completedAt:q.completedAt,
                     sets:q.sets.map(s=>({position:s.position,load:s.load,reps:s.reps,rir:s.rir}))});
                 return {slotId:x.slotId,identity:clone(exercise.identity),unit:exercise.unit,
                     recovery:summarize(x.recovery),productive:summarize(x.productive),
-                    targets:clone(exercise.targets.filter(t=>t.kind==='working')),reason:receipt.reason,...(x.ordinaryRecovery?{ordinaryRecovery:true}:{}),...(x.crossPlan?{crossPlan:x.crossPlan}:{})};
+                    targets:clone(exercise.targets.filter(t=>t.kind==='working')),reason:receipt.reason,...(x.ordinaryRecovery?{ordinaryRecovery:true}:{}),...(x.crossPlan?{crossPlan:x.crossPlan}:{}),
+                    ...(x.reentryCalibration?{reentryCalibration:clone(x.reentryCalibration)}:{})};
             });
             if(waveRestorationReviews.some(x=>!x))return refused('EXACT_WAVE_RESTORATION_PREVIEW_REQUIRED');
             // Labels are presentation-only; exact identities, sources and

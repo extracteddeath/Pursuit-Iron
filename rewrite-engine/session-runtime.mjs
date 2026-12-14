@@ -304,7 +304,7 @@ function issueWorkoutWithPolicy(input,replaying){
         slots.add(exercise.identity.slotId);
         let position=0,workingSeen=false;
         for(const [index,t] of exercise.targets.entries()){
-            if(!t||!['warmup','working'].includes(t.kind)||!(exercise.deferredPercentage!==undefined?t.load===null&&int(t.reps,1,100)&&int(t.rir,0,10):exercise.firstExposureLoad!==undefined?(exercise.firstExposureLoad.policyVersion==='unconfigured-bodyweight-v1'?t.load===0:t.load===null)&&int(t.reps,1,100)&&(int(t.rir,0,10)||exercise.firstExposureLoad.policyVersion==='first-strength-discovery-v1'&&t.kind==='warmup'&&t.rir===null):(input.freestyle&&t.load===null&&t.kind==='working'&&int(t.reps,1,100)&&int(t.rir,0,10)||validActual(t)))||t.unit!==exercise.unit||
+            if(!t||!['warmup','working'].includes(t.kind)||!(exercise.deferredPercentage!==undefined?t.load===null&&int(t.reps,1,100)&&(int(t.rir,0,10)||exercise.deferredPercentage.preparationRole&&t.kind==='warmup'&&t.rir===null):exercise.firstExposureLoad!==undefined?(exercise.firstExposureLoad.policyVersion==='unconfigured-bodyweight-v1'?t.load===0:t.load===null)&&int(t.reps,1,100)&&(int(t.rir,0,10)||exercise.firstExposureLoad.policyVersion==='first-strength-discovery-v1'&&t.kind==='warmup'&&t.rir===null):(input.freestyle&&t.load===null&&t.kind==='working'&&int(t.reps,1,100)&&int(t.rir,0,10)||validActual(t)))||t.unit!==exercise.unit||
                 !int(t.restSeconds,0,900)||!['prescription','manual'].includes(t.owner)||
                 (t.kind==='warmup'&&workingSeen))return refuse('INVALID_ISSUED_TARGET');
             if(t.kind==='working'){workingSeen=true;position++;}
@@ -1110,6 +1110,13 @@ function reduceWorkoutInternal(state,event,replay){
         if(event.type==='finish'&&unresolved)
             return refuse('DEFERRED_PERCENTAGE_APPROVAL_REQUIRED');
         if(ex){
+            const warmups=state.rows.filter(r=>r.identity.slotId===ex.identity.slotId&&r.kind==='warmup');
+            if(ex.deferredPercentage.preparationRole&&row.kind==='warmup'&&event.type==='complete'&&
+                warmups.slice(0,warmups.findIndex(r=>r.id===row.id)).some(r=>r.status!=='performed'))
+                return refuse('CALIBRATION_PREPARATION_ORDER_REQUIRED');
+            if(ex.deferredPercentage.preparationRole&&row.kind==='warmup'&&event.type==='undo'&&
+                warmups.slice(warmups.findIndex(r=>r.id===row.id)+1).some(r=>r.status==='performed'))
+                return refuse('CALIBRATION_PREPARATION_UNDO_ORDER_REQUIRED');
             if(row.kind==='working'&&!approved)return refuse('DEFERRED_PERCENTAGE_APPROVAL_REQUIRED');
             if(row.kind==='warmup'&&(event.type==='skip'||approved&&['undo','edit_actual','correct_finished_actual'].includes(event.type)))
                 return refuse('PERCENTAGE_CALIBRATION_EVIDENCE_PROTECTED');

@@ -814,7 +814,7 @@ function startWorkout(workspace,request,shadow){
     const discoverySlots=request.percentageDiscoverySlotIds;
     if(discoverySlots!==undefined&&(!Array.isArray(discoverySlots)||discoverySlots.length!==1||
         !session.exercises.some(e=>e.slotId===discoverySlots[0]&&e.prescription?.percentageProtocol)||
-        plan.preferences.includeWarmups!==false||shadow||request.shortSession||request.sessionSubstitution||request.readiness?.temporaryLoads||
+        typeof plan.preferences.includeWarmups!=='boolean'||shadow||request.shortSession||request.sessionSubstitution||request.readiness?.temporaryLoads||
         source.peakEvent||source.customCatalogSnapshots||source.legacyContinuousRehearsal))
         return fail('SAME_WORKOUT_PERCENTAGE_DISCOVERY_SCOPE_REQUIRED');
     const bindings=validateGymBindings(workspace,session,request.equipment);
@@ -1046,9 +1046,10 @@ function startWorkout(workspace,request,shadow){
                     planWeekHistory(plan).some(w=>w.absoluteWeek<week.absoluteWeek&&w.sessions.some(d=>d.exercises.some(x=>x.slotId===e.slotId&&x.exerciseId===e.exerciseId&&x.prescription?.percentageProtocol)))||
                     (workspace.coachingReceipts??[]).some(x=>x.identity?.exerciseId===identity.exerciseId&&x.identity?.gymId===identity.gymId&&x.identity?.equipmentInstanceId===identity.equipmentInstanceId&&x.identity?.attachmentId===identity.attachmentId))
                     return fail('UNISSUED_REGISTERED_INITIAL_PERCENTAGE_DISCOVERY_REQUIRED',e.slotId);
-                const targets=deferredPercentageTargets(protocol,inventory.unit,p.restSeconds);
-                if(!targets||targets.length!==e.sets+1)return fail('DEFERRED_PERCENTAGE_PRESCRIPTION_UNRESOLVED',e.slotId);
-                const setupSeconds=warmupSetupSeconds(e,[targets[0]]);
+                const preparationRole=plan.preferences.includeWarmups?p.role:undefined;
+                const targets=deferredPercentageTargets(protocol,inventory.unit,p.restSeconds,preparationRole);
+                if(!targets||targets.filter(t=>t.kind==='working').length!==e.sets)return fail('DEFERRED_PERCENTAGE_PRESCRIPTION_UNRESOLVED',e.slotId);
+                const setupSeconds=warmupSetupSeconds(e,targets.filter(t=>t.kind==='warmup'));
                 if(setupSeconds===null)return fail('WORKOUT_TIMING_UNRESOLVED',e.slotId);
                 const audit=week.audit?.days?.find(d=>d.dayId===session.dayId),cap=week.constructionLimits?.days?.find(d=>d.dayId===session.dayId);
                 if(audit&&cap&&audit.seconds+Math.max(0,setupSeconds-e.setupSeconds)>cap.maximumSeconds)
@@ -1056,7 +1057,7 @@ function startWorkout(workspace,request,shadow){
                 timingExercises.push({...e,setupSeconds});
                 exercises.push({identity,unit:inventory.unit,role:p.role,activeSeconds:e.activeSeconds,
                     percentageProtocol:structuredClone(protocol),percentageInventory:structuredClone(b.inventory),
-                    deferredPercentage:{policyVersion:discoveryPolicy,restSeconds:p.restSeconds},targets});
+                    deferredPercentage:{policyVersion:discoveryPolicy,restSeconds:p.restSeconds,...(preparationRole?{preparationRole}:{})},targets});
                 reviews.push({slotId:e.slotId,reason:'SAME_WORKOUT_PERCENTAGE_CALIBRATION_REQUIRED',referenceId:null});
                 continue;
             }

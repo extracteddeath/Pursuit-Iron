@@ -285,13 +285,15 @@ test('actual registered in-workout percentage discovery previews clean performed
     console.log('M3E_PERCENTAGE_DISCOVERY_FROM_ACTUAL',JSON.stringify({actualScreen:true,activeReadOnly:true,finishedApproval:true,coldReplay:true,historyUnchanged:true,sourceCorrectionProtected:true,estimatedTrainingMax:116.55,issuedLoads:[75,85,95]}));
 });
 
-for(const [scheme,tier,expectedLoads] of [['531','t1',[75,85,95]],['rippler','t1',[80,85,90,85,80]],['rippler','t2',[75,80,75]],['jt','t1',[80,90,100,105,95,85]],['jt','t2',[75,80,80]]])test('actual same workout percentage calibration approval issues real targets atomically and survives reopen '+scheme+' '+tier,async()=>{
+for(const [scheme,tier,expectedLoads,withWarmups=false] of [['531','t1',[75,85,95]],['rippler','t1',[80,85,90,85,80]],['rippler','t2',[75,80,75]],['jt','t1',[80,90,100,105,95,85]],['jt','t2',[75,80,80]],['531','t1',[75,85,95],true]])test('actual same workout percentage calibration approval issues real targets atomically and survives reopen '+scheme+' '+tier+(withWarmups?' with preparation':''),async()=>{
     const {reviewGymRegistryUpdate,applyGymRegistryUpdate}=await import('./gym-registry.mjs');
     const {createTrainingScreenSession}=await import('./browser-training-screen.mjs');
     const {createBrowserTrainingController}=await import('./browser-training-controller.mjs');
     const {fingerprint}=await import('./plan-operations.mjs');
     const {workoutReceipts}=await import('./session-runtime.mjs');
     let w=setup(scheme,tier),serial=0,elapsedMs=0,day='2026-12-01',failCAS=false;
+    w.plans[0].preferences.includeWarmups=withWarmups;
+    const prepCount=withWarmups?3:0;
     const gym={id:'g',label:'Gym',active:true,equipment:['barbell','rack','bench'],
         stocks:[{id:'stock',label:'Bar stock',inventory}],
         movements:[{exerciseId:'barbell_bench',defaultId:'bar',variants:[{id:'bar',label:'Bar',active:true,stockId:'stock',attachments:['none'],defaultAttachmentId:'none'}]}]};
@@ -311,13 +313,21 @@ for(const [scheme,tier,expectedLoads] of [['531','t1',[75,85,95]],['rippler','t1
     assert.deepEqual(w,before);
     assert.equal((await screen.acceptStart()).status,'training_ready');
     let id=w.activeWorkout.workoutId,originalIssuance=structuredClone(w.activeWorkout.issuance);
-    assert.equal(w.activeWorkout.rows.length,expectedLoads.length+1);assert.equal(w.activeWorkout.rows[0].kind,'warmup');
+    assert.equal(w.activeWorkout.rows.length,expectedLoads.length+1+prepCount);assert.equal(w.activeWorkout.rows[0].kind,'warmup');
     assert.ok(w.activeWorkout.rows.every(r=>r.issuedTarget.load===null));
-    let cal=w.activeWorkout.rows[0].id,work=w.activeWorkout.rows[1].id;
+    let cal=w.activeWorkout.rows[prepCount].id,work=w.activeWorkout.rows[prepCount+1].id;
     const event=async(type,extra={})=>{elapsedMs+=1000;return screen.event({workspaceRevision:w.revision,workoutRevision:w.activeWorkout.revision,type,...extra});};
     const review=()=>screen.reviewSameWorkoutPercentage({workspaceRevision:w.revision,workoutRevision:w.activeWorkout.revision,slotId:identity.slotId});
     const approve=(r,accepted=true)=>screen.acceptSameWorkoutPercentage({workspaceRevision:w.revision,workoutRevision:w.activeWorkout.revision,review:r,accepted});
     assert.equal((await event('complete',{rowId:work,actual:{load:75,reps:5,rir:3,unit:'lb'}})).reason,'DEFERRED_PERCENTAGE_APPROVAL_REQUIRED');
+    const prepare=async()=>{
+        if(!withWarmups)return;
+        assert.equal((await event('complete',{rowId:cal,actual:{load:105,reps:5,rir:2,unit:'lb'}})).reason,'CALIBRATION_PREPARATION_ORDER_REQUIRED');
+        const rows=w.activeWorkout.rows.slice(0,prepCount);
+        for(const [i,row] of rows.entries())assert.equal((await event('complete',{rowId:row.id,actual:{load:[45,65,85][i],reps:row.target.reps,rir:null,unit:'lb'}})).status,'training_ready');
+        assert.equal((await event('undo',{rowId:rows[0].id})).reason,'CALIBRATION_PREPARATION_UNDO_ORDER_REQUIRED');
+    };
+    await prepare();
     const abandonedLoad=scheme==='531'?100:45;
     assert.equal((await event('complete',{rowId:cal,actual:{load:abandonedLoad,reps:5,rir:2,unit:'lb'}})).status,'training_ready');
     const rejected=await review();
@@ -328,7 +338,7 @@ for(const [scheme,tier,expectedLoads] of [['531','t1',[75,85,95]],['rippler','t1
     assert.notEqual((await abandon(false)).status,'training_ready');
     const abandoned=await abandon(true);assert.equal(abandoned.reason,'PERCENTAGE_CALIBRATION_ABANDONED',JSON.stringify(abandoned).slice(0,4000));
     assert.equal(w.activeWorkout,null);assert.equal(w.plans[0].trainingMaxBases.length,0);
-    assert.equal(w.coachingReceipts.length,0);assert.equal(w.warmupReceipts.length,1);assert.equal(w.warmupReceipts[0].actual.load,abandonedLoad);
+    assert.equal(w.coachingReceipts.length,0);assert.equal(w.warmupReceipts.length,prepCount+1);assert.equal(w.warmupReceipts.at(-1).actual.load,abandonedLoad);
     assert.equal(w.plans[0].calendar.entries.find(e=>e.id===priorSession).status,'planned');
     assert.equal(w.plans[0].weeks[0].status,'planned');
     assert.deepEqual(restoreWorkout(w.finishedWorkouts[0]).state,w.finishedWorkouts[0]);
@@ -345,7 +355,8 @@ for(const [scheme,tier,expectedLoads] of [['531','t1',[75,85,95]],['rippler','t1
     assert.equal((await screen.reviewStart({workspaceRevision:w.revision,percentageDiscoverySlotIds:[identity.slotId]})).status,'workout_start_review');
     assert.equal((await screen.acceptStart()).status,'training_ready');
     id=w.activeWorkout.workoutId;assert.notEqual(id,abandonedId);originalIssuance=structuredClone(w.activeWorkout.issuance);
-    cal=w.activeWorkout.rows[0].id;work=w.activeWorkout.rows[1].id;
+    cal=w.activeWorkout.rows[prepCount].id;work=w.activeWorkout.rows[prepCount+1].id;
+    await prepare();
     assert.equal((await event('complete',{rowId:cal,actual:{load:105,reps:5,rir:2,unit:'lb',rirSource:'reported'}})).status,'training_ready');
     w=JSON.parse(JSON.stringify(w));screen=reopen();await screen.read();
     const reviewed=await review();assert.equal(reviewed.status,'same_workout_percentage_review',JSON.stringify(reviewed).slice(0,4000));
@@ -360,8 +371,8 @@ for(const [scheme,tier,expectedLoads] of [['531','t1',[75,85,95]],['rippler','t1
     assert.equal((await approve(reviewed)).status,'training_ready');
     assert.equal(w.activeWorkout.workoutId,id);assert.deepEqual(w.activeWorkout.issuance,originalIssuance);
     assert.equal(w.plans[0].trainingMaxBases[0].load,116.55);
-    assert.deepEqual(w.activeWorkout.rows.slice(1).map(r=>r.issuedTarget.load),expectedLoads);
-    assert.equal(w.activeWorkout.rows[0].actual.load,105);
+    assert.deepEqual(w.activeWorkout.rows.slice(prepCount+1).map(r=>r.issuedTarget.load),expectedLoads);
+    assert.equal(w.activeWorkout.rows[prepCount].actual.load,105);
     assert.equal((await event('undo',{rowId:cal})).reason,'PERCENTAGE_CALIBRATION_EVIDENCE_PROTECTED');
     assert.deepEqual(restoreWorkout(JSON.parse(JSON.stringify(w.activeWorkout))).state,w.activeWorkout);
     w=JSON.parse(JSON.stringify(w));screen=reopen();await screen.read();
@@ -371,7 +382,7 @@ for(const [scheme,tier,expectedLoads] of [['531','t1',[75,85,95]],['rippler','t1
     const done=w.finishedWorkouts.at(-1),receipts=workoutReceipts(restoreWorkout(done).state);
     assert.equal(done.workoutId,id);assert.equal(receipts.receipts.length,1);assert.equal(receipts.receipts[0].sets.length,expectedLoads.length);
     assert.deepEqual(receipts.receipts,w.coachingReceipts);assert.deepEqual(receipts.warmupReceipts,w.warmupReceipts.filter(r=>r.workoutId===id));
-    assert.equal(receipts.warmupReceipts.length,1);assert.equal(receipts.warmupReceipts[0].actual.load,105);
+    assert.equal(receipts.warmupReceipts.length,prepCount+1);assert.equal(receipts.warmupReceipts.at(-1).actual.load,105);
     assert.deepEqual(receipts.receipts[0].percentageBasis,w.plans[0].trainingMaxBases[0]);
     day='2026-12-08';elapsedMs=0;
     const next=startScheduledWorkout(w,start(w,1));assert.equal(next.status,'training_ready',JSON.stringify(next).slice(0,4000));
@@ -387,5 +398,6 @@ for(const [scheme,tier,expectedLoads] of [['531','t1',[75,85,95]],['rippler','t1
     console.log('M3E_SAME_WORKOUT_PERCENTAGE_DISCOVERY',JSON.stringify({actualScreen:true,sameWorkoutId:true,calibrationActual:true,
         immutableOriginalIssuance:true,exactReview:true,atomicCAS:true,coldReplay:true,receiptSeparation:true,workingSets:expectedLoads.length,
         trainingMax:116.55,issuedLoads:expectedLoads,nextWeekIssuance:true,abandonedActualRetained:true,sameOccurrenceReopened:true}));
-    console.log('M3E_SAME_WORKOUT_PERCENTAGE_METHOD',JSON.stringify({scheme,tier,workingSets:expectedLoads.length,issuedLoads:expectedLoads,actualScreen:true,atomicCAS:true,coldReplay:true,nextWeekIssuance:true}));
+    if(withWarmups)console.log('M3E_SAME_WORKOUT_PERCENTAGE_WARMUPS',JSON.stringify({actualScreen:true,preparationRows:prepCount,calibrationRows:1,workingSets:expectedLoads.length,abandonReopen:true,orderedPreparation:true,atomicCAS:true,coldReplay:true,nextWeekIssuance:true,receiptSeparation:true}));
+    else console.log('M3E_SAME_WORKOUT_PERCENTAGE_METHOD',JSON.stringify({scheme,tier,workingSets:expectedLoads.length,issuedLoads:expectedLoads,actualScreen:true,atomicCAS:true,coldReplay:true,nextWeekIssuance:true}));
 });

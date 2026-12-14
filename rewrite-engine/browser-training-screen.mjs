@@ -181,7 +181,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             const current=await read();
             if(current?.status!=='training_screen_ready'||current.workspaceRevision!==workspaceRevision||current.selectionLocked)
                 return refuse('PERCENTAGE_BASIS_VIEW_STALE_OR_ACTIVE');
-            const result=await controller.readInitialPercentageOptions({workspaceRevision,planId:current.selectedPlanId});
+            const result=await controller.readInitialPercentageOptions({workspaceRevision,planId:current.selectedPlanId,today:today(),asOf:clock().wallMs});
             const after=await read();
             return after.workspaceRevision===workspaceRevision&&after.selectedPlanId===current.selectedPlanId?result:refuse('PERCENTAGE_BASIS_VIEW_STALE_OR_ACTIVE');
         }),

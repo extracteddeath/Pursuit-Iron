@@ -1,4 +1,5 @@
 import {reviewScheduledPercentageDiscovery} from './scheduled-workout.mjs';
+import {verifiedPercentageLateEntry} from './percentage-omission.mjs';
 import {trainingProfileIndex,readTrainingProfile,applyProfileEvent,commitProfileEvent,projectBodyWeightTrend,projectBodyMeasurementTrend,reviewHistoricalBodyWeight,savedStrengthOptions,readArchivedExerciseGoals,archivedGoalCopyValue} from './training-profile.mjs';
 import {isUnconfiguredWorkoutIdentity} from './manual-workout-context.mjs';
 import {readGymRegistry,reviewGymRegistryUpdate,commitGymRegistryUpdate,reviewGymBinding,reviewUnconfiguredWorkoutBinding,historyEquipmentLabels,registeredSetupMetadata} from './gym-registry.mjs';
@@ -658,7 +659,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             }
             return {...reviewed,nativeWaveForecast:{forecasts,sourceWeeks:options.sourceWeeks,weekDays:clone(options.constraints.weekDays)}};
         },
-        async readInitialPercentageOptions({workspaceRevision,planId}={}){
+        async readInitialPercentageOptions({workspaceRevision,planId,today,asOf}={}){
             const w=await store.read(),plan=w.plans.find(p=>p.id===planId);
             if(w.revision!==workspaceRevision||w.activeWorkout||!plan)return refused('PERCENTAGE_BASIS_VIEW_STALE_OR_ACTIVE');
             const registry=readGymRegistry(w);
@@ -697,6 +698,38 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                     ...(previousBasis?{previousBasis:clone(previousBasis)}:{}),...(predecessorBlockId?{predecessorBlockId}:{}),...(fromWeek?{fromWeek}:{}),...(priorStage?{priorStage,nextStage}:{})};
             };
             const scopes=initialPercentageScopes(plan).map(project);
+            // Late entry is not an initial-basis text field. Project only
+            // the current exact calendar occurrence and replay-proven
+            // registered stock, so UI does not infer eligibility from
+            // a missing training-max value or a mutable history flag.
+            const lateEntryScopes=[];
+            const cal=Number.isSafeInteger(asOf)&&asOf>0&&dayNumber(today)!==null?calendarToday(plan,today):null;
+            const week=cal?.issueEligible?plan.weeks.find(x=>x.id===cal.next?.weekId):null;
+            const session=week?.sessions.find(s=>s.dayId===cal.next.dayId);
+            if(week?.weekInBlock===2&&week.status==='planned'&&session){
+                for(const e of session.exercises){
+                    const protocol=e.prescription?.percentageProtocol;
+                    if(!protocol||!validPercentagePrescription(protocol)||!['rippler','jt'].includes(protocol.scheme)||
+                        protocol.week!==2||plan.trainingMaxBases?.some(b=>b.blockId===protocol.blockId&&b.identity.slotId===e.slotId))continue;
+                    const block=planWeekHistory(plan).filter(w=>w.blockId===protocol.blockId);
+                    if(block.length!==protocol.weeks||block.some((w,i)=>w.weekInBlock!==i+1||w.status!==(i===0?'completed':'planned')))continue;
+                    const bindings=registry.registry.gyms.filter(g=>g.active).flatMap(g=>{
+                        const movement=g.movements.find(m=>m.exerciseId===e.exerciseId);
+                        return (movement?.variants??[]).filter(v=>v.active).flatMap(v=>v.attachments.flatMap(attachmentId=>{
+                            const identity={exerciseId:e.exerciseId,slotId:e.slotId,gymId:g.id,equipmentInstanceId:v.id,attachmentId};
+                            const bound=reviewGymBinding(w,identity);
+                            if(bound.status!=='gym_binding_ready'||bound.binding.manualInventory)return [];
+                            const lateEntry=verifiedPercentageLateEntry(w,plan,protocol,identity,bound.binding.inventory,asOf);
+                            return lateEntry?[{id:JSON.stringify([g.id,v.id,attachmentId]),gymId:g.id,equipmentInstanceId:v.id,attachmentId,
+                                gymLabel:bound.gymLabel,equipmentLabel:bound.equipmentLabel,unit:bound.binding.inventory.unit,lateEntry}]:[];
+                        }));
+                    });
+                    if(bindings.length===1)lateEntryScopes.push({id:JSON.stringify([protocol.blockId,e.slotId,e.exerciseId]),
+                        mode:'late_entry',blockId:protocol.blockId,slotId:e.slotId,exerciseId:e.exerciseId,scheme:protocol.scheme,
+                        basisKind:protocol.basisKind,firstWeek:week.absoluteWeek,lastWeek:block.at(-1).absoluteWeek,
+                        discoveryOnly:true,lateEntry:clone(bindings[0].lateEntry),bindings});
+                }
+            }
             const rebindScopes=initialPercentageScopes(plan,'rebind').filter(x=>
                 !(w.coachingReceipts??[]).some(r=>r.identity?.slotId===x.slotId&&r.identity?.exerciseId===x.exerciseId)&&
                 !(w.finishedWorkouts??[]).some(f=>f.issuance?.exercises?.some(e=>e.identity?.slotId===x.slotId&&e.identity?.exerciseId===x.exerciseId)))
@@ -725,7 +758,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                 sharedAdvanceScopes=sharedPercentageScopes(plan,'shared_advance').map(projectShared),
                 sharedRecoverScopes=sharedPercentageScopes(plan,'shared_recover').map(projectShared),
                 sharedRecalibrationScopes=sharedPercentageScopes(plan,'shared_recalibrate').map(projectShared);
-            return {status:'initial_percentage_options_ready',workspaceRevision,planId,scopes,rebindScopes,advanceScopes,sharedInitialScopes,sharedAdvanceScopes,
+            return {status:'initial_percentage_options_ready',workspaceRevision,planId,scopes,lateEntryScopes,rebindScopes,advanceScopes,sharedInitialScopes,sharedAdvanceScopes,
                 recoverScopes,recalibrationScopes,sharedRecoverScopes,sharedRecalibrationScopes,protocolAdvanceScopes,protocolResetScopes};
         },
         async reviewSameWorkoutPercentage({workspaceRevision,workoutRevision,slotId,basisRevision}={}){
@@ -746,6 +779,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
         async reviewInitialPercentageBasis({workspaceRevision,planId,scopeId,gymId,equipmentInstanceId,attachmentId,load,asOf,basisRevision,manualInventory,discoverySource,reconstructEarnedStage=false,mode='initialize'}={}){
             const w=await store.read(),plan=w.plans.find(p=>p.id===planId);
             if(w.revision!==workspaceRevision||w.activeWorkout||!plan)return refused('PERCENTAGE_BASIS_VIEW_STALE_OR_ACTIVE');
+            if(mode==='late_entry')return refused('EXACT_IN_WORKOUT_LATE_ENTRY_REQUIRED');
             if(typeof reconstructEarnedStage!=='boolean'||reconstructEarnedStage&&!['protocol_advance','protocol_reset'].includes(mode))return refused('GZCLP_EARNED_STAGE_SCOPE_REQUIRED');
             if(discoverySource!==undefined&&(mode!=='initialize'||manualInventory!==undefined))return refused('INITIAL_INDIVIDUAL_DISCOVERY_ONLY');
             if(manualInventory!==undefined&&mode!=='initialize'&&!(['protocol_advance','protocol_reset'].includes(mode)&&gymId?.startsWith('unconfigured-training-v1')))return refused('INITIAL_INDIVIDUAL_DEFERRED_STOCK_ONLY');

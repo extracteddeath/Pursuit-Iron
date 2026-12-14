@@ -2464,6 +2464,24 @@ test('actual named tiered builder partial completion preserves accessories and i
     }
     assert.equal(w.plans[0].weeks[0].status,'completed');
     day='2026-12-08';elapsedMs=0;w=JSON.parse(JSON.stringify(w));screen=reopen();await screen.read();
+    // The actual UI preparation projection must expose the replay-proven
+    // late-entry choice; a missing initial basis is not enough authority.
+    const options=await screen.readInitialPercentageOptions({workspaceRevision:w.revision});
+    assert.equal(options.status,'initial_percentage_options_ready',JSON.stringify(options).slice(0,3000));
+    assert.equal(options.scopes.some(s=>s.slotId===secondary.slotId),false);
+    assert.equal(options.lateEntryScopes.length,1);
+    const lateScope=options.lateEntryScopes[0];
+    assert.equal(lateScope.slotId,secondary.slotId);assert.equal(lateScope.discoveryOnly,true);
+    assert.equal(lateScope.lateEntry.omittedWorkoutId,firstSnapshot.workoutId);
+    assert.equal(lateScope.bindings.length,1);assert.equal(lateScope.bindings[0].equipmentInstanceId,'A');
+    assert.equal((await screen.reviewInitialPercentageBasis({workspaceRevision:w.revision,scopeId:lateScope.id,
+        mode:'late_entry',gymId:'g',equipmentInstanceId:'A',attachmentId:'none',load:150})).reason,'EXACT_IN_WORKOUT_LATE_ENTRY_REQUIRED');
+    const intact=structuredClone(w);
+    w.finishedWorkouts[0].partialPercentageCompletion.eventId='forged-option';
+    const damaged=structuredClone(w);screen=reopen();await screen.read();
+    assert.deepEqual((await screen.readInitialPercentageOptions({workspaceRevision:w.revision})).lateEntryScopes,[]);
+    assert.deepEqual(w,damaged);
+    w=structuredClone(intact);screen=reopen();await screen.read();
     // The explicit late-entry choice is still required, even with all
     // accessory receipts present.
     assert.notEqual((await screen.reviewStart({workspaceRevision:w.revision})).status,'workout_start_review');
@@ -2480,5 +2498,5 @@ test('actual named tiered builder partial completion preserves accessories and i
     console.log('M3E_BUILDER_PARTIAL_ACCESSORIES',JSON.stringify({actualBuilder:true,actualScreen:true,scheme,withWarmups,
         accessories:accessories.length,explicitlySkippedAccessory:skipSlot!==null,firstWeekWorkouts:4,
         ordinaryLockedBeforeApproval:true,ordinaryUnlockedAfterApproval:true,unfinishedAccessoryRefused:true,
-        exactReceipts:true,partialOmission:true,lateEntryCompleted:true,coldReplay:true}));
+        exactReceipts:true,partialOmission:true,lateEntryCompleted:true,lateEntryOptionVerified:true,corruptOptionRefused:true,coldReplay:true}));
 });

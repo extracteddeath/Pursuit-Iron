@@ -2553,9 +2553,22 @@ test('actual custom builder fixed program converts to adaptive Coach without cha
     const fixed=structuredClone(w);
     const convert=()=>screen.reviewPlanSettings({workspaceRevision:w.revision,kind:'coaching',preset:'auto_coach',permissions:{phase:false}});
     const changed=await convert();assert.equal(changed.status,'operation_review',JSON.stringify(changed).slice(0,4000));
+    const emptyHistory=await screen.readCoachingDecisionHistory({workspaceRevision:w.revision});
+    assert.equal(emptyHistory.status,'coaching_decision_history_ready',JSON.stringify(emptyHistory));
+    assert.equal(emptyHistory.total,0);
+    assert.deepEqual(w,fixed);
     assert.deepEqual(changed.proposal.plan.weeks,fixed.plans[0].weeks);assert.deepEqual(changed.proposal.plan.preferences,fixed.plans[0].preferences);
     assert.equal((await screen.acceptPlanSettings({accepted:true,fingerprint:changed.approvalFingerprint})).status,'transaction_committed');
+    const firstHistory=await screen.readCoachingDecisionHistory({workspaceRevision:w.revision});
+    assert.equal(firstHistory.total,1);assert.equal(firstHistory.entries[0].outcome,'approved');
+    assert.equal(firstHistory.entries[0].mayUndo,true);assert.equal(firstHistory.entries[0].sourcePlanRevision,fixed.plans[0].revision);
+    assert.equal(firstHistory.entries[0].resultPlanRevision,w.plans[0].revision);
+    assert.equal(firstHistory.entries[0].recordedAt,Date.parse(day+'T15:00Z'));
     assert.equal((await screen.undoPlanSettings({workspaceRevision:w.revision,accepted:true})).status,'transaction_undone');
+    const reversedHistory=await screen.readCoachingDecisionHistory({workspaceRevision:w.revision});
+    assert.equal(reversedHistory.total,1);assert.equal(reversedHistory.entries[0].outcome,'undone');
+    assert.equal(reversedHistory.entries[0].undo.resultPlanRevision,w.plans[0].revision);
+    assert.equal(reversedHistory.entries[0].mayUndo,false);
     const second=await convert();assert.equal(second.status,'operation_review');
     assert.equal((await screen.acceptPlanSettings({accepted:true,fingerprint:second.approvalFingerprint})).status,'transaction_committed');
     const performNext=()=>{
@@ -2578,6 +2591,9 @@ test('actual custom builder fixed program converts to adaptive Coach without cha
     day='2027-03-29';w=JSON.parse(JSON.stringify(w));screen=reopen();await screen.read();
     const before=structuredClone(w),renewal=await screen.reviewNextBlock({workspaceRevision:w.revision});
     assert.equal(renewal.status,'renewal_review_ready',JSON.stringify(renewal).slice(0,5000));assert.equal(renewal.action,'review_maintain_structure');
+    const coldHistory=await screen.readCoachingDecisionHistory({workspaceRevision:w.revision});
+    assert.equal(coldHistory.total,2);assert.deepEqual(coldHistory.entries.map(e=>e.outcome),['approved','undone']);
+    assert.ok(coldHistory.entries.every(e=>!e.mayUndo));assert.deepEqual(w,before);
     const next=renewal.review.proposal.plan.weeks.at(-1);
     assert.deepEqual(next.sessions.map(s=>[s.dayId,s.intent]),authored);
     assert.equal(next.audit.status,'pass');assert.deepEqual(w,before);
@@ -2586,6 +2602,22 @@ test('actual custom builder fixed program converts to adaptive Coach without cha
     while(w.plans[0].weeks.at(-1).status!=='completed')performNext();
     assert.equal(ordinal,15);
     assert.deepEqual(w.finishedWorkouts.slice(0,12),before.finishedWorkouts);assert.deepEqual(w.history,before.history);
+    const finalHistory=await screen.readCoachingDecisionHistory({workspaceRevision:w.revision,limit:2});
+    assert.equal(finalHistory.total,3);assert.equal(finalHistory.hasMore,true);
+    assert.equal(finalHistory.entries[0].operation,'advance_continuous');
+    assert.equal(finalHistory.entries[0].outcome,'approved');assert.equal(finalHistory.entries[0].mayUndo,false);
+    assert.equal((await screen.readCoachingDecisionHistory({workspaceRevision:w.revision-1})).reason,'COACHING_HISTORY_STALE');
+    const historyBefore=structuredClone(w),legacy=structuredClone(w);
+    for(const r of legacy.operationJournal)delete r.decision;
+    const oldController=createBrowserTrainingController({read:async()=>legacy,compareAndSwap:async()=>{throw Error('read-only');}});
+    const old=await oldController.readCoachingDecisionHistory({workspaceRevision:legacy.revision,planId:legacy.plans[0].id});
+    assert.equal(old.total,3);assert.ok(old.entries.every(e=>e.recordedAt===null&&e.resultPlanRevision===null));
+    const corrupt=structuredClone(w);corrupt.operationJournal.find(r=>r.kind==='undo').approvalFingerprint='bad';
+    const corruptController=createBrowserTrainingController({read:async()=>corrupt,compareAndSwap:async()=>{throw Error('read-only');}});
+    assert.equal((await corruptController.readCoachingDecisionHistory({workspaceRevision:corrupt.revision,planId:corrupt.plans[0].id})).reason,'INVALID_COACHING_DECISION_UNDO_RECEIPT');
+    assert.deepEqual(w,historyBefore);
+    console.log('M3E_COACHING_DECISION_HISTORY',JSON.stringify({actualBuilder:true,actualScreen:true,approved:2,undone:1,
+        previewsNotRecorded:true,exactRevision:true,realDate:true,coldReplay:true,expiredUndo:true,pagination:true,legacyUnknown:true,corruptRefused:true,readOnly:true}));
     console.log('M3E_CUSTOM_FIXED_ADAPTIVE_RENEWAL',JSON.stringify({actualBuilder:true,actualScreen:true,authoredDays:authored,strictCalendar:true,
         completedOriginalWorkouts:12,completedRenewedWorkouts:3,renewedSets:next.audit.workingSets,historyUnchanged:true,undoReapply:true,coldReplay:true}));
 });

@@ -28,7 +28,7 @@ import {reviewPlanOperation,fingerprint,restoreSavedConstruction} from './plan-o
 import {reviewExerciseAlternatives,canReplaceRecordedSwap} from './exercise-alternatives.mjs';
 import {reviewMigratedConstruction} from './migrated-construction-inputs.mjs';
 import {reviewStagedLegacyCalibration,acceptStagedLegacyCalibration} from './staged-legacy-calibration.mjs';
-import {commitPlanReview,undoPlanCommit} from './plan-transactions.mjs';
+import {commitPlanReview,undoPlanCommit,readCoachingDecisionHistory} from './plan-transactions.mjs';
 import {calendarToday,dayNumber} from './training-calendar.mjs';
 import {peakEventChoices,reviewPeakEvent,reviewEventStrengthTest} from './peak-event.mjs';
 import {validPercentagePrescription,reviewProtocolLoads} from './percentage-prescription.mjs';
@@ -1446,8 +1446,9 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             const {reviewMaterializedLegacyContinuousRenewal}=await import('./legacy-continuous-transfer.mjs');
             return reviewMaterializedLegacyContinuousRenewal(await store.read(),clone(request),clone(catalog));
         },
-        async acceptPlan(review,approval,operationId,{selectPlan=false}={}){
-            return commitPlanReview(store,clone(review),clone(approval),operationId,{selectPlan});
+        async readCoachingDecisionHistory(request){return readCoachingDecisionHistory(await store.read(),clone(request));},
+        async acceptPlan(review,approval,operationId,{selectPlan=false,recordedAt}={}){
+            return commitPlanReview(store,clone(review),clone(approval),operationId,{selectPlan,recordedAt});
         },
         async undoPlan(request){return undoPlanCommit(store,clone(request));},
         async reviewSessionOnlySubstitution(request){return reviewSessionOnlySubstitution(await store.read(),clone(request));},

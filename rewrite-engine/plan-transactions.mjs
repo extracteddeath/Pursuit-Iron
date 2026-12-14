@@ -8,6 +8,58 @@ const journal=w=>w.operationJournal??[];
 const validJournal=w=>Array.isArray(journal(w))&&journal(w).every(e=>key(e?.id)&&
     ['commit','undo'].includes(e.kind)&&key(e.approvalFingerprint))&&
     new Set(journal(w).map(e=>e.id)).size===journal(w).length;
+const coachingOperations=new Set(['configure_continuous','migrate_continuous','configure_phase_strategy','advance_continuous',
+    'advance_legacy_queued_round','advance_future_intent','advance_future_topology','resolve_volume_experiment']);
+const validTime=n=>Number.isSafeInteger(n)&&n>=0&&n<=8640000000000000;
+function decisionMetadata(review,recordedAt){
+    const p=review.proposal,t=p.transition??{};
+    const firstNew=p.plan.weeks.find(w=>w.id===t.phaseSelection?.nextWeekId)??p.plan.weeks.at(-1);
+    const action=t.coachPhaseRequest?.coachAction??t.coachRecoveryRequest?.coachAction??
+        t.automaticRecoveryRequest?.coachAction??t.coachMaintenanceRequest?.coachAction??
+        (p.operation==='advance_continuous'?(t.phaseSelection?'review_next_phase':firstNew?.coachRecoveryDecision?.action??firstNew?.coachMaintenanceDecision?.action):undefined);
+    return {sourcePlanRevision:p.sourcePlanRevision,resultPlanRevision:p.plan.revision,
+        reason:action??p.operation,recordedAt:recordedAt??null};
+}
+function validDecision(d){
+    return d&&Number.isSafeInteger(d.sourcePlanRevision)&&d.sourcePlanRevision>=0&&
+        Number.isSafeInteger(d.resultPlanRevision)&&d.resultPlanRevision===d.sourcePlanRevision+1&&
+        key(d.reason)&&(d.recordedAt===null||validTime(d.recordedAt));
+}
+// This is a projection of real committed transactions only. A transient
+// preview or a dismissed screen is not a durable decision.
+export async function readCoachingDecisionHistory(workspace,{workspaceRevision,planId,offset=0,limit=20}={}){
+    if(!workspace||workspace.revision!==workspaceRevision)return fail('COACHING_HISTORY_STALE');
+    if(!key(planId)||!workspace.plans?.some(p=>p.id===planId))return fail('COACHING_HISTORY_PLAN_REQUIRED');
+    if(!Number.isSafeInteger(offset)||offset<0||!Number.isSafeInteger(limit)||limit<1||limit>50)
+        return fail('INVALID_COACHING_HISTORY_PAGE');
+    if(!validJournal(workspace))return fail('INVALID_OPERATION_JOURNAL');
+    const receipts=journal(workspace),commits=receipts.filter(r=>r.kind==='commit'&&r.planId===planId&&coachingOperations.has(r.operation));
+    const entries=[];
+    for(const c of commits){
+        if(!Number.isSafeInteger(c.workspaceRevision)||c.workspaceRevision<1||c.workspaceRevision>workspace.revision||
+            (c.decision!==undefined&&!validDecision(c.decision)))return fail('INVALID_COACHING_DECISION_RECEIPT');
+        const undos=receipts.filter(r=>r.kind==='undo'&&r.commitId===c.id);
+        if(undos.length>1||undos.some(u=>u.planId!==c.planId||u.approvalFingerprint!==c.approvalFingerprint||
+            !Number.isSafeInteger(u.workspaceRevision)||u.workspaceRevision<=c.workspaceRevision||u.workspaceRevision>workspace.revision||
+            (u.decision!==undefined&&(!validTime(u.decision.recordedAt)&&u.decision.recordedAt!==null||
+                !Number.isSafeInteger(u.decision.resultPlanRevision)||u.decision.resultPlanRevision<1||
+                c.decision&&u.decision.resultPlanRevision!==c.decision.resultPlanRevision+1))))
+            return fail('INVALID_COACHING_DECISION_UNDO_RECEIPT');
+        const u=undos[0],inverse=workspace.operationUndo;
+        const mayUndo=!u&&!workspace.activeWorkout&&inverse?.commitId===c.id&&inverse.planId===planId&&
+            inverse.afterRevision===workspace.revision&&c.workspaceRevision===workspace.revision&&
+            await fingerprint(payload(workspace))===inverse.afterPayloadFingerprint;
+        entries.push({operationId:c.id,operation:c.operation,outcome:u?'undone':'approved',reason:c.decision?.reason??c.operation,
+            recordedAt:c.decision?.recordedAt??null,sourcePlanRevision:c.decision?.sourcePlanRevision??null,
+            resultPlanRevision:c.decision?.resultPlanRevision??null,workspaceRevision:c.workspaceRevision,
+            undo:u?{operationId:u.id,recordedAt:u.decision?.recordedAt??null,resultPlanRevision:u.decision?.resultPlanRevision??null,
+                workspaceRevision:u.workspaceRevision}:null,mayUndo:!!mayUndo});
+    }
+    entries.reverse();
+    return {status:'coaching_decision_history_ready',workspaceRevision,planId,total:entries.length,offset,limit,
+        entries:entries.slice(offset,offset+limit),hasMore:offset+limit<entries.length,coverage:'committed_transactions_only',
+        mayAutoApply:false};
+}
 const replay=(w,r)=>({status:'transaction_already_applied',receipt:structuredClone(r),workspace:w});
 
 // Persistence adapter contract: read returns a detached snapshot; CAS
@@ -15,9 +67,10 @@ const replay=(w,r)=>({status:'transaction_already_applied',receipt:structuredClo
 // writing the supplied replacement, including the transaction journal.
 // A false result means nothing was written. A thrown/unknown result is
 // recoverable by re-reading the durable operation ID, never by regenerating.
-export async function commitPlanReview(store,review,approval,operationId,{selectPlan=false}={}){
+export async function commitPlanReview(store,review,approval,operationId,{selectPlan=false,recordedAt}={}){
     if(!hasStore(store)||!key(operationId)||approval?.accepted!==true||
-        !key(review?.approvalFingerprint)||approval.fingerprint!==review.approvalFingerprint)
+        !key(review?.approvalFingerprint)||approval.fingerprint!==review.approvalFingerprint||
+        (recordedAt!==undefined&&!validTime(recordedAt)))
         return fail('INVALID_COMMIT_REQUEST');
     try{
         const current=await store.read();
@@ -30,7 +83,8 @@ export async function commitPlanReview(store,review,approval,operationId,{select
         const next=applied.workspace,planId=review.proposal.plan.id;
         const before=current.plans.find(p=>p.id===planId)??null;
         const receipt={id:operationId,kind:'commit',operation:review.proposal.operation,planId,
-            approvalFingerprint:review.approvalFingerprint,workspaceRevision:next.revision};
+            approvalFingerprint:review.approvalFingerprint,workspaceRevision:next.revision,
+            ...(coachingOperations.has(review.proposal.operation)?{decision:decisionMetadata(review,recordedAt)}:{})};
         next.operationJournal=[...structuredClone(journal(current)),receipt];
         // Browser creation and plan acceptance select their resulting plan
         // in the same CAS, not a second write after the review is saved.
@@ -54,7 +108,7 @@ export async function commitPlanReview(store,review,approval,operationId,{select
 }
 export async function undoPlanCommit(store,request){
     if(!hasStore(store)||!key(request?.operationId)||!key(request.undoId)||
-        request.accepted!==true)return fail('INVALID_UNDO_REQUEST');
+        request.accepted!==true||(request.recordedAt!==undefined&&!validTime(request.recordedAt)))return fail('INVALID_UNDO_REQUEST');
     try{
         const current=await store.read();
         if(!validJournal(current))return fail('INVALID_OPERATION_JOURNAL');
@@ -81,7 +135,8 @@ export async function undoPlanCommit(store,request){
         next.revision++;
         delete next.operationUndo;
         const receipt={id:request.undoId,kind:'undo',commitId:request.operationId,
-            planId:inverse.planId,approvalFingerprint:commit.approvalFingerprint,workspaceRevision:next.revision};
+            planId:inverse.planId,approvalFingerprint:commit.approvalFingerprint,workspaceRevision:next.revision,
+            ...(coachingOperations.has(commit.operation)?{decision:{recordedAt:request.recordedAt??null,resultPlanRevision:actual.revision+1}}:{})};
         next.operationJournal.push(receipt);
         const swapped=await store.compareAndSwap({revision:current.revision,
             fingerprint:await fingerprint(current)},next);

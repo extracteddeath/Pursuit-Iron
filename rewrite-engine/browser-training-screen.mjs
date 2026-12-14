@@ -660,6 +660,12 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             if(review.status==='operation_review')planReview={review:structuredClone(review),id:newId()};
             return review;
         }),
+        readCoachingDecisionHistory:({workspaceRevision,offset=0,limit=20}={})=>exclusive(async()=>{
+            const current=await read();
+            if(current?.status!=='training_screen_ready'||current.workspaceRevision!==workspaceRevision)
+                return refuse('COACHING_HISTORY_STALE');
+            return controller.readCoachingDecisionHistory({workspaceRevision,planId:current.selectedPlanId,offset,limit});
+        }),
         acceptPlanSettings:({fingerprint,accepted,queuedPreferenceFingerprint,queuedDoseLossFingerprint,futureIntentConsentFingerprint,futureTopologyConsentFingerprint}={})=>exclusive(async()=>{
             if(accepted!==true||!planReview||fingerprint!==planReview.review.approvalFingerprint)
                 return refuse('EXACT_PLAN_SETTINGS_APPROVAL_REQUIRED');
@@ -676,7 +682,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
                 return refuse('EXACT_FUTURE_TOPOLOGY_CONSENT_REQUIRED');
             const result=await controller.acceptPlan(review,{accepted:true,fingerprint,
                 ...(queued?{queuedPreferenceFingerprint,queuedDoseLossFingerprint}:{}),
-                ...(future?{futureIntentConsentFingerprint}:{}),...(topology?{futureTopologyConsentFingerprint}:{})},id,{selectPlan:true});
+                ...(future?{futureIntentConsentFingerprint}:{}),...(topology?{futureTopologyConsentFingerprint}:{})},id,{selectPlan:true,recordedAt:clock().wallMs});
             if(['transaction_committed','transaction_already_applied'].includes(result.status)){
                 lastCommit={id,workspaceRevision:result.workspace.revision,undoId:newId(),previousSelected:selected};
                 selected=result.receipt.planId;
@@ -688,7 +694,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             if(accepted!==true||!lastCommit||lastCommit.workspaceRevision!==workspaceRevision)
                 return refuse('EXACT_PLAN_SETTINGS_UNDO_REQUIRED');
             const result=await controller.undoPlan({operationId:lastCommit.id,undoId:lastCommit.undoId,
-                expectedWorkspaceRevision:workspaceRevision,accepted:true});
+                expectedWorkspaceRevision:workspaceRevision,accepted:true,recordedAt:clock().wallMs});
             if(['transaction_undone','transaction_already_applied'].includes(result.status)){
                 selected=lastCommit.previousSelected;
                 lastCommit=null;planReview=null;preview=null;await read();

@@ -1216,13 +1216,31 @@ function startWorkout(workspace,request,shadow){
         // A skipped first exposure is still no load evidence, including
         // when the next prescription changes within the productive phase.
         // Only exact, replay-verified all-skipped first exposures qualify.
-        const unperformedBoundary=reviewed.status==='boundary_load_unresolved'&&
-            reviewed.reason==='COMPLETE_BOUNDARY_EXPOSURE_REQUIRED';
-        const onlyUnperformedFirstVisits=(reviewed.reason==='FIRST_EXPOSURE_NO_ACTUAL_LOAD'||unperformedBoundary)&&exactFirstHistory.length>0&&
-            exactFirstHistory.every(h=>h.firstExposureLoad==='first-exposure-load-v2'&&h.verified===true&&h.completed===true&&
-                (!unperformedBoundary||h.progressionContext?.phase===progressionContext.phase)&&
-                Array.isArray(h.sets)&&h.sets.length===h.plannedWorkingSets&&h.sets.every(s=>s.status==='skipped')&&
-                workspace.finishedWorkouts?.some(w=>w.workoutId===h.workoutId)&&!checkKnownEvidence(identity,inventory.unit,h.receiptId));
+        // The continuity review happens before the boundary-load fallback
+        // below. A completely unperformed initial visit with changed reps,
+        // sets or RIR reports CHANGED_PRESCRIPTION_CALIBRATION_REQUIRED here,
+        // not COMPLETE_BOUNDARY_EXPOSURE_REQUIRED (that is the later result).
+        const unperformedBoundary=reviewed.status==='progression_unresolved'&&
+            reviewed.reason==='CHANGED_PRESCRIPTION_CALIBRATION_REQUIRED';
+        const exactSkippedFirstVisit=h=>{
+            if(h.firstExposureLoad!=='first-exposure-load-v2'||h.verified!==true||h.completed!==true||
+                !Array.isArray(h.sets)||h.sets.length!==h.plannedWorkingSets||!h.sets.length||
+                h.sets.some(s=>s.status!=='skipped')||checkKnownEvidence(identity,inventory.unit,h.receiptId))return false;
+            const saved=(workspace.finishedWorkouts??[]).filter(w=>w.workoutId===h.workoutId);
+            if(saved.length!==1)return false;
+            if(!unperformedBoundary)return true;
+            if(h.progressionContext?.phase!==progressionContext.phase||h.progressionContext?.method!==progressionContext.method||
+                h.progressionContext?.straightCurve||h.temporarySession||h.temporaryLoad!==undefined||h.interruptionReturn||
+                h.mixedEquipment||h.shortened||h.timeLimitedSession||h.manualEffort||h.percentageProtocol||h.strengthScheme||h.legacyPercentage)return false;
+            const replay=restoreWorkout(saved[0]);
+            if(replay.status!=='session_ready'||JSON.stringify(replay.state)!==JSON.stringify(saved[0]))return false;
+            const ex=replay.state.issuance.exercises.find(x=>x.identity.slotId===identity.slotId);
+            const rows=replay.state.rows.filter(x=>x.identity.slotId===identity.slotId&&x.kind==='working');
+            return ex?.firstExposureLoad?.policyVersion==='first-exposure-load-v2'&&
+                rows.length===h.plannedWorkingSets&&rows.every(r=>r.status==='skipped'&&r.actual===null&&r.issuedTarget.load===null&&!r.omissionReason);
+        };
+        const onlyUnperformedFirstVisits=(reviewed.reason==='FIRST_EXPOSURE_NO_ACTUAL_LOAD'||unperformedBoundary)&&
+            exactFirstHistory.length>0&&exactFirstHistory.every(exactSkippedFirstVisit);
         const firstExposureEligibility={
             startingEvidence:reviewed.reason==='CALIBRATION_REQUIRED'&&!exactFirstHistory.length||onlyUnperformedFirstVisits,
             noExplicitLoad:b.calibrationLoad===undefined&&b.positionBaselines===undefined&&b.restoration===undefined&&b.strengthBasis===undefined&&b.manualPrescription===undefined&&b.manualInventory===undefined,

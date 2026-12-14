@@ -1954,7 +1954,28 @@ test('read-only continuous source rehearsal preserves round, queued settings and
             if(process.env.PURSUIT_CATALOG_REVISION_REPLAY_ONLY==='1')return;
         }
     }
+    const {createTrainingScreenSession}=await import('./browser-training-screen.mjs');
+    const queuedScreen=createTrainingScreenSession(createBrowserTrainingController(db),{
+        today:()=>startDate,clock:()=>({timebaseId:'queue-projection',wallMs:Date.parse(startDate+'T15:00Z'),elapsedMs:0}),newId:()=> 'queue-projection'});
+    await queuedScreen.select(options.newPlanId);
+    const immutableBefore=await fingerprint(materialized);
+    const pending=await queuedScreen.readMigratedQueuedPreferences({workspaceRevision:materialized.revision});
+    assert.equal(pending.status,'queued_preferences_ready',JSON.stringify(pending).slice(0,2000));
+    assert.equal(pending.pending.kind,'migrated_preferences');
+    assert.deepEqual(pending.pending.queued,q.preferenceManifest);
+    assert.deepEqual(pending.pending.before,materialized.plans[0].preferences);
+    assert.equal(pending.pending.boundaryReached,false);assert.equal(pending.mayApply,false);
+    assert.equal(pending.pending.requiresSeparateDoseConsent,true);
+    assert.equal(await fingerprint(materialized),immutableBefore);
+    const damagedProjection=structuredClone(materialized);
+    damagedProjection.legacyLibraryMaterialization.integrityFingerprint='0'.repeat(64);
+    const damagedController=createBrowserTrainingController({read:async()=>damagedProjection,compareAndSwap:async()=>{throw Error('READ_ONLY');}});
+    assert.equal((await damagedController.readMigratedQueuedPreferences({workspaceRevision:damagedProjection.revision,planId:options.newPlanId})).reason,
+        'VERIFIED_CONTINUOUS_REHEARSAL_REQUIRED');
     const actual=await completeDetachedSourceRound(materialized,startDate,'auto-coach-queue',db),completed=actual.workspace;
+    const boundaryProjection=await queuedScreen.readMigratedQueuedPreferences({workspaceRevision:materialized.revision});
+    assert.equal(boundaryProjection.pending.boundaryReached,true);
+    assert.deepEqual(boundaryProjection.pending.queued,q.preferenceManifest);
     assert.deepEqual(completed,materialized);
     const beforeBoundary=await fingerprint(completed);
     const reviewBoundary=userDirectedChanges=>reviewLegacyQueuedContinuousBoundary(storage,queuedOptions,completed,{
@@ -2010,6 +2031,11 @@ test('read-only continuous source rehearsal preserves round, queued settings and
     assert.equal(plan.weeks.length,completed.plans[0].weeks.length+q.preview.weeks.length);
     assert.equal(plan.preferences.split,'upper_lower');assert.equal(plan.preferences.days,4);
     assert.equal(plan.legacyQueuedRenewal.sourceQueueFingerprint,q.sourceQueueFingerprint);
+    const consumedProjection=await queuedScreen.readMigratedQueuedPreferences({workspaceRevision:reopened.revision});
+    assert.equal(consumedProjection.status,'queued_preferences_ready');assert.equal(consumedProjection.pending,null);
+    assert.equal((await queuedScreen.readMigratedQueuedPreferences({workspaceRevision:completed.revision})).reason,'QUEUED_PREFERENCE_VIEW_STALE');
+    console.log('M3E_MIGRATED_QUEUE_PROJECTION',JSON.stringify({actualScreen:true,archiveVerified:true,beforeBoundary:true,
+        boundaryReached:true,consumedCleared:true,staleRefused:true,damagedArchiveRefused:true,noWrites:true}));
     assert.equal(plan.legacyQueuedRenewal.doseLossFingerprint,transition.doseLossFingerprint);
     for(const key of ['legacyLibraryStage','legacyLibraryMaterialization','finishedWorkouts','coachingReceipts','history'])
         assert.deepEqual(reopened[key],completed[key]);

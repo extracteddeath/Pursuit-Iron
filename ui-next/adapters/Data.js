@@ -2,13 +2,17 @@
 // Backup / restore open the BackupRestore board (engine restore replaces the
 // workspace after a saved safety copy; there is no in-place merge or undo).
 // CSV export is a read-only file of every logged set from readHistory.
-// CSV import, program diagnostics and engine channels have no engine API yet
-// (ENGINE-HANDOFF 26): those rows say so instead of pretending.
+// "Check my programs" runs readProgramIntegrity (read-only; never repairs).
+// CSV import and engine channels have no engine API yet (ENGINE-HANDOFF 26):
+// those rows say so instead of pretending.
 import {Adapter} from '../board.js';
 import {exerciseName} from '../models/today.mjs';
 
 const q=v=>{const s=v==null?'':String(v);return /[",\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s;};
 
+const CHECK={workspace:'Your saved data',plan_structure:'Program structure',construction_recipe:'How the program was built',finished_workouts:'Logged workouts',
+    active_workout:'Workout in progress',calendar:'Calendar links',unlinked_history:'Older history',discovered_bases:'Training maxes found in workouts'};
+const MEAN={pass:['var(--p)','checks out'],review_required:['var(--err)','needs a look'],not_available:['var(--ol)','can’t be checked (older data)']};
 export class DataAdapter extends Adapter{
     constructor(ctx){super(ctx);this.state={csv:null,busyCsv:false,toast:''};this.counts=null;}
     mount(){void this.load();}
@@ -37,7 +41,21 @@ export class DataAdapter extends Adapter{
         const a=document.createElement('a');a.href=url;a.download='pursuit-iron-history-'+new Date().toISOString().slice(0,10)+'.csv';document.body.appendChild(a);a.click();a.remove();
         this.setState({csv:url,busyCsv:false,toast:'CSV exported · '+(lines.length-1)+' sets'});
     }
+    async check(){
+        this.setState({test:{busy:true}});
+        const r=await this.fetch(rev=>this.session.readProgramIntegrity({workspaceRevision:rev}));
+        this.setState({test:r?.status==='program_integrity_ready'?{r}:{err:r?.reason}});
+    }
     unmount(){if(this.state.csv)URL.revokeObjectURL(this.state.csv);}
+    testVals(T){
+        if(!T)return {testSub:'Reads your programs and workouts. Changes nothing.',testCta:'Run',testRows:[]};
+        if(T.busy)return {testSub:'Checking…',testCta:'',testRows:[]};
+        if(T.err)return {testSub:'Couldn’t run the check · '+String(T.err).slice(0,80).toLowerCase().replace(/_/g,' '),testCta:'Retry',testRows:[]};
+        const r=T.r,sm=r.summary,lib=this.screen.library??[];
+        const rows=[{p:null,c:r.workspace},...r.plans.flatMap(p=>p.checks.map(c=>({p:p.planId,c})))];
+        return {testSub:sm.needsReview?sm.needsReview+' need a look · '+sm.passed+' check out':'All '+sm.passed+' checks pass'+(sm.unavailable?' · '+sm.unavailable+' can’t be checked':''),testCta:'Run again',
+            testRows:rows.map(({p,c})=>({c:MEAN[c.status]?.[0]??'var(--ol)',t:(p?(lib.find(x=>x.id===p)?.name??'Program')+' · ':'')+(CHECK[c.kind]??c.kind.replace(/_/g,' '))+': '+(MEAN[c.status]?.[1]??c.status)}))};
+    }
     renderVals(){
         const S=this.state,c=this.counts,set=o=>this.setState(o);
         return {
@@ -47,7 +65,7 @@ export class DataAdapter extends Adapter{
             csv:()=>void this.csv(),csvIn:()=>set({toast:'CSV import isn’t available in this version yet.'}),share:()=>this.ctx.go('ProgramLibrary',{tab:2}),
             engTitle:'Pursuit training engine',engSub:'Stable · plans, progression and history run on this device',engPending:false,
             rbSub:'Old app data stays read-only in backups',rbCta:'',rollback:()=>set({toast:'Your old app data is kept read-only. Restoring it isn’t offered in this version.'}),
-            testSub:'Not available in this version yet',testCta:'',testRows:[],runTest:()=>set({toast:'Program checks aren’t available in this version yet.'}),
+            ...this.testVals(S.test),runTest:()=>void this.check(),
             deadOn:!!S.toast,deadMsg:S.toast,deadHide:()=>set({toast:''})
         };
     }

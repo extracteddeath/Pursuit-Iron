@@ -29,6 +29,7 @@ import {calendarToday,dayNumber} from './training-calendar.mjs';
 import {peakEventChoices,reviewPeakEvent,reviewEventStrengthTest} from './peak-event.mjs';
 import {validPercentagePrescription,reviewProtocolLoads} from './percentage-prescription.mjs';
 import {percentageBasisHistory} from './percentage-recalibration.mjs';
+import {reviewInitialPercentageDiscovery} from './training-max.mjs';
 import {requiresSupplementalBasis,supplementalSlots} from './supplemental-basis.mjs';
 import {texasSlots} from './texas-progression.mjs';
 import {reviewContinuousRenewal} from './continuous-renewal.mjs';
@@ -724,9 +725,21 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             return {status:'initial_percentage_options_ready',workspaceRevision,planId,scopes,rebindScopes,advanceScopes,sharedInitialScopes,sharedAdvanceScopes,
                 recoverScopes,recalibrationScopes,sharedRecoverScopes,sharedRecalibrationScopes,protocolAdvanceScopes,protocolResetScopes};
         },
-        async reviewInitialPercentageBasis({workspaceRevision,planId,scopeId,gymId,equipmentInstanceId,attachmentId,load,asOf,basisRevision,manualInventory,mode='initialize'}={}){
+        async readPercentageDiscovery({workspaceRevision,planId,scopeId,gymId,equipmentInstanceId,attachmentId,discoverySource,asOf}={}){
+            const w=await store.read(),plan=w.plans.find(p=>p.id===planId);
+            if(w.revision!==workspaceRevision||!plan)return refused('PERCENTAGE_DISCOVERY_VIEW_STALE');
+            const scope=initialPercentageScopes(plan,'initialize').find(x=>x.id===scopeId);
+            if(!scope)return refused('INDIVIDUAL_INITIAL_PERCENTAGE_SCOPE_REQUIRED');
+            const identity={exerciseId:scope.exerciseId,slotId:scope.slotId,gymId,equipmentInstanceId,attachmentId};
+            const binding=reviewGymBinding(w,identity);
+            if(binding.status!=='gym_binding_ready')return refused('EXACT_REGISTERED_DISCOVERY_STOCK_REQUIRED',binding);
+            return reviewInitialPercentageDiscovery({workspace:w,plan,request:{blockId:scope.blockId,identity,
+                unit:binding.binding.inventory.unit,revision:'discovery-preview',asOf,discoverySource}});
+        },
+        async reviewInitialPercentageBasis({workspaceRevision,planId,scopeId,gymId,equipmentInstanceId,attachmentId,load,asOf,basisRevision,manualInventory,discoverySource,mode='initialize'}={}){
             const w=await store.read(),plan=w.plans.find(p=>p.id===planId);
             if(w.revision!==workspaceRevision||w.activeWorkout||!plan)return refused('PERCENTAGE_BASIS_VIEW_STALE_OR_ACTIVE');
+            if(discoverySource!==undefined&&(mode!=='initialize'||manualInventory!==undefined))return refused('INITIAL_INDIVIDUAL_DISCOVERY_ONLY');
             if(manualInventory!==undefined&&mode!=='initialize'&&!(['protocol_advance','protocol_reset'].includes(mode)&&gymId?.startsWith('unconfigured-training-v1')))return refused('INITIAL_INDIVIDUAL_DEFERRED_STOCK_ONLY');
             if(['shared_initialize','shared_advance','shared_recover','shared_recalibrate','shared_return_recalibrate'].includes(mode)){
                 const scope=sharedPercentageScopes(plan,mode).find(x=>x.id===scopeId);
@@ -781,7 +794,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                 ...(recalibrate?{recalibration:{...common,load,inventory,fromWeek:scope.fromWeek,...(mode==='return_recalibrate'?{cause:'interruption'}:{})}}:
                     rebind?{equipmentRebind:{...common,load,expectedBasisRevision:previousBasis.revision}}:
                     {trainingMax:{...common,action:advance?'advance':recover?'recover':'initialize',
-                        ...(advance?{predecessorBlockId:scope.predecessorBlockId,...(mode==='protocol_reset'?{resetLoad:load}:{increment:load}),...(protocolAdvance?{inventory}:{})}:recover?{predecessorBlockId:scope.predecessorBlockId,load,inventory}:{load,...(binding.logicalPercentageStock?{inventory}:{})})}})};
+                        ...(advance?{predecessorBlockId:scope.predecessorBlockId,...(mode==='protocol_reset'?{resetLoad:load}:{increment:load}),...(protocolAdvance?{inventory}:{})}:recover?{predecessorBlockId:scope.predecessorBlockId,load,inventory}:{load,...(discoverySource!==undefined?{discoverySource:clone(discoverySource)}:{}),...(binding.logicalPercentageStock?{inventory}:{})})}})};
             const review=await reviewPlanOperation(w,request);
             if(review.status!=='operation_review')return review;
             const transition=review.proposal.transition,

@@ -11,9 +11,9 @@ import {validateCalendar} from './training-calendar.mjs';
 import {validPercentagePrescription,reviewProtocolLoads} from './percentage-prescription.mjs';
 import {reviewGymBinding} from './gym-registry.mjs';
 import {isUnconfiguredWorkoutIdentity} from './manual-workout-context.mjs';
-import {restoreWorkout} from './session-runtime.mjs';
+import {restoreWorkout,workoutReceipts} from './session-runtime.mjs';
 import {estimateStrengthNumerator} from './strength-loading.mjs';
-import {loadHundredths} from './load-inventory.mjs';
+import {loadHundredths,resolveLoadInventory} from './load-inventory.mjs';
 const key=s=>typeof s==='string'&&s.length>0&&s.length<=160;
 const int=(n,a,b)=>Number.isSafeInteger(n)&&n>=a&&n<=b;
 const fields=['exerciseId','slotId','gymId','equipmentInstanceId','attachmentId'];
@@ -51,6 +51,73 @@ export function validTrainingMaxRegistry(plan){
 export function findTrainingMaxBasis(plan,blockId,identity){
     return (plan.trainingMaxBases??[]).find(b=>b.blockId===blockId&&b.identity.slotId===identity.slotId);
 }
+// First scoped discovery route: a clean, actual registered Freestyle
+// working set may propose a conservative initial training max for a
+// separate unissued individual percentage block. Active review is read-only;
+// commit requires the same completed replay and exact stored receipts.
+// Never modify an issued target or transfer across physical equipment.
+export function reviewInitialPercentageDiscovery({workspace,plan,request}={}){
+    const source=request?.discoverySource;
+    if(!workspace||!plan||!validatePlanHistory(plan)||!validateCalendar(plan)||!validTrainingMaxRegistry(plan)||
+        !key(request?.blockId)||!key(request?.revision)||!int(request?.asOf,1,Number.MAX_SAFE_INTEGER)||
+        !['lb','kg'].includes(request.unit)||!fields.every(k=>key(request.identity?.[k]))||
+        !source||Object.keys(source).sort().join(',')!=='rowId,workoutId'||!key(source.rowId)||!key(source.workoutId)||
+        isUnconfiguredWorkoutIdentity(request.identity))return fail('EXACT_PERCENTAGE_DISCOVERY_SCOPE_REQUIRED');
+    const target=rows(plan,request.blockId,request.identity);
+    if(!validBlock(target,request.blockId)||target.some(x=>x.week.status!=='planned')||
+        target[0].protocol.basisKind!=='training_max'||!['531','rippler','jt'].includes(target[0].protocol.scheme)||
+        findTrainingMaxBasis(plan,request.blockId,request.identity)||
+        requiresSupplementalBasis(plan,request.blockId,request.identity.exerciseId)||
+        texasSlots(plan,request.blockId,request.identity.exerciseId).length>=3||
+        planWeekHistory(plan).some(w=>w.absoluteWeek<target[0].week.absoluteWeek&&
+            w.sessions.some(s=>s.exercises.some(e=>e.slotId===request.identity.slotId&&e.exerciseId===request.identity.exerciseId&&e.prescription?.percentageProtocol))))
+        return fail('UNISSUED_INDIVIDUAL_INITIAL_TRAINING_MAX_REQUIRED');
+    const active=workspace.activeWorkout,finished=(workspace.finishedWorkouts??[]).filter(w=>w.workoutId===source.workoutId);
+    const snapshot=active?.workoutId===source.workoutId?active:finished.length===1?finished[0]:null;
+    if(!snapshot||active&&snapshot!==active||active&&finished.length||!snapshot.issuance?.freestyle||
+        snapshot.issuance.shortSession||snapshot.issuance.temporarySession||snapshot.issuance.interruptionReturn)
+        return fail('EXACT_FREESTYLE_DISCOVERY_WORKOUT_REQUIRED');
+    const replay=restoreWorkout(snapshot);
+    if(replay.status!=='session_ready'||!eq(replay.state,snapshot))return fail('PERCENTAGE_DISCOVERY_REPLAY_REQUIRED');
+    const state=replay.state,row=state.rows.find(r=>r.id===source.rowId),actual=row?.actual;
+    const issued=state.issuance.exercises.find(e=>e.identity.slotId===row?.identity?.slotId);
+    const samePhysical=(a,b)=>['exerciseId','gymId','equipmentInstanceId','attachmentId'].every(k=>key(a?.[k])&&a[k]===b?.[k]);
+    if(!row||row.kind!=='working'||row.status!=='performed'||!issued||!samePhysical(issued.identity,row.identity)||
+        !samePhysical(row.identity,request.identity)||issued.percentageProtocol||issued.technique||
+        state.issuance.executionGroups?.some(g=>g.optionIds.includes(row.identity.slotId))||
+        !int(row.completedAt,1,request.asOf)||request.asOf-row.completedAt>7*86400000||
+        actual?.unit!==request.unit||!int(actual.reps,3,8)||!int(actual.rir,1,4)||
+        actual.pain||actual.interrupted||actual.nonComparable||actual.techniqueBreakdown||
+        clockInterruptedExposure(state,row.identity.slotId))
+        return fail('CLEAN_COMPARABLE_DISCOVERY_SET_REQUIRED');
+    if(!active){
+        if(state.status!=='finished'||!int(state.finishedAt,row.completedAt,request.asOf))return fail('FINISHED_DISCOVERY_REQUIRED');
+        const receipts=workoutReceipts(state),stored=(workspace.coachingReceipts??[]).filter(r=>r.workoutId===state.workoutId);
+        if(receipts.status!=='receipts_ready'||stored.length!==receipts.receipts.length||
+            receipts.receipts.some(r=>!stored.some(s=>eq(s,r))))return fail('EXACT_DISCOVERY_RECEIPTS_REQUIRED');
+    }
+    const bound=reviewGymBinding(workspace,request.identity),stock=resolveLoadInventory(bound.binding?.inventory);
+    if(bound.status!=='gym_binding_ready'||bound.logicalPercentageStock||bound.binding.manualInventory||
+        stock.status!=='inventory_ready'||stock.unit!==request.unit||!stock.loads.includes(loadHundredths(actual.load)))
+        return fail('EXACT_REGISTERED_DISCOVERY_STOCK_REQUIRED');
+    const n=estimateStrengthNumerator(actual);
+    if(n===null)return fail('RELIABLE_DISCOVERY_EFFORT_REQUIRED');
+    const load=Math.floor(n*90/3000)/100;
+    const evidence={policyVersion:'initial-percentage-discovery-v1',workoutId:state.workoutId,rowId:row.id,
+        sourceIdentity:structuredClone(row.identity),actual:structuredClone(actual),completedAt:row.completedAt,
+        estimated1RM:n/3000,proposedTrainingMax:load};
+    const basis={approved:true,planId:plan.id,blockId:request.blockId,kind:'training_max',
+        identity:structuredClone(request.identity),revision:request.revision,approvedAt:request.asOf,load,unit:request.unit};
+    const forecasts=[];
+    for(const x of target){
+        const forecast=reviewProtocolLoads({protocol:x.protocol,basis,identity:request.identity,planId:plan.id,
+            inventory:bound.binding.inventory,asOf:request.asOf});
+        if(forecast.status!=='progression_review')return fail('DISCOVERY_PERCENTAGE_STOCK_FORECAST_UNRESOLVED',forecast);
+        forecasts.push({weekId:x.week.id,targets:forecast.targets});
+    }
+    return {status:'percentage_discovery_review',policyVersion:'initial-percentage-discovery-v1',
+        evidence,proposedLoad:load,unit:request.unit,forecasts,requiresWorkoutFinish:!!active,mayAutoApply:false};
+}
 // A conservative reviewed advancement, not an automatic e1RM-driven TM.
 // All four prior sessions must replay cleanly, with the same basis.
 // Productive top work supplies a ceiling; deload work never supplies one.
@@ -60,6 +127,7 @@ export function reviewTrainingMax({workspace,plan,request}={}){
         !key(request.blockId)||!key(request.revision)||!int(request.asOf,1,Number.MAX_SAFE_INTEGER)||
         !['lb','kg'].includes(request.unit)||(request.groupIdentities===undefined&&!fields.every(k=>key(request.identity?.[k])))||
         workspace?.activeWorkout)return fail('INVALID_TRAINING_MAX_REQUEST');
+    if(request.discoverySource!==undefined&&(request.action!=='initialize'||request.groupIdentities!==undefined))return fail('INITIAL_INDIVIDUAL_DISCOVERY_ONLY');
     if(request.groupIdentities?.some?.(isUnconfiguredWorkoutIdentity))return fail('LOGICAL_SHARED_PERCENTAGE_UNSUPPORTED');
     if(request.groupIdentities!==undefined)return request.groupKind==='531beg-fsl-v1'?
         reviewSupplementalGroup({workspace,plan,request}):request.groupKind===undefined||request.groupKind==='texas-v1'?
@@ -93,7 +161,12 @@ export function reviewTrainingMax({workspace,plan,request}={}){
         if(target[0].protocol.stage!==undefined&&target[0].protocol.stage!==1)return fail('GZCLP_INITIAL_STAGE_REQUIRED');
         load=loadHundredths(request.load);
         if(!load)return fail('EXPLICIT_TRAINING_MAX_REQUIRED');
-        evidence={reason:'ATHLETE_SELECTED_INITIAL_BASIS'};
+        if(request.discoverySource!==undefined){
+            const discovery=reviewInitialPercentageDiscovery({workspace,plan,request});
+            if(discovery.status!=='percentage_discovery_review'||discovery.requiresWorkoutFinish||load!==loadHundredths(discovery.proposedLoad))
+                return fail('EXACT_FINISHED_DISCOVERY_APPROVAL_REQUIRED',discovery);
+            evidence={reason:'ATHLETE_APPROVED_DISCOVERED_INITIAL_BASIS',discovery:discovery.evidence};
+        }else evidence={reason:'ATHLETE_SELECTED_INITIAL_BASIS'};
     }else if((target[0].protocol.scheme==='gzclp'&&target[0].protocol.stage!==undefined)||['nsuns','madcow','gvt'].includes(target[0].protocol.scheme)){
         const scheme=target[0].protocol.scheme,gz=scheme==='gzclp',ns=scheme==='nsuns';
         if(!gz&&!ns&&target[0].protocol.tier!=='t1')return fail('PRIMARY_RAMP_VOLUME_REQUIRED');
@@ -206,7 +279,8 @@ export function reviewTrainingMax({workspace,plan,request}={}){
         }
     }
     const basis={approved:true,planId:plan.id,blockId:request.blockId,kind:target[0].protocol.basisKind,
-        identity:structuredClone(request.identity),revision:request.revision,approvedAt:request.asOf,load:load/100,unit:request.unit};
+        identity:structuredClone(request.identity),revision:request.revision,approvedAt:request.asOf,load:load/100,unit:request.unit,
+        ...(evidence.discovery?{discovery:structuredClone(evidence.discovery)}:{})};
     if(logical&&target.some(x=>reviewProtocolLoads({protocol:x.protocol,basis,identity:request.identity,planId:plan.id,inventory:request.inventory,asOf:request.asOf}).status!=='progression_review'))
         return fail('LOGICAL_PERCENTAGE_STOCK_FORECAST_UNRESOLVED');
     return {status:'training_max_review',policyVersion:'training-max-v1',basis,evidence,mayAutoApply:false};

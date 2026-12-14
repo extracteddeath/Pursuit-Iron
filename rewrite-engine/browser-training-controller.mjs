@@ -1,3 +1,4 @@
+import {reviewScheduledPercentageDiscovery} from './scheduled-workout.mjs';
 import {trainingProfileIndex,readTrainingProfile,applyProfileEvent,commitProfileEvent,projectBodyWeightTrend,projectBodyMeasurementTrend,reviewHistoricalBodyWeight,savedStrengthOptions,readArchivedExerciseGoals,archivedGoalCopyValue} from './training-profile.mjs';
 import {isUnconfiguredWorkoutIdentity} from './manual-workout-context.mjs';
 import {readGymRegistry,reviewGymRegistryUpdate,commitGymRegistryUpdate,reviewGymBinding,reviewUnconfiguredWorkoutBinding,historyEquipmentLabels,registeredSetupMetadata} from './gym-registry.mjs';
@@ -726,6 +727,10 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                 sharedRecalibrationScopes=sharedPercentageScopes(plan,'shared_recalibrate').map(projectShared);
             return {status:'initial_percentage_options_ready',workspaceRevision,planId,scopes,rebindScopes,advanceScopes,sharedInitialScopes,sharedAdvanceScopes,
                 recoverScopes,recalibrationScopes,sharedRecoverScopes,sharedRecalibrationScopes,protocolAdvanceScopes,protocolResetScopes};
+        },
+        async reviewSameWorkoutPercentage({workspaceRevision,workoutRevision,slotId,basisRevision}={}){
+            return reviewScheduledPercentageDiscovery(await store.read(),{expectedWorkspaceRevision:workspaceRevision,
+                expectedRevision:workoutRevision,slotId,basisRevision});
         },
         async readPercentageDiscovery({workspaceRevision,planId,scopeId,gymId,equipmentInstanceId,attachmentId,discoverySource,asOf}={}){
             const w=await store.read(),plan=w.plans.find(p=>p.id===planId);

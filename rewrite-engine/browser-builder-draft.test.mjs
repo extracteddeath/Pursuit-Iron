@@ -2576,8 +2576,8 @@ test('actual named tiered builder partial completion preserves accessories and i
         exactReceipts:true,partialOmission:true,lateEntryCompleted:true,lateEntryOptionVerified:true,corruptOptionRefused:true,skippedAccessoryReissuedUnset:skipSlot!==null,coldReplay:true}));
 });
 
-for(const scenario of ['ordinary','focused','composed','composed_recovery','composed_recovery_dense'])test('actual custom builder fixed program converts to adaptive Coach without changing authored days '+(scenario==='focused'?'advanced focused five-day':scenario==='composed'?'composed advanced constraints':scenario==='composed_recovery'?'composed actual bounded recovery refusal':scenario==='composed_recovery_dense'?'composed actual high volume recovery restoration':'ordinary three-day'),async()=>{
-    const dense=scenario==='composed_recovery_dense',highVolume=scenario==='focused'||dense,recovering=scenario==='composed_recovery'||dense,composed=scenario==='composed'||recovering;
+for(const scenario of ['ordinary','focused','composed','composed_recovery','composed_recovery_dense','composed_recovery_dense_fine'])test('actual custom builder fixed program converts to adaptive Coach without changing authored days '+(scenario==='focused'?'advanced focused five-day':scenario==='composed'?'composed advanced constraints':scenario==='composed_recovery'?'composed actual bounded recovery refusal':scenario==='composed_recovery_dense'?'composed actual high volume recovery stock refusal':scenario==='composed_recovery_dense_fine'?'composed actual high volume recovery restoration':'ordinary three-day'),async()=>{
+    const fine=scenario==='composed_recovery_dense_fine',dense=scenario==='composed_recovery_dense'||fine,highVolume=scenario==='focused'||dense,recovering=scenario==='composed_recovery'||dense,composed=scenario==='composed'||recovering;
     const {createTrainingScreenSession}=await import('./browser-training-screen.mjs');
     const {createBrowserTrainingController}=await import('./browser-training-controller.mjs');
     const {fingerprint}=await import('./plan-operations.mjs');
@@ -2632,7 +2632,7 @@ for(const scenario of ['ordinary','focused','composed','composed_recovery','comp
         assert.equal(typeof entry.date,'string','strict calendar must supply the actual date');
         day=entry.date;
         const equipment=session.exercises.map(e=>({slotId:e.slotId,gymId:'g',equipmentInstanceId:'stock:'+e.exerciseId,attachmentId:'none',
-            inventory:{kind:'grid',unit:'lb',minimum:5,maximum:300,increment:recovering?1:5},
+            inventory:{kind:'grid',unit:'lb',minimum:5,maximum:300,increment:fine?0.1:recovering?1:5},
             ...(!(w.coachingReceipts??[]).some(r=>r.identity.slotId===e.slotId&&r.identity.exerciseId===e.exerciseId)?{calibrationLoad:50}:{})}));
         const req={expectedWorkspaceRevision:w.revision,expectedPlanRevision:p.revision,planId:p.id,sessionId:entry.id,workoutId:'custom-coach-workout-'+(++ordinal),
             today:day,issuedAt:Date.parse(day+'T15:00Z'),equipment};
@@ -2651,6 +2651,12 @@ for(const scenario of ['ordinary','focused','composed','composed_recovery','comp
                 binding.restoration=structuredClone(restoration);
                 reviewed.add(slotId);
                 started=startScheduledWorkout(w,req);
+            }
+            if(dense&&!fine&&started.reason==='LOAD_REVIEW_REQUIRED'&&started.detail?.reviewed?.reason==='BOUNDARY_LOAD_REQUIRES_CALIBRATION'){
+                const {minimum,ceiling,stockBelow,stockAbove}=started.detail.reviewed.detail.sharedLimits;
+                assert.ok(minimum<=ceiling&&stockBelow<minimum&&stockAbove>ceiling);
+                assert.deepEqual(w,unchanged);
+                return {stockRefusal:true,minimum,ceiling,stockBelow,stockAbove,slotId:started.detail.slotId};
             }
             assert.equal(started.status,'training_ready',JSON.stringify({week:week.absoluteWeek,day,reviewedSlots:[...reviewed],result:started}).slice(0,6000));
             assert.ok(reviewed.size>0,'restored session must receive actual exact receipt review');
@@ -2735,7 +2741,15 @@ for(const scenario of ['ordinary','focused','composed','composed_recovery','comp
             const saved=structuredClone(w),r=await screen.reviewReconstruction({workspaceRevision:w.revision,operation});
             assert.equal(r.status,'operation_unchanged',JSON.stringify(r).slice(0,4000));assert.deepEqual(w,saved);
         }
-        while(w.plans[0].weeks.at(-1).status!=='completed')performNext();
+        while(w.plans[0].weeks.at(-1).status!=='completed'){
+            const started=performNext();
+            if(started?.stockRefusal){
+                assert.equal(fine,false);assert.equal(w.activeWorkout??null,null);
+                assert.deepEqual(w.finishedWorkouts.slice(0,4*intents.length),before.finishedWorkouts);
+                console.log('M3E_ADVANCED_RESTORATION_STOCK_REFUSAL',JSON.stringify({actualWorkouts:w.finishedWorkouts.length,productive:productive.audit.workingSets,recovery:reduced.audit.workingSets,restored:restored.audit.workingSets,...started,noWrite:true,optimizeRefresh:true,forgedReplayRefused:true}));
+                return;
+            }
+        }
         assert.equal(ordinal,6*intents.length);
         assert.deepEqual(w.finishedWorkouts.slice(0,4*intents.length),before.finishedWorkouts);
         assert.deepEqual(w.coachingReceipts.slice(0,before.coachingReceipts.length),before.coachingReceipts);

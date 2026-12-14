@@ -22,5 +22,5 @@ export default class Component extends DCLogic {
       }
     };
   }
-  renderVals() { return { ...this._rv(), theme: this.props.dark ? 'dk' : 'lt' }; }
+  renderVals() { return { ...this._rv(), rmOn: false, rmTxt: 'Workout deleted · Sat, Dec 12', rmLbl: 'Undo', rmUndo: () => {}, theme: this.props.dark ? 'dk' : 'lt' }; }
 }

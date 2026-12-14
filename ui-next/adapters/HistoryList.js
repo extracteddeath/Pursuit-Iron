@@ -16,7 +16,22 @@ const monday=t=>{const d=new Date(t);d.setHours(0,0,0,0);return d.getTime()-((d.
 export class HistoryListAdapter extends Adapter{
     constructor(ctx){super(ctx);const n=new Date();
         this.state={view:0,q:'',plan:'',ex:'',month:false,prs:false,cal:{y:n.getFullYear(),m:n.getMonth()},day:null,toast:''};this.list=[];this.more=false;this.meta=null;}
-    mount(){void this.load(true);void this.loadImports();}
+    mount(){void this.load(true);void this.loadImports();void this.loadRemovals();}
+    // Undo for a deleted workout: only while the engine still offers it (mayUndo).
+    async loadRemovals(){
+        if(!this.session.readFinishedWorkoutRemovals)return;
+        const r=await this.fetch(rev=>this.session.readFinishedWorkoutRemovals({workspaceRevision:rev,offset:0,limit:5}));
+        this.rmEntry=(r?.entries??[]).find(e=>e.mayUndo)??null;this.forceUpdate();
+    }
+    async undoRemoval(e){
+        if(!this.state.rmConfirm){this.setState({rmConfirm:true});return;}
+        const rv=await this.run(()=>this.session.reviewFinishedWorkoutRemovalUndo({workspaceRevision:this.screen.workspaceRevision,removalId:e.removalId}),{refresh:false});
+        if(!rv?.approvalFingerprint){this.setState({rmConfirm:false,toast:'Can’t undo · '+String(rv?.reason??'').toLowerCase().replace(/_/g,' ')});return;}
+        const r=await this.run(()=>this.session.acceptFinishedWorkoutRemoval({fingerprint:rv.approvalFingerprint,accepted:true}));
+        const ok=/undone|already_applied/.test(r?.status??'');
+        this.setState({rmConfirm:false,toast:ok?'Workout restored':'Not restored · '+String(r?.reason??'').toLowerCase().replace(/_/g,' ')});
+        await this.loadRemovals();void this.load(true);
+    }
     async loadImports(){
         if(!this.session.readCsvHistoryImports)return;
         const rows=[];
@@ -91,6 +106,7 @@ export class HistoryListAdapter extends Adapter{
             empty:this.meta&&!rows.length&&(S.view===0||S.day),emptyTxt:S.view===1?'Nothing logged that day.':'Try a different word or clear filters.',
             clear:()=>set({q:'',plan:'',ex:'',month:false,prs:false,day:null},true),
             hasOlder:this.more&&S.view===0,older:()=>void this.load(false),
+            rmOn:!!this.rmEntry,rmTxt:S.rmConfirm?'Put the deleted workout back?':'Workout deleted',rmLbl:S.rmConfirm?'Confirm':'Undo',rmUndo:()=>void this.undoRemoval(this.rmEntry),
             a:{},toastOn:!!S.toast,toast:S.toast,hideToast:()=>set({toast:''})
         };
     }

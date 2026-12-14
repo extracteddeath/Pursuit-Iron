@@ -25,7 +25,16 @@ export class SessionAdapter extends Adapter{
         }
         const w=this.workout();
         if(w){const n=await this.fetch(rev=>this.session.readWorkoutNotes({workspaceRevision:rev,workoutId:w.workoutId}));this.notes=n?.status==='workout_notes_ready'?n:null;}
+        // Deletion is offered only where the engine's read-only preflight passes (latest standalone workout, no program).
+        this.rm=w&&this.session.reviewFinishedWorkoutRemovalPreflight?await this.fetch(rev=>this.session.reviewFinishedWorkoutRemovalPreflight({workspaceRevision:rev,workoutId:w.workoutId,workoutRevision:w.revision})):null;
         this.forceUpdate();
+    }
+    async remove(w){
+        const rv=await this.run(()=>this.session.reviewFinishedWorkoutRemoval({workspaceRevision:this.screen.workspaceRevision,workoutId:w.workoutId,workoutRevision:w.revision}),{refresh:false});
+        if(rv?.status!=='finished_workout_removal_review'){this.setState({del:false});this.snack('Can’t delete · '+String(rv?.reason??'').toLowerCase().replace(/_/g,' '));return;}
+        const r=await this.run(()=>this.session.acceptFinishedWorkoutRemoval({fingerprint:rv.approvalFingerprint,accepted:true}));
+        if(!['finished_workout_removed','finished_workout_removal_already_applied'].includes(r?.status)){this.setState({del:false});this.snack('Not deleted · '+String(r?.reason??'').toLowerCase().replace(/_/g,' '));return;}
+        this.ctx.go('HistoryList',{removed:r.receipt?.operationId??''});
     }
     workout(){const id=this.ctx.params?.workoutId;return (this.hist?.workouts??[]).find(w=>!id||w.workoutId===id)??null;}
     async undoCorr(w,u){
@@ -103,7 +112,10 @@ export class SessionAdapter extends Adapter{
                     undoTxt:st.undoRv?'Puts '+nm+' back as it was. '+(st.undoRv.correction?.priorIssuancePreserved!==false?'Later sessions already issued stay as issued.':'')
                         :'Last correction · '+nm+(u?.at?', '+new Date(u.at).toLocaleDateString('en-US',{month:'short',day:'numeric'}):''),
                     undo:()=>void this.undoCorr(w,u)};})(),
-            delOn:false,showDel:false,confirmDel:false,delTxt:''
+            ...(()=>{const ok=this.rm?.status==='finished_workout_removal_preflight_ready';
+                return {delOn:ok,showDel:ok&&!st.del,confirmDel:ok&&!!st.del,askDel:()=>this.setState({del:!st.del}),doDel:()=>void this.remove(w),
+                    delTxt:'Delete this workout? '+(prs?'Its '+prs+(prs===1?' PR':' PRs')+' and the':'The')+' records it set are recalculated from what’s left. You can undo this from History until you change anything else.',
+                    delNoteOn:!!this.rm&&!ok,delNote:'Only your latest workout outside a program can be deleted for now.'};})()
         };
     }
 }

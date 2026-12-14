@@ -9,14 +9,14 @@ export default class Component extends DCLogic {
     const sw = (on) => ({ on: on ? 'true' : 'false', track: on ? 'var(--p)' : 'var(--schh)', bord: on ? 'none' : 'inset 0 0 0 2px var(--ol)', thumb: on ? 'var(--op)' : 'var(--ol)', size: on ? '24px' : '16px', x: on ? '24px' : '8px' });
     const seg = (on) => ({ on: on ? 'true' : 'false', bg: on ? 'var(--s)' : 'transparent' });
     const chip = (on) => ({ on: on ? 'true' : 'false', r: on ? '12px' : '999px', bg: on ? 'var(--p)' : 'var(--sch)', fg: on ? 'var(--op)' : 'var(--os)' });
-    const H = [['D', 'Drafted Block 4 · waiting for you', 'Dec 12 · deload week 6, then strength · 4 changes', 'var(--tc)', 'var(--otc)', ''], ['x', 'Declined: swap incline press', 'Nov 21 · you kept it. Block 4 asks again: it has stalled 3 exposures since', 'var(--sch)', 'var(--os)', ''], ['A', 'Approved Block 3', 'Nov 9 · accumulation into overreach · chest +1 set', 'var(--pc)', 'var(--opc)', 'Undo']];
+    const H = [['✓', 'Next block approved', 'Approved Dec 12 · plan v14', 'var(--pc)', 'var(--opc)', 'Undo'], ['↺', 'Deload approved', 'Undone Nov 22 · approved Nov 21 · plan v12', 'var(--sch)', 'var(--osv)', ''], ['✓', 'Coaching settings changed', 'Approved Nov 9 · plan v11', 'var(--pc)', 'var(--opc)', '']];
     return {
       pT: S.pause ? 'Auto Coach is paused' : 'Auto Coach is on', pD: S.pause ? 'Your plan runs as written. Nothing is reviewed until you resume.' : 'Next check-in after today: block 3 ends.', pBtn: S.pause ? 'Resume' : 'Pause', pBg: S.pause ? 'var(--sch)' : 'var(--pc)', pFg: S.pause ? 'var(--os)' : 'var(--opc)', flipPause: () => set({ pause: !S.pause }),
       cadTxt: 'At the end of each block Auto Coach looks at what you logged and drafts the next block for your approval.',
       perms: [['vol','Sets per muscle','Add or remove weekly sets where your results show it'],['deload','Deloads','Plan a lighter week when fatigue builds'],['ex','Exercise swaps','Replace a lift that has stalled; favourites stay'],['phase','Phase','Move between building, strength and peaking'],['split','Split','Change how muscles are spread across days'],['freq','Training days','Change how many days a week you train']].map(([k,t,d])=>({ t, d, sw: sw(S.p[k]), flip: () => set({ p: { ...S.p, [k]: !S.p[k] } }) })),
       reads: ['Logged sets, reps and effort (RIR)', 'Finish-page muscle feedback', 'Injury reports'].map(t => ({ t })),
       toastOn: false, toast: '', hideToast: () => {},
-      hist: H.map((h, i) => ({ k: h[0], t: (S.rev[i] ? 'Reverted · ' : '') + h[1], d: h[2], bg: h[3], fg: h[4], canUndo: !!h[5], ul: S.rev[i] ? 'Redo' : h[5], undo: () => set({ rev: { ...S.rev, [i]: !S.rev[i] } }) }))
+      hist: H.map((h, i) => S.rev[i] === 2 ? { k: '↺', t: h[1], d: 'Undone just now · ' + h[2].toLowerCase(), bg: 'var(--sch)', fg: 'var(--osv)', canUndo: false, ul: '', undo: () => {} } : ({ k: h[0], t: h[1], d: h[2], bg: h[3], fg: h[4], canUndo: !!h[5], ul: S.rev[i] === 1 ? 'Confirm' : h[5], undo: () => set({ rev: { ...S.rev, [i]: (S.rev[i] || 0) + 1 } }) }))
     };
   }
   renderVals() { return { ...this._rv(), theme: this.props.dark ? 'dk' : 'lt' }; }

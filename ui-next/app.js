@@ -43,7 +43,7 @@ function useWide(){
 
 export function NextApp({session,initial,renderClassic,initialRoute}){
     const [screen,setScreen]=useState(initial),[snack,setSnack]=useState(null);
-    const [nav,setNav]=useState(()=>({route:initialRoute??(initial?.view?.activeWorkout?'Workout':'Main'),params:{},stack:[]}));
+    const [nav,setNav]=useState(()=>({route:initialRoute??((initial?.freestyleView??initial?.view)?.activeWorkout?'Workout':'Main'),params:{},stack:[]}));
     const theme=usePalette(),wide=useWide();
     const refresh=useCallback(async()=>{const s=await session.read();setScreen(s);return s;},[session]);
     const screenRef=useRef(initial);useEffect(()=>{screenRef.current=screen;},[screen]);
@@ -53,7 +53,7 @@ export function NextApp({session,initial,renderClassic,initialRoute}){
         name=ALIAS[name]??name;
         // Boards link "Start workout" straight to Workout; without a workout in
         // progress that means the start review first.
-        if(name==='Workout'&&!screenRef.current?.view?.activeWorkout)name='WorkoutPrep';
+        if(name==='Workout'&&!(screenRef.current?.freestyleView??screenRef.current?.view)?.activeWorkout)name='WorkoutPrep';
         if(name==='back'){setNav(n=>n.stack.length?{...n.stack.at(-1),stack:n.stack.slice(0,-1)}:{route:'Main',params:{},stack:[]});return;}
         setNav(n=>({route:name,params,stack:NAV.some(x=>x.id===name)?[]:[...n.stack,{route:n.route,params:n.params}].slice(-20)}));
         void refresh();

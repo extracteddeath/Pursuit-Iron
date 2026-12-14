@@ -35,12 +35,20 @@ export function forecastText(f){
 }
 
 export function BasisPanel({session,screen,onApproved}){
-    const [opts,setOpts]=useState(null),[raw,setRaw]=useState({}),[rev,setRev]=useState({}),[busy,setBusy]=useState(false),[err,setErr]=useState(null);
+    const [hist,setHist]=useState([]),[opts,setOpts]=useState(null),[raw,setRaw]=useState({}),[rev,setRev]=useState({}),[busy,setBusy]=useState(false),[err,setErr]=useState(null);
     const load=async()=>{
         const r=await pending(()=>session.readInitialPercentageOptions({workspaceRevision:screen.workspaceRevision}));
         if(r?.status==='initial_percentage_options_ready')setOpts(r);else setErr('Training maxes unavailable · '+words(r?.reason??r?.status));
     };
     useEffect(()=>{void load();},[screen.workspaceRevision]);
+    // Recent quick-workout sets that can establish a training max (engine
+    // discovery rule: Freestyle, same equipment, 3–8 reps at RIR 1–4, ≤7 days).
+    useEffect(()=>{void (async()=>{
+        const h=await pending(()=>session.readHistory({workspaceRevision:screen.workspaceRevision,limit:20}));
+        const now=Date.now();
+        setHist((h?.workouts??[]).filter(w=>!w.planId).flatMap(w=>w.rows.filter(r=>r.kind==='working'&&r.status==='performed'&&r.actual&&
+            r.actual.reps>=3&&r.actual.reps<=8&&r.actual.rir>=1&&r.actual.rir<=4&&now-r.completedAt<=7*86400000).map(r=>({workoutId:w.workoutId,row:r}))));
+    })();},[screen.workspaceRevision]);
     if(err)return h(Note,{tone:'ec',icon:'warn',title:'Can\'t review training maxes'},err);
     if(!opts)return null;
     // Today's lifts first; every scope still needs its own approval.
@@ -63,6 +71,18 @@ export function BasisPanel({session,screen,onApproved}){
             gymId:b.gymId,equipmentInstanceId:b.equipmentInstanceId,attachmentId:b.attachmentId,load:n,...(manualInventory?{manualInventory}:{})}));
         setBusy(false);
         setRev(x=>({...x,[sp.id]:r?.status==='operation_review'?{review:r}:{bad:'Not accepted · '+words(r?.reason??r?.status)}}));
+    };
+    // Training max from a logged quick-workout set: the engine estimates it
+    // (readPercentageDiscovery) and the basis review shows its forecast.
+    const fromSet=async(sp,c)=>{
+        const b=sp.bindings[0];setBusy(true);
+        const d=await pending(()=>session.readPercentageDiscovery({workspaceRevision:screen.workspaceRevision,planId:screen.selectedPlanId,scopeId:sp.id,
+            gymId:b.gymId,equipmentInstanceId:b.equipmentInstanceId,attachmentId:b.attachmentId,discoverySource:{workoutId:c.workoutId,rowId:c.row.id}}));
+        if(d?.status!=='percentage_discovery_review'){setBusy(false);setRev(x=>({...x,[sp.id]:{bad:'That set can’t set the max · '+words(d?.reason??d?.status)}}));return;}
+        const r=await pending(()=>session.reviewInitialPercentageBasis({workspaceRevision:screen.workspaceRevision,scopeId:sp.id,gymId:b.gymId,
+            equipmentInstanceId:b.equipmentInstanceId,attachmentId:b.attachmentId,load:d.proposedLoad,discoverySource:{workoutId:c.workoutId,rowId:c.row.id}}));
+        setBusy(false);
+        setRev(x=>({...x,[sp.id]:r?.status==='operation_review'?{review:r,from:c.row.actual}:{bad:'Not accepted · '+words(r?.reason??r?.status)}}));
     };
     const approve=async sp=>{
         const r=rev[sp.id]?.review;if(!r)return;
@@ -88,7 +108,7 @@ export function BasisPanel({session,screen,onApproved}){
                 s?.review&&s.review.initialPercentageForecast?.inventory?.kind==='exact'&&b.requiresStockConfirmation?h('span',{className:'s',style:{flexBasis:'100%'}},'Using the weights you confirmed for this program only; your gym isn\'t changed.'):null,
                 !b?null:
                 s?.review?h(Fragment,null,
-                    h('span',{className:'s',style:{flexBasis:'100%',color:'var(--os)'}},(KIND[sp.basisKind]??KIND.training_max).one.replace(/^./,c=>c.toUpperCase())+' '+fmt(s.review.initialPercentageForecast.basis.load)+' '+s.review.initialPercentageForecast.basis.unit+' · '+forecastText(s.review.initialPercentageForecast)),
+                    h('span',{className:'s',style:{flexBasis:'100%',color:'var(--os)'}},(s.from?'From '+fmt(s.from.load)+' × '+s.from.reps+' at RIR '+s.from.rir+': ':'')+(KIND[sp.basisKind]??KIND.training_max).one.replace(/^./,c=>c.toUpperCase())+' '+fmt(s.review.initialPercentageForecast.basis.load)+' '+s.review.initialPercentageForecast.basis.unit+' · '+forecastText(s.review.initialPercentageForecast)),
                     h(OutlineButton,{onClick:()=>setRev(x=>({...x,[sp.id]:undefined})),disabled:busy},'Change'),
                     h(Button,{onClick:()=>void approve(sp),disabled:busy,'data-basis-approve':sp.id},'Approve')):
                 h(Fragment,null,
@@ -101,6 +121,10 @@ export function BasisPanel({session,screen,onApproved}){
                             'aria-label':exerciseName(screen,sp.exerciseId)+' '+l+' weight','data-basis-stock':k,
                             value:raw[sp.id+':stock']?.[k]??'',onChange:e=>setRaw(x=>({...x,[sp.id+':stock']:{...(x[sp.id+':stock']??{}),[k]:e.target.value}}))}))),
                     h(OutlineButton,{onClick:()=>void review(sp),disabled:busy,'data-basis-review':sp.id},'Review'),
+                    sp.basisKind==='training_max'&&!b?.requiresStockConfirmation&&hist.filter(c=>c.row.identity.exerciseId===sp.exerciseId&&
+                        ['gymId','equipmentInstanceId','attachmentId'].every(k=>c.row.identity[k]===b?.[k])).slice(0,2).map(c=>
+                        h(OutlineButton,{key:c.row.id,onClick:()=>void fromSet(sp,c),disabled:busy,'data-basis-from-set':sp.id},
+                            'Use '+fmt(c.row.actual.load)+' × '+c.row.actual.reps+' from '+new Date(c.row.completedAt).toLocaleDateString('en-US',{month:'short',day:'numeric'}))),
                     s?.bad&&h('span',{className:'s',style:{flexBasis:'100%',color:'var(--err)'}},s.bad)));
         })));
 }

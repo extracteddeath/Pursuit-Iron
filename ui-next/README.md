@@ -95,6 +95,8 @@ Rules that keep it simple:
 | First run | Onboarding, OnboardingTablet | shown on Today when the library is empty; seeds the builder draft (experience, equipment preset); restore and upgrade open Data and backup; unit kept on device and sent as `manualUnit` |
 | Coaching mode | CoachModes (spec board, state from the plan) | `plan.continuous.preset`; pause/resume via `reviewPlanSettings({kind:'coaching'})` → confirm → `acceptPlanSettings`; fixed/cycle → builder with Auto Coach |
 | Next-block proposal | CoachProposal (spec board; Summary/Details tabs) | `reviewNextBlock` renewal review (assessment, diff, transition, volumeEvidence, exerciseEffectiveness) → Approve `acceptPlanSettings` → Undo `undoPlanSettings` |
+| Quick workout | QuickStart (spec board) | `readFreestyleDashboard` options/routines → `reviewFreestyleStart` → confirm → `acceptFreestyleStart`; the logger follows `freestyleView` for Freestyle workouts |
+| Training max from a logged set | (in Prep's training-max list) | recent Freestyle set → `readPercentageDiscovery` → `reviewInitialPercentageBasis({discoverySource})` → Approve |
 
 Not ported yet (classic fallback): ProgramDetail, Data, InjuryDetail, Reminders, CoachManage, CoachProposal, CoachModes, CoachPermissions, Review, StrengthStandards, TodayRest, LiftDetail, Body, QuickStart, GymEditor, ExerciseEditor and the remaining spec boards. Engine gaps found while porting are in **ENGINE-HANDOFF.md**.
 

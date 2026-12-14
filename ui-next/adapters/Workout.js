@@ -45,10 +45,12 @@ export class WorkoutAdapter extends Adapter{
         const r=await this.fetch(rev=>this.session.readHistory({workspaceRevision:rev,limit:50}));
         if(r?.status==='training_history_ready'){this.hist=r;this.forceUpdate();}
     }
-    get active(){return this.screen?.view?.activeWorkout??null;}
+    // A Freestyle (quick) workout lives in freestyleView; a scheduled one in view.
+    get wv(){return this.screen?.freestyleView??this.screen?.view;}
+    get active(){return this.wv?.activeWorkout??null;}
     // Exercise groups in live order, with rows warm-ups → working → extensions.
     model(){
-        const a=this.active,v=this.screen.view;
+        const a=this.active,v=this.wv;
         const order=[...new Set(a.rows.map(r=>r.identity.slotId))];
         const stockBy=v.actualEntryStock?.bySlotId??{};
         const prev=v.previousActuals?.byRowId??{};
@@ -226,7 +228,7 @@ export class WorkoutAdapter extends Adapter{
                 plates:(pl??[]).map(v=>({w:v>=25?'12px':(v>=10?'9px':'6px'),h:v>=35?'36px':(v>=25?'30px':(v>=10?'24px':'16px')),c:v>=25?'var(--p)':(v>=10?'#C9A35A':'var(--osv)')})),
                 plateTxt:d.w===''?'enter the weight you use':pl===null?'can’t make this load':pl.length?pl.map(num).join(' · '):'empty bar',
                 ...effortOf(row,d),
-                unload:!done&&!this.loadable(ex,d.w),lo:this.snap(ex,d.w,-1),hi:this.snap(ex,d.w,1),
+                unload:!done&&d.w!==''&&!this.loadable(ex,d.w),lo:this.snap(ex,d.w,-1),hi:this.snap(ex,d.w,1),
                 snapLo:()=>this.setDraft(row,{w:this.snap(ex,d.w,-1)}),snapHi:()=>this.setDraft(row,{w:this.snap(ex,d.w,1)}),
                 quick:warm(row)||done?[]:[['Target',t],['Last',last]].filter(q=>q[1]&&q[1].load!=null).map(([k,q])=>({t:k+' '+q.reps+' × '+num(q.load),go:()=>this.setDraft(row,{w:num(q.load),r:String(q.reps)})}))
                     .concat(d.w===''?[]:[{t:'−10% · '+this.snap(ex,Number(d.w)*0.9,-1),go:()=>this.setDraft(row,{w:this.snap(ex,Number(d.w)*0.9,-1)})}]),
@@ -256,7 +258,7 @@ export class WorkoutAdapter extends Adapter{
         const adjust=async(sec,dismiss=false,again=false)=>{const s=this.screen,a=this.active;const r=await this.run(()=>this.session.adjustRest({workspaceRevision:s.workspaceRevision,workoutRevision:a.revision,timer:a.timer,...(dismiss?{dismiss:true}:{remainingSeconds:Math.max(0,Math.min(900,Math.round(sec)))})}));
             if(r?.reason==='WORKOUT_CLOCK_REVIEW_REQUIRED'&&!again&&await this.recover())return adjust(sec,dismiss,true);this.fail(r,'Rest not changed');};
         const coachTip=this.coachTip(ex,best,selIdx,sets);
-        const pins=(this.screen.view.pinnedNotes?.notes??[]).filter(n=>n.scope?.exerciseId===ex.exerciseId);
+        const pins=(this.wv.pinnedNotes?.notes??[]).filter(n=>n.scope?.exerciseId===ex.exerciseId);
         const pinNote=pins.map(n=>n.text).join(' · ');
         const lv=this.levelVals(ex,list,a);
         const sheetV=this.sheetVals(ex,list,a,{doneAll,workAll,vol,allDone,elapsedS,title,best,exDone,exWork,unit,labels});
@@ -317,7 +319,7 @@ export class WorkoutAdapter extends Adapter{
         };
     }
     sessionTitle(){
-        const a=this.active,v=this.screen.view;
+        const a=this.active,v=this.wv;
         const w=v.plan?.weeks?.find(x=>x.id===a.issuance.weekId),s=w?.sessions?.find(x=>x.dayId===a.issuance.dayId);
         return s?.label&&s.label!==s.dayId?s.label:words(s?.intent??(a.issuance.freestyle?'Quick workout':'Workout'));
     }
@@ -339,7 +341,7 @@ export class WorkoutAdapter extends Adapter{
         const st=this.state,pend=ex.rows.filter(r=>r.kind==='working'&&r.status==='pending');
         const avgW=pend.length?Number(this.snap(ex,pend.reduce((t,r)=>t+Number(this.draft(r).w),0)/pend.length,-1)):0;
         const lvW=st.levelW??avgW;
-        const stock=this.screen.view.actualEntryStock?.bySlotId?.[ex.slotId];
+        const stock=this.wv.actualEntryStock?.bySlotId?.[ex.slotId];
         const review=pend.length?reviewRemainingWorkingLoad(a,{slotId:ex.slotId,load:lvW,stock,expectedRevision:a.revision}):null;
         const ok=review?.status==='remaining_working_load_review';
         const firstW=ex.rows.find(r=>r.kind==='working'),lastDone=ex.rows.filter(r=>r.kind==='working'&&r.status==='performed').at(-1);
@@ -486,7 +488,7 @@ export class WorkoutAdapter extends Adapter{
         const nextW=pend.find(r=>r.kind==='working');
         return {
             sheetOpen:!!sh&&!!titles[sh],sheetTitle:sh&&titles[sh]?titles[sh][0]:'',sheetSub:sh&&titles[sh]?titles[sh][1]:'',
-            closeSheet:()=>{if(sh==='pin'&&(st.pinDraft??'')!==((this.screen.view.pinnedNotes?.notes??[]).find(n=>n.scope?.exerciseId===ex.exerciseId)?.text??''))void this.savePin(ex);
+            closeSheet:()=>{if(sh==='pin'&&(st.pinDraft??'')!==((this.wv.pinnedNotes?.notes??[]).find(n=>n.scope?.exerciseId===ex.exerciseId)?.text??''))void this.savePin(ex);
                 this.setState({sheet:st.ret||null,ret:null,skipConfirm:false});},
             shEx:sh==='ex',shFin:sh==='fin',shPin:sh==='pin',shNotes:sh==='notes',shLeave:sh==='leave',shType:sh==='type'&&!!tf,shAdd:sh==='add',
             ...this.swapVals(ex),
@@ -516,7 +518,7 @@ export class WorkoutAdapter extends Adapter{
             tuners:[],platOpts:[],progOpts:[],
             pinNoteRaw:st.pinDraft??'',setPinNote:e=>this.setState({pinDraft:e.target.value}),setupEdit:[],setupNone:true,setupAdd:[],
             savePin:()=>this.savePin(ex),
-            _unused:async()=>{const pins=(this.screen.view.pinnedNotes?.notes??[]).filter(n=>n.scope?.exerciseId===ex.exerciseId);const text=(st.pinDraft??'').trim();
+            _unused:async()=>{const pins=(this.wv.pinnedNotes?.notes??[]).filter(n=>n.scope?.exerciseId===ex.exerciseId);const text=(st.pinDraft??'').trim();
                 const p=pins[0];const r=await this.run(()=>this.session.saveExerciseNote({workspaceRevision:this.screen.workspaceRevision,exerciseId:ex.exerciseId,
                     ...(p?{noteId:p.id,noteRevision:p.revision,action:text?'edit':'delete'}:{action:'create'}),text,pinned:true}));
                 if(!r||r.status?.endsWith('_ready')||r.status==='training_ready'||r.status==='transaction_committed')this.setState({sheet:null});else this.fail(r,'Note not saved');},
@@ -538,7 +540,7 @@ export class WorkoutAdapter extends Adapter{
         };
     }
     async savePin(ex){
-        const pins=(this.screen.view.pinnedNotes?.notes??[]).filter(n=>n.scope?.exerciseId===ex.exerciseId);const text=(this.state.pinDraft??'').trim();
+        const pins=(this.wv.pinnedNotes?.notes??[]).filter(n=>n.scope?.exerciseId===ex.exerciseId);const text=(this.state.pinDraft??'').trim();
         const p=pins[0];if(!p&&!text)return;
         const r=await this.run(()=>this.session.saveExerciseNote({workspaceRevision:this.screen.workspaceRevision,exerciseId:ex.exerciseId,
             ...(p?{noteId:p.id,noteRevision:p.revision,action:text?'edit':'delete'}:{action:'create'}),text,pinned:true}));

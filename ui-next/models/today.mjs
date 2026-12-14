@@ -37,7 +37,7 @@ function weekStrip(view,titleOf){
 export function todayModel(screen){
     if(screen?.status==='training_screen_selection_required')return {state:'select',library:screen.library};
     if(screen?.status!=='training_screen_ready')return {state:'unavailable',reason:screen?.reason??'TRAINING_SCREEN_UNAVAILABLE'};
-    const view=screen.view,plan=view.plan,next=view.nextSession,active=view.activeWorkout;
+    const view=screen.view,plan=view.plan,next=view.nextSession,active=(screen.freestyleView??view).activeWorkout;
     const planName=screen.library?.find(p=>p.id===screen.selectedPlanId)?.name??'Saved training';
     const titleOf=e=>{const w=plan.weeks.find(x=>x.id===e.weekId);return sessionTitle(w?.sessions?.find(s=>s.dayId===e.dayId))||'Train';};
     const base={planName,date:fmtDate(view.calendar?.today),week:weekStrip(view,titleOf),mode:view.mode?.mode??null};

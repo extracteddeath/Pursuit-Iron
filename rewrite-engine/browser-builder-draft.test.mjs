@@ -2859,6 +2859,49 @@ for(const scenario of ['ordinary','focused','composed','composed_recovery','comp
         console.log('M3E_ADVANCED_CONSTRAINED_RECOVERY_RESTORATION',JSON.stringify({actualWorkouts:ordinal,
             productive:productive.audit.workingSets,recovery:reduced.audit.workingSets,restored:restored.audit.workingSets,
             exactDirectDose:true,stableRoster:true,allCaps:true,optimizeRefresh:true,coldReplay:true,actualHistoryPreserved:true}));
+        // A restored productive round is not two fresh comparable weeks.
+        // Demand one explicit unchanged evidence week before ordinary coaching.
+        day='2027-04-12';w=JSON.parse(JSON.stringify(w));screen=reopen();await screen.read();
+        const restoredHistory=structuredClone(w),completedRestoration=w.plans[0].weeks.at(-1);
+        const bridge=await screen.reviewNextBlock({workspaceRevision:w.revision});
+        assert.equal(bridge.status,'renewal_review_ready',JSON.stringify(bridge).slice(0,6000));
+        assert.equal(bridge.action,'review_evidence_maintenance');
+        const evidenceWeek=bridge.review.proposal.plan.weeks.at(-1);
+        checkLimits(evidenceWeek);
+        assert.deepEqual(evidenceWeek.sessions,completedRestoration.sessions);
+        assert.deepEqual(evidenceWeek.audit.ledgers.map(l=>[l.id,l.actual]),completedRestoration.audit.ledgers.map(l=>[l.id,l.actual]));
+        assert.equal(evidenceWeek.coachMaintenanceDecision.action,'review_evidence_maintenance');
+        assert.deepEqual(evidenceWeek.coachMaintenanceDecision.evidenceWeekIds,[completedRestoration.id]);
+        assert.deepEqual(w,restoredHistory);
+        const {applyPlanOperation}=await import('./plan-operations.mjs');
+        const corrupt=structuredClone(w);
+        corrupt.coachingReceipts.at(-1).sets[0].reps+=1;
+        const corruptBefore=structuredClone(corrupt);
+        const rejected=await applyPlanOperation(corrupt,bridge.review,{accepted:true,fingerprint:bridge.review.approvalFingerprint});
+        assert.notEqual(rejected.status,'operation_applied_for_persistence');
+        assert.deepEqual(corrupt,corruptBefore);
+        assert.equal((await screen.acceptPlanSettings({accepted:false,fingerprint:bridge.review.approvalFingerprint})).reason,'EXACT_PLAN_SETTINGS_APPROVAL_REQUIRED');
+        assert.deepEqual(w,restoredHistory);
+        const bridgeCommit=await screen.acceptPlanSettings({accepted:true,fingerprint:bridge.review.approvalFingerprint});
+        assert.equal(bridgeCommit.status,'transaction_committed',JSON.stringify(bridgeCommit).slice(0,5000));
+        for(const operation of ['optimize','refresh']){
+            const saved=structuredClone(w),r=await screen.reviewReconstruction({workspaceRevision:w.revision,operation});
+            assert.equal(r.status,'operation_unchanged',JSON.stringify(r).slice(0,5000));assert.deepEqual(w,saved);
+        }
+        while(w.plans[0].weeks.at(-1).status!=='completed')performNext();
+        assert.equal(ordinal,7*intents.length);
+        assert.deepEqual(w.finishedWorkouts.slice(0,restoredHistory.finishedWorkouts.length),restoredHistory.finishedWorkouts);
+        assert.deepEqual(w.coachingReceipts.slice(0,restoredHistory.coachingReceipts.length),restoredHistory.coachingReceipts);
+        day='2027-04-19';w=JSON.parse(JSON.stringify(w));screen=reopen();await screen.read();
+        const afterBridge=structuredClone(w),nextReview=await screen.reviewNextBlock({workspaceRevision:w.revision});
+        assert.equal(nextReview.status,'renewal_review_ready',JSON.stringify(nextReview).slice(0,6000));
+        assert.equal(nextReview.action,'review_maintain_structure');
+        assert.equal(nextReview.review.proposal.plan.weeks.at(-1).audit.workingSets,productive.audit.workingSets);
+        assert.deepEqual(w,afterBridge);
+        console.log('M3E_ADVANCED_POST_RECOVERY_EVIDENCE_BRIDGE',JSON.stringify({actualWorkouts:ordinal,
+            productive:productive.audit.workingSets,omissions:approvedOmissions?.length??0,
+            exactPrescription:true,explicitConsent:true,corruptReceiptRefused:true,optimizeRefresh:true,
+            actualEvidenceWeekComplete:true,nextOrdinaryMaintenance:true,historyPreserved:true,stockIncrement:fine?0.1:1}));
         return;
     }
     assert.equal(renewal.action,'review_maintain_structure');

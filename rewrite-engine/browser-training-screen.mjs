@@ -18,7 +18,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
     if(typeof controller?.readTrainingScreen!=='function'||typeof clock!=='function'||
         typeof today!=='function'||typeof newId!=='function')throw Error('TRAINING_SCREEN_CONTRACT_REQUIRED');
     let selected=null,screen=null,pending=false,preview=null,planReview=null,lastCommit=null,legacyReview=null,historyReview=null,receiptRepairReview=null,profileReview=null,gymReview=null,injuryReview=null,injuryAdjustment=null,noteRetry=null,feedbackRetry=null,switchReview=null,additionReview=null,substitutionReview=null,supplementalReview=null,manualAmplifierReview=null,adviceReview=null,adviceRetry=null,levelRetry=null,restoreReview=null;
-    let startReviewGeneration=0,planSettingsGeneration=0,workoutAdviceGeneration=0,coachingUndoRetry=null;
+    let startReviewGeneration=0,planSettingsGeneration=0,workoutAdviceGeneration=0,coachingUndoRetry=null,coachingDeclineRetry=null;
     function invalidateWorkoutAdvice(){workoutAdviceGeneration++;adviceReview=null;adviceRetry=null;}
     function invalidateStartReview(){startReviewGeneration++;preview=null;}
     function invalidatePlanSettingsReview(){planSettingsGeneration++;planReview=null;}
@@ -684,7 +684,22 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             }else if(result.reason!=='PERSISTENCE_RESULT_UNKNOWN')coachingUndoRetry=null;
             return result;
         }),
+        declineCoachingReview:({fingerprint,declined}={})=>exclusive(async()=>{
+            const retry=coachingDeclineRetry;
+            if(declined!==true||!(retry??planReview)||
+                fingerprint!==(retry?.review??planReview.review).approvalFingerprint)
+                return refuse('EXACT_COACHING_DECLINE_REQUIRED');
+            const pending=retry??{review:structuredClone(planReview.review),
+                request:{operationId:planReview.id,fingerprint,declined:true,recordedAt:clock().wallMs}};
+            coachingDeclineRetry=pending;
+            const result=await controller.declineCoachingReview(pending.review,pending.request);
+            if(['coaching_decline_recorded','coaching_decline_already_recorded'].includes(result.status)){
+                coachingDeclineRetry=null;planReview=null;lastCommit=null;preview=null;await read();
+            }else if(result.reason!=='PERSISTENCE_RESULT_UNKNOWN')coachingDeclineRetry=null;
+            return result;
+        }),
         acceptPlanSettings:({fingerprint,accepted,queuedPreferenceFingerprint,queuedDoseLossFingerprint,futureIntentConsentFingerprint,futureTopologyConsentFingerprint}={})=>exclusive(async()=>{
+            if(coachingDeclineRetry)return refuse('COACHING_DECLINE_RETRY_REQUIRED');
             if(accepted!==true||!planReview||fingerprint!==planReview.review.approvalFingerprint)
                 return refuse('EXACT_PLAN_SETTINGS_APPROVAL_REQUIRED');
             const {review,id}=planReview;

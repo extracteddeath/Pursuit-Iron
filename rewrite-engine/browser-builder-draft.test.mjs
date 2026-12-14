@@ -2637,6 +2637,29 @@ for(const highVolume of [false,true])test('actual custom builder fixed program c
     const corruptController=createBrowserTrainingController({read:async()=>corrupt,compareAndSwap:async()=>{throw Error('read-only');}});
     assert.equal((await corruptController.readCoachingDecisionHistory({workspaceRevision:corrupt.revision,planId:corrupt.plans[0].id})).reason,'INVALID_COACHING_DECISION_UNDO_RECEIPT');
     assert.deepEqual(w,historyBefore);
+    const decline=await screen.reviewPlanSettings({workspaceRevision:w.revision,kind:'coaching',preset:'guided'});
+    assert.equal(decline.status,'operation_review',JSON.stringify(decline));
+    assert.equal((await screen.declineCoachingReview({fingerprint:decline.approvalFingerprint,declined:false})).reason,'EXACT_COACHING_DECLINE_REQUIRED');
+    assert.equal((await screen.declineCoachingReview({fingerprint:'wrong',declined:true})).reason,'EXACT_COACHING_DECLINE_REQUIRED');
+    assert.deepEqual(w,historyBefore);
+    const declined=await screen.declineCoachingReview({fingerprint:decline.approvalFingerprint,declined:true});
+    assert.equal(declined.status,'coaching_decline_recorded',JSON.stringify(declined));
+    assert.equal(w.revision,historyBefore.revision+1);
+    assert.deepEqual(w.plans,historyBefore.plans);assert.deepEqual(w.finishedWorkouts,historyBefore.finishedWorkouts);
+    assert.deepEqual(w.coachingReceipts,historyBefore.coachingReceipts);
+    assert.equal((await screen.acceptPlanSettings({fingerprint:decline.approvalFingerprint,accepted:true})).reason,'EXACT_PLAN_SETTINGS_APPROVAL_REQUIRED');
+    w=JSON.parse(JSON.stringify(w));screen=reopen();await screen.read();
+    const disposition=await screen.readCoachingDecisionHistory({workspaceRevision:w.revision});
+    assert.equal(disposition.total,4);assert.equal(disposition.coverage,'recorded_dispositions_only');
+    assert.equal(disposition.entries[0].outcome,'declined');assert.equal(disposition.entries[0].resultPlanRevision,null);
+    assert.equal(disposition.entries[0].mayUndo,false);
+    assert.equal(disposition.entries[0].recordedAt,Date.parse(day+'T15:00Z'));
+    assert.equal(disposition.entries[0].sourcePlanRevision,w.plans[0].revision);
+    const retry=await createBrowserTrainingController(store).declineCoachingReview(decline,
+        {operationId:declined.receipt.id,fingerprint:decline.approvalFingerprint,declined:true,recordedAt:declined.receipt.decision.recordedAt});
+    assert.equal(retry.status,'coaching_decline_already_recorded');
+    console.log('M3E_COACHING_EXPLICIT_DECLINE',JSON.stringify({actualScreen:true,explicit:true,wrongConsentRefused:true,noProgramChange:true,
+        noHistoryChange:true,coldReplay:true,idempotent:true,notUndoable:true,noResultRevision:true}));
     console.log('M3E_COACHING_DECISION_HISTORY',JSON.stringify({actualBuilder:true,actualScreen:true,approved:2,undone:1,
         previewsNotRecorded:true,exactRevision:true,realDate:true,coldReplay:true,expiredUndo:true,pagination:true,legacyUnknown:true,corruptRefused:true,readOnly:true}));
     console.log('M3E_CUSTOM_FIXED_ADAPTIVE_RENEWAL',JSON.stringify({actualBuilder:true,actualScreen:true,authoredDays:authored,strictCalendar:true,

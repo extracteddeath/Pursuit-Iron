@@ -6,7 +6,7 @@ const hasStore=s=>s&&typeof s.read==='function'&&typeof s.compareAndSwap==='func
 const payload=w=>{const {operationJournal,operationUndo,...rest}=w;return rest;};
 const journal=w=>w.operationJournal??[];
 const validJournal=w=>Array.isArray(journal(w))&&journal(w).every(e=>key(e?.id)&&
-    ['commit','undo'].includes(e.kind)&&key(e.approvalFingerprint))&&
+    ['commit','undo','decline'].includes(e.kind)&&key(e.approvalFingerprint))&&
     new Set(journal(w).map(e=>e.id)).size===journal(w).length;
 const coachingOperations=new Set(['configure_continuous','migrate_continuous','configure_phase_strategy','advance_continuous',
     'advance_legacy_queued_round','advance_future_intent','advance_future_topology','resolve_volume_experiment']);
@@ -55,9 +55,20 @@ export async function readCoachingDecisionHistory(workspace,{workspaceRevision,p
             undo:u?{operationId:u.id,recordedAt:u.decision?.recordedAt??null,resultPlanRevision:u.decision?.resultPlanRevision??null,
                 workspaceRevision:u.workspaceRevision}:null,mayUndo:!!mayUndo});
     }
-    entries.reverse();
+    const declines=receipts.filter(r=>r.kind==='decline'&&r.planId===planId);
+    for(const d of declines){
+        if(!declinableOperations.has(d.operation)||!validDecision(d.decision)||
+            !Number.isSafeInteger(d.workspaceRevision)||d.workspaceRevision<1||d.workspaceRevision>workspace.revision||
+            receipts.some(r=>r.kind==='undo'&&r.commitId===d.id))
+            return fail('INVALID_COACHING_DECLINE_RECEIPT');
+        entries.push({operationId:d.id,operation:d.operation,outcome:'declined',reason:d.decision.reason,
+            recordedAt:d.decision.recordedAt,sourcePlanRevision:d.decision.sourcePlanRevision,resultPlanRevision:null,
+            workspaceRevision:d.workspaceRevision,undo:null,mayUndo:false});
+    }
+    const positions=new Map(receipts.map((r,i)=>[r.id,i]));
+    entries.sort((a,b)=>positions.get(b.operationId)-positions.get(a.operationId));
     return {status:'coaching_decision_history_ready',workspaceRevision,planId,total:entries.length,offset,limit,
-        entries:entries.slice(offset,offset+limit),hasMore:offset+limit<entries.length,coverage:'committed_transactions_only',
+        entries:entries.slice(offset,offset+limit),hasMore:offset+limit<entries.length,coverage:declines.length?'recorded_dispositions_only':'committed_transactions_only',
         mayAutoApply:false};
 }
 const replay=(w,r)=>({status:'transaction_already_applied',receipt:structuredClone(r),workspace:w});
@@ -160,4 +171,38 @@ export async function undoCoachingDecision(store,request){
     if(c?.kind!=='commit'||c.planId!==request.planId||!coachingOperations.has(c.operation))
         return fail('EXACT_COACHING_DECISION_UNDO_REQUIRED');
     return undoPlanCommit(store,request);
+}
+
+// Explicit decline is a separately consented transaction, not a dismissed
+// dialog. Revalidate the full reviewed candidate without persisting it.
+const declinableOperations=new Set(['configure_continuous','configure_phase_strategy','advance_continuous']);
+export async function declineCoachingReview(store,review,request){
+    if(!hasStore(store)||request?.declined!==true||!key(request.operationId)||
+        !validTime(request.recordedAt)||request.fingerprint!==review?.approvalFingerprint||
+        !declinableOperations.has(review?.proposal?.operation))
+        return fail('EXACT_COACHING_DECLINE_REQUIRED');
+    try{
+        const w=await store.read();
+        if(!validJournal(w))return fail('INVALID_OPERATION_JOURNAL');
+        const existing=journal(w).find(r=>r.id===request.operationId);
+        if(existing)return existing.kind==='decline'&&existing.approvalFingerprint===request.fingerprint?
+            {status:'coaching_decline_already_recorded',receipt:structuredClone(existing),workspaceRevision:w.revision}:
+            fail('OPERATION_ID_CONFLICT');
+        if(w.activeWorkout)return fail('ACTIVE_WORKOUT_LOCK');
+        const checked=await applyPlanOperation(w,review,{accepted:true,fingerprint:request.fingerprint});
+        if(checked.status!=='operation_applied_for_persistence')return fail(checked.reason,checked.detail);
+        const next=structuredClone(w);next.revision++;
+        const receipt={id:request.operationId,kind:'decline',operation:review.proposal.operation,
+            planId:review.proposal.sourcePlanId,approvalFingerprint:request.fingerprint,
+            workspaceRevision:next.revision,decision:decisionMetadata(review,request.recordedAt)};
+        next.operationJournal=[...structuredClone(journal(w)),receipt];
+        const swapped=await store.compareAndSwap({revision:w.revision,fingerprint:await fingerprint(w)},next);
+        if(swapped!==true){
+            const latest=await store.read(),r=journal(latest).find(e=>e.id===request.operationId);
+            if(r?.kind==='decline'&&r.approvalFingerprint===request.fingerprint)
+                return {status:'coaching_decline_already_recorded',receipt:structuredClone(r),workspaceRevision:latest.revision};
+            return fail('CONCURRENT_WORKSPACE_CHANGE');
+        }
+        return {status:'coaching_decline_recorded',receipt,workspaceRevision:next.revision};
+    }catch(e){return fail('PERSISTENCE_RESULT_UNKNOWN',String(e?.message??e));}
 }

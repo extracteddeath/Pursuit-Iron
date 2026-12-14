@@ -79,7 +79,10 @@ export function BasisPanel({session,screen,onApproved}){
             gymId:b.gymId,equipmentInstanceId:b.equipmentInstanceId,attachmentId:b.attachmentId,load:n,...(renew?{mode:sp.mode}:{}),...(manualInventory?{manualInventory}:{})}));
         setBusy(false);
         const inner=r?.detail?.detail?.reason??r?.detail?.reason;
-        setRev(x=>({...x,[sp.id]:r?.status==='operation_review'?{review:r}:{bad:/BOUNDED/.test(inner??'')?'That step is too big for this max. Try a smaller one.':'Not accepted · '+words(inner??r?.reason??r?.status)}}));
+        setRev(x=>({...x,[sp.id]:r?.status==='operation_review'?{review:r}:{bad:/BOUNDED/.test(inner??'')?'That step is too big for this max. Try a smaller one.':
+            r?.detail?.reason==='GZCLP_NEXT_STAGE_CONSTRUCTION_REQUIRED'?'Your misses move this lift to stage '+(r.detail.detail?.nextStage??'2')+', but the next block was planned at stage '+(r.detail.detail?.previousStage??'1')+'. It has to be rebuilt for the new stage first.':
+            [inner,r?.detail?.reason].includes('GZCLP_AMBIGUOUS_REP_MISS_REVIEW_REQUIRED')?'Some sets came up short without being marked all-out (0 reps left), so Pursuit can\'t tell a real miss from a choice to stop. Correct those sets in history, or keep the stage.':
+            'Not accepted · '+words(inner??r?.reason??r?.status)}}));
     };
     // Training max from a logged quick-workout set: the engine estimates it
     // (readPercentageDiscovery) and the basis review shows its forecast.

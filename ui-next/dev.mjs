@@ -89,7 +89,8 @@ const addDays=(iso,n)=>new Date(Date.parse(iso+'T12:00:00Z')+n*86400000).toISOSt
 // Train N scheduled sessions through the real protocol (start review → accept
 // → complete every row near target → finish), one day apart, so Progress,
 // History and the logger have real evidence. Returns the last finish result.
-export async function simulate(session,n=6,{startDay}={}){
+// `miss(row)` → true logs that working set 2 reps short (for renewal tests).
+export async function simulate(session,n=6,{startDay,miss}={}){
     const guess={barbell:95,'rack:dumbbell':30,machine:80,cable:30,bodyweight:0};
     let day=startDay??addDays(globalThis.__devToday||new Date().toISOString().slice(0,10),-2*n),last=null;
     for(let i=0;i<n;i++){
@@ -113,7 +114,8 @@ export async function simulate(session,n=6,{startDay}={}){
             s=await session.read();const w=s.view.activeWorkout;
             const row=w?.rows.find(x=>x.status==='pending');if(!row)break;
             const t=row.target??row.issuedTarget;
-            const reps=Array.isArray(t.reps)?((i+guard)%3===0?t.reps[1]:t.reps[0]):t.reps;
+            let reps=Array.isArray(t.reps)?((i+guard)%3===0?t.reps[1]:t.reps[0]):t.reps;
+            const missed=row.kind!=='warmup'&&miss?.(row);if(missed)reps=Math.max(1,reps-2);
             // Unset first-exposure target: a stock load near the usual guess.
             let load=t.load;
             if(load==null){
@@ -122,7 +124,7 @@ export async function simulate(session,n=6,{startDay}={}){
                 if(row.kind!=='warmup'&&load<=0)load=st?.find(x=>x>0)??g;
             }
             const actual={load,unit:t.unit,reps,
-                ...(row.kind==='warmup'?{rir:null}:{rir:t.rir??2,rirSource:'reported'})};
+                ...(row.kind==='warmup'?{rir:null}:{rir:missed?0:t.rir??2,rirSource:'reported'})};
             const e=await session.event({workspaceRevision:s.workspaceRevision,workoutRevision:w.revision,type:'complete',rowId:row.id,actual});
             if(e.status!=='training_ready')throw Error('simulate complete '+i+': '+JSON.stringify(e).slice(0,500));
         }

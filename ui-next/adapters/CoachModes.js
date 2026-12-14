@@ -6,8 +6,10 @@
 // Pause / resume = reviewPlanSettings({kind:'coaching', preset, permissions})
 // → the engine's review → a second tap to approve → acceptPlanSettings.
 // Permissions are carried over unchanged (CoachPermissions edits them).
-// A fixed program can't be switched to continuous in place (ENGINE-HANDOFF 23):
-// "Turn on Auto Coach" opens the builder with Auto Coach selected.
+// Fixed → Auto Coach (#23): the same coaching review converts a supported fixed
+// plan after its current block (the review names the boundary week); second
+// tap approves, Undo reverts. A week in progress is refused until it's done;
+// unsupported plans (multi-block, specialized…) open the builder instead.
 import {Adapter} from '../board.js';
 import {builderDraft,resetBuilderDraft} from '../models/builder-draft.mjs';
 
@@ -27,6 +29,30 @@ export class CoachModesAdapter extends Adapter{
             ...(permissions?{permissions}:{})}),{refresh:false});
         if(r?.status!=='operation_review'){this.setState({toast:'Can’t change now · '+words(r?.reason??r?.status)});return;}
         this.setState({pending:{preset,review:r},toast:(preset==='guided'?'Pause Auto Coach? No sessions change; it stops drafting blocks.':'Resume Auto Coach? It drafts the next block for your review; nothing changes without you.')+' Tap again to confirm.'});
+    }
+    async convert(goModes){
+        const st=this.state,plan=this.screen.view.plan;
+        if(st.pending?.preset==='convert'){
+            const r=await this.run(()=>this.session.acceptPlanSettings({accepted:true,fingerprint:st.pending.review.approvalFingerprint}));
+            const ok=!/unresolved|refus/.test(r?.status??'');
+            this.setState({pending:null,undo:ok,toast:ok?'Auto Coach takes over after '+st.pending.after+'. Your current weeks stay as they are.':'Not changed · '+words(r?.reason)});return;
+        }
+        const r=await this.run(()=>this.session.reviewPlanSettings({workspaceRevision:this.screen.workspaceRevision,kind:'coaching',preset:'auto_coach'}),{refresh:false});
+        if(r?.status==='operation_review'){
+            const t=r.proposal?.transition,w=plan.weeks.find(x=>x.id===t?.boundaryWeekId);
+            const cyc=(r.proposal?.diff??[]).some(d=>d.effective==='after_existing_cycle');
+            const after=w?(cyc?'week '+(w.absoluteWeek??w.weekInBlock)+', the end of this cycle':'week '+(w.weekInBlock??w.absoluteWeek)+' of this block'):(cyc?'this cycle':'this block');
+            this.setState({pending:{preset:'convert',review:r,after},toast:'Switch to Auto Coach? It starts drafting after '+after+'; the weeks you have now don’t change. Tap again to confirm.'});return;
+        }
+        if(r?.reason==='FIXED_COACH_CONVERSION_WEEK_IN_PROGRESS'){
+            const w=plan.weeks.find(x=>x.id===r.detail?.weekId);
+            this.setState({toast:'Finish '+(w?'week '+(w.weekInBlock??r.detail.absoluteWeek):'this week')+'’s sessions, then switch.'});return;
+        }
+        this.setState({toast:'This program can’t switch in place. Build a new Auto Coach plan instead.'});setTimeout(goModes,1200);
+    }
+    async undo(){
+        const r=await this.run(()=>this.session.undoPlanSettings({workspaceRevision:this.screen.workspaceRevision,accepted:true}));
+        this.setState({undo:false,toast:/undone/.test(r?.status??'')?'Back to a fixed program.':'Can’t undo · '+words(r?.reason)});
     }
     renderVals(){
         const s=this.screen,v=s.view,plan=v?.plan,st=this.state;
@@ -50,13 +76,14 @@ export class CoachModesAdapter extends Adapter{
             waiting:allDone?'Next block draft':'Nothing yet',
             reviewLbl:allDone?'Review block '+(bi+1):'Next block draft',reviewSub:allDone?'Ready to draft from your completed workouts':'Available when this block ends',
             openReview:()=>this.ctx.go('Coach'),
-            pauseLbl:st.pending?.preset==='guided'?'Confirm pause':'Pause Auto Coach',pauseSub:'The current block keeps running',
+            pauseLbl:st.undo?'Undo switch to Auto Coach':st.pending?.preset==='guided'?'Confirm pause':'Pause Auto Coach',pauseSub:st.undo?'Back to the fixed program':'The current block keeps running',
             pausedTitle:'Block '+bi+' keeps running as written',
             pausedText:'No new drafts. When block '+bi+' ends you choose: resume Auto Coach, or start a new program.',
             resumeLbl:st.pending?.preset==='auto_coach'?'Confirm resume':'Resume Auto Coach',
+            fixedLbl:st.pending?.preset==='convert'?'Confirm switch':'Turn on Auto Coach',
             fixedTag:plan?.kind==='cycle'?'Cycle':'Fixed program',fixedText:'Runs as written. Coach shows tips, never drafts.',
             prefsOn:false,
-            a:{b1:()=>void this.preset('guided'),b2:()=>void this.preset('auto_coach'),b3:goModes,b0:()=>{},b4:()=>{},b5:()=>{},b6:()=>{},b7:()=>{}},
+            a:{b1:()=>void(st.undo?this.undo():this.preset('guided')),b2:()=>void this.preset('auto_coach'),b3:()=>void this.convert(goModes),b0:()=>{},b4:()=>{},b5:()=>{},b6:()=>{},b7:()=>{}},
             toastOn:!!st.toast,toast:st.toast,hideToast:()=>this.setState({toast:''})
         };
     }

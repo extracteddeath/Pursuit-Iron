@@ -269,7 +269,8 @@
    ">Resume Auto Coach<": ">{{resumeLbl}}<",
    "Strength block, spring": "{{planName}}",
    "Runs as written. Coach shows tips, never drafts.": "{{fixedText}}",
-   ">Fixed program<": ">{{fixedTag}}<"
+   ">Fixed program<": ">{{fixedTag}}<",
+   "box-sizing:border-box\">Turn on Auto Coach</button>": "box-sizing:border-box\">{{fixedLbl}}</button>"
   },
   "gate": {
    "div:Queued for next round": "prefsOn",

@@ -38,6 +38,20 @@ function validDecision(d){
         Number.isSafeInteger(d.resultPlanRevision)&&d.resultPlanRevision===d.sourcePlanRevision+1&&
         key(d.reason)&&(d.recordedAt===null||validTime(d.recordedAt));
 }
+// The encrypted-backup boundary checks actual lineage, including receipts
+// belonging to plans no longer selected. Old unlinked receipts remain valid.
+export function verifyCoachingDecisionLineage(w){
+    if(!validJournal(w))return false;
+    const rows=journal(w),used=new Set();
+    for(const r of rows){
+        if(r.decision?.candidateFingerprint!==undefined&&!hash(r.decision.candidateFingerprint))return false;
+        if(r.decision?.reconsiders===undefined)continue;
+        if(r.kind!=='commit'||!coachingOperations.has(r.operation)||!validDecision(r.decision)||
+            !validReconsideration(r,rows.find(x=>x.id===r.decision.reconsiders))||used.has(r.decision.reconsiders))return false;
+        used.add(r.decision.reconsiders);
+    }
+    return true;
+}
 // This is a projection of real committed transactions only. A transient
 // preview or a dismissed screen is not a durable decision.
 export async function readCoachingDecisionHistory(workspace,{workspaceRevision,planId,offset=0,limit=20}={}){
@@ -76,6 +90,7 @@ export async function readCoachingDecisionHistory(workspace,{workspaceRevision,p
     for(const d of declines){
         if(!declinableOperations.has(d.operation)||!validDecision({...d.decision,resultPlanRevision:d.decision?.proposedPlanRevision})||
             d.decision?.resultPlanRevision!==undefined||
+            (d.decision?.candidateFingerprint!==undefined&&!hash(d.decision.candidateFingerprint))||
             !Number.isSafeInteger(d.workspaceRevision)||d.workspaceRevision<1||d.workspaceRevision>workspace.revision||
             receipts.some(r=>r.kind==='undo'&&r.commitId===d.id))
             return fail('INVALID_COACHING_DECLINE_RECEIPT');
@@ -106,7 +121,8 @@ export async function commitPlanReview(store,review,approval,operationId,{select
         const current=await store.read();
         if(!validJournal(current))return fail('INVALID_OPERATION_JOURNAL');
         const existing=journal(current).find(r=>r.id===operationId);
-        if(existing)return existing.kind==='commit'&&existing.approvalFingerprint===review.approvalFingerprint?
+        if(existing)return existing.kind==='commit'&&existing.approvalFingerprint===review.approvalFingerprint&&
+            existing.decision?.reconsiders===approval.reconsideredDeclineId?
             replay(current,existing):fail('OPERATION_ID_CONFLICT');
         const reconsider=approval.reconsideredDeclineId;
         let candidate;
@@ -142,7 +158,8 @@ export async function commitPlanReview(store,review,approval,operationId,{select
             fingerprint:await fingerprint(current)},next);
         if(swapped!==true){
             const latest=await store.read(),r=journal(latest).find(e=>e.id===operationId);
-            if(r?.kind==='commit'&&r.approvalFingerprint===review.approvalFingerprint)return replay(latest,r);
+            if(r?.kind==='commit'&&r.approvalFingerprint===review.approvalFingerprint&&
+                r.decision?.reconsiders===approval.reconsideredDeclineId)return replay(latest,r);
             return fail('CONCURRENT_WORKSPACE_CHANGE');
         }
         return {status:'transaction_committed',receipt,workspace:next};

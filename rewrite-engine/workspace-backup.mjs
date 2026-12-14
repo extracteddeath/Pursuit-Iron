@@ -1,3 +1,4 @@
+import {verifyCoachingDecisionLineage} from './plan-transactions.mjs';
 import {verifyFinishedWorkoutRemovalJournal} from './finished-workout-removal-journal.mjs';
 import {verifyLegacyProfileArchive} from './legacy-profile-import.mjs';
 import {verifyLibraryStageArchive,verifyLibraryMaterialization,verifyInitialTransferAssemblyReceipt} from './legacy-library-stage.mjs';
@@ -66,6 +67,8 @@ async function inspect(w){
     if(!validateWorkspace(w)||w.legacyPercentageShadow===true)return fail('INVALID_BACKUP_WORKSPACE');
     if(!await verifyCsvHistoryImports(w))return fail('INVALID_CSV_REFERENCE_HISTORY');
     if(!await verifyFinishedWorkoutRemovalJournal(w))return fail('INVALID_WORKOUT_REMOVAL_JOURNAL');
+    if(w.operationJournal?.some(r=>r.decision?.candidateFingerprint!==undefined||r.decision?.reconsiders!==undefined)&&!verifyCoachingDecisionLineage(w))
+        return fail('INVALID_COACHING_DECISION_LINEAGE');
     if(w.activeWorkout)return fail('ACTIVE_WORKOUT_BACKUP_REVIEW_REQUIRED');
     for(const name of ['finishedWorkouts','coachingReceipts','extensionReceipts','warmupReceipts','trainingNotes','history'])
         if(w[name]!==undefined&&!Array.isArray(w[name]))return fail('INVALID_BACKUP_COLLECTION',name);
@@ -176,6 +179,8 @@ export async function reviewWorkspaceRestore(current,backup,password){
     if(!validateWorkspace(current)||current.activeWorkout)return fail('INACTIVE_VALID_WORKSPACE_REQUIRED');
     if(!await verifyCsvHistoryImports(current))return fail('INVALID_CURRENT_CSV_REFERENCE_HISTORY');
     if(!await verifyFinishedWorkoutRemovalJournal(current))return fail('INVALID_CURRENT_WORKOUT_REMOVAL_JOURNAL');
+    if(current.operationJournal?.some(r=>r.decision?.candidateFingerprint!==undefined||r.decision?.reconsiders!==undefined)&&!verifyCoachingDecisionLineage(current))
+        return fail('INVALID_CURRENT_COACHING_DECISION_LINEAGE');
     if(!await verifyBrowserEngineAuthority(current))return fail('INVALID_CURRENT_ENGINE_AUTHORITY');
     const metadata=metadataFailure(current);if(metadata)return fail(metadata.replace('INVALID_BACKUP_','INVALID_CURRENT_'));
     if(trainingProfileIndex(current.profileEvents).status!=='training_profile_index_ready')return fail('INVALID_CURRENT_TRAINING_PROFILE_HISTORY');

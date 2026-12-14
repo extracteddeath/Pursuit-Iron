@@ -2740,7 +2740,12 @@ for(const scenario of ['ordinary','focused','composed','composed_recovery'])test
     const invalidLineage=structuredClone(w);invalidLineage.operationJournal.find(r=>r.id===approved.receipt.id).decision.reconsiders='forged';
     const invalidController=createBrowserTrainingController({read:async()=>invalidLineage,compareAndSwap:async()=>{throw Error('read-only');}});
     assert.equal((await invalidController.readCoachingDecisionHistory({workspaceRevision:w.revision,planId:w.plans[0].id})).reason,'INVALID_COACHING_RECONSIDERATION_LINK');
-    console.log('M3E_COACHING_RECONSIDERATION_LINEAGE',JSON.stringify({actualScreen:true,explicitLink:true,declineRetained:true,exactCandidate:true,wrongLinkRefused:true,coldReplay:true,forgeryRefused:true}));
+    const {createEncryptedWorkspaceBackup,verifyEncryptedWorkspaceBackup}=await import('./workspace-backup.mjs');
+    const lineageBackup=await createEncryptedWorkspaceBackup(w,'synthetic-lineage-password');
+    assert.equal(lineageBackup.status,'encrypted_backup_ready',JSON.stringify(lineageBackup).slice(0,1000));
+    assert.equal((await verifyEncryptedWorkspaceBackup(lineageBackup.backup,'synthetic-lineage-password')).status,'encrypted_backup_verified');
+    assert.equal((await createEncryptedWorkspaceBackup(invalidLineage,'synthetic-lineage-password')).reason,'INVALID_COACHING_DECISION_LINEAGE');
+    console.log('M3E_COACHING_RECONSIDERATION_LINEAGE',JSON.stringify({actualScreen:true,explicitLink:true,declineRetained:true,exactCandidate:true,wrongLinkRefused:true,coldReplay:true,forgeryRefused:true,backupVerified:true}));
     console.log('M3E_COACHING_EXPLICIT_DECLINE',JSON.stringify({actualScreen:true,explicit:true,wrongConsentRefused:true,noProgramChange:true,
         noHistoryChange:true,coldReplay:true,idempotent:true,notUndoable:true,noResultRevision:true}));
     console.log('M3E_COACHING_DECISION_HISTORY',JSON.stringify({actualBuilder:true,actualScreen:true,approved:2,undone:1,

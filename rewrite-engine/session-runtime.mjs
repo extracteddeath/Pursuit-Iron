@@ -1,3 +1,4 @@
+import {validDeferredPercentageExercise,sameWorkoutPercentageReview,effectivePercentageExercise} from './same-workout-percentage.mjs';
 import {firstExposureWarmups} from './warmup-policy.mjs';
 import {validUnconfiguredInventory,isUnconfiguredWorkoutIdentity,UNCONFIGURED_GYM_ID,validLogicalReplacementStock} from './manual-workout-context.mjs';
 import {partitionEquipmentRows,scopedEquipmentReceiptId,validEquipmentReceiptPartition} from './mixed-equipment-receipts.mjs';
@@ -269,6 +270,7 @@ function issueWorkoutWithPolicy(input,replaying){
         if(!validIdentity(exercise?.identity)||slots.has(exercise.identity.slotId)||
             !['lb','kg'].includes(exercise.unit)||!Array.isArray(exercise.targets)||
             !int(exercise.targets.length,1,30))return refuse('INVALID_ISSUED_EXERCISE');
+        if(exercise.deferredPercentage!==undefined&&!validDeferredPercentageExercise(exercise,input))return refuse('INVALID_DEFERRED_PERCENTAGE_ISSUANCE');
         if(exercise.firstExposureLoad!==undefined&&!validUnsetLoadExercise(exercise,input))return refuse('INVALID_FIRST_EXPOSURE_LOAD');
         if(exercise.customCatalog!==undefined?!validLiveCustomSnapshot(exercise.customCatalog,exercise.identity.exerciseId):
             !replaying&&exercise.identity.exerciseId.startsWith('custom:'))return refuse('PLANNED_CUSTOM_SNAPSHOT_REQUIRED');
@@ -302,7 +304,7 @@ function issueWorkoutWithPolicy(input,replaying){
         slots.add(exercise.identity.slotId);
         let position=0,workingSeen=false;
         for(const [index,t] of exercise.targets.entries()){
-            if(!t||!['warmup','working'].includes(t.kind)||!(exercise.firstExposureLoad!==undefined?(exercise.firstExposureLoad.policyVersion==='unconfigured-bodyweight-v1'?t.load===0:t.load===null)&&int(t.reps,1,100)&&(int(t.rir,0,10)||exercise.firstExposureLoad.policyVersion==='first-strength-discovery-v1'&&t.kind==='warmup'&&t.rir===null):(input.freestyle&&t.load===null&&t.kind==='working'&&int(t.reps,1,100)&&int(t.rir,0,10)||validActual(t)))||t.unit!==exercise.unit||
+            if(!t||!['warmup','working'].includes(t.kind)||!(exercise.deferredPercentage!==undefined?t.load===null&&int(t.reps,1,100)&&int(t.rir,0,10):exercise.firstExposureLoad!==undefined?(exercise.firstExposureLoad.policyVersion==='unconfigured-bodyweight-v1'?t.load===0:t.load===null)&&int(t.reps,1,100)&&(int(t.rir,0,10)||exercise.firstExposureLoad.policyVersion==='first-strength-discovery-v1'&&t.kind==='warmup'&&t.rir===null):(input.freestyle&&t.load===null&&t.kind==='working'&&int(t.reps,1,100)&&int(t.rir,0,10)||validActual(t)))||t.unit!==exercise.unit||
                 !int(t.restSeconds,0,900)||!['prescription','manual'].includes(t.owner)||
                 (t.kind==='warmup'&&workingSeen))return refuse('INVALID_ISSUED_TARGET');
             if(t.kind==='working'){workingSeen=true;position++;}
@@ -318,7 +320,7 @@ function issueWorkoutWithPolicy(input,replaying){
             return refuse('INVALID_LEGACY_PERCENTAGE_ISSUANCE');
         if(exercise.logicalPercentageStock!==undefined&&(exercise.logicalPercentageStock!==true||!exercise.percentageProtocol||!isUnconfiguredWorkoutIdentity(exercise.identity)||!['rippler','jt','gzclp'].includes(exercise.percentageProtocol.scheme)))return refuse('INVALID_LOGICAL_PERCENTAGE_STOCK');
         if(exercise.percentageProtocol&&isUnconfiguredWorkoutIdentity(exercise.identity)&&exercise.logicalPercentageStock!==true)return refuse('EXACT_LOGICAL_PERCENTAGE_STOCK_REQUIRED');
-        if(exercise.percentageProtocol!==undefined&&(
+        if(exercise.percentageProtocol!==undefined&&exercise.deferredPercentage===undefined&&(
             exercise.progressionContext||scheme||exercise.technique||exercise.livePolicy||exercise.temporaryLoad||
             !exercise.role?.endsWith('_strength')||!validateIssuedPercentage({
                 protocol:exercise.percentageProtocol,basis:exercise.percentageBasis,identity:exercise.identity,
@@ -826,7 +828,7 @@ export function hasLivePairOption(state,slotId,catalog){
 // issued rows. Restore only a complete untouched omission from this event.
 // Additional work is a replayed event, never an edit to immutable issuance.
 // The scheduled owner separately rechecks catalog, physical stock and dose.
-export const workoutExercises=state=>[...(state?.issuance?.exercises??[]),...(state?.liveAddedExercises??[])];
+export const workoutExercises=state=>[...(state?.issuance?.exercises??[]).map(e=>effectivePercentageExercise(state,e)),...(state?.liveAddedExercises??[])];
 export const workoutExerciseBySlot=(state,slotId)=>workoutExercises(state).find(e=>e.identity.slotId===slotId);
 function reviewFreestyleRuntimeAddition(state,r){
     const q=r?.choice,i=r?.identity;
@@ -1094,6 +1096,29 @@ function reduceWorkoutInternal(state,event,replay){
     const next=structuredClone(state);
     const row=next.rows.find(r=>r.id===event.rowId);
     const group=row?groupFor(next,row.id):null;
+    const deferred=state.issuance.exercises.filter(e=>e.deferredPercentage);
+    if(deferred.length){
+        const ex=deferred.find(e=>e.identity.slotId===row?.identity.slotId);
+        const approved=state.percentageDiscoveries?.find(d=>d.slotId===ex?.identity.slotId);
+        // Until the full specialized composition contract is implemented,
+        // only straight logging and timer commands may alter this workout.
+        if(!['complete','skip','undo','edit_actual','correct_finished_actual','finish','approve_percentage_discovery',
+            'pause_workout_duration','resume_workout_duration','reset_workout_duration','recover_clock','control_rest','adjust_rest','dismiss_rest'].includes(event.type))
+            return refuse('DEFERRED_PERCENTAGE_COMPOSITION_REQUIRES_REVIEW');
+        if(event.type==='finish'&&deferred.some(e=>!state.percentageDiscoveries?.some(d=>d.slotId===e.identity.slotId)))
+            return refuse('DEFERRED_PERCENTAGE_APPROVAL_REQUIRED');
+        if(ex){
+            if(row.kind==='working'&&!approved)return refuse('DEFERRED_PERCENTAGE_APPROVAL_REQUIRED');
+            if(row.kind==='warmup'&&(event.type==='skip'||approved&&['undo','edit_actual','correct_finished_actual'].includes(event.type)))
+                return refuse('PERCENTAGE_CALIBRATION_EVIDENCE_PROTECTED');
+            if(['complete','edit_actual','correct_finished_actual'].includes(event.type)){
+                const stock=resolveLoadInventory(ex.percentageInventory);
+                if(stock.status!=='inventory_ready'||event.actual?.unit!==stock.unit||
+                    !stock.loads.includes(loadHundredths(event.actual?.load))||!(event.actual?.load>0))
+                    return refuse('EXACT_CALIBRATION_STOCK_REQUIRED');
+            }
+        }
+    }
     // A confirmed straight exposure binds every working set in this slot.
     // Keep historical edits replayable while protecting new decisions.
     if(!replay&&row?.kind==='working'&&(correcting||event.type==='undo'||event.type==='edit_actual')&&
@@ -1145,6 +1170,17 @@ function reduceWorkoutInternal(state,event,replay){
         return ok(next,'HISTORY_ACTUAL_CORRECTED');
     }
     switch(event.type){
+        case 'approve_percentage_discovery':{
+            const review=sameWorkoutPercentageReview(state,{slotId:event.review?.slotId,basisRevision:event.review?.basisRevision});
+            if(event.approved!==true||row||event.actual!==undefined||event.target!==undefined||
+                review.status!=='same_workout_percentage_review'||JSON.stringify(review)!==JSON.stringify(event.review))
+                return refuse('EXACT_SAME_WORKOUT_PERCENTAGE_APPROVAL_REQUIRED');
+            next.percentageDiscoveries=[...(next.percentageDiscoveries??[]),structuredClone(review)];
+            for(const r of next.rows.filter(r=>r.identity.slotId===review.slotId&&r.kind==='working')){
+                r.issuedTarget=structuredClone(review.targets[r.position-1]);r.target=structuredClone(r.issuedTarget);
+            }
+            break;
+        }
         case 'pause_workout_duration':
         case 'resume_workout_duration':
         case 'reset_workout_duration': {
@@ -1609,7 +1645,7 @@ export function workoutReceipts(state){
         const manualEffort=state.issuance.exercises.find(e=>e.identity.slotId===group[0].identity.slotId)?.manualEffort;
         const legacyAdvancedIssuance=state.issuance.exercises.find(e=>e.identity.slotId===group[0].identity.slotId)?.legacyAdvancedIssuance;
         const scheme=state.issuance.exercises.find(e=>e.identity.slotId===group[0].identity.slotId)?.strengthScheme;
-        const percentage=state.issuance.exercises.find(e=>e.identity.slotId===group[0].identity.slotId);
+        const percentage=workoutExerciseBySlot(state,group[0].identity.slotId);
         const temporaryLoad=state.issuance.exercises.find(e=>e.identity.slotId===group[0].identity.slotId)?.temporaryLoad;
         const interruptionReturn=state.issuance.exercises.find(e=>e.identity.slotId===group[0].identity.slotId)?.interruptionReturn;
         receipts.push({identity:structuredClone(group[0].identity),unit:group[0].issuedTarget.unit,

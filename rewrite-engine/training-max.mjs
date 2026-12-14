@@ -8,7 +8,7 @@ import {reviewNsunsProgression} from './nsuns-progression.mjs';
 import {reviewGzclpProgression} from './gzclp-progression.mjs';
 import {planWeekHistory,validatePlanHistory} from './continuous-history.mjs';
 import {validateCalendar} from './training-calendar.mjs';
-import {validPercentagePrescription,reviewProtocolLoads} from './percentage-prescription.mjs';
+import {validPercentagePrescription,reviewProtocolLoads,validPercentageLateEntry} from './percentage-prescription.mjs';
 import {reviewGymBinding} from './gym-registry.mjs';
 import {isUnconfiguredWorkoutIdentity} from './manual-workout-context.mjs';
 import {restoreWorkout,workoutReceipts,workoutExerciseBySlot} from './session-runtime.mjs';
@@ -53,6 +53,9 @@ export function validTrainingMaxRegistry(plan){
         const k=JSON.stringify([b.blockId,b.identity.slotId]);
         const block=rows(plan,b.blockId,b.identity);
         if(keys.has(k)||!validBlock(block,b.blockId)||block[0].protocol.basisKind!==b.kind||
+            (b.discovery?.lateEntry!==undefined&&(!validPercentageLateEntry(b.discovery.lateEntry,block[0].protocol)||
+                b.discovery.policyVersion!=='same-workout-percentage-v1'||b.sharedGroup!==undefined||
+                b.discovery.sourceIdentity.slotId!==b.identity.slotId||block[0].week.status!=='completed'))||
             (b.sharedGroup!==undefined&&!['texas-v1','531beg-fsl-v1'].includes(b.sharedGroup)))return false;
         keys.add(k);
     }

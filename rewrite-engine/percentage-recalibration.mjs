@@ -15,7 +15,7 @@ const slots=(plan,blockId,identity)=>planWeekHistory(plan).filter(w=>w.blockId==
 export function percentageBasisHistory(plan,blockId,identity){
     const initial=(plan.trainingMaxBases??[]).find(b=>b.blockId===blockId&&same(b.identity,identity));
     if(!initial)return [];
-    return [{fromWeek:1,basis:initial},...(plan.percentageRecalibrations??[])
+    return [{fromWeek:initial.discovery?.lateEntry?.fromWeek??1,basis:initial},...(plan.percentageRecalibrations??[])
         .filter(r=>r.blockId===blockId&&r.slotId===identity.slotId)
         .sort((a,b)=>a.fromWeek-b.fromWeek).map(r=>({fromWeek:r.fromWeek,basis:r.basis,receiptId:r.receiptId}))];
 }
@@ -181,7 +181,7 @@ export function reviewPercentageRecalibration(input={}){
 // It can only maintain a successfully reduced basis or reduce it further.
 function reviewRecoveredSlot({workspace,plan,request,old,target,predecessor},shared=false){
     const id=request.identity,h=percentageBasisHistory(plan,predecessor,id),base=h.at(-1)?.basis;
-    if(!base||(shared?base.sharedGroup!=='531beg-fsl-v1':base.sharedGroup!==undefined)||request.revision===base.revision||
+    if(!base||h[0]?.fromWeek!==1||(shared?base.sharedGroup!=='531beg-fsl-v1':base.sharedGroup!==undefined)||request.revision===base.revision||
         h.some(x=>x.basis.revision===request.revision)||request.asOf<=base.approvedAt||
         base.unit!==request.unit||old.length!==target.length||
         old.some((x,i)=>x.protocol.scheme!==target[i].protocol.scheme||

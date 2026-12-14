@@ -1105,7 +1105,7 @@ function reduceWorkoutInternal(state,event,replay){
         const approved=state.percentageDiscoveries?.find(d=>d.slotId===ex?.identity.slotId);
         // Until the full specialized composition contract is implemented,
         // only straight logging and timer commands may alter this workout.
-        if(!['complete','skip','undo','edit_actual','correct_finished_actual','finish','approve_percentage_discovery','abandon_percentage_discovery','retry_percentage_discovery',
+        if(!['complete','skip','undo','edit_actual','correct_finished_actual','finish','approve_percentage_discovery','abandon_percentage_discovery','retry_percentage_discovery','finish_partial_percentage_discovery',
             'pause_workout_duration','resume_workout_duration','reset_workout_duration','recover_clock','control_rest','adjust_rest','dismiss_rest'].includes(event.type))
             return refuse('DEFERRED_PERCENTAGE_COMPOSITION_REQUIRES_REVIEW');
         const unresolved=deferred.some(e=>!state.percentageDiscoveries?.some(d=>d.slotId===e.identity.slotId));
@@ -1200,6 +1200,29 @@ function reduceWorkoutInternal(state,event,replay){
                 r.status='skipped';r.completedAt=event.at;r.omissionReason='CALIBRATION_ABANDONED';
             }
             next.abandonedPercentageDiscovery={slotId,eventId:event.id,...(deferred.length>1?{revokedBasisRevisions:decisions.map(d=>d.basis.revision)}:{})};
+            next.status='finished';next.finishedAt=event.at;next.timer=null;
+            break;
+        }
+        case 'finish_partial_percentage_discovery':{
+            // Only a week-one independent Rippler/J&T slot with no working
+            // exposure may be omitted. All other work must actually be done.
+            const selected=deferred.find(e=>e.identity.slotId===event.slotId),decisions=state.percentageDiscoveries??[];
+            const omitted=state.rows.filter(r=>r.identity.slotId===event.slotId),work=omitted.filter(r=>r.kind==='working');
+            const other=state.rows.filter(r=>r.identity.slotId!==event.slotId);
+            if(Object.keys(event).sort().join(',')!=='approved,at,expectedRevision,id,slotId,type,workoutId'||
+                event.approved!==true||state.issuance.percentageDiscoverySequence!=='per-slot-v1'||
+                deferred.length!==2||state.issuance.exercises.length!==2||!selected||
+                !['rippler','jt'].includes(selected.percentageProtocol.scheme)||selected.percentageProtocol.week!==1||
+                selected.percentageProtocol.weeks<2||decisions.length!==1||decisions[0].slotId===event.slotId||
+                !work.length||work.some(r=>r.status!=='pending'||r.actual!==null||r.issuedTarget.load!==null)||
+                !other.some(r=>r.kind==='working')||other.some(r=>r.status!=='performed')||
+                omitted.some(r=>!['pending','performed'].includes(r.status)))
+                return refuse('EXACT_PARTIAL_PERCENTAGE_COMPLETION_REQUIRED');
+            for(const r of next.rows.filter(r=>r.identity.slotId===event.slotId&&r.status==='pending')){
+                r.status='skipped';r.completedAt=event.at;r.omissionReason='PERCENTAGE_CALIBRATION_OMITTED';
+            }
+            next.partialPercentageCompletion={policyVersion:'percentage-partial-completion-v1',
+                slotId:event.slotId,eventId:event.id,omittedWorkingRowIds:work.map(r=>r.id)};
             next.status='finished';next.finishedAt=event.at;next.timer=null;
             break;
         }
@@ -1684,7 +1707,7 @@ export function workoutReceipts(state){
     const grouped=new Map(),slots=new Map();
     const partialSources=new Set(state.rows.filter(r=>r.kind==='working'&&r.status==='performed'&&!r.liveSubstituted&&
         state.rows.some(s=>s.identity.slotId===r.identity.slotId&&s.liveSubstituted)).map(r=>r.identity.slotId));
-    for(const r of state.rows)if(!state.abandonedPercentageDiscovery&&r.kind==='working'&&!r.manualSupplementalSet&&(!r.liveSubstituted||partialSources.has(r.identity.slotId))){
+    for(const r of state.rows)if(!state.abandonedPercentageDiscovery&&r.identity.slotId!==state.partialPercentageCompletion?.slotId&&r.kind==='working'&&!r.manualSupplementalSet&&(!r.liveSubstituted||partialSources.has(r.identity.slotId))){
         const slot=slots.get(r.identity.slotId)??[];slot.push(r);slots.set(r.identity.slotId,slot);
         const id=identityKey(r.identity),group=grouped.get(id)??[];
         group.push(r);grouped.set(id,group);
@@ -1773,7 +1796,7 @@ export function workoutReceipts(state){
         target:structuredClone(r.issuedTarget),completedAt:r.completedAt,
         ...(r.stopReason?{stopReason:r.stopReason}:{})
     }));
-    const warmupReceipts=state.rows.filter(r=>r.kind==='warmup'&&(!state.abandonedPercentageDiscovery||r.status==='performed')).map(r=>({
+    const warmupReceipts=state.rows.filter(r=>r.kind==='warmup'&&(!state.abandonedPercentageDiscovery&&!state.partialPercentageCompletion||r.status==='performed')).map(r=>({
         workoutId:state.workoutId,rowId:r.id,identity:structuredClone(r.identity),
         status:r.status,target:structuredClone(r.issuedTarget),actual:structuredClone(r.actual),
         completedAt:r.completedAt,...(r.omissionReason?{omissionReason:r.omissionReason}:{})

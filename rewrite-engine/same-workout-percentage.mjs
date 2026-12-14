@@ -1,4 +1,4 @@
-import {validPercentagePrescription,reviewProtocolLoads} from './percentage-prescription.mjs';
+import {validPercentagePrescription,reviewProtocolLoads,validPercentageLateEntry} from './percentage-prescription.mjs';
 import {resolveLoadInventory,loadHundredths} from './load-inventory.mjs';
 import {estimateStrengthNumerator} from './strength-loading.mjs';
 import {isUnconfiguredWorkoutIdentity} from './manual-workout-context.mjs';
@@ -13,8 +13,9 @@ export const discoveryPolicy='same-workout-percentage-v1';
 
 // Calibration is deliberately a non-working row. Percentage rows have a
 // real rep prescription but NO issued load until explicit approval.
-export function deferredPercentageTargets(protocol,unit,restSeconds,preparationRole){
-    if(!validPercentagePrescription(protocol)||protocol.week!==1||protocol.basisKind!=='training_max'||
+export function deferredPercentageTargets(protocol,unit,restSeconds,preparationRole,lateEntry){
+    if(!validPercentagePrescription(protocol)||(lateEntry===undefined?protocol.week!==1:
+        !validPercentageLateEntry(lateEntry,protocol)||protocol.week!==lateEntry.fromWeek)||protocol.basisKind!=='training_max'||
         !['531','rippler','jt'].includes(protocol.scheme)||!['lb','kg'].includes(unit)||!int(restSeconds,1,900))return null;
     const preparation=preparationRole===undefined?[]:firstExposureWarmups({role:preparationRole,unit,enabled:true});
     if(!preparation)return null;
@@ -24,15 +25,16 @@ export function deferredPercentageTargets(protocol,unit,restSeconds,preparationR
 }
 export function validDeferredPercentageExercise(ex,input){
     const d=ex?.deferredPercentage,stock=resolveLoadInventory(ex?.percentageInventory);
-    return d?.policyVersion===discoveryPolicy&&(Object.keys(d).sort().join(',')==='policyVersion,restSeconds'||
-        Object.keys(d).sort().join(',')==='policyVersion,preparationRole,restSeconds'&&d.preparationRole===ex.role)&&
+    return d?.policyVersion===discoveryPolicy&&Object.keys(d).every(k=>['policyVersion','preparationRole','restSeconds','lateEntry'].includes(k))&&
+        (d.preparationRole===undefined||d.preparationRole===ex.role)&&
+        (d.lateEntry===undefined||validPercentageLateEntry(d.lateEntry,ex.percentageProtocol)&&!input.percentageDiscoverySequence)&&
         key(input?.planId)&&!input.freestyle&&!input.shortSession&&!input.temporarySession&&!input.interruptionReturn&&
         !input.sessionSubstitution&&!input.peakEvent&&!input.executionGroups?.some(g=>g.optionIds.includes(ex.identity.slotId))&&
         !isUnconfiguredWorkoutIdentity(ex.identity)&&!ex.percentageBasis&&!ex.firstExposureLoad&&!ex.logicalPercentageStock&&
         !ex.progressionContext&&!ex.strengthScheme&&!ex.technique&&!ex.livePolicy&&!ex.temporaryLoad&&
         !ex.manualEffort&&!ex.legacyPercentage&&!ex.legacyAdvancedIssuance&&ex.role?.endsWith('_strength')&&
         stock.status==='inventory_ready'&&stock.unit===ex.unit&&stock.loads.some(n=>n>0)&&
-        eq(ex.targets,deferredPercentageTargets(ex.percentageProtocol,ex.unit,d.restSeconds,d.preparationRole));
+        eq(ex.targets,deferredPercentageTargets(ex.percentageProtocol,ex.unit,d.restSeconds,d.preparationRole,d.lateEntry));
 }
 export function sameWorkoutPercentageReview(state,{slotId,basisRevision}={}){
     const ex=state?.issuance?.exercises?.find(e=>e.identity.slotId===slotId);
@@ -57,7 +59,8 @@ export function sameWorkoutPercentageReview(state,{slotId,basisRevision}={}){
     const load=Math.floor(n*90/3000)/100;
     const discovery={policyVersion:discoveryPolicy,workoutId:state.workoutId,rowId:calibration.id,
         sourceIdentity:structuredClone(ex.identity),actual:structuredClone(actual),completedAt:calibration.completedAt,
-        estimated1RM:n/3000,proposedTrainingMax:load};
+        estimated1RM:n/3000,proposedTrainingMax:load,
+        ...(ex.deferredPercentage.lateEntry?{lateEntry:structuredClone(ex.deferredPercentage.lateEntry)}:{})};
     const basis={approved:true,planId:state.issuance.planId,blockId:ex.percentageProtocol.blockId,kind:'training_max',
         identity:structuredClone(ex.identity),revision:basisRevision,approvedAt:state.lastEventAt,load,unit:ex.unit,discovery};
     const review=reviewProtocolLoads({protocol:ex.percentageProtocol,basis,identity:ex.identity,planId:basis.planId,

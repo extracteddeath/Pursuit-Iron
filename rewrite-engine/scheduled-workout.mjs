@@ -81,6 +81,34 @@ function verifiedAbandonedCalibration(workspace,snapshot){
         !(workspace.extensionReceipts??[]).some(r=>r.workoutId===snapshot.workoutId)&&
         JSON.stringify(receipts.warmupReceipts)===JSON.stringify((workspace.warmupReceipts??[]).filter(r=>r.workoutId===snapshot.workoutId));
 }
+// The sole exception to first-week discovery is a replay-proven, explicitly
+// omitted initial slot. Require exact completed calendar linkage and all
+// published receipts, not a saved omission flag or a missing history row.
+function verifiedPercentageLateEntry(workspace,plan,protocol,identity,inventory,asOf){
+    if(!['rippler','jt'].includes(protocol?.scheme)||protocol.week<2||!plan)return null;
+    const first=planWeekHistory(plan).find(w=>w.blockId===protocol.blockId&&w.weekInBlock===1);
+    const days=first?.sessions.filter(d=>d.exercises.some(e=>e.slotId===identity.slotId&&e.exerciseId===identity.exerciseId))??[];
+    if(first?.status!=='completed'||days.length!==1)return null;
+    const prior=days[0].exercises.find(e=>e.slotId===identity.slotId)?.prescription?.percentageProtocol;
+    if(!prior||prior.scheme!==protocol.scheme||prior.tier!==protocol.tier||prior.weeks!==protocol.weeks||prior.week!==1)return null;
+    const entries=plan.calendar?.entries.filter(e=>e.weekId===first.id&&e.dayId===days[0].dayId)??[];
+    if(entries.length!==1||entries[0].status!=='completed')return null;
+    const snapshots=(workspace.finishedWorkouts??[]).filter(w=>w.workoutId===entries[0].workoutId);
+    if(snapshots.length!==1)return null;
+    const snap=snapshots[0],replay=restoreWorkout(snap);
+    if(replay.status!=='session_ready'||replay.state.status!=='finished'||JSON.stringify(replay.state)!==JSON.stringify(snap)||
+        snap.finishedAt>asOf||snap.issuance.planId!==plan.id||snap.issuance.weekId!==first.id||snap.issuance.dayId!==days[0].dayId||
+        snap.partialPercentageCompletion?.slotId!==identity.slotId)return null;
+    const issued=snap.issuance.exercises.find(e=>e.identity.slotId===identity.slotId);
+    if(!issued||JSON.stringify(issued.identity)!==JSON.stringify(identity)||JSON.stringify(issued.percentageProtocol)!==JSON.stringify(prior)||
+        JSON.stringify(issued.percentageInventory)!==JSON.stringify(inventory))return null;
+    const receipts=workoutReceipts(replay.state);
+    if(receipts.status!=='receipts_ready'||receipts.receipts.length!==1||receipts.receipts.some(r=>r.identity.slotId===identity.slotId)||
+        !['receipts','extensionReceipts','warmupReceipts'].every(k=>JSON.stringify(receipts[k])===
+            JSON.stringify((workspace[k==='receipts'?'coachingReceipts':k]??[]).filter(r=>r.workoutId===snap.workoutId))))return null;
+    return {policyVersion:'percentage-late-entry-v1',fromWeek:2,omittedWorkoutId:snap.workoutId,
+        omissionEventId:snap.partialPercentageCompletion.eventId};
+}
 // A registry record created by an in-workout event is not standalone
 // authority. Later issuance must reconcile the precise original event,
 // unchanged source actual, and all published receipts from that workout.
@@ -97,6 +125,12 @@ export function verifySameWorkoutPercentageBasis(workspace,basis,asOf){
     if(!decision||JSON.stringify(decision.basis)!==JSON.stringify(basis)||source?.kind!=='warmup'||
         source.status!=='performed'||JSON.stringify(source.actual)!==JSON.stringify(d.actual)||
         source.completedAt!==d.completedAt)return false;
+    if(d.lateEntry!==undefined){
+        const issued=state.issuance.exercises.find(e=>e.identity.slotId===basis.identity.slotId);
+        const plan=planFor(workspace,basis.planId);
+        if(!issued||JSON.stringify(issued.deferredPercentage?.lateEntry)!==JSON.stringify(d.lateEntry)||
+            JSON.stringify(verifiedPercentageLateEntry(workspace,plan,issued.percentageProtocol,basis.identity,issued.percentageInventory,asOf))!==JSON.stringify(d.lateEntry))return false;
+    }
     const receipts=workoutReceipts(state);
     return receipts.status==='receipts_ready'&&
         ['receipts','extensionReceipts','warmupReceipts'].every(k=>JSON.stringify(receipts[k])===
@@ -1043,18 +1077,20 @@ function startWorkout(workspace,request,shadow){
             if(discoverySlots?.includes(e.slotId)){
                 // A missing working receipt must not masquerade as a fresh exposure.
                 // Only a uniquely replayed and reconciled abandoned calibration is ignored.
-                const evidenceProblem=checkKnownEvidence(identity,inventory.unit);
+                const lateEntry=protocol.week===2&&discoverySlots.length===1&&!discoverySequence?
+                    verifiedPercentageLateEntry(workspace,plan,protocol,identity,b.inventory,request.issuedAt):null;
+                const evidenceProblem=lateEntry?null:checkKnownEvidence(identity,inventory.unit);
                 if(evidenceProblem)return fail(evidenceProblem,e.slotId);
                 const rows=planWeekHistory(plan).filter(w=>w.blockId===protocol.blockId);
                 if(registered||b.percentageBasis!==undefined||b.calibrationLoad!==undefined||b.manualInventory!==undefined||
-                    returning||temporaryRequest||bindings.status!=='gym_bindings_ready'||protocol.week!==1||
+                    returning||temporaryRequest||bindings.status!=='gym_bindings_ready'||protocol.week!==1&&!lateEntry||
                     requiresSupplementalBasis(plan,protocol.blockId,identity.exerciseId)||texasSlots(plan,protocol.blockId,identity.exerciseId).length>=3||
-                    rows.length!==protocol.weeks||rows.some((w,i)=>w.weekInBlock!==i+1||w.status!=='planned')||
-                    planWeekHistory(plan).some(w=>w.absoluteWeek<week.absoluteWeek&&w.sessions.some(d=>d.exercises.some(x=>x.slotId===e.slotId&&x.exerciseId===e.exerciseId&&x.prescription?.percentageProtocol)))||
+                    rows.length!==protocol.weeks||rows.some((w,i)=>w.weekInBlock!==i+1||w.status!==(lateEntry&&i===0?'completed':'planned'))||
+                    planWeekHistory(plan).some(w=>w.absoluteWeek<week.absoluteWeek&&(!lateEntry||w.blockId!==protocol.blockId)&&w.sessions.some(d=>d.exercises.some(x=>x.slotId===e.slotId&&x.exerciseId===e.exerciseId&&x.prescription?.percentageProtocol)))||
                     (workspace.coachingReceipts??[]).some(x=>x.identity?.exerciseId===identity.exerciseId&&x.identity?.gymId===identity.gymId&&x.identity?.equipmentInstanceId===identity.equipmentInstanceId&&x.identity?.attachmentId===identity.attachmentId))
                     return fail('UNISSUED_REGISTERED_INITIAL_PERCENTAGE_DISCOVERY_REQUIRED',e.slotId);
                 const preparationRole=plan.preferences.includeWarmups?p.role:undefined;
-                const targets=deferredPercentageTargets(protocol,inventory.unit,p.restSeconds,preparationRole);
+                const targets=deferredPercentageTargets(protocol,inventory.unit,p.restSeconds,preparationRole,lateEntry??undefined);
                 if(!targets||targets.filter(t=>t.kind==='working').length!==e.sets)return fail('DEFERRED_PERCENTAGE_PRESCRIPTION_UNRESOLVED',e.slotId);
                 const setupSeconds=warmupSetupSeconds(e,targets.filter(t=>t.kind==='warmup'));
                 if(setupSeconds===null)return fail('WORKOUT_TIMING_UNRESOLVED',e.slotId);
@@ -1064,8 +1100,9 @@ function startWorkout(workspace,request,shadow){
                 timingExercises.push({...e,setupSeconds});
                 exercises.push({identity,unit:inventory.unit,role:p.role,activeSeconds:e.activeSeconds,
                     percentageProtocol:structuredClone(protocol),percentageInventory:structuredClone(b.inventory),
-                    deferredPercentage:{policyVersion:discoveryPolicy,restSeconds:p.restSeconds,...(preparationRole?{preparationRole}:{})},targets});
-                reviews.push({slotId:e.slotId,reason:'SAME_WORKOUT_PERCENTAGE_CALIBRATION_REQUIRED',referenceId:null});
+                    deferredPercentage:{policyVersion:discoveryPolicy,restSeconds:p.restSeconds,...(preparationRole?{preparationRole}:{}),
+                        ...(lateEntry?{lateEntry}:{})},targets});
+                reviews.push({slotId:e.slotId,reason:lateEntry?'SAME_WORKOUT_PERCENTAGE_LATE_ENTRY_REQUIRED':'SAME_WORKOUT_PERCENTAGE_CALIBRATION_REQUIRED',referenceId:lateEntry?.omittedWorkoutId??null});
                 continue;
             }
             if(plan.trainingMaxBases!==undefined&&(!registered||
@@ -2212,13 +2249,17 @@ export function reviewScheduledPercentageDiscovery(workspace,{expectedWorkspaceR
         return fail('EXACT_DEFERRED_PERCENTAGE_STOCK_REQUIRED');
     const block=planWeekHistory(plan).filter(w=>w.blockId===review.basis.blockId),forecasts=[];
     if(block.length!==ex.percentageProtocol.weeks)return fail('EXACT_DEFERRED_PERCENTAGE_BLOCK_REQUIRED');
+    const lateEntry=ex.deferredPercentage.lateEntry,fromWeek=lateEntry?.fromWeek??1;
+    if(lateEntry&&JSON.stringify(verifiedPercentageLateEntry(workspace,plan,ex.percentageProtocol,identity,ex.percentageInventory,state.lastEventAt))!==JSON.stringify(lateEntry))
+        return fail('EXACT_PERCENTAGE_OMISSION_REPLAY_REQUIRED');
     for(const [i,w] of block.entries()){
         const rows=w.sessions.flatMap(d=>d.exercises.filter(e=>e.slotId===slotId&&e.exerciseId===identity.exerciseId));
         const protocol=rows[0]?.prescription.percentageProtocol;
         if(rows.length!==1||protocol?.week!==i+1||protocol.scheme!==ex.percentageProtocol.scheme||
-            protocol.tier!==ex.percentageProtocol.tier||w.status!==(i===0?'issued':'planned')||
-            (i===0&&JSON.stringify(protocol)!==JSON.stringify(ex.percentageProtocol)))
+            protocol.tier!==ex.percentageProtocol.tier||w.status!==(i+1<fromWeek?'completed':i+1===fromWeek?'issued':'planned')||
+            (i+1===fromWeek&&JSON.stringify(protocol)!==JSON.stringify(ex.percentageProtocol)))
             return fail('EXACT_DEFERRED_PERCENTAGE_BLOCK_REQUIRED');
+        if(i+1<fromWeek)continue;
         const forecast=reviewProtocolLoads({protocol,basis:review.basis,identity,planId:plan.id,inventory:ex.percentageInventory,asOf:review.basis.approvedAt});
         if(forecast.status!=='progression_review')return fail('SAME_WORKOUT_PERCENTAGE_BLOCK_FORECAST_UNRESOLVED',forecast);
         forecasts.push({weekId:w.id,targets:forecast.targets});
@@ -2274,6 +2315,10 @@ function applyScheduledWorkoutEventInternal(workspace,request,clockReviewed){
     const source=planFor(workspace,state.issuance.planId);
     if(!source||!validateCalendar(source))return fail('ISSUED_PLAN_MISSING');
     if(!activePercentageRegistryMatches(source,state))return fail('SAME_WORKOUT_PERCENTAGE_REGISTRY_RECONCILIATION_REQUIRED');
+    for(const ex of state.issuance.exercises.filter(e=>e.deferredPercentage?.lateEntry)){
+        if(JSON.stringify(verifiedPercentageLateEntry(workspace,source,ex.percentageProtocol,ex.identity,ex.percentageInventory,event.at))!==JSON.stringify(ex.deferredPercentage.lateEntry))
+            return fail('EXACT_PERCENTAGE_OMISSION_REPLAY_REQUIRED');
+    }
     const entry=source.calendar?.entries.find(e=>e.workoutId===state.workoutId&&e.status==='issued');
     if(!entry||entry.weekId!==state.issuance.weekId||entry.dayId!==state.issuance.dayId)
         return fail('ISSUED_CALENDAR_LINK_MISSING');

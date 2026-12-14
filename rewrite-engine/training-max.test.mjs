@@ -408,7 +408,7 @@ for(const [scheme,tier,expectedLoads,withWarmups=false] of [['531','t1',[75,85,9
 });
 
 
-async function twoSlotCalibrationJourney(withWarmups,sequential,permanentStop=false,retryRecovery=false){
+async function twoSlotCalibrationJourney(withWarmups,sequential,permanentStop=false,retryRecovery=false,lateEntry=false){
     const {reviewGymRegistryUpdate,applyGymRegistryUpdate}=await import('./gym-registry.mjs');
     const {createTrainingScreenSession}=await import('./browser-training-screen.mjs');
     const {createBrowserTrainingController}=await import('./browser-training-controller.mjs');
@@ -474,6 +474,61 @@ async function twoSlotCalibrationJourney(withWarmups,sequential,permanentStop=fa
         assert.equal((await screen.reviewInitialPercentageBasis({workspaceRevision:w.revision,scopeId:slots[1],
             gymId:'g',equipmentInstanceId:'bar',attachmentId:'none',load:125})).reason,'PERCENTAGE_BASIS_VIEW_STALE_OR_ACTIVE');
         assert.deepEqual(w,saved);
+        if(lateEntry){
+            const stop=(accepted=true,slotId=slots[1])=>screen.finishPartialSameWorkoutPercentage({
+                workspaceRevision:w.revision,workoutRevision:w.activeWorkout.revision,slotId,accepted});
+            assert.equal((await stop(false)).reason,'EXACT_PARTIAL_PERCENTAGE_COMPLETION_REQUIRED');
+            assert.equal((await stop(true,slots[0])).reason,'EXACT_PARTIAL_PERCENTAGE_COMPLETION_REQUIRED');
+            failCAS=true;assert.equal((await stop()).reason,'CONCURRENT_WORKSPACE_CHANGE');failCAS=false;assert.deepEqual(w,saved);
+            assert.equal((await stop()).status,'training_ready');
+            assert.equal(w.activeWorkout,null);
+            const done=w.finishedWorkouts.at(-1),receipts=workoutReceipts(restoreWorkout(done).state);
+            assert.deepEqual(restoreWorkout(done).state,done);
+            assert.deepEqual(done.partialPercentageCompletion.omittedWorkingRowIds,pending.map(r=>r.id));
+            assert.equal(receipts.receipts.length,1);assert.equal(receipts.receipts[0].sets.length,5);
+            assert.deepEqual(receipts.receipts,w.coachingReceipts);
+            assert.deepEqual(receipts.receipts[0].sets.map(s=>[s.load,s.reps,s.rir]),
+                saved.activeWorkout.rows.filter(r=>r.kind==='working'&&r.identity.slotId===slots[0]).map(r=>[r.actual.load,r.actual.reps,r.actual.rir]));
+            assert.equal(receipts.warmupReceipts.length,auxiliaryCount);
+            assert.deepEqual(receipts.warmupReceipts,w.warmupReceipts);
+            assert.deepEqual(w.plans[0].trainingMaxBases,[first.basis]);
+            assert.equal(w.plans[0].weeks[0].status,'completed');
+            const closed=structuredClone(w);
+            day='2026-12-08';elapsedMs=0;screen=reopen();await screen.read();
+            assert.notEqual((await screen.reviewStart({workspaceRevision:w.revision})).status,'workout_start_review');
+            const nextReview=()=>screen.reviewStart({workspaceRevision:w.revision,percentageDiscoverySlotIds:[slots[1]]});
+            for(const corruption of ['missing','changed','forgedReceipt']){
+                w=structuredClone(closed);
+                if(corruption==='missing')w.finishedWorkouts=[];
+                if(corruption==='changed')w.finishedWorkouts[0].partialPercentageCompletion.eventId='forged';
+                if(corruption==='forgedReceipt')w.coachingReceipts.push({...structuredClone(w.coachingReceipts[0]),identity:{...w.coachingReceipts[0].identity,slotId:slots[1],exerciseId:'rdl'},receiptId:'fake'});
+                const damaged=structuredClone(w);screen=reopen();await screen.read();
+                assert.notEqual((await nextReview()).status,'workout_start_review');
+                assert.deepEqual(w,damaged);
+            }
+            w=JSON.parse(JSON.stringify(closed));screen=reopen();await screen.read();
+            const next=await nextReview();assert.equal(next.status,'workout_start_review',JSON.stringify(next).slice(0,4000));
+            assert.equal((await screen.acceptStart()).status,'training_ready');
+            const late=w.activeWorkout.issuance.exercises.find(e=>e.identity.slotId===slots[1]).deferredPercentage.lateEntry;
+            assert.equal(late.omittedWorkoutId,done.workoutId);assert.equal(late.fromWeek,2);
+            const second=await calibrate(slots[1],125);
+            assert.deepEqual(second.basis.discovery.lateEntry,late);assert.equal(second.forecasts.length,2);
+            assert.equal((await approve(second)).status,'training_ready');
+            for(const row of w.activeWorkout.rows.filter(r=>r.status==='pending')){
+                assert.equal((await event('complete',{rowId:row.id,actual:{load:row.target.load,reps:row.target.reps,rir:row.target.rir,unit:'lb'}})).status,'training_ready');
+            }
+            assert.equal((await event('finish')).status,'training_ready');
+            assert.deepEqual(w.finishedWorkouts[0],closed.finishedWorkouts[0]);
+            assert.deepEqual(w.coachingReceipts[0],closed.coachingReceipts[0]);
+            assert.equal(w.coachingReceipts.filter(r=>r.identity.slotId===slots[1]).length,1);
+            assert.equal(w.coachingReceipts.find(r=>r.identity.slotId===slots[1]).percentageProtocol.week,2);
+            day='2026-12-15';elapsedMs=0;w=JSON.parse(JSON.stringify(w));screen=reopen();await screen.read();
+            const third=await screen.reviewStart({workspaceRevision:w.revision});assert.equal(third.status,'workout_start_review',JSON.stringify(third).slice(0,4000));
+            assert.equal((await screen.acceptStart()).status,'training_ready');
+            assert.deepEqual(w.activeWorkout.issuance.exercises.map(e=>e.percentageBasis.load),[116.55,138.75]);
+            console.log('M3E_PERMANENT_PARTIAL_PERCENTAGE_LATE_ENTRY',JSON.stringify({actualScreen:true,withWarmups,preservedWorkingSets:5,omittedWorkingSets:3,noFabricatedReceipt:true,corruptOmissionRefused:true,atomicConsent:true,lateWeek:2,thirdWeekIssuance:true,coldReplay:true}));
+            return;
+        }
         if(retryRecovery){
             w=JSON.parse(JSON.stringify(w));screen=reopen();await screen.read();
             const retry=(accepted=true,sourceRowId=calibration.id)=>screen.retrySameWorkoutPercentage({
@@ -595,3 +650,5 @@ for(const [withWarmups,sequential] of [[false,false],[true,false],[false,true],[
 test('permanent stop after actual percentage work and an unusable second calibration preserves the issued occurrence',()=>twoSlotCalibrationJourney(false,true,true));
 
 for(const withWarmups of [false,true])test('permanent stop after actual percentage work permits a reviewed additional real calibration attempt'+(withWarmups?' with preparation':''),()=>twoSlotCalibrationJourney(withWarmups,true,true,true));
+
+for(const withWarmups of [false,true])test('permanent stop after actual percentage work closes only the omitted slot and issues weeks two and three'+(withWarmups?' with preparation':''),()=>twoSlotCalibrationJourney(withWarmups,true,true,false,true));

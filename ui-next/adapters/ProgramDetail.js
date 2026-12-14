@@ -75,6 +75,8 @@ export class ProgramDetailAdapter extends Adapter{
         const tabs=['Overview','Lifts','Muscles'];
         return {
             st:{},stl:[],planName:lib?.name??p.name??'Program',
+            // Training maxes only matter for programs with percentage lifts.
+            tmOn:(plan.trainingMaxBases?.length??0)>0||plan.weeks.some(w=>w.sessions.some(x=>x.exercises.some(e=>e.prescription?.percentageProtocol))),
             sub:'Block '+(bi+1)+' of '+blocks.length+' · week '+cur.weekInBlock+' of '+block.length+' · '+phaseTitle(cur.phase),
             tabs:tabs.map((t,k)=>({t,on:k===S.tab?'true':'false',bg:k===S.tab?'var(--s)':'transparent',pick:()=>set({tab:k})})),
             t0:S.tab===0,t1:S.tab===1,t2:S.tab===2,

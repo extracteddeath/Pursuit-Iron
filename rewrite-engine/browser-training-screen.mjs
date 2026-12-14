@@ -727,7 +727,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             }else if(result.reason!=='PERSISTENCE_RESULT_UNKNOWN')coachingDeclineRetry=null;
             return result;
         }),
-        acceptPlanSettings:({fingerprint,accepted,queuedPreferenceFingerprint,queuedDoseLossFingerprint,futureIntentConsentFingerprint,futureTopologyConsentFingerprint}={})=>exclusive(async()=>{
+        acceptPlanSettings:({fingerprint,accepted,queuedPreferenceFingerprint,queuedDoseLossFingerprint,futureIntentConsentFingerprint,futureTopologyConsentFingerprint,reconsideredDeclineId}={})=>exclusive(async()=>{
             if(coachingDeclineRetry)return refuse('COACHING_DECLINE_RETRY_REQUIRED');
             if(accepted!==true||!planReview||fingerprint!==planReview.review.approvalFingerprint)
                 return refuse('EXACT_PLAN_SETTINGS_APPROVAL_REQUIRED');
@@ -743,6 +743,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             if(topology&&futureTopologyConsentFingerprint!==review.proposal.transition.futureTopologyConsentFingerprint)
                 return refuse('EXACT_FUTURE_TOPOLOGY_CONSENT_REQUIRED');
             const result=await controller.acceptPlan(review,{accepted:true,fingerprint,
+                ...(reconsideredDeclineId!==undefined?{reconsideredDeclineId}:{}),
                 ...(queued?{queuedPreferenceFingerprint,queuedDoseLossFingerprint}:{}),
                 ...(future?{futureIntentConsentFingerprint}:{}),...(topology?{futureTopologyConsentFingerprint}:{})},id,{selectPlan:true,recordedAt:clock().wallMs});
             if(['transaction_committed','transaction_already_applied'].includes(result.status)){

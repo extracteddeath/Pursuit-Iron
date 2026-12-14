@@ -2725,6 +2725,22 @@ for(const scenario of ['ordinary','focused','composed','composed_recovery'])test
     const retry=await createBrowserTrainingController(store).declineCoachingReview(decline,
         {operationId:declined.receipt.id,fingerprint:decline.approvalFingerprint,declined:true,recordedAt:declined.receipt.decision.recordedAt});
     assert.equal(retry.status,'coaching_decline_already_recorded');
+    const reconsider=()=>screen.reviewPlanSettings({workspaceRevision:w.revision,kind:'coaching',preset:'guided'});
+    const renewedProposal=await reconsider();assert.equal(renewedProposal.status,'operation_review');
+    const beforeLink=structuredClone(w);
+    assert.equal((await screen.acceptPlanSettings({fingerprint:renewedProposal.approvalFingerprint,accepted:true,reconsideredDeclineId:'unrelated'})).reason,'EXACT_COACHING_RECONSIDERATION_REQUIRED');
+    assert.deepEqual(w,beforeLink);
+    const exact=await reconsider();assert.equal(exact.status,'operation_review');
+    const approved=await screen.acceptPlanSettings({fingerprint:exact.approvalFingerprint,accepted:true,reconsideredDeclineId:declined.receipt.id});
+    assert.equal(approved.status,'transaction_committed',JSON.stringify(approved).slice(0,3000));
+    w=JSON.parse(JSON.stringify(w));screen=reopen();await screen.read();
+    const lineage=await screen.readCoachingDecisionHistory({workspaceRevision:w.revision});
+    assert.equal(lineage.total,5);assert.equal(lineage.entries[0].reconsiders,declined.receipt.id);
+    assert.equal(lineage.entries[1].outcome,'declined');assert.equal(lineage.entries[1].reconsideredBy,approved.receipt.id);
+    const invalidLineage=structuredClone(w);invalidLineage.operationJournal.find(r=>r.id===approved.receipt.id).decision.reconsiders='forged';
+    const invalidController=createBrowserTrainingController({read:async()=>invalidLineage,compareAndSwap:async()=>{throw Error('read-only');}});
+    assert.equal((await invalidController.readCoachingDecisionHistory({workspaceRevision:w.revision,planId:w.plans[0].id})).reason,'INVALID_COACHING_RECONSIDERATION_LINK');
+    console.log('M3E_COACHING_RECONSIDERATION_LINEAGE',JSON.stringify({actualScreen:true,explicitLink:true,declineRetained:true,exactCandidate:true,wrongLinkRefused:true,coldReplay:true,forgeryRefused:true}));
     console.log('M3E_COACHING_EXPLICIT_DECLINE',JSON.stringify({actualScreen:true,explicit:true,wrongConsentRefused:true,noProgramChange:true,
         noHistoryChange:true,coldReplay:true,idempotent:true,notUndoable:true,noResultRevision:true}));
     console.log('M3E_COACHING_DECISION_HISTORY',JSON.stringify({actualBuilder:true,actualScreen:true,approved:2,undone:1,

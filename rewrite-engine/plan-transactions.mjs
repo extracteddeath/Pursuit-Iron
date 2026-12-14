@@ -11,6 +11,19 @@ const validJournal=w=>Array.isArray(journal(w))&&journal(w).every(e=>key(e?.id)&
 const coachingOperations=new Set(['configure_continuous','migrate_continuous','configure_phase_strategy','advance_continuous',
     'advance_legacy_queued_round','advance_future_intent','advance_future_topology','resolve_volume_experiment']);
 const validTime=n=>Number.isSafeInteger(n)&&n>=0&&n<=8640000000000000;
+const hash=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
+// A new exact approval may explicitly reconsider an earlier declined
+// candidate only when the proposed plan bytes and source revision match.
+// This is a link between two actual dispositions, not inferred supersession.
+async function candidateFingerprint(review){
+    const p=review.proposal;
+    return fingerprint({operation:p.operation,sourcePlanId:p.sourcePlanId,sourcePlanRevision:p.sourcePlanRevision,plan:p.plan});
+}
+function validReconsideration(c,d){
+    return d?.kind==='decline'&&c.planId===d.planId&&c.operation===d.operation&&
+        c.workspaceRevision>d.workspaceRevision&&c.decision?.sourcePlanRevision===d.decision?.sourcePlanRevision&&
+        hash(c.decision?.candidateFingerprint)&&c.decision.candidateFingerprint===d.decision?.candidateFingerprint;
+}
 function decisionMetadata(review,recordedAt){
     const p=review.proposal,t=p.transition??{};
     const firstNew=p.plan.weeks.find(w=>w.id===t.phaseSelection?.nextWeekId)??p.plan.weeks.at(-1);
@@ -38,6 +51,9 @@ export async function readCoachingDecisionHistory(workspace,{workspaceRevision,p
     for(const c of commits){
         if(!Number.isSafeInteger(c.workspaceRevision)||c.workspaceRevision<1||c.workspaceRevision>workspace.revision||
             (c.decision!==undefined&&!validDecision(c.decision)))return fail('INVALID_COACHING_DECISION_RECEIPT');
+        if(c.decision?.reconsiders!==undefined&&(!validReconsideration(c,receipts.find(r=>r.id===c.decision.reconsiders))||
+            commits.filter(r=>r.decision?.reconsiders===c.decision.reconsiders).length!==1))
+            return fail('INVALID_COACHING_RECONSIDERATION_LINK');
         const undos=receipts.filter(r=>r.kind==='undo'&&r.commitId===c.id);
         if(undos.length>1||undos.some(u=>u.planId!==c.planId||u.approvalFingerprint!==c.approvalFingerprint||
             !Number.isSafeInteger(u.workspaceRevision)||u.workspaceRevision<=c.workspaceRevision||u.workspaceRevision>workspace.revision||
@@ -51,6 +67,7 @@ export async function readCoachingDecisionHistory(workspace,{workspaceRevision,p
             await fingerprint(payload(workspace))===inverse.afterPayloadFingerprint;
         entries.push({operationId:c.id,operation:c.operation,outcome:u?'undone':'approved',reason:c.decision?.reason??c.operation,
             recordedAt:c.decision?.recordedAt??null,sourcePlanRevision:c.decision?.sourcePlanRevision??null,
+            ...(c.decision?.reconsiders?{reconsiders:c.decision.reconsiders}:{}),
             resultPlanRevision:c.decision?.resultPlanRevision??null,workspaceRevision:c.workspaceRevision,
             undo:u?{operationId:u.id,recordedAt:u.decision?.recordedAt??null,resultPlanRevision:u.decision?.resultPlanRevision??null,
                 workspaceRevision:u.workspaceRevision}:null,mayUndo:!!mayUndo});
@@ -64,7 +81,8 @@ export async function readCoachingDecisionHistory(workspace,{workspaceRevision,p
             return fail('INVALID_COACHING_DECLINE_RECEIPT');
         entries.push({operationId:d.id,operation:d.operation,outcome:'declined',reason:d.decision.reason,
             recordedAt:d.decision.recordedAt,sourcePlanRevision:d.decision.sourcePlanRevision,resultPlanRevision:null,
-            workspaceRevision:d.workspaceRevision,undo:null,mayUndo:false});
+            workspaceRevision:d.workspaceRevision,undo:null,mayUndo:false,
+            ...(commits.find(c=>c.decision?.reconsiders===d.id)?{reconsideredBy:commits.find(c=>c.decision?.reconsiders===d.id).id}:{})});
     }
     const positions=new Map(receipts.map((r,i)=>[r.id,i]));
     entries.sort((a,b)=>positions.get(b.operationId)-positions.get(a.operationId));
@@ -90,13 +108,25 @@ export async function commitPlanReview(store,review,approval,operationId,{select
         const existing=journal(current).find(r=>r.id===operationId);
         if(existing)return existing.kind==='commit'&&existing.approvalFingerprint===review.approvalFingerprint?
             replay(current,existing):fail('OPERATION_ID_CONFLICT');
+        const reconsider=approval.reconsideredDeclineId;
+        let candidate;
+        if(reconsider!==undefined){
+            if(!key(reconsider)||!coachingOperations.has(review.proposal?.operation))return fail('EXACT_COACHING_RECONSIDERATION_REQUIRED');
+            const earlier=journal(current).find(r=>r.id===reconsider);
+            candidate=await candidateFingerprint(review);
+            const synthetic={planId:review.proposal.plan.id,operation:review.proposal.operation,workspaceRevision:current.revision+1,
+                decision:{sourcePlanRevision:review.proposal.sourcePlanRevision,candidateFingerprint:candidate}};
+            if(!validReconsideration(synthetic,earlier)||journal(current).some(r=>r.decision?.reconsiders===reconsider))
+                return fail('EXACT_COACHING_RECONSIDERATION_REQUIRED');
+        }
         const applied=await applyPlanOperation(current,review,approval);
         if(applied.status!=='operation_applied_for_persistence')return fail(applied.reason,applied.detail);
         const next=applied.workspace,planId=review.proposal.plan.id;
         const before=current.plans.find(p=>p.id===planId)??null;
         const receipt={id:operationId,kind:'commit',operation:review.proposal.operation,planId,
             approvalFingerprint:review.approvalFingerprint,workspaceRevision:next.revision,
-            ...(coachingOperations.has(review.proposal.operation)?{decision:decisionMetadata(review,recordedAt)}:{})};
+            ...(coachingOperations.has(review.proposal.operation)?{decision:{...decisionMetadata(review,recordedAt),
+                ...(reconsider!==undefined?{candidateFingerprint:candidate,reconsiders:reconsider}:{})}}:{})};
         next.operationJournal=[...structuredClone(journal(current)),receipt];
         // Browser creation and plan acceptance select their resulting plan
         // in the same CAS, not a second write after the review is saved.
@@ -196,7 +226,7 @@ export async function declineCoachingReview(store,review,request){
         const {resultPlanRevision:proposedPlanRevision,...metadata}=decisionMetadata(review,request.recordedAt);
         const receipt={id:request.operationId,kind:'decline',operation:review.proposal.operation,
             planId:review.proposal.sourcePlanId,approvalFingerprint:request.fingerprint,
-            workspaceRevision:next.revision,decision:{...metadata,proposedPlanRevision}};
+            workspaceRevision:next.revision,decision:{...metadata,proposedPlanRevision,candidateFingerprint:await candidateFingerprint(review)}};
         next.operationJournal=[...structuredClone(journal(w)),receipt];
         const swapped=await store.compareAndSwap({revision:w.revision,fingerprint:await fingerprint(w)},next);
         if(swapped!==true){

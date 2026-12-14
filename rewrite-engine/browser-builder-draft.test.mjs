@@ -2370,13 +2370,13 @@ test('actual named tiered builder partial completion preserves accessories and i
         equipment:['barbell','bench','rack','dumbbell','machine','cable','smith','inclinebench','leg_press','bands'],
         musclePriorities:{},excludedExerciseIds:[],anchors:[],phases:[{phase:'hypertrophy_accumulation',weeks:3}]},scheme,4);
     const normal=normalizeBuilderChoices(q);assert.equal(normal.status,'builder_ready',normal.reason);
-    let w={revision:0,plans:[],history:[]},serial=0,elapsedMs=0,day='2026-12-01';
+    let w={revision:0,plans:[],history:[]},serial=0,elapsedMs=0,day='2026-12-01',timebaseId='builder-partial';
     const store={read:async()=>structuredClone(w),compareAndSwap:async(expected,next)=>{
         if(expected.revision!==w.revision||expected.fingerprint!==await fingerprint(w))return false;
         w=structuredClone(next);return true;
     }};
     const reopen=()=>createTrainingScreenSession(createBrowserTrainingController(store),{today:()=>day,
-        clock:()=>({timebaseId:'builder-partial',elapsedMs,wallMs:Date.parse(day+'T15:00Z')+elapsedMs}),
+        clock:()=>({timebaseId,elapsedMs,wallMs:Date.parse(day+'T15:00Z')+elapsedMs}),
         newId:()=> 'builder-partial-'+(++serial)});
     let screen=reopen();await screen.read();
     const create=await screen.reviewCreatePlan({...normal,workspaceRevision:w.revision});
@@ -2501,8 +2501,26 @@ test('actual named tiered builder partial completion preserves accessories and i
         const rows=w.activeWorkout.rows.filter(r=>r.identity.slotId===skipSlot&&r.kind==='working');
         assert.ok(rows.length>0&&rows.every(r=>r.target.load===null));
     }
-    const late=await performCalibration(secondary.slotId,150);
+    const beforeReopen=await performCalibration(secondary.slotId,150);
+    assert.equal(beforeReopen.status,'same_workout_percentage_review',JSON.stringify(beforeReopen));
+    const actualBefore=structuredClone(w.activeWorkout.rows.find(r=>r.id===beforeReopen.basis.discovery.rowId));
+    const beforeClock=structuredClone(w);timebaseId='builder-partial-reopen';elapsedMs+=2000;
+    w=JSON.parse(JSON.stringify(w));screen=reopen();await screen.read();
+    const clockArgs={workspaceRevision:w.revision,workoutRevision:w.activeWorkout.revision,choice:'restart_remaining'};
+    assert.equal((await screen.recoverClock({...clockArgs,accepted:false})).reason,'EXPLICIT_CLOCK_RECOVERY_REQUIRED');
+    assert.deepEqual(w,beforeClock);
+    const recovered=await screen.recoverClock({...clockArgs,accepted:true});
+    assert.equal(recovered.status,'training_ready',JSON.stringify(recovered).slice(0,4000));
+    assert.deepEqual(w.activeWorkout.rows.find(r=>r.id===actualBefore.id),actualBefore);
+    const recoveredState=structuredClone(w);
+    assert.notEqual((await approve(beforeReopen)).status,'training_ready');assert.deepEqual(w,recoveredState);
+    const late=await review(secondary.slotId);
     assert.equal(late.status,'same_workout_percentage_review',JSON.stringify(late));
+    assert.deepEqual(late.basis.discovery,beforeReopen.basis.discovery);
+    assert.equal(late.basis.load,beforeReopen.basis.load);
+    assert.deepEqual(late.targets,beforeReopen.targets);
+    assert.deepEqual(restoreWorkout(w.activeWorkout).state,w.activeWorkout);
+    console.log('M3E_PERCENTAGE_CALIBRATION_CLOCK_RECOVERY',JSON.stringify({scheme,withWarmups,actualScreen:true,exactActual:true,staleApprovalRefused:true,freshReview:true,sameForecast:true,coldReplay:true}));
     assert.equal(late.basis.discovery.lateEntry.omittedWorkoutId,firstSnapshot.workoutId);
     assert.equal((await approve(late)).status,'training_ready');
     for(const row of w.activeWorkout.rows.filter(r=>r.status==='pending'))await log(row);

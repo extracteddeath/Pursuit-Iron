@@ -107,7 +107,7 @@ export class ExercisesAdapter extends Adapter{
             hist:sessions.map(x=>({d:new Date(x.at).toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'}),e:Math.round(Math.max(...x.sets.map(a=>e1(a.load,a.reps)))),s:x.sets.map(a=>a.load+' × '+a.reps)})),
             alts:alts.map(({e,score})=>({n:e.name,m:meta(e),s:Math.round(score*100)+'%'})),
             deadOn:!!st.deadMsg,deadMsg:st.deadMsg??'',deadHide:()=>this.setState({deadMsg:''}),
-            dead0:()=>this.ctx.go('ExerciseEditor',{name:st.q}),dead1:()=>this.ctx.go('ExerciseEditor'),
+            dead0:()=>this.ctx.go('ExerciseEditor',{name:st.q}),dead1:()=>selEx?.id?.startsWith('custom:')?this.ctx.go('ExerciseEditor',{exerciseId:selEx.id}):this.ctx.go('ExerciseEditor'),
             dead2:()=>{},dead3:()=>{},dead4:()=>selEx&&this.ctx.go('LiftDetail',{exerciseId:selEx.id}),dead5:()=>void flipFav(),
             dead6:()=>this.setState({deadMsg:'Never suggest is set per program in Program settings for now.'})
         };

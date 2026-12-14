@@ -1,0 +1,76 @@
+// Edit a logged workout — board HistoryEdit (spec board), params {workoutId}.
+// Session hands over the changed sets (models/history-edit.mjs). Each change is
+// reviewed with reviewHistoryCorrection first so the consequences show before
+// anything is saved (later workouts recalculated, a new PR, issued sessions
+// kept as issued). Save accepts them one at a time, re-reviewing each against
+// the current state. The original entry stays in history.
+// Deleting a workout has no engine command (ENGINE-HANDOFF), so it isn't offered.
+import {Adapter} from '../board.js';
+import {exerciseName,sessionTitle} from '../models/today.mjs';
+import {pendingCorrections,clearPendingCorrections} from '../models/history-edit.mjs';
+
+const num=n=>Number.isInteger(n)?String(n):String(Number(Number(n).toFixed(2)));
+const words=r=>String(r??'').toLowerCase().replace(/_/g,' ');
+
+export class HistoryEditAdapter extends Adapter{
+    constructor(ctx){super(ctx);this.state={reviews:null,msg:null,saving:false,toast:''};this.w=null;}
+    mount(){void this.load();}
+    changes(){
+        const w=this.w;if(!w||pendingCorrections.workoutId!==w.workoutId)return [];
+        return Object.entries(pendingCorrections.edits).map(([rowId,ed])=>{const row=w.rows.find(r=>r.id===rowId);if(!row?.actual)return null;
+            const load=Number(ed.w??row.actual.load),reps=Number(ed.r??row.actual.reps);
+            return load===row.actual.load&&reps===row.actual.reps?null:{row,actual:{...row.actual,load,reps}};}).filter(Boolean);
+    }
+    async review(c){
+        return this.run(()=>this.session.reviewHistoryCorrection({workspaceRevision:this.screen.workspaceRevision,workoutId:this.w.workoutId,
+            workoutRevision:this.w.revision,rowId:c.row.id,actual:c.actual}),{refresh:false});
+    }
+    async load(){
+        const id=this.ctx.params?.workoutId;
+        const h=await this.fetch(rev=>this.session.readHistory({workspaceRevision:rev,limit:1,filter:{workoutId:id}}));
+        this.w=h?.status==='training_history_ready'?h.workouts[0]??null:null;
+        const reviews=[];for(const c of this.changes())reviews.push({c,r:await this.review(c)});
+        this.setState({reviews});
+    }
+    async save(){
+        if(this.state.saving)return;this.setState({saving:true});
+        let n=0;
+        for(const c of this.changes()){
+            const rv=await this.review(c);
+            if(rv?.status!=='history_correction_review'){this.setState({saving:false,msg:{t:'Not saved · '+words(rv?.reason),err:true}});return;}
+            const r=await this.run(()=>this.session.acceptHistoryCorrection({fingerprint:rv.approvalFingerprint,accepted:true}));
+            if(/unresolved|refus/.test(r?.status??'')){this.setState({saving:false,msg:{t:'Stopped after '+n+' · '+words(r?.reason),err:true}});return;}
+            n++;
+            const h=await this.fetch(rev=>this.session.readHistory({workspaceRevision:rev,limit:1,filter:{workoutId:this.w.workoutId}}));
+            if(h?.status==='training_history_ready')this.w=h.workouts[0];
+        }
+        clearPendingCorrections();
+        this.ctx.go('Session',{workoutId:this.w.workoutId});
+    }
+    renderVals(){
+        const S=this.state,set=o=>this.setState(o),w=this.w,scr=this.screen;
+        const plan=scr.view?.plan,ses=w&&plan?.weeks?.find(x=>x.id===w.weekId)?.sessions?.find(x=>x.dayId===w.dayId);
+        const R=S.reviews??[],ok=R.filter(x=>x.r?.status==='history_correction_review'),bad=R.filter(x=>x.r?.status!=='history_correction_review');
+        const setNo=row=>{const same=w.rows.filter(r=>r.identity.slotId===row.identity.slotId&&r.kind===row.kind);return same.indexOf(row)+1;};
+        const later=new Set(ok.flatMap(x=>x.r.correction?.affectedLaterWorkouts??[])).size;
+        const pr=ok.some(x=>x.r.correction?.notifyNewPR);
+        return {
+            st:{s0:true},stl:[],
+            title:w?'Edit '+new Date(w.finishedAt).toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'}):'Edit workout',
+            sub:(ses?sessionTitle(ses):'Workout')+' · corrections change your records',
+            rows:R.map(({c,r})=>({n:exerciseName(scr,c.row.identity.exerciseId)+' · '+(c.row.kind==='warmup'?'warm-up ':'set ')+setNo(c.row),
+                d:num(c.row.actual.load)+' × '+c.row.actual.reps+' → '+num(c.actual.load)+' × '+c.actual.reps+' '+c.actual.unit,
+                tag:r?.status==='history_correction_review'?'edited':'can’t change',tbg:r?.status==='history_correction_review'?'var(--tc)':'var(--errc,var(--sch))',tfg:r?.status==='history_correction_review'?'var(--otc)':'var(--err)'})),
+            effOn:ok.length>0,
+            eff:[{k:'Records and e1RM',v:'recalculated from the corrected sets'},{k:'New PR from this edit',v:pr?'yes':'no'},
+                {k:'Later workouts',v:later?later+' recalculated':'unchanged'},{k:'Sessions already issued',v:'stay as issued'},{k:'Original entry',v:'kept in history'}],
+            msgOn:!!S.msg||bad.length>0||(S.reviews&&!R.length),
+            msg:S.msg?.t??(bad.length?bad.map(x=>words(x.r?.reason)).join('; '):'No changes to save. Edit sets on the workout first.'),
+            msgFg:S.msg?.err||bad.length?'var(--err)':'var(--osv)',
+            cancel:()=>{clearPendingCorrections();this.ctx.go('Session',{workoutId:w?.workoutId});},
+            save:()=>ok.length&&!bad.length?void this.save():set({toast:bad.length?'Fix or cancel the changes that can’t be saved':'Nothing to save'}),
+            saveLbl:S.saving?'Saving…':'Save '+(ok.length||'')+(ok.length===1?' change':' changes'),
+            toastOn:!!S.toast,toast:S.toast,hideToast:()=>set({toast:''})
+        };
+    }
+}

@@ -6,6 +6,7 @@
 // command yet (ENGINE-HANDOFF), so that button is hidden.
 import {Adapter} from '../board.js';
 import {exerciseName,sessionTitle} from '../models/today.mjs';
+import {setPendingCorrections} from '../models/history-edit.mjs';
 
 const e1=(w,r)=>r<=10&&w>0?Math.round(r===1?w:w*(30+r)/30):0;
 const num=n=>Number.isInteger(n)?String(n):String(Number(Number(n).toFixed(2)));
@@ -15,8 +16,13 @@ export class SessionAdapter extends Adapter{
     mount(){void this.load();}
     async load(){
         const id=this.ctx.params?.workoutId;
-        const h=await this.fetch(rev=>this.session.readHistory({workspaceRevision:rev,limit:id?1:50,...(id?{filter:{workoutId:id}}:{})}));
+        // Recent history is the PR baseline; an older workout opened by id is fetched on its own.
+        const h=await this.fetch(rev=>this.session.readHistory({workspaceRevision:rev,limit:50}));
         this.hist=h?.status==='training_history_ready'?h:null;
+        if(this.hist&&id&&!this.hist.workouts.some(w=>w.workoutId===id)){
+            const one=await this.fetch(rev=>this.session.readHistory({workspaceRevision:rev,limit:1,filter:{workoutId:id}}));
+            if(one?.status==='training_history_ready')this.hist={...this.hist,workouts:[...this.hist.workouts,...one.workouts]};
+        }
         const w=this.workout();
         if(w){const n=await this.fetch(rev=>this.session.readWorkoutNotes({workspaceRevision:rev,workoutId:w.workoutId}));this.notes=n?.status==='workout_notes_ready'?n:null;}
         this.forceUpdate();
@@ -28,15 +34,19 @@ export class SessionAdapter extends Adapter{
         const plan=s.view?.plan,ses=plan?.weeks?.find(x=>x.id===w.weekId)?.sessions?.find(x=>x.dayId===w.dayId);
         const work=w.rows.filter(r=>r.kind==='working'&&r.status==='performed'&&r.actual);
         const bySlot=new Map();for(const r of work){if(!bySlot.has(r.identity.slotId))bySlot.set(r.identity.slotId,[]);bySlot.get(r.identity.slotId).push(r);}
-        const best=new Map();for(const x of this.hist.workouts)if(x.finishedAt<w.finishedAt)for(const r of x.rows)if(r.kind==='working'&&r.status==='performed'&&r.actual)
-            best.set(r.identity.exerciseId,Math.max(best.get(r.identity.exerciseId)??0,e1(r.actual.load,r.actual.reps)));
+        // Records come from the engine's recap evidence (scoped to equipment), not a UI estimate.
+        const recs=new Map();for(const g of w.recapEvidence?.records?.groups??[]){let id;try{id=JSON.parse(g.scope)[0];}catch{continue;}recs.set(id,[...(recs.get(id)??[]),...g.metrics]);}
+        const unitOf=w.rows.find(r=>r.actual)?.actual.unit??'lb';
+        const MET={estimated1RM:'e1RM',heaviestLoad:'heaviest',totalReps:'total reps',workingSets:'working sets'};
+        const recTxt=m=>{const count=['totalReps','workingSets'].includes(m.metric)||m.metric.startsWith('repsAtLoad:');
+            const [kind,key]=m.metric.split(':');const name=kind==='repsAtLoad'?'reps at '+num(Number(key)/100):kind==='loadAtReps'?'load for '+key+' reps':MET[m.metric]??m.metric;
+            return name+' '+(count?m.value:num(m.value/100)+' '+unitOf);};
         let vol=0,prs=0,changed=0;
         const val=(r,k)=>st.edits[r.id]?.[k]??(k==='w'?num(r.actual.load):String(r.actual.reps));
         const lifts=[...bySlot.values()].map(rows=>{
             const id=rows[0].identity.exerciseId;
-            const top=Math.max(...rows.map(r=>e1(Number(val(r,'w')),Number(val(r,'r')))));
-            const pr=best.has(id)&&top>best.get(id);if(pr)prs++;
-            return {n:exerciseName(s,id),pr:pr?'PR · e1RM '+top:'',ampOn:false,ampRows:[],
+            const ms=(recs.get(id)??[]).filter(m=>m.metric!=='workingSets');if(ms.length)prs++;
+            return {n:exerciseName(s,id),pr:ms.length?'PR · '+recTxt(ms[0]):'',ampOn:false,ampRows:[],
                 sets:rows.map((r,si)=>{const c=val(r,'w')!==num(r.actual.load)||val(r,'r')!==String(r.actual.reps);if(c)changed++;
                     vol+=Number(val(r,'w'))*Number(val(r,'r'));
                     const set=(k,v)=>this.setState({edits:{...st.edits,[r.id]:{...st.edits[r.id],[k]:v}}});
@@ -71,7 +81,8 @@ export class SessionAdapter extends Adapter{
             sub:[new Date(w.finishedAt).toLocaleDateString('en-US',{weekday:'long',month:'short',day:'numeric'}),dur>=60000?Math.round(dur/60000)+' min':null,gym].filter(Boolean).join(' · '),
             stats:[{v:String(work.length),l:'working sets'},{v:(vol>=1000?Math.round(vol/100)/10+'k':String(Math.round(vol))),l:(work[0]?.actual.unit??'lb')+' moved'},{v:String(prs),l:prs===1?'PR':'PRs'}],
             lifts,corrected:changed>0,corrTxt:changed+(changed===1?' set changed.':' sets changed.')+' Records, e1RM and next loads recompute from the corrected sets; the original entry is kept.',
-            saveCorr:()=>void save(),discard:()=>this.setState({edits:{}}),ampCorr:false,
+            // Corrections are reviewed on HistoryEdit (consequences first, then an explicit Save).
+            saveCorr:()=>{setPendingCorrections(w.workoutId,st.edits);this.ctx.go('HistoryEdit',{workoutId:w.workoutId});},discard:()=>this.setState({edits:{}}),ampCorr:false,
             noteTxt:st.note??note?.text??'',setNote:e=>this.setState({note:e.target.value}),saveNote:()=>void saveNote(),
             delOn:false,showDel:false,confirmDel:false,delTxt:''
         };

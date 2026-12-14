@@ -308,17 +308,30 @@ test('actual same workout percentage calibration approval issues real targets at
     assert.equal(preview.status,'workout_start_review',JSON.stringify(preview).slice(0,4000));
     assert.deepEqual(w,before);
     assert.equal((await screen.acceptStart()).status,'training_ready');
-    const id=w.activeWorkout.workoutId,originalIssuance=structuredClone(w.activeWorkout.issuance);
+    let id=w.activeWorkout.workoutId,originalIssuance=structuredClone(w.activeWorkout.issuance);
     assert.equal(w.activeWorkout.rows.length,4);assert.equal(w.activeWorkout.rows[0].kind,'warmup');
     assert.ok(w.activeWorkout.rows.every(r=>r.issuedTarget.load===null));
-    const cal=w.activeWorkout.rows[0].id,work=w.activeWorkout.rows[1].id;
+    let cal=w.activeWorkout.rows[0].id,work=w.activeWorkout.rows[1].id;
     const event=async(type,extra={})=>{elapsedMs+=1000;return screen.event({workspaceRevision:w.revision,workoutRevision:w.activeWorkout.revision,type,...extra});};
     const review=()=>screen.reviewSameWorkoutPercentage({workspaceRevision:w.revision,workoutRevision:w.activeWorkout.revision,slotId:identity.slotId});
     const approve=(r,accepted=true)=>screen.acceptSameWorkoutPercentage({workspaceRevision:w.revision,workoutRevision:w.activeWorkout.revision,review:r,accepted});
     assert.equal((await event('complete',{rowId:work,actual:{load:75,reps:5,rir:3,unit:'lb'}})).reason,'DEFERRED_PERCENTAGE_APPROVAL_REQUIRED');
     assert.equal((await event('complete',{rowId:cal,actual:{load:100,reps:5,rir:2,unit:'lb'}})).status,'training_ready');
     assert.equal((await review()).reason,'SAME_WORKOUT_PERCENTAGE_BLOCK_FORECAST_UNRESOLVED');
-    assert.equal((await event('undo',{rowId:cal})).status,'training_ready');
+    const abandonedId=id,priorSession=w.plans[0].calendar.entries.find(e=>e.workoutId===id).id;
+    const abandon=accepted=>screen.abandonSameWorkoutPercentage({workspaceRevision:w.revision,workoutRevision:w.activeWorkout.revision,slotId:identity.slotId,accepted});
+    assert.notEqual((await abandon(false)).status,'training_ready');
+    const abandoned=await abandon(true);assert.equal(abandoned.reason,'PERCENTAGE_CALIBRATION_ABANDONED',JSON.stringify(abandoned).slice(0,4000));
+    assert.equal(w.activeWorkout,null);assert.equal(w.plans[0].trainingMaxBases.length,0);
+    assert.equal(w.coachingReceipts.length,0);assert.equal(w.warmupReceipts.length,1);assert.equal(w.warmupReceipts[0].actual.load,100);
+    assert.equal(w.plans[0].calendar.entries.find(e=>e.id===priorSession).status,'planned');
+    assert.equal(w.plans[0].weeks[0].status,'planned');
+    assert.deepEqual(restoreWorkout(w.finishedWorkouts[0]).state,w.finishedWorkouts[0]);
+    assert.equal(w.finishedWorkouts[0].workoutId,abandonedId);
+    assert.equal((await screen.reviewStart({workspaceRevision:w.revision,percentageDiscoverySlotIds:[identity.slotId]})).status,'workout_start_review');
+    assert.equal((await screen.acceptStart()).status,'training_ready');
+    id=w.activeWorkout.workoutId;assert.notEqual(id,abandonedId);originalIssuance=structuredClone(w.activeWorkout.issuance);
+    cal=w.activeWorkout.rows[0].id;work=w.activeWorkout.rows[1].id;
     assert.equal((await event('complete',{rowId:cal,actual:{load:105,reps:5,rir:2,unit:'lb',rirSource:'reported'}})).status,'training_ready');
     w=JSON.parse(JSON.stringify(w));screen=reopen();await screen.read();
     const reviewed=await review();assert.equal(reviewed.status,'same_workout_percentage_review',JSON.stringify(reviewed).slice(0,4000));
@@ -343,7 +356,7 @@ test('actual same workout percentage calibration approval issues real targets at
     assert.equal((await event('finish')).status,'training_ready');
     const done=w.finishedWorkouts.at(-1),receipts=workoutReceipts(restoreWorkout(done).state);
     assert.equal(done.workoutId,id);assert.equal(receipts.receipts.length,1);assert.equal(receipts.receipts[0].sets.length,3);
-    assert.deepEqual(receipts.receipts,w.coachingReceipts);assert.deepEqual(receipts.warmupReceipts,w.warmupReceipts);
+    assert.deepEqual(receipts.receipts,w.coachingReceipts);assert.deepEqual(receipts.warmupReceipts,w.warmupReceipts.filter(r=>r.workoutId===id));
     assert.equal(receipts.warmupReceipts.length,1);assert.equal(receipts.warmupReceipts[0].actual.load,105);
     assert.deepEqual(receipts.receipts[0].percentageBasis,w.plans[0].trainingMaxBases[0]);
     day='2026-12-08';elapsedMs=0;
@@ -351,5 +364,5 @@ test('actual same workout percentage calibration approval issues real targets at
     assert.equal(next.workspace.activeWorkout.issuance.exercises[0].percentageBasis.load,116.55);
     console.log('M3E_SAME_WORKOUT_PERCENTAGE_DISCOVERY',JSON.stringify({actualScreen:true,sameWorkoutId:true,calibrationActual:true,
         immutableOriginalIssuance:true,exactReview:true,atomicCAS:true,coldReplay:true,receiptSeparation:true,workingSets:3,
-        trainingMax:116.55,issuedLoads:[75,85,95],nextWeekIssuance:true}));
+        trainingMax:116.55,issuedLoads:[75,85,95],nextWeekIssuance:true,abandonedActualRetained:true,sameOccurrenceReopened:true}));
 });

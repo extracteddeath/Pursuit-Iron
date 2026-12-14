@@ -14,7 +14,7 @@ export default class Component extends DCLogic {
       ['Per lift and equipment', 'A barbell max doesn\'t carry to dumbbells; each keeps its own.'],
       ['New maxes are reviewed', 'At the end of a block you approve the next max. Nothing changes on its own.']];
     return {
-      toastOn: !!S.toast, toast: S.toast || '', hideToast: () => set({ toast: '' }), sub: 'Your program\'s loads are percentages of these',
+      toastOn: !!S.toast, toast: S.toast || '', hideToast: () => set({ toast: '' }), sub: 'Your program\'s loads are percentages of these', engOn: true, a: { b2: () => set({ toast: 'Squat TM 280 from the next wave.' }), b3: () => set({}) },
       needOn: true, needT: '1 lift needs its max',
       needs: [{ n: 'Romanian Deadlift', d: 'Squat Focus · skipped in week 1 · it\'s in today\'s workout', act: 'Set it', actOn: true, go: () => set({ toast: 'Opens today\'s workout to calibrate.' }) }],
       maxOn: true, maxT: 'Block 1 · 4 maxes',

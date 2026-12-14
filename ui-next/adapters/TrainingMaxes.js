@@ -44,6 +44,8 @@ export class TrainingMaxesAdapter extends Adapter{
         const names=[...new Set((plan?.weeks??[]).map(w=>w.blockId))].length;
         return {
             sub:'Your program’s loads are percentages of these',
+            // Prototype-only controls (basis choice, wave, variants, stale-max suggestion) await engine support.
+            engOn:false,a:{b2:()=>{},b3:()=>{}},
             toastOn:!!S.toast,toast:S.toast,hideToast:()=>set({toast:''}),
             needOn:needs.length>0,needT:needs.length===1?'1 lift needs its max':needs.length+' lifts need their max',needs,
             maxOn:maxes.length>0,maxT:(plan?'Block '+names+' · '+maxes.length+(maxes.length===1?' max':' maxes'):''),maxes,

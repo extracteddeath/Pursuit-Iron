@@ -162,6 +162,7 @@ jobs:
           grep -F 'M3E_FIXED_CYCLE_AUTO_COACH_CONVERSION' "$RUNNER_TEMP/feedback-fixed-coach.log"
           grep -F 'M3E_FIXED_MIXED_PHASE_AUTO_COACH_CONVERSION' "$RUNNER_TEMP/feedback-fixed-coach.log"
           grep -F 'M3E_FIXED_STRENGTH_PREFIX_COACH_CONVERSION' "$RUNNER_TEMP/feedback-fixed-coach.log"
+          grep -F 'M3E_FIXED_TERMINAL_STRENGTH_COACH_CONVERSION' "$RUNNER_TEMP/feedback-fixed-coach.log"
           grep -F 'M3E_FIXED_COACH_IN_PROGRESS_WEEK' "$RUNNER_TEMP/feedback-fixed-coach.log"
       - name: Actual Coach comparable-week diagnostics
         run: |

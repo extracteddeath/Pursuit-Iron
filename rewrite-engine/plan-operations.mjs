@@ -2778,7 +2778,7 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
             if(request.targetPolicyVersion!==source.policyVersion)return fail('METADATA_CHANGE_CANNOT_UPGRADE_ENGINE');
             // A native ordinary fixed program or reviewed mixed-phase cycle can
             // become continuous without rewriting any existing block. The final
-            // block must still be the supported ordinary hypertrophy renewal base.
+            // block must be a supported ordinary hypertrophy or straight strength renewal base.
             if(op==='configure_continuous'&&!source.continuous){
                 const configuration=request.configuration;
                 if(workspace.activeWorkout)return fail('ACTIVE_WORKOUT_LOCK');
@@ -2787,11 +2787,14 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
                 const blocks=new Set(source.weeks.map(w=>w.blockId));
                 const multiBlock=blocks.size>1;
                 const terminalBlockId=source.weeks.at(-1)?.blockId;
-                const supportedPhase=w=>w.blockId===terminalBlockId?w.phase==='hypertrophy_accumulation':
+                const supportedPhase=w=>w.blockId===terminalBlockId?['hypertrophy_accumulation','strength_accumulation'].includes(w.phase):
                     ['foundation','mixed_accumulation','hypertrophy_accumulation','strength_accumulation'].includes(w.phase);
                 const supportedRole=(w,p)=>['hypertrophy_compound','hypertrophy_isolation'].includes(p.role)||
-                    w.blockId!==terminalBlockId&&['foundation','mixed_accumulation','strength_accumulation'].includes(w.phase)&&
+                    (w.phase==='strength_accumulation'||w.blockId!==terminalBlockId&&['foundation','mixed_accumulation'].includes(w.phase))&&
                     ['primary_strength','secondary_strength'].includes(p.role)&&!p.straightCurve;
+                // A terminal strength boundary must remain an ordinary double-progression
+                // prescription, not a percentage, wave or top/backoff program masquerading as one.
+                const terminalStrength=source.weeks.at(-1)?.phase==='strength_accumulation';
                 if(request.conversion!=='after_current_block'||!validContinuous(configuration)||
                     configuration.preset!=='auto_coach'||source.kind!==(multiBlock?'cycle':'program')||
                     source.archivedBlocks?.length||source.customCatalogSnapshots||source.legacyContinuousMode||
@@ -2803,6 +2806,7 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
                     (multiBlock&&source.weeks.filter(w=>w.blockId===source.weeks.at(-1).blockId).length<2)||
                     source.weeks.some(w=>!supportedPhase(w)||w.audit?.status!=='pass'||
                         w.sessions.some(d=>d.exercises.some(e=>!supportedRole(w,e.prescription)||
+                            terminalStrength&&w.blockId===terminalBlockId&&e.prescription.progressionMethod!=='double'||
                             e.prescription.percentageProtocol||e.prescription.strengthScheme||e.prescription.advancedTechnique||
                             e.prescription.owner==='manual'))))
                     return fail('FIXED_COACH_CONVERSION_REQUIRES_NATIVE_PRODUCTIVE_BLOCK');

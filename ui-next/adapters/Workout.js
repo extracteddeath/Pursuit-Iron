@@ -25,6 +25,7 @@ const HURT_ACTS=[['Keep going','Logged only. This lift stays as planned.','monit
     ['Stop this lift','The remaining sets are skipped, not failed.','skip']];
 const LOAD_WHY={INJURY_LOAD_REQUIRES_REDUCE_REPORT_NOT_STOP_OR_STRUCTURED:'only for a “fewer sets”-level report on an ordinary lift',INJURY_LOAD_REQUIRES_UNCHANGED_LOWER_PENDING_WORK:'the remaining sets were already changed',
     INJURY_LOAD_MUST_BE_BELOW_LAST_ACTUAL:'it must be below your last set',INJURY_LOAD_REQUIRES_REGISTERED_ORDINARY_WORKOUT:'not available in this kind of workout'};
+const pctOf=(st,slot)=>st.calPct?.[slot]??90;
 const PARTS=(()=>{const p=compileInjuryCatalogProjection();return p.status==='injury_catalog_ready'?p.exerciseParts:{};})();
 
 const fmt=s=>{s=Math.max(0,Math.round(s));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0');};
@@ -492,7 +493,7 @@ export class WorkoutAdapter extends Adapter{
         if(r?.reason==='WORKOUT_CLOCK_REVIEW_REQUIRED'&&await this.recover()){const s2=this.screen,a2=this.active;r=await this.run(()=>fn({workspaceRevision:s2.workspaceRevision,workoutRevision:a2.revision,...args}));}
         return r;}
     calVals(list,ex){
-        const st=this.state,off={on:false,btnOn:false,altOn:false,t:'',d:'',btn:'',alt:'',go:()=>{},altGo:()=>{}};
+        const st=this.state,off={on:false,btnOn:false,altOn:false,t:'',d:'',btn:'',alt:'',go:()=>{},altGo:()=>{},pctOn:false,pct:'',pctGo:()=>{}};
         const pend=list.filter(e=>this.calPending(e));if(!pend.length)return off;
         const seq=this.active.issuance?.percentageDiscoverySequence==='per-slot-v1';
         if(!this.calPending(ex)){const o=pend[0];
@@ -513,12 +514,16 @@ export class WorkoutAdapter extends Adapter{
         if(rv?.status==='same_workout_percentage_review'){
             const b=rv.basis,a=b.discovery.actual,tg=rv.targets.map(t=>num(t.load)+'×'+t.reps+(t.amrap?'+':'')).join(' · ');
             return {...off,on:true,t:'Training max '+num(b.load)+' '+u+' from '+num(a.load)+' × '+a.reps+' at '+a.rir+' left',
-                d:'Today: '+tg+'. This sets the max for the rest of the block (90% of the estimate from this set). Approve to unlock your working sets.',
+                d:'Today: '+tg+'. This sets the max for the rest of the block ('+(b.trainingMaxPercent??pctOf(st,slot))+'% of the estimate from this set). Approve to unlock your working sets.',
+                // 90% is standard; 85% is the program's more conservative option. Switching re-reviews the same set.
+                pctOn:true,pct:pctOf(st,slot)===90?'Use 85% instead (more conservative)':'Use 90% instead (standard)',
+                pctGo:async()=>{const p=pctOf(st,slot)===90?85:90;const r=await this.calEv(this.session.reviewSameWorkoutPercentage,{slotId:slot,trainingMaxPercent:p});
+                    this.setState({calPct:{...st.calPct,[slot]:p},calRev:{...st.calRev,[slot]:r}});},
                 btnOn:true,btn:'Approve',go:async()=>{const r=await this.calEv(this.session.acceptSameWorkoutPercentage,{review:rv,accepted:true});
                     if(r?.status==='training_ready'){this.setState({calRev:{...st.calRev,[slot]:undefined},pos:ex.idx,sel:null});this.snack('Training max '+num(b.load)+' '+u+' approved · working sets unlocked');}
                     // A clock recovery between review and approval makes the review stale (F14): the
                     // calibration set itself stays valid, so fetch a fresh review and show it again.
-                    else if(this.recoveredAt&&Date.now()-this.recoveredAt<10000){const f=await this.calEv(this.session.reviewSameWorkoutPercentage,{slotId:slot});
+                    else if(this.recoveredAt&&Date.now()-this.recoveredAt<10000){const f=await this.calEv(this.session.reviewSameWorkoutPercentage,{slotId:slot,trainingMaxPercent:pctOf(st,slot)});
                         this.setState({calRev:{...this.state.calRev,[slot]:f}});this.snack('Workout restored · check the max again, then approve');}
                     else{this.setState({calRev:{...st.calRev,[slot]:undefined}});this.snack((CAL_WHY[r?.reason]??'Not approved')+' · review again');}},
                 altOn:true,alt:'Not yet',altGo:()=>this.setState({calRev:{...st.calRev,[slot]:undefined}})};}
@@ -549,7 +554,7 @@ export class WorkoutAdapter extends Adapter{
                 ...(canRetry?{}:abandon),...(canRetry?{altOn:true,alt:'Back',altGo:()=>this.setState({calRev:{...st.calRev,[slot]:undefined}})}:{})};}
         return {...off,on:true,t:'Calibration logged · '+num(row.actual.load)+' × '+row.actual.reps+(row.actual.rir!=null?' at '+row.actual.rir+' left':''),
             d:'Review the training max this set gives before your working sets.',btnOn:true,btn:'Review today’s max',
-            go:async()=>{const r=await this.calEv(this.session.reviewSameWorkoutPercentage,{slotId:slot});this.setState({calRev:{...st.calRev,[slot]:r}});},...abandon};
+            go:async()=>{const r=await this.calEv(this.session.reviewSameWorkoutPercentage,{slotId:slot,trainingMaxPercent:pctOf(st,slot)});this.setState({calRev:{...st.calRev,[slot]:r}});},...abandon};
     }
     async openSwap(ex){
         const s=this.screen,a=this.active;

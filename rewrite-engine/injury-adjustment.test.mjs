@@ -241,6 +241,7 @@ test('reviewed injury load protection uses actual registered lower stock, exact 
     assert.equal(attempt.detail?.reviewed?.reason??attempt.detail?.reason,'NON_COMPARABLE_EXPOSURE_REVIEW_REQUIRED',JSON.stringify(attempt));
     assert.equal(saved.activeWorkout,null);
     assert.equal(saved.coachingReceipts.length,2);
+    {
     const {createBrowserTrainingController}=await import('./browser-training-controller.mjs');
     const {createTrainingScreenSession}=await import('./browser-training-screen.mjs');
     const {fingerprint}=await import('./plan-operations.mjs');
@@ -282,6 +283,7 @@ test('reviewed injury load protection uses actual registered lower stock, exact 
     assert.ok(ordinary.rows.filter(r=>r.identity.slotId==='curl'&&r.kind==='working').every(r=>r.target.load===30));
     assert.equal(ordinary.injuryReturnReviews,undefined);
     console.log('M3E_REVIEWED_INJURY_RETURN_PROGRESSION',JSON.stringify({selectedLoad:30,protectedHistoryUnchanged:true,activeReportRefused:true,higherUnavailableRefused:true,exactConsent:true,coldReplay:true,cleanActualBaseline:true,ordinaryNextWeek:true}));
+    }
     console.log('M3E_INJURY_LOAD_PROTECTION',JSON.stringify({selectedLoad:30,prior:40,changedRows:3,exactStock:true,sharpRefused:true,
         forgedRefused:true,coldUndo:true,actualReceipts:true,nonComparable:true,recordIneligible:true,planUnchanged:true,subsequentProgressionRefused:true}));
 });

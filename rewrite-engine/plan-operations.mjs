@@ -3230,7 +3230,9 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
                 constructionInput.retainProtectedPredecessor=true;
             if(adaptation&&first?.phase===constructionInput.predecessorWeek.phase){
                 constructionInput.retainProtectedPredecessor=true;
-                if(customScope.snapshots&&['review_maintain_structure','review_productive_restoration','review_evidence_maintenance'].includes(adaptation.action))
+                if(customScope.snapshots&&['review_maintain_structure','review_productive_restoration','review_evidence_maintenance'].includes(adaptation.action)||
+                    adaptation.action==='review_productive_restoration'&&derivedRecovery&&
+                    exit.coachRecoveryDecision?.temporaryAccessoryOmissions?.length)
                     constructionInput.retainExactMaintenancePredecessor=true;
             }
         }
@@ -3294,7 +3296,13 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
                         appended[0].audit.workingSets!==productive.audit.workingSets||
                         !same(appended[0].audit.ledgers.map(t=>[t.id,t.actual]).sort((a,b)=>order(a[0],b[0])),
                             productive.audit.ledgers.map(t=>[t.id,t.actual]).sort((a,b)=>order(a[0],b[0]))))))
-                    return fail('EXACT_TEMPORARY_RECOVERY_ROSTER_REQUIRED');
+                    return fail('EXACT_TEMPORARY_RECOVERY_ROSTER_REQUIRED',{
+                        validRoster:validTemporaryRecoveryRoster(productive,omissionReview?appended[0]:recoveryExit,omissions),
+                        hasNativeReplay:!!recoveryExit.coachRecoveryDecision?.nativeReplay,
+                        sessionsExact:same(appended[0].sessions,productive.sessions),
+                        sets:[appended[0].audit.workingSets,productive.audit.workingSets],
+                        ledgerExact:same(appended[0].audit.ledgers.map(t=>[t.id,t.actual]).sort((a,b)=>order(a[0],b[0])),
+                            productive.audit.ledgers.map(t=>[t.id,t.actual]).sort((a,b)=>order(a[0],b[0]))) });
             }
             const transition=reviewContinuousTransition({configuration:source.continuous,
                 previous:recoveryExit,weeks:appended,userDirectedChanges:request.userDirectedChanges??[],reviewedPairDoseChange,

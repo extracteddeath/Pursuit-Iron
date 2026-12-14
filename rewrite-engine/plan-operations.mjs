@@ -3584,7 +3584,10 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
             if(hasAdvancedDoseControls(source.preferences)){
                 if(!advancedDoseWeeksValid(next,appended,constructionInput.catalog))
                     return fail('ADVANCED_DOSE_CONTROL_LIMIT_CHANGED');
-                transition.advancedDoseRequest=structuredClone(request);
+                // Automatic recovery derives an internal construction from the reviewed
+                // constraints. Replay the original constraint-only request, not the
+                // expanded internal request (which correctly fails the input gate).
+                transition.advancedDoseRequest=structuredClone(derivedRecovery?transition.automaticRecoveryRequest:request);
             }
             return await envelopeReview(workspace,request,source,next,
                 appended.map(w=>summarize(source.weeks.at(-1),w,constructionInput.catalog)),null,transition);

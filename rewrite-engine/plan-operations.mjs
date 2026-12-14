@@ -1613,6 +1613,70 @@ async function exactOrdinaryMaintenanceEvidence(workspace,source,weeks){
     }
     return null;
 }
+// First automatic slice: only the existing evidence-driven same-phase
+// reduction constructor, and only when every changed row loses exactly
+// one set. No caller-supplied construction, phase choice or target counts.
+// Consent journal ownership is checked at the transaction boundary.
+export async function reviewAutomaticMinorCoachAdjustment(workspace,{planId,expectedWorkspaceRevision,asOf,blockId}={}){
+    try{
+        if(!validateWorkspace(workspace)||workspace.revision!==expectedWorkspaceRevision||
+            workspace.activeWorkout||!int(asOf,1,Number.MAX_SAFE_INTEGER)||!key(blockId))
+            return fail('AUTOMATIC_MINOR_COACH_STALE_OR_ACTIVE');
+        const source=workspace.plans.find(p=>p.id===planId);
+        if(source?.continuous?.minorAutoEnabled!==true||source.continuous.preset!=='auto_coach'||
+            !source.continuous.permissions.volume||!source.continuous.proposalSize)
+            return fail('AUTOMATIC_MINOR_COACH_OPT_IN_REQUIRED');
+        if(source.customCatalogSnapshots||source.futureBlockIntent||source.legacyContinuousRehearsal||
+            source.legacyPercentageMigration||source.legacyQueuedRenewal||source.peakEvent||
+            pendingLegacyQueue(workspace,source)||!source.constructionRecipe||hasAdvancedDoseControls(source.preferences))
+            return fail('AUTOMATIC_MINOR_COACH_SCOPE_REQUIRES_REVIEW');
+        const history=planWeekHistory(source),exit=history.at(-1),recent=history.slice(-2);
+        if(recent.length!==2||history.some(w=>w.status!=='completed')||
+            recent.some(w=>w.phase!=='hypertrophy_accumulation'||w.sessions.some(d=>d.executionGroups?.length||
+                d.exercises.some(e=>e.prescription.percentageProtocol||e.prescription.strengthScheme||
+                    e.prescription.straightCurve||e.prescription.advancedTechnique||e.prescription.legacyAdvancedProgression||
+                    e.prescription.legacyPercentageReference||e.prescription.legacyEffortProfile||e.prescription.manualRirRange))))
+            return fail('AUTOMATIC_MINOR_COACH_SCOPE_REQUIRES_REVIEW');
+        const journal=workspace.operationJournal??[];
+        if(journal.some(r=>r.kind==='decline'&&r.planId===planId&&r.operation==='advance_continuous'&&
+            r.decision?.sourcePlanRevision===source.revision&&!journal.some(c=>c.decision?.reconsiders===r.id)))
+            return fail('AUTOMATIC_MINOR_COACH_DECLINED_BOUNDARY');
+        const evidenceProblem=await exactOrdinaryMaintenanceEvidence(workspace,source,recent);
+        if(evidenceProblem)return fail('AUTOMATIC_MINOR_COACH_EXACT_EVIDENCE_REQUIRED',evidenceProblem);
+        const {assessContinuousCoaching}=await import('./coach-assessment.mjs');
+        const assessment=assessContinuousCoaching({plan:source,receipts:workspace.coachingReceipts,finishedWorkouts:workspace.finishedWorkouts,asOf});
+        if(assessment.status!=='coach_assessment_ready'||
+            !assessment.recommendations.some(r=>r.kind==='review_volume_reduction'&&r.authority==='coach')||
+            assessment.recommendations.some(r=>r.kind==='review_recovery_week'||r.authority==='athlete')||
+            assessment.evidence.some(e=>e.comparable!==e.planned||e.performed!==e.planned||e.pain||e.interrupted))
+            return fail('AUTOMATIC_MINOR_COACH_EXPLICIT_REVIEW_REQUIRED',assessment);
+        const {EXERCISES:catalog}=await import('../modules/next-engine/exercise-db.js');
+        const saved=await restoreFutureIntentRecipe(source,catalog);
+        if(saved.status!=='saved_construction_ready')return fail('AUTOMATIC_MINOR_COACH_RECIPE_REQUIRED',saved.reason);
+        const {deriveBrowserRenewalInputs}=await import('./browser-renewal-inputs.mjs');
+        const inputs=await deriveBrowserRenewalInputs(source,catalog,blockId);
+        if(inputs.status!=='renewal_inputs_ready')return fail('AUTOMATIC_MINOR_COACH_CONSTRUCTION_REQUIRED',inputs.reason);
+        const request={operation:'advance_continuous',sourcePlanId:source.id,
+            expectedWorkspaceRevision:workspace.revision,expectedPlanRevision:source.revision,
+            targetPolicyVersion:source.policyVersion,predecessorWeekId:exit.id,
+            coachAction:'review_volume_reduction',asOf,construction:inputs.templates.review_volume_reduction};
+        const review=await reviewPlanOperation(workspace,request);
+        if(review.status!=='operation_review')return review;
+        const sized=review.proposal.transition?.relativeCoachReview,appended=planWeekHistory(review.proposal.plan).slice(history.length);
+        if(sized?.status!=='coach_sized_append_ready'||!sized.minorDoseCandidate||appended.length!==1||
+            !sized.candidates[0].changedSlots.every(c=>c.toSets===c.fromSets-1&&c.toSets>=2))
+            return fail('AUTOMATIC_MINOR_COACH_CHANGE_EXCEEDS_SCOPE');
+        const changed=new Set(sized.candidates[0].changedSlots.map(c=>c.slotId)),next=appended[0];
+        if(!changed.size||!exit.sessions.every((day,i)=>day.exercises.every((row,j)=>{
+            const after=next.sessions[i]?.exercises[j];
+            return after&&same({...row,sets:after.sets},after)&&(!changed.has(row.slotId)||
+                row.prescription.role==='hypertrophy_isolation'&&row.prescription.loadingMode==='external_load'&&
+                assessment.evidence.every(e=>e.signals.some(s=>s.slotId===row.slotId&&s.hardMisses>0)));
+        })))return fail('AUTOMATIC_MINOR_COACH_CHANGE_EXCEEDS_SCOPE');
+        return {status:'automatic_minor_coach_ready',review,consentScope:'bounded_accessory_reduction_only',
+            sourceWeekId:exit.id,changedSlots:sized.candidates[0].changedSlots};
+    }catch(e){return fail('AUTOMATIC_MINOR_COACH_UNRESOLVED',String(e?.message??e));}
+}
 // Compare executable pair identity and schedule, not a proposed grouping
 // inferred from the number of exercises or a caller-supplied pair choice.
 function exactMaintenanceGroups(before,after){

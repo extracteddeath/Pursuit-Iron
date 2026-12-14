@@ -30,6 +30,13 @@ jobs:
           node --test rewrite-engine/injury-adjustment.test.mjs | tee "$RUNNER_TEMP/prototype-injury-undo.log"
           test "$(grep -Fc '# M3E_F17_INJURY_UNDO_CLOCK_RECOVERY ' "$RUNNER_TEMP/prototype-injury-undo.log")" = 2
           test "$(grep -Fc '# M3E_INJURY_LOAD_PROTECTION ' "$RUNNER_TEMP/prototype-injury-undo.log")" = 1
+      - name: Reviewed initial and stale training-max proposals
+        run: |
+          set -o pipefail
+          node --test --test-name-pattern='actual registered in-workout percentage discovery|actual registered stale initial training max' rewrite-engine/training-max.test.mjs | tee "$RUNNER_TEMP/prototype-max-policy.log"
+          test "$(grep -Fc '# M3E_REVIEWED_INITIAL_TRAINING_MAX_PERCENT ' "$RUNNER_TEMP/prototype-max-policy.log")" = 2
+          grep -F '# M3E_PERCENTAGE_DISCOVERY_FROM_ACTUAL ' "$RUNNER_TEMP/prototype-max-policy.log"
+          grep -F '# M3E_STALE_INITIAL_TRAINING_MAX_REVIEW ' "$RUNNER_TEMP/prototype-max-policy.log"
       - name: Pairing, average drafts and reviewed tuning
         run: |
           set -o pipefail

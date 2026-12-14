@@ -102,8 +102,8 @@ export function reviewInitialPercentageDiscovery({workspace,plan,request}={}){
         !samePhysical(row.identity,request.identity)||issued.percentageProtocol||issued.technique||
         state.issuance.executionGroups?.some(g=>g.optionIds.includes(row.identity.slotId))||
         !int(row.completedAt,1,request.asOf)||request.asOf-row.completedAt>7*86400000||
-        actual?.unit!==request.unit||!int(actual.reps,3,8)||!int(actual.rir,1,4)||
-        actual.pain||actual.interrupted||actual.nonComparable||actual.techniqueBreakdown||
+        actual?.unit!==request.unit||!int(actual.reps,3,8)||!int(actual.rir,1,4)||actual.rirSource==='prefilled'||
+        row.injuryLoadProtection||row.manualSupplementalSet||actual.pain||actual.interrupted||actual.nonComparable||actual.techniqueBreakdown||
         clockInterruptedExposure(state,row.identity.slotId))
         return fail('CLEAN_COMPARABLE_DISCOVERY_SET_REQUIRED');
     if(!active){
@@ -134,6 +134,42 @@ export function reviewInitialPercentageDiscovery({workspace,plan,request}={}){
     }
     return {status:'percentage_discovery_review',policyVersion:'initial-percentage-discovery-v1',
         evidence,proposedLoad:load,unit:request.unit,forecasts,requiresWorkoutFinish:!!active,mayAutoApply:false};
+}
+// Read-only proposal to reassess an old, still entirely unissued individual
+// training max from a NEW completed physical calibration. Never rewrite a
+// registered basis in place, infer a safe load, or treat the proposal as
+// an approval. Replacement is a separate future reviewed transaction.
+export function reviewStaleInitialTrainingMax({workspace,plan,request}={}){
+    if(!workspace||workspace.activeWorkout||!plan||!request||!validTrainingMaxRegistry(plan)||
+        !validatePlanHistory(plan)||!validateCalendar(plan)||
+        !int(request.asOf,1,Number.MAX_SAFE_INTEGER)||!key(request.expectedBasisRevision)||
+        !key(request.revision)||!key(request.blockId)||!fields.every(k=>key(request.identity?.[k]))||
+        ![85,90].includes(request.trainingMaxPercent))return fail('STALE_MAX_EXACT_REVIEW_REQUIRED');
+    const prior=findTrainingMaxBasis(plan,request.blockId,request.identity);
+    if(!prior||!same(prior.identity,request.identity)||prior.kind!=='training_max'||prior.unit!==request.unit||
+        prior.revision!==request.expectedBasisRevision||prior.revision===request.revision||prior.sharedGroup!==undefined||
+        request.asOf-prior.approvedAt<42*86400000||
+        (plan.percentageRecalibrations??[]).some(r=>r.blockId===prior.blockId&&r.slotId===prior.identity.slotId))
+        return fail('STALE_UNISSUED_INDIVIDUAL_BASIS_REQUIRED');
+    const target=rows(plan,request.blockId,request.identity);
+    if(!validBlock(target,request.blockId)||target.some(x=>x.week.status!=='planned'||
+        !plan.calendar.entries.some(e=>e.weekId===x.week.id&&e.dayId===x.session.dayId&&e.status==='planned'&&!e.workoutId))||
+        (workspace.finishedWorkouts??[]).some(w=>w.issuance?.planId===plan.id&&
+            w.issuance.exercises?.some(e=>e.percentageProtocol?.blockId===prior.blockId&&e.identity.slotId===prior.identity.slotId)))
+        return fail('STALE_MAX_ISSUED_BLOCK_PROTECTED');
+    const hypothetical={...structuredClone(plan),trainingMaxBases:plan.trainingMaxBases.filter(b=>b!==prior).map(b=>structuredClone(b))};
+    const discovery=reviewInitialPercentageDiscovery({workspace,plan:hypothetical,request});
+    if(discovery.status!=='percentage_discovery_review'||discovery.requiresWorkoutFinish||
+        discovery.evidence.completedAt<=prior.approvedAt)return fail('FRESH_COMPLETED_MAX_EVIDENCE_REQUIRED',discovery);
+    const physical=r=>['exerciseId','gymId','equipmentInstanceId','attachmentId'].every(k=>r.identity?.[k]===request.identity[k]);
+    const newer=(workspace.finishedWorkouts??[]).some(w=>w.workoutId!==discovery.evidence.workoutId&&
+        w.finishedAt>=discovery.evidence.completedAt&&w.rows?.some(r=>r.kind==='working'&&r.status==='performed'&&physical(r)));
+    if(newer)return fail('LATEST_PHYSICAL_MAX_EVIDENCE_REQUIRED');
+    return {status:'stale_training_max_review',policyVersion:'stale-initial-training-max-v1',
+        workspaceRevision:workspace.revision,planRevision:plan.revision,previousBasis:structuredClone(prior),
+        daysSinceApproval:Math.floor((request.asOf-prior.approvedAt)/86400000),
+        proposedLoad:discovery.proposedLoad,unit:discovery.unit,evidence:discovery.evidence,
+        forecasts:discovery.forecasts,mayApply:false,mayAutoApply:false};
 }
 // A conservative reviewed advancement, not an automatic e1RM-driven TM.
 // All four prior sessions must replay cleanly, with the same basis.

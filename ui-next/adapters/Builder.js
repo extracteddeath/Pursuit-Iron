@@ -66,7 +66,7 @@ export class BuilderAdapter extends Adapter{
             REVIEWED_PHASE_STRATEGY_REQUIRED:'This method runs as a fixed program or cycle, not Auto Coach. Go back and pick one of those.'}[n.reason];
             this.setState({review:null,msg:why??'These choices don’t build · '+words(n.reason)});return;}
         this.setState({review:'pending',msg:''});
-        const r=await this.run(()=>this.session.reviewCreatePlan({workspaceRevision:this.screen.workspaceRevision,operation:q.operation,
+        const r=await this.run(()=>this.session.reviewCreatePlan({workspaceRevision:this.screen.workspaceRevision,operation:n.operation??q.operation,
             preferences:n.preferences,kind:n.kind,input:n.input,configuration:n.configuration,calendar:n.calendar}),{refresh:false});
         if(r?.status!=='operation_review'){this.setState({review:null,msg:r?.reason==='ACTIVE_WORKOUT_LOCK'?'Finish or end your workout first, then create the program.':'Can’t build this · '+words(r?.reason)});return;}
         this.setState({review:r});

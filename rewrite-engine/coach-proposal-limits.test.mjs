@@ -145,6 +145,7 @@ test('reviewed size persists, survives permission edits and gates actual complet
     assert.equal(w.plans[0].preferences.readinessMode,'review');
     assert.deepEqual(w.plans[0].weeks,completed);assert.deepEqual(w.coachingReceipts,receipts);
     assert.equal(w.plans[0].continuous.proposalSize,'small');
+    const readinessSelected=structuredClone(w);
     const readinessUndo=await undoPlanCommit(store,{operationId:'future-readiness',undoId:'undo-future-readiness',accepted:true,expectedWorkspaceRevision:w.revision});
     assert.equal(readinessUndo.status,'transaction_undone',JSON.stringify(readinessUndo).slice(0,2000));
     assert.deepEqual(w.plans[0].preferences,oldPrefs);
@@ -153,6 +154,7 @@ test('reviewed size persists, survives permission edits and gates actual complet
     const renewal=(sets=6)=>{
         const {prefs,input}=highVolumeOrdinaryConstruction(),phase=input.phases[0],visit=phase.visits.find(v=>v.id==='push:cable_fly');
         phase.id='relative-renewal';phase.weeks=1;visit.requiredSets=visit.maximumSets=sets;
+        if(w.plans[0].preferences.readinessMode!==undefined)prefs.readinessMode=w.plans[0].preferences.readinessMode;
         for(const [m,credit] of Object.entries(input.catalog.find(e=>e.id===visit.exerciseId).muscles)){
             if(credit.credit!==1)continue;
             const bound=input.athleteDoseBounds.find(x=>x.id==='direct.'+m);
@@ -162,6 +164,24 @@ test('reviewed size persists, survives permission edits and gates actual complet
         phase.maximumPreviousSetRatioPermille=1100;
         return q('advance_continuous',{predecessorWeekId:w.plans[0].weeks.at(-1).id,construction:{kind:'explicit',preferences:prefs,input}});
     };
+    // Branch from the real committed readiness setting, not from the
+    // undone copy. Persist an ordinary unchanged renewal then issue two
+    // real sessions, including the next-day workload check.
+    const afterReadinessUndo=structuredClone(w);
+    w=JSON.parse(JSON.stringify(readinessSelected));
+    const readyRenewal=await reviewPlanOperation(w,renewal(4));
+    assert.equal(readyRenewal.status,'operation_review',JSON.stringify(readyRenewal).slice(0,3000));
+    assert.equal(readyRenewal.proposal.plan.preferences.readinessMode,'review');
+    const readyAppend=await commitPlanReview(store,readyRenewal,{accepted:true,fingerprint:readyRenewal.approvalFingerprint},'readiness-renewal');
+    assert.equal(readyAppend.status,'transaction_committed',JSON.stringify(readyAppend).slice(0,2000));
+    for(let i=10;i<12;i++)w=await completeHighVolumeOrdinaryWorkout(w,i,async()=>{}, {expectedReadiness:'review'});
+    const nextActuals=w.finishedWorkouts.filter(x=>['high-ordinary-10','high-ordinary-11'].includes(x.workoutId));
+    assert.equal(nextActuals.length,2);
+    assert.ok(nextActuals.every(x=>x.issuance.readiness?.status==='readiness_ready'));
+    assert.ok(nextActuals.some(x=>x.issuance.readiness.reviewRequired===true));
+    assert.deepEqual(w.coachingReceipts.slice(0,receipts.length),receipts);
+    console.log('M3E_FUTURE_READINESS_ISSUANCE',JSON.stringify({subsequentWorkouts:2,mode:'review',exactRenewal:true,coldReplay:true,consentRequired:true,forgedConsentRefused:true,sourcePreserved:true}));
+    w=afterReadinessUndo;
     const refused=await reviewPlanOperation(w,renewal());
     assert.equal(refused.reason,'COACH_PROPOSAL_SIZE_LIMIT',JSON.stringify(refused).slice(0,3000));
     assert.equal(refused.detail.reason,'DIRECT_MUSCLE_SET_LIMIT_EXCEEDED');

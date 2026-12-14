@@ -627,7 +627,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             if(review.status==='operation_review')planReview={review:structuredClone(review),id:newId()};
             return review;
         }),
-        reviewNextBlock:({workspaceRevision,userDirectedChanges=[]}={})=>exclusive(async()=>{
+        reviewNextBlock:({workspaceRevision,userDirectedChanges=[],reviewTemporaryAccessoryOmission}={})=>exclusive(async()=>{
             planReview=null;preview=null;
             await read();
             if(screen?.status!=='training_screen_ready'||screen.workspaceRevision!==workspaceRevision)
@@ -635,6 +635,8 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             if(screen.selectionLocked)return refuse('ACTIVE_WORKOUT_LOCK');
             const p=screen.view.plan;
             if(!p.continuous)return refuse('CONTINUOUS_PLAN_REQUIRED');
+            if(reviewTemporaryAccessoryOmission!==undefined&&(reviewTemporaryAccessoryOmission!==true||p.legacyContinuousRehearsal))
+                return refuse('TEMPORARY_RECOVERY_OMISSION_SCOPE_REQUIRED');
             if(p.weeks.some(w=>w.status!=='completed'))return refuse('TRAINING_BOUNDARY_NOT_COMPLETED');
             if(p.legacyContinuousRehearsal&&!p.legacyQueuedRenewal){
                 if(p.continuous.preset==='auto_coach'){
@@ -657,7 +659,8 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             const result=await controller.reviewRenewal({planId:p.id,expectedWorkspaceRevision:workspaceRevision,
                 expectedPlanRevision:p.revision,targetPolicyVersion:p.policyVersion,asOf:clock().wallMs,
                 templates:inputs.templates,recoveryConstraints:inputs.recoveryConstraints,
-                restorationConstraints:inputs.restorationConstraints});
+                restorationConstraints:inputs.restorationConstraints,
+                ...(reviewTemporaryAccessoryOmission===true?{reviewTemporaryAccessoryOmission:true}:{})});
             if(result.status==='renewal_review_ready')planReview={review:structuredClone(result.review),id:newId()};
             return result;
         }),

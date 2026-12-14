@@ -185,6 +185,28 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             const after=await read();
             return after.workspaceRevision===workspaceRevision&&after.selectedPlanId===current.selectedPlanId?result:refuse('PERCENTAGE_BASIS_VIEW_STALE_OR_ACTIVE');
         }),
+        reviewSameWorkoutPercentage:({workspaceRevision,workoutRevision,slotId}={})=>exclusive(async()=>{
+            const current=await read(),active=workoutView(current)?.activeWorkout;
+            if(!active||current.workspaceRevision!==workspaceRevision||active.revision!==workoutRevision)
+                return refuse('WORKOUT_VIEW_STALE');
+            return controller.reviewSameWorkoutPercentage({workspaceRevision,workoutRevision,slotId,basisRevision:'basis-'+newId()});
+        }),
+        acceptSameWorkoutPercentage:({workspaceRevision,workoutRevision,review,accepted}={})=>exclusive(async()=>{
+            const current=await read(),active=workoutView(current)?.activeWorkout;
+            if(accepted!==true||!active||current.workspaceRevision!==workspaceRevision||active.revision!==workoutRevision)
+                return refuse('EXACT_SAME_WORKOUT_PERCENTAGE_APPROVAL_REQUIRED');
+            const fresh=await controller.reviewSameWorkoutPercentage({workspaceRevision,workoutRevision,slotId:review?.slotId,basisRevision:review?.basisRevision});
+            if(fresh.status!=='same_workout_percentage_review'||JSON.stringify(fresh)!==JSON.stringify(review))
+                return refuse(fresh.reason??'EXACT_SAME_WORKOUT_PERCENTAGE_APPROVAL_REQUIRED',fresh);
+            const sample=clock(),projection=await controller.reviewClock(sample);
+            if(projection.status!=='workout_clock_ready')return refuse('WORKOUT_CLOCK_REVIEW_REQUIRED',projection);
+            const {forecasts,workspaceRevision:ignoredWorkspace,planRevision,...runtimeReview}=fresh;
+            const result=await controller.event({expectedWorkspaceRevision:workspaceRevision,today:today(),clockSample:sample,
+                percentageDiscoveryReview:fresh,event:{id:newId(),workoutId:active.workoutId,expectedRevision:workoutRevision,
+                    type:'approve_percentage_discovery',at:projection.logicalNow,approved:true,review:runtimeReview}});
+            if(result.status==='training_ready')await read();
+            return result;
+        }),
         readPercentageDiscovery:({workspaceRevision,planId,scopeId,gymId,equipmentInstanceId,attachmentId,discoverySource}={})=>exclusive(async()=>{
             const current=await read();
             if(current.workspaceRevision!==workspaceRevision||typeof planId!=='string')return refuse('PERCENTAGE_DISCOVERY_VIEW_STALE');
@@ -1205,7 +1227,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             if(today()!==request.today)return refuse('ARCHIVED_LOAD_VIEW_STALE');
             return controller.acceptStagedCalibration(request,review,{accepted:true,fingerprint});
         }),
-        reviewStart:({workspaceRevision,calibrations=[],selections=[],equipmentContext,maximumMinutes=null,manualTargets=[],manualUnit,substitutionChoice}={})=>exclusive(async()=>{
+        reviewStart:({workspaceRevision,calibrations=[],selections=[],equipmentContext,maximumMinutes=null,manualTargets=[],manualUnit,substitutionChoice,percentageDiscoverySlotIds}={})=>exclusive(async()=>{
             invalidateStartReview();const generation=startReviewGeneration;legacyReview=null;
             await read();
             if(!startable()||screen.workspaceRevision!==workspaceRevision||
@@ -1262,6 +1284,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             const request={expectedWorkspaceRevision:screen.workspaceRevision,expectedPlanRevision:screen.view.planRevision,
                 planId:screen.selectedPlanId,sessionId:screen.view.calendar.next.id,today:date,
                 workoutId:newId(),issuedAt:sample.wallMs,clockSample:sample,equipment,
+                ...(percentageDiscoverySlotIds!==undefined?{percentageDiscoverySlotIds:structuredClone(percentageDiscoverySlotIds)}:{}),
                 ...(substitutionReview?{sessionSubstitution:{accepted:true,choice:structuredClone(substitutionChoice),review:substitutionReview}}:{}),
                 ...(screen.view.plan?.preferences?.readinessMode&&screen.view.plan.preferences.readinessMode!=='off'?{readiness:{catalog:EXERCISES,accepted:false}}:{}),
                 ...(maximumMinutes===null?{}:{shortSession:{maximumMinutes,catalog:EXERCISES,accepted:false}})};

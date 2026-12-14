@@ -750,6 +750,11 @@ test('actual fixed terminal peak cycle converts to Auto Coach and restores produ
             const b=equipment.find(x=>x.slotId===result.detail.slotId);assert.ok(b&&!b.restoration&&++approved<=equipment.length);
             b.restoration={approved:true,...structuredClone(result.detail)};result=startScheduledWorkout(w,req);
         }
+        if(result.status!=='training_ready'&&typeof result.detail==='string'){
+            console.log('M3E_PEAK_REFUSAL_DIAGNOSTIC',JSON.stringify({reason:result.reason,slot:result.detail,
+                weeks:p.weeks.slice(2,6).map(x=>({phase:x.phase,row:x.sessions.find(d=>d.dayId===s.dayId)?.exercises.find(e=>e.slotId===result.detail)})),
+                receipts:w.coachingReceipts.filter(r=>r.identity.slotId===result.detail).map(r=>({weekId:r.weekId,context:r.progressionContext,sets:r.sets}))}));
+        }
         assert.equal(result.status,'training_ready',JSON.stringify({week:week.absoluteWeek,day:s.dayId,result}).slice(0,4000));
         w=result.workspace;
         if(!finish)return {result,approved};

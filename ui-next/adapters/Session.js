@@ -14,7 +14,8 @@ export class SessionAdapter extends Adapter{
     constructor(ctx){super(ctx);this.state={edits:{},note:null};this.hist=null;this.notes=null;}
     mount(){void this.load();}
     async load(){
-        const h=await this.fetch(rev=>this.session.readHistory({workspaceRevision:rev,limit:50}));
+        const id=this.ctx.params?.workoutId;
+        const h=await this.fetch(rev=>this.session.readHistory({workspaceRevision:rev,limit:id?1:50,...(id?{filter:{workoutId:id}}:{})}));
         this.hist=h?.status==='training_history_ready'?h:null;
         const w=this.workout();
         if(w){const n=await this.fetch(rev=>this.session.readWorkoutNotes({workspaceRevision:rev,workoutId:w.workoutId}));this.notes=n?.status==='workout_notes_ready'?n:null;}

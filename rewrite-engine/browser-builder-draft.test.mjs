@@ -2580,7 +2580,8 @@ for(const highVolume of [false,true])test('actual custom builder fixed program c
     assert.equal((await screen.acceptPlanSettings({accepted:true,fingerprint:second.approvalFingerprint})).status,'transaction_committed');
     const performNext=()=>{
         const p=w.plans[0],entry=p.calendar.entries.find(x=>x.status==='planned'),week=p.weeks.find(x=>x.id===entry.weekId),session=week.sessions.find(s=>s.dayId===entry.dayId);
-        day=entry.scheduledDate??new Date(Date.UTC(2027,2,1+7*(week.absoluteWeek-1)+2*week.sessions.indexOf(session))).toISOString().slice(0,10);
+        assert.equal(typeof entry.date,'string','strict calendar must supply the actual date');
+        day=entry.date;
         const equipment=session.exercises.map(e=>({slotId:e.slotId,gymId:'g',equipmentInstanceId:'stock:'+e.exerciseId,attachmentId:'none',
             inventory:{kind:'grid',unit:'lb',minimum:5,maximum:300,increment:5},
             ...(!(w.coachingReceipts??[]).some(r=>r.identity.slotId===e.slotId&&r.identity.exerciseId===e.exerciseId)?{calibrationLoad:50}:{})}));

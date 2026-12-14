@@ -9,7 +9,7 @@ import {readGymRegistry,reviewGymRegistryUpdate,commitGymRegistryUpdate,reviewGy
 import {reviewLegacyInjuryImport,commitLegacyInjuryImport} from './legacy-injury-import.mjs';
 import {readInjuryJournal,applyInjuryEvent,commitInjuryEvent,reviewInjuryRestrictions} from './injury-journal.mjs';
 import {reviewCatalogInjuryRestrictions,reviewCatalogInjuryAdjustment,commitCatalogInjuryAdjustment} from './injury-catalog.mjs';
-import {reviewInjuryAdjustment,commitInjuryAdjustment,latestUndoableInjuryAdjustment} from './injury-adjustment.mjs';
+import {reviewInjuryAdjustment,commitInjuryAdjustment,latestUndoableInjuryAdjustment,latestUndoableInjuryLoadAdjustment} from './injury-adjustment.mjs';
 import {reviewStrengthClub} from './strength-club.mjs';
 import {reviewAchievements} from './achievements.mjs';
 import {referenceOnlyHistoryCoverage,reviewPerformanceReceipts,performanceComparisonContext,reviewPRNotifications} from './performance-records.mjs';
@@ -1869,7 +1869,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             const undoOperationId=latestUndoableInjuryAdjustment(w);
             return {status:'injury_dashboard_ready',workspaceRevision:w.revision,
                 reports:[...latest.values()].filter(e=>e.action!=='remove').reverse(),active:journal.active,injuryHistory,
-                restrictions,undoOperationId,activeWorkout:!!w.activeWorkout};
+                restrictions,undoOperationId,undoLoadOperationId:latestUndoableInjuryLoadAdjustment(w),activeWorkout:!!w.activeWorkout};
         },
         async reviewInjuryChange({workspaceRevision,event}={}){
             const w=await store.read();

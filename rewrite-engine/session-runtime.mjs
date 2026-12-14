@@ -1605,7 +1605,14 @@ function reduceWorkoutInternal(state,event,replay){
             break;
         }
         case 'undo_level_remaining':{
-            const prior=state.events.at(-1);
+            // Only injury-specific Undo can cross an approved, replayed
+            // clock-only suffix. Ordinary Level Undo remains unchanged.
+            let prior=state.events.at(-1);
+            if(event.id.startsWith('injury-load:')&&event.sourceEventId?.startsWith('injury-load:')){
+                const i=state.events.findIndex(e=>e.id===event.sourceEventId);
+                const suffix=state.events.slice(i+1);
+                if(i>=0&&suffix.every(e=>e.type==='recover_clock'&&e.approved===true))prior=state.events[i];
+            }
             if(event.approved!==true||Object.keys(event).sort().join(',')!=='approved,at,expectedRevision,id,sourceEventId,type,workoutId'||prior?.type!=='level_remaining'||prior.id!==event.sourceEventId)return refuse('LEVEL_UNDO_REQUIRES_LATEST_CHANGE');
             const average=prior.review.status==='average_working_draft_review';
             if(average)for(const draft of prior.review.drafts){

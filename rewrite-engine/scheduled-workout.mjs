@@ -1213,8 +1213,14 @@ function startWorkout(workspace,request,shadow){
             reviews.push({slotId:e.slotId,reason:'FIRST_STRENGTH_DISCOVERY',referenceId:null});
             continue;
         }
-        const onlyUnperformedFirstVisits=reviewed.reason==='FIRST_EXPOSURE_NO_ACTUAL_LOAD'&&exactFirstHistory.length>0&&
+        // A skipped first exposure is still no load evidence, including
+        // when the next prescription changes within the productive phase.
+        // Only exact, replay-verified all-skipped first exposures qualify.
+        const unperformedBoundary=reviewed.status==='boundary_load_unresolved'&&
+            reviewed.reason==='COMPLETE_BOUNDARY_EXPOSURE_REQUIRED';
+        const onlyUnperformedFirstVisits=(reviewed.reason==='FIRST_EXPOSURE_NO_ACTUAL_LOAD'||unperformedBoundary)&&exactFirstHistory.length>0&&
             exactFirstHistory.every(h=>h.firstExposureLoad==='first-exposure-load-v2'&&h.verified===true&&h.completed===true&&
+                (!unperformedBoundary||h.progressionContext?.phase===progressionContext.phase)&&
                 Array.isArray(h.sets)&&h.sets.length===h.plannedWorkingSets&&h.sets.every(s=>s.status==='skipped')&&
                 workspace.finishedWorkouts?.some(w=>w.workoutId===h.workoutId)&&!checkKnownEvidence(identity,inventory.unit,h.receiptId));
         if((reviewed.reason==='CALIBRATION_REQUIRED'&&!exactFirstHistory.length||onlyUnperformedFirstVisits)&&b.calibrationLoad===undefined&&

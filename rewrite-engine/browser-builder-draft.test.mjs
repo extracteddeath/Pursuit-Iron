@@ -2485,7 +2485,22 @@ test('actual named tiered builder partial completion preserves accessories and i
     // The explicit late-entry choice is still required, even with all
     // accessory receipts present.
     assert.notEqual((await screen.reviewStart({workspaceRevision:w.revision})).status,'workout_start_review');
+    if(skipSlot){
+        const skipped=w.coachingReceipts.find(r=>r.identity.slotId===skipSlot);
+        assert.equal(skipped.firstExposureLoad,'first-exposure-load-v2');
+        assert.ok(skipped.sets.every(r=>r.status==='skipped'));
+        const clean=structuredClone(w);
+        skipped.sets[0].status='performed';
+        const corrupt=structuredClone(w);screen=reopen();await screen.read();
+        assert.notEqual((await screen.reviewStart({workspaceRevision:w.revision,percentageDiscoverySlotIds:[secondary.slotId]})).status,'workout_start_review');
+        assert.deepEqual(w,corrupt);
+        w=structuredClone(clean);screen=reopen();await screen.read();
+    }
     await start({percentageDiscoverySlotIds:[secondary.slotId]});
+    if(skipSlot){
+        const rows=w.activeWorkout.rows.filter(r=>r.identity.slotId===skipSlot&&r.kind==='working');
+        assert.ok(rows.length>0&&rows.every(r=>r.target.load===null));
+    }
     const late=await performCalibration(secondary.slotId,150);
     assert.equal(late.status,'same_workout_percentage_review',JSON.stringify(late));
     assert.equal(late.basis.discovery.lateEntry.omittedWorkoutId,firstSnapshot.workoutId);
@@ -2498,5 +2513,5 @@ test('actual named tiered builder partial completion preserves accessories and i
     console.log('M3E_BUILDER_PARTIAL_ACCESSORIES',JSON.stringify({actualBuilder:true,actualScreen:true,scheme,withWarmups,
         accessories:accessories.length,explicitlySkippedAccessory:skipSlot!==null,firstWeekWorkouts:4,
         ordinaryLockedBeforeApproval:true,ordinaryUnlockedAfterApproval:true,unfinishedAccessoryRefused:true,
-        exactReceipts:true,partialOmission:true,lateEntryCompleted:true,lateEntryOptionVerified:true,corruptOptionRefused:true,coldReplay:true}));
+        exactReceipts:true,partialOmission:true,lateEntryCompleted:true,lateEntryOptionVerified:true,corruptOptionRefused:true,skippedAccessoryReissuedUnset:skipSlot!==null,coldReplay:true}));
 });

@@ -67,6 +67,39 @@ function loadContext(week,e){
 // identities are replayed; a valid legacy receipt without an event stream
 // keeps its existing explicit migration policy. A known missing/corrupt
 // projection must never become a reason to progress from older actuals.
+// Calibration-only abandoned attempts are real auxiliary history, not
+// working exposures. Exclude them from progression only after exact replay
+// and reconciliation, not just because a saved flag claims abandonment.
+function verifiedAbandonedCalibration(workspace,snapshot){
+    if(!snapshot?.abandonedPercentageDiscovery||!snapshot.events?.some(e=>e.type==='abandon_percentage_discovery'))return false;
+    const replay=restoreWorkout(snapshot);
+    if(replay.status!=='session_ready'||JSON.stringify(replay.state)!==JSON.stringify(snapshot))return false;
+    const receipts=workoutReceipts(replay.state);
+    return receipts.status==='receipts_ready'&&!receipts.receipts.length&&!receipts.extensionReceipts.length&&
+        !(workspace.coachingReceipts??[]).some(r=>r.workoutId===snapshot.workoutId)&&
+        !(workspace.extensionReceipts??[]).some(r=>r.workoutId===snapshot.workoutId)&&
+        JSON.stringify(receipts.warmupReceipts)===JSON.stringify((workspace.warmupReceipts??[]).filter(r=>r.workoutId===snapshot.workoutId));
+}
+// A registry record created by an in-workout event is not standalone
+// authority. Later issuance must reconcile the precise original event,
+// unchanged source actual, and all published receipts from that workout.
+export function verifySameWorkoutPercentageBasis(workspace,basis,asOf){
+    if(basis?.discovery?.policyVersion!==discoveryPolicy)return true;
+    const d=basis.discovery,snapshots=(workspace.finishedWorkouts??[]).filter(w=>w.workoutId===d.workoutId);
+    if(snapshots.length!==1)return false;
+    const snapshot=snapshots[0],replay=restoreWorkout(snapshot);
+    if(replay.status!=='session_ready'||replay.state.status!=='finished'||snapshot.finishedAt>asOf||
+        JSON.stringify(replay.state)!==JSON.stringify(snapshot))return false;
+    const state=replay.state,decision=state.percentageDiscoveries?.find(x=>x.slotId===basis.identity.slotId),
+        source=state.rows.find(r=>r.id===d.rowId);
+    if(!decision||JSON.stringify(decision.basis)!==JSON.stringify(basis)||source?.kind!=='warmup'||
+        source.status!=='performed'||JSON.stringify(source.actual)!==JSON.stringify(d.actual)||
+        source.completedAt!==d.completedAt)return false;
+    const receipts=workoutReceipts(state);
+    return receipts.status==='receipts_ready'&&
+        ['receipts','extensionReceipts','warmupReceipts'].every(k=>JSON.stringify(receipts[k])===
+            JSON.stringify((workspace[k==='receipts'?'coachingReceipts':k]??[]).filter(r=>r.workoutId===d.workoutId)));
+}
 function knownProgressionEvidence(workspace,asOf){
     const fields=['exerciseId','slotId','gymId','equipmentInstanceId','attachmentId'];
     const scope=(identity,unit)=>JSON.stringify([...fields.map(k=>identity?.[k]),unit]);
@@ -75,6 +108,7 @@ function knownProgressionEvidence(workspace,asOf){
         const group=byWorkout.get(snapshot.workoutId)??[];
         group.push(snapshot);byWorkout.set(snapshot.workoutId,group);
         if(!Number.isSafeInteger(snapshot.finishedAt)||snapshot.finishedAt>asOf)continue;
+        if(verifiedAbandonedCalibration(workspace,snapshot))continue;
         const hasSwitch=snapshot.events?.some(e=>e.type==='switch_equipment');
         // An exactly replayed, entirely replaced slot is not a missing
         // receipt. Never trust a snapshot's omission flags alone.
@@ -1024,6 +1058,8 @@ function startWorkout(workspace,request,shadow){
                 (b.percentageBasis!==undefined&&JSON.stringify(b.percentageBasis)!==JSON.stringify(registered))))
                 return fail('REGISTERED_TRAINING_MAX_REQUIRED',e.slotId);
             const basis=registered??b.percentageBasis;
+            if(!verifySameWorkoutPercentageBasis(workspace,basis,request.issuedAt)||basisHistory.some(x=>!verifySameWorkoutPercentageBasis(workspace,x.basis,request.issuedAt)))
+                return fail('SAME_WORKOUT_PERCENTAGE_SOURCE_RECONCILIATION_REQUIRED',e.slotId);
             const reviewed=reviewProtocolLoads({protocol,basis,identity,planId:plan.id,
                 inventory:b.inventory,history:workspace.coachingReceipts??[],asOf:request.issuedAt,requireHistory:true,...(basisHistory.length?{basisHistory}:{})});
             if(reviewed.status!=='progression_review'||reviewed.targets.length!==e.sets)

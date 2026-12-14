@@ -106,3 +106,6 @@ gap; **P3** = polish or data quality.
 
 - Not requiring weights during the start review. **Partly delivered on the shared head:** ordinary hypertrophy slots now start with the load unset (`FIRST_EXPOSURE_LOAD_UNSET`) and ui-next uses it. Anchored strength slots (`primary_strength`, top/back-off) still refuse with `CALIBRATION_REQUIRED`, and with no gym they refuse with `UNCONFIGURED_MANUAL_LOAD_NOT_SUPPORTED`. Reported in #1336 as F1; engine fix 0dc736a2/62b48a20/a092eeb4 verified by the UI: both gym and no-gym sample starts now review with no loads (`FIRST_STRENGTH_DISCOVERY`, `UNCONFIGURED_MANUAL_LOAD`). Open: percentage methods need a training max before start (F4). This includes `LOAD_REVIEW_REQUIRED` / `FULL_EXPOSURE_REDUCED_DOSE_REVIEW_REQUIRED` blocking the next start after a set below the rep range.
 - Builder split families, gym requirement and first-use loads. These were reported earlier.
+
+
+24. **Resolved · GZCLP earned stage (F7).** `reviewInitialPercentageBasis({mode:'protocol_advance', reconstructEarnedStage:true})` rebuilds the lift's next block at the earned stage (25b02b28…772c1144). The basis panel offers "Review stage N rebuild" only after the engine returns `GZCLP_NEXT_STAGE_CONSTRUCTION_REQUIRED`, shows `transition.earnedStageReconstruction` (stage from → to) with the forecast, and approves explicitly.

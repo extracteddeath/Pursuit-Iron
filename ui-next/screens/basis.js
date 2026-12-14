@@ -65,7 +65,7 @@ export function BasisPanel({session,screen,onApproved}){
     const role=sp=>anchors.find(a=>sp.slotId===a.dayId+':'+a.exerciseId)?.role;
     if(!scopes.length)return null;
     const K=kindOf(scopes);
-    const review=async sp=>{
+    const review=async(sp,{rebuild=false}={})=>{
         const renew=sp.mode!=='initialize';
         const n=Number(String(raw[sp.id]??(renew?STEP(sp):'')).trim()),b=sp.bindings[0];
         let manualInventory;
@@ -76,11 +76,12 @@ export function BasisPanel({session,screen,onApproved}){
         if(!(n>0)){setRev(x=>({...x,[sp.id]:{bad:renew?'Pick a step':'Enter a '+(KIND[sp.basisKind]??KIND.training_max).one}}));return;}
         setBusy(true);
         const r=await pending(()=>session.reviewInitialPercentageBasis({workspaceRevision:screen.workspaceRevision,scopeId:sp.id,
-            gymId:b.gymId,equipmentInstanceId:b.equipmentInstanceId,attachmentId:b.attachmentId,load:n,...(renew?{mode:sp.mode}:{}),...(manualInventory?{manualInventory}:{})}));
+            gymId:b.gymId,equipmentInstanceId:b.equipmentInstanceId,attachmentId:b.attachmentId,load:n,...(renew?{mode:sp.mode}:{}),...(manualInventory?{manualInventory}:{}),...(rebuild?{reconstructEarnedStage:true}:{})}));
         setBusy(false);
         const inner=r?.detail?.detail?.reason??r?.detail?.reason;
-        setRev(x=>({...x,[sp.id]:r?.status==='operation_review'?{review:r}:{bad:/BOUNDED/.test(inner??'')?'That step is too big for this max. Try a smaller one.':
-            r?.detail?.reason==='GZCLP_NEXT_STAGE_CONSTRUCTION_REQUIRED'?'Your misses move this lift to stage '+(r.detail.detail?.nextStage??'2')+', but the next block was planned at stage '+(r.detail.detail?.previousStage??'1')+'. It has to be rebuilt for the new stage first.':
+        const stageUp=r?.detail?.reason==='GZCLP_NEXT_STAGE_CONSTRUCTION_REQUIRED'&&!rebuild;
+        setRev(x=>({...x,[sp.id]:r?.status==='operation_review'?{review:r}:{rebuild:stageUp?(r.detail.detail?.nextStage??2):null,bad:/BOUNDED/.test(inner??'')?'That step is too big for this max. Try a smaller one.':
+            r?.detail?.reason==='GZCLP_NEXT_STAGE_CONSTRUCTION_REQUIRED'?'Your misses move this lift to stage '+(r.detail.detail?.nextStage??'2')+', but the next block was planned at stage '+(r.detail.detail?.previousStage??'1')+'. Review a rebuild of this lift\'s next block at stage '+(r.detail.detail?.nextStage??'2')+' (same weight, the stage\'s sets and reps).':
             [inner,r?.detail?.reason].includes('GZCLP_AMBIGUOUS_REP_MISS_REVIEW_REQUIRED')?'Some sets came up short without being marked all-out (0 reps left), so Pursuit can\'t tell a real miss from a choice to stop. Correct those sets in history, or keep the stage.':
             'Not accepted · '+words(inner??r?.reason??r?.status)}}));
     };
@@ -124,7 +125,7 @@ export function BasisPanel({session,screen,onApproved}){
                 s?.review&&s.review.initialPercentageForecast?.inventory?.kind==='exact'&&b.requiresStockConfirmation?h('span',{className:'s',style:{flexBasis:'100%'}},'Using the weights you confirmed for this program only; your gym isn\'t changed.'):null,
                 !b?null:
                 s?.review?h(Fragment,null,
-                    h('span',{className:'s',style:{flexBasis:'100%',color:'var(--os)'}},(s.review.initialPercentageForecast?.evidence?.reason?(r=>/EARNED/.test(r)?'Earned: ':/HOLD.*CLOCK/.test(r)?'Held (interrupted sessions): ':/HOLD/.test(r)?'Held (your top sets didn’t support more): ':'')(s.review.initialPercentageForecast.evidence.reason):'')+(s.from?'From '+fmt(s.from.load)+' × '+s.from.reps+' at RIR '+s.from.rir+': ':'')+(KIND[sp.basisKind]??KIND.training_max).one.replace(/^./,c=>c.toUpperCase())+' '+fmt(s.review.initialPercentageForecast.basis.load)+' '+s.review.initialPercentageForecast.basis.unit+' · '+forecastText(s.review.initialPercentageForecast)),
+                    h('span',{className:'s',style:{flexBasis:'100%',color:'var(--os)'}},(s.review.proposal?.transition?.earnedStageReconstruction?(t=>'Stage '+t.fromStage+' → '+t.toStage+' (earned by your misses) · ')(s.review.proposal.transition.earnedStageReconstruction):'')+(s.review.initialPercentageForecast?.evidence?.reason?(r=>/EARNED/.test(r)?'Earned: ':/HOLD.*CLOCK/.test(r)?'Held (interrupted sessions): ':/HOLD/.test(r)?'Held (your top sets didn’t support more): ':'')(s.review.initialPercentageForecast.evidence.reason):'')+(s.from?'From '+fmt(s.from.load)+' × '+s.from.reps+' at RIR '+s.from.rir+': ':'')+(KIND[sp.basisKind]??KIND.training_max).one.replace(/^./,c=>c.toUpperCase())+' '+fmt(s.review.initialPercentageForecast.basis.load)+' '+s.review.initialPercentageForecast.basis.unit+' · '+forecastText(s.review.initialPercentageForecast)),
                     h(OutlineButton,{onClick:()=>setRev(x=>({...x,[sp.id]:undefined})),disabled:busy},'Change'),
                     h(Button,{onClick:()=>void approve(sp),disabled:busy,'data-basis-approve':sp.id},'Approve')):
                 h(Fragment,null,
@@ -141,6 +142,7 @@ export function BasisPanel({session,screen,onApproved}){
                         ['gymId','equipmentInstanceId','attachmentId'].every(k=>c.row.identity[k]===b?.[k])).slice(0,2).map(c=>
                         h(OutlineButton,{key:c.row.id,onClick:()=>void fromSet(sp,c),disabled:busy,'data-basis-from-set':sp.id},
                             'Use '+fmt(c.row.actual.load)+' × '+c.row.actual.reps+' from '+new Date(c.row.completedAt).toLocaleDateString('en-US',{month:'short',day:'numeric'}))),
-                    s?.bad&&h('span',{className:'s',style:{flexBasis:'100%',color:'var(--err)'}},s.bad)));
+                    s?.bad&&h('span',{className:'s',style:{flexBasis:'100%',color:'var(--err)'}},s.bad),
+                    s?.rebuild&&h(Button,{onClick:()=>void review(sp,{rebuild:true}),disabled:busy,'data-basis-rebuild':sp.id},'Review stage '+s.rebuild+' rebuild')));
         })));
 }

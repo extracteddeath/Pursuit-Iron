@@ -2602,7 +2602,7 @@ test('actual custom builder fixed program converts fixture export mounts exact o
     assert.equal(start.status,'workout_start_review',JSON.stringify(start).slice(0,5000));
     assert.ok(start.waveRestorationReviews?.length>0);
     const omitted=start.waveRestorationReviews.filter(x=>x.omittedRecoveryCalibration);
-    assert.ok(omitted.every(x=>x.recovery===null&&x.omittedRecoveryCalibration.productiveReceiptId===x.productiveReceiptId));
+    assert.ok(omitted.length>0&&omitted.every(x=>x.recovery===null&&x.omittedRecoveryCalibration.productiveReceiptId===x.productive.receiptId));
     assert.equal((await screen.acceptStart({waveRestorationAccepted:false})).reason,'EXACT_WAVE_RESTORATION_APPROVAL_REQUIRED');
     assert.deepEqual(w,before);
     console.log('M3E_SYNTHETIC_FIXTURE_SCREEN_MOUNT',JSON.stringify({scenario:fixture.scenario,stage:fixture.stage,

@@ -1,4 +1,5 @@
-import {validateWorkspace,fingerprint} from './plan-operations.mjs';
+import {validateWorkspace,fingerprint,restoreSavedConstruction} from './plan-operations.mjs';
+import {verifyBrowserEngineAuthority} from './browser-engine-authority.mjs';
 import {reviewFinishedReceiptRepair,reviewScheduledPerformance,readFreestyleRoutines} from './scheduled-workout.mjs';
 import {validGymWorkspace} from './gym-registry.mjs';
 import {reviewProgramIntegrity} from './program-integrity.mjs';
@@ -11,8 +12,35 @@ const refuse=(reason,detail=null)=>({status:'finished_workout_removal_preflight_
 const recordFamilies=['coachingReceipts','extensionReceipts','warmupReceipts'];
 const allowed=new Set(['revision','plans','activeWorkout','finishedWorkouts',...recordFamilies,
     'gymRegistry','gymRegistryJournal','history','trainingNotes','exerciseFeedbackEvents','profileEvents','injuryEvents',
-    'freestyleRoutineEvents','operationJournal','csvHistoryImports','finishedWorkoutRemovalJournal','finishedWorkoutRemovalUndo']);
-const emptyOnly=['history','trainingNotes','exerciseFeedbackEvents','profileEvents','injuryEvents','freestyleRoutineEvents','operationJournal','csvHistoryImports'];
+    'freestyleRoutineEvents','operationJournal','operationUndo','selectedTrainingPlanId','engineAuthority','csvHistoryImports','finishedWorkoutRemovalJournal','finishedWorkoutRemovalUndo']);
+const emptyOnly=['history','trainingNotes','exerciseFeedbackEvents','profileEvents','injuryEvents','freestyleRoutineEvents','csvHistoryImports'];
+const hash=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
+// Only exact newly constructed, never-issued native programs may coexist
+// with the first standalone removal scope. The saved plan is immutable
+// throughout removal; no issued session, custom/legacy or Coach evidence
+// is accepted by this proof.
+async function independentPlannedPrograms(w,catalog){
+    const receipts=w.operationJournal??[];
+    if(!Array.isArray(receipts)||receipts.length!==w.plans.length||
+        new Set(receipts.map(r=>r.id)).size!==receipts.length)return false;
+    if(w.selectedTrainingPlanId!==undefined&&!w.plans.some(p=>p.id===w.selectedTrainingPlanId))return false;
+    for(const p of w.plans){
+        const permitted=['id','revision','policyVersion','preferences','weeks','kind','calendar','constructionRecipe'];
+        if(Object.keys(p).some(k=>!permitted.includes(k))||p.kind!=='program'||p.revision!==1||
+            p.weeks.some(week=>week.status!=='planned'||week.audit?.status!=='pass')||
+            !p.calendar||p.calendar.entries.some(e=>e.status!=='planned'||e.workoutId!==undefined))return false;
+        const r=receipts.find(x=>x.planId===p.id);
+        if(!r||r.kind!=='commit'||r.operation!=='create_program'||!hash(r.approvalFingerprint)||
+            !Number.isSafeInteger(r.workspaceRevision)||r.workspaceRevision<1||r.workspaceRevision>=w.revision||
+            Object.keys(r).some(k=>!['id','kind','operation','planId','approvalFingerprint','workspaceRevision'].includes(k)))return false;
+        const saved=await restoreSavedConstruction(p,catalog);
+        if(saved.status!=='saved_construction_ready'||saved.construction.kind!=='automatic')return false;
+    }
+    const u=w.operationUndo;
+    if(u!==undefined&&(!receipts.some(r=>r.id===u.commitId&&r.planId===u.planId&&r.workspaceRevision===u.afterRevision)||
+        u.before!==null||u.afterRevision>=w.revision||!hash(u.afterPayloadFingerprint)))return false;
+    return true;
+}
 const ordinary=w=>w.issuance?.freestyle?.kind==='authored_unscheduled'&&
     Object.keys(w.issuance.freestyle).every(k=>['schemaVersion','kind','inventory'].includes(k))&&
     !w.executionGroups?.length&&!w.liveAddedExercises?.length&&
@@ -29,13 +57,15 @@ export async function reviewFinishedWorkoutRemovalPreflight(workspace,catalog,{w
         const matches=workspace.finishedWorkouts.filter(w=>w?.workoutId===workoutId);
         if(matches.length!==1||matches[0].revision!==workoutRevision)return refuse('EXACT_REMOVAL_WORKOUT_REQUIRED');
         const source=matches[0];
-        if(!source.issuance?.freestyle||workspace.plans.length)
+        if(!source.issuance?.freestyle||!await independentPlannedPrograms(workspace,catalog))
             return refuse('REMOVAL_PROGRAM_DEPENDENCY_REVIEW_REQUIRED');
         if(workspace.finishedWorkouts.some(w=>w.workoutId!==workoutId&&w.finishedAt>=source.finishedAt))
             return refuse('REMOVAL_LATER_WORKOUT_DEPENDENCY');
         if(Object.keys(workspace).some(k=>!allowed.has(k))||emptyOnly.some(k=>workspace[k]!==undefined&&
             (!Array.isArray(workspace[k])||workspace[k].length)))
             return refuse('REMOVAL_OTHER_EVIDENCE_REVIEW_REQUIRED');
+        if(workspace.engineAuthority!==undefined&&(workspace.engineAuthority.kind!=='fresh'||!await verifyBrowserEngineAuthority(workspace)))
+            return refuse('REMOVAL_ENGINE_AUTHORITY_REVIEW_REQUIRED');
         if(!await verifyFinishedWorkoutRemovalJournal(workspace))return refuse('REMOVAL_JOURNAL_INTEGRITY_REQUIRED');
         if(!validGymWorkspace(workspace)||readFreestyleRoutines(workspace).status!=='freestyle_routines_ready')
             return refuse('REMOVAL_REGISTRY_REVIEW_REQUIRED');
@@ -70,10 +100,11 @@ export async function reviewFinishedWorkoutRemovalPreflight(workspace,catalog,{w
         const comparison={before:{workouts:workspace.finishedWorkouts.length,recordScopes:Object.keys(before.records).length,recordEvents:before.events.length},
             after:{workouts:hypothetical.finishedWorkouts.length,recordScopes:Object.keys(after.records).length,recordEvents:after.events.length}};
         const proof={policyVersion:'standalone-removal-preflight-v1',workspaceRevision,workoutId,workoutRevision,
+            independentPlannedPrograms:workspace.plans.length,freshAuthorityVerified:workspace.engineAuthority?.kind==='fresh',
             snapshotFingerprint:await fingerprint(source),workspaceFingerprint:await fingerprint(workspace),
             receiptsRemoved:counts,comparison};
         return {status:'finished_workout_removal_preflight_ready',proof,preflightFingerprint:await fingerprint(proof),
-            scope:'latest_ordinary_standalone_no_program_or_other_evidence',mayRemove:false,mayAutoApply:false,
+            scope:workspace.plans.length?'latest_ordinary_standalone_independent_unissued_programs':'latest_ordinary_standalone_no_program_or_other_evidence',mayRemove:false,mayAutoApply:false,
             priorIssuancePreserved:true,notifyNewPR:false};
     }catch{return refuse('REMOVAL_PREFLIGHT_UNRESOLVED');}
 }

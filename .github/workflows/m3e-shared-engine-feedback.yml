@@ -156,8 +156,10 @@ jobs:
       - name: Actual fixed native program to Auto Coach conversion
         run: |
           set -o pipefail
-          node --test --test-name-pattern='actual fixed native program converts' rewrite-engine/scheduled-workout.test.mjs | tee "$RUNNER_TEMP/feedback-fixed-coach.log"
+          node --test --test-name-pattern='actual fixed native program converts|actual fixed Coach conversion identifies' rewrite-engine/scheduled-workout.test.mjs | tee "$RUNNER_TEMP/feedback-fixed-coach.log"
           grep -F 'M3E_FIXED_AUTO_COACH_CONVERSION' "$RUNNER_TEMP/feedback-fixed-coach.log"
+          grep -F 'M3E_FIXED_CYCLE_AUTO_COACH_CONVERSION' "$RUNNER_TEMP/feedback-fixed-coach.log"
+          grep -F 'M3E_FIXED_COACH_IN_PROGRESS_WEEK' "$RUNNER_TEMP/feedback-fixed-coach.log"
       - name: Actual Coach comparable-week diagnostics
         run: |
           set -o pipefail

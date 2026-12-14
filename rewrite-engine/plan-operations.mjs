@@ -80,9 +80,9 @@ function validFutureBlockIntent(v){
         fields.every(k=>Object.hasOwn(futureIntentFields,k)&&Object.hasOwn(v.before,k)&&
             validFutureValue(k,v.proposed[k])&&validFutureValue(k,v.before[k],true)&&!sameFutureValue(k,v.before[k],v.proposed[k]));
 }
-const operations=new Set(['create_program','create_cycle','import_shared_week','import_shared_cycle','optimize','refresh','restart','duplicate','restart_archived','create_continuous','advance_continuous','advance_legacy_queued_round','configure_continuous','configure_coach_proposal_size','migrate_continuous','configure_calendar','reschedule_calendar','configure_peak_event','configure_training_max','rebind_percentage_equipment','recalibrate_percentage','renew_531_wave','swap_exercise','resolve_volume_experiment','remove_planned_deload','edit_exercise_pair','reorder_exercises','edit_program_rest','edit_program_prescription','configure_workout_reviews','rename_program','configure_future_intent','advance_future_intent','advance_future_topology','configure_phase_strategy']);
+const operations=new Set(['create_program','create_cycle','import_shared_week','import_shared_cycle','optimize','refresh','restart','duplicate','restart_archived','create_continuous','advance_continuous','advance_legacy_queued_round','configure_continuous','configure_coach_proposal_size','configure_coach_minor_auto','migrate_continuous','configure_calendar','reschedule_calendar','configure_peak_event','configure_training_max','rebind_percentage_equipment','recalibrate_percentage','renew_531_wave','swap_exercise','resolve_volume_experiment','remove_planned_deload','edit_exercise_pair','reorder_exercises','edit_program_rest','edit_program_prescription','configure_workout_reviews','rename_program','configure_future_intent','advance_future_intent','advance_future_topology','configure_phase_strategy']);
 const edits=new Set(['optimize','refresh','swap_exercise']);
-const continuousUpdates=new Set(['advance_continuous','configure_continuous','configure_coach_proposal_size','migrate_continuous']);
+const continuousUpdates=new Set(['advance_continuous','configure_continuous','configure_coach_proposal_size','configure_coach_minor_auto','migrate_continuous']);
 const calendarUpdates=new Set(['configure_calendar','reschedule_calendar']);
 const updates=new Set([...edits,...continuousUpdates,...calendarUpdates,'advance_legacy_queued_round','configure_peak_event','configure_training_max','rebind_percentage_equipment','recalibrate_percentage','renew_531_wave','resolve_volume_experiment','remove_planned_deload','edit_exercise_pair','reorder_exercises','edit_program_rest','edit_program_prescription','configure_workout_reviews','rename_program','configure_future_intent','advance_future_intent','advance_future_topology','configure_phase_strategy']);
 const copies=new Set(['restart','duplicate','restart_archived']);
@@ -2537,6 +2537,9 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
         const source=existing?workspace.plans.find(p=>p.id===request.sourcePlanId):null;
         if(existing&&(!source||source.revision!==request.expectedPlanRevision))
             return fail('STALE_OR_MISSING_SOURCE');
+        if(request.configuration?.minorAutoEnabled!==undefined&&
+            !(op==='configure_continuous'&&source?.continuous?.minorAutoEnabled===true&&request.configuration.minorAutoEnabled===true))
+            return fail('SEPARATE_COACH_MINOR_AUTO_REVIEW_REQUIRED');
         if(source?.continuous&&hasAdvancedDoseControls(source.preferences)&&
             (!advancedDoseOperations.has(op)||!advancedDosePermissions(source.continuous)||!advancedDoseStrategy(source.preferences)||
                 op==='configure_continuous'&&!advancedDosePermissions(request.configuration)||
@@ -2827,6 +2830,24 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
                     {calendarRequest:structuredClone(request.calendar),...(redistribution?
                         {redistribution:calendar.redistribution,...(peak?{peakEvent:peak}:{})}: {})}:null);
         }
+        if(op==='configure_coach_minor_auto'){
+            if(workspace.activeWorkout||!validContinuous(source.continuous)||source.weeks.some(w=>w.status==='issued')||
+                request.targetPolicyVersion!==source.policyVersion)
+                return fail('COACH_MINOR_AUTO_REQUIRES_INACTIVE_WORKOUT');
+            if(typeof request.enabled!=='boolean')return fail('EXACT_COACH_MINOR_AUTO_CONSENT_REQUIRED');
+            const from=source.continuous.minorAutoEnabled===true,to=request.enabled;
+            if(from===to)return {status:'operation_unchanged',reason:'COACH_MINOR_AUTO_UNCHANGED',proposal:null};
+            if(to&&(source.continuous.preset!=='auto_coach'||!source.continuous.permissions.volume||
+                !source.continuous.proposalSize||!source.constructionRecipe||source.futureBlockIntent||
+                source.customCatalogSnapshots||source.legacyContinuousRehearsal||source.legacyPercentageMigration||
+                source.peakEvent||pendingLegacyQueue(workspace,source)||
+                source.weeks.at(-1)?.phase!=='hypertrophy_accumulation'))
+                return fail('COACH_MINOR_AUTO_SCOPE_REVIEW_REQUIRED');
+            const next=structuredClone(source);next.revision++;
+            if(to)next.continuous.minorAutoEnabled=true;else delete next.continuous.minorAutoEnabled;
+            return envelopeReview(workspace,request,source,next,[{kind:'coach_minor_auto',from,to}],null,
+                {minorAutoSettingsRequest:structuredClone(request),futureRenewalsOnly:true,scope:'bounded_accessory_reduction_only',mayAutoApply:false});
+        }
         if(op==='configure_coach_proposal_size'){
             if(workspace.activeWorkout||!validContinuous(source.continuous)||source.weeks.some(w=>w.status==='issued')||
                 request.targetPolicyVersion!==source.policyVersion)
@@ -2834,6 +2855,7 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
             if(!['small','medium','large',null].includes(request.proposalSize))
                 return fail('EXACT_COACH_PROPOSAL_SIZE_REQUIRED');
             const from=source.continuous.proposalSize??null,to=request.proposalSize;
+            if(to===null&&source.continuous.minorAutoEnabled===true)return fail('DISABLE_COACH_MINOR_AUTO_BEFORE_CLEARING_SIZE');
             if(from===to)return {status:'operation_unchanged',reason:'COACH_PROPOSAL_SIZE_UNCHANGED',proposal:null};
             if(to!==null){
                 const {readCoachProposalLimits}=await import('./coach-proposal-limits.mjs');
@@ -2947,6 +2969,7 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
             if(reviewed.configuration.proposalSize!==undefined&&reviewed.configuration.proposalSize!==source.continuous?.proposalSize)
                 return fail('SEPARATE_COACH_PROPOSAL_SIZE_REVIEW_REQUIRED');
             if(source.continuous?.proposalSize!==undefined)reviewed.configuration={...reviewed.configuration,proposalSize:source.continuous.proposalSize};
+            if(source.continuous?.minorAutoEnabled===true)reviewed.configuration={...reviewed.configuration,minorAutoEnabled:true};
             if(source.continuous&&same(source.continuous,reviewed.configuration))
                 return {status:'operation_unchanged',reason:'COACH_PERMISSIONS_UNCHANGED',proposal:null};
             return await envelopeReview(workspace,request,source,{...structuredClone(source),
@@ -3799,7 +3822,7 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
             kind:existing?(source.kind??(source.continuous?'continuous':new Set(source.weeks.map(w=>w.blockId)).size>1?'cycle':'program')):
                 op==='create_continuous'?'continuous':op==='create_cycle'?'cycle':'program',
             ...(op==='create_continuous'?{continuous:structuredClone(request.configuration)}:
-                isCopy&&source.continuous?{continuous:structuredClone(source.continuous)}:{}),
+                isCopy&&source.continuous?{continuous:Object.fromEntries(Object.entries(structuredClone(source.continuous)).filter(([k])=>k!=='minorAutoEnabled'))}:{}),
             ...(isCopy?{derivedFrom:{planId:source.id,revision:source.revision,operation:op}}:{}),
             ...(isCopy&&pendingSuspensions.length?{amplifierSuspensionSeeds:pendingSuspensions.map(a=>({
                 ...structuredClone(a),receiptIds:[],suspensionWeekId:proposed[0].id,
@@ -3893,6 +3916,8 @@ export async function applyPlanOperation(workspace,review,approval){
         if(p.workspaceRevision!==workspace.revision||p.workspaceFingerprint!==await fingerprint(workspace))
             return fail('STALE_REVIEW');
         const current=workspace.plans.find(x=>x.id===p.plan.id);
+        if(p.operation!=='configure_coach_minor_auto'&&current?.continuous?.minorAutoEnabled!==p.plan.continuous?.minorAutoEnabled)
+            return fail('SEPARATE_COACH_MINOR_AUTO_REVIEW_REQUIRED');
         if(current?.continuous&&hasAdvancedDoseControls(current.preferences)){
             if(!advancedDoseOperations.has(p.operation)||!advancedDosePermissions(p.plan.continuous)||!advancedDoseStrategy(p.plan.preferences)||
                 !same(current.preferences.maximumAccessorySets,p.plan.preferences.maximumAccessorySets)||
@@ -4032,6 +4057,11 @@ export async function applyPlanOperation(workspace,review,approval){
                     return fail('LOCKED_CALENDAR_ENTRY_CHANGED');
             }else if(continuousUpdates.has(p.operation)){
                 if(!validContinuous(p.plan.continuous)||!validatePlanHistory(p.plan))return fail('INVALID_CONTINUOUS_HISTORY');
+                if(p.operation==='configure_coach_minor_auto'){
+                    const rebuilt=await reviewPlanOperation(workspace,p.transition?.minorAutoSettingsRequest);
+                    if(rebuilt.status!=='operation_review'||rebuilt.approvalFingerprint!==review.approvalFingerprint)
+                        return fail('COACH_MINOR_AUTO_SETTINGS_CHANGED');
+                }
                 if(p.operation==='configure_coach_proposal_size'){
                     const rebuilt=await reviewPlanOperation(workspace,p.transition?.relativeCoachSettingsRequest);
                     if(rebuilt.status!=='operation_review'||rebuilt.approvalFingerprint!==review.approvalFingerprint)

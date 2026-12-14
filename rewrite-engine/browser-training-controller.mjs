@@ -792,7 +792,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             return reviewScheduledPercentageDiscovery(await store.read(),{expectedWorkspaceRevision:workspaceRevision,
                 expectedRevision:workoutRevision,slotId,basisRevision});
         },
-        async readPercentageDiscovery({workspaceRevision,planId,scopeId,gymId,equipmentInstanceId,attachmentId,discoverySource,asOf}={}){
+        async readPercentageDiscovery({workspaceRevision,planId,scopeId,gymId,equipmentInstanceId,attachmentId,discoverySource,trainingMaxPercent,asOf}={}){
             const w=await store.read(),plan=w.plans.find(p=>p.id===planId);
             if(w.revision!==workspaceRevision||!plan)return refused('PERCENTAGE_DISCOVERY_VIEW_STALE');
             const scope=initialPercentageScopes(plan,'initialize').find(x=>x.id===scopeId);
@@ -801,14 +801,15 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             const binding=reviewGymBinding(w,identity);
             if(binding.status!=='gym_binding_ready')return refused('EXACT_REGISTERED_DISCOVERY_STOCK_REQUIRED',binding);
             return reviewInitialPercentageDiscovery({workspace:w,plan,request:{blockId:scope.blockId,identity,
-                unit:binding.binding.inventory.unit,revision:'discovery-preview',asOf,discoverySource}});
+                unit:binding.binding.inventory.unit,revision:'discovery-preview',asOf,discoverySource,...(trainingMaxPercent!==undefined?{trainingMaxPercent}:{})}});
         },
-        async reviewInitialPercentageBasis({workspaceRevision,planId,scopeId,gymId,equipmentInstanceId,attachmentId,load,asOf,basisRevision,manualInventory,discoverySource,reconstructEarnedStage=false,mode='initialize'}={}){
+        async reviewInitialPercentageBasis({workspaceRevision,planId,scopeId,gymId,equipmentInstanceId,attachmentId,load,asOf,basisRevision,manualInventory,discoverySource,trainingMaxPercent,reconstructEarnedStage=false,mode='initialize'}={}){
             const w=await store.read(),plan=w.plans.find(p=>p.id===planId);
             if(w.revision!==workspaceRevision||w.activeWorkout||!plan)return refused('PERCENTAGE_BASIS_VIEW_STALE_OR_ACTIVE');
             if(mode==='late_entry')return refused('EXACT_IN_WORKOUT_LATE_ENTRY_REQUIRED');
             if(mode==='in_week_discovery')return refused('EXACT_IN_WORKOUT_FIRST_WEEK_DISCOVERY_REQUIRED');
             if(typeof reconstructEarnedStage!=='boolean'||reconstructEarnedStage&&!['protocol_advance','protocol_reset'].includes(mode))return refused('GZCLP_EARNED_STAGE_SCOPE_REQUIRED');
+            if(trainingMaxPercent!==undefined&&(mode!=='initialize'||discoverySource===undefined||![85,90].includes(trainingMaxPercent)))return refused('TRAINING_MAX_PERCENT_INITIAL_DISCOVERY_ONLY');
             if(discoverySource!==undefined&&(mode!=='initialize'||manualInventory!==undefined))return refused('INITIAL_INDIVIDUAL_DISCOVERY_ONLY');
             if(manualInventory!==undefined&&mode!=='initialize'&&!(['protocol_advance','protocol_reset'].includes(mode)&&gymId?.startsWith('unconfigured-training-v1')))return refused('INITIAL_INDIVIDUAL_DEFERRED_STOCK_ONLY');
             if(['shared_initialize','shared_advance','shared_recover','shared_recalibrate','shared_return_recalibrate'].includes(mode)){
@@ -865,7 +866,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                     rebind?{equipmentRebind:{...common,load,expectedBasisRevision:previousBasis.revision}}:
                     {trainingMax:{...common,action:advance?'advance':recover?'recover':'initialize',
                         ...(reconstructEarnedStage?{reconstructEarnedStage:true}:{}),
-                        ...(advance?{predecessorBlockId:scope.predecessorBlockId,...(mode==='protocol_reset'?{resetLoad:load}:{increment:load}),...(protocolAdvance?{inventory}:{})}:recover?{predecessorBlockId:scope.predecessorBlockId,load,inventory}:{load,...(discoverySource!==undefined?{discoverySource:clone(discoverySource)}:{}),...(binding.logicalPercentageStock?{inventory}:{})})}})};
+                        ...(advance?{predecessorBlockId:scope.predecessorBlockId,...(mode==='protocol_reset'?{resetLoad:load}:{increment:load}),...(protocolAdvance?{inventory}:{})}:recover?{predecessorBlockId:scope.predecessorBlockId,load,inventory}:{load,...(discoverySource!==undefined?{discoverySource:clone(discoverySource)}:{}),...(trainingMaxPercent!==undefined?{trainingMaxPercent}:{}),...(binding.logicalPercentageStock?{inventory}:{})})}})};
             const review=await reviewPlanOperation(w,request);
             if(review.status!=='operation_review')return review;
             const transition=review.proposal.transition,

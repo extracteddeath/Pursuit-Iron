@@ -245,19 +245,19 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             if(result.status==='training_ready')await read();
             return result;
         }),
-        readPercentageDiscovery:({workspaceRevision,planId,scopeId,gymId,equipmentInstanceId,attachmentId,discoverySource}={})=>exclusive(async()=>{
+        readPercentageDiscovery:({workspaceRevision,planId,scopeId,gymId,equipmentInstanceId,attachmentId,discoverySource,trainingMaxPercent}={})=>exclusive(async()=>{
             const current=await read();
             if(current.workspaceRevision!==workspaceRevision||typeof planId!=='string')return refuse('PERCENTAGE_DISCOVERY_VIEW_STALE');
             return controller.readPercentageDiscovery({workspaceRevision,planId,scopeId,gymId,equipmentInstanceId,attachmentId,
-                discoverySource:structuredClone(discoverySource),asOf:clock().wallMs});
+                discoverySource:structuredClone(discoverySource),...(trainingMaxPercent!==undefined?{trainingMaxPercent}:{}),asOf:clock().wallMs});
         }),
-        reviewInitialPercentageBasis:({workspaceRevision,scopeId,gymId,equipmentInstanceId,attachmentId,load,manualInventory,discoverySource,reconstructEarnedStage=false,mode='initialize'}={})=>exclusive(async()=>{
+        reviewInitialPercentageBasis:({workspaceRevision,scopeId,gymId,equipmentInstanceId,attachmentId,load,manualInventory,discoverySource,trainingMaxPercent,reconstructEarnedStage=false,mode='initialize'}={})=>exclusive(async()=>{
             planReview=null;preview=null;
             const current=await read();
             if(current?.status!=='training_screen_ready'||current.workspaceRevision!==workspaceRevision||current.selectionLocked)
                 return refuse('PERCENTAGE_BASIS_VIEW_STALE_OR_ACTIVE');
             const result=await controller.reviewInitialPercentageBasis({workspaceRevision,planId:current.selectedPlanId,
-                scopeId,gymId,equipmentInstanceId,attachmentId,load,mode,reconstructEarnedStage,...(discoverySource!==undefined?{discoverySource:structuredClone(discoverySource)}:{}),...(manualInventory!==undefined?{manualInventory:structuredClone(manualInventory)}:{}),asOf:clock().wallMs,basisRevision:'basis-'+newId()});
+                scopeId,gymId,equipmentInstanceId,attachmentId,load,mode,reconstructEarnedStage,...(trainingMaxPercent!==undefined?{trainingMaxPercent}:{}),...(discoverySource!==undefined?{discoverySource:structuredClone(discoverySource)}:{}),...(manualInventory!==undefined?{manualInventory:structuredClone(manualInventory)}:{}),asOf:clock().wallMs,basisRevision:'basis-'+newId()});
             const after=await read();
             if(after.workspaceRevision!==workspaceRevision||after.selectedPlanId!==current.selectedPlanId)return refuse('PERCENTAGE_BASIS_VIEW_STALE_OR_ACTIVE');
             if(result.status==='operation_review'){

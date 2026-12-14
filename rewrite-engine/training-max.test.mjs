@@ -226,7 +226,9 @@ test('initial unissued percentage block can rebind to a different registered mac
 });
 
 
-test('actual registered in-workout percentage discovery previews clean performed set and binds only after finish',async()=>{
+for(const percent of [undefined,85,90])test('actual registered in-workout percentage discovery previews clean performed set and binds only after finish'+(percent===undefined?'':' '+percent+' percent'),async()=>{
+    const observed=percent===undefined?105:115,expected=percent===85?120.55:percent===90?127.65:116.55,
+        expectedLoads=percent===85?[75,90,100]:percent===90?[80,95,105]:[75,85,95];
     const {reviewGymRegistryUpdate,applyGymRegistryUpdate}=await import('./gym-registry.mjs');
     const {createTrainingScreenSession}=await import('./browser-training-screen.mjs');
     const {createBrowserTrainingController}=await import('./browser-training-controller.mjs');
@@ -252,7 +254,7 @@ test('actual registered in-workout percentage discovery previews clean performed
     assert.equal(preview.status,'freestyle_issuance_review',JSON.stringify(preview).slice(0,3000));
     assert.equal((await screen.acceptFreestyleStart({accepted:true,review:preview})).status,'training_ready');
     const row=w.activeWorkout.rows[0],source={workoutId:w.activeWorkout.workoutId,rowId:row.id};
-    const query=()=>({workspaceRevision:w.revision,planId:'p',scopeId,gymId:'g',equipmentInstanceId:'bar',attachmentId:'none',discoverySource:source});
+    const query=()=>({workspaceRevision:w.revision,planId:'p',scopeId,gymId:'g',equipmentInstanceId:'bar',attachmentId:'none',discoverySource:source,...(percent!==undefined?{trainingMaxPercent:percent}:{})});
     assert.equal((await screen.readPercentageDiscovery(query())).reason,'CLEAN_COMPARABLE_DISCOVERY_SET_REQUIRED');
     elapsedMs+=1000;
     assert.equal((await screen.event({workspaceRevision:w.revision,workoutRevision:w.activeWorkout.revision,type:'complete',rowId:row.id,
@@ -261,23 +263,30 @@ test('actual registered in-workout percentage discovery previews clean performed
     assert.equal((await screen.readPercentageDiscovery(query())).reason,'DISCOVERY_PERCENTAGE_STOCK_FORECAST_UNRESOLVED');
     elapsedMs+=1000;assert.equal((await screen.event({workspaceRevision:w.revision,workoutRevision:w.activeWorkout.revision,type:'undo',rowId:row.id})).status,'training_ready');
     elapsedMs+=1000;assert.equal((await screen.event({workspaceRevision:w.revision,workoutRevision:w.activeWorkout.revision,type:'complete',rowId:row.id,
-        actual:{load:105,reps:5,rir:2,unit:'lb'}})).status,'training_ready');
+        actual:{load:observed,reps:5,rir:2,unit:'lb'}})).status,'training_ready');
     const live=await screen.readPercentageDiscovery(query());assert.equal(live.status,'percentage_discovery_review',JSON.stringify(live));
-    assert.equal(live.proposedLoad,116.55);assert.equal(live.requiresWorkoutFinish,true);assert.equal(live.forecasts.length,4);
+    assert.equal(live.proposedLoad,expected);assert.equal(live.requiresWorkoutFinish,true);assert.equal(live.forecasts.length,4);
     assert.deepEqual(w.plans,before);
-    assert.equal((await screen.reviewInitialPercentageBasis({...query(),load:116.55})).reason,'PERCENTAGE_BASIS_VIEW_STALE_OR_ACTIVE');
+    assert.equal((await screen.reviewInitialPercentageBasis({...query(),load:expected})).reason,'PERCENTAGE_BASIS_VIEW_STALE_OR_ACTIVE');
     elapsedMs+=1000;assert.equal((await screen.event({workspaceRevision:w.revision,workoutRevision:w.activeWorkout.revision,type:'finish'})).status,'training_ready');
     const snapshots=structuredClone(w.finishedWorkouts),receipts=structuredClone(w.coachingReceipts);
     w=JSON.parse(JSON.stringify(w));screen=reopen();await screen.read();
     const cold=await screen.readPercentageDiscovery(query());assert.equal(cold.status,'percentage_discovery_review',JSON.stringify(cold));
     assert.equal(cold.requiresWorkoutFinish,false);assert.deepEqual(cold.evidence,live.evidence);
-    const wrong=await screen.reviewInitialPercentageBasis({...query(),load:117});assert.equal(wrong.reason,'TRAINING_MAX_REVIEW_UNRESOLVED');
-    const review=await screen.reviewInitialPercentageBasis({...query(),load:116.55});assert.equal(review.status,'operation_review',JSON.stringify(review).slice(0,3500));
+    assert.equal(cold.evidence.trainingMaxPercent,percent);
+    assert.equal((await screen.readPercentageDiscovery({...query(),trainingMaxPercent:95})).reason,'EXPLICIT_TRAINING_MAX_PERCENT_REQUIRED');
+    if(percent!==undefined){
+        const other=await screen.readPercentageDiscovery({...query(),trainingMaxPercent:percent===85?90:85});
+        assert.equal(other.status,'percentage_discovery_review');assert.notEqual(other.proposedLoad,expected);
+        assert.equal((await screen.reviewInitialPercentageBasis({...query(),trainingMaxPercent:percent===85?90:85,load:expected})).reason,'TRAINING_MAX_REVIEW_UNRESOLVED');
+    }
+    const wrong=await screen.reviewInitialPercentageBasis({...query(),load:expected+1});assert.equal(wrong.reason,'TRAINING_MAX_REVIEW_UNRESOLVED');
+    const review=await screen.reviewInitialPercentageBasis({...query(),load:expected});assert.equal(review.status,'operation_review',JSON.stringify(review).slice(0,3500));
     assert.equal(review.initialPercentageForecast.basis.discovery.workoutId,source.workoutId);
     assert.equal((await screen.acceptPlanSettings({accepted:true,fingerprint:'wrong'})).reason,'EXACT_PLAN_SETTINGS_APPROVAL_REQUIRED');
     const applied=await screen.acceptPlanSettings({accepted:true,fingerprint:review.approvalFingerprint});assert.equal(applied.status,'transaction_committed',JSON.stringify(applied).slice(0,3500));
     assert.deepEqual(w.finishedWorkouts,snapshots);assert.deepEqual(w.coachingReceipts,receipts);
-    assert.equal(w.plans[0].trainingMaxBases[0].load,116.55);assert.deepEqual(w.plans[0].trainingMaxBases[0].discovery,live.evidence);
+    assert.equal(w.plans[0].trainingMaxBases[0].load,expected);assert.deepEqual(w.plans[0].trainingMaxBases[0].discovery,live.evidence);
     const sourceSnapshot=w.finishedWorkouts.find(x=>x.workoutId===source.workoutId),sourceRow=sourceSnapshot.rows.find(r=>r.id===source.rowId);
     const correction=applyScheduledWorkoutEvent(w,{expectedWorkspaceRevision:w.revision,event:{id:'correct-discovery',workoutId:source.workoutId,
         type:'correct_finished_actual',expectedRevision:sourceSnapshot.revision,at:sourceSnapshot.lastEventAt+1000,rowId:source.rowId,
@@ -285,9 +294,14 @@ test('actual registered in-workout percentage discovery previews clean performed
     assert.equal(correction.reason,'HISTORY_PERCENTAGE_DISCOVERY_REASSESSMENT_REQUIRED');
     assert.deepEqual(w.finishedWorkouts,snapshots);assert.deepEqual(w.coachingReceipts,receipts);
     const issued=startScheduledWorkout(w,start(w,0));assert.equal(issued.status,'training_ready',JSON.stringify(issued).slice(0,4000));
-    assert.deepEqual(issued.workspace.activeWorkout.rows.map(r=>r.target.load),[75,85,95]);
+    assert.deepEqual(issued.workspace.activeWorkout.rows.map(r=>r.target.load),expectedLoads);
     assert.deepEqual(restoreWorkout(JSON.parse(JSON.stringify(issued.workspace.activeWorkout))).state,issued.workspace.activeWorkout);
-    console.log('M3E_PERCENTAGE_DISCOVERY_FROM_ACTUAL',JSON.stringify({actualScreen:true,activeReadOnly:true,finishedApproval:true,coldReplay:true,historyUnchanged:true,sourceCorrectionProtected:true,estimatedTrainingMax:116.55,issuedLoads:[75,85,95]}));
+    if(percent!==undefined){
+        const {validTrainingMaxRegistry}=await import('./training-max.mjs');
+        const corrupt=structuredClone(w.plans[0]);corrupt.trainingMaxBases[0].discovery.trainingMaxPercent=percent===85?90:85;
+        assert.equal(validTrainingMaxRegistry(corrupt),false);
+        console.log('M3E_REVIEWED_INITIAL_TRAINING_MAX_PERCENT',JSON.stringify({percent,observed,trainingMax:expected,issuedLoads:expectedLoads,exactApproval:true,coldReplay:true,wrongPercentRefused:true,corruptRefused:true}));
+    }else console.log('M3E_PERCENTAGE_DISCOVERY_FROM_ACTUAL',JSON.stringify({actualScreen:true,activeReadOnly:true,finishedApproval:true,coldReplay:true,historyUnchanged:true,sourceCorrectionProtected:true,estimatedTrainingMax:expected,issuedLoads:expectedLoads}));
 });
 
 for(const [scheme,tier,expectedLoads,withWarmups=false] of [['531','t1',[75,85,95]],['rippler','t1',[80,85,90,85,80]],['rippler','t2',[75,80,75]],['jt','t1',[80,90,100,105,95,85]],['jt','t2',[75,80,80]],['531','t1',[75,85,95],true]])test('actual same workout percentage calibration approval issues real targets atomically and survives reopen '+scheme+' '+tier+(withWarmups?' with preparation':''),async()=>{

@@ -11,10 +11,11 @@ const parts={db_curl:['biceps','forearms'],seated_leg_curl:['hamstrings']};
 const makeExercise=(id,slotId)=>({slotId,exerciseId:id,sets:4,activeSeconds:35,setupSeconds:45,
     prescription:{role:'hypertrophy_isolation',reps:[8,12],rir:2,restSeconds:90,progressionMethod:'double'}});
 const at=Date.parse('2026-12-01T15:00:00Z'),sample=n=>({timebaseId:'boot',wallMs:at+n,elapsedMs:n});
-async function setup(clocked,{registered=false,impact='skip',level='sharp'}={}){
+async function setup(clocked,{registered=false,impact='skip',level='sharp',repeat=false}={}){
     const p={id:'p',revision:1,policyVersion:'v1',preferences:{},weeks:[{id:'w1',absoluteWeek:1,weekInBlock:1,blockId:'h',
         phase:'hypertrophy_accumulation',status:'planned',protectedSlotIds:[],
         sessions:[{dayId:'day',exercises:[makeExercise('db_curl','curl'),makeExercise('seated_leg_curl','legs')]}]}]};
+    if(repeat)p.weeks.push({...structuredClone(p.weeks[0]),id:'w2',absoluteWeek:2,weekInBlock:2});
     p.calendar=initializeCalendar(p,{}).calendar;
     let w={revision:0,plans:[p]};
     if(registered){
@@ -153,7 +154,7 @@ test('F17 injury Undo survives only replayed clock recovery; fresh consent, exac
 });
 
 test('reviewed injury load protection uses actual registered lower stock, exact consent, cold Undo and noncomparable receipts',async()=>{
-    const before=await setup(true,{registered:true,impact:'reduce',level:'sore'});
+    const before=await setup(true,{registered:true,impact:'reduce',level:'sore',repeat:true});
     const q={operationId:'lighter',action:'reduce_load',slotIds:['curl'],load:30,expectedWorkspaceRevision:before.revision};
     const preview=await reviewInjuryAdjustment(before,q,parts);
     assert.equal(preview.status,'injury_adjustment_review',JSON.stringify(preview));
@@ -216,7 +217,7 @@ test('reviewed injury load protection uses actual registered lower stock, exact 
         assert.equal(latestUndoableInjuryLoadAdjustment(finished),null);
     }
     n+=1000;
-    const done=applyClockedScheduledTraining(finished,{expectedWorkspaceRevision:finished.revision,
+    const done=applyClockedScheduledTraining(finished,{expectedWorkspaceRevision:finished.revision,today:'2026-12-01',
         clockSample:{...clock,wallMs:clock.wallMs+n,elapsedMs:n},event:{id:'finish-load',workoutId:'session',
             expectedRevision:finished.activeWorkout.revision,type:'finish',at:w.activeWorkout.lastEventAt+n}},'event');
     assert.equal(done.status,'training_ready',JSON.stringify(done));
@@ -228,6 +229,18 @@ test('reviewed injury load protection uses actual registered lower stock, exact 
     assert.equal(curl.sets[0].load,40);
     assert.ok(curl.sets.slice(1).every(r=>r.load===30&&r.nonComparable===true&&r.recordIneligible===true));
     assert.deepEqual(receipts,done.workspace.coachingReceipts);
+    const resolved=await applyInjuryEvent(done.workspace,{expectedWorkspaceRevision:done.workspace.revision,event:{
+        id:'resolved',injuryId:'injury',previousEventId:'report',at:at+86400000,action:'resolve',report:null}});
+    assert.equal(resolved.status,'injury_event_ready',JSON.stringify(resolved));
+    const saved=resolved.workspace,p=saved.plans[0],today='2026-12-08';
+    const next={expectedWorkspaceRevision:saved.revision,expectedPlanRevision:p.revision,planId:p.id,
+        workoutId:'after-injury',sessionId:calendarToday(p,today).next.id,today,issuedAt:Date.parse(today+'T15:00Z'),
+        equipment:['curl','legs'].map(slotId=>reviewGymBinding(saved,{slotId,exerciseId:slotId==='curl'?'db_curl':'seated_leg_curl'}).binding)};
+    const attempt=startScheduledWorkout(saved,next);
+    assert.equal(attempt.reason,'LOAD_REVIEW_REQUIRED',JSON.stringify(attempt));
+    assert.equal(attempt.detail?.reviewed?.reason??attempt.detail?.reason,'NON_COMPARABLE_EXPOSURE_REVIEW_REQUIRED',JSON.stringify(attempt));
+    assert.equal(saved.activeWorkout,null);
+    assert.equal(saved.coachingReceipts.length,2);
     console.log('M3E_INJURY_LOAD_PROTECTION',JSON.stringify({selectedLoad:30,prior:40,changedRows:3,exactStock:true,sharpRefused:true,
-        forgedRefused:true,coldUndo:true,actualReceipts:true,nonComparable:true,recordIneligible:true,planUnchanged:true}));
+        forgedRefused:true,coldUndo:true,actualReceipts:true,nonComparable:true,recordIneligible:true,planUnchanged:true,subsequentProgressionRefused:true}));
 });

@@ -49,7 +49,8 @@ export function validTrainingMaxRegistry(plan){
                 b.kind!=='training_max'||d.actual?.unit!==b.unit||!int(d.actual.reps,3,8)||!int(d.actual.rir,1,4)||
                 d.actual.pain||d.actual.interrupted||d.actual.nonComparable||d.actual.techniqueBreakdown||
                 !int(d.completedAt,1,b.approvedAt)||n===null||d.estimated1RM!==n/3000||
-                d.proposedTrainingMax!==Math.floor(n*90/3000)/100||b.load!==d.proposedTrainingMax)return false;
+                (d.trainingMaxPercent!==undefined&&(d.policyVersion!=='initial-percentage-discovery-v1'||![85,90].includes(d.trainingMaxPercent)))||
+                d.proposedTrainingMax!==Math.floor(n*(d.trainingMaxPercent??90)/3000)/100||b.load!==d.proposedTrainingMax)return false;
         }
         const k=JSON.stringify([b.blockId,b.identity.slotId]);
         const block=rows(plan,b.blockId,b.identity);
@@ -71,7 +72,8 @@ export function findTrainingMaxBasis(plan,blockId,identity){
 // commit requires the same completed replay and exact stored receipts.
 // Never modify an issued target or transfer across physical equipment.
 export function reviewInitialPercentageDiscovery({workspace,plan,request}={}){
-    const source=request?.discoverySource;
+    const source=request?.discoverySource,percent=request?.trainingMaxPercent??90;
+    if(![85,90].includes(percent))return fail('EXPLICIT_TRAINING_MAX_PERCENT_REQUIRED');
     if(!workspace||!plan||!validatePlanHistory(plan)||!validateCalendar(plan)||!validTrainingMaxRegistry(plan)||
         !key(request?.blockId)||!key(request?.revision)||!int(request?.asOf,1,Number.MAX_SAFE_INTEGER)||
         !['lb','kg'].includes(request.unit)||!fields.every(k=>key(request.identity?.[k]))||
@@ -116,10 +118,11 @@ export function reviewInitialPercentageDiscovery({workspace,plan,request}={}){
         return fail('EXACT_REGISTERED_DISCOVERY_STOCK_REQUIRED');
     const n=estimateStrengthNumerator(actual);
     if(n===null)return fail('RELIABLE_DISCOVERY_EFFORT_REQUIRED');
-    const load=Math.floor(n*90/3000)/100;
+    const load=Math.floor(n*percent/3000)/100;
     const evidence={policyVersion:'initial-percentage-discovery-v1',workoutId:state.workoutId,rowId:row.id,
         sourceIdentity:structuredClone(row.identity),actual:structuredClone(actual),completedAt:row.completedAt,
-        estimated1RM:n/3000,proposedTrainingMax:load};
+        estimated1RM:n/3000,proposedTrainingMax:load,
+        ...(request.trainingMaxPercent!==undefined?{trainingMaxPercent:percent}:{})};
     const basis={approved:true,planId:plan.id,blockId:request.blockId,kind:'training_max',
         identity:structuredClone(request.identity),revision:request.revision,approvedAt:request.asOf,load,unit:request.unit};
     const forecasts=[];
@@ -141,6 +144,8 @@ export function reviewTrainingMax({workspace,plan,request}={}){
         !key(request.blockId)||!key(request.revision)||!int(request.asOf,1,Number.MAX_SAFE_INTEGER)||
         !['lb','kg'].includes(request.unit)||(request.groupIdentities===undefined&&!fields.every(k=>key(request.identity?.[k])))||
         workspace?.activeWorkout)return fail('INVALID_TRAINING_MAX_REQUEST');
+    if(request.trainingMaxPercent!==undefined&&(![85,90].includes(request.trainingMaxPercent)||request.discoverySource===undefined||request.action!=='initialize'||request.groupIdentities!==undefined))
+        return fail('TRAINING_MAX_PERCENT_INITIAL_DISCOVERY_ONLY');
     if(request.discoverySource!==undefined&&(request.action!=='initialize'||request.groupIdentities!==undefined))return fail('INITIAL_INDIVIDUAL_DISCOVERY_ONLY');
     if(request.groupIdentities?.some?.(isUnconfiguredWorkoutIdentity))return fail('LOGICAL_SHARED_PERCENTAGE_UNSUPPORTED');
     if(request.groupIdentities!==undefined)return request.groupKind==='531beg-fsl-v1'?

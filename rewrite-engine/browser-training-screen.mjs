@@ -1108,12 +1108,12 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             injuryReview=null;await read();
             return {...result,dashboard:await controller.readInjuryDashboard()};
         }),
-        reviewInjuryWorkoutChange:({workspaceRevision,action,slotIds,sourceOperationId}={})=>exclusive(async()=>{
+        reviewInjuryWorkoutChange:({workspaceRevision,action,slotIds,sourceOperationId,load}={})=>exclusive(async()=>{
             injuryAdjustment=null;injuryReview=null;
             const current=await read();
             if(current?.workspaceRevision!==workspaceRevision||!current.selectionLocked)return refuse('INJURY_WORKOUT_VIEW_STALE');
             const request={operationId:newId(),expectedWorkspaceRevision:workspaceRevision,action,
-                ...(action==='apply'?{slotIds:structuredClone(slotIds)}:{sourceOperationId})};
+                ...(action==='apply'||action==='reduce_load'?{slotIds:structuredClone(slotIds),...(action==='reduce_load'?{load}:{})}:{sourceOperationId})};
             const review=await controller.reviewCatalogInjuryAdjustment(request);
             if(review.status==='injury_adjustment_review')injuryAdjustment={request,review:structuredClone(review)};
             return review;

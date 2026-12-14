@@ -2639,19 +2639,24 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
         }
         if(op==='configure_continuous'||op==='migrate_continuous'){
             if(request.targetPolicyVersion!==source.policyVersion)return fail('METADATA_CHANGE_CANNOT_UPGRADE_ENGINE');
-            // A fixed native single block can become continuous without
-            // rewriting any prescription or consuming the current block.
+            // A native ordinary fixed program or same-phase cycle can become
+            // continuous without rewriting or discarding any existing block.
             if(op==='configure_continuous'&&!source.continuous){
                 const configuration=request.configuration;
-                if(workspace.activeWorkout||source.weeks.some(w=>w.status==='issued')||
-                    request.conversion!=='after_current_block'||!validContinuous(configuration)||
-                    configuration.preset!=='auto_coach'||source.kind!=='program'||
+                if(workspace.activeWorkout)return fail('ACTIVE_WORKOUT_LOCK');
+                const issued=source.weeks.find(w=>w.status==='issued');
+                if(issued)return fail('FIXED_COACH_CONVERSION_WEEK_IN_PROGRESS',{weekId:issued.id,absoluteWeek:issued.absoluteWeek});
+                const blocks=new Set(source.weeks.map(w=>w.blockId));
+                const multiBlock=blocks.size>1;
+                if(request.conversion!=='after_current_block'||!validContinuous(configuration)||
+                    configuration.preset!=='auto_coach'||source.kind!==(multiBlock?'cycle':'program')||
                     source.archivedBlocks?.length||source.customCatalogSnapshots||source.legacyContinuousMode||
                     source.legacyContinuousRehearsal||source.legacyPercentageMigration||source.legacyQueuedRenewal||
                     source.peakEvent||source.futureBlockIntent||source.trainingMaxBases?.length||source.percentageRecalibrations?.length||
                     !['full_body','upper_lower','ppl','ulppl','pplul'].includes(source.preferences.split)||
                     source.preferences.weeklyVolumeRamp==='flat'||Object.keys(source.preferences.directSessionCaps??{}).length||
-                    source.weeks.length<2||new Set(source.weeks.map(w=>w.blockId)).size!==1||
+                    source.weeks.length<2||blocks.size>4||
+                    (multiBlock&&source.weeks.filter(w=>w.blockId===source.weeks.at(-1).blockId).length<2)||
                     source.weeks.some(w=>w.phase!=='hypertrophy_accumulation'||w.audit?.status!=='pass'||
                         w.sessions.some(d=>d.exercises.some(e=>!['hypertrophy_compound','hypertrophy_isolation'].includes(e.prescription.role)||
                             e.prescription.percentageProtocol||e.prescription.strengthScheme||e.prescription.advancedTechnique||
@@ -2669,7 +2674,7 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
                 const inputs=await deriveBrowserRenewalInputs(probe,catalog,'coach-conversion-probe:'+source.id);
                 if(inputs.status!=='renewal_inputs_ready')return fail('FIXED_COACH_CONVERSION_RENEWAL_UNAVAILABLE',inputs);
                 return envelopeReview(workspace,request,source,next,[{kind:'coaching_mode',from:'fixed',to:'auto_coach',
-                    effective:'after_current_block'}],null,{fixedCoachConversionRequest:structuredClone(request),
+                    effective:multiBlock?'after_existing_cycle':'after_current_block'}],null,{fixedCoachConversionRequest:structuredClone(request),
                     boundaryBlockId:source.weeks.at(-1).blockId,boundaryWeekId:source.weeks.at(-1).id,metadataOnly:true});
             }
             const reviewed=op==='migrate_continuous'?reviewLegacyContinuous(source,request):

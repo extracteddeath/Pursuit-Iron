@@ -6674,7 +6674,8 @@ for(const scenario of ['partial','completed'])test('actual standalone finished w
     const reopen=()=>createTrainingScreenSession(createBrowserTrainingController(store),{clock,today:()=>day,newId:()=> 'earlier-removal-'+(++ids)});
     let screen=reopen();await screen.read();
     const normalized=normalizeBuilderChoices({name:'Earlier fixed native program',operation:'create_program',goal:'manual',preset:'guided',
-        experience:'novice',volumeApproach:'balanced',split:'full_body',count:3,minutes:120,barbellCap:2,automaticPairing:'none',
+        experience:'intermediate',volumeApproach:'balanced',split:'custom',count:3,customDayIntents:['full','full','full'],minutes:120,barbellCap:2,automaticPairing:'none',
+        weeklyVolumeRamp:'flat',maximumAccessorySets:3,directSessionCaps:{chest:4,biceps:4},
         strengthStyle:'straight_curve',allowBodyweight:false,allowTricepsOnLower:true,allowSupersets:false,includeWarmups:false,
         equipment:['barbell','bench','rack','dumbbell','machine','cable','smith','inclinebench','leg_press','bands'],
         musclePriorities:{},phases:[{phase:'hypertrophy_accumulation',weeks:2}],anchors:[],excludedExerciseIds:[],scheduleMode:'flexible'});

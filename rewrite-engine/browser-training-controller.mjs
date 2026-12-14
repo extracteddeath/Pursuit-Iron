@@ -29,6 +29,7 @@ import {reviewPlanOperation,fingerprint,restoreSavedConstruction} from './plan-o
 import {reviewExerciseAlternatives,canReplaceRecordedSwap} from './exercise-alternatives.mjs';
 import {reviewMigratedConstruction} from './migrated-construction-inputs.mjs';
 import {reviewStagedLegacyCalibration,acceptStagedLegacyCalibration} from './staged-legacy-calibration.mjs';
+import {independentExerciseFitsGym} from './independent-exercise-definition.mjs';
 import {commitPlanReview,undoPlanCommit,readCoachingDecisionHistory,undoCoachingDecision,declineCoachingReview} from './plan-transactions.mjs';
 import {calendarToday,dayNumber} from './training-calendar.mjs';
 import {peakEventChoices,reviewPeakEvent,reviewEventStrengthTest} from './peak-event.mjs';
@@ -597,7 +598,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             if(registry.status==='gym_registry_ready')for(const gym of registry.registry.gyms.filter(g=>g.active)){
                 for(const m of gym.movements){
                     const ex=freestyleCatalogEntry(w,m.exerciseId)?.entry;
-                    if(!ex||typeof ex.flags?.compound!=='boolean')continue;
+                    if(!ex||typeof ex.flags?.compound!=='boolean'||!independentExerciseFitsGym(ex,gym))continue;
                     for(const v of m.variants.filter(v=>v.active))for(const attachmentId of v.attachments){
                         const identity={exerciseId:ex.id,slotId:'freestyle-option',gymId:gym.id,equipmentInstanceId:v.id,attachmentId};
                         const b=reviewGymBinding(w,identity),stock=b.status==='gym_binding_ready'?freestyleStockInventory(ex.id,b.binding.inventory):null;
@@ -1176,7 +1177,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                 const lastCorrection=state.events.at(-1);
                 const historyCorrectionUndo=lastCorrection?.type==='correct_finished_actual'&&lastCorrection.undoCorrectionId===undefined?
                     {sourceEventId:lastCorrection.id,rowId:lastCorrection.rowId,at:lastCorrection.at,mayReview:!w.activeWorkout}:null;
-                workouts.push({workoutId:state.workoutId,revision:state.revision,finishedAt:state.finishedAt,recapEvidence,historyCorrectionUndo,
+                workouts.push({workoutId:state.workoutId,revision:state.revision,issuedAt:state.issuance.issuedAt,finishedAt:state.finishedAt,recapEvidence,historyCorrectionUndo,
                     ...(reports.length?{straightSetReports:reports}:{}),
                     ...(state.issuance.freestyle?.progression?{freestyleProgression:clone(state.issuance.freestyle.progression)}:{}),
                     planId:state.issuance.planId,dayId:state.issuance.dayId,weekId:state.issuance.weekId,...(state.issuance.freestyle?{freestyle:true}:{}),
@@ -1862,7 +1863,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
         async readGyms(){const w=await store.read(),r=readGymRegistry(w);if(r.status!=='gym_registry_ready')return r;
             const profile=trainingProfileIndex(w.profileEvents);
             if(profile.status!=='training_profile_index_ready')return profile;
-            return {...r,preferredUnit:profile.preferredUnit,preferredUnitEventId:profile.preferredUnitEventId,customMovements:(liveCustomExerciseSnapshots(w)??[]).map(s=>({id:s.entry.id,name:s.entry.name})),
+            return {...r,preferredUnit:profile.preferredUnit,preferredUnitEventId:profile.preferredUnitEventId,customMovements:(liveCustomExerciseSnapshots(w,{includeIndependent:true})??[]).map(s=>({id:s.entry.id,name:s.entry.name})),
                 customMovementNames:profile.customExercises.map(d=>({id:d.exerciseId,name:d.name,archived:d.archived}))};},
         async reviewGyms(request){return reviewGymRegistryUpdate(await store.read(),clone(request));},
         async saveGyms(args){return commitGymRegistryUpdate(store,clone(args));},

@@ -1,4 +1,5 @@
 import {fingerprint} from './plan-operations.mjs';
+import {validIndependentExerciseMetadata} from './independent-exercise-definition.mjs';
 const fail=reason=>({status:'training_profile_unresolved',reason});
 const key=s=>typeof s==='string'&&s.length>0&&s.length<=160;
 const time=x=>Number.isSafeInteger(x)&&x>0&&x<=8640000000000000;
@@ -34,8 +35,9 @@ const goalLoad=x=>finite(x)&&x>0&&x<=10000;
 const customId=x=>typeof x==='string'&&/^custom:[A-Za-z0-9_.:-]{1,150}$/.test(x);
 const customName=x=>typeof x==='string'&&x===x.trim()&&x.length>0&&x.length<=80&&!/[\u0000-\u001f\u007f]/.test(x);
 const customNotes=x=>typeof x==='string'&&x.length<=2000&&!/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(x);
-const customDefinition=v=>fields(v,['exerciseId','name','baseExerciseId','notes','archived'])&&customId(v.exerciseId)&&
-    customName(v.name)&&key(v.baseExerciseId)&&!customId(v.baseExerciseId)&&customNotes(v.notes)&&typeof v.archived==='boolean';
+const customDefinition=v=>customId(v?.exerciseId)&&customName(v.name)&&customNotes(v.notes)&&typeof v.archived==='boolean'&&(
+    fields(v,['exerciseId','name','baseExerciseId','notes','archived'])&&key(v.baseExerciseId)&&!customId(v.baseExerciseId)||
+    fields(v,['exerciseId','name','baseExerciseId','notes','archived','independentDefinition'])&&v.baseExerciseId===null&&validIndependentExerciseMetadata(v.independentDefinition));
 // Exercise setup cues are athlete-authored text, NOT gym stock or equipment
 // calibration. Preserve original field keys, even if no longer recognized.
 export const validExerciseSetupFields=rows=>Array.isArray(rows)&&rows.length<=32&&
@@ -113,7 +115,7 @@ export function trainingProfileIndex(events=[]){
         }else if(e.type==='custom_exercise'){
             const v=e.value,prior=customExercises.get(v?.exerciseId);
             if(!customDefinition(v)||e.previousEventId!==(prior?.id??null)||!prior&&v.archived||
-                prior&&v.baseExerciseId!==prior.value.baseExerciseId)
+                prior&&(v.baseExerciseId!==prior.value.baseExerciseId||JSON.stringify(v.independentDefinition??null)!==JSON.stringify(prior.value.independentDefinition??null)))
                 return fail('INVALID_CUSTOM_EXERCISE_LINEAGE');
             if(!v.archived&&[...customExercises.values()].some(x=>x.value.exerciseId!==v.exerciseId&&!x.value.archived&&
                 x.value.name.toLowerCase()===v.name.toLowerCase()))
@@ -274,7 +276,7 @@ export async function applyProfileEvent(workspace,request){
             if(!customDefinition(e.value))return fail('INVALID_CUSTOM_EXERCISE_LINEAGE');
             const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
             const prior=index.customExercises.find(x=>x.exerciseId===e.value.exerciseId);
-            if(!prior&&!EXERCISES.some(x=>x.id===e.value.baseExerciseId))return fail('CUSTOM_EXERCISE_REFERENCE_REQUIRED');
+            if(!prior&&e.value.baseExerciseId!==null&&!EXERCISES.some(x=>x.id===e.value.baseExerciseId))return fail('CUSTOM_EXERCISE_REFERENCE_REQUIRED');
             if(!e.value.archived&&EXERCISES.some(x=>x.name.toLowerCase()===e.value.name.toLowerCase()))
                 return fail('CUSTOM_EXERCISE_CANONICAL_NAME_CONFLICT');
             if(!prior&&[...(workspace.plans??[])].some(p=>[...(p.archivedBlocks??[]).flatMap(b=>b.weeks),...(p.weeks??[])].some(w=>

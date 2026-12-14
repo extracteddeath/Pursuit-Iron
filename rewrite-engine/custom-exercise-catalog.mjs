@@ -1,14 +1,19 @@
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {floorGluteBridgeDefinition,resolveExactCatalogRevision} from './catalog-revision.mjs';
 import {trainingProfileIndex} from './training-profile.mjs';
+import {independentExerciseEntry} from './independent-exercise-definition.mjs';
 import {normalizePairs,validateCatalogPairs,samePairIntentAfterDoseChange} from './pair-policy.mjs';
 import {visitPrescription,validReviewedRest,validReviewedPersonalMethodRest} from './prescription-policy.mjs';
 import {selectProgressionMethod} from './progression-selection.mjs';
 // Scope custom mappings to reviewed live additions, never global recipes.
-export function liveCustomExerciseSnapshots(workspace){
+export function liveCustomExerciseSnapshots(workspace,{includeIndependent=false}={}){
     const profile=trainingProfileIndex(workspace?.profileEvents);
     if(profile.status!=='training_profile_index_ready')return null;
     return profile.customExercises.filter(d=>!d.archived).flatMap(d=>{
+        if(d.baseExerciseId===null){
+            const entry=includeIndependent&&d.exerciseId.length<=80?independentExerciseEntry(d):null;
+            return entry?[{schemaVersion:2,definition:structuredClone(d),entry}]:[];
+        }
         const base=EXERCISES.find(e=>e.id===d.baseExerciseId);
         if(!base||base.flags?.barbell||base.flags?.bodyweight||d.exerciseId.length>80)return [];
         return [{schemaVersion:1,definition:structuredClone(d),entry:{...structuredClone(base),id:d.exerciseId,name:d.name,custom:true}}];
@@ -16,6 +21,8 @@ export function liveCustomExerciseSnapshots(workspace){
 }
 export function validLiveCustomSnapshot(s,id){
     const d=s?.definition,e=s?.entry;
+    if(s?.schemaVersion===2)return typeof id==='string'&&id.startsWith('custom:')&&id.length<=80&&d?.exerciseId===id&&d.archived===false&&
+        typeof d.eventId==='string'&&d.eventId.length>0&&!!independentExerciseEntry(d)&&JSON.stringify(e)===JSON.stringify(independentExerciseEntry(d));
     return s?.schemaVersion===1&&typeof id==='string'&&id.startsWith('custom:')&&d?.exerciseId===id&&d.archived===false&&
         typeof d.eventId==='string'&&d.eventId.length>0&&typeof d.baseExerciseId==='string'&&!d.baseExerciseId.startsWith('custom:')&&
         e?.id===id&&e.name===d.name&&e.custom===true&&e.flags?.barbell===false&&e.flags?.bodyweight===false&&
@@ -24,6 +31,7 @@ export function validLiveCustomSnapshot(s,id){
 // Freestyle initially supports explicitly mapped, loaded isolation movements.
 export function validFreestyleCustomSnapshot(snapshot,id){
     if(!validLiveCustomSnapshot(snapshot,id)||snapshot.entry.flags?.compound!==false)return false;
+    if(snapshot.schemaVersion===2)return true;
     const base=EXERCISES.find(e=>e.id===snapshot.definition.baseExerciseId);
     return !!base&&base.flags?.compound===false&&base.flags?.barbell===false&&base.flags?.bodyweight===false&&
         JSON.stringify(snapshot.entry)===JSON.stringify({...base,id,name:snapshot.definition.name,custom:true});
@@ -31,7 +39,7 @@ export function validFreestyleCustomSnapshot(snapshot,id){
 export function freestyleCatalogEntry(workspace,id){
     const canonical=EXERCISES.find(e=>e.id===id);
     if(canonical)return {entry:canonical};
-    const customCatalog=(liveCustomExerciseSnapshots(workspace)??[]).find(s=>s.entry.id===id);
+    const customCatalog=(liveCustomExerciseSnapshots(workspace,{includeIndependent:true})??[]).find(s=>s.entry.id===id);
     return validFreestyleCustomSnapshot(customCatalog,id)?{entry:customCatalog.entry,customCatalog}:null;
 }
 export function mergeHistoricalCustomCatalog(canonical,workouts){

@@ -37,6 +37,7 @@ import {compileTechnique} from './technique-policy.mjs';
 import {reviewManualAmplifier,reviewManualAmplifierHold} from './technique-runtime.mjs';
 import {issueWorkout,reduceWorkout,restoreWorkout,workoutReceipts,validFreestyleIssuance,freestyleStockInventory,freestyleDeferredConvention,validFreestyleManualStock,reviewManualWarmupChange,reviewLiveSequence,reviewLiveExerciseAddition,reviewLiveSubstitution,compatibleLiveSubstitution,reviewLiveSubstitutionSource,activeLiveSubstitutionReviews,reviewLiveRosterOmission,reviewLiveSetAddition,hasManualAmplifierHold,workoutExercises,workoutExerciseBySlot,reviewRemainingWorkingLoad,reviewAverageWorkingDrafts} from './session-runtime.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
+import {independentExerciseFitsGym} from './independent-exercise-definition.mjs';
 import {liveCustomExerciseSnapshots,mergeHistoricalCustomCatalog,planCustomCatalog,validPlannedCustomRows,freestyleCatalogEntry} from './custom-exercise-catalog.mjs';
 import {reviewFinishedPerformance,reviewPRNotifications,referenceOnlyHistoryCoverage} from './performance-records.mjs';
 import {applyExerciseFeedback} from './exercise-feedback.mjs';
@@ -203,6 +204,8 @@ function compileFreestyleChoices(workspace,choices){
         // Bodyweight continues to require zero-only registered stock.
         if(!ex||typeof ex.flags?.compound!=='boolean')
             return fail('FREESTYLE_MOVEMENT_REVIEW_REQUIRED');
+        if(!independentExerciseFitsGym(ex,workspace.gymRegistry?.gyms.find(g=>g.active&&g.id===q.gymId)))
+            return fail('INDEPENDENT_EXERCISE_EQUIPMENT_REQUIRED');
         slots.add(q.slotId);gymIds.add(q.gymId);
         const identity=Object.fromEntries(['exerciseId','slotId','gymId','equipmentInstanceId','attachmentId'].map(k=>[k,q[k]]));
         const b=freestyleReviewedBinding(workspace,identity,q.manualInventory),stock=b.status==='gym_binding_ready'?freestyleStockInventory(ex.id,b.binding.inventory):null;
@@ -283,7 +286,7 @@ export function reviewFreestyleIssuance(workspace,request){
         const gym=registry.status==='gym_registry_ready'&&registry.registry.gyms.find(g=>g.active&&g.id===request.emptyGymId);
         if(!gym||!gym.movements.some(m=>{
             const ex=freestyleCatalogEntry(workspace,m.exerciseId)?.entry;
-            return ex&&typeof ex.flags?.compound==='boolean'&&m.variants.some(v=>v.active&&v.attachments.some(attachmentId=>{
+            return ex&&typeof ex.flags?.compound==='boolean'&&independentExerciseFitsGym(ex,gym)&&m.variants.some(v=>v.active&&v.attachments.some(attachmentId=>{
                 const b=reviewGymBinding(workspace,{exerciseId:m.exerciseId,slotId:'freestyle-empty-option',gymId:gym.id,equipmentInstanceId:v.id,attachmentId});
                 const stock=b.status==='gym_binding_ready'?freestyleStockInventory(ex.id,b.binding.inventory):null;
                 return stock?.status==='inventory_ready'||b.status==='gym_binding_deferred'&&!!freestyleDeferredConvention(ex.id,b.binding.inventory);
@@ -1918,7 +1921,7 @@ function freestyleLiveContext(workspace,request){
     const used=new Set(workoutExercises(state).map(e=>e.identity.exerciseId)),options=[];
     for(const m of gym.movements){
         const ex=freestyleCatalogEntry(workspace,m.exerciseId)?.entry;
-        if(!ex||typeof ex.flags?.compound!=='boolean'||used.has(ex.id))continue;
+        if(!ex||typeof ex.flags?.compound!=='boolean'||used.has(ex.id)||!independentExerciseFitsGym(ex,gym))continue;
         for(const v of m.variants.filter(v=>v.active)){
             for(const attachmentId of v.attachments){
                 const binding=reviewGymBinding(workspace,{exerciseId:ex.id,slotId:'freestyle-add-option',gymId:gym.id,equipmentInstanceId:v.id,attachmentId});

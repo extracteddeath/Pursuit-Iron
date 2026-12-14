@@ -1,0 +1,57 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {applyProfileEvent,trainingProfileIndex} from './training-profile.mjs';
+import {liveCustomExerciseSnapshots,validFreestyleCustomSnapshot,planCustomCatalog} from './custom-exercise-catalog.mjs';
+import {reviewGymRegistryUpdate,applyGymRegistryUpdate} from './gym-registry.mjs';
+import {createBrowserTrainingController} from './browser-training-controller.mjs';
+import {createTrainingScreenSession} from './browser-training-screen.mjs';
+import {restoreWorkout,workoutReceipts} from './session-runtime.mjs';
+import {fingerprint} from './plan-operations.mjs';
+test('actual independent authored isolation definition issues and preserves Freestyle history',async()=>{
+    const at=Date.parse('2026-12-01T15:00Z'),id='custom:independent-curl';
+    const def={exerciseId:id,name:'Independent cable curl',baseExerciseId:null,notes:'Reviewed setup',archived:false,
+        independentDefinition:{schemaVersion:1,equipment:['cable'],movementFamily:'elbow_flexion',muscles:{biceps:{role:'primary',credit:1},forearms:{role:'secondary',credit:.5}},practicalReps:[8,20],loadingMode:'external_load'}};
+    let w={revision:0,plans:[],finishedWorkouts:[],coachingReceipts:[],extensionReceipts:[],warmupReceipts:[]},elapsedMs=0,serial=0;
+    const request=(value,eid='define',previousEventId=null)=>({expectedWorkspaceRevision:w.revision,event:{id:eid,type:'custom_exercise',at:at-1000,previousEventId,value}});
+    assert.notEqual((await applyProfileEvent(w,request({...def,independentDefinition:{...def.independentDefinition,equipment:['barbell']}}))).status,'profile_event_ready');
+    const created=await applyProfileEvent(w,request(def));assert.equal(created.status,'profile_event_ready',JSON.stringify(created));w=created.workspace;
+    const snap=liveCustomExerciseSnapshots(w,{includeIndependent:true})[0];
+    assert.equal(snap.schemaVersion,2);assert.equal(snap.definition.baseExerciseId,null);assert.equal(validFreestyleCustomSnapshot(snap,id),true);
+    assert.deepEqual(liveCustomExerciseSnapshots(w),[]);assert.equal(planCustomCatalog({customCatalogSnapshots:[snap]}),null);
+    const corrupt=structuredClone(snap);corrupt.entry.muscles.biceps.credit=.5;assert.equal(validFreestyleCustomSnapshot(corrupt,id),false);
+    assert.notEqual((await applyProfileEvent(w,request({...def,independentDefinition:{...def.independentDefinition,practicalReps:[6,20]}},'mutate','define'))).status,'profile_event_ready');
+    const inventory={kind:'exact',unit:'lb',loads:[20,25,30]},gym={id:'g',label:'Gym',active:true,equipment:['cable'],stocks:[{id:'stock',label:'Stock',inventory}],movements:[{exerciseId:id,defaultId:'cable-a',variants:[{id:'cable-a',label:'Cable',active:true,stockId:'stock',attachments:['none'],defaultAttachmentId:'none'}]}]};
+    const q={operationId:'independent-gym',expectedWorkspaceRevision:w.revision,expectedRegistryRevision:0,defaultGymId:'g',gyms:[gym]};
+    const gr=await reviewGymRegistryUpdate(w,q);assert.equal(gr.status,'gym_registry_review',JSON.stringify(gr));
+    w=(await applyGymRegistryUpdate(w,{request:q,review:gr,approval:{accepted:true,fingerprint:gr.approvalFingerprint}})).workspace;
+    const store={read:async()=>structuredClone(w),compareAndSwap:async(expected,next)=>{
+        if(expected.revision!==w.revision||expected.fingerprint!==await fingerprint(w))return false;
+        w=structuredClone(next);return true;
+    }};
+    const screen=()=>createTrainingScreenSession(createBrowserTrainingController(store),{today:()=> '2026-12-01',clock:()=>({wallMs:at+elapsedMs,elapsedMs,timebaseId:'independent'}),newId:()=> 'independent-'+(++serial)});
+    let session=screen();await session.read();
+    const dashboard=await session.readFreestyleDashboard({workspaceRevision:w.revision});
+    assert.ok(dashboard.options.some(x=>x.exerciseId===id));
+    const choices=[{exerciseId:id,gymId:'g',equipmentInstanceId:'cable-a',attachmentId:'none',targets:Array.from({length:2},()=>({load:25,reps:10,rir:2,restSeconds:90,unit:'lb'}))}];
+    const review=await session.reviewFreestyleStart({workspaceRevision:w.revision,choices});
+    assert.equal(review.status,'freestyle_issuance_review',JSON.stringify(review));
+    assert.equal((await session.acceptFreestyleStart({review,accepted:true})).status,'training_ready');
+    assert.deepEqual(w.activeWorkout.issuance.exercises[0].customCatalog,snap);
+    w=JSON.parse(JSON.stringify(w));session=screen();await session.read();
+    assert.deepEqual(restoreWorkout(w.activeWorkout).state,w.activeWorkout);
+    for(const row of w.activeWorkout.rows){elapsedMs+=1000;const r=await session.event({workspaceRevision:w.revision,workoutRevision:w.activeWorkout.revision,type:'complete',rowId:row.id,actual:{load:25,reps:10,rir:2,unit:'lb'}});assert.equal(r.status,'training_ready',JSON.stringify(r));}
+    elapsedMs+=1000;assert.equal((await session.event({workspaceRevision:w.revision,workoutRevision:w.activeWorkout.revision,type:'finish'})).status,'training_ready');
+    assert.deepEqual(workoutReceipts(restoreWorkout(w.finishedWorkouts[0]).state).receipts,w.coachingReceipts);
+    assert.ok(w.coachingReceipts.every(r=>r.identity.exerciseId===id));assert.equal(w.coachingReceipts[0].sets.length,2);
+    const saved=structuredClone(w.finishedWorkouts),receipts=structuredClone(w.coachingReceipts);
+    const renamed=await applyProfileEvent(w,request({...def,name:'Renamed cable curl'},'rename','define'));assert.equal(renamed.status,'profile_event_ready');w=renamed.workspace;
+    const archived=await applyProfileEvent(w,request({...def,name:'Renamed cable curl',archived:true},'archive','rename'));assert.equal(archived.status,'profile_event_ready');w=archived.workspace;
+    assert.deepEqual(w.finishedWorkouts,saved);assert.deepEqual(w.coachingReceipts,receipts);assert.equal(trainingProfileIndex(w.profileEvents).customExercises[0].archived,true);
+    session=screen();await session.read();
+    assert.notEqual((await session.reviewFreestyleStart({workspaceRevision:w.revision,choices})).status,'freestyle_issuance_review');
+    const history=await createBrowserTrainingController(store).readHistory({});
+    assert.equal(history.status,'training_history_ready',JSON.stringify(history));assert.equal(history.workouts[0].issuedAt,at);
+    assert.equal(Object.values(history.workouts[0].customExerciseNames)[0],def.name);
+    assert.deepEqual(restoreWorkout(w.finishedWorkouts[0]).state,w.finishedWorkouts[0]);
+    console.log('M3E_INDEPENDENT_CUSTOM_EXERCISE',JSON.stringify({actualScreen:true,independentIdentity:true,registeredStock:true,invalidMetadataRefused:true,immutableMetadata:true,coldReplay:true,historyPreserved:true,archiveRefused:true,issuedAt:true,plannedScopeExcluded:true}));
+});

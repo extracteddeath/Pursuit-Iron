@@ -1105,7 +1105,7 @@ function reduceWorkoutInternal(state,event,replay){
         const approved=state.percentageDiscoveries?.find(d=>d.slotId===ex?.identity.slotId);
         // Until the full specialized composition contract is implemented,
         // only straight logging and timer commands may alter this workout.
-        if(!['complete','skip','undo','edit_actual','correct_finished_actual','finish','approve_percentage_discovery','abandon_percentage_discovery',
+        if(!['complete','skip','undo','edit_actual','correct_finished_actual','finish','approve_percentage_discovery','abandon_percentage_discovery','retry_percentage_discovery',
             'pause_workout_duration','resume_workout_duration','reset_workout_duration','recover_clock','control_rest','adjust_rest','dismiss_rest'].includes(event.type))
             return refuse('DEFERRED_PERCENTAGE_COMPOSITION_REQUIRES_REVIEW');
         const unresolved=deferred.some(e=>!state.percentageDiscoveries?.some(d=>d.slotId===e.identity.slotId));
@@ -1124,7 +1124,7 @@ function reduceWorkoutInternal(state,event,replay){
                 warmups.slice(warmups.findIndex(r=>r.id===row.id)+1).some(r=>r.status==='performed'))
                 return refuse('CALIBRATION_PREPARATION_UNDO_ORDER_REQUIRED');
             if(row.kind==='working'&&!approved)return refuse('DEFERRED_PERCENTAGE_APPROVAL_REQUIRED');
-            if(row.kind==='warmup'&&(event.type==='skip'||approved&&['undo','edit_actual','correct_finished_actual'].includes(event.type)))
+            if(row.kind==='warmup'&&(event.type==='skip'||(approved||warmups.some(r=>r.percentageCalibrationRetry===true&&r.id!==row.id))&&['undo','edit_actual','correct_finished_actual'].includes(event.type)))
                 return refuse('PERCENTAGE_CALIBRATION_EVIDENCE_PROTECTED');
             if(['complete','edit_actual','correct_finished_actual'].includes(event.type)){
                 const stock=resolveLoadInventory(ex.percentageInventory);
@@ -1201,6 +1201,30 @@ function reduceWorkoutInternal(state,event,replay){
             }
             next.abandonedPercentageDiscovery={slotId,eventId:event.id,...(deferred.length>1?{revokedBasisRevisions:decisions.map(d=>d.basis.revision)}:{})};
             next.status='finished';next.finishedAt=event.at;next.timer=null;
+            break;
+        }
+        case 'retry_percentage_discovery':{
+            // One explicitly accepted additional real attempt after an unusable
+            // first forecast. Preserve original actuals, issuance and working
+            // history; do not suggest or invent a replacement calibration load.
+            const selected=deferred.find(e=>e.identity.slotId===event.slotId);
+            const rows=state.rows.filter(r=>r.identity.slotId===event.slotId);
+            const source=rows.filter(r=>r.kind==='warmup').at(-1);
+            const review=selected?sameWorkoutPercentageReview(state,{slotId:event.slotId,basisRevision:'retry-calibration-check'}):null;
+            if(Object.keys(event).sort().join(',')!=='approved,at,expectedRevision,id,slotId,sourceRowId,type,workoutId'||
+                event.approved!==true||state.issuance.percentageDiscoverySequence!=='per-slot-v1'||
+                !selected||source?.id!==event.sourceRowId||source.status!=='performed'||
+                rows.some(r=>r.percentageCalibrationRetry===true)||
+                !state.rows.some(r=>r.kind==='working'&&r.status==='performed'&&r.identity.slotId!==event.slotId)||
+                review?.reason!=='SAME_WORKOUT_PERCENTAGE_FORECAST_UNRESOLVED')
+                return refuse('EXACT_PERCENTAGE_CALIBRATION_RETRY_REQUIRED');
+            const id=JSON.stringify([event.slotId,'percentage-calibration-retry',event.id]);
+            if(next.rows.some(r=>r.id===id))return refuse('PERCENTAGE_CALIBRATION_RETRY_ID_CONFLICT');
+            const target=structuredClone(source.issuedTarget);
+            next.rows.splice(next.rows.findIndex(r=>r.id===source.id)+1,0,{
+                id,identity:structuredClone(source.identity),kind:'warmup',position:null,
+                issuedTarget:structuredClone(target),target,status:'pending',actual:null,completedAt:null,
+                percentageCalibrationRetry:true,retrySourceRowId:source.id});
             break;
         }
         case 'approve_percentage_discovery':{

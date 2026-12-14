@@ -203,6 +203,18 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             if(result.status==='training_ready')await read();
             return result;
         }),
+        retrySameWorkoutPercentage:({workspaceRevision,workoutRevision,slotId,sourceRowId,accepted}={})=>exclusive(async()=>{
+            const current=await read(),active=workoutView(current)?.activeWorkout;
+            if(accepted!==true||!active||current.workspaceRevision!==workspaceRevision||active.revision!==workoutRevision)
+                return refuse('EXACT_PERCENTAGE_CALIBRATION_RETRY_REQUIRED');
+            const sample=clock(),projection=await controller.reviewClock(sample);
+            if(projection.status!=='workout_clock_ready')return refuse('WORKOUT_CLOCK_REVIEW_REQUIRED',projection);
+            const result=await controller.event({expectedWorkspaceRevision:workspaceRevision,today:today(),clockSample:sample,
+                event:{id:newId(),workoutId:active.workoutId,expectedRevision:workoutRevision,
+                    type:'retry_percentage_discovery',slotId,sourceRowId,at:projection.logicalNow,approved:true}});
+            if(result.status==='training_ready')await read();
+            return result;
+        }),
         acceptSameWorkoutPercentage:({workspaceRevision,workoutRevision,review,accepted}={})=>exclusive(async()=>{
             const current=await read(),active=workoutView(current)?.activeWorkout;
             if(accepted!==true||!active||current.workspaceRevision!==workspaceRevision||active.revision!==workoutRevision)

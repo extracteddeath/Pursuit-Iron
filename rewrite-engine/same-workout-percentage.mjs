@@ -38,13 +38,15 @@ export function sameWorkoutPercentageReview(state,{slotId,basisRevision}={}){
     const ex=state?.issuance?.exercises?.find(e=>e.identity.slotId===slotId);
     if(state?.status!=='active'||!key(basisRevision)||!ex||!validDeferredPercentageExercise(ex,state.issuance)||
         state.percentageDiscoveries?.some(d=>d.slotId===slotId))return fail('UNRESOLVED_DEFERRED_PERCENTAGE_SLOT_REQUIRED');
-    const rows=state.rows.filter(r=>r.identity.slotId===slotId),index=ex.targets.filter(t=>t.kind==='warmup').length-1,
+    const rows=state.rows.filter(r=>r.identity.slotId===slotId),originalIndex=ex.targets.filter(t=>t.kind==='warmup').length-1,
+        retries=rows.filter(r=>r.percentageCalibrationRetry===true),index=originalIndex+retries.length,
         calibration=rows[index],actual=calibration?.actual,preparation=rows.slice(0,index);
-    if(calibration?.kind!=='warmup'||calibration.status!=='performed'||rows.length!==ex.targets.length||
+    if(retries.length>1||retries.length===1&&(calibration!==retries[0]||calibration.retrySourceRowId!==rows[originalIndex]?.id)||
+        calibration?.kind!=='warmup'||calibration.status!=='performed'||rows.length!==ex.targets.length+retries.length||
         preparation.some(r=>r.kind!=='warmup'||r.status!=='performed'||r.completedAt>calibration.completedAt||
             r.actual?.pain||r.actual?.interrupted||r.actual?.nonComparable||r.actual?.techniqueBreakdown||r.actual?.load>actual?.load)||
         rows.slice(index+1).some(r=>r.kind!=='working'||r.status!=='pending'||r.issuedTarget.load!==null||
-            !eq(r.target,r.issuedTarget))||!eq(calibration.issuedTarget,ex.targets[index])||
+            !eq(r.target,r.issuedTarget))||!eq(calibration.issuedTarget,ex.targets[originalIndex])||
         !int(calibration.completedAt,state.issuedAt,state.lastEventAt)||actual?.unit!==ex.unit||
         !int(actual.reps,3,8)||!int(actual.rir,1,4)||actual.rirSource==='prefilled'||
         actual.pain||actual.interrupted||actual.nonComparable||actual.techniqueBreakdown||

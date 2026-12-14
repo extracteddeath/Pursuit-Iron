@@ -18,7 +18,7 @@ import {reviewSharedStrength,constrainSharedStrength} from './shared-strength.mj
 import {reviewTemporaryLoads,temporaryReturnHistory} from './temporary-load.mjs';
 import {reviewSessionReadiness} from './session-readiness.mjs';
 import {reviewStrengthEvidence,constrainStrengthIncrease} from './strength-evidence.mjs';
-import {reviewBoundaryLoads} from './boundary-load.mjs';
+import {reviewBoundaryLoads,reviewProductiveReentryCalibration} from './boundary-load.mjs';
 import {validAccessoryRecoveryWeek,reviewAccessoryRecoveryBoundary,reviewPostPeakStrengthBoundary,reviewCrossPlanPeakBoundary} from './accessory-recovery.mjs';
 import {reviewTopBackoff} from './strength-scheme.mjs';
 import {reviewWarmups,warmupSetupSeconds,firstExposureWarmups} from './warmup-policy.mjs';
@@ -1132,7 +1132,8 @@ function startWorkout(workspace,request,shadow){
         // start preview; do not grant arbitrary or cross-plan restoration.
         const decision=week.coachRecoveryDecision;
         let reviewedCustomRestoration=null;
-        if((b.restoration===undefined||customRestorationRequested)&&decision?.action==='review_productive_restoration'&&
+        const reentryRequested=b.restoration?.reentryCalibration!==undefined;
+        if((b.restoration===undefined||customRestorationRequested||reentryRequested)&&decision?.action==='review_productive_restoration'&&
             returnHistory.status==='ordinary_history'&&!accessoryBoundary&&!returning&&!temporaryRequest&&!request.shortSession){
             const matching=history.filter(r=>r.unit===inventory.unit&&
                 ['exerciseId','slotId','gymId','equipmentInstanceId','attachmentId'].every(k=>r.identity?.[k]===identity[k]))
@@ -1155,20 +1156,49 @@ function startWorkout(workspace,request,shadow){
                 const restoration={approved:true,recoveryReceiptId:recovery.receiptId,productiveReceiptId:productive.receiptId};
                 if(customRestorationRequested&&JSON.stringify(b.restoration)!==JSON.stringify(restoration))
                     return fail('CUSTOM_PLANNED_RESTORATION_APPROVAL_MISMATCH',e.slotId);
-                const reviewed=reviewBoundaryLoads({identity,context:progressionContext,scheme:p.strengthScheme,
+                const boundaryRequest={identity,context:progressionContext,scheme:p.strengthScheme,
                     inventory:b.inventory,history,asOf:request.issuedAt,restoration,
-                    loadingMode:p.loadingMode??'external_load',role:p.role});
+                    loadingMode:p.loadingMode??'external_load',role:p.role};
+                const reviewed=reviewBoundaryLoads(boundaryRequest);
                 if(reviewed.status!=='progression_review'){
-                    // The exact source pair exists, but no safe load does.
-                    return fail('LOAD_REVIEW_REQUIRED',{slotId:e.slotId,restoration,reviewed});
+                    // Re-entry is a separate reviewed prescription, never an
+                    // implicit relaxation of the productive restoration band.
+                    const eligible=reviewed.reason==='BOUNDARY_LOAD_REQUIRES_CALIBRATION'&&
+                        !customCatalog&&!owned(p)&&!e.userOwned&&!e.protected&&!week.protectedSlotIds?.includes(e.slotId)&&
+                        p.progressionSelection?.source!=='manual'&&!p.advancedTechnique&&!p.legacyAdvancedProgression&&
+                        !p.legacyPercentageReference&&!p.manualRirRange&&!b.calibrationLoad&&!b.positionBaselines&&!b.strengthBasis&&
+                        !(session.executionGroups??[]).some(g=>g.optionIds.includes(e.slotId))&&
+                        decision.policyVersion==='coach-recovery-decision-v1'&&decision.fromPhase==='recovery'&&
+                        decision.nextPhase===week.phase&&[recovery,productive].every(r=>r.dayId===session.dayId);
+                    if(eligible){
+                        const clock=strengthHistory();
+                        const annotated=clock.status==='clock_evidence_ready'?new Map(clock.history.map(r=>[r.receiptId,r])):null;
+                        if(annotated?.has(recovery.receiptId)&&annotated.has(productive.receiptId)){
+                            const calibration=reviewProductiveReentryCalibration({...boundaryRequest,
+                                history:history.map(r=>annotated.get(r.receiptId)??r)});
+                            if(calibration.status==='progression_review'){
+                                const approval={...restoration,reentryCalibration:calibration.calibration};
+                                if(!reentryRequested)return fail('EXACT_PRODUCTIVE_RESTORATION_START_REVIEW_REQUIRED',
+                                    {slotId:e.slotId,restoration:approval,reviewed:calibration});
+                                if(JSON.stringify(b.restoration)!==JSON.stringify(approval))
+                                    return fail('PRODUCTIVE_REENTRY_CALIBRATION_APPROVAL_MISMATCH',e.slotId);
+                                reviewedCustomRestoration=calibration;
+                            }
+                        }
+                    }
+                    if(!reviewedCustomRestoration)return fail('LOAD_REVIEW_REQUIRED',{slotId:e.slotId,restoration,reviewed});
+                }else{
+                    if(reentryRequested)return fail('PRODUCTIVE_REENTRY_CALIBRATION_NOT_REQUIRED',e.slotId);
+                    if(!customRestorationRequested)
+                        return fail('EXACT_PRODUCTIVE_RESTORATION_START_REVIEW_REQUIRED',{slotId:e.slotId,restoration,reviewed});
+                    reviewedCustomRestoration=reviewed;
                 }
-                if(!customRestorationRequested)
-                    return fail('EXACT_PRODUCTIVE_RESTORATION_START_REVIEW_REQUIRED',{slotId:e.slotId,restoration,reviewed});
-                reviewedCustomRestoration=reviewed;
             }
         }
         if(customRestorationRequested&&!reviewedCustomRestoration)
             return fail('CUSTOM_PLANNED_RESTORATION_APPROVAL_MISMATCH',e.slotId);
+        if(reentryRequested&&reviewedCustomRestoration?.reason!=='REVIEWED_PRODUCTIVE_REENTRY_CALIBRATION')
+            return fail('PRODUCTIVE_REENTRY_CALIBRATION_APPROVAL_MISMATCH',e.slotId);
         const legacyExit=!accessoryBoundary&&!p.strengthScheme&&!curve&&returnHistory.status==='ordinary_history'?reviewLegacyAdvancedExit({workspace,plan,week,session,exercise:e,identity,inventory:b.inventory,
             issuedAt:request.issuedAt,calibrationLoad:b.calibrationLoad,verifyReceipt:id=>checkKnownEvidence(identity,inventory.unit,id)}):null;
         let reviewed=reviewedCustomRestoration??accessoryBoundary??legacyExit??(p.strengthScheme?reviewTopBackoff({scheme:p.strengthScheme,identity,
@@ -1532,6 +1562,7 @@ function startWorkout(workspace,request,shadow){
                 ...(plan.preferences.adaptiveRestEnabled===true?{adaptiveRest:true}:{}),role:p.role,method:progressionContext.method,
                 reps:[...p.reps],rir:p.rir,inventory:structuredClone(b.inventory)}}:{}),
             ...(temporaryLoad?{temporaryLoad:structuredClone(temporaryLoad)}:{}),
+            ...(reviewed.reason==='REVIEWED_PRODUCTIVE_REENTRY_CALIBRATION'?{productiveReentryCalibration:structuredClone(reviewed.calibration)}:{}),
             ...(p.strengthScheme?{strengthScheme:structuredClone(p.strengthScheme)}:{progressionContext}),targets:[...warmups.targets,...targets],...(amplifierHold?{amplifierHold}:{}),...(holdReview.reentry?{amplifierReentry:structuredClone(holdReview.reentry)}:{}),...(p.advancedTechnique&&!amplifierHold?{technique:{
                 protocol:structuredClone(p.advancedTechnique),inventory:structuredClone(b.inventory)}}:{})});
         // Fixed stock is an inventory fact, not a different progression
@@ -1577,6 +1608,7 @@ function startWorkout(workspace,request,shadow){
                 previousContext:structuredClone(fixedSource.progressionContext),currentContext:structuredClone(progressionContext),
                 actualSets:[...fixedSource.sets].sort((a,b)=>a.position-b.position).map(s=>({position:s.position,load:s.load,reps:s.reps,rir:s.rir}))}:null;
         reviews.push({slotId:e.slotId,reason:reviewed.reason,referenceId:reviewed.referenceId??null,
+            ...(reviewed.reason==='REVIEWED_PRODUCTIVE_REENTRY_CALIBRATION'?{productiveReentryCalibration:structuredClone(reviewed.calibration)}:{}),
             ...(fixedStockReference?{fixedStockReference}:performanceReference?{performanceReference}:{}),
             ...(reviewed.evidence?.reviewedNativeHardMissReduction&&performanceReference?
                 {nativeHardMissReduction:structuredClone(reviewed.evidence.reviewedNativeHardMissReduction)}:{}),

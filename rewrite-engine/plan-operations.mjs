@@ -615,6 +615,15 @@ async function reviewEarnedGzclpStage(workspace,request,source,refusal){
         protocol.stage===earned.nextStage||previous.exercise.protected||previous.exercise.userOwned||
         previous.exercise.reviewedPrescription||target.protectedSlotIds.includes(q.identity.slotId))
         return fail('GZCLP_UNEDITED_STAGE_ANCHOR_REQUIRED');
+    const predecessor=prior.at(-1),oldDay=predecessor.sessions.find(d=>d.dayId===previous.dayId),
+        oldEntry=source.calendar.entries.find(e=>e.weekId===predecessor.id&&e.dayId===oldDay?.dayId);
+    const {restoreWorkout,workoutReceipts}=await import('./session-runtime.mjs');
+    const snapshot=(workspace.finishedWorkouts??[]).find(w=>w.workoutId===oldEntry?.workoutId),
+        replay=restoreWorkout(snapshot);
+    if(replay.status!=='session_ready'||!same(replay.state,snapshot))return fail('GZCLP_EARNED_STAGE_EXACT_REPLAY_REQUIRED');
+    const receipts=workoutReceipts(replay.state),stored=(workspace.coachingReceipts??[]).filter(r=>r.workoutId===snapshot.workoutId);
+    if(receipts.status!=='receipts_ready'||receipts.receipts.length!==stored.length||
+        receipts.receipts.some(r=>!stored.some(x=>same(x,r))))return fail('GZCLP_EARNED_STAGE_EXACT_RECEIPTS_REQUIRED');
     const {reviewGymBinding}=await import('./gym-registry.mjs');
     const binding=reviewGymBinding(workspace,{...q.identity,...(q.identity.gymId.startsWith('unconfigured-training-v1')?{manualInventory:q.inventory}:{})});
     if(binding.status!=='gym_binding_ready'||!same(binding.binding.inventory,q.inventory))
@@ -655,6 +664,10 @@ async function reviewEarnedGzclpStage(workspace,request,source,refusal){
     const reviewed=reviewTrainingMax({workspace,plan:next,request:q});
     if(reviewed.status!=='training_max_review'||reviewed.evidence?.nextStage!==earned.nextStage||
         reviewed.evidence?.nextLoad!==earned.nextLoad)return fail('GZCLP_EARNED_STAGE_REPLAY_REQUIRED',reviewed);
+    const {reviewProtocolLoads}=await import('./percentage-prescription.mjs');
+    const forecast=reviewProtocolLoads({protocol:changed.exercise.prescription.percentageProtocol,basis:reviewed.basis,
+        identity:q.identity,planId:source.id,inventory:q.inventory,asOf:q.asOf});
+    if(forecast.status!=='progression_review')return fail('GZCLP_EARNED_STAGE_EXACT_FORECAST_REQUIRED',forecast);
     next.trainingMaxBases=[...structuredClone(source.trainingMaxBases??[]),reviewed.basis];
     const diff=summarize(target,candidate,construction.input.catalog);
     if(diff.doseComparison?.status!=='dose_comparison_ready'||

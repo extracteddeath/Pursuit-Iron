@@ -11,6 +11,18 @@ import {EXERCISES} from '../../modules/next-engine/exercise-db.js';
 import {reviewRemainingWorkingLoad} from '../../rewrite-engine/session-runtime.mjs';
 import {METHODS} from '../models/today.mjs';
 import {readTheme,setGymDark} from '../theme.js';
+import {INJURY_REGIONS} from '../../rewrite-engine/injury-journal.mjs';
+import {compileInjuryCatalogProjection} from '../../rewrite-engine/injury-catalog.mjs';
+
+// In-workout pain: report (or update) an injury, then optionally protect today's
+// remaining sets with the engine's reviewed injury adjustment (fewer sets or stop).
+const REGION={shoulder:'Shoulder',elbow:'Elbow',wrist:'Wrist',lower_back:'Low back',hip:'Hip',knee:'Knee',ankle:'Ankle',neck:'Neck',upper_back:'Upper back',chest:'Chest',core:'Core'};
+const LEVELS=[['Mild','twinge'],['Moderate','sore'],['Sharp','sharp']];
+const HURT_ACTS=[['Keep going','Logged only. This lift stays as planned.','monitor'],
+    ['Fewer sets','Keeps about half of what’s left; the rest are skipped, not failed.','reduce'],
+    ['Swap for today','Logged, then pick a ranked alternative.','monitor'],
+    ['Stop this lift','The remaining sets are skipped, not failed.','skip']];
+const PARTS=(()=>{const p=compileInjuryCatalogProjection();return p.status==='injury_catalog_ready'?p.exerciseParts:{};})();
 
 const fmt=s=>{s=Math.max(0,Math.round(s));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0');};
 const e1=(w,r)=>Math.round(Number(w)*(1+Number(r)/30));
@@ -48,7 +60,68 @@ export class WorkoutAdapter extends Adapter{
     mount(){
         this.tick=setInterval(()=>this.forceUpdate(),1000);
         void this.loadHistory();
+        void this.loadInj();
     }
+    async loadInj(){
+        const d=await this.fetch(rev=>this.session.readInjuryDashboard({workspaceRevision:rev}));
+        this.injD=d?.status==='injury_dashboard_ready'?d:null;this.forceUpdate();
+    }
+    // Regions this exercise loads first, then the rest.
+    hurtRegions(ex){const parts=new Set(PARTS[ex.exerciseId]??[]);
+        const hit=Object.keys(REGION).filter(k=>INJURY_REGIONS[k].some(p=>parts.has(p)));
+        return [...hit,...Object.keys(REGION).filter(k=>!hit.includes(k))].slice(0,6);}
+    async saveHurt(ex){
+        const st=this.state,h=st.hurt??{};
+        // Second tap: approve the reviewed protection for today's remaining sets.
+        if(st.hurtRv){let r=await this.run(()=>this.session.acceptInjuryWorkoutChange({fingerprint:st.hurtRv.approvalFingerprint,accepted:true}));
+            if(/CLOCK/.test(r?.reason??'')&&await this.recover()){const r2=await this.run(()=>this.session.reviewInjuryWorkoutChange({workspaceRevision:this.screen.workspaceRevision,action:'apply',slotIds:[ex.slotId]}),{refresh:false});
+                if(r2?.status==='injury_adjustment_review'){this.setState({hurtRv:r2});this.snack('Workout restored · check it again, then approve');return;}r=r2;}
+            if(['injury_adjustment_ready','injury_adjustment_already_applied'].includes(r?.status)){this.setState({sheet:null,hurtRv:null,hurt:null});this.snack('Protected · '+st.hurtRv.proposal.rowIds.length+' sets skipped. Undo from the banner.');await this.loadInj();}
+            else{this.setState({hurtRv:null});this.snack('Not applied · '+String(r?.reason??'').toLowerCase().replace(/_/g,' '));}
+            return;}
+        if(!h.region){this.snack('Pick where it hurts');return;}
+        const act=HURT_ACTS[h.act??0],level=LEVELS[h.sev??0][1];
+        const same=(this.injD?.injuryHistory??[]).find(x=>x.state==='active'&&x.lastReport?.region===h.region);
+        const report={region:h.region,side:same?.lastReport?.side??'unspecified',level,impact:act[2],note:'During '+ex.n,onset:new Date().toISOString().slice(0,10)};
+        const rv=await this.run(()=>this.session.reviewInjuryChange({workspaceRevision:this.screen.workspaceRevision,action:'report',report,
+            ...(same?{injuryId:same.injuryId,previousEventId:same.latestEventId}:{})}),{refresh:false});
+        if(rv?.status!=='injury_change_review'){this.snack('Not logged · '+String(rv?.reason??'').toLowerCase().replace(/_/g,' '));return;}
+        const a=await this.run(()=>this.session.acceptInjuryChange({fingerprint:rv.approvalFingerprint,accepted:true}));
+        if(!['injury_event_ready','injury_already_applied'].includes(a?.status)){this.snack('Not logged · '+String(a?.reason??'').toLowerCase().replace(/_/g,' '));return;}
+        await this.loadInj();
+        if(act[0]==='Swap for today'){this.setState({hurt:null});this.snack('Logged to your injury journal');void this.openSwap(ex);return;}
+        if(act[2]==='monitor'){this.setState({sheet:null,hurt:null});this.snack('Logged to your injury journal · nothing else changed');return;}
+        const slot=this.injD?.restrictions?.slots?.find(x=>x.slotId===ex.slotId);
+        if(!slot||slot.impact==='monitor'||!slot.proposedSkipRowIds.length){this.setState({sheet:null,hurt:null});this.snack('Logged. No sets left to change for this lift.');return;}
+        if(slot.structuredProtocolReviewRequired){this.setState({sheet:null,hurt:null});this.snack('Logged. This lift’s protocol can’t be trimmed here; use Skip exercise in its menu if you need to stop.');return;}
+        const r=await this.run(()=>this.session.reviewInjuryWorkoutChange({workspaceRevision:this.screen.workspaceRevision,action:'apply',slotIds:[ex.slotId]}),{refresh:false});
+        if(r?.status!=='injury_adjustment_review'){this.setState({sheet:null});this.snack('Logged; protection not available · '+String(r?.reason??'').toLowerCase().replace(/_/g,' '));return;}
+        this.setState({hurtRv:r});
+    }
+    async injAction(ex){
+        const d=this.injD,st=this.state;
+        if(d?.undoOperationId){
+            if(st.injUndo!==d.undoOperationId){this.setState({injUndo:d.undoOperationId});this.snack('Put the skipped sets back? Tap again to confirm.');return;}
+            const r=await this.run(()=>this.session.reviewInjuryWorkoutChange({workspaceRevision:this.screen.workspaceRevision,action:'undo',sourceOperationId:d.undoOperationId}),{refresh:false});
+            let a=r?.status==='injury_adjustment_review'?await this.run(()=>this.session.acceptInjuryWorkoutChange({fingerprint:r.approvalFingerprint,accepted:true})):r;
+            // The app was closed since: recover the workout clock, then review and apply again.
+            if(/CLOCK/.test(a?.reason??'')&&await this.recover()){const r2=await this.run(()=>this.session.reviewInjuryWorkoutChange({workspaceRevision:this.screen.workspaceRevision,action:'undo',sourceOperationId:d.undoOperationId}),{refresh:false});
+                a=r2?.status==='injury_adjustment_review'?await this.run(()=>this.session.acceptInjuryWorkoutChange({fingerprint:r2.approvalFingerprint,accepted:true})):r2;}
+            this.setState({injUndo:null});
+            this.snack(['injury_adjustment_ready','injury_adjustment_already_applied'].includes(a?.status)?'Sets restored':
+                a?.reason==='UNDO_REQUIRES_LATEST_UNCHANGED_ADJUSTMENT'?'Can’t undo any more: the workout changed since (or the app was closed). The skipped sets stay skipped.':
+                'Can’t undo · '+String(a?.reason??'').toLowerCase().replace(/_/g,' '));
+            await this.loadInj();return;}
+        const inj=this.injFor(ex);if(!inj)return;
+        if(st.injResolve!==inj.injuryId){this.setState({injResolve:inj.injuryId});this.snack('Mark it as feeling fine? Tap again to confirm.');return;}
+        const rv=await this.run(()=>this.session.reviewInjuryChange({workspaceRevision:this.screen.workspaceRevision,action:'resolve',injuryId:inj.injuryId,previousEventId:inj.latestEventId}),{refresh:false});
+        const a=rv?.status==='injury_change_review'?await this.run(()=>this.session.acceptInjuryChange({fingerprint:rv.approvalFingerprint,accepted:true})):rv;
+        this.setState({injResolve:null});this.snack(['injury_event_ready','injury_already_applied'].includes(a?.status)?'Marked as feeling fine':'Not saved · '+String(a?.reason??'').toLowerCase().replace(/_/g,' '));
+        await this.loadInj();
+    }
+    // The active injury whose area this exercise loads (the engine's area match, not a diagnosis).
+    injFor(ex){const parts=new Set(PARTS[ex.exerciseId]??[]);
+        return (this.injD?.injuryHistory??[]).find(x=>x.state==='active'&&(x.lastReport.region?INJURY_REGIONS[x.lastReport.region]:[x.lastReport.part]).some(p=>parts.has(p)))??null;}
     unmount(){clearInterval(this.tick);}
     async loadHistory(){
         const r=await this.fetch(rev=>this.session.readHistory({workspaceRevision:rev,limit:50}));
@@ -542,7 +615,7 @@ export class WorkoutAdapter extends Adapter{
     sheetVals(ex,list,a,{doneAll,workAll,vol,allDone,elapsedS,title,best,exDone,exWork,unit,labels}){
         const st=this.state,sh=st.sheet,sk=(k,o)=>this.setState({sheet:k,...(o||{})});
         const pend=ex.rows.filter(r=>r.status==='pending');
-        const titles={swap:['Swap for today',ex.n],ex:[ex.n,(ex.method?(METHODS[ex.method]??words(ex.method)):'')],level:['Level remaining sets',ex.n],pin:['Pinned for '+ex.n,'A note shown every time you do this exercise'],
+        const titles={hurt:[st.hurtRv?'Protect the rest of '+ex.n+'?':'Something hurt?',ex.n],swap:['Swap for today',ex.n],ex:[ex.n,(ex.method?(METHODS[ex.method]??words(ex.method)):'')],level:['Level remaining sets',ex.n],pin:['Pinned for '+ex.n,'A note shown every time you do this exercise'],
             notes:['Session notes','Saved with this workout'],leave:['Leave this workout?',doneAll+' sets logged so far'],opts:['Workout options','Applies to this device'],
             fin:[st.saved?'Workout saved':(allDone?'Finish workout':'Finish early?'),title+' · '+fmt(elapsedS)],add:['Add to this workout',ex.n],
             type:['Set',ex.n+' · set type'],why:['Why this prescription',ex.n],prog:['Exercise progression',ex.n],exmenu:[ex.n,'Exercise options for today']};
@@ -579,7 +652,7 @@ export class WorkoutAdapter extends Adapter{
                 this.setState({sheet:st.ret||null,ret:null,skipConfirm:false});},
             shEx:sh==='ex',shFin:sh==='fin',shPin:sh==='pin',shNotes:sh==='notes',shLeave:sh==='leave',shType:sh==='type'&&!!tf,shAdd:sh==='add',
             ...this.swapVals(ex),
-            shWhy:sh==='why',shProg:false,shExMenu:false,shPlat:false,shHurt:false,shSwap:sh==='swap',shInfo:false,shHist:false,
+            shWhy:sh==='why',shProg:false,shExMenu:false,shPlat:false,shHurt:sh==='hurt',shSwap:sh==='swap',shInfo:false,shHist:false,
             openEx:()=>sk('ex',{exTab:'today',whyOpen:false,skipConfirm:false,ret:null}),openHistQ:()=>sk('ex',{exTab:'hist',whyOpen:false,ret:null}),
             openFinish:()=>sk('fin'),openNotes:()=>sk('notes',{ret:sh==='ex'?'ex':null}),openLeave:()=>sk('leave'),openAdd:()=>sk('add'),
             openSwap:()=>void this.openSwap(ex),openProg:()=>sk('why',{ret:sh==='ex'?'ex':null}),
@@ -594,7 +667,25 @@ export class WorkoutAdapter extends Adapter{
             records,...trend,hist,histEmpty:!sess.length,
             infoMus:Object.entries(ex.cat?.muscles??{}).map(([m,v])=>({t:MUSCLE(m),fg:v.role==='primary'?'var(--op)':'var(--os)',bg:v.role==='primary'?'var(--p)':'transparent;box-shadow:inset 0 0 0 1px var(--ov)'})),
             infoCues:[],equipTxt:(ex.cat?.equipment??[]).map(words).join(' · '),
+            ...(()=>{const h=st.hurt??{},rv=st.hurtRv;
+                const regs=this.hurtRegions(ex);
+                const chip=on=>({on:on?'true':'false',r:on?'12px':'999px',bg:on?'var(--p)':'var(--sch)',fg:on?'var(--op)':'var(--os)'});
+                const seg=on=>({on:on?'true':'false',bg:on?'var(--s)':'transparent'});
+                const n=rv?.proposal?.rowIds?.length??0;
+                return {areas:regs.map(k=>({t:REGION[k],...chip(h.region===k),pick:()=>this.setState({hurt:{...h,region:k},hurtRv:null})})),
+                    sevs:LEVELS.map(([t],k)=>({t,...seg((h.sev??0)===k),pick:()=>this.setState({hurt:{...h,sev:k},hurtRv:null})})),
+                    acts:HURT_ACTS.map((a,k)=>{const on=(h.act??0)===k;return {t:a[0],d:a[1],on:on?'true':'false',r:on?'16px':'20px',bg:on?'var(--p)':'var(--s)',fg:on?'var(--op)':'var(--os)',pick:()=>this.setState({hurt:{...h,act:k},hurtRv:null})};}),
+                    hurtBtn:rv?'Skip '+n+(n===1?' set':' sets'):'Log it',
+                    hurtNote:rv?'Logged to your injury journal. Approve to skip '+n+' of today’s remaining '+ex.n+' sets; they’re skipped, not failed, and you can undo it.':'Logged to your injury journal. Sharp or worsening pain: stop and get it checked. This isn’t medical advice.',
+                    saveHurt:()=>void this.saveHurt(ex)};})(),
+            ...(()=>{const d=this.injD,inj=this.injFor(ex),undo=!!d?.undoOperationId;
+                const area=inj?(REGION[inj.lastReport.region]??'Injury'):'';
+                const slot=d?.restrictions?.slots?.find(x=>x.slotId===ex.slotId);
+                return {inj:undo||!!inj,injTitle:undo?'Protection on':area+(inj?.lastReport?.side&&inj.lastReport.side!=='unspecified'?' · '+inj.lastReport.side:''),
+                    injText:undo?'Some of today’s sets were skipped for your injury.':(slot?.impact==='skip'?'Your journal says skip lifts that load it.':slot?.impact==='reduce'?'Your journal says fewer sets for lifts that load it.':'Logged in your injury journal; this lift loads that area.'),
+                    injBtn:undo?(st.injUndo?'Confirm undo':'Undo'):(st.injResolve?'Confirm':'Feels fine'),clearInj:()=>void this.injAction(ex)};})(),
             exActs:[
+                {t:'Something hurt?',d:'Log it, then fewer sets, swap or stop this lift',go:()=>sk('hurt',{hurt:{region:this.hurtRegions(ex)[0],sev:0,act:0},hurtRv:null})},
                 ...(pend.some(r=>r.kind==='warmup')?[{t:'Skip warm-ups',d:'Mark today’s warm-ups as not needed',go:async()=>{for(const r of pend.filter(x=>x.kind==='warmup')){const res=await this.ev('skip',{rowId:r.id});if(this.fail(res,'Not skipped'))return;}this.setState({sheet:null,sel:null});}}]:[]),
                 ...(pend.some(r=>r.kind==='working')?[{t:'Level remaining sets',d:'Same load for every set left',go:()=>sk('level',{levelW:null})}]:[]),
                 {t:st.skipConfirm?'Tap again to skip for today':'Skip exercise for today',d:'Stays in your program; nothing counts against it',fg:'var(--err)',

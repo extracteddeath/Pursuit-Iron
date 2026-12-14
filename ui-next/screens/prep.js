@@ -58,6 +58,9 @@ export function PrepScreen({session,screen,initialMinutes=null,onBack,onStarted,
         },250);
         return ()=>clearTimeout(t);
     },[JSON.stringify(calibrations),JSON.stringify(selections),minutes,custom,need.join(),screen.workspaceRevision,disc.join(),seq]);
+    // No session to start (e.g. the block is finished and the next one isn't approved yet).
+    if(!screen.view?.nextSession)return h('div',{style:{padding:16,display:'flex',flexDirection:'column',gap:12}},
+        h(Note,{tone:'tc',icon:'info',title:'Nothing to start yet'},'Your current block is finished. Review the next one in Coach to keep training, or start a quick workout.'));
     const m=prepModel(screen,calibrations===null?null:review,{minutes});
     const start=async()=>{
         setBusy(true);setError(null);

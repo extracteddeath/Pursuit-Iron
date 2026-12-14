@@ -198,7 +198,7 @@ export default class Component extends DCLogic {
       openHurt: () => this.setState({ sheet: 'hurt', ret: null }), openSwap: () => this.setState({ sheet: 'swap', ret: null }), openInfo: oS('info'), openHist: oS('hist'), openFinish: oS('fin'),
       areas: ['Shoulder', 'Elbow', 'Wrist', 'Low back', 'Hip', 'Knee'].map(t => ({ t, ...chipOn(st.hurt.area === t), pick: () => this.setState({ hurt: { ...st.hurt, area: t } }) })),
       sevs: ['Mild', 'Moderate', 'Sharp'].map((t, k) => ({ t, ...segOn(st.hurt.sev === k), pick: () => this.setState({ hurt: { ...st.hurt, sev: k } }) })),
-      acts: [['Lighter today', 'Starts the remaining sets lighter; you set each load. Progression ignores this session.'], ['Swap for today', 'Pick a ranked alternative next.'], ['Stop this lift', 'Remaining sets are skipped, not failed.']]
+      acts: [['Keep going', 'Logged only. This lift stays as planned.'], ['Fewer sets', 'Keeps about half of what’s left; the rest are skipped, not failed.'], ['Swap for today', 'Logged, then pick a ranked alternative.'], ['Stop this lift', 'The remaining sets are skipped, not failed.'], ['Lighter today · proposed', 'Waiting on engine support: start the remaining sets lighter; progression ignores this session.']]
         .map((a, k) => { const on = st.hurt.act === k; return { t: a[0], d: a[1], on: on ? 'true' : 'false', r: on ? '16px' : '20px', bg: on ? 'var(--p)' : 'var(--s)', fg: on ? 'var(--op)' : 'var(--os)', pick: () => this.setState({ hurt: { ...st.hurt, act: k } }) }; }),
       saveHurt: () => {
         const h = st.hurt, sev = ['mild', 'moderate', 'sharp'][h.sev];
@@ -369,7 +369,7 @@ export default class Component extends DCLogic {
       exActs: [
         ...(ex.sets.some(x => x.warm && !x.done) ? [{ t: 'Skip warm-ups', d: 'Mark today’s warm-ups as not needed', go: () => { this.mut(() => { ex.sets = ex.sets.filter(x => !(x.warm && !x.done)); }); this.setState({ sheet: null, sel: null }); } }] : []),
         ...(ex.id === 'inc' ? [{ t: 'Plateau options', d: 'Stalled 3 exposures', go: () => sk('plat', { ret: 'ex' }) }] : []),
-        { t: 'Something hurt?', d: 'Go lighter, swap or stop this lift for today', go: () => this.setState({ sheet: 'hurt', ret: null }) },
+        { t: 'Something hurt?', d: 'Log it, then fewer sets, swap or stop this lift', go: () => this.setState({ sheet: 'hurt', ret: null }) },
         { t: st.skipConfirm ? 'Tap again to skip for today' : 'Skip exercise for today', d: 'Stays in your program; nothing counts against it', fg: 'var(--err)',
           go: () => { if (!st.skipConfirm) return this.setState({ skipConfirm: true }); this.mut(() => { ex.skipped = true; }); this.setState({ sheet: null, skipConfirm: false, pos: Math.min(st.order.length - 1, st.pos + 1) }); } }
       ].map((a, i, arr) => ({ ...a, fg: a.fg || 'var(--os)', rad: i === arr.length - 1 ? '8px 8px 24px 24px' : '8px' })),

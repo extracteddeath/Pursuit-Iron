@@ -47,7 +47,11 @@ export function NextApp({session,initial,renderClassic,initialRoute}){
     const theme=usePalette(),wide=useWide();
     const screenRef=useRef(initial);useEffect(()=>{screenRef.current=screen;},[screen]);
     // Keep the ref current immediately: go('Workout') right after a start must see the new workout.
-    const refresh=useCallback(async()=>{const s=await session.read();screenRef.current=s;setScreen(s);return s;},[session]);
+    // A read can briefly report TRAINING_COMMAND_PENDING (another command or a cold-start
+    // recovery in flight). Retry for a few seconds instead of rendering an empty screen.
+    const refresh=useCallback(async()=>{let s;
+        for(let i=0;i<40;i++){s=await session.read();if(s?.reason!=='TRAINING_COMMAND_PENDING')break;await new Promise(r=>setTimeout(r,150));}
+        screenRef.current=s;setScreen(s);return s;},[session]);
     const go=useCallback((name,params={})=>{
         // Tablet boards link to "<Name>Tablet"; routes are phone names.
         name=String(name).replace(/Tablet$/,'');

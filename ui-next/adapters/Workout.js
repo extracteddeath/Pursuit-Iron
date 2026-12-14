@@ -412,7 +412,7 @@ export class WorkoutAdapter extends Adapter{
         if(rv?.status==='same_workout_percentage_review'){
             const b=rv.basis,a=b.discovery.actual,tg=rv.targets.map(t=>num(t.load)+'×'+t.reps+(t.amrap?'+':'')).join(' · ');
             return {...off,on:true,t:'Training max '+num(b.load)+' '+u+' from '+num(a.load)+' × '+a.reps+' at '+a.rir+' left',
-                d:'Today: '+tg+'. This sets the max for the whole block (90% of the estimate from this set). Approve to unlock your working sets.',
+                d:'Today: '+tg+'. This sets the max for the rest of the block (90% of the estimate from this set). Approve to unlock your working sets.',
                 btnOn:true,btn:'Approve',go:async()=>{const r=await this.calEv(this.session.acceptSameWorkoutPercentage,{review:rv,accepted:true});
                     if(r?.status==='training_ready'){this.setState({calRev:{...st.calRev,[slot]:undefined},pos:ex.idx,sel:null});this.snack('Training max '+num(b.load)+' '+u+' approved · working sets unlocked');}
                     else{this.setState({calRev:{...st.calRev,[slot]:undefined}});this.snack((CAL_WHY[r?.reason]??'Not approved')+' · review again');}},

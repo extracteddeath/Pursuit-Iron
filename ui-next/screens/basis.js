@@ -62,11 +62,15 @@ export function BasisPanel({session,screen,onApproved,disc=[],setDisc=()=>{}}){
     const scopes=[...(opts.scopes??[]).map(x=>({...x,mode:'initialize'})),...(opts.advanceScopes??[]).map(x=>({...x,mode:'advance'})),
         ...(opts.protocolAdvanceScopes??[]).map(x=>({...x,mode:'protocol_advance'})),
         // GZCLP stage-3 reset: the athlete enters the lighter restart weight (absolute, not a step).
-        ...(opts.protocolResetScopes??[]).map(x=>({...x,mode:'protocol_reset'}))].sort((a,b)=>today.has(b.slotId)-today.has(a.slotId))
+        ...(opts.protocolResetScopes??[]).map(x=>({...x,mode:'protocol_reset'})),
+        // Week-two late entry (a lift omitted in week 1): discovery only — its max can
+        // only come from a calibration set in today's workout, never a typed number.
+        ...(opts.lateEntryScopes??[]).map(x=>({...x,mode:'late_entry'}))].sort((a,b)=>today.has(b.slotId)-today.has(a.slotId))
         // A lift offered both an advance and a stage-3 reset shows one row; the
         // athlete chooses which to review ("Restart lighter" / "Keep stage 3").
         .filter((sp,_,all)=>{const key=sp.slotId+'|'+sp.blockId,both=all.some(x=>x.mode==='protocol_reset'&&x.slotId+'|'+x.blockId===key)&&all.some(x=>x.mode==='protocol_advance'&&x.slotId+'|'+x.blockId===key);
             if(!both)return true;sp.both=true;return pickReset[key]?sp.mode==='protocol_reset':sp.mode==='protocol_advance';});
+    const lateSlots=new Set(scopes.filter(x=>x.mode==='late_entry').map(x=>x.slotId));
     const anchors=screen.view?.plan?.preferences?.anchors??[];
     const role=sp=>anchors.find(a=>sp.slotId===a.dayId+':'+a.exerciseId)?.role;
     if(!scopes.length)return null;
@@ -116,7 +120,9 @@ export function BasisPanel({session,screen,onApproved,disc=[],setDisc=()=>{}}){
     };
     return h(Fragment,null,
         (()=>{const now=scopes.filter(sp=>today.has(sp.slotId)).length;
-            const renewals=scopes.filter(sp=>sp.mode!=='initialize').length;
+            const renewals=scopes.filter(sp=>sp.mode!=='initialize'&&sp.mode!=='late_entry').length;
+            if(lateSlots.size&&lateSlots.size===scopes.length)return h(Note,{tone:'tc',icon:'info',title:lateSlots.size===1?'1 lift needs its max':lateSlots.size+' lifts need their max'},
+                'It was left out in week 1, so there\'s no max to work from. Pursuit won\'t guess one: find it with one calibration set today, then approve it.');
             if(now&&renewals===scopes.length)return h(Note,{tone:'tc',icon:'info',title:scopes.length+' '+K.many+' for the next block'},
                 'Pick a small step for each. Pursuit raises a max only if your last block\'s top sets support it, otherwise it holds. You approve each one.');
             return now?h(Note,{tone:'tc',icon:'info',title:scopes.length===1?'1 '+K.one+' to set':scopes.length+' '+K.many+' to set'},
@@ -137,7 +143,7 @@ export function BasisPanel({session,screen,onApproved,disc=[],setDisc=()=>{}}){
                     h(OutlineButton,{onClick:()=>setRev(x=>({...x,[sp.id]:undefined})),disabled:busy},'Change'),
                     h(Button,{onClick:()=>void approve(sp),disabled:busy,'data-basis-approve':sp.id},'Approve')):
                 h(Fragment,null,
-                    h('label',{style:{width:104,flex:'none'}},h('span',{className:'s',style:{display:'block',fontSize:11,color:'var(--osv)',marginBottom:2}},(sp.mode==='protocol_reset'?'Restart at':sp.mode!=='initialize'?'Step':(KIND[sp.basisKind]??KIND.training_max).short)+' · '+(b?.unit??sp.previousBasis?.unit??'lb')),
+                    sp.mode!=='late_entry'&&h('label',{style:{width:104,flex:'none'}},h('span',{className:'s',style:{display:'block',fontSize:11,color:'var(--osv)',marginBottom:2}},(sp.mode==='protocol_reset'?'Restart at':sp.mode!=='initialize'?'Step':(KIND[sp.basisKind]??KIND.training_max).short)+' · '+(b?.unit??sp.previousBasis?.unit??'lb')),
                         h('input',{className:'nx-fld num',inputMode:'decimal',value:raw[sp.id]??(sp.mode!=='initialize'&&sp.mode!=='protocol_reset'?STEP(sp):''),placeholder:'–','data-basis-load':sp.id,'aria-label':exerciseName(screen,sp.exerciseId)+' '+day+' '+(KIND[sp.basisKind]??KIND.training_max).one,
                             onChange:e=>setRaw(x=>({...x,[sp.id]:e.target.value}))})),
                     b?.requiresStockConfirmation&&h('span',{style:{flexBasis:'100%',display:'flex',alignItems:'center',gap:8,flexWrap:'wrap'}},
@@ -145,15 +151,19 @@ export function BasisPanel({session,screen,onApproved,disc=[],setDisc=()=>{}}){
                         ...[['from','lightest'],['to','heaviest'],['step','step']].map(([k,l])=>h('input',{key:k,className:'nx-fld num',inputMode:'decimal',style:{width:76},placeholder:l,
                             'aria-label':exerciseName(screen,sp.exerciseId)+' '+l+' weight','data-basis-stock':k,
                             value:raw[sp.id+':stock']?.[k]??'',onChange:e=>setRaw(x=>({...x,[sp.id+':stock']:{...(x[sp.id+':stock']??{}),[k]:e.target.value}}))}))),
-                    disc.includes(sp.slotId)?null:h(OutlineButton,{onClick:()=>void review(sp),disabled:busy,'data-basis-review':sp.id},'Review'),
+                    disc.includes(sp.slotId)||sp.mode==='late_entry'?null:h(OutlineButton,{onClick:()=>void review(sp),disabled:busy,'data-basis-review':sp.id},'Review'),
                     // First-block 5/3/1, Rippler or J&T: find the max from a calibration set in today's workout.
-                    sp.mode==='initialize'&&sp.basisKind==='training_max'&&today.has(sp.slotId)&&h(OutlineButton,{disabled:busy||(!disc.includes(sp.slotId)&&disc.length>=2),'data-basis-today':sp.id,
-                        onClick:()=>setDisc(d=>d.includes(sp.slotId)?d.filter(x=>x!==sp.slotId):[...d,sp.slotId].slice(0,2))},
-                        disc.includes(sp.slotId)?'Enter it instead':'Find it in today’s workout'),
+                    sp.mode==='late_entry'&&h('span',{className:'s',style:{flexBasis:'100%'}},today.has(sp.slotId)?
+                        'Skipped in week 1, so it has no max yet. Find it with a calibration set today; its week 2 and 3 loads come from the max you approve.':
+                        'Skipped in week 1. Find its max with a calibration set in its next workout.'),
+                    // Late entry runs alone (one calibration, no sequence); choosing it replaces other picks.
+                    (sp.mode==='initialize'&&sp.basisKind==='training_max'||sp.mode==='late_entry')&&today.has(sp.slotId)&&h(OutlineButton,{disabled:busy||(!disc.includes(sp.slotId)&&disc.length>=2&&sp.mode!=='late_entry'),'data-basis-today':sp.id,
+                        onClick:()=>setDisc(d=>d.includes(sp.slotId)?d.filter(x=>x!==sp.slotId):sp.mode==='late_entry'||d.some(x=>lateSlots.has(x))?[sp.slotId]:[...d,sp.slotId].slice(0,2))},
+                        disc.includes(sp.slotId)?(sp.mode==='late_entry'?'Not today':'Enter it instead'):'Find it in today’s workout'),
                     disc.includes(sp.slotId)&&h('span',{className:'s',style:{flexBasis:'100%'}},'Today starts with a calibration set for this lift. You approve the max it gives before its working sets.'),
                     sp.both&&h(OutlineButton,{onClick:()=>{const key=sp.slotId+'|'+sp.blockId;setPickReset(x=>({...x,[key]:!x[key]}));setRev(x=>({...x,[sp.id]:undefined}));},disabled:busy,'data-basis-alt':sp.id},
                         sp.mode==='protocol_reset'?'Keep stage 3 instead':'Restart lighter instead'),
-                    sp.basisKind==='training_max'&&!b?.requiresStockConfirmation&&hist.filter(c=>c.row.identity.exerciseId===sp.exerciseId&&
+                    sp.mode!=='late_entry'&&sp.basisKind==='training_max'&&!b?.requiresStockConfirmation&&hist.filter(c=>c.row.identity.exerciseId===sp.exerciseId&&
                         ['gymId','equipmentInstanceId','attachmentId'].every(k=>c.row.identity[k]===b?.[k])).slice(0,2).map(c=>
                         h(OutlineButton,{key:c.row.id,onClick:()=>void fromSet(sp,c),disabled:busy,'data-basis-from-set':sp.id},
                             'Use '+fmt(c.row.actual.load)+' × '+c.row.actual.reps+' from '+new Date(c.row.completedAt).toLocaleDateString('en-US',{month:'short',day:'numeric'}))),

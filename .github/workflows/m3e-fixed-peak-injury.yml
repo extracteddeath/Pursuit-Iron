@@ -9,6 +9,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
+        id: setup
         with:
           node-version: '22'
       - name: Actual resolved injury history
@@ -18,16 +19,21 @@ jobs:
       - name: Actual fixed terminal peak cycle
         run: node --test --test-name-pattern='actual fixed terminal peak cycle converts' rewrite-engine/coach-phase.test.mjs
       - name: Actual Custom fixed to adaptive lifecycle
+        if: ${{ always() && !cancelled() && steps.setup.outcome == 'success' }}
         run: node --test --test-name-pattern='actual custom builder fixed program converts' rewrite-engine/browser-builder-draft.test.mjs
 
       - name: Actual reviewed historical correction undo
+        if: ${{ always() && !cancelled() && steps.setup.outcome == 'success' }}
         run: node --test --test-name-pattern='finished straight-set history corrections|actual reviewed history correction undo' rewrite-engine/scheduled-workout.test.mjs
 
       - name: Existing plan transaction integrity
+        if: ${{ always() && !cancelled() && steps.setup.outcome == 'success' }}
         run: node --test rewrite-engine/plan-transactions.test.mjs
 
       - name: Actual standalone removal preflight
+        if: ${{ always() && !cancelled() && steps.setup.outcome == 'success' }}
         run: node --test --test-name-pattern='actual standalone finished workout removal preflight' rewrite-engine/scheduled-workout.test.mjs
 
       - name: Actual composed advanced accessory cap
+        if: ${{ always() && !cancelled() && steps.setup.outcome == 'success' }}
         run: node --test --test-name-pattern='actual advanced accessory cap composes' rewrite-engine/browser-builder-draft.test.mjs

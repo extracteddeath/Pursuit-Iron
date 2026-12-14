@@ -186,7 +186,7 @@ export function normalizeBuilderChoices(q){
     if(q.maximumAccessorySets!==undefined&&(!integer(q.maximumAccessorySets,2,8)||q.operation!=='create_program'||
         q.phases.length!==1||q.phases[0].phase!=='hypertrophy_accumulation'||
         !['full_body','upper_lower','ppl','ulppl','pplul','custom'].includes(q.split)||
-        q.automaticPairing&&q.automaticPairing!=='none'||q.personalExerciseIds?.length||q.anchors.some(a=>a.percentage!==undefined)))
+        q.automaticPairing&&q.automaticPairing!=='none'||q.personalExerciseIds?.length||!Array.isArray(q.anchors)||q.anchors.some(a=>a.percentage!==undefined)))
         return fail('ACCESSORY_SET_CAP_ORDINARY_FINITE_HYPERTROPHY_REQUIRED');
     if(q.weeklyVolumeRamp==='flat'&&(q.operation!=='create_program'||q.phases.length!==1||q.phases[0].phase!=='hypertrophy_accumulation'||
         !['full_body','upper_lower','ppl','ulppl','pplul','custom','full_body_patterns'].includes(q.split)))return fail('FLAT_VOLUME_RAMP_ORDINARY_FINITE_HYPERTROPHY_REQUIRED');

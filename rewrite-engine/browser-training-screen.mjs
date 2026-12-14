@@ -191,6 +191,18 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
                 return refuse('WORKOUT_VIEW_STALE');
             return controller.reviewSameWorkoutPercentage({workspaceRevision,workoutRevision,slotId,basisRevision:'basis-'+newId()});
         }),
+        abandonSameWorkoutPercentage:({workspaceRevision,workoutRevision,slotId,accepted}={})=>exclusive(async()=>{
+            const current=await read(),active=workoutView(current)?.activeWorkout;
+            if(accepted!==true||!active||current.workspaceRevision!==workspaceRevision||active.revision!==workoutRevision)
+                return refuse('EXACT_UNAPPROVED_CALIBRATION_ABANDONMENT_REQUIRED');
+            const sample=clock(),projection=await controller.reviewClock(sample);
+            if(projection.status!=='workout_clock_ready')return refuse('WORKOUT_CLOCK_REVIEW_REQUIRED',projection);
+            const result=await controller.event({expectedWorkspaceRevision:workspaceRevision,today:today(),clockSample:sample,
+                event:{id:newId(),workoutId:active.workoutId,expectedRevision:workoutRevision,
+                    type:'abandon_percentage_discovery',slotId,at:projection.logicalNow,approved:true}});
+            if(result.status==='training_ready')await read();
+            return result;
+        }),
         acceptSameWorkoutPercentage:({workspaceRevision,workoutRevision,review,accepted}={})=>exclusive(async()=>{
             const current=await read(),active=workoutView(current)?.activeWorkout;
             if(accepted!==true||!active||current.workspaceRevision!==workspaceRevision||active.revision!==workoutRevision)

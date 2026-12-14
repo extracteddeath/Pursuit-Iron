@@ -2377,14 +2377,19 @@ async function reviewFutureTopologyBoundary(workspace,request,source){
 // invalidate a separately queued preference decision or bless stale recipe
 // bytes. Preserve the exact recipe execution/input fingerprints.
 async function reviewWorkoutReviewPreferences(workspace,request,source){
+    const q=request.workoutReviews,keys=['adaptiveRestEnabled','liveAdjustmentEnabled'];
+    const readinessOnly=q&&Object.keys(q).join(',')==='readinessMode';
+    // A continuous plan at its completed boundary still has future issuance.
+    // Permit only readiness metadata here; never rewrite an issued week,
+    // change live-adjustment permissions, or authorize a renewal implicitly.
+    const futureContinuousReadiness=readinessOnly&&validContinuous(source.continuous)&&
+        source.weeks.length>0&&source.weeks.every(w=>w.status==='completed');
     if(workspace.activeWorkout||source.weeks.some(w=>w.status==='issued')||
-        !source.weeks.some(w=>w.status==='planned')||request.targetPolicyVersion!==source.policyVersion||
+        (!source.weeks.some(w=>w.status==='planned')&&!futureContinuousReadiness)||request.targetPolicyVersion!==source.policyVersion||
         source.futureBlockIntent||source.legacyPercentageMigration||
         source.legacyContinuousRehearsal&&!source.legacyQueuedRenewal||
         pendingLegacyQueue(workspace,source)&&!source.legacyQueuedRenewal)
         return fail('WORKOUT_REVIEW_PREFERENCES_REQUIRE_INACTIVE_PLAN');
-    const q=request.workoutReviews,keys=['adaptiveRestEnabled','liveAdjustmentEnabled'];
-    const readinessOnly=q&&Object.keys(q).join(',')==='readinessMode';
     const modes=['off','advisory','review'];
     if(readinessOnly){
         if(!modes.includes(q.readinessMode)||!modes.includes(source.preferences.readinessMode??'off'))

@@ -2,7 +2,7 @@ name: M3E fixed terminal peak and injury history
 on:
   push:
     branches: ['draft/m3e-numeric-history-after-b926']
-    paths: ['rewrite-engine/coach-phase.test.mjs','rewrite-engine/browser-builder-draft.test.mjs','rewrite-engine/accessory-recovery.mjs','rewrite-engine/plan-operations.mjs','rewrite-engine/injury-journal.test.mjs','rewrite-engine/csv-history-import.mjs','rewrite-engine/csv-history-import.test.mjs','rewrite-engine/workspace-backup.mjs','rewrite-engine/browser-training-controller.mjs','.github/workflows/m3e-fixed-peak-injury.yml']
+    paths: ['rewrite-engine/coach-phase.test.mjs','rewrite-engine/browser-builder-draft.test.mjs','rewrite-engine/accessory-recovery.mjs','rewrite-engine/plan-operations.mjs','rewrite-engine/injury-journal.test.mjs','rewrite-engine/csv-history-import.mjs','rewrite-engine/csv-history-import.test.mjs','rewrite-engine/workspace-backup.mjs','rewrite-engine/browser-training-controller.mjs','rewrite-engine/browser-training-screen.mjs','rewrite-engine/session-runtime.mjs','rewrite-engine/scheduled-workout.test.mjs','.github/workflows/m3e-fixed-peak-injury.yml']
 jobs:
   focused:
     runs-on: ubuntu-latest

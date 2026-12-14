@@ -873,8 +873,25 @@ test('actual reviewed history correction undo restores exact evidence without re
     assert.deepEqual(review.proposal.request.event.actual,row.actual);
     const forged=structuredClone(review.proposal.request);forged.event.actual.load=55;
     assert.equal(applyScheduledWorkoutEvent(saved,forged).reason,'HISTORY_UNDO_REQUIRES_LATEST_CORRECTION');
-    const undone=await controller.event(review.proposal.request);
+    const history=await controller.readHistory({filter:{workoutId:snapshot.workoutId}});
+    assert.equal(history.status,'training_history_ready',JSON.stringify(history));
+    assert.deepEqual(history.workouts[0].historyCorrectionUndo,{sourceEventId:'history-correction',rowId:row.id,
+        at:correction.event.at,mayReview:true});
+    const {createTrainingScreenSession}=await import('./browser-training-screen.mjs');
+    const screen=createTrainingScreenSession(createBrowserTrainingController(store),{
+        clock:()=>({wallMs:args.at}),today:()=> '2026-12-07',newId:()=>args.id});
+    const mountedReview=await screen.reviewHistoryCorrectionUndo(args);
+    assert.equal(mountedReview.status,'history_correction_review',JSON.stringify(mountedReview));
+    assert.equal(mountedReview.approvalFingerprint,review.approvalFingerprint);
+    assert.equal((await screen.acceptHistoryCorrection({fingerprint:mountedReview.approvalFingerprint,accepted:false})).reason,
+        'EXACT_HISTORY_CORRECTION_APPROVAL_REQUIRED');
+    assert.equal((await screen.acceptHistoryCorrection({fingerprint:'wrong',accepted:true})).reason,
+        'EXACT_HISTORY_CORRECTION_APPROVAL_REQUIRED');
+    assert.deepEqual(saved,beforeReview);
+    const undone=await screen.acceptHistoryCorrection({fingerprint:mountedReview.approvalFingerprint,accepted:true,
+        filter:{workoutId:snapshot.workoutId}});
     assert.equal(undone.status,'training_ready',JSON.stringify(undone));
+    assert.equal(undone.history?.workouts[0]?.historyCorrectionUndo,null);
     const restored=saved.finishedWorkouts[0];
     assert.deepEqual(restored.rows,snapshot.rows);
     assert.deepEqual(restored.issuance,snapshot.issuance);

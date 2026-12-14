@@ -362,6 +362,14 @@ test('actual same workout percentage calibration approval issues real targets at
     day='2026-12-08';elapsedMs=0;
     const next=startScheduledWorkout(w,start(w,1));assert.equal(next.status,'training_ready',JSON.stringify(next).slice(0,4000));
     assert.equal(next.workspace.activeWorkout.issuance.exercises[0].percentageBasis.load,116.55);
+    const missing=structuredClone(w);missing.warmupReceipts=missing.warmupReceipts.filter(r=>r.workoutId!==id);
+    assert.equal(startScheduledWorkout(missing,start(missing,1)).reason,'SAME_WORKOUT_PERCENTAGE_SOURCE_RECONCILIATION_REQUIRED');
+    const altered=structuredClone(w);altered.finishedWorkouts.find(s=>s.workoutId===id).rows[0].actual.load=110;
+    assert.equal(startScheduledWorkout(altered,start(altered,1)).reason,'SAME_WORKOUT_PERCENTAGE_SOURCE_RECONCILIATION_REQUIRED');
+    const duplicate=structuredClone(w);duplicate.finishedWorkouts.push(structuredClone(done));
+    assert.equal(startScheduledWorkout(duplicate,start(duplicate,1)).reason,'SAME_WORKOUT_PERCENTAGE_SOURCE_RECONCILIATION_REQUIRED');
+    console.log('M3E_SAME_WORKOUT_PERCENTAGE_SOURCE_RECONCILIATION',JSON.stringify({actualScreen:true,laterIssuance:true,
+        missingAuxiliaryReceiptRefused:true,alteredCalibrationRefused:true,duplicateSourceRefused:true}));
     console.log('M3E_SAME_WORKOUT_PERCENTAGE_DISCOVERY',JSON.stringify({actualScreen:true,sameWorkoutId:true,calibrationActual:true,
         immutableOriginalIssuance:true,exactReview:true,atomicCAS:true,coldReplay:true,receiptSeparation:true,workingSets:3,
         trainingMax:116.55,issuedLoads:[75,85,95],nextWeekIssuance:true,abandonedActualRetained:true,sameOccurrenceReopened:true}));

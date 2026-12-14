@@ -5986,7 +5986,7 @@ for(const [partial,firstExposure] of [[false,false],[true,false],[true,true]])te
     assert.equal((await screen.read()).status,'training_screen_ready');
     const start=await screen.reviewStart({workspaceRevision:w.revision,calibrations:[]});assert.equal(start.status,'workout_start_review',JSON.stringify({reason:start.reason,detail:start.detail}).slice(0,3000));assert.equal((await screen.acceptStart()).status,'training_ready');
     const issued=structuredClone(w.activeWorkout.issuance),other=w.activeWorkout.rows.find(r=>r.identity.slotId==='upper:extension');
-    elapsedMs+=1000;assert.equal((await screen.event({workspaceRevision:w.revision,workoutRevision:w.activeWorkout.revision,type:'complete',rowId:other.id,actual:{load:other.target.load??40,reps:12,rir:2,unit:'lb'}})).status,'training_ready');
+    elapsedMs+=1000;assert.equal((await screen.event({workspaceRevision:w.revision,workoutRevision:w.activeWorkout.revision,type:'complete',rowId:other.id,actual:{load:firstExposure?(other.target.load??40):other.target.load,reps:12,rir:2,unit:'lb'}})).status,'training_ready');
     const retained=structuredClone(w.activeWorkout.rows.find(r=>r.id===other.id)),sourceSlotId='upper:curl';
     let preserved=null;
     if(partial){
@@ -6000,7 +6000,7 @@ for(const [partial,firstExposure] of [[false,false],[true,false],[true,true]])te
             assert.deepEqual(w,unchanged);
         }
         elapsedMs+=1000;
-        assert.equal((await screen.event({workspaceRevision:w.revision,workoutRevision:w.activeWorkout.revision,type:'complete',rowId:row.id,actual:{load:row.target.load??40,reps:12,rir:2,unit:'lb'}})).status,'training_ready');
+        assert.equal((await screen.event({workspaceRevision:w.revision,workoutRevision:w.activeWorkout.revision,type:'complete',rowId:row.id,actual:{load:firstExposure?(row.target.load??40):row.target.load,reps:12,rir:2,unit:'lb'}})).status,'training_ready');
         preserved=structuredClone(w.activeWorkout.rows.find(r=>r.id===row.id));
     }
     const options=await screen.readLiveSubstitutionOptions({workspaceRevision:w.revision,workoutRevision:w.activeWorkout.revision,sourceSlotId});
@@ -6054,7 +6054,7 @@ for(const [partial,firstExposure] of [[false,false],[true,false],[true,true]])te
     assert.ok(replacement.every(r=>r.identity.exerciseId==='cable_curl'&&r.target.load===30));
     assert.deepEqual(restoreWorkout(JSON.parse(JSON.stringify(w.activeWorkout))).state,w.activeWorkout);
     for(const row of w.activeWorkout.rows.filter(r=>r.status==='pending')){
-        elapsedMs+=1000;const logged=await screen.event({workspaceRevision:w.revision,workoutRevision:w.activeWorkout.revision,type:'complete',rowId:row.id,actual:{load:row.target.load??40,reps:12,rir:2,unit:'lb'}});
+        elapsedMs+=1000;const logged=await screen.event({workspaceRevision:w.revision,workoutRevision:w.activeWorkout.revision,type:'complete',rowId:row.id,actual:{load:firstExposure?(row.target.load??40):row.target.load,reps:12,rir:2,unit:'lb'}});
         assert.equal(logged.status,'training_ready',JSON.stringify({reason:logged.reason,detail:logged.detail}).slice(0,3000));
     }
     elapsedMs+=1000;assert.equal((await screen.event({workspaceRevision:w.revision,workoutRevision:w.activeWorkout.revision,type:'finish'})).status,'training_ready');

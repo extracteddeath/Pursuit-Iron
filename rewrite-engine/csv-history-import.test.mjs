@@ -4,7 +4,7 @@ import {createBrowserTrainingController} from './browser-training-controller.mjs
 import {createTrainingScreenSession} from './browser-training-screen.mjs';
 import {fingerprint} from './plan-operations.mjs';
 import {verifyCsvHistoryImports} from './csv-history-import.mjs';
-import {createEncryptedWorkspaceBackup,verifyEncryptedWorkspaceBackup} from './workspace-backup.mjs';
+import {createEncryptedWorkspaceBackup,verifyEncryptedWorkspaceBackup,reviewWorkspaceRestore,restoreWorkspaceBackup} from './workspace-backup.mjs';
 const header='date,workout,program,exercise,set,kind,status,load,unit,reps,rir,rpe_source\r\n';
 const first='2026-12-10,old1,"Upper, Lower","Curl ""A""",1,warmup,performed,20,lb,10,,\r\n';
 const second='2026-12-10,old1,"Upper, Lower","Curl ""A""",2,working,performed,40,lb,8,2,reported\r\n';
@@ -44,5 +44,24 @@ test('actual reviewed CSV history import stays separate from coaching and encryp
     assert.equal((await screen.readCsvHistoryImports({workspaceRevision:1})).reason,'CSV_REFERENCE_HISTORY_INTEGRITY_REQUIRED');
     assert.equal((await createEncryptedWorkspaceBackup(w,'synthetic-test-password')).reason,'INVALID_CSV_REFERENCE_HISTORY');
     w=saved;assert.equal(writes,1);
-    console.log('M3E_REVIEWED_CSV_REFERENCE_IMPORT',JSON.stringify({actualScreen:true,rows:3,atomicConsent:true,duplicatesRefused:true,corruptionRefused:true,backupVerified:true,noCoachingReceipts:true,coldReplay:true}));
+    const destination={revision:0,plans:[],history:[]};
+    let restored=structuredClone(destination);
+    const restoreStore={read:async()=>structuredClone(restored),compareAndSwapRestore:async(expected,next)=>{
+        if(expected.revision!==restored.revision||expected.fingerprint!==await fingerprint(restored))return false;
+        restored=structuredClone(next);return true;}};
+    const safety=await createEncryptedWorkspaceBackup(destination,'synthetic-safety-password');
+    const restoreReview=await reviewWorkspaceRestore(destination,backup.backup,'synthetic-test-password');
+    assert.equal(restoreReview.status,'workspace_restore_review',JSON.stringify(restoreReview));
+    assert.ok(restoreReview.proposal.replacementCoverage.some(r=>r.key==='csvHistoryImports'&&r.current===0&&r.replacement===1));
+    const result=await restoreWorkspaceBackup(restoreStore,{backup:backup.backup,password:'synthetic-test-password',review:restoreReview,
+        approval:{accepted:true,fingerprint:restoreReview.approvalFingerprint},safetyBackup:safety.backup,safetyPassword:'synthetic-safety-password'});
+    assert.equal(result.status,'workspace_restored',JSON.stringify(result));
+    assert.deepEqual(restored.csvHistoryImports,saved.csvHistoryImports);assert.deepEqual(restored.coachingReceipts,[]);
+    assert.equal(await verifyCsvHistoryImports(restored),true);
+    const another=await screen.reviewCsvHistoryImport({workspaceRevision:1,csv:csv.replaceAll('old1','old2')});
+    assert.equal(another.status,'csv_history_import_review');
+    screen.invalidateCsvHistoryReview();
+    assert.notEqual((await screen.acceptCsvHistoryImport({workspaceRevision:1,csv:csv.replaceAll('old1','old2'),fingerprint:another.approvalFingerprint,accepted:true})).status,'csv_history_import_committed');
+    assert.equal(writes,1);
+    console.log('M3E_REVIEWED_CSV_REFERENCE_IMPORT',JSON.stringify({actualScreen:true,rows:3,atomicConsent:true,duplicatesRefused:true,corruptionRefused:true,backupVerified:true,encryptedRestoreVerified:true,cancelRefused:true,noCoachingReceipts:true,coldReplay:true}));
 });

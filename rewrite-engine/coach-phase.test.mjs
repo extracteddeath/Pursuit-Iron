@@ -763,6 +763,7 @@ test('actual fixed terminal peak cycle converts to Auto Coach and restores produ
             assert.equal(r.status,'training_ready',JSON.stringify(r).slice(0,4000));w=r.workspace;};
         for(const row of w.activeWorkout.rows)apply('complete',{rowId:row.id,actual:{load:row.target.load,reps:row.target.reps,rir:row.target.rir,unit:row.target.unit}});
         apply('finish');lastCompletion=w.finishedWorkouts.at(-1).finishedAt;
+        return {result,approved};
     };
     while(w.plans[0].weeks.some(x=>x.status!=='completed'))performNext();
     assert.equal(ordinal,25);
@@ -788,9 +789,25 @@ test('actual fixed terminal peak cycle converts to Auto Coach and restores produ
     assert.deepEqual(w.plans[0].weeks.slice(0,5),clean.plans[0].weeks);
     assert.deepEqual(w.coachingReceipts,clean.coachingReceipts);assert.deepEqual(w.finishedWorkouts,clean.finishedWorkouts);
     w=JSON.parse(JSON.stringify(w));screen=reopen();await screen.read();
-    const issued=performNext(false);
-    assert.equal(w.activeWorkout.issuance.weekId,w.plans[0].weeks[5].id);
+    const resumedWeek=w.plans[0].weeks[5].id;
+    let approvals=0,restoredAccessory=false,restoredStrength=false;
+    while(w.plans[0].weeks[5].status!=='completed'){
+        const issued=performNext();approvals+=issued.approved;
+        assert.equal(w.finishedWorkouts.at(-1).issuance.weekId,resumedWeek);
+        restoredAccessory ||= issued.result.reviews.some(r=>r.reason==='RESTORE_PRE_PEAK_ACCESSORY_BASELINE');
+        restoredStrength ||= issued.result.reviews.some(r=>r.reason==='RESTORE_PRE_PEAK_STRENGTH_CAPACITY');
+        w=JSON.parse(JSON.stringify(w));screen=reopen();await screen.read();
+    }
+    assert.equal(ordinal,30);
+    assert.ok(approvals>0&&restoredAccessory&&restoredStrength);
+    assert.deepEqual(w.finishedWorkouts.slice(0,25),clean.finishedWorkouts);
+    assert.deepEqual(w.coachingReceipts.slice(0,clean.coachingReceipts.length),clean.coachingReceipts);
+    const focus=['chest','triceps','biceps','traps','forearms'];
+    const direct=x=>Object.fromEntries(x.audit.ledgers.filter(l=>focus.some(m=>l.id==='direct.'+m)).map(l=>[l.id,l.actual]));
+    for(const x of appended)assert.ok(x.sessions.flatMap(s=>s.exercises).filter(e=>e.prescription.role.startsWith('hypertrophy_')).every(e=>e.sets>=2));
     console.log('M3E_FIXED_TERMINAL_PEAK_RENEWAL',JSON.stringify({actualScreen:true,completedWorkouts:25,peakWeeks:2,
         exactProductiveEvidence:true,corruptBaselineRefused:true,baselineSets:baseline.audit.workingSets,taperSets:taper.audit.workingSets,
-        resumedSets:appended.map(x=>x.audit.workingSets),renewedIssuance:true,restorationApprovals:issued.approved,historyUnchanged:true,undoReapply:true,coldReplay:true}));
+        resumedSets:appended.map(x=>x.audit.workingSets),renewedIssuance:true,restorationApprovals:approvals,
+        resumedWeekCompleted:true,actualResumedWorkouts:5,restoredAccessory,restoredStrength,focusDirectMilliSets:{baseline:direct(baseline),renewed:appended.map(direct)},
+        noSingleSetAccessories:true,historyUnchanged:true,undoReapply:true,coldReplay:true}));
 });

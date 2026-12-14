@@ -3160,6 +3160,8 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
                 // prove its productive source as well as the taper window.
                 // Do not infer the productive dose from a recipe alone.
                 if(source.constructionRecipe?.kind==='automatic'&&source.constructionRecipe.input.phases.at(-1)?.id===exit.blockId&&source.calendar){
+                    const saved=await restoreSavedConstruction(source,constructionInput.catalog);
+                    if(saved.status!=='saved_construction_ready')return fail('EXACT_TERMINAL_PEAK_PRODUCTIVE_RECIPE_REQUIRED',saved.reason);
                     const problem=await exactOrdinaryMaintenanceEvidence(workspace,source,[baseline,...source.weeks.slice(-2)]);
                     if(problem)return fail('EXACT_TERMINAL_PEAK_PRODUCTIVE_EVIDENCE_REQUIRED',problem);
                 }

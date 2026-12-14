@@ -20,6 +20,10 @@ const REASONS={review_next_phase:'Next phase approved'};
 const LIMWHY={COACH_MINOR_AUTO_SCOPE_REVIEW_REQUIRED:'Automatic reductions need Auto Coach on, sets per muscle allowed, a change size, and a building (hypertrophy) block.',
     DISABLE_COACH_MINOR_AUTO_BEFORE_CLEARING_SIZE:'Turn off automatic reductions first.',COACH_PROPOSAL_SIZE_REQUIRES_INACTIVE_WORKOUT:'Finish your workout first.',
     COACH_MINOR_AUTO_REQUIRES_INACTIVE_WORKOUT:'Finish your workout first.',ADVANCED_DOSE_CONTROL_SCOPE_REQUIRES_REVIEW:'Not available while this program uses advanced volume controls.'};
+// The engine has not accepted automatic application yet (CODEX-HANDOFF 2026-12-14:
+// "no automatic control until accepted"), and nothing in the web app invokes it.
+// Flip to true only when the engine marks it accepted and owns the boundary call.
+const AUTO_ACCEPTED=false;
 const SIZE=[['small','Small'],['medium','Medium'],['large','Large']];
 const cap=t=>t.charAt(0).toUpperCase()+t.slice(1);
 const when=t=>t==null?'Date not recorded':new Date(t).toLocaleDateString('en-US',{month:'short',day:'numeric'});
@@ -120,8 +124,8 @@ export class CoachManageAdapter extends Adapter{
             limNote:(show.mainLiftMaximumSetChange!=null?'Strength phase: main lifts stay within ±'+show.mainLiftMaximumSetChange+' set. ':'')+
                 (c.permissions.volume?'':'Sets per muscle are off, so set counts stay as they are. ')+'Weekly sets in this block, and the most a proposal could change them to.',
             swapT:c.permissions.exercises?'Up to '+show.maximumSwaps+' of your '+L.accessoryCount+' accessories per block'+(L.protectedFavoriteCount?' ('+L.protectedFavoriteCount+' favourites protected)':'')+'. Main lifts and favourites are never swapped.':'Exercise swaps are off.',
-            auto:sw(L.minorAutoEnabled),
-            flipAuto:()=>void this.setting('auto',{kind:'coach_minor_auto',minorAutoEnabled:!L.minorAutoEnabled},L.minorAutoEnabled?'Turn off automatic reductions':'Allow small automatic reductions'),
-            autoD:(pend('auto')?'Tap again to confirm. ':'')+'Only one kind of change: when your logged results call for less volume in a building block, accessory rows can lose one set each. Each one is listed in Decision history with Undo, and once undone it is never reapplied. Everything else still waits for you.'};
+            auto:sw(AUTO_ACCEPTED&&L.minorAutoEnabled),
+            flipAuto:!AUTO_ACCEPTED?()=>this.setState({toast:'Not available yet. The engine is still verifying automatic changes.'}):()=>void this.setting('auto',{kind:'coach_minor_auto',minorAutoEnabled:!L.minorAutoEnabled},L.minorAutoEnabled?'Turn off automatic reductions':'Allow small automatic reductions'),
+            autoD:(AUTO_ACCEPTED?'':'Coming soon. ')+(pend('auto')?'Tap again to confirm. ':'')+'Only one kind of change: when your logged results call for less volume in a building block, accessory rows can lose one set each. Each one is listed in Decision history with Undo, and once undone it is never reapplied. Everything else still waits for you.'};
     }
 }

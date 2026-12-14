@@ -51,6 +51,28 @@ export function verifyInjuryAdjustmentHistory(workspace){
     }
     return true;
 }
+// An explicit clock recovery changes timing authority, not the skipped work.
+// Only a contiguous, replay-verified clock-only suffix may bridge the source
+// revision. All other workout events still invalidate this narrow Undo.
+function unchangedAdjustment(state,source,journal){
+    if(!source||source.action!=='apply'||source.workoutId!==state.workoutId||
+        journal.some(x=>x.sourceOperationId===source.operationId))return false;
+    const first=state.events.findIndex(e=>e.id===source.eventIds[0]);
+    if(first<0||source.eventIds.some((id,i)=>state.events[first+i]?.id!==id))return false;
+    const suffix=state.events.slice(first+source.eventIds.length);
+    return state.revision===source.workoutRevision+suffix.length&&
+        suffix.every((e,i)=>e.type==='recover_clock'&&e.approved===true&&
+            e.expectedRevision===source.workoutRevision+i)&&
+        source.rowIds.every(id=>state.rows.some(r=>r.id===id&&r.status==='skipped'));
+}
+// Keep the dashboard capability and the operation's eligibility in agreement.
+export function latestUndoableInjuryAdjustment(workspace){
+    if(!verifyInjuryAdjustmentHistory(workspace))return null;
+    const replay=restoreWorkout(workspace.activeWorkout);
+    if(replay.status!=='session_ready'||replay.state.status!=='active')return null;
+    const journal=workspace.injuryAdjustmentJournal??[],source=journal.at(-1);
+    return unchangedAdjustment(replay.state,source,journal)?source.operationId:null;
+}
 export async function reviewInjuryAdjustment(workspace,request,exerciseParts){
     try{
         const journal=workspace?.injuryAdjustmentJournal??[];
@@ -77,11 +99,7 @@ export async function reviewInjuryAdjustment(workspace,request,exerciseParts){
             rowIds=slots.flatMap(s=>[...(s.impact==='skip'?s.pendingWarmupRowIds:[]),...s.proposedSkipRowIds]);
         }else{
             const source=journal.find(x=>x.operationId===request.sourceOperationId&&x.action==='apply');
-            if(!source||source.workoutId!==state.workoutId||
-                journal.some(x=>x.sourceOperationId===source.operationId)||
-                source.workoutRevision!==state.revision||
-                JSON.stringify(state.events.slice(-source.eventIds.length).map(e=>e.id))!==JSON.stringify(source.eventIds)||
-                source.rowIds.some(id=>!state.rows.some(r=>r.id===id&&r.status==='skipped')))
+            if(!unchangedAdjustment(state,source,journal))
                 return fail('UNDO_REQUIRES_LATEST_UNCHANGED_ADJUSTMENT');
             sourceOperationId=source.operationId;rowIds=[...source.rowIds].reverse();
         }

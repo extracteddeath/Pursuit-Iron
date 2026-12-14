@@ -113,8 +113,28 @@ function reviewPostPeakAccessoryBoundary({workspace,plan,week,session,exercise,i
     const taperSession=prior.sessions.find(s=>s.dayId===session.dayId),
         taperRow=taperSession?.exercises.find(e=>e.slotId===slot&&e.exerciseId===identity.exerciseId);
     if(!taperRow||taperRow.prescription.rir<4)return null;
-    const sourceSession=productive.sessions.find(s=>s.dayId===session.dayId),
+    let sourceWeek=productive,sourceSession=productive.sessions.find(s=>s.dayId===session.dayId),
         sourceRow=sourceSession?.exercises.find(e=>e.slotId===slot&&e.exerciseId===identity.exerciseId);
+    // Some audited peaks rotate a small accessory subset: a familiar
+    // productive accessory may be absent in the penultimate peak week
+    // and present only in the taper. Never substitute the taper for
+    // productive capacity. For an exact same-plan reviewed Coach exit,
+    // recover only the original pre-peak productive identity.
+    const decision=week.coachPhaseDecision,history=planWeekHistory(plan);
+    if(!sourceRow&&evidencePlan.id===plan.id&&decision?.policyVersion==='coach-phase-decision-v1'&&
+        decision.fromPhase==='peak'&&decision.nextPhase===week.phase&&decision.sourceWeekId===prior.id&&
+        eq(decision.evidenceWeekIds,[productive.id,prior.id])&&
+        sourceSession&&!sourceSession.exercises.some(e=>e.slotId===slot)&&
+        !(workspace.coachingReceipts??[]).some(r=>r.planId===plan.id&&r.weekId===productive.id&&r.dayId===session.dayId&&r.identity?.slotId===slot)){
+        const firstPeak=history.findIndex(w=>w.blockId===prior.blockId),baseline=history[firstPeak-1];
+        const candidate=baseline?.sessions.find(s=>s.dayId===session.dayId);
+        const row=candidate?.exercises.find(e=>e.slotId===slot&&e.exerciseId===identity.exerciseId);
+        if(baseline?.status==='completed'&&!['peak','recovery'].includes(baseline.phase)&&
+            baseline.audit?.status==='pass'&&productive.audit?.status==='pass'&&prior.audit?.status==='pass'&&row&&
+            !baseline.protectedSlotIds.includes(slot)){
+            sourceWeek=baseline;sourceSession=candidate;sourceRow=row;
+        }
+    }
     const ordinary=e=>e&&!e.prescription.strengthScheme&&!e.prescription.straightCurve&&
         !e.prescription.percentageProtocol&&!e.prescription.legacyPercentageReference&&
         !e.prescription.advancedTechnique&&!e.prescription.legacyEffortProfile&&
@@ -128,7 +148,7 @@ function reviewPostPeakAccessoryBoundary({workspace,plan,week,session,exercise,i
     const matching=(workspace.coachingReceipts??[]).filter(r=>same(r.identity,identity)&&r.unit===inventory.unit)
         .sort((a,b)=>b.completedAt-a.completedAt);
     const [taper,source]=matching;
-    if(!exactReceipt(workspace,evidencePlan,productive,sourceSession,identity,source,asOf,false))
+    if(!exactReceipt(workspace,evidencePlan,sourceWeek,sourceSession,identity,source,asOf,false))
         return fail('VERIFIED_PRE_TAPER_ACCESSORY_REQUIRED',slot);
     if(!exactReceipt(workspace,evidencePlan,prior,taperSession,identity,taper,asOf,false))
         return fail('POST_PEAK_ACCESSORY_REASSESSMENT_REQUIRED',slot);
@@ -143,7 +163,8 @@ function reviewPostPeakAccessoryBoundary({workspace,plan,week,session,exercise,i
         loadingMode:p.loadingMode??'external_load',role:p.role});
     if(reviewed.status!=='progression_review')return fail('POST_PEAK_ACCESSORY_LOAD_UNRESOLVED',reviewed);
     return {...reviewed,reason:'RESTORE_PRE_PEAK_ACCESSORY_BASELINE',evidence:{...reviewed.evidence,
-        taperReceiptId:taper.receiptId,productiveReceiptId:source.receiptId}};
+        taperReceiptId:taper.receiptId,productiveReceiptId:source.receiptId,
+        ...(sourceWeek.id!==productive.id?{prePeakProductiveWeekId:sourceWeek.id}:{} )}};
 }
 
 

@@ -1,3 +1,4 @@
+import {deferredPercentageTargets,sameWorkoutPercentageReview,discoveryPolicy} from './same-workout-percentage.mjs';
 import {reviewExerciseAlternatives} from './exercise-alternatives.mjs';
 import {validUnconfiguredWorkoutBinding,isUnconfiguredWorkoutIdentity,UNCONFIGURED_GYM_ID,unconfiguredDefaultGymId,validLogicalReplacementStock} from './manual-workout-context.mjs';
 import {reviewClockTrainingHistory,constrainClockStrengthProgression} from './clock-training-evidence.mjs';
@@ -774,6 +775,12 @@ function startWorkout(workspace,request,shadow){
     if(!Array.isArray(request.equipment)||request.equipment.length!==session.exercises.length||
         new Set(request.equipment.map(e=>e.slotId)).size!==request.equipment.length)
         return fail('EXACT_EQUIPMENT_BINDINGS_REQUIRED');
+    const discoverySlots=request.percentageDiscoverySlotIds;
+    if(discoverySlots!==undefined&&(!Array.isArray(discoverySlots)||discoverySlots.length!==1||
+        !session.exercises.some(e=>e.slotId===discoverySlots[0]&&e.prescription?.percentageProtocol)||
+        plan.preferences.includeWarmups!==false||shadow||request.shortSession||request.sessionSubstitution||request.readiness?.temporaryLoads||
+        source.peakEvent||source.customCatalogSnapshots||source.legacyContinuousRehearsal))
+        return fail('SAME_WORKOUT_PERCENTAGE_DISCOVERY_SCOPE_REQUIRED');
     const bindings=validateGymBindings(workspace,session,request.equipment);
     if(bindings.status==='gym_registry_unresolved')return fail(bindings.reason,bindings.detail);
     if(customRows.length&&bindings.status!=='gym_bindings_ready')return fail('CUSTOM_PLANNED_EXACT_GYM_REQUIRED');
@@ -990,6 +997,26 @@ function startWorkout(workspace,request,shadow){
             if(protocol.scheme==='531beg'&&requiresSupplementalBasis(plan,protocol.blockId,identity.exerciseId)&&
                 registered?.sharedGroup!=='531beg-fsl-v1')return fail('SUPPLEMENTAL_SHARED_BASIS_REQUIRED',e.slotId);
             if(protocol.scheme==='texas'&&texasSlots(plan,protocol.blockId,identity.exerciseId).length>=3&&registered?.sharedGroup!=='texas-v1')return fail('TEXAS_SHARED_BASIS_REQUIRED',e.slotId);
+            if(discoverySlots?.includes(e.slotId)){
+                const rows=planWeekHistory(plan).filter(w=>w.blockId===protocol.blockId);
+                if(registered||b.percentageBasis!==undefined||b.calibrationLoad!==undefined||b.manualInventory!==undefined||
+                    returning||temporaryRequest||bindings.status!=='gym_bindings_ready'||protocol.week!==1||
+                    requiresSupplementalBasis(plan,protocol.blockId,identity.exerciseId)||texasSlots(plan,protocol.blockId,identity.exerciseId).length>=3||
+                    rows.length!==protocol.weeks||rows.some((w,i)=>w.weekInBlock!==i+1||w.status!=='planned')||
+                    planWeekHistory(plan).some(w=>w.absoluteWeek<week.absoluteWeek&&w.sessions.some(d=>d.exercises.some(x=>x.slotId===e.slotId&&x.exerciseId===e.exerciseId&&x.prescription?.percentageProtocol)))||
+                    (workspace.coachingReceipts??[]).some(x=>x.identity?.exerciseId===identity.exerciseId&&x.identity?.gymId===identity.gymId&&x.identity?.equipmentInstanceId===identity.equipmentInstanceId&&x.identity?.attachmentId===identity.attachmentId))
+                    return fail('UNISSUED_REGISTERED_INITIAL_PERCENTAGE_DISCOVERY_REQUIRED',e.slotId);
+                const targets=deferredPercentageTargets(protocol,inventory.unit,p.restSeconds);
+                if(!targets||targets.length!==e.sets+1)return fail('DEFERRED_PERCENTAGE_PRESCRIPTION_UNRESOLVED',e.slotId);
+                const setupSeconds=warmupSetupSeconds(e,[targets[0]]);
+                if(setupSeconds===null)return fail('WORKOUT_TIMING_UNRESOLVED',e.slotId);
+                timingExercises.push({...e,setupSeconds});
+                exercises.push({identity,unit:inventory.unit,role:p.role,activeSeconds:e.activeSeconds,
+                    percentageProtocol:structuredClone(protocol),percentageInventory:structuredClone(b.inventory),
+                    deferredPercentage:{policyVersion:discoveryPolicy,restSeconds:p.restSeconds},targets});
+                reviews.push({slotId:e.slotId,reason:'SAME_WORKOUT_PERCENTAGE_CALIBRATION_REQUIRED',referenceId:null});
+                continue;
+            }
             if(plan.trainingMaxBases!==undefined&&(!registered||
                 (b.percentageBasis!==undefined&&JSON.stringify(b.percentageBasis)!==JSON.stringify(registered))))
                 return fail('REGISTERED_TRAINING_MAX_REQUIRED',e.slotId);
@@ -2095,6 +2122,40 @@ export async function applyActiveEffortReconciliation(workspace,request){
     const candidate=restoreWorkout(workspace.activeWorkout).state;
     return ready({...structuredClone(workspace),revision:workspace.revision+1,activeWorkout:candidate},'EFFORT_POLICY_RECONCILED');
 }
+// The session review is read-only. The plan registry and future stock
+// forecast are independently checked before one atomic event commit.
+export function reviewScheduledPercentageDiscovery(workspace,{expectedWorkspaceRevision,expectedRevision,slotId,basisRevision}={}){
+    if(!validWorkspace(workspace)||workspace.revision!==expectedWorkspaceRevision)return fail('PERCENTAGE_DISCOVERY_WORKSPACE_STALE');
+    const replay=restoreWorkout(workspace.activeWorkout),state=replay.state;
+    if(replay.status!=='session_ready'||state.revision!==expectedRevision||
+        JSON.stringify(state)!==JSON.stringify(workspace.activeWorkout))return fail('ACTIVE_WORKOUT_REPLAY_REQUIRED');
+    const review=sameWorkoutPercentageReview(state,{slotId,basisRevision});
+    if(review.status!=='same_workout_percentage_review')return review;
+    const plan=planFor(workspace,review.basis.planId),identity=review.basis.identity;
+    const ex=state.issuance.exercises.find(e=>e.identity.slotId===slotId);
+    if(!plan||!validTrainingMaxRegistry(plan)||findTrainingMaxBasis(plan,review.basis.blockId,identity)||
+        !plan.calendar?.entries.some(e=>e.status==='issued'&&e.workoutId===state.workoutId&&e.weekId===state.issuance.weekId&&e.dayId===state.issuance.dayId))
+        return fail('EXACT_DEFERRED_PERCENTAGE_PLAN_REQUIRED');
+    const bound=reviewGymBinding(workspace,identity);
+    if(bound.status!=='gym_binding_ready'||bound.binding.manualInventory||JSON.stringify(bound.binding.inventory)!==JSON.stringify(ex.percentageInventory))
+        return fail('EXACT_DEFERRED_PERCENTAGE_STOCK_REQUIRED');
+    const block=planWeekHistory(plan).filter(w=>w.blockId===review.basis.blockId),forecasts=[];
+    if(block.length!==ex.percentageProtocol.weeks)return fail('EXACT_DEFERRED_PERCENTAGE_BLOCK_REQUIRED');
+    for(const [i,w] of block.entries()){
+        const rows=w.sessions.flatMap(d=>d.exercises.filter(e=>e.slotId===slotId&&e.exerciseId===identity.exerciseId));
+        const protocol=rows[0]?.prescription.percentageProtocol;
+        if(rows.length!==1||protocol?.week!==i+1||protocol.scheme!==ex.percentageProtocol.scheme||
+            protocol.tier!==ex.percentageProtocol.tier||w.status!==(i===0?'issued':'planned')||
+            (i===0&&JSON.stringify(protocol)!==JSON.stringify(ex.percentageProtocol)))
+            return fail('EXACT_DEFERRED_PERCENTAGE_BLOCK_REQUIRED');
+        const forecast=reviewProtocolLoads({protocol,basis:review.basis,identity,planId:plan.id,inventory:ex.percentageInventory,asOf:review.basis.approvedAt});
+        if(forecast.status!=='progression_review')return fail('SAME_WORKOUT_PERCENTAGE_BLOCK_FORECAST_UNRESOLVED',forecast);
+        forecasts.push({weekId:w.id,targets:forecast.targets});
+    }
+    const next={...plan,trainingMaxBases:[...(plan.trainingMaxBases??[]),review.basis]};
+    if(!validTrainingMaxRegistry(next))return fail('INVALID_DEFERRED_PERCENTAGE_BASIS');
+    return {...review,forecasts,workspaceRevision:workspace.revision,planRevision:plan.revision};
+}
 export function applyScheduledWorkoutEvent(workspace,request){
     return applyScheduledWorkoutEventInternal(workspace,request,false);
 }
@@ -2197,6 +2258,22 @@ function applyScheduledWorkoutEventInternal(workspace,request,clockReviewed){
             attachmentId:q?.identity?.attachmentId,calibrationLoad:q?.calibrationLoad,allowPartial:q?.partial===true,allowWarmups:q?.warmupAware===true,allowRampResize:q?.rampReplacement!==undefined,allowWarmupRestart:q?.warmupRestart===true,allowTechnique:q?.techniqueInventory!==undefined,allowLiveCoaching:q?.liveInventory!==undefined,allowTopBackoff:q?.topBackoffAware===true,strengthBasis:q?.strengthBasis});
         if(reviewed.status!=='equipment_switch_review'||event.approved!==true||JSON.stringify(reviewed)!==JSON.stringify(q))
             return fail(reviewed.reason??'EXACT_EQUIPMENT_SWITCH_APPROVAL_REQUIRED',reviewed);
+    }
+    if(event.type==='approve_percentage_discovery'){
+        const fresh=reviewScheduledPercentageDiscovery(workspace,{expectedWorkspaceRevision:workspace.revision,expectedRevision:state.revision,
+            slotId:event.review?.slotId,basisRevision:event.review?.basisRevision});
+        if(event.approved!==true||fresh.status!=='same_workout_percentage_review'||
+            JSON.stringify(fresh)!==JSON.stringify(request.percentageDiscoveryReview))
+            return fail(fresh.reason??'EXACT_SAME_WORKOUT_PERCENTAGE_APPROVAL_REQUIRED',fresh);
+        const {forecasts,workspaceRevision,planRevision,...runtimeReview}=fresh;
+        if(JSON.stringify(runtimeReview)!==JSON.stringify(event.review))return fail('EXACT_SAME_WORKOUT_PERCENTAGE_APPROVAL_REQUIRED');
+        const applied=reduceWorkout(state,event);
+        if(applied.status!=='session_ready')return fail(applied.reason);
+        const plan={...structuredClone(source),revision:source.revision+1,
+            trainingMaxBases:[...structuredClone(source.trainingMaxBases??[]),structuredClone(fresh.basis)]};
+        if(!validTrainingMaxRegistry(plan))return fail('INVALID_DEFERRED_PERCENTAGE_BASIS');
+        const next=nextState(workspace,plan);next.activeWorkout=applied.state;
+        return ready(next,'PERCENTAGE_DISCOVERY_APPROVED',{review:fresh});
     }
     const applied=reduceWorkout(state,event);
     if(applied.status!=='session_ready')return fail(applied.reason);

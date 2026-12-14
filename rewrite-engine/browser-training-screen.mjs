@@ -359,6 +359,15 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             return after.workspaceRevision===workspaceRevision&&after.selectedPlanId===current.selectedPlanId?
                 result:refuse('QUEUED_PREFERENCE_VIEW_STALE');
         }),
+        readCoachProposalLimits:({workspaceRevision,weekId}={})=>exclusive(async()=>{
+            const current=await read();
+            if(current?.status!=='training_screen_ready'||current.workspaceRevision!==workspaceRevision||current.selectionLocked)
+                return refuse('COACH_PROPOSAL_LIMIT_VIEW_STALE_OR_ACTIVE');
+            const result=await controller.readCoachProposalLimits({workspaceRevision,planId:current.selectedPlanId,weekId});
+            const after=await read();
+            return after.workspaceRevision===workspaceRevision&&after.selectedPlanId===current.selectedPlanId&&!after.selectionLocked?
+                result:refuse('COACH_PROPOSAL_LIMIT_VIEW_STALE_OR_ACTIVE');
+        }),
         readCoachComparability:({workspaceRevision}={})=>exclusive(async()=>{
             const current=await read();
             if(current?.status!=='training_screen_ready'||current.workspaceRevision!==workspaceRevision||current.selectionLocked)

@@ -73,3 +73,28 @@ export function reviewInjuryReturnLoad({workspace,plan,week,session,identity,con
         targets:Array.from({length:context.sets},(_,i)=>({position:i+1,load,unit:stock.unit,reps:context.reps[0],rir:context.rir})),
         medicalSafetyEstablished:false,mayAutoApply:false};
 }
+
+// Reconstruct the historical review from actual snapshots and journals, not
+// the latest (now clean) return receipt alone. Later, unrelated reports or
+// workouts do not retroactively change what the athlete approved.
+export function verifyIssuedInjuryReturnSource(workspace,state,exercise){
+    const q=exercise?.injuryReturn;
+    if(q===undefined)return true;
+    if(q.planId!==state.issuance.planId||q.weekId!==state.issuance.weekId||q.referenceId===undefined||
+        !Number.isSafeInteger(state.issuance.issuedAt)||!Number.isSafeInteger(q.workspaceRevision)||!Number.isSafeInteger(q.planRevision))return false;
+    const issuedAt=state.issuance.issuedAt,plan=workspace.plans?.find(p=>p.id===q.planId);
+    if(!plan)return false;
+    const weeks=[...(plan.archivedBlocks??[]).flatMap(b=>b.weeks),...plan.weeks],week=weeks.find(w=>w.id===q.weekId),
+        session=week?.sessions.find(s=>s.dayId===state.issuance.dayId);
+    if(!session||!plan.calendar?.entries.some(e=>e.id===q.sessionId&&e.weekId===q.weekId&&e.dayId===session.dayId&&e.workoutId===state.workoutId))return false;
+    const snapshots=(workspace.finishedWorkouts??[]).filter(w=>w.finishedAt<issuedAt),ids=new Set(snapshots.map(w=>w.workoutId));
+    if(!ids.has(q.sourceWorkoutId))return false;
+    const prior={...workspace,revision:q.workspaceRevision,activeWorkout:null,finishedWorkouts:snapshots,
+        injuryEvents:(workspace.injuryEvents??[]).filter(e=>e.at<=issuedAt),
+        injuryAdjustmentJournal:(workspace.injuryAdjustmentJournal??[]).filter(e=>ids.has(e.workoutId))};
+    for(const key of ['coachingReceipts','extensionReceipts','warmupReceipts'])prior[key]=(workspace[key]??[]).filter(r=>ids.has(r.workoutId));
+    const rebuilt=reviewInjuryReturnLoad({workspace:prior,plan:{...plan,revision:q.planRevision},week,session,
+        identity:exercise.identity,context:exercise.progressionContext,inventory:q.inventory,load:q.selectedLoad,
+        issuedAt,sessionId:q.sessionId,referenceId:q.referenceId});
+    return rebuilt.status==='injury_return_review'&&eq(rebuilt,q);
+}

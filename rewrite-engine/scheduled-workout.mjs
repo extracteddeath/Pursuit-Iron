@@ -15,7 +15,7 @@ import {findTrainingMaxBasis,validTrainingMaxRegistry} from './training-max.mjs'
 import {reviewProtocolLoads} from './percentage-prescription.mjs';
 import {reviewPeakEvent,validPeakEvent} from './peak-event.mjs';
 import {reviewSharedStrength,constrainSharedStrength} from './shared-strength.mjs';
-import {reviewInjuryReturnLoad} from './injury-return.mjs';
+import {reviewInjuryReturnLoad,verifyIssuedInjuryReturnSource} from './injury-return.mjs';
 import {reviewTemporaryLoads,temporaryReturnHistory} from './temporary-load.mjs';
 import {reviewSessionReadiness} from './session-readiness.mjs';
 import {reviewStrengthEvidence,constrainStrengthIncrease} from './strength-evidence.mjs';
@@ -136,6 +136,8 @@ function knownProgressionEvidence(workspace,asOf){
         }
         const derived=replays.get(snapshot.workoutId);
         if(derived?.status!=='receipts_ready')return 'KNOWN_WORKOUT_REPLAY_REQUIRED';
+        if(snapshot.issuance?.exercises?.some(e=>e.injuryReturn&&e.identity.slotId===identity.slotId&&
+            !verifyIssuedInjuryReturnSource(workspace,snapshot,e)))return 'INJURY_RETURN_SOURCE_RECONCILIATION_REQUIRED';
         const slotReceipts=derived.receipts.filter(r=>r.identity.slotId===identity.slotId);
         const receipt=slotReceipts.find(r=>scope(r.identity,r.unit)===scope(identity,unit));
         if(!receipt||slotReceipts.some(r=>{const rows=stored.get(r.receiptId)??[];

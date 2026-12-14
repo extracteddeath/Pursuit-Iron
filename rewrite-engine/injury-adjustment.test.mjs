@@ -282,6 +282,17 @@ test('reviewed injury load protection uses actual registered lower stock, exact 
     assert.equal(ordinary.status,'workout_start_review',JSON.stringify(ordinary));
     assert.ok(ordinary.rows.filter(r=>r.identity.slotId==='curl'&&r.kind==='working').every(r=>r.target.load===30));
     assert.equal(ordinary.injuryReturnReviews,undefined);
+    const intact=structuredClone(current);
+    const originalReceipt=current.coachingReceipts.find(r=>r.receiptId===returned.injuryReturn.referenceId);
+    assert.ok(originalReceipt);originalReceipt.sets[1].load=35;
+    screen=reopen();await screen.read();
+    assert.equal((await screen.reviewStart({workspaceRevision:current.revision})).reason,'INJURY_RETURN_SOURCE_RECONCILIATION_REQUIRED');
+    current=structuredClone(intact);current.injuryEvents=current.injuryEvents.filter(e=>e.id!=='resolved');
+    screen=reopen();await screen.read();
+    assert.equal((await screen.reviewStart({workspaceRevision:current.revision})).reason,'INJURY_RETURN_SOURCE_RECONCILIATION_REQUIRED');
+    current=structuredClone(intact);screen=reopen();await screen.read();
+    assert.equal((await screen.reviewStart({workspaceRevision:current.revision})).status,'workout_start_review');
+    console.log('M3E_INJURY_RETURN_SOURCE_RECONCILIATION',JSON.stringify({protectedReceiptTamperRefused:true,missingResolutionRefused:true,ordinaryReturnStillReady:true}));
     console.log('M3E_REVIEWED_INJURY_RETURN_PROGRESSION',JSON.stringify({selectedLoad:30,protectedHistoryUnchanged:true,activeReportRefused:true,higherUnavailableRefused:true,exactConsent:true,coldReplay:true,cleanActualBaseline:true,ordinaryNextWeek:true}));
     }
     console.log('M3E_INJURY_LOAD_PROTECTION',JSON.stringify({selectedLoad:30,prior:40,changedRows:3,exactStock:true,sharpRefused:true,

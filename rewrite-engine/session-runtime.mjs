@@ -957,9 +957,10 @@ function reviewLiveRosterOmissionInternal(state,q,allowPartial){
                     r.status===(i<performed.length?'performed':'pending')&&
                     JSON.stringify(r.target)===JSON.stringify(r.issuedTarget)&&
                     (Number.isFinite(r.issuedTarget.load)&&r.issuedTarget.load>0||
-                        r.issuedTarget.load===null&&ex.firstExposureLoad?.policyVersion==='unconfigured-manual-load-v1'&&
-                        isUnconfiguredWorkoutIdentity(r.identity))&&
-                    (r.status==='pending'?r.actual===null:r.actual&&r.actual.load>0&&
+                        r.issuedTarget.load===null&&(
+                        ex.firstExposureLoad?.policyVersion==='unconfigured-manual-load-v1'&&isUnconfiguredWorkoutIdentity(r.identity)||
+                        ex.firstExposureLoad?.policyVersion==='first-exposure-load-v2'&&!isUnconfiguredWorkoutIdentity(r.identity)))&&
+                    (r.status==='pending'?r.actual===null:r.actual&&r.actual.load>0&&unsetLoadActualStock(state,r,r.actual)&&
                         !['pain','interrupted','nonComparable','techniqueBreakdown'].some(k=>r.actual[k]===true)))){
                 return {status:'live_roster_review',action:q.action,slotId:q.slotId,
                     rowIds:pending.map(r=>r.id),workingSets:pending.length,preservedRowIds:performed.map(r=>r.id)};

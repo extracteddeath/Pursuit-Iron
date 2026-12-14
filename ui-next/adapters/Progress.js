@@ -40,13 +40,14 @@ export class ProgressAdapter extends Adapter{
             const wk=weeks.get(w.weekId),ses=wk?.sessions?.find(x=>x.dayId===w.dayId),planned=wk?.audit?.days?.find(d=>d.dayId===w.dayId)?.seconds;
             const first=Math.min(...w.rows.map(r=>r.completedAt).filter(Number.isFinite));
             if(!ses||!Number.isFinite(planned)||!Number.isFinite(first)||!Number.isFinite(w.finishedAt))continue;
-            const act=(w.finishedAt-first)/1000;if(act<60)continue;
+            // Engine's clock duration (includes setup) when complete; else first set → finish.
+            const dur=w.recapEvidence?.duration;const act=dur?.incomplete===false&&Number.isFinite(dur.durationMs)?dur.durationMs/1000:(w.finishedAt-first)/1000;if(act<60)continue;
             const k=sessionTitle(ses),l=by.get(k)??[];if(l.length<4)l.push({planned,act});by.set(k,l);}
         const rows=[...by.entries()].filter(([,l])=>l.length>=2).map(([d,l])=>{const p=Math.round(l.reduce((a,x)=>a+x.planned,0)/l.length/60),a=Math.round(l.reduce((s2,x)=>s2+x.act,0)/l.length/60),diff=a-p;
             return {d,v:p+' → '+a+' min',diff:(diff>0?'+':diff<0?'−':'±')+Math.abs(diff),fg:diff>=10?'var(--err)':'var(--osv)',over:diff};});
         const worst=rows.slice().sort((x,y)=>y.over-x.over)[0];
         return {timeOn:rows.length>0,timeRows:rows,
-            timeNote:'Average of your last 4 of each, from first set to finish.'+(worst&&worst.over>=10?' '+worst.d+' runs about '+worst.over+' min long; on a busy day pick a shorter session in the start review.':'')};
+            timeNote:'Average of your last 4 of each, start to finish.'+(worst&&worst.over>=10?' '+worst.d+' runs about '+worst.over+' min long; on a busy day pick a shorter session in the start review.':'')};
     }
     renderVals(){
         const st=this.state,{hist,perf,str,prof}=this.d,s=this.screen;

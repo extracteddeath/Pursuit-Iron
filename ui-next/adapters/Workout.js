@@ -20,8 +20,11 @@ const REGION={shoulder:'Shoulder',elbow:'Elbow',wrist:'Wrist',lower_back:'Low ba
 const LEVELS=[['Mild','twinge'],['Moderate','sore'],['Sharp','sharp']];
 const HURT_ACTS=[['Keep going','Logged only. This lift stays as planned.','monitor'],
     ['Fewer sets','Keeps about half of what’s left; the rest are skipped, not failed.','reduce'],
+    ['Lighter today','Logged, then you pick a lighter weight for the rest of this lift.','reduce'],
     ['Swap for today','Logged, then pick a ranked alternative.','monitor'],
     ['Stop this lift','The remaining sets are skipped, not failed.','skip']];
+const LOAD_WHY={INJURY_LOAD_REQUIRES_REDUCE_REPORT_NOT_STOP_OR_STRUCTURED:'only for a “fewer sets”-level report on an ordinary lift',INJURY_LOAD_REQUIRES_UNCHANGED_LOWER_PENDING_WORK:'the remaining sets were already changed',
+    INJURY_LOAD_MUST_BE_BELOW_LAST_ACTUAL:'it must be below your last set',INJURY_LOAD_REQUIRES_REGISTERED_ORDINARY_WORKOUT:'not available in this kind of workout'};
 const PARTS=(()=>{const p=compileInjuryCatalogProjection();return p.status==='injury_catalog_ready'?p.exerciseParts:{};})();
 
 const fmt=s=>{s=Math.max(0,Math.round(s));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0');};
@@ -76,9 +79,16 @@ export class WorkoutAdapter extends Adapter{
         if(st.hurtRv){let r=await this.run(()=>this.session.acceptInjuryWorkoutChange({fingerprint:st.hurtRv.approvalFingerprint,accepted:true}));
             if(/CLOCK/.test(r?.reason??'')&&await this.recover()){const r2=await this.run(()=>this.session.reviewInjuryWorkoutChange({workspaceRevision:this.screen.workspaceRevision,action:'apply',slotIds:[ex.slotId]}),{refresh:false});
                 if(r2?.status==='injury_adjustment_review'){this.setState({hurtRv:r2});this.snack('Workout restored · check it again, then approve');return;}r=r2;}
-            if(['injury_adjustment_ready','injury_adjustment_already_applied'].includes(r?.status)){this.setState({sheet:null,hurtRv:null,hurt:null});this.snack('Protected · '+st.hurtRv.proposal.rowIds.length+' sets skipped. Undo from the banner.');await this.loadInj();}
+            if(['injury_adjustment_ready','injury_adjustment_already_applied'].includes(r?.status)){const lv=st.hurtRv.proposal.action==='reduce_load';
+                this.setState({sheet:null,hurtRv:null,hurt:null,hurtStage:null});this.snack(lv?'Rest of '+ex.n+' lowered to '+st.hurtRv.proposal.loadReview.load+' '+ex.unit+'. Undo from the banner.':'Protected · '+st.hurtRv.proposal.rowIds.length+' sets skipped. Undo from the banner.');await this.loadInj();}
             else{this.setState({hurtRv:null});this.snack('Not applied · '+String(r?.reason??'').toLowerCase().replace(/_/g,' '));}
             return;}
+        // Lighter today, step 2: review the athlete-picked lower load for the remaining sets.
+        if(st.hurtStage==='load'){
+            if(!h.load){this.snack('Pick a lighter weight');return;}
+            const r=await this.run(()=>this.session.reviewInjuryWorkoutChange({workspaceRevision:this.screen.workspaceRevision,action:'reduce_load',slotIds:[ex.slotId],load:h.load}),{refresh:false});
+            if(r?.status!=='injury_adjustment_review'){this.snack('Can’t lower it · '+(LOAD_WHY[r?.reason]??String(r?.reason??'').toLowerCase().replace(/_/g,' ')));return;}
+            this.setState({hurtRv:r});return;}
         if(!h.region){this.snack('Pick where it hurts');return;}
         const act=HURT_ACTS[h.act??0],level=LEVELS[h.sev??0][1];
         const same=(this.injD?.injuryHistory??[]).find(x=>x.state==='active'&&x.lastReport?.region===h.region);
@@ -91,6 +101,8 @@ export class WorkoutAdapter extends Adapter{
         await this.loadInj();
         if(act[0]==='Swap for today'){this.setState({hurt:null});this.snack('Logged to your injury journal');void this.openSwap(ex);return;}
         if(act[2]==='monitor'){this.setState({sheet:null,hurt:null});this.snack('Logged to your injury journal · nothing else changed');return;}
+        if(act[0]==='Lighter today'){if(!this.lighterLoads(ex).length){this.setState({sheet:null,hurt:null});this.snack('Logged. No lighter weight on your equipment below today’s; use Fewer sets instead.');return;}
+            this.setState({hurtStage:'load',hurt:{...h,load:null}});return;}
         const slot=this.injD?.restrictions?.slots?.find(x=>x.slotId===ex.slotId);
         if(!slot||slot.impact==='monitor'||!slot.proposedSkipRowIds.length){this.setState({sheet:null,hurt:null});this.snack('Logged. No sets left to change for this lift.');return;}
         if(slot.structuredProtocolReviewRequired){this.setState({sheet:null,hurt:null});this.snack('Logged. This lift’s protocol can’t be trimmed here; use Skip exercise in its menu if you need to stop.');return;}
@@ -100,6 +112,13 @@ export class WorkoutAdapter extends Adapter{
     }
     async injAction(ex){
         const d=this.injD,st=this.state;
+        if(d?.undoLoadOperationId&&!d?.undoOperationId){
+            if(st.injUndo!==d.undoLoadOperationId){this.setState({injUndo:d.undoLoadOperationId});this.snack('Put the weights back? Tap again to confirm.');return;}
+            const go=async()=>{const r=await this.run(()=>this.session.reviewInjuryWorkoutChange({workspaceRevision:this.screen.workspaceRevision,action:'undo_load',sourceOperationId:d.undoLoadOperationId}),{refresh:false});
+                return r?.status==='injury_adjustment_review'?await this.run(()=>this.session.acceptInjuryWorkoutChange({fingerprint:r.approvalFingerprint,accepted:true})):r;};
+            let a=await go();if(/CLOCK/.test(a?.reason??'')&&await this.recover())a=await go();
+            this.setState({injUndo:null});this.snack(['injury_adjustment_ready','injury_adjustment_already_applied'].includes(a?.status)?'Weights restored':'Can’t undo · '+String(a?.reason??'').toLowerCase().replace(/_/g,' '));
+            await this.loadInj();return;}
         if(d?.undoOperationId){
             if(st.injUndo!==d.undoOperationId){this.setState({injUndo:d.undoOperationId});this.snack('Put the skipped sets back? Tap again to confirm.');return;}
             const r=await this.run(()=>this.session.reviewInjuryWorkoutChange({workspaceRevision:this.screen.workspaceRevision,action:'undo',sourceOperationId:d.undoOperationId}),{refresh:false});
@@ -118,6 +137,14 @@ export class WorkoutAdapter extends Adapter{
         const a=rv?.status==='injury_change_review'?await this.run(()=>this.session.acceptInjuryChange({fingerprint:rv.approvalFingerprint,accepted:true})):rv;
         this.setState({injResolve:null});this.snack(['injury_event_ready','injury_already_applied'].includes(a?.status)?'Marked as feeling fine':'Not saved · '+String(a?.reason??'').toLowerCase().replace(/_/g,' '));
         await this.loadInj();
+    }
+    // Lighter loads the athlete can pick: exact registered stock below every pending target and the last actual.
+    lighterLoads(ex){
+        const st=this.wv?.actualEntryStock?.bySlotId?.[ex.slotId],loads=(st?.loads??[]).map(x=>x/100);
+        const pend=ex.rows.filter(r=>r.kind==='working'&&r.status==='pending').map(r=>r.target.load).filter(Number.isFinite);
+        const last=ex.rows.filter(r=>r.kind==='working'&&r.status==='performed').at(-1)?.actual?.load;
+        const cap=Math.min(...pend,...(Number.isFinite(last)?[last]:[]));
+        return pend.length&&Number.isFinite(cap)?loads.filter(l=>l>0&&l<cap).sort((a,b)=>b-a).slice(0,4):[];
     }
     // The active injury whose area this exercise loads (the engine's area match, not a diagnosis).
     injFor(ex){const parts=new Set(PARTS[ex.exerciseId]??[]);
@@ -615,7 +642,7 @@ export class WorkoutAdapter extends Adapter{
     sheetVals(ex,list,a,{doneAll,workAll,vol,allDone,elapsedS,title,best,exDone,exWork,unit,labels}){
         const st=this.state,sh=st.sheet,sk=(k,o)=>this.setState({sheet:k,...(o||{})});
         const pend=ex.rows.filter(r=>r.status==='pending');
-        const titles={hurt:[st.hurtRv?'Protect the rest of '+ex.n+'?':'Something hurt?',ex.n],swap:['Swap for today',ex.n],ex:[ex.n,(ex.method?(METHODS[ex.method]??words(ex.method)):'')],level:['Level remaining sets',ex.n],pin:['Pinned for '+ex.n,'A note shown every time you do this exercise'],
+        const titles={hurt:[st.hurtStage==='load'?'Lighter today: pick a weight':st.hurtRv?'Protect the rest of '+ex.n+'?':'Something hurt?',ex.n],swap:['Swap for today',ex.n],ex:[ex.n,(ex.method?(METHODS[ex.method]??words(ex.method)):'')],level:['Level remaining sets',ex.n],pin:['Pinned for '+ex.n,'A note shown every time you do this exercise'],
             notes:['Session notes','Saved with this workout'],leave:['Leave this workout?',doneAll+' sets logged so far'],opts:['Workout options','Applies to this device'],
             fin:[st.saved?'Workout saved':(allDone?'Finish workout':'Finish early?'),title+' · '+fmt(elapsedS)],add:['Add to this workout',ex.n],
             type:['Set',ex.n+' · set type'],why:['Why this prescription',ex.n],prog:['Exercise progression',ex.n],exmenu:[ex.n,'Exercise options for today']};
@@ -672,6 +699,10 @@ export class WorkoutAdapter extends Adapter{
                 const chip=on=>({on:on?'true':'false',r:on?'12px':'999px',bg:on?'var(--p)':'var(--sch)',fg:on?'var(--op)':'var(--os)'});
                 const seg=on=>({on:on?'true':'false',bg:on?'var(--s)':'transparent'});
                 const n=rv?.proposal?.rowIds?.length??0;
+                if(st.hurtStage==='load'){const loads=this.lighterLoads(ex),cur=ex.rows.find(r=>r.kind==='working'&&r.status==='pending')?.target?.load;
+                    return {areas:[],sevs:[],acts:loads.map(l=>{const on=h.load===l;return {t:l+' '+ex.unit,d:'Every remaining set at '+l+' '+ex.unit+(cur?' (was '+cur+')':''),on:on?'true':'false',r:on?'16px':'20px',bg:on?'var(--p)':'var(--s)',fg:on?'var(--op)':'var(--os)',pick:()=>this.setState({hurt:{...h,load:l},hurtRv:null})};}),
+                        hurtBtn:rv?'Lower to '+rv.proposal.loadReview.load+' '+ex.unit:'Review',hurtNote:rv?'Logged to your injury journal. Approve to lower the remaining sets; this session won’t count toward progression from these loads, and you can undo it.':'Your pick, from your own equipment. Pursuit doesn’t choose a “safe” weight for you; this isn’t medical advice.',
+                        saveHurt:()=>void this.saveHurt(ex)};}
                 return {areas:regs.map(k=>({t:REGION[k],...chip(h.region===k),pick:()=>this.setState({hurt:{...h,region:k},hurtRv:null})})),
                     sevs:LEVELS.map(([t],k)=>({t,...seg((h.sev??0)===k),pick:()=>this.setState({hurt:{...h,sev:k},hurtRv:null})})),
                     acts:HURT_ACTS.map((a,k)=>{const on=(h.act??0)===k;return {t:a[0],d:a[1],on:on?'true':'false',r:on?'16px':'20px',bg:on?'var(--p)':'var(--s)',fg:on?'var(--op)':'var(--os)',pick:()=>this.setState({hurt:{...h,act:k},hurtRv:null})};}),
@@ -681,11 +712,13 @@ export class WorkoutAdapter extends Adapter{
             ...(()=>{const d=this.injD,inj=this.injFor(ex),undo=!!d?.undoOperationId;
                 const area=inj?(REGION[inj.lastReport.region]??'Injury'):'';
                 const slot=d?.restrictions?.slots?.find(x=>x.slotId===ex.slotId);
+                const undoL=!undo&&!!d?.undoLoadOperationId;
+                if(undoL)return {inj:true,injTitle:'Lighter today',injText:'The rest of this lift was lowered for your injury.',injBtn:st.injUndo?'Confirm undo':'Undo',clearInj:()=>void this.injAction(ex)};
                 return {inj:undo||!!inj,injTitle:undo?'Protection on':area+(inj?.lastReport?.side&&inj.lastReport.side!=='unspecified'?' · '+inj.lastReport.side:''),
                     injText:undo?'Some of today’s sets were skipped for your injury.':(slot?.impact==='skip'?'Your journal says skip lifts that load it.':slot?.impact==='reduce'?'Your journal says fewer sets for lifts that load it.':'Logged in your injury journal; this lift loads that area.'),
                     injBtn:undo?(st.injUndo?'Confirm undo':'Undo'):(st.injResolve?'Confirm':'Feels fine'),clearInj:()=>void this.injAction(ex)};})(),
             exActs:[
-                {t:'Something hurt?',d:'Log it, then fewer sets, swap or stop this lift',go:()=>sk('hurt',{hurt:{region:this.hurtRegions(ex)[0],sev:0,act:0},hurtRv:null})},
+                {t:'Something hurt?',d:'Log it, then fewer sets, swap or stop this lift',go:()=>sk('hurt',{hurt:{region:this.hurtRegions(ex)[0],sev:0,act:0},hurtRv:null,hurtStage:null})},
                 ...(pend.some(r=>r.kind==='warmup')?[{t:'Skip warm-ups',d:'Mark today’s warm-ups as not needed',go:async()=>{for(const r of pend.filter(x=>x.kind==='warmup')){const res=await this.ev('skip',{rowId:r.id});if(this.fail(res,'Not skipped'))return;}this.setState({sheet:null,sel:null});}}]:[]),
                 ...(pend.some(r=>r.kind==='working')?[{t:'Level remaining sets',d:'Same load for every set left',go:()=>sk('level',{levelW:null})}]:[]),
                 {t:st.skipConfirm?'Tap again to skip for today':'Skip exercise for today',d:'Stays in your program; nothing counts against it',fg:'var(--err)',

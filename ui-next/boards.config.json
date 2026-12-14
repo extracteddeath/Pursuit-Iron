@@ -410,5 +410,7 @@
   "replace": {
    "onClick=\"{{dead0}}\"": "onClick=\"{{a.open}}\""
   }
- }
+ },
+ "CoachManage": {},
+ "CoachManageTablet": {}
 }

@@ -5,7 +5,7 @@ import {reviewTrainingMax} from './training-max.mjs';
 import {restoreWorkout} from './session-runtime.mjs';
 import {reviewPlanOperation,applyPlanOperation} from './plan-operations.mjs';
 import {initializeCalendar,calendarToday} from './training-calendar.mjs';
-import {startScheduledWorkout,applyScheduledWorkoutEvent,applyClockedScheduledTraining,reviewScheduledClockRecovery} from './scheduled-workout.mjs';
+import {startScheduledWorkout,applyScheduledWorkoutEvent,applyClockedScheduledTraining,reviewScheduledClockRecovery,verifySameWorkoutPercentageBasis} from './scheduled-workout.mjs';
 const identity={exerciseId:'barbell_bench',slotId:'upper:bench',gymId:'g',equipmentInstanceId:'bar',attachmentId:'none'};
 const inventory={kind:'grid',unit:'lb',minimum:45,maximum:400,increment:5};
 function setup(scheme='531',tier='t1',second=false){
@@ -408,7 +408,7 @@ for(const [scheme,tier,expectedLoads,withWarmups=false] of [['531','t1',[75,85,9
 });
 
 
-test('actual same workout percentage calibration approval supports two independent slots with atomic partial abandonment',async()=>{
+for(const withWarmups of [false,true])test('actual same workout percentage calibration approval supports two independent slots with atomic partial abandonment'+(withWarmups?' with preparation':''),async()=>{
     const {reviewGymRegistryUpdate,applyGymRegistryUpdate}=await import('./gym-registry.mjs');
     const {createTrainingScreenSession}=await import('./browser-training-screen.mjs');
     const {createBrowserTrainingController}=await import('./browser-training-controller.mjs');
@@ -416,6 +416,8 @@ test('actual same workout percentage calibration approval supports two independe
     const {workoutReceipts}=await import('./session-runtime.mjs');
     const slots=[identity.slotId,'upper:rdl'];
     let w=setup('rippler','t1',true),serial=0,elapsedMs=0,day='2026-12-01',failCAS=false;
+    w.plans[0].preferences.includeWarmups=withWarmups;
+    const auxiliaryCount=withWarmups?7:2;
     const gym={id:'g',label:'Gym',active:true,equipment:['barbell','rack','bench'],stocks:[{id:'stock',label:'Bar stock',inventory}],
         movements:['barbell_bench','rdl'].map(exerciseId=>({exerciseId,defaultId:'bar',variants:[{id:'bar',label:'Bar',active:true,stockId:'stock',attachments:['none'],defaultAttachmentId:'none'}]}))};
     const q={operationId:'multi-calibration-gym',expectedWorkspaceRevision:0,expectedRegistryRevision:0,defaultGymId:'g',gyms:[gym]};
@@ -434,7 +436,13 @@ test('actual same workout percentage calibration approval supports two independe
     const review=slotId=>screen.reviewSameWorkoutPercentage({workspaceRevision:w.revision,workoutRevision:w.activeWorkout.revision,slotId});
     const approve=r=>screen.acceptSameWorkoutPercentage({workspaceRevision:w.revision,workoutRevision:w.activeWorkout.revision,review:r,accepted:true});
     const abandon=()=>screen.abandonSameWorkoutPercentage({workspaceRevision:w.revision,workoutRevision:w.activeWorkout.revision,slotId:slots[1],accepted:true});
-    const calibrate=async(slotId,load)=>{const row=w.activeWorkout.rows.find(r=>r.identity.slotId===slotId&&r.kind==='warmup');
+    const calibrate=async(slotId,load)=>{
+        const rows=w.activeWorkout.rows.filter(r=>r.identity.slotId===slotId&&r.kind==='warmup'),row=rows.at(-1);
+        assert.equal(rows.length,withWarmups?(slotId===slots[0]?4:3):1);
+        if(withWarmups){
+            assert.equal((await event('complete',{rowId:row.id,actual:{load,reps:5,rir:2,unit:'lb'}})).reason,'CALIBRATION_PREPARATION_ORDER_REQUIRED');
+            for(const [i,prep] of rows.slice(0,-1).entries())assert.equal((await event('complete',{rowId:prep.id,actual:{load:[45,65,85][i],reps:prep.target.reps,rir:null,unit:'lb'}})).status,'training_ready');
+        }
         assert.equal((await event('complete',{rowId:row.id,actual:{load,reps:5,rir:2,unit:'lb'}})).status,'training_ready');
         const r=await review(slotId);assert.equal(r.status,'same_workout_percentage_review',JSON.stringify(r).slice(0,4000));return r;};
     await startBoth();const priorId=w.activeWorkout.workoutId,original=structuredClone(w.activeWorkout.issuance);
@@ -446,10 +454,22 @@ test('actual same workout percentage calibration approval supports two independe
     w=JSON.parse(JSON.stringify(w));screen=reopen();await screen.read();
     assert.deepEqual(w.activeWorkout.issuance,original);
     const pending=await calibrate(slots[1],125);assert.equal(pending.basis.load,138.75);
-    const partial=structuredClone(w);failCAS=true;assert.equal((await abandon()).reason,'CONCURRENT_WORKSPACE_CHANGE');failCAS=false;assert.deepEqual(w,partial);
+    const partial=structuredClone(w);
+    for(const corruption of ['missing','altered','orphan']){
+        w=structuredClone(partial);
+        if(corruption==='missing')w.plans[0].trainingMaxBases=[];
+        if(corruption==='altered')w.plans[0].trainingMaxBases[0].revision='altered-revision';
+        if(corruption==='orphan')w.plans[0].trainingMaxBases.push(structuredClone(pending.basis));
+        const damaged=structuredClone(w);
+        assert.equal((await review(slots[1])).reason,'SAME_WORKOUT_PERCENTAGE_REGISTRY_RECONCILIATION_REQUIRED');
+        assert.equal((await abandon()).reason,'SAME_WORKOUT_PERCENTAGE_REGISTRY_RECONCILIATION_REQUIRED');
+        assert.deepEqual(w,damaged);
+    }
+    w=structuredClone(partial);failCAS=true;assert.equal((await abandon()).reason,'CONCURRENT_WORKSPACE_CHANGE');failCAS=false;assert.deepEqual(w,partial);
     assert.equal((await abandon()).reason,'PERCENTAGE_CALIBRATION_ABANDONED');
     assert.equal(w.activeWorkout,null);assert.deepEqual(w.plans[0].trainingMaxBases,[]);assert.deepEqual(w.coachingReceipts,[]);
-    assert.equal(w.warmupReceipts.length,2);assert.equal(w.finishedWorkouts[0].workoutId,priorId);
+    assert.equal(w.warmupReceipts.length,auxiliaryCount);assert.equal(w.finishedWorkouts[0].workoutId,priorId);
+    assert.equal(verifySameWorkoutPercentageBasis(w,a.basis,Date.parse(day+'T16:00Z')),false);
     assert.deepEqual(w.finishedWorkouts[0].abandonedPercentageDiscovery.revokedBasisRevisions,[a.basis.revision]);
     assert.deepEqual(restoreWorkout(w.finishedWorkouts[0]).state,w.finishedWorkouts[0]);
     assert.equal(w.plans[0].weeks[0].status,'planned');
@@ -462,11 +482,11 @@ test('actual same workout percentage calibration approval supports two independe
     for(const row of w.activeWorkout.rows.filter(r=>r.kind==='working'))assert.equal((await event('complete',{rowId:row.id,actual:{load:row.target.load,reps:row.target.reps,rir:row.target.rir,unit:'lb'}})).status,'training_ready');
     assert.equal((await event('finish')).status,'training_ready');
     const done=w.finishedWorkouts.at(-1),receipts=workoutReceipts(restoreWorkout(done).state);
-    assert.equal(receipts.receipts.length,2);assert.deepEqual(receipts.receipts.map(r=>r.sets.length),[5,3]);assert.equal(receipts.warmupReceipts.length,2);
+    assert.equal(receipts.receipts.length,2);assert.deepEqual(receipts.receipts.map(r=>r.sets.length),[5,3]);assert.equal(receipts.warmupReceipts.length,auxiliaryCount);
     assert.deepEqual(receipts.receipts,w.coachingReceipts);
     day='2026-12-08';elapsedMs=0;
     const next=await screen.reviewStart({workspaceRevision:w.revision});assert.equal(next.status,'workout_start_review',JSON.stringify(next).slice(0,4000));
     assert.equal((await screen.acceptStart()).status,'training_ready');
     assert.deepEqual(w.activeWorkout.issuance.exercises.map(e=>e.percentageBasis.load),[116.55,138.75]);
-    console.log('M3E_SAME_WORKOUT_PERCENTAGE_MULTISLOT',JSON.stringify({actualScreen:true,slots:2,partialApproval:true,allWorkLocked:true,atomicAbandonment:true,revokedExactBasis:true,auxiliaryActualsRetained:true,coldReplay:true,workingSets:8,nextWeekIssuance:true}));
+    console.log(withWarmups?'M3E_SAME_WORKOUT_PERCENTAGE_MULTISLOT_WARMUPS':'M3E_SAME_WORKOUT_PERCENTAGE_MULTISLOT',JSON.stringify({actualScreen:true,slots:2,preparationRows:auxiliaryCount-2,calibrationRows:2,partialApproval:true,allWorkLocked:true,atomicAbandonment:true,revokedExactBasis:true,missingAlteredOrphanRegistryRefused:true,revokedBasisRefused:true,auxiliaryActualsRetained:true,coldReplay:true,workingSets:8,nextWeekIssuance:true}));
 });

@@ -2177,6 +2177,17 @@ export async function applyActiveEffortReconciliation(workspace,request){
     const candidate=restoreWorkout(workspace.activeWorkout).state;
     return ready({...structuredClone(workspace),revision:workspace.revision+1,activeWorkout:candidate},'EFFORT_POLICY_RECONCILED');
 }
+// The registry must match the replayed active approval events in BOTH directions.
+// In particular, a fabricated basis for an unresolved slot must not become an
+// orphan when the athlete abandons or approve another slot over damaged state.
+function activePercentageRegistryMatches(plan,state){
+    const decisions=state.percentageDiscoveries??[];
+    const owned=(plan.trainingMaxBases??[]).filter(b=>b.discovery?.workoutId===state.workoutId);
+    if(!decisions.length&&!owned.length)return true;
+    return validTrainingMaxRegistry(plan)&&owned.length===decisions.length&&decisions.every(d=>
+        JSON.stringify(findTrainingMaxBasis(plan,d.basis.blockId,d.basis.identity))===JSON.stringify(d.basis)&&
+        owned.some(b=>JSON.stringify(b)===JSON.stringify(d.basis)));
+}
 // The session review is read-only. The plan registry and future stock
 // forecast are independently checked before one atomic event commit.
 export function reviewScheduledPercentageDiscovery(workspace,{expectedWorkspaceRevision,expectedRevision,slotId,basisRevision}={}){
@@ -2188,6 +2199,7 @@ export function reviewScheduledPercentageDiscovery(workspace,{expectedWorkspaceR
     if(review.status!=='same_workout_percentage_review')return review;
     const plan=planFor(workspace,review.basis.planId),identity=review.basis.identity;
     const ex=state.issuance.exercises.find(e=>e.identity.slotId===slotId);
+    if(plan&&!activePercentageRegistryMatches(plan,state))return fail('SAME_WORKOUT_PERCENTAGE_REGISTRY_RECONCILIATION_REQUIRED');
     if(!plan||!validTrainingMaxRegistry(plan)||findTrainingMaxBasis(plan,review.basis.blockId,identity)||
         !plan.calendar?.entries.some(e=>e.status==='issued'&&e.workoutId===state.workoutId&&e.weekId===state.issuance.weekId&&e.dayId===state.issuance.dayId))
         return fail('EXACT_DEFERRED_PERCENTAGE_PLAN_REQUIRED');
@@ -2257,10 +2269,7 @@ function applyScheduledWorkoutEventInternal(workspace,request,clockReviewed){
     }
     const source=planFor(workspace,state.issuance.planId);
     if(!source||!validateCalendar(source))return fail('ISSUED_PLAN_MISSING');
-    for(const d of state.percentageDiscoveries??[]){
-        if(!validTrainingMaxRegistry(source)||JSON.stringify(findTrainingMaxBasis(source,d.basis.blockId,d.basis.identity))!==JSON.stringify(d.basis))
-            return fail('SAME_WORKOUT_PERCENTAGE_REGISTRY_RECONCILIATION_REQUIRED');
-    }
+    if(!activePercentageRegistryMatches(source,state))return fail('SAME_WORKOUT_PERCENTAGE_REGISTRY_RECONCILIATION_REQUIRED');
     const entry=source.calendar?.entries.find(e=>e.workoutId===state.workoutId&&e.status==='issued');
     if(!entry||entry.weekId!==state.issuance.weekId||entry.dayId!==state.issuance.dayId)
         return fail('ISSUED_CALENDAR_LINK_MISSING');

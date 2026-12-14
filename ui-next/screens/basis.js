@@ -28,6 +28,9 @@ const KIND={training_max:{one:'training max',many:'training maxes',ask:'a weight
     one_rep_max:{one:'one-rep max',many:'one-rep maxes',ask:'your current best single',short:'1RM'},
     working_weight:{one:'starting weight',many:'starting weights',ask:'a weight you could lift for the first stage\'s reps with a rep or two to spare',short:'Weight'}};
 const kindOf=scopes=>KIND[scopes[0]?.basisKind]??KIND.training_max;
+// Default renewal step: 5 lb / 2.5 kg, never above the engine's bound —
+// 2.5% of the previous max for wave protocols, 5% otherwise.
+const STEP=sp=>{const u=sp.previousBasis?.unit??'lb',cap=(sp.previousBasis?.load??0)*(sp.mode==='protocol_advance'?0.025:0.05);return String(Math.min(u==='kg'?2.5:5,Math.floor(cap*2)/2||1));};
 const fmt=n=>Number.isInteger(n)?String(n):String(Number(n.toFixed(2)));
 export function forecastText(f){
     const w=f?.forecasts?.[0];if(!w)return '';
@@ -53,24 +56,30 @@ export function BasisPanel({session,screen,onApproved}){
     if(!opts)return null;
     // Today's lifts first; every scope still needs its own approval.
     const today=new Set((screen.view?.nextSession?.session?.exercises??[]).map(e=>e.slotId));
-    const scopes=[...(opts.scopes??[])].sort((a,b)=>today.has(b.slotId)-today.has(a.slotId));
+    // Initial scopes plus next-block renewals: advance (5/3/1-style) and wave
+    // protocol advance (Rippler/J&T/GZCLP). Renewals take a small nominal step;
+    // the engine decides from your completed block whether it is earned.
+    const scopes=[...(opts.scopes??[]).map(x=>({...x,mode:'initialize'})),...(opts.advanceScopes??[]).map(x=>({...x,mode:'advance'})),
+        ...(opts.protocolAdvanceScopes??[]).map(x=>({...x,mode:'protocol_advance'}))].sort((a,b)=>today.has(b.slotId)-today.has(a.slotId));
     const anchors=screen.view?.plan?.preferences?.anchors??[];
     const role=sp=>anchors.find(a=>sp.slotId===a.dayId+':'+a.exerciseId)?.role;
     if(!scopes.length)return null;
     const K=kindOf(scopes);
     const review=async sp=>{
-        const n=Number(String(raw[sp.id]??'').trim()),b=sp.bindings[0];
+        const renew=sp.mode!=='initialize';
+        const n=Number(String(raw[sp.id]??(renew?STEP(sp):'')).trim()),b=sp.bindings[0];
         let manualInventory;
         if(b.requiresStockConfirmation){
             const st=raw[sp.id+':stock']??{};manualInventory=stockFromRange(st.from,st.to,st.step,b.unit??readUnit(screen));
             if(!manualInventory){setRev(x=>({...x,[sp.id]:{bad:'Enter the lightest and heaviest weight you can load and the step (at most 100 weights)'}}));return;}
         }
-        if(!(n>0)){setRev(x=>({...x,[sp.id]:{bad:'Enter a '+(KIND[sp.basisKind]??KIND.training_max).one}}));return;}
+        if(!(n>0)){setRev(x=>({...x,[sp.id]:{bad:renew?'Pick a step':'Enter a '+(KIND[sp.basisKind]??KIND.training_max).one}}));return;}
         setBusy(true);
         const r=await pending(()=>session.reviewInitialPercentageBasis({workspaceRevision:screen.workspaceRevision,scopeId:sp.id,
-            gymId:b.gymId,equipmentInstanceId:b.equipmentInstanceId,attachmentId:b.attachmentId,load:n,...(manualInventory?{manualInventory}:{})}));
+            gymId:b.gymId,equipmentInstanceId:b.equipmentInstanceId,attachmentId:b.attachmentId,load:n,...(renew?{mode:sp.mode}:{}),...(manualInventory?{manualInventory}:{})}));
         setBusy(false);
-        setRev(x=>({...x,[sp.id]:r?.status==='operation_review'?{review:r}:{bad:'Not accepted · '+words(r?.reason??r?.status)}}));
+        const inner=r?.detail?.detail?.reason??r?.detail?.reason;
+        setRev(x=>({...x,[sp.id]:r?.status==='operation_review'?{review:r}:{bad:/BOUNDED/.test(inner??'')?'That step is too big for this max. Try a smaller one.':'Not accepted · '+words(inner??r?.reason??r?.status)}}));
     };
     // Training max from a logged quick-workout set: the engine estimates it
     // (readPercentageDiscovery) and the basis review shows its forecast.
@@ -95,6 +104,9 @@ export function BasisPanel({session,screen,onApproved}){
     };
     return h(Fragment,null,
         (()=>{const now=scopes.filter(sp=>today.has(sp.slotId)).length;
+            const renewals=scopes.filter(sp=>sp.mode!=='initialize').length;
+            if(now&&renewals===scopes.length)return h(Note,{tone:'tc',icon:'info',title:scopes.length+' '+K.many+' for the next block'},
+                'Pick a small step for each. Pursuit raises a max only if your last block\'s top sets support it, otherwise it holds. You approve each one.');
             return now?h(Note,{tone:'tc',icon:'info',title:scopes.length===1?'1 '+K.one+' to set':scopes.length+' '+K.many+' to set'},
                 'This method works out its loads from each lift\'s '+K.one+'. Enter '+K.ask+'. You approve each one; Pursuit never guesses it.'):
             h(Note,{tone:'pc',icon:'info',title:scopes.length+' more for later sessions'},'Today\'s lifts are set. You can set these now or before those sessions.');})(),
@@ -103,17 +115,18 @@ export function BasisPanel({session,screen,onApproved}){
             const tier={primary_strength:'Main lift',secondary_strength:'Secondary'}[role(sp)];
             return h('div',{key:sp.id,className:'nx-li',role:'listitem','data-basis-scope':sp.id,style:{flexWrap:'wrap',rowGap:8}},
                 h('span',{className:'b'},h('span',{className:'t'},exerciseName(screen,sp.exerciseId)),
-                    h('span',{className:'s'},[today.has(sp.slotId)?'Today':day,tier,(sp.firstWeek===sp.lastWeek?'week '+sp.firstWeek:'weeks '+sp.firstWeek+'–'+sp.lastWeek)].filter(Boolean).join(' · '))),
+                    h('span',{className:'s'},[today.has(sp.slotId)?'Today':day,tier,(sp.firstWeek===sp.lastWeek?'week '+sp.firstWeek:'weeks '+sp.firstWeek+'–'+sp.lastWeek),
+                    sp.mode!=='initialize'&&sp.previousBasis?'last block '+fmt(sp.previousBasis.load)+' '+sp.previousBasis.unit:null].filter(Boolean).join(' · '))),
                 !b?h('span',{className:'s',style:{flexBasis:'100%',color:'var(--err)'}},'Not set up at your gym yet, so its loads can\'t be worked out. Add it in Gyms.'):
                 s?.review&&s.review.initialPercentageForecast?.inventory?.kind==='exact'&&b.requiresStockConfirmation?h('span',{className:'s',style:{flexBasis:'100%'}},'Using the weights you confirmed for this program only; your gym isn\'t changed.'):null,
                 !b?null:
                 s?.review?h(Fragment,null,
-                    h('span',{className:'s',style:{flexBasis:'100%',color:'var(--os)'}},(s.from?'From '+fmt(s.from.load)+' × '+s.from.reps+' at RIR '+s.from.rir+': ':'')+(KIND[sp.basisKind]??KIND.training_max).one.replace(/^./,c=>c.toUpperCase())+' '+fmt(s.review.initialPercentageForecast.basis.load)+' '+s.review.initialPercentageForecast.basis.unit+' · '+forecastText(s.review.initialPercentageForecast)),
+                    h('span',{className:'s',style:{flexBasis:'100%',color:'var(--os)'}},(s.review.initialPercentageForecast?.evidence?.reason?(r=>/EARNED/.test(r)?'Earned: ':/HOLD.*CLOCK/.test(r)?'Held (interrupted sessions): ':/HOLD/.test(r)?'Held (your top sets didn’t support more): ':'')(s.review.initialPercentageForecast.evidence.reason):'')+(s.from?'From '+fmt(s.from.load)+' × '+s.from.reps+' at RIR '+s.from.rir+': ':'')+(KIND[sp.basisKind]??KIND.training_max).one.replace(/^./,c=>c.toUpperCase())+' '+fmt(s.review.initialPercentageForecast.basis.load)+' '+s.review.initialPercentageForecast.basis.unit+' · '+forecastText(s.review.initialPercentageForecast)),
                     h(OutlineButton,{onClick:()=>setRev(x=>({...x,[sp.id]:undefined})),disabled:busy},'Change'),
                     h(Button,{onClick:()=>void approve(sp),disabled:busy,'data-basis-approve':sp.id},'Approve')):
                 h(Fragment,null,
-                    h('label',{style:{width:104,flex:'none'}},h('span',{className:'s',style:{display:'block',fontSize:11,color:'var(--osv)',marginBottom:2}},(KIND[sp.basisKind]??KIND.training_max).short+' · '+(b?.unit??'lb')),
-                        h('input',{className:'nx-fld num',inputMode:'decimal',value:raw[sp.id]??'',placeholder:'–','data-basis-load':sp.id,'aria-label':exerciseName(screen,sp.exerciseId)+' '+day+' '+(KIND[sp.basisKind]??KIND.training_max).one,
+                    h('label',{style:{width:104,flex:'none'}},h('span',{className:'s',style:{display:'block',fontSize:11,color:'var(--osv)',marginBottom:2}},(sp.mode!=='initialize'?'Step':(KIND[sp.basisKind]??KIND.training_max).short)+' · '+(b?.unit??sp.previousBasis?.unit??'lb')),
+                        h('input',{className:'nx-fld num',inputMode:'decimal',value:raw[sp.id]??(sp.mode!=='initialize'?STEP(sp):''),placeholder:'–','data-basis-load':sp.id,'aria-label':exerciseName(screen,sp.exerciseId)+' '+day+' '+(KIND[sp.basisKind]??KIND.training_max).one,
                             onChange:e=>setRaw(x=>({...x,[sp.id]:e.target.value}))})),
                     b?.requiresStockConfirmation&&h('span',{style:{flexBasis:'100%',display:'flex',alignItems:'center',gap:8,flexWrap:'wrap'}},
                         h('span',{className:'s'},'Weights you can load ('+(b.unit??readUnit(screen))+'):'),

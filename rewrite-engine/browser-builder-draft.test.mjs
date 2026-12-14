@@ -2609,6 +2609,12 @@ test('actual custom builder fixed program converts fixture export mounts exact o
         actualWorkouts:15,exactStock:true,reviewReady:true,explicitConsentRequired:true,noWrite:true,omittedReviews:omitted.length}));
 });
 
+test('actual custom builder fixed program converts exact declined native maintenance after cold reopen',async()=>{
+    const {buildAcceptanceFixture}=await import('./test-fixtures/export-fixture.mjs');
+    const {assertReconsideredRenewal}=await import('./test-fixtures/reconsideration-assertions.mjs');
+    await assertReconsideredRenewal(await buildAcceptanceFixture('composed','renewal_boundary'),'review_maintain_structure');
+});
+
 test('actual advanced accessory cap composes with flat ramp and direct session caps without changing dose bounds',async()=>{
     const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
     const {compileAutomaticIntent,planAutomaticCycle}=await import('./automatic-intent.mjs');

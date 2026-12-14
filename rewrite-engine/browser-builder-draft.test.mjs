@@ -2564,7 +2564,11 @@ test('actual custom builder fixed program converts to adaptive Coach without cha
     assert.equal(firstHistory.entries[0].mayUndo,true);assert.equal(firstHistory.entries[0].sourcePlanRevision,fixed.plans[0].revision);
     assert.equal(firstHistory.entries[0].resultPlanRevision,w.plans[0].revision);
     assert.equal(firstHistory.entries[0].recordedAt,Date.parse(day+'T15:00Z'));
-    assert.equal((await screen.undoPlanSettings({workspaceRevision:w.revision,accepted:true})).status,'transaction_undone');
+    w=JSON.parse(JSON.stringify(w));screen=reopen();await screen.read();
+    const undoArgs={workspaceRevision:w.revision,operationId:firstHistory.entries[0].operationId,accepted:true};
+    assert.equal((await screen.undoCoachingDecision({...undoArgs,accepted:false})).reason,'EXACT_COACHING_DECISION_UNDO_REQUIRED');
+    assert.equal((await screen.undoCoachingDecision({...undoArgs,operationId:'not-a-coach-decision'})).reason,'EXACT_COACHING_DECISION_UNDO_REQUIRED');
+    assert.equal((await screen.undoCoachingDecision(undoArgs)).status,'transaction_undone');
     const reversedHistory=await screen.readCoachingDecisionHistory({workspaceRevision:w.revision});
     assert.equal(reversedHistory.total,1);assert.equal(reversedHistory.entries[0].outcome,'undone');
     assert.equal(reversedHistory.entries[0].undo.resultPlanRevision,w.plans[0].revision);
@@ -2593,7 +2597,9 @@ test('actual custom builder fixed program converts to adaptive Coach without cha
     assert.equal(renewal.status,'renewal_review_ready',JSON.stringify(renewal).slice(0,5000));assert.equal(renewal.action,'review_maintain_structure');
     const coldHistory=await screen.readCoachingDecisionHistory({workspaceRevision:w.revision});
     assert.equal(coldHistory.total,2);assert.deepEqual(coldHistory.entries.map(e=>e.outcome),['approved','undone']);
-    assert.ok(coldHistory.entries.every(e=>!e.mayUndo));assert.deepEqual(w,before);
+    assert.ok(coldHistory.entries.every(e=>!e.mayUndo));
+    assert.equal((await screen.undoCoachingDecision({workspaceRevision:w.revision,operationId:coldHistory.entries[0].operationId,accepted:true})).reason,'UNDO_SOURCE_CHANGED_OR_EXPIRED');
+    assert.deepEqual(w,before);
     const next=renewal.review.proposal.plan.weeks.at(-1);
     assert.deepEqual(next.sessions.map(s=>[s.dayId,s.intent]),authored);
     assert.equal(next.audit.status,'pass');assert.deepEqual(w,before);

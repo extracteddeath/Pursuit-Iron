@@ -148,3 +148,16 @@ export async function undoPlanCommit(store,request){
         return {status:'transaction_undone',receipt,workspace:next};
     }catch(e){return fail('PERSISTENCE_RESULT_UNKNOWN',String(e?.message??e));}
 }
+
+// The journal provides the durable operation ID. Existing exact inverse,
+// revision and payload checks remain the only authority to undo it.
+export async function undoCoachingDecision(store,request){
+    if(!hasStore(store)||!key(request?.planId)||!key(request?.operationId)||request.accepted!==true)
+        return fail('EXACT_COACHING_DECISION_UNDO_REQUIRED');
+    const w=await store.read();
+    if(!validJournal(w))return fail('INVALID_OPERATION_JOURNAL');
+    const c=journal(w).find(r=>r.id===request.operationId);
+    if(c?.kind!=='commit'||c.planId!==request.planId||!coachingOperations.has(c.operation))
+        return fail('EXACT_COACHING_DECISION_UNDO_REQUIRED');
+    return undoPlanCommit(store,request);
+}

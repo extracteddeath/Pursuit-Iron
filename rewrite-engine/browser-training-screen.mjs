@@ -18,7 +18,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
     if(typeof controller?.readTrainingScreen!=='function'||typeof clock!=='function'||
         typeof today!=='function'||typeof newId!=='function')throw Error('TRAINING_SCREEN_CONTRACT_REQUIRED');
     let selected=null,screen=null,pending=false,preview=null,planReview=null,lastCommit=null,legacyReview=null,historyReview=null,receiptRepairReview=null,profileReview=null,gymReview=null,injuryReview=null,injuryAdjustment=null,noteRetry=null,feedbackRetry=null,switchReview=null,additionReview=null,substitutionReview=null,supplementalReview=null,manualAmplifierReview=null,adviceReview=null,adviceRetry=null,levelRetry=null,restoreReview=null;
-    let startReviewGeneration=0,planSettingsGeneration=0,workoutAdviceGeneration=0;
+    let startReviewGeneration=0,planSettingsGeneration=0,workoutAdviceGeneration=0,coachingUndoRetry=null;
     function invalidateWorkoutAdvice(){workoutAdviceGeneration++;adviceReview=null;adviceRetry=null;}
     function invalidateStartReview(){startReviewGeneration++;preview=null;}
     function invalidatePlanSettingsReview(){planSettingsGeneration++;planReview=null;}
@@ -665,6 +665,24 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             if(current?.status!=='training_screen_ready'||current.workspaceRevision!==workspaceRevision)
                 return refuse('COACHING_HISTORY_STALE');
             return controller.readCoachingDecisionHistory({workspaceRevision,planId:current.selectedPlanId,offset,limit});
+        }),
+        undoCoachingDecision:({workspaceRevision,operationId,accepted}={})=>exclusive(async()=>{
+            if(accepted!==true||typeof operationId!=='string'||!operationId)
+                return refuse('EXACT_COACHING_DECISION_UNDO_REQUIRED');
+            const current=await read();
+            const retry=coachingUndoRetry;
+            if(retry&&(retry.operationId!==operationId||retry.expectedWorkspaceRevision!==workspaceRevision||
+                retry.planId!==current?.selectedPlanId))return refuse('COACHING_DECISION_UNDO_RETRY_REQUIRED');
+            if(!retry&&(current?.status!=='training_screen_ready'||current.workspaceRevision!==workspaceRevision||current.selectionLocked))
+                return refuse('COACHING_HISTORY_STALE');
+            const request=retry??{operationId,planId:current.selectedPlanId,expectedWorkspaceRevision:workspaceRevision,
+                undoId:newId(),recordedAt:clock().wallMs,accepted:true};
+            coachingUndoRetry=request;
+            const result=await controller.undoCoachingDecision(request);
+            if(['transaction_undone','transaction_already_applied'].includes(result.status)){
+                coachingUndoRetry=null;lastCommit=null;planReview=null;preview=null;await read();
+            }else if(result.reason!=='PERSISTENCE_RESULT_UNKNOWN')coachingUndoRetry=null;
+            return result;
         }),
         acceptPlanSettings:({fingerprint,accepted,queuedPreferenceFingerprint,queuedDoseLossFingerprint,futureIntentConsentFingerprint,futureTopologyConsentFingerprint}={})=>exclusive(async()=>{
             if(accepted!==true||!planReview||fingerprint!==planReview.review.approvalFingerprint)

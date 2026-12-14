@@ -736,9 +736,10 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             return reviewInitialPercentageDiscovery({workspace:w,plan,request:{blockId:scope.blockId,identity,
                 unit:binding.binding.inventory.unit,revision:'discovery-preview',asOf,discoverySource}});
         },
-        async reviewInitialPercentageBasis({workspaceRevision,planId,scopeId,gymId,equipmentInstanceId,attachmentId,load,asOf,basisRevision,manualInventory,discoverySource,mode='initialize'}={}){
+        async reviewInitialPercentageBasis({workspaceRevision,planId,scopeId,gymId,equipmentInstanceId,attachmentId,load,asOf,basisRevision,manualInventory,discoverySource,reconstructEarnedStage=false,mode='initialize'}={}){
             const w=await store.read(),plan=w.plans.find(p=>p.id===planId);
             if(w.revision!==workspaceRevision||w.activeWorkout||!plan)return refused('PERCENTAGE_BASIS_VIEW_STALE_OR_ACTIVE');
+            if(typeof reconstructEarnedStage!=='boolean'||reconstructEarnedStage&&!['protocol_advance','protocol_reset'].includes(mode))return refused('GZCLP_EARNED_STAGE_SCOPE_REQUIRED');
             if(discoverySource!==undefined&&(mode!=='initialize'||manualInventory!==undefined))return refused('INITIAL_INDIVIDUAL_DISCOVERY_ONLY');
             if(manualInventory!==undefined&&mode!=='initialize'&&!(['protocol_advance','protocol_reset'].includes(mode)&&gymId?.startsWith('unconfigured-training-v1')))return refused('INITIAL_INDIVIDUAL_DEFERRED_STOCK_ONLY');
             if(['shared_initialize','shared_advance','shared_recover','shared_recalibrate','shared_return_recalibrate'].includes(mode)){
@@ -794,12 +795,18 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                 ...(recalibrate?{recalibration:{...common,load,inventory,fromWeek:scope.fromWeek,...(mode==='return_recalibrate'?{cause:'interruption'}:{})}}:
                     rebind?{equipmentRebind:{...common,load,expectedBasisRevision:previousBasis.revision}}:
                     {trainingMax:{...common,action:advance?'advance':recover?'recover':'initialize',
+                        ...(reconstructEarnedStage?{reconstructEarnedStage:true}:{}),
                         ...(advance?{predecessorBlockId:scope.predecessorBlockId,...(mode==='protocol_reset'?{resetLoad:load}:{increment:load}),...(protocolAdvance?{inventory}:{})}:recover?{predecessorBlockId:scope.predecessorBlockId,load,inventory}:{load,...(discoverySource!==undefined?{discoverySource:clone(discoverySource)}:{}),...(binding.logicalPercentageStock?{inventory}:{})})}})};
             const review=await reviewPlanOperation(w,request);
             if(review.status!=='operation_review')return review;
             const transition=review.proposal.transition,
                 basis=recalibrate?transition.recalibration.record.basis:rebind?transition.equipmentRebind.basis:transition.trainingMax.basis,forecasts=[];
-            for(const row of rows){
+            const forecastRows=transition.earnedStageReconstruction?rows.map(row=>{
+                const week=review.proposal.plan.weeks.find(w=>w.id===row.week.id);
+                const exercise=week.sessions.flatMap(s=>s.exercises).find(e=>e.slotId===slotId);
+                return {...row,protocol:exercise.prescription.percentageProtocol};
+            }):rows;
+            for(const row of forecastRows){
                 const forecast=reviewProtocolLoads({protocol:row.protocol,basis,identity,planId:plan.id,inventory,asOf});
                 if(forecast.status!=='progression_review')return refused('INITIAL_PERCENTAGE_STOCK_FORECAST_UNRESOLVED',forecast);
                 forecasts.push({weekId:row.week.id,absoluteWeek:row.week.absoluteWeek,targets:forecast.targets});

@@ -2529,8 +2529,8 @@ test('actual named tiered builder partial completion preserves accessories and i
         exactReceipts:true,partialOmission:true,lateEntryCompleted:true,lateEntryOptionVerified:true,corruptOptionRefused:true,skippedAccessoryReissuedUnset:skipSlot!==null,coldReplay:true}));
 });
 
-for(const scenario of ['ordinary','focused','composed','composed_recovery'])test('actual custom builder fixed program converts to adaptive Coach without changing authored days '+(scenario==='focused'?'advanced focused five-day':scenario==='composed'?'composed advanced constraints':scenario==='composed_recovery'?'composed actual recovery restoration':'ordinary three-day'),async()=>{
-    const highVolume=scenario==='focused',recovering=scenario==='composed_recovery',composed=scenario==='composed'||recovering;
+for(const scenario of ['ordinary','focused','composed','composed_recovery','composed_recovery_dense'])test('actual custom builder fixed program converts to adaptive Coach without changing authored days '+(scenario==='focused'?'advanced focused five-day':scenario==='composed'?'composed advanced constraints':scenario==='composed_recovery'?'composed actual bounded recovery refusal':scenario==='composed_recovery_dense'?'composed actual high volume recovery restoration':'ordinary three-day'),async()=>{
+    const dense=scenario==='composed_recovery_dense',highVolume=scenario==='focused'||dense,recovering=scenario==='composed_recovery'||dense,composed=scenario==='composed'||recovering;
     const {createTrainingScreenSession}=await import('./browser-training-screen.mjs');
     const {createBrowserTrainingController}=await import('./browser-training-controller.mjs');
     const {fingerprint}=await import('./plan-operations.mjs');
@@ -2539,7 +2539,7 @@ for(const scenario of ['ordinary','focused','composed','composed_recovery'])test
     const focus={chest:'high',triceps:'specialization',biceps:'high',traps:'high',forearms:'high',front_delts:'maintenance'};
     const q={...choices,name:'Custom Coach parity fixture',operation:'create_program',split:'custom',count:intents.length,
         customDayIntents:intents,minutes:120,experience:highVolume?'advanced':composed?'intermediate':'novice',volumeApproach:highVolume?'high_volume':'balanced',
-        ...(composed?{maximumAccessorySets:3,weeklyVolumeRamp:'flat',directSessionCaps:{chest:4,biceps:4}}:{}),
+        ...(composed?{maximumAccessorySets:dense?5:3,weeklyVolumeRamp:'flat',directSessionCaps:dense?{chest:6,biceps:5}:{chest:4,biceps:4}}:{}),
         automaticPairing:'none',equipment:['barbell','bench','rack','dumbbell','machine','cable','smith','inclinebench','leg_press','bands'],
         musclePriorities:highVolume?focus:{},anchors:[],excludedExerciseIds:highVolume?['conventional_deadlift','barbell_ohp']:[],
         includeWarmups:false,phases:[{phase:'hypertrophy_accumulation',weeks:4}],
@@ -2603,6 +2603,15 @@ for(const scenario of ['ordinary','focused','composed','composed_recovery'])test
     assert.equal(ordinal,4*intents.length);
     day='2027-03-29';w=JSON.parse(JSON.stringify(w));screen=reopen();await screen.read();
     const before=structuredClone(w),renewal=await screen.reviewNextBlock({workspaceRevision:w.revision});
+    if(recovering&&!dense){
+        assert.equal(renewal.status,'renewal_waiting',JSON.stringify(renewal).slice(0,3000));
+        assert.equal(renewal.detail?.action,'review_recovery_week');
+        assert.equal(renewal.detail?.review?.detail?.detail?.reason,'ADAPTATION_OUTSIDE_BOUNDED_DOSE');
+        assert.deepEqual(renewal.detail.review.detail.detail.detail,{original:80,proposedSets:68});
+        assert.deepEqual(w,before);
+        console.log('M3E_ADVANCED_CONSTRAINED_RECOVERY_REFUSAL',JSON.stringify({actualWorkouts:ordinal,productive:80,minimumTwoSetRoster:68,maximumRecovery:60,actualHardMissEvidence:true,noWrite:true,noSingleSetAccessories:true}));
+        return;
+    }
     assert.equal(renewal.status,'renewal_review_ready',JSON.stringify(renewal).slice(0,7000));
     if(recovering){
         const productive=before.plans[0].weeks.at(-1);
@@ -2613,7 +2622,7 @@ for(const scenario of ['ordinary','focused','composed','composed_recovery'])test
         const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
         const checkLimits=week=>{
             assert.equal(week.audit.status,'pass');
-            assert.ok(week.sessions.flatMap(s=>s.exercises).every(e=>e.sets<=3));
+            assert.ok(week.sessions.flatMap(s=>s.exercises).every(e=>e.sets>=2&&e.sets<=q.maximumAccessorySets));
             for(const day of week.sessions)for(const [muscle,cap] of Object.entries(q.directSessionCaps))
                 assert.ok(day.exercises.reduce((n,e)=>n+(EXERCISES.find(x=>x.id===e.exerciseId)?.muscles[muscle]?.credit===1?e.sets:0),0)<=cap);
             assert.deepEqual(week.sessions.map(s=>[s.dayId,s.intent]),authored);
@@ -2642,8 +2651,8 @@ for(const scenario of ['ordinary','focused','composed','composed_recovery'])test
             assert.equal(r.status,'operation_unchanged',JSON.stringify(r).slice(0,4000));assert.deepEqual(w,saved);
         }
         while(w.plans[0].weeks.at(-1).status!=='completed')performNext();
-        assert.equal(ordinal,18);
-        assert.deepEqual(w.finishedWorkouts.slice(0,12),before.finishedWorkouts);
+        assert.equal(ordinal,6*intents.length);
+        assert.deepEqual(w.finishedWorkouts.slice(0,4*intents.length),before.finishedWorkouts);
         assert.deepEqual(w.coachingReceipts.slice(0,before.coachingReceipts.length),before.coachingReceipts);
         console.log('M3E_ADVANCED_CONSTRAINED_RECOVERY_RESTORATION',JSON.stringify({actualWorkouts:ordinal,
             productive:productive.audit.workingSets,recovery:reduced.audit.workingSets,restored:restored.audit.workingSets,

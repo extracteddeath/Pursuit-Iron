@@ -6283,8 +6283,8 @@ test('durable preferred unit controls actual manual workout issuance after reope
 });
 
 
-for(const variant of ['program','cycle','mixed-phase cycle'])test('actual fixed native program converts to Auto Coach without rewriting existing training '+variant,async()=>{
-    const multi=variant!=='program',mixed=variant==='mixed-phase cycle';
+for(const variant of ['program','cycle','mixed-phase cycle','strength-prefix cycle'])test('actual fixed native program converts to Auto Coach without rewriting existing training '+variant,async()=>{
+    const multi=variant!=='program',mixed=variant==='mixed-phase cycle',strength=variant==='strength-prefix cycle';
     const {createTrainingScreenSession}=await import('./browser-training-screen.mjs');
     const preferences={split:'full_body',includeWarmups:false},visit=(id,exerciseId)=>({id,exerciseId,dayId:'upper',
         requiredSets:3,minimumVisitSets:3,maximumSets:3,setupSeconds:45,activeSeconds:35,restSeconds:90,role:'hypertrophy_isolation'});
@@ -6296,6 +6296,24 @@ for(const variant of ['program','cycle','mixed-phase cycle'])test('actual fixed 
             minimumWorkingSets:6,maximumWorkingSets:6,minimumPreviousSetRatioPermille:1000,maximumPreviousSetRatioPermille:1000}]}};
     if(multi)construction.input.phases.push({...structuredClone(construction.input.phases[0]),id:'h2'});
     if(mixed)construction.input.phases[0].phase='mixed_accumulation';
+    if(strength){
+        construction.input.equipment.push('barbell','bench','rack');
+        const [first,last]=construction.input.phases;
+        first.phase='strength_accumulation';first.days[0].maxBarbellVisits=1;
+        first.visits.push({...visit('upper:bench','barbell_bench'),role:'primary_strength',restSeconds:240});
+        first.minimumWorkingSets=9;first.maximumWorkingSets=9;
+        first.days[0].maximumSeconds=3600;last.days[0].maximumSeconds=3600;
+        last.minimumPreviousSetRatioPermille=600;
+    }
+    const completeFixture=state=>{
+        if(!strength)return complete(state).result.workspace;
+        let w=state;
+        for(const row of w.activeWorkout.rows){
+            const result=applyScheduledWorkoutEvent(w,event(w,'complete',{rowId:row.id,actual:{load:row.issuedTarget.load??40,reps:row.target.reps,rir:row.target.rir,unit:'lb'}}));
+            assert.equal(result.status,'training_ready',JSON.stringify(result).slice(0,3000));w=result.workspace;
+        }
+        const done=applyScheduledWorkoutEvent(w,event(w,'finish'));assert.equal(done.status,'training_ready');return done.workspace;
+    };
     const originalWeeks=multi?4:2;
     const initial={revision:0,plans:[],history:[{id:'retained-legacy-reference'}]};
     const created=await reviewPlanOperation(initial,{operation:multi?'create_cycle':'create_program',expectedWorkspaceRevision:0,targetPolicyVersion:'v1',newPlanId:'p',
@@ -6308,7 +6326,7 @@ for(const variant of ['program','cycle','mixed-phase cycle'])test('actual fixed 
     const req=state=>({operation:'configure_continuous',expectedWorkspaceRevision:state.revision,expectedPlanRevision:state.plans[0].revision,
         sourcePlanId:'p',targetPolicyVersion:'v1',configuration:config,conversion:'after_current_block'});
     assert.equal((await reviewPlanOperation(first.workspace,req(first.workspace))).status,'operation_unresolved');
-    w=complete(first.workspace).result.workspace;
+    w=completeFixture(first.workspace);
     assert.equal(w.plans[0].weeks[0].status,'completed');assert.equal(w.plans[0].weeks[1].status,'planned');
     const before=structuredClone(w);
     let serial=0,now='2026-12-02';
@@ -6325,6 +6343,8 @@ for(const variant of ['program','cycle','mixed-phase cycle'])test('actual fixed 
     assert.equal(review.proposal.diff[0].effective,multi?'after_existing_cycle':'after_current_block');
     assert.deepEqual(review.proposal.plan.weeks,before.plans[0].weeks);
     if(mixed)assert.deepEqual(review.proposal.plan.weeks.map(w=>w.phase),['mixed_accumulation','mixed_accumulation','hypertrophy_accumulation','hypertrophy_accumulation']);
+    if(strength){assert.deepEqual(review.proposal.plan.weeks.map(w=>w.phase),['strength_accumulation','strength_accumulation','hypertrophy_accumulation','hypertrophy_accumulation']);
+        assert.ok(w.coachingReceipts.some(r=>r.identity.slotId==='upper:bench'&&r.sets.length===3));}
     const forged=structuredClone(review);forged.proposal.transition.boundaryWeekId='other';
     forged.approvalFingerprint=await fingerprint(forged.proposal);
     assert.equal((await applyPlanOperation(w,forged,{accepted:true,fingerprint:forged.approvalFingerprint})).reason,'FIXED_COACH_CONVERSION_REVIEW_CHANGED');
@@ -6345,7 +6365,7 @@ for(const variant of ['program','cycle','mixed-phase cycle'])test('actual fixed 
     now='2026-12-08';const request=startReq(w,now,'fixed-final-workout');
     for(const e of request.equipment)delete e.calibrationLoad;
     const final=startScheduledWorkout(w,request);assert.equal(final.status,'training_ready',JSON.stringify(final).slice(0,3000));
-    w=complete(final.workspace).result.workspace;
+    w=completeFixture(final.workspace);
     if(multi){
         assert.equal((await screen.reviewNextBlock({workspaceRevision:w.revision})).reason,'TRAINING_BOUNDARY_NOT_COMPLETED');
         for(const day of ['2026-12-15','2026-12-22']){
@@ -6353,7 +6373,7 @@ for(const variant of ['program','cycle','mixed-phase cycle'])test('actual fixed 
             for(const e of remaining.equipment)delete e.calibrationLoad;
             const started=startScheduledWorkout(w,remaining);
             assert.equal(started.status,'training_ready',JSON.stringify(started).slice(0,3000));
-            w=complete(started.workspace).result.workspace;
+            w=completeFixture(started.workspace);
         }
     }
     now=multi?'2026-12-29':'2026-12-15';const completed=structuredClone(w);
@@ -6368,6 +6388,11 @@ for(const variant of ['program','cycle','mixed-phase cycle'])test('actual fixed 
     if(mixed){
         assert.deepEqual(w.plans[0].weeks.map(w=>w.phase),['mixed_accumulation','mixed_accumulation','hypertrophy_accumulation','hypertrophy_accumulation','hypertrophy_accumulation']);
         console.log('M3E_FIXED_MIXED_PHASE_AUTO_COACH_CONVERSION',JSON.stringify({actualScreen:true,completedWeeksPreserved:originalWeeks,terminalHypertrophyRenewal:true,renewedIssuance:true,historyUnchanged:true,undoReapply:true,coldReplay:true}));
+    }
+    if(strength){
+        assert.equal(completed.coachingReceipts.filter(r=>r.identity.slotId==='upper:bench').length,2);
+        assert.equal(w.plans[0].weeks.at(-1).phase,'hypertrophy_accumulation');
+        console.log('M3E_FIXED_STRENGTH_PREFIX_COACH_CONVERSION',JSON.stringify({actualScreen:true,strengthWorkouts:2,completedWeeksPreserved:4,terminalHypertrophyRenewal:true,renewedIssuance:true,historyUnchanged:true,undoReapply:true,coldReplay:true}));
     }
     console.log(multi?'M3E_FIXED_CYCLE_AUTO_COACH_CONVERSION':'M3E_FIXED_AUTO_COACH_CONVERSION',JSON.stringify({actualScreen:true,completedWeeksPreserved:originalWeeks,activeRefused:true,
         exactApproval:true,undoReapply:true,coldReplay:true,earlyRenewalRefused:true,actualRenewal:true,renewedIssuance:true,historyUnchanged:true}));

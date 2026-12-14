@@ -2788,7 +2788,10 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
                 const multiBlock=blocks.size>1;
                 const terminalBlockId=source.weeks.at(-1)?.blockId;
                 const supportedPhase=w=>w.blockId===terminalBlockId?w.phase==='hypertrophy_accumulation':
-                    ['foundation','mixed_accumulation','hypertrophy_accumulation'].includes(w.phase);
+                    ['foundation','mixed_accumulation','hypertrophy_accumulation','strength_accumulation'].includes(w.phase);
+                const supportedRole=(w,p)=>['hypertrophy_compound','hypertrophy_isolation'].includes(p.role)||
+                    w.blockId!==terminalBlockId&&['foundation','mixed_accumulation','strength_accumulation'].includes(w.phase)&&
+                    ['primary_strength','secondary_strength'].includes(p.role)&&!p.straightCurve;
                 if(request.conversion!=='after_current_block'||!validContinuous(configuration)||
                     configuration.preset!=='auto_coach'||source.kind!==(multiBlock?'cycle':'program')||
                     source.archivedBlocks?.length||source.customCatalogSnapshots||source.legacyContinuousMode||
@@ -2799,7 +2802,7 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
                     source.weeks.length<2||blocks.size>4||
                     (multiBlock&&source.weeks.filter(w=>w.blockId===source.weeks.at(-1).blockId).length<2)||
                     source.weeks.some(w=>!supportedPhase(w)||w.audit?.status!=='pass'||
-                        w.sessions.some(d=>d.exercises.some(e=>!['hypertrophy_compound','hypertrophy_isolation'].includes(e.prescription.role)||
+                        w.sessions.some(d=>d.exercises.some(e=>!supportedRole(w,e.prescription)||
                             e.prescription.percentageProtocol||e.prescription.strengthScheme||e.prescription.advancedTechnique||
                             e.prescription.owner==='manual'))))
                     return fail('FIXED_COACH_CONVERSION_REQUIRES_NATIVE_PRODUCTIVE_BLOCK');

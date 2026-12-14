@@ -215,6 +215,10 @@ export function normalizeBuilderChoices(q){
     if(TIERED_WAVE_SCHEMES.includes(q.split)&&q.phases.some(p=>!validTieredWaveBlock(q.split,days,p.phase,p.weeks,q.anchors)))
         return fail('TIERED_WAVE_COMPLETE_ANCHORS_REQUIRED');
     if(q.split==='gzclp'&&q.phases.some(p=>!validGzclpBlock(days,p.phase,p.weeks,q.anchors)))return fail('GZCLP_COMPLETE_TIERED_ANCHORS_REQUIRED');
+    if(q.split==='upper_lower_alt'&&(q.operation!=='create_program'||q.phases.length!==1||
+        q.phases[0].phase!=='hypertrophy_accumulation'||q.phases[0].weeks<2||q.phases[0].weeks%2||
+        q.anchors.length||q.personalExerciseIds?.length||q.automaticPairing&&q.automaticPairing!=='none'))
+        return fail('ALTERNATING_UPPER_LOWER_FINITE_EVEN_BLOCK_REQUIRED');
     if(q.split==='academy_prep'&&q.phases.some(p=>!validAcademyPrepBlock(days,p.phase,p.weeks,q.anchors)))return fail('ACADEMY_PREP_STRENGTH_DAYS_REQUIRED');
     if(q.split==='strength_fb'&&q.phases.some(p=>!validStrengthFullBlock(days,p.phase,p.weeks,q.anchors)))return fail('STRENGTH_FULL_BODY_ANCHORS_REQUIRED');
     if(q.split==='sbd_power'&&q.phases.some(p=>!validSbdBlock(days,p.phase,p.weeks,q.anchors)))return fail('SBD_COMPETITION_ANCHORS_REQUIRED');

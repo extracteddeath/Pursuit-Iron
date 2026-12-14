@@ -4,6 +4,7 @@ import {catalogWeekContract,executablePredecessor} from './catalog-contract.mjs'
 import {realizePrescriptionRows} from './prescription-policy.mjs';
 import {selectWeekTechniques} from './automatic-techniques.mjs';
 import {reserveRenewalPairs} from './pair-policy.mjs';
+import {ALTERNATING_UPPER_LOWER,alternatingUpperLowerDays} from './automatic-topologies.mjs';
 
 // Candidate cycle review, not issuance. Each week gets its explicit policy
 // BEFORE construction; no post-projection multiplier or repair pass. A
@@ -144,6 +145,10 @@ export function constructCycle(input,{reviewedPersonalPairPeakTaper=false}={}){
     }
     for(const block of input.blocks){
         let dayOrder=null,previousVisits=completed.length===0?initialVisits:null;
+        const alternating=block.alternatingUpperLower!==undefined,parityVisits=new Map();
+        if(alternating&&(block.alternatingUpperLower!==ALTERNATING_UPPER_LOWER||input.blocks.length!==1||input.predecessorWeek||
+            block.phase!=='hypertrophy_accumulation'||block.weeks.length<2||block.weeks.length%2||
+            !alternatingUpperLowerDays(block.weeks[0]?.days,0)))return fail('INVALID_ALTERNATING_UPPER_LOWER_BLOCK',block.id,completed);
         for(let index=0;index<block.weeks.length;index++){
             let policy=block.weeks[index];
             const where={blockId:block.id,weekInBlock:index+1,absoluteWeek:completed.length+1};
@@ -160,7 +165,12 @@ export function constructCycle(input,{reviewedPersonalPairPeakTaper=false}={}){
             if(index===0&&previousDayOrder!==null&&thisOrder!==previousDayOrder&&
                 block.allowSplitChangeFromPrevious!==true)
                 return fail('UNAUTHORIZED_BLOCK_SPLIT_CHANGE',where,completed);
-            if(dayOrder!==null&&thisOrder!==dayOrder)
+            if(alternating){
+                const expected=alternatingUpperLowerDays(block.weeks[0].days,index);
+                if(JSON.stringify(expected.map(d=>[d.id,d.intent]))!==thisOrder||policy.retainPreviousVisits===true)
+                    return fail('INVALID_ALTERNATING_UPPER_LOWER_WEEK',where,completed);
+                previousVisits=parityVisits.get(index%2)??null;
+            }else if(dayOrder!==null&&thisOrder!==dayOrder)
                 return fail('UNAUTHORIZED_IN_BLOCK_SPLIT_CHANGE',where,completed);
             dayOrder=thisOrder;
             // Recovery is a temporary workload, not a new productive dose baseline.
@@ -182,6 +192,7 @@ export function constructCycle(input,{reviewedPersonalPairPeakTaper=false}={}){
                 previousLedger=new Map(seed.predecessor.ledger.map(t=>[t.id,t.actual]));
                 previousDayOrder=thisOrder;
                 previousVisits=new Map(seed.predecessor.visits.map(v=>[v.id,v]));
+                if(alternating)parityVisits.set(index%2,previousVisits);
                 previousPhase=block.phase;
                 if(block.phase!=='recovery')productiveBaseline={sets:predecessor,ledger:previousLedger};
                 completed.push({...structuredClone(historical),...where,historicalSource:true});
@@ -457,6 +468,7 @@ export function constructCycle(input,{reviewedPersonalPairPeakTaper=false}={}){
             previousLedger=new Map(enhancements.audit.ledgers.map(t=>[t.id,t.actual]));
             previousDayOrder=thisOrder;
             previousVisits=selected;
+            if(alternating)parityVisits.set(index%2,selected);
             previousPhase=block.phase;
             if(block.phase!=='recovery')productiveBaseline={sets:predecessor,ledger:previousLedger};
         }

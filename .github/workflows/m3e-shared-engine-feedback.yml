@@ -129,3 +129,8 @@ jobs:
           set -o pipefail
           node --test --test-name-pattern='named Full Body Patterns executes' rewrite-engine/browser-builder-draft.test.mjs | tee "$RUNNER_TEMP/feedback-patterns.log"
           test "$(grep -c '^# M3E_NAMED_FULL_BODY_PATTERNS' "$RUNNER_TEMP/feedback-patterns.log")" -eq 5
+      - name: Actual named Upper Lower Alternate runtime
+        run: |
+          set -o pipefail
+          node --test --test-name-pattern='named Upper Lower Alternate executes' rewrite-engine/browser-builder-draft.test.mjs | tee "$RUNNER_TEMP/feedback-alternate.log"
+          grep -F 'M3E_NAMED_UPPER_LOWER_ALT' "$RUNNER_TEMP/feedback-alternate.log"

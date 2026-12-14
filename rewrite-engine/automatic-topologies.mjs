@@ -9,6 +9,7 @@ const raw={
     full_body:byFrequency(['full'],[2,3,4,5,6]),
     full_body_patterns:byFrequency(['full'],[2,3,4,5,6]),
     upper_lower:byFrequency(['upper','lower'],[2,3,4,5,6]),
+    upper_lower_alt:{3:['upper','lower','upper']},
     phul:{4:['upper','lower','upper','lower']},
     phat:{5:['upper','lower','back_day','legs','chest']},
     five_three_one:{4:['press_focus','deadlift_focus','bench_focus','squat_focus']},
@@ -175,3 +176,12 @@ export const FULL_BODY_PATTERN_ROTATION=Object.freeze([
     ['leg_press','horizontal_pull'],['hip_hinge','vertical_press'],
     ['squat','vertical_pull'],['leg_press','horizontal_press']
 ].map(Object.freeze));
+
+// Explicitly selected, finite alternating upper/lower method.
+// Day IDs stay stable; the actual intent flips each week.
+export const ALTERNATING_UPPER_LOWER='upper-lower-alternate-v1';
+export function alternatingUpperLowerDays(days,index){
+    if(!Array.isArray(days)||days.length!==3||!Number.isSafeInteger(index)||index<0||
+        days.some((d,i)=>d?.intent!==['upper','lower','upper'][i]))return null;
+    return days.map(d=>({...d,intent:index%2?(d.intent==='upper'?'lower':'upper'):d.intent}));
+}

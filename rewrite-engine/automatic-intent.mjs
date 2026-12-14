@@ -1,4 +1,4 @@
-import {automaticSplitMatches,validPhulBlock,validPhatBlock,validMainLiftWaveBlock,validTexasBlock,validBeginnerWaveBlock,TIERED_WAVE_SCHEMES,validTieredWaveBlock,validGzclpBlock,validStrengthFullBlock,validSbdBlock,validAcademyPrepBlock,FULL_BODY_PATTERN_ROTATION} from './automatic-topologies.mjs';
+import {automaticSplitMatches,validPhulBlock,validPhatBlock,validMainLiftWaveBlock,validTexasBlock,validBeginnerWaveBlock,TIERED_WAVE_SCHEMES,validTieredWaveBlock,validGzclpBlock,validStrengthFullBlock,validSbdBlock,validAcademyPrepBlock,FULL_BODY_PATTERN_ROTATION,ALTERNATING_UPPER_LOWER,alternatingUpperLowerDays} from './automatic-topologies.mjs';
 import {reviewConstrainedSession} from './constrained-session-policy.mjs';
 import {compilePercentagePrescription} from './percentage-prescription.mjs';
 import {allocateAutomaticExposures} from './automatic-exposures.mjs';
@@ -465,6 +465,14 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,comp
         !automaticSplitMatches(input.split,input.days.map(d=>d.intent))||
         !Array.isArray(input.phases)||!int(input.phases.length,1,8))
         return fail('INVALID_OR_UNSUPPORTED_SPLIT');
+    if(input.split==='upper_lower_alt'&&(
+        input.phases.length!==1||input.phases[0]?.phase!=='hypertrophy_accumulation'||
+        !int(input.phases[0]?.weeks,2,104)||input.phases[0].weeks%2||
+        input.phases[0]?.anchors?.length!==0||input.phases[0]?.retainPreviousVisits===true||
+        input.phases[0]?.automaticTechniques||input.phases[0]?.pairs?.length||
+        input.personalExerciseChoices?.length||input.predecessorWeek||input.carryPairPredecessor||
+        input.retainProtectedPredecessor||personalPhaseSource!==null||archivedSeedOnly))
+        return fail('ALTERNATING_UPPER_LOWER_FINITE_EVEN_BLOCK_REQUIRED');
     if(input.strengthExposureMode!==undefined&&!['auto','manual'].includes(input.strengthExposureMode))
         return fail('INVALID_STRENGTH_EXPOSURE_MODE');
     const continuity=input.reviewedStrengthContinuity;
@@ -522,6 +530,8 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,comp
         const options=archivedSeedOnly?{status:'visits_ready',visits:[]}:
             automaticVisits(input,p,{compactRearDeltFallback,compactPullDoseFallback,compactCorePlacement,compactShoulderOnPush,distinctShoulderPatterns,compactCalfPlacement,personalPhaseSource});
         if(options.status!=='visits_ready')return options;
+        const alternate=input.split==='upper_lower_alt'?automaticVisits({...input,days:alternatingUpperLowerDays(input.days,1)},p,{distinctShoulderPatterns}):null;
+        if(alternate&&alternate.status!=='visits_ready')return alternate;
         if(options.exposureAssignments)exposureAssignments.push({blockId:p.id,assignments:options.exposureAssignments});
         const base=phaseCurves[p.phase];
         // A reviewed same-phase continuation is not the start of a new
@@ -562,6 +572,7 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,comp
             curve(Math.ceil(chestMinimum*phaseCurve.entryPermille/phaseCurve.exitPermille),chestMinimum):null;
         phases.push({id:p.id,phase:p.phase,weeks:p.weeks,days:input.days.map((d,i)=>({...d,...(input.split==='texas'&&i===1?{maxVisits:Math.min(d.maxVisits,6)}:input.split==='texas'&&i===2?{maxVisits:Math.min(d.maxVisits,8)}:{}),minVisits:d.minVisits??Math.min(d.maxVisits,d.intent==='full'?3:2),balanceWorkload:true})),
             visits:options.visits,doseCurve:phaseCurve,
+            ...(alternate?{alternatingUpperLower:{policyVersion:ALTERNATING_UPPER_LOWER,visits:alternate.visits}}:{}),
             ...(['five_three_one','five31_beginner'].includes(input.split)&&!archivedSeedOnly?{terminalMainLiftDeload:input.split==='five31_beginner'?'named-531beg-deload-v1':'named-531-deload-v1'}:{}),
             ...(input.split==='texas'&&!archivedSeedOnly?{texasRecoveryDay:input.days[1].id}:{}),
             ...(chestTargetCurve?{targetCurves:{'direct.chest':chestTargetCurve}}:{}),

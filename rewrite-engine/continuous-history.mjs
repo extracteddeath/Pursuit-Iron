@@ -42,6 +42,12 @@ export function validatePlanHistory(plan){
     // New decision metadata must point to its own immediate completed
     // source window. Historical plans without this metadata remain readable.
     const history=planWeekHistory(plan);
+    if(plan.preferences?.split==='upper_lower_alt'){
+        if(plan.continuous||archives.length||history.length<2||history.length%2||
+            history.some((w,i)=>w.blockId!==history[0].blockId||w.phase!=='hypertrophy_accumulation'||
+                w.sessions.length!==3||w.sessions.some((s,j)=>s.dayId!==history[0].sessions[j]?.dayId||
+                    s.intent!==(i%2?['lower','upper','lower']:['upper','lower','upper'])[j])))return false;
+    }
     for(const [i,w] of history.entries()){
         const topology=w.renewedTopologyDecision;
         if(topology!==undefined){

@@ -5,7 +5,7 @@ import {readCoachProposalLimits,reviewCoachProposalCandidate} from './coach-prop
 import {createBrowserTrainingController} from './browser-training-controller.mjs';
 import {createTrainingScreenSession} from './browser-training-screen.mjs';
 import {reviewPlanOperation,applyPlanOperation,fingerprint,validateWorkspace} from './plan-operations.mjs';
-import {commitPlanReview,undoPlanCommit,readCoachingDecisionHistory} from './plan-transactions.mjs';
+import {commitPlanReview,undoPlanCommit,readCoachingDecisionHistory,verifyCoachingDecisionLineage} from './plan-transactions.mjs';
 import {continuousPreset} from './continuous-policy.mjs';
 import {applyProfileEvent} from './training-profile.mjs';
 test('relative proposal limits derive from a real constructed program and respect favorites and permission',async()=>{
@@ -102,6 +102,9 @@ test('reviewed size persists, survives permission edits and gates actual complet
     const setting=await screen.reviewPlanSettings({workspaceRevision:w.revision,kind:'coach_proposal_size',proposalSize:'small'});
     assert.equal(setting.status,'operation_review',JSON.stringify(setting));
     assert.equal((await screen.acceptPlanSettings({accepted:false,fingerprint:setting.approvalFingerprint})).reason,'EXACT_PLAN_SETTINGS_APPROVAL_REQUIRED');
+    const freshForgery=structuredClone(setting);freshForgery.proposal.plan.continuous.proposalSize='large';
+    freshForgery.approvalFingerprint=await fingerprint(freshForgery.proposal);
+    assert.equal((await applyPlanOperation(w,freshForgery,{accepted:true,fingerprint:freshForgery.approvalFingerprint})).reason,'COACH_PROPOSAL_SIZE_REVIEW_CHANGED');
     const applied=await screen.acceptPlanSettings({accepted:true,fingerprint:setting.approvalFingerprint});
     assert.equal(applied.status,'transaction_committed',JSON.stringify(applied).slice(0,2000));
     assert.equal(w.plans[0].continuous.proposalSize,'small');assert.deepEqual(w.plans[0].weeks,original);
@@ -153,10 +156,25 @@ test('reviewed size persists, survives permission edits and gates actual complet
     assert.deepEqual(w.plans[0].weeks.slice(0,2),completed);assert.deepEqual(w.coachingReceipts,receipts);
     assert.equal(w.plans[0].weeks.at(-1).audit.workingSets,122);
     const history=await readCoachingDecisionHistory(w,{workspaceRevision:w.revision,planId:'high'});
-    assert.ok(history.entries.some(x=>x.operation==='configure_coach_proposal_size'));
+    assert.deepEqual(history.entries.find(x=>x.operationId==='relative-medium').proposalSizeChange,{from:'small',to:'medium'});
+    assert.deepEqual(history.entries.find(x=>x.operationId==='relative-renewal').relativeSizeApplied,
+        {size:'medium',sourceWeekId:completed.at(-1).id,scope:'same_phase'});
+    assert.equal(verifyCoachingDecisionLineage(w),true);
+    const corrupt=structuredClone(w);corrupt.operationJournal.find(x=>x.id==='relative-medium').decision.proposalSizeChange.to='unlimited';
+    assert.equal(verifyCoachingDecisionLineage(corrupt),false);
+    const snapshot=structuredClone(w);
+    // Actual subsequent execution on a detached copy. The original
+    // committed workspace remains available for exact transactional Undo.
+    let executed=JSON.parse(JSON.stringify(snapshot));
+    for(let i=10;i<15;i++)executed=await completeHighVolumeOrdinaryWorkout(executed,i,async()=>{},
+        {expectedSets:i===12?26:24});
+    assert.equal(executed.plans[0].weeks.at(-1).status,'completed');
+    const newReceipts=executed.coachingReceipts.filter(x=>x.weekId===executed.plans[0].weeks.at(-1).id);
+    assert.equal(newReceipts.reduce((sum,x)=>sum+x.sets.length,0),122);
+    assert.deepEqual(w,snapshot);
     const undone=await undoPlanCommit(store,{operationId:'relative-renewal',undoId:'undo-relative-renewal',accepted:true,expectedWorkspaceRevision:w.revision});
     assert.equal(undone.status,'transaction_undone',JSON.stringify(undone).slice(0,2000));
     assert.deepEqual(w.plans[0].weeks,completed);assert.deepEqual(w.coachingReceipts,receipts);
     console.log('M3E_PERSISTED_COACH_PROPOSAL_SIZE',JSON.stringify({actualWorkouts:10,sourceSets:120,candidateSets:122,smallRefused:true,
-        mediumAccepted:true,explicitCAS:true,coldReplay:true,forgeryRefused:true,undo:true,historyPreserved:true,noAutoApply:true}));
+        mediumAccepted:true,explicitCAS:true,coldReplay:true,forgeryRefused:true,undo:true,historyPreserved:true,decisionSizeLineage:true,subsequentWorkouts:5,subsequentActualSets:122,noAutoApply:true}));
 });

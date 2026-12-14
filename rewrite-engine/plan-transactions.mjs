@@ -59,8 +59,26 @@ function decisionMetadata(review,recordedAt){
     const action=t.coachPhaseRequest?.coachAction??t.coachRecoveryRequest?.coachAction??
         t.automaticRecoveryRequest?.coachAction??t.coachMaintenanceRequest?.coachAction??
         (p.operation==='advance_continuous'?(t.phaseSelection?'review_next_phase':firstNew?.coachRecoveryDecision?.action??firstNew?.coachMaintenanceDecision?.action):undefined);
+    const sizeChange=p.operation==='configure_coach_proposal_size'?p.diff.find(x=>x.kind==='coach_proposal_size'):null;
+    const sized=t.relativeCoachReview;
     return {sourcePlanRevision:p.sourcePlanRevision,resultPlanRevision:p.plan.revision,
-        reason:action??p.operation,recordedAt:recordedAt??null};
+        reason:action??p.operation,recordedAt:recordedAt??null,
+        ...(sizeChange?{proposalSizeChange:{from:sizeChange.from,to:sizeChange.to}}:{}),
+        ...(sized?{relativeSizeApplied:{size:sized.size,sourceWeekId:sized.sourceWeekId,
+            scope:sized.status==='coach_sized_append_ready'?'same_phase':'separate_phase_review'}}:{})};
+}
+const proposalSize=s=>['small','medium','large'].includes(s);
+function validSizeDecision(r){
+    const d=r.decision,c=d?.proposalSizeChange,a=d?.relativeSizeApplied;
+    if(r.operation==='configure_coach_proposal_size'&&r.kind==='commit'){
+        // Earlier exact source commits used the same operation with no
+        // detailed metadata, so absence remains backwards compatible.
+        if(c!==undefined&&(!c||Object.keys(c).sort().join(',')!=='from,to'||
+            !(c.from===null||proposalSize(c.from))||!(c.to===null||proposalSize(c.to))||c.from===c.to))return false;
+    }else if(c!==undefined)return false;
+    return a===undefined||r.operation==='advance_continuous'&&['commit','decline'].includes(r.kind)&&
+        a&&Object.keys(a).sort().join(',')==='scope,size,sourceWeekId'&&proposalSize(a.size)&&
+        key(a.sourceWeekId)&&['same_phase','separate_phase_review'].includes(a.scope);
 }
 function validDecision(d){
     return d&&Number.isSafeInteger(d.sourcePlanRevision)&&d.sourcePlanRevision>=0&&
@@ -73,6 +91,7 @@ export function verifyCoachingDecisionLineage(w){
     if(!validJournal(w))return false;
     const rows=journal(w),used=new Set();
     for(const r of rows){
+        if(!validSizeDecision(r))return false;
         if(r.decision?.candidateFingerprint!==undefined&&!hash(r.decision.candidateFingerprint))return false;
         if(r.decision?.renewalSeed!==undefined&&(r.kind!=='decline'||r.operation!=='advance_continuous'||!validRenewalSeed(r.decision.renewalSeed)||!hash(r.decision.candidateFingerprint)))return false;
         if(r.decision?.reconsiders===undefined)continue;
@@ -89,7 +108,7 @@ export async function readCoachingDecisionHistory(workspace,{workspaceRevision,p
     if(!key(planId)||!workspace.plans?.some(p=>p.id===planId))return fail('COACHING_HISTORY_PLAN_REQUIRED');
     if(!Number.isSafeInteger(offset)||offset<0||!Number.isSafeInteger(limit)||limit<1||limit>50)
         return fail('INVALID_COACHING_HISTORY_PAGE');
-    if(!validJournal(workspace))return fail('INVALID_OPERATION_JOURNAL');
+    if(!validJournal(workspace)||!journal(workspace).every(validSizeDecision))return fail('INVALID_OPERATION_JOURNAL');
     const receipts=journal(workspace),commits=receipts.filter(r=>r.kind==='commit'&&r.planId===planId&&coachingOperations.has(r.operation));
     const entries=[];
     for(const c of commits){
@@ -111,6 +130,8 @@ export async function readCoachingDecisionHistory(workspace,{workspaceRevision,p
             await fingerprint(payload(workspace))===inverse.afterPayloadFingerprint;
         entries.push({operationId:c.id,operation:c.operation,outcome:u?'undone':'approved',reason:c.decision?.reason??c.operation,
             recordedAt:c.decision?.recordedAt??null,sourcePlanRevision:c.decision?.sourcePlanRevision??null,
+            ...(c.decision?.proposalSizeChange?{proposalSizeChange:structuredClone(c.decision.proposalSizeChange)}:{}),
+            ...(c.decision?.relativeSizeApplied?{relativeSizeApplied:structuredClone(c.decision.relativeSizeApplied)}:{}),
             ...(c.decision?.reconsiders?{reconsiders:c.decision.reconsiders}:{}),
             resultPlanRevision:c.decision?.resultPlanRevision??null,workspaceRevision:c.workspaceRevision,
             undo:u?{operationId:u.id,recordedAt:u.decision?.recordedAt??null,resultPlanRevision:u.decision?.resultPlanRevision??null,

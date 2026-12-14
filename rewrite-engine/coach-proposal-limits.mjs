@@ -159,13 +159,15 @@ export function reviewSizedCoachAppend(workspace,source,next,request){
     // Eligibility is deliberately not permission to auto-commit. It is
     // useful for a later explicit, separately journaled opt-in policy.
     const bySlot=new Map(exit.sessions.flatMap(d=>d.exercises.map(e=>[e.slotId,e])));
+    const profile=trainingProfileIndex(workspace.profileEvents);
+    const favorites=new Set(profile.exerciseFavorites.filter(x=>x.favorite).map(x=>x.exerciseId));
     const minorOnly=appended.length===1&&candidates[0].changedSlots.length>0&&
         candidates[0].changedSlots.every(c=>c.fromExerciseId===c.toExerciseId&&Math.abs(c.toSets-c.fromSets)===1)&&
         appended[0].sessions.every(d=>d.exercises.every(e=>{
             const prior=bySlot.get(e.slotId);
             return prior&&same(prior.prescription,e.prescription)&&
                 (!candidates[0].changedSlots.some(c=>c.slotId===e.slotId)||
-                    !isMainLift(prior)&&!swapProtected(exit,new Set(),{day:d,row:prior}));
+                    !isMainLift(prior)&&!swapProtected(exit,favorites,{day:d,row:prior}));
         }));
     return {status:'coach_sized_append_ready',size,sourceWeekId:exit.id,candidates,
         minorDoseCandidate:minorOnly,requiresExplicitApproval:true,mayAutoApply:false};

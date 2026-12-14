@@ -1239,7 +1239,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             if(today()!==request.today)return refuse('ARCHIVED_LOAD_VIEW_STALE');
             return controller.acceptStagedCalibration(request,review,{accepted:true,fingerprint});
         }),
-        reviewStart:({workspaceRevision,calibrations=[],selections=[],equipmentContext,maximumMinutes=null,manualTargets=[],manualUnit,substitutionChoice,percentageDiscoverySlotIds}={})=>exclusive(async()=>{
+        reviewStart:({workspaceRevision,calibrations=[],selections=[],equipmentContext,maximumMinutes=null,manualTargets=[],manualUnit,substitutionChoice,percentageDiscoverySlotIds,percentageDiscoverySequence}={})=>exclusive(async()=>{
             invalidateStartReview();const generation=startReviewGeneration;legacyReview=null;
             await read();
             if(!startable()||screen.workspaceRevision!==workspaceRevision||
@@ -1297,6 +1297,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
                 planId:screen.selectedPlanId,sessionId:screen.view.calendar.next.id,today:date,
                 workoutId:newId(),issuedAt:sample.wallMs,clockSample:sample,equipment,
                 ...(percentageDiscoverySlotIds!==undefined?{percentageDiscoverySlotIds:structuredClone(percentageDiscoverySlotIds)}:{}),
+                ...(percentageDiscoverySequence!==undefined?{percentageDiscoverySequence}:{}),
                 ...(substitutionReview?{sessionSubstitution:{accepted:true,choice:structuredClone(substitutionChoice),review:substitutionReview}}:{}),
                 ...(screen.view.plan?.preferences?.readinessMode&&screen.view.plan.preferences.readinessMode!=='off'?{readiness:{catalog:EXERCISES,accepted:false}}:{}),
                 ...(maximumMinutes===null?{}:{shortSession:{maximumMinutes,catalog:EXERCISES,accepted:false}})};

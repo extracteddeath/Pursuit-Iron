@@ -814,6 +814,9 @@ function startWorkout(workspace,request,shadow){
         new Set(request.equipment.map(e=>e.slotId)).size!==request.equipment.length)
         return fail('EXACT_EQUIPMENT_BINDINGS_REQUIRED');
     const discoverySlots=request.percentageDiscoverySlotIds;
+    const discoverySequence=request.percentageDiscoverySequence;
+    if(discoverySequence!==undefined&&(discoverySequence!=='per-slot-v1'||!Array.isArray(discoverySlots)||discoverySlots.length!==2))
+        return fail('EXACT_PERCENTAGE_DISCOVERY_SEQUENCE_REQUIRED');
     if(discoverySlots!==undefined&&(!Array.isArray(discoverySlots)||!int(discoverySlots.length,1,2)||
         new Set(discoverySlots).size!==discoverySlots.length||
         !discoverySlots.every(id=>session.exercises.some(e=>e.slotId===id&&e.prescription?.percentageProtocol))||
@@ -1615,6 +1618,7 @@ function startWorkout(workspace,request,shadow){
     const issued=issueWorkout({workoutId:request.workoutId,planRevision:String(plan.revision),
         planId:plan.id,weekId:week.id,dayId:session.dayId,issuedAt:request.issuedAt,
         exercises,executionGroups:structuredClone(session.executionGroups??[]),
+        ...(discoverySequence!==undefined?{percentageDiscoverySequence:discoverySequence}:{}),
         allowSupersets:(week.constructionLimits?.swapPolicy?.allowSupersets??plan.preferences.allowSupersets)===true,
         ...(shadow?{legacyPercentageShadow:true}:{}),
         ...(shortReview?{shortSession:shortReview}:{}),

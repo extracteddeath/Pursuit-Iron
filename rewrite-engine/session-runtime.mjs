@@ -262,6 +262,9 @@ function issueWorkoutWithPolicy(input,replaying){
     if(!replaying)input={...input,restTimerPolicy:'exact-source-v2'};
     if(input.freestyle!==undefined&&!validFreestyleIssuance(input)||input.planRevision==='freestyle-v1'&&!input.freestyle)
         return refuse('INVALID_FREESTYLE_ISSUANCE');
+    if(input.percentageDiscoverySequence!==undefined&&(input.percentageDiscoverySequence!=='per-slot-v1'||
+        input.exercises.filter(e=>e?.deferredPercentage).length!==2||!input.planId||input.freestyle))
+        return refuse('INVALID_PERCENTAGE_DISCOVERY_SEQUENCE');
     const contextFields=['planId','weekId','dayId'];
     if(contextFields.some(k=>input[k]!==undefined)&&!contextFields.every(k=>key(input[k])))
         return refuse('INCOMPLETE_WORKOUT_PLAN_CONTEXT');
@@ -1107,7 +1110,8 @@ function reduceWorkoutInternal(state,event,replay){
             return refuse('DEFERRED_PERCENTAGE_COMPOSITION_REQUIRES_REVIEW');
         const unresolved=deferred.some(e=>!state.percentageDiscoveries?.some(d=>d.slotId===e.identity.slotId));
         if(unresolved&&row&&!ex&&['complete','skip'].includes(event.type))return refuse('CALIBRATION_MUST_BE_RESOLVED_FIRST');
-        if(deferred.length>1&&unresolved&&row?.kind==='working'&&['complete','skip'].includes(event.type))
+        if(deferred.length>1&&unresolved&&row?.kind==='working'&&['complete','skip'].includes(event.type)&&
+            state.issuance.percentageDiscoverySequence!=='per-slot-v1')
             return refuse('ALL_PERCENTAGE_CALIBRATIONS_REQUIRE_APPROVAL');
         if(event.type==='finish'&&unresolved)
             return refuse('DEFERRED_PERCENTAGE_APPROVAL_REQUIRED');

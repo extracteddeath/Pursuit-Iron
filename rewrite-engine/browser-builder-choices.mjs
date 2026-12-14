@@ -160,8 +160,6 @@ export function removeBuilderBlock(q,index){
         Array.isArray(a.percentageStages)&&index<a.percentageStages.length?{...a,percentageStages:a.percentageStages.filter((_,i)=>i!==index)}:a)};
 }
 export function unresolvedBuilderAnchors(q){
-    if(q.weeklyVolumeRamp==='flat'&&(q.operation!=='create_program'||q.phases.length!==1||q.phases[0].phase!=='hypertrophy_accumulation'||
-        !['full_body','upper_lower','ppl','ulppl','pplul','custom','full_body_patterns'].includes(q.split)))return fail('FLAT_VOLUME_RAMP_ORDINARY_FINITE_HYPERTROPHY_REQUIRED');
     const days=builderDays(q.split,q.count,q.customDayIntents);
     return q.anchors.filter(a=>!days.some(d=>d.id===a.dayId));
 }
@@ -184,6 +182,8 @@ export function normalizeBuilderChoices(q){
         q.phases.some(p=>!BUILDER_PHASES.includes(p.phase)||!integer(p.weeks,1,104))||
         q.phases.reduce((n,p)=>n+p.weeks,0)>104||
         q.operation==='create_program'&&q.phases.length!==1)return fail('INVALID_BUILDER_CHOICES');
+    if(q.weeklyVolumeRamp==='flat'&&(q.operation!=='create_program'||q.phases.length!==1||q.phases[0].phase!=='hypertrophy_accumulation'||
+        !['full_body','upper_lower','ppl','ulppl','pplul','custom','full_body_patterns'].includes(q.split)))return fail('FLAT_VOLUME_RAMP_ORDINARY_FINITE_HYPERTROPHY_REQUIRED');
     const days=builderDays(q.split,q.count,q.customDayIntents).map(d=>({...d,maximumSeconds:q.minutes*60,
         overheadSeconds:420,maxVisits:12,maxBarbellVisits:q.barbellCap}));
     if(!days.length)return fail('INVALID_SPLIT_FREQUENCY');

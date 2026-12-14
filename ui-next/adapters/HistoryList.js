@@ -4,6 +4,8 @@
 // historyPlans / historyExercises); search matches exercise and program names;
 // "This month" and "With PRs" narrow the loaded page. Calendar view marks
 // training days of a month (from/to filter). Rows open Session.
+// "Imported" shows CSV reference history (readCsvHistoryImports): grouped per
+// imported workout, labelled reference-only; it never feeds coaching.
 import {Adapter} from '../board.js';
 import {exerciseName,sessionTitle} from '../models/today.mjs';
 
@@ -14,7 +16,16 @@ const monday=t=>{const d=new Date(t);d.setHours(0,0,0,0);return d.getTime()-((d.
 export class HistoryListAdapter extends Adapter{
     constructor(ctx){super(ctx);const n=new Date();
         this.state={view:0,q:'',plan:'',ex:'',month:false,prs:false,cal:{y:n.getFullYear(),m:n.getMonth()},day:null,toast:''};this.list=[];this.more=false;this.meta=null;}
-    mount(){void this.load(true);}
+    mount(){void this.load(true);void this.loadImports();}
+    async loadImports(){
+        if(!this.session.readCsvHistoryImports)return;
+        const rows=[];
+        for(let off=0;off<50000;off+=100){
+            const r=await this.fetch(rev=>this.session.readCsvHistoryImports({workspaceRevision:rev,offset:off,limit:100}));
+            if(r?.status!=='csv_reference_history_ready')break;rows.push(...r.rows);if(!r.hasMore)break;}
+        const by=new Map();for(const r of rows){const g=by.get(r.workout)??{date:r.date,program:r.program,ex:new Set(),sets:0};g.ex.add(r.exercise);if(r.status==='performed'&&r.kind==='working')g.sets++;by.set(r.workout,g);}
+        this.imports=[...by.values()].sort((a,b)=>a.date<b.date?1:-1);this.forceUpdate();
+    }
     filter(){const S=this.state,f={};
         if(S.plan)f.planId=S.plan;if(S.ex)f.exerciseId=S.ex;
         if(S.view===1){const a=new Date(S.cal.y,S.cal.m,1),b=new Date(S.cal.y,S.cal.m+1,0);f.from=ymd(a);f.to=ymd(b);}
@@ -52,7 +63,8 @@ export class HistoryListAdapter extends Adapter{
             let g=groups.at(-1);if(!g||g.t!==t){g={t,rows:[]};groups.push(g);}g.rows.push(toRow(w));}
         const plans=this.meta?.historyPlans??[],exs=this.meta?.historyExercises??[];
         const planName=p=>p.name??p.label??'Program';
-        const chips=[
+        const imp=this.imports??[];
+        const chips=[...(imp.length?[chip('Imported · '+imp.length,S.imp,()=>set({imp:!S.imp,view:0}))]:[]),
             ...plans.slice(0,4).map(p=>{const id=p.id??p.planId;return chip(planName(p),S.plan===id,()=>set({plan:S.plan===id?'':id},true));}),
             ...(S.ex?[chip(exerciseName(scr,S.ex),true,()=>set({ex:''},true))]:[]),
             ...(S.view===0?[chip('This month',S.month,()=>set({month:!S.month})),chip('With PRs',S.prs,()=>set({prs:!S.prs}))]:[])];
@@ -73,7 +85,9 @@ export class HistoryListAdapter extends Adapter{
             q:S.q,setQ:e=>{const v=e.target.value;this.setState({q:v});},
             chips:hit&&!S.ex?[chip('Only '+exerciseName(scr,hit),false,()=>set({ex:hit,q:''},true)),...chips]:chips,
             isCal:S.view===1,monthTxt:first.toLocaleDateString('en-US',{month:'long',year:'numeric'}),cal,prevM:()=>shift(-1),nextM:()=>shift(1),
-            groups:S.view===1&&!S.day?[]:groups,
+            groups:S.imp?(()=>{const q=S.q.trim().toLowerCase(),gs=[];for(const g of imp){if(q&&!(g.program+' '+[...g.ex].join(' ')).toLowerCase().includes(q))continue;
+                const t=new Date(g.date+'T12:00:00').toLocaleDateString('en-US',{month:'long',year:'numeric'});const T='Imported · '+t;let G=gs.at(-1);if(!G||G.t!==T){G={t:T,rows:[]};gs.push(G);}
+                G.rows.push({n:new Date(g.date+'T12:00:00').toLocaleDateString('en-US',{weekday:'short',day:'numeric'})+' · '+g.program,d:g.sets+' sets · '+[...g.ex].slice(0,3).join(', ')+(g.ex.size>3?' +'+(g.ex.size-3):'')+' · reference only',href:'HistoryList.dc.html'});}return gs;})():S.view===1&&!S.day?[]:groups,
             empty:this.meta&&!rows.length&&(S.view===0||S.day),emptyTxt:S.view===1?'Nothing logged that day.':'Try a different word or clear filters.',
             clear:()=>set({q:'',plan:'',ex:'',month:false,prs:false,day:null},true),
             hasOlder:this.more&&S.view===0,older:()=>void this.load(false),

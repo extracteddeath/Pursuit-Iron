@@ -700,3 +700,92 @@ test('native phase reconstruction replays actual high-volume hypertrophy to stre
         productiveSets:source.weeks.map(x=>x.audit.workingSets),destinationSets:round.map(x=>x.audit.workingSets),bothEvidenceWeeks:true,
         exactRecipe:true,exactScope:true,suffix:true,optimize:true,refresh:true,screenCommands:true,missingActualRefused:true,tamperedTemplateRefused:true,lockedScopeRefused:true,immutableHistory:true}));
 });
+
+test('actual fixed terminal peak cycle converts to Auto Coach and restores productive dose',async()=>{
+    const {createTrainingScreenSession}=await import('./browser-training-screen.mjs');
+    const {createBrowserTrainingController}=await import('./browser-training-controller.mjs');
+    const q=input(),strength={...structuredClone(q.phases[0]),id:'fixed-strength',phase:'strength_accumulation',weeks:3};
+    const peak={...structuredClone(strength),id:'fixed-peak',phase:'peak',weeks:2,
+        anchors:strength.anchors.map(a=>({...a,sets:2}))};
+    q.phases=[strength,peak];
+    const prefs={split:'ulppl',includeWarmups:false};
+    const initial={revision:0,plans:[],history:[{id:'retained'}]};
+    const review=await reviewPlanOperation(initial,{operation:'create_cycle',expectedWorkspaceRevision:0,targetPolicyVersion:'rewrite-v1',
+        newPlanId:'p1',preferences:prefs,construction:{kind:'automatic',preferences:prefs,input:q},
+        calendar:{mode:'flexible'},recordConstructionRecipe:true});
+    assert.equal(review.status,'operation_review',JSON.stringify(review).slice(0,5000));
+    let w=(await accept(initial,review)).workspace,ordinal=0,serial=0,lastCompletion=0,day='2027-01-01';
+    const store={read:async()=>structuredClone(w),compareAndSwap:async(expected,next)=>{
+        if(expected.revision!==w.revision||expected.fingerprint!==await fingerprint(w))return false;
+        w=structuredClone(next);return true;}};
+    const reopen=()=>createTrainingScreenSession(createBrowserTrainingController(store),{today:()=>day,
+        clock:()=>({timebaseId:'fixed-peak',wallMs:Date.parse(day+'T15:00Z'),elapsedMs:0}),newId:()=> 'fixed-peak-'+(++serial)});
+    let screen=reopen();await screen.read();
+    const strategy={goal:'powerbuilding',phases:[{phase:'hypertrophy_accumulation',weeks:4},{phase:'strength_accumulation',weeks:3},{phase:'peak',weeks:2}]};
+    const convert=phaseStrategy=>screen.reviewPlanSettings({workspaceRevision:w.revision,kind:'coaching',preset:'auto_coach',permissions:{phase:true},
+        ...(phaseStrategy?{phaseStrategy}:{})});
+    assert.equal((await convert()).reason,'EXACT_TERMINAL_PEAK_PHASE_STRATEGY_REQUIRED');
+    const before=structuredClone(w),converted=await convert(strategy);
+    assert.equal(converted.status,'operation_review',JSON.stringify(converted).slice(0,4000));
+    assert.deepEqual(converted.proposal.plan.weeks,before.plans[0].weeks);
+    assert.deepEqual(converted.proposal.plan.calendar,before.plans[0].calendar);
+    assert.deepEqual(w,before);
+    const forged=structuredClone(converted);forged.proposal.plan.preferences.goal='strength';forged.approvalFingerprint=await fingerprint(forged.proposal);
+    assert.notEqual((await accept(w,forged)).status,'operation_applied_for_persistence');
+    assert.equal((await screen.acceptPlanSettings({accepted:true,fingerprint:converted.approvalFingerprint})).status,'transaction_committed');
+    assert.equal((await screen.undoPlanSettings({workspaceRevision:w.revision,accepted:true})).status,'transaction_undone');
+    const again=await convert(strategy);assert.equal(again.status,'operation_review');
+    assert.equal((await screen.acceptPlanSettings({accepted:true,fingerprint:again.approvalFingerprint})).status,'transaction_committed');
+    w=JSON.parse(JSON.stringify(w));screen=reopen();await screen.read();
+    assert.equal((await screen.reviewNextBlock({workspaceRevision:w.revision})).reason,'TRAINING_BOUNDARY_NOT_COMPLETED');
+    const inventory={kind:'grid',unit:'lb',minimum:5,maximum:300,increment:5};
+    const performNext=(finish=true)=>{
+        const p=w.plans[0],entry=p.calendar.entries.find(e=>e.status==='planned'),week=p.weeks.find(x=>x.id===entry.weekId),s=week.sessions.find(d=>d.dayId===entry.dayId);
+        day=new Date(Date.UTC(2027,0,1+7*(entry.absoluteWeek-1)+week.sessions.indexOf(s))).toISOString().slice(0,10);
+        const equipment=s.exercises.map(e=>({slotId:e.slotId,gymId:'sim-gym',equipmentInstanceId:'sim:'+e.exerciseId,attachmentId:'none',inventory,
+            ...(!(w.coachingReceipts??[]).some(r=>r.identity.slotId===e.slotId&&r.identity.exerciseId===e.exerciseId)?{calibrationLoad:100}:{})}));
+        const req={expectedWorkspaceRevision:w.revision,expectedPlanRevision:p.revision,planId:p.id,sessionId:entry.id,workoutId:'fixed-peak-workout-'+(++ordinal),today:day,issuedAt:Date.parse(day+'T15:00Z'),equipment};
+        let result=startScheduledWorkout(w,req),approved=0;
+        while(result.status!=='training_ready'&&['POST_PEAK_ACCESSORY_RESTORATION_APPROVAL_REQUIRED','POST_PEAK_STRENGTH_RESTORATION_APPROVAL_REQUIRED'].includes(result.reason)){
+            const b=equipment.find(x=>x.slotId===result.detail.slotId);assert.ok(b&&!b.restoration&&++approved<=equipment.length);
+            b.restoration={approved:true,...structuredClone(result.detail)};result=startScheduledWorkout(w,req);
+        }
+        assert.equal(result.status,'training_ready',JSON.stringify({week:week.absoluteWeek,day:s.dayId,result}).slice(0,4000));
+        w=result.workspace;
+        if(!finish)return {result,approved};
+        const apply=(type,extra={})=>{const live=w.activeWorkout,r=applyScheduledWorkoutEvent(w,{expectedWorkspaceRevision:w.revision,today:day,event:{
+            id:'event-'+live.revision,workoutId:live.workoutId,expectedRevision:live.revision,at:live.lastEventAt+1000,type,...extra}});
+            assert.equal(r.status,'training_ready',JSON.stringify(r).slice(0,4000));w=r.workspace;};
+        for(const row of w.activeWorkout.rows)apply('complete',{rowId:row.id,actual:{load:row.target.load,reps:row.target.reps,rir:row.target.rir,unit:row.target.unit}});
+        apply('finish');lastCompletion=w.finishedWorkouts.at(-1).finishedAt;
+    };
+    while(w.plans[0].weeks.some(x=>x.status!=='completed'))performNext();
+    assert.equal(ordinal,25);
+    day='2027-02-05';w=JSON.parse(JSON.stringify(w));screen=reopen();await screen.read();
+    const clean=structuredClone(w),baseline=w.plans[0].weeks[2],taper=w.plans[0].weeks[4];
+    w.coachingReceipts.find(r=>r.weekId===baseline.id).sets[0].reps++;
+    const damaged=structuredClone(w);screen=reopen();await screen.read();
+    const refused=await screen.reviewNextBlock({workspaceRevision:w.revision});
+    assert.equal(refused.status,'renewal_waiting',JSON.stringify(refused).slice(0,4000));
+    assert.equal(refused.detail.review.reason,'EXACT_TERMINAL_PEAK_PRODUCTIVE_EVIDENCE_REQUIRED');
+    assert.deepEqual(w,damaged);
+    w=structuredClone(clean);screen=reopen();await screen.read();
+    const renewal=await screen.reviewNextBlock({workspaceRevision:w.revision});
+    assert.equal(renewal.status,'renewal_review_ready',JSON.stringify(renewal).slice(0,5000));
+    assert.equal(renewal.action,'review_next_phase');
+    const selection=renewal.review.proposal.transition.phaseSelection;
+    assert.equal(selection.productiveDoseBaselineWeekId,baseline.id);assert.equal(selection.nextPhase,'hypertrophy_accumulation');
+    const appended=renewal.review.proposal.plan.weeks.slice(5);
+    assert.equal(appended.length,4);
+    assert.ok(appended.every(x=>x.audit.status==='pass'&&x.audit.workingSets>=baseline.audit.workingSets*.65));
+    assert.deepEqual(w,clean);
+    assert.equal((await screen.acceptPlanSettings({accepted:true,fingerprint:renewal.review.approvalFingerprint})).status,'transaction_committed');
+    assert.deepEqual(w.plans[0].weeks.slice(0,5),clean.plans[0].weeks);
+    assert.deepEqual(w.coachingReceipts,clean.coachingReceipts);assert.deepEqual(w.finishedWorkouts,clean.finishedWorkouts);
+    w=JSON.parse(JSON.stringify(w));screen=reopen();await screen.read();
+    const issued=performNext(false);
+    assert.equal(w.activeWorkout.issuance.weekId,w.plans[0].weeks[5].id);
+    console.log('M3E_FIXED_TERMINAL_PEAK_RENEWAL',JSON.stringify({actualScreen:true,completedWorkouts:25,peakWeeks:2,
+        exactProductiveEvidence:true,corruptBaselineRefused:true,baselineSets:baseline.audit.workingSets,taperSets:taper.audit.workingSets,
+        resumedSets:appended.map(x=>x.audit.workingSets),renewedIssuance:true,restorationApprovals:issued.approved,historyUnchanged:true,undoReapply:true,coldReplay:true}));
+});

@@ -297,7 +297,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
                 const result=continuousPreset(preset,permissions);
                 if(result.status!=='continuous_ready')return result;
                 request={...request,operation:'configure_continuous',configuration:result.configuration,
-                    ...(!p.continuous?{conversion:'after_current_block'}:{})};
+                    ...(!p.continuous?{conversion:'after_current_block',...(phaseStrategy!==undefined?{phaseStrategy:structuredClone(phaseStrategy)}:{})}:{})};
             }else if(kind==='future_intent'){
                 request={...request,operation:'configure_future_intent',futureIntent:structuredClone(futureIntent)};
             }else if(kind==='peak_event'){

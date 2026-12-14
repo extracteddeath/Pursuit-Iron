@@ -67,7 +67,10 @@ export async function deriveBrowserRenewalInputs(plan,catalog,blockId,{verifiedL
             return fail('REVIEWED_RENEWAL_CONSTRAINTS_REQUIRED');
         if(!exit||history.some(w=>w.status!=='completed')||!blockId||history.some(w=>w.blockId===blockId))
             return fail('TRAINING_BOUNDARY_NOT_COMPLETED');
-        const productive=exit.phase==='recovery'?history.at(-2):exit;
+        const peakExit=exit.phase==='peak'&&recipe?.kind==='automatic'&&recipe.input.phases.at(-1)?.id===exit.blockId&&plan.preferences?.phaseStrategy;
+        const productive=peakExit?history.slice(0,history.findIndex(w=>w.blockId===exit.blockId)).findLast(w=>!['peak','recovery'].includes(w.phase)):
+            exit.phase==='recovery'?history.at(-2):exit;
+        if(!productive)return fail('PRE_PEAK_PRODUCTIVE_BASELINE_REQUIRED');
         const original=verifiedLegacyProductiveBounds?{status:'bounds_ready',bounds:verifiedLegacyProductiveBounds}:
             recipe.kind==='automatic'?referenceAthleteBounds(recipe.input.athlete):{status:'bounds_ready',bounds:recipe.input.athleteDoseBounds};
         if(original.status!=='bounds_ready')return fail('PRODUCTIVE_DOSE_BOUNDS_REQUIRED');

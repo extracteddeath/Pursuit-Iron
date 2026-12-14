@@ -154,6 +154,11 @@ jobs:
           set -o pipefail
           node --test --test-name-pattern='advanced direct session caps constrain' rewrite-engine/browser-builder-draft.test.mjs | tee "$RUNNER_TEMP/feedback-caps.log"
           grep -F 'M3E_ADVANCED_DIRECT_SESSION_CAPS' "$RUNNER_TEMP/feedback-caps.log"
+      - name: Actual terminal peak fixed cycle renewal
+        run: |
+          set -o pipefail
+          node --test --test-name-pattern='actual fixed terminal peak cycle converts' rewrite-engine/coach-phase.test.mjs | tee "$RUNNER_TEMP/feedback-fixed-peak.log"
+          grep -F '# M3E_FIXED_TERMINAL_PEAK_RENEWAL ' "$RUNNER_TEMP/feedback-fixed-peak.log"
       - name: Actual fixed native program to Auto Coach conversion
         run: |
           set -o pipefail

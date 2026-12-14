@@ -2787,11 +2787,28 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
                 const blocks=new Set(source.weeks.map(w=>w.blockId));
                 const multiBlock=blocks.size>1;
                 const terminalBlockId=source.weeks.at(-1)?.blockId;
-                const supportedPhase=w=>w.blockId===terminalBlockId?['hypertrophy_accumulation','strength_accumulation'].includes(w.phase):
+                const terminalPeak=source.weeks.at(-1)?.phase==='peak';
+                let peakStrategy=null;
+                if(terminalPeak){
+                    const q=request.phaseStrategy;
+                    if(!q||Object.keys(q).sort().join(',')!=='goal,phases'||!configuration?.permissions?.phase||
+                        !['powerbuilding','strength'].includes(q.goal))
+                        return fail('EXACT_TERMINAL_PEAK_PHASE_STRATEGY_REQUIRED');
+                    peakStrategy=reviewCoachPhaseStrategy(q.goal,q.phases);
+                    const firstPeak=source.weeks.findIndex(w=>w.blockId===terminalBlockId),baseline=source.weeks[firstPeak-1];
+                    const priorPhase=q.goal==='powerbuilding'?'strength_accumulation':'intensification';
+                    if(peakStrategy.status!=='phase_strategy_ready'||!multiBlock||!baseline||baseline.phase!==priorPhase||
+                        source.weeks.length-firstPeak<2||source.weeks.length-firstPeak!==peakStrategy.phaseStrategy.weeksByPhase.peak||
+                        source.weeks.some(w=>!Object.hasOwn(peakStrategy.phaseStrategy.weeksByPhase,w.phase))||
+                        !baseline.sessions.some(s=>s.exercises.some(e=>e.prescription.role==='primary_strength')))
+                        return fail('EXACT_TERMINAL_PEAK_PRODUCTIVE_BASELINE_REQUIRED');
+                }else if(request.phaseStrategy!==undefined)return fail('TERMINAL_PEAK_STRATEGY_SCOPE_REQUIRED');
+                const supportedPhase=w=>terminalPeak?Object.hasOwn(peakStrategy.phaseStrategy.weeksByPhase,w.phase):
+                    w.blockId===terminalBlockId?['hypertrophy_accumulation','strength_accumulation'].includes(w.phase):
                     ['foundation','mixed_accumulation','hypertrophy_accumulation','strength_accumulation'].includes(w.phase);
                 const supportedRole=(w,p)=>['hypertrophy_compound','hypertrophy_isolation'].includes(p.role)||
-                    (w.phase==='strength_accumulation'||w.blockId!==terminalBlockId&&['foundation','mixed_accumulation'].includes(w.phase))&&
-                    ['primary_strength','secondary_strength'].includes(p.role)&&!p.straightCurve;
+                    (terminalPeak||w.phase==='strength_accumulation'||w.blockId!==terminalBlockId&&['foundation','mixed_accumulation'].includes(w.phase))&&
+                    ['primary_strength','secondary_strength'].includes(p.role)&&(terminalPeak||!p.straightCurve);
                 // A terminal strength boundary must remain an ordinary double-progression
                 // prescription, not a percentage, wave or top/backoff program masquerading as one.
                 const terminalStrength=source.weeks.at(-1)?.phase==='strength_accumulation';
@@ -2814,15 +2831,21 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
                 const saved=await restoreSavedConstruction(source,catalog);
                 if(saved.status!=='saved_construction_ready')return fail('FIXED_COACH_CONVERSION_REQUIRES_VERIFIED_RECIPE',saved);
                 const next={...structuredClone(source),revision:source.revision+1,kind:'continuous',continuous:structuredClone(configuration)};
+                if(terminalPeak){
+                    if(saved.construction.kind!=='automatic')return fail('TERMINAL_PEAK_AUTOMATIC_RECIPE_REQUIRED');
+                    next.preferences={...next.preferences,goal:peakStrategy.goal,phaseStrategy:peakStrategy.phaseStrategy};
+                    next.constructionRecipe.preferencesFingerprint=await fingerprint(next.preferences);
+                }
                 // Prove that the exact recipe has a usable renewal boundary
                 // before granting conversion. This probe is read-only;
                 // it never marks the actual stored weeks completed.
                 const {deriveBrowserRenewalInputs}=await import('./browser-renewal-inputs.mjs');
                 const probe={...next,weeks:next.weeks.map(w=>({...w,status:'completed'}))};
                 const inputs=await deriveBrowserRenewalInputs(probe,catalog,'coach-conversion-probe:'+source.id);
-                if(inputs.status!=='renewal_inputs_ready')return fail('FIXED_COACH_CONVERSION_RENEWAL_UNAVAILABLE',inputs);
+                if(inputs.status!=='renewal_inputs_ready'||terminalPeak&&!inputs.templates.review_next_phase)return fail('FIXED_COACH_CONVERSION_RENEWAL_UNAVAILABLE',inputs);
                 return envelopeReview(workspace,request,source,next,[{kind:'coaching_mode',from:'fixed',to:'auto_coach',
                     effective:multiBlock?'after_existing_cycle':'after_current_block'}],null,{fixedCoachConversionRequest:structuredClone(request),
+                    ...(terminalPeak?{terminalPeakStrategy:structuredClone(peakStrategy.phaseStrategy)}:{}),
                     boundaryBlockId:source.weeks.at(-1).blockId,boundaryWeekId:source.weeks.at(-1).id,metadataOnly:true});
             }
             const reviewed=op==='migrate_continuous'?reviewLegacyContinuous(source,request):
@@ -3133,6 +3156,13 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
                 const baseline=planWeekHistory(source).find(w=>w.id===phaseSelection.productiveAnchorWeekId);
                 if(!baseline||baseline.status!=='completed'||['peak','recovery'].includes(baseline.phase))
                     return fail('PRE_PEAK_PRODUCTIVE_BASELINE_REQUIRED');
+                // A native fixed terminal peak converted to Coach must
+                // prove its productive source as well as the taper window.
+                // Do not infer the productive dose from a recipe alone.
+                if(source.constructionRecipe?.kind==='automatic'&&source.constructionRecipe.input.phases.at(-1)?.id===exit.blockId&&source.calendar){
+                    const problem=await exactOrdinaryMaintenanceEvidence(workspace,source,[baseline,...source.weeks.slice(-2)]);
+                    if(problem)return fail('EXACT_TERMINAL_PEAK_PRODUCTIVE_EVIDENCE_REQUIRED',problem);
+                }
                 constructionInput.predecessorWeek=baseline;
             }else constructionInput.predecessorWeek=exit;
             if(phaseSelection&&constructionInput.predecessorWeek.sessions.some(s=>s.executionGroups?.length))
@@ -3729,7 +3759,9 @@ export async function applyPlanOperation(workspace,review,approval){
         if(updates.has(p.operation)){
             if(!current||current.id!==p.sourcePlanId||current.revision!==p.sourcePlanRevision||
                 p.plan.revision!==current.revision+1)return fail('STALE_SOURCE');
-            if(!['advance_legacy_queued_round','advance_future_intent','advance_future_topology','configure_workout_reviews','rename_program','configure_phase_strategy'].includes(p.operation)&&!same(current.preferences,p.plan.preferences))return fail('PROTECTED_PLAN_CHANGED');
+            const reviewedPeakConversion=p.operation==='configure_continuous'&&!current.continuous&&
+                current.weeks.at(-1)?.phase==='peak'&&p.transition?.terminalPeakStrategy&&p.transition?.fixedCoachConversionRequest?.phaseStrategy;
+            if(!reviewedPeakConversion&&!['advance_legacy_queued_round','advance_future_intent','advance_future_topology','configure_workout_reviews','rename_program','configure_phase_strategy'].includes(p.operation)&&!same(current.preferences,p.plan.preferences))return fail('PROTECTED_PLAN_CHANGED');
             if(!['configure_future_intent','advance_future_intent'].includes(p.operation)&&!same(current.futureBlockIntent??null,p.plan.futureBlockIntent??null))
                 return fail('FUTURE_INTENT_DRAFT_PROTECTED');
             if(p.operation==='advance_future_topology'){

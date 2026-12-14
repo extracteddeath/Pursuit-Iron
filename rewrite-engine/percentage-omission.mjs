@@ -92,3 +92,21 @@ export function verifySameWorkoutPercentageBasis(workspace,basis,asOf){
         ['receipts','extensionReceipts','warmupReceipts'].every(k=>JSON.stringify(receipts[k])===
             JSON.stringify((workspace[k==='receipts'?'coachingReceipts':k]??[]).filter(r=>r.workoutId===d.workoutId)));
 }
+
+// A completed external calibration used for replacement must still replay
+// at issuance; a plausible stored discovery object is not enough.
+export function verifyInitialPercentageReplacementSource(workspace,basis,asOf){
+    if(basis?.staleReplacement===undefined)return true;
+    const d=basis.discovery,matches=(workspace.finishedWorkouts??[]).filter(w=>w.workoutId===d?.workoutId);
+    if(matches.length!==1||d?.policyVersion!=='initial-percentage-discovery-v1')return false;
+    const snapshot=matches[0],replay=restoreWorkout(snapshot);
+    if(replay.status!=='session_ready'||replay.state.status!=='finished'||!snapshot.issuance?.freestyle||
+        snapshot.finishedAt>asOf||JSON.stringify(replay.state)!==JSON.stringify(snapshot))return false;
+    const row=replay.state.rows.find(r=>r.id===d.rowId);
+    if(row?.kind!=='working'||row.status!=='performed'||row.completedAt!==d.completedAt||
+        JSON.stringify(row.identity)!==JSON.stringify(d.sourceIdentity)||JSON.stringify(row.actual)!==JSON.stringify(d.actual)||
+        row.injuryLoadProtection||row.manualSupplementalSet)return false;
+    const receipts=workoutReceipts(replay.state);
+    return receipts.status==='receipts_ready'&&['receipts','extensionReceipts','warmupReceipts'].every(k=>JSON.stringify(receipts[k])===
+        JSON.stringify((workspace[k==='receipts'?'coachingReceipts':k]??[]).filter(r=>r.workoutId===snapshot.workoutId)));
+}

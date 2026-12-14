@@ -8,7 +8,7 @@ import {deriveRecoveryConstruction} from './recovery-construction.mjs';
 import {review531WaveAppend} from './531-wave-append.mjs';
 import {validAccessoryRecoveryWeek} from './accessory-recovery.mjs';
 import {reviewPercentageRecalibration} from './percentage-recalibration.mjs';
-import {reviewTrainingMax,validTrainingMaxRegistry,reviewInitialPercentageEquipmentRebind} from './training-max.mjs';
+import {reviewTrainingMax,validTrainingMaxRegistry,reviewInitialPercentageEquipmentRebind,reviewStaleInitialTrainingMaxReplacement} from './training-max.mjs';
 import {configurePeakEvent,validPeakEvent,reviewPeakEvent} from './peak-event.mjs';
 import {validateCalendar,initializeCalendar,changeCalendar,extendCalendar,reconcileCalendarWeeks} from './training-calendar.mjs';
 import {planWeekHistory,validatePlanHistory,appendContinuousWeeks,ACTIVE_WEEK_LIMIT} from './continuous-history.mjs';
@@ -2759,6 +2759,13 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
         }
         if(op==='configure_training_max'){
             if(request.targetPolicyVersion!==source.policyVersion)return fail('TRAINING_MAX_CANNOT_UPGRADE_ENGINE');
+            if(request.trainingMax?.action==='replace_stale'){
+                const replacement=reviewStaleInitialTrainingMaxReplacement({workspace,plan:source,request:request.trainingMax});
+                if(replacement.status!=='stale_training_max_replacement_review')return fail('STALE_TRAINING_MAX_REPLACEMENT_UNRESOLVED',replacement);
+                return await envelopeReview(workspace,request,source,replacement.plan,
+                    [{kind:'training_max',basis:replacement.basis,previousBasis:replacement.reviewed.previousBasis}],null,
+                    {staleMaxReplacement:replacement,request:structuredClone(request.trainingMax)});
+            }
             const reviewed=reviewTrainingMax({workspace,plan:source,request:request.trainingMax});
             if(reviewed.status!=='training_max_review'){
                 if(request.trainingMax?.reconstructEarnedStage===true&&reviewed.reason==='GZCLP_NEXT_STAGE_CONSTRUCTION_REQUIRED')
@@ -3944,7 +3951,13 @@ export async function applyPlanOperation(workspace,review,approval){
                 if(reviewed.status!=='percentage_equipment_rebind_review'||!same(reviewed,p.transition.equipmentRebind)||!same(reviewed.plan,p.plan))
                     return fail('PERCENTAGE_EQUIPMENT_REBIND_REVIEW_CHANGED');
             }else if(p.operation==='configure_training_max'){
-                if(p.transition?.earnedStageReconstruction){
+                if(p.transition?.request?.action==='replace_stale'){
+                    const rebuilt=await reviewPlanOperation(workspace,{operation:'configure_training_max',sourcePlanId:current.id,
+                        expectedWorkspaceRevision:workspace.revision,expectedPlanRevision:current.revision,targetPolicyVersion:current.policyVersion,
+                        trainingMax:p.transition.request});
+                    if(rebuilt.status!=='operation_review'||rebuilt.approvalFingerprint!==review.approvalFingerprint)
+                        return fail('STALE_TRAINING_MAX_REPLACEMENT_REVIEW_CHANGED');
+                }else if(p.transition?.earnedStageReconstruction){
                     const rebuilt=await reviewPlanOperation(workspace,{operation:'configure_training_max',sourcePlanId:current.id,
                         expectedWorkspaceRevision:workspace.revision,expectedPlanRevision:current.revision,targetPolicyVersion:current.policyVersion,
                         trainingMax:p.transition.request});

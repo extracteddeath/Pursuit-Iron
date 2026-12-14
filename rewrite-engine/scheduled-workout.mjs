@@ -1,5 +1,5 @@
 import {reservedRemovedWorkoutIds} from './finished-workout-removal-journal.mjs';
-import {verifiedPercentageLateEntry,verifiedUnissuedFirstWeekSlot,verifySameWorkoutPercentageBasis} from './percentage-omission.mjs';
+import {verifiedPercentageLateEntry,verifiedUnissuedFirstWeekSlot,verifySameWorkoutPercentageBasis,verifyInitialPercentageReplacementSource} from './percentage-omission.mjs';
 export {verifySameWorkoutPercentageBasis} from './percentage-omission.mjs';
 import {deferredPercentageTargets,sameWorkoutPercentageReview,discoveryPolicy} from './same-workout-percentage.mjs';
 import {reviewExerciseAlternatives} from './exercise-alternatives.mjs';
@@ -1059,6 +1059,8 @@ function startWorkout(workspace,request,shadow){
                 (b.percentageBasis!==undefined&&JSON.stringify(b.percentageBasis)!==JSON.stringify(registered))))
                 return fail('REGISTERED_TRAINING_MAX_REQUIRED',e.slotId);
             const basis=registered??b.percentageBasis;
+            if(!verifyInitialPercentageReplacementSource(workspace,basis,request.issuedAt)||basisHistory.some(x=>!verifyInitialPercentageReplacementSource(workspace,x.basis,request.issuedAt)))
+                return fail('INITIAL_PERCENTAGE_SOURCE_RECONCILIATION_REQUIRED',e.slotId);
             if(!verifySameWorkoutPercentageBasis(workspace,basis,request.issuedAt)||basisHistory.some(x=>!verifySameWorkoutPercentageBasis(workspace,x.basis,request.issuedAt)))
                 return fail('SAME_WORKOUT_PERCENTAGE_SOURCE_RECONCILIATION_REQUIRED',e.slotId);
             const reviewed=reviewProtocolLoads({protocol,basis,identity,planId:plan.id,

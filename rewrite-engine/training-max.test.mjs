@@ -815,5 +815,29 @@ test('actual registered stale initial training max proposal requires fresh compl
         equipment:[{slotId:identity.slotId,gymId:'g',equipmentInstanceId:'bar',attachmentId:'none',inventory}]});
     assert.equal(issued.status,'training_ready',JSON.stringify(issued));
     assert.equal(reviewStaleInitialTrainingMax({workspace:issued.workspace,plan:issued.workspace.plans[0],request:request()}).reason,'STALE_MAX_EXACT_REVIEW_REQUIRED');
+    const scopeId=JSON.stringify(['s1',identity.slotId,identity.exerciseId]),args={workspaceRevision:w.revision,scopeId,gymId:'g',
+        equipmentInstanceId:'bar',attachmentId:'none',mode:'replace_stale',discoverySource:source,trainingMaxPercent:85,load:120.55};
+    const discovery=await screen.readPercentageDiscovery({...args,planId:'p'});
+    assert.equal(discovery.status,'stale_training_max_review',JSON.stringify(discovery));
+    const preview=await screen.reviewInitialPercentageBasis(args);
+    assert.equal(preview.status,'operation_review',JSON.stringify(preview));assert.deepEqual(w,before);
+    assert.equal((await screen.acceptPlanSettings({accepted:false,fingerprint:preview.approvalFingerprint})).reason,'EXACT_PLAN_SETTINGS_APPROVAL_REQUIRED');
+    assert.deepEqual(w,before);
+    const wrong=await screen.reviewInitialPercentageBasis({...args,load:125});assert.notEqual(wrong.status,'operation_review');
+    const accepted=await screen.reviewInitialPercentageBasis(args);assert.equal(accepted.status,'operation_review',JSON.stringify(accepted));
+    const applied=await screen.acceptPlanSettings({accepted:true,fingerprint:accepted.approvalFingerprint});
+    assert.equal(applied.status,'transaction_committed',JSON.stringify(applied));
+    assert.deepEqual(w.finishedWorkouts,before.finishedWorkouts);assert.deepEqual(w.coachingReceipts,before.coachingReceipts);
+    assert.deepEqual(w.plans[0].weeks,before.plans[0].weeks);assert.deepEqual(w.plans[0].calendar,before.plans[0].calendar);
+    const replacement=w.plans[0].trainingMaxBases[0];
+    assert.equal(replacement.load,120.55);assert.deepEqual(replacement.staleReplacement,[{revision:'tm1',load:250,approvedAt:Date.parse('2026-10-01T12:00Z')}]);
+    const cold=JSON.parse(JSON.stringify(w)),next=startScheduledWorkout(cold,globalStart(cold));
+    assert.equal(next.status,'training_ready',JSON.stringify(next));assert.deepEqual(next.workspace.activeWorkout.rows.map(r=>r.target.load),[75,90,100]);
+    const damaged=structuredClone(cold);damaged.coachingReceipts[0].sets[0].load=120;
+    assert.equal(startScheduledWorkout(damaged,globalStart(damaged)).reason,'INITIAL_PERCENTAGE_SOURCE_RECONCILIATION_REQUIRED');
+    console.log('M3E_STALE_INITIAL_TRAINING_MAX_REPLACEMENT',JSON.stringify({previous:250,replaced:120.55,actualSource:true,exactConsent:true,coldIssuance:true,corruptionRefused:true,priorBasisRetained:true,historyUnchanged:true}));
+    function globalStart(x){return {expectedWorkspaceRevision:x.revision,expectedPlanRevision:x.plans[0].revision,planId:'p',workoutId:'replacement-start',
+        sessionId:calendarToday(x.plans[0],'2026-12-01').next.id,today:'2026-12-01',issuedAt:Date.parse('2026-12-01T15:00Z'),
+        equipment:[{slotId:identity.slotId,gymId:'g',equipmentInstanceId:'bar',attachmentId:'none',inventory}]};}
     console.log('M3E_STALE_INITIAL_TRAINING_MAX_REVIEW',JSON.stringify({previous:250,proposed:120.55,days:61,actualCompletedSource:true,immutable:true,corruptRefused:true,readOnly:true}));
 });

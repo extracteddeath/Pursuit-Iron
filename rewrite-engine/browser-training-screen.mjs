@@ -245,11 +245,11 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             if(result.status==='training_ready')await read();
             return result;
         }),
-        readPercentageDiscovery:({workspaceRevision,planId,scopeId,gymId,equipmentInstanceId,attachmentId,discoverySource,trainingMaxPercent}={})=>exclusive(async()=>{
+        readPercentageDiscovery:({workspaceRevision,planId,scopeId,gymId,equipmentInstanceId,attachmentId,discoverySource,trainingMaxPercent,mode='initialize'}={})=>exclusive(async()=>{
             const current=await read();
             if(current.workspaceRevision!==workspaceRevision||typeof planId!=='string')return refuse('PERCENTAGE_DISCOVERY_VIEW_STALE');
             return controller.readPercentageDiscovery({workspaceRevision,planId,scopeId,gymId,equipmentInstanceId,attachmentId,
-                discoverySource:structuredClone(discoverySource),...(trainingMaxPercent!==undefined?{trainingMaxPercent}:{}),asOf:clock().wallMs});
+                discoverySource:structuredClone(discoverySource),mode,...(trainingMaxPercent!==undefined?{trainingMaxPercent}:{}),asOf:clock().wallMs});
         }),
         reviewInitialPercentageBasis:({workspaceRevision,scopeId,gymId,equipmentInstanceId,attachmentId,load,manualInventory,discoverySource,trainingMaxPercent,reconstructEarnedStage=false,mode='initialize'}={})=>exclusive(async()=>{
             planReview=null;preview=null;

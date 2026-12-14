@@ -52,6 +52,16 @@ export function validTrainingMaxRegistry(plan){
                 (d.trainingMaxPercent!==undefined&&(d.policyVersion!=='initial-percentage-discovery-v1'||![85,90].includes(d.trainingMaxPercent)))||
                 d.proposedTrainingMax!==Math.floor(n*(d.trainingMaxPercent??90)/3000)/100||b.load!==d.proposedTrainingMax)return false;
         }
+        if(b.staleReplacement!==undefined){
+            const lineage=b.staleReplacement;
+            if(!Array.isArray(lineage)||!lineage.length||lineage.length>20||b.kind!=='training_max'||
+                b.discovery?.policyVersion!=='initial-percentage-discovery-v1'||b.sharedGroup!==undefined||
+                new Set([...lineage.map(x=>x?.revision),b.revision]).size!==lineage.length+1||
+                lineage.some((x,i)=>!x||Object.keys(x).sort().join(',')!=='approvedAt,load,revision'||
+                    !key(x.revision)||!loadHundredths(x.load)||!int(x.approvedAt,1,b.approvedAt)||
+                    (lineage[i+1]?.approvedAt??b.approvedAt)-x.approvedAt<42*86400000)||
+                b.discovery.completedAt<=lineage.at(-1).approvedAt)return false;
+        }
         const k=JSON.stringify([b.blockId,b.identity.slotId]);
         const block=rows(plan,b.blockId,b.identity);
         if(keys.has(k)||!validBlock(block,b.blockId)||block[0].protocol.basisKind!==b.kind||
@@ -170,6 +180,21 @@ export function reviewStaleInitialTrainingMax({workspace,plan,request}={}){
         daysSinceApproval:Math.floor((request.asOf-prior.approvedAt)/86400000),
         proposedLoad:discovery.proposedLoad,unit:discovery.unit,evidence:discovery.evidence,
         forecasts:discovery.forecasts,mayApply:false,mayAutoApply:false};
+}
+// Replacement is an explicit plan operation, not a mutable registry edit.
+export function reviewStaleInitialTrainingMaxReplacement({workspace,plan,request}={}){
+    const reviewed=reviewStaleInitialTrainingMax({workspace,plan,request});
+    if(reviewed.status!=='stale_training_max_review')return reviewed;
+    if(request.load!==reviewed.proposedLoad)return fail('EXACT_STALE_MAX_PROPOSAL_REQUIRED');
+    const prior=reviewed.previousBasis;
+    const lineage=[...(prior.staleReplacement??[]),{revision:prior.revision,load:prior.load,approvedAt:prior.approvedAt}];
+    const basis={approved:true,planId:plan.id,blockId:prior.blockId,kind:prior.kind,
+        identity:structuredClone(prior.identity),revision:request.revision,approvedAt:request.asOf,load:reviewed.proposedLoad,
+        unit:prior.unit,discovery:structuredClone(reviewed.evidence),staleReplacement:lineage};
+    const next={...structuredClone(plan),revision:plan.revision+1,trainingMaxBases:plan.trainingMaxBases.map(b=>
+        b.blockId===prior.blockId&&b.identity.slotId===prior.identity.slotId?basis:structuredClone(b))};
+    if(!validTrainingMaxRegistry(next))return fail('STALE_MAX_REPLACEMENT_REGISTRY_INVALID');
+    return {status:'stale_training_max_replacement_review',reviewed,basis,plan:next,mayAutoApply:false};
 }
 // A conservative reviewed advancement, not an automatic e1RM-driven TM.
 // All four prior sessions must replay cleanly, with the same basis.

@@ -2639,6 +2639,39 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
         }
         if(op==='configure_continuous'||op==='migrate_continuous'){
             if(request.targetPolicyVersion!==source.policyVersion)return fail('METADATA_CHANGE_CANNOT_UPGRADE_ENGINE');
+            // A fixed native single block can become continuous without
+            // rewriting any prescription or consuming the current block.
+            if(op==='configure_continuous'&&!source.continuous){
+                const configuration=request.configuration;
+                if(workspace.activeWorkout||source.weeks.some(w=>w.status==='issued')||
+                    request.conversion!=='after_current_block'||!validContinuous(configuration)||
+                    configuration.preset!=='auto_coach'||source.kind!=='program'||
+                    source.archivedBlocks?.length||source.customCatalogSnapshots||source.legacyContinuousMode||
+                    source.legacyContinuousRehearsal||source.legacyPercentageMigration||source.legacyQueuedRenewal||
+                    source.peakEvent||source.futureBlockIntent||source.trainingMaxRegistry||
+                    !['full_body','upper_lower','ppl','ulppl','pplul'].includes(source.preferences.split)||
+                    source.preferences.weeklyVolumeRamp==='flat'||Object.keys(source.preferences.directSessionCaps??{}).length||
+                    source.weeks.length<2||new Set(source.weeks.map(w=>w.blockId)).size!==1||
+                    source.weeks.some(w=>w.phase!=='hypertrophy_accumulation'||w.audit?.status!=='pass'||
+                        w.sessions.some(d=>d.exercises.some(e=>!['hypertrophy_compound','hypertrophy_isolation'].includes(e.prescription.role)||
+                            e.prescription.percentageProtocol||e.prescription.strengthScheme||e.prescription.advancedTechnique||
+                            e.prescription.owner==='manual'))))
+                    return fail('FIXED_COACH_CONVERSION_REQUIRES_NATIVE_PRODUCTIVE_BLOCK');
+                const {EXERCISES:catalog}=await import('../modules/next-engine/exercise-db.js');
+                const saved=await restoreSavedConstruction(source,catalog);
+                if(saved.status!=='saved_construction_ready')return fail('FIXED_COACH_CONVERSION_REQUIRES_VERIFIED_RECIPE',saved);
+                const next={...structuredClone(source),revision:source.revision+1,kind:'continuous',continuous:structuredClone(configuration)};
+                // Prove that the exact recipe has a usable renewal boundary
+                // before granting conversion. This probe is read-only;
+                // it never marks the actual stored weeks completed.
+                const {deriveBrowserRenewalInputs}=await import('./browser-renewal-inputs.mjs');
+                const probe={...next,weeks:next.weeks.map(w=>({...w,status:'completed'}))};
+                const inputs=await deriveBrowserRenewalInputs(probe,catalog,'coach-conversion-probe:'+source.id);
+                if(inputs.status!=='renewal_inputs_ready')return fail('FIXED_COACH_CONVERSION_RENEWAL_UNAVAILABLE',inputs);
+                return envelopeReview(workspace,request,source,next,[{kind:'coaching_mode',from:'fixed',to:'auto_coach',
+                    effective:'after_current_block'}],null,{fixedCoachConversionRequest:structuredClone(request),
+                    boundaryBlockId:source.weeks.at(-1).blockId,boundaryWeekId:source.weeks.at(-1).id,metadataOnly:true});
+            }
             const reviewed=op==='migrate_continuous'?reviewLegacyContinuous(source,request):
                 source.continuous&&validContinuous(request.configuration)?
                     {status:'continuous_migration_ready',configuration:request.configuration}:null;
@@ -3641,6 +3674,11 @@ export async function applyPlanOperation(workspace,review,approval){
                     return fail('LOCKED_CALENDAR_ENTRY_CHANGED');
             }else if(continuousUpdates.has(p.operation)){
                 if(!validContinuous(p.plan.continuous)||!validatePlanHistory(p.plan))return fail('INVALID_CONTINUOUS_HISTORY');
+                if(p.operation==='configure_continuous'&&!current.continuous){
+                    const rebuilt=await reviewPlanOperation(workspace,p.transition?.fixedCoachConversionRequest);
+                    if(rebuilt.status!=='operation_review'||rebuilt.approvalFingerprint!==review.approvalFingerprint)
+                        return fail('FIXED_COACH_CONVERSION_REVIEW_CHANGED');
+                }
                 if(p.operation==='advance_continuous'){
                     if(pendingLegacyQueue(workspace,current)&&current.legacyQueuedRenewal===undefined)
                         return fail('QUEUED_RENEWAL_BOUNDARY_CONSENT_REQUIRED');

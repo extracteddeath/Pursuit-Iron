@@ -2529,16 +2529,19 @@ test('actual named tiered builder partial completion preserves accessories and i
         exactReceipts:true,partialOmission:true,lateEntryCompleted:true,lateEntryOptionVerified:true,corruptOptionRefused:true,skippedAccessoryReissuedUnset:skipSlot!==null,coldReplay:true}));
 });
 
-test('actual custom builder fixed program converts to adaptive Coach without changing authored days',async()=>{
+for(const highVolume of [false,true])test('actual custom builder fixed program converts to adaptive Coach without changing authored days '+(highVolume?'advanced focused five-day':'ordinary three-day'),async()=>{
     const {createTrainingScreenSession}=await import('./browser-training-screen.mjs');
     const {createBrowserTrainingController}=await import('./browser-training-controller.mjs');
     const {fingerprint}=await import('./plan-operations.mjs');
     const {startScheduledWorkout,applyScheduledWorkoutEvent}=await import('./scheduled-workout.mjs');
-    const q={...choices,name:'Custom Coach parity fixture',operation:'create_program',split:'custom',count:3,
-        customDayIntents:['lower','upper','full'],minutes:120,experience:'novice',volumeApproach:'balanced',
+    const intents=highVolume?['upper','lower','push','pull','legs']:['lower','upper','full'];
+    const focus={chest:'high',triceps:'specialization',biceps:'high',traps:'high',forearms:'high',front_delts:'maintenance'};
+    const q={...choices,name:'Custom Coach parity fixture',operation:'create_program',split:'custom',count:intents.length,
+        customDayIntents:intents,minutes:120,experience:highVolume?'advanced':'novice',volumeApproach:highVolume?'high_volume':'balanced',
         automaticPairing:'none',equipment:['barbell','bench','rack','dumbbell','machine','cable','smith','inclinebench','leg_press','bands'],
-        musclePriorities:{},anchors:[],excludedExerciseIds:[],includeWarmups:false,phases:[{phase:'hypertrophy_accumulation',weeks:4}],
-        scheduleMode:'strict',scheduleAnchor:'2027-03-01',scheduleOffsets:{d1:0,d2:2,d3:4}};
+        musclePriorities:highVolume?focus:{},anchors:[],excludedExerciseIds:highVolume?['conventional_deadlift','barbell_ohp']:[],
+        includeWarmups:false,phases:[{phase:'hypertrophy_accumulation',weeks:4}],
+        scheduleMode:'strict',scheduleAnchor:'2027-03-01',scheduleOffsets:highVolume?{d1:0,d2:1,d3:3,d4:4,d5:5}:{d1:0,d2:2,d3:4}};
     const normal=normalizeBuilderChoices(q);assert.equal(normal.status,'builder_ready',JSON.stringify(normal));
     let w={revision:0,plans:[],history:[{id:'old-reference'}]},day='2027-03-01',serial=0,ordinal=0;
     const store={read:async()=>structuredClone(w),compareAndSwap:async(expected,next)=>{
@@ -2549,7 +2552,7 @@ test('actual custom builder fixed program converts to adaptive Coach without cha
     let screen=reopen();await screen.read();
     const created=await screen.reviewCreatePlan({...normal,workspaceRevision:w.revision});assert.equal(created.status,'operation_review',JSON.stringify(created).slice(0,3000));
     assert.equal((await screen.acceptPlanSettings({accepted:true,fingerprint:created.approvalFingerprint})).status,'transaction_committed');
-    const authored=[['d1','lower'],['d2','upper'],['d3','full']];
+    const authored=intents.map((intent,i)=>['d'+(i+1),intent]);
     const fixed=structuredClone(w);
     const convert=()=>screen.reviewPlanSettings({workspaceRevision:w.revision,kind:'coaching',preset:'auto_coach',permissions:{phase:false}});
     const changed=await convert();assert.equal(changed.status,'operation_review',JSON.stringify(changed).slice(0,4000));
@@ -2591,7 +2594,7 @@ test('actual custom builder fixed program converts to adaptive Coach without cha
         event('finish');
     };
     while(w.plans[0].weeks.some(x=>x.status!=='completed'))performNext();
-    assert.equal(ordinal,12);
+    assert.equal(ordinal,4*intents.length);
     day='2027-03-29';w=JSON.parse(JSON.stringify(w));screen=reopen();await screen.read();
     const before=structuredClone(w),renewal=await screen.reviewNextBlock({workspaceRevision:w.revision});
     assert.equal(renewal.status,'renewal_review_ready',JSON.stringify(renewal).slice(0,5000));assert.equal(renewal.action,'review_maintain_structure');
@@ -2603,11 +2606,23 @@ test('actual custom builder fixed program converts to adaptive Coach without cha
     const next=renewal.review.proposal.plan.weeks.at(-1);
     assert.deepEqual(next.sessions.map(s=>[s.dayId,s.intent]),authored);
     assert.equal(next.audit.status,'pass');assert.deepEqual(w,before);
+    const direct=x=>Object.fromEntries(x.audit.ledgers.filter(l=>['chest','triceps','biceps','traps','forearms'].some(m=>l.id==='direct.'+m)).map(l=>[l.id,l.actual]));
+    if(highVolume){
+        const prior=before.plans[0].weeks.at(-1);
+        assert.deepEqual(direct(next),direct(prior));
+        assert.equal(next.audit.workingSets,prior.audit.workingSets);
+        assert.ok(next.audit.days.every(d=>d.seconds<=7200));
+        assert.ok(next.sessions.flatMap(s=>s.exercises).filter(e=>e.prescription.role.startsWith('hypertrophy_')).every(e=>e.sets>=2));
+        assert.deepEqual(next.sessions.map(s=>s.exercises.map(e=>[e.slotId,e.exerciseId,e.sets])),
+            prior.sessions.map(s=>s.exercises.map(e=>[e.slotId,e.exerciseId,e.sets])));
+        console.log('M3E_CUSTOM_HIGH_VOLUME_DOSE',JSON.stringify({directBefore:direct(prior),directAfter:direct(next),
+            weeklySets:next.audit.workingSets,stableRoster:true,noSingleSetAccessories:true,timeCaps:true}));
+    }
     assert.equal((await screen.acceptPlanSettings({accepted:true,fingerprint:renewal.review.approvalFingerprint})).status,'transaction_committed');
     assert.deepEqual(w.plans[0].weeks.slice(0,4),before.plans[0].weeks);assert.deepEqual(w.coachingReceipts,before.coachingReceipts);
     while(w.plans[0].weeks.at(-1).status!=='completed')performNext();
-    assert.equal(ordinal,15);
-    assert.deepEqual(w.finishedWorkouts.slice(0,12),before.finishedWorkouts);assert.deepEqual(w.history,before.history);
+    assert.equal(ordinal,5*intents.length);
+    assert.deepEqual(w.finishedWorkouts.slice(0,4*intents.length),before.finishedWorkouts);assert.deepEqual(w.history,before.history);
     const finalHistory=await screen.readCoachingDecisionHistory({workspaceRevision:w.revision,limit:2});
     assert.equal(finalHistory.total,3);assert.equal(finalHistory.hasMore,true);
     assert.equal(finalHistory.entries[0].operation,'advance_continuous');
@@ -2625,5 +2640,5 @@ test('actual custom builder fixed program converts to adaptive Coach without cha
     console.log('M3E_COACHING_DECISION_HISTORY',JSON.stringify({actualBuilder:true,actualScreen:true,approved:2,undone:1,
         previewsNotRecorded:true,exactRevision:true,realDate:true,coldReplay:true,expiredUndo:true,pagination:true,legacyUnknown:true,corruptRefused:true,readOnly:true}));
     console.log('M3E_CUSTOM_FIXED_ADAPTIVE_RENEWAL',JSON.stringify({actualBuilder:true,actualScreen:true,authoredDays:authored,strictCalendar:true,
-        completedOriginalWorkouts:12,completedRenewedWorkouts:3,renewedSets:next.audit.workingSets,historyUnchanged:true,undoReapply:true,coldReplay:true}));
+        completedOriginalWorkouts:4*intents.length,completedRenewedWorkouts:intents.length,highVolume,renewedSets:next.audit.workingSets,historyUnchanged:true,undoReapply:true,coldReplay:true}));
 });

@@ -235,10 +235,11 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             let request={expectedWorkspaceRevision:screen.workspaceRevision,sourcePlanId:p.id,
                 expectedPlanRevision:p.revision,targetPolicyVersion:p.policyVersion};
             if(kind==='coaching'){
-                if(!p.continuous)return refuse('CONTINUOUS_PLAN_REQUIRED');
+                if(!p.continuous&&preset!=='auto_coach')return refuse('CONTINUOUS_PLAN_REQUIRED');
                 const result=continuousPreset(preset,permissions);
                 if(result.status!=='continuous_ready')return result;
-                request={...request,operation:'configure_continuous',configuration:result.configuration};
+                request={...request,operation:'configure_continuous',configuration:result.configuration,
+                    ...(!p.continuous?{conversion:'after_current_block'}:{})};
             }else if(kind==='future_intent'){
                 request={...request,operation:'configure_future_intent',futureIntent:structuredClone(futureIntent)};
             }else if(kind==='peak_event'){

@@ -1,5 +1,5 @@
 import {reviewScheduledPercentageDiscovery} from './scheduled-workout.mjs';
-import {verifiedPercentageLateEntry} from './percentage-omission.mjs';
+import {verifiedPercentageLateEntry,verifiedUnissuedFirstWeekSlot} from './percentage-omission.mjs';
 import {reviewProgramIntegrity} from './program-integrity.mjs';
 import {reviewFinishedWorkoutRemovalPreflight,reviewFinishedWorkoutRemoval,commitFinishedWorkoutRemoval,reviewFinishedWorkoutRemovalUndo,commitFinishedWorkoutRemovalUndo,readFinishedWorkoutRemovals} from './finished-workout-removal.mjs';
 import {reviewCsvHistoryImport,commitCsvHistoryImport,readCsvHistoryImports} from './csv-history-import.mjs';
@@ -733,6 +733,30 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                         discoveryOnly:true,lateEntry:clone(bindings[0].lateEntry),bindings});
                 }
             }
+            // Distinct from a week-two omitted-slot recovery: this day has
+            // never issued. Do not expose a typed max or label it omitted.
+            const inWeekDiscoveryScopes=[];
+            if(week?.weekInBlock===1&&week.status==='issued'&&session){
+                for(const e of session.exercises){
+                    const protocol=e.prescription?.percentageProtocol;
+                    if(!protocol||!validPercentagePrescription(protocol)||
+                        !verifiedUnissuedFirstWeekSlot(w,plan,week,session.dayId,e.slotId,e.exerciseId,asOf)||
+                        requiresSupplementalBasis(plan,protocol.blockId,e.exerciseId)||texasSlots(plan,protocol.blockId,e.exerciseId).length>=3)continue;
+                    const all=planWeekHistory(plan),block=all.filter(x=>x.blockId===protocol.blockId);
+                    if(block.length!==protocol.weeks||block.some((x,i)=>x.weekInBlock!==i+1||x.status!==(i===0?'issued':'planned'))||
+                        all.some(x=>x.absoluteWeek<week.absoluteWeek&&x.sessions.some(d=>d.exercises.some(y=>y.slotId===e.slotId&&y.exerciseId===e.exerciseId&&y.prescription?.percentageProtocol))))continue;
+                    const rows=block.flatMap(x=>x.sessions.flatMap(d=>d.exercises.filter(y=>y.slotId===e.slotId&&y.exerciseId===e.exerciseId)
+                        .map(exercise=>({week:x,exercise,protocol:exercise.prescription.percentageProtocol}))));
+                    if(rows.length!==block.length||rows.some((x,i)=>!validPercentagePrescription(x.protocol)||x.protocol.week!==i+1||
+                        x.protocol.scheme!==protocol.scheme||x.protocol.tier!==protocol.tier))continue;
+                    const scope=project({id:JSON.stringify([protocol.blockId,e.slotId,e.exerciseId]),blockId:protocol.blockId,
+                        slotId:e.slotId,exerciseId:e.exerciseId,rows});
+                    scope.bindings=scope.bindings.filter(b=>!b.deferredStock&&!(w.coachingReceipts??[]).some(r=>
+                        r.identity?.exerciseId===e.exerciseId&&r.identity.gymId===b.gymId&&
+                        r.identity.equipmentInstanceId===b.equipmentInstanceId&&r.identity.attachmentId===b.attachmentId));
+                    if(scope.bindings.length)inWeekDiscoveryScopes.push({...scope,mode:'in_week_discovery',discoveryOnly:true});
+                }
+            }
             const rebindScopes=initialPercentageScopes(plan,'rebind').filter(x=>
                 !(w.coachingReceipts??[]).some(r=>r.identity?.slotId===x.slotId&&r.identity?.exerciseId===x.exerciseId)&&
                 !(w.finishedWorkouts??[]).some(f=>f.issuance?.exercises?.some(e=>e.identity?.slotId===x.slotId&&e.identity?.exerciseId===x.exerciseId)))
@@ -761,7 +785,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                 sharedAdvanceScopes=sharedPercentageScopes(plan,'shared_advance').map(projectShared),
                 sharedRecoverScopes=sharedPercentageScopes(plan,'shared_recover').map(projectShared),
                 sharedRecalibrationScopes=sharedPercentageScopes(plan,'shared_recalibrate').map(projectShared);
-            return {status:'initial_percentage_options_ready',workspaceRevision,planId,scopes,lateEntryScopes,rebindScopes,advanceScopes,sharedInitialScopes,sharedAdvanceScopes,
+            return {status:'initial_percentage_options_ready',workspaceRevision,planId,scopes,lateEntryScopes,inWeekDiscoveryScopes,rebindScopes,advanceScopes,sharedInitialScopes,sharedAdvanceScopes,
                 recoverScopes,recalibrationScopes,sharedRecoverScopes,sharedRecalibrationScopes,protocolAdvanceScopes,protocolResetScopes};
         },
         async reviewSameWorkoutPercentage({workspaceRevision,workoutRevision,slotId,basisRevision}={}){
@@ -783,6 +807,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             const w=await store.read(),plan=w.plans.find(p=>p.id===planId);
             if(w.revision!==workspaceRevision||w.activeWorkout||!plan)return refused('PERCENTAGE_BASIS_VIEW_STALE_OR_ACTIVE');
             if(mode==='late_entry')return refused('EXACT_IN_WORKOUT_LATE_ENTRY_REQUIRED');
+            if(mode==='in_week_discovery')return refused('EXACT_IN_WORKOUT_FIRST_WEEK_DISCOVERY_REQUIRED');
             if(typeof reconstructEarnedStage!=='boolean'||reconstructEarnedStage&&!['protocol_advance','protocol_reset'].includes(mode))return refused('GZCLP_EARNED_STAGE_SCOPE_REQUIRED');
             if(discoverySource!==undefined&&(mode!=='initialize'||manualInventory!==undefined))return refused('INITIAL_INDIVIDUAL_DISCOVERY_ONLY');
             if(manualInventory!==undefined&&mode!=='initialize'&&!(['protocol_advance','protocol_reset'].includes(mode)&&gymId?.startsWith('unconfigured-training-v1')))return refused('INITIAL_INDIVIDUAL_DEFERRED_STOCK_ONLY');

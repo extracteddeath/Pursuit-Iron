@@ -226,8 +226,8 @@ test('reviewed injury load protection uses actual registered lower stock, exact 
     const receipts=workoutReceipts(replay.state).receipts;
     const curl=receipts.find(r=>r.identity.slotId==='curl');
     assert.equal(curl.sets[0].load,40);
-    assert.ok(curl.sets.slice(1).every(r=>r.load===30&&r.nonComparable===true));
+    assert.ok(curl.sets.slice(1).every(r=>r.load===30&&r.nonComparable===true&&r.recordIneligible===true));
     assert.deepEqual(receipts,done.workspace.coachingReceipts);
     console.log('M3E_INJURY_LOAD_PROTECTION',JSON.stringify({selectedLoad:30,prior:40,changedRows:3,exactStock:true,sharpRefused:true,
-        forgedRefused:true,coldUndo:true,actualReceipts:true,nonComparable:true,planUnchanged:true}));
+        forgedRefused:true,coldUndo:true,actualReceipts:true,nonComparable:true,recordIneligible:true,planUnchanged:true}));
 });

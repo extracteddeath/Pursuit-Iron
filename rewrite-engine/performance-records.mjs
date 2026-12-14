@@ -43,7 +43,7 @@ export function reviewWorkoutBestSets(rows){
     const groups=new Map();
     for(const r of Array.isArray(rows)?rows:[]){
         const a=r?.actual;
-        if(r?.kind!=='working'||r.status!=='performed'||r.manualSupplementalSet||
+        if(r?.kind!=='working'||r.status!=='performed'||r.manualSupplementalSet||r.injuryLoadProtection||
             !key(r.id)||!a||bad(a)||a.nonComparable||!['lb','kg'].includes(a.unit)||
             a.unit!==r.target?.unit||!integer(a.reps,1,10)||!(cents(a.load)>0)||
             !['exerciseId','gymId','equipmentInstanceId','attachmentId'].every(k=>key(r.identity?.[k])))continue;

@@ -1589,9 +1589,13 @@ function reduceWorkoutInternal(state,event,replay){
             const fresh=average?reviewAverageWorkingDrafts(state,{slotId:q.slotId,stock:q.stock,expectedRevision:state.revision,drafts:q.inputDrafts}):
                 reviewRemainingWorkingLoad(state,{slotId:q?.slotId,load:q?.load,stock:{unit:q?.unit,loads:[loadHundredths(q?.load)]},expectedRevision:state.revision});
             if(fresh.status!==(average?'average_working_draft_review':'remaining_working_load_review')||JSON.stringify(fresh)!==JSON.stringify(q))return refuse(fresh.reason??'LEVEL_REVIEW_CHANGED');
+            const injuryProtection=event.id.startsWith('injury-load:');
+            if(injuryProtection&&(average||fresh.changes.some(c=>!c.changed||c.target.load<=0||c.target.load>=c.before.load)))
+                return refuse('INJURY_LOAD_MUST_REDUCE_EVERY_PENDING_SET');
             for(const change of (average?fresh.weightReview?.changes??[]:fresh.changes).filter(c=>c.changed)){
                 const row=next.rows.find(r=>r.id===change.rowId);
                 row.target={...row.target,...structuredClone(change.target),owner:'manual',kind:'working'};
+                if(injuryProtection)row.injuryLoadProtection=event.id;
             }
             if(average)for(const draft of fresh.drafts){
                 const row=next.rows.find(r=>r.id===draft.rowId);
@@ -1625,6 +1629,10 @@ function reduceWorkoutInternal(state,event,replay){
                 const row=next.rows.find(r=>r.id===change.rowId);
                 const expected={...change.before,...change.target,owner:'manual',kind:'working'};
                 if(row?.status!=='pending'||JSON.stringify(row.target)!==JSON.stringify(expected))return refuse('LEVEL_UNDO_TARGET_CHANGED');
+                if(prior.id.startsWith('injury-load:')){
+                    if(row.injuryLoadProtection!==prior.id)return refuse('INJURY_LOAD_UNDO_PROTECTION_CHANGED');
+                    delete row.injuryLoadProtection;
+                }
                 row.target=structuredClone(change.before);
                 if(!average){
                     if(row.levelDraft)return refuse('LEVEL_UNDO_DRAFT_CHANGED');
@@ -1848,8 +1856,8 @@ export function workoutReceipts(state){
                     issuedRir:r.issuedTarget.rir,issuedAmrap:r.issuedTarget.amrap}:{}),
                 ...(r.issuedTarget.repBridge&&r.target.owner==='prescription'?{issuedBridge:structuredClone(r.issuedTarget.repBridge)}:{}),
                 ...Object.fromEntries(['pain','interrupted','nonComparable','techniqueBreakdown'].filter(k=>r.actual[k]===true).map(k=>[k,true])),
-                ...(r.actual.nonComparable===true||workoutExerciseBySlot(state,slotId)?.logicalReplacementStock===true||percentage?.logicalPercentageStock===true||percentage?.firstExposureLoad?.policyVersion==='unconfigured-manual-load-v1'?{recordIneligible:true}:{}),
-                ...(percentage?.legacyPercentage||manualEffort||r.target.owner==='manual'||r.issuedTarget.amrap===true||r.issuedTarget.percentage===true||r.issuedTarget.failure===true?{nonComparable:true}:{})}:{position:r.position,status:'skipped',
+                ...(r.injuryLoadProtection||r.actual.nonComparable===true||workoutExerciseBySlot(state,slotId)?.logicalReplacementStock===true||percentage?.logicalPercentageStock===true||percentage?.firstExposureLoad?.policyVersion==='unconfigured-manual-load-v1'?{recordIneligible:true}:{}),
+                ...(r.injuryLoadProtection||percentage?.legacyPercentage||manualEffort||r.target.owner==='manual'||r.issuedTarget.amrap===true||r.issuedTarget.percentage===true||r.issuedTarget.failure===true?{nonComparable:true}:{})}:{position:r.position,status:'skipped',
                     ...(r.liveSubstituted?{omissionReason:'LIVE_SUBSTITUTION',issuedLoad:r.issuedTarget.load,
                         issuedReps:r.issuedTarget.reps}:r.omissionReason?{omissionReason:r.omissionReason,issuedLoad:r.issuedTarget.load,
                         issuedReps:r.issuedTarget.reps}:{})})});

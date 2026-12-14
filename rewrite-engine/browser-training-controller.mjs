@@ -1,6 +1,7 @@
 import {reviewScheduledPercentageDiscovery} from './scheduled-workout.mjs';
 import {verifiedPercentageLateEntry} from './percentage-omission.mjs';
 import {reviewProgramIntegrity} from './program-integrity.mjs';
+import {reviewFinishedWorkoutRemovalPreflight} from './finished-workout-removal.mjs';
 import {reviewCsvHistoryImport,commitCsvHistoryImport,readCsvHistoryImports} from './csv-history-import.mjs';
 import {trainingProfileIndex,readTrainingProfile,applyProfileEvent,commitProfileEvent,projectBodyWeightTrend,projectBodyMeasurementTrend,reviewHistoricalBodyWeight,savedStrengthOptions,readArchivedExerciseGoals,archivedGoalCopyValue} from './training-profile.mjs';
 import {isUnconfiguredWorkoutIdentity} from './manual-workout-context.mjs';
@@ -1612,6 +1613,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
         async reviewCsvHistoryImport(request){return reviewCsvHistoryImport(await store.read(),clone(request));},
         async acceptCsvHistoryImport(args){return commitCsvHistoryImport(store,clone(args));},
         async readCsvHistoryImports(request){return readCsvHistoryImports(await store.read(),clone(request));},
+        async reviewFinishedWorkoutRemovalPreflight(request){return reviewFinishedWorkoutRemovalPreflight(await store.read(),EXERCISES,clone(request));},
         async readProgramIntegrity({workspaceRevision,asOf}={}){
             const w=await store.read();
             const {EXERCISES:catalog}=await import('../modules/next-engine/exercise-db.js');

@@ -461,6 +461,9 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             invalidateCsvHistoryReview();await read();return result;
         }),
         readCsvHistoryImports:({workspaceRevision,offset=0,limit=50}={})=>exclusive(()=>controller.readCsvHistoryImports({workspaceRevision,offset,limit})),
+        reviewFinishedWorkoutRemovalPreflight:({workspaceRevision,workoutId,workoutRevision}={})=>exclusive(async()=>{
+            return controller.reviewFinishedWorkoutRemovalPreflight({workspaceRevision,workoutId,workoutRevision,asOf:clock().wallMs});
+        }),
         readProgramIntegrity:({workspaceRevision}={})=>exclusive(async()=>{
             // This read must remain available even if a malformed plan
             // prevents the normal selected-plan projection from opening.

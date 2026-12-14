@@ -6498,3 +6498,72 @@ test('actual fixed Coach conversion identifies unfinished issued week',async()=>
     assert.deepEqual(w,before);
     console.log('M3E_FIXED_COACH_IN_PROGRESS_WEEK',JSON.stringify({actualScreen:true,week:1,noWrites:true}));
 });
+
+
+test('actual standalone finished workout removal preflight preserves all stored evidence',async()=>{
+    const {reviewGymRegistryUpdate,applyGymRegistryUpdate}=await import('./gym-registry.mjs');
+    const {createTrainingScreenSession}=await import('./browser-training-screen.mjs');
+    const {reviewFreestyleRoutine}=await import('./scheduled-workout.mjs');
+    const initial={revision:0,plans:[],history:[]},gym={id:'g',label:'Gym',active:true,equipment:['dumbbell'],
+        stocks:[{id:'rack',label:'rack',inventory:{kind:'exact',unit:'lb',loads:[20,30,40,50]}}],
+        movements:[{exerciseId:'db_curl',defaultId:'A',variants:[{id:'A',label:'A',active:true,stockId:'rack',attachments:['none'],defaultAttachmentId:'none'}]}]};
+    const q={operationId:'freestyle-gym',expectedWorkspaceRevision:0,expectedRegistryRevision:0,defaultGymId:'g',gyms:[gym]};
+    const gr=await reviewGymRegistryUpdate(initial,q);
+    assert.equal(gr.status,'gym_registry_review');
+    let current=(await applyGymRegistryUpdate(initial,{request:q,review:gr,approval:{accepted:true,fingerprint:gr.approvalFingerprint}})).workspace;
+    const before=structuredClone(current);
+    const store={read:async()=>structuredClone(current),compareAndSwap:async(expected,next)=>{
+        if(expected.revision!==current.revision||expected.fingerprint!==await fingerprint(current))return false;
+        current=structuredClone(next);return true;
+    }};
+    let elapsedMs=0,ids=0;
+    const clock=()=>({wallMs:Date.parse('2026-12-01T15:00:00Z')+elapsedMs,elapsedMs,timebaseId:'freestyle-blank-weight'});
+    const screen=createTrainingScreenSession(createBrowserTrainingController(store),{clock,today:()=> '2026-12-01',newId:()=> 'freestyle-blank-'+(++ids)});
+    assert.equal((await screen.read()).status,'training_screen_selection_required');
+    const choices=[{exerciseId:'db_curl',gymId:'g',equipmentInstanceId:'A',attachmentId:'none',
+        targets:Array.from({length:3},()=>({load:null,reps:10,rir:2,restSeconds:90,unit:'lb'}))}];
+    const preview=await screen.reviewFreestyleStart({workspaceRevision:current.revision,choices});
+    assert.equal(preview.status,'freestyle_issuance_review',JSON.stringify(preview).slice(0,3000));
+    assert.ok(preview.state.rows.every(r=>r.issuedTarget.load===null&&r.actual===null));
+    assert.deepEqual(current,before);
+    const started=await screen.acceptFreestyleStart({accepted:true,review:preview});
+    assert.equal(started.status,'training_ready',JSON.stringify(started).slice(0,2000));
+    const first=current.activeWorkout.rows[0];
+    const invalid=await screen.event({workspaceRevision:current.revision,workoutRevision:current.activeWorkout.revision,
+        type:'complete',rowId:first.id,actual:{load:35,reps:10,rir:2,unit:'lb'}});
+    assert.notEqual(invalid.status,'training_ready');
+    for(const row of current.activeWorkout.rows){
+        elapsedMs+=1000;
+        const logged=await screen.event({workspaceRevision:current.revision,workoutRevision:current.activeWorkout.revision,
+            type:'complete',rowId:row.id,actual:{load:30,reps:12,rir:2,unit:'lb'}});
+        assert.equal(logged.status,'training_ready',JSON.stringify(logged).slice(0,2000));
+    }
+    elapsedMs+=1000;
+    const done=await screen.event({workspaceRevision:current.revision,workoutRevision:current.activeWorkout.revision,type:'finish'});
+    assert.equal(done.status,'training_ready',JSON.stringify(done).slice(0,2000));
+    assert.deepEqual(current.plans,before.plans);assert.deepEqual(current.gymRegistry,before.gymRegistry);
+    const finished=current.finishedWorkouts[0],replay=restoreWorkout(JSON.parse(JSON.stringify(finished)));
+    assert.equal(replay.status,'session_ready');assert.deepEqual(workoutReceipts(replay.state).receipts,current.coachingReceipts);
+    const args={workspaceRevision:current.revision,workoutId:finished.workoutId,workoutRevision:finished.revision};
+    const saved=structuredClone(current);
+    const previewRemoval=await screen.reviewFinishedWorkoutRemovalPreflight(args);
+    assert.equal(previewRemoval.status,'finished_workout_removal_preflight_ready',JSON.stringify({result:previewRemoval,keys:Object.keys(current),events:finished.events.map(e=>e.type)}));
+    assert.equal(previewRemoval.mayRemove,false);assert.equal(previewRemoval.mayAutoApply,false);
+    assert.equal(previewRemoval.proof.comparison.before.workouts,1);assert.equal(previewRemoval.proof.comparison.after.workouts,0);
+    assert.equal(previewRemoval.proof.receiptsRemoved.coachingReceipts,1);
+    assert.deepEqual(current,saved);
+    const check=async(mutator,reason)=>{
+        const candidate=structuredClone(saved);mutator(candidate);
+        const c=createBrowserTrainingController({read:async()=>structuredClone(candidate),compareAndSwap:async()=>{throw Error('read-only');}});
+        assert.equal((await c.reviewFinishedWorkoutRemovalPreflight({...args,asOf:clock().wallMs})).reason,reason);
+    };
+    await check(w=>w.coachingReceipts[0].sets[0].load=999,'REMOVAL_REPLAY_AND_RECEIPTS_REQUIRED');
+    await check(w=>w.csvHistoryImports=[{unknown:true}],'REMOVAL_OTHER_EVIDENCE_REVIEW_REQUIRED');
+    await check(w=>w.plans=setup().plans,'REMOVAL_PROGRAM_DEPENDENCY_REVIEW_REQUIRED');
+    await check(w=>w.activeWorkout={workoutId:'active'},'ACTIVE_WORKOUT_LOCK');
+    await check(w=>w.finishedWorkouts.push({...structuredClone(finished),workoutId:'later',finishedAt:finished.finishedAt+1}),'REMOVAL_LATER_WORKOUT_DEPENDENCY');
+    assert.equal((await screen.reviewFinishedWorkoutRemovalPreflight({...args,workspaceRevision:args.workspaceRevision-1})).reason,'REMOVAL_VIEW_STALE');
+    assert.deepEqual(current,saved);
+    console.log('M3E_FINISHED_WORKOUT_REMOVAL_PREFLIGHT',JSON.stringify({actualFreestyle:true,readOnly:true,recordsRecomputed:true,
+        corruptReceiptRefused:true,programRefused:true,activeRefused:true,laterRefused:true,unknownRefused:true,staleRefused:true,mayRemove:false}));
+});

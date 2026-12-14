@@ -446,5 +446,8 @@
  },
  "TrainingMaxes": {
   "replace": {}
+ },
+ "VolumeAnalytics": {
+  "replace": {}
  }
 }

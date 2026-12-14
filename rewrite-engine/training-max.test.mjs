@@ -328,6 +328,15 @@ test('actual same workout percentage calibration approval issues real targets at
     assert.equal(w.plans[0].weeks[0].status,'planned');
     assert.deepEqual(restoreWorkout(w.finishedWorkouts[0]).state,w.finishedWorkouts[0]);
     assert.equal(w.finishedWorkouts[0].workoutId,abandonedId);
+    // Try the same reopened occurrence with damaged auxiliary history. No working
+    // evidence exists, but the saved attempt cannot simply be ignored.
+    const restartRequest=state=>({...start(state,0),workoutId:'reopen-integrity-probe',
+        issuedAt:Date.parse(day+'T15:00Z')+elapsedMs+1000,percentageDiscoverySlotIds:[identity.slotId]});
+    const damagedAbandon=structuredClone(w);damagedAbandon.warmupReceipts=[];
+    assert.equal(startScheduledWorkout(damagedAbandon,restartRequest(damagedAbandon)).reason,'KNOWN_WORKOUT_RECEIPT_REPAIR_REQUIRED');
+    const duplicateAbandon=structuredClone(w);duplicateAbandon.finishedWorkouts.push(structuredClone(w.finishedWorkouts[0]));
+    assert.equal(startScheduledWorkout(duplicateAbandon,restartRequest(duplicateAbandon)).reason,'AMBIGUOUS_KNOWN_WORKOUT');
+    console.log('M3E_ABANDONED_CALIBRATION_REOPEN_INTEGRITY',JSON.stringify({missingAuxiliaryRefused:true,duplicateAttemptRefused:true}));
     assert.equal((await screen.reviewStart({workspaceRevision:w.revision,percentageDiscoverySlotIds:[identity.slotId]})).status,'workout_start_review');
     assert.equal((await screen.acceptStart()).status,'training_ready');
     id=w.activeWorkout.workoutId;assert.notEqual(id,abandonedId);originalIssuance=structuredClone(w.activeWorkout.issuance);

@@ -107,8 +107,10 @@ function knownProgressionEvidence(workspace,asOf){
     for(const snapshot of workspace.finishedWorkouts??[]){
         const group=byWorkout.get(snapshot.workoutId)??[];
         group.push(snapshot);byWorkout.set(snapshot.workoutId,group);
+    }
+    for(const snapshot of workspace.finishedWorkouts??[]){
         if(!Number.isSafeInteger(snapshot.finishedAt)||snapshot.finishedAt>asOf)continue;
-        if(verifiedAbandonedCalibration(workspace,snapshot))continue;
+        if(byWorkout.get(snapshot.workoutId)?.length===1&&verifiedAbandonedCalibration(workspace,snapshot))continue;
         const hasSwitch=snapshot.events?.some(e=>e.type==='switch_equipment');
         // An exactly replayed, entirely replaced slot is not a missing
         // receipt. Never trust a snapshot's omission flags alone.
@@ -1032,6 +1034,10 @@ function startWorkout(workspace,request,shadow){
                 registered?.sharedGroup!=='531beg-fsl-v1')return fail('SUPPLEMENTAL_SHARED_BASIS_REQUIRED',e.slotId);
             if(protocol.scheme==='texas'&&texasSlots(plan,protocol.blockId,identity.exerciseId).length>=3&&registered?.sharedGroup!=='texas-v1')return fail('TEXAS_SHARED_BASIS_REQUIRED',e.slotId);
             if(discoverySlots?.includes(e.slotId)){
+                // A missing working receipt must not masquerade as a fresh exposure.
+                // Only a uniquely replayed and reconciled abandoned calibration is ignored.
+                const evidenceProblem=checkKnownEvidence(identity,inventory.unit);
+                if(evidenceProblem)return fail(evidenceProblem,e.slotId);
                 const rows=planWeekHistory(plan).filter(w=>w.blockId===protocol.blockId);
                 if(registered||b.percentageBasis!==undefined||b.calibrationLoad!==undefined||b.manualInventory!==undefined||
                     returning||temporaryRequest||bindings.status!=='gym_bindings_ready'||protocol.week!==1||

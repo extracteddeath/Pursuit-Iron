@@ -19,5 +19,5 @@ export default class Component extends DCLogic {
       hist: H.map((h, i) => S.rev[i] === 2 ? { k: '↺', t: h[1], d: 'Undone just now · ' + h[2].toLowerCase(), bg: 'var(--sch)', fg: 'var(--osv)', canUndo: false, ul: '', undo: () => {} } : ({ k: h[0], t: h[1], d: h[2], bg: h[3], fg: h[4], canUndo: !!h[5], ul: S.rev[i] === 1 ? 'Confirm' : h[5], undo: () => set({ rev: { ...S.rev, [i]: (S.rev[i] || 0) + 1 } }) }))
     };
   }
-  renderVals() { return { ...this._rv(), theme: this.props.dark ? 'dk' : 'lt' }; }
+  renderVals() { return { ...this._rv(), engOn: true, theme: this.props.dark ? 'dk' : 'lt' }; }
 }

@@ -55,7 +55,7 @@ export class ExerciseEditorAdapter extends Adapter{
             notes,setNotes:e=>this.setState({notes:e.target.value}),
             archOn:!!cur,archLbl:S.confirm==='arch'?(archived?'Confirm restore':'Confirm archive'):(archived?'Restore exercise':'Archive exercise'),
             archive:()=>S.confirm!=='arch'?set({confirm:'arch'}):void this.save({...cur,exerciseId:cur.exerciseId,name:cur.name,baseExerciseId:cur.baseExerciseId,notes:cur.notes,archived:!archived},cur.eventId??null,archived?'Restored':'Archived · history kept'),
-            createLbl:cur?'Save':'Create',
+            engOn:false,createLbl:cur?'Save':'Create',
             create:()=>{if(!valid){set({toast:base?'Give it a name':'Pick the exercise it’s based on'});return;}
                 const v={exerciseId:cur?.exerciseId??'custom:'+slug(name)+'-'+Date.now().toString(36),name:name.trim(),baseExerciseId:base.id,notes,archived:cur?.archived??false};
                 void this.save(v,cur?.eventId??null,cur?'Saved':'Created '+v.name,()=>!cur&&this.ctx.go('Exercises'));},

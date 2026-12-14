@@ -19,5 +19,5 @@ export default class Component extends DCLogic {
       }
     };
   }
-  renderVals() { return { ...this._rv(), theme: this.props.dark ? 'dk' : 'lt' }; }
+  renderVals() { return { ...this._rv(), engOn: true, theme: this.props.dark ? 'dk' : 'lt' }; }
 }

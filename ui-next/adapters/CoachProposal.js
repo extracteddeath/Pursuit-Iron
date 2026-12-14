@@ -37,8 +37,9 @@ export class CoachProposalAdapter extends Adapter{
         this.declines=(h?.entries??[]).filter(e=>e.outcome==='declined'&&!e.reconsideredBy);this.forceUpdate();
     }
     // A still-open decline of this same draft (same operation, same source plan revision).
-    priorDecline(){if(this.noLink)return null;const p=(this.state.r?.review??this.state.r)?.proposal;
-        return p?(this.declines??[]).filter(e=>e.operation===p.operation&&e.sourcePlanRevision===p.sourcePlanRevision).at(-1)??null:null;}
+    // Latest still-open decline for this plan's current source revision.
+    priorDecline(){const p=(this.state.r?.review??this.state.r)?.proposal;
+        return p?(this.declines??[]).filter(e=>e.sourcePlanRevision===p.sourcePlanRevision).at(-1)??null:null;}
     async decline(){
         const rv=this.state.r?.review??this.state.r;
         if(!this.state.dConfirm){this.setState({dConfirm:true,msg:'Decline this draft? It\'s noted in Coach history; nothing in your plan changes. Tap again to confirm.'});return;}
@@ -46,9 +47,11 @@ export class CoachProposalAdapter extends Adapter{
         if(['coaching_decline_recorded','coaching_decline_already_recorded'].includes(r?.status)){this.setState({s:3,dConfirm:false,msg:''});void this.loadDeclines();return;}
         this.setState({dConfirm:false,msg:'Not declined · '+words(r?.reason??r?.status)});
     }
-    async draft(){
-        const r=await this.run(()=>this.session.reviewNextBlock({workspaceRevision:this.screen.workspaceRevision}),{refresh:false});
-        if(r?.status==='renewal_review_ready'||r?.status==='operation_review'){this.setState({r,s:0,reason:null});
+    // reconsider: an open decline's id — the engine rebuilds that exact declined candidate (F16).
+    async draft(reconsider){
+        const r=await this.run(()=>this.session.reviewNextBlock({workspaceRevision:this.screen.workspaceRevision,...(reconsider?{reconsideredDeclineId:reconsider}:{})}),{refresh:false});
+        if(reconsider&&r?.status!=='renewal_review_ready'){this.setState({msg:'Can’t reopen that draft · '+words(r?.reason??r?.status)});return;}
+        if(r?.status==='renewal_review_ready'||r?.status==='operation_review'){this.setState({r,s:0,reason:null,recon:reconsider??null});
             // Read-only diagnostics: why weeks do or don't count as steady volume evidence.
             const c=await this.fetch(rev=>this.session.readCoachComparability({workspaceRevision:rev}));
             if(c?.status==='volume_observation_ready')this.setState({cmp:c.comparability});}
@@ -56,12 +59,8 @@ export class CoachProposalAdapter extends Adapter{
     }
     async approve(){
         const rv=this.state.r?.review??this.state.r;
-        const prior=this.priorDecline();
-        let r=await this.run(()=>this.session.acceptPlanSettings({accepted:true,fingerprint:rv.approvalFingerprint,...(prior?{reconsideredDeclineId:prior.operationId}:{})}));
-        // The engine didn't accept it as the exact declined candidate. Nothing was applied;
-        // redraft and let the athlete approve that on its own (no lineage claimed).
-        if(prior&&r?.reason==='EXACT_COACHING_RECONSIDERATION_REQUIRED'){this.noLink=true;await this.draft();
-            this.setState({msg:'This isn’t the exact draft you declined, so it’s a new decision. Check it, then approve.'});return;}
+        const recon=this.state.recon;
+        const r=await this.run(()=>this.session.acceptPlanSettings({accepted:true,fingerprint:rv.approvalFingerprint,...(recon?{reconsideredDeclineId:recon}:{})}));
         if(r?.status==='transaction_committed'||r?.status==='training_screen_ready'){this.setState({s:2});return;}
         if(/STALE|FINGERPRINT|APPROVAL_REQUIRED/.test(r?.reason??''))this.setState({s:5});
         else this.setState({msg:'Not approved · '+words(r?.reason??r?.status)});
@@ -95,7 +94,9 @@ export class CoachProposalAdapter extends Adapter{
             title:'Block '+n+' proposal',
             sub:p?'Drafted from '+fin+' workout'+(fin===1?'':'s')+(first?' ('+d(first)+' – '+d(last)+')':''):'',
             headline:t?.phaseSelection?phaseTitle(t.phaseSelection.nextPhase)+' block · '+(t.phaseSelection.weeks??newWeeks.length)+' weeks'+(days?' · '+days+' days':''):'',
-            headDetail:(REASON[a?.reason]??(a?.reason?words(a.reason):''))+(this.priorDecline()?' You declined this same draft on '+d(this.priorDecline().recordedAt)+'; approving it now reconsiders that.':''),
+            headDetail:(REASON[a?.reason]??(a?.reason?words(a.reason):''))+(S.recon?' This is the draft you declined; approving it now reconsiders that decision.':''),
+            reconOn:!S.recon&&!!this.priorDecline()&&S.s===0,reconT:this.priorDecline()?'You declined a draft on '+d(this.priorDecline().recordedAt)+'. This one is freshly made.':'',
+            reconGo:()=>void this.draft(this.priorDecline().operationId),
             changes:diff?[
                 ...(t?.phaseSelection&&t.phaseSelection.fromPhase!==t.phaseSelection.nextPhase?[{k:'Phase',v:phaseTitle(t.phaseSelection.fromPhase)+' → '+phaseTitle(t.phaseSelection.nextPhase)}]:[]),
                 {k:'Weekly sets',v:diff.previousSets+' → '+diff.proposedSets},

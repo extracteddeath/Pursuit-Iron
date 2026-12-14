@@ -599,17 +599,19 @@ export function auditFixedSwapWeek(week,catalog){
 async function reviewEarnedGzclpStage(workspace,request,source,refusal){
     const q=request.trainingMax,earned=refusal.detail;
     if(q.reconstructEarnedStage!==true||q.action!=='advance'||refusal.reason!=='GZCLP_NEXT_STAGE_CONSTRUCTION_REQUIRED'||
-        earned?.status!=='gzclp_review'||!['GZCLP_STAGE_ADVANCE_SAME_LOAD','GZCLP_APPROVED_CONSERVATIVE_RESET'].includes(earned.reason)||
+        earned?.status!=='gzclp_review'||!['GZCLP_STAGE_ADVANCE_SAME_LOAD','GZCLP_APPROVED_CONSERVATIVE_RESET','GZCLP_HOLD_CAPACITY_OR_STOCK','GZCLP_HOLD_EFFORT_SHORTFALL','GZCLP_EARNED_INCREMENT'].includes(earned.reason)||
         workspace.activeWorkout||source.kind!=='cycle'||source.continuous||source.preferences.split!=='gzclp'||
         source.archivedBlocks?.length||source.customCatalogSnapshots||source.legacyContinuousRehearsal||source.legacyPercentageMigration||
         source.percentageRecalibrations?.length||source.peakEvent)return fail('GZCLP_EARNED_STAGE_SCOPE_REQUIRED');
-    const target=source.weeks.at(-1),prior=source.weeks.slice(0,-1);
-    if(target.blockId!==q.blockId||target.weekInBlock!==1||target.status!=='planned'||!prior.length||
-        prior.at(-1).blockId!==q.predecessorBlockId||prior.some(w=>w.status!=='completed')||
-        target.reviewedPairEdit||target.reviewedExerciseOrder||target.exerciseSwapSelections||
-        target.sessions.some(d=>d.executionGroups?.length)||
-        !target.sessions.every(d=>source.calendar?.entries.some(e=>e.weekId===target.id&&e.dayId===d.dayId&&e.status==='planned')))
-        return fail('GZCLP_IMMEDIATE_UNISSUED_FINAL_STAGE_REQUIRED');
+    const targetIndex=source.weeks.findIndex(w=>w.blockId===q.blockId),target=source.weeks[targetIndex],
+        prior=source.weeks.slice(0,targetIndex),suffix=source.weeks.slice(targetIndex);
+    if(targetIndex<1||target.weekInBlock!==1||prior.at(-1).blockId!==q.predecessorBlockId||
+        prior.some(w=>w.status!=='completed')||new Set(suffix.map(w=>w.blockId)).size!==suffix.length||
+        suffix.some(w=>w.status!=='planned'||w.weekInBlock!==1||w.reviewedPairEdit||w.reviewedExerciseOrder||
+            w.exerciseSwapSelections||w.sessions.some(d=>d.executionGroups?.length)||
+            !w.sessions.every(d=>source.calendar?.entries.some(e=>e.weekId===w.id&&e.dayId===d.dayId&&e.status==='planned')))||
+        (source.trainingMaxBases??[]).some(b=>suffix.slice(1).some(w=>w.blockId===b.blockId)))
+        return fail('GZCLP_IMMEDIATE_UNISSUED_STAGE_SUFFIX_REQUIRED');
     const previous=bySlot(target)?.get(q.identity.slotId),protocol=previous?.exercise.prescription.percentageProtocol;
     if(!protocol||protocol.scheme!=='gzclp'||previous.exercise.exerciseId!==q.identity.exerciseId||
         protocol.stage===earned.nextStage||previous.exercise.protected||previous.exercise.userOwned||
@@ -632,7 +634,7 @@ async function reviewEarnedGzclpStage(workspace,request,source,refusal){
     const saved=await restoreSavedConstruction(source,catalog);
     if(saved.status!=='saved_construction_ready'||saved.construction.kind!=='automatic')
         return fail('GZCLP_EXACT_SAVED_RECIPE_REQUIRED',saved);
-    const construction=structuredClone(saved.construction),phase=construction.input.phases.at(-1);
+    const construction=structuredClone(saved.construction),phase=construction.input.phases.find(p=>p.id===q.blockId);
     const anchor=phase?.anchors?.find(a=>a.dayId===previous.dayId&&a.exerciseId===q.identity.exerciseId);
     if(phase?.id!==q.blockId||phase.weeks!==1||anchor?.percentage?.scheme!=='gzclp'||
         anchor.percentage.tier!==protocol.tier||anchor.percentage.stage!==protocol.stage)
@@ -644,7 +646,7 @@ async function reviewEarnedGzclpStage(workspace,request,source,refusal){
     if(prior.some((w,i)=>!same(executable(w),executable(generated[i]))||!same(w.audit,generated[i].audit)||
         !same(w.constructionLimits,generated[i].constructionLimits)))
         return fail('GZCLP_COMPLETED_PREFIX_RECONSTRUCTION_CHANGED');
-    const candidate={...structuredClone(generated.at(-1)),id:target.id,status:'planned',protectedSlotIds:structuredClone(target.protectedSlotIds)};
+    const candidate={...structuredClone(generated[targetIndex]),id:target.id,status:'planned',protectedSlotIds:structuredClone(target.protectedSlotIds)};
     const beforeRows=bySlot(target),afterRows=bySlot(candidate),changed=afterRows?.get(q.identity.slotId);
     if(candidate.audit?.status!=='pass'||candidate.prescriptionStatus!=='prescribed_for_review'||!same(topology(target),topology(candidate))||
         changed?.exercise.prescription.percentageProtocol?.stage!==earned.nextStage||changed.exercise.sets!==earned.nextSets)
@@ -659,7 +661,24 @@ async function reviewEarnedGzclpStage(workspace,request,source,refusal){
     }
     if([...afterRows].some(([id,row])=>id!==q.identity.slotId&&row.exercise.prescription.percentageProtocol&&!beforeRows.has(id)))
         return fail('GZCLP_UNREVIEWED_PERCENTAGE_ROW_ADDED');
-    const next={...structuredClone(source),revision:source.revision+1,weeks:[...structuredClone(prior),candidate]};
+    // A changed predecessor can affect the accessory allocation of later
+    // planned blocks. Re-audit the entire suffix, never pre-approve another
+    // stage or alter an existing percentage anchor or athlete-owned row.
+    const later=[],suffixDiffs=[];
+    for(const [i,old] of suffix.slice(1).entries()){
+        const g=generated[targetIndex+i+1],proposed={...structuredClone(g),id:old.id,status:'planned',
+            protectedSlotIds:structuredClone(old.protectedSlotIds)};
+        if(g.audit?.status!=='pass'||g.prescriptionStatus!=='prescribed_for_review'||!same(topology(old),topology(g))||
+            checkProtection(old,proposed))return fail('GZCLP_FUTURE_STAGE_PROTECTION_REQUIRED',old.id);
+        const a=bySlot(old),b=bySlot(proposed);
+        if([...a].some(([id,row])=>row.exercise.prescription.percentageProtocol&&!same(row,b.get(id)))||
+            [...b].some(([id,row])=>row.exercise.prescription.percentageProtocol&&!a.has(id)))
+            return fail('GZCLP_FUTURE_STAGE_ANCHOR_CHANGED',old.id);
+        const diff=summarize(old,proposed,construction.input.catalog);
+        if(diff.doseComparison?.status!=='dose_comparison_ready')return fail('GZCLP_FUTURE_STAGE_AUDIT_REQUIRED',old.id);
+        later.push(proposed);suffixDiffs.push({weekId:old.id,...diff});
+    }
+    const next={...structuredClone(source),revision:source.revision+1,weeks:[...structuredClone(prior),candidate,...later]};
     next.constructionRecipe=await captureConstructionRecipe(next,construction);
     const reviewed=reviewTrainingMax({workspace,plan:next,request:q});
     if(reviewed.status!=='training_max_review'||reviewed.evidence?.nextStage!==earned.nextStage||
@@ -673,10 +692,10 @@ async function reviewEarnedGzclpStage(workspace,request,source,refusal){
     if(diff.doseComparison?.status!=='dose_comparison_ready'||
         !validateWorkspace({...workspace,plans:workspace.plans.map(p=>p.id===source.id?next:p)}))
         return fail('GZCLP_EARNED_STAGE_RESULT_INVALID');
-    return envelopeReview(workspace,request,source,next,[diff,{kind:'training_max',basis:reviewed.basis}],null,
+    return envelopeReview(workspace,request,source,next,[diff,...suffixDiffs,{kind:'training_max',basis:reviewed.basis}],null,
         {trainingMax:reviewed,request:structuredClone(q),earnedStageReconstruction:{
             weekId:target.id,slotId:q.identity.slotId,fromStage:protocol.stage,toStage:earned.nextStage,
-            previousSets:previous.exercise.sets,nextSets:changed.exercise.sets,doseReview:diff,requiresExplicitApproval:true}});
+            previousSets:previous.exercise.sets,nextSets:changed.exercise.sets,doseReview:diff,futureWeekReviews:suffixDiffs,requiresExplicitApproval:true}});
 }
 // Personal continuous renewal deliberately retains the original athlete
 // recipe for future evidence-based coaching. A new one-week productive

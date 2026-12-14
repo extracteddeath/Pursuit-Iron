@@ -1010,6 +1010,9 @@ function startWorkout(workspace,request,shadow){
                 if(!targets||targets.length!==e.sets+1)return fail('DEFERRED_PERCENTAGE_PRESCRIPTION_UNRESOLVED',e.slotId);
                 const setupSeconds=warmupSetupSeconds(e,[targets[0]]);
                 if(setupSeconds===null)return fail('WORKOUT_TIMING_UNRESOLVED',e.slotId);
+                const audit=week.audit?.days?.find(d=>d.dayId===session.dayId),cap=week.constructionLimits?.days?.find(d=>d.dayId===session.dayId);
+                if(audit&&cap&&audit.seconds+Math.max(0,setupSeconds-e.setupSeconds)>cap.maximumSeconds)
+                    return fail('CALIBRATION_EXCEEDS_AUDITED_SESSION_TIME',e.slotId);
                 timingExercises.push({...e,setupSeconds});
                 exercises.push({identity,unit:inventory.unit,role:p.role,activeSeconds:e.activeSeconds,
                     percentageProtocol:structuredClone(protocol),percentageInventory:structuredClone(b.inventory),
@@ -2202,6 +2205,10 @@ function applyScheduledWorkoutEventInternal(workspace,request,clockReviewed){
     }
     const source=planFor(workspace,state.issuance.planId);
     if(!source||!validateCalendar(source))return fail('ISSUED_PLAN_MISSING');
+    for(const d of state.percentageDiscoveries??[]){
+        if(!validTrainingMaxRegistry(source)||JSON.stringify(findTrainingMaxBasis(source,d.basis.blockId,d.basis.identity))!==JSON.stringify(d.basis))
+            return fail('SAME_WORKOUT_PERCENTAGE_REGISTRY_RECONCILIATION_REQUIRED');
+    }
     const entry=source.calendar?.entries.find(e=>e.workoutId===state.workoutId&&e.status==='issued');
     if(!entry||entry.weekId!==state.issuance.weekId||entry.dayId!==state.issuance.dayId)
         return fail('ISSUED_CALENDAR_LINK_MISSING');

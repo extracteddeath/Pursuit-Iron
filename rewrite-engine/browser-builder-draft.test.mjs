@@ -2684,6 +2684,38 @@ for(const scenario of ['ordinary','focused','composed','composed_recovery','comp
         assert.deepEqual(renewal.detail.review.detail.detail.detail,{original:80,proposedSets:68});
         assert.deepEqual(w,before);
         console.log('M3E_ADVANCED_CONSTRAINED_RECOVERY_REFUSAL',JSON.stringify({actualWorkouts:ordinal,productive:80,minimumTwoSetRoster:68,maximumRecovery:60,actualHardMissEvidence:true,noWrite:true,noSingleSetAccessories:true}));
+        const {deriveBrowserRenewalInputs}=await import('./browser-renewal-inputs.mjs');
+        const {deriveRecoveryConstruction}=await import('./recovery-construction.mjs');
+        const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
+        const inputs=await deriveBrowserRenewalInputs(w.plans[0],EXERCISES,'temporary-omission-preview');
+        assert.equal(inputs.status,'renewal_inputs_ready',JSON.stringify(inputs).slice(0,2000));
+        const reviewRequest={workspace:w,plan:w.plans[0],asOf:Date.parse(day+'T15:00Z'),
+            constraints:inputs.recoveryConstraints,previewTemporaryAccessoryOmission:true};
+        const preview=deriveRecoveryConstruction(reviewRequest);
+        assert.equal(preview.status,'temporary_recovery_omission_review',JSON.stringify(preview).slice(0,6000));
+        assert.equal(preview.originalSets,80);assert.ok(preview.proposedSets>=40&&preview.proposedSets<=60);
+        assert.equal(preview.candidate.audit.status,'pass');
+        assert.equal(preview.mayAccept,false);assert.equal(preview.mayAutoApply,false);
+        const baseline=before.plans[0].weeks.at(-1);
+        assert.deepEqual(preview.restorationBaseline,baseline.sessions.map(d=>({dayId:d.dayId,intent:d.intent??null,
+            visits:d.exercises.map(e=>({slotId:e.slotId,exerciseId:e.exerciseId,sets:e.sets}))})));
+        const omitted=new Set(preview.omissions.map(x=>x.slotId));
+        assert.ok(omitted.size>0&&omitted.size===preview.omissions.length);
+        for(const omission of preview.omissions){
+            const e=baseline.sessions.flatMap(d=>d.exercises).find(e=>e.slotId===omission.slotId);
+            assert.equal(e.prescription.role,'hypertrophy_isolation');assert.ok(!e.protected&&!e.userOwned&&!baseline.protectedSlotIds.includes(e.slotId));
+            assert.ok(omission.recoverySetsOmitted>=2&&omission.hardMisses>0);
+        }
+        assert.deepEqual(preview.candidate.sessions.map(d=>[d.dayId,d.intent,d.exercises.map(e=>[e.slotId,e.exerciseId])]),
+            baseline.sessions.map(d=>[d.dayId,d.intent,d.exercises.filter(e=>!omitted.has(e.slotId)).map(e=>[e.slotId,e.exerciseId])]));
+        assert.ok(preview.candidate.sessions.flatMap(d=>d.exercises).every(e=>e.sets>=2&&e.sets<=q.maximumAccessorySets));
+        assert.deepEqual(deriveRecoveryConstruction(reviewRequest),preview);
+        assert.deepEqual(w,before);
+        const corrupt=structuredClone(w);corrupt.coachingReceipts.at(-1).sets[0].reps+=1;
+        assert.notEqual(deriveRecoveryConstruction({...reviewRequest,workspace:corrupt,plan:corrupt.plans[0]}).status,'temporary_recovery_omission_review');
+        assert.deepEqual(w,before);
+        console.log('M3E_TEMPORARY_RECOVERY_OMISSION_PREVIEW',JSON.stringify({actualWorkouts:ordinal,productive:80,proposed:preview.proposedSets,
+            omissions:preview.omissions.length,exactBaseline:true,independentAudit:true,deterministic:true,corruptEvidenceRefused:true,noWrite:true,mayAccept:false}));
         return;
     }
     assert.equal(renewal.status,'renewal_review_ready',JSON.stringify(renewal).slice(0,7000));

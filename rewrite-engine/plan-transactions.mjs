@@ -15,9 +15,38 @@ const hash=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
 // A new exact approval may explicitly reconsider an earlier declined
 // candidate only when the proposed plan bytes and source revision match.
 // This is a link between two actual dispositions, not inferred supersession.
-async function candidateFingerprint(review){
+export async function candidateFingerprint(review){
     const p=review.proposal;
     return fingerprint({operation:p.operation,sourcePlanId:p.sourcePlanId,sourcePlanRevision:p.sourcePlanRevision,plan:p.plan});
+}
+const renewalActions=new Set(['review_next_phase','review_maintain_structure','review_recovery_week','review_productive_restoration','review_evidence_maintenance','review_volume_reduction']);
+function validRenewalSeed(seed){
+    return !!seed&&Object.keys(seed).sort().join(',')==='action,asOf,blockId,temporaryOmission'&&
+        key(seed.blockId)&&seed.blockId.startsWith('renewal-')&&seed.blockId.length<=80&&
+        validTime(seed.asOf)&&seed.asOf>0&&renewalActions.has(seed.action)&&
+        typeof seed.temporaryOmission==='boolean'&&(!seed.temporaryOmission||seed.action==='review_recovery_week');
+}
+function renewalSeed(review){
+    const p=review.proposal,t=p.transition??{};
+    if(p.operation!=='advance_continuous'||p.plan.legacyContinuousRehearsal||p.plan.legacyPercentageMigration||
+        p.plan.legacyQueuedRenewal||p.plan.peakEvent||t.volumeExperiment||t.amplifierSuspension||t.amplifierRestoration)return null;
+    const last=p.plan.weeks.at(-1),first=p.plan.weeks.find(w=>w.blockId===last?.blockId);
+    const decision=first?.coachRecoveryDecision??first?.coachMaintenanceDecision??first?.coachPhaseDecision;
+    if(!decision)return null;
+    const seed={blockId:first.blockId,asOf:decision.asOf,action:decision.nextPhase!==undefined&&first.coachPhaseDecision?
+        'review_next_phase':decision.action,temporaryOmission:!!decision.temporaryAccessoryOmissions};
+    return validRenewalSeed(seed)?seed:null;
+}
+export function readCoachingReconsiderationSeed(workspace,{workspaceRevision,planId,declineId}={}){
+    if(!workspace||workspace.revision!==workspaceRevision||workspace.activeWorkout||!validJournal(workspace))
+        return fail('COACHING_RECONSIDERATION_STALE');
+    const p=workspace.plans?.find(x=>x.id===planId),d=journal(workspace).find(x=>x.id===declineId);
+    if(!p||d?.kind!=='decline'||d.operation!=='advance_continuous'||d.planId!==p.id||
+        d.decision?.sourcePlanRevision!==p.revision||!hash(d.decision?.candidateFingerprint)||
+        !validRenewalSeed(d.decision.renewalSeed)||journal(workspace).some(x=>x.decision?.reconsiders===declineId))
+        return fail('EXACT_COACHING_RECONSIDERATION_SEED_REQUIRED');
+    return {status:'coaching_reconsideration_seed_ready',seed:structuredClone(d.decision.renewalSeed),
+        candidateFingerprint:d.decision.candidateFingerprint,declineId};
 }
 function validReconsideration(c,d){
     return d?.kind==='decline'&&c.planId===d.planId&&c.operation===d.operation&&
@@ -45,6 +74,7 @@ export function verifyCoachingDecisionLineage(w){
     const rows=journal(w),used=new Set();
     for(const r of rows){
         if(r.decision?.candidateFingerprint!==undefined&&!hash(r.decision.candidateFingerprint))return false;
+        if(r.decision?.renewalSeed!==undefined&&(r.kind!=='decline'||r.operation!=='advance_continuous'||!validRenewalSeed(r.decision.renewalSeed)||!hash(r.decision.candidateFingerprint)))return false;
         if(r.decision?.reconsiders===undefined)continue;
         if(r.kind!=='commit'||!coachingOperations.has(r.operation)||!validDecision(r.decision)||
             !validReconsideration(r,rows.find(x=>x.id===r.decision.reconsiders))||used.has(r.decision.reconsiders))return false;
@@ -91,12 +121,14 @@ export async function readCoachingDecisionHistory(workspace,{workspaceRevision,p
         if(!declinableOperations.has(d.operation)||!validDecision({...d.decision,resultPlanRevision:d.decision?.proposedPlanRevision})||
             d.decision?.resultPlanRevision!==undefined||
             (d.decision?.candidateFingerprint!==undefined&&!hash(d.decision.candidateFingerprint))||
+            (d.decision?.renewalSeed!==undefined&&(d.operation!=='advance_continuous'||!validRenewalSeed(d.decision.renewalSeed)||!hash(d.decision.candidateFingerprint)))||
             !Number.isSafeInteger(d.workspaceRevision)||d.workspaceRevision<1||d.workspaceRevision>workspace.revision||
             receipts.some(r=>r.kind==='undo'&&r.commitId===d.id))
             return fail('INVALID_COACHING_DECLINE_RECEIPT');
         entries.push({operationId:d.id,operation:d.operation,outcome:'declined',reason:d.decision.reason,
             recordedAt:d.decision.recordedAt,sourcePlanRevision:d.decision.sourcePlanRevision,resultPlanRevision:null,
             workspaceRevision:d.workspaceRevision,undo:null,mayUndo:false,
+            ...(d.decision?.renewalSeed?{canReviewExactRenewal:true}:{}),
             ...(commits.find(c=>c.decision?.reconsiders===d.id)?{reconsideredBy:commits.find(c=>c.decision?.reconsiders===d.id).id}:{})});
     }
     const positions=new Map(receipts.map((r,i)=>[r.id,i]));
@@ -134,6 +166,12 @@ export async function commitPlanReview(store,review,approval,operationId,{select
                 decision:{sourcePlanRevision:review.proposal.sourcePlanRevision,candidateFingerprint:candidate}};
             if(!validReconsideration(synthetic,earlier)||journal(current).some(r=>r.decision?.reconsiders===reconsider))
                 return fail('EXACT_COACHING_RECONSIDERATION_REQUIRED');
+            if(earlier.decision.renewalSeed){
+                const {reviewReconsideredRenewal}=await import('./reconsidered-renewal.mjs');
+                const fresh=await reviewReconsideredRenewal(current,{workspaceRevision:current.revision,planId:earlier.planId,declineId:reconsider,asOf:recordedAt});
+                if(fresh.status!=='renewal_review_ready'||fresh.review.approvalFingerprint!==review.approvalFingerprint)
+                    return fail('EXACT_COACHING_RECONSIDERATION_REQUIRED',fresh.reason??null);
+            }
         }
         const applied=await applyPlanOperation(current,review,approval);
         if(applied.status!=='operation_applied_for_persistence')return fail(applied.reason,applied.detail);
@@ -241,9 +279,11 @@ export async function declineCoachingReview(store,review,request){
         if(checked.status!=='operation_applied_for_persistence')return fail(checked.reason,checked.detail);
         const next=structuredClone(w);next.revision++;
         const {resultPlanRevision:proposedPlanRevision,...metadata}=decisionMetadata(review,request.recordedAt);
+        const seed=renewalSeed(review);
         const receipt={id:request.operationId,kind:'decline',operation:review.proposal.operation,
             planId:review.proposal.sourcePlanId,approvalFingerprint:request.fingerprint,
-            workspaceRevision:next.revision,decision:{...metadata,proposedPlanRevision,candidateFingerprint:await candidateFingerprint(review)}};
+            workspaceRevision:next.revision,decision:{...metadata,proposedPlanRevision,candidateFingerprint:await candidateFingerprint(review),
+                ...(seed?{renewalSeed:seed}:{})}};
         next.operationJournal=[...structuredClone(journal(w)),receipt];
         const swapped=await store.compareAndSwap({revision:w.revision,fingerprint:await fingerprint(w)},next);
         if(swapped!==true){

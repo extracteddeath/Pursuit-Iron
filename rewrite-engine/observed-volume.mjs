@@ -23,7 +23,26 @@ const eligible=r=>validProgressionContext(r.progressionContext)&&r.progressionCo
     !r.supplementalSets?.length&&!r.clockInterruptedExposure&&!r.observedTechniqueAdverse&&!r.strengthScheme&&!r.percentageProtocol&&!r.legacyPercentage&&!r.manualEffort&&!r.progressionContext?.straightCurve&&
     r.sets.every(s=>s.status==='performed'&&!s.pain&&!s.interrupted&&!s.nonComparable&&!s.techniqueBreakdown&&s.recordIneligible!==true&&s.rir!==null);
 
-function observeVolume({workspace,planId,catalog,asOf,maximumWeeks=6}={},internal=false){
+// Explain why a fully logged week may not be valid comparative evidence.
+// These codes are diagnostic only and do not loosen the eligibility gate.
+function comparabilityReasons(r){
+    const reasons=[];
+    if(!validProgressionContext(r.progressionContext)||r.progressionContext?.sets!==r.plannedWorkingSets)reasons.push('PRESCRIPTION_CONTEXT_UNAVAILABLE');
+    if(r.mixedEquipment)reasons.push('MIXED_EQUIPMENT');
+    if(r.shortened||r.timeLimitedSession)reasons.push('TIME_LIMITED');
+    if(r.temporarySession||r.temporaryLoad||r.interruptionReturn)reasons.push('TEMPORARY_OR_RETURN_EXPOSURE');
+    if(r.supplementalSets?.length)reasons.push('SUPPLEMENTAL_WORK');
+    if(r.clockInterruptedExposure)reasons.push('CLOCK_INTERRUPTED');
+    if(r.observedTechniqueAdverse)reasons.push('TECHNIQUE_ADVERSE');
+    if(r.strengthScheme||r.percentageProtocol||r.legacyPercentage||r.manualEffort||r.progressionContext?.straightCurve)reasons.push('SPECIALIZED_PRESCRIPTION');
+    if(r.sets.some(s=>s.status!=='performed'))reasons.push('INCOMPLETE_WORK');
+    if(r.sets.some(s=>s.status==='performed'&&s.rir===null))reasons.push('EFFORT_UNKNOWN');
+    if(r.sets.some(s=>s.pain||s.interrupted||s.nonComparable||s.techniqueBreakdown))reasons.push('ADVERSE_OR_NONCOMPARABLE_ACTUAL');
+    if(r.sets.some(s=>s.recordIneligible===true))reasons.push('UNVERIFIED_COMPARABLE_LOAD');
+    return reasons;
+}
+
+function observeVolume({workspace,planId,catalog,asOf,maximumWeeks=6,includeComparabilityDiagnostics=false}={},internal=false){
     const plan=workspace?.plans?.find(p=>p.id===planId);
     if(!plan||!int(asOf,1,Number.MAX_SAFE_INTEGER)||!int(maximumWeeks,4,12)||
         !Array.isArray(catalog)||!catalog.length||new Set(catalog.map(e=>e.id)).size!==catalog.length||
@@ -92,6 +111,18 @@ function observeVolume({workspace,planId,catalog,asOf,maximumWeeks=6}={},interna
     let start=all.length;
     while(start>0&&weeks[start-1].comparable&&eq(all[start-1].map(identity).sort(),baseline))start--;
     const comparable=all.slice(start);
+    const comparability=includeComparabilityDiagnostics===true?{
+        policyVersion:'volume-comparability-diagnostics-v1',requiredComparableWeeks:4,
+        eligibleWeeks:weeks.filter(w=>w.comparable).length,contiguousComparableWeeks:comparable.length,
+        weeks:weeks.map((w,i)=>{
+            const excluded=all[i].filter(r=>!eligible(r)).map(r=>({dayId:r.dayId,slotId:r.identity.slotId,
+                reasons:comparabilityReasons(r)}));
+            const matchesLatestContext=eq(all[i].map(identity).sort(),baseline);
+            return {weekId:w.weekId,eligible:w.comparable,matchesLatestContext,inComparableWindow:i>=start,
+                reasons:[...(excluded.length?['INELIGIBLE_EXPOSURES']:[]),
+                    ...(!matchesLatestContext?['PRESCRIPTION_OR_EQUIPMENT_CONTEXT_CHANGED']:[]),
+                    ...(w.comparable&&matchesLatestContext&&i<start?['COMPARABLE_WINDOW_INTERRUPTED']:[])],excluded};
+        }),mayAutoApply:false}:null;
     const performance=reviewPerformanceReceipts(comparable.flat());
     if(performance.status!=='performance_review')return fail('PERFORMANCE_OBSERVATION_UNRESOLVED',performance.reason);
     const byReceipt=new Map(Object.values(performance.plateaus).filter(p=>p.receiptId).map(p=>[p.receiptId,p]));
@@ -129,7 +160,7 @@ function observeVolume({workspace,planId,catalog,asOf,maximumWeeks=6}={},interna
     return {status:'volume_observation_ready',policyVersion:'observed-dose-v1',planId,planRevision:plan.revision,
         weeks,comparableWeeks:comparable.length,slots,observations,dosePeriod:'completed_training_week_not_calendar_week',
         individualRecoveryLimitMeasured:false,
-        automaticDoseChange:false,mayAutoApply:false,...(internal?{comparableReceipts:comparable}: {})};
+        automaticDoseChange:false,mayAutoApply:false,...(comparability?{comparability}:{}),...(internal?{comparableReceipts:comparable}: {})};
 }
 
 

@@ -15,10 +15,28 @@ const SPLITS={full_body:'Full body',upper_lower:'Upper / Lower',ppl:'Push / Pull
 const MUS=[['chest','Chest'],['back','Back'],['quads','Quads'],['hamstrings','Hamstrings'],['glutes','Glutes'],['side_delts','Side delts'],['rear_delts','Rear delts'],
     ['front_delts','Front delts'],['biceps','Biceps'],['triceps','Triceps'],['calves','Calves'],['abs','Abs'],['traps','Traps'],['forearms','Forearms']];
 const ROLE={primary_strength:'Main lifts',secondary_strength:'Secondary lifts'};
+const RD=[['off','Off'],['advisory','Advice'],['review','Ask me']];
 const setsOf=w=>w.sessions.reduce((n,s)=>n+s.exercises.reduce((m,e)=>m+e.sets,0),0);
 
 export class ProgramDetailAdapter extends Adapter{
-    constructor(ctx){super(ctx);this.state={tab:0,lift:0};this.done=new Map();}
+    constructor(ctx){super(ctx);this.state={tab:0,lift:0,rdPend:null,rdMsg:''};this.done=new Map();}
+    // Workload check (plan preference readinessMode). The engine accepts it on a
+    // plan with nothing issued yet, or at a finished Auto Coach block; elsewhere
+    // the review refuses and we say when it can change. Second tap confirms.
+    async setReadiness(mode){
+        const st=this.state;
+        if(st.rdPend?.mode===mode){
+            const r=await this.run(()=>this.session.acceptPlanSettings({accepted:true,fingerprint:st.rdPend.review.approvalFingerprint}));
+            const ok=r?.status==='transaction_committed';
+            this.setState({rdPend:null,rdMsg:ok?'Saved. Applies from your next workout.':'Not changed · '+String(r?.reason??r?.status).toLowerCase().replace(/_/g,' ')});return;
+        }
+        const r=await this.run(()=>this.session.reviewPlanSettings({workspaceRevision:this.screen.workspaceRevision,kind:'configure_workout_reviews',workoutReviews:{readinessMode:mode}}),{refresh:false});
+        if(r?.status!=='operation_review'){
+            const why=r?.detail?.reason??r?.reason;
+            this.setState({rdPend:null,rdMsg:why==='WORKOUT_REVIEW_PREFERENCES_REQUIRE_INACTIVE_PLAN'?'Can change before the program starts, or when an Auto Coach block is finished.':'Can’t change · '+String(why).toLowerCase().replace(/_/g,' ')});return;
+        }
+        this.setState({rdPend:{mode,review:r},rdMsg:'Tap '+RD.find(x=>x[0]===mode)[1]+' again to confirm.'});
+    }
     mount(){void this.load();}
     async load(){
         const plan=this.screen.view?.plan;if(!plan)return;
@@ -75,6 +93,10 @@ export class ProgramDetailAdapter extends Adapter{
         const tabs=['Overview','Lifts','Muscles'];
         return {
             st:{},stl:[],planName:lib?.name??p.name??'Program',
+            rdOn:true,rdMsgOn:!!S.rdMsg,rdMsg:S.rdMsg,
+            rdChips:RD.map(([k,t])=>{const on=(p.readinessMode??'off')===k,pend=S.rdPend?.mode===k;
+                return {k,t,on:on?'true':'false',bg:on?'var(--p)':pend?'var(--pc)':'var(--sch)',fg:on?'var(--op)':pend?'var(--opc)':'var(--os)',pick:()=>void this.setReadiness(k)};}),
+            rdNote:'Before each workout, compares your actual work in the last 24–36 hours plus today’s plan with planning budgets. Advice shows a note; Ask me needs a tick before you start. It never changes your loads.',
             // Training maxes only matter for programs with percentage lifts.
             tmOn:(plan.trainingMaxBases?.length??0)>0||plan.weeks.some(w=>w.sessions.some(x=>x.exercises.some(e=>e.prescription?.percentageProtocol))),
             sub:'Block '+(bi+1)+' of '+blocks.length+' · week '+cur.weekInBlock+' of '+block.length+' · '+phaseTitle(cur.phase),

@@ -133,7 +133,8 @@ export async function simulate(session,n=6,{startDay,miss}={}){
             cal.push({slotId:slot,load:guess[stockOf(e?.exerciseId)]??50,...(e?.prescription?.strengthScheme?{kind:'initial_top_set'}:{})});
         }
         if(r.status!=='workout_start_review')throw Error('simulate review '+i+': '+JSON.stringify(r).slice(0,400));
-        const a=await session.acceptStart({});
+        const rd=r.request?.readiness;
+        const a=await session.acceptStart(rd?.accepted===true?{readinessAccepted:true,readinessReview:rd.review}:{});
         if(a.status!=='training_ready'&&a.status!=='training_screen_ready')throw Error('simulate start '+i+': '+JSON.stringify(a).slice(0,300));
         for(let guard=0;guard<200;guard++){
             s=await session.read();const w=s.view.activeWorkout;

@@ -33,7 +33,7 @@ export function PrepScreen({session,screen,initialMinutes=null,onBack,onStarted,
         return b?[{slotId:e.slotId,exerciseId:e.exerciseId,identity:b.identity,unit:b.unit}]:[];});
     const [stockRaw,setStockRaw]=useState({});
     // Same-workout percentage calibration: today's lifts (1–2) whose training max is found in this workout.
-    const [disc,setDisc]=useState([]),[seq,setSeq]=useState(false),[basisN,setBasisN]=useState(0),[waveOk,setWaveOk]=useState(false);
+    const [disc,setDisc]=useState([]),[seq,setSeq]=useState(false),[basisN,setBasisN]=useState(0),[waveOk,setWaveOk]=useState(false),[readyOk,setReadyOk]=useState(false);
     // Last time: the heaviest performed working set per exercise (same slot first) from recent history.
     const [last,setLast]=useState(null);
     useEffect(()=>{let live=true;(async()=>{
@@ -79,7 +79,9 @@ export function PrepScreen({session,screen,initialMinutes=null,onBack,onStarted,
     const start=async()=>{
         setBusy(true);setError(null);
         const waves=review?.waveRestorationReviews;
-        const r=await session.acceptStart(waves?.length?{waveRestorationAccepted:true,waveRestorationReviews:waves}:{});
+        const rd=review?.request?.readiness;
+        const r=await session.acceptStart({...(waves?.length?{waveRestorationAccepted:true,waveRestorationReviews:waves}:{}),
+            ...(rd?.accepted===true?{readinessAccepted:true,readinessReview:rd.review}:{})});
         setBusy(false);
         if(r.status==='training_ready'||r.status==='training_screen_ready')onStarted(r);
         else setError(String(r.reason??r.status).toLowerCase().replace(/_/g,' '));
@@ -135,6 +137,7 @@ export function PrepScreen({session,screen,initialMinutes=null,onBack,onStarted,
                     '. Dropped first: accessories. Times are estimates.')),
             // Loads restored after a peak, recovery or omission: shown with the evidence they
             // come from and started only with explicit consent (never applied silently).
+            !loading&&m.ready&&review?.issuance?.readiness&&h(Readiness,{screen,r:review.issuance.readiness,ask:review.request?.readiness?.accepted===true,ok:readyOk,setOk:setReadyOk}),
             !loading&&m.ready&&review?.waveRestorationReviews?.length>0&&h(WaveRestore,{screen,reviews:review.waveRestorationReviews,ok:waveOk,setOk:setWaveOk}),
             !loading&&m.ready&&h(Fragment,null,
                 !shortened&&h(Overline,null,m.sets+' working sets'+(m.minutes?'':'')),
@@ -146,7 +149,7 @@ export function PrepScreen({session,screen,initialMinutes=null,onBack,onStarted,
             error&&h(Note,{tone:'ec',icon:'warn',title:'Didn\'t start'},error+'. Your choices are kept.')),
         h(Footer,null,
             shortened&&h(Button,{kind:'text',onClick:()=>setMinutes(null)},'Back to full'),
-            h(Button,{full:true,disabled:busy||!m.ready||(review?.waveRestorationReviews?.length>0&&!waveOk),onClick:start,'data-prep-start':true,'data-prep-minutes':String(m.ready?(m.summary?minutes:'full'):'')},
+            h(Button,{full:true,disabled:busy||!m.ready||(review?.waveRestorationReviews?.length>0&&!waveOk)||(review?.request?.readiness?.accepted===true&&!readyOk),onClick:start,'data-prep-start':true,'data-prep-minutes':String(m.ready?(m.summary?minutes:'full'):'')},
                 busy&&!loading?'Starting…':minutes&&shortened?'Start '+minutes+' min':'Start workout')));
 }
 
@@ -155,6 +158,32 @@ const WAVE_WHY={RESTORE_PRODUCTIVE_BOUNDARY_LOAD:'Rebuilt from your sets before 
     REVIEWED_OMITTED_PRODUCTIVE_CALIBRATION:'Returning after it was left out: a conservative load from your last clean session'};
 const setsTxt=(x,u)=>x?.sets?.length?x.sets.length+' × '+x.sets[0].load+' '+u+' × '+x.sets[0].reps+(x.sets[0].rir!=null?' @ RIR '+x.sets[0].rir:''):null;
 const day=t=>new Date(t).toLocaleDateString('en-US',{month:'short',day:'numeric'});
+// Workload check: actual recent work in elapsed hours plus today's plan, against
+// fixed planning budgets. Advice only; it never changes a prescription.
+const DIM={systemic:'Overall',axial:'Spine loading',lowerBack:'Lower back',grip:'Grip',shoulder:'Shoulders',elbow:'Elbows',knee:'Knees'};
+const words=s=>String(s??'').toLowerCase().replace(/_/g,' ');
+const hrs=n=>n>=48&&n%24===0?n/24+' days':n+' h';
+function readinessLine(screen,x){
+    if(x.kind==='combined_stress_budget')return (DIM[x.dimension]??words(x.dimension))+' stress: '+x.recentPoints+' points in the last '+hrs(x.hours)+' plus '+x.plannedPoints+' today. Budget '+x.maximumPoints+'.';
+    if(x.kind==='combined_muscle_workload')return words(x.muscle)+': '+(x.recentMilliSets/1000)+' sets in the last '+hrs(x.hours)+' plus '+(x.plannedMilliSets/1000)+' today. Budget '+(x.maximumMilliSets/1000)+'.';
+    if(x.kind==='recent_overlapping_hard_work'){const e=screen.view.nextSession?.session?.exercises?.find(e=>e.slotId===x.slotId);
+        return (e?exerciseName(screen,e.exerciseId):'One lift')+': '+x.hardSets+' hard sets of overlapping work recently';}
+    if(x.kind==='unreplayed_recent_history')return x.count+' recent '+(x.count===1?'workout':'workouts')+' couldn’t be counted';
+    if(x.kind==='recent_discomfort')return 'Discomfort logged recently';
+    return words(x.kind);
+}
+function Readiness({screen,r,ask,ok,setOk}){
+    const sig=r.signals??[];
+    if(!sig.length)return h('div',{className:'nx-li','data-readiness':'clear',style:{fontSize:13,color:'var(--osv)'}},'Workload check: nothing stands out from your recent workouts.');
+    return h(Fragment,null,
+        h(Note,{tone:'tc',icon:'info',title:'Recent work overlaps today'},
+            'Counted from the actual time since your last workouts, not weekdays. These are planning budgets, not a measure of how you feel. Nothing in today’s workout changes.'),
+        h(Grp,{label:'Workload check'},sig.slice(0,6).map((x,i)=>h('div',{key:i,className:'nx-li',role:'listitem','data-readiness-signal':x.kind},h('span',{className:'s'},readinessLine(screen,x))))),
+        ask&&h('label',{style:{display:'flex',gap:10,alignItems:'center',fontSize:14,lineHeight:'19px'}},
+            h('input',{type:'checkbox',checked:ok,'data-readiness-ok':'1',onChange:e=>setOk(e.target.checked)}),'I’ve seen this and want to train as planned'),
+        !ask&&h('div',{style:{fontSize:12,color:'var(--osv)',padding:'0 4px'}},'Advice only. You can shorten the session above or start as planned.'));
+}
+
 function WaveRestore({screen,reviews,ok,setOk}){
     return h(Fragment,null,
         h(Note,{tone:'tc',icon:'info',title:reviews.length===1?'1 lift returns to earlier loads':reviews.length+' lifts return to earlier loads'},

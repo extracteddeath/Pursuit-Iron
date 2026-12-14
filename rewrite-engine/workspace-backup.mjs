@@ -153,6 +153,7 @@ async function replacementCoverage(before,after){
         ['finishedWorkouts',before.finishedWorkouts??[],after.finishedWorkouts??[]],
         ['coachingReceipts',before.coachingReceipts??[],after.coachingReceipts??[]],
         ['history',before.history??[],after.history??[]],
+        ...(before.operationJournal?.some(r=>r.decision)||after.operationJournal?.some(r=>r.decision)?[['operationJournal',before.operationJournal??[],after.operationJournal??[]]]:[]),
         ...(before.csvHistoryImports||after.csvHistoryImports?[['csvHistoryImports',before.csvHistoryImports??[],after.csvHistoryImports??[]]]:[]),
         ['trainingNotes',before.trainingNotes??[],after.trainingNotes??[]],
         ['exerciseFeedbackEvents',before.exerciseFeedbackEvents??[],after.exerciseFeedbackEvents??[]],

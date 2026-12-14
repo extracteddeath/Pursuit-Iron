@@ -57,7 +57,8 @@ export async function readCoachingDecisionHistory(workspace,{workspaceRevision,p
     }
     const declines=receipts.filter(r=>r.kind==='decline'&&r.planId===planId);
     for(const d of declines){
-        if(!declinableOperations.has(d.operation)||!validDecision(d.decision)||
+        if(!declinableOperations.has(d.operation)||!validDecision({...d.decision,resultPlanRevision:d.decision?.proposedPlanRevision})||
+            d.decision?.resultPlanRevision!==undefined||
             !Number.isSafeInteger(d.workspaceRevision)||d.workspaceRevision<1||d.workspaceRevision>workspace.revision||
             receipts.some(r=>r.kind==='undo'&&r.commitId===d.id))
             return fail('INVALID_COACHING_DECLINE_RECEIPT');
@@ -192,9 +193,10 @@ export async function declineCoachingReview(store,review,request){
         const checked=await applyPlanOperation(w,review,{accepted:true,fingerprint:request.fingerprint});
         if(checked.status!=='operation_applied_for_persistence')return fail(checked.reason,checked.detail);
         const next=structuredClone(w);next.revision++;
+        const {resultPlanRevision:proposedPlanRevision,...metadata}=decisionMetadata(review,request.recordedAt);
         const receipt={id:request.operationId,kind:'decline',operation:review.proposal.operation,
             planId:review.proposal.sourcePlanId,approvalFingerprint:request.fingerprint,
-            workspaceRevision:next.revision,decision:decisionMetadata(review,request.recordedAt)};
+            workspaceRevision:next.revision,decision:{...metadata,proposedPlanRevision}};
         next.operationJournal=[...structuredClone(journal(w)),receipt];
         const swapped=await store.compareAndSwap({revision:w.revision,fingerprint:await fingerprint(w)},next);
         if(swapped!==true){

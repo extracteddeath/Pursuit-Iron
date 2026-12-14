@@ -1613,7 +1613,13 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
         async reviewCsvHistoryImport(request){return reviewCsvHistoryImport(await store.read(),clone(request));},
         async acceptCsvHistoryImport(args){return commitCsvHistoryImport(store,clone(args));},
         async readCsvHistoryImports(request){return readCsvHistoryImports(await store.read(),clone(request));},
-        async reviewFinishedWorkoutRemovalPreflight(request){return reviewFinishedWorkoutRemovalPreflight(await store.read(),EXERCISES,clone(request));},
+        async reviewFinishedWorkoutRemovalPreflight(request){
+            const w=await store.read(),{EXERCISES:catalog}=await import('../modules/next-engine/exercise-db.js');
+            const result=await reviewFinishedWorkoutRemovalPreflight(w,catalog,clone(request));
+            const after=await store.read();
+            return after.revision===w.revision&&await fingerprint(after)===await fingerprint(w)?result:
+                refused('REMOVAL_VIEW_STALE');
+        },
         async readProgramIntegrity({workspaceRevision,asOf}={}){
             const w=await store.read();
             const {EXERCISES:catalog}=await import('../modules/next-engine/exercise-db.js');

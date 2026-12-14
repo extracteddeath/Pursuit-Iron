@@ -169,3 +169,53 @@ export function reviewBoundaryLoads({identity,context,scheme,inventory,history,a
         targets:rows.map((r,i)=>({position:i+1,load:selected[i]/100,unit:stock.unit,reps:targetReps[i],rir:r.rir,
             ...(scheme?{repRange:[...r.reps],strengthSetKind:r.kind}:{})}))};
 }
+
+
+// Separate re-entry calibration, not a relaxation of productive restoration.
+// The normal 70%-of-productive-load band still refuses. When that band has
+// no realizable stock, use two clean, replay-verified source exposures to
+// construct a new conservative working prescription. No increase over
+// either source's capacity or the latest recovery load is permitted.
+export function reviewProductiveReentryCalibration(request={}){
+    const {identity,context,scheme,inventory,history,asOf,restoration,loadingMode='external_load',role}=request;
+    if(scheme||loadingMode!=='external_load'||!['hypertrophy_compound','hypertrophy_isolation'].includes(role)||
+        !validProgressionContext(context)||context.phase!=='hypertrophy_accumulation'||
+        !['double','dynamic'].includes(context.method)||context.straightCurve||context.repFlex||
+        !Array.isArray(history)||restoration?.approved!==true)return fail('PRODUCTIVE_REENTRY_CALIBRATION_SCOPE_REQUIRED');
+    const normal=reviewBoundaryLoads({...request,restoration:{approved:true,recoveryReceiptId:restoration.recoveryReceiptId,
+        productiveReceiptId:restoration.productiveReceiptId}});
+    if(normal.reason!=='BOUNDARY_LOAD_REQUIRES_CALIBRATION')return fail('PRODUCTIVE_REENTRY_CALIBRATION_NOT_REQUIRED',normal);
+    const stock=resolveLoadInventory(inventory);
+    if(stock.status!=='inventory_ready')return fail(stock.reason);
+    const matches=history.filter(r=>same(r?.identity,identity)&&r.unit===stock.unit).sort((a,b)=>b.completedAt-a.completedAt);
+    const recovery=matches[0],productive=matches.find(r=>phase(r)!=='recovery');
+    const clean=r=>complete(r)&&!r.timeLimitedSession&&!r.temporarySession&&!r.interruptionReturn&&
+        !r.clockInterruptedExposure&&!r.mixedEquipment&&!r.manualEffort&&!r.strengthScheme&&!r.percentageProtocol;
+    if(!clean(recovery)||!clean(productive)||phase(recovery)!=='recovery'||phase(productive)!=='hypertrophy_accumulation'||
+        recovery.receiptId!==restoration.recoveryReceiptId||productive.receiptId!==restoration.productiveReceiptId||
+        recovery.completedAt<=productive.completedAt||!int(recovery.completedAt,1,asOf)||
+        recovery.sets.some(r=>r.reps<recovery.progressionContext.reps[0]||r.rir<recovery.progressionContext.rir))
+        return fail('PRODUCTIVE_REENTRY_CALIBRATION_EVIDENCE_REQUIRED');
+    const observed=[...recovery.sets].sort((a,b)=>a.position-b.position);
+    const weakest=observed.reduce((a,b)=>capacity(a)<=capacity(b)?a:b);
+    const reps=context.reps[0],rir=context.rir;
+    // The recovery reference can only LOWER the already-computed productive
+    // capacity ceiling. Its 70% load floor applies to this new calibration
+    // reference, never retroactively to normal productive progression.
+    const limits=Array.from({length:context.sets},(_,i)=>{
+        const previous=observed[i]??weakest,base=loadHundredths(previous.load);
+        return {position:i+1,minimum:Math.ceil(base*70/100),ceiling:Math.min(normal.detail.caps[i],base,
+            Math.floor(capacity(previous)/(30+reps+rir)),
+            Math.floor(capacity(weakest)/(30+reps+rir)))};
+    });
+    const loads=context.method==='dynamic'?limits.map(t=>loadAtOrBelow(stock.loads,t.ceiling)):
+        limits.map(()=>loadAtOrBelow(stock.loads,Math.min(...limits.map(t=>t.ceiling))));
+    if(loads.some((n,i)=>n===null||n<=0||n<limits[i].minimum||n>limits[i].ceiling))
+        return fail('PRODUCTIVE_REENTRY_CALIBRATION_NO_SAFE_STOCK',{unit:stock.unit,limits,normalBoundary:normal.detail});
+    const targets=loads.map((n,i)=>({position:i+1,load:n/100,unit:stock.unit,reps,rir}));
+    const calibration={policyVersion:'productive-reentry-calibration-v1',productiveReceiptId:productive.receiptId,
+        recoveryReceiptId:recovery.receiptId,identity:structuredClone(identity),context:structuredClone(context),
+        inventory:structuredClone(inventory),normalBoundary:structuredClone(normal.detail),limits,targets:structuredClone(targets)};
+    return {status:'progression_review',reason:'REVIEWED_PRODUCTIVE_REENTRY_CALIBRATION',referenceId:productive.receiptId,
+        mayAutoApply:false,evidence:{...calibration,noEarnedIncrease:true},calibration,targets};
+}

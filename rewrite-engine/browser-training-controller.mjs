@@ -1289,6 +1289,10 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
         },
         // Explicit on-demand replay; do not scan months of receipts during
         // ordinary screen navigation or each workout set.
+        async readMigratedQueuedPreferences({workspaceRevision,planId}={}){
+            const {readMigratedQueuedPreferences}=await import('./plan-operations.mjs');
+            return readMigratedQueuedPreferences(await store.read(),{expectedWorkspaceRevision:workspaceRevision,planId});
+        },
         async readCoachComparability({workspaceRevision,planId,catalog,asOf}={}){
             const w=await store.read(),p=w.plans.find(x=>x.id===planId);
             if(w.revision!==workspaceRevision||!p?.continuous||w.activeWorkout)return refused('COACH_EVIDENCE_VIEW_STALE_OR_ACTIVE');

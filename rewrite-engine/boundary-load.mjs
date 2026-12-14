@@ -219,3 +219,39 @@ export function reviewProductiveReentryCalibration(request={}){
     return {status:'progression_review',reason:'REVIEWED_PRODUCTIVE_REENTRY_CALIBRATION',referenceId:productive.receiptId,
         mayAutoApply:false,evidence:{...calibration,noEarnedIncrease:true},calibration,targets};
 }
+
+
+// No invented recovery exposure: a deliberately omitted isolation visit
+// starts from its real last productive receipt, at a conservative recovery-
+// style ceiling. The exact omission authority is validated by scheduled
+// issuance before this pure calculation can become an approved workout.
+export function reviewOmittedProductiveCalibration({identity,context,inventory,productive,asOf,omission}={}){
+    const stock=resolveLoadInventory(inventory);
+    if(stock.status!=='inventory_ready'||!validProgressionContext(context)||
+        context.phase!=='hypertrophy_accumulation'||!['double','dynamic'].includes(context.method)||context.straightCurve||
+        !complete(productive)||phase(productive)!==context.phase||!same(productive.identity,identity)||
+        productive.unit!==stock.unit||!int(productive.completedAt,1,asOf)||
+        productive.timeLimitedSession||productive.temporarySession||productive.interruptionReturn||productive.clockInterruptedExposure||
+        productive.mixedEquipment||productive.manualEffort||productive.strengthScheme||productive.percentageProtocol||
+        JSON.stringify(productive.progressionContext)!==JSON.stringify(context)||
+        !omission||omission.slotId!==identity.slotId||omission.exerciseId!==identity.exerciseId||omission.productiveSets!==context.sets)
+        return fail('OMITTED_PRODUCTIVE_CALIBRATION_EVIDENCE_REQUIRED');
+    const observed=[...productive.sets].sort((a,b)=>a.position-b.position);
+    const weakest=observed.reduce((a,b)=>capacity(a)<=capacity(b)?a:b);
+    const reps=context.reps[0],rir=context.rir;
+    const limits=observed.map((previous,i)=>({
+        position:i+1,minimum:Math.ceil(loadHundredths(previous.load)*50/100),
+        ceiling:Math.min(Math.floor(loadHundredths(previous.load)*80/100),
+            Math.floor(capacity(previous)/(30+reps+rir)),Math.floor(capacity(weakest)/(30+reps+rir)))
+    }));
+    const loads=context.method==='dynamic'?limits.map(t=>loadAtOrBelow(stock.loads,t.ceiling)):
+        limits.map(()=>loadAtOrBelow(stock.loads,Math.min(...limits.map(t=>t.ceiling))));
+    if(loads.some((n,i)=>n===null||n<=0||n<limits[i].minimum||n>limits[i].ceiling))
+        return fail('OMITTED_PRODUCTIVE_CALIBRATION_NO_SAFE_STOCK',{unit:stock.unit,limits});
+    const targets=loads.map((n,i)=>({position:i+1,load:n/100,unit:stock.unit,reps,rir}));
+    const calibration={policyVersion:'omitted-productive-calibration-v1',productiveReceiptId:productive.receiptId,
+        identity:structuredClone(identity),context:structuredClone(context),inventory:structuredClone(inventory),
+        omission:structuredClone(omission),limits,targets:structuredClone(targets)};
+    return {status:'progression_review',reason:'REVIEWED_OMITTED_PRODUCTIVE_CALIBRATION',referenceId:productive.receiptId,
+        mayAutoApply:false,evidence:{...calibration,noRecoveryReceipt:true,noEarnedIncrease:true},calibration,targets};
+}

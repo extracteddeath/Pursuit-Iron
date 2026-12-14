@@ -100,6 +100,14 @@ export function deriveRecoveryConstruction({workspace,plan,asOf,constraints,acti
             omissions:structuredClone(omissions),candidate:structuredClone(candidate),
             restorationBaseline:exit.sessions.map(d=>({dayId:d.dayId,intent:d.intent??null,
                 visits:d.exercises.map(e=>({slotId:e.slotId,exerciseId:e.exerciseId,sets:e.sets}))})),
+            // The raw template is only input to canonical plan review.
+            // The independently derived candidate and omissions must be
+            // reproduced there; the preview itself is never accepted.
+            construction:{kind:'explicit',preferences:structuredClone(plan.preferences),input:template},
+            evidence:{policyVersion:'recovery-construction-v1',priorWeekIds:weeks.map(w=>w.id),
+                originalSets:compiled.evidence.originalSets,proposedSets:compiled.evidence.proposedSets,
+                techniqueChanges:structuredClone(compiled.evidence.techniqueChanges),
+                temporaryAccessoryOmissions:structuredClone(omissions)},
             mayAutoApply:false,mayAccept:false};
     }
     return {status:'recovery_construction_ready',construction:{kind:'explicit',preferences:structuredClone(plan.preferences),input:template},

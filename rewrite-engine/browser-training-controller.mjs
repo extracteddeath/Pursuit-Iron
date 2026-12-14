@@ -1769,13 +1769,25 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             const w=await store.read(),journal=readInjuryJournal(w);
             if(journal.status!=='injury_journal_ready')return journal;
             const latest=new Map(journal.history.map(e=>[e.injuryId,e]));
+            // Keep the existing current-event reports contract. A resolved
+            // injury has a null latest report, but its validated last report
+            // remains available for description and an explicit reopen.
+            const grouped=new Map();
+            for(const e of journal.history){
+                const list=grouped.get(e.injuryId)??[];list.push(e);grouped.set(e.injuryId,list);
+            }
+            const injuryHistory=[...latest.values()].filter(e=>e.action!=='remove').reverse().map(e=>{
+                const history=grouped.get(e.injuryId),last=history.findLast(x=>x.action==='report');
+                return {injuryId:e.injuryId,latestEventId:e.id,state:e.action==='resolve'?'resolved':'active',
+                    lastReport:structuredClone(last.report),lastReportEventId:last.id,history:structuredClone(history)};
+            });
             const restrictions=w.activeWorkout?reviewCatalogInjuryRestrictions(w):null;
             const adjustment=(w.injuryAdjustmentJournal??[]).at(-1);
             const undoOperationId=w.activeWorkout&&adjustment?.action==='apply'&&
                 adjustment.workoutId===w.activeWorkout.workoutId&&adjustment.workoutRevision===w.activeWorkout.revision?
                 adjustment.operationId:null;
             return {status:'injury_dashboard_ready',workspaceRevision:w.revision,
-                reports:[...latest.values()].filter(e=>e.action!=='remove').reverse(),active:journal.active,
+                reports:[...latest.values()].filter(e=>e.action!=='remove').reverse(),active:journal.active,injuryHistory,
                 restrictions,undoOperationId,activeWorkout:!!w.activeWorkout};
         },
         async reviewInjuryChange({workspaceRevision,event}={}){

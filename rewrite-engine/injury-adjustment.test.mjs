@@ -15,7 +15,7 @@ async function setup(clocked,{registered=false,impact='skip',level='sharp',repea
     const p={id:'p',revision:1,policyVersion:'v1',preferences:{},weeks:[{id:'w1',absoluteWeek:1,weekInBlock:1,blockId:'h',
         phase:'hypertrophy_accumulation',status:'planned',protectedSlotIds:[],
         sessions:[{dayId:'day',exercises:[makeExercise('db_curl','curl'),makeExercise('seated_leg_curl','legs')]}]}]};
-    if(repeat)p.weeks.push({...structuredClone(p.weeks[0]),id:'w2',absoluteWeek:2,weekInBlock:2});
+    if(repeat)for(const n of [2,3])p.weeks.push({...structuredClone(p.weeks[0]),id:'w'+n,absoluteWeek:n,weekInBlock:n});
     p.calendar=initializeCalendar(p,{}).calendar;
     let w={revision:0,plans:[p]};
     if(registered){
@@ -241,6 +241,47 @@ test('reviewed injury load protection uses actual registered lower stock, exact 
     assert.equal(attempt.detail?.reviewed?.reason??attempt.detail?.reason,'NON_COMPARABLE_EXPOSURE_REVIEW_REQUIRED',JSON.stringify(attempt));
     assert.equal(saved.activeWorkout,null);
     assert.equal(saved.coachingReceipts.length,2);
+    const {createBrowserTrainingController}=await import('./browser-training-controller.mjs');
+    const {createTrainingScreenSession}=await import('./browser-training-screen.mjs');
+    const {fingerprint}=await import('./plan-operations.mjs');
+    let current=structuredClone(saved),serial=0,elapsedMs=0,day=today;
+    const store={read:async()=>structuredClone(current),compareAndSwap:async(expected,next)=>{
+        if(expected.revision!==current.revision||expected.fingerprint!==await fingerprint(current))return false;
+        current=structuredClone(next);return true;
+    }};
+    const clock=()=>({timebaseId:'injury-return-'+day,wallMs:Date.parse(day+'T15:00Z')+elapsedMs,elapsedMs});
+    const reopen=()=>createTrainingScreenSession(createBrowserTrainingController(store),{today:()=>day,clock,newId:()=> 'return-'+(++serial)});
+    let screen=reopen();await screen.read();
+    const args=load=>({workspaceRevision:current.revision,injuryReturnLoads:[{slotId:'curl',load}]});
+    const original=structuredClone(current);
+    for(const bad of [35,31])assert.notEqual((await screen.reviewStart(args(bad))).status,'workout_start_review');
+    current=structuredClone(done.workspace);screen=reopen();await screen.read();
+    assert.equal((await screen.reviewStart(args(30))).reason,'RESOLVED_MATCHING_INJURY_REPORT_REQUIRED');
+    current=structuredClone(original);screen=reopen();await screen.read();
+    const preview=await screen.reviewStart(args(30));assert.equal(preview.status,'workout_start_review',JSON.stringify(preview));
+    assert.equal(preview.injuryReturnReviews.length,1);assert.equal(preview.injuryReturnReviews[0].medicalSafetyEstablished,false);
+    assert.equal((await screen.acceptStart()).reason,'EXACT_INJURY_RETURN_APPROVAL_REQUIRED');
+    assert.equal((await screen.acceptStart({injuryReturnAccepted:true,injuryReturnReviews:[]})).reason,'EXACT_INJURY_RETURN_APPROVAL_REQUIRED');
+    assert.deepEqual(current,original);
+    assert.equal((await screen.acceptStart({injuryReturnAccepted:true,injuryReturnReviews:preview.injuryReturnReviews})).status,'training_ready');
+    assert.deepEqual(current.activeWorkout.rows.filter(r=>r.identity.slotId==='curl'&&r.kind==='working').map(r=>r.target.load),[30,30,30,30]);
+    assert.deepEqual(current.coachingReceipts,original.coachingReceipts);
+    current=JSON.parse(JSON.stringify(current));assert.deepEqual(restoreWorkout(current.activeWorkout).state,current.activeWorkout);
+    for(const row of current.activeWorkout.rows.filter(r=>r.status==='pending')){
+        elapsedMs+=1000;
+        const r=await screen.event({workspaceRevision:current.revision,workoutRevision:current.activeWorkout.revision,type:'complete',rowId:row.id,
+            actual:{load:row.target.load,reps:10,rir:2,unit:row.target.unit}});
+        assert.equal(r.status,'training_ready',JSON.stringify(r));
+    }
+    elapsedMs+=1000;assert.equal((await screen.event({workspaceRevision:current.revision,workoutRevision:current.activeWorkout.revision,type:'finish'})).status,'training_ready');
+    const returned=current.coachingReceipts.find(r=>r.workoutId===current.finishedWorkouts.at(-1).workoutId&&r.identity.slotId==='curl');
+    assert.equal(returned.injuryReturn.sourceAdjustmentId,'lighter');assert.ok(returned.sets.every(s=>s.load===30&&!s.nonComparable));
+    day='2026-12-15';elapsedMs=0;screen=reopen();await screen.read();
+    const ordinary=await screen.reviewStart({workspaceRevision:current.revision});
+    assert.equal(ordinary.status,'workout_start_review',JSON.stringify(ordinary));
+    assert.ok(ordinary.rows.filter(r=>r.identity.slotId==='curl'&&r.kind==='working').every(r=>r.target.load===30));
+    assert.equal(ordinary.injuryReturnReviews,undefined);
+    console.log('M3E_REVIEWED_INJURY_RETURN_PROGRESSION',JSON.stringify({selectedLoad:30,protectedHistoryUnchanged:true,activeReportRefused:true,higherUnavailableRefused:true,exactConsent:true,coldReplay:true,cleanActualBaseline:true,ordinaryNextWeek:true}));
     console.log('M3E_INJURY_LOAD_PROTECTION',JSON.stringify({selectedLoad:30,prior:40,changedRows:3,exactStock:true,sharpRefused:true,
         forgedRefused:true,coldUndo:true,actualReceipts:true,nonComparable:true,recordIneligible:true,planUnchanged:true,subsequentProgressionRefused:true}));
 });

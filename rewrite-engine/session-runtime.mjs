@@ -344,6 +344,23 @@ function issueWorkoutWithPolicy(input,replaying){
             return refuse('INVALID_ISSUED_STRENGTH_SCHEME');
         if(scheme===undefined&&working.some(t=>t.strengthSetKind!==undefined))return refuse('STRENGTH_SCHEME_REQUIRED');
         const context=exercise.progressionContext;
+        if(exercise.injuryReturn!==undefined){
+            const q=exercise.injuryReturn,stock=resolveLoadInventory(q?.inventory);
+            if(q?.status!=='injury_return_review'||q.policyVersion!=='injury-return-v1'||q.medicalSafetyEstablished!==false||q.mayAutoApply!==false||
+                !input.planId||q.planId!==input.planId||q.weekId!==input.weekId||input.freestyle||input.shortSession||input.temporarySession||
+                input.interruptionReturn||scheme||exercise.percentageProtocol||exercise.technique||exercise.customCatalog||exercise.livePolicy||
+                !['hypertrophy_compound','hypertrophy_isolation'].includes(exercise.role)||!validProgressionContext(context)||
+                !['double','dynamic','linear'].includes(context.method)||context.straightCurve||
+                !key(q.referenceId)||!key(q.sourceWorkoutId)||!key(q.sourceAdjustmentId)||
+                !Array.isArray(q.protectedRowIds)||!q.protectedRowIds.length||!q.protectedRowIds.every(key)||
+                !Array.isArray(q.resolutionEventIds)||!q.resolutionEventIds.length||!q.resolutionEventIds.every(key)||
+                JSON.stringify(q.identity)!==JSON.stringify(exercise.identity)||JSON.stringify(q.context)!==JSON.stringify(context)||
+                stock.status!=='inventory_ready'||stock.unit!==exercise.unit||q.selectedLoad<=0||q.selectedLoad>q.maximumReviewLoad||
+                !stock.loads.includes(loadHundredths(q.selectedLoad))||
+                JSON.stringify(q.targets)!==JSON.stringify(working.map((t,i)=>({position:i+1,load:t.load,unit:t.unit,reps:t.reps,rir:t.rir})))||
+                working.some(t=>t.load!==q.selectedLoad||t.owner!=='prescription'||t.repBridge||t.reps!==context.reps[0]||t.rir!==context.rir))
+                return refuse('INVALID_INJURY_RETURN_ISSUANCE');
+        }
         const reentryCalibration=exercise.productiveReentryCalibration;
         if(reentryCalibration!==undefined){
             const q=reentryCalibration,stock=resolveLoadInventory(q?.inventory);
@@ -1841,6 +1858,7 @@ export function workoutReceipts(state){
             ...(state.issuance.temporarySession?{temporarySession:true}:{}),
             ...(temporaryLoad?{temporaryLoad:structuredClone(temporaryLoad)}:{}),
             ...(interruptionReturn?{interruptionReturn:structuredClone(interruptionReturn)}:{}),
+            ...(percentage?.injuryReturn?{injuryReturn:structuredClone(percentage.injuryReturn)}:{}),
             ...(state.issuance.shortSession?.omittedSets>0?{timeLimitedSession:true}:{}),
             ...(group.some(r=>r.omissionReason==='TIME_LIMIT')?{shortened:true}:{}),
             ...(partialSources.has(slotId)?{partialLiveSubstitution:true}:{}),
@@ -1856,8 +1874,8 @@ export function workoutReceipts(state){
                     issuedRir:r.issuedTarget.rir,issuedAmrap:r.issuedTarget.amrap}:{}),
                 ...(r.issuedTarget.repBridge&&r.target.owner==='prescription'?{issuedBridge:structuredClone(r.issuedTarget.repBridge)}:{}),
                 ...Object.fromEntries(['pain','interrupted','nonComparable','techniqueBreakdown'].filter(k=>r.actual[k]===true).map(k=>[k,true])),
-                ...(r.injuryLoadProtection||r.actual.nonComparable===true||workoutExerciseBySlot(state,slotId)?.logicalReplacementStock===true||percentage?.logicalPercentageStock===true||percentage?.firstExposureLoad?.policyVersion==='unconfigured-manual-load-v1'?{recordIneligible:true}:{}),
-                ...(r.injuryLoadProtection||percentage?.legacyPercentage||manualEffort||r.target.owner==='manual'||r.issuedTarget.amrap===true||r.issuedTarget.percentage===true||r.issuedTarget.failure===true?{nonComparable:true}:{})}:{position:r.position,status:'skipped',
+                ...(r.injuryLoadProtection||percentage?.injuryReturn&&r.actual.load!==r.issuedTarget.load||r.actual.nonComparable===true||workoutExerciseBySlot(state,slotId)?.logicalReplacementStock===true||percentage?.logicalPercentageStock===true||percentage?.firstExposureLoad?.policyVersion==='unconfigured-manual-load-v1'?{recordIneligible:true}:{}),
+                ...(r.injuryLoadProtection||percentage?.injuryReturn&&r.actual.load!==r.issuedTarget.load||percentage?.legacyPercentage||manualEffort||r.target.owner==='manual'||r.issuedTarget.amrap===true||r.issuedTarget.percentage===true||r.issuedTarget.failure===true?{nonComparable:true}:{})}:{position:r.position,status:'skipped',
                     ...(r.liveSubstituted?{omissionReason:'LIVE_SUBSTITUTION',issuedLoad:r.issuedTarget.load,
                         issuedReps:r.issuedTarget.reps}:r.omissionReason?{omissionReason:r.omissionReason,issuedLoad:r.issuedTarget.load,
                         issuedReps:r.issuedTarget.reps}:{})})});

@@ -1524,14 +1524,19 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             // Build an exact read-only start preview for each source-bound
             // advanced row. Only accepting the complete preview may start.
             // The scheduled owner recompiles each review at commit time.
-            const reviewedAdvanced=new Set(),reviewedRestoration=new Set(),reviewedManual=new Set(),waveRestorations=[];
-            while(reviewedAdvanced.size+reviewedRestoration.size+reviewedManual.size<request.equipment.length*3){
+            const reviewedAdvanced=new Set(),reviewedRestoration=new Set(),reviewedManual=new Set(),reviewedInjuryReturn=new Set(),waveRestorations=[],injuryReturnReviews=[];
+            while(reviewedAdvanced.size+reviewedRestoration.size+reviewedManual.size+reviewedInjuryReturn.size<request.equipment.length*4){
                 const {slotId,reviewed,restoration}=r.detail??{};
                 const binding=request.equipment.find(e=>e.slotId===slotId);
                 if(!binding)break;
                 if(r.reason==='EXACT_LEGACY_ADVANCED_ISSUANCE_REVIEW_REQUIRED'){
                     if(reviewedAdvanced.has(slotId)||reviewed?.status!=='legacy_advanced_issuance_review'||binding.legacyAdvancedApproval!==undefined)break;
                     reviewedAdvanced.add(slotId);binding.legacyAdvancedApproval={accepted:true,review:clone(reviewed)};
+                }else if(r.reason==='EXACT_INJURY_RETURN_APPROVAL_REQUIRED'){
+                    const review=r.detail?.review,choice=binding.injuryReturn;
+                    if(reviewedInjuryReturn.has(slotId)||review?.status!=='injury_return_review'||choice?.accepted!==false||choice.review!==undefined||choice.load!==review.selectedLoad)break;
+                    reviewedInjuryReturn.add(slotId);binding.injuryReturn={load:choice.load,accepted:true,review:clone(review)};
+                    injuryReturnReviews.push(clone(review));
                 }else if(r.reason==='EXACT_MANUAL_PRESCRIPTION_REVIEW_REQUIRED'){
                     // Only explicit target input can enter the read-only
                     // preview. The scheduled owner validates inventory,
@@ -1639,6 +1644,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             }));
             return {status:'workout_start_review',workspaceRevision:w.revision,
                 ...(waveRestorationReviews.length?{waveRestorationReviews,waveRestorationLabels}:{}),
+                ...(injuryReturnReviews.length?{injuryReturnReviews}:{}),
                 request,issuance:clone(r.workspace.activeWorkout.issuance),
                 rows:clone(r.workspace.activeWorkout.rows),
                 reviews:clone(r.reviews??[]),

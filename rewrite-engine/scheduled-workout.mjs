@@ -15,6 +15,7 @@ import {findTrainingMaxBasis,validTrainingMaxRegistry} from './training-max.mjs'
 import {reviewProtocolLoads} from './percentage-prescription.mjs';
 import {reviewPeakEvent,validPeakEvent} from './peak-event.mjs';
 import {reviewSharedStrength,constrainSharedStrength} from './shared-strength.mjs';
+import {reviewInjuryReturnLoad} from './injury-return.mjs';
 import {reviewTemporaryLoads,temporaryReturnHistory} from './temporary-load.mjs';
 import {reviewSessionReadiness} from './session-readiness.mjs';
 import {reviewStrengthEvidence,constrainStrengthIncrease} from './strength-evidence.mjs';
@@ -1263,6 +1264,21 @@ function startWorkout(workspace,request,shadow){
             progressionContext,loadingMode:p.loadingMode??'external_load',asOf:request.issuedAt,
             inventory:b.inventory,calibrationLoad:b.calibrationLoad,positionBaselines:b.positionBaselines,
             restoration:b.restoration,history}));
+        let injuryReturn=null;
+        if(b.injuryReturn!==undefined){
+            if(reviewed.reason!=='NON_COMPARABLE_EXPOSURE_REVIEW_REQUIRED'||!['hypertrophy_compound','hypertrophy_isolation'].includes(p.role)||
+                bindings.status!=='gym_bindings_ready'||shadow||returning||temporaryRequest!==undefined||request.shortSession||request.sessionSubstitution||
+                source.peakEvent||customCatalog||accessoryBoundary||legacyExit||p.strengthScheme||curve||p.advancedTechnique||owned(p)||
+                p.progressionSelection?.source==='manual'||e.userOwned||e.protected||week.protectedSlotIds?.includes(e.slotId)||
+                (p.loadingMode??'external_load')!=='external_load'||b.calibrationLoad!==undefined||b.positionBaselines!==undefined||b.restoration!==undefined||
+                (session.executionGroups??[]).some(g=>g.optionIds.includes(e.slotId)))return fail('INJURY_RETURN_SCOPE_UNSUPPORTED',e.slotId);
+            injuryReturn=reviewInjuryReturnLoad({workspace,plan,week,session,identity,context:progressionContext,inventory:b.inventory,
+                load:b.injuryReturn.load,issuedAt:request.issuedAt,sessionId:today.next.id,referenceId:reviewed.detail});
+            if(injuryReturn.status!=='injury_return_review')return fail(injuryReturn.reason,e.slotId);
+            if(b.injuryReturn.accepted!==true||JSON.stringify(b.injuryReturn.review)!==JSON.stringify(injuryReturn))
+                return fail('EXACT_INJURY_RETURN_APPROVAL_REQUIRED',{slotId:e.slotId,review:injuryReturn});
+            reviewed={status:'progression_review',reason:'REVIEWED_INJURY_RETURN_BASELINE',referenceId:injuryReturn.referenceId,targets:injuryReturn.targets,mayAutoApply:false};
+        }
         // A genuinely new ordinary exercise does not need a pre-workout
         // calibration. Keep every other refusal (invalid explicit load,
         // missing/corrupt history, special method, recovery) authoritative.
@@ -1529,7 +1545,7 @@ function startWorkout(workspace,request,shadow){
         if(!accessoryBoundary&&!p.strengthScheme&&!curve&&!owned(p)&&
             p.progressionSelection?.source!=='manual'&&!e.userOwned&&
             (portableAccessory||!e.protected&&!week.protectedSlotIds?.includes(e.slotId))&&
-            returnHistory.status==='ordinary_history'){
+            returnHistory.status==='ordinary_history'&&!injuryReturn){
             reviewed=constrainAmplifierProgression({workspace,reviewed,identity,unit:inventory.unit,
                 context:progressionContext,inventory});
             if(reviewed.status!=='progression_review')
@@ -1601,7 +1617,7 @@ function startWorkout(workspace,request,shadow){
             ['hypertrophy_compound','hypertrophy_isolation'].includes(p.role)&&
             ['double','dynamic','ladder'].includes(progressionContext.method)&&
             (p.loadingMode??'external_load')==='external_load'&&
-            !returning&&!accessoryBoundary&&!curve&&!temporaryLoad&&temporaryRequest===undefined&&
+            !returning&&!accessoryBoundary&&!curve&&!temporaryLoad&&!injuryReturn&&temporaryRequest===undefined&&
             request.shortSession===undefined&&!p.strengthScheme&&!p.advancedTechnique&&
             p.owner!=='manual'&&p.progressionSelection?.source!=='manual'&&
             !Object.values(p.ownership??{}).includes('user')&&!e.userOwned&&!e.protected&&
@@ -1619,6 +1635,7 @@ function startWorkout(workspace,request,shadow){
                 ...(plan.preferences.adaptiveRestEnabled===true?{adaptiveRest:true}:{}),role:p.role,method:progressionContext.method,
                 reps:[...p.reps],rir:p.rir,inventory:structuredClone(b.inventory)}}:{}),
             ...(temporaryLoad?{temporaryLoad:structuredClone(temporaryLoad)}:{}),
+            ...(injuryReturn?{injuryReturn:structuredClone(injuryReturn)}:{}),
             ...(reviewed.reason==='REVIEWED_PRODUCTIVE_REENTRY_CALIBRATION'?{productiveReentryCalibration:structuredClone(reviewed.calibration)}:{}),
             ...(reviewed.reason==='REVIEWED_OMITTED_PRODUCTIVE_CALIBRATION'?{omittedProductiveCalibration:structuredClone(reviewed.calibration)}:{}),
             ...(p.strengthScheme?{strengthScheme:structuredClone(p.strengthScheme)}:{progressionContext}),targets:[...warmups.targets,...targets],...(amplifierHold?{amplifierHold}:{}),...(holdReview.reentry?{amplifierReentry:structuredClone(holdReview.reentry)}:{}),...(p.advancedTechnique&&!amplifierHold?{technique:{

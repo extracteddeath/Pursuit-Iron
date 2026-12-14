@@ -1382,7 +1382,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             if(today()!==request.today)return refuse('ARCHIVED_LOAD_VIEW_STALE');
             return controller.acceptStagedCalibration(request,review,{accepted:true,fingerprint});
         }),
-        reviewStart:({workspaceRevision,calibrations=[],selections=[],equipmentContext,maximumMinutes=null,manualTargets=[],manualUnit,substitutionChoice,percentageDiscoverySlotIds,percentageDiscoverySequence}={})=>exclusive(async()=>{
+        reviewStart:({workspaceRevision,calibrations=[],selections=[],equipmentContext,maximumMinutes=null,manualTargets=[],manualUnit,substitutionChoice,percentageDiscoverySlotIds,percentageDiscoverySequence,injuryReturnLoads=[]}={})=>exclusive(async()=>{
             invalidateStartReview();const generation=startReviewGeneration;legacyReview=null;
             await read();
             if(!startable()||screen.workspaceRevision!==workspaceRevision||
@@ -1402,6 +1402,9 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
                 if(substitutionReview.status!=='session_substitution_review')return substitutionReview;
                 exercises=exercises.map(e=>e.slotId===substitutionReview.slotId?substitutionReview.replacement:e);
             }
+            if(!Array.isArray(injuryReturnLoads)||new Set(injuryReturnLoads.map(c=>c?.slotId)).size!==injuryReturnLoads.length||
+                injuryReturnLoads.some(c=>!exercises.some(e=>e.slotId===c?.slotId)||!Number.isFinite(c.load)||c.load<=0||calibrations.some(x=>x.slotId===c.slotId)))
+                return refuse('INVALID_INJURY_RETURN_LOAD_SELECTION');
             const ids=new Set(calibrations.map(c=>c?.slotId));
             if(!validSelections(selections,exercises))return refuse('INVALID_EQUIPMENT_SELECTION');
             if(ids.size!==calibrations.length||calibrations.some(c=>!exercises.some(e=>e.slotId===c?.slotId)||
@@ -1418,9 +1421,9 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             for(const e of exercises){
                 const bound=await resolveWorkoutBinding(bindingRequest(e,selections),manualUnit);
                 if(bound.status!=='gym_binding_ready')return refuse('GYM_BINDING_REVIEW_REQUIRED',{slotId:e.slotId,review:bound});
-                const c=calibrations.find(c=>c.slotId===e.slotId),manual=manualTargets.find(m=>m.slotId===e.slotId);
+                const c=calibrations.find(c=>c.slotId===e.slotId),manual=manualTargets.find(m=>m.slotId===e.slotId),injuryReturn=injuryReturnLoads.find(x=>x.slotId===e.slotId);
                 if(bound.manualContext){
-                    if(c||manual)return refuse('UNCONFIGURED_LOG_ACTUAL_WEIGHT_DURING_WORKOUT',e.slotId);
+                    if(c||manual||injuryReturn)return refuse('UNCONFIGURED_LOG_ACTUAL_WEIGHT_DURING_WORKOUT',e.slotId);
                     equipment.push(structuredClone(bound.binding));continue;
                 }
                 // A first top/back-off calibration is explicitly chosen, not an
@@ -1433,6 +1436,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
                         equipmentInstanceId:bound.binding.equipmentInstanceId,attachmentId:bound.binding.attachmentId},
                     unit:bound.binding.inventory.unit,load:c.load,referenceReceiptId:null}:null;
                 equipment.push({...bound.binding,...(initialTop?{strengthBasis:initialTop}:c?{calibrationLoad:c.load}:{}),
+                    ...(injuryReturn?{injuryReturn:{load:injuryReturn.load,accepted:false}}:{}),
                     ...(manual?{manualPrescription:{accepted:false,targets:manual.targets.map(t=>({
                         position:t.position,load:t.load,reps:t.reps,rir:t.rir,unit:bound.binding.inventory.unit}))}}:{})});
             }
@@ -1449,11 +1453,13 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             if(result.status==='workout_start_review')preview=structuredClone(result);
             return result;
         }),
-        acceptStart:({peakEventAccepted=false,peakEventReview,waveRestorationAccepted=false,waveRestorationReviews,readinessAccepted=false,readinessReview,sessionSubstitutionAccepted=false,sessionSubstitutionReview}={})=>exclusive(async()=>{
+        acceptStart:({peakEventAccepted=false,peakEventReview,waveRestorationAccepted=false,waveRestorationReviews,readinessAccepted=false,readinessReview,sessionSubstitutionAccepted=false,sessionSubstitutionReview,injuryReturnAccepted=false,injuryReturnReviews}={})=>exclusive(async()=>{
             if(!preview)return refuse('WORKOUT_START_REVIEW_REQUIRED');
             const request=preview.request,sample=clock();
             if(request.sessionSubstitution&&(sessionSubstitutionAccepted!==true||JSON.stringify(sessionSubstitutionReview)!==JSON.stringify(request.sessionSubstitution.review)))
                 return refuse('EXACT_SESSION_SUBSTITUTION_APPROVAL_REQUIRED');
+            if(preview.injuryReturnReviews?.length&&(injuryReturnAccepted!==true||JSON.stringify(injuryReturnReviews)!==JSON.stringify(preview.injuryReturnReviews)))
+                return refuse('EXACT_INJURY_RETURN_APPROVAL_REQUIRED');
             if(preview.waveRestorationReviews?.length&&(waveRestorationAccepted!==true||
                 JSON.stringify(waveRestorationReviews)!==JSON.stringify(preview.waveRestorationReviews)))
                 return refuse('EXACT_WAVE_RESTORATION_APPROVAL_REQUIRED');

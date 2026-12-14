@@ -231,13 +231,19 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
         ['squat_focus','deadlift_focus'].includes(day.intent)&&!ex.flags.barbell&&
         (!ex.flags.compound&&['front_delts','side_delts','rear_delts'].some(m=>ex.muscles[m]?.credit===1)||
             day.intent==='squat_focus'&&ex.flags.compound&&ex.muscles.front_delts?.credit===1);
+    // An explicitly alternating three-day program has only one upper
+    // day every second week. Distribute small shoulder isolation doses
+    // over lower days rather than exceed that day's visit or set cap.
+    // No heavy upper work, no triceps override, and no altered dose floors.
+    const alternatingShoulderAccessory=(ex,day)=>input.split==='upper_lower_alt'&&day.intent==='lower'&&
+        !ex.flags.compound&&!ex.flags.barbell&&['front_delts','side_delts','rear_delts'].some(m=>ex.muscles[m]?.credit===1);
     const exact=new Map(),anchorGroups=new Set();
     const usable=(ex,day)=>catalogExerciseEligible(ex,new Set(day.equipmentOverride??input.equipment),
         input.allowBodyweight,excluded)&&
         !(compactPull&&compactShoulderOnPush&&day.intent==='pull'&&!ex.flags.compound&&
             (ex.muscles.rear_delts?.credit===1||ex.muscles.side_delts?.credit===1))&&
         (matching(ex,input.split==='five31_beginner'?'strength_full':day.intent,input.allowTricepsOnLower)||
-            sbdThreeDayAccessory(ex,day)||
+            sbdThreeDayAccessory(ex,day)||alternatingShoulderAccessory(ex,day)||
             ((TIERED_WAVE_SCHEMES.includes(input.split)||input.split==='gzclp')&&phase.anchors.some(a=>a?.dayId===day.id&&a.exerciseId===ex.id&&a.percentage?.scheme===input.split&&a.percentage?.tier==='t2'))||
             (compactPpl&&day.intent==='pull'&&!ex.flags.compound&&
                 ((!compactCorePlacement&&ex.muscles.core?.credit===1)||(ex.movementFamily==='lateral_raise'&&ex.muscles.side_delts?.credit===1)))||
@@ -390,7 +396,7 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
         for(const ex of catalog){
             if(ex.custom===true||!id(ex.movementFamily)||ex.source==='pursuit_requested_variant_20261117'||
                 !usable(ex,day)||anchorGroups.has(JSON.stringify([day.id,family(ex)])))continue;
-            const row=visit(ex,day,0,input.split==='texas'&&day.id===days[1].id?2:input.split==='texas'&&day.id===days[2].id?Math.min(3,phase.maximumAccessorySets??4):phase.maximumAccessorySets??4);
+            const row=visit(ex,day,0,alternatingShoulderAccessory(ex,day)?Math.min(3,phase.maximumAccessorySets??4):input.split==='texas'&&day.id===days[1].id?2:input.split==='texas'&&day.id===days[2].id?Math.min(3,phase.maximumAccessorySets??4):phase.maximumAccessorySets??4);
             if(!row)continue;
             const personalKey=JSON.stringify([day.id,ex.id]),reservation=phasePersonal.get(personalKey);
             if(reservation){

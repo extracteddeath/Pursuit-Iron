@@ -452,5 +452,8 @@
  },
  "BlockCompare": {
   "replace": {}
+ },
+ "SettingsDirectory": {
+  "replace": {}
  }
 }

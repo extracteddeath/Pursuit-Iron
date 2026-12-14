@@ -49,6 +49,7 @@ export function readCoachProposalLimits(workspace,{planId,weekId,expectedWorkspa
                 return {muscle:x.id.slice(7),currentSets:current,minimumSets:Math.max(0,current-delta),maximumSets:current+delta};}),
             mainLiftMaximumSetChange:['strength_accumulation','peak'].includes(week.phase)?(p.continuous.permissions.volume?1:0):null})),
         selectedSize:p.continuous.proposalSize??null,
+        minorAutoEnabled:p.continuous.minorAutoEnabled===true,
         limitsEnforced:p.continuous.proposalSize!==undefined,mayAutoApply:false,requiresConstructionAudit:true};
 }
 

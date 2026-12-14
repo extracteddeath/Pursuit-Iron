@@ -249,8 +249,8 @@ test('reviewed injury load protection uses actual registered lower stock, exact 
         if(expected.revision!==current.revision||expected.fingerprint!==await fingerprint(current))return false;
         current=structuredClone(next);return true;
     }};
-    const clock=()=>({timebaseId:'injury-return-'+day,wallMs:Date.parse(day+'T15:00Z')+elapsedMs,elapsedMs});
-    const reopen=()=>createTrainingScreenSession(createBrowserTrainingController(store),{today:()=>day,clock,newId:()=> 'return-'+(++serial)});
+    const returnClock=()=>({timebaseId:'injury-return-'+day,wallMs:Date.parse(day+'T15:00Z')+elapsedMs,elapsedMs});
+    const reopen=()=>createTrainingScreenSession(createBrowserTrainingController(store),{today:()=>day,clock:returnClock,newId:()=> 'return-'+(++serial)});
     let screen=reopen();await screen.read();
     const args=load=>({workspaceRevision:current.revision,injuryReturnLoads:[{slotId:'curl',load}]});
     const original=structuredClone(current);

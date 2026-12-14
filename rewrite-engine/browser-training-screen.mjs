@@ -290,6 +290,15 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             if(review.status==='operation_review')planReview={review:structuredClone(review),id:newId()};
             return review;
         }),
+        readMigratedQueuedPreferences:({workspaceRevision}={})=>exclusive(async()=>{
+            const current=await read();
+            if(current?.status!=='training_screen_ready'||current.workspaceRevision!==workspaceRevision)
+                return refuse('QUEUED_PREFERENCE_VIEW_STALE');
+            const result=await controller.readMigratedQueuedPreferences({workspaceRevision,planId:current.selectedPlanId});
+            const after=await read();
+            return after.workspaceRevision===workspaceRevision&&after.selectedPlanId===current.selectedPlanId?
+                result:refuse('QUEUED_PREFERENCE_VIEW_STALE');
+        }),
         readCoachComparability:({workspaceRevision}={})=>exclusive(async()=>{
             const current=await read();
             if(current?.status!=='training_screen_ready'||current.workspaceRevision!==workspaceRevision||current.selectionLocked)

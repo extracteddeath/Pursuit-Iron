@@ -28,6 +28,18 @@ export class SessionAdapter extends Adapter{
         this.forceUpdate();
     }
     workout(){const id=this.ctx.params?.workoutId;return (this.hist?.workouts??[]).find(w=>!id||w.workoutId===id)??null;}
+    async undoCorr(w,u){
+        const st=this.state;
+        if(!st.undoRv){
+            const rv=await this.run(()=>this.session.reviewHistoryCorrectionUndo({workspaceRevision:this.screen.workspaceRevision,workoutId:w.workoutId,workoutRevision:w.revision,sourceEventId:u.sourceEventId}),{refresh:false});
+            if(!rv?.approvalFingerprint){this.snack('Can’t undo · '+String(rv?.reason??rv?.status??'').toLowerCase().replace(/_/g,' '));return;}
+            this.setState({undoRv:rv});return;
+        }
+        const r=await this.run(()=>this.session.acceptHistoryCorrection({fingerprint:st.undoRv.approvalFingerprint,accepted:true}));
+        this.setState({undoRv:null});
+        if(/unresolved|refus/.test(r?.status??'')){this.snack('Not undone · '+String(r?.reason??'').toLowerCase().replace(/_/g,' '));return;}
+        await this.load();this.snack('Correction undone');
+    }
     renderVals(){
         const st=this.state,w=this.workout(),s=this.screen;
         if(!w)return {title:this.hist?'Workout not found':'Loading…',sub:'',lifts:[],stats:[],corrected:false,delOn:false,showDel:false,confirmDel:false};
@@ -84,6 +96,13 @@ export class SessionAdapter extends Adapter{
             // Corrections are reviewed on HistoryEdit (consequences first, then an explicit Save).
             saveCorr:()=>{setPendingCorrections(w.workoutId,st.edits);this.ctx.go('HistoryEdit',{workoutId:w.workoutId});},discard:()=>this.setState({edits:{}}),ampCorr:false,
             noteTxt:st.note??note?.text??'',setNote:e=>this.setState({note:e.target.value}),saveNote:()=>void saveNote(),
+            // Latest correction undo: engine-offered only (historyCorrectionUndo), reviewed, appends the exact inverse.
+            ...(()=>{const u=w.historyCorrectionUndo,row=u&&w.rows.find(r=>r.id===u.rowId);
+                const nm=row?exerciseName(s,row.identity.exerciseId)+' set '+(w.rows.filter(r=>r.identity.exerciseId===row.identity.exerciseId&&r.kind===row.kind).indexOf(row)+1):'a set';
+                return {undoOn:!!u?.mayReview,undoLbl:st.undoRv?'Confirm undo':'Undo',
+                    undoTxt:st.undoRv?'Puts '+nm+' back as it was. '+(st.undoRv.correction?.priorIssuancePreserved!==false?'Later sessions already issued stay as issued.':'')
+                        :'Last correction · '+nm+(u?.at?', '+new Date(u.at).toLocaleDateString('en-US',{month:'short',day:'numeric'}):''),
+                    undo:()=>void this.undoCorr(w,u)};})(),
             delOn:false,showDel:false,confirmDel:false,delTxt:''
         };
     }

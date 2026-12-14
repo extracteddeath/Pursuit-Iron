@@ -21,7 +21,7 @@ export default class Component extends DCLogic {
     });
     const prs = lifts.filter(l => l.pr).length;
     const am0 = ['4', '4', '3'], am1 = S.amp || am0, amCh = am1.some((r, k) => r !== am0[k]), sum = (x) => x.reduce((a, b) => a + Number(b || 0), 0);
-    return { ampCorr: amCh, ampCorrT: 'Myo-reps on set 3: ' + (12 + sum(am0)) + ' → ' + (12 + sum(am1)) + ' reps.', ampCorrD: 'Only this amplifier\'s total changes. Working sets, records, e1RM and next loads are unaffected because stages never count toward them.', lifts, corrected: ch > 0, corrTxt: ch + (ch === 1 ? ' set corrected.' : ' sets corrected.') + ' Records, e1RM and next loads recompute from the corrected sets; the original entry is kept in the audit log.',
+    return { ampCorr: amCh, ampCorrT: 'Myo-reps on set 3: ' + (12 + sum(am0)) + ' → ' + (12 + sum(am1)) + ' reps.', ampCorrD: 'Only this amplifier\'s total changes. Working sets, records, e1RM and next loads are unaffected because stages never count toward them.', lifts, undoOn: !S.undone, undoTxt: S.undoC ? 'Puts Bench Press set 2 back to 185 × 6. Later sessions already issued stay as issued.' : 'Last correction · Bench Press set 2, Dec 12', undoLbl: S.undoC ? 'Confirm undo' : 'Undo', undo: () => S.undoC ? set({ undone: true, undoC: false }) : set({ undoC: true }), corrected: ch > 0, corrTxt: ch + (ch === 1 ? ' set corrected.' : ' sets corrected.') + ' Records, e1RM and next loads recompute from the corrected sets; the original entry is kept in the audit log.',
       stats: [{ v: String(sets), l: 'working sets' }, { v: Math.round(vol / 100) / 10 + 'k', l: 'lb moved' }, { v: String(prs), l: prs === 1 ? 'PR' : 'PRs' }],
       confirmDel: S.del, showDel: !S.del, askDel: () => set({ del: !S.del }) };
   }

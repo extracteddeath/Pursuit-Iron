@@ -2589,7 +2589,26 @@ for(const scenario of ['ordinary','focused','composed','composed_recovery','comp
             ...(!(w.coachingReceipts??[]).some(r=>r.identity.slotId===e.slotId&&r.identity.exerciseId===e.exerciseId)?{calibrationLoad:50}:{})}));
         const req={expectedWorkspaceRevision:w.revision,expectedPlanRevision:p.revision,planId:p.id,sessionId:entry.id,workoutId:'custom-coach-workout-'+(++ordinal),
             today:day,issuedAt:Date.parse(day+'T15:00Z'),equipment};
-        const started=startScheduledWorkout(w,req);assert.equal(started.status,'training_ready',JSON.stringify({week:week.absoluteWeek,day,result:started}).slice(0,3500));w=started.workspace;
+        let started=startScheduledWorkout(w,req);
+        if(week.coachRecoveryDecision?.action==='review_productive_restoration'){
+            const unchanged=structuredClone(w),reviewed=new Set();
+            // Explicitly accept each exact productive/recovery receipt pair.
+            // A first refusal is not a completed issuance or a silent bypass.
+            while(started.reason==='EXACT_PRODUCTIVE_RESTORATION_START_REVIEW_REQUIRED'){
+                const {slotId,restoration,reviewed:loadReview}=started.detail;
+                assert.ok(!reviewed.has(slotId)&&restoration.approved===true);
+                assert.equal(loadReview.status,'progression_review');
+                assert.deepEqual(w,unchanged);
+                const binding=req.equipment.find(e=>e.slotId===slotId);
+                assert.ok(binding&&!binding.restoration);
+                binding.restoration=structuredClone(restoration);
+                reviewed.add(slotId);
+                started=startScheduledWorkout(w,req);
+            }
+            assert.equal(reviewed.size,session.exercises.length,'every restored visit requires its own exact receipt review');
+            assert.deepEqual(w,unchanged);
+        }
+        assert.equal(started.status,'training_ready',JSON.stringify({week:week.absoluteWeek,day,result:started}).slice(0,3500));w=started.workspace;
         const event=(type,extra={})=>{const live=w.activeWorkout,r=applyScheduledWorkoutEvent(w,{expectedWorkspaceRevision:w.revision,today:day,
             event:{id:'e'+live.revision,type,workoutId:live.workoutId,expectedRevision:live.revision,at:live.lastEventAt+1000,...extra}});
             assert.equal(r.status,'training_ready',JSON.stringify(r).slice(0,3000));w=r.workspace;};

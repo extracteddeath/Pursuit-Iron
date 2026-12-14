@@ -40,6 +40,16 @@ export function validTrainingMaxRegistry(plan){
         if(!b||b.planId!==plan.id||!['training_max','working_weight','one_rep_max'].includes(b.kind)||b.approved!==true||
             !key(b.blockId)||!key(b.revision)||!int(b.approvedAt,1,Number.MAX_SAFE_INTEGER)||
             !loadHundredths(b.load)||!['lb','kg'].includes(b.unit)||!fields.every(k=>key(b.identity?.[k])))return false;
+        if(b.discovery!==undefined){
+            const d=b.discovery,n=estimateStrengthNumerator(d?.actual);
+            if(!d||d.policyVersion!=='initial-percentage-discovery-v1'||!key(d.workoutId)||!key(d.rowId)||
+                !fields.every(k=>key(d.sourceIdentity?.[k]))||
+                !['exerciseId','gymId','equipmentInstanceId','attachmentId'].every(k=>d.sourceIdentity[k]===b.identity[k])||
+                b.kind!=='training_max'||d.actual?.unit!==b.unit||!int(d.actual.reps,3,8)||!int(d.actual.rir,1,4)||
+                d.actual.pain||d.actual.interrupted||d.actual.nonComparable||d.actual.techniqueBreakdown||
+                !int(d.completedAt,1,b.approvedAt)||n===null||d.estimated1RM!==n/3000||
+                d.proposedTrainingMax!==Math.floor(n*90/3000)/100||b.load!==d.proposedTrainingMax)return false;
+        }
         const k=JSON.stringify([b.blockId,b.identity.slotId]);
         const block=rows(plan,b.blockId,b.identity);
         if(keys.has(k)||!validBlock(block,b.blockId)||block[0].protocol.basisKind!==b.kind||

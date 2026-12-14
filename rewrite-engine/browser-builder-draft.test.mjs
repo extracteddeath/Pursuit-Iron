@@ -2510,6 +2510,19 @@ test('actual named tiered builder partial completion preserves accessories and i
     assert.deepEqual(w.finishedWorkouts[0],firstSnapshot);
     assert.deepEqual(w.coachingReceipts.slice(0,firstReceipts.length),firstReceipts);
     assert.equal(w.coachingReceipts.filter(r=>r.identity.slotId===secondary.slotId).length,1);
+    const clean=structuredClone(w),integrity=await screen.readProgramIntegrity({workspaceRevision:w.revision});
+    assert.equal(integrity.status,'program_integrity_ready',JSON.stringify(integrity));
+    assert.equal(integrity.summary.needsReview,0,JSON.stringify(integrity));
+    assert.equal(integrity.plans[0].checks.find(c=>c.kind==='finished_workouts').checkedWorkouts,5);
+    assert.deepEqual(w,clean);
+    assert.notEqual((await screen.readProgramIntegrity({workspaceRevision:w.revision-1})).status,'program_integrity_ready');
+    w.finishedWorkouts[0].partialPercentageCompletion.eventId='forged-integrity';
+    const badIntegrity=structuredClone(w),report=await screen.readProgramIntegrity({workspaceRevision:w.revision});
+    assert.equal(report.status,'program_integrity_ready');
+    assert.ok(report.plans[0].checks.some(c=>c.kind==='finished_workouts'&&c.status==='review_required'));
+    assert.ok(report.plans[0].checks.some(c=>c.kind==='discovered_bases'&&c.status==='review_required'));
+    assert.deepEqual(w,badIntegrity);w=structuredClone(clean);
+    console.log('M3E_READ_ONLY_PROGRAM_INTEGRITY',JSON.stringify({scheme,withWarmups,actualScreen:true,clean:integrity.summary,corruptSnapshotDetected:true,corruptBasisDetected:true,staleRefused:true,noWrites:true}));
     console.log('M3E_BUILDER_PARTIAL_ACCESSORIES',JSON.stringify({actualBuilder:true,actualScreen:true,scheme,withWarmups,
         accessories:accessories.length,explicitlySkippedAccessory:skipSlot!==null,firstWeekWorkouts:4,
         ordinaryLockedBeforeApproval:true,ordinaryUnlockedAfterApproval:true,unfinishedAccessoryRefused:true,

@@ -1,5 +1,6 @@
 import {reviewScheduledPercentageDiscovery} from './scheduled-workout.mjs';
 import {verifiedPercentageLateEntry} from './percentage-omission.mjs';
+import {reviewProgramIntegrity} from './program-integrity.mjs';
 import {trainingProfileIndex,readTrainingProfile,applyProfileEvent,commitProfileEvent,projectBodyWeightTrend,projectBodyMeasurementTrend,reviewHistoricalBodyWeight,savedStrengthOptions,readArchivedExerciseGoals,archivedGoalCopyValue} from './training-profile.mjs';
 import {isUnconfiguredWorkoutIdentity} from './manual-workout-context.mjs';
 import {readGymRegistry,reviewGymRegistryUpdate,commitGymRegistryUpdate,reviewGymBinding,reviewUnconfiguredWorkoutBinding,historyEquipmentLabels,registeredSetupMetadata} from './gym-registry.mjs';
@@ -1583,6 +1584,12 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
         async reviewClockRecovery(sample,choice){sample=clone(sample);choice=clone(choice);
             return reviewScheduledClockRecovery(await store.read(),sample,choice);},
         reviewPlates(inventory,target){return reviewPlateLoading(clone(inventory),target);},
+        async readProgramIntegrity({workspaceRevision,asOf}={}){
+            const w=await store.read();
+            const result=await reviewProgramIntegrity(w,EXERCISES,{workspaceRevision,asOf});
+            const after=await store.read();
+            return after.revision===workspaceRevision?result:refused('PROGRAM_INTEGRITY_VIEW_STALE_OR_INVALID');
+        },
         async reviewOriginalRecovery(revision){return typeof originalRecovery==='function'?originalRecovery(revision):refused('ORIGINAL_RECOVERY_REQUIRES_AUTHORIZED_BROWSER');},
         async exportBackup(password){return createEncryptedWorkspaceBackup(await store.read(),password);},
         async reviewRestore(backup,password){return reviewWorkspaceRestore(await store.read(),backup,password);},

@@ -441,6 +441,11 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             const after=await read();
             return after.workspaceRevision===workspaceRevision?result:refuse('MIGRATION_INVENTORY_STALE');
         }),
+        readProgramIntegrity:({workspaceRevision}={})=>exclusive(async()=>{
+            // This read must remain available even if a malformed plan
+            // prevents the normal selected-plan projection from opening.
+            return controller.readProgramIntegrity({workspaceRevision,asOf:clock().wallMs});
+        }),
         reviewOriginalRecovery:({workspaceRevision}={})=>exclusive(async()=>{
             const current=await read();
             if(!['training_screen_ready','training_screen_selection_required'].includes(current?.status)||current.workspaceRevision!==workspaceRevision)return refuse('ORIGINAL_RECOVERY_VIEW_STALE');

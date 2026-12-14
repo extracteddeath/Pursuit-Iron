@@ -421,6 +421,35 @@ function pendingLegacyQueue(workspace,source){
     return workspace.legacyLibraryStage?.batch?.results?.find(r=>r.continuousRehearsal===true&&
         r.newPlanId===source?.id&&r.candidate?.mode==='auto_coach'&&(r.candidate.queuedPreferences!==null||r.candidate.unchangedRenewal));
 }
+// Read-only migrated queue projection. The verified archived translation,
+// not a screen-supplied preference object, is the owner of the next round.
+export async function readMigratedQueuedPreferences(workspace,{expectedWorkspaceRevision,planId}={}){
+    if(!validateWorkspace(workspace)||workspace.revision!==expectedWorkspaceRevision)
+        return fail('QUEUED_PREFERENCE_VIEW_STALE');
+    const source=workspace.plans.find(p=>p.id===planId);
+    if(!source)return fail('STALE_OR_MISSING_SOURCE');
+    const empty=()=>({status:'queued_preferences_ready',workspaceRevision:workspace.revision,
+        planId,planRevision:source.revision,pending:null,mayApply:false});
+    if(!source.legacyContinuousRehearsal||source.legacyQueuedRenewal)return empty();
+    const record=pendingLegacyQueue(workspace,source),candidate=record?.candidate,marker=source.legacyContinuousRehearsal,
+        queue=candidate?.queuedRenewalReview;
+    if(candidate?.mode!=='auto_coach'||!validContinuous(source.continuous)||!workspace.legacyLibraryMaterialization||
+        marker.activationBlocked!==true||marker.candidateFingerprint!==record.candidateFingerprint||
+        marker.sourceFingerprint!==candidate.sourceFingerprint||marker.rawFingerprint!==candidate.rawFingerprint||
+        queue?.status!=='queued_renewal_review'||queue.effectiveBoundary!=='next_round_only'||queue.mayApply!==false||
+        !queue.preferenceManifest||await fingerprint(candidate.unchangedRenewal?.settings??candidate.queuedPreferences)!==queue.sourceQueueFingerprint)
+        return fail('EXACT_ARCHIVED_QUEUE_REQUIRED');
+    const {verifyLibraryMaterialization}=await import('./legacy-library-stage.mjs');
+    if(!await verifyLibraryMaterialization(workspace))return fail('VERIFIED_CONTINUOUS_REHEARSAL_REQUIRED');
+    return {status:'queued_preferences_ready',workspaceRevision:workspace.revision,planId,planRevision:source.revision,
+        pending:{kind:candidate.unchangedRenewal?'unchanged_renewal':'migrated_preferences',
+            effectiveBoundary:'next_round_only',sourceQueueFingerprint:queue.sourceQueueFingerprint,
+            before:structuredClone(source.preferences),queued:structuredClone(queue.preferenceManifest),
+            boundaryWeekId:source.weeks.at(-1).id,
+            completedPlanWeeks:source.weeks.filter(w=>w.status==='completed').length,totalPlanWeeks:source.weeks.length,
+            boundaryReached:source.weeks.every(w=>w.status==='completed')&&!workspace.activeWorkout,
+            requiresBoundaryReview:true,requiresSeparateDoseConsent:true},mayApply:false};
+}
 // Bind the method-only distinction to the exact consumed queued recipe,
 // not to a user-supplied boolean or an arbitrary manual progression row.
 async function queuedPhaseMethodPreference(workspace,source,input,selection,appended){

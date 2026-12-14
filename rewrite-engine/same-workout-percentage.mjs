@@ -36,7 +36,9 @@ export function validDeferredPercentageExercise(ex,input){
         stock.status==='inventory_ready'&&stock.unit===ex.unit&&stock.loads.some(n=>n>0)&&
         eq(ex.targets,deferredPercentageTargets(ex.percentageProtocol,ex.unit,d.restSeconds,d.preparationRole,d.lateEntry));
 }
-export function sameWorkoutPercentageReview(state,{slotId,basisRevision}={}){
+export function sameWorkoutPercentageReview(state,{slotId,basisRevision,trainingMaxPercent}={}){
+    const percent=trainingMaxPercent??90;
+    if(![85,90].includes(percent))return fail('EXPLICIT_TRAINING_MAX_PERCENT_REQUIRED');
     const ex=state?.issuance?.exercises?.find(e=>e.identity.slotId===slotId);
     if(state?.status!=='active'||!key(basisRevision)||!ex||!validDeferredPercentageExercise(ex,state.issuance)||
         state.percentageDiscoveries?.some(d=>d.slotId===slotId))return fail('UNRESOLVED_DEFERRED_PERCENTAGE_SLOT_REQUIRED');
@@ -61,10 +63,11 @@ export function sameWorkoutPercentageReview(state,{slotId,basisRevision}={}){
     const stock=resolveLoadInventory(ex.percentageInventory),n=estimateStrengthNumerator(actual);
     if(stock.status!=='inventory_ready'||!stock.loads.includes(loadHundredths(actual.load))||n===null)
         return fail('EXACT_CALIBRATION_STOCK_AND_EFFORT_REQUIRED');
-    const load=Math.floor(n*90/3000)/100;
+    const load=Math.floor(n*percent/3000)/100;
     const discovery={policyVersion:discoveryPolicy,workoutId:state.workoutId,rowId:calibration.id,
         sourceIdentity:structuredClone(ex.identity),actual:structuredClone(actual),completedAt:calibration.completedAt,
         estimated1RM:n/3000,proposedTrainingMax:load,
+        ...(trainingMaxPercent!==undefined?{trainingMaxPercent:percent}:{}),
         ...(ex.deferredPercentage.lateEntry?{lateEntry:structuredClone(ex.deferredPercentage.lateEntry)}:{})};
     const basis={approved:true,planId:state.issuance.planId,blockId:ex.percentageProtocol.blockId,kind:'training_max',
         identity:structuredClone(ex.identity),revision:basisRevision,approvedAt:state.lastEventAt,load,unit:ex.unit,discovery};
@@ -73,7 +76,7 @@ export function sameWorkoutPercentageReview(state,{slotId,basisRevision}={}){
     if(review.status!=='progression_review')return fail('SAME_WORKOUT_PERCENTAGE_FORECAST_UNRESOLVED');
     const targets=review.targets.map(({position,...t})=>({...t,kind:'working',owner:'prescription',restSeconds:ex.deferredPercentage.restSeconds}));
     return {status:'same_workout_percentage_review',policyVersion:discoveryPolicy,workoutId:state.workoutId,
-        revision:state.revision,slotId,basisRevision,basis,targets,mayAutoApply:false};
+        revision:state.revision,slotId,basisRevision,...(trainingMaxPercent!==undefined?{trainingMaxPercent}:{}),basis,targets,mayAutoApply:false};
 }
 export function effectivePercentageExercise(state,ex){
     const approved=state?.percentageDiscoveries?.find(d=>d.slotId===ex.identity.slotId);

@@ -49,7 +49,7 @@ export function validTrainingMaxRegistry(plan){
                 b.kind!=='training_max'||d.actual?.unit!==b.unit||!int(d.actual.reps,3,8)||!int(d.actual.rir,1,4)||
                 d.actual.pain||d.actual.interrupted||d.actual.nonComparable||d.actual.techniqueBreakdown||
                 !int(d.completedAt,1,b.approvedAt)||n===null||d.estimated1RM!==n/3000||
-                (d.trainingMaxPercent!==undefined&&(d.policyVersion!=='initial-percentage-discovery-v1'||![85,90].includes(d.trainingMaxPercent)))||
+                (d.trainingMaxPercent!==undefined&&![85,90].includes(d.trainingMaxPercent))||
                 d.proposedTrainingMax!==Math.floor(n*(d.trainingMaxPercent??90)/3000)/100||b.load!==d.proposedTrainingMax)return false;
         }
         if(b.staleReplacement!==undefined){

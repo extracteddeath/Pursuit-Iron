@@ -788,9 +788,9 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             return {status:'initial_percentage_options_ready',workspaceRevision,planId,scopes,lateEntryScopes,inWeekDiscoveryScopes,rebindScopes,advanceScopes,sharedInitialScopes,sharedAdvanceScopes,
                 recoverScopes,recalibrationScopes,sharedRecoverScopes,sharedRecalibrationScopes,protocolAdvanceScopes,protocolResetScopes};
         },
-        async reviewSameWorkoutPercentage({workspaceRevision,workoutRevision,slotId,basisRevision}={}){
+        async reviewSameWorkoutPercentage({workspaceRevision,workoutRevision,slotId,basisRevision,trainingMaxPercent}={}){
             return reviewScheduledPercentageDiscovery(await store.read(),{expectedWorkspaceRevision:workspaceRevision,
-                expectedRevision:workoutRevision,slotId,basisRevision});
+                expectedRevision:workoutRevision,slotId,basisRevision,trainingMaxPercent});
         },
         async readPercentageDiscovery({workspaceRevision,planId,scopeId,gymId,equipmentInstanceId,attachmentId,discoverySource,trainingMaxPercent,mode='initialize',asOf}={}){
             const w=await store.read(),plan=w.plans.find(p=>p.id===planId);

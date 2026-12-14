@@ -187,11 +187,11 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             const after=await read();
             return after.workspaceRevision===workspaceRevision&&after.selectedPlanId===current.selectedPlanId?result:refuse('PERCENTAGE_BASIS_VIEW_STALE_OR_ACTIVE');
         }),
-        reviewSameWorkoutPercentage:({workspaceRevision,workoutRevision,slotId}={})=>exclusive(async()=>{
+        reviewSameWorkoutPercentage:({workspaceRevision,workoutRevision,slotId,trainingMaxPercent}={})=>exclusive(async()=>{
             const current=await read(),active=workoutView(current)?.activeWorkout;
             if(!active||current.workspaceRevision!==workspaceRevision||active.revision!==workoutRevision)
                 return refuse('WORKOUT_VIEW_STALE');
-            return controller.reviewSameWorkoutPercentage({workspaceRevision,workoutRevision,slotId,basisRevision:'basis-'+newId()});
+            return controller.reviewSameWorkoutPercentage({workspaceRevision,workoutRevision,slotId,basisRevision:'basis-'+newId(),trainingMaxPercent});
         }),
         abandonSameWorkoutPercentage:({workspaceRevision,workoutRevision,slotId,accepted}={})=>exclusive(async()=>{
             const current=await read(),active=workoutView(current)?.activeWorkout;
@@ -233,7 +233,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             const current=await read(),active=workoutView(current)?.activeWorkout;
             if(accepted!==true||!active||current.workspaceRevision!==workspaceRevision||active.revision!==workoutRevision)
                 return refuse('EXACT_SAME_WORKOUT_PERCENTAGE_APPROVAL_REQUIRED');
-            const fresh=await controller.reviewSameWorkoutPercentage({workspaceRevision,workoutRevision,slotId:review?.slotId,basisRevision:review?.basisRevision});
+            const fresh=await controller.reviewSameWorkoutPercentage({workspaceRevision,workoutRevision,slotId:review?.slotId,basisRevision:review?.basisRevision,trainingMaxPercent:review?.trainingMaxPercent});
             if(fresh.status!=='same_workout_percentage_review'||JSON.stringify(fresh)!==JSON.stringify(review))
                 return refuse(fresh.reason??'EXACT_SAME_WORKOUT_PERCENTAGE_APPROVAL_REQUIRED',fresh);
             const sample=clock(),projection=await controller.reviewClock(sample);

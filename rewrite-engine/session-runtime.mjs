@@ -355,7 +355,7 @@ function issueWorkoutWithPolicy(input,replaying){
                 !Array.isArray(q.protectedRowIds)||!q.protectedRowIds.length||!q.protectedRowIds.every(key)||
                 !Array.isArray(q.resolutionEventIds)||!q.resolutionEventIds.length||!q.resolutionEventIds.every(key)||
                 JSON.stringify(q.identity)!==JSON.stringify(exercise.identity)||JSON.stringify(q.context)!==JSON.stringify(context)||
-                stock.status!=='inventory_ready'||stock.unit!==exercise.unit||q.selectedLoad<=0||q.selectedLoad>q.maximumReviewLoad||
+                stock.status!=='inventory_ready'||stock.unit!==exercise.unit||!Number.isFinite(q.maximumReviewLoad)||q.maximumReviewLoad<=0||q.selectedLoad<=0||q.selectedLoad>q.maximumReviewLoad||
                 !stock.loads.includes(loadHundredths(q.selectedLoad))||
                 JSON.stringify(q.targets)!==JSON.stringify(working.map((t,i)=>({position:i+1,load:t.load,unit:t.unit,reps:t.reps,rir:t.rir})))||
                 working.some(t=>t.load!==q.selectedLoad||t.owner!=='prescription'||t.repBridge||t.reps!==context.reps[0]||t.rir!==context.rir))
@@ -1341,7 +1341,7 @@ function reduceWorkoutInternal(state,event,replay){
             break;
         }
         case 'approve_percentage_discovery':{
-            const review=sameWorkoutPercentageReview(state,{slotId:event.review?.slotId,basisRevision:event.review?.basisRevision});
+            const review=sameWorkoutPercentageReview(state,{slotId:event.review?.slotId,basisRevision:event.review?.basisRevision,trainingMaxPercent:event.review?.trainingMaxPercent});
             if(event.approved!==true||row||event.actual!==undefined||event.target!==undefined||
                 review.status!=='same_workout_percentage_review'||JSON.stringify(review)!==JSON.stringify(event.review))
                 return refuse('EXACT_SAME_WORKOUT_PERCENTAGE_APPROVAL_REQUIRED');

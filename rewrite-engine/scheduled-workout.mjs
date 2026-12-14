@@ -1709,6 +1709,8 @@ function startWorkout(workspace,request,shadow){
             ...(holdReview.reentry?{amplifierReentry:structuredClone(holdReview.reentry)}:{}),
             ...(reviewed.evidence?.sharedStrength?{sharedStrength:structuredClone(reviewed.evidence.sharedStrength)}:{})});
     }
+    if(request.equipment.some(b=>b.injuryReturn!==undefined&&!exercises.some(e=>e.identity.slotId===b.slotId&&e.injuryReturn)))
+        return fail('INJURY_RETURN_SCOPE_UNSUPPORTED');
     if(temporaryRequest!==undefined){
         const review={policyVersion:'temporary-session-v1',readiness,adjustments:temporaryReviews};
         if(temporaryRequest.accepted!==true||JSON.stringify(temporaryRequest.review)!==JSON.stringify(review))
@@ -2320,12 +2322,12 @@ function activePercentageRegistryMatches(plan,state){
 }
 // The session review is read-only. The plan registry and future stock
 // forecast are independently checked before one atomic event commit.
-export function reviewScheduledPercentageDiscovery(workspace,{expectedWorkspaceRevision,expectedRevision,slotId,basisRevision}={}){
+export function reviewScheduledPercentageDiscovery(workspace,{expectedWorkspaceRevision,expectedRevision,slotId,basisRevision,trainingMaxPercent}={}){
     if(!validWorkspace(workspace)||workspace.revision!==expectedWorkspaceRevision)return fail('PERCENTAGE_DISCOVERY_WORKSPACE_STALE');
     const replay=restoreWorkout(workspace.activeWorkout),state=replay.state;
     if(replay.status!=='session_ready'||state.revision!==expectedRevision||
         JSON.stringify(state)!==JSON.stringify(workspace.activeWorkout))return fail('ACTIVE_WORKOUT_REPLAY_REQUIRED');
-    const review=sameWorkoutPercentageReview(state,{slotId,basisRevision});
+    const review=sameWorkoutPercentageReview(state,{slotId,basisRevision,trainingMaxPercent});
     if(review.status!=='same_workout_percentage_review')return review;
     const plan=planFor(workspace,review.basis.planId),identity=review.basis.identity;
     const ex=state.issuance.exercises.find(e=>e.identity.slotId===slotId);
@@ -2467,7 +2469,7 @@ function applyScheduledWorkoutEventInternal(workspace,request,clockReviewed){
     }
     if(event.type==='approve_percentage_discovery'){
         const fresh=reviewScheduledPercentageDiscovery(workspace,{expectedWorkspaceRevision:workspace.revision,expectedRevision:state.revision,
-            slotId:event.review?.slotId,basisRevision:event.review?.basisRevision});
+            slotId:event.review?.slotId,basisRevision:event.review?.basisRevision,trainingMaxPercent:event.review?.trainingMaxPercent});
         if(event.approved!==true||fresh.status!=='same_workout_percentage_review'||
             JSON.stringify(fresh)!==JSON.stringify(request.percentageDiscoveryReview))
             return fail(fresh.reason??'EXACT_SAME_WORKOUT_PERCENTAGE_APPROVAL_REQUIRED',fresh);
@@ -2627,7 +2629,7 @@ function correctFinishedWorkout(workspace,request,snapshot){
         (w.issuance?.temporarySession===true&&
             w.issuance?.readiness?.reviewedWorkoutIds?.includes(snapshot.workoutId))||
         w.issuance?.exercises?.some(e=>e.temporaryLoad?.referenceId===correctedReceiptId||
-            e.interruptionReturn?.referenceId===correctedReceiptId))))
+            e.interruptionReturn?.referenceId===correctedReceiptId||e.injuryReturn?.referenceId===correctedReceiptId))))
         return fail('HISTORY_RECOVERY_DECISION_REASSESSMENT_REQUIRED',correctedReceiptId);
     // The dose experiment's stable baseline includes the entire working
     // roster, not just the selected muscle. Keep approved evidence intact

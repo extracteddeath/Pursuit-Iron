@@ -6655,3 +6655,98 @@ for(const scenario of ['detached','fresh','fresh_planned'])test('actual standalo
     console.log('M3E_FINISHED_WORKOUT_REMOVAL_PREFLIGHT',JSON.stringify({actualFreestyle:true,readOnly:true,recordsRecomputed:true,
         corruptReceiptRefused:true,programRefused:true,activeRefused:true,laterRefused:true,unknownRefused:true,staleRefused:true,mayRemove:false}));
 });
+
+
+// Actual construction and issued/completed native fixed history before the
+// latest standalone workout. No fabricated calendar or completion receipts.
+for(const scenario of ['partial','completed'])test('actual standalone finished workout removal preflight preserves earlier fixed program '+scenario,async()=>{
+    const {createFreshAuthorityGenesis,verifyBrowserEngineAuthority}=await import('./browser-engine-authority.mjs');
+    const {reviewGymRegistryUpdate,applyGymRegistryUpdate}=await import('./gym-registry.mjs');
+    const {createTrainingScreenSession}=await import('./browser-training-screen.mjs');
+    const {normalizeBuilderChoices}=await import('./browser-builder-choices.mjs');
+    const {reviewProgramIntegrity}=await import('./program-integrity.mjs');
+    let current=await createFreshAuthorityGenesis('synthetic-removal-earlier-program-'+scenario);
+    let day='2026-11-01',elapsedMs=0,ids=0;
+    const clock=()=>({wallMs:Date.parse(day+'T15:00Z')+elapsedMs,elapsedMs,timebaseId:'earlier-program-removal'});
+    const store={read:async()=>structuredClone(current),compareAndSwap:async(expected,next)=>{
+        if(expected.revision!==current.revision||expected.fingerprint!==await fingerprint(current))return false;
+        current=structuredClone(next);return true;}};
+    const reopen=()=>createTrainingScreenSession(createBrowserTrainingController(store),{clock,today:()=>day,newId:()=> 'earlier-removal-'+(++ids)});
+    let screen=reopen();await screen.read();
+    const normalized=normalizeBuilderChoices({name:'Earlier fixed native program',operation:'create_program',goal:'manual',preset:'guided',
+        experience:'novice',volumeApproach:'balanced',split:'full_body',count:3,minutes:120,barbellCap:2,automaticPairing:'none',
+        strengthStyle:'straight_curve',allowBodyweight:false,allowTricepsOnLower:true,allowSupersets:false,includeWarmups:false,
+        equipment:['barbell','bench','rack','dumbbell','machine','cable','smith','inclinebench','leg_press','bands'],
+        musclePriorities:{},phases:[{phase:'hypertrophy_accumulation',weeks:2}],anchors:[],excludedExerciseIds:[],scheduleMode:'flexible'});
+    assert.equal(normalized.status,'builder_ready',JSON.stringify(normalized));
+    const created=await screen.reviewCreatePlan({...normalized,workspaceRevision:current.revision});
+    assert.equal(created.status,'operation_review',JSON.stringify(created).slice(0,4000));
+    assert.equal((await screen.acceptPlanSettings({accepted:true,fingerprint:created.approvalFingerprint})).status,'transaction_committed');
+    const count=scenario==='partial'?1:current.plans[0].calendar.entries.length;
+    for(let i=0;i<count;i++){
+        day=new Date(Date.UTC(2026,10,1+2*i)).toISOString().slice(0,10);
+        const p=current.plans[0],entry=p.calendar.entries.find(e=>e.status==='planned'),week=p.weeks.find(w=>w.id===entry.weekId),session=week.sessions.find(s=>s.dayId===entry.dayId);
+        const equipment=session.exercises.map(e=>({slotId:e.slotId,gymId:'g',equipmentInstanceId:'stock:'+e.exerciseId,attachmentId:'none',
+            inventory:{kind:'grid',unit:'lb',minimum:5,maximum:300,increment:5},
+            ...(!(current.coachingReceipts??[]).some(r=>r.identity.slotId===e.slotId&&r.identity.exerciseId===e.exerciseId)?{calibrationLoad:50}:{})}));
+        const start=startScheduledWorkout(current,{expectedWorkspaceRevision:current.revision,expectedPlanRevision:p.revision,planId:p.id,
+            sessionId:entry.id,workoutId:'earlier-fixed-'+i,today:day,issuedAt:clock().wallMs,equipment});
+        assert.equal(start.status,'training_ready',JSON.stringify(start).slice(0,4000));
+        current=complete(start.workspace).result.workspace;
+    }
+    assert.equal(current.plans[0].revision,1+2*count);
+    assert.equal(current.plans[0].weeks[0].status,scenario==='partial'?'issued':'completed');
+    const gym={id:'g',label:'Gym',active:true,equipment:['dumbbell'],stocks:[{id:'rack',label:'rack',inventory:{kind:'exact',unit:'lb',loads:[20,30,40,50]}}],
+        movements:[{exerciseId:'db_curl',defaultId:'A',variants:[{id:'A',label:'A',active:true,stockId:'rack',attachments:['none'],defaultAttachmentId:'none'}]}]};
+    const q={operationId:'earlier-program-removal-gym',expectedWorkspaceRevision:current.revision,expectedRegistryRevision:0,defaultGymId:'g',gyms:[gym]};
+    const gr=await reviewGymRegistryUpdate(current,q);
+    assert.equal(gr.status,'gym_registry_review',JSON.stringify(gr));
+    const gymApplied=await applyGymRegistryUpdate(current,{request:q,review:gr,approval:{accepted:true,fingerprint:gr.approvalFingerprint}});
+    assert.ok(gymApplied.workspace,JSON.stringify(gymApplied).slice(0,4000));current=gymApplied.workspace;
+    day='2026-12-01';screen=reopen();await screen.read();
+    const before=structuredClone(current);
+    const choices=[{exerciseId:'db_curl',gymId:'g',equipmentInstanceId:'A',attachmentId:'none',
+        targets:Array.from({length:3},()=>({load:null,reps:10,rir:2,restSeconds:90,unit:'lb'}))}];
+    const start=await screen.reviewFreestyleStart({workspaceRevision:current.revision,choices});
+    assert.equal(start.status,'freestyle_issuance_review',JSON.stringify(start).slice(0,4000));
+    assert.equal((await screen.acceptFreestyleStart({accepted:true,review:start})).status,'training_ready');
+    for(const row of current.activeWorkout.rows){
+        elapsedMs+=1000;
+        const e=await screen.event({workspaceRevision:current.revision,workoutRevision:current.activeWorkout.revision,
+            type:'complete',rowId:row.id,actual:{load:30,reps:12,rir:2,unit:'lb'}});
+        assert.equal(e.status,'training_ready',JSON.stringify(e).slice(0,3000));
+    }
+    elapsedMs+=1000;
+    assert.equal((await screen.event({workspaceRevision:current.revision,workoutRevision:current.activeWorkout.revision,type:'finish'})).status,'training_ready');
+    const saved=structuredClone(current),target=current.finishedWorkouts.at(-1),args={workspaceRevision:current.revision,workoutId:target.workoutId,workoutRevision:target.revision};
+    const check=async(mutator,reason)=>{
+        const candidate=structuredClone(saved);mutator(candidate);
+        const c=createBrowserTrainingController({read:async()=>structuredClone(candidate),compareAndSwap:async()=>{throw Error('read-only');}});
+        const r=await c.reviewFinishedWorkoutRemovalPreflight({...args,asOf:clock().wallMs});
+        assert.equal(r.reason,reason,JSON.stringify(r));
+    };
+    await check(w=>w.plans[0].revision++,'REMOVAL_PROGRAM_DEPENDENCY_REVIEW_REQUIRED');
+    await check(w=>w.finishedWorkouts[0].issuance.planRevision='99','REMOVAL_PROGRAM_DEPENDENCY_REVIEW_REQUIRED');
+    await check(w=>w.finishedWorkouts[0].finishedAt=target.issuance.issuedAt,'REMOVAL_PROGRAM_DEPENDENCY_REVIEW_REQUIRED');
+    const preflight=await screen.reviewFinishedWorkoutRemovalPreflight(args);
+    assert.equal(preflight.status,'finished_workout_removal_preflight_ready',JSON.stringify(preflight));
+    assert.equal(preflight.proof.independentEarlierScheduledWorkouts,count);
+    assert.equal(preflight.mayRemove,false);assert.deepEqual(current,saved);
+    const originalIntegrity=await reviewProgramIntegrity(current,EXERCISES,{workspaceRevision:current.revision,asOf:clock().wallMs});
+    assert.equal(originalIntegrity.summary.needsReview,0);assert.equal(originalIntegrity.summary.unavailable,0);
+    const review=await screen.reviewFinishedWorkoutRemoval(args);
+    assert.equal(review.status,'finished_workout_removal_review',JSON.stringify(review));
+    assert.equal((await screen.acceptFinishedWorkoutRemoval({accepted:false,fingerprint:review.approvalFingerprint})).reason,'EXACT_REMOVAL_APPROVAL_REQUIRED');
+    const removed=await screen.acceptFinishedWorkoutRemoval({accepted:true,fingerprint:review.approvalFingerprint});
+    assert.equal(removed.status,'finished_workout_removed',JSON.stringify(removed));
+    for(const key of ['plans','operationJournal','finishedWorkouts','coachingReceipts','warmupReceipts','extensionReceipts','engineAuthority'])
+        assert.deepEqual(current[key],before[key],key);
+    assert.equal(await verifyBrowserEngineAuthority(current),true);
+    current=JSON.parse(JSON.stringify(current));screen=reopen();await screen.read();
+    const undo=await screen.reviewFinishedWorkoutRemovalUndo({workspaceRevision:current.revision,removalId:removed.receipt.operationId});
+    assert.equal(undo.status,'finished_workout_removal_undo_review',JSON.stringify(undo));
+    assert.equal((await screen.acceptFinishedWorkoutRemoval({accepted:true,fingerprint:undo.approvalFingerprint})).status,'finished_workout_removal_undone');
+    for(const key of ['plans','operationJournal','finishedWorkouts','coachingReceipts','warmupReceipts','extensionReceipts','engineAuthority'])
+        assert.deepEqual(current[key],saved[key],key);
+    console.log('M3E_REMOVAL_INDEPENDENT_EARLIER_PROGRAM',JSON.stringify({scenario,actualScheduledWorkouts:count,exactProgramAndReceiptsPreserved:true,coldUndo:true,freshAuthorityVerified:true,unknownRevisionRefused:true,chronologyRefused:true}));
+});

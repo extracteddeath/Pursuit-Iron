@@ -1289,6 +1289,13 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
         },
         // Explicit on-demand replay; do not scan months of receipts during
         // ordinary screen navigation or each workout set.
+        async readCoachComparability({workspaceRevision,planId,catalog,asOf}={}){
+            const w=await store.read(),p=w.plans.find(x=>x.id===planId);
+            if(w.revision!==workspaceRevision||!p?.continuous||w.activeWorkout)return refused('COACH_EVIDENCE_VIEW_STALE_OR_ACTIVE');
+            const {reviewObservedVolume}=await import('./observed-volume.mjs');
+            const evidence=reviewObservedVolume({workspace:w,planId,catalog,asOf,includeComparabilityDiagnostics:true});
+            return {...evidence,workspaceRevision:w.revision};
+        },
         async readVolumeExperiment({workspaceRevision,planId,catalog,asOf}={}){
             const w=await store.read(),p=w.plans.find(x=>x.id===planId);
             if(w.revision!==workspaceRevision||!p?.continuous||w.activeWorkout)return refused('VOLUME_EXPERIMENT_VIEW_STALE_OR_ACTIVE');

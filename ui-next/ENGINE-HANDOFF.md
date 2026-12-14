@@ -130,3 +130,7 @@ gap; **P3** = polish or data quality.
      - Each applied change must be recorded in coaching decision history with its evidence, and must be undoable like any approval.
      - Anything bigger, and any change to phase, split, frequency or exercise, still waits for review.
      - Applying must use the same exact consent, CAS and receipt rules, with the stored opt-in as the consent source; it never relies on an inferred approval.
+
+
+## 30. Who applies the automatic minor Coach adjustment in the web app? (open)
+The standing consent (`coach_minor_auto`) and change size (`coach_proposal_size`) are mounted in CoachManage. `applyAutomaticMinorCoach` exists only on the controller; the screen API has no owner that invokes it at a completed boundary, so in the web app the consent is recorded but nothing ever applies. Also: on a plan with advanced dose controls (composed fixture) `reviewPlanSettings({kind:'coach_minor_auto'})` returns a review, but accept fails `ADVANCED_DOSE_CONTROL_SCOPE_REQUIRES_REVIEW` (minor auto isn't in `advancedDoseOperations`); refuse at review, or allow.

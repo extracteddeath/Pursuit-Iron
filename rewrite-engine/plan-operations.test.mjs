@@ -1529,9 +1529,19 @@ test('exported finite topology options are exact, read-only and require fresh co
     const repeat=await read();assert.deepEqual(repeat,options);
     repeat.days.length=0;
     assert.deepEqual(await read(),options);
+    const dayRequest={workspaceRevision:state.revision,blockId:q.blockId,dayId:q.dayId};
+    // Measure truly cold day discovery separately from the exact full
+    // result projection, so neither path can hide a solver regression.
+    const coldDay=open();await coldDay.read();
     const dayDiscoveryStarted=performance.now();
-    const scoped=await screen.readProgramTopologyOptions({workspaceRevision:state.revision,blockId:q.blockId,dayId:q.dayId});
+    const scoped=await coldDay.readProgramTopologyOptions(dayRequest);
     const dayDiscoveryMs=Math.round(performance.now()-dayDiscoveryStarted);
+    const projectedStart=performance.now();
+    const projected=await screen.readProgramTopologyOptions(dayRequest);
+    const projectedDayMs=Math.round(performance.now()-projectedStart);
+    assert.deepEqual(projected,scoped);
+    projected.days.length=0;
+    assert.deepEqual(await screen.readProgramTopologyOptions(dayRequest),scoped);
     assert.equal(scoped.status,'program_topology_options_ready');
     assert.equal(scoped.dayId,q.dayId);
     assert.deepEqual(scoped.days,options.days.filter(d=>d.dayId===q.dayId));
@@ -1567,7 +1577,7 @@ test('exported finite topology options are exact, read-only and require fresh co
     const moved=state.plans[0].weeks[0].sessions.find(d=>d.dayId==='second');
     assert.ok(moved.exercises.some(e=>e.slotId===q.slotId));
     console.log('M3E_FINITE_TOPOLOGY_OPTIONS_FIXTURE',JSON.stringify({exactSetBounds:true,readOnly:true,staleRefused:true,
-        mandatoryRemovalRefused:true,addMoveRemove:true,threeCommits:true,coldUndo:true,discoveryMs,concurrentRead:true,concurrentWriterStaleRefused:true,dayDiscoveryMs,exactDayScope:true,switchedBlockMs,switchedDayMs}));
+        mandatoryRemovalRefused:true,addMoveRemove:true,threeCommits:true,coldUndo:true,discoveryMs,concurrentRead:true,concurrentWriterStaleRefused:true,dayDiscoveryMs,exactDayScope:true,switchedBlockMs,switchedDayMs,projectedDayMs,exactProjection:true}));
 });
 
 

@@ -322,7 +322,9 @@ for(const mixed of [false,true])test('finite explicit mapped personal copy'+(mix
             planId,sessionId:entry.id,workoutId,today,issuedAt:Date.parse(today+'T15:00Z'),
             equipment:visits.map(v=>({slotId:v.id,gymId:'g',equipmentInstanceId:v.exerciseId,attachmentId:'none',inventory,...(first?{calibrationLoad:25}:{})}))});
         assert.equal(issued.status,'training_ready',JSON.stringify(issued).slice(0,3000));b=issued.workspace;
-        assert.deepEqual(b.activeWorkout.issuance.exercises.map(e=>e.customCatalog),snaps);
+        const planned=p.weeks.find(x=>x.id===entry.weekId).sessions[0].exercises;
+        assert.deepEqual(b.activeWorkout.issuance.exercises.map(e=>e.customCatalog),planned.map(e=>snaps.find(s=>s.entry.id===e.exerciseId)));
+        assert.deepEqual(b.activeWorkout.issuance.exercises.map(e=>e.identity.slotId),planned.map(e=>e.slotId));
         const loadBySlot=Object.fromEntries(visits.map(v=>[v.id,b.activeWorkout.rows.find(r=>r.kind==='working'&&r.identity.slotId===v.id).target.load]));
         for(const review of issued.reviews){
             const prior=expectedPrior?.find(r=>r.identity.slotId===review.slotId);
@@ -345,6 +347,79 @@ for(const mixed of [false,true])test('finite explicit mapped personal copy'+(mix
     w=train(w,'mixed-source','2026-12-01','mixed-source-actual',{first:true}).workspace;
     const source=w.plans[0],before=structuredClone(w),saved=await restoreSavedConstruction(source,EXERCISES);
     assert.equal(saved.status,'saved_construction_ready',JSON.stringify(saved).slice(0,2000));
+    if(mixed){
+        const week=source.weeks[1],slot=visits[1].id,dayId='upper';
+        let branch=structuredClone(w),serial=0;
+        const store={read:async()=>structuredClone(branch),compareAndSwap:async(expected,next)=>{
+            if(expected.revision!==branch.revision||expected.fingerprint!==await fingerprint(branch))return false;
+            branch=structuredClone(next);return true;
+        }};
+        const open=()=>createTrainingScreenSession(createBrowserTrainingController(store),{
+            today:()=> '2026-12-08',clock:()=>({wallMs:Date.parse('2026-12-08T15:00Z'),elapsedMs:0,timebaseId:'independent-layout'}),
+            newId:()=> 'independent-layout-'+(++serial)});
+        for(const operation of ['edit_program_rest','reorder_exercises']){
+            branch=structuredClone(w);
+            const oldRows=week.sessions[0].exercises,position=oldRows.findIndex(e=>e.slotId===slot);
+            const key=operation==='edit_program_rest'?'restEdit':'exerciseOrder';
+            const choice={weekId:week.id,dayId,slotId:slot,...(operation==='edit_program_rest'?{restSeconds:120}:{direction:position===0?1:-1})};
+            const q={operation,sourcePlanId:source.id,expectedWorkspaceRevision:w.revision,expectedPlanRevision:source.revision,
+                targetPolicyVersion:source.policyVersion,catalog:input.catalog,[key]:choice};
+            const locked={...q,[key]:{...choice,weekId:source.weeks[0].id}};
+            assert.notEqual((await reviewPlanOperation(w,locked)).status,'operation_review');
+            if(operation==='edit_program_rest'){
+                const excessive={...q,restEdit:{...choice,restSeconds:181}};
+                assert.notEqual((await reviewPlanOperation(w,excessive)).status,'operation_review');
+            }
+            const reviewed=await reviewPlanOperation(w,q);
+            assert.equal(reviewed.status,'operation_review',JSON.stringify(reviewed).slice(0,3000));
+            const screen=open();await screen.read();await screen.select(source.id);
+            const mounted=await screen.reviewPlanSettings({workspaceRevision:branch.revision,kind:operation,[key]:choice});
+            assert.equal(mounted.status,'operation_review',JSON.stringify(mounted).slice(0,3000));
+            assert.deepEqual(mounted.proposal,reviewed.proposal);
+            assert.deepEqual(branch,before);
+            const changed=reviewed.proposal.plan;
+            assert.deepEqual(changed.weeks[0],source.weeks[0]);
+            assert.deepEqual(changed.weeks.slice(2),source.weeks.slice(2));
+            assert.deepEqual(changed.customCatalogSnapshots,snaps);
+            assert.deepEqual(changed.weeks[1].audit.ledgers,week.audit.ledgers);
+            assert.equal(changed.weeks[1].audit.workingSets,6);
+            const newRows=changed.weeks[1].sessions[0].exercises;
+            if(operation==='edit_program_rest'){
+                assert.equal(newRows.find(e=>e.slotId===slot).prescription.restSeconds,120);
+                assert.ok(changed.weeks[1].audit.days[0].seconds>week.audit.days[0].seconds);
+                assert.deepEqual(newRows.filter(e=>e.slotId!==slot),oldRows.filter(e=>e.slotId!==slot));
+            }else{
+                assert.deepEqual(newRows.map(e=>e.slotId),oldRows.map(e=>e.slotId).reverse());
+                assert.deepEqual(newRows.slice().reverse(),oldRows);
+            }
+            assert.equal((await screen.acceptPlanSettings({accepted:true,fingerprint:mounted.approvalFingerprint})).status,'transaction_committed');
+            assert.deepEqual(branch.plans[0],changed);
+            const restored=await restoreSavedConstruction(changed,EXERCISES);
+            assert.equal(restored.status,'saved_construction_ready');
+            for(const op of ['optimize','refresh']){
+                const rebuilt=await reviewPlanOperation(branch,{operation:op,sourcePlanId:source.id,expectedWorkspaceRevision:branch.revision,
+                    expectedPlanRevision:changed.revision,targetPolicyVersion:source.policyVersion,
+                    scopeWeekIds:changed.weeks.slice(1).map(v=>v.id),construction:restored.construction,recordConstructionRecipe:true});
+                assert.equal(rebuilt.status,'operation_unchanged',JSON.stringify(rebuilt).slice(0,3000));
+            }
+            const trained=train(structuredClone(branch),source.id,'2026-12-08','mixed-layout-'+operation,{expectedPrior:w.coachingReceipts});
+            assert.deepEqual(trained.workspace.finishedWorkouts.slice(0,1),w.finishedWorkouts);
+            assert.equal(trained.receipts.reduce((n,r)=>n+r.sets.length,0),6);
+            assert.deepEqual(trained.workspace.plans[0].weeks[0],source.weeks[0]);
+            branch=JSON.parse(JSON.stringify(branch));
+            const cold=open();await cold.read();
+            const undo=await cold.readPlanUndo({workspaceRevision:branch.revision});
+            assert.equal(undo.status,'plan_undo_available');
+            assert.equal((await cold.undoPlanSettings({workspaceRevision:branch.revision,operationId:undo.operationId,accepted:true})).status,'transaction_undone');
+            assert.equal(branch.plans[0].revision,source.revision+2);
+            assert.deepEqual({...branch.plans[0],revision:source.revision},source);
+            assert.deepEqual(branch.finishedWorkouts,w.finishedWorkouts);assert.deepEqual(branch.coachingReceipts,w.coachingReceipts);
+            console.log('M3E_INDEPENDENT_FINITE_LAYOUT_EDIT',JSON.stringify({operation,actualSubsequentWorkouts:1,actualSets:6,
+                beforeSeconds:week.audit.days[0].seconds,afterSeconds:changed.weeks[1].audit.days[0].seconds,
+                preservedDose:true,exactSnapshots:true,completedRefused:true,optimizeRefresh:true,coldUndo:true}));
+        }
+        assert.deepEqual(w,before);
+    }
     for(const operation of ['restart','duplicate']){
         const q={operation,sourcePlanId:source.id,expectedWorkspaceRevision:w.revision,expectedPlanRevision:source.revision,
             targetPolicyVersion:source.policyVersion,newPlanId:'mixed-'+operation,calendar:{mode:'flexible'},

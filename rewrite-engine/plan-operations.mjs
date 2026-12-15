@@ -3554,8 +3554,11 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
         const independentPlanned=customScope.snapshots?.filter(s=>s.schemaVersion===3)??[];
         const independentCreate=independentPlanned.length>0&&op==='create_continuous'&&request.construction.kind==='explicit'&&
             independentGuidedPermissions(request.configuration)&&!preferences.phaseStrategy&&(!preferences.goal||preferences.goal==='manual')&&
-            request.construction.input.phases.length===1&&request.construction.input.phases[0].phase==='hypertrophy_accumulation'&&
-            int(request.construction.input.phases[0].weeks,2,12);
+            [1,2].includes(request.construction.input.phases.length)&&
+            request.construction.input.phases[0].phase==='hypertrophy_accumulation'&&
+            (request.construction.input.phases.length===1||request.construction.input.phases[1].phase==='strength_accumulation'&&
+                request.configuration.permissions.phase===true)&&
+            request.construction.input.phases.every(p=>int(p.weeks,2,12));
         const independentRenewal=independentPlanned.length>0&&independentMaintenance&&op==='advance_continuous'&&
             (['review_maintain_structure','review_evidence_maintenance'].includes(request.coachAction)||!!derivedRecovery&&source.continuous.permissions.deload)&&
             request.targetPolicyVersion===source.policyVersion&&source.weeks.length<104;
@@ -3574,7 +3577,7 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
                 int(preferences.phaseStrategy.weeksByPhase.hypertrophy_accumulation,4,12)&&
                 request.construction.input.phases.every(p=>p.phase==='hypertrophy_accumulation');
             if((op==='create_continuous'&&((!personalHypertrophy&&!independentCreate&&(request.configuration.permissions.phase||preferences.goal&&preferences.goal!=='manual'))||
-                request.construction.input.phases.length!==1||preferences.automaticPairing&&preferences.automaticPairing!=='none'))||
+                (!independentCreate&&request.construction.input.phases.length!==1)||preferences.automaticPairing&&preferences.automaticPairing!=='none'))||
                 customScope.snapshots.some(s=>{
                     const current=currentDefinitions.find(x=>x.entry.id===s.entry.id);
                     const binding=reviewGymBinding(workspace,{slotId:'continuous:'+s.entry.id,exerciseId:s.entry.id});

@@ -143,7 +143,9 @@ export function independentMaintenanceScope(plan){
             w.volumeExperiment||w.volumeExperimentResolution||w.amplifierSuspension||w.amplifierRestoration||
             !w.sessions.every(s=>!s.executionGroups?.length&&s.exercises.every(e=>
                 !e.userOwned&&!e.protected&&!e.reviewedPrescription&&
-                (e.prescription?.role==='hypertrophy_isolation'||!customId(e.exerciseId)&&e.prescription?.role==='hypertrophy_compound')&&
+                (e.prescription?.role==='hypertrophy_isolation'||!customId(e.exerciseId)&&
+                    (e.prescription?.role==='hypertrophy_compound'||['strength_accumulation','recovery'].includes(w.phase)&&
+                    ['primary_strength','secondary_strength'].includes(e.prescription?.role)))&&
                 ['double','dynamic'].includes(e.prescription.progressionMethod)&&!e.prescription.restAdjustment&&
                 !e.prescription.advancedTechnique&&!e.prescription.percentageProtocol&&!e.prescription.strengthScheme&&
                 !e.prescription.straightCurve&&!e.prescription.legacyAdvancedProgression&&!e.prescription.legacyPercentageReference&&
@@ -151,7 +153,15 @@ export function independentMaintenanceScope(plan){
                 e.prescription.owner!=='manual'&&e.prescription.progressionSelection?.source!=='manual'&&
                 !Object.values(e.prescription.ownership??{}).includes('user')&&e.sets>=2)))return false;
         const decision=w.coachRecoveryDecision,prior=weeks[i-1],baseline=weeks[i-2];
-        if(!decision)return w.phase==='hypertrophy_accumulation'&&prior?.phase!=='recovery';
+        if(!decision){
+            if(!['hypertrophy_accumulation','strength_accumulation'].includes(w.phase)||prior?.phase==='recovery')return false;
+            if(!prior||prior.phase===w.phase)return true;
+            // Only the original explicitly reviewed phase boundary may
+            // change phase; a generated maintenance round never may.
+            const phases=plan.constructionRecipe?.input?.phases;
+            return prior.phase==='hypertrophy_accumulation'&&w.phase==='strength_accumulation'&&
+                !w.coachMaintenanceDecision&&(!phases||phases.length===2&&phases[1].id===w.blockId&&phases[1].phase===w.phase);
+        }
         if(!c.permissions.deload||i<2||!prior||!baseline||prior.status!=='completed'||baseline.status!=='completed'||
             decision.policyVersion!=='coach-recovery-decision-v1'||decision.sourceWeekId!==prior.id||
             decision.fromPhase!==prior.phase||decision.nextPhase!==w.phase||
@@ -159,14 +169,14 @@ export function independentMaintenanceScope(plan){
             decision.temporaryAccessoryOmissions||decision.restoredTemporaryAccessoryOmissions||
             !equal(w.protectedSlotIds,prior.protectedSlotIds))return false;
         if(w.phase==='recovery')return decision.action==='review_recovery_week'&&
-            prior.phase==='hypertrophy_accumulation'&&baseline.phase==='hypertrophy_accumulation'&&
+            ['hypertrophy_accumulation','strength_accumulation'].includes(prior.phase)&&baseline.phase===prior.phase&&
             w.sessions.length===prior.sessions.length&&prior.sessions.every((s,j)=>{
                 const t=w.sessions[j];
                 return t.dayId===s.dayId&&t.exercises.length===s.exercises.length&&
                     s.exercises.every((e,k)=>reviewedPersonalRecoveryRow(e,t.exercises[k]));
             })&&w.audit.workingSets*100>=prior.audit.workingSets*50&&
             w.audit.workingSets*100<=prior.audit.workingSets*75;
-        return w.phase==='hypertrophy_accumulation'&&decision.action==='review_productive_restoration'&&
+        return ['hypertrophy_accumulation','strength_accumulation'].includes(w.phase)&&decision.action==='review_productive_restoration'&&
             prior.phase==='recovery'&&baseline.phase===w.phase&&
             equal(w.sessions,baseline.sessions)&&equal(actualLedger(w),actualLedger(baseline));
     });
@@ -218,8 +228,9 @@ export function reviewPlannedCustomCatalog(workspace,source,construction){
     // Finite, explicitly authored independent isolation can accompany
     // ordinary canonical strength work. It is not a main strength lift,
     // an automatic ranking candidate or a permission to adapt phases.
-    const finiteIndependentStrength=!source?.continuous&&!!independentChoices?.length&&
-        !source?.archivedBlocks?.length;
+    const finiteIndependentStrength=!!independentChoices?.length&&!source?.archivedBlocks?.length&&
+        (!source?.continuous||independentMaintenanceScope(source)&&
+            equal(input.phases,source.constructionRecipe?.input?.phases));
     if(construction.kind!=='explicit'||workspace.activeWorkout||!ids.length||
         !Array.isArray(input.phases)||input.phases.some(p=>!['foundation','hypertrophy_accumulation','mixed_accumulation',...(source?.continuous?['recovery']:[]),...(strengthContinuation||finiteIndependentStrength?['strength_accumulation']:[])].includes(p.phase)||!Array.isArray(p.visits)))
         return {status:'custom_scope_unresolved'};
@@ -426,7 +437,9 @@ export function validPlannedCustomRows(plan){
     const finiteIndependentStrengthRow=({w,s,e})=>{
         const snapshot=plan.customCatalogSnapshots.find(x=>x.entry.id===e.exerciseId);
         const block=history.filter(x=>x.blockId===w.blockId);
-        if(plan.continuous||plan.archivedBlocks?.length||w.phase!=='strength_accumulation'||
+        if(plan.archivedBlocks?.length||w.phase!=='strength_accumulation'||
+            plan.continuous&&(!independentMaintenanceScope(plan)||w.coachMaintenanceDecision||
+                plan.constructionRecipe&&!plan.constructionRecipe.input.phases.some(p=>p.id===w.blockId&&p.phase===w.phase))||
             snapshot?.schemaVersion!==3||w.coachPhaseDecision||w.coachRecoveryDecision||
             e.userOwned||e.protected||e.reviewedPrescription||w.reviewedPairEdit||
             s.executionGroups?.some(g=>g.optionIds.includes(e.slotId))||

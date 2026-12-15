@@ -1388,10 +1388,97 @@ test('independent guided Custom compound and isolation roster preserves advanced
     assert.ok(strengthRows.filter(e=>e.exerciseId===id).every(e=>e.sets===3&&e.prescription.role==='hypertrophy_isolation'&&e.prescription.progressionMethod==='double'));
     const forged=structuredClone(w.plans[0]);forged.weeks[2].sessions[0].exercises.find(e=>e.exerciseId===id).prescription.rir=0;
     assert.equal(validPlannedCustomRows(forged),false);
-    for(const [i,weekDates] of dates.slice(0,4).entries())for(const [j,date] of weekDates.entries())
-        train(date,'independent-finite-strength-'+i+'-'+j,{first:i===0,trainingPlanId:finiteId});
+    const finiteOpen=(day)=>createTrainingScreenSession(createBrowserTrainingController(store),{today:()=>day,
+        clock:()=>({wallMs:Date.parse(day+'T14:00Z'),elapsedMs:0,timebaseId:'independent-finite-strength'}),
+        newId:()=> 'independent-strength-copy-'+(++serial)});
+    const finiteChecks=async(day,target)=>{
+        const screen=finiteOpen(day);await screen.read();await screen.select(target);
+        for(const operation of ['optimize','refresh']){
+            const checked=await screen.reviewReconstruction({workspaceRevision:w.revision,operation});
+            assert.equal(checked.status,'operation_unchanged',JSON.stringify({operation,checked}).slice(0,5000));
+        }
+    };
+    const finiteActual=[];
+    for(const [i,weekDates] of dates.slice(0,4).entries()){
+        if(i===0||i===2)await finiteChecks(weekDates[0],finiteId);
+        for(const [j,date] of weekDates.entries())train(date,'independent-finite-strength-'+i+'-'+j,{first:i===0,trainingPlanId:finiteId});
+    }
     assert.equal(w.finishedWorkouts.length,12);
     assert.equal(w.coachingReceipts.reduce((n,r)=>n+r.sets.length,0),336);
     assert.ok(w.plans[0].weeks.every(x=>x.status==='completed'));
     console.log('M3E_INDEPENDENT_FINITE_STRENGTH',JSON.stringify({actualWorkouts:12,actualSets:336,weeklySets:[96,96,72,72],canonicalStrengthRoles:true,customIsolationRetained:true,forgedRirRefused:true,customMainLiftRefused:true}));
+    const finiteBoundary=structuredClone(w),finiteSource=finiteBoundary.plans[0];
+    const copyDates=[['2027-01-12','2027-01-14','2027-01-16'],['2027-01-19','2027-01-21','2027-01-23'],
+        ['2027-01-26','2027-01-28','2027-01-30'],['2027-02-02','2027-02-04','2027-02-06']];
+    for(const operation of ['restart','duplicate']){
+        w=structuredClone(finiteBoundary);const screen=finiteOpen(copyDates[0][0]);await screen.read();await screen.select(finiteId);
+        const reviewed=await screen.reviewReconstruction({workspaceRevision:w.revision,operation,calendar:{mode:'flexible'}});
+        assert.equal(reviewed.status,'operation_review',JSON.stringify({operation,reviewed}).slice(0,6000));
+        const copy=reviewed.proposal.plan;
+        assert.deepEqual(copy.weeks.map(x=>x.sessions),finiteSource.weeks.map(x=>x.sessions));
+        assert.deepEqual(copy.weeks.map(x=>x.audit),finiteSource.weeks.map(x=>x.audit));
+        assert.ok(copy.weeks.every(x=>x.status==='planned'));
+        assert.equal((await screen.acceptPlanSettings({accepted:true,fingerprint:reviewed.approvalFingerprint})).status,'transaction_committed');
+        const committed=structuredClone(w);w=JSON.parse(JSON.stringify(w));const cold=finiteOpen(copyDates[0][0]);await cold.read();
+        const undo=await cold.readPlanUndo({workspaceRevision:w.revision});assert.equal(undo.status,'plan_undo_available');
+        assert.equal((await cold.undoPlanSettings({workspaceRevision:w.revision,operationId:undo.operationId,accepted:true})).status,'transaction_undone');
+        assert.deepEqual(w.plans,finiteBoundary.plans);assert.deepEqual(w.finishedWorkouts,finiteBoundary.finishedWorkouts);
+        assert.deepEqual(w.coachingReceipts,finiteBoundary.coachingReceipts);
+        w=committed;
+        for(const [i,weekDates] of copyDates.entries()){
+            if(i===2)await finiteChecks(weekDates[0],copy.id);
+            for(const [j,date] of weekDates.entries())train(date,'independent-strength-'+operation+'-'+i+'-'+j,{first:i===0,trainingPlanId:copy.id});
+        }
+        assert.deepEqual(w.plans[0],finiteSource);
+        assert.deepEqual(w.finishedWorkouts.slice(0,12),finiteBoundary.finishedWorkouts);
+        assert.deepEqual(w.coachingReceipts.slice(0,finiteBoundary.coachingReceipts.length),finiteBoundary.coachingReceipts);
+        assert.equal(w.coachingReceipts.filter(x=>x.planId===copy.id).reduce((n,x)=>n+x.sets.length,0),336);
+        finiteActual.push({operation,actualWorkouts:12,actualSets:336,exactAudit:true,sourcePreserved:true,coldUndo:true});
+    }
+    console.log('M3E_INDEPENDENT_FINITE_STRENGTH_LIFECYCLE',JSON.stringify({sourceWorkouts:12,sourceSets:336,copiedWorkouts:24,copiedSets:672,finiteActual,optimizeRefresh:true}));
+
+    // Same authored H→S cycle, now explicitly guided. Only the already
+    // approved two-phase layout may change phase; later recovery and
+    // maintenance use actual strength evidence and preserve the roster.
+    w=structuredClone(finiteInitial);
+    const guided={...finite,operation:'create_continuous',newPlanId:'independent-guided-strength',
+        configuration:continuousPreset('guided',{volume:true,deload:true,phase:true}).configuration};
+    const guidedReview=await reviewPlanOperation(w,guided);
+    assert.equal(guidedReview.status,'operation_review',JSON.stringify(guidedReview).slice(0,6000));
+    const guidedApplied=await applyPlanOperation(w,guidedReview,{accepted:true,fingerprint:guidedReview.approvalFingerprint});
+    assert.equal(guidedApplied.status,'operation_applied_for_persistence',JSON.stringify(guidedApplied).slice(0,5000));w=guidedApplied.workspace;
+    const guidedId=guidedReview.proposal.plan.id;
+    assert.deepEqual(w.plans[0].weeks.map(x=>x.sessions),finiteSource.weeks.map(x=>x.sessions));
+    for(const [i,weekDates] of dates.slice(0,4).entries()){
+        if(i===2)await finiteChecks(weekDates[0],guidedId);
+        for(const [j,date] of weekDates.entries())train(date,'independent-guided-strength-original-'+i+'-'+j,{first:i===0,miss:i>=2,trainingPlanId:guidedId});
+    }
+    const strengthBaseline=structuredClone(w.plans[0].weeks.at(-1)),guidedTransitions=[];
+    const guidedSchedule=[
+        {dates:copyDates[0],action:'review_recovery_week',sets:48},
+        {dates:copyDates[1],action:'review_productive_restoration',sets:72},
+        {dates:copyDates[2],action:'review_evidence_maintenance',sets:72},
+        {dates:copyDates[3],action:'review_maintain_structure',sets:72}];
+    for(const [i,step] of guidedSchedule.entries()){
+        const day=step.dates[0],screen=finiteOpen(day),before=structuredClone(w);
+        await screen.read();await screen.select(guidedId);
+        const reviewed=await screen.reviewNextBlock({workspaceRevision:w.revision});
+        assert.equal(reviewed.status,'renewal_review_ready',JSON.stringify({i,reviewed}).slice(0,6000));
+        assert.equal(reviewed.action,step.action);assert.equal(reviewed.mayAutoApply,false);
+        const week=reviewed.review.proposal.plan.weeks.at(-1);
+        assert.equal(week.audit.workingSets,step.sets);assert.equal(week.audit.status,'pass');
+        assert.ok(week.sessions.every(s=>s.exercises.every(e=>e.sets>=2)));
+        if(i>0){assert.equal(week.phase,'strength_accumulation');assert.deepEqual(week.sessions,strengthBaseline.sessions);}
+        else assert.equal(week.phase,'recovery');
+        assert.equal((await screen.acceptPlanSettings({accepted:true,fingerprint:reviewed.review.approvalFingerprint})).status,'transaction_committed');
+        await finiteChecks(day,guidedId);
+        const approvals=restorationApprovals;
+        for(const [j,date] of step.dates.entries())train(date,'independent-guided-strength-'+i+'-'+j,{restoring:i===1,trainingPlanId:guidedId});
+        assert.deepEqual(w.finishedWorkouts.slice(0,before.finishedWorkouts.length),before.finishedWorkouts);
+        assert.deepEqual(w.coachingReceipts.slice(0,before.coachingReceipts.length),before.coachingReceipts);
+        guidedTransitions.push({action:step.action,sets:step.sets,actualWorkouts:3,restorationApprovals:restorationApprovals-approvals});
+    }
+    assert.equal(w.finishedWorkouts.length,24);
+    assert.equal(w.coachingReceipts.reduce((n,r)=>n+r.sets.length,0),600);
+    console.log('M3E_INDEPENDENT_GUIDED_STRENGTH',JSON.stringify({actualWorkouts:24,actualSets:600,weeklySets:w.plans[0].weeks.map(x=>x.audit.workingSets),guidedTransitions,exactStrengthRestoration:true,optimizeRefresh:true,explicitConsent:true}));
 });

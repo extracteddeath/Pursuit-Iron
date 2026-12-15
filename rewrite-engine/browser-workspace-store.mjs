@@ -176,6 +176,12 @@ export async function openBrowserWorkspaceStore({indexedDB,ownership,authorityGu
         // Rehearsal-only code selection metadata. No runtime reads this key
         // as an executable authority yet. Every pointer transition is atomic
         // with the exact existing workspace barrier and never writes KEY.
+        async readRehearsalCodePointer(){
+            return transaction('readonly',(raw,store,finish)=>{
+                const r=store.get(CODE_POINTER);
+                r.onsuccess=()=>finish(r.result??null);
+            });
+        },
         async transitionRehearsalCodePointer({expected,token,prior,next}={}){
             expected=structuredClone(expected);prior=structuredClone(prior);next=structuredClone(next);
             const id=x=>typeof x==='string'&&/^(stable|experimental)-[1-9][0-9]*-[a-f0-9]{40}$/.test(x);
@@ -237,7 +243,14 @@ export async function openBrowserWorkspaceStore({indexedDB,ownership,authorityGu
                     barrier.revision!==expected.revision||barrier.fingerprint!==expected.fingerprint){
                     finish(false);return;
                 }
-                store.delete(UPDATE_BARRIER);finish(true);
+                const pointer=store.get(CODE_POINTER);
+                pointer.onsuccess=()=>{
+                    try{
+                        current();
+                        if(pointer.result?.state==='probation'){finish(false);return;}
+                        store.delete(UPDATE_BARRIER);finish(true);
+                    }catch(e){store.transaction.abort();}
+                };
             },true);
         },
         // Presentation-only projections may verify the live origin lease

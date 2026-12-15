@@ -1116,10 +1116,10 @@ test('independent guided Custom compound and isolation roster preserves advanced
     const dose=w.plans[0].weeks[1].audit.ledgers.filter(x=>targets.some(m=>x.id==='direct.'+m));
     assert.deepEqual(new Map(dose.map(x=>[x.id,x.actual])),new Map(bounds.map(x=>[x.id,x.preferred])));
     let restorationApprovals=0;
-    const train=(today,workoutId,{first=false,miss=false,restoring=false}={})=>{
-        const p=w.plans[0],entry=calendarToday(p,today).next,week=p.weeks.find(x=>x.id===entry.weekId);
+    const train=(today,workoutId,{first=false,miss=false,restoring=false,trainingPlanId=planId}={})=>{
+        const p=w.plans.find(x=>x.id===trainingPlanId),entry=calendarToday(p,today).next,week=p.weeks.find(x=>x.id===entry.weekId);
         const day=week.sessions.find(s=>s.dayId===entry.dayId);
-        const q={expectedWorkspaceRevision:w.revision,expectedPlanRevision:p.revision,planId,sessionId:entry.id,workoutId,today,
+        const q={expectedWorkspaceRevision:w.revision,expectedPlanRevision:p.revision,planId:trainingPlanId,sessionId:entry.id,workoutId,today,
             issuedAt:Date.parse(today+'T15:00Z'),equipment:day.exercises.map(e=>({slotId:e.slotId,gymId:'g',equipmentInstanceId:e.exerciseId,
                 attachmentId:'none',inventory,...(first?{calibrationLoad:50}:{})}))};
         let issued=startScheduledWorkout(w,q),approvals=0;
@@ -1133,6 +1133,10 @@ test('independent guided Custom compound and isolation roster preserves advanced
             approvals++;issued=startScheduledWorkout(w,q);
         }
         assert.equal(issued.status,'training_ready',JSON.stringify({workoutId,issued}).slice(0,6000));w=issued.workspace;
+        if(trainingPlanId!==planId){
+            const customReview=issued.reviews.find(q=>day.exercises.some(e=>e.slotId===q.slotId&&e.exerciseId===id));
+            if(customReview?.referenceId)assert.ok(w.coachingReceipts.some(r=>r.receiptId===customReview.referenceId&&r.planId===trainingPlanId));
+        }
         if(restoring)assert.equal(approvals,day.exercises.length);
         restorationApprovals+=approvals;
         for(const e of w.activeWorkout.issuance.exercises.filter(x=>x.identity.exerciseId===id))assert.deepEqual(e.customCatalog,snapshot);
@@ -1197,4 +1201,57 @@ test('independent guided Custom compound and isolation roster preserves advanced
     console.log('M3E_ADVANCED_INDEPENDENT_GUIDED_RECOVERY',JSON.stringify({actualWorkouts:18,actualWorkingSets:528,
         weeklySets:w.plans[0].weeks.map(x=>x.audit.workingSets),directSets:Object.fromEntries(bounds.map(x=>[x.id,x.preferred/1000])),
         exactAuthoredFatigue:planning.fatigue,transitions,restorationApprovals,compoundAndIsolation:true}));
+
+    // Explicit original-round restart after an entire recovered and
+    // restored lifecycle. No old decisions, receipts or completion status
+    // transfer into the new program. The full source stays intact.
+    const beforeRestart=structuredClone(w),source=beforeRestart.plans[0],today='2027-01-12';
+    const restartRequest={operation:'restart',sourcePlanId:source.id,expectedWorkspaceRevision:w.revision,
+        expectedPlanRevision:source.revision,targetPolicyVersion:source.policyVersion,newPlanId:'independent-restart-direct',
+        calendar:{mode:'flexible'},restartScope:'original_round'};
+    const corrupt=structuredClone(w);corrupt.plans[0].weeks[2].coachRecoveryDecision.nativeReplay.constraintsFingerprint='0'.repeat(64);
+    assert.equal((await restoreSavedConstruction(corrupt.plans[0],EXERCISES)).status,'saved_construction_ready');
+    assert.notEqual((await reviewPlanOperation(corrupt,restartRequest)).status,'operation_review');
+    const corruptMaintenance=structuredClone(w);corruptMaintenance.plans[0].weeks.at(-1).coachMaintenanceDecision.templateFingerprint='0'.repeat(64);
+    assert.notEqual((await reviewPlanOperation(corruptMaintenance,restartRequest)).status,'operation_review');
+    const missing=structuredClone(w);missing.finishedWorkouts.pop();
+    assert.notEqual((await reviewPlanOperation(missing,restartRequest)).status,'operation_review');
+    const retired=await applyProfileEvent(w,{expectedWorkspaceRevision:w.revision,event:{
+        id:'advanced-independent-retired',type:'custom_exercise',at:Date.parse(today+'T13:00Z'),previousEventId:'advanced-independent-definition',
+        value:{...definition,archived:true}}});
+    assert.equal(retired.status,'profile_event_ready');
+    assert.notEqual((await reviewPlanOperation(retired.workspace,{...restartRequest,expectedWorkspaceRevision:retired.workspace.revision})).status,'operation_review');
+    const open=()=>createTrainingScreenSession(createBrowserTrainingController(store),{today:()=>today,
+        clock:()=>({wallMs:Date.parse(today+'T14:00Z'),elapsedMs:0,timebaseId:'advanced-independent-restart'}),newId:()=> 'advanced-independent-copy-'+(++serial)});
+    const screen=open();await screen.read();await screen.select(planId);
+    const restart=await screen.reviewReconstruction({workspaceRevision:w.revision,operation:'restart',restartScope:'original_round',calendar:{mode:'flexible'}});
+    assert.equal(restart.status,'operation_review',JSON.stringify(restart).slice(0,6000));
+    const copy=restart.proposal.plan,copyId=copy.id;
+    assert.notEqual(copyId,source.id);assert.equal(restart.proposal.transition.independentRecoveryMaintenanceDecisionsReplayed,4);
+    assert.deepEqual(copy.weeks.map(x=>x.sessions),source.weeks.slice(0,2).map(x=>x.sessions));
+    assert.deepEqual(copy.weeks.map(x=>x.audit),source.weeks.slice(0,2).map(x=>x.audit));
+    assert.deepEqual(copy.continuous,source.continuous);
+    assert.ok(copy.weeks.every(x=>x.status==='planned'&&!x.coachRecoveryDecision&&!x.coachMaintenanceDecision));
+    assert.deepEqual(w,beforeRestart);
+    assert.equal((await screen.acceptPlanSettings({accepted:true,fingerprint:restart.approvalFingerprint})).status,'transaction_committed');
+    assert.deepEqual(w.plans[0],source);assert.deepEqual(w.finishedWorkouts,beforeRestart.finishedWorkouts);
+    const committedCopy=structuredClone(w);
+    w=JSON.parse(JSON.stringify(w));const cold=open();await cold.read();
+    const undo=await cold.readPlanUndo({workspaceRevision:w.revision});assert.equal(undo.status,'plan_undo_available');
+    assert.equal((await cold.undoPlanSettings({workspaceRevision:w.revision,operationId:undo.operationId,accepted:true})).status,'transaction_undone');
+    assert.deepEqual(w.plans,beforeRestart.plans);assert.deepEqual(w.finishedWorkouts,beforeRestart.finishedWorkouts);
+    w=committedCopy;
+    const restartedDates=[['2027-01-12','2027-01-14','2027-01-16'],['2027-01-19','2027-01-21','2027-01-23']];
+    for(const [i,weekDates] of restartedDates.entries())for(const [j,date] of weekDates.entries())
+        train(date,'advanced-independent-copy-'+i+'-'+j,{first:i===0,trainingPlanId:copyId});
+    assert.equal(w.finishedWorkouts.length,24);
+    const copiedReceipts=w.coachingReceipts.filter(r=>r.planId===copyId);
+    assert.equal(copiedReceipts.reduce((n,r)=>n+r.sets.length,0),192);
+    assert.ok(w.plans.find(p=>p.id===copyId).weeks.every(x=>x.status==='completed'));
+    assert.deepEqual(w.plans[0],source);assert.deepEqual(w.finishedWorkouts.slice(0,18),beforeRestart.finishedWorkouts);
+    assert.deepEqual(w.coachingReceipts.slice(0,beforeRestart.coachingReceipts.length),beforeRestart.coachingReceipts);
+    console.log('M3E_ADVANCED_INDEPENDENT_ORIGINAL_RESTART',JSON.stringify({sourceWorkouts:18,sourceSets:528,
+        actualRestartWorkouts:6,actualRestartSets:192,weeklySets:[96,96],historicalDecisionsReplayed:4,
+        forgedRecoveryRefused:true,forgedMaintenanceRefused:true,missingActualRefused:true,retiredDefinitionRefused:true,
+        sourceHistoryPreserved:true,coldUndo:true,noCopiedDecisions:true}));
 });

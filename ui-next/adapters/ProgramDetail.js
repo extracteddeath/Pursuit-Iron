@@ -19,10 +19,23 @@ const RD=[['off','Off'],['advisory','Advice'],['review','Ask me']];
 const setsOf=w=>w.sessions.reduce((n,s)=>n+s.exercises.reduce((m,e)=>m+e.sets,0),0);
 
 export class ProgramDetailAdapter extends Adapter{
-    constructor(ctx){super(ctx);this.state={tab:0,lift:0,rdPend:null,rdMsg:''};this.done=new Map();}
+    constructor(ctx){super(ctx);this.state={tab:0,lift:0,rdPend:null,rdMsg:'',nm:null,nmPend:null,nmMsg:''};this.done=new Map();}
     // Workload check (plan preference readinessMode). The engine accepts it on a
     // plan with nothing issued yet, or at a finished Auto Coach block; elsewhere
     // the review refuses and we say when it can change. Second tap confirms.
+    // Rename (reviewPlanSettings kind 'rename_program'); second tap confirms.
+    async rename(cur){
+        const st=this.state,name=(st.nm??cur).trim();
+        if(!name||name===cur){this.setState({nmMsg:name?'That’s already the name.':'Enter a name.'});return;}
+        if(st.nmPend?.name===name){
+            const r=await this.run(()=>this.session.acceptPlanSettings({accepted:true,fingerprint:st.nmPend.review.approvalFingerprint}));
+            const ok=r?.status==='transaction_committed';
+            this.setState({nmPend:null,nm:ok?null:st.nm,nmMsg:ok?'Renamed.':'Not renamed · '+String(r?.reason??r?.status).toLowerCase().replace(/_/g,' ')});return;
+        }
+        const r=await this.run(()=>this.session.reviewPlanSettings({workspaceRevision:this.screen.workspaceRevision,kind:'rename_program',programName:name}),{refresh:false});
+        if(r?.status!=='operation_review'){this.setState({nmMsg:'Can’t rename · '+String(r?.reason??r?.status).toLowerCase().replace(/_/g,' ')});return;}
+        this.setState({nmPend:{name,review:r},nmMsg:'Rename to “'+name+'”? Tap Confirm.'});
+    }
     async setReadiness(mode){
         const st=this.state;
         if(st.rdPend?.mode===mode){
@@ -93,6 +106,8 @@ export class ProgramDetailAdapter extends Adapter{
         const tabs=['Overview','Lifts','Muscles'];
         return {
             st:{},stl:[],planName:lib?.name??p.name??'Program',
+            ...(()=>{const cur=lib?.name??p.name??'Program',v=S.nm??cur;return {nmV:v,nmSet:e=>this.setState({nm:e.target.value,nmPend:null,nmMsg:''}),
+                nmGo:()=>void this.rename(cur),nmBtn:S.nmPend&&S.nmPend.name===v.trim()?'Confirm':'Rename',nmMsgOn:!!S.nmMsg,nmMsg:S.nmMsg};})(),
             rdOn:true,rdMsgOn:!!S.rdMsg,rdMsg:S.rdMsg,
             rdChips:RD.map(([k,t])=>{const on=(p.readinessMode??'off')===k,pend=S.rdPend?.mode===k;
                 return {k,t,on:on?'true':'false',bg:on?'var(--p)':pend?'var(--pc)':'var(--sch)',fg:on?'var(--op)':pend?'var(--opc)':'var(--os)',pick:()=>void this.setReadiness(k)};}),

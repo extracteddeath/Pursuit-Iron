@@ -448,7 +448,7 @@ export class WorkoutAdapter extends Adapter{
             restLabel:over?'REST DONE · '+restLabel:'REST · '+restLabel,restBg:over?'var(--otc)':'var(--p)',skipLbl:over?'Dismiss':'Skip',
             restPlus:()=>void adjust(Math.max(0,left)+15),restMinus:()=>void adjust(Math.max(0,left-15)),skipRest:()=>void adjust(0,true),
             restBottom:snackOn?'148px':'92px',mainPad:timer&&!st.restMin?'128px':(timer||snackOn?'72px':'16px'),
-            snack:snackOn,snackMsg:snackOn?st.snack.msg:'',undo:()=>{const f=st.snack?.fn;this.setState({snack:null});if(f)f();},
+            snack:snackOn,snackMsg:snackOn?st.snack.msg:'',undoOn:!!(snackOn&&st.snack.fn),undo:()=>{const f=st.snack?.fn;this.setState({snack:null});if(f)f();},
             lineup:st.lineup,openLineup:()=>this.setState({lineup:true}),closeLineup:()=>this.setState({lineup:false}),
             lineList:list.map((e,p)=>({i:p+1,n:e.n,cnt:exDone(e)+'/'+exWork(e),st:p===pos?'current':(exWork(e)&&exDone(e)===exWork(e)?'done':(exDone(e)?'started':'up next')),
                 bg:p===pos?'var(--pc)':'var(--s)',go:()=>{go(p);this.setState({lineup:false});},
@@ -882,7 +882,7 @@ export class WorkoutAdapter extends Adapter{
                     const r=await this.run(()=>this.session.acceptLiveSetAddition({review:rv,accepted:true}));if(!this.fail(r,'Set not added'))this.setState({sheet:null});}},
                 {k:'E',t:'Exercise',d:'Extra work for today only',tint:'var(--tc)',tfg:'var(--otc)',pick:()=>void this.openAddEx()},
                 ...(()=>{const w=ex.rows.filter(r=>r.kind==='working');const last=w.at(-1);
-                    if(!last||last.status!=='performed'||ex.rows.some(r=>r.kind==='extension'))return [];
+                    if(!last||last.status!=='performed'||ex.rows.some(r=>r.kind==='extension')||!(last.actual?.rir!=null&&last.actual.rir<=2))return [];
                     const role=ex.iss?.role;
                     return [['drop_set','D','Drop set','Lighter weight right after your last set'],...(role==='hypertrophy_isolation'?[['myo_reps','M','Myo reps','Short mini-sets after your last set']]:[]),
                         ['lengthened_partials','P','Lengthened partials','Stretched-range reps to finish']].map(([t,k,n,d])=>({k,t:n,d:d+' · within 30 s',tint:'var(--sch)',tfg:'var(--os)',pick:()=>void this.openAmp(ex,t)}));})()],

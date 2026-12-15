@@ -934,6 +934,9 @@ function startWorkout(workspace,request,shadow){
     for(const e of session.exercises){
         const p=e.prescription,b=request.equipment.find(b=>b.slotId===e.slotId);
         const customCatalog=source.customCatalogSnapshots?.find(x=>x.entry.id===e.exerciseId);
+        if(customCatalog?.schemaVersion===3&&(bindings.status!=='gym_bindings_ready'||!independentExerciseFitsGym(customCatalog.entry,
+            workspace.gymRegistry?.gyms.find(g=>g.active&&g.id===b?.gymId))))
+            return fail('CUSTOM_PLANNED_ORDINARY_EXACT_STOCK_REQUIRED',e.slotId);
         const customRestorationRequested=!!customCatalog&&b.restoration!==undefined;
         if(customCatalog&&(b.manualPrescription!==undefined||b.manualInventory!==undefined||b.strengthBasis!==undefined||
             customRestorationRequested&&(!plan.continuous||week.coachRecoveryDecision?.policyVersion!=='coach-recovery-decision-v1'||

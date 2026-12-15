@@ -1,6 +1,6 @@
 // Detached candidate bytes: no CacheStorage serving, imports, worker registration,
 // active pointer changes or training writes. Only exact signed inventories survive.
-import {authenticateCandidate} from './update-safety.mjs';
+import {authenticateCandidate,authenticateIncumbent} from './update-safety.mjs';
 const refused=reason=>({status:'stage_unresolved',reason,mayActivate:false});
 const pathsEqual=(a,b)=>Array.isArray(a)&&a.length===b.length&&
     new Set(a).size===a.length&&a.every(x=>typeof x==='string')&&
@@ -8,8 +8,8 @@ const pathsEqual=(a,b)=>Array.isArray(a)&&a.length===b.length&&
 const digest=async bytes=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),
     x=>x.toString(16).padStart(2,'0')).join('');
 const MAX_BYTES=128*1024*1024,MAX_FILES=4096;
-async function scope(envelope,pinnedKey,context){
-    const auth=await authenticateCandidate(envelope,pinnedKey,context);
+async function scope(envelope,pinnedKey,context,incumbent=false){
+    const auth=await (incumbent?authenticateIncumbent:authenticateCandidate)(envelope,pinnedKey,context);
     if(auth.status!=='candidate_authenticated')return refused(auth.reason);
     const paths=Object.keys(auth.manifest.files).sort();
     if(paths.length>MAX_FILES||paths.reduce((n,p)=>n+auth.manifest.files[p].bytes,0)>MAX_BYTES)
@@ -28,11 +28,11 @@ async function verifyRecord(record,expected,paths){
     }
     return true;
 }
-export async function stageCandidate({envelope,pinnedKey,context,inventory,readAsset,staging}={}){
+async function stageRelease({envelope,pinnedKey,context,inventory,readAsset,staging}={},incumbent=false){
     try{
         // Freeze mutable external inputs before any asynchronous operation.
         const signed=structuredClone(envelope),ctx=structuredClone(context),key=new Uint8Array(pinnedKey);
-        const result=await scope(signed,key,ctx);
+        const result=await scope(signed,key,ctx,incumbent);
         if(!result.auth)return result;
         const {auth,paths}=result;
         if(!pathsEqual(inventory,paths))return refused('STAGE_INVENTORY_MISMATCH');
@@ -48,14 +48,14 @@ export async function stageCandidate({envelope,pinnedKey,context,inventory,readA
         const record={schema:1,releaseId:auth.manifest.releaseId,manifestFingerprint:auth.manifestFingerprint,
             envelope:signed,entries};
         if(!await staging.create(record))return refused('STAGE_ALREADY_EXISTS');
-        const cold=await verifyStagedCandidate({envelope:signed,pinnedKey:key,context:ctx,staging});
+        const cold=await verifyStagedRelease({envelope:signed,pinnedKey:key,context:ctx,staging},incumbent);
         return cold.status==='staged_candidate_verified'?{...cold,status:'candidate_staged'}:cold;
     }catch{return refused('STAGE_FAILED');}
 }
-export async function verifyStagedCandidate({envelope,pinnedKey,context,staging}={}){
+async function verifyStagedRelease({envelope,pinnedKey,context,staging}={},incumbent=false){
     try{
         const signed=structuredClone(envelope),ctx=structuredClone(context),key=new Uint8Array(pinnedKey);
-        const result=await scope(signed,key,ctx);
+        const result=await scope(signed,key,ctx,incumbent);
         if(!result.auth)return result;
         const {auth,paths}=result,record=await staging.read(auth.manifest.releaseId);
         if(record?.envelope?.payload!==signed.payload||record?.envelope?.signature!==signed.signature||
@@ -68,10 +68,10 @@ export async function verifyStagedCandidate({envelope,pinnedKey,context,staging}
 // actual trusted document identity before serving executable bytes. It is
 // intentionally NOT connected to the incumbent service worker. Never read
 // an unversioned current pointer on subsequent asset requests.
-export async function openPinnedCandidateReader({envelope,pinnedKey,context,staging}={}){
+async function openPinnedReleaseReader({envelope,pinnedKey,context,staging}={},incumbent=false){
     try{
         const signed=structuredClone(envelope),ctx=structuredClone(context),key=new Uint8Array(pinnedKey);
-        const result=await scope(signed,key,ctx);
+        const result=await scope(signed,key,ctx,incumbent);
         if(!result.auth)return result;
         const {auth,paths}=result,record=await staging.read(auth.manifest.releaseId);
         if(record?.envelope?.payload!==signed.payload||record?.envelope?.signature!==signed.signature||
@@ -89,6 +89,14 @@ export async function openPinnedCandidateReader({envelope,pinnedKey,context,stag
             }});
     }catch{return refused('PINNED_ASSET_READER_FAILED');}
 }
+export const stageCandidate=args=>stageRelease(args,false);
+export const verifyStagedCandidate=args=>verifyStagedRelease(args,false);
+export const openPinnedCandidateReader=args=>openPinnedReleaseReader(args,false);
+// Rollback retention never weakens the candidate monotonicity check.
+// It accepts only the exact trusted incumbent identity and signed fingerprint.
+export const retainIncumbent=args=>stageRelease(args,true);
+export const verifyRetainedIncumbent=args=>verifyStagedRelease(args,true);
+export const openPinnedIncumbentReader=args=>openPinnedReleaseReader(args,true);
 // One strict IDB transaction publishes the entire detached record or nothing.
 // This namespace is separate from both the update journal and training database.
 export async function openCandidateStaging(indexedDB){

@@ -1,0 +1,51 @@
+name: Iron isolated release rehearsal (no publish)
+on:
+  push:
+    branches:
+      - draft/m3e-numeric-history-after-b926
+    paths:
+      - 'release-candidate/**'
+      - '.github/workflows/iron-isolated-release-rehearsal.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: iron-isolated-release-${{ github.sha }}
+  cancel-in-progress: false
+jobs:
+  isolated:
+    if: github.ref == 'refs/heads/draft/m3e-numeric-history-after-b926'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Update safety and legacy migration rehearsal
+        run: |
+          node --test release-candidate/update-safety.test.mjs
+          node --test rewrite-engine/legacy-migration-candidate.test.mjs
+      - name: Assemble local-only signed packages with ephemeral rehearsal key
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          openssl genpkey -algorithm ED25519 -out "$RUNNER_TEMP/iron-rehearsal-private.pem"
+          openssl pkey -in "$RUNNER_TEMP/iron-rehearsal-private.pem" -pubout -out "$RUNNER_TEMP/iron-rehearsal-public.pem"
+          node release-candidate/build-isolated.mjs "$RUNNER_TEMP/iron-stable" http://127.0.0.1:4173 stable "$RUNNER_TEMP/iron-rehearsal-private.pem" "$RUNNER_TEMP/iron-rehearsal-public.pem" 1
+          node release-candidate/build-isolated.mjs "$RUNNER_TEMP/iron-experimental" http://127.0.0.1:4173 experimental "$RUNNER_TEMP/iron-rehearsal-private.pem" "$RUNNER_TEMP/iron-rehearsal-public.pem" 2
+          rm "$RUNNER_TEMP/iron-rehearsal-private.pem"
+          node release-candidate/package-rehearsal.mjs "$RUNNER_TEMP/iron-stable" "$RUNNER_TEMP/iron-rehearsal-public.pem" http://127.0.0.1:4173 stable "$GITHUB_SHA"
+          node release-candidate/package-rehearsal.mjs "$RUNNER_TEMP/iron-experimental" "$RUNNER_TEMP/iron-rehearsal-public.pem" http://127.0.0.1:4173 experimental "$GITHUB_SHA"
+          git diff --exit-code -- index.html sw.js manifest.webmanifest RELEASE_MANIFEST.json BUILD_PROFILE.json modules/App.js
+      - name: Actual mobile Chromium offline startup and unapproved worker refusal
+        run: |
+          npm install --no-save --package-lock=false playwright
+          npx playwright install --with-deps chromium
+          node release-candidate/browser-rehearsal.mjs "$RUNNER_TEMP/iron-stable" http://127.0.0.1:4173 "$RUNNER_TEMP/iron-experimental"
+      - name: Confirm incumbent tracked packaging unchanged
+        run: git diff --exit-code -- index.html sw.js manifest.webmanifest RELEASE_MANIFEST.json BUILD_PROFILE.json modules/App.js

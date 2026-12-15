@@ -322,9 +322,47 @@ async function plannedDeloadFixture(stage){
     return {...fixture,deload,removedWeekId:week.id};
 }
 
+// Explicit two-week ordinary fixture: three sets of triceps and biceps,
+// room for an optional two-set lateral raise on either day.
+async function finiteTopologyFixture(stage){
+    if(stage!=='ready')throw Error('Unknown finite topology fixture stage');
+    const {EXERCISES}=await import('../../modules/next-engine/exercise-db.js');
+    const preferences={split:'upper_lower',focus:['triceps'],allowSupersets:false,includeWarmups:false};
+    const initial={revision:0,plans:[]},equipment=['cable','dumbbell'];
+    const day=id=>({id,maximumSeconds:1800,overheadSeconds:60,maxVisits:4,maxBarbellVisits:0});
+    const visit=(id,dayId,exerciseId)=>({id,dayId,exerciseId,requiredSets:3,minimumVisitSets:3,maximumSets:3,
+        setupSeconds:45,activeSeconds:35,restSeconds:90,role:'hypertrophy_isolation'});
+    const input={policyVersion:'explicit-phase-curves-v1',catalog:EXERCISES,equipment,allowBodyweight:false,excludedExerciseIds:[],
+        athleteDoseBounds:[{id:'direct.triceps',min:3000,preferred:3000,max:3000,weight:3},
+            {id:'direct.biceps',min:3000,preferred:3000,max:3000,weight:3},
+            {id:'direct.side_delts',min:0,preferred:0,max:2000,weight:1}],
+        phases:[{id:'h',phase:'hypertrophy_accumulation',weeks:2,doseCurve:{entryPermille:1000,exitPermille:1000},
+            days:[day('upper'),day('second')],visits:[visit('upper:extension','upper','overhead_cable_triceps'),visit('second:curl','second','db_curl')],
+            minimumWorkingSets:6,maximumWorkingSets:8,minimumPreviousSetRatioPermille:0,maximumPreviousSetRatioPermille:null}]};
+    const review=await reviewPlanOperation(initial,{operation:'create_program',expectedWorkspaceRevision:0,
+        targetPolicyVersion:'rewrite-v1',newPlanId:'finite-topology',preferences,construction:{kind:'explicit',preferences,input},
+        calendar:{mode:'flexible'},recordConstructionRecipe:true});
+    assert.equal(review.status,'operation_review',JSON.stringify(review).slice(0,2000));
+    const created=await applyPlanOperation(initial,review,{accepted:true,fingerprint:review.approvalFingerprint});
+    assert.equal(created.status,'operation_applied_for_persistence');
+    const fixture=await fixtureSnapshot({workspace:created.workspace,today:'2026-12-15',scenario:'finite_topology',stage,serial:0,
+        gymId:'g',variantPrefix:'',equipment,inventory:{kind:'grid',unit:'lb',minimum:5,maximum:100,increment:5}});
+    const w=fixture.workspace,store={read:async()=>structuredClone(w),compareAndSwap:async()=>{throw Error('fixture read must not persist')}};
+    let serial=0;const screen=createTrainingScreenSession(createBrowserTrainingController(store),{
+        today:()=>fixture.today,clock:()=>fixture.clock,newId:()=>fixture.nextIdPrefix+(++serial)});
+    await screen.read();
+    const options=await screen.readProgramTopologyOptions({workspaceRevision:w.revision,blockId:'h'});
+    assert.equal(options.status,'program_topology_options_ready',JSON.stringify(options).slice(0,2000));
+    const option=options.days.find(d=>d.dayId==='upper').addCandidates.find(x=>x.exerciseId==='cable_lateral_raise');
+    assert.deepEqual(option.allowedSets,[2]);
+    assert.equal(await fingerprint(w),fixture.workspaceFingerprint);
+    return {...fixture,topologyBlockId:'h',topologyExample:{action:'add',blockId:'h',dayId:'upper',exerciseId:option.exerciseId,slotId:option.slotId,sets:2}};
+}
+
 export async function buildAcceptanceFixture(scenario,stage){
     if(typeof stage!=='string'||!stage)throw Error('A concrete fixture stage is required');
     const result=scenario==='max_fraction'?await runMaxFractionJourney(stage):
+        scenario==='finite_topology'?await finiteTopologyFixture(stage):
         scenario==='planned_deload'?await plannedDeloadFixture(stage):
         scenario==='peak_event'?await peakEventFixture(stage):
         scenario==='live_advice'?await liveAdviceProposal(stage):

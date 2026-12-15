@@ -55,7 +55,7 @@ function constructSetMatchedPeakAlternative(contract,options,workingSets,allowRe
 // dose and achieved preferred dose up front. The temporary floors do not
 // alter the original audit or the final comparator. No relaxed acceptance
 // and no novel option is introduced by this search.
-function constructDoseMatchedPeakAlternative(contract,options,baseline,focusIds){
+function constructDoseMatchedPeakAlternative(contract,options,baseline,focusIds,retryUnresolved=false){
     const a=baseline.proposal.audit;
     const byId=new Map(a.ledgers.map(t=>[t.id,t.actual]));
     const targets=contract.targets.map(t=>{
@@ -67,7 +67,7 @@ function constructDoseMatchedPeakAlternative(contract,options,baseline,focusIds)
         return {...t,min,preferred:Math.max(t.preferred,min)};
     });
     if(targets.some(t=>t.min>t.preferred||t.preferred>t.max))return null;
-    const candidate=constructSetMatchedPeakAlternative({...contract,targets},options,a.workingSets,true);
+    const candidate=constructSetMatchedPeakAlternative({...contract,targets},options,a.workingSets,true,retryUnresolved);
     if(candidate.status!=='constructed_for_review')return null;
     const audit=auditConstructedWeek({...contract,options},candidate.proposal.rows);
     if(audit.status!=='pass'||audit.workingSets!==a.workingSets)return null;
@@ -361,33 +361,28 @@ export function constructCycle(input,{reviewedPersonalPairPeakTaper=false}={}){
                 // never remove authored/protected options to force retention.
                 const hasNovel=result.proposal.rows.some(r=>!prior.has(r.optionId)&&!protectedIds.has(r.optionId));
                 if(hasNovel&&allowed.length){
-                    const firstExact=constructSetMatchedPeakAlternative(contract,allowed,result.proposal.audit.workingSets,true);
-                    // The exact-slot retry previously matched total sets only,
-                    // then discarded an otherwise familiar solution when the
-                    // solver redistributed focused dose. Try reserving the
-                    // achieved dose before solving, using the same temporary
-                    // ledger mechanism as familiar-exercise taper selection.
-                    // Both candidates still face identical final checks.
-                    const exactCandidates=[firstExact];
-                    const matched=policy.semanticPeakSlotRetry===true&&index>0?
-                        constructDoseMatchedPeakAlternative(contract,allowed,result,new Set(requirements.map(t=>t.id))):null;
-                    if(matched)exactCandidates.push(matched);
-                    // Exact-only can be infeasible when the taper needs a
-                    // small amount of fresh work. Search each single novel
-                    // slot independently, preserving all hard dose bounds.
-                    // This is bounded and deterministic; never relax the
-                    // existing final comparison or the 90% coverage gate.
-                    if(policy.semanticPeakSlotRetry===true&&index>0){
+                    const semantic=policy.semanticPeakSlotRetry===true&&index>0;
+                    const focusIds=new Set(requirements.map(t=>t.id));
+                    // Lazily search exact and one-novel-slot candidates.
+                    // Stop at the first fully audited, comparable result.
+                    // For the new semantic scope only, retry a failed
+                    // unconstrained solve with the exact total set ledger.
+                    function* candidates(){
+                        yield constructSetMatchedPeakAlternative(contract,allowed,result.proposal.audit.workingSets,true,semantic);
+                        if(!semantic)return;
+                        const matched=constructDoseMatchedPeakAlternative(contract,allowed,result,focusIds,true);
+                        if(matched)yield matched;
                         const novel=contract.options.filter(o=>!protectedIds.has(o.id)&&!identityMatches(o));
                         const baselineRows=new Set(result.proposal.rows.map(r=>r.optionId));
                         const ordered=[...novel.filter(o=>baselineRows.has(o.id)),...novel.filter(o=>!baselineRows.has(o.id))];
                         for(const extra of ordered.slice(0,12)){
                             const limited=contract.options.filter(o=>protectedIds.has(o.id)||identityMatches(o)||o.id===extra.id);
-                            const candidate=constructSetMatchedPeakAlternative(contract,limited,result.proposal.audit.workingSets,true,true);
-                            if(candidate.status==='constructed_for_review')exactCandidates.push(candidate);
+                            yield constructSetMatchedPeakAlternative(contract,limited,result.proposal.audit.workingSets,true,true);
+                            const doseMatched=constructDoseMatchedPeakAlternative(contract,limited,result,focusIds,true);
+                            if(doseMatched)yield doseMatched;
                         }
                     }
-                    for(const exact of exactCandidates)if(exact.status==='constructed_for_review'){
+                    for(const exact of candidates())if(exact.status==='constructed_for_review'){
                         const a=result.proposal.audit,b=exact.proposal.audit;
                         const actual=new Map(b.ledgers.map(t=>[t.id,t.actual]));
                         const focus=new Set(requirements.map(t=>t.id));

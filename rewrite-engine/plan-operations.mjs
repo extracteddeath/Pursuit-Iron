@@ -2612,6 +2612,39 @@ function advancedDoseWeeksValid(plan,weeks,catalog){
 // because an exact reviewed renewal has been appended. Do not rehash the
 // source, replay its coaching consent into the copy, or silently change
 // the scope of the ordinary restart/duplicate commands.
+// Separate opt-in copy authority: a pending future intent belongs to
+// the original program, not to the new round. Independently re-derive
+// the draft and replay the historical maintenance without it in a
+// read-only projection; bind the final approval to the real workspace.
+async function reviewOriginalRoundKeepingDraft(workspace,request,source){
+    const refuse=detail=>fail('EXACT_DRAFT_PRESERVING_RESTART_REQUIRED',detail);
+    const draft=source?.futureBlockIntent;
+    if(request.restartScope!=='original_round_keep_draft'||!validFutureBlockIntent(draft)||
+        workspace.activeWorkout||draft.sourceRecipeFingerprint!==await fingerprint(source.constructionRecipe??null)||
+        draft.sourcePreferencesFingerprint!==await fingerprint(source.preferences))
+        return refuse('EXACT_PENDING_FUTURE_INTENT_REQUIRED');
+    const allowed=['operation','sourcePlanId','expectedWorkspaceRevision','expectedPlanRevision','targetPolicyVersion',
+        'newPlanId','calendar','restartScope'];
+    if(Object.keys(request).some(k=>!allowed.includes(k)))return refuse('EXACT_RESTART_REQUEST_REQUIRED');
+    const original=structuredClone(source);
+    delete original.futureBlockIntent;
+    const projected={...workspace,plans:workspace.plans.map(p=>p.id===source.id?original:p)};
+    const rederived=await reviewFutureIntentDraft(projected,{operation:'configure_future_intent',
+        sourcePlanId:source.id,expectedWorkspaceRevision:workspace.revision,expectedPlanRevision:source.revision,
+        targetPolicyVersion:source.policyVersion,futureIntent:{action:'save_draft',...structuredClone(draft.proposed)}},original);
+    if(rederived.status!=='operation_review'||!same(rederived.proposal.plan.futureBlockIntent,draft))
+        return refuse('PENDING_FUTURE_INTENT_REPLAY_MISMATCH');
+    const copy=await reviewOriginalRoundRestart(projected,{...request,restartScope:'original_round'},original);
+    if(copy.status!=='operation_review')return refuse(copy.detail??copy.reason);
+    if(copy.proposal.plan.futureBlockIntent!==undefined)
+        return refuse('PENDING_FUTURE_INTENT_MUST_NOT_TRANSFER');
+    return envelopeReview(workspace,request,source,copy.proposal.plan,copy.proposal.diff,null,{
+        ...copy.proposal.transition,constructionRequest:structuredClone(request),restartScope:'original_round_keep_draft',
+        pendingFutureIntent:{disposition:'kept_on_source',copied:false,sourcePlanId:source.id,
+            fingerprint:await fingerprint(draft),before:structuredClone(draft.before),proposed:structuredClone(draft.proposed)},
+        mayAutoApply:false});
+}
+
 async function reviewOriginalRoundRestart(workspace,request,source){
     const refuse=detail=>fail('EXACT_ORIGINAL_ROUND_RESTART_REQUIRED',detail);
     if(!source?.continuous||!source.calendar||workspace.activeWorkout||source.archivedBlocks?.length||
@@ -2717,6 +2750,8 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
             return fail('STALE_OR_MISSING_SOURCE');
         if(request.restartScope!==undefined){
             if(op!=='restart')return fail('INVALID_RESTART_SCOPE');
+            if(request.restartScope==='original_round_keep_draft')
+                return await reviewOriginalRoundKeepingDraft(workspace,request,source);
             return await reviewOriginalRoundRestart(workspace,request,source);
         }
         if(request.configuration?.minorAutoEnabled!==undefined&&

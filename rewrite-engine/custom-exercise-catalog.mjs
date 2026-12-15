@@ -149,32 +149,63 @@ export function independentAuthoredRotationHistory(plan){
             phases&&(block[0].blockId!==phases[i].id||block.length!==phases[i].weeks)||
             block.some((w,j)=>w.weekInBlock!==j+1||w.phase!==sequence[i]||w.coachPhaseDecision||
                 w.coachRecoveryDecision||w.coachMaintenanceDecision)))return null;
-    const original=blocks.slice(0,3),rounds=[];
+    const original=blocks.slice(0,3),rounds=[],interludes=[],decisionBlocks=[];
     let start=original.flat().length,tailIndex=start,lastRevision=0,lastAsOf=0;
     for(let i=3;i<blocks.length;i++){
-        const block=blocks[i],d=block[0].coachPhaseDecision;
+        const block=blocks[i],w=block[0],d=w.coachPhaseDecision;
         if(!d){
-            if(blocks.slice(i).flat().some(w=>w.coachPhaseDecision||w.phase==='peak'))return null;
-            break;
+            // Reviewed recovery and exact productive bridges never advance
+            // the authored phase cursor. Validate their own chronology and
+            // require full replay before a later phase is authorized.
+            const recovery=w.coachRecoveryDecision,maintenance=w.coachMaintenanceDecision,
+                q=recovery??maintenance,prior=weeks.slice(start-2,start),exit=prior[1],baseline=prior[0];
+            const revision=recovery?.nativeReplay?.sourcePlanRevision??maintenance?.sourcePlanRevision;
+            if(!phases||block.length!==1||interludes.length>=16||!q||!!recovery===!!maintenance||
+                w.weekInBlock!==1||prior.length!==2||weeks.slice(0,start).some(x=>x.status!=='completed')||
+                !Number.isSafeInteger(revision)||revision<=lastRevision||!Number.isSafeInteger(q.asOf)||q.asOf<=lastAsOf||
+                q.sourceWeekId!==exit.id||exit.phase==='peak'||w.phase==='peak')return null;
+            if(recovery){
+                if(q.policyVersion!=='coach-recovery-decision-v1'||!q.nativeReplay||
+                    q.fromPhase!==exit.phase||q.nextPhase!==w.phase||
+                    !equal(q.evidenceWeekIds,prior.map(x=>x.id))||
+                    (q.action==='review_recovery_week'?
+                        w.phase!=='recovery'||!['hypertrophy_accumulation','strength_accumulation'].includes(exit.phase)||baseline.phase!==exit.phase:
+                        q.action!=='review_productive_restoration'||exit.phase!=='recovery'||w.phase!==baseline.phase))return null;
+            }else{
+                const bridge=q.action==='review_evidence_maintenance';
+                if(q.policyVersion!=='coach-maintenance-decision-v1'||!['review_maintain_structure','review_evidence_maintenance'].includes(q.action)||
+                    !['hypertrophy_accumulation','strength_accumulation'].includes(w.phase)||w.phase!==exit.phase||
+                    !equal(q.evidenceWeekIds,(bridge?[exit]:prior).map(x=>x.id))||
+                    (bridge?exit.coachRecoveryDecision?.action!=='review_productive_restoration'||baseline.phase!=='recovery':baseline.phase!==exit.phase)||
+                    !equal(w.sessions,exit.sessions)||!equal(w.protectedSlotIds,exit.protectedSlotIds)||
+                    !equal(w.exerciseSwapSelections??[],exit.exerciseSwapSelections??[])||
+                    !equal(w.audit.ledgers.map(t=>[t.id,t.actual]).sort(),exit.audit.ledgers.map(t=>[t.id,t.actual]).sort()))return null;
+            }
+            interludes.push(block);decisionBlocks.push(block);start+=block.length;
+            lastRevision=revision;lastAsOf=q.asOf;
+            continue;
         }
         if(!phases||rounds.length>=8)return null;
-        const expected=original[i%3],prior=weeks.slice(start-2,start),native=d.nativeReplay;
+        const phaseIndex=(3+rounds.length)%3;
+        const expected=original[phaseIndex],prior=weeks.slice(start-2,start),native=d.nativeReplay;
         if(block.length!==expected.length||d.policyVersion!=='coach-phase-decision-v1'||!native||
             !Number.isSafeInteger(native.sourcePlanRevision)||native.sourcePlanRevision<=lastRevision||
             !Number.isSafeInteger(d.asOf)||d.asOf<=lastAsOf||prior.length!==2||
             prior.some(w=>w.status!=='completed'||w.phase!==d.fromPhase)||
             weeks.slice(0,start).some(w=>w.status!=='completed')||
             d.sourceWeekId!==prior[1].id||!equal(d.evidenceWeekIds,prior.map(w=>w.id))||
-            d.nextPhase!==expected[0].phase||d.fromPhase!==original[(i+2)%3][0].phase||
+            d.nextPhase!==expected[0].phase||d.fromPhase!==original[(phaseIndex+2)%3][0].phase||
             block.some((w,j)=>w.phase!==expected[j].phase||w.weekInBlock!==j+1||
                 w.coachRecoveryDecision||w.coachMaintenanceDecision||j>0&&w.coachPhaseDecision||
                 !equal(w.sessions,expected[j].sessions)||!equal(w.audit,expected[j].audit)||
                 !equal(w.protectedSlotIds,expected[j].protectedSlotIds)||
                 !equal(w.exerciseSwapSelections??[],expected[j].exerciseSwapSelections??[])))return null;
-        rounds.push(block);start+=block.length;tailIndex=start;
+        rounds.push(block);decisionBlocks.push(block);start+=block.length;tailIndex=start;
         lastRevision=native.sourcePlanRevision;lastAsOf=d.asOf;
     }
-    return {original,rounds,tailIndex,atBoundary:tailIndex===weeks.length,
+    const recent=weeks.slice(-2);
+    return {original,rounds,interludes,decisionBlocks,tailIndex,atBoundary:start===weeks.length&&
+        recent.length===2&&recent[0].phase===recent[1].phase&&recent[1].phase!=='recovery',
         nextIndex:(3+rounds.length)%3};
 }
 export function independentMaintenanceScope(plan){
@@ -206,7 +237,7 @@ export function independentMaintenanceScope(plan){
         const decision=w.coachRecoveryDecision,prior=weeks[i-1],baseline=weeks[i-2];
         // Complete original and reviewed rotation blocks have already
         // passed exact structural comparison; retain all row guards above.
-        if(rotation&&i<rotation.tailIndex)return true;
+        if(rotation&&[...rotation.original,...rotation.rounds].some(block=>block.includes(w)))return true;
         if(w.coachPhaseDecision)return false;
         if(!decision){
             if(!['hypertrophy_accumulation','strength_accumulation',...(hasPeak?['peak']:[])].includes(w.phase)||prior?.phase==='recovery')return false;

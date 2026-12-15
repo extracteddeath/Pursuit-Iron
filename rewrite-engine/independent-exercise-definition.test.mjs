@@ -1570,8 +1570,8 @@ test('independent guided Custom compound and isolation roster preserves advanced
     const exactRequest=exit.review.proposal.transition.coachPhaseRequest;
     const badExit=structuredClone(exactRequest);badExit.construction.input.phases[0].visits[0].requiredSets=2;
     assert.notEqual((await reviewPlanOperation(w,badExit)).status,'operation_review');
-    const missing=structuredClone(w);missing.finishedWorkouts.pop();
-    assert.notEqual((await reviewPlanOperation(missing,exactRequest)).status,'operation_review');
+    const missingPeakEvidence=structuredClone(w);missingPeakEvidence.finishedWorkouts.pop();
+    assert.notEqual((await reviewPlanOperation(missingPeakEvidence,exactRequest)).status,'operation_review');
     assert.equal((await peakScreen.acceptPlanSettings({accepted:true,fingerprint:exit.review.approvalFingerprint})).status,'transaction_committed');
     await finiteChecks(exitDay,guidedPeakId);
     const exitCommitted=structuredClone(w);w=JSON.parse(JSON.stringify(w));const exitCold=finiteOpen(exitDay);await exitCold.read();

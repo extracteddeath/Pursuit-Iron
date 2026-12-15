@@ -29,8 +29,23 @@ await new Promise(resolve=>server.listen(Number(u.port),u.hostname,resolve));
 const browser=await chromium.launch({headless:true});
 try{
     const ctx=await browser.newContext({...devices['Pixel 7'],serviceWorkers:'allow'});let page=await ctx.newPage();
+    const bootDiagnostics=async(label)=>{
+        try{await page.locator('[data-rewrite-app-shell]').waitFor({timeout:120000});}
+        catch(error){
+            console.log('IRON_BOOT_FAILURE_DIAGNOSTICS',JSON.stringify(await page.evaluate(async label=>{
+                const reg=await navigator.serviceWorker.getRegistration();
+                const locks=await navigator.locks?.query();
+                return {label,health:localStorage.getItem('iron:isolated-rc-boot-health-v1'),
+                    mounted:window.__pursuitMounted===true,controller:navigator.serviceWorker.controller?.state,
+                    active:reg?.active?.state,waiting:reg?.waiting?.state,installing:reg?.installing?.state,
+                    locks:locks?.held?.map(x=>({name:x.name,mode:x.mode})),cacheNames:await caches.keys(),
+                    recoveryVisible:!!document.querySelector('[data-engine-recovery]')};
+            },label).catch(e=>({label,diagnosticError:String(e)}))));
+            throw error;
+        }
+    };
     await page.goto(origin+'/',{waitUntil:'domcontentloaded'});
-    await page.locator('[data-rewrite-app-shell]').waitFor({timeout:120000});
+    await bootDiagnostics('initial');
     await page.waitForFunction(()=>window.__pursuitMounted===true&&!!navigator.serviceWorker.controller);
     const healthReady=()=>page.waitForFunction(()=>JSON.parse(localStorage.getItem('iron:isolated-rc-boot-health-v1')||'null')?.state==='healthy');
     await healthReady();
@@ -175,12 +190,12 @@ try{
         // the locked update. A new document still receives the old bytes.
         await page.close();page=await ctx.newPage();
         await page.goto(origin+'/',{waitUntil:'domcontentloaded'});
-        await page.locator('[data-rewrite-app-shell]').waitFor({timeout:120000});
+        await bootDiagnostics('after-unapproved-worker');
         await healthReady();
     }
     await ctx.setOffline(true);
     await page.reload({waitUntil:'domcontentloaded'});
-    await page.locator('[data-rewrite-app-shell]').waitFor({timeout:120000});
+    await bootDiagnostics('offline-reload');
     await page.waitForFunction(()=>window.__pursuitMounted===true);
     const after=await page.evaluate(async()=>{
         const raw=await new Promise((resolve,reject)=>{
@@ -205,7 +220,7 @@ try{
     assert.equal(await page.locator('[data-rewrite-app-shell]').count(),0);
     serving=root;await ctx.setOffline(false);
     await page.reload({waitUntil:'domcontentloaded'});
-    await page.locator('[data-rewrite-app-shell]').waitFor({timeout:120000});
+    await bootDiagnostics('online-repair');
     await healthReady();
     const finalRaw=await page.evaluate(()=>new Promise((resolve,reject)=>{
         const q=indexedDB.open('pursuit-iron-rewrite-workspace-v1');

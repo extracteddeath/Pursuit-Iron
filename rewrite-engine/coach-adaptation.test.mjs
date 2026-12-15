@@ -1892,14 +1892,34 @@ for(const scenario of ['ordinary','anchored','phase','exercise-intent','exercise
             for(const today of dates){
                 const plan=recovered.plans[0],entry=calendarToday(plan,today).next,week=plan.weeks.find(w=>w.id===entry.weekId),
                     day=week.sessions.find(d=>d.dayId===entry.dayId),workoutId='semantic-recovery-'+serial++;
-                const start=startScheduledWorkout(recovered,{expectedWorkspaceRevision:recovered.revision,expectedPlanRevision:plan.revision,
+                const request={expectedWorkspaceRevision:recovered.revision,expectedPlanRevision:plan.revision,
                     planId:plan.id,sessionId:entry.id,workoutId,today,issuedAt:Date.parse(today+'T15:00Z'),equipment:day.exercises.map(e=>{
                         const a=recovered.coachingReceipts.find(r=>r.weekId===plan.weeks.at(-2).id&&r.identity.slotId===e.slotId),
                             b=recovered.coachingReceipts.find(r=>r.weekId===plan.weeks.at(-3).id&&r.identity.slotId===e.slotId);
                         return {slotId:e.slotId,gymId:'g',equipmentInstanceId:e.exerciseId,attachmentId:'none',
-                            inventory:{kind:'grid',unit:'lb',minimum:5,maximum:500,increment:2.5},calibrationLoad:50,
+                            inventory:{kind:'grid',unit:'lb',minimum:5,maximum:500,increment:2.5},...(!restore?{calibrationLoad:50}:{}),
                             ...(restore&&a&&b?{restoration:{approved:true,recoveryReceiptId:a.receiptId,productiveReceiptId:b.receiptId}}:{})};
-                    })});
+                    })};
+                const beforeStart=structuredClone(recovered),approvedOmissions=new Set();
+                let start=startScheduledWorkout(recovered,request);
+                // A temporarily omitted exercise has no recovery receipt.
+                // Obtain its exact read-only productive calibration, never
+                // supply a generic calibration load or manufacture a receipt.
+                for(let n=0;restore&&start.status==='training_unresolved'&&
+                    ['EXACT_OMITTED_PRODUCTIVE_START_REVIEW_REQUIRED','EXACT_PRODUCTIVE_RESTORATION_START_REVIEW_REQUIRED'].includes(start.reason)&&n<day.exercises.length;n++){
+                    const {slotId,restoration}=start.detail,stock=request.equipment.find(x=>x.slotId===slotId);
+                    assert.ok(stock&&restoration?.approved);assert.deepEqual(recovered,beforeStart);
+                    if(restoration.omittedRecoveryCalibration){
+                        assert.equal(start.reason,'EXACT_OMITTED_PRODUCTIVE_START_REVIEW_REQUIRED');
+                        assert.equal(restoration.recoveryReceiptId,undefined);
+                        assert.ok(!recovered.coachingReceipts.some(r=>r.weekId===plan.weeks.at(-2).id&&r.identity.slotId===slotId));
+                        approvedOmissions.add(slotId);
+                    }
+                    stock.restoration=restoration;
+                    start=startScheduledWorkout(recovered,request);
+                }
+                if(restore)assert.deepEqual([...approvedOmissions].sort(),
+                    (week.coachRecoveryDecision.restoredTemporaryAccessoryOmissions??[]).filter(o=>o.dayId===day.dayId).map(o=>o.slotId).sort());
                 assert.equal(start.status,'training_ready',JSON.stringify(start).slice(0,4000));recovered=start.workspace;
                 for(const row of recovered.activeWorkout.rows){
                     const a=recovered.activeWorkout,result=applyScheduledWorkoutEvent(recovered,{expectedWorkspaceRevision:recovered.revision,today,event:{

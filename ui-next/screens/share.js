@@ -18,7 +18,6 @@ async function fresh(session,fn){let r=null;for(let i=0;i<40;i++){const s=await 
     r=await fn(s);if(r?.reason==='TRAINING_COMMAND_PENDING'||/STALE/.test(String(r?.reason??''))){await new Promise(x=>setTimeout(x,150));continue;}return r;}return r;}
 const kindOf=c=>/^PI2-/i.test(c)?'legacy':/^PI3-/.test(c)?'week':/^PI[45]-/.test(c)?'cycle':null;
 const WHY={UNSUPPORTED_SHARE_CODE:'That isn\'t a Pursuit Iron program code.',INACTIVE_SHARE_VIEW_REQUIRED:'Finish your workout first.',
-    EXPLICIT_RECIPIENT_PERCENTAGE_CONSENT_REQUIRED:'This program uses percentage-of-max loading, which can\'t be imported here yet.',
     SHARED_PERCENTAGE_REVIEW_REQUIRED:'This program uses percentage-of-max loading, which can\'t be imported here yet.',
     LEGACY_SHARE_MAPPING_REVIEW_REQUIRED:'This is a code from the old app. Importing old codes isn\'t available here yet.'};
 
@@ -56,11 +55,13 @@ function ImportIn({session,screen,code0,onBack,onImported}){
     const [code,setCode]=useState(code0),[gyms,setGyms]=useState([]),[gym,setGym]=useState(null);
     const [mins,setMins]=useState(75),[weeks,setWeeks]=useState(4),[warm,setWarm]=useState(true),[ss,setSs]=useState(true),[bw,setBw]=useState(true);
     const [rv,setRv]=useState(null),[msg,setMsg]=useState(''),[busy,setBusy]=useState(false);
+    // Percentage-of-max programs need the importer's explicit yes; never assumed.
+    const [pctAsk,setPctAsk]=useState(false),[pct,setPct]=useState(false),[missing,setMissing]=useState(null);
     useEffect(()=>{(async()=>{for(let i=0;i<40;i++){const s=await session.read();if(s?.reason==='TRAINING_COMMAND_PENDING'){await new Promise(x=>setTimeout(x,150));continue;}
         const r=await session.readGymDashboard({workspaceRevision:s.workspaceRevision});if(/STALE|PENDING/.test(String(r?.reason??''))){await new Promise(x=>setTimeout(x,150));continue;}
         const gs=r?.status==='gym_registry_ready'?r.registry.gyms.filter(g=>g.active):[];setGyms(gs);setGym(gs.find(g=>g.id===r.registry.defaultGymId)?.id??gs[0]?.id??null);break;}})();},[]);
     const c=code.trim(),kind=kindOf(c),ok=!!kind&&c.length>40;
-    const reset=()=>{setRv(null);setMsg('');};
+    const reset=()=>{setRv(null);setMsg('');setMissing(null);};
     const open=e=>{const f=e.target.files?.[0];if(!f)return;if(f.size>2e6){setMsg('That file is too large to be a program code.');return;}
         const rd=new FileReader();rd.onload=()=>{setCode(String(rd.result).trim());reset();};rd.readAsText(f);};
     const g=gyms.find(x=>x.id===gym);
@@ -70,9 +71,10 @@ function ImportIn({session,screen,code0,onBack,onImported}){
             if(kind==='legacy'){setMsg(WHY.LEGACY_SHARE_MAPPING_REVIEW_REQUIRED);return;}
             if(!g){setMsg('Set up a gym first, so the import only uses equipment you have.');return;}
             const r=await fresh(session,s=>session.reviewProgramShare({workspaceRevision:s.workspaceRevision,code:c,repeatWeeks:weeks,equipment:[...new Set(g.equipment)],
-                allowBodyweight:bw,allowSupersets:ss,includeWarmups:warm,maximumSessionSeconds:mins*60,legacyMapping:null}));
+                allowBodyweight:bw,allowSupersets:ss,includeWarmups:warm,maximumSessionSeconds:mins*60,...(pct?{allowPercentageProtocols:true}:{}),legacyMapping:null}));
             if(r?.status!=='operation_review'){
-                if(r?.reason==='SHARED_EXERCISE_UNAVAILABLE')setMsg('It uses '+exerciseName(screen,String(r.detail))+', which '+(g.label??'this gym')+' doesn\'t have'+(!bw?' (or bodyweight is off)':'')+'. Pick a gym that has it.');
+                if(r?.reason==='SHARED_EXERCISE_UNAVAILABLE')setMissing(r.unavailableExercises??[{exerciseId:String(r.detail),occurrences:[]}]);
+                else if(r?.reason==='EXPLICIT_RECIPIENT_PERCENTAGE_CONSENT_REQUIRED'&&!pct)setPctAsk(true);
                 else setMsg(WHY[r?.reason]??('Can\'t import: '+words(r?.reason??r?.status)+'.'));
                 return;}
             setRv(r);
@@ -104,12 +106,19 @@ function ImportIn({session,screen,code0,onBack,onImported}){
                 h(Overline,null,'Allow'),
                 h(Chips,{label:'Allow',multi:true,value:[warm&&'warm',ss&&'ss',bw&&'bw'].filter(Boolean),onChange:v=>{setWarm(v.includes('warm'));setSs(v.includes('ss'));setBw(v.includes('bw'));reset();},
                     options:[{value:'warm',label:'Warm-up sets'},{value:'ss',label:'Supersets'},{value:'bw',label:'Bodyweight exercises'}]}),
+                missing&&h(Note,{tone:'ec',title:missing.length+(missing.length===1?' exercise needs':' exercises need')+' equipment '+(g?.label??'this gym')+' doesn\'t have'},
+                    missing.map(m=>h('div',{key:m.exerciseId},exerciseName(screen,m.exerciseId)+(m.occurrences?.length?' · '+m.occurrences.length+(m.occurrences.length===1?' time':' times')+
+                        ' (day '+[...new Set(m.occurrences.map(o=>o.day))].join(', ')+')':''))),
+                    h('div',{style:{marginTop:4}},'Nothing is swapped without you. Pick a gym that has them'+(!bw?', or allow bodyweight exercises':'')+'.')),
+                pctAsk&&h(Note,{title:'This program uses percentage-of-max loading'},
+                    'Its heavy work is written as % of a max. Your maxes come from your own history or a test you do. None are imported from the person who shared it.',
+                    h('label',{style:{display:'flex',gap:8,alignItems:'center',marginTop:8}},h('input',{type:'checkbox',checked:pct,onChange:e=>{setPct(e.target.checked);setRv(null);},'data-pct':''}),'Use percentage-of-max loading')),
                 msg&&h(Note,{tone:'ec'},msg),
-                h(Button,{kind:'filled',full:true,disabled:!ok||busy,onClick:()=>void review(),'data-preview':''},busy?'Checking…':'Preview')),
+                h(Button,{kind:'filled',full:true,disabled:!ok||busy||(pctAsk&&!pct),onClick:()=>void review(),'data-preview':''},busy?'Checking…':'Preview')),
             rv&&p&&h(Fragment,null,
                 h(Note,{title:p.preferences?.name??p.name??'Shared program'},
                     [p.weeks.length+' weeks',(w0?.sessions.length??0)+' days a week',ex.size+' exercises',mins0.length?'~'+Math.min(...mins0)+'–'+Math.max(...mins0)+' min':null].filter(Boolean).join(' · ')),
-                h(Grp,{label:'Week 1'},(w0?.sessions??[]).map((s,i)=>h(Li,{key:s.dayId,title:'Day '+(i+1)+' · '+sessionTitle(s),
+                h(Grp,{label:'Week 1'},(w0?.sessions??[]).map((s,i)=>h(Li,{key:s.dayId,title:'Day '+(i+1)+(s.label??(sessionTitle(s)!=='Training session'?sessionTitle(s):'')?' · '+(s.label??sessionTitle(s)):''),
                     sub:s.exercises.map(e=>exerciseName(screen,e.exerciseId)+' '+e.sets+'×'+(Array.isArray(e.prescription?.reps)?e.prescription.reps.join('–'):e.prescription?.reps??'')).join(' · ')}))),
                 h('div',{style:{fontSize:12,color:'var(--osv)'}},'Loads come from your history, or from your first sets for new lifts. Nothing is guessed. It becomes your active program; the current one stays in Programs with its history.'),
                 msg&&h(Note,{tone:'ec'},msg),

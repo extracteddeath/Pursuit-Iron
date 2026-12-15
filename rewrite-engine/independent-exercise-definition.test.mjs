@@ -1058,6 +1058,77 @@ test('automatic high-volume Custom personal selection copies preserve exact prod
     const baseline=await build(choices,w,'automatic-baseline');
     assert.equal(baseline.status,'operation_review',JSON.stringify(baseline).slice(0,3000));
     const weeks=baseline.proposal.plan.weeks;
+    // Ordinary automatic generation, independently of the personal
+    // exercise fixture below. Select exact reviewed same-dose RIR edits
+    // in two weeks rather than rely on a hard-coded solver roster.
+    {
+        const {manualProgramPrescriptionBounds}=await import('./prescription-policy.mjs');
+        const {commitPlanReview,undoPlanCommit}=await import('./plan-transactions.mjs');
+        const origin=(await applyPlanOperation(w,baseline,{accepted:true,fingerprint:baseline.approvalFingerprint})).workspace;
+        const plan=origin.plans[0],saved=await restoreSavedConstruction(plan,EXERCISES);
+        assert.equal(saved.status,'saved_construction_ready');assert.equal(saved.construction.kind,'automatic');
+        const base={sourcePlanId:plan.id,expectedWorkspaceRevision:origin.revision,expectedPlanRevision:plan.revision,
+            targetPolicyVersion:plan.policyVersion,catalog:saved.construction.input.catalog};
+        const batchEdits=[];
+        for(const week of [plan.weeks[1],plan.weeks[0]]){
+            let selected=null;
+            for(const day of week.sessions){
+                for(const row of day.exercises){
+                    if(row.prescription.role!=='hypertrophy_isolation')continue;
+                    const bounds=manualProgramPrescriptionBounds(week,day,row,EXERCISES);
+                    if(!bounds)continue;
+                    const rir=row.prescription.rir===3?2:3;
+                    const edit={operation:'edit_program_prescription',prescriptionEdit:{weekId:week.id,dayId:day.dayId,slotId:row.slotId,
+                        sets:row.sets,reps:row.prescription.reps,rir}};
+                    const checked=await reviewPlanOperation(origin,{...base,...edit});
+                    if(checked.status==='operation_review'){selected=edit;break;}
+                }
+                if(selected)break;
+            }
+            assert.ok(selected,'ordinary automatic week must support a reviewed same-dose edit');
+            batchEdits.push(selected);
+        }
+        let state=structuredClone(origin),writes=0;
+        const db={read:async()=>structuredClone(state),compareAndSwap:async(expected,next)=>{
+            if(expected.revision!==state.revision||expected.fingerprint!==await fingerprint(state))return false;
+            state=structuredClone(next);writes++;return true;
+        }};
+        const request={operation:'edit_program_batch',...base,batchEdits};
+        const invalid=structuredClone(request);invalid.batchEdits[1].prescriptionEdit.sets=999;
+        const rejected=await reviewPlanOperation(state,invalid);
+        assert.equal(rejected.reason,'PROGRAM_BATCH_STEP_UNRESOLVED');assert.equal(rejected.detail.index,1);
+        assert.equal(writes,0);assert.deepEqual(state,origin);
+        const review=await reviewPlanOperation(state,request);
+        assert.equal(review.status,'operation_review',JSON.stringify({reason:review.reason,detail:review.detail}).slice(0,4000));
+        assert.equal(review.proposal.diff.length,2);assert.equal(writes,0);
+        const result=await commitPlanReview(db,review,{accepted:true,fingerprint:review.approvalFingerprint},'ordinary-auto-batch');
+        assert.equal(result.status,'transaction_committed',JSON.stringify(result).slice(0,3000));assert.equal(writes,1);
+        assert.equal(state.revision,origin.revision+1);assert.equal(state.plans[0].revision,plan.revision+1);
+        for(const {prescriptionEdit:q} of batchEdits){
+            const row=state.plans[0].weeks.find(x=>x.id===q.weekId).sessions.find(x=>x.dayId===q.dayId).exercises.find(x=>x.slotId===q.slotId);
+            assert.equal(row.prescription.rir,q.rir);assert.equal(row.sets,q.sets);
+        }
+        assert.deepEqual(state.plans[0].weeks.slice(2),plan.weeks.slice(2));
+        assert.deepEqual(state.plans[0].weeks.map(x=>x.audit.workingSets),plan.weeks.map(x=>x.audit.workingSets));
+        const committed=structuredClone(state),restored=await restoreSavedConstruction(committed.plans[0],EXERCISES);
+        assert.equal(restored.status,'saved_construction_ready');
+        for(const operation of ['optimize','refresh']){
+            const checked=await reviewPlanOperation(committed,{operation,sourcePlanId:plan.id,expectedWorkspaceRevision:committed.revision,
+                expectedPlanRevision:committed.plans[0].revision,targetPolicyVersion:plan.policyVersion,
+                construction:restored.construction,recordConstructionRecipe:true,scopeWeekIds:plan.weeks.map(x=>x.id)});
+            assert.ok(['operation_review','operation_unchanged'].includes(checked.status),JSON.stringify({operation,reason:checked.reason,detail:checked.detail}).slice(0,4000));
+            if(checked.status==='operation_review')for(const {prescriptionEdit:q} of batchEdits){
+                const row=checked.proposal.plan.weeks.find(x=>x.id===q.weekId).sessions.find(x=>x.dayId===q.dayId).exercises.find(x=>x.slotId===q.slotId);
+                assert.equal(row.prescription.rir,q.rir);assert.equal(row.sets,q.sets);
+            }
+        }
+        state=JSON.parse(JSON.stringify(state));
+        assert.equal((await undoPlanCommit(db,{operationId:'ordinary-auto-batch',undoId:'undo-ordinary-auto-batch',
+            expectedWorkspaceRevision:state.revision,accepted:true})).status,'transaction_undone');
+        assert.equal(writes,2);assert.deepEqual(state.plans,[{...plan,revision:plan.revision+2}]);
+        console.log('M3E_ORDINARY_AUTOMATIC_BATCH',JSON.stringify({weeks:2,edits:2,commitWrites:1,undoWrites:1,
+            noWriteOnFailure:true,exactRir:true,weeklyDosePreserved:true,optimizeRefresh:true,coldUndo:true}));
+    }
     const candidates=weeks[0].sessions.flatMap(s=>s.exercises).filter(e=>{
         const ex=EXERCISES.find(x=>x.id===e.exerciseId);
         return ex?.flags?.compound===false&&ex.flags.barbell===false&&ex.flags.bodyweight===false&&

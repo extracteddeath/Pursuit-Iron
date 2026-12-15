@@ -119,28 +119,56 @@ export async function resolveSavedCustomCatalogRevision(plan,catalog,expectedFin
     const validated=planCustomCatalog(plan,exact);
     return validated&&equal(validated,exact)?exact:null;
 }
-// First independent continuous authority: explicitly authored, ordinary
-// hypertrophy work, with every adaptive mutation permission disabled.
-// The engine may review an exact maintenance continuation using actual
-// completed evidence; it may not change dose, exercise, phase or split.
+// Explicit independent guided authority: either maintenance-only or an
+// explicitly opted-in recovery/restoration trio. No exercise, split,
+// frequency, automatic minor, or unrestricted phase authority.
+export function independentGuidedPermissions(c){
+    const p=c?.permissions;
+    return c?.preset==='guided'&&!!p&&c.minorAutoEnabled===undefined&&
+        ['exercises','split','frequency'].every(k=>p[k]===false)&&
+        (['volume','deload','phase'].every(k=>p[k]===false)||
+         ['volume','deload','phase'].every(k=>p[k]===true));
+}
 export function independentMaintenanceScope(plan){
-    const c=plan?.continuous,p=plan?.preferences,permissions=c?.permissions;
-    return !!plan?.customCatalogSnapshots?.some(s=>s.schemaVersion===3)&&
-        c?.preset==='guided'&&!!permissions&&
-        ['volume','deload','exercises','split','phase','frequency'].every(k=>permissions[k]===false)&&
-        c.minorAutoEnabled===undefined&&(!p?.goal||p.goal==='manual')&&
-        (!plan.constructionRecipe||plan.constructionRecipe.kind==='explicit')&&
-        !plan.archivedBlocks?.length&&!plan.futureBlockIntent&&!plan.peakEvent&&
-        Array.isArray(plan.weeks)&&plan.weeks.length>0&&plan.weeks.every(w=>
-            w.phase==='hypertrophy_accumulation'&&w.audit?.status==='pass'&&!w.coachRecoveryDecision&&!w.coachPhaseDecision&&
-            !w.reviewedPairEdit&&!w.reviewedExerciseOrder&&w.sessions.every(s=>!s.executionGroups?.length&&s.exercises.every(e=>
+    const c=plan?.continuous,p=plan?.preferences;
+    if(!plan?.customCatalogSnapshots?.some(s=>s.schemaVersion===3)||
+        !independentGuidedPermissions(c)||p?.phaseStrategy||p?.goal&&p.goal!=='manual'||
+        (!plan.constructionRecipe?false:plan.constructionRecipe.kind!=='explicit')||
+        plan.archivedBlocks?.length||plan.futureBlockIntent||plan.peakEvent||
+        !Array.isArray(plan.weeks)||!plan.weeks.length)return false;
+    const weeks=plan.weeks;
+    const actualLedger=w=>w.audit.ledgers.map(t=>[t.id,t.actual]).sort();
+    return weeks.every((w,i)=>{
+        if(w.audit?.status!=='pass'||w.coachPhaseDecision||w.reviewedPairEdit||w.reviewedExerciseOrder||
+            w.volumeExperiment||w.volumeExperimentResolution||w.amplifierSuspension||w.amplifierRestoration||
+            !w.sessions.every(s=>!s.executionGroups?.length&&s.exercises.every(e=>
                 !e.userOwned&&!e.protected&&!e.reviewedPrescription&&e.prescription?.role==='hypertrophy_isolation'&&
                 ['double','dynamic'].includes(e.prescription.progressionMethod)&&!e.prescription.restAdjustment&&
                 !e.prescription.advancedTechnique&&!e.prescription.percentageProtocol&&!e.prescription.strengthScheme&&
                 !e.prescription.straightCurve&&!e.prescription.legacyAdvancedProgression&&!e.prescription.legacyPercentageReference&&
                 !e.prescription.legacyEffortProfile&&!e.prescription.manualRirRange&&
                 e.prescription.owner!=='manual'&&e.prescription.progressionSelection?.source!=='manual'&&
-                !Object.values(e.prescription.ownership??{}).includes('user')&&e.sets>=2)));
+                !Object.values(e.prescription.ownership??{}).includes('user')&&e.sets>=2)))return false;
+        const decision=w.coachRecoveryDecision,prior=weeks[i-1],baseline=weeks[i-2];
+        if(!decision)return w.phase==='hypertrophy_accumulation'&&prior?.phase!=='recovery';
+        if(!c.permissions.deload||i<2||!prior||!baseline||prior.status!=='completed'||baseline.status!=='completed'||
+            decision.policyVersion!=='coach-recovery-decision-v1'||decision.sourceWeekId!==prior.id||
+            decision.fromPhase!==prior.phase||decision.nextPhase!==w.phase||
+            !equal(decision.evidenceWeekIds,[baseline.id,prior.id])||
+            decision.temporaryAccessoryOmissions||decision.restoredTemporaryAccessoryOmissions||
+            !equal(w.protectedSlotIds,prior.protectedSlotIds))return false;
+        if(w.phase==='recovery')return decision.action==='review_recovery_week'&&
+            prior.phase==='hypertrophy_accumulation'&&baseline.phase==='hypertrophy_accumulation'&&
+            w.sessions.length===prior.sessions.length&&prior.sessions.every((s,j)=>{
+                const t=w.sessions[j];
+                return t.dayId===s.dayId&&t.exercises.length===s.exercises.length&&
+                    s.exercises.every((e,k)=>reviewedPersonalRecoveryRow(e,t.exercises[k]));
+            })&&w.audit.workingSets*100>=prior.audit.workingSets*50&&
+            w.audit.workingSets*100<=prior.audit.workingSets*75;
+        return w.phase==='hypertrophy_accumulation'&&decision.action==='review_productive_restoration'&&
+            prior.phase==='recovery'&&baseline.phase===w.phase&&
+            equal(w.sessions,baseline.sessions)&&equal(actualLedger(w),actualLedger(baseline));
+    });
 }
 export function reviewPlannedCustomCatalog(workspace,source,construction){
     const input=construction?.input,catalog=input?.catalog;

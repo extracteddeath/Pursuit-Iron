@@ -1606,6 +1606,36 @@ test('exported finite topology options are exact, read-only and require fresh co
     assert.deepEqual(candidate.allowedSets,[2]);assert.equal(candidate.slotId,q.slotId);
     assert.ok(candidate.refusedSets.some(x=>x.sets===3));
     assert.equal(day.slots.find(x=>x.slotId==='upper:extension').canRemove,false);
+    // Discovery's private catalog reuse must not change the results of
+    // any independently reconstructed exact Save review, including refusal
+    // reasons. Compare every set count and every existing row destination.
+    const fresh=async topologyEdit=>{
+        const source=state.plans.find(p=>p.id===options.planId);
+        assert.ok(source);
+        return reviewPlanOperation(state,{operation:'edit_program_topology',sourcePlanId:source.id,
+            expectedWorkspaceRevision:state.revision,expectedPlanRevision:source.revision,
+            targetPolicyVersion:source.policyVersion,catalog:EXERCISES,topologyEdit});
+    };
+    let exactComparisons=0;
+    for(let sets=2;sets<=8;sets++){
+        const result=await fresh({...q,sets});
+        assert.equal(result.status==='operation_review',candidate.allowedSets.includes(sets));
+        if(result.status!=='operation_review')assert.equal(result.reason,candidate.refusedSets.find(x=>x.sets===sets).reason);
+        exactComparisons++;
+    }
+    for(const row of day.slots){
+        for(const option of [row.remove,...row.destinations]){
+            const edit=option===row.remove?{action:'remove',blockId:q.blockId,slotId:row.slotId}:
+                {action:'move',blockId:q.blockId,slotId:row.slotId,dayId:option.dayId};
+            const result=await fresh(edit);
+            assert.equal(result.status==='operation_review',option.eligible);
+            if(!option.eligible)assert.equal(result.reason,option.reason);
+            exactComparisons++;
+        }
+    }
+    assert.deepEqual(state,origin);assert.equal(writes,0);
+    console.log('M3E_EXPLICIT_TOPOLOGY_DISCOVERY_FRESH',JSON.stringify({exactComparisons,allSetCounts:true,
+        allRowDestinations:true,readOnly:true,exactRefusalReasons:true}));
     assert.equal(writes,0);assert.deepEqual(state,origin);
     assert.equal((await screen.acceptPlanSettings({accepted:true,fingerprint:'forged'})).reason,'EXACT_PLAN_SETTINGS_APPROVAL_REQUIRED');
     assert.equal((await screen.readProgramTopologyOptions({workspaceRevision:state.revision+1,blockId:q.blockId})).reason,'PROGRAM_TOPOLOGY_OPTIONS_VIEW_STALE_OR_ACTIVE');

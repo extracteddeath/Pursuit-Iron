@@ -124,6 +124,34 @@ export async function verifyPreparedUpdate({store,journal,envelope,pinnedKey,con
         return {status:'prepared_update_verified',backupVerified:true,mayActivate:false};
     }catch{return refuse('UPDATE_JOURNAL_REPLAY_FAILED');}
 }
+// A locked preparation may become stale after ordinary training resumes.
+// Explicitly discard only that exact pending preparation, never a live or
+// probationary update. A fresh review and backup are required for retry.
+export async function reviewPreparedUpdateDiscard({journal}={}){
+    try{
+        const record=await journal.read();
+        if(record?.schema!==1||record.state!=='prepared')return refuse('NO_DISCARDABLE_PREPARATION');
+        const proposal={policy:'discard-prepared-update-v1',recordFingerprint:await fingerprint(record),
+            toRelease:record.proposal?.toRelease??null};
+        return {status:'prepared_update_discard_review',proposal,approvalFingerprint:await fingerprint(proposal),mayActivate:false};
+    }catch{return refuse('DISCARD_REVIEW_FAILED');}
+}
+export async function discardPreparedUpdate({journal,review,approval}={}){
+    try{
+        if(review?.status!=='prepared_update_discard_review'||approval?.accepted!==true||
+            approval.fingerprint!==review.approvalFingerprint||
+            await fingerprint(review.proposal)!==review.approvalFingerprint)
+            return refuse('EXACT_DISCARD_APPROVAL_REQUIRED');
+        const record=await journal.read();
+        if(record?.schema!==1||record.state!=='prepared'||
+            await fingerprint(record)!==review.proposal.recordFingerprint||
+            record.proposal?.toRelease!==review.proposal.toRelease)
+            return refuse('DISCARD_REVIEW_STALE');
+        // Compare inside the strict IDB transaction, not merely before it.
+        if(!await journal.discardExact(record))return refuse('DISCARD_REVIEW_STALE');
+        return {status:'prepared_update_discarded',mayActivate:false};
+    }catch{return refuse('DISCARD_FAILED');}
+}
 // Separate strict-durability journal; never writes or clears training DB.
 export async function openUpdateJournal(indexedDB){
     const db=await new Promise((resolve,reject)=>{
@@ -141,7 +169,18 @@ export async function openUpdateJournal(indexedDB){
         }}else value=r.result??null;};
         t.oncomplete=()=>resolve(value);t.onabort=()=>reject(t.error??Error('UPDATE_JOURNAL_ABORTED'));
     });
+    const discardExact=expected=>new Promise((resolve,reject)=>{
+        const t=db.transaction('updates','readwrite',{durability:'strict'});
+        const s=t.objectStore('updates'),r=s.get('pending');let removed=false;
+        r.onsuccess=()=>{
+            if(r.result?.schema!==1||r.result.state!=='prepared'||
+                JSON.stringify(r.result)!==JSON.stringify(expected))return;
+            s.delete('pending');s.delete('device-key');removed=true;
+        };
+        t.oncomplete=()=>resolve(removed);
+        t.onabort=()=>reject(t.error??Error('UPDATE_DISCARD_ABORTED'));
+    });
     db.onversionchange=()=>db.close();
     return {read:()=>tx(false),readDeviceKey:()=>tx(false,undefined,undefined,'device-key'),
-        create:(r,key)=>tx(true,r,key),close:()=>db.close()};
+        create:(r,key)=>tx(true,r,key),discardExact,close:()=>db.close()};
 }

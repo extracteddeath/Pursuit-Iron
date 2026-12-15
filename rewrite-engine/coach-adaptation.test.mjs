@@ -1995,10 +1995,11 @@ for(const scenario of ['ordinary','anchored','phase','exercise-intent','exercise
             assert.equal(compileCoachPhase({plan:recovered.plans[0],receipts:recovered.coachingReceipts,
                 finishedWorkouts:recovered.finishedWorkouts,asOf:Date.parse('2027-01-04T12:00Z'),template:bad}).reason,
                 'COACH_PHASE_EXERCISE_INTENT_MISMATCH');
-            const phases=[['strength_accumulation',3,'2027-01-04'],['peak',2,'2027-01-25'],['hypertrophy_accumulation',4,'2027-02-08']];
+            const phases=[['strength_accumulation',3,'2027-01-04'],['peak',2,'2027-01-25'],['hypertrophy_accumulation',4,'2027-02-08'],
+                ['strength_accumulation',3,'2027-03-08'],['peak',2,'2027-03-29'],['hypertrophy_accumulation',4,'2027-04-12']];
             const doses=[];
-            for(const [phase,weeks,date] of phases){
-                const proposal=await renewalAt('semantic-phase-'+phase,date);
+            for(const [phaseIndex,[phase,weeks,date]] of phases.entries()){
+                const proposal=await renewalAt('semantic-phase-'+phaseIndex+'-'+phase,date);
                 const previous=recovered.plans[0].weeks.slice(-2);
                 const identity=w=>w.sessions.flatMap(d=>d.exercises.map(e=>[d.dayId,e.slotId,e.exerciseId,e.sets,e.prescription.role]));
                 console.log('M3E_SEMANTIC_PHASE_BOUNDARY',JSON.stringify({destination:phase,actualWorkouts:recovered.finishedWorkouts.length,
@@ -2034,7 +2035,7 @@ for(const scenario of ['ordinary','anchored','phase','exercise-intent','exercise
                     assert.equal(result.status,'operation_unchanged',JSON.stringify({phase,result}).slice(0,4000));
                 }
                 const completedBefore=recovered.finishedWorkouts.length;
-                const actualWeeks=phase==='hypertrophy_accumulation'?1:weeks;
+                const actualWeeks=phaseIndex===phases.length-1?1:weeks;
                 for(let i=0;i<actualWeeks;i++)
                     await perform([0,1,3,4].map(n=>new Date(Date.parse(date+'T00:00Z')+(i*7+n)*86400000).toISOString().slice(0,10)),false,false,phase==='hypertrophy_accumulation');
                 assert.equal(recovered.finishedWorkouts.length-completedBefore,actualWeeks*4);
@@ -2046,6 +2047,21 @@ for(const scenario of ['ordinary','anchored','phase','exercise-intent','exercise
                     assert.equal(receipts.length,w.sessions.reduce((n,d)=>n+d.exercises.length,0));
                     assert.equal(receipts.flatMap(r=>r.sets).filter(s=>s.status==='performed').length,w.audit.workingSets);
                 }
+                // Cold reload the actual journal and prove every completed
+                // phase workout and its canonical receipt, without copying
+                // either phase's consent or history into a new occurrence.
+                const {workoutReceipts}=await import('./session-runtime.mjs');
+                const cold=JSON.parse(JSON.stringify(recovered));
+                for(const actual of cold.finishedWorkouts.slice(completedBefore)){
+                    const replay=restoreWorkout(actual);
+                    assert.equal(replay.status,'session_ready');
+                    assert.deepEqual(replay.state,actual);
+                    const receipts=workoutReceipts(replay.state);
+                    assert.equal(receipts.status,'receipts_ready');
+                    assert.deepEqual(receipts.receipts,cold.coachingReceipts.filter(r=>r.workoutId===actual.workoutId));
+                }
+                assert.deepEqual(cold,recovered);
+                recovered=cold;
                 console.log('M3E_SEMANTIC_PHASE_EXACT_ISSUANCE',JSON.stringify({phase,actualWorkouts:actualWeeks*4,
                     actualWorkingSets:added.slice(0,actualWeeks).reduce((n,w)=>n+w.audit.workingSets,0),
                     exactReceipts:true,exactSessions:true}));
@@ -2053,6 +2069,11 @@ for(const scenario of ['ordinary','anchored','phase','exercise-intent','exercise
             assert.deepEqual(recovered.finishedWorkouts.slice(0,original.finishedWorkouts.length),original.finishedWorkouts);
             assert.deepEqual(recovered.plans[0].preferences.exerciseIntents,choices);
             assert.ok(postPeakApprovals.some(a=>a.reason==='POST_PEAK_STRENGTH_RESTORATION_APPROVAL_REQUIRED'));
+            assert.equal(recovered.finishedWorkouts.length,78);
+            assert.equal(new Set(postPeakApprovals.map(a=>a.recoveryReceiptId)).size,postPeakApprovals.length);
+            assert.ok(postPeakApprovals.filter(a=>a.reason==='POST_PEAK_STRENGTH_RESTORATION_APPROVAL_REQUIRED').length>=4);
+            console.log('M3E_REPEATED_SEMANTIC_PHASE_ACTUAL',JSON.stringify({actualWorkouts:recovered.finishedWorkouts.length,
+                phaseTransitions:phases.length,doses,coldReplay:true,exactReceipts:true,freshPostPeakConsent:true,allPriorHistoryPreserved:true}));
             console.log('M3E_SEMANTIC_POST_PEAK_APPROVALS',JSON.stringify({count:postPeakApprovals.length,
                 strength:postPeakApprovals.filter(a=>a.reason==='POST_PEAK_STRENGTH_RESTORATION_APPROVAL_REQUIRED').length,
                 accessory:postPeakApprovals.filter(a=>a.reason==='POST_PEAK_ACCESSORY_RESTORATION_APPROVAL_REQUIRED').length,

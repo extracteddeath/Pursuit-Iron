@@ -359,6 +359,7 @@ try{
                 const {openUpdateJournal,reviewAppUpdate,prepareAppUpdate,reviewPreparedUpdateDiscard,discardPreparedUpdate}=await import('/release-candidate/update-safety.mjs');
                 const {stageCandidate,openCandidateStaging,retainIncumbent,verifyRetainedIncumbent,openPinnedIncumbentReader}=await import('/release-candidate/detached-staging.mjs');
                 const {reserveUpdateHandoff,resumeUpdateHandoff,abortUpdateHandoff}=await import('/release-candidate/update-handoff.mjs');
+                const {readRoutedBootReceipt,settleRehearsalProbation}=await import('/release-candidate/probation-rehearsal.mjs');
                 const ownership=createAppStorageOwnership(navigator.locks);
                 await ownership.acquire();
                 let store=await openBrowserWorkspaceStore({indexedDB,ownership});
@@ -425,11 +426,16 @@ try{
                     const retained=await retainIncumbent(incumbentArgs);
                     const journalRecord=await journal.read(),p=journalRecord.proposal;
                     const pointer={schema:1,active:p.toRelease,previous:p.fromRelease,activeManifest:p.manifestFingerprint,
-                        previousManifest:currentFingerprint,workspaceSchema:1,token:journalRecord.reservation.token,state:'probation'};
+                        previousManifest:currentFingerprint,workspaceSchema:1,token:journalRecord.reservation.token,state:'probation',bootDeadline:Date.now()+180000};
                     const transition=(prior,next,token=pointer.token)=>store.transitionRehearsalCodePointer({expected,token,prior,next});
                     const begun=await transition(null,pointer);
                     const candidateRoute=await window.observePinnedRoute('probation');
                     const candidateFull=await observeFull(p.toRelease);
+                    const bootReceipt=await readRoutedBootReceipt(indexedDB,pointer.token,p.toRelease);
+                    const candidateBootBound=bootReceipt?.state==='healthy'&&bootReceipt.token===pointer.token&&
+                        bootReceipt.releaseId===p.toRelease&&bootReceipt.manifestFingerprint===p.manifestFingerprint&&
+                        bootReceipt.revision===expected.revision&&bootReceipt.fingerprint===expected.fingerprint&&
+                        bootReceipt.pointerState==='probation'&&typeof bootReceipt.documentId==='string';
                     const duplicatePointer=await transition(null,pointer);
                     const prematureRelease=await store.releaseAppUpdateBarrier({expected,token:pointer.token});
                     await reopen();
@@ -449,7 +455,7 @@ try{
                         coldPointer:JSON.stringify(coldPointer)===JSON.stringify(pointer),
                         retainedCold:retainedCold.status==='staged_candidate_verified',oldCodeVerified:code.status==='pinned_asset_verified',
                         rolled,codeOnly,rollbackPointer:JSON.stringify(await store.readRehearsalCodePointer())===JSON.stringify(reversed),
-                        candidateRoute,rollbackRoute,candidateFull,incumbentFull};
+                        candidateRoute,rollbackRoute,candidateFull,incumbentFull,candidateBootBound};
                     const interrupted3=await abortUpdateHandoff({...args(),journal:{...journal,
                         transitionReservation:async()=>{throw Error('simulated interruption after release');}}});
                     const released=(await store.readAppUpdateBarrier())===null&&(await journal.read()).state==='locked';
@@ -467,14 +473,21 @@ try{
                         approval:{accepted:true,fingerprint:freshReview.approvalFingerprint}});
                     const freshLocked=await reserveUpdateHandoff(args()),freshRecord=await journal.read();
                     const freshExpected={revision:next.revision,fingerprint:await fingerprint(next)};
-                    const again={...pointer,token:freshRecord.reservation.token};
+                    const again={...pointer,token:freshRecord.reservation.token,bootDeadline:Date.now()+12000};
                     const secondBegun=await store.transitionRehearsalCodePointer({expected:freshExpected,token:again.token,prior:reversed,next:again});
-                    const secondRollback={...reversed,token:again.token};
-                    const secondRolled=await store.transitionRehearsalCodePointer({expected:freshExpected,token:again.token,prior:again,next:secondRollback});
+                    const settleArgs=()=>({...args(),indexedDB,incumbent:{...incumbentArgs,staging}});
+                    const pendingBoot=await settleRehearsalProbation(settleArgs());
+                    await new Promise(resolve=>setTimeout(resolve,Math.max(0,again.bootDeadline-Date.now()+20)));
+                    await reopen();
+                    const secondRolled=await settleRehearsalProbation(settleArgs());
+                    const secondRollback=await store.readRehearsalCodePointer();
+                    const returnedIncumbent=await observeFull(p.fromRelease);
                     const secondAborted=await abortUpdateHandoff(args());
                     const repeatedProof={cleared:cleared.status==='prepared_update_discarded',
                         freshPrepared:freshPrepared.status==='app_update_prepared',freshLocked:freshLocked.status==='update_handoff_locked',
-                        freshToken:again.token!==pointer.token,secondBegun,secondRolled,
+                        freshToken:again.token!==pointer.token,secondBegun,pendingBoot:pendingBoot.status==='probation_pending',
+                        secondRolled:secondRolled.status==='probation_rolled_back'&&secondRolled.reason==='BOOT_DEADLINE_EXPIRED'&&
+                            secondRollback.active===p.fromRelease&&secondRollback.token===again.token,returnedIncumbent,
                         secondAborted:secondAborted.status==='update_handoff_aborted',
                         exactNewerWorkspace:await fingerprint(await store.read())===freshExpected.fingerprint};
 
@@ -495,8 +508,8 @@ try{
                 pointerProof:{wrongIncumbentRefused:true,retained:true,begun:true,duplicateRefused:true,prematureReleaseRefused:true,coldPointer:true,
                     retainedCold:true,oldCodeVerified:true,rolled:true,codeOnly:true,rollbackPointer:true,
                     candidateRoute:{candidateExecuted:true},rollbackRoute:{incumbentExecuted:true,oldDocumentPinned:true,forgedRefused:true,outsideRefused:true},candidateFull:{exactRelease:true,unversionedRefused:true,mounted:true},
-                    incumbentFull:{exactRelease:true,unversionedRefused:true,mounted:true}},repeatedProof:{cleared:true,freshPrepared:true,freshLocked:true,freshToken:true,
-                    secondBegun:true,secondRolled:true,secondAborted:true,exactNewerWorkspace:true}});
+                    incumbentFull:{exactRelease:true,unversionedRefused:true,mounted:true},candidateBootBound:true},repeatedProof:{cleared:true,freshPrepared:true,freshLocked:true,freshToken:true,
+                    secondBegun:true,pendingBoot:true,secondRolled:true,returnedIncumbent:{exactRelease:true,unversionedRefused:true,mounted:true},secondAborted:true,exactNewerWorkspace:true}});
             console.log('IRON_INTERRUPTED_UPDATE_HANDOFF',JSON.stringify(proof));
         }
     }finally{await barrierContext.close();}

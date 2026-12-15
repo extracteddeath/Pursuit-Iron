@@ -23,9 +23,13 @@ export async function installTrustedRehearsalRouter(approval){
             const d=await describe(worker);
             return d?.trustId===approval.trustId&&d.scope===scope&&d.origin===approval.origin&&d.publishAllowed===false;
         };
+        const committed=()=>{
+            localStorage.setItem('iron:isolated-router-approval-v1',JSON.stringify(approval));
+        };
         const existing=await sw.getRegistration(scope);
         if(existing?.scope===scope){
             if(existing.installing||existing.waiting||!await exact(existing.active))return refuse('EXISTING_ROUTER_TRUST_CONFLICT');
+            committed();
             return {status:'router_provisioned',trustId:approval.trustId,alreadyInstalled:true};
         }
         const response=await fetch(url,{cache:'no-store',redirect:'error',credentials:'same-origin'});
@@ -47,6 +51,7 @@ export async function installTrustedRehearsalRouter(approval){
             });
         }
         if(!await exact(registration.active))return refuse('INSTALLED_ROUTER_TRUST_CONFLICT');
+        committed();
         return {status:'router_provisioned',trustId:approval.trustId,alreadyInstalled:false};
     }catch(error){return refuse(error?.message??'ROUTER_PROVISION_FAILED');}
 }

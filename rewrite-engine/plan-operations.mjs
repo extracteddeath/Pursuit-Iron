@@ -20,9 +20,9 @@ import {reviewVolumeExperiment,reviewVolumeExperimentReversal,reviewVolumeExperi
 import {reviewExerciseAlternatives,canReplaceRecordedSwap} from './exercise-alternatives.mjs';
 import {validContinuous,reviewLegacyContinuous,reviewContinuousTransition,validTemporaryRecoveryRoster} from './continuous-policy.mjs';
 import {planCycle} from './phase-policy.mjs';
-import {planAutomaticCycle} from './automatic-intent.mjs';
+import {planAutomaticCycle,compileAutomaticIntent} from './automatic-intent.mjs';
 import {authoredTechnique} from './constructive-retention.mjs';
-import {visitPrescription,reviewedAccessoryRest,validReviewedRest,validReviewedPersonalMethodRest,reviewedProgramPrescription,personalExerciseOrderEditable,personalAuthoredRestEditable,personalMethodSwitchBounds} from './prescription-policy.mjs';
+import {visitPrescription,realizePrescriptionRows,reviewedAccessoryRest,validReviewedRest,validReviewedPersonalMethodRest,reviewedProgramPrescription,personalExerciseOrderEditable,personalAuthoredRestEditable,personalMethodSwitchBounds} from './prescription-policy.mjs';
 import {executablePredecessor,catalogWeekContract,catalogExerciseEligible} from './catalog-contract.mjs';
 import {auditConstructedWeek} from './construct-week.mjs';
 import {reviewSupersetOpportunities,samePairIntentAfterDoseChange,normalizePairs,validateCatalogPairs} from './pair-policy.mjs';
@@ -1428,6 +1428,153 @@ async function reviewProgramRest(workspace,request,source){
 // Manual prescriptions are explicit week-local changes, never a new
 // construction algorithm. A fixed-roster audit and exact saved-recipe
 // reconstruction must both succeed. The review does not write anything.
+// An ordinary automatic block can own an exact, reviewed topology
+// change without asking allocation to replace unrelated movements. The
+// immutable automatic recipe is rebuilt first, then the recorded edits
+// are replayed using eligible compiler visits and independently audited
+// against the original per-week constraints. No relaxed dose bound or
+// extra exercise is allowed to compensate for a rejected edit.
+function rebuildReviewedAutomaticTopology(input){
+    const edits=input?.reviewedTopologyEdits;
+    if(edits===undefined)return planAutomaticCycle(input);
+    const unresolved=(reason,detail=null)=>({status:'reviewed_topology_unresolved',reason,detail,proposal:null});
+    const reference=structuredClone(input);delete reference.reviewedTopologyEdits;
+    const phase=reference.phases?.[0],catalog=reference.catalog;
+    if(!Array.isArray(edits)||!int(edits.length,1,32)||reference.phases?.length!==1||
+        !phase||!['foundation','hypertrophy_accumulation','mixed_accumulation'].includes(phase.phase)||
+        !['full_body','upper_lower','ppl','ulppl','pplul','custom','full_body_patterns'].includes(reference.split)||
+        phase.anchors?.length||phase.automaticTechniques||phase.pairs?.length||phase.reviewedProductiveContinuation||
+        phase.reviewedRestChoices?.length||reference.personalExerciseChoices?.length||reference.seedRetainedRoster||
+        reference.predecessorWeek||reference.retentionWeeks?.length||reference.lockedWeeks?.length||
+        reference.swapRetentionWeeks?.length||reference.carryPairPredecessor||reference.retainProtectedPredecessor||
+        edits.some(q=>!q||!['add','remove','move'].includes(q.action)||q.blockId!==phase.id||!key(q.slotId)||
+            Object.keys(q).sort().join(',')!==({add:'action,blockId,dayId,exerciseId,sets,slotId',remove:'action,blockId,slotId',
+                move:'action,blockId,dayId,slotId'}[q.action])||
+            q.action!=='remove'&&!key(q.dayId)||q.action==='add'&&(!key(q.exerciseId)||!int(q.sets,2,8))))
+        return unresolved('EXACT_ORDINARY_AUTOMATIC_TOPOLOGY_SCOPE_REQUIRED');
+    const compiled=compileAutomaticIntent(reference),built=planAutomaticCycle(reference);
+    if(compiled.status!=='automatic_intent_compiled'||built.status!=='cycle_constructed_for_review'||
+        built.proposal.weeks.length!==phase.weeks)return unresolved('AUTOMATIC_TOPOLOGY_REFERENCE_UNRESOLVED',built.reason??compiled.reason);
+    const policy=compiled.contract.phases[0],defs=new Map(catalog.map(e=>[e.id,e]));
+    const ordinary=e=>e.prescription?.role==='hypertrophy_isolation'&&!manual(e)&&!e.reviewedPrescription&&
+        !e.prescription.advancedTechnique&&!e.prescription.restAdjustment&&!e.prescription.percentageProtocol&&
+        !e.prescription.strengthScheme&&!e.prescription.straightCurve&&!e.prescription.legacyPercentageReference&&
+        !e.prescription.legacyAdvancedProgression&&int(e.sets,2,20);
+    const weeks=structuredClone(built.proposal.weeks);
+    if(weeks.some(w=>w.audit?.status!=='pass'||w.sessions.some(d=>d.executionGroups?.length||
+        d.exercises.some(e=>manual(e)||e.prescription?.advancedTechnique||e.prescription?.percentageProtocol||
+            e.prescription?.strengthScheme||e.prescription?.straightCurve||e.prescription?.restAdjustment))))
+        return unresolved('AUTOMATIC_TOPOLOGY_ADVANCED_OWNERSHIP_REVIEW_REQUIRED');
+    for(const [step,q] of edits.entries()){
+        let sourceDay=null,exerciseId=null;
+        for(const [i,w] of weeks.entries()){
+            const all=bySlot(w),prior=all?.get(q.slotId),destination=w.sessions.find(d=>d.dayId===q.dayId);
+            if(!all||q.action==='add'&&(prior||!destination)||q.action!=='add'&&(!prior||!ordinary(prior.exercise)))
+                return unresolved('AUTOMATIC_TOPOLOGY_SLOT_UNAVAILABLE',{step,week:i+1});
+            if(prior){
+                if(sourceDay===null){sourceDay=prior.dayId;exerciseId=prior.exercise.exerciseId;}
+                if(prior.dayId!==sourceDay||prior.exercise.exerciseId!==exerciseId)
+                    return unresolved('AUTOMATIC_TOPOLOGY_BLOCK_IDENTITY_CHANGED',{step,week:i+1});
+            }
+            const id=q.action==='add'?q.exerciseId:exerciseId,ex=defs.get(id);
+            if(!ex||ex.flags.compound||ex.flags.barbell||ex.flags.bodyweight)
+                return unresolved('EXACT_AUTOMATIC_ISOLATION_REQUIRED',{step,week:i+1});
+            if(q.action!=='remove'){
+                // The automatic compiler must already consider this
+                // exercise appropriate for the destination day and stock.
+                const visit=policy.visits.find(v=>v.dayId===q.dayId&&v.exerciseId===id&&v.role==='hypertrophy_isolation');
+                if(!destination||!visit||prior?.dayId===destination.dayId||
+                    destination.exercises.some(e=>e.exerciseId===id||defs.get(e.exerciseId)?.movementFamily===ex.movementFamily))
+                    return unresolved('AUTOMATIC_TOPOLOGY_DESTINATION_INELIGIBLE',{step,week:i+1});
+                if(q.action==='add'){
+                    if(q.sets>visit.maximumSets||q.sets<visit.minimumVisitSets||visit.progressionSelection?.source!=='auto'||
+                        visit.techniqueType||visit.reviewedRestSeconds!==undefined)
+                        return unresolved('AUTOMATIC_TOPOLOGY_ADDITION_OUTSIDE_VISIT_BOUNDS',{step,week:i+1});
+                    const realized=realizePrescriptionRows({...policy,days:policy.days.filter(d=>d.id===q.dayId),
+                        visits:[{...visit,id:q.slotId}],pairs:[]},phase.phase,i+1,phase.weeks,[{optionId:q.slotId,sets:q.sets}],catalog,phase.id);
+                    const row=realized.status==='prescribed_for_review'&&realized.sessions[0]?.exercises[0];
+                    if(!row||!ordinary(row))return unresolved('AUTOMATIC_TOPOLOGY_ADDITION_PRESCRIPTION_REQUIRED',{step,week:i+1});
+                    destination.exercises.push(row);w.rows.push({optionId:q.slotId,sets:q.sets});
+                }else destination.exercises.push(structuredClone(prior.exercise));
+            }
+            if(prior){
+                const day=w.sessions.find(d=>d.dayId===prior.dayId);
+                day.exercises=day.exercises.filter(e=>e.slotId!==q.slotId);
+                if(q.action==='remove')w.rows=w.rows.filter(r=>r.optionId!==q.slotId);
+            }
+        }
+        // Every intermediate edited cycle must be independently feasible,
+        // not just the last replay. Keep the original target minima even
+        // when a removed set would lower a later predecessor floor.
+        let previous=null;
+        for(const [i,w] of weeks.entries()){
+            const original=built.proposal.weeks[i],audit=auditFixedSwapWeek(w,catalog);
+            if(!audit||audit.status!=='pass'||!same(auditSorted(audit).ledgers.map(({id,min,preferred,max})=>({id,min,preferred,max})),
+                auditSorted(original.audit).ledgers.map(({id,min,preferred,max})=>({id,min,preferred,max})))||
+                audit.workingSets<policy.minimumWorkingSets||audit.workingSets>policy.maximumWorkingSets||
+                previous&&(audit.workingSets*1000<previous.audit.workingSets*policy.minimumPreviousSetRatioPermille||
+                    policy.maximumPreviousSetRatioPermille!==null&&audit.workingSets*1000>previous.audit.workingSets*policy.maximumPreviousSetRatioPermille))
+                return unresolved('AUTOMATIC_TOPOLOGY_DOSE_TIME_OR_CONSTRAINT_REVIEW_REQUIRED',{step,week:i+1,audit});
+            const continuity=(original.doseContinuity??[]).map(c=>{
+                const amount=previous?.audit.ledgers.find(t=>t.id===c.id)?.actual;
+                const minimum=Math.ceil(amount*c.permille/1000);
+                const target=audit.ledgers.find(t=>t.id===c.id);
+                return Number.isSafeInteger(amount)&&!c.reason&&target&&minimum<=target.min&&target.actual>=minimum?
+                    {...c,previous:amount,minimum}:null;
+            });
+            if(continuity.some(c=>c===null))return unresolved('AUTOMATIC_TOPOLOGY_PREDECESSOR_FLOOR_REVIEW_REQUIRED',{step,week:i+1});
+            w.doseContinuity=continuity;w.audit=audit;
+            const current=bySlot(w),old=previous&&bySlot(previous);
+            const matches=([id,row],other)=>other?.get(id)?.dayId===row.dayId&&other.get(id).exercise.exerciseId===row.exercise.exerciseId;
+            w.rosterChanges=old?{retained:[...current].filter(r=>matches(r,old)).map(([id])=>id),
+                added:[...current].filter(r=>!matches(r,old)).map(([id])=>id),
+                removed:[...old].filter(r=>!matches(r,current)).map(([id])=>id)}:null;
+            w.evidence={kind:'reviewed_automatic_topology_v1',exactRosterAudit:true,steps:step+1};
+            previous=w;
+        }
+    }
+    return {...built,proposal:{...built.proposal,weeks}};
+}
+async function reviewAutomaticTopologyEdit(workspace,request,source,saved){
+    const q=request.topologyEdit,catalog=request.catalog,oldConstruction=saved.construction;
+    if(source.weeks.some(w=>w.status!=='planned'||w.protectedSlotIds.length||w.reviewedPairEdit||w.reviewedExerciseOrder||
+        w.exerciseSwapSelections?.length||w.accessoryRecoverySlotIds?.length||w.sessions.some(d=>d.executionGroups?.length||
+            d.exercises.some(e=>manual(e)||e.reviewedPrescription||e.prescription.restAdjustment)))||
+        source.weeks.some(w=>w.blockId!==q.blockId)||source.preferences.automaticPairing&&source.preferences.automaticPairing!=='none')
+        return fail('EXACT_UNISSUED_ORDINARY_TOPOLOGY_BLOCK_REQUIRED');
+    const baseline=rebuildReviewedAutomaticTopology(oldConstruction.input);
+    const sameBuilt=(old,built)=>!!built&&same(executable(old),executable(built))&&same(old.rows,built.rows)&&
+        same(auditSorted(old.audit),auditSorted(built.audit))&&same(old.constructionLimits,built.constructionLimits)&&
+        same(old.doseContinuity??null,built.doseContinuity??null);
+    if(baseline.status!=='cycle_constructed_for_review'||baseline.proposal.weeks.length!==source.weeks.length||
+        source.weeks.some((w,i)=>!sameBuilt(w,baseline.proposal.weeks[i])))
+        return fail('EXACT_AUTOMATIC_TOPOLOGY_SOURCE_RECONSTRUCTION_REQUIRED',baseline.reason??null);
+    const construction=structuredClone(oldConstruction);
+    construction.input.reviewedTopologyEdits=[...(construction.input.reviewedTopologyEdits??[]),structuredClone(q)];
+    const rebuilt=rebuildReviewedAutomaticTopology(construction.input);
+    if(rebuilt.status!=='cycle_constructed_for_review')return fail(rebuilt.reason,rebuilt.detail);
+    const next=structuredClone(source),diff=[];
+    for(const [i,old] of source.weeks.entries()){
+        const generated=rebuilt.proposal.weeks[i],a=bySlot(old),b=bySlot(generated),prior=a?.get(q.slotId),after=b?.get(q.slotId);
+        if(!a||!b||!same(old.constructionLimits,generated.constructionLimits)||
+            !same([...a].filter(([id])=>id!==q.slotId).sort((x,y)=>order(x[0],y[0])),
+                [...b].filter(([id])=>id!==q.slotId).sort((x,y)=>order(x[0],y[0])))||
+            old.sessions.some((d,j)=>!same(d.exercises.filter(e=>e.slotId!==q.slotId),generated.sessions[j]?.exercises.filter(e=>e.slotId!==q.slotId)))||
+            (q.action==='add'?!!prior||!after||after.dayId!==q.dayId||after.exercise.exerciseId!==q.exerciseId||after.exercise.sets!==q.sets:
+                q.action==='remove'?!prior||!!after:!prior||!after||after.dayId!==q.dayId||!same(prior.exercise,after.exercise)))
+            return fail('TOPOLOGY_UNRELATED_PRESCRIPTION_CHANGED',old.id);
+        const week={...structuredClone(generated),id:old.id,status:'planned',protectedSlotIds:[]};
+        next.weeks[i]=week;
+        diff.push({kind:'program_topology',action:q.action,weekId:old.id,slotId:q.slotId,from:prior??null,to:after??null,
+            previousSets:old.audit.workingSets,proposedSets:week.audit.workingSets,previousDays:old.audit.days,proposedDays:week.audit.days,
+            previousLedgers:old.audit.ledgers,proposedLedgers:week.audit.ledgers});
+    }
+    next.revision++;next.constructionRecipe=await captureConstructionRecipe(next,construction);
+    if(!validateWorkspace({...workspace,plans:workspace.plans.map(p=>p.id===next.id?next:p)}))
+        return fail('INVALID_PROGRAM_TOPOLOGY_WORKSPACE');
+    return envelopeReview(workspace,request,source,next,diff,source.weeks.map(w=>w.id),
+        {topologyEditRequest:structuredClone(request),exactCanonicalReconstruction:true,recipeUpdated:true,ordinaryAutomatic:true});
+}
 // Automatic same-dose effort ownership is not a new allocation problem.
 // Reserving an entire high-volume roster in constructive search can add
 // otherwise optional work or change the solver path. Rebuild the original
@@ -1446,7 +1593,7 @@ async function exactAutomaticEffortReplay(plan,construction,{allowPristine=false
         return null;
     const saved=await restoreSavedConstruction(plan,construction.input.catalog);
     if(saved.status!=='saved_construction_ready'||!same(saved.construction,construction))return null;
-    const generated=planAutomaticCycle(construction.input);
+    const generated=rebuildReviewedAutomaticTopology(construction.input);
     if(generated.status!=='cycle_constructed_for_review'||generated.proposal.weeks.length!==plan.weeks.length)return null;
     const catalog=construction.input.catalog,edited=[];
     for(const [i,old] of plan.weeks.entries()){
@@ -1498,8 +1645,9 @@ async function reviewProgramTopologyEdit(workspace,request,source){
             remove:'action,blockId,slotId',move:'action,blockId,dayId,slotId'}[q.action]))
         return fail('EXACT_FINITE_TOPOLOGY_SCOPE_REQUIRED');
     const saved=await restoreSavedConstruction(source,catalog);
-    if(saved.status!=='saved_construction_ready'||saved.construction.kind!=='explicit'||!same(saved.construction.input.catalog,catalog))
+    if(saved.status!=='saved_construction_ready'||!same(saved.construction.input.catalog,catalog))
         return fail('EXACT_EXPLICIT_TOPOLOGY_RECIPE_REQUIRED');
+    if(saved.construction.kind==='automatic')return reviewAutomaticTopologyEdit(workspace,request,source,saved);
     const construction=structuredClone(saved.construction),phase=construction.input.phases.find(p=>p.id===q.blockId),
         block=source.weeks.filter(w=>w.blockId===q.blockId);
     if(!phase||!block.length||block.some(w=>w.status!=='planned')||
@@ -1600,7 +1748,7 @@ async function reviewProgramPrescriptionReset(workspace,request,source){
     const before=auditFixedSwapWeek(old,request.catalog);
     if(!before||before.status!=='pass'||!same(auditSorted(before),auditSorted(old.audit)))
         return fail('PROGRAM_RESET_SOURCE_AUDIT_MISMATCH');
-    const built=saved.construction.kind==='automatic'?planAutomaticCycle(saved.construction.input):planCycle(saved.construction.input);
+    const built=saved.construction.kind==='automatic'?rebuildReviewedAutomaticTopology(saved.construction.input):planCycle(saved.construction.input);
     const reference=built.status==='cycle_constructed_for_review'&&built.proposal.weeks.find(w=>
         w.blockId===old.blockId&&w.weekInBlock===old.weekInBlock&&w.absoluteWeek===old.absoluteWeek);
     const canonical=reference&&reference.sessions.find(s=>s.dayId===q.dayId)?.exercises.find(e=>e.slotId===q.slotId);
@@ -3471,6 +3619,17 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
         if(op==='edit_program_batch')return reviewProgramBatch(workspace,request,source);
         if(op==='reset_program_prescription')return reviewProgramPrescriptionReset(workspace,request,source);
         if(op==='edit_program_topology')return reviewProgramTopologyEdit(workspace,request,source);
+        const recordedTopology=source?.constructionRecipe?.input?.reviewedTopologyEdits;
+        if(recordedTopology!==undefined||request.construction?.input?.reviewedTopologyEdits!==undefined){
+            if(request.construction!==undefined){
+                const saved=recordedTopology!==undefined&&await restoreSavedConstruction(source,request.construction.input?.catalog);
+                if(!['optimize','refresh','restart','duplicate'].includes(op)||workspace.activeWorkout||
+                    request.targetPolicyVersion!==source?.policyVersion||request.recordConstructionRecipe!==true||
+                    saved?.status!=='saved_construction_ready'||!same(saved.construction,request.construction))
+                    return fail('EXACT_REVIEWED_AUTOMATIC_TOPOLOGY_RECONSTRUCTION_REQUIRED');
+            }else if(!['rename_program','configure_calendar','reschedule_calendar','configure_workout_reviews','edit_program_prescription'].includes(op))
+                return fail('REVIEWED_AUTOMATIC_TOPOLOGY_COMPOSITION_REQUIRED');
+        }
         // Same-recipe finite Optimize/Refresh can prove an exact authored
         // effort edit without asking a different solver path to allocate it.
         // A changed recipe, other operations or locked scope use existing rules.
@@ -4390,6 +4549,7 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
         const personalStrength=customPhaseAction&&source.preferences.goal==='powerbuilding'&&phaseSelection&&
             phaseSelection.fromPhase!==phaseSelection.nextPhase?{weeks:phaseSelection.weeks,catalog:constructionInput.catalog}:null;
         const result=request.construction.kind==='automatic'?
+            constructionInput.reviewedTopologyEdits!==undefined?rebuildReviewedAutomaticTopology(constructionInput):
             planAutomaticCycle(constructionInput,{allowConstrainedReview:exactAutomaticPersonalCopy||!source&&['create_program','create_cycle','create_continuous'].includes(op),
                 ...(personalStrength?{personalPhaseSource:constructionInput.predecessorWeek}:{})}):planCycle(constructionInput);
         if(result.status!=='cycle_constructed_for_review')return fail('CONSTRUCTION_UNRESOLVED',result);

@@ -1500,7 +1500,13 @@ test('exported finite topology options are exact, read-only and require fresh co
     const open=()=>createTrainingScreenSession(createBrowserTrainingController(store),{today:()=>fixture.today,
         clock:()=>fixture.clock,newId:()=>fixture.nextIdPrefix+(++serial)});
     const screen=open();await screen.read();const origin=structuredClone(state),q=fixture.topologyExample;
-    const read=()=>screen.readProgramTopologyOptions({workspaceRevision:state.revision,blockId:q.blockId});
+    const discoveryMs=[];
+    const read=async()=>{
+        const started=performance.now();
+        const result=await screen.readProgramTopologyOptions({workspaceRevision:state.revision,blockId:q.blockId});
+        discoveryMs.push({revision:state.revision,ms:Math.round(performance.now()-started)});
+        return result;
+    };
     const options=await read();assert.equal(options.status,'program_topology_options_ready');
     const day=options.days.find(d=>d.dayId===q.dayId),candidate=day.addCandidates.find(e=>e.exerciseId===q.exerciseId);
     assert.deepEqual(candidate.allowedSets,[2]);assert.equal(candidate.slotId,q.slotId);
@@ -1525,7 +1531,7 @@ test('exported finite topology options are exact, read-only and require fresh co
     const moved=state.plans[0].weeks[0].sessions.find(d=>d.dayId==='second');
     assert.ok(moved.exercises.some(e=>e.slotId===q.slotId));
     console.log('M3E_FINITE_TOPOLOGY_OPTIONS_FIXTURE',JSON.stringify({exactSetBounds:true,readOnly:true,staleRefused:true,
-        mandatoryRemovalRefused:true,addMoveRemove:true,threeCommits:true,coldUndo:true}));
+        mandatoryRemovalRefused:true,addMoveRemove:true,threeCommits:true,coldUndo:true,discoveryMs}));
 });
 
 

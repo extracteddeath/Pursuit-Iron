@@ -2857,12 +2857,12 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
                 return fail('EXACT_INDEPENDENT_COPY_REVIEW_REQUIRED');
         }
         // Independently authored finite isolation rows may use the same
-        // reviewed, dose-preserving rest and adjacent order edits as
-        // mapped personal rows. The existing edit-specific audit, saved
+        // reviewed, dose-preserving rest, adjacent order and pairing edits
+        // as mapped personal rows. Existing audit, pair eligibility,
         // recipe and exact application checks still own each mutation.
         const independentFiniteLayoutEdit=!!source?.customCatalogSnapshots?.some(s=>s.schemaVersion===3)&&
             !source.continuous&&!source.archivedBlocks?.length&&source.constructionRecipe?.kind==='explicit'&&
-            ['edit_program_rest','reorder_exercises'].includes(op);
+            ['edit_program_rest','reorder_exercises','edit_exercise_pair'].includes(op);
         if(source?.customCatalogSnapshots?.some(s=>s.schemaVersion===3)&&!finitePersonalCopy&&!independentFiniteLayoutEdit&&
             !['optimize','refresh','rename_program','configure_calendar','reschedule_calendar','configure_workout_reviews'].includes(op))
             return fail('EXPLICIT_INDEPENDENT_PLANNED_SCOPE_REQUIRED');

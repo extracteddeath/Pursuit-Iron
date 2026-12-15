@@ -400,6 +400,25 @@ for(const mixed of [false,true])test('finite explicit mapped personal copy'+(mix
         assert.deepEqual(restoreWorkout(wrongWorkout).state,wrongWorkout);
         wrongDose.finishedWorkouts[wrongDose.finishedWorkouts.length-1]=wrongWorkout;
         wrongDose.coachingReceipts=wrongDose.coachingReceipts.filter(r=>r.workoutId!==wrongWorkout.workoutId).concat(alternatePrior);
+        // Same identities, catalog and six sets, but a different authored
+        // effort curve. A real two-week program finishes at RIR 0 in week
+        // two, whereas the original four-week program prescribes RIR 1.
+        const differentEffort=structuredClone(create);
+        differentEffort.construction.input.phases[0].weeks=2;
+        let effortBranch=await apply(initial,await reviewPlanOperation(initial,differentEffort)),effortPrior=null;
+        for(const [i,day] of ['2026-12-01','2026-12-08'].entries()){
+            const done=train(effortBranch,original.id,day,'independent-guided-'+i,{first:i===0,expectedPrior:effortPrior});
+            effortBranch=done.workspace;effortPrior=done.receipts;
+        }
+        const effortWrong=structuredClone(branch),effortWorkout=effortBranch.finishedWorkouts[1],originalWorkout=branch.finishedWorkouts[1];
+        assert.equal(effortWorkout.workoutId,originalWorkout.workoutId);
+        assert.equal(effortWorkout.issuance.weekId,originalWorkout.issuance.weekId);
+        assert.deepEqual(restoreWorkout(effortWorkout).state,effortWorkout);
+        assert.equal(effortWorkout.issuance.exercises.reduce((n,e)=>n+e.targets.filter(t=>t.kind==='working').length,0),6);
+        assert.deepEqual(effortWorkout.issuance.exercises.map(e=>e.customCatalog),originalWorkout.issuance.exercises.map(e=>e.customCatalog));
+        assert.notEqual(effortWorkout.issuance.exercises[0].progressionContext.rir,originalWorkout.issuance.exercises[0].progressionContext.rir);
+        effortWrong.finishedWorkouts[1]=effortWorkout;
+        effortWrong.coachingReceipts=effortWrong.coachingReceipts.filter(r=>r.workoutId!==effortWorkout.workoutId).concat(effortPrior);
         const store={read:async()=>structuredClone(branch),compareAndSwap:async(expected,next)=>{
             if(expected.revision!==branch.revision||expected.fingerprint!==await fingerprint(branch))return false;
             branch=structuredClone(next);return true;
@@ -422,6 +441,12 @@ for(const mixed of [false,true])test('finite explicit mapped personal copy'+(mix
                 const wrong=await reviewPlanOperation(wrongDose,direct);
                 assert.notEqual(wrong.status,'operation_review',JSON.stringify(wrong).slice(0,3000));
                 console.log('M3E_INDEPENDENT_MAINTENANCE_WRONG_DOSE',JSON.stringify({alternateActualWorkouts:4,alternateWorkingSets:16,sourceExpectedSets:6,alternateLastSets:4,replayable:true,refused:true,reason:wrong.reason}));
+                const effortRefusal=await reviewPlanOperation(effortWrong,direct);
+                assert.equal(effortRefusal.reason,'EXACT_INDEPENDENT_MAINTENANCE_EVIDENCE_REQUIRED',JSON.stringify(effortRefusal).slice(0,3000));
+                assert.equal(effortRefusal.detail,'EXACT_INDEPENDENT_PLANNED_RECEIPTS_REQUIRED');
+                console.log('M3E_INDEPENDENT_MAINTENANCE_WRONG_EFFORT',JSON.stringify({alternateActualWorkouts:2,alternateActualSets:12,
+                    sameIdentity:true,sameDose:true,sameCatalog:true,expectedRir:originalWorkout.issuance.exercises[0].progressionContext.rir,
+                    alternateRir:effortWorkout.issuance.exercises[0].progressionContext.rir,replayable:true,refused:true}));
             }
             const missing=structuredClone(branch);missing.finishedWorkouts.pop();
             assert.notEqual((await reviewPlanOperation(missing,direct)).status,'operation_review');

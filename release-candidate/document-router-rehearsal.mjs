@@ -21,6 +21,28 @@ async function get(name,store,key,create=false){
         r.onsuccess=()=>v=r.result;t.oncomplete=()=>resolve(v);t.onabort=()=>reject(t.error);
     });}finally{db.close();}
 }
+async function authority(){
+    const db=await open('pursuit-iron-rewrite-workspace-v1');
+    try{return await new Promise((resolve,reject)=>{
+        const t=db.transaction('workspace','readonly'),store=t.objectStore('workspace');
+        const p=store.get('app-update-code-pointer-rehearsal-v1'),b=store.get('app-update-write-barrier-v1'),w=store.get('current');
+        t.oncomplete=()=>{
+            try{
+                const pointer=p.result,barrier=b.result,raw=JSON.parse(w.result);
+                if(pointer?.schema!==1||!['probation','healthy','rolled_back'].includes(pointer.state)||
+                    !/^[a-f0-9]{64}$/.test(pointer.token??'')||raw.schemaVersion!==1)
+                    throw Error('POINTER_INVALID');
+                if(pointer.state==='probation'||barrier!==undefined){
+                    if(barrier?.schema!==1||barrier.token!==pointer.token||barrier.revision!==raw.workspace.revision||
+                        barrier.fingerprint!==raw.fingerprint||raw.workspace.activeWorkout)
+                        throw Error('PROBATION_BARRIER_INVALID');
+                }
+                resolve({pointer,barrier,revision:raw.workspace.revision,fingerprint:raw.fingerprint});
+            }catch(error){reject(error);}
+        };
+        t.onabort=()=>reject(t.error??Error('POINTER_READ_ABORTED'));
+    });}finally{db.close();}
+}
 async function pin(id,value){
     if(!id)throw Error('DOCUMENT_ID_REQUIRED');
     const db=await open(PIN_DB,true);
@@ -70,6 +92,9 @@ self.addEventListener('message',e=>{
             const client=await self.clients.get(e.source?.id);
             const pinned=await get(PIN_DB,'pins',e.source?.id,true);
             if(!client||new URL(client.url).pathname!==APP||pinned?.route!==APP)throw Error('DOCUMENT_SCOPE_INVALID');
+            const {pointer}=await authority();
+            if(pointer.token!==pinned.token||pointer.active!==pinned.releaseId||
+                pointer.activeManifest!==pinned.manifestFingerprint)throw Error('DOCUMENT_SELECTION_STALE');
             await checkedRecord(pinned.releaseId,pinned.manifestFingerprint);
             e.ports[0].postMessage({releaseId:pinned.releaseId,committed:true,rehearsal:true});
         }catch{e.ports[0].postMessage({committed:false});}
@@ -85,9 +110,8 @@ self.addEventListener('fetch',e=>{
         try{
             if(e.request.method!=='GET'||u.search||u.hash)throw Error('ROUTE_SCOPE_INVALID');
             if(e.request.mode==='navigate'&&[PREFIX,APP].includes(u.pathname)){
-                const p=await get('pursuit-iron-rewrite-workspace-v1','workspace','app-update-code-pointer-rehearsal-v1');
-                if(p?.schema!==1||!['probation','healthy','rolled_back'].includes(p.state))throw Error('POINTER_INVALID');
-                const pinned={releaseId:p.active,manifestFingerprint:p.activeManifest,route:u.pathname};
+                const {pointer:p}=await authority();
+                const pinned={releaseId:p.active,manifestFingerprint:p.activeManifest,route:u.pathname,token:p.token};
                 await checkedRecord(pinned.releaseId,pinned.manifestFingerprint);
                 await pin(e.resultingClientId,pinned);
                 if(u.pathname===APP)return response(await asset(pinned,'index.html'),'index.html');

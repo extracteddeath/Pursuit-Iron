@@ -1428,6 +1428,61 @@ async function reviewProgramRest(workspace,request,source){
 // Manual prescriptions are explicit week-local changes, never a new
 // construction algorithm. A fixed-roster audit and exact saved-recipe
 // reconstruction must both succeed. The review does not write anything.
+// Automatic same-dose effort ownership is not a new allocation problem.
+// Reserving an entire high-volume roster in constructive search can add
+// otherwise optional work or change the solver path. Rebuild the original
+// automatic recipe independently; replay ONLY the canonical RIR change,
+// and require every executable row, bound, continuity ledger and audit to
+// match. No modified input, alternative roster or relaxed floor is used.
+async function exactAutomaticEffortReplay(plan,construction,{allowPristine=false}={}){
+    if(!plan||construction?.kind!=='automatic'||plan.continuous||plan.customCatalogSnapshots||
+        plan.archivedBlocks?.length||plan.futureBlockIntent||plan.peakEvent||
+        plan.trainingMaxBases?.length||plan.percentageRecalibrations?.length||
+        plan.legacyContinuousRehearsal||plan.legacyPercentageMigration||
+        plan.weeks.some(w=>w.status==='issued'||w.reviewedPairEdit||w.reviewedExerciseOrder||
+            w.exerciseSwapSelections?.length||w.accessoryRecoverySlotIds?.length||
+            w.coachPhaseDecision||w.coachRecoveryDecision||w.volumeExperiment||w.renewedTopologyDecision||
+            w.sessions.some(d=>d.executionGroups?.length||d.exercises.some(e=>e.prescription?.restAdjustment))))
+        return null;
+    const saved=await restoreSavedConstruction(plan,construction.input.catalog);
+    if(saved.status!=='saved_construction_ready'||!same(saved.construction,construction))return null;
+    const generated=planAutomaticCycle(construction.input);
+    if(generated.status!=='cycle_constructed_for_review'||generated.proposal.weeks.length!==plan.weeks.length)return null;
+    const catalog=construction.input.catalog,edited=[];
+    for(const [i,old] of plan.weeks.entries()){
+        const base=structuredClone(generated.proposal.weeks[i]);
+        if(!same(topology(old),topology(base))||!same(old.rows,base.rows)||
+            !same(old.constructionLimits,base.constructionLimits)||
+            !same(old.doseContinuity??null,base.doseContinuity??null)||
+            !same(auditSorted(old.audit),auditSorted(base.audit)))return null;
+        const locks=new Set(base.protectedSlotIds??[]);
+        for(const day of old.sessions){
+            const target=base.sessions.find(d=>d.dayId===day.dayId);
+            if(!target||target.exercises.length!==day.exercises.length)return null;
+            for(const row of day.exercises){
+                const index=target.exercises.findIndex(e=>e.slotId===row.slotId),ref=target.exercises[index];
+                if(!ref)return null;
+                if(same(ref,row))continue;
+                if(old.status!=='planned'||row.userOwned!==true||row.protected||ref.userOwned||ref.protected||
+                    row.reviewedPrescription?.policyVersion!=='reviewed-program-prescription-v1'||
+                    row.reviewedPrescription.progression!=='engine'||row.reviewedPrescription.method!==undefined||
+                    Object.keys(row.reviewedPrescription).sort().join(',')!=='policyVersion,progression'||
+                    locks.has(row.slotId)||ref.exerciseId!==row.exerciseId||ref.sets!==row.sets||
+                    !same(ref.prescription.reps,row.prescription.reps)||ref.prescription.rir===row.prescription.rir||
+                    ref.prescription.progressionMethod!==row.prescription.progressionMethod)return null;
+                const replay=reviewedProgramPrescription({...base,status:'planned',protectedSlotIds:[...locks]},target,ref,catalog,
+                    {sets:row.sets,reps:row.prescription.reps,rir:row.prescription.rir});
+                if(!replay||!same(replay,row))return null;
+                target.exercises[index]=replay;locks.add(row.slotId);edited.push({weekId:old.id,slotId:row.slotId});
+            }
+        }
+        if(!same(executable(base),executable(old))||!same([...locks].sort(order),[...old.protectedSlotIds].sort(order)))return null;
+        const audit=auditFixedSwapWeek(old,catalog);
+        if(audit?.status!=='pass'||!same(auditSorted(audit),auditSorted(old.audit)))return null;
+    }
+    return edited.length||allowPristine?{kind:'exact_automatic_effort_replay',edited,exactExecutable:true,
+        exactAudit:true,exactConstraints:true,recipeFingerprint:await fingerprint(plan.constructionRecipe)}:null;
+}
 // Initial topology editing authority: an exact, authored finite block.
 // Recompile the whole original recipe with a single explicit visit change.
 // Existing dose, time, fatigue, equipment, visit and phase continuity
@@ -1587,9 +1642,10 @@ async function reviewProgramPrescriptionReset(workspace,request,source){
     next.constructionRecipe=await captureConstructionRecipe(next,saved.construction);
     const candidate={...workspace,plans:workspace.plans.map(p=>p.id===source.id?next:p)};
     if(!validateWorkspace(candidate))return fail('INVALID_PROGRAM_RESET_WORKSPACE');
+    const replayProof=await exactAutomaticEffortReplay(next,saved.construction,{allowPristine:true});
     const exact=structuredClone(next);
     for(const w of exact.weeks.slice(index))w.protectedSlotIds=[...new Set([...w.protectedSlotIds,...w.sessions.flatMap(s=>s.exercises.map(e=>e.slotId))])].sort(order);
-    const preflight=await reviewPlanOperation({...candidate,plans:candidate.plans.map(p=>p.id===exact.id?exact:p)},
+    const preflight=replayProof?{status:'operation_unchanged',evidence:replayProof}:await reviewPlanOperation({...candidate,plans:candidate.plans.map(p=>p.id===exact.id?exact:p)},
         {operation:'optimize',expectedWorkspaceRevision:workspace.revision,sourcePlanId:exact.id,expectedPlanRevision:exact.revision,
             targetPolicyVersion:exact.policyVersion,construction:saved.construction,scopeWeekIds:exact.weeks.slice(index).map(w=>w.id),
             retentionMode:'constructive',recordConstructionRecipe:true});
@@ -1696,7 +1752,9 @@ async function reviewProgramPrescription(workspace,request,source){
         {operation:'optimize',expectedWorkspaceRevision:workspace.revision,sourcePlanId:exact.id,expectedPlanRevision:exact.revision,
             targetPolicyVersion:exact.policyVersion,construction:saved.construction,scopeWeekIds:exact.weeks.slice(index).map(w=>w.id),
             retentionMode:'constructive',recordConstructionRecipe:true});
-    if(preflight.status!=='operation_unchanged')return fail('PROGRAM_PRESCRIPTION_EXACT_RECONSTRUCTION_REQUIRED',preflight.reason);
+    if(preflight.status!=='operation_unchanged')return fail('PROGRAM_PRESCRIPTION_EXACT_RECONSTRUCTION_REQUIRED',{
+        status:preflight.status,reason:preflight.reason??null,detail:preflight.detail??null,
+        diff:preflight.proposal?.diff?.map(d=>({weekId:d.weekId,previousSets:d.previousSets,proposedSets:d.proposedSets}))??null});
     return envelopeReview(workspace,request,source,next,[{kind:'program_prescription',weekId:week.id,week:week.absoluteWeek,dayId:q.dayId,slotId:q.slotId,
         exerciseId:row.exerciseId,previousSets:before.workingSets,proposedSets:after.workingSets,
         ...(resetMethod?{methodReset:true}:{}),
@@ -3412,6 +3470,23 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
         if(op==='edit_program_batch')return reviewProgramBatch(workspace,request,source);
         if(op==='reset_program_prescription')return reviewProgramPrescriptionReset(workspace,request,source);
         if(op==='edit_program_topology')return reviewProgramTopologyEdit(workspace,request,source);
+        // Same-recipe finite Optimize/Refresh can prove an exact authored
+        // effort edit without asking a different solver path to allocate it.
+        // A changed recipe, other operations or locked scope use existing rules.
+        if(['optimize','refresh'].includes(op)&&!workspace.activeWorkout&&
+            source?.constructionRecipe?.kind==='automatic'&&request.targetPolicyVersion===source.policyVersion&&
+            request.recordConstructionRecipe===true&&
+            ['construction,expectedPlanRevision,expectedWorkspaceRevision,operation,recordConstructionRecipe,scopeWeekIds,sourcePlanId,targetPolicyVersion',
+             'construction,expectedPlanRevision,expectedWorkspaceRevision,operation,recordConstructionRecipe,retentionMode,scopeWeekIds,sourcePlanId,targetPolicyVersion'].includes(Object.keys(request).sort().join(','))&&
+            (request.retentionMode===undefined||request.retentionMode==='constructive')&&
+            Array.isArray(request.scopeWeekIds)&&request.scopeWeekIds.length&&
+            new Set(request.scopeWeekIds).size===request.scopeWeekIds.length&&
+            request.scopeWeekIds.every(id=>source.weeks.some(w=>w.id===id&&w.status==='planned'))&&
+            source.weeks.some(w=>w.sessions.some(d=>d.exercises.some(e=>e.reviewedPrescription)))){
+            const proof=await exactAutomaticEffortReplay(source,request.construction);
+            if(proof)return {status:'operation_unchanged',reason:'NO_EXECUTABLE_OR_POLICY_CHANGE',proposal:null,
+                evidence:{...proof,operation:op,weekIds:[...request.scopeWeekIds]}};
+        }
         if(op==='advance_continuous'&&request.coachAction==='review_next_phase'&&source?.customCatalogSnapshots?.some(s=>s.schemaVersion===3))
             return reviewIndependentPeakExit(workspace,request,source);
         if(request.restartScope!==undefined){

@@ -1988,7 +1988,7 @@ for(const scenario of ['ordinary','anchored','phase','exercise-intent','exercise
                 configuration:{...configured.continuous,permissions:{...configured.continuous.permissions,phase:true}}});
             assert.equal(permission.status,'operation_review',JSON.stringify(permission).slice(0,3000));
             const granted=await accept(recovered,permission);assert.equal(granted.status,'operation_applied_for_persistence');recovered=granted.workspace;
-            const {compileCoachPhase}=await import('./coach-phase.mjs');
+            const {compileCoachPhase,auditCoachPhase}=await import('./coach-phase.mjs');
             const inputs=await deriveBrowserRenewalInputs(recovered.plans[0],EXERCISES,'semantic-strength');
             assert.equal(inputs.status,'renewal_inputs_ready');
             const bad=structuredClone(inputs.templates.review_next_phase.input);delete bad.phases[0].exerciseIntents;
@@ -2027,6 +2027,26 @@ for(const scenario of ['ordinary','anchored','phase','exercise-intent','exercise
                     assert.ok(t.shared*100>=t.previousSlots*60,JSON.stringify(t));
                     assert.ok(t.currentSlots<=t.previousSlots,JSON.stringify(t));
                 }
+                // A second independent audit checks realized rows, not
+                // only the solver options. Corrupt the forecast without
+                // ever writing it or weakening the original constraints.
+                const selection=proposal.review.proposal.transition.phaseSelection;
+                const baseline=planWeekHistory(recovered.plans[0]).find(w=>w.id===selection.productiveDoseBaselineWeekId);
+                assert.ok(baseline&&selection.semanticPhaseIntent===true);
+                assert.equal(auditCoachPhase(added,selection,baseline).status,'phase_audit_pass');
+                const badLedger=structuredClone(added);badLedger[0].audit.workingSets++;
+                assert.equal(auditCoachPhase(badLedger,selection,baseline).reason,'SEMANTIC_PHASE_REALIZED_DOSE_MISMATCH');
+                const fragmented=structuredClone(added),accessory=fragmented[0].sessions.flatMap(s=>s.exercises)
+                    .find(e=>['hypertrophy_isolation','hypertrophy_compound'].includes(e.prescription.role)&&e.sets>=2&&!e.userOwned&&!e.protected);
+                assert.ok(accessory);fragmented[0].audit.workingSets-=accessory.sets-1;accessory.sets=1;
+                assert.equal(auditCoachPhase(fragmented,selection,baseline).reason,'SEMANTIC_PHASE_FRAGMENTED_ACCESSORY_DOSE');
+                if(phase==='peak'){
+                    const altered=structuredClone(added);
+                    altered[1].sessions[0].intent='lower';
+                    assert.equal(auditCoachPhase(altered,selection,baseline).reason,'SEMANTIC_PHASE_REALIZED_TAPER_NOT_COMPARABLE');
+                }
+                console.log('M3E_SEMANTIC_REALIZED_PHASE_AUDIT',JSON.stringify({phase,phaseIndex,exactDose:true,
+                    fragmentedRefused:true,corruptedLedgerRefused:true,changedTaperScheduleRefused:phase==='peak'}));
                 await commitRenewal(proposal);
                 for(const operation of ['optimize','refresh']){
                     const current=recovered.plans[0],result=await reviewRenewedOrdinaryReconstruction(recovered,{operation,

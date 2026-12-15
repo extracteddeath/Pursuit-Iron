@@ -1987,7 +1987,8 @@ for(const scenario of ['ordinary','anchored','phase','exercise-intent','exercise
                     const before=rows(added[i]),after=rows(w),known=new Set(before.map(e=>e.id)),shared=after.filter(e=>known.has(e.id));
                     return {previousSlots:before.length,currentSlots:after.length,shared:shared.length,
                         familiarSets:shared.reduce((n,e)=>n+e.sets,0),currentSets:w.audit.workingSets,
-                        exactSlotRetry:w.evidence?.exactPeakSlotRetention??null};
+                        exactSlotRetry:w.evidence?.exactPeakSlotRetention??null,
+                        previousRows:before,currentRows:after,novelRows:after.filter(e=>!known.has(e.id))};
                 }):[];
                 console.log('M3E_SEMANTIC_PHASE_CONSTRUCTED',JSON.stringify({phase,weeklySets:doses.at(-1),applied:audit.applied.length,deferred:audit.deferred.length,taper}));
                 for(const t of taper){

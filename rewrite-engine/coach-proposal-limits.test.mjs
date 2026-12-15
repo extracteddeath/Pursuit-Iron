@@ -260,3 +260,28 @@ test('development exports retain actual injury, stale training max and completed
         console.log('M3E_NEW_SYNTHETIC_FIXTURE_MOUNT',JSON.stringify({scenario,stage,actualWorkouts:w.finishedWorkouts.length,readOnly:true,coldReplay:true}));
     }
 });
+
+
+test('development automatic minor boundary export mounts exact registered consent and can commit and Undo',async()=>{
+    const {buildAcceptanceFixture}=await import('./test-fixtures/export-fixture.mjs');
+    const fixture=await buildAcceptanceFixture('automatic_minor','completed_boundary');
+    let w=JSON.parse(JSON.stringify(fixture.workspace)),serial=0;
+    assert.equal(await fingerprint(w),fixture.workspaceFingerprint);
+    assert.equal(w.finishedWorkouts.length,10);assert.equal(w.plans[0].continuous.minorAutoEnabled,true);
+    const source=structuredClone(w),store={read:async()=>structuredClone(w),compareAndSwap:async(expected,next)=>{
+        if(expected.revision!==w.revision||expected.fingerprint!==await fingerprint(w))return false;
+        w=structuredClone(next);return true;
+    }};
+    const open=()=>createTrainingScreenSession(createBrowserTrainingController(store),{
+        today:()=>fixture.today,clock:()=>fixture.clock,newId:()=>fixture.nextIdPrefix+(++serial)});
+    let screen=open();await screen.read();
+    assert.equal(await fingerprint(w),fixture.workspaceFingerprint);
+    const result=await screen.applyAutomaticMinorCoachBoundary({workspaceRevision:w.revision});
+    assert.equal(result.status,'transaction_committed',JSON.stringify(result).slice(0,3000));
+    assert.equal(w.plans[0].weeks.at(-1).audit.workingSets,108);
+    assert.equal((await screen.undoPlanSettings({workspaceRevision:w.revision,accepted:true})).status,'transaction_undone');
+    w=JSON.parse(JSON.stringify(w));screen=open();await screen.read();
+    assert.equal((await screen.applyAutomaticMinorCoachBoundary({workspaceRevision:w.revision})).reason,'AUTOMATIC_MINOR_COACH_BOUNDARY_ALREADY_DECIDED');
+    assert.deepEqual(w.plans[0].weeks,source.plans[0].weeks);assert.deepEqual(w.coachingReceipts,source.coachingReceipts);
+    console.log('M3E_AUTOMATIC_MINOR_FIXTURE_MOUNT',JSON.stringify({actualWorkouts:10,registeredStock:true,commit:true,undo:true,coldNoReapply:true}));
+});

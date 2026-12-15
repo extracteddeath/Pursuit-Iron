@@ -153,8 +153,19 @@ self.addEventListener('message',e=>{
                 // Ordinary cold boots after selection have distinct document
                 // receipts and cannot overwrite that historical outcome.
                 const receiptKey=pointer.state==='probation'?'boot:'+pointer.token+':'+pinned.releaseId:'boot-document:'+client.id;
-                await pin(receiptKey,receipt);
-                if(barrier&&receipt.state==='healthy')await certifyHealthyBoot(receipt);
+                const prior=await get(PIN_DB,'pins',receiptKey,true);
+                // Do not change a first durable probation outcome. If its
+                // acknowledgement was interrupted, the same exact outcome
+                // can be acknowledged again, never replaced by a new state.
+                if(prior&&(prior.schema!==1||prior.token!==receipt.token||prior.releaseId!==receipt.releaseId||
+                    prior.manifestFingerprint!==receipt.manifestFingerprint||prior.revision!==receipt.revision||
+                    prior.fingerprint!==receipt.fingerprint||prior.pointerState!==receipt.pointerState||
+                    prior.state!==receipt.state))throw Error('BOOT_OUTCOME_CONFLICT');
+                // Certify before publishing a healthy receipt to the
+                // resolver. A crash between these stores cannot settle
+                // healthy without an authoritative unlock proof.
+                if(barrier&&receipt.state==='healthy')await certifyHealthyBoot(prior??receipt);
+                if(!prior)await pin(receiptKey,receipt);
                 e.ports[0].postMessage({recorded:true,releaseId:pinned.releaseId});
             }else e.ports[0].postMessage({releaseId:pinned.releaseId,committed:true,rehearsal:true});
         }catch{e.ports[0].postMessage({committed:false});}

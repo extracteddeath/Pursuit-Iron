@@ -1169,11 +1169,52 @@ test('automatic high-volume Custom personal selection copies preserve exact prod
                 expectedPlanRevision:committed.plans[0].revision,targetPolicyVersion:plan.policyVersion,
                 construction:restored.construction,recordConstructionRecipe:true,scopeWeekIds:plan.weeks.map(x=>x.id)});
             assert.ok(['operation_review','operation_unchanged'].includes(checked.status),JSON.stringify({operation,reason:checked.reason,detail:checked.detail}).slice(0,4000));
-            if(checked.status==='operation_review')for(const {prescriptionEdit:q} of batchEdits){
-                const row=checked.proposal.plan.weeks.find(x=>x.id===q.weekId).sessions.find(x=>x.dayId===q.dayId).exercises.find(x=>x.slotId===q.slotId);
-                assert.equal(row.prescription.rir,q.rir);assert.equal(row.sets,q.sets);
-            }
+            assert.equal(checked.status,'operation_unchanged',JSON.stringify({operation,reason:checked.reason,detail:checked.detail}).slice(0,4000));
+            assert.equal(checked.evidence?.kind,'exact_automatic_effort_replay');
+            assert.equal(checked.evidence.edited.length,2);
+            assert.equal(checked.evidence.exactConstraints,true);
+            assert.equal(checked.evidence.exactAudit,true);
         }
+        // The approved batch cannot be replaced with a rehashed envelope
+        // containing a different effort or a changed source prescription.
+        const forged=structuredClone(review);
+        const forgedEdit=batchEdits[0].prescriptionEdit;
+        forged.proposal.plan.weeks.find(x=>x.id===forgedEdit.weekId).sessions.find(x=>x.dayId===forgedEdit.dayId)
+            .exercises.find(x=>x.slotId===forgedEdit.slotId).prescription.rir=0;
+        forged.approvalFingerprint=await fingerprint(forged.proposal);
+        assert.notEqual((await applyPlanOperation(origin,forged,{accepted:true,fingerprint:forged.approvalFingerprint})).status,'operation_applied_for_persistence');
+        // Independently verify reset from this exact automatic recipe
+        // through the screen session, using a detached persisted branch.
+        let resetState=structuredClone(committed),resetWrites=0,resetSerial=0;
+        const resetStore={read:async()=>structuredClone(resetState),compareAndSwap:async(expected,next)=>{
+            if(expected.revision!==resetState.revision||expected.fingerprint!==await fingerprint(resetState))return false;
+            resetState=structuredClone(next);resetWrites++;return true;
+        }};
+        const {createTrainingScreenSession}=await import('./browser-training-screen.mjs');
+        const {createBrowserTrainingController}=await import('./browser-training-controller.mjs');
+        const openReset=()=>createTrainingScreenSession(createBrowserTrainingController(resetStore),{today:()=> '2026-12-08',
+            clock:()=>({wallMs:Date.parse('2026-12-08T15:00Z'),elapsedMs:0,timebaseId:'automatic-reset-screen'}),
+            newId:()=> 'automatic-reset-screen-'+(++resetSerial)});
+        const resetSession=openReset();
+        const resetView=await resetSession.read();assert.equal(resetView.status,'training_screen_ready',JSON.stringify(resetView).slice(0,1500));
+        const {weekId,dayId,slotId}=batchEdits[0].prescriptionEdit;
+        const reset=await resetSession.reviewPlanSettings({workspaceRevision:resetState.revision,kind:'reset_program_prescription',
+            prescriptionReset:{weekId,dayId,slotId}});
+        assert.equal(reset.status,'operation_review',JSON.stringify({reason:reset.reason,detail:reset.detail}).slice(0,3000));
+        assert.equal(resetWrites,0);
+        assert.equal((await resetSession.acceptPlanSettings({accepted:true,fingerprint:reset.approvalFingerprint})).status,'transaction_committed');
+        assert.equal(resetWrites,1);
+        const findRow=p=>p.weeks.find(x=>x.id===weekId).sessions.find(x=>x.dayId===dayId).exercises.find(x=>x.slotId===slotId);
+        assert.deepEqual(findRow(resetState.plans[0]),findRow(plan));
+        const other=batchEdits[1].prescriptionEdit;
+        assert.equal(resetState.plans[0].weeks.find(x=>x.id===other.weekId).sessions.find(x=>x.dayId===other.dayId)
+            .exercises.find(x=>x.slotId===other.slotId).prescription.rir,other.rir);
+        resetState=JSON.parse(JSON.stringify(resetState));const coldReset=openReset();await coldReset.read();
+        const undoReset=await coldReset.readPlanUndo({workspaceRevision:resetState.revision});
+        assert.equal(undoReset.status,'plan_undo_available');
+        assert.equal((await coldReset.undoPlanSettings({workspaceRevision:resetState.revision,operationId:undoReset.operationId,accepted:true})).status,'transaction_undone');
+        assert.equal(resetWrites,2);assert.deepEqual(resetState.plans,committed.plans.map(p=>({...p,revision:p.revision+2})));
+        console.log('M3E_SCREEN_AUTOMATIC_RESET',JSON.stringify({canonicalRow:true,otherEditRetained:true,oneCommit:true,coldUndo:true}));
         state=JSON.parse(JSON.stringify(state));
         assert.equal((await undoPlanCommit(db,{operationId:'ordinary-auto-batch',undoId:'undo-ordinary-auto-batch',
             expectedWorkspaceRevision:state.revision,accepted:true})).status,'transaction_undone');

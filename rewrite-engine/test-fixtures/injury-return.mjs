@@ -139,6 +139,12 @@ export async function runInjuryReturnJourney({stopAt}={}){
     const attempt=startScheduledWorkout(saved,next);
     assert.equal(attempt.reason,'LOAD_REVIEW_REQUIRED',JSON.stringify(attempt));
     assert.equal(attempt.detail?.reviewed?.reason??attempt.detail?.reason,'NON_COMPARABLE_EXPOSURE_REVIEW_REQUIRED',JSON.stringify(attempt));
+    assert.deepEqual(attempt.detail.injuryReturnAvailability,{
+        inventory:{kind:'grid',unit:'lb',minimum:20,maximum:100,increment:2.5},maximumReviewLoad:30,
+        referenceId:curl.receiptId,requiresAthleteSelection:true,medicalSafetyEstablished:false,mayAutoApply:false});
+    const unresolvedStart=startScheduledWorkout(done.workspace,{...next,expectedWorkspaceRevision:done.workspace.revision,
+        expectedPlanRevision:done.workspace.plans[0].revision});
+    assert.equal(unresolvedStart.detail?.injuryReturnAvailability,undefined);
     assert.equal(saved.activeWorkout,null);
     assert.equal(saved.coachingReceipts.length,2);
     if(stopAt==='return_boundary')return {schemaVersion:1,synthetic:true,scenario:'injury_return',stage:stopAt,

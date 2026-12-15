@@ -571,7 +571,23 @@ for(const mixed of [false,true])test('finite explicit mapped personal copy'+(mix
             assert.equal((await cold.undoPlanSettings({workspaceRevision:recoveryBranch.revision,operationId:undo.operationId,accepted:true})).status,'transaction_undone');
             assert.deepEqual({...recoveryBranch.plans[0],revision:source.revision},source);
             assert.deepEqual(recoveryBranch.finishedWorkouts,before.finishedWorkouts);assert.deepEqual(recoveryBranch.coachingReceipts,before.coachingReceipts);
-            const done=train(committed,recoveryId,today,'independent-recovery-actual-'+i,{checkReference:false,physicalInventory:fineInventory,
+            let issuanceBranch=committed;
+            if(i===0||i===3||i===6){
+                const old=committed.plans[0],name='Independent recovery renamed '+i;
+                const rename={operation:'rename_program',sourcePlanId:old.id,expectedWorkspaceRevision:committed.revision,
+                    expectedPlanRevision:old.revision,targetPolicyVersion:old.policyVersion,programName:name};
+                issuanceBranch=await apply(committed,await reviewPlanOperation(committed,rename));
+                assert.equal(issuanceBranch.plans[0].preferences.name,name);
+                assert.deepEqual(issuanceBranch.plans[0].weeks,old.weeks);
+                assert.deepEqual(issuanceBranch.coachingReceipts,committed.coachingReceipts);
+                recoveryBranch=JSON.parse(JSON.stringify(issuanceBranch));const named=open();await named.read();await named.select(recoveryId);
+                for(const operation of ['optimize','refresh']){
+                    const checked=await named.reviewReconstruction({workspaceRevision:recoveryBranch.revision,operation});
+                    assert.equal(checked.status,'operation_unchanged',JSON.stringify({i,operation,checked}).slice(0,5000));
+                }
+                issuanceBranch=recoveryBranch;
+            }
+            const done=train(issuanceBranch,recoveryId,today,'independent-recovery-actual-'+i,{checkReference:false,physicalInventory:fineInventory,
                 miss:i===4||i===5,approveRestoration:action==='review_productive_restoration'});
             recoveryBranch=done.workspace;
             assert.deepEqual(recoveryBranch.finishedWorkouts.slice(0,before.finishedWorkouts.length),before.finishedWorkouts);
@@ -1252,6 +1268,29 @@ test('independent guided Custom compound and isolation roster preserves advanced
     const restartRequest={operation:'restart',sourcePlanId:source.id,expectedWorkspaceRevision:w.revision,
         expectedPlanRevision:source.revision,targetPolicyVersion:source.policyVersion,newPlanId:'independent-restart-direct',
         calendar:{mode:'flexible'},restartScope:'original_round'};
+    // Two actual reviewed metadata edits after four completed renewals.
+    let renamed=structuredClone(w);
+    for(const name of ['Advanced independent revised','Advanced independent current']){
+        const p=renamed.plans[0],q={operation:'rename_program',sourcePlanId:p.id,expectedWorkspaceRevision:renamed.revision,
+            expectedPlanRevision:p.revision,targetPolicyVersion:p.policyVersion,programName:name};
+        const reviewed=await reviewPlanOperation(renamed,q);
+        assert.equal(reviewed.status,'operation_review',JSON.stringify(reviewed).slice(0,3000));
+        const applied=await applyPlanOperation(renamed,reviewed,{accepted:true,fingerprint:reviewed.approvalFingerprint});
+        assert.equal(applied.status,'operation_applied_for_persistence',JSON.stringify(applied).slice(0,3000));renamed=applied.workspace;
+    }
+    renamed=JSON.parse(JSON.stringify(renamed));
+    assert.deepEqual(renamed.finishedWorkouts,beforeRestart.finishedWorkouts);
+    assert.deepEqual(renamed.coachingReceipts,beforeRestart.coachingReceipts);
+    const renamedRequest={...restartRequest,expectedWorkspaceRevision:renamed.revision,expectedPlanRevision:renamed.plans[0].revision};
+    const renamedRestart=await reviewPlanOperation(renamed,renamedRequest);
+    assert.equal(renamedRestart.status,'operation_review',JSON.stringify(renamedRestart).slice(0,5000));
+    assert.equal(renamedRestart.proposal.plan.preferences.name,'Advanced independent current');
+    assert.equal(renamedRestart.proposal.transition.independentRecoveryMaintenanceDecisionsReplayed,4);
+    assert.equal(renamedRestart.proposal.plan.independentNameHistory,undefined);
+    const forgedName=structuredClone(renamed);forgedName.plans[0].independentNameHistory[0].previousName='forged historical name';
+    forgedName.plans[0].independentNameHistory[0].hadName=true;
+    assert.notEqual((await reviewPlanOperation(forgedName,renamedRequest)).status,'operation_review');
+    console.log('M3E_INDEPENDENT_METADATA_LINEAGE',JSON.stringify({reviewedRenames:2,historicalDecisionsReplayed:4,actualSourceWorkouts:18,actualSourceSets:528,forgedNameRefused:true,currentNamePreserved:true,noCopiedNameHistory:true}));
     const corrupt=structuredClone(w);corrupt.plans[0].weeks[2].coachRecoveryDecision.nativeReplay.constraintsFingerprint='0'.repeat(64);
     assert.equal((await restoreSavedConstruction(corrupt.plans[0],EXERCISES)).status,'saved_construction_ready');
     assert.notEqual((await reviewPlanOperation(corrupt,restartRequest)).status,'operation_review');

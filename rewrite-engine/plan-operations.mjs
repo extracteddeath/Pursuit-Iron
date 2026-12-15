@@ -88,6 +88,40 @@ const calendarUpdates=new Set(['configure_calendar','reschedule_calendar']);
 const updates=new Set([...edits,...continuousUpdates,...calendarUpdates,'advance_legacy_queued_round','configure_peak_event','configure_training_max','rebind_percentage_equipment','recalibrate_percentage','renew_531_wave','resolve_volume_experiment','remove_planned_deload','edit_exercise_pair','reorder_exercises','edit_program_rest','edit_program_prescription','configure_workout_reviews','rename_program','manage_library_disposition','configure_future_intent','advance_future_intent','advance_future_topology','configure_phase_strategy']);
 const copies=new Set(['restart','duplicate','restart_archived']);
 const locked=new Set(['issued','completed']);
+// Display-name changes are metadata, but the historical recipe hash
+// binds the original preferences. Retain only reviewed name transitions;
+// no inferred missing names and no relaxation of exact recipe authority.
+function validIndependentNameHistory(plan){
+    const history=plan.independentNameHistory;
+    if(history===undefined)return true;
+    if(!Array.isArray(history)||!history.length||history.length>104)return false;
+    let prior=null;
+    for(const row of history){
+        if(!row||Object.keys(row).sort().join(',')!=='hadName,name,previousName,resultRevision'||
+            !int(row.resultRevision,2,plan.revision)||typeof row.hadName!=='boolean'||
+            typeof row.name!=='string'||!row.name.length||row.name.length>80||
+            !(row.previousName===null||typeof row.previousName==='string')||
+            !row.hadName&&row.previousName!==null||
+            row.hadName&&row.previousName===row.name||
+            prior&&(row.resultRevision<=prior.resultRevision||!row.hadName||row.previousName!==prior.name))return false;
+        prior=row;
+    }
+    return Object.hasOwn(plan.preferences,'name')&&plan.preferences.name===prior.name;
+}
+function independentHistoricalBoundary(source,revision,weeks){
+    if(!validIndependentNameHistory(source)||!int(revision,1,source.revision))return null;
+    const boundary={...structuredClone(source),revision,weeks:structuredClone(weeks)};
+    const history=source.independentNameHistory??[];
+    for(const row of [...history].reverse()){
+        if(row.resultRevision<=revision)break;
+        if(row.hadName)boundary.preferences.name=row.previousName;
+        else delete boundary.preferences.name;
+    }
+    const retained=history.filter(row=>row.resultRevision<=revision);
+    if(retained.length)boundary.independentNameHistory=structuredClone(retained);
+    else delete boundary.independentNameHistory;
+    return validIndependentNameHistory(boundary)?boundary:null;
+}
 export function validateWorkspace(w){
     if(!w||!int(w.revision,0,Number.MAX_SAFE_INTEGER-1)||!Array.isArray(w.plans)||w.plans.length>1000)return false;
     const ids=new Set();
@@ -96,6 +130,7 @@ export function validateWorkspace(w){
             !key(p.policyVersion)||!p.preferences||typeof p.preferences!=='object'||
             !Array.isArray(p.weeks)||!int(p.weeks.length,1,104))return false;
         if(p.libraryDisposition!==undefined&&!['archived','deleted'].includes(p.libraryDisposition))return false;
+        if(!validIndependentNameHistory(p))return false;
         if(p.continuous!==undefined&&!validContinuous(p.continuous))return false;
         if(p.futureBlockIntent!==undefined&&(!p.continuous||!validFutureBlockIntent(p.futureBlockIntent)))return false;
         ids.add(p.id);
@@ -732,7 +767,8 @@ async function reviewRenewedPersonalReconstruction(workspace,request,source,save
             return failRound('EXACT_INDEPENDENT_RECOVERY_ROUND_REQUIRED');
         const evidence=await exactOrdinaryMaintenanceEvidence(workspace,source,prefix);
         if(evidence)return failRound(evidence);
-        const boundary={...structuredClone(source),revision:native.sourcePlanRevision,weeks:structuredClone(prefix)};
+        const boundary=independentHistoricalBoundary(source,native.sourcePlanRevision,prefix);
+        if(!boundary)return failRound('EXACT_INDEPENDENT_NAME_LINEAGE_REQUIRED');
         boundary.calendar.entries=boundary.calendar.entries.filter(e=>e.weekId!==w.id);
         boundary.constructionRecipe=await captureConstructionRecipe(boundary,saved.construction);
         if(native.sourceRecipeFingerprint!==await fingerprint(boundary.constructionRecipe))
@@ -749,7 +785,8 @@ async function reviewRenewedPersonalReconstruction(workspace,request,source,save
             ...(restoring?{restorationConstraints:constraints}:{recoveryConstraints:constraints})});
         const rebuilt=replay.proposal?.plan;
         if(replay.status!=='operation_review'||!rebuilt||!same(rebuilt.weeks,source.weeks)||!same(rebuilt.calendar,source.calendar)||
-            !same(rebuilt.constructionRecipe,source.constructionRecipe))return failRound({reason:'EXACT_INDEPENDENT_RECOVERY_REPLAY_REQUIRED',replay:replay.reason??null});
+            !same(rebuilt.constructionRecipe,{...source.constructionRecipe,preferencesFingerprint:await fingerprint(boundary.preferences)}))
+            return failRound({reason:'EXACT_INDEPENDENT_RECOVERY_REPLAY_REQUIRED',replay:replay.reason??null});
         return {status:'operation_unchanged',reason:'NO_EXECUTABLE_OR_POLICY_CHANGE',proposal:null,
             evidence:{kind:'independent_recovery_round_reconstructed',weekId:w.id,workingSets:w.audit.workingSets,
                 recoveryAction:decision.action,actualPredecessorVerified:true,exactDecisionReplayed:true}};
@@ -771,7 +808,8 @@ async function reviewRenewedPersonalReconstruction(workspace,request,source,save
             if(!['review_maintain_structure','review_evidence_maintenance'].includes(d.action)||
                 d.sourceWeekId!==baseline.id||!same(d.evidenceWeekIds,(bridge?prefix.slice(-1):prefix.slice(-2)).map(x=>x.id)))
                 return failRound('EXACT_INDEPENDENT_MAINTENANCE_DECISION_REQUIRED');
-            const boundary={...structuredClone(source),revision:d.sourcePlanRevision,weeks:structuredClone(prefix)};
+            const boundary=independentHistoricalBoundary(source,d.sourcePlanRevision,prefix);
+            if(!boundary)return failRound('EXACT_INDEPENDENT_NAME_LINEAGE_REQUIRED');
             boundary.calendar.entries=boundary.calendar.entries.filter(e=>e.weekId!==w.id);
             boundary.constructionRecipe=await captureConstructionRecipe(boundary,saved.construction);
             if(d.sourceRecipeFingerprint!==await fingerprint(boundary.constructionRecipe))
@@ -787,7 +825,7 @@ async function reviewRenewedPersonalReconstruction(workspace,request,source,save
                 predecessorWeekId:baseline.id,coachAction:d.action,asOf:d.asOf,construction:template});
             const rebuilt=replay.proposal?.plan;
             if(replay.status!=='operation_review'||!rebuilt||!same(rebuilt.weeks,source.weeks)||!same(rebuilt.calendar,source.calendar)||
-                !same(rebuilt.constructionRecipe,source.constructionRecipe))
+                !same(rebuilt.constructionRecipe,{...source.constructionRecipe,preferencesFingerprint:await fingerprint(boundary.preferences)}))
                 return failRound({reason:'EXACT_INDEPENDENT_MAINTENANCE_REPLAY_REQUIRED',replay:replay.reason??null});
             return {status:'operation_unchanged',reason:'NO_EXECUTABLE_OR_POLICY_CHANGE',proposal:null,
                 evidence:{kind:'renewed_personal_round_reconstructed',weekId:w.id,workingSets:w.audit.workingSets,
@@ -2669,6 +2707,12 @@ async function reviewProgramName(workspace,request,source){
     const prior=source.preferences.name??source.name??source.id;
     if(q===prior)return {status:'operation_unchanged',reason:'PROGRAM_NAME_UNCHANGED',proposal:null};
     const next=structuredClone(source);next.revision++;next.preferences={...next.preferences,name:q};
+    if(independentMaintenanceScope(source)||source.independentNameHistory){
+        const history=source.independentNameHistory??[];
+        if(history.length>=104)return fail('INDEPENDENT_NAME_LINEAGE_LIMIT_REACHED');
+        next.independentNameHistory=[...structuredClone(history),{resultRevision:next.revision,
+            hadName:Object.hasOwn(source.preferences,'name'),previousName:source.preferences.name??null,name:q}];
+    }
     if(source.constructionRecipe){
         const {EXERCISES:catalog}=await import('../modules/next-engine/exercise-db.js');
         const saved=await restoreFutureIntentRecipe(source,catalog);
@@ -2790,12 +2834,16 @@ async function reviewIndependentOriginalRoundRestart(workspace,request,source){
     const completed=source.weeks.filter(w=>w.status==='completed');
     const evidenceProblem=await exactOrdinaryMaintenanceEvidence(workspace,source,completed);
     if(evidenceProblem)return refuse(evidenceProblem);
+    let priorRevision=0,priorAsOf=0;
     for(let i=count;i<source.weeks.length;i++){
         const week=source.weeks[i],d=week.coachMaintenanceDecision??week.coachRecoveryDecision,
             revision=week.coachMaintenanceDecision?.sourcePlanRevision??d.nativeReplay?.sourcePlanRevision;
-        if(!int(revision,1,source.revision-1))return refuse('EXACT_INDEPENDENT_RESTART_DECISION_REQUIRED');
+        if(!int(revision,priorRevision+1,source.revision-1)||!int(d.asOf,priorAsOf+1,Number.MAX_SAFE_INTEGER))
+            return refuse('EXACT_INDEPENDENT_RESTART_DECISION_REQUIRED');
+        priorRevision=revision;priorAsOf=d.asOf;
         const earlier=source.weeks.slice(0,i),ids=new Set(earlier.map(w=>w.id));
-        const boundary={...structuredClone(source),revision,weeks:structuredClone(earlier)};
+        const boundary=independentHistoricalBoundary(source,revision,earlier);
+        if(!boundary)return refuse('EXACT_INDEPENDENT_NAME_LINEAGE_REQUIRED');
         boundary.calendar.entries=boundary.calendar.entries.filter(e=>ids.has(e.weekId));
         boundary.constructionRecipe=await captureConstructionRecipe(boundary,saved.construction);
         const projected={...structuredClone(boundary),revision:revision+1,

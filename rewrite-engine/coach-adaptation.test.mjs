@@ -1648,8 +1648,8 @@ test('authored progression continuity through actual issuance, changed-method bo
 });
 
 
-for(const scenario of ['ordinary','anchored','phase','exercise-intent'])test('reviewed future topology requires a completed verified automatic recipe and exact separate consent'+(scenario==='anchored'?' with authored anchor reassignment':scenario==='phase'?' and reviewed phase strategy':scenario==='exercise-intent'?' with semantic exercise preferences':''),async()=>{
-    const anchored=['anchored','phase'].includes(scenario),phaseScenario=scenario==='phase',exerciseScenario=scenario==='exercise-intent';
+for(const scenario of ['ordinary','anchored','phase','exercise-intent','exercise-phase'])test('reviewed future topology requires a completed verified automatic recipe and exact separate consent'+(scenario==='anchored'?' with authored anchor reassignment':scenario==='phase'?' and reviewed phase strategy':scenario==='exercise-intent'?' with semantic exercise preferences':scenario==='exercise-phase'?' with semantic phase rotation':''),async()=>{
+    const anchored=['anchored','phase','exercise-phase'].includes(scenario),phaseScenario=scenario==='phase',exerciseScenario=['exercise-intent','exercise-phase'].includes(scenario);
     const {normalizeBuilderChoices}=await import('./browser-builder-choices.mjs');
     const normalized=normalizeBuilderChoices({name:'Topology fixture',operation:'create_continuous',experience:'novice',volumeApproach:'minimalist',
         split:'full_body',count:3,minutes:120,barbellCap:2,equipment:['barbell','bench','rack','dumbbell','machine','cable','smith','inclinebench','leg_press','bands'],
@@ -1912,6 +1912,54 @@ for(const scenario of ['ordinary','anchored','phase','exercise-intent'])test('re
                 assert.equal(result.status,'training_ready',JSON.stringify(result).slice(0,3000));recovered=result.workspace;
             }
         };
+        if(scenario==='exercise-phase'){
+            const original=structuredClone(recovered),p=recovered.plans[0];
+            const strategy=await reviewPlanOperation(recovered,{operation:'configure_phase_strategy',
+                sourcePlanId:p.id,expectedWorkspaceRevision:recovered.revision,expectedPlanRevision:p.revision,targetPolicyVersion:p.policyVersion,
+                asOf:Date.parse('2027-01-04T12:00Z'),phaseStrategy:{goal:'powerbuilding',phases:[
+                    {phase:'hypertrophy_accumulation',weeks:4},{phase:'strength_accumulation',weeks:3},{phase:'peak',weeks:2}]}});
+            assert.equal(strategy.status,'operation_review',JSON.stringify(strategy).slice(0,4000));
+            assert.deepEqual(strategy.proposal.plan.preferences.exerciseIntents,choices);
+            const saved=await accept(recovered,strategy);assert.equal(saved.status,'operation_applied_for_persistence');recovered=saved.workspace;
+            const configured=recovered.plans[0];
+            const permission=await reviewPlanOperation(recovered,{operation:'configure_continuous',sourcePlanId:configured.id,
+                expectedWorkspaceRevision:recovered.revision,expectedPlanRevision:configured.revision,targetPolicyVersion:configured.policyVersion,
+                configuration:{...configured.continuous,permissions:{...configured.continuous.permissions,phase:true}}});
+            assert.equal(permission.status,'operation_review',JSON.stringify(permission).slice(0,3000));
+            const granted=await accept(recovered,permission);assert.equal(granted.status,'operation_applied_for_persistence');recovered=granted.workspace;
+            const {compileCoachPhase}=await import('./coach-phase.mjs');
+            const inputs=await deriveBrowserRenewalInputs(recovered.plans[0],EXERCISES,'semantic-strength');
+            assert.equal(inputs.status,'renewal_inputs_ready');
+            const bad=structuredClone(inputs.templates.review_next_phase.input);delete bad.phases[0].exerciseIntents;
+            assert.equal(compileCoachPhase({plan:recovered.plans[0],receipts:recovered.coachingReceipts,
+                finishedWorkouts:recovered.finishedWorkouts,asOf:Date.parse('2027-01-04T12:00Z'),template:bad}).reason,
+                'COACH_PHASE_EXERCISE_INTENT_MISMATCH');
+            const phases=[['strength_accumulation',3,'2027-01-04'],['peak',2,'2027-01-25'],['hypertrophy_accumulation',4,'2027-02-08']];
+            const doses=[];
+            for(const [phase,weeks,date] of phases){
+                const proposal=await renewalAt('semantic-phase-'+phase,date);
+                assert.equal(proposal.action,'review_next_phase',JSON.stringify(proposal).slice(0,4500));
+                const plan=proposal.review.proposal.plan,added=plan.weeks.slice(-weeks);
+                assert.ok(added.every(w=>w.phase===phase&&w.audit.status==='pass'));
+                const audit=proposal.review.proposal.transition.futureExerciseIntentAudit;
+                assert.equal(audit.applied.length,phase==='hypertrophy_accumulation'?weeks:0);
+                assert.equal(audit.deferred.length,phase==='hypertrophy_accumulation'?0:weeks);
+                await commitRenewal(proposal);doses.push(added.map(w=>w.audit.workingSets));
+                for(const operation of ['optimize','refresh']){
+                    const current=recovered.plans[0],result=await reviewRenewedOrdinaryReconstruction(recovered,{operation,
+                        sourcePlanId:current.id,expectedWorkspaceRevision:recovered.revision,expectedPlanRevision:current.revision,
+                        targetPolicyVersion:current.policyVersion,scopeWeekIds:added.map(w=>w.id)},EXERCISES);
+                    assert.equal(result.status,'operation_unchanged',JSON.stringify({phase,result}).slice(0,4000));
+                }
+                for(let i=0;i<(phase==='hypertrophy_accumulation'?1:weeks);i++)
+                    await perform([0,1,3,4].map(n=>new Date(Date.parse(date+'T00:00Z')+(i*7+n)*86400000).toISOString().slice(0,10)),false);
+            }
+            assert.deepEqual(recovered.finishedWorkouts.slice(0,original.finishedWorkouts.length),original.finishedWorkouts);
+            assert.deepEqual(recovered.plans[0].preferences.exerciseIntents,choices);
+            console.log('M3E_DURABLE_EXERCISE_INTENT_PHASE_ACTUAL',JSON.stringify({actualWorkouts:recovered.finishedWorkouts.length,
+                doses,phases:phases.map(p=>p[0]),deferredStrengthPeak:true,restoredHypertrophy:true,forgedTemplateRefused:true,optimizeRefresh:true}));
+            return;
+        }
         let next=await renewalAt('semantic-adverse-1','2027-01-04');
         assert.equal(next.action,'review_maintain_structure');await commitRenewal(next);
         await perform(['2027-01-04','2027-01-05','2027-01-07','2027-01-08'],true);

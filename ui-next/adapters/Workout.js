@@ -25,6 +25,8 @@ const HURT_ACTS=[['Keep going','Logged only. This lift stays as planned.','monit
     ['Stop this lift','The remaining sets are skipped, not failed.','skip']];
 const LOAD_WHY={INJURY_LOAD_REQUIRES_REDUCE_REPORT_NOT_STOP_OR_STRUCTURED:'only for a “fewer sets”-level report on an ordinary lift',INJURY_LOAD_REQUIRES_UNCHANGED_LOWER_PENDING_WORK:'the remaining sets were already changed',
     INJURY_LOAD_MUST_BE_BELOW_LAST_ACTUAL:'it must be below your last set',INJURY_LOAD_REQUIRES_REGISTERED_ORDINARY_WORKOUT:'not available in this kind of workout'};
+const ADVICE_WHY={suggest_load_reduction:'The last two matching sets missed the rep range at the planned effort.',suggest_rep_cap:'Your previous matching set supports fewer reps at the planned effort.',
+    REPEATED_SAME_LOAD_HARD_MISSES:'The last two matching sets were harder than planned.'};
 const pctOf=(st,slot)=>st.calPct?.[slot]??90;
 const PARTS=(()=>{const p=compileInjuryCatalogProjection();return p.status==='injury_catalog_ready'?p.exerciseParts:{};})();
 
@@ -140,6 +142,31 @@ export class WorkoutAdapter extends Adapter{
         await this.loadInj();
     }
     // Lighter loads the athlete can pick: exact registered stock below every pending target and the last actual.
+    // Next-set coaching and adaptive rest (plan preferences liveAdjustmentEnabled /
+    // adaptiveRestEnabled). Reviewed after each working set; shown on the next
+    // pending row; Apply = acceptWorkoutAdvice (today only), Keep = dismiss.
+    async loadAdvice(slotId){
+        const pr=this.screen.view?.plan?.preferences;
+        if(!pr?.liveAdjustmentEnabled&&!pr?.adaptiveRestEnabled)return;
+        const a=this.active;if(!a||!slotId)return;
+        const r=await this.session.reviewWorkoutAdvice({workspaceRevision:this.screen.workspaceRevision,workoutRevision:a.revision,slotId});
+        this.setState({advice:r?.status==='workout_advice_ready'?{slotId,r}:null,adviceKept:{}});
+    }
+    async useAdvice(kind,id){
+        const a=this.active;
+        const r=await this.run(()=>this.session.acceptWorkoutAdvice({workspaceRevision:this.screen.workspaceRevision,workoutRevision:a.revision,kind,adviceId:id,accepted:true}));
+        const ok=!/unresolved|refus/.test(r?.status??'');
+        this.setState({advice:null});this.snack(ok?(kind==='live'?'Next set updated · today only':'Rest updated for this countdown'):'Not applied · '+String(r?.reason??r?.status).toLowerCase().replace(/_/g,' '));
+    }
+    adviceFor(row){
+        const A=this.state.advice;if(!A)return null;
+        const kept=this.state.adviceKept??{};
+        for(const kind of ['live','rest']){const x=A.r[kind]?.advice;if(!x||kept[kind])continue;
+            if(kind==='live'&&x.rowId!==row.id)continue;
+            if(kind==='rest'&&this.active.rows.find(r=>r.status==='pending'&&r.kind==='working')?.id!==row.id)continue;
+            return {kind,x,why:ADVICE_WHY[A.r[kind].reason]??ADVICE_WHY[x.kind]??'Based on your recorded sets · today only'};}
+        return null;
+    }
     lighterLoads(ex){
         const st=this.wv?.actualEntryStock?.bySlotId?.[ex.slotId],loads=(st?.loads??[]).map(x=>x/100);
         const pend=ex.rows.filter(r=>r.kind==='working'&&r.status==='pending').map(r=>r.target.load).filter(Number.isFinite);
@@ -288,6 +315,7 @@ export class WorkoutAdapter extends Adapter{
             if(this.fail(r))return;
             delete this.drafts[row.id];
             this.setState({sel:null,restMin:false,snack:{at:Date.now(),msg:(warm(row)?'Warm-up':'Set')+' logged',fn:()=>void this.ev('undo',{rowId:row.id})}});
+            if(working(row))void this.loadAdvice(row.identity?.slotId??ex.slotId);
         };
         const editLogged=async(row)=>{
             const d=this.draft(row);
@@ -323,7 +351,12 @@ export class WorkoutAdapter extends Adapter{
             const rirShown=warm(row)&&row!==calR?'–':d.rir===''?(done?'–':String(t.rir??'–')):(st.scale==='rpe'&&d.rir!=='?'?String(10-Number(d.rir)):d.rir);
             const edited=done&&!skipped&&this.drafts[row.id];
             return {
-                sugOn:false,label,w:d.w,r:d.r,rir:rirShown,
+                ...(()=>{const g=!done&&this.adviceFor(row);if(!g)return {sugOn:false,sugTxt:'',sugWhy:'',sugKeep:()=>{},sugApply:()=>{}};
+                    const f=t=>num(t.load)+' × '+t.reps;
+                    return {sugOn:true,sugTxt:g.kind==='live'?'Set '+label+': '+f(g.x.from)+' → '+f(g.x.to)+'?':'Rest '+fmt(g.x.proposedRestSeconds)+' instead of '+fmt(g.x.plannedRestSeconds)+'?',
+                        sugWhy:g.why+(g.kind==='live'?' Today only; your program isn’t changed.':' Only this countdown changes.'),
+                        sugKeep:()=>this.setState({adviceKept:{...(this.state.adviceKept??{}),[g.kind]:true}}),sugApply:()=>void this.useAdvice(g.kind,g.x.id)};})(),
+                label,w:d.w,r:d.r,rir:rirShown,
                 rirFg:warm(row)&&row!==calR?'var(--os)':done?'var(--opc)':(d.rir===''?'var(--osv)':(Number(d.rir)!==t.rir?'var(--p)':'var(--os)')),
                 ref:st.last?(last?last.reps+' @ '+num(last.load):'—'):rangeTxt(row),sub,
                 subFg:done&&!warm(row)?'var(--opc)':((i===bestIdx||(beat&&!done))&&!st.last?'var(--p)':'var(--osv)'),

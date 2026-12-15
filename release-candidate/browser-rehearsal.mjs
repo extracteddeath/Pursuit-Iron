@@ -4,9 +4,9 @@ import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {readFileSync} from 'node:fs';
 import {inventory,sha256} from './package-integrity.mjs';
-import {documentRouterSource} from './document-router-rehearsal.mjs';
+import {provisionTrustedRouter} from './router-provision.mjs';
 import {join,extname} from 'node:path';
-import {createPublicKey} from 'node:crypto';
+import {createPublicKey,generateKeyPairSync} from 'node:crypto';
 import {chromium,devices} from 'playwright';
 const [root,origin,secondRoot,publicKeyPath]=process.argv.slice(2),u=new URL(origin);
 let serving=root,routeWorker=null;
@@ -310,20 +310,27 @@ try{
             const pinnedKey=[...createPublicKey(readFileSync(publicKeyPath)).export({type:'spki',format:'der'})];
             const actualInventory=inventory(secondRoot).filter(p=>p!=='candidate-release.json');
             const candidate=JSON.parse(signed.payload);
-            routeWorker=documentRouterSource({origin,pinnedKey,releases:[incumbentEnvelope,signed].map(e=>({
-                releaseId:JSON.parse(e.payload).releaseId,manifestFingerprint:sha256(JSON.stringify(e.payload))}))});
-            await harness.evaluate(async()=>{
-                const reg=await navigator.serviceWorker.register('/__rc_route__/worker.js',{scope:'/__rc_route__/',updateViaCache:'none'});
-                if(reg.active?.state!=='activated'){
-                    const worker=reg.installing??reg.waiting??reg.active;
-                    await new Promise((resolve,reject)=>{
-                        const check=()=>{if(worker.state==='activated'){clearTimeout(timer);resolve();}
-                            else if(worker.state==='redundant'){clearTimeout(timer);reject(Error('router redundant'));}};
-                        const timer=setTimeout(()=>reject(Error('router activation timeout')),15000);
-                        worker.addEventListener('statechange',check);check();
-                    });
-                }
-            });
+            const provisionArgs={incumbentRoot:root,candidateRoot:secondRoot,publicKey:readFileSync(publicKeyPath),
+                origin,sourceCommit:current.sourceCommit};
+            assert.throws(()=>provisionTrustedRouter({...provisionArgs,publicKey:generateKeyPairSync('ed25519').publicKey.export({type:'spki',format:'pem'})}),
+                /RELEASE_SIGNATURE_INVALID/);
+            assert.throws(()=>provisionTrustedRouter({...provisionArgs,candidateRoot:root}),/RELEASE_SCOPE_MISMATCH/);
+            const provision=provisionTrustedRouter(provisionArgs);
+            routeWorker=provision.source;
+            const installed=await harness.evaluate(async approval=>{
+                const {installTrustedRehearsalRouter}=await import('/release-candidate/router-install.mjs');
+                const wrong=await installTrustedRehearsalRouter({...approval,scriptDigest:'0'.repeat(64)});
+                const absent=!(await navigator.serviceWorker.getRegistration(location.origin+approval.scope));
+                const exact=await installTrustedRehearsalRouter(approval);
+                const replay=await installTrustedRehearsalRouter(approval);
+                const changed=await installTrustedRehearsalRouter({...approval,trustId:'0'.repeat(64)});
+                return {badDigestRefused:wrong.reason==='ROUTER_SCRIPT_DIGEST_MISMATCH',noUnapprovedInstall:absent,
+                    exact:exact.status==='router_provisioned'&&exact.trustId===approval.trustId&&!exact.alreadyInstalled,
+                    replay:replay.status==='router_provisioned'&&replay.alreadyInstalled,
+                    changedTrustRefused:changed.reason==='EXISTING_ROUTER_TRUST_CONFLICT'};
+            },provision.approval);
+            assert.deepEqual(installed,{badDigestRefused:true,noUnapprovedInstall:true,exact:true,replay:true,changedTrustRefused:true});
+            console.log('IRON_TRUSTED_ROUTER_PROVISION',JSON.stringify({...installed,wrongKeyRefused:true,wrongChannelRefused:true}));
             let candidateDocument;
             await harness.exposeFunction('observePinnedRoute',async state=>{
                 const doc=await barrierContext.newPage();
@@ -684,6 +691,67 @@ try{
                     finishedHealthy:true,healthyBackupRetained:true,pendingCleared:true,barrierCleared:true,trainingUnchanged:true,
                     workoutProof:{started:true,finished:true,workingSets:2,replay:true,exactReceipts:true,priorHistoryPreserved:true,noActiveWorkout:true,revisionAdvanced:true}}});
             console.log('IRON_INTERRUPTED_UPDATE_HANDOFF',JSON.stringify(proof));
+            // A fully settled installed-app root must launch the selected
+            // code directly, even when the network is unavailable. The
+            // fixed incumbent worker supplies the signed root entry.
+            const rootPage=await barrierContext.newPage();
+            try{
+                await rootPage.goto(origin+'/',{waitUntil:'domcontentloaded'});
+                await rootPage.waitForURL(origin+'/__rc_route__/app/',{timeout:90000});
+                await rootPage.locator('[data-rewrite-app-shell]').waitFor({timeout:90000});
+                await rootPage.waitForFunction(release=>{
+                    const h=JSON.parse(localStorage.getItem('iron:isolated-rc-boot-health-v1')||'null');
+                    return h?.state==='healthy'&&h.releaseId===release&&h.attempt===window.__ironBootAttempt;
+                },candidate.releaseId);
+                const exact=await rootPage.evaluate(async()=> (await import('./candidate-identity.mjs')).releaseId);
+                assert.equal(exact,candidate.releaseId);
+                assert.equal(await rootPage.evaluate(()=>sessionStorage.getItem('iron:isolated-recovery-result-v1')),null);
+            }finally{await rootPage.close();}
+            // Missing router must fail closed on the normal entry, not
+            // boot unversioned incumbent training against the selected data.
+            await harness.evaluate(async()=>{
+                const r=await navigator.serviceWorker.getRegistration(location.origin+'/__rc_route__/');
+                if(!r||r.scope!==location.origin+'/__rc_route__/')throw Error('expected router missing');
+                await r.unregister();
+            });
+            const missing=await barrierContext.newPage();
+            try{
+                await missing.goto(origin+'/',{waitUntil:'domcontentloaded'});
+                await missing.waitForFunction(()=>{
+                    const h=JSON.parse(localStorage.getItem('iron:isolated-rc-boot-health-v1')||'null');
+                    return h?.attempt===window.__ironBootAttempt&&h.state==='failed'&&h.reason==='SELECTED_STARTUP_ROUTER_REQUIRED';
+                },{},{timeout:30000});
+                assert.equal(await missing.locator('[data-rewrite-app-shell]').count(),0);
+            }finally{await missing.close();}
+            // Reinstall only the externally approved exact worker, then
+            // install the already signed fixed root bootstrap for offline entry.
+            const reprovision=await harness.evaluate(async approval=>{
+                const {installTrustedRehearsalRouter}=await import('/release-candidate/router-install.mjs');
+                const result=await installTrustedRehearsalRouter(approval);
+                if(result.status!=='router_provisioned')return result;
+                await navigator.serviceWorker.register('/sw.js',{scope:'/',updateViaCache:'none'});
+                await navigator.serviceWorker.ready;
+                return result;
+            },provision.approval);
+            assert.equal(reprovision.status,'router_provisioned');
+            await harness.waitForFunction(async()=>{
+                const r=await navigator.serviceWorker.getRegistration(location.origin+'/');
+                return r?.scope===location.origin+'/'&&r.active?.state==='activated';
+            },{},{timeout:60000});
+            await barrierContext.setOffline(true);
+            const offlineRoot=await barrierContext.newPage();
+            try{
+                await offlineRoot.goto(origin+'/',{waitUntil:'domcontentloaded'});
+                await offlineRoot.waitForURL(origin+'/__rc_route__/app/',{timeout:90000});
+                await offlineRoot.locator('[data-rewrite-app-shell]').waitFor({timeout:90000});
+                await offlineRoot.waitForFunction(release=>{
+                    const h=JSON.parse(localStorage.getItem('iron:isolated-rc-boot-health-v1')||'null');
+                    return h?.state==='healthy'&&h.releaseId===release&&h.attempt===window.__ironBootAttempt;
+                },candidate.releaseId);
+                assert.equal(await offlineRoot.evaluate(async()=> (await import('./candidate-identity.mjs')).releaseId),candidate.releaseId);
+            }finally{await offlineRoot.close();await barrierContext.setOffline(false);}
+            console.log('IRON_SETTLED_DEFAULT_STARTUP',JSON.stringify({directSelectedLaunch:true,missingRouterRefused:true,
+                exactReprovision:true,offlineSelectedLaunch:true}));
         }
     }finally{await barrierContext.close();}
     console.log('IRON_ANDROID_PWA_REHEARSAL',JSON.stringify({mobileChromium:true,actualRewriteMounted:true,

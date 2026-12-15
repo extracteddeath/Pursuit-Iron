@@ -285,3 +285,50 @@ test('development automatic minor boundary export mounts exact registered consen
     assert.deepEqual(w.plans[0].weeks,source.plans[0].weeks);assert.deepEqual(w.coachingReceipts,source.coachingReceipts);
     console.log('M3E_AUTOMATIC_MINOR_FIXTURE_MOUNT',JSON.stringify({actualWorkouts:10,registeredStock:true,commit:true,undo:true,coldNoReapply:true}));
 });
+
+
+test('development live advice export mounts actual registered hard misses and permits exact reviewed tuning and Undo',async()=>{
+    const {buildAcceptanceFixture}=await import('./test-fixtures/export-fixture.mjs');
+    const fixture=await buildAcceptanceFixture('live_advice','proposal');
+    for(const kind of ['live','rest']){
+        let w=JSON.parse(JSON.stringify(fixture.workspace)),serial=0,elapsed=0,writes=0;
+        const source=structuredClone(w),store={read:async()=>structuredClone(w),compareAndSwap:async(expected,next)=>{
+            if(expected.revision!==w.revision||expected.fingerprint!==await fingerprint(w))return false;
+            w=structuredClone(next);writes++;return true;
+        }};
+        const open=()=>createTrainingScreenSession(createBrowserTrainingController(store),{
+            today:()=>fixture.today,clock:()=>({...fixture.clock,wallMs:fixture.clock.wallMs+elapsed,
+                elapsedMs:fixture.clock.elapsedMs+elapsed}),newId:()=>fixture.nextIdPrefix+kind+'-'+(++serial)});
+        let screen=open();assert.equal((await screen.read()).status,'training_screen_ready');
+        assert.equal(await fingerprint(w),fixture.workspaceFingerprint);
+        const context=()=>({workspaceRevision:w.revision,workoutRevision:w.activeWorkout.revision});
+        const review=await screen.reviewWorkoutAdvice({...context(),slotId:fixture.adviceSlotId});
+        assert.equal(review.status,'workout_advice_ready',JSON.stringify(review).slice(0,2000));
+        assert.equal(review.live.status,'live_review');assert.equal(review.rest.status,'rest_review');
+        const q={...context(),kind,adviceId:review[kind].advice.id};
+        assert.equal((await screen.acceptWorkoutAdvice({...q,accepted:false})).reason,'EXACT_WORKOUT_ADVICE_APPROVAL_REQUIRED');
+        assert.equal(writes,0);
+        elapsed+=1000;
+        const result=await screen.acceptWorkoutAdvice({...q,accepted:true});
+        assert.equal(result.status,'training_ready',JSON.stringify(result).slice(0,2000));
+        assert.equal(writes,1);
+        if(kind==='live'){
+            const row=w.activeWorkout.rows.find(r=>r.id===review.live.advice.rowId);
+            assert.equal(row.target.load,review.live.advice.to.load);
+            assert.ok(row.target.load<row.issuedTarget.load);
+        }else assert.equal(w.activeWorkout.timer.deadline,source.activeWorkout.timer.deadline+review.rest.advice.extraSeconds*1000);
+        assert.deepEqual(w.activeWorkout.rows.map(r=>r.issuedTarget),source.activeWorkout.rows.map(r=>r.issuedTarget));
+        assert.deepEqual(w.activeWorkout.rows.map(r=>r.actual),source.activeWorkout.rows.map(r=>r.actual));
+        assert.deepEqual(w.plans,source.plans);
+        const undo={...context(),sourceEventId:w.activeWorkout.events.at(-1).id,accepted:true};
+        w=JSON.parse(JSON.stringify(w));screen=open();await screen.read();elapsed+=1000;
+        assert.equal((await screen.undoWorkoutAdvice(undo)).status,'training_ready');
+        assert.equal(writes,2);
+        assert.deepEqual(w.activeWorkout.rows,source.activeWorkout.rows);
+        assert.deepEqual(w.activeWorkout.timer,source.activeWorkout.timer);
+        assert.deepEqual(w.plans,source.plans);
+        assert.deepEqual(w.coachingReceipts,source.coachingReceipts);
+    }
+    console.log('M3E_LIVE_ADVICE_FIXTURE_MOUNT',JSON.stringify({registeredStock:true,actualHardMisses:2,readOnly:true,
+        liveAccepted:true,restAccepted:true,coldUndo:true,actualsUnchanged:true,programUnchanged:true}));
+});

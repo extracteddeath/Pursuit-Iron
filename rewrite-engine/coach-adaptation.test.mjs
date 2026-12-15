@@ -2328,3 +2328,55 @@ for(const kind of ['ordered_sequence','superset'])test('ordinary renewed paired 
     console.log('RENEWED_PAIRED_MAINTENANCE',JSON.stringify({kind,actualWorkouts:3,workingSets:[expected,expected,expected],exactGroups:true,
         exactDose:true,bothEvidenceWeeks:true,optimize:true,refresh:true,changedGroupRefused:true,missingActualRefused:true,immutableHistory:true}));
 });
+
+
+test('automatic four-day Upper Lower actual renewal and saved future draft restart diagnostic',async()=>{
+    const {buildAcceptanceFixture}=await import('./test-fixtures/export-fixture.mjs');
+    const fixture=await buildAcceptanceFixture('upper_lower_draft','restart_diagnostic');
+    let w=JSON.parse(JSON.stringify(fixture.workspace)),serial=0;
+    const before=structuredClone(w),d=fixture.diagnostic;
+    assert.equal(await fingerprint(w),fixture.workspaceFingerprint);
+    assert.equal(w.finishedWorkouts.length,16);
+    assert.equal(d.exactRecipientProfile,false);
+    assert.equal(d.weeklySets.length,4);
+    assert.deepEqual(d.draft.before,{minutes:75,excludedExerciseIds:[]});
+    assert.deepEqual(d.draft.proposed,{minutes:60,excludedExerciseIds:['leg_press']});
+    assert.deepEqual(w.plans[0].weeks.slice(0,4).map(x=>x.audit.workingSets),d.weeklySets);
+    assert.ok(w.plans[0].weeks.slice(0,4).every(x=>x.status==='completed'));
+    const store={read:async()=>structuredClone(w),compareAndSwap:async(expected,next)=>{
+        if(expected.revision!==w.revision||expected.fingerprint!==await fingerprint(w))return false;
+        w=structuredClone(next);return true;
+    }};
+    const open=()=>createTrainingScreenSession(createBrowserTrainingController(store),{
+        today:()=>fixture.today,clock:()=>fixture.clock,newId:()=>fixture.nextIdPrefix+(++serial)});
+    let screen=open();await screen.read();
+    const q={workspaceRevision:w.revision,operation:'restart',calendar:{mode:'flexible'}};
+    const plain=await screen.reviewReconstruction(q);
+    assert.equal(plain.status,d.ordinary.status);assert.equal(plain.reason??null,d.ordinary.reason);
+    const scoped=await screen.reviewReconstruction({...q,restartScope:'original_round'});
+    assert.notEqual(scoped.status,'operation_review');
+    assert.equal(scoped.reason??null,d.originalRound.reason);
+    const keeping=await screen.reviewReconstruction({...q,restartScope:'original_round_keep_draft'});
+    assert.equal(keeping.status,d.keepDraft.status);assert.equal(keeping.reason??null,d.keepDraft.reason);
+    assert.deepEqual(w,before);
+    if(keeping.status==='operation_review'){
+        assert.deepEqual(keeping.proposal.transition.pendingFutureIntent.before,d.draft.before);
+        assert.deepEqual(keeping.proposal.transition.pendingFutureIntent.proposed,d.draft.proposed);
+        assert.equal(keeping.proposal.transition.pendingFutureIntent.copied,false);
+        assert.equal(keeping.proposal.plan.weeks.length,4);
+        assert.deepEqual(keeping.proposal.plan.weeks.map(x=>x.audit.workingSets),d.weeklySets);
+        assert.equal((await screen.acceptPlanSettings({accepted:true,fingerprint:keeping.approvalFingerprint})).status,'transaction_committed');
+        assert.deepEqual(w.plans[0],before.plans[0]);assert.equal(w.plans[1].futureBlockIntent,undefined);
+        assert.deepEqual(w.finishedWorkouts,before.finishedWorkouts);assert.deepEqual(w.coachingReceipts,before.coachingReceipts);
+        w=JSON.parse(JSON.stringify(w));screen=open();await screen.read();
+        const undo=await screen.readPlanUndo({workspaceRevision:w.revision});
+        assert.equal(undo.status,'plan_undo_available');
+        assert.equal((await screen.undoPlanSettings({workspaceRevision:w.revision,operationId:undo.operationId,accepted:true})).status,'transaction_undone');
+        assert.deepEqual(w.plans,before.plans);assert.deepEqual(w.finishedWorkouts,before.finishedWorkouts);
+        assert.deepEqual(w.coachingReceipts,before.coachingReceipts);
+    }
+    console.log('M3E_UPPER_LOWER_DRAFT_RESTART_DIAGNOSTIC',JSON.stringify({actualWorkouts:16,
+        weeklySets:d.weeklySets,renewalAction:d.renewalAction,renewalWeeks:d.renewalWeeks,
+        ordinary:d.ordinary,originalRound:d.originalRound,keepDraft:d.keepDraft,
+        exactRecipientProfile:false,readOnly:true,coldUndo:keeping.status==='operation_review'}));
+});

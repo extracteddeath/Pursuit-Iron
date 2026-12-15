@@ -1816,9 +1816,9 @@ test('independent guided Custom compound and isolation roster preserves advanced
         assert.equal(restorationApprovals-priorApprovals,index===1?24:0);
         recoveryRotation.push({action:step.action,sets:step.sets,workouts:3,coldUndo:true,optimizeRefresh:true});
     }
-    const beforePhase=structuredClone(w),day=peakCopyDates[3][0],screen=finiteOpen(day);
-    await screen.read();await screen.select(guidedPeakId);
-    const reviewed=await screen.reviewNextBlock({workspaceRevision:w.revision});
+    const beforePhase=structuredClone(w),day=peakCopyDates[3][0],recoveryPhaseScreen=finiteOpen(day);
+    await recoveryPhaseScreen.read();await recoveryPhaseScreen.select(guidedPeakId);
+    const reviewed=await recoveryPhaseScreen.reviewNextBlock({workspaceRevision:w.revision});
     assert.equal(reviewed.status,'renewal_review_ready',JSON.stringify(reviewed).slice(0,6000));
     assert.equal(reviewed.action,'review_next_phase');assert.equal(reviewed.mayAutoApply,false);
     assert.deepEqual(reviewed.review.proposal.plan.weeks.slice(-2).map(x=>x.sessions),beforePhase.plans[0].weeks.slice(2,4).map(x=>x.sessions));
@@ -1829,7 +1829,7 @@ test('independent guided Custom compound and isolation roster preserves advanced
         else changed.coachMaintenanceDecision.templateFingerprint='0'.repeat(64);
         assert.notEqual((await reviewPlanOperation(forged,nextRequest)).status,'operation_review');
     }
-    assert.equal((await screen.acceptPlanSettings({accepted:true,fingerprint:reviewed.review.approvalFingerprint})).status,'transaction_committed');
+    assert.equal((await recoveryPhaseScreen.acceptPlanSettings({accepted:true,fingerprint:reviewed.review.approvalFingerprint})).status,'transaction_committed');
     await finiteChecks(day,guidedPeakId);
     for(const [i,weekDates] of peakCopyDates.slice(3,5).entries())for(const [j,date] of weekDates.entries())
         train(date,'independent-rotation-recovery-strength-'+i+'-'+j,{trainingPlanId:guidedPeakId});

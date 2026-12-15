@@ -361,8 +361,17 @@ export function constructCycle(input,{reviewedPersonalPairPeakTaper=false}={}){
                 // never remove authored/protected options to force retention.
                 const hasNovel=result.proposal.rows.some(r=>!prior.has(r.optionId)&&!protectedIds.has(r.optionId));
                 if(hasNovel&&allowed.length){
-                    const exact=constructSetMatchedPeakAlternative(contract,allowed,result.proposal.audit.workingSets,true);
-                    if(exact.status==='constructed_for_review'){
+                    const firstExact=constructSetMatchedPeakAlternative(contract,allowed,result.proposal.audit.workingSets,true);
+                    // The exact-slot retry previously matched total sets only,
+                    // then discarded an otherwise familiar solution when the
+                    // solver redistributed focused dose. Try reserving the
+                    // achieved dose before solving, using the same temporary
+                    // ledger mechanism as familiar-exercise taper selection.
+                    // Both candidates still face identical final checks.
+                    const exactCandidates=[firstExact];
+                    const matched=constructDoseMatchedPeakAlternative(contract,allowed,result,new Set(requirements.map(t=>t.id)));
+                    if(matched)exactCandidates.push(matched);
+                    for(const exact of exactCandidates)if(exact.status==='constructed_for_review'){
                         const a=result.proposal.audit,b=exact.proposal.audit;
                         const actual=new Map(b.ledgers.map(t=>[t.id,t.actual]));
                         const focus=new Set(requirements.map(t=>t.id));
@@ -375,7 +384,7 @@ export function constructCycle(input,{reviewedPersonalPairPeakTaper=false}={}){
                             a.ledgers.every(t=>!t.id.startsWith('fatigue.')||actual.get(t.id)<=t.actual)&&
                             [...protectedIds].every(id=>(rows.get(id)??0)===(next.get(id)??0))&&
                             b.days.reduce((n,d)=>n+d.seconds,0)<=a.days.reduce((n,d)=>n+d.seconds,0)&&acceptablePeakSpread(a,b))
-                            result={...exact,evidence:{...exact.evidence,exactPeakSlotRetention:true}};
+                            {result={...exact,evidence:{...exact.evidence,exactPeakSlotRetention:true}};break;}
                     }
                 }
             }

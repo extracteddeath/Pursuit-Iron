@@ -69,6 +69,12 @@ export class WorkoutAdapter extends Adapter{
         void this.loadHistory();
         void this.loadInj();
     }
+    // Reopened mid-exercise: review advice once for the exercise in progress (read-only review).
+    adviceOnOpen(){
+        if(this.adviceTried)return;const a=this.active;if(!a)return;this.adviceTried=true;
+        const slot=a.rows.find(r=>r.kind==='working'&&r.status==='pending'&&a.rows.some(x=>x.identity.slotId===r.identity.slotId&&x.kind==='working'&&x.status==='performed'))?.identity.slotId;
+        if(slot)queueMicrotask(()=>void this.loadAdvice(slot));
+    }
     async loadInj(){
         const d=await this.fetch(rev=>this.session.readInjuryDashboard({workspaceRevision:rev}));
         this.injD=d?.status==='injury_dashboard_ready'?d:null;this.forceUpdate();
@@ -274,6 +280,7 @@ export class WorkoutAdapter extends Adapter{
         this.snack((prefix??'Not saved')+' · '+why);return true;
     }
     renderVals(){
+        this.adviceOnOpen();
         const a=this.active,st=this.state,now=Date.now();
         if(!a)return {...this.emptyVals(),deadOn:true,deadMsg:'No workout in progress.'};
         const list=this.model();

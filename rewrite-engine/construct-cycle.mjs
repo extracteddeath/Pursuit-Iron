@@ -369,7 +369,8 @@ export function constructCycle(input,{reviewedPersonalPairPeakTaper=false}={}){
                     // ledger mechanism as familiar-exercise taper selection.
                     // Both candidates still face identical final checks.
                     const exactCandidates=[firstExact];
-                    const matched=constructDoseMatchedPeakAlternative(contract,allowed,result,new Set(requirements.map(t=>t.id)));
+                    const matched=policy.semanticPeakSlotRetry===true&&index>0?
+                        constructDoseMatchedPeakAlternative(contract,allowed,result,new Set(requirements.map(t=>t.id))):null;
                     if(matched)exactCandidates.push(matched);
                     for(const exact of exactCandidates)if(exact.status==='constructed_for_review'){
                         const a=result.proposal.audit,b=exact.proposal.audit;

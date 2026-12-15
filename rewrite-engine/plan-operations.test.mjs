@@ -1333,6 +1333,7 @@ test('ordinary automatic finite block adds moves and removes an audited isolatio
             const start=performance.now(),priorWrites=writes;
             const options=await screen.readProgramTopologyOptions({workspaceRevision:state.revision,blockId,dayId:currentDay});
             assert.equal(options.status,'program_topology_options_ready',JSON.stringify(options).slice(0,2000));
+            const discoveryOnlyMs=Math.round(performance.now()-start);
             const row=options.days[0].slots.find(r=>r.slotId===edit.slotId);
             assert.ok(row);
             const offered=edit.action==='move'?row.destinations.find(d=>d.dayId===edit.dayId):row.remove;
@@ -1349,7 +1350,7 @@ test('ordinary automatic finite block adds moves and removes an audited isolatio
             }
             assert.equal(writes,priorWrites);assert.deepEqual(state,before);
             console.log('M3E_AUTOMATIC_TOPOLOGY_PREFIX_DISCOVERY',JSON.stringify({prefixEdits:i,action:edit.action,
-                exactFreshReview:true,allDestinations:true,readOnly:true,elapsedMs:Math.round(performance.now()-start)}));
+                exactFreshReview:true,allDestinations:true,readOnly:true,discoveryOnlyMs,elapsedMs:Math.round(performance.now()-start)}));
         }
         const review=await screen.reviewPlanSettings({workspaceRevision:state.revision,kind:'edit_program_topology',topologyEdit:edit});
         assert.equal(review.status,'operation_review',JSON.stringify({reason:review.reason,detail:review.detail}).slice(0,3000));
@@ -1565,6 +1566,32 @@ test('exported finite topology options are exact, read-only and require fresh co
     assert.deepEqual(projected,scoped);
     projected.days.length=0;
     assert.deepEqual(await screen.readProgramTopologyOptions(dayRequest),scoped);
+    // Same immutable snapshot, same runner, independent controllers.
+    // Alternate cold full/day order to reduce warmup/order bias. Do not
+    // assert a fragile wall-clock threshold or confuse cached projection
+    // with an uncached solver call.
+    const samples=[];
+    for(let i=0;i<3;i++){
+        const sample={};
+        for(const kind of i%2?['day','full']:['full','day']){
+            const fresh=open();await fresh.read();
+            const request=kind==='day'?dayRequest:{workspaceRevision:state.revision,blockId:q.blockId};
+            const start=performance.now(),found=await fresh.readProgramTopologyOptions(request);
+            sample[kind+'Ms']=Math.round(performance.now()-start);
+            assert.deepEqual(found,kind==='day'?scoped:options);
+            if(kind==='full'){
+                const projectedAt=performance.now(),fromFull=await fresh.readProgramTopologyOptions(dayRequest);
+                sample.projectionMs=Math.round(performance.now()-projectedAt);
+                assert.deepEqual(fromFull,scoped);
+            }
+        }
+        samples.push(sample);
+    }
+    const median=key=>samples.map(s=>s[key]).sort((a,b)=>a-b)[1];
+    assert.equal(writes,0);assert.deepEqual(state,origin);
+    console.log('M3E_TOPOLOGY_DISCOVERY_CONTROLLED',JSON.stringify({samples,
+        medianFullMs:median('fullMs'),medianDayMs:median('dayMs'),medianProjectionMs:median('projectionMs'),
+        identicalSnapshot:true,alternatedOrder:true,independentColdControllers:true,exactEquality:true,readOnly:true}));
     assert.equal(scoped.status,'program_topology_options_ready');
     assert.equal(scoped.dayId,q.dayId);
     assert.deepEqual(scoped.days,options.days.filter(d=>d.dayId===q.dayId));

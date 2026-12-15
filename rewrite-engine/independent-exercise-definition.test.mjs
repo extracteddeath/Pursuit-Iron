@@ -343,7 +343,7 @@ for(const mixed of [false,true])test('finite explicit mapped personal copy'+(mix
         const actual=b.finishedWorkouts.at(-1),receipts=workoutReceipts(restoreWorkout(actual).state);
         assert.deepEqual(receipts.receipts,b.coachingReceipts.filter(r=>r.workoutId===workoutId));
         assert.equal(receipts.receipts.length,snaps.length);
-        assert.ok(receipts.receipts.every(r=>r.planId===planId&&r.sets.length===3));return {workspace:b,loads:loadBySlot,receipts:receipts.receipts};
+        assert.ok(receipts.receipts.every(r=>r.planId===planId&&r.sets.length===planned.find(e=>e.slotId===r.identity.slotId).sets));return {workspace:b,loads:loadBySlot,receipts:receipts.receipts};
     };
     if(mixed){
         const {continuousPreset}=await import('./continuous-policy.mjs');
@@ -363,6 +363,26 @@ for(const mixed of [false,true])test('finite explicit mapped personal copy'+(mix
             branch=done.workspace;prior=done.receipts;loads.push(done.loads[visits[1].id]);
         }
         assert.deepEqual(loads,[25,25,30,30]);
+        // Construct and actually complete a separate four-week, lower-dose
+        // plan with the same identifiers. Its replayable receipts are real
+        // but must not authorize maintenance of the six-set authored plan.
+        const alternate=structuredClone(create),lower=alternate.construction.input;
+        for(const bound of lower.athleteDoseBounds)bound.min=bound.preferred=bound.max=2000;
+        for(const visit of lower.phases[0].visits)visit.requiredSets=visit.minimumVisitSets=visit.maximumSets=2;
+        lower.phases[0].minimumWorkingSets=lower.phases[0].maximumWorkingSets=4;
+        let alternateBranch=await apply(initial,await reviewPlanOperation(initial,alternate)),alternatePrior=null;
+        for(const [i,day] of ['2026-12-01','2026-12-08','2026-12-15','2026-12-22'].entries()){
+            const done=train(alternateBranch,original.id,day,'independent-guided-'+i,{first:i===0,expectedPrior:alternatePrior});
+            alternateBranch=done.workspace;alternatePrior=done.receipts;
+        }
+        assert.equal(alternateBranch.coachingReceipts.reduce((n,r)=>n+r.sets.length,0),16);
+        const wrongDose=structuredClone(branch);
+        const wrongWorkout=alternateBranch.finishedWorkouts.at(-1),rightWorkout=branch.finishedWorkouts.at(-1);
+        assert.equal(wrongWorkout.workoutId,rightWorkout.workoutId);
+        assert.equal(wrongWorkout.issuance.weekId,rightWorkout.issuance.weekId);
+        assert.deepEqual(restoreWorkout(wrongWorkout).state,wrongWorkout);
+        wrongDose.finishedWorkouts[wrongDose.finishedWorkouts.length-1]=wrongWorkout;
+        wrongDose.coachingReceipts=wrongDose.coachingReceipts.filter(r=>r.workoutId!==wrongWorkout.workoutId).concat(alternatePrior);
         const store={read:async()=>structuredClone(branch),compareAndSwap:async(expected,next)=>{
             if(expected.revision!==branch.revision||expected.fingerprint!==await fingerprint(branch))return false;
             branch=structuredClone(next);return true;
@@ -381,6 +401,11 @@ for(const mixed of [false,true])test('finite explicit mapped personal copy'+(mix
             const direct={operation:'advance_continuous',sourcePlanId:source.id,expectedWorkspaceRevision:branch.revision,
                 expectedPlanRevision:source.revision,targetPolicyVersion:source.policyVersion,predecessorWeekId:exit.id,
                 coachAction:'review_maintain_structure',asOf,construction:inputs.templates.review_maintain_structure};
+            if(index===0){
+                const wrong=await reviewPlanOperation(wrongDose,direct);
+                assert.notEqual(wrong.status,'operation_review',JSON.stringify(wrong).slice(0,3000));
+                console.log('M3E_INDEPENDENT_MAINTENANCE_WRONG_DOSE',JSON.stringify({alternateActualWorkouts:4,alternateWorkingSets:16,sourceExpectedSets:6,alternateLastSets:4,replayable:true,refused:true,reason:wrong.reason}));
+            }
             const missing=structuredClone(branch);missing.finishedWorkouts.pop();
             assert.notEqual((await reviewPlanOperation(missing,direct)).status,'operation_review');
             const forged=structuredClone(direct);forged.construction.input.independentPlanningChoices[0].fatigue.elbow=0;

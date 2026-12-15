@@ -255,8 +255,27 @@ export async function openBrowserWorkspaceStore({indexedDB,ownership,authorityGu
                 pointer.onsuccess=()=>{
                     try{
                         current();
-                        if(pointer.result?.state==='probation'){finish(false);return;}
-                        store.delete(UPDATE_BARRIER);finish(true);
+                        const selected=pointer.result;
+                        if(selected?.state==='probation'){finish(false);return;}
+                        // Ordinary pre-selection aborts have no matching
+                        // code pointer. After selection, the same transaction
+                        // must observe exact healthy evidence from that code.
+                        if(selected?.token!==token){store.delete(UPDATE_BARRIER);finish(true);return;}
+                        if(!['healthy','rolled_back'].includes(selected.state)){finish(false);return;}
+                        const proof=store.get('app-update-boot-proof-v1:'+token+':'+selected.active);
+                        proof.onsuccess=()=>{
+                            try{
+                                current();
+                                const r=proof.result;
+                                if(r?.schema!==1||r.state!=='healthy'||r.token!==token||r.releaseId!==selected.active||
+                                    r.manifestFingerprint!==selected.activeManifest||r.revision!==expected.revision||
+                                    r.fingerprint!==expected.fingerprint||typeof r.documentId!=='string'||!r.documentId||
+                                    !Number.isSafeInteger(r.observedAt)||r.observedAt<=0||
+                                    (selected.state==='healthy'?(r.pointerState!=='probation'||r.observedAt>selected.bootDeadline):
+                                        r.pointerState!=='rolled_back')){finish(false);return;}
+                                store.delete(UPDATE_BARRIER);finish(true);
+                            }catch(e){store.transaction.abort();}
+                        };
                     }catch(e){store.transaction.abort();}
                 };
             },true);

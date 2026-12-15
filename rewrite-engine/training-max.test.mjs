@@ -1,3 +1,4 @@
+import {runStaleTrainingMaxJourney} from './test-fixtures/stale-training-max.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {compilePercentagePrescription} from './percentage-prescription.mjs';
@@ -769,78 +770,7 @@ for(const withWarmups of [false,true])for(const [scheme,stopStage] of [['jt','fa
 test('permanent stop after actual percentage work renews a late-entry wave conservatively then earns an increment from a complete wave',
     ()=>twoSlotCalibrationJourney(false,true,true,false,true,{extended:true,renewal:true}));
 
-test('actual registered stale initial training max proposal requires fresh completed evidence and never mutates prior basis',async()=>{
-    const {reviewGymRegistryUpdate,applyGymRegistryUpdate}=await import('./gym-registry.mjs');
-    const {createTrainingScreenSession}=await import('./browser-training-screen.mjs');
-    const {createBrowserTrainingController}=await import('./browser-training-controller.mjs');
-    const {fingerprint}=await import('./plan-operations.mjs');
-    const {reviewStaleInitialTrainingMax}=await import('./training-max.mjs');
-    let w=setup(),serial=0,elapsedMs=0;
-    const gym={id:'g',label:'Gym',active:true,equipment:['barbell','bench','rack'],stocks:[{id:'stock',label:'Stock',inventory}],
-        movements:[{exerciseId:identity.exerciseId,defaultId:'bar',variants:[{id:'bar',label:'Bar',active:true,stockId:'stock',attachments:['none'],defaultAttachmentId:'none'}]}]};
-    const q={operationId:'stale-gym',expectedWorkspaceRevision:0,expectedRegistryRevision:0,defaultGymId:'g',gyms:[gym]};
-    const review=await reviewGymRegistryUpdate(w,q);assert.equal(review.status,'gym_registry_review');
-    w=(await applyGymRegistryUpdate(w,{request:q,review,approval:{accepted:true,fingerprint:review.approvalFingerprint}})).workspace;
-    w=await bind(w,{...initial,asOf:Date.parse('2026-10-01T12:00Z')});
-    const store={read:async()=>structuredClone(w),compareAndSwap:async(expected,next)=>{
-        if(expected.revision!==w.revision||expected.fingerprint!==await fingerprint(w))return false;
-        w=structuredClone(next);return true;
-    }};
-    const clock=()=>({timebaseId:'stale-review',elapsedMs,wallMs:initial.asOf+elapsedMs});
-    const screen=createTrainingScreenSession(createBrowserTrainingController(store),{today:()=> '2026-12-01',clock,newId:()=> 'stale-'+(++serial)});
-    await screen.read();
-    const start=await screen.reviewFreestyleStart({workspaceRevision:w.revision,choices:[{exerciseId:identity.exerciseId,gymId:'g',equipmentInstanceId:'bar',
-        attachmentId:'none',targets:[{load:115,reps:5,rir:2,restSeconds:120,unit:'lb'}]}]});
-    assert.equal(start.status,'freestyle_issuance_review',JSON.stringify(start));
-    assert.equal((await screen.acceptFreestyleStart({accepted:true,review:start})).status,'training_ready');
-    const row=w.activeWorkout.rows[0],source={workoutId:w.activeWorkout.workoutId,rowId:row.id};
-    elapsedMs+=1000;assert.equal((await screen.event({workspaceRevision:w.revision,workoutRevision:w.activeWorkout.revision,type:'complete',rowId:row.id,
-        actual:{load:115,reps:5,rir:2,unit:'lb'}})).status,'training_ready');
-    const request=()=>({blockId:'s1',identity,unit:'lb',expectedBasisRevision:'tm1',revision:'tm-review',asOf:clock().wallMs,
-        trainingMaxPercent:85,discoverySource:source});
-    assert.equal(reviewStaleInitialTrainingMax({workspace:w,plan:w.plans[0],request:request()}).reason,'STALE_MAX_EXACT_REVIEW_REQUIRED');
-    elapsedMs+=1000;assert.equal((await screen.event({workspaceRevision:w.revision,workoutRevision:w.activeWorkout.revision,type:'finish'})).status,'training_ready');
-    w=JSON.parse(JSON.stringify(w));const before=structuredClone(w);
-    const r=reviewStaleInitialTrainingMax({workspace:w,plan:w.plans[0],request:request()});
-    assert.equal(r.status,'stale_training_max_review',JSON.stringify(r));
-    assert.equal(r.previousBasis.load,250);assert.equal(r.proposedLoad,120.55);
-    assert.equal(r.daysSinceApproval,61);assert.equal(r.mayApply,false);assert.equal(r.mayAutoApply,false);
-    assert.equal(r.forecasts.length,4);assert.deepEqual(w,before);
-    const corrupted=structuredClone(w);corrupted.coachingReceipts[0].sets[0].load=120;
-    assert.equal(reviewStaleInitialTrainingMax({workspace:corrupted,plan:corrupted.plans[0],request:request()}).reason,'FRESH_COMPLETED_MAX_EVIDENCE_REQUIRED');
-    assert.equal(reviewStaleInitialTrainingMax({workspace:w,plan:w.plans[0],request:{...request(),expectedBasisRevision:'wrong'}}).reason,'STALE_UNISSUED_INDIVIDUAL_BASIS_REQUIRED');
-    const issued=startScheduledWorkout(w,{
-        expectedWorkspaceRevision:w.revision,expectedPlanRevision:w.plans[0].revision,planId:'p',workoutId:'stale-issued',
-        sessionId:calendarToday(w.plans[0],'2026-12-01').next.id,today:'2026-12-01',issuedAt:Date.parse('2026-12-01T15:00Z'),
-        equipment:[{slotId:identity.slotId,gymId:'g',equipmentInstanceId:'bar',attachmentId:'none',inventory}]});
-    assert.equal(issued.status,'training_ready',JSON.stringify(issued));
-    assert.equal(reviewStaleInitialTrainingMax({workspace:issued.workspace,plan:issued.workspace.plans[0],request:request()}).reason,'STALE_MAX_EXACT_REVIEW_REQUIRED');
-    const scopeId=JSON.stringify(['s1',identity.slotId,identity.exerciseId]),args={workspaceRevision:w.revision,scopeId,gymId:'g',
-        equipmentInstanceId:'bar',attachmentId:'none',mode:'replace_stale',discoverySource:source,trainingMaxPercent:85,load:120.55};
-    const discovery=await screen.readPercentageDiscovery({...args,planId:'p'});
-    assert.equal(discovery.status,'stale_training_max_review',JSON.stringify(discovery));
-    const preview=await screen.reviewInitialPercentageBasis(args);
-    assert.equal(preview.status,'operation_review',JSON.stringify(preview));assert.deepEqual(w,before);
-    assert.equal((await screen.acceptPlanSettings({accepted:false,fingerprint:preview.approvalFingerprint})).reason,'EXACT_PLAN_SETTINGS_APPROVAL_REQUIRED');
-    assert.deepEqual(w,before);
-    const wrong=await screen.reviewInitialPercentageBasis({...args,load:125});assert.notEqual(wrong.status,'operation_review');
-    const accepted=await screen.reviewInitialPercentageBasis(args);assert.equal(accepted.status,'operation_review',JSON.stringify(accepted));
-    const applied=await screen.acceptPlanSettings({accepted:true,fingerprint:accepted.approvalFingerprint});
-    assert.equal(applied.status,'transaction_committed',JSON.stringify(applied));
-    assert.deepEqual(w.finishedWorkouts,before.finishedWorkouts);assert.deepEqual(w.coachingReceipts,before.coachingReceipts);
-    assert.deepEqual(w.plans[0].weeks,before.plans[0].weeks);assert.deepEqual(w.plans[0].calendar,before.plans[0].calendar);
-    const replacement=w.plans[0].trainingMaxBases[0];
-    assert.equal(replacement.load,120.55);assert.deepEqual(replacement.staleReplacement,[{revision:'tm1',load:250,approvedAt:Date.parse('2026-10-01T12:00Z')}]);
-    const cold=JSON.parse(JSON.stringify(w)),next=startScheduledWorkout(cold,globalStart(cold));
-    assert.equal(next.status,'training_ready',JSON.stringify(next));assert.deepEqual(next.workspace.activeWorkout.rows.map(r=>r.target.load),[75,90,100]);
-    const damaged=structuredClone(cold);damaged.coachingReceipts[0].sets[0].load=120;
-    assert.equal(startScheduledWorkout(damaged,globalStart(damaged)).reason,'INITIAL_PERCENTAGE_SOURCE_RECONCILIATION_REQUIRED');
-    console.log('M3E_STALE_INITIAL_TRAINING_MAX_REPLACEMENT',JSON.stringify({previous:250,replaced:120.55,actualSource:true,exactConsent:true,coldIssuance:true,corruptionRefused:true,priorBasisRetained:true,historyUnchanged:true}));
-    function globalStart(x){return {expectedWorkspaceRevision:x.revision,expectedPlanRevision:x.plans[0].revision,planId:'p',workoutId:'replacement-start',
-        sessionId:calendarToday(x.plans[0],'2026-12-01').next.id,today:'2026-12-01',issuedAt:Date.parse('2026-12-01T15:00Z'),
-        equipment:[{slotId:identity.slotId,gymId:'g',equipmentInstanceId:'bar',attachmentId:'none',inventory}]};}
-    console.log('M3E_STALE_INITIAL_TRAINING_MAX_REVIEW',JSON.stringify({previous:250,proposed:120.55,days:61,actualCompletedSource:true,immutable:true,corruptRefused:true,readOnly:true}));
-});
+test('actual registered stale initial training max proposal requires fresh completed evidence and never mutates prior basis',()=>runStaleTrainingMaxJourney());
 
 
 for(const percent of [85,90])test('actual reviewed same-workout training-max fraction '+percent,async()=>{

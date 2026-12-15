@@ -354,6 +354,16 @@ export function constructCycle(input,{reviewedPersonalPairPeakTaper=false}={}){
             const peakContinuity=block.phase==='peak'&&policy.preferRosterContinuity===true&&!source;
             let result=peakContinuity?
                 chooseFamiliarPeak(contract,baseline,prior,new Set(requirements.map(t=>t.id)),{boundedClockTradeoff:true,doseMatchedRetry:policy.doseMatchedPeakRetry===true}):baseline;
+            // Match the phase selector's flat-identical exception as
+            // well as its genuinely descending taper requirement. A
+            // same-dose changed roster cannot be treated as a taper.
+            const semanticComparable=(rows,audit)=>{
+                const shared=rows.filter(r=>identityMatches(currentOptions.get(r.optionId)));
+                const total=audit.workingSets;
+                if(total===predecessor)return shared.length===prior.size&&shared.length===rows.length;
+                return total<predecessor&&shared.length*100>=rows.length*90&&shared.length*100>=prior.size*60&&
+                    shared.reduce((n,r)=>n+r.sets,0)*100>=total*90&&rows.length<=prior.size;
+            };
             if(peakContinuity&&prior.size&&result.status==='constructed_for_review'){
                 const protectedIds=new Set(contract.options.filter(o=>o.requiredSets||o.balanceProtected).map(o=>o.id));
                 const allowed=contract.options.filter(o=>protectedIds.has(o.id)||identityMatches(o));
@@ -497,10 +507,8 @@ export function constructCycle(input,{reviewedPersonalPairPeakTaper=false}={}){
                             (contract.targets.find(x=>x.id===t.id)?.weight??1),0);
                         const rows=new Map(result.proposal.rows.map(r=>[r.optionId,r.sets]));
                         const next=new Map(exact.proposal.rows.map(r=>[r.optionId,r.sets]));
-                        const coverage=exact.proposal.rows.filter(r=>identityMatches(contract.options.find(o=>o.id===r.optionId)));
                         const comparable=policy.semanticPeakSlotRetry!==true||index===0||
-                            coverage.length*100>=exact.proposal.rows.length*90&&coverage.length*100>=prior.size*60&&
-                            coverage.reduce((n,r)=>n+r.sets,0)*100>=b.workingSets*90&&exact.proposal.rows.length<=prior.size;
+                            semanticComparable(exact.proposal.rows,b);
                         if(comparable&&a.workingSets===b.workingSets&&deficit(b)<=deficit(a)&&
                             a.ledgers.every(t=>!focus.has(t.id)||actual.get(t.id)>=t.actual)&&
                             a.ledgers.every(t=>!t.id.startsWith('fatigue.')||actual.get(t.id)<=t.actual)&&
@@ -521,8 +529,7 @@ export function constructCycle(input,{reviewedPersonalPairPeakTaper=false}={}){
                 const familiar=rows.filter(r=>identityMatches(currentOptions.get(r.optionId)));
                 const familiarSets=familiar.reduce((n,r)=>n+r.sets,0);
                 const total=result.proposal.audit.workingSets;
-                if(familiar.length*100<rows.length*90||familiar.length*100<prior.size*60||
-                    familiarSets*100<total*90||rows.length>prior.size)
+                if(!semanticComparable(rows,result.proposal.audit))
                     return fail('SEMANTIC_PEAK_TAPER_ROSTER_NOT_COMPARABLE',{...where,
                         previousSlots:prior.size,currentSlots:rows.length,shared:familiar.length,
                         familiarSets,currentSets:total,

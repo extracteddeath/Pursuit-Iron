@@ -2614,7 +2614,7 @@ function advancedDoseWeeksValid(plan,weeks,catalog){
 // the scope of the ordinary restart/duplicate commands.
 async function reviewOriginalRoundRestart(workspace,request,source){
     const refuse=detail=>fail('EXACT_ORIGINAL_ROUND_RESTART_REQUIRED',detail);
-    if(!source?.continuous||workspace.activeWorkout||source.archivedBlocks?.length||
+    if(!source?.continuous||!source.calendar||workspace.activeWorkout||source.archivedBlocks?.length||
         source.customCatalogSnapshots||source.legacyContinuousRehearsal||source.legacyPercentageMigration||
         source.legacyQueuedRenewal||source.futureBlockIntent||source.peakEvent||source.trainingMaxBases?.length||
         source.percentageRecalibrations?.length||hasAdvancedDoseControls(source.preferences)||
@@ -2684,7 +2684,7 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
             return fail('STALE_OR_MISSING_SOURCE');
         if(request.restartScope!==undefined){
             if(op!=='restart')return fail('INVALID_RESTART_SCOPE');
-            return reviewOriginalRoundRestart(workspace,request,source);
+            return await reviewOriginalRoundRestart(workspace,request,source);
         }
         if(request.configuration?.minorAutoEnabled!==undefined&&
             !(op==='configure_continuous'&&source?.continuous?.minorAutoEnabled===true&&request.configuration.minorAutoEnabled===true))

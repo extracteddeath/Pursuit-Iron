@@ -55,8 +55,8 @@ test('manual amplifier requires a fresh final set after clock recovery and refus
             assert.equal(result.status,'training_ready',JSON.stringify(result).slice(0,3000));
         };
         const complete=async row=>act('complete',{rowId:row.id,actual:{load:row.target.load,reps:row.target.reps,rir:row.kind==='extension'?0:2,rirSource:'reported',unit:'lb'}});
-        const recover=async tag=>{
-            sample={timebaseId:tag,wallMs:sample.wallMs+60000,elapsedMs:0};
+        const recover=async(tag,gap=60000)=>{
+            sample={timebaseId:tag,wallMs:sample.wallMs+gap,elapsedMs:0};
             const q=reviewScheduledClockRecovery(w,sample,choice);
             assert.equal(q.status,'workout_clock_recovery_review',JSON.stringify(q));
             const result=await commitScheduledTraining(store,{expectedWorkspaceRevision:w.revision,today,clockSample:sample,event:{
@@ -74,9 +74,9 @@ test('manual amplifier requires a fresh final set after clock recovery and refus
         assert.deepEqual(w,before);assert.equal(writes,beforeWrites);
         assert.equal((await screen.acceptManualAmplifier({review,accepted:false})).reason,'EXACT_MANUAL_AMPLIFIER_APPROVAL_REQUIRED');
         // A second recovery after the final set cannot restore permission to extend.
-        await recover('reopen-after-final');
+        await recover('reopen-after-final',1000);
         screen=open();await screen.read();
-        assert.notEqual((await screen.reviewManualAmplifier(context())).status,'manual_amplifier_review');
+        assert.equal((await screen.reviewManualAmplifier(context())).reason,'MANUAL_AMPLIFIER_REQUIRES_CURRENT_CLEAN_FINAL_SET');
         assert.ok(w.activeWorkout.rows.every(r=>r.kind!=='extension'));
         // Independent branch: the exact fresh final set still permits a reviewed extension.
         w=structuredClone(before);sample=structuredClone(beforeSample);screen=open();await screen.read();

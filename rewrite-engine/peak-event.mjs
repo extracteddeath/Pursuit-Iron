@@ -83,6 +83,11 @@ export function reviewPeakEvent({plan,today,forecast=[]}={}){
     const preceding=active.slice(0,active.findLastIndex(e=>weekIds.has(e.weekId))+1);
     const undated=preceding.filter(e=>e.status==='planned'&&!dateOf(e));
     if(undated.length)add('FLEXIBLE_FORECAST_INCOMPLETE',{count:undated.length});
+    // Even without a forecast, remaining undated workouts cannot fit a
+    // rest window whose cutoff is already before today. Do not invent
+    // session dates or claim that moving the event is authorized.
+    if(undated.length&&now>cutoff)add('TRAINING_INSIDE_REST_WINDOW',{
+        count:undated.length,earliestPossibleDate:today,undated:true});
     for(const e of preceding){
         const d=dateOf(e);
         if(d&&dayNumber(d)>cutoff)add('TRAINING_INSIDE_REST_WINDOW',{sessionId:e.id,date:d});

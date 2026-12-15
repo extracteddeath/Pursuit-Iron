@@ -16,6 +16,7 @@ const SPLITS={full_body:'Full body',upper_lower:'Upper / Lower',ppl:'Push / Pull
 const MUS=[['chest','Chest'],['back','Back'],['quads','Quads'],['hamstrings','Hamstrings'],['glutes','Glutes'],['side_delts','Side delts'],['rear_delts','Rear delts'],
     ['front_delts','Front delts'],['biceps','Biceps'],['triceps','Triceps'],['calves','Calves'],['abs','Abs'],['traps','Traps'],['forearms','Forearms']];
 const ROLE={primary_strength:'Main lifts',secondary_strength:'Secondary lifts'};
+const DL_WHY=[['I feel recovered','Athlete reports feeling recovered and chooses to skip the planned recovery week'],['Schedule','Athlete removes the planned recovery week for scheduling reasons'],['Event coming up','Athlete removes the planned recovery week ahead of an event']];
 const RD=[['off','Off'],['advisory','Advice'],['review','Ask me']];
 const setsOf=w=>w.sessions.reduce((n,s)=>n+s.exercises.reduce((m,e)=>m+e.sets,0),0);
 
@@ -36,6 +37,18 @@ export class ProgramDetailAdapter extends Adapter{
         const r=await this.run(()=>this.session.reviewPlanSettings({workspaceRevision:this.screen.workspaceRevision,kind:'rename_program',programName:name}),{refresh:false});
         if(r?.status!=='operation_review'){this.setState({nmMsg:'Can’t rename · '+String(r?.reason??r?.status).toLowerCase().replace(/_/g,' ')});return;}
         this.setState({nmPend:{name,review:r},nmMsg:'Rename to “'+name+'”? Tap Confirm.'});
+    }
+    // Remove a planned recovery (deload) block: reviewPlanSettings kind 'remove_planned_deload'
+    // with the athlete's reason → second tap accepts. Logged weeks never change.
+    async removeDeload(blockId){
+        const st=this.state;
+        if(st.dlPend){const a=await this.run(()=>this.session.acceptPlanSettings({accepted:true,fingerprint:st.dlPend.approvalFingerprint}));
+            const ok=a?.status==='transaction_committed';this.setState({dlPend:null,dlMsg:ok?'Recovery week removed. Undo from “Last change”.':'Not removed · '+String(a?.reason??a?.status).toLowerCase().replace(/_/g,' ')});void this.loadUndo();return;}
+        const why=DL_WHY[st.dlWhy??0][1];
+        const r=await this.run(()=>this.session.reviewPlanSettings({workspaceRevision:this.screen.workspaceRevision,kind:'remove_planned_deload',deload:{blockId,reason:why}}),{refresh:false});
+        if(r?.status!=='operation_review'){this.setState({dlMsg:'Can’t remove · '+String(r?.reason??r?.status).toLowerCase().replace(/_/g,' ')});return;}
+        const d=r.proposal?.diff?.find(x=>x.kind==='remove_planned_deload');
+        this.setState({dlPend:r,dlMsg:'Week '+(d?.absoluteWeek??'')+' ('+(d?.previousSets??'?')+' sets) will be removed. Tap Confirm.'});
     }
     async setReadiness(mode){
         const st=this.state;
@@ -117,6 +130,11 @@ export class ProgramDetailAdapter extends Adapter{
             ...(()=>{const cur=lib?.name??p.name??'Program',v=S.nm??cur;return {nmV:v,nmSet:e=>this.setState({nm:e.target.value,nmPend:null,nmMsg:''}),
                 nmGo:()=>void this.rename(cur),nmBtn:S.nmPend&&S.nmPend.name===v.trim()?'Confirm':'Rename',nmMsgOn:!!S.nmMsg,nmMsg:S.nmMsg};})(),
             puOn:!!this.pu,puT:this.pu?'Last change: '+(UNDO_LABEL[this.pu.operation]??String(this.pu.operation).replace(/_/g,' ')):'',puBtn:S.puArm?'Confirm undo':'Undo',puGo:()=>void this.undoLast(),
+            ...(()=>{const rb=plan.weeks.find(w=>w.phase==='recovery'&&w.status==='planned');if(!rb)return {dlOn:false,dlWhy:[],dlMsgOn:false};
+                const n=plan.weeks.filter(w=>w.blockId===rb.blockId).length,sets=plan.weeks.filter(w=>w.blockId===rb.blockId).reduce((t,w)=>t+setsOf(w),0);
+                return {dlOn:true,dlT:'Planned recovery '+(n===1?'week':'weeks')+' · week '+rb.absoluteWeek,dlD:sets+' sets planned. Removing it brings the following weeks forward; nothing you logged changes. Pick why; it’s noted with the change.',
+                    dlWhy:DL_WHY.map(([t],i)=>{const on=(S.dlWhy??0)===i;return {t,on:on?'true':'false',bg:on?'var(--p)':'var(--sch)',fg:on?'var(--op)':'var(--os)',pick:()=>this.setState({dlWhy:i,dlPend:null,dlMsg:''})};}),
+                    dlBtn:S.dlPend?'Confirm':'Remove recovery '+(n===1?'week':'weeks'),dlGo:()=>void this.removeDeload(rb.blockId),dlMsgOn:!!S.dlMsg,dlMsg:S.dlMsg};})(),
             rdOn:true,rdMsgOn:!!S.rdMsg,rdMsg:S.rdMsg,
             rdChips:RD.map(([k,t])=>{const on=(p.readinessMode??'off')===k,pend=S.rdPend?.mode===k;
                 return {k,t,on:on?'true':'false',bg:on?'var(--p)':pend?'var(--pc)':'var(--sch)',fg:on?'var(--op)':pend?'var(--opc)':'var(--os)',pick:()=>void this.setReadiness(k)};}),

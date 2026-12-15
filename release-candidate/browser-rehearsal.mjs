@@ -3,12 +3,13 @@
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {readFileSync} from 'node:fs';
-import {inventory} from './package-integrity.mjs';
+import {inventory,sha256} from './package-integrity.mjs';
+import {documentRouterSource} from './document-router-rehearsal.mjs';
 import {join,extname} from 'node:path';
 import {createPublicKey} from 'node:crypto';
 import {chromium,devices} from 'playwright';
 const [root,origin,secondRoot,publicKeyPath]=process.argv.slice(2),u=new URL(origin);
-let serving=root;
+let serving=root,routeWorker=null;
 const mime={'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css',
     '.json':'application/json','.webmanifest':'application/manifest+json','.png':'image/png','.svg':'image/svg+xml','.ico':'image/x-icon'};
 const server=createServer((req,res)=>{
@@ -16,6 +17,9 @@ const server=createServer((req,res)=>{
         let path=new URL(req.url,origin).pathname.slice(1)||'index.html';
         if(req.method==='GET'&&path==='__rc_barrier_harness__'){
             res.writeHead(200,{'content-type':'text/html','cache-control':'no-store'});res.end('<!doctype html><title>Isolated storage test</title>');return;
+        }
+        if(req.method==='GET'&&path==='__rc_route__/worker.js'&&routeWorker){
+            res.writeHead(200,{'content-type':'text/javascript','cache-control':'no-store'});res.end(routeWorker);return;
         }
         const staging=req.method==='POST'&&path.startsWith('__rc_detached__/')&&secondRoot;
         if(req.method!=='GET'&&!staging)throw Error('invalid method');
@@ -234,7 +238,7 @@ try{
     // A separate synthetic browser origin partition, real Web Lock and real
     // authoritative store. Seed only the fresh synthetic mounted snapshot
     // captured above; never use an existing user's browser profile.
-    const barrierContext=await browser.newContext({serviceWorkers:'block'});
+    const barrierContext=await browser.newContext({serviceWorkers:'allow'});
     try{
         const harness=await barrierContext.newPage();
         await harness.goto(origin+'/__rc_barrier_harness__');
@@ -290,6 +294,42 @@ try{
             const incumbentInventory=inventory(root).filter(p=>p!=='candidate-release.json');
             const pinnedKey=[...createPublicKey(readFileSync(publicKeyPath)).export({type:'spki',format:'der'})];
             const actualInventory=inventory(secondRoot).filter(p=>p!=='candidate-release.json');
+            const candidate=JSON.parse(signed.payload);
+            routeWorker=documentRouterSource({origin,pinnedKey,releases:[incumbentEnvelope,signed].map(e=>({
+                releaseId:JSON.parse(e.payload).releaseId,manifestFingerprint:sha256(JSON.stringify(e.payload))}))});
+            await harness.evaluate(async()=>{
+                const reg=await navigator.serviceWorker.register('/__rc_route__/worker.js',{scope:'/__rc_route__/',updateViaCache:'none'});
+                if(reg.active?.state!=='activated'){
+                    const worker=reg.installing??reg.waiting??reg.active;
+                    await new Promise((resolve,reject)=>{
+                        const check=()=>{if(worker.state==='activated'){clearTimeout(timer);resolve();}
+                            else if(worker.state==='redundant'){clearTimeout(timer);reject(Error('router redundant'));}};
+                        const timer=setTimeout(()=>reject(Error('router activation timeout')),15000);
+                        worker.addEventListener('statechange',check);check();
+                    });
+                }
+            });
+            let candidateDocument;
+            await harness.exposeFunction('observePinnedRoute',async state=>{
+                const doc=await barrierContext.newPage();
+                await doc.goto(origin+'/__rc_route__/',{waitUntil:'domcontentloaded'});
+                await doc.waitForFunction(()=>typeof window.routeRelease==='string',{},{timeout:15000});
+                const release=await doc.evaluate(()=>window.routeRelease);
+                if(state==='probation'){
+                    candidateDocument=doc;
+                    return {candidateExecuted:release===candidate.releaseId};
+                }
+                const oldStillPinned=await candidateDocument.evaluate(async()=>{
+                    const r=await fetch('./asset/candidate-identity.mjs',{cache:'no-store'});
+                    return {ok:r.ok,code:await r.text()};
+                });
+                const forged=await doc.evaluate(async()=>(await fetch('./asset/candidate-identity.mjs?release=forged')).status);
+                const outside=await harness.evaluate(async()=>(await fetch('/__rc_route__/asset/candidate-identity.mjs')).status);
+                await candidateDocument.close();await doc.close();
+                return {incumbentExecuted:release===current.releaseId,
+                    oldDocumentPinned:oldStillPinned.ok&&oldStillPinned.code.includes(candidate.releaseId),
+                    forgedRefused:forged===503,outsideRefused:outside!==200};
+            });
             const proof=await harness.evaluate(async({signed,current,pinnedKey,origin,actualInventory,incumbentEnvelope,incumbentInventory})=>{
                 const {createAppStorageOwnership}=await import('/modules/app-storage-ownership.js');
                 const {openBrowserWorkspaceStore}=await import('/rewrite-engine/browser-workspace-store.mjs');
@@ -350,6 +390,7 @@ try{
                         previousManifest:currentFingerprint,workspaceSchema:1,token:journalRecord.reservation.token,state:'probation'};
                     const transition=(prior,next,token=pointer.token)=>store.transitionRehearsalCodePointer({expected,token,prior,next});
                     const begun=await transition(null,pointer);
+                    const candidateRoute=await window.observePinnedRoute('probation');
                     const duplicatePointer=await transition(null,pointer);
                     const prematureRelease=await store.releaseAppUpdateBarrier({expected,token:pointer.token});
                     await reopen();
@@ -360,13 +401,15 @@ try{
                     const reversed={...pointer,active:pointer.previous,previous:pointer.active,
                         activeManifest:pointer.previousManifest,previousManifest:pointer.activeManifest,state:'rolled_back'};
                     const rolled=await transition(coldPointer,reversed);
+                    const rollbackRoute=await window.observePinnedRoute('rolled_back');
                     const codeOnly=await fingerprint(await store.read())===beforeHash;
                     const pointerProof={wrongIncumbentRefused:wrongIncumbent.reason==='INCUMBENT_IDENTITY_MISMATCH',
                         retained:retained.status==='candidate_staged',begun,duplicateRefused:duplicatePointer===false,
                         prematureReleaseRefused:prematureRelease===false,
                         coldPointer:JSON.stringify(coldPointer)===JSON.stringify(pointer),
                         retainedCold:retainedCold.status==='staged_candidate_verified',oldCodeVerified:code.status==='pinned_asset_verified',
-                        rolled,codeOnly,rollbackPointer:JSON.stringify(await store.readRehearsalCodePointer())===JSON.stringify(reversed)};
+                        rolled,codeOnly,rollbackPointer:JSON.stringify(await store.readRehearsalCodePointer())===JSON.stringify(reversed),
+                        candidateRoute,rollbackRoute};
                     const interrupted3=await abortUpdateHandoff({...args(),journal:{...journal,
                         transitionReservation:async()=>{throw Error('simulated interruption after release');}}});
                     const released=(await store.readAppUpdateBarrier())===null&&(await journal.read()).state==='locked';
@@ -391,7 +434,8 @@ try{
                 interrupted2:true,barrierSurvived:true,locked:true,blocked:true,interrupted3:true,released:true,
                 noRelock:true,aborted:true,exactBefore:true,saved:true,staleRefused:true,noRewind:true,
                 pointerProof:{wrongIncumbentRefused:true,retained:true,begun:true,duplicateRefused:true,prematureReleaseRefused:true,coldPointer:true,
-                    retainedCold:true,oldCodeVerified:true,rolled:true,codeOnly:true,rollbackPointer:true}});
+                    retainedCold:true,oldCodeVerified:true,rolled:true,codeOnly:true,rollbackPointer:true,
+                    candidateRoute:{candidateExecuted:true},rollbackRoute:{incumbentExecuted:true,oldDocumentPinned:true,forgedRefused:true,outsideRefused:true}}});
             console.log('IRON_INTERRUPTED_UPDATE_HANDOFF',JSON.stringify(proof));
         }
     }finally{await barrierContext.close();}

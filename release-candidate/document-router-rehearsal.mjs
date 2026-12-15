@@ -49,8 +49,9 @@ async function authority(){
 async function certifyHealthyBoot(receipt){
     if(receipt.state!=='healthy'||!['probation','rolled_back'].includes(receipt.pointerState))return;
     const db=await open('pursuit-iron-rewrite-workspace-v1');
-    try{await new Promise((resolve,reject)=>{
+    try{return await new Promise((resolve,reject)=>{
         const t=db.transaction('workspace','readwrite',{durability:'strict'}),s=t.objectStore('workspace');
+        let certified;
         const p=s.get('app-update-code-pointer-rehearsal-v1'),b=s.get('app-update-write-barrier-v1'),w=s.get('current');
         w.onsuccess=()=>{
             try{
@@ -64,15 +65,18 @@ async function certifyHealthyBoot(receipt){
                 const old=s.get(key);
                 old.onsuccess=()=>{
                     // An immutable first timely healthy proof for this selection.
-                    if(!old.result)s.add(receipt,key);
-                    else if(old.result.token!==receipt.token||old.result.releaseId!==receipt.releaseId||
+                    if(!old.result){s.add(receipt,key);certified=receipt;}
+                    else if(old.result.schema!==1||old.result.state!=='healthy'||typeof old.result.documentId!=='string'||
+                        !old.result.documentId||!Number.isSafeInteger(old.result.observedAt)||old.result.observedAt<=0||
+                        old.result.token!==receipt.token||old.result.releaseId!==receipt.releaseId||
                         old.result.manifestFingerprint!==receipt.manifestFingerprint||
                         old.result.revision!==receipt.revision||old.result.fingerprint!==receipt.fingerprint||
                         old.result.pointerState!==receipt.pointerState)t.abort();
+                    else certified=old.result;
                 };
             }catch{t.abort();}
         };
-        t.oncomplete=()=>resolve();t.onabort=()=>reject(t.error??Error('BOOT_AUTHORITY_CONFLICT'));
+        t.oncomplete=()=>resolve(certified);t.onabort=()=>reject(t.error??Error('BOOT_AUTHORITY_CONFLICT'));
     });}finally{db.close();}
 }
 async function pin(id,value){
@@ -164,8 +168,12 @@ self.addEventListener('message',e=>{
                 // Certify before publishing a healthy receipt to the
                 // resolver. A crash between these stores cannot settle
                 // healthy without an authoritative unlock proof.
-                if(barrier&&receipt.state==='healthy')await certifyHealthyBoot(prior??receipt);
-                if(!prior)await pin(receiptKey,receipt);
+                let canonical=prior??receipt;
+                if(barrier&&receipt.state==='healthy'){
+                    canonical=await certifyHealthyBoot(canonical);
+                    if(prior&&JSON.stringify(prior)!==JSON.stringify(canonical))throw Error('BOOT_PROOF_CONFLICT');
+                }
+                if(!prior)await pin(receiptKey,canonical);
                 e.ports[0].postMessage({recorded:true,releaseId:pinned.releaseId});
             }else e.ports[0].postMessage({releaseId:pinned.releaseId,committed:true,rehearsal:true});
         }catch{e.ports[0].postMessage({committed:false});}

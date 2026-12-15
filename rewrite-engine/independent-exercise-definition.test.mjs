@@ -1045,3 +1045,156 @@ test('automatic high-volume Custom personal selection copies preserve exact prod
         actualCopiedWorkouts:10,actualWorkingSets:weeklySets[0]*3,exactAudit:true,exactSelections:true,retiredRefused:true,
         alteredRecipeRefused:true,coldUndo:true,sourcePreserved:true}));
 });
+
+
+test('independent guided Custom compound and isolation roster preserves advanced productive dose through reviewed recovery',async()=>{
+    const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
+    const {continuousPreset}=await import('./continuous-policy.mjs');
+    const {calendarToday}=await import('./training-calendar.mjs');
+    const {startScheduledWorkout,applyScheduledWorkoutEvent}=await import('./scheduled-workout.mjs');
+    const {visitPrescription}=await import('./prescription-policy.mjs');
+    const at=Date.parse('2026-12-01T15:00Z'),id='custom:advanced-independent-curl';
+    const definition={exerciseId:id,name:'Independent advanced cable curl',baseExerciseId:null,notes:'Synthetic reviewed setup',archived:false,
+        independentDefinition:{schemaVersion:1,equipment:['cable'],movementFamily:'elbow_flexion',
+            muscles:{biceps:{role:'primary',credit:1},forearms:{role:'secondary',credit:.5}},practicalReps:[8,20],loadingMode:'external_load'}};
+    const planning={policyVersion:'authored-independent-fatigue-v1',exerciseId:id,
+        fatigue:{systemic:2,axial:0,lowerBack:0,grip:1,shoulder:0,elbow:2,knee:0}};
+    let w={revision:0,plans:[]};
+    const defined=await applyProfileEvent(w,{expectedWorkspaceRevision:0,event:{id:'advanced-independent-definition',type:'custom_exercise',at:at-1000,previousEventId:null,value:definition}});
+    assert.equal(defined.status,'profile_event_ready');w=defined.workspace;
+    const snapshot=independentPlannedSnapshot(liveCustomExerciseSnapshots(w,{includeIndependent:true})[0],planning);
+    assert.ok(snapshot);
+    const catalog=[...EXERCISES,snapshot.entry],equipment=['machine','cable','smith','bench','dumbbell','leg_press'];
+    // Three distinct full-body days, deliberately authored four-set visits.
+    // All dose and fatigue bounds are based on the exact catalog, not on
+    // inferred athlete performance or arbitrary muscle-credit overrides.
+    const layout=[
+        ['machine_press','chest_supported_row','hack_squat','seated_leg_curl','cable_lateral_raise',id,'cable_triceps','standing_calf'],
+        ['incline_smith','neutral_pulldown','leg_press','seated_leg_curl','cable_fly','rear_delt_fly','overhead_cable_triceps','cable_crunch'],
+        ['machine_press','chest_supported_row','hack_squat','seated_leg_curl','cable_lateral_raise','preacher_curl','cable_triceps','standing_calf']];
+    const days=layout.map((_,i)=>({id:'d'+(i+1),maximumSeconds:7200,overheadSeconds:120,maxVisits:10,maxBarbellVisits:0}));
+    const visits=layout.flatMap((list,i)=>list.map((exerciseId,j)=>{
+        const ex=catalog.find(e=>e.id===exerciseId);assert.ok(ex,exerciseId);
+        const role=ex.flags.compound?'hypertrophy_compound':'hypertrophy_isolation';
+        const prescription=visitPrescription(ex,role,'hypertrophy_accumulation',1,2);
+        assert.ok(prescription,exerciseId);
+        return {id:days[i].id+':visit'+j,dayId:days[i].id,exerciseId,role,requiredSets:4,minimumVisitSets:4,maximumSets:4,
+            setupSeconds:60,activeSeconds:45,restSeconds:prescription.restSeconds};
+    }));
+    const direct=new Map();
+    for(const v of visits)for(const [muscle,credit] of Object.entries(catalog.find(e=>e.id===v.exerciseId).muscles))
+        if(credit.role==='primary')direct.set(muscle,(direct.get(muscle)??0)+Math.round(4000*credit.credit));
+    const targets=['chest','back','quads','hamstrings','biceps','triceps','side_delts','calves'];
+    const bounds=targets.map(muscle=>({id:'direct.'+muscle,min:direct.get(muscle),preferred:direct.get(muscle),max:direct.get(muscle),weight:3}));
+    assert.ok(bounds.every(x=>Number.isSafeInteger(x.min)&&x.min>=8000));
+    const elbow=visits.reduce((n,v)=>n+4*catalog.find(e=>e.id===v.exerciseId).fatigue.elbow,0);
+    const inventory={kind:'grid',unit:'lb',minimum:5,maximum:150,increment:.5};
+    const gym={id:'g',label:'Synthetic advanced cable and machine gym',active:true,equipment,
+        stocks:[{id:'stock',label:'Fine stock',inventory}],
+        movements:[...new Set(layout.flat())].map(exerciseId=>({exerciseId,defaultId:exerciseId,
+            variants:[{id:exerciseId,label:'Registered movement',active:true,stockId:'stock',attachments:['none'],defaultAttachmentId:'none'}]}))};
+    const g={operationId:'advanced-independent-gym',expectedWorkspaceRevision:w.revision,expectedRegistryRevision:0,defaultGymId:'g',gyms:[gym]};
+    const gr=await reviewGymRegistryUpdate(w,g);assert.equal(gr.status,'gym_registry_review',JSON.stringify(gr).slice(0,2500));
+    const ga=await applyGymRegistryUpdate(w,{request:g,review:gr,approval:{accepted:true,fingerprint:gr.approvalFingerprint}});
+    assert.equal(ga.status,'gym_registry_update_ready');w=ga.workspace;
+    const preferences={split:'custom',includeWarmups:false};
+    const construction={kind:'explicit',preferences,input:{policyVersion:'explicit-phase-curves-v1',catalog,independentPlanningChoices:[planning],
+        equipment,allowBodyweight:false,excludedExerciseIds:[],athleteDoseBounds:bounds,
+        phases:[{id:'advanced-productive',phase:'hypertrophy_accumulation',weeks:2,days,visits,
+            doseCurve:{entryPermille:1000,exitPermille:1000},minimumWorkingSets:96,maximumWorkingSets:96,
+            minimumPreviousSetRatioPermille:0,maximumPreviousSetRatioPermille:null,automaticTechniques:false,
+            recoveryBudgets:[{id:'elbow',dimension:'elbow',dayIds:days.map(d=>d.id),maximumPoints:elbow}]}]}};
+    const request={operation:'create_continuous',expectedWorkspaceRevision:w.revision,targetPolicyVersion:'rewrite-v1',newPlanId:'advanced-independent-guided',
+        preferences,construction,recordConstructionRecipe:true,calendar:{mode:'flexible'},
+        configuration:continuousPreset('guided',{volume:true,deload:true,phase:true}).configuration};
+    const made=await reviewPlanOperation(w,request);assert.equal(made.status,'operation_review',JSON.stringify(made).slice(0,6000));
+    const created=await applyPlanOperation(w,made,{accepted:true,fingerprint:made.approvalFingerprint});
+    assert.equal(created.status,'operation_applied_for_persistence',JSON.stringify(created).slice(0,4500));w=created.workspace;
+    const planId=w.plans[0].id;
+    assert.deepEqual(w.plans[0].weeks.map(x=>x.audit.workingSets),[96,96]);
+    assert.deepEqual(w.plans[0].customCatalogSnapshots,[snapshot]);
+    const dose=w.plans[0].weeks[1].audit.ledgers.filter(x=>targets.some(m=>x.id==='direct.'+m));
+    assert.deepEqual(new Map(dose.map(x=>[x.id,x.actual])),new Map(bounds.map(x=>[x.id,x.preferred])));
+    let restorationApprovals=0;
+    const train=(today,workoutId,{first=false,miss=false,restoring=false}={})=>{
+        const p=w.plans[0],entry=calendarToday(p,today).next,week=p.weeks.find(x=>x.id===entry.weekId);
+        const day=week.sessions.find(s=>s.dayId===entry.dayId);
+        const q={expectedWorkspaceRevision:w.revision,expectedPlanRevision:p.revision,planId,sessionId:entry.id,workoutId,today,
+            issuedAt:Date.parse(today+'T15:00Z'),equipment:day.exercises.map(e=>({slotId:e.slotId,gymId:'g',equipmentInstanceId:e.exerciseId,
+                attachmentId:'none',inventory,...(first?{calibrationLoad:50}:{})}))};
+        let issued=startScheduledWorkout(w,q),approvals=0;
+        if(restoring)while(issued.reason==='EXACT_PRODUCTIVE_RESTORATION_START_REVIEW_REQUIRED'){
+            const {slotId,restoration,reviewed}=issued.detail;
+            assert.equal(reviewed.status,'progression_review');assert.equal(reviewed.mayAutoApply,false);
+            const choice=q.equipment.find(x=>x.slotId===slotId);assert.ok(choice&&!choice.restoration);
+            choice.restoration=structuredClone(restoration);
+            assert.ok(w.coachingReceipts.some(r=>r.receiptId===restoration.productiveReceiptId&&r.identity.slotId===slotId));
+            assert.ok(w.coachingReceipts.some(r=>r.receiptId===restoration.recoveryReceiptId&&r.identity.slotId===slotId));
+            approvals++;issued=startScheduledWorkout(w,q);
+        }
+        assert.equal(issued.status,'training_ready',JSON.stringify({workoutId,issued}).slice(0,6000));w=issued.workspace;
+        if(restoring)assert.equal(approvals,day.exercises.length);
+        restorationApprovals+=approvals;
+        for(const e of w.activeWorkout.issuance.exercises.filter(x=>x.identity.exerciseId===id))assert.deepEqual(e.customCatalog,snapshot);
+        const event=(type,extra={})=>{
+            const a=w.activeWorkout,r=applyScheduledWorkoutEvent(w,{expectedWorkspaceRevision:w.revision,today,event:{
+                id:workoutId+'-'+a.revision,type,workoutId,expectedRevision:a.revision,at:a.lastEventAt+1000,...extra}});
+            assert.equal(r.status,'training_ready',JSON.stringify(r).slice(0,2200));w=r.workspace;
+        };
+        for(const row of w.activeWorkout.rows){
+            const index=day.exercises.findIndex(e=>e.slotId===row.identity.slotId),prescription=day.exercises[index].prescription;
+            const hard=miss&&index<3;
+            event('complete',{rowId:row.id,actual:{load:row.target.load,unit:'lb',reps:hard?Math.max(1,prescription.reps[0]-4):row.target.reps,rir:hard?0:Math.max(2,row.target.rir)}});
+        }
+        event('finish');const actual=w.finishedWorkouts.at(-1),replay=restoreWorkout(actual);
+        assert.equal(replay.status,'session_ready');assert.deepEqual(replay.state,actual);
+        assert.deepEqual(workoutReceipts(replay.state).receipts,w.coachingReceipts.filter(r=>r.workoutId===workoutId));
+    };
+    const dates=[['2026-12-01','2026-12-03','2026-12-05'],['2026-12-08','2026-12-10','2026-12-12'],
+        ['2026-12-15','2026-12-17','2026-12-19'],['2026-12-22','2026-12-24','2026-12-26'],
+        ['2026-12-29','2026-12-31','2027-01-02'],['2027-01-05','2027-01-07','2027-01-09']];
+    for(let i=0;i<2;i++)for(const [j,today] of dates[i].entries())train(today,'advanced-independent-'+i+'-'+j,{first:i===0,miss:true});
+    const baseline=structuredClone(w.plans[0].weeks.at(-1)),transitions=[];
+    const store={read:async()=>structuredClone(w),compareAndSwap:async(expected,next)=>{
+        if(expected.revision!==w.revision||expected.fingerprint!==await fingerprint(w))return false;
+        w=structuredClone(next);return true;
+    }};
+    let serial=0;
+    for(const [i,action,sets] of [[2,'review_recovery_week',48],[3,'review_productive_restoration',96],[4,'review_evidence_maintenance',96],[5,'review_maintain_structure',96]]){
+        const today=dates[i][0],asOf=Date.parse(today+'T14:00Z'),before=structuredClone(w),source=before.plans[0];
+        const open=()=>createTrainingScreenSession(createBrowserTrainingController(store),{today:()=>today,
+            clock:()=>({wallMs:asOf,elapsedMs:0,timebaseId:'advanced-independent-guided'}),newId:()=> 'advanced-independent-'+(++serial)});
+        const screen=open();await screen.read();await screen.select(planId);
+        const reviewed=await screen.reviewNextBlock({workspaceRevision:w.revision});
+        assert.equal(reviewed.status,'renewal_review_ready',JSON.stringify({action,reviewed}).slice(0,6500));
+        assert.equal(reviewed.action,action);assert.equal(reviewed.mayAutoApply,false);
+        const proposed=reviewed.review.proposal.plan,week=proposed.weeks.at(-1);
+        assert.deepEqual(proposed.weeks.slice(0,-1),source.weeks);assert.deepEqual(proposed.customCatalogSnapshots,[snapshot]);
+        assert.equal(week.audit.workingSets,sets);assert.equal(week.audit.status,'pass');
+        assert.ok(week.sessions.every(s=>s.exercises.every(e=>e.sets>=2)));
+        if(i===2)assert.ok(week.sessions.every(s=>s.exercises.every(e=>e.sets===2&&e.prescription.rir===5)));
+        else{assert.deepEqual(week.sessions,baseline.sessions);assert.deepEqual(week.audit.ledgers.map(x=>[x.id,x.actual]),baseline.audit.ledgers.map(x=>[x.id,x.actual]));}
+        assert.deepEqual(w,before);
+        assert.equal((await screen.acceptPlanSettings({accepted:true,fingerprint:reviewed.review.approvalFingerprint})).status,'transaction_committed');
+        const committed=structuredClone(w);
+        for(const operation of ['optimize','refresh']){
+            const reconstruction=await screen.reviewReconstruction({workspaceRevision:w.revision,operation});
+            assert.equal(reconstruction.status,'operation_unchanged',JSON.stringify({action,operation,reconstruction}).slice(0,5500));
+        }
+        w=JSON.parse(JSON.stringify(w));const cold=open();await cold.read();
+        const undo=await cold.readPlanUndo({workspaceRevision:w.revision});assert.equal(undo.status,'plan_undo_available');
+        assert.equal((await cold.undoPlanSettings({workspaceRevision:w.revision,operationId:undo.operationId,accepted:true})).status,'transaction_undone');
+        assert.deepEqual({...w.plans[0],revision:source.revision},source);
+        assert.deepEqual(w.finishedWorkouts,before.finishedWorkouts);assert.deepEqual(w.coachingReceipts,before.coachingReceipts);
+        w=committed;for(const [j,date] of dates[i].entries())train(date,'advanced-independent-'+i+'-'+j,{restoring:i===3});
+        assert.deepEqual(w.finishedWorkouts.slice(0,before.finishedWorkouts.length),before.finishedWorkouts);
+        assert.deepEqual(w.coachingReceipts.slice(0,before.coachingReceipts.length),before.coachingReceipts);
+        transitions.push({action,sets,actualWorkouts:3,exactDose:true,exactCatalog:true,optimizeRefresh:true,coldUndo:true});
+    }
+    assert.equal(w.finishedWorkouts.length,18);
+    assert.equal(w.coachingReceipts.reduce((n,r)=>n+r.sets.length,0),528);
+    assert.equal(restorationApprovals,24);
+    console.log('M3E_ADVANCED_INDEPENDENT_GUIDED_RECOVERY',JSON.stringify({actualWorkouts:18,actualWorkingSets:528,
+        weeklySets:w.plans[0].weeks.map(x=>x.audit.workingSets),directSets:Object.fromEntries(bounds.map(x=>[x.id,x.preferred/1000])),
+        exactAuthoredFatigue:planning.fatigue,transitions,restorationApprovals,compoundAndIsolation:true}));
+});

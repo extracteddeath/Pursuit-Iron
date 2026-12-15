@@ -43,6 +43,38 @@ async function authority(){
         t.onabort=()=>reject(t.error??Error('POINTER_READ_ABORTED'));
     });}finally{db.close();}
 }
+// Store the exact healthy selection proof in the authoritative transaction
+// scope. Only a matching signed routed document can reach this function.
+// This is a local trusted-code contract, not protection from origin XSS.
+async function certifyHealthyBoot(receipt){
+    if(receipt.state!=='healthy'||!['probation','rolled_back'].includes(receipt.pointerState))return;
+    const db=await open('pursuit-iron-rewrite-workspace-v1');
+    try{await new Promise((resolve,reject)=>{
+        const t=db.transaction('workspace','readwrite',{durability:'strict'}),s=t.objectStore('workspace');
+        const p=s.get('app-update-code-pointer-rehearsal-v1'),b=s.get('app-update-write-barrier-v1'),w=s.get('current');
+        w.onsuccess=()=>{
+            try{
+                const pointer=p.result,barrier=b.result,raw=JSON.parse(w.result);
+                if(pointer?.token!==receipt.token||pointer.state!==receipt.pointerState||
+                    pointer.active!==receipt.releaseId||pointer.activeManifest!==receipt.manifestFingerprint||
+                    barrier?.token!==receipt.token||barrier.revision!==receipt.revision||
+                    barrier.fingerprint!==receipt.fingerprint||raw.workspace.revision!==receipt.revision||
+                    raw.fingerprint!==receipt.fingerprint||raw.workspace.activeWorkout)throw Error('BOOT_AUTHORITY_CHANGED');
+                const key='app-update-boot-proof-v1:'+receipt.token+':'+receipt.releaseId;
+                const old=s.get(key);
+                old.onsuccess=()=>{
+                    // An immutable first timely healthy proof for this selection.
+                    if(!old.result)s.add(receipt,key);
+                    else if(old.result.token!==receipt.token||old.result.releaseId!==receipt.releaseId||
+                        old.result.manifestFingerprint!==receipt.manifestFingerprint||
+                        old.result.revision!==receipt.revision||old.result.fingerprint!==receipt.fingerprint||
+                        old.result.pointerState!==receipt.pointerState)t.abort();
+                };
+            }catch{t.abort();}
+        };
+        t.oncomplete=()=>resolve();t.onabort=()=>reject(t.error??Error('BOOT_AUTHORITY_CONFLICT'));
+    });}finally{db.close();}
+}
 async function pin(id,value){
     if(!id)throw Error('DOCUMENT_ID_REQUIRED');
     const db=await open(PIN_DB,true);
@@ -92,7 +124,7 @@ self.addEventListener('message',e=>{
             const client=await self.clients.get(e.source?.id);
             const pinned=await get(PIN_DB,'pins',e.source?.id,true);
             if(!client||new URL(client.url).pathname!==APP||pinned?.route!==APP)throw Error('DOCUMENT_SCOPE_INVALID');
-            const {pointer,revision,fingerprint}=await authority();
+            const {pointer,barrier,revision,fingerprint}=await authority();
             if(pointer.token!==pinned.token||pointer.active!==pinned.releaseId||
                 pointer.activeManifest!==pinned.manifestFingerprint)throw Error('DOCUMENT_SELECTION_STALE');
             await checkedRecord(pinned.releaseId,pinned.manifestFingerprint);
@@ -109,6 +141,7 @@ self.addEventListener('message',e=>{
                 // receipts and cannot overwrite that historical outcome.
                 const receiptKey=pointer.state==='probation'?'boot:'+pointer.token+':'+pinned.releaseId:'boot-document:'+client.id;
                 await pin(receiptKey,receipt);
+                if(barrier&&receipt.state==='healthy')await certifyHealthyBoot(receipt);
                 e.ports[0].postMessage({recorded:true,releaseId:pinned.releaseId});
             }else e.ports[0].postMessage({releaseId:pinned.releaseId,committed:true,rehearsal:true});
         }catch{e.ports[0].postMessage({committed:false});}

@@ -16,7 +16,7 @@ const input=()=>({athlete:{experience:'advanced',volumeApproach:'high_volume',
             {dayId:'sat',exerciseId:'back_squat',sets:3}]}]});
 const accept=(w,r)=>applyPlanOperation(w,r,{accepted:true,fingerprint:r.approvalFingerprint});
 
-export const PEAK_STAGES=Object.freeze(['taper_pending','peak_boundary','renewed_planned','renewed_completed']);
+export const PEAK_STAGES=Object.freeze(['taper_pending','peak_boundary','renewed_planned','renewed_completed','strength_test_day']);
 export async function runTerminalPeakJourney({stopAt=null}={}){
     assert.ok(stopAt===null||PEAK_STAGES.includes(stopAt),'unknown peak fixture stage');
 
@@ -29,7 +29,7 @@ export async function runTerminalPeakJourney({stopAt=null}={}){
     // previous prescription policy. Event acceptance instead requests
     // an actual compiled productive-to-taper strength curve; a generic
     // two-week peak label is not evidence of a compatible taper.
-    if(stopAt==='taper_pending')q.strengthStyle='straight_curve';
+    if(['taper_pending','strength_test_day'].includes(stopAt))q.strengthStyle='straight_curve';
     q.phases=[strength,peak];
     const prefs={split:'ulppl',includeWarmups:false};
     const initial={revision:0,plans:[],history:[{id:'retained'}]};
@@ -38,7 +38,7 @@ export async function runTerminalPeakJourney({stopAt=null}={}){
         calendar:{mode:'flexible'},recordConstructionRecipe:true});
     assert.equal(review.status,'operation_review',JSON.stringify(review).slice(0,5000));
     let w=(await accept(initial,review)).workspace,ordinal=0,serial=0,lastCompletion=0,day='2027-01-01';
-    if(stopAt==='taper_pending'){
+    if(['taper_pending','strength_test_day'].includes(stopAt)){
         const rows=w.plans[0].weeks.slice(-2).map(x=>x.sessions.flatMap(d=>d.exercises)
             .filter(e=>e.exerciseId==='barbell_bench'&&e.prescription.role==='primary_strength'));
         assert.equal(rows.length,2);
@@ -99,7 +99,18 @@ export async function runTerminalPeakJourney({stopAt=null}={}){
         apply('finish');lastCompletion=w.finishedWorkouts.at(-1).finishedAt;
         return {result,approved};
     };
+    let eventConfigured=false;
     while(w.plans[0].weeks.some(x=>x.status!=='completed')){
+        if(stopAt==='strength_test_day'&&!eventConfigured&&w.plans[0].weeks.slice(0,-1).every(x=>x.status==='completed')){
+            assert.equal(ordinal,20);day='2027-01-29';
+            screen=reopen();await screen.read();
+            const review=await screen.reviewPlanSettings({workspaceRevision:w.revision,kind:'peak_event',peakEvent:{
+                action:'set',blockId:w.plans[0].weeks.at(-1).blockId,date:'2027-02-05',kind:'strength_test',
+                exerciseIds:['barbell_bench'],minimumRestDays:2}});
+            assert.equal(review.status,'operation_review',JSON.stringify(review).slice(0,2000));
+            assert.equal((await screen.acceptPlanSettings({accepted:true,fingerprint:review.approvalFingerprint})).status,'transaction_committed');
+            eventConfigured=true;
+        }
         if(stopAt==='taper_pending'&&w.plans[0].weeks.slice(0,-1).every(x=>x.status==='completed')){
             assert.equal(ordinal,20);
             assert.equal(w.plans[0].weeks.at(-1).status,'planned');
@@ -110,6 +121,10 @@ export async function runTerminalPeakJourney({stopAt=null}={}){
     }
     assert.equal(ordinal,25);
     day='2027-02-05';w=JSON.parse(JSON.stringify(w));screen=reopen();await screen.read();
+    if(stopAt==='strength_test_day'){
+        assert.equal(eventConfigured,true);
+        return capture('strength_test_day');
+    }
     if(stopAt==='peak_boundary')return capture('peak_boundary');
     const clean=structuredClone(w),baseline=w.plans[0].weeks[2],taper=w.plans[0].weeks[4];
     w.coachingReceipts.find(r=>r.weekId===baseline.id).sets[0].reps++;

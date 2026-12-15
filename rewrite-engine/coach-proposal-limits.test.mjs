@@ -290,28 +290,31 @@ test('standing minor Coach consent is separate, durable and gates real canonical
     assert.deepEqual(w,corruptEvidence);
     w=structuredClone(before);
     const result=await commitAutomaticMinorCoachAdjustment(store,request);
-    // Deliberately record the exact real fixture outcome. If the canonical
-    // constructor changes anything besides one set per eligible isolation
-    // slot, it MUST refuse; no fallback to unchecked automatic construction.
-    if(result.status!=='transaction_committed'){
-        assert.ok(['AUTOMATIC_MINOR_COACH_CHANGE_EXCEEDS_SCOPE','COACH_PROPOSAL_SIZE_LIMIT','COACH_ADAPTATION_UNRESOLVED','AUTOMATIC_MINOR_COACH_RECIPE_REQUIRED','CONSTRUCTION_UNRESOLVED','AUTOMATIC_MINOR_COACH_CONSTRUCTION_REQUIRED','AUTOMATIC_MINOR_COACH_EXPLICIT_REVIEW_REQUIRED','AUTOMATIC_MINOR_COACH_EXACT_EVIDENCE_REQUIRED'].includes(result.reason),JSON.stringify(result).slice(0,3000));
-        assert.deepEqual(w,before);
-        console.log('M3E_AUTOMATIC_MINOR_COACH_REFUSED',JSON.stringify({actualWorkouts:10,reason:result.reason,detail:result.detail,consentPersisted:true,forgeryRefused:true,uncommitted:true}).slice(0,4000));
-    }else{
-        const journal=w.operationJournal.at(-1),nextWeek=w.plans[0].weeks.at(-1);
-        assert.equal(journal.decision.automaticMinorAdjustment.consentOperationId,'minor-consent');
-        assert.equal(nextWeek.audit.workingSets,108);
-        assert.equal((await commitAutomaticMinorCoachAdjustment(store,request)).status,'transaction_already_applied');
-        assert.equal(verifyCoachingDecisionLineage(w),true);
-        assert.deepEqual(w.plans[0].weeks.slice(0,2),sourceWeeks);assert.deepEqual(w.coachingReceipts,receipts);
-        const tampered=structuredClone(w);tampered.operationJournal.at(-1).decision.automaticMinorAdjustment.consentOperationId='forged';
-        assert.equal(verifyCoachingDecisionLineage(tampered),false);
-        const undo=await undoPlanCommit(store,{operationId:'minor-auto',undoId:'undo-minor-auto',accepted:true,expectedWorkspaceRevision:w.revision});
-        assert.equal(undo.status,'transaction_undone');
-        assert.deepEqual(w.plans[0].weeks,sourceWeeks);assert.deepEqual(w.coachingReceipts,receipts);
-        assert.equal((await commitAutomaticMinorCoachAdjustment(store,auto('minor-repeat'))).reason,'AUTOMATIC_MINOR_COACH_BOUNDARY_ALREADY_DECIDED');
-        console.log('M3E_AUTOMATIC_MINOR_COACH_COMMITTED',JSON.stringify({actualWorkouts:10,sourceSets:120,newSets:108,consentPersisted:true,coldReplay:true,forgeryRefused:true,undo:true}));
+    assert.equal(result.status,'transaction_committed',JSON.stringify(result).slice(0,12000));
+    const journal=w.operationJournal.at(-1),nextWeek=w.plans[0].weeks.at(-1);
+    assert.equal(journal.decision.automaticMinorAdjustment.consentOperationId,'minor-consent');
+    assert.equal(nextWeek.audit.workingSets,108);
+    assert.equal((await commitAutomaticMinorCoachAdjustment(store,request)).status,'transaction_already_applied');
+    assert.equal(verifyCoachingDecisionLineage(w),true);
+    assert.deepEqual(w.plans[0].weeks.slice(0,2),sourceWeeks);assert.deepEqual(w.coachingReceipts,receipts);
+    const tampered=structuredClone(w);tampered.operationJournal.at(-1).decision.automaticMinorAdjustment.consentOperationId='forged';
+    assert.equal(verifyCoachingDecisionLineage(tampered),false);
+    const committedSnapshot=structuredClone(w);
+    let executed=JSON.parse(JSON.stringify(w));
+    for(let i=10;i<15;i++){
+        const day=nextWeek.sessions[i-10];
+        executed=await completeHighVolumeOrdinaryWorkout(executed,i,async()=>{},
+            {expectedSets:day.exercises.reduce((n,e)=>n+e.sets,0)});
     }
+    assert.equal(executed.plans[0].weeks.at(-1).status,'completed');
+    assert.equal(executed.coachingReceipts.filter(r=>r.weekId===nextWeek.id).reduce((n,r)=>n+r.sets.length,0),108);
+    assert.deepEqual(w,committedSnapshot);
+    w=JSON.parse(JSON.stringify(w));
+    const undo=await undoPlanCommit(store,{operationId:'minor-auto',undoId:'undo-minor-auto',accepted:true,expectedWorkspaceRevision:w.revision});
+    assert.equal(undo.status,'transaction_undone');
+    assert.deepEqual(w.plans[0].weeks,sourceWeeks);assert.deepEqual(w.coachingReceipts,receipts);
+    assert.equal((await commitAutomaticMinorCoachAdjustment(store,auto('minor-repeat'))).reason,'AUTOMATIC_MINOR_COACH_BOUNDARY_ALREADY_DECIDED');
+    console.log('M3E_AUTOMATIC_MINOR_COACH_COMMITTED',JSON.stringify({actualWorkouts:10,sourceSets:120,newSets:108,consentPersisted:true,coldReplay:true,forgeryRefused:true,undo:true,subsequentWorkouts:5,subsequentActualSets:108,noReapply:true}));
     const disable=await reviewPlanOperation(w,q('configure_coach_minor_auto',{enabled:false}));
     assert.equal(disable.status,'operation_review');
     assert.equal((await commitPlanReview(store,disable,{accepted:true,fingerprint:disable.approvalFingerprint},'minor-disable')).status,'transaction_committed');

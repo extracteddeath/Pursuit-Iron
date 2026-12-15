@@ -165,6 +165,58 @@ test('independent finite authored planned isolation uses exact reviewed dose and
     }
     assert.ok(w.plans[0].weeks.every(x=>x.status==='completed'));assert.equal(w.finishedWorkouts.length,4);
     assert.equal(w.coachingReceipts.reduce((n,r)=>n+r.sets.length,0),12);assert.deepEqual(w.coachingReceipts.slice(0,1),original);
+    // A finite copy must preserve the exact reviewed fatigue and dose
+    // snapshot, without copying completion or trusting an archived definition.
+    const source=w.plans[0],before=structuredClone(w),saved=await restoreSavedConstruction(source,EXERCISES);
+    assert.equal(saved.status,'saved_construction_ready');
+    let serial=0,branch=structuredClone(w);
+    const store={read:async()=>structuredClone(branch),compareAndSwap:async(expected,next)=>{
+        if(expected.revision!==branch.revision||expected.fingerprint!==await fingerprint(branch))return false;
+        branch=structuredClone(next);return true;
+    }};
+    const open=()=>createTrainingScreenSession(createBrowserTrainingController(store),{
+        today:()=> '2026-12-29',clock:()=>({wallMs:Date.parse('2026-12-29T15:00Z'),elapsedMs:0,timebaseId:'independent-copy'}),
+        newId:()=> 'independent-copy-'+(++serial)});
+    for(const operation of ['restart','duplicate']){
+        const q={operation,sourcePlanId:source.id,expectedWorkspaceRevision:w.revision,expectedPlanRevision:source.revision,
+            targetPolicyVersion:source.policyVersion,newPlanId:'independent-'+operation,calendar:{mode:'flexible'},
+            construction:saved.construction,recordConstructionRecipe:true};
+        const altered=structuredClone(q);altered.construction.input.phases[0].visits[0].requiredSets=2;
+        assert.notEqual((await reviewPlanOperation(w,altered)).status,'operation_review');
+        const noGym=structuredClone(w);delete noGym.gymRegistry;
+        assert.notEqual((await reviewPlanOperation(noGym,q)).status,'operation_review');
+        const retired=await applyProfileEvent(w,{expectedWorkspaceRevision:w.revision,event:{id:'retire-copy',type:'custom_exercise',
+            at:Date.parse('2026-12-28T15:00Z'),previousEventId:'planned-definition',value:{...def,archived:true}}});
+        assert.equal(retired.status,'profile_event_ready',JSON.stringify(retired).slice(0,2000));
+        assert.notEqual((await reviewPlanOperation(retired.workspace,{...q,expectedWorkspaceRevision:retired.workspace.revision})).status,'operation_review');
+        const reviewed=await reviewPlanOperation(w,q);
+        assert.equal(reviewed.status,'operation_review',JSON.stringify(reviewed).slice(0,3000));
+        assert.deepEqual(reviewed.proposal.plan.customCatalogSnapshots,[snap]);
+        assert.deepEqual(reviewed.proposal.plan.weeks.map(x=>x.sessions),source.weeks.map(x=>x.sessions));
+        assert.deepEqual(reviewed.proposal.plan.weeks.map(x=>x.audit),source.weeks.map(x=>x.audit));
+        assert.ok(reviewed.proposal.plan.calendar.entries.every(x=>x.status==='planned'));
+        assert.deepEqual(w,before);
+        branch=structuredClone(w);
+        let screen=open();await screen.read();await screen.select(source.id);
+        const mounted=await screen.reviewReconstruction({workspaceRevision:branch.revision,operation,calendar:{mode:'flexible'}});
+        assert.equal(mounted.status,'operation_review',JSON.stringify(mounted).slice(0,3000));
+        assert.equal((await screen.acceptPlanSettings({accepted:true,fingerprint:mounted.approvalFingerprint})).status,'transaction_committed');
+        assert.deepEqual(branch.plans[0],source);assert.deepEqual(branch.finishedWorkouts,w.finishedWorkouts);
+        assert.deepEqual(branch.coachingReceipts,w.coachingReceipts);
+        const copy=branch.plans[1];
+        assert.equal((await restoreSavedConstruction(copy,EXERCISES)).status,'saved_construction_ready');
+        assert.ok(copy.weeks.every(x=>x.status==='planned'));
+        branch=JSON.parse(JSON.stringify(branch));screen=open();await screen.read();
+        const undo=await screen.readPlanUndo({workspaceRevision:branch.revision});
+        assert.equal(undo.status,'plan_undo_available',JSON.stringify(undo));
+        assert.equal((await screen.undoPlanSettings({workspaceRevision:branch.revision,operationId:undo.operationId,accepted:true})).status,'transaction_undone');
+        assert.deepEqual(branch.plans,w.plans);assert.deepEqual(branch.finishedWorkouts,w.finishedWorkouts);
+        assert.deepEqual(branch.coachingReceipts,w.coachingReceipts);
+    }
+    assert.deepEqual(w,before);
+    console.log('M3E_INDEPENDENT_FINITE_COPY',JSON.stringify({actualSourceWorkouts:4,restart:true,duplicate:true,
+        exactDose:true,exactFatigue:true,exactRecipe:true,registeredStock:true,archivedDefinitionRefused:true,
+        alteredRecipeRefused:true,sourceHistoryPreserved:true,coldUndo:true}));
     console.log('M3E_INDEPENDENT_PLANNED_PROGRESSION',JSON.stringify({actualWorkouts:4,actualSets:12,loads,earnedIncrement:true,capacitySupportedCoarseStockBridge:true,coldReplay:true,sourceCorruptionRefused:true}));
     console.log('M3E_INDEPENDENT_PLANNED_ISOLATION',JSON.stringify({authoredSets:3,directBiceps:3,fractionalForearms:1.5,reviewedElbowPoints:6,
         actualCompleted:true,exactStock:true,coldReplay:true,optimizeRefreshNoop:true,missingMetadataRefused:true,overBudgetRefused:true}));

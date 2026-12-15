@@ -40,12 +40,13 @@ export function validSupplementalGroups(plan){
         const ids=['t1','t2'].map(t=>slots.find(x=>x.protocol.tier===t)?.exercise.slotId);
         const group=ids.map(id=>bases.find(a=>a.blockId===b.blockId&&a.identity.slotId===id));
         if(!required||group.some(a=>!a||a.sharedGroup!=='531beg-fsl-v1'||a.load!==b.load||
-            a.unit!==b.unit||a.revision!==b.revision||a.approvedAt!==b.approvedAt)||
+            a.unit!==b.unit||a.revision!==b.revision||a.approvedAt!==b.approvedAt||a.renewalCapacityPercent!==b.renewalCapacityPercent)||
             !pair(plan,b.blockId,group.map(a=>a.identity)))return false;
     }
     return true;
 }
 export function reviewSupplementalGroup({workspace,plan,request}){
+    if(request.trainingMaxPercent!==undefined&&(request.action!=='advance'||![85,90].includes(request.trainingMaxPercent)))return fail('RENEWAL_CAPACITY_PERCENT_SCOPE_REQUIRED');
     const ids=request.groupIdentities,target=pair(plan,request.blockId,ids);
     if(!target||target.flat().some(x=>x.week.status!=='planned')||
         (plan.trainingMaxBases??[]).some(b=>b.blockId===request.blockId&&ids.some(i=>i.slotId===b.identity.slotId)))
@@ -123,7 +124,7 @@ export function reviewSupplementalGroup({workspace,plan,request}){
         const productive=completed.filter(c=>!c.protocol.deload);
         const estimates=productive.filter(c=>c.tier===0).map(c=>estimateStrengthNumerator(c.work.at(-1).actual));
         if(estimates.some(n=>n===null))return fail('SUPPLEMENTAL_RELIABLE_MAIN_EFFORT_REQUIRED');
-        const cap=Math.floor(Math.min([...estimates].sort((a,b)=>a-b)[1],estimates.at(-1))*90/3000);
+        const cap=Math.floor(Math.min([...estimates].sort((a,b)=>a-b)[1],estimates.at(-1))*(request.trainingMaxPercent??90)/3000);
         let supported=base+step<=cap,increased=false;
         for(const c of completed){
             if(c.work.some(r=>r.actual.rir<r.issuedTarget.rir))supported=false;
@@ -138,11 +139,12 @@ export function reviewSupplementalGroup({workspace,plan,request}){
         load=supported&&increased?base+step:base;
         evidence={reason:load>base?'SUPPLEMENTAL_EARNED_SHARED_INCREMENT':'SUPPLEMENTAL_HOLD_EFFORT_CAPACITY_OR_STOCK',
             predecessorBlockId:predecessor,previousLoad:base/100,supportedTrainingMax:cap/100,
+            ...(request.trainingMaxPercent!==undefined?{renewalCapacityPercent:request.trainingMaxPercent}:{}),
             completed:completed.map(c=>({tier:c.protocol.tier,week:c.protocol.week,workoutId:c.workoutId,sets:c.work.length}))};
     }
     }
     const bases=ids.map(identity=>({approved:true,planId:plan.id,blockId:request.blockId,kind:'training_max',
         identity:structuredClone(identity),revision:request.revision,approvedAt:request.asOf,load:load/100,unit:request.unit,
-        sharedGroup:'531beg-fsl-v1'}));
+        sharedGroup:'531beg-fsl-v1',...(evidence.renewalCapacityPercent!==undefined?{renewalCapacityPercent:evidence.renewalCapacityPercent}:{})}));
     return {status:'training_max_review',policyVersion:'supplemental-basis-v1',bases,evidence,mayAutoApply:false};
 }

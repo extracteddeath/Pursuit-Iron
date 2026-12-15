@@ -210,7 +210,27 @@ export async function openUpdateJournal(indexedDB){
         };
         t.oncomplete=()=>resolve(changed);t.onabort=()=>reject(t.error??Error('UPDATE_RESERVATION_ABORTED'));
     });
+    // Archive the exact locked record and device key together. The caller
+    // must first establish a terminal durable code selection and release
+    // its barrier; a crash before this transaction leaves recovery possible.
+    const archiveExact=(expected,selection)=>new Promise((resolve,reject)=>{
+        const t=db.transaction('updates','readwrite',{durability:'strict'}),s=t.objectStore('updates'),r=s.get('pending');let archived=false;
+        r.onsuccess=()=>{
+            if(JSON.stringify(r.result)!==JSON.stringify(expected)||expected?.state!=='locked'||
+                selection?.token!==expected.reservation?.token||!hex(selection.token)||
+                !['healthy','rolled_back'].includes(selection.state)||
+                selection.active!==(selection.state==='healthy'?expected.proposal.toRelease:expected.proposal.fromRelease))return;
+            const key=s.get('device-key');
+            key.onsuccess=()=>{
+                if(expected.deviceRecovery&&!key.result){t.abort();return;}
+                s.add({schema:1,record:expected,selection},'archive:'+selection.token);
+                if(key.result)s.add(key.result,'archive-key:'+selection.token);
+                s.delete('pending');s.delete('device-key');archived=true;
+            };
+        };
+        t.oncomplete=()=>resolve(archived);t.onabort=()=>reject(t.error??Error('UPDATE_ARCHIVE_ABORTED'));
+    });
     db.onversionchange=()=>db.close();
     return {read:()=>tx(false),readDeviceKey:()=>tx(false,undefined,undefined,'device-key'),
-        create:(r,key)=>tx(true,r,key),discardExact,transitionReservation,close:()=>db.close()};
+        create:(r,key)=>tx(true,r,key),discardExact,transitionReservation,archiveExact,readArchive:token=>tx(false,undefined,undefined,'archive:'+token),close:()=>db.close()};
 }

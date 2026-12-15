@@ -2628,6 +2628,9 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
         if(futureSequentialEligibility!==undefined&&(typeof futureSequentialEligibility!=='boolean'||op!=='advance_continuous'||
             request.coachAction!=='review_maintain_structure'||source?.futureBlockIntent?.proposed?.allowSupersets!==futureSequentialEligibility||
             request.construction?.input?.allowSupersets!==futureSequentialEligibility))return fail('EXACT_FUTURE_SEQUENTIAL_ELIGIBILITY_REQUIRED');
+        if(source?.customCatalogSnapshots?.some(s=>s.schemaVersion===3)&&
+            !['optimize','refresh','rename_program','configure_calendar','reschedule_calendar','configure_workout_reviews'].includes(op))
+            return fail('EXPLICIT_INDEPENDENT_PLANNED_SCOPE_REQUIRED');
         if(source?.customCatalogSnapshots&&!['optimize','refresh','rename_program','configure_calendar','reschedule_calendar','configure_continuous','configure_coach_proposal_size','advance_continuous','edit_exercise_pair','configure_phase_strategy','configure_workout_reviews','edit_program_rest','reorder_exercises','edit_program_prescription'].includes(op))
             return fail('CUSTOM_PLAN_OPERATION_REVIEW_REQUIRED');
         if(source?.weeks.at(-1)?.renewedTopologyDecision&&['optimize','refresh'].includes(op)){
@@ -3088,6 +3091,11 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
         if(customScope.status!=='custom_scope_ready'||customScope.snapshots&&(!['create_program','create_cycle','create_continuous','advance_continuous','optimize','refresh','swap_exercise'].includes(op)||
             op!=='advance_continuous'&&request.recordConstructionRecipe!==true))
             return fail('EXACT_PLANNED_CUSTOM_CATALOG_REQUIRED');
+        const independentPlanned=customScope.snapshots?.filter(s=>s.schemaVersion===3)??[];
+        if(independentPlanned.length&&(!['create_program','create_cycle','optimize','refresh'].includes(op)||
+            request.construction.kind!=='explicit'||source?.continuous||
+            (!source&&independentPlanned.some(s=>reviewGymBinding(workspace,{slotId:'builder:'+s.entry.id,exerciseId:s.entry.id}).status!=='gym_binding_ready'))))
+            return fail('EXPLICIT_INDEPENDENT_PLANNED_SCOPE_REQUIRED');
         if(customScope.snapshots&&['create_continuous','advance_continuous'].includes(op)){
             const currentDefinitions=liveCustomExerciseSnapshots(workspace)??[];
             const personalHypertrophy=preferences.goal==='hypertrophy'&&request.construction.kind==='automatic'&&

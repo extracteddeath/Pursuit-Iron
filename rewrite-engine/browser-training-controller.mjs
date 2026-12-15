@@ -35,7 +35,7 @@ import {calendarToday,dayNumber} from './training-calendar.mjs';
 import {peakEventChoices,reviewPeakEvent,reviewEventStrengthTest} from './peak-event.mjs';
 import {validPercentagePrescription,reviewProtocolLoads} from './percentage-prescription.mjs';
 import {percentageBasisHistory} from './percentage-recalibration.mjs';
-import {reviewInitialPercentageDiscovery,reviewStaleInitialTrainingMax} from './training-max.mjs';
+import {reviewInitialPercentageDiscovery,reviewSharedInitialPercentageDiscovery,reviewStaleInitialTrainingMax} from './training-max.mjs';
 import {requiresSupplementalBasis,supplementalSlots} from './supplemental-basis.mjs';
 import {texasSlots} from './texas-progression.mjs';
 import {reviewContinuousRenewal} from './continuous-renewal.mjs';
@@ -796,6 +796,14 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
         async readPercentageDiscovery({workspaceRevision,planId,scopeId,gymId,equipmentInstanceId,attachmentId,discoverySource,trainingMaxPercent,mode='initialize',asOf}={}){
             const w=await store.read(),plan=w.plans.find(p=>p.id===planId);
             if(w.revision!==workspaceRevision||!plan)return refused('PERCENTAGE_DISCOVERY_VIEW_STALE');
+            if(mode==='shared_initialize'){
+                const scope=sharedPercentageScopes(plan,mode).find(x=>x.id===scopeId);
+                if(scope?.groupKind!=='531beg-fsl-v1')return refused('EXACT_SHARED_INITIAL_DISCOVERY_REQUIRED');
+                const bound=sharedStock(w,scope,{gymId,equipmentInstanceId,attachmentId});
+                if(!bound)return refused('EXACT_SHARED_PERCENTAGE_EQUIPMENT_REQUIRED');
+                return reviewSharedInitialPercentageDiscovery({workspace:w,plan,request:{blockId:scope.blockId,groupKind:scope.groupKind,
+                    groupIdentities:bound.groupIdentities,unit:bound.inventory.unit,revision:'discovery-preview',asOf,discoverySource,trainingMaxPercent}});
+            }
             if(!['initialize','replace_stale'].includes(mode))return refused('INVALID_PERCENTAGE_DISCOVERY_MODE');
             const scope=initialPercentageScopes(plan,mode).find(x=>x.id===scopeId);
             if(!scope)return refused('INDIVIDUAL_INITIAL_PERCENTAGE_SCOPE_REQUIRED');
@@ -813,8 +821,8 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             if(mode==='late_entry')return refused('EXACT_IN_WORKOUT_LATE_ENTRY_REQUIRED');
             if(mode==='in_week_discovery')return refused('EXACT_IN_WORKOUT_FIRST_WEEK_DISCOVERY_REQUIRED');
             if(typeof reconstructEarnedStage!=='boolean'||reconstructEarnedStage&&!['protocol_advance','protocol_reset'].includes(mode))return refused('GZCLP_EARNED_STAGE_SCOPE_REQUIRED');
-            if(trainingMaxPercent!==undefined&&(![85,90].includes(trainingMaxPercent)||!(['initialize','replace_stale'].includes(mode)&&discoverySource!==undefined||['advance','shared_advance'].includes(mode)&&discoverySource===undefined)))return refused('TRAINING_MAX_PERCENT_INITIAL_DISCOVERY_ONLY');
-            if(discoverySource!==undefined&&(!['initialize','replace_stale'].includes(mode)||manualInventory!==undefined))return refused('INITIAL_INDIVIDUAL_DISCOVERY_ONLY');
+            if(trainingMaxPercent!==undefined&&(![85,90].includes(trainingMaxPercent)||!(['initialize','replace_stale','shared_initialize'].includes(mode)&&discoverySource!==undefined||['advance','shared_advance'].includes(mode)&&discoverySource===undefined)))return refused('TRAINING_MAX_PERCENT_INITIAL_DISCOVERY_ONLY');
+            if(discoverySource!==undefined&&(!['initialize','replace_stale','shared_initialize'].includes(mode)||manualInventory!==undefined))return refused('INITIAL_INDIVIDUAL_DISCOVERY_ONLY');
             if(manualInventory!==undefined&&mode!=='initialize'&&!(['protocol_advance','protocol_reset'].includes(mode)&&gymId?.startsWith('unconfigured-training-v1')))return refused('INITIAL_INDIVIDUAL_DEFERRED_STOCK_ONLY');
             if(['shared_initialize','shared_advance','shared_recover','shared_recalibrate','shared_return_recalibrate'].includes(mode)){
                 const scope=sharedPercentageScopes(plan,mode).find(x=>x.id===scopeId);
@@ -830,7 +838,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                         ...(mode==='shared_return_recalibrate'?{cause:'interruption'}:{})}}:
                         {trainingMax:{...common,action:advance?'advance':recover?'recover':'initialize',
                             ...(advance?{predecessorBlockId:scope.predecessorBlockId,increment:load,inventory:bound.inventory,...(trainingMaxPercent!==undefined?{trainingMaxPercent}:{})}:
-                                recover?{predecessorBlockId:scope.predecessorBlockId,load,inventory:bound.inventory}:{load})}})};
+                                recover?{predecessorBlockId:scope.predecessorBlockId,load,inventory:bound.inventory}:{load,...(discoverySource!==undefined?{discoverySource:clone(discoverySource)}:{}),...(trainingMaxPercent!==undefined?{trainingMaxPercent}:{})})}})};
                 const review=await reviewPlanOperation(w,request);
                 if(review.status!=='operation_review')return review;
                 const canonical=recalibrate?review.proposal.transition.recalibration:review.proposal.transition.trainingMax,

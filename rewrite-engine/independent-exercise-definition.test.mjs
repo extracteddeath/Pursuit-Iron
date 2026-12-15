@@ -143,13 +143,24 @@ test('independent finite authored planned isolation uses exact reviewed dose and
         assert.deepEqual(issued.workspace.activeWorkout.issuance.exercises[0].customCatalog,snap);
         const actualLoads=issued.workspace.activeWorkout.rows.map(r=>r.target.load);
         assert.ok(actualLoads.every(n=>n===actualLoads[0]));loads.push(actualLoads[0]);
-        if(i===2){assert.equal(issued.reviews[0].reason,'ALL_SETS_EARNED_NEXT_INCREMENT');assert.equal(loads[i],30);}
+        if(i===2){
+            // 25 → 30 is a 20% physical stock jump, outside the ordinary
+            // 10% increment ceiling. It must use the bounded rep-flex
+            // bridge, with actual capacity evidence from the exact receipt.
+            const review=issued.reviews[0],bridge=review.evidence?.bridge;
+            assert.equal(review.reason,'REP_RANGE_BRIDGE',JSON.stringify(review));
+            assert.equal(bridge?.kind,'capacity_supported_increment',JSON.stringify(review));
+            assert.equal(bridge.load,3000);assert.equal(loads[i],30);
+            assert.equal(review.referenceId,w.coachingReceipts.at(-1).receiptId);
+            assert.ok(issued.workspace.activeWorkout.rows.every(r=>r.target.repBridge?.kind==='capacity_supported_increment'&&
+                r.target.reps===plan.weeks[i].sessions[0].exercises[0].prescription.reps[0]));
+        }
         else assert.ok(loads[i]<=loads[i-1]);
         w=JSON.parse(JSON.stringify(issued.workspace));assert.deepEqual(restoreWorkout(w.activeWorkout).state,w.activeWorkout);finish();
     }
     assert.ok(w.plans[0].weeks.every(x=>x.status==='completed'));assert.equal(w.finishedWorkouts.length,4);
     assert.equal(w.coachingReceipts.reduce((n,r)=>n+r.sets.length,0),12);assert.deepEqual(w.coachingReceipts.slice(0,1),original);
-    console.log('M3E_INDEPENDENT_PLANNED_PROGRESSION',JSON.stringify({actualWorkouts:4,actualSets:12,loads,earnedIncrement:true,coldReplay:true,sourceCorruptionRefused:true}));
+    console.log('M3E_INDEPENDENT_PLANNED_PROGRESSION',JSON.stringify({actualWorkouts:4,actualSets:12,loads,earnedIncrement:true,capacitySupportedCoarseStockBridge:true,coldReplay:true,sourceCorruptionRefused:true}));
     console.log('M3E_INDEPENDENT_PLANNED_ISOLATION',JSON.stringify({authoredSets:3,directBiceps:3,fractionalForearms:1.5,reviewedElbowPoints:6,
         actualCompleted:true,exactStock:true,coldReplay:true,optimizeRefreshNoop:true,missingMetadataRefused:true,overBudgetRefused:true}));
 });

@@ -640,6 +640,22 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             if(review.status==='operation_review')planReview={review:structuredClone(review),id:newId()};
             return review;
         }),
+        // Explicit boundary event, invoked by the UI owner only after
+        // feature acceptance. No mutation from read(), mount or previews.
+        applyAutomaticMinorCoachBoundary:({workspaceRevision}={})=>exclusive(async()=>{
+            const current=await read();
+            if(current?.status!=='training_screen_ready'||current.workspaceRevision!==workspaceRevision||current.selectionLocked)
+                return refuse('AUTOMATIC_MINOR_COACH_STALE_OR_ACTIVE');
+            if(planReview||preview||coachingDeclineRetry||coachingUndoRetry)
+                return refuse('AUTOMATIC_MINOR_COACH_REVIEW_IN_PROGRESS');
+            const result=await controller.applyAutomaticMinorCoachBoundary({planId:current.selectedPlanId,
+                expectedWorkspaceRevision:workspaceRevision,asOf:clock().wallMs});
+            if(['transaction_committed','transaction_already_applied'].includes(result.status)){
+                lastCommit={id:result.receipt.id,workspaceRevision:result.workspace.revision,undoId:newId(),previousSelected:selected};
+                await read();
+            }
+            return result;
+        }),
         reviewNextBlock:({workspaceRevision,userDirectedChanges=[],reviewTemporaryAccessoryOmission,reconsideredDeclineId}={})=>exclusive(async()=>{
             planReview=null;preview=null;
             await read();

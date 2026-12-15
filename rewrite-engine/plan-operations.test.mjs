@@ -1144,3 +1144,57 @@ test('exact authored finite block adds, moves and removes an isolation with unch
     console.log('M3E_EXACT_AUTHORED_TOPOLOGY',JSON.stringify({add:true,move:true,remove:true,weeks:2,
         unchangedDoseTimeConstraints:true,overLimitRefused:true,completedRefused:true,forgedRefused:true,optimizeRefresh:true,coldUndo:true}));
 });
+
+
+test('ordinary high-volume automatic same-dose edit replays the canonical recipe without constructive reallocation',async()=>{
+    // Match the failing 120-minute advanced Custom fixture, including
+    // the focused muscles, five day intents, full equipment and exclusions.
+    // Keep the long mixed lifecycle test; this small independent case
+    // gives a prompt exact failure at the relevant engine boundary.
+    const {normalizeBuilderChoices}=await import('./browser-builder-choices.mjs');
+    const choices={name:'Automatic personal copy fixture',operation:'create_program',split:'custom',count:5,
+        customDayIntents:['upper','lower','push','pull','legs'],minutes:120,experience:'advanced',volumeApproach:'high_volume',
+        barbellCap:2,automaticPairing:'none',strengthStyle:'top_backoff',allowBodyweight:false,allowTricepsOnLower:true,
+        allowSupersets:false,includeWarmups:false,equipment:['barbell','bench','rack','dumbbell','machine','cable','smith','inclinebench','leg_press','bands'],
+        musclePriorities:{chest:'high',triceps:'specialization',biceps:'high',traps:'high',forearms:'high',front_delts:'maintenance'},
+        anchors:[],excludedExerciseIds:['conventional_deadlift','barbell_ohp'],
+        phases:[{phase:'hypertrophy_accumulation',weeks:4}],scheduleMode:'flexible'};
+    const n=normalizeBuilderChoices(choices);assert.equal(n.status,'builder_ready',JSON.stringify(n));
+    const empty={revision:0,plans:[]},created=await reviewPlanOperation(empty,{operation:'create_program',expectedWorkspaceRevision:0,
+        targetPolicyVersion:'rewrite-v1',newPlanId:'automatic-baseline',preferences:n.preferences,calendar:n.calendar,
+        recordConstructionRecipe:true,construction:{kind:'automatic',preferences:n.preferences,input:{...n.input,catalog:EXERCISES}}});
+    assert.equal(created.status,'operation_review',JSON.stringify(created).slice(0,1500));
+    const origin=(await accept(empty,created)).workspace,plan=origin.plans[0];
+    const saved=await restoreSavedConstruction(plan,EXERCISES);assert.equal(saved.status,'saved_construction_ready');
+    const week=plan.weeks[1],day=week.sessions.find(d=>d.dayId==='d1'),row=day.exercises.find(e=>e.slotId==='d1:bent-db-pullover');
+    assert.equal(row.prescription.rir,1);assert.equal(row.sets,3);
+    assert.deepEqual(row.prescription.reps,[12,15]);
+    const q={operation:'edit_program_prescription',sourcePlanId:plan.id,expectedWorkspaceRevision:origin.revision,
+        expectedPlanRevision:plan.revision,targetPolicyVersion:plan.policyVersion,catalog:saved.construction.input.catalog,
+        prescriptionEdit:{weekId:week.id,dayId:day.dayId,slotId:row.slotId,sets:row.sets,reps:row.prescription.reps,rir:2}};
+    const r=await reviewPlanOperation(origin,q);
+    assert.equal(r.status,'operation_review',JSON.stringify({reason:r.reason,detail:r.detail}).slice(0,5000));
+    const next=(await accept(origin,r)).workspace,p=next.plans[0];
+    assert.deepEqual(p.weeks.map(w=>w.constructionLimits),plan.weeks.map(w=>w.constructionLimits));
+    assert.deepEqual(p.weeks.map(w=>w.rows),plan.weeks.map(w=>w.rows));
+    assert.deepEqual(p.weeks.map(w=>w.audit.workingSets),plan.weeks.map(w=>w.audit.workingSets));
+    const changed=p.weeks[1].sessions.find(d=>d.dayId===day.dayId).exercises.find(e=>e.slotId===row.slotId);
+    assert.equal(changed.prescription.rir,2);assert.equal(changed.userOwned,true);
+    for(const operation of ['optimize','refresh']){
+        const proof=await reviewPlanOperation(next,{operation,sourcePlanId:p.id,expectedWorkspaceRevision:next.revision,
+            expectedPlanRevision:p.revision,targetPolicyVersion:p.policyVersion,construction:saved.construction,
+            recordConstructionRecipe:true,scopeWeekIds:p.weeks.map(w=>w.id)});
+        assert.equal(proof.status,'operation_unchanged',JSON.stringify({reason:proof.reason,detail:proof.detail}).slice(0,2000));
+        assert.equal(proof.evidence?.kind,'exact_automatic_effort_replay');
+        assert.deepEqual(proof.evidence.edited,[{weekId:week.id,slotId:row.slotId}]);
+        assert.equal(proof.evidence.exactConstraints,true);
+    }
+    // A modified request cannot use the exact saved proof.
+    const altered=structuredClone(saved.construction);altered.input.days[0].maximumSeconds-=60;
+    const different=await reviewPlanOperation(next,{operation:'optimize',sourcePlanId:p.id,expectedWorkspaceRevision:next.revision,
+        expectedPlanRevision:p.revision,targetPolicyVersion:p.policyVersion,construction:altered,recordConstructionRecipe:true,
+        scopeWeekIds:p.weeks.map(w=>w.id)});
+    assert.notEqual(different.evidence?.kind,'exact_automatic_effort_replay');
+    console.log('M3E_EXACT_AUTOMATIC_EFFORT_REPLAY',JSON.stringify({weeklySets:p.weeks.map(w=>w.audit.workingSets),
+        originalRir:1,reviewedRir:2,exactConstraints:true,optimizeRefresh:true,changedRecipeNotCertified:true}));
+});

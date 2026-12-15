@@ -1668,16 +1668,25 @@ export async function reviewAutomaticMinorCoachAdjustment(workspace,{planId,expe
         const review=await reviewPlanOperation(workspace,request);
         if(review.status!=='operation_review')return review;
         const sized=review.proposal.transition?.relativeCoachReview,appended=planWeekHistory(review.proposal.plan).slice(history.length);
-        if(sized?.status!=='coach_sized_append_ready'||!sized.minorDoseCandidate||appended.length!==1||
-            !sized.candidates[0].changedSlots.every(c=>c.toSets===c.fromSets-1&&c.toSets>=2))
-            return fail('AUTOMATIC_MINOR_COACH_CHANGE_EXCEEDS_SCOPE');
-        const changed=new Set(sized.candidates[0].changedSlots.map(c=>c.slotId)),next=appended[0];
-        if(!changed.size||!exit.sessions.every((day,i)=>day.exercises.every((row,j)=>{
+        if(sized?.status!=='coach_sized_append_ready'||appended.length!==1)
+            return fail('AUTOMATIC_MINOR_COACH_CHANGE_EXCEEDS_SCOPE',{reason:'SINGLE_SIZED_APPEND_REQUIRED'});
+        const changes=sized.candidates[0].changedSlots;
+        if(!changes.length||!changes.every(c=>c.toSets===c.fromSets-1&&c.toSets>=2))
+            return fail('AUTOMATIC_MINOR_COACH_CHANGE_EXCEEDS_SCOPE',{reason:'EXACT_ONE_SET_REDUCTION_REQUIRED',changes});
+        const changed=new Set(changes.map(c=>c.slotId)),next=appended[0],differences=[];
+        for(const [i,day] of exit.sessions.entries())for(const [j,row] of day.exercises.entries()){
             const after=next.sessions[i]?.exercises[j];
-            return after&&same({...row,sets:after.sets},after)&&(!changed.has(row.slotId)||
-                row.prescription.role==='hypertrophy_isolation'&&row.prescription.loadingMode==='external_load'&&
-                assessment.evidence.every(e=>e.signals.some(s=>s.slotId===row.slotId&&s.hardMisses>0)));
-        })))return fail('AUTOMATIC_MINOR_COACH_CHANGE_EXCEEDS_SCOPE');
+            if(!after){differences.push({slotId:row.slotId,reason:'MISSING_ROW'});continue;}
+            const fields=[...new Set([...Object.keys(row),...Object.keys(after)])].filter(k=>k!=='sets'&&!same(row[k]??null,after[k]??null));
+            if(fields.length)differences.push({slotId:row.slotId,reason:'ROW_CHANGED',fields,
+                ...(fields.includes('prescription')?{prescriptionFields:[...new Set([...Object.keys(row.prescription),...Object.keys(after.prescription)])].filter(k=>!same(row.prescription[k]??null,after.prescription[k]??null))}:{})});
+            if(changed.has(row.slotId)&&!(row.prescription.role==='hypertrophy_isolation'&&row.prescription.loadingMode==='external_load'&&
+                assessment.evidence.every(e=>e.signals.some(s=>s.slotId===row.slotId&&s.hardMisses>0))))
+                differences.push({slotId:row.slotId,reason:'NOT_REPEATED_ISOLATION_MISS'});
+        }
+        if(!sized.minorDoseCandidate||differences.length)
+            return fail('AUTOMATIC_MINOR_COACH_CHANGE_EXCEEDS_SCOPE',{reason:'EXACT_PROTECTED_PRESCRIPTION_REQUIRED',
+                minorDoseCandidate:sized.minorDoseCandidate,changes,differences});
         return {status:'automatic_minor_coach_ready',review,consentScope:'bounded_accessory_reduction_only',
             sourceWeekId:exit.id,changedSlots:sized.candidates[0].changedSlots};
     }catch(e){return fail('AUTOMATIC_MINOR_COACH_UNRESOLVED',String(e?.message??e));}
@@ -2900,6 +2909,7 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
                         {redistribution:calendar.redistribution,...(peak?{peakEvent:peak}:{})}: {})}:null);
         }
         if(op==='configure_coach_minor_auto'){
+            if(hasAdvancedDoseControls(source.preferences))return fail('ADVANCED_DOSE_CONTROL_SCOPE_REQUIRES_REVIEW');
             if(workspace.activeWorkout||!validContinuous(source.continuous)||source.weeks.some(w=>w.status==='issued')||
                 request.targetPolicyVersion!==source.policyVersion)
                 return fail('COACH_MINOR_AUTO_REQUIRES_INACTIVE_WORKOUT');

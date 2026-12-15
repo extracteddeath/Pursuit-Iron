@@ -1,4 +1,5 @@
 import {reviewGymBinding} from './gym-registry.mjs';
+import {independentExerciseFitsGym} from './independent-exercise-definition.mjs';
 import {resolveExactCatalogRevision} from './catalog-revision.mjs';
 import {liveCustomExerciseSnapshots,planCustomCatalog,resolveSavedCustomCatalogRevision,reviewPlannedCustomCatalog,validPlannedCustomRows,isPersonalSelection,reviewedPersonalRecoveryRow,reviewedPersonalStrengthRow,continuousPersonalRestScope,continuousPersonalRestSelection,continuousPersonalMethodReviewWeek} from './custom-exercise-catalog.mjs';
 import {compileArchivedRestart} from './archived-restart.mjs';
@@ -3094,7 +3095,11 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
         const independentPlanned=customScope.snapshots?.filter(s=>s.schemaVersion===3)??[];
         if(independentPlanned.length&&(!['create_program','create_cycle','optimize','refresh'].includes(op)||
             request.construction.kind!=='explicit'||source?.continuous||
-            (!source&&independentPlanned.some(s=>reviewGymBinding(workspace,{slotId:'builder:'+s.entry.id,exerciseId:s.entry.id}).status!=='gym_binding_ready'))))
+            (!source&&independentPlanned.some(s=>{
+                const reviewed=reviewGymBinding(workspace,{slotId:'builder:'+s.entry.id,exerciseId:s.entry.id});
+                return reviewed.status!=='gym_binding_ready'||!independentExerciseFitsGym(s.entry,
+                    workspace.gymRegistry?.gyms.find(g=>g.active&&g.id===reviewed.binding.gymId));
+            }))))
             return fail('EXPLICIT_INDEPENDENT_PLANNED_SCOPE_REQUIRED');
         if(customScope.snapshots&&['create_continuous','advance_continuous'].includes(op)){
             const currentDefinitions=liveCustomExerciseSnapshots(workspace)??[];

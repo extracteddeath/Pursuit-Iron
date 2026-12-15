@@ -47,6 +47,11 @@ jobs:
           node --test rewrite-engine/peak-event.test.mjs | tee "$RUNNER_TEMP/prototype-peak-event.log"
           grep -F '# M3E_PEAK_EVENT_FIXTURE_MOUNT ' "$RUNNER_TEMP/prototype-peak-event.log"
           grep -F '# M3E_UNDATED_PEAK_REST_CONFLICT ' "$RUNNER_TEMP/prototype-peak-event.log"
+      - name: Actual terminal and interior planned deload fixture removal
+        run: |
+          set -o pipefail
+          node --test rewrite-engine/planned-deload-fixture.test.mjs | tee "$RUNNER_TEMP/prototype-deload-fixture.log"
+          grep -F '# M3E_PLANNED_DELOAD_FIXTURE_MOUNT ' "$RUNNER_TEMP/prototype-deload-fixture.log"
       - name: Actual individual and linked reviewed renewal fractions
         run: |
           set -o pipefail

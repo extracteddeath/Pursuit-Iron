@@ -1612,6 +1612,24 @@ async function exactOrdinaryMaintenanceEvidence(workspace,source,weeks){
             !same(snap.issuance.executionGroups??[],session.executionGroups??[]))
             return 'EXACT_COMPLETED_PREDECESSOR_REQUIRED';
         const receipts=workoutReceipts(replay.state),stored=(workspace.coachingReceipts??[]).filter(x=>x.workoutId===snap.workoutId);
+        // Independent authored maintenance needs exact planned work, not only
+        // an equal number of replayable receipts. A different exercise, dose,
+        // or catalog event cannot become evidence for the saved authored row.
+        if(independentMaintenanceScope(source)){
+            const issued=snap.issuance.exercises;
+            if(!Array.isArray(issued)||issued.length!==session.exercises.length||snap.issuance.sessionSubstitution||
+                receipts.status!=='receipts_ready'||session.exercises.some(row=>{
+                    const matching=issued.filter(e=>e.identity.slotId===row.slotId);
+                    const actual=receipts.receipts.filter(r=>r.identity.slotId===row.slotId);
+                    const expectedCatalog=source.customCatalogSnapshots.find(s=>s.entry.id===row.exerciseId);
+                    return matching.length!==1||actual.length!==1||matching[0].identity.exerciseId!==row.exerciseId||
+                        actual[0].identity.exerciseId!==row.exerciseId||matching[0].targets.filter(t=>t.kind==='working').length!==row.sets||
+                        actual[0].plannedWorkingSets!==row.sets||actual[0].sets.length!==row.sets||
+                        actual[0].liveAddition||actual[0].liveSubstitution||actual[0].sessionSubstitution||
+                        actual[0].mixedEquipment||actual[0].temporaryLoad||
+                        !same(matching[0].customCatalog??null,expectedCatalog??null);
+                }))return 'EXACT_INDEPENDENT_PLANNED_RECEIPTS_REQUIRED';
+        }
         if(receipts.status!=='receipts_ready'||receipts.receipts.length!==session.exercises.length||
             stored.length!==receipts.receipts.length||receipts.receipts.some(r=>!stored.some(x=>same(x,r))||
                 r.sets.some(t=>t.status!=='performed'||t.pain||t.interrupted||t.techniqueBreakdown||t.nonComparable)))

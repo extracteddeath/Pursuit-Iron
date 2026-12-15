@@ -44,6 +44,7 @@ import {applyExerciseFeedback} from './exercise-feedback.mjs';
 import {selectCoachPhase} from './coach-phase.mjs';
 import {assessContinuousCoaching,reviewRecoveryExit} from './coach-assessment.mjs';
 import {fingerprint,auditFixedSwapWeek} from './plan-operations.mjs';
+import {verifyCoachingDecisionLineage} from './plan-transactions.mjs';
 import {visitPrescription} from './prescription-policy.mjs';
 import {readInjuryJournal} from './injury-journal.mjs';
 import {reviewUnstartedEquipmentSwitch,reviewEquipmentSwitchUndo,equipmentAssignmentProjection} from './equipment-switch.mjs';
@@ -67,6 +68,54 @@ function loadContext(week,e){
     return {phase:week.accessoryRecoverySlotIds?.includes(e.slotId)?'recovery':week.phase,method:p.progressionMethod,sets:e.sets,reps:[...p.reps],rir:p.rir,
         ...(p.repFlex?{repFlex:structuredClone(p.repFlex)}:{}),
         ...(p.straightCurve?{straightCurve:structuredClone(p.straightCurve)}:{})};
+}
+
+// A standing-consent reduction may authorize conservative loading only
+// for the exact adjacent, replayed productive exposures it was based on.
+// A journal receipt alone is not workout evidence. Recheck the full
+// two-week window and the exact changed row at each issuance.
+function automaticMinorReductionAuthority(workspace,plan,week,previous,session,exercise){
+    const decision=week.coachRecoveryDecision,history=planWeekHistory(plan),i=history.findIndex(w=>w.id===week.id),
+        evidence=history.slice(i-2,i),journal=workspace.operationJournal??[];
+    if(i<2||week.weekInBlock!==1||decision?.policyVersion!=='coach-recovery-decision-v1'||
+        decision.action!=='review_volume_reduction'||decision.sourceWeekId!==previous?.id||
+        decision.fromPhase!==week.phase||decision.nextPhase!==week.phase||
+        week.phase!=='hypertrophy_accumulation'||!verifyCoachingDecisionLineage(workspace)||
+        !equalRows(decision.evidenceWeekIds,evidence.map(w=>w.id))||
+        evidence.some(w=>w.status!=='completed'||w.phase!==week.phase||w.audit?.status!=='pass'))
+        return null;
+    const commits=journal.filter(r=>r.kind==='commit'&&r.planId===plan.id&&
+        r.decision?.automaticMinorAdjustment?.blockId===week.blockId);
+    const commit=commits[0],authority=commit?.decision?.automaticMinorAdjustment;
+    if(commits.length!==1||authority.sourceWeekId!==previous.id||authority.asOf!==decision.asOf||
+        journal.some(r=>r.kind==='undo'&&r.commitId===commit.id)||commit.workspaceRevision>workspace.revision||
+        commit.decision.resultPlanRevision>plan.revision||previous.sessions.length!==week.sessions.length)
+        return null;
+    const old=previous.sessions.find(d=>d.dayId===session.dayId)?.exercises.find(e=>e.slotId===exercise.slotId);
+    if(!old||old.sets!==exercise.sets+1||exercise.sets<2||old.prescription.role!=='hypertrophy_isolation'||
+        !equalRows({...old,sets:exercise.sets},exercise))return null;
+    for(const w of evidence)for(const day of w.sessions){
+        const entries=plan.calendar?.entries.filter(e=>e.weekId===w.id&&e.dayId===day.dayId)??[];
+        const entry=entries[0],saved=(workspace.finishedWorkouts??[]).filter(s=>s.workoutId===entry?.workoutId);
+        if(entries.length!==1||entry.status!=='completed'||saved.length!==1)return null;
+        const replay=restoreWorkout(saved[0]);
+        if(replay.status!=='session_ready'||!equalRows(replay.state,saved[0])||replay.state.status!=='finished'||
+            replay.state.issuance.planId!==plan.id||replay.state.issuance.weekId!==w.id||
+            replay.state.issuance.dayId!==day.dayId||replay.state.issuance.shortSession||
+            replay.state.issuance.temporarySession||replay.state.issuance.interruptionReturn||
+            !equalRows(replay.state.issuance.executionGroups??[],day.executionGroups??[]))return null;
+        const projected=workoutReceipts(replay.state),stored=(workspace.coachingReceipts??[]).filter(r=>r.workoutId===entry.workoutId);
+        if(projected.status!=='receipts_ready'||projected.receipts.length!==day.exercises.length||
+            stored.length!==projected.receipts.length||projected.receipts.some(r=>!stored.some(s=>equalRows(s,r))||
+                r.sets.some(t=>t.status!=='performed'||t.pain||t.interrupted||t.techniqueBreakdown||t.nonComparable)))return null;
+    }
+    const prefix={...plan,weeks:history.slice(0,i),archivedBlocks:[]};
+    const assessment=assessContinuousCoaching({plan:prefix,receipts:workspace.coachingReceipts,finishedWorkouts:workspace.finishedWorkouts,asOf:decision.asOf});
+    if(assessment.status!=='coach_assessment_ready'||assessment.evidence.length!==2||
+        !assessment.evidence.every(e=>e.planned===e.performed&&e.planned===e.comparable&&
+            e.signals.some(s=>s.slotId===exercise.slotId&&s.hardMisses>0))||
+        assessment.reason!=='REPEATED_BROAD_HARD_MISSES')return null;
+    return {operationId:commit.id,consentOperationId:authority.consentOperationId,sourceWeekId:previous.id};
 }
 
 // Index saved workout projections once per issuance. Only matching recent
@@ -1380,7 +1429,7 @@ function startWorkout(workspace,request,shadow){
         // bypass the ordinary adverse-evidence refusal for other plans,
         // pain, unknown effort, interrupted work or manual ownership.
         if(reviewed.reason==='FULL_EXPOSURE_REDUCED_DOSE_REVIEW_REQUIRED'&&
-            source.continuous&&source.constructionRecipe?.kind==='automatic'&&!customCatalog&&
+            source.continuous&&source.constructionRecipe&&!customCatalog&&
             !accessoryBoundary&&!returning&&!temporaryRequest&&!request.shortSession&&
             returnHistory.status==='ordinary_history'&&['hypertrophy_compound','hypertrophy_isolation'].includes(p.role)&&
             !owned(p)&&!e.userOwned&&!e.protected&&!week.protectedSlotIds?.includes(e.slotId)&&
@@ -1393,8 +1442,10 @@ function startWorkout(workspace,request,shadow){
             const clock=strengthHistory(),reference=clock.history?.find(r=>r.receiptId===reviewed.detail?.receiptId);
             const actual=reference?.sets,prior=reference?.progressionContext;
             const saved=workspace.finishedWorkouts?.filter(w=>w.workoutId===reference?.workoutId)??[];
-            if(decision?.policyVersion==='coach-phase-decision-v1'&&decision.nativeReplay&&decision.nextPhase===week.phase&&
-                previous?.status==='completed'&&previous.blockId===week.blockId&&previous.weekInBlock+1===week.weekInBlock&&
+            const automatic=automaticMinorReductionAuthority(workspace,source,week,previous,session,e);
+            const native=source.constructionRecipe.kind==='automatic'&&decision?.policyVersion==='coach-phase-decision-v1'&&
+                decision.nativeReplay&&decision.nextPhase===week.phase&&previous?.blockId===week.blockId&&previous.weekInBlock+1===week.weekInBlock;
+            if((native||automatic)&&previous?.status==='completed'&&
                 previous.audit?.status==='pass'&&week.audit?.status==='pass'&&old&&old.sets>e.sets&&
                 !old.userOwned&&!old.protected&&!previous.protectedSlotIds?.includes(e.slotId)&&!owned(old.prescription)&&
                 old.prescription.progressionSelection?.source!=='manual'&&!old.prescription.advancedTechnique&&
@@ -1414,6 +1465,7 @@ function startWorkout(workspace,request,shadow){
                     lower.targets.every(t=>t.load<actual.find(r=>r.position===t.position)?.load)){
                     reviewed={...lower,evidence:{...lower.evidence,reviewedNativeHardMissReduction:{
                         receiptId:reference.receiptId,previousSets:old.sets,nextSets:e.sets,
+                        ...(automatic?{automaticMinorAdjustment:automatic}:{}),
                         priorMinimumReps:prior.reps[0],priorTargetRir:prior.rir,
                         positions:lower.targets.map(t=>{const row=actual.find(r=>r.position===t.position);
                             return {position:t.position,previousLoad:row.load,previousReps:row.reps,previousRir:row.rir,

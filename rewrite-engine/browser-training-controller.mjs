@@ -1477,6 +1477,35 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
             return reviewRenewedOrdinaryReconstruction(await store.read(),clone(request),EXERCISES);
         },
+        // Read-only editor fit diagnostics. Use the exact same saved
+        // catalog, audit and reconstruction gates as a real prescription
+        // review. Each requested week is evaluated independently against
+        // this snapshot; no staged approval or write is returned.
+        async readProgramPrescriptionFit(request={}){
+            request=clone(request);
+            const w=await store.read(),p=w.plans.find(x=>x.id===request.planId);
+            const edits=request.prescriptionEdits;
+            if(!p||w.revision!==request.workspaceRevision||p.revision!==request.planRevision||
+                !Array.isArray(edits)||edits.length<1||edits.length>32||
+                Object.keys(request).sort().join(',')!=='planId,planRevision,prescriptionEdits,workspaceRevision'||
+                edits.some(q=>!q||typeof q.weekId!=='string'||typeof q.dayId!=='string'||typeof q.slotId!=='string'))
+                return refused('EXACT_PROGRAM_PRESCRIPTION_FIT_REQUEST_REQUIRED');
+            const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
+            const saved=await restoreSavedConstruction(p,EXERCISES);
+            if(saved.status!=='saved_construction_ready')return refused(saved.reason??'SAVED_CONSTRUCTION_REVIEW_REQUIRED');
+            const results=[];
+            for(const [index,prescriptionEdit] of edits.entries()){
+                const reviewed=await reviewPlanOperation(w,{operation:'edit_program_prescription',sourcePlanId:p.id,
+                    expectedWorkspaceRevision:w.revision,expectedPlanRevision:p.revision,targetPolicyVersion:p.policyVersion,
+                    catalog:saved.construction.input.catalog,prescriptionEdit});
+                results.push({index,weekId:prescriptionEdit.weekId,dayId:prescriptionEdit.dayId,slotId:prescriptionEdit.slotId,
+                    status:reviewed.status==='operation_review'?'fits':'refused',
+                    ...(reviewed.status==='operation_review'?{diff:clone(reviewed.proposal.diff)}:
+                        {reason:reviewed.reason??'PRESCRIPTION_REVIEW_REQUIRED',detail:clone(reviewed.detail??null)})});
+            }
+            return {status:'program_prescription_fit_ready',workspaceRevision:w.revision,planRevision:p.revision,
+                planId:p.id,results,independentWeeks:true,mayAutoApply:false};
+        },
         async reviewPlan(request){request=clone(request);return reviewPlanOperation(await store.read(),request);},
         async reviewLibraryDisposition({workspaceRevision,planId,planRevision,action}={}){
             const w=await store.read(),p=w.plans.find(x=>x.id===planId);

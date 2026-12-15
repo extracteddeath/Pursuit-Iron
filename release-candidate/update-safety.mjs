@@ -9,6 +9,25 @@ const hex=s=>typeof s==='string'&&/^[a-f0-9]{64}$/.test(s);
 const channelOk=c=>['stable','experimental'].includes(c);
 const positive=n=>Number.isSafeInteger(n)&&n>0;
 const decode64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+const encode64=b=>btoa(String.fromCharCode(...new Uint8Array(b)));
+async function automaticSecret(){
+    // Per-update random passphrase for the canonical encrypted backup.
+    // Non-extractable wrapping key and ciphertext are stored atomically
+    // in the device's isolated journal, not in preferences/localStorage.
+    const password=encode64(crypto.getRandomValues(new Uint8Array(32)));
+    const key=await crypto.subtle.generateKey({name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+    const iv=crypto.getRandomValues(new Uint8Array(12));
+    const cipher=await crypto.subtle.encrypt({name:'AES-GCM',iv},key,new TextEncoder().encode(password));
+    return {password,key,wrapped:{iv:encode64(iv),ciphertext:encode64(cipher)}};
+}
+async function recoverySecret(record,journal,password){
+    if(!record.deviceRecovery)return password;
+    const key=await journal.readDeviceKey();
+    if(!key||key.extractable!==false||key.algorithm?.name!=='AES-GCM')throw Error('DEVICE_RECOVERY_KEY_MISSING');
+    const {iv,ciphertext}=record.deviceRecovery;
+    return new TextDecoder('utf-8',{fatal:true}).decode(await crypto.subtle.decrypt(
+        {name:'AES-GCM',iv:decode64(iv)},key,decode64(ciphertext)));
+}
 const stableOrigin=s=>{try{return new URL(s).origin===s;}catch{return false;}};
 export async function authenticateCandidate(envelope,pinnedKey,{origin,channel,current}={}){
     try{
@@ -61,6 +80,8 @@ export async function prepareAppUpdate({store,journal,envelope,pinnedKey,context
         const w=await store.read(),p=fresh.proposal;
         if(w.activeWorkout||w.revision!==p.workspaceRevision||await fingerprint(w)!==p.workspaceFingerprint)
             return refuse('UPDATE_WORKSPACE_CHANGED');
+        const device=password===undefined?await automaticSecret():null;
+        if(device)password=device.password;
         const backup=await createEncryptedWorkspaceBackup(w,password);
         if(backup.status!=='encrypted_backup_ready')return refuse(backup.reason??'UPDATE_BACKUP_FAILED');
         const verified=await verifyEncryptedWorkspaceBackup(backup.backup,password);
@@ -68,11 +89,12 @@ export async function prepareAppUpdate({store,journal,envelope,pinnedKey,context
         if(verified.status!=='encrypted_backup_verified'||exact.status!=='workspace_restore_review'||
             exact.proposal.sourceFingerprint!==p.workspaceFingerprint)return refuse('UPDATE_BACKUP_NOT_EXACT');
         const record={schema:1,state:'prepared',proposal:p,approvalFingerprint:fresh.approvalFingerprint,
-            encryptedBackup:backup.backup,backupFingerprint:await fingerprint(backup.backup)};
+            encryptedBackup:backup.backup,backupFingerprint:await fingerprint(backup.backup),
+            ...(device?{deviceRecovery:device.wrapped}:{})};
         const current=await store.read();
         if(current.activeWorkout||await fingerprint(current)!==p.workspaceFingerprint)
             return refuse('UPDATE_WORKSPACE_CHANGED');
-        if(!await journal.create(record))return refuse('UPDATE_ALREADY_PREPARED');
+        if(!await journal.create(record,device?.key))return refuse('UPDATE_ALREADY_PREPARED');
         const durable=await journal.read();
         if(await fingerprint(durable)!==await fingerprint(record))return refuse('UPDATE_JOURNAL_WRITE_UNVERIFIED');
         // The authoritative store is still live until the runtime adapter
@@ -95,7 +117,8 @@ export async function verifyPreparedUpdate({store,journal,envelope,pinnedKey,con
         const fresh=await reviewAppUpdate({store,envelope,pinnedKey,context});
         if(fresh.status!=='app_update_review'||fresh.approvalFingerprint!==record.approvalFingerprint)
             return refuse(fresh.reason??'UPDATE_REVIEW_STALE');
-        const w=await store.read(),r=await reviewWorkspaceRestore(w,record.encryptedBackup,password);
+        const secret=await recoverySecret(record,journal,password);
+        const w=await store.read(),r=await reviewWorkspaceRestore(w,record.encryptedBackup,secret);
         if(r.status!=='workspace_restore_review'||r.proposal.sourceFingerprint!==p.workspaceFingerprint||
             await fingerprint(await store.read())!==p.workspaceFingerprint)return refuse('UPDATE_BACKUP_OR_SOURCE_CHANGED');
         return {status:'prepared_update_verified',backupVerified:true,mayActivate:false};
@@ -109,13 +132,16 @@ export async function openUpdateJournal(indexedDB){
         r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);
         r.onblocked=()=>reject(Error('UPDATE_JOURNAL_BLOCKED'));
     });
-    const tx=(write,record)=>new Promise((resolve,reject)=>{
+    const tx=(write,record,key,entry='pending')=>new Promise((resolve,reject)=>{
         const t=write?db.transaction('updates','readwrite',{durability:'strict'}):db.transaction('updates','readonly');
-        const s=t.objectStore('updates'),r=s.get('pending');let value;
-        r.onsuccess=()=>{if(write){value=r.result===undefined;if(value)s.add(structuredClone(record),'pending');}
-            else value=r.result??null;};
+        const s=t.objectStore('updates'),r=s.get(entry);let value;
+        r.onsuccess=()=>{if(write){value=r.result===undefined;if(value){
+            s.add(structuredClone(record),'pending');
+            if(key)s.add(key,'device-key');
+        }}else value=r.result??null;};
         t.oncomplete=()=>resolve(value);t.onabort=()=>reject(t.error??Error('UPDATE_JOURNAL_ABORTED'));
     });
     db.onversionchange=()=>db.close();
-    return {read:()=>tx(false),create:r=>tx(true,r),close:()=>db.close()};
+    return {read:()=>tx(false),readDeviceKey:()=>tx(false,undefined,undefined,'device-key'),
+        create:(r,key)=>tx(true,r,key),close:()=>db.close()};
 }

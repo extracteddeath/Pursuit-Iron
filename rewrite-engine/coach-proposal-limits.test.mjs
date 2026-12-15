@@ -227,9 +227,9 @@ test('reviewed size persists, survives permission edits and gates actual complet
 
 
 test('standing minor Coach consent is separate, durable and gates real canonical automatic adjustment',async()=>{
-    let w={revision:0,plans:[]};
+    let w={revision:0,plans:[]},failCAS=false;
     const store={read:async()=>structuredClone(w),compareAndSwap:async(expected,next)=>{
-        if(expected.revision!==w.revision||expected.fingerprint!==await fingerprint(w))return false;
+        if(failCAS||expected.revision!==w.revision||expected.fingerprint!==await fingerprint(w))return false;
         w=structuredClone(next);return true;
     }};
     const {prefs,input}=highVolumeOrdinaryConstruction();
@@ -289,6 +289,10 @@ test('standing minor Coach consent is separate, durable and gates real canonical
     assert.notEqual((await commitAutomaticMinorCoachAdjustment(store,auto())).status,'transaction_committed');
     assert.deepEqual(w,corruptEvidence);
     w=structuredClone(before);
+    failCAS=true;
+    assert.equal((await commitAutomaticMinorCoachAdjustment(store,request)).reason,'CONCURRENT_WORKSPACE_CHANGE');
+    assert.deepEqual(w,before);
+    failCAS=false;
     const result=await commitAutomaticMinorCoachAdjustment(store,request);
     assert.equal(result.status,'transaction_committed',JSON.stringify(result).slice(0,12000));
     const journal=w.operationJournal.at(-1),nextWeek=w.plans[0].weeks.at(-1);
@@ -300,11 +304,20 @@ test('standing minor Coach consent is separate, durable and gates real canonical
     const tampered=structuredClone(w);tampered.operationJournal.at(-1).decision.automaticMinorAdjustment.consentOperationId='forged';
     assert.equal(verifyCoachingDecisionLineage(tampered),false);
     const committedSnapshot=structuredClone(w);
+    const firstIssued=await completeHighVolumeOrdinaryWorkout(JSON.parse(JSON.stringify(w)),10,async()=>{}, {verifyAutomaticReduction:true});
+    const badJournal=structuredClone(firstIssued);
+    badJournal.operationJournal.at(-1).decision.automaticMinorAdjustment.consentOperationId='forged';
+    const refusedJournal=await completeHighVolumeOrdinaryWorkout(badJournal,11,async()=>{}, {expectedStartRefusal:true});
+    assert.equal(refusedJournal.reason,'LOAD_REVIEW_REQUIRED');
+    const badReceipt=structuredClone(firstIssued);
+    badReceipt.coachingReceipts[0].sets[0].reps++;
+    const refusedReceipt=await completeHighVolumeOrdinaryWorkout(badReceipt,11,async()=>{}, {expectedStartRefusal:true});
+    assert.equal(refusedReceipt.reason,'LOAD_REVIEW_REQUIRED');
     let executed=JSON.parse(JSON.stringify(w));
     for(let i=10;i<15;i++){
         const day=nextWeek.sessions[i-10];
         executed=await completeHighVolumeOrdinaryWorkout(executed,i,async()=>{},
-            {expectedSets:day.exercises.reduce((n,e)=>n+e.sets,0)});
+            {expectedSets:day.exercises.reduce((n,e)=>n+e.sets,0),verifyAutomaticReduction:true});
     }
     assert.equal(executed.plans[0].weeks.at(-1).status,'completed');
     assert.equal(executed.coachingReceipts.filter(r=>r.weekId===nextWeek.id).reduce((n,r)=>n+r.sets.length,0),108);
@@ -314,7 +327,7 @@ test('standing minor Coach consent is separate, durable and gates real canonical
     assert.equal(undo.status,'transaction_undone');
     assert.deepEqual(w.plans[0].weeks,sourceWeeks);assert.deepEqual(w.coachingReceipts,receipts);
     assert.equal((await commitAutomaticMinorCoachAdjustment(store,auto('minor-repeat'))).reason,'AUTOMATIC_MINOR_COACH_BOUNDARY_ALREADY_DECIDED');
-    console.log('M3E_AUTOMATIC_MINOR_COACH_COMMITTED',JSON.stringify({actualWorkouts:10,sourceSets:120,newSets:108,consentPersisted:true,coldReplay:true,forgeryRefused:true,undo:true,subsequentWorkouts:5,subsequentActualSets:108,noReapply:true}));
+    console.log('M3E_AUTOMATIC_MINOR_COACH_COMMITTED',JSON.stringify({actualWorkouts:10,sourceSets:120,newSets:108,consentPersisted:true,coldReplay:true,forgeryRefused:true,undo:true,subsequentWorkouts:5,subsequentActualSets:108,noReapply:true,strictlyLowerStock:true,corruptSourceRefused:true,casConflictRefused:true}));
     const disable=await reviewPlanOperation(w,q('configure_coach_minor_auto',{enabled:false}));
     assert.equal(disable.status,'operation_review');
     assert.equal((await commitPlanReview(store,disable,{accepted:true,fingerprint:disable.approvalFingerprint},'minor-disable')).status,'transaction_committed');

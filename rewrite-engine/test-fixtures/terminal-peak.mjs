@@ -25,6 +25,11 @@ export async function runTerminalPeakJourney({stopAt=null}={}){
     const q=input(),strength={...structuredClone(q.phases[0]),id:'fixed-strength',phase:'strength_accumulation',weeks:3};
     const peak={...structuredClone(strength),id:'fixed-peak',phase:'peak',weeks:2,
         anchors:strength.anchors.map(a=>({...a,sets:2}))};
+    // The ordinary terminal renewal journey deliberately retains its
+    // previous prescription policy. Event acceptance instead requests
+    // an actual compiled productive-to-taper strength curve; a generic
+    // two-week peak label is not evidence of a compatible taper.
+    if(stopAt==='taper_pending')q.strengthStyle='straight_curve';
     q.phases=[strength,peak];
     const prefs={split:'ulppl',includeWarmups:false};
     const initial={revision:0,plans:[],history:[{id:'retained'}]};
@@ -33,6 +38,15 @@ export async function runTerminalPeakJourney({stopAt=null}={}){
         calendar:{mode:'flexible'},recordConstructionRecipe:true});
     assert.equal(review.status,'operation_review',JSON.stringify(review).slice(0,5000));
     let w=(await accept(initial,review)).workspace,ordinal=0,serial=0,lastCompletion=0,day='2027-01-01';
+    if(stopAt==='taper_pending'){
+        const rows=w.plans[0].weeks.slice(-2).map(x=>x.sessions.flatMap(d=>d.exercises)
+            .filter(e=>e.exerciseId==='barbell_bench'&&e.prescription.role==='primary_strength'));
+        assert.equal(rows.length,2);
+        assert.ok(rows.every(x=>x.length===1));
+        assert.equal(rows[0][0].prescription.straightCurve?.stage,'intensification',JSON.stringify(rows[0]));
+        assert.equal(rows[1][0].prescription.straightCurve?.stage,'taper',JSON.stringify(rows[1]));
+        assert.equal(rows[0][0].slotId,rows[1][0].slotId);
+    }
     const store={read:async()=>structuredClone(w),compareAndSwap:async(expected,next)=>{
         if(expected.revision!==w.revision||expected.fingerprint!==await fingerprint(w))return false;
         w=structuredClone(next);return true;}};

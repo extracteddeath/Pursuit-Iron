@@ -322,3 +322,35 @@ test('standing minor Coach consent is separate, durable and gates real canonical
     assert.equal((await commitAutomaticMinorCoachAdjustment(store,auto('minor-revoked'))).reason,'AUTOMATIC_MINOR_COACH_REVIEWED_CONSENT_REQUIRED');
     console.log('M3E_MINOR_COACH_CONSENT',JSON.stringify({defaultOff:true,reviewed:true,revoked:true,exactJournalRequired:true,sourcePreserved:true}));
 });
+
+
+test('development exports retain actual injury, stale training max and completed readiness authority',async()=>{
+    const {buildAcceptanceFixture}=await import('./test-fixtures/export-fixture.mjs');
+    for(const [scenario,stage] of [['injury_return','return_boundary'],['stale_tm','replacement_boundary'],['readiness','completed_boundary']]){
+        const fixture=await buildAcceptanceFixture(scenario,stage);
+        let w=JSON.parse(JSON.stringify(fixture.workspace)),serial=0;
+        assert.equal(await fingerprint(w),fixture.workspaceFingerprint);
+        assert.ok(w.finishedWorkouts.length>0);
+        const store={read:async()=>structuredClone(w),compareAndSwap:async()=>{throw Error('fixture review must not persist')}};
+        const screen=createTrainingScreenSession(createBrowserTrainingController(store),{
+            today:()=>fixture.today,clock:()=>fixture.clock,newId:()=>fixture.nextIdPrefix+(++serial)});
+        await screen.read();
+        if(scenario==='injury_return'){
+            const review=await screen.reviewStart({workspaceRevision:w.revision,injuryReturnLoads:[{slotId:fixture.returnSlotId,load:fixture.reviewedLoad}]});
+            assert.equal(review.status,'workout_start_review',JSON.stringify(review).slice(0,2000));
+            assert.equal(review.injuryReturnReviews.length,1);
+        }else if(scenario==='stale_tm'){
+            const review=await screen.readPercentageDiscovery({workspaceRevision:w.revision,scopeId:fixture.scopeId,
+                planId:fixture.selectedPlanId,gymId:'g',equipmentInstanceId:'bar',attachmentId:'none',mode:'replace_stale',
+                discoverySource:fixture.discoverySource,trainingMaxPercent:fixture.trainingMaxPercent,load:fixture.proposedLoad});
+            assert.equal(review.status,'stale_training_max_review',JSON.stringify(review).slice(0,2000));
+            assert.equal(review.proposedLoad,120.55);
+        }else{
+            const review=await screen.reviewPlanSettings({workspaceRevision:w.revision,kind:'configure_workout_reviews',workoutReviews:{readinessMode:'review'}});
+            assert.equal(review.status,'operation_review',JSON.stringify(review).slice(0,2000));
+            assert.equal(review.proposal.plan.preferences.readinessMode,'review');
+        }
+        assert.equal(await fingerprint(w),fixture.workspaceFingerprint);
+        console.log('M3E_NEW_SYNTHETIC_FIXTURE_MOUNT',JSON.stringify({scenario,stage,actualWorkouts:w.finishedWorkouts.length,readOnly:true,coldReplay:true}));
+    }
+});

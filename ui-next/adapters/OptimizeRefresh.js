@@ -23,6 +23,12 @@ export class OptimizeRefreshAdapter extends Adapter{
         if(op==='restart'&&r?.reason==='SAVED_CONSTRUCTION_STALE'&&this.screen.view?.plan?.continuous){
             const o=await this.run(()=>this.session.reviewReconstruction({workspaceRevision:this.screen.workspaceRevision,operation:'restart',restartScope:'original_round',calendar:{mode:'flexible'}}),{refresh:false});
             if(o?.status==='operation_review'){this.setState({s:4,op:'restart',r:o,orig:true,none:null});return;}
+            // A saved next-block draft blocks the plain original round; a separate scope keeps the draft on
+            // this program (not copied) and says so before approval.
+            if(this.screen.view?.plan?.futureBlockIntent){
+                const k=await this.run(()=>this.session.reviewReconstruction({workspaceRevision:this.screen.workspaceRevision,operation:'restart',restartScope:'original_round_keep_draft',calendar:{mode:'flexible'}}),{refresh:false});
+                if(k?.status==='operation_review'){this.setState({s:4,op:'restart',r:k,orig:true,none:null});return;}
+            }
         }
         if(r?.status!=='operation_review'){this.setState({toast:'Can’t '+op+' this program · '+words(r?.reason??r?.status)});return;}
         if(op==='duplicate'){this.setState({op,r,toast:'Duplicate as a new program? Tap Duplicate again to confirm.',dupArm:true});return;}
@@ -63,7 +69,8 @@ export class OptimizeRefreshAdapter extends Adapter{
             rsT:S.orig?'Restart the original round of '+name+'?':'Restart '+name+' from week 1?',
             rsRows:S.orig?(t=>[{k:'New',v:'a copy of the original '+(t?.originalRoundWeeks??'?')+'-week round, active from your next workout'},
                 {k:'Not included',v:(t?.excludedRenewalWeekIds?.length??0)+' later week'+((t?.excludedRenewalWeekIds?.length??0)===1?'':'s')+' Auto Coach added as renewals'},
-                {k:'This one',v:'kept in your library'+(t?.sourceHistoryPreserved?' · every workout kept':'')}])(S.r?.proposal?.transition):
+                {k:'This one',v:'kept in your library'+(t?.sourceHistoryPreserved?' · every workout kept':'')},
+                ...(t?.pendingFutureIntent?[{k:'Saved draft',v:'stays on this program; not copied'+(d=>d?' ('+Object.keys(d.proposed??{}).map(x=>x==='minutes'?'session '+d.before?.minutes+' → '+d.proposed.minutes+' min':x==='excludedExerciseIds'?'never suggest: '+((d.proposed.excludedExerciseIds??[]).join(', ')||'none'):x).join(' · ')+')':'')(t.pendingFutureIntent)}]:[])])(S.r?.proposal?.transition):
                 [{k:'New',v:'a fresh copy, active from your next workout'},{k:'This one',v:'kept in your library · every workout kept'},...this.rows(S.r).slice(0,1)],
             a:{b0:()=>void this.review('optimize'),b1:()=>void this.review('refresh'),b2:()=>void this.review('restart'),
                 b3:()=>S.dupArm?void this.apply():void this.review('duplicate'),

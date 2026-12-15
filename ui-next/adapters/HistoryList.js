@@ -56,6 +56,7 @@ export class HistoryListAdapter extends Adapter{
         const ses=plan&&w.planId===plan.id?plan.weeks?.find(x=>x.id===w.weekId)?.sessions?.find(x=>x.dayId===w.dayId):null;
         if(ses)return sessionTitle(ses);
         if(!w.planId)return 'Quick workout';
+        if(w.libraryDisposition==='deleted')return 'Deleted program'+(w.dayId?' · '+w.dayId.replace(/^d/,'Day '):'');
         const p=(this.meta?.historyPlans??[]).find(x=>x.id===w.planId||x.planId===w.planId);
         return (p?.name??p?.label??'Workout')+(w.dayId?' · '+w.dayId.replace(/^d/,'Day '):'');
     }

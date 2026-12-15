@@ -22,7 +22,6 @@ const ROWS=[
         ['weeklyVolumeRamp','Weekly ramp','fixed hypertrophy programs only',['pick',[['standard','Adds sets week to week'],['flat','Flat · same sets every week']]]],
         ['maximumAccessorySets','Sets per accessory','per session · fixed hypertrophy programs only',['pick',[[null,'Engine default'],[2,'Up to 2'],[3,'Up to 3'],[4,'Up to 4'],[5,'Up to 5'],[6,'Up to 6'],[8,'Up to 8']]]]]],
     ['Exercise selection',[
-        ['equipment','Equipment','what the engine may program',['pick',Object.entries(EQUIPMENT_PRESETS).map(([k,v])=>[k,v.label])]],
         ['barbellCap','Barbell lifts per session','keeps sessions recoverable',['step',0,6]],
         ['allowBodyweight','Bodyweight exercises','pull-ups, dips, push-ups',['sw']],
         ['allowTricepsOnLower','Triceps on lower days','balances upper-day time',['sw']]]],

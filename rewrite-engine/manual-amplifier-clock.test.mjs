@@ -20,7 +20,7 @@ test('manual amplifier requires a fresh final set after clock recovery and refus
             visits:[{id:slotId,exerciseId,dayId:'upper',requiredSets:3,minimumVisitSets:3,maximumSets:3,
                 setupSeconds:45,activeSeconds:35,restSeconds:90,role:'hypertrophy_isolation'}],
             minimumWorkingSets:3,maximumWorkingSets:3,minimumPreviousSetRatioPermille:1000,maximumPreviousSetRatioPermille:1000}]}};
-    let initial={revision:0,plans:[]};
+    let initial={revision:0,plans:[],history:[]};
     const made=await reviewPlanOperation(initial,{operation:'create_program',expectedWorkspaceRevision:0,targetPolicyVersion:'rewrite-v1',
         newPlanId:'amp-clock',preferences,construction,calendar:{},recordConstructionRecipe:true});
     assert.equal(made.status,'operation_review',JSON.stringify(made).slice(0,3000));
@@ -41,7 +41,8 @@ test('manual amplifier requires a fresh final set after clock recovery and refus
         const open=()=>createTrainingScreenSession(createBrowserTrainingController(store),{
             today:()=>today,clock:()=>structuredClone(sample),newId:()=> 'amp-clock-'+(++serial)});
         const tick=(ms=1000)=>{sample={...sample,wallMs:sample.wallMs+ms,elapsedMs:sample.elapsedMs+ms};};
-        const p=w.plans[0],binding=reviewGymBinding(w,{slotId,exerciseId});
+        const p=w.plans[0];assert.equal(p.weeks[0].sessions[0].exercises[0].slotId,slotId);
+        const binding=reviewGymBinding(w,{slotId,exerciseId,equipmentInstanceId:'A'});
         assert.equal(binding.status,'gym_binding_ready');
         const started=await commitScheduledTraining(store,{expectedWorkspaceRevision:w.revision,expectedPlanRevision:p.revision,
             planId:p.id,sessionId:calendarToday(p,today).next.id,workoutId:'amp-clock-'+choice,today,issuedAt:sample.wallMs,
@@ -100,6 +101,8 @@ test('manual amplifier requires a fresh final set after clock recovery and refus
         const saved=w.finishedWorkouts[0],replay=restoreWorkout(JSON.parse(JSON.stringify(saved)));
         assert.deepEqual(replay.state,saved);assert.deepEqual(workoutReceipts(replay.state).receipts,w.coachingReceipts);
         assert.equal(w.extensionReceipts.length,2);
+        assert.ok(w.extensionReceipts.every(r=>r.status==='performed'&&r.manualAmplifier===true));
+        assert.deepEqual(workoutReceipts(replay.state).extensionReceipts,w.extensionReceipts);
         console.log('M3E_MANUAL_AMPLIFIER_PRE_FINAL_RECOVERY',JSON.stringify({choice,actualWorkingSets:3,exactFreshBase:true,
             readOnlyReview:true,lateRecoveryRefused:true,expiredApprovalRefused:true,explicitCommit:true,completedExtensions:2,coldReplay:true}));
     }

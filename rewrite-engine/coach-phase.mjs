@@ -3,6 +3,7 @@ import {openAmplifierSuspensions} from './exercise-effectiveness.mjs';
 import {planWeekHistory} from './continuous-history.mjs';
 import {assessContinuousCoaching} from './coach-assessment.mjs';
 import {validReviewedRest} from './prescription-policy.mjs';
+import {validFutureExerciseIntents} from './future-exercise-intent.mjs';
 
 const int=(n,a,b)=>Number.isSafeInteger(n)&&n>=a&&n<=b;
 const refuse=(reason,detail=null)=>({status:'phase_selection_unresolved',reason,detail});
@@ -164,6 +165,15 @@ export function compileCoachPhase({plan,receipts,asOf,template,finishedWorkouts}
     if(!phase?.id||planWeekHistory(plan).some(w=>w.blockId===phase.id))return refuse('PHASE_ID_CONFLICT');
     if(!same(template.days.map(d=>[d.id,d.intent??null]),exit.sessions.map(s=>[s.dayId,s.intent??null])))
         return refuse('COACH_PHASE_SPLIT_MISMATCH');
+    // Future semantic isolation choices belong to the persisted, separately
+    // approved preferences, not to the caller's next-phase template. Carry
+    // the identical intent through strength/peak (where the compiler defers
+    // it) and into the next hypertrophy phase. Do not accept a template
+    // that silently introduces, replaces or clears the choices.
+    const intents=plan.preferences?.exerciseIntents;
+    if(intents!==undefined&&!validFutureExerciseIntents(intents)||
+        !same(intents??null,phase.exerciseIntents??null))
+        return refuse('COACH_PHASE_EXERCISE_INTENT_MISMATCH');
     // No template may invent or replace a strength anchor. Peak reduces
     // exposures' sets, not their frequency. All other volume is constructed
     // by the common phase/athlete policy.

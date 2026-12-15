@@ -1921,7 +1921,30 @@ for(const scenario of ['ordinary','anchored','phase','exercise-intent'])test('re
             await commitRenewal(next);await perform(['2027-01-11','2027-01-12','2027-01-14','2027-01-15'],true);
             recoveryDate='2027-01-18';restoreDate='2027-01-25';next=await renewalAt('semantic-recovery','2027-01-18');
         }
-        if(next.status==='renewal_waiting'&&next.detail?.action==='review_recovery_week')next=await renewalAt('semantic-reviewed-recovery',recoveryDate,true);
+        // Manual-goal Builder deliberately disabled phase changes. The
+        // two completed adverse weeks must NOT cause a deload until
+        // the athlete separately permits that phase transition.
+        assert.equal(next.action,'review_volume_reduction',JSON.stringify(next).slice(0,4500));
+        assert.equal(next.assessment.reason,'REPEATED_BROAD_HARD_MISSES');
+        assert.equal(next.assessment.configuration.permissions.phase,false);
+        assert.ok(next.assessment.evidence.every(e=>e.hardMisses===e.comparable&&e.hardMisses>0));
+        const source=recovered.plans[0],beforePermission=structuredClone(recovered);
+        const grant=await reviewPlanOperation(recovered,{operation:'configure_continuous',sourcePlanId:source.id,
+            expectedWorkspaceRevision:recovered.revision,expectedPlanRevision:source.revision,targetPolicyVersion:source.policyVersion,
+            configuration:{...source.continuous,permissions:{...source.continuous.permissions,phase:true}}});
+        assert.equal(grant.status,'operation_review',JSON.stringify(grant).slice(0,3000));
+        assert.deepEqual(grant.proposal.plan.weeks,source.weeks);
+        assert.deepEqual(grant.proposal.plan.preferences,source.preferences);
+        const granted=await accept(recovered,grant);
+        assert.equal(granted.status,'operation_applied_for_persistence',JSON.stringify(granted).slice(0,3000));
+        recovered=granted.workspace;
+        assert.deepEqual(recovered.finishedWorkouts,beforePermission.finishedWorkouts);
+        assert.deepEqual(recovered.coachingReceipts,beforePermission.coachingReceipts);
+        next=await renewalAt('semantic-authorized-recovery',recoveryDate);
+        if(next.status==='renewal_waiting'&&next.detail?.action==='review_recovery_week'){
+            assert.equal(next.review,null);
+            next=await renewalAt('semantic-reviewed-recovery',recoveryDate,true);
+        }
         assert.equal(next.action,'review_recovery_week',JSON.stringify(next).slice(0,4500));
         const productive=structuredClone(recovered.plans[0].weeks.at(-1)),history=structuredClone(recovered.finishedWorkouts);
         assert.ok(next.review.proposal.transition.futureExerciseIntentAudit.deferred.length);
@@ -1945,7 +1968,7 @@ for(const scenario of ['ordinary','anchored','phase','exercise-intent'])test('re
         assert.deepEqual(recovered.plans[0].preferences.exerciseIntents,choices);
         console.log('M3E_DURABLE_EXERCISE_INTENT_RECOVERY_ACTUAL',JSON.stringify({actualWorkouts:recovered.finishedWorkouts.length,
             workingSets:[productive.audit.workingSets,reduced.audit.workingSets,restored.audit.workingSets],exactRestoredSessions:true,
-            intentDeferredDuringRecovery:true,restoredIntent:true,optimizeRefresh:true,historyPreserved:true}));
+            intentDeferredDuringRecovery:true,restoredIntent:true,optimizeRefresh:true,historyPreserved:true,phasePermissionSeparatelyGranted:true}));
         return;
     }
     const r=await reviewPlanOperation(w,q());

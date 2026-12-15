@@ -147,12 +147,17 @@ const executable=w=>({blockId:w.blockId,phase:w.phase,weekInBlock:w.weekInBlock,
 // Compact, exact construction provenance. Store the reviewed input, not
 // another full catalog per plan. Any executable change outside this
 // construction path (swap, deload removal, renewal) invalidates reuse.
-async function captureConstructionRecipe(plan,construction){
-    const {catalog,...input}=structuredClone(construction.input);
+async function captureConstructionRecipe(plan,construction,verifiedCatalog=null){
+    // Catalog is fingerprinted independently and never part of the saved
+    // recipe input. Avoid cloning that large read-only catalog. Only the
+    // private verified discovery caller may reuse its exact fingerprint.
+    const {catalog,...rest}=construction.input,input=structuredClone(rest);
+    const catalogFingerprint=verifiedCatalog?.catalog===catalog?
+        verifiedCatalog.fingerprint:await fingerprint(catalog);
     for(const key of ['predecessorWeek','retentionWeeks','lockedWeeks','retainProtectedPredecessor','retainExactMaintenancePredecessor','swapRetentionWeeks','carryPairPredecessor'])
         delete input[key];
     return {schemaVersion:1,kind:construction.kind,policyVersion:plan.policyVersion,
-        catalogFingerprint:await fingerprint(catalog),preferencesFingerprint:await fingerprint(plan.preferences),
+        catalogFingerprint,preferencesFingerprint:await fingerprint(plan.preferences),
         executionFingerprint:await fingerprint(plan.weeks.map(executable)),inputFingerprint:await fingerprint(input),input};
 }
 export async function restoreSavedConstruction(plan,catalog){
@@ -1597,7 +1602,11 @@ async function reviewAutomaticTopologyEdit(workspace,request,source,saved,cache=
             return fail('EXACT_AUTOMATIC_TOPOLOGY_SOURCE_RECONSTRUCTION_REQUIRED',baseline.reason??null);
         if(cache)cache.sourceVerified=true;
     }
-    const construction=structuredClone(oldConstruction);
+    const discovery=cache?.discovery&&cache.sourceVerified&&cache.saved===saved;
+    // Only the new edit array changes. The verified compiled reference
+    // and catalog are read-only; actual replay clones executable weeks.
+    // Save still independently clones and hashes the submitted recipe.
+    const construction=discovery?{...oldConstruction,input:{...oldConstruction.input}}:structuredClone(oldConstruction);
     construction.input.reviewedTopologyEdits=[...(construction.input.reviewedTopologyEdits??[]),structuredClone(q)];
     const prefix=cache?.discovery&&cache.sourceVerified?
         {edits:oldConstruction.input.reviewedTopologyEdits,baseline}:null;
@@ -1619,7 +1628,9 @@ async function reviewAutomaticTopologyEdit(workspace,request,source,saved,cache=
             previousSets:old.audit.workingSets,proposedSets:week.audit.workingSets,previousDays:old.audit.days,proposedDays:week.audit.days,
             previousLedgers:old.audit.ledgers,proposedLedgers:week.audit.ledgers});
     }
-    next.revision++;next.constructionRecipe=await captureConstructionRecipe(next,construction);
+    const verifiedCatalog=discovery&&construction.input.catalog===oldConstruction.input.catalog?
+        {catalog:oldConstruction.input.catalog,fingerprint:source.constructionRecipe.catalogFingerprint}:null;
+    next.revision++;next.constructionRecipe=await captureConstructionRecipe(next,construction,verifiedCatalog);
     if(!validateWorkspace({...workspace,plans:workspace.plans.map(p=>p.id===next.id?next:p)}))
         return fail('INVALID_PROGRAM_TOPOLOGY_WORKSPACE');
     // Discovery has no approval envelope: all destination checks and the

@@ -10,6 +10,7 @@ import {createElement as h,Fragment,useEffect,useRef,useState} from 'react';
 import {DetailBar,Scroll,Overline,Chips,Grp,Li,Note,OutlineButton,Footer,Button,Bar} from '../kit.js';
 import {BasisPanel,stockFromRange} from './basis.js';
 import {exerciseName} from '../models/today.mjs';
+import {resolveLoadInventory} from '../../rewrite-engine/load-inventory.mjs';
 import {prepModel,calibrationSlots,calibrationRequest,calibrationRefusal,TIME_CHOICES,customMinutes} from '../models/prep.mjs';
 
 // Refusals that mean a percentage basis (training max etc.) still needs review.
@@ -34,6 +35,8 @@ export function PrepScreen({session,screen,initialMinutes=null,onBack,onStarted,
     const [stockRaw,setStockRaw]=useState({});
     // Same-workout percentage calibration: today's lifts (1–2) whose training max is found in this workout.
     const [disc,setDisc]=useState([]),[seq,setSeq]=useState(false),[basisN,setBasisN]=useState(0),[waveOk,setWaveOk]=useState(false),[readyOk,setReadyOk]=useState(false);
+    // Injury return: after a resolved "lighter" report, the next exposure needs a load the athlete picks.
+    const [irInfo,setIrInfo]=useState({}),[irLoads,setIrLoads]=useState({}),[irOk,setIrOk]=useState(false);
     // Last time: the heaviest performed working set per exercise (same slot first) from recent history.
     const [last,setLast]=useState(null);
     useEffect(()=>{let live=true;(async()=>{
@@ -48,6 +51,7 @@ export function PrepScreen({session,screen,initialMinutes=null,onBack,onStarted,
             for(const [m,key] of [[bySlot,r.identity.slotId],[byEx,r.identity.exerciseId]]){const o=m[key];
                 if(!o||o.wid===w.workoutId&&(v.load>o.load||v.load===o.load&&v.reps>o.reps))m[key]={...v,wid:w.workoutId};}}}
         setLast({bySlot,byEx});})();return ()=>{live=false;};},[screen.workspaceRevision]);
+    const irArgs=Object.keys(irLoads).length?{injuryReturnLoads:Object.entries(irLoads).map(([slotId,load])=>({slotId,load}))}:{};
     const discArgs=disc.length?{percentageDiscoverySlotIds:disc,...(seq&&disc.length===2?{percentageDiscoverySequence:'per-slot-v1'}:{})}:{};
     const selections=logical.map(l=>{const r=stockRaw[l.slotId]??{},inv=stockFromRange(r.from,r.to,r.step,l.unit);
         return inv?{slotId:l.slotId,gymId:l.identity.gymId,equipmentInstanceId:l.identity.equipmentInstanceId,attachmentId:l.identity.attachmentId,manualInventory:inv}:null;});
@@ -60,18 +64,35 @@ export function PrepScreen({session,screen,initialMinutes=null,onBack,onStarted,
             // showing a refusal for a review that was merely queued.
             let r;
             for(let i=0;i<40;i++){
-                r=await session.reviewStart({workspaceRevision:screen.workspaceRevision,calibrations,maximumMinutes:minutes,...(selections.length?{selections}:{}),...discArgs});
+                r=await session.reviewStart({workspaceRevision:screen.workspaceRevision,calibrations,maximumMinutes:minutes,...(selections.length?{selections}:{}),...discArgs,...irArgs});
                 if(r?.reason!=='TRAINING_COMMAND_PENDING'||mine!==ticket.current)break;
                 await new Promise(res=>setTimeout(res,150));
             }
             if(mine!==ticket.current)return;
             // Ask only for loads the engine actually requires, one refusal at a time.
+            // A lift returning from an injury-protected session: learn the exact stock
+            // and the ceiling by reviewing its lightest protected actual, then let
+            // the athlete choose (never pre-selected).
+            const irSlot=r?.reason==='LOAD_REVIEW_REQUIRED'&&r.detail?.reviewed?.reason==='NON_COMPARABLE_EXPOSURE_REVIEW_REQUIRED'?r.detail.slotId:null;
+            if(irSlot&&!irInfo[irSlot]){
+                const h=await session.readHistory({workspaceRevision:screen.workspaceRevision,offset:0,limit:10});
+                const prot=(h?.workouts??[]).flatMap(w=>w.rows).filter(x=>x.identity?.slotId===irSlot&&x.injuryLoadProtection&&x.status==='performed'&&x.actual?.load>0);
+                const probe=prot.length?Math.min(...prot.map(x=>x.actual.load)):null;
+                const pr=probe!=null?await session.reviewStart({workspaceRevision:screen.workspaceRevision,calibrations,maximumMinutes:minutes,...(selections.length?{selections}:{}),...discArgs,
+                    injuryReturnLoads:[...(irArgs.injuryReturnLoads??[]),{slotId:irSlot,load:probe}]}):null;
+                const rv=pr?.injuryReturnReviews?.find(x=>x.identity.slotId===irSlot);
+                if(mine!==ticket.current)return;
+                const inv=rv?resolveLoadInventory(rv.inventory):null;
+                const opts=inv?.status==='inventory_ready'?inv.loads.map(x=>x/100).filter(x=>x<=rv.maximumReviewLoad).sort((a,b)=>b-a).slice(0,5):[];
+                setIrInfo(o=>({...o,[irSlot]:{max:rv?.maximumReviewLoad??null,unit:rv?.inventory?.unit??'lb',opts,exerciseId:rv?.identity.exerciseId}}));
+                setReview(r);setBusy(false);return;
+            }
             const slot=calibrationRefusal(r);
             if(slot&&!need.includes(slot)){setBusy(false);setNeed(n=>[...n,slot]);return;}
             setReview(r);setBusy(false);
         },250);
         return ()=>clearTimeout(t);
-    },[JSON.stringify(calibrations),JSON.stringify(selections),minutes,custom,need.join(),screen.workspaceRevision,disc.join(),seq]);
+    },[JSON.stringify(calibrations),JSON.stringify(selections),minutes,custom,need.join(),screen.workspaceRevision,disc.join(),seq,JSON.stringify(irLoads),Object.keys(irInfo).join()]);
     // No session to start (e.g. the block is finished and the next one isn't approved yet).
     if(!screen.view?.nextSession)return h('div',{style:{padding:16,display:'flex',flexDirection:'column',gap:12}},
         h(Note,{tone:'tc',icon:'info',title:'Nothing to start yet'},'Your current block is finished. Review the next one in Coach to keep training, or start a quick workout.'));
@@ -81,7 +102,8 @@ export function PrepScreen({session,screen,initialMinutes=null,onBack,onStarted,
         const waves=review?.waveRestorationReviews;
         const rd=review?.request?.readiness;
         const r=await session.acceptStart({...(waves?.length?{waveRestorationAccepted:true,waveRestorationReviews:waves}:{}),
-            ...(rd?.accepted===true?{readinessAccepted:true,readinessReview:rd.review}:{})});
+            ...(rd?.accepted===true?{readinessAccepted:true,readinessReview:rd.review}:{}),
+            ...(review?.injuryReturnReviews?.length?{injuryReturnAccepted:true,injuryReturnReviews:review.injuryReturnReviews}:{})});
         setBusy(false);
         if(r.status==='training_ready'||r.status==='training_screen_ready')onStarted(r);
         else setError(String(r.reason??r.status).toLowerCase().replace(/_/g,' '));
@@ -137,6 +159,7 @@ export function PrepScreen({session,screen,initialMinutes=null,onBack,onStarted,
                     '. Dropped first: accessories. Times are estimates.')),
             // Loads restored after a peak, recovery or omission: shown with the evidence they
             // come from and started only with explicit consent (never applied silently).
+            Object.keys(irInfo).length>0&&h(InjuryReturn,{screen,info:irInfo,loads:irLoads,setLoad:(k,v)=>{setIrOk(false);setIrLoads(o=>({...o,[k]:v}));},reviews:review?.injuryReturnReviews,ok:irOk,setOk:setIrOk}),
             !loading&&m.ready&&review?.issuance?.readiness&&h(Readiness,{screen,r:review.issuance.readiness,ask:review.request?.readiness?.accepted===true,ok:readyOk,setOk:setReadyOk}),
             !loading&&m.ready&&review?.waveRestorationReviews?.length>0&&h(WaveRestore,{screen,reviews:review.waveRestorationReviews,ok:waveOk,setOk:setWaveOk}),
             !loading&&m.ready&&h(Fragment,null,
@@ -149,7 +172,7 @@ export function PrepScreen({session,screen,initialMinutes=null,onBack,onStarted,
             error&&h(Note,{tone:'ec',icon:'warn',title:'Didn\'t start'},error+'. Your choices are kept.')),
         h(Footer,null,
             shortened&&h(Button,{kind:'text',onClick:()=>setMinutes(null)},'Back to full'),
-            h(Button,{full:true,disabled:busy||!m.ready||(review?.waveRestorationReviews?.length>0&&!waveOk)||(review?.request?.readiness?.accepted===true&&!readyOk),onClick:start,'data-prep-start':true,'data-prep-minutes':String(m.ready?(m.summary?minutes:'full'):'')},
+            h(Button,{full:true,disabled:busy||!m.ready||(review?.waveRestorationReviews?.length>0&&!waveOk)||(review?.request?.readiness?.accepted===true&&!readyOk)||(Object.keys(irInfo).length>0&&!(review?.injuryReturnReviews?.length&&irOk)),onClick:start,'data-prep-start':true,'data-prep-minutes':String(m.ready?(m.summary?minutes:'full'):'')},
                 busy&&!loading?'Starting…':minutes&&shortened?'Start '+minutes+' min':'Start workout')));
 }
 
@@ -158,6 +181,27 @@ const WAVE_WHY={RESTORE_PRODUCTIVE_BOUNDARY_LOAD:'Rebuilt from your sets before 
     REVIEWED_OMITTED_PRODUCTIVE_CALIBRATION:'Returning after it was left out: a conservative load from your last clean session'};
 const setsTxt=(x,u)=>x?.sets?.length?x.sets.length+' × '+x.sets[0].load+' '+u+' × '+x.sets[0].reps+(x.sets[0].rir!=null?' @ RIR '+x.sets[0].rir:''):null;
 const day=t=>new Date(t).toLocaleDateString('en-US',{month:'short',day:'numeric'});
+// Returning to a lift after a resolved injury report. The athlete chooses a
+// load from exact stock at or below the protected baseline; the engine reviews
+// it. Not medical clearance; nothing is chosen for them.
+function InjuryReturn({screen,info,loads,setLoad,reviews,ok,setOk}){
+    return h(Fragment,null,
+        h(Note,{tone:'tc',icon:'info',title:'Coming back from a sore spot'},
+            'Last time you trained this lighter because something hurt. Pick a starting weight you’re comfortable with. It can’t be above what you lifted then. This isn’t medical clearance: stop if it hurts.'),
+        Object.entries(info).map(([slot,x])=>{const rv=reviews?.find(r=>r.identity.slotId===slot),cur=loads[slot];
+            return h(Grp,{key:slot,label:exerciseName(screen,x.exerciseId)},
+                h('div',{className:'nx-li',style:{flexDirection:'column',alignItems:'stretch',gap:10}},
+                    h('span',{style:{fontSize:16,fontWeight:600}},exerciseName(screen,x.exerciseId)),
+                    x.opts.length?h('div',{style:{display:'flex',gap:6,flexWrap:'wrap'},role:'radiogroup','aria-label':'Starting weight'},
+                        x.opts.map(v=>h('button',{key:v,type:'button',role:'radio','aria-checked':cur===v,'data-ir-load':v,onClick:()=>setLoad(slot,v),
+                            style:{height:40,padding:'0 14px',borderRadius:999,fontSize:14,fontWeight:700,background:cur===v?'var(--p)':'var(--sch)',color:cur===v?'var(--op)':'var(--os)'}},v+' '+x.unit))):
+                        h('span',{style:{fontSize:13,color:'var(--osv)'}},'No weight on this equipment is at or below last time’s. Swap or skip this lift today.'),
+                    h('span',{style:{fontSize:12,color:'var(--osv)'}},x.max!=null?'Up to '+x.max+' '+x.unit+' (what you lifted while protecting it).':''),
+                    rv&&h('span',{style:{fontSize:14},'data-ir-targets':''},rv.targets.length+' × '+rv.targets[0].reps+' @ '+rv.selectedLoad+' '+x.unit+' · RIR '+rv.targets[0].rir)));}),
+        reviews?.length>0&&h('label',{style:{display:'flex',gap:10,alignItems:'center',fontSize:14,lineHeight:'19px'}},
+            h('input',{type:'checkbox',checked:ok,'data-ir-ok':'1',onChange:e=>setOk(e.target.checked)}),'I chose this weight myself and will stop if it hurts'));
+}
+
 // Workload check: actual recent work in elapsed hours plus today's plan, against
 // fixed planning budgets. Advice only; it never changes a prescription.
 const DIM={systemic:'Overall',axial:'Spine loading',lowerBack:'Lower back',grip:'Grip',shoulder:'Shoulders',elbow:'Elbows',knee:'Knees'};

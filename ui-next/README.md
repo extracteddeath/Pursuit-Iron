@@ -100,6 +100,8 @@ Rules that keep it simple:
 | Strength share card | StrengthDetail (spec board, Share card state; from Strength standards) | `readStrengthDashboard` first-choice selection; image drawn on device (canvas), Web Share with files or a PNG download |
 | Workload check | Prep card; ProgramDetail setting | `issuance.readiness` signals; `readinessAccepted` + exact `readinessReview` in review mode; `reviewPlanSettings({kind:'configure_workout_reviews'})` → confirm |
 | Rest day | Today hero (fixed weekdays) | `calendar.next.date > today`; early start only when `canStart`, else Quick workout |
+| Injury return | Prep card | `LOAD_REVIEW_REQUIRED`/`NON_COMPARABLE_EXPOSURE_REVIEW_REQUIRED` → probe with the lightest protected actual to learn stock + `maximumReviewLoad` → athlete picks → `injuryReturnLoads` review → consent → `acceptStart({injuryReturnAccepted, injuryReturnReviews})` |
+| Stale max replacement | TrainingMaxes card | basis ≥42 days + fresh set on the same equipment → `readPercentageDiscovery({mode:'replace_stale', trainingMaxPercent})` → `reviewInitialPercentageBasis` → second tap `acceptPlanSettings` |
 
 Not ported yet (classic fallback): ProgramDetail, Data, InjuryDetail, Reminders, CoachManage, CoachProposal, CoachModes, CoachPermissions, Review, LiftDetail, Body, QuickStart, GymEditor, ExerciseEditor and the remaining spec boards. Engine gaps found while porting are in **ENGINE-HANDOFF.md**.
 

@@ -14,7 +14,8 @@ export default class Component extends DCLogic {
       ['Per lift and equipment', 'A barbell max doesn\'t carry to dumbbells; each keeps its own.'],
       ['New maxes are reviewed', 'At the end of a block you approve the next max. Nothing changes on its own.']];
     return {
-      toastOn: !!S.toast, toast: S.toast || '', hideToast: () => set({ toast: '' }), sub: 'Your program\'s loads are percentages of these', engOn: true, a: { b2: () => set({ toast: 'Squat TM 280 from the next wave.' }), b3: () => set({}) },
+      toastOn: !!S.toast, toast: S.toast || '', hideToast: () => set({ toast: '' }), sub: 'Your program\'s loads are percentages of these', engOn: true,
+        stales: [{ t: 'Barbell Bench Press max is from 9 weeks ago', d: 'A recent set, 115 × 5 with 2 left, gives a fresh estimate. Nothing already issued changes.', p90: () => set({ pct: 90 }), p85: () => set({ pct: 85 }), on90: (S.pct ?? 90) === 90 ? 'true' : 'false', on85: S.pct === 85 ? 'true' : 'false', bg90: (S.pct ?? 90) === 90 ? 'var(--otc)' : 'transparent', fg90: (S.pct ?? 90) === 90 ? 'var(--tc)' : 'inherit', bg85: S.pct === 85 ? 'var(--otc)' : 'transparent', fg85: S.pct === 85 ? 'var(--tc)' : 'inherit', revOn: !!S.rev, rev: 'New max ' + ((S.pct ?? 90) === 90 ? '127.6' : '120.55') + ' lb (was 250). Tap Approve to use it.', goT: S.rev ? 'Approve' : 'Review', go: () => S.rev ? set({ rev: false, toast: 'Max updated.' }) : set({ rev: true }), keepT: 'Keep 250', keep: () => set({ toast: 'Kept.' }) }], a: { b2: () => set({ toast: 'Squat TM 280 from the next wave.' }), b3: () => set({}) },
       needOn: true, needT: '1 lift needs its max',
       needs: [{ n: 'Romanian Deadlift', d: 'Squat Focus · skipped in week 1 · it\'s in today\'s workout', act: 'Set it', actOn: true, go: () => set({ toast: 'Opens today\'s workout to calibrate.' }) }],
       maxOn: true, maxT: 'Block 1 · 4 maxes',

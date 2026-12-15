@@ -3544,8 +3544,15 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
             if(saved.status!=='saved_construction_ready'||!same(saved.construction,request.construction))
                 return fail('EXACT_PERSONAL_PRESCRIPTION_RECONSTRUCTION_REQUIRED');
         }
+        // For a pristine finite automatic personal copy, replay the
+        // original reviewed recipe rather than reserving every historical
+        // row as a new constructive allocation constraint. Reservation
+        // can change the solver path and falsely strand an otherwise
+        // feasible muscle minimum. Final equality of every executable,
+        // audit and selection remains mandatory for this exact copy.
+        const exactAutomaticPersonalCopy=finitePersonalCopy&&automaticPersonalCopy;
         const constructive=request.retentionMode==='constructive'||!!coverage;
-        if(constructive){
+        if(constructive&&!exactAutomaticPersonalCopy){
             if(!isEdit&&!isCopy)return fail('RETENTION_OPERATION_UNSUPPORTED');
             if(isEdit){
                 const scope=request.scopeWeekIds;
@@ -3628,7 +3635,7 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
         const personalStrength=customPhaseAction&&source.preferences.goal==='powerbuilding'&&phaseSelection&&
             phaseSelection.fromPhase!==phaseSelection.nextPhase?{weeks:phaseSelection.weeks,catalog:constructionInput.catalog}:null;
         const result=request.construction.kind==='automatic'?
-            planAutomaticCycle(constructionInput,{allowConstrainedReview:!source&&['create_program','create_cycle','create_continuous'].includes(op),
+            planAutomaticCycle(constructionInput,{allowConstrainedReview:exactAutomaticPersonalCopy||!source&&['create_program','create_cycle','create_continuous'].includes(op),
                 ...(personalStrength?{personalPhaseSource:constructionInput.predecessorWeek}:{})}):planCycle(constructionInput);
         if(result.status!=='cycle_constructed_for_review')return fail('CONSTRUCTION_UNRESOLVED',result);
         const weeks=coverage?[...coverage.prefix.map(w=>({...structuredClone(w),historicalSource:true})),

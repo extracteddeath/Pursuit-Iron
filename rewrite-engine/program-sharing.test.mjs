@@ -394,6 +394,33 @@ test('PI5 percentage sharing preserves a complete 5/3/1 wave and requires a fres
     const changed=structuredClone(p);changed.weeks[1].sessions[0].exercises[0].prescription.percentageProtocol.rows[0].permille=999;
     assert.equal((await exportSharedCycle(changed,'Bad table',{includeSpecialized:true})).reason,'SPECIALIZED_SHARED_PERCENTAGE_REVIEW_REQUIRED');
     const initial={revision:0,plans:[],coachingReceipts:[],finishedWorkouts:[]};
+    // UI-79: explicit recipient consent belongs to the actual screen
+    // session; accepting an import preview is not implicit consent.
+    const {createTrainingScreenSession}=await import('./browser-training-screen.mjs');
+    const {createBrowserTrainingController}=await import('./browser-training-controller.mjs');
+    let branch=structuredClone(initial),serial=0,writes=0;
+    const store={read:async()=>structuredClone(branch),compareAndSwap:async(expected,next)=>{
+        if(expected.revision!==branch.revision||expected.fingerprint!==await fingerprint(branch))return false;
+        branch=structuredClone(next);writes++;return true;
+    }};
+    const screen=createTrainingScreenSession(createBrowserTrainingController(store),{today:()=> '2026-12-01',
+        clock:()=>({wallMs:Date.parse('2026-12-01T15:00Z'),elapsedMs:0,timebaseId:'portable-percentage-screen'}),
+        newId:()=> 'portable-screen-'+(++serial)});
+    await screen.read();
+    const shareRequest={workspaceRevision:initial.revision,code:share.code,equipment:q.equipment,allowBodyweight:q.allowBodyweight,
+        allowSupersets:q.allowSupersets,includeWarmups:q.includeWarmups,maximumSessionSeconds:q.maximumSessionSeconds};
+    for(const choice of [undefined,false,'true']){
+        const refused=await screen.reviewProgramShare({...shareRequest,allowPercentageProtocols:choice});
+        assert.equal(refused.reason,'EXPLICIT_RECIPIENT_PERCENTAGE_CONSENT_REQUIRED');
+    }
+    assert.equal(writes,0);assert.deepEqual(branch,initial);
+    const consent=await screen.reviewProgramShare({...shareRequest,allowPercentageProtocols:true});
+    assert.equal(consent.status,'operation_review',JSON.stringify(consent).slice(0,3000));assert.equal(writes,0);
+    assert.deepEqual(consent.proposal.plan.trainingMaxBases,[]);
+    assert.equal((await screen.acceptPlanSettings({accepted:true,fingerprint:consent.approvalFingerprint})).status,'transaction_committed');
+    assert.equal(writes,1);assert.deepEqual(branch.plans[0].trainingMaxBases,[]);
+    console.log('M3E_SHARED_PERCENTAGE_SCREEN_CONSENT',JSON.stringify({omittedFalseMalformedRefused:true,explicitTrueReviewed:true,
+        noWriteBeforeApproval:true,oneCommit:true,noImportedTrainingMax:true}));
     const review=await reviewPlanOperation(initial,request);
     assert.equal(review.status,'operation_review',JSON.stringify(review));
     const applied=await applyPlanOperation(initial,review,{accepted:true,fingerprint:review.approvalFingerprint});

@@ -2086,7 +2086,45 @@ test('ordinary renewed high-volume exported original-round restart review and pe
             assert.equal(r.reason,'EXACT_ORIGINAL_ROUND_RESTART_REQUIRED');
             assert.equal(r.detail,'UNSUPPORTED_OR_STALE_RESTART_SCOPE');
             assert.equal(w.plans[0].futureBlockIntent.proposed.minutes,115);
+            const source=w.plans[0],draft=structuredClone(source.futureBlockIntent);
+            const request={operation:'restart',restartScope:'original_round_keep_draft',sourcePlanId:source.id,
+                expectedWorkspaceRevision:w.revision,expectedPlanRevision:source.revision,targetPolicyVersion:source.policyVersion,
+                newPlanId:'restart-keeping-draft',calendar:{mode:'flexible'}};
+            const stale=structuredClone(w);stale.plans[0].futureBlockIntent.sourceRecipeFingerprint='0'.repeat(64);
+            assert.notEqual((await reviewPlanOperation(stale,request)).status,'operation_review');
+            const altered=structuredClone(w);altered.plans[0].futureBlockIntent.before.minutes=119;
+            assert.notEqual((await reviewPlanOperation(altered,request)).status,'operation_review');
+            const missing=structuredClone(w);missing.finishedWorkouts=missing.finishedWorkouts.slice(1);
+            assert.notEqual((await reviewPlanOperation(missing,request)).status,'operation_review');
+            const exact=await reviewPlanOperation(w,request);
+            assert.equal(exact.status,'operation_review',JSON.stringify(exact).slice(0,3000));
+            assert.deepEqual(exact.proposal.transition.pendingFutureIntent,{disposition:'kept_on_source',copied:false,
+                sourcePlanId:source.id,fingerprint:await fingerprint(draft),before:draft.before,proposed:draft.proposed});
+            assert.equal(exact.proposal.plan.futureBlockIntent,undefined);
+            const forged=structuredClone(exact);forged.proposal.transition.pendingFutureIntent.copied=true;
+            forged.approvalFingerprint=await fingerprint(forged.proposal);
+            assert.notEqual((await accept(w,forged)).status,'operation_applied_for_persistence');
+            const separate=await screen.reviewReconstruction({...q,restartScope:'original_round_keep_draft'});
+            assert.equal(separate.status,'operation_review',JSON.stringify(separate).slice(0,3000));
+            assert.deepEqual(w,before);
+            assert.equal((await screen.acceptPlanSettings({accepted:true,fingerprint:separate.approvalFingerprint})).status,'transaction_committed');
+            assert.deepEqual(w.plans[0],source);
+            assert.deepEqual(w.plans[0].futureBlockIntent,draft);
+            assert.equal(w.plans[1].futureBlockIntent,undefined);
+            assert.equal((await restoreSavedConstruction(w.plans[1],EXERCISES)).status,'saved_construction_ready');
+            assert.deepEqual(w.finishedWorkouts,before.finishedWorkouts);assert.deepEqual(w.coachingReceipts,before.coachingReceipts);
+            w=JSON.parse(JSON.stringify(w));screen=open();await screen.read();
+            const undo=await screen.readPlanUndo({workspaceRevision:w.revision});
+            assert.equal(undo.status,'plan_undo_available');
+            assert.equal((await screen.undoPlanSettings({workspaceRevision:w.revision,operationId:undo.operationId,accepted:true})).status,'transaction_undone');
+            assert.deepEqual(w.plans,before.plans);assert.deepEqual(w.finishedWorkouts,before.finishedWorkouts);
+            assert.deepEqual(w.coachingReceipts,before.coachingReceipts);
+            console.log('M3E_ORIGINAL_ROUND_KEEP_DRAFT',JSON.stringify({actualSourceWorkouts:10,exactDraftReplay:true,
+                explicitScope:true,sourceDraftPreserved:true,copyHasNoDraft:true,staleDraftRefused:true,
+                forgedDisclosureRefused:true,missingActualRefused:true,coldUndo:true}));
         }else{
+            assert.notEqual((await screen.reviewReconstruction({...q,restartScope:'original_round_keep_draft'})).status,'operation_review');
+            const r=await screen.reviewReconstruction(q);
             assert.equal(r.status,'operation_review',JSON.stringify(r).slice(0,2000));
             assert.equal(r.proposal.transition.originalRoundWeeks,2);
             assert.deepEqual(r.proposal.transition.excludedRenewalWeekIds,fixture.excludedRenewalWeekIds);

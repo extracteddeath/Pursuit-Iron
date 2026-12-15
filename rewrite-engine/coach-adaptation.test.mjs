@@ -1875,6 +1875,52 @@ test('ordinary renewed high-volume five-day ULPPL: exact 120-set maintenance Opt
         assert.notEqual((await reviewRenewedOrdinaryReconstruction(missing,q,EXERCISES)).status,'operation_unchanged');
     }
     assert.deepEqual(w,snapshot);
+    // The stale full-plan hash is intentional after native maintenance.
+    // A separate explicit original-round restart must reproduce the
+    // verified original recipe, not silently copy the appended round.
+    const {restoreSavedConstruction,fingerprint:restartFingerprint}=await import('./plan-operations.mjs');
+    assert.equal((await restoreSavedConstruction(plan,EXERCISES)).reason,'SAVED_CONSTRUCTION_STALE');
+    const restart={operation:'restart',restartScope:'original_round',sourcePlanId:plan.id,
+        expectedWorkspaceRevision:w.revision,expectedPlanRevision:plan.revision,targetPolicyVersion:plan.policyVersion,
+        newPlanId:'restarted-high',calendar:{mode:'flexible'}};
+    const corruptRestart=structuredClone(w);corruptRestart.coachingReceipts[0].sets[0].reps++;
+    assert.notEqual((await reviewPlanOperation(corruptRestart,restart)).status,'operation_review');
+    const reviewRestart=await reviewPlanOperation(w,restart);
+    assert.equal(reviewRestart.status,'operation_review',JSON.stringify(reviewRestart).slice(0,3000));
+    assert.equal(reviewRestart.proposal.transition.restartScope,'original_round');
+    assert.deepEqual(reviewRestart.proposal.transition.excludedRenewalWeekIds,[round.id]);
+    assert.equal(reviewRestart.proposal.plan.weeks.length,2);
+    assert.ok(reviewRestart.proposal.plan.weeks.every(x=>x.status==='planned'&&x.audit.workingSets===120));
+    assert.deepEqual(reviewRestart.proposal.plan.weeks.map(x=>x.sessions),source.weeks.map(x=>x.sessions));
+    assert.deepEqual(w,snapshot);
+    const forged=structuredClone(reviewRestart);forged.proposal.transition.excludedRenewalWeekIds=[];
+    forged.approvalFingerprint=await restartFingerprint(forged.proposal);
+    assert.notEqual((await accept(w,forged)).status,'operation_applied_for_persistence');
+    let branch=structuredClone(w),restartSerial=0;
+    const restartStore={read:async()=>structuredClone(branch),compareAndSwap:async(expected,next)=>{
+        if(expected.revision!==branch.revision||expected.fingerprint!==await restartFingerprint(branch))return false;
+        branch=structuredClone(next);return true;
+    }};
+    const reopenRestart=()=>createTrainingScreenSession(createBrowserTrainingController(restartStore),{
+        today:()=>dates[10],clock:()=>({wallMs:Date.parse(dates[10]+'T15:00Z'),elapsedMs:0,timebaseId:'restart-original'}),
+        newId:()=> 'restart-original-'+(++restartSerial)});
+    let restartScreen=reopenRestart();await restartScreen.read();await restartScreen.select(plan.id);
+    const mountedRestart=await restartScreen.reviewReconstruction({workspaceRevision:branch.revision,operation:'restart',
+        restartScope:'original_round',calendar:{mode:'flexible'}});
+    assert.equal(mountedRestart.status,'operation_review',JSON.stringify(mountedRestart).slice(0,3000));
+    assert.equal((await restartScreen.acceptPlanSettings({accepted:true,fingerprint:mountedRestart.approvalFingerprint})).status,'transaction_committed');
+    assert.deepEqual(branch.plans[0],plan);assert.deepEqual(branch.finishedWorkouts,w.finishedWorkouts);
+    assert.deepEqual(branch.coachingReceipts,w.coachingReceipts);assert.equal(branch.plans.length,2);
+    const freshPlan=branch.plans[1];
+    assert.equal((await restoreSavedConstruction(freshPlan,EXERCISES)).status,'saved_construction_ready');
+    assert.ok(freshPlan.calendar.entries.every(e=>e.status==='planned'));
+    branch=JSON.parse(JSON.stringify(branch));restartScreen=reopenRestart();await restartScreen.read();
+    const undoRestart=await restartScreen.readPlanUndo({workspaceRevision:branch.revision});
+    assert.equal(undoRestart.status,'plan_undo_available',JSON.stringify(undoRestart));
+    assert.equal((await restartScreen.undoPlanSettings({workspaceRevision:branch.revision,operationId:undoRestart.operationId,accepted:true})).status,'transaction_undone');
+    assert.deepEqual(branch.plans,w.plans);assert.deepEqual(branch.finishedWorkouts,w.finishedWorkouts);assert.deepEqual(branch.coachingReceipts,w.coachingReceipts);
+    console.log('M3E_VERIFIED_ORIGINAL_ROUND_RESTART',JSON.stringify({actualSourceWorkouts:10,originalWeeks:2,sourceWeeks:3,weeklySets:120,
+        actualMaintenanceReplay:true,corruptReceiptRefused:true,forgedScopeRefused:true,sourcePreserved:true,newExactRecipe:true,coldUndo:true}));
     for(let i=10;i<15;i++)train(i);
     assert.deepEqual(w.plans[0].weeks.map(x=>x.audit.workingSets),[120,120,120]);
     assert.deepEqual(w.coachingReceipts.slice(0,before.coachingReceipts.length),before.coachingReceipts);

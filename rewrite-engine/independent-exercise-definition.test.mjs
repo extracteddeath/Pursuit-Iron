@@ -1549,4 +1549,41 @@ test('independent guided Custom compound and isolation roster preserves advanced
     assert.ok(w.plans[0].weeks.at(-1).sessions.every(s=>s.exercises.every(e=>e.prescription.rir>=4)));
     console.log('M3E_INDEPENDENT_FINITE_PEAK',JSON.stringify({actualWorkouts:18,actualSets:432,weeklySets:[96,96,72,72,48,48],
         terminalRirFloor:4,customIsolationRetained:true,noTaperRefused:true,forgedEffortRefused:true,forgedRosterRefused:true,optimizeRefresh:true}));
+    w=structuredClone(finiteInitial);
+    const guidedPeak={...peakRequest,operation:'create_continuous',newPlanId:'independent-guided-peak',
+        configuration:continuousPreset('guided',{volume:true,deload:true,phase:true}).configuration};
+    const reviewedPeak=await reviewPlanOperation(w,guidedPeak);
+    assert.equal(reviewedPeak.status,'operation_review',JSON.stringify(reviewedPeak).slice(0,6000));
+    const appliedPeak=await applyPlanOperation(w,reviewedPeak,{accepted:true,fingerprint:reviewedPeak.approvalFingerprint});
+    assert.equal(appliedPeak.status,'operation_applied_for_persistence',JSON.stringify(appliedPeak).slice(0,5000));w=appliedPeak.workspace;
+    const guidedPeakId=reviewedPeak.proposal.plan.id;
+    for(const [i,weekDates] of peakDates.entries())for(const [j,date] of weekDates.entries())
+        train(date,'independent-guided-peak-'+i+'-'+j,{first:i===0,trainingPlanId:guidedPeakId});
+    const peakBoundary=structuredClone(w),peakSource=peakBoundary.plans[0],exitDay=copyDates[2][0];
+    const peakScreen=finiteOpen(exitDay);await peakScreen.read();await peakScreen.select(guidedPeakId);
+    const exit=await peakScreen.reviewNextBlock({workspaceRevision:w.revision});
+    assert.equal(exit.status,'renewal_review_ready',JSON.stringify(exit).slice(0,6000));assert.equal(exit.action,'review_next_phase');
+    assert.equal(exit.mayAutoApply,false);
+    const exitPlan=exit.review.proposal.plan;
+    assert.deepEqual(exitPlan.weeks.map(x=>x.audit.workingSets),[96,96,72,72,48,48,96,96]);
+    assert.deepEqual(exitPlan.weeks.slice(-2).map(x=>x.sessions),peakSource.weeks.slice(0,2).map(x=>x.sessions));
+    const exactRequest=exit.review.proposal.transition.coachPhaseRequest;
+    const badExit=structuredClone(exactRequest);badExit.construction.input.phases[0].visits[0].requiredSets=2;
+    assert.notEqual((await reviewPlanOperation(w,badExit)).status,'operation_review');
+    const missing=structuredClone(w);missing.finishedWorkouts.pop();
+    assert.notEqual((await reviewPlanOperation(missing,exactRequest)).status,'operation_review');
+    assert.equal((await peakScreen.acceptPlanSettings({accepted:true,fingerprint:exit.review.approvalFingerprint})).status,'transaction_committed');
+    await finiteChecks(exitDay,guidedPeakId);
+    const exitCommitted=structuredClone(w);w=JSON.parse(JSON.stringify(w));const exitCold=finiteOpen(exitDay);await exitCold.read();
+    const exitUndo=await exitCold.readPlanUndo({workspaceRevision:w.revision});assert.equal(exitUndo.status,'plan_undo_available');
+    assert.equal((await exitCold.undoPlanSettings({workspaceRevision:w.revision,operationId:exitUndo.operationId,accepted:true})).status,'transaction_undone');
+    assert.deepEqual(w.plans,peakBoundary.plans);assert.deepEqual(w.finishedWorkouts,peakBoundary.finishedWorkouts);
+    w=exitCommitted;
+    for(const [i,weekDates] of copyDates.slice(2).entries())for(const [j,date] of weekDates.entries())
+        train(date,'independent-guided-peak-exit-'+i+'-'+j,{trainingPlanId:guidedPeakId});
+    assert.equal(w.finishedWorkouts.length,24);assert.equal(w.coachingReceipts.reduce((n,r)=>n+r.sets.length,0),624);
+    assert.deepEqual(w.finishedWorkouts.slice(0,18),peakBoundary.finishedWorkouts);
+    assert.deepEqual(w.coachingReceipts.slice(0,peakBoundary.coachingReceipts.length),peakBoundary.coachingReceipts);
+    console.log('M3E_INDEPENDENT_GUIDED_PEAK_EXIT',JSON.stringify({actualWorkouts:24,actualSets:624,weeklySets:[96,96,72,72,48,48,96,96],
+        actualPeakEvidence:true,originalProductiveDoseRestored:true,explicitConsent:true,alteredTemplateRefused:true,missingActualRefused:true,optimizeRefresh:true,coldUndo:true}));
 });

@@ -136,15 +136,23 @@ export function independentMaintenanceScope(plan){
         (!plan.constructionRecipe?false:plan.constructionRecipe.kind!=='explicit')||
         plan.archivedBlocks?.length||plan.futureBlockIntent||plan.peakEvent||
         !Array.isArray(plan.weeks)||!plan.weeks.length)return false;
-    const weeks=plan.weeks;
+    const weeks=plan.weeks,phases=plan.constructionRecipe?.input?.phases;
+    const peakRound=weeks.filter(w=>w.phase==='peak');
+    const originalPeak=peakRound.length>0&&c.permissions.phase===true&&
+        (!phases||equal(phases.map(p=>p.phase),['hypertrophy_accumulation','strength_accumulation','peak']))&&
+        peakRound.length>=2&&peakRound.length<=3;
+    const phaseExit=weeks.findIndex(w=>w.coachPhaseDecision);
+    const peakEnd=originalPeak?weeks.indexOf(peakRound.at(-1)):-1;
+    if(peakRound.length&&!originalPeak||phaseExit>=0&&(!originalPeak||phaseExit!==peakEnd+1||
+        weeks.slice(phaseExit+1).some(w=>w.coachPhaseDecision)))return false;
     const actualLedger=w=>w.audit.ledgers.map(t=>[t.id,t.actual]).sort();
     return weeks.every((w,i)=>{
-        if(w.audit?.status!=='pass'||w.coachPhaseDecision||w.reviewedPairEdit||w.reviewedExerciseOrder||
+        if(w.audit?.status!=='pass'||w.reviewedPairEdit||w.reviewedExerciseOrder||
             w.volumeExperiment||w.volumeExperimentResolution||w.amplifierSuspension||w.amplifierRestoration||
             !w.sessions.every(s=>!s.executionGroups?.length&&s.exercises.every(e=>
                 !e.userOwned&&!e.protected&&!e.reviewedPrescription&&
                 (e.prescription?.role==='hypertrophy_isolation'||!customId(e.exerciseId)&&
-                    (e.prescription?.role==='hypertrophy_compound'||['strength_accumulation','recovery'].includes(w.phase)&&
+                    (e.prescription?.role==='hypertrophy_compound'||['strength_accumulation','peak','recovery'].includes(w.phase)&&
                     ['primary_strength','secondary_strength'].includes(e.prescription?.role)))&&
                 ['double','dynamic'].includes(e.prescription.progressionMethod)&&!e.prescription.restAdjustment&&
                 !e.prescription.advancedTechnique&&!e.prescription.percentageProtocol&&!e.prescription.strengthScheme&&
@@ -153,14 +161,30 @@ export function independentMaintenanceScope(plan){
                 e.prescription.owner!=='manual'&&e.prescription.progressionSelection?.source!=='manual'&&
                 !Object.values(e.prescription.ownership??{}).includes('user')&&e.sets>=2)))return false;
         const decision=w.coachRecoveryDecision,prior=weeks[i-1],baseline=weeks[i-2];
+        if(w.coachPhaseDecision){
+            const d=w.coachPhaseDecision;
+            if(i!==phaseExit||d.policyVersion!=='coach-phase-decision-v1'||!d.nativeReplay||
+                d.fromPhase!=='peak'||d.nextPhase!=='hypertrophy_accumulation'||w.phase!==d.nextPhase||
+                prior?.phase!=='peak'||prior.status!=='completed'||baseline?.phase!=='peak'||baseline.status!=='completed'||
+                d.sourceWeekId!==prior.id||!equal(d.evidenceWeekIds,[baseline.id,prior.id])||decision)return false;
+        }
         if(!decision){
-            if(!['hypertrophy_accumulation','strength_accumulation'].includes(w.phase)||prior?.phase==='recovery')return false;
+            if(originalPeak&&i>peakEnd&&w.blockId===weeks[peakEnd+1]?.blockId){
+                const initial=weeks[w.weekInBlock-1];
+                return w.phase==='hypertrophy_accumulation'&&initial?.phase===w.phase&&
+                    equal(w.sessions,initial.sessions)&&equal(w.audit,initial.audit)&&
+                    equal(w.protectedSlotIds,initial.protectedSlotIds);
+            }
+            if(!['hypertrophy_accumulation','strength_accumulation',...(originalPeak?['peak']:[])].includes(w.phase)||prior?.phase==='recovery')return false;
             if(!prior||prior.phase===w.phase)return true;
             // Only the original explicitly reviewed phase boundary may
             // change phase; a generated maintenance round never may.
             const phases=plan.constructionRecipe?.input?.phases;
-            return prior.phase==='hypertrophy_accumulation'&&w.phase==='strength_accumulation'&&
-                !w.coachMaintenanceDecision&&(!phases||phases.length===2&&phases[1].id===w.blockId&&phases[1].phase===w.phase);
+            return !w.coachMaintenanceDecision&&(
+                prior.phase==='hypertrophy_accumulation'&&w.phase==='strength_accumulation'&&
+                (!phases||[2,3].includes(phases.length)&&phases[1].id===w.blockId&&phases[1].phase===w.phase)||
+                originalPeak&&prior.phase==='strength_accumulation'&&w.phase==='peak'&&
+                (!phases||phases[2].id===w.blockId&&phases[2].phase===w.phase));
         }
         if(!c.permissions.deload||i<2||!prior||!baseline||prior.status!=='completed'||baseline.status!=='completed'||
             decision.policyVersion!=='coach-recovery-decision-v1'||decision.sourceWeekId!==prior.id||
@@ -234,7 +258,7 @@ export function reviewPlannedCustomCatalog(workspace,source,construction){
     // A finite authored peak is deliberately separate from autonomous
     // phase rotation. Preserve the exact strength roster; independently
     // audit the realized taper below before admitting the saved program.
-    const finiteIndependentPeak=finiteIndependentStrength&&!source?.continuous&&
+    const finiteIndependentPeak=finiteIndependentStrength&&
         Array.isArray(input.phases)&&equal(input.phases.map(p=>p.phase),
             ['hypertrophy_accumulation','strength_accumulation','peak'])&&
         Number.isSafeInteger(input.phases[2].weeks)&&input.phases[2].weeks>=2&&input.phases[2].weeks<=3;
@@ -445,7 +469,7 @@ export function validPlannedCustomRows(plan){
         const snapshot=plan.customCatalogSnapshots.find(x=>x.entry.id===e.exerciseId);
         const block=history.filter(x=>x.blockId===w.blockId);
         if(plan.archivedBlocks?.length||!['strength_accumulation','peak'].includes(w.phase)||
-            plan.continuous&&(w.phase==='peak'||!independentMaintenanceScope(plan)||w.coachMaintenanceDecision||
+            plan.continuous&&(!independentMaintenanceScope(plan)||w.coachMaintenanceDecision||
                 plan.constructionRecipe&&!plan.constructionRecipe.input.phases.some(p=>p.id===w.blockId&&p.phase===w.phase))||
             snapshot?.schemaVersion!==3||w.coachPhaseDecision||w.coachRecoveryDecision||
             e.userOwned||e.protected||e.reviewedPrescription||w.reviewedPairEdit||
@@ -459,12 +483,12 @@ export function validPlannedCustomRows(plan){
     // prescriptions, not only the independent row or a claimed set total.
     // Keep this separate from the existing reviewed mapped Coach path.
     const peakWeeks=history.filter(w=>w.phase==='peak');
-    if(!plan.continuous&&plan.customCatalogSnapshots.some(x=>x.schemaVersion===3)&&peakWeeks.length){
+    if(plan.customCatalogSnapshots.some(x=>x.schemaVersion===3)&&peakWeeks.length){
         const index=history.indexOf(peakWeeks[0]),prior=history[index-1],count=peakWeeks.length;
         if(plan.archivedBlocks?.length||plan.peakEvent||!prior||prior.phase!=='strength_accumulation'||
-            count<2||count>3||index+count!==history.length||
-            !equal([...new Set(history.map(w=>w.phase))],['hypertrophy_accumulation','strength_accumulation','peak'])||
-            history.some(w=>w.coachPhaseDecision||w.coachRecoveryDecision)||
+            count<2||count>3||(!plan.continuous&&index+count!==history.length)||
+            !equal([...new Set(history.slice(0,index+count).map(w=>w.phase))],['hypertrophy_accumulation','strength_accumulation','peak'])||
+            history.slice(0,index+count).some(w=>w.coachPhaseDecision||w.coachRecoveryDecision)||
             prior.audit?.status!=='pass'||!prior.sessions.some(s=>s.exercises.some(e=>
                 ['primary_strength','secondary_strength'].includes(e.prescription?.role))))return false;
         const sum=w=>w.sessions.reduce((n,s)=>n+s.exercises.reduce((k,e)=>k+e.sets,0),0);

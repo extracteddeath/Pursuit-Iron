@@ -96,6 +96,16 @@ export async function deriveBrowserRenewalInputs(plan,catalog,blockId,{verifiedL
                 minimumPreviousSetRatioPermille:800,maximumPreviousSetRatioPermille:1000,
                 recoveryBudgets:common.recoveryBudgets,muscleWindowBudgets:common.muscleWindowBudgets}]}};
         const templates={review_maintain_structure:template,review_volume_reduction:template,review_evidence_maintenance:template};
+        if(recipe?.kind==='explicit'&&plan.customCatalogSnapshots?.some(s=>s.schemaVersion===3)&&exit.phase==='peak'){
+            const phases=recipe.input.phases;
+            if(phases?.map(p=>p.phase).join(',')!=='hypertrophy_accumulation,strength_accumulation,peak'||
+                exit.blockId!==phases[2].id||exit.weekInBlock!==phases[2].weeks)
+                return fail('EXACT_INDEPENDENT_PEAK_BOUNDARY_REQUIRED');
+            // No maintenance or recovery from reduced peak dose. The only
+            // offered next block is the independently reviewed original H.
+            return {status:'renewal_inputs_ready',templates:{review_next_phase:{kind:'explicit',preferences:clone(plan.preferences),
+                input:{...clone(recipe.input),catalog:common.catalog,phases:[{...clone(phases[0]),id:blockId}]}}}};
+        }
         if(recipe?.kind==='automatic'&&same(recipe.input.days.map(d=>[d.id,d.intent??null]),days.map(d=>[d.id,d.intent??null]))){
             const sourcePhase=recipe.input.phases.find(p=>p.phase===productive.phase)??recipe.input.phases.at(-1);
             if(sourcePhase)templates.review_next_phase={kind:'automatic',preferences:clone(plan.preferences),input:{

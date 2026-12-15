@@ -751,10 +751,85 @@ async function reviewEarnedGzclpStage(workspace,request,source,refusal){
 // round is not covered by that original block ID. Reconstruct its exact
 // approved prescription from the durable audited round, not from a caller
 // supplied replacement template or guessed recovery dose.
+async function reviewIndependentPeakExit(workspace,request,source){
+    const refuse=detail=>fail('EXACT_INDEPENDENT_PEAK_EXIT_REQUIRED',detail);
+    if(workspace.activeWorkout||!independentMaintenanceScope(source)||!source.calendar||source.calendar.mode!=='flexible'||
+        source.weeks.some(w=>w.status!=='completed'||w.coachPhaseDecision)||
+        request.targetPolicyVersion!==source.policyVersion||request.predecessorWeekId!==source.weeks.at(-1).id||
+        Object.keys(request).some(k=>!['operation','sourcePlanId','expectedWorkspaceRevision','expectedPlanRevision',
+            'targetPolicyVersion','predecessorWeekId','coachAction','asOf','construction'].includes(k)))return refuse('SCOPE');
+    const {EXERCISES:catalog}=await import('../modules/next-engine/exercise-db.js');
+    const saved=await restoreSavedConstruction(source,catalog);
+    if(saved.status!=='saved_construction_ready'||saved.construction.kind!=='explicit')return refuse('RECIPE');
+    const selection=selectCoachPhase({plan:source,receipts:workspace.coachingReceipts,asOf:request.asOf,finishedWorkouts:workspace.finishedWorkouts});
+    if(selection.status!=='phase_selection_ready'||selection.policyVersion!=='independent-authored-peak-exit-v1')return refuse(selection);
+    const evidence=await exactOrdinaryMaintenanceEvidence(workspace,source,source.weeks);
+    if(evidence)return refuse(evidence);
+    const {deriveBrowserRenewalInputs}=await import('./browser-renewal-inputs.mjs');
+    const inputs=await deriveBrowserRenewalInputs(source,catalog,request.construction?.input?.phases?.[0]?.id);
+    if(inputs.status!=='renewal_inputs_ready'||!same(inputs.templates.review_next_phase,request.construction))return refuse('TEMPLATE');
+    const live=liveCustomExerciseSnapshots(workspace,{includeIndependent:true})??[];
+    if(source.customCatalogSnapshots.some(x=>{
+        const current=live.find(v=>v.entry.id===x.entry.id),binding=reviewGymBinding(workspace,{slotId:'continuous:'+x.entry.id,exerciseId:x.entry.id});
+        return !current||!same(current.definition,x.definition)||binding.status!=='gym_binding_ready'||
+            !independentExerciseFitsGym(x.entry,workspace.gymRegistry?.gyms.find(g=>g.active&&g.id===binding.binding.gymId));
+    }))return refuse('LIVE_DEFINITION_OR_GYM');
+    const built=planCycle(request.construction.input),weeks=built.proposal?.weeks;
+    if(built.status!=='cycle_constructed_for_review'||weeks.length!==selection.weeks||
+        source.weeks.length+weeks.length>ACTIVE_WEEK_LIMIT)return refuse(built.reason??'CONSTRUCTION');
+    const appended=weeks.map((w,i)=>({...structuredClone(w),absoluteWeek:source.weeks.length+i+1,
+        id:source.id+':week:'+(source.weeks.length+i+1),status:'planned',
+        protectedSlotIds:structuredClone(source.weeks[i].protectedSlotIds),
+        exerciseSwapSelections:structuredClone(source.weeks[i].exerciseSwapSelections??[])}));
+    if(appended.some((w,i)=>!same(w.sessions,source.weeks[i].sessions)||!same(w.audit,source.weeks[i].audit)||
+        w.audit.status!=='pass'||w.audit.workingSets<=source.weeks.at(-1).audit.workingSets))return refuse('PRODUCTIVE_RESTORATION');
+    const transition=reviewContinuousTransition({configuration:source.continuous,previous:source.weeks.at(-1),weeks:appended});
+    if(transition.status!=='continuous_transition_ready')return refuse(transition);
+    appended[0].coachPhaseDecision={policyVersion:'coach-phase-decision-v1',sourceWeekId:selection.sourceWeekId,
+        evidenceWeekIds:selection.assessment.evidence.map(x=>x.weekId),fromPhase:selection.fromPhase,nextPhase:selection.nextPhase,asOf:request.asOf,
+        nativeReplay:{sourcePlanRevision:source.revision,sourceRecipeFingerprint:await fingerprint(source.constructionRecipe),
+            templateFingerprint:await fingerprint(request.construction)}};
+    const next={...structuredClone(source),revision:source.revision+1,weeks:[...structuredClone(source.weeks),...appended]};
+    const calendar=extendCalendar(source,next);
+    if(calendar.status!=='calendar_ready')return refuse(calendar);
+    next.calendar=calendar.calendar;next.constructionRecipe=await captureConstructionRecipe(next,saved.construction);
+    if(!validPlannedCustomRows(next)||!validateWorkspace({...workspace,plans:workspace.plans.map(p=>p.id===source.id?next:p)}))return refuse('INVALID_RESULT');
+    return envelopeReview(workspace,request,source,next,appended.map(w=>summarize(source.weeks.at(-1),w,catalog)),null,
+        {...transition,phaseSelection:selection,coachPhaseRequest:structuredClone(request),observedAdaptationCertified:true,mayAutoApply:false});
+}
+async function reviewIndependentPeakExitReconstruction(workspace,request,source,saved,first){
+    const refuse=detail=>fail('EXACT_INDEPENDENT_PEAK_EXIT_REPLAY_REQUIRED',detail);
+    const round=source.weeks.slice(first),prefix=source.weeks.slice(0,first),d=round[0]?.coachPhaseDecision,native=d?.nativeReplay;
+    if(workspace.activeWorkout||!native||saved.status!=='saved_construction_ready'||!same(saved.construction,request.construction)||
+        request.recordConstructionRecipe!==true||request.targetPolicyVersion!==source.policyVersion||
+        !same(request.scopeWeekIds,round.filter(w=>w.status==='planned').map(w=>w.id))||
+        round.some(w=>w.status==='issued')||prefix.some(w=>w.status!=='completed'))return refuse('SCOPE');
+    const boundary=independentHistoricalBoundary(source,native.sourcePlanRevision,prefix);
+    if(!boundary)return refuse('LINEAGE');
+    const ids=new Set(prefix.map(w=>w.id));
+    boundary.calendar.entries=boundary.calendar.entries.filter(e=>ids.has(e.weekId));
+    boundary.constructionRecipe=await captureConstructionRecipe(boundary,saved.construction);
+    if(native.sourceRecipeFingerprint!==await fingerprint(boundary.constructionRecipe))return refuse('RECIPE');
+    const historical={...workspace,plans:workspace.plans.map(p=>p.id===source.id?boundary:p),
+        finishedWorkouts:(workspace.finishedWorkouts??[]).filter(w=>w.issuance?.planId!==source.id||ids.has(w.issuance.weekId)),
+        coachingReceipts:(workspace.coachingReceipts??[]).filter(r=>r.planId!==source.id||ids.has(r.weekId))};
+    const {deriveBrowserRenewalInputs}=await import('./browser-renewal-inputs.mjs');
+    const inputs=await deriveBrowserRenewalInputs(boundary,saved.construction.input.catalog,round[0].blockId);
+    if(inputs.status!=='renewal_inputs_ready'||native.templateFingerprint!==await fingerprint(inputs.templates.review_next_phase))return refuse('TEMPLATE');
+    const replay=await reviewIndependentPeakExit(historical,{operation:'advance_continuous',sourcePlanId:source.id,
+        expectedWorkspaceRevision:workspace.revision,expectedPlanRevision:boundary.revision,targetPolicyVersion:source.policyVersion,
+        predecessorWeekId:prefix.at(-1).id,coachAction:'review_next_phase',asOf:d.asOf,construction:inputs.templates.review_next_phase},boundary);
+    const rebuilt=replay.proposal?.plan;
+    if(replay.status!=='operation_review'||!rebuilt||!same(rebuilt.weeks.slice(first),round.map(w=>({...w,status:'planned'}))))return refuse(replay.reason??'EXECUTION');
+    return {status:'operation_unchanged',reason:'NO_EXECUTABLE_OR_POLICY_CHANGE',proposal:null,
+        evidence:{kind:'independent_peak_exit_reconstructed',exactDecisionReplayed:true,roundWeeks:round.length}};
+}
 async function reviewRenewedPersonalReconstruction(workspace,request,source,saved){
     const failRound=detail=>fail('CUSTOM_CONTINUOUS_RECONSTRUCTION_REVIEW_REQUIRED',detail);
     const w=source.weeks.at(-1),prefix=source.weeks.slice(0,-1);
     const first=source.weeks.findIndex(p=>p.blockId===w.blockId),round=source.weeks.slice(first);
+    if(round[0]?.coachPhaseDecision&&source.customCatalogSnapshots?.some(s=>s.schemaVersion===3))
+        return reviewIndependentPeakExitReconstruction(workspace,request,source,saved,first);
     if(round[0]?.coachPhaseDecision)return reviewRenewedPersonalPhaseReconstruction(workspace,request,source,saved,first);
     if(independentMaintenanceScope(source)&&w.coachRecoveryDecision){
         const decision=w.coachRecoveryDecision,native=decision.nativeReplay,restoring=decision.action==='review_productive_restoration';
@@ -3019,6 +3094,8 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
             return fail('STALE_OR_MISSING_SOURCE');
         if(op==='manage_library_disposition')return reviewLibraryDisposition(workspace,request,source);
         if(source?.libraryDisposition!==undefined)return fail('PROGRAM_NOT_IN_ACTIVE_LIBRARY');
+        if(op==='advance_continuous'&&request.coachAction==='review_next_phase'&&source?.customCatalogSnapshots?.some(s=>s.schemaVersion===3))
+            return reviewIndependentPeakExit(workspace,request,source);
         if(request.restartScope!==undefined){
             if(op!=='restart')return fail('INVALID_RESTART_SCOPE');
             if(request.restartScope==='original_round_keep_draft')
@@ -3554,10 +3631,12 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
         const independentPlanned=customScope.snapshots?.filter(s=>s.schemaVersion===3)??[];
         const independentCreate=independentPlanned.length>0&&op==='create_continuous'&&request.construction.kind==='explicit'&&
             independentGuidedPermissions(request.configuration)&&!preferences.phaseStrategy&&(!preferences.goal||preferences.goal==='manual')&&
-            [1,2].includes(request.construction.input.phases.length)&&
+            [1,2,3].includes(request.construction.input.phases.length)&&
             request.construction.input.phases[0].phase==='hypertrophy_accumulation'&&
             (request.construction.input.phases.length===1||request.construction.input.phases[1].phase==='strength_accumulation'&&
                 request.configuration.permissions.phase===true)&&
+            (request.construction.input.phases.length!==3||request.construction.input.phases[2].phase==='peak'&&
+                int(request.construction.input.phases[2].weeks,2,3))&&
             request.construction.input.phases.every(p=>int(p.weeks,2,12));
         const independentRenewal=independentPlanned.length>0&&independentMaintenance&&op==='advance_continuous'&&
             (['review_maintain_structure','review_evidence_maintenance'].includes(request.coachAction)||!!derivedRecovery&&source.continuous.permissions.deload)&&

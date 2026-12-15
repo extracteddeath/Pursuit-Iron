@@ -1,3 +1,4 @@
+import {independentMaintenanceScope} from './custom-exercise-catalog.mjs';
 import {openAmplifierSuspensions} from './exercise-effectiveness.mjs';
 import {planWeekHistory} from './continuous-history.mjs';
 import {assessContinuousCoaching} from './coach-assessment.mjs';
@@ -74,6 +75,24 @@ const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 // and individualized phase durations are later policies.
 export function selectCoachPhase({plan,receipts,asOf,finishedWorkouts}={}){
     if(plan?.continuous?.permissions?.phase!==true)return refuse('COACH_PHASE_PERMISSION_REQUIRED');
+    // A completed, reviewed explicit H/S/P cycle can return to its
+    // original productive H block; a generic phase preference is not
+    // authority to synthesize a new independent exercise prescription.
+    if(plan.customCatalogSnapshots?.some(s=>s.schemaVersion===3)&&plan.weeks?.at(-1)?.phase==='peak'){
+        const original=plan.constructionRecipe?.input?.phases,history=planWeekHistory(plan),exit=history.at(-1);
+        if(!independentMaintenanceScope(plan)||!original||original.map(x=>x.phase).join(',')!=='hypertrophy_accumulation,strength_accumulation,peak'||
+            history.some(w=>w.status!=='completed'||w.coachPhaseDecision)||exit.blockId!==original[2].id||
+            exit.weekInBlock!==original[2].weeks)return refuse('EXACT_INDEPENDENT_PEAK_BOUNDARY_REQUIRED');
+        const assessment=assessContinuousCoaching({plan,receipts,asOf,finishedWorkouts});
+        const recent=history.slice(-2),baseline=history.findLast(w=>w.phase==='strength_accumulation');
+        if(!baseline||assessment.status!=='coach_assessment_ready'||assessment.state!=='maintain'||
+            assessment.evidence.length!==2||assessment.evidence.some((e,i)=>e.weekId!==recent[i].id||
+                e.performed!==e.planned||e.comparable!==e.performed||e.hardMisses!==0)||
+            !comparableRoster(recent[0],recent[1]))return refuse('PHASE_TRANSITION_EVIDENCE_REQUIRED',assessment);
+        return {status:'phase_selection_ready',policyVersion:'independent-authored-peak-exit-v1',
+            fromPhase:'peak',nextPhase:'hypertrophy_accumulation',weeks:original[0].weeks,sourceWeekId:exit.id,
+            productiveAnchorWeekId:baseline.id,assessment,mayAutoApply:false};
+    }
     const strategy=plan.preferences?.phaseStrategy,sequence=cycles[plan.preferences?.goal];
     if(!sequence||strategy?.schemaVersion!==1||!strategy.weeksByPhase||
         Object.keys(strategy.weeksByPhase).length!==sequence.length||

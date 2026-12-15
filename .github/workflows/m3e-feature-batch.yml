@@ -2,8 +2,18 @@ name: M3E isolated feature batch
 on:
   push:
     branches: ['draft/m3e-numeric-history-after-b926']
-    paths-ignore:
-      - '**/*.md'
+    # Engine-only edits get the focused gates. Actual browser integration
+    # runs for UI / other runtime changes and explicit milestone requests.
+    paths:
+      - '**'
+      - '!**/*.md'
+      - '!rewrite-engine/**'
+      - '!ci/m3e-*'
+      - 'rewrite-engine/browser-training-view.mjs'
+      - 'rewrite-engine/browser-training-entry.mjs'
+      - 'rewrite-engine/browser-training.css'
+      - '!.github/workflows/m3e-focused-prototype-engine-contracts.yml'
+      - 'ci/m3e-milestone.json'
 permissions:
   contents: read
 concurrency:
@@ -28,11 +38,42 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+          cache: npm
       - run: npm ci --ignore-scripts
+      - name: Actual startup and focused feature journeys (development only)
+        run: |
+          set -euo pipefail
+          start=$SECONDS
+          export CHROME_BIN="$(command -v google-chrome || command -v chromium)"
+          test -n "$CHROME_BIN"
+          node scripts/finalize-release.mjs
+          PURSUIT_VERIFY_APP_STARTUP=1 PURSUIT_UI_BATCH_ONLY=1 PURSUIT_UI_PARITY_SCREENSHOTS="$RUNNER_TEMP/m3e-batch" node rewrite-engine/legacy-browser-staging-pilot.mjs
+          echo "M3E_BROWSER_SECONDS=$((SECONDS-start))"
+      - name: Retain feature batch visuals
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: m3e-feature-batch-visuals-${{ github.sha }}
+          path: ${{ runner.temp }}/m3e-batch/
+          if-no-files-found: ignore
+          retention-days: 7
+  source-contracts:
+    # Source checks and Chromium do not depend on one another; both are
+    # mandatory on the same exact commit. No fail-fast cancellation.
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
       - name: Targeted source contracts
         shell: bash
         run: |
-          set -o pipefail
+          set -euo pipefail
+          start=$SECONDS
           node --check rewrite-engine/browser-training-view.mjs
           node --test rewrite-engine/browser-training-screen-switch.test.mjs rewrite-engine/browser-training-screen-freestyle.test.mjs
           node --test rewrite-engine/training-calendar.test.mjs rewrite-engine/rep-flex.test.mjs rewrite-engine/boundary-load.test.mjs rewrite-engine/coach-assessment.test.mjs rewrite-engine/phase-load-continuity.test.mjs rewrite-engine/strength-scheme.test.mjs rewrite-engine/strength-loading.test.mjs rewrite-engine/strength-evidence.test.mjs
@@ -70,17 +111,4 @@ jobs:
             done
           done
           node --test --test-name-pattern='future limit draft|future exercise eligibility draft|reviewed future caps|authored progression continuity|reviewed future topology' rewrite-engine/continuous-policy.test.mjs rewrite-engine/coach-adaptation.test.mjs
-      - name: Actual startup and focused feature journeys (development only)
-        run: |
-          export CHROME_BIN="$(command -v google-chrome || command -v chromium)"
-          test -n "$CHROME_BIN"
-          node scripts/finalize-release.mjs
-          PURSUIT_VERIFY_APP_STARTUP=1 PURSUIT_UI_BATCH_ONLY=1 PURSUIT_UI_PARITY_SCREENSHOTS="$RUNNER_TEMP/m3e-batch" node rewrite-engine/legacy-browser-staging-pilot.mjs
-      - name: Retain feature batch visuals
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: m3e-feature-batch-visuals-${{ github.sha }}
-          path: ${{ runner.temp }}/m3e-batch/
-          if-no-files-found: ignore
-          retention-days: 7
+          echo "M3E_BROWSER_SOURCE_SECONDS=$((SECONDS-start))"

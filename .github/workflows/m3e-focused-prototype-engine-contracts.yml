@@ -78,6 +78,11 @@ jobs:
           grep -F '# M3E_AUTOMATIC_MINOR_FIXTURE_MOUNT ' "$RUNNER_TEMP/prototype-relative-coach.log"
           grep -F '# M3E_LIVE_ADVICE_FIXTURE_MOUNT ' "$RUNNER_TEMP/prototype-relative-coach.log"
           test "$(grep -Fc '# M3E_NEW_SYNTHETIC_FIXTURE_MOUNT ' "$RUNNER_TEMP/prototype-relative-coach.log")" = 3
+      - name: Actual manual amplifier pre-final clock recovery
+        run: |
+          set -o pipefail
+          node --test rewrite-engine/manual-amplifier-clock.test.mjs | tee "$RUNNER_TEMP/prototype-manual-amplifier-clock.log"
+          test "$(grep -Fc '# M3E_MANUAL_AMPLIFIER_PRE_FINAL_RECOVERY ' "$RUNNER_TEMP/prototype-manual-amplifier-clock.log")" = 2
       - name: Pairing, average drafts and reviewed tuning
         run: |
           set -o pipefail

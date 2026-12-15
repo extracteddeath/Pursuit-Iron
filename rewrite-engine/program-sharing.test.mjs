@@ -512,3 +512,31 @@ test('ordinary strength sequential pair shares without granting a superset time 
     assert.equal(session.exercises[0].prescription.restSeconds,180);
     assert.equal(imported.summary[0].workingSets,6);
 });
+
+
+test('portable week and cycle preserve canonical day intent and report all unavailable movements without substitutions',async()=>{
+    const p=structuredClone(source);p.weeks[0].sessions[0].intent='shoulders_arms';
+    p.weeks[0].sessions[0].label='Arms';
+    const shared=await exportSharedWeek(p,p.weeks[0].id,'Portable intent');
+    assert.equal(shared.status,'program_share_ready');assert.equal(shared.payload.sessions[0].intent,'shoulders_arms');
+    const refusal=await compileSharedProgramImport({...request(shared.code),equipment:[]});
+    assert.equal(refusal.reason,'SHARED_EXERCISE_UNAVAILABLE');
+    assert.deepEqual(refusal.unavailableExerciseIds,['db_curl','overhead_cable_triceps']);
+    assert.equal(refusal.unavailableExercises.length,2);
+    const accepted=await compileSharedProgramImport(request(shared.code));
+    assert.equal(accepted.status,'shared_program_compiled');
+    assert.ok(accepted.plan.weeks.every(w=>w.sessions[0].intent==='shoulders_arms'&&w.sessions[0].label==='Arms'));
+    const cycle=cycleSource();
+    for(const w of cycle.weeks)for(const d of w.sessions)d.intent='upper';
+    const code=await exportSharedCycle(cycle,'Portable cycle intent');
+    assert.equal(code.status,'program_cycle_share_ready');
+    const blocked=await compileSharedCycleImport({...cycleRequest(code.code),equipment:[]});
+    assert.equal(blocked.reason,'SHARED_EXERCISE_UNAVAILABLE');
+    const all=code.payload.weeks.flatMap(w=>w.week.sessions.flatMap(d=>d.exercises.map(e=>e.exerciseId)));
+    assert.deepEqual(blocked.unavailableExerciseIds,[...new Set(all)]);
+    assert.equal(blocked.unavailableExercises.reduce((n,e)=>n+e.occurrences.length,0),all.length);
+    const result=await compileSharedCycleImport(cycleRequest(code.code));
+    assert.equal(result.status,'shared_program_compiled',JSON.stringify(result).slice(0,2000));
+    assert.ok(result.plan.weeks.every(w=>w.sessions.every(d=>d.intent==='upper')));
+    console.log('M3E_SHARED_PORTABLE_INTENT_AND_UNAVAILABLE',JSON.stringify({week:true,cycle:true,allUnavailable:true,noSubstitutions:true,canonicalIntent:true}));
+});

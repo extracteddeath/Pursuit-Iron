@@ -5,6 +5,7 @@ import {runTerminalPeakJourney} from './terminal-peak.mjs';
 import {runStandaloneRemovalJourney,REMOVAL_SCENARIOS} from './standalone-removal.mjs';
 import {pathToFileURL} from 'node:url';
 import {runInjuryReturnJourney} from './injury-return.mjs';
+import {runAutomaticMinorCoachJourney} from './automatic-minor.mjs';
 import {runStaleTrainingMaxJourney} from './stale-training-max.mjs';
 import {createHighVolumeOrdinaryPlan,completeHighVolumeOrdinaryWorkout} from '../high-volume-ordinary-fixture.mjs';
 import {fixtureSnapshot} from './fixture-support.mjs';
@@ -21,7 +22,8 @@ async function readinessBoundary(stage){
 
 export async function buildAcceptanceFixture(scenario,stage){
     if(typeof stage!=='string'||!stage)throw Error('A concrete fixture stage is required');
-    const result=scenario==='injury_return'?await runInjuryReturnJourney({stopAt:stage}):
+    const result=scenario==='automatic_minor'?await runAutomaticMinorCoachJourney({stopAt:stage}):
+        scenario==='injury_return'?await runInjuryReturnJourney({stopAt:stage}):
         scenario==='stale_tm'?await runStaleTrainingMaxJourney({stopAt:stage}):
         scenario==='readiness'?await readinessBoundary(stage):
         scenario==='terminal_peak'?await runTerminalPeakJourney({stopAt:stage}):

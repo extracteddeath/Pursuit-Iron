@@ -66,6 +66,7 @@ export function deriveRecoveryConstruction({workspace,plan,asOf,constraints,acti
         e.prescription.loadingMode==='bodyweight'||e.prescription.progressionSelection?.source==='manual')))
         return fail('RECOVERY_ADVANCED_ROSTER_REVIEW_REQUIRED');
     const template={policyVersion:'explicit-phase-curves-v1',catalog:structuredClone(constraints.catalog),
+        ...(plan.customCatalogSnapshots?.some(x=>x.schemaVersion===3)?{independentPlanningChoices:structuredClone(plan.constructionRecipe?.input?.independentPlanningChoices)}:{}),
         equipment:structuredClone(constraints.equipment),allowBodyweight:constraints.allowBodyweight,
         ...(constraints.allowSupersets===true?{allowSupersets:true}:{}),excludedExerciseIds:structuredClone(constraints.excludedExerciseIds),
         athleteDoseBounds:structuredClone(constraints.athleteDoseBounds),

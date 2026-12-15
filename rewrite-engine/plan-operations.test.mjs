@@ -1328,6 +1328,29 @@ test('ordinary automatic finite block adds moves and removes an audited isolatio
     let totalWorkouts=0,totalSets=0;
     for(const [i,edit] of edits.entries()){
         const before=structuredClone(state),screen=open();assert.equal((await screen.read()).status,'training_screen_ready');
+        if(i>0){
+            const currentDay=state.plans[0].weeks[0].sessions.find(d=>d.exercises.some(e=>e.slotId===edit.slotId)).dayId;
+            const start=performance.now(),priorWrites=writes;
+            const options=await screen.readProgramTopologyOptions({workspaceRevision:state.revision,blockId,dayId:currentDay});
+            assert.equal(options.status,'program_topology_options_ready',JSON.stringify(options).slice(0,2000));
+            const row=options.days[0].slots.find(r=>r.slotId===edit.slotId);
+            assert.ok(row);
+            const offered=edit.action==='move'?row.destinations.find(d=>d.dayId===edit.dayId):row.remove;
+            assert.equal(offered.eligible,true);
+            assert.deepEqual(offered.topologyEdit,edit);
+            // Compare the private cached prefix against independent fresh
+            // reconstruction for every destination and the remove option.
+            for(const candidate of [row.remove,...row.destinations]){
+                const q=candidate===row.remove?{action:'remove',blockId,slotId:edit.slotId}:
+                    {action:'move',blockId,slotId:edit.slotId,dayId:candidate.dayId};
+                const exact=await ask(state,q);
+                assert.equal(candidate.eligible,exact.status==='operation_review',JSON.stringify({q,candidate,reason:exact.reason}));
+                if(!candidate.eligible)assert.equal(candidate.reason,exact.reason);
+            }
+            assert.equal(writes,priorWrites);assert.deepEqual(state,before);
+            console.log('M3E_AUTOMATIC_TOPOLOGY_PREFIX_DISCOVERY',JSON.stringify({prefixEdits:i,action:edit.action,
+                exactFreshReview:true,allDestinations:true,readOnly:true,elapsedMs:Math.round(performance.now()-start)}));
+        }
         const review=await screen.reviewPlanSettings({workspaceRevision:state.revision,kind:'edit_program_topology',topologyEdit:edit});
         assert.equal(review.status,'operation_review',JSON.stringify({reason:review.reason,detail:review.detail}).slice(0,3000));
         assert.equal(review.proposal.transition.ordinaryAutomatic,true);assert.equal(review.proposal.diff.length,2);

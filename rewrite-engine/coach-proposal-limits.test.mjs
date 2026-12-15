@@ -328,6 +328,31 @@ test('standing minor Coach consent is separate, durable and gates real canonical
     assert.deepEqual(w.plans[0].weeks,sourceWeeks);assert.deepEqual(w.coachingReceipts,receipts);
     assert.equal((await commitAutomaticMinorCoachAdjustment(store,auto('minor-repeat'))).reason,'AUTOMATIC_MINOR_COACH_BOUNDARY_ALREADY_DECIDED');
     console.log('M3E_AUTOMATIC_MINOR_COACH_COMMITTED',JSON.stringify({actualWorkouts:10,sourceSets:120,newSets:108,consentPersisted:true,coldReplay:true,forgeryRefused:true,undo:true,subsequentWorkouts:5,subsequentActualSets:108,noReapply:true,strictlyLowerStock:true,corruptSourceRefused:true,casConflictRefused:true}));
+    // Separate branch from the same completed real evidence, using only
+    // the screen's explicit boundary command. Reads never mutate.
+    let boundaryWorkspace=JSON.parse(JSON.stringify(before)),boundarySerial=0;
+    const boundaryStore={read:async()=>structuredClone(boundaryWorkspace),compareAndSwap:async(expected,next)=>{
+        if(expected.revision!==boundaryWorkspace.revision||expected.fingerprint!==await fingerprint(boundaryWorkspace))return false;
+        boundaryWorkspace=structuredClone(next);return true;
+    }};
+    const reopenBoundary=()=>createTrainingScreenSession(createBrowserTrainingController(boundaryStore),{
+        today:()=> '2026-12-14',clock:()=>({timebaseId:'minor-boundary',wallMs:request.asOf,elapsedMs:0}),
+        newId:()=> 'minor-boundary-ui-'+(++boundarySerial)});
+    let boundaryScreen=reopenBoundary();
+    const boundaryBefore=await fingerprint(boundaryWorkspace);
+    await boundaryScreen.read();await boundaryScreen.read();
+    assert.equal(await fingerprint(boundaryWorkspace),boundaryBefore);
+    const boundaryResult=await boundaryScreen.applyAutomaticMinorCoachBoundary({workspaceRevision:boundaryWorkspace.revision});
+    assert.equal(boundaryResult.status,'transaction_committed',JSON.stringify(boundaryResult).slice(0,4000));
+    assert.match(boundaryResult.receipt.id,/^auto-minor-[a-f0-9]{64}$/);
+    assert.equal(boundaryWorkspace.plans[0].weeks.at(-1).audit.workingSets,108);
+    assert.equal((await boundaryScreen.applyAutomaticMinorCoachBoundary({workspaceRevision:boundaryWorkspace.revision})).reason,'TRAINING_BOUNDARY_NOT_COMPLETED');
+    const boundaryUndo=await boundaryScreen.undoPlanSettings({workspaceRevision:boundaryWorkspace.revision,accepted:true});
+    assert.equal(boundaryUndo.status,'transaction_undone');
+    boundaryScreen=reopenBoundary();await boundaryScreen.read();
+    assert.equal((await boundaryScreen.applyAutomaticMinorCoachBoundary({workspaceRevision:boundaryWorkspace.revision})).reason,'AUTOMATIC_MINOR_COACH_BOUNDARY_ALREADY_DECIDED');
+    assert.deepEqual(boundaryWorkspace.plans[0].weeks,sourceWeeks);
+    console.log('M3E_AUTOMATIC_MINOR_BOUNDARY_COMMAND',JSON.stringify({readOnlyMount:true,deterministicId:true,committed:true,undo:true,coldNoReapply:true}));
     const disable=await reviewPlanOperation(w,q('configure_coach_minor_auto',{enabled:false}));
     assert.equal(disable.status,'operation_review');
     assert.equal((await commitPlanReview(store,disable,{accepted:true,fingerprint:disable.approvalFingerprint},'minor-disable')).status,'transaction_committed');

@@ -516,7 +516,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             nextSession:session?{weekId:week.id,absoluteWeek:week.absoluteWeek,
                 phase:week.phase,session:clone(session)}:null,
             activeWorkout:active?clone(active):null,straightReviewSlot:straightReviewSlot(w,active),
-            canStart:!w.activeWorkout&&calendar.issueEligible,
+            canStart:!plan.libraryDisposition&&!w.activeWorkout&&calendar.issueEligible,
             canResume:!!active};
     }
     async function readView(request){return projectView(await store.read(),clone(request));}
@@ -543,9 +543,10 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             freestyleView={activeWorkout:clone(active),pinnedNotes:readPinnedWorkoutNotes(w,[...new Set(active.rows.map(r=>r.identity.exerciseId))]),previousActuals:previousWorkoutActuals(w,active),actualEntryStock:actualEntryStock(w,active)};
             clockView={workspaceRevision:w.revision,state:clone(active),anchor:clone(w.workoutClockAnchor),acknowledgedId:w.restAlertAcknowledgedId};
         }
-        const validId=id=>w.plans.some(p=>p.id===id)?id:null;
+        const visiblePlans=w.plans.filter(p=>!p.libraryDisposition);
+        const validId=id=>visiblePlans.some(p=>p.id===id)?id:null;
         const requested=activeId??validId(planId)??validId(w.selectedTrainingPlanId)??
-            validId(w.legacyLibraryMaterialization?.selectedPlanId)??(w.plans.length===1?w.plans[0].id:null);
+            validId(w.legacyLibraryMaterialization?.selectedPlanId)??(visiblePlans.length===1?visiblePlans[0].id:null);
         const personalExerciseOptions=w.activeWorkout?[]:(liveCustomExerciseSnapshots(w)??[]).filter(s=>s.entry.flags?.compound===false&&
             reviewGymBinding(w,{slotId:'builder:'+s.entry.id,exerciseId:s.entry.id}).status==='gym_binding_ready');
         const profile=trainingProfileIndex(w.profileEvents);
@@ -567,19 +568,20 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                 ...registeredSetupMetadata(v)}))));
         const activeEquipmentLabels=Object.fromEntries((w.activeWorkout?.rows??[]).map(row=>[row.id,
             historyEquipmentLabels(setupRegistry.status==='gym_registry_ready'?setupRegistry.registry:null,row.identity)]));
-        const library=w.plans.map(p=>({id:p.id,revision:p.revision,kind:p.kind??'program',
+        const libraryEntry=p=>({id:p.id,revision:p.revision,kind:p.kind??'program',
             name:p.preferences?.name??p.name??p.id,split:p.preferences?.split??null,
             weeks:p.weeks.length,plannedWeeks:p.weeks.filter(w=>w.status==='planned').length,
             issuedWeeks:p.weeks.filter(w=>w.status==='issued').length,completedWeeks:p.weeks.filter(w=>w.status==='completed').length,
-            mode:trainingModeView(p)}));
+            mode:trainingModeView(p),...(p.libraryDisposition?{libraryDisposition:p.libraryDisposition}:{})});
+        const library=visiblePlans.map(libraryEntry),archivedLibrary=w.plans.filter(p=>p.libraryDisposition==='archived').map(libraryEntry);
         if(!requested||!w.plans.some(p=>p.id===requested)){
             if(activeId)return refused('ACTIVE_WORKOUT_PLAN_REQUIRED');
-            return {status:'training_screen_selection_required',workspaceRevision:w.revision,library,personalExerciseOptions,personalExerciseLibrary,exerciseFavorites,exerciseSetups,registeredExerciseSetups,activeEquipmentLabels,preferredUnit,preferredUnitEventId,...(freestyleView?{freestyleView,selectionLocked:true,workoutClockAnchor:clone(w.workoutClockAnchor)}:{})};
+            return {status:'training_screen_selection_required',workspaceRevision:w.revision,library,...(archivedLibrary.length?{archivedLibrary}:{}),personalExerciseOptions,personalExerciseLibrary,exerciseFavorites,exerciseSetups,registeredExerciseSetups,activeEquipmentLabels,preferredUnit,preferredUnitEventId,...(freestyleView?{freestyleView,selectionLocked:true,workoutClockAnchor:clone(w.workoutClockAnchor)}:{})};
         }
         const view=projectView(w,{planId:requested,today});
         if(view.status!=='training_view_ready')return view;
         if(view.activeWorkout)clockView={workspaceRevision:w.revision,state:clone(view.activeWorkout),anchor:clone(w.workoutClockAnchor),acknowledgedId:w.restAlertAcknowledgedId};
-        return {status:'training_screen_ready',workspaceRevision:w.revision,library,personalExerciseOptions,personalExerciseLibrary,exerciseFavorites,exerciseSetups,registeredExerciseSetups,activeEquipmentLabels,preferredUnit,preferredUnitEventId,
+        return {status:'training_screen_ready',workspaceRevision:w.revision,library,...(archivedLibrary.length?{archivedLibrary}:{}),personalExerciseOptions,personalExerciseLibrary,exerciseFavorites,exerciseSetups,registeredExerciseSetups,activeEquipmentLabels,preferredUnit,preferredUnitEventId,
             selectedPlanId:requested,selectionLocked:!!w.activeWorkout,view,...(freestyleView?{freestyleView}:{}),
             hasArchivedLoadReference:w.legacyLibraryMaterialization?.plans.some(p=>p.planId===requested)===true,
             hasArchivedConstructionReference:!!w.legacyLibraryMaterialization&&(w.legacyLibraryMaterialization.plans.some(p=>p.planId===requested)||!!view.plan?.archivedRestartSource),
@@ -950,7 +952,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                 const current=await store.read();
                 if(current.activeWorkout)return refused('ACTIVE_WORKOUT_OWNS_SELECTION');
                 if(current.revision!==expectedWorkspaceRevision)return refused('TRAINING_SELECTION_STALE');
-                if(!current.plans.some(p=>p.id===planId))return refused('SELECTED_PLAN_REQUIRED');
+                if(!current.plans.some(p=>p.id===planId&&!p.libraryDisposition))return refused('SELECTED_PLAN_REQUIRED');
                 // Re-selecting the only plan (or the durable migrated default)
                 // need not dirty the workspace or expire an otherwise valid review.
                 const implicit=current.selectedTrainingPlanId===undefined&&
@@ -1086,7 +1088,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                 const customNames=new Map([...(s.issuance.exercises??[]),...(s.liveAddedExercises??[])].filter(e=>e.customCatalog).map(e=>[e.identity.slotId,e.customCatalog.entry.name]));
                 const performed=[...new Map(s.rows.filter(r=>r.kind==='working'&&r.status==='performed'&&r.actual).map(r=>[r.identity.exerciseId,{id:r.identity.exerciseId,recordedName:customNames.get(r.identity.slotId)??null}])).values()];
                 const date=Object.fromEntries(formatter.formatToParts(s.finishedAt).map(p=>[p.type,p.value]));
-                workouts.push({workoutId:s.workoutId,dayId:s.issuance.freestyle?'Freestyle':s.issuance.dayId,planId:s.issuance.planId,planName:s.issuance.freestyle?'Freestyle':plan?.preferences?.name??plan?.name??s.issuance.planId,
+                workouts.push({workoutId:s.workoutId,dayId:s.issuance.freestyle?'Freestyle':s.issuance.dayId,planId:s.issuance.planId,planName:s.issuance.freestyle?'Freestyle':plan?.libraryDisposition==='deleted'?'Deleted program':plan?.preferences?.name??plan?.name??s.issuance.planId,
                     finishedAt:s.finishedAt,date:date.year+'-'+date.month+'-'+date.day,performed});
             }
             return {status:'workout_search_ready',workspaceRevision:w.revision,workouts,total:snapshots.length,complete:workouts.length===snapshots.length};
@@ -1115,8 +1117,10 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             if(ids.size!==snapshots.length)return refused('DUPLICATE_FINISHED_WORKOUT');
             if(workoutId&&!ids.has(workoutId))return refused('HISTORY_WORKOUT_UNAVAILABLE');
             const ordered=[...snapshots].sort((a,b)=>b.finishedAt-a.finishedAt||a.workoutId.localeCompare(b.workoutId));
-            const historyPlans=[...new Set(ordered.map(s=>s.issuance?.planId).filter(id=>typeof id==='string'))].map(id=>({
-                id,name:w.plans.find(p=>p.id===id)?.preferences?.name??w.plans.find(p=>p.id===id)?.name??id}));
+            const historyPlans=[...new Set(ordered.map(s=>s.issuance?.planId).filter(id=>typeof id==='string'))].map(id=>{
+                const p=w.plans.find(p=>p.id===id);
+                return {id,name:p?.libraryDisposition==='deleted'?'Deleted program':p?.preferences?.name??p?.name??id,
+                    ...(p?.libraryDisposition?{libraryDisposition:p.libraryDisposition}:{})};});
             if(planId&&!historyPlans.some(p=>p.id===planId))return refused('HISTORY_PLAN_UNAVAILABLE');
             // Use recorded working-row identities as the search index, not
             // today's catalog or archived legacy guesses. Like date/program
@@ -1189,6 +1193,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                     ...(reports.length?{straightSetReports:reports}:{}),
                     ...(state.issuance.freestyle?.progression?{freestyleProgression:clone(state.issuance.freestyle.progression)}:{}),
                     planId:state.issuance.planId,dayId:state.issuance.dayId,weekId:state.issuance.weekId,...(state.issuance.freestyle?{freestyle:true}:{}),
+                    ...(w.plans.find(p=>p.id===state.issuance.planId)?.libraryDisposition==='deleted'?{planName:'Deleted program',libraryDisposition:'deleted'}:{}),
                     completedDate:civil(state.finishedAt),rows:clone(state.rows),
                     equipmentLabelsByRowId:Object.fromEntries(state.rows.map(row=>[row.id,historyEquipmentLabels(registry,row.identity)])),
                     customExerciseNames:Object.fromEntries([...(state.issuance.exercises??[]),...(state.liveAddedExercises??[])].filter(e=>e.customCatalog).map(e=>[e.identity.slotId,e.customCatalog.entry.name]))});
@@ -1473,6 +1478,12 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             return reviewRenewedOrdinaryReconstruction(await store.read(),clone(request),EXERCISES);
         },
         async reviewPlan(request){request=clone(request);return reviewPlanOperation(await store.read(),request);},
+        async reviewLibraryDisposition({workspaceRevision,planId,planRevision,action}={}){
+            const w=await store.read(),p=w.plans.find(x=>x.id===planId);
+            if(!p||p.revision!==planRevision||w.revision!==workspaceRevision)return refused('LIBRARY_DISPOSITION_STALE');
+            return reviewPlanOperation(w,{operation:'manage_library_disposition',sourcePlanId:p.id,
+                expectedWorkspaceRevision:w.revision,expectedPlanRevision:p.revision,targetPolicyVersion:p.policyVersion,libraryAction:action});
+        },
         async reviewMigratedPlan(request,catalog){
             request=clone(request);catalog=clone(catalog);
             const w=await store.read(),p=w.plans.find(p=>p.id===request.planId);

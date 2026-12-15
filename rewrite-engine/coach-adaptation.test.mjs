@@ -2145,6 +2145,75 @@ test('ordinary renewed high-volume exported original-round restart review and pe
     }
 });
 
+test('ordinary renewed high-volume library disposition retains actual history and supports targeted cold Undo',async()=>{
+    const {buildAcceptanceFixture}=await import('./test-fixtures/export-fixture.mjs');
+    const fixture=await buildAcceptanceFixture('original_round','restart_review');
+    let w=structuredClone(fixture.workspace),serial=0;
+    const sourceId=w.plans[0].id,actuals=structuredClone(w.finishedWorkouts),receipts=structuredClone(w.coachingReceipts);
+    const store={read:async()=>structuredClone(w),compareAndSwap:async(expected,next)=>{
+        if(expected.revision!==w.revision||expected.fingerprint!==await fingerprint(w))return false;
+        w=structuredClone(next);return true;
+    }};
+    const controller=createBrowserTrainingController(store);
+    const open=()=>createTrainingScreenSession(controller,{today:()=>fixture.today,clock:()=>fixture.clock,newId:()=> 'library-'+(++serial)});
+    let screen=open();await screen.read();
+    const restart=await screen.reviewReconstruction({workspaceRevision:w.revision,operation:'restart',restartScope:'original_round',calendar:{mode:'flexible'}});
+    assert.equal(restart.status,'operation_review');
+    assert.equal((await screen.acceptPlanSettings({accepted:true,fingerprint:restart.approvalFingerprint})).status,'transaction_committed');
+    const selected=w.selectedTrainingPlanId,source=structuredClone(w.plans.find(p=>p.id===sourceId));
+    assert.notEqual(selected,sourceId);
+    assert.notEqual((await screen.reviewLibraryDisposition({workspaceRevision:w.revision,planId:selected,action:'delete'})).status,'operation_review');
+    const request=action=>({workspaceRevision:w.revision,planId:sourceId,action});
+    const apply=async action=>{
+        const before=structuredClone(w),r=await screen.reviewLibraryDisposition(request(action));
+        assert.equal(r.status,'operation_review',JSON.stringify(r).slice(0,2000));
+        assert.equal(r.proposal.transition.workoutsRetained,10);
+        assert.equal(r.proposal.transition.receiptsRetained,receipts.length);
+        assert.deepEqual(w,before);
+        const forged=structuredClone(r);forged.proposal.transition.workoutsRetained=0;
+        forged.approvalFingerprint=await fingerprint(forged.proposal);
+        assert.notEqual((await accept(w,forged)).status,'operation_applied_for_persistence');
+        assert.equal((await screen.acceptPlanSettings({accepted:true,fingerprint:r.approvalFingerprint})).status,'transaction_committed');
+        assert.equal(w.selectedTrainingPlanId,selected);
+        assert.deepEqual(w.finishedWorkouts,actuals);assert.deepEqual(w.coachingReceipts,receipts);
+        const p=w.plans.find(x=>x.id===sourceId);
+        const {revision,libraryDisposition,...rest}=p;
+        const {revision:originalRevision,...original}=source;
+        assert.deepEqual(rest,original);
+        return p;
+    };
+    assert.equal((await apply('archive')).libraryDisposition,'archived');
+    let current=await screen.read();
+    assert.ok(!current.library.some(p=>p.id===sourceId));
+    assert.equal(current.archivedLibrary.find(p=>p.id===sourceId).libraryDisposition,'archived');
+    assert.notEqual((await controller.selectTrainingPlan({planId:sourceId,expectedWorkspaceRevision:w.revision})).status,'training_selection_ready');
+    const archived=w.plans.find(p=>p.id===sourceId),next=calendarToday(archived,fixture.today).next;
+    const hiddenStart=startScheduledWorkout(w,{expectedWorkspaceRevision:w.revision,expectedPlanRevision:archived.revision,
+        planId:sourceId,sessionId:next.id,workoutId:'archived-start',today:fixture.today,issuedAt:fixture.clock.wallMs,equipment:[]});
+    assert.equal(hiddenStart.reason,'PROGRAM_NOT_IN_ACTIVE_LIBRARY');
+    assert.equal((await apply('restore')).libraryDisposition,undefined);
+    current=await screen.read();assert.ok(current.library.some(p=>p.id===sourceId));
+    assert.equal((await apply('delete')).libraryDisposition,'deleted');
+    current=await screen.read();
+    assert.ok(![...current.library,...(current.archivedLibrary??[])].some(p=>p.id===sourceId));
+    const history=await controller.readHistory({filter:{planId:sourceId}});
+    assert.equal(history.status,'training_history_ready',JSON.stringify(history).slice(0,1000));
+    assert.equal(history.total,10);
+    assert.equal(history.historyPlans.find(p=>p.id===sourceId).name,'Deleted program');
+    assert.ok(history.workouts.every(x=>x.libraryDisposition==='deleted'&&x.planId===sourceId));
+    assert.notEqual((await controller.selectTrainingPlan({planId:sourceId,expectedWorkspaceRevision:w.revision})).status,'training_selection_ready');
+    w=JSON.parse(JSON.stringify(w));screen=open();await screen.read();
+    const undo=await screen.readPlanUndo({workspaceRevision:w.revision,planId:sourceId});
+    assert.equal(undo.status,'plan_undo_available');
+    assert.equal((await screen.undoPlanSettings({workspaceRevision:w.revision,operationId:undo.operationId,planId:sourceId,accepted:true})).status,'transaction_undone');
+    assert.equal(w.plans.find(p=>p.id===sourceId).libraryDisposition,undefined);
+    assert.equal(w.selectedTrainingPlanId,selected);
+    assert.deepEqual(w.finishedWorkouts,actuals);assert.deepEqual(w.coachingReceipts,receipts);
+    console.log('M3E_LIBRARY_DISPOSITION_ACTUAL',JSON.stringify({actualWorkouts:10,archive:true,restore:true,delete:true,
+        retainedReceipts:receipts.length,hiddenSelectionRefused:true,hiddenIssuanceRefused:true,deletedHistoryLabel:true,
+        activeTargetRefused:true,forgedRefused:true,coldUndo:true,selectionUnchanged:true}));
+});
+
 for(const kind of ['ordered_sequence','superset'])test('ordinary renewed paired maintenance '+kind+' preserves exact groups, actual evidence and reconstruction',async()=>{
     const sequential=kind==='ordered_sequence',raw=construction(),initial={revision:0,plans:[]};
     const pair={id:'maintenance-pair',kind,optionIds:['upper:db_curl','upper:overhead_cable_triceps'],

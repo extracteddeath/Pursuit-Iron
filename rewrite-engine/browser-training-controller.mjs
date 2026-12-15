@@ -30,7 +30,7 @@ import {reviewExerciseAlternatives,canReplaceRecordedSwap} from './exercise-alte
 import {reviewMigratedConstruction} from './migrated-construction-inputs.mjs';
 import {reviewStagedLegacyCalibration,acceptStagedLegacyCalibration} from './staged-legacy-calibration.mjs';
 import {independentExerciseFitsGym} from './independent-exercise-definition.mjs';
-import {commitPlanReview,undoPlanCommit,readCoachingDecisionHistory,undoCoachingDecision,declineCoachingReview,commitAutomaticMinorCoachAdjustment} from './plan-transactions.mjs';
+import {commitPlanReview,undoPlanCommit,readExactPlanUndo,readCoachingDecisionHistory,undoCoachingDecision,declineCoachingReview,commitAutomaticMinorCoachAdjustment} from './plan-transactions.mjs';
 import {calendarToday,dayNumber} from './training-calendar.mjs';
 import {peakEventChoices,reviewPeakEvent,reviewEventStrengthTest} from './peak-event.mjs';
 import {validPercentagePrescription,reviewProtocolLoads} from './percentage-prescription.mjs';
@@ -1529,6 +1529,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
         async acceptPlan(review,approval,operationId,{selectPlan=false,recordedAt}={}){
             return commitPlanReview(store,clone(review),clone(approval),operationId,{selectPlan,recordedAt});
         },
+        async readPlanUndo(request){return readExactPlanUndo(await store.read(),clone(request));},
         async undoPlan(request){return undoPlanCommit(store,clone(request));},
         async undoCoachingDecision(request){return undoCoachingDecision(store,clone(request));},
         async declineCoachingReview(review,request){return declineCoachingReview(store,clone(review),clone(request));},

@@ -142,7 +142,8 @@ export function independentMaintenanceScope(plan){
         if(w.audit?.status!=='pass'||w.coachPhaseDecision||w.reviewedPairEdit||w.reviewedExerciseOrder||
             w.volumeExperiment||w.volumeExperimentResolution||w.amplifierSuspension||w.amplifierRestoration||
             !w.sessions.every(s=>!s.executionGroups?.length&&s.exercises.every(e=>
-                !e.userOwned&&!e.protected&&!e.reviewedPrescription&&e.prescription?.role==='hypertrophy_isolation'&&
+                !e.userOwned&&!e.protected&&!e.reviewedPrescription&&
+                (e.prescription?.role==='hypertrophy_isolation'||!customId(e.exerciseId)&&e.prescription?.role==='hypertrophy_compound')&&
                 ['double','dynamic'].includes(e.prescription.progressionMethod)&&!e.prescription.restAdjustment&&
                 !e.prescription.advancedTechnique&&!e.prescription.percentageProtocol&&!e.prescription.strengthScheme&&
                 !e.prescription.straightCurve&&!e.prescription.legacyAdvancedProgression&&!e.prescription.legacyPercentageReference&&

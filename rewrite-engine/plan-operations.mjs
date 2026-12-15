@@ -1680,7 +1680,8 @@ export async function reviewAutomaticMinorCoachAdjustment(workspace,{planId,expe
             const fields=[...new Set([...Object.keys(row),...Object.keys(after)])].filter(k=>k!=='sets'&&!same(row[k]??null,after[k]??null));
             if(fields.length)differences.push({slotId:row.slotId,reason:'ROW_CHANGED',fields,
                 ...(fields.includes('prescription')?{prescriptionFields:[...new Set([...Object.keys(row.prescription),...Object.keys(after.prescription)])].filter(k=>!same(row.prescription[k]??null,after.prescription[k]??null))}:{})});
-            if(changed.has(row.slotId)&&!(row.prescription.role==='hypertrophy_isolation'&&row.prescription.loadingMode==='external_load'&&
+            if(changed.has(row.slotId)&&!(row.prescription.role==='hypertrophy_isolation'&&
+                (row.prescription.loadingMode??(catalog.find(e=>e.id===row.exerciseId)?.flags?.bodyweight===false?'external_load':null))==='external_load'&&
                 assessment.evidence.every(e=>e.signals.some(s=>s.slotId===row.slotId&&s.hardMisses>0))))
                 differences.push({slotId:row.slotId,reason:'NOT_REPEATED_ISOLATION_MISS'});
         }

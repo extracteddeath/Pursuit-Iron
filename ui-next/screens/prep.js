@@ -7,7 +7,7 @@
 // Not shown yet: "Where" (gym choice) and "Custom" length — the engine
 // offers one active gym. Custom length: any whole number of minutes, 10–150.
 import {createElement as h,Fragment,useEffect,useRef,useState} from 'react';
-import {DetailBar,Scroll,Overline,Chips,Grp,Li,Note,OutlineButton,Footer,Button,Bar} from '../kit.js';
+import {DetailBar,Scroll,Overline,Chips,Grp,Li,Note,OutlineButton,Footer,Button,Bar,Sheet} from '../kit.js';
 import {BasisPanel,stockFromRange} from './basis.js';
 import {exerciseName} from '../models/today.mjs';
 import {CONFLICT,day as pkDay} from './peak.js';
@@ -34,6 +34,9 @@ export function PrepScreen({session,screen,initialMinutes=null,onBack,onStarted,
         const b=(screen.view?.plan?.trainingMaxBases??[]).find(x=>x.identity?.slotId===e.slotId&&String(x.identity?.gymId).startsWith('unconfigured-training-v1'));
         return b?[{slotId:e.slotId,exerciseId:e.exerciseId,identity:b.identity,unit:b.unit}]:[];});
     const [stockRaw,setStockRaw]=useState({});
+    // Swap for today (session-only substitution): one exercise, this workout only.
+    const [sub,setSub]=useState(null),[swapFor,setSwapFor]=useState(null),[subMsg,setSubMsg]=useState('');
+    const subArgs=sub?{substitutionChoice:{slotId:sub.slotId,exerciseId:sub.exerciseId}}:{};
     // Same-workout percentage calibration: today's lifts (1–2) whose training max is found in this workout.
     const [disc,setDisc]=useState([]),[seq,setSeq]=useState(false),[basisN,setBasisN]=useState(0),[waveOk,setWaveOk]=useState(false),[readyOk,setReadyOk]=useState(false);
     // Injury return: after a resolved "lighter" report, the next exposure needs a load the athlete picks.
@@ -65,7 +68,7 @@ export function PrepScreen({session,screen,initialMinutes=null,onBack,onStarted,
             // showing a refusal for a review that was merely queued.
             let r;
             for(let i=0;i<40;i++){
-                r=await session.reviewStart({workspaceRevision:screen.workspaceRevision,calibrations,maximumMinutes:minutes,...(selections.length?{selections}:{}),...discArgs,...irArgs});
+                r=await session.reviewStart({workspaceRevision:screen.workspaceRevision,calibrations,maximumMinutes:minutes,...(selections.length?{selections}:{}),...discArgs,...irArgs,...subArgs});
                 if(r?.reason!=='TRAINING_COMMAND_PENDING'||mine!==ticket.current)break;
                 await new Promise(res=>setTimeout(res,150));
             }
@@ -88,7 +91,7 @@ export function PrepScreen({session,screen,initialMinutes=null,onBack,onStarted,
                 const h=await session.readHistory({workspaceRevision:screen.workspaceRevision,offset:0,limit:10});
                 const prot=(h?.workouts??[]).flatMap(w=>w.rows).filter(x=>x.identity?.slotId===irSlot&&x.injuryLoadProtection&&x.status==='performed'&&x.actual?.load>0);
                 const probe=prot.length?Math.min(...prot.map(x=>x.actual.load)):null;
-                const pr=probe!=null?await session.reviewStart({workspaceRevision:screen.workspaceRevision,calibrations,maximumMinutes:minutes,...(selections.length?{selections}:{}),...discArgs,
+                const pr=probe!=null?await session.reviewStart({workspaceRevision:screen.workspaceRevision,calibrations,maximumMinutes:minutes,...(selections.length?{selections}:{}),...discArgs,...subArgs,
                     injuryReturnLoads:[...(irArgs.injuryReturnLoads??[]),{slotId:irSlot,load:probe}]}):null;
                 const rv=pr?.injuryReturnReviews?.find(x=>x.identity.slotId===irSlot);
                 if(mine!==ticket.current)return;
@@ -97,12 +100,17 @@ export function PrepScreen({session,screen,initialMinutes=null,onBack,onStarted,
                 setIrInfo(o=>({...o,[irSlot]:{max:rv?.maximumReviewLoad??null,unit:rv?.inventory?.unit??'lb',opts,exerciseId:rv?.identity.exerciseId}}));
                 setReview(r);setBusy(false);return;
             }
+            // A swap the engine won't take today: drop it and say why (the rest of the form stays).
+            if(sub&&/^SESSION_SUBSTITUTION|^SWAP_ORIGINAL/.test(String(r?.reason??''))){
+                setSubMsg(sub.name+' can\'t replace '+sub.from+' today: '+String(r.reason==='SESSION_SUBSTITUTION_DOSE_OR_TIME_REFUSED'?'it would change the workout\'s sets or time':
+                    r.reason==='SESSION_SUBSTITUTION_ORDINARY_PLANNED_SLOT_REQUIRED'?'this lift is fixed by the program':r.reason.toLowerCase().replace(/_/g,' '))+'.');
+                setSub(null);setBusy(false);return;}
             const slot=calibrationRefusal(r);
             if(slot&&!need.includes(slot)){setBusy(false);setNeed(n=>[...n,slot]);return;}
             setReview(r);setBusy(false);
         },250);
         return ()=>clearTimeout(t);
-    },[JSON.stringify(calibrations),JSON.stringify(selections),minutes,custom,need.join(),screen.workspaceRevision,disc.join(),seq,JSON.stringify(irLoads),Object.keys(irInfo).join()]);
+    },[JSON.stringify(calibrations),JSON.stringify(selections),minutes,custom,need.join(),screen.workspaceRevision,disc.join(),seq,JSON.stringify(irLoads),Object.keys(irInfo).join(),JSON.stringify(sub)]);
     // No session to start (e.g. the block is finished and the next one isn't approved yet).
     if(!screen.view?.nextSession)return h('div',{style:{padding:16,display:'flex',flexDirection:'column',gap:12}},
         h(Note,{tone:'tc',icon:'info',title:'Nothing to start yet'},'Your current block is finished. Review the next one in Coach to keep training, or start a quick workout.'));
@@ -114,7 +122,9 @@ export function PrepScreen({session,screen,initialMinutes=null,onBack,onStarted,
         const r=await session.acceptStart({...(waves?.length?{waveRestorationAccepted:true,waveRestorationReviews:waves}:{}),
             ...(rd?.accepted===true?{readinessAccepted:true,readinessReview:rd.review}:{}),
             ...(review?.injuryReturnReviews?.length?{injuryReturnAccepted:true,injuryReturnReviews:review.injuryReturnReviews}:{}),
-            ...(review?.request?.peakEvent?{peakEventAccepted:true,peakEventReview:review.request.peakEvent.review}:{})});
+            ...(review?.request?.peakEvent?{peakEventAccepted:true,peakEventReview:review.request.peakEvent.review}:{}),
+            // The swap was chosen and shown on this screen; Start is its approval.
+            ...(review?.request?.sessionSubstitution?{sessionSubstitutionAccepted:true,sessionSubstitutionReview:review.request.sessionSubstitution.review}:{})});
         setBusy(false);
         if(r.status==='training_ready'||r.status==='training_screen_ready')onStarted(r);
         else setError(String(r.reason??r.status).toLowerCase().replace(/_/g,' '));
@@ -179,9 +189,15 @@ export function PrepScreen({session,screen,initialMinutes=null,onBack,onStarted,
                 h(Grp,{label:'Exercises'},m.groups.map(g=>h(Li,{key:g.slotId,title:g.name,'data-slot':g.slotId,
                     sub:g.allOmitted?h(Fragment,null,h('s',null,g.fullDose),' omitted today'):
                         h(Fragment,null,g.dose,g.unset?' · weight as you go':null,g.omitted?h(Fragment,null,' ',h('b',null,'(−'+g.omitted+')')):null,sinceLast(g,last)),
-                    trail:g.warmups&&!g.allOmitted?'+'+g.warmups+' warm-ups':null}))),
+                    trail:sub?.slotId===g.slotId?h('span',{style:{display:'flex',alignItems:'center',gap:6}},h('span',{style:{fontSize:12,color:'var(--p)',fontWeight:700}},'today only'),
+                            h(OutlineButton,{onClick:()=>{setSub(null);setSubMsg('');},'data-unswap':g.slotId},'Undo')):
+                        h('span',{style:{display:'flex',alignItems:'center',gap:6}},g.warmups&&!g.allOmitted?'+'+g.warmups+' warm-ups':null,
+                            !g.allOmitted&&h(OutlineButton,{onClick:()=>setSwapFor(g),'data-swap':g.slotId,'aria-label':'Swap '+g.name+' for today'},'Swap'))}))),
+                subMsg&&h(Note,{tone:'ec'},subMsg),
+                sub&&h('span',{style:{fontSize:12,lineHeight:'17px',color:'var(--osv)'}},sub.name+' replaces '+sub.from+' for this workout only. Same sets; your program isn\'t changed.'),
                 shortened&&h('span',{style:{fontSize:12,lineHeight:'17px',color:'var(--osv)'}},'Omitted work is recorded as omitted for today, not done. Progression doesn\'t treat it as failed.')),
             error&&h(Note,{tone:'ec',icon:'warn',title:'Didn\'t start'},error+'. Your choices are kept.')),
+        swapFor&&h(SwapToday,{session,screen,g:swapFor,onClose:()=>setSwapFor(null),onPick:(c)=>{setSubMsg('');setSub({slotId:swapFor.slotId,exerciseId:c,from:swapFor.name,name:exerciseName(screen,c)});setSwapFor(null);}}),
         h(Footer,null,
             shortened&&h(Button,{kind:'text',onClick:()=>setMinutes(null)},'Back to full'),
             h(Button,{full:true,disabled:busy||!m.ready||(review?.waveRestorationReviews?.length>0&&!waveOk)||(review?.request?.readiness?.accepted===true&&!readyOk)||(Object.keys(irInfo).length>0&&!(review?.injuryReturnReviews?.length&&irOk))||(!!review?.request?.peakEvent&&!pkOk),onClick:start,'data-prep-start':true,'data-prep-minutes':String(m.ready?(m.summary?minutes:'full'):'')},
@@ -274,4 +290,22 @@ function sinceLast(g,last){
     const d=Math.round((g.top.load-l.load)*100)/100;
     const txt=d>0?'+'+d+' '+l.unit:d<0?'−'+(-d)+' '+l.unit:'same weight';
     return h('span',{className:'num','data-since':g.slotId,style:{display:'block',fontSize:12,color:d>0?'var(--p)':'var(--osv)'}},'Last time '+l.load+' '+l.unit+' × '+l.reps+' · '+txt);
+}
+
+// Swap for today: the program's own alternatives for this slot (same muscles,
+// your equipment, best match first). The start review checks the swap keeps the
+// workout's sets and time, and refuses it otherwise.
+function SwapToday({session,screen,g,onClose,onPick}){
+    const [alt,setAlt]=useState(null);
+    useEffect(()=>{(async()=>{const n=screen.view.calendar.next;let r=null;
+        for(let i=0;i<40;i++){const cur=await session.read();if(cur?.reason==='TRAINING_COMMAND_PENDING'){await new Promise(x=>setTimeout(x,150));continue;}
+            r=await session.readExerciseAlternatives({workspaceRevision:cur.workspaceRevision,weekId:n.weekId,dayId:n.dayId,slotId:g.slotId});
+            if(/PENDING|STALE/.test(String(r?.reason??''))){await new Promise(x=>setTimeout(x,150));continue;}break;}
+        setAlt(r);})();},[]);
+    const c=alt?.candidates??[];
+    return h(Sheet,{title:'Swap '+g.name+' for today',onClose},
+        h('div',{style:{fontSize:13,color:'var(--osv)'}},'This workout only. Same sets. The program keeps '+g.name+' next time.'),
+        !alt?h('p',null,'Finding alternatives…'):alt.status!=='swap_review_ready'?h(Note,null,'No swap for this lift today.'):!c.length?h(Note,null,'Nothing else trains the same muscles with your equipment.'):
+        h(Grp,{label:'Alternatives'},c.slice(0,8).map(x=>h(Li,{key:x.exerciseId,role:'button',tabIndex:0,onClick:()=>onPick(x.exerciseId),'data-swap-to':x.exerciseId,
+            title:exerciseName(screen,x.exerciseId),sub:x.history?.exposures?'done '+x.history.exposures+'×':'new to you · first weight from your first set'}))));
 }

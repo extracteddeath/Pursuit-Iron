@@ -1481,4 +1481,72 @@ test('independent guided Custom compound and isolation roster preserves advanced
     assert.equal(w.finishedWorkouts.length,24);
     assert.equal(w.coachingReceipts.reduce((n,r)=>n+r.sets.length,0),600);
     console.log('M3E_INDEPENDENT_GUIDED_STRENGTH',JSON.stringify({actualWorkouts:24,actualSets:600,weeklySets:w.plans[0].weeks.map(x=>x.audit.workingSets),guidedTransitions,exactStrengthRestoration:true,optimizeRefresh:true,explicitConsent:true}));
+
+    // Rebuild the actual completed original H→S round after strength
+    // recovery and both maintenance decisions, without inheriting history.
+    const guidedBoundary=structuredClone(w),guidedSource=guidedBoundary.plans[0];
+    const restartDay='2027-02-09',guidedRestartScreen=finiteOpen(restartDay);
+    await guidedRestartScreen.read();await guidedRestartScreen.select(guidedId);
+    const guidedRestart=await guidedRestartScreen.reviewReconstruction({workspaceRevision:w.revision,
+        operation:'restart',restartScope:'original_round',calendar:{mode:'flexible'}});
+    assert.equal(guidedRestart.status,'operation_review',JSON.stringify(guidedRestart).slice(0,6000));
+    assert.equal(guidedRestart.proposal.transition.independentRecoveryMaintenanceDecisionsReplayed,4);
+    const guidedCopy=guidedRestart.proposal.plan;
+    assert.deepEqual(guidedCopy.weeks.map(x=>x.sessions),guidedSource.weeks.slice(0,4).map(x=>x.sessions));
+    assert.deepEqual(guidedCopy.weeks.map(x=>x.audit),guidedSource.weeks.slice(0,4).map(x=>x.audit));
+    assert.equal((await guidedRestartScreen.acceptPlanSettings({accepted:true,fingerprint:guidedRestart.approvalFingerprint})).status,'transaction_committed');
+    const guidedCommitted=structuredClone(w);w=JSON.parse(JSON.stringify(w));const guidedCold=finiteOpen(restartDay);await guidedCold.read();
+    const guidedUndo=await guidedCold.readPlanUndo({workspaceRevision:w.revision});assert.equal(guidedUndo.status,'plan_undo_available');
+    assert.equal((await guidedCold.undoPlanSettings({workspaceRevision:w.revision,operationId:guidedUndo.operationId,accepted:true})).status,'transaction_undone');
+    assert.deepEqual(w.plans,guidedBoundary.plans);assert.deepEqual(w.finishedWorkouts,guidedBoundary.finishedWorkouts);
+    assert.deepEqual(w.coachingReceipts,guidedBoundary.coachingReceipts);
+    w=guidedCommitted;
+    const guidedCopyDates=[['2027-02-09','2027-02-11','2027-02-13'],['2027-02-16','2027-02-18','2027-02-20'],
+        ['2027-02-23','2027-02-25','2027-02-27'],['2027-03-02','2027-03-04','2027-03-06']];
+    for(const [i,weekDates] of guidedCopyDates.entries())for(const [j,date] of weekDates.entries())
+        train(date,'independent-guided-strength-copy-'+i+'-'+j,{first:i===0,trainingPlanId:guidedCopy.id});
+    assert.deepEqual(w.plans[0],guidedSource);
+    assert.deepEqual(w.finishedWorkouts.slice(0,24),guidedBoundary.finishedWorkouts);
+    assert.deepEqual(w.coachingReceipts.slice(0,guidedBoundary.coachingReceipts.length),guidedBoundary.coachingReceipts);
+    assert.equal(w.coachingReceipts.filter(x=>x.planId===guidedCopy.id).reduce((n,r)=>n+r.sets.length,0),336);
+    console.log('M3E_INDEPENDENT_GUIDED_STRENGTH_RESTART',JSON.stringify({sourceWorkouts:24,sourceSets:600,
+        actualCopiedWorkouts:12,actualCopiedSets:336,decisionsReplayed:4,sourcePreserved:true,coldUndo:true}));
+
+    // Finite powerbuilding progression with a real taper in workload
+    // and terminal effort. Keep the strength exposures and all custom
+    // isolation slots rather than deleting productive movements.
+    w=structuredClone(finiteInitial);
+    const peakConstruction=structuredClone(finiteConstruction);
+    const peakVisits=strengthVisits.map(v=>{
+        const p=visitPrescription(catalog.find(x=>x.id===v.exerciseId),v.role,'peak',1,2);assert.ok(p,v.exerciseId);
+        return {...v,requiredSets:2,minimumVisitSets:2,maximumSets:2,restSeconds:p.restSeconds};
+    });
+    peakConstruction.input.phases.push({...structuredClone(peakConstruction.input.phases[1]),id:'authored-peak',
+        phase:'peak',weeks:2,visits:peakVisits,doseCurve:{entryPermille:500,exitPermille:500},minimumWorkingSets:48,maximumWorkingSets:48});
+    const peakRequest={...finite,newPlanId:'independent-finite-peak',construction:peakConstruction};
+    const noTaper=structuredClone(peakRequest);
+    noTaper.construction.input.phases[2]={...noTaper.construction.input.phases[2],
+        visits:peakVisits.map(v=>({...v,requiredSets:3,minimumVisitSets:3,maximumSets:3})),
+        doseCurve:{entryPermille:750,exitPermille:750},minimumWorkingSets:72,maximumWorkingSets:72};
+    assert.notEqual((await reviewPlanOperation(w,noTaper)).status,'operation_review');
+    const peakReview=await reviewPlanOperation(w,peakRequest);
+    assert.equal(peakReview.status,'operation_review',JSON.stringify(peakReview).slice(0,6000));
+    const peakApplied=await applyPlanOperation(w,peakReview,{accepted:true,fingerprint:peakReview.approvalFingerprint});
+    assert.equal(peakApplied.status,'operation_applied_for_persistence',JSON.stringify(peakApplied).slice(0,5000));w=peakApplied.workspace;
+    const peakId=peakReview.proposal.plan.id;
+    assert.deepEqual(w.plans[0].weeks.map(x=>x.audit.workingSets),[96,96,72,72,48,48]);
+    const badTaper=structuredClone(w.plans[0]);badTaper.weeks.at(-1).sessions[0].exercises[0].prescription.rir=1;
+    assert.equal(validPlannedCustomRows(badTaper),false);
+    const badRoster=structuredClone(w.plans[0]);badRoster.weeks.at(-1).sessions[0].exercises.reverse();
+    assert.equal(validPlannedCustomRows(badRoster),false);
+    const peakDates=[...dates.slice(0,4),...copyDates.slice(0,2)];
+    for(const [i,weekDates] of peakDates.entries()){
+        if(i===4)await finiteChecks(weekDates[0],peakId);
+        for(const [j,date] of weekDates.entries())train(date,'independent-finite-peak-'+i+'-'+j,{first:i===0,trainingPlanId:peakId});
+    }
+    assert.equal(w.finishedWorkouts.length,18);
+    assert.equal(w.coachingReceipts.reduce((n,r)=>n+r.sets.length,0),432);
+    assert.ok(w.plans[0].weeks.at(-1).sessions.every(s=>s.exercises.every(e=>e.prescription.rir>=4)));
+    console.log('M3E_INDEPENDENT_FINITE_PEAK',JSON.stringify({actualWorkouts:18,actualSets:432,weeklySets:[96,96,72,72,48,48],
+        terminalRirFloor:4,customIsolationRetained:true,noTaperRefused:true,forgedEffortRefused:true,forgedRosterRefused:true,optimizeRefresh:true}));
 });

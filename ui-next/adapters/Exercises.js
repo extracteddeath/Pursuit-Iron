@@ -6,6 +6,7 @@
 // "Never suggest" is a plan preference (excludedExerciseIds) — see ENGINE-HANDOFF.
 import {Adapter} from '../board.js';
 import {EXERCISES} from '../../modules/next-engine/exercise-db.js';
+import {matches,activeCount} from '../models/exercise-filters.mjs';
 
 const words=s=>String(s??'').replace(/[_-]+/g,' ').replace(/\b\w/g,c=>c.toUpperCase());
 const GROUP={chest:'Chest',back:'Back',lats:'Back',upper_back:'Back',traps:'Back',quads:'Legs',hamstrings:'Legs',glutes:'Legs',calves:'Legs',adductors:'Legs',abductors:'Legs',
@@ -14,7 +15,7 @@ const e1=(w,r)=>r<=10&&w>0?(r===1?w:w*(30+r)/30):0;
 const abbr=n=>n.split(/[\s-]+/).filter(w=>/^[A-Za-z]/.test(w)).slice(0,2).map(w=>w[0].toUpperCase()).join('')||'EX';
 
 export class ExercisesAdapter extends Adapter{
-    constructor(ctx){super(ctx);this.state={f:'All',sel:-1,q:'',tab:0,variant:null};this.hist=null;this.gyms=null;}
+    constructor(ctx){super(ctx);this.state={f:'All',sel:-1,q:ctx.params?.q??'',tab:0,variant:null};this.hist=null;this.gyms=null;}
     mount(){void this.load();}
     async load(){
         const [h,g]=await Promise.all([this.fetch(rev=>this.session.readHistory({workspaceRevision:rev,limit:50})),this.fetch(rev=>this.session.readGymDashboard({workspaceRevision:rev}))]);
@@ -45,7 +46,10 @@ export class ExercisesAdapter extends Adapter{
             const eq=(e.equipment??[]).filter(x=>!['bench','rack'].includes(x))[0];return [ms.join(' · '),eq?(/^machine/.test(eq)?'Machine':/^cable/.test(eq)?'Cable':words(eq)):'Bodyweight'].filter(Boolean).join(' · ').replace(/^./,c=>c.toUpperCase());};
         const qq=st.q.trim().toLowerCase();
         const fl=this.ctx.wide?['All','Today','Favorites','Chest','Back','Legs','Shoulders','Arms']:['All','Recent','Favorites','Chest','Back','Legs','Shoulders','Arms'];
-        const vis=all.filter(e=>(st.f==='All'||(st.f==='Recent'?recent.includes(e.id):st.f==='Today'?today.has(e.id):st.f==='Favorites'?favs.has(e.id):groupOf(e)===st.f))&&
+        const fctx={favs,recent:new Set(recent),here:null};
+        {const gs=this.gyms?.registry?.gyms??[],g0=gs.find(g=>g.active)??gs[0];if(g0)fctx.here=new Set(g0.movements?.map(m=>m.exerciseId));}
+        const nf=activeCount();
+        const vis=all.filter(e=>(!nf||matches(e,fctx))&&(st.f==='All'||(st.f==='Recent'?recent.includes(e.id):st.f==='Today'?today.has(e.id):st.f==='Favorites'?favs.has(e.id):groupOf(e)===st.f))&&
             (!qq||(e.name+' '+meta(e)).toLowerCase().includes(qq)))
             .sort((a,b)=>(today.has(b.id)-today.has(a.id))||(favs.has(b.id)-favs.has(a.id))||((freq.get(b.id)??0)-(freq.get(a.id)??0))||a.name.localeCompare(b.name));
         const shown=vis.slice(0,80);
@@ -82,8 +86,10 @@ export class ExercisesAdapter extends Adapter{
             q:st.q,search:e=>this.setState({q:e.target.value,sel:-1,selId:null}),setQ:e=>this.setState({q:e.target.value,sel:0,selId:null}),
             searchPh:'Search '+all.length+' exercises',empty:vis.length===0,none:vis.length===0,
             countTxt:qq?vis.length+(vis.length===1?' match':' matches'):vis.length+(gym?' · '+gym.label:''),
-            filters:fl.map(l=>({l,p:l===st.f?'true':'false',r:l===st.f?'12px':'999px',bg:l===st.f?'var(--p)':'var(--sch)',fg:l===st.f?'var(--op)':'var(--os)',pick:()=>this.setState({f:l,sel:-1,selId:null})})),
-            fl:fl.map(t=>({t,on:t===st.f?'true':'false',r:t===st.f?'12px':'999px',bg:t===st.f?'var(--p)':'var(--sch)',fg:t===st.f?'var(--op)':'var(--os)',pick:()=>this.setState({f:t,sel:0,selId:null})})),
+            filters:[{l:nf?'Filters · '+nf:'Filters',p:nf?'true':'false',r:nf?'12px':'999px',bg:nf?'var(--p)':'var(--sch)',fg:nf?'var(--op)':'var(--os)',pick:()=>this.ctx.go('ExerciseFilters')},
+                ...fl.map(l=>({l,p:l===st.f?'true':'false',r:l===st.f?'12px':'999px',bg:l===st.f?'var(--p)':'var(--sch)',fg:l===st.f?'var(--op)':'var(--os)',pick:()=>this.setState({f:l,sel:-1,selId:null})}))],
+            fl:[{t:nf?'Filters · '+nf:'Filters',on:nf?'true':'false',r:nf?'12px':'999px',bg:nf?'var(--p)':'var(--sch)',fg:nf?'var(--op)':'var(--os)',pick:()=>this.ctx.go('ExerciseFilters')},
+                ...fl.map(t=>({t,on:t===st.f?'true':'false',r:t===st.f?'12px':'999px',bg:t===st.f?'var(--p)':'var(--sch)',fg:t===st.f?'var(--op)':'var(--os)',pick:()=>this.setState({f:t,sel:0,selId:null})}))],
             list:shown.map((e,i)=>({n:e.name,m:meta(e),ab:abbr(e.name),today:today.has(e.id),fav:favs.has(e.id),tint:tints[i%3],open:()=>this.setState({sel:i,selId:e.id,variant:null})})),
             vis:shown.map((e,i)=>({n:e.name,m:meta(e),ab:abbr(e.name),today:today.has(e.id),e1:best.get(e.id)?Math.round(best.get(e.id)):'—',tint:tints[i%3],
                 cur:e.id===selEx?.id?'true':'false',bg:e.id===selEx?.id?'var(--pc)':'transparent',rad:e.id===selEx?.id?'20px':'16px',pick:()=>this.setState({sel:i,selId:e.id,tab:0,variant:null})})),

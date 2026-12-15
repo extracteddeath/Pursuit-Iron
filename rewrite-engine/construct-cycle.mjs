@@ -359,7 +359,7 @@ export function constructCycle(input,{reviewedPersonalPairPeakTaper=false}={}){
                 const allowed=contract.options.filter(o=>protectedIds.has(o.id)||identityMatches(o));
                 // Only retry when the prior solution introduced a novel slot;
                 // never remove authored/protected options to force retention.
-                const hasNovel=result.proposal.rows.some(r=>!prior.has(r.optionId)&&!protectedIds.has(r.optionId));
+                const hasNovel=result.proposal.rows.some(r=>!identityMatches(currentOptions.get(r.optionId))&&!protectedIds.has(r.optionId));
                 if(hasNovel&&allowed.length){
                     const semantic=policy.semanticPeakSlotRetry===true&&index>0;
                     const focusIds=new Set(requirements.map(t=>t.id));
@@ -398,6 +398,40 @@ export function constructCycle(input,{reviewedPersonalPairPeakTaper=false}={}){
                             return audit.status==='pass'?{status:'constructed_for_review',proposal:{rows,audit},
                                 evidence:{...result.evidence,localPeakSlotExchange:true}}:null;
                         };
+                        // A familiar exercise can have moved to a different
+                        // lower day. Try exact exercise-dose relocations and
+                        // reciprocal day exchanges before changing exercise
+                        // identity. Both rows must be eligible on their
+                        // destination days; no protected slot can be moved.
+                        function* relocate(rows,id,familiarOnly){
+                            const from=rows.find(r=>r.optionId===id);
+                            if(!from)return;
+                            const source=byId.get(id);
+                            for(const to of contract.options){
+                                if(protectedIds.has(to.id)||to.dayId===source.dayId||
+                                    to.exerciseId!==source.exerciseId||
+                                    (familiarOnly&&!identityMatches(to)))continue;
+                                if(rows.some(r=>r.optionId===to.id)||
+                                    from.sets<to.minimumVisitSets||from.sets>to.maximumSets)continue;
+                                yield rows.map(r=>r.optionId===id?{optionId:to.id,sets:from.sets}:r)
+                                    .sort((a,b)=>a.optionId<b.optionId?-1:a.optionId>b.optionId?1:0);
+                            }
+                        }
+                        for(const n of novel)for(const first of relocate(initial,n.optionId,true)){
+                            if(++checked>128)break;
+                            const single=review(first);
+                            if(single)yield single;
+                            for(const other of novel){
+                                if(other.optionId===n.optionId)continue;
+                                for(const rows of relocate(first,other.optionId,false)){
+                                    if(++checked>128)break;
+                                    const candidate=review(rows);
+                                    if(candidate)yield candidate;
+                                }
+                                if(checked>128)break;
+                            }
+                        }
+                        checked=0;
                         for(const n of novel)for(const rows of replacements(initial,n.optionId)){
                             if(++checked>256)return;
                             const candidate=review(rows);

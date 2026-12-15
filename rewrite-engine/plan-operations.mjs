@@ -770,10 +770,11 @@ async function reviewIndependentPeakExit(workspace,request,source,{historicalRep
     if(evidence)return refuse(evidence);
     // Reproduce every prior reviewed phase decision on its own historical
     // boundary, not simply trust equal dose or persisted hash strings.
-    if(!historicalReplay)for(const round of rotation.rounds){
-        const first=source.weeks.indexOf(round[0]),end=first+round.length,
-            prefix=source.weeks.slice(0,first),native=round[0].coachPhaseDecision.nativeReplay;
-        const boundary=independentHistoricalBoundary(source,native.sourcePlanRevision,prefix);
+    if(!historicalReplay)for(const round of rotation.decisionBlocks){
+        const first=source.weeks.indexOf(round[0]),prefix=source.weeks.slice(0,first),
+            decision=round[0].coachPhaseDecision??round[0].coachRecoveryDecision??round[0].coachMaintenanceDecision,
+            revision=decision.nativeReplay?.sourcePlanRevision??decision.sourcePlanRevision;
+        const boundary=independentHistoricalBoundary(source,revision,prefix);
         if(!boundary)return refuse('HISTORICAL_PHASE_LINEAGE');
         const ids=new Set(prefix.map(w=>w.id));
         boundary.calendar.entries=boundary.calendar.entries.filter(e=>ids.has(e.weekId));
@@ -787,9 +788,12 @@ async function reviewIndependentPeakExit(workspace,request,source,{historicalRep
             finishedWorkouts:(workspace.finishedWorkouts??[]).filter(w=>w.issuance?.planId!==source.id||ids.has(w.issuance.weekId)),
             coachingReceipts:(workspace.coachingReceipts??[]).filter(r=>r.planId!==source.id||ids.has(r.weekId))};
         const historicalSaved={...saved,construction:{...saved.construction,preferences:structuredClone(boundary.preferences)}};
-        const replay=await reviewIndependentPeakExitReconstruction(historic,{operation:'optimize',sourcePlanId:source.id,
+        const reconstruction={operation:'optimize',sourcePlanId:source.id,
             expectedWorkspaceRevision:workspace.revision,expectedPlanRevision:projected.revision,targetPolicyVersion:source.policyVersion,
-            construction:historicalSaved.construction,recordConstructionRecipe:true,scopeWeekIds:round.map(w=>w.id)},projected,historicalSaved,first);
+            construction:historicalSaved.construction,recordConstructionRecipe:true,scopeWeekIds:round.map(w=>w.id)};
+        const replay=round[0].coachPhaseDecision?
+            await reviewIndependentPeakExitReconstruction(historic,reconstruction,projected,historicalSaved,first):
+            await reviewRenewedPersonalReconstruction(historic,reconstruction,projected,historicalSaved);
         if(replay.status!=='operation_unchanged'||replay.evidence?.exactDecisionReplayed!==true)
             return refuse({reason:'HISTORICAL_PHASE_REPLAY',detail:replay.detail??replay.reason});
     }

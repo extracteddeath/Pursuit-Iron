@@ -2632,20 +2632,51 @@ async function reviewOriginalRoundRestart(workspace,request,source){
     if(saved.status!=='saved_construction_ready'||saved.futureOnly!==true)
         return refuse('HISTORICAL_ORIGINAL_RECIPE_REQUIRED');
     const keys=saved.construction.input.phases.flatMap(p=>Array.from({length:p.weeks},(_,i)=>[p.id,p.phase,i+1]));
-    const count=keys.length,prefix=source.weeks.slice(0,count),last=source.weeks.at(-1);
-    // First slice only: exactly one reviewed ordinary maintenance append.
-    // The original entire round is independently verified, not guessed.
-    if(!count||source.weeks.length!==count+1||prefix.some((w,i)=>w.status!=='completed'||
-        !same([w.blockId,w.phase,w.weekInBlock],keys[i]))||last.status!=='planned'||
-        last.coachMaintenanceDecision?.action!=='review_maintain_structure')
-        return refuse('EXACT_FIRST_MAINTENANCE_BOUNDARY_REQUIRED');
-    const replay=await reviewRenewedOrdinaryReconstruction(workspace,{operation:'optimize',sourcePlanId:source.id,
-        expectedWorkspaceRevision:workspace.revision,expectedPlanRevision:source.revision,targetPolicyVersion:source.policyVersion,
-        scopeWeekIds:[last.id]},catalog);
-    if(replay.status!=='operation_unchanged'||replay.evidence?.maintenanceDecisionReplayed!==true)
-        return refuse(replay.detail??replay.reason);
-    const evidenceProblem=await exactOrdinaryMaintenanceEvidence(workspace,source,prefix);
+    const count=keys.length,prefix=source.weeks.slice(0,count),last=source.weeks.at(-1),
+        renewals=source.weeks.slice(count),completed=source.weeks.slice(0,-1);
+    // Original-round identity is independent of the appended rounds.
+    // For a chain, support bounded, unarchived flexible maintenance only.
+    // Strict calendar history needs its own exact scheduling replay.
+    if(!count||!renewals.length||prefix.some((w,i)=>w.status!=='completed'||
+        !same([w.blockId,w.phase,w.weekInBlock],keys[i])||w.coachMaintenanceDecision!==undefined)||
+        completed.some(w=>w.status!=='completed')||last.status!=='planned'||
+        renewals.some((w,i)=>w.coachMaintenanceDecision?.action!=='review_maintain_structure'||
+            (i>0&&(w.coachMaintenanceDecision.sourcePlanRevision<=renewals[i-1].coachMaintenanceDecision.sourcePlanRevision||
+                w.coachMaintenanceDecision.asOf<=renewals[i-1].coachMaintenanceDecision.asOf))))
+        return refuse('EXACT_ORDINARY_MAINTENANCE_BOUNDARY_REQUIRED');
+    if(renewals.length>1&&(renewals.length>8||source.calendar.mode!=='flexible'||
+        source.calendar.entries.some(e=>e.recoveredSkips?.length)))
+        return refuse('CHAINED_RESTART_REQUIRES_BOUNDED_FLEXIBLE_HISTORY');
+    const evidenceProblem=await exactOrdinaryMaintenanceEvidence(workspace,source,completed);
     if(evidenceProblem)return refuse(evidenceProblem);
+    for(let i=count;i<source.weeks.length;i++){
+        const week=source.weeks[i],decision=week.coachMaintenanceDecision;
+        let evidenceWorkspace=workspace,reviewPlan=source;
+        if(i<source.weeks.length-1){
+            // This is a read-only historical replay projection, not a
+            // rollback of completed work. Actual completions and receipts
+            // were verified above. Rebuild the exact pre-issuance flexible
+            // calendar from its completed predecessor, then independently
+            // replay the native decision against only its prior evidence.
+            const earlier=source.weeks.slice(0,i),ids=new Set(earlier.map(w=>w.id));
+            const boundary={...structuredClone(source),revision:decision.sourcePlanRevision,
+                weeks:structuredClone(earlier)};
+            boundary.calendar.entries=boundary.calendar.entries.filter(e=>ids.has(e.weekId));
+            reviewPlan={...structuredClone(boundary),revision:decision.sourcePlanRevision+1,
+                weeks:[...structuredClone(earlier),{...structuredClone(week),status:'planned'}]};
+            const calendar=extendCalendar(boundary,reviewPlan);
+            if(calendar.status!=='calendar_ready')return refuse('EXACT_HISTORICAL_MAINTENANCE_CALENDAR_REQUIRED');
+            reviewPlan.calendar=calendar.calendar;
+            evidenceWorkspace={...workspace,plans:workspace.plans.map(p=>p.id===source.id?reviewPlan:p),
+                finishedWorkouts:(workspace.finishedWorkouts??[]).filter(w=>w.issuance?.planId!==source.id||ids.has(w.issuance.weekId)),
+                coachingReceipts:(workspace.coachingReceipts??[]).filter(r=>r.planId!==source.id||ids.has(r.weekId))};
+        }
+        const replay=await reviewRenewedOrdinaryReconstruction(evidenceWorkspace,{operation:'optimize',sourcePlanId:source.id,
+            expectedWorkspaceRevision:workspace.revision,expectedPlanRevision:reviewPlan.revision,targetPolicyVersion:source.policyVersion,
+            scopeWeekIds:[week.id]},catalog);
+        if(replay.status!=='operation_unchanged'||replay.evidence?.maintenanceDecisionReplayed!==true)
+            return refuse(replay.detail??replay.reason);
+    }
     const original={...structuredClone(source),weeks:structuredClone(prefix)};
     const ids=new Set(prefix.map(w=>w.id));
     original.calendar.entries=original.calendar.entries.filter(e=>ids.has(e.weekId));
@@ -2668,7 +2699,8 @@ async function reviewOriginalRoundRestart(workspace,request,source){
     return envelopeReview(workspace,request,source,plan,copy.proposal.diff,null,{
         constructionRequest:structuredClone(request),restartScope:'original_round',
         originalWeekIds:prefix.map(w=>w.id),originalRoundWeeks:count,sourceActiveWeeks:source.weeks.length,
-        excludedRenewalWeekIds:[last.id],sourceHistoryPreserved:true,maintenanceDecisionReplayed:true,
+        excludedRenewalWeekIds:renewals.map(w=>w.id),sourceHistoryPreserved:true,maintenanceDecisionReplayed:true,
+        ...(renewals.length>1?{maintenanceDecisionsReplayed:renewals.length}:{}),
         sourceRecipeFingerprint:await fingerprint(source.constructionRecipe),mayAutoApply:false});
 }
 

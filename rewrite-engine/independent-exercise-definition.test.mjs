@@ -1224,6 +1224,10 @@ test('independent guided Custom compound and isolation roster preserves advanced
             if(peakRestoring){
                 assert.equal(recovery.planId,trainingPlanId);assert.equal(productive.planId,trainingPlanId);
                 assert.equal(recovery.progressionContext.phase,'peak');assert.equal(productive.progressionContext.phase,'strength_accumulation');
+                const weekIndex=p.weeks.findIndex(x=>x.id===week.id),terminal=p.weeks[weekIndex-1],
+                    firstPeak=p.weeks.findIndex(x=>x.blockId===terminal.blockId),productiveWeek=p.weeks[firstPeak-1];
+                assert.equal(recovery.weekId,terminal.id);assert.equal(productive.weekId,productiveWeek.id);
+                assert.equal(recovery.dayId,day.dayId);assert.equal(productive.dayId,day.dayId);
                 assert.equal(binding.sourcePlanId,undefined);
                 const forged=structuredClone(q);forged.equipment.find(x=>x.slotId===slotId).restoration={approved:true,recoveryReceiptId,productiveReceiptId:recoveryReceiptId};
                 const refused=startScheduledWorkout(w,forged);
@@ -1277,6 +1281,15 @@ test('independent guided Custom compound and isolation roster preserves advanced
                 assert.ok(choice.restoration,choice.slotId);
                 assert.equal(reviewed?.reason,'RESTORE_PRE_PEAK_ACCESSORY_BASELINE',choice.slotId);
                 assert.equal(reviewed?.referenceId,choice.restoration.productiveReceiptId,choice.slotId);
+                const source=w.coachingReceipts.find(r=>r.receiptId===reviewed.referenceId);
+                const targets=issued.workspace.activeWorkout.issuance.exercises.find(e=>e.identity.slotId===choice.slotId).targets.filter(t=>t.kind==='working');
+                const observed=[...source.sets].sort((a,b)=>a.position-b.position),capacity=t=>Math.round(t.load*100)*(30+t.reps+t.rir);
+                const weakest=observed.reduce((a,b)=>capacity(a)<=capacity(b)?a:b);
+                assert.ok(targets.length>observed.length,choice.slotId);
+                for(const [i,target] of targets.entries()){
+                    assert.ok(target.load<=(observed[i]??weakest).load,choice.slotId);
+                    assert.ok(capacity(target)<=capacity(weakest),choice.slotId);
+                }
             }
         }
         peakRestorationApprovals+=peakApprovals;
@@ -1743,11 +1756,24 @@ test('independent guided Custom compound and isolation roster preserves advanced
         assert.notEqual((await reviewPlanOperation(forgedHistory,reviewed.review.proposal.transition.coachPhaseRequest)).status,'operation_review');
         assert.equal((await screen.acceptPlanSettings({accepted:true,fingerprint:reviewed.review.approvalFingerprint})).status,'transaction_committed');
         await finiteChecks(day,guidedPeakId);
+        const committed=structuredClone(w);w=JSON.parse(JSON.stringify(w));
+        const cold=finiteOpen(day);await cold.read();
+        const undo=await cold.readPlanUndo({workspaceRevision:w.revision});
+        assert.equal(undo.status,'plan_undo_available');
+        assert.equal((await cold.undoPlanSettings({workspaceRevision:w.revision,operationId:undo.operationId,accepted:true})).status,'transaction_undone');
+        assert.deepEqual(w.plans,before.plans.map(p=>({...p,revision:p.revision+2})));
+        assert.deepEqual(w.finishedWorkouts,before.finishedWorkouts);
+        assert.deepEqual(w.coachingReceipts,before.coachingReceipts);
+        w=committed;
+        const priorApprovals=peakRestorationApprovals;
         for(const [i,weekDates] of step.dates.entries())for(const [j,date] of weekDates.entries())
             train(date,'independent-recurrent-phase-'+index+'-'+i+'-'+j,{peakRestoring:step.phase==='hypertrophy_accumulation'&&i===0,trainingPlanId:guidedPeakId});
         assert.deepEqual(w.finishedWorkouts.slice(0,before.finishedWorkouts.length),before.finishedWorkouts);
         assert.deepEqual(w.coachingReceipts.slice(0,before.coachingReceipts.length),before.coachingReceipts);
-        recurrent.push({phase:step.phase,workingSets:step.sets,actualWorkouts:6,priorDecisionForgeryRefused:true});
+        const approvals=peakRestorationApprovals-priorApprovals;
+        assert.equal(approvals,step.phase==='hypertrophy_accumulation'?24:0);
+        recurrent.push({phase:step.phase,workingSets:step.sets,actualWorkouts:6,priorDecisionForgeryRefused:true,
+            restorationApprovals:approvals,exactPrePeakCapacity:true,coldUndo:true});
     }
     assert.equal(peakRestorationApprovals,48);
     assert.equal(w.finishedWorkouts.length,42);assert.equal(w.coachingReceipts.reduce((n,r)=>n+r.sets.length,0),1056);

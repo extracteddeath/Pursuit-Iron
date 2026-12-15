@@ -1625,6 +1625,7 @@ export async function reviewAutomaticMinorCoachAdjustment(workspace,{planId,expe
             workspace.activeWorkout||!int(asOf,1,Number.MAX_SAFE_INTEGER)||!key(blockId))
             return fail('AUTOMATIC_MINOR_COACH_STALE_OR_ACTIVE');
         const source=workspace.plans.find(p=>p.id===planId);
+        if(source?.libraryDisposition!==undefined)return fail('PROGRAM_NOT_IN_ACTIVE_LIBRARY');
         if(source?.continuous?.minorAutoEnabled!==true||source.continuous.preset!=='auto_coach'||
             !source.continuous.permissions.volume||!source.continuous.proposalSize)
             return fail('AUTOMATIC_MINOR_COACH_OPT_IN_REQUIRED');
@@ -1955,6 +1956,7 @@ export async function reviewRenewedOrdinaryReconstruction(workspace,request,cata
             return refuse('INVALID_OR_STALE_RECONSTRUCTION');
         const source=workspace.plans.find(p=>p.id===request.sourcePlanId),last=source?.weeks.at(-1),
             prefix=source?planWeekHistory(source).slice(0,-1):[];
+        if(source?.libraryDisposition!==undefined)return refuse('PROGRAM_NOT_IN_ACTIVE_LIBRARY');
         if(source&&last?.renewedTopologyDecision)
             return await reviewRenewedTopologyReconstruction(workspace,request,source,catalog);
         if(source&&last?.futureIntentDecision)
@@ -2553,8 +2555,9 @@ async function reviewLibraryDisposition(workspace,request,source){
         return fail('LIBRARY_DISPOSITION_REQUIRES_INACTIVE_PLAN');
     const allowed=['operation','sourcePlanId','expectedWorkspaceRevision','expectedPlanRevision','targetPolicyVersion','libraryAction'];
     if(Object.keys(request).some(k=>!allowed.includes(k)))return fail('EXACT_LIBRARY_DISPOSITION_REQUEST_REQUIRED');
-    const selected=workspace.selectedTrainingPlanId??workspace.legacyLibraryMaterialization?.selectedPlanId??
-        (workspace.plans.filter(p=>!p.libraryDisposition).length===1?workspace.plans.find(p=>!p.libraryDisposition)?.id:null);
+    const visible=workspace.plans.filter(p=>!p.libraryDisposition),validId=id=>visible.some(p=>p.id===id)?id:null;
+    const selected=validId(workspace.selectedTrainingPlanId)??validId(workspace.legacyLibraryMaterialization?.selectedPlanId)??
+        (visible.length===1?visible[0].id:null);
     const prior=source.libraryDisposition??'visible',action=request.libraryAction;
     if(!['archive','restore','delete'].includes(action)||prior==='deleted'||action==='restore'&&prior!=='archived'||
         action==='archive'&&prior!=='visible'||action!=='restore'&&selected===source.id)

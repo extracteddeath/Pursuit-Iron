@@ -187,7 +187,7 @@ export async function openBrowserWorkspaceStore({indexedDB,ownership,authorityGu
             const id=x=>typeof x==='string'&&/^(stable|experimental)-[1-9][0-9]*-[a-f0-9]{40}$/.test(x);
             const valid=x=>x?.schema===1&&id(x.active)&&id(x.previous)&&x.active!==x.previous&&
                 /^[a-f0-9]{64}$/.test(x.activeManifest??'')&&/^[a-f0-9]{64}$/.test(x.previousManifest??'')&&
-                x.workspaceSchema===1&&/^[a-f0-9]{64}$/.test(x.token??'')&&['probation','healthy','rolled_back'].includes(x.state);
+                x.workspaceSchema===1&&/^[a-f0-9]{64}$/.test(x.token??'')&&Number.isSafeInteger(x.bootDeadline)&&x.bootDeadline>0&&['probation','healthy','rolled_back'].includes(x.state);
             if(!/^[a-f0-9]{64}$/.test(token??'')||!valid(next)||next.token!==token||
                 !Number.isSafeInteger(expected?.revision)||! /^[a-f0-9]{64}$/.test(expected?.fingerprint??''))
                 fail('INVALID_REHEARSAL_CODE_POINTER');
@@ -203,7 +203,7 @@ export async function openBrowserWorkspaceStore({indexedDB,ownership,authorityGu
                 prior.token!==token&&next.previous===prior.active&&next.previousManifest===prior.activeManifest&&
                 newer(next.active,prior.active);
             if(!(prior===null&&next.state==='probation'&&newer(next.active,next.previous)||
-                freshRotation||valid(prior)&&prior.token===token&&prior.state==='probation'&&
+                freshRotation||valid(prior)&&prior.token===token&&prior.bootDeadline===next.bootDeadline&&prior.state==='probation'&&
                 (next.state==='healthy'&&samePair||next.state==='rolled_back'&&reversed)))
                 fail('INVALID_REHEARSAL_CODE_TRANSITION');
             const w=await decode(await readRaw());

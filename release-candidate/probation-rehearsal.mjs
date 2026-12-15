@@ -98,3 +98,27 @@ export async function finishRehearsalSelection({locks,store,journal,incumbent,st
         return {status:'selection_finished',releaseId:selection.active,mayActivate:false};
     });}catch{return refuse('TERMINAL_SELECTION_INTERRUPTED');}
 }
+
+// Called by the isolated recovery owner on cold startup, before any
+// ordinary training writer is admitted. A waiting probation remains
+// read-only. A rolled-back selection needs its retained app booted before
+// the caller elects to finish; do not silently authorize another writer.
+export async function recoverRehearsalStartup(args={}){
+    try{
+        const {store,journal}=args;
+        const pointer=await store.readRehearsalCodePointer(),barrier=await store.readAppUpdateBarrier();
+        const record=await journal.read();
+        if(!pointer)return barrier||['locked','reserved'].includes(record?.state)?
+            refuse('UNRESOLVED_UPDATE_RESERVATION'):{status:'startup_no_selection',mayActivate:false};
+        if(pointer.state==='probation'){
+            const outcome=await settleRehearsalProbation(args);
+            if(outcome.status==='probation_pending')return outcome;
+            if(outcome.status==='probation_rolled_back')
+                return {...outcome,status:'startup_rollback_boot_required'};
+            if(outcome.status!=='probation_healthy')return outcome;
+        }else if(pointer.state==='rolled_back'&&barrier!==null)
+            return {status:'startup_rollback_boot_required',releaseId:pointer.active,mayActivate:false};
+        else if(!['healthy','rolled_back'].includes(pointer.state))return refuse('STARTUP_SELECTION_INVALID');
+        return finishRehearsalSelection(args);
+    }catch{return refuse('STARTUP_RECOVERY_FAILED');}
+}

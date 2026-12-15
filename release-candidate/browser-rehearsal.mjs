@@ -516,7 +516,8 @@ try{
                         const locked=await reserveUpdateHandoff(args()),r=await journal.read();
                         if(locked.status!=='update_handoff_locked')throw Error('fresh reservation failed');
                         const pending={...pointer,token:r.reservation.token,bootDeadline:Date.now()+180000};
-                        if(!await store.transitionRehearsalCodePointer({expected:freshExpected,token:pending.token,prior,next:pending}))
+                        const w=await store.read(),expected={revision:w.revision,fingerprint:await fingerprint(w)};
+                        if(!await store.transitionRehearsalCodePointer({expected,token:pending.token,prior,next:pending}))
                             throw Error('fresh probation pointer failed');
                         return pending;
                     };
@@ -533,6 +534,56 @@ try{
                     await reopen();
                     const finishedFailed=await finishRehearsalSelection(settleArgs());
                     const failedArchive=await journal.readArchive(failedPointer.token);
+                    // Real engine commands on the recovered stable package,
+                    // actual authoritative IndexedDB, synthetic gym and workout.
+                    const {createBrowserTrainingController}=await import('/rewrite-engine/browser-training-controller.mjs');
+                    const {createTrainingScreenSession}=await import('/rewrite-engine/browser-training-screen.mjs');
+                    const {restoreWorkout,workoutReceipts}=await import('/rewrite-engine/session-runtime.mjs');
+                    const controller=createBrowserTrainingController(store);
+                    const trainingPrior=await store.read(),gymView=await controller.readGyms();
+                    const gymId='rc-rollback-gym',exerciseId='db_curl',equipmentInstanceId='rc-dumbbells',attachmentId='none';
+                    const gym={id:gymId,label:'Synthetic rollback rehearsal',active:true,equipment:['dumbbell'],
+                        stocks:[{id:'rc-stock',label:'Dumbbells',inventory:{kind:'exact',unit:'lb',loads:[15,20,25]}}],
+                        movements:[{exerciseId,defaultId:equipmentInstanceId,variants:[{id:equipmentInstanceId,label:'Dumbbells',
+                            active:true,stockId:'rc-stock',attachments:[attachmentId],defaultAttachmentId:attachmentId}]}]};
+                    const gymRequest={operationId:'rc-rollback-gym-review',expectedWorkspaceRevision:trainingPrior.revision,
+                        expectedRegistryRevision:gymView.registry.revision,defaultGymId:gymId,gyms:[...gymView.registry.gyms,gym]};
+                    const gymReview=await controller.reviewGyms(gymRequest);
+                    const gymSaved=await controller.saveGyms({request:gymRequest,review:gymReview,
+                        approval:{accepted:true,fingerprint:gymReview.approvalFingerprint}});
+                    if(gymSaved.status!=='gym_registry_update_ready')throw Error('rollback gym: '+JSON.stringify(gymSaved));
+                    const baseTime=Date.now(),timebaseId=crypto.randomUUID();let elapsedMs=0;
+                    const session=createTrainingScreenSession(controller,{newId:()=>crypto.randomUUID(),
+                        today:()=>new Date(baseTime).toISOString().slice(0,10),
+                        clock:()=>({timebaseId,wallMs:baseTime+elapsedMs,elapsedMs})});
+                    const currentScreen=await session.read();
+                    const targets=[{load:20,unit:'lb',reps:12,rir:2,restSeconds:60},{load:20,unit:'lb',reps:11,rir:2,restSeconds:60}];
+                    const workoutReview=await session.reviewFreestyleStart({workspaceRevision:currentScreen.workspaceRevision,
+                        choices:[{exerciseId,gymId,equipmentInstanceId,attachmentId,targets}]});
+                    const started=await session.acceptFreestyleStart({review:workoutReview,accepted:true});
+                    if(started.status!=='training_ready')throw Error('rollback start: '+JSON.stringify(started));
+                    const workoutId=(await store.read()).activeWorkout.workoutId;
+                    for(const target of targets){
+                        elapsedMs+=120000;
+                        const w=await store.read(),row=w.activeWorkout.rows.find(r=>r.kind==='working'&&r.status==='pending');
+                        const completed=await session.event({workspaceRevision:w.revision,workoutRevision:w.activeWorkout.revision,
+                            type:'complete',rowId:row.id,actual:{load:target.load,unit:target.unit,reps:target.reps,rir:target.rir,rirSource:'reported'}});
+                        if(completed.status!=='training_ready')throw Error('rollback set: '+JSON.stringify(completed));
+                    }
+                    elapsedMs+=120000;
+                    const active=await store.read();
+                    const finished=await session.event({workspaceRevision:active.revision,workoutRevision:active.activeWorkout.revision,type:'finish'});
+                    if(finished.status!=='training_ready')throw Error('rollback finish: '+JSON.stringify(finished));
+                    await reopen();
+                    const trainingAfter=await store.read(),workout=trainingAfter.finishedWorkouts.find(w=>w.workoutId===workoutId);
+                    const receipt=workoutReceipts(workout),savedReceipts=trainingAfter.coachingReceipts.filter(r=>r.workoutId===workoutId);
+                    const trainingFingerprint=await fingerprint(trainingAfter);
+                    const workoutProof={started:true,finished:true,workingSets:workout.rows.filter(r=>r.kind==='working'&&r.status==='performed').length,
+                        replay:restoreWorkout(workout).status==='session_ready',
+                        exactReceipts:receipt.status==='receipts_ready'&&receipt.receipts.length>0&&
+                            JSON.stringify(receipt.receipts)===JSON.stringify(savedReceipts),
+                        priorHistoryPreserved:JSON.stringify(trainingAfter.finishedWorkouts.filter(w=>w.workoutId!==workoutId))===JSON.stringify(trainingPrior.finishedWorkouts??[]),
+                        noActiveWorkout:!trainingAfter.activeWorkout,revisionAdvanced:trainingAfter.revision>trainingPrior.revision};
                     const healthyPointer=await newAttempt(failedSelection);
                     const healthyApp=await observeFull(p.toRelease);
                     const healthySettlement=await settleRehearsalProbation(settleArgs());
@@ -547,7 +598,7 @@ try{
                         finishedHealthy:finishedHealthy.status==='selection_finished',
                         healthyBackupRetained:healthyArchive?.selection.state==='healthy'&&!!healthyArchive.record.encryptedBackup,
                         pendingCleared:await journal.read()===null,barrierCleared:await store.readAppUpdateBarrier()===null,
-                        trainingUnchanged:await fingerprint(await store.read())===freshExpected.fingerprint};
+                        trainingUnchanged:await fingerprint(await store.read())===trainingFingerprint,workoutProof};
 
                     const repeatedProof={cleared:cleared.status==='prepared_update_discarded',
                         freshPrepared:freshPrepared.status==='app_update_prepared',freshLocked:freshLocked.status==='update_handoff_locked',
@@ -565,7 +616,7 @@ try{
                         noRelock:noRelock.reason==='UPDATE_LOCK_MISSING_ABORT_REQUIRED',
                         aborted:aborted.status==='update_handoff_aborted',exactBefore,saved,
                         staleRefused:stale.reason==='UPDATE_REVIEW_STALE',
-                        noRewind:await fingerprint(await store.read())===await fingerprint(next),pointerProof,repeatedProof,terminalProof};
+                        noRewind:await fingerprint(await store.read())===trainingFingerprint,pointerProof,repeatedProof,terminalProof};
                 }finally{journal.close();staging.close();store.close();await ownership.release();}
             },{signed,current,pinnedKey,origin,actualInventory,incumbentEnvelope,incumbentInventory});
             assert.deepEqual(proof,{prepared:true,missingRefused:true,staged:true,interrupted:true,reserved:true,discardRefused:true,
@@ -578,7 +629,8 @@ try{
                     secondBegun:true,pendingBoot:true,secondRolled:true,returnedIncumbent:{exactRelease:true,unversionedRefused:true,mounted:true},secondAborted:true,exactNewerWorkspace:true},terminalProof:{failedApp:{shellRefused:true,recoveryShown:true},failedReceipt:true,
                     failedRollback:true,recoveredApp:{exactRelease:true,unversionedRefused:true,mounted:true},interruptedArchive:true,unlockedBeforeArchive:true,
                     finishedFailed:true,failedBackupRetained:true,healthyApp:{exactRelease:true,unversionedRefused:true,mounted:true},healthySettled:true,
-                    finishedHealthy:true,healthyBackupRetained:true,pendingCleared:true,barrierCleared:true,trainingUnchanged:true}});
+                    finishedHealthy:true,healthyBackupRetained:true,pendingCleared:true,barrierCleared:true,trainingUnchanged:true,
+                    workoutProof:{started:true,finished:true,workingSets:2,replay:true,exactReceipts:true,priorHistoryPreserved:true,noActiveWorkout:true,revisionAdvanced:true}}});
             console.log('IRON_INTERRUPTED_UPDATE_HANDOFF',JSON.stringify(proof));
         }
     }finally{await barrierContext.close();}

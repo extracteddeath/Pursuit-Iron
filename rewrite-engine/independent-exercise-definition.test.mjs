@@ -147,13 +147,18 @@ test('independent finite authored planned isolation uses exact reviewed dose and
             // 25 → 30 is a 20% physical stock jump, outside the ordinary
             // 10% increment ceiling. It must use the bounded rep-flex
             // bridge, with actual capacity evidence from the exact receipt.
-            const review=issued.reviews[0],bridge=review.evidence?.bridge;
+            const review=issued.reviews[0],rows=issued.workspace.activeWorkout.rows;
+            // The scheduled public review deliberately exposes the exact
+            // receipt and reason, not the private progression evidence.
+            // The actual issued bridge is the immutable execution authority.
+            const bridge=rows[0].issuedTarget.repBridge;
             assert.equal(review.reason,'REP_RANGE_BRIDGE',JSON.stringify(review));
-            assert.equal(bridge?.kind,'capacity_supported_increment',JSON.stringify(review));
+            assert.equal(bridge?.kind,'capacity_supported_increment',JSON.stringify(rows[0].issuedTarget));
             assert.equal(bridge.load,3000);assert.equal(loads[i],30);
             assert.equal(review.referenceId,w.coachingReceipts.at(-1).receiptId);
-            assert.ok(issued.workspace.activeWorkout.rows.every(r=>r.target.repBridge?.kind==='capacity_supported_increment'&&
-                r.target.reps===plan.weeks[i].sessions[0].exercises[0].prescription.reps[0]));
+            assert.ok(rows.every(r=>r.issuedTarget.repBridge?.kind==='capacity_supported_increment'&&
+                r.issuedTarget.repBridge.load===3000&&r.target.reps===plan.weeks[i].sessions[0].exercises[0].prescription.reps[0]));
+            assert.deepEqual(review.performanceReference.actualSets,w.coachingReceipts.at(-1).sets.map(s=>({position:s.position,load:s.load,reps:s.reps,rir:s.rir})));
         }
         else assert.ok(loads[i]<=loads[i-1]);
         w=JSON.parse(JSON.stringify(issued.workspace));assert.deepEqual(restoreWorkout(w.activeWorkout).state,w.activeWorkout);finish();

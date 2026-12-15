@@ -59,3 +59,42 @@ export async function settleRehearsalProbation(args={}){
             reason:healthy?null:receipt?.state==='failed'?'BOOT_FAILED':'BOOT_DEADLINE_EXPIRED',releaseId:next.active,mayActivate:false};
     });}catch{return refuse('PROBATION_RESOLUTION_FAILED');}
 }
+
+// Terminal code selection is durable before releasing writes. A crash in
+// the gap between release and archive can be replayed without requiring
+// the old workspace revision: never rewind subsequent training.
+export async function finishRehearsalSelection({locks,store,journal,incumbent,staging,envelope,pinnedKey,context}={}){
+    if(typeof locks?.request!=='function')return refuse('UPDATE_COORDINATOR_LOCK_REQUIRED');
+    try{return await locks.request('pursuit-iron:isolated-update-coordinator-v1',{mode:'exclusive',ifAvailable:true},async lock=>{
+        if(!lock)return refuse('UPDATE_COORDINATOR_BUSY');
+        const selection=await store.readRehearsalCodePointer(),record=await journal.read();
+        if(!['healthy','rolled_back'].includes(selection?.state))return refuse('TERMINAL_SELECTION_REQUIRED');
+        if(!record){
+            const archived=await journal.readArchive(selection.token);
+            return archived&&JSON.stringify(archived.selection)===JSON.stringify(selection)?
+                {status:'selection_finished',releaseId:selection.active,mayActivate:false}:refuse('TERMINAL_JOURNAL_REQUIRED');
+        }
+        const p=record.proposal;
+        if(record.state!=='locked'||record.reservation?.token!==selection.token||
+            await fingerprint(p)!==record.approvalFingerprint||
+            selection.active!==(selection.state==='healthy'?p.toRelease:p.fromRelease)||
+            selection.previous!==(selection.state==='healthy'?p.fromRelease:p.toRelease)||
+            (selection.state==='healthy'?selection.activeManifest:selection.previousManifest)!==p.manifestFingerprint)
+            return refuse('TERMINAL_SELECTION_SCOPE_CONFLICT');
+        const selected=selection.state==='healthy'?
+            await verifyStagedCandidate({staging,envelope,pinnedKey,context}):
+            await verifyRetainedIncumbent({...incumbent,staging});
+        if(selected.status!=='staged_candidate_verified'||selected.releaseId!==selection.active||
+            selected.manifestFingerprint!==selection.activeManifest)return refuse('SELECTED_CODE_REVALIDATION_REQUIRED');
+        const barrier=await store.readAppUpdateBarrier();
+        const expected={revision:p.workspaceRevision,fingerprint:p.workspaceFingerprint};
+        if(barrier!==null){
+            if(barrier.token!==selection.token||barrier.revision!==expected.revision||barrier.fingerprint!==expected.fingerprint)
+                return refuse('TERMINAL_BARRIER_CONFLICT');
+            if(!await store.releaseAppUpdateBarrier({expected,token:selection.token}))
+                return refuse('TERMINAL_BARRIER_RELEASE_REFUSED');
+        }
+        if(!await journal.archiveExact(record,selection))return refuse('TERMINAL_ARCHIVE_CONFLICT');
+        return {status:'selection_finished',releaseId:selection.active,mayActivate:false};
+    });}catch{return refuse('TERMINAL_SELECTION_INTERRUPTED');}
+}

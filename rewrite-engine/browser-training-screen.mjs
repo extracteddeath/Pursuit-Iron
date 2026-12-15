@@ -796,13 +796,31 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             }else if(result.reason!=='PERSISTENCE_RESULT_UNKNOWN')planReview=null;
             return result;
         }),
-        undoPlanSettings:({workspaceRevision,accepted}={})=>exclusive(async()=>{
-            if(accepted!==true||!lastCommit||lastCommit.workspaceRevision!==workspaceRevision)
+        readPlanUndo:({workspaceRevision}={})=>exclusive(async()=>{
+            const current=await read();
+            if(current?.status!=='training_screen_ready'||current.workspaceRevision!==workspaceRevision||current.selectionLocked)
                 return refuse('EXACT_PLAN_SETTINGS_UNDO_REQUIRED');
+            return controller.readPlanUndo({workspaceRevision,planId:current.selectedPlanId});
+        }),
+        undoPlanSettings:({workspaceRevision,accepted,operationId}={})=>exclusive(async()=>{
+            if(accepted!==true)return refuse('EXACT_PLAN_SETTINGS_UNDO_REQUIRED');
+            if(!lastCommit||lastCommit.workspaceRevision!==workspaceRevision){
+                // Cold reopen must name the exact durable receipt. Merely
+                // showing an Undo button or loading the screen is not consent.
+                if(typeof operationId!=='string'||!operationId)return refuse('EXACT_PLAN_SETTINGS_UNDO_REQUIRED');
+                const current=await read();
+                if(current?.status!=='training_screen_ready'||current.workspaceRevision!==workspaceRevision||current.selectionLocked)
+                    return refuse('EXACT_PLAN_SETTINGS_UNDO_REQUIRED');
+                const recovered=await controller.readPlanUndo({workspaceRevision,planId:current.selectedPlanId});
+                if(recovered.status!=='plan_undo_available'||recovered.operationId!==operationId)
+                    return refuse('EXACT_PLAN_SETTINGS_UNDO_REQUIRED');
+                lastCommit={id:operationId,workspaceRevision,undoId:newId(),previousSelected:null};
+            }
+            if(operationId!==undefined&&operationId!==lastCommit.id)return refuse('EXACT_PLAN_SETTINGS_UNDO_REQUIRED');
             const result=await controller.undoPlan({operationId:lastCommit.id,undoId:lastCommit.undoId,
                 expectedWorkspaceRevision:workspaceRevision,accepted:true,recordedAt:clock().wallMs});
             if(['transaction_undone','transaction_already_applied'].includes(result.status)){
-                selected=lastCommit.previousSelected;
+                selected=result.workspace?.selectedTrainingPlanId??lastCommit.previousSelected;
                 lastCommit=null;planReview=null;preview=null;await read();
             }
             return result;

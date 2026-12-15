@@ -285,15 +285,17 @@ try{
         console.log('IRON_DURABLE_WORKSPACE_UPDATE_BARRIER',JSON.stringify(barrierProof));
         if(secondRoot){
             const signed=JSON.parse(readFileSync(join(secondRoot,'candidate-release.json'),'utf8'));
-            const current=JSON.parse(JSON.parse(readFileSync(join(root,'candidate-release.json'),'utf8')).payload);
+            const incumbentEnvelope=JSON.parse(readFileSync(join(root,'candidate-release.json'),'utf8'));
+            const current=JSON.parse(incumbentEnvelope.payload);
+            const incumbentInventory=inventory(root).filter(p=>p!=='candidate-release.json');
             const pinnedKey=[...createPublicKey(readFileSync(publicKeyPath)).export({type:'spki',format:'der'})];
             const actualInventory=inventory(secondRoot).filter(p=>p!=='candidate-release.json');
-            const proof=await harness.evaluate(async({signed,current,pinnedKey,origin,actualInventory})=>{
+            const proof=await harness.evaluate(async({signed,current,pinnedKey,origin,actualInventory,incumbentEnvelope,incumbentInventory})=>{
                 const {createAppStorageOwnership}=await import('/modules/app-storage-ownership.js');
                 const {openBrowserWorkspaceStore}=await import('/rewrite-engine/browser-workspace-store.mjs');
                 const {fingerprint}=await import('/rewrite-engine/plan-operations.mjs');
                 const {openUpdateJournal,reviewAppUpdate,prepareAppUpdate,reviewPreparedUpdateDiscard}=await import('/release-candidate/update-safety.mjs');
-                const {stageCandidate,openCandidateStaging}=await import('/release-candidate/detached-staging.mjs');
+                const {stageCandidate,openCandidateStaging,retainIncumbent,verifyRetainedIncumbent,openPinnedIncumbentReader}=await import('/release-candidate/detached-staging.mjs');
                 const {reserveUpdateHandoff,resumeUpdateHandoff,abortUpdateHandoff}=await import('/release-candidate/update-handoff.mjs');
                 const ownership=createAppStorageOwnership(navigator.locks);
                 await ownership.acquire();
@@ -331,6 +333,40 @@ try{
                     const next={...before,revision:before.revision+1};
                     const expected={revision:before.revision,fingerprint:beforeHash};
                     let blocked=false;try{await store.compareAndSwap(expected,next);}catch(e){blocked=e.code==='WORKSPACE_APP_UPDATE_WRITE_LOCK';}
+                    // Preserve the exact known running signed package before
+                    // selecting candidate code in the rehearsal-only pointer.
+                    const currentFingerprint=await fingerprint(incumbentEnvelope.payload);
+                    const incumbentArgs={envelope:incumbentEnvelope,pinnedKey:new Uint8Array(pinnedKey),
+                        context:{origin,channel:current.channel,current:{...current,manifestFingerprint:currentFingerprint}},
+                        inventory:incumbentInventory,staging,readAsset:async path=>{
+                            const r=await fetch('/'+path,{cache:'no-store',redirect:'error'});
+                            if(!r.ok)throw Error('missing incumbent');return r.arrayBuffer();
+                        }};
+                    const wrongIncumbent=await retainIncumbent({...incumbentArgs,context:{...incumbentArgs.context,
+                        current:{...incumbentArgs.context.current,manifestFingerprint:'0'.repeat(64)}}});
+                    const retained=await retainIncumbent(incumbentArgs);
+                    const journalRecord=await journal.read(),p=journalRecord.proposal;
+                    const pointer={schema:1,active:p.toRelease,previous:p.fromRelease,activeManifest:p.manifestFingerprint,
+                        previousManifest:currentFingerprint,workspaceSchema:1,token:journalRecord.reservation.token,state:'probation'};
+                    const transition=(prior,next,token=pointer.token)=>store.transitionRehearsalCodePointer({expected,token,prior,next});
+                    const begun=await transition(null,pointer);
+                    const duplicatePointer=await transition(null,pointer);
+                    const prematureRelease=await store.releaseAppUpdateBarrier({expected,token:pointer.token});
+                    await reopen();
+                    const coldPointer=await store.readRehearsalCodePointer();
+                    const retainedCold=await verifyRetainedIncumbent({...incumbentArgs,staging});
+                    const reader=await openPinnedIncumbentReader({...incumbentArgs,staging});
+                    const code=await reader.read(current.releaseId,'index.html');
+                    const reversed={...pointer,active:pointer.previous,previous:pointer.active,
+                        activeManifest:pointer.previousManifest,previousManifest:pointer.activeManifest,state:'rolled_back'};
+                    const rolled=await transition(coldPointer,reversed);
+                    const codeOnly=await fingerprint(await store.read())===beforeHash;
+                    const pointerProof={wrongIncumbentRefused:wrongIncumbent.reason==='INCUMBENT_IDENTITY_MISMATCH',
+                        retained:retained.status==='candidate_staged',begun,duplicateRefused:duplicatePointer===false,
+                        prematureReleaseRefused:prematureRelease===false,
+                        coldPointer:JSON.stringify(coldPointer)===JSON.stringify(pointer),
+                        retainedCold:retainedCold.status==='staged_candidate_verified',oldCodeVerified:code.status==='pinned_asset_verified',
+                        rolled,codeOnly,rollbackPointer:JSON.stringify(await store.readRehearsalCodePointer())===JSON.stringify(reversed)};
                     const interrupted3=await abortUpdateHandoff({...args(),journal:{...journal,
                         transitionReservation:async()=>{throw Error('simulated interruption after release');}}});
                     const released=(await store.readAppUpdateBarrier())===null&&(await journal.read()).state==='locked';
@@ -348,12 +384,14 @@ try{
                         noRelock:noRelock.reason==='UPDATE_LOCK_MISSING_ABORT_REQUIRED',
                         aborted:aborted.status==='update_handoff_aborted',exactBefore,saved,
                         staleRefused:stale.reason==='UPDATE_REVIEW_STALE',
-                        noRewind:await fingerprint(await store.read())===await fingerprint(next)};
+                        noRewind:await fingerprint(await store.read())===await fingerprint(next),pointerProof};
                 }finally{journal.close();staging.close();store.close();await ownership.release();}
-            },{signed,current,pinnedKey,origin,actualInventory});
+            },{signed,current,pinnedKey,origin,actualInventory,incumbentEnvelope,incumbentInventory});
             assert.deepEqual(proof,{prepared:true,missingRefused:true,staged:true,interrupted:true,reserved:true,discardRefused:true,
                 interrupted2:true,barrierSurvived:true,locked:true,blocked:true,interrupted3:true,released:true,
-                noRelock:true,aborted:true,exactBefore:true,saved:true,staleRefused:true,noRewind:true});
+                noRelock:true,aborted:true,exactBefore:true,saved:true,staleRefused:true,noRewind:true,
+                pointerProof:{wrongIncumbentRefused:true,retained:true,begun:true,duplicateRefused:true,prematureReleaseRefused:true,coldPointer:true,
+                    retainedCold:true,oldCodeVerified:true,rolled:true,codeOnly:true,rollbackPointer:true}});
             console.log('IRON_INTERRUPTED_UPDATE_HANDOFF',JSON.stringify(proof));
         }
     }finally{await barrierContext.close();}

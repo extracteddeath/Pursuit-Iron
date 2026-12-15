@@ -1535,6 +1535,11 @@ function rebuildReviewedAutomaticTopology(input){
     }
     return {...built,proposal:{...built.proposal,weeks}};
 }
+function sameAutomaticTopologyWeek(old,built){
+    return !!built&&same(executable(old),executable(built))&&same(old.rows,built.rows)&&
+        same(auditSorted(old.audit),auditSorted(built.audit))&&same(old.constructionLimits,built.constructionLimits)&&
+        same(old.doseContinuity??null,built.doseContinuity??null)&&!old.protectedSlotIds?.length;
+}
 async function reviewAutomaticTopologyEdit(workspace,request,source,saved){
     const q=request.topologyEdit,catalog=request.catalog,oldConstruction=saved.construction;
     if(source.weeks.some(w=>w.status!=='planned'||w.protectedSlotIds.length||w.reviewedPairEdit||w.reviewedExerciseOrder||
@@ -1543,11 +1548,8 @@ async function reviewAutomaticTopologyEdit(workspace,request,source,saved){
         source.weeks.some(w=>w.blockId!==q.blockId)||source.preferences.automaticPairing&&source.preferences.automaticPairing!=='none')
         return fail('EXACT_UNISSUED_ORDINARY_TOPOLOGY_BLOCK_REQUIRED');
     const baseline=rebuildReviewedAutomaticTopology(oldConstruction.input);
-    const sameBuilt=(old,built)=>!!built&&same(executable(old),executable(built))&&same(old.rows,built.rows)&&
-        same(auditSorted(old.audit),auditSorted(built.audit))&&same(old.constructionLimits,built.constructionLimits)&&
-        same(old.doseContinuity??null,built.doseContinuity??null);
     if(baseline.status!=='cycle_constructed_for_review'||baseline.proposal.weeks.length!==source.weeks.length||
-        source.weeks.some((w,i)=>!sameBuilt(w,baseline.proposal.weeks[i])))
+        source.weeks.some((w,i)=>!sameAutomaticTopologyWeek(w,baseline.proposal.weeks[i])))
         return fail('EXACT_AUTOMATIC_TOPOLOGY_SOURCE_RECONSTRUCTION_REQUIRED',baseline.reason??null);
     const construction=structuredClone(oldConstruction);
     construction.input.reviewedTopologyEdits=[...(construction.input.reviewedTopologyEdits??[]),structuredClone(q)];
@@ -3624,9 +3626,18 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
             if(request.construction!==undefined){
                 const saved=recordedTopology!==undefined&&await restoreSavedConstruction(source,request.construction.input?.catalog);
                 if(!['optimize','refresh','restart','duplicate'].includes(op)||workspace.activeWorkout||
-                    request.targetPolicyVersion!==source?.policyVersion||request.recordConstructionRecipe!==true||
-                    saved?.status!=='saved_construction_ready'||!same(saved.construction,request.construction))
+                    source?.continuous||source?.archivedBlocks?.length||source?.customCatalogSnapshots||source?.futureBlockIntent||
+                    source?.weeks.some(w=>w.status==='issued')||request.targetPolicyVersion!==source?.policyVersion||
+                    request.recordConstructionRecipe!==true||saved?.status!=='saved_construction_ready'||
+                    !same(saved.construction,request.construction))
                     return fail('EXACT_REVIEWED_AUTOMATIC_TOPOLOGY_RECONSTRUCTION_REQUIRED');
+                // Do not certify a no-op/copy using a rehashed recipe if
+                // its stored constraints or roster evidence have changed.
+                const baseline=rebuildReviewedAutomaticTopology(saved.construction.input);
+                const exact=baseline.status==='cycle_constructed_for_review'&&baseline.proposal.weeks.length===source.weeks.length&&
+                    source.weeks.every((w,i)=>sameAutomaticTopologyWeek(w,baseline.proposal.weeks[i]));
+                if(!exact&&(isCopy||!await exactAutomaticEffortReplay(source,saved.construction)))
+                    return fail('EXACT_AUTOMATIC_TOPOLOGY_SOURCE_RECONSTRUCTION_REQUIRED');
             }else if(!['rename_program','configure_calendar','reschedule_calendar','configure_workout_reviews','edit_program_prescription'].includes(op))
                 return fail('REVIEWED_AUTOMATIC_TOPOLOGY_COMPOSITION_REQUIRED');
         }
@@ -5072,6 +5083,9 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
                     return fail('CUSTOM_PLANNED_ROSTER_CHANGED');
             }
         }
+        if(recordedTopology!==undefined&&isCopy&&(plan.weeks.length!==source.weeks.length||
+            plan.weeks.some((w,i)=>w.status!=='planned'||!sameAutomaticTopologyWeek(w,source.weeks[i]))))
+            return fail('EXACT_AUTOMATIC_TOPOLOGY_COPY_REQUIRED');
         if(finitePersonalCopy&&(plan.weeks.length!==source.weeks.length||plan.weeks.some((w,i)=>!same(executable(w),executable(source.weeks[i]))||
             !same(w.audit,source.weeks[i].audit)||w.status!=='planned'||
             automaticPersonalCopy&&(!same(w.protectedSlotIds,source.weeks[i].protectedSlotIds)||

@@ -1429,3 +1429,52 @@ test('ordinary automatic finite block adds moves and removes an audited isolatio
     console.log('M3E_ORDINARY_AUTOMATIC_TOPOLOGY',JSON.stringify({actualWorkouts:totalWorkouts,actualSets:totalSets,
         exactOriginalRosterRestored:true,threeCommits:true,threeUndos:true}));
 });
+
+
+test('screen pair picker independently reviews both orientations with exact read-only consent boundaries',async()=>{
+    const {createBrowserTrainingController}=await import('./browser-training-controller.mjs');
+    const {createTrainingScreenSession}=await import('./browser-training-screen.mjs');
+    const initial={revision:0,plans:[]},c=construction();c.input.equipment.push('dumbbell');
+    c.input.athleteDoseBounds.push({id:'direct.biceps',min:3000,preferred:3000,max:3000,weight:3});
+    const phase=c.input.phases[0];phase.visits.push({...phase.visits[0],id:'upper:curl',exerciseId:'db_curl'});
+    phase.minimumWorkingSets=phase.maximumWorkingSets=6;
+    const made=await reviewPlanOperation(initial,request(initial,'create_program',{construction:c,recordConstructionRecipe:true,calendar:{mode:'flexible'}}));
+    assert.equal(made.status,'operation_review',JSON.stringify(made).slice(0,2000));
+    let state=(await accept(initial,made)).workspace,writes=0,serial=0;
+    const origin=structuredClone(state),p=origin.plans[0];
+    const store={read:async()=>structuredClone(state),compareAndSwap:async(expected,next)=>{
+        if(expected.revision!==state.revision||expected.fingerprint!==await fingerprint(state))return false;
+        state=structuredClone(next);writes++;return true;
+    }};
+    const open=()=>createTrainingScreenSession(createBrowserTrainingController(store),{today:()=> '2026-12-08',
+        clock:()=>({wallMs:Date.parse('2026-12-08T15:00Z'),elapsedMs:0,timebaseId:'screen-pair-picker'}),
+        newId:()=> 'screen-pair-picker-'+(++serial)});
+    const session=open();assert.equal((await session.read()).status,'training_screen_ready');
+    const query={workspaceRevision:state.revision,weekIds:p.weeks.map(w=>w.id),dayId:'upper',slotId:'upper:extension',transitionSeconds:20};
+    const picker=await session.readProgramPairCompatibility(query);
+    assert.equal(picker.status,'planned_pair_compatibility_ready',JSON.stringify(picker).slice(0,2000));
+    assert.equal(picker.candidates.length,1);
+    const options=picker.candidates[0].options,eligible=options.filter(o=>o.eligible);
+    assert.equal(eligible.length,2);assert.ok(eligible.every(o=>o.kind==='ordered_sequence'));
+    assert.ok(options.filter(o=>o.kind==='superset').every(o=>!o.eligible&&o.reason==='SUPERSETS_NOT_AUTHORIZED'));
+    assert.equal((await session.readProgramPairCompatibility({...query,workspaceRevision:state.revision+1})).reason,'PROGRAM_PAIR_COMPATIBILITY_VIEW_STALE_OR_ACTIVE');
+    assert.equal((await session.acceptPlanSettings({accepted:true,fingerprint:'forged'})).reason,'EXACT_PLAN_SETTINGS_APPROVAL_REQUIRED');
+    assert.equal(writes,0);
+    for(const option of eligible){
+        assert.ok(!option.proposal&&!option.approvalFingerprint);
+        const r=await session.reviewPlanSettings({workspaceRevision:state.revision,kind:'edit_exercise_pair',pairEdit:option.pairEdit});
+        assert.equal(r.status,'operation_review',JSON.stringify(r).slice(0,2000));assert.deepEqual(r.proposal.diff,option.diff);
+        session.invalidatePlanSettingsReview();
+        assert.equal((await session.acceptPlanSettings({accepted:true,fingerprint:r.approvalFingerprint})).reason,'EXACT_PLAN_SETTINGS_APPROVAL_REQUIRED');
+    }
+    assert.deepEqual(state,origin);assert.equal(writes,0);
+    const selected=await session.reviewPlanSettings({workspaceRevision:state.revision,kind:'edit_exercise_pair',pairEdit:eligible[1].pairEdit});
+    assert.equal((await session.acceptPlanSettings({accepted:true,fingerprint:selected.approvalFingerprint})).status,'transaction_committed');
+    assert.equal(writes,1);assert.deepEqual(state.plans[0].weeks.map(w=>w.sessions),selected.proposal.plan.weeks.map(w=>w.sessions));
+    state=JSON.parse(JSON.stringify(state));const cold=open();await cold.read();const undo=await cold.readPlanUndo({workspaceRevision:state.revision});
+    assert.equal(undo.status,'plan_undo_available');
+    assert.equal((await cold.undoPlanSettings({workspaceRevision:state.revision,operationId:undo.operationId,accepted:true})).status,'transaction_undone');
+    assert.equal(writes,2);assert.deepEqual(state.plans,origin.plans.map(p=>({...p,revision:p.revision+2})));
+    console.log('M3E_SCREEN_PAIR_PICKER_EXACT',JSON.stringify({twoOrientations:true,disabledSupersets:true,exactDiff:true,readOnly:true,
+        staleRefused:true,cancelledRefused:true,oneCommit:true,coldUndo:true}));
+});

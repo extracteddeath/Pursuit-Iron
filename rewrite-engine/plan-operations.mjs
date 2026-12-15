@@ -1951,7 +1951,6 @@ export async function reviewAutomaticMinorCoachAdjustment(workspace,{planId,expe
             return fail('AUTOMATIC_MINOR_COACH_STALE_OR_ACTIVE');
         const source=workspace.plans.find(p=>p.id===planId);
         if(source?.libraryDisposition!==undefined)return fail('PROGRAM_NOT_IN_ACTIVE_LIBRARY');
-        if(op==='edit_program_batch')return reviewProgramBatch(workspace,request,source);
         if(source?.continuous?.minorAutoEnabled!==true||source.continuous.preset!=='auto_coach'||
             !source.continuous.permissions.volume||!source.continuous.proposalSize)
             return fail('AUTOMATIC_MINOR_COACH_OPT_IN_REQUIRED');
@@ -3237,6 +3236,7 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
             return fail('STALE_OR_MISSING_SOURCE');
         if(op==='manage_library_disposition')return reviewLibraryDisposition(workspace,request,source);
         if(source?.libraryDisposition!==undefined)return fail('PROGRAM_NOT_IN_ACTIVE_LIBRARY');
+        if(op==='edit_program_batch')return reviewProgramBatch(workspace,request,source);
         if(op==='advance_continuous'&&request.coachAction==='review_next_phase'&&source?.customCatalogSnapshots?.some(s=>s.schemaVersion===3))
             return reviewIndependentPeakExit(workspace,request,source);
         if(request.restartScope!==undefined){

@@ -11,6 +11,9 @@ import {builderDraft,ADV_DEFAULTS,EQUIPMENT_PRESETS} from '../models/builder-dra
 
 const CAP_MUSCLES=[['chest','Chest'],['back','Back'],['quads','Quads'],['hamstrings','Hamstrings'],['glutes','Glutes'],['side_delts','Side delts'],
     ['rear_delts','Rear delts'],['front_delts','Front delts'],['biceps','Biceps'],['triceps','Triceps'],['calves','Calves'],['core','Core']];
+const NEVER=[['good-morning','Good Morning'],['upright-row','Upright Row'],['dips-chest','Chest Dip'],['dips-tri','Triceps Dip'],['skullcrusher','Skull Crusher'],
+    ['walking-lunge','Walking Lunge'],['leg_press','Leg Press'],['hip_thrust','Hip Thrust'],['nordic','Nordic Curl'],['sissy-squat','Sissy Squat']];
+
 const ROWS=[
     ['Structure',[
         ['blockWeeks','Block length','weeks per block · named methods keep their own',['pick',[[null,'Goal default'],[4,'4 weeks'],[5,'5 weeks'],[6,'6 weeks'],[8,'8 weeks'],[10,'10 weeks']]]]]],
@@ -31,6 +34,8 @@ const ROWS=[
         ['automaticPairing','Automatic pairing','when supersets are on',['pick',[['none','Off · you choose'],['superset','Supersets'],['ordered_sequence','Ordered sequence']]]],
         ['liveAdjustmentEnabled','Live target review','suggests a change mid-workout when a set misses; you approve',['sw']],
         ['adaptiveRestEnabled','Adaptive rest review','suggests longer or shorter rest from your sets; you approve',['sw']]]],
+    // excludedExerciseIds: the engine never programs these (a builder choice, kept on the plan's preferences).
+    ['Never suggest',NEVER.map(([id,t])=>['ex:'+id,t,'never programmed in this plan',['sw']])],
     // directSessionCaps: at most 4 muscles, 2–20 direct sets each; fixed hypertrophy programs only.
     ['Session caps · up to 4 muscles',CAP_MUSCLES.map(([m,t])=>['cap:'+m,t,'most direct sets in one session',['step',0,20]])]
 ];
@@ -43,7 +48,7 @@ export class BuilderAdvancedAdapter extends Adapter{
         if(Object.keys(caps).length)v.directSessionCaps=caps;else delete v.directSessionCaps;
         builderDraft.adv=v;if(builderDraft.state)builderDraft.state={...builderDraft.state,review:null};this.setState({v,capFull:null});
     }
-    put(id,x){const v={...this.state.v};if(x===ADV_DEFAULTS[id])delete v[id];else v[id]=x;builderDraft.adv=v;
+    put(id,x){const v={...this.state.v};if(x===ADV_DEFAULTS[id]||x===undefined)delete v[id];else v[id]=x;builderDraft.adv=v;
         // A changed setting invalidates any review already shown.
         if(builderDraft.state)builderDraft.state={...builderDraft.state,review:null};
         this.setState({v});}
@@ -56,6 +61,9 @@ export class BuilderAdvancedAdapter extends Adapter{
                 if(id.startsWith('cap:')){const m=id.slice(4),c=S.v.directSessionCaps?.[m]??0;
                     return {t:name,d:S.capFull===m?'Up to 4 muscles · set another to Off first':c?d:'no cap',mod:!!c,isStep:true,isSw:false,isPick:false,val:c?String(c):'Off',
                         dn:()=>this.putCap(m,c<=2?0:c-1),up:()=>this.putCap(m,c?Math.min(20,c+1):8),sw:sw(false),swDisp:'none',flip:()=>{},cycle:()=>{}};}
+                if(id.startsWith('ex:')){const x=id.slice(3),on=(S.v.excludedExerciseIds??[]).includes(x);
+                    return {t:name,d:on?d:'may be programmed',mod:on,isStep:false,isSw:true,isPick:false,val:'',dn:()=>{},up:()=>{},sw:sw(on),swDisp:'flex',
+                        flip:()=>{const l=(S.v.excludedExerciseIds??[]).filter(y=>y!==x);this.put('excludedExerciseIds',on?(l.length?l:undefined):[...l,x]);},cycle:()=>{}};}
                 const cur=id in S.v?S.v[id]:ADV_DEFAULTS[id],mod=id in S.v;
                 const opts=kind==='pick'?o[0]:null,label=opts?(opts.find(x=>x[0]===cur)?.[1]??String(cur)):String(cur);
                 return {t:name,d,mod,isStep:kind==='step',isSw:kind==='sw',isPick:kind==='pick',val:label,

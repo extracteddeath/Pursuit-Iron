@@ -29,7 +29,7 @@ async function recoverySecret(record,journal,password){
         {name:'AES-GCM',iv:decode64(iv)},key,decode64(ciphertext)));
 }
 const stableOrigin=s=>{try{return new URL(s).origin===s;}catch{return false;}};
-export async function authenticateCandidate(envelope,pinnedKey,{origin,channel,current}={}){
+async function authenticateRelease(envelope,pinnedKey,{origin,channel,current}={},incumbent=false){
     try{
         if(!stableOrigin(origin)||!channelOk(channel)||!current||!positive(current.sequence)||
             typeof current.releaseId!=='string'||!positive(current.workspaceSchema)||
@@ -48,13 +48,21 @@ export async function authenticateCandidate(envelope,pinnedKey,{origin,channel,c
             Object.entries(m.files).some(([path,x])=>!/^[a-zA-Z0-9_.-]+(?:\/[a-zA-Z0-9_.-]+)*$/.test(path)||
                 path.split('/').some(p=>p==='.'||p==='..'||p.startsWith('.'))||!hex(x?.sha256)||!Number.isSafeInteger(x.bytes)||x.bytes<0))
             return refuse('RELEASE_SCOPE_MISMATCH');
-        if(m.sequence<=current.sequence||m.releaseId===current.releaseId)return refuse('UPDATE_NOT_NEWER');
+        if(incumbent){
+            if(m.sequence!==current.sequence||m.releaseId!==current.releaseId||
+                await fingerprint(envelope.payload)!==current.manifestFingerprint)
+                return refuse('INCUMBENT_IDENTITY_MISMATCH');
+        }else if(m.sequence<=current.sequence||m.releaseId===current.releaseId)return refuse('UPDATE_NOT_NEWER');
         if(m.workspaceSchema!==current.workspaceSchema||!Array.isArray(m.readableWorkspaceSchemas)||
             !m.readableWorkspaceSchemas.includes(current.workspaceSchema))
             return refuse('UPDATE_REQUIRES_SEPARATE_SCHEMA_MIGRATION');
         return {status:'candidate_authenticated',manifest:m,manifestFingerprint:await fingerprint(envelope.payload)};
     }catch{return refuse('RELEASE_AUTHENTICATION_FAILED');}
 }
+export const authenticateCandidate=(envelope,pinnedKey,context)=>authenticateRelease(envelope,pinnedKey,context,false);
+// The current identity and manifest fingerprint must be supplied by trusted
+// startup authority, never derived from a downloaded replacement envelope.
+export const authenticateIncumbent=(envelope,pinnedKey,context)=>authenticateRelease(envelope,pinnedKey,context,true);
 export async function reviewAppUpdate({store,envelope,pinnedKey,context}={}){
     try{
         const target=await authenticateCandidate(envelope,pinnedKey,context);

@@ -396,17 +396,29 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
                 after.selectedPlanId===p.id&&after.view.plan.revision===p.revision&&!after.selectionLocked?
                 result:refuse('PROGRAM_PRESCRIPTION_FIT_VIEW_STALE_OR_ACTIVE');
         }),
-        readProgramTopologyOptions:({workspaceRevision,blockId}={})=>exclusive(async()=>{
-            const current=await read();
-            if(current?.status!=='training_screen_ready'||current.workspaceRevision!==workspaceRevision||current.selectionLocked)
-                return refuse('PROGRAM_TOPOLOGY_OPTIONS_VIEW_STALE_OR_ACTIVE');
-            const p=current.view.plan,result=await controller.readProgramTopologyOptions({planId:p.id,blockId,
-                expectedWorkspaceRevision:workspaceRevision,expectedPlanRevision:p.revision});
-            const after=await read();
-            return after.status==='training_screen_ready'&&after.workspaceRevision===workspaceRevision&&
-                after.selectedPlanId===p.id&&after.view.plan.revision===p.revision&&!after.selectionLocked?
-                result:refuse('PROGRAM_TOPOLOGY_OPTIONS_VIEW_STALE_OR_ACTIVE');
-        }),
+        // Discovery neither grants approval nor changes selection. Hold the
+        // exclusive lane only while capturing and rechecking the screen.
+        // A writer or selection change during discovery invalidates its
+        // result instead of waiting on a full catalog search.
+        readProgramTopologyOptions:async({workspaceRevision,blockId}={})=>{
+            try{
+                const captured=await exclusive(async()=>{
+                    const current=await read();
+                    if(current?.status!=='training_screen_ready'||current.workspaceRevision!==workspaceRevision||current.selectionLocked)
+                        return refuse('PROGRAM_TOPOLOGY_OPTIONS_VIEW_STALE_OR_ACTIVE');
+                    return {status:'topology_snapshot_captured',planId:current.view.plan.id,planRevision:current.view.plan.revision};
+                });
+                if(captured.status!=='topology_snapshot_captured')return captured;
+                const result=await controller.readProgramTopologyOptions({planId:captured.planId,blockId,
+                    expectedWorkspaceRevision:workspaceRevision,expectedPlanRevision:captured.planRevision});
+                return exclusive(async()=>{
+                    const after=await read();
+                    return after.status==='training_screen_ready'&&after.workspaceRevision===workspaceRevision&&
+                        after.selectedPlanId===captured.planId&&after.view.plan.revision===captured.planRevision&&!after.selectionLocked?
+                        result:refuse('PROGRAM_TOPOLOGY_OPTIONS_VIEW_STALE_OR_ACTIVE');
+                });
+            }catch(error){return refuse(error?.code??error?.message??'TRAINING_COMMAND_FAILED');}
+        },
         readProgramPairCompatibility:({workspaceRevision,weekIds,dayId,slotId,transitionSeconds}={})=>exclusive(async()=>{
             const ids=structuredClone(weekIds),current=await read();
             if(current?.status!=='training_screen_ready'||current.workspaceRevision!==workspaceRevision||current.selectionLocked)

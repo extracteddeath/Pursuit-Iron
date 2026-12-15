@@ -3957,7 +3957,14 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
         if(op==='import_shared_week'||op==='import_shared_cycle'){
             if(workspace.activeWorkout)return fail('ACTIVE_WORKOUT_LOCK');
             const compiled=await (op==='import_shared_cycle'?compileSharedCycleImport(request):compileSharedProgramImport(request));
-            if(compiled.status!=='shared_program_compiled')return fail(compiled.reason,compiled.detail);
+            if(compiled.status!=='shared_program_compiled'){
+                const refusal=fail(compiled.reason,compiled.detail);
+                // Keep the complete portable import preflight for the
+                // controller/screen; retain the legacy first-id detail.
+                return compiled.reason==='SHARED_EXERCISE_UNAVAILABLE'?
+                    {...refusal,unavailableExerciseIds:structuredClone(compiled.unavailableExerciseIds),
+                        unavailableExercises:structuredClone(compiled.unavailableExercises)}:refusal;
+            }
             return envelopeReview(workspace,request,null,compiled.plan,compiled.summary,null,
                 {sharedImportRequest:structuredClone(request),sourceFingerprint:compiled.sourceFingerprint});
         }

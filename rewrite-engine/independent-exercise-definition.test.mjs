@@ -418,6 +418,61 @@ for(const mixed of [false,true])test('finite explicit mapped personal copy'+(mix
                 beforeSeconds:week.audit.days[0].seconds,afterSeconds:changed.weeks[1].audit.days[0].seconds,
                 preservedDose:true,exactSnapshots:true,completedRefused:true,optimizeRefresh:true,coldUndo:true}));
         }
+        // Independent prescriptions retain exact authored fatigue and
+        // physical identity. Review effort/range and method separately.
+        for(const variant of ['range_effort','method_only']){
+            branch=structuredClone(w);
+            const row=week.sessions[0].exercises.find(e=>e.slotId===slot),p=row.prescription;
+            const choice={weekId:week.id,dayId,slotId:slot,sets:row.sets,
+                reps:variant==='range_effort'?[12,15]:p.reps,
+                rir:variant==='range_effort'?(p.rir===3?2:3):p.rir,
+                ...(variant==='method_only'?{method:p.progressionMethod==='double'?'dynamic':'double'}:{})};
+            const request={operation:'edit_program_prescription',sourcePlanId:source.id,expectedWorkspaceRevision:w.revision,
+                expectedPlanRevision:source.revision,targetPolicyVersion:source.policyVersion,catalog:input.catalog,prescriptionEdit:choice};
+            for(const invalid of [{weekId:source.weeks[0].id},{sets:1},{reps:[4,6]},{rir:6},{method:'linear'}]){
+                const rejected=await reviewPlanOperation(w,{...request,prescriptionEdit:{...choice,...invalid}});
+                assert.notEqual(rejected.status,'operation_review',JSON.stringify({variant,invalid}));
+            }
+            const reviewed=await reviewPlanOperation(w,request);
+            assert.equal(reviewed.status,'operation_review',JSON.stringify(reviewed).slice(0,3000));
+            const screen=open();await screen.read();await screen.select(source.id);
+            const mounted=await screen.reviewPlanSettings({workspaceRevision:branch.revision,kind:'edit_program_prescription',prescriptionEdit:choice});
+            assert.equal(mounted.status,'operation_review',JSON.stringify(mounted).slice(0,3000));
+            assert.deepEqual(mounted.proposal,reviewed.proposal);
+            assert.deepEqual(branch,before);
+            const changed=reviewed.proposal.plan,updated=changed.weeks[1].sessions[0].exercises.find(e=>e.slotId===slot);
+            assert.deepEqual(updated.prescription.reps,choice.reps);assert.equal(updated.prescription.rir,choice.rir);
+            assert.equal(updated.prescription.progressionMethod,choice.method??p.progressionMethod);
+            assert.equal(updated.sets,row.sets);assert.equal(updated.userOwned,true);
+            assert.ok(changed.weeks[1].protectedSlotIds.includes(slot));
+            assert.deepEqual(changed.weeks[1].audit.ledgers,week.audit.ledgers);
+            assert.equal(changed.weeks[1].audit.workingSets,6);
+            assert.deepEqual(changed.weeks[0],source.weeks[0]);assert.deepEqual(changed.weeks.slice(2),source.weeks.slice(2));
+            assert.deepEqual(changed.customCatalogSnapshots,snaps);
+            assert.deepEqual(changed.weeks[1].sessions[0].exercises.filter(e=>e.slotId!==slot),week.sessions[0].exercises.filter(e=>e.slotId!==slot));
+            assert.equal((await screen.acceptPlanSettings({accepted:true,fingerprint:mounted.approvalFingerprint})).status,'transaction_committed');
+            const savedEdit=await restoreSavedConstruction(branch.plans[0],EXERCISES);
+            assert.equal(savedEdit.status,'saved_construction_ready');
+            for(const operation of ['optimize','refresh']){
+                const rebuilt=await screen.reviewReconstruction({workspaceRevision:branch.revision,operation});
+                assert.equal(rebuilt.status,'operation_unchanged',JSON.stringify(rebuilt).slice(0,3000));
+            }
+            const trained=train(structuredClone(branch),source.id,'2026-12-08','mixed-prescription-'+variant,{expectedPrior:w.coachingReceipts});
+            assert.deepEqual(trained.workspace.finishedWorkouts.slice(0,1),w.finishedWorkouts);
+            assert.deepEqual(trained.workspace.coachingReceipts.slice(0,w.coachingReceipts.length),w.coachingReceipts);
+            assert.equal(trained.receipts.reduce((n,r)=>n+r.sets.length,0),6);
+            const issued=trained.workspace.finishedWorkouts.at(-1).issuance.exercises.find(e=>e.identity.slotId===slot);
+            assert.deepEqual(issued.customCatalog,snaps[1]);
+            branch=JSON.parse(JSON.stringify(branch));const cold=open();await cold.read();
+            const undo=await cold.readPlanUndo({workspaceRevision:branch.revision});assert.equal(undo.status,'plan_undo_available');
+            assert.equal((await cold.undoPlanSettings({workspaceRevision:branch.revision,operationId:undo.operationId,accepted:true})).status,'transaction_undone');
+            assert.equal(branch.plans[0].revision,source.revision+2);
+            assert.deepEqual({...branch.plans[0],revision:source.revision},source);
+            assert.deepEqual(branch.finishedWorkouts,w.finishedWorkouts);assert.deepEqual(branch.coachingReceipts,w.coachingReceipts);
+            console.log('M3E_INDEPENDENT_FINITE_PRESCRIPTION',JSON.stringify({variant,actualSubsequentWorkouts:1,actualSets:6,
+                before:{reps:p.reps,rir:p.rir,method:p.progressionMethod},after:{reps:choice.reps,rir:choice.rir,method:updated.prescription.progressionMethod},
+                protected:true,exactDose:true,historyPreserved:true,optimizeRefresh:true,coldUndo:true,invalidRefused:true}));
+        }
         // A mixed mapped/independent pair has identical dose and normal
         // sequential rest. Exercise A must finish before B is entered.
         branch=structuredClone(w);

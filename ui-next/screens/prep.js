@@ -10,6 +10,7 @@ import {createElement as h,Fragment,useEffect,useRef,useState} from 'react';
 import {DetailBar,Scroll,Overline,Chips,Grp,Li,Note,OutlineButton,Footer,Button,Bar} from '../kit.js';
 import {BasisPanel,stockFromRange} from './basis.js';
 import {exerciseName} from '../models/today.mjs';
+import {CONFLICT,day as pkDay} from './peak.js';
 import {resolveLoadInventory} from '../../rewrite-engine/load-inventory.mjs';
 import {prepModel,calibrationSlots,calibrationRequest,calibrationRefusal,TIME_CHOICES,customMinutes} from '../models/prep.mjs';
 
@@ -36,7 +37,7 @@ export function PrepScreen({session,screen,initialMinutes=null,onBack,onStarted,
     // Same-workout percentage calibration: today's lifts (1–2) whose training max is found in this workout.
     const [disc,setDisc]=useState([]),[seq,setSeq]=useState(false),[basisN,setBasisN]=useState(0),[waveOk,setWaveOk]=useState(false),[readyOk,setReadyOk]=useState(false);
     // Injury return: after a resolved "lighter" report, the next exposure needs a load the athlete picks.
-    const [irInfo,setIrInfo]=useState({}),[irLoads,setIrLoads]=useState({}),[irOk,setIrOk]=useState(false);
+    const [irInfo,setIrInfo]=useState({}),[irLoads,setIrLoads]=useState({}),[irOk,setIrOk]=useState(false),[pkOk,setPkOk]=useState(false);
     // Last time: the heaviest performed working set per exercise (same slot first) from recent history.
     const [last,setLast]=useState(null);
     useEffect(()=>{let live=true;(async()=>{
@@ -112,7 +113,8 @@ export function PrepScreen({session,screen,initialMinutes=null,onBack,onStarted,
         const rd=review?.request?.readiness;
         const r=await session.acceptStart({...(waves?.length?{waveRestorationAccepted:true,waveRestorationReviews:waves}:{}),
             ...(rd?.accepted===true?{readinessAccepted:true,readinessReview:rd.review}:{}),
-            ...(review?.injuryReturnReviews?.length?{injuryReturnAccepted:true,injuryReturnReviews:review.injuryReturnReviews}:{})});
+            ...(review?.injuryReturnReviews?.length?{injuryReturnAccepted:true,injuryReturnReviews:review.injuryReturnReviews}:{}),
+            ...(review?.request?.peakEvent?{peakEventAccepted:true,peakEventReview:review.request.peakEvent.review}:{})});
         setBusy(false);
         if(r.status==='training_ready'||r.status==='training_screen_ready')onStarted(r);
         else setError(String(r.reason??r.status).toLowerCase().replace(/_/g,' '));
@@ -168,6 +170,7 @@ export function PrepScreen({session,screen,initialMinutes=null,onBack,onStarted,
                     '. Dropped first: accessories. Times are estimates.')),
             // Loads restored after a peak, recovery or omission: shown with the evidence they
             // come from and started only with explicit consent (never applied silently).
+            !loading&&m.ready&&review?.request?.peakEvent&&h(PeakTiming,{a:review.issuance?.peakEvent??review.request.peakEvent.review,ok:pkOk,setOk:setPkOk}),
             Object.keys(irInfo).length>0&&h(InjuryReturn,{screen,info:irInfo,loads:irLoads,setLoad:(k,v)=>{setIrOk(false);setIrLoads(o=>({...o,[k]:v}));},reviews:review?.injuryReturnReviews,ok:irOk,setOk:setIrOk}),
             !loading&&m.ready&&review?.issuance?.readiness&&h(Readiness,{screen,r:review.issuance.readiness,ask:review.request?.readiness?.accepted===true,ok:readyOk,setOk:setReadyOk}),
             !loading&&m.ready&&review?.waveRestorationReviews?.length>0&&h(WaveRestore,{screen,reviews:review.waveRestorationReviews,ok:waveOk,setOk:setWaveOk}),
@@ -181,7 +184,7 @@ export function PrepScreen({session,screen,initialMinutes=null,onBack,onStarted,
             error&&h(Note,{tone:'ec',icon:'warn',title:'Didn\'t start'},error+'. Your choices are kept.')),
         h(Footer,null,
             shortened&&h(Button,{kind:'text',onClick:()=>setMinutes(null)},'Back to full'),
-            h(Button,{full:true,disabled:busy||!m.ready||(review?.waveRestorationReviews?.length>0&&!waveOk)||(review?.request?.readiness?.accepted===true&&!readyOk)||(Object.keys(irInfo).length>0&&!(review?.injuryReturnReviews?.length&&irOk)),onClick:start,'data-prep-start':true,'data-prep-minutes':String(m.ready?(m.summary?minutes:'full'):'')},
+            h(Button,{full:true,disabled:busy||!m.ready||(review?.waveRestorationReviews?.length>0&&!waveOk)||(review?.request?.readiness?.accepted===true&&!readyOk)||(Object.keys(irInfo).length>0&&!(review?.injuryReturnReviews?.length&&irOk))||(!!review?.request?.peakEvent&&!pkOk),onClick:start,'data-prep-start':true,'data-prep-minutes':String(m.ready?(m.summary?minutes:'full'):'')},
                 busy&&!loading?'Starting…':minutes&&shortened?'Start '+minutes+' min':'Start workout')));
 }
 
@@ -190,6 +193,17 @@ const WAVE_WHY={RESTORE_PRODUCTIVE_BOUNDARY_LOAD:'Rebuilt from your sets before 
     REVIEWED_OMITTED_PRODUCTIVE_CALIBRATION:'Returning after it was left out: a conservative load from your last clean session'};
 const setsTxt=(x,u)=>x?.sets?.length?x.sets.length+' × '+x.sets[0].load+' '+u+' × '+x.sets[0].reps+(x.sets[0].rir!=null?' @ RIR '+x.sets[0].rir:''):null;
 const day=t=>new Date(t).toLocaleDateString('en-US',{month:'short',day:'numeric'});
+// A saved meet day: starting a peak/taper workout needs the athlete to see the
+// exact timing review (acceptStart peakEventAccepted + the same review).
+function PeakTiming({a,ok,setOk}){
+    const c=a?.conflicts??[];
+    return h(Fragment,null,
+        h(Note,{tone:c.length?'ec':'tc',icon:'info',title:'Meet day · '+pkDay(a?.event?.date)+(a?.daysUntilEvent===0?' (today)':a?.daysUntilEvent!=null?' · '+a.daysUntilEvent+' days':'')},
+            c.length?c.map(x=>(CONFLICT[x.kind]??(()=>String(x.kind).toLowerCase().replace(/_/g,' ')))(x)).join(' '):'Timing fits your event. This doesn’t approve a max attempt.'),
+        h('label',{style:{display:'flex',gap:10,alignItems:'center',fontSize:14,lineHeight:'19px'}},
+            h('input',{type:'checkbox',checked:ok,'data-peak-ok':'1',onChange:e=>setOk(e.target.checked)}),'I’ve seen the event timing and want to train as planned'));
+}
+
 // Returning to a lift after a resolved injury report. The athlete chooses a
 // load from exact stock at or below the protected baseline; the engine reviews
 // it. Not medical clearance; nothing is chosen for them.

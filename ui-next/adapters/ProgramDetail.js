@@ -135,6 +135,7 @@ export class ProgramDetailAdapter extends Adapter{
                 return {dlOn:true,dlT:'Planned recovery '+(n===1?'week':'weeks')+' · week '+rb.absoluteWeek,dlD:sets+' sets planned. Removing it brings the following weeks forward; nothing you logged changes. Pick why; it’s noted with the change.',
                     dlWhy:DL_WHY.map(([t],i)=>{const on=(S.dlWhy??0)===i;return {t,on:on?'true':'false',bg:on?'var(--p)':'var(--sch)',fg:on?'var(--op)':'var(--os)',pick:()=>this.setState({dlWhy:i,dlPend:null,dlMsg:''})};}),
                     dlBtn:S.dlPend?'Confirm':'Remove recovery '+(n===1?'week':'weeks'),dlGo:()=>void this.removeDeload(rb.blockId),dlMsgOn:!!S.dlMsg,dlMsg:S.dlMsg};})(),
+            pkOn:!!plan.peakEvent||(v?.peakEventChoices?.length??0)>0,pkT:plan.peakEvent?'Meet day · '+new Date(plan.peakEvent.date+'T12:00:00Z').toLocaleDateString('en-US',{month:'short',day:'numeric',timeZone:'UTC'}):'Set a meet day',
             rdOn:true,rdMsgOn:!!S.rdMsg,rdMsg:S.rdMsg,
             rdChips:RD.map(([k,t])=>{const on=(p.readinessMode??'off')===k,pend=S.rdPend?.mode===k;
                 return {k,t,on:on?'true':'false',bg:on?'var(--p)':pend?'var(--pc)':'var(--sch)',fg:on?'var(--op)':pend?'var(--opc)':'var(--os)',pick:()=>void this.setReadiness(k)};}),

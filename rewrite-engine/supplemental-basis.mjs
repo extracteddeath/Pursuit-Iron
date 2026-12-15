@@ -40,7 +40,7 @@ export function validSupplementalGroups(plan){
         const ids=['t1','t2'].map(t=>slots.find(x=>x.protocol.tier===t)?.exercise.slotId);
         const group=ids.map(id=>bases.find(a=>a.blockId===b.blockId&&a.identity.slotId===id));
         if(!required||group.some(a=>!a||a.sharedGroup!=='531beg-fsl-v1'||a.load!==b.load||
-            a.unit!==b.unit||a.revision!==b.revision||a.approvedAt!==b.approvedAt||a.renewalCapacityPercent!==b.renewalCapacityPercent)||
+            a.unit!==b.unit||a.revision!==b.revision||a.approvedAt!==b.approvedAt||a.renewalCapacityPercent!==b.renewalCapacityPercent||!eq(a.discovery??null,b.discovery??null))||
             !pair(plan,b.blockId,group.map(a=>a.identity)))return false;
     }
     return true;

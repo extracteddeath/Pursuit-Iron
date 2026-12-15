@@ -480,24 +480,60 @@ test('automatic high-volume Custom personal selection copies preserve exact prod
     const open=()=>createTrainingScreenSession(createBrowserTrainingController(store),{
         today:()=> '2026-12-08',clock:()=>({wallMs:Date.parse('2026-12-08T15:00Z'),elapsedMs:0,timebaseId:'automatic-copy'}),
         newId:()=> 'automatic-copy-'+(++serial)});
-    // Optimize and Refresh must also work after actual first-week
-    // completions, without changing a verified productive program or
-    // granting any new allocation authority.
+    // Optimize/Refresh can offer a genuinely reviewed improvement, not
+    // necessarily a no-op. Preserve all completed authority and personal
+    // selections; exercise the actual result through commit and issuance.
     const reconstructionScope=source.weeks.filter(v=>v.status==='planned').map(v=>v.id);
     assert.equal(reconstructionScope.length,3);
+    const reconstructionEvidence=[];
     for(const operation of ['optimize','refresh']){
+        b=structuredClone(w);
         const q={operation,sourcePlanId:source.id,expectedWorkspaceRevision:w.revision,expectedPlanRevision:source.revision,
             targetPolicyVersion:source.policyVersion,scopeWeekIds:reconstructionScope,construction:saved.construction,
             recordConstructionRecipe:true,retentionMode:'constructive'};
         const reviewed=await reviewPlanOperation(w,q);
-        assert.equal(reviewed.status,'operation_unchanged',JSON.stringify(reviewed).slice(0,5000));
+        assert.equal(reviewed.status,'operation_review',JSON.stringify(reviewed).slice(0,5000));
         const screen=open();await screen.read();await screen.select(source.id);
         const mounted=await screen.reviewReconstruction({workspaceRevision:b.revision,operation});
-        assert.equal(mounted.status,'operation_unchanged',JSON.stringify(mounted).slice(0,5000));
+        assert.equal(mounted.status,'operation_review',JSON.stringify(mounted).slice(0,5000));
+        assert.deepEqual(mounted.proposal,reviewed.proposal);
         assert.deepEqual(b,before);
+        const updated=reviewed.proposal.plan;
+        assert.deepEqual(updated.weeks[0],source.weeks[0]);
+        assert.deepEqual(updated.preferences,source.preferences);
+        assert.deepEqual(updated.customCatalogSnapshots,source.customCatalogSnapshots);
+        assert.deepEqual(updated.calendar,source.calendar);
+        for(const [i,week] of updated.weeks.entries()){
+            assert.equal(week.audit.status,'pass');
+            assert.equal(week.sessions.length,5);
+            assert.equal(week.audit.workingSets>=source.weeks[i].audit.workingSets,true,
+                JSON.stringify({operation,week:i+1,before:source.weeks[i].audit.workingSets,after:week.audit.workingSets}));
+            assert.deepEqual(week.protectedSlotIds,source.weeks[i].protectedSlotIds);
+            assert.deepEqual(week.exerciseSwapSelections,source.weeks[i].exerciseSwapSelections);
+            for(const day of source.weeks[i].sessions)for(const e of day.exercises.filter(e=>e.exerciseId===id)){
+                assert.deepEqual(week.sessions.find(d=>d.dayId===day.dayId).exercises.find(r=>r.slotId===e.slotId),e);
+            }
+        }
+        assert.equal((await screen.acceptPlanSettings({accepted:true,fingerprint:mounted.approvalFingerprint})).status,'transaction_committed');
+        assert.deepEqual(b.plans[0],updated);
+        assert.deepEqual(b.finishedWorkouts,before.finishedWorkouts);assert.deepEqual(b.coachingReceipts,before.coachingReceipts);
+        const savedUpdated=await restoreSavedConstruction(updated,EXERCISES);
+        assert.equal(savedUpdated.status,'saved_construction_ready',JSON.stringify(savedUpdated).slice(0,2000));
+        const trained=await train(structuredClone(b),source.id,['2026-12-08','2026-12-09','2026-12-11','2026-12-12','2026-12-13'],'automatic-'+operation);
+        assert.deepEqual(trained.workspace.finishedWorkouts.slice(0,5),before.finishedWorkouts);
+        assert.deepEqual(trained.workspace.coachingReceipts.slice(0,before.coachingReceipts.length),before.coachingReceipts);
+        assert.equal(trained.workspace.plans[0].weeks[1].status,'completed');
+        assert.equal(trained.receipts.reduce((n,r)=>n+r.sets.length,0),updated.weeks[1].audit.workingSets);
+        b=JSON.parse(JSON.stringify(b));const reopened=open();await reopened.read();
+        const undo=await reopened.readPlanUndo({workspaceRevision:b.revision});
+        assert.equal(undo.status,'plan_undo_available');
+        assert.equal((await reopened.undoPlanSettings({workspaceRevision:b.revision,operationId:undo.operationId,accepted:true})).status,'transaction_undone');
+        assert.deepEqual(b.plans,before.plans);assert.deepEqual(b.finishedWorkouts,before.finishedWorkouts);assert.deepEqual(b.coachingReceipts,before.coachingReceipts);
+        reconstructionEvidence.push({operation,beforeSets:weeklySets,afterSets:updated.weeks.map(v=>v.audit.workingSets),
+            actualSubsequentWorkouts:5,actualSubsequentSets:updated.weeks[1].audit.workingSets,
+            protectedSelections:true,historyPreserved:true,coldUndo:true});
     }
-    console.log('M3E_AUTOMATIC_PERSONAL_RECONSTRUCTION',JSON.stringify({completedWorkouts:5,weeklySets,
-        plannedScopeWeeks:3,optimize:true,refresh:true,exactHistory:true,readOnly:true}));
+    console.log('M3E_AUTOMATIC_PERSONAL_RECONSTRUCTION',JSON.stringify(reconstructionEvidence));
     for(const operation of ['restart','duplicate']){
         const q={operation,sourcePlanId:source.id,expectedWorkspaceRevision:w.revision,expectedPlanRevision:source.revision,
             targetPolicyVersion:source.policyVersion,newPlanId:'direct-'+operation,calendar:{mode:'flexible'},

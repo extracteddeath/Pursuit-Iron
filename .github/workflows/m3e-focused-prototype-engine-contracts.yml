@@ -42,22 +42,26 @@ jobs:
           grep -F '# M3E_STALE_INITIAL_TRAINING_MAX_REPLACEMENT ' "$RUNNER_TEMP/prototype-max-policy.log"
           test "$(grep -Fc '# M3E_SAME_WORKOUT_TRAINING_MAX_FRACTION ' "$RUNNER_TEMP/prototype-max-policy.log")" = 2
       - name: Actual peak event choice, date conflict and taper issuance
+        if: ${{ !cancelled() }}
         run: |
           set -o pipefail
           node --test rewrite-engine/peak-event.test.mjs | tee "$RUNNER_TEMP/prototype-peak-event.log"
           grep -F '# M3E_PEAK_EVENT_FIXTURE_MOUNT ' "$RUNNER_TEMP/prototype-peak-event.log"
           grep -F '# M3E_UNDATED_PEAK_REST_CONFLICT ' "$RUNNER_TEMP/prototype-peak-event.log"
       - name: Actual terminal and interior planned deload fixture removal
+        if: ${{ !cancelled() }}
         run: |
           set -o pipefail
           node --test rewrite-engine/planned-deload-fixture.test.mjs | tee "$RUNNER_TEMP/prototype-deload-fixture.log"
           grep -F '# M3E_PLANNED_DELOAD_FIXTURE_MOUNT ' "$RUNNER_TEMP/prototype-deload-fixture.log"
       - name: Actual exported reviewed max fraction choices and cold Undo
+        if: ${{ !cancelled() }}
         run: |
           set -o pipefail
           node --test rewrite-engine/max-fraction-fixture.test.mjs | tee "$RUNNER_TEMP/prototype-max-fraction-fixtures.log"
           test "$(grep -Fc '# M3E_MAX_FRACTION_FIXTURE_MOUNT ' "$RUNNER_TEMP/prototype-max-fraction-fixtures.log")" = 3
       - name: Actual individual and linked reviewed renewal fractions
+        if: ${{ !cancelled() }}
         run: |
           set -o pipefail
           node --test --test-name-pattern='reviewed 85/90 individual 531 renewal|linked Beginner 85/90 renewal|actual registered Freestyle set discovers one atomic Beginner shared training max' rewrite-engine/training-max.test.mjs rewrite-engine/supplemental-basis.test.mjs | tee "$RUNNER_TEMP/prototype-renewal-fraction.log"
@@ -65,6 +69,7 @@ jobs:
           grep -F '# M3E_REVIEWED_SHARED_RENEWAL_PERCENT ' "$RUNNER_TEMP/prototype-renewal-fraction.log"
           grep -F '# M3E_SHARED_INITIAL_DISCOVERY ' "$RUNNER_TEMP/prototype-renewal-fraction.log"
       - name: Independent authored exercise definition and actual Freestyle acceptance
+        if: ${{ !cancelled() }}
         run: |
           set -o pipefail
           node --test rewrite-engine/independent-exercise-definition.test.mjs rewrite-engine/training-profile.test.mjs | tee "$RUNNER_TEMP/prototype-independent-exercise.log"
@@ -72,6 +77,7 @@ jobs:
           grep -F '# M3E_INDEPENDENT_PLANNED_ISOLATION ' "$RUNNER_TEMP/prototype-independent-exercise.log"
           grep -F '# M3E_INDEPENDENT_PLANNED_PROGRESSION ' "$RUNNER_TEMP/prototype-independent-exercise.log"
       - name: Relative Coach proposal ceiling read
+        if: ${{ !cancelled() }}
         run: |
           set -o pipefail
           node --test rewrite-engine/coach-proposal-limits.test.mjs | tee "$RUNNER_TEMP/prototype-relative-coach.log"
@@ -84,6 +90,7 @@ jobs:
           grep -F '# M3E_LIVE_ADVICE_FIXTURE_MOUNT ' "$RUNNER_TEMP/prototype-relative-coach.log"
           test "$(grep -Fc '# M3E_NEW_SYNTHETIC_FIXTURE_MOUNT ' "$RUNNER_TEMP/prototype-relative-coach.log")" = 3
       - name: Actual manual amplifier pre-final clock recovery
+        if: ${{ !cancelled() }}
         run: |
           set -o pipefail
           node --test rewrite-engine/manual-amplifier-clock.test.mjs | tee "$RUNNER_TEMP/prototype-manual-amplifier-clock.log"

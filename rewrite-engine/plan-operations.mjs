@@ -2797,20 +2797,27 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
         if(futureSequentialEligibility!==undefined&&(typeof futureSequentialEligibility!=='boolean'||op!=='advance_continuous'||
             request.coachAction!=='review_maintain_structure'||source?.futureBlockIntent?.proposed?.allowSupersets!==futureSequentialEligibility||
             request.construction?.input?.allowSupersets!==futureSequentialEligibility))return fail('EXACT_FUTURE_SEQUENTIAL_ELIGIBILITY_REQUIRED');
-        // A finite explicit personal-exercise copy is a new reviewed
-        // plan, not a transfer of source historical authority. Mapped and
-        // independently authored isolation snapshots may coexist; require
-        // the exact recipe, live definitions and compatible registered gym.
+        // A finite personal-exercise copy is a new reviewed plan, not
+        // a transfer of historical authority. Explicit mapped/independent
+        // prescriptions and automatic mapped selections require the exact
+        // saved recipe, live definitions and compatible registered gym.
+        const automaticPersonalCopy=source?.constructionRecipe?.kind==='automatic'&&
+            source.customCatalogSnapshots?.every(s=>s.schemaVersion===1)&&
+            source.weeks.every(w=>['foundation','hypertrophy_accumulation','mixed_accumulation'].includes(w.phase)&&
+                !w.reviewedPairEdit&&!w.reviewedExerciseOrder&&!w.coachPhaseDecision&&!w.coachRecoveryDecision&&
+                w.sessions.every(d=>!d.executionGroups?.length&&d.exercises.every(e=>!e.reviewedPrescription&&
+                    !e.prescription?.restAdjustment&&!e.prescription?.advancedTechnique)));
         const finitePersonalCopy=['restart','duplicate'].includes(op)&&!!source?.customCatalogSnapshots?.length&&
             source.customCatalogSnapshots.every(s=>[1,3].includes(s.schemaVersion))&&!source.continuous&&
-            source.constructionRecipe?.kind==='explicit';
+            (source.constructionRecipe?.kind==='explicit'||automaticPersonalCopy);
         if(finitePersonalCopy){
             const {EXERCISES:catalog}=await import('../modules/next-engine/exercise-db.js');
             const saved=await restoreSavedConstruction(source,catalog);
             const available=liveCustomExerciseSnapshots(workspace,{includeIndependent:true});
             if(workspace.activeWorkout||source.archivedBlocks?.length||source.peakEvent||source.weeks.some(w=>w.status==='issued')||
                 request.targetPolicyVersion!==source.policyVersion||request.recordConstructionRecipe!==true||!request.calendar||
-                saved.status!=='saved_construction_ready'||saved.construction.kind!=='explicit'||
+                saved.status!=='saved_construction_ready'||saved.construction.kind!==source.constructionRecipe.kind||
+                automaticPersonalCopy&&request.retentionMode!=='constructive'||
                 !same(saved.construction,request.construction)||!available||
                 source.customCatalogSnapshots.some(s=>{
                     const current=available.find(x=>x.entry.id===s.entry.id);
@@ -4131,8 +4138,10 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
                     return fail('CUSTOM_PLANNED_ROSTER_CHANGED');
             }
         }
-        if(finitePersonalCopy&&(plan.weeks.some((w,i)=>!same(executable(w),executable(source.weeks[i]))||
-            !same(w.audit,source.weeks[i].audit)||w.status!=='planned')||
+        if(finitePersonalCopy&&(plan.weeks.length!==source.weeks.length||plan.weeks.some((w,i)=>!same(executable(w),executable(source.weeks[i]))||
+            !same(w.audit,source.weeks[i].audit)||w.status!=='planned'||
+            automaticPersonalCopy&&(!same(w.protectedSlotIds,source.weeks[i].protectedSlotIds)||
+                !same(w.exerciseSwapSelections??[],source.weeks[i].exerciseSwapSelections??[])))||
             !same(plan.customCatalogSnapshots,source.customCatalogSnapshots)))
             return fail('EXACT_INDEPENDENT_COPY_EXECUTABLE_REQUIRED');
         if(!isEdit&&request.calendar!==undefined){

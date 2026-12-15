@@ -21,10 +21,12 @@ const server=createServer((req,res)=>{
 await new Promise(resolve=>server.listen(Number(u.port),u.hostname,resolve));
 const browser=await chromium.launch({headless:true});
 try{
-    const ctx=await browser.newContext({...devices['Pixel 7'],serviceWorkers:'allow'}),page=await ctx.newPage();
+    const ctx=await browser.newContext({...devices['Pixel 7'],serviceWorkers:'allow'});let page=await ctx.newPage();
     await page.goto(origin+'/',{waitUntil:'domcontentloaded'});
     await page.locator('[data-rewrite-app-shell]').waitFor({timeout:120000});
     await page.waitForFunction(()=>window.__pursuitMounted===true&&!!navigator.serviceWorker.controller);
+    const healthReady=()=>page.waitForFunction(()=>JSON.parse(localStorage.getItem('iron:isolated-rc-boot-health-v1')||'null')?.state==='healthy');
+    await healthReady();
     const before=await page.evaluate(async()=>{
         const read=()=>new Promise((resolve,reject)=>{
             const q=indexedDB.open('pursuit-iron-rewrite-workspace-v1');
@@ -82,6 +84,12 @@ try{
         });
         assert.equal(rejected,true);
         assert.equal(await page.evaluate(async()=>!!(await navigator.serviceWorker.getRegistration()).waiting),false);
+        // Natural activation after all clients close must not circumvent
+        // the locked update. A new document still receives the old bytes.
+        await page.close();page=await ctx.newPage();
+        await page.goto(origin+'/',{waitUntil:'domcontentloaded'});
+        await page.locator('[data-rewrite-app-shell]').waitFor({timeout:120000});
+        await healthReady();
     }
     await ctx.setOffline(true);
     await page.reload({waitUntil:'domcontentloaded'});
@@ -96,6 +104,30 @@ try{
         return {raw,fence:localStorage.getItem('wpb:engine-authority-v1'),legacy:localStorage.getItem('wpb:v1'),live:localStorage.getItem('wpb:live')};
     });
     assert.deepEqual(after,{raw:before.raw,fence:before.fence,legacy:null,live:null});
+    await healthReady();
+    // Deliberately corrupt one executable cached file. Offline must not
+    // execute it or mark startup healthy. Reconnect only to the exact
+    // original package and let the worker repair those same bytes.
+    await page.evaluate(async()=>{
+        const id=(await caches.keys()).find(k=>k.startsWith('pursuit-iron-isolated-rc:'));
+        const c=await caches.open(id);
+        await c.put(new URL('/modules/main.js',location.origin),new Response('throw Error("tampered")',{headers:{'content-type':'text/javascript'}}));
+    });
+    await page.reload({waitUntil:'domcontentloaded'});
+    await page.waitForFunction(()=>JSON.parse(localStorage.getItem('iron:isolated-rc-boot-health-v1')||'null')?.state==='failed',{},{timeout:90000});
+    assert.equal(await page.locator('[data-rewrite-app-shell]').count(),0);
+    serving=root;await ctx.setOffline(false);
+    await page.reload({waitUntil:'domcontentloaded'});
+    await page.locator('[data-rewrite-app-shell]').waitFor({timeout:120000});
+    await healthReady();
+    const finalRaw=await page.evaluate(()=>new Promise((resolve,reject)=>{
+        const q=indexedDB.open('pursuit-iron-rewrite-workspace-v1');
+        q.onsuccess=()=>{const db=q.result,r=db.transaction('workspace','readonly').objectStore('workspace').get('current');
+            r.onsuccess=()=>{db.close();resolve(r.result);};r.onerror=()=>reject(r.error);};q.onerror=()=>reject(q.error);
+    }));
+    assert.equal(finalRaw,before.raw);
+    console.log('IRON_STARTUP_INTEGRITY_REPAIR',JSON.stringify({tamperedOfflineCodeRefused:true,
+        unhealthyBootRecorded:true,exactOnlineRepair:true,workspaceUnchanged:true}));
     await ctx.close();
     console.log('IRON_ANDROID_PWA_REHEARSAL',JSON.stringify({mobileChromium:true,actualRewriteMounted:true,
         freshAuthority:true,offlineReopen:true,exactWorkspacePreserved:true,incumbentStorageUntouched:true,

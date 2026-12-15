@@ -10,6 +10,7 @@
 //   s0 summary · s1 details · s2 approved · s3 declined · s4 later
 //   s5 out of date · s6 not ready yet
 import {Adapter} from '../board.js';
+import {undoLatestPlanChange} from '../models/plan-undo.mjs';
 import {exerciseName,phaseTitle} from '../models/today.mjs';
 
 const words=r=>String(r??'').toLowerCase().replace(/_/g,' ');
@@ -66,7 +67,7 @@ export class CoachProposalAdapter extends Adapter{
         else this.setState({msg:'Not approved · '+words(r?.reason??r?.status)});
     }
     async undo(){
-        const r=await this.run(()=>this.session.undoPlanSettings({workspaceRevision:this.screen.workspaceRevision,accepted:true}));
+        const r=await this.run(()=>undoLatestPlanChange(this.session,this.screen.workspaceRevision));
         if(['transaction_undone','transaction_already_applied','training_screen_ready'].includes(r?.status))this.setState({s:4,msg:'Approval undone. The new block isn’t applied.'});
         else this.setState({msg:'Couldn’t undo · '+words(r?.reason)});
     }

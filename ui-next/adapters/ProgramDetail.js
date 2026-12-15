@@ -7,6 +7,7 @@
 //     working sets — planned, not issued loads; issued loads come at start.
 //   Muscles: direct + credited weekly sets from the week's audit ledgers.
 import {Adapter} from '../board.js';
+import {undoLatestPlanChange,UNDO_LABEL} from '../models/plan-undo.mjs';
 import {exerciseName,phaseTitle,METHODS} from '../models/today.mjs';
 import {publicSplitName} from '../../modules/next-engine/method-policy.js';
 
@@ -50,7 +51,14 @@ export class ProgramDetailAdapter extends Adapter{
         }
         this.setState({rdPend:{mode,review:r},rdMsg:'Tap '+RD.find(x=>x[0]===mode)[1]+' again to confirm.'});
     }
-    mount(){void this.load();}
+    mount(){void this.load();void this.loadUndo();}
+    // Latest durable plan change (readPlanUndo): offered as an explicit Undo, two taps.
+    async loadUndo(){const u=await this.fetch(rev=>this.session.readPlanUndo({workspaceRevision:rev}));this.pu=u?.status==='plan_undo_available'?u:null;this.forceUpdate();}
+    async undoLast(){
+        if(!this.state.puArm){this.setState({puArm:true});return;}
+        const r=await this.run(()=>undoLatestPlanChange(this.session,this.screen.workspaceRevision,this.pu?.operationId));
+        const ok=/undone|applied/.test(r?.status??'');this.setState({puArm:false,nmMsg:ok?'Undone.':'Can’t undo · '+String(r?.reason??r?.status).toLowerCase().replace(/_/g,' ')});await this.loadUndo();
+    }
     async load(){
         const plan=this.screen.view?.plan;if(!plan)return;
         for(let off=0;off<400;off+=50){
@@ -108,6 +116,7 @@ export class ProgramDetailAdapter extends Adapter{
             st:{},stl:[],planName:lib?.name??p.name??'Program',
             ...(()=>{const cur=lib?.name??p.name??'Program',v=S.nm??cur;return {nmV:v,nmSet:e=>this.setState({nm:e.target.value,nmPend:null,nmMsg:''}),
                 nmGo:()=>void this.rename(cur),nmBtn:S.nmPend&&S.nmPend.name===v.trim()?'Confirm':'Rename',nmMsgOn:!!S.nmMsg,nmMsg:S.nmMsg};})(),
+            puOn:!!this.pu,puT:this.pu?'Last change: '+(UNDO_LABEL[this.pu.operation]??String(this.pu.operation).replace(/_/g,' ')):'',puBtn:S.puArm?'Confirm undo':'Undo',puGo:()=>void this.undoLast(),
             rdOn:true,rdMsgOn:!!S.rdMsg,rdMsg:S.rdMsg,
             rdChips:RD.map(([k,t])=>{const on=(p.readinessMode??'off')===k,pend=S.rdPend?.mode===k;
                 return {k,t,on:on?'true':'false',bg:on?'var(--p)':pend?'var(--pc)':'var(--sch)',fg:on?'var(--op)':pend?'var(--opc)':'var(--os)',pick:()=>void this.setReadiness(k)};}),

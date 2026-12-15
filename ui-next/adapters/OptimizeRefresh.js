@@ -6,6 +6,7 @@
 //   (working sets and direct muscle sets before → after). An unchanged review
 //   says so and changes nothing. A stale accept opens the "Out of date" state.
 import {Adapter} from '../board.js';
+import {undoLatestPlanChange} from '../models/plan-undo.mjs';
 
 const words=r=>String(r??'').toLowerCase().replace(/_/g,' ');
 const cap=t=>t.charAt(0).toUpperCase()+t.slice(1);
@@ -30,7 +31,7 @@ export class OptimizeRefreshAdapter extends Adapter{
         this.setState({s:3,done:st.op,r:null,none:null,doneN:n,dupArm:false});
     }
     async undo(){
-        const r=await this.run(()=>this.session.undoPlanSettings({workspaceRevision:this.screen.workspaceRevision,accepted:true}));
+        const r=await this.run(()=>undoLatestPlanChange(this.session,this.screen.workspaceRevision));
         this.setState({s:0,done:null,toast:/undone/.test(r?.status??'')?'Undone':'Can’t undo · '+words(r?.reason)});
     }
     rows(r){

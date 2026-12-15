@@ -11,6 +11,7 @@
 // tap approves, Undo reverts. A week in progress is refused until it's done;
 // unsupported plans (multi-block, specialized…) open the builder instead.
 import {Adapter} from '../board.js';
+import {undoLatestPlanChange} from '../models/plan-undo.mjs';
 import {builderDraft,resetBuilderDraft} from '../models/builder-draft.mjs';
 
 const words=r=>String(r??'').toLowerCase().replace(/_/g,' ');
@@ -51,7 +52,7 @@ export class CoachModesAdapter extends Adapter{
         this.setState({toast:'This program can’t switch in place. Build a new Auto Coach plan instead.'});setTimeout(goModes,1200);
     }
     async undo(){
-        const r=await this.run(()=>this.session.undoPlanSettings({workspaceRevision:this.screen.workspaceRevision,accepted:true}));
+        const r=await this.run(()=>undoLatestPlanChange(this.session,this.screen.workspaceRevision));
         this.setState({undo:false,toast:/undone/.test(r?.status??'')?'Back to a fixed program.':'Can’t undo · '+words(r?.reason)});
     }
     renderVals(){

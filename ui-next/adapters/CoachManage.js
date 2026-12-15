@@ -8,6 +8,7 @@
 // only (approved / undone); no drafts, declines or invented dispositions. Undo
 // is offered only where the engine says mayUndo, and needs a second tap.
 import {Adapter} from '../board.js';
+import {undoLatestPlanChange} from '../models/plan-undo.mjs';
 
 const PERMS=[['volume','Sets per muscle','Add or remove weekly sets where your results show it'],['deload','Deloads','Plan a lighter week when fatigue builds'],
     ['exercises','Exercise swaps','Replace a lift that has stalled; favourites stay'],['phase','Phase','Move between building, strength and peaking'],
@@ -77,7 +78,7 @@ export class CoachManageAdapter extends Adapter{
         this.setState({pending:{key,review:r},toast:label+'? Tap again to confirm.'});
     }
     async undoLast(){
-        const r=await this.run(()=>this.session.undoPlanSettings({workspaceRevision:this.screen.workspaceRevision,accepted:true}));
+        const r=await this.run(()=>undoLatestPlanChange(this.session,this.screen.workspaceRevision));
         this.setState({undo:null,toast:/undone/.test(r?.status??'')?'Undone':'Can’t undo · '+words(r?.reason)});void this.loadHist();
     }
     renderVals(){

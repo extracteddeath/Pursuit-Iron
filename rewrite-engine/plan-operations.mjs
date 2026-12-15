@@ -766,6 +766,33 @@ async function reviewRenewedPersonalReconstruction(workspace,request,source,save
     if(independentMaintenanceScope(source)){
         const evidence=await exactOrdinaryMaintenanceEvidence(workspace,source,prefix);
         if(evidence)return failRound(evidence);
+        if(w.coachMaintenanceDecision){
+            const d=w.coachMaintenanceDecision,bridge=d.action==='review_evidence_maintenance',baseline=prefix.at(-1);
+            if(!['review_maintain_structure','review_evidence_maintenance'].includes(d.action)||
+                d.sourceWeekId!==baseline.id||!same(d.evidenceWeekIds,(bridge?prefix.slice(-1):prefix.slice(-2)).map(x=>x.id)))
+                return failRound('EXACT_INDEPENDENT_MAINTENANCE_DECISION_REQUIRED');
+            const boundary={...structuredClone(source),revision:d.sourcePlanRevision,weeks:structuredClone(prefix)};
+            boundary.calendar.entries=boundary.calendar.entries.filter(e=>e.weekId!==w.id);
+            boundary.constructionRecipe=await captureConstructionRecipe(boundary,saved.construction);
+            if(d.sourceRecipeFingerprint!==await fingerprint(boundary.constructionRecipe))
+                return failRound('EXACT_INDEPENDENT_MAINTENANCE_RECIPE_REQUIRED');
+            const historical={...workspace,plans:workspace.plans.map(p=>p.id===source.id?boundary:p)};
+            const {deriveBrowserRenewalInputs}=await import('./browser-renewal-inputs.mjs');
+            const inputs=await deriveBrowserRenewalInputs(boundary,saved.construction.input.catalog,w.blockId);
+            const template=inputs.templates?.[d.action];
+            if(inputs.status!=='renewal_inputs_ready'||!template||d.templateFingerprint!==await fingerprint(template))
+                return failRound('EXACT_INDEPENDENT_MAINTENANCE_TEMPLATE_REQUIRED');
+            const replay=await reviewPlanOperation(historical,{operation:'advance_continuous',sourcePlanId:source.id,
+                expectedWorkspaceRevision:workspace.revision,expectedPlanRevision:boundary.revision,targetPolicyVersion:source.policyVersion,
+                predecessorWeekId:baseline.id,coachAction:d.action,asOf:d.asOf,construction:template});
+            const rebuilt=replay.proposal?.plan;
+            if(replay.status!=='operation_review'||!rebuilt||!same(rebuilt.weeks,source.weeks)||!same(rebuilt.calendar,source.calendar)||
+                !same(rebuilt.constructionRecipe,source.constructionRecipe))
+                return failRound({reason:'EXACT_INDEPENDENT_MAINTENANCE_REPLAY_REQUIRED',replay:replay.reason??null});
+            return {status:'operation_unchanged',reason:'NO_EXECUTABLE_OR_POLICY_CHANGE',proposal:null,
+                evidence:{kind:'renewed_personal_round_reconstructed',weekId:w.id,workingSets:w.audit.workingSets,
+                    completedPrefix:prefix.length,recipeUnchanged:true,actualPredecessorVerified:true,exactDecisionReplayed:true}};
+        }
     }
     const catalog=saved.construction.input.catalog,baseline=prefix.findLast(p=>p.phase!=='recovery');
     if(!baseline||baseline.phase!==w.phase||baseline.audit.workingSets!==w.audit.workingSets||
@@ -3912,7 +3939,7 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
                     priorWeeks.at(-2)?.phase==='recovery'&&priorWeeks.at(-2)?.coachRecoveryDecision?.nativeReplay&&
                     same(baseline.coachRecoveryDecision.evidenceWeekIds,priorWeeks.slice(-3,-1).map(w=>w.id));
                 if((adaptation.action==='review_maintain_structure'||evidenceBridge)&&appended.length===1&&source.constructionRecipe&&
-                    !source.customCatalogSnapshots&&!source.legacyContinuousRehearsal&&
+                    (!source.customCatalogSnapshots||independentRenewal)&&!source.legacyContinuousRehearsal&&
                     !source.peakEvent&&!source.legacyPercentageMigration&&!adaptation.volumeExperiment&&!adaptation.amplifierSuspension&&
                     !adaptation.amplifierRestoration&&!adaptation.recoveryAmplifierSuspensions?.length&&
                     !request.userDirectedChanges?.length&&priorWeeks.length>=2&&

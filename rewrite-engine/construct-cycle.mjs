@@ -375,11 +375,37 @@ export function constructCycle(input,{reviewedPersonalPairPeakTaper=false}={}){
                         const novel=contract.options.filter(o=>!protectedIds.has(o.id)&&!identityMatches(o));
                         const baselineRows=new Set(result.proposal.rows.map(r=>r.optionId));
                         const ordered=[...novel.filter(o=>baselineRows.has(o.id)),...novel.filter(o=>!baselineRows.has(o.id))];
-                        for(const extra of ordered.slice(0,12)){
-                            const limited=contract.options.filter(o=>protectedIds.has(o.id)||identityMatches(o)||o.id===extra.id);
-                            yield constructSetMatchedPeakAlternative(contract,limited,result.proposal.audit.workingSets,true,true);
+                        // Reserve the already selected protected dose rather
+                        // than asking the search to rediscover it. Cap the
+                        // allowed novel working sets at the existing 10%
+                        // coverage budget. These are search-only bounds;
+                        // final candidates are independently audited against
+                        // the original contract, and all comparators remain.
+                        const originalRows=new Map(result.proposal.rows.map(r=>[r.optionId,r.sets]));
+                        const cap=Math.floor(result.proposal.audit.workingSets/10);
+                        const reserved=extra=>contract.options.flatMap(o=>{
+                            if(protectedIds.has(o.id)){
+                                const n=originalRows.get(o.id)??0;
+                                return n?[{...o,requiredSets:n,minimumVisitSets:n,maximumSets:n}]:[];
+                            }
+                            if(identityMatches(o))return [o];
+                            if(o.id!==extra?.id)return [];
+                            const maximumSets=Math.min(o.maximumSets,cap);
+                            return maximumSets>=o.minimumVisitSets?[{...o,maximumSets}]:[];
+                        });
+                        for(const extra of [null,...ordered.slice(0,12)]){
+                            const limited=reserved(extra);
+                            if(!limited.length)continue;
+                            const candidate=constructSetMatchedPeakAlternative(contract,limited,result.proposal.audit.workingSets,true,true);
+                            if(candidate.status==='constructed_for_review'){
+                                const audit=auditConstructedWeek(contract,candidate.proposal.rows);
+                                if(audit.status==='pass')yield {...candidate,proposal:{...candidate.proposal,audit}};
+                            }
                             const doseMatched=constructDoseMatchedPeakAlternative(contract,limited,result,focusIds,true);
-                            if(doseMatched)yield doseMatched;
+                            if(doseMatched){
+                                const audit=auditConstructedWeek(contract,doseMatched.proposal.rows);
+                                if(audit.status==='pass')yield {...doseMatched,proposal:{...doseMatched.proposal,audit}};
+                            }
                         }
                     }
                     for(const exact of candidates())if(exact.status==='constructed_for_review'){

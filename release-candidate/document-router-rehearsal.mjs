@@ -6,7 +6,7 @@ export function documentRouterSource({origin,pinnedKey,releases}){
     if(u.protocol!=='http:'||!['localhost','127.0.0.1','[::1]'].includes(u.hostname)||u.origin!==origin)throw Error('LOOPBACK_REQUIRED');
     return `'use strict';
 const ORIGIN=${JSON.stringify(origin)},KEY=new Uint8Array(${JSON.stringify(pinnedKey)}),TRUST=${JSON.stringify(releases)};
-const PREFIX='/__rc_route__/', APP=PREFIX+'app/', RECOVERY=PREFIX+'recover/', PIN_DB='pursuit-iron-isolated-document-pins-v1';
+const PREFIX='/__rc_route__/', APP=PREFIX+'app/', RECOVERY=PREFIX+'recover/', START=PREFIX+'start/', PIN_DB='pursuit-iron-isolated-document-pins-v1';
 if(self.registration.scope!==ORIGIN+PREFIX)throw Error('ROUTER_SCOPE_REQUIRED');
 const digest=async b=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',b)),x=>x.toString(16).padStart(2,'0')).join('');
 const open=(name,create=false)=>new Promise((resolve,reject)=>{
@@ -180,6 +180,15 @@ self.addEventListener('fetch',e=>{
     e.respondWith((async()=>{
         try{
             if(e.request.method!=='GET'||u.search||u.hash)throw Error('ROUTE_SCOPE_INVALID');
+            if(e.request.mode==='navigate'&&u.pathname===START){
+                const {pointer,barrier}=await authority();
+                const pending=await get('pursuit-iron-isolated-update-journal-v1','updates','pending');
+                if(barrier||pointer.state==='probation'||pending?.state==='locked'||pending?.state==='reserved'){
+                    if(pending?.reservation?.token!==pointer.token)throw Error('STARTUP_RESERVATION_CONFLICT');
+                    return Response.redirect(ORIGIN+RECOVERY,302);
+                }
+                return Response.redirect(ORIGIN+APP,302);
+            }
             if(e.request.mode==='navigate'&&[PREFIX,APP,RECOVERY].includes(u.pathname)){
                 const {pointer:p}=await authority();
                 const pinned={releaseId:p.active,manifestFingerprint:p.activeManifest,route:u.pathname,token:p.token};

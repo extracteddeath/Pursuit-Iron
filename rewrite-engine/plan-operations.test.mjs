@@ -1508,6 +1508,9 @@ test('exported finite topology options are exact, read-only and require fresh co
         return result;
     };
     const options=await read();assert.equal(options.status,'program_topology_options_ready');
+    const repeat=await read();assert.deepEqual(repeat,options);
+    repeat.days.length=0;
+    assert.deepEqual(await read(),options);
     const day=options.days.find(d=>d.dayId===q.dayId),candidate=day.addCandidates.find(e=>e.exerciseId===q.exerciseId);
     assert.deepEqual(candidate.allowedSets,[2]);assert.equal(candidate.slotId,q.slotId);
     assert.ok(candidate.refusedSets.some(x=>x.sets===3));

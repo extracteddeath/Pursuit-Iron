@@ -1341,7 +1341,7 @@ async function reviewProgramBatch(workspace,request,source){
     const saved=await restoreSavedConstruction(source,request.catalog);
     if(saved.status!=='saved_construction_ready'||!same(saved.construction.input.catalog,request.catalog))
         return fail('EXACT_PROGRAM_BATCH_CATALOG_REQUIRED');
-    const fields={edit_program_prescription:'prescriptionEdit',edit_program_rest:'restEdit',reorder_exercises:'exerciseOrder'};
+    const fields={edit_program_prescription:'prescriptionEdit',edit_program_rest:'restEdit',reorder_exercises:'exerciseOrder',reset_program_prescription:'prescriptionReset'};
     let working=structuredClone(workspace);
     const scope=new Set(),diff=[],steps=[];
     for(const [index,step] of q.entries()){

@@ -85,7 +85,33 @@ if(location.origin!==${JSON.stringify(origin)}||!['/','/__rc_route__/app/'].incl
         if(window.__pursuitMounted===true&&document.querySelector('[data-rewrite-app-shell]'))
             stop('healthy',null);
     };
+    // Root is the installed PWA entry. Never import ordinary training code
+    // when durable update metadata requires the version router.
+    async function selectedStartup(){
+        const db=await new Promise((resolve,reject)=>{
+            const r=indexedDB.open('pursuit-iron-rewrite-workspace-v1');let absent=false;
+            r.onupgradeneeded=()=>{absent=true;r.transaction.abort();};
+            r.onsuccess=()=>resolve(r.result);
+            r.onerror=()=>absent?resolve(null):reject(r.error);
+            r.onblocked=()=>reject(Error('STARTUP_WORKSPACE_BLOCKED'));
+        });
+        if(!db)return false;
+        let metadata;
+        try{metadata=await new Promise((resolve,reject)=>{
+            const t=db.transaction('workspace','readonly'),s=t.objectStore('workspace');
+            const p=s.get('app-update-code-pointer-rehearsal-v1'),b=s.get('app-update-write-barrier-v1');
+            t.oncomplete=()=>resolve({pointer:p.result,barrier:b.result});t.onabort=()=>reject(t.error);
+        });}finally{db.close();}
+        if(!metadata.pointer){if(metadata.barrier)throw Error('UNRESOLVED_UPDATE_BARRIER');return false;}
+        const registration=await navigator.serviceWorker.getRegistration(location.origin+'/__rc_route__/start/');
+        if(!registration||registration.scope!==location.origin+'/__rc_route__/'||registration.active?.state!=='activated')
+            throw Error('SELECTED_STARTUP_ROUTER_REQUIRED');
+        return true;
+    }
     try{
+    if(!routed&&await selectedStartup()){
+        location.replace('/__rc_route__/start/');
+    }else{
     timer=setTimeout(()=>stop('failed','REWRITE_STARTUP_NOT_HEALTHY'),60000);
     observer=new MutationObserver(()=>{queueMicrotask(healthy);});
     observer.observe(document.getElementById('root'),{childList:true,subtree:true,attributes:true});
@@ -116,6 +142,7 @@ if(location.origin!==${JSON.stringify(origin)}||!['/','/__rc_route__/app/'].incl
     await import('./modules/main.js');
     healthy();
     const poll=setInterval(()=>{if(closed)clearInterval(poll);else healthy();},100);
+    }
     }catch(error){stop('failed',String(error?.message??error).slice(0,180));throw error;}
 }
 `);

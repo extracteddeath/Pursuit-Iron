@@ -23,15 +23,22 @@ export function validPeakEvent(plan,event=plan.peakEvent){
     const weeks=peakBlock(plan,event.blockId);
     if(weeks.length<2)return false;
     const last=weeks.at(-1),previous=weeks.at(-2);
-    const eligible=(w,id)=>w.sessions.flatMap(s=>s.exercises.filter(e=>
+    return event.exerciseIds.every(id=>[previous,last].every(w=>eligiblePeakRows(w,last,weeks.length,id).length>0));
+}
+function eligiblePeakRows(w,last,count,id){
+    return w.sessions.flatMap(s=>s.exercises.filter(e=>
         e.exerciseId===id&&primary(e)&&validStrengthCurve(curve(e),w.phase)&&
-        curve(e).blockId===w.blockId&&curve(e).week===w.weekInBlock&&curve(e).weeks===weeks.length&&
+        curve(e).blockId===w.blockId&&curve(e).week===w.weekInBlock&&curve(e).weeks===count&&
         (w===last?curve(e).stage==='taper':curve(e).stage!=='taper')));
-    // A scheduled strength test needs the same actual lift exposure on
-    // both sides of the taper. A matching exercise name on another slot
-    // cannot transfer its progression history or physical scope.
-    return event.exerciseIds.every(id=>eligible(last,id).some(t=>
-        eligible(previous,id).some(p=>p.slotId===t.slotId)));
+}
+function exactPeakEventSlots(plan,event){
+    const weeks=peakBlock(plan,event.blockId),last=weeks.at(-1),previous=weeks.at(-2);
+    // New event approval needs a matching productive and taper slot.
+    // Keep the historical schema validator compatible with previously
+    // persisted metadata; the forecast flags any unmatched lift instead
+    // of making a previously saved workspace unreadable.
+    return event.exerciseIds.every(id=>eligiblePeakRows(last,last,weeks.length,id).some(t=>
+        eligiblePeakRows(previous,last,weeks.length,id).some(p=>p.slotId===t.slotId)));
 }
 // Enumerate only lifts the existing exact event validator supports. A
 // picker does not confer authorization to change a plan or start a test.
@@ -55,7 +62,7 @@ export function configurePeakEvent(plan,request){
         return fail('FUTURE_PEAK_EVENT_DATE_REQUIRED');
     const event={policyVersion:'peak-event-v1',blockId:request.blockId,date:request.date,
         kind:request.kind,exerciseIds:request.exerciseIds,minimumRestDays:request.minimumRestDays??2};
-    if(!validPeakEvent(plan,event)||!peakBlock(plan,event.blockId).some(w=>w.status==='planned'))
+    if(!validPeakEvent(plan,event)||!exactPeakEventSlots(plan,event)||!peakBlock(plan,event.blockId).some(w=>w.status==='planned'))
         return fail('COMPATIBLE_UNFINISHED_PEAK_BLOCK_REQUIRED');
     return {status:'peak_event_ready',event:structuredClone(event)};
 }

@@ -1185,8 +1185,14 @@ function startWorkout(workspace,request,shadow){
         }
         const knownProblem=checkKnownEvidence(identity,inventory.unit);
         if(knownProblem)return fail(knownProblem,e.slotId);
+        // Authored independent planning authority is plan-owned. Select
+        // its history before any progression or temporary-return review,
+        // not merely at the final receipt verification. Another program
+        // with the same physical identity cannot calibrate this one.
+        const progressionHistory=customCatalog?.schemaVersion===3?
+            (workspace.coachingReceipts??[]).filter(r=>r.planId===plan.id):workspace.coachingReceipts??[];
         const returnHistory=temporaryReturnHistory({identity,unit:inventory.unit,
-            history:workspace.coachingReceipts??[],asOf:request.issuedAt});
+            history:progressionHistory,asOf:request.issuedAt});
         if(returnHistory.status==='temporary_load_unresolved')return fail('TEMPORARY_RETURN_UNRESOLVED',{slotId:e.slotId,review:returnHistory});
         const history=returnHistory.history;
         // A consented restored week still needs the exact productive and

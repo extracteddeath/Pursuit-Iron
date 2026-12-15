@@ -66,6 +66,21 @@ export function extensionRows(state,base,manualConfig){
     });
     return {reason:'EXTENSIONS_READY',rows};
 }
+// A recovered clock cannot prove the elapsed time since a set that was
+// already logged. However, a freshly logged final set after the last
+// explicit recovery starts a new, exact rest interval. Event order AND
+// logical time must establish that boundary, including cold replay.
+function recoveredClockAllowsManualBase(state,base){
+    const events=state.events,lastRecovery=events.findLastIndex(e=>e.type==='recover_clock');
+    if(lastRecovery<0)return true;
+    const completion=events.findLastIndex(e=>e.type==='complete'&&e.rowId===base.id);
+    if(completion<=lastRecovery)return false;
+    const source=events[completion],recovery=events[lastRecovery];
+    return base.status==='performed'&&source.at===base.completedAt&&source.at>recovery.at&&
+        JSON.stringify(source.actual)===JSON.stringify(base.actual)&&
+        !events.slice(completion+1).some(e=>e.rowId===base.id&&['edit_actual','undo','skip','complete'].includes(e.type));
+}
+
 // Explicit same-session extension review; no modification of issuance.
 export function reviewManualAmplifier(state,q){
     const slot=q?.slotId,ex=state?.issuance?.exercises?.find(e=>e.identity.slotId===slot);
@@ -79,7 +94,8 @@ export function reviewManualAmplifier(state,q){
         state.events.some(e=>e.type==='record_manual_amplifier_hold'&&e.review?.slotId===slot)||
         state.issuance.shortSession||state.issuance.temporarySession||
         state.issuance.interruptionReturn||state.issuance.peakEvent||state.executionGroups?.length||
-        state.rows.some(r=>r.kind==='extension'||r.manualSupplementalSet)||state.events.some(e=>['switch_equipment','undo_equipment_switch','recover_clock'].includes(e.type))||
+        state.rows.some(r=>r.kind==='extension'||r.manualSupplementalSet)||state.events.some(e=>['switch_equipment','undo_equipment_switch'].includes(e.type))||
+        !recoveredClockAllowsManualBase(state,base)||
         work.length!==ex.targets.filter(t=>t.kind==='working').length||work.some(r=>r.target.owner!=='prescription'||r.issuedTarget.repBridge||r.issuedTarget.amrap||r.issuedTarget.failure||r.issuedTarget.percentage)||
         base.id!==q.baseRowId||state.timer?.sourceRowId!==base.id||state.timer.startedAt!==base.completedAt||state.timer.control||
         state.timer.deadline!==base.completedAt+base.target.restSeconds*1000||

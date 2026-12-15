@@ -1839,4 +1839,90 @@ test('independent guided Custom compound and isolation roster preserves advanced
     console.log('M3E_INDEPENDENT_ROTATION_WITH_RECOVERY',JSON.stringify({actualWorkouts:39,actualSets:1008,
         weeklySets:w.plans[0].weeks.map(x=>x.audit.workingSets),phaseDecisions:2,recoveryRotation,
         restoredThenAdvanced:true,forgedInterludeRefused:true,explicitConsent:true,optimizeRefresh:true}));
+    // Mixed history must remain replayable through another complete peak
+    // and return, not just the first phase following a recovery.
+    const mixedApprovals=peakRestorationApprovals,secondMixedDates=[
+        peakCopyDates[5],['2027-03-23','2027-03-25','2027-03-27'],
+        ['2027-03-30','2027-04-01','2027-04-03'],['2027-04-06','2027-04-08','2027-04-10']];
+    for(const [index,step] of [
+        {phase:'peak',sets:48,dates:secondMixedDates.slice(0,2)},
+        {phase:'hypertrophy_accumulation',sets:96,dates:secondMixedDates.slice(2)}].entries()){
+        const before=structuredClone(w),day=step.dates[0][0],screen=finiteOpen(day);
+        await screen.read();await screen.select(guidedPeakId);
+        const next=await screen.reviewNextBlock({workspaceRevision:w.revision});
+        assert.equal(next.status,'renewal_review_ready',JSON.stringify({step,next}).slice(0,6000));
+        assert.equal(next.action,'review_next_phase');assert.equal(next.mayAutoApply,false);
+        const original=step.phase==='peak'?before.plans[0].weeks.slice(4,6):before.plans[0].weeks.slice(0,2);
+        assert.deepEqual(next.review.proposal.plan.weeks.slice(-2).map(x=>x.sessions),original.map(x=>x.sessions));
+        assert.ok(next.review.proposal.plan.weeks.slice(-2).every(x=>x.audit.workingSets===step.sets));
+        assert.equal((await screen.acceptPlanSettings({accepted:true,fingerprint:next.review.approvalFingerprint})).status,'transaction_committed');
+        await finiteChecks(day,guidedPeakId);
+        const committed=structuredClone(w);
+        // Direct Optimize and Refresh must not certify a newer phase if
+        // an earlier recovery's native decision fingerprint was altered.
+        for(const operation of ['optimize','refresh']){
+            w=structuredClone(committed);
+            w.plans[0].weeks[8].coachRecoveryDecision.nativeReplay.constraintsFingerprint='0'.repeat(64);
+            const forged=finiteOpen(day);await forged.read();await forged.select(guidedPeakId);
+            const rejected=await forged.reviewReconstruction({workspaceRevision:w.revision,operation});
+            assert.notEqual(rejected.status,'operation_unchanged',operation);
+            assert.notEqual(rejected.status,'operation_review',operation);
+        }
+        w=JSON.parse(JSON.stringify(committed));const cold=finiteOpen(day);await cold.read();
+        const undo=await cold.readPlanUndo({workspaceRevision:w.revision});assert.equal(undo.status,'plan_undo_available');
+        assert.equal((await cold.undoPlanSettings({workspaceRevision:w.revision,operationId:undo.operationId,accepted:true})).status,'transaction_undone');
+        assert.deepEqual(w.plans,before.plans.map(p=>({...p,revision:p.revision+2})));
+        assert.deepEqual(w.finishedWorkouts,before.finishedWorkouts);
+        assert.deepEqual(w.coachingReceipts,before.coachingReceipts);
+        w=committed;
+        for(const [i,weekDates] of step.dates.entries())for(const [j,date] of weekDates.entries())
+            train(date,'independent-mixed-recurrent-'+index+'-'+i+'-'+j,{peakRestoring:index===1&&i===0,trainingPlanId:guidedPeakId});
+        assert.deepEqual(w.finishedWorkouts.slice(0,before.finishedWorkouts.length),before.finishedWorkouts);
+        assert.deepEqual(w.coachingReceipts.slice(0,before.coachingReceipts.length),before.coachingReceipts);
+    }
+    assert.equal(peakRestorationApprovals-mixedApprovals,24);
+    assert.equal(w.finishedWorkouts.length,51);assert.equal(w.coachingReceipts.reduce((n,r)=>n+r.sets.length,0),1296);
+    assert.equal(w.plans[0].weeks.filter(x=>x.coachPhaseDecision).length,4);
+    assert.equal(w.plans[0].weeks.filter(x=>x.coachRecoveryDecision||x.coachMaintenanceDecision).length,3);
+    const mixedBoundary=structuredClone(w),mixedSource=mixedBoundary.plans[0],mixedRestartDay='2027-04-13';
+    const mixedRequest={operation:'restart',sourcePlanId:guidedPeakId,expectedWorkspaceRevision:w.revision,
+        expectedPlanRevision:mixedSource.revision,targetPolicyVersion:mixedSource.policyVersion,
+        newPlanId:'independent-mixed-restart-probe',calendar:{mode:'flexible'},restartScope:'original_round'};
+    for(const i of [6,8,9,10,11,13,15]){
+        const forged=structuredClone(w),x=forged.plans[0].weeks[i];
+        if(x.coachPhaseDecision)x.coachPhaseDecision.nativeReplay.templateFingerprint='0'.repeat(64);
+        else if(x.coachRecoveryDecision)x.coachRecoveryDecision.nativeReplay.constraintsFingerprint='0'.repeat(64);
+        else x.coachMaintenanceDecision.templateFingerprint='0'.repeat(64);
+        assert.notEqual((await reviewPlanOperation(forged,mixedRequest)).status,'operation_review',String(i));
+    }
+    const mixedRestartScreen=finiteOpen(mixedRestartDay);await mixedRestartScreen.read();await mixedRestartScreen.select(guidedPeakId);
+    const mixedRestart=await mixedRestartScreen.reviewReconstruction({workspaceRevision:w.revision,operation:'restart',
+        restartScope:'original_round',calendar:{mode:'flexible'}});
+    assert.equal(mixedRestart.status,'operation_review',JSON.stringify(mixedRestart).slice(0,6000));
+    assert.equal(mixedRestart.proposal.transition.independentPhaseDecisionsReplayed,4);
+    assert.equal(mixedRestart.proposal.transition.independentRecoveryMaintenanceDecisionsReplayed,3);
+    const mixedCopy=mixedRestart.proposal.plan;
+    assert.deepEqual(mixedCopy.weeks.map(x=>x.sessions),mixedSource.weeks.slice(0,6).map(x=>x.sessions));
+    assert.deepEqual(mixedCopy.weeks.map(x=>x.audit),mixedSource.weeks.slice(0,6).map(x=>x.audit));
+    assert.ok(mixedCopy.weeks.every(x=>x.status==='planned'&&!x.coachPhaseDecision&&!x.coachRecoveryDecision&&!x.coachMaintenanceDecision));
+    assert.equal((await mixedRestartScreen.acceptPlanSettings({accepted:true,fingerprint:mixedRestart.approvalFingerprint})).status,'transaction_committed');
+    const mixedCommitted=structuredClone(w);w=JSON.parse(JSON.stringify(w));const mixedCold=finiteOpen(mixedRestartDay);await mixedCold.read();
+    const mixedUndo=await mixedCold.readPlanUndo({workspaceRevision:w.revision});assert.equal(mixedUndo.status,'plan_undo_available');
+    assert.equal((await mixedCold.undoPlanSettings({workspaceRevision:w.revision,operationId:mixedUndo.operationId,accepted:true})).status,'transaction_undone');
+    assert.deepEqual(w.plans,mixedBoundary.plans);assert.deepEqual(w.finishedWorkouts,mixedBoundary.finishedWorkouts);
+    assert.deepEqual(w.coachingReceipts,mixedBoundary.coachingReceipts);
+    w=mixedCommitted;
+    for(let i=0;i<6;i++){
+        const weekDates=[0,2,4].map(offset=>new Date(Date.parse(mixedRestartDay+'T12:00Z')+(i*7+offset)*86400000).toISOString().slice(0,10));
+        if(i===4)await finiteChecks(weekDates[0],mixedCopy.id);
+        for(const [j,date] of weekDates.entries())train(date,'independent-mixed-original-copy-'+i+'-'+j,{first:i===0,trainingPlanId:mixedCopy.id});
+    }
+    assert.equal(w.finishedWorkouts.length,69);
+    assert.equal(w.coachingReceipts.filter(x=>x.planId===mixedCopy.id).reduce((n,r)=>n+r.sets.length,0),432);
+    assert.deepEqual(w.plans[0],mixedSource);assert.deepEqual(w.finishedWorkouts.slice(0,51),mixedBoundary.finishedWorkouts);
+    assert.deepEqual(w.coachingReceipts.slice(0,mixedBoundary.coachingReceipts.length),mixedBoundary.coachingReceipts);
+    console.log('M3E_INDEPENDENT_MIXED_RECURRENT_RESTART',JSON.stringify({actualSourceWorkouts:51,actualSourceSets:1296,
+        weeklySets:mixedSource.weeks.map(x=>x.audit.workingSets),phaseDecisions:4,recoveryMaintenanceDecisions:3,
+        secondPeakApprovals:24,actualCopiedWorkouts:18,actualCopiedSets:432,forgedAllDecisionsRefused:true,
+        forgedEarlierOptimizeRefreshRefused:true,coldUndo:true,sourcePreserved:true}));
 });

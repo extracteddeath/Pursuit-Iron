@@ -108,17 +108,19 @@ export function reviewPeakEvent({plan,today,forecast=[]}={}){
     for(const exerciseId of event.exerciseIds){
         const rows=entries.flatMap(e=>{
             const w=weeks.find(w=>w.id===e.weekId),s=w.sessions.find(s=>s.dayId===e.dayId);
-            return s.exercises.filter(x=>x.exerciseId===exerciseId&&primary(x)&&validStrengthCurve(curve(x),w.phase))
+            const eligible=new Set(eligiblePeakRows(w,last,weeks.length,exerciseId));
+            return s.exercises.filter(x=>eligible.has(x))
                 .map(x=>({sessionId:e.id,weekId:w.id,slotId:x.slotId,status:e.status,date:dateOf(e),
                     stage:curve(x).stage}));
         });
-        // Use the latest surviving taper exposure, then its own exact
-        // productive slot. A skipped secondary exposure cannot cause a
-        // different physical progression identity to become the baseline.
+        // The final productive week and taper must both survive on the
+        // same exact slot. A skipped final productive exposure cannot
+        // borrow an earlier week's different intensity as its baseline.
         const penultimate=weeks.at(-2);
+        const productiveRows=rows.filter(x=>x.weekId===penultimate.id&&x.stage!=='taper'&&x.status!=='skipped');
         const taper=rows.filter(x=>x.weekId===last.id&&x.stage==='taper'&&x.status!=='skipped'&&
-            rows.some(p=>p.weekId===penultimate.id&&p.stage!=='taper'&&p.slotId===x.slotId)).at(-1);
-        const productive=taper?rows.filter(x=>x.stage!=='taper'&&x.status!=='skipped'&&x.slotId===taper.slotId).at(-1):null;
+            productiveRows.some(p=>p.slotId===x.slotId)).at(-1);
+        const productive=taper?productiveRows.filter(x=>x.slotId===taper.slotId).at(-1):null;
         if(!productive||!taper)add('REQUIRED_PEAK_EXPOSURE_SKIPPED',{exerciseId});
         if(taper?.date&&deadline-dayNumber(taper.date)>7)add('TAPER_FINISH_TOO_EARLY',{exerciseId,date:taper.date});
         if(productive?.date&&deadline-dayNumber(productive.date)>14)add('PRODUCTIVE_PEAK_TOO_EARLY',{exerciseId,date:productive.date});

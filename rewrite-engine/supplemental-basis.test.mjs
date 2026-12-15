@@ -91,6 +91,30 @@ test('complete linked beginner cycle earns one shared increment only when main a
     console.log('LINKED_FSL_JOURNEY',JSON.stringify({previous:250,earned:255,held:250,main,fsl}));
 });
 
+test('linked Beginner 85/90 renewal uses one reviewed capacity cap and persists both bases atomically',async()=>{
+    const w=await run('strong'),p=w.plans[0],q=percent=>op(w,2,{trainingMaxPercent:percent});
+    const conservative=reviewTrainingMax({workspace:w,plan:p,request:q(85).trainingMax});
+    const standard=reviewTrainingMax({workspace:w,plan:p,request:q(90).trainingMax});
+    assert.equal(conservative.status,'training_max_review',JSON.stringify(conservative));
+    assert.equal(standard.status,'training_max_review',JSON.stringify(standard));
+    assert.ok(conservative.evidence.supportedTrainingMax<standard.evidence.supportedTrainingMax);
+    assert.ok(conservative.bases.every(b=>b.load===conservative.bases[0].load&&b.load>=250&&b.load<=255&&b.renewalCapacityPercent===85));
+    assert.ok(standard.bases.every(b=>b.load===255&&b.renewalCapacityPercent===90));
+    const reviewed=await reviewPlanOperation(w,q(85));assert.equal(reviewed.status,'operation_review');
+    const result=await applyPlanOperation(w,reviewed,{accepted:true,fingerprint:reviewed.approvalFingerprint});
+    assert.equal(result.status,'operation_applied_for_persistence',JSON.stringify(result));
+    const saved=JSON.parse(JSON.stringify(result.workspace));
+    assert.equal(validTrainingMaxRegistry(saved.plans[0]),true);
+    assert.deepEqual(saved.coachingReceipts,w.coachingReceipts);
+    const bad=structuredClone(saved.plans[0]);bad.trainingMaxBases.at(-1).renewalCapacityPercent=90;
+    assert.equal(validTrainingMaxRegistry(bad),false);
+    const main=issue(saved,8);assert.equal(main.status,'training_ready',JSON.stringify(main));
+    const fsl=issue(finish(main.workspace,8,'normal'),9);assert.equal(fsl.status,'training_ready',JSON.stringify(fsl));
+    console.log('M3E_REVIEWED_SHARED_RENEWAL_PERCENT',JSON.stringify({conservative:conservative.bases[0].load,standard:255,
+        conservativeCap:conservative.evidence.supportedTrainingMax,standardCap:standard.evidence.supportedTrainingMax,
+        coldIssuance:true,sharedMismatchRefused:true,sourcePreserved:true}));
+});
+
 test('difficult productive FSL work permits reduced shared next-block basis, not independent increases',async()=>{
     const tired=await run('fatigue'),clean=await run('normal'),deload=await run('hardDeload');
     assert.equal((await reviewPlanOperation(clean,op(clean,2,{action:'recover',load:225}))).detail.detail.reason,'SHARED_RECOVERY_HARD_SHORTFALL_REQUIRED');

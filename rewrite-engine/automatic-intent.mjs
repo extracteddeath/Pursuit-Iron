@@ -1,3 +1,4 @@
+import {validFutureExerciseIntents,constrainFutureExerciseVisits} from './future-exercise-intent.mjs';
 import {automaticSplitMatches,validPhulBlock,validPhatBlock,validMainLiftWaveBlock,validTexasBlock,validBeginnerWaveBlock,TIERED_WAVE_SCHEMES,validTieredWaveBlock,validGzclpBlock,validStrengthFullBlock,validSbdBlock,validAcademyPrepBlock,FULL_BODY_PATTERN_ROTATION,ALTERNATING_UPPER_LOWER,alternatingUpperLowerDays} from './automatic-topologies.mjs';
 import {reviewConstrainedSession} from './constrained-session-policy.mjs';
 import {compilePercentagePrescription} from './percentage-prescription.mjs';
@@ -429,7 +430,15 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
     }
     if(phasePersonal.size!==reservedPersonal.size)return fail('PERSONAL_PHASE_DESTINATION_MEMBER_UNAVAILABLE');
     if(selectionFailure)return fail('PROGRESSION_SELECTION_UNRESOLVED',selectionFailure);
-    const visits=[...exact.values(),...optional].sort((a,b)=>order(a.id,b.id));
+    let visits=[...exact.values(),...optional].sort((a,b)=>order(a.id,b.id));
+    if(phase.exerciseIntents!==undefined){
+        if(!validFutureExerciseIntents(phase.exerciseIntents))return fail('INVALID_FUTURE_EXERCISE_INTENT');
+        if(phase.phase==='hypertrophy_accumulation'){
+            const constrained=constrainFutureExerciseVisits(phase.exerciseIntents,days,catalog,visits);
+            if(constrained.status!=='future_exercise_intent_constrained')return fail(constrained.reason,constrained.choice??null);
+            visits=constrained.visits;
+        }
+    }
     if(visits.length>600)return fail('CANDIDATE_CAP_EXCEEDED',visits.length);
     if(input.strengthExposureMode==='auto'){
         const allocated=allocateAutomaticExposures({visits,catalog,days,phase,experience:input.athlete.experience,

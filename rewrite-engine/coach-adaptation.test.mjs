@@ -2004,8 +2004,22 @@ for(const scenario of ['ordinary','anchored','phase','exercise-intent','exercise
                         targetPolicyVersion:current.policyVersion,scopeWeekIds:added.map(w=>w.id)},EXERCISES);
                     assert.equal(result.status,'operation_unchanged',JSON.stringify({phase,result}).slice(0,4000));
                 }
-                for(let i=0;i<(phase==='hypertrophy_accumulation'?1:weeks);i++)
+                const completedBefore=recovered.finishedWorkouts.length;
+                const actualWeeks=phase==='hypertrophy_accumulation'?1:weeks;
+                for(let i=0;i<actualWeeks;i++)
                     await perform([0,1,3,4].map(n=>new Date(Date.parse(date+'T00:00Z')+(i*7+n)*86400000).toISOString().slice(0,10)),false);
+                assert.equal(recovered.finishedWorkouts.length-completedBefore,actualWeeks*4);
+                for(const w of added.slice(0,actualWeeks)){
+                    const executed=recovered.plans[0].weeks.find(x=>x.id===w.id);
+                    assert.equal(executed.status,'completed');
+                    assert.deepEqual(executed.sessions,w.sessions);
+                    const receipts=recovered.coachingReceipts.filter(r=>r.weekId===w.id);
+                    assert.equal(receipts.length,w.sessions.reduce((n,d)=>n+d.exercises.length,0));
+                    assert.equal(receipts.flatMap(r=>r.sets).filter(s=>s.status==='performed').length,w.audit.workingSets);
+                }
+                console.log('M3E_SEMANTIC_PHASE_EXACT_ISSUANCE',JSON.stringify({phase,actualWorkouts:actualWeeks*4,
+                    actualWorkingSets:added.slice(0,actualWeeks).reduce((n,w)=>n+w.audit.workingSets,0),
+                    exactReceipts:true,exactSessions:true}));
             }
             assert.deepEqual(recovered.finishedWorkouts.slice(0,original.finishedWorkouts.length),original.finishedWorkouts);
             assert.deepEqual(recovered.plans[0].preferences.exerciseIntents,choices);

@@ -377,7 +377,7 @@ try{
                 const {openUpdateJournal,reviewAppUpdate,prepareAppUpdate,reviewPreparedUpdateDiscard,discardPreparedUpdate}=await import('/release-candidate/update-safety.mjs');
                 const {stageCandidate,openCandidateStaging,retainIncumbent,verifyRetainedIncumbent,openPinnedIncumbentReader}=await import('/release-candidate/detached-staging.mjs');
                 const {reserveUpdateHandoff,resumeUpdateHandoff,abortUpdateHandoff}=await import('/release-candidate/update-handoff.mjs');
-                const {readRoutedBootReceipt,settleRehearsalProbation,finishRehearsalSelection}=await import('/release-candidate/probation-rehearsal.mjs');
+                const {readRoutedBootReceipt,settleRehearsalProbation,finishRehearsalSelection,recoverRehearsalStartup}=await import('/release-candidate/probation-rehearsal.mjs');
                 const ownership=createAppStorageOwnership(navigator.locks);
                 await ownership.acquire();
                 let store=await openBrowserWorkspaceStore({indexedDB,ownership});
@@ -524,7 +524,7 @@ try{
                     const failedPointer=await newAttempt(secondRollback);
                     const failedApp=await window.observeFailedRoutedApp(p.toRelease);
                     const failedReceipt=await readRoutedBootReceipt(indexedDB,failedPointer.token,p.toRelease);
-                    const failedSettlement=await settleRehearsalProbation(settleArgs());
+                    const failedSettlement=await recoverRehearsalStartup(settleArgs());
                     const failedSelection=await store.readRehearsalCodePointer();
                     const recoveredApp=await observeFull(p.fromRelease);
                     // Inject interruption after unlock, before journal archive.
@@ -586,15 +586,15 @@ try{
                         noActiveWorkout:!trainingAfter.activeWorkout,revisionAdvanced:trainingAfter.revision>trainingPrior.revision};
                     const healthyPointer=await newAttempt(failedSelection);
                     const healthyApp=await observeFull(p.toRelease);
-                    const healthySettlement=await settleRehearsalProbation(settleArgs());
-                    const finishedHealthy=await finishRehearsalSelection(settleArgs());
+                    const finishedHealthy=await recoverRehearsalStartup(settleArgs());
+                    const healthySelection=await store.readRehearsalCodePointer();
                     const healthyArchive=await journal.readArchive(healthyPointer.token);
                     const terminalProof={failedApp,failedReceipt:failedReceipt?.state==='failed',
-                        failedRollback:failedSettlement.status==='probation_rolled_back'&&failedSettlement.reason==='BOOT_FAILED',
+                        failedRollback:failedSettlement.status==='startup_rollback_boot_required'&&failedSettlement.reason==='BOOT_FAILED',
                         recoveredApp,interruptedArchive:interruptedArchive.reason==='TERMINAL_SELECTION_INTERRUPTED',
                         unlockedBeforeArchive,finishedFailed:finishedFailed.status==='selection_finished',
                         failedBackupRetained:failedArchive?.selection.state==='rolled_back'&&!!failedArchive.record.encryptedBackup,
-                        healthyApp,healthySettled:healthySettlement.status==='probation_healthy',
+                        healthyApp,healthySettled:healthySelection?.state==='healthy'&&healthySelection.token===healthyPointer.token,
                         finishedHealthy:finishedHealthy.status==='selection_finished',
                         healthyBackupRetained:healthyArchive?.selection.state==='healthy'&&!!healthyArchive.record.encryptedBackup,
                         pendingCleared:await journal.read()===null,barrierCleared:await store.readAppUpdateBarrier()===null,

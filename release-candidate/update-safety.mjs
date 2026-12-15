@@ -1,0 +1,121 @@
+// App updates and engine/program migration are separate authorities.
+// This prepares an exact, encrypted, durable safety record. It never
+// restores old training data or activates a service worker. A later
+// exclusive runtime handoff must consume the prepared record.
+import {fingerprint} from '../rewrite-engine/plan-operations.mjs';
+import {createEncryptedWorkspaceBackup,verifyEncryptedWorkspaceBackup,reviewWorkspaceRestore} from '../rewrite-engine/workspace-backup.mjs';
+const refuse=reason=>({status:'update_unresolved',reason,mayActivate:false});
+const hex=s=>typeof s==='string'&&/^[a-f0-9]{64}$/.test(s);
+const channelOk=c=>['stable','experimental'].includes(c);
+const positive=n=>Number.isSafeInteger(n)&&n>0;
+const decode64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+const stableOrigin=s=>{try{return new URL(s).origin===s;}catch{return false;}};
+export async function authenticateCandidate(envelope,pinnedKey,{origin,channel,current}={}){
+    try{
+        if(!stableOrigin(origin)||!channelOk(channel)||!current||!positive(current.sequence)||
+            typeof current.releaseId!=='string'||!positive(current.workspaceSchema)||
+            !envelope||typeof envelope.payload!=='string'||envelope.payload.length>4*1024*1024||
+            typeof envelope.signature!=='string'||envelope.signature.length!==88)
+            return refuse('EXACT_UPDATE_CONTEXT_REQUIRED');
+        const key=await crypto.subtle.importKey('spki',pinnedKey,{name:'Ed25519'},false,['verify']);
+        if(!await crypto.subtle.verify('Ed25519',key,decode64(envelope.signature),new TextEncoder().encode(envelope.payload)))
+            return refuse('RELEASE_SIGNATURE_INVALID');
+        const m=JSON.parse(envelope.payload);
+        if(m.schema!==1||m.kind!=='isolated-rehearsal'||m.publishAllowed!==false||m.origin!==origin||
+            m.channel!==channel||!positive(m.sequence)||!positive(m.workspaceSchema)||
+            !/^[a-f0-9]{40}$/.test(m.sourceCommit??'')||
+            m.releaseId!==m.channel+'-'+m.sequence+'-'+m.sourceCommit||
+            !m.files||Object.keys(m.files).length<3||!m.files['index.html']||!m.files['sw.js']||
+            Object.entries(m.files).some(([path,x])=>!/^[a-zA-Z0-9_.-]+(?:\/[a-zA-Z0-9_.-]+)*$/.test(path)||
+                path.split('/').some(p=>p==='.'||p==='..'||p.startsWith('.'))||!hex(x?.sha256)||!Number.isSafeInteger(x.bytes)||x.bytes<0))
+            return refuse('RELEASE_SCOPE_MISMATCH');
+        if(m.sequence<=current.sequence||m.releaseId===current.releaseId)return refuse('UPDATE_NOT_NEWER');
+        if(m.workspaceSchema!==current.workspaceSchema||!Array.isArray(m.readableWorkspaceSchemas)||
+            !m.readableWorkspaceSchemas.includes(current.workspaceSchema))
+            return refuse('UPDATE_REQUIRES_SEPARATE_SCHEMA_MIGRATION');
+        return {status:'candidate_authenticated',manifest:m,manifestFingerprint:await fingerprint(envelope.payload)};
+    }catch{return refuse('RELEASE_AUTHENTICATION_FAILED');}
+}
+export async function reviewAppUpdate({store,envelope,pinnedKey,context}={}){
+    try{
+        const target=await authenticateCandidate(envelope,pinnedKey,context);
+        if(target.status!=='candidate_authenticated')return target;
+        const w=await store.read();
+        if(w.activeWorkout)return refuse('FINISH_WORKOUT_BEFORE_UPDATE');
+        const proposal={policy:'app-update-safety-v1',origin:context.origin,channel:context.channel,
+            fromRelease:context.current.releaseId,fromSequence:context.current.sequence,
+            toRelease:target.manifest.releaseId,toSequence:target.manifest.sequence,
+            workspaceSchema:context.current.workspaceSchema,manifestFingerprint:target.manifestFingerprint,
+            workspaceRevision:w.revision,workspaceFingerprint:await fingerprint(w)};
+        return {status:'app_update_review',proposal,approvalFingerprint:await fingerprint(proposal),mayActivate:false};
+    }catch{return refuse('UPDATE_WORKSPACE_REVIEW_FAILED');}
+}
+export async function prepareAppUpdate({store,journal,envelope,pinnedKey,context,review,approval,password}={}){
+    try{
+        if(review?.status!=='app_update_review'||approval?.accepted!==true||
+            approval.fingerprint!==review.approvalFingerprint||await fingerprint(review.proposal)!==review.approvalFingerprint)
+            return refuse('EXACT_UPDATE_APPROVAL_REQUIRED');
+        const fresh=await reviewAppUpdate({store,envelope,pinnedKey,context});
+        if(fresh.status!=='app_update_review'||fresh.approvalFingerprint!==review.approvalFingerprint)
+            return refuse(fresh.reason??'UPDATE_REVIEW_STALE');
+        const w=await store.read(),p=fresh.proposal;
+        if(w.activeWorkout||w.revision!==p.workspaceRevision||await fingerprint(w)!==p.workspaceFingerprint)
+            return refuse('UPDATE_WORKSPACE_CHANGED');
+        const backup=await createEncryptedWorkspaceBackup(w,password);
+        if(backup.status!=='encrypted_backup_ready')return refuse(backup.reason??'UPDATE_BACKUP_FAILED');
+        const verified=await verifyEncryptedWorkspaceBackup(backup.backup,password);
+        const exact=await reviewWorkspaceRestore(w,backup.backup,password);
+        if(verified.status!=='encrypted_backup_verified'||exact.status!=='workspace_restore_review'||
+            exact.proposal.sourceFingerprint!==p.workspaceFingerprint)return refuse('UPDATE_BACKUP_NOT_EXACT');
+        const record={schema:1,state:'prepared',proposal:p,approvalFingerprint:fresh.approvalFingerprint,
+            encryptedBackup:backup.backup,backupFingerprint:await fingerprint(backup.backup)};
+        const current=await store.read();
+        if(current.activeWorkout||await fingerprint(current)!==p.workspaceFingerprint)
+            return refuse('UPDATE_WORKSPACE_CHANGED');
+        if(!await journal.create(record))return refuse('UPDATE_ALREADY_PREPARED');
+        const durable=await journal.read();
+        if(await fingerprint(durable)!==await fingerprint(record))return refuse('UPDATE_JOURNAL_WRITE_UNVERIFIED');
+        // The authoritative store is still live until the runtime adapter
+        // acquires a real write barrier. Recheck again at that boundary.
+        const after=await store.read();
+        if(after.activeWorkout||await fingerprint(after)!==p.workspaceFingerprint)
+            return refuse('UPDATE_WORKSPACE_CHANGED_AFTER_PREPARE');
+        return {status:'app_update_prepared',approvalFingerprint:fresh.approvalFingerprint,
+            backupVerified:true,mayActivate:false};
+    }catch{return refuse('UPDATE_PREPARATION_FAILED');}
+}
+// Read-only cold replay. A healthy mount without an exact source is not
+// enough; a later adapter must freeze writes before boot probation.
+export async function verifyPreparedUpdate({store,journal,envelope,pinnedKey,context,password}={}){
+    try{
+        const record=await journal.read(),p=record?.proposal;
+        if(record?.schema!==1||record.state!=='prepared'||await fingerprint(p)!==record.approvalFingerprint||
+            await fingerprint(record.encryptedBackup)!==record.backupFingerprint)
+            return refuse('UPDATE_JOURNAL_INVALID');
+        const fresh=await reviewAppUpdate({store,envelope,pinnedKey,context});
+        if(fresh.status!=='app_update_review'||fresh.approvalFingerprint!==record.approvalFingerprint)
+            return refuse(fresh.reason??'UPDATE_REVIEW_STALE');
+        const w=await store.read(),r=await reviewWorkspaceRestore(w,record.encryptedBackup,password);
+        if(r.status!=='workspace_restore_review'||r.proposal.sourceFingerprint!==p.workspaceFingerprint||
+            await fingerprint(await store.read())!==p.workspaceFingerprint)return refuse('UPDATE_BACKUP_OR_SOURCE_CHANGED');
+        return {status:'prepared_update_verified',backupVerified:true,mayActivate:false};
+    }catch{return refuse('UPDATE_JOURNAL_REPLAY_FAILED');}
+}
+// Separate strict-durability journal; never writes or clears training DB.
+export async function openUpdateJournal(indexedDB){
+    const db=await new Promise((resolve,reject)=>{
+        const r=indexedDB.open('pursuit-iron-isolated-update-journal-v1',1);
+        r.onupgradeneeded=()=>r.result.createObjectStore('updates');
+        r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);
+        r.onblocked=()=>reject(Error('UPDATE_JOURNAL_BLOCKED'));
+    });
+    const tx=(write,record)=>new Promise((resolve,reject)=>{
+        const t=write?db.transaction('updates','readwrite',{durability:'strict'}):db.transaction('updates','readonly');
+        const s=t.objectStore('updates'),r=s.get('pending');let value;
+        r.onsuccess=()=>{if(write){value=r.result===undefined;if(value)s.add(structuredClone(record),'pending');}
+            else value=r.result??null;};
+        t.oncomplete=()=>resolve(value);t.onabort=()=>reject(t.error??Error('UPDATE_JOURNAL_ABORTED'));
+    });
+    db.onversionchange=()=>db.close();
+    return {read:()=>tx(false),create:r=>tx(true,r),close:()=>db.close()};
+}

@@ -24,7 +24,7 @@ const manifest=JSON.parse(readFileSync('manifest.webmanifest','utf8'));
 const pageAssets=[...original.matchAll(/(?:href|src)="\.\/([^"]+)"/g)].map(m=>m[1]).filter(p=>!p.endsWith('.js')&&!p.endsWith('.mjs'));
 const staticFiles=['privacy.html','gallery.json','favicon.ico',...pageAssets,...manifest.icons.map(i=>i.src.replace(/^\.\//,'')),
     ...[...tracked].filter(p=>/^(?:modules|vendor|icons|assets)\/.*\.(?:css|png|jpe?g|webp|svg|woff2?|ico)$/.test(p))];
-const files=[...new Set([...runtime,'modules/App.js',...staticFiles])].filter(p=>!['index.html','manifest.webmanifest','sw.js'].includes(p));
+const files=[...new Set([...runtime,'modules/App.js','release-candidate/update-safety.mjs',...staticFiles])].filter(p=>!['index.html','manifest.webmanifest','sw.js'].includes(p));
 for(const p of files)if(!safePath(p)||!tracked.has(p)||!lstatSync(p).isFile())throw Error('UNTRACKED_OR_MISSING_RUNTIME:'+p);
 mkdirSync(out);
 for(const p of files){mkdirSync(dirname(join(out,p)),{recursive:true});copyFileSync(p,join(out,p));}
@@ -49,7 +49,8 @@ writeFileSync(join(out,'candidate-bootstrap.mjs'),`
 if(location.origin!==${JSON.stringify(origin)}||location.pathname!=='/'){
     document.getElementById('root').textContent='Isolated rehearsal origin required. Training data was not opened.';
 }else{
-    const registration=await navigator.serviceWorker.register('./sw.js',{scope:'./',updateViaCache:'none'});
+    const registration=await navigator.serviceWorker.getRegistration()??
+        await navigator.serviceWorker.register('./sw.js',{scope:'./',updateViaCache:'none'});
     await navigator.serviceWorker.ready;
     if(!navigator.serviceWorker.controller){
         await new Promise(resolve=>navigator.serviceWorker.addEventListener('controllerchange',resolve,{once:true}));

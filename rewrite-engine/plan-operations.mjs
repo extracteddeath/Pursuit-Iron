@@ -1,3 +1,4 @@
+import {validFutureExerciseIntents,mapFutureExerciseIntents,auditFutureExerciseIntent} from './future-exercise-intent.mjs';
 import {reviewGymBinding} from './gym-registry.mjs';
 import {independentExerciseFitsGym} from './independent-exercise-definition.mjs';
 import {resolveExactCatalogRevision} from './catalog-revision.mjs';
@@ -131,6 +132,7 @@ export function validateWorkspace(w){
             !Array.isArray(p.weeks)||!int(p.weeks.length,1,104))return false;
         if(p.libraryDisposition!==undefined&&!['archived','deleted'].includes(p.libraryDisposition))return false;
         if(!validIndependentNameHistory(p))return false;
+        if(p.preferences.exerciseIntents!==undefined&&!validFutureExerciseIntents(p.preferences.exerciseIntents))return false;
         if(p.continuous!==undefined&&!validContinuous(p.continuous))return false;
         if(p.futureBlockIntent!==undefined&&(!p.continuous||!validFutureBlockIntent(p.futureBlockIntent)))return false;
         ids.add(p.id);
@@ -396,7 +398,18 @@ async function envelopeReview(workspace,request,source,plan,diff,scope=null,tran
 // retention once with the exact same preferences, caps and approval rules.
 // Non-suffix scopes remain verify-only; never expand the requested scope.
 export async function reviewPlanOperation(workspace,request){
-    const ordinary=await reviewPlanOperationOnce(workspace,request);
+    let ordinary=await reviewPlanOperationOnce(workspace,request);
+    if(ordinary.status==='operation_review'&&ordinary.proposal.plan.preferences?.exerciseIntents!==undefined){
+        const next=ordinary.proposal.plan,choices=next.preferences.exerciseIntents;
+        const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
+        const audit=auditFutureExerciseIntent(choices,next.weeks.filter(w=>w.status==='planned'),EXERCISES);
+        if(audit.status!=='future_exercise_intent_audited')return fail(audit.reason,audit);
+        if(request.operation==='advance_continuous'){
+            const proposal={...ordinary.proposal,transition:{...ordinary.proposal.transition,
+                futureExerciseIntentAudit:audit,futureExerciseIntentRequest:structuredClone(request)}};
+            ordinary={...ordinary,proposal,approvalFingerprint:await fingerprint(proposal)};
+        }
+    }
     if(request?.operation==='advance_continuous'&&ordinary.status==='operation_review'){
         const source=workspace.plans.find(p=>p.id===request.sourcePlanId);
         if(source?.continuous?.proposalSize!==undefined){
@@ -3088,13 +3101,17 @@ async function reviewFutureTopologyBoundary(workspace,request,source){
         source.preferences.automaticPairing&&source.preferences.automaticPairing!=='none'||
         exit.sessions.some(s=>s.executionGroups?.length||s.exercises.some(e=>e.prescription.advancedTechnique||e.prescription.percentageProtocol)))
         return fail('FUTURE_TOPOLOGY_SCOPE_REVIEW_REQUIRED');
-    if(!q||!['days,musclePriorities,split','anchorDayIds,days,musclePriorities,split','days,musclePriorities,newAnchors,split','anchorDayIds,days,musclePriorities,newAnchors,split'].includes(Object.keys(q).sort().join(','))||!q.musclePriorities||
+    if(!q||!['days,musclePriorities,split','anchorDayIds,days,musclePriorities,split','days,musclePriorities,newAnchors,split','anchorDayIds,days,musclePriorities,newAnchors,split'].includes(Object.keys(q).filter(k=>k!=='exerciseIntents').sort().join(','))||
+        q.exerciseIntents!==undefined&&!validFutureExerciseIntents(q.exerciseIntents)||!q.musclePriorities||
         typeof q.musclePriorities!=='object'||Array.isArray(q.musclePriorities))return fail('EXACT_FUTURE_TOPOLOGY_REQUIRED');
     const {EXERCISES:catalog}=await import('../modules/next-engine/exercise-db.js');
     const {builderDays}=await import('./browser-builder-choices.mjs');
     const {referenceAthleteBounds}=await import('./automatic-intent.mjs');
     const desiredDays=builderDays(q.split,q.days);
     if(!desiredDays.length)return fail('INVALID_FUTURE_TOPOLOGY');
+    const exerciseIntents=q.exerciseIntents??source.preferences.exerciseIntents;
+    const intentMapping=exerciseIntents===undefined?null:mapFutureExerciseIntents(exerciseIntents,desiredDays,catalog);
+    if(intentMapping&&intentMapping.status!=='future_exercise_intent_mapped')return fail(intentMapping.reason,intentMapping);
     const saved=await restoreFutureIntentRecipe(source,catalog);
     if(saved.status!=='saved_construction_ready'||saved.construction.kind!=='automatic')
         return fail('VERIFIED_AUTOMATIC_TOPOLOGY_RECIPE_REQUIRED');
@@ -3135,7 +3152,7 @@ async function reviewFutureTopologyBoundary(workspace,request,source){
     if(new Set(mapped.map(a=>JSON.stringify([a.dayId,a.exerciseId]))).size!==mapped.length)
         return fail('FUTURE_TOPOLOGY_DUPLICATE_ANCHOR_MAPPING');
     const anchorChanges=anchors.map((a,i)=>({exerciseId:a.exerciseId,role:a.role,sets:a.sets,fromDayId:a.dayId,toDayId:mapped[i].dayId}));
-    if(same(before,{split:q.split,days:q.days,musclePriorities:q.musclePriorities})&&same(anchors,mapped))
+    if(same(before,{split:q.split,days:q.days,musclePriorities:q.musclePriorities})&&same(anchors,mapped)&&same(exerciseIntents??null,source.preferences.exerciseIntents??null))
         return {status:'operation_unchanged',reason:'FUTURE_TOPOLOGY_UNCHANGED',proposal:null};
     // Explicit exposures cannot be silently omitted, replaced or
     // reduced. Verify the exact completed automatic strength rows.
@@ -3168,6 +3185,7 @@ async function reviewFutureTopologyBoundary(workspace,request,source){
         return fail('FUTURE_TOPOLOGY_DEFERRED_FOR_COACH_REVIEW',{action:baseline.action??null,reason:baseline.reason??null});
     const nextInput={...input,athlete,split:q.split,days:desiredDays.map(d=>({...d,...structuredClone(dayLimits)})),
         phases:[{...structuredClone(phase),id:request.blockId,weeks:1,anchors:mapped,allowSplitChangeFromPrevious:topologyChanged,
+            ...(exerciseIntents!==undefined?{exerciseIntents:structuredClone(exerciseIntents)}:{}),
             reviewedProductiveContinuation:{policyVersion:'productive-continuation-v1',minimumWorkingSets:exit.audit.workingSets}}],
         predecessorWeek:exit};
     const built=planAutomaticCycle(nextInput,{allowConstrainedReview:false});
@@ -3212,10 +3230,12 @@ async function reviewFutureTopologyBoundary(workspace,request,source){
                 sourceHistoryLayoutFingerprint:await fingerprint(maintenanceHistoryLayout(source))}:{})};
     }
     if(adding&&!w.renewedTopologyDecision)return fail('NEW_STRENGTH_EXPOSURES_ACTUAL_EVIDENCE_REQUIRED');
+    if(exerciseIntents!==undefined&&!w.renewedTopologyDecision)return fail('FUTURE_EXERCISE_ACTUAL_EVIDENCE_REQUIRED');
     const rolling=appendContinuousWeeks(source,[w]);
     if(rolling.status!=='history_ready'||((source.archivedBlocks?.length||rolling.archivedThisAppend.length)&&!w.renewedTopologyDecision))
         return fail('FUTURE_TOPOLOGY_ARCHIVE_REVIEW_REQUIRED');
     const preferences={...structuredClone(source.preferences),split:q.split,days:q.days,musclePriorities:structuredClone(q.musclePriorities),
+        ...(exerciseIntents!==undefined?{exerciseIntents:structuredClone(exerciseIntents)}:{}),
         ...(anchors.length||adding?{anchors:mapped}:{}),focus:Object.keys(q.musclePriorities).filter(m=>['high','specialization','primary'].includes(q.musclePriorities[m]))};
     const next={...structuredClone(source),revision:source.revision+1,preferences,weeks:rolling.weeks,
         ...(rolling.archivedBlocks.length?{archivedBlocks:rolling.archivedBlocks}:{})};
@@ -3227,7 +3247,8 @@ async function reviewFutureTopologyBoundary(workspace,request,source){
     next.constructionRecipe=await captureConstructionRecipe(next.archivedBlocks?.length?{...next,weeks:planWeekHistory(next)}:next,{kind:'automatic',input:nextInput});
     if(!validateWorkspace({...workspace,plans:workspace.plans.map(p=>p.id===source.id?next:p)}))
         return fail('INVALID_FUTURE_TOPOLOGY_RESULT');
-    const consent={before,after:{split:q.split,days:q.days,musclePriorities:structuredClone(q.musclePriorities)},anchorChanges,...(adding?{newStrengthExposures:structuredClone(mapped.slice(anchors.length))}:{}),priorWeekId:exit.id,appendedWeekId:w.id,workingSets:{before:diff.previousSets,after:diff.proposedSets},
+    const consent={before,after:{split:q.split,days:q.days,musclePriorities:structuredClone(q.musclePriorities)},
+        ...(exerciseIntents!==undefined?{exerciseIntentBefore:structuredClone(source.preferences.exerciseIntents??[]),exerciseIntentAfter:structuredClone(exerciseIntents),exerciseIntentMapping:intentMapping.mapped}:{}),anchorChanges,...(adding?{newStrengthExposures:structuredClone(mapped.slice(anchors.length))}:{}),priorWeekId:exit.id,appendedWeekId:w.id,workingSets:{before:diff.previousSets,after:diff.proposedSets},
         dose:diff.doseComparison,transition:transition.changes,
         capacity:w.sessions.map(s=>{const a=w.audit.days.find(d=>d.dayId===s.dayId),l=w.constructionLimits.days.find(d=>d.dayId===s.dayId);
             return {dayId:s.dayId,intent:s.intent??null,seconds:a.seconds,maximumSeconds:l.maximumSeconds,
@@ -5416,6 +5437,11 @@ export async function applyPlanOperation(workspace,review,approval){
                         return fail('FIXED_COACH_CONVERSION_REVIEW_CHANGED');
                 }
                 if(p.operation==='advance_continuous'){
+                    if(current.preferences.exerciseIntents!==undefined){
+                        const rebuilt=await reviewPlanOperation(workspace,p.transition?.futureExerciseIntentRequest);
+                        if(rebuilt.status!=='operation_review'||rebuilt.approvalFingerprint!==review.approvalFingerprint)
+                            return fail('FUTURE_EXERCISE_INTENT_REVIEW_CHANGED');
+                    }
                     if(current.continuous?.proposalSize!==undefined){
                         const rebuilt=await reviewPlanOperation(workspace,p.transition?.relativeCoachRequest);
                         if(rebuilt.status!=='operation_review'||rebuilt.approvalFingerprint!==review.approvalFingerprint)

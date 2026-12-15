@@ -1252,3 +1252,139 @@ test('ordinary high-volume automatic same-dose edit replays the canonical recipe
     console.log('M3E_EXACT_AUTOMATIC_EFFORT_REPLAY',JSON.stringify({weeklySets:p.weeks.map(w=>w.audit.workingSets),
         originalRir:1,reviewedRir:2,exactConstraints:true,optimizeRefresh:true,changedRecipeNotCertified:true}));
 });
+
+
+test('ordinary automatic finite block adds moves and removes an audited isolation with exact recipe replay and actual receipts',async()=>{
+    const {normalizeBuilderChoices}=await import('./browser-builder-choices.mjs');
+    const {compileAutomaticIntent}=await import('./automatic-intent.mjs');
+    const {createBrowserTrainingController}=await import('./browser-training-controller.mjs');
+    const {createTrainingScreenSession}=await import('./browser-training-screen.mjs');
+    const {calendarToday}=await import('./training-calendar.mjs');
+    const {startScheduledWorkout,applyScheduledWorkoutEvent}=await import('./scheduled-workout.mjs');
+    const {nextWorkoutFocusRow}=await import('./pair-runtime.mjs');
+    const {restoreWorkout,workoutReceipts}=await import('./session-runtime.mjs');
+    // Separate topology fixture. The original 590-set advanced high-volume
+    // regression above is retained exactly. Two-week flat automatic
+    // programming makes the same authored topology meaningful each week.
+    const choices={name:'Ordinary automatic topology',operation:'create_program',split:'upper_lower',count:4,
+        minutes:120,experience:'advanced',volumeApproach:'balanced',weeklyVolumeRamp:'flat',maximumAccessorySets:3,
+        barbellCap:2,automaticPairing:'none',strengthStyle:'top_backoff',allowBodyweight:false,allowTricepsOnLower:true,
+        allowSupersets:false,includeWarmups:false,equipment:['barbell','bench','rack','dumbbell','machine','cable','smith','inclinebench','leg_press','bands'],
+        musclePriorities:{},anchors:[],excludedExerciseIds:['conventional_deadlift','barbell_ohp'],
+        phases:[{phase:'hypertrophy_accumulation',weeks:2}],scheduleMode:'flexible'};
+    const normalized=normalizeBuilderChoices(choices);assert.equal(normalized.status,'builder_ready',JSON.stringify(normalized));
+    const initial={revision:0,plans:[]},construction={kind:'automatic',preferences:normalized.preferences,input:{...normalized.input,catalog:EXERCISES}};
+    const created=await reviewPlanOperation(initial,{operation:'create_program',expectedWorkspaceRevision:0,targetPolicyVersion:'rewrite-v1',
+        newPlanId:'automatic-topology',preferences:normalized.preferences,construction,calendar:normalized.calendar,recordConstructionRecipe:true});
+    assert.equal(created.status,'operation_review',JSON.stringify(created).slice(0,2000));
+    let state=(await accept(initial,created)).workspace,writes=0,serial=0;
+    const origin=structuredClone(state),p=origin.plans[0],blockId=p.weeks[0].blockId;
+    const saved=await restoreSavedConstruction(p,EXERCISES);assert.equal(saved.status,'saved_construction_ready');
+    const compiled=compileAutomaticIntent(saved.construction.input);assert.equal(compiled.status,'automatic_intent_compiled');
+    const visits=compiled.contract.phases[0].visits,defs=new Map(EXERCISES.map(e=>[e.id,e]));
+    const available=(visit,plan)=>plan.weeks.every(w=>{
+        const d=w.sessions.find(d=>d.dayId===visit.dayId),limit=w.constructionLimits.days.find(d=>d.dayId===visit.dayId),
+            audit=w.audit.days.find(d=>d.dayId===visit.dayId);
+        return d&&limit&&audit&&d.exercises.length<limit.maxVisits&&audit.seconds+220<=limit.maximumSeconds&&
+            !d.exercises.some(e=>e.exerciseId===visit.exerciseId||defs.get(e.exerciseId).movementFamily===defs.get(visit.exerciseId).movementFamily);
+    });
+    const ask=(w,topologyEdit)=>reviewPlanOperation(w,{operation:'edit_program_topology',sourcePlanId:p.id,
+        expectedWorkspaceRevision:w.revision,expectedPlanRevision:w.plans[0].revision,targetPolicyVersion:p.policyVersion,
+        catalog:EXERCISES,topologyEdit});
+    let selected=null;const refusals=[];
+    for(const v of visits.filter(v=>v.role==='hypertrophy_isolation'&&!defs.get(v.exerciseId).flags.bodyweight&&
+        !defs.get(v.exerciseId).flags.barbell&&v.maximumSets>=2&&available(v,p))){
+        const others=visits.filter(t=>t.exerciseId===v.exerciseId&&t.dayId!==v.dayId&&available(t,p));
+        if(!others.length)continue;
+        const add={action:'add',blockId,slotId:'reviewed:extra-isolation',dayId:v.dayId,exerciseId:v.exerciseId,sets:2};
+        const added=await ask(origin,add);
+        if(added.status!=='operation_review'){refusals.push({add,reason:added.reason});continue;}
+        const detached=(await accept(origin,added)).workspace;
+        for(const other of others){
+            const move={action:'move',blockId,slotId:add.slotId,dayId:other.dayId},moved=await ask(detached,move);
+            if(moved.status==='operation_review'){selected={add,move};break;}
+            refusals.push({move,reason:moved.reason});
+        }
+        if(selected)break;
+    }
+    assert.ok(selected,JSON.stringify({reason:'NO_FEASIBLE_EXACT_AUTOMATIC_TOPOLOGY',refusals:refusals.slice(0,30),
+        dayCounts:p.weeks.map(w=>w.sessions.map(d=>[d.dayId,d.exercises.length])),sets:p.weeks.map(w=>w.audit.workingSets)}));
+    const store={read:async()=>structuredClone(state),compareAndSwap:async(expected,next)=>{
+        if(expected.revision!==state.revision||expected.fingerprint!==await fingerprint(state))return false;
+        state=structuredClone(next);writes++;return true;
+    }};
+    const open=()=>createTrainingScreenSession(createBrowserTrainingController(store),{today:()=> '2026-12-08',
+        clock:()=>({wallMs:Date.parse('2026-12-08T15:00Z'),elapsedMs:0,timebaseId:'automatic-topology'}),
+        newId:()=> 'automatic-topology-'+(++serial)});
+    const inventory={kind:'grid',unit:'lb',minimum:5,maximum:300,increment:5};
+    const edits=[selected.add,selected.move,{action:'remove',blockId,slotId:selected.add.slotId}];
+    let totalWorkouts=0,totalSets=0;
+    for(const [i,edit] of edits.entries()){
+        const before=structuredClone(state),screen=open();assert.equal((await screen.read()).status,'training_screen_ready');
+        const review=await screen.reviewPlanSettings({workspaceRevision:state.revision,kind:'edit_program_topology',topologyEdit:edit});
+        assert.equal(review.status,'operation_review',JSON.stringify({reason:review.reason,detail:review.detail}).slice(0,3000));
+        assert.equal(review.proposal.transition.ordinaryAutomatic,true);assert.equal(review.proposal.diff.length,2);
+        assert.deepEqual(state,before);
+        assert.deepEqual(review.proposal.plan.weeks.map(w=>w.constructionLimits),p.weeks.map(w=>w.constructionLimits));
+        for(const [j,w] of review.proposal.plan.weeks.entries()){
+            assert.equal(w.audit.status,'pass');
+            assert.equal(w.audit.workingSets,p.weeks[j].audit.workingSets+(i===2?0:2));
+            for(const [k,d] of w.sessions.entries())assert.deepEqual(d.exercises.filter(e=>e.slotId!==edit.slotId),p.weeks[j].sessions[k].exercises);
+        }
+        const forged=structuredClone(review);forged.proposal.plan.weeks[0].sessions[0].exercises[0].prescription.rir=0;
+        forged.approvalFingerprint=await fingerprint(forged.proposal);
+        assert.equal((await accept(state,forged)).reason,'PROGRAM_TOPOLOGY_REVIEW_CHANGED');
+        assert.deepEqual(state,before);
+        assert.equal((await screen.acceptPlanSettings({accepted:true,fingerprint:review.approvalFingerprint})).status,'transaction_committed');
+        const committed=structuredClone(state),plan=committed.plans[0];
+        assert.equal(plan.constructionRecipe.input.reviewedTopologyEdits.length,i+1);
+        for(const operation of ['optimize','refresh']){
+            const rebuilt=await screen.reviewReconstruction({workspaceRevision:state.revision,operation});
+            assert.equal(rebuilt.status,'operation_unchanged',JSON.stringify({reason:rebuilt.reason,detail:rebuilt.detail}).slice(0,3000));
+        }
+        // Actual full two-week execution on an independent workspace:
+        // exact issue order, performed set count and cold replay.
+        let training=structuredClone(committed),actualSets=0,actualWorkouts=0;
+        for(const today of ['2026-12-08','2026-12-09','2026-12-10','2026-12-11','2026-12-15','2026-12-16','2026-12-17','2026-12-18']){
+            const source=training.plans[0],entry=calendarToday(source,today).next;
+            const day=source.weeks.find(w=>w.id===entry.weekId).sessions.find(d=>d.dayId===entry.dayId);
+            const expected=day.exercises.flatMap(e=>Array(e.sets).fill(e.slotId));
+            const started=startScheduledWorkout(training,{expectedWorkspaceRevision:training.revision,expectedPlanRevision:source.revision,
+                planId:source.id,sessionId:entry.id,today,workoutId:'automatic-topology-actual-'+i+'-'+actualWorkouts,issuedAt:Date.parse(today+'T15:00Z'),
+                equipment:day.exercises.map(e=>({slotId:e.slotId,gymId:'synthetic',equipmentInstanceId:e.exerciseId,
+                    attachmentId:'none',calibrationLoad:50,inventory}))});
+            assert.equal(started.status,'training_ready',JSON.stringify({reason:started.reason,detail:started.detail}));
+            training=started.workspace;assert.deepEqual(training.activeWorkout.rows.filter(r=>r.kind==='working').map(r=>r.identity.slotId),expected);
+            const act=(type,extra={})=>{
+                const a=training.activeWorkout,result=applyScheduledWorkoutEvent(training,{expectedWorkspaceRevision:training.revision,today,
+                    event:{id:a.workoutId+':'+(a.revision+1),workoutId:a.workoutId,type,expectedRevision:a.revision,
+                        at:Math.max(a.lastEventAt+1000,a.timer?.deadline??0),...extra}});
+                assert.equal(result.status,'training_ready',JSON.stringify({reason:result.reason,detail:result.detail}));training=result.workspace;
+            };
+            for(let row;(row=nextWorkoutFocusRow(training.activeWorkout));)
+                act('complete',{rowId:row.id,actual:{load:row.issuedTarget.load,reps:row.issuedTarget.reps,
+                    rir:row.issuedTarget.rir,rirSource:'reported',unit:row.issuedTarget.unit}});
+            act('finish');const actual=training.finishedWorkouts.at(-1),replay=restoreWorkout(JSON.parse(JSON.stringify(actual)));
+            assert.equal(replay.status,'session_ready');assert.deepEqual(replay.state,actual);
+            const receipts=workoutReceipts(actual);assert.equal(receipts.status,'receipts_ready');
+            assert.deepEqual(receipts.receipts,training.coachingReceipts.filter(r=>r.workoutId===actual.workoutId));
+            const performed=receipts.receipts.flatMap(r=>r.sets).filter(s=>s.status==='performed');
+            assert.equal(performed.length,expected.length);actualSets+=performed.length;actualWorkouts++;
+        }
+        assert.equal(actualWorkouts,8);assert.equal(actualSets,plan.weeks.reduce((n,w)=>n+w.audit.workingSets,0));
+        assert.ok(training.plans[0].weeks.every(w=>w.status==='completed'));
+        assert.notEqual((await ask(training,edit)).status,'operation_review');
+        assert.deepEqual(state,committed);
+        state=JSON.parse(JSON.stringify(state));const cold=open();await cold.read();const undo=await cold.readPlanUndo({workspaceRevision:state.revision});
+        assert.equal(undo.status,'plan_undo_available');
+        assert.equal((await cold.undoPlanSettings({workspaceRevision:state.revision,operationId:undo.operationId,accepted:true})).status,'transaction_undone');
+        assert.deepEqual(state.plans,before.plans.map(p=>({...p,revision:p.revision+2})));
+        state=committed;totalWorkouts+=actualWorkouts;totalSets+=actualSets;
+        console.log('M3E_AUTOMATIC_TOPOLOGY_ACTUAL',JSON.stringify({action:edit.action,exerciseId:selected.add.exerciseId,
+            actualWorkouts,actualSets,exactIssuedOrder:true,coldReceipts:true,unchangedConstraints:true,optimizeRefresh:true,coldUndo:true,forgedRefused:true}));
+    }
+    assert.equal(writes,6);assert.deepEqual(state.plans[0].weeks.map(w=>w.sessions),p.weeks.map(w=>w.sessions));
+    assert.deepEqual(state.plans[0].weeks.map(w=>w.audit),p.weeks.map(w=>w.audit));
+    console.log('M3E_ORDINARY_AUTOMATIC_TOPOLOGY',JSON.stringify({actualWorkouts:totalWorkouts,actualSets:totalSets,
+        exactOriginalRosterRestored:true,threeCommits:true,threeUndos:true}));
+});

@@ -5,7 +5,7 @@ import {verifyBrowserEngineAuthority,verifyFreshAuthorityGenesis} from './browse
 
 import {ENGINE_WORKSPACE_DB,ENGINE_AUTHORITY_FENCE_KEY} from '../modules/app-storage-ownership.js';
 export const REWRITE_WORKSPACE_DB=ENGINE_WORKSPACE_DB;
-const STORE='workspace',KEY='current';
+const STORE='workspace',KEY='current',UPDATE_BARRIER='app-update-write-barrier-v1';
 const fail=code=>{throw Object.assign(new Error(code),{code});};
 const valid=w=>w&&Number.isSafeInteger(w.revision)&&w.revision>=0&&
     Array.isArray(w.plans)&&w.plans.length<=1000&&
@@ -35,7 +35,7 @@ export async function openBrowserWorkspaceStore({indexedDB,ownership,authorityGu
     const close=()=>{closed=true;cached=null;db.close();};
     db.onversionchange=close;
     const current=()=>{owned();if(closed)fail('WORKSPACE_DATABASE_CLOSED');};
-    function transaction(mode,callback){
+    function transaction(mode,callback,barrierOperation=false){
         current();
         return new Promise((resolve,reject)=>{
             const tx=mode==='readwrite'?db.transaction(STORE,mode,{durability:'strict'}):db.transaction(STORE,mode);
@@ -44,11 +44,27 @@ export async function openBrowserWorkspaceStore({indexedDB,ownership,authorityGu
             tx.onabort=()=>reject(error??tx.error??new Error('WORKSPACE_TRANSACTION_ABORTED'));
             const finish=v=>{result=v;};
             const stop=e=>{error=e;tx.abort();};
-            const request=tx.objectStore(STORE).get(KEY);
-            request.onsuccess=()=>{
-                try{current();callback(request.result??null,tx.objectStore(STORE),finish);}
-                catch(e){stop(e);}
+            const store=tx.objectStore(STORE);
+            const readCurrent=barrier=>{
+                const request=store.get(KEY);
+                request.onsuccess=()=>{
+                    try{current();callback(request.result??null,store,finish,barrier);}
+                    catch(e){stop(e);}
+                };
             };
+            // All authoritative writes share this same IDB transaction scope.
+            // A concurrent CAS either wins before the barrier's exact-source
+            // check, or sees the durable barrier and cannot write.
+            if(mode==='readwrite'){
+                const gate=store.get(UPDATE_BARRIER);
+                gate.onsuccess=()=>{
+                    try{
+                        current();
+                        if(gate.result!==undefined&&!barrierOperation)fail('WORKSPACE_APP_UPDATE_WRITE_LOCK');
+                        readCurrent(gate.result);
+                    }catch(e){stop(e);}
+                };
+            }else readCurrent(undefined);
         });
     }
     const readRaw=()=>transaction('readonly',(raw,store,finish)=>finish(raw));
@@ -154,6 +170,38 @@ export async function openBrowserWorkspaceStore({indexedDB,ownership,authorityGu
     }
     return {
         close,
+        // Engine-owned primitive for a future reviewed update coordinator.
+        // Caller must persist its random token in the verified update journal
+        // BEFORE acquisition. Not wired to any UI or service worker yet.
+        async acquireAppUpdateBarrier({expected,token}={}){
+            expected=structuredClone(expected);
+            if(!/^[a-f0-9]{64}$/.test(token??'')||!Number.isSafeInteger(expected?.revision)||
+                !/^[a-f0-9]{64}$/.test(expected?.fingerprint??''))fail('INVALID_APP_UPDATE_BARRIER');
+            const prior=await decode(await readRaw());
+            if(!prior||prior.workspace.activeWorkout||!prior.workspace.engineAuthority||
+                prior.workspace.revision!==expected.revision||prior.fingerprint!==expected.fingerprint)
+                return false;
+            const marker={schema:1,token,revision:expected.revision,fingerprint:expected.fingerprint};
+            return transaction('readwrite',(actual,store,finish,barrier)=>{
+                if(actual!==prior.raw||barrier!==undefined){finish(false);return;}
+                store.add(marker,UPDATE_BARRIER);finish(true);
+            },true);
+        },
+        async releaseAppUpdateBarrier({expected,token}={}){
+            expected=structuredClone(expected);
+            if(!/^[a-f0-9]{64}$/.test(token??'')||!Number.isSafeInteger(expected?.revision)||
+                !/^[a-f0-9]{64}$/.test(expected?.fingerprint??''))fail('INVALID_APP_UPDATE_BARRIER');
+            const prior=await decode(await readRaw());
+            if(!prior||prior.workspace.activeWorkout||prior.workspace.revision!==expected.revision||
+                prior.fingerprint!==expected.fingerprint)return false;
+            return transaction('readwrite',(actual,store,finish,barrier)=>{
+                if(actual!==prior.raw||barrier?.schema!==1||barrier.token!==token||
+                    barrier.revision!==expected.revision||barrier.fingerprint!==expected.fingerprint){
+                    finish(false);return;
+                }
+                store.delete(UPDATE_BARRIER);finish(true);
+            },true);
+        },
         // Presentation-only projections may verify the live origin lease
         // without cloning or replaying the entire saved library each tick.
         assertCurrent:current,

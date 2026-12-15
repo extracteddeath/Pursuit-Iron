@@ -813,7 +813,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             if(mode==='late_entry')return refused('EXACT_IN_WORKOUT_LATE_ENTRY_REQUIRED');
             if(mode==='in_week_discovery')return refused('EXACT_IN_WORKOUT_FIRST_WEEK_DISCOVERY_REQUIRED');
             if(typeof reconstructEarnedStage!=='boolean'||reconstructEarnedStage&&!['protocol_advance','protocol_reset'].includes(mode))return refused('GZCLP_EARNED_STAGE_SCOPE_REQUIRED');
-            if(trainingMaxPercent!==undefined&&(!['initialize','replace_stale'].includes(mode)||discoverySource===undefined||![85,90].includes(trainingMaxPercent)))return refused('TRAINING_MAX_PERCENT_INITIAL_DISCOVERY_ONLY');
+            if(trainingMaxPercent!==undefined&&(![85,90].includes(trainingMaxPercent)||!(['initialize','replace_stale'].includes(mode)&&discoverySource!==undefined||['advance','shared_advance'].includes(mode)&&discoverySource===undefined)))return refused('TRAINING_MAX_PERCENT_INITIAL_DISCOVERY_ONLY');
             if(discoverySource!==undefined&&(!['initialize','replace_stale'].includes(mode)||manualInventory!==undefined))return refused('INITIAL_INDIVIDUAL_DISCOVERY_ONLY');
             if(manualInventory!==undefined&&mode!=='initialize'&&!(['protocol_advance','protocol_reset'].includes(mode)&&gymId?.startsWith('unconfigured-training-v1')))return refused('INITIAL_INDIVIDUAL_DEFERRED_STOCK_ONLY');
             if(['shared_initialize','shared_advance','shared_recover','shared_recalibrate','shared_return_recalibrate'].includes(mode)){
@@ -829,7 +829,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                     ...(recalibrate?{recalibration:{...common,load,inventory:bound.inventory,fromWeek:scope.fromWeek,
                         ...(mode==='shared_return_recalibrate'?{cause:'interruption'}:{})}}:
                         {trainingMax:{...common,action:advance?'advance':recover?'recover':'initialize',
-                            ...(advance?{predecessorBlockId:scope.predecessorBlockId,increment:load,inventory:bound.inventory}:
+                            ...(advance?{predecessorBlockId:scope.predecessorBlockId,increment:load,inventory:bound.inventory,...(trainingMaxPercent!==undefined?{trainingMaxPercent}:{})}:
                                 recover?{predecessorBlockId:scope.predecessorBlockId,load,inventory:bound.inventory}:{load})}})};
                 const review=await reviewPlanOperation(w,request);
                 if(review.status!=='operation_review')return review;
@@ -881,7 +881,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                     rebind?{equipmentRebind:{...common,load,expectedBasisRevision:previousBasis.revision}}:
                     {trainingMax:{...common,action:advance?'advance':recover?'recover':'initialize',
                         ...(reconstructEarnedStage?{reconstructEarnedStage:true}:{}),
-                        ...(advance?{predecessorBlockId:scope.predecessorBlockId,...(mode==='protocol_reset'?{resetLoad:load}:{increment:load}),...(protocolAdvance?{inventory}:{})}:recover?{predecessorBlockId:scope.predecessorBlockId,load,inventory}:{load,...(discoverySource!==undefined?{discoverySource:clone(discoverySource)}:{}),...(trainingMaxPercent!==undefined?{trainingMaxPercent}:{}),...(binding.logicalPercentageStock?{inventory}:{})})}})};
+                        ...(advance?{predecessorBlockId:scope.predecessorBlockId,...(mode==='protocol_reset'?{resetLoad:load}:{increment:load}),...(protocolAdvance?{inventory}:{}),...(trainingMaxPercent!==undefined?{trainingMaxPercent}:{})}:recover?{predecessorBlockId:scope.predecessorBlockId,load,inventory}:{load,...(discoverySource!==undefined?{discoverySource:clone(discoverySource)}:{}),...(trainingMaxPercent!==undefined?{trainingMaxPercent}:{}),...(binding.logicalPercentageStock?{inventory}:{})})}})};
             const review=await reviewPlanOperation(w,request);
             if(review.status!=='operation_review')return review;
             const transition=review.proposal.transition,

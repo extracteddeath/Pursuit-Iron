@@ -684,6 +684,64 @@ for(const mixed of [false,true])test('finite explicit mapped personal copy'+(mix
             }
             branch=structuredClone(editedBoundary);
         };
+        // A complete editor Save is one transaction, not N independent
+        // commits. Exercise the same row's reviewed prescription + rest,
+        // plus an adjacent order change in a separate unissued week.
+        {
+            const {commitPlanReview,readExactPlanUndo,undoPlanCommit}=await import('./plan-transactions.mjs');
+            const later=source.weeks[2],position=later.sessions[0].exercises.findIndex(e=>e.slotId===slot);
+            const request={operation:'edit_program_batch',sourcePlanId:source.id,expectedWorkspaceRevision:w.revision,
+                expectedPlanRevision:source.revision,targetPolicyVersion:source.policyVersion,catalog:saved.construction.input.catalog,
+                batchEdits:[
+                    {operation:'reorder_exercises',exerciseOrder:{weekId:later.id,dayId,slotId:slot,direction:position===0?1:-1}},
+                    {operation:'edit_program_prescription',prescriptionEdit:{weekId:week.id,dayId,slotId:slot,sets:3,reps:[12,15],rir:3}},
+                    {operation:'edit_program_rest',restEdit:{weekId:week.id,dayId,slotId:slot,restSeconds:120}}
+                ]};
+            branch=structuredClone(w);const controller=createBrowserTrainingController(store);
+            const invalid=structuredClone(request);invalid.batchEdits[2].restEdit.restSeconds=999;
+            const refused=await controller.reviewPlan(invalid);
+            assert.equal(refused.reason,'PROGRAM_BATCH_STEP_UNRESOLVED');assert.equal(refused.detail.index,2);
+            assert.deepEqual(branch,w);
+            const reviewed=await controller.reviewPlan(request);
+            assert.equal(reviewed.status,'operation_review',JSON.stringify(reviewed).slice(0,6000));
+            assert.equal(reviewed.proposal.transition.atomic,true);assert.equal(reviewed.proposal.diff.length,3);
+            assert.deepEqual(reviewed.proposal.scopeWeekIds,[week.id,later.id].sort());
+            assert.deepEqual(branch,w);
+            const forged=structuredClone(reviewed);
+            forged.proposal.plan.weeks[1].sessions[0].exercises.find(e=>e.slotId===slot).prescription.rir=0;
+            forged.approvalFingerprint=await fingerprint(forged.proposal);
+            assert.notEqual((await commitPlanReview(store,forged,{accepted:true,fingerprint:forged.approvalFingerprint},'forged-batch')).status,'transaction_committed');
+            assert.deepEqual(branch,w);
+            const accepted=await commitPlanReview(store,reviewed,{accepted:true,fingerprint:reviewed.approvalFingerprint},'atomic-batch');
+            assert.equal(accepted.status,'transaction_committed',JSON.stringify(accepted).slice(0,3000));
+            const committed=structuredClone(branch),edited=committed.plans[0];
+            assert.equal(committed.revision,w.revision+1);assert.equal(edited.revision,source.revision+1);
+            assert.equal(committed.operationJournal.length,(w.operationJournal??[]).length+1);
+            assert.deepEqual(edited.weeks[0],source.weeks[0]);assert.deepEqual(edited.weeks[3],source.weeks[3]);
+            assert.deepEqual(committed.finishedWorkouts,w.finishedWorkouts);assert.deepEqual(committed.coachingReceipts,w.coachingReceipts);
+            const row=edited.weeks[1].sessions[0].exercises.find(e=>e.slotId===slot);
+            assert.deepEqual(row.prescription.reps,[12,15]);assert.equal(row.prescription.rir,3);assert.equal(row.prescription.restSeconds,120);
+            assert.deepEqual(edited.weeks[2].sessions[0].exercises,source.weeks[2].sessions[0].exercises.slice().reverse());
+            assert.equal((await commitPlanReview(store,reviewed,{accepted:true,fingerprint:reviewed.approvalFingerprint},'atomic-batch')).status,'transaction_already_applied');
+            const screen=open();await screen.read();await screen.select(source.id);
+            for(const operation of ['optimize','refresh']){
+                const reconstructed=await screen.reviewReconstruction({workspaceRevision:branch.revision,operation});
+                assert.equal(reconstructed.status,'operation_unchanged',JSON.stringify(reconstructed).slice(0,3000));
+            }
+            branch=JSON.parse(JSON.stringify(committed));
+            const undo=await readExactPlanUndo(branch,{workspaceRevision:branch.revision,planId:source.id});
+            assert.equal(undo.status,'plan_undo_available');
+            assert.equal((await undoPlanCommit(store,{expectedWorkspaceRevision:branch.revision,operationId:undo.operationId,
+                undoId:'undo-atomic-batch',accepted:true})).status,'transaction_undone');
+            assert.deepEqual(branch.plans,w.plans.map(p=>({...p,revision:p.revision+2})));
+            assert.deepEqual(branch.finishedWorkouts,w.finishedWorkouts);assert.deepEqual(branch.coachingReceipts,w.coachingReceipts);
+            const actual1=train(structuredClone(committed),source.id,'2026-12-08','atomic-batch-actual-1',{expectedPrior:w.coachingReceipts});
+            const actual2=train(actual1.workspace,source.id,'2026-12-15','atomic-batch-actual-2',{expectedPrior:actual1.receipts});
+            assert.equal(actual2.workspace.plans[0].weeks[2].status,'completed');
+            assert.equal([...actual1.receipts,...actual2.receipts].reduce((n,r)=>n+r.sets.length,0),12);
+            console.log('M3E_ATOMIC_PROGRAM_BATCH',JSON.stringify({edits:3,weeks:2,commits:1,actualWorkouts:2,actualSets:12,
+                invalidLastStepNoWrite:true,forgedReviewRefused:true,coldUndoAll:true,idempotent:true,optimizeRefresh:true,historyPreserved:true}));
+        }
         for(const operation of ['edit_program_rest','reorder_exercises']){
             branch=structuredClone(w);
             const oldRows=week.sessions[0].exercises,position=oldRows.findIndex(e=>e.slotId===slot);

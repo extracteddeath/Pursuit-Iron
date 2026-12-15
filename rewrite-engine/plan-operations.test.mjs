@@ -1478,3 +1478,45 @@ test('screen pair picker independently reviews both orientations with exact read
     console.log('M3E_SCREEN_PAIR_PICKER_EXACT',JSON.stringify({twoOrientations:true,disabledSupersets:true,exactDiff:true,readOnly:true,
         staleRefused:true,cancelledRefused:true,oneCommit:true,coldUndo:true}));
 });
+
+
+test('exported finite topology options are exact, read-only and require fresh consent',async()=>{
+    const {buildAcceptanceFixture}=await import('./test-fixtures/export-fixture.mjs');
+    const {createBrowserTrainingController}=await import('./browser-training-controller.mjs');
+    const {createTrainingScreenSession}=await import('./browser-training-screen.mjs');
+    const fixture=await buildAcceptanceFixture('finite_topology','ready');
+    let state=structuredClone(fixture.workspace),writes=0,serial=0;
+    const store={read:async()=>structuredClone(state),compareAndSwap:async(expected,next)=>{
+        if(expected.revision!==state.revision||expected.fingerprint!==await fingerprint(state))return false;
+        state=structuredClone(next);writes++;return true;
+    }};
+    const open=()=>createTrainingScreenSession(createBrowserTrainingController(store),{today:()=>fixture.today,
+        clock:()=>fixture.clock,newId:()=>fixture.nextIdPrefix+(++serial)});
+    const screen=open();await screen.read();const origin=structuredClone(state),q=fixture.topologyExample;
+    const read=()=>screen.readProgramTopologyOptions({workspaceRevision:state.revision,blockId:q.blockId});
+    const options=await read();assert.equal(options.status,'program_topology_options_ready');
+    const day=options.days.find(d=>d.dayId===q.dayId),candidate=day.addCandidates.find(e=>e.exerciseId===q.exerciseId);
+    assert.deepEqual(candidate.allowedSets,[2]);assert.equal(candidate.slotId,q.slotId);
+    assert.ok(candidate.refusedSets.some(x=>x.sets===3));
+    assert.equal(day.slots.find(x=>x.slotId==='upper:extension').canRemove,false);
+    assert.equal(writes,0);assert.deepEqual(state,origin);
+    assert.equal((await screen.acceptPlanSettings({accepted:true,fingerprint:'forged'})).reason,'EXACT_PLAN_SETTINGS_APPROVAL_REQUIRED');
+    assert.equal((await screen.readProgramTopologyOptions({workspaceRevision:state.revision+1,blockId:q.blockId})).reason,'PROGRAM_TOPOLOGY_OPTIONS_VIEW_STALE_OR_ACTIVE');
+    for(const action of ['add','move','remove']){
+        const current=await read(),row=current.days.flatMap(d=>d.slots).find(r=>r.slotId===q.slotId);
+        const edit=action==='add'?q:action==='move'?row.destinations.find(d=>d.dayId==='second').topologyEdit:row.remove.topologyEdit;
+        assert.ok(edit);
+        const before=structuredClone(state),review=await screen.reviewPlanSettings({workspaceRevision:state.revision,kind:'edit_program_topology',topologyEdit:edit});
+        assert.equal(review.status,'operation_review',JSON.stringify(review).slice(0,2000));assert.deepEqual(state,before);
+        assert.equal((await screen.acceptPlanSettings({accepted:true,fingerprint:review.approvalFingerprint})).status,'transaction_committed');
+    }
+    assert.equal(writes,3);assert.deepEqual(state.plans[0].weeks.map(w=>w.sessions),origin.plans[0].weeks.map(w=>w.sessions));
+    state=JSON.parse(JSON.stringify(state));const cold=open();await cold.read();const undo=await cold.readPlanUndo({workspaceRevision:state.revision});
+    assert.equal(undo.status,'plan_undo_available');
+    assert.equal((await cold.undoPlanSettings({workspaceRevision:state.revision,operationId:undo.operationId,accepted:true})).status,'transaction_undone');
+    assert.equal(writes,4);
+    const moved=state.plans[0].weeks[0].sessions.find(d=>d.dayId==='second');
+    assert.ok(moved.exercises.some(e=>e.slotId===q.slotId));
+    console.log('M3E_FINITE_TOPOLOGY_OPTIONS_FIXTURE',JSON.stringify({exactSetBounds:true,readOnly:true,staleRefused:true,
+        mandatoryRemovalRefused:true,addMoveRemove:true,threeCommits:true,coldUndo:true}));
+});

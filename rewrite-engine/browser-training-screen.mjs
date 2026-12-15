@@ -140,6 +140,17 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             if(result.status!=='training_selection_ready')return result;
             preview=null;planReview=null;lastCommit=null;legacyReview=null;selected=planId;return read();
         }),
+        reviewLibraryDisposition:({workspaceRevision,planId,action}={})=>exclusive(async()=>{
+            invalidatePlanSettingsReview();const generation=planSettingsGeneration,current=await read();
+            if(!['training_screen_ready','training_screen_selection_required'].includes(current?.status)||
+                current.workspaceRevision!==workspaceRevision||current.selectionLocked)return refuse('LIBRARY_DISPOSITION_STALE_OR_ACTIVE');
+            const entry=[...current.library,...(current.archivedLibrary??[])].find(p=>p.id===planId);
+            if(!entry||action!=='restore'&&current.selectedPlanId===planId)return refuse('LIBRARY_DISPOSITION_REQUIRES_VALID_INACTIVE_TARGET');
+            const review=await controller.reviewLibraryDisposition({workspaceRevision,planId,planRevision:entry.revision,action});
+            if(generation!==planSettingsGeneration)return refuse('PLAN_SETTINGS_REVIEW_INVALIDATED');
+            if(review.status==='operation_review')planReview={review:structuredClone(review),id:newId()};
+            return review;
+        }),
         // Inspect saved prescriptions without changing selection or its undo
         // transaction. ReadView is the existing authoritative read projection.
         readLibraryPlan:({workspaceRevision,planId}={})=>exclusive(async()=>{
@@ -794,33 +805,34 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             const topology=review.proposal.operation==='advance_future_topology';
             if(topology&&futureTopologyConsentFingerprint!==review.proposal.transition.futureTopologyConsentFingerprint)
                 return refuse('EXACT_FUTURE_TOPOLOGY_CONSENT_REQUIRED');
+            const libraryChange=review.proposal.operation==='manage_library_disposition';
             const result=await controller.acceptPlan(review,{accepted:true,fingerprint,
                 ...(reconsideredDeclineId!==undefined?{reconsideredDeclineId}:{}),
                 ...(queued?{queuedPreferenceFingerprint,queuedDoseLossFingerprint}:{}),
-                ...(future?{futureIntentConsentFingerprint}:{}),...(topology?{futureTopologyConsentFingerprint}:{})},id,{selectPlan:true,recordedAt:clock().wallMs});
+                ...(future?{futureIntentConsentFingerprint}:{}),...(topology?{futureTopologyConsentFingerprint}:{})},id,{selectPlan:!libraryChange,recordedAt:clock().wallMs});
             if(['transaction_committed','transaction_already_applied'].includes(result.status)){
                 lastCommit={id,workspaceRevision:result.workspace.revision,undoId:newId(),previousSelected:selected};
-                selected=result.receipt.planId;
+                if(!libraryChange)selected=result.receipt.planId;
                 planReview=null;preview=null;await read();
             }else if(result.reason!=='PERSISTENCE_RESULT_UNKNOWN')planReview=null;
             return result;
         }),
-        readPlanUndo:({workspaceRevision}={})=>exclusive(async()=>{
+        readPlanUndo:({workspaceRevision,planId}={})=>exclusive(async()=>{
             const current=await read();
-            if(current?.status!=='training_screen_ready'||current.workspaceRevision!==workspaceRevision||current.selectionLocked)
+            if(!['training_screen_ready','training_screen_selection_required'].includes(current?.status)||current.workspaceRevision!==workspaceRevision||current.selectionLocked)
                 return refuse('EXACT_PLAN_SETTINGS_UNDO_REQUIRED');
-            return controller.readPlanUndo({workspaceRevision,planId:current.selectedPlanId});
+            return controller.readPlanUndo({workspaceRevision,planId:planId??current.selectedPlanId});
         }),
-        undoPlanSettings:({workspaceRevision,accepted,operationId}={})=>exclusive(async()=>{
+        undoPlanSettings:({workspaceRevision,accepted,operationId,planId}={})=>exclusive(async()=>{
             if(accepted!==true)return refuse('EXACT_PLAN_SETTINGS_UNDO_REQUIRED');
             if(!lastCommit||lastCommit.workspaceRevision!==workspaceRevision){
                 // Cold reopen must name the exact durable receipt. Merely
                 // showing an Undo button or loading the screen is not consent.
                 if(typeof operationId!=='string'||!operationId)return refuse('EXACT_PLAN_SETTINGS_UNDO_REQUIRED');
                 const current=await read();
-                if(current?.status!=='training_screen_ready'||current.workspaceRevision!==workspaceRevision||current.selectionLocked)
+                if(!['training_screen_ready','training_screen_selection_required'].includes(current?.status)||current.workspaceRevision!==workspaceRevision||current.selectionLocked)
                     return refuse('EXACT_PLAN_SETTINGS_UNDO_REQUIRED');
-                const recovered=await controller.readPlanUndo({workspaceRevision,planId:current.selectedPlanId});
+                const recovered=await controller.readPlanUndo({workspaceRevision,planId:planId??current.selectedPlanId});
                 if(recovered.status!=='plan_undo_available'||recovered.operationId!==operationId)
                     return refuse('EXACT_PLAN_SETTINGS_UNDO_REQUIRED');
                 lastCommit={id:operationId,workspaceRevision,undoId:newId(),previousSelected:null};

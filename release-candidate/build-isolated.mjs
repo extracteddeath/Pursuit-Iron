@@ -52,10 +52,20 @@ if(location.origin!==${JSON.stringify(origin)}||!['/','/__rc_route__/app/'].incl
     const healthKey='iron:isolated-rc-boot-health-v1',releaseId=${JSON.stringify(releaseId)};
     const stamp=(state,reason=null)=>localStorage.setItem(healthKey,JSON.stringify({releaseId,state,reason,at:Date.now()}));
     stamp('starting');
+    const routed=location.pathname==='/__rc_route__/app/';
+    const report=state=>new Promise((resolve,reject)=>{
+        const controller=navigator.serviceWorker.controller;
+        if(!controller){reject(Error('BOOT_REPORT_CONTROLLER_MISSING'));return;}
+        const port=new MessageChannel(),timer=setTimeout(()=>{port.port1.close();reject(Error('BOOT_REPORT_TIMEOUT'));},10000);
+        port.port1.onmessage=e=>{clearTimeout(timer);port.port1.close();
+            if(e.data?.recorded===true&&e.data.releaseId===releaseId)resolve();else reject(Error('BOOT_REPORT_REFUSED'));};
+        controller.postMessage({type:'RC_BOOT_RESULT',releaseId,state},[port.port2]);
+    });
     let timer,observer,closed=false;
     const stop=(state,reason)=>{
         if(closed)return;closed=true;clearTimeout(timer);observer?.disconnect();
-        stamp(state,reason);
+        if(!routed)stamp(state,reason);
+        else void report(state).then(()=>stamp(state,reason)).catch(error=>stamp('failed',String(error?.message??error)));
     };
     const healthy=()=>{
         // Recovery and error screens can commit React too. Require the
@@ -67,7 +77,6 @@ if(location.origin!==${JSON.stringify(origin)}||!['/','/__rc_route__/app/'].incl
     timer=setTimeout(()=>stop('failed','REWRITE_STARTUP_NOT_HEALTHY'),60000);
     observer=new MutationObserver(()=>{queueMicrotask(healthy);});
     observer.observe(document.getElementById('root'),{childList:true,subtree:true,attributes:true});
-    const routed=location.pathname==='/__rc_route__/app/';
     const registration=await navigator.serviceWorker.getRegistration();
     if(routed&&(!registration||registration.scope!==location.origin+'/__rc_route__/'))
         throw Error('PINNED_DOCUMENT_ROUTER_REQUIRED');

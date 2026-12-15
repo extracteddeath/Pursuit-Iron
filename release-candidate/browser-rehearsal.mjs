@@ -215,6 +215,17 @@ try{
     });
     assert.deepEqual(after,{raw:before.raw,fence:before.fence,legacy:null,live:null});
     await healthReady();
+    // Repeated cold navigation with the network disabled. Every boot
+    // must get a distinct epoch and preserve the exact authoritative bytes.
+    const attempts=[await page.evaluate(()=>window.__ironBootAttempt)];
+    for(let i=0;i<3;i++){
+        await page.close();page=await ctx.newPage();observeFailures(page);
+        await page.goto(origin+'/',{waitUntil:'domcontentloaded'});
+        await bootDiagnostics('offline-cold-'+i);await healthReady();
+        attempts.push(await page.evaluate(()=>window.__ironBootAttempt));
+    }
+    assert.equal(new Set(attempts).size,4);
+    console.log('IRON_OFFLINE_COLD_REOPEN',JSON.stringify({successfulBoots:4,distinctEpochs:true}));
     // Deliberately corrupt one executable cached file. Offline must not
     // execute it or mark startup healthy. Reconnect only to the exact
     // original package and let the worker repair those same bytes.
@@ -359,7 +370,7 @@ try{
             await harness.exposeFunction('observeAutomaticRecovery',async ({expectedRelease,events})=>{
                 const doc=await barrierContext.newPage();
                 try{
-                    await doc.goto(origin+'/__rc_route__/recover/',{waitUntil:'domcontentloaded'});
+                    await doc.goto(origin+'/',{waitUntil:'domcontentloaded'});
                     await doc.waitForURL(origin+'/__rc_route__/app/',{timeout:240000});
                     await doc.locator('[data-rewrite-app-shell]').waitFor({timeout:90000});
                     await doc.waitForFunction(release=>{
@@ -476,6 +487,20 @@ try{
                         bootReceipt.releaseId===p.toRelease&&bootReceipt.manifestFingerprint===p.manifestFingerprint&&
                         bootReceipt.revision===expected.revision&&bootReceipt.fingerprint===expected.fingerprint&&
                         bootReceipt.pointerState==='probation'&&typeof bootReceipt.documentId==='string';
+                    // Reproduce the exact durable boundary between the
+                    // workspace proof and its separate resolver receipt.
+                    await new Promise((resolve,reject)=>{
+                        const q=indexedDB.open('pursuit-iron-isolated-document-pins-v1');
+                        q.onsuccess=()=>{const db=q.result,t=db.transaction('pins','readwrite',{durability:'strict'});
+                            t.objectStore('pins').delete('boot:'+pointer.token+':'+p.toRelease);
+                            t.oncomplete=()=>{db.close();resolve();};t.onabort=()=>{db.close();reject(t.error);};};
+                        q.onerror=()=>reject(q.error);
+                    });
+                    const publicationMissing=await readRoutedBootReceipt(indexedDB,pointer.token,p.toRelease)===null;
+                    await reopen();
+                    const replayApp=await observeFull(p.toRelease);
+                    const replayedReceipt=await readRoutedBootReceipt(indexedDB,pointer.token,p.toRelease);
+                    const receiptReplay={publicationMissing,replayApp,exactOriginal:JSON.stringify(replayedReceipt)===JSON.stringify(bootReceipt)};
                     const duplicatePointer=await transition(null,pointer);
                     const prematureRelease=await store.releaseAppUpdateBarrier({expected,token:pointer.token});
                     await reopen();
@@ -495,7 +520,7 @@ try{
                         coldPointer:JSON.stringify(coldPointer)===JSON.stringify(pointer),
                         retainedCold:retainedCold.status==='staged_candidate_verified',oldCodeVerified:code.status==='pinned_asset_verified',
                         rolled,codeOnly,rollbackPointer:JSON.stringify(await store.readRehearsalCodePointer())===JSON.stringify(reversed),
-                        candidateRoute,rollbackRoute,candidateFull,incumbentFull,candidateBootBound};
+                        candidateRoute,rollbackRoute,candidateFull,incumbentFull,candidateBootBound,receiptReplay};
                     const interrupted3=await abortUpdateHandoff({...args(),journal:{...journal,
                         transitionReservation:async()=>{throw Error('simulated interruption after release');}}});
                     const released=(await store.readAppUpdateBarrier())===null&&(await journal.read()).state==='locked';
@@ -651,7 +676,8 @@ try{
                 pointerProof:{wrongIncumbentRefused:true,retained:true,begun:true,duplicateRefused:true,prematureReleaseRefused:true,coldPointer:true,
                     retainedCold:true,oldCodeVerified:true,rolled:true,codeOnly:true,rollbackPointer:true,
                     candidateRoute:{candidateExecuted:true},rollbackRoute:{incumbentExecuted:true,oldDocumentPinned:true,forgedRefused:true,outsideRefused:true},candidateFull:{exactRelease:true,unversionedRefused:true,mounted:true},
-                    incumbentFull:{exactRelease:true,unversionedRefused:true,mounted:true},candidateBootBound:true},repeatedProof:{cleared:true,freshPrepared:true,freshLocked:true,freshToken:true,
+                    incumbentFull:{exactRelease:true,unversionedRefused:true,mounted:true},candidateBootBound:true,
+                    receiptReplay:{publicationMissing:true,replayApp:{exactRelease:true,unversionedRefused:true,mounted:true},exactOriginal:true}},repeatedProof:{cleared:true,freshPrepared:true,freshLocked:true,freshToken:true,
                     secondBegun:true,pendingBoot:true,secondRolled:true,returnedIncumbent:{exactRelease:true,unversionedRefused:true,mounted:true,automaticRecovery:true},secondFinished:true,exactNewerWorkspace:true},terminalProof:{failedApp:{shellRefused:true,recoveryShown:true},failedReceipt:true,
                     failedRollback:true,recoveredApp:{exactRelease:true,unversionedRefused:true,mounted:true},earlyBootGate:true,interruptedArchive:true,unlockedBeforeArchive:true,
                     finishedFailed:true,failedBackupRetained:true,healthyApp:{exactRelease:true,unversionedRefused:true,mounted:true,automaticRecovery:true},healthySettled:true,

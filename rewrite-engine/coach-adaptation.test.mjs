@@ -1854,6 +1854,17 @@ for(const scenario of ['ordinary','anchored','phase','exercise-intent','exercise
             expectedWorkspaceRevision:training.revision,expectedPlanRevision:final.revision,targetPolicyVersion:final.policyVersion,
             asOf:Date.parse('2027-01-02T12:00Z'),blockId:'semantic-explicit-clear',
             futureTopology:{split:final.preferences.split,days:final.preferences.days,musclePriorities:final.preferences.musclePriorities,exerciseIntents:[]}});
+        if(scenario==='exercise-phase'){
+            // This distinct anchored profile cannot clear the preference
+            // at its verified productive floor (55 < 56). Retain it and
+            // exercise the actual phase rotation rather than relaxing dose.
+            assert.equal(clear.reason,'FUTURE_TOPOLOGY_CONSTRUCTION_UNRESOLVED');
+            assert.equal(clear.detail.reason,'WEEK_WORKING_SET_BOUND');
+            assert.equal(clear.detail.detail.minimum,final.weeks.at(-1).audit.workingSets);
+            assert.ok(clear.detail.detail.sets<clear.detail.detail.minimum);
+            assert.deepEqual(training,finalSnapshot);
+            console.log('M3E_ANCHORED_INTENT_CLEAR_FLOOR_REFUSAL',JSON.stringify(clear.detail.detail));
+        }else{
         assert.equal(clear.status,'operation_review',JSON.stringify(clear).slice(0,4000));
         assert.deepEqual(clear.proposal.transition.futureTopologyConsent.exerciseIntentBefore,choices);
         assert.deepEqual(clear.proposal.transition.futureTopologyConsent.exerciseIntentAfter,[]);
@@ -1869,6 +1880,7 @@ for(const scenario of ['ordinary','anchored','phase','exercise-intent','exercise
         console.log('M3E_DURABLE_EXERCISE_INTENT_ACTUAL',JSON.stringify({choices,actualWorkouts,actualDestinationSets:actualSets,
             twoRenewals:true,exactIssuedOrder:true,historyPreserved:true,explicitConsent:true,coldUndo:true,
             forgedRenewalRefused:true,metadataDropRefused:true,explicitClear:true,allRenewalReconstructions:true}));
+        }
         // Independent continuation from the unchanged, completed 18-workout
         // source: actual broad misses, reviewed recovery, actual reduced
         // sessions and exact productive restoration with persisted intent.

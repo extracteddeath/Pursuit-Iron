@@ -248,9 +248,12 @@ test('a skipped penultimate productive exposure cannot borrow an earlier complet
     assert.equal(assessment.testAutomaticallyAuthorized,false);
     assert.deepEqual(changed,snapshot);assert.deepEqual(p,before);
     const request=startReq(w,'2026-12-15','actual-taper');
-    const timing=startScheduledWorkout(w,request);
-    assert.equal(timing.reason,'PEAK_EVENT_TIMING_REVIEW_REQUIRED',JSON.stringify(timing).slice(0,3000));
-    const started=startScheduledWorkout(w,{...request,peakEvent:{accepted:true,review:timing.detail}});
+    // A missed productive exposure prevents an aligned test, not the
+    // ordinary planned taper workout. Existing timing and return review
+    // authorities remain separate.
+    let started=startScheduledWorkout(w,request);
+    if(started.reason==='INTERRUPTION_RETURN_REVIEW_REQUIRED')
+        started=startScheduledWorkout(w,{...request,interruptionReturn:{accepted:true,review:started.detail}});
     assert.equal(started.status,'training_ready',JSON.stringify(started).slice(0,3000));
     w=finish(started.workspace,'2026-12-15');
     assert.equal(w.finishedWorkouts.length,2);

@@ -65,6 +65,7 @@ export function validTrainingMaxRegistry(plan){
         const k=JSON.stringify([b.blockId,b.identity.slotId]);
         const block=rows(plan,b.blockId,b.identity);
         if(keys.has(k)||!validBlock(block,b.blockId)||block[0].protocol.basisKind!==b.kind||
+            (b.renewalCapacityPercent!==undefined&&(![85,90].includes(b.renewalCapacityPercent)||b.discovery!==undefined||b.kind!=='training_max'||!['531','531beg'].includes(block[0].protocol.scheme)))||
             (b.discovery?.lateEntry!==undefined&&(!validPercentageLateEntry(b.discovery.lateEntry,block[0].protocol)||
                 b.discovery.policyVersion!=='same-workout-percentage-v1'||b.sharedGroup!==undefined||
                 b.discovery.sourceIdentity.slotId!==b.identity.slotId||block[0].week.status!=='completed'))||
@@ -205,10 +206,11 @@ export function reviewTrainingMax({workspace,plan,request}={}){
         !key(request.blockId)||!key(request.revision)||!int(request.asOf,1,Number.MAX_SAFE_INTEGER)||
         !['lb','kg'].includes(request.unit)||(request.groupIdentities===undefined&&!fields.every(k=>key(request.identity?.[k])))||
         workspace?.activeWorkout)return fail('INVALID_TRAINING_MAX_REQUEST');
-    if(request.trainingMaxPercent!==undefined&&(![85,90].includes(request.trainingMaxPercent)||request.discoverySource===undefined||request.action!=='initialize'||request.groupIdentities!==undefined))
+    if(request.trainingMaxPercent!==undefined&&(![85,90].includes(request.trainingMaxPercent)||!(request.action==='initialize'&&request.discoverySource!==undefined&&request.groupIdentities===undefined||request.action==='advance'&&request.discoverySource===undefined)))
         return fail('TRAINING_MAX_PERCENT_INITIAL_DISCOVERY_ONLY');
     if(request.discoverySource!==undefined&&(request.action!=='initialize'||request.groupIdentities!==undefined))return fail('INITIAL_INDIVIDUAL_DISCOVERY_ONLY');
     if(request.groupIdentities?.some?.(isUnconfiguredWorkoutIdentity))return fail('LOGICAL_SHARED_PERCENTAGE_UNSUPPORTED');
+    if(request.trainingMaxPercent!==undefined&&request.action==='advance'&&request.groupIdentities!==undefined&&request.groupKind!=='531beg-fsl-v1')return fail('RENEWAL_CAPACITY_PERCENT_SCOPE_REQUIRED');
     if(request.groupIdentities!==undefined)return request.groupKind==='531beg-fsl-v1'?
         reviewSupplementalGroup({workspace,plan,request}):request.groupKind===undefined||request.groupKind==='texas-v1'?
             reviewTexasGroup({workspace,plan,request}):fail('UNKNOWN_SHARED_BASIS_GROUP');
@@ -217,6 +219,7 @@ export function reviewTrainingMax({workspace,plan,request}={}){
     const target=rows(plan,request.blockId,request.identity);
     if(!validBlock(target,request.blockId)||target.some(x=>x.week.status!=='planned')||
         findTrainingMaxBasis(plan,request.blockId,request.identity))return fail('UNISSUED_UNBOUND_PERCENTAGE_BLOCK_REQUIRED');
+    if(request.trainingMaxPercent!==undefined&&request.action==='advance'&&!['531','531beg'].includes(target[0].protocol.scheme))return fail('RENEWAL_CAPACITY_PERCENT_SCOPE_REQUIRED');
     const prior=planWeekHistory(plan).filter(w=>w.absoluteWeek<target[0].week.absoluteWeek);
     const priorBlocks=[...new Set(prior.map(w=>w.blockId))].reverse();
     const predecessor=priorBlocks.find(id=>rows(plan,id,request.identity).some(x=>x.protocol));
@@ -368,17 +371,19 @@ export function reviewTrainingMax({workspace,plan,request}={}){
             return fail('BOUNDED_TRAINING_MAX_INCREMENT_REQUIRED');
         const productiveInterrupted=samples.slice(0,3).some(s=>s.numerator===null);
         const estimates=samples.slice(0,3).map(s=>s.numerator).sort((a,b)=>a-b);
-        const cap=productiveInterrupted?null:Math.floor(Math.min(estimates[1],samples[2].numerator)*90/3000);
+        const cap=productiveInterrupted?null:Math.floor(Math.min(estimates[1],samples[2].numerator)*(request.trainingMaxPercent??90)/3000);
         load=cap!==null&&previous+step<=cap?previous+step:previous;
         evidence={reason:productiveInterrupted?'TRAINING_MAX_HOLD_CLOCK_INTERRUPTION':load>previous?'TRAINING_MAX_EARNED_INCREMENT':'TRAINING_MAX_HOLD_CAPACITY',
             predecessorBlockId:predecessor,previousBasis:structuredClone(basis),samples,
             supportedTrainingMax:cap===null?null:cap/100,requestedIncrement:step/100,
+            ...(request.trainingMaxPercent!==undefined?{renewalCapacityPercent:request.trainingMaxPercent}:{}),
             ...(clockInterruptedWorkoutIds.length?{clockInterruptedWorkoutIds}: {})};
         }
     }
     const basis={approved:true,planId:plan.id,blockId:request.blockId,kind:target[0].protocol.basisKind,
         identity:structuredClone(request.identity),revision:request.revision,approvedAt:request.asOf,load:load/100,unit:request.unit,
-        ...(evidence.discovery?{discovery:structuredClone(evidence.discovery)}:{})};
+        ...(evidence.discovery?{discovery:structuredClone(evidence.discovery)}:{}),
+        ...(evidence.renewalCapacityPercent!==undefined?{renewalCapacityPercent:evidence.renewalCapacityPercent}:{})};
     if(logical&&target.some(x=>reviewProtocolLoads({protocol:x.protocol,basis,identity:request.identity,planId:plan.id,inventory:request.inventory,asOf:request.asOf}).status!=='progression_review'))
         return fail('LOGICAL_PERCENTAGE_STOCK_FORECAST_UNRESOLVED');
     return {status:'training_max_review',policyVersion:'training-max-v1',basis,evidence,mayAutoApply:false};

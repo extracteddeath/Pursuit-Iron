@@ -1,12 +1,12 @@
 // Local-only service worker routing rehearsal. Uses actual browser-assigned
 // document IDs, durable pins and the authoritative rehearsal pointer. Never
-// registered by the app; does not serve training UI or authorize activation.
+// registered by the app; serves only isolated signed routes and does not authorize production activation.
 export function documentRouterSource({origin,pinnedKey,releases}){
     const u=new URL(origin);
     if(u.protocol!=='http:'||!['localhost','127.0.0.1','[::1]'].includes(u.hostname)||u.origin!==origin)throw Error('LOOPBACK_REQUIRED');
     return `'use strict';
 const ORIGIN=${JSON.stringify(origin)},KEY=new Uint8Array(${JSON.stringify(pinnedKey)}),TRUST=${JSON.stringify(releases)};
-const PREFIX='/__rc_route__/', PIN_DB='pursuit-iron-isolated-document-pins-v1';
+const PREFIX='/__rc_route__/', APP=PREFIX+'app/', PIN_DB='pursuit-iron-isolated-document-pins-v1';
 if(self.registration.scope!==ORIGIN+PREFIX)throw Error('ROUTER_SCOPE_REQUIRED');
 const digest=async b=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',b)),x=>x.toString(16).padStart(2,'0')).join('');
 const open=(name,create=false)=>new Promise((resolve,reject)=>{
@@ -29,9 +29,12 @@ async function pin(id,value){
         t.oncomplete=()=>resolve();t.onabort=()=>reject(t.error);
     });}finally{db.close();}
 }
+const loaded=new Map();
 async function checkedRecord(id,manifestFingerprint){
     const trusted=TRUST.find(t=>t.releaseId===id&&t.manifestFingerprint===manifestFingerprint);
     if(!trusted)throw Error('UNTRUSTED_RELEASE');
+    const cached=loaded.get(id);
+    if(cached?.r.manifestFingerprint===manifestFingerprint)return cached;
     const r=await get('pursuit-iron-isolated-detached-assets-v1','packages',id);
     if(r?.releaseId!==id||r.manifestFingerprint!==manifestFingerprint)throw Error('DETACHED_RECORD_MISSING');
     const e=r.envelope,bytes=new TextEncoder().encode(e.payload);
@@ -44,7 +47,9 @@ async function checkedRecord(id,manifestFingerprint){
     const paths=r.entries.map(x=>x.path);
     if(new Set(paths).size!==paths.length||JSON.stringify(paths.sort())!==JSON.stringify(Object.keys(m.files).sort()))
         throw Error('INVENTORY_INVALID');
-    return {r,m};
+    for(const {path,bytes} of r.entries){const meta=m.files[path];
+        if(!(bytes instanceof ArrayBuffer)||bytes.byteLength!==meta.bytes||await digest(bytes)!==meta.sha256)throw Error('INVENTORY_BYTES_INVALID');}
+    const verified={r,m};loaded.set(id,verified);return verified;
 }
 async function asset(pinned,path){
     const {r,m}=await checkedRecord(pinned.releaseId,pinned.manifestFingerprint);
@@ -53,31 +58,52 @@ async function asset(pinned,path){
     if(!(bytes instanceof ArrayBuffer)||bytes.byteLength!==meta.bytes||await digest(bytes)!==meta.sha256)throw Error('ASSET_CORRUPT');
     return bytes;
 }
+const mime=path=>({'html':'text/html','js':'text/javascript','mjs':'text/javascript','css':'text/css',
+    'json':'application/json','webmanifest':'application/manifest+json','png':'image/png','svg':'image/svg+xml',
+    'ico':'image/x-icon','jpg':'image/jpeg','jpeg':'image/jpeg','webp':'image/webp','woff':'font/woff','woff2':'font/woff2'})[path.split('.').at(-1)]??'application/octet-stream';
+const response=(bytes,path)=>new Response(bytes,{headers:{'content-type':mime(path),'cache-control':'no-store','x-content-type-options':'nosniff'}});
 self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));
+self.addEventListener('message',e=>{
+    if(e.data?.type!=='RC_DESCRIBE'||e.ports?.length!==1)return;
+    e.waitUntil((async()=>{
+        try{
+            const client=await self.clients.get(e.source?.id);
+            const pinned=await get(PIN_DB,'pins',e.source?.id,true);
+            if(!client||new URL(client.url).pathname!==APP||pinned?.route!==APP)throw Error('DOCUMENT_SCOPE_INVALID');
+            await checkedRecord(pinned.releaseId,pinned.manifestFingerprint);
+            e.ports[0].postMessage({releaseId:pinned.releaseId,committed:true,rehearsal:true});
+        }catch{e.ports[0].postMessage({committed:false});}
+    })());
+});
 self.addEventListener('fetch',e=>{
     const u=new URL(e.request.url);
-    if(u.origin!==ORIGIN||!u.pathname.startsWith(PREFIX))return;
+    // Controlled application documents cannot escape to unversioned network code.
+    if(u.origin!==ORIGIN||!u.pathname.startsWith(PREFIX)){
+        e.respondWith(new Response('Outside signed rehearsal scope',{status:503}));return;
+    }
     e.respondWith((async()=>{
         try{
             if(e.request.method!=='GET'||u.search||u.hash)throw Error('ROUTE_SCOPE_INVALID');
-            if(e.request.mode==='navigate'&&u.pathname===PREFIX){
+            if(e.request.mode==='navigate'&&[PREFIX,APP].includes(u.pathname)){
                 const p=await get('pursuit-iron-rewrite-workspace-v1','workspace','app-update-code-pointer-rehearsal-v1');
                 if(p?.schema!==1||!['probation','healthy','rolled_back'].includes(p.state))throw Error('POINTER_INVALID');
-                const pinned={releaseId:p.active,manifestFingerprint:p.activeManifest};
+                const pinned={releaseId:p.active,manifestFingerprint:p.activeManifest,route:u.pathname};
                 await checkedRecord(pinned.releaseId,pinned.manifestFingerprint);
                 await pin(e.resultingClientId,pinned);
+                if(u.pathname===APP)return response(await asset(pinned,'index.html'),'index.html');
                 return new Response('<!doctype html><title>Isolated signed route rehearsal</title><script type="module">import {releaseId} from "./asset/candidate-identity.mjs";window.routeRelease=releaseId;</script>',
                     {headers:{'content-type':'text/html','cache-control':'no-store'}});
             }
-            if(!u.pathname.startsWith(PREFIX+'asset/')||!e.clientId)throw Error('DOCUMENT_PIN_REQUIRED');
+            if(!e.clientId)throw Error('DOCUMENT_PIN_REQUIRED');
             const client=await self.clients.get(e.clientId);
-            if(!client||new URL(client.url).pathname!==PREFIX)throw Error('DOCUMENT_SCOPE_INVALID');
             const pinned=await get(PIN_DB,'pins',e.clientId,true);
-            if(!pinned)throw Error('DOCUMENT_PIN_REQUIRED');
-            const path=u.pathname.slice((PREFIX+'asset/').length);
-            // Only a signed, executable module is served in this rehearsal.
-            if(path!=='candidate-identity.mjs')throw Error('REHEARSAL_ASSET_SCOPE');
-            return new Response(await asset(pinned,path),{headers:{'content-type':'text/javascript','cache-control':'no-store','x-content-type-options':'nosniff'}});
+            if(!client||!pinned||new URL(client.url).pathname!==pinned.route)throw Error('DOCUMENT_SCOPE_INVALID');
+            const prefix=pinned.route===APP?APP:PREFIX+'asset/';
+            if(!u.pathname.startsWith(prefix))throw Error('ASSET_SCOPE_INVALID');
+            const path=u.pathname.slice(prefix.length);
+            if(pinned.route!==APP&&path!=='candidate-identity.mjs')throw Error('REHEARSAL_ASSET_SCOPE');
+            if(path==='sw.js'||path==='index.html'||path==='candidate-release.json')throw Error('ROUTE_CONTROL_ASSET_REFUSED');
+            return response(await asset(pinned,path),path);
         }catch{return new Response('Verified document route unavailable',{status:503});}
     })());
 });

@@ -2731,10 +2731,31 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
         if(futureSequentialEligibility!==undefined&&(typeof futureSequentialEligibility!=='boolean'||op!=='advance_continuous'||
             request.coachAction!=='review_maintain_structure'||source?.futureBlockIntent?.proposed?.allowSupersets!==futureSequentialEligibility||
             request.construction?.input?.allowSupersets!==futureSequentialEligibility))return fail('EXACT_FUTURE_SEQUENTIAL_ELIGIBILITY_REQUIRED');
-        if(source?.customCatalogSnapshots?.some(s=>s.schemaVersion===3)&&
+        // A finite independent copy is a new reviewed plan, not a transfer
+        // of the source's historical authority. Require the exact saved
+        // recipe, currently live definition and registered equipment.
+        const independentCopy=['restart','duplicate'].includes(op)&&!!source?.customCatalogSnapshots?.length&&
+            source.customCatalogSnapshots.every(s=>s.schemaVersion===3)&&!source.continuous;
+        if(independentCopy){
+            const {EXERCISES:catalog}=await import('../modules/next-engine/exercise-db.js');
+            const saved=await restoreSavedConstruction(source,catalog);
+            const available=liveCustomExerciseSnapshots(workspace,{includeIndependent:true});
+            if(workspace.activeWorkout||source.archivedBlocks?.length||source.peakEvent||source.weeks.some(w=>w.status==='issued')||
+                request.targetPolicyVersion!==source.policyVersion||request.recordConstructionRecipe!==true||!request.calendar||
+                saved.status!=='saved_construction_ready'||saved.construction.kind!=='explicit'||
+                !same(saved.construction,request.construction)||!available||
+                source.customCatalogSnapshots.some(s=>{
+                    const current=available.find(x=>x.entry.id===s.entry.id);
+                    const binding=reviewGymBinding(workspace,{slotId:'builder:'+s.entry.id,exerciseId:s.entry.id});
+                    return !current||!same(current.definition,s.definition)||binding.status!=='gym_binding_ready'||
+                        !independentExerciseFitsGym(s.entry,workspace.gymRegistry?.gyms.find(g=>g.active&&g.id===binding.binding.gymId));
+                }))
+                return fail('EXACT_INDEPENDENT_COPY_REVIEW_REQUIRED');
+        }
+        if(source?.customCatalogSnapshots?.some(s=>s.schemaVersion===3)&&!independentCopy&&
             !['optimize','refresh','rename_program','configure_calendar','reschedule_calendar','configure_workout_reviews'].includes(op))
             return fail('EXPLICIT_INDEPENDENT_PLANNED_SCOPE_REQUIRED');
-        if(source?.customCatalogSnapshots&&!['optimize','refresh','rename_program','configure_calendar','reschedule_calendar','configure_continuous','configure_coach_proposal_size','advance_continuous','edit_exercise_pair','configure_phase_strategy','configure_workout_reviews','edit_program_rest','reorder_exercises','edit_program_prescription'].includes(op))
+        if(source?.customCatalogSnapshots&&!independentCopy&&!['optimize','refresh','rename_program','configure_calendar','reschedule_calendar','configure_continuous','configure_coach_proposal_size','advance_continuous','edit_exercise_pair','configure_phase_strategy','configure_workout_reviews','edit_program_rest','reorder_exercises','edit_program_prescription'].includes(op))
             return fail('CUSTOM_PLAN_OPERATION_REVIEW_REQUIRED');
         if(source?.weeks.at(-1)?.renewedTopologyDecision&&['optimize','refresh'].includes(op)){
             const {EXERCISES:catalog}=await import('../modules/next-engine/exercise-db.js');
@@ -3191,11 +3212,11 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
         if(!preferences||typeof preferences!=='object'||
             !same(preferences,request.construction.preferences))return fail('PREFERENCE_SNAPSHOT_MISMATCH');
         const customScope=reviewPlannedCustomCatalog(workspace,source,request.construction);
-        if(customScope.status!=='custom_scope_ready'||customScope.snapshots&&(!['create_program','create_cycle','create_continuous','advance_continuous','optimize','refresh','swap_exercise'].includes(op)||
+        if(customScope.status!=='custom_scope_ready'||customScope.snapshots&&(!independentCopy&&!['create_program','create_cycle','create_continuous','advance_continuous','optimize','refresh','swap_exercise'].includes(op)||
             op!=='advance_continuous'&&request.recordConstructionRecipe!==true))
             return fail('EXACT_PLANNED_CUSTOM_CATALOG_REQUIRED');
         const independentPlanned=customScope.snapshots?.filter(s=>s.schemaVersion===3)??[];
-        if(independentPlanned.length&&(!['create_program','create_cycle','optimize','refresh'].includes(op)||
+        if(independentPlanned.length&&(!independentCopy&&!['create_program','create_cycle','optimize','refresh'].includes(op)||
             request.construction.kind!=='explicit'||source?.continuous||
             (!source&&independentPlanned.some(s=>{
                 const reviewed=reviewGymBinding(workspace,{slotId:'builder:'+s.entry.id,exerciseId:s.entry.id});
@@ -4040,6 +4061,10 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
                     return fail('CUSTOM_PLANNED_ROSTER_CHANGED');
             }
         }
+        if(independentCopy&&(plan.weeks.some((w,i)=>!same(executable(w),executable(source.weeks[i]))||
+            !same(w.audit,source.weeks[i].audit)||w.status!=='planned')||
+            !same(plan.customCatalogSnapshots,source.customCatalogSnapshots)))
+            return fail('EXACT_INDEPENDENT_COPY_EXECUTABLE_REQUIRED');
         if(!isEdit&&request.calendar!==undefined){
             const calendar=initializeCalendar(plan,request.calendar);
             if(calendar.status!=='calendar_ready')return fail('CALENDAR_REVIEW_UNRESOLVED',calendar);

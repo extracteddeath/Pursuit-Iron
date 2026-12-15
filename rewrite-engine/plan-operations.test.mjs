@@ -1014,6 +1014,8 @@ test('shared feedback F5 composes ordinary catalog dose and rest in either order
 });
 
 test('exact authored finite block adds, moves and removes an isolation with unchanged limits and one durable Undo per review',async()=>{
+    const {createBrowserTrainingController}=await import('./browser-training-controller.mjs');
+    const {createTrainingScreenSession}=await import('./browser-training-screen.mjs');
     const {calendarToday,initializeCalendar}=await import('./training-calendar.mjs');
     const {startScheduledWorkout,applyScheduledWorkoutEvent}=await import('./scheduled-workout.mjs');
     const {nextWorkoutFocusRow}=await import('./pair-runtime.mjs');
@@ -1026,7 +1028,7 @@ test('exact authored finite block adds, moves and removes an isolation with unch
     phase.days.push({...phase.days[0],id:'second'});
     phase.visits.push({...phase.visits[0],id:'second:curl',dayId:'second',exerciseId:'db_curl'});
     phase.minimumWorkingSets=6;phase.maximumWorkingSets=8;
-    const created=await reviewPlanOperation(initial,request(initial,'create_program',{construction:c,recordConstructionRecipe:true}));
+    const created=await reviewPlanOperation(initial,request(initial,'create_program',{construction:c,recordConstructionRecipe:true,calendar:{mode:'flexible'}}));
     assert.equal(created.status,'operation_review',JSON.stringify(created).slice(0,3000));
     let w=(await accept(initial,created)).workspace;const original=structuredClone(w);
     const exercise=EXERCISES.find(e=>e.id==='cable_lateral_raise');
@@ -1060,7 +1062,21 @@ test('exact authored finite block adds, moves and removes an isolation with unch
         const forged=structuredClone(review);forged.proposal.plan.weeks[0].sessions[0].exercises[0].prescription.rir=0;
         forged.approvalFingerprint=await fingerprint(forged.proposal);
         assert.equal((await accept(w,forged)).reason,'PROGRAM_TOPOLOGY_REVIEW_CHANGED');
-        const accepted=await commitPlanReview(db,review,{accepted:true,fingerprint:review.approvalFingerprint},'topology-'+i);
+        // Prove that the designer can reach the same review through the
+        // selected-plan session, not a direct controller shortcut.
+        let serial=0;
+        const open=()=>createTrainingScreenSession(createBrowserTrainingController(db),{today:()=> '2026-12-08',
+            clock:()=>({wallMs:Date.parse('2026-12-08T15:00Z'),elapsedMs:0,timebaseId:'topology-screen'}),
+            newId:()=> 'topology-screen-'+i+'-'+(++serial)});
+        const session=open();const view=await session.read();assert.equal(view.status,'training_screen_ready',JSON.stringify(view).slice(0,1000));
+        assert.equal((await session.reviewPlanSettings({workspaceRevision:w.revision+1,kind:'edit_program_topology',topologyEdit:edit})).reason,'PLAN_SETTINGS_STALE');
+        const mounted=await session.reviewPlanSettings({workspaceRevision:w.revision,kind:'edit_program_topology',topologyEdit:edit});
+        assert.equal(mounted.status,'operation_review',JSON.stringify(mounted).slice(0,3000));assert.deepEqual(mounted.proposal,review.proposal);
+        session.invalidatePlanSettingsReview();
+        assert.equal((await session.acceptPlanSettings({accepted:true,fingerprint:mounted.approvalFingerprint})).reason,'EXACT_PLAN_SETTINGS_APPROVAL_REQUIRED');
+        assert.deepEqual(w,before);
+        const approved=await session.reviewPlanSettings({workspaceRevision:w.revision,kind:'edit_program_topology',topologyEdit:edit});
+        const accepted=await session.acceptPlanSettings({accepted:true,fingerprint:approved.approvalFingerprint});
         assert.equal(accepted.status,'transaction_committed',JSON.stringify(accepted).slice(0,2000));
         const committed=structuredClone(w),saved=await restoreSavedConstruction(w.plans[0],EXERCISES);
         assert.equal(saved.status,'saved_construction_ready');
@@ -1114,8 +1130,10 @@ test('exact authored finite block adds, moves and removes an isolation with unch
         console.log('M3E_AUTHORED_TOPOLOGY_ACTUAL',JSON.stringify({action:edit.action,actualWorkouts,actualSets,
             exactIssuedOrder:true,exactReceiptCount:true,coldReplay:true,sourceUnchanged:true}));
         w=JSON.parse(JSON.stringify(w));
-        assert.equal((await undoPlanCommit(db,{operationId:'topology-'+i,undoId:'undo-topology-'+i,
-            expectedWorkspaceRevision:w.revision,accepted:true})).status,'transaction_undone');
+        const cold=open();await cold.read();const undo=await cold.readPlanUndo({workspaceRevision:w.revision});
+        assert.equal(undo.status,'plan_undo_available');
+        assert.equal((await cold.undoPlanSettings({workspaceRevision:w.revision,operationId:undo.operationId,accepted:true})).status,'transaction_undone');
+        console.log('M3E_SCREEN_TOPOLOGY_ACCEPTANCE',JSON.stringify({action:edit.action,exactReview:true,staleRefused:true,cancelledRefused:true,oneCommit:true,coldUndo:true}));
         assert.deepEqual(w.plans,before.plans.map(x=>({...x,revision:x.revision+2})));
         assert.deepEqual(w.history,original.history);
         w=committed;

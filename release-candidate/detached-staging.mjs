@@ -64,6 +64,31 @@ export async function verifyStagedCandidate({envelope,pinnedKey,context,staging}
             manifestFingerprint:auth.manifestFingerprint,files:paths.length,mayActivate:false};
     }catch{return refused('STAGE_REPLAY_FAILED');}
 }
+// Immutable per-document read capability. The caller must bind this to an
+// actual trusted document identity before serving executable bytes. It is
+// intentionally NOT connected to the incumbent service worker. Never read
+// an unversioned current pointer on subsequent asset requests.
+export async function openPinnedCandidateReader({envelope,pinnedKey,context,staging}={}){
+    try{
+        const signed=structuredClone(envelope),ctx=structuredClone(context),key=new Uint8Array(pinnedKey);
+        const result=await scope(signed,key,ctx);
+        if(!result.auth)return result;
+        const {auth,paths}=result,record=await staging.read(auth.manifest.releaseId);
+        if(record?.envelope?.payload!==signed.payload||record?.envelope?.signature!==signed.signature||
+            !await verifyRecord(record,auth,paths))return refused('STAGED_INVENTORY_OR_BYTES_INVALID');
+        const entries=new Map(record.entries.map(({path,bytes})=>[path,bytes.slice(0)]));
+        const releaseId=auth.manifest.releaseId;
+        return Object.freeze({status:'pinned_candidate_reader',releaseId,manifestFingerprint:auth.manifestFingerprint,
+            mayActivate:false,async read(requestedRelease,path){
+                if(requestedRelease!==releaseId||typeof path!=='string'||!entries.has(path))
+                    return refused('PINNED_ASSET_SCOPE_MISMATCH');
+                const bytes=entries.get(path).slice(0),meta=auth.manifest.files[path];
+                if(bytes.byteLength!==meta.bytes||await digest(bytes)!==meta.sha256)
+                    return refused('PINNED_ASSET_INTEGRITY_CONFLICT');
+                return {status:'pinned_asset_verified',releaseId,path,bytes};
+            }});
+    }catch{return refused('PINNED_ASSET_READER_FAILED');}
+}
 // One strict IDB transaction publishes the entire detached record or nothing.
 // This namespace is separate from both the update journal and training database.
 export async function openCandidateStaging(indexedDB){

@@ -23,10 +23,15 @@ export function validPeakEvent(plan,event=plan.peakEvent){
     const weeks=peakBlock(plan,event.blockId);
     if(weeks.length<2)return false;
     const last=weeks.at(-1),previous=weeks.at(-2);
-    return event.exerciseIds.every(id=>[previous,last].every(w=>w.sessions.some(s=>s.exercises.some(e=>
+    const eligible=(w,id)=>w.sessions.flatMap(s=>s.exercises.filter(e=>
         e.exerciseId===id&&primary(e)&&validStrengthCurve(curve(e),w.phase)&&
         curve(e).blockId===w.blockId&&curve(e).week===w.weekInBlock&&curve(e).weeks===weeks.length&&
-        (w===last?curve(e).stage==='taper':curve(e).stage!=='taper')))));
+        (w===last?curve(e).stage==='taper':curve(e).stage!=='taper')));
+    // A scheduled strength test needs the same actual lift exposure on
+    // both sides of the taper. A matching exercise name on another slot
+    // cannot transfer its progression history or physical scope.
+    return event.exerciseIds.every(id=>eligible(last,id).some(t=>
+        eligible(previous,id).some(p=>p.slotId===t.slotId)));
 }
 // Enumerate only lifts the existing exact event validator supports. A
 // picker does not confer authorization to change a plan or start a test.
@@ -100,8 +105,11 @@ export function reviewPeakEvent({plan,today,forecast=[]}={}){
                 .map(x=>({sessionId:e.id,weekId:w.id,slotId:x.slotId,status:e.status,date:dateOf(e),
                     stage:curve(x).stage}));
         });
-        const productive=rows.filter(x=>x.stage!=='taper'&&x.status!=='skipped').at(-1);
+        // Use the latest surviving taper exposure, then its own exact
+        // productive slot. A skipped secondary exposure cannot cause a
+        // different physical progression identity to become the baseline.
         const taper=rows.filter(x=>x.weekId===last.id&&x.stage==='taper'&&x.status!=='skipped').at(-1);
+        const productive=taper?rows.filter(x=>x.stage!=='taper'&&x.status!=='skipped'&&x.slotId===taper.slotId).at(-1):null;
         if(!productive||!taper)add('REQUIRED_PEAK_EXPOSURE_SKIPPED',{exerciseId});
         if(taper?.date&&deadline-dayNumber(taper.date)>7)add('TAPER_FINISH_TOO_EARLY',{exerciseId,date:taper.date});
         if(productive?.date&&deadline-dayNumber(productive.date)>14)add('PRODUCTIVE_PEAK_TOO_EARLY',{exerciseId,date:productive.date});

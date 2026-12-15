@@ -81,11 +81,11 @@ function validFutureBlockIntent(v){
         fields.every(k=>Object.hasOwn(futureIntentFields,k)&&Object.hasOwn(v.before,k)&&
             validFutureValue(k,v.proposed[k])&&validFutureValue(k,v.before[k],true)&&!sameFutureValue(k,v.before[k],v.proposed[k]));
 }
-const operations=new Set(['create_program','create_cycle','import_shared_week','import_shared_cycle','optimize','refresh','restart','duplicate','restart_archived','create_continuous','advance_continuous','advance_legacy_queued_round','configure_continuous','configure_coach_proposal_size','configure_coach_minor_auto','migrate_continuous','configure_calendar','reschedule_calendar','configure_peak_event','configure_training_max','rebind_percentage_equipment','recalibrate_percentage','renew_531_wave','swap_exercise','resolve_volume_experiment','remove_planned_deload','edit_exercise_pair','reorder_exercises','edit_program_rest','edit_program_prescription','edit_program_batch','configure_workout_reviews','rename_program','manage_library_disposition','configure_future_intent','advance_future_intent','advance_future_topology','configure_phase_strategy']);
+const operations=new Set(['create_program','create_cycle','import_shared_week','import_shared_cycle','optimize','refresh','restart','duplicate','restart_archived','create_continuous','advance_continuous','advance_legacy_queued_round','configure_continuous','configure_coach_proposal_size','configure_coach_minor_auto','migrate_continuous','configure_calendar','reschedule_calendar','configure_peak_event','configure_training_max','rebind_percentage_equipment','recalibrate_percentage','renew_531_wave','swap_exercise','resolve_volume_experiment','remove_planned_deload','edit_exercise_pair','reorder_exercises','edit_program_rest','edit_program_prescription','edit_program_batch','reset_program_prescription','configure_workout_reviews','rename_program','manage_library_disposition','configure_future_intent','advance_future_intent','advance_future_topology','configure_phase_strategy']);
 const edits=new Set(['optimize','refresh','swap_exercise']);
 const continuousUpdates=new Set(['advance_continuous','configure_continuous','configure_coach_proposal_size','configure_coach_minor_auto','migrate_continuous']);
 const calendarUpdates=new Set(['configure_calendar','reschedule_calendar']);
-const updates=new Set([...edits,...continuousUpdates,...calendarUpdates,'advance_legacy_queued_round','configure_peak_event','configure_training_max','rebind_percentage_equipment','recalibrate_percentage','renew_531_wave','resolve_volume_experiment','remove_planned_deload','edit_exercise_pair','reorder_exercises','edit_program_rest','edit_program_prescription','edit_program_batch','configure_workout_reviews','rename_program','manage_library_disposition','configure_future_intent','advance_future_intent','advance_future_topology','configure_phase_strategy']);
+const updates=new Set([...edits,...continuousUpdates,...calendarUpdates,'advance_legacy_queued_round','configure_peak_event','configure_training_max','rebind_percentage_equipment','recalibrate_percentage','renew_531_wave','resolve_volume_experiment','remove_planned_deload','edit_exercise_pair','reorder_exercises','edit_program_rest','edit_program_prescription','edit_program_batch','reset_program_prescription','configure_workout_reviews','rename_program','manage_library_disposition','configure_future_intent','advance_future_intent','advance_future_topology','configure_phase_strategy']);
 const copies=new Set(['restart','duplicate','restart_archived']);
 const locked=new Set(['issued','completed']);
 // Display-name changes are metadata, but the historical recipe hash
@@ -1428,6 +1428,87 @@ async function reviewProgramRest(workspace,request,source){
 // Manual prescriptions are explicit week-local changes, never a new
 // construction algorithm. A fixed-roster audit and exact saved-recipe
 // reconstruction must both succeed. The review does not write anything.
+// Explicitly relinquish a reviewed ordinary prescription, not identity
+// ownership or a separately reviewed rest interval. Rebuild the original
+// canonical recipe and prove the exact authored row can be replayed from it.
+async function reviewProgramPrescriptionReset(workspace,request,source){
+    const q=request.prescriptionReset;
+    if(workspace.activeWorkout||source.continuous||source.customCatalogSnapshots||source.archivedBlocks?.length||
+        source.futureBlockIntent||source.peakEvent||request.targetPolicyVersion!==source.policyVersion||
+        !q||Object.keys(q).sort().join(',')!=='dayId,slotId,weekId'||![q.dayId,q.slotId,q.weekId].every(key)||
+        !Array.isArray(request.catalog)||!request.catalog.length||
+        Object.keys(request).sort().join(',')!=='catalog,expectedPlanRevision,expectedWorkspaceRevision,operation,prescriptionReset,sourcePlanId,targetPolicyVersion')
+        return fail('EXACT_ORDINARY_PRESCRIPTION_RESET_SCOPE_REQUIRED');
+    const index=source.weeks.findIndex(w=>w.id===q.weekId),old=source.weeks[index],
+        session=old?.sessions.find(s=>s.dayId===q.dayId),row=session?.exercises.find(e=>e.slotId===q.slotId);
+    if(!row||source.weeks.slice(index).some(w=>w.status!=='planned')||
+        row.userOwned!==true||row.protected||row.reviewedPrescription?.policyVersion!=='reviewed-program-prescription-v1'||
+        row.reviewedPrescription.progression!=='engine'||!old.protectedSlotIds.includes(q.slotId)||
+        old.exerciseSwapSelections?.some(x=>x.slotId===q.slotId)||session.executionGroups?.some(g=>g.optionIds.includes(q.slotId))||
+        old.accessoryRecoverySlotIds?.includes(q.slotId))
+        return fail('EXACT_REVIEWED_ORDINARY_RESET_ROW_REQUIRED');
+    const saved=await restoreSavedConstruction(source,request.catalog);
+    if(saved.status!=='saved_construction_ready'||!same(saved.construction.input.catalog,request.catalog))
+        return fail('EXACT_PROGRAM_RESET_RECIPE_REQUIRED');
+    const before=auditFixedSwapWeek(old,request.catalog);
+    if(!before||before.status!=='pass'||!same(auditSorted(before),auditSorted(old.audit)))
+        return fail('PROGRAM_RESET_SOURCE_AUDIT_MISMATCH');
+    const built=saved.construction.kind==='automatic'?planAutomaticCycle(saved.construction.input):planCycle(saved.construction.input);
+    const reference=built.status==='cycle_constructed_for_review'&&built.proposal.weeks.find(w=>
+        w.blockId===old.blockId&&w.weekInBlock===old.weekInBlock&&w.absoluteWeek===old.absoluteWeek);
+    const canonical=reference&&reference.sessions.find(s=>s.dayId===q.dayId)?.exercises.find(e=>e.slotId===q.slotId);
+    if(!canonical||canonical.exerciseId!==row.exerciseId||canonical.userOwned||canonical.protected||canonical.reviewedPrescription||
+        reference.protectedSlotIds?.includes(q.slotId)||canonical.prescription.progressionSelection?.source==='manual')
+        return fail('CANONICAL_PROGRAM_RESET_REFERENCE_REQUIRED');
+    const reset=structuredClone(canonical);
+    const eligibility={...old,protectedSlotIds:old.protectedSlotIds.filter(id=>id!==q.slotId)};
+    const referenceDay={...session,exercises:session.exercises.map(e=>e.slotId===q.slotId?canonical:e)};
+    const choice={sets:row.sets,reps:row.prescription.reps,rir:row.prescription.rir,
+        ...(row.reviewedPrescription.method?{method:row.reviewedPrescription.method}:{})};
+    // Rest can have been reviewed before or after the prescription.
+    // Accept only a byte-exact reproduction of one of those two paths.
+    const replay=reviewedProgramPrescription(eligibility,referenceDay,canonical,request.catalog,choice);
+    let matches=replay&&same(replay,row);
+    if(row.prescription.restAdjustment){
+        if(!validReviewedRest(row.prescription))return fail('PROGRAM_RESET_REVIEWED_REST_REQUIRED');
+        reset.prescription=reviewedAccessoryRest(reset.prescription,row.prescription.restSeconds);
+        if(!reset.prescription)return fail('PROGRAM_RESET_REVIEWED_REST_REQUIRED');
+        const restFirst=reviewedProgramPrescription(eligibility,{...referenceDay,
+            exercises:referenceDay.exercises.map(e=>e.slotId===q.slotId?reset:e)},reset,request.catalog,choice);
+        const restAfter=replay&&reviewedAccessoryRest(replay.prescription,row.prescription.restSeconds);
+        matches=!!(restFirst&&same(restFirst,row)||restAfter&&same({...replay,prescription:restAfter},row));
+    }
+    if(!matches)return fail('EXACT_PROGRAM_RESET_REPLAY_REQUIRED');
+    const next=structuredClone(source),week=next.weeks[index],day=week.sessions.find(s=>s.dayId===q.dayId);
+    day.exercises[day.exercises.findIndex(e=>e.slotId===q.slotId)]=reset;
+    if(!Array.isArray(week.rows)||week.rows.filter(r=>r.optionId===q.slotId&&r.sets===row.sets).length!==1)
+        return fail('PROGRAM_RESET_ROSTER_AUDIT_REQUIRED');
+    week.rows.find(r=>r.optionId===q.slotId).sets=reset.sets;
+    week.protectedSlotIds=eligibility.protectedSlotIds;
+    const after=auditFixedSwapWeek(week,request.catalog);
+    if(!after||after.status!=='pass'||after.workingSets-before.workingSets!==reset.sets-row.sets)
+        return fail('PROGRAM_RESET_DOSE_OR_TIME_REVIEW_REQUIRED',after);
+    const changed=new Set(after.ledgers.filter(t=>t.actual!==before.ledgers.find(v=>v.id===t.id)?.actual).map(t=>t.id));
+    if(next.weeks.slice(index+1).some(w=>(w.doseContinuity??[]).some(t=>changed.has(t.id))))
+        return fail('PROGRAM_RESET_FUTURE_DOSE_REVIEW_REQUIRED');
+    week.audit=after;next.revision++;
+    next.constructionRecipe=await captureConstructionRecipe(next,saved.construction);
+    const candidate={...workspace,plans:workspace.plans.map(p=>p.id===source.id?next:p)};
+    if(!validateWorkspace(candidate))return fail('INVALID_PROGRAM_RESET_WORKSPACE');
+    const exact=structuredClone(next);
+    for(const w of exact.weeks.slice(index))w.protectedSlotIds=[...new Set([...w.protectedSlotIds,...w.sessions.flatMap(s=>s.exercises.map(e=>e.slotId))])].sort(order);
+    const preflight=await reviewPlanOperation({...candidate,plans:candidate.plans.map(p=>p.id===exact.id?exact:p)},
+        {operation:'optimize',expectedWorkspaceRevision:workspace.revision,sourcePlanId:exact.id,expectedPlanRevision:exact.revision,
+            targetPolicyVersion:exact.policyVersion,construction:saved.construction,scopeWeekIds:exact.weeks.slice(index).map(w=>w.id),
+            retentionMode:'constructive',recordConstructionRecipe:true});
+    if(preflight.status!=='operation_unchanged')return fail('PROGRAM_RESET_EXACT_RECONSTRUCTION_REQUIRED',preflight.reason);
+    return envelopeReview(workspace,request,source,next,[{kind:'program_prescription_reset',weekId:week.id,dayId:q.dayId,slotId:q.slotId,
+        exerciseId:row.exerciseId,from:{sets:row.sets,reps:row.prescription.reps,rir:row.prescription.rir,method:row.prescription.progressionMethod},
+        to:{sets:reset.sets,reps:reset.prescription.reps,rir:reset.prescription.rir,method:reset.prescription.progressionMethod},
+        restPreserved:reset.prescription.restSeconds===row.prescription.restSeconds,previousSets:before.workingSets,proposedSets:after.workingSets,
+        beforeSeconds:before.days.find(d=>d.dayId===q.dayId).seconds,afterSeconds:after.days.find(d=>d.dayId===q.dayId).seconds}],
+        [week.id],{prescriptionResetRequest:structuredClone(request),exactCanonicalReplay:true,recipeUpdated:true});
+}
 async function reviewProgramPrescription(workspace,request,source){
     const q=request.prescriptionEdit,catalog=request.catalog;
     // Personal rows use their exact saved definition, never a mutable
@@ -3237,6 +3318,7 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
         if(op==='manage_library_disposition')return reviewLibraryDisposition(workspace,request,source);
         if(source?.libraryDisposition!==undefined)return fail('PROGRAM_NOT_IN_ACTIVE_LIBRARY');
         if(op==='edit_program_batch')return reviewProgramBatch(workspace,request,source);
+        if(op==='reset_program_prescription')return reviewProgramPrescriptionReset(workspace,request,source);
         if(op==='advance_continuous'&&request.coachAction==='review_next_phase'&&source?.customCatalogSnapshots?.some(s=>s.schemaVersion===3))
             return reviewIndependentPeakExit(workspace,request,source);
         if(request.restartScope!==undefined){
@@ -4804,6 +4886,10 @@ export async function applyPlanOperation(workspace,review,approval){
             }else if(p.operation==='configure_workout_reviews'){
                 const rebuilt=await reviewPlanOperation(workspace,p.transition?.workoutReviewsRequest);
                 if(rebuilt.status!=='operation_review'||rebuilt.approvalFingerprint!==review.approvalFingerprint)return fail('WORKOUT_REVIEW_PREFERENCES_CHANGED');
+            }else if(p.operation==='reset_program_prescription'){
+                const rebuilt=await reviewPlanOperation(workspace,p.transition?.prescriptionResetRequest);
+                if(rebuilt.status!=='operation_review'||rebuilt.approvalFingerprint!==review.approvalFingerprint)
+                    return fail('PROGRAM_RESET_REVIEW_CHANGED');
             }else if(p.operation==='edit_program_batch'){
                 const rebuilt=await reviewPlanOperation(workspace,p.transition?.batchEditRequest);
                 if(rebuilt.status!=='operation_review'||rebuilt.approvalFingerprint!==review.approvalFingerprint)

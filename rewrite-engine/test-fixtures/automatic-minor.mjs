@@ -9,7 +9,7 @@ import {commitPlanReview,undoPlanCommit,readCoachingDecisionHistory,verifyCoachi
 import {continuousPreset} from '../continuous-policy.mjs';
 import {applyProfileEvent} from '../training-profile.mjs';
 import {fixtureSnapshot} from './fixture-support.mjs';
-export async function runAutomaticMinorCoachJourney({stopAt}={}){
+async function buildAutomaticMinorBoundary(){
     let w={revision:0,plans:[]},failCAS=false;
     const store={read:async()=>structuredClone(w),compareAndSwap:async(expected,next)=>{
         if(failCAS||expected.revision!==w.revision||expected.fingerprint!==await fingerprint(w))return false;
@@ -61,6 +61,30 @@ export async function runAutomaticMinorCoachJourney({stopAt}={}){
     assert.equal(next.status,'operation_review',JSON.stringify(next).slice(0,2000));
     assert.equal((await commitPlanReview(store,next,{accepted:true,fingerprint:next.approvalFingerprint},'minor-second')).status,'transaction_committed');
     for(let i=5;i<10;i++)w=await completeHighVolumeOrdinaryWorkout(w,i,async()=>{}, {hardMissSlots});
+    return w;
+}
+// Reuse only the deterministic, actual ten-workout source within this
+// Node process. No disk cache, no cross-commit state and no cached result
+// of commit/Undo or a test. Each consumer gets an independent deep clone.
+let boundaryPromise;
+async function automaticMinorBoundary(){
+    const reused=boundaryPromise!==undefined,started=performance.now();
+    if(!boundaryPromise)boundaryPromise=buildAutomaticMinorBoundary().then(w=>JSON.stringify(w));
+    const bytes=await boundaryPromise;
+    const w=JSON.parse(bytes);
+    console.log('M3E_FIXTURE_SOURCE_TIMING',JSON.stringify({scenario:'automatic_minor',reused,ms:Math.round(performance.now()-started),workouts:w.finishedWorkouts.length}));
+    return w;
+}
+export async function runAutomaticMinorCoachJourney({stopAt}={}){
+    let w=await automaticMinorBoundary(),failCAS=false;
+    const store={read:async()=>structuredClone(w),compareAndSwap:async(expected,next)=>{
+        if(failCAS||expected.revision!==w.revision||expected.fingerprint!==await fingerprint(w))return false;
+        w=structuredClone(next);return true;
+    }};
+    const q=(operation,extra={})=>({operation,sourcePlanId:'high',expectedWorkspaceRevision:w.revision,
+        expectedPlanRevision:w.plans[0].revision,targetPolicyVersion:'rewrite-v1',...extra});
+    const auto=(id='minor-auto')=>({planId:'high',expectedWorkspaceRevision:w.revision,blockId:'minor-third',operationId:id,
+        asOf:Date.parse('2026-12-14T15:00Z')});
     const sourceWeeks=structuredClone(w.plans[0].weeks),receipts=structuredClone(w.coachingReceipts);
     const before=structuredClone(w),request=auto();
     if(stopAt==='completed_boundary')return fixtureSnapshot({workspace:w,today:'2026-12-14',scenario:'automatic_minor',stage:stopAt,serial:10,gymId:'g',

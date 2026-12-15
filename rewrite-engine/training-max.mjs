@@ -77,28 +77,14 @@ export function validTrainingMaxRegistry(plan){
 export function findTrainingMaxBasis(plan,blockId,identity){
     return (plan.trainingMaxBases??[]).find(b=>b.blockId===blockId&&b.identity.slotId===identity.slotId);
 }
-// First scoped discovery route: a clean, actual registered Freestyle
-// working set may propose a conservative initial training max for a
-// separate unissued individual percentage block. Active review is read-only;
-// commit requires the same completed replay and exact stored receipts.
-// Never modify an issued target or transfer across physical equipment.
-export function reviewInitialPercentageDiscovery({workspace,plan,request}={}){
-    const source=request?.discoverySource,percent=request?.trainingMaxPercent??90;
-    if(![85,90].includes(percent))return fail('EXPLICIT_TRAINING_MAX_PERCENT_REQUIRED');
-    if(!workspace||!plan||!validatePlanHistory(plan)||!validateCalendar(plan)||!validTrainingMaxRegistry(plan)||
-        !key(request?.blockId)||!key(request?.revision)||!int(request?.asOf,1,Number.MAX_SAFE_INTEGER)||
+// Shared by individual and atomic linked initial discovery. This returns
+// only a replayed observation and exact registered stock, never approval.
+function reviewDiscoveryActual(workspace,request){
+    const source=request.discoverySource,percent=request.trainingMaxPercent??90;
+    if(![85,90].includes(percent)||!source||Object.keys(source).sort().join(',')!=='rowId,workoutId'||
+        !key(source.rowId)||!key(source.workoutId)||!int(request.asOf,1,Number.MAX_SAFE_INTEGER)||
         !['lb','kg'].includes(request.unit)||!fields.every(k=>key(request.identity?.[k]))||
-        !source||Object.keys(source).sort().join(',')!=='rowId,workoutId'||!key(source.rowId)||!key(source.workoutId)||
         isUnconfiguredWorkoutIdentity(request.identity))return fail('EXACT_PERCENTAGE_DISCOVERY_SCOPE_REQUIRED');
-    const target=rows(plan,request.blockId,request.identity);
-    if(!validBlock(target,request.blockId)||target.some(x=>x.week.status!=='planned')||
-        target[0].protocol.basisKind!=='training_max'||!['531','rippler','jt'].includes(target[0].protocol.scheme)||
-        findTrainingMaxBasis(plan,request.blockId,request.identity)||
-        requiresSupplementalBasis(plan,request.blockId,request.identity.exerciseId)||
-        texasSlots(plan,request.blockId,request.identity.exerciseId).length>=3||
-        planWeekHistory(plan).some(w=>w.absoluteWeek<target[0].week.absoluteWeek&&
-            w.sessions.some(s=>s.exercises.some(e=>e.slotId===request.identity.slotId&&e.exerciseId===request.identity.exerciseId&&e.prescription?.percentageProtocol))))
-        return fail('UNISSUED_INDIVIDUAL_INITIAL_TRAINING_MAX_REQUIRED');
     const active=workspace.activeWorkout,finished=(workspace.finishedWorkouts??[]).filter(w=>w.workoutId===source.workoutId);
     const snapshot=active?.workoutId===source.workoutId?active:finished.length===1?finished[0]:null;
     if(!snapshot||active&&snapshot!==active||active&&finished.length||!snapshot.issuance?.freestyle||
@@ -134,17 +120,77 @@ export function reviewInitialPercentageDiscovery({workspace,plan,request}={}){
         sourceIdentity:structuredClone(row.identity),actual:structuredClone(actual),completedAt:row.completedAt,
         estimated1RM:n/3000,proposedTrainingMax:load,
         ...(request.trainingMaxPercent!==undefined?{trainingMaxPercent:percent}:{})};
+    return {status:'discovery_actual_ready',evidence,load,inventory:structuredClone(bound.binding.inventory),requiresWorkoutFinish:!!active};
+}
+
+// First scoped discovery route: a clean, actual registered Freestyle
+// working set may propose a conservative initial training max for a
+// separate unissued individual percentage block. Active review is read-only;
+// commit requires the same completed replay and exact stored receipts.
+// Never modify an issued target or transfer across physical equipment.
+export function reviewInitialPercentageDiscovery({workspace,plan,request}={}){
+    const source=request?.discoverySource,percent=request?.trainingMaxPercent??90;
+    if(![85,90].includes(percent))return fail('EXPLICIT_TRAINING_MAX_PERCENT_REQUIRED');
+    if(!workspace||!plan||!validatePlanHistory(plan)||!validateCalendar(plan)||!validTrainingMaxRegistry(plan)||
+        !key(request?.blockId)||!key(request?.revision)||!int(request?.asOf,1,Number.MAX_SAFE_INTEGER)||
+        !['lb','kg'].includes(request.unit)||!fields.every(k=>key(request.identity?.[k]))||
+        !source||Object.keys(source).sort().join(',')!=='rowId,workoutId'||!key(source.rowId)||!key(source.workoutId)||
+        isUnconfiguredWorkoutIdentity(request.identity))return fail('EXACT_PERCENTAGE_DISCOVERY_SCOPE_REQUIRED');
+    const target=rows(plan,request.blockId,request.identity);
+    if(!validBlock(target,request.blockId)||target.some(x=>x.week.status!=='planned')||
+        target[0].protocol.basisKind!=='training_max'||!['531','rippler','jt'].includes(target[0].protocol.scheme)||
+        findTrainingMaxBasis(plan,request.blockId,request.identity)||
+        requiresSupplementalBasis(plan,request.blockId,request.identity.exerciseId)||
+        texasSlots(plan,request.blockId,request.identity.exerciseId).length>=3||
+        planWeekHistory(plan).some(w=>w.absoluteWeek<target[0].week.absoluteWeek&&
+            w.sessions.some(s=>s.exercises.some(e=>e.slotId===request.identity.slotId&&e.exerciseId===request.identity.exerciseId&&e.prescription?.percentageProtocol))))
+        return fail('UNISSUED_INDIVIDUAL_INITIAL_TRAINING_MAX_REQUIRED');
+    const observed=reviewDiscoveryActual(workspace,request);
+    if(observed.status!=='discovery_actual_ready')return observed;
+    const {evidence,load,inventory}=observed;
     const basis={approved:true,planId:plan.id,blockId:request.blockId,kind:'training_max',
         identity:structuredClone(request.identity),revision:request.revision,approvedAt:request.asOf,load,unit:request.unit};
     const forecasts=[];
     for(const x of target){
         const forecast=reviewProtocolLoads({protocol:x.protocol,basis,identity:request.identity,planId:plan.id,
-            inventory:bound.binding.inventory,asOf:request.asOf});
+            inventory,asOf:request.asOf});
         if(forecast.status!=='progression_review')return fail('DISCOVERY_PERCENTAGE_STOCK_FORECAST_UNRESOLVED',forecast);
         forecasts.push({weekId:x.week.id,targets:forecast.targets});
     }
     return {status:'percentage_discovery_review',policyVersion:'initial-percentage-discovery-v1',
-        evidence,proposedLoad:load,unit:request.unit,forecasts,requiresWorkoutFinish:!!active,mayAutoApply:false};
+        evidence,proposedLoad:load,unit:request.unit,forecasts,requiresWorkoutFinish:observed.requiresWorkoutFinish,mayAutoApply:false};
+}
+// Beginner main + FSL share one conservative initial training max, not
+// two independently selected loads. Texas uses working weight, not TM.
+export function reviewSharedInitialPercentageDiscovery({workspace,plan,request}={}){
+    if(!workspace||!plan||!request||request.groupKind!=='531beg-fsl-v1'||
+        !validatePlanHistory(plan)||!validateCalendar(plan)||!validTrainingMaxRegistry(plan)||
+        !key(request.blockId)||!key(request.revision)||!Array.isArray(request.groupIdentities)||
+        request.groupIdentities.length!==2)return fail('EXACT_SHARED_INITIAL_DISCOVERY_REQUIRED');
+    const ids=request.groupIdentities;
+    const observed=reviewDiscoveryActual(workspace,{...request,identity:ids[0]});
+    if(observed.status!=='discovery_actual_ready')return observed;
+    // The canonical group reviewer independently checks both unissued
+    // members, exact physical scope, tier order and no predecessor.
+    const group=reviewSupplementalGroup({workspace,plan,request:{...request,action:'initialize',
+        load:observed.load,trainingMaxPercent:undefined,discoverySource:undefined}});
+    if(group.status!=='training_max_review')return group;
+    const forecasts=[];
+    for(const [i,basis] of group.bases.entries()){
+        const bound=reviewGymBinding(workspace,ids[i]);
+        if(bound.status!=='gym_binding_ready'||bound.logicalPercentageStock||bound.binding.manualInventory||
+            !eq(bound.binding.inventory,observed.inventory))return fail('EXACT_SHARED_DISCOVERY_STOCK_REQUIRED');
+        for(const row of rows(plan,request.blockId,ids[i])){
+            const forecast=reviewProtocolLoads({protocol:row.protocol,basis,identity:ids[i],planId:plan.id,
+                inventory:observed.inventory,asOf:request.asOf});
+            if(forecast.status!=='progression_review')return fail('DISCOVERY_PERCENTAGE_STOCK_FORECAST_UNRESOLVED',forecast);
+            forecasts.push({weekId:row.week.id,slotId:ids[i].slotId,targets:forecast.targets});
+        }
+    }
+    return {status:'percentage_discovery_review',policyVersion:'initial-percentage-discovery-v1',
+        evidence:observed.evidence,proposedLoad:observed.load,unit:request.unit,forecasts,
+        bases:group.bases.map(b=>({...b,discovery:structuredClone(observed.evidence)})),
+        requiresWorkoutFinish:observed.requiresWorkoutFinish,mayAutoApply:false};
 }
 // Read-only proposal to reassess an old, still entirely unissued individual
 // training max from a NEW completed physical calibration. Never rewrite a
@@ -206,9 +252,18 @@ export function reviewTrainingMax({workspace,plan,request}={}){
         !key(request.blockId)||!key(request.revision)||!int(request.asOf,1,Number.MAX_SAFE_INTEGER)||
         !['lb','kg'].includes(request.unit)||(request.groupIdentities===undefined&&!fields.every(k=>key(request.identity?.[k])))||
         workspace?.activeWorkout)return fail('INVALID_TRAINING_MAX_REQUEST');
-    if(request.trainingMaxPercent!==undefined&&(![85,90].includes(request.trainingMaxPercent)||!(request.action==='initialize'&&request.discoverySource!==undefined&&request.groupIdentities===undefined||request.action==='advance'&&request.discoverySource===undefined)))
+    if(request.trainingMaxPercent!==undefined&&(![85,90].includes(request.trainingMaxPercent)||!(request.action==='initialize'&&request.discoverySource!==undefined&&(request.groupIdentities===undefined||request.groupKind==='531beg-fsl-v1')||request.action==='advance'&&request.discoverySource===undefined)))
         return fail('TRAINING_MAX_PERCENT_INITIAL_DISCOVERY_ONLY');
-    if(request.discoverySource!==undefined&&(request.action!=='initialize'||request.groupIdentities!==undefined))return fail('INITIAL_INDIVIDUAL_DISCOVERY_ONLY');
+    if(request.discoverySource!==undefined&&request.groupIdentities!==undefined){
+        if(request.action!=='initialize'||request.groupKind!=='531beg-fsl-v1')return fail('INITIAL_INDIVIDUAL_DISCOVERY_ONLY');
+        const discovered=reviewSharedInitialPercentageDiscovery({workspace,plan,request});
+        if(discovered.status!=='percentage_discovery_review'||discovered.requiresWorkoutFinish||
+            loadHundredths(request.load)!==loadHundredths(discovered.proposedLoad))
+            return fail('EXACT_FINISHED_SHARED_DISCOVERY_APPROVAL_REQUIRED',discovered);
+        return {status:'training_max_review',policyVersion:'supplemental-basis-v1',bases:discovered.bases,
+            evidence:{reason:'ATHLETE_APPROVED_DISCOVERED_SHARED_BASIS',discovery:discovered.evidence},mayAutoApply:false};
+    }
+    if(request.discoverySource!==undefined&&request.action!=='initialize')return fail('INITIAL_INDIVIDUAL_DISCOVERY_ONLY');
     if(request.groupIdentities?.some?.(isUnconfiguredWorkoutIdentity))return fail('LOGICAL_SHARED_PERCENTAGE_UNSUPPORTED');
     if(request.trainingMaxPercent!==undefined&&request.action==='advance'&&request.groupIdentities!==undefined&&request.groupKind!=='531beg-fsl-v1')return fail('RENEWAL_CAPACITY_PERCENT_SCOPE_REQUIRED');
     if(request.groupIdentities!==undefined)return request.groupKind==='531beg-fsl-v1'?

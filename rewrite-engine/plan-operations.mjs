@@ -2607,6 +2607,71 @@ function advancedDoseWeeksValid(plan,weeks,catalog){
             (byId.get(e.exerciseId)?.muscles?.[muscle]?.credit===1?e.sets:0),0)<=n);
     }));
 }
+// Restart an explicitly chosen original round of a native continuous
+// maintenance program. The historical recipe is not stale/corrupt merely
+// because an exact reviewed renewal has been appended. Do not rehash the
+// source, replay its coaching consent into the copy, or silently change
+// the scope of the ordinary restart/duplicate commands.
+async function reviewOriginalRoundRestart(workspace,request,source){
+    const refuse=detail=>fail('EXACT_ORIGINAL_ROUND_RESTART_REQUIRED',detail);
+    if(!source?.continuous||workspace.activeWorkout||source.archivedBlocks?.length||
+        source.customCatalogSnapshots||source.legacyContinuousRehearsal||source.legacyPercentageMigration||
+        source.legacyQueuedRenewal||source.futureBlockIntent||source.peakEvent||source.trainingMaxBases?.length||
+        source.percentageRecalibrations?.length||hasAdvancedDoseControls(source.preferences)||
+        source.weeks.some(w=>w.coachRecoveryDecision||w.coachPhaseDecision||w.futureIntentDecision||w.renewedTopologyDecision||
+            w.volumeExperiment||w.volumeExperimentResolution)||
+        request.targetPolicyVersion!==source.policyVersion||
+        request.restartScope!=='original_round'||request.construction!==undefined||
+        request.calendar===undefined||!key(request.newPlanId)||workspace.plans.some(p=>p.id===request.newPlanId))
+        return refuse('UNSUPPORTED_OR_STALE_RESTART_SCOPE');
+    const allowed=['operation','sourcePlanId','expectedWorkspaceRevision','expectedPlanRevision','targetPolicyVersion',
+        'newPlanId','calendar','restartScope'];
+    if(Object.keys(request).some(k=>!allowed.includes(k)))return refuse('EXACT_RESTART_REQUEST_REQUIRED');
+    const {EXERCISES:catalog}=await import('../modules/next-engine/exercise-db.js');
+    const saved=await restoreFutureIntentRecipe(source,catalog);
+    if(saved.status!=='saved_construction_ready'||saved.futureOnly!==true)
+        return refuse('HISTORICAL_ORIGINAL_RECIPE_REQUIRED');
+    const keys=saved.construction.input.phases.flatMap(p=>Array.from({length:p.weeks},(_,i)=>[p.id,p.phase,i+1]));
+    const count=keys.length,prefix=source.weeks.slice(0,count),last=source.weeks.at(-1);
+    // First slice only: exactly one reviewed ordinary maintenance append.
+    // The original entire round is independently verified, not guessed.
+    if(!count||source.weeks.length!==count+1||prefix.some((w,i)=>w.status!=='completed'||
+        !same([w.blockId,w.phase,w.weekInBlock],keys[i]))||last.status!=='planned'||
+        last.coachMaintenanceDecision?.action!=='review_maintain_structure')
+        return refuse('EXACT_FIRST_MAINTENANCE_BOUNDARY_REQUIRED');
+    const replay=await reviewRenewedOrdinaryReconstruction(workspace,{operation:'optimize',sourcePlanId:source.id,
+        expectedWorkspaceRevision:workspace.revision,expectedPlanRevision:source.revision,targetPolicyVersion:source.policyVersion,
+        scopeWeekIds:[last.id]},catalog);
+    if(replay.status!=='operation_unchanged'||replay.evidence?.maintenanceDecisionReplayed!==true)
+        return refuse(replay.detail??replay.reason);
+    const evidenceProblem=await exactOrdinaryMaintenanceEvidence(workspace,source,prefix);
+    if(evidenceProblem)return refuse(evidenceProblem);
+    const original={...structuredClone(source),weeks:structuredClone(prefix)};
+    const ids=new Set(prefix.map(w=>w.id));
+    original.calendar.entries=original.calendar.entries.filter(e=>ids.has(e.weekId));
+    // Restore the original unmodified hash on its original exact scope.
+    // The real workspace and source plan are never modified by this probe.
+    const originalSaved=await restoreSavedConstruction(original,catalog);
+    if(originalSaved.status!=='saved_construction_ready')return refuse('EXACT_ORIGINAL_RECIPE_REQUIRED');
+    const projected={...workspace,plans:workspace.plans.map(p=>p.id===source.id?original:p)};
+    const copy=await reviewPlanOperation(projected,{operation:'restart',sourcePlanId:source.id,
+        expectedWorkspaceRevision:workspace.revision,expectedPlanRevision:source.revision,targetPolicyVersion:source.policyVersion,
+        newPlanId:request.newPlanId,calendar:structuredClone(request.calendar),construction:originalSaved.construction,
+        recordConstructionRecipe:true});
+    if(copy.status!=='operation_review'||copy.proposal.plan.weeks.length!==count||
+        copy.proposal.plan.weeks.some(w=>w.status!=='planned')||
+        copy.proposal.plan.continuous?.minorAutoEnabled!==undefined)
+        return refuse(copy.reason??'ORIGINAL_ROUND_COPY_UNRESOLVED');
+    const plan=copy.proposal.plan;
+    if((await restoreSavedConstruction(plan,catalog)).status!=='saved_construction_ready')
+        return refuse('NEW_COPY_RECIPE_REQUIRED');
+    return envelopeReview(workspace,request,source,plan,copy.proposal.diff,null,{
+        constructionRequest:structuredClone(request),restartScope:'original_round',
+        originalWeekIds:prefix.map(w=>w.id),originalRoundWeeks:count,sourceActiveWeeks:source.weeks.length,
+        excludedRenewalWeekIds:[last.id],sourceHistoryPreserved:true,maintenanceDecisionReplayed:true,
+        sourceRecipeFingerprint:await fingerprint(source.constructionRecipe),mayAutoApply:false});
+}
+
 async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligibility}={}){
     try{
         if(!validateWorkspace(workspace)||!request||!operations.has(request.operation)||
@@ -2617,6 +2682,10 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
         const source=existing?workspace.plans.find(p=>p.id===request.sourcePlanId):null;
         if(existing&&(!source||source.revision!==request.expectedPlanRevision))
             return fail('STALE_OR_MISSING_SOURCE');
+        if(request.restartScope!==undefined){
+            if(op!=='restart')return fail('INVALID_RESTART_SCOPE');
+            return reviewOriginalRoundRestart(workspace,request,source);
+        }
         if(request.configuration?.minorAutoEnabled!==undefined&&
             !(op==='configure_continuous'&&source?.continuous?.minorAutoEnabled===true&&request.configuration.minorAutoEnabled===true))
             return fail('SEPARATE_COACH_MINOR_AUTO_REVIEW_REQUIRED');

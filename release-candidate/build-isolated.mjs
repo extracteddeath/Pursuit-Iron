@@ -69,9 +69,18 @@ if(location.origin!==${JSON.stringify(origin)}||location.pathname!=='/'){
     observer.observe(document.getElementById('root'),{childList:true,subtree:true,attributes:true});
     const registration=await navigator.serviceWorker.getRegistration()??
         await navigator.serviceWorker.register('./sw.js',{scope:'./',updateViaCache:'none'});
-    await navigator.serviceWorker.ready;
+    await Promise.race([navigator.serviceWorker.ready,new Promise((_,reject)=>
+        setTimeout(()=>reject(Error('RELEASE_WORKER_READY_TIMEOUT')),20000))]);
     if(!navigator.serviceWorker.controller){
-        await new Promise(resolve=>navigator.serviceWorker.addEventListener('controllerchange',resolve,{once:true}));
+        await new Promise((resolve,reject)=>{
+            // Subscribe before rechecking: a controller can be assigned
+            // between the initial check and listener installation.
+            const finish=()=>{clearTimeout(timeout);navigator.serviceWorker.removeEventListener('controllerchange',check);};
+            const check=()=>{if(navigator.serviceWorker.controller){finish();resolve();}};
+            const timeout=setTimeout(()=>{finish();reject(Error('RELEASE_CONTROLLER_TIMEOUT'));},20000);
+            navigator.serviceWorker.addEventListener('controllerchange',check);
+            check();
+        });
     }
     const described=await new Promise((resolve,reject)=>{
         const port=new MessageChannel(),timer=setTimeout(()=>reject(Error('RELEASE_WORKER_UNAVAILABLE')),10000);

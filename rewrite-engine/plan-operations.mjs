@@ -1682,7 +1682,11 @@ async function exactOrdinaryMaintenanceEvidence(workspace,source,weeks){
                     const matching=issued.filter(e=>e.identity.slotId===row.slotId);
                     const actual=receipts.receipts.filter(r=>r.identity.slotId===row.slotId);
                     const expectedCatalog=source.customCatalogSnapshots.find(s=>s.entry.id===row.exerciseId);
+                    const p=row.prescription,expectedContext={phase:week.phase,method:p.progressionMethod,sets:row.sets,
+                        reps:[...p.reps],rir:p.rir,...(p.repFlex?{repFlex:structuredClone(p.repFlex)}:{})};
                     return matching.length!==1||actual.length!==1||matching[0].identity.exerciseId!==row.exerciseId||
+                        matching[0].role!==p.role||!same(matching[0].progressionContext,expectedContext)||
+                        !same(actual[0].progressionContext,expectedContext)||
                         actual[0].identity.exerciseId!==row.exerciseId||matching[0].targets.filter(t=>t.kind==='working').length!==row.sets||
                         actual[0].plannedWorkingSets!==row.sets||actual[0].sets.length!==row.sets||
                         actual[0].liveAddition||actual[0].liveSubstitution||actual[0].sessionSubstitution||
@@ -2756,7 +2760,86 @@ async function reviewOriginalRoundKeepingDraft(workspace,request,source){
         mayAutoApply:false});
 }
 
+// Restart the original independently authored guided round, not the
+// reduced recovery or latest continuation. Every appended decision is
+// replayed against its own exact, read-only historical evidence prefix.
+// A copy receives no old completion, coaching decision or load authority.
+async function reviewIndependentOriginalRoundRestart(workspace,request,source){
+    const refuse=detail=>fail('EXACT_INDEPENDENT_ORIGINAL_ROUND_RESTART_REQUIRED',detail);
+    if(!independentMaintenanceScope(source)||workspace.activeWorkout||!source.calendar||
+        source.calendar.mode!=='flexible'||source.calendar.entries.some(e=>e.recoveredSkips?.length)||
+        source.legacyContinuousRehearsal||source.legacyPercentageMigration||source.legacyQueuedRenewal||
+        source.trainingMaxBases?.length||source.percentageRecalibrations?.length||
+        request.targetPolicyVersion!==source.policyVersion||request.restartScope!=='original_round'||
+        !request.calendar||!key(request.newPlanId)||workspace.plans.some(p=>p.id===request.newPlanId)||
+        Object.keys(request).some(k=>!['operation','sourcePlanId','expectedWorkspaceRevision','expectedPlanRevision',
+            'targetPolicyVersion','newPlanId','calendar','restartScope'].includes(k)))
+        return refuse('UNSUPPORTED_OR_STALE_INDEPENDENT_RESTART_SCOPE');
+    const {EXERCISES:catalog}=await import('../modules/next-engine/exercise-db.js');
+    const saved=await restoreSavedConstruction(source,catalog);
+    if(saved.status!=='saved_construction_ready'||saved.construction.kind!=='explicit')
+        return refuse('EXACT_INDEPENDENT_ORIGINAL_RECIPE_REQUIRED');
+    const keys=saved.construction.input.phases.flatMap(p=>Array.from({length:p.weeks},(_,i)=>[p.id,p.phase,i+1]));
+    const count=keys.length,prefix=source.weeks.slice(0,count),renewals=source.weeks.slice(count);
+    if(count<2||prefix.length!==count||prefix.some((w,i)=>w.status!=='completed'||
+        !same([w.blockId,w.phase,w.weekInBlock],keys[i])||w.coachMaintenanceDecision||w.coachRecoveryDecision)||
+        !renewals.length||renewals.length>8||source.weeks.slice(0,-1).some(w=>w.status!=='completed')||
+        !['planned','completed'].includes(source.weeks.at(-1).status)||
+        renewals.some(w=>w.weekInBlock!==1||!w.coachMaintenanceDecision&&!w.coachRecoveryDecision))
+        return refuse('EXACT_BOUNDED_INDEPENDENT_RENEWAL_HISTORY_REQUIRED');
+    const completed=source.weeks.filter(w=>w.status==='completed');
+    const evidenceProblem=await exactOrdinaryMaintenanceEvidence(workspace,source,completed);
+    if(evidenceProblem)return refuse(evidenceProblem);
+    for(let i=count;i<source.weeks.length;i++){
+        const week=source.weeks[i],d=week.coachMaintenanceDecision??week.coachRecoveryDecision,
+            revision=week.coachMaintenanceDecision?.sourcePlanRevision??d.nativeReplay?.sourcePlanRevision;
+        if(!int(revision,1,source.revision-1))return refuse('EXACT_INDEPENDENT_RESTART_DECISION_REQUIRED');
+        const earlier=source.weeks.slice(0,i),ids=new Set(earlier.map(w=>w.id));
+        const boundary={...structuredClone(source),revision,weeks:structuredClone(earlier)};
+        boundary.calendar.entries=boundary.calendar.entries.filter(e=>ids.has(e.weekId));
+        boundary.constructionRecipe=await captureConstructionRecipe(boundary,saved.construction);
+        const projected={...structuredClone(boundary),revision:revision+1,
+            weeks:[...structuredClone(earlier),{...structuredClone(week),status:'planned'}]};
+        const calendar=extendCalendar(boundary,projected);
+        if(calendar.status!=='calendar_ready')return refuse('EXACT_INDEPENDENT_RESTART_CALENDAR_REQUIRED');
+        projected.calendar=calendar.calendar;
+        projected.constructionRecipe=await captureConstructionRecipe(projected,saved.construction);
+        const historical={...workspace,plans:workspace.plans.map(p=>p.id===source.id?projected:p),
+            finishedWorkouts:(workspace.finishedWorkouts??[]).filter(w=>w.issuance?.planId!==source.id||ids.has(w.issuance.weekId)),
+            coachingReceipts:(workspace.coachingReceipts??[]).filter(r=>r.planId!==source.id||ids.has(r.weekId))};
+        const replay=await reviewRenewedPersonalReconstruction(historical,{operation:'optimize',sourcePlanId:source.id,
+            expectedWorkspaceRevision:workspace.revision,expectedPlanRevision:projected.revision,targetPolicyVersion:source.policyVersion,
+            construction:saved.construction,recordConstructionRecipe:true,scopeWeekIds:[week.id]},projected,
+            {status:'saved_construction_ready',construction:saved.construction});
+        if(replay.status!=='operation_unchanged'||replay.evidence?.exactDecisionReplayed!==true)
+            return refuse({weekId:week.id,reason:replay.reason,detail:replay.detail??null});
+    }
+    // Reconstruct through the ordinary independent create path, including
+    // current live definition, registered gym, fatigue and exact audit.
+    const created=await reviewPlanOperation(workspace,{operation:'create_continuous',
+        expectedWorkspaceRevision:workspace.revision,targetPolicyVersion:source.policyVersion,newPlanId:request.newPlanId,
+        preferences:structuredClone(source.preferences),configuration:structuredClone(source.continuous),
+        construction:saved.construction,recordConstructionRecipe:true,calendar:structuredClone(request.calendar)});
+    const plan=created.proposal?.plan;
+    if(created.status!=='operation_review'||!plan||plan.weeks.length!==count||
+        !same(plan.customCatalogSnapshots,source.customCatalogSnapshots)||!same(plan.continuous,source.continuous)||
+        plan.weeks.some((w,i)=>w.status!=='planned'||!same(executable(w),executable(prefix[i]))||
+            !same(w.audit,prefix[i].audit)||!same(w.protectedSlotIds,prefix[i].protectedSlotIds)||
+            !same(w.exerciseSwapSelections??[],prefix[i].exerciseSwapSelections??[])||
+            w.coachRecoveryDecision||w.coachMaintenanceDecision||w.coachPhaseDecision)||
+        plan.calendar.entries.some(e=>e.status!=='planned'||e.workoutId!==undefined))
+        return refuse({reason:'EXACT_INDEPENDENT_ORIGINAL_COPY_REQUIRED',detail:created.reason??null});
+    if((await restoreSavedConstruction(plan,catalog)).status!=='saved_construction_ready')
+        return refuse('EXACT_INDEPENDENT_NEW_COPY_RECIPE_REQUIRED');
+    return envelopeReview(workspace,request,source,plan,created.proposal.diff,null,{
+        constructionRequest:structuredClone(request),restartScope:'original_round',originalWeekIds:prefix.map(w=>w.id),
+        originalRoundWeeks:count,sourceActiveWeeks:source.weeks.length,excludedRenewalWeekIds:renewals.map(w=>w.id),
+        sourceHistoryPreserved:true,independentRecoveryMaintenanceDecisionsReplayed:renewals.length,
+        sourceRecipeFingerprint:await fingerprint(source.constructionRecipe),mayAutoApply:false});
+}
+
 async function reviewOriginalRoundRestart(workspace,request,source){
+    if(independentMaintenanceScope(source))return reviewIndependentOriginalRoundRestart(workspace,request,source);
     const refuse=detail=>fail('EXACT_ORIGINAL_ROUND_RESTART_REQUIRED',detail);
     if(!source?.continuous||!source.calendar||workspace.activeWorkout||source.archivedBlocks?.length||
         source.customCatalogSnapshots||source.legacyContinuousRehearsal||source.legacyPercentageMigration||

@@ -1,11 +1,11 @@
 // Local-only service worker routing rehearsal. Uses actual browser-assigned
 // document IDs, durable pins and the authoritative rehearsal pointer. Never
 // registered by the app; serves only isolated signed routes and does not authorize production activation.
-export function documentRouterSource({origin,pinnedKey,releases}){
+export function documentRouterSource({origin,pinnedKey,releases,trustId=null}){
     const u=new URL(origin);
     if(u.protocol!=='http:'||!['localhost','127.0.0.1','[::1]'].includes(u.hostname)||u.origin!==origin)throw Error('LOOPBACK_REQUIRED');
     return `'use strict';
-const ORIGIN=${JSON.stringify(origin)},KEY=new Uint8Array(${JSON.stringify(pinnedKey)}),TRUST=${JSON.stringify(releases)};
+const ORIGIN=${JSON.stringify(origin)},KEY=new Uint8Array(${JSON.stringify(pinnedKey)}),TRUST=${JSON.stringify(releases)}, TRUST_ID=${JSON.stringify(trustId)};
 const PREFIX='/__rc_route__/', APP=PREFIX+'app/', RECOVERY=PREFIX+'recover/', START=PREFIX+'start/', PIN_DB='pursuit-iron-isolated-document-pins-v1';
 if(self.registration.scope!==ORIGIN+PREFIX)throw Error('ROUTER_SCOPE_REQUIRED');
 const digest=async b=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',b)),x=>x.toString(16).padStart(2,'0')).join('');
@@ -122,6 +122,15 @@ const mime=path=>({'html':'text/html','js':'text/javascript','mjs':'text/javascr
 const response=(bytes,path)=>new Response(bytes,{headers:{'content-type':mime(path),'cache-control':'no-store','x-content-type-options':'nosniff'}});
 self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));
 self.addEventListener('message',e=>{
+    if(e.data?.type==='RC_ROUTER_PROVISION_DESCRIBE'&&e.ports?.length===1){
+        e.waitUntil((async()=>{
+            const client=await self.clients.get(e.source?.id);
+            const scope=self.registration.scope;
+            if(!client||new URL(client.url).origin!==ORIGIN||!TRUST_ID)return;
+            e.ports[0].postMessage({trustId:TRUST_ID,scope,origin:ORIGIN,publishAllowed:false});
+        })());
+        return;
+    }
     if(!['RC_DESCRIBE','RC_BOOT_RESULT','RC_RECOVERY_CONTEXT'].includes(e.data?.type)||e.ports?.length!==1)return;
     e.waitUntil((async()=>{
         try{

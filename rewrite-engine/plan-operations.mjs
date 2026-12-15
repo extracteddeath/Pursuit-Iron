@@ -3553,7 +3553,8 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
         // independent construction. Do not expand a non-suffix edit
         // into a constructive suffix or relax ordinary scope fences.
         const restWeeks=source?.weeks.filter(w=>w.sessions.some(s=>s.exercises.some(e=>e.prescription?.restAdjustment)))??[];
-        const personalRestRetention=!!(isEdit&&source?.customCatalogSnapshots&&!source.archivedBlocks?.length&&restWeeks.length&&
+        const exactFiniteExplicitPersonalCopy=finitePersonalCopy&&source.constructionRecipe?.kind==='explicit';
+        const personalRestRetention=!!((isEdit||exactFiniteExplicitPersonalCopy)&&source?.customCatalogSnapshots&&!source.archivedBlocks?.length&&restWeeks.length&&
             (!source.continuous||restWeeks.every(w=>continuousPersonalRestScope(source,w))));
         if(personalRestRetention){
             const saved=await restoreSavedConstruction(source,constructionInput.catalog);
@@ -3572,7 +3573,7 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
                     w.protectedSlotIds?.includes(e.slotId)&&w.exerciseSwapSelections?.some(x=>
                         x.policyVersion==='exercise-swap-selection-v1'&&x.slotId===e.slotId&&x.exerciseId===e.exerciseId)&&
                     (!e.prescription.restAdjustment||validReviewedPersonalMethodRest(w,e))&&!s.executionGroups?.some(g=>g.optionIds.includes(e.slotId))))));
-        const personalPrescriptionRetention=!!(isEdit&&source?.customCatalogSnapshots&&(!source.continuous||originalContinuousMethodScope)&&
+        const personalPrescriptionRetention=!!((isEdit||exactFiniteExplicitPersonalCopy)&&source?.customCatalogSnapshots&&(!source.continuous||originalContinuousMethodScope)&&
             !source.archivedBlocks?.length&&!source.futureBlockIntent&&personalPrescriptionWeeks.length);
         if(personalPrescriptionRetention){
             const saved=await restoreSavedConstruction(source,constructionInput.catalog);

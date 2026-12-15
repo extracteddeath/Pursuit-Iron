@@ -1648,8 +1648,8 @@ test('authored progression continuity through actual issuance, changed-method bo
 });
 
 
-for(const scenario of ['ordinary','anchored','phase'])test('reviewed future topology requires a completed verified automatic recipe and exact separate consent'+(scenario==='anchored'?' with authored anchor reassignment':scenario==='phase'?' and reviewed phase strategy':''),async()=>{
-    const anchored=scenario!=='ordinary',phaseScenario=scenario==='phase';
+for(const scenario of ['ordinary','anchored','phase','exercise-intent'])test('reviewed future topology requires a completed verified automatic recipe and exact separate consent'+(scenario==='anchored'?' with authored anchor reassignment':scenario==='phase'?' and reviewed phase strategy':scenario==='exercise-intent'?' with semantic exercise preferences':''),async()=>{
+    const anchored=['anchored','phase'].includes(scenario),phaseScenario=scenario==='phase',exerciseScenario=scenario==='exercise-intent';
     const {normalizeBuilderChoices}=await import('./browser-builder-choices.mjs');
     const normalized=normalizeBuilderChoices({name:'Topology fixture',operation:'create_continuous',experience:'novice',volumeApproach:'minimalist',
         split:'full_body',count:3,minutes:120,barbellCap:2,equipment:['barbell','bench','rack','dumbbell','machine','cable','smith','inclinebench','leg_press','bands'],
@@ -1725,6 +1725,112 @@ for(const scenario of ['ordinary','anchored','phase'])test('reviewed future topo
     if(anchored){const missing=q();delete missing.futureTopology.anchorDayIds;
         assert.equal((await reviewPlanOperation(w,missing)).reason,'FUTURE_TOPOLOGY_AUTHORED_ANCHOR_MAPPING_REQUIRED');
         assert.equal((await reviewPlanOperation(w,{...q(),futureTopology:{...q().futureTopology,anchorDayIds:['d1','d9']}})).reason,'FUTURE_TOPOLOGY_AUTHORED_ANCHOR_MAPPING_REQUIRED');}
+    if(exerciseScenario){
+        const {compileAutomaticIntent}=await import('./automatic-intent.mjs');
+        const {auditFutureExerciseIntent}=await import('./future-exercise-intent.mjs');
+        const {commitPlanReview,undoPlanCommit}=await import('./plan-transactions.mjs');
+        const baseline=await reviewPlanOperation(w,q());
+        assert.equal(baseline.status,'operation_review',JSON.stringify(baseline).slice(0,3000));
+        const dest=baseline.proposal.plan.weeks.at(-1),saved=await restoreSavedConstruction(baseline.proposal.plan,EXERCISES);
+        assert.equal(saved.status,'saved_construction_ready');
+        const compiled=compileAutomaticIntent(saved.construction.input);assert.equal(compiled.status,'automatic_intent_compiled');
+        const options=compiled.contract.phases[0].visits,defs=new Map(EXERCISES.map(e=>[e.id,e]));
+        const day=dest.sessions[0],intent=day.intent;
+        let selected=null,refusals=[];
+        for(const row of day.exercises.filter(e=>e.prescription.role==='hypertrophy_isolation'&&!e.userOwned&&!e.protected)){
+            const family=defs.get(row.exerciseId).movementFamily;
+            for(const v of options.filter(v=>v.dayId===day.dayId&&v.exerciseId!==row.exerciseId&&v.role==='hypertrophy_isolation'&&
+                defs.get(v.exerciseId).movementFamily===family&&!day.exercises.some(e=>e.exerciseId===v.exerciseId)&&
+                !defs.get(v.exerciseId).flags.bodyweight)){
+                const choices=[{action:'exclude',dayIntent:intent,occurrence:1,exerciseId:row.exerciseId,role:'hypertrophy_isolation'},
+                    {action:'include',dayIntent:intent,occurrence:1,exerciseId:v.exerciseId,role:'hypertrophy_isolation'}];
+                const request={...q(),futureTopology:{...q().futureTopology,exerciseIntents:choices}};
+                const reviewed=await reviewPlanOperation(w,request);
+                if(reviewed.status==='operation_review'){selected={choices,reviewed,request};break;}
+                refusals.push({from:row.exerciseId,to:v.exerciseId,reason:reviewed.reason});
+            }
+            if(selected)break;
+        }
+        assert.ok(selected,JSON.stringify({reason:'NO_FEASIBLE_SEMANTIC_EXERCISE_CHOICE',refusals:refusals.slice(0,30)}));
+        const {choices,reviewed}=selected,consent=reviewed.proposal.transition.futureTopologyConsentFingerprint;
+        assert.equal((await accept(w,reviewed)).reason,'EXACT_FUTURE_TOPOLOGY_CONSENT_REQUIRED');
+        assert.deepEqual(reviewed.proposal.transition.futureTopologyConsent.exerciseIntentAfter,choices);
+        const wrong=structuredClone(selected.request);wrong.futureTopology.exerciseIntents[0].occurrence=6;
+        assert.equal((await reviewPlanOperation(w,wrong)).reason,'FUTURE_EXERCISE_DESTINATION_MAPPING_REQUIRED');
+        const forged=structuredClone(reviewed);forged.proposal.plan.preferences.exerciseIntents=[];
+        forged.approvalFingerprint=await fingerprint(forged.proposal);
+        assert.equal((await applyPlanOperation(w,forged,{accepted:true,fingerprint:forged.approvalFingerprint,futureTopologyConsentFingerprint:consent})).reason,'FUTURE_TOPOLOGY_REVIEW_CHANGED');
+        let state=structuredClone(w),writes=0;
+        const store={read:async()=>structuredClone(state),compareAndSwap:async(expected,next)=>{
+            if(expected.revision!==state.revision||expected.fingerprint!==await fingerprint(state))return false;
+            state=structuredClone(next);writes++;return true;
+        }};
+        assert.equal((await commitPlanReview(store,reviewed,{accepted:true,fingerprint:reviewed.approvalFingerprint,
+            futureTopologyConsentFingerprint:consent},'semantic-topology')).status,'transaction_committed');
+        assert.equal(writes,1);assert.deepEqual(state.plans[0].preferences.exerciseIntents,choices);
+        const committed=structuredClone(state);state=JSON.parse(JSON.stringify(state));
+        assert.equal((await undoPlanCommit(store,{operationId:'semantic-topology',undoId:'semantic-topology-undo',
+            expectedWorkspaceRevision:state.revision,accepted:true})).status,'transaction_undone');
+        assert.equal(writes,2);assert.deepEqual(state.plans[0].preferences,w.plans[0].preferences);
+        state=committed;
+        let training=structuredClone(state),actualWorkouts=6,actualSets=0;
+        const dates=['2026-12-14','2026-12-15','2026-12-17','2026-12-18','2026-12-21','2026-12-22','2026-12-24','2026-12-25','2026-12-28','2026-12-29','2026-12-31','2027-01-01'];
+        for(let round=0;round<3;round++){
+            const p=training.plans[0],week=p.weeks.at(-1);
+            assert.deepEqual(p.preferences.exerciseIntents,choices);
+            assert.equal(auditFutureExerciseIntent(choices,[week],EXERCISES).status,'future_exercise_intent_audited');
+            assert.ok(week.audit.workingSets>=before.plans[0].weeks.at(-1).audit.workingSets);
+            for(const operation of ['optimize','refresh']){
+                const recipe=await restoreSavedConstruction(p,EXERCISES);
+                const request={operation,sourcePlanId:p.id,expectedWorkspaceRevision:training.revision,expectedPlanRevision:p.revision,
+                    targetPolicyVersion:p.policyVersion,scopeWeekIds:[week.id],recordConstructionRecipe:true,
+                    ...(recipe.status==='saved_construction_ready'?{construction:recipe.construction}:{})};
+                // Renewed ordinary reconstruction uses exact historical
+                // decision replay; do not certify a changed destination.
+                if(recipe.status==='saved_construction_ready'){
+                    const result=await reviewPlanOperation(training,request);
+                    assert.equal(result.status,'operation_unchanged',JSON.stringify({operation,reason:result.reason,detail:result.detail}).slice(0,3000));
+                }
+            }
+            for(const today of dates.slice(round*4,(round+1)*4)){
+                const plan=training.plans[0],entry=calendarToday(plan,today).next,
+                    day=plan.weeks.find(w=>w.id===entry.weekId).sessions.find(d=>d.dayId===entry.dayId);
+                const workoutId='semantic-actual-'+actualWorkouts;
+                const start=startScheduledWorkout(training,{expectedWorkspaceRevision:training.revision,expectedPlanRevision:plan.revision,
+                    planId:plan.id,sessionId:entry.id,workoutId,today,issuedAt:Date.parse(today+'T15:00Z'),
+                    equipment:day.exercises.map(e=>({slotId:e.slotId,gymId:'g',equipmentInstanceId:e.exerciseId,attachmentId:'none',
+                        inventory:{kind:'grid',unit:'lb',minimum:5,maximum:500,increment:2.5},calibrationLoad:50}))});
+                assert.equal(start.status,'training_ready',JSON.stringify(start).slice(0,2500));training=start.workspace;
+                assert.deepEqual(training.activeWorkout.rows.filter(r=>r.kind==='working').map(r=>r.identity.slotId),day.exercises.flatMap(e=>Array(e.sets).fill(e.slotId)));
+                const event=(type,extra={})=>{
+                    const a=training.activeWorkout,result=applyScheduledWorkoutEvent(training,{expectedWorkspaceRevision:training.revision,today,event:{
+                        id:workoutId+'-'+a.revision,workoutId:a.workoutId,type,expectedRevision:a.revision,at:a.lastEventAt+1000,...extra}});
+                    assert.equal(result.status,'training_ready',JSON.stringify(result).slice(0,2500));training=result.workspace;
+                };
+                for(const row of training.activeWorkout.rows)event('complete',{rowId:row.id,actual:{load:row.target.load,reps:row.target.reps,rir:row.target.rir,unit:'lb'}});
+                event('finish');actualWorkouts++;actualSets+=day.exercises.reduce((n,e)=>n+e.sets,0);
+            }
+            if(round<2){
+                const plan=training.plans[0],blockId='semantic-renew-'+round,
+                    inputs=await deriveBrowserRenewalInputs(plan,EXERCISES,blockId);
+                assert.equal(inputs.status,'renewal_inputs_ready',JSON.stringify(inputs).slice(0,3000));
+                const renewal=await reviewContinuousRenewal(training,{planId:plan.id,expectedWorkspaceRevision:training.revision,
+                    expectedPlanRevision:plan.revision,targetPolicyVersion:plan.policyVersion,asOf:Date.parse(dates[(round+1)*4]+'T12:00Z'),
+                    templates:inputs.templates,recoveryConstraints:inputs.recoveryConstraints,restorationConstraints:inputs.restorationConstraints});
+                assert.equal(renewal.status,'renewal_review_ready',JSON.stringify(renewal).slice(0,5000));
+                assert.equal(renewal.action,'review_maintain_structure');
+                assert.ok(renewal.review.proposal.transition.futureExerciseIntentAudit?.applied.length);
+                const applied=await accept(training,renewal.review);
+                assert.equal(applied.status,'operation_applied_for_persistence',JSON.stringify(applied).slice(0,3000));training=applied.workspace;
+            }
+        }
+        assert.equal(actualWorkouts,18);assert.equal(training.finishedWorkouts.length,18);
+        assert.deepEqual(training.finishedWorkouts.slice(0,6),before.finishedWorkouts);
+        assert.deepEqual(training.plans[0].preferences.exerciseIntents,choices);
+        console.log('M3E_DURABLE_EXERCISE_INTENT_ACTUAL',JSON.stringify({choices,actualWorkouts,actualDestinationSets:actualSets,
+            twoRenewals:true,exactIssuedOrder:true,historyPreserved:true,explicitConsent:true,coldUndo:true}));
+        return;
+    }
     const r=await reviewPlanOperation(w,q());
     assert.equal(r.status,'operation_review',JSON.stringify(r).slice(0,8000));
     assert.deepEqual(w,before);

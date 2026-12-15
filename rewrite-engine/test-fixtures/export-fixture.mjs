@@ -252,7 +252,8 @@ async function peakEventFixture(stage){
         const forecast=await screen.readPeakForecast({workspaceRevision:w.revision,forecast:[]});
         assert.equal(forecast.state,'planned_peak_completed',JSON.stringify(forecast).slice(0,2000));
         const test=await screen.readPeakStrengthTest({workspaceRevision:w.revision,exerciseId:'barbell_bench'});
-        assert.ok(test.status.endsWith('_ready'),JSON.stringify(test).slice(0,3000));
+        assert.equal(test.status,'event_strength_test_review',JSON.stringify(test).slice(0,3000));
+        assert.equal(test.target.reps,1);assert.equal(test.target.rir,2);assert.equal(test.testAutomaticallyAuthorized,false);
         assert.equal(await fingerprint(w),fixture.workspaceFingerprint);
         return {...fixture,scenario:'peak_event',stage,nextIdPrefix:'fixture-peak-strength-test-',strengthTestPreview:test};
     }

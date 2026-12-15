@@ -1,4 +1,7 @@
 // Program editor — prototype DayEditor, hand-ported; replaces the Program board.
+// Save is one atomic engine batch (edit_program_batch) with one Undo, preflighted by
+// readProgramPrescriptionFit; pairing offers only readProgramPairCompatibility partners;
+// Add/move/remove come from readProgramTopologyOptions; Back to automatic = reset_program_prescription.
 // Lessons from the old web editor (free-text cells): there's no typing. Every
 // value is a bounded stepper or chip, so you can't enter a blank or broken
 // value. Nothing is saved while you edit. Each change says which weeks it
@@ -43,6 +46,9 @@ const WHY={
     ACTIVE_WORKOUT_LOCK:'finish your workout first',SWAP_VIEW_STALE_OR_ACTIVE:'finish your workout first',
     DIFFERENT_CHANGE:'the program proposed a different change than this one'};
 const why=r=>WHY[r]??words(r);
+// Day label that stays unique when several days share a generic title.
+const dayLabel=(week,dayId)=>{const i=week.sessions.findIndex(x=>x.dayId===dayId),t=sessionTitle(week.sessions[i]);
+    const dup=week.sessions.filter(x=>sessionTitle(x)===t).length>1;return dup||!t?'Day '+(i+1)+(t&&t!=='Training session'?' · '+t:''):t;};
 const sameArr=(a,b)=>a.length===b.length&&a.every((x,i)=>x===b[i]);
 
 export function ProgramEditorScreen({session,screen,onBack,onRefresh}){
@@ -109,8 +115,23 @@ export function ProgramEditorScreen({session,screen,onBack,onRefresh}){
         if(t){const id=t.slice(5),dd=r.detail.days?.find(x=>x.dayId===id),cap=plan.preferences?.minutes;
             return (sessionTitle(week.sessions.find(x=>x.dayId===id))||'That day')+' would run over your '+(cap?cap+'-min ':'')+'session length';}
         return why(r.reason);};
-    async function save(){
-        setSheet(null);const done=[],kept=[],left=[];
+    // Review sheet: the engine's exact per-week fit for each staged prescription change
+    // (read-only), shown before you save. Falls back to the estimate if unavailable.
+    const [fit,setFit]=useState(null);
+    useEffect(()=>{if(sheet?.kind!=='review'){setFit(null);return;}let live=true;(async()=>{
+        const s0=await read(),fresh=s0.view.plan,q=[];
+        for(const d of draft)for(const w0 of block.filter(w=>covers(d,w))){
+            const e=fresh.weeks.find(x=>x.id===w0.id)?.sessions.find(x=>x.dayId===d.dayId)?.exercises.find(x=>x.slotId===d.slotId);if(!e)continue;
+            const t=target(d,w0,e),p=e.prescription;
+            if(t.sets!==e.sets||!sameArr(t.reps,p.reps)||t.rir!==p.rir||t.method!==p.progressionMethod)
+                q.push({d,w:w0.absoluteWeek,edit:{weekId:w0.id,dayId:d.dayId,slotId:d.slotId,sets:t.sets,reps:[...t.reps],rir:t.rir,...(t.method!==p.progressionMethod?{method:t.method}:{})}});}
+        if(!q.length||q.length>32||fresh.continuous){if(live)setFit({});return;}
+        const f=await session.readProgramPrescriptionFit({workspaceRevision:s0.workspaceRevision,prescriptionEdits:q.map(x=>x.edit)});
+        if(!live)return;if(f?.status!=='program_prescription_fit_ready'){setFit({});return;}
+        const m=new Map();for(const r of f.results)if(r.status==='refused'){const x=q[r.index];m.set(x.d,[...(m.get(x.d)??[]),{w:x.w,why:reason(r)}]);}
+        setFit({map:m});})();return ()=>{live=false;};},[sheet?.kind]);
+    async function saveEach(){
+        const done=[],kept=[],left=[];
         for(const d of draft){
             const weeks=block.filter(w=>covers(d,w)).reverse();let saved=[],skipped=[];
             for(const w0 of weeks){
@@ -135,7 +156,68 @@ export function ProgramEditorScreen({session,screen,onBack,onRefresh}){
             if(skipped.length&&saved.length)kept.push({d,skipped});
             if(!saved.length)left.push({...d,why:groupWeeks(skipped).map(([w,y])=>'week'+(w.includes(',')?'s ':' ')+w+': '+y).join(' · ')});
         }
-        setBusy('');setDraft(left);setResult({done,kept,left});await onRefresh?.();
+        setBusy('');setDraft(left);setResult({done,kept,left,atomic:false});await onRefresh?.();
+    }
+    // One atomic save: the engine's finite batch (2–32 single-week steps, one revision, one
+    // Undo). Weeks the fit read says can't change are reported as kept and left out; a step
+    // the batch still refuses is reported and dropped, and the rest is reviewed again. The
+    // review is accepted only if its diff is exactly the staged steps.
+    async function save(){
+        setSheet(null);setBusy('Checking…');
+        const s0=await read(),fresh=s0.view.plan;
+        const items=[],keptAll=[];
+        for(const d of draft)for(const w0 of block.filter(w=>covers(d,w)).reverse()){
+            const e=fresh.weeks.find(x=>x.id===w0.id)?.sessions.find(x=>x.dayId===d.dayId)?.exercises.find(x=>x.slotId===d.slotId);
+            if(!e){keptAll.push({d,w:w0.absoluteWeek,why:'not in that week'});continue;}
+            const t=target(d,w0,e),p=e.prescription,steps=[];
+            if(t.sets!==e.sets||!sameArr(t.reps,p.reps)||t.rir!==p.rir||t.method!==p.progressionMethod)
+                steps.push({operation:'edit_program_prescription',prescriptionEdit:{weekId:w0.id,dayId:d.dayId,slotId:d.slotId,sets:t.sets,reps:[...t.reps],rir:t.rir,
+                    ...(t.method!==p.progressionMethod?{method:t.method}:{})}});
+            if(t.rest!==p.restSeconds)steps.push({operation:'edit_program_rest',restEdit:{weekId:w0.id,dayId:d.dayId,slotId:d.slotId,restSeconds:t.rest}});
+            if(steps.length)items.push({d,w:w0,steps,t});
+        }
+        const total=items.reduce((n,x)=>n+x.steps.length,0);
+        if(fresh.continuous||total<2||total>32){setBusy('');return saveEach();}
+        // Preflight: exact per-week fit of each prescription step (read-only).
+        const rx=items.filter(x=>x.steps[0].operation==='edit_program_prescription');
+        if(rx.length){const f=await session.readProgramPrescriptionFit({workspaceRevision:s0.workspaceRevision,prescriptionEdits:rx.map(x=>x.steps[0].prescriptionEdit)});
+            if(f?.status==='program_prescription_fit_ready')for(const res of f.results)if(res.status==='refused'){const it=rx[res.index];
+                keptAll.push({d:it.d,w:it.w.absoluteWeek,why:reason(res)});items.splice(items.indexOf(it),1);}}
+        let committed=false,failed=null;
+        for(let tries=0;tries<8&&items.length;tries++){
+            const steps=items.flatMap(x=>x.steps);
+            setBusy('Saving '+steps.length+(steps.length===1?' change':' changes')+'…');
+            const s=await read();
+            const r=steps.length===1?await session.reviewPlanSettings({workspaceRevision:s.workspaceRevision,kind:steps[0].operation,
+                    [steps[0].operation==='edit_program_rest'?'restEdit':'prescriptionEdit']:steps[0][steps[0].operation==='edit_program_rest'?'restEdit':'prescriptionEdit']}):
+                await session.reviewPlanSettings({workspaceRevision:s.workspaceRevision,kind:'edit_program_batch',batchEdits:steps});
+            if(r?.status!=='operation_review'){
+                const idx=r?.detail?.index;
+                if(r?.reason==='PROGRAM_BATCH_STEP_UNRESOLVED'&&Number.isInteger(idx)){let k=0;
+                    const it=items.find(x=>(k+=x.steps.length)>idx);
+                    keptAll.push({d:it.d,w:it.w.absoluteWeek,why:reason({reason:r.detail.reason,detail:r.detail.detail})});items.splice(items.indexOf(it),1);continue;}
+                // Plans outside the batch's scope (e.g. older shapes): fall back to week-by-week saving.
+                if(/^EXACT_PROGRAM_BATCH_(SCOPE|CATALOG)/.test(String(r?.reason))&&!tries){setBusy('');return saveEach();}
+                failed=reason(r);break;}
+            const diff=r.proposal?.diff??[];
+            const exact=diff.length===steps.length&&steps.every((st,i)=>{const x=diff[i],q=st.prescriptionEdit??st.restEdit;
+                return x&&x.slotId===q.slotId&&(x.weekId??q.weekId)===q.weekId&&(st.restEdit?x.kind==='program_rest'&&x.to===q.restSeconds:
+                    x.kind==='program_prescription'&&x.to.sets===q.sets&&sameArr(x.to.reps,q.reps)&&x.to.rir===q.rir);});
+            if(!exact){failed=why('DIFFERENT_CHANGE');break;}
+            ours.current=true;
+            const a=await session.acceptPlanSettings({accepted:true,fingerprint:r.approvalFingerprint});
+            if(a?.status!=='transaction_committed'){failed=why(a?.reason??a?.status);break;}
+            committed=true;break;
+        }
+        const done=[],kept=[],left=[];
+        for(const d of draft){
+            const saved=committed?items.filter(x=>x.d===d).map(x=>x.w.absoluteWeek).sort((a,b)=>a-b):[];
+            const skipped=keptAll.filter(x=>x.d===d).map(x=>({w:x.w,why:x.why})).sort((a,b)=>a.w-b.w);
+            if(saved.length)done.push({d,saved});
+            if(skipped.length&&saved.length)kept.push({d,skipped});
+            if(!saved.length)left.push({...d,why:failed&&items.some(x=>x.d===d)?failed:groupWeeks(skipped).map(([w,y])=>'week'+(w.includes(',')?'s ':' ')+w+': '+y).join(' · ')});
+        }
+        setBusy('');setDraft(left);setResult({done,kept,left,atomic:committed});await onRefresh?.();
     }
     async function structural(label,req,check){
         setBusy(label+'…');const r=await reviewAccept(req,check);setBusy('');
@@ -144,7 +226,7 @@ export function ProgramEditorScreen({session,screen,onBack,onRefresh}){
     }
     async function undo(){
         setBusy('Undoing…');const s=await read();const r=await undoLatestPlanChange(session,s.workspaceRevision);setBusy('');
-        setSnack(r?.status==='transaction_undone'?'Last change undone':'Can\'t undo: '+why(r?.reason));
+        setSnack(r?.status==='transaction_undone'?(result?.atomic?'Changes undone':'Last change undone'):'Can\'t undo: '+why(r?.reason));
         setResult(null);await onRefresh?.();
     }
 
@@ -164,16 +246,18 @@ export function ProgramEditorScreen({session,screen,onBack,onRefresh}){
                 h(Chips,{label:'Week',value:week.id,onChange:id=>{setWi(block.findIndex(w=>w.id===id));setOpen(null);},
                     options:block.map((w,i)=>({value:w.id,label:'Week '+w.absoluteWeek+(i===0?' · next':'')+(w.weekInBlock===block.at(-1).weekInBlock&&/deload/i.test(w.phase??w.kind??'')?' · deload':'')}))})),
             h(Segmented,{label:'Day',value:day.dayId,onChange:id=>{setDi(week.sessions.findIndex(s=>s.dayId===id));setOpen(null);},
-                options:week.sessions.map(s=>({value:s.dayId,label:sessionTitle(s)}))}),
+                options:week.sessions.map(s=>({value:s.dayId,label:dayLabel(week,s.dayId)}))}),
             h('div',{style:{fontSize:13,color:over?'var(--e)':'var(--osv)',padding:'0 4px'},'data-day-sum':''},sub+(cap?' of '+cap:'')),
             over&&h('div',{style:{fontSize:12,color:'var(--e)',padding:'0 4px'}},'Over your session length. Weeks where it doesn\'t fit keep their plan when you save. Lower sets or rest elsewhere, or raise the session length in the program\'s settings.'),
-            h(Grp,{label:sessionTitle(day)},day.exercises.map((e,i)=>{const c=shown(e),pl=pairLabel(e);
+            h(Grp,{label:dayLabel(week,day.dayId)},day.exercises.map((e,i)=>{const c=shown(e),pl=pairLabel(e);
                 return h(Li,{key:e.slotId,'data-slot':e.slotId,role:'button',tabIndex:0,onClick:()=>setOpen(e.slotId),
                     title:h('span',null,h('span',{className:'num',style:{display:'inline-block',minWidth:28,color:'var(--osv)'}},pl??String(i+1)),exerciseName(screen,e.exerciseId)),
                     sub:c.sets+' × '+range(c.reps)+' · RIR '+c.rir+' · '+fmt(c.rest)+(pl?' · paired':''),
                     trail:c.edited?h('span',{className:'nx-badge',style:{color:'var(--p)',fontWeight:800,fontSize:12}},'EDITED'):owned(e)?h('span',{style:{fontSize:12,color:'var(--osv)'}},'yours'):null});})),
             h('div',{style:{fontSize:12,color:'var(--osv)',padding:'0 4px'}},'"Yours" marks targets you set; the program won\'t change them on its own. Tap an exercise to edit, replace, reorder or pair it.'),
-            h(OutlineButton,{onClick:()=>setSheet({kind:'pair'}),'data-pair':''},'Pair two exercises'),
+            h('div',{style:{display:'flex',gap:8,flexWrap:'wrap'}},h(OutlineButton,{onClick:()=>setSheet({kind:'pair'}),'data-pair':''},'Pair two exercises'),
+                h(OutlineButton,{disabled:!!draft.length,onClick:()=>setSheet({kind:'topo'}),'data-topo':''},'Add, move or remove')),
+            draft.length>0&&h('div',{style:{fontSize:12,color:'var(--osv)',padding:'0 4px'}},'Save or discard your edits before adding, moving or removing exercises.'),
             draft.length>0&&h(Note,{title:draft.length+' unsaved '+(draft.length===1?'change':'changes')},draft.map(d=>h('div',{key:d.dayId+d.slotId},describe(d,block,screen,false,tight(d)))))),
         h(Footer,null,h('div',{style:{display:'flex',gap:8}},
             h(OutlineButton,{disabled:!draft.length||!!busy,onClick:()=>setSheet({kind:'discard'})},'Discard'),
@@ -184,26 +268,30 @@ export function ProgramEditorScreen({session,screen,onBack,onRefresh}){
             onReset:()=>drop(openE.slotId),onClose:()=>setOpen(null),
             onMove:dir=>{setOpen(null);void structural(exerciseName(screen,openE.exerciseId)+' moved '+(dir<0?'up':'down'),
                 {kind:'reorder_exercises',exerciseOrder:{weekId:week.id,dayId:day.dayId,slotId:openE.slotId,direction:dir}});},
-            onReplace:()=>{setOpen(null);setSheet({kind:'replace',e:openE});}}),
+            onReplace:()=>{setOpen(null);setSheet({kind:'replace',e:openE});},
+            onAuto:()=>{setOpen(null);void structural(exerciseName(screen,openE.exerciseId)+' back to automatic',
+                {kind:'reset_program_prescription',prescriptionReset:{weekId:week.id,dayId:day.dayId,slotId:openE.slotId}});}}),
+        sheet?.kind==='topo'&&h(TopologySheet,{session,screen,week,plan,onClose:()=>setSheet(null),
+            onApply:(label,edit)=>{setSheet(null);void structural(label,{kind:'edit_program_topology',topologyEdit:edit});}}),
         sheet?.kind==='replace'&&h(ReplaceSheet,{session,screen,week,day,e:sheet.e,onClose:()=>setSheet(null),
-            onDone:async label=>{setSheet(null);ours.current=true;drop(sheet.e.slotId);setSnack(label);await onRefresh?.();}}),
-        sheet?.kind==='pair'&&h(PairSheet,{screen,week,day,groups,onClose:()=>setSheet(null),
-            onPair:(a,b,kind,scope)=>{setSheet(null);void structural('Pair',{kind:'edit_exercise_pair',pairEdit:{weekId:week.id,scope,action:'upsert',dayId:day.dayId,kind,
-                optionIds:[a,b],...(kind==='superset'?{transitionSeconds:15}:{})}});},
+            onDone:async label=>{setSheet(null);ours.current=true;drop(sheet.e.slotId);setSnack(label+' · saved');await onRefresh?.();}}),
+        sheet?.kind==='pair'&&h(PairSheet,{session,screen,week,block,day,groups,onClose:()=>setSheet(null),
+            onPair:opt=>{setSheet(null);void structural('Pair',{kind:'edit_exercise_pair',pairEdit:opt.pairEdit},diff=>JSON.stringify(diff)===JSON.stringify(opt.diff));},
             onUnpair:(g,scope)=>{setSheet(null);void structural('Unpair',{kind:'edit_exercise_pair',pairEdit:{weekId:week.id,scope,action:'remove',dayId:day.dayId,groupId:g.id}});}}),
         sheet?.kind==='review'&&h(Sheet,{title:'Review changes',onClose:()=>setSheet(null)},
-            h('div',{style:{display:'flex',flexDirection:'column',gap:10}},draft.map(d=>h('div',{key:d.dayId+d.slotId,style:{fontSize:14}},describe(d,block,screen,true,tight(d)))),
-                h('div',{style:{fontSize:12,color:'var(--osv)'}},'Each week is checked as it saves. A week the program can\'t change keeps its plan, and you\'ll see why.'),
+            h('div',{style:{display:'flex',flexDirection:'column',gap:10}},fit===null?h('div',{style:{fontSize:13,color:'var(--osv)'}},'Checking each week…'):null,
+                draft.map(d=>h('div',{key:d.dayId+d.slotId,style:{fontSize:14}},describe(d,block,screen,true,fit?.map?[]:tight(d),fit?.map?.get(d)))),
+                h('div',{style:{fontSize:12,color:'var(--osv)'}},'Everything saves together, and Undo puts it all back. A week the program can\'t change keeps its plan, and you\'ll see why.'),
                 h(Button,{kind:'filled',full:true,onClick:()=>void save(),'data-save':'',style:{flex:'none',minHeight:52}},'Save '+draft.length+(draft.length===1?' change':' changes')))),
         sheet?.kind==='leave'&&h(Sheet,{title:'Leave without saving?',onClose:()=>setSheet(null)},
             h('p',null,draft.length+(draft.length===1?' edit':' edits')+' will be lost.'),
             h('div',{style:{display:'flex',gap:8}},h(OutlineButton,{onClick:()=>{setDraft([]);setSheet(null);onBack();}},'Discard'),h(Button,{kind:'filled',full:true,onClick:()=>setSheet(null)},'Keep editing'))),
         sheet?.kind==='discard'&&h(Sheet,{title:'Discard '+draft.length+(draft.length===1?' change?':' changes?'),onClose:()=>setSheet(null)},
             h('div',{style:{display:'flex',gap:8}},h(OutlineButton,{onClick:()=>setSheet(null)},'Keep'),h(Button,{kind:'filled',full:true,onClick:()=>{setDraft([]);setSheet(null);}},'Discard'))),
-        snack&&h(Snackbar,{text:snack,onClose:()=>setSnack('')}));
+        snack&&h(Snackbar,{text:snack,onClose:()=>setSnack(''),...(/ · saved$/.test(snack)?{action:'Undo',onAction:()=>{setSnack('');void undo();}}:{})}));
 }
 
-function describe(d,block,screen,long,tight=[]){
+function describe(d,block,screen,long,tight=[],refused){
     const v=d.values,parts=[];
     if(v.sets!=null)parts.push('sets → '+v.sets);if(v.reps)parts.push('reps → '+range(v.reps));if(v.rir!=null)parts.push('RIR → '+v.rir);
     if(v.rest!=null)parts.push('rest → '+fmt(v.rest));if(v.method)parts.push(METHODS[v.method]??words(v.method));
@@ -212,6 +300,7 @@ function describe(d,block,screen,long,tight=[]){
     return h(Fragment,null,h('b',null,d.name),' · '+parts.join(' · ')+' · '+scope,
         long&&d.scope==='block'&&(v.sets!=null||v.rir!=null)&&h('div',{style:{fontSize:12,color:'var(--osv)'}},'Sets and RIR shift by the same amount in each week, so the block\'s build-up stays.'),
         tight.length>0&&h('div',{style:{fontSize:12,color:'var(--e)'}},'Likely too long for your session in week'+(tight.length>1?'s '+tight.join(', '):' '+tight[0])+'. Those weeks would keep their plan.'),
+        refused?.length>0&&groupWeeks(refused).map(([w,y])=>h('div',{key:w,style:{fontSize:12,color:'var(--e)'}},'Week'+(w.includes(',')?'s ':' ')+w+' will keep their plan: '+y+'.')),
         d.why&&h('div',{style:{fontSize:12,color:'var(--e)'}},'Not saved: '+d.why));
 }
 
@@ -223,7 +312,7 @@ function Stepper({label,value,show=String,onDn,onUp,lock,name,was}){
         h('button',{type:'button','aria-label':'More '+label,disabled:!!lock||!onUp,onClick:onUp,className:'nx-obtn',style:{width:48,height:48,minWidth:48,padding:0,flex:'none',fontSize:20}},'+'));
 }
 
-function EditSheet({e,day,week,block,plan,screen,catalog,personal,cur,entry,i,onPut,onScope,onReset,onClose,onMove,onReplace}){
+function EditSheet({e,day,week,block,plan,screen,catalog,personal,cur,entry,i,onPut,onScope,onReset,onClose,onMove,onReplace,onAuto}){
     const b=manualProgramPrescriptionBounds(week,day,e,catalog),restOk=personal&&programRestEditable(week,day,e,catalog,plan),orderOk=personalExerciseOrderEditable(week,day,e,catalog);
     const lockRx=b?null:(e.reviewedPrescription||e.userOwned?'Already set by you for this week':'Set by the program for this lift');
     const lockRest=restOk?null:personal?'Fixed for this lift':'Rest edits need a program built from your own exercise list';
@@ -246,9 +335,11 @@ function EditSheet({e,day,week,block,plan,screen,catalog,personal,cur,entry,i,on
                 h(OutlineButton,{onClick:onReplace,'data-replace':''},'Replace…'),
                 h(OutlineButton,{disabled:!orderOk||i===0,onClick:()=>onMove(-1)},'Move up'),
                 h(OutlineButton,{disabled:!orderOk||i===day.exercises.length-1,onClick:()=>onMove(1)},'Move down'),
-                entry&&h(OutlineButton,{onClick:onReset},'Undo my edits')),
+                entry&&h(OutlineButton,{onClick:onReset},'Undo my edits'),
+                !entry&&e.userOwned&&e.reviewedPrescription&&h(OutlineButton,{onClick:onAuto,'data-auto':''},'Back to automatic')),
+            !entry&&e.userOwned&&e.reviewedPrescription&&h('div',{style:{fontSize:12,color:'var(--osv)'}},'Back to automatic hands week '+week.absoluteWeek+'\'s sets, reps and effort back to the program. Rest you set stays.'),
             !orderOk&&h('div',{style:{fontSize:12,color:'var(--osv)'}},'Order is fixed for this lift. Main lifts stay first.'),
-            h('div',{style:{fontSize:12,color:'var(--osv)'}},'Loads keep progressing from what you log. Nothing is saved until you review.'),
+            h('div',{style:{fontSize:12,color:'var(--osv)'}},'Sets, reps, effort and rest wait for Review. Replace, move and Back to automatic save right away, each with Undo. Loads keep progressing from what you log.'),
             h(Button,{kind:'filled',full:true,onClick:onClose,style:{flex:'none',minHeight:52,marginTop:8}},'Done')));
 }
 
@@ -277,28 +368,76 @@ function ReplaceSheet({session,screen,week,day,e,onClose,onDone}){
         msg&&h(Note,{tone:'ec'},msg));
 }
 
-function PairSheet({screen,week,day,groups,onClose,onPair,onUnpair}){
-    const [a,setA]=useState(null),[b,setB]=useState(null),[kind,setKind]=useState('superset'),[scope,setScope]=useState('block');
+function PairSheet({session,screen,week,block,day,groups,onClose,onPair,onUnpair}){
+    const [a,setA]=useState(null),[b,setB]=useState(null),[kind,setKind]=useState(null),[scope,setScope]=useState('block'),[cmp,setCmp]=useState(null);
     const free=day.exercises.filter(e=>!groups.some(g=>g.optionIds.includes(e.slotId)));
     const nm=id=>exerciseName(screen,day.exercises.find(e=>e.slotId===id)?.exerciseId);
+    const weekIds=scope==='block'?block.filter(w=>block.indexOf(w)>=block.indexOf(week)).map(w=>w.id):[week.id];
+    // Partners come from the engine's compatibility read: only pairs it would accept are offered.
+    useEffect(()=>{setB(null);setKind(null);setCmp(null);if(!a)return;let live=true;(async()=>{const s=await session.read();
+        const r=await session.readProgramPairCompatibility({workspaceRevision:s.workspaceRevision,weekIds,dayId:day.dayId,slotId:a});if(live)setCmp(r);})();
+        return ()=>{live=false;};},[a,scope]);
+    const ok=cmp?.status==='planned_pair_compatibility_ready',cands=ok?cmp.candidates.filter(c=>c.eligible):[];
+    const opts=cands.find(c=>c.slotId===b)?.options.filter(o=>o.eligible)??[];
+    const KIND={superset:'Superset · alternate sets',ordered_sequence:'One after the other'};
+    const pick=opts.find(o=>o.kind===kind)??null;
     return h(Sheet,{title:'Pair exercises',onClose},
         groups.length>0&&h(Fragment,null,h(Overline,null,'Paired now'),h(Grp,{label:'Pairs'},groups.map((g,i)=>h(Li,{key:g.id,title:String.fromCharCode(65+i)+' · '+g.optionIds.map(nm).join(' + '),
             sub:g.kind==='superset'?'Superset':'One after the other',trail:h(OutlineButton,{onClick:()=>onUnpair(g,scope)},'Unpair')})))),
-        h(Overline,null,'First'),h(Chips,{label:'First',value:a,onChange:v=>{setA(v);if(b===v)setB(null);},options:free.map(e=>({value:e.slotId,label:exerciseName(screen,e.exerciseId)}))}),
-        a&&h(Fragment,null,h(Overline,null,'Second'),h(Chips,{label:'Second',value:b,onChange:setB,options:free.filter(e=>e.slotId!==a).map(e=>({value:e.slotId,label:exerciseName(screen,e.exerciseId)}))})),
-        h(Overline,null,'How'),h(Chips,{label:'How',value:kind,onChange:setKind,options:[{value:'superset',label:'Superset · alternate sets'},{value:'ordered_sequence',label:'One after the other'}]}),
         h(Overline,null,'Applies to'),h(Chips,{label:'Applies to',value:scope,onChange:setScope,options:[{value:'week',label:'Week '+week.absoluteWeek+' only'},{value:'block',label:'Rest of block'}]}),
-        h('div',{style:{fontSize:12,color:'var(--osv)'}},'The program checks the two can be done together (equipment, muscles, rest).'),
-        h(Button,{kind:'filled',full:true,disabled:!a||!b,onClick:()=>onPair(a,b,kind,scope),'data-do-pair':''},'Pair'));
+        h(Overline,null,'First'),h(Chips,{label:'First',value:a,onChange:setA,options:free.map(e=>({value:e.slotId,label:exerciseName(screen,e.exerciseId)}))}),
+        a&&!cmp&&h('div',{style:{fontSize:13,color:'var(--osv)'}},'Checking which exercises fit with it…'),
+        a&&cmp&&!ok&&h(Note,{tone:'ec'},'Can\'t pair here: '+why(cmp.reason)),
+        a&&ok&&(cands.length?h(Fragment,null,h(Overline,null,'Second'),
+            h(Chips,{label:'Second',value:b,onChange:v=>{setB(v);const o=cands.find(c=>c.slotId===v)?.options.filter(x=>x.eligible)??[];setKind(o[0]?.kind??null);},
+                options:cands.map(c=>({value:c.slotId,label:exerciseName(screen,c.exerciseId)}))})):
+            h(Note,null,nm(a)+' can\'t be paired with anything on this day (equipment, muscles or rest).')),
+        b&&opts.length>0&&h(Fragment,null,h(Overline,null,'How'),h(Chips,{label:'How',value:kind,onChange:setKind,options:opts.map(o=>({value:o.kind,label:KIND[o.kind]??words(o.kind)}))})),
+        h(Button,{kind:'filled',full:true,disabled:!pick,onClick:()=>onPair(pick),'data-do-pair':''},'Pair'));
+}
+
+// Add / move / remove (finite plans): the engine's options read lists exactly the actions it
+// would accept for this block, with their reviewed edit; only those are offered. The read can take
+// several seconds, so it runs only when this sheet opens. Each action is reviewed again on tap.
+const TOPO_SCOPE={EXACT_UNISSUED_ORDINARY_TOPOLOGY_BLOCK_REQUIRED:'Only before this block has been edited, paired or started.',
+    EXACT_EXPLICIT_TOPOLOGY_RECIPE_REQUIRED:'Not available for this kind of program yet.',EXACT_FINITE_TOPOLOGY_SCOPE_REQUIRED:'Not available for this kind of program yet.'};
+function TopologySheet({session,screen,week,plan,onClose,onApply}){
+    const [o,setO]=useState(null),[add,setAdd]=useState(null),[sets,setSets]=useState(null);
+    useEffect(()=>{let live=true;(async()=>{const s=await session.read();
+        const r=await session.readProgramTopologyOptions({workspaceRevision:s.workspaceRevision,blockId:week.blockId});if(live)setO(r);})();return ()=>{live=false;};},[]);
+    const ok=o?.status==='program_topology_options_ready',dname=id=>dayLabel(week,id);
+    const days=ok?o.days:[];
+    const any=days.some(d=>d.canAdd||d.slots?.some(x=>x.canRemove||x.destinations?.some(y=>y.eligible)));
+    return h(Sheet,{title:'Add, move or remove',onClose},
+        !o?h('p',{style:{color:'var(--osv)'}},'Checking what fits this block… this can take a few seconds.'):
+        !ok||!any?h(Note,null,!ok?'Can\'t change exercises here: '+(TOPO_SCOPE[o.reason]??why(o.reason)):(TOPO_SCOPE[o.scopeReason]??'Nothing can be added, moved or removed in this block without breaking its volume or time limits.')):
+        h(Fragment,null,
+            h('div',{style:{fontSize:13,color:'var(--osv)'}},'Applies to every week of this block. Only changes that keep the block within its volume and time limits are shown.'),
+            days.map(d=>h(Grp,{key:d.dayId,label:dname(d.dayId)},[
+                ...(d.slots??[]).flatMap(x=>{const mv=(x.destinations??[]).filter(y=>y.eligible);if(!x.canRemove&&!mv.length)return [];
+                    return [h(Li,{key:x.slotId,title:exerciseName(screen,x.exerciseId),'data-topo-slot':x.slotId,
+                        trail:h('span',{style:{display:'flex',gap:6,flexWrap:'wrap',justifyContent:'flex-end'}},
+                            ...mv.map(y=>h(OutlineButton,{key:y.dayId,onClick:()=>onApply(exerciseName(screen,x.exerciseId)+' moved to '+dname(y.dayId),y.topologyEdit),'data-topo-move':y.dayId},'Move to '+dname(y.dayId))),
+                            x.canRemove&&h(OutlineButton,{key:'rm',onClick:()=>onApply(exerciseName(screen,x.exerciseId)+' removed',x.remove.topologyEdit),'data-topo-rm':''},'Remove'))})];}),
+                d.canAdd&&h(Li,{key:'add',role:'button',tabIndex:0,title:'Add an exercise',sub:d.addCandidates.length+' fit this day',onClick:()=>{setAdd(d);setSets(null);},'data-topo-add':d.dayId})])),
+            add&&h(Fragment,null,h(Overline,null,'Add to '+dname(add.dayId)),
+                h(Grp,{label:'Exercises that fit'},add.addCandidates.slice(0,30).map(c=>h(Li,{key:c.slotId,role:'button',tabIndex:0,'data-topo-cand':c.exerciseId,
+                    title:exerciseName(screen,c.exerciseId),sub:c.allowedSets.length===1?c.allowedSets[0]+' sets':c.allowedSets.join(' / ')+' sets',
+                    trail:sets?.slotId===c.slotId?h('span',{style:{color:'var(--p)',fontWeight:800}},'✓'):null,
+                    onClick:()=>setSets({slotId:c.slotId,exerciseId:c.exerciseId,n:c.allowedSets[0],allowed:c.allowedSets})}))),
+                sets&&sets.allowed.length>1&&h(Chips,{label:'Sets',value:sets.n,onChange:n=>setSets({...sets,n}),options:sets.allowed.map(n=>({value:n,label:n+' sets'}))}),
+                h(Button,{kind:'filled',full:true,disabled:!sets,'data-topo-do-add':'',
+                    onClick:()=>onApply(exerciseName(screen,sets.exerciseId)+' added to '+dname(add.dayId),{action:'add',blockId:week.blockId,dayId:add.dayId,exerciseId:sets.exerciseId,sets:sets.n,slotId:sets.slotId})},
+                    sets?'Add '+exerciseName(screen,sets.exerciseId)+' · '+sets.n+' sets':'Pick an exercise'))));
 }
 
 const groupWeeks=list=>{const m=new Map();for(const x of list)m.set(x.why,[...(m.get(x.why)??[]),x.w]);return [...m].map(([y,ws])=>[ws.join(', '),y]);};
 function ResultCard({result,onUndo,onDone}){
     const {done,kept,left}=result,n=done.length;
     return h(Note,{title:n?n+(n===1?' change saved':' changes saved'):'Nothing saved',
-        actions:[n?h(OutlineButton,{key:'u',onClick:onUndo},'Undo last'):null,h(OutlineButton,{key:'d',onClick:onDone},'Done')].filter(Boolean)},
+        actions:[n?h(OutlineButton,{key:'u',onClick:onUndo,'data-undo':''},result.atomic?'Undo all':'Undo last'):null,h(OutlineButton,{key:'d',onClick:onDone},'Done')].filter(Boolean)},
         done.map(x=>h('div',{key:'s'+x.d.slotId},'✓ '+x.d.name+' · week'+(x.saved.length>1?'s '+x.saved.join(', '):' '+x.saved[0]))),
         kept.map(x=>h('div',{key:'k'+x.d.slotId,style:{color:'var(--osv)'}},x.d.name+': '+groupWeeks(x.skipped).map(([w,y])=>'week'+(w.includes(',')?'s ':' ')+w+' kept as planned ('+y+')').join('; '))),
         left.length>0&&h('div',{style:{color:'var(--e)'}},left.length+(left.length===1?' change wasn\'t':' changes weren\'t')+' saved and '+(left.length===1?'is':'are')+' still in your draft.'),
-        n>0&&h('div',{style:{fontSize:12,color:'var(--osv)',marginTop:4}},'Undo reverses the most recent saved week only.'));
+        n>0&&!result.atomic&&h('div',{style:{fontSize:12,color:'var(--osv)',marginTop:4}},'Undo reverses the most recent saved week only.'));
 }

@@ -5,7 +5,7 @@ import {verifyBrowserEngineAuthority,verifyFreshAuthorityGenesis} from './browse
 
 import {ENGINE_WORKSPACE_DB,ENGINE_AUTHORITY_FENCE_KEY} from '../modules/app-storage-ownership.js';
 export const REWRITE_WORKSPACE_DB=ENGINE_WORKSPACE_DB;
-const STORE='workspace',KEY='current',UPDATE_BARRIER='app-update-write-barrier-v1';
+const STORE='workspace',KEY='current',UPDATE_BARRIER='app-update-write-barrier-v1',CODE_POINTER='app-update-code-pointer-rehearsal-v1';
 const fail=code=>{throw Object.assign(new Error(code),{code});};
 const valid=w=>w&&Number.isSafeInteger(w.revision)&&w.revision>=0&&
     Array.isArray(w.plans)&&w.plans.length<=1000&&
@@ -173,6 +173,41 @@ export async function openBrowserWorkspaceStore({indexedDB,ownership,authorityGu
         // Engine-owned primitive for a future reviewed update coordinator.
         // Caller must persist its random token in the verified update journal
         // BEFORE acquisition. Not wired to any UI or service worker yet.
+        // Rehearsal-only code selection metadata. No runtime reads this key
+        // as an executable authority yet. Every pointer transition is atomic
+        // with the exact existing workspace barrier and never writes KEY.
+        async transitionRehearsalCodePointer({expected,token,prior,next}={}){
+            expected=structuredClone(expected);prior=structuredClone(prior);next=structuredClone(next);
+            const id=x=>typeof x==='string'&&/^(stable|experimental)-[1-9][0-9]*-[a-f0-9]{40}$/.test(x);
+            const valid=x=>x?.schema===1&&id(x.active)&&id(x.previous)&&x.active!==x.previous&&
+                /^[a-f0-9]{64}$/.test(x.activeManifest??'')&&/^[a-f0-9]{64}$/.test(x.previousManifest??'')&&
+                x.workspaceSchema===1&&x.token===token&&['probation','healthy','rolled_back'].includes(x.state);
+            if(!/^[a-f0-9]{64}$/.test(token??'')||!valid(next)||
+                !Number.isSafeInteger(expected?.revision)||! /^[a-f0-9]{64}$/.test(expected?.fingerprint??''))
+                fail('INVALID_REHEARSAL_CODE_POINTER');
+            const samePair=prior&&next.active===prior.active&&next.previous===prior.previous&&
+                next.activeManifest===prior.activeManifest&&next.previousManifest===prior.previousManifest;
+            const reversed=prior&&next.active===prior.previous&&next.previous===prior.active&&
+                next.activeManifest===prior.previousManifest&&next.previousManifest===prior.activeManifest;
+            if(!(prior===null&&next.state==='probation'||valid(prior)&&prior.state==='probation'&&
+                (next.state==='healthy'&&samePair||next.state==='rolled_back'&&reversed)))
+                fail('INVALID_REHEARSAL_CODE_TRANSITION');
+            const w=await decode(await readRaw());
+            if(!w||w.workspace.activeWorkout||w.workspace.revision!==expected.revision||w.fingerprint!==expected.fingerprint)
+                return false;
+            return transaction('readwrite',(raw,store,finish,barrier)=>{
+                if(raw!==w.raw||barrier?.schema!==1||barrier.token!==token||
+                    barrier.revision!==expected.revision||barrier.fingerprint!==expected.fingerprint){finish(false);return;}
+                const r=store.get(CODE_POINTER);
+                r.onsuccess=()=>{
+                    try{
+                        current();
+                        if(JSON.stringify(r.result??null)!==JSON.stringify(prior)){finish(false);return;}
+                        store.put(next,CODE_POINTER);finish(true);
+                    }catch(e){store.transaction.abort();}
+                };
+            },true);
+        },
         async readAppUpdateBarrier(){
             return transaction('readonly',(raw,store,finish,barrier)=>finish(barrier===undefined?null:structuredClone(barrier)),true);
         },

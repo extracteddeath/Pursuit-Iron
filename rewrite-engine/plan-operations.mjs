@@ -472,6 +472,12 @@ export async function reviewPlanOperation(workspace,request){
         }
         return {...ordinary,retentionAttempt:{reason:retained.reason,detail:retained.detail}};
     }
+    if(retained.status==='operation_review'&&retained.proposal.plan.preferences?.exerciseIntents!==undefined){
+        const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
+        const audit=auditFutureExerciseIntent(retained.proposal.plan.preferences.exerciseIntents,
+            retained.proposal.plan.weeks.filter(w=>w.status==='planned'),EXERCISES);
+        if(audit.status!=='future_exercise_intent_audited')return fail(audit.reason,audit);
+    }
     return retained;
 }
 
@@ -1690,6 +1696,14 @@ async function reviewProgramTopologyEdit(workspace,request,source,cache=null){
                 construction.input.allowBodyweight,new Set(construction.input.excludedExerciseIds))||
             phase.visits.some(v=>v.dayId===q.dayId&&v.exerciseId===q.exerciseId))
             return fail('EXACT_ISOLATION_ADDITION_REQUIRED');
+        // Necessary bounds with the exact unchanged roster. If adding the
+        // requested sets already exceeds a hard weekly or day visit cap,
+        // no alternative solver allocation may make this exact edit fit.
+        // This shortcut is shared by Save and discovery, never a positive
+        // approximation or a relaxed cap.
+        if(block.some(w=>w.audit.workingSets+q.sets>phase.maximumWorkingSets||
+            w.sessions.find(s=>s.dayId===q.dayId)?.exercises.length>=day.maxVisits))
+            return fail('TOPOLOGY_DOSE_TIME_OR_CONSTRAINT_REVIEW_REQUIRED',{reason:'EXACT_ADDITION_HARD_CAP'});
         const p=visitPrescription(ex,'hypertrophy_isolation',phase.phase);
         if(!p)return fail('TOPOLOGY_ADDITION_PRESCRIPTION_UNAVAILABLE');
         phase.visits.push({id:q.slotId,dayId:q.dayId,exerciseId:q.exerciseId,requiredSets:q.sets,minimumVisitSets:q.sets,maximumSets:q.sets,
@@ -5261,6 +5275,11 @@ export async function applyPlanOperation(workspace,review,approval){
         if(p.workspaceRevision!==workspace.revision||p.workspaceFingerprint!==await fingerprint(workspace))
             return fail('STALE_REVIEW');
         const current=workspace.plans.find(x=>x.id===p.plan.id);
+        if(p.plan.preferences?.exerciseIntents!==undefined){
+            const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
+            const audit=auditFutureExerciseIntent(p.plan.preferences.exerciseIntents,p.plan.weeks.filter(w=>w.status==='planned'),EXERCISES);
+            if(audit.status!=='future_exercise_intent_audited')return fail(audit.reason,audit);
+        }
         if(p.operation!=='configure_coach_minor_auto'&&current?.continuous?.minorAutoEnabled!==p.plan.continuous?.minorAutoEnabled)
             return fail('SEPARATE_COACH_MINOR_AUTO_REVIEW_REQUIRED');
         if(current?.continuous&&hasAdvancedDoseControls(current.preferences)){

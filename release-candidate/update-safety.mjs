@@ -180,7 +180,29 @@ export async function openUpdateJournal(indexedDB){
         t.oncomplete=()=>resolve(removed);
         t.onabort=()=>reject(t.error??Error('UPDATE_DISCARD_ABORTED'));
     });
+    // Only the reversible, non-activation reservation states are accepted.
+    // Retain the exact encrypted backup and device key through interruption.
+    const transitionReservation=(expected,next)=>new Promise((resolve,reject)=>{
+        const t=db.transaction('updates','readwrite',{durability:'strict'}),s=t.objectStore('updates'),r=s.get('pending');let changed=false;
+        r.onsuccess=()=>{
+            if(JSON.stringify(r.result)!==JSON.stringify(expected))return;
+            const allowed=(expected?.state==='prepared'&&next?.state==='reserved')||
+                (expected?.state==='reserved'&&['prepared','locked'].includes(next?.state))||
+                (expected?.state==='locked'&&next?.state==='prepared');
+            const base=x=>{const {state,reservation,...rest}=x;return rest;};
+            if(!allowed||expected.schema!==1||next.schema!==1||
+                JSON.stringify(base(expected))!==JSON.stringify(base(next)))return;
+            const valid=x=>x.state==='prepared'?x.reservation===undefined:
+                x.reservation?.schema===1&&hex(x.reservation.token)&&
+                x.reservation.manifestFingerprint===x.proposal.manifestFingerprint&&
+                x.reservation.releaseId===x.proposal.toRelease;
+            if(!valid(expected)||!valid(next)||
+                (next.state==='locked'&&JSON.stringify(expected.reservation)!==JSON.stringify(next.reservation)))return;
+            s.put(structuredClone(next),'pending');changed=true;
+        };
+        t.oncomplete=()=>resolve(changed);t.onabort=()=>reject(t.error??Error('UPDATE_RESERVATION_ABORTED'));
+    });
     db.onversionchange=()=>db.close();
     return {read:()=>tx(false),readDeviceKey:()=>tx(false,undefined,undefined,'device-key'),
-        create:(r,key)=>tx(true,r,key),discardExact,close:()=>db.close()};
+        create:(r,key)=>tx(true,r,key),discardExact,transitionReservation,close:()=>db.close()};
 }

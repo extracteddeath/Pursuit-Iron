@@ -204,15 +204,36 @@ export function compileCoachPhase({plan,receipts,asOf,template,finishedWorkouts}
     // The next phase is constrained by its own audited phase policy.
     delete next.reviewedProductiveContinuation;
     return {status:'phase_compiled',input:{...structuredClone(template),phases:[next]},
-        evidence:{...selection,reviewedRestChoices,suspendedAmplifiers,action:'review_next_phase'}};
+        evidence:{...selection,reviewedRestChoices,suspendedAmplifiers,action:'review_next_phase',
+            ...(intents?.length?{semanticPhaseIntent:true}:{})}};
 }
 export function auditCoachPhase(weeks,selection,previous){
     if(!Array.isArray(weeks)||weeks.length!==selection.weeks||
         weeks.some(w=>w.phase!==selection.nextPhase))return refuse('PHASE_EXECUTABLE_MISMATCH');
     const previousSets=previous.sessions.flatMap(s=>s.exercises).reduce((n,e)=>n+e.sets,0);
     const peak=selection.nextPhase==='peak';
-    let last=null;
+    let last=null,previousWeek=null;
     for(const w of weeks){
+        // Independently verify realized semantic phase rows, not just
+        // the solver's selected option IDs. Reject an incompatible taper
+        // before approval, including a changed schedule/anchor identity,
+        // mismatched dose ledger or fragmented ordinary accessory dose.
+        // Older explicit and legacy phase review contracts are unchanged.
+        if(selection.semanticPhaseIntent===true){
+            const realized=w.sessions.flatMap(s=>s.exercises);
+            const actual=realized.reduce((n,e)=>n+e.sets,0);
+            if(w.audit?.status!=='pass'||w.audit.workingSets!==actual||
+                roster(w).size!==realized.length||
+                realized.some(e=>!int(e.sets,1,20)))
+                return refuse('SEMANTIC_PHASE_REALIZED_DOSE_MISMATCH',w.absoluteWeek);
+            if(realized.some(e=>['hypertrophy_isolation','hypertrophy_compound'].includes(e.prescription?.role)&&
+                e.sets<2&&!e.userOwned&&!e.protected&&!w.protectedSlotIds?.includes(e.slotId)))
+                return refuse('SEMANTIC_PHASE_FRAGMENTED_ACCESSORY_DOSE',w.absoluteWeek);
+            if(peak&&previousWeek&&(!comparableRoster(previousWeek,w)||
+                previousWeek.blockId!==w.blockId||w.weekInBlock!==previousWeek.weekInBlock+1||
+                w.absoluteWeek!==previousWeek.absoluteWeek+1))
+                return refuse('SEMANTIC_PHASE_REALIZED_TAPER_NOT_COMPARABLE',w.absoluteWeek);
+        }
         for(const suspended of selection.suspendedAmplifiers??[]){
             if(w.sessions.some(d=>d.dayId===suspended.dayId&&d.exercises.some(e=>
                 e.exerciseId===suspended.exerciseId&&e.prescription.advancedTechnique)))
@@ -233,7 +254,7 @@ export function auditCoachPhase(weeks,selection,previous){
             return refuse('PHASE_STRENGTH_EXPOSURE_CHANGED',w.absoluteWeek);
         if(sets*100<previousSets*(peak?45:65))return refuse('PHASE_PRODUCTIVE_DOSE_COLLAPSE',w.absoluteWeek);
         if(peak&&((last!==null&&sets>last)||sets>=previousSets))return refuse('PEAK_TAPER_NOT_PROGRESSIVE',w.absoluteWeek);
-        last=sets;
+        last=sets;previousWeek=w;
     }
     return {status:'phase_audit_pass'};
 }

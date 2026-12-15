@@ -143,7 +143,7 @@ export function independentMaintenanceScope(plan){
         peakRound.length>=2&&peakRound.length<=3;
     const phaseExit=weeks.findIndex(w=>w.coachPhaseDecision);
     const peakEnd=originalPeak?weeks.indexOf(peakRound.at(-1)):-1;
-    if(peakRound.length&&!originalPeak||phaseExit>=0&&(!originalPeak||phaseExit!==peakEnd+1||
+    if(peakRound.length&&!originalPeak||originalPeak&&peakEnd<weeks.length-1&&phaseExit!==peakEnd+1||phaseExit>=0&&(!originalPeak||phaseExit!==peakEnd+1||
         weeks.slice(phaseExit+1).some(w=>w.coachPhaseDecision)))return false;
     const actualLedger=w=>w.audit.ledgers.map(t=>[t.id,t.actual]).sort();
     return weeks.every((w,i)=>{
@@ -169,7 +169,7 @@ export function independentMaintenanceScope(plan){
                 d.sourceWeekId!==prior.id||!equal(d.evidenceWeekIds,[baseline.id,prior.id])||decision)return false;
         }
         if(!decision){
-            if(originalPeak&&i>peakEnd&&w.blockId===weeks[peakEnd+1]?.blockId){
+            if(originalPeak&&phaseExit===peakEnd+1&&i>peakEnd&&w.blockId===weeks[peakEnd+1]?.blockId){
                 const initial=weeks[w.weekInBlock-1];
                 return w.phase==='hypertrophy_accumulation'&&initial?.phase===w.phase&&
                     equal(w.sessions,initial.sessions)&&equal(w.audit,initial.audit)&&

@@ -754,6 +754,9 @@ async function reviewEarnedGzclpStage(workspace,request,source,refusal){
 async function reviewIndependentPeakExit(workspace,request,source){
     const refuse=detail=>fail('EXACT_INDEPENDENT_PEAK_EXIT_REQUIRED',detail);
     if(workspace.activeWorkout||!independentMaintenanceScope(source)||!source.calendar||source.calendar.mode!=='flexible'||
+        source.continuous.proposalSize!==undefined||source.calendar.entries.some(e=>e.recoveredSkips?.length)||
+        source.legacyContinuousRehearsal||source.legacyPercentageMigration||source.legacyQueuedRenewal||
+        source.trainingMaxBases?.length||source.percentageRecalibrations?.length||pendingLegacyQueue(workspace,source)||
         source.weeks.some(w=>w.status!=='completed'||w.coachPhaseDecision)||
         request.targetPolicyVersion!==source.policyVersion||request.predecessorWeekId!==source.weeks.at(-1).id||
         Object.keys(request).some(k=>!['operation','sourcePlanId','expectedWorkspaceRevision','expectedPlanRevision',
@@ -795,7 +798,8 @@ async function reviewIndependentPeakExit(workspace,request,source){
     next.calendar=calendar.calendar;next.constructionRecipe=await captureConstructionRecipe(next,saved.construction);
     if(!validPlannedCustomRows(next)||!validateWorkspace({...workspace,plans:workspace.plans.map(p=>p.id===source.id?next:p)}))return refuse('INVALID_RESULT');
     return envelopeReview(workspace,request,source,next,appended.map(w=>summarize(source.weeks.at(-1),w,saved.construction.input.catalog)),null,
-        {...transition,phaseSelection:selection,coachPhaseRequest:structuredClone(request),observedAdaptationCertified:true,mayAutoApply:false});
+        {...transition,phaseSelection:selection,coachPhaseRequest:structuredClone(request),customMaintenanceRequest:structuredClone(request),
+            observedAdaptationCertified:true,mayAutoApply:false});
 }
 async function reviewIndependentPeakExitReconstruction(workspace,request,source,saved,first){
     const refuse=detail=>fail('EXACT_INDEPENDENT_PEAK_EXIT_REPLAY_REQUIRED',detail);

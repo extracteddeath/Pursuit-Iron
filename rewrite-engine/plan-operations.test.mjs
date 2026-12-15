@@ -1316,6 +1316,13 @@ test('ordinary automatic finite block adds moves and removes an audited isolatio
     const open=()=>createTrainingScreenSession(createBrowserTrainingController(store),{today:()=> '2026-12-08',
         clock:()=>({wallMs:Date.parse('2026-12-08T15:00Z'),elapsedMs:0,timebaseId:'automatic-topology'}),
         newId:()=> 'automatic-topology-'+(++serial)});
+    const discovery=open();await discovery.read();
+    const beforeDiscovery=structuredClone(state),options=await discovery.readProgramTopologyOptions({workspaceRevision:state.revision,blockId});
+    assert.equal(options.status,'program_topology_options_ready',JSON.stringify({reason:options.reason,scopeReason:options.scopeReason}));
+    const offered=options.days.find(d=>d.dayId===selected.add.dayId)?.addCandidates.find(e=>e.exerciseId===selected.add.exerciseId);
+    assert.ok(offered?.allowedSets.includes(selected.add.sets),JSON.stringify({selected:selected.add,offered,scopeReason:options.scopeReason}));
+    assert.equal(writes,0);assert.deepEqual(state,beforeDiscovery);
+    console.log('M3E_AUTOMATIC_TOPOLOGY_OPTIONS',JSON.stringify({offeredExercise:offered.exerciseId,allowedSets:offered.allowedSets,readOnly:true}));
     const inventory={kind:'grid',unit:'lb',minimum:5,maximum:300,increment:5};
     const edits=[selected.add,selected.move,{action:'remove',blockId,slotId:selected.add.slotId}];
     let totalWorkouts=0,totalSets=0;
@@ -1519,4 +1526,31 @@ test('exported finite topology options are exact, read-only and require fresh co
     assert.ok(moved.exercises.some(e=>e.slotId===q.slotId));
     console.log('M3E_FINITE_TOPOLOGY_OPTIONS_FIXTURE',JSON.stringify({exactSetBounds:true,readOnly:true,staleRefused:true,
         mandatoryRemovalRefused:true,addMoveRemove:true,threeCommits:true,coldUndo:true}));
+});
+
+
+test('semantic exercise intent maps by day occurrence and defers recovery and strength without extra work',async()=>{
+    const {mapFutureExerciseIntents,constrainFutureExerciseVisits,auditFutureExerciseIntent,validFutureExerciseIntents}=await import('./future-exercise-intent.mjs');
+    const choices=[{action:'include',dayIntent:'upper',occurrence:2,exerciseId:'db_curl',role:'hypertrophy_isolation'},
+        {action:'exclude',dayIntent:'upper',occurrence:1,exerciseId:'db_curl',role:'hypertrophy_isolation'}];
+    const days=[{id:'new-upper-1',intent:'upper'},{id:'new-lower',intent:'lower'},{id:'new-upper-2',intent:'upper'}];
+    assert.equal(validFutureExerciseIntents([...choices,{...choices[0],action:'exclude'}]),false);
+    const mapped=mapFutureExerciseIntents(choices,days,EXERCISES);assert.equal(mapped.status,'future_exercise_intent_mapped');
+    assert.deepEqual(mapped.mapped.map(c=>c.dayId),['new-upper-2','new-upper-1']);
+    assert.equal(mapFutureExerciseIntents(choices,days.slice(0,2),EXERCISES).reason,'FUTURE_EXERCISE_DESTINATION_MAPPING_REQUIRED');
+    const visits=days.filter(d=>d.intent==='upper').map(d=>({id:d.id+':curl',dayId:d.id,exerciseId:'db_curl',role:'hypertrophy_isolation',
+        requiredSets:0,minimumVisitSets:2,maximumSets:4}));
+    const before=structuredClone(visits),compiled=constrainFutureExerciseVisits(choices,days,EXERCISES,visits);
+    assert.equal(compiled.status,'future_exercise_intent_constrained');assert.deepEqual(visits,before);
+    assert.equal(compiled.visits.length,1);assert.equal(compiled.visits[0].dayId,'new-upper-2');assert.equal(compiled.visits[0].requiredSets,2);
+    assert.equal(constrainFutureExerciseVisits(choices,days,EXERCISES,[{...visits[0],requiredSets:2},visits[1]]).reason,'FUTURE_EXERCISE_REQUIRED_VISIT');
+    const productive={id:'new-block-week',phase:'hypertrophy_accumulation',sessions:days.map(d=>({dayId:d.id,intent:d.intent,
+        exercises:d.id==='new-upper-2'?[{slotId:'new-slot',exerciseId:'db_curl',sets:3,prescription:{role:'hypertrophy_isolation'}}]:[]}))};
+    const recovery={id:'recovery',phase:'recovery',sessions:[]},peak={id:'peak',phase:'peak',sessions:[]};
+    const audit=auditFutureExerciseIntent(choices,[productive,recovery,peak],EXERCISES);
+    assert.equal(audit.status,'future_exercise_intent_audited');assert.equal(audit.applied.length,1);assert.equal(audit.deferred.length,2);
+    const changed=structuredClone(productive);changed.sessions[2].exercises=[];
+    assert.equal(auditFutureExerciseIntent(choices,[changed],EXERCISES).reason,'FUTURE_EXERCISE_REVIEW_REQUIRED');
+    console.log('M3E_SEMANTIC_EXERCISE_INTENT_MAPPING',JSON.stringify({occurrenceMapping:true,duplicateRefused:true,protectedRefused:true,
+        recoveryPeakDeferred:true,missingProductiveRefused:true}));
 });

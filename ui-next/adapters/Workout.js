@@ -599,6 +599,20 @@ export class WorkoutAdapter extends Adapter{
         this.setState({swap:{...this.state.swap,loading:false,options:r?.options??[],sets:r?.sets,preserved:r?.preservedSets??0,
             err:r?.status==='live_substitution_options_ready'?(r.options.length?'':'No alternative fits this slot with the equipment you have.'):(why??'Can\'t swap · '+words(r?.reason))}});
     }
+    // Add an exercise for today only (readLiveAdditionOptions → reviewLiveExerciseAddition
+    // → acceptLiveExerciseAddition). Reuses the swap sheet; defaults come from the
+    // option (rep range low end, RIR, rest), 3 sets; the review shows the dose change.
+    async openAddEx(){
+        const s=this.screen,a=this.active;
+        this.setState({sheet:'swap',swap:{mode:'add',loading:true,options:[],sel:null,raw:{},review:null,err:''}});
+        const r=await this.ev2(()=>this.session.readLiveAdditionOptions({workspaceRevision:s.workspaceRevision,workoutRevision:a.revision}));
+        const have=new Set(a.rows.map(x=>x.identity.exerciseId));
+        const why={LIVE_ADDITION_REQUIRES_AUDITED_PRODUCTIVE_SESSION:'Extra exercises can be added in building weeks of a planned program.',
+            LIVE_ADDITION_REQUIRES_ORDINARY_WORKOUT:'This workout has a special structure (supersets, techniques or percentages), so extra exercises can’t be added.',
+            LIVE_ADDITION_REQUIRES_UNRESTRICTED_WORKOUT:'Not while an injury report is active.',LIVE_ADDITION_EXACT_GYM_REQUIRED:'Set up this gym first; extra exercises need registered equipment.'}[r?.reason];
+        const opts=(r?.options??[]).filter(o=>!have.has(o.exerciseId)).slice(0,30);
+        this.setState({swap:{...this.state.swap,loading:false,options:opts,err:r?.status==='live_addition_options_ready'?(opts.length?'':'Nothing else fits with this gym’s equipment.'):(why??'Can’t add · '+words(r?.reason))}});
+    }
     swapChoice(){
         const w=this.state.swap,o=w?.options[w.sel];if(!o)return null;
         const load=Number(w.raw.load);
@@ -611,16 +625,37 @@ export class WorkoutAdapter extends Adapter{
             return {choice:{sourceSlotId:w.source,exerciseId:o.exerciseId,gymId:o.gymId,equipmentInstanceId:o.equipmentInstanceId,attachmentId:o.attachmentId,unit:o.unit,load,manualInventory:{kind:'exact',unit:o.unit,loads}}};
         }
         if(!o.loads.includes(load))return {bad:'Pick a starting weight this equipment can make'};
+        if(w.mode==='add')return {choice:{exerciseId:o.exerciseId,gymId:o.gymId,equipmentInstanceId:o.equipmentInstanceId,attachmentId:o.attachmentId,unit:o.unit,load,
+            sets:3,reps:o.reps?.[0]??10,rir:o.rir??2,restSeconds:o.restSeconds??90}};
         return {choice:{sourceSlotId:w.source,exerciseId:o.exerciseId,gymId:o.gymId,equipmentInstanceId:o.equipmentInstanceId,attachmentId:o.attachmentId,unit:o.unit,load}};
     }
     async swapReview(){
         const c=this.swapChoice();if(!c)return;
         if(c.bad){this.setState({swap:{...this.state.swap,err:c.bad}});return;}
+        if(this.state.swap.mode==='add'){
+            const r=await this.ev2(()=>this.session.reviewLiveExerciseAddition({workspaceRevision:this.screen.workspaceRevision,workoutRevision:this.active.revision,choice:c.choice}));
+            const ok=r?.status==='live_exercise_addition_review';
+            this.setState({swap:{...this.state.swap,review:ok?r:null,err:ok?'':'Not allowed · '+words(r?.reason)}});return;
+        }
         const r=await this.ev2(()=>this.session.reviewLiveSubstitution({workspaceRevision:this.screen.workspaceRevision,workoutRevision:this.active.revision,choice:c.choice}));
         this.setState({swap:{...this.state.swap,review:r?.status==='live_substitution_review'?r:null,err:r?.status==='live_substitution_review'?'':'Not allowed · '+words(r?.reason)}});
     }
     async swapAccept(){
         let rv=this.state.swap?.review;if(!rv)return;
+        if(this.state.swap.mode==='add'){
+            let r=await this.run(()=>this.session.acceptLiveExerciseAddition({workspaceRevision:this.screen.workspaceRevision,review:rv,accepted:true}));
+            // Clock reference changed: recover, re-review the same choice, apply only if identical.
+            if(r?.reason==='WORKOUT_CLOCK_REVIEW_REQUIRED'&&await this.recover()){
+                const {slotId,...choice}=rv.choice;
+                const again=await this.run(()=>this.session.reviewLiveExerciseAddition({workspaceRevision:this.screen.workspaceRevision,workoutRevision:this.active.revision,choice:{...choice,exerciseId:rv.identity.exerciseId,
+                    gymId:rv.identity.gymId,equipmentInstanceId:rv.identity.equipmentInstanceId,attachmentId:rv.identity.attachmentId}}),{refresh:false});
+                const same=again?.status==='live_exercise_addition_review'&&JSON.stringify([again.identity.exerciseId,again.choice.load,again.choice.sets,again.choice.reps])===JSON.stringify([rv.identity.exerciseId,rv.choice.load,rv.choice.sets,rv.choice.reps]);
+                if(!same){this.setState({swap:{...this.state.swap,review:again?.status==='live_exercise_addition_review'?again:null,err:'The workout changed. Check the addition again.'}});return;}
+                rv=again;r=await this.run(()=>this.session.acceptLiveExerciseAddition({workspaceRevision:this.screen.workspaceRevision,review:rv,accepted:true}));
+            }
+            if(r?.status!=='training_ready'){this.setState({swap:{...this.state.swap,err:'Not added · '+words(r?.reason)}});return;}
+            this.setState({sheet:null,swap:null});this.snack('Added for today. Your program isn’t changed.');return;
+        }
         let r=await this.run(()=>this.session.acceptLiveSubstitution({workspaceRevision:this.screen.workspaceRevision,review:rv,accepted:true}));
         // The clock reference changed: recover, then re-review the same choice.
         // Apply only if the engine's review is the same swap the athlete approved.
@@ -654,19 +689,20 @@ export class WorkoutAdapter extends Adapter{
     }
     swapVals(ex){
         const w=this.state.swap,setW=o=>this.setState({swap:{...this.state.swap,...o,review:null,err:''}});
-        if(!w)return {alts:[],scopes:[],swapSelOn:false,swapErrOn:false,swapErr:'',swapNote:''};
+        if(!w)return {swRevT:'Review swap',swGoT:'Swap for today',alts:[],scopes:[],swapSelOn:false,swapErrOn:false,swapErr:'',swapNote:''};
         const o=w.options[w.sel],unit=o?.unit??'lb';
         const loadsTxt=o&&!o.requiresManualInventory?(o.loads.length>6?o.loads[0]+'–'+o.loads.at(-1)+' '+unit:o.loads.join(' · ')+' '+unit):'';
         const field=k=>({v:w.raw[k]??'',set:e=>setW({raw:{...w.raw,[k]:e.target.value}})});
         return {
             scopes:[],
             alts:w.options.map((x,i)=>({rank:i+1,n:x.name,tint:i===w.sel?'var(--p)':'var(--sch)',
-                why:x.requiresManualInventory?'Not set up at your gym · you confirm the weights':(x.gymLabel??'')+(x.equipmentLabel?' · '+x.equipmentLabel:''),
+                why:w.mode==='add'?[x.equipmentLabel&&x.equipmentLabel!=='Standard'?x.equipmentLabel:null,x.reps?x.reps.join('–')+' reps':null,x.gymLabel].filter(Boolean).join(' · '):x.requiresManualInventory?'Not set up at your gym · you confirm the weights':(x.gymLabel??'')+(x.equipmentLabel?' · '+x.equipmentLabel:''),
                 start:i===w.sel?'selected':'',pick:()=>setW({sel:i,raw:{}})})),
-            swapNote:w.loading?'Finding alternatives…':(w.preserved?w.preserved+' logged set'+(w.preserved===1?'':'s')+' stay with '+ex.n+'; ':'')+(w.sets?w.sets+' set'+(w.sets===1?'':'s')+' move to the swap.':''),
+            swapNote:w.mode==='add'?(w.loading?'Finding exercises…':'Pick one, then a starting weight. 3 sets for today; add or remove sets afterwards.'):w.loading?'Finding alternatives…':(w.preserved?w.preserved+' logged set'+(w.preserved===1?'':'s')+' stay with '+ex.n+'; ':'')+(w.sets?w.sets+' set'+(w.sets===1?'':'s')+' move to the swap.':''),
             swapSelOn:!!o,swapSelName:o?.name??'',swapLogical:!!o?.requiresManualInventory,swapLoadsTxt:loadsTxt?'This equipment can load '+loadsTxt:'',
             swapUnit:unit,swFrom:field('from'),swTo:field('to'),swStep:field('step'),swLoad:field('load'),
-            swapReviewOn:!!w.review,swapReviewTxt:w.review?(w.review.sourceRowIds?.length??0)+' sets of '+ex.n+' → '+o?.name+' at '+w.review.choice.load+' '+unit+' to start · today only':'',
+            swapReviewOn:!!w.review,swapReviewTxt:w.review&&w.mode==='add'?o?.name+' · '+w.review.choice.sets+' × '+w.review.choice.reps+' at '+w.review.choice.load+' '+unit+' · RIR '+w.review.choice.rir+' · today only. Working sets '+w.review.audit.beforeSets+' → '+w.review.audit.afterSets+'.':w.review?(w.review.sourceRowIds?.length??0)+' sets of '+ex.n+' → '+o?.name+' at '+w.review.choice.load+' '+unit+' to start · today only':'',
+            swRevT:w.mode==='add'?'Review addition':'Review swap',swGoT:w.mode==='add'?'Add for today':'Swap for today',
             swapReview:()=>void this.swapReview(),swapAccept:()=>void this.swapAccept(),
             swapErrOn:!!w.err,swapErr:w.err??''
         };
@@ -680,7 +716,7 @@ export class WorkoutAdapter extends Adapter{
     sheetVals(ex,list,a,{doneAll,workAll,vol,allDone,elapsedS,title,best,exDone,exWork,unit,labels}){
         const st=this.state,sh=st.sheet,sk=(k,o)=>this.setState({sheet:k,...(o||{})});
         const pend=ex.rows.filter(r=>r.status==='pending');
-        const titles={hurt:[st.hurtStage==='load'?'Lighter today: pick a weight':st.hurtRv?'Protect the rest of '+ex.n+'?':'Something hurt?',ex.n],swap:['Swap for today',ex.n],ex:[ex.n,(ex.method?(METHODS[ex.method]??words(ex.method)):'')],level:['Level remaining sets',ex.n],pin:['Pinned for '+ex.n,'A note shown every time you do this exercise'],
+        const titles={hurt:[st.hurtStage==='load'?'Lighter today: pick a weight':st.hurtRv?'Protect the rest of '+ex.n+'?':'Something hurt?',ex.n],swap:st.swap?.mode==='add'?['Add an exercise','Today only']:['Swap for today',ex.n],ex:[ex.n,(ex.method?(METHODS[ex.method]??words(ex.method)):'')],level:['Level remaining sets',ex.n],pin:['Pinned for '+ex.n,'A note shown every time you do this exercise'],
             notes:['Session notes','Saved with this workout'],leave:['Leave this workout?',doneAll+' sets logged so far'],opts:['Workout options','Applies to this device'],
             fin:[st.saved?'Workout saved':(allDone?'Finish workout':'Finish early?'),title+' · '+fmt(elapsedS)],add:['Add to this workout',ex.n],
             type:['Set',ex.n+' · set type'],why:['Why this prescription',ex.n],prog:['Exercise progression',ex.n],exmenu:[ex.n,'Exercise options for today']};
@@ -784,7 +820,8 @@ export class WorkoutAdapter extends Adapter{
             addTypes:[{k:'W',t:'Working set',d:'One more set after the last one',tint:'var(--pc)',tfg:'var(--opc)',
                 pick:async()=>{const s=this.screen;const rv=await this.run(()=>this.session.reviewLiveSetAddition({workspaceRevision:s.workspaceRevision,workoutRevision:a.revision,slotId:ex.slotId}),{refresh:false});
                     if(!rv?.status?.endsWith('review')){this.fail(rv,'Can\'t add a set');return;}
-                    const r=await this.run(()=>this.session.acceptLiveSetAddition({review:rv,accepted:true}));if(!this.fail(r,'Set not added'))this.setState({sheet:null});}}],
+                    const r=await this.run(()=>this.session.acceptLiveSetAddition({review:rv,accepted:true}));if(!this.fail(r,'Set not added'))this.setState({sheet:null});}},
+                {k:'E',t:'Exercise',d:'Extra work for today only',tint:'var(--tc)',tfg:'var(--otc)',pick:()=>void this.openAddEx()}],
             ssSuggest:false
         };
     }

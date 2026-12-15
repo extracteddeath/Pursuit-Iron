@@ -152,7 +152,7 @@ async function captureConstructionRecipe(plan,construction,verifiedCatalog=null)
     // recipe input. Avoid cloning that large read-only catalog. Only the
     // private verified discovery caller may reuse its exact fingerprint.
     const {catalog,...rest}=construction.input,input=structuredClone(rest);
-    const catalogFingerprint=verifiedCatalog?.catalog===catalog?
+    const catalogFingerprint=verifiedCatalog&&verifiedCatalog.catalog===catalog?
         verifiedCatalog.fingerprint:await fingerprint(catalog);
     for(const key of ['predecessorWeek','retentionWeeks','lockedWeeks','retainProtectedPredecessor','retainExactMaintenancePredecessor','swapRetentionWeeks','carryPairPredecessor'])
         delete input[key];

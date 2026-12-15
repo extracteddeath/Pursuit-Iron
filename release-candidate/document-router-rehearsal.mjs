@@ -103,8 +103,12 @@ self.addEventListener('message',e=>{
                 // signed bootstrap is trusted code; this is not an XSS boundary.
                 const receipt={schema:1,documentId:client.id,releaseId:pinned.releaseId,token:pointer.token,
                     manifestFingerprint:pinned.manifestFingerprint,state:e.data.state,revision,fingerprint,
-                    pointerState:pointer.state};
-                await pin('boot:'+pointer.token+':'+pinned.releaseId,receipt);
+                    pointerState:pointer.state,observedAt:Date.now()};
+                // Only the probation report can resolve the pending release.
+                // Ordinary cold boots after selection have distinct document
+                // receipts and cannot overwrite that historical outcome.
+                const receiptKey=pointer.state==='probation'?'boot:'+pointer.token+':'+pinned.releaseId:'boot-document:'+client.id;
+                await pin(receiptKey,receipt);
                 e.ports[0].postMessage({recorded:true,releaseId:pinned.releaseId});
             }else e.ports[0].postMessage({releaseId:pinned.releaseId,committed:true,rehearsal:true});
         }catch{e.ports[0].postMessage({committed:false});}

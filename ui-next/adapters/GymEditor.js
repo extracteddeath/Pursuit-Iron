@@ -5,7 +5,8 @@
 // reviewGymChange({registryRevision, gyms, defaultGymId}) → acceptGymChange),
 // approved with a second tap. Adding a movement registers it with one of the
 // gym's existing stocks — nothing about the equipment is invented.
-// Machine variants and the inventory editor (s1, Inventory) aren't ported.
+// Machine variants: tapping a lift adds another setup (B, C…) after review; labels and
+// attachments aren't editable yet. The inventory editor (s1, Inventory) isn't ported.
 import {Adapter} from '../board.js';
 import {exerciseName} from '../models/today.mjs';
 import {EXERCISES} from '../../modules/next-engine/exercise-db.js';
@@ -56,7 +57,14 @@ export class GymEditorAdapter extends Adapter{
             movesTitle:gym.movements.length+' exercises set up here',
             moves:gym.movements.slice().sort((a,b)=>exerciseName(this.screen,a.exerciseId).localeCompare(exerciseName(this.screen,b.exerciseId))).map(m=>({
                 n:exerciseName(this.screen,m.exerciseId),d:m.variants.map(v=>v.id+': '+(v.label??'')+' · '+stockLabel(v.stockId)+(v.active?'':' · off')).join(' · '),
-                open:()=>set({toast:exerciseName(this.screen,m.exerciseId)+' · '+m.variants.length+' variant'+(m.variants.length===1?'':'s')})})),
+                // Tap: add another registered setup for this lift (machine B, C…), loading from the
+                // selected stock or the first setup's. Equipment switch in a workout picks between them.
+                open:()=>{const used=new Set(m.variants.map(v=>v.id)),id='ABCDEFGHIJ'.split('').find(x=>!used.has(x));
+                    if(!id){set({toast:'This lift already has 10 setups.'});return;}
+                    const sid=S.stock??m.variants[0]?.stockId,n=exerciseName(this.screen,m.exerciseId);
+                    void this.change('var:'+m.exerciseId+':'+id,'Add setup '+id+' for '+n+' (loads from '+stockLabel(sid)+')',gs=>{
+                        const mm=gs[gi].movements.find(x=>x.exerciseId===m.exerciseId);
+                        mm.variants.push({id,label:'Setup '+id,stockId:sid,active:true,attachments:['none'],defaultAttachmentId:'none'});});}})),
             addLbl:S.adding?'Done':'Add exercise',
             a:{b0:()=>{},b1:()=>{},b2:()=>{},b3:()=>set({adding:!S.adding}),b4:()=>{if(isDef){set({toast:'The default gym can’t be archived.'});return;}set({s:3});},
                 b5:()=>{},b6:()=>void this.change('archive','Archive '+gym.label,gs=>{gs[gi].active=false;}).then(ok=>{if(ok)this.ctx.go('Gyms');}),b7:()=>set({s:0,pending:null})},

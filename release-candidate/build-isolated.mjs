@@ -6,8 +6,8 @@ import {resolve,dirname,relative,join} from 'node:path';
 import {releaseRuntimeFiles,withPreloads} from '../scripts/module-graph.mjs';
 import {metadata,signManifest,verifyPackage,safePath,sha256} from './package-integrity.mjs';
 import {workerSource} from './offline-worker-template.mjs';
-const [outArg,origin,channel,keyPath,pubPath]=process.argv.slice(2);
-if(!outArg||!keyPath||!pubPath||!['stable','experimental'].includes(channel))throw Error('USAGE: build-isolated.mjs OUT LOOPBACK_ORIGIN CHANNEL SIGNING_KEY PINNED_PUBLIC_KEY');
+const [outArg,origin,channel,keyPath,pubPath,sequenceArg]=process.argv.slice(2),sequence=Number(sequenceArg);
+if(!outArg||!keyPath||!pubPath||!['stable','experimental'].includes(channel)||!Number.isSafeInteger(sequence)||sequence<1)throw Error('USAGE: build-isolated.mjs OUT LOOPBACK_ORIGIN CHANNEL SIGNING_KEY PINNED_PUBLIC_KEY SEQUENCE');
 const u=new URL(origin);
 if(u.origin!==origin||!['localhost','127.0.0.1','[::1]'].includes(u.hostname)||u.protocol!=='http:'||!u.port)
     throw Error('LOCAL_REHEARSAL_ORIGIN_REQUIRED');
@@ -16,7 +16,7 @@ const repo=git('rev-parse','--show-toplevel'),out=resolve(outArg);
 if(!relative(repo,out).startsWith('../')||existsSync(out))throw Error('NEW_OUTPUT_OUTSIDE_REPOSITORY_REQUIRED');
 if(git('status','--porcelain','--untracked-files=no'))throw Error('CLEAN_TRACKED_SOURCE_REQUIRED');
 process.chdir(repo);
-const sourceCommit=git('rev-parse','HEAD'),releaseId=channel+'-'+sourceCommit;
+const sourceCommit=git('rev-parse','HEAD'),releaseId=channel+'-'+sequence+'-'+sourceCommit;
 const privateKey=readFileSync(resolve(keyPath)),publicKey=readFileSync(resolve(pubPath));
 const original=readFileSync('index.html','utf8'),runtime=releaseRuntimeFiles(original);
 const tracked=new Set(git('ls-files','-z').split('\0').filter(Boolean));
@@ -54,13 +54,20 @@ if(location.origin!==${JSON.stringify(origin)}||location.pathname!=='/'){
     if(!navigator.serviceWorker.controller){
         await new Promise(resolve=>navigator.serviceWorker.addEventListener('controllerchange',resolve,{once:true}));
     }
+    const described=await new Promise((resolve,reject)=>{
+        const port=new MessageChannel(),timer=setTimeout(()=>reject(Error('RELEASE_WORKER_UNAVAILABLE')),10000);
+        port.port1.onmessage=e=>{clearTimeout(timer);port.port1.close();resolve(e.data);};
+        navigator.serviceWorker.controller.postMessage({type:'RC_DESCRIBE'},[port.port2]);
+    });
+    if(described?.releaseId!==${JSON.stringify(releaseId)}||described.committed!==true)
+        throw Error('EXACT_RELEASE_WORKER_REQUIRED');
     await import('./modules/main.js');
 }
 `);
 const assets=metadata(out,[...files,'index.html','manifest.webmanifest','candidate-bootstrap.mjs']);
 writeFileSync(join(out,'sw.js'),workerSource({origin,releaseId,assets}));
 const signed={schema:1,kind:'isolated-rehearsal',publishAllowed:false,channel,origin,sourceCommit,releaseId,
-    files:metadata(out,[...Object.keys(assets),'sw.js'])};
+    sequence,workspaceSchema:1,readableWorkspaceSchemas:[1],files:metadata(out,[...Object.keys(assets),'sw.js'])};
 writeFileSync(join(out,'candidate-release.json'),JSON.stringify(signManifest(signed,privateKey))+'\n');
 verifyPackage(out,publicKey,{origin,channel,sourceCommit});
 console.log('IRON_ISOLATED_PACKAGE',JSON.stringify({sourceCommit,releaseId,files:Object.keys(signed.files).length,

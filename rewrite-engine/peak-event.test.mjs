@@ -263,3 +263,16 @@ test('a skipped penultimate productive exposure cannot borrow an earlier complet
     console.log('M3E_PEAK_EVENT_SKIPPED_PRODUCTIVE',JSON.stringify({actualEarlierWorkout:true,exactCalendarSkip:true,
         actualTaperWorkout:true,noEarlierFallback:true,testRefused:true,immutable:true}));
 });
+
+
+test('strength test day export is built from 25 actual workouts and an aligned event, not fabricated readiness',async()=>{
+    const {buildAcceptanceFixture}=await import('./test-fixtures/export-fixture.mjs');
+    const fixture=await buildAcceptanceFixture('peak_event','strength_test_day');
+    assert.equal(fixture.synthetic,true);assert.equal(fixture.today,'2027-02-05');
+    assert.equal(fixture.workspace.finishedWorkouts.length,25);
+    assert.ok(fixture.workspace.plans[0].weeks.every(w=>w.status==='completed'));
+    assert.equal(fixture.strengthTestPreview.status,'event_strength_test_review');
+    assert.equal(fixture.strengthTestPreview.target.reps,1);assert.equal(fixture.strengthTestPreview.target.rir,2);
+    assert.equal(fixture.strengthTestPreview.testAutomaticallyAuthorized,false);
+    console.log('M3E_STRENGTH_TEST_DAY_FIXTURE',JSON.stringify({actualWorkouts:25,eventAligned:true,submaximalOnly:true,readOnly:true}));
+});

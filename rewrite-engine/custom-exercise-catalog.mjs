@@ -215,8 +215,13 @@ export function reviewPlannedCustomCatalog(workspace,source,construction){
     const strengthContinuation=!!source?.continuous&&input.phases?.length===1&&input.phases[0].weeks===1&&
         productive?.phase==='strength_accumulation'&&productive.status==='completed'&&exit?.status==='completed'&&
         validPlannedCustomRows(source);
+    // Finite, explicitly authored independent isolation can accompany
+    // ordinary canonical strength work. It is not a main strength lift,
+    // an automatic ranking candidate or a permission to adapt phases.
+    const finiteIndependentStrength=!source?.continuous&&!!independentChoices?.length&&
+        !source?.archivedBlocks?.length;
     if(construction.kind!=='explicit'||workspace.activeWorkout||!ids.length||
-        !Array.isArray(input.phases)||input.phases.some(p=>!['foundation','hypertrophy_accumulation','mixed_accumulation',...(source?.continuous?['recovery']:[]),...(strengthContinuation?['strength_accumulation']:[])].includes(p.phase)||!Array.isArray(p.visits)))
+        !Array.isArray(input.phases)||input.phases.some(p=>!['foundation','hypertrophy_accumulation','mixed_accumulation',...(source?.continuous?['recovery']:[]),...(strengthContinuation||finiteIndependentStrength?['strength_accumulation']:[])].includes(p.phase)||!Array.isArray(p.visits)))
         return {status:'custom_scope_unresolved'};
     const available=source?.customCatalogSnapshots??(liveCustomExerciseSnapshots(workspace,{includeIndependent:!!independentChoices})??[])
         .flatMap(s=>s.schemaVersion===2?[independentPlannedSnapshot(s,independentChoices?.find(q=>q.exerciseId===s.entry.id))].filter(Boolean):[s]);
@@ -225,6 +230,10 @@ export function reviewPlannedCustomCatalog(workspace,source,construction){
     if(snapshots.some(s=>!s)||source?.customCatalogSnapshots&&!equal(snapshots,source.customCatalogSnapshots)||
         !equal(planCustomCatalog({customCatalogSnapshots:snapshots},source?catalog:EXERCISES),catalog))return {status:'custom_scope_unresolved'};
     if(!equal(snapshots.filter(s=>s.schemaVersion===3).map(s=>s.planning),independentChoices??[]))
+        return {status:'custom_scope_unresolved'};
+    if(finiteIndependentStrength&&input.phases.some(p=>p.phase==='strength_accumulation'&&
+        p.visits.some(v=>customId(v.exerciseId)&&(snapshots.find(s=>s.entry.id===v.exerciseId)?.schemaVersion!==3||
+            v.progressionSelection!==undefined||v.reviewedRestSeconds!==undefined||v.effortContext!==undefined))))
         return {status:'custom_scope_unresolved'};
     const visits=input.phases.flatMap(p=>p.visits.filter(v=>customId(v.exerciseId)));
     if(ids.some(id=>!visits.some(v=>v.exerciseId===id))||visits.some(v=>{
@@ -411,11 +420,25 @@ export function validPlannedCustomRows(plan){
                 w.phase==='hypertrophy_accumulation'&&!w.coachPhaseDecision&&!w.coachRecoveryDecision)&&
             validReviewedPersonalMethodRest(w,e);
     };
+    // Ordinary finite strength accessory: independently derive the exact
+    // phase prescription from the validated catalog and block duration.
+    // A stored role, set count or arbitrary RIR alone is not authority.
+    const finiteIndependentStrengthRow=({w,s,e})=>{
+        const snapshot=plan.customCatalogSnapshots.find(x=>x.entry.id===e.exerciseId);
+        const block=history.filter(x=>x.blockId===w.blockId);
+        if(plan.continuous||plan.archivedBlocks?.length||w.phase!=='strength_accumulation'||
+            snapshot?.schemaVersion!==3||w.coachPhaseDecision||w.coachRecoveryDecision||
+            e.userOwned||e.protected||e.reviewedPrescription||w.reviewedPairEdit||
+            s.executionGroups?.some(g=>g.optionIds.includes(e.slotId))||
+            !block.length||block.some((x,i)=>x.phase!==w.phase||x.weekInBlock!==i+1))return false;
+        const expected=visitPrescription(snapshot.entry,'hypertrophy_isolation',w.phase,w.weekInBlock,block.length);
+        return !!expected&&equal(e.prescription,expected);
+    };
     return rows.every(({w,s,e})=>ids.has(e.exerciseId)&&e.sets>=2&&validComposedRest({w,e})&&
         (['foundation','mixed_accumulation'].includes(w.phase)||
             w.phase==='hypertrophy_accumulation'&&(history.find(p=>p.blockId===w.blockId)?.coachPhaseDecision?.fromPhase!=='peak'||reviewedStrength({w,s,e}))||
             w.phase==='recovery'&&reviewedRecovery({w,s,e})||
-            ['strength_accumulation','peak'].includes(w.phase)&&(reviewedStrength({w,s,e})||reviewedStrengthContinuation({w,e})))&&
+            ['strength_accumulation','peak'].includes(w.phase)&&(reviewedStrength({w,s,e})||reviewedStrengthContinuation({w,e})||finiteIndependentStrengthRow({w,s,e})))&&
         e.prescription?.role==='hypertrophy_isolation'&&['double','dynamic'].includes(e.prescription.progressionMethod)&&
         !e.prescription.advancedTechnique&&!e.prescription.strengthScheme&&!e.prescription.percentageProtocol&&
         !e.prescription.legacyAdvancedProgression&&!e.prescription.legacyPercentageReference&&!e.prescription.straightCurve&&

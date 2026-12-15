@@ -2827,7 +2827,7 @@ async function reviewIndependentOriginalRoundRestart(workspace,request,source){
     const count=keys.length,prefix=source.weeks.slice(0,count),renewals=source.weeks.slice(count);
     if(count<2||prefix.length!==count||prefix.some((w,i)=>w.status!=='completed'||
         !same([w.blockId,w.phase,w.weekInBlock],keys[i])||w.coachMaintenanceDecision||w.coachRecoveryDecision)||
-        !renewals.length||renewals.length>8||source.weeks.slice(0,-1).some(w=>w.status!=='completed')||
+        !renewals.length||renewals.length>16||source.weeks.slice(0,-1).some(w=>w.status!=='completed')||
         !['planned','completed'].includes(source.weeks.at(-1).status)||
         renewals.some(w=>w.weekInBlock!==1||!w.coachMaintenanceDecision&&!w.coachRecoveryDecision))
         return refuse('EXACT_BOUNDED_INDEPENDENT_RENEWAL_HISTORY_REQUIRED');

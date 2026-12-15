@@ -603,6 +603,30 @@ for(const mixed of [false,true])test('finite explicit mapped personal copy'+(mix
         assert.equal(recoveryBranch.coachingReceipts.reduce((n,r)=>n+r.sets.length,0),80);
         assert.equal(transitions.reduce((n,v)=>n+v.restorationApprovals,0),4);
         console.log('M3E_INDEPENDENT_REPEATED_RECOVERY',JSON.stringify({actualWorkouts:14,actualWorkingSets:80,weeklySets:recoveryBranch.plans[0].weeks.map(x=>x.audit.workingSets),transitions,distinctFreshEvidence:true,explicitConsent:true}));
+        // Replay all ten completed decisions, including the three renames,
+        // without carrying any old coaching decision into the original round.
+        const history=structuredClone(recoveryBranch),long=history.plans[0],today='2027-03-09';
+        const longRequest={operation:'restart',sourcePlanId:long.id,expectedWorkspaceRevision:history.revision,
+            expectedPlanRevision:long.revision,targetPolicyVersion:long.policyVersion,newPlanId:'independent-long-restart',
+            calendar:{mode:'flexible'},restartScope:'original_round'};
+        const altered=structuredClone(history);altered.plans[0].weeks[10].coachRecoveryDecision.nativeReplay.constraintsFingerprint='0'.repeat(64);
+        assert.notEqual((await reviewPlanOperation(altered,longRequest)).status,'operation_review');
+        const reviewed=await reviewPlanOperation(history,longRequest);
+        assert.equal(reviewed.status,'operation_review',JSON.stringify(reviewed).slice(0,5000));
+        assert.equal(reviewed.proposal.transition.independentRecoveryMaintenanceDecisionsReplayed,10);
+        const copy=reviewed.proposal.plan;assert.equal(copy.preferences.name,long.preferences.name);
+        assert.deepEqual(copy.weeks.map(x=>x.sessions),long.weeks.slice(0,4).map(x=>x.sessions));
+        assert.ok(copy.weeks.every(x=>x.status==='planned'&&!x.coachRecoveryDecision&&!x.coachMaintenanceDecision));
+        let copyBranch=await apply(history,reviewed);let copyPrior=null;
+        for(const [i,day] of [today,'2027-03-16','2027-03-23','2027-03-30'].entries()){
+            const done=train(copyBranch,copy.id,day,'independent-long-copy-'+i,{first:i===0,expectedPrior:copyPrior,physicalInventory:fineInventory});
+            copyBranch=done.workspace;copyPrior=done.receipts;
+        }
+        assert.deepEqual(copyBranch.plans[0],long);
+        assert.deepEqual(copyBranch.finishedWorkouts.slice(0,14),history.finishedWorkouts);
+        assert.deepEqual(copyBranch.coachingReceipts.slice(0,history.coachingReceipts.length),history.coachingReceipts);
+        assert.equal(copyBranch.coachingReceipts.filter(x=>x.planId===copy.id).reduce((n,x)=>n+x.sets.length,0),24);
+        console.log('M3E_INDEPENDENT_LONG_RESTART',JSON.stringify({sourceActualWorkouts:14,sourceActualSets:80,historicalDecisionsReplayed:10,reviewedRenames:3,actualCopyWorkouts:4,actualCopySets:24,forgedSecondRecoveryRefused:true,sourcePreserved:true}));
     }
     w=train(w,'mixed-source','2026-12-01','mixed-source-actual',{first:true}).workspace;
     const source=w.plans[0],before=structuredClone(w),saved=await restoreSavedConstruction(source,EXERCISES);
@@ -1166,6 +1190,7 @@ test('independent guided Custom compound and isolation roster preserves advanced
     const request={operation:'create_continuous',expectedWorkspaceRevision:w.revision,targetPolicyVersion:'rewrite-v1',newPlanId:'advanced-independent-guided',
         preferences,construction,recordConstructionRecipe:true,calendar:{mode:'flexible'},
         configuration:continuousPreset('guided',{volume:true,deload:true,phase:true}).configuration};
+    const finiteInitial=structuredClone(w);
     const made=await reviewPlanOperation(w,request);assert.equal(made.status,'operation_review',JSON.stringify(made).slice(0,6000));
     const created=await applyPlanOperation(w,made,{accepted:true,fingerprint:made.approvalFingerprint});
     assert.equal(created.status,'operation_applied_for_persistence',JSON.stringify(created).slice(0,4500));w=created.workspace;
@@ -1336,4 +1361,37 @@ test('independent guided Custom compound and isolation roster preserves advanced
         actualRestartWorkouts:6,actualRestartSets:192,weeklySets:[96,96],historicalDecisionsReplayed:4,
         forgedRecoveryRefused:true,forgedMaintenanceRefused:true,missingActualRefused:true,retiredDefinitionRefused:true,
         sourceHistoryPreserved:true,coldUndo:true,noCopiedDecisions:true}));
+
+    // Separately construct a finite authored hypertrophy → strength cycle.
+    // Keep productive isolation at three sets and let canonical compound
+    // rows own the strength role. No arbitrary custom main-lift loading.
+    w=finiteInitial;
+    const finiteConstruction=structuredClone(construction),phase=finiteConstruction.input.phases[0];
+    const strengthVisits=visits.map(v=>{
+        const ex=catalog.find(x=>x.id===v.exerciseId),role=v.role==='hypertrophy_compound'?'secondary_strength':v.role;
+        const p=visitPrescription(ex,role,'strength_accumulation',1,2);assert.ok(p,v.exerciseId);
+        return {...v,role,requiredSets:3,minimumVisitSets:3,maximumSets:3,restSeconds:p.restSeconds};
+    });
+    finiteConstruction.input.phases.push({...structuredClone(phase),id:'authored-strength',phase:'strength_accumulation',weeks:2,
+        visits:strengthVisits,doseCurve:{entryPermille:750,exitPermille:750},minimumWorkingSets:72,maximumWorkingSets:72});
+    const finite={operation:'create_cycle',expectedWorkspaceRevision:w.revision,targetPolicyVersion:'rewrite-v1',newPlanId:'independent-authored-strength',
+        preferences,construction:finiteConstruction,recordConstructionRecipe:true,calendar:{mode:'flexible'}};
+    const bad=structuredClone(finite);bad.construction.input.phases[1].visits.find(x=>x.exerciseId===id).role='primary_strength';
+    assert.notEqual((await reviewPlanOperation(w,bad)).status,'operation_review');
+    const valid=await reviewPlanOperation(w,finite);assert.equal(valid.status,'operation_review',JSON.stringify(valid).slice(0,6000));
+    const applied=await applyPlanOperation(w,valid,{accepted:true,fingerprint:valid.approvalFingerprint});
+    assert.equal(applied.status,'operation_applied_for_persistence',JSON.stringify(applied).slice(0,4000));w=applied.workspace;
+    const finiteId=valid.proposal.plan.id;
+    assert.deepEqual(w.plans[0].weeks.map(x=>x.audit.workingSets),[96,96,72,72]);
+    const strengthRows=w.plans[0].weeks.slice(2).flatMap(x=>x.sessions.flatMap(s=>s.exercises));
+    assert.ok(strengthRows.some(e=>e.prescription.role==='secondary_strength'));
+    assert.ok(strengthRows.filter(e=>e.exerciseId===id).every(e=>e.sets===3&&e.prescription.role==='hypertrophy_isolation'&&e.prescription.progressionMethod==='double'));
+    const forged=structuredClone(w.plans[0]);forged.weeks[2].sessions[0].exercises.find(e=>e.exerciseId===id).prescription.rir=0;
+    assert.equal(validPlannedCustomRows(forged),false);
+    for(const [i,weekDates] of dates.slice(0,4).entries())for(const [j,date] of weekDates.entries())
+        train(date,'independent-finite-strength-'+i+'-'+j,{first:i===0,trainingPlanId:finiteId});
+    assert.equal(w.finishedWorkouts.length,12);
+    assert.equal(w.coachingReceipts.reduce((n,r)=>n+r.sets.length,0),336);
+    assert.ok(w.plans[0].weeks.every(x=>x.status==='completed'));
+    console.log('M3E_INDEPENDENT_FINITE_STRENGTH',JSON.stringify({actualWorkouts:12,actualSets:336,weeklySets:[96,96,72,72],canonicalStrengthRoles:true,customIsolationRetained:true,forgedRirRefused:true,customMainLiftRefused:true}));
 });

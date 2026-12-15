@@ -65,9 +65,26 @@ export class WorkoutAdapter extends Adapter{
         this.hist=null;this.notes=null;
     }
     mount(){
-        this.tick=setInterval(()=>this.forceUpdate(),1000);
+        this.tick=setInterval(()=>{this.forceUpdate();void this.restAlert();},1000);
         void this.loadHistory();
         void this.loadInj();
+    }
+    // Rest alert: when the countdown ends the engine reports one due alert. Deliver it
+    // once (vibrate; a system notification only if the app is hidden and permission
+    // was already granted), then acknowledge it so it never repeats after a reload.
+    async restAlert(){
+        const a=this.active,s=this.screen;if(!a?.timer||this.alertBusy)return;
+        if(a.timer.deadline-Date.now()>500)return;
+        this.alertBusy=true;
+        try{
+            const c=await this.session.reviewClock?.();const al=c?.restAlert;
+            if(!al||this.alertDone===al.id)return;
+            this.alertDone=al.id;
+            try{navigator.vibrate?.([180,90,180]);}catch{}
+            try{if(document.hidden&&typeof Notification!=='undefined'&&Notification.permission==='granted')
+                new Notification('Rest is up',{body:'Next set is ready',tag:'pi-rest',silent:false});}catch{}
+            await this.session.acknowledgeRestAlert({workspaceRevision:s.workspaceRevision,workoutRevision:a.revision,alertId:al.id});
+        }finally{this.alertBusy=false;}
     }
     // Reopened mid-exercise: review advice once for the exercise in progress (read-only review).
     adviceOnOpen(){

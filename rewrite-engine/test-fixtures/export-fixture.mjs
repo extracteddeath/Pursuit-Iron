@@ -10,6 +10,13 @@ import {runStaleTrainingMaxJourney} from './stale-training-max.mjs';
 import {createHighVolumeOrdinaryPlan,completeHighVolumeOrdinaryWorkout} from '../high-volume-ordinary-fixture.mjs';
 import {fixtureSnapshot} from './fixture-support.mjs';
 import assert from 'node:assert/strict';
+import {highVolumeOrdinaryConstruction} from '../high-volume-ordinary-fixture.mjs';
+import {reviewPlanOperation,applyPlanOperation,fingerprint} from '../plan-operations.mjs';
+import {calendarToday} from '../training-calendar.mjs';
+import {reviewGymBinding} from '../gym-registry.mjs';
+import {createBrowserTrainingController} from '../browser-training-controller.mjs';
+import {createTrainingScreenSession} from '../browser-training-screen.mjs';
+
 async function readinessBoundary(stage){
     if(stage!=='completed_boundary')throw Error('Unknown readiness fixture stage');
     let w=await createHighVolumeOrdinaryPlan({revision:0,plans:[]},async()=>{});
@@ -20,9 +27,73 @@ async function readinessBoundary(stage){
         inventory:{kind:'grid',unit:'lb',minimum:5,maximum:300,increment:5}});
 }
 
+
+// A genuine reviewed plan, registered physical stock and two actual logged
+// hard misses. Never inject advice, targets, timers or artificial receipts.
+async function liveAdviceProposal(stage){
+    if(stage!=='proposal')throw Error('Unknown live advice fixture stage');
+    const today='2026-12-14',initial={revision:0,plans:[]};
+    const {prefs,input}=highVolumeOrdinaryConstruction();
+    const preferences={...prefs,liveAdjustmentEnabled:true,adaptiveRestEnabled:true,includeWarmups:false};
+    const review=await reviewPlanOperation(initial,{operation:'create_program',expectedWorkspaceRevision:0,
+        targetPolicyVersion:'rewrite-v1',newPlanId:'live-advice',preferences,
+        construction:{kind:'explicit',preferences,input},calendar:{},recordConstructionRecipe:true});
+    assert.equal(review.status,'operation_review',JSON.stringify(review).slice(0,2000));
+    const created=await applyPlanOperation(initial,review,{accepted:true,fingerprint:review.approvalFingerprint});
+    assert.equal(created.status,'operation_applied_for_persistence',JSON.stringify(created).slice(0,2000));
+    const fixture=await fixtureSnapshot({workspace:created.workspace,today,scenario:'live_advice',stage,serial:0,
+        gymId:'g',variantPrefix:'',equipment:input.equipment,inventory:{kind:'grid',unit:'lb',minimum:5,maximum:300,increment:5}});
+    let w=fixture.workspace,elapsedMs=0,serial=0;
+    const clock=()=>({...fixture.clock,wallMs:fixture.clock.wallMs+elapsedMs,elapsedMs});
+    const store={read:async()=>structuredClone(w),compareAndSwap:async(expected,next)=>{
+        if(expected.revision!==w.revision||expected.fingerprint!==await fingerprint(w))return false;
+        w=structuredClone(next);return true;
+    }};
+    const controller=createBrowserTrainingController(store);
+    const screen=createTrainingScreenSession(controller,{today:()=>today,clock,newId:()=> 'fixture-advice-'+(++serial)});
+    const plan=w.plans[0],next=calendarToday(plan,today).next;
+    const session=plan.weeks.find(x=>x.id===next.weekId).sessions.find(x=>x.dayId===next.dayId);
+    const equipment=session.exercises.map(e=>{
+        const binding=reviewGymBinding(w,{slotId:e.slotId,exerciseId:e.exerciseId});
+        assert.equal(binding.status,'gym_binding_ready',JSON.stringify(binding));
+        return {...binding.binding,calibrationLoad:100};
+    });
+    const started=await controller.start({expectedWorkspaceRevision:w.revision,expectedPlanRevision:plan.revision,
+        planId:plan.id,sessionId:next.id,workoutId:'fixture-live-advice-workout',today,
+        issuedAt:clock().wallMs,clockSample:clock(),equipment});
+    assert.equal(started.status,'training_ready',JSON.stringify(started).slice(0,2500));
+    const eligible=w.activeWorkout.issuance.exercises.find(e=>e.livePolicy?.enabled===true&&e.livePolicy?.adaptiveRest===true&&
+        w.activeWorkout.rows.filter(r=>r.identity.slotId===e.identity.slotId&&r.kind==='working').length>=3);
+    assert.ok(eligible,'actual issued eligible positive-load slot required');
+    const slotId=eligible.identity.slotId;
+    await screen.read();
+    let misses=0;
+    for(const row of [...w.activeWorkout.rows]){
+        const miss=row.kind==='working'&&row.identity.slotId===slotId;
+        elapsedMs+=1000;
+        const result=await screen.event({workspaceRevision:w.revision,workoutRevision:w.activeWorkout.revision,
+            type:'complete',rowId:row.id,actual:{load:row.target.load,unit:row.target.unit,
+                reps:miss?Math.max(1,eligible.livePolicy.reps[0]-2):row.target.reps,
+                rir:miss?0:row.target.rir,rirSource:'reported'}});
+        assert.equal(result.status,'training_ready',JSON.stringify(result).slice(0,2000));
+        if(miss&&++misses===2)break;
+    }
+    assert.equal(misses,2);
+    const before=await fingerprint(w),advice=await screen.reviewWorkoutAdvice({workspaceRevision:w.revision,
+        workoutRevision:w.activeWorkout.revision,slotId});
+    assert.equal(advice.status,'workout_advice_ready',JSON.stringify(advice).slice(0,2000));
+    assert.equal(advice.live.status,'live_review',JSON.stringify(advice.live));
+    assert.equal(advice.rest.status,'rest_review',JSON.stringify(advice.rest));
+    assert.ok(advice.live.advice.to.load<advice.live.advice.from.load);
+    assert.equal(await fingerprint(w),before);
+    return {...fixture,clock:clock(),workspace:structuredClone(w),workspaceFingerprint:before,adviceSlotId:slotId,
+        nextIdPrefix:'fixture-live-advice-mounted-'};
+}
+
 export async function buildAcceptanceFixture(scenario,stage){
     if(typeof stage!=='string'||!stage)throw Error('A concrete fixture stage is required');
-    const result=scenario==='automatic_minor'?await runAutomaticMinorCoachJourney({stopAt:stage}):
+    const result=scenario==='live_advice'?await liveAdviceProposal(stage):
+        scenario==='automatic_minor'?await runAutomaticMinorCoachJourney({stopAt:stage}):
         scenario==='injury_return'?await runInjuryReturnJourney({stopAt:stage}):
         scenario==='stale_tm'?await runStaleTrainingMaxJourney({stopAt:stage}):
         scenario==='readiness'?await readinessBoundary(stage):

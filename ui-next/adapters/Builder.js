@@ -9,6 +9,7 @@ import {normalizeBuilderChoices,editBuilderTopology,builderDays,BUILDER_SPLITS} 
 import {methodPolicyForSplit,publicSplitName} from '../../modules/next-engine/method-policy.js';
 import {exerciseName,doseText} from '../models/today.mjs';
 import {placeLifts,LIFTS} from '../models/strength-lifts.mjs';
+import {equipSummary} from '../screens/builder-equipment.js';
 import {builderDraft,resetBuilderDraft,ADV_DEFAULTS,EQUIPMENT_PRESETS} from '../models/builder-draft.mjs';
 
 const MUSCLES=[['Chest','chest'],['Lats','back'],['Upper back','traps'],['Side delts','side_delts'],['Rear delts','rear_delts'],['Biceps','biceps'],['Triceps','triceps'],
@@ -46,7 +47,7 @@ export class BuilderAdapter extends Adapter{
         const name=publicSplitName(S.split)+' · '+S.days+' days',named=methodPolicyForSplit(S.split).mode==='pursuit_interpretation';
         const base={name,operation:ops[S.kind],...(S.kind===2?{preset:'auto_coach',goal:S.goal===0?'hypertrophy':'manual'}:{}),
             experience:['novice','intermediate','advanced'][S.exp],volumeApproach:A.volumeApproach,minutes:S.len,barbellCap:A.barbellCap,
-            equipment:[...EQUIPMENT_PRESETS[A.equipment].list],
+            equipment:[...(builderDraft.equip?.list??EQUIPMENT_PRESETS[A.equipment].list)],
             musclePriorities:Object.fromEntries(Object.entries(S.mus).filter(([,v])=>v).map(([k,v])=>[k,v===1?'high':'maintenance'])),
             allowBodyweight:A.allowBodyweight,allowTricepsOnLower:A.allowTricepsOnLower,allowSupersets:A.allowSupersets,includeWarmups:A.includeWarmups,
             automaticPairing:A.allowSupersets?A.automaticPairing:'none',strengthStyle:A.strengthStyle,
@@ -103,6 +104,7 @@ export class BuilderAdapter extends Adapter{
             sT:step===0,s0:step===1,s1:step===2,s2:step===3,s3:step===4,s4:step===5,notLast:step<5,
             kinds:[['Fixed program','One block that repeats. You change it when you want to.'],['Cycle','Blocks in phases, e.g. hypertrophy → strength → peak, with deloads.'],['Auto Coach','Continuous training. Each block is drafted from your results; you approve every change.']]
                 .map((k,i)=>({t:k[0],d:k[1],...sel(S.kind===i),pick:()=>set({kind:i})})),
+            eqSum:equipSummary(),
             liftSum:(()=>{if(methodPolicyForSplit(S.split).mode==='pursuit_interpretation')return 'Set by '+publicSplitName(S.split);
                 const on=LIFTS.filter(l=>builderDraft.lifts?.[l.key]?.on);
                 return on.length?on.map(l=>l.name+' '+builderDraft.lifts[l.key].n+'×').join(' · '):'Main lifts, importance and days per week';})(),

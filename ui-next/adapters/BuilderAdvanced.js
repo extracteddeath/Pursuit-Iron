@@ -48,7 +48,7 @@ export class BuilderAdvancedAdapter extends Adapter{
         if(Object.keys(caps).length)v.directSessionCaps=caps;else delete v.directSessionCaps;
         builderDraft.adv=v;if(builderDraft.state)builderDraft.state={...builderDraft.state,review:null};this.setState({v,capFull:null});
     }
-    put(id,x){const v={...this.state.v};if(x===ADV_DEFAULTS[id]||x===undefined)delete v[id];else v[id]=x;builderDraft.adv=v;
+    put(id,x){if(id==='equipment')builderDraft.equip=null;const v={...this.state.v};if(x===ADV_DEFAULTS[id]||x===undefined)delete v[id];else v[id]=x;builderDraft.adv=v;
         // A changed setting invalidates any review already shown.
         if(builderDraft.state)builderDraft.state={...builderDraft.state,review:null};
         this.setState({v});}

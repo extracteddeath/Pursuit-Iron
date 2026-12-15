@@ -731,7 +731,7 @@ for(const mixed of [false,true])test('finite explicit mapped personal copy'+(mix
             // UI-77: verify the production screen session, not a direct
             // controller shortcut. Read-only diagnostics cannot stage consent.
             const session=open();await session.read();await session.select(source.id);
-            const sessionPair={workspaceRevision:w.revision,weekIds:pairingRequest.weekIds,dayId,slotId,transitionSeconds:20};
+            const sessionPair={workspaceRevision:w.revision,weekIds:pairingRequest.weekIds,dayId,slotId:slot,transitionSeconds:20};
             assert.deepEqual(await session.readProgramPairCompatibility(sessionPair),compatible);
             for(const candidate of partner.options.filter(x=>x.eligible)){
                 const exact=await session.reviewPlanSettings({workspaceRevision:w.revision,kind:'edit_exercise_pair',pairEdit:candidate.pairEdit});

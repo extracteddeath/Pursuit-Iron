@@ -242,6 +242,20 @@ async function liveAdviceProposal(stage){
 // The event UI must see the genuine productive peak and unfinished taper,
 // not a fabricated block or a calendar edited behind the engine's back.
 async function peakEventFixture(stage){
+    if(stage==='strength_test_day'){
+        const fixture=await runTerminalPeakJourney({stopAt:'strength_test_day'}),w=fixture.workspace;
+        assert.equal(w.finishedWorkouts.length,25);
+        const store={read:async()=>structuredClone(w),compareAndSwap:async()=>{throw Error('strength test preview must not persist')}};
+        let serial=0;const screen=createTrainingScreenSession(createBrowserTrainingController(store),{
+            today:()=>fixture.today,clock:()=>fixture.clock,newId:()=>fixture.nextIdPrefix+(++serial)});
+        await screen.read();
+        const forecast=await screen.readPeakForecast({workspaceRevision:w.revision,forecast:[]});
+        assert.equal(forecast.state,'planned_peak_completed',JSON.stringify(forecast).slice(0,2000));
+        const test=await screen.readPeakStrengthTest({workspaceRevision:w.revision,exerciseId:'barbell_bench'});
+        assert.ok(test.status.endsWith('_ready'),JSON.stringify(test).slice(0,3000));
+        assert.equal(await fingerprint(w),fixture.workspaceFingerprint);
+        return {...fixture,scenario:'peak_event',stage,nextIdPrefix:'fixture-peak-strength-test-',strengthTestPreview:test};
+    }
     if(!['choices_available','date_conflict'].includes(stage))throw Error('Unknown peak event fixture stage');
     const fixture=await runTerminalPeakJourney({stopAt:'taper_pending'});
     let w=fixture.workspace,serial=0;

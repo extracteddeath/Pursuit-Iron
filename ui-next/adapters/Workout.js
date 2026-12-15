@@ -873,13 +873,23 @@ export class WorkoutAdapter extends Adapter{
             typeOpts:tf?[['working','W','Working set','Counts toward volume and progression'],['warmup','Wu','Warm-up','Not counted; no RIR']].map((o,k)=>{const on=tf.kind===o[0];
                 return {k:o[1],t:o[2],d:o[3],sel:on,on:on?'true':'false',line:k?'1px solid var(--schh)':'0',r:on?'12px':'999px',bg:on?'var(--p)':'var(--sch)',fg:on?'var(--op)':'var(--os)',
                     pick:()=>{if(!on)this.snack('Changing a set’s type isn’t available yet');}};}):[],
-            typeCanRemove:!!tf?.manualSupplementalSet&&tf.status==='pending',typeLocked:!tf?.manualSupplementalSet,
-            typeRemove:async()=>{const r=await this.run(()=>this.session.removeLiveSet({workspaceRevision:this.screen.workspaceRevision,workoutRevision:a.revision,rowId:tf.id,accepted:true}));
+            typeCanRemove:!!(tf?.manualSupplementalSet||tf?.manualWarmup)&&tf.status==='pending',typeLocked:!(tf?.manualSupplementalSet||tf?.manualWarmup),
+            typeRemove:async()=>{if(tf.manualWarmup){const r=await this.ev('edit_manual_warmup',{warmupChange:{action:'remove',slotId:tf.identity.slotId,rowId:tf.id}});if(!this.fail(r,'Not removed'))this.setState({sheet:null,typeFor:null,sel:null});return;}
+                const r=await this.run(()=>this.session.removeLiveSet({workspaceRevision:this.screen.workspaceRevision,workoutRevision:a.revision,rowId:tf.id,accepted:true}));
                 if(!this.fail(r,'Not removed'))this.setState({sheet:null,typeFor:null,sel:null});},
             addTypes:[{k:'W',t:'Working set',d:'One more set after the last one',tint:'var(--pc)',tfg:'var(--opc)',
                 pick:async()=>{const s=this.screen;const rv=await this.run(()=>this.session.reviewLiveSetAddition({workspaceRevision:s.workspaceRevision,workoutRevision:a.revision,slotId:ex.slotId}),{refresh:false});
                     if(!rv?.status?.endsWith('review')){this.fail(rv,'Can\'t add a set');return;}
                     const r=await this.run(()=>this.session.acceptLiveSetAddition({review:rv,accepted:true}));if(!this.fail(r,'Set not added'))this.setState({sheet:null});}},
+                ...(()=>{const w=ex.rows.filter(r=>r.kind==='working'),first=w[0];
+                    if(!first||ex.rows.some(r=>r.status==='performed')||!(first.target?.load>0))return [];
+                    const added=ex.rows.filter(r=>r.manualWarmup).length;if(added>=5)return [];
+                    // Next ramp step below the first working weight: 40/60/80% for the 1st/2nd/3rd added.
+                    const pct=[0.4,0.6,0.8,0.85,0.9][added],ld=Number(this.snap(ex,first.target.load*pct,-1));
+                    if(!(ld>0&&ld<first.target.load))return [];
+                    return [{k:'U',t:'Warm-up set',d:num(ld)+' '+first.target.unit+' × '+(added<2?8:added<3?5:3)+' · before your first working set',tint:'var(--sch)',tfg:'var(--os)',
+                        pick:async()=>{const r=await this.ev('edit_manual_warmup',{warmupChange:{action:'add',slotId:ex.slotId,target:{load:ld,reps:added<2?8:added<3?5:3,rir:null,restSeconds:60,unit:first.target.unit}}});
+                            if(!this.fail(r,'Warm-up not added'))this.setState({sheet:null});}}];})(),
                 {k:'E',t:'Exercise',d:'Extra work for today only',tint:'var(--tc)',tfg:'var(--otc)',pick:()=>void this.openAddEx()},
                 ...(()=>{const w=ex.rows.filter(r=>r.kind==='working');const last=w.at(-1);
                     if(!last||last.status!=='performed'||ex.rows.some(r=>r.kind==='extension')||!(last.actual?.rir!=null&&last.actual.rir<=2))return [];

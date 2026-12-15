@@ -105,3 +105,75 @@ test('completed aligned peak and taper allow only an optional submaximal test re
     assert.equal(reviewEventStrengthTest({...request,today:'2026-12-18'}).reason,'COMPLETED_ALIGNED_TEST_EVENT_REQUIRED');
     console.log('EVENT_TEST_PREVIEW',JSON.stringify({event:r.event,date:request.today,target:r.target,reference:r.referenceWorkouts}));
 });
+
+
+test('exported actual productive peak offers exact choices, reviewed date changes and explicit taper conflict acknowledgement',async()=>{
+    const {buildAcceptanceFixture}=await import('./test-fixtures/export-fixture.mjs');
+    const {createTrainingScreenSession}=await import('./browser-training-screen.mjs');
+    const {createBrowserTrainingController}=await import('./browser-training-controller.mjs');
+    const {fingerprint}=await import('./plan-operations.mjs');
+    for(const stage of ['choices_available','date_conflict']){
+        const fixture=await buildAcceptanceFixture('peak_event',stage);
+        let w=JSON.parse(JSON.stringify(fixture.workspace)),serial=0,writes=0;
+        const source=structuredClone(w),store={read:async()=>structuredClone(w),compareAndSwap:async(expected,next)=>{
+            if(expected.revision!==w.revision||expected.fingerprint!==await fingerprint(w))return false;
+            w=structuredClone(next);writes++;return true;
+        }};
+        const open=()=>createTrainingScreenSession(createBrowserTrainingController(store),{
+            today:()=>fixture.today,clock:()=>fixture.clock,newId:()=>fixture.nextIdPrefix+(++serial)});
+        let screen=open(),mounted=await screen.read();
+        assert.equal(mounted.status,'training_screen_ready');
+        assert.equal(await fingerprint(w),fixture.workspaceFingerprint);
+        assert.equal(w.finishedWorkouts.length,20);
+        assert.ok(mounted.view.peakEventChoices.some(x=>x.blockId===fixture.peakEventRequest.blockId&&
+            x.exerciseIds.includes('barbell_bench')));
+        assert.equal(writes,0);
+        const pending=w.plans[0].weeks.at(-1);
+        assert.equal(pending.status,'planned');
+        if(stage==='choices_available'){
+            assert.equal(w.plans[0].peakEvent,undefined);
+            const valid={...fixture.peakEventRequest,date:'2027-02-04'};
+            const args={workspaceRevision:w.revision,kind:'peak_event',peakEvent:valid};
+            assert.notEqual((await screen.reviewPlanSettings({...args,peakEvent:{...valid,exerciseIds:['unselected']}})).status,'operation_review');
+            const review=await screen.reviewPlanSettings(args);
+            assert.equal(review.status,'operation_review',JSON.stringify(review).slice(0,2000));
+            assert.equal(writes,0);
+            assert.equal((await screen.acceptPlanSettings({accepted:true,fingerprint:review.approvalFingerprint})).status,'transaction_committed');
+            assert.equal(writes,1);
+            const forecast=await screen.readPeakForecast({workspaceRevision:w.revision,forecast:fixture.peakEventForecast});
+            assert.equal(forecast.state,'forecast_aligned',JSON.stringify(forecast));
+            assert.equal(forecast.testAutomaticallyAuthorized,false);
+            assert.deepEqual(w.plans[0].weeks,source.plans[0].weeks);
+            assert.deepEqual(w.plans[0].calendar,source.plans[0].calendar);
+            w=JSON.parse(JSON.stringify(w));screen=open();await screen.read();
+            assert.equal((await screen.undoPlanSettings({workspaceRevision:w.revision,accepted:true})).status,'transaction_undone');
+            assert.equal(w.plans[0].peakEvent,undefined);
+            assert.deepEqual(w.plans[0].weeks,source.plans[0].weeks);
+            assert.deepEqual(w.finishedWorkouts,source.finishedWorkouts);
+            assert.deepEqual(w.coachingReceipts,source.coachingReceipts);
+        }else{
+            assert.equal(mounted.view.peakEventAssessment.state,'review_required');
+            const forecast=await screen.readPeakForecast({workspaceRevision:w.revision,forecast:fixture.peakEventForecast});
+            assert.equal(forecast.state,'review_required');
+            assert.ok(forecast.conflicts.some(x=>x.kind==='TRAINING_INSIDE_REST_WINDOW'));
+            assert.equal(writes,0);
+            const start=await screen.reviewStart({workspaceRevision:w.revision});
+            assert.equal(start.status,'workout_start_review',JSON.stringify(start).slice(0,3000));
+            const timing=start.request.peakEvent?.review;
+            assert.ok(timing?.conflicts.some(x=>x.kind==='TRAINING_INSIDE_REST_WINDOW'),JSON.stringify(timing));
+            assert.equal((await screen.acceptStart()).reason,'EXACT_PEAK_EVENT_TIMING_APPROVAL_REQUIRED');
+            assert.equal((await screen.acceptStart({peakEventAccepted:true,peakEventReview:{...timing,conflicts:[]}})).reason,
+                'EXACT_PEAK_EVENT_TIMING_APPROVAL_REQUIRED');
+            assert.equal(writes,0);
+            const issued=await screen.acceptStart({peakEventAccepted:true,peakEventReview:timing});
+            assert.equal(issued.status,'training_ready',JSON.stringify(issued).slice(0,3000));
+            assert.equal(writes,1);
+            assert.equal(w.activeWorkout.issuance.weekId,pending.id);
+            assert.deepEqual(w.plans[0].weeks.map(x=>x.sessions),source.plans[0].weeks.map(x=>x.sessions));
+            assert.deepEqual(w.finishedWorkouts,source.finishedWorkouts);
+            assert.deepEqual(w.coachingReceipts,source.coachingReceipts);
+        }
+    }
+    console.log('M3E_PEAK_EVENT_FIXTURE_MOUNT',JSON.stringify({actualCompletedWorkouts:20,exactChoices:true,alignedForecast:true,
+        coldDateUndo:true,taperConflict:true,forgedAcknowledgementRefused:true,explicitTaperIssuance:true,unchangedPrescriptions:true}));
+});

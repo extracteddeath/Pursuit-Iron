@@ -2905,18 +2905,32 @@ async function reviewIndependentOriginalRoundRestart(workspace,request,source){
     const keys=saved.construction.input.phases.flatMap(p=>Array.from({length:p.weeks},(_,i)=>[p.id,p.phase,i+1]));
     const count=keys.length,prefix=source.weeks.slice(0,count),renewals=source.weeks.slice(count);
     if(count<2||prefix.length!==count||prefix.some((w,i)=>w.status!=='completed'||
-        !same([w.blockId,w.phase,w.weekInBlock],keys[i])||w.coachMaintenanceDecision||w.coachRecoveryDecision)||
-        !renewals.length||renewals.length>16||source.weeks.slice(0,-1).some(w=>w.status!=='completed')||
-        !['planned','completed'].includes(source.weeks.at(-1).status)||
-        renewals.some(w=>w.weekInBlock!==1||!w.coachMaintenanceDecision&&!w.coachRecoveryDecision))
+        !same([w.blockId,w.phase,w.weekInBlock],keys[i])||w.coachMaintenanceDecision||w.coachRecoveryDecision||w.coachPhaseDecision)||
+        !renewals.length||renewals.length>16||source.weeks.some(w=>w.status==='issued')||
+        renewals.some((w,i)=>w.status==='completed'&&source.weeks.slice(0,count+i).some(p=>p.status!=='completed')))
         return refuse('EXACT_BOUNDED_INDEPENDENT_RENEWAL_HISTORY_REQUIRED');
     const completed=source.weeks.filter(w=>w.status==='completed');
     const evidenceProblem=await exactOrdinaryMaintenanceEvidence(workspace,source,completed);
     if(evidenceProblem)return refuse(evidenceProblem);
-    let priorRevision=0,priorAsOf=0;
-    for(let i=count;i<source.weeks.length;i++){
-        const week=source.weeks[i],d=week.coachMaintenanceDecision??week.coachRecoveryDecision,
-            revision=week.coachMaintenanceDecision?.sourcePlanRevision??d.nativeReplay?.sourcePlanRevision;
+    let priorRevision=0,priorAsOf=0,maintenanceRecoveryCount=0,phaseCount=0;
+    for(let i=count;i<source.weeks.length;){
+        const week=source.weeks[i],phase=week.coachPhaseDecision,
+            d=week.coachMaintenanceDecision??week.coachRecoveryDecision??phase;
+        if(!d||week.weekInBlock!==1||source.weeks.slice(0,i).some(w=>w.status!=='completed')||
+            [week.coachMaintenanceDecision,week.coachRecoveryDecision,phase].filter(Boolean).length!==1)
+            return refuse('EXACT_INDEPENDENT_RESTART_DECISION_REQUIRED');
+        let round=[week];
+        if(phase){
+            round=source.weeks.slice(i).filter(w=>w.blockId===week.blockId);
+            if(round.length<2||round.length>12||round.some((w,j)=>
+                source.weeks[i+j]!==w||w.weekInBlock!==j+1||w.phase!==phase.nextPhase||
+                w.coachMaintenanceDecision||w.coachRecoveryDecision||j>0&&w.coachPhaseDecision))
+                return refuse('EXACT_INDEPENDENT_RESTART_PHASE_ROUND_REQUIRED');
+            phaseCount++;
+        }else maintenanceRecoveryCount++;
+        if(!phase&&source.weeks.slice(i+1).some(w=>w.blockId===week.blockId))
+            return refuse('EXACT_INDEPENDENT_RESTART_DECISION_REQUIRED');
+        const revision=week.coachMaintenanceDecision?.sourcePlanRevision??d.nativeReplay?.sourcePlanRevision;
         if(!int(revision,priorRevision+1,source.revision-1)||!int(d.asOf,priorAsOf+1,Number.MAX_SAFE_INTEGER))
             return refuse('EXACT_INDEPENDENT_RESTART_DECISION_REQUIRED');
         priorRevision=revision;priorAsOf=d.asOf;
@@ -2926,7 +2940,7 @@ async function reviewIndependentOriginalRoundRestart(workspace,request,source){
         boundary.calendar.entries=boundary.calendar.entries.filter(e=>ids.has(e.weekId));
         boundary.constructionRecipe=await captureConstructionRecipe(boundary,saved.construction);
         const projected={...structuredClone(boundary),revision:revision+1,
-            weeks:[...structuredClone(earlier),{...structuredClone(week),status:'planned'}]};
+            weeks:[...structuredClone(earlier),...round.map(w=>({...structuredClone(w),status:'planned'}))]};
         const calendar=extendCalendar(boundary,projected);
         if(calendar.status!=='calendar_ready')return refuse('EXACT_INDEPENDENT_RESTART_CALENDAR_REQUIRED');
         projected.calendar=calendar.calendar;
@@ -2936,10 +2950,11 @@ async function reviewIndependentOriginalRoundRestart(workspace,request,source){
             coachingReceipts:(workspace.coachingReceipts??[]).filter(r=>r.planId!==source.id||ids.has(r.weekId))};
         const replay=await reviewRenewedPersonalReconstruction(historical,{operation:'optimize',sourcePlanId:source.id,
             expectedWorkspaceRevision:workspace.revision,expectedPlanRevision:projected.revision,targetPolicyVersion:source.policyVersion,
-            construction:saved.construction,recordConstructionRecipe:true,scopeWeekIds:[week.id]},projected,
+            construction:saved.construction,recordConstructionRecipe:true,scopeWeekIds:round.map(w=>w.id)},projected,
             {status:'saved_construction_ready',construction:saved.construction});
         if(replay.status!=='operation_unchanged'||replay.evidence?.exactDecisionReplayed!==true)
             return refuse({weekId:week.id,reason:replay.reason,detail:replay.detail??null});
+        i+=round.length;
     }
     // Reconstruct through the ordinary independent create path, including
     // current live definition, registered gym, fatigue and exact audit.
@@ -2961,7 +2976,8 @@ async function reviewIndependentOriginalRoundRestart(workspace,request,source){
     return envelopeReview(workspace,request,source,plan,created.proposal.diff,null,{
         constructionRequest:structuredClone(request),restartScope:'original_round',originalWeekIds:prefix.map(w=>w.id),
         originalRoundWeeks:count,sourceActiveWeeks:source.weeks.length,excludedRenewalWeekIds:renewals.map(w=>w.id),
-        sourceHistoryPreserved:true,independentRecoveryMaintenanceDecisionsReplayed:renewals.length,
+        sourceHistoryPreserved:true,independentRecoveryMaintenanceDecisionsReplayed:maintenanceRecoveryCount,
+        ...(phaseCount?{independentPhaseDecisionsReplayed:phaseCount}:{}),
         sourceRecipeFingerprint:await fingerprint(source.constructionRecipe),mayAutoApply:false});
 }
 

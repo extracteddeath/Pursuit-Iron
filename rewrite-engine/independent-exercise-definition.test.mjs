@@ -1549,6 +1549,7 @@ test('independent guided Custom compound and isolation roster preserves advanced
     assert.ok(w.plans[0].weeks.at(-1).sessions.every(s=>s.exercises.every(e=>e.prescription.rir>=4)));
     console.log('M3E_INDEPENDENT_FINITE_PEAK',JSON.stringify({actualWorkouts:18,actualSets:432,weeklySets:[96,96,72,72,48,48],
         terminalRirFloor:4,customIsolationRetained:true,noTaperRefused:true,forgedEffortRefused:true,forgedRosterRefused:true,optimizeRefresh:true}));
+    const finitePeakBoundary=structuredClone(w);
     w=structuredClone(finiteInitial);
     const guidedPeak={...peakRequest,operation:'create_continuous',newPlanId:'independent-guided-peak',
         configuration:continuousPreset('guided',{volume:true,deload:true,phase:true}).configuration};
@@ -1590,4 +1591,69 @@ test('independent guided Custom compound and isolation roster preserves advanced
     assert.deepEqual(w.coachingReceipts.slice(0,peakBoundary.coachingReceipts.length),peakBoundary.coachingReceipts);
     console.log('M3E_INDEPENDENT_GUIDED_PEAK_EXIT',JSON.stringify({actualWorkouts:24,actualSets:624,weeklySets:[96,96,72,72,48,48,96,96],
         actualPeakEvidence:true,originalProductiveDoseRestored:true,explicitConsent:true,alteredTemplateRefused:true,missingActualRefused:true,optimizeRefresh:true,coldUndo:true}));
+    // Full phase decision replay: a two-week reviewed block is one
+    // decision, not two maintenance renewals. Reject a forged fingerprint.
+    const afterPeakExit=structuredClone(w),adaptivePeakSource=afterPeakExit.plans[0],phaseRestartDate='2027-02-09';
+    const phaseRestartRequest={operation:'restart',sourcePlanId:guidedPeakId,expectedWorkspaceRevision:w.revision,
+        expectedPlanRevision:adaptivePeakSource.revision,targetPolicyVersion:adaptivePeakSource.policyVersion,
+        newPlanId:'independent-guided-peak-restart-probe',calendar:{mode:'flexible'},restartScope:'original_round'};
+    const forgedPhase=structuredClone(w);forgedPhase.plans[0].weeks[6].coachPhaseDecision.nativeReplay.templateFingerprint='0'.repeat(64);
+    assert.notEqual((await reviewPlanOperation(forgedPhase,phaseRestartRequest)).status,'operation_review');
+    const phaseRestartScreen=finiteOpen(phaseRestartDate);await phaseRestartScreen.read();await phaseRestartScreen.select(guidedPeakId);
+    const phaseRestart=await phaseRestartScreen.reviewReconstruction({workspaceRevision:w.revision,operation:'restart',
+        restartScope:'original_round',calendar:{mode:'flexible'}});
+    assert.equal(phaseRestart.status,'operation_review',JSON.stringify(phaseRestart).slice(0,6000));
+    assert.equal(phaseRestart.proposal.transition.independentPhaseDecisionsReplayed,1);
+    assert.equal(phaseRestart.proposal.transition.independentRecoveryMaintenanceDecisionsReplayed,0);
+    const phaseCopy=phaseRestart.proposal.plan;
+    assert.deepEqual(phaseCopy.weeks.map(x=>x.sessions),adaptivePeakSource.weeks.slice(0,6).map(x=>x.sessions));
+    assert.deepEqual(phaseCopy.weeks.map(x=>x.audit),adaptivePeakSource.weeks.slice(0,6).map(x=>x.audit));
+    assert.ok(phaseCopy.weeks.every(x=>x.status==='planned'&&!x.coachPhaseDecision));
+    assert.equal((await phaseRestartScreen.acceptPlanSettings({accepted:true,fingerprint:phaseRestart.approvalFingerprint})).status,'transaction_committed');
+    const phaseRestartCommitted=structuredClone(w);w=JSON.parse(JSON.stringify(w));const phaseCold=finiteOpen(phaseRestartDate);await phaseCold.read();
+    const phaseUndo=await phaseCold.readPlanUndo({workspaceRevision:w.revision});assert.equal(phaseUndo.status,'plan_undo_available');
+    assert.equal((await phaseCold.undoPlanSettings({workspaceRevision:w.revision,operationId:phaseUndo.operationId,accepted:true})).status,'transaction_undone');
+    assert.deepEqual(w.plans,afterPeakExit.plans);assert.deepEqual(w.finishedWorkouts,afterPeakExit.finishedWorkouts);
+    assert.deepEqual(w.coachingReceipts,afterPeakExit.coachingReceipts);
+    w=phaseRestartCommitted;
+    const peakCopyDates=[...guidedCopyDates,['2027-03-09','2027-03-11','2027-03-13'],['2027-03-16','2027-03-18','2027-03-20']];
+    for(const [i,weekDates] of peakCopyDates.entries()){
+        if(i===4)await finiteChecks(weekDates[0],phaseCopy.id);
+        for(const [j,date] of weekDates.entries())train(date,'independent-guided-peak-restart-'+i+'-'+j,{first:i===0,trainingPlanId:phaseCopy.id});
+    }
+    assert.equal(w.finishedWorkouts.length,42);
+    assert.equal(w.coachingReceipts.filter(x=>x.planId===phaseCopy.id).reduce((n,r)=>n+r.sets.length,0),432);
+    assert.deepEqual(w.plans[0],adaptivePeakSource);assert.deepEqual(w.finishedWorkouts.slice(0,24),afterPeakExit.finishedWorkouts);
+    assert.deepEqual(w.coachingReceipts.slice(0,afterPeakExit.coachingReceipts.length),afterPeakExit.coachingReceipts);
+    console.log('M3E_INDEPENDENT_GUIDED_PEAK_RESTART',JSON.stringify({sourceWorkouts:24,sourceSets:624,
+        actualCopyWorkouts:18,actualCopySets:432,phaseDecisionsReplayed:1,forgedPhaseRefused:true,coldUndo:true,sourcePreserved:true}));
+    // Separate finite peak restart and duplicate; no actual history or
+    // authority transfers to either new program, including its taper.
+    const peakCopies=[];
+    for(const operation of ['restart','duplicate']){
+        w=structuredClone(finitePeakBoundary);const screen=finiteOpen(phaseRestartDate);await screen.read();await screen.select(peakId);
+        const reviewed=await screen.reviewReconstruction({workspaceRevision:w.revision,operation,calendar:{mode:'flexible'}});
+        assert.equal(reviewed.status,'operation_review',JSON.stringify({operation,reviewed}).slice(0,6000));
+        const copy=reviewed.proposal.plan;
+        assert.deepEqual(copy.weeks.map(x=>x.sessions),finitePeakBoundary.plans[0].weeks.map(x=>x.sessions));
+        assert.deepEqual(copy.weeks.map(x=>x.audit),finitePeakBoundary.plans[0].weeks.map(x=>x.audit));
+        assert.equal((await screen.acceptPlanSettings({accepted:true,fingerprint:reviewed.approvalFingerprint})).status,'transaction_committed');
+        const committed=structuredClone(w);w=JSON.parse(JSON.stringify(w));const cold=finiteOpen(phaseRestartDate);await cold.read();
+        const undo=await cold.readPlanUndo({workspaceRevision:w.revision});assert.equal(undo.status,'plan_undo_available');
+        assert.equal((await cold.undoPlanSettings({workspaceRevision:w.revision,operationId:undo.operationId,accepted:true})).status,'transaction_undone');
+        assert.deepEqual(w.plans,finitePeakBoundary.plans);assert.deepEqual(w.finishedWorkouts,finitePeakBoundary.finishedWorkouts);
+        assert.deepEqual(w.coachingReceipts,finitePeakBoundary.coachingReceipts);
+        w=committed;
+        for(const [i,weekDates] of peakCopyDates.entries()){
+            if(i===4)await finiteChecks(weekDates[0],copy.id);
+            for(const [j,date] of weekDates.entries())train(date,'independent-finite-peak-'+operation+'-'+i+'-'+j,{first:i===0,trainingPlanId:copy.id});
+        }
+        assert.equal(w.finishedWorkouts.length,36);
+        assert.equal(w.coachingReceipts.filter(x=>x.planId===copy.id).reduce((n,r)=>n+r.sets.length,0),432);
+        assert.deepEqual(w.plans[0],finitePeakBoundary.plans[0]);assert.deepEqual(w.finishedWorkouts.slice(0,18),finitePeakBoundary.finishedWorkouts);
+        assert.deepEqual(w.coachingReceipts.slice(0,finitePeakBoundary.coachingReceipts.length),finitePeakBoundary.coachingReceipts);
+        peakCopies.push({operation,actualWorkouts:18,actualSets:432,coldUndo:true,sourcePreserved:true});
+    }
+    console.log('M3E_INDEPENDENT_FINITE_PEAK_COPY',JSON.stringify({sourceWorkouts:18,sourceSets:432,
+        copiedWorkouts:36,copiedSets:864,peakCopies,optimizeRefresh:true}));
 });

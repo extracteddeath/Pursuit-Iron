@@ -6,6 +6,7 @@ import {runStandaloneRemovalJourney,REMOVAL_SCENARIOS} from './standalone-remova
 import {pathToFileURL} from 'node:url';
 import {runInjuryReturnJourney} from './injury-return.mjs';
 import {runAutomaticMinorCoachJourney} from './automatic-minor.mjs';
+import {runMaxFractionJourney} from './max-fraction.mjs';
 import {runStaleTrainingMaxJourney} from './stale-training-max.mjs';
 import {createHighVolumeOrdinaryPlan,completeHighVolumeOrdinaryWorkout} from '../high-volume-ordinary-fixture.mjs';
 import {fixtureSnapshot} from './fixture-support.mjs';
@@ -176,7 +177,8 @@ async function plannedDeloadFixture(stage){
 
 export async function buildAcceptanceFixture(scenario,stage){
     if(typeof stage!=='string'||!stage)throw Error('A concrete fixture stage is required');
-    const result=scenario==='planned_deload'?await plannedDeloadFixture(stage):
+    const result=scenario==='max_fraction'?await runMaxFractionJourney(stage):
+        scenario==='planned_deload'?await plannedDeloadFixture(stage):
         scenario==='peak_event'?await peakEventFixture(stage):
         scenario==='live_advice'?await liveAdviceProposal(stage):
         scenario==='automatic_minor'?await runAutomaticMinorCoachJourney({stopAt:stage}):

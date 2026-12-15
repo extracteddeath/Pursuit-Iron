@@ -146,7 +146,11 @@ test('exported actual productive peak offers exact choices, reviewed date change
             assert.deepEqual(w.plans[0].weeks,source.plans[0].weeks);
             assert.deepEqual(w.plans[0].calendar,source.plans[0].calendar);
             w=JSON.parse(JSON.stringify(w));screen=open();await screen.read();
-            assert.equal((await screen.undoPlanSettings({workspaceRevision:w.revision,accepted:true})).status,'transaction_undone');
+            const undo=await screen.readPlanUndo({workspaceRevision:w.revision});
+            assert.equal(undo.status,'plan_undo_available',JSON.stringify(undo));
+            assert.equal((await screen.undoPlanSettings({workspaceRevision:w.revision,accepted:true})).reason,'EXACT_PLAN_SETTINGS_UNDO_REQUIRED');
+            assert.equal((await screen.undoPlanSettings({workspaceRevision:w.revision,accepted:true,operationId:'wrong'})).reason,'EXACT_PLAN_SETTINGS_UNDO_REQUIRED');
+            assert.equal((await screen.undoPlanSettings({workspaceRevision:w.revision,accepted:true,operationId:undo.operationId})).status,'transaction_undone');
             assert.equal(w.plans[0].peakEvent,undefined);
             assert.deepEqual(w.plans[0].weeks,source.plans[0].weeks);
             assert.deepEqual(w.finishedWorkouts,source.finishedWorkouts);

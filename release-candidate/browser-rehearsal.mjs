@@ -54,7 +54,7 @@ try{
         const pinnedKey=[...createPublicKey(readFileSync(publicKeyPath)).export({type:'spki',format:'der'})];
         const actualInventory=inventory(secondRoot).filter(p=>p!=='candidate-release.json');
         const stageProof=await page.evaluate(async({envelope,current,pinnedKey,origin,actualInventory})=>{
-            const {stageCandidate,verifyStagedCandidate,openCandidateStaging}=await import('/release-candidate/detached-staging.mjs');
+            const {stageCandidate,verifyStagedCandidate,openCandidateStaging,openPinnedCandidateReader}=await import('/release-candidate/detached-staging.mjs');
             const context={origin,channel:'experimental',current},key=new Uint8Array(pinnedKey);
             const args={envelope,pinnedKey:key,context,inventory:actualInventory};
             const releaseId=JSON.parse(envelope.payload).releaseId;
@@ -79,6 +79,17 @@ try{
                 const damaged=structuredClone(record);
                 damaged.entries[0].bytes=new ArrayBuffer(0);
                 const bad=await verifyStagedCandidate({...args,staging:{read:async()=>damaged}});
+                const reader=await openPinnedCandidateReader({...args,staging});
+                const pinned=await reader.read(releaseId,'index.html');
+                const original=new Uint8Array(pinned.bytes).slice();
+                new Uint8Array(pinned.bytes).fill(0);
+                const reread=await reader.read(releaseId,'index.html');
+                const wrongVersion=await reader.read(current.releaseId,'index.html');
+                const wrongPath=await reader.read(releaseId,'../index.html');
+                const pinnedProof={verified:pinned.status==='pinned_asset_verified',
+                    immutable:original.every((v,i)=>v===new Uint8Array(reread.bytes)[i]),
+                    wrongVersionRefused:wrongVersion.reason==='PINNED_ASSET_SCOPE_MISMATCH',
+                    wrongPathRefused:wrongPath.reason==='PINNED_ASSET_SCOPE_MISMATCH'};
                 const duplicate=await staging.create(record);
                 const final=await verifyStagedCandidate({...args,staging});
                 return {extraRefused:extra.reason==='STAGE_INVENTORY_MISMATCH',
@@ -86,11 +97,11 @@ try{
                     staged:staged.status==='candidate_staged',cold:cold.status==='staged_candidate_verified',
                     files:cold.files,damagedRefused:bad.reason==='STAGED_INVENTORY_OR_BYTES_INVALID',
                     duplicateRefused:duplicate===false,finalVerified:final.status==='staged_candidate_verified',
-                    activationLocked:cold.mayActivate===false};
+                    activationLocked:cold.mayActivate===false,pinnedProof};
             }finally{staging.close();}
         },{envelope,current,pinnedKey,origin,actualInventory});
         assert.deepEqual(stageProof,{extraRefused:true,corruptRefused:true,noPartialRecord:true,staged:true,cold:true,
-            files:actualInventory.length,damagedRefused:true,duplicateRefused:true,finalVerified:true,activationLocked:true});
+            files:actualInventory.length,damagedRefused:true,duplicateRefused:true,finalVerified:true,activationLocked:true,pinnedProof:{verified:true,immutable:true,wrongVersionRefused:true,wrongPathRefused:true}});
         console.log('IRON_DETACHED_ASSET_STAGING',JSON.stringify(stageProof));
         const prepared=await page.evaluate(async({envelope,current,pinnedKey,origin})=>{
             const {openUpdateJournal,reviewAppUpdate,prepareAppUpdate,verifyPreparedUpdate,reviewPreparedUpdateDiscard,discardPreparedUpdate}=await import('/release-candidate/update-safety.mjs');

@@ -1820,6 +1820,12 @@ for(const scenario of ['ordinary','anchored','phase','exercise-intent'])test('re
                 assert.equal(renewal.status,'renewal_review_ready',JSON.stringify(renewal).slice(0,5000));
                 assert.equal(renewal.action,'review_maintain_structure');
                 assert.ok(renewal.review.proposal.transition.futureExerciseIntentAudit?.applied.length);
+                const dropped=structuredClone(renewal.review);delete dropped.proposal.plan.preferences.exerciseIntents;
+                dropped.approvalFingerprint=await fingerprint(dropped.proposal);
+                assert.equal((await accept(training,dropped)).reason,'SEPARATE_FUTURE_EXERCISE_INTENT_REVIEW_REQUIRED');
+                const altered=structuredClone(renewal.review);altered.proposal.transition.futureExerciseIntentAudit.applied=[];
+                altered.approvalFingerprint=await fingerprint(altered.proposal);
+                assert.equal((await accept(training,altered)).status,'operation_unresolved');
                 const applied=await accept(training,renewal.review);
                 assert.equal(applied.status,'operation_applied_for_persistence',JSON.stringify(applied).slice(0,3000));training=applied.workspace;
             }
@@ -1827,8 +1833,37 @@ for(const scenario of ['ordinary','anchored','phase','exercise-intent'])test('re
         assert.equal(actualWorkouts,18);assert.equal(training.finishedWorkouts.length,18);
         assert.deepEqual(training.finishedWorkouts.slice(0,6),before.finishedWorkouts);
         assert.deepEqual(training.plans[0].preferences.exerciseIntents,choices);
+        // A separate metadata review may never implicitly clear the preference.
+        const final=training.plans[0],finalSnapshot=structuredClone(training);
+        const metadata=await reviewPlanOperation(training,{operation:'rename_program',sourcePlanId:final.id,
+            expectedWorkspaceRevision:training.revision,expectedPlanRevision:final.revision,targetPolicyVersion:final.policyVersion,
+            programName:'Semantic topology renamed'});
+        assert.equal(metadata.status,'operation_review',JSON.stringify(metadata).slice(0,3000));
+        assert.deepEqual(metadata.proposal.plan.preferences.exerciseIntents,choices);
+        const dropped=structuredClone(metadata);delete dropped.proposal.plan.preferences.exerciseIntents;
+        dropped.approvalFingerprint=await fingerprint(dropped.proposal);
+        assert.equal((await accept(training,dropped)).reason,'SEPARATE_FUTURE_EXERCISE_INTENT_REVIEW_REQUIRED');
+        assert.deepEqual(training,finalSnapshot);
+        // Only an actual completed boundary and distinct consent can clear it.
+        const clear=await reviewPlanOperation(training,{operation:'advance_future_topology',sourcePlanId:final.id,
+            expectedWorkspaceRevision:training.revision,expectedPlanRevision:final.revision,targetPolicyVersion:final.policyVersion,
+            asOf:Date.parse('2027-01-02T12:00Z'),blockId:'semantic-explicit-clear',
+            futureTopology:{split:final.preferences.split,days:final.preferences.days,musclePriorities:final.preferences.musclePriorities,exerciseIntents:[]}});
+        assert.equal(clear.status,'operation_review',JSON.stringify(clear).slice(0,4000));
+        assert.deepEqual(clear.proposal.transition.futureTopologyConsent.exerciseIntentBefore,choices);
+        assert.deepEqual(clear.proposal.transition.futureTopologyConsent.exerciseIntentAfter,[]);
+        assert.equal((await accept(training,clear)).reason,'EXACT_FUTURE_TOPOLOGY_CONSENT_REQUIRED');
+        const cleared=await applyPlanOperation(training,clear,{accepted:true,fingerprint:clear.approvalFingerprint,
+            futureTopologyConsentFingerprint:clear.proposal.transition.futureTopologyConsentFingerprint});
+        assert.equal(cleared.status,'operation_applied_for_persistence',JSON.stringify(cleared).slice(0,4000));
+        assert.deepEqual(cleared.workspace.plans[0].preferences.exerciseIntents,[]);
+        assert.deepEqual(cleared.workspace.plans[0].constructionRecipe.input.phases[0].exerciseIntents,[]);
+        assert.deepEqual(cleared.workspace.finishedWorkouts,training.finishedWorkouts);
+        assert.deepEqual(cleared.workspace.coachingReceipts,training.coachingReceipts);
+        assert.deepEqual(cleared.workspace.plans[0].weeks.slice(0,-1),final.weeks);
         console.log('M3E_DURABLE_EXERCISE_INTENT_ACTUAL',JSON.stringify({choices,actualWorkouts,actualDestinationSets:actualSets,
-            twoRenewals:true,exactIssuedOrder:true,historyPreserved:true,explicitConsent:true,coldUndo:true}));
+            twoRenewals:true,exactIssuedOrder:true,historyPreserved:true,explicitConsent:true,coldUndo:true,
+            forgedRenewalRefused:true,metadataDropRefused:true,explicitClear:true}));
         return;
     }
     const r=await reviewPlanOperation(w,q());

@@ -23,6 +23,6 @@ try{
         await p.evaluate(()=>document.fonts.ready);
         const name=spec.replace(/[^A-Za-z0-9]+/g,'-').slice(0,60);
         await p.screenshot({path:join(out,name+'.png')});
-        console.log(name,errs.length?'ERRORS '+errs.splice(0).slice(0,3).join(' | '):'ok');
+        console.log(name,errs.length?'ERRORS '+errs.splice(0).slice(0,Number(process.env.ERRS??3)).join(' | '):'ok');
     }
 }finally{await b.close();server.close();}

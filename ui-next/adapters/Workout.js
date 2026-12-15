@@ -25,6 +25,7 @@ const HURT_ACTS=[['Keep going','Logged only. This lift stays as planned.','monit
     ['Stop this lift','The remaining sets are skipped, not failed.','skip']];
 const LOAD_WHY={INJURY_LOAD_REQUIRES_REDUCE_REPORT_NOT_STOP_OR_STRUCTURED:'only for a “fewer sets”-level report on an ordinary lift',INJURY_LOAD_REQUIRES_UNCHANGED_LOWER_PENDING_WORK:'the remaining sets were already changed',
     INJURY_LOAD_MUST_BE_BELOW_LAST_ACTUAL:'it must be below your last set',INJURY_LOAD_REQUIRES_REGISTERED_ORDINARY_WORKOUT:'not available in this kind of workout'};
+const AMP_NAME={drop_set:'Drop set',myo_reps:'Myo reps',lengthened_partials:'Lengthened partials'};
 const ADVICE_WHY={suggest_load_reduction:'The last two matching sets missed the rep range at the planned effort.',suggest_rep_cap:'Your previous matching set supports fewer reps at the planned effort.',
     REPEATED_SAME_LOAD_HARD_MISSES:'The last two matching sets were harder than planned.'};
 const pctOf=(st,slot)=>st.calPct?.[slot]??90;
@@ -325,6 +326,7 @@ export class WorkoutAdapter extends Adapter{
         };
         const effortOf=(row,d)=>{
             if(warm(row))return {hint:'Warm-up · no estimate',hintFg:'var(--osv)',hintW:500};
+            if(row.kind==='extension')return {hint:'Extends your last working set · stop if technique breaks down',hintFg:'var(--osv)',hintW:500};
             const t=row.target??row.issuedTarget,plan=t.rir,planTxt=Number.isInteger(plan)?' · plan '+plan:'';
             const w=Number(d.w),r=Number(d.r);
             if(!(w>0)||!(r>0))return {hint:'No estimate · enter load and reps'+planTxt,hintFg:'var(--osv)',hintW:500};
@@ -627,6 +629,18 @@ export class WorkoutAdapter extends Adapter{
         if(d.sourceEventId)opts.unshift({name:'Undo the last switch',undo:d.sourceEventId});
         this.setState({swap:{...this.state.swap,loading:false,options:opts,cur:d,err:opts.length?'':'Only one setup is registered for this lift at '+d.gymLabel+'. Add another in Gyms.'}});
     }
+    // Amplifiers after the final working set (drop set / myo reps / lengthened partials):
+    // reviewManualAmplifier within 30 s of that set → the review is shown at once in the
+    // swap sheet → acceptManualAmplifier. A "hold" review records straight sets instead.
+    async openAmp(ex,type){
+        const s=this.screen,a=this.active;
+        const r=await this.ev2(()=>this.session.reviewManualAmplifier({workspaceRevision:s.workspaceRevision,workoutRevision:a.revision,slotId:ex.slotId,type}));
+        const ok=['manual_amplifier_review','manual_amplifier_hold_review'].includes(r?.status);
+        if(!ok){const why={MANUAL_AMPLIFIER_REST_WINDOW_EXPIRED:'Extra work has to start within 30 seconds of your last working set.'}[r?.reason];
+            this.setState({sheet:null});this.snack(why??'Not available · '+words(r?.reason));return;}
+        const hold=r.status==='manual_amplifier_hold_review';
+        this.setState({sheet:'swap',swap:{mode:'amp',ampType:type,options:[{name:hold?'Straight sets only':AMP_NAME[r.protocol.type]??words(type)}],sel:0,raw:{},review:r,err:''}});
+    }
     swapChoice(){
         const w=this.state.swap,o=w?.options[w.sel];if(!o)return null;
         if(w.mode==='equip'){if(o.undo)return {choice:{sourceEventId:o.undo}};const ld=String(w.raw.load??'').trim();
@@ -667,6 +681,11 @@ export class WorkoutAdapter extends Adapter{
     }
     async swapAccept(){
         let rv=this.state.swap?.review;if(!rv)return;
+        if(this.state.swap.mode==='amp'){
+            const r=await this.run(()=>this.session.acceptManualAmplifier({review:rv,accepted:true}));
+            if(r?.status!=='training_ready'){this.setState({swap:{...this.state.swap,err:r?.reason==='WORKOUT_CLOCK_REVIEW_REQUIRED'?'Time ran out to confirm. Your working sets are saved.':'Not started · '+words(r?.reason)}});return;}
+            this.setState({sheet:null,swap:null});this.snack(rv.status==='manual_amplifier_hold_review'?'Straight sets recorded':'Log each stage below');return;
+        }
         if(this.state.swap.mode==='equip'){
             let r=await this.run(()=>this.session.acceptWorkoutEquipment({workspaceRevision:this.screen.workspaceRevision,review:rv,accepted:true}));
             // Clock reference changed: recover, re-review the same choice, apply only if the targets are identical.
@@ -734,13 +753,14 @@ export class WorkoutAdapter extends Adapter{
         return {
             scopes:[],
             alts:w.options.map((x,i)=>({rank:i+1,n:x.name,tint:i===w.sel?'var(--p)':'var(--sch)',
-                why:w.mode==='equip'?(x.undo?'Restores the targets from before':'Registered setup'):w.mode==='add'?[x.equipmentLabel&&x.equipmentLabel!=='Standard'?x.equipmentLabel:null,x.reps?x.reps.join('–')+' reps':null,x.gymLabel].filter(Boolean).join(' · '):x.requiresManualInventory?'Not set up at your gym · you confirm the weights':(x.gymLabel??'')+(x.equipmentLabel?' · '+x.equipmentLabel:''),
+                why:w.mode==='amp'?'Extends your last working set':w.mode==='equip'?(x.undo?'Restores the targets from before':'Registered setup'):w.mode==='add'?[x.equipmentLabel&&x.equipmentLabel!=='Standard'?x.equipmentLabel:null,x.reps?x.reps.join('–')+' reps':null,x.gymLabel].filter(Boolean).join(' · '):x.requiresManualInventory?'Not set up at your gym · you confirm the weights':(x.gymLabel??'')+(x.equipmentLabel?' · '+x.equipmentLabel:''),
                 start:i===w.sel?'selected':'',pick:()=>setW({sel:i,raw:{}})})),
-            swapNote:w.mode==='equip'?(w.loading?'Reading your gym…':'Same movement at '+(w.cur?.gymLabel??'this gym')+'. Leave the weight blank to use your history on that setup.'):w.mode==='add'?(w.loading?'Finding exercises…':'Pick one, then a starting weight. 3 sets for today; add or remove sets afterwards.'):w.loading?'Finding alternatives…':(w.preserved?w.preserved+' logged set'+(w.preserved===1?'':'s')+' stay with '+ex.n+'; ':'')+(w.sets?w.sets+' set'+(w.sets===1?'':'s')+' move to the swap.':''),
+            swapNote:w.mode==='amp'?'Based on your final working set. Confirm within 30 seconds of it.'+(w.ampType==='lengthened_partials'?' Use only the controlled stretched part of the movement; stop if it hurts.':''):w.mode==='equip'?(w.loading?'Reading your gym…':'Same movement at '+(w.cur?.gymLabel??'this gym')+'. Leave the weight blank to use your history on that setup.'):w.mode==='add'?(w.loading?'Finding exercises…':'Pick one, then a starting weight. 3 sets for today; add or remove sets afterwards.'):w.loading?'Finding alternatives…':(w.preserved?w.preserved+' logged set'+(w.preserved===1?'':'s')+' stay with '+ex.n+'; ':'')+(w.sets?w.sets+' set'+(w.sets===1?'':'s')+' move to the swap.':''),
             swapSelOn:!!o,swapSelName:o?.name??'',swapLogical:!!o?.requiresManualInventory,swapLoadsTxt:loadsTxt?'This equipment can load '+loadsTxt:'',
             swapUnit:unit,swFrom:field('from'),swTo:field('to'),swStep:field('step'),swLoad:field('load'),
-            swapReviewOn:!!w.review,swapReviewTxt:w.review&&w.mode==='equip'?(w.review.status==='equipment_switch_undo_review'?'Restore the previous setup and its targets':(o?.name+' · '+(w.review.targets??[]).map(t=>num(t.target.load)+' × '+t.target.reps).join(', ')+(w.review.preservedRowIds?.length?' · '+w.review.preservedRowIds.length+' logged sets stay':'')+' · today only')):w.review&&w.mode==='add'?o?.name+' · '+w.review.choice.sets+' × '+w.review.choice.reps+' at '+w.review.choice.load+' '+unit+' · RIR '+w.review.choice.rir+' · today only. Working sets '+w.review.audit.beforeSets+' → '+w.review.audit.afterSets+'.':w.review?(w.review.sourceRowIds?.length??0)+' sets of '+ex.n+' → '+o?.name+' at '+w.review.choice.load+' '+unit+' to start · today only':'',
-            swRevT:w.mode==='equip'?'Review switch':w.mode==='add'?'Review addition':'Review swap',swGoT:w.mode==='equip'?(o?.undo?'Restore':'Switch for today'):w.mode==='add'?'Add for today':'Swap for today',
+            swapReviewOn:!!w.review,swapReviewTxt:w.review&&w.mode==='amp'?(w.review.status==='manual_amplifier_hold_review'?'Extra work is paused after an earlier bad response on this equipment. This records today’s straight sets and locks them.':
+                w.review.stages.map(g=>num(g.load)+' '+g.unit+' × '+g.reps.join('–')+(g.restBeforeSeconds?' after '+g.restBeforeSeconds+' s':'')).join(' → ')+' · +'+w.review.protocol.extraSeconds+' s · today only; the program isn’t changed.'):w.review&&w.mode==='equip'?(w.review.status==='equipment_switch_undo_review'?'Restore the previous setup and its targets':(o?.name+' · '+(w.review.targets??[]).map(t=>num(t.target.load)+' × '+t.target.reps).join(', ')+(w.review.preservedRowIds?.length?' · '+w.review.preservedRowIds.length+' logged sets stay':'')+' · today only')):w.review&&w.mode==='add'?o?.name+' · '+w.review.choice.sets+' × '+w.review.choice.reps+' at '+w.review.choice.load+' '+unit+' · RIR '+w.review.choice.rir+' · today only. Working sets '+w.review.audit.beforeSets+' → '+w.review.audit.afterSets+'.':w.review?(w.review.sourceRowIds?.length??0)+' sets of '+ex.n+' → '+o?.name+' at '+w.review.choice.load+' '+unit+' to start · today only':'',
+            swRevT:w.mode==='amp'?'Reviewed':w.mode==='equip'?'Review switch':w.mode==='add'?'Review addition':'Review swap',swGoT:w.mode==='amp'?(w.review?.status==='manual_amplifier_hold_review'?'Record straight sets':'Start'):w.mode==='equip'?(o?.undo?'Restore':'Switch for today'):w.mode==='add'?'Add for today':'Swap for today',
             swapReview:()=>void this.swapReview(),swapAccept:()=>void this.swapAccept(),
             swapErrOn:!!w.err,swapErr:w.err??''
         };
@@ -754,7 +774,7 @@ export class WorkoutAdapter extends Adapter{
     sheetVals(ex,list,a,{doneAll,workAll,vol,allDone,elapsedS,title,best,exDone,exWork,unit,labels}){
         const st=this.state,sh=st.sheet,sk=(k,o)=>this.setState({sheet:k,...(o||{})});
         const pend=ex.rows.filter(r=>r.status==='pending');
-        const titles={hurt:[st.hurtStage==='load'?'Lighter today: pick a weight':st.hurtRv?'Protect the rest of '+ex.n+'?':'Something hurt?',ex.n],swap:st.swap?.mode==='equip'?['Switch equipment',ex.n]:st.swap?.mode==='add'?['Add an exercise','Today only']:['Swap for today',ex.n],ex:[ex.n,(ex.method?(METHODS[ex.method]??words(ex.method)):'')],level:['Level remaining sets',ex.n],pin:['Pinned for '+ex.n,'A note shown every time you do this exercise'],
+        const titles={hurt:[st.hurtStage==='load'?'Lighter today: pick a weight':st.hurtRv?'Protect the rest of '+ex.n+'?':'Something hurt?',ex.n],swap:st.swap?.mode==='amp'?[st.swap.review?.status==='manual_amplifier_hold_review'?'Keep straight sets?':'Start '+(AMP_NAME[st.swap.ampType]??'extra work').toLowerCase()+'?',ex.n]:st.swap?.mode==='equip'?['Switch equipment',ex.n]:st.swap?.mode==='add'?['Add an exercise','Today only']:['Swap for today',ex.n],ex:[ex.n,(ex.method?(METHODS[ex.method]??words(ex.method)):'')],level:['Level remaining sets',ex.n],pin:['Pinned for '+ex.n,'A note shown every time you do this exercise'],
             notes:['Session notes','Saved with this workout'],leave:['Leave this workout?',doneAll+' sets logged so far'],opts:['Workout options','Applies to this device'],
             fin:[st.saved?'Workout saved':(allDone?'Finish workout':'Finish early?'),title+' · '+fmt(elapsedS)],add:['Add to this workout',ex.n],
             type:['Set',ex.n+' · set type'],why:['Why this prescription',ex.n],prog:['Exercise progression',ex.n],exmenu:[ex.n,'Exercise options for today']};
@@ -860,7 +880,12 @@ export class WorkoutAdapter extends Adapter{
                 pick:async()=>{const s=this.screen;const rv=await this.run(()=>this.session.reviewLiveSetAddition({workspaceRevision:s.workspaceRevision,workoutRevision:a.revision,slotId:ex.slotId}),{refresh:false});
                     if(!rv?.status?.endsWith('review')){this.fail(rv,'Can\'t add a set');return;}
                     const r=await this.run(()=>this.session.acceptLiveSetAddition({review:rv,accepted:true}));if(!this.fail(r,'Set not added'))this.setState({sheet:null});}},
-                {k:'E',t:'Exercise',d:'Extra work for today only',tint:'var(--tc)',tfg:'var(--otc)',pick:()=>void this.openAddEx()}],
+                {k:'E',t:'Exercise',d:'Extra work for today only',tint:'var(--tc)',tfg:'var(--otc)',pick:()=>void this.openAddEx()},
+                ...(()=>{const w=ex.rows.filter(r=>r.kind==='working');const last=w.at(-1);
+                    if(!last||last.status!=='performed'||ex.rows.some(r=>r.kind==='extension'))return [];
+                    const role=ex.iss?.role;
+                    return [['drop_set','D','Drop set','Lighter weight right after your last set'],...(role==='hypertrophy_isolation'?[['myo_reps','M','Myo reps','Short mini-sets after your last set']]:[]),
+                        ['lengthened_partials','P','Lengthened partials','Stretched-range reps to finish']].map(([t,k,n,d])=>({k,t:n,d:d+' · within 30 s',tint:'var(--sch)',tfg:'var(--os)',pick:()=>void this.openAmp(ex,t)}));})()],
             ssSuggest:false
         };
     }

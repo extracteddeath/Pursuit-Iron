@@ -119,6 +119,29 @@ export async function resolveSavedCustomCatalogRevision(plan,catalog,expectedFin
     const validated=planCustomCatalog(plan,exact);
     return validated&&equal(validated,exact)?exact:null;
 }
+// First independent continuous authority: explicitly authored, ordinary
+// hypertrophy work, with every adaptive mutation permission disabled.
+// The engine may review an exact maintenance continuation using actual
+// completed evidence; it may not change dose, exercise, phase or split.
+export function independentMaintenanceScope(plan){
+    const c=plan?.continuous,p=plan?.preferences,permissions=c?.permissions;
+    return !!plan?.customCatalogSnapshots?.some(s=>s.schemaVersion===3)&&
+        c?.preset==='guided'&&!!permissions&&
+        ['volume','deload','exercises','split','phase','frequency'].every(k=>permissions[k]===false)&&
+        c.minorAutoEnabled===undefined&&(!p?.goal||p.goal==='manual')&&
+        (!plan.constructionRecipe||plan.constructionRecipe.kind==='explicit')&&
+        !plan.archivedBlocks?.length&&!plan.futureBlockIntent&&!plan.peakEvent&&
+        Array.isArray(plan.weeks)&&plan.weeks.length>0&&plan.weeks.every(w=>
+            w.phase==='hypertrophy_accumulation'&&w.audit?.status==='pass'&&!w.coachRecoveryDecision&&!w.coachPhaseDecision&&
+            !w.reviewedPairEdit&&!w.reviewedExerciseOrder&&w.sessions.every(s=>!s.executionGroups?.length&&s.exercises.every(e=>
+                !e.userOwned&&!e.protected&&!e.reviewedPrescription&&e.prescription?.role==='hypertrophy_isolation'&&
+                ['double','dynamic'].includes(e.prescription.progressionMethod)&&!e.prescription.restAdjustment&&
+                !e.prescription.advancedTechnique&&!e.prescription.percentageProtocol&&!e.prescription.strengthScheme&&
+                !e.prescription.straightCurve&&!e.prescription.legacyAdvancedProgression&&!e.prescription.legacyPercentageReference&&
+                !e.prescription.legacyEffortProfile&&!e.prescription.manualRirRange&&
+                e.prescription.owner!=='manual'&&e.prescription.progressionSelection?.source!=='manual'&&
+                !Object.values(e.prescription.ownership??{}).includes('user')&&e.sets>=2)));
+}
 export function reviewPlannedCustomCatalog(workspace,source,construction){
     const input=construction?.input,catalog=input?.catalog;
     if(!Array.isArray(catalog))return {status:'custom_scope_unresolved'};
@@ -127,7 +150,7 @@ export function reviewPlannedCustomCatalog(workspace,source,construction){
     if(independentChoices!==undefined&&(!Array.isArray(independentChoices)||!independentChoices.length||
         independentChoices.length>30||new Set(independentChoices.map(q=>q?.exerciseId)).size!==independentChoices.length||
         independentChoices.some(q=>!ids.includes(q?.exerciseId))||construction.kind!=='explicit'||
-        source?.continuous||source&& !equal(independentChoices,source.constructionRecipe?.input.independentPlanningChoices)))
+        source?.continuous&&!independentMaintenanceScope(source)||source&& !equal(independentChoices,source.constructionRecipe?.input.independentPlanningChoices)))
         return {status:'custom_scope_unresolved'};
     if(source?.customCatalogSnapshots?.some(s=>s.schemaVersion===3)&&!independentChoices)
         return {status:'custom_scope_unresolved'};
@@ -277,7 +300,7 @@ export function validPlannedCustomRows(plan){
             isPersonalSelection(source,prior)&&isPersonalSelection(e,w)&&reviewedPersonalRecoveryRow(source,e);
     };
     if(!rows.length)return plan?.customCatalogSnapshots===undefined;
-    if(!planCustomCatalog(plan)||plan.continuous&&plan.customCatalogSnapshots.some(s=>s.schemaVersion===3))return false;
+    if(!planCustomCatalog(plan)||plan.continuous&&plan.customCatalogSnapshots.some(s=>s.schemaVersion===3)&&!independentMaintenanceScope(plan))return false;
     const ids=new Set(plan.customCatalogSnapshots.map(s=>s.entry.id));
     const catalog=new Map(planCustomCatalog(plan).map(e=>[e.id,e]));
     const validPersonalPair=({w,s,e})=>{

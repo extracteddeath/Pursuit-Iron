@@ -108,7 +108,9 @@ export function reviewPeakEvent({plan,today,forecast=[]}={}){
         // Use the latest surviving taper exposure, then its own exact
         // productive slot. A skipped secondary exposure cannot cause a
         // different physical progression identity to become the baseline.
-        const taper=rows.filter(x=>x.weekId===last.id&&x.stage==='taper'&&x.status!=='skipped').at(-1);
+        const penultimate=weeks.at(-2);
+        const taper=rows.filter(x=>x.weekId===last.id&&x.stage==='taper'&&x.status!=='skipped'&&
+            rows.some(p=>p.weekId===penultimate.id&&p.stage!=='taper'&&p.slotId===x.slotId)).at(-1);
         const productive=taper?rows.filter(x=>x.stage!=='taper'&&x.status!=='skipped'&&x.slotId===taper.slotId).at(-1):null;
         if(!productive||!taper)add('REQUIRED_PEAK_EXPOSURE_SKIPPED',{exerciseId});
         if(taper?.date&&deadline-dayNumber(taper.date)>7)add('TAPER_FINISH_TOO_EARLY',{exerciseId,date:taper.date});

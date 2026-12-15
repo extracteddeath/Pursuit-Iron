@@ -54,7 +54,7 @@ export async function createHighVolumeOrdinaryPlan(initial,persist){
     check(created.status==='operation_applied_for_persistence',JSON.stringify(created).slice(0,3000));
     await persist(initial,created.workspace);return created.workspace;
 }
-export async function completeHighVolumeOrdinaryWorkout(workspace,i,persist,{hardMiss=false,expectedSets=24,recovery=false,restoration=false,earnSlot=null,verifyEarnedSlot=null,expectedReadiness=null,hardMissSlots=[]}={}){
+export async function completeHighVolumeOrdinaryWorkout(workspace,i,persist,{hardMiss=false,expectedSets=24,recovery=false,restoration=false,earnSlot=null,verifyEarnedSlot=null,expectedReadiness=null,hardMissSlots=[],verifyAutomaticReduction=false,expectedStartRefusal=false}={}){
     let w=workspace;
     const p=w.plans.find(p=>p.id==='high'),today=highVolumeOrdinaryDates[i],next=calendarToday(p,today).next,
         week=p.weeks.find(x=>x.id===next.weekId),session=week.sessions.find(s=>s.dayId===next.dayId),workoutId='high-ordinary-'+i;
@@ -85,6 +85,23 @@ export async function completeHighVolumeOrdinaryWorkout(workspace,i,persist,{har
         check(started.status==='training_ready'&&started.readiness?.status==='readiness_ready'&&
             JSON.stringify(started.workspace.activeWorkout.issuance.readiness)===JSON.stringify(started.readiness),
             'actual readiness issuance '+JSON.stringify(started).slice(0,2500));
+    }
+    if(expectedStartRefusal){
+        check(started.status==='training_unresolved','corrupt automatic source must refuse issuance');
+        return started;
+    }
+    if(verifyAutomaticReduction){
+        const prior=p.weeks.at(-2),oldDay=prior.sessions.find(d=>d.dayId===session.dayId);
+        for(const e of session.exercises){
+            const old=oldDay.exercises.find(x=>x.slotId===e.slotId);
+            if(old.sets===e.sets)continue;
+            const review=started.reviews?.find(x=>x.slotId===e.slotId),reference=priorReceipt(e,prior.id);
+            const rows=started.workspace?.activeWorkout?.rows.filter(r=>r.kind==='working'&&r.identity.slotId===e.slotId);
+            check(review?.nativeHardMissReduction?.automaticMinorAdjustment?.sourceWeekId===prior.id&&
+                reference?.receiptId===review.referenceId&&rows?.length===e.sets&&
+                rows.every((r,j)=>r.target.load<reference.sets[j].load),
+                'exact automatic conservative reduction '+JSON.stringify({review,reference,rows}).slice(0,3000));
+        }
     }
     await save(started);
     if(verifyEarnedSlot){

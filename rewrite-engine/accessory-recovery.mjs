@@ -1,3 +1,4 @@
+import {independentAuthoredRotationHistory} from './custom-exercise-catalog.mjs';
 import {planWeekHistory,validatePlanHistory} from './continuous-history.mjs';
 import {validateCalendar} from './training-calendar.mjs';
 import {restoreWorkout,workoutReceipts} from './session-runtime.mjs';
@@ -121,6 +122,22 @@ function reviewPostPeakAccessoryBoundary({workspace,plan,week,session,exercise,i
     // productive capacity. For an exact same-plan reviewed Coach exit,
     // recover only the original pre-peak productive identity.
     const decision=week.coachPhaseDecision,history=planWeekHistory(plan);
+    const independentExit=evidencePlan.id===plan.id&&decision?.policyVersion==='coach-phase-decision-v1'&&
+        decision.fromPhase==='peak'&&decision.nextPhase==='hypertrophy_accumulation'&&
+        decision.sourceWeekId===prior.id&&eq(decision.evidenceWeekIds,[productive.id,prior.id])&&
+        !!decision.nativeReplay&&!!independentAuthoredRotationHistory(plan);
+    // The explicitly authored independent rotation returns to its actual
+    // productive training, not merely the penultimate reduced-dose peak.
+    // Keep the existing generic and cross-plan taper behavior unchanged.
+    if(independentExit){
+        const firstPeak=history.findIndex(w=>w.blockId===prior.blockId),baseline=history[firstPeak-1];
+        const candidate=baseline?.sessions.find(s=>s.dayId===session.dayId);
+        const row=candidate?.exercises.find(e=>e.slotId===slot&&e.exerciseId===identity.exerciseId);
+        if(baseline?.phase!=='strength_accumulation'||baseline.status!=='completed'||baseline.audit?.status!=='pass'||
+            productive.audit?.status!=='pass'||prior.audit?.status!=='pass'||!row||baseline.protectedSlotIds.includes(slot))
+            return fail('VERIFIED_PRE_PEAK_PRODUCTIVE_ACCESSORY_REQUIRED',slot);
+        sourceWeek=baseline;sourceSession=candidate;sourceRow=row;
+    }
     if(!sourceRow&&evidencePlan.id===plan.id&&decision?.policyVersion==='coach-phase-decision-v1'&&
         decision.fromPhase==='peak'&&decision.nextPhase===week.phase&&decision.sourceWeekId===prior.id&&
         eq(decision.evidenceWeekIds,[productive.id,prior.id])&&
@@ -145,15 +162,28 @@ function reviewPostPeakAccessoryBoundary({workspace,plan,week,session,exercise,i
         prior.protectedSlotIds.includes(slot)||productive.protectedSlotIds.includes(slot)||week.protectedSlotIds.includes(slot)||
         sourceRow.prescription.rir>=taperRow.prescription.rir)
         return fail('POST_PEAK_ACCESSORY_REASSESSMENT_REQUIRED',slot);
-    const matching=(workspace.coachingReceipts??[]).filter(r=>same(r.identity,identity)&&r.unit===inventory.unit)
-        .sort((a,b)=>b.completedAt-a.completedAt);
-    const [taper,source]=matching;
+    const matching=(workspace.coachingReceipts??[]).filter(r=>same(r.identity,identity)&&r.unit===inventory.unit&&
+        (!independentExit||r.planId===plan.id)).sort((a,b)=>b.completedAt-a.completedAt);
+    const taper=matching[0],sourceMatches=independentExit?matching.filter(r=>r.weekId===sourceWeek.id&&r.dayId===session.dayId):[matching[1]],
+        source=sourceMatches[0];
+    if(independentExit){
+        const custom=plan.customCatalogSnapshots.find(x=>x.entry.id===identity.exerciseId);
+        const exactCatalog=r=>{
+            const snap=workspace.finishedWorkouts?.find(w=>w.workoutId===r?.workoutId);
+            const ex=snap?.issuance.exercises.filter(x=>same(x.identity,identity));
+            return ex?.length===1&&eq(ex[0].customCatalog??null,custom??null);
+        };
+        if(sourceMatches.length!==1||!source||!taper||source.completedAt>=taper.completedAt||
+            matching.some((r,i)=>i>0&&r.completedAt===matching[i-1].completedAt)||
+            !exactCatalog(source)||!exactCatalog(taper))
+            return fail('VERIFIED_PRE_PEAK_PRODUCTIVE_ACCESSORY_REQUIRED',slot);
+    }
     if(!exactReceipt(workspace,evidencePlan,sourceWeek,sourceSession,identity,source,asOf,false))
         return fail('VERIFIED_PRE_TAPER_ACCESSORY_REQUIRED',slot);
     if(!exactReceipt(workspace,evidencePlan,prior,taperSession,identity,taper,asOf,false))
         return fail('POST_PEAK_ACCESSORY_REASSESSMENT_REQUIRED',slot);
     if(restoration?.approved!==true||restoration.recoveryReceiptId!==taper.receiptId||
-        restoration.productiveReceiptId!==source.receiptId)
+        restoration.productiveReceiptId!==source.receiptId||independentExit&&Object.keys(restoration).sort().join(',')!=='approved,productiveReceiptId,recoveryReceiptId')
         return fail('POST_PEAK_ACCESSORY_RESTORATION_APPROVAL_REQUIRED',{slotId:slot,
             recoveryReceiptId:taper.receiptId,productiveReceiptId:source.receiptId});
     // Re-use the ordinary boundary authority, including capacity and

@@ -38,7 +38,7 @@ import {reviewManualAmplifier,reviewManualAmplifierHold} from './technique-runti
 import {issueWorkout,reduceWorkout,restoreWorkout,workoutReceipts,validFreestyleIssuance,freestyleStockInventory,freestyleDeferredConvention,validFreestyleManualStock,reviewManualWarmupChange,reviewLiveSequence,reviewLiveExerciseAddition,reviewLiveSubstitution,compatibleLiveSubstitution,reviewLiveSubstitutionSource,activeLiveSubstitutionReviews,reviewLiveRosterOmission,reviewLiveSetAddition,hasManualAmplifierHold,workoutExercises,workoutExerciseBySlot,reviewRemainingWorkingLoad,reviewAverageWorkingDrafts} from './session-runtime.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {independentExerciseFitsGym} from './independent-exercise-definition.mjs';
-import {liveCustomExerciseSnapshots,mergeHistoricalCustomCatalog,planCustomCatalog,validPlannedCustomRows,freestyleCatalogEntry} from './custom-exercise-catalog.mjs';
+import {liveCustomExerciseSnapshots,mergeHistoricalCustomCatalog,planCustomCatalog,validPlannedCustomRows,freestyleCatalogEntry,independentAuthoredRotationHistory} from './custom-exercise-catalog.mjs';
 import {reviewFinishedPerformance,reviewPRNotifications,referenceOnlyHistoryCoverage} from './performance-records.mjs';
 import {applyExerciseFeedback} from './exercise-feedback.mjs';
 import {selectCoachPhase} from './coach-phase.mjs';
@@ -938,7 +938,11 @@ function startWorkout(workspace,request,shadow){
         if(customCatalog?.schemaVersion===3&&(bindings.status!=='gym_bindings_ready'||!independentExerciseFitsGym(customCatalog.entry,
             workspace.gymRegistry?.gyms.find(g=>g.active&&g.id===b?.gymId))))
             return fail('CUSTOM_PLANNED_ORDINARY_EXACT_STOCK_REQUIRED',e.slotId);
-        const customRestorationRequested=!!customCatalog&&b.restoration!==undefined;
+        const independentPeakExit=week.weekInBlock===1&&week.coachPhaseDecision?.policyVersion==='coach-phase-decision-v1'&&
+            week.coachPhaseDecision.fromPhase==='peak'&&week.coachPhaseDecision.nextPhase==='hypertrophy_accumulation'&&
+            !!week.coachPhaseDecision.nativeReplay&&!!independentAuthoredRotationHistory(plan);
+        const customPeakRestorationRequested=customCatalog?.schemaVersion===3&&independentPeakExit&&b.restoration!==undefined;
+        const customRestorationRequested=!!customCatalog&&b.restoration!==undefined&&!customPeakRestorationRequested;
         if(customCatalog&&(b.manualPrescription!==undefined||b.manualInventory!==undefined||b.strengthBasis!==undefined||
             customRestorationRequested&&(!plan.continuous||week.coachRecoveryDecision?.policyVersion!=='coach-recovery-decision-v1'||
                 week.coachRecoveryDecision.action!=='review_productive_restoration')))
@@ -1156,10 +1160,15 @@ function startWorkout(workspace,request,shadow){
         const boundaryRequest={workspace,plan,week,session,exercise:e,identity,
             context:progressionContext,inventory:b.inventory,asOf:request.issuedAt,restoration:b.restoration};
         const peakBoundaryRequest={...boundaryRequest,strengthBasis:b.strengthBasis};
-        const accessoryBoundary=reviewCrossPlanPeakBoundary(peakBoundaryRequest)??
+        // Independent custom history is plan-owned, including the peak
+        // boundary; never borrow another plan's taper or approval.
+        const accessoryBoundary=(customCatalog?.schemaVersion===3||independentPeakExit?null:reviewCrossPlanPeakBoundary(peakBoundaryRequest))??
             reviewAccessoryRecoveryBoundary(boundaryRequest)??reviewPostPeakStrengthBoundary(peakBoundaryRequest);
         if(accessoryBoundary&&accessoryBoundary.status!=='progression_review')
             return fail(accessoryBoundary.reason,accessoryBoundary.detail);
+        if(customPeakRestorationRequested&&(accessoryBoundary?.reason!=='RESTORE_PRE_PEAK_ACCESSORY_BASELINE'||
+            !accessoryBoundary.evidence?.prePeakProductiveWeekId||accessoryBoundary.evidence?.sourcePlanId!==undefined))
+            return fail('CUSTOM_PLANNED_RESTORATION_APPROVAL_MISMATCH',e.slotId);
         if(accessoryBoundary&&(returning||temporaryRequest!==undefined||request.shortSession!==undefined))
             return fail('ACCESSORY_RECOVERY_SESSION_CONFLICT',e.slotId);
         const curve=p.straightCurve??p.strengthScheme?.curve;

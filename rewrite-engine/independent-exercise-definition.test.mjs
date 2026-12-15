@@ -418,7 +418,66 @@ for(const mixed of [false,true])test('finite explicit mapped personal copy'+(mix
                 beforeSeconds:week.audit.days[0].seconds,afterSeconds:changed.weeks[1].audit.days[0].seconds,
                 preservedDose:true,exactSnapshots:true,completedRefused:true,optimizeRefresh:true,coldUndo:true}));
         }
+        // A mixed mapped/independent pair has identical dose and normal
+        // sequential rest. Exercise A must finish before B is entered.
+        branch=structuredClone(w);
+        const groupId='mixed-reviewed-sequence',oldRows=week.sessions[0].exercises;
+        const optionIds=oldRows.map(e=>e.slotId).reverse();
+        const screen=open();await screen.read();await screen.select(source.id);
+        const pairEdit={action:'upsert',kind:'ordered_sequence',weekId:week.id,dayId,groupId,optionIds};
+        const domain={operation:'edit_exercise_pair',sourcePlanId:source.id,expectedWorkspaceRevision:w.revision,
+            expectedPlanRevision:source.revision,targetPolicyVersion:source.policyVersion,catalog:input.catalog,
+            pairEdit:{action:'upsert',kind:'ordered_sequence',weekIds:[week.id],dayId,groupId,optionIds}};
+        const completed={...domain,pairEdit:{...domain.pairEdit,weekIds:[source.weeks[0].id]}};
+        assert.notEqual((await reviewPlanOperation(w,completed)).status,'operation_review');
+        const disabled={...domain,pairEdit:{...domain.pairEdit,kind:'superset',transitionSeconds:15}};
+        assert.notEqual((await reviewPlanOperation(w,disabled)).status,'operation_review');
+        const reviewed=await screen.reviewPlanSettings({workspaceRevision:branch.revision,kind:'edit_exercise_pair',pairEdit});
+        assert.equal(reviewed.status,'operation_review',JSON.stringify(reviewed).slice(0,3000));
+        assert.deepEqual(reviewed.proposal,(await reviewPlanOperation(w,domain)).proposal);
+        assert.deepEqual(branch,before);
+        const paired=reviewed.proposal.plan,group=paired.weeks[1].sessions[0].executionGroups[0];
+        assert.deepEqual(group.optionIds,optionIds);assert.equal(group.kind,'ordered_sequence');assert.equal(group.schedule,null);
+        assert.deepEqual(paired.weeks[1].sessions[0].exercises,oldRows.slice().reverse());
+        assert.deepEqual(paired.weeks[1].audit,week.audit);
+        assert.deepEqual(paired.weeks[0],source.weeks[0]);assert.deepEqual(paired.weeks.slice(2),source.weeks.slice(2));
+        assert.deepEqual(paired.customCatalogSnapshots,snaps);
+        assert.equal((await screen.acceptPlanSettings({accepted:true,fingerprint:reviewed.approvalFingerprint})).status,'transaction_committed');
+        const savedPair=await restoreSavedConstruction(branch.plans[0],EXERCISES);
+        assert.equal(savedPair.status,'saved_construction_ready');
+        for(const operation of ['optimize','refresh']){
+            const reconstruction=await screen.reviewReconstruction({workspaceRevision:branch.revision,operation});
+            assert.equal(reconstruction.status,'operation_unchanged',JSON.stringify(reconstruction).slice(0,3000));
+        }
+        const pairBoundary=structuredClone(branch);
+        const remove=await screen.reviewPlanSettings({workspaceRevision:branch.revision,kind:'edit_exercise_pair',
+            pairEdit:{action:'remove',weekId:week.id,dayId,groupId}});
+        assert.equal(remove.status,'operation_review',JSON.stringify(remove).slice(0,3000));
+        assert.equal(remove.proposal.plan.weeks[1].sessions[0].executionGroups,undefined);
+        assert.deepEqual(remove.proposal.plan.weeks[1].audit,week.audit);
+        assert.equal((await screen.acceptPlanSettings({accepted:true,fingerprint:remove.approvalFingerprint})).status,'transaction_committed');
+        const unpaired=branch.plans[0],unpairedBoundary=structuredClone(branch);
+        branch=JSON.parse(JSON.stringify(branch));const cold=open();await cold.read();
+        const undo=await cold.readPlanUndo({workspaceRevision:branch.revision});assert.equal(undo.status,'plan_undo_available');
+        assert.equal((await cold.undoPlanSettings({workspaceRevision:branch.revision,operationId:undo.operationId,accepted:true})).status,'transaction_undone');
+        assert.equal(branch.plans[0].revision,unpaired.revision+1);
+        assert.deepEqual({...branch.plans[0],revision:paired.revision},paired);
+        // Train both the actual paired and unpaired alternatives using
+        // the exact same historical source. No fake completion receipts.
+        for(const [label,base] of [['paired',pairBoundary],['unpaired',unpairedBoundary]]){
+            const trained=train(structuredClone(base),source.id,'2026-12-08','mixed-sequence-'+label,{expectedPrior:w.coachingReceipts});
+            const actual=trained.workspace.finishedWorkouts.at(-1);
+            assert.deepEqual(actual.issuance.executionGroups??[],label==='paired'?[group]:[]);
+            assert.deepEqual(actual.rows.filter(row=>row.kind==='working').map(row=>row.identity.slotId),
+                optionIds.flatMap(id=>Array(3).fill(id)));
+            assert.equal(trained.receipts.reduce((n,r)=>n+r.sets.length,0),6);
+            assert.deepEqual(trained.workspace.finishedWorkouts.slice(0,1),w.finishedWorkouts);
+            assert.deepEqual(trained.workspace.coachingReceipts.slice(0,w.coachingReceipts.length),w.coachingReceipts);
+        }
         assert.deepEqual(w,before);
+        console.log('M3E_INDEPENDENT_FINITE_SEQUENCE',JSON.stringify({actualSubsequentWorkouts:2,actualSets:12,
+            orderedSequence:true,normalRest:true,exactDose:true,remove:true,coldUndo:true,optimizeRefresh:true,
+            completedRefused:true,disabledSupersetRefused:true,historyPreserved:true}));
     }
     for(const operation of ['restart','duplicate']){
         const q={operation,sourcePlanId:source.id,expectedWorkspaceRevision:w.revision,expectedPlanRevision:source.revision,

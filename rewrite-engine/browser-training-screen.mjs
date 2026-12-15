@@ -593,7 +593,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
                 return refuse('INVALID_RECONSTRUCTION_OPERATION');
             const p=screen.view.plan,copy=['restart','duplicate'].includes(operation);
             if(restartScope!==undefined){
-                if(operation!=='restart'||restartScope!=='original_round'||fromWeekId!==undefined||migrationChoices!==undefined||!calendar)
+                if(operation!=='restart'||!['original_round','original_round_keep_draft'].includes(restartScope)||fromWeekId!==undefined||migrationChoices!==undefined||!calendar)
                     return refuse('INVALID_RESTART_SCOPE');
                 const review=await controller.reviewPlan({operation,sourcePlanId:p.id,expectedWorkspaceRevision:workspaceRevision,
                     expectedPlanRevision:p.revision,targetPolicyVersion:p.policyVersion,newPlanId:newId(),

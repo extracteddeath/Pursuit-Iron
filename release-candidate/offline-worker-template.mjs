@@ -15,10 +15,16 @@ if(scope.origin!==ORIGIN||scope.pathname!=='/')throw Error('ISOLATED_ORIGIN_REQU
 const url=p=>new URL(p,scope).href;
 async function checked(response,p){
     if(!response||!response.ok||response.redirected)throw Error('RELEASE_ASSET_UNAVAILABLE:'+p);
-    const bytes=await response.clone().arrayBuffer();
+    // Consume the source once. A verified response must serve exactly the
+    // buffered bytes that were hashed, not the other branch of a tee'd
+    // network/CacheStorage stream whose lifetime can differ on cold reopen.
+    const bytes=await response.arrayBuffer();
     const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),x=>x.toString(16).padStart(2,'0')).join('');
     if(hash!==ASSETS[p].sha256||bytes.byteLength!==ASSETS[p].bytes)throw Error('RELEASE_ASSET_CORRUPT:'+p);
-    return response;
+    const type=({'html':'text/html','js':'text/javascript','mjs':'text/javascript','css':'text/css','json':'application/json',
+        'webmanifest':'application/manifest+json','png':'image/png','svg':'image/svg+xml','ico':'image/x-icon',
+        'jpg':'image/jpeg','jpeg':'image/jpeg','webp':'image/webp','woff':'font/woff','woff2':'font/woff2'})[p.split('.').at(-1)]??'application/octet-stream';
+    return new Response(bytes,{headers:{'content-type':type,'cache-control':'no-store','x-content-type-options':'nosniff'}});
 }
 self.addEventListener('install',event=>event.waitUntil((async()=>{
     // A waiting worker can activate naturally when every client closes.

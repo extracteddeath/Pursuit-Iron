@@ -1237,9 +1237,24 @@ test('independent guided Custom compound and isolation roster preserves advanced
             delete choice.calibrationLoad;
             issued=startScheduledWorkout(w,q);
         }
-        if(peakRestoring)assert.equal(peakApprovals,day.exercises.length);
+        // Report the first actual issuer refusal before checking the total:
+        // an incomplete approval loop is not proof that a slot bypassed it.
+        assert.equal(issued.status,'training_ready',JSON.stringify({workoutId,peakApprovals,
+            approvedSlots:q.equipment.filter(e=>e.restoration).map(e=>e.slotId),
+            expectedSlots:day.exercises.map(e=>({slotId:e.slotId,role:e.prescription.role})),
+            reason:issued.reason,detail:issued.detail}).slice(0,10000));
+        if(peakRestoring){
+            assert.equal(peakApprovals,day.exercises.length,JSON.stringify({workoutId,
+                reviews:issued.reviews,approvedSlots:q.equipment.filter(e=>e.restoration).map(e=>e.slotId)}).slice(0,10000));
+            for(const choice of q.equipment){
+                const reviewed=issued.reviews.find(x=>x.slotId===choice.slotId);
+                assert.ok(choice.restoration,choice.slotId);
+                assert.equal(reviewed?.reason,'RESTORE_PRE_PEAK_ACCESSORY_BASELINE',choice.slotId);
+                assert.equal(reviewed?.referenceId,choice.restoration.productiveReceiptId,choice.slotId);
+            }
+        }
         peakRestorationApprovals+=peakApprovals;
-        assert.equal(issued.status,'training_ready',JSON.stringify({workoutId,issued}).slice(0,6000));w=issued.workspace;
+        w=issued.workspace;
         if(trainingPlanId!==planId){
             const customReview=issued.reviews.find(q=>day.exercises.some(e=>e.slotId===q.slotId&&e.exerciseId===id));
             if(customReview?.referenceId)assert.ok(w.coachingReceipts.some(r=>r.receiptId===customReview.referenceId&&r.planId===trainingPlanId));

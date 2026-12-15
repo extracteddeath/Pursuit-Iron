@@ -89,6 +89,7 @@ export async function deriveBrowserRenewalInputs(plan,catalog,blockId,{verifiedL
         }
         const template={kind:'explicit',preferences:clone(plan.preferences),input:{
             policyVersion:'explicit-phase-curves-v1',catalog:common.catalog,equipment:common.equipment,
+            ...(plan.customCatalogSnapshots?.some(s=>s.schemaVersion===3)?{independentPlanningChoices:clone(recipe.input.independentPlanningChoices)}:{}),
             excludedExerciseIds:common.excludedExerciseIds,allowBodyweight:common.allowBodyweight,
             ...(common.allowSupersets===true?{allowSupersets:true}:{}),athleteDoseBounds:bounds,phases:[{id:blockId,phase:productive.phase,weeks:1,days,visits,
                 doseCurve:{entryPermille:1000,exitPermille:1000},minimumWorkingSets:0,maximumWorkingSets:3600,

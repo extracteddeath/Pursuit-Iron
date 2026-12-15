@@ -74,6 +74,15 @@ export function PrepScreen({session,screen,initialMinutes=null,onBack,onStarted,
             // and the ceiling by reviewing its lightest protected actual, then let
             // the athlete choose (never pre-selected).
             const irSlot=r?.reason==='LOAD_REVIEW_REQUIRED'&&r.detail?.reviewed?.reason==='NON_COMPARABLE_EXPOSURE_REVIEW_REQUIRED'?r.detail.slotId:null;
+            const av=irSlot&&r.detail?.injuryReturnAvailability;
+            if(irSlot&&!irInfo[irSlot]&&av?.requiresAthleteSelection===true){
+                // 20eab15a: the refusal carries the exact stock and ceiling; no probe needed.
+                const inv=resolveLoadInventory(av.inventory);
+                const opts=inv?.status==='inventory_ready'?inv.loads.map(x=>x/100).filter(x=>x<=av.maximumReviewLoad).sort((a,b)=>b-a).slice(0,5):[];
+                const ex=screen.view?.nextSession?.session?.exercises?.find(e=>e.slotId===irSlot);
+                setIrInfo(o=>({...o,[irSlot]:{max:av.maximumReviewLoad,unit:av.inventory?.unit??'lb',opts,exerciseId:ex?.exerciseId}}));
+                setReview(r);setBusy(false);return;
+            }
             if(irSlot&&!irInfo[irSlot]){
                 const h=await session.readHistory({workspaceRevision:screen.workspaceRevision,offset:0,limit:10});
                 const prot=(h?.workouts??[]).flatMap(w=>w.rows).filter(x=>x.identity?.slotId===irSlot&&x.injuryLoadProtection&&x.status==='performed'&&x.actual?.load>0);

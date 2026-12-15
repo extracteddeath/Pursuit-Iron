@@ -1,3 +1,4 @@
+import {AUTOMATIC_TOPOLOGIES,CUSTOM_DAY_INTENTS} from './automatic-topologies.mjs';
 import {convertLegacySharedWeek} from './legacy-program-share.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {catalogExerciseEligible} from './catalog-contract.mjs';
@@ -19,7 +20,7 @@ const fail=(reason,detail=null)=>({status:'program_share_unresolved',reason,deta
 const fields=(v,required,optional=[])=>v&&typeof v==='object'&&!Array.isArray(v)&&
     required.every(k=>Object.hasOwn(v,k))&&Object.keys(v).every(k=>required.includes(k)||optional.includes(k));
 const phases=['foundation','hypertrophy_accumulation','mixed_accumulation','strength_accumulation','intensification','maintenance'];
-const portableIntents=new Set(['upper','lower','push','pull','legs','full_body','full','power_upper','power_lower','hypertrophy_upper','hypertrophy_lower','squat','bench','deadlift']);
+const portableIntents=new Set([...CUSTOM_DAY_INTENTS,...Object.values(AUTOMATIC_TOPOLOGIES).flatMap(counts=>Object.values(counts).flat())]);
 const roles=['primary_strength','secondary_strength','hypertrophy_compound','hypertrophy_isolation'];
 const methods=['double','dynamic','linear','ladder','e1rm'];
 const encoder=new TextEncoder();

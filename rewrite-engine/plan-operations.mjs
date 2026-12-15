@@ -794,7 +794,7 @@ async function reviewIndependentPeakExit(workspace,request,source){
     if(calendar.status!=='calendar_ready')return refuse(calendar);
     next.calendar=calendar.calendar;next.constructionRecipe=await captureConstructionRecipe(next,saved.construction);
     if(!validPlannedCustomRows(next)||!validateWorkspace({...workspace,plans:workspace.plans.map(p=>p.id===source.id?next:p)}))return refuse('INVALID_RESULT');
-    return envelopeReview(workspace,request,source,next,appended.map(w=>summarize(source.weeks.at(-1),w,catalog)),null,
+    return envelopeReview(workspace,request,source,next,appended.map(w=>summarize(source.weeks.at(-1),w,saved.construction.input.catalog)),null,
         {...transition,phaseSelection:selection,coachPhaseRequest:structuredClone(request),observedAdaptationCertified:true,mayAutoApply:false});
 }
 async function reviewIndependentPeakExitReconstruction(workspace,request,source,saved,first){

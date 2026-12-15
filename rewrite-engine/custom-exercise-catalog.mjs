@@ -519,7 +519,8 @@ export function validPlannedCustomRows(plan){
     }
     return rows.every(({w,s,e})=>ids.has(e.exerciseId)&&e.sets>=2&&validComposedRest({w,e})&&
         (['foundation','mixed_accumulation'].includes(w.phase)||
-            w.phase==='hypertrophy_accumulation'&&(history.find(p=>p.blockId===w.blockId)?.coachPhaseDecision?.fromPhase!=='peak'||reviewedStrength({w,s,e}))||
+            w.phase==='hypertrophy_accumulation'&&(history.find(p=>p.blockId===w.blockId)?.coachPhaseDecision?.fromPhase!=='peak'||
+                plan.customCatalogSnapshots.some(x=>x.schemaVersion===3)&&independentMaintenanceScope(plan)||reviewedStrength({w,s,e}))||
             w.phase==='recovery'&&reviewedRecovery({w,s,e})||
             ['strength_accumulation','peak'].includes(w.phase)&&(reviewedStrength({w,s,e})||reviewedStrengthContinuation({w,e})||finiteIndependentStrengthRow({w,s,e})))&&
         e.prescription?.role==='hypertrophy_isolation'&&['double','dynamic'].includes(e.prescription.progressionMethod)&&

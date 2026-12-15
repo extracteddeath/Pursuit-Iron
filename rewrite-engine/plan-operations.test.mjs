@@ -1529,6 +1529,13 @@ test('exported finite topology options are exact, read-only and require fresh co
     const repeat=await read();assert.deepEqual(repeat,options);
     repeat.days.length=0;
     assert.deepEqual(await read(),options);
+    const dayDiscoveryStarted=performance.now();
+    const scoped=await screen.readProgramTopologyOptions({workspaceRevision:state.revision,blockId:q.blockId,dayId:q.dayId});
+    const dayDiscoveryMs=Math.round(performance.now()-dayDiscoveryStarted);
+    assert.equal(scoped.status,'program_topology_options_ready');
+    assert.equal(scoped.dayId,q.dayId);
+    assert.deepEqual(scoped.days,options.days.filter(d=>d.dayId===q.dayId));
+    assert.equal((await screen.readProgramTopologyOptions({workspaceRevision:state.revision,blockId:q.blockId,dayId:'missing-day'})).reason,'UNKNOWN_TOPOLOGY_DAY');
     const day=options.days.find(d=>d.dayId===q.dayId),candidate=day.addCandidates.find(e=>e.exerciseId===q.exerciseId);
     assert.deepEqual(candidate.allowedSets,[2]);assert.equal(candidate.slotId,q.slotId);
     assert.ok(candidate.refusedSets.some(x=>x.sets===3));
@@ -1554,7 +1561,7 @@ test('exported finite topology options are exact, read-only and require fresh co
     const moved=state.plans[0].weeks[0].sessions.find(d=>d.dayId==='second');
     assert.ok(moved.exercises.some(e=>e.slotId===q.slotId));
     console.log('M3E_FINITE_TOPOLOGY_OPTIONS_FIXTURE',JSON.stringify({exactSetBounds:true,readOnly:true,staleRefused:true,
-        mandatoryRemovalRefused:true,addMoveRemove:true,threeCommits:true,coldUndo:true,discoveryMs,concurrentRead:true,concurrentWriterStaleRefused:true}));
+        mandatoryRemovalRefused:true,addMoveRemove:true,threeCommits:true,coldUndo:true,discoveryMs,concurrentRead:true,concurrentWriterStaleRefused:true,dayDiscoveryMs,exactDayScope:true}));
 });
 
 

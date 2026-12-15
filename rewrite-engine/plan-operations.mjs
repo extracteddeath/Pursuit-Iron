@@ -2680,7 +2680,7 @@ async function reviewOriginalRoundRestart(workspace,request,source){
         source.customCatalogSnapshots||source.legacyContinuousRehearsal||source.legacyPercentageMigration||
         source.legacyQueuedRenewal||source.futureBlockIntent||source.peakEvent||source.trainingMaxBases?.length||
         source.percentageRecalibrations?.length||hasAdvancedDoseControls(source.preferences)||
-        source.weeks.some(w=>w.coachRecoveryDecision||w.coachPhaseDecision||w.futureIntentDecision||w.renewedTopologyDecision||
+        source.weeks.some(w=>w.coachRecoveryDecision||w.futureIntentDecision||w.renewedTopologyDecision||
             w.volumeExperiment||w.volumeExperimentResolution)||
         request.targetPolicyVersion!==source.policyVersion||
         request.restartScope!=='original_round'||request.construction!==undefined||
@@ -2696,22 +2696,43 @@ async function reviewOriginalRoundRestart(workspace,request,source){
     const keys=saved.construction.input.phases.flatMap(p=>Array.from({length:p.weeks},(_,i)=>[p.id,p.phase,i+1]));
     const count=keys.length,prefix=source.weeks.slice(0,count),last=source.weeks.at(-1),
         renewals=source.weeks.slice(count),completed=source.weeks.filter(w=>w.status==='completed');
-    // Original-round identity is independent of the appended rounds.
-    // For a chain, support bounded, unarchived flexible maintenance only.
-    // Strict calendar history needs its own exact scheduling replay.
+    // Original-round identity is independent of appended rounds. A single
+    // still-unissued native same-hypertrophy phase renewal (not ordinary
+    // one-week maintenance) must replay its separate phase decision.
+    const phaseDecision=renewals[0]?.coachPhaseDecision;
+    const phaseRenewal=!!phaseDecision&&!!phaseDecision.nativeReplay&&
+        saved.construction.kind==='automatic'&&source.preferences.goal==='hypertrophy'&&
+        phaseDecision.fromPhase==='hypertrophy_accumulation'&&phaseDecision.nextPhase==='hypertrophy_accumulation'&&
+        prefix.every(w=>w.phase==='hypertrophy_accumulation')&&
+        renewals.length===source.preferences.phaseStrategy?.weeksByPhase?.hypertrophy_accumulation&&
+        renewals.length>=2&&renewals.length<=12&&
+        renewals.every((w,i)=>w.status==='planned'&&w.phase===phaseDecision.nextPhase&&
+            w.blockId===renewals[0].blockId&&w.weekInBlock===i+1&&
+            (i===0||w.coachPhaseDecision===undefined)&&w.coachMaintenanceDecision===undefined)&&
+        source.calendar.mode==='flexible'&&!source.calendar.entries.some(e=>e.recoveredSkips?.length);
     if(!count||!renewals.length||prefix.some((w,i)=>w.status!=='completed'||
-        !same([w.blockId,w.phase,w.weekInBlock],keys[i])||w.coachMaintenanceDecision!==undefined)||
-        source.weeks.slice(0,-1).some(w=>w.status!=='completed')||!['planned','completed'].includes(last.status)||
-        renewals.some((w,i)=>w.coachMaintenanceDecision?.action!=='review_maintain_structure'||
-            (i>0&&(w.coachMaintenanceDecision.sourcePlanRevision<=renewals[i-1].coachMaintenanceDecision.sourcePlanRevision||
-                w.coachMaintenanceDecision.asOf<=renewals[i-1].coachMaintenanceDecision.asOf))))
-        return refuse('EXACT_ORDINARY_MAINTENANCE_BOUNDARY_REQUIRED');
-    if((renewals.length>1||last.status==='completed')&&(renewals.length>8||source.calendar.mode!=='flexible'||
-        source.calendar.entries.some(e=>e.recoveredSkips?.length)))
-        return refuse('CHAINED_RESTART_REQUIRES_BOUNDED_FLEXIBLE_HISTORY');
+        !same([w.blockId,w.phase,w.weekInBlock],keys[i])||w.coachMaintenanceDecision!==undefined||w.coachPhaseDecision!==undefined))
+        return refuse('EXACT_ORIGINAL_COMPLETED_BOUNDARY_REQUIRED');
+    if(!phaseRenewal){
+        if(source.weeks.some(w=>w.coachPhaseDecision)||source.weeks.slice(0,-1).some(w=>w.status!=='completed')||
+            !['planned','completed'].includes(last.status)||
+            renewals.some((w,i)=>w.coachMaintenanceDecision?.action!=='review_maintain_structure'||
+                (i>0&&(w.coachMaintenanceDecision.sourcePlanRevision<=renewals[i-1].coachMaintenanceDecision.sourcePlanRevision||
+                    w.coachMaintenanceDecision.asOf<=renewals[i-1].coachMaintenanceDecision.asOf))))
+            return refuse('EXACT_ORDINARY_MAINTENANCE_BOUNDARY_REQUIRED');
+        if((renewals.length>1||last.status==='completed')&&(renewals.length>8||source.calendar.mode!=='flexible'||
+            source.calendar.entries.some(e=>e.recoveredSkips?.length)))
+            return refuse('CHAINED_RESTART_REQUIRES_BOUNDED_FLEXIBLE_HISTORY');
+    }
     const evidenceProblem=await exactOrdinaryMaintenanceEvidence(workspace,source,completed);
     if(evidenceProblem)return refuse(evidenceProblem);
-    for(let i=count;i<source.weeks.length;i++){
+    if(phaseRenewal){
+        const replay=await reviewNativePhaseReconstruction(workspace,{operation:'optimize',sourcePlanId:source.id,
+            expectedWorkspaceRevision:workspace.revision,expectedPlanRevision:source.revision,targetPolicyVersion:source.policyVersion,
+            scopeWeekIds:renewals.map(w=>w.id)},source,catalog);
+        if(replay.status!=='operation_unchanged'||replay.evidence?.phaseDecisionReplayed!==true)
+            return refuse(replay.detail??replay.reason);
+    }else for(let i=count;i<source.weeks.length;i++){
         const week=source.weeks[i],decision=week.coachMaintenanceDecision;
         let evidenceWorkspace=workspace,reviewPlan=source;
         if(week.status==='completed'){
@@ -2756,13 +2777,19 @@ async function reviewOriginalRoundRestart(workspace,request,source){
         copy.proposal.plan.continuous?.minorAutoEnabled!==undefined)
         return refuse(copy.reason??'ORIGINAL_ROUND_COPY_UNRESOLVED');
     const plan=copy.proposal.plan;
+    if(phaseRenewal&&plan.weeks.some((w,i)=>!same(executable(w),executable(prefix[i]))||!same(w.audit,prefix[i].audit)))
+        return refuse('EXACT_ORIGINAL_PHASE_COPY_REQUIRED');
+    // Older/explicit plans may have only a fallback display name. Preserve
+    // that label as metadata, never change the saved recipe preferences.
+    if(!plan.preferences.name){const name=source.name??source.id;if(typeof name==='string'&&name.trim())plan.name=name;}
     if((await restoreSavedConstruction(plan,catalog)).status!=='saved_construction_ready')
         return refuse('NEW_COPY_RECIPE_REQUIRED');
     return envelopeReview(workspace,request,source,plan,copy.proposal.diff,null,{
         constructionRequest:structuredClone(request),restartScope:'original_round',
         originalWeekIds:prefix.map(w=>w.id),originalRoundWeeks:count,sourceActiveWeeks:source.weeks.length,
-        excludedRenewalWeekIds:renewals.map(w=>w.id),sourceHistoryPreserved:true,maintenanceDecisionReplayed:true,
-        ...(renewals.length>1?{maintenanceDecisionsReplayed:renewals.length}:{}),
+        excludedRenewalWeekIds:renewals.map(w=>w.id),sourceHistoryPreserved:true,
+        ...(phaseRenewal?{phaseDecisionReplayed:true,renewalDecisionKind:'same_hypertrophy_phase'}:{
+            maintenanceDecisionReplayed:true,...(renewals.length>1?{maintenanceDecisionsReplayed:renewals.length}:{})}),
         ...(last.status==='completed'?{sourceBoundary:'completed',completedSourceWeeks:completed.length}:{}),
         sourceRecipeFingerprint:await fingerprint(source.constructionRecipe),mayAutoApply:false});
 }

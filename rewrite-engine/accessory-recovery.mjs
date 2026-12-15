@@ -1,4 +1,4 @@
-import {independentAuthoredRotationHistory} from './custom-exercise-catalog.mjs';
+import {independentAuthoredRotationHistory,isPersonalSelection} from './custom-exercise-catalog.mjs';
 import {planWeekHistory,validatePlanHistory} from './continuous-history.mjs';
 import {validateCalendar} from './training-calendar.mjs';
 import {restoreWorkout,workoutReceipts} from './session-runtime.mjs';
@@ -126,6 +126,18 @@ function reviewPostPeakAccessoryBoundary({workspace,plan,week,session,exercise,i
         decision.fromPhase==='peak'&&decision.nextPhase==='hypertrophy_accumulation'&&
         decision.sourceWeekId===prior.id&&eq(decision.evidenceWeekIds,[productive.id,prior.id])&&
         !!decision.nativeReplay&&!!independentAuthoredRotationHistory(plan);
+    // Continuous personal selection protects the exercise identity, not
+    // the engine-owned dose or load. Only an exact schema-3 selection in
+    // this reviewed rotation may cross its identity lock; all ordinary
+    // manual/protected prescription guards remain in force.
+    const independentCustom=independentExit&&identity.exerciseId.startsWith('custom:');
+    const catalogSnapshot=independentExit?plan.customCatalogSnapshots.find(x=>x.entry.id===identity.exerciseId):null;
+    const blockedProtection=(w,row)=>{
+        if(!independentCustom)return w.protectedSlotIds.includes(slot);
+        const selections=(w.exerciseSwapSelections??[]).filter(x=>x.slotId===slot);
+        return catalogSnapshot?.schemaVersion!==3||!isPersonalSelection(row,w)||
+            selections.length!==1||!eq(Object.keys(selections[0]).sort(),['exerciseId','policyVersion','slotId']);
+    };
     // The explicitly authored independent rotation returns to its actual
     // productive training, not merely the penultimate reduced-dose peak.
     // Keep the existing generic and cross-plan taper behavior unchanged.
@@ -134,7 +146,7 @@ function reviewPostPeakAccessoryBoundary({workspace,plan,week,session,exercise,i
         const candidate=baseline?.sessions.find(s=>s.dayId===session.dayId);
         const row=candidate?.exercises.find(e=>e.slotId===slot&&e.exerciseId===identity.exerciseId);
         if(baseline?.phase!=='strength_accumulation'||baseline.status!=='completed'||baseline.audit?.status!=='pass'||
-            productive.audit?.status!=='pass'||prior.audit?.status!=='pass'||!row||baseline.protectedSlotIds.includes(slot))
+            productive.audit?.status!=='pass'||prior.audit?.status!=='pass'||!row||blockedProtection(baseline,row))
             return fail('VERIFIED_PRE_PEAK_PRODUCTIVE_ACCESSORY_REQUIRED',slot);
         sourceWeek=baseline;sourceSession=candidate;sourceRow=row;
     }
@@ -158,8 +170,9 @@ function reviewPostPeakAccessoryBoundary({workspace,plan,week,session,exercise,i
         !userOwned(e)&&
         !e.prescription.manualRirRange&&(e.prescription.loadingMode??'external_load')==='external_load'&&
         ['double','dynamic','linear'].includes(e.prescription.progressionMethod);
+    const penultimateRow=productive.sessions.find(s=>s.dayId===session.dayId)?.exercises.find(e=>e.slotId===slot&&e.exerciseId===identity.exerciseId);
     if(!ordinary(exercise)||!ordinary(taperRow)||!ordinary(sourceRow)||
-        prior.protectedSlotIds.includes(slot)||productive.protectedSlotIds.includes(slot)||week.protectedSlotIds.includes(slot)||
+        blockedProtection(prior,taperRow)||blockedProtection(productive,penultimateRow)||blockedProtection(week,exercise)||
         sourceRow.prescription.rir>=taperRow.prescription.rir)
         return fail('POST_PEAK_ACCESSORY_REASSESSMENT_REQUIRED',slot);
     const matching=(workspace.coachingReceipts??[]).filter(r=>same(r.identity,identity)&&r.unit===inventory.unit&&
@@ -167,7 +180,7 @@ function reviewPostPeakAccessoryBoundary({workspace,plan,week,session,exercise,i
     const taper=matching[0],sourceMatches=independentExit?matching.filter(r=>r.weekId===sourceWeek.id&&r.dayId===session.dayId):[matching[1]],
         source=sourceMatches[0];
     if(independentExit){
-        const custom=plan.customCatalogSnapshots.find(x=>x.entry.id===identity.exerciseId);
+        const custom=catalogSnapshot;
         const exactCatalog=r=>{
             const snap=workspace.finishedWorkouts?.find(w=>w.workoutId===r?.workoutId);
             const ex=snap?.issuance.exercises.filter(x=>same(x.identity,identity));

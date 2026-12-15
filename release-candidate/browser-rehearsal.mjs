@@ -356,7 +356,7 @@ try{
                         unversionedRefused:proof.unversionedRefused,mounted:proof.mounted};
                 }finally{await doc.close();}
             });
-            await harness.exposeFunction('observeAutomaticRecovery',async expectedRelease=>{
+            await harness.exposeFunction('observeAutomaticRecovery',async ({expectedRelease,events})=>{
                 const doc=await barrierContext.newPage();
                 try{
                     await doc.goto(origin+'/__rc_route__/recover/',{waitUntil:'domcontentloaded'});
@@ -375,7 +375,7 @@ try{
                     });
                     return {exactRelease:result.releaseId===expectedRelease,unversionedRefused:result.unversionedRefused,
                         mounted:result.mounted,automaticRecovery:result.recovery?.releaseId===expectedRelease&&
-                            JSON.stringify(result.recovery.events)===JSON.stringify(['probation_pending','candidate_healthy'])};
+                            JSON.stringify(result.recovery.events)===JSON.stringify(events)};
                 }finally{await doc.close();}
             });
             await harness.exposeFunction('observeFailedRoutedApp',async expectedRelease=>{
@@ -416,10 +416,10 @@ try{
                     store=await openBrowserWorkspaceStore({indexedDB,ownership});
                     journal=await openUpdateJournal(indexedDB);staging=await openCandidateStaging(indexedDB);
                 };
-                const observeFull=async (releaseId,automatic=false)=>{
+                const observeFull=async (releaseId,recoveryEvents=null)=>{
                     store.close();
                     await ownership.release();
-                    try{return automatic?await window.observeAutomaticRecovery(releaseId):await window.observeFullRoutedApp(releaseId);}
+                    try{return recoveryEvents?await window.observeAutomaticRecovery({expectedRelease:releaseId,events:recoveryEvents}):await window.observeFullRoutedApp(releaseId);}
                     finally{
                         // Closing the real app document releases its exclusive
                         // lease. Never acquire concurrently with that writer.
@@ -521,8 +521,8 @@ try{
                     await reopen();
                     const secondRolled=await settleRehearsalProbation(settleArgs());
                     const secondRollback=await store.readRehearsalCodePointer();
-                    const returnedIncumbent=await observeFull(p.fromRelease);
-                    const secondAborted=await abortUpdateHandoff(args());
+                    const returnedIncumbent=await observeFull(p.fromRelease,['rollback_boot_required','incumbent_healthy']);
+                    const secondFinished=await recoverRehearsalStartup(settleArgs());
                     const exactNewerWorkspace=await fingerprint(await store.read())===freshExpected.fingerprint;
                     // New reviewed attempt after the timed-out rotation.
                     const newAttempt=async prior=>{
@@ -611,7 +611,7 @@ try{
                         priorHistoryPreserved:JSON.stringify(trainingAfter.finishedWorkouts.filter(w=>w.workoutId!==workoutId))===JSON.stringify(trainingPrior.finishedWorkouts??[]),
                         noActiveWorkout:!trainingAfter.activeWorkout,revisionAdvanced:trainingAfter.revision>trainingPrior.revision};
                     const healthyPointer=await newAttempt(failedSelection);
-                    const healthyApp=await observeFull(p.toRelease,true);
+                    const healthyApp=await observeFull(p.toRelease,['probation_pending','candidate_healthy']);
                     const finishedHealthy=await recoverRehearsalStartup(settleArgs());
                     const healthySelection=await store.readRehearsalCodePointer();
                     const healthyArchive=await journal.readArchive(healthyPointer.token);
@@ -631,7 +631,7 @@ try{
                         freshToken:again.token!==pointer.token,secondBegun,pendingBoot:pendingBoot.status==='probation_pending',
                         secondRolled:secondRolled.status==='probation_rolled_back'&&secondRolled.reason==='BOOT_DEADLINE_EXPIRED'&&
                             secondRollback.active===p.fromRelease&&secondRollback.token===again.token,returnedIncumbent,
-                        secondAborted:secondAborted.status==='update_handoff_aborted',
+                        secondFinished:secondFinished.status==='selection_finished'&&await journal.read()===null&&await store.readAppUpdateBarrier()===null,
                         exactNewerWorkspace};
 
                     return {prepared:prepared.status==='app_update_prepared',missingRefused:missing.status==='handoff_unresolved',
@@ -652,7 +652,7 @@ try{
                     retainedCold:true,oldCodeVerified:true,rolled:true,codeOnly:true,rollbackPointer:true,
                     candidateRoute:{candidateExecuted:true},rollbackRoute:{incumbentExecuted:true,oldDocumentPinned:true,forgedRefused:true,outsideRefused:true},candidateFull:{exactRelease:true,unversionedRefused:true,mounted:true},
                     incumbentFull:{exactRelease:true,unversionedRefused:true,mounted:true},candidateBootBound:true},repeatedProof:{cleared:true,freshPrepared:true,freshLocked:true,freshToken:true,
-                    secondBegun:true,pendingBoot:true,secondRolled:true,returnedIncumbent:{exactRelease:true,unversionedRefused:true,mounted:true},secondAborted:true,exactNewerWorkspace:true},terminalProof:{failedApp:{shellRefused:true,recoveryShown:true},failedReceipt:true,
+                    secondBegun:true,pendingBoot:true,secondRolled:true,returnedIncumbent:{exactRelease:true,unversionedRefused:true,mounted:true,automaticRecovery:true},secondFinished:true,exactNewerWorkspace:true},terminalProof:{failedApp:{shellRefused:true,recoveryShown:true},failedReceipt:true,
                     failedRollback:true,recoveredApp:{exactRelease:true,unversionedRefused:true,mounted:true},earlyBootGate:true,interruptedArchive:true,unlockedBeforeArchive:true,
                     finishedFailed:true,failedBackupRetained:true,healthyApp:{exactRelease:true,unversionedRefused:true,mounted:true,automaticRecovery:true},healthySettled:true,
                     finishedHealthy:true,healthyBackupRetained:true,pendingCleared:true,barrierCleared:true,trainingUnchanged:true,

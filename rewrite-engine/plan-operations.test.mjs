@@ -1500,6 +1500,24 @@ test('exported finite topology options are exact, read-only and require fresh co
     const open=()=>createTrainingScreenSession(createBrowserTrainingController(store),{today:()=>fixture.today,
         clock:()=>fixture.clock,newId:()=>fixture.nextIdPrefix+(++serial)});
     const screen=open();await screen.read();const origin=structuredClone(state),q=fixture.topologyExample;
+    // Suspend discovery at the controller boundary, not on a timing
+    // assumption. The real controller still computes the exact result.
+    const real=createBrowserTrainingController(store);
+    let entered,release;
+    const gated=createTrainingScreenSession({...real,readProgramTopologyOptions:async request=>{
+        const result=await real.readProgramTopologyOptions(request);
+        entered();await new Promise(resolve=>{release=resolve;});return result;
+    }},{today:()=>fixture.today,clock:()=>fixture.clock,newId:()=>fixture.nextIdPrefix+(++serial)});
+    await gated.read();
+    const hold=async()=>{
+        const ready=new Promise(resolve=>{entered=resolve;});
+        const pending=gated.readProgramTopologyOptions({workspaceRevision:state.revision,blockId:q.blockId});
+        await ready;
+        assert.equal((await gated.read()).status,'training_screen_ready');
+        return {pending,resume:()=>release()};
+    };
+    const firstHold=await hold();firstHold.resume();
+    assert.equal((await firstHold.pending).status,'program_topology_options_ready');
     const discoveryMs=[];
     const read=async()=>{
         const started=performance.now();
@@ -1522,9 +1540,11 @@ test('exported finite topology options are exact, read-only and require fresh co
         const current=await read(),row=current.days.flatMap(d=>d.slots).find(r=>r.slotId===q.slotId);
         const edit=action==='add'?q:action==='move'?row.destinations.find(d=>d.dayId==='second').topologyEdit:row.remove.topologyEdit;
         assert.ok(edit);
-        const before=structuredClone(state),review=await screen.reviewPlanSettings({workspaceRevision:state.revision,kind:'edit_program_topology',topologyEdit:edit});
+        const held=action==='add'?await hold():null;
+        const before=structuredClone(state),review=await (held?gated:screen).reviewPlanSettings({workspaceRevision:state.revision,kind:'edit_program_topology',topologyEdit:edit});
         assert.equal(review.status,'operation_review',JSON.stringify(review).slice(0,2000));assert.deepEqual(state,before);
-        assert.equal((await screen.acceptPlanSettings({accepted:true,fingerprint:review.approvalFingerprint})).status,'transaction_committed');
+        assert.equal((await (held?gated:screen).acceptPlanSettings({accepted:true,fingerprint:review.approvalFingerprint})).status,'transaction_committed');
+        if(held){held.resume();assert.equal((await held.pending).reason,'PROGRAM_TOPOLOGY_OPTIONS_VIEW_STALE_OR_ACTIVE');}
     }
     assert.equal(writes,3);assert.deepEqual(state.plans[0].weeks.map(w=>w.sessions),origin.plans[0].weeks.map(w=>w.sessions));
     state=JSON.parse(JSON.stringify(state));const cold=open();await cold.read();const undo=await cold.readPlanUndo({workspaceRevision:state.revision});
@@ -1534,7 +1554,7 @@ test('exported finite topology options are exact, read-only and require fresh co
     const moved=state.plans[0].weeks[0].sessions.find(d=>d.dayId==='second');
     assert.ok(moved.exercises.some(e=>e.slotId===q.slotId));
     console.log('M3E_FINITE_TOPOLOGY_OPTIONS_FIXTURE',JSON.stringify({exactSetBounds:true,readOnly:true,staleRefused:true,
-        mandatoryRemovalRefused:true,addMoveRemove:true,threeCommits:true,coldUndo:true,discoveryMs}));
+        mandatoryRemovalRefused:true,addMoveRemove:true,threeCommits:true,coldUndo:true,discoveryMs,concurrentRead:true,concurrentWriterStaleRefused:true}));
 });
 
 

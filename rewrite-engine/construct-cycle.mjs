@@ -512,6 +512,23 @@ export function constructCycle(input,{reviewedPersonalPairPeakTaper=false}={}){
             }
             if(result.status!=='constructed_for_review')
                 return fail('WEEK_CONSTRUCTION_REFUSED',{...where,result},completed);
+            // Semantic automatic phase renewal must not publish a taper
+            // that its own exact exit-evidence policy will later reject.
+            // This guard is scoped to the reviewed semantic phase search;
+            // older finite and nonsemantic construction contracts are intact.
+            if(peakContinuity&&policy.semanticPeakSlotRetry===true&&index>0&&prior.size){
+                const rows=result.proposal.rows;
+                const familiar=rows.filter(r=>identityMatches(currentOptions.get(r.optionId)));
+                const familiarSets=familiar.reduce((n,r)=>n+r.sets,0);
+                const total=result.proposal.audit.workingSets;
+                if(familiar.length*100<rows.length*90||familiar.length*100<prior.size*60||
+                    familiarSets*100<total*90||rows.length>prior.size)
+                    return fail('SEMANTIC_PEAK_TAPER_ROSTER_NOT_COMPARABLE',{...where,
+                        previousSlots:prior.size,currentSlots:rows.length,shared:familiar.length,
+                        familiarSets,currentSets:total,
+                        previousRows:[...prior.values()].map(o=>({id:o.id,dayId:o.dayId,exerciseId:o.exerciseId})),
+                        novelRows:rows.filter(r=>!identityMatches(currentOptions.get(r.optionId)))},completed);
+            }
             const sets=result.proposal.audit.workingSets;
             if(sets<policy.minimumWorkingSets||sets>policy.maximumWorkingSets)
                 return fail('WEEK_WORKING_SET_BOUND',{...where,sets,

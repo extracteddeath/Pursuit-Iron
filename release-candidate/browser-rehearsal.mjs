@@ -330,6 +330,28 @@ try{
                     oldDocumentPinned:oldStillPinned.ok&&oldStillPinned.code.includes(candidate.releaseId),
                     forgedRefused:forged===503,outsideRefused:outside!==200};
             });
+            // Copy only the synthetic fresh authority marker from the
+            // earlier mounted isolated browser, never real training data.
+            await harness.evaluate(fence=>localStorage.setItem('wpb:engine-authority-v1',fence),before.fence);
+            await harness.exposeFunction('observeFullRoutedApp',async expectedRelease=>{
+                const doc=await barrierContext.newPage();
+                try{
+                    await doc.goto(origin+'/__rc_route__/app/',{waitUntil:'domcontentloaded'});
+                    await doc.locator('[data-rewrite-app-shell]').waitFor({timeout:120000});
+                    await doc.waitForFunction(release=>{
+                        const h=JSON.parse(localStorage.getItem('iron:isolated-rc-boot-health-v1')||'null');
+                        return h?.state==='healthy'&&h.releaseId===release&&window.__pursuitMounted===true;
+                    },expectedRelease,{timeout:60000});
+                    const proof=await doc.evaluate(async()=>{
+                        const id=await import('./candidate-identity.mjs');
+                        const denied=await fetch('/modules/main.js');
+                        return {releaseId:id.releaseId,unversionedRefused:denied.status===503,
+                            mounted:!!document.querySelector('[data-rewrite-app-shell]')};
+                    });
+                    return {exactRelease:proof.releaseId===expectedRelease,
+                        unversionedRefused:proof.unversionedRefused,mounted:proof.mounted};
+                }finally{await doc.close();}
+            });
             const proof=await harness.evaluate(async({signed,current,pinnedKey,origin,actualInventory,incumbentEnvelope,incumbentInventory})=>{
                 const {createAppStorageOwnership}=await import('/modules/app-storage-ownership.js');
                 const {openBrowserWorkspaceStore}=await import('/rewrite-engine/browser-workspace-store.mjs');
@@ -352,6 +374,22 @@ try{
                     await ownership.release();await ownership.acquire();
                     store=await openBrowserWorkspaceStore({indexedDB,ownership});
                     journal=await openUpdateJournal(indexedDB);staging=await openCandidateStaging(indexedDB);
+                };
+                const observeFull=async releaseId=>{
+                    store.close();
+                    await ownership.release();
+                    try{return await window.observeFullRoutedApp(releaseId);}
+                    finally{
+                        // Closing the real app document releases its exclusive
+                        // lease. Never acquire concurrently with that writer.
+                        for(let i=0;i<100;i++){
+                            const locks=await navigator.locks.query();
+                            if(!locks.held.some(x=>x.name==='pursuit-iron:wpb-storage'))break;
+                            await new Promise(resolve=>setTimeout(resolve,50));
+                        }
+                        await ownership.acquire();
+                        store=await openBrowserWorkspaceStore({indexedDB,ownership});
+                    }
                 };
                 try{
                     const before=await store.read(),beforeHash=await fingerprint(before);
@@ -391,6 +429,7 @@ try{
                     const transition=(prior,next,token=pointer.token)=>store.transitionRehearsalCodePointer({expected,token,prior,next});
                     const begun=await transition(null,pointer);
                     const candidateRoute=await window.observePinnedRoute('probation');
+                    const candidateFull=await observeFull(p.toRelease);
                     const duplicatePointer=await transition(null,pointer);
                     const prematureRelease=await store.releaseAppUpdateBarrier({expected,token:pointer.token});
                     await reopen();
@@ -402,6 +441,7 @@ try{
                         activeManifest:pointer.previousManifest,previousManifest:pointer.activeManifest,state:'rolled_back'};
                     const rolled=await transition(coldPointer,reversed);
                     const rollbackRoute=await window.observePinnedRoute('rolled_back');
+                    const incumbentFull=await observeFull(p.fromRelease);
                     const codeOnly=await fingerprint(await store.read())===beforeHash;
                     const pointerProof={wrongIncumbentRefused:wrongIncumbent.reason==='INCUMBENT_IDENTITY_MISMATCH',
                         retained:retained.status==='candidate_staged',begun,duplicateRefused:duplicatePointer===false,
@@ -409,7 +449,7 @@ try{
                         coldPointer:JSON.stringify(coldPointer)===JSON.stringify(pointer),
                         retainedCold:retainedCold.status==='staged_candidate_verified',oldCodeVerified:code.status==='pinned_asset_verified',
                         rolled,codeOnly,rollbackPointer:JSON.stringify(await store.readRehearsalCodePointer())===JSON.stringify(reversed),
-                        candidateRoute,rollbackRoute};
+                        candidateRoute,rollbackRoute,candidateFull,incumbentFull};
                     const interrupted3=await abortUpdateHandoff({...args(),journal:{...journal,
                         transitionReservation:async()=>{throw Error('simulated interruption after release');}}});
                     const released=(await store.readAppUpdateBarrier())===null&&(await journal.read()).state==='locked';
@@ -454,7 +494,8 @@ try{
                 noRelock:true,aborted:true,exactBefore:true,saved:true,staleRefused:true,noRewind:true,
                 pointerProof:{wrongIncumbentRefused:true,retained:true,begun:true,duplicateRefused:true,prematureReleaseRefused:true,coldPointer:true,
                     retainedCold:true,oldCodeVerified:true,rolled:true,codeOnly:true,rollbackPointer:true,
-                    candidateRoute:{candidateExecuted:true},rollbackRoute:{incumbentExecuted:true,oldDocumentPinned:true,forgedRefused:true,outsideRefused:true}},repeatedProof:{cleared:true,freshPrepared:true,freshLocked:true,freshToken:true,
+                    candidateRoute:{candidateExecuted:true},rollbackRoute:{incumbentExecuted:true,oldDocumentPinned:true,forgedRefused:true,outsideRefused:true},candidateFull:{exactRelease:true,unversionedRefused:true,mounted:true},
+                    incumbentFull:{exactRelease:true,unversionedRefused:true,mounted:true}},repeatedProof:{cleared:true,freshPrepared:true,freshLocked:true,freshToken:true,
                     secondBegun:true,secondRolled:true,secondAborted:true,exactNewerWorkspace:true}});
             console.log('IRON_INTERRUPTED_UPDATE_HANDOFF',JSON.stringify(proof));
         }

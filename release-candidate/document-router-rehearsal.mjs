@@ -6,7 +6,7 @@ export function documentRouterSource({origin,pinnedKey,releases}){
     if(u.protocol!=='http:'||!['localhost','127.0.0.1','[::1]'].includes(u.hostname)||u.origin!==origin)throw Error('LOOPBACK_REQUIRED');
     return `'use strict';
 const ORIGIN=${JSON.stringify(origin)},KEY=new Uint8Array(${JSON.stringify(pinnedKey)}),TRUST=${JSON.stringify(releases)};
-const PREFIX='/__rc_route__/', APP=PREFIX+'app/', PIN_DB='pursuit-iron-isolated-document-pins-v1';
+const PREFIX='/__rc_route__/', APP=PREFIX+'app/', RECOVERY=PREFIX+'recover/', PIN_DB='pursuit-iron-isolated-document-pins-v1';
 if(self.registration.scope!==ORIGIN+PREFIX)throw Error('ROUTER_SCOPE_REQUIRED');
 const digest=async b=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',b)),x=>x.toString(16).padStart(2,'0')).join('');
 const open=(name,create=false)=>new Promise((resolve,reject)=>{
@@ -118,11 +118,24 @@ const mime=path=>({'html':'text/html','js':'text/javascript','mjs':'text/javascr
 const response=(bytes,path)=>new Response(bytes,{headers:{'content-type':mime(path),'cache-control':'no-store','x-content-type-options':'nosniff'}});
 self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));
 self.addEventListener('message',e=>{
-    if(!['RC_DESCRIBE','RC_BOOT_RESULT'].includes(e.data?.type)||e.ports?.length!==1)return;
+    if(!['RC_DESCRIBE','RC_BOOT_RESULT','RC_RECOVERY_CONTEXT'].includes(e.data?.type)||e.ports?.length!==1)return;
     e.waitUntil((async()=>{
         try{
             const client=await self.clients.get(e.source?.id);
             const pinned=await get(PIN_DB,'pins',e.source?.id,true);
+            if(e.data.type==='RC_RECOVERY_CONTEXT'){
+                if(!client||new URL(client.url).pathname!==RECOVERY||pinned?.route!==RECOVERY)throw Error('RECOVERY_SCOPE_INVALID');
+                const {pointer}=await authority();
+                if(pointer.token!==pinned.token)throw Error('RECOVERY_TOKEN_STALE');
+                const rollback=pointer.state==='rolled_back';
+                const target=await checkedRecord(rollback?pointer.previous:pointer.active,rollback?pointer.previousManifest:pointer.activeManifest);
+                const incumbent=await checkedRecord(rollback?pointer.active:pointer.previous,rollback?pointer.activeManifest:pointer.previousManifest);
+                e.ports[0].postMessage({token:pointer.token,envelope:target.r.envelope,
+                    pinnedKey:Array.from(KEY),context:{origin:ORIGIN,channel:target.m.channel,current:incumbent.m},
+                    incumbent:{envelope:incumbent.r.envelope,context:{origin:ORIGIN,channel:incumbent.m.channel,
+                        current:{...incumbent.m,manifestFingerprint:incumbent.r.manifestFingerprint}}}});
+                return;
+            }
             if(!client||new URL(client.url).pathname!==APP||pinned?.route!==APP)throw Error('DOCUMENT_SCOPE_INVALID');
             const {pointer,barrier,revision,fingerprint}=await authority();
             if(pointer.token!==pinned.token||pointer.active!==pinned.releaseId||
@@ -156,12 +169,13 @@ self.addEventListener('fetch',e=>{
     e.respondWith((async()=>{
         try{
             if(e.request.method!=='GET'||u.search||u.hash)throw Error('ROUTE_SCOPE_INVALID');
-            if(e.request.mode==='navigate'&&[PREFIX,APP].includes(u.pathname)){
+            if(e.request.mode==='navigate'&&[PREFIX,APP,RECOVERY].includes(u.pathname)){
                 const {pointer:p}=await authority();
                 const pinned={releaseId:p.active,manifestFingerprint:p.activeManifest,route:u.pathname,token:p.token};
                 await checkedRecord(pinned.releaseId,pinned.manifestFingerprint);
                 await pin(e.resultingClientId,pinned);
                 if(u.pathname===APP)return response(await asset(pinned,'index.html'),'index.html');
+                if(u.pathname===RECOVERY)return response(await asset(pinned,'candidate-recovery.html'),'candidate-recovery.html');
                 return new Response('<!doctype html><title>Isolated signed route rehearsal</title><script type="module">import {releaseId} from "./asset/candidate-identity.mjs";window.routeRelease=releaseId;</script>',
                     {headers:{'content-type':'text/html','cache-control':'no-store'}});
             }
@@ -169,10 +183,10 @@ self.addEventListener('fetch',e=>{
             const client=await self.clients.get(e.clientId);
             const pinned=await get(PIN_DB,'pins',e.clientId,true);
             if(!client||!pinned||new URL(client.url).pathname!==pinned.route)throw Error('DOCUMENT_SCOPE_INVALID');
-            const prefix=pinned.route===APP?APP:PREFIX+'asset/';
+            const prefix=pinned.route===APP?APP:pinned.route===RECOVERY?RECOVERY:PREFIX+'asset/';
             if(!u.pathname.startsWith(prefix))throw Error('ASSET_SCOPE_INVALID');
             const path=u.pathname.slice(prefix.length);
-            if(pinned.route!==APP&&path!=='candidate-identity.mjs')throw Error('REHEARSAL_ASSET_SCOPE');
+            if(pinned.route!==APP&&pinned.route!==RECOVERY&&path!=='candidate-identity.mjs')throw Error('REHEARSAL_ASSET_SCOPE');
             if(path==='sw.js'||path==='index.html'||path==='candidate-release.json')throw Error('ROUTE_CONTROL_ASSET_REFUSED');
             return response(await asset(pinned,path),path);
         }catch{return new Response('Verified document route unavailable',{status:503});}

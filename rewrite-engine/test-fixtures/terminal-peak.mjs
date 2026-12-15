@@ -16,7 +16,7 @@ const input=()=>({athlete:{experience:'advanced',volumeApproach:'high_volume',
             {dayId:'sat',exerciseId:'back_squat',sets:3}]}]});
 const accept=(w,r)=>applyPlanOperation(w,r,{accepted:true,fingerprint:r.approvalFingerprint});
 
-export const PEAK_STAGES=Object.freeze(['peak_boundary','renewed_planned','renewed_completed']);
+export const PEAK_STAGES=Object.freeze(['taper_pending','peak_boundary','renewed_planned','renewed_completed']);
 export async function runTerminalPeakJourney({stopAt=null}={}){
     assert.ok(stopAt===null||PEAK_STAGES.includes(stopAt),'unknown peak fixture stage');
 
@@ -85,7 +85,15 @@ export async function runTerminalPeakJourney({stopAt=null}={}){
         apply('finish');lastCompletion=w.finishedWorkouts.at(-1).finishedAt;
         return {result,approved};
     };
-    while(w.plans[0].weeks.some(x=>x.status!=='completed'))performNext();
+    while(w.plans[0].weeks.some(x=>x.status!=='completed')){
+        if(stopAt==='taper_pending'&&w.plans[0].weeks.slice(0,-1).every(x=>x.status==='completed')){
+            assert.equal(ordinal,20);
+            assert.equal(w.plans[0].weeks.at(-1).status,'planned');
+            day='2027-01-29';
+            return capture('taper_pending');
+        }
+        performNext();
+    }
     assert.equal(ordinal,25);
     day='2027-02-05';w=JSON.parse(JSON.stringify(w));screen=reopen();await screen.read();
     if(stopAt==='peak_boundary')return capture('peak_boundary');

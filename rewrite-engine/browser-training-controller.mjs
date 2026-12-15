@@ -1489,6 +1489,26 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
         },
         async reviewRenewal(request){request=clone(request);return reviewContinuousRenewal(await store.read(),request);},
         async applyAutomaticMinorCoach(request){return commitAutomaticMinorCoachAdjustment(store,clone(request));},
+        // Controller owns the boundary identity and timestamp. Read-only
+        // screen rendering never invokes this command or changes a plan.
+        async applyAutomaticMinorCoachBoundary({planId,expectedWorkspaceRevision,asOf}={}){
+            const w=await store.read(),p=w.plans.find(x=>x.id===planId),history=p?planWeekHistory(p):[];
+            const refuse=reason=>({status:'transaction_unresolved',reason});
+            if(w.revision!==expectedWorkspaceRevision||w.activeWorkout||!p)
+                return refuse('AUTOMATIC_MINOR_COACH_STALE_OR_ACTIVE');
+            if(p.continuous?.minorAutoEnabled!==true)return refuse('AUTOMATIC_MINOR_COACH_OPT_IN_REQUIRED');
+            if(!history.length||history.some(x=>x.status!=='completed'))
+                return refuse('TRAINING_BOUNDARY_NOT_COMPLETED');
+            const sourceWeekId=history.at(-1).id;
+            const key=await fingerprint({planId,sourceWeekId,policy:'automatic-minor-boundary-v1'});
+            // A previous Undo cannot be bypassed by changing the clock,
+            // plan revision or presenting a new screen instance.
+            if((w.operationJournal??[]).some(r=>r.kind==='commit'&&r.planId===planId&&
+                r.decision?.automaticMinorAdjustment?.sourceWeekId===sourceWeekId))
+                return refuse('AUTOMATIC_MINOR_COACH_BOUNDARY_ALREADY_DECIDED');
+            return commitAutomaticMinorCoachAdjustment(store,{planId,expectedWorkspaceRevision,asOf,
+                blockId:'minor-'+key.slice(0,48),operationId:'auto-minor-'+key});
+        },
         async reviewReconsideredRenewal(request){
             const {reviewReconsideredRenewal}=await import('./reconsidered-renewal.mjs');
             return reviewReconsideredRenewal(await store.read(),clone(request));

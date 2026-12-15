@@ -111,6 +111,28 @@ test('actual two-block training max review advances only when multiple productiv
         supported:r.evidence.supportedTrainingMax,next:s.workspace.activeWorkout.rows.map(r=>r.target.load)}));
 });
 
+test('reviewed 85/90 individual 531 renewal capacity choice persists and issues without overriding actual evidence',async()=>{
+    const w=await run(4),p=w.plans[0],q=percent=>({...advance,trainingMaxPercent:percent});
+    const conservative=reviewTrainingMax({workspace:w,plan:p,request:q(85)});
+    const standard=reviewTrainingMax({workspace:w,plan:p,request:q(90)});
+    assert.equal(conservative.status,'training_max_review',JSON.stringify(conservative));
+    assert.equal(standard.status,'training_max_review',JSON.stringify(standard));
+    assert.ok(conservative.evidence.supportedTrainingMax<standard.evidence.supportedTrainingMax);
+    assert.ok(conservative.basis.load<=standard.basis.load&&conservative.basis.load>=250);
+    assert.equal(standard.basis.load,255);
+    assert.equal(conservative.basis.renewalCapacityPercent,85);
+    assert.equal(standard.basis.renewalCapacityPercent,90);
+    assert.notEqual(reviewTrainingMax({workspace:w,plan:p,request:q(95)}).status,'training_max_review');
+    const saved=JSON.parse(JSON.stringify(await bind(w,q(85))));
+    assert.equal(saved.plans[0].trainingMaxBases.at(-1).renewalCapacityPercent,85);
+    assert.deepEqual(saved.coachingReceipts,w.coachingReceipts);
+    const next=startScheduledWorkout(saved,start(saved,4));
+    assert.equal(next.status,'training_ready',JSON.stringify(next));
+    assert.ok(next.workspace.activeWorkout.rows.every(r=>r.target.load>0));
+    console.log('M3E_REVIEWED_INDIVIDUAL_RENEWAL_PERCENT',JSON.stringify({conservative:conservative.basis.load,standard:standard.basis.load,
+        conservativeCap:conservative.evidence.supportedTrainingMax,standardCap:standard.evidence.supportedTrainingMax,coldIssuance:true,sourcePreserved:true}));
+});
+
 test('interrupted percentage exposure preserves fixed subsequent weeks but cannot authorize higher training max',async()=>{
     const w=await run(4,1);
     assert.equal(w.finishedWorkouts.length,4);

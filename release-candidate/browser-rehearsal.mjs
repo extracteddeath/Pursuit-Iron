@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {readFileSync} from 'node:fs';
+import {inventory} from './package-integrity.mjs';
 import {join,extname} from 'node:path';
 import {createPublicKey} from 'node:crypto';
 import {chromium,devices} from 'playwright';
@@ -12,9 +13,12 @@ const mime={'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript'
     '.json':'application/json','.webmanifest':'application/manifest+json','.png':'image/png','.svg':'image/svg+xml','.ico':'image/x-icon'};
 const server=createServer((req,res)=>{
     try{
-        const path=new URL(req.url,origin).pathname.slice(1)||'index.html';
+        let path=new URL(req.url,origin).pathname.slice(1)||'index.html';
+        const staging=req.method==='POST'&&path.startsWith('__rc_detached__/')&&secondRoot;
+        if(req.method!=='GET'&&!staging)throw Error('invalid method');
+        if(staging)path=path.slice('__rc_detached__/'.length);
         if(path.split('/').some(s=>s==='..'||s.startsWith('.')))throw Error('invalid');
-        const bytes=readFileSync(join(serving,path));
+        const bytes=readFileSync(join(staging?secondRoot:serving,path));
         res.writeHead(200,{'content-type':mime[extname(path)]??'application/octet-stream','cache-control':'no-store'});res.end(bytes);
     }catch{res.writeHead(404);res.end('missing');}
 });
@@ -45,6 +49,46 @@ try{
         const envelope=JSON.parse(readFileSync(join(secondRoot,'candidate-release.json'),'utf8'));
         const current=JSON.parse(JSON.parse(readFileSync(join(root,'candidate-release.json'),'utf8')).payload);
         const pinnedKey=[...createPublicKey(readFileSync(publicKeyPath)).export({type:'spki',format:'der'})];
+        const actualInventory=inventory(secondRoot).filter(p=>p!=='candidate-release.json');
+        const stageProof=await page.evaluate(async({envelope,current,pinnedKey,origin,actualInventory})=>{
+            const {stageCandidate,verifyStagedCandidate,openCandidateStaging}=await import('/release-candidate/detached-staging.mjs');
+            const context={origin,channel:'experimental',current},key=new Uint8Array(pinnedKey);
+            const args={envelope,pinnedKey:key,context,inventory:actualInventory};
+            const releaseId=JSON.parse(envelope.payload).releaseId;
+            const readAsset=async path=>{
+                const r=await fetch('/__rc_detached__/'+path,{method:'POST',cache:'no-store',redirect:'error'});
+                if(!r.ok)throw Error('detached asset missing');
+                return r.arrayBuffer();
+            };
+            let staging=await openCandidateStaging(indexedDB);
+            try{
+                const extra=await stageCandidate({...args,inventory:[...actualInventory,'unexpected.js'],readAsset,staging});
+                const corrupt=await stageCandidate({...args,readAsset:async path=>{
+                    const bytes=await readAsset(path);return path===actualInventory[0]?new ArrayBuffer(0):bytes;
+                },staging});
+                const absent=(await staging.read(releaseId))===null;
+                const staged=await stageCandidate({...args,readAsset,staging});
+                staging.close();staging=await openCandidateStaging(indexedDB);
+                const cold=await verifyStagedCandidate({...args,staging});
+                const record=await staging.read(releaseId);
+                // Exercise revalidation against damaged detached storage, never
+                // modify the serving cache or the training database.
+                const damaged=structuredClone(record);
+                damaged.entries[0].bytes=new ArrayBuffer(0);
+                const bad=await verifyStagedCandidate({...args,staging:{read:async()=>damaged}});
+                const duplicate=await staging.create(record);
+                const final=await verifyStagedCandidate({...args,staging});
+                return {extraRefused:extra.reason==='STAGE_INVENTORY_MISMATCH',
+                    corruptRefused:corrupt.reason==='STAGE_ASSET_INTEGRITY_CONFLICT',noPartialRecord:absent,
+                    staged:staged.status==='candidate_staged',cold:cold.status==='staged_candidate_verified',
+                    files:cold.files,damagedRefused:bad.reason==='STAGED_INVENTORY_OR_BYTES_INVALID',
+                    duplicateRefused:duplicate===false,finalVerified:final.status==='staged_candidate_verified',
+                    activationLocked:cold.mayActivate===false};
+            }finally{staging.close();}
+        },{envelope,current,pinnedKey,origin,actualInventory});
+        assert.deepEqual(stageProof,{extraRefused:true,corruptRefused:true,noPartialRecord:true,staged:true,cold:true,
+            files:actualInventory.length,damagedRefused:true,duplicateRefused:true,finalVerified:true,activationLocked:true});
+        console.log('IRON_DETACHED_ASSET_STAGING',JSON.stringify(stageProof));
         const prepared=await page.evaluate(async({envelope,current,pinnedKey,origin})=>{
             const {openUpdateJournal,reviewAppUpdate,prepareAppUpdate,verifyPreparedUpdate,reviewPreparedUpdateDiscard,discardPreparedUpdate}=await import('/release-candidate/update-safety.mjs');
             const store={read:()=>new Promise((resolve,reject)=>{

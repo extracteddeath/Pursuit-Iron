@@ -206,6 +206,49 @@ test('independent finite authored planned isolation uses exact reviewed dose and
         const copy=branch.plans[1];
         assert.equal((await restoreSavedConstruction(copy,EXERCISES)).status,'saved_construction_ready');
         assert.ok(copy.weeks.every(x=>x.status==='planned'));
+        // Train a separate branch of the accepted copy. The original
+        // approval/Undo branch stays untouched. Identical physical identity
+        // is not authority to import the original plan's performance.
+        let training=structuredClone(branch);
+        const copyLoads=[];
+        const copyDates=['2026-12-29','2027-01-05','2027-01-12','2027-01-19'];
+        for(let i=0;i<4;i++){
+            const day=copyDates[i],p=training.plans.find(x=>x.id===copy.id);
+            const issued=startScheduledWorkout(training,{expectedWorkspaceRevision:training.revision,
+                expectedPlanRevision:p.revision,planId:p.id,workoutId:'copied-'+operation+'-'+i,
+                sessionId:calendarToday(p,day).next.id,today:day,issuedAt:Date.parse(day+'T15:00Z'),
+                equipment:[{slotId,gymId:'g',equipmentInstanceId:'cable-a',attachmentId:'none',inventory,
+                    ...(i===0?{calibrationLoad:25}:{})}]});
+            assert.equal(issued.status,'training_ready',JSON.stringify(issued).slice(0,3000));
+            const previous=training.coachingReceipts.filter(r=>r.planId===copy.id).at(-1);
+            assert.equal(issued.reviews[0].referenceId,previous?.receiptId??null);
+            assert.deepEqual(issued.workspace.activeWorkout.issuance.exercises[0].customCatalog,snap);
+            const rows=issued.workspace.activeWorkout.rows;
+            assert.equal(rows.length,3);copyLoads.push(rows[0].target.load);
+            assert.ok(rows.every(r=>r.target.load===copyLoads.at(-1)));
+            if(i===2)assert.ok(rows.every(r=>r.issuedTarget.repBridge?.kind==='capacity_supported_increment'));
+            training=JSON.parse(JSON.stringify(issued.workspace));
+            assert.deepEqual(restoreWorkout(training.activeWorkout).state,training.activeWorkout);
+            const event=(type,extra={})=>{
+                const a=training.activeWorkout,result=applyScheduledWorkoutEvent(training,{expectedWorkspaceRevision:training.revision,
+                    today:day,event:{id:'copied-'+operation+'-'+i+'-'+a.revision,type,workoutId:a.workoutId,
+                        expectedRevision:a.revision,at:a.lastEventAt+1000,...extra}});
+                assert.equal(result.status,'training_ready',JSON.stringify(result).slice(0,2000));training=result.workspace;
+            };
+            for(const row of rows)event('complete',{rowId:row.id,actual:{load:row.target.load,
+                reps:p.weeks[i].sessions[0].exercises[0].prescription.reps[1],rir:Math.max(2,row.target.rir),unit:'lb'}});
+            event('finish');
+            const actual=training.finishedWorkouts.at(-1),verified=workoutReceipts(restoreWorkout(actual).state);
+            assert.deepEqual(verified.receipts,training.coachingReceipts.filter(r=>r.workoutId===actual.workoutId));
+            assert.ok(verified.receipts.every(r=>r.planId===copy.id));
+        }
+        assert.deepEqual(copyLoads,[25,25,30,30]);
+        assert.ok(training.plans.find(x=>x.id===copy.id).weeks.every(x=>x.status==='completed'));
+        assert.deepEqual(training.plans[0],source);
+        assert.deepEqual(training.finishedWorkouts.slice(0,w.finishedWorkouts.length),w.finishedWorkouts);
+        assert.deepEqual(training.coachingReceipts.slice(0,w.coachingReceipts.length),w.coachingReceipts);
+        console.log('M3E_INDEPENDENT_COPY_EXECUTION',JSON.stringify({operation,actualCopiedWorkouts:4,
+            actualCopiedSets:12,loads:copyLoads,exactCopyOwnedReferences:true,sourcePreserved:true,coldReplay:true}));
         branch=JSON.parse(JSON.stringify(branch));screen=open();await screen.read();
         const undo=await screen.readPlanUndo({workspaceRevision:branch.revision});
         assert.equal(undo.status,'plan_undo_available',JSON.stringify(undo));

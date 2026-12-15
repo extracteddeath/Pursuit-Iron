@@ -1374,6 +1374,47 @@ test('ordinary automatic finite block adds moves and removes an audited isolatio
         assert.equal(actualWorkouts,8);assert.equal(actualSets,plan.weeks.reduce((n,w)=>n+w.audit.workingSets,0));
         assert.ok(training.plans[0].weeks.every(w=>w.status==='completed'));
         assert.notEqual((await ask(training,edit)).status,'operation_review');
+        // A finite topology copy has new occurrence IDs, not a transfer
+        // of actual training authority. Verify both copy operations on
+        // the fully completed moved plan and issue the new destination.
+        if(i===1){
+            const completed=training.plans[0],recipe=await restoreSavedConstruction(completed,EXERCISES);
+            assert.equal(recipe.status,'saved_construction_ready');
+            const altered=structuredClone(recipe.construction);altered.input.reviewedTopologyEdits.pop();
+            const requestCopy=operation=>({operation,sourcePlanId:completed.id,expectedWorkspaceRevision:training.revision,
+                expectedPlanRevision:completed.revision,targetPolicyVersion:completed.policyVersion,newPlanId:'topology-copy-'+operation,
+                construction:recipe.construction,recordConstructionRecipe:true,calendar:{mode:'flexible'}});
+            assert.equal((await reviewPlanOperation(training,{...requestCopy('restart'),construction:altered})).reason,
+                'EXACT_REVIEWED_AUTOMATIC_TOPOLOGY_RECONSTRUCTION_REQUIRED');
+            const damaged=structuredClone(training);damaged.plans[0].weeks[0].audit.workingSets++;
+            assert.equal((await reviewPlanOperation(damaged,requestCopy('restart'))).reason,
+                'EXACT_AUTOMATIC_TOPOLOGY_SOURCE_RECONSTRUCTION_REQUIRED');
+            for(const operation of ['restart','duplicate']){
+                const copy=await reviewPlanOperation(training,requestCopy(operation));
+                assert.equal(copy.status,'operation_review',JSON.stringify({operation,reason:copy.reason,detail:copy.detail}).slice(0,3000));
+                const target=copy.proposal.plan;
+                assert.deepEqual(target.weeks.map(w=>w.sessions),completed.weeks.map(w=>w.sessions));
+                assert.deepEqual(target.weeks.map(w=>w.audit),completed.weeks.map(w=>w.audit));
+                assert.ok(target.weeks.every(w=>w.status==='planned'));
+                const after=(await accept(training,copy)).workspace;
+                assert.deepEqual(after.plans[0],completed);
+                assert.deepEqual(after.finishedWorkouts,training.finishedWorkouts);
+                assert.deepEqual(after.coachingReceipts,training.coachingReceipts);
+                const today='2026-12-22',entry=calendarToday(target,today).next;
+                const day=target.weeks[0].sessions.find(d=>d.dayId===entry.dayId);
+                const started=startScheduledWorkout(after,{expectedWorkspaceRevision:after.revision,expectedPlanRevision:target.revision,
+                    planId:target.id,sessionId:entry.id,today,workoutId:'topology-copy-actual-'+operation,issuedAt:Date.parse(today+'T15:00Z'),
+                    equipment:day.exercises.map(e=>({slotId:e.slotId,gymId:'synthetic',equipmentInstanceId:e.exerciseId,
+                        attachmentId:'none',calibrationLoad:50,inventory}))});
+                assert.equal(started.status,'training_ready',JSON.stringify({reason:started.reason,detail:started.detail}));
+                assert.deepEqual(started.workspace.activeWorkout.rows.filter(r=>r.kind==='working').map(r=>r.identity.slotId),
+                    day.exercises.flatMap(e=>Array(e.sets).fill(e.slotId)));
+                assert.deepEqual(started.workspace.plans[0],completed);
+                assert.deepEqual(started.workspace.coachingReceipts,training.coachingReceipts);
+            }
+            console.log('M3E_AUTOMATIC_TOPOLOGY_COPY',JSON.stringify({restart:true,duplicate:true,actualIssuedCopies:2,
+                exactRecipe:true,sourceHistoryPreserved:true,corruptAuditRefused:true,changedIntentRefused:true}));
+        }
         assert.deepEqual(state,committed);
         state=JSON.parse(JSON.stringify(state));const cold=open();await cold.read();const undo=await cold.readPlanUndo({workspaceRevision:state.revision});
         assert.equal(undo.status,'plan_undo_available');

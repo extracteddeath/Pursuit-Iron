@@ -1466,11 +1466,11 @@ async function reviewProgramRest(workspace,request,source){
 // are replayed using eligible compiler visits and independently audited
 // against the original per-week constraints. No relaxed dose bound or
 // extra exercise is allowed to compensate for a rejected edit.
-function rebuildReviewedAutomaticTopology(input,referenceCache=null){
+function rebuildReviewedAutomaticTopology(input,referenceCache=null,verifiedPrefix=null){
     const edits=input?.reviewedTopologyEdits;
     if(edits===undefined)return referenceCache?.built??planAutomaticCycle(input);
     const unresolved=(reason,detail=null)=>({status:'reviewed_topology_unresolved',reason,detail,proposal:null});
-    const reference=structuredClone(input);delete reference.reviewedTopologyEdits;
+    const reference=referenceCache?{...input}:structuredClone(input);delete reference.reviewedTopologyEdits;
     const phase=reference.phases?.[0],catalog=reference.catalog;
     if(!Array.isArray(edits)||!int(edits.length,1,32)||reference.phases?.length!==1||
         !phase||!['foundation','hypertrophy_accumulation','mixed_accumulation'].includes(phase.phase)||
@@ -1492,12 +1492,23 @@ function rebuildReviewedAutomaticTopology(input,referenceCache=null){
         !e.prescription.advancedTechnique&&!e.prescription.restAdjustment&&!e.prescription.percentageProtocol&&
         !e.prescription.strengthScheme&&!e.prescription.straightCurve&&!e.prescription.legacyPercentageReference&&
         !e.prescription.legacyAdvancedProgression&&int(e.sets,2,20);
-    const weeks=structuredClone(built.proposal.weeks);
+    // A private discovery cache has already replayed and matched this
+    // exact immutable source. Reuse only the full recorded prefix, never
+    // an arbitrary caller-supplied candidate or a partial failed edit.
+    // The final edit still performs the original complete independent
+    // per-week audit, continuity checks and workspace validation.
+    const prefixLength=verifiedPrefix?.edits?.length??0;
+    const usePrefix=prefixLength>0&&prefixLength===edits.length-1&&
+        same(verifiedPrefix.edits,edits.slice(0,prefixLength))&&
+        verifiedPrefix.baseline?.status==='cycle_constructed_for_review'&&
+        verifiedPrefix.baseline.proposal.weeks.length===built.proposal.weeks.length;
+    const weeks=structuredClone(usePrefix?verifiedPrefix.baseline.proposal.weeks:built.proposal.weeks);
     if(weeks.some(w=>w.audit?.status!=='pass'||w.sessions.some(d=>d.executionGroups?.length||
         d.exercises.some(e=>manual(e)||e.prescription?.advancedTechnique||e.prescription?.percentageProtocol||
             e.prescription?.strengthScheme||e.prescription?.straightCurve||e.prescription?.restAdjustment))))
         return unresolved('AUTOMATIC_TOPOLOGY_ADVANCED_OWNERSHIP_REVIEW_REQUIRED');
-    for(const [step,q] of edits.entries()){
+    for(let step=usePrefix?prefixLength:0;step<edits.length;step++){
+        const q=edits[step];
         let sourceDay=null,exerciseId=null;
         for(const [i,w] of weeks.entries()){
             const all=bySlot(w),prior=all?.get(q.slotId),destination=w.sessions.find(d=>d.dayId===q.dayId);
@@ -1588,7 +1599,9 @@ async function reviewAutomaticTopologyEdit(workspace,request,source,saved,cache=
     }
     const construction=structuredClone(oldConstruction);
     construction.input.reviewedTopologyEdits=[...(construction.input.reviewedTopologyEdits??[]),structuredClone(q)];
-    const rebuilt=rebuildReviewedAutomaticTopology(construction.input,cache?.automatic);
+    const prefix=cache?.discovery&&cache.sourceVerified?
+        {edits:oldConstruction.input.reviewedTopologyEdits,baseline}:null;
+    const rebuilt=rebuildReviewedAutomaticTopology(construction.input,cache?.automatic,prefix);
     if(rebuilt.status!=='cycle_constructed_for_review')return fail(rebuilt.reason,rebuilt.detail);
     const next=structuredClone(source),diff=[];
     for(const [i,old] of source.weeks.entries()){
@@ -1686,7 +1699,8 @@ async function reviewProgramTopologyEdit(workspace,request,source,cache=null){
             remove:'action,blockId,slotId',move:'action,blockId,dayId,slotId'}[q.action]))
         return fail('EXACT_FINITE_TOPOLOGY_SCOPE_REQUIRED');
     const saved=cache?.saved??await restoreSavedConstruction(source,catalog);
-    if(saved.status!=='saved_construction_ready'||!same(saved.construction.input.catalog,catalog))
+    if(saved.status!=='saved_construction_ready'||
+        (saved.construction.input.catalog!==catalog&&!same(saved.construction.input.catalog,catalog)))
         return fail('EXACT_EXPLICIT_TOPOLOGY_RECIPE_REQUIRED');
     if(saved.construction.kind==='automatic')return reviewAutomaticTopologyEdit(workspace,request,source,saved,cache);
     const construction=structuredClone(saved.construction),phase=construction.input.phases.find(p=>p.id===q.blockId),

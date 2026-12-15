@@ -45,9 +45,11 @@ export function Li({title,sub,trail,...rest}){
         h('span',{className:'b'},h('span',{className:'t'},title),sub&&h('span',{className:'s'},sub)),
         trail&&h('span',{className:'r'},trail));
 }
-export function Chips({options,value,onChange,label}){
-    return h('div',{className:'nx-chips',role:'radiogroup','aria-label':label},options.map(o=>{const on=value===o.value;
-        return h('button',{key:String(o.value),type:'button',className:'nx-chip',role:'radio','aria-checked':on?'true':'false',onClick:()=>onChange(o.value)},
+// multi: value is an array; tapping toggles membership (filter chips).
+export function Chips({options,value,onChange,label,multi}){
+    return h('div',{className:'nx-chips',role:multi?'group':'radiogroup','aria-label':label},options.map(o=>{const on=multi?value.includes(o.value):value===o.value;
+        const tap=()=>onChange(multi?(on?value.filter(x=>x!==o.value):[...value,o.value]):o.value);
+        return h('button',{key:String(o.value),type:'button',className:'nx-chip',role:multi?'checkbox':'radio','aria-checked':on?'true':'false',onClick:tap},
             h('span',null,(on?'✓ ':'')+o.label));}));
 }
 export function Segmented({options,value,onChange,label}){

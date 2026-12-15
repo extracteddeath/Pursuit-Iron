@@ -815,6 +815,7 @@ function startWorkout(workspace,request,shadow){
     const source=planFor(workspace,request.planId);
     if(!source||source.revision!==request.expectedPlanRevision||!validatePlanHistory(source)||!validAmplifierHistory(source)||!validateCalendar(source)||!validPeakEvent(source)||!validTrainingMaxRegistry(source))
         return fail('STALE_OR_INVALID_PLAN');
+    if(source.libraryDisposition!==undefined)return fail('PROGRAM_NOT_IN_ACTIVE_LIBRARY');
     const migrated=source.legacyPercentageMigration!==undefined||source.weeks.some(w=>w.sessions.some(s=>s.exercises.some(e=>e.prescription?.legacyPercentageReference!==undefined)));
     if(migrated&&!shadow)return fail('LEGACY_PERCENTAGE_SCHEDULED_ISSUANCE_NOT_READY');
     if(shadow&&(!migrated||source.legacyPercentageMigration?.activationBlocked!==true||

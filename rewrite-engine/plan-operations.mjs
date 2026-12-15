@@ -721,30 +721,38 @@ async function reviewRenewedPersonalReconstruction(workspace,request,source,save
     const w=source.weeks.at(-1),prefix=source.weeks.slice(0,-1);
     const first=source.weeks.findIndex(p=>p.blockId===w.blockId),round=source.weeks.slice(first);
     if(round[0]?.coachPhaseDecision)return reviewRenewedPersonalPhaseReconstruction(workspace,request,source,saved,first);
-    if(independentMaintenanceScope(source)&&w.phase==='recovery'){
+    if(independentMaintenanceScope(source)&&w.coachRecoveryDecision){
+        const decision=w.coachRecoveryDecision,native=decision.nativeReplay,restoring=decision.action==='review_productive_restoration';
         if(workspace.activeWorkout||saved.status!=='saved_construction_ready'||!same(saved.construction,request.construction)||
             request.recordConstructionRecipe!==true||request.targetPolicyVersion!==source.policyVersion||
             request.coachAction!==undefined||request.exerciseSwap!==undefined||!same(request.scopeWeekIds,[w.id])||
             !prefix.length||prefix.some(p=>p.status!=='completed')||w.status!=='planned'||w.weekInBlock!==1||
-            w.coachRecoveryDecision?.action!=='review_recovery_week')return failRound('EXACT_INDEPENDENT_RECOVERY_ROUND_REQUIRED');
+            !native||!['review_recovery_week','review_productive_restoration'].includes(decision.action)||
+            !same(decision.evidenceWeekIds,prefix.slice(-2).map(p=>p.id)))
+            return failRound('EXACT_INDEPENDENT_RECOVERY_ROUND_REQUIRED');
         const evidence=await exactOrdinaryMaintenanceEvidence(workspace,source,prefix);
         if(evidence)return failRound(evidence);
-        const boundary={...structuredClone(source),revision:source.revision-1,weeks:structuredClone(prefix)};
+        const boundary={...structuredClone(source),revision:native.sourcePlanRevision,weeks:structuredClone(prefix)};
         boundary.calendar.entries=boundary.calendar.entries.filter(e=>e.weekId!==w.id);
         boundary.constructionRecipe=await captureConstructionRecipe(boundary,saved.construction);
+        if(native.sourceRecipeFingerprint!==await fingerprint(boundary.constructionRecipe))
+            return failRound('EXACT_INDEPENDENT_RECOVERY_RECIPE_REQUIRED');
         const historical={...workspace,plans:workspace.plans.map(p=>p.id===source.id?boundary:p)};
         const {deriveBrowserRenewalInputs}=await import('./browser-renewal-inputs.mjs');
         const inputs=await deriveBrowserRenewalInputs(boundary,saved.construction.input.catalog,w.blockId);
-        if(inputs.status!=='renewal_inputs_ready')return failRound('EXACT_INDEPENDENT_RECOVERY_CONSTRAINTS_REQUIRED');
+        const constraints=restoring?inputs.restorationConstraints:inputs.recoveryConstraints;
+        if(inputs.status!=='renewal_inputs_ready'||native.constraintsFingerprint!==await fingerprint(constraints))
+            return failRound('EXACT_INDEPENDENT_RECOVERY_CONSTRAINTS_REQUIRED');
         const replay=await reviewPlanOperation(historical,{operation:'advance_continuous',sourcePlanId:source.id,
             expectedWorkspaceRevision:workspace.revision,expectedPlanRevision:boundary.revision,targetPolicyVersion:source.policyVersion,
-            predecessorWeekId:prefix.at(-1).id,coachAction:'review_recovery_week',asOf:w.coachRecoveryDecision.asOf,
-            recoveryConstraints:inputs.recoveryConstraints});
+            predecessorWeekId:prefix.at(-1).id,coachAction:decision.action,asOf:decision.asOf,
+            ...(restoring?{restorationConstraints:constraints}:{recoveryConstraints:constraints})});
         const rebuilt=replay.proposal?.plan;
         if(replay.status!=='operation_review'||!rebuilt||!same(rebuilt.weeks,source.weeks)||!same(rebuilt.calendar,source.calendar)||
             !same(rebuilt.constructionRecipe,source.constructionRecipe))return failRound({reason:'EXACT_INDEPENDENT_RECOVERY_REPLAY_REQUIRED',replay:replay.reason??null});
         return {status:'operation_unchanged',reason:'NO_EXECUTABLE_OR_POLICY_CHANGE',proposal:null,
-            evidence:{kind:'independent_recovery_round_reconstructed',weekId:w.id,workingSets:w.audit.workingSets,actualPredecessorVerified:true}};
+            evidence:{kind:'independent_recovery_round_reconstructed',weekId:w.id,workingSets:w.audit.workingSets,
+                recoveryAction:decision.action,actualPredecessorVerified:true,exactDecisionReplayed:true}};
     }
     if(workspace.activeWorkout||source.archivedBlocks?.length||saved.status!=='saved_construction_ready'||
         !same(saved.construction,request.construction)||request.recordConstructionRecipe!==true||
@@ -3969,6 +3977,18 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
                                         sourceActiveFirstWeekId:source.weeks[0].id,sourceHistoryLayoutFingerprint:await fingerprint(maintenanceHistoryLayout(source))}:{})};
                             }
                         }
+                    }
+                    // Independent recovery/restoration also binds the original
+                    // reviewed recipe and exact constraints. Its custom
+                    // reconstruction path replays the historical boundary,
+                    // rather than treating it as an ordinary productive round.
+                    if(independentRenewal&&derivedRecovery){
+                        if(appended.length!==1||!source.constructionRecipe)
+                            return fail('EXACT_INDEPENDENT_RECOVERY_DECISION_REQUIRED');
+                        appended[0].coachRecoveryDecision.nativeReplay={
+                            sourcePlanRevision:source.revision,
+                            sourceRecipeFingerprint:await fingerprint(source.constructionRecipe),
+                            constraintsFingerprint:await fingerprint(request.restorationConstraints??request.recoveryConstraints)};
                     }
                     if(!derivedRecovery)transition.coachRecoveryRequest=structuredClone(request);
                 }

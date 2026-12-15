@@ -941,6 +941,14 @@ function startWorkout(workspace,request,shadow){
         const independentPeakExit=week.weekInBlock===1&&week.coachPhaseDecision?.policyVersion==='coach-phase-decision-v1'&&
             week.coachPhaseDecision.fromPhase==='peak'&&week.coachPhaseDecision.nextPhase==='hypertrophy_accumulation'&&
             !!week.coachPhaseDecision.nativeReplay&&!!independentAuthoredRotationHistory(plan);
+        // The exact independent rotation is an all-row reviewed return.
+        // A missing or unsupported boundary may not silently fall through
+        // to ordinary progression or an unconfigured/manual stock issuer.
+        if(independentPeakExit&&(bindings.status!=='gym_bindings_ready'||b?.inventory?.kind==='manual_actual'||
+            b?.manualInventory!==undefined||b?.manualPrescription!==undefined||b?.strengthBasis!==undefined||
+            b?.positionBaselines!==undefined||b?.calibrationLoad!==undefined||returning||temporaryRequest!==undefined||
+            request.shortSession!==undefined))
+            return fail('INDEPENDENT_POST_PEAK_EXACT_STOCK_AND_RESTORATION_REQUIRED',e.slotId);
         const customPeakRestorationRequested=customCatalog?.schemaVersion===3&&independentPeakExit&&b.restoration!==undefined;
         const customRestorationRequested=!!customCatalog&&b.restoration!==undefined&&!customPeakRestorationRequested;
         if(customCatalog&&(b.manualPrescription!==undefined||b.manualInventory!==undefined||b.strengthBasis!==undefined||
@@ -1166,6 +1174,9 @@ function startWorkout(workspace,request,shadow){
             reviewAccessoryRecoveryBoundary(boundaryRequest)??reviewPostPeakStrengthBoundary(peakBoundaryRequest);
         if(accessoryBoundary&&accessoryBoundary.status!=='progression_review')
             return fail(accessoryBoundary.reason,accessoryBoundary.detail);
+        if(independentPeakExit&&(accessoryBoundary?.reason!=='RESTORE_PRE_PEAK_ACCESSORY_BASELINE'||
+            !accessoryBoundary.evidence?.prePeakProductiveWeekId||accessoryBoundary.evidence?.sourcePlanId!==undefined))
+            return fail('INDEPENDENT_POST_PEAK_EXACT_PRODUCTIVE_REVIEW_REQUIRED',e.slotId);
         if(customPeakRestorationRequested&&(accessoryBoundary?.reason!=='RESTORE_PRE_PEAK_ACCESSORY_BASELINE'||
             !accessoryBoundary.evidence?.prePeakProductiveWeekId||accessoryBoundary.evidence?.sourcePlanId!==undefined))
             return fail('CUSTOM_PLANNED_RESTORATION_APPROVAL_MISMATCH',e.slotId);

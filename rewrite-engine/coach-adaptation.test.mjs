@@ -2063,6 +2063,50 @@ test('ordinary renewed high-volume five-day ULPPL: exact 120-set maintenance Opt
 });
 
 
+test('ordinary renewed high-volume exported original-round restart review and pending draft refusal',async()=>{
+    const {buildAcceptanceFixture}=await import('./test-fixtures/export-fixture.mjs');
+    for(const stage of ['restart_review','future_intent_refused']){
+        const fixture=await buildAcceptanceFixture('original_round',stage);
+        let w=JSON.parse(JSON.stringify(fixture.workspace)),serial=0;
+        const before=structuredClone(w);
+        assert.equal(await fingerprint(w),fixture.workspaceFingerprint);
+        assert.equal(w.finishedWorkouts.length,10);
+        assert.ok(w.gymRegistry);
+        const store={read:async()=>structuredClone(w),compareAndSwap:async(expected,next)=>{
+            if(expected.revision!==w.revision||expected.fingerprint!==await fingerprint(w))return false;
+            w=structuredClone(next);return true;
+        }};
+        const open=()=>createTrainingScreenSession(createBrowserTrainingController(store),{
+            today:()=>fixture.today,clock:()=>fixture.clock,newId:()=>fixture.nextIdPrefix+(++serial)});
+        let screen=open();await screen.read();
+        const q={workspaceRevision:w.revision,operation:'restart',restartScope:'original_round',calendar:{mode:'flexible'}};
+        const r=await screen.reviewReconstruction(q);
+        assert.deepEqual(w,before);
+        if(stage==='future_intent_refused'){
+            assert.equal(r.reason,'EXACT_ORIGINAL_ROUND_RESTART_REQUIRED');
+            assert.equal(r.detail,'UNSUPPORTED_OR_STALE_RESTART_SCOPE');
+            assert.equal(w.plans[0].futureBlockIntent.proposed.minutes,115);
+        }else{
+            assert.equal(r.status,'operation_review',JSON.stringify(r).slice(0,2000));
+            assert.equal(r.proposal.transition.originalRoundWeeks,2);
+            assert.deepEqual(r.proposal.transition.excludedRenewalWeekIds,fixture.excludedRenewalWeekIds);
+            assert.equal((await screen.acceptPlanSettings({accepted:true,fingerprint:r.approvalFingerprint})).status,'transaction_committed');
+            assert.deepEqual(w.plans[0],before.plans[0]);assert.deepEqual(w.finishedWorkouts,before.finishedWorkouts);
+            assert.deepEqual(w.coachingReceipts,before.coachingReceipts);
+            assert.equal((await restoreSavedConstruction(w.plans[1],EXERCISES)).status,'saved_construction_ready');
+            w=JSON.parse(JSON.stringify(w));screen=open();await screen.read();
+            const undo=await screen.readPlanUndo({workspaceRevision:w.revision});
+            assert.equal(undo.status,'plan_undo_available');
+            assert.equal((await screen.undoPlanSettings({workspaceRevision:w.revision,operationId:undo.operationId,accepted:true})).status,'transaction_undone');
+            assert.deepEqual(w.plans,before.plans);assert.deepEqual(w.finishedWorkouts,before.finishedWorkouts);
+            assert.deepEqual(w.coachingReceipts,before.coachingReceipts);
+        }
+        console.log('M3E_ORIGINAL_ROUND_FIXTURE_MOUNT',JSON.stringify({stage,actualSourceWorkouts:10,registeredGym:true,
+            originalWeeks:2,sourceWeeks:3,reviewOnly:true,sourcePreserved:true,
+            ...(stage==='restart_review'?{explicitCommit:true,coldUndo:true}:{pendingDraftPreserved:true,refused:true})}));
+    }
+});
+
 for(const kind of ['ordered_sequence','superset'])test('ordinary renewed paired maintenance '+kind+' preserves exact groups, actual evidence and reconstruction',async()=>{
     const sequential=kind==='ordered_sequence',raw=construction(),initial={revision:0,plans:[]};
     const pair={id:'maintenance-pair',kind,optionIds:['upper:db_curl','upper:overhead_cable_triceps'],

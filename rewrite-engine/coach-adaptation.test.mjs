@@ -2128,6 +2128,7 @@ test('ordinary renewed high-volume exported original-round restart review and pe
             assert.equal(r.status,'operation_review',JSON.stringify(r).slice(0,2000));
             assert.equal(r.proposal.transition.originalRoundWeeks,2);
             assert.deepEqual(r.proposal.transition.excludedRenewalWeekIds,fixture.excludedRenewalWeekIds);
+            assert.equal(r.proposal.plan.preferences.name??r.proposal.plan.name??r.proposal.plan.id,before.plans[0].preferences.name??before.plans[0].name??before.plans[0].id);
             assert.equal((await screen.acceptPlanSettings({accepted:true,fingerprint:r.approvalFingerprint})).status,'transaction_committed');
             assert.deepEqual(w.plans[0],before.plans[0]);assert.deepEqual(w.finishedWorkouts,before.finishedWorkouts);
             assert.deepEqual(w.coachingReceipts,before.coachingReceipts);
@@ -2379,4 +2380,74 @@ test('automatic four-day Upper Lower actual renewal and saved future draft resta
         weeklySets:d.weeklySets,renewalAction:d.renewalAction,renewalWeeks:d.renewalWeeks,
         ordinary:d.ordinary,originalRound:d.originalRound,keepDraft:d.keepDraft,
         exactRecipientProfile:false,readOnly:true,coldUndo:keeping.status==='operation_review'}));
+});
+
+
+test('exact UI-owned synthetic cp5 same-hypertrophy renewal permits separate draft-preserving original round restart',async()=>{
+    const {readFile}=await import('node:fs/promises');
+    const {gunzipSync}=await import('node:zlib');
+    const fixture=JSON.parse(gunzipSync(await readFile(new URL('../ui-next/shared-fixtures/cp5-block2_draft.json.gz',import.meta.url))).toString('utf8'));
+    assert.equal(fixture.synthetic,true);
+    assert.equal(fixture.workspaceFingerprint,'a911f16162da62c5c1e0f5d7eaf42150ccc9d11389d7aaa100fde0f5e1920f06');
+    let w=structuredClone(fixture.workspace),serial=0;
+    assert.equal(await fingerprint(w),fixture.workspaceFingerprint);
+    const before=structuredClone(w),source=w.plans.find(p=>p.id===fixture.selectedPlanId);
+    assert.equal(w.finishedWorkouts.length,16);assert.equal(w.coachingReceipts.length,122);
+    assert.deepEqual(source.weeks.map(x=>x.audit.workingSets),[80,86,89,91,80,86,89,91]);
+    assert.equal(source.weeks[4].coachPhaseDecision.fromPhase,'hypertrophy_accumulation');
+    assert.equal(source.weeks[4].coachPhaseDecision.nextPhase,'hypertrophy_accumulation');
+    assert.deepEqual(source.futureBlockIntent.before,{minutes:75,excludedExerciseIds:[]});
+    assert.deepEqual(source.futureBlockIntent.proposed,{minutes:60,excludedExerciseIds:['leg_press']});
+    const store={read:async()=>structuredClone(w),compareAndSwap:async(expected,next)=>{
+        if(expected.revision!==w.revision||expected.fingerprint!==await fingerprint(w))return false;
+        w=structuredClone(next);return true;}};
+    const open=()=>createTrainingScreenSession(createBrowserTrainingController(store),{
+        today:()=>fixture.today,clock:()=>fixture.clock,newId:()=>fixture.nextIdPrefix+(++serial)});
+    let screen=open();await screen.read();
+    const q={workspaceRevision:w.revision,operation:'restart',calendar:{mode:'flexible'}};
+    const plain=await screen.reviewReconstruction(q);assert.equal(plain.reason,'SAVED_CONSTRUCTION_STALE');
+    assert.notEqual((await screen.reviewReconstruction({...q,restartScope:'original_round'})).status,'operation_review');
+    const request={operation:'restart',restartScope:'original_round_keep_draft',sourcePlanId:source.id,
+        expectedWorkspaceRevision:w.revision,expectedPlanRevision:source.revision,targetPolicyVersion:source.policyVersion,
+        newPlanId:'cp5-exact-direct',calendar:{mode:'flexible'}};
+    const missing=structuredClone(w);missing.finishedWorkouts=missing.finishedWorkouts.slice(1);
+    assert.notEqual((await reviewPlanOperation(missing,request)).status,'operation_review');
+    const forgedPhase=structuredClone(w);forgedPhase.plans.find(p=>p.id===source.id).weeks[4].coachPhaseDecision.nativeReplay.templateFingerprint='0'.repeat(64);
+    assert.notEqual((await reviewPlanOperation(forgedPhase,request)).status,'operation_review');
+    const forgedDraft=structuredClone(w);forgedDraft.plans.find(p=>p.id===source.id).futureBlockIntent.sourceRecipeFingerprint='0'.repeat(64);
+    assert.notEqual((await reviewPlanOperation(forgedDraft,request)).status,'operation_review');
+    const direct=await reviewPlanOperation(w,request);
+    assert.equal(direct.status,'operation_review',JSON.stringify(direct).slice(0,5000));
+    assert.equal(direct.proposal.transition.phaseDecisionReplayed,true);
+    assert.equal(direct.proposal.transition.renewalDecisionKind,'same_hypertrophy_phase');
+    assert.equal(direct.proposal.transition.maintenanceDecisionReplayed,undefined);
+    const forged=structuredClone(direct);forged.proposal.transition.pendingFutureIntent.copied=true;
+    forged.approvalFingerprint=await fingerprint(forged.proposal);
+    assert.notEqual((await applyPlanOperation(w,forged,{accepted:true,fingerprint:forged.approvalFingerprint})).status,'operation_applied_for_persistence');
+    const review=await screen.reviewReconstruction({...q,restartScope:'original_round_keep_draft'});
+    assert.equal(review.status,'operation_review',JSON.stringify(review).slice(0,5000));
+    assert.equal(review.proposal.transition.phaseDecisionReplayed,true);
+    assert.equal(review.proposal.transition.originalRoundWeeks,4);
+    assert.deepEqual(review.proposal.transition.excludedRenewalWeekIds,source.weeks.slice(4).map(x=>x.id));
+    assert.deepEqual(review.proposal.transition.pendingFutureIntent.before,source.futureBlockIntent.before);
+    assert.deepEqual(review.proposal.transition.pendingFutureIntent.proposed,source.futureBlockIntent.proposed);
+    assert.equal(review.proposal.transition.pendingFutureIntent.copied,false);
+    assert.deepEqual(review.proposal.plan.weeks.map(x=>x.sessions),source.weeks.slice(0,4).map(x=>x.sessions));
+    assert.deepEqual(review.proposal.plan.weeks.map(x=>x.audit),source.weeks.slice(0,4).map(x=>x.audit));
+    assert.ok(review.proposal.plan.weeks.every(x=>x.status==='planned'&&!x.coachPhaseDecision));
+    assert.equal(review.proposal.plan.preferences.name,source.preferences.name);
+    assert.equal(review.proposal.plan.futureBlockIntent,undefined);
+    assert.deepEqual(w,before);
+    assert.equal((await screen.acceptPlanSettings({accepted:true,fingerprint:review.approvalFingerprint})).status,'transaction_committed');
+    assert.deepEqual(w.plans.find(p=>p.id===source.id),source);
+    assert.deepEqual(w.finishedWorkouts,before.finishedWorkouts);assert.deepEqual(w.coachingReceipts,before.coachingReceipts);
+    assert.equal((await restoreSavedConstruction(w.plans.find(p=>p.id===review.proposal.plan.id),EXERCISES)).status,'saved_construction_ready');
+    w=JSON.parse(JSON.stringify(w));screen=open();await screen.read();
+    const undo=await screen.readPlanUndo({workspaceRevision:w.revision});
+    assert.equal(undo.status,'plan_undo_available');
+    assert.equal((await screen.undoPlanSettings({workspaceRevision:w.revision,operationId:undo.operationId,accepted:true})).status,'transaction_undone');
+    assert.deepEqual(w.plans,before.plans);assert.deepEqual(w.finishedWorkouts,before.finishedWorkouts);assert.deepEqual(w.coachingReceipts,before.coachingReceipts);
+    console.log('M3E_EXACT_UI_CP5_PHASE_RESTART',JSON.stringify({workspaceFingerprint:fixture.workspaceFingerprint,
+        actualWorkouts:16,receipts:122,originalWeeklySets:[80,86,89,91],excludedRenewalWeeks:4,phaseDecisionReplayed:true,
+        draftPreserved:true,sourcePreserved:true,missingActualRefused:true,forgedPhaseRefused:true,forgedDisclosureRefused:true,coldUndo:true}));
 });

@@ -2191,6 +2191,17 @@ test('ordinary renewed high-volume library disposition retains actual history an
     const hiddenStart=startScheduledWorkout(w,{expectedWorkspaceRevision:w.revision,expectedPlanRevision:archived.revision,
         planId:sourceId,sessionId:next.id,workoutId:'archived-start',today:fixture.today,issuedAt:fixture.clock.wallMs,equipment:[]});
     assert.equal(hiddenStart.reason,'PROGRAM_NOT_IN_ACTIVE_LIBRARY');
+    const {reviewRenewedOrdinaryReconstruction,reviewAutomaticMinorCoachAdjustment}=await import('./plan-operations.mjs');
+    const hiddenReconstruction=await reviewRenewedOrdinaryReconstruction(w,{operation:'optimize',sourcePlanId:sourceId,
+        expectedWorkspaceRevision:w.revision,expectedPlanRevision:archived.revision,targetPolicyVersion:archived.policyVersion,
+        scopeWeekIds:[archived.weeks.at(-1).id]},EXERCISES);
+    assert.equal(hiddenReconstruction.detail,'PROGRAM_NOT_IN_ACTIVE_LIBRARY');
+    const hiddenRenewal=await reviewContinuousRenewal(w,{planId:sourceId,expectedWorkspaceRevision:w.revision,
+        expectedPlanRevision:archived.revision,targetPolicyVersion:archived.policyVersion,asOf:fixture.clock.wallMs});
+    assert.equal(hiddenRenewal.reason,'PROGRAM_NOT_IN_ACTIVE_LIBRARY');
+    const hiddenAuto=await reviewAutomaticMinorCoachAdjustment(w,{planId:sourceId,expectedWorkspaceRevision:w.revision,
+        asOf:fixture.clock.wallMs,blockId:'hidden-auto'});
+    assert.equal(hiddenAuto.reason,'PROGRAM_NOT_IN_ACTIVE_LIBRARY');
     assert.equal((await apply('restore')).libraryDisposition,undefined);
     current=await screen.read();assert.ok(current.library.some(p=>p.id===sourceId));
     assert.equal((await apply('delete')).libraryDisposition,'deleted');
@@ -2201,6 +2212,44 @@ test('ordinary renewed high-volume library disposition retains actual history an
     assert.equal(history.total,10);
     assert.equal(history.historyPlans.find(p=>p.id===sourceId).name,'Deleted program');
     assert.ok(history.workouts.every(x=>x.libraryDisposition==='deleted'&&x.planId===sourceId));
+    // Test the genuine encrypted backup/restore contract in a separate
+    // empty synthetic destination; never replace the original Undo branch.
+    const {createEncryptedWorkspaceBackup,verifyEncryptedWorkspaceBackup,reviewWorkspaceRestore,restoreWorkspaceBackup}
+        =await import('./workspace-backup.mjs');
+    const password='synthetic-library-regression-only';
+    const exported=await createEncryptedWorkspaceBackup(w,password);
+    assert.equal(exported.status,'encrypted_backup_ready',JSON.stringify({reason:exported.reason,detail:exported.detail}).slice(0,2000));
+    const verified=await verifyEncryptedWorkspaceBackup(exported.backup,password);
+    assert.equal(verified.status,'encrypted_backup_verified');
+    assert.equal(verified.summary.finishedWorkouts,10);
+    assert.equal(verified.summary.receipts,receipts.length);
+    let destination={revision:0,plans:[]};
+    const safety=await createEncryptedWorkspaceBackup(destination,password);
+    assert.equal(safety.status,'encrypted_backup_ready');
+    const review=await reviewWorkspaceRestore(destination,exported.backup,password);
+    assert.equal(review.status,'workspace_restore_review',JSON.stringify(review).slice(0,2000));
+    const restoreStore={read:async()=>structuredClone(destination),compareAndSwapRestore:async(expected,next)=>{
+        if(expected.revision!==destination.revision||expected.fingerprint!==await fingerprint(destination))return false;
+        destination=structuredClone(next);return true;
+    }};
+    const restored=await restoreWorkspaceBackup(restoreStore,{backup:exported.backup,password,review,
+        approval:{accepted:true,fingerprint:review.approvalFingerprint},safetyBackup:safety.backup,safetyPassword:password});
+    assert.equal(restored.status,'workspace_restored',JSON.stringify(restored).slice(0,2000));
+    assert.deepEqual(destination.plans,w.plans);
+    assert.deepEqual(destination.finishedWorkouts,actuals);assert.deepEqual(destination.coachingReceipts,receipts);
+    assert.equal(destination.selectedTrainingPlanId,selected);assert.equal(destination.operationUndo,undefined);
+    const restoredController=createBrowserTrainingController({read:async()=>structuredClone(destination),
+        compareAndSwap:async()=>{throw Error('restore read only');}});
+    const restoredScreen=await restoredController.readTrainingScreen({today:fixture.today});
+    assert.equal(restoredScreen.selectedPlanId,selected);
+    assert.ok(![...restoredScreen.library,...(restoredScreen.archivedLibrary??[])].some(p=>p.id===sourceId));
+    const restoredHistory=await restoredController.readHistory({filter:{planId:sourceId}});
+    assert.equal(restoredHistory.status,'training_history_ready');
+    assert.equal(restoredHistory.total,10);
+    assert.equal(restoredHistory.historyPlans.find(p=>p.id===sourceId).name,'Deleted program');
+    console.log('M3E_LIBRARY_BACKUP_RESTORE',JSON.stringify({actualWorkouts:10,receipts:receipts.length,
+        exactPlans:true,deletedHidden:true,historyLabel:true,selectionPreserved:true,
+        safeRestore:true,originalUndoUnaffected:true,restoreDiscardsOldUndo:true}));
     assert.notEqual((await controller.selectTrainingPlan({planId:sourceId,expectedWorkspaceRevision:w.revision})).status,'training_selection_ready');
     w=JSON.parse(JSON.stringify(w));screen=open();await screen.read();
     const undo=await screen.readPlanUndo({workspaceRevision:w.revision,planId:sourceId});

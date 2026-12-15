@@ -78,6 +78,93 @@ async function originalRoundFixture(stage){
         ...(stage==='future_intent_refused'?{expectedRefusal:scoped.reason}:{})};
 }
 
+
+// Reproduce the *reported choices*, not the recipient's local cp5 profile.
+// All 16 sessions are constructed, issued and completed using real APIs.
+// Keep the original-round review and draft-preserving review separate.
+async function upperLowerDraftFixture(stage){
+    if(stage!=='restart_diagnostic')throw Error('Unknown upper/lower draft fixture stage');
+    const {EXERCISES}=await import('../../modules/next-engine/exercise-db.js');
+    const {normalizeBuilderChoices}=await import('../browser-builder-choices.mjs');
+    const {startScheduledWorkout,applyScheduledWorkoutEvent}=await import('../scheduled-workout.mjs');
+    const {deriveBrowserRenewalInputs}=await import('../browser-renewal-inputs.mjs');
+    const {reviewContinuousRenewal}=await import('../continuous-renewal.mjs');
+    const equipment=['barbell','bench','rack','dumbbell','machine','cable','smith','inclinebench','leg_press','bands'];
+    const inventory={kind:'grid',unit:'lb',minimum:5,maximum:300,increment:5};
+    const choices={name:'Synthetic Upper Lower restart diagnostic',operation:'create_continuous',preset:'auto_coach',goal:'manual',
+        split:'upper_lower',count:4,experience:'intermediate',volumeApproach:'balanced',minutes:75,barbellCap:2,
+        equipment,musclePriorities:{},allowBodyweight:false,allowTricepsOnLower:false,allowSupersets:false,
+        includeWarmups:false,automaticPairing:'none',strengthStyle:'straight_curve',anchors:[],excludedExerciseIds:[],
+        phases:[{phase:'hypertrophy_accumulation',weeks:4}],scheduleMode:'flexible'};
+    const normalized=normalizeBuilderChoices(choices);
+    assert.equal(normalized.status,'builder_ready',JSON.stringify(normalized));
+    let w={revision:0,plans:[]};
+    const apply=async review=>{
+        assert.equal(review.status,'operation_review',JSON.stringify(review).slice(0,3000));
+        const result=await applyPlanOperation(w,review,{accepted:true,fingerprint:review.approvalFingerprint});
+        assert.equal(result.status,'operation_applied_for_persistence',JSON.stringify(result).slice(0,3000));w=result.workspace;
+    };
+    await apply(await reviewPlanOperation(w,{operation:'create_continuous',expectedWorkspaceRevision:0,targetPolicyVersion:'rewrite-v1',
+        newPlanId:'upper-lower-diagnostic',preferences:normalized.preferences,configuration:normalized.configuration,
+        construction:{kind:'automatic',preferences:normalized.preferences,input:{...normalized.input,catalog:EXERCISES}},
+        calendar:normalized.calendar,recordConstructionRecipe:true}));
+    const original=w.plans[0],weeklySets=original.weeks.map(x=>x.audit.workingSets);
+    assert.equal(original.weeks.length,4);
+    for(const week of original.weeks){
+        assert.equal(week.audit.status,'pass');assert.equal(week.sessions.length,4);
+    }
+    const date=i=>new Date(Date.parse('2026-11-01T12:00Z')+(Math.floor(i/4)*7+[0,1,3,5][i%4])*86400000).toISOString().slice(0,10);
+    for(let i=0;i<16;i++){
+        const today=date(i),p=w.plans[0],entry=calendarToday(p,today).next;
+        const session=p.weeks.find(x=>x.id===entry.weekId).sessions.find(x=>x.dayId===entry.dayId);
+        const workoutId='upper-lower-diagnostic-'+i;
+        const started=startScheduledWorkout(w,{expectedWorkspaceRevision:w.revision,expectedPlanRevision:p.revision,
+            planId:p.id,sessionId:entry.id,workoutId,today,issuedAt:Date.parse(today+'T15:00Z'),
+            equipment:session.exercises.map(e=>({slotId:e.slotId,gymId:'g',equipmentInstanceId:e.exerciseId,
+                attachmentId:'none',inventory,calibrationLoad:50}))});
+        assert.equal(started.status,'training_ready',JSON.stringify(started).slice(0,3000));w=started.workspace;
+        const event=(type,extra={})=>{
+            const a=w.activeWorkout,result=applyScheduledWorkoutEvent(w,{expectedWorkspaceRevision:w.revision,today,event:{
+                id:workoutId+'-'+a.revision,type,workoutId,expectedRevision:a.revision,at:a.lastEventAt+1000,...extra}});
+            assert.equal(result.status,'training_ready',JSON.stringify(result).slice(0,3000));w=result.workspace;
+        };
+        for(const row of w.activeWorkout.rows)event('complete',{rowId:row.id,
+            actual:{load:row.target.load,unit:'lb',reps:row.target.reps,rir:row.target.rir}});
+        event('finish');
+    }
+    const today='2026-11-29',source=w.plans[0],inputs=await deriveBrowserRenewalInputs(source,EXERCISES,'upper-lower-diagnostic-renewal');
+    assert.equal(w.finishedWorkouts.length,16);assert.ok(source.weeks.every(x=>x.status==='completed'));
+    assert.equal(inputs.status,'renewal_inputs_ready',JSON.stringify(inputs).slice(0,3000));
+    const renewal=await reviewContinuousRenewal(w,{planId:source.id,expectedWorkspaceRevision:w.revision,
+        expectedPlanRevision:source.revision,targetPolicyVersion:source.policyVersion,asOf:Date.parse(today+'T12:00Z'),
+        templates:inputs.templates,recoveryConstraints:inputs.recoveryConstraints,restorationConstraints:inputs.restorationConstraints});
+    assert.equal(renewal.status,'renewal_review_ready',JSON.stringify(renewal).slice(0,3000));
+    await apply(renewal.review);
+    const p=w.plans[0];
+    await apply(await reviewPlanOperation(w,{operation:'configure_future_intent',sourcePlanId:p.id,
+        expectedWorkspaceRevision:w.revision,expectedPlanRevision:p.revision,targetPolicyVersion:p.policyVersion,
+        futureIntent:{action:'save_draft',minutes:60,excludedExerciseIds:['leg_press']}}));
+    const fixture=await fixtureSnapshot({workspace:w,today,scenario:'upper_lower_draft',stage,serial:16,gymId:'g',variantPrefix:'',equipment,inventory});
+    w=fixture.workspace;
+    const store={read:async()=>structuredClone(w),compareAndSwap:async()=>{throw Error('diagnostic review cannot persist')}};
+    let serial=0;
+    const screen=createTrainingScreenSession(createBrowserTrainingController(store),{today:()=>today,clock:()=>fixture.clock,
+        newId:()=>fixture.nextIdPrefix+(++serial)});
+    await screen.read();
+    const q={workspaceRevision:w.revision,operation:'restart',calendar:{mode:'flexible'}};
+    const plain=await screen.reviewReconstruction(q);
+    const scoped=await screen.reviewReconstruction({...q,restartScope:'original_round'});
+    const keep=await screen.reviewReconstruction({...q,restartScope:'original_round_keep_draft'});
+    assert.notEqual(scoped.status,'operation_review','pending draft must not be silently discarded');
+    assert.equal(await fingerprint(w),fixture.workspaceFingerprint);
+    const outcome=x=>({status:x.status,reason:x.reason??null,detail:x.detail??null});
+    return {...fixture,diagnostic:{exactRecipientProfile:false,choices,weeklySets,renewalAction:renewal.action,
+        originalWeeks:4,renewalWeeks:w.plans[0].weeks.slice(4).map(x=>({id:x.id,phase:x.phase,
+            maintenanceAction:x.coachMaintenanceDecision?.action??null})),
+        draft:structuredClone(w.plans[0].futureBlockIntent),ordinary:outcome(plain),originalRound:outcome(scoped),
+        keepDraft:outcome(keep)}};
+}
+
 async function readinessBoundary(stage){
     if(stage!=='completed_boundary')throw Error('Unknown readiness fixture stage');
     let w=await createHighVolumeOrdinaryPlan({revision:0,plans:[]},async()=>{});
@@ -245,6 +332,7 @@ export async function buildAcceptanceFixture(scenario,stage){
         scenario==='injury_return'?await runInjuryReturnJourney({stopAt:stage}):
         scenario==='stale_tm'?await runStaleTrainingMaxJourney({stopAt:stage}):
         scenario==='original_round'?await originalRoundFixture(stage):
+        scenario==='upper_lower_draft'?await upperLowerDraftFixture(stage):
         scenario==='readiness'?await readinessBoundary(stage):
         scenario==='terminal_peak'?await runTerminalPeakJourney({stopAt:stage}):
         ADVANCED_CUSTOM_SCENARIOS.includes(scenario)?await runAdvancedCustomJourney(scenario,{stopAt:stage}):

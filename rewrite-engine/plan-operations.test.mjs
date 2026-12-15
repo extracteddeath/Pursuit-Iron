@@ -984,3 +984,70 @@ test('shared feedback F5 composes ordinary catalog dose and rest in either order
         }
     }
 });
+
+test('exact authored finite block adds, moves and removes an isolation with unchanged limits and one durable Undo per review',async()=>{
+    const initial=workspace();delete initial.activeWorkout;
+    const c=construction(),phase=c.input.phases[0];
+    c.input.equipment.push('dumbbell');
+    c.input.athleteDoseBounds.push({id:'direct.biceps',min:3000,preferred:3000,max:3000,weight:3},
+        {id:'direct.side_delts',min:0,preferred:0,max:2000,weight:1});
+    phase.days.push({...phase.days[0],id:'second'});
+    phase.visits.push({...phase.visits[0],id:'second:curl',dayId:'second',exerciseId:'db_curl'});
+    phase.minimumWorkingSets=6;phase.maximumWorkingSets=8;
+    const created=await reviewPlanOperation(initial,request(initial,'create_program',{construction:c,recordConstructionRecipe:true}));
+    assert.equal(created.status,'operation_review',JSON.stringify(created).slice(0,3000));
+    let w=(await accept(initial,created)).workspace;const original=structuredClone(w);
+    const exercise=EXERCISES.find(e=>e.id==='cable_lateral_raise');
+    assert.ok(exercise);
+    let writes=0;const db={read:async()=>structuredClone(w),compareAndSwap:async(expected,next)=>{
+        if(expected.revision!==w.revision||expected.fingerprint!==await fingerprint(w))return false;
+        w=structuredClone(next);writes++;return true;
+    }};
+    for(const [i,edit] of [
+        {action:'add',blockId:'h',slotId:'extra:lateral',dayId:'upper',exerciseId:exercise.id,sets:2},
+        {action:'move',blockId:'h',slotId:'extra:lateral',dayId:'second'},
+        {action:'remove',blockId:'h',slotId:'extra:lateral'}].entries()){
+        const before=structuredClone(w),p=w.plans[0],q={operation:'edit_program_topology',sourcePlanId:p.id,
+            expectedWorkspaceRevision:w.revision,expectedPlanRevision:p.revision,targetPolicyVersion:p.policyVersion,
+            catalog:EXERCISES,topologyEdit:edit};
+        if(i===0){
+            const excessive=await reviewPlanOperation(w,{...q,topologyEdit:{...edit,sets:8}});
+            assert.equal(excessive.reason,'TOPOLOGY_DOSE_TIME_OR_CONSTRAINT_REVIEW_REQUIRED');
+            const locked=structuredClone(w);locked.plans[0].weeks[0].status='completed';
+            assert.notEqual((await reviewPlanOperation(locked,q)).status,'operation_review');
+            assert.deepEqual(w,before);
+        }
+        const review=await reviewPlanOperation(w,q);
+        assert.equal(review.status,'operation_review',JSON.stringify({edit,review}).slice(0,4000));
+        assert.deepEqual(w,before);assert.equal(review.proposal.diff.length,2);
+        assert.ok(review.proposal.plan.weeks.every(week=>week.audit.status==='pass'&&week.audit.workingSets===(i===2?6:8)));
+        for(const week of review.proposal.plan.weeks){
+            const located=week.sessions.find(d=>d.exercises.some(e=>e.slotId===edit.slotId));
+            assert.equal(located?.dayId,i===2?undefined:edit.dayId);
+        }
+        const forged=structuredClone(review);forged.proposal.plan.weeks[0].sessions[0].exercises[0].prescription.rir=0;
+        forged.approvalFingerprint=await fingerprint(forged.proposal);
+        assert.equal((await accept(w,forged)).reason,'PROGRAM_TOPOLOGY_REVIEW_CHANGED');
+        const accepted=await commitPlanReview(db,review,{accepted:true,fingerprint:review.approvalFingerprint},'topology-'+i);
+        assert.equal(accepted.status,'transaction_committed',JSON.stringify(accepted).slice(0,2000));
+        const committed=structuredClone(w),saved=await restoreSavedConstruction(w.plans[0],EXERCISES);
+        assert.equal(saved.status,'saved_construction_ready');
+        for(const operation of ['optimize','refresh']){
+            const rebuilt=await reviewPlanOperation(w,{operation,sourcePlanId:p.id,expectedWorkspaceRevision:w.revision,
+                expectedPlanRevision:w.plans[0].revision,targetPolicyVersion:p.policyVersion,construction:saved.construction,
+                scopeWeekIds:p.weeks.map(x=>x.id),recordConstructionRecipe:true});
+            assert.equal(rebuilt.status,'operation_unchanged',JSON.stringify(rebuilt).slice(0,3000));
+        }
+        w=JSON.parse(JSON.stringify(w));
+        assert.equal((await undoPlanCommit(db,{operationId:'topology-'+i,undoId:'undo-topology-'+i,
+            expectedWorkspaceRevision:w.revision,accepted:true})).status,'transaction_undone');
+        assert.deepEqual(w.plans,before.plans.map(x=>({...x,revision:x.revision+2})));
+        assert.deepEqual(w.history,original.history);
+        w=committed;
+    }
+    assert.equal(writes,6);
+    assert.deepEqual(w.plans[0].weeks.map(x=>x.sessions),original.plans[0].weeks.map(x=>x.sessions));
+    assert.deepEqual(w.plans[0].weeks.map(x=>x.audit),original.plans[0].weeks.map(x=>x.audit));
+    console.log('M3E_EXACT_AUTHORED_TOPOLOGY',JSON.stringify({add:true,move:true,remove:true,weeks:2,
+        unchangedDoseTimeConstraints:true,overLimitRefused:true,completedRefused:true,forgedRefused:true,optimizeRefresh:true,coldUndo:true}));
+});

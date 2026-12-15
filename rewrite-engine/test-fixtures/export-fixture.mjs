@@ -45,7 +45,7 @@ async function originalRoundFixture(stage){
     if(stage==='future_intent_refused'){
         const plan=w.plans[0],draft=await reviewPlanOperation(w,{operation:'configure_future_intent',sourcePlanId:plan.id,
             expectedWorkspaceRevision:w.revision,expectedPlanRevision:plan.revision,targetPolicyVersion:plan.policyVersion,
-            futureIntent:{action:'save_draft',maximumSeconds:6900}});
+            futureIntent:{action:'save_draft',minutes:115}});
         assert.equal(draft.status,'operation_review',JSON.stringify(draft).slice(0,2000));
         const committed=await applyPlanOperation(w,draft,{accepted:true,fingerprint:draft.approvalFingerprint});
         assert.equal(committed.status,'operation_applied_for_persistence');w=committed.workspace;

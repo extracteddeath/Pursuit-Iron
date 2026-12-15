@@ -1603,6 +1603,45 @@ export async function reviewPlannedPairRemovals(workspace,{planId,weekId,dayId,e
     return {status:'planned_pair_removals_ready',workspaceRevision:expectedWorkspaceRevision,planRevision:expectedPlanRevision,
         planId,weekId,dayId,options,mayAutoApply:false};
 }
+// Pair picker discovery is a read-only execution of the exact saved-plan
+// review, not a second implementation of the compatibility rules.
+// Return both orientations independently (order matters), no approval token.
+export async function reviewPlannedPairCompatibility(workspace,request={},catalog){
+    const {planId,weekIds,dayId,slotId,expectedWorkspaceRevision,expectedPlanRevision,transitionSeconds=20}=request;
+    if(!validateWorkspace(workspace)||workspace.revision!==expectedWorkspaceRevision)return fail('STALE_WORKSPACE');
+    const plan=workspace.plans.find(p=>p.id===planId);
+    if(!plan||plan.revision!==expectedPlanRevision)return fail('STALE_PLAN');
+    if(workspace.activeWorkout||plan.libraryDisposition!==undefined||
+        Object.keys(request).some(k=>!['planId','weekIds','dayId','slotId','expectedWorkspaceRevision','expectedPlanRevision','transitionSeconds'].includes(k))||
+        !key(dayId)||!key(slotId)||!Array.isArray(weekIds)||!int(weekIds.length,1,12)||
+        new Set(weekIds).size!==weekIds.length||!int(transitionSeconds,5,120))
+        return fail('EXACT_PAIR_COMPATIBILITY_SCOPE_REQUIRED');
+    const weeks=plan.weeks.filter(w=>weekIds.includes(w.id)),sessions=weeks.map(w=>w.sessions.find(s=>s.dayId===dayId));
+    if(weeks.length!==weekIds.length||weeks.some(w=>w.status!=='planned')||
+        new Set(weeks.map(w=>w.blockId)).size!==1||sessions.some(s=>!s?.exercises.some(e=>e.slotId===slotId)))
+        return fail('UNISSUED_PAIR_SCOPE_REQUIRED');
+    const saved=await restoreSavedConstruction(plan,catalog);
+    if(saved.status!=='saved_construction_ready')return fail(saved.reason??'SAVED_CONSTRUCTION_REVIEW_REQUIRED');
+    const actualCatalog=saved.construction.input.catalog;
+    const groupIds=new Set(weeks.flatMap(w=>w.sessions.flatMap(s=>(s.executionGroups??[]).map(g=>g.id))));
+    let groupId='picker-pair';for(let i=1;groupIds.has(groupId);i++)groupId='picker-pair-'+i;
+    const candidates=[];
+    for(const partner of sessions[0].exercises.filter(e=>e.slotId!==slotId)){
+        const options=[];
+        for(const kind of ['ordered_sequence','superset'])for(const optionIds of [[slotId,partner.slotId],[partner.slotId,slotId]]){
+            const pairEdit={action:'upsert',kind,weekIds:[...weekIds],dayId,groupId,optionIds,
+                ...(kind==='superset'?{transitionSeconds}:{})};
+            const review=await reviewPlanOperation(workspace,{operation:'edit_exercise_pair',sourcePlanId:planId,
+                expectedWorkspaceRevision,expectedPlanRevision,targetPolicyVersion:plan.policyVersion,catalog:actualCatalog,pairEdit});
+            const eligible=review.status==='operation_review';
+            options.push({kind,optionIds,eligible,...(eligible?{pairEdit,diff:structuredClone(review.proposal.diff)}:
+                {reason:review.reason??'PAIR_REVIEW_REQUIRED',detail:structuredClone(review.detail??null)})});
+        }
+        candidates.push({slotId:partner.slotId,exerciseId:partner.exerciseId,eligible:options.some(x=>x.eligible),options});
+    }
+    return {status:'planned_pair_compatibility_ready',workspaceRevision:expectedWorkspaceRevision,planRevision:expectedPlanRevision,
+        planId,weekIds:[...weekIds],dayId,slotId,candidates,mayAutoApply:false};
+}
 // Explicit pairing edit: exact rows are retained, only reviewed order/group
 // and independently audited timing may change. Never regenerate a workout
 // just to link or unlink two existing exercises.

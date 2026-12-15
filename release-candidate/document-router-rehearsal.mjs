@@ -86,17 +86,27 @@ const mime=path=>({'html':'text/html','js':'text/javascript','mjs':'text/javascr
 const response=(bytes,path)=>new Response(bytes,{headers:{'content-type':mime(path),'cache-control':'no-store','x-content-type-options':'nosniff'}});
 self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));
 self.addEventListener('message',e=>{
-    if(e.data?.type!=='RC_DESCRIBE'||e.ports?.length!==1)return;
+    if(!['RC_DESCRIBE','RC_BOOT_RESULT'].includes(e.data?.type)||e.ports?.length!==1)return;
     e.waitUntil((async()=>{
         try{
             const client=await self.clients.get(e.source?.id);
             const pinned=await get(PIN_DB,'pins',e.source?.id,true);
             if(!client||new URL(client.url).pathname!==APP||pinned?.route!==APP)throw Error('DOCUMENT_SCOPE_INVALID');
-            const {pointer}=await authority();
+            const {pointer,revision,fingerprint}=await authority();
             if(pointer.token!==pinned.token||pointer.active!==pinned.releaseId||
                 pointer.activeManifest!==pinned.manifestFingerprint)throw Error('DOCUMENT_SELECTION_STALE');
             await checkedRecord(pinned.releaseId,pinned.manifestFingerprint);
-            e.ports[0].postMessage({releaseId:pinned.releaseId,committed:true,rehearsal:true});
+            if(e.data.type==='RC_BOOT_RESULT'){
+                if(e.data.releaseId!==pinned.releaseId||!['healthy','failed'].includes(e.data.state))
+                    throw Error('BOOT_REPORT_SCOPE_INVALID');
+                // One durable report per browser-assigned document. The
+                // signed bootstrap is trusted code; this is not an XSS boundary.
+                const receipt={schema:1,documentId:client.id,releaseId:pinned.releaseId,token:pointer.token,
+                    manifestFingerprint:pinned.manifestFingerprint,state:e.data.state,revision,fingerprint,
+                    pointerState:pointer.state};
+                await pin('boot:'+pointer.token+':'+pinned.releaseId,receipt);
+                e.ports[0].postMessage({recorded:true,releaseId:pinned.releaseId});
+            }else e.ports[0].postMessage({releaseId:pinned.releaseId,committed:true,rehearsal:true});
         }catch{e.ports[0].postMessage({committed:false});}
     })());
 });

@@ -1900,7 +1900,8 @@ for(const scenario of ['ordinary','anchored','phase','exercise-intent','exercise
             assert.equal(result.status,'operation_applied_for_persistence',JSON.stringify(result).slice(0,3000));
             recovered=result.workspace;
         };
-        const perform=async(dates,miss,restore=false)=>{
+        const postPeakApprovals=[];
+        const perform=async(dates,miss,restore=false,postPeak=false)=>{
             for(const today of dates){
                 const plan=recovered.plans[0],entry=calendarToday(plan,today).next,week=plan.weeks.find(w=>w.id===entry.weekId),
                     day=week.sessions.find(d=>d.dayId===entry.dayId),workoutId='semantic-recovery-'+serial++;
@@ -1928,6 +1929,34 @@ for(const scenario of ['ordinary','anchored','phase','exercise-intent','exercise
                         approvedOmissions.add(slotId);
                     }
                     stock.restoration=restoration;
+                    start=startScheduledWorkout(recovered,request);
+                }
+                // Returning from the peak requires its own explicit start
+                // approval, distinct from accepting the new training block.
+                // Take the exact source IDs from the canonical refusal,
+                // not from the future plan's last two (unperformed) weeks.
+                const reviewedPeak=new Set();
+                const peakReasons=['POST_PEAK_STRENGTH_RESTORATION_APPROVAL_REQUIRED','POST_PEAK_ACCESSORY_RESTORATION_APPROVAL_REQUIRED'];
+                while(postPeak&&start.status==='training_unresolved'&&peakReasons.includes(start.reason)){
+                    const {slotId,recoveryReceiptId,productiveReceiptId}=start.detail,reason=start.reason;
+                    assert.ok(!reviewedPeak.has(slotId));reviewedPeak.add(slotId);
+                    const stock=request.equipment.find(x=>x.slotId===slotId);
+                    assert.ok(stock&&!stock.restoration);
+                    const taper=recovered.coachingReceipts.find(r=>r.receiptId===recoveryReceiptId);
+                    const productive=recovered.coachingReceipts.find(r=>r.receiptId===productiveReceiptId);
+                    assert.ok(taper&&productive&&taper.planId===plan.id&&productive.planId===plan.id);
+                    assert.equal(taper.identity.slotId,slotId);assert.deepEqual(taper.identity,productive.identity);
+                    assert.ok(taper.completedAt>productive.completedAt);
+                    assert.ok(recovered.finishedWorkouts.some(w=>w.workoutId===taper.workoutId));
+                    assert.ok(recovered.finishedWorkouts.some(w=>w.workoutId===productive.workoutId));
+                    assert.deepEqual(recovered,beforeStart);
+                    stock.restoration={approved:false,recoveryReceiptId,productiveReceiptId};
+                    assert.equal(startScheduledWorkout(recovered,request).reason,reason);
+                    stock.restoration={approved:true,recoveryReceiptId,productiveReceiptId:recoveryReceiptId};
+                    assert.equal(startScheduledWorkout(recovered,request).reason,reason);
+                    assert.deepEqual(recovered,beforeStart);
+                    stock.restoration={approved:true,recoveryReceiptId,productiveReceiptId};
+                    postPeakApprovals.push({slotId,reason,recoveryReceiptId,productiveReceiptId});
                     start=startScheduledWorkout(recovered,request);
                 }
                 if(restore)assert.deepEqual([...approvedOmissions].sort(),
@@ -2007,7 +2036,7 @@ for(const scenario of ['ordinary','anchored','phase','exercise-intent','exercise
                 const completedBefore=recovered.finishedWorkouts.length;
                 const actualWeeks=phase==='hypertrophy_accumulation'?1:weeks;
                 for(let i=0;i<actualWeeks;i++)
-                    await perform([0,1,3,4].map(n=>new Date(Date.parse(date+'T00:00Z')+(i*7+n)*86400000).toISOString().slice(0,10)),false);
+                    await perform([0,1,3,4].map(n=>new Date(Date.parse(date+'T00:00Z')+(i*7+n)*86400000).toISOString().slice(0,10)),false,false,phase==='hypertrophy_accumulation');
                 assert.equal(recovered.finishedWorkouts.length-completedBefore,actualWeeks*4);
                 for(const w of added.slice(0,actualWeeks)){
                     const executed=recovered.plans[0].weeks.find(x=>x.id===w.id);
@@ -2023,6 +2052,11 @@ for(const scenario of ['ordinary','anchored','phase','exercise-intent','exercise
             }
             assert.deepEqual(recovered.finishedWorkouts.slice(0,original.finishedWorkouts.length),original.finishedWorkouts);
             assert.deepEqual(recovered.plans[0].preferences.exerciseIntents,choices);
+            assert.ok(postPeakApprovals.some(a=>a.reason==='POST_PEAK_STRENGTH_RESTORATION_APPROVAL_REQUIRED'));
+            console.log('M3E_SEMANTIC_POST_PEAK_APPROVALS',JSON.stringify({count:postPeakApprovals.length,
+                strength:postPeakApprovals.filter(a=>a.reason==='POST_PEAK_STRENGTH_RESTORATION_APPROVAL_REQUIRED').length,
+                accessory:postPeakApprovals.filter(a=>a.reason==='POST_PEAK_ACCESSORY_RESTORATION_APPROVAL_REQUIRED').length,
+                actualSources:true,declinedRefused:true,forgedRefused:true,noWritesBeforeStart:true}));
             console.log('M3E_DURABLE_EXERCISE_INTENT_PHASE_ACTUAL',JSON.stringify({actualWorkouts:recovered.finishedWorkouts.length,
                 doses,phases:phases.map(p=>p[0]),deferredStrengthPeak:true,restoredHypertrophy:true,forgedTemplateRefused:true,optimizeRefresh:true}));
             return;

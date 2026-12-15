@@ -8,7 +8,7 @@
 // a scheduled day).
 import {createElement as h,Fragment,useState} from 'react';
 import {DetailBar,Scroll,Overline,Note,Grp,Button,OutlineButton} from '../kit.js';
-import {exerciseName} from '../models/today.mjs';
+import {exerciseName,sessionTitle} from '../models/today.mjs';
 
 const KIND=[['strength_test','Strength test'],['competition','Competition'],['training_goal','Training goal']];
 const words=r=>String(r??'').toLowerCase().replace(/_/g,' ');
@@ -85,5 +85,64 @@ export function PeakScreen({session,screen,onBack,onRefresh}){
                         disabled:busy||!valid,'data-peak-save':1},pend?.key?.startsWith('set:')?'Confirm':'Review event'),
                     saved&&h(OutlineButton,{onClick:()=>{setEdit(false);setPend(null);setMsg('');},disabled:busy},'Cancel')),
                 !valid&&h('span',{className:'s'},'Pick a date from today on and at least one lift.')),
+            saved&&!edit&&plan.calendar?.mode==='flexible'&&h(Forecast,{session,screen,plan,saved,today}),
+            saved&&!edit&&saved.kind==='strength_test'&&as?.state==='planned_peak_completed'&&today===saved.date&&h(StrengthTest,{session,screen,saved}),
             msg&&h('span',{role:'status','data-peak-msg':1,style:{fontSize:13,fontWeight:600,color:'var(--p)',padding:'0 4px'}},msg)));
+}
+
+// Flexible schedule: try dates for the remaining peak workouts (readPeakForecast,
+// read-only) and see the timing review before training. "Suggest dates" places
+// them as late as possible, every other day when there's room, ending the day before the rest window (taper close to the event). That's a starting point
+// you can change. Nothing is scheduled or saved here.
+const addDays=(d,n)=>{const t=new Date(d+'T12:00:00Z');t.setUTCDate(t.getUTCDate()+n);return t.toISOString().slice(0,10);};
+const between=(a,b)=>Math.round((new Date(b+'T12:00:00Z')-new Date(a+'T12:00:00Z'))/864e5);
+function Forecast({session,screen,plan,saved,today}){
+    const last=plan.calendar.entries.findLastIndex(e=>plan.weeks.some(w=>w.id===e.weekId&&w.blockId===saved.blockId));
+    const pending=plan.calendar.entries.slice(0,last+1).filter(e=>e.status==='planned');
+    const [dates,setDates]=useState({}),[rv,setRv]=useState(null),[msg,setMsg]=useState(''),[busy,setBusy]=useState(false);
+    if(!pending.length)return null;
+    const lastOk=addDays(saved.date,-saved.minimumRestDays-1),room=between(today,lastOk)+1;
+    const label=e=>{const w=plan.weeks.find(x=>x.id===e.weekId),s=w?.sessions.find(x=>x.dayId===e.dayId);return 'Week '+e.absoluteWeek+' · '+(s?sessionTitle(s):e.dayId);};
+    const suggest=()=>{setRv(null);
+        if(room<pending.length){setMsg(pending.length+' workouts don\'t fit in the '+Math.max(0,room)+' day'+(room===1?'':'s')+' before your rest days. Move the event later or rest fewer days.');return;}
+        setMsg('');const n=pending.length,gap=room>=2*n-1?2:1;setDates(Object.fromEntries(pending.map((e,i)=>[e.id,addDays(lastOk,-(n-1-i)*gap)])));};
+    const list=pending.filter(e=>dates[e.id]).map(e=>({sessionId:e.id,date:dates[e.id]}));
+    const check=async()=>{setBusy(true);setMsg('');
+        let r=null;for(let i=0;i<40;i++){const cur=await session.read();if(cur?.reason==='TRAINING_COMMAND_PENDING'){await new Promise(x=>setTimeout(x,150));continue;}
+            r=await session.readPeakForecast({workspaceRevision:cur.workspaceRevision,forecast:list});if(/PENDING|STALE/.test(String(r?.reason??''))){await new Promise(x=>setTimeout(x,150));continue;}break;}
+        setBusy(false);if(r?.status!=='peak_event_review'){setMsg('Can\'t check these dates · '+words(r?.reason??r?.status));return;}setRv(r);};
+    return h(Fragment,null,
+        h(Overline,null,'Plan your remaining days'),
+        h('span',{className:'s',style:{padding:'0 4px'}},pending.length+' peak workout'+(pending.length===1?'':'s')+' left with no fixed day. Try dates to see if the timing works. Nothing is scheduled.'),
+        h(Grp,{label:'Remaining workouts'},pending.map(e=>h('div',{key:e.id,className:'nx-li',role:'listitem',style:{gap:8}},
+            h('span',{className:'b'},h('span',{className:'t'},label(e))),
+            h('input',{type:'date',className:'nx-fld','aria-label':label(e),value:dates[e.id]??'',min:today,max:saved.date,'data-fc':e.id,
+                onChange:ev=>{setRv(null);setDates(d=>({...d,[e.id]:ev.target.value}));},style:{maxWidth:170}})))),
+        h('div',{style:{display:'flex',gap:8,flexWrap:'wrap'}},
+            h(OutlineButton,{onClick:suggest,disabled:busy,'data-fc-suggest':1},'Suggest dates'),
+            h(Button,{onClick:()=>void check(),disabled:busy||!list.length,'data-fc-check':1},busy?'Checking…':'Check timing')),
+        msg&&h(Note,{tone:'ec'},msg),
+        rv&&h(Note,{tone:rv.conflicts.length?'ec':'tc',title:rv.conflicts.length?'These dates don\'t work yet':'These dates work'},
+            rv.conflicts.length?rv.conflicts.map((c,i)=>{const e=c.sessionId&&pending.find(x=>x.id===c.sessionId);
+                return h('div',{key:i,'data-fc-conflict':c.kind},e&&c.kind==='TRAINING_INSIDE_REST_WINDOW'?label(e)+' on '+day(c.date)+' is inside your rest days.':
+                    e?label(e)+': '+(CONFLICT[c.kind]??(()=>words(c.kind)))(c):(CONFLICT[c.kind]??(()=>words(c.kind)))(c));}):
+                'Heavy week and taper land before your '+saved.minimumRestDays+' rest day'+(saved.minimumRestDays===1?'':'s')+'. Train on these days to keep it that way.'));
+}
+
+// On the test day, after the planned peak and taper are done: the engine's
+// optional submaximal single from your exact replayed sets. It isn't a max
+// attempt and nothing is logged.
+function StrengthTest({session,screen,saved}){
+    const [r,setR]=useState({}),[busy,setBusy]=useState('');
+    const get=async id=>{setBusy(id);let x=null;for(let i=0;i<40;i++){const cur=await session.read();if(cur?.reason==='TRAINING_COMMAND_PENDING'){await new Promise(y=>setTimeout(y,150));continue;}
+        x=await session.readPeakStrengthTest({workspaceRevision:cur.workspaceRevision,exerciseId:id});if(/PENDING|STALE/.test(String(x?.reason??''))){await new Promise(y=>setTimeout(y,150));continue;}break;}
+        setBusy('');setR(o=>({...o,[id]:x}));};
+    return h(Fragment,null,h(Overline,null,'Test day'),
+        h('span',{className:'s',style:{padding:'0 4px'}},'Optional: a heavy single based on your peak and taper sets. Not a max attempt. Skip it if you don\'t feel ready.'),
+        h(Grp,{label:'Lifts'},saved.exerciseIds.map(id=>{const x=r[id],ok=x?.status==='event_strength_test_review';
+            return h('div',{key:id,className:'nx-li',role:'listitem','data-test-lift':id,style:{flexWrap:'wrap',gap:8}},
+                h('span',{className:'b'},h('span',{className:'t'},exerciseName(screen,id)),
+                    h('span',{className:'s'},!x?'':ok?'Single: '+x.target.load+' '+x.target.unit+' × '+x.target.reps+' · RIR '+x.target.rir+' · estimated max before: '+x.priorEstimated1RM.toFixed(1)+' '+x.target.unit:
+                        x.reason==='COMPLETED_ALIGNED_TEST_EVENT_REQUIRED'?'Finish the peak and taper first.':'Not available · '+words(x.reason))),
+                !ok&&h(OutlineButton,{onClick:()=>void get(id),disabled:!!busy,'data-test-get':id},busy===id?'Checking…':'Show single'));})));
 }

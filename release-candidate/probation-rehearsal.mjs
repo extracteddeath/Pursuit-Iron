@@ -42,10 +42,10 @@ export async function settleRehearsalProbation(args={}){
         const exact=receipt?.schema===1&&typeof receipt.documentId==='string'&&receipt.documentId.length>0&&
             receipt.releaseId===pointer.active&&receipt.token===pointer.token&&receipt.manifestFingerprint===pointer.activeManifest&&
             receipt.pointerState==='probation'&&receipt.revision===expected.revision&&receipt.fingerprint===expected.fingerprint&&
-            ['healthy','failed'].includes(receipt.state);
+            Number.isSafeInteger(receipt.observedAt)&&receipt.observedAt>0&&['healthy','failed'].includes(receipt.state);
         if(receipt!==null&&!exact)return refuse('BOOT_RECEIPT_SCOPE_CONFLICT');
         if(!receipt&&Date.now()<pointer.bootDeadline)return {status:'probation_pending',mayActivate:false};
-        const healthy=exact&&receipt.state==='healthy';
+        const healthy=exact&&receipt.state==='healthy'&&receipt.observedAt<=pointer.bootDeadline;
         if(healthy){
             const candidate=await verifyStagedCandidate(args);
             if(candidate.status!=='staged_candidate_verified'||candidate.manifestFingerprint!==pointer.activeManifest)
@@ -56,6 +56,6 @@ export async function settleRehearsalProbation(args={}){
         if(!await store.transitionRehearsalCodePointer({expected,token:pointer.token,prior:pointer,next}))
             return refuse('PROBATION_SELECTION_STALE');
         return {status:healthy?'probation_healthy':'probation_rolled_back',
-            reason:healthy?null:receipt?'BOOT_FAILED':'BOOT_DEADLINE_EXPIRED',releaseId:next.active,mayActivate:false};
+            reason:healthy?null:receipt?.state==='failed'?'BOOT_FAILED':'BOOT_DEADLINE_EXPIRED',releaseId:next.active,mayActivate:false};
     });}catch{return refuse('PROBATION_RESOLUTION_FAILED');}
 }

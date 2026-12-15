@@ -1,7 +1,7 @@
 import {reviewGymBinding} from './gym-registry.mjs';
 import {independentExerciseFitsGym} from './independent-exercise-definition.mjs';
 import {resolveExactCatalogRevision} from './catalog-revision.mjs';
-import {liveCustomExerciseSnapshots,planCustomCatalog,resolveSavedCustomCatalogRevision,reviewPlannedCustomCatalog,validPlannedCustomRows,isPersonalSelection,reviewedPersonalRecoveryRow,reviewedPersonalStrengthRow,continuousPersonalRestScope,continuousPersonalRestSelection,continuousPersonalMethodReviewWeek,independentMaintenanceScope,independentGuidedPermissions} from './custom-exercise-catalog.mjs';
+import {liveCustomExerciseSnapshots,planCustomCatalog,resolveSavedCustomCatalogRevision,reviewPlannedCustomCatalog,validPlannedCustomRows,isPersonalSelection,reviewedPersonalRecoveryRow,reviewedPersonalStrengthRow,continuousPersonalRestScope,continuousPersonalRestSelection,continuousPersonalMethodReviewWeek,independentMaintenanceScope,independentGuidedPermissions,independentAuthoredRotationHistory} from './custom-exercise-catalog.mjs';
 import {compileArchivedRestart} from './archived-restart.mjs';
 import {compileSharedProgramImport,compileSharedCycleImport} from './program-sharing.mjs';
 import {validAmplifierHistory} from './amplifier-history.mjs';
@@ -751,13 +751,13 @@ async function reviewEarnedGzclpStage(workspace,request,source,refusal){
 // round is not covered by that original block ID. Reconstruct its exact
 // approved prescription from the durable audited round, not from a caller
 // supplied replacement template or guessed recovery dose.
-async function reviewIndependentPeakExit(workspace,request,source){
-    const refuse=detail=>fail('EXACT_INDEPENDENT_PEAK_EXIT_REQUIRED',detail);
+async function reviewIndependentPeakExit(workspace,request,source,{historicalReplay=false}={}){
+    const refuse=detail=>fail('EXACT_INDEPENDENT_PEAK_EXIT_REQUIRED',detail),rotation=independentAuthoredRotationHistory(source);
     if(workspace.activeWorkout||!independentMaintenanceScope(source)||!source.calendar||source.calendar.mode!=='flexible'||
         source.continuous.proposalSize!==undefined||source.calendar.entries.some(e=>e.recoveredSkips?.length)||
         source.legacyContinuousRehearsal||source.legacyPercentageMigration||source.legacyQueuedRenewal||
         source.trainingMaxBases?.length||source.percentageRecalibrations?.length||pendingLegacyQueue(workspace,source)||
-        source.weeks.some(w=>w.status!=='completed'||w.coachPhaseDecision)||
+        !rotation?.atBoundary||rotation.rounds.length>=8||source.weeks.some(w=>w.status!=='completed')||
         request.targetPolicyVersion!==source.policyVersion||request.predecessorWeekId!==source.weeks.at(-1).id||
         Object.keys(request).some(k=>!['operation','sourcePlanId','expectedWorkspaceRevision','expectedPlanRevision',
             'targetPolicyVersion','predecessorWeekId','coachAction','asOf','construction'].includes(k)))return refuse('SCOPE');
@@ -765,9 +765,34 @@ async function reviewIndependentPeakExit(workspace,request,source){
     const saved=await restoreSavedConstruction(source,catalog);
     if(saved.status!=='saved_construction_ready'||saved.construction.kind!=='explicit')return refuse('RECIPE');
     const selection=selectCoachPhase({plan:source,receipts:workspace.coachingReceipts,asOf:request.asOf,finishedWorkouts:workspace.finishedWorkouts});
-    if(selection.status!=='phase_selection_ready'||selection.policyVersion!=='independent-authored-peak-exit-v1')return refuse(selection);
+    if(selection.status!=='phase_selection_ready'||!['independent-authored-peak-exit-v1','independent-authored-phase-rotation-v1'].includes(selection.policyVersion))return refuse(selection);
     const evidence=await exactOrdinaryMaintenanceEvidence(workspace,source,source.weeks);
     if(evidence)return refuse(evidence);
+    // Reproduce every prior reviewed phase decision on its own historical
+    // boundary, not simply trust equal dose or persisted hash strings.
+    if(!historicalReplay)for(const round of rotation.rounds){
+        const first=source.weeks.indexOf(round[0]),end=first+round.length,
+            prefix=source.weeks.slice(0,first),native=round[0].coachPhaseDecision.nativeReplay;
+        const boundary=independentHistoricalBoundary(source,native.sourcePlanRevision,prefix);
+        if(!boundary)return refuse('HISTORICAL_PHASE_LINEAGE');
+        const ids=new Set(prefix.map(w=>w.id));
+        boundary.calendar.entries=boundary.calendar.entries.filter(e=>ids.has(e.weekId));
+        boundary.constructionRecipe=await captureConstructionRecipe(boundary,saved.construction);
+        const projected={...structuredClone(boundary),revision:boundary.revision+1,
+            weeks:[...structuredClone(prefix),...round.map(w=>({...structuredClone(w),status:'planned'}))]};
+        const extended=extendCalendar(boundary,projected);
+        if(extended.status!=='calendar_ready')return refuse('HISTORICAL_PHASE_CALENDAR');
+        projected.calendar=extended.calendar;projected.constructionRecipe=await captureConstructionRecipe(projected,saved.construction);
+        const historic={...workspace,plans:workspace.plans.map(p=>p.id===source.id?projected:p),
+            finishedWorkouts:(workspace.finishedWorkouts??[]).filter(w=>w.issuance?.planId!==source.id||ids.has(w.issuance.weekId)),
+            coachingReceipts:(workspace.coachingReceipts??[]).filter(r=>r.planId!==source.id||ids.has(r.weekId))};
+        const historicalSaved={...saved,construction:{...saved.construction,preferences:structuredClone(boundary.preferences)}};
+        const replay=await reviewIndependentPeakExitReconstruction(historic,{operation:'optimize',sourcePlanId:source.id,
+            expectedWorkspaceRevision:workspace.revision,expectedPlanRevision:projected.revision,targetPolicyVersion:source.policyVersion,
+            construction:historicalSaved.construction,recordConstructionRecipe:true,scopeWeekIds:round.map(w=>w.id)},projected,historicalSaved,first);
+        if(replay.status!=='operation_unchanged'||replay.evidence?.exactDecisionReplayed!==true)
+            return refuse({reason:'HISTORICAL_PHASE_REPLAY',detail:replay.detail??replay.reason});
+    }
     const {deriveBrowserRenewalInputs}=await import('./browser-renewal-inputs.mjs');
     const inputs=await deriveBrowserRenewalInputs(source,catalog,request.construction?.input?.phases?.[0]?.id);
     if(inputs.status!=='renewal_inputs_ready'||!same(inputs.templates.review_next_phase,request.construction))return refuse('TEMPLATE');
@@ -777,15 +802,22 @@ async function reviewIndependentPeakExit(workspace,request,source){
         return !current||!same(current.definition,x.definition)||binding.status!=='gym_binding_ready'||
             !independentExerciseFitsGym(x.entry,workspace.gymRegistry?.gyms.find(g=>g.active&&g.id===binding.binding.gymId));
     }))return refuse('LIVE_DEFINITION_OR_GYM');
-    const built=planCycle(request.construction.input),weeks=built.proposal?.weeks;
-    if(built.status!=='cycle_constructed_for_review'||weeks.length!==selection.weeks||
+    // Compile the original reviewed multi-phase context, including
+    // predecessor dose limits, under the requested new destination ID.
+    // Only the selected exact phase is appended; no other weeks change.
+    const destination=rotation.original[rotation.nextIndex],
+        full=structuredClone(saved.construction.input),newBlock=request.construction.input.phases[0].id;
+    full.phases[rotation.nextIndex]=structuredClone(request.construction.input.phases[0]);
+    const built=planCycle(full),weeks=built.proposal?.weeks?.filter(w=>w.blockId===newBlock);
+    if(built.status!=='cycle_constructed_for_review'||!weeks||weeks.length!==selection.weeks||
         source.weeks.length+weeks.length>ACTIVE_WEEK_LIMIT)return refuse(built.reason??'CONSTRUCTION');
     const appended=weeks.map((w,i)=>({...structuredClone(w),absoluteWeek:source.weeks.length+i+1,
         id:source.id+':week:'+(source.weeks.length+i+1),status:'planned',
-        protectedSlotIds:structuredClone(source.weeks[i].protectedSlotIds),
-        exerciseSwapSelections:structuredClone(source.weeks[i].exerciseSwapSelections??[])}));
-    if(appended.some((w,i)=>!same(w.sessions,source.weeks[i].sessions)||!same(w.audit,source.weeks[i].audit)||
-        w.audit.status!=='pass'||w.audit.workingSets<=source.weeks.at(-1).audit.workingSets))return refuse('PRODUCTIVE_RESTORATION');
+        protectedSlotIds:structuredClone(destination[i].protectedSlotIds),
+        exerciseSwapSelections:structuredClone(destination[i].exerciseSwapSelections??[])}));
+    if(appended.some((w,i)=>!same(w.sessions,destination[i].sessions)||!same(w.audit,destination[i].audit)||
+        w.audit.status!=='pass'||selection.fromPhase==='peak'&&w.audit.workingSets<=source.weeks.at(-1).audit.workingSets))
+        return refuse('PRODUCTIVE_RESTORATION');
     const transition=reviewContinuousTransition({configuration:source.continuous,previous:source.weeks.at(-1),weeks:appended});
     if(transition.status!=='continuous_transition_ready')return refuse(transition);
     appended[0].coachPhaseDecision={policyVersion:'coach-phase-decision-v1',sourceWeekId:selection.sourceWeekId,
@@ -822,7 +854,7 @@ async function reviewIndependentPeakExitReconstruction(workspace,request,source,
     if(inputs.status!=='renewal_inputs_ready'||native.templateFingerprint!==await fingerprint(inputs.templates.review_next_phase))return refuse('TEMPLATE');
     const replay=await reviewIndependentPeakExit(historical,{operation:'advance_continuous',sourcePlanId:source.id,
         expectedWorkspaceRevision:workspace.revision,expectedPlanRevision:boundary.revision,targetPolicyVersion:source.policyVersion,
-        predecessorWeekId:prefix.at(-1).id,coachAction:'review_next_phase',asOf:d.asOf,construction:inputs.templates.review_next_phase},boundary);
+        predecessorWeekId:prefix.at(-1).id,coachAction:'review_next_phase',asOf:d.asOf,construction:inputs.templates.review_next_phase},boundary,{historicalReplay:true});
     const rebuilt=replay.proposal?.plan;
     if(replay.status!=='operation_review'||!rebuilt||!same(rebuilt.weeks.slice(first),round.map(w=>({...w,status:'planned'}))))return refuse(replay.reason??'EXECUTION');
     return {status:'operation_unchanged',reason:'NO_EXECUTABLE_OR_POLICY_CHANGE',proposal:null,

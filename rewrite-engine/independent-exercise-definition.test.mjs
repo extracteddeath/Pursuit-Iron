@@ -1656,4 +1656,36 @@ test('independent guided Custom compound and isolation roster preserves advanced
     }
     console.log('M3E_INDEPENDENT_FINITE_PEAK_COPY',JSON.stringify({sourceWorkouts:18,sourceSets:432,
         copiedWorkouts:36,copiedSets:864,peakCopies,optimizeRefresh:true}));
+    // Full second reviewed H→S→P→H rotation. Each boundary is based
+    // on fresh executed observations, and every previous decision is
+    // independently replayed before the next phase can be approved.
+    w=structuredClone(afterPeakExit);
+    const recurrent=[];
+    for(const [index,step] of [
+        {phase:'strength_accumulation',sets:72,dates:peakCopyDates.slice(0,2)},
+        {phase:'peak',sets:48,dates:peakCopyDates.slice(2,4)},
+        {phase:'hypertrophy_accumulation',sets:96,dates:peakCopyDates.slice(4,6)}].entries()){
+        const before=structuredClone(w),day=step.dates[0][0],screen=finiteOpen(day);
+        await screen.read();await screen.select(guidedPeakId);
+        const reviewed=await screen.reviewNextBlock({workspaceRevision:w.revision});
+        assert.equal(reviewed.status,'renewal_review_ready',JSON.stringify({index,reviewed}).slice(0,6000));
+        assert.equal(reviewed.action,'review_next_phase');assert.equal(reviewed.mayAutoApply,false);
+        const proposed=reviewed.review.proposal.plan.weeks.slice(-2);
+        assert.ok(proposed.every(w=>w.phase===step.phase&&w.audit.workingSets===step.sets));
+        const forgedHistory=structuredClone(w);
+        forgedHistory.plans[0].weeks[6].coachPhaseDecision.nativeReplay.templateFingerprint='0'.repeat(64);
+        assert.notEqual((await reviewPlanOperation(forgedHistory,reviewed.review.proposal.transition.coachPhaseRequest)).status,'operation_review');
+        assert.equal((await screen.acceptPlanSettings({accepted:true,fingerprint:reviewed.review.approvalFingerprint})).status,'transaction_committed');
+        await finiteChecks(day,guidedPeakId);
+        for(const [i,weekDates] of step.dates.entries())for(const [j,date] of weekDates.entries())
+            train(date,'independent-recurrent-phase-'+index+'-'+i+'-'+j,{trainingPlanId:guidedPeakId});
+        assert.deepEqual(w.finishedWorkouts.slice(0,before.finishedWorkouts.length),before.finishedWorkouts);
+        assert.deepEqual(w.coachingReceipts.slice(0,before.coachingReceipts.length),before.coachingReceipts);
+        recurrent.push({phase:step.phase,workingSets:step.sets,actualWorkouts:6,priorDecisionForgeryRefused:true});
+    }
+    assert.equal(w.finishedWorkouts.length,42);assert.equal(w.coachingReceipts.reduce((n,r)=>n+r.sets.length,0),1056);
+    assert.equal(w.plans[0].weeks.filter(w=>w.coachPhaseDecision).length,4);
+    console.log('M3E_INDEPENDENT_RECURRENT_PHASE_ROTATION',JSON.stringify({actualWorkouts:42,actualSets:1056,
+        weeklySets:w.plans[0].weeks.map(w=>w.audit.workingSets),phaseDecisions:4,recurrent,
+        actualEvidence:true,exactAuthoredProgramming:true,explicitConsent:true,optimizeRefresh:true}));
 });

@@ -1,4 +1,4 @@
-import {independentMaintenanceScope} from './custom-exercise-catalog.mjs';
+import {independentMaintenanceScope,independentAuthoredRotationHistory} from './custom-exercise-catalog.mjs';
 import {openAmplifierSuspensions} from './exercise-effectiveness.mjs';
 import {planWeekHistory} from './continuous-history.mjs';
 import {assessContinuousCoaching} from './coach-assessment.mjs';
@@ -78,21 +78,23 @@ export function selectCoachPhase({plan,receipts,asOf,finishedWorkouts}={}){
     // A completed, reviewed explicit H/S/P cycle can return to its
     // original productive H block; a generic phase preference is not
     // authority to synthesize a new independent exercise prescription.
-    if(plan.customCatalogSnapshots?.some(s=>s.schemaVersion===3)&&plan.weeks?.at(-1)?.phase==='peak'){
-        const original=plan.constructionRecipe?.input?.phases,history=planWeekHistory(plan),exit=history.at(-1);
-        if(!independentMaintenanceScope(plan)||!original||original.map(x=>x.phase).join(',')!=='hypertrophy_accumulation,strength_accumulation,peak'||
-            history.some(w=>w.status!=='completed'||w.coachPhaseDecision)||exit.blockId!==original[2].id||
-            exit.weekInBlock!==original[2].weeks)return refuse('EXACT_INDEPENDENT_PEAK_BOUNDARY_REQUIRED');
+    const rotation=independentAuthoredRotationHistory(plan);
+    if(rotation?.atBoundary&&plan.constructionRecipe?.kind==='explicit'){
+        const history=planWeekHistory(plan),exit=history.at(-1),destination=rotation.original[rotation.nextIndex];
+        if(!independentMaintenanceScope(plan)||history.some(w=>w.status!=='completed')||rotation.rounds.length>=8)
+            return refuse('EXACT_INDEPENDENT_PHASE_BOUNDARY_REQUIRED');
         const assessment=assessContinuousCoaching({plan,receipts,asOf,finishedWorkouts});
-        const recent=history.slice(-2),baseline=history.findLast(w=>w.phase==='strength_accumulation');
+        const recent=history.slice(-2),baseline=exit.phase==='peak'?history.findLast(w=>w.phase==='strength_accumulation'):exit;
         if(!baseline||assessment.status!=='coach_assessment_ready'||assessment.state!=='maintain'||
             assessment.evidence.length!==2||assessment.evidence.some((e,i)=>e.weekId!==recent[i].id||
                 e.performed!==e.planned||e.comparable!==e.performed||e.hardMisses!==0)||
             !comparableRoster(recent[0],recent[1]))return refuse('PHASE_TRANSITION_EVIDENCE_REQUIRED',assessment);
-        return {status:'phase_selection_ready',policyVersion:'independent-authored-peak-exit-v1',
-            fromPhase:'peak',nextPhase:'hypertrophy_accumulation',weeks:original[0].weeks,sourceWeekId:exit.id,
+        return {status:'phase_selection_ready',policyVersion:exit.phase==='peak'?'independent-authored-peak-exit-v1':'independent-authored-phase-rotation-v1',
+            fromPhase:exit.phase,nextPhase:destination[0].phase,weeks:destination.length,sourceWeekId:exit.id,
             productiveAnchorWeekId:baseline.id,assessment,mayAutoApply:false};
     }
+    if(plan.customCatalogSnapshots?.some(s=>s.schemaVersion===3)&&plan.weeks?.at(-1)?.phase==='peak')
+        return refuse('EXACT_INDEPENDENT_PEAK_BOUNDARY_REQUIRED');
     const strategy=plan.preferences?.phaseStrategy,sequence=cycles[plan.preferences?.goal];
     if(!sequence||strategy?.schemaVersion!==1||!strategy.weeksByPhase||
         Object.keys(strategy.weeksByPhase).length!==sequence.length||

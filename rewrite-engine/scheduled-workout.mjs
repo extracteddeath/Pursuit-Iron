@@ -1319,14 +1319,27 @@ function startWorkout(workspace,request,shadow){
             progressionContext,loadingMode:p.loadingMode??'external_load',asOf:request.issuedAt,
             inventory:b.inventory,calibrationLoad:b.calibrationLoad,positionBaselines:b.positionBaselines,
             restoration:b.restoration,history}));
-        let injuryReturn=null;
-        if(b.injuryReturn!==undefined){
-            if(reviewed.reason!=='NON_COMPARABLE_EXPOSURE_REVIEW_REQUIRED'||!['hypertrophy_compound','hypertrophy_isolation'].includes(p.role)||
+        let injuryReturn=null,injuryReturnAvailability=null;
+        const injuryReturnScopeExcluded=reviewed.reason!=='NON_COMPARABLE_EXPOSURE_REVIEW_REQUIRED'||!['hypertrophy_compound','hypertrophy_isolation'].includes(p.role)||
                 bindings.status!=='gym_bindings_ready'||shadow||returning||temporaryRequest!==undefined||request.shortSession||request.sessionSubstitution||
                 source.peakEvent||customCatalog||accessoryBoundary||legacyExit||p.strengthScheme||curve||p.advancedTechnique||owned(p)||
                 p.progressionSelection?.source==='manual'||e.userOwned||e.protected||week.protectedSlotIds?.includes(e.slotId)||
                 (p.loadingMode??'external_load')!=='external_load'||b.calibrationLoad!==undefined||b.positionBaselines!==undefined||b.restoration!==undefined||
-                (session.executionGroups??[]).some(g=>g.optionIds.includes(e.slotId)))return fail('INJURY_RETURN_SCOPE_UNSUPPORTED',e.slotId);
+                (session.executionGroups??[]).some(g=>g.optionIds.includes(e.slotId));
+        if(reviewed.reason==='NON_COMPARABLE_EXPOSURE_REVIEW_REQUIRED'&&!injuryReturnScopeExcluded&&b.injuryReturn===undefined){
+            // This is availability only, not a selected load or consent.
+            // Reuse the full source reconciliation with the lowest positive
+            // registered stock, then expose only the exact eligible ceiling.
+            const minimum=inventory.loads.find(n=>n>0);
+            const availability=minimum===undefined?null:reviewInjuryReturnLoad({workspace,plan,week,session,identity,
+                context:progressionContext,inventory:b.inventory,load:minimum/100,issuedAt:request.issuedAt,
+                sessionId:today.next.id,referenceId:reviewed.detail});
+            if(availability?.status==='injury_return_review')
+                injuryReturnAvailability={inventory:availability.inventory,maximumReviewLoad:availability.maximumReviewLoad,
+                    referenceId:availability.referenceId,requiresAthleteSelection:true,medicalSafetyEstablished:false,mayAutoApply:false};
+        }
+        if(b.injuryReturn!==undefined){
+            if(injuryReturnScopeExcluded)return fail('INJURY_RETURN_SCOPE_UNSUPPORTED',e.slotId);
             injuryReturn=reviewInjuryReturnLoad({workspace,plan,week,session,identity,context:progressionContext,inventory:b.inventory,
                 load:b.injuryReturn.load,issuedAt:request.issuedAt,sessionId:today.next.id,referenceId:reviewed.detail});
             if(injuryReturn.status!=='injury_return_review')return fail(injuryReturn.reason,e.slotId);
@@ -1542,7 +1555,7 @@ function startWorkout(workspace,request,shadow){
                 reviewed={...reviewed,evidence:{...reviewed.evidence,strengthTrend:evidence}};
         }
         if(reviewed.status!=='progression_review'||reviewed.targets.length!==e.sets)
-            return fail('LOAD_REVIEW_REQUIRED',{slotId:e.slotId,reviewed,...(unperformedBoundary&&exactFirstHistory.length&&exactFirstHistory.every(h=>h.sets?.every(r=>r.status==='skipped'))?{
+            return fail('LOAD_REVIEW_REQUIRED',{slotId:e.slotId,reviewed,...(injuryReturnAvailability?{injuryReturnAvailability}:{}),...(unperformedBoundary&&exactFirstHistory.length&&exactFirstHistory.every(h=>h.sets?.every(r=>r.status==='skipped'))?{
                 firstExposureDiagnostic:{...firstExposureEligibility,
                     historyChecks:exactFirstHistory.map(h=>({firstExposure:h.firstExposureLoad==='first-exposure-load-v2',
                         verified:h.verified===true,completed:h.completed===true,samePhase:h.progressionContext?.phase===progressionContext.phase,

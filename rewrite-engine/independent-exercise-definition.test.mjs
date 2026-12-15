@@ -1072,20 +1072,36 @@ test('automatic high-volume Custom personal selection copies preserve exact prod
         const batchEdits=[];
         for(const week of [plan.weeks[1],plan.weeks[0]]){
             let selected=null;
+            const refusals=[];
             for(const day of week.sessions){
                 for(const row of day.exercises){
                     if(row.prescription.role!=='hypertrophy_isolation')continue;
                     const bounds=manualProgramPrescriptionBounds(week,day,row,EXERCISES);
-                    if(!bounds)continue;
-                    const rir=row.prescription.rir===3?2:3;
-                    const edit={operation:'edit_program_prescription',prescriptionEdit:{weekId:week.id,dayId:day.dayId,slotId:row.slotId,
-                        sets:row.sets,reps:row.prescription.reps,rir}};
-                    const checked=await reviewPlanOperation(origin,{...base,...edit});
-                    if(checked.status==='operation_review'){selected=edit;break;}
+                    if(!bounds){
+                        refusals.push({slotId:row.slotId,reason:'NO_MANUAL_BOUNDS',prescription:row.prescription,
+                            protected:row.protected??false,userOwned:row.userOwned??false});
+                        continue;
+                    }
+                    // Test actual unchanged-dose and unchanged-range edits,
+                    // trying the nearest legal RIR first, not a fixed target
+                    // which might be impossible for the current phase.
+                    const candidates=Array.from({length:bounds.rir[1]-bounds.rir[0]+1},(_,i)=>bounds.rir[0]+i)
+                        .filter(rir=>rir!==row.prescription.rir)
+                        .sort((a,b)=>Math.abs(a-row.prescription.rir)-Math.abs(b-row.prescription.rir)||b-a);
+                    for(const rir of candidates){
+                        const edit={operation:'edit_program_prescription',prescriptionEdit:{weekId:week.id,dayId:day.dayId,slotId:row.slotId,
+                            sets:row.sets,reps:row.prescription.reps,rir}};
+                        const checked=await reviewPlanOperation(origin,{...base,...edit});
+                        if(checked.status==='operation_review'){selected=edit;break;}
+                        refusals.push({slotId:row.slotId,rir,reason:checked.reason,detail:checked.detail??null,bounds,
+                            sets:row.sets,reps:row.prescription.reps,referenceRir:row.prescription.rir});
+                    }
+                    if(selected)break;
                 }
                 if(selected)break;
             }
-            assert.ok(selected,'ordinary automatic week must support a reviewed same-dose edit');
+            if(!selected)console.log('M3E_ORDINARY_AUTOMATIC_BATCH_REFUSALS',JSON.stringify({week:week.id,refusals}));
+            assert.ok(selected,'ordinary automatic week must support a reviewed same-dose edit: '+JSON.stringify(refusals.slice(0,4)));
             batchEdits.push(selected);
         }
         let state=structuredClone(origin),writes=0;

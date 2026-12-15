@@ -52,6 +52,11 @@ jobs:
           set -o pipefail
           node --test rewrite-engine/planned-deload-fixture.test.mjs | tee "$RUNNER_TEMP/prototype-deload-fixture.log"
           grep -F '# M3E_PLANNED_DELOAD_FIXTURE_MOUNT ' "$RUNNER_TEMP/prototype-deload-fixture.log"
+      - name: Actual exported reviewed max fraction choices and cold Undo
+        run: |
+          set -o pipefail
+          node --test rewrite-engine/max-fraction-fixture.test.mjs | tee "$RUNNER_TEMP/prototype-max-fraction-fixtures.log"
+          test "$(grep -Fc '# M3E_MAX_FRACTION_FIXTURE_MOUNT ' "$RUNNER_TEMP/prototype-max-fraction-fixtures.log")" = 3
       - name: Actual individual and linked reviewed renewal fractions
         run: |
           set -o pipefail

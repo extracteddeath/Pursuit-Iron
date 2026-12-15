@@ -283,6 +283,13 @@ test('development automatic minor boundary export mounts exact registered consen
     w=JSON.parse(JSON.stringify(w));screen=open();await screen.read();
     assert.equal((await screen.applyAutomaticMinorCoachBoundary({workspaceRevision:w.revision})).reason,'AUTOMATIC_MINOR_COACH_BOUNDARY_ALREADY_DECIDED');
     assert.deepEqual(w.plans[0].weeks,source.plans[0].weeks);assert.deepEqual(w.coachingReceipts,source.coachingReceipts);
+    // A mutated exported workspace cannot poison the source shared within
+    // this test process. Re-export from the same actual completed boundary.
+    fixture.workspace.coachingReceipts[0].sets[0].reps++;
+    const fresh=await buildAcceptanceFixture('automatic_minor','completed_boundary');
+    assert.deepEqual(fresh.workspace,source);
+    assert.equal(fresh.workspaceFingerprint,await fingerprint(source));
+    console.log('M3E_FIXTURE_REUSE_ISOLATION',JSON.stringify({scenario:'automatic_minor',actualWorkouts:10,mutatedCloneIsolated:true,exactFingerprint:true}));
     console.log('M3E_AUTOMATIC_MINOR_FIXTURE_MOUNT',JSON.stringify({actualWorkouts:10,registeredStock:true,commit:true,undo:true,coldNoReapply:true}));
 });
 

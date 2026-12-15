@@ -698,6 +698,16 @@ for(const mixed of [false,true])test('finite explicit mapped personal copy'+(mix
                     {operation:'edit_program_rest',restEdit:{weekId:week.id,dayId,slotId:slot,restSeconds:120}}
                 ]};
             branch=structuredClone(w);const controller=createBrowserTrainingController(store);
+            const fitEdit=request.batchEdits[1].prescriptionEdit;
+            const fit=await controller.readProgramPrescriptionFit({workspaceRevision:w.revision,planId:source.id,planRevision:source.revision,
+                prescriptionEdits:[fitEdit,{...fitEdit,sets:999},{...fitEdit,weekId:source.weeks[0].id}]});
+            assert.equal(fit.status,'program_prescription_fit_ready',JSON.stringify(fit).slice(0,3000));
+            assert.deepEqual(fit.results.map(x=>x.status),['fits','refused','refused']);
+            assert.equal(fit.results[2].reason,'UNISSUED_PROGRAM_PRESCRIPTION_REQUIRED');
+            assert.equal(fit.results[0].diff[0].to.rir,3);
+            assert.ok(fit.results.every(x=>!x.approvalFingerprint&&!x.proposal));assert.deepEqual(branch,w);
+            assert.notEqual((await controller.readProgramPrescriptionFit({workspaceRevision:w.revision+1,
+                planId:source.id,planRevision:source.revision,prescriptionEdits:[fitEdit]})).status,'program_prescription_fit_ready');
             const invalid=structuredClone(request);invalid.batchEdits[2].restEdit.restSeconds=999;
             const refused=await controller.reviewPlan(invalid);
             assert.equal(refused.reason,'PROGRAM_BATCH_STEP_UNRESOLVED');assert.equal(refused.detail.index,2);
@@ -740,7 +750,7 @@ for(const mixed of [false,true])test('finite explicit mapped personal copy'+(mix
             assert.equal(actual2.workspace.plans[0].weeks[2].status,'completed');
             assert.equal([...actual1.receipts,...actual2.receipts].reduce((n,r)=>n+r.sets.length,0),12);
             console.log('M3E_ATOMIC_PROGRAM_BATCH',JSON.stringify({edits:3,weeks:2,commits:1,actualWorkouts:2,actualSets:12,
-                invalidLastStepNoWrite:true,forgedReviewRefused:true,coldUndoAll:true,idempotent:true,optimizeRefresh:true,historyPreserved:true}));
+                exactReadOnlyPreflight:true,invalidLastStepNoWrite:true,forgedReviewRefused:true,coldUndoAll:true,idempotent:true,optimizeRefresh:true,historyPreserved:true}));
         }
         for(const operation of ['edit_program_rest','reorder_exercises']){
             branch=structuredClone(w);

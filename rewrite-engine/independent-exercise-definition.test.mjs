@@ -728,7 +728,43 @@ for(const mixed of [false,true])test('finite explicit mapped personal copy'+(mix
             assert.ok(fit.results.every(x=>!x.approvalFingerprint&&!x.proposal));assert.deepEqual(branch,w);
             assert.notEqual((await controller.readProgramPrescriptionFit({workspaceRevision:w.revision+1,
                 planId:source.id,planRevision:source.revision,prescriptionEdits:[fitEdit]})).status,'program_prescription_fit_ready');
+            // UI-77: verify the production screen session, not a direct
+            // controller shortcut. Read-only diagnostics cannot stage consent.
+            const session=open();await session.read();await session.select(source.id);
+            const sessionPair={workspaceRevision:w.revision,weekIds:pairingRequest.weekIds,dayId,slotId,transitionSeconds:20};
+            assert.deepEqual(await session.readProgramPairCompatibility(sessionPair),compatible);
+            for(const candidate of partner.options.filter(x=>x.eligible)){
+                const exact=await session.reviewPlanSettings({workspaceRevision:w.revision,kind:'edit_exercise_pair',pairEdit:candidate.pairEdit});
+                assert.equal(exact.status,'operation_review',JSON.stringify(exact).slice(0,2000));
+                assert.deepEqual(exact.proposal.diff,candidate.diff);
+            }
+            session.invalidatePlanSettingsReview();
+            const sessionFit={workspaceRevision:w.revision,prescriptionEdits:[fitEdit,{...fitEdit,sets:999},{...fitEdit,weekId:source.weeks[0].id}]};
+            assert.deepEqual(await session.readProgramPrescriptionFit(sessionFit),fit);
+            assert.notEqual((await session.acceptPlanSettings({accepted:true,fingerprint:'forged'})).status,'transaction_committed');
+            assert.equal((await session.readProgramPrescriptionFit({...sessionFit,workspaceRevision:w.revision+1})).reason,'PROGRAM_PRESCRIPTION_FIT_VIEW_STALE_OR_ACTIVE');
+            assert.equal((await session.readProgramPairCompatibility({...sessionPair,workspaceRevision:w.revision+1})).reason,'PROGRAM_PAIR_COMPATIBILITY_VIEW_STALE_OR_ACTIVE');
+            assert.deepEqual(branch,w);
             const invalid=structuredClone(request);invalid.batchEdits[2].restEdit.restSeconds=999;
+            const screenRefused=await session.reviewPlanSettings({workspaceRevision:w.revision,kind:'edit_program_batch',batchEdits:invalid.batchEdits});
+            assert.equal(screenRefused.reason,'PROGRAM_BATCH_STEP_UNRESOLVED');assert.equal(screenRefused.detail.index,2);
+            assert.deepEqual(branch,w);
+            const screenReview=await session.reviewPlanSettings({workspaceRevision:w.revision,kind:'edit_program_batch',batchEdits:request.batchEdits});
+            assert.equal(screenReview.status,'operation_review',JSON.stringify(screenReview).slice(0,3000));
+            assert.notEqual((await session.acceptPlanSettings({accepted:true,fingerprint:'forged'})).status,'transaction_committed');
+            assert.deepEqual(branch,w);
+            assert.equal((await session.acceptPlanSettings({accepted:true,fingerprint:screenReview.approvalFingerprint})).status,'transaction_committed');
+            assert.equal(branch.revision,w.revision+1);assert.equal(branch.plans[0].revision,source.revision+1);
+            assert.deepEqual(branch.plans[0],screenReview.proposal.plan);
+            branch=JSON.parse(JSON.stringify(branch));const coldSession=open();await coldSession.read();
+            const screenUndo=await coldSession.readPlanUndo({workspaceRevision:branch.revision});
+            assert.equal(screenUndo.status,'plan_undo_available');
+            assert.equal((await coldSession.undoPlanSettings({workspaceRevision:branch.revision,operationId:screenUndo.operationId,accepted:true})).status,'transaction_undone');
+            assert.deepEqual(branch.plans,w.plans.map(p=>({...p,revision:p.revision+2})));
+            assert.deepEqual(branch.finishedWorkouts,w.finishedWorkouts);assert.deepEqual(branch.coachingReceipts,w.coachingReceipts);
+            branch=structuredClone(w);
+            console.log('M3E_SCREEN_EDITOR_BATCH_PICKER_FIT',JSON.stringify({twoOrientations:true,exactFit:true,readOnly:true,invalidFinalZeroWrites:true,
+                forgedRefused:true,oneCommit:true,coldUndo:true,staleRefused:true}));
             const refused=await controller.reviewPlan(invalid);
             assert.equal(refused.reason,'PROGRAM_BATCH_STEP_UNRESOLVED');assert.equal(refused.detail.index,2);
             assert.deepEqual(branch,w);

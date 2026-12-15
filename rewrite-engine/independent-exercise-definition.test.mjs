@@ -317,11 +317,11 @@ for(const mixed of [false,true])test('finite explicit mapped personal copy'+(mix
     };
     const initial=structuredClone(w);
     w=await apply(w,await reviewPlanOperation(w,request));
-    const train=(workspace,planId,today,workoutId,{first=false,expectedPrior=null,miss=false,checkReference=true}={})=>{
+    const train=(workspace,planId,today,workoutId,{first=false,expectedPrior=null,miss=false,checkReference=true,physicalInventory=inventory}={})=>{
         let b=workspace;const p=b.plans.find(x=>x.id===planId),entry=calendarToday(p,today).next;
         const issued=startScheduledWorkout(b,{expectedWorkspaceRevision:b.revision,expectedPlanRevision:p.revision,
             planId,sessionId:entry.id,workoutId,today,issuedAt:Date.parse(today+'T15:00Z'),
-            equipment:visits.map(v=>({slotId:v.id,gymId:'g',equipmentInstanceId:v.exerciseId,attachmentId:'none',inventory,...(first?{calibrationLoad:25}:{})}))});
+            equipment:visits.map(v=>({slotId:v.id,gymId:'g',equipmentInstanceId:v.exerciseId,attachmentId:'none',inventory:physicalInventory,...(first?{calibrationLoad:25}:{})}))});
         assert.equal(issued.status,'training_ready',JSON.stringify(issued).slice(0,3000));b=issued.workspace;
         const planned=p.weeks.find(x=>x.id===entry.weekId).sessions[0].exercises;
         assert.deepEqual(b.activeWorkout.issuance.exercises.map(e=>e.customCatalog),planned.map(e=>snaps.find(s=>s.entry.id===e.exerciseId)));
@@ -453,10 +453,23 @@ for(const mixed of [false,true])test('finite explicit mapped personal copy'+(mix
         // Separately consent to the recovery-only permission trio. Actual
         // hard misses on both authored rows drive the recovery decision.
         const recoveryCreate={...create,newPlanId:'independent-recovery',configuration:continuousPreset('guided',{volume:true,phase:true,deload:true}).configuration};
-        let recoveryBranch=await apply(initial,await reviewPlanOperation(initial,recoveryCreate));
+        // Register a genuinely finer cable stack before the first workout.
+        // The coarse-stack calibration refusal remains a production guard.
+        const fineInventory={...inventory,increment:.5},fineGym=structuredClone(gym);
+        fineGym.stocks[0].inventory=fineInventory;
+        const fineRequest={...g,operationId:'independent-recovery-fine-stock',expectedWorkspaceRevision:initial.revision,
+            expectedRegistryRevision:initial.gymRegistry.revision,gyms:[fineGym]};
+        const fineReview=await reviewGymRegistryUpdate(initial,fineRequest);
+        assert.equal(fineReview.status,'gym_registry_review',JSON.stringify(fineReview));
+        const fineApplied=await applyGymRegistryUpdate(initial,{request:fineRequest,review:fineReview,
+            approval:{accepted:true,fingerprint:fineReview.approvalFingerprint}});
+        assert.equal(fineApplied.status,'gym_registry_update_ready',JSON.stringify(fineApplied).slice(0,2000));
+        const recoveryInitial=fineApplied.workspace;
+        recoveryCreate.expectedWorkspaceRevision=recoveryInitial.revision;
+        let recoveryBranch=await apply(recoveryInitial,await reviewPlanOperation(recoveryInitial,recoveryCreate));
         const recoveryId=recoveryBranch.plans[0].id;
         for(const [i,day] of ['2026-12-01','2026-12-08','2026-12-15','2026-12-22'].entries()){
-            recoveryBranch=train(recoveryBranch,recoveryId,day,'independent-recovery-original-'+i,{first:i===0,miss:i>=2,checkReference:false}).workspace;
+            recoveryBranch=train(recoveryBranch,recoveryId,day,'independent-recovery-original-'+i,{first:i===0,miss:i>=2,checkReference:false,physicalInventory:fineInventory}).workspace;
         }
         const productive=structuredClone(recoveryBranch.plans[0].weeks.at(-1));
         const recoveryStore={read:async()=>structuredClone(recoveryBranch),compareAndSwap:async(expected,next)=>{
@@ -505,7 +518,7 @@ for(const mixed of [false,true])test('finite explicit mapped personal copy'+(mix
             assert.equal((await cold.undoPlanSettings({workspaceRevision:recoveryBranch.revision,operationId:undo.operationId,accepted:true})).status,'transaction_undone');
             assert.deepEqual({...recoveryBranch.plans[0],revision:source.revision},source);
             assert.deepEqual(recoveryBranch.finishedWorkouts,before.finishedWorkouts);assert.deepEqual(recoveryBranch.coachingReceipts,before.coachingReceipts);
-            recoveryBranch=train(committed,recoveryId,today,'independent-recovery-actual-'+i,{checkReference:false}).workspace;
+            recoveryBranch=train(committed,recoveryId,today,'independent-recovery-actual-'+i,{checkReference:false,physicalInventory:fineInventory}).workspace;
             assert.deepEqual(recoveryBranch.finishedWorkouts.slice(0,before.finishedWorkouts.length),before.finishedWorkouts);
             assert.deepEqual(recoveryBranch.coachingReceipts.slice(0,before.coachingReceipts.length),before.coachingReceipts);
             transitions.push({action,sets,actual:true,exactCatalog:true,optimizeRefresh:true,coldUndo:true});

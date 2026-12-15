@@ -296,7 +296,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
         // These metadata operations retain existing executable weeks.
         // Do not synthesize a replacement training construction from an
         // incomplete migrated preference snapshot.
-        reviewPlanSettings:({workspaceRevision,kind,preset,permissions,proposalSize,minorAutoEnabled,calendar,deload,decision,pairEdit,futureIntent,exerciseOrder,restEdit,prescriptionEdit,workoutReviews,programName,phaseStrategy,peakEvent}={})=>exclusive(async()=>{
+        reviewPlanSettings:({workspaceRevision,kind,preset,permissions,proposalSize,minorAutoEnabled,calendar,deload,decision,pairEdit,futureIntent,exerciseOrder,restEdit,prescriptionEdit,batchEdits,topologyEdit,prescriptionReset,workoutReviews,programName,phaseStrategy,peakEvent}={})=>exclusive(async()=>{
             invalidatePlanSettingsReview();const generation=planSettingsGeneration;
             await read();
             if(screen?.status!=='training_screen_ready'||screen.workspaceRevision!==workspaceRevision)
@@ -334,6 +334,12 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
                 request={...request,operation:'rename_program',programName};
             }else if(kind==='configure_workout_reviews'){
                 request={...request,operation:'configure_workout_reviews',workoutReviews:structuredClone(workoutReviews)};
+            }else if(['edit_program_batch','edit_program_topology','reset_program_prescription'].includes(kind)){
+                const saved=await restoreSavedConstruction(p,EXERCISES);
+                if(saved.status!=='saved_construction_ready')return refuse(saved.reason??'SAVED_CONSTRUCTION_REVIEW_REQUIRED');
+                const [field,value]=kind==='edit_program_batch'?['batchEdits',batchEdits]:
+                    kind==='edit_program_topology'?['topologyEdit',topologyEdit]:['prescriptionReset',prescriptionReset];
+                request={...request,operation:kind,catalog:saved.construction.input.catalog,[field]:structuredClone(value)};
             }else if(kind==='edit_program_prescription'){
                 const catalog=planCustomCatalog(p,EXERCISES);
                 if(!catalog)return refuse('EXACT_PERSONAL_PRESCRIPTION_SCOPE_REQUIRED');
@@ -347,13 +353,25 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
                 if(!catalog)return refuse('EXACT_PERSONAL_ORDER_SCOPE_REQUIRED');
                 request={...request,operation:'reorder_exercises',catalog,exerciseOrder:structuredClone(exerciseOrder)};
             }else if(kind==='edit_exercise_pair'){
-                const week=p.weeks.find(w=>w.id===pairEdit?.weekId);
-                if(!week||week.status!=='planned')return refuse('UNISSUED_PAIR_SCOPE_REQUIRED');
-                const weekIds=pairEdit.scope==='block'?p.weeks.filter(w=>w.blockId===week.blockId&&w.status==='planned').map(w=>w.id):[week.id];
-                const {weekId,scope,...choice}=pairEdit;
-                const catalog=planCustomCatalog(p,EXERCISES);
-                if(!catalog)return refuse('EXACT_PERSONAL_PAIR_CATALOG_REQUIRED');
-                request={...request,operation:'edit_exercise_pair',catalog,pairEdit:{...structuredClone(choice),weekIds,groupId:choice.groupId??'pair-'+newId()}};
+                // A picker result names the exact reviewed weeks, not a
+                // reinterpretation of "block" after the user selects it.
+                if(pairEdit?.weekIds!==undefined){
+                    if(pairEdit.weekId!==undefined||pairEdit.scope!==undefined||
+                        !Array.isArray(pairEdit.weekIds)||!pairEdit.weekIds.length||
+                        typeof pairEdit.groupId!=='string'||!pairEdit.groupId.length)
+                        return refuse('EXACT_PAIR_PICKER_SCOPE_REQUIRED');
+                    const saved=await restoreSavedConstruction(p,EXERCISES);
+                    if(saved.status!=='saved_construction_ready')return refuse(saved.reason??'SAVED_CONSTRUCTION_REVIEW_REQUIRED');
+                    request={...request,operation:'edit_exercise_pair',catalog:saved.construction.input.catalog,pairEdit:structuredClone(pairEdit)};
+                }else{
+                    const week=p.weeks.find(w=>w.id===pairEdit?.weekId);
+                    if(!week||week.status!=='planned')return refuse('UNISSUED_PAIR_SCOPE_REQUIRED');
+                    const weekIds=pairEdit.scope==='block'?p.weeks.filter(w=>w.blockId===week.blockId&&w.status==='planned').map(w=>w.id):[week.id];
+                    const {weekId,scope,...choice}=pairEdit;
+                    const catalog=planCustomCatalog(p,EXERCISES);
+                    if(!catalog)return refuse('EXACT_PERSONAL_PAIR_CATALOG_REQUIRED');
+                    request={...request,operation:'edit_exercise_pair',catalog,pairEdit:{...structuredClone(choice),weekIds,groupId:choice.groupId??'pair-'+newId()}};
+                }
             }else if(kind==='resolve_volume_experiment'){
                 if(decision?.confirmed!==true||!['retain_current_dose','close_without_conclusion'].includes(decision.disposition))
                     return refuse('EXPLICIT_CURRENT_EXPERIMENT_DECISION_REQUIRED');
@@ -364,6 +382,31 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             if(generation!==planSettingsGeneration)return refuse('PLAN_SETTINGS_REVIEW_INVALIDATED');
             if(review.status==='operation_review')planReview={review:structuredClone(review),id:newId()};
             return review;
+        }),
+        // Read-only editor diagnostics share selection and exclusive command
+        // ownership with the existing review/accept path. Never stage consent.
+        readProgramPrescriptionFit:({workspaceRevision,prescriptionEdits}={})=>exclusive(async()=>{
+            const edits=structuredClone(prescriptionEdits),current=await read();
+            if(current?.status!=='training_screen_ready'||current.workspaceRevision!==workspaceRevision||current.selectionLocked)
+                return refuse('PROGRAM_PRESCRIPTION_FIT_VIEW_STALE_OR_ACTIVE');
+            const p=current.view.plan,result=await controller.readProgramPrescriptionFit({workspaceRevision,
+                planId:p.id,planRevision:p.revision,prescriptionEdits:edits});
+            const after=await read();
+            return after.status==='training_screen_ready'&&after.workspaceRevision===workspaceRevision&&
+                after.selectedPlanId===p.id&&after.view.plan.revision===p.revision&&!after.selectionLocked?
+                result:refuse('PROGRAM_PRESCRIPTION_FIT_VIEW_STALE_OR_ACTIVE');
+        }),
+        readProgramPairCompatibility:({workspaceRevision,weekIds,dayId,slotId,transitionSeconds}={})=>exclusive(async()=>{
+            const ids=structuredClone(weekIds),current=await read();
+            if(current?.status!=='training_screen_ready'||current.workspaceRevision!==workspaceRevision||current.selectionLocked)
+                return refuse('PROGRAM_PAIR_COMPATIBILITY_VIEW_STALE_OR_ACTIVE');
+            const p=current.view.plan,result=await controller.readProgramPairCompatibility({planId:p.id,
+                expectedWorkspaceRevision:workspaceRevision,expectedPlanRevision:p.revision,weekIds:ids,dayId,slotId,
+                ...(transitionSeconds!==undefined?{transitionSeconds}:{})});
+            const after=await read();
+            return after.status==='training_screen_ready'&&after.workspaceRevision===workspaceRevision&&
+                after.selectedPlanId===p.id&&after.view.plan.revision===p.revision&&!after.selectionLocked?
+                result:refuse('PROGRAM_PAIR_COMPATIBILITY_VIEW_STALE_OR_ACTIVE');
         }),
         readMigratedQueuedPreferences:({workspaceRevision}={})=>exclusive(async()=>{
             const current=await read();

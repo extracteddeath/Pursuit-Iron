@@ -14,6 +14,9 @@ const mime={'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript'
 const server=createServer((req,res)=>{
     try{
         let path=new URL(req.url,origin).pathname.slice(1)||'index.html';
+        if(req.method==='GET'&&path==='__rc_barrier_harness__'){
+            res.writeHead(200,{'content-type':'text/html','cache-control':'no-store'});res.end('<!doctype html><title>Isolated storage test</title>');return;
+        }
         const staging=req.method==='POST'&&path.startsWith('__rc_detached__/')&&secondRoot;
         if(req.method!=='GET'&&!staging)throw Error('invalid method');
         if(staging)path=path.slice('__rc_detached__/'.length);
@@ -202,6 +205,59 @@ try{
     console.log('IRON_STARTUP_INTEGRITY_REPAIR',JSON.stringify({tamperedOfflineCodeRefused:true,
         unhealthyBootRecorded:true,exactOnlineRepair:true,workspaceUnchanged:true}));
     await ctx.close();
+    // A separate synthetic browser origin partition, real Web Lock and real
+    // authoritative store. Seed only the fresh synthetic mounted snapshot
+    // captured above; never use an existing user's browser profile.
+    const barrierContext=await browser.newContext({serviceWorkers:'block'});
+    try{
+        const harness=await barrierContext.newPage();
+        await harness.goto(origin+'/__rc_barrier_harness__');
+        const barrierProof=await harness.evaluate(async raw=>{
+            const {createAppStorageOwnership,ENGINE_WORKSPACE_DB}=await import('/modules/app-storage-ownership.js');
+            const {openBrowserWorkspaceStore}=await import('/rewrite-engine/browser-workspace-store.mjs');
+            const {fingerprint}=await import('/rewrite-engine/plan-operations.mjs');
+            const ownership=createAppStorageOwnership(navigator.locks);
+            await ownership.acquire();
+            let first=await openBrowserWorkspaceStore({indexedDB,ownership}),second;
+            const seed=()=>new Promise((resolve,reject)=>{
+                const q=indexedDB.open(ENGINE_WORKSPACE_DB);
+                q.onsuccess=()=>{
+                    const db=q.result,t=db.transaction('workspace','readwrite',{durability:'strict'});
+                    t.objectStore('workspace').add(raw,'current');
+                    t.oncomplete=()=>{db.close();resolve();};t.onabort=()=>{db.close();reject(t.error);};
+                };q.onerror=()=>reject(q.error);
+            });
+            try{
+                await seed();
+                const prior=await first.read(),expected={revision:prior.revision,fingerprint:await fingerprint(prior)};
+                const token='a'.repeat(64),wrong='b'.repeat(64);
+                second=await openBrowserWorkspaceStore({indexedDB,ownership});
+                const stale=await first.acquireAppUpdateBarrier({expected:{...expected,revision:expected.revision+1},token});
+                const attempts=await Promise.all([first.acquireAppUpdateBarrier({expected,token}),
+                    second.acquireAppUpdateBarrier({expected,token:wrong})]);
+                const winner=attempts[0]?token:wrong,loser=attempts[0]?wrong:token;
+                const next={...prior,revision:prior.revision+1};
+                const denied=async fn=>{try{await fn();return false;}catch(e){return e.code==='WORKSPACE_APP_UPDATE_WRITE_LOCK';}};
+                const blocked=await denied(()=>second.compareAndSwap(expected,next));
+                const restoreBlocked=await denied(()=>second.compareAndSwapRestore(expected,next));
+                const forged=await first.releaseAppUpdateBarrier({expected,token:loser});
+                first.close();second.close();second=null;
+                await ownership.release();await ownership.acquire();
+                first=await openBrowserWorkspaceStore({indexedDB,ownership});
+                const coldBlocked=await denied(()=>first.compareAndSwap(expected,next));
+                const unchanged=await fingerprint(await first.read())===expected.fingerprint;
+                const released=await first.releaseAppUpdateBarrier({expected,token:winner});
+                const resumed=await first.compareAndSwap(expected,next);
+                const final=await first.read();
+                return {staleRefused:stale===false,singleWinner:attempts.filter(Boolean).length===1,
+                    blocked,restoreBlocked,forgedRefused:forged===false,coldBlocked,unchanged,released,resumed,
+                    exactNewRevision:await fingerprint(final)===await fingerprint(next)};
+            }finally{first.close();second?.close();await ownership.release();}
+        },before.raw);
+        assert.deepEqual(barrierProof,{staleRefused:true,singleWinner:true,blocked:true,restoreBlocked:true,
+            forgedRefused:true,coldBlocked:true,unchanged:true,released:true,resumed:true,exactNewRevision:true});
+        console.log('IRON_DURABLE_WORKSPACE_UPDATE_BARRIER',JSON.stringify(barrierProof));
+    }finally{await barrierContext.close();}
     console.log('IRON_ANDROID_PWA_REHEARSAL',JSON.stringify({mobileChromium:true,actualRewriteMounted:true,
         freshAuthority:true,offlineReopen:true,exactWorkspacePreserved:true,incumbentStorageUntouched:true,
         unapprovedWorkerRefused:!!secondRoot,physicalDevice:false,published:false}));

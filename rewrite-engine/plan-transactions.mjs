@@ -249,6 +249,7 @@ export async function commitPlanReview(store,review,approval,operationId,{select
         next.operationJournal=[...structuredClone(journal(current)),receipt];
         // Browser creation and plan acceptance select their resulting plan
         // in the same CAS, not a second write after the review is saved.
+        if(selectPlan&&review.proposal.operation==='manage_library_disposition')return fail('LIBRARY_DISPOSITION_MUST_NOT_CHANGE_SELECTION');
         if(selectPlan)next.selectedTrainingPlanId=planId;
         // Only the latest inverse is retained. It is scoped to one plan,
         // never a replacement of history, active workout or preferences

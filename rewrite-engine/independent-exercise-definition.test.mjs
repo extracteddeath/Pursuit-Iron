@@ -698,6 +698,26 @@ for(const mixed of [false,true])test('finite explicit mapped personal copy'+(mix
                     {operation:'edit_program_rest',restEdit:{weekId:week.id,dayId,slotId:slot,restSeconds:120}}
                 ]};
             branch=structuredClone(w);const controller=createBrowserTrainingController(store);
+            const pairingRequest={planId:source.id,weekIds:[week.id,later.id],dayId,slotId:slot,
+                expectedWorkspaceRevision:w.revision,expectedPlanRevision:source.revision,transitionSeconds:20};
+            const compatible=await controller.readProgramPairCompatibility(pairingRequest);
+            assert.equal(compatible.status,'planned_pair_compatibility_ready',JSON.stringify(compatible).slice(0,3000));
+            assert.equal(compatible.candidates.length,1);
+            const partner=compatible.candidates[0];
+            assert.equal(partner.options.filter(x=>x.kind==='ordered_sequence'&&x.eligible).length,2);
+            assert.ok(partner.options.filter(x=>x.kind==='superset').every(x=>!x.eligible&&x.reason==='SUPERSETS_NOT_AUTHORIZED'));
+            for(const candidate of partner.options.filter(x=>x.eligible)){
+                assert.ok(!candidate.approvalFingerprint&&!candidate.proposal);
+                const exact=await controller.reviewPlan({operation:'edit_exercise_pair',sourcePlanId:source.id,
+                    expectedWorkspaceRevision:w.revision,expectedPlanRevision:source.revision,targetPolicyVersion:source.policyVersion,
+                    catalog:saved.construction.input.catalog,pairEdit:candidate.pairEdit});
+                assert.equal(exact.status,'operation_review');assert.deepEqual(exact.proposal.diff,candidate.diff);
+            }
+            assert.notEqual((await controller.readProgramPairCompatibility({...pairingRequest,weekIds:[source.weeks[0].id,week.id]})).status,'planned_pair_compatibility_ready');
+            assert.notEqual((await controller.readProgramPairCompatibility({...pairingRequest,expectedPlanRevision:source.revision+1})).status,'planned_pair_compatibility_ready');
+            assert.deepEqual(branch,w);
+            console.log('M3E_EXACT_PAIR_COMPATIBILITY',JSON.stringify({weeks:2,partners:1,orientations:2,
+                disabledSupersetsRefused:true,exactDiff:true,completedStaleRefused:true,noWrites:true}));
             const fitEdit=request.batchEdits[1].prescriptionEdit;
             const fit=await controller.readProgramPrescriptionFit({workspaceRevision:w.revision,planId:source.id,planRevision:source.revision,
                 prescriptionEdits:[fitEdit,{...fitEdit,sets:999},{...fitEdit,weekId:source.weeks[0].id}]});

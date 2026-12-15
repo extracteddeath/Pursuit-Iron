@@ -618,6 +618,7 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,comp
                 id:'cap-'+d.id+'-'+muscle,kind:'direct',muscle,dayIds:[d.id],maximumMilliSets:n*1000
             }))):p.muscleWindowBudgets,retainPreviousVisits:p.retainPreviousVisits===true,
             preferRosterContinuity:input.preferRosterContinuity!==false,
+            ...(p.phase==='peak'&&p.exerciseIntents?.length?{semanticPeakSlotRetry:true}:{}),
             ...(p.phase==='peak'&&athlete.assumptions.focusedChestPolicy==='productive-phase-chest-v3'?{doseMatchedPeakRetry:true}:{}),
             allowSplitChangeFromPrevious:p.allowSplitChangeFromPrevious===true,
             automaticTechniques:p.automaticTechniques&&typeof p.automaticTechniques==='object'?{

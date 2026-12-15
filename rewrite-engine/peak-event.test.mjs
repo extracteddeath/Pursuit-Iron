@@ -223,3 +223,29 @@ test('peak event choices reject a different productive and taper slot for the sa
     assert.equal(configurePeakEvent(mismatched,event).reason,'COMPATIBLE_UNFINISHED_PEAK_BLOCK_REQUIRED');
     console.log('M3E_PEAK_EVENT_EXACT_SLOT',JSON.stringify({sameLiftDifferentSlotRefused:true,penultimateExposureRequired:true,readOnly:true}));
 });
+
+test('a skipped penultimate productive exposure cannot borrow an earlier completed slot for peak alignment',async()=>{
+    const {changeCalendar,reconcileCalendarWeeks}=await import('./training-calendar.mjs');
+    let w=await configure(setup(true));
+    const initial=startScheduledWorkout(w,startReq(w,'2026-12-01','earlier-productive',true));
+    assert.equal(initial.status,'training_ready',JSON.stringify(initial).slice(0,3000));
+    w=finish(initial.workspace,'2026-12-01');
+    const p=w.plans[0],before=structuredClone(p);
+    assert.equal(reviewPeakEvent({plan:p,today:'2026-12-08'}).state,'forecast_aligned');
+    const penultimate=p.calendar.entries[1];
+    const skipped=changeCalendar(p,{action:'skip',sessionId:penultimate.id,today:'2026-12-08',reason:'missed productive exposure'});
+    assert.equal(skipped.status,'calendar_ready',JSON.stringify(skipped));
+    const changed={...structuredClone(p),calendar:skipped.calendar};
+    reconcileCalendarWeeks(changed);
+    const snapshot=structuredClone(changed),assessment=reviewPeakEvent({plan:changed,today:'2026-12-08'});
+    assert.equal(assessment.state,'review_required');
+    assert.ok(assessment.conflicts.some(c=>c.kind==='REQUIRED_PEAK_EXPOSURE_SKIPPED'&&c.exerciseId===identity.exerciseId));
+    assert.equal(assessment.lifts[0].productive,null);
+    assert.equal(assessment.lifts[0].taper,null);
+    assert.equal(assessment.testAutomaticallyAuthorized,false);
+    assert.equal(reviewEventStrengthTest({plan:changed,today:event.date,asOf:Date.parse(event.date+'T15:00Z'),
+        finishedWorkouts:w.finishedWorkouts,identity,inventory}).reason,'COMPLETED_ALIGNED_TEST_EVENT_REQUIRED');
+    assert.deepEqual(changed,snapshot);assert.deepEqual(p,before);
+    console.log('M3E_PEAK_EVENT_SKIPPED_PRODUCTIVE',JSON.stringify({actualEarlierWorkout:true,exactCalendarSkip:true,
+        noEarlierFallback:true,testRefused:true,immutable:true}));
+});

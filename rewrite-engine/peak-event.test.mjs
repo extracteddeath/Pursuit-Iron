@@ -195,3 +195,21 @@ test('undated flexible workouts cannot hide an already impossible event rest win
     assert.deepEqual(w,source);
     console.log('M3E_UNDATED_PEAK_REST_CONFLICT',JSON.stringify({cutoffBoundaryExact:true,impossibleRestDetected:true,noInventedDates:true,immutable:true}));
 });
+
+
+test('peak event choices reject a different productive and taper slot for the same lift',async()=>{
+    const {peakEventChoices}=await import('./peak-event.mjs');
+    const good=setup().plans[0],bad=structuredClone(good);
+    assert.ok(peakEventChoices(good,event.today).some(x=>x.exerciseIds.includes(identity.exerciseId)));
+    bad.weeks.at(-1).sessions[0].exercises[0].slotId='upper:unrelated-bench';
+    const before=structuredClone(bad);
+    assert.deepEqual(peakEventChoices(bad,event.today),[]);
+    assert.equal(configurePeakEvent(bad,event).reason,'COMPATIBLE_UNFINISHED_PEAK_BLOCK_REQUIRED');
+    assert.deepEqual(bad,before);
+    // A prior valid exposure in week one does not authorize a different
+    // slot in the final productive week and taper.
+    const mismatched=structuredClone(good);
+    mismatched.weeks.at(-2).sessions[0].exercises[0].slotId='upper:different-bench';
+    assert.equal(configurePeakEvent(mismatched,event).reason,'COMPATIBLE_UNFINISHED_PEAK_BLOCK_REQUIRED');
+    console.log('M3E_PEAK_EVENT_EXACT_SLOT',JSON.stringify({sameLiftDifferentSlotRefused:true,penultimateExposureRequired:true,readOnly:true}));
+});

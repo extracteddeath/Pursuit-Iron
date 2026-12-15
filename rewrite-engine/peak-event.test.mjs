@@ -206,6 +206,16 @@ test('peak event choices reject a different productive and taper slot for the sa
     assert.deepEqual(peakEventChoices(bad,event.today),[]);
     assert.equal(configurePeakEvent(bad,event).reason,'COMPATIBLE_UNFINISHED_PEAK_BLOCK_REQUIRED');
     assert.deepEqual(bad,before);
+    // Existing legacy event metadata remains readable but cannot imply
+    // an aligned or authorized strength test on a mismatched slot.
+    const {validPeakEvent}=await import('./peak-event.mjs');
+    const historical={...structuredClone(bad),peakEvent:configurePeakEvent(good,event).event};
+    assert.equal(validPeakEvent(historical),true);
+    const assessment=reviewPeakEvent({plan:historical,today:event.today});
+    assert.equal(assessment.state,'review_required');
+    assert.ok(assessment.conflicts.some(x=>x.kind==='REQUIRED_PEAK_EXPOSURE_SKIPPED'&&x.exerciseId===identity.exerciseId));
+    assert.equal(assessment.testAutomaticallyAuthorized,false);
+    assert.equal(configurePeakEvent(historical,{action:'clear',today:event.today}).status,'peak_event_ready');
     // A prior valid exposure in week one does not authorize a different
     // slot in the final productive week and taper.
     const mismatched=structuredClone(good);

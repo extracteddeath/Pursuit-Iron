@@ -1481,6 +1481,12 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
         // catalog, audit and reconstruction gates as a real prescription
         // review. Each requested week is evaluated independently against
         // this snapshot; no staged approval or write is returned.
+        async readProgramTopologyOptions(request={}){
+            request=clone(request);
+            const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
+            const {readProgramTopologyOptions}=await import('./plan-operations.mjs');
+            return readProgramTopologyOptions(await store.read(),request,EXERCISES);
+        },
         async readProgramPairCompatibility(request={}){
             request=clone(request);
             const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');

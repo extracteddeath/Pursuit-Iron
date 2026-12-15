@@ -4,8 +4,9 @@ import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {readFileSync} from 'node:fs';
 import {join,extname} from 'node:path';
+import {createPublicKey} from 'node:crypto';
 import {chromium,devices} from 'playwright';
-const [root,origin,secondRoot]=process.argv.slice(2),u=new URL(origin);
+const [root,origin,secondRoot,publicKeyPath]=process.argv.slice(2),u=new URL(origin);
 let serving=root;
 const mime={'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css',
     '.json':'application/json','.webmanifest':'application/manifest+json','.png':'image/png','.svg':'image/svg+xml','.ico':'image/x-icon'};
@@ -39,6 +40,33 @@ try{
     // Different signed build at same local origin cannot install simply
     // because a page closes. Preserve old worker and exact offline shell.
     if(secondRoot){
+        const envelope=JSON.parse(readFileSync(join(secondRoot,'candidate-release.json'),'utf8'));
+        const current=JSON.parse(JSON.parse(readFileSync(join(root,'candidate-release.json'),'utf8')).payload);
+        const pinnedKey=[...createPublicKey(readFileSync(publicKeyPath)).export({type:'spki',format:'der'})];
+        const prepared=await page.evaluate(async({envelope,current,pinnedKey,origin})=>{
+            const {openUpdateJournal,reviewAppUpdate,prepareAppUpdate,verifyPreparedUpdate}=await import('/release-candidate/update-safety.mjs');
+            const store={read:()=>new Promise((resolve,reject)=>{
+                const q=indexedDB.open('pursuit-iron-rewrite-workspace-v1');
+                q.onsuccess=()=>{const db=q.result,r=db.transaction('workspace','readonly').objectStore('workspace').get('current');
+                    r.onsuccess=()=>{db.close();resolve(JSON.parse(r.result).workspace);};r.onerror=()=>reject(r.error);};q.onerror=()=>reject(q.error);
+            })};
+            const args={store,envelope,pinnedKey:new Uint8Array(pinnedKey),context:{origin,channel:'experimental',current}};
+            let journal=await openUpdateJournal(indexedDB);
+            try{
+                const review=await reviewAppUpdate(args);
+                if(review.status!=='app_update_review')return review;
+                const result=await prepareAppUpdate({...args,journal,review,approval:{accepted:true,fingerprint:review.approvalFingerprint}});
+                if(result.status!=='app_update_prepared')return result;
+                const key=await journal.readDeviceKey(),record=await journal.read();
+                journal.close();journal=await openUpdateJournal(indexedDB);
+                const cold=await verifyPreparedUpdate({...args,journal});
+                return {status:cold.status,nonExtractable:key.extractable===false,wrapped:!!record.deviceRecovery,
+                    mayActivate:cold.mayActivate,backupVerified:cold.backupVerified};
+            }finally{journal.close();}
+        },{envelope,current,pinnedKey,origin});
+        assert.deepEqual(prepared,{status:'prepared_update_verified',nonExtractable:true,wrapped:true,mayActivate:false,backupVerified:true});
+        console.log('IRON_DEVICE_UPDATE_BACKUP',JSON.stringify({realIndexedDB:true,nonExtractable:true,noPassphraseEntry:true,
+            exactCanonicalBackup:true,coldReplay:true,activationLocked:true}));
         serving=secondRoot;
         const rejected=await page.evaluate(async()=>{
             const r=await navigator.serviceWorker.getRegistration();

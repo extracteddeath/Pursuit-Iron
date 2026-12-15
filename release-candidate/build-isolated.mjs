@@ -24,7 +24,7 @@ const manifest=JSON.parse(readFileSync('manifest.webmanifest','utf8'));
 const pageAssets=[...original.matchAll(/(?:href|src)="\.\/([^"]+)"/g)].map(m=>m[1]).filter(p=>!p.endsWith('.js')&&!p.endsWith('.mjs'));
 const staticFiles=['privacy.html','gallery.json','favicon.ico',...pageAssets,...manifest.icons.map(i=>i.src.replace(/^\.\//,'')),
     ...[...tracked].filter(p=>/^(?:modules|vendor|icons|assets)\/.*\.(?:css|png|jpe?g|webp|svg|woff2?|ico)$/.test(p))];
-const files=[...new Set([...runtime,'modules/App.js','release-candidate/update-safety.mjs','release-candidate/detached-staging.mjs','release-candidate/update-handoff.mjs','release-candidate/probation-rehearsal.mjs',...staticFiles])].filter(p=>!['index.html','manifest.webmanifest','sw.js'].includes(p));
+const files=[...new Set([...runtime,'modules/App.js','release-candidate/update-safety.mjs','release-candidate/detached-staging.mjs','release-candidate/update-handoff.mjs','release-candidate/probation-rehearsal.mjs','release-candidate/recovery-entry.mjs',...staticFiles])].filter(p=>!['index.html','manifest.webmanifest','sw.js'].includes(p));
 for(const p of files)if(!safePath(p)||!tracked.has(p)||!lstatSync(p).isFile())throw Error('UNTRACKED_OR_MISSING_RUNTIME:'+p);
 mkdirSync(out);
 for(const p of files){mkdirSync(dirname(join(out,p)),{recursive:true});copyFileSync(p,join(out,p));}
@@ -120,7 +120,8 @@ if(location.origin!==${JSON.stringify(origin)}||!['/','/__rc_route__/app/'].incl
 }
 `);
 writeFileSync(join(out,'candidate-identity.mjs'),'export const releaseId='+JSON.stringify(releaseId)+';\n');
-const assets=metadata(out,[...files,'index.html','manifest.webmanifest','candidate-bootstrap.mjs','candidate-identity.mjs']);
+writeFileSync(join(out,'candidate-recovery.html'),'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Isolated update recovery</title></head><body><main><h1>Update recovery</h1><p role="status" id="recovery-status">Checking saved update.</p></main><script type="module" src="./release-candidate/recovery-entry.mjs"></script></body></html>');
+const assets=metadata(out,[...files,'index.html','manifest.webmanifest','candidate-bootstrap.mjs','candidate-identity.mjs','candidate-recovery.html']);
 writeFileSync(join(out,'sw.js'),workerSource({origin,releaseId,assets}));
 const signed={schema:1,kind:'isolated-rehearsal',publishAllowed:false,channel,origin,sourceCommit,releaseId,
     sequence,workspaceSchema:1,readableWorkspaceSchemas:[1],files:metadata(out,[...Object.keys(assets),'sw.js'])};

@@ -979,6 +979,34 @@ test('shared feedback F5 composes ordinary catalog dose and rest in either order
             assert.equal((await undoPlanCommit(db,{operationId:'reset-ordinary',undoId:'undo-reset-ordinary',expectedWorkspaceRevision:persisted.revision,accepted:true})).status,'transaction_undone');
             assert.deepEqual(persisted.plans,w.plans.map(x=>({...x,revision:x.revision+2})));
             assert.deepEqual(persisted.history,w.history);assert.equal(writes,2);
+            // The editor can relinquish dose ownership and independently
+            // change rest in a single reviewed transaction, with one Undo.
+            const secondRest=rest+15;
+            const batch={operation:'edit_program_batch',sourcePlanId:p.id,expectedWorkspaceRevision:w.revision,
+                expectedPlanRevision:p.revision,targetPolicyVersion:p.policyVersion,catalog:EXERCISES,batchEdits:[
+                    {operation:'reset_program_prescription',prescriptionReset:resetRequest.prescriptionReset},
+                    {operation:'edit_program_rest',restEdit:{...resetRequest.prescriptionReset,restSeconds:secondRest}}]};
+            persisted=structuredClone(w);writes=0;
+            const invalid=structuredClone(batch);invalid.batchEdits[1].restEdit.restSeconds=999;
+            const rejected=await reviewPlanOperation(persisted,invalid);
+            assert.equal(rejected.reason,'PROGRAM_BATCH_STEP_UNRESOLVED');assert.equal(rejected.detail.index,1);
+            assert.equal(writes,0);assert.deepEqual(persisted,w);
+            const reviewed=await reviewPlanOperation(persisted,batch);
+            assert.equal(reviewed.status,'operation_review',JSON.stringify({reason:reviewed.reason,detail:reviewed.detail}));
+            assert.equal(reviewed.proposal.diff.length,2);assert.equal(reviewed.proposal.transition.atomic,true);
+            assert.deepEqual(persisted,w);
+            assert.equal((await commitPlanReview(db,reviewed,{accepted:true,fingerprint:reviewed.approvalFingerprint},'reset-and-rest')).status,'transaction_committed');
+            assert.equal(writes,1);
+            const finalRow=persisted.plans[0].weeks[0].sessions[0].exercises[0];
+            assert.equal(finalRow.sets,originalRow.sets);assert.equal(finalRow.prescription.rir,originalRow.prescription.rir);
+            assert.equal(finalRow.prescription.restSeconds,secondRest);assert.ok(!finalRow.userOwned);
+            assert.equal(persisted.plans[0].revision,p.revision+1);
+            persisted=JSON.parse(JSON.stringify(persisted));
+            assert.equal((await undoPlanCommit(db,{operationId:'reset-and-rest',undoId:'undo-reset-and-rest',
+                expectedWorkspaceRevision:persisted.revision,accepted:true})).status,'transaction_undone');
+            assert.equal(writes,2);assert.deepEqual(persisted.plans,w.plans.map(x=>({...x,revision:x.revision+2})));
+            assert.deepEqual(persisted.history,w.history);
+            console.log('M3E_ATOMIC_RESET_AND_REST',JSON.stringify({compound,order,oneCommit:true,oneUndo:true,invalidFinalZeroWrites:true,canonicalDose:true,rest:secondRest}));
             console.log('M3E_ORDINARY_PRESCRIPTION_RESET',JSON.stringify({compound,order,exactCanonicalDose:true,restPreserved:true,ownershipReleased:true,forgedRefused:true,coldUndo:true}));
             console.log('M3E_COMPOSED_CATALOG_REST_DOSE',JSON.stringify({compound,order,sets:4,rest,actualReview:true,immutable:true,optimize:true,refresh:true}));
         }
@@ -986,6 +1014,10 @@ test('shared feedback F5 composes ordinary catalog dose and rest in either order
 });
 
 test('exact authored finite block adds, moves and removes an isolation with unchanged limits and one durable Undo per review',async()=>{
+    const {calendarToday,initializeCalendar}=await import('./training-calendar.mjs');
+    const {startScheduledWorkout,applyScheduledWorkoutEvent}=await import('./scheduled-workout.mjs');
+    const {nextWorkoutFocusRow}=await import('./pair-runtime.mjs');
+    const {restoreWorkout,workoutReceipts}=await import('./session-runtime.mjs');
     const initial=workspace();delete initial.activeWorkout;
     const c=construction(),phase=c.input.phases[0];
     c.input.equipment.push('dumbbell');
@@ -1038,6 +1070,49 @@ test('exact authored finite block adds, moves and removes an isolation with unch
                 scopeWeekIds:p.weeks.map(x=>x.id),recordConstructionRecipe:true});
             assert.equal(rebuilt.status,'operation_unchanged',JSON.stringify(rebuilt).slice(0,3000));
         }
+        // Complete every session of both edited weeks in a detached
+        // execution workspace. Verify actual issued order, performed sets
+        // and cold receipt replay rather than trusting the proposal alone.
+        let training=structuredClone(committed);
+        if(!training.plans[0].calendar)training.plans[0].calendar=initializeCalendar(training.plans[0],{mode:'flexible'}).calendar;
+        let actualSets=0,actualWorkouts=0;
+        const expectedRows=[];
+        for(const today of ['2026-12-08','2026-12-09','2026-12-15','2026-12-16']){
+            const plan=training.plans[0],entry=calendarToday(plan,today).next;
+            assert.ok(entry);
+            const day=plan.weeks.find(v=>v.id===entry.weekId).sessions.find(v=>v.dayId===entry.dayId);
+            const expected=day.exercises.flatMap(e=>Array(e.sets).fill(e.slotId));
+            const started=startScheduledWorkout(training,{expectedWorkspaceRevision:training.revision,expectedPlanRevision:plan.revision,
+                planId:plan.id,sessionId:entry.id,today,workoutId:'topology-actual-'+i+'-'+actualWorkouts,issuedAt:Date.parse(today+'T15:00:00Z'),
+                equipment:day.exercises.map(e=>({slotId:e.slotId,gymId:'fixture',equipmentInstanceId:'fixture:'+e.exerciseId,
+                    attachmentId:'none',calibrationLoad:40,inventory:{kind:'grid',unit:'lb',minimum:20,maximum:100,increment:2.5}}))});
+            assert.equal(started.status,'training_ready',JSON.stringify({reason:started.reason,detail:started.detail}));
+            training=started.workspace;
+            assert.deepEqual(training.activeWorkout.rows.filter(r=>r.kind==='working').map(r=>r.identity.slotId),expected);
+            const act=(type,extra={})=>{
+                const a=training.activeWorkout,result=applyScheduledWorkoutEvent(training,{expectedWorkspaceRevision:training.revision,today,
+                    event:{id:a.workoutId+':'+(a.revision+1),workoutId:a.workoutId,type,expectedRevision:a.revision,
+                        at:Math.max(a.lastEventAt+1000,a.timer?.deadline??0),...extra}});
+                assert.equal(result.status,'training_ready',JSON.stringify({reason:result.reason,detail:result.detail}));
+                training=result.workspace;
+            };
+            for(let row;(row=nextWorkoutFocusRow(training.activeWorkout));)
+                act('complete',{rowId:row.id,actual:{load:row.issuedTarget.load,reps:row.issuedTarget.reps,
+                    rir:row.issuedTarget.rir,rirSource:'reported',unit:row.issuedTarget.unit}});
+            act('finish');
+            const finished=training.finishedWorkouts.at(-1),replay=restoreWorkout(JSON.parse(JSON.stringify(finished)));
+            assert.equal(replay.status,'session_ready');assert.deepEqual(replay.state,finished);
+            const receipts=workoutReceipts(finished);assert.equal(receipts.status,'receipts_ready');
+            const performed=receipts.receipts.flatMap(r=>r.sets).filter(s=>s.status==='performed');
+            assert.equal(performed.length,expected.length);
+            expectedRows.push(...expected);actualSets+=performed.length;actualWorkouts++;
+        }
+        assert.equal(actualWorkouts,4);assert.equal(actualSets,i===2?12:16);
+        assert.equal(expectedRows.filter(id=>id===edit.slotId).length,i===2?0:4);
+        assert.ok(training.plans[0].weeks.every(v=>v.status==='completed'));
+        assert.deepEqual(training.history,original.history);assert.deepEqual(w,committed);
+        console.log('M3E_AUTHORED_TOPOLOGY_ACTUAL',JSON.stringify({action:edit.action,actualWorkouts,actualSets,
+            exactIssuedOrder:true,exactReceiptCount:true,coldReplay:true,sourceUnchanged:true}));
         w=JSON.parse(JSON.stringify(w));
         assert.equal((await undoPlanCommit(db,{operationId:'topology-'+i,undoId:'undo-topology-'+i,
             expectedWorkspaceRevision:w.revision,accepted:true})).status,'transaction_undone');

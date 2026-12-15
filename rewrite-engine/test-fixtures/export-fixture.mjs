@@ -135,9 +135,49 @@ async function peakEventFixture(stage){
         peakEventRequest:request,peakEventForecast:forecast};
 }
 
+
+async function plannedDeloadFixture(stage){
+    if(!['terminal_planned','interior_planned'].includes(stage))throw Error('Unknown planned deload fixture stage');
+    const initial={revision:0,plans:[]},preferences={split:'upper_lower',focus:['triceps'],allowSupersets:false,includeWarmups:false};
+    const {EXERCISES}=await import('../../modules/next-engine/exercise-db.js');
+    const productive={id:'h',phase:'hypertrophy_accumulation',weeks:2,
+        doseCurve:{entryPermille:1000,exitPermille:1000},
+        days:[{id:'upper',maximumSeconds:1800,overheadSeconds:60,maxVisits:4,maxBarbellVisits:0}],
+        visits:[{id:'upper:extension',exerciseId:'overhead_cable_triceps',dayId:'upper',
+            requiredSets:3,minimumVisitSets:3,maximumSets:3,setupSeconds:45,activeSeconds:35,
+            restSeconds:90,role:'hypertrophy_isolation'}],
+        minimumWorkingSets:3,maximumWorkingSets:3,minimumPreviousSetRatioPermille:0,maximumPreviousSetRatioPermille:null};
+    const input={policyVersion:'explicit-phase-curves-v1',catalog:EXERCISES,equipment:['cable'],
+        allowBodyweight:false,excludedExerciseIds:[],athleteDoseBounds:[{id:'direct.triceps',min:3000,preferred:3000,max:3000,weight:3}],
+        phases:[productive,{...structuredClone(productive),id:'recovery',phase:'recovery',weeks:1},
+            ...(stage==='interior_planned'?[{...structuredClone(productive),id:'next'}]:[])]};
+    const review=await reviewPlanOperation(initial,{operation:'create_cycle',expectedWorkspaceRevision:0,
+        targetPolicyVersion:'rewrite-v1',newPlanId:'planned-deload',preferences,
+        construction:{kind:'explicit',preferences,input},calendar:{},recordConstructionRecipe:true});
+    assert.equal(review.status,'operation_review',JSON.stringify(review).slice(0,2000));
+    const created=await applyPlanOperation(initial,review,{accepted:true,fingerprint:review.approvalFingerprint});
+    assert.equal(created.status,'operation_applied_for_persistence',JSON.stringify(created).slice(0,2000));
+    const fixture=await fixtureSnapshot({workspace:created.workspace,today:'2026-12-14',scenario:'planned_deload',stage,serial:0,
+        gymId:'g',variantPrefix:'',equipment:input.equipment,inventory:{kind:'grid',unit:'lb',minimum:5,maximum:100,increment:5}});
+    const w=fixture.workspace,week=w.plans[0].weeks.find(x=>x.blockId==='recovery');
+    assert.equal(week.status,'planned');assert.equal(week.phase,'recovery');
+    const store={read:async()=>structuredClone(w),compareAndSwap:async()=>{throw Error('fixture review must not persist')}};
+    let serial=0;
+    const screen=createTrainingScreenSession(createBrowserTrainingController(store),{
+        today:()=>fixture.today,clock:()=>fixture.clock,newId:()=>fixture.nextIdPrefix+(++serial)});
+    await screen.read();
+    const deload={blockId:week.blockId,reason:'Athlete explicitly chooses to remove the optional recovery week'};
+    const removal=await screen.reviewPlanSettings({workspaceRevision:w.revision,kind:'remove_planned_deload',deload});
+    assert.equal(removal.status,'operation_review',JSON.stringify(removal).slice(0,2000));
+    assert.ok(removal.proposal.plan.weeks.every(x=>x.id!==week.id));
+    assert.equal(await fingerprint(w),fixture.workspaceFingerprint);
+    return {...fixture,deload,removedWeekId:week.id};
+}
+
 export async function buildAcceptanceFixture(scenario,stage){
     if(typeof stage!=='string'||!stage)throw Error('A concrete fixture stage is required');
-    const result=scenario==='peak_event'?await peakEventFixture(stage):
+    const result=scenario==='planned_deload'?await plannedDeloadFixture(stage):
+        scenario==='peak_event'?await peakEventFixture(stage):
         scenario==='live_advice'?await liveAdviceProposal(stage):
         scenario==='automatic_minor'?await runAutomaticMinorCoachJourney({stopAt:stage}):
         scenario==='injury_return'?await runInjuryReturnJourney({stopAt:stage}):

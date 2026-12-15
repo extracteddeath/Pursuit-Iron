@@ -1574,6 +1574,21 @@ function startWorkout(workspace,request,shadow){
         // verified change of method.
         if(customCatalog&&reviewed.referenceId){
             const reference=history.find(r=>r.receiptId===reviewed.referenceId);
+            if(customCatalog.schemaVersion===3){
+                // Independent planned fatigue metadata and identity are
+                // plan-owned, not borrowed from a Quick or other plan.
+                const snapshots=(workspace.finishedWorkouts??[]).filter(s=>s.workoutId===reference?.workoutId);
+                const replay=snapshots.length===1?restoreWorkout(snapshots[0]):null;
+                const exact=replay?.status==='session_ready'?replay.state.issuance.exercises.find(x=>
+                    Object.keys(identity).every(k=>x.identity?.[k]===identity[k])):null;
+                const priorReceipts=replay?.status==='session_ready'?workoutReceipts(replay.state):null;
+                if(!reference||reference.planId!==plan.id||!exact||
+                    JSON.stringify(exact.customCatalog)!==JSON.stringify(customCatalog)||
+                    replay.state.status!=='finished'||JSON.stringify(replay.state)!==JSON.stringify(snapshots[0])||
+                    priorReceipts?.status!=='receipts_ready'||
+                    !priorReceipts.receipts.some(r=>JSON.stringify(r)===JSON.stringify(reference)))
+                    return fail('EXACT_INDEPENDENT_PLANNED_PROGRESSION_SOURCE_REQUIRED',e.slotId);
+            }
             const priorMethodRow=reference?.planId===plan.id?plan.weeks.find(w=>w.id===reference.weekId)?.sessions
                 .find(s=>s.dayId===reference.dayId)?.exercises.find(x=>x.slotId===e.slotId&&x.exerciseId===e.exerciseId):null;
             // The subsequent canonical week is also a real boundary after

@@ -55,7 +55,7 @@ export async function openBrowserWorkspaceStore({indexedDB,ownership,authorityGu
             // All authoritative writes share this same IDB transaction scope.
             // A concurrent CAS either wins before the barrier's exact-source
             // check, or sees the durable barrier and cannot write.
-            if(mode==='readwrite'){
+            if(mode==='readwrite'||barrierOperation){
                 const gate=store.get(UPDATE_BARRIER);
                 gate.onsuccess=()=>{
                     try{
@@ -173,6 +173,9 @@ export async function openBrowserWorkspaceStore({indexedDB,ownership,authorityGu
         // Engine-owned primitive for a future reviewed update coordinator.
         // Caller must persist its random token in the verified update journal
         // BEFORE acquisition. Not wired to any UI or service worker yet.
+        async readAppUpdateBarrier(){
+            return transaction('readonly',(raw,store,finish,barrier)=>finish(barrier===undefined?null:structuredClone(barrier)),true);
+        },
         async acquireAppUpdateBarrier({expected,token}={}){
             expected=structuredClone(expected);
             if(!/^[a-f0-9]{64}$/.test(token??'')||!Number.isSafeInteger(expected?.revision)||

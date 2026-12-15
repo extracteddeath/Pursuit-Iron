@@ -2007,6 +2007,56 @@ test('ordinary renewed high-volume five-day ULPPL: exact 120-set maintenance Opt
     assert.deepEqual(w.plans[0].weeks.map(x=>x.audit.workingSets),[120,120,120,120]);
     assert.deepEqual(w.finishedWorkouts.slice(0,15),completed.finishedWorkouts);
     assert.deepEqual(w.coachingReceipts.slice(0,completed.coachingReceipts.length),completed.coachingReceipts);
+    // At the fully completed boundary, all 20 actual workouts (including
+    // the final renewed round) must be verified before copying anything.
+    const completedPlan=w.plans[0],completedSnapshot=structuredClone(w),
+        completedRequest={...chainRequest,expectedWorkspaceRevision:w.revision,expectedPlanRevision:completedPlan.revision,
+            newPlanId:'restart-completed-chain'};
+    const missingFinal=structuredClone(w);
+    missingFinal.finishedWorkouts=missingFinal.finishedWorkouts.filter(x=>x.workoutId!=='high-ordinary-19');
+    assert.notEqual((await reviewPlanOperation(missingFinal,completedRequest)).status,'operation_review');
+    const corruptFinal=structuredClone(w);
+    corruptFinal.coachingReceipts.at(-1).sets[0].reps++;
+    assert.notEqual((await reviewPlanOperation(corruptFinal,completedRequest)).status,'operation_review');
+    const completedReview=await reviewPlanOperation(w,completedRequest);
+    assert.equal(completedReview.status,'operation_review',JSON.stringify(completedReview).slice(0,3000));
+    assert.equal(completedReview.proposal.transition.sourceBoundary,'completed');
+    assert.equal(completedReview.proposal.transition.completedSourceWeeks,4);
+    assert.equal(completedReview.proposal.transition.maintenanceDecisionsReplayed,2);
+    assert.deepEqual(completedReview.proposal.transition.excludedRenewalWeekIds,[round.id,fourth.id]);
+    assert.deepEqual(completedReview.proposal.plan.weeks.map(x=>x.sessions),source.weeks.map(x=>x.sessions));
+    assert.ok(completedReview.proposal.plan.weeks.every(x=>x.status==='planned'&&x.audit.workingSets===120));
+    assert.deepEqual(w,completedSnapshot);
+    const appliedCompleted=await accept(w,completedReview);
+    assert.equal(appliedCompleted.status,'operation_applied_for_persistence',JSON.stringify(appliedCompleted).slice(0,3000));
+    assert.deepEqual(appliedCompleted.workspace.plans[0],completedPlan);
+    assert.deepEqual(appliedCompleted.workspace.finishedWorkouts,w.finishedWorkouts);
+    assert.deepEqual(appliedCompleted.workspace.coachingReceipts,w.coachingReceipts);
+    assert.equal((await restoreSavedConstruction(appliedCompleted.workspace.plans[1],EXERCISES)).status,'saved_construction_ready');
+    branch=structuredClone(w);
+    const completeDay=new Date(Date.parse(dates.at(-1)+'T12:00Z')+86400000).toISOString().slice(0,10);
+    const openCompleted=()=>createTrainingScreenSession(createBrowserTrainingController(restartStore),{
+        today:()=>completeDay,clock:()=>({wallMs:Date.parse(completeDay+'T15:00Z'),elapsedMs:0,timebaseId:'restart-completed'}),
+        newId:()=> 'restart-completed-'+(++restartSerial)});
+    let completedScreen=openCompleted();await completedScreen.read();await completedScreen.select(completedPlan.id);
+    const completedMounted=await completedScreen.reviewReconstruction({workspaceRevision:branch.revision,operation:'restart',
+        restartScope:'original_round',calendar:{mode:'flexible'}});
+    assert.equal(completedMounted.status,'operation_review',JSON.stringify(completedMounted).slice(0,3000));
+    assert.equal(completedMounted.proposal.transition.sourceBoundary,'completed');
+    assert.equal((await completedScreen.acceptPlanSettings({accepted:true,fingerprint:completedMounted.approvalFingerprint})).status,
+        'transaction_committed');
+    assert.deepEqual(branch.plans[0],completedPlan);assert.deepEqual(branch.finishedWorkouts,w.finishedWorkouts);
+    assert.deepEqual(branch.coachingReceipts,w.coachingReceipts);
+    branch=JSON.parse(JSON.stringify(branch));completedScreen=openCompleted();await completedScreen.read();
+    const completedUndo=await completedScreen.readPlanUndo({workspaceRevision:branch.revision});
+    assert.equal(completedUndo.status,'plan_undo_available',JSON.stringify(completedUndo));
+    assert.equal((await completedScreen.undoPlanSettings({workspaceRevision:branch.revision,operationId:completedUndo.operationId,
+        accepted:true})).status,'transaction_undone');
+    assert.deepEqual(branch.plans,w.plans);assert.deepEqual(branch.finishedWorkouts,w.finishedWorkouts);
+    assert.deepEqual(branch.coachingReceipts,w.coachingReceipts);
+    console.log('M3E_VERIFIED_COMPLETED_ORIGINAL_ROUND_RESTART',JSON.stringify({actualSourceWorkouts:20,originalWeeks:2,
+        completedSourceWeeks:4,weeklySets:120,replayedDecisions:2,missingFinalActualRefused:true,corruptFinalReceiptRefused:true,
+        sourcePreserved:true,newExactRecipe:true,coldUndo:true}));
     console.log('RENEWED_HIGH_VOLUME_ULPPL_CHAIN',JSON.stringify({actualWorkouts:trained.length,weeklySets:[120,120,120,120],
         exactRoster:true,directDoseRetained:true,twoReviewedDecisions:true,fullEvidenceWindows:true,missingEarlierActualRefused:true,
         optimize:true,refresh:true,historyUnchanged:true}));

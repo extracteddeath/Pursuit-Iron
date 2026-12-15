@@ -952,6 +952,34 @@ test('shared feedback F5 composes ordinary catalog dose and rest in either order
                 assert.ok(['operation_unchanged','operation_review'].includes(r.status),JSON.stringify({operation,reason:r.reason,detail:r.detail,retention:r.retentionAttempt}).slice(0,4000));
                 if(r.status==='operation_review')assert.deepEqual(r.proposal.plan.weeks[0].sessions[0].exercises[0],row);
             }
+            // Exact reset relinquishes only prescription ownership. The
+            // independently reviewed rest survives either composition order.
+            const resetRequest={operation:'reset_program_prescription',sourcePlanId:p.id,expectedWorkspaceRevision:w.revision,
+                expectedPlanRevision:p.revision,targetPolicyVersion:p.policyVersion,catalog:EXERCISES,
+                prescriptionReset:{weekId:week.id,dayId:week.sessions[0].dayId,slotId:row.slotId}};
+            const beforeReset=structuredClone(w),reset=await reviewPlanOperation(w,resetRequest);
+            assert.equal(reset.status,'operation_review',JSON.stringify({compound,order,reset}).slice(0,4000));
+            assert.deepEqual(w,beforeReset);
+            const restored=reset.proposal.plan.weeks[0].sessions[0].exercises[0],originalRow=original.plans[0].weeks[0].sessions[0].exercises[0];
+            assert.equal(restored.sets,originalRow.sets);assert.deepEqual(restored.prescription.reps,originalRow.prescription.reps);
+            assert.equal(restored.prescription.rir,originalRow.prescription.rir);assert.equal(restored.prescription.restSeconds,rest);
+            assert.equal(restored.reviewedPrescription,undefined);assert.ok(!restored.userOwned);
+            assert.ok(!reset.proposal.plan.weeks[0].protectedSlotIds.includes(row.slotId));
+            const forged=structuredClone(reset);forged.proposal.plan.weeks[0].sessions[0].exercises[0].prescription.rir=0;
+            forged.approvalFingerprint=await fingerprint(forged.proposal);
+            assert.equal((await accept(w,forged)).reason,'PROGRAM_RESET_REVIEW_CHANGED');
+            let persisted=structuredClone(w),writes=0;
+            const db={read:async()=>structuredClone(persisted),compareAndSwap:async(expected,next)=>{
+                if(expected.revision!==persisted.revision||expected.fingerprint!==await fingerprint(persisted))return false;
+                persisted=structuredClone(next);writes++;return true;
+            }};
+            assert.equal((await commitPlanReview(db,reset,{accepted:true,fingerprint:reset.approvalFingerprint},'reset-ordinary')).status,'transaction_committed');
+            assert.equal(writes,1);assert.deepEqual(persisted.history,w.history);
+            persisted=JSON.parse(JSON.stringify(persisted));
+            assert.equal((await undoPlanCommit(db,{operationId:'reset-ordinary',undoId:'undo-reset-ordinary',expectedWorkspaceRevision:persisted.revision,accepted:true})).status,'transaction_undone');
+            assert.deepEqual(persisted.plans,w.plans.map(x=>({...x,revision:x.revision+2})));
+            assert.deepEqual(persisted.history,w.history);assert.equal(writes,2);
+            console.log('M3E_ORDINARY_PRESCRIPTION_RESET',JSON.stringify({compound,order,exactCanonicalDose:true,restPreserved:true,ownershipReleased:true,forgedRefused:true,coldUndo:true}));
             console.log('M3E_COMPOSED_CATALOG_REST_DOSE',JSON.stringify({compound,order,sets:4,rest,actualReview:true,immutable:true,optimize:true,refresh:true}));
         }
     }

@@ -1,8 +1,8 @@
 // The builder's in-progress choices, shared by the Builder and BuilderAdvanced
 // routes so moving between them keeps the draft. In memory only: a reload
 // starts a new draft (the engine's builder draft store is not wired yet).
-export const builderDraft={state:null,adv:{}};
-export function resetBuilderDraft(){builderDraft.state=null;builderDraft.adv={};}
+export const builderDraft={state:null,adv:{},lifts:null};
+export function resetBuilderDraft(){builderDraft.state=null;builderDraft.adv={};builderDraft.lifts=null;}
 // Advanced fields map one-to-one onto normalizeBuilderChoices fields.
 export const ADV_DEFAULTS=Object.freeze({blockWeeks:null,volumeApproach:'balanced',barbellCap:2,allowSupersets:true,automaticPairing:'none',
     allowBodyweight:true,allowTricepsOnLower:true,strengthStyle:'top_backoff',includeWarmups:true,equipment:'full',

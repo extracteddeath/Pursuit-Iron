@@ -13,6 +13,7 @@ import {TodayScreen} from './screens/today.js';
 import {PrepScreen} from './screens/prep.js';
 import {PeakScreen} from './screens/peak.js';
 import {CycleScreen} from './screens/cycle.js';
+import {StrengthScreen} from './screens/strength.js';
 import {LibraryScreen} from './screens/library.js';
 import {BoardView} from './board.js';
 import {ADAPTERS,TABLET} from './adapters/index.js';
@@ -80,6 +81,7 @@ export function NextApp({session,initial,renderClassic,initialRoute}){
         onStarted:async()=>{await refresh();go('Workout');}});
     else if(route==='LibraryManage')body=h(LibraryScreen,{session,screen,go,onBack:()=>go('back'),onRefresh:refresh});
     else if(route==='CycleExplorer')body=h(CycleScreen,{session,screen,go,onBack:()=>go('back')});
+    else if(route==='StrengthPriorities')body=h(StrengthScreen,{onBack:()=>go('Builder',{resume:1})});
     else if(route==='PeakEvent')body=h(PeakScreen,{session,screen,onBack:()=>go('back'),onRefresh:refresh});
     else if(ADAPTERS[route]){
         const board=wide&&TABLET[route]?TABLET[route]:route;

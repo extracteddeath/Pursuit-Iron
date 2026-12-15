@@ -8,6 +8,7 @@ import {Adapter} from '../board.js';
 import {normalizeBuilderChoices,editBuilderTopology,builderDays,BUILDER_SPLITS} from '../../rewrite-engine/browser-builder-choices.mjs';
 import {methodPolicyForSplit,publicSplitName} from '../../modules/next-engine/method-policy.js';
 import {exerciseName,doseText} from '../models/today.mjs';
+import {placeLifts} from '../models/strength-lifts.mjs';
 import {builderDraft,resetBuilderDraft,ADV_DEFAULTS,EQUIPMENT_PRESETS} from '../models/builder-draft.mjs';
 
 const MUSCLES=[['Chest','chest'],['Lats','back'],['Upper back','traps'],['Side delts','side_delts'],['Rear delts','rear_delts'],['Biceps','biceps'],['Triceps','triceps'],
@@ -52,14 +53,17 @@ export class BuilderAdapter extends Adapter{
             ...(A.weeklyVolumeRamp==='flat'?{weeklyVolumeRamp:'flat'}:{}),...(A.maximumAccessorySets!=null?{maximumAccessorySets:A.maximumAccessorySets}:{}),
             ...(A.liveAdjustmentEnabled?{liveAdjustmentEnabled:true}:{}),...(A.adaptiveRestEnabled?{adaptiveRestEnabled:true}:{}),...(A.directSessionCaps?{directSessionCaps:{...A.directSessionCaps}}:{}),
             split:null,count:S.days,phases:named?[{phase:'hypertrophy_accumulation',weeks:NAMED_WEEKS[S.split]??6}]:phases.map(([phase,weeks])=>({phase,weeks:A.blockWeeks??weeks})),anchors:[],excludedExerciseIds:[]};
-        const goalBuilt=editBuilderTopology(base,S.split,S.days);
+        // Strength lifts step: our placement of the chosen main lifts, only where the
+        // engine hasn't seeded the family's own anchors.
+        const withLifts=q=>!named&&builderDraft.lifts&&!q.anchors.length?{...q,anchors:placeLifts(S.split,S.days,builderDraft.lifts).anchors}:q;
+        const goalBuilt=withLifts(editBuilderTopology(base,S.split,S.days));
         // Families the engine seeds with its own anchors and block (named methods,
         // Strength Full Body, SBD, Academy Prep, U/L Alternate …): when the goal's
         // phases don't fit, use the engine's own seeded single block instead.
         if(named||normalizeBuilderChoices(goalBuilt).status==='builder_ready')return goalBuilt;
-        const seeded=editBuilderTopology({...base,phases:[{phase:'hypertrophy_accumulation',weeks:A.blockWeeks??6}]},S.split,S.days);
+        const seeded=withLifts(editBuilderTopology({...base,phases:[{phase:'hypertrophy_accumulation',weeks:A.blockWeeks??6}]},S.split,S.days));
         if(normalizeBuilderChoices(seeded).status==='builder_ready')return seeded;
-        const program=editBuilderTopology({...base,operation:'create_program',phases:[{phase:'hypertrophy_accumulation',weeks:A.blockWeeks??6}]},S.split,S.days);
+        const program=withLifts(editBuilderTopology({...base,operation:'create_program',phases:[{phase:'hypertrophy_accumulation',weeks:A.blockWeeks??6}]},S.split,S.days));
         return normalizeBuilderChoices(program).status==='builder_ready'?program:goalBuilt;
     }
     async review(){

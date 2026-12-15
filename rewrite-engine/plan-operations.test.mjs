@@ -1189,6 +1189,60 @@ test('ordinary high-volume automatic same-dose edit replays the canonical recipe
         assert.deepEqual(proof.evidence.edited,[{weekId:week.id,slotId:row.slotId}]);
         assert.equal(proof.evidence.exactConstraints,true);
     }
+    // The same original 4-week profile must compose two different
+    // reviewed effort edits through the real screen-session transaction.
+    const first=plan.weeks[0],firstDay=first.sessions.find(d=>d.dayId===day.dayId),
+        firstRow=firstDay.exercises.find(e=>e.slotId===row.slotId);
+    assert.ok(firstRow);
+    const batchEdits=[{operation:'edit_program_prescription',prescriptionEdit:q.prescriptionEdit},
+        {operation:'edit_program_prescription',prescriptionEdit:{weekId:first.id,dayId:firstDay.dayId,slotId:firstRow.slotId,
+            sets:firstRow.sets,reps:firstRow.prescription.reps,rir:firstRow.prescription.rir===2?3:2}}];
+    let state=structuredClone(origin),writes=0,serial=0;
+    const store={read:async()=>structuredClone(state),compareAndSwap:async(expected,value)=>{
+        if(expected.revision!==state.revision||expected.fingerprint!==await fingerprint(state))return false;
+        state=structuredClone(value);writes++;return true;
+    }};
+    const {createTrainingScreenSession}=await import('./browser-training-screen.mjs');
+    const {createBrowserTrainingController}=await import('./browser-training-controller.mjs');
+    const open=()=>createTrainingScreenSession(createBrowserTrainingController(store),{today:()=> '2026-12-08',
+        clock:()=>({wallMs:Date.parse('2026-12-08T15:00Z'),elapsedMs:0,timebaseId:'exact-automatic-effort'}),
+        newId:()=> 'exact-automatic-effort-'+(++serial)});
+    const session=open();assert.equal((await session.read()).status,'training_screen_ready');
+    const preflight=await session.readProgramPrescriptionFit({workspaceRevision:state.revision,prescriptionEdits:batchEdits.map(e=>e.prescriptionEdit)});
+    assert.equal(preflight.status,'program_prescription_fit_ready');assert.deepEqual(preflight.results.map(r=>r.status),['fits','fits']);
+    const invalid=structuredClone(batchEdits);invalid[1].prescriptionEdit.sets=999;
+    const bad=await session.reviewPlanSettings({workspaceRevision:state.revision,kind:'edit_program_batch',batchEdits:invalid});
+    assert.equal(bad.reason,'PROGRAM_BATCH_STEP_UNRESOLVED');assert.equal(bad.detail.index,1);
+    assert.equal(writes,0);assert.deepEqual(state,origin);
+    const batch=await session.reviewPlanSettings({workspaceRevision:state.revision,kind:'edit_program_batch',batchEdits});
+    assert.equal(batch.status,'operation_review',JSON.stringify({reason:batch.reason,detail:batch.detail}).slice(0,3000));
+    const forged=structuredClone(batch);forged.proposal.plan.weeks[1].sessions.find(d=>d.dayId===day.dayId).exercises.find(e=>e.slotId===row.slotId).prescription.rir=0;
+    forged.approvalFingerprint=await fingerprint(forged.proposal);
+    assert.notEqual((await commitPlanReview(store,forged,{accepted:true,fingerprint:forged.approvalFingerprint},'forged-automatic')).status,'transaction_committed');
+    assert.equal(writes,0);
+    assert.equal((await session.acceptPlanSettings({accepted:true,fingerprint:batch.approvalFingerprint})).status,'transaction_committed');
+    assert.equal(writes,1);assert.equal(state.revision,origin.revision+1);
+    assert.deepEqual(state.plans[0].weeks.map(w=>w.audit.workingSets),plan.weeks.map(w=>w.audit.workingSets));
+    for(const operation of ['optimize','refresh']){
+        const check=await session.reviewReconstruction({workspaceRevision:state.revision,operation});
+        assert.equal(check.status,'operation_unchanged',JSON.stringify(check).slice(0,2000));
+        assert.equal(check.evidence?.edited?.length,2);
+    }
+    const beforeReset=structuredClone(state);
+    const reset=await session.reviewPlanSettings({workspaceRevision:state.revision,kind:'reset_program_prescription',
+        prescriptionReset:{weekId:week.id,dayId:day.dayId,slotId:row.slotId}});
+    assert.equal(reset.status,'operation_review',JSON.stringify({reason:reset.reason,detail:reset.detail}).slice(0,3000));
+    assert.equal((await session.acceptPlanSettings({accepted:true,fingerprint:reset.approvalFingerprint})).status,'transaction_committed');
+    assert.equal(writes,2);
+    assert.deepEqual(state.plans[0].weeks[1],plan.weeks[1]);
+    assert.deepEqual(state.plans[0].weeks[0],beforeReset.plans[0].weeks[0]);
+    state=JSON.parse(JSON.stringify(state));const cold=open();await cold.read();
+    const undo=await cold.readPlanUndo({workspaceRevision:state.revision});
+    assert.equal(undo.status,'plan_undo_available');
+    assert.equal((await cold.undoPlanSettings({workspaceRevision:state.revision,operationId:undo.operationId,accepted:true})).status,'transaction_undone');
+    assert.equal(writes,3);assert.deepEqual(state.plans,beforeReset.plans.map(p=>({...p,revision:p.revision+2})));
+    console.log('M3E_FOCUSED_AUTOMATIC_SCREEN_BATCH_RESET',JSON.stringify({twoEdits:true,preflight:true,forgedRefused:true,
+        invalidFinalZeroWrites:true,oneBatchCommit:true,oneResetCommit:true,coldResetUndo:true,exactDose:true}));
     // A modified request cannot use the exact saved proof.
     const altered=structuredClone(saved.construction);altered.input.days[0].maximumSeconds-=60;
     const different=await reviewPlanOperation(next,{operation:'optimize',sourcePlanId:p.id,expectedWorkspaceRevision:next.revision,

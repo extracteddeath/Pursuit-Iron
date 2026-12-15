@@ -196,3 +196,58 @@ test('linked percentage return uses one reviewed basis after long absence and ke
     assert.deepEqual(next,[[145,170,190],[145,145,145,145,145]]);
     console.log('LINKED_PERCENTAGE_INTERRUPTION_JOURNEY',JSON.stringify({original:250,returnBasis:212.5,next}));
 });
+
+
+test('actual registered Freestyle set discovers one atomic Beginner shared training max at 85 or 90 percent',async()=>{
+    const {reviewGymRegistryUpdate,applyGymRegistryUpdate}=await import('./gym-registry.mjs');
+    const {createBrowserTrainingController}=await import('./browser-training-controller.mjs');
+    const {createTrainingScreenSession}=await import('./browser-training-screen.mjs');
+    const {fingerprint}=await import('./plan-operations.mjs');
+    const {reviewSharedInitialPercentageDiscovery}=await import('./training-max.mjs');
+    let w=setup(),serial=0,elapsedMs=0;
+    const at=Date.parse('2026-12-01T12:00Z');
+    const gym={id:'g',label:'Synthetic gym',active:true,equipment:['barbell','bench','rack'],stocks:[{id:'stock',label:'Stock',inventory}],
+        movements:[{exerciseId:ids[0].exerciseId,defaultId:'bar',variants:[{id:'bar',label:'Bar',active:true,stockId:'stock',attachments:['none'],defaultAttachmentId:'none'}]}]};
+    const q={operationId:'shared-discovery-gym',expectedWorkspaceRevision:0,expectedRegistryRevision:0,defaultGymId:'g',gyms:[gym]};
+    const gr=await reviewGymRegistryUpdate(w,q);assert.equal(gr.status,'gym_registry_review');
+    w=(await applyGymRegistryUpdate(w,{request:q,review:gr,approval:{accepted:true,fingerprint:gr.approvalFingerprint}})).workspace;
+    const store={read:async()=>structuredClone(w),compareAndSwap:async(expected,next)=>{
+        if(expected.revision!==w.revision||expected.fingerprint!==await fingerprint(w))return false;
+        w=structuredClone(next);return true;
+    }};
+    const screen=createTrainingScreenSession(createBrowserTrainingController(store),{today:()=>dates[0],
+        clock:()=>({timebaseId:'shared-discovery',wallMs:at+elapsedMs,elapsedMs}),newId:()=> 'shared-discovery-'+(++serial)});
+    await screen.read();
+    const start=await screen.reviewFreestyleStart({workspaceRevision:w.revision,choices:[{exerciseId:ids[0].exerciseId,
+        gymId:'g',equipmentInstanceId:'bar',attachmentId:'none',targets:[{load:185,reps:5,rir:2,restSeconds:120,unit:'lb'}]}]});
+    assert.equal(start.status,'freestyle_issuance_review',JSON.stringify(start));
+    assert.equal((await screen.acceptFreestyleStart({accepted:true,review:start})).status,'training_ready');
+    const row=w.activeWorkout.rows[0],source={workoutId:w.activeWorkout.workoutId,rowId:row.id};
+    elapsedMs+=1000;assert.equal((await screen.event({workspaceRevision:w.revision,workoutRevision:w.activeWorkout.revision,
+        type:'complete',rowId:row.id,actual:{load:185,reps:5,rir:2,unit:'lb'}})).status,'training_ready');
+    const request=percent=>({...op(w,1).trainingMax,asOf:at+elapsedMs,discoverySource:source,trainingMaxPercent:percent});
+    const active=reviewSharedInitialPercentageDiscovery({workspace:w,plan:w.plans[0],request:request(85)});
+    assert.equal(active.status,'percentage_discovery_review',JSON.stringify(active));assert.equal(active.requiresWorkoutFinish,true);
+    elapsedMs+=1000;assert.equal((await screen.event({workspaceRevision:w.revision,workoutRevision:w.activeWorkout.revision,type:'finish'})).status,'training_ready');
+    w=JSON.parse(JSON.stringify(w));const before=structuredClone(w),args={workspaceRevision:w.revision,planId:'p',
+        scopeId:JSON.stringify(['b1',ids[0].exerciseId,'531beg-fsl-v1']),gymId:'g',equipmentInstanceId:'bar',attachmentId:'none',
+        mode:'shared_initialize',discoverySource:source};
+    const a=await screen.readPercentageDiscovery({...args,trainingMaxPercent:85}),b=await screen.readPercentageDiscovery({...args,trainingMaxPercent:90});
+    assert.equal(a.status,'percentage_discovery_review',JSON.stringify(a));assert.equal(b.status,'percentage_discovery_review',JSON.stringify(b));
+    assert.equal(a.proposedLoad,193.94);assert.equal(b.proposedLoad,205.35);assert.equal(a.forecasts.length,8);assert.deepEqual(w,before);
+    const bad=structuredClone(w);bad.coachingReceipts[0].sets[0].reps++;
+    assert.notEqual(reviewSharedInitialPercentageDiscovery({workspace:bad,plan:bad.plans[0],request:request(85)}).status,'percentage_discovery_review');
+    const wrong=await screen.reviewInitialPercentageBasis({...args,trainingMaxPercent:85,load:205.35});assert.notEqual(wrong.status,'operation_review');
+    const reviewed=await screen.reviewInitialPercentageBasis({...args,trainingMaxPercent:85,load:193.94});
+    assert.equal(reviewed.status,'operation_review',JSON.stringify(reviewed));assert.deepEqual(w,before);
+    const committed=await screen.acceptPlanSettings({accepted:true,fingerprint:reviewed.approvalFingerprint});
+    assert.equal(committed.status,'transaction_committed',JSON.stringify(committed));
+    w=JSON.parse(JSON.stringify(w));assert.equal(validTrainingMaxRegistry(w.plans[0]),true);
+    assert.deepEqual(w.plans[0].trainingMaxBases.map(b=>b.load),[193.94,193.94]);
+    assert.deepEqual(w.plans[0].trainingMaxBases[0].discovery,w.plans[0].trainingMaxBases[1].discovery);
+    assert.deepEqual(w.coachingReceipts,before.coachingReceipts);
+    const main=issue(w,0);assert.equal(main.status,'training_ready',JSON.stringify(main));
+    const fsl=issue(finish(main.workspace,0,'normal'),1);assert.equal(fsl.status,'training_ready',JSON.stringify(fsl));
+    console.log('M3E_SHARED_INITIAL_DISCOVERY',JSON.stringify({source:185,reps:5,rir:2,percent85:a.proposedLoad,percent90:b.proposedLoad,
+        linked:true,actualBothIssued:true,coldReplay:true,corruptSourceRefused:true}));
+});

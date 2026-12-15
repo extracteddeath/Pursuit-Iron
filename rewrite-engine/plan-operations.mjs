@@ -24,7 +24,7 @@ import {planCycle} from './phase-policy.mjs';
 import {planAutomaticCycle,compileAutomaticIntent} from './automatic-intent.mjs';
 import {authoredTechnique} from './constructive-retention.mjs';
 import {visitPrescription,realizePrescriptionRows,reviewedAccessoryRest,validReviewedRest,validReviewedPersonalMethodRest,reviewedProgramPrescription,personalExerciseOrderEditable,personalAuthoredRestEditable,personalMethodSwitchBounds} from './prescription-policy.mjs';
-import {executablePredecessor,catalogWeekContract,catalogExerciseEligible} from './catalog-contract.mjs';
+import {executablePredecessor,catalogWeekContract,catalogExerciseEligible,catalogDirectCredit} from './catalog-contract.mjs';
 import {auditConstructedWeek} from './construct-week.mjs';
 import {reviewSupersetOpportunities,samePairIntentAfterDoseChange,normalizePairs,validateCatalogPairs} from './pair-policy.mjs';
 
@@ -1729,6 +1729,19 @@ async function reviewProgramTopologyEdit(workspace,request,source,cache=null){
             return fail('TOPOLOGY_DOSE_TIME_OR_CONSTRAINT_REVIEW_REQUIRED',{reason:'EXACT_ADDITION_HARD_CAP'});
         const p=visitPrescription(ex,'hypertrophy_isolation',phase.phase);
         if(!p)return fail('TOPOLOGY_ADDITION_PRESCRIPTION_UNAVAILABLE');
+        // An exact addition cannot alter any other executable row. Refuse
+        // impossible destinations before allocating a full cycle. Use only
+        // immutable explicit maximums (not predecessor-derived minimums or
+        // preferences), and the no-pair visit's exact incremental clock.
+        // Passing these necessary checks is NOT an eligibility result:
+        // full construction, independent audit and workspace validation
+        // below remain mandatory for every possible candidate.
+        const cost=45+q.sets*(ex.flags.unilateral?70:35)+(q.sets-1)*p.restSeconds;
+        const hardDirect=construction.input.athleteDoseBounds.filter(t=>t.id.startsWith('direct.'))
+            .map(t=>({id:t.id,max:t.max,added:catalogDirectCredit(ex,t.id.slice(7))*q.sets})).filter(t=>t.added>0);
+        if(block.some(w=>w.audit.days.some(d=>d.dayId===q.dayId&&d.seconds+cost>day.maximumSeconds)||
+            hardDirect.some(t=>w.audit.ledgers.some(l=>l.id===t.id&&l.max===t.max&&l.actual+t.added>t.max))))
+            return fail('TOPOLOGY_DOSE_TIME_OR_CONSTRAINT_REVIEW_REQUIRED',{reason:'EXACT_ADDITION_TIME_OR_DIRECT_CAP'});
         phase.visits.push({id:q.slotId,dayId:q.dayId,exerciseId:q.exerciseId,requiredSets:q.sets,minimumVisitSets:q.sets,maximumSets:q.sets,
             role:'hypertrophy_isolation',activeSeconds:ex.flags.unilateral?70:35,setupSeconds:45,restSeconds:p.restSeconds});
     }else{

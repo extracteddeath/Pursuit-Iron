@@ -1580,9 +1580,12 @@ async function reviewAutomaticTopologyEdit(workspace,request,source,saved,cache=
         source.weeks.some(w=>w.blockId!==q.blockId)||source.preferences.automaticPairing&&source.preferences.automaticPairing!=='none')
         return fail('EXACT_UNISSUED_ORDINARY_TOPOLOGY_BLOCK_REQUIRED');
     const baseline=cache?.baseline??rebuildReviewedAutomaticTopology(oldConstruction.input);
-    if(baseline.status!=='cycle_constructed_for_review'||baseline.proposal.weeks.length!==source.weeks.length||
-        source.weeks.some((w,i)=>!sameAutomaticTopologyWeek(w,baseline.proposal.weeks[i])))
-        return fail('EXACT_AUTOMATIC_TOPOLOGY_SOURCE_RECONSTRUCTION_REQUIRED',baseline.reason??null);
+    if(!cache?.sourceVerified){
+        if(baseline.status!=='cycle_constructed_for_review'||baseline.proposal.weeks.length!==source.weeks.length||
+            source.weeks.some((w,i)=>!sameAutomaticTopologyWeek(w,baseline.proposal.weeks[i])))
+            return fail('EXACT_AUTOMATIC_TOPOLOGY_SOURCE_RECONSTRUCTION_REQUIRED',baseline.reason??null);
+        if(cache)cache.sourceVerified=true;
+    }
     const construction=structuredClone(oldConstruction);
     construction.input.reviewedTopologyEdits=[...(construction.input.reviewedTopologyEdits??[]),structuredClone(q)];
     const rebuilt=rebuildReviewedAutomaticTopology(construction.input,cache?.automatic);
@@ -1606,6 +1609,10 @@ async function reviewAutomaticTopologyEdit(workspace,request,source,saved,cache=
     next.revision++;next.constructionRecipe=await captureConstructionRecipe(next,construction);
     if(!validateWorkspace({...workspace,plans:workspace.plans.map(p=>p.id===next.id?next:p)}))
         return fail('INVALID_PROGRAM_TOPOLOGY_WORKSPACE');
+    // Discovery has no approval envelope: all destination checks and the
+    // independent executable audit above still run. Save builds and hashes
+    // a fresh approval envelope with no private discovery cache.
+    if(cache?.discovery)return {status:'topology_candidate_eligible'};
     return envelopeReview(workspace,request,source,next,diff,source.weeks.map(w=>w.id),
         {topologyEditRequest:structuredClone(request),exactCanonicalReconstruction:true,recipeUpdated:true,ordinaryAutomatic:true});
 }
@@ -1698,9 +1705,12 @@ async function reviewProgramTopologyEdit(workspace,request,source,cache=null){
     const sameBuilt=(old,built)=>!!built&&same(executable(old),executable(built))&&
         same(auditSorted(old.audit),auditSorted(built.audit))&&same(old.rows,built.rows)&&
         same(old.constructionLimits,built.constructionLimits)&&same(old.doseContinuity??null,built.doseContinuity??null);
-    if(baseline.status!=='cycle_constructed_for_review'||baseline.proposal.weeks.length!==source.weeks.length||
-        source.weeks.some((w,i)=>!sameBuilt(w,baseline.proposal.weeks[i])))
-        return fail('EXACT_TOPOLOGY_SOURCE_RECONSTRUCTION_REQUIRED');
+    if(!cache?.sourceVerified){
+        if(baseline.status!=='cycle_constructed_for_review'||baseline.proposal.weeks.length!==source.weeks.length||
+            source.weeks.some((w,i)=>!sameBuilt(w,baseline.proposal.weeks[i])))
+            return fail('EXACT_TOPOLOGY_SOURCE_RECONSTRUCTION_REQUIRED');
+        if(cache)cache.sourceVerified=true;
+    }
     const visit=phase.visits.find(v=>v.id===q.slotId);
     if(q.action==='add'){
         const ex=catalog.find(e=>e.id===q.exerciseId),day=phase.days.find(d=>d.id===q.dayId);
@@ -1762,6 +1772,7 @@ async function reviewProgramTopologyEdit(workspace,request,source,cache=null){
     next.revision++;next.constructionRecipe=await captureConstructionRecipe(next,construction);
     if(!validateWorkspace({...workspace,plans:workspace.plans.map(p=>p.id===next.id?next:p)}))
         return fail('INVALID_PROGRAM_TOPOLOGY_WORKSPACE');
+    if(cache?.discovery)return {status:'topology_candidate_eligible'};
     return envelopeReview(workspace,request,source,next,diff,block.map(w=>w.id),
         {topologyEditRequest:structuredClone(request),exactCanonicalReconstruction:true,recipeUpdated:true});
 }
@@ -1782,7 +1793,7 @@ export async function readProgramTopologyOptions(workspace,request={},catalog){
     if(saved.status!=='saved_construction_ready')return fail(saved.reason??'SAVED_CONSTRUCTION_REVIEW_REQUIRED');
     const input=saved.construction.input,actualCatalog=input.catalog,phase=input.phases.find(p=>p.id===blockId);
     if(!phase)return fail('EXACT_TOPOLOGY_BLOCK_RECIPE_REQUIRED');
-    const cache={saved};
+    const cache={saved,discovery:true,sourceVerified:false};
     if(saved.construction.kind==='automatic'){
         const reference=structuredClone(input);delete reference.reviewedTopologyEdits;
         cache.automatic={compiled:compileAutomaticIntent(reference),built:planAutomaticCycle(reference)};
@@ -1790,10 +1801,14 @@ export async function readProgramTopologyOptions(workspace,request={},catalog){
     }else cache.baseline=planCycle(input);
     const base={operation:'edit_program_topology',sourcePlanId:source.id,expectedWorkspaceRevision:workspace.revision,
         expectedPlanRevision:source.revision,targetPolicyVersion:source.policyVersion,catalog:actualCatalog};
+    const checked=new Map();
     const check=async edit=>{
+        const id=JSON.stringify(edit);
+        if(checked.has(id))return checked.get(id);
         const result=await reviewProgramTopologyEdit(workspace,{...base,topologyEdit:edit},source,cache);
-        return result.status==='operation_review'?{eligible:true,topologyEdit:edit}:
+        const option=result.status==='topology_candidate_eligible'?{eligible:true,topologyEdit:edit}:
             {eligible:false,reason:result.reason??'TOPOLOGY_REVIEW_REQUIRED'};
+        checked.set(id,option);return option;
     };
     const ids=new Set(source.weeks.flatMap(w=>w.sessions.flatMap(d=>d.exercises.map(e=>e.slotId))));
     const newSlot=(dayId,exerciseId)=>{

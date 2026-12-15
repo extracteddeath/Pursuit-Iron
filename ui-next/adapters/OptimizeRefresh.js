@@ -7,6 +7,7 @@
 //   says so and changes nothing. A stale accept opens the "Out of date" state.
 import {Adapter} from '../board.js';
 import {undoLatestPlanChange} from '../models/plan-undo.mjs';
+import {exerciseName} from '../models/today.mjs';
 
 const words=r=>String(r??'').toLowerCase().replace(/_/g,' ');
 const cap=t=>t.charAt(0).toUpperCase()+t.slice(1);
@@ -70,7 +71,7 @@ export class OptimizeRefreshAdapter extends Adapter{
             rsRows:S.orig?(t=>[{k:'New',v:'a copy of the original '+(t?.originalRoundWeeks??'?')+'-week round, active from your next workout'},
                 {k:'Not included',v:(t?.excludedRenewalWeekIds?.length??0)+' later week'+((t?.excludedRenewalWeekIds?.length??0)===1?'':'s')+' Auto Coach added as renewals'},
                 {k:'This one',v:'kept in your library'+(t?.sourceHistoryPreserved?' · every workout kept':'')},
-                ...(t?.pendingFutureIntent?[{k:'Saved draft',v:'stays on this program; not copied'+(d=>d?' ('+Object.keys(d.proposed??{}).map(x=>x==='minutes'?'session '+d.before?.minutes+' → '+d.proposed.minutes+' min':x==='excludedExerciseIds'?'never suggest: '+((d.proposed.excludedExerciseIds??[]).join(', ')||'none'):x).join(' · ')+')':'')(t.pendingFutureIntent)}]:[])])(S.r?.proposal?.transition):
+                ...(t?.pendingFutureIntent?[{k:'Saved draft',v:'stays on this program; not copied'+(d=>d?' ('+Object.keys(d.proposed??{}).map(x=>x==='minutes'?'session '+d.before?.minutes+' → '+d.proposed.minutes+' min':x==='excludedExerciseIds'?'never suggest: '+((d.proposed.excludedExerciseIds??[]).map(id=>exerciseName(this.screen,id)).join(', ')||'none'):x).join(' · ')+')':'')(t.pendingFutureIntent)}]:[])])(S.r?.proposal?.transition):
                 [{k:'New',v:'a fresh copy, active from your next workout'},{k:'This one',v:'kept in your library · every workout kept'},...this.rows(S.r).slice(0,1)],
             a:{b0:()=>void this.review('optimize'),b1:()=>void this.review('refresh'),b2:()=>void this.review('restart'),
                 b3:()=>S.dupArm?void this.apply():void this.review('duplicate'),

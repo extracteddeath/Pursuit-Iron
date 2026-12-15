@@ -1781,4 +1781,62 @@ test('independent guided Custom compound and isolation roster preserves advanced
     console.log('M3E_INDEPENDENT_RECURRENT_PHASE_ROTATION',JSON.stringify({actualWorkouts:42,actualSets:1056,
         weeklySets:w.plans[0].weeks.map(w=>w.audit.workingSets),phaseDecisions:4,recurrent,
         actualEvidence:true,exactAuthoredProgramming:true,explicitConsent:true,optimizeRefresh:true}));
+    // Separate branch from the first accepted peak exit. Actual hard
+    // misses in both resumed hypertrophy weeks trigger reviewed recovery,
+    // exact productive restoration and a fresh evidence bridge before S.
+    w=structuredClone(exitCommitted);
+    const previousPeakApprovals=peakRestorationApprovals;
+    for(const [i,weekDates] of copyDates.slice(2).entries())for(const [j,date] of weekDates.entries())
+        train(date,'independent-rotation-recovery-trigger-'+i+'-'+j,{peakRestoring:i===0,miss:true,trainingPlanId:guidedPeakId});
+    assert.equal(peakRestorationApprovals-previousPeakApprovals,24);
+    const recoveryRotation=[];
+    for(const [index,step] of [
+        {action:'review_recovery_week',sets:48,dates:peakCopyDates[0]},
+        {action:'review_productive_restoration',sets:96,dates:peakCopyDates[1]},
+        {action:'review_evidence_maintenance',sets:96,dates:peakCopyDates[2]}].entries()){
+        const before=structuredClone(w),day=step.dates[0],screen=finiteOpen(day);
+        await screen.read();await screen.select(guidedPeakId);
+        const reviewed=await screen.reviewNextBlock({workspaceRevision:w.revision});
+        assert.equal(reviewed.status,'renewal_review_ready',JSON.stringify({step,reviewed}).slice(0,6000));
+        assert.equal(reviewed.action,step.action);assert.equal(reviewed.mayAutoApply,false);
+        const proposed=reviewed.review.proposal.plan.weeks.at(-1);
+        assert.equal(proposed.audit.workingSets,step.sets);
+        assert.equal((await screen.acceptPlanSettings({accepted:true,fingerprint:reviewed.review.approvalFingerprint})).status,'transaction_committed');
+        await finiteChecks(day,guidedPeakId);
+        const committed=structuredClone(w);w=JSON.parse(JSON.stringify(w));
+        const cold=finiteOpen(day);await cold.read();
+        const undo=await cold.readPlanUndo({workspaceRevision:w.revision});assert.equal(undo.status,'plan_undo_available');
+        assert.equal((await cold.undoPlanSettings({workspaceRevision:w.revision,operationId:undo.operationId,accepted:true})).status,'transaction_undone');
+        assert.deepEqual(w.plans,before.plans.map(p=>({...p,revision:p.revision+2})));
+        assert.deepEqual(w.finishedWorkouts,before.finishedWorkouts);
+        assert.deepEqual(w.coachingReceipts,before.coachingReceipts);
+        w=committed;
+        const priorApprovals=restorationApprovals;
+        for(const [j,date] of step.dates.entries())train(date,'independent-rotation-recovery-'+index+'-'+j,{restoring:index===1,trainingPlanId:guidedPeakId});
+        assert.equal(restorationApprovals-priorApprovals,index===1?24:0);
+        recoveryRotation.push({action:step.action,sets:step.sets,workouts:3,coldUndo:true,optimizeRefresh:true});
+    }
+    const beforePhase=structuredClone(w),day=peakCopyDates[3][0],screen=finiteOpen(day);
+    await screen.read();await screen.select(guidedPeakId);
+    const reviewed=await screen.reviewNextBlock({workspaceRevision:w.revision});
+    assert.equal(reviewed.status,'renewal_review_ready',JSON.stringify(reviewed).slice(0,6000));
+    assert.equal(reviewed.action,'review_next_phase');assert.equal(reviewed.mayAutoApply,false);
+    assert.deepEqual(reviewed.review.proposal.plan.weeks.slice(-2).map(x=>x.sessions),beforePhase.plans[0].weeks.slice(2,4).map(x=>x.sessions));
+    const nextRequest=reviewed.review.proposal.transition.coachPhaseRequest;
+    for(const index of [8,9,10]){
+        const forged=structuredClone(w),changed=forged.plans[0].weeks[index];
+        if(changed.coachRecoveryDecision)changed.coachRecoveryDecision.nativeReplay.constraintsFingerprint='0'.repeat(64);
+        else changed.coachMaintenanceDecision.templateFingerprint='0'.repeat(64);
+        assert.notEqual((await reviewPlanOperation(forged,nextRequest)).status,'operation_review');
+    }
+    assert.equal((await screen.acceptPlanSettings({accepted:true,fingerprint:reviewed.review.approvalFingerprint})).status,'transaction_committed');
+    await finiteChecks(day,guidedPeakId);
+    for(const [i,weekDates] of peakCopyDates.slice(3,5).entries())for(const [j,date] of weekDates.entries())
+        train(date,'independent-rotation-recovery-strength-'+i+'-'+j,{trainingPlanId:guidedPeakId});
+    assert.equal(w.finishedWorkouts.length,39);assert.equal(w.coachingReceipts.reduce((n,r)=>n+r.sets.length,0),1008);
+    assert.deepEqual(w.finishedWorkouts.slice(0,beforePhase.finishedWorkouts.length),beforePhase.finishedWorkouts);
+    assert.deepEqual(w.coachingReceipts.slice(0,beforePhase.coachingReceipts.length),beforePhase.coachingReceipts);
+    console.log('M3E_INDEPENDENT_ROTATION_WITH_RECOVERY',JSON.stringify({actualWorkouts:39,actualSets:1008,
+        weeklySets:w.plans[0].weeks.map(x=>x.audit.workingSets),phaseDecisions:2,recoveryRotation,
+        restoredThenAdvanced:true,forgedInterludeRefused:true,explicitConsent:true,optimizeRefresh:true}));
 });

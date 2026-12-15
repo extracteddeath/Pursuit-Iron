@@ -41,11 +41,18 @@ jobs:
           grep -F '# M3E_STALE_INITIAL_TRAINING_MAX_REVIEW ' "$RUNNER_TEMP/prototype-max-policy.log"
           grep -F '# M3E_STALE_INITIAL_TRAINING_MAX_REPLACEMENT ' "$RUNNER_TEMP/prototype-max-policy.log"
           test "$(grep -Fc '# M3E_SAME_WORKOUT_TRAINING_MAX_FRACTION ' "$RUNNER_TEMP/prototype-max-policy.log")" = 2
+      - name: Actual individual and linked reviewed renewal fractions
+        run: |
+          set -o pipefail
+          node --test --test-name-pattern='reviewed 85/90 individual 531 renewal|linked Beginner 85/90 renewal' rewrite-engine/training-max.test.mjs rewrite-engine/supplemental-basis.test.mjs | tee "$RUNNER_TEMP/prototype-renewal-fraction.log"
+          grep -F '# M3E_REVIEWED_INDIVIDUAL_RENEWAL_PERCENT ' "$RUNNER_TEMP/prototype-renewal-fraction.log"
+          grep -F '# M3E_REVIEWED_SHARED_RENEWAL_PERCENT ' "$RUNNER_TEMP/prototype-renewal-fraction.log"
       - name: Independent authored exercise definition and actual Freestyle acceptance
         run: |
           set -o pipefail
           node --test rewrite-engine/independent-exercise-definition.test.mjs rewrite-engine/training-profile.test.mjs | tee "$RUNNER_TEMP/prototype-independent-exercise.log"
           grep -F '# M3E_INDEPENDENT_CUSTOM_EXERCISE ' "$RUNNER_TEMP/prototype-independent-exercise.log"
+          grep -F '# M3E_INDEPENDENT_PLANNED_ISOLATION ' "$RUNNER_TEMP/prototype-independent-exercise.log"
       - name: Relative Coach proposal ceiling read
         run: |
           set -o pipefail
@@ -53,6 +60,9 @@ jobs:
           grep -F '# M3E_RELATIVE_COACH_PROPOSAL_PREVIEW ' "$RUNNER_TEMP/prototype-relative-coach.log"
           grep -F '# M3E_RELATIVE_COACH_CANDIDATE_GATE ' "$RUNNER_TEMP/prototype-relative-coach.log"
           grep -F '# M3E_PERSISTED_COACH_PROPOSAL_SIZE ' "$RUNNER_TEMP/prototype-relative-coach.log"
+          grep -F '# M3E_AUTOMATIC_MINOR_COACH_COMMITTED ' "$RUNNER_TEMP/prototype-relative-coach.log"
+          grep -F '# M3E_AUTOMATIC_MINOR_BOUNDARY_COMMAND ' "$RUNNER_TEMP/prototype-relative-coach.log"
+          test "$(grep -Fc '# M3E_NEW_SYNTHETIC_FIXTURE_MOUNT ' "$RUNNER_TEMP/prototype-relative-coach.log")" = 3
       - name: Pairing, average drafts and reviewed tuning
         run: |
           set -o pipefail

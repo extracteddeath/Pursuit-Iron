@@ -90,9 +90,55 @@ async function liveAdviceProposal(stage){
         nextIdPrefix:'fixture-live-advice-mounted-'};
 }
 
+
+// The event UI must see the genuine productive peak and unfinished taper,
+// not a fabricated block or a calendar edited behind the engine's back.
+async function peakEventFixture(stage){
+    if(!['choices_available','date_conflict'].includes(stage))throw Error('Unknown peak event fixture stage');
+    const fixture=await runTerminalPeakJourney({stopAt:'taper_pending'});
+    let w=fixture.workspace,serial=0;
+    const store={read:async()=>structuredClone(w),compareAndSwap:async(expected,next)=>{
+        if(expected.revision!==w.revision||expected.fingerprint!==await fingerprint(w))return false;
+        w=structuredClone(next);return true;
+    }};
+    const screen=createTrainingScreenSession(createBrowserTrainingController(store),{
+        today:()=>fixture.today,clock:()=>fixture.clock,newId:()=> 'peak-event-export-'+(++serial)});
+    const original=structuredClone(w),mounted=await screen.read();
+    assert.equal(mounted.status,'training_screen_ready');
+    assert.equal(w.finishedWorkouts.length,20);
+    const choices=mounted.view.peakEventChoices;
+    const choice=choices.find(x=>x.blockId===w.plans[0].weeks.at(-1).blockId);
+    assert.ok(choice?.exerciseIds.includes('barbell_bench'),JSON.stringify(choices));
+    assert.deepEqual(w,original);
+    const request={action:'set',blockId:choice.blockId,date:fixture.today,
+        kind:'strength_test',exerciseIds:['barbell_bench'],minimumRestDays:2};
+    const forecast=w.plans[0].calendar.entries.filter(e=>e.status==='planned').map((e,i)=>({
+        sessionId:e.id,date:new Date(Date.parse(fixture.today+'T00:00Z')+i*86400000).toISOString().slice(0,10)}));
+    if(stage==='date_conflict'){
+        const review=await screen.reviewPlanSettings({workspaceRevision:w.revision,kind:'peak_event',peakEvent:request});
+        assert.equal(review.status,'operation_review',JSON.stringify(review).slice(0,2000));
+        assert.deepEqual(w,original);
+        const committed=await screen.acceptPlanSettings({accepted:true,fingerprint:review.approvalFingerprint});
+        assert.equal(committed.status,'transaction_committed',JSON.stringify(committed).slice(0,2000));
+        assert.deepEqual(w.plans[0].weeks,original.plans[0].weeks);
+        assert.deepEqual(w.plans[0].calendar,original.plans[0].calendar);
+        assert.deepEqual(w.finishedWorkouts,original.finishedWorkouts);
+        assert.deepEqual(w.coachingReceipts,original.coachingReceipts);
+        const assessment=await screen.readPeakForecast({workspaceRevision:w.revision,forecast});
+        assert.equal(assessment.status,'peak_event_review',JSON.stringify(assessment));
+        assert.equal(assessment.state,'review_required');
+        assert.ok(assessment.conflicts.some(c=>c.kind==='TRAINING_INSIDE_REST_WINDOW'));
+        assert.equal(assessment.testAutomaticallyAuthorized,false);
+    }
+    return {...fixture,scenario:'peak_event',stage,nextIdPrefix:'fixture-peak-event-mounted-',
+        workspace:structuredClone(w),workspaceFingerprint:await fingerprint(w),
+        peakEventRequest:request,peakEventForecast:forecast};
+}
+
 export async function buildAcceptanceFixture(scenario,stage){
     if(typeof stage!=='string'||!stage)throw Error('A concrete fixture stage is required');
-    const result=scenario==='live_advice'?await liveAdviceProposal(stage):
+    const result=scenario==='peak_event'?await peakEventFixture(stage):
+        scenario==='live_advice'?await liveAdviceProposal(stage):
         scenario==='automatic_minor'?await runAutomaticMinorCoachJourney({stopAt:stage}):
         scenario==='injury_return'?await runInjuryReturnJourney({stopAt:stage}):
         scenario==='stale_tm'?await runStaleTrainingMaxJourney({stopAt:stage}):

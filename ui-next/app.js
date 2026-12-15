@@ -12,6 +12,7 @@ import {Frame,NavBar,Snackbar,Scroll,DetailBar,Note} from './kit.js';
 import {TodayScreen} from './screens/today.js';
 import {PrepScreen} from './screens/prep.js';
 import {PeakScreen} from './screens/peak.js';
+import {CycleScreen} from './screens/cycle.js';
 import {BoardView} from './board.js';
 import {ADAPTERS,TABLET} from './adapters/index.js';
 import {readTheme} from './theme.js';
@@ -76,6 +77,7 @@ export function NextApp({session,initial,renderClassic,initialRoute}){
     else if(route==='Themes')body=h(ThemesScreen,{onBack:()=>go('back')});
     else if(route==='WorkoutPrep')body=h(PrepScreen,{session,screen,initialMinutes:params.minutes??null,onBack:()=>go('back'),onRefresh:refresh,
         onStarted:async()=>{await refresh();go('Workout');}});
+    else if(route==='CycleExplorer')body=h(CycleScreen,{session,screen,go,onBack:()=>go('back')});
     else if(route==='PeakEvent')body=h(PeakScreen,{session,screen,onBack:()=>go('back'),onRefresh:refresh});
     else if(ADAPTERS[route]){
         const board=wide&&TABLET[route]?TABLET[route]:route;

@@ -1,0 +1,304 @@
+// Program editor — prototype DayEditor, hand-ported; replaces the Program board.
+// Lessons from the old web editor (free-text cells): there's no typing. Every
+// value is a bounded stepper or chip, so you can't enter a blank or broken
+// value. Nothing is saved while you edit. Each change says which weeks it
+// covers, and Save reports per week what was saved and what the program kept.
+//
+// Engine contracts (all reviewed; the UI never writes the plan itself):
+//   sets / reps / RIR / method → reviewPlanSettings('edit_program_prescription') per week
+//   rest                       → reviewPlanSettings('edit_program_rest') per week
+//   order (one step)           → reviewPlanSettings('reorder_exercises') per week
+//   pair / unpair              → reviewPlanSettings('edit_exercise_pair', scope block|week)
+//   replace                    → readExerciseAlternatives → reviewSavedExerciseSwap
+// The engine edits one week per operation. "Rest of block" runs one review per
+// unissued week, last week first. A review is accepted only if it is exactly
+// the change shown here. Anything else is not applied and stays in the draft
+// with its reason.
+// Bounds: manualProgramPrescriptionBounds / personalExerciseOrderEditable /
+// programRestEditable. Main, percentage and top-set rows stay locked, with the
+// reason shown.
+import {createElement as h,Fragment,useEffect,useMemo,useRef,useState} from 'react';
+import {DetailBar,Scroll,Overline,Grp,Li,Note,Chips,Segmented,Button,OutlineButton,Sheet,Footer,Snackbar} from '../kit.js';
+import {manualProgramPrescriptionBounds,personalExerciseOrderEditable} from '../../rewrite-engine/prescription-policy.mjs';
+import {programRestEditable} from '../../rewrite-engine/plan-operations.mjs';
+import {planCustomCatalog} from '../../rewrite-engine/custom-exercise-catalog.mjs';
+import {EXERCISES} from '../../modules/next-engine/exercise-db.js';
+import {publicSplitName} from '../../modules/next-engine/method-policy.js';
+import {exerciseName,sessionTitle,METHODS} from '../models/today.mjs';
+import {undoLatestPlanChange} from '../models/plan-undo.mjs';
+
+const fmt=s=>Math.floor(s/60)+':'+String(s%60).padStart(2,'0');
+const words=r=>String(r??'').toLowerCase().replace(/_/g,' ');
+const range=([a,b])=>a===b?String(a):a+'–'+b;
+const WHY={
+    PROGRAM_PRESCRIPTION_OUTSIDE_REVIEWED_POLICY:'outside what this lift allows that week',
+    PROGRAM_PRESCRIPTION_DOSE_OR_TIME_REVIEW_REQUIRED:'would change that week\'s volume or time beyond what it allows',
+    PROGRAM_PRESCRIPTION_FUTURE_DOSE_REVIEW_REQUIRED:'later weeks build on this week\'s volume',
+    PROGRAM_PRESCRIPTION_UNCHANGED:'already set that way',
+    PROGRAM_REST_SLOT_PROTECTED:'rest is fixed for this lift',
+    ORDINARY_ADJACENT_ISOLATION_ORDER_REQUIRED:'only accessories can swap places with a neighbour',
+    SUPERSET_INCOMPATIBLE_VISITS:'these two can\'t be done back to back (same equipment or muscles)',
+    REVIEWED_EXERCISE_ORDER_PAIR_REVIEW_REQUIRED:'this day\'s order was changed by hand; pair before reordering',
+    UNPROTECTED_PLANNED_HYPERTROPHY_SLOT_REQUIRED:'this lift was set by hand, so it can\'t be replaced here',
+    ACTIVE_WORKOUT_LOCK:'finish your workout first',SWAP_VIEW_STALE_OR_ACTIVE:'finish your workout first',
+    DIFFERENT_CHANGE:'the program proposed a different change than this one'};
+const why=r=>WHY[r]??words(r);
+const sameArr=(a,b)=>a.length===b.length&&a.every((x,i)=>x===b[i]);
+
+export function ProgramEditorScreen({session,screen,onBack,onRefresh}){
+    const plan=screen.view?.plan,catalog=useMemo(()=>plan?planCustomCatalog(plan,EXERCISES)??EXERCISES:EXERCISES,[plan]);
+    const personal=!!plan&&!!planCustomCatalog(plan,EXERCISES);
+    const first=plan?.weeks.find(w=>w.status==='planned');
+    const block=first?plan.weeks.filter(w=>w.blockId===first.blockId&&w.status==='planned'):[];
+    const [wi,setWi]=useState(0),[di,setDi]=useState(0),[draft,setDraft]=useState([]),[open,setOpen]=useState(null),[sheet,setSheet]=useState(null);
+    const [busy,setBusy]=useState(''),[err,setErr]=useState(''),[result,setResult]=useState(null),[snack,setSnack]=useState(''),[changed,setChanged]=useState(false);
+    const rev=useRef(screen.workspaceRevision),ours=useRef(false);
+    // Someone else changed the plan (Coach, another tab) while a draft is open.
+    useEffect(()=>{if(screen.workspaceRevision!==rev.current){if(!ours.current&&draft.length)setChanged(true);rev.current=screen.workspaceRevision;ours.current=false;}},[screen.workspaceRevision]);
+    if(!plan||!block.length)return h('div',{className:'nx-screen'},h(DetailBar,{title:'Edit program',onBack}),
+        h(Scroll,null,h(Note,{title:'Nothing left to edit in this block'},'Weeks you\'ve started or finished stay as they were. Edits open again when the next block is planned.')));
+    const week=block[Math.min(wi,block.length-1)],day=week.sessions[Math.min(di,week.sessions.length-1)];
+    // ---- draft model: one entry per slot; values are the target for the edited week,
+    // carried to other weeks as a change (sets and RIR shift, reps/rest/method set).
+    const entry=slotId=>draft.find(d=>d.slotId===slotId&&d.dayId===day.dayId);
+    const covers=(d,w)=>d.scope==='block'?block.indexOf(w)>=block.indexOf(block.find(x=>x.id===d.weekId)):w.id===d.weekId;
+    const target=(d,w,e)=>{
+        const base=block.find(x=>x.id===d.weekId)?.sessions.find(s=>s.dayId===d.dayId)?.exercises.find(x=>x.slotId===d.slotId);
+        if(!base||!e)return null;
+        const v=d.values,p=e.prescription,bp=base.prescription;
+        return {sets:v.sets!=null?e.sets+(v.sets-base.sets):e.sets,reps:v.reps??p.reps,rir:v.rir!=null?Math.max(0,p.rir+(v.rir-bp.rir)):p.rir,
+            rest:v.rest??p.restSeconds,method:v.method??p.progressionMethod};
+    };
+    const shown=(e,w=week)=>{const d=draft.find(x=>x.slotId===e.slotId&&x.dayId===day.dayId);const t=d&&covers(d,w)?target(d,w,e):null;
+        return t?{...t,edited:true}:{sets:e.sets,reps:e.prescription.reps,rir:e.prescription.rir,rest:e.prescription.restSeconds,method:e.prescription.progressionMethod,edited:false};};
+    const put=(e,o)=>setDraft(ds=>{const i=ds.findIndex(d=>d.slotId===e.slotId&&d.dayId===day.dayId);
+        const cur=i>=0?ds[i]:{slotId:e.slotId,dayId:day.dayId,weekId:week.id,scope:'block',name:exerciseName(screen,e.exerciseId),values:{}};
+        const next={...cur,weekId:i>=0?cur.weekId:week.id,values:{...cur.values,...o}};
+        return i>=0?ds.map((d,j)=>j===i?next:d):[...ds,next];});
+    const drop=slotId=>setDraft(ds=>ds.filter(d=>!(d.slotId===slotId&&d.dayId===day.dayId)));
+    const est=list=>Math.round(list.reduce((a,e)=>{const c=shown(e);return a+c.sets*(c.rest+45);},0)/60);
+    // The engine's own day time (week audit) plus the change our draft makes; the cap is the plan's session length.
+    const audited=week.audit?.days?.find(x=>x.dayId===day.dayId)?.seconds;
+    const per=e=>e.sets?(e.activeSeconds??45*e.sets)/e.sets:45;
+    const delta=day.exercises.reduce((a,e)=>{const c=shown(e);return a+c.sets*(c.rest+per(e))-e.sets*(e.prescription.restSeconds+per(e));},0);
+    const baseEst=Math.round((audited??day.exercises.reduce((a,e)=>a+e.sets*(e.prescription.restSeconds+per(e)),0))/60),nowEst=Math.round(baseEst+delta/60);
+    const cap=plan.preferences?.minutes,over=cap&&nowEst>cap;
+    const nowSets=day.exercises.reduce((t,e)=>t+shown(e).sets,0),baseSets=day.exercises.reduce((t,e)=>t+e.sets,0);
+    const groups=day.executionGroups??[];
+    const pairLabel=e=>{const gi=groups.findIndex(g=>g.optionIds.includes(e.slotId));return gi<0?null:String.fromCharCode(65+gi)+(groups[gi].optionIds.indexOf(e.slotId)+1);};
+    const owned=e=>!!(e.reviewedPrescription||e.userOwned);
+
+    // Weeks a draft entry likely won't fit (day time over the session length), so you see it before saving.
+    const tight=d=>{if(!cap)return [];return block.filter(w=>covers(d,w)).filter(w=>{const ss=w.sessions.find(x=>x.dayId===d.dayId),e=ss?.exercises.find(x=>x.slotId===d.slotId);
+        const sec=w.audit?.days?.find(x=>x.dayId===d.dayId)?.seconds;if(!e||sec==null)return false;const t=target(d,w,e);
+        return sec+t.sets*(t.rest+per(e))-e.sets*(e.prescription.restSeconds+per(e))>cap*60;}).map(w=>w.absoluteWeek);};
+    // ---- engine runs ----
+    const read=async()=>{const s=await session.read();return s;};
+    async function reviewAccept(req,check){
+        const s=await read();
+        const r=await session.reviewPlanSettings({workspaceRevision:s.workspaceRevision,...req});
+        if(r?.status!=='operation_review')return {ok:false,reason:r?.reason??r?.status,detail:r?.detail};
+        const diff=r.proposal?.diff??[];
+        if(check&&!check(diff))return {ok:false,reason:'DIFFERENT_CHANGE'};
+        ours.current=true;
+        const a=await session.acceptPlanSettings({accepted:true,fingerprint:r.approvalFingerprint});
+        return a?.status==='transaction_committed'?{ok:true,diff}:{ok:false,reason:a?.reason??a?.status,detail:a?.detail};
+    }
+    // TIME:dN from the engine's week audit → the day would outgrow the session length.
+    const reason=r=>{const t=(r.detail?.issues??[]).find(x=>/^TIME:/.test(x));
+        if(t){const id=t.slice(5),dd=r.detail.days?.find(x=>x.dayId===id),cap=plan.preferences?.minutes;
+            return (sessionTitle(week.sessions.find(x=>x.dayId===id))||'That day')+' would run over your '+(cap?cap+'-min ':'')+'session length';}
+        return why(r.reason);};
+    async function save(){
+        setSheet(null);const done=[],kept=[],left=[];
+        for(const d of draft){
+            const weeks=block.filter(w=>covers(d,w)).reverse();let saved=[],skipped=[];
+            for(const w0 of weeks){
+                setBusy('Saving '+d.name+' · week '+w0.absoluteWeek+'…');
+                const cur=(await read()).view.plan.weeks.find(x=>x.id===w0.id),s=cur?.sessions.find(x=>x.dayId===d.dayId),e=s?.exercises.find(x=>x.slotId===d.slotId);
+                if(!e){skipped.push({w:w0.absoluteWeek,why:'not in that week'});continue;}
+                const t=target(d,w0,e),p=e.prescription;
+                const rx=t.sets!==e.sets||!sameArr(t.reps,p.reps)||t.rir!==p.rir||t.method!==p.progressionMethod,rs=t.rest!==p.restSeconds;
+                let fail=null,part=[];
+                if(rx){const q={weekId:w0.id,dayId:d.dayId,slotId:d.slotId,sets:t.sets,reps:[...t.reps],rir:t.rir,...(t.method!==p.progressionMethod?{method:t.method}:{})};
+                    const r=await reviewAccept({kind:'edit_program_prescription',prescriptionEdit:q},diff=>diff.length===1&&diff[0].kind==='program_prescription'&&diff[0].slotId===d.slotId&&
+                        diff[0].weekId===w0.id&&diff[0].to.sets===t.sets&&sameArr(diff[0].to.reps,t.reps)&&diff[0].to.rir===t.rir);
+                    if(!r.ok)fail=reason(r);else part.push('sets/reps');}
+                if(!fail&&rs){const r=await reviewAccept({kind:'edit_program_rest',restEdit:{weekId:w0.id,dayId:d.dayId,slotId:d.slotId,restSeconds:t.rest}},
+                        diff=>diff.length===1&&diff[0].kind==='program_rest'&&diff[0].slotId===d.slotId&&diff[0].to===t.rest);
+                    if(!r.ok)fail=reason(r);else part.push('rest');}
+                if(fail&&part.length){saved.push(w0.absoluteWeek);skipped.push({w:w0.absoluteWeek,why:'only '+part.join(' and ')+' saved; '+fail});}
+                else if(fail)skipped.push({w:w0.absoluteWeek,why:fail});else saved.push(w0.absoluteWeek);
+            }
+            saved.sort((a,b)=>a-b);skipped.sort((a,b)=>a.w-b.w);
+            if(saved.length)done.push({d,saved});
+            if(skipped.length&&saved.length)kept.push({d,skipped});
+            if(!saved.length)left.push({...d,why:groupWeeks(skipped).map(([w,y])=>'week'+(w.includes(',')?'s ':' ')+w+': '+y).join(' · ')});
+        }
+        setBusy('');setDraft(left);setResult({done,kept,left});await onRefresh?.();
+    }
+    async function structural(label,req,check){
+        setBusy(label+'…');const r=await reviewAccept(req,check);setBusy('');
+        if(r.ok){setErr('');setSnack(label+' · saved');setResult(null);await onRefresh?.();}else setErr(label+' wasn\'t applied: '+reason(r)+'.');
+        return r.ok;
+    }
+    async function undo(){
+        setBusy('Undoing…');const s=await read();const r=await undoLatestPlanChange(session,s.workspaceRevision);setBusy('');
+        setSnack(r?.status==='transaction_undone'?'Last change undone':'Can\'t undo: '+why(r?.reason));
+        setResult(null);await onRefresh?.();
+    }
+
+    // ---- render ----
+    const back=()=>draft.length?setSheet({kind:'leave'}):onBack();
+    const sub=day.exercises.length+' exercises · '+nowSets+' sets'+(nowSets!==baseSets?' ('+(nowSets>baseSets?'+':'')+(nowSets-baseSets)+')':'')+
+        ' · ~'+nowEst+' min'+(nowEst!==baseEst?' ('+(nowEst>baseEst?'+':'')+(nowEst-baseEst)+')':'');
+    const openE=open&&day.exercises.find(e=>e.slotId===open);
+    return h('div',{className:'nx-screen','data-program-editor':''},
+        h(DetailBar,{title:plan.preferences?.name??'Edit program',sub:'Weeks '+block[0].absoluteWeek+'–'+block.at(-1).absoluteWeek+' of this block · history isn\'t changed',onBack:back}),
+        h(Scroll,null,
+            changed&&h(Note,{tone:'ec',title:'The program changed',actions:[h(OutlineButton,{key:'k',onClick:()=>setChanged(false)},'Keep my edits'),h(OutlineButton,{key:'d',onClick:()=>{setDraft([]);setChanged(false);}},'Discard them')]},
+                'Something else updated this program while you were editing. Your edits are still here and are checked again when you save.'),
+            err&&h(Note,{tone:'ec',actions:[h(OutlineButton,{key:'x',onClick:()=>setErr('')},'Dismiss')]},err),
+            result&&h(ResultCard,{result,onUndo:undo,onDone:()=>setResult(null)}),
+            block.length>1&&h(Fragment,null,h(Overline,null,'Showing'),
+                h(Chips,{label:'Week',value:week.id,onChange:id=>{setWi(block.findIndex(w=>w.id===id));setOpen(null);},
+                    options:block.map((w,i)=>({value:w.id,label:'Week '+w.absoluteWeek+(i===0?' · next':'')+(w.weekInBlock===block.at(-1).weekInBlock&&/deload/i.test(w.phase??w.kind??'')?' · deload':'')}))})),
+            h(Segmented,{label:'Day',value:day.dayId,onChange:id=>{setDi(week.sessions.findIndex(s=>s.dayId===id));setOpen(null);},
+                options:week.sessions.map(s=>({value:s.dayId,label:sessionTitle(s)}))}),
+            h('div',{style:{fontSize:13,color:over?'var(--e)':'var(--osv)',padding:'0 4px'},'data-day-sum':''},sub+(cap?' of '+cap:'')),
+            over&&h('div',{style:{fontSize:12,color:'var(--e)',padding:'0 4px'}},'Over your session length. Weeks where it doesn\'t fit keep their plan when you save. Lower sets or rest elsewhere, or raise the session length in the program\'s settings.'),
+            h(Grp,{label:sessionTitle(day)},day.exercises.map((e,i)=>{const c=shown(e),pl=pairLabel(e);
+                return h(Li,{key:e.slotId,'data-slot':e.slotId,role:'button',tabIndex:0,onClick:()=>setOpen(e.slotId),
+                    title:h('span',null,h('span',{className:'num',style:{display:'inline-block',minWidth:28,color:'var(--osv)'}},pl??String(i+1)),exerciseName(screen,e.exerciseId)),
+                    sub:c.sets+' × '+range(c.reps)+' · RIR '+c.rir+' · '+fmt(c.rest)+(pl?' · paired':''),
+                    trail:c.edited?h('span',{className:'nx-badge',style:{color:'var(--p)',fontWeight:800,fontSize:12}},'EDITED'):owned(e)?h('span',{style:{fontSize:12,color:'var(--osv)'}},'yours'):null});})),
+            h('div',{style:{fontSize:12,color:'var(--osv)',padding:'0 4px'}},'"Yours" marks targets you set; the program won\'t change them on its own. Tap an exercise to edit, replace, reorder or pair it.'),
+            h(OutlineButton,{onClick:()=>setSheet({kind:'pair'}),'data-pair':''},'Pair two exercises'),
+            draft.length>0&&h(Note,{title:draft.length+' unsaved '+(draft.length===1?'change':'changes')},draft.map(d=>h('div',{key:d.dayId+d.slotId},describe(d,block,screen,false,tight(d)))))),
+        h(Footer,null,h('div',{style:{display:'flex',gap:8}},
+            h(OutlineButton,{disabled:!draft.length||!!busy,onClick:()=>setSheet({kind:'discard'})},'Discard'),
+            h(Button,{kind:'filled',full:true,disabled:!draft.length||!!busy,onClick:()=>setSheet({kind:'review'}),'data-review':''},
+                busy||(draft.length?'Review '+draft.length+(draft.length===1?' change':' changes'):'No changes')))),
+        openE&&h(EditSheet,{e:openE,day,week,block,plan,screen,catalog,personal,cur:shown(openE),entry:entry(openE.slotId),i:day.exercises.indexOf(openE),
+            onPut:o=>put(openE,o),onScope:sc=>setDraft(ds=>ds.map(d=>d.slotId===openE.slotId&&d.dayId===day.dayId?{...d,scope:sc}:d)),
+            onReset:()=>drop(openE.slotId),onClose:()=>setOpen(null),
+            onMove:dir=>{setOpen(null);void structural(exerciseName(screen,openE.exerciseId)+' moved '+(dir<0?'up':'down'),
+                {kind:'reorder_exercises',exerciseOrder:{weekId:week.id,dayId:day.dayId,slotId:openE.slotId,direction:dir}});},
+            onReplace:()=>{setOpen(null);setSheet({kind:'replace',e:openE});}}),
+        sheet?.kind==='replace'&&h(ReplaceSheet,{session,screen,week,day,e:sheet.e,onClose:()=>setSheet(null),
+            onDone:async label=>{setSheet(null);ours.current=true;drop(sheet.e.slotId);setSnack(label);await onRefresh?.();}}),
+        sheet?.kind==='pair'&&h(PairSheet,{screen,week,day,groups,onClose:()=>setSheet(null),
+            onPair:(a,b,kind,scope)=>{setSheet(null);void structural('Pair',{kind:'edit_exercise_pair',pairEdit:{weekId:week.id,scope,action:'upsert',dayId:day.dayId,kind,
+                optionIds:[a,b],...(kind==='superset'?{transitionSeconds:15}:{})}});},
+            onUnpair:(g,scope)=>{setSheet(null);void structural('Unpair',{kind:'edit_exercise_pair',pairEdit:{weekId:week.id,scope,action:'remove',dayId:day.dayId,groupId:g.id}});}}),
+        sheet?.kind==='review'&&h(Sheet,{title:'Review changes',onClose:()=>setSheet(null)},
+            h('div',{style:{display:'flex',flexDirection:'column',gap:10}},draft.map(d=>h('div',{key:d.dayId+d.slotId,style:{fontSize:14}},describe(d,block,screen,true,tight(d)))),
+                h('div',{style:{fontSize:12,color:'var(--osv)'}},'Each week is checked as it saves. A week the program can\'t change keeps its plan, and you\'ll see why.'),
+                h(Button,{kind:'filled',full:true,onClick:()=>void save(),'data-save':'',style:{flex:'none',minHeight:52}},'Save '+draft.length+(draft.length===1?' change':' changes')))),
+        sheet?.kind==='leave'&&h(Sheet,{title:'Leave without saving?',onClose:()=>setSheet(null)},
+            h('p',null,draft.length+(draft.length===1?' edit':' edits')+' will be lost.'),
+            h('div',{style:{display:'flex',gap:8}},h(OutlineButton,{onClick:()=>{setDraft([]);setSheet(null);onBack();}},'Discard'),h(Button,{kind:'filled',full:true,onClick:()=>setSheet(null)},'Keep editing'))),
+        sheet?.kind==='discard'&&h(Sheet,{title:'Discard '+draft.length+(draft.length===1?' change?':' changes?'),onClose:()=>setSheet(null)},
+            h('div',{style:{display:'flex',gap:8}},h(OutlineButton,{onClick:()=>setSheet(null)},'Keep'),h(Button,{kind:'filled',full:true,onClick:()=>{setDraft([]);setSheet(null);}},'Discard'))),
+        snack&&h(Snackbar,{text:snack,onClose:()=>setSnack('')}));
+}
+
+function describe(d,block,screen,long,tight=[]){
+    const v=d.values,parts=[];
+    if(v.sets!=null)parts.push('sets → '+v.sets);if(v.reps)parts.push('reps → '+range(v.reps));if(v.rir!=null)parts.push('RIR → '+v.rir);
+    if(v.rest!=null)parts.push('rest → '+fmt(v.rest));if(v.method)parts.push(METHODS[v.method]??words(v.method));
+    const w=block.find(x=>x.id===d.weekId),ws=d.scope==='block'?block.filter(x=>block.indexOf(x)>=block.indexOf(w)):[w];
+    const scope=d.scope==='block'?(ws.length>1?'weeks '+ws[0].absoluteWeek+'–'+ws.at(-1).absoluteWeek:'week '+w.absoluteWeek):'week '+w.absoluteWeek+' only';
+    return h(Fragment,null,h('b',null,d.name),' · '+parts.join(' · ')+' · '+scope,
+        long&&d.scope==='block'&&(v.sets!=null||v.rir!=null)&&h('div',{style:{fontSize:12,color:'var(--osv)'}},'Sets and RIR shift by the same amount in each week, so the block\'s build-up stays.'),
+        tight.length>0&&h('div',{style:{fontSize:12,color:'var(--e)'}},'Likely too long for your session in week'+(tight.length>1?'s '+tight.join(', '):' '+tight[0])+'. Those weeks would keep their plan.'),
+        d.why&&h('div',{style:{fontSize:12,color:'var(--e)'}},'Not saved: '+d.why));
+}
+
+function Stepper({label,value,show=String,onDn,onUp,lock,name,was}){
+    return h('div',{style:{display:'flex',alignItems:'center',gap:8,minHeight:48},'data-step':name},
+        h('span',{style:{flex:1,fontSize:15}},label,was!=null&&was!==value&&!lock&&h('span',{style:{display:'block',fontSize:12,color:'var(--p)'}},'was '+show(was)),typeof lock==='string'&&h('span',{style:{display:'block',fontSize:12,color:'var(--osv)'}},lock)),
+        h('button',{type:'button','aria-label':'Less '+label,disabled:!!lock||!onDn,onClick:onDn,className:'nx-obtn',style:{width:48,height:48,minWidth:48,padding:0,flex:'none',fontSize:20}},'−'),
+        h('span',{className:'num',style:{minWidth:56,textAlign:'center',fontSize:17,fontWeight:700}},show(value)),
+        h('button',{type:'button','aria-label':'More '+label,disabled:!!lock||!onUp,onClick:onUp,className:'nx-obtn',style:{width:48,height:48,minWidth:48,padding:0,flex:'none',fontSize:20}},'+'));
+}
+
+function EditSheet({e,day,week,block,plan,screen,catalog,personal,cur,entry,i,onPut,onScope,onReset,onClose,onMove,onReplace}){
+    const b=manualProgramPrescriptionBounds(week,day,e,catalog),restOk=personal&&programRestEditable(week,day,e,catalog,plan),orderOk=personalExerciseOrderEditable(week,day,e,catalog);
+    const lockRx=b?null:(e.reviewedPrescription||e.userOwned?'Already set by you for this week':'Set by the program for this lift');
+    const lockRest=restOk?null:personal?'Fixed for this lift':'Rest edits need a program built from your own exercise list';
+    const step=(key,v,d,[lo,hi])=>({onDn:v-d>=lo?()=>onPut({[key]:v-d}):null,onUp:v+d<=hi?()=>onPut({[key]:v+d}):null});
+    const [lo,hi]=cur.reps,rb=b?.reps??[lo,hi];
+    return h(Sheet,{title:exerciseName(screen,e.exerciseId),onClose},
+        h('div',{style:{display:'flex',flexDirection:'column',gap:4}},
+            lockRx&&h('div',{style:{fontSize:13,color:'var(--osv)'}},lockRx==='Set by the program for this lift'?'Sets, reps and effort for this lift are set by the program (a main lift, percentage or top-set work), so they keep its progression.':lockRx+'. Its other settings stay as reviewed.'),
+            h(Stepper,{name:'sets',label:'Sets',value:cur.sets,was:e.sets,lock:!!lockRx,...step('sets',cur.sets,1,b?.sets??[cur.sets,cur.sets])}),
+            h(Stepper,{name:'lo',label:'Reps, low',value:lo,was:e.prescription.reps[0],lock:!!lockRx,onDn:lo-1>=rb[0]?()=>onPut({reps:[lo-1,hi]}):null,onUp:lo+1<=Math.min(hi,rb[1])?()=>onPut({reps:[lo+1,hi]}):null}),
+            h(Stepper,{name:'hi',label:'Reps, high',value:hi,was:e.prescription.reps[1],lock:!!lockRx,onDn:hi-1>=Math.max(lo,rb[0])?()=>onPut({reps:[lo,hi-1]}):null,onUp:hi+1<=rb[1]?()=>onPut({reps:[lo,hi+1]}):null}),
+            h(Stepper,{name:'rir',label:'Effort (reps in reserve)',value:cur.rir,was:e.prescription.rir,lock:!!lockRx,...step('rir',cur.rir,1,b?.rir??[cur.rir,cur.rir])}),
+            h(Stepper,{name:'rest',label:'Rest',value:cur.rest,was:e.prescription.restSeconds,show:fmt,lock:lockRest,...step('rest',cur.rest,15,[30,300])}),
+            b?.methods?.length>1&&h(Fragment,null,h(Overline,null,'Progression'),
+                h(Chips,{label:'Progression',value:cur.method,onChange:m=>onPut({method:m}),options:b.methods.map(m=>({value:m,label:METHODS[m]??words(m)}))})),
+            entry&&h(Fragment,null,h(Overline,null,'Applies to'),
+                h(Chips,{label:'Applies to',value:entry.scope,onChange:onScope,options:[{value:'week',label:'Week '+week.absoluteWeek+' only'},
+                    {value:'block',label:block.length>1&&block.indexOf(week)<block.length-1?'Weeks '+week.absoluteWeek+'–'+block.at(-1).absoluteWeek:'This week'}]})),
+            h('div',{style:{display:'flex',gap:8,flexWrap:'wrap',marginTop:8}},
+                h(OutlineButton,{onClick:onReplace,'data-replace':''},'Replace…'),
+                h(OutlineButton,{disabled:!orderOk||i===0,onClick:()=>onMove(-1)},'Move up'),
+                h(OutlineButton,{disabled:!orderOk||i===day.exercises.length-1,onClick:()=>onMove(1)},'Move down'),
+                entry&&h(OutlineButton,{onClick:onReset},'Undo my edits')),
+            !orderOk&&h('div',{style:{fontSize:12,color:'var(--osv)'}},'Order is fixed for this lift. Main lifts stay first.'),
+            h('div',{style:{fontSize:12,color:'var(--osv)'}},'Loads keep progressing from what you log. Nothing is saved until you review.'),
+            h(Button,{kind:'filled',full:true,onClick:onClose,style:{flex:'none',minHeight:52,marginTop:8}},'Done')));
+}
+
+function ReplaceSheet({session,screen,week,day,e,onClose,onDone}){
+    const [alt,setAlt]=useState(null),[rv,setRv]=useState(null),[msg,setMsg]=useState('');
+    useEffect(()=>{(async()=>{const s=await session.read();setAlt(await session.readExerciseAlternatives({workspaceRevision:s.workspaceRevision,weekId:week.id,dayId:day.dayId,slotId:e.slotId}));})();},[]);
+    const pick=async c=>{setMsg('');const s=await session.read();
+        const r=await session.reviewSavedExerciseSwap({workspaceRevision:s.workspaceRevision,weekId:week.id,dayId:day.dayId,slotId:e.slotId,exerciseId:c.exerciseId});
+        if(r?.status!=='operation_review'){setMsg(exerciseName(screen,c.exerciseId)+': '+why(r?.reason));return;}setRv({r,c});};
+    const accept=async()=>{const a=await session.acceptPlanSettings({accepted:true,fingerprint:rv.r.approvalFingerprint});
+        if(a?.status==='transaction_committed')onDone(exerciseName(screen,e.exerciseId)+' → '+exerciseName(screen,rv.c.exerciseId));else setMsg('Not replaced: '+why(a?.reason));};
+    const name=exerciseName(screen,e.exerciseId),c=alt?.candidates??[];
+    if(rv){const diff=rv.r.proposal?.diff??[],weeks=diff.map(x=>x.week).filter(Boolean),dose=diff.flatMap(x=>x.doseComparison?.ledger??[]).filter(l=>l.delta&&l.id.startsWith('direct.'));
+        return h(Sheet,{title:'Replace '+name+'?',onClose},
+            h('p',null,exerciseName(screen,rv.c.exerciseId)+' takes its place'+(weeks.length?' in week'+(weeks.length>1?'s '+Math.min(...weeks)+'–'+Math.max(...weeks):' '+weeks[0]):'')+'. Sets stay '+rv.c.preservedWorkingSets+'.'),
+            h('p',{style:{fontSize:13,color:'var(--osv)'}},dose.length?'Weekly direct sets change: '+dose.map(l=>words(l.id.slice(7))+' '+(l.delta>0?'+':'')+l.delta/1000).join(', '):'Weekly sets per muscle stay the same.'),
+            rv.c.loadTransfer==='REVIEW_SEPARATELY'&&h('p',{style:{fontSize:13,color:'var(--osv)'}},'Its first weight is found from your first sets. Nothing is guessed.'),
+            msg&&h(Note,{tone:'ec'},msg),
+            h('div',{style:{display:'flex',gap:8}},h(OutlineButton,{onClick:()=>setRv(null)},'Back'),h(Button,{kind:'filled',full:true,onClick:()=>void accept(),'data-accept':''},'Replace')));}
+    return h(Sheet,{title:'Replace '+name,onClose},
+        !alt?h('p',null,'Finding alternatives…'):alt.status!=='swap_review_ready'?h(Note,null,'Can\'t replace here: '+why(alt.reason)):
+        !c.length?h(Note,null,'No alternative trains the same muscles with your equipment.'):
+        h(Fragment,null,h('div',{style:{fontSize:13,color:'var(--osv)'}},'Best match first. The replacement keeps the same sets in every unissued week of this block.'),
+            h(Grp,{label:'Alternatives'},c.slice(0,8).map(x=>h(Li,{key:x.exerciseId,role:'button',tabIndex:0,onClick:()=>void pick(x),'data-cand':x.exerciseId,
+                title:exerciseName(screen,x.exerciseId),sub:x.preservedWorkingSets+' sets · '+(x.history?.exposures?'done '+x.history.exposures+'× on this equipment':'new to you')})))),
+        msg&&h(Note,{tone:'ec'},msg));
+}
+
+function PairSheet({screen,week,day,groups,onClose,onPair,onUnpair}){
+    const [a,setA]=useState(null),[b,setB]=useState(null),[kind,setKind]=useState('superset'),[scope,setScope]=useState('block');
+    const free=day.exercises.filter(e=>!groups.some(g=>g.optionIds.includes(e.slotId)));
+    const nm=id=>exerciseName(screen,day.exercises.find(e=>e.slotId===id)?.exerciseId);
+    return h(Sheet,{title:'Pair exercises',onClose},
+        groups.length>0&&h(Fragment,null,h(Overline,null,'Paired now'),h(Grp,{label:'Pairs'},groups.map((g,i)=>h(Li,{key:g.id,title:String.fromCharCode(65+i)+' · '+g.optionIds.map(nm).join(' + '),
+            sub:g.kind==='superset'?'Superset':'One after the other',trail:h(OutlineButton,{onClick:()=>onUnpair(g,scope)},'Unpair')})))),
+        h(Overline,null,'First'),h(Chips,{label:'First',value:a,onChange:v=>{setA(v);if(b===v)setB(null);},options:free.map(e=>({value:e.slotId,label:exerciseName(screen,e.exerciseId)}))}),
+        a&&h(Fragment,null,h(Overline,null,'Second'),h(Chips,{label:'Second',value:b,onChange:setB,options:free.filter(e=>e.slotId!==a).map(e=>({value:e.slotId,label:exerciseName(screen,e.exerciseId)}))})),
+        h(Overline,null,'How'),h(Chips,{label:'How',value:kind,onChange:setKind,options:[{value:'superset',label:'Superset · alternate sets'},{value:'ordered_sequence',label:'One after the other'}]}),
+        h(Overline,null,'Applies to'),h(Chips,{label:'Applies to',value:scope,onChange:setScope,options:[{value:'week',label:'Week '+week.absoluteWeek+' only'},{value:'block',label:'Rest of block'}]}),
+        h('div',{style:{fontSize:12,color:'var(--osv)'}},'The program checks the two can be done together (equipment, muscles, rest).'),
+        h(Button,{kind:'filled',full:true,disabled:!a||!b,onClick:()=>onPair(a,b,kind,scope),'data-do-pair':''},'Pair'));
+}
+
+const groupWeeks=list=>{const m=new Map();for(const x of list)m.set(x.why,[...(m.get(x.why)??[]),x.w]);return [...m].map(([y,ws])=>[ws.join(', '),y]);};
+function ResultCard({result,onUndo,onDone}){
+    const {done,kept,left}=result,n=done.length;
+    return h(Note,{title:n?n+(n===1?' change saved':' changes saved'):'Nothing saved',
+        actions:[n?h(OutlineButton,{key:'u',onClick:onUndo},'Undo last'):null,h(OutlineButton,{key:'d',onClick:onDone},'Done')].filter(Boolean)},
+        done.map(x=>h('div',{key:'s'+x.d.slotId},'✓ '+x.d.name+' · week'+(x.saved.length>1?'s '+x.saved.join(', '):' '+x.saved[0]))),
+        kept.map(x=>h('div',{key:'k'+x.d.slotId,style:{color:'var(--osv)'}},x.d.name+': '+groupWeeks(x.skipped).map(([w,y])=>'week'+(w.includes(',')?'s ':' ')+w+' kept as planned ('+y+')').join('; '))),
+        left.length>0&&h('div',{style:{color:'var(--e)'}},left.length+(left.length===1?' change wasn\'t':' changes weren\'t')+' saved and '+(left.length===1?'is':'are')+' still in your draft.'),
+        n>0&&h('div',{style:{fontSize:12,color:'var(--osv)',marginTop:4}},'Undo reverses the most recent saved week only.'));
+}

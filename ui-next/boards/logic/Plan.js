@@ -26,7 +26,7 @@ export default class Component extends DCLogic {
     return {
       menu: this.state.menu, openMenu: () => this.setState({ menu: true }), closeMenu: () => this.setState({ menu: false }),
       acts: [
-        ['Edit program', 'Exercises, order, sets, reps, RIR, rest and progression', 'M4 20h4L19 9l-4-4L4 16zM14 6l4 4', 'Program.dc.html', 'var(--pc)'],
+        ['Edit program', 'Exercises, order, sets, reps, RIR, rest and progression', 'M4 20h4L19 9l-4-4L4 16zM14 6l4 4', 'DayEditor.dc.html', 'var(--pc)'],
         ['Optimize', 'Re-check this block against your history and goals', 'M4 17l6-6 4 4 6-8', 'Review.dc.html', 'var(--pc)'],
         ['Refresh with the new engine', 'Rebuild unissued weeks; your edits and history stay', 'M3 12a9 9 0 0 1 15-6.7L21 8M21 3v5h-5M21 12a9 9 0 0 1-15 6.7L3 16M3 21v-5h5', 'Review.dc.html', 'var(--pc)'],
         ['Restart block', 'Back to week 1 with today\'s loads', 'M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5', 'Review.dc.html', 'var(--sch)'],

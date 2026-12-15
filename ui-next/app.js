@@ -13,6 +13,7 @@ import {TodayScreen} from './screens/today.js';
 import {PrepScreen} from './screens/prep.js';
 import {PeakScreen} from './screens/peak.js';
 import {CycleScreen} from './screens/cycle.js';
+import {ProgramEditorScreen} from './screens/program-editor.js';
 import {StrengthScreen} from './screens/strength.js';
 import {LibraryScreen} from './screens/library.js';
 import {BoardView} from './board.js';
@@ -22,7 +23,7 @@ import {ThemesScreen} from './screens/themes.js';
 
 const NAV=[{id:'Main',label:'Today',icon:'today'},{id:'Plan',label:'Plan',icon:'plan'},{id:'Progress',label:'Progress',icon:'progress'},
     {id:'Exercises',label:'Exercises',icon:'library'},{id:'You',label:'You',icon:'you'}];
-const ALIAS={today:'Main',plan:'Plan',progress:'Progress',library:'Exercises',you:'You',prep:'WorkoutPrep'};
+const ALIAS={Program:'ProgramEditor',DayEditor:'ProgramEditor',today:'Main',plan:'Plan',progress:'Progress',library:'Exercises',you:'You',prep:'WorkoutPrep'};
 // Which routes ui-next owns. Everything else falls back to classic.
 export const PORTED=new Set(['Main','WorkoutPrep','Themes',...Object.keys(ADAPTERS)]);
 
@@ -81,6 +82,7 @@ export function NextApp({session,initial,renderClassic,initialRoute}){
         onStarted:async()=>{await refresh();go('Workout');}});
     else if(route==='LibraryManage')body=h(LibraryScreen,{session,screen,go,onBack:()=>go('back'),onRefresh:refresh});
     else if(route==='CycleExplorer')body=h(CycleScreen,{session,screen,go,onBack:()=>go('back')});
+    else if(route==='ProgramEditor')body=h(ProgramEditorScreen,{session,screen,onBack:()=>go('back'),onRefresh:refresh});
     else if(route==='StrengthPriorities')body=h(StrengthScreen,{onBack:()=>go('Builder',{resume:1})});
     else if(route==='PeakEvent')body=h(PeakScreen,{session,screen,onBack:()=>go('back'),onRefresh:refresh});
     else if(ADAPTERS[route]){

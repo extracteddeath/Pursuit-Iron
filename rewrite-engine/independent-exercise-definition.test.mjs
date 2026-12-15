@@ -519,12 +519,17 @@ for(const mixed of [false,true])test('finite explicit mapped personal copy'+(mix
             recoveryBranch=structuredClone(next);return true;
         }};
         const transitions=[];
-        for(const [i,today,action,sets] of [[0,'2026-12-29','review_recovery_week',4],[1,'2027-01-05','review_productive_restoration',6],[2,'2027-01-12','review_evidence_maintenance',6],[3,'2027-01-19','review_maintain_structure',6]]){
+        const recoverySchedule=[[0,'2026-12-29','review_recovery_week',4],[1,'2027-01-05','review_productive_restoration',6],[2,'2027-01-12','review_evidence_maintenance',6],[3,'2027-01-19','review_maintain_structure',6],
+            [4,'2027-01-26','review_maintain_structure',6],[5,'2027-02-02','review_maintain_structure',6],
+            [6,'2027-02-09','review_recovery_week',4],[7,'2027-02-16','review_productive_restoration',6],
+            [8,'2027-02-23','review_evidence_maintenance',6],[9,'2027-03-02','review_maintain_structure',6]];
+        let firstRecoveryEvidence=null;
+        for(const [i,today,action,sets] of recoverySchedule){
             const source=recoveryBranch.plans[0],before=structuredClone(recoveryBranch),asOf=Date.parse(today+'T14:00Z');
             const inputs=await deriveBrowserRenewalInputs(source,EXERCISES,'independent-recovery-round-'+i);
             assert.equal(inputs.status,'renewal_inputs_ready',JSON.stringify(inputs).slice(0,3000));
-            if(i<2){
-                const kind=i===0?'recoveryConstraints':'restorationConstraints';
+            if(action==='review_recovery_week'||action==='review_productive_restoration'){
+                const kind=action==='review_recovery_week'?'recoveryConstraints':'restorationConstraints';
                 const direct={operation:'advance_continuous',sourcePlanId:source.id,expectedWorkspaceRevision:recoveryBranch.revision,
                     expectedPlanRevision:source.revision,targetPolicyVersion:source.policyVersion,predecessorWeekId:source.weeks.at(-1).id,
                     coachAction:action,asOf,[kind]:inputs[kind]};
@@ -543,7 +548,13 @@ for(const mixed of [false,true])test('finite explicit mapped personal copy'+(mix
             assert.deepEqual(plan.customCatalogSnapshots,snaps);assert.deepEqual(plan.weeks.slice(0,-1),source.weeks);
             assert.equal(week.audit.workingSets,sets);assert.equal(week.audit.status,'pass');
             assert.ok(week.sessions[0].exercises.every(e=>e.sets>=2));
-            if(i===0)assert.ok(week.sessions[0].exercises.every(e=>e.prescription.rir===5));
+            if(action==='review_recovery_week'){
+                assert.ok(week.sessions[0].exercises.every(e=>e.prescription.rir===5));
+                const ids=source.weeks.slice(-2).map(v=>v.id);
+                assert.deepEqual(week.coachRecoveryDecision.evidenceWeekIds,ids);
+                if(i===0)firstRecoveryEvidence=ids;
+                else assert.ok(ids.every(id=>!firstRecoveryEvidence.includes(id)));
+            }
             else{
                 assert.deepEqual(week.sessions,productive.sessions);
                 assert.deepEqual(week.audit.ledgers.map(x=>[x.id,x.actual]),productive.audit.ledgers.map(x=>[x.id,x.actual]));
@@ -560,15 +571,22 @@ for(const mixed of [false,true])test('finite explicit mapped personal copy'+(mix
             assert.equal((await cold.undoPlanSettings({workspaceRevision:recoveryBranch.revision,operationId:undo.operationId,accepted:true})).status,'transaction_undone');
             assert.deepEqual({...recoveryBranch.plans[0],revision:source.revision},source);
             assert.deepEqual(recoveryBranch.finishedWorkouts,before.finishedWorkouts);assert.deepEqual(recoveryBranch.coachingReceipts,before.coachingReceipts);
-            const done=train(committed,recoveryId,today,'independent-recovery-actual-'+i,{checkReference:false,physicalInventory:fineInventory,approveRestoration:i===1});
+            const done=train(committed,recoveryId,today,'independent-recovery-actual-'+i,{checkReference:false,physicalInventory:fineInventory,
+                miss:i===4||i===5,approveRestoration:action==='review_productive_restoration'});
             recoveryBranch=done.workspace;
             assert.deepEqual(recoveryBranch.finishedWorkouts.slice(0,before.finishedWorkouts.length),before.finishedWorkouts);
             assert.deepEqual(recoveryBranch.coachingReceipts.slice(0,before.coachingReceipts.length),before.coachingReceipts);
             transitions.push({action,sets,actual:true,exactCatalog:true,optimizeRefresh:true,coldUndo:true,restorationApprovals:done.restorationApprovals.length});
+            if(i===3){
+                assert.equal(recoveryBranch.finishedWorkouts.length,8);
+                assert.equal(recoveryBranch.coachingReceipts.reduce((n,r)=>n+r.sets.length,0),46);
+                console.log('M3E_INDEPENDENT_GUIDED_RECOVERY',JSON.stringify({actualWorkouts:8,actualWorkingSets:46,weeklySets:recoveryBranch.plans[0].weeks.map(x=>x.audit.workingSets),transitions,explicitConsent:true}));
+            }
         }
-        assert.equal(recoveryBranch.finishedWorkouts.length,8);
-        assert.equal(recoveryBranch.coachingReceipts.reduce((n,r)=>n+r.sets.length,0),46);
-        console.log('M3E_INDEPENDENT_GUIDED_RECOVERY',JSON.stringify({actualWorkouts:8,actualWorkingSets:46,weeklySets:recoveryBranch.plans[0].weeks.map(x=>x.audit.workingSets),transitions,explicitConsent:true}));
+        assert.equal(recoveryBranch.finishedWorkouts.length,14);
+        assert.equal(recoveryBranch.coachingReceipts.reduce((n,r)=>n+r.sets.length,0),80);
+        assert.equal(transitions.reduce((n,v)=>n+v.restorationApprovals,0),4);
+        console.log('M3E_INDEPENDENT_REPEATED_RECOVERY',JSON.stringify({actualWorkouts:14,actualWorkingSets:80,weeklySets:recoveryBranch.plans[0].weeks.map(x=>x.audit.workingSets),transitions,distinctFreshEvidence:true,explicitConsent:true}));
     }
     w=train(w,'mixed-source','2026-12-01','mixed-source-actual',{first:true}).workspace;
     const source=w.plans[0],before=structuredClone(w),saved=await restoreSavedConstruction(source,EXERCISES);

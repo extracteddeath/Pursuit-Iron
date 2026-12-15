@@ -19,6 +19,7 @@ export async function reviewContinuousRenewal(workspace,request){
         typeof request.targetPolicyVersion!=='string'||!request.targetPolicyVersion)
         return hold('STALE_OR_INVALID_RENEWAL_REQUEST');
     const plan=workspace.plans.find(p=>p.id===request.planId);
+    if(plan?.libraryDisposition!==undefined)return hold('PROGRAM_NOT_IN_ACTIVE_LIBRARY');
     if(!plan||plan.revision!==request.expectedPlanRevision||!validContinuous(plan.continuous))
         return hold('CONTINUOUS_PLAN_REQUIRED');
     if(!plan.weeks.length||plan.weeks.some(w=>w.status!=='completed'))

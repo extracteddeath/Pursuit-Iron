@@ -75,6 +75,7 @@ function loadContext(week,e){
 // A journal receipt alone is not workout evidence. Recheck the full
 // two-week window and the exact changed row at each issuance.
 function automaticMinorReductionAuthority(workspace,plan,week,previous,session,exercise){
+    const equalRows=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
     const decision=week.coachRecoveryDecision,history=planWeekHistory(plan),i=history.findIndex(w=>w.id===week.id),
         evidence=history.slice(i-2,i),journal=workspace.operationJournal??[];
     if(i<2||week.weekInBlock!==1||decision?.policyVersion!=='coach-recovery-decision-v1'||

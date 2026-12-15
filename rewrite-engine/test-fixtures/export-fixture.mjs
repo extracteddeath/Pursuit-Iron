@@ -4,10 +4,27 @@ import {runAdvancedCustomJourney,ADVANCED_CUSTOM_SCENARIOS} from './advanced-cus
 import {runTerminalPeakJourney} from './terminal-peak.mjs';
 import {runStandaloneRemovalJourney,REMOVAL_SCENARIOS} from './standalone-removal.mjs';
 import {pathToFileURL} from 'node:url';
+import {runInjuryReturnJourney} from './injury-return.mjs';
+import {runStaleTrainingMaxJourney} from './stale-training-max.mjs';
+import {createHighVolumeOrdinaryPlan,completeHighVolumeOrdinaryWorkout} from '../high-volume-ordinary-fixture.mjs';
+import {fixtureSnapshot} from './fixture-support.mjs';
+import assert from 'node:assert/strict';
+async function readinessBoundary(stage){
+    if(stage!=='completed_boundary')throw Error('Unknown readiness fixture stage');
+    let w=await createHighVolumeOrdinaryPlan({revision:0,plans:[]},async()=>{});
+    for(let i=0;i<10;i++)w=await completeHighVolumeOrdinaryWorkout(w,i,async()=>{});
+    assert.ok(w.plans[0].weeks.every(x=>x.status==='completed'));
+    return fixtureSnapshot({workspace:w,today:'2026-12-14',scenario:'readiness',stage,serial:10,gymId:'g',
+        variantPrefix:'',equipment:['barbell','rack','bench','dumbbell','cable','machine','leg_press'],
+        inventory:{kind:'grid',unit:'lb',minimum:5,maximum:300,increment:5}});
+}
 
 export async function buildAcceptanceFixture(scenario,stage){
     if(typeof stage!=='string'||!stage)throw Error('A concrete fixture stage is required');
-    const result=scenario==='terminal_peak'?await runTerminalPeakJourney({stopAt:stage}):
+    const result=scenario==='injury_return'?await runInjuryReturnJourney({stopAt:stage}):
+        scenario==='stale_tm'?await runStaleTrainingMaxJourney({stopAt:stage}):
+        scenario==='readiness'?await readinessBoundary(stage):
+        scenario==='terminal_peak'?await runTerminalPeakJourney({stopAt:stage}):
         ADVANCED_CUSTOM_SCENARIOS.includes(scenario)?await runAdvancedCustomJourney(scenario,{stopAt:stage}):
         REMOVAL_SCENARIOS.includes(scenario)?await runStandaloneRemovalJourney(scenario.slice('removal_'.length),{stopAt:stage}):null;
     if(result?.synthetic!==true||result.stage!==stage||result.scenario!==scenario)

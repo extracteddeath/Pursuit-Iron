@@ -81,11 +81,11 @@ function validFutureBlockIntent(v){
         fields.every(k=>Object.hasOwn(futureIntentFields,k)&&Object.hasOwn(v.before,k)&&
             validFutureValue(k,v.proposed[k])&&validFutureValue(k,v.before[k],true)&&!sameFutureValue(k,v.before[k],v.proposed[k]));
 }
-const operations=new Set(['create_program','create_cycle','import_shared_week','import_shared_cycle','optimize','refresh','restart','duplicate','restart_archived','create_continuous','advance_continuous','advance_legacy_queued_round','configure_continuous','configure_coach_proposal_size','configure_coach_minor_auto','migrate_continuous','configure_calendar','reschedule_calendar','configure_peak_event','configure_training_max','rebind_percentage_equipment','recalibrate_percentage','renew_531_wave','swap_exercise','resolve_volume_experiment','remove_planned_deload','edit_exercise_pair','reorder_exercises','edit_program_rest','edit_program_prescription','configure_workout_reviews','rename_program','manage_library_disposition','configure_future_intent','advance_future_intent','advance_future_topology','configure_phase_strategy']);
+const operations=new Set(['create_program','create_cycle','import_shared_week','import_shared_cycle','optimize','refresh','restart','duplicate','restart_archived','create_continuous','advance_continuous','advance_legacy_queued_round','configure_continuous','configure_coach_proposal_size','configure_coach_minor_auto','migrate_continuous','configure_calendar','reschedule_calendar','configure_peak_event','configure_training_max','rebind_percentage_equipment','recalibrate_percentage','renew_531_wave','swap_exercise','resolve_volume_experiment','remove_planned_deload','edit_exercise_pair','reorder_exercises','edit_program_rest','edit_program_prescription','edit_program_batch','configure_workout_reviews','rename_program','manage_library_disposition','configure_future_intent','advance_future_intent','advance_future_topology','configure_phase_strategy']);
 const edits=new Set(['optimize','refresh','swap_exercise']);
 const continuousUpdates=new Set(['advance_continuous','configure_continuous','configure_coach_proposal_size','configure_coach_minor_auto','migrate_continuous']);
 const calendarUpdates=new Set(['configure_calendar','reschedule_calendar']);
-const updates=new Set([...edits,...continuousUpdates,...calendarUpdates,'advance_legacy_queued_round','configure_peak_event','configure_training_max','rebind_percentage_equipment','recalibrate_percentage','renew_531_wave','resolve_volume_experiment','remove_planned_deload','edit_exercise_pair','reorder_exercises','edit_program_rest','edit_program_prescription','configure_workout_reviews','rename_program','manage_library_disposition','configure_future_intent','advance_future_intent','advance_future_topology','configure_phase_strategy']);
+const updates=new Set([...edits,...continuousUpdates,...calendarUpdates,'advance_legacy_queued_round','configure_peak_event','configure_training_max','rebind_percentage_equipment','recalibrate_percentage','renew_531_wave','resolve_volume_experiment','remove_planned_deload','edit_exercise_pair','reorder_exercises','edit_program_rest','edit_program_prescription','edit_program_batch','configure_workout_reviews','rename_program','manage_library_disposition','configure_future_intent','advance_future_intent','advance_future_topology','configure_phase_strategy']);
 const copies=new Set(['restart','duplicate','restart_archived']);
 const locked=new Set(['issued','completed']);
 // Display-name changes are metadata, but the historical recipe hash
@@ -1327,6 +1327,53 @@ export function programRestEditable(week,session,e,catalog,plan=null){
         !session.executionGroups?.some(g=>g.optionIds.includes(e.slotId))&&
         (p.restAdjustment?validReviewedRest(p)||continuousPersonalRestScope(plan,week)&&validReviewedPersonalMethodRest(week,e):p.restSeconds===reference);
 }
+// Atomic, ordered finite-plan editor. Each step uses the existing exact
+// reviewed operation and application boundary on a detached snapshot.
+// Intermediate snapshots are never persisted; a failure rejects all edits.
+// No implicit repair, reordering, automatic acceptance or partial saving.
+async function reviewProgramBatch(workspace,request,source){
+    const q=request.batchEdits;
+    if(workspace.activeWorkout||source.continuous||source.archivedBlocks?.length||
+        source.futureBlockIntent||request.targetPolicyVersion!==source.policyVersion||
+        Object.keys(request).sort().join(',')!=='batchEdits,catalog,expectedPlanRevision,expectedWorkspaceRevision,operation,sourcePlanId,targetPolicyVersion'||
+        !Array.isArray(request.catalog)||!request.catalog.length||!Array.isArray(q)||!int(q.length,2,32))
+        return fail('EXACT_PROGRAM_BATCH_SCOPE_REQUIRED');
+    const saved=await restoreSavedConstruction(source,request.catalog);
+    if(saved.status!=='saved_construction_ready'||!same(saved.construction.input.catalog,request.catalog))
+        return fail('EXACT_PROGRAM_BATCH_CATALOG_REQUIRED');
+    const fields={edit_program_prescription:'prescriptionEdit',edit_program_rest:'restEdit',reorder_exercises:'exerciseOrder'};
+    let working=structuredClone(workspace);
+    const scope=new Set(),diff=[],steps=[];
+    for(const [index,step] of q.entries()){
+        const field=fields[step?.operation];
+        if(!field||Object.keys(step).sort().join(',')!==[field,'operation'].sort().join(',')||
+            !source.weeks.some(w=>w.id===step[field]?.weekId&&w.status==='planned'))
+            return fail('PROGRAM_BATCH_STEP_UNRESOLVED',{index,reason:'EXACT_UNISSUED_BATCH_STEP_REQUIRED'});
+        const current=working.plans.find(p=>p.id===source.id);
+        const sub={...structuredClone(step),sourcePlanId:source.id,expectedWorkspaceRevision:working.revision,
+            expectedPlanRevision:current.revision,targetPolicyVersion:source.policyVersion,catalog:request.catalog};
+        const review=await reviewPlanOperation(working,sub);
+        if(review.status!=='operation_review'||!same(review.proposal.scopeWeekIds,[step[field].weekId])||
+            review.proposal.plan.id!==source.id||review.proposal.diff.length!==1)
+            return fail('PROGRAM_BATCH_STEP_UNRESOLVED',{index,weekId:step[field].weekId,reason:review.reason??'UNEXPECTED_STEP_SCOPE',detail:review.detail??null});
+        const applied=await applyPlanOperation(working,review,{accepted:true,fingerprint:review.approvalFingerprint});
+        if(applied.status!=='operation_applied_for_persistence')
+            return fail('PROGRAM_BATCH_STEP_UNRESOLVED',{index,weekId:step[field].weekId,reason:applied.reason,detail:applied.detail??null});
+        working=applied.workspace;scope.add(step[field].weekId);
+        diff.push(...structuredClone(review.proposal.diff));
+        steps.push({index,operation:step.operation,weekId:step[field].weekId,approvalFingerprint:review.approvalFingerprint});
+    }
+    const plan=structuredClone(working.plans.find(p=>p.id===source.id));
+    // Externally this is exactly one revision and one transaction inverse.
+    plan.revision=source.revision+1;
+    if(plan.weeks.length!==source.weeks.length||source.weeks.some((w,i)=>
+        !scope.has(w.id)&&!same(w,plan.weeks[i])||w.status!=='planned'&&!same(w,plan.weeks[i]))||
+        !same(plan.calendar??null,source.calendar??null)||!same(plan.preferences,source.preferences)||
+        !validateWorkspace({...workspace,plans:workspace.plans.map(p=>p.id===plan.id?plan:p)}))
+        return fail('PROGRAM_BATCH_SCOPE_CHANGED');
+    return envelopeReview(workspace,request,source,plan,diff,[...scope],
+        {batchEditRequest:structuredClone(request),steps,atomic:true,recipeUpdated:true});
+}
 async function reviewProgramRest(workspace,request,source){
     const q=request.restEdit,catalog=request.catalog;
     if(source.customCatalogSnapshots&&(source.continuous&&!continuousPersonalRestScope(source,source.weeks.find(w=>w.id===q?.weekId))||source.archivedBlocks?.length||source.futureBlockIntent||!validPlannedCustomRows(source)||!planCustomCatalog(source,catalog)))
@@ -1865,6 +1912,7 @@ export async function reviewAutomaticMinorCoachAdjustment(workspace,{planId,expe
             return fail('AUTOMATIC_MINOR_COACH_STALE_OR_ACTIVE');
         const source=workspace.plans.find(p=>p.id===planId);
         if(source?.libraryDisposition!==undefined)return fail('PROGRAM_NOT_IN_ACTIVE_LIBRARY');
+        if(op==='edit_program_batch')return reviewProgramBatch(workspace,request,source);
         if(source?.continuous?.minorAutoEnabled!==true||source.continuous.preset!=='auto_coach'||
             !source.continuous.permissions.volume||!source.continuous.proposalSize)
             return fail('AUTOMATIC_MINOR_COACH_OPT_IN_REQUIRED');
@@ -4717,6 +4765,10 @@ export async function applyPlanOperation(workspace,review,approval){
             }else if(p.operation==='configure_workout_reviews'){
                 const rebuilt=await reviewPlanOperation(workspace,p.transition?.workoutReviewsRequest);
                 if(rebuilt.status!=='operation_review'||rebuilt.approvalFingerprint!==review.approvalFingerprint)return fail('WORKOUT_REVIEW_PREFERENCES_CHANGED');
+            }else if(p.operation==='edit_program_batch'){
+                const rebuilt=await reviewPlanOperation(workspace,p.transition?.batchEditRequest);
+                if(rebuilt.status!=='operation_review'||rebuilt.approvalFingerprint!==review.approvalFingerprint)
+                    return fail('PROGRAM_BATCH_REVIEW_CHANGED');
             }else if(p.operation==='edit_program_prescription'){
                 const rebuilt=await reviewPlanOperation(workspace,p.transition?.prescriptionEditRequest);
                 if(rebuilt.status!=='operation_review'||rebuilt.approvalFingerprint!==review.approvalFingerprint)return fail('PROGRAM_PRESCRIPTION_REVIEW_CHANGED');

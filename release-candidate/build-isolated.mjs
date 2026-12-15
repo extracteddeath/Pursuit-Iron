@@ -1,0 +1,68 @@
+// Build an exact-head, local/CI-only PWA rehearsal. No release/deploy
+// commands, no writes to tracked source, no real training data or credentials.
+import {execFileSync} from 'node:child_process';
+import {readFileSync,writeFileSync,mkdirSync,existsSync,copyFileSync,lstatSync} from 'node:fs';
+import {resolve,dirname,relative,join} from 'node:path';
+import {releaseRuntimeFiles,withPreloads} from '../scripts/module-graph.mjs';
+import {metadata,signManifest,verifyPackage,safePath,sha256} from './package-integrity.mjs';
+import {workerSource} from './offline-worker-template.mjs';
+const [outArg,origin,channel,keyPath,pubPath]=process.argv.slice(2);
+if(!outArg||!keyPath||!pubPath||!['stable','experimental'].includes(channel))throw Error('USAGE: build-isolated.mjs OUT LOOPBACK_ORIGIN CHANNEL SIGNING_KEY PINNED_PUBLIC_KEY');
+const u=new URL(origin);
+if(u.origin!==origin||!['localhost','127.0.0.1','[::1]'].includes(u.hostname)||u.protocol!=='http:'||!u.port)
+    throw Error('LOCAL_REHEARSAL_ORIGIN_REQUIRED');
+const git=(...args)=>execFileSync('git',args,{encoding:'utf8'}).trim();
+const repo=git('rev-parse','--show-toplevel'),out=resolve(outArg);
+if(!relative(repo,out).startsWith('../')||existsSync(out))throw Error('NEW_OUTPUT_OUTSIDE_REPOSITORY_REQUIRED');
+if(git('status','--porcelain','--untracked-files=no'))throw Error('CLEAN_TRACKED_SOURCE_REQUIRED');
+process.chdir(repo);
+const sourceCommit=git('rev-parse','HEAD'),releaseId=channel+'-'+sourceCommit;
+const privateKey=readFileSync(resolve(keyPath)),publicKey=readFileSync(resolve(pubPath));
+const original=readFileSync('index.html','utf8'),runtime=releaseRuntimeFiles(original);
+const tracked=new Set(git('ls-files','-z').split('\0').filter(Boolean));
+const manifest=JSON.parse(readFileSync('manifest.webmanifest','utf8'));
+const pageAssets=[...original.matchAll(/(?:href|src)="\.\/([^"]+)"/g)].map(m=>m[1]).filter(p=>!p.endsWith('.js')&&!p.endsWith('.mjs'));
+const staticFiles=['privacy.html','gallery.json','favicon.ico',...pageAssets,...manifest.icons.map(i=>i.src.replace(/^\.\//,'')),
+    ...[...tracked].filter(p=>/^(?:modules|vendor|icons|assets)\/.*\.(?:css|png|jpe?g|webp|svg|woff2?|ico)$/.test(p))];
+const files=[...new Set([...runtime,'modules/App.js',...staticFiles])].filter(p=>!['index.html','manifest.webmanifest','sw.js'].includes(p));
+for(const p of files)if(!safePath(p)||!tracked.has(p)||!lstatSync(p).isFile())throw Error('UNTRACKED_OR_MISSING_RUNTIME:'+p);
+mkdirSync(out);
+for(const p of files){mkdirSync(dirname(join(out,p)),{recursive:true});copyFileSync(p,join(out,p));}
+const exact=(s,from,to)=>{if(s.split(from).length!==2)throw Error('SOURCE_SHELL_CHANGED');return s.replace(from,to);};
+let html=withPreloads(original);
+html=exact(html,'<script type="module" src="./modules/main.js"></script>', '<script type="module" src="./candidate-bootstrap.mjs"></script>');
+const start=html.indexOf('    <script>\n      // Register the service worker');
+if(start<0)throw Error('INCUMBENT_REGISTRATION_CHANGED');
+const end=html.indexOf('</script>',start);
+if(end<0)throw Error('INCUMBENT_REGISTRATION_CHANGED');
+html=html.slice(0,start)+html.slice(end+9);
+html=exact(html,'window.__pursuitMounted=false;','window.__pursuitMounted=false;\nif(location.origin==='+JSON.stringify(origin)+'){');
+html=exact(html,'})();\n</script>','})();\n}\n</script>');
+html=html.replaceAll("build:'1111'","build:"+JSON.stringify(releaseId)).replaceAll("build='1111'","build="+JSON.stringify(releaseId));
+html=html.replace('<title>Pursuit Iron — Strength Coach</title>','<title>Pursuit Iron — isolated rehearsal</title>');
+writeFileSync(join(out,'index.html'),html);
+manifest.name='Pursuit Iron — '+channel+' rehearsal';manifest.short_name='Iron RC';manifest.id='./?isolated-rc';manifest.start_url='./';manifest.scope='./';
+writeFileSync(join(out,'manifest.webmanifest'),JSON.stringify(manifest,null,2)+'\n');
+// The app is only loaded after exact origin and offline-worker activation.
+// No implicit update activation, and the existing view remains unchanged.
+writeFileSync(join(out,'candidate-bootstrap.mjs'),`
+if(location.origin!==${JSON.stringify(origin)}||location.pathname!=='/'){
+    document.getElementById('root').textContent='Isolated rehearsal origin required. Training data was not opened.';
+}else{
+    const registration=await navigator.serviceWorker.register('./sw.js',{scope:'./',updateViaCache:'none'});
+    await navigator.serviceWorker.ready;
+    if(!navigator.serviceWorker.controller){
+        await new Promise(resolve=>navigator.serviceWorker.addEventListener('controllerchange',resolve,{once:true}));
+    }
+    await import('./modules/main.js');
+}
+`);
+const assets=metadata(out,[...files,'index.html','manifest.webmanifest','candidate-bootstrap.mjs']);
+writeFileSync(join(out,'sw.js'),workerSource({origin,releaseId,assets}));
+const signed={schema:1,kind:'isolated-rehearsal',publishAllowed:false,channel,origin,sourceCommit,releaseId,
+    files:metadata(out,[...Object.keys(assets),'sw.js'])};
+writeFileSync(join(out,'candidate-release.json'),JSON.stringify(signManifest(signed,privateKey))+'\n');
+verifyPackage(out,publicKey,{origin,channel,sourceCommit});
+console.log('IRON_ISOLATED_PACKAGE',JSON.stringify({sourceCommit,releaseId,files:Object.keys(signed.files).length,
+    bytes:Object.values(signed.files).reduce((n,f)=>n+f.bytes,0),manifestDigest:sha256(JSON.stringify(signed)),
+    origin,channel,signatureVerified:true,publishAllowed:false}));

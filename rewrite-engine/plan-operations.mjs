@@ -397,8 +397,18 @@ async function envelopeReview(workspace,request,source,plan,diff,scope=null,tran
 // cannot preserve the source by ordinary generation, try constructive
 // retention once with the exact same preferences, caps and approval rules.
 // Non-suffix scopes remain verify-only; never expand the requested scope.
+// An existing plan's durable exercise intent is changed only by the
+// separately consented future-topology boundary. Metadata, queued choices,
+// reconstruction and other append paths cannot implicitly replace or clear it.
+function preservesFutureExerciseIntent(source,next,operation){
+    return !source||!updates.has(operation)||operation==='advance_future_topology'||
+        same(source.preferences.exerciseIntents??null,next.preferences.exerciseIntents??null);
+}
 export async function reviewPlanOperation(workspace,request){
     let ordinary=await reviewPlanOperationOnce(workspace,request);
+    if(ordinary.status==='operation_review'&&!preservesFutureExerciseIntent(
+        workspace.plans.find(p=>p.id===ordinary.proposal.sourcePlanId),ordinary.proposal.plan,ordinary.proposal.operation))
+        return fail('SEPARATE_FUTURE_EXERCISE_INTENT_REVIEW_REQUIRED');
     if(ordinary.status==='operation_review'&&ordinary.proposal.plan.preferences?.exerciseIntents!==undefined){
         const next=ordinary.proposal.plan,choices=next.preferences.exerciseIntents;
         const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
@@ -472,6 +482,9 @@ export async function reviewPlanOperation(workspace,request){
         }
         return {...ordinary,retentionAttempt:{reason:retained.reason,detail:retained.detail}};
     }
+    if(retained.status==='operation_review'&&!preservesFutureExerciseIntent(
+        workspace.plans.find(p=>p.id===retained.proposal.sourcePlanId),retained.proposal.plan,retained.proposal.operation))
+        return fail('SEPARATE_FUTURE_EXERCISE_INTENT_REVIEW_REQUIRED');
     if(retained.status==='operation_review'&&retained.proposal.plan.preferences?.exerciseIntents!==undefined){
         const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
         const audit=auditFutureExerciseIntent(retained.proposal.plan.preferences.exerciseIntents,
@@ -5275,6 +5288,8 @@ export async function applyPlanOperation(workspace,review,approval){
         if(p.workspaceRevision!==workspace.revision||p.workspaceFingerprint!==await fingerprint(workspace))
             return fail('STALE_REVIEW');
         const current=workspace.plans.find(x=>x.id===p.plan.id);
+        if(!preservesFutureExerciseIntent(current,p.plan,p.operation))
+            return fail('SEPARATE_FUTURE_EXERCISE_INTENT_REVIEW_REQUIRED');
         if(p.plan.preferences?.exerciseIntents!==undefined){
             const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
             const audit=auditFutureExerciseIntent(p.plan.preferences.exerciseIntents,p.plan.weeks.filter(w=>w.status==='planned'),EXERCISES);

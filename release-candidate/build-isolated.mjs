@@ -102,10 +102,41 @@ if(location.origin!==${JSON.stringify(origin)}||!['/','/__rc_route__/app/'].incl
             const p=s.get('app-update-code-pointer-rehearsal-v1'),b=s.get('app-update-write-barrier-v1');
             t.oncomplete=()=>resolve({pointer:p.result,barrier:b.result});t.onabort=()=>reject(t.error);
         });}finally{db.close();}
-        if(!metadata.pointer){if(metadata.barrier)throw Error('UNRESOLVED_UPDATE_BARRIER');return false;}
+        if(!metadata.pointer){
+            if(metadata.barrier)throw Error('UNRESOLVED_UPDATE_BARRIER');
+            const journal=await new Promise((resolve,reject)=>{
+                const q=indexedDB.open('pursuit-iron-isolated-update-journal-v1');let absent=false;
+                q.onupgradeneeded=()=>{absent=true;q.transaction.abort();};
+                q.onsuccess=()=>resolve(q.result);q.onerror=()=>absent?resolve(null):reject(q.error);
+                q.onblocked=()=>reject(Error('STARTUP_JOURNAL_BLOCKED'));
+            });
+            if(journal){
+                try{const pending=await new Promise((resolve,reject)=>{
+                    const t=journal.transaction('updates','readonly'),r=t.objectStore('updates').get('pending');
+                    t.oncomplete=()=>resolve(r.result);t.onabort=()=>reject(t.error);
+                });
+                if(['reserved','locked'].includes(pending?.state))throw Error('UNRESOLVED_UPDATE_RESERVATION');
+                }finally{journal.close();}
+            }
+            return false;
+        }
         const registration=await navigator.serviceWorker.getRegistration(location.origin+'/__rc_route__/start/');
         if(!registration||registration.scope!==location.origin+'/__rc_route__/'||registration.active?.state!=='activated')
             throw Error('SELECTED_STARTUP_ROUTER_REQUIRED');
+        const approval=JSON.parse(localStorage.getItem('iron:isolated-router-approval-v1')||'null');
+        if(approval?.schema!==1||approval.kind!=='isolated-router-provision'||approval.publishAllowed!==false||
+            approval.origin!==location.origin||approval.scope!=='/__rc_route__/'||approval.scriptPath!=='/__rc_route__/worker.js'||
+            !/^[a-f0-9]{64}$/.test(approval.trustId??'')||!/^[a-f0-9]{64}$/.test(approval.scriptDigest??'')||
+            registration.active.scriptURL!==location.origin+approval.scriptPath||registration.waiting||registration.installing)
+            throw Error('SELECTED_STARTUP_TRUST_REQUIRED');
+        const description=await new Promise((resolve,reject)=>{
+            const c=new MessageChannel(),timer=setTimeout(()=>{c.port1.close();reject(Error('SELECTED_STARTUP_TRUST_TIMEOUT'));},10000);
+            c.port1.onmessage=e=>{clearTimeout(timer);c.port1.close();resolve(e.data);};
+            registration.active.postMessage({type:'RC_ROUTER_PROVISION_DESCRIBE'},[c.port2]);
+        });
+        if(description?.trustId!==approval.trustId||description.origin!==approval.origin||
+            description.scope!==registration.scope||description.publishAllowed!==false)
+            throw Error('SELECTED_STARTUP_TRUST_CONFLICT');
         return true;
     }
     try{

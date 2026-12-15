@@ -257,6 +257,79 @@ try{
         assert.deepEqual(barrierProof,{staleRefused:true,singleWinner:true,blocked:true,restoreBlocked:true,
             forgedRefused:true,coldBlocked:true,unchanged:true,released:true,resumed:true,exactNewRevision:true});
         console.log('IRON_DURABLE_WORKSPACE_UPDATE_BARRIER',JSON.stringify(barrierProof));
+        if(secondRoot){
+            const signed=JSON.parse(readFileSync(join(secondRoot,'candidate-release.json'),'utf8'));
+            const current=JSON.parse(JSON.parse(readFileSync(join(root,'candidate-release.json'),'utf8')).payload);
+            const pinnedKey=[...createPublicKey(readFileSync(publicKeyPath)).export({type:'spki',format:'der'})];
+            const actualInventory=inventory(secondRoot).filter(p=>p!=='candidate-release.json');
+            const proof=await harness.evaluate(async({signed,current,pinnedKey,origin,actualInventory})=>{
+                const {createAppStorageOwnership}=await import('/modules/app-storage-ownership.js');
+                const {openBrowserWorkspaceStore}=await import('/rewrite-engine/browser-workspace-store.mjs');
+                const {fingerprint}=await import('/rewrite-engine/plan-operations.mjs');
+                const {openUpdateJournal,reviewAppUpdate,prepareAppUpdate,reviewPreparedUpdateDiscard}=await import('/release-candidate/update-safety.mjs');
+                const {stageCandidate,openCandidateStaging}=await import('/release-candidate/detached-staging.mjs');
+                const {reserveUpdateHandoff,resumeUpdateHandoff,abortUpdateHandoff}=await import('/release-candidate/update-handoff.mjs');
+                const ownership=createAppStorageOwnership(navigator.locks);
+                await ownership.acquire();
+                let store=await openBrowserWorkspaceStore({indexedDB,ownership});
+                let journal=await openUpdateJournal(indexedDB),staging=await openCandidateStaging(indexedDB);
+                const args=()=>({store,journal,staging,locks:navigator.locks,envelope:signed,
+                    pinnedKey:new Uint8Array(pinnedKey),context:{origin,channel:'experimental',current}});
+                const readAsset=async path=>{
+                    const r=await fetch('/__rc_detached__/'+path,{method:'POST',cache:'no-store',redirect:'error'});
+                    if(!r.ok)throw Error('missing');return r.arrayBuffer();
+                };
+                const reopen=async()=>{
+                    journal.close();staging.close();store.close();
+                    await ownership.release();await ownership.acquire();
+                    store=await openBrowserWorkspaceStore({indexedDB,ownership});
+                    journal=await openUpdateJournal(indexedDB);staging=await openCandidateStaging(indexedDB);
+                };
+                try{
+                    const before=await store.read(),beforeHash=await fingerprint(before);
+                    const review=await reviewAppUpdate(args());
+                    const prepared=await prepareAppUpdate({...args(),review,approval:{accepted:true,fingerprint:review.approvalFingerprint}});
+                    const missing=await reserveUpdateHandoff(args());
+                    const staged=await stageCandidate({...args(),inventory:actualInventory,readAsset});
+                    const interrupted=await reserveUpdateHandoff({...args(),store:{...store,
+                        acquireAppUpdateBarrier:async()=>{throw Error('simulated interruption before barrier');}}});
+                    const reserved=(await journal.read()).state==='reserved'&&(await store.readAppUpdateBarrier())===null;
+                    const discardRefused=(await reviewPreparedUpdateDiscard({journal})).reason==='NO_DISCARDABLE_PREPARATION';
+                    await reopen();
+                    const interrupted2=await resumeUpdateHandoff({...args(),journal:{...journal,
+                        transitionReservation:async(a,b)=>{if(b.state==='locked')throw Error('simulated interruption after barrier');return journal.transitionReservation(a,b);}}});
+                    const marker=await store.readAppUpdateBarrier(),pending=await journal.read();
+                    const barrierSurvived=marker?.token===pending.reservation?.token&&pending.state==='reserved';
+                    await reopen();
+                    const locked=await resumeUpdateHandoff(args());
+                    const next={...before,revision:before.revision+1};
+                    const expected={revision:before.revision,fingerprint:beforeHash};
+                    let blocked=false;try{await store.compareAndSwap(expected,next);}catch(e){blocked=e.code==='WORKSPACE_APP_UPDATE_WRITE_LOCK';}
+                    const interrupted3=await abortUpdateHandoff({...args(),journal:{...journal,
+                        transitionReservation:async()=>{throw Error('simulated interruption after release');}}});
+                    const released=(await store.readAppUpdateBarrier())===null&&(await journal.read()).state==='locked';
+                    await reopen();
+                    const noRelock=await resumeUpdateHandoff(args());
+                    const aborted=await abortUpdateHandoff(args());
+                    const exactBefore=await fingerprint(await store.read())===beforeHash;
+                    const saved=await store.compareAndSwap(expected,next);
+                    const stale=await reserveUpdateHandoff(args());
+                    return {prepared:prepared.status==='app_update_prepared',missingRefused:missing.status==='handoff_unresolved',
+                        staged:staged.status==='candidate_staged',interrupted:interrupted.reason==='UPDATE_HANDOFF_INTERRUPTED',
+                        reserved,discardRefused,interrupted2:interrupted2.reason==='UPDATE_HANDOFF_INTERRUPTED',barrierSurvived,
+                        locked:locked.status==='update_handoff_locked'&&locked.mayActivate===false,blocked,
+                        interrupted3:interrupted3.reason==='UPDATE_HANDOFF_INTERRUPTED',released,
+                        noRelock:noRelock.reason==='UPDATE_LOCK_MISSING_ABORT_REQUIRED',
+                        aborted:aborted.status==='update_handoff_aborted',exactBefore,saved,
+                        staleRefused:stale.reason==='UPDATE_REVIEW_STALE',
+                        noRewind:await fingerprint(await store.read())===await fingerprint(next)};
+                }finally{journal.close();staging.close();store.close();await ownership.release();}
+            },{signed,current,pinnedKey,origin,actualInventory});
+            assert.deepEqual(proof,{prepared:true,missingRefused:true,staged:true,interrupted:true,reserved:true,discardRefused:true,
+                interrupted2:true,barrierSurvived:true,locked:true,blocked:true,interrupted3:true,released:true,
+                noRelock:true,aborted:true,exactBefore:true,saved:true,staleRefused:true,noRewind:true});
+            console.log('IRON_INTERRUPTED_UPDATE_HANDOFF',JSON.stringify(proof));
+        }
     }finally{await barrierContext.close();}
     console.log('IRON_ANDROID_PWA_REHEARSAL',JSON.stringify({mobileChromium:true,actualRewriteMounted:true,
         freshAuthority:true,offlineReopen:true,exactWorkspacePreserved:true,incumbentStorageUntouched:true,

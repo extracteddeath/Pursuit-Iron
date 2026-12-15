@@ -46,13 +46,14 @@ try{
         const current=JSON.parse(JSON.parse(readFileSync(join(root,'candidate-release.json'),'utf8')).payload);
         const pinnedKey=[...createPublicKey(readFileSync(publicKeyPath)).export({type:'spki',format:'der'})];
         const prepared=await page.evaluate(async({envelope,current,pinnedKey,origin})=>{
-            const {openUpdateJournal,reviewAppUpdate,prepareAppUpdate,verifyPreparedUpdate}=await import('/release-candidate/update-safety.mjs');
+            const {openUpdateJournal,reviewAppUpdate,prepareAppUpdate,verifyPreparedUpdate,reviewPreparedUpdateDiscard,discardPreparedUpdate}=await import('/release-candidate/update-safety.mjs');
             const store={read:()=>new Promise((resolve,reject)=>{
                 const q=indexedDB.open('pursuit-iron-rewrite-workspace-v1');
                 q.onsuccess=()=>{const db=q.result,r=db.transaction('workspace','readonly').objectStore('workspace').get('current');
                     r.onsuccess=()=>{db.close();resolve(JSON.parse(r.result).workspace);};r.onerror=()=>reject(r.error);};q.onerror=()=>reject(q.error);
             })};
             const args={store,envelope,pinnedKey:new Uint8Array(pinnedKey),context:{origin,channel:'experimental',current}};
+            const initialWorkspace=await store.read();
             let journal=await openUpdateJournal(indexedDB);
             try{
                 const review=await reviewAppUpdate(args);
@@ -62,11 +63,39 @@ try{
                 const key=await journal.readDeviceKey(),record=await journal.read();
                 journal.close();journal=await openUpdateJournal(indexedDB);
                 const cold=await verifyPreparedUpdate({...args,journal});
+                // Two real IDB connections race the exact same discard.
+                // Neither declined nor forged consent can remove the record.
+                const discardReview=await reviewPreparedUpdateDiscard({journal});
+                const approval={accepted:true,fingerprint:discardReview.approvalFingerprint};
+                const discard=(j,a)=>discardPreparedUpdate({journal:j,review:discardReview,approval:a});
+                const declined=await discard(journal,{...approval,accepted:false});
+                const forged=await discard(journal,{...approval,fingerprint:'forged'});
+                const untouched=JSON.stringify(await journal.read())===JSON.stringify(record);
+                const other=await openUpdateJournal(indexedDB);
+                let raced;
+                try{raced=await Promise.all([discard(journal,approval),discard(other,approval)]);}
+                finally{other.close();}
+                journal.close();journal=await openUpdateJournal(indexedDB);
+                const cleared=(await journal.read())===null&&(await journal.readDeviceKey())===null;
+                const retryReview=await reviewAppUpdate(args);
+                const retry=await prepareAppUpdate({...args,journal,review:retryReview,
+                    approval:{accepted:true,fingerprint:retryReview.approvalFingerprint}});
+                const stale=await discard(journal,approval);
+                const retryCold=await verifyPreparedUpdate({...args,journal});
+                const discardProof={declined:declined.reason==='EXACT_DISCARD_APPROVAL_REQUIRED',
+                    forged:forged.reason==='EXACT_DISCARD_APPROVAL_REQUIRED',untouched,
+                    singleWinner:raced.filter(x=>x.status==='prepared_update_discarded').length===1&&
+                        raced.filter(x=>x.reason==='DISCARD_REVIEW_STALE').length===1,
+                    cleared, freshRetry:retry.status==='app_update_prepared'&&retryCold.status==='prepared_update_verified',
+                    staleRefused:stale.reason==='DISCARD_REVIEW_STALE',
+                    trainingUnchanged:JSON.stringify(await store.read())===JSON.stringify(initialWorkspace)};
                 return {status:cold.status,nonExtractable:key.extractable===false,wrapped:!!record.deviceRecovery,
-                    mayActivate:cold.mayActivate,backupVerified:cold.backupVerified};
+                    mayActivate:cold.mayActivate,backupVerified:cold.backupVerified,discardProof};
             }finally{journal.close();}
         },{envelope,current,pinnedKey,origin});
-        assert.deepEqual(prepared,{status:'prepared_update_verified',nonExtractable:true,wrapped:true,mayActivate:false,backupVerified:true});
+        assert.deepEqual(prepared,{status:'prepared_update_verified',nonExtractable:true,wrapped:true,mayActivate:false,backupVerified:true,
+            discardProof:{declined:true,forged:true,untouched:true,singleWinner:true,cleared:true,freshRetry:true,staleRefused:true,trainingUnchanged:true}});
+        console.log('IRON_PREPARED_UPDATE_DISCARD',JSON.stringify(prepared.discardProof));
         console.log('IRON_DEVICE_UPDATE_BACKUP',JSON.stringify({realIndexedDB:true,nonExtractable:true,noPassphraseEntry:true,
             exactCanonicalBackup:true,coldReplay:true,activationLocked:true}));
         serving=secondRoot;

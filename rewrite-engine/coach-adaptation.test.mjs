@@ -1982,7 +1982,18 @@ for(const scenario of ['ordinary','anchored','phase','exercise-intent','exercise
                 assert.equal(audit.applied.length,phase==='hypertrophy_accumulation'?weeks:0);
                 assert.equal(audit.deferred.length,phase==='hypertrophy_accumulation'?0:weeks);
                 await commitRenewal(proposal);doses.push(added.map(w=>w.audit.workingSets));
-                console.log('M3E_SEMANTIC_PHASE_CONSTRUCTED',JSON.stringify({phase,weeklySets:doses.at(-1),applied:audit.applied.length,deferred:audit.deferred.length}));
+                const rows=w=>w.sessions.flatMap(d=>d.exercises.map(e=>({id:JSON.stringify([d.dayId,e.slotId,e.exerciseId]),sets:e.sets})));
+                const taper=phase==='peak'?added.slice(1).map((w,i)=>{
+                    const before=rows(added[i]),after=rows(w),known=new Set(before.map(e=>e.id)),shared=after.filter(e=>known.has(e.id));
+                    return {previousSlots:before.length,currentSlots:after.length,shared:shared.length,
+                        familiarSets:shared.reduce((n,e)=>n+e.sets,0),currentSets:w.audit.workingSets,
+                        exactSlotRetry:w.evidence?.exactPeakSlotRetention??null};
+                }):[];
+                console.log('M3E_SEMANTIC_PHASE_CONSTRUCTED',JSON.stringify({phase,weeklySets:doses.at(-1),applied:audit.applied.length,deferred:audit.deferred.length,taper}));
+                for(const t of taper){
+                    assert.ok(t.shared*100>=t.currentSlots*90,JSON.stringify(t));
+                    assert.ok(t.familiarSets*100>=t.currentSets*90,JSON.stringify(t));
+                }
                 for(const operation of ['optimize','refresh']){
                     const current=recovered.plans[0],result=await reviewRenewedOrdinaryReconstruction(recovered,{operation,
                         sourcePlanId:current.id,expectedWorkspaceRevision:recovered.revision,expectedPlanRevision:current.revision,

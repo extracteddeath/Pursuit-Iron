@@ -293,6 +293,19 @@ export async function commitAutomaticMinorCoachAdjustment(store,request){
             request.operationId,{recordedAt:request.asOf,automaticMinorRequest:request});
     }catch(e){return fail('PERSISTENCE_RESULT_UNKNOWN',String(e?.message??e));}
 }
+// Read-only discovery of an exact surviving inverse after process restart.
+// Expose a receipt, not the prior plan payload or a grant of approval.
+export async function readExactPlanUndo(workspace,{workspaceRevision,planId}={}){
+    if(!workspace||workspace.revision!==workspaceRevision||workspace.activeWorkout||!key(planId)||!validJournal(workspace))
+        return fail('UNDO_SOURCE_CHANGED_OR_EXPIRED');
+    const inverse=workspace.operationUndo,commit=journal(workspace).find(r=>r.id===inverse?.commitId);
+    if(!inverse||commit?.kind!=='commit'||commit.planId!==planId||inverse.planId!==planId||
+        inverse.afterRevision!==workspace.revision||!workspace.plans.some(p=>p.id===planId)||
+        await fingerprint(payload(workspace))!==inverse.afterPayloadFingerprint)
+        return fail('UNDO_SOURCE_CHANGED_OR_EXPIRED');
+    return {status:'plan_undo_available',workspaceRevision,planId,operationId:commit.id,operation:commit.operation,
+        approvalFingerprint:commit.approvalFingerprint,mayAutoApply:false};
+}
 export async function undoPlanCommit(store,request){
     if(!hasStore(store)||!key(request?.operationId)||!key(request.undoId)||
         request.accepted!==true||(request.recordedAt!==undefined&&!validTime(request.recordedAt)))return fail('INVALID_UNDO_REQUEST');

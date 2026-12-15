@@ -1577,7 +1577,11 @@ test('independent guided Custom compound and isolation roster preserves advanced
     const exitCommitted=structuredClone(w);w=JSON.parse(JSON.stringify(w));const exitCold=finiteOpen(exitDay);await exitCold.read();
     const exitUndo=await exitCold.readPlanUndo({workspaceRevision:w.revision});assert.equal(exitUndo.status,'plan_undo_available');
     assert.equal((await exitCold.undoPlanSettings({workspaceRevision:w.revision,operationId:exitUndo.operationId,accepted:true})).status,'transaction_undone');
-    assert.deepEqual(w.plans,peakBoundary.plans);assert.deepEqual(w.finishedWorkouts,peakBoundary.finishedWorkouts);
+    assert.equal(w.plans[0].revision,exitCommitted.plans[0].revision+1);
+    assert.equal(w.plans[0].revision,peakBoundary.plans[0].revision+2);
+    assert.deepEqual(w.plans,peakBoundary.plans.map(p=>({...p,revision:p.revision+2})));
+    assert.deepEqual(w.finishedWorkouts,peakBoundary.finishedWorkouts);
+    assert.deepEqual(w.coachingReceipts,peakBoundary.coachingReceipts);
     w=exitCommitted;
     for(const [i,weekDates] of copyDates.slice(2).entries())for(const [j,date] of weekDates.entries())
         train(date,'independent-guided-peak-exit-'+i+'-'+j,{trainingPlanId:guidedPeakId});

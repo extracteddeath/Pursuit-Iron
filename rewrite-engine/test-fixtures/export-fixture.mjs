@@ -18,6 +18,66 @@ import {reviewGymBinding} from '../gym-registry.mjs';
 import {createBrowserTrainingController} from '../browser-training-controller.mjs';
 import {createTrainingScreenSession} from '../browser-training-screen.mjs';
 
+// Actual high-volume ordinary maintenance, exported before a new copy
+// is approved. The UI can review, cancel, commit and Undo independently.
+// A draft-bearing variant reproduces the known authority conflict without
+// purporting to be the recipient's local cp5 browser profile.
+async function originalRoundFixture(stage){
+    if(!['restart_review','future_intent_refused'].includes(stage))throw Error('Unknown original round fixture stage');
+    const today='2026-12-15';
+    const {EXERCISES}=await import('../../modules/next-engine/exercise-db.js');
+    const {deriveBrowserRenewalInputs}=await import('../browser-renewal-inputs.mjs');
+    const {reviewContinuousRenewal}=await import('../continuous-renewal.mjs');
+    const {restoreSavedConstruction}=await import('../plan-operations.mjs');
+    let w=await createHighVolumeOrdinaryPlan({revision:0,plans:[]},async()=>{});
+    for(let i=0;i<10;i++)w=await completeHighVolumeOrdinaryWorkout(w,i,async()=>{});
+    const source=w.plans[0],inputs=await deriveBrowserRenewalInputs(source,EXERCISES,'high-volume-maintenance');
+    assert.equal(inputs.status,'renewal_inputs_ready');
+    const renewal=await reviewContinuousRenewal(w,{planId:source.id,expectedWorkspaceRevision:w.revision,
+        expectedPlanRevision:source.revision,targetPolicyVersion:source.policyVersion,asOf:Date.parse(today+'T12:00Z'),
+        templates:inputs.templates,recoveryConstraints:inputs.recoveryConstraints,restorationConstraints:inputs.restorationConstraints});
+    assert.equal(renewal.status,'renewal_review_ready',JSON.stringify(renewal).slice(0,2000));
+    assert.equal(renewal.action,'review_maintain_structure');
+    const applied=await applyPlanOperation(w,renewal.review,{accepted:true,fingerprint:renewal.review.approvalFingerprint});
+    assert.equal(applied.status,'operation_applied_for_persistence');w=applied.workspace;
+    assert.equal(w.finishedWorkouts.length,10);
+    assert.ok(w.plans[0].weeks.at(-1).coachMaintenanceDecision);
+    if(stage==='future_intent_refused'){
+        const plan=w.plans[0],draft=await reviewPlanOperation(w,{operation:'configure_future_intent',sourcePlanId:plan.id,
+            expectedWorkspaceRevision:w.revision,expectedPlanRevision:plan.revision,targetPolicyVersion:plan.policyVersion,
+            futureIntent:{action:'save_draft',maximumSeconds:6900}});
+        assert.equal(draft.status,'operation_review',JSON.stringify(draft).slice(0,2000));
+        const committed=await applyPlanOperation(w,draft,{accepted:true,fingerprint:draft.approvalFingerprint});
+        assert.equal(committed.status,'operation_applied_for_persistence');w=committed.workspace;
+        assert.ok(w.plans[0].futureBlockIntent);
+    }
+    const fixture=await fixtureSnapshot({workspace:w,today,scenario:'original_round',stage,serial:10,gymId:'g',variantPrefix:'',
+        equipment:highVolumeOrdinaryConstruction().input.equipment,inventory:{kind:'grid',unit:'lb',minimum:5,maximum:300,increment:5}});
+    w=fixture.workspace;
+    const plan=w.plans[0],store={read:async()=>structuredClone(w),compareAndSwap:async()=>{throw Error('fixture review must not persist')}};
+    let serial=0;
+    const screen=createTrainingScreenSession(createBrowserTrainingController(store),{
+        today:()=>today,clock:()=>fixture.clock,newId:()=>fixture.nextIdPrefix+(++serial)});
+    await screen.read();
+    assert.equal((await restoreSavedConstruction(plan,EXERCISES)).reason,'SAVED_CONSTRUCTION_STALE');
+    const ordinary=await screen.reviewReconstruction({workspaceRevision:w.revision,operation:'restart',calendar:{mode:'flexible'}});
+    assert.equal(ordinary.reason,'SAVED_CONSTRUCTION_STALE');
+    const scoped=await screen.reviewReconstruction({workspaceRevision:w.revision,operation:'restart',
+        restartScope:'original_round',calendar:{mode:'flexible'}});
+    if(stage==='restart_review'){
+        assert.equal(scoped.status,'operation_review',JSON.stringify(scoped).slice(0,2000));
+        assert.equal(scoped.proposal.transition.originalRoundWeeks,2);
+        assert.deepEqual(scoped.proposal.transition.excludedRenewalWeekIds,[plan.weeks.at(-1).id]);
+        assert.deepEqual(scoped.proposal.plan.weeks.map(x=>x.sessions),source.weeks.map(x=>x.sessions));
+    }else{
+        assert.equal(scoped.reason,'EXACT_ORIGINAL_ROUND_RESTART_REQUIRED');
+        assert.equal(scoped.detail,'UNSUPPORTED_OR_STALE_RESTART_SCOPE');
+    }
+    assert.equal(await fingerprint(w),fixture.workspaceFingerprint);
+    return {...fixture,originalRoundWeeks:2,excludedRenewalWeekIds:[plan.weeks.at(-1).id],
+        ...(stage==='future_intent_refused'?{expectedRefusal:scoped.reason}:{})};
+}
+
 async function readinessBoundary(stage){
     if(stage!=='completed_boundary')throw Error('Unknown readiness fixture stage');
     let w=await createHighVolumeOrdinaryPlan({revision:0,plans:[]},async()=>{});
@@ -184,6 +244,7 @@ export async function buildAcceptanceFixture(scenario,stage){
         scenario==='automatic_minor'?await runAutomaticMinorCoachJourney({stopAt:stage}):
         scenario==='injury_return'?await runInjuryReturnJourney({stopAt:stage}):
         scenario==='stale_tm'?await runStaleTrainingMaxJourney({stopAt:stage}):
+        scenario==='original_round'?await originalRoundFixture(stage):
         scenario==='readiness'?await readinessBoundary(stage):
         scenario==='terminal_peak'?await runTerminalPeakJourney({stopAt:stage}):
         ADVANCED_CUSTOM_SCENARIOS.includes(scenario)?await runAdvancedCustomJourney(scenario,{stopAt:stage}):

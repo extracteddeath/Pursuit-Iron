@@ -41,6 +41,11 @@ jobs:
           grep -F '# M3E_STALE_INITIAL_TRAINING_MAX_REVIEW ' "$RUNNER_TEMP/prototype-max-policy.log"
           grep -F '# M3E_STALE_INITIAL_TRAINING_MAX_REPLACEMENT ' "$RUNNER_TEMP/prototype-max-policy.log"
           test "$(grep -Fc '# M3E_SAME_WORKOUT_TRAINING_MAX_FRACTION ' "$RUNNER_TEMP/prototype-max-policy.log")" = 2
+      - name: Actual peak event choice, date conflict and taper issuance
+        run: |
+          set -o pipefail
+          node --test rewrite-engine/peak-event.test.mjs | tee "$RUNNER_TEMP/prototype-peak-event.log"
+          grep -F '# M3E_PEAK_EVENT_FIXTURE_MOUNT ' "$RUNNER_TEMP/prototype-peak-event.log"
       - name: Actual individual and linked reviewed renewal fractions
         run: |
           set -o pipefail

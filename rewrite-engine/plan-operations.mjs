@@ -792,7 +792,7 @@ async function reviewIndependentPeakExit(workspace,request,source,{historicalRep
             expectedWorkspaceRevision:workspace.revision,expectedPlanRevision:projected.revision,targetPolicyVersion:source.policyVersion,
             construction:historicalSaved.construction,recordConstructionRecipe:true,scopeWeekIds:round.map(w=>w.id)};
         const replay=round[0].coachPhaseDecision?
-            await reviewIndependentPeakExitReconstruction(historic,reconstruction,projected,historicalSaved,first):
+            await reviewIndependentPeakExitReconstruction(historic,reconstruction,projected,historicalSaved,first,{historicalReplay:true}):
             await reviewRenewedPersonalReconstruction(historic,reconstruction,projected,historicalSaved);
         if(replay.status!=='operation_unchanged'||replay.evidence?.exactDecisionReplayed!==true)
             return refuse({reason:'HISTORICAL_PHASE_REPLAY',detail:replay.detail??replay.reason});
@@ -837,7 +837,7 @@ async function reviewIndependentPeakExit(workspace,request,source,{historicalRep
         {...transition,phaseSelection:selection,coachPhaseRequest:structuredClone(request),customMaintenanceRequest:structuredClone(request),
             observedAdaptationCertified:true,mayAutoApply:false});
 }
-async function reviewIndependentPeakExitReconstruction(workspace,request,source,saved,first){
+async function reviewIndependentPeakExitReconstruction(workspace,request,source,saved,first,{historicalReplay=false}={}){
     const refuse=detail=>fail('EXACT_INDEPENDENT_PEAK_EXIT_REPLAY_REQUIRED',detail);
     const round=source.weeks.slice(first),prefix=source.weeks.slice(0,first),d=round[0]?.coachPhaseDecision,native=d?.nativeReplay;
     if(workspace.activeWorkout||!native||saved.status!=='saved_construction_ready'||!same(saved.construction,request.construction)||
@@ -858,7 +858,7 @@ async function reviewIndependentPeakExitReconstruction(workspace,request,source,
     if(inputs.status!=='renewal_inputs_ready'||native.templateFingerprint!==await fingerprint(inputs.templates.review_next_phase))return refuse('TEMPLATE');
     const replay=await reviewIndependentPeakExit(historical,{operation:'advance_continuous',sourcePlanId:source.id,
         expectedWorkspaceRevision:workspace.revision,expectedPlanRevision:boundary.revision,targetPolicyVersion:source.policyVersion,
-        predecessorWeekId:prefix.at(-1).id,coachAction:'review_next_phase',asOf:d.asOf,construction:inputs.templates.review_next_phase},boundary,{historicalReplay:true});
+        predecessorWeekId:prefix.at(-1).id,coachAction:'review_next_phase',asOf:d.asOf,construction:inputs.templates.review_next_phase},boundary,{historicalReplay});
     const rebuilt=replay.proposal?.plan;
     if(replay.status!=='operation_review'||!rebuilt||!same(rebuilt.weeks.slice(first),round.map(w=>({...w,status:'planned'}))))return refuse(replay.reason??'EXECUTION');
     return {status:'operation_unchanged',reason:'NO_EXECUTABLE_OR_POLICY_CHANGE',proposal:null,

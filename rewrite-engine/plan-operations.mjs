@@ -81,11 +81,11 @@ function validFutureBlockIntent(v){
         fields.every(k=>Object.hasOwn(futureIntentFields,k)&&Object.hasOwn(v.before,k)&&
             validFutureValue(k,v.proposed[k])&&validFutureValue(k,v.before[k],true)&&!sameFutureValue(k,v.before[k],v.proposed[k]));
 }
-const operations=new Set(['create_program','create_cycle','import_shared_week','import_shared_cycle','optimize','refresh','restart','duplicate','restart_archived','create_continuous','advance_continuous','advance_legacy_queued_round','configure_continuous','configure_coach_proposal_size','configure_coach_minor_auto','migrate_continuous','configure_calendar','reschedule_calendar','configure_peak_event','configure_training_max','rebind_percentage_equipment','recalibrate_percentage','renew_531_wave','swap_exercise','resolve_volume_experiment','remove_planned_deload','edit_exercise_pair','reorder_exercises','edit_program_rest','edit_program_prescription','configure_workout_reviews','rename_program','configure_future_intent','advance_future_intent','advance_future_topology','configure_phase_strategy']);
+const operations=new Set(['create_program','create_cycle','import_shared_week','import_shared_cycle','optimize','refresh','restart','duplicate','restart_archived','create_continuous','advance_continuous','advance_legacy_queued_round','configure_continuous','configure_coach_proposal_size','configure_coach_minor_auto','migrate_continuous','configure_calendar','reschedule_calendar','configure_peak_event','configure_training_max','rebind_percentage_equipment','recalibrate_percentage','renew_531_wave','swap_exercise','resolve_volume_experiment','remove_planned_deload','edit_exercise_pair','reorder_exercises','edit_program_rest','edit_program_prescription','configure_workout_reviews','rename_program','manage_library_disposition','configure_future_intent','advance_future_intent','advance_future_topology','configure_phase_strategy']);
 const edits=new Set(['optimize','refresh','swap_exercise']);
 const continuousUpdates=new Set(['advance_continuous','configure_continuous','configure_coach_proposal_size','configure_coach_minor_auto','migrate_continuous']);
 const calendarUpdates=new Set(['configure_calendar','reschedule_calendar']);
-const updates=new Set([...edits,...continuousUpdates,...calendarUpdates,'advance_legacy_queued_round','configure_peak_event','configure_training_max','rebind_percentage_equipment','recalibrate_percentage','renew_531_wave','resolve_volume_experiment','remove_planned_deload','edit_exercise_pair','reorder_exercises','edit_program_rest','edit_program_prescription','configure_workout_reviews','rename_program','configure_future_intent','advance_future_intent','advance_future_topology','configure_phase_strategy']);
+const updates=new Set([...edits,...continuousUpdates,...calendarUpdates,'advance_legacy_queued_round','configure_peak_event','configure_training_max','rebind_percentage_equipment','recalibrate_percentage','renew_531_wave','resolve_volume_experiment','remove_planned_deload','edit_exercise_pair','reorder_exercises','edit_program_rest','edit_program_prescription','configure_workout_reviews','rename_program','manage_library_disposition','configure_future_intent','advance_future_intent','advance_future_topology','configure_phase_strategy']);
 const copies=new Set(['restart','duplicate','restart_archived']);
 const locked=new Set(['issued','completed']);
 export function validateWorkspace(w){
@@ -95,6 +95,7 @@ export function validateWorkspace(w){
         if(!p||!key(p.id)||ids.has(p.id)||!int(p.revision,1,Number.MAX_SAFE_INTEGER-1)||
             !key(p.policyVersion)||!p.preferences||typeof p.preferences!=='object'||
             !Array.isArray(p.weeks)||!int(p.weeks.length,1,104))return false;
+        if(p.libraryDisposition!==undefined&&!['archived','deleted'].includes(p.libraryDisposition))return false;
         if(p.continuous!==undefined&&!validContinuous(p.continuous))return false;
         if(p.futureBlockIntent!==undefined&&(!p.continuous||!validFutureBlockIntent(p.futureBlockIntent)))return false;
         ids.add(p.id);
@@ -2543,6 +2544,31 @@ async function reviewPhaseStrategyChange(workspace,request,source){
         {phaseStrategyRequest:structuredClone(request),metadataOnly:true,phaseStrategyReview:{before,after,currentPhase:exit.phase,
             readiness:{status:readiness.status,reason:readiness.reason??null,nextPhase:readiness.nextPhase??null,weeks:readiness.weeks??null}}});
 }
+// Keep the full retained program as historical provenance, including
+// calendar and receipt ownership. Library deletion is a durable tombstone,
+// not physical removal. First slice requires an inactive target.
+async function reviewLibraryDisposition(workspace,request,source){
+    if(workspace.activeWorkout||source.weeks.some(w=>w.status==='issued')||
+        request.targetPolicyVersion!==source.policyVersion)
+        return fail('LIBRARY_DISPOSITION_REQUIRES_INACTIVE_PLAN');
+    const allowed=['operation','sourcePlanId','expectedWorkspaceRevision','expectedPlanRevision','targetPolicyVersion','libraryAction'];
+    if(Object.keys(request).some(k=>!allowed.includes(k)))return fail('EXACT_LIBRARY_DISPOSITION_REQUEST_REQUIRED');
+    const selected=workspace.selectedTrainingPlanId??workspace.legacyLibraryMaterialization?.selectedPlanId??
+        (workspace.plans.filter(p=>!p.libraryDisposition).length===1?workspace.plans.find(p=>!p.libraryDisposition)?.id:null);
+    const prior=source.libraryDisposition??'visible',action=request.libraryAction;
+    if(!['archive','restore','delete'].includes(action)||prior==='deleted'||action==='restore'&&prior!=='archived'||
+        action==='archive'&&prior!=='visible'||action!=='restore'&&selected===source.id)
+        return fail('LIBRARY_DISPOSITION_REQUIRES_VALID_INACTIVE_TARGET');
+    const next=structuredClone(source);next.revision++;
+    if(action==='restore')delete next.libraryDisposition;
+    else next.libraryDisposition=action==='archive'?'archived':'deleted';
+    return envelopeReview(workspace,request,source,next,[{kind:'library_disposition',from:prior,to:next.libraryDisposition??'visible'}],null,{
+        libraryDispositionRequest:structuredClone(request),metadataOnly:true,historyPreserved:true,
+        workoutsRetained:(workspace.finishedWorkouts??[]).filter(w=>w.issuance?.planId===source.id).length,
+        receiptsRetained:(workspace.coachingReceipts??[]).filter(r=>r.planId===source.id).length,
+        pendingDraftRetained:!!source.futureBlockIntent,mayAutoApply:false});
+}
+
 async function reviewProgramName(workspace,request,source){
     if(workspace.activeWorkout||source.weeks.some(w=>w.status==='issued')||request.targetPolicyVersion!==source.policyVersion||
         source.futureBlockIntent||source.legacyContinuousRehearsal&&!source.legacyQueuedRenewal||
@@ -2748,6 +2774,8 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
         const source=existing?workspace.plans.find(p=>p.id===request.sourcePlanId):null;
         if(existing&&(!source||source.revision!==request.expectedPlanRevision))
             return fail('STALE_OR_MISSING_SOURCE');
+        if(op==='manage_library_disposition')return reviewLibraryDisposition(workspace,request,source);
+        if(source?.libraryDisposition!==undefined)return fail('PROGRAM_NOT_IN_ACTIVE_LIBRARY');
         if(request.restartScope!==undefined){
             if(op!=='restart')return fail('INVALID_RESTART_SCOPE');
             if(request.restartScope==='original_round_keep_draft')
@@ -4227,6 +4255,10 @@ export async function applyPlanOperation(workspace,review,approval){
             }else if(p.operation==='configure_phase_strategy'){
                 const rebuilt=await reviewPlanOperation(workspace,p.transition?.phaseStrategyRequest);
                 if(rebuilt.status!=='operation_review'||rebuilt.approvalFingerprint!==review.approvalFingerprint)return fail('PHASE_STRATEGY_REVIEW_CHANGED');
+            }else if(p.operation==='manage_library_disposition'){
+                const rebuilt=await reviewPlanOperation(workspace,p.transition?.libraryDispositionRequest);
+                if(rebuilt.status!=='operation_review'||rebuilt.approvalFingerprint!==review.approvalFingerprint)
+                    return fail('LIBRARY_DISPOSITION_REVIEW_CHANGED');
             }else if(p.operation==='rename_program'){
                 const rebuilt=await reviewPlanOperation(workspace,p.transition?.programNameRequest);
                 if(rebuilt.status!=='operation_review'||rebuilt.approvalFingerprint!==review.approvalFingerprint)return fail('PROGRAM_NAME_REVIEW_CHANGED');

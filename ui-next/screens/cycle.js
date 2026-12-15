@@ -18,7 +18,7 @@ export function CycleScreen({session,screen,go,onBack}){
     const [sel,setSel]=useState(nowWeek?.blockId??blocks[0]);
     const [hist,setHist]=useState(null);
     useEffect(()=>{let live=true;void (async()=>{
-        const out=[];for(let off=0;off<200;off+=50){const r=await session.readHistory({workspaceRevision:screen.workspaceRevision,offset:off,limit:50,filter:{planId:plan?.id}});
+        const out=[];for(let off=0;off<200;off+=50){let r;for(let i=0;i<40;i++){r=await session.readHistory({workspaceRevision:screen.workspaceRevision,offset:off,limit:50,filter:{planId:plan?.id}});if(r?.reason!=='TRAINING_COMMAND_PENDING')break;await new Promise(z=>setTimeout(z,150));}
             if(r?.status!=='training_history_ready')break;out.push(...r.workouts);if(!r.hasMore)break;}
         if(live)setHist(out);})();return ()=>{live=false;};},[screen.workspaceRevision]);
     if(!plan)return h(Fragment,null,h(DetailBar,{title:'Cycle',onBack}),h(Scroll,null,h(Note,{tone:'tc',icon:'info',title:'No program'},'Pick a program first.')));

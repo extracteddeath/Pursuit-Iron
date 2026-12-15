@@ -153,6 +153,7 @@ test('exported actual productive peak offers exact choices, reviewed date change
             assert.deepEqual(w.coachingReceipts,source.coachingReceipts);
         }else{
             assert.equal(mounted.view.peakEventAssessment.state,'review_required');
+            assert.ok(mounted.view.peakEventAssessment.conflicts.some(x=>x.kind==='TRAINING_INSIDE_REST_WINDOW'&&x.undated===true&&x.count===5));
             const forecast=await screen.readPeakForecast({workspaceRevision:w.revision,forecast:fixture.peakEventForecast});
             assert.equal(forecast.state,'review_required');
             assert.ok(forecast.conflicts.some(x=>x.kind==='TRAINING_INSIDE_REST_WINDOW'));
@@ -176,4 +177,17 @@ test('exported actual productive peak offers exact choices, reviewed date change
     }
     console.log('M3E_PEAK_EVENT_FIXTURE_MOUNT',JSON.stringify({actualCompletedWorkouts:20,exactChoices:true,alignedForecast:true,
         coldDateUndo:true,taperConflict:true,forgedAcknowledgementRefused:true,explicitTaperIssuance:true,unchangedPrescriptions:true}));
+});
+
+
+test('undated flexible workouts cannot hide an already impossible event rest window',async()=>{
+    const w=await configure(setup()),source=structuredClone(w);
+    const boundary=reviewPeakEvent({plan:w.plans[0],today:'2026-12-17'});
+    assert.ok(!boundary.conflicts.some(x=>x.kind==='TRAINING_INSIDE_REST_WINDOW'));
+    const late=reviewPeakEvent({plan:w.plans[0],today:'2026-12-18'});
+    assert.deepEqual(late.conflicts.find(x=>x.kind==='TRAINING_INSIDE_REST_WINDOW'),{
+        kind:'TRAINING_INSIDE_REST_WINDOW',count:3,earliestPossibleDate:'2026-12-18',undated:true});
+    assert.equal(late.mayAutoApply,false);assert.equal(late.testAutomaticallyAuthorized,false);
+    assert.deepEqual(w,source);
+    console.log('M3E_UNDATED_PEAK_REST_CONFLICT',JSON.stringify({cutoffBoundaryExact:true,impossibleRestDetected:true,noInventedDates:true,immutable:true}));
 });

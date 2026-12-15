@@ -30,7 +30,12 @@ mkdirSync(out);
 for(const p of files){mkdirSync(dirname(join(out,p)),{recursive:true});copyFileSync(p,join(out,p));}
 const exact=(s,from,to)=>{if(s.split(from).length!==2)throw Error('SOURCE_SHELL_CHANGED');return s.replace(from,to);};
 let html=withPreloads(original);
-html=exact(html,'<script type="module" src="./modules/main.js"></script>', '<script type="module" src="./candidate-bootstrap.mjs"></script>');
+// The locked worker must be ready before the application graph is fetched.
+// Eager preloads can start before worker ownership and leave failed module
+// entries in the new document's module map during an offline reopen.
+html=html.replace(/<link\s+rel="modulepreload"[^>]*>/g,'');
+html=exact(html,'<script type="module" src="./modules/main.js"></script>',
+    '<script type="module">import("./candidate-bootstrap.mjs").catch(e=>{const h=JSON.parse(localStorage.getItem("iron:isolated-rc-boot-health-v1")||"null");if(h?.attempt===window.__ironBootAttempt&&h.state==="starting")localStorage.setItem("iron:isolated-rc-boot-health-v1",JSON.stringify({...h,state:"failed",reason:String(e?.message??e).slice(0,180),at:Date.now()}));});</script>');
 const start=html.indexOf('    <script>\n      // Register the service worker');
 if(start<0)throw Error('INCUMBENT_REGISTRATION_CHANGED');
 const end=html.indexOf('</script>',start);

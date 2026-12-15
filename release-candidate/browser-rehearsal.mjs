@@ -356,6 +356,28 @@ try{
                         unversionedRefused:proof.unversionedRefused,mounted:proof.mounted};
                 }finally{await doc.close();}
             });
+            await harness.exposeFunction('observeAutomaticRecovery',async expectedRelease=>{
+                const doc=await barrierContext.newPage();
+                try{
+                    await doc.goto(origin+'/__rc_route__/recover/',{waitUntil:'domcontentloaded'});
+                    await doc.waitForURL(origin+'/__rc_route__/app/',{timeout:240000});
+                    await doc.locator('[data-rewrite-app-shell]').waitFor({timeout:90000});
+                    await doc.waitForFunction(release=>{
+                        const h=JSON.parse(localStorage.getItem('iron:isolated-rc-boot-health-v1')||'null');
+                        return h?.state==='healthy'&&h.releaseId===release&&h.attempt===window.__ironBootAttempt&&window.__pursuitMounted===true;
+                    },expectedRelease,{timeout:60000});
+                    const result=await doc.evaluate(async()=>{
+                        const id=await import('./candidate-identity.mjs');
+                        const denied=await fetch('/modules/main.js');
+                        const recovery=JSON.parse(sessionStorage.getItem('iron:isolated-recovery-result-v1')||'null');
+                        return {releaseId:id.releaseId,unversionedRefused:denied.status===503,
+                            mounted:!!document.querySelector('[data-rewrite-app-shell]'),recovery};
+                    });
+                    return {exactRelease:result.releaseId===expectedRelease,unversionedRefused:result.unversionedRefused,
+                        mounted:result.mounted,automaticRecovery:result.recovery?.releaseId===expectedRelease&&
+                            JSON.stringify(result.recovery.events)===JSON.stringify(['probation_pending','candidate_healthy'])};
+                }finally{await doc.close();}
+            });
             await harness.exposeFunction('observeFailedRoutedApp',async expectedRelease=>{
                 // Harness retains the real exclusive storage lease. Candidate
                 // startup must fail closed and report failure, not mount.
@@ -394,10 +416,10 @@ try{
                     store=await openBrowserWorkspaceStore({indexedDB,ownership});
                     journal=await openUpdateJournal(indexedDB);staging=await openCandidateStaging(indexedDB);
                 };
-                const observeFull=async releaseId=>{
+                const observeFull=async (releaseId,automatic=false)=>{
                     store.close();
                     await ownership.release();
-                    try{return await window.observeFullRoutedApp(releaseId);}
+                    try{return automatic?await window.observeAutomaticRecovery(releaseId):await window.observeFullRoutedApp(releaseId);}
                     finally{
                         // Closing the real app document releases its exclusive
                         // lease. Never acquire concurrently with that writer.
@@ -526,6 +548,10 @@ try{
                     const failedReceipt=await readRoutedBootReceipt(indexedDB,failedPointer.token,p.toRelease);
                     const failedSettlement=await recoverRehearsalStartup(settleArgs());
                     const failedSelection=await store.readRehearsalCodePointer();
+                    const refusedEarly=await finishRehearsalSelection(settleArgs());
+                    const earlyDirectRelease=await store.releaseAppUpdateBarrier({expected:freshExpected,token:failedPointer.token});
+                    const earlyBootGate=refusedEarly.reason==='TERMINAL_BARRIER_RELEASE_REFUSED'&&earlyDirectRelease===false&&
+                        (await store.readAppUpdateBarrier())?.token===failedPointer.token;
                     const recoveredApp=await observeFull(p.fromRelease);
                     // Inject interruption after unlock, before journal archive.
                     const interruptedArchive=await finishRehearsalSelection({...settleArgs(),journal:{...journal,
@@ -585,13 +611,13 @@ try{
                         priorHistoryPreserved:JSON.stringify(trainingAfter.finishedWorkouts.filter(w=>w.workoutId!==workoutId))===JSON.stringify(trainingPrior.finishedWorkouts??[]),
                         noActiveWorkout:!trainingAfter.activeWorkout,revisionAdvanced:trainingAfter.revision>trainingPrior.revision};
                     const healthyPointer=await newAttempt(failedSelection);
-                    const healthyApp=await observeFull(p.toRelease);
+                    const healthyApp=await observeFull(p.toRelease,true);
                     const finishedHealthy=await recoverRehearsalStartup(settleArgs());
                     const healthySelection=await store.readRehearsalCodePointer();
                     const healthyArchive=await journal.readArchive(healthyPointer.token);
                     const terminalProof={failedApp,failedReceipt:failedReceipt?.state==='failed',
                         failedRollback:failedSettlement.status==='startup_rollback_boot_required'&&failedSettlement.reason==='BOOT_FAILED',
-                        recoveredApp,interruptedArchive:interruptedArchive.reason==='TERMINAL_SELECTION_INTERRUPTED',
+                        recoveredApp,earlyBootGate,interruptedArchive:interruptedArchive.reason==='TERMINAL_SELECTION_INTERRUPTED',
                         unlockedBeforeArchive,finishedFailed:finishedFailed.status==='selection_finished',
                         failedBackupRetained:failedArchive?.selection.state==='rolled_back'&&!!failedArchive.record.encryptedBackup,
                         healthyApp,healthySettled:healthySelection?.state==='healthy'&&healthySelection.token===healthyPointer.token,
@@ -627,8 +653,8 @@ try{
                     candidateRoute:{candidateExecuted:true},rollbackRoute:{incumbentExecuted:true,oldDocumentPinned:true,forgedRefused:true,outsideRefused:true},candidateFull:{exactRelease:true,unversionedRefused:true,mounted:true},
                     incumbentFull:{exactRelease:true,unversionedRefused:true,mounted:true},candidateBootBound:true},repeatedProof:{cleared:true,freshPrepared:true,freshLocked:true,freshToken:true,
                     secondBegun:true,pendingBoot:true,secondRolled:true,returnedIncumbent:{exactRelease:true,unversionedRefused:true,mounted:true},secondAborted:true,exactNewerWorkspace:true},terminalProof:{failedApp:{shellRefused:true,recoveryShown:true},failedReceipt:true,
-                    failedRollback:true,recoveredApp:{exactRelease:true,unversionedRefused:true,mounted:true},interruptedArchive:true,unlockedBeforeArchive:true,
-                    finishedFailed:true,failedBackupRetained:true,healthyApp:{exactRelease:true,unversionedRefused:true,mounted:true},healthySettled:true,
+                    failedRollback:true,recoveredApp:{exactRelease:true,unversionedRefused:true,mounted:true},earlyBootGate:true,interruptedArchive:true,unlockedBeforeArchive:true,
+                    finishedFailed:true,failedBackupRetained:true,healthyApp:{exactRelease:true,unversionedRefused:true,mounted:true,automaticRecovery:true},healthySettled:true,
                     finishedHealthy:true,healthyBackupRetained:true,pendingCleared:true,barrierCleared:true,trainingUnchanged:true,
                     workoutProof:{started:true,finished:true,workingSets:2,replay:true,exactReceipts:true,priorHistoryPreserved:true,noActiveWorkout:true,revisionAdvanced:true}}});
             console.log('IRON_INTERRUPTED_UPDATE_HANDOFF',JSON.stringify(proof));

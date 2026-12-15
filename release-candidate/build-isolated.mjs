@@ -40,6 +40,10 @@ html=exact(html,'window.__pursuitMounted=false;','window.__pursuitMounted=false;
 html=exact(html,'})();\n</script>','})();\n}\n</script>');
 html=html.replaceAll("build:'1111'","build:"+JSON.stringify(releaseId)).replaceAll("build='1111'","build="+JSON.stringify(releaseId));
 html=html.replace('<title>Pursuit Iron — Strength Coach</title>','<title>Pursuit Iron — isolated rehearsal</title>');
+// Start a distinct health epoch in the signed document, before any module
+// preload or bootstrap can fail. Previous document health is never evidence.
+const epochScript='<script>(function(){var id=crypto.randomUUID();window.__ironBootAttempt=id;localStorage.setItem("iron:isolated-rc-boot-health-v1",JSON.stringify({releaseId:'+JSON.stringify(releaseId)+',attempt:id,state:"starting",reason:null,at:Date.now()}));})();</script>';
+html=exact(html,'<head>','<head>'+epochScript);
 writeFileSync(join(out,'index.html'),html);
 manifest.name='Pursuit Iron — '+channel+' rehearsal';manifest.short_name='Iron RC';manifest.id='./?isolated-rc';manifest.start_url='./';manifest.scope='./';
 writeFileSync(join(out,'manifest.webmanifest'),JSON.stringify(manifest,null,2)+'\n');
@@ -50,7 +54,10 @@ if(location.origin!==${JSON.stringify(origin)}||!['/','/__rc_route__/app/'].incl
     document.getElementById('root').textContent='Isolated rehearsal origin required. Training data was not opened.';
 }else{
     const healthKey='iron:isolated-rc-boot-health-v1',releaseId=${JSON.stringify(releaseId)};
-    const stamp=(state,reason=null)=>localStorage.setItem(healthKey,JSON.stringify({releaseId,state,reason,at:Date.now()}));
+    const attempt=window.__ironBootAttempt;
+    if(typeof attempt!=='string')throw Error('BOOT_ATTEMPT_REQUIRED');
+    const stamp=(state,reason=null)=>{const prior=JSON.parse(localStorage.getItem(healthKey)||'null');
+        if(prior?.attempt===attempt)localStorage.setItem(healthKey,JSON.stringify({releaseId,attempt,state,reason,at:Date.now()}));};
     stamp('starting');
     const routed=location.pathname==='/__rc_route__/app/';
     const report=state=>new Promise((resolve,reject)=>{

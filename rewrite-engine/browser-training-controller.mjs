@@ -1488,16 +1488,23 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
             const {readProgramTopologyOptions}=await import('./plan-operations.mjs');
             const snapshot=await store.read();
-            const cacheKey=await fingerprint({snapshot,request});
-            if(topologyDiscoveryCache?.key===cacheKey)return clone(topologyDiscoveryCache.result);
+            const snapshotKey=await fingerprint(snapshot),requestKey=await fingerprint(request);
+            if(topologyDiscoveryCache?.snapshotKey!==snapshotKey)
+                topologyDiscoveryCache={snapshotKey,results:new Map()};
+            const cache=topologyDiscoveryCache;
+            if(cache.results.has(requestKey))return clone(cache.results.get(requestKey));
             const result=await readProgramTopologyOptions(snapshot,request,EXERCISES);
             // Confirm that even an external store writer did not change the
             // snapshot during discovery; revision alone is insufficient.
             const after=await store.read();
-            if(await fingerprint(after)!==await fingerprint(snapshot))
-                return refused('STALE_WORKSPACE');
-            if(result.status==='program_topology_options_ready')
-                topologyDiscoveryCache={key:cacheKey,result:clone(result)};
+            if(await fingerprint(after)!==snapshotKey)return refused('STALE_WORKSPACE');
+            // Keep a small bounded set of exact day/block results for the
+            // same immutable snapshot. Switching days cannot evict a
+            // full-block result unless the bounded cache is exhausted.
+            if(result.status==='program_topology_options_ready'&&topologyDiscoveryCache===cache){
+                if(cache.results.size>=8)cache.results.delete(cache.results.keys().next().value);
+                cache.results.set(requestKey,clone(result));
+            }
             return result;
         },
         async readProgramPairCompatibility(request={}){

@@ -477,6 +477,8 @@ function sharedStock(workspace,scope,selection){
     return {groupIdentities,inventory,gymLabel:first.gymLabel,equipmentLabel:first.equipmentLabel};
 }
 export function createBrowserTrainingController(store,{legacyMigration=null,originalRecovery=null}={}){
+    // One immutable snapshot result; no persistent cache or approval authority.
+    let topologyDiscoveryCache=null;
     if(typeof store?.read!=='function'||typeof store?.compareAndSwap!=='function')
         throw new Error('REWRITE_WORKSPACE_STORE_REQUIRED');
     // Bind the source and origin owner at construction; a screen command
@@ -1485,7 +1487,18 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             request=clone(request);
             const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
             const {readProgramTopologyOptions}=await import('./plan-operations.mjs');
-            return readProgramTopologyOptions(await store.read(),request,EXERCISES);
+            const snapshot=await store.read();
+            const cacheKey=await fingerprint({snapshot,request});
+            if(topologyDiscoveryCache?.key===cacheKey)return clone(topologyDiscoveryCache.result);
+            const result=await readProgramTopologyOptions(snapshot,request,EXERCISES);
+            // Confirm that even an external store writer did not change the
+            // snapshot during discovery; revision alone is insufficient.
+            const after=await store.read();
+            if(await fingerprint(after)!==await fingerprint(snapshot))
+                return refused('STALE_WORKSPACE');
+            if(result.status==='program_topology_options_ready')
+                topologyDiscoveryCache={key:cacheKey,result:clone(result)};
+            return result;
         },
         async readProgramPairCompatibility(request={}){
             request=clone(request);

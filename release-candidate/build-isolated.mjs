@@ -46,7 +46,7 @@ writeFileSync(join(out,'manifest.webmanifest'),JSON.stringify(manifest,null,2)+'
 // The app is only loaded after exact origin and offline-worker activation.
 // No implicit update activation, and the existing view remains unchanged.
 writeFileSync(join(out,'candidate-bootstrap.mjs'),`
-if(location.origin!==${JSON.stringify(origin)}||location.pathname!=='/'){
+if(location.origin!==${JSON.stringify(origin)}||!['/','/__rc_route__/app/'].includes(location.pathname)){
     document.getElementById('root').textContent='Isolated rehearsal origin required. Training data was not opened.';
 }else{
     const healthKey='iron:isolated-rc-boot-health-v1',releaseId=${JSON.stringify(releaseId)};
@@ -67,8 +67,11 @@ if(location.origin!==${JSON.stringify(origin)}||location.pathname!=='/'){
     timer=setTimeout(()=>stop('failed','REWRITE_STARTUP_NOT_HEALTHY'),60000);
     observer=new MutationObserver(()=>{queueMicrotask(healthy);});
     observer.observe(document.getElementById('root'),{childList:true,subtree:true,attributes:true});
-    const registration=await navigator.serviceWorker.getRegistration()??
-        await navigator.serviceWorker.register('./sw.js',{scope:'./',updateViaCache:'none'});
+    const routed=location.pathname==='/__rc_route__/app/';
+    const registration=await navigator.serviceWorker.getRegistration();
+    if(routed&&(!registration||registration.scope!==location.origin+'/__rc_route__/'))
+        throw Error('PINNED_DOCUMENT_ROUTER_REQUIRED');
+    if(!registration)await navigator.serviceWorker.register('./sw.js',{scope:'./',updateViaCache:'none'});
     await Promise.race([navigator.serviceWorker.ready,new Promise((_,reject)=>
         setTimeout(()=>reject(Error('RELEASE_WORKER_READY_TIMEOUT')),20000))]);
     if(!navigator.serviceWorker.controller){
@@ -87,7 +90,7 @@ if(location.origin!==${JSON.stringify(origin)}||location.pathname!=='/'){
         port.port1.onmessage=e=>{clearTimeout(timer);port.port1.close();resolve(e.data);};
         navigator.serviceWorker.controller.postMessage({type:'RC_DESCRIBE'},[port.port2]);
     });
-    if(described?.releaseId!==${JSON.stringify(releaseId)}||described.committed!==true)
+    if(described?.releaseId!==${JSON.stringify(releaseId)}||described.committed!==true||(routed&&described.rehearsal!==true))
         throw Error('EXACT_RELEASE_WORKER_REQUIRED');
     await import('./modules/main.js');
     healthy();

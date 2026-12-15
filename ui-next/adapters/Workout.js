@@ -613,8 +613,26 @@ export class WorkoutAdapter extends Adapter{
         const opts=(r?.options??[]).filter(o=>!have.has(o.exerciseId)).slice(0,30);
         this.setState({swap:{...this.state.swap,loading:false,options:opts,err:r?.status==='live_addition_options_ready'?(opts.length?'':'Nothing else fits with this gym’s equipment.'):(why??'Can’t add · '+words(r?.reason))}});
     }
+    // Switch equipment for the rest of this exercise today (readWorkoutEquipment →
+    // reviewWorkoutEquipment → acceptWorkoutEquipment). Same movement, same gym,
+    // registered setups only; a new setup asks for a starting load (calibration).
+    async openEquip(ex){
+        const s=this.screen;
+        this.setState({sheet:'swap',swap:{mode:'equip',slot:ex.slotId,loading:true,options:[],sel:null,raw:{},review:null,err:''}});
+        const d=await this.ev2(()=>this.session.readWorkoutEquipment({workspaceRevision:s.workspaceRevision,slotId:ex.slotId}));
+        if(d?.status!=='workout_equipment_ready'){this.setState({swap:{...this.state.swap,loading:false,err:d?.reason==='PENDING_WORKING_SET_REQUIRED'?'All working sets are logged.':'Can’t switch · '+words(d?.reason)}});return;}
+        const cur=d.identity,opts=[];
+        for(const v of d.variants)for(const at of v.attachments)if(v.id!==cur.equipmentInstanceId||at!==cur.attachmentId)
+            opts.push({name:v.label+(at!=='none'?' · '+words(at):''),equipmentInstanceId:v.id,attachmentId:at,unit:v.unit,loads:null});
+        if(d.sourceEventId)opts.unshift({name:'Undo the last switch',undo:d.sourceEventId});
+        this.setState({swap:{...this.state.swap,loading:false,options:opts,cur:d,err:opts.length?'':'Only one setup is registered for this lift at '+d.gymLabel+'. Add another in Gyms.'}});
+    }
     swapChoice(){
         const w=this.state.swap,o=w?.options[w.sel];if(!o)return null;
+        if(w.mode==='equip'){if(o.undo)return {choice:{sourceEventId:o.undo}};const ld=String(w.raw.load??'').trim();
+            if(ld!==''&&!(Number(ld)>0))return {bad:'Enter a starting weight, or leave it blank to use your history on that setup'};
+            const started=this.active.rows.some(r=>r.identity.slotId===w.slot&&r.status==='performed');
+            return {choice:{equipmentInstanceId:o.equipmentInstanceId,attachmentId:o.attachmentId,...(ld!==''?{calibrationLoad:Number(ld)}:{}),...(started?{allowPartial:true}:{})}};}
         const load=Number(w.raw.load);
         if(o.requiresManualInventory){
             const a=Number(w.raw.from),b=Number(w.raw.to),d=Number(w.raw.step);
@@ -632,6 +650,13 @@ export class WorkoutAdapter extends Adapter{
     async swapReview(){
         const c=this.swapChoice();if(!c)return;
         if(c.bad){this.setState({swap:{...this.state.swap,err:c.bad}});return;}
+        if(this.state.swap.mode==='equip'){
+            const w=this.state.swap;
+            const r=await this.ev2(()=>this.session.reviewWorkoutEquipment({workspaceRevision:this.screen.workspaceRevision,workoutRevision:this.active.revision,slotId:w.slot,...c.choice}));
+            const ok=/^equipment_switch(_undo)?_review$/.test(r?.status??'');
+            const why={EXACT_NEW_EQUIPMENT_CALIBRATION_REQUIRED:'No history on that setup yet. Enter a starting weight it can load.',EQUIPMENT_SWITCH_CALIBRATION_REQUIRED:'No history on that setup yet. Enter a starting weight it can load.'}[r?.reason];
+            this.setState({swap:{...this.state.swap,review:ok?r:null,err:ok?'':(why??'Not allowed · '+words(r?.reason))}});return;
+        }
         if(this.state.swap.mode==='add'){
             const r=await this.ev2(()=>this.session.reviewLiveExerciseAddition({workspaceRevision:this.screen.workspaceRevision,workoutRevision:this.active.revision,choice:c.choice}));
             const ok=r?.status==='live_exercise_addition_review';
@@ -642,6 +667,19 @@ export class WorkoutAdapter extends Adapter{
     }
     async swapAccept(){
         let rv=this.state.swap?.review;if(!rv)return;
+        if(this.state.swap.mode==='equip'){
+            let r=await this.run(()=>this.session.acceptWorkoutEquipment({workspaceRevision:this.screen.workspaceRevision,review:rv,accepted:true}));
+            // Clock reference changed: recover, re-review the same choice, apply only if the targets are identical.
+            if(r?.reason==='WORKOUT_CLOCK_REVIEW_REQUIRED'&&await this.recover()){
+                const c=this.swapChoice();
+                const again=c?.choice&&await this.run(()=>this.session.reviewWorkoutEquipment({workspaceRevision:this.screen.workspaceRevision,workoutRevision:this.active.revision,slotId:this.state.swap.slot,...c.choice}),{refresh:false});
+                const key=x=>JSON.stringify([x?.status,(x?.targets??x?.restoredTargets??[]).map(t=>[t.rowId,t.target.load,t.target.reps])]);
+                if(!again||key(again)!==key(rv)){this.setState({swap:{...this.state.swap,review:/review$/.test(again?.status??'')?again:null,err:'The workout changed. Check the switch again.'}});return;}
+                rv=again;r=await this.run(()=>this.session.acceptWorkoutEquipment({workspaceRevision:this.screen.workspaceRevision,review:rv,accepted:true}));
+            }
+            if(r?.status!=='training_ready'){this.setState({swap:{...this.state.swap,review:null,err:'Not switched · '+words(r?.reason)}});return;}
+            this.setState({sheet:null,swap:null});this.snack(rv.status==='equipment_switch_undo_review'?'Back on the previous setup':'Switched for today. History stays separate per setup.');return;
+        }
         if(this.state.swap.mode==='add'){
             let r=await this.run(()=>this.session.acceptLiveExerciseAddition({workspaceRevision:this.screen.workspaceRevision,review:rv,accepted:true}));
             // Clock reference changed: recover, re-review the same choice, apply only if identical.
@@ -691,18 +729,18 @@ export class WorkoutAdapter extends Adapter{
         const w=this.state.swap,setW=o=>this.setState({swap:{...this.state.swap,...o,review:null,err:''}});
         if(!w)return {swRevT:'Review swap',swGoT:'Swap for today',alts:[],scopes:[],swapSelOn:false,swapErrOn:false,swapErr:'',swapNote:''};
         const o=w.options[w.sel],unit=o?.unit??'lb';
-        const loadsTxt=o&&!o.requiresManualInventory?(o.loads.length>6?o.loads[0]+'–'+o.loads.at(-1)+' '+unit:o.loads.join(' · ')+' '+unit):'';
+        const loadsTxt=o&&o.loads&&!o.requiresManualInventory?(o.loads.length>6?o.loads[0]+'–'+o.loads.at(-1)+' '+unit:o.loads.join(' · ')+' '+unit):'';
         const field=k=>({v:w.raw[k]??'',set:e=>setW({raw:{...w.raw,[k]:e.target.value}})});
         return {
             scopes:[],
             alts:w.options.map((x,i)=>({rank:i+1,n:x.name,tint:i===w.sel?'var(--p)':'var(--sch)',
-                why:w.mode==='add'?[x.equipmentLabel&&x.equipmentLabel!=='Standard'?x.equipmentLabel:null,x.reps?x.reps.join('–')+' reps':null,x.gymLabel].filter(Boolean).join(' · '):x.requiresManualInventory?'Not set up at your gym · you confirm the weights':(x.gymLabel??'')+(x.equipmentLabel?' · '+x.equipmentLabel:''),
+                why:w.mode==='equip'?(x.undo?'Restores the targets from before':'Registered setup'):w.mode==='add'?[x.equipmentLabel&&x.equipmentLabel!=='Standard'?x.equipmentLabel:null,x.reps?x.reps.join('–')+' reps':null,x.gymLabel].filter(Boolean).join(' · '):x.requiresManualInventory?'Not set up at your gym · you confirm the weights':(x.gymLabel??'')+(x.equipmentLabel?' · '+x.equipmentLabel:''),
                 start:i===w.sel?'selected':'',pick:()=>setW({sel:i,raw:{}})})),
-            swapNote:w.mode==='add'?(w.loading?'Finding exercises…':'Pick one, then a starting weight. 3 sets for today; add or remove sets afterwards.'):w.loading?'Finding alternatives…':(w.preserved?w.preserved+' logged set'+(w.preserved===1?'':'s')+' stay with '+ex.n+'; ':'')+(w.sets?w.sets+' set'+(w.sets===1?'':'s')+' move to the swap.':''),
+            swapNote:w.mode==='equip'?(w.loading?'Reading your gym…':'Same movement at '+(w.cur?.gymLabel??'this gym')+'. Leave the weight blank to use your history on that setup.'):w.mode==='add'?(w.loading?'Finding exercises…':'Pick one, then a starting weight. 3 sets for today; add or remove sets afterwards.'):w.loading?'Finding alternatives…':(w.preserved?w.preserved+' logged set'+(w.preserved===1?'':'s')+' stay with '+ex.n+'; ':'')+(w.sets?w.sets+' set'+(w.sets===1?'':'s')+' move to the swap.':''),
             swapSelOn:!!o,swapSelName:o?.name??'',swapLogical:!!o?.requiresManualInventory,swapLoadsTxt:loadsTxt?'This equipment can load '+loadsTxt:'',
             swapUnit:unit,swFrom:field('from'),swTo:field('to'),swStep:field('step'),swLoad:field('load'),
-            swapReviewOn:!!w.review,swapReviewTxt:w.review&&w.mode==='add'?o?.name+' · '+w.review.choice.sets+' × '+w.review.choice.reps+' at '+w.review.choice.load+' '+unit+' · RIR '+w.review.choice.rir+' · today only. Working sets '+w.review.audit.beforeSets+' → '+w.review.audit.afterSets+'.':w.review?(w.review.sourceRowIds?.length??0)+' sets of '+ex.n+' → '+o?.name+' at '+w.review.choice.load+' '+unit+' to start · today only':'',
-            swRevT:w.mode==='add'?'Review addition':'Review swap',swGoT:w.mode==='add'?'Add for today':'Swap for today',
+            swapReviewOn:!!w.review,swapReviewTxt:w.review&&w.mode==='equip'?(w.review.status==='equipment_switch_undo_review'?'Restore the previous setup and its targets':(o?.name+' · '+(w.review.targets??[]).map(t=>num(t.target.load)+' × '+t.target.reps).join(', ')+(w.review.preservedRowIds?.length?' · '+w.review.preservedRowIds.length+' logged sets stay':'')+' · today only')):w.review&&w.mode==='add'?o?.name+' · '+w.review.choice.sets+' × '+w.review.choice.reps+' at '+w.review.choice.load+' '+unit+' · RIR '+w.review.choice.rir+' · today only. Working sets '+w.review.audit.beforeSets+' → '+w.review.audit.afterSets+'.':w.review?(w.review.sourceRowIds?.length??0)+' sets of '+ex.n+' → '+o?.name+' at '+w.review.choice.load+' '+unit+' to start · today only':'',
+            swRevT:w.mode==='equip'?'Review switch':w.mode==='add'?'Review addition':'Review swap',swGoT:w.mode==='equip'?(o?.undo?'Restore':'Switch for today'):w.mode==='add'?'Add for today':'Swap for today',
             swapReview:()=>void this.swapReview(),swapAccept:()=>void this.swapAccept(),
             swapErrOn:!!w.err,swapErr:w.err??''
         };
@@ -716,7 +754,7 @@ export class WorkoutAdapter extends Adapter{
     sheetVals(ex,list,a,{doneAll,workAll,vol,allDone,elapsedS,title,best,exDone,exWork,unit,labels}){
         const st=this.state,sh=st.sheet,sk=(k,o)=>this.setState({sheet:k,...(o||{})});
         const pend=ex.rows.filter(r=>r.status==='pending');
-        const titles={hurt:[st.hurtStage==='load'?'Lighter today: pick a weight':st.hurtRv?'Protect the rest of '+ex.n+'?':'Something hurt?',ex.n],swap:st.swap?.mode==='add'?['Add an exercise','Today only']:['Swap for today',ex.n],ex:[ex.n,(ex.method?(METHODS[ex.method]??words(ex.method)):'')],level:['Level remaining sets',ex.n],pin:['Pinned for '+ex.n,'A note shown every time you do this exercise'],
+        const titles={hurt:[st.hurtStage==='load'?'Lighter today: pick a weight':st.hurtRv?'Protect the rest of '+ex.n+'?':'Something hurt?',ex.n],swap:st.swap?.mode==='equip'?['Switch equipment',ex.n]:st.swap?.mode==='add'?['Add an exercise','Today only']:['Swap for today',ex.n],ex:[ex.n,(ex.method?(METHODS[ex.method]??words(ex.method)):'')],level:['Level remaining sets',ex.n],pin:['Pinned for '+ex.n,'A note shown every time you do this exercise'],
             notes:['Session notes','Saved with this workout'],leave:['Leave this workout?',doneAll+' sets logged so far'],opts:['Workout options','Applies to this device'],
             fin:[st.saved?'Workout saved':(allDone?'Finish workout':'Finish early?'),title+' · '+fmt(elapsedS)],add:['Add to this workout',ex.n],
             type:['Set',ex.n+' · set type'],why:['Why this prescription',ex.n],prog:['Exercise progression',ex.n],exmenu:[ex.n,'Exercise options for today']};
@@ -794,6 +832,7 @@ export class WorkoutAdapter extends Adapter{
             exActs:[
                 {t:'Something hurt?',d:'Log it, then fewer sets, swap or stop this lift',go:()=>sk('hurt',{hurt:{region:this.hurtRegions(ex)[0],sev:0,act:0},hurtRv:null,hurtStage:null})},
                 ...(pend.some(r=>r.kind==='warmup')?[{t:'Skip warm-ups',d:'Mark today’s warm-ups as not needed',go:async()=>{for(const r of pend.filter(x=>x.kind==='warmup')){const res=await this.ev('skip',{rowId:r.id});if(this.fail(res,'Not skipped'))return;}this.setState({sheet:null,sel:null});}}]:[]),
+                ...(pend.some(r=>r.kind==='working')?[{t:'Switch equipment',d:'Another registered setup for this lift',go:()=>void this.openEquip(ex)}]:[]),
                 ...(pend.some(r=>r.kind==='working')?[{t:'Level remaining sets',d:'Same load for every set left',go:()=>sk('level',{levelW:null})}]:[]),
                 {t:st.skipConfirm?'Tap again to skip for today':'Skip exercise for today',d:'Stays in your program; nothing counts against it',fg:'var(--err)',
                     go:async()=>{if(!st.skipConfirm)return this.setState({skipConfirm:true});

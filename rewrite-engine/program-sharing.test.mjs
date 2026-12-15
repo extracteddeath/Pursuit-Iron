@@ -538,5 +538,25 @@ test('portable week and cycle preserve canonical day intent and report all unava
     const result=await compileSharedCycleImport(cycleRequest(code.code));
     assert.equal(result.status,'shared_program_compiled',JSON.stringify(result).slice(0,2000));
     assert.ok(result.plan.weeks.every(w=>w.sessions.every(d=>d.intent==='upper')));
+    const {createTrainingScreenSession}=await import('./browser-training-screen.mjs');
+    const {createBrowserTrainingController}=await import('./browser-training-controller.mjs');
+    const initial={revision:0,plans:[],coachingReceipts:[],finishedWorkouts:[]};let serial=0,writes=0;
+    const screen=createTrainingScreenSession(createBrowserTrainingController({
+        read:async()=>structuredClone(initial),compareAndSwap:async()=>{writes++;return false;}
+    }),{today:()=> '2026-12-01',clock:()=>({wallMs:Date.parse('2026-12-01T15:00Z'),elapsedMs:0,timebaseId:'share-unavailable'}),
+        newId:()=> 'share-unavailable-'+(++serial)});
+    await screen.read();
+    for(const [q,expected] of [[request(shared.code),refusal],[cycleRequest(code.code),blocked]]){
+        const reviewed=await screen.reviewProgramShare({workspaceRevision:0,code:q.code,repeatWeeks:q.repeatWeeks,
+            equipment:[],allowBodyweight:q.allowBodyweight,allowSupersets:q.allowSupersets,
+            includeWarmups:q.includeWarmups,maximumSessionSeconds:q.maximumSessionSeconds});
+        assert.equal(reviewed.reason,'SHARED_EXERCISE_UNAVAILABLE');
+        assert.deepEqual(reviewed.unavailableExerciseIds,expected.unavailableExerciseIds);
+        assert.deepEqual(reviewed.unavailableExercises,expected.unavailableExercises);
+        assert.equal(reviewed.detail,expected.detail);
+        assert.equal((await screen.acceptPlanSettings({accepted:true,fingerprint:'forged'})).reason,'EXACT_PLAN_SETTINGS_APPROVAL_REQUIRED');
+    }
+    assert.equal(writes,0);
+    console.log('M3E_UI81_SHARE_UNAVAILABLE_SCREEN',JSON.stringify({week:true,cycle:true,allOccurrences:true,noWrites:true}));
     console.log('M3E_SHARED_PORTABLE_INTENT_AND_UNAVAILABLE',JSON.stringify({week:true,cycle:true,allUnavailable:true,noSubstitutions:true,canonicalIntent:true}));
 });

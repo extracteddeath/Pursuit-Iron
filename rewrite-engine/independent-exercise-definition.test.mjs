@@ -480,6 +480,24 @@ test('automatic high-volume Custom personal selection copies preserve exact prod
     const open=()=>createTrainingScreenSession(createBrowserTrainingController(store),{
         today:()=> '2026-12-08',clock:()=>({wallMs:Date.parse('2026-12-08T15:00Z'),elapsedMs:0,timebaseId:'automatic-copy'}),
         newId:()=> 'automatic-copy-'+(++serial)});
+    // Optimize and Refresh must also work after actual first-week
+    // completions, without changing a verified productive program or
+    // granting any new allocation authority.
+    const reconstructionScope=source.weeks.filter(v=>v.status==='planned').map(v=>v.id);
+    assert.equal(reconstructionScope.length,3);
+    for(const operation of ['optimize','refresh']){
+        const q={operation,sourcePlanId:source.id,expectedWorkspaceRevision:w.revision,expectedPlanRevision:source.revision,
+            targetPolicyVersion:source.policyVersion,scopeWeekIds:reconstructionScope,construction:saved.construction,
+            recordConstructionRecipe:true,retentionMode:'constructive'};
+        const reviewed=await reviewPlanOperation(w,q);
+        assert.equal(reviewed.status,'operation_unchanged',JSON.stringify(reviewed).slice(0,5000));
+        const screen=open();await screen.read();await screen.select(source.id);
+        const mounted=await screen.reviewReconstruction({workspaceRevision:b.revision,operation});
+        assert.equal(mounted.status,'operation_unchanged',JSON.stringify(mounted).slice(0,5000));
+        assert.deepEqual(b,before);
+    }
+    console.log('M3E_AUTOMATIC_PERSONAL_RECONSTRUCTION',JSON.stringify({completedWorkouts:5,weeklySets,
+        plannedScopeWeeks:3,optimize:true,refresh:true,exactHistory:true,readOnly:true}));
     for(const operation of ['restart','duplicate']){
         const q={operation,sourcePlanId:source.id,expectedWorkspaceRevision:w.revision,expectedPlanRevision:source.revision,
             targetPolicyVersion:source.policyVersion,newPlanId:'direct-'+operation,calendar:{mode:'flexible'},

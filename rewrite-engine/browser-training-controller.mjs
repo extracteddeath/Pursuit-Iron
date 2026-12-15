@@ -1493,7 +1493,20 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                 topologyDiscoveryCache={snapshotKey,results:new Map()};
             const cache=topologyDiscoveryCache;
             if(cache.results.has(requestKey))return clone(cache.results.get(requestKey));
-            const result=await readProgramTopologyOptions(snapshot,request,EXERCISES);
+            // A previously verified full-block result already contains
+            // the exact day view (including all move destinations).
+            // Project only the exact optional-day request shape, on the
+            // same immutable snapshot. Unknown/invalid days and all
+            // uncached requests still use the original review.
+            let projected=null;
+            if(typeof request.dayId==='string'&&request.dayId.length>0&&
+                Object.keys(request).sort().join(',')==='blockId,dayId,expectedPlanRevision,expectedWorkspaceRevision,planId'){
+                const {dayId,...wholeRequest}=request;
+                const whole=cache.results.get(await fingerprint(wholeRequest));
+                const day=whole?.days.find(d=>d.dayId===dayId);
+                if(day)projected={...clone(whole),dayId,days:[clone(day)]};
+            }
+            const result=projected??await readProgramTopologyOptions(snapshot,request,EXERCISES);
             // Confirm that even an external store writer did not change the
             // snapshot during discovery; revision alone is insufficient.
             const after=await store.read();

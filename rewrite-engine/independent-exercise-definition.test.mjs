@@ -438,7 +438,7 @@ for(const mixed of [false,true])test('finite explicit mapped personal copy'+(mix
         const open=()=>createTrainingScreenSession(createBrowserTrainingController(store),{
             today:()=> '2026-12-08',clock:()=>({wallMs:Date.parse('2026-12-08T15:00Z'),elapsedMs:0,timebaseId:'independent-layout'}),
             newId:()=> 'independent-layout-'+(++serial)});
-        const verifyEditedCopies=async(label)=>{
+        const verifyEditedCopies=async(label,{threeWeeks=false}={})=>{
             const editedBoundary=structuredClone(branch),edited=editedBoundary.plans[0];
             for(const operation of ['restart','duplicate']){
                 branch=structuredClone(editedBoundary);
@@ -461,13 +461,22 @@ for(const mixed of [false,true])test('finite explicit mapped personal copy'+(mix
                 assert.deepEqual(second.workspace.finishedWorkouts.slice(0,1),editedBoundary.finishedWorkouts);
                 assert.deepEqual(second.workspace.coachingReceipts.slice(0,editedBoundary.coachingReceipts.length),editedBoundary.coachingReceipts);
                 assert.equal([...first.receipts,...second.receipts].reduce((n,r)=>n+r.sets.length,0),12);
+                if(threeWeeks){
+                    const third=train(second.workspace,copy.id,'2026-12-22','edited-copy-'+label+'-'+operation+'-2',{expectedPrior:second.receipts});
+                    assert.equal(third.workspace.plans.find(p=>p.id===copy.id).weeks[2].status,'completed');
+                    const actual=third.workspace.finishedWorkouts.at(-1);
+                    assert.deepEqual(actual.issuance.executionGroups,copy.weeks[2].sessions[0].executionGroups);
+                    assert.equal(third.receipts.reduce((n,r)=>n+r.sets.length,0),6);
+                    assert.deepEqual(third.workspace.plans[0],edited);
+                    assert.deepEqual(third.workspace.finishedWorkouts.slice(0,1),editedBoundary.finishedWorkouts);
+                }
                 branch=JSON.parse(JSON.stringify(branch));const cold=open();await cold.read();
                 const undo=await cold.readPlanUndo({workspaceRevision:branch.revision});assert.equal(undo.status,'plan_undo_available');
                 assert.equal((await cold.undoPlanSettings({workspaceRevision:branch.revision,operationId:undo.operationId,accepted:true})).status,'transaction_undone');
                 assert.deepEqual(branch.plans,editedBoundary.plans);
                 assert.deepEqual(branch.finishedWorkouts,editedBoundary.finishedWorkouts);
                 assert.deepEqual(branch.coachingReceipts,editedBoundary.coachingReceipts);
-                console.log('M3E_INDEPENDENT_EDITED_COPY',JSON.stringify({label,operation,actualCopiedWorkouts:2,actualSets:12,
+                console.log('M3E_INDEPENDENT_EDITED_COPY',JSON.stringify({label,operation,actualCopiedWorkouts:threeWeeks?3:2,actualSets:threeWeeks?18:12,
                     exactEditedPrescription:true,exactAudit:true,sourcePreserved:true,ownSubsequentReceipt:true,coldUndo:true}));
             }
             branch=structuredClone(editedBoundary);
@@ -650,6 +659,42 @@ for(const mixed of [false,true])test('finite explicit mapped personal copy'+(mix
         console.log('M3E_INDEPENDENT_FINITE_SEQUENCE',JSON.stringify({actualSubsequentWorkouts:2,actualSets:12,
             orderedSequence:true,normalRest:true,exactDose:true,remove:true,coldUndo:true,optimizeRefresh:true,
             completedRefused:true,disabledSupersetRefused:true,historyPreserved:true}));
+        // Compose approved range/RIR and rest on the same independent
+        // row, plus a separately reviewed sequence in a later week.
+        // Each review is committed independently; no synthetic edits.
+        branch=structuredClone(w);
+        const composedScreen=open();await composedScreen.read();await composedScreen.select(source.id);
+        const changes=[
+            {kind:'edit_program_prescription',prescriptionEdit:{weekId:week.id,dayId,slotId:slot,sets:3,reps:[12,15],rir:3}},
+            {kind:'edit_program_rest',restEdit:{weekId:week.id,dayId,slotId:slot,restSeconds:120}},
+            {kind:'edit_exercise_pair',pairEdit:{action:'upsert',kind:'ordered_sequence',weekId:source.weeks[2].id,dayId,
+                groupId:'composed-independent-sequence',optionIds}}
+        ];
+        for(const change of changes){
+            const reviewed=await composedScreen.reviewPlanSettings({workspaceRevision:branch.revision,...change});
+            assert.equal(reviewed.status,'operation_review',JSON.stringify({change,reviewed}).slice(0,4000));
+            assert.equal((await composedScreen.acceptPlanSettings({accepted:true,fingerprint:reviewed.approvalFingerprint})).status,'transaction_committed');
+        }
+        const composed=branch.plans[0],editedRow=composed.weeks[1].sessions[0].exercises.find(e=>e.slotId===slot);
+        assert.deepEqual(editedRow.prescription.reps,[12,15]);assert.equal(editedRow.prescription.rir,3);
+        assert.equal(editedRow.prescription.restSeconds,120);assert.equal(editedRow.sets,3);
+        assert.deepEqual(composed.weeks[2].sessions[0].executionGroups[0].optionIds,optionIds);
+        assert.deepEqual(composed.customCatalogSnapshots,snaps);
+        assert.deepEqual(composed.weeks[0],source.weeks[0]);assert.deepEqual(composed.weeks[3],source.weeks[3]);
+        assert.deepEqual(composed.weeks.map(v=>v.audit.ledgers),source.weeks.map(v=>v.audit.ledgers));
+        for(const operation of ['optimize','refresh']){
+            const rebuilt=await composedScreen.reviewReconstruction({workspaceRevision:branch.revision,operation});
+            assert.equal(rebuilt.status,'operation_unchanged',JSON.stringify(rebuilt).slice(0,3000));
+        }
+        await verifyEditedCopies('composed_range_rest_sequence',{threeWeeks:true});
+        const actual1=train(structuredClone(branch),source.id,'2026-12-08','composed-source-1',{expectedPrior:w.coachingReceipts});
+        const actual2=train(actual1.workspace,source.id,'2026-12-15','composed-source-2',{expectedPrior:actual1.receipts});
+        assert.deepEqual(actual2.workspace.finishedWorkouts.at(-1).issuance.executionGroups,composed.weeks[2].sessions[0].executionGroups);
+        assert.deepEqual(actual2.workspace.finishedWorkouts.slice(0,1),w.finishedWorkouts);
+        console.log('M3E_INDEPENDENT_COMPOSED_EDITS',JSON.stringify({actualSourceWorkouts:2,actualSourceSets:12,
+            actualCopiedWorkouts:6,actualCopiedSets:36,rangeEffortRestSameRow:true,laterSequence:true,
+            exactLedger:true,optimizeRefresh:true,sourceHistoryPreserved:true,coldUndo:true}));
+
     }
     for(const operation of ['restart','duplicate']){
         const q={operation,sourcePlanId:source.id,expectedWorkspaceRevision:w.revision,expectedPlanRevision:source.revision,

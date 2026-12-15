@@ -19,8 +19,28 @@ export function liveCustomExerciseSnapshots(workspace,{includeIndependent=false}
         return [{schemaVersion:1,definition:structuredClone(d),entry:{...structuredClone(base),id:d.exerciseId,name:d.name,custom:true}}];
     });
 }
+// Separate prospective planning authority. These are explicitly reviewed
+// budget points, not measured fatigue or automatic ranking estimates.
+// The original independent Quick definition remains unchanged.
+const fatigueDimensions=['systemic','axial','lowerBack','grip','shoulder','elbow','knee'];
+export function independentPlannedSnapshot(snapshot,planning){
+    if(snapshot?.schemaVersion!==2||!validLiveCustomSnapshot(snapshot,snapshot?.entry?.id)||
+        !planning||Object.keys(planning).sort().join(',')!=='exerciseId,fatigue,policyVersion'||
+        planning.policyVersion!=='authored-independent-fatigue-v1'||planning.exerciseId!==snapshot.entry.id||
+        !planning.fatigue||Object.keys(planning.fatigue).sort().join(',')!==[...fatigueDimensions].sort().join(',')||
+        fatigueDimensions.some(k=>!Number.isSafeInteger(planning.fatigue[k])||planning.fatigue[k]<0||planning.fatigue[k]>10)||
+        planning.fatigue.systemic<1)return null;
+    return {schemaVersion:3,definition:structuredClone(snapshot.definition),planning:structuredClone(planning),
+        entry:{...structuredClone(snapshot.entry),fatigue:structuredClone(planning.fatigue)}};
+}
 export function validLiveCustomSnapshot(s,id){
     const d=s?.definition,e=s?.entry;
+    if(s?.schemaVersion===3){
+        const base=independentExerciseEntry(d);
+        if(!base||Object.keys(s).sort().join(',')!=='definition,entry,planning,schemaVersion')return false;
+        const derived=independentPlannedSnapshot({schemaVersion:2,definition:d,entry:base},s.planning);
+        return !!derived&&d.exerciseId===id&&JSON.stringify(derived)===JSON.stringify(s);
+    }
     if(s?.schemaVersion===2)return typeof id==='string'&&id.startsWith('custom:')&&id.length<=80&&d?.exerciseId===id&&d.archived===false&&
         typeof d.eventId==='string'&&d.eventId.length>0&&!!independentExerciseEntry(d)&&JSON.stringify(e)===JSON.stringify(independentExerciseEntry(d));
     return s?.schemaVersion===1&&typeof id==='string'&&id.startsWith('custom:')&&d?.exerciseId===id&&d.archived===false&&
@@ -65,8 +85,8 @@ export function planCustomCatalog(plan,canonical=EXERCISES){
     const ids=new Set(),entries=[];
     for(const s of snapshots){
         const id=s?.entry?.id,base=EXERCISES.find(e=>e.id===s?.definition?.baseExerciseId);
-        if(!validLiveCustomSnapshot(s,id)||ids.has(id)||!base||base.flags?.compound!==false||
-            !equal(s.entry,{...base,id,name:s.definition.name,custom:true}))return null;
+        if(!validLiveCustomSnapshot(s,id)||ids.has(id)||(s.schemaVersion!==3&&(!base||base.flags?.compound!==false||
+            !equal(s.entry,{...base,id,name:s.definition.name,custom:true}))))return null;
         ids.add(id);entries.push(structuredClone(s.entry));
     }
     const expanded=[...EXERCISES,...entries];
@@ -103,6 +123,14 @@ export function reviewPlannedCustomCatalog(workspace,source,construction){
     const input=construction?.input,catalog=input?.catalog;
     if(!Array.isArray(catalog))return {status:'custom_scope_unresolved'};
     const ids=catalog.filter(e=>customId(e?.id)).map(e=>e.id);
+    const independentChoices=input.independentPlanningChoices;
+    if(independentChoices!==undefined&&(!Array.isArray(independentChoices)||!independentChoices.length||
+        independentChoices.length>30||new Set(independentChoices.map(q=>q?.exerciseId)).size!==independentChoices.length||
+        independentChoices.some(q=>!ids.includes(q?.exerciseId))||construction.kind!=='explicit'||
+        source?.continuous||source&& !equal(independentChoices,source.constructionRecipe?.input.independentPlanningChoices)))
+        return {status:'custom_scope_unresolved'};
+    if(source?.customCatalogSnapshots?.some(s=>s.schemaVersion===3)&&!independentChoices)
+        return {status:'custom_scope_unresolved'};
     if(!ids.length&&!source?.customCatalogSnapshots)return input.personalExerciseChoices?.length?
         {status:'custom_scope_unresolved'}:{status:'custom_scope_ready',snapshots:null};
     if(construction.kind==='automatic'){
@@ -138,15 +166,21 @@ export function reviewPlannedCustomCatalog(workspace,source,construction){
     if(construction.kind!=='explicit'||workspace.activeWorkout||!ids.length||
         !Array.isArray(input.phases)||input.phases.some(p=>!['foundation','hypertrophy_accumulation','mixed_accumulation',...(source?.continuous?['recovery']:[]),...(strengthContinuation?['strength_accumulation']:[])].includes(p.phase)||!Array.isArray(p.visits)))
         return {status:'custom_scope_unresolved'};
-    const available=source?.customCatalogSnapshots??liveCustomExerciseSnapshots(workspace);
+    const available=source?.customCatalogSnapshots??(liveCustomExerciseSnapshots(workspace,{includeIndependent:!!independentChoices})??[])
+        .flatMap(s=>s.schemaVersion===2?[independentPlannedSnapshot(s,independentChoices?.find(q=>q.exerciseId===s.entry.id))].filter(Boolean):[s]);
     if(!available)return {status:'custom_scope_unresolved'};
     const snapshots=ids.map(id=>available.find(s=>s.entry.id===id));
     if(snapshots.some(s=>!s)||source?.customCatalogSnapshots&&!equal(snapshots,source.customCatalogSnapshots)||
         !equal(planCustomCatalog({customCatalogSnapshots:snapshots},source?catalog:EXERCISES),catalog))return {status:'custom_scope_unresolved'};
+    if(!equal(snapshots.filter(s=>s.schemaVersion===3).map(s=>s.planning),independentChoices??[]))
+        return {status:'custom_scope_unresolved'};
     const visits=input.phases.flatMap(p=>p.visits.filter(v=>customId(v.exerciseId)));
     if(ids.some(id=>!visits.some(v=>v.exerciseId===id))||visits.some(v=>{
         const snapshot=snapshots.find(s=>s.entry.id===v.exerciseId);
         return !snapshot||input.excludedExerciseIds?.includes(snapshot.definition.baseExerciseId)||
+            snapshot.schemaVersion===3&&(v.requiredSets!==v.maximumSets||v.minimumVisitSets<2||
+                !Number.isSafeInteger(v.minimumVisitSets)||v.progressionSelection?.source==='manual'||v.exclusiveGroup!==undefined)||
+
             v.role!=='hypertrophy_isolation'||v.requiredSets<2||v.techniqueType!==undefined||v.strengthStyle!==undefined||v.percentage!==undefined;
     })||input.phases.some(p=>(p.pairs??[]).some(g=>g.optionIds?.some(id=>p.visits.some(v=>v.id===id&&customId(v.exerciseId))))))
         return {status:'custom_scope_unresolved'};
@@ -243,7 +277,7 @@ export function validPlannedCustomRows(plan){
             isPersonalSelection(source,prior)&&isPersonalSelection(e,w)&&reviewedPersonalRecoveryRow(source,e);
     };
     if(!rows.length)return plan?.customCatalogSnapshots===undefined;
-    if(!planCustomCatalog(plan))return false;
+    if(!planCustomCatalog(plan)||plan.continuous&&plan.customCatalogSnapshots.some(s=>s.schemaVersion===3))return false;
     const ids=new Set(plan.customCatalogSnapshots.map(s=>s.entry.id));
     const catalog=new Map(planCustomCatalog(plan).map(e=>[e.id,e]));
     const validPersonalPair=({w,s,e})=>{

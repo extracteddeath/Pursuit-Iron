@@ -1970,13 +1970,19 @@ for(const scenario of ['ordinary','anchored','phase','exercise-intent','exercise
             const doses=[];
             for(const [phase,weeks,date] of phases){
                 const proposal=await renewalAt('semantic-phase-'+phase,date);
-                assert.equal(proposal.action,'review_next_phase',JSON.stringify(proposal).slice(0,4500));
+                const previous=recovered.plans[0].weeks.slice(-2);
+                const identity=w=>w.sessions.flatMap(d=>d.exercises.map(e=>[d.dayId,e.slotId,e.exerciseId,e.sets,e.prescription.role]));
+                console.log('M3E_SEMANTIC_PHASE_BOUNDARY',JSON.stringify({destination:phase,actualWorkouts:recovered.finishedWorkouts.length,
+                    status:proposal.status,action:proposal.action??null,reason:proposal.detail?.reason??proposal.reason??null,
+                    previous:previous.map(w=>({phase:w.phase,week:w.weekInBlock,sets:w.audit.workingSets,rows:identity(w)}))}));
+                assert.equal(proposal.action,'review_next_phase',JSON.stringify({phase,proposal}).slice(0,4500));
                 const plan=proposal.review.proposal.plan,added=plan.weeks.slice(-weeks);
                 assert.ok(added.every(w=>w.phase===phase&&w.audit.status==='pass'));
                 const audit=proposal.review.proposal.transition.futureExerciseIntentAudit;
                 assert.equal(audit.applied.length,phase==='hypertrophy_accumulation'?weeks:0);
                 assert.equal(audit.deferred.length,phase==='hypertrophy_accumulation'?0:weeks);
                 await commitRenewal(proposal);doses.push(added.map(w=>w.audit.workingSets));
+                console.log('M3E_SEMANTIC_PHASE_CONSTRUCTED',JSON.stringify({phase,weeklySets:doses.at(-1),applied:audit.applied.length,deferred:audit.deferred.length}));
                 for(const operation of ['optimize','refresh']){
                     const current=recovered.plans[0],result=await reviewRenewedOrdinaryReconstruction(recovered,{operation,
                         sourcePlanId:current.id,expectedWorkspaceRevision:recovered.revision,expectedPlanRevision:current.revision,

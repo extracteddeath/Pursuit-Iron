@@ -39,6 +39,7 @@ export function forecastText(f){
 
 const DISC_ONLY=new Set(['late_entry','in_week_discovery']);
 export function BasisPanel({session,screen,onApproved,disc=[],setDisc=()=>{},onCount=()=>{}}){
+    const [pct,setPct]=useState({});
     const [hist,setHist]=useState([]),[opts,setOpts]=useState(null),[raw,setRaw]=useState({}),[rev,setRev]=useState({}),[busy,setBusy]=useState(false),[pickReset,setPickReset]=useState({}),[err,setErr]=useState(null);
     const load=async()=>{
         const r=await pending(()=>session.readInitialPercentageOptions({workspaceRevision:screen.workspaceRevision}));
@@ -49,7 +50,8 @@ export function BasisPanel({session,screen,onApproved,disc=[],setDisc=()=>{},onC
     // discovery rule: Freestyle, same equipment, 3–8 reps at RIR 1–4, ≤7 days).
     useEffect(()=>{void (async()=>{
         const h=await pending(()=>session.readHistory({workspaceRevision:screen.workspaceRevision,limit:20}));
-        const now=Date.now();
+        // The engine's rule is relative to the app's calendar day, not the device clock.
+        const td=screen.view?.calendar?.today,now=td?Date.parse(td+'T23:59:59Z'):Date.now();
         setHist((h?.workouts??[]).filter(w=>!w.planId).flatMap(w=>w.rows.filter(r=>r.kind==='working'&&r.status==='performed'&&r.actual&&
             r.actual.reps>=3&&r.actual.reps<=8&&r.actual.rir>=1&&r.actual.rir<=4&&now-r.completedAt<=7*86400000).map(r=>({workoutId:w.workoutId,row:r}))));
     })();},[screen.workspaceRevision]);
@@ -68,7 +70,10 @@ export function BasisPanel({session,screen,onApproved,disc=[],setDisc=()=>{},onC
         // only come from a calibration set in today's workout, never a typed number.
         ...(opts.lateEntryScopes??[]).map(x=>({...x,mode:'late_entry'})),
         // First-week lift never issued and never given a max (block already started): also discovery only.
-        ...(opts.inWeekDiscoveryScopes??[]).map(x=>({...x,mode:'in_week_discovery'}))].sort((a,b)=>today.has(b.slotId)-today.has(a.slotId))
+        ...(opts.inWeekDiscoveryScopes??[]).map(x=>({...x,mode:'in_week_discovery'})),
+        // Linked 5/3/1 Beginner main + FSL share one max: renewal step, or first max from a recent set.
+        ...(opts.sharedAdvanceScopes??[]).map(x=>({...x,mode:'shared_advance',slotId:x.members?.[0]?.slotId??x.id})),
+        ...(opts.sharedInitialScopes??[]).map(x=>({...x,mode:'shared_initialize',slotId:x.members?.[0]?.slotId??x.id}))].sort((a,b)=>today.has(b.slotId)-today.has(a.slotId))
         // A lift offered both an advance and a stage-3 reset shows one row; the
         // athlete chooses which to review ("Restart lighter" / "Keep stage 3").
         .filter((sp,_,all)=>{const key=sp.slotId+'|'+sp.blockId,both=all.some(x=>x.mode==='protocol_reset'&&x.slotId+'|'+x.blockId===key)&&all.some(x=>x.mode==='protocol_advance'&&x.slotId+'|'+x.blockId===key);
@@ -80,6 +85,9 @@ export function BasisPanel({session,screen,onApproved,disc=[],setDisc=()=>{},onC
     queueMicrotask(()=>onCount(scopes.length));
     if(!scopes.length)return null;
     const K=kindOf(scopes);
+    // 85/90 for reviewed renewals and linked-beginner shared discovery (engine trainingMaxPercent; 90 is the default).
+    const FRAC=new Set(['advance','shared_advance','shared_initialize']);
+    const pctArg=sp=>FRAC.has(sp.mode)?{trainingMaxPercent:pct[sp.id]??90}:{};
     const review=async(sp,{rebuild=false}={})=>{
         const renew=sp.mode!=='initialize';
         const reset=sp.mode==='protocol_reset',n=Number(String(raw[sp.id]??(renew&&!reset?STEP(sp):'')).trim()),b=sp.bindings[0];
@@ -91,7 +99,7 @@ export function BasisPanel({session,screen,onApproved,disc=[],setDisc=()=>{},onC
         if(!(n>0)){setRev(x=>({...x,[sp.id]:{bad:reset?'Enter the lighter weight to restart from':renew?'Pick a step':'Enter a '+(KIND[sp.basisKind]??KIND.training_max).one}}));return;}
         setBusy(true);
         const r=await pending(()=>session.reviewInitialPercentageBasis({workspaceRevision:screen.workspaceRevision,scopeId:sp.id,
-            gymId:b.gymId,equipmentInstanceId:b.equipmentInstanceId,attachmentId:b.attachmentId,load:n,...(renew?{mode:sp.mode}:{}),...(manualInventory?{manualInventory}:{}),...(rebuild?{reconstructEarnedStage:true}:{})}));
+            gymId:b.gymId,equipmentInstanceId:b.equipmentInstanceId,attachmentId:b.attachmentId,load:n,...(renew?{mode:sp.mode}:{}),...pctArg(sp),...(manualInventory?{manualInventory}:{}),...(rebuild?{reconstructEarnedStage:true}:{})}));
         setBusy(false);
         const inner=r?.detail?.detail?.reason??r?.detail?.reason;
         const stageUp=r?.detail?.reason==='GZCLP_NEXT_STAGE_CONSTRUCTION_REQUIRED'&&!rebuild;
@@ -107,10 +115,10 @@ export function BasisPanel({session,screen,onApproved,disc=[],setDisc=()=>{},onC
     const fromSet=async(sp,c)=>{
         const b=sp.bindings[0];setBusy(true);
         const d=await pending(()=>session.readPercentageDiscovery({workspaceRevision:screen.workspaceRevision,planId:screen.selectedPlanId,scopeId:sp.id,
-            gymId:b.gymId,equipmentInstanceId:b.equipmentInstanceId,attachmentId:b.attachmentId,discoverySource:{workoutId:c.workoutId,rowId:c.row.id}}));
+            gymId:b.gymId,equipmentInstanceId:b.equipmentInstanceId,attachmentId:b.attachmentId,discoverySource:{workoutId:c.workoutId,rowId:c.row.id},...(sp.mode!=='initialize'?{mode:sp.mode}:{}),...pctArg(sp)}));
         if(d?.status!=='percentage_discovery_review'){setBusy(false);setRev(x=>({...x,[sp.id]:{bad:'That set can’t set the max · '+words(d?.reason??d?.status)}}));return;}
         const r=await pending(()=>session.reviewInitialPercentageBasis({workspaceRevision:screen.workspaceRevision,scopeId:sp.id,gymId:b.gymId,
-            equipmentInstanceId:b.equipmentInstanceId,attachmentId:b.attachmentId,load:d.proposedLoad,discoverySource:{workoutId:c.workoutId,rowId:c.row.id}}));
+            equipmentInstanceId:b.equipmentInstanceId,attachmentId:b.attachmentId,load:d.proposedLoad,discoverySource:{workoutId:c.workoutId,rowId:c.row.id},...(sp.mode!=='initialize'?{mode:sp.mode}:{}),...pctArg(sp)}));
         setBusy(false);
         setRev(x=>({...x,[sp.id]:r?.status==='operation_review'?{review:r,from:c.row.actual}:{bad:'Not accepted · '+words(r?.reason??r?.status)}}));
     };
@@ -148,7 +156,12 @@ export function BasisPanel({session,screen,onApproved,disc=[],setDisc=()=>{},onC
                     h(OutlineButton,{onClick:()=>setRev(x=>({...x,[sp.id]:undefined})),disabled:busy},'Change'),
                     h(Button,{onClick:()=>void approve(sp),disabled:busy,'data-basis-approve':sp.id},'Approve')):
                 h(Fragment,null,
-                    !DISC_ONLY.has(sp.mode)&&h('label',{style:{width:104,flex:'none'}},h('span',{className:'s',style:{display:'block',fontSize:11,color:'var(--osv)',marginBottom:2}},(sp.mode==='protocol_reset'?'Restart at':sp.mode!=='initialize'?'Step':(KIND[sp.basisKind]??KIND.training_max).short)+' · '+(b?.unit??sp.previousBasis?.unit??'lb')),
+                    FRAC.has(sp.mode)&&h('span',{style:{flexBasis:'100%',display:'flex',gap:6,alignItems:'center'},role:'radiogroup','aria-label':'Share of the estimate'},
+                        h('span',{className:'s'},'Max from'),
+                        [90,85].map(v=>{const on=(pct[sp.id]??90)===v;return h('button',{key:v,type:'button',role:'radio','aria-checked':on,'data-basis-pct':v,disabled:busy,
+                            onClick:()=>{setPct(x=>({...x,[sp.id]:v}));setRev(x=>({...x,[sp.id]:undefined}));},
+                            style:{height:34,padding:'0 12px',borderRadius:999,fontSize:13,fontWeight:700,background:on?'var(--p)':'var(--sch)',color:on?'var(--op)':'var(--os)'}},v+'%'+(v===85?' · more conservative':''));})),
+                    !DISC_ONLY.has(sp.mode)&&sp.mode!=='shared_initialize'&&h('label',{style:{width:104,flex:'none'}},h('span',{className:'s',style:{display:'block',fontSize:11,color:'var(--osv)',marginBottom:2}},(sp.mode==='protocol_reset'?'Restart at':sp.mode!=='initialize'?'Step':(KIND[sp.basisKind]??KIND.training_max).short)+' · '+(b?.unit??sp.previousBasis?.unit??'lb')),
                         h('input',{className:'nx-fld num',inputMode:'decimal',value:raw[sp.id]??(sp.mode!=='initialize'&&sp.mode!=='protocol_reset'?STEP(sp):''),placeholder:'–','data-basis-load':sp.id,'aria-label':exerciseName(screen,sp.exerciseId)+' '+day+' '+(KIND[sp.basisKind]??KIND.training_max).one,
                             onChange:e=>setRaw(x=>({...x,[sp.id]:e.target.value}))})),
                     b?.requiresStockConfirmation&&h('span',{style:{flexBasis:'100%',display:'flex',alignItems:'center',gap:8,flexWrap:'wrap'}},
@@ -156,7 +169,7 @@ export function BasisPanel({session,screen,onApproved,disc=[],setDisc=()=>{},onC
                         ...[['from','lightest'],['to','heaviest'],['step','step']].map(([k,l])=>h('input',{key:k,className:'nx-fld num',inputMode:'decimal',style:{width:76},placeholder:l,
                             'aria-label':exerciseName(screen,sp.exerciseId)+' '+l+' weight','data-basis-stock':k,
                             value:raw[sp.id+':stock']?.[k]??'',onChange:e=>setRaw(x=>({...x,[sp.id+':stock']:{...(x[sp.id+':stock']??{}),[k]:e.target.value}}))}))),
-                    disc.includes(sp.slotId)||DISC_ONLY.has(sp.mode)?null:h(OutlineButton,{onClick:()=>void review(sp),disabled:busy,'data-basis-review':sp.id},'Review'),
+                    disc.includes(sp.slotId)||DISC_ONLY.has(sp.mode)||sp.mode==='shared_initialize'?null:h(OutlineButton,{onClick:()=>void review(sp),disabled:busy,'data-basis-review':sp.id},'Review'),
                     // First-block 5/3/1, Rippler or J&T: find the max from a calibration set in today's workout.
                     sp.mode==='in_week_discovery'&&h('span',{className:'s',style:{flexBasis:'100%'}},today.has(sp.slotId)?
                         'No max yet, and this block has started. Find it with a calibration set today; the rest of its block comes from the max you approve.':
@@ -175,6 +188,7 @@ export function BasisPanel({session,screen,onApproved,disc=[],setDisc=()=>{},onC
                         ['gymId','equipmentInstanceId','attachmentId'].every(k=>c.row.identity[k]===b?.[k])).slice(0,2).map(c=>
                         h(OutlineButton,{key:c.row.id,onClick:()=>void fromSet(sp,c),disabled:busy,'data-basis-from-set':sp.id},
                             'Use '+fmt(c.row.actual.load)+' × '+c.row.actual.reps+' from '+new Date(c.row.completedAt).toLocaleDateString('en-US',{month:'short',day:'numeric'}))),
+                    sp.mode==='shared_initialize'&&h('span',{className:'s',style:{flexBasis:'100%'}},'One max for the main sets and the FSL sets. Set it from a recent quick-workout set on this bar.'),
                     s?.bad&&h('span',{className:'s',style:{flexBasis:'100%',color:'var(--err)'}},s.bad),
                     s?.rebuild&&h(Button,{onClick:()=>void review(sp,{rebuild:true}),disabled:busy,'data-basis-rebuild':sp.id},'Review stage '+s.rebuild+' rebuild')));
         })));

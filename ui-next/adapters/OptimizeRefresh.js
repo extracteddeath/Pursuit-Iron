@@ -18,9 +18,15 @@ export class OptimizeRefreshAdapter extends Adapter{
         const r=await this.run(()=>this.session.reviewReconstruction({workspaceRevision:this.screen.workspaceRevision,operation:op,
             ...(['restart','duplicate'].includes(op)?{calendar:{mode:'flexible'}}:{})}),{refresh:false});
         if(r?.status==='operation_unchanged'){this.setState({s:3,op,r:null,done:null,none:op});return;}
+        // Auto Coach maintenance renewals can't be replayed as a whole restart. The engine offers a
+        // separately scoped restart of the original round only; it is offered explicitly, never substituted.
+        if(op==='restart'&&r?.reason==='SAVED_CONSTRUCTION_STALE'&&this.screen.view?.plan?.continuous){
+            const o=await this.run(()=>this.session.reviewReconstruction({workspaceRevision:this.screen.workspaceRevision,operation:'restart',restartScope:'original_round',calendar:{mode:'flexible'}}),{refresh:false});
+            if(o?.status==='operation_review'){this.setState({s:4,op:'restart',r:o,orig:true,none:null});return;}
+        }
         if(r?.status!=='operation_review'){this.setState({toast:'Can’t '+op+' this program · '+words(r?.reason??r?.status)});return;}
         if(op==='duplicate'){this.setState({op,r,toast:'Duplicate as a new program? Tap Duplicate again to confirm.',dupArm:true});return;}
-        this.setState({s:OP[op],op,r,none:null});
+        this.setState({s:OP[op],op,r,none:null,orig:false});
     }
     async apply(){
         const st=this.state;if(!st.r)return;
@@ -54,8 +60,11 @@ export class OptimizeRefreshAdapter extends Adapter{
             revRows:[...this.rows(S.r),{k:'Kept',v:'everything you logged'}],
             doneT:S.done?(cap(S.done)+(S.done==='restart'?'ed':'d')+(S.doneN?' · '+S.doneN+' week'+(S.doneN===1?'':'s')+' changed.':'.')):'',
             noneT:S.none?'No changes needed':'Done',noneD:S.none?cap(S.none)+' found nothing to change, so nothing changed.':'Undo puts the program back as it was.',
-            rsT:'Restart '+name+' from week 1?',
-            rsRows:[{k:'New',v:'a fresh copy, active from your next workout'},{k:'This one',v:'kept in your library · every workout kept'},...this.rows(S.r).slice(0,1)],
+            rsT:S.orig?'Restart the original round of '+name+'?':'Restart '+name+' from week 1?',
+            rsRows:S.orig?(t=>[{k:'New',v:'a copy of the original '+(t?.originalRoundWeeks??'?')+'-week round, active from your next workout'},
+                {k:'Not included',v:(t?.excludedRenewalWeekIds?.length??0)+' later week'+((t?.excludedRenewalWeekIds?.length??0)===1?'':'s')+' Auto Coach added as renewals'},
+                {k:'This one',v:'kept in your library'+(t?.sourceHistoryPreserved?' · every workout kept':'')}])(S.r?.proposal?.transition):
+                [{k:'New',v:'a fresh copy, active from your next workout'},{k:'This one',v:'kept in your library · every workout kept'},...this.rows(S.r).slice(0,1)],
             a:{b0:()=>void this.review('optimize'),b1:()=>void this.review('refresh'),b2:()=>void this.review('restart'),
                 b3:()=>S.dupArm?void this.apply():void this.review('duplicate'),
                 b4:()=>void this.apply(),b5:()=>set({s:0,r:null}),b6:()=>void this.apply(),b7:()=>set({s:0,r:null}),

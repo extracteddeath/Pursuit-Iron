@@ -1714,7 +1714,13 @@ async function reviewProgramTopologyEdit(workspace,request,source,cache=null){
         (saved.construction.input.catalog!==catalog&&!same(saved.construction.input.catalog,catalog)))
         return fail('EXACT_EXPLICIT_TOPOLOGY_RECIPE_REQUIRED');
     if(saved.construction.kind==='automatic')return reviewAutomaticTopologyEdit(workspace,request,source,saved,cache);
-    const construction=structuredClone(saved.construction),phase=construction.input.phases.find(p=>p.id===q.blockId),
+    // Only the detached input is edited; the catalog is the exact
+    // restored read-only authority on private discovery snapshots.
+    // All construction and independent audits still run for every edit.
+    const discovery=cache?.discovery&&cache.saved===saved;
+    const {catalog:sourceCatalog,...recipeInput}=saved.construction.input;
+    const construction=discovery?{...saved.construction,input:{...structuredClone(recipeInput),catalog:sourceCatalog}}:
+        structuredClone(saved.construction),phase=construction.input.phases.find(p=>p.id===q.blockId),
         block=source.weeks.filter(w=>w.blockId===q.blockId);
     if(!phase||!block.length||block.some(w=>w.status!=='planned')||
         !['foundation','hypertrophy_accumulation','mixed_accumulation','maintenance'].includes(phase.phase)||
@@ -1807,7 +1813,9 @@ async function reviewProgramTopologyEdit(workspace,request,source,cache=null){
             from:prior??null,to:after??null,previousSets:old.audit.workingSets,proposedSets:week.audit.workingSets,
             previousDays:old.audit.days,proposedDays:week.audit.days,previousLedgers:old.audit.ledgers,proposedLedgers:week.audit.ledgers});
     }
-    next.revision++;next.constructionRecipe=await captureConstructionRecipe(next,construction);
+    const verifiedCatalog=discovery&&cache.sourceVerified&&construction.input.catalog===sourceCatalog?
+        {catalog:sourceCatalog,fingerprint:source.constructionRecipe.catalogFingerprint}:null;
+    next.revision++;next.constructionRecipe=await captureConstructionRecipe(next,construction,verifiedCatalog);
     if(!validateWorkspace({...workspace,plans:workspace.plans.map(p=>p.id===next.id?next:p)}))
         return fail('INVALID_PROGRAM_TOPOLOGY_WORKSPACE');
     if(cache?.discovery)return {status:'topology_candidate_eligible'};

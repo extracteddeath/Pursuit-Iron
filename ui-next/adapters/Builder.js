@@ -10,6 +10,7 @@ import {methodPolicyForSplit,publicSplitName} from '../../modules/next-engine/me
 import {exerciseName,doseText} from '../models/today.mjs';
 import {placeLifts,LIFTS} from '../models/strength-lifts.mjs';
 import {equipSummary} from '../screens/builder-equipment.js';
+import {flattenBlocks,blocksSummary} from '../screens/cycle-editor.js';
 import {builderDraft,resetBuilderDraft,ADV_DEFAULTS,EQUIPMENT_PRESETS} from '../models/builder-draft.mjs';
 
 const MUSCLES=[['Chest','chest'],['Lats','back'],['Upper back','traps'],['Side delts','side_delts'],['Rear delts','rear_delts'],['Biceps','biceps'],['Triceps','triceps'],
@@ -24,10 +25,14 @@ const INTENT={full:'Full',upper:'Upper',lower:'Lower',push:'Push',pull:'Pull',le
 const splitDesc=(k,n)=>{const p=methodPolicyForSplit(k);const seq=builderDays(k,n).map(d=>INTENT[d.intent]??String(d.intent).replace(/_/g,' ').replace(/^./,c=>c.toUpperCase())).join(' · ');
     return (p.mode==='pursuit_interpretation'?'Named method · ':'')+seq;};
 const GOAL_PHASE=['hypertrophy_accumulation','strength_accumulation','mixed_accumulation'];
-const CYCLE=[[['hypertrophy_accumulation',5],['mixed_accumulation',4]],[['hypertrophy_accumulation',4],['strength_accumulation',4],['peak',2]],[['hypertrophy_accumulation',5],['strength_accumulation',4]]];
+export const CYCLE=[[['hypertrophy_accumulation',5],['mixed_accumulation',4]],[['hypertrophy_accumulation',4],['strength_accumulation',4],['peak',2]],[['hypertrophy_accumulation',5],['strength_accumulation',4]]];
 const LENS=[40,60,75,90,120]; // engine floor is 40 min (ENGINE-HANDOFF 17)
 const recommend=days=>days<=3?'full_body':days===4?'upper_lower':days===5?'ulppl':'ppl';
 const words=r=>String(r??'').toLowerCase().replace(/_/g,' ');
+
+// Default blocks for the cycle editor: the goal's preset cycle.
+export function builderCycleDefaults(){const S=builderDraft.state;if(!S)return null;const A={...ADV_DEFAULTS,...builderDraft.adv};
+    return CYCLE[S.goal].map(([phase,weeks])=>({phase,weeks:A.blockWeeks??weeks,deload:false}));}
 
 export class BuilderAdapter extends Adapter{
     constructor(ctx){
@@ -44,6 +49,8 @@ export class BuilderAdapter extends Adapter{
     choices(){
         const S=this.state,A={...ADV_DEFAULTS,...builderDraft.adv},ops=['create_program','create_cycle','create_continuous'];
         const phases=S.kind===0?[[GOAL_PHASE[S.goal],6]]:S.kind===1?CYCLE[S.goal]:[[GOAL_PHASE[S.goal],6]];
+        // Blocks edited by hand (cycle kind): used exactly, never silently replaced below.
+        const authored=S.kind===1&&builderDraft.blocks?flattenBlocks(builderDraft.blocks):null;
         const name=publicSplitName(S.split)+' · '+S.days+' days',named=methodPolicyForSplit(S.split).mode==='pursuit_interpretation';
         const base={name,operation:ops[S.kind],...(S.kind===2?{preset:'auto_coach',goal:S.goal===0?'hypertrophy':'manual'}:{}),
             experience:['novice','intermediate','advanced'][S.exp],volumeApproach:A.volumeApproach,minutes:S.len,barbellCap:A.barbellCap,
@@ -53,7 +60,7 @@ export class BuilderAdapter extends Adapter{
             automaticPairing:A.allowSupersets?A.automaticPairing:'none',strengthStyle:A.strengthStyle,
             ...(A.weeklyVolumeRamp==='flat'?{weeklyVolumeRamp:'flat'}:{}),...(A.maximumAccessorySets!=null?{maximumAccessorySets:A.maximumAccessorySets}:{}),
             ...(A.liveAdjustmentEnabled?{liveAdjustmentEnabled:true}:{}),...(A.adaptiveRestEnabled?{adaptiveRestEnabled:true}:{}),...(A.directSessionCaps?{directSessionCaps:{...A.directSessionCaps}}:{}),
-            split:null,count:S.days,phases:named?[{phase:'hypertrophy_accumulation',weeks:NAMED_WEEKS[S.split]??6}]:phases.map(([phase,weeks])=>({phase,weeks:A.blockWeeks??weeks})),anchors:[],excludedExerciseIds:[...(A.excludedExerciseIds??[])]};
+            split:null,count:S.days,phases:named?[{phase:'hypertrophy_accumulation',weeks:NAMED_WEEKS[S.split]??6}]:authored??phases.map(([phase,weeks])=>({phase,weeks:A.blockWeeks??weeks})),anchors:[],excludedExerciseIds:[...(A.excludedExerciseIds??[])]};
         // Strength lifts step: our placement of the chosen main lifts, only where the
         // engine hasn't seeded the family's own anchors.
         const withLifts=q=>!named&&builderDraft.lifts&&!q.anchors.length?{...q,anchors:placeLifts(S.split,S.days,builderDraft.lifts).anchors}:q;
@@ -61,7 +68,7 @@ export class BuilderAdapter extends Adapter{
         // Families the engine seeds with its own anchors and block (named methods,
         // Strength Full Body, SBD, Academy Prep, U/L Alternate …): when the goal's
         // phases don't fit, use the engine's own seeded single block instead.
-        if(named||normalizeBuilderChoices(goalBuilt).status==='builder_ready')return goalBuilt;
+        if(named||authored||normalizeBuilderChoices(goalBuilt).status==='builder_ready')return goalBuilt;
         const seeded=withLifts(editBuilderTopology({...base,phases:[{phase:'hypertrophy_accumulation',weeks:A.blockWeeks??6}]},S.split,S.days));
         if(normalizeBuilderChoices(seeded).status==='builder_ready')return seeded;
         const program=withLifts(editBuilderTopology({...base,operation:'create_program',phases:[{phase:'hypertrophy_accumulation',weeks:A.blockWeeks??6}]},S.split,S.days));
@@ -104,7 +111,8 @@ export class BuilderAdapter extends Adapter{
             sT:step===0,s0:step===1,s1:step===2,s2:step===3,s3:step===4,s4:step===5,notLast:step<5,
             kinds:[['Fixed program','One block that repeats. You change it when you want to.'],['Cycle','Blocks in phases, e.g. hypertrophy → strength → peak, with deloads.'],['Auto Coach','Continuous training. Each block is drafted from your results; you approve every change.']]
                 .map((k,i)=>({t:k[0],d:k[1],...sel(S.kind===i),pick:()=>set({kind:i})})),
-            eqSum:equipSummary(),
+            eqSum:equipSummary(),isCycle:S.kind===1&&methodPolicyForSplit(S.split).mode!=='pursuit_interpretation',
+            cycSum:blocksSummary(builderDraft.blocks??builderCycleDefaults()??[]),
             liftSum:(()=>{if(methodPolicyForSplit(S.split).mode==='pursuit_interpretation')return 'Set by '+publicSplitName(S.split);
                 const on=LIFTS.filter(l=>builderDraft.lifts?.[l.key]?.on);
                 return on.length?on.map(l=>l.name+' '+builderDraft.lifts[l.key].n+'×').join(' · '):'Main lifts, importance and days per week';})(),
@@ -122,7 +130,7 @@ export class BuilderAdapter extends Adapter{
             musc:MUSCLES.map(([t,k])=>{const v=S.mus[k]||0;
                 return {t,stLbl:['normal','focus','reduce'][v],icon:['','+ ','− '][v],r:v===1?'12px':'999px',bg:v===1?'var(--p)':(v===2?'var(--tc)':'var(--sch)'),fg:v===1?'var(--op)':(v===2?'var(--otc)':'var(--os)'),
                     tap:()=>set({mus:{...S.mus,[k]:(v+1)%3}})};}),
-            sum:[{v:S.days+'×',l:'per week'},{v:'≤'+S.len+'m',l:'per session'},S.kind===0?{v:weeks+' wk',l:'repeats'}:S.kind===1?{v:weeks+' wk',l:(n=>n+(n===1?' block':' blocks'))(this.choices().phases.length)}:{v:'Ongoing',l:'blocks you approve'}],
+            sum:[{v:S.days+'×',l:'per week'},{v:'≤'+S.len+'m',l:'per session'},S.kind===0?{v:weeks+' wk',l:'repeats'}:S.kind===1?{v:weeks+' wk',l:(n=>n+(n===1?' block':' blocks'))(this.choices().phases.filter(p=>p.phase!=='recovery').length)}:{v:'Ongoing',l:'blocks you approve'}],
             rev:rows.map(r=>({m:LABEL[r.k]??r.k,v:r.v,w:Math.min(100,r.v/20*100)+'%',c:prio[r.k]===1?'var(--p)':(prio[r.k]===2?'#C9A35A':'var(--ov)')})),
             focusCount:Object.values(S.mus).filter(v=>v===1).length,
             preview,create:()=>void this.create(),createOff:!rv||this.busy,createOp:rv&&!this.busy?'1':'.5'

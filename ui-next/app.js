@@ -16,6 +16,8 @@ import {CycleScreen} from './screens/cycle.js';
 import {ProgramEditorScreen} from './screens/program-editor.js';
 import {BuilderEquipmentScreen} from './screens/builder-equipment.js';
 import {ShareScreen} from './screens/share.js';
+import {CycleEditorScreen} from './screens/cycle-editor.js';
+import {builderCycleDefaults} from './adapters/Builder.js';
 import {StrengthScreen} from './screens/strength.js';
 import {LibraryScreen} from './screens/library.js';
 import {BoardView} from './board.js';
@@ -87,6 +89,7 @@ export function NextApp({session,initial,renderClassic,initialRoute}){
     else if(route==='ProgramEditor')body=h(ProgramEditorScreen,{session,screen,onBack:()=>go('back'),onRefresh:refresh});
     else if(route==='BuilderEquipment')body=h(BuilderEquipmentScreen,{session,screen,onBack:()=>go('Builder',{resume:1})});
     else if(route==='ImportProgram')body=h(ShareScreen,{key:JSON.stringify(params),session,screen,params,onBack:()=>go('back'),onImported:async()=>{await refresh();go('Plan');}});
+    else if(route==='CycleEditor')body=h(CycleEditorScreen,{screen,defaults:builderCycleDefaults(),onBack:()=>go('Builder',{resume:1})});
     else if(route==='StrengthPriorities')body=h(StrengthScreen,{onBack:()=>go('Builder',{resume:1})});
     else if(route==='PeakEvent')body=h(PeakScreen,{session,screen,onBack:()=>go('back'),onRefresh:refresh});
     else if(ADAPTERS[route]){

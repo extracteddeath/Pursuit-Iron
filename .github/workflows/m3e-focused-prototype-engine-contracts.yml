@@ -65,6 +65,7 @@ jobs:
           grep -F '# M3E_AUTOMATIC_MINOR_COACH_COMMITTED ' "$RUNNER_TEMP/prototype-relative-coach.log"
           grep -F '# M3E_AUTOMATIC_MINOR_BOUNDARY_COMMAND ' "$RUNNER_TEMP/prototype-relative-coach.log"
           grep -F '# M3E_AUTOMATIC_MINOR_FIXTURE_MOUNT ' "$RUNNER_TEMP/prototype-relative-coach.log"
+          grep -F '# M3E_LIVE_ADVICE_FIXTURE_MOUNT ' "$RUNNER_TEMP/prototype-relative-coach.log"
           test "$(grep -Fc '# M3E_NEW_SYNTHETIC_FIXTURE_MOUNT ' "$RUNNER_TEMP/prototype-relative-coach.log")" = 3
       - name: Pairing, average drafts and reviewed tuning
         run: |

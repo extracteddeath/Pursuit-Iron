@@ -19,6 +19,7 @@ const fail=(reason,detail=null)=>({status:'program_share_unresolved',reason,deta
 const fields=(v,required,optional=[])=>v&&typeof v==='object'&&!Array.isArray(v)&&
     required.every(k=>Object.hasOwn(v,k))&&Object.keys(v).every(k=>required.includes(k)||optional.includes(k));
 const phases=['foundation','hypertrophy_accumulation','mixed_accumulation','strength_accumulation','intensification','maintenance'];
+const portableIntents=new Set(['upper','lower','push','pull','legs','full_body','full','power_upper','power_lower','hypertrophy_upper','hypertrophy_lower','squat','bench','deadlift']);
 const roles=['primary_strength','secondary_strength','hypertrophy_compound','hypertrophy_isolation'];
 const methods=['double','dynamic','linear','ladder','e1rm'];
 const encoder=new TextEncoder();
@@ -86,7 +87,7 @@ function validatePayload(payload,catalog,context=null){
         !(phases.includes(payload.phase)||context&&['peak','recovery'].includes(payload.phase))||!Array.isArray(payload.sessions)||!int(payload.sessions.length,1,7))return fail('INVALID_SHARED_WEEK');
     const map=new Map(catalog.map(ex=>[ex.id,ex]));
     for(const [di,day] of payload.sessions.entries()){
-        if(!fields(day,['exercises','groups'],['label'])||day.label!==undefined&&(typeof day.label!=='string'||day.label.length>40)||!Array.isArray(day.exercises)||!int(day.exercises.length,1,30)||
+        if(!fields(day,['exercises','groups'],['label','intent'])||day.intent!==undefined&&!portableIntents.has(day.intent)||day.label!==undefined&&(typeof day.label!=='string'||day.label.length>40)||!Array.isArray(day.exercises)||!int(day.exercises.length,1,30)||
             !Array.isArray(day.groups)||day.groups.length>15)return fail('INVALID_SHARED_DAY',di+1);
         for(const [i,e] of day.exercises.entries()){
             if(!fields(e,['exerciseId','sets','role','reps','rir','restSeconds','activeSeconds','setupSeconds','method','loadingMode'],(context?['repFlex','strengthScheme','straightCurve','technique','percentage']:['repFlex']))||
@@ -194,7 +195,7 @@ async function projectSharedWeek(plan,weekId,title,context){
                 groups.push({kind:g.kind,indices:positions,
                     ...(g.kind==='superset'?{transitionSeconds:g.schedule?.transitionSeconds}:{})});
             }
-            sessions.push({...(typeof session.label==='string'?{label:session.label}:{}),exercises,groups});
+            sessions.push({...(typeof session.label==='string'?{label:session.label}:{}),...(portableIntents.has(session.intent)?{intent:session.intent}:{}),exercises,groups});
         }
         const payload={format:policy,title,phase:week.phase,sessions};
         const checked=validatePayload(payload,EXERCISES,context);if(checked.status!=='shared_payload_ready')return checked;
@@ -230,6 +231,17 @@ export async function decodeSharedWeek(code){
 export async function compileSharedProgramImport(request){
     return compileSharedWeekPayload(request,null);
 }
+function unavailableSharedExercises(weeks,request){
+    const equipment=new Set(request.equipment),catalog=new Map(EXERCISES.map(e=>[e.id,e])),missing=new Map();
+    for(const [wi,week] of weeks.entries())for(const [di,day] of week.sessions.entries())for(const [ei,e] of day.exercises.entries()){
+        if(catalogExerciseEligible(catalog.get(e.exerciseId),equipment,request.allowBodyweight,new Set()))continue;
+        if(!missing.has(e.exerciseId))missing.set(e.exerciseId,[]);
+        missing.get(e.exerciseId).push({week:wi+1,day:di+1,exercise:ei+1});
+    }
+    return [...missing].map(([exerciseId,occurrences])=>({exerciseId,occurrences}));
+}
+const unavailableResult=unavailable=>({...fail('SHARED_EXERCISE_UNAVAILABLE',unavailable[0].exerciseId),
+    unavailableExerciseIds:unavailable.map(e=>e.exerciseId),unavailableExercises:unavailable});
 async function compileSharedWeekPayload(request,internal){
     try{
         if(typeof request?.newPlanId!=='string'||! /^[A-Za-z0-9_.:-]{1,48}$/.test(request.newPlanId)||!key(request.targetPolicyVersion)||
@@ -245,6 +257,8 @@ async function compileSharedWeekPayload(request,internal){
         const checked=validatePayload(decoded.payload,EXERCISES,internal?.context??null);if(checked.status!=='shared_payload_ready')return checked;
         const payload=decoded.payload,catalog=new Map(EXERCISES.map(ex=>[ex.id,ex]));
         const equipment=new Set(request.equipment),sessions=[],summary=[];
+        const unavailable=unavailableSharedExercises([payload],request);
+        if(unavailable.length)return unavailableResult(unavailable);
         for(const [i,d] of payload.sessions.entries()){
             const dayId='day-'+(i+1),exercises=[],visits=[],pairs=[];
             for(const [j,e] of d.exercises.entries()){
@@ -292,7 +306,7 @@ async function compileSharedWeekPayload(request,internal){
             const estimatedSeconds=exercises.reduce((n,e)=>n+setup(e)+e.sets*e.activeSeconds+
                 Math.max(0,e.sets-1)*e.prescription.restSeconds+(e.prescription.advancedTechnique?.extraSeconds??0),420)-groups.reduce((n,g)=>n+(g.schedule?.savedSeconds??0),0);
             if(estimatedSeconds>request.maximumSessionSeconds)return fail('SHARED_SESSION_EXCEEDS_REVIEWED_TIME',dayId);
-            sessions.push({dayId,...(d.label!==undefined?{label:d.label}:{}),exercises,...(groups.length?{executionGroups:groups}:{})});
+            sessions.push({dayId,...(d.label!==undefined?{label:d.label}:{}),...(d.intent!==undefined?{intent:d.intent}:{}),exercises,...(groups.length?{executionGroups:groups}:{})});
             summary.push({dayId,workingSets:exercises.reduce((n,e)=>n+e.sets,0),estimatedSeconds,
                 conservativeWarmupReserve:true,overheadSeconds:420,actualDurationMayVary:true,
                 extensionSeconds:exercises.reduce((n,e)=>n+(e.prescription.advancedTechnique?.extraSeconds??0),0)});
@@ -446,6 +460,10 @@ export async function compileSharedCycleImport(request){
         if(request?.repeatWeeks!==undefined)return fail('SHARED_CYCLE_LENGTH_IS_FIXED');
         const decoded=await decodeSharedCycle(request?.code);
         if(decoded.status!=='shared_cycle_decoded')return decoded;
+        if(Array.isArray(request.equipment)&&request.equipment.every(key)&&new Set(request.equipment).size===request.equipment.length&&typeof request.allowBodyweight==='boolean'){
+            const unavailable=unavailableSharedExercises(decoded.payload.weeks.map(w=>w.week),request);
+            if(unavailable.length)return unavailableResult(unavailable);
+        }
         const weeks=[],summary=[],special=decoded.payload.format===specializedPolicy;
         const blockLengths=new Map();for(const w of decoded.payload.weeks)blockLengths.set(w.block,(blockLengths.get(w.block)??0)+1);
         let base=null;

@@ -583,7 +583,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             if(review.status==='operation_review')planReview={review:structuredClone(review),id:newId()};
             return review;
         }),
-        reviewReconstruction:({workspaceRevision,operation,calendar,migrationChoices,fromWeekId}={})=>exclusive(async()=>{
+        reviewReconstruction:({workspaceRevision,operation,calendar,migrationChoices,fromWeekId,restartScope}={})=>exclusive(async()=>{
             planReview=null;preview=null;
             await read();
             if(screen?.status!=='training_screen_ready'||screen.workspaceRevision!==workspaceRevision)
@@ -592,6 +592,15 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             if(!['optimize','refresh','restart','duplicate','restart_archived'].includes(operation))
                 return refuse('INVALID_RECONSTRUCTION_OPERATION');
             const p=screen.view.plan,copy=['restart','duplicate'].includes(operation);
+            if(restartScope!==undefined){
+                if(operation!=='restart'||restartScope!=='original_round'||fromWeekId!==undefined||migrationChoices!==undefined||!calendar)
+                    return refuse('INVALID_RESTART_SCOPE');
+                const review=await controller.reviewPlan({operation,sourcePlanId:p.id,expectedWorkspaceRevision:workspaceRevision,
+                    expectedPlanRevision:p.revision,targetPolicyVersion:p.policyVersion,newPlanId:newId(),
+                    calendar:structuredClone(calendar),restartScope});
+                if(review.status==='operation_review')planReview={review:structuredClone(review),id:newId()};
+                return review;
+            }
             if(fromWeekId!==undefined&&(!['optimize','refresh'].includes(operation)||typeof fromWeekId!=='string'))return refuse('INVALID_RECONSTRUCTION_SUFFIX');
             const fromIndex=fromWeekId===undefined?-1:p.weeks.findIndex(w=>w.id===fromWeekId);
             if(fromWeekId!==undefined&&(fromIndex<0||p.weeks.slice(fromIndex).some(w=>w.status!=='planned')))return refuse('INVALID_RECONSTRUCTION_SUFFIX');

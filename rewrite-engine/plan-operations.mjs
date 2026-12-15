@@ -1793,15 +1793,18 @@ async function reviewProgramTopologyEdit(workspace,request,source,cache=null){
 // lives inside one immutable snapshot only; it is never accepted from a caller.
 // Every candidate still passes the full destination and independent audit.
 export async function readProgramTopologyOptions(workspace,request={},catalog){
-    const {planId,blockId,expectedWorkspaceRevision,expectedPlanRevision}=request;
+    const {planId,blockId,dayId:requestedDayId,expectedWorkspaceRevision,expectedPlanRevision}=request;
     if(!validateWorkspace(workspace)||workspace.revision!==expectedWorkspaceRevision)return fail('STALE_WORKSPACE');
     const source=workspace.plans.find(p=>p.id===planId);
     if(!source||source.revision!==expectedPlanRevision)return fail('STALE_PLAN');
     if(workspace.activeWorkout||source.libraryDisposition!==undefined||!key(blockId)||
-        Object.keys(request).sort().join(',')!=='blockId,expectedPlanRevision,expectedWorkspaceRevision,planId')
+        (requestedDayId!==undefined&&!key(requestedDayId))||
+        Object.keys(request).sort().join(',')!==(requestedDayId===undefined?'blockId,expectedPlanRevision,expectedWorkspaceRevision,planId':
+            'blockId,dayId,expectedPlanRevision,expectedWorkspaceRevision,planId'))
         return fail('EXACT_TOPOLOGY_OPTIONS_SCOPE_REQUIRED');
     const block=source.weeks.filter(w=>w.blockId===blockId);
     if(!block.length)return fail('UNKNOWN_TOPOLOGY_BLOCK');
+    if(requestedDayId!==undefined&&!block.some(w=>w.sessions.some(d=>d.dayId===requestedDayId)))return fail('UNKNOWN_TOPOLOGY_DAY');
     const saved=await restoreSavedConstruction(source,catalog);
     if(saved.status!=='saved_construction_ready')return fail(saved.reason??'SAVED_CONSTRUCTION_REVIEW_REQUIRED');
     const input=saved.construction.input,actualCatalog=input.catalog,phase=input.phases.find(p=>p.id===blockId);
@@ -1838,7 +1841,10 @@ export async function readProgramTopologyOptions(workspace,request={},catalog){
         'EXACT_TOPOLOGY_SOURCE_RECONSTRUCTION_REQUIRED','EXACT_AUTOMATIC_TOPOLOGY_SOURCE_RECONSTRUCTION_REQUIRED',
         'EXACT_ORDINARY_AUTOMATIC_TOPOLOGY_SCOPE_REQUIRED','AUTOMATIC_TOPOLOGY_ADVANCED_OWNERSHIP_REVIEW_REQUIRED']);
     const blocked=probe&&!probe.eligible&&scopeReasons.has(probe.reason)?probe.reason:null;
-    for(const dayId of dayIds){
+    // An optional day scope avoids enumerating unrelated add/remove rows.
+    // Move destinations remain the entire block; every returned option
+    // follows the same exact review as the full-block read.
+    for(const dayId of dayIds.filter(id=>requestedDayId===undefined||id===requestedDayId)){
         const limit=block[0].constructionLimits?.swapPolicy;
         const equipment=limit?.dayEquipment?.find(d=>d.dayId===dayId)?.equipment??[];
         const options=[],refusals=[];
@@ -1868,7 +1874,7 @@ export async function readProgramTopologyOptions(workspace,request={},catalog){
             addReason:options.length?null:blocked??'NO_FEASIBLE_ISOLATION_ADDITION',slots:rows});
     }
     return {status:'program_topology_options_ready',planId,blockId,workspaceRevision:workspace.revision,planRevision:source.revision,
-        days,scopeReason:blocked,readOnly:true,requiresFreshReview:true};
+        days,...(requestedDayId!==undefined?{dayId:requestedDayId}:{}),scopeReason:blocked,readOnly:true,requiresFreshReview:true};
 }
 // Explicitly relinquish a reviewed ordinary prescription, not identity
 // ownership or a separately reviewed rest interval. Rebuild the original

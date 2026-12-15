@@ -1959,6 +1959,50 @@ test('ordinary renewed high-volume five-day ULPPL: exact 120-set maintenance Opt
         assert.notEqual((await reviewRenewedOrdinaryReconstruction(earlier,q,EXERCISES)).status,'operation_unchanged');
     }
     assert.deepEqual(w,reconstructionSnapshot);
+    // Both reviewed renewals must be replayed, not merely the most recent.
+    // Fifteen real workouts already exist; restart only the original round.
+    const chainedPlan=w.plans[0],chainRequest={...restart,expectedWorkspaceRevision:w.revision,
+        expectedPlanRevision:chainedPlan.revision,newPlanId:'restarted-high-chain'};
+    const corruptedFirstDecision=structuredClone(w);
+    corruptedFirstDecision.plans[0].weeks[2].coachMaintenanceDecision.templateFingerprint='0'.repeat(64);
+    assert.notEqual((await reviewPlanOperation(corruptedFirstDecision,chainRequest)).status,'operation_review',
+        'a corrupted historical renewal cannot be concealed by a valid latest renewal');
+    const missingOriginal=structuredClone(w);
+    missingOriginal.finishedWorkouts=missingOriginal.finishedWorkouts.filter(x=>x.workoutId!=='high-ordinary-0');
+    assert.notEqual((await reviewPlanOperation(missingOriginal,chainRequest)).status,'operation_review');
+    const chainReview=await reviewPlanOperation(w,chainRequest);
+    assert.equal(chainReview.status,'operation_review',JSON.stringify(chainReview).slice(0,3000));
+    assert.deepEqual(chainReview.proposal.transition.excludedRenewalWeekIds,[round.id,fourth.id]);
+    assert.equal(chainReview.proposal.transition.maintenanceDecisionsReplayed,2);
+    assert.equal(chainReview.proposal.transition.originalRoundWeeks,2);
+    assert.equal(chainReview.proposal.transition.sourceActiveWeeks,4);
+    assert.deepEqual(chainReview.proposal.plan.weeks.map(x=>x.sessions),source.weeks.map(x=>x.sessions));
+    assert.ok(chainReview.proposal.plan.weeks.every(x=>x.status==='planned'&&x.audit.workingSets===120));
+    assert.deepEqual(w,reconstructionSnapshot);
+    branch=structuredClone(w);
+    const openChain=()=>createTrainingScreenSession(createBrowserTrainingController(restartStore),{
+        today:()=>dates[15],clock:()=>({wallMs:Date.parse(dates[15]+'T15:00Z'),elapsedMs:0,timebaseId:'restart-chain'}),
+        newId:()=> 'restart-chain-'+(++restartSerial)});
+    let chainScreen=openChain();await chainScreen.read();await chainScreen.select(chainedPlan.id);
+    const chainMounted=await chainScreen.reviewReconstruction({workspaceRevision:branch.revision,operation:'restart',
+        restartScope:'original_round',calendar:{mode:'flexible'}});
+    assert.equal(chainMounted.status,'operation_review',JSON.stringify(chainMounted).slice(0,3000));
+    assert.equal(chainMounted.proposal.transition.maintenanceDecisionsReplayed,2);
+    assert.equal((await chainScreen.acceptPlanSettings({accepted:true,fingerprint:chainMounted.approvalFingerprint})).status,
+        'transaction_committed');
+    assert.deepEqual(branch.plans[0],chainedPlan);assert.deepEqual(branch.finishedWorkouts,w.finishedWorkouts);
+    assert.deepEqual(branch.coachingReceipts,w.coachingReceipts);
+    assert.equal((await restoreSavedConstruction(branch.plans[1],EXERCISES)).status,'saved_construction_ready');
+    branch=JSON.parse(JSON.stringify(branch));chainScreen=openChain();await chainScreen.read();
+    const chainUndo=await chainScreen.readPlanUndo({workspaceRevision:branch.revision});
+    assert.equal(chainUndo.status,'plan_undo_available',JSON.stringify(chainUndo));
+    assert.equal((await chainScreen.undoPlanSettings({workspaceRevision:branch.revision,operationId:chainUndo.operationId,
+        accepted:true})).status,'transaction_undone');
+    assert.deepEqual(branch.plans,w.plans);assert.deepEqual(branch.finishedWorkouts,w.finishedWorkouts);
+    assert.deepEqual(branch.coachingReceipts,w.coachingReceipts);
+    console.log('M3E_VERIFIED_CHAINED_ORIGINAL_ROUND_RESTART',JSON.stringify({actualSourceWorkouts:15,originalWeeks:2,
+        sourceWeeks:4,weeklySets:120,replayedDecisions:2,oldDecisionCorruptionRefused:true,missingOriginalActualRefused:true,
+        sourcePreserved:true,newExactRecipe:true,coldUndo:true}));
     for(let i=15;i<20;i++)train(i);
     assert.deepEqual(w.plans[0].weeks.map(x=>x.audit.workingSets),[120,120,120,120]);
     assert.deepEqual(w.finishedWorkouts.slice(0,15),completed.finishedWorkouts);

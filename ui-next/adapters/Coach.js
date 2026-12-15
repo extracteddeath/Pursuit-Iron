@@ -50,6 +50,21 @@ export class CoachAdapter extends Adapter{
             (v.plan.calendar?.entries??[]).filter(e=>blockWeekIds.has(e.weekId)&&e.status==='completed'&&plan.weeks.find(w=>w.id===e.weekId)?.status!=='completed').length;
         const review=async()=>{
             if(!plan.continuous){this.ctx.go('CoachModes');return;}
+            // Standing consent (CoachManage): at a completed block the athlete's tap is the
+            // explicit boundary command; small accessory reductions apply without a draft.
+            if(allDone&&plan.continuous.minorAutoEnabled===true){
+                const before=plan;
+                const a=await this.run(()=>this.session.applyAutomaticMinorCoachBoundary({workspaceRevision:this.screen.workspaceRevision}));
+                if(['transaction_committed','transaction_already_applied'].includes(a?.status)){
+                    const src=before.weeks.find(w=>w.id===a.receipt?.decision?.automaticMinorAdjustment?.sourceWeekId);
+                    const after=this.screen.view?.plan,nb=after?.weeks?.find(w=>w.blockId===a.receipt?.decision?.automaticMinorAdjustment?.blockId);
+                    const sets=w=>new Map(w.sessions.flatMap(x=>x.exercises.map(e=>[x.dayId+':'+e.exerciseId,e.sets])));
+                    let rows=0,cut=0;if(src&&nb){const A=sets(src),B=sets(nb);for(const [k,n] of A){const m=B.get(k);if(m!=null&&m<n){rows++;cut+=n-m;}}}
+                    this.setState({deadMsg:'Next block started with the small reductions you allowed'+(rows?': '+rows+' accessory '+(rows===1?'row':'rows')+' −1 set ('+cut+' sets a week)':'')+'. Undo in Coach settings › Decision history.'});
+                    return;
+                }
+                if(!/NO_|NOT_ELIGIBLE|REQUIRED|REFUSED|UNCHANGED/.test(a?.reason??'')&&a?.reason)this.setState({deadMsg:'Automatic step skipped · '+String(a.reason).toLowerCase().replace(/_/g,' ')});
+            }
             const r=await this.run(()=>this.session.reviewNextBlock({workspaceRevision:this.screen.workspaceRevision}),{refresh:false});
             if(r?.status==='renewal_review_ready'||r?.status==='operation_review')this.ctx.go('CoachProposal',{review:r});
             else this.setState({deadMsg:'Not ready yet · '+String(r?.reason??'').toLowerCase().replace(/_/g,' ')});
@@ -63,10 +78,10 @@ export class CoachAdapter extends Adapter{
             phases,phaseCols:segs.map(g=>g.n+'fr').join(' '),
             nextOver:plan.continuous?(allDone?'Next decision · now':'Next decision · after this block'):'Fixed '+(mode==='fixed_block'?'block':'cycle'),
             nextTitle:plan.continuous?(allDone?'Next block is ready to draft':remaining+' session'+(remaining===1?'':'s')+' left in this block'):'Auto Coach is off',
-            nextText:plan.continuous?(allDone?'Auto Coach drafts it from your completed workouts. Nothing changes until you approve.':'When the block ends, Auto Coach drafts the next one from what you logged. You review every change first.')
+            nextText:plan.continuous?(allDone?(plan.continuous.minorAutoEnabled?'Small accessory reductions you allowed apply when you continue; anything bigger is drafted for your approval.':'Auto Coach drafts it from your completed workouts. Nothing changes until you approve.'):'When the block ends, Auto Coach drafts the next one from what you logged. You review every change first.')
                 :'This program runs as written. Turn on Auto Coach to have each block drafted from your results; you approve every change.',
             changes:[],snoozed:st.snoozed,snoozeTxt:'Reminder set. The next block waits for your review.',
-            reviewLbl:plan.continuous?(allDone?'Review changes':'Preview next block'):'Coaching options',review:()=>void review(),
+            reviewLbl:plan.continuous?(allDone?(plan.continuous.minorAutoEnabled?'Continue':'Review changes'):'Preview next block'):'Coaching options',review:()=>void review(),
             laterP:on(st.snoozed),laterLbl:st.snoozed?'Reminded':'Later',later:()=>this.setState({snoozed:!st.snoozed}),
             evidence:[{v:done+' / '+planned,l:'working sets done'},{v:rirN?(rirDiff/rirN>=0?'+':'')+(rirDiff/rirN).toFixed(1):'—',l:'avg RIR vs target'},
                 {v:String(prs),l:'PRs this block'},{v:'—',l:'broad hard misses'}],

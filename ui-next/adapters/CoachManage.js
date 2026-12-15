@@ -23,7 +23,7 @@ const LIMWHY={COACH_MINOR_AUTO_SCOPE_REVIEW_REQUIRED:'Automatic reductions need 
 // The engine has not accepted automatic application yet (CODEX-HANDOFF 2026-12-14:
 // "no automatic control until accepted"), and nothing in the web app invokes it.
 // Flip to true only when the engine marks it accepted and owns the boundary call.
-const AUTO_ACCEPTED=false;
+const AUTO_ACCEPTED=true; // engine verified (F19 strict 124/124) and rendered on automatic_minor completed_boundary
 const SIZE=[['small','Small'],['medium','Medium'],['large','Large']];
 const cap=t=>t.charAt(0).toUpperCase()+t.slice(1);
 const when=t=>t==null?'Date not recorded':new Date(t).toLocaleDateString('en-US',{month:'short',day:'numeric'});
@@ -126,6 +126,6 @@ export class CoachManageAdapter extends Adapter{
             swapT:c.permissions.exercises?'Up to '+show.maximumSwaps+' of your '+L.accessoryCount+' accessories per block'+(L.protectedFavoriteCount?' ('+L.protectedFavoriteCount+' favourites protected)':'')+'. Main lifts and favourites are never swapped.':'Exercise swaps are off.',
             auto:sw(AUTO_ACCEPTED&&L.minorAutoEnabled),
             flipAuto:!AUTO_ACCEPTED?()=>this.setState({toast:'Not available yet. The engine is still verifying automatic changes.'}):()=>void this.setting('auto',{kind:'coach_minor_auto',minorAutoEnabled:!L.minorAutoEnabled},L.minorAutoEnabled?'Turn off automatic reductions':'Allow small automatic reductions'),
-            autoD:(AUTO_ACCEPTED?'':'Coming soon. ')+(pend('auto')?'Tap again to confirm. ':'')+'Only one kind of change: when your logged results call for less volume in a building block, accessory rows can lose one set each. Each one is listed in Decision history with Undo, and once undone it is never reapplied. Everything else still waits for you.'};
+            autoD:(AUTO_ACCEPTED?'':'Coming soon. ')+(pend('auto')?'Tap again to confirm. ':'')+'Only one kind of change: when your logged results call for less volume in a building block, accessory rows can lose one set each (after repeated hard misses they may also start at a lighter weight your equipment has). Each one is listed in Decision history with Undo, and once undone it is never reapplied. Everything else still waits for you.'};
     }
 }

@@ -35,10 +35,10 @@ function acceptablePeakSpread(before,after){
 // The temporary search ledger is never part of an executable prescription;
 // re-audit the selected rows against the original contract and still require
 // the caller's unchanged dose, fatigue, ownership and time comparisons.
-function constructSetMatchedPeakAlternative(contract,options,workingSets,allowRetry){
+function constructSetMatchedPeakAlternative(contract,options,workingSets,allowRetry,retryUnresolved=false){
     const original={...contract,options};
     const first=constructWeek(original);
-    if(!allowRetry||first.status!=='constructed_for_review'||first.proposal.audit.workingSets===workingSets||
+    if(!allowRetry||first.status!=='constructed_for_review'&&!retryUnresolved||first.status==='constructed_for_review'&&first.proposal.audit.workingSets===workingSets||
         !integer(workingSets,1,600)||contract.targets.length>=100)return first;
     const id='construction.peak_working_sets';
     if(contract.targets.some(t=>t.id===id))return first;
@@ -372,6 +372,21 @@ export function constructCycle(input,{reviewedPersonalPairPeakTaper=false}={}){
                     const matched=policy.semanticPeakSlotRetry===true&&index>0?
                         constructDoseMatchedPeakAlternative(contract,allowed,result,new Set(requirements.map(t=>t.id))):null;
                     if(matched)exactCandidates.push(matched);
+                    // Exact-only can be infeasible when the taper needs a
+                    // small amount of fresh work. Search each single novel
+                    // slot independently, preserving all hard dose bounds.
+                    // This is bounded and deterministic; never relax the
+                    // existing final comparison or the 90% coverage gate.
+                    if(policy.semanticPeakSlotRetry===true&&index>0){
+                        const novel=contract.options.filter(o=>!protectedIds.has(o.id)&&!identityMatches(o));
+                        const baselineRows=new Set(result.proposal.rows.map(r=>r.optionId));
+                        const ordered=[...novel.filter(o=>baselineRows.has(o.id)),...novel.filter(o=>!baselineRows.has(o.id))];
+                        for(const extra of ordered.slice(0,12)){
+                            const limited=contract.options.filter(o=>protectedIds.has(o.id)||identityMatches(o)||o.id===extra.id);
+                            const candidate=constructSetMatchedPeakAlternative(contract,limited,result.proposal.audit.workingSets,true,true);
+                            if(candidate.status==='constructed_for_review')exactCandidates.push(candidate);
+                        }
+                    }
                     for(const exact of exactCandidates)if(exact.status==='constructed_for_review'){
                         const a=result.proposal.audit,b=exact.proposal.audit;
                         const actual=new Map(b.ledgers.map(t=>[t.id,t.actual]));
@@ -380,7 +395,11 @@ export function constructCycle(input,{reviewedPersonalPairPeakTaper=false}={}){
                             (contract.targets.find(x=>x.id===t.id)?.weight??1),0);
                         const rows=new Map(result.proposal.rows.map(r=>[r.optionId,r.sets]));
                         const next=new Map(exact.proposal.rows.map(r=>[r.optionId,r.sets]));
-                        if(a.workingSets===b.workingSets&&deficit(b)<=deficit(a)&&
+                        const coverage=exact.proposal.rows.filter(r=>identityMatches(contract.options.find(o=>o.id===r.optionId)));
+                        const comparable=policy.semanticPeakSlotRetry!==true||index===0||
+                            coverage.length*100>=exact.proposal.rows.length*90&&coverage.length*100>=prior.size*60&&
+                            coverage.reduce((n,r)=>n+r.sets,0)*100>=b.workingSets*90&&exact.proposal.rows.length<=prior.size;
+                        if(comparable&&a.workingSets===b.workingSets&&deficit(b)<=deficit(a)&&
                             a.ledgers.every(t=>!focus.has(t.id)||actual.get(t.id)>=t.actual)&&
                             a.ledgers.every(t=>!t.id.startsWith('fatigue.')||actual.get(t.id)<=t.actual)&&
                             [...protectedIds].every(id=>(rows.get(id)??0)===(next.get(id)??0))&&

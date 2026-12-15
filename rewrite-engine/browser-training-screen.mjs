@@ -400,7 +400,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
         // exclusive lane only while capturing and rechecking the screen.
         // A writer or selection change during discovery invalidates its
         // result instead of waiting on a full catalog search.
-        readProgramTopologyOptions:async({workspaceRevision,blockId}={})=>{
+        readProgramTopologyOptions:async({workspaceRevision,blockId,dayId}={})=>{
             try{
                 const captured=await exclusive(async()=>{
                     const current=await read();
@@ -410,7 +410,8 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
                 });
                 if(captured.status!=='topology_snapshot_captured')return captured;
                 const result=await controller.readProgramTopologyOptions({planId:captured.planId,blockId,
-                    expectedWorkspaceRevision:workspaceRevision,expectedPlanRevision:captured.planRevision});
+                    expectedWorkspaceRevision:workspaceRevision,expectedPlanRevision:captured.planRevision,
+                    ...(dayId!==undefined?{dayId}:{})});
                 return exclusive(async()=>{
                     const after=await read();
                     return after.status==='training_screen_ready'&&after.workspaceRevision===workspaceRevision&&

@@ -33,14 +33,18 @@ await new Promise(resolve=>server.listen(Number(u.port),u.hostname,resolve));
 const browser=await chromium.launch({headless:true});
 try{
     const ctx=await browser.newContext({...devices['Pixel 7'],serviceWorkers:'allow'});let page=await ctx.newPage();
+    const bootFailures=[];
+    const observeFailures=p=>{p.on('requestfailed',r=>{bootFailures.push({url:r.url(),error:r.failure()?.errorText});if(bootFailures.length>30)bootFailures.shift();});p.on('pageerror',e=>{bootFailures.push({error:e.message});if(bootFailures.length>30)bootFailures.shift();});};
+    observeFailures(page);
     const bootDiagnostics=async(label)=>{
         try{await page.locator('[data-rewrite-app-shell]').waitFor({timeout:120000});}
         catch(error){
+            console.log('IRON_BOOT_REQUEST_FAILURES',JSON.stringify(bootFailures));
             console.log('IRON_BOOT_FAILURE_DIAGNOSTICS',JSON.stringify(await page.evaluate(async label=>{
                 const reg=await navigator.serviceWorker.getRegistration();
                 const locks=await navigator.locks?.query();
                 return {label,health:localStorage.getItem('iron:isolated-rc-boot-health-v1'),
-                    mounted:window.__pursuitMounted===true,controller:navigator.serviceWorker.controller?.state,
+                    attempt:window.__ironBootAttempt??null,mounted:window.__pursuitMounted===true,controller:navigator.serviceWorker.controller?.state,
                     active:reg?.active?.state,waiting:reg?.waiting?.state,installing:reg?.installing?.state,
                     locks:locks?.held?.map(x=>({name:x.name,mode:x.mode})),cacheNames:await caches.keys(),
                     recoveryVisible:!!document.querySelector('[data-engine-recovery]')};
@@ -51,7 +55,7 @@ try{
     await page.goto(origin+'/',{waitUntil:'domcontentloaded'});
     await bootDiagnostics('initial');
     await page.waitForFunction(()=>window.__pursuitMounted===true&&!!navigator.serviceWorker.controller);
-    const healthReady=()=>page.waitForFunction(()=>JSON.parse(localStorage.getItem('iron:isolated-rc-boot-health-v1')||'null')?.state==='healthy');
+    const healthReady=()=>page.waitForFunction(()=>{const h=JSON.parse(localStorage.getItem('iron:isolated-rc-boot-health-v1')||'null');return h?.state==='healthy'&&typeof window.__ironBootAttempt==='string'&&h.attempt===window.__ironBootAttempt&&window.__pursuitMounted===true;});
     await healthReady();
     const before=await page.evaluate(async()=>{
         const read=()=>new Promise((resolve,reject)=>{
@@ -192,7 +196,7 @@ try{
         assert.equal(await page.evaluate(async()=>!!(await navigator.serviceWorker.getRegistration()).waiting),false);
         // Natural activation after all clients close must not circumvent
         // the locked update. A new document still receives the old bytes.
-        await page.close();page=await ctx.newPage();
+        await page.close();page=await ctx.newPage();observeFailures(page);
         await page.goto(origin+'/',{waitUntil:'domcontentloaded'});
         await bootDiagnostics('after-unapproved-worker');
         await healthReady();

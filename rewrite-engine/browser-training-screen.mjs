@@ -396,6 +396,17 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
                 after.selectedPlanId===p.id&&after.view.plan.revision===p.revision&&!after.selectionLocked?
                 result:refuse('PROGRAM_PRESCRIPTION_FIT_VIEW_STALE_OR_ACTIVE');
         }),
+        readProgramTopologyOptions:({workspaceRevision,blockId}={})=>exclusive(async()=>{
+            const current=await read();
+            if(current?.status!=='training_screen_ready'||current.workspaceRevision!==workspaceRevision||current.selectionLocked)
+                return refuse('PROGRAM_TOPOLOGY_OPTIONS_VIEW_STALE_OR_ACTIVE');
+            const p=current.view.plan,result=await controller.readProgramTopologyOptions({planId:p.id,blockId,
+                expectedWorkspaceRevision:workspaceRevision,expectedPlanRevision:p.revision});
+            const after=await read();
+            return after.status==='training_screen_ready'&&after.workspaceRevision===workspaceRevision&&
+                after.selectedPlanId===p.id&&after.view.plan.revision===p.revision&&!after.selectionLocked?
+                result:refuse('PROGRAM_TOPOLOGY_OPTIONS_VIEW_STALE_OR_ACTIVE');
+        }),
         readProgramPairCompatibility:({workspaceRevision,weekIds,dayId,slotId,transitionSeconds}={})=>exclusive(async()=>{
             const ids=structuredClone(weekIds),current=await read();
             if(current?.status!=='training_screen_ready'||current.workspaceRevision!==workspaceRevision||current.selectionLocked)

@@ -8,7 +8,7 @@ import {Adapter} from '../board.js';
 import {normalizeBuilderChoices,editBuilderTopology,builderDays,BUILDER_SPLITS} from '../../rewrite-engine/browser-builder-choices.mjs';
 import {methodPolicyForSplit,publicSplitName} from '../../modules/next-engine/method-policy.js';
 import {exerciseName,doseText} from '../models/today.mjs';
-import {placeLifts} from '../models/strength-lifts.mjs';
+import {placeLifts,LIFTS} from '../models/strength-lifts.mjs';
 import {builderDraft,resetBuilderDraft,ADV_DEFAULTS,EQUIPMENT_PRESETS} from '../models/builder-draft.mjs';
 
 const MUSCLES=[['Chest','chest'],['Lats','back'],['Upper back','traps'],['Side delts','side_delts'],['Rear delts','rear_delts'],['Biceps','biceps'],['Triceps','triceps'],
@@ -31,7 +31,7 @@ const words=r=>String(r??'').toLowerCase().replace(/_/g,' ');
 export class BuilderAdapter extends Adapter{
     constructor(ctx){
         super(ctx);
-        const split=ctx.params?.split,days=split?(BUILDER_SPLITS[split]??[4]).find(d=>d>=3&&d<=6)??4:4;
+        const split=ctx.params?.split,days=split?(BUILDER_SPLITS[split]??[4]).find(d=>d>=2&&d<=6)??4:4;
         // Returning from Advanced settings resumes the same draft; a template
         // or a fresh "New program" starts a new one.
         if(builderDraft.state&&!split&&ctx.params?.resume)this.state={...builderDraft.state,review:null,msg:''};
@@ -103,13 +103,16 @@ export class BuilderAdapter extends Adapter{
             sT:step===0,s0:step===1,s1:step===2,s2:step===3,s3:step===4,s4:step===5,notLast:step<5,
             kinds:[['Fixed program','One block that repeats. You change it when you want to.'],['Cycle','Blocks in phases, e.g. hypertrophy → strength → peak, with deloads.'],['Auto Coach','Continuous training. Each block is drafted from your results; you approve every change.']]
                 .map((k,i)=>({t:k[0],d:k[1],...sel(S.kind===i),pick:()=>set({kind:i})})),
+            liftSum:(()=>{if(methodPolicyForSplit(S.split).mode==='pursuit_interpretation')return 'Set by '+publicSplitName(S.split);
+                const on=LIFTS.filter(l=>builderDraft.lifts?.[l.key]?.on);
+                return on.length?on.map(l=>l.name+' '+builderDraft.lifts[l.key].n+'×').join(' · '):'Main lifts, importance and days per week';})(),
             stepTxt:(step+1)+' of 6',bars:[0,1,2,3,4,5].map(i=>i<=step?'var(--p)':'var(--schh)'),
             back:()=>step>0&&this.setState({step:step-1}),backFg:step>0?'var(--p)':'var(--ol)',
             next:()=>{const n=Math.min(5,step+1);this.setState({step:n});if(n===5&&!S.review)void this.review();},
             goals:[['Hypertrophy','Build muscle. Moderate reps, volume drives progress.'],['Strength','Get stronger on the big lifts. Heavier top sets, lower reps.'],['Powerbuilding','Both: strength blocks around hypertrophy work.']]
                 .map((g,i)=>({t:g[0],d:g[1],...sel(S.goal===i),pick:()=>set({goal:i})})),
             exp:['New','Intermediate','Advanced'].map((t,i)=>({t,on:S.exp===i?'true':'false',bg:S.exp===i?'var(--s)':'transparent',pick:()=>set({exp:i})})),
-            days:[3,4,5,6].map((d,i)=>{const on=S.days===d;return {t:d,on:on?'true':'false',bg:on?'var(--p)':'var(--sch)',fg:on?'var(--op)':'var(--os)',
+            days:[2,3,4,5,6].map((d,i)=>{const on=S.days===d;return {t:d,on:on?'true':'false',bg:on?'var(--p)':'var(--sch)',fg:on?'var(--op)':'var(--os)',
                 r:on?'16px':(i===0?'28px 8px 8px 28px':i===3?'8px 28px 28px 8px':'8px'),
                 pick:()=>set({days:d,split:BUILDER_SPLITS[S.split].includes(d)?S.split:recommend(d)})};}),
             lens:LENS.map(m=>({t:m+' min',...pill(S.len===m),pick:()=>set({len:m})})),

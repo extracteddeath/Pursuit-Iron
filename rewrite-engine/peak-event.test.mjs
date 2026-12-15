@@ -225,7 +225,6 @@ test('peak event choices reject a different productive and taper slot for the sa
 });
 
 test('a skipped penultimate productive exposure cannot borrow an earlier completed slot for peak alignment',async()=>{
-    const {changeCalendar,reconcileCalendarWeeks}=await import('./training-calendar.mjs');
     let w=await configure(setup(true));
     const initial=startScheduledWorkout(w,startReq(w,'2026-12-01','earlier-productive',true));
     assert.equal(initial.status,'training_ready',JSON.stringify(initial).slice(0,3000));
@@ -233,19 +232,31 @@ test('a skipped penultimate productive exposure cannot borrow an earlier complet
     const p=w.plans[0],before=structuredClone(p);
     assert.equal(reviewPeakEvent({plan:p,today:'2026-12-08'}).state,'forecast_aligned');
     const penultimate=p.calendar.entries[1];
-    const skipped=changeCalendar(p,{action:'skip',sessionId:penultimate.id,today:'2026-12-08',reason:'missed productive exposure'});
-    assert.equal(skipped.status,'calendar_ready',JSON.stringify(skipped));
-    const changed={...structuredClone(p),calendar:skipped.calendar};
-    reconcileCalendarWeeks(changed);
+    const skipped=await reviewPlanOperation(w,{operation:'reschedule_calendar',sourcePlanId:p.id,
+        expectedPlanRevision:p.revision,expectedWorkspaceRevision:w.revision,targetPolicyVersion:p.policyVersion,
+        calendar:{action:'skip',sessionId:penultimate.id,today:'2026-12-08',reason:'missed productive exposure'}});
+    assert.equal(skipped.status,'operation_review',JSON.stringify(skipped).slice(0,3000));
+    const applied=await applyPlanOperation(w,skipped,{accepted:true,fingerprint:skipped.approvalFingerprint});
+    assert.equal(applied.status,'operation_applied_for_persistence',JSON.stringify(applied).slice(0,3000));
+    w=applied.workspace;
+    const changed=w.plans[0];
     const snapshot=structuredClone(changed),assessment=reviewPeakEvent({plan:changed,today:'2026-12-08'});
     assert.equal(assessment.state,'review_required');
     assert.ok(assessment.conflicts.some(c=>c.kind==='REQUIRED_PEAK_EXPOSURE_SKIPPED'&&c.exerciseId===identity.exerciseId));
     assert.equal(assessment.lifts[0].productive,null);
     assert.equal(assessment.lifts[0].taper,null);
     assert.equal(assessment.testAutomaticallyAuthorized,false);
-    assert.equal(reviewEventStrengthTest({plan:changed,today:event.date,asOf:Date.parse(event.date+'T15:00Z'),
-        finishedWorkouts:w.finishedWorkouts,identity,inventory}).reason,'COMPLETED_ALIGNED_TEST_EVENT_REQUIRED');
     assert.deepEqual(changed,snapshot);assert.deepEqual(p,before);
+    const request=startReq(w,'2026-12-15','actual-taper');
+    const timing=startScheduledWorkout(w,request);
+    assert.equal(timing.reason,'PEAK_EVENT_TIMING_REVIEW_REQUIRED',JSON.stringify(timing).slice(0,3000));
+    const started=startScheduledWorkout(w,{...request,peakEvent:{accepted:true,review:timing.detail}});
+    assert.equal(started.status,'training_ready',JSON.stringify(started).slice(0,3000));
+    w=finish(started.workspace,'2026-12-15');
+    assert.equal(w.finishedWorkouts.length,2);
+    assert.ok(w.plans[0].weeks.every(x=>x.status==='completed'));
+    assert.equal(reviewEventStrengthTest({plan:w.plans[0],today:event.date,asOf:Date.parse(event.date+'T15:00Z'),
+        finishedWorkouts:w.finishedWorkouts,identity,inventory}).reason,'COMPLETED_ALIGNED_TEST_EVENT_REQUIRED');
     console.log('M3E_PEAK_EVENT_SKIPPED_PRODUCTIVE',JSON.stringify({actualEarlierWorkout:true,exactCalendarSkip:true,
-        noEarlierFallback:true,testRefused:true,immutable:true}));
+        actualTaperWorkout:true,noEarlierFallback:true,testRefused:true,immutable:true}));
 });

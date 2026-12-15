@@ -528,7 +528,11 @@ test('automatic high-volume Custom personal selection copies preserve exact prod
         const undo=await reopened.readPlanUndo({workspaceRevision:b.revision});
         assert.equal(undo.status,'plan_undo_available');
         assert.equal((await reopened.undoPlanSettings({workspaceRevision:b.revision,operationId:undo.operationId,accepted:true})).status,'transaction_undone');
-        assert.deepEqual(b.plans,before.plans);assert.deepEqual(b.finishedWorkouts,before.finishedWorkouts);assert.deepEqual(b.coachingReceipts,before.coachingReceipts);
+        // Undo of an in-place edit restores the exact payload while
+        // advancing its revision, so stale approvals cannot be replayed.
+        assert.equal(b.plans[0].revision,source.revision+2);
+        assert.deepEqual({...b.plans[0],revision:source.revision},source);
+        assert.deepEqual(b.finishedWorkouts,before.finishedWorkouts);assert.deepEqual(b.coachingReceipts,before.coachingReceipts);
         reconstructionEvidence.push({operation,beforeSets:weeklySets,afterSets:updated.weeks.map(v=>v.audit.workingSets),
             actualSubsequentWorkouts:5,actualSubsequentSets:updated.weeks[1].audit.workingSets,
             protectedSelections:true,historyPreserved:true,coldUndo:true});

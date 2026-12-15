@@ -367,7 +367,54 @@ export function constructCycle(input,{reviewedPersonalPairPeakTaper=false}={}){
                     // Stop at the first fully audited, comparable result.
                     // For the new semantic scope only, retry a failed
                     // unconstrained solve with the exact total set ledger.
+                    // Try a bounded local familiar-slot exchange before rebuilding
+                    // the entire taper. The greedy full solver can strand a
+                    // feasible same-day substitution by reallocating unrelated
+                    // dose. Preserve every other selected row and the total
+                    // set count; the original audit and comparator still decide.
+                    function* localCandidates(){
+                        const initial=result.proposal.rows;
+                        const byId=new Map(contract.options.map(o=>[o.id,o]));
+                        const novel=initial.filter(r=>!protectedIds.has(r.optionId)&&!identityMatches(byId.get(r.optionId)));
+                        const familiar=contract.options.filter(o=>!protectedIds.has(o.id)&&identityMatches(o));
+                        function* replacements(rows,id){
+                            const from=rows.find(r=>r.optionId===id);
+                            if(!from)return;
+                            const sourceOption=byId.get(id);
+                            for(const to of familiar){
+                                if(to.dayId!==sourceOption.dayId)continue;
+                                const existing=rows.find(r=>r.optionId===to.id);
+                                const total=(existing?.sets??0)+from.sets;
+                                if(total<to.minimumVisitSets||total>to.maximumSets)continue;
+                                const changed=rows.filter(r=>r.optionId!==id&&r.optionId!==to.id);
+                                changed.push({optionId:to.id,sets:total});
+                                changed.sort((a,b)=>a.optionId<b.optionId?-1:a.optionId>b.optionId?1:0);
+                                yield changed;
+                            }
+                        }
+                        let checked=0;
+                        const review=rows=>{
+                            const audit=auditConstructedWeek(contract,rows);
+                            return audit.status==='pass'?{status:'constructed_for_review',proposal:{rows,audit},
+                                evidence:{...result.evidence,localPeakSlotExchange:true}}:null;
+                        };
+                        for(const n of novel)for(const rows of replacements(initial,n.optionId)){
+                            if(++checked>256)return;
+                            const candidate=review(rows);
+                            if(candidate)yield candidate;
+                        }
+                        // Two complementary exchanges can be feasible even
+                        // when neither alone satisfies the original ledger.
+                        for(let i=0;i<novel.length;i++)for(let j=i+1;j<novel.length;j++)
+                            for(const first of replacements(initial,novel[i].optionId))
+                                for(const rows of replacements(first,novel[j].optionId)){
+                                    if(++checked>512)return;
+                                    const candidate=review(rows);
+                                    if(candidate)yield candidate;
+                                }
+                    }
                     function* candidates(){
+                        if(semantic)yield* localCandidates();
                         yield constructSetMatchedPeakAlternative(contract,allowed,result.proposal.audit.workingSets,true,semantic);
                         if(!semantic)return;
                         const matched=constructDoseMatchedPeakAlternative(contract,allowed,result,focusIds,true);

@@ -5,6 +5,11 @@ export function workerSource({origin,releaseId,assets}){
     return `'use strict';
 const ORIGIN=${JSON.stringify(origin)}, ID=${JSON.stringify(releaseId)}, ASSETS=${JSON.stringify(assets)};
 const CACHE='pursuit-iron-isolated-rc:'+ID;
+const CONTROL='pursuit-iron-isolated-rc-control', MARKER=new URL('/__rc_current__',ORIGIN).href;
+async function currentRelease(){
+    const c=await caches.open(CONTROL),r=await c.match(MARKER);
+    return r?await r.text():null;
+}
 const scope=new URL(self.registration.scope);
 if(scope.origin!==ORIGIN||scope.pathname!=='/')throw Error('ISOLATED_ORIGIN_REQUIRED');
 const url=p=>new URL(p,scope).href;
@@ -16,6 +21,11 @@ async function checked(response,p){
     return response;
 }
 self.addEventListener('install',event=>event.waitUntil((async()=>{
+    // A waiting worker can activate naturally when every client closes.
+    // Refuse a different build at INSTALL until the reviewed activation
+    // protocol exists; mere tab closure must not bypass consent.
+    const installed=await currentRelease();
+    if(installed!==null&&installed!==ID)throw Error('REVIEWED_UPDATE_ACTIVATION_REQUIRED');
     const c=await caches.open(CACHE);
     try{
         for(const p of Object.keys(ASSETS)){
@@ -26,7 +36,16 @@ self.addEventListener('install',event=>event.waitUntil((async()=>{
 })()));
 // No skipWaiting message bridge: a future reviewed updater must explicitly
 // coordinate backup, compatibility, active workout and multi-tab ownership.
-self.addEventListener('activate',event=>event.waitUntil(self.clients.claim()));
+self.addEventListener('activate',event=>event.waitUntil((async()=>{
+    const prior=await currentRelease();
+    if(prior!==null&&prior!==ID)throw Error('REVIEWED_UPDATE_ACTIVATION_REQUIRED');
+    const c=await caches.open(CONTROL);await c.put(MARKER,new Response(ID));
+    await self.clients.claim();
+})()));
+self.addEventListener('message',event=>{
+    if(event.data?.type==='RC_DESCRIBE'&&event.ports?.length===1)
+        event.waitUntil((async()=>event.ports[0].postMessage({releaseId:ID,committed:(await currentRelease())===ID}))());
+});
 self.addEventListener('fetch',event=>{
     const request=event.request,u=new URL(request.url);
     if(request.method!=='GET'||u.origin!==ORIGIN)return;

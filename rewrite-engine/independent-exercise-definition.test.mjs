@@ -1226,7 +1226,17 @@ test('independent guided Custom compound and isolation roster preserves advanced
                 assert.equal(recovery.progressionContext.phase,'peak');assert.equal(productive.progressionContext.phase,'strength_accumulation');
                 assert.equal(binding.sourcePlanId,undefined);
                 const forged=structuredClone(q);forged.equipment.find(x=>x.slotId===slotId).restoration={approved:true,recoveryReceiptId,productiveReceiptId:recoveryReceiptId};
-                assert.notEqual(startScheduledWorkout(w,forged).status,'training_ready');
+                const refused=startScheduledWorkout(w,forged);
+                // A refusal for a later unapproved slot would not prove
+                // the forged receipt pair was rejected at this slot.
+                assert.equal(refused.reason,'POST_PEAK_ACCESSORY_RESTORATION_APPROVAL_REQUIRED',JSON.stringify(refused).slice(0,3000));
+                assert.equal(refused.detail.slotId,slotId);
+                assert.equal(refused.detail.productiveReceiptId,productiveReceiptId);
+                const extra=structuredClone(q);
+                extra.equipment.find(x=>x.slotId===slotId).restoration={approved:true,recoveryReceiptId,productiveReceiptId,sourcePlanId:trainingPlanId};
+                const extraRefused=startScheduledWorkout(w,extra);
+                assert.equal(extraRefused.reason,'POST_PEAK_ACCESSORY_RESTORATION_APPROVAL_REQUIRED');
+                assert.equal(extraRefused.detail.slotId,slotId);
                 peakApprovals++;
             }else{
                 assert.ok(first&&binding.sourcePlanId&&binding.destinationPlanId===trainingPlanId);

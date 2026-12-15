@@ -49,6 +49,24 @@ writeFileSync(join(out,'candidate-bootstrap.mjs'),`
 if(location.origin!==${JSON.stringify(origin)}||location.pathname!=='/'){
     document.getElementById('root').textContent='Isolated rehearsal origin required. Training data was not opened.';
 }else{
+    const healthKey='iron:isolated-rc-boot-health-v1',releaseId=${JSON.stringify(releaseId)};
+    const stamp=(state,reason=null)=>localStorage.setItem(healthKey,JSON.stringify({releaseId,state,reason,at:Date.now()}));
+    stamp('starting');
+    let timer,observer,closed=false;
+    const stop=(state,reason)=>{
+        if(closed)return;closed=true;clearTimeout(timer);observer?.disconnect();
+        stamp(state,reason);
+    };
+    const healthy=()=>{
+        // Recovery and error screens can commit React too. Require the
+        // actual authorized rewrite shell and exact boot marker.
+        if(window.__pursuitMounted===true&&document.querySelector('[data-rewrite-app-shell]'))
+            stop('healthy',null);
+    };
+    try{
+    timer=setTimeout(()=>stop('failed','REWRITE_STARTUP_NOT_HEALTHY'),60000);
+    observer=new MutationObserver(()=>{queueMicrotask(healthy);});
+    observer.observe(document.getElementById('root'),{childList:true,subtree:true,attributes:true});
     const registration=await navigator.serviceWorker.getRegistration()??
         await navigator.serviceWorker.register('./sw.js',{scope:'./',updateViaCache:'none'});
     await navigator.serviceWorker.ready;
@@ -63,6 +81,9 @@ if(location.origin!==${JSON.stringify(origin)}||location.pathname!=='/'){
     if(described?.releaseId!==${JSON.stringify(releaseId)}||described.committed!==true)
         throw Error('EXACT_RELEASE_WORKER_REQUIRED');
     await import('./modules/main.js');
+    healthy();
+    const poll=setInterval(()=>{if(closed)clearInterval(poll);else healthy();},100);
+    }catch(error){stop('failed',String(error?.message??error).slice(0,180));throw error;}
 }
 `);
 const assets=metadata(out,[...files,'index.html','manifest.webmanifest','candidate-bootstrap.mjs']);

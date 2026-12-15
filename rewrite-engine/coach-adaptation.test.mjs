@@ -1729,6 +1729,7 @@ for(const scenario of ['ordinary','anchored','phase','exercise-intent'])test('re
         const {compileAutomaticIntent}=await import('./automatic-intent.mjs');
         const {auditFutureExerciseIntent}=await import('./future-exercise-intent.mjs');
         const {commitPlanReview,undoPlanCommit}=await import('./plan-transactions.mjs');
+        const {reviewRenewedOrdinaryReconstruction}=await import('./plan-operations.mjs');
         const baseline=await reviewPlanOperation(w,q());
         assert.equal(baseline.status,'operation_review',JSON.stringify(baseline).slice(0,3000));
         const dest=baseline.proposal.plan.weeks.at(-1),saved=await restoreSavedConstruction(baseline.proposal.plan,EXERCISES);
@@ -1785,11 +1786,15 @@ for(const scenario of ['ordinary','anchored','phase','exercise-intent'])test('re
                 const request={operation,sourcePlanId:p.id,expectedWorkspaceRevision:training.revision,expectedPlanRevision:p.revision,
                     targetPolicyVersion:p.policyVersion,scopeWeekIds:[week.id],recordConstructionRecipe:true,
                     ...(recipe.status==='saved_construction_ready'?{construction:recipe.construction}:{})};
-                // Renewed ordinary reconstruction uses exact historical
-                // decision replay; do not certify a changed destination.
-                if(recipe.status==='saved_construction_ready'){
-                    const result=await reviewPlanOperation(training,request);
-                    assert.equal(result.status,'operation_unchanged',JSON.stringify({operation,reason:result.reason,detail:result.detail}).slice(0,3000));
+                // A stale whole-plan recipe after renewal is not a reason
+                // to skip reconstruction. Require native historical replay.
+                const result=recipe.status==='saved_construction_ready'?await reviewPlanOperation(training,request):
+                    await reviewRenewedOrdinaryReconstruction(training,request,EXERCISES);
+                assert.equal(result.status,'operation_unchanged',JSON.stringify({round,operation,reason:result.reason,detail:result.detail}).slice(0,3000));
+                if(round>0){
+                    const missing=structuredClone(training);
+                    missing.finishedWorkouts=missing.finishedWorkouts.filter(x=>x.issuance.weekId!==p.weeks.at(-2).id);
+                    assert.notEqual((await reviewRenewedOrdinaryReconstruction(missing,request,EXERCISES)).status,'operation_unchanged');
                 }
             }
             for(const today of dates.slice(round*4,(round+1)*4)){
@@ -1863,7 +1868,84 @@ for(const scenario of ['ordinary','anchored','phase','exercise-intent'])test('re
         assert.deepEqual(cleared.workspace.plans[0].weeks.slice(0,-1),final.weeks);
         console.log('M3E_DURABLE_EXERCISE_INTENT_ACTUAL',JSON.stringify({choices,actualWorkouts,actualDestinationSets:actualSets,
             twoRenewals:true,exactIssuedOrder:true,historyPreserved:true,explicitConsent:true,coldUndo:true,
-            forgedRenewalRefused:true,metadataDropRefused:true,explicitClear:true}));
+            forgedRenewalRefused:true,metadataDropRefused:true,explicitClear:true,allRenewalReconstructions:true}));
+        // Independent continuation from the unchanged, completed 18-workout
+        // source: actual broad misses, reviewed recovery, actual reduced
+        // sessions and exact productive restoration with persisted intent.
+        let recovered=structuredClone(training),serial=0;
+        const renewalAt=async(blockId,today,omit=false)=>{
+            const plan=recovered.plans[0],inputs=await deriveBrowserRenewalInputs(plan,EXERCISES,blockId);
+            assert.equal(inputs.status,'renewal_inputs_ready',JSON.stringify(inputs).slice(0,3000));
+            return reviewContinuousRenewal(recovered,{planId:plan.id,expectedWorkspaceRevision:recovered.revision,
+                expectedPlanRevision:plan.revision,targetPolicyVersion:plan.policyVersion,asOf:Date.parse(today+'T12:00Z'),
+                templates:inputs.templates,recoveryConstraints:inputs.recoveryConstraints,restorationConstraints:inputs.restorationConstraints,
+                ...(omit?{reviewTemporaryAccessoryOmission:true}:{})});
+        };
+        const commitRenewal=async(review)=>{
+            assert.equal(review.status,'renewal_review_ready',JSON.stringify(review).slice(0,4500));
+            assert.deepEqual(review.review.proposal.plan.preferences.exerciseIntents,choices);
+            const result=await accept(recovered,review.review);
+            assert.equal(result.status,'operation_applied_for_persistence',JSON.stringify(result).slice(0,3000));
+            recovered=result.workspace;
+        };
+        const perform=async(dates,miss,restore=false)=>{
+            for(const today of dates){
+                const plan=recovered.plans[0],entry=calendarToday(plan,today).next,week=plan.weeks.find(w=>w.id===entry.weekId),
+                    day=week.sessions.find(d=>d.dayId===entry.dayId),workoutId='semantic-recovery-'+serial++;
+                const start=startScheduledWorkout(recovered,{expectedWorkspaceRevision:recovered.revision,expectedPlanRevision:plan.revision,
+                    planId:plan.id,sessionId:entry.id,workoutId,today,issuedAt:Date.parse(today+'T15:00Z'),equipment:day.exercises.map(e=>{
+                        const a=recovered.coachingReceipts.find(r=>r.weekId===plan.weeks.at(-2).id&&r.identity.slotId===e.slotId),
+                            b=recovered.coachingReceipts.find(r=>r.weekId===plan.weeks.at(-3).id&&r.identity.slotId===e.slotId);
+                        return {slotId:e.slotId,gymId:'g',equipmentInstanceId:e.exerciseId,attachmentId:'none',
+                            inventory:{kind:'grid',unit:'lb',minimum:5,maximum:500,increment:2.5},calibrationLoad:50,
+                            ...(restore&&a&&b?{restoration:{approved:true,recoveryReceiptId:a.receiptId,productiveReceiptId:b.receiptId}}:{})};
+                    })});
+                assert.equal(start.status,'training_ready',JSON.stringify(start).slice(0,4000));recovered=start.workspace;
+                for(const row of recovered.activeWorkout.rows){
+                    const a=recovered.activeWorkout,result=applyScheduledWorkoutEvent(recovered,{expectedWorkspaceRevision:recovered.revision,today,event:{
+                        id:workoutId+'-'+a.revision,workoutId,type:'complete',expectedRevision:a.revision,at:a.lastEventAt+1000,rowId:row.id,
+                        actual:{load:row.target.load,reps:miss?Math.max(1,row.target.reps-1):row.target.reps,rir:miss?0:row.target.rir,unit:'lb'}}});
+                    assert.equal(result.status,'training_ready',JSON.stringify(result).slice(0,3000));recovered=result.workspace;
+                }
+                const a=recovered.activeWorkout,result=applyScheduledWorkoutEvent(recovered,{expectedWorkspaceRevision:recovered.revision,today,event:{
+                    id:workoutId+'-'+a.revision,workoutId,type:'finish',expectedRevision:a.revision,at:a.lastEventAt+1000}});
+                assert.equal(result.status,'training_ready',JSON.stringify(result).slice(0,3000));recovered=result.workspace;
+            }
+        };
+        let next=await renewalAt('semantic-adverse-1','2027-01-04');
+        assert.equal(next.action,'review_maintain_structure');await commitRenewal(next);
+        await perform(['2027-01-04','2027-01-05','2027-01-07','2027-01-08'],true);
+        next=await renewalAt('semantic-adverse-2','2027-01-11');
+        let recoveryDate='2027-01-11',restoreDate='2027-01-18';
+        if(next.action==='review_maintain_structure'){
+            await commitRenewal(next);await perform(['2027-01-11','2027-01-12','2027-01-14','2027-01-15'],true);
+            recoveryDate='2027-01-18';restoreDate='2027-01-25';next=await renewalAt('semantic-recovery','2027-01-18');
+        }
+        if(next.status==='renewal_waiting'&&next.detail?.action==='review_recovery_week')next=await renewalAt('semantic-reviewed-recovery',recoveryDate,true);
+        assert.equal(next.action,'review_recovery_week',JSON.stringify(next).slice(0,4500));
+        const productive=structuredClone(recovered.plans[0].weeks.at(-1)),history=structuredClone(recovered.finishedWorkouts);
+        assert.ok(next.review.proposal.transition.futureExerciseIntentAudit.deferred.length);
+        await commitRenewal(next);const reduced=recovered.plans[0].weeks.at(-1);
+        assert.equal(reduced.phase,'recovery');assert.ok(reduced.audit.workingSets<productive.audit.workingSets);
+        const daysFrom=d=>[0,1,3,4].map(n=>new Date(Date.parse(d+'T00:00Z')+n*86400000).toISOString().slice(0,10));
+        await perform(daysFrom(recoveryDate),false);
+        const restoration=await renewalAt('semantic-restoration',restoreDate);
+        assert.equal(restoration.action,'review_productive_restoration',JSON.stringify(restoration).slice(0,4500));
+        assert.ok(restoration.review.proposal.transition.futureExerciseIntentAudit.applied.length);
+        await commitRenewal(restoration);const restored=recovered.plans[0].weeks.at(-1);
+        assert.deepEqual(restored.sessions,productive.sessions);
+        assert.equal(auditFutureExerciseIntent(choices,[restored],EXERCISES).status,'future_exercise_intent_audited');
+        for(const operation of ['optimize','refresh']){
+            const p=recovered.plans[0],result=await reviewRenewedOrdinaryReconstruction(recovered,{operation,sourcePlanId:p.id,
+                expectedWorkspaceRevision:recovered.revision,expectedPlanRevision:p.revision,targetPolicyVersion:p.policyVersion,scopeWeekIds:[restored.id]},EXERCISES);
+            assert.equal(result.status,'operation_unchanged',JSON.stringify(result).slice(0,3000));
+        }
+        await perform(daysFrom(restoreDate),false,true);
+        assert.deepEqual(recovered.finishedWorkouts.slice(0,history.length),history);
+        assert.deepEqual(recovered.plans[0].preferences.exerciseIntents,choices);
+        console.log('M3E_DURABLE_EXERCISE_INTENT_RECOVERY_ACTUAL',JSON.stringify({actualWorkouts:recovered.finishedWorkouts.length,
+            workingSets:[productive.audit.workingSets,reduced.audit.workingSets,restored.audit.workingSets],exactRestoredSessions:true,
+            intentDeferredDuringRecovery:true,restoredIntent:true,optimizeRefresh:true,historyPreserved:true}));
         return;
     }
     const r=await reviewPlanOperation(w,q());

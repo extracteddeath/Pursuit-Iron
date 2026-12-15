@@ -691,6 +691,13 @@ try{
                     finishedHealthy:true,healthyBackupRetained:true,pendingCleared:true,barrierCleared:true,trainingUnchanged:true,
                     workoutProof:{started:true,finished:true,workingSets:2,replay:true,exactReceipts:true,priorHistoryPreserved:true,noActiveWorkout:true,revisionAdvanced:true}}});
             console.log('IRON_INTERRUPTED_UPDATE_HANDOFF',JSON.stringify(proof));
+            const readRaw=()=>harness.evaluate(()=>new Promise((resolve,reject)=>{
+                const q=indexedDB.open('pursuit-iron-rewrite-workspace-v1');
+                q.onsuccess=()=>{const db=q.result,t=db.transaction('workspace','readonly'),r=t.objectStore('workspace').get('current');
+                    t.oncomplete=()=>{db.close();resolve(r.result);};t.onabort=()=>{db.close();reject(t.error);};};
+                q.onerror=()=>reject(q.error);
+            }));
+            const settledRaw=await readRaw();
             // A fully settled installed-app root must launch the selected
             // code directly, even when the network is unavailable. The
             // fixed incumbent worker supplies the signed root entry.
@@ -707,6 +714,24 @@ try{
                 assert.equal(exact,candidate.releaseId);
                 assert.equal(await rootPage.evaluate(()=>sessionStorage.getItem('iron:isolated-recovery-result-v1')),null);
             }finally{await rootPage.close();}
+            // A scope match alone is not an approved router. Corrupt only
+            // the synthetic operator approval, then restore the exact value.
+            const savedApproval=await harness.evaluate(()=>{
+                const key='iron:isolated-router-approval-v1',raw=localStorage.getItem(key),a=JSON.parse(raw);
+                localStorage.setItem(key,JSON.stringify({...a,trustId:'0'.repeat(64)}));return raw;
+            });
+            const wrongTrustPage=await barrierContext.newPage();
+            try{
+                await wrongTrustPage.goto(origin+'/',{waitUntil:'domcontentloaded'});
+                await wrongTrustPage.waitForFunction(()=>{
+                    const h=JSON.parse(localStorage.getItem('iron:isolated-rc-boot-health-v1')||'null');
+                    return h?.attempt===window.__ironBootAttempt&&h.state==='failed'&&h.reason==='SELECTED_STARTUP_TRUST_CONFLICT';
+                },{},{timeout:30000});
+                assert.equal(await wrongTrustPage.locator('[data-rewrite-app-shell]').count(),0);
+            }finally{
+                await wrongTrustPage.close();
+                await harness.evaluate(raw=>localStorage.setItem('iron:isolated-router-approval-v1',raw),savedApproval);
+            }
             // Missing router must fail closed on the normal entry, not
             // boot unversioned incumbent training against the selected data.
             await harness.evaluate(async()=>{
@@ -750,8 +775,9 @@ try{
                 },candidate.releaseId);
                 assert.equal(await offlineRoot.evaluate(async()=> (await import('./candidate-identity.mjs')).releaseId),candidate.releaseId);
             }finally{await offlineRoot.close();await barrierContext.setOffline(false);}
-            console.log('IRON_SETTLED_DEFAULT_STARTUP',JSON.stringify({directSelectedLaunch:true,missingRouterRefused:true,
-                exactReprovision:true,offlineSelectedLaunch:true}));
+            assert.equal(await readRaw(),settledRaw);
+            console.log('IRON_SETTLED_DEFAULT_STARTUP',JSON.stringify({directSelectedLaunch:true,wrongTrustRefused:true,missingRouterRefused:true,
+                exactReprovision:true,offlineSelectedLaunch:true,workspaceUnchanged:true}));
         }
     }finally{await barrierContext.close();}
     console.log('IRON_ANDROID_PWA_REHEARSAL',JSON.stringify({mobileChromium:true,actualRewriteMounted:true,

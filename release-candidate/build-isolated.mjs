@@ -86,7 +86,8 @@ if(location.origin!==${JSON.stringify(origin)}||location.pathname!=='/'){
     }catch(error){stop('failed',String(error?.message??error).slice(0,180));throw error;}
 }
 `);
-const assets=metadata(out,[...files,'index.html','manifest.webmanifest','candidate-bootstrap.mjs']);
+writeFileSync(join(out,'candidate-identity.mjs'),'export const releaseId='+JSON.stringify(releaseId)+';\n');
+const assets=metadata(out,[...files,'index.html','manifest.webmanifest','candidate-bootstrap.mjs','candidate-identity.mjs']);
 writeFileSync(join(out,'sw.js'),workerSource({origin,releaseId,assets}));
 const signed={schema:1,kind:'isolated-rehearsal',publishAllowed:false,channel,origin,sourceCommit,releaseId,
     sequence,workspaceSchema:1,readableWorkspaceSchemas:[1],files:metadata(out,[...Object.keys(assets),'sw.js'])};

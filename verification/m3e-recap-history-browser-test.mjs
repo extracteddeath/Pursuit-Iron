@@ -664,6 +664,27 @@ try{
     console.log('M3E_ACTUAL_TODAY_READINESS',JSON.stringify(cycle.readinessProof));
     console.log('M3E_ACTUAL_STRICT_PHASE_VOLUME',JSON.stringify({...cycle,phoneMounted:true,tabletMounted:true}));
     await page.evaluate(()=>{globalThis.__doseCycle.mounted.unmount();globalThis.__doseCycle.host.remove();});
+    await page.setViewport({width:393,height:852,isMobile:true,hasTouch:true});
+    await page.evaluate(async()=>{
+        const d=globalThis.__doseCycle,{NextApp}=await import('/ui-next/app.js');
+        const {createElement}=await import('react'),{createRoot}=await import('react-dom/client');
+        const host=document.createElement('div');host.id='exact-coach-mount';document.body.append(host);
+        const root=createRoot(host);root.render(createElement(NextApp,{session:d.session,initial:await d.session.read(),initialRoute:'Coach'}));
+        d.coachHost=host;d.coachRoot=root;
+    });
+    await page.waitForFunction(()=>{
+        const host=document.querySelector('#exact-coach-mount');
+        return !!host?.querySelector('[data-route="Coach"]')&&host.innerText.includes('6 / 6')&&host.innerText.includes('working sets / resolved target');
+    },{timeout:30000});
+    const mountedCoach=await page.evaluate(async()=>{
+        const d=globalThis.__doseCycle,text=d.coachHost.innerText;
+        return {exactRecovery:text.includes('6 / 6'),resolvedTarget:text.includes('working sets / resolved target'),
+            noWrites:d.before===JSON.stringify(await d.store.read())};
+    });
+    assert.deepEqual(mountedCoach,{exactRecovery:true,resolvedTarget:true,noWrites:true});
+    console.log('M3E_MOUNTED_COACH_BLOCK_EVIDENCE',JSON.stringify(mountedCoach));
+    await page.evaluate(()=>{const d=globalThis.__doseCycle;d.coachRoot.unmount();d.coachHost.remove();});
+
 
     }catch(error){journeyFailures.push('strict cycle: '+String(error));console.error('M3E_STRICT_CYCLE_FAILURE',String(error),error.stack);
         console.error('M3E_STRICT_MOUNT_DIAGNOSTIC',JSON.stringify(await page.evaluate(()=>({innerWidth,wide:matchMedia('(min-width: 840px)').matches,route:document.querySelector('#dose-cycle-mount [data-route]')?.dataset.route,boards:[...document.querySelectorAll('link[data-board]')].map(x=>x.dataset.board),tabs:[...document.querySelectorAll('#dose-cycle-mount [role="tab"]')].map(x=>({text:x.textContent,selected:x.getAttribute('aria-selected')})),text:document.querySelector('#dose-cycle-mount')?.innerText.slice(0,2000)}))));}

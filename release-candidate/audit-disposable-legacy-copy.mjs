@@ -5,7 +5,7 @@ import {createHash} from 'node:crypto';
 import {readFileSync,lstatSync} from 'node:fs';
 import {resolve,relative} from 'node:path';
 import {execFileSync} from 'node:child_process';
-import {reviewLegacyLibraryInventory,verifyLegacyLibraryInventory} from '../rewrite-engine/legacy-app-source.mjs';
+// Load the legacy runtime only after digest and copy-scope validation.
 
 const [storePath,storeDigest,livePath,liveDigest]=process.argv.slice(2);
 const hex=x=>/^[a-f0-9]{64}$/.test(x??'');
@@ -27,6 +27,7 @@ try{
     const store=checked(storePath,storeDigest,repo),live=livePath==='--no-live'?null:checked(livePath,liveDigest,repo);
     const storage=Object.freeze({getItem:key=>key==='wpb:v1'?store:key==='wpb:live'?live:null});
     const ownership=Object.freeze({require(){},writable:()=>true});
+    const {reviewLegacyLibraryInventory,verifyLegacyLibraryInventory}=await import('../rewrite-engine/legacy-app-source.mjs');
     const review=await reviewLegacyLibraryInventory(storage,{ownership});
     if(review.status!=='legacy_library_inventory_ready')throw Error('LEGACY_INVENTORY_UNRESOLVED');
     if((await verifyLegacyLibraryInventory(storage,review,{ownership})).status!=='legacy_library_inventory_verified')

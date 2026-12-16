@@ -385,6 +385,18 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
         }),
         // Read-only editor diagnostics share selection and exclusive command
         // ownership with the existing review/accept path. Never stage consent.
+        // A sandbox read never creates or replaces a pending approval.
+        readProgramScenario:({workspaceRevision,steps}={})=>exclusive(async()=>{
+            const current=await read();
+            if(current?.status!=='training_screen_ready'||current.workspaceRevision!==workspaceRevision||current.selectionLocked)
+                return refuse('PROGRAM_SCENARIO_VIEW_STALE_OR_ACTIVE');
+            const p=current.view.plan;
+            const result=await controller.readProgramScenario({workspaceRevision,planId:p.id,planRevision:p.revision,steps:structuredClone(steps)});
+            const after=await read();
+            return after.status==='training_screen_ready'&&after.workspaceRevision===workspaceRevision&&
+                after.selectedPlanId===p.id&&after.view.plan.revision===p.revision&&!after.selectionLocked?
+                result:refuse('PROGRAM_SCENARIO_VIEW_STALE_OR_ACTIVE');
+        }),
         readProgramPrescriptionFit:({workspaceRevision,prescriptionEdits}={})=>exclusive(async()=>{
             const edits=structuredClone(prescriptionEdits),current=await read();
             if(current?.status!=='training_screen_ready'||current.workspaceRevision!==workspaceRevision||current.selectionLocked)

@@ -62,3 +62,12 @@ node release-candidate/serve-device-rehearsal.mjs KIT/stable EXTERNAL_PUBLIC_KEY
 Use a new KIT directory outside the checkout and both inputs. Replace the example port with the independently approved unused port encoded in both signed packages. The key and exact origin/source commits must be retained independently of the kit; do not trust the included public.pem or pair.json as new authority. The receipt records the external key digest, manifest digests, source commits, file/byte counts and reviewed router descriptor. Reverify after any local transfer. The existing isolated release CI now stages and installs from the verified kit, with no artifact upload. A distinct-source kit has synthetic unit coverage; actual distinct-source combined archive acceptance remains a separate gate. No physical device or actual personal migration has been performed.
 
 Historical backup audit evidence: [49690986094](https://github.com/extracteddeath/Pursuit-Iron/actions/runs/49690986094) at be2b2418 verified historical and recent backups, corrupted/missing/wrong key refusal and exact unchanged training. Expanded scope/staleness/rewind assertions pending.
+
+
+## Combined archive and portable pair acceptance — current gate
+
+The expanded archive fixture at 48f71f93 failed before executing the browser journey (duplicate declaration at line 860, runs 49691901210 and 49692272281); both retained 28/28 migration and 2/2 safety passes. f0174216 corrects the fixture bindings without changing expected assertions; 439ff04e adds native Node syntax checks before costly CI setup. The earlier six-field archive audit on be2b2418 remains verified.
+
+The distinct-source workflow now prepares and independently verifies a copied USB kit before its fresh install journey. Its provisional incumbent is cc74acbe, because the full browser audit executes from the incumbent module graph and the older six-condition archive module does not enforce the additional scope and rewind refusals. This is a compatible test baseline, not an independently accepted release. The earlier verified distinct-source installation (49690783926) is unchanged. Combined expanded archive, portable kit, actual distinct-source installation and exact training preservation still require terminal passing CI.
+
+Physical pilot, authorized disposable migration and production signing remain separate approval gates. No package is published, no production key is created and no device or personal data is accessed by these workflows.

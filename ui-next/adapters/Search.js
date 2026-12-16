@@ -2,14 +2,15 @@
 // History from readHistory (finished workouts → Session), Settings and
 // Screens from a fixed index of ui-next routes, and the board's offline help.
 import {Adapter} from '../board.js';
+import {rankExercises} from '../models/discovery-trends.mjs';
 import {EXERCISES} from '../../modules/next-engine/exercise-db.js';
 import {sessionTitle} from '../models/today.mjs';
 
-const SET=[['Units and rounding','Bar, plates and steps per gym','Gyms'],['Gyms and equipment','Plates, bars, machines','Gyms'],['Reminders','Training days, rest alerts, backup','Reminders'],
-    ['Backup and restore','Encrypted backup, CSV','Data'],['Auto Coach permissions','Volume, deload, exercises, phase','Coach'],['Theme','Palette · light, dark or follow system','Themes']];
-const SCR=[['Plate calculator','Tools','Tools'],['1RM calculator','Tools','Tools'],['Program editor','Exercises, sets, reps, progression','Program'],['Injury journal','Pain reports and restrictions','Injuries'],['Strength standards','You','You']];
-const HELP=[['How does Auto Coach decide changes?','It compares the workouts you completed with what was planned: sets done, effort (RIR) against target, PRs and hard misses. A change is only proposed at a block boundary, and nothing applies until you review it.'],
-    ['What happens when I skip a workout?','Skipped sets are recorded as omitted, not failed. Progression, volume and streaks ignore them, and nothing is doubled up later.'],
+const SET=[['Units and rounding','Bar, plates and steps per gym','Gyms'],['Gyms and equipment','Plates, bars, machines','Gyms'],['Training schedule','Training days and calendar · phone reminders are separate','Schedule'],
+    ['Backup and restore','Encrypted backup, CSV','Data'],['Auto Coach permissions','Volume, deload, exercises, phase','CoachManage'],['Theme','Palette · light, dark or follow system','Themes']];
+const SCR=[['Plate calculator','Tools','Tools'],['1RM calculator','Tools','Tools'],['Program editor','Exercises, sets, reps, progression','Program'],['Injury journal','Pain reports and restrictions','Injuries'],['Strength standards','Strength scores and profile','StrengthStandards']];
+const HELP=[['How does Auto Coach decide changes?','It compares the workouts you completed with what was planned: sets done, effort (RIR) against target, PRs and hard misses. Major program changes require review. Optional automatic minor adjustments are separately enabled and limited by your preferences.'],
+    ['What happens when I skip a workout?','Skipped sets are recorded as omitted, not failed. They do not count as completed sets or evidence of achieved performance. Review the next scheduled session rather than doubling work automatically.'],
     ['Why is a weight marked “can’t be loaded”?','Every load is checked against the plates, bars and dumbbells in your active gym. Tap one of the two nearest weights to use it.'],
     ['What do direct and credited sets mean?','Direct sets train a muscle on purpose. Credited sets are partial work from other lifts, like front delts during bench press. Both count, but they are shown separately.'],
     ['Is my data stored anywhere else?','No. Everything stays on this device. Encrypted backups go wherever you save them.']];
@@ -26,10 +27,10 @@ export class SearchAdapter extends Adapter{
         const hit=s=>!q||terms.some(t=>s.toLowerCase().includes(t));
         const tints={Exercises:['var(--pc)','var(--opc)'],History:['var(--tc)','var(--otc)'],Settings:['var(--sch)','var(--os)'],Screens:['var(--sch)','var(--os)']};
         const custom=(this.screen.personalExerciseLibrary??[]).map(x=>x.entry).filter(Boolean);
-        const ex=[...custom,...EXERCISES].filter(e=>hit(e.name+' '+Object.keys(e.muscles??{}).join(' ').replace(/_/g,' '))).slice(0,5)
-            .map(e=>({t:e.name,d:Object.keys(e.muscles??{}).slice(0,2).join(' · ').replace(/_/g,' '),ic:ab(e.name),href:'Exercises.dc.html'}));
-        const hi=(this.hist?.workouts??[]).map(w=>{const ses=plan?.weeks?.find(x=>x.id===w.weekId)?.sessions?.find(x=>x.dayId===w.dayId);
-            const date=new Date(w.finishedAt).toLocaleDateString('en-US',{month:'short',day:'numeric'});const t=(ses?sessionTitle(ses):'Workout')+' · '+date;
+        const ex=rankExercises([...custom,...EXERCISES],q).slice(0,5)
+            .map(e=>({t:e.name,d:Object.keys(e.muscles??{}).slice(0,2).join(' · ').replace(/_/g,' '),ic:ab(e.name),href:'Exercises.dc.html?exerciseId='+encodeURIComponent(e.id)}));
+        const hi=(this.hist?.workouts??[]).map(w=>{const ses=(plan?.id===w.planId?plan:null)?.weeks?.find(x=>x.id===w.weekId)?.sessions?.find(x=>x.dayId===w.dayId);
+            const date=new Date(w.finishedAt).toLocaleDateString('en-US',{month:'short',day:'numeric'});const t=(ses?sessionTitle(ses):w.planName??this.hist?.historyPlans?.find(p=>p.id===w.planId)?.name??(w.freestyle?'Quick workout':'Workout'))+' · '+date;
             const prs=w.recapEvidence?.records?.groups?.length??0,sets=w.rows.filter(r=>r.kind==='working'&&r.status==='performed').length;
             return {t,d:(prs?prs+(prs===1?' PR · ':' PRs · '):'')+sets+' sets',ic:new Date(w.finishedAt).toLocaleDateString('en-US',{weekday:'short'}).slice(0,2),href:'Session.dc.html?workoutId='+encodeURIComponent(w.workoutId)};})
             .filter(x=>hit(x.t+' '+x.d)).slice(0,5);

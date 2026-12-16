@@ -32,7 +32,8 @@ export class RecapAdapter extends Adapter{
         return w&&(!id||w.workoutId===id)?w:null;
     }
     renderVals(){
-        const st=this.state,w=this.workout(),v=this.screen.view;
+        // Freestyle history is valid even when no scheduled plan is selected.
+        const st=this.state,w=this.workout(),v=this.screen?.view??{};
         const sw=on=>({on:on?'true':'false',track:on?'var(--p)':'var(--schh)',bord:on?'none':'inset 0 0 0 2px var(--ol)',thumb:on?'var(--op)':'var(--ol)',size:on?'24px':'16px',x:on?'24px':'8px'});
         const seg=on=>({on:on?'true':'false',bg:on?'var(--s)':'transparent'});
         const chip=on=>({on:on?'true':'false',r:on?'12px':'999px',bg:on?'var(--p)':'var(--sch)',fg:on?'var(--op)':'var(--os)'});

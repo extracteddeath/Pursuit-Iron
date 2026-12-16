@@ -217,3 +217,31 @@ test('derived 18-week high-volume lat review retains strength, recovery, peak an
         beforeSets:150,afterSets:151,nonProductiveWeeksExact:8,anchorsExact:true,originalLimits:true,
         coldUndo:true,actualWorkouts:1,actualWorkingSets:31,receipts:6,latSets:6}));
 });
+
+test('Builder readiness policy is an explicit reviewed preference, not a programming or automatic adjustment change',async()=>{
+    const {normalizeBuilderChoices}=await import('./browser-builder-choices.mjs');
+    const choices={name:'Disposable readiness review',operation:'create_program',experience:'intermediate',volumeApproach:'minimalist',
+        minutes:120,barbellCap:2,equipment:['barbell','bench','rack','dumbbell','machine','cable','smith','inclinebench','leg_press','bands','pullup_bar'],
+        musclePriorities:{},allowBodyweight:true,allowTricepsOnLower:true,allowSupersets:false,includeWarmups:true,
+        automaticPairing:'none',strengthStyle:'top_backoff',split:'full_body',count:3,
+        phases:[{phase:'hypertrophy_accumulation',weeks:2}],anchors:[],excludedExerciseIds:[]};
+    const off=normalizeBuilderChoices(choices),advisory=normalizeBuilderChoices({...choices,readinessMode:'advisory'}),
+        review=normalizeBuilderChoices({...choices,readinessMode:'review'});
+    for(const n of [off,advisory,review])assert.equal(n.status,'builder_ready',JSON.stringify(n));
+    assert.equal(off.preferences.readinessMode,undefined);
+    assert.equal(advisory.preferences.readinessMode,'advisory');assert.equal(review.preferences.readinessMode,'review');
+    assert.deepEqual(off.input,review.input);
+    assert.equal(normalizeBuilderChoices({...choices,readinessMode:'automatic'}).status,'builder_unresolved');
+    const w={revision:0,plans:[],history:[],activeWorkout:null};
+    const made=await reviewPlanOperation(w,{operation:review.operation,expectedWorkspaceRevision:0,targetPolicyVersion:'rewrite-v1',
+        newPlanId:'builder-readiness',preferences:review.preferences,construction:{kind:review.kind,preferences:review.preferences,input:{...review.input,catalog:EXERCISES}},
+        calendar:review.calendar,recordConstructionRecipe:true});
+    assert.equal(made.status,'operation_review',JSON.stringify({reason:made.reason,detail:made.detail}).slice(0,3000));
+    assert.equal(made.mayAutoApply,false);
+    assert.equal((await applyPlanOperation(w,made,{accepted:false,fingerprint:made.approvalFingerprint})).reason,'EXACT_APPROVAL_REQUIRED');
+    const applied=await applyPlanOperation(w,made,approve(made));
+    assert.equal(applied.status,'operation_applied_for_persistence');
+    assert.equal(applied.workspace.plans[0].preferences.readinessMode,'review');
+    assert.equal(w.plans.length,0);
+    console.log('M3E_BUILDER_READINESS_REVIEW',JSON.stringify({defaultOff:true,advisory:true,review:true,unchangedConstruction:true,exactApproval:true,persisted:'review'}));
+});

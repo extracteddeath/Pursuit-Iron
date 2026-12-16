@@ -11,6 +11,7 @@ import {workoutPlatePreview} from '../models/workout-plate-preview.mjs';
 import {EXERCISES} from '../../modules/next-engine/exercise-db.js';
 import {reviewRemainingWorkingLoad} from '../../rewrite-engine/session-runtime.mjs';
 import {METHODS} from '../models/today.mjs';
+import {exactLoadScope,loggerWorkingScope,loggerScopedHistory} from '../models/discovery-trends.mjs';
 import {readTheme,setGymDark} from '../theme.js';
 import {INJURY_REGIONS} from '../../rewrite-engine/injury-journal.mjs';
 import {compileInjuryCatalogProjection} from '../../rewrite-engine/injury-catalog.mjs';
@@ -61,6 +62,7 @@ export class WorkoutAdapter extends Adapter{
         this.hist=null;this.notes=null;
     }
     mount(){
+        this.historyClosed=false;
         this.tick=setInterval(()=>{this.forceUpdate();void this.restAlert();},1000);
         void this.loadHistory();
         void this.loadInj();
@@ -197,7 +199,7 @@ export class WorkoutAdapter extends Adapter{
     // The active injury whose area this exercise loads (the engine's area match, not a diagnosis).
     injFor(ex){const parts=new Set(PARTS[ex.exerciseId]??[]);
         return (this.injD?.injuryHistory??[]).find(x=>x.state==='active'&&(x.lastReport.region?INJURY_REGIONS[x.lastReport.region]:[x.lastReport.part]).some(p=>parts.has(p)))??null;}
-    unmount(){clearInterval(this.tick);}
+    unmount(){this.historyClosed=true;clearInterval(this.tick);}
     async loadHistory(){
         const r=await this.fetch(rev=>this.session.readHistory({workspaceRevision:rev,limit:50}));
         if(r?.status==='training_history_ready'){this.hist=r;this.forceUpdate();}
@@ -251,21 +253,29 @@ export class WorkoutAdapter extends Adapter{
         const below=ex.loads.filter(x=>x<=n+1e-9),above=ex.loads.filter(x=>x>=n-1e-9);
         return num(dir<0?(below.at(-1)??ex.loads[0]):(above[0]??ex.loads.at(-1)));
     }
-    best(exerciseId){
-        let b=0;
-        for(const w of this.hist?.workouts??[])for(const s of w.recapEvidence?.strength??[]){
-            try{if(JSON.parse(s.scope)[0]===exerciseId)b=Math.max(b,s.estimated1RM/100);}catch{}
+    best(ex){
+        const scope=loggerWorkingScope(ex.rows),summary=loggerScopedHistory(this.hist,scope);
+        if(!scope)return null;
+        if(this.hist?.hasMore!==true)return summary.best;
+        // A recent page cannot establish a PR. Read the engine's exact
+        // all-history record only for the visible scope, once per mount.
+        const records=this.scopeRecords??=new Map();
+        if(!records.has(scope)){
+            records.set(scope,null);
+            queueMicrotask(async()=>{
+                if(this.historyClosed)return;
+                const d=await this.fetch(rev=>this.session.readPerformanceDashboard({workspaceRevision:rev,scope}));
+                if(this.historyClosed)return;
+                const selected=d?.selected,v=d?.records?.estimated1RM?.value;
+                if(d?.status==='performance_dashboard_ready'&&exactLoadScope(selected,selected?.unit)===scope&&Number.isFinite(v)&&v>0)
+                    records.set(scope,v/100);
+                this.forceUpdate();
+            });
         }
-        return b||null;
+        return records.get(scope)??null;
     }
-    sessions(exerciseId,n=4){
-        const out=[];
-        for(const w of this.hist?.workouts??[]){
-            const rows=w.rows.filter(r=>r.identity.exerciseId===exerciseId&&r.kind==='working'&&r.status==='performed'&&r.actual);
-            if(rows.length)out.push({at:w.finishedAt,rows});
-            if(out.length>=n)break;
-        }
-        return out;
+    sessions(ex,n=4){
+        return loggerScopedHistory(this.hist,loggerWorkingScope(ex.rows),n).sessions;
     }
     async ev(type,extra={}){
         const s=this.screen,a=this.active;
@@ -302,7 +312,7 @@ export class WorkoutAdapter extends Adapter{
         if(st.pos==null)st.pos=Math.max(0,list.findIndex(e=>e.rows.some(r=>r.status==='pending')));
         const pos=Math.min(list.length-1,Math.max(0,st.pos));
         const ex=list[pos],unit=ex.unit,stepTxt=num(ex.step)+' '+unit;
-        const best=this.best(ex.exerciseId);
+        const best=this.best(ex);
         const working=r=>r.kind==='working',warm=r=>r.kind==='warmup';
         const doneRow=r=>r.status!=='pending';
         const firstOpen=ex.rows.findIndex(r=>r.status==='pending');
@@ -315,7 +325,7 @@ export class WorkoutAdapter extends Adapter{
         const rangeTxt=(r)=>{const t=r.target??r.issuedTarget,rr=ex.range&&working(r)&&['double','dynamic','ladder'].includes(ex.method)?ex.range:null;
             return (rr?(rr[0]===rr[1]?rr[0]:rr[0]+'–'+rr[1]):(Array.isArray(t.reps)?t.reps.join('–'):t.reps))+' @ '+num(t.load);};
         const lastOf=r=>ex.prev[r.id]?.actual??null;
-        const bestIdx=(()=>{let bi=-1,bv=0;ex.rows.forEach((r,j)=>{if(r.status==='performed'&&working(r)){const v=e1(r.actual.load,r.actual.reps);if(v>bv){bv=v;bi=j;}}});return bi;})();
+        const bestIdx=(()=>{if(!loggerWorkingScope(ex.rows))return -1;let bi=-1,bv=0;ex.rows.forEach((r,j)=>{if(r.status==='performed'&&working(r)){const v=e1(r.actual.load,r.actual.reps);if(v>bv){bv=v;bi=j;}}});return bi;})();
         const timer=a.timer,left=timer?(timer.deadline-now)/1000:0,over=!!timer&&left<=0;
         const logRow=async(row,i)=>{
             if(row.status==='performed'){
@@ -457,7 +467,7 @@ export class WorkoutAdapter extends Adapter{
             warmCollapsed:hideWarm,warmTxt:warmN+' warm-ups done',expandWarm:()=>this.setState({warmOpen:true}),warmGen:false,
             sets,exDone:exDone(ex),exWork:exWork(ex),
             liftDone:exWork(ex)>0&&exDone(ex)===exWork(ex)&&pos<list.length-1,
-            doneSummary:(()=>{const w=ex.rows.filter(r=>working(r)&&r.status==='performed');if(!w.length)return '';const top=w.reduce((x,r)=>e1(r.actual.load,r.actual.reps)>e1(x.actual.load,x.actual.reps)?r:x,w[0]);
+            doneSummary:(()=>{const w=ex.rows.filter(r=>working(r)&&r.status==='performed');if(!w.length)return '';if(!loggerWorkingScope(ex.rows))return w.length+' sets logged';const top=w.reduce((x,r)=>e1(r.actual.load,r.actual.reps)>e1(x.actual.load,x.actual.reps)?r:x,w[0]);
                 const v=e1(top.actual.load,top.actual.reps);return w.length+' sets · best '+top.actual.reps+' × '+num(top.actual.load)+(best&&v>best?' · new e1RM '+v:'');})(),
             doneCta:pos<list.length-1?'Next · '+list[pos+1].n:'',next:()=>pos<list.length-1&&go(pos+1),prev:()=>pos>0&&go(pos-1),prevFg:pos>0?'var(--os)':'var(--dis)',
             nextLbl:pos<list.length-1?'Next · '+list[pos+1].n:'Last exercise',
@@ -798,7 +808,7 @@ export class WorkoutAdapter extends Adapter{
             notes:['Session notes','Saved with this workout'],leave:['Leave this workout?',doneAll+' sets logged so far'],opts:['Workout options','Applies to this device'],
             fin:[st.saved?'Workout saved':(allDone?'Finish workout':'Finish early?'),title+' · '+fmt(elapsedS)],add:['Add to this workout',ex.n],
             type:['Set',ex.n+' · set type'],why:['Why this prescription',ex.n],prog:['Exercise progression',ex.n],exmenu:[ex.n,'Exercise options for today']};
-        const sess=this.sessions(ex.exerciseId,4);
+        const sess=this.sessions(ex,4);
         const hist=sess.map((s,k)=>{const sets=s.rows.map(r=>r.actual.reps+' @ '+num(r.actual.load));const e=Math.max(...s.rows.map(r=>e1(r.actual.load,r.actual.reps)));
             return {d:DAY(s.at),sets,e:e||'—',rad:radOf(k,sess.length),ampOn:false,amp:''};});
         const finish=async()=>{

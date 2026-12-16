@@ -84,3 +84,28 @@ export function remainingProgramDrafts(drafts,originalBlock,committedWeeks,reaso
     }
     return out;
 }
+
+// Advisory timing projection for ordinary unpaired reviewed prescriptions.
+// The saved per-week/day construction limit is more specific than the plan
+// preference. Do not invent a timing estimate for unsupported protocols.
+export function programDayTimePreview(week,day,block,drafts,defaultMinutes){
+    const limit=week?.constructionLimits?.days?.find(x=>x.dayId===day?.dayId)?.maximumSeconds;
+    const maximumSeconds=Number.isFinite(limit)&&limit>0?limit:Number.isFinite(defaultMinutes)&&defaultMinutes>0?defaultMinutes*60:null;
+    const audited=week?.audit?.days?.find(x=>x.dayId===day?.dayId)?.seconds;
+    const baseSeconds=Number.isFinite(audited)&&audited>=0?audited:null;
+    let requestedSeconds=baseSeconds;
+    if(!week||!day||baseSeconds===null)return {baseSeconds,requestedSeconds:null,maximumSeconds,over:false};
+    for(const e of day.exercises){
+        const d=draftEntry(drafts,block,week,day.dayId,e.slotId);
+        if(!d)continue;
+        const t=draftTarget(d,block,week,e),p=e.prescription;
+        if(!t||p.advancedTechnique||day.executionGroups?.some(g=>g.optionIds.includes(e.slotId))||
+            !Number.isFinite(e.activeSeconds)||e.activeSeconds<=0||!Number.isFinite(p.reps?.[1])||p.reps[1]<=0||
+            !Number.isSafeInteger(t.sets)||t.sets<1||!Number.isFinite(t.rest)||t.rest<0){
+            requestedSeconds=null;break;
+        }
+        const active=Math.max(e.activeSeconds,Math.ceil(e.activeSeconds*t.reps[1]/p.reps[1]));
+        requestedSeconds+=t.sets*active+(t.sets-1)*t.rest-e.sets*e.activeSeconds-(e.sets-1)*p.restSeconds;
+    }
+    return {baseSeconds,requestedSeconds,maximumSeconds,over:requestedSeconds!==null&&maximumSeconds!==null&&requestedSeconds>maximumSeconds};
+}

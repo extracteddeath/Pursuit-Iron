@@ -24,7 +24,7 @@ const manifest=JSON.parse(readFileSync('manifest.webmanifest','utf8'));
 const pageAssets=[...original.matchAll(/(?:href|src)="\.\/([^"]+)"/g)].map(m=>m[1]).filter(p=>!p.endsWith('.js')&&!p.endsWith('.mjs'));
 const staticFiles=['privacy.html','gallery.json','favicon.ico',...pageAssets,...manifest.icons.map(i=>i.src.replace(/^\.\//,'')),
     ...[...tracked].filter(p=>/^(?:modules|vendor|icons|assets)\/.*\.(?:css|png|jpe?g|webp|svg|woff2?|ico)$/.test(p))];
-const files=[...new Set([...runtime,'modules/App.js','release-candidate/update-safety.mjs','release-candidate/detached-staging.mjs','release-candidate/update-handoff.mjs','release-candidate/probation-rehearsal.mjs','release-candidate/recovery-entry.mjs','release-candidate/router-install.mjs','release-candidate/reviewed-activation.mjs',...staticFiles])].filter(p=>!['index.html','manifest.webmanifest','sw.js'].includes(p));
+const files=[...new Set([...runtime,'modules/App.js','release-candidate/update-safety.mjs','release-candidate/detached-staging.mjs','release-candidate/update-handoff.mjs','release-candidate/probation-rehearsal.mjs','release-candidate/recovery-entry.mjs','release-candidate/router-install.mjs','release-candidate/reviewed-activation.mjs','release-candidate/update-entry.mjs',...staticFiles])].filter(p=>!['index.html','manifest.webmanifest','sw.js'].includes(p));
 for(const p of files)if(!safePath(p)||!tracked.has(p)||!lstatSync(p).isFile())throw Error('UNTRACKED_OR_MISSING_RUNTIME:'+p);
 mkdirSync(out);
 for(const p of files){mkdirSync(dirname(join(out,p)),{recursive:true});copyFileSync(p,join(out,p));}
@@ -140,7 +140,8 @@ if(location.origin!==${JSON.stringify(origin)}||!['/','/__rc_route__/app/'].incl
         return true;
     }
     try{
-    if(!routed&&await selectedStartup()){
+    const updateEntry=!routed&&location.search==='?isolated-update=1';
+    if(!routed&&!updateEntry&&await selectedStartup()){
         location.replace('/__rc_route__/start/');
     }else{
     timer=setTimeout(()=>stop('failed','REWRITE_STARTUP_NOT_HEALTHY'),60000);
@@ -170,9 +171,20 @@ if(location.origin!==${JSON.stringify(origin)}||!['/','/__rc_route__/app/'].incl
     });
     if(described?.releaseId!==${JSON.stringify(releaseId)}||described.committed!==true||(routed&&described.rehearsal!==true))
         throw Error('EXACT_RELEASE_WORKER_REQUIRED');
+    if(updateEntry){
+        clearTimeout(timer);observer?.disconnect();closed=true;
+        const {mountIsolatedUpdateEntry}=await import('./release-candidate/update-entry.mjs');
+        await mountIsolatedUpdateEntry();
+    }else{
     await import('./modules/main.js');
     healthy();
     const poll=setInterval(()=>{if(closed)clearInterval(poll);else healthy();},100);
+    // Local rehearsal-only entry, outside definitive app layout.
+    if(!routed&&localStorage.getItem('iron:isolated-router-approval-v1')){
+        const link=document.createElement('a');link.href='/?isolated-update=1';link.textContent='Review staged app update';
+        link.setAttribute('data-isolated-update-entry','true');document.body.append(link);
+    }
+    }
     }
     }catch(error){stop('failed',String(error?.message??error).slice(0,180));throw error;}
 }

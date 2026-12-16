@@ -3,7 +3,7 @@
 // The JVM consumes exact web generation IDs; this is not a full JSON codec.
 import assert from 'node:assert/strict';
 import {writeFileSync} from 'node:fs';
-import {issueWorkout,reduceWorkout,restoreWorkout} from '../../rewrite-engine/session-runtime.mjs';
+import {issueWorkout,reduceWorkout,restoreWorkout,workoutReceipts} from '../../rewrite-engine/session-runtime.mjs';
 import {captureWorkoutClock,reviewRestAlert,reconcileRestAlert,reviewWorkoutClockRecovery,timerIdentity,projectWorkoutDuration} from '../../rewrite-engine/workout-clock.mjs';
 const out=process.argv[2];assert.ok(out,'fixture output path required');
 const wall=Date.UTC(2026,11,4,15);
@@ -129,12 +129,19 @@ const setRows=[];
 const enc=v=>encodeURIComponent(v).replaceAll('~','%7E');
 const opt=v=>v==null?'~':enc(v);
 const act=a=>a==null?'~':[Math.round(a.load*100),a.reps,a.rir??'~',enc(a.unit),opt(a.rirSource)].join(',');
-const issueRows=issued.state.rows.map(r=>[enc(r.id),enc(r.issuedTarget.unit)].join('|')).join(';');
+const issueRows=issued.state.rows.map(r=>[enc(r.id),enc(r.issuedTarget.unit),enc(r.identity.slotId),r.position,Math.round(r.issuedTarget.load*100),r.issuedTarget.reps,r.issuedTarget.rir??'~',r.issuedTarget.restSeconds].join('|')).join(';');
 function setCase(name,s,expected='ready'){
   if(expected==='ready'){const r=restoreWorkout(cold(s));assert.equal(r.status,'session_ready',name);assert.deepEqual(r.state,s);}
-  const eventWire=s.events.map(e=>[enc(e.id),enc(e.type),enc(e.workoutId),e.expectedRevision,e.at,opt(e.rowId),act(e.actual),act(e.before),opt(e.undoCorrectionId)].join('|')).join(';');
+  const eventWire=s.events.map(e=>[enc(e.id),enc(e.type),enc(e.workoutId),e.expectedRevision,e.at,opt(e.rowId),act(e.actual),act(e.before),opt(e.undoCorrectionId),opt(e.sourceRowId),e.startedAt??'~',e.expectedDeadline??'~',e.remainingSeconds??'~'].join('|')).join(';');
   const rowWire=expected==='ready'?s.rows.map(r=>[enc(r.id),r.status,act(r.actual),r.completedAt??'~'].join('|')).join(';'):'';
-  setRows.push([name,enc(s.workoutId),s.issuedAt,s.revision,s.lastEventAt,s.status,issueRows,eventWire,expected,rowWire].join('\t'));
+  const timerWire=expected==='ready'&&s.timer?[enc(s.timer.sourceRowId),s.timer.startedAt,s.timer.deadline].join('|'):'~';
+  let receiptWire='';
+  if(expected==='ready'&&s.status==='finished'){
+    const receipt=workoutReceipts(s);assert.equal(receipt.status,'receipts_ready');
+    receiptWire=receipt.receipts.map(r=>[enc(r.identity.slotId),enc(r.unit),r.sessionRevision,r.completedAt,
+        r.sets.map(x=>[x.position,x.status,x.load==null?'~':Math.round(x.load*100),x.reps??'~',x.rir??'~'].join(',')).join(':')].join('|')).join(';');
+  }
+  setRows.push([name,enc(s.workoutId),s.issuedAt,s.revision,s.lastEventAt,s.status,issueRows,eventWire,expected,rowWire,timerWire,receiptWire].join('\t'));
 }
 function setApply(s,type,rowId,extra={}){return apply(s,{type,at:s.lastEventAt+1000,...(rowId?{rowId}:{}),...extra});}
 function setRefuse(name,s,type,rowId,expected,extra={}){
@@ -166,5 +173,14 @@ setRefuse('wrong-undo-correction',corrected,'correct_finished_actual',r1,'HISTOR
 setRefuse('unchanged-correction',finished,'correct_finished_actual',r1,'HISTORY_CORRECTION_UNCHANGED',{before:a2,actual:a2});
 let allSkipped=issued.state;for(const id of [r1,r2,r3])allSkipped=setApply(allSkipped,'skip',id);
 setRefuse('all-skipped',allSkipped,'finish',null,'NO_COMPLETED_WORK');
-writeFileSync(setOut,['iron-ordinary-set-replay-tsv-v1',...setRows].join('\n')+'\n');
+const second=setApply(state,'complete',r2,{actual:a1});setCase('second-completion',second);
+const undoNonSource=setApply(second,'undo',r1);setCase('undo-non-source',undoNonSource);
+const undoSource=setApply(second,'undo',r2);setCase('undo-source',undoSource);
+const binding=s=>({sourceRowId:s.timer.sourceRowId,startedAt:s.timer.startedAt,expectedDeadline:s.timer.deadline});
+const adjusted=setApply(second,'adjust_rest',null,{...binding(second),remainingSeconds:45});setCase('adjust-rest',adjusted);
+setRefuse('stale-adjust',adjusted,'adjust_rest',null,'STALE_REST_TIMER',{...binding(second),remainingSeconds:30});
+const dismissed=setApply(adjusted,'dismiss_rest',null,binding(adjusted));setCase('dismiss-rest',dismissed);
+setRefuse('stale-dismiss',adjusted,'dismiss_rest',null,'STALE_REST_SOURCE',binding(second));
+const zero=setApply(adjusted,'adjust_rest',null,{...binding(adjusted),remainingSeconds:0});setCase('zero-adjust',zero);
+writeFileSync(setOut,['iron-ordinary-set-replay-tsv-v2',...setRows].join('\n')+'\n');
 console.log('IRON_WEB_SHARED_ORDINARY_SET_REPLAY '+setRows.length+'/'+setRows.length);

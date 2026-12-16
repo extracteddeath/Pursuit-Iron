@@ -28,7 +28,6 @@ import {planCustomCatalog} from '../../rewrite-engine/custom-exercise-catalog.mj
 import {EXERCISES} from '../../modules/next-engine/exercise-db.js';
 import {publicSplitName} from '../../modules/next-engine/method-policy.js';
 import {exerciseName,sessionTitle,METHODS} from '../models/today.mjs';
-import {undoLatestPlanChange} from '../models/plan-undo.mjs';
 import {draftCovers,draftEntry,draftTarget,putProgramDraft,changeDraftScope,exactProgramEditDiff,programDraftSourceMatches} from '../models/program-editor-draft.mjs';
 
 const fmt=s=>Math.floor(s/60)+':'+String(s%60).padStart(2,'0');
@@ -61,7 +60,8 @@ export function ProgramEditorScreen({session,screen,onBack,onRefresh}){
     const [wi,setWi]=useState(0),[di,setDi]=useState(0),[draft,setDraft]=useState([]),[open,setOpen]=useState(null),[sheet,setSheet]=useState(null);
     const [busy,setBusy]=useState(''),[err,setErr]=useState(''),[result,setResult]=useState(null),[snack,setSnack]=useState(''),[changed,setChanged]=useState(false);
     const rev=useRef(screen.workspaceRevision),ours=useRef(false);
-    const source=useRef(null),[fit,setFit]=useState(null);
+    const source=useRef(null),undoReceipt=useRef(null),[fit,setFit]=useState(null);
+    const rememberUndo=a=>{undoReceipt.current=a?.receipt?.id&&a.receipt.planId&&a.receipt.approvalFingerprint?{id:a.receipt.id,planId:a.receipt.planId,fingerprint:a.receipt.approvalFingerprint}:null;};
     const identity=s=>({workspaceRevision:s.workspaceRevision,planId:s.view?.plan?.id,planRevision:s.view?.plan?.revision});
     const sourceCurrent=s=>!!source.current&&programDraftSourceMatches(s,source.current);
     // Someone else changed the plan (Coach, another tab) while a draft is open.
@@ -103,8 +103,8 @@ export function ProgramEditorScreen({session,screen,onBack,onRefresh}){
         if(r?.status!=='operation_review')return {ok:false,reason:r?.reason??r?.status,detail:r?.detail};
         const diff=r.proposal?.diff??[];
         if(check&&!check(diff))return {ok:false,reason:'DIFFERENT_CHANGE'};
-        ours.current=true;
         const a=await session.acceptPlanSettings({accepted:true,fingerprint:r.approvalFingerprint});
+        if(a?.status==='transaction_committed'){ours.current=true;rememberUndo(a);}
         return a?.status==='transaction_committed'?{ok:true,diff,nextSource:{planId:r.proposal.plan.id,planRevision:r.proposal.plan.revision,workspaceRevision:s.workspaceRevision+1}}:{ok:false,reason:a?.reason??a?.status,detail:a?.detail};
     }
     // TIME:dN from the engine's week audit → the day would outgrow the session length.
@@ -163,7 +163,7 @@ export function ProgramEditorScreen({session,screen,onBack,onRefresh}){
     // the batch still refuses is reported and dropped, and the rest is reviewed again. The
     // review is accepted only if its diff is exactly the staged steps.
     async function save(){
-        setSheet(null);setBusy('Checking…');
+        setSheet(null);setBusy('Checking…');undoReceipt.current=null;
         const s0=await read(),fresh=s0.view?.plan;
         if(!sourceCurrent(s0)){setBusy('');setChanged(true);setErr('Program changed. Discard and recreate the draft on the current program before saving.');return;}
         const items=[],keptAll=[];
@@ -204,10 +204,9 @@ export function ProgramEditorScreen({session,screen,onBack,onRefresh}){
             const diff=r.proposal?.diff??[];
             const exact=diff.length===steps.length&&steps.every((st,i)=>exactProgramEditDiff(diff[i],st));
             if(!exact){failed=why('DIFFERENT_CHANGE');break;}
-            ours.current=true;
             const a=await session.acceptPlanSettings({accepted:true,fingerprint:r.approvalFingerprint});
             if(a?.status!=='transaction_committed'){failed=why(a?.reason??a?.status);break;}
-            committed=true;break;
+            ours.current=true;rememberUndo(a);committed=true;break;
         }
         const done=[],kept=[],left=[];
         for(const d of draft){
@@ -225,7 +224,14 @@ export function ProgramEditorScreen({session,screen,onBack,onRefresh}){
         return r.ok;
     }
     async function undo(){
-        setBusy('Undoing…');const s=await read();const r=await undoLatestPlanChange(session,s.workspaceRevision);setBusy('');
+        setBusy('Undoing…');const s=await read(),target=undoReceipt.current;
+        let r={status:'refused',reason:'UNDO_SOURCE_CHANGED_OR_EXPIRED'};
+        if(target&&s.selectedPlanId===target.planId&&!s.selectionLocked){
+            const u=await session.readPlanUndo({workspaceRevision:s.workspaceRevision,planId:target.planId});
+            if(u?.status==='plan_undo_available'&&u.operationId===target.id&&u.approvalFingerprint===target.fingerprint)
+                r=await session.undoPlanSettings({workspaceRevision:s.workspaceRevision,planId:target.planId,operationId:target.id,accepted:true});
+        }
+        undoReceipt.current=null;setBusy('');
         setSnack(r?.status==='transaction_undone'?(result?.atomic?'Changes undone':'Last change undone'):'Can\'t undo: '+why(r?.reason));
         setResult(null);await onRefresh?.();
     }
@@ -276,7 +282,7 @@ export function ProgramEditorScreen({session,screen,onBack,onRefresh}){
         sheet?.kind==='topo'&&h(TopologySheet,{session,screen,week,plan,onClose:()=>setSheet(null),
             onApply:(label,edit)=>{setSheet(null);void structural(label,{kind:'edit_program_topology',topologyEdit:edit});}}),
         sheet?.kind==='replace'&&h(ReplaceSheet,{session,screen,week,day,e:sheet.e,onClose:()=>setSheet(null),
-            onDone:async label=>{setSheet(null);ours.current=true;drop(sheet.e.slotId);setSnack(label+' · saved');await onRefresh?.();}}),
+            onDone:async (label,a)=>{setSheet(null);ours.current=true;rememberUndo(a);drop(sheet.e.slotId);setSnack(label+' · saved');await onRefresh?.();}}),
         sheet?.kind==='pair'&&h(PairSheet,{session,screen,week,block,day,groups,onClose:()=>setSheet(null),
             onPair:opt=>{setSheet(null);void structural('Pair',{kind:'edit_exercise_pair',pairEdit:opt.pairEdit},diff=>JSON.stringify(diff)===JSON.stringify(opt.diff));},
             onUnpair:(g,scope)=>{setSheet(null);void structural('Unpair',{kind:'edit_exercise_pair',pairEdit:{weekId:week.id,scope,action:'remove',dayId:day.dayId,groupId:g.id}});}}),
@@ -353,7 +359,7 @@ function ReplaceSheet({session,screen,week,day,e,onClose,onDone}){
         const r=await session.reviewSavedExerciseSwap({workspaceRevision:s.workspaceRevision,weekId:week.id,dayId:day.dayId,slotId:e.slotId,exerciseId:c.exerciseId});
         if(r?.status!=='operation_review'){setMsg(exerciseName(screen,c.exerciseId)+': '+why(r?.reason));return;}setRv({r,c});};
     const accept=async()=>{const a=await session.acceptPlanSettings({accepted:true,fingerprint:rv.r.approvalFingerprint});
-        if(a?.status==='transaction_committed')onDone(exerciseName(screen,e.exerciseId)+' → '+exerciseName(screen,rv.c.exerciseId));else setMsg('Not replaced: '+why(a?.reason));};
+        if(a?.status==='transaction_committed')onDone(exerciseName(screen,e.exerciseId)+' → '+exerciseName(screen,rv.c.exerciseId),a);else setMsg('Not replaced: '+why(a?.reason));};
     const name=exerciseName(screen,e.exerciseId),c=alt?.candidates??[];
     if(rv){const diff=rv.r.proposal?.diff??[],weeks=diff.map(x=>x.week).filter(Boolean),dose=diff.flatMap(x=>x.doseComparison?.ledger??[]).filter(l=>l.delta&&l.id.startsWith('direct.'));
         return h(Sheet,{title:'Replace '+name+'?',onClose},
@@ -439,8 +445,8 @@ function ResultCard({result,onUndo,onDone}){
     const {done,kept,left}=result,n=done.length;
     return h(Note,{title:n?n+(n===1?' change saved':' changes saved'):'Nothing saved',
         actions:[n?h(OutlineButton,{key:'u',onClick:onUndo,'data-undo':''},result.atomic?'Undo all':'Undo last'):null,h(OutlineButton,{key:'d',onClick:onDone},'Done')].filter(Boolean)},
-        done.map(x=>h('div',{key:'s'+x.d.slotId},'✓ '+x.d.name+' · week'+(x.saved.length>1?'s '+x.saved.join(', '):' '+x.saved[0]))),
-        kept.map(x=>h('div',{key:'k'+x.d.slotId,style:{color:'var(--osv)'}},x.d.name+': '+groupWeeks(x.skipped).map(([w,y])=>'week'+(w.includes(',')?'s ':' ')+w+' kept as planned ('+y+')').join('; '))),
+        done.map(x=>h('div',{key:'s'+x.d.weekId+':'+x.d.dayId+':'+x.d.slotId},'✓ '+x.d.name+' · week'+(x.saved.length>1?'s '+x.saved.join(', '):' '+x.saved[0]))),
+        kept.map(x=>h('div',{key:'k'+x.d.weekId+':'+x.d.dayId+':'+x.d.slotId,style:{color:'var(--osv)'}},x.d.name+': '+groupWeeks(x.skipped).map(([w,y])=>'week'+(w.includes(',')?'s ':' ')+w+' kept as planned ('+y+')').join('; '))),
         left.length>0&&h('div',{style:{color:'var(--e)'}},left.length+(left.length===1?' change wasn\'t':' changes weren\'t')+' saved and '+(left.length===1?'is':'are')+' still in your draft.'),
         n>0&&!result.atomic&&h('div',{style:{fontSize:12,color:'var(--osv)',marginTop:4}},'Undo reverses the most recent saved week only.'));
 }

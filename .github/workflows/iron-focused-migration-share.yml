@@ -4,6 +4,8 @@ on:
     branches: ['draft/m3e-numeric-history-after-b926']
     paths:
       - '.github/workflows/iron-focused-migration-share.yml'
+      - 'rewrite-engine/plan-gym-coverage-pilot.mjs'
+      - 'rewrite-engine/plan-gym-coverage.test.mjs'
   workflow_dispatch:
 permissions:
   contents: read

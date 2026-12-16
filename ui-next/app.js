@@ -94,7 +94,10 @@ export function NextApp({session,initial,renderClassic,initialRoute}){
     else if(route==='PeakEvent')body=h(PeakScreen,{session,screen,onBack:()=>go('back'),onRefresh:refresh});
     else if(ADAPTERS[route]){
         const board=wide&&TABLET[route]?TABLET[route]:route;
-        body=h(BoardView,{key:route+':'+board,name:board,Adapter:ADAPTERS[route],ctx});
+        // Workout-specific adapters load on mount. Reusing one for a different
+        // historical workout would retain its old data or unsaved edit state.
+        const workoutKey=['Recap','Session','HistoryEdit'].includes(route)?':'+JSON.stringify(params.workoutId??null):'';
+        body=h(BoardView,{key:route+':'+board+workoutKey,name:board,Adapter:ADAPTERS[route],ctx});
     }
     else{chrome=!route.startsWith('Workout');
         body=renderClassic?h('div',{className:'nx-classic','data-classic-route':route},renderClassic(route)):

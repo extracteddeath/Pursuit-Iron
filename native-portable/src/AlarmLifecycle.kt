@@ -8,7 +8,19 @@ fun reconcileAlarm(current: AlarmIntent?, retained: AlarmIntent?, acknowledged: 
     val projection = current?.let { projectRest(it.anchor, now) }
     if (current == null || current.generation.isBlank() || projection !is RestProjection.Ready)
         return AlarmDecision(retained?.generation?.takeIf { it.isNotBlank() }, null, null)
-    val same = current == retained
+    // Re-anchoring on an unrelated committed event changes the observation,
+    // not the generation or absolute monotonic deadline.
+    fun deadline(a: RestAnchor): Long? {
+        val max = 9007199254740991L
+        if (a.bootId.isBlank() || a.elapsedMs !in 0..max ||
+            a.remainingMs !in 0..(max - a.elapsedMs)) return null
+        return a.elapsedMs + a.remainingMs
+    }
+    val currentDeadline = deadline(current.anchor)
+    if (currentDeadline == null)
+        return AlarmDecision(retained?.generation?.takeIf { it.isNotBlank() }, null, null)
+    val same = retained != null && current.generation == retained.generation &&
+        current.anchor.bootId == retained.anchor.bootId && currentDeadline == deadline(retained.anchor)
     return AlarmDecision(
         retained?.generation?.takeIf { !same && it.isNotBlank() },
         current.takeIf { !projection.due && !same },

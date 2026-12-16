@@ -40,6 +40,12 @@ add('late-acknowledged',state,anchor,sample(95000),current,current,alert,id,[nul
 add('reboot',state,anchor,sample(1,'boot-b',wall+120000),current,current,alert,null,[id,null,null]);
 add('monotonic-rollback',state,anchor,sample(999),current,current,alert,null,[id,null,null]);
 add('corrupt-retained',state,anchor,sample(31000),current,[id,'boot-a',1000,90001],{...alert,deadlineElapsedMs:91001},null,[id,id,null]);
+const durationPaused=apply(state,{type:'pause_workout_duration',at:wall+31000});
+const durationAnchor=captureWorkoutClock(durationPaused,sample(31000)).anchor;
+const reanchored=reviewRestAlert(durationPaused,durationAnchor,sample(31000)).alert;
+assert.deepEqual(reanchored,alert);
+add('reanchored-retained',durationPaused,durationAnchor,sample(32000),intent(reanchored,31000),current,alert,null,[null,null,null]);
+add('reanchored-due',durationPaused,durationAnchor,sample(91000),intent(reanchored,31000),current,alert,null,[null,null,id]);
 const paused=apply(state,{type:'control_rest',at:wall+31000,expectedTimerIdentity:timerIdentity(state),control:'pause'});
 const pausedAnchor=captureWorkoutClock(paused,sample(31000)).anchor;
 add('paused',paused,pausedAnchor,sample(32000),null,current,alert,null,[id,null,null]);

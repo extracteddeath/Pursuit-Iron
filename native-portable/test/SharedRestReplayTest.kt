@@ -23,6 +23,6 @@ fun testSharedRestReplay(path: String) {
             result.due == nullable(14)) { "Parity mismatch ${f[0]}: $result" }
     }
     check(names == setOf("pending","retained","wall-rollback","boundary-due","late-acknowledged",
-        "reboot","monotonic-rollback","corrupt-retained","paused","reviewed-recovery","recovered-due"))
+        "reboot","monotonic-rollback","corrupt-retained","paused","reviewed-recovery","recovered-due","reanchored-retained","reanchored-due"))
     println("IRON_NATIVE_SHARED_REST_REPLAY ${names.size}/${names.size}")
 }

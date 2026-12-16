@@ -4,6 +4,7 @@
 // feel (Easy / Right / Hard) is saved as per-exercise fatigue feedback with
 // saveWorkoutFeedback, the closest field the engine records.
 import {Adapter} from '../board.js';
+import {readRecapHistory} from '../models/recap-history.mjs';
 import {EXERCISES} from '../../modules/next-engine/exercise-db.js';
 import {sessionTitle,exerciseName,doseText,phaseTitle,METHODS} from '../models/today.mjs';
 
@@ -18,20 +19,23 @@ export class RecapAdapter extends Adapter{
     constructor(ctx){super(ctx);this.state={share:false,fmt:0,w:true,feel:null};this.hist=null;}
     mount(){void this.load();}
     async load(){
-        const r=await this.fetch(rev=>this.session.readHistory({workspaceRevision:rev,limit:50}));
-        if(r?.status==='training_history_ready')this.hist=r;else{this.err=r?.reason??r?.status??'unknown';globalThis.__recapErr=r;}
+        const id=this.ctx.params?.workoutId;
+        const r=await this.fetch(rev=>readRecapHistory(q=>this.session.readHistory(q),rev,id));
+        if(id!==this.ctx.params?.workoutId)return;
+        if(r?.status==='training_history_ready'){this.hist=r;this.err=null;}
+        else{this.hist=null;this.err=r?.reason??r?.status??'unknown';}
         this.forceUpdate();
     }
     workout(){
-        const id=this.ctx.params?.workoutId;
-        return (this.hist?.workouts??[]).find(w=>!id||w.workoutId===id)??null;
+        const id=this.ctx.params?.workoutId,w=this.hist?.selected;
+        return w&&(!id||w.workoutId===id)?w:null;
     }
     renderVals(){
         const st=this.state,w=this.workout(),v=this.screen.view;
         const sw=on=>({on:on?'true':'false',track:on?'var(--p)':'var(--schh)',bord:on?'none':'inset 0 0 0 2px var(--ol)',thumb:on?'var(--op)':'var(--ol)',size:on?'24px':'16px',x:on?'24px':'8px'});
         const seg=on=>({on:on?'true':'false',bg:on?'var(--s)':'transparent'});
         const chip=on=>({on:on?'true':'false',r:on?'12px':'999px',bg:on?'var(--p)':'var(--sch)',fg:on?'var(--op)':'var(--os)'});
-        if(!w)return {recapOver:'Workout complete',recapTitle:this.err?'History unavailable':this.hist?'No finished workouts yet':'Loading…',recapSub:this.err?String(this.err).toLowerCase().replace(/_/g,' '):'',recapSub:'',hero:[],prs:[],prsOn:false,next:[],mus:[],feel:[],fmts:[],cardPrs:[],sw1:sw(false)};
+        if(!w)return {recapOver:'Workout complete',recapTitle:this.err?'History unavailable':this.hist?'No finished workouts yet':'Loading…',recapSub:this.err?String(this.err).toLowerCase().replace(/_/g,' '):'',hero:[],prs:[],prsOn:false,next:[],mus:[],feel:[],fmts:[],cardPrs:[],sw1:sw(false)};
         const plan=v.plan,week=plan?.weeks?.find(x=>x.id===w.weekId),session=week?.sessions?.find(s=>s.dayId===w.dayId);
         const title=session?sessionTitle(session):'Workout';
         const work=w.rows.filter(r=>r.kind==='working'),done=work.filter(r=>r.status==='performed'&&r.actual);
@@ -49,8 +53,7 @@ export class RecapAdapter extends Adapter{
         const next=v.nextSession;
         const nextEx=next?.session?.exercises??[];
         // Sets this week by primary muscle: finished workouts in this ISO week; today's share darker.
-        const monday=t=>{const d=new Date(t);d.setHours(0,0,0,0);const k=(d.getDay()+6)%7;return d.getTime()-k*86400000;};
-        const wk=monday(w.finishedAt),inWeek=(this.hist?.workouts??[]).filter(x=>x.finishedAt>=wk&&x.finishedAt<wk+7*86400000);
+        const inWeek=this.hist?.workouts??[];
         const muscleSets=new Map(),today=new Map();
         for(const x of inWeek)for(const r of x.rows)if(r.kind==='working'&&r.status==='performed'){
             for(const [m,c] of Object.entries(EXERCISES.find(e=>e.id===r.identity.exerciseId)?.muscles??{}))if(c.role==='primary'){

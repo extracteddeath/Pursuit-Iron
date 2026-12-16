@@ -55,3 +55,35 @@ export function recordedScopeTrends(workouts,eligible=()=>true){
     return [...scopes.values()].map(({byWorkout,...s})=>({...s,points:[...byWorkout.values()].sort((a,b)=>a.at-b.at||a.workoutId.localeCompare(b.workoutId))}))
         .sort((a,b)=>b.points.length-a.points.length||b.points.at(-1).at-a.points.at(-1).at||a.scope.localeCompare(b.scope));
 }
+
+// Use local civil days, not elapsed 24-hour subtraction across DST boundaries.
+export function civilMonday(timestamp){
+    if(!Number.isFinite(timestamp))return null;
+    const d=new Date(timestamp);
+    if(!Number.isFinite(d.getTime()))return null;
+    d.setDate(d.getDate()-((d.getDay()+6)%7));
+    d.setHours(0,0,0,0);
+    return d.getTime();
+}
+// Collect a complete history at a single caller-supplied revision. A stale
+// response is returned unchanged so the caller can retry the entire snapshot.
+// Never publish partial, duplicate, or non-advancing pagination.
+export async function readCompleteScopedHistory(readPage,{limit=50,isCurrent=()=>true}={}){
+    const workouts=[],seen=new Set();
+    let offset=0;
+    while(isCurrent()){
+        const p=await readPage(offset,limit);
+        if(!isCurrent())break;
+        if(p?.status!=='training_history_ready')return p??{status:'history_unavailable',reason:'HISTORY_RESPONSE_MISSING'};
+        if(!Array.isArray(p.workouts)||typeof p.hasMore!=='boolean'||p.workouts.length>limit||
+            (p.hasMore&&p.workouts.length===0))return {status:'history_unavailable',reason:'HISTORY_PAGE_INVALID'};
+        for(const w of p.workouts){
+            if(typeof w?.workoutId!=='string'||!w.workoutId||seen.has(w.workoutId))
+                return {status:'history_unavailable',reason:'HISTORY_PAGE_DUPLICATE_OR_INVALID_ID'};
+            seen.add(w.workoutId);workouts.push(w);
+        }
+        if(!p.hasMore)return {status:'training_history_ready',workouts,hasMore:false};
+        offset+=p.workouts.length;
+    }
+    return {status:'history_unavailable',reason:'HISTORY_READ_SUPERSEDED'};
+}

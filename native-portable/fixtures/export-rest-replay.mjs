@@ -222,9 +222,10 @@ function pairCase(name,original,s,expected='ready'){
   if(expected==='ready'){const q=restoreWorkout(cold(s));assert.equal(q.status,'session_ready',name);assert.deepEqual(q.state,s);}
   const issuedWire=original.rows.map(r=>[enc(r.id),r.issuedTarget.unit,enc(r.identity.slotId),r.position,r.issuedTarget.restSeconds,original.issuance.exercises.find(e=>e.identity.slotId===r.identity.slotId).activeSeconds??'~',original.issuance.exercises.find(e=>e.identity.slotId===r.identity.slotId).role==='hypertrophy_isolation'].join('|')).join(';');
   const g=original.executionGroups[0],groupWire=g?[g.id,g.kind,...g.optionIds,g.schedule?.transitionSeconds??'~'].join('|'):'~';
-  const eventWire=s.events.map(e=>[e.id,e.type,e.expectedRevision,e.at,opt(e.rowId),recoveryWire(e),e.sequenceChange?[enc(e.sequenceChange.action),enc(e.sequenceChange.slotId),e.approved===true].join(','):'~'].join('|')).join(';');
+  const eventWire=s.events.map(e=>[e.id,e.type,e.expectedRevision,e.at,opt(e.rowId),recoveryWire(e),e.sequenceChange?[enc(e.sequenceChange.action),enc(e.sequenceChange.slotId),e.approved===true,opt(e.sequenceChange.groupId),opt(e.sequenceChange.kind),opt(e.sequenceChange.sourceEventId)].join(','):'~'].join('|')).join(';');
   const timer=expected==='ready'&&s.timer?[enc(s.timer.sourceRowId),s.timer.startedAt,s.timer.deadline,opt(s.timer.executionGroupId),opt(s.timer.nextRowId)].join('|'):'~';
-  pairRows.push([name,s.workoutId,s.issuedAt,s.revision,s.lastEventAt,s.status,issuedWire,groupWire,eventWire,expected,s.rows.map(r=>r.status).join(','),timer,original.issuance.allowSupersets===true].join('\t'));
+  pairRows.push([name,s.workoutId,s.issuedAt,s.revision,s.lastEventAt,s.status,issuedWire,groupWire,eventWire,expected,s.rows.map(r=>r.status).join(','),timer,original.issuance.allowSupersets===true,
+    s.executionGroups.map(g=>[g.id,g.kind,...g.optionIds,...g.rowIds].map(enc).join('|')).join(';')||'~'].join('\t'));
 }
 function pairApply(s,type,i,at=s.lastEventAt+1000){return apply(s,{type,at,rowId:s.rows[i].id,...(type==='complete'?{actual:pairActual}:{})});}
 function pairRefuse(name,original,s,type,i,reason){
@@ -306,7 +307,48 @@ liveAddRefused('live-add-unapproved',longA,longA,false,'EXPLICIT_LIVE_SEQUENCE_A
 liveAddRefused('live-add-started-refused',longA,pairApply(longA,'complete',0),true,'LIVE_ORDER_PROTECTED_SLOT');
 const unauthorized=livePairStart([4,2,2],false);
 liveAddRefused('live-add-unauthorized',unauthorized,unauthorized,true,'LIVE_SUPERSETS_NOT_AUTHORIZED');
-writeFileSync(pairOut,['iron-paired-set-replay-tsv-v3',...pairRows].join('\n')+'\n');
+function editPair(s,sequenceChange){
+  return apply(s,{type:'edit_live_sequence',at:s.lastEventAt+1000,approved:true,sequenceChange});
+}
+const convertPair=(s,kind)=>({action:'convert',slotId:'extension',groupId:s.executionGroups[0].id,kind});
+const undoPair=s=>({action:'undo_change',slotId:'curl',sourceEventId:s.events.at(-1).id});
+const removePair={action:'remove',slotId:'extension'};
+const ordered=editPair(la,convertPair(la,'ordered_sequence'));
+pairCase('live-convert-order',longA,ordered);
+const orderedFirst=pairApply(ordered,'complete',0);
+pairCase('live-convert-first',longA,orderedFirst);
+pairRefuse('live-convert-wrong',longA,orderedFirst,'complete',4,'EXECUTION_GROUP_ORDER_REQUIRED');
+const back=editPair(ordered,convertPair(ordered,'superset'));
+pairCase('live-convert-back',longA,back);
+pairCase('live-back-first',longA,pairApply(back,'complete',0));
+pairCase('live-undo-convert',longA,editPair(ordered,undoPair(ordered)));
+const removed=editPair(back,removePair);
+pairCase('live-remove',longA,removed);
+pairCase('live-unpaired-first',longA,pairApply(removed,'complete',4));
+const restoredPair=editPair(removed,undoPair(removed));
+pairCase('live-undo-remove',longA,restoredPair);
+pairCase('live-restored-first',longA,pairApply(restoredPair,'complete',0));
+pairCase('live-undo-add',longA,editPair(la,undoPair(la)));
+const directOrder=editPair(unauthorized,{action:'add',slotId:'curl'});
+pairCase('live-direct-order',unauthorized,directOrder);
+function badEdit(name,original,s,sequenceChange,reason){
+  const e={id:'bad-'+name,type:'edit_live_sequence',workoutId:s.workoutId,expectedRevision:s.revision,
+    at:s.lastEventAt+1000,approved:true,sequenceChange};
+  const result=reduceWorkout(s,e);
+  assert.equal(result.status,'session_unresolved',name);
+  assert.equal(result.reason,reason,name);
+  pairCase(name,original,{...s,revision:s.revision+1,lastEventAt:e.at,events:[...s.events,e]},reason);
+}
+badEdit('live-protected-issued',alt,alt,removePair,'LIVE_SEQUENCE_UNSTARTED_AUTHORED_GROUP_REQUIRED');
+badEdit('live-protected-started',longA,la1,removePair,'LIVE_SEQUENCE_UNSTARTED_AUTHORED_GROUP_REQUIRED');
+badEdit('live-unchanged',longA,la,convertPair(la,'superset'),'STALE_OR_UNCHANGED_LIVE_SEQUENCE_CONVERSION');
+badEdit('live-stale-group',longA,ordered,convertPair(la,'superset'),'STALE_OR_UNCHANGED_LIVE_SEQUENCE_CONVERSION');
+badEdit('live-unauthorized-convert',unauthorized,directOrder,convertPair(directOrder,'superset'),'LIVE_SUPERSETS_NOT_AUTHORIZED');
+badEdit('live-stale-undo',longA,ordered,undoPair(la),'LIVE_PAIR_UNDO_REQUIRES_LATEST_CHANGE');
+badEdit('live-wrong-scope',longA,removed,{...undoPair(removed),slotId:'calf'},'LIVE_PAIR_UNDO_SCOPE_CHANGED');
+badEdit('live-repeat-undo',longA,restoredPair,undoPair(restoredPair),'LIVE_PAIR_UNDO_REQUIRES_LATEST_CHANGE');
+badEdit('live-late-undo',longA,la1,undoPair(la),'LIVE_PAIR_UNDO_REQUIRES_LATEST_CHANGE');
+writeFileSync(pairOut,['iron-paired-set-replay-tsv-v4',...pairRows].join('\n')+'\n');
 console.log('IRON_WEB_SHARED_PAIRED_SET_REPLAY '+pairRows.length+'/'+pairRows.length);
 
 const amplifierOut=process.argv[7];assert.ok(amplifierOut);

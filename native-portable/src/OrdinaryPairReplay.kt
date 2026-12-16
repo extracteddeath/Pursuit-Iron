@@ -2,8 +2,8 @@ package iron.portable
 
 // Restricted to pre-reviewed initial equal supersets and ordinary ordered
 // sequences. Catalog compatibility, planned savings, specialized rows and
-// other live group edits remain outside this projection.
-// Unequal alternation is allowed only for a validated live add.
+// freestyle edits remain outside this projection.
+// Unequal alternation is allowed only for a validated live add or conversion.
 data class OrdinaryPair(val id: String, val kind: String, val firstSlot: String,
     val secondSlot: String, val transitionSeconds: Int?, val unequalLive: Boolean = false)
 data class CompiledOrdinaryPair(val pair: OrdinaryPair, val rowIds: List<String>)

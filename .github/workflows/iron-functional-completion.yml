@@ -29,6 +29,8 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          # Fail early on the exact previously blocked migration authority before the long mounted journey.
+          node --test rewrite-engine/continuous-authority-catalog.test.mjs
           node --test rewrite-engine/*.test.mjs
           node --test ui-next/models/definitive-draft-store.test.mjs ui-next/models/workout-plate-preview.test.mjs ui-next/models/recap-history.test.mjs ui-next/models/recap-volume.test.mjs
           # The sole default skip is an explicit expanded-catalog scenario.

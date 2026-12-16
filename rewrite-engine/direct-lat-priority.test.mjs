@@ -284,3 +284,35 @@ test('separate reviewed direct regional minima and per-block accessory caps pres
     assert.equal((await restoreSavedConstruction(p,EXERCISES)).status,'saved_construction_ready');
     console.log('M3E_BUILDER_REGIONAL_PHASE_LIMITS',JSON.stringify({minima:{lats:2,upperBack:3},referenceCeilings:true,phaseCaps:[4,5],weeks:2,audited:true,forgedRefused:true,recipeRestored:true}));
 });
+
+test('reviewed direct reference minimums coexist with an explicit deload without raising recovery reference scale',async()=>{
+    const {normalizeBuilderChoices}=await import('./browser-builder-choices.mjs');
+    const {compileAutomaticIntent}=await import('./automatic-intent.mjs');
+    const q={name:'Disposable regional cycle with deload',operation:'create_cycle',experience:'intermediate',volumeApproach:'minimalist',
+        minutes:120,barbellCap:2,equipment:['barbell','bench','rack','dumbbell','machine','cable','smith','inclinebench','leg_press','bands','pullup_bar'],
+        musclePriorities:{},allowBodyweight:true,allowTricepsOnLower:true,allowSupersets:false,includeWarmups:true,
+        automaticPairing:'none',strengthStyle:'top_backoff',split:'full_body',count:3,
+        phases:[{phase:'hypertrophy_accumulation',weeks:1,maximumAccessorySets:4},{phase:'recovery',weeks:1},
+            {phase:'hypertrophy_accumulation',weeks:1,maximumAccessorySets:5}],
+        anchors:[],excludedExerciseIds:[],directMinimumSets:{lats:2,upper_back:3}};
+    const n=normalizeBuilderChoices(q);assert.equal(n.status,'builder_ready',JSON.stringify(n));
+    const input={...n.input,catalog:EXERCISES},compiled=compileAutomaticIntent(input);
+    assert.equal(compiled.status,'automatic_intent_compiled',JSON.stringify(compiled).slice(0,3000));
+    assert.deepEqual(compiled.contract.phases.map(p=>p.doseCurve.entryPermille),[850,450,850]);
+    assert.equal(normalizeBuilderChoices({...q,operation:'create_continuous'}).status,'builder_unresolved');
+    assert.equal(normalizeBuilderChoices({...q,phases:[{phase:'recovery',weeks:1}]}).status,'builder_unresolved');
+    assert.equal(normalizeBuilderChoices({...q,phases:[{phase:'hypertrophy_accumulation',weeks:1},{phase:'strength_accumulation',weeks:1}]}).status,'builder_unresolved');
+    assert.equal(normalizeBuilderChoices({...q,phases:[q.phases[0],{...q.phases[1],maximumAccessorySets:4}]}).status,'builder_unresolved');
+    const w={revision:0,plans:[],history:[],activeWorkout:null};
+    const request={operation:n.operation,expectedWorkspaceRevision:0,targetPolicyVersion:'rewrite-v1',newPlanId:'regional-deload-cycle',
+        preferences:n.preferences,construction:{kind:n.kind,preferences:n.preferences,input},calendar:n.calendar,recordConstructionRecipe:true};
+    const review=await reviewPlanOperation(w,request);
+    assert.equal(review.status,'operation_review',JSON.stringify({reason:review.reason,detail:review.detail}).slice(0,3000));
+    const applied=await applyPlanOperation(w,review,approve(review));assert.equal(applied.status,'operation_applied_for_persistence');
+    const p=applied.workspace.plans[0];assert.deepEqual(p.weeks.map(x=>x.phase),['hypertrophy_accumulation','recovery','hypertrophy_accumulation']);
+    assert.ok(p.weeks.every(x=>x.audit.status==='pass'));
+    for(const [i,max] of [[0,4],[2,5]])assert.ok(p.weeks[i].sessions.every(day=>day.exercises.every(ex=>ex.prescription.role!=='hypertrophy_isolation'||ex.sets<=max)));
+    assert.deepEqual(p.preferences.reviewedDoseBounds,n.preferences.reviewedDoseBounds);
+    assert.equal((await restoreSavedConstruction(p,EXERCISES)).status,'saved_construction_ready');
+    console.log('M3E_BUILDER_REGIONAL_DELOAD',JSON.stringify({scales:[850,450,850],caps:[4,null,5],dose:p.weeks.map(x=>x.audit.workingSets),audited:true,recipeRestored:true,unsupportedScopesRefused:true}));
+});

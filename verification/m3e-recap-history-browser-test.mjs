@@ -409,7 +409,7 @@ try{
     const kroot='#keyboard-logger-mount';
     await page.waitForSelector(kroot+' input[aria-label="Set 2 reps"]',{timeout:30000});
     await page.focus(kroot+' input[aria-label="Set 2 reps"]');
-    await page.keyboard.press('ControlOrMeta+A');await page.keyboard.type('7');
+    await page.keyboard.down('Control');await page.keyboard.press('a');await page.keyboard.up('Control');await page.keyboard.type('7');
     await page.waitForFunction(()=>document.querySelector('#keyboard-logger-mount input[aria-label="Set 2 reps"]')?.value==='7');
     await page.evaluate(()=>globalThis.__keyboardLogger.advance());
     await page.focus(kroot+' button[aria-label="Log set 2"]');
@@ -425,7 +425,7 @@ try{
     // differ from the issued target and must not be silently reset.
     await page.waitForSelector(kroot+' button[aria-label="Log set 2"][aria-pressed="true"]',{timeout:30000});
     await page.focus(kroot+' input[aria-label="Set 2 weight"]');
-    await page.keyboard.press('ControlOrMeta+A');await page.keyboard.type('15');
+    await page.keyboard.down('Control');await page.keyboard.press('a');await page.keyboard.up('Control');await page.keyboard.type('15');
     await page.waitForFunction(()=>document.querySelector('#keyboard-logger-mount input[aria-label="Set 2 weight"]')?.value==='15');
     await page.evaluate(()=>globalThis.__keyboardLogger.advance());
     await page.focus(kroot+' button[aria-label="Log set 2"]');await page.keyboard.press('Enter');
@@ -492,6 +492,13 @@ try{
                 if(start.status==='workout_start_review')break;
                 if(start.reason!=='LOAD_REVIEW_REQUIRED'||start.detail?.reviewed?.reason!=='CALIBRATION_REQUIRED')break;
                 calibrations.push({slotId:start.detail.slotId,load:40});
+            }
+            if(start.status!=='workout_start_review'){
+                const current=await store.read(),plan=current.plans.find(p=>p.id===screen.selectedPlanId);
+                console.log('M3E_STRICT_ISSUANCE_DIAGNOSTIC',JSON.stringify({date,reason:start.detail?.reviewed?.reason,
+                    slotId:start.detail?.slotId,session:screen.view.nextSession?.session?.exercises?.find(e=>e.slotId===start.detail?.slotId),
+                    receipts:current.coachingReceipts.filter(r=>r.identity?.slotId===start.detail?.slotId).slice(-3),
+                    planRevision:plan?.revision}));
             }
             expect(start,'workout_start_review','start '+date);
             const rd=start.request?.readiness;

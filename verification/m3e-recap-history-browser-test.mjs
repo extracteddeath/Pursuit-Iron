@@ -894,6 +894,19 @@ try{
         });
         assert.equal(accepted.writes,1);assert.ok(accepted.appended>0);assert.equal(accepted.protectedWeeks,true);assert.equal(accepted.protectedReceipts,true);assert.equal(accepted.protectedWorkouts,true);
         console.log('M3E_MOUNTED_CONTINUOUS_COACH_PROPOSAL',JSON.stringify({drafted,details,accepted}));
+        await page.evaluate(()=>[...document.querySelectorAll('#actual-coach-proposal-mount button')].find(b=>b.textContent.trim()==='Undo').click());
+        await page.waitForFunction(()=>document.querySelector('#actual-coach-proposal-mount')?.innerText.includes('Approval undone'),{timeout:30000});
+        const undone=await page.evaluate(async()=>{
+            const d=globalThis.__actualProposal,w=await d.store.read(),p=w.plans[0],base=d.baseline.plans[0];
+            const commit=w.operationJournal.findLast(r=>r.kind==='commit'&&r.operation==='advance_continuous');
+            const undo=w.operationJournal.findLast(r=>r.kind==='undo');
+            return {writes:d.read().writes,exactReceipt:!!commit&&undo?.commitId===commit.id,
+                protectedWeeks:JSON.stringify(p.weeks)===JSON.stringify(base.weeks),
+                protectedReceipts:JSON.stringify(w.coachingReceipts)===JSON.stringify(d.baseline.coachingReceipts),
+                protectedWorkouts:JSON.stringify(w.finishedWorkouts)===JSON.stringify(d.baseline.finishedWorkouts)};
+        });
+        assert.deepEqual(undone,{writes:2,exactReceipt:true,protectedWeeks:true,protectedReceipts:true,protectedWorkouts:true});
+        console.log('M3E_MOUNTED_COACH_TARGETED_UNDO',JSON.stringify(undone));
     }catch(error){journeyFailures.push('continuous Coach proposal: '+String(error));console.error('M3E_CONTINUOUS_PROPOSAL_FAILURE',String(error),error.stack);
         console.error('M3E_CONTINUOUS_PROPOSAL_DIAGNOSTIC',JSON.stringify(await page.evaluate(()=>{
             const d=globalThis.__actualProposal,r=d?.read()?.last;return {status:r?.status,reason:r?.reason,action:r?.action,volume:r?.volumeEvidence?.status,text:d?.host?.innerText.slice(-3500)};

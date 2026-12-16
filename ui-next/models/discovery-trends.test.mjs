@@ -116,3 +116,22 @@ test('logger history and PR evidence use exact working scope and never mix equip
     assert.deepEqual(loggerScopedHistory({workouts:[w],hasMore:false},null),{best:null,sessions:[]});
     console.log('M3E_LOGGER_EXACT_HISTORY',JSON.stringify({fiveScopes:true,mixedRefused:true,partialPRRefused:true,exactBest:24}));
 });
+
+test('logger clock values freeze at committed evidence until exact monotonic projection is available',async()=>{
+    const {loggerClockValues}=await import('./logger-clock.mjs');
+    const {timerIdentity}=await import('../../rewrite-engine/workout-clock.mjs');
+    const a={revision:2,issuedAt:1000,lastEventAt:11000,events:[{type:'complete',at:11000}],
+        timer:{sourceRowId:'r',startedAt:11000,deadline:71000}};
+    const projection={status:'workout_clock_ready',workspaceRevision:7,workoutRevision:2,timerIdentity:timerIdentity(a),
+        logicalNow:26000,durationMs:25000,durationPaused:false,wallDiscontinuity:true};
+    assert.deepEqual(loggerClockValues(a,7,projection),{ready:true,elapsedS:25,paused:false,incomplete:false,left:45,over:false,progress:0.25});
+    for(const stale of [null,{...projection,workspaceRevision:6},{...projection,workoutRevision:1},{...projection,timerIdentity:'old'}]){
+        assert.deepEqual(loggerClockValues(a,7,stale),{ready:false,elapsedS:10,paused:false,incomplete:true,left:60,over:false,progress:0});
+    }
+    const over=loggerClockValues(a,7,{...projection,logicalNow:74000,durationMs:73000});
+    assert.equal(over.left,-3);assert.equal(over.over,true);assert.equal(over.progress,1);
+    const paused={...a,timer:{...a.timer,control:{maximumMs:60000,pausedRemainingMs:30000,revision:2}}};
+    const p=loggerClockValues(paused,7,{...projection,timerIdentity:timerIdentity(paused),logicalNow:74000,durationMs:73000});
+    assert.equal(p.left,30);assert.equal(p.over,false);assert.equal(p.progress,0.5);
+    console.log('M3E_LOGGER_MONOTONIC_VALUES',JSON.stringify({exact:true,staleFrozen:true,overtime:true,pausedRest:true}));
+});

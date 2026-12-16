@@ -86,7 +86,12 @@ export async function abortUpdateHandoff(args={}){
         // Legacy callers are explicit internal abort commands. Persist the
         // disposition before release just as the reviewed adapter does.
         // In particular reserved + barrier must never resume after release.
-        if(record.state!=='aborting'){
+        // A selected rollback already has a locked reservation and the
+        // database requires its healthy incumbent receipt before release.
+        // Keep that existing terminal recovery contract intact.
+        if(pointer?.token===record.reservation.token&&record.state!=='locked')
+            return refuse('SELECTED_UPDATE_REQUIRES_RECOVERY');
+        if(pointer?.token!==record.reservation.token&&record.state!=='aborting'){
             const intent={...record,state:'aborting'};
             if(!await journal.transitionReservation(record,intent))return refuse('UPDATE_RESERVATION_STALE');
             record=intent;

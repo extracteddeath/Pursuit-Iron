@@ -3,6 +3,7 @@ import {restoreWorkout,workoutReceipts} from './session-runtime.mjs';
 import {reviewPerformanceReceipts} from './performance-records.mjs';
 import {planWeekHistory} from './continuous-history.mjs';
 import {exerciseFeedbackIndex,summarizeExerciseFeedback} from './exercise-feedback.mjs';
+import {validDeferredInventory} from './load-inventory.mjs';
 import {visitPrescription,reviewedAccessoryRest} from './prescription-policy.mjs';
 
 const fail=(reason,detail=null)=>({status:'swap_review_unresolved',reason,detail,mayAutoApply:false});
@@ -143,4 +144,50 @@ export function reviewExerciseAlternatives({workspace,planId,weekId,dayId,slotId
         workspaceRevision:workspace.revision,planId,planRevision:plan.revision,weekId,dayId,slotId,
         sourceExerciseId:source.id,candidates,rejected,historyScope:'exact_equipment_recent_replay',
         measuredMuscleGrowth:false,mayAutoApply:false};
+}
+
+// Exercise-library browsing is not a planned-slot replacement review.
+// Preserve the source catalog dose and execution type per working set;
+// actual construction, rep prescription, history and load still require
+// their ordinary explicit review before any program change.
+export function discoverCatalogAlternatives({catalog,exerciseId,gym=null,excludedExerciseIds=[],allowBodyweight=true}={}){
+    const unavailable=reason=>({status:'catalog_alternatives_unavailable',reason,candidates:[],mayAutoApply:false});
+    if(!Array.isArray(catalog)||catalog.some(e=>!key(e?.id)||!e.muscles)||new Set(catalog.map(e=>e.id)).size!==catalog.length||
+        !Array.isArray(excludedExerciseIds)||excludedExerciseIds.some(x=>!key(x))||typeof allowBodyweight!=='boolean')return unavailable('EXACT_CATALOG_REQUIRED');
+    const source=catalog.find(e=>e.id===exerciseId),excluded=new Set(excludedExerciseIds);
+    if(!source||!key(source.movementFamily)||!source.flags||!Array.isArray(source.practicalReps))return unavailable('SOURCE_CATALOG_REQUIRED');
+    if(gym!==null&&(!gym.active||!Array.isArray(gym.equipment)||!Array.isArray(gym.movements)||!Array.isArray(gym.stocks)))return unavailable('ACTIVE_GYM_REQUIRED');
+    const targets=[...new Set(Object.keys(source.muscles).flatMap(m=>['direct.'+m,'fractional.'+m]).concat(source.muscles.back?['direct.lats','direct.upper_back']:[]))];
+    const dose=ex=>executablePredecessor({sessions:[{dayId:'discovery',exercises:[{slotId:'discovery',exerciseId:ex.id,sets:1}]}]},catalog,targets);
+    const baseline=dose(source);
+    if(baseline.status!=='predecessor_ready'||!targets.length||!baseline.predecessor.ledger.some(x=>x.id.startsWith('direct.')&&x.actual>0))return unavailable('SOURCE_DOSE_UNRESOLVED');
+    const candidates=[];
+    for(const ex of catalog){
+        if(ex.id===source.id||excluded.has(ex.id)||ex.movementFamily!==source.movementFamily||!ex.flags||
+            ['compound','barbell','bodyweight','unilateral'].some(k=>Boolean(ex.flags[k])!==Boolean(source.flags[k]))||
+            (!allowBodyweight&&(ex.flags.bodyweight||ex.equipment?.includes('bodyweight')))||
+            !Array.isArray(ex.practicalReps)||ex.practicalReps.length!==2||!ex.practicalReps.every(n=>int(n,1,100)))continue;
+        const reps=[Math.max(source.practicalReps[0],ex.practicalReps[0]),Math.min(source.practicalReps[1],ex.practicalReps[1])];
+        if(reps[0]>reps[1])continue;
+        let setup=null;
+        if(gym){
+            if(!catalogExerciseEligible(ex,new Set(gym.equipment),allowBodyweight,excluded))continue;
+            const movement=gym.movements.find(m=>m.exerciseId===ex.id),variant=movement?.variants?.find(x=>x.active&&x.id===movement.defaultId);
+            const stock=gym.stocks.find(s=>s.id===variant?.stockId);
+            if(!variant||!stock||!variant.attachments?.includes(variant.defaultAttachmentId)||!['lb','kg'].includes(stock.inventory?.unit))continue;
+            setup={gymId:gym.id,equipmentInstanceId:variant.id,attachmentId:variant.defaultAttachmentId,unit:stock.inventory.unit,
+                requiresLoadConfirmation:validDeferredInventory(stock.inventory)};
+        }
+        const next=dose(ex);
+        if(next.status!=='predecessor_ready'||baseline.predecessor.ledger.some((x,i)=>next.predecessor.ledger[i].actual<x.actual))continue;
+        const preserved=baseline.predecessor.ledger.every((x,i)=>next.predecessor.ledger[i].actual===x.actual);
+        candidates.push({exerciseId:ex.id,setup,repOverlap:reps,sourceTargetLedger:baseline.predecessor.ledger,
+            candidateTargetLedger:next.predecessor.ledger,exactSourceTargetDose:preserved,
+            requiresSlotReview:true,loadTransfer:'REVIEW_SEPARATELY'});
+    }
+    candidates.sort((a,b)=>Number(b.exactSourceTargetDose)-Number(a.exactSourceTargetDose)||
+        Number(!!a.setup?.requiresLoadConfirmation)-Number(!!b.setup?.requiresLoadConfirmation)||
+        (b.repOverlap[1]-b.repOverlap[0])-(a.repOverlap[1]-a.repOverlap[0])||order(a.exerciseId,b.exerciseId));
+    return {status:'catalog_alternatives_ready',scope:gym?'registered_default_gym':'catalog_only_setup_unverified',
+        candidates,mayAutoApply:false,requiresSlotReview:true,measuredMuscleGrowth:false};
 }

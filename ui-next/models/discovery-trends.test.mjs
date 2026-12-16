@@ -282,3 +282,23 @@ test('complete exercise discovery uses receipt metrics, not excluded raw loads o
     assert.equal(discoveryScopeHistory(forged,7).status,'discovery_history_unavailable');
     console.log('M3E_DISCOVERY_COMPLETE_HISTORY_MODEL',JSON.stringify({visits:55,oldBest:60,rawExcluded:999,refused:5}));
 });
+
+test('catalog alternatives preserve exact source targets and execution, active setup, exclusions and review boundary',async()=>{
+    const {discoverCatalogAlternatives}=await import('../../rewrite-engine/exercise-alternatives.mjs');
+    const {EXERCISES}=await import('../../modules/next-engine/exercise-db.js');
+    const source=EXERCISES.find(e=>e.id==='db_curl'),cable=EXERCISES.find(e=>e.id==='cable_curl'),preacher=EXERCISES.find(e=>e.id==='preacher_curl');
+    const loss={...cable,id:'lost',muscles:{biceps:{role:'secondary',credit:.5}}},wrong={...cable,id:'wrong',flags:{...cable.flags,unilateral:true}};
+    const catalog=[source,cable,preacher,loss,wrong],variant=(id,active)=>({id,active,stockId:'s',attachments:['none'],defaultAttachmentId:'none'});
+    const gym={id:'travel',active:true,equipment:['cable','machine'],stocks:[{id:'s',inventory:{kind:'grid',unit:'kg',minimum:5,maximum:50,increment:5}}],
+        movements:[{exerciseId:cable.id,defaultId:'A',variants:[variant('A',true)]},{exerciseId:preacher.id,defaultId:null,variants:[variant('B',false)]},
+            {exerciseId:loss.id,defaultId:'C',variants:[variant('C',true)]},{exerciseId:wrong.id,defaultId:'D',variants:[variant('D',true)]}]};
+    const before=structuredClone({catalog,gym}),r=discoverCatalogAlternatives({catalog,exerciseId:source.id,gym});
+    assert.deepEqual(r.candidates.map(x=>x.exerciseId),[cable.id]);assert.equal(r.candidates[0].exactSourceTargetDose,true);
+    assert.deepEqual(r.candidates[0].setup,{gymId:'travel',equipmentInstanceId:'A',attachmentId:'none',unit:'kg',requiresLoadConfirmation:false});
+    assert.equal(r.mayAutoApply,false);assert.equal(r.requiresSlotReview,true);assert.equal(r.candidates[0].loadTransfer,'REVIEW_SEPARATELY');
+    assert.deepEqual(discoverCatalogAlternatives({catalog,exerciseId:source.id,gym,excludedExerciseIds:[cable.id]}).candidates,[]);
+    const general=discoverCatalogAlternatives({catalog,exerciseId:source.id});assert.equal(general.scope,'catalog_only_setup_unverified');
+    assert.deepEqual(general.candidates.map(c=>c.exerciseId).sort(),[cable.id,preacher.id].sort());assert.ok(general.candidates.every(c=>c.setup===null));
+    assert.deepEqual({catalog,gym},before);
+    console.log('M3E_CATALOG_ALTERNATIVE_EVIDENCE',JSON.stringify({sameDose:true,wrongExecutionRefused:true,inactiveRefused:true,doseLossRefused:true,excludedRefused:true,reviewOnly:true}));
+});

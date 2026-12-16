@@ -5,6 +5,7 @@
 // reviewProfileChange(type 'exercise_favorite') → acceptProfileChange.
 // "Never suggest" is a plan preference (excludedExerciseIds) — see ENGINE-HANDOFF.
 import {Adapter} from '../board.js';
+import {discoverCatalogAlternatives} from '../../rewrite-engine/exercise-alternatives.mjs';
 import {readCompleteScopedHistory,discoveryScopeHistory} from '../models/discovery-trends.mjs';
 import {EXERCISES} from '../../modules/next-engine/exercise-db.js';
 import {activeCount,discoveryGymContext,discoveryRecent,filterExerciseCatalog} from '../models/exercise-filters.mjs';
@@ -94,10 +95,9 @@ export class ExercisesAdapter extends Adapter{
         const series=external?selectedSessions.slice().reverse().map(x=>x.estimate).filter(v=>v>0):[];
         const pts=(()=>{if(series.length<2)return [];const lo=Math.min(...series)*0.97,hi=Math.max(...series)*1.02;
             return series.map((x,i)=>(10+i*400/(series.length-1)).toFixed(1)+','+(10+(hi-x)/(hi-lo||1)*120).toFixed(1));})();
-        const alts=selEx?EXERCISES.filter(e=>e.id!==selEx.id&&(e.movementFamily===selEx.movementFamily||groupOf(e)===groupOf(selEx)))
-            .map(e=>{const shared=Object.keys(e.muscles??{}).filter(m=>selEx.muscles?.[m]).length,tot=new Set([...Object.keys(e.muscles??{}),...Object.keys(selEx.muscles??{})]).size;
-                return {e,score:(e.movementFamily===selEx.movementFamily?0.5:0)+0.5*shared/Math.max(1,tot)};})
-            .sort((a,b)=>b.score-a.score).slice(0,4):[];
+        const alternativeReview=selEx?discoverCatalogAlternatives({catalog:all,exerciseId:selEx.id,gym,
+            excludedExerciseIds:v?.plan?.preferences?.excludedExerciseIds??[],allowBodyweight:v?.plan?.preferences?.allowBodyweight!==false}):null;
+        const alts=(alternativeReview?.candidates??[]).slice(0,4).map(c=>({c,e:all.find(e=>e.id===c.exerciseId)}));
         const muscleChips=Object.entries(selEx?.muscles??{}).map(([m,c])=>({t:words(m),bg:c.role==='primary'?'var(--p)':'transparent',fg:c.role==='primary'?'var(--op)':'var(--os)',bd:c.role==='primary'?'none':'inset 0 0 0 1px var(--ov)'}));
         const sel=selEx?{n:selEx.name,m:meta(selEx),ab:abbr(selEx.name),e1:selectedBest?String(Math.round(selectedBest)):'—',top:selectedTop?String(selectedTop):'—',
             plan:freq.get(selEx.id)?freq.get(selEx.id)+'×/wk':'—',cues:'',mus:muscleChips.map(x=>[x.t,x.bg==='var(--p)'?1:0]),pin:setup.map(f=>[f.key,f.value])}:{};
@@ -130,7 +130,8 @@ export class ExercisesAdapter extends Adapter{
             pinChips:setup.length?setup.map(f=>f.key+' '+f.value).join(' · '):'Nothing pinned yet',
             mus:muscleChips,cues:[],
             hist:sessions.map(x=>({d:new Date(x.at).toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'}),e:external&&x.estimate?Math.round(x.estimate):'—',s:x.sets.map(a=>a.load+' '+a.unit+' × '+a.reps)})),
-            alts:alts.map(({e,score})=>({n:e.name,m:meta(e),s:Math.round(score*100)+'%'})),
+            alts:alts.map(({e,c})=>({n:e.name,m:meta(e)+' · Preserves source targets · Review before swap',
+                s:c.setup?(c.setup.requiresLoadConfirmation?'Confirm loads':'Registered'):'Setup unverified',exerciseId:e.id})),
             deadOn:!!st.deadMsg,deadMsg:st.deadMsg??'',deadHide:()=>this.setState({deadMsg:''}),
             dead0:()=>this.ctx.go('ExerciseEditor',{name:st.q}),dead1:()=>selEx?.id?.startsWith('custom:')?this.ctx.go('ExerciseEditor',{exerciseId:selEx.id}):this.ctx.go('ExerciseEditor'),
             dead2:()=>{},dead3:()=>{},dead4:()=>selEx&&this.ctx.go('LiftDetail',{exerciseId:selEx.id}),dead5:()=>void flipFav(),

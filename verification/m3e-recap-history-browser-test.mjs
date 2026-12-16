@@ -273,7 +273,13 @@ try{
             const fresh=await session.read(),after=new ExercisesAdapter({session,screen:fresh,params:{q:'db'}});
             await after.load();
             const stillExact=after.renderVals().list.length===1;
-            a.unmount();b.unmount();after.unmount();
+            const alternative=new ExercisesAdapter({session,screen:fresh,params:{exerciseId:'cable_curl'}});
+            await alternative.load();const alt=alternative.renderVals().alts;
+            if(alt.length!==1||alt[0].exerciseId!=='db_curl'||alt[0].s!=='Registered'||!alt[0].m.includes('Review before swap'))throw Error('Unexpected catalog alternatives '+JSON.stringify(alt));
+            const unavailableAlternative=new ExercisesAdapter({session,screen:fresh,params:{exerciseId:'cable_curl'}}).renderVals().alts;
+            if(!unavailableAlternative.length||unavailableAlternative.some(x=>x.s!=='Setup unverified'))throw Error('Unverified setup was claimed available');
+            console.log('M3E_ACTUAL_CATALOG_ALTERNATIVES',JSON.stringify({registered:alt[0].exerciseId,unit:binding.binding?.inventory?.unit,unverified:unavailableAlternative.length,reviewOnly:true,writes}));
+            alternative.unmount();a.unmount();b.unmount();after.unmount();
             return {exact,closed,unchanged,stillExact,defaultVariant:binding.binding?.equipmentInstanceId,unit:binding.binding?.inventory?.unit,
                 archived:archived.reason,writes,historyUnchanged:JSON.stringify(w.history)===JSON.stringify(applied.workspace.history)};
         }finally{Object.assign(filters,savedFilters);}

@@ -68,12 +68,52 @@ try{
         await a.load();
         const missing=await readRecapHistory(q=>d.session.readHistory(q),screen.workspaceRevision,'missing-workout');
         globalThis.__nx.go('Recap',{workoutId:ids[0]});
-        return {exact:a.workout()?.workoutId===ids[0],week:model.workouts.map(w=>w.workoutId).sort(),
+        return {sourceWorkoutId:ids[0],volume:a.renderVals().hero[2],exact:a.workout()?.workoutId===ids[0],week:model.workouts.map(w=>w.workoutId).sort(),
             expected:ids.slice(0,2).sort(),missing:missing.reason,sets:a.workout()?.rows.filter(r=>r.kind==='working'&&r.status==='performed').length,
             unchanged:before===JSON.stringify(await store.read())};
     });
     assert.equal(proof.exact,true);assert.equal(proof.sets,2);assert.deepEqual(proof.week,proof.expected);
     assert.equal(proof.missing,'HISTORY_WORKOUT_UNAVAILABLE');assert.equal(proof.unchanged,true);
     await page.waitForFunction(()=>document.querySelector('[data-route="Recap"]')&&document.body.textContent.includes('2/2'),{timeout:120000});
+    assert.deepEqual(proof.volume,{v:'460',l:'lb × reps'});
     console.log('M3E_EXACT_RECAP',JSON.stringify({...proof,actualBoard:true}));
+    // Same actual finished source; no invented routine or copied history.
+    const routine=await page.evaluate(async id=>{
+        const {store,session}=globalThis.__dev;
+        const initial=await store.read(),source=initial.finishedWorkouts.find(w=>w.workoutId===id);
+        const request=()=>({workspaceRevision:initial.revision,action:'save',sourceWorkoutId:id,sourceRevision:source.revision,name:'Historical curl routine'});
+        const first=await session.reviewFreestyleRoutineChange(request());
+        if(first.status!=='freestyle_routine_change_review')throw Error(JSON.stringify(first));
+        const unchangedReview=JSON.stringify(await store.read())===JSON.stringify(initial);
+        const forged=await session.acceptFreestyleRoutineChange({review:{...first,routineCount:999},accepted:true});
+        await session.cancelFreestyleRoutineChange();
+        const cancelled=await session.acceptFreestyleRoutineChange({review:first,accepted:true});
+        const unchangedRefusal=JSON.stringify(await store.read())===JSON.stringify(initial);
+        const review=await session.reviewFreestyleRoutineChange(request());
+        if(review.status!=='freestyle_routine_change_review')throw Error(JSON.stringify(review));
+        const saved=await session.acceptFreestyleRoutineChange({review,accepted:true});
+        if(saved.status!=='training_ready')throw Error(JSON.stringify(saved));
+        const after=await store.read(),routine=review.event.routine;
+        const dashboard=await session.readFreestyleDashboard({workspaceRevision:after.revision});
+        const listed=dashboard.routines?.find(r=>r.routineId===routine.routineId);
+        const repeat=await session.reviewFreestyleStart({workspaceRevision:after.revision,routineId:routine.routineId});
+        await session.cancelFreestyleStart();
+        const remove=await session.reviewFreestyleRoutineChange({workspaceRevision:after.revision,action:'remove',routineId:routine.routineId,saveOperationId:routine.saveOperationId});
+        if(remove.status!=='freestyle_routine_change_review')throw Error(JSON.stringify(remove));
+        const removed=await session.acceptFreestyleRoutineChange({review:remove,accepted:true});
+        if(removed.status!=='training_ready')throw Error(JSON.stringify(removed));
+        const final=await store.read(),last=await session.readFreestyleDashboard({workspaceRevision:final.revision});
+        return {unchangedReview,unchangedRefusal,forged:forged.reason,cancelled:cancelled.reason,
+            listed:!!listed,repeat:repeat.status,targets:routine.choices.flatMap(c=>c.targets),
+            saveRevision:after.revision-initial.revision,removeRevision:final.revision-after.revision,
+            historyUnchanged:JSON.stringify(initial.finishedWorkouts)===JSON.stringify(final.finishedWorkouts)&&JSON.stringify(initial.coachingReceipts)===JSON.stringify(final.coachingReceipts),
+            removed:!last.routines?.some(r=>r.routineId===routine.routineId)};
+    },proof.sourceWorkoutId);
+    for(const key of ['unchangedReview','unchangedRefusal','listed','historyUnchanged','removed'])assert.equal(routine[key],true,key);
+    assert.equal(routine.forged,'EXACT_FREESTYLE_ROUTINE_APPROVAL_REQUIRED');
+    assert.equal(routine.cancelled,'EXACT_FREESTYLE_ROUTINE_APPROVAL_REQUIRED');
+    assert.equal(routine.repeat,'freestyle_issuance_review');
+    assert.equal(routine.targets.length,2);assert.deepEqual(routine.targets.map(t=>t.reps),[12,11]);
+    assert.equal(routine.saveRevision,1);assert.equal(routine.removeRevision,1);
+    console.log('M3E_REVIEWED_HISTORICAL_ROUTINE',JSON.stringify(routine));
 }finally{await browser?.close();await new Promise(r=>server.close(r));}

@@ -195,8 +195,9 @@ export async function openUpdateJournal(indexedDB){
         r.onsuccess=()=>{
             if(JSON.stringify(r.result)!==JSON.stringify(expected))return;
             const allowed=(expected?.state==='prepared'&&next?.state==='reserved')||
-                (expected?.state==='reserved'&&['prepared','locked'].includes(next?.state))||
-                (expected?.state==='locked'&&next?.state==='prepared');
+                (expected?.state==='reserved'&&['prepared','locked','aborting'].includes(next?.state))||
+                (expected?.state==='locked'&&['prepared','aborting'].includes(next?.state))||
+                (expected?.state==='aborting'&&next?.state==='prepared');
             const base=x=>{const {state,reservation,...rest}=x;return rest;};
             if(!allowed||expected.schema!==1||next.schema!==1||
                 JSON.stringify(base(expected))!==JSON.stringify(base(next)))return;
@@ -205,7 +206,7 @@ export async function openUpdateJournal(indexedDB){
                 x.reservation.manifestFingerprint===x.proposal.manifestFingerprint&&
                 x.reservation.releaseId===x.proposal.toRelease;
             if(!valid(expected)||!valid(next)||
-                (next.state==='locked'&&JSON.stringify(expected.reservation)!==JSON.stringify(next.reservation)))return;
+                (['locked','aborting'].includes(next.state)&&JSON.stringify(expected.reservation)!==JSON.stringify(next.reservation)))return;
             s.put(structuredClone(next),'pending');changed=true;
         };
         t.oncomplete=()=>resolve(changed);t.onabort=()=>reject(t.error??Error('UPDATE_RESERVATION_ABORTED'));

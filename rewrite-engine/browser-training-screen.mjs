@@ -558,6 +558,12 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             invalidateCsvHistoryReview();await read();return result;
         }),
         readCsvHistoryImports:({workspaceRevision,offset=0,limit=50}={})=>exclusive(()=>controller.readCsvHistoryImports({workspaceRevision,offset,limit})),
+        readCsvExport:({workspaceRevision,scope}={})=>exclusive(async()=>{
+            const current=await read();
+            if(!['training_screen_ready','training_screen_selection_required'].includes(current?.status)||current.workspaceRevision!==workspaceRevision)
+                return refuse('CSV_EXPORT_VIEW_STALE');
+            return controller.readCsvExport({workspaceRevision,scope,asOf:clock().wallMs,timeZone:Intl.DateTimeFormat().resolvedOptions().timeZone});
+        }),
         reviewFinishedWorkoutRemovalPreflight:({workspaceRevision,workoutId,workoutRevision}={})=>exclusive(async()=>{
             return controller.reviewFinishedWorkoutRemovalPreflight({workspaceRevision,workoutId,workoutRevision,asOf:clock().wallMs});
         }),

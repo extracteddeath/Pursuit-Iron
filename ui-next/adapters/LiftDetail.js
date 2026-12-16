@@ -4,6 +4,7 @@
 // workload come from readHistory rows with that exact identity. Different
 // equipment (Smith vs barbell, another gym) is its own line, never joined.
 import {Adapter} from '../board.js';
+import {readCompleteScopedHistory} from '../models/discovery-trends.mjs';
 import {exerciseName} from '../models/today.mjs';
 
 const num=n=>Number.isInteger(n)?n.toLocaleString('en-US'):Number(n.toFixed(1)).toLocaleString('en-US');
@@ -14,21 +15,36 @@ const sameId=(a,s)=>a.exerciseId===s.exerciseId&&a.gymId===s.gymId&&a.equipmentI
 export class LiftDetailAdapter extends Adapter{
     constructor(ctx){super(ctx);this.state={metric:0,range:0,scope:null,toast:''};this.dash=null;this.hist=null;}
     mount(){void this.load();}
+    unmount(){this.readGeneration=(this.readGeneration??0)+1;}
     async load(scope=this.state.scope){
+        const generation=this.readGeneration=(this.readGeneration??0)+1;
         const ex=this.ctx.params?.exerciseId;
-        const all=await this.fetch(rev=>this.session.readPerformanceDashboard({workspaceRevision:rev}));
-        const mine=(all?.scopes??[]).filter(s=>s.exerciseId===ex);
-        const pick=scope??mine.slice().sort((a,b)=>(b.lastVerifiedAt??0)-(a.lastVerifiedAt??0))[0]?.id??null;
-        this.scopes=mine;
-        this.dash=pick?await this.fetch(rev=>this.session.readPerformanceDashboard({workspaceRevision:rev,scope:pick})):null;
-        // The engine filters history to this exercise and exact equipment scope.
-        this.hist=[];
-        if(pick)for(let off=0;off<300;off+=50){
-            const h=await this.fetch(rev=>this.session.readHistory({workspaceRevision:rev,offset:off,limit:50,filter:{exerciseId:ex,equipmentScope:pick}}));
-            if(h?.status!=='training_history_ready')break;
-            this.hist.push(...h.workouts);if(h.workouts.length<50)break;
+        const current=()=>generation===this.readGeneration&&ex===this.ctx.params?.exerciseId;
+        this.dash=null;this.hist=null;
+        this.setState({scope,toast:''});
+        const snapshot=await this.fetch(async rev=>{
+            if(!current())return {status:'history_unavailable',reason:'HISTORY_READ_SUPERSEDED'};
+            const all=await this.session.readPerformanceDashboard({workspaceRevision:rev});
+            if(all?.status!=='performance_dashboard_ready')return all;
+            const mine=(all.scopes??[]).filter(s=>s.exerciseId===ex);
+            const pick=scope??mine.slice().sort((a,b)=>(b.lastVerifiedAt??0)-(a.lastVerifiedAt??0))[0]?.id??null;
+            if(!current())return {status:'history_unavailable',reason:'HISTORY_READ_SUPERSEDED'};
+            if(!pick)return {status:'lift_snapshot_ready',mine,pick,dash:null,workouts:[]};
+            if(!mine.some(s=>s.id===pick))return {status:'history_unavailable',reason:'LIFT_SCOPE_UNAVAILABLE'};
+            const dash=await this.session.readPerformanceDashboard({workspaceRevision:rev,scope:pick});
+            if(dash?.status!=='performance_dashboard_ready')return dash;
+            const hist=await readCompleteScopedHistory((offset,limit)=>this.session.readHistory({
+                workspaceRevision:rev,offset,limit,filter:{exerciseId:ex,equipmentScope:pick}}),{isCurrent:current});
+            if(hist.status!=='training_history_ready')return hist;
+            return {status:'lift_snapshot_ready',mine,pick,dash,workouts:hist.workouts};
+        });
+        if(!current())return;
+        if(snapshot?.status!=='lift_snapshot_ready'){
+            this.setState({toast:'History unavailable · '+String(snapshot?.reason??'try again').toLowerCase().replace(/_/g,' ')});
+            return;
         }
-        this.setState({scope:pick});
+        this.scopes=snapshot.mine;this.dash=snapshot.dash;this.hist=snapshot.workouts;
+        this.setState({scope:snapshot.pick});
     }
     renderVals(){
         const S=this.state,set=o=>this.setState(o),scr=this.screen,ex=this.ctx.params?.exerciseId;

@@ -100,7 +100,10 @@ export async function reviewContinuousRenewal(workspace,request){
             targetPolicyVersion:request.targetPolicyVersion,predecessorWeekId:exit.id,
             coachAction:'review_maintain_structure',asOf:request.asOf,
             construction:experimentTemplate,volumeExperiment:structuredClone(request.volumeExperiment)}):null;
-    return {status:'renewal_review_ready',action,assessment,review,exerciseEffectiveness,...(volumeEvidence?{volumeEvidence}:{}),
+    return {status:'renewal_review_ready',action,assessment,review,exerciseEffectiveness,
+        decisionContext:{policyVersion:'renewal-decision-context-v1',planId:plan.id,planRevision:plan.revision,workspaceRevision:workspace.revision,
+            sourceWeekId:exit.id,sourcePhase:exit.phase,action,phaseSelection:phaseSelection?{status:phaseSelection.status,
+                ...(phaseSelection.reason?{reason:phaseSelection.reason}:{}),...(phaseSelection.nextPhase?{nextPhase:phaseSelection.nextPhase,weeks:phaseSelection.weeks}:{})}:null,mayAutoApply:false},...(volumeEvidence?{volumeEvidence}:{}),
         ...(volumeExperiment?{volumeExperiment}:{}),...(experimentReview?{experimentReview}:{}),
         ...(experimentOutcome&&experimentOutcome.status!=='no_volume_experiment'?{experimentOutcome}:{}),mayAutoApply:false};
 }

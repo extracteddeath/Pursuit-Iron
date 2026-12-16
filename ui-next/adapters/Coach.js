@@ -19,12 +19,28 @@ const QF={days:v=>v+' days a week',count:v=>v+' days a week',minutes:v=>v+'-minu
 function queuedText(q,s){if(!q||typeof q!=='object')return 'Preferences saved';
     return Object.entries(q).map(([k,v])=>QF[k]?QF[k](v,s):k.replace(/([A-Z])/g,' $1').toLowerCase()).filter(Boolean).join(' · ')||'Preferences saved';}
 export class CoachAdapter extends Adapter{
-    constructor(ctx){super(ctx);this.state={snoozed:false};this.hist=null;}
-    mount(){void this.load();}
-    async load(){const h=await this.fetch(rev=>this.session.readHistory({workspaceRevision:rev,limit:50}));this.hist=h?.status==='training_history_ready'?h:null;
-        // Read-only: preferences queued for the next round in a migrated plan.
-        const q=this.session.readMigratedQueuedPreferences?await this.fetch(rev=>this.session.readMigratedQueuedPreferences({workspaceRevision:rev})):null;
-        this.queued=q?.status==='queued_preferences_ready'?q.pending:null;this.forceUpdate();}
+    constructor(ctx){super(ctx);this.state={snoozed:false};this.blockEvidence=null;}
+    mount(){this.closed=false;void this.load();}
+    unmount(){this.closed=true;this.generation=(this.generation??0)+1;}
+    evidenceKey(screen=this.screen){
+        const p=screen?.view?.plan,w=p?.weeks.find(w=>w.id===screen.view.nextSession?.weekId)??p?.weeks.at(-1);
+        return p&&w?JSON.stringify([screen.workspaceRevision,p.id,p.revision,w.blockId]):null;
+    }
+    async load(){
+        const key=this.evidenceKey(),generation=this.generation=(this.generation??0)+1;
+        if(!key||this.closed||this.loadingKey===key)return;
+        this.loadingKey=key;
+        const current=()=>!this.closed&&generation===this.generation&&this.evidenceKey()===key;
+        try{
+            const [workspaceRevision,planId,planRevision,blockId]=JSON.parse(key);
+            const evidence=await this.session.readCoachBlockEvidence?.({workspaceRevision,planId,planRevision,blockId});
+            if(!current())return;
+            this.blockEvidence=evidence?.status==='coach_block_evidence_ready'?evidence:null;
+            this.loadedKey=key;
+            const q=this.session.readMigratedQueuedPreferences?await this.session.readMigratedQueuedPreferences({workspaceRevision}):null;
+            if(current()){this.queued=q?.status==='queued_preferences_ready'?q.pending:null;this.queuedKey=key;}
+        }finally{if(this.loadingKey===key)this.loadingKey=null;if(current())this.forceUpdate();}
+    }
     renderVals(){
         const st=this.state,s=this.screen,v=s.view;
         if(s?.status!=='training_screen_ready')return {coachOver:'No program',coachWeek:'',phases:[],phaseCols:'1fr',changes:[],evidence:[],perms:[],nextTitle:'Choose a program first',nextText:'',nextOver:'',reviewLbl:'Open programs',review:()=>this.ctx.go('ProgramLibrary')};
@@ -38,16 +54,23 @@ export class CoachAdapter extends Adapter{
         const cur=curWeek?.absoluteWeek??0;
         const phases=segs.map(g=>{const done=g.start+g.n-1<cur,now=cur>=g.start&&cur<g.start+g.n;
             return {t:phaseTitle(g.phase),bg:done||now?'var(--p)':'var(--schh)',bd:done||now?'none':'inset 0 0 0 1.5px var(--ov)',fg:now?'var(--p)':'var(--osv)',w:now?800:600};});
-        // Planned vs observed for the current block from finished workouts.
+        const key=this.evidenceKey(),evidence=this.loadedKey===key?this.blockEvidence:null;
+        if(key&&this.loadedKey!==key&&this.loadingKey!==key&&!this.closed)queueMicrotask(()=>void this.load());
         const blockWeekIds=new Set(block.map(w=>w.id));
-        const fin=(this.hist?.workouts??[]).filter(w=>blockWeekIds.has(w.weekId));
-        const planned=block.filter(w=>w.status!=='planned'||fin.some(f=>f.weekId===w.id)).reduce((t,w)=>t+w.sessions.reduce((n,x)=>n+x.exercises.reduce((m,e)=>m+e.sets,0),0),0);
-        let done=0,rirDiff=0,rirN=0;
-        for(const w of fin)for(const r of w.rows)if(r.kind==='working'&&r.status==='performed'){done++;if(Number.isInteger(r.actual?.rir)&&Number.isInteger(r.target?.rir)){rirDiff+=r.actual.rir-r.target.rir;rirN++;}}
-        const prs=fin.reduce((t,w)=>t+(w.recapEvidence?.records?.groups?.length??0),0);
+        const outstanding=plan.calendar?.entries?.filter(e=>blockWeekIds.has(e.weekId)&&['planned','issued'].includes(e.status));
+        const remaining=evidence?.remaining??outstanding?.length??null;
         const allDone=plan.weeks.every(w=>w.status==='completed');
-        const remaining=plan.weeks.filter(w=>w.blockId===curWeek?.blockId&&w.status!=='completed').reduce((t,w)=>t+w.sessions.length,0)-
-            (v.plan.calendar?.entries??[]).filter(e=>blockWeekIds.has(e.weekId)&&e.status==='completed'&&plan.weeks.find(w=>w.id===e.weekId)?.status!=='completed').length;
+        const assessment=evidence?.assessment;
+        const assessed=assessment?.status==='coach_assessment_ready'&&assessment.evidence?.length===2;
+        const hardMisses=assessed?assessment.evidence.reduce((n,e)=>n+e.hardMisses,0):null;
+        const reasonText={TWO_PRODUCTIVE_WEEKS_REQUIRED:'Coach needs two completed productive weeks before assessing repeated hard misses.',
+            FRESH_COMPARABLE_PRODUCTIVE_WEEKS_REQUIRED:'Coach needs fresh comparable productive weeks.',
+            TIME_LIMITED_TRAINING_NOT_RECOVERY_EVIDENCE:'Shortened training does not establish a recovery signal.',
+            COMPLETE_VERIFIED_WEEK_RECEIPTS_REQUIRED:'Coach needs complete verified weekly evidence.',
+            INTERRUPTED_OR_INCOMPLETE_EVIDENCE:'Some work or effort evidence is incomplete.',
+            NO_BROAD_RECOVERY_SIGNAL:'The reviewed weeks do not show a broad repeated recovery signal.',
+            REPEATED_BROAD_HARD_MISSES:'Repeated hard misses support a review, not an automatic change.',
+            PAIN_REPORTED:'Reported discomfort needs athlete review.'}[assessment?.reason]??'';
         const review=async()=>{
             if(!plan.continuous){this.ctx.go('CoachModes');return;}
             // Standing consent (CoachManage): at a completed block the athlete's tap is the
@@ -77,19 +100,21 @@ export class CoachAdapter extends Adapter{
             coachOver:(lib?.name??'Program')+' · Block '+(blocks.indexOf(curWeek?.blockId)+1),coachWeek:curWeek?'Week '+curWeek.weekInBlock+' of '+block.length:'',
             phases,phaseCols:segs.map(g=>g.n+'fr').join(' '),
             nextOver:plan.continuous?(allDone?'Next decision · now':'Next decision · after this block'):'Fixed '+(mode==='fixed_block'?'block':'cycle'),
-            nextTitle:plan.continuous?(allDone?'Next block is ready to draft':remaining+' session'+(remaining===1?'':'s')+' left in this block'):'Auto Coach is off',
-            nextText:plan.continuous?(allDone?(plan.continuous.minorAutoEnabled?'Small accessory reductions you allowed apply when you continue; anything bigger is drafted for your approval.':'Auto Coach drafts it from your completed workouts. Nothing changes until you approve.'):'When the block ends, Auto Coach drafts the next one from what you logged. You review every change first.')
+            nextTitle:plan.continuous?(allDone?'Next block is ready to draft':remaining===null?'Block status unavailable':remaining+' session'+(remaining===1?'':'s')+' left in this block'):'Auto Coach is off',
+            nextText:plan.continuous?(allDone?(plan.continuous.minorAutoEnabled?'Small accessory reductions you allowed apply when you continue; anything bigger is drafted for your approval.':'Auto Coach drafts it from your completed workouts. Nothing changes until you approve.'):('When the block ends, Auto Coach drafts the next one from what you logged. You review every change first.'+(reasonText?' '+reasonText:'')))
                 :'This program runs as written. Turn on Auto Coach to have each block drafted from your results; you approve every change.',
             changes:[],snoozed:st.snoozed,snoozeTxt:'Reminder set. The next block waits for your review.',
             reviewLbl:plan.continuous?(allDone?(plan.continuous.minorAutoEnabled?'Continue':'Review changes'):'Preview next block'):'Coaching options',review:()=>void review(),
             laterP:on(st.snoozed),laterLbl:st.snoozed?'Reminded':'Later',later:()=>this.setState({snoozed:!st.snoozed}),
-            evidence:[{v:done+' / '+planned,l:'working sets done'},{v:rirN?(rirDiff/rirN>=0?'+':'')+(rirDiff/rirN).toFixed(1):'—',l:'avg RIR vs target'},
-                {v:String(prs),l:'PRs this block'},{v:'—',l:'broad hard misses'}],
+            evidence:[{v:evidence?evidence.performed+' / '+evidence.resolvedPlanned:'—',l:'working sets / resolved target'+(evidence?.skipped?' · '+evidence.skipped+' skipped':'')},
+                {v:evidence?.rirCount?(evidence.averageRirDifference>=0?'+':'')+evidence.averageRirDifference.toFixed(1):'—',l:'avg reported RIR vs target'+(evidence?.rirCount?' · '+evidence.rirCount+' sets':'')},
+                {v:evidence?.recordGroups==null?'—':String(evidence.recordGroups),l:'record groups this block'},
+                {v:hardMisses===null?'—':String(hardMisses),l:'hard misses · reviewed weeks'}],
             perms:PERMS.map(([k,t,d],i)=>{const p=perms?!!perms[k]:false;return {t,d,on:on(p),line:'0',rad:i===0?'24px 24px 8px 8px':(i===PERMS.length-1?'8px 8px 24px 24px':'8px'),
                 track:p?'var(--p)':'var(--schh)',bord:p?'none':'inset 0 0 0 2px var(--ol)',thumb:p?'var(--op)':'var(--ol)',size:p?'24px':'16px',x:p?'24px':'8px',
                 flip:()=>this.ctx.go('CoachPermissions')};}),
-            queuedOn:!!(plan.futureBlockIntent?.proposed||this.queued),
-            queuedTxt:queuedText(plan.futureBlockIntent?.proposed??this.queued?.queued,s)+' · applies only after you review the next block',
+            queuedOn:!!(plan.futureBlockIntent?.proposed||(this.queuedKey===key&&this.queued)),
+            queuedTxt:queuedText(plan.futureBlockIntent?.proposed??(this.queuedKey===key?this.queued?.queued:null),s)+' · applies only after you review the next block',
             deadOn:!!st.deadMsg,deadMsg:st.deadMsg??'',deadHide:()=>this.setState({deadMsg:''}),dead0:()=>this.ctx.go('CoachPermissions')
         };
     }

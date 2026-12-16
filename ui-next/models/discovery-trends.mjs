@@ -31,7 +31,10 @@ export function rankExercises(catalog,query){
 }
 export function recordedRowScope(row){
     if(row?.kind!=='working'||row.status!=='performed'||!row.actual)return null;
-    const r=row.identity??{},u=row.actual.unit;
+    return exactLoadScope(row.identity,row.actual.unit);
+}
+export function exactLoadScope(identity,u){
+    const r=identity??{};
     const fields=[r.exerciseId,r.gymId,r.equipmentInstanceId,r.attachmentId,u];
     if(!fields.every(x=>typeof x==='string'&&x.length)||!['lb','kg'].includes(u))return null;
     return JSON.stringify(fields);
@@ -86,4 +89,29 @@ export async function readCompleteScopedHistory(readPage,{limit=50,isCurrent=()=
         offset+=p.workouts.length;
     }
     return {status:'history_unavailable',reason:'HISTORY_READ_SUPERSEDED'};
+}
+
+// The logger may contain performed rows on earlier equipment and pending rows
+// on its replacement. Do not compare those as one strength series.
+export function loggerWorkingScope(rows){
+    const working=(rows??[]).filter(r=>r.kind==='working'&&r.status!=='skipped');
+    if(!working.length)return null;
+    const scopes=working.map(r=>exactLoadScope(r.identity,r.status==='performed'?r.actual?.unit:(r.target??r.issuedTarget)?.unit));
+    return scopes[0]&&scopes.every(s=>s===scopes[0])?scopes[0]:null;
+}
+export function loggerScopedHistory(history,scope,limit=4){
+    if(!scope)return {best:null,sessions:[]};
+    let best=null;const sessions=[];
+    for(const w of history?.workouts??[]){
+        for(const e of w.recapEvidence?.strength??[]){
+            if(e.scope===scope&&Number.isFinite(e.estimated1RM)&&e.estimated1RM>0)
+                best=Math.max(best??0,e.estimated1RM/100);
+        }
+        if(sessions.length<limit){
+            const rows=(w.rows??[]).filter(r=>recordedRowScope(r)===scope);
+            if(rows.length)sessions.push({at:w.finishedAt,rows});
+        }
+    }
+    // A bounded recent page is not sufficient to claim an all-time record.
+    return {best:history?.hasMore===false?best:null,sessions};
 }

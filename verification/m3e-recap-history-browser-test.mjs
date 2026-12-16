@@ -224,4 +224,36 @@ try{
     assert.equal(await page.evaluate(async before=>JSON.stringify(await globalThis.__dev.store.read())===before,discovery.before),true);
     console.log('M3E_EXACT_DISCOVERY_ROUTE',JSON.stringify({actualSearchClick:true,exactSameRoute:true,missingRefused:true,units:discovery.units,top:discovery.top,readOnly:true}));
 
+    // Real engine reads: supersede a delayed scoped history response with a
+    // fresh request. The old request may complete, but cannot publish its data.
+    const liftRace=await page.evaluate(async()=>{
+        const {LiftDetailAdapter}=await import('/ui-next/adapters/LiftDetail.js');
+        const {session,store}=globalThis.__dev,screen=await session.read();
+        const before=JSON.stringify(await store.read());
+        const dash=await session.readPerformanceDashboard({workspaceRevision:screen.workspaceRevision});
+        const scope=dash.scopes.find(s=>s.exerciseId==='db_curl'&&s.unit==='lb')?.id;
+        if(!scope)throw Error('Expected actual curl scope');
+        let entered,release,first=true;
+        const started=new Promise(r=>{entered=r;}),hold=new Promise(r=>{release=r;});
+        const revisions=[];
+        const wrapped={...session,readHistory:async q=>{
+            revisions.push(q.workspaceRevision);
+            const h=await session.readHistory(q);
+            if(first){first=false;entered(h);await hold;}
+            return h;
+        }};
+        const a=new LiftDetailAdapter({session:wrapped,screen,params:{exerciseId:'db_curl'}});
+        const old=a.load(scope);
+        const start=await Promise.race([started.then(h=>({status:h.status,entered:true})),old.then(()=>({entered:false}))]);
+        if(!start.entered||start.status!=='training_history_ready'){release();throw Error(JSON.stringify(start));}
+        await a.load(scope);
+        const freshDash=a.dash,freshHist=a.hist;
+        release();await old;
+        const proof={exactScope:a.state.scope===scope,newReadRetained:!!freshDash&&a.dash===freshDash&&a.hist===freshHist,
+            workouts:freshHist?.length,allSameRevision:revisions.every(r=>r===screen.workspaceRevision),noWrites:before===JSON.stringify(await store.read())};
+        a.unmount();return proof;
+    });
+    assert.deepEqual(liftRace,{exactScope:true,newReadRetained:true,workouts:3,allSameRevision:true,noWrites:true});
+    console.log('M3E_LIFT_SCOPED_READ_RACE',JSON.stringify(liftRace));
+
 }finally{await browser?.close();await new Promise(r=>server.close(r));}

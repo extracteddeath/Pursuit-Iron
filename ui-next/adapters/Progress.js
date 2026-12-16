@@ -103,6 +103,7 @@ export class ProgressAdapter extends Adapter{
         const dose=volume?.rows??[],mx=Math.max(1,...dose.flatMap(w=>[w.actual,w.planned??0]))*1.1;
         const weeksV=dose.map((w,i)=>({v:w.actual,l:new Date(w.date+'T12:00:00Z').toLocaleDateString('en-US',{month:'short',day:'numeric',timeZone:'UTC'}),
             h:(w.actual/mx*72).toFixed(1)+'%',ph:(Math.max(0,w.planned??0)/mx*0.72*(this.ctx.wide?140:120)).toFixed(2)+'px',
+            phFull:(Math.max(0,w.planned??0)/mx*0.72*220).toFixed(2)+'px',
             plannedKnown:w.planned!==null,planned:w.planned,extraActual:w.extraActual,skippedPlanned:w.skippedPlanned,
             c:i===dose.length-1?'var(--p)':'var(--pc)'}));
         const volumeScope=volume?.scope==='selected_program'?'Selected program · logged vs dated plan':'All logged sets';

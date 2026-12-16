@@ -20,6 +20,7 @@ import {projectStrengthProfile} from './strength-profile.mjs';
 import {projectStrengthStandards,projectStrengthStandardsTrend,projectStrengthScoreAttribution} from './strength-standards.mjs';
 import {reviewPlanComparison} from './plan-comparison.mjs';
 import {reviewProgramScenario} from './program-scenario.mjs';
+import {reviewTodayOutlook} from './today-outlook.mjs';
 import {reviewPlateLoading,resolveLoadInventory} from './load-inventory.mjs';
 import {effectiveEquipmentSwitches} from './equipment-switch.mjs';
 import {createEncryptedWorkspaceBackup,reviewWorkspaceRestore,restoreWorkspaceBackup} from './workspace-backup.mjs';
@@ -1122,6 +1123,12 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
         },
         // Read-only preview. Same replay-based policy as workout issuance;
         // never an approval token and never an automatic load adjustment.
+        async readTodayOutlook(request={}){
+            request=clone(request);
+            const w=await store.read();
+            const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
+            return reviewTodayOutlook(w,request,EXERCISES);
+        },
         async readTodayReadiness({workspaceRevision,planId,planRevision,sessionId,today,asOf,catalog}={}){
             const w=await store.read(),plan=w.plans.find(p=>p.id===planId&&!p.libraryDisposition);
             if(w.revision!==workspaceRevision||w.activeWorkout||!plan||plan.revision!==planRevision)

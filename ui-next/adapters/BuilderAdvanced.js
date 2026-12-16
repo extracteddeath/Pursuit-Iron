@@ -31,6 +31,7 @@ const ROWS=[
         ['includeWarmups','Warm-up sets','generated before the first working set',['sw']],
         ['allowSupersets','Supersets','lets the engine pair compatible lifts',['sw']],
         ['automaticPairing','Automatic pairing','when supersets are on',['pick',[['none','Off · you choose'],['superset','Supersets'],['ordered_sequence','Ordered sequence']]]],
+        ['readinessMode','Readiness review','uses recent logged training; never changes loads automatically',['pick',[['off','Off'],['advisory','Advisory'],['review','Review before starting']]]],
         ['liveAdjustmentEnabled','Live target review','suggests a change mid-workout when a set misses; you approve',['sw']],
         ['adaptiveRestEnabled','Adaptive rest review','suggests longer or shorter rest from your sets; you approve',['sw']]]],
     // excludedExerciseIds: the engine never programs these (a builder choice, kept on the plan's preferences).
@@ -45,9 +46,10 @@ export class BuilderAdvancedAdapter extends Adapter{
         const v={...this.state.v},caps={...(v.directSessionCaps??{})};
         if(n<2)delete caps[m];else{if(!(m in caps)&&Object.keys(caps).length>=4){this.setState({capFull:m});return;}caps[m]=n;}
         if(Object.keys(caps).length)v.directSessionCaps=caps;else delete v.directSessionCaps;
-        builderDraft.adv=v;if(builderDraft.state)builderDraft.state={...builderDraft.state,review:null};this.setState({v,capFull:null});
+        builderDraft.adv=v;this.session.invalidatePlanSettingsReview?.();if(builderDraft.state)builderDraft.state={...builderDraft.state,review:null};this.setState({v,capFull:null});
     }
     put(id,x){if(id==='equipment')builderDraft.equip=null;const v={...this.state.v};if(x===ADV_DEFAULTS[id]||x===undefined)delete v[id];else v[id]=x;builderDraft.adv=v;
+        this.session.invalidatePlanSettingsReview?.();
         // A changed setting invalidates any review already shown.
         if(builderDraft.state)builderDraft.state={...builderDraft.state,review:null};
         this.setState({v});}
@@ -70,7 +72,7 @@ export class BuilderAdvancedAdapter extends Adapter{
                     sw:sw(!!cur),swDisp:kind==='sw'?'flex':'none',flip:()=>kind==='sw'&&this.put(id,!cur),
                     cycle:()=>{if(!opts)return;const i=opts.findIndex(x=>x[0]===cur);this.put(id,opts[(i+1)%opts.length][0]);}};
             })})),
-            nMod:n?'('+n+')':'',reset:()=>{builderDraft.adv={};this.setState({v:{}});}
+            nMod:n?'('+n+')':'',reset:()=>{builderDraft.adv={};if(builderDraft.state)builderDraft.state={...builderDraft.state,review:null};this.session.invalidatePlanSettingsReview?.();this.setState({v:{}});}
         };
     }
 }

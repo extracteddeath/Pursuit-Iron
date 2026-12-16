@@ -31,6 +31,8 @@ fun replayComposedAmplifiers(snapshot: ReplayEnvelope, issued: List<OrdinaryIssu
     val resolutions=mutableMapOf<String,String>()
     var timer: OrdinaryRestTimer?=null
     var finished=false
+    var recoveryReference=0L
+    var previousAt=snapshot.issuedAt
     fun extId(slot: String, stage: Int) = "["+jsonQuote(slot)+",\"extension\","+stage+"]"
     fun focus(slot: String): List<FocusRow> {
         val rs=bases.getValue(slot)
@@ -49,12 +51,38 @@ fun replayComposedAmplifiers(snapshot: ReplayEnvelope, issued: List<OrdinaryIssu
         val source=rs.lastOrNull { it.status=="performed" } ?: return null
         val next=rs.firstOrNull { it.status=="pending" }
         val rest=next?.extensionRestBefore ?: source.restAfter
-        val start=source.at!!
+        val start=maxOf(source.at!!,recoveryReference)
         val deadline=start+rest*1000L
         return if(deadline>at) OrdinaryRestTimer(source.id,start,deadline,executionGroupId=g.pair.id,nextRowId=next?.id) else null
     }
     for(p in events) {
         val e=p.event.envelope
+        val priorAt=previousAt
+        previousAt=e.at
+        // Recovery belongs to the global event stream, not a slot-local
+        // history. Preserve measured remainder but never grant the gap.
+        if(e.type=="recover_clock") {
+            val q=p.event.recovery
+            val current=timer
+            val remaining=current?.remaining(priorAt) ?: 0L
+            if(q==null || !q.approved || q.status!="workout_clock_recovery_review" ||
+                q.policyVersion!="clock-recovery-v1" || q.workoutId!=snapshot.workoutId ||
+                q.revision!=e.expectedRevision || q.previousEventAt!=priorAt || q.at!=e.at ||
+                q.timerIdentity!=current?.identity() || q.remainingMs!=remaining ||
+                remaining !in 0..900000 || q.measuredElapsedTime ||
+                q.reason !in setOf("LEGACY_CLOCK_ANCHOR_MISSING","CLOCK_TIMEBASE_CHANGED_REVIEW_REQUIRED","MONOTONIC_CLOCK_ROLLBACK") ||
+                q.choice !in setOf("restart_remaining","dismiss_countdown") ||
+                q.wallMs !in 1..(9007199254740991L-900000) || e.at!=maxOf(priorAt,q.wallMs))
+                return refuse("INVALID_CLOCK_RECOVERY_EVENT")
+            if(q.choice=="dismiss_countdown" && extensions.values.flatten().any { it.status=="pending" })
+                return refuse("PENDING_EXTENSION_REST_REQUIRES_RESTART")
+            if(q.choice=="dismiss_countdown" && current?.executionGroupId!=null && current.nextRowId!=null)
+                return refuse("PENDING_GROUP_REST_REQUIRES_RESTART")
+            recoveryReference=e.at
+            timer=if(q.choice=="restart_remaining" && current!=null && remaining>0)
+                current.copy(startedAt=e.at,deadline=e.at+remaining) else null
+            continue
+        }
         if(e.type=="finish") {
             if(slots.keys.flatMap { focus(it) }.any { it.status=="pending" }) return refuse("PENDING_ROWS_REQUIRE_RESOLUTION")
             if(bases.values.flatten().none { it.status=="performed" }) return refuse("NO_COMPLETED_WORK")
@@ -99,7 +127,13 @@ fun replayComposedAmplifiers(snapshot: ReplayEnvelope, issued: List<OrdinaryIssu
             "undo" -> if(timer?.sourceRowId==row.id) timer=null
                 else if(group!=null && timer?.executionGroupId==group.pair.id) timer=groupTimer(group,e.at)
             "stop_extensions" -> if(group!=null) timer=groupTimer(group,e.at)
-                else if(timer==null || timer?.sourceRowId==localTimer?.sourceRowId) timer=localTimer
+                else {
+                    val source=focus(row.slot).lastOrNull { it.status=="performed" }
+                    if(source!=null && (timer==null || timer?.sourceRowId==source.id)) {
+                        val reference=maxOf(source.at!!,recoveryReference)
+                        timer=if(source.restAfter==0) null else OrdinaryRestTimer(source.id,reference,reference+source.restAfter*1000L)
+                    }
+                }
         }
     }
     return ComposedAmplifierResult.Ready(slots.keys.flatMap { bases.getValue(it) },

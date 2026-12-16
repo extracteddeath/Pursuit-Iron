@@ -432,7 +432,7 @@ function composedCase(name,s,refusal=null,attempt=null){
   if(!refusal){const q=restoreWorkout(cold(s));assert.equal(q.status,'session_ready');assert.deepEqual(q.state,s);}
   const work=s.rows.filter(r=>r.kind==='working'),ext=s.rows.filter(r=>r.kind==='extension');
   const config=s.issuance.exercises.filter(e=>e.technique).map(e=>[enc(e.identity.slotId),e.technique.protocol.type,e.technique.inventory.loads.map(n=>Math.round(n*100)).sort((a,b)=>a-b).join(',')].join('|')).join(';');
-  const eventWire=[...s.events,...(attempt?[attempt]:[])].map(e=>[enc(e.id),e.type,e.expectedRevision,e.at,opt(e.rowId),act(e.actual),adv(e.actual)].join('|')).join(';');
+  const eventWire=[...s.events,...(attempt?[attempt]:[])].map(e=>[enc(e.id),e.type,e.expectedRevision,e.at,opt(e.rowId),act(e.actual),adv(e.actual),recoveryWire(e)].join('|')).join(';');
   const issueWire=work.map(r=>[enc(r.id),enc(r.identity.slotId),r.position].join('|')).join(';');
   const resolutions=work.filter(r=>r.extensionResolution).map(r=>[enc(r.identity.slotId),r.extensionResolution].join('|')).join(';');
   const baseWire=work.map(r=>[r.status,act(r.actual),r.completedAt??'~'].join('|')).join(';');
@@ -473,5 +473,39 @@ const csCross=composedBase(css,'other',1);composedCase('seq-cross',csCross);
 const csDone=composedBase(csCross,'other',2);composedCase('seq-finished',apply(csDone,{type:'finish',at:csDone.lastEventAt+1000}));
 const csUndo=composedBase(cst,'amp',3,'undo');composedCase('seq-undo',csUndo);
 composedCase('seq-recomplete',composedBase(csUndo,'amp',3));
-writeFileSync(composedOut,['iron-composed-amplifier-tsv-v1',...composedRows].join('\n')+'\n');
+function composedRecover(s,choice='restart_remaining'){
+  const previous={wallMs:s.lastEventAt,elapsedMs:s.lastEventAt,timebaseId:'amp-before'};
+  const sample={wallMs:s.lastEventAt+600000,elapsedMs:1000,timebaseId:'amp-after'};
+  const q=reviewWorkoutClockRecovery(s,captureWorkoutClock(s,previous).anchor,sample,choice);
+  assert.equal(q.status,'workout_clock_recovery_review',JSON.stringify(q));
+  return q;
+}
+function applyComposedRecovery(s,q=composedRecover(s)){
+  return apply(s,{type:'recover_clock',at:q.at,recovery:q,approved:true});
+}
+function composedRecoveryRefuse(name,s,patch,reason){
+  const q={...composedRecover(s),...patch};
+  const e={id:'invalid-'+name,type:'recover_clock',workoutId:s.workoutId,expectedRevision:s.revision,at:q.at,recovery:q,approved:true};
+  const r=reduceWorkout(s,e);assert.equal(r.status,'session_unresolved');assert.equal(r.reason,reason,name);
+  composedCase(name,s,reason,e);
+}
+const cmRecover=applyComposedRecovery(cmt);composedCase('multi-recovery-trigger',cmRecover);
+const cmRecoverStop=composedExt(cmRecover,'amp',1,'stop_extensions');
+assert.equal(cmRecoverStop.timer.startedAt,cmRecover.lastEventAt);
+assert.equal(cmRecoverStop.timer.deadline,cmRecover.lastEventAt+90000);
+composedCase('multi-recovery-stop',cmRecoverStop);
+const cmStage=composedExt(cmt,'amp',1);
+const cmStageRecover=applyComposedRecovery(cmStage);composedCase('multi-recovery-stage',cmStageRecover);
+composedCase('multi-recovery-complete',composedExt(cmStageRecover,'amp',2));
+composedRecoveryRefuse('multi-recovery-dismiss-refused',cmt,{choice:'dismiss_countdown'},'PENDING_EXTENSION_REST_REQUIRES_RESTART');
+composedRecoveryRefuse('multi-recovery-forged',cmt,{remainingMs:1},'INVALID_CLOCK_RECOVERY_EVENT');
+const csRecover=applyComposedRecovery(cst);composedCase('seq-recovery-trigger',csRecover);
+const csRecoverStop=composedExt(csRecover,'amp',1,'stop_extensions');
+assert.equal(csRecoverStop.timer.startedAt,csRecover.lastEventAt);
+composedCase('seq-recovery-stop',csRecoverStop);
+composedCase('seq-recovery-cross',composedBase(csRecoverStop,'other',1));
+composedCase('seq-recovery-undo',composedBase(csRecover,'amp',3,'undo'));
+composedRecoveryRefuse('seq-recovery-dismiss-refused',css,{choice:'dismiss_countdown'},'PENDING_GROUP_REST_REQUIRES_RESTART');
+composedCase('multi-resolved-dismiss',applyComposedRecovery(cms,composedRecover(cms,'dismiss_countdown')));
+writeFileSync(composedOut,['iron-composed-amplifier-tsv-v2',...composedRows].join('\n')+'\n');
 console.log('IRON_WEB_SHARED_COMPOSED_AMPLIFIER '+composedRows.length+'/'+composedRows.length);

@@ -6,7 +6,7 @@ import java.nio.charset.StandardCharsets
 
 fun testSharedComposedAmplifier(path: String) {
     val lines=Files.readAllLines(Path.of(path))
-    check(lines.first()=="iron-composed-amplifier-tsv-v1")
+    check(lines.first()=="iron-composed-amplifier-tsv-v2")
     fun dec(s:String)=URLDecoder.decode(s,StandardCharsets.UTF_8)
     fun opt(s:String)=s.takeUnless { it=="~" }?.let { dec(it) }
     fun actual(s:String):SetActual? {
@@ -24,7 +24,12 @@ fun testSharedComposedAmplifier(path: String) {
             dec(a[0]) to PlannedSlot(a[1],a[2].split(',').map { it.toLong() }) }
         val pairs=if(f[3]=="~") emptyList() else listOf(OrdinaryPair("seq","ordered_sequence","amp","other",null))
         val events=if(f[7].isEmpty()) emptyList() else f[7].split(';').map { raw -> val a=raw.split('|')
-            PlannedWorkoutEvent(OrdinarySetEvent(ReplayEventEnvelope(dec(a[0]),a[1],f[1],a[2].toLong(),a[3].toLong()),opt(a[4]),actual(a[5])),a[6].toBooleanStrict()) }
+            PlannedWorkoutEvent(OrdinarySetEvent(ReplayEventEnvelope(dec(a[0]),a[1],f[1],a[2].toLong(),a[3].toLong()),opt(a[4]),actual(a[5]),recovery=if(a[7]=="~") null else a[7].split(',').let { q ->
+                    check(q.size==13)
+                    OrdinaryRecovery(dec(q[0]),dec(q[1]),dec(q[2]),q[3].toLong(),q[4].toLong(),
+                        q[5].toLong(),opt(q[6]),q[7].toLong(),q[8].toBooleanStrict(),dec(q[9]),
+                        dec(q[10]),q[11].toLong(),q[12].toBooleanStrict())
+                }),a[6].toBooleanStrict()) }
         val snapshot=ReplayEnvelope(f[1],1000,f[4].toLong(),f[5].toLong(),f[8],events.map { it.event.envelope })
         val result=replayComposedAmplifiers(snapshot,issued,plans,pairs,events)
         if(f[9]!="ready") { check(result==ComposedAmplifierResult.Refused(f[9])) { f[0]+": "+result };continue }
@@ -43,6 +48,6 @@ fun testSharedComposedAmplifier(path: String) {
         check(result.timer==timer && result.finished==(f[8]=="finished")) { f[0]+": timer/status "+result+" expected "+timer }
     }
     check(names==setOf("multi-issued","multi-trigger","multi-blocked","multi-stop","multi-other","multi-two-protocols","multi-finished",
-        "seq-issued","seq-trigger","seq-blocked","seq-stage","seq-stop","seq-cross","seq-finished","seq-undo","seq-recomplete"))
+        "seq-issued","seq-trigger","seq-blocked","seq-stage","seq-stop","seq-cross","seq-finished","seq-undo","seq-recomplete","multi-recovery-trigger","multi-recovery-stop","multi-recovery-stage","multi-recovery-complete","multi-recovery-dismiss-refused","multi-recovery-forged","seq-recovery-trigger","seq-recovery-stop","seq-recovery-cross","seq-recovery-undo","seq-recovery-dismiss-refused","multi-resolved-dismiss"))
     println("IRON_NATIVE_SHARED_COMPOSED_AMPLIFIER "+names.size+"/"+names.size)
 }

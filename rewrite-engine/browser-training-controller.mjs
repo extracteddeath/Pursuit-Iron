@@ -290,10 +290,17 @@ export function previousWorkoutActuals(w,active){
     const snapshots=w.finishedWorkouts??[];
     if(!Array.isArray(snapshots)||snapshots.some(s=>!s||!Number.isFinite(s.finishedAt)||!Array.isArray(s.rows)))
         return {status:'previous_actuals_unresolved'};
-    const recent=[...snapshots].sort((a,b)=>b.finishedAt-a.finishedAt||a.workoutId.localeCompare(b.workoutId)).slice(0,120);
+    // Scan newest-first across the available replay history. The cheap
+    // identity prefilter avoids replaying unrelated workouts; each scope
+    // is resolved at its first matching visit, including ambiguity.
+    // Do not let an arbitrary global recent-workout cutoff hide a sparse lift.
+    const recent=[...snapshots].sort((a,b)=>b.finishedAt-a.finishedAt||a.workoutId.localeCompare(b.workoutId));
+    let examined=0,replayed=0;
     for(const snapshot of recent){
+        examined++;
         if(!scopes.size)break;
         if(!snapshot.rows.some(r=>comparable(r)&&r.status==='performed'&&r.identity&&r.target&&scopes.has(performanceScope(r))))continue;
+        replayed++;
         const replay=restoreWorkout(snapshot);
         if(replay.status!=='session_ready'||replay.state.status!=='finished'||JSON.stringify(replay.state)!==JSON.stringify(snapshot))
             return {status:'previous_actuals_unresolved'};
@@ -316,7 +323,7 @@ export function previousWorkoutActuals(w,active){
         const visit=last.get(performanceScope(r)),prior=visit?.rows.find(x=>x.position===r.position);
         return prior?[[r.id,{workoutId:visit.workoutId,finishedAt:visit.finishedAt,actual:clone(prior.actual)}]]:[];
     }));
-    return {status:'previous_actuals_ready',byRowId,historyLimit:120,limited:snapshots.length>120,
+    return {status:'previous_actuals_ready',byRowId,historyLimit:recent.length,limited:false,examined,replayed,
         coverage:referenceOnlyHistoryCoverage(w)};
 }
 

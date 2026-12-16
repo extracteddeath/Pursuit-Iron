@@ -27,7 +27,7 @@ jobs:
           node-version: '22'
       - name: Update safety and legacy migration rehearsal
         run: |
-          node --test release-candidate/update-safety.test.mjs release-candidate/package-integrity.test.mjs
+          node --test release-candidate/update-safety.test.mjs release-candidate/package-integrity.test.mjs release-candidate/device-pair-kit.test.mjs
           node --test rewrite-engine/legacy-migration-candidate.test.mjs
       - name: Assemble local-only signed packages with ephemeral rehearsal key
         shell: bash
@@ -47,8 +47,12 @@ jobs:
           npm install --no-save --package-lock=false playwright
           npx playwright install --with-deps chromium
           node release-candidate/browser-rehearsal.mjs "$RUNNER_TEMP/iron-stable" http://127.0.0.1:4173 "$RUNNER_TEMP/iron-experimental" "$RUNNER_TEMP/iron-rehearsal-public.pem"
+      - name: Prepare and independently reverify portable local USB pair
+        run: |
+          node release-candidate/device-pair-kit.mjs prepare "$RUNNER_TEMP/iron-usb-kit" "$RUNNER_TEMP/iron-rehearsal-public.pem" http://127.0.0.1:4173 "$GITHUB_SHA" "$GITHUB_SHA" "$RUNNER_TEMP/iron-stable" "$RUNNER_TEMP/iron-experimental"
+          node release-candidate/device-pair-kit.mjs verify "$RUNNER_TEMP/iron-usb-kit" "$RUNNER_TEMP/iron-rehearsal-public.pem" http://127.0.0.1:4173 "$GITHUB_SHA" "$GITHUB_SHA"
       - name: Actual isolated USB pair staging and fresh reviewed update
         run: |
-          node release-candidate/device-pair-browser-rehearsal.mjs "$RUNNER_TEMP/iron-stable" "$RUNNER_TEMP/iron-experimental" "$RUNNER_TEMP/iron-rehearsal-public.pem" http://127.0.0.1:4173
+          node release-candidate/device-pair-browser-rehearsal.mjs "$RUNNER_TEMP/iron-usb-kit/stable" "$RUNNER_TEMP/iron-usb-kit/experimental" "$RUNNER_TEMP/iron-rehearsal-public.pem" http://127.0.0.1:4173
       - name: Confirm incumbent tracked packaging unchanged
         run: git diff --exit-code -- index.html sw.js manifest.webmanifest RELEASE_MANIFEST.json BUILD_PROFILE.json modules/App.js

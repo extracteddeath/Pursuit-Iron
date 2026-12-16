@@ -109,3 +109,20 @@ export function programDayTimePreview(week,day,block,drafts,defaultMinutes){
     }
     return {baseSeconds,requestedSeconds,maximumSeconds,over:requestedSeconds!==null&&maximumSeconds!==null&&requestedSeconds>maximumSeconds};
 }
+
+// Review identity is checked at the screen boundary before accepting any
+// engine fingerprint, including structural changes with no numeric draft.
+export function programReviewSourceMatches(review,source,operation){
+    const p=review?.proposal;
+    return review?.status==='operation_review'&&review.mayAutoApply===false&&!!p&&
+        p.operation===operation&&p.workspaceRevision===source.workspaceRevision&&p.sourcePlanId===source.planId&&
+        p.sourcePlanRevision===source.planRevision&&p.plan?.id===source.planId&&
+        Number.isSafeInteger(p.plan?.revision)&&p.plan.revision>source.planRevision;
+}
+export function exactProgramResetDiff(diff,q,row){
+    const from=diff?.from,p=row?.prescription;
+    return !!q&&!!p&&diff?.kind==='program_prescription_reset'&&diff.weekId===q.weekId&&diff.dayId===q.dayId&&
+        diff.slotId===q.slotId&&diff.exerciseId===row.exerciseId&&diff.restPreserved===true&&
+        from?.sets===row.sets&&from.rir===p.rir&&from.method===p.progressionMethod&&
+        JSON.stringify(from.reps)===JSON.stringify(p.reps);
+}

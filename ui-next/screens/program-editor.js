@@ -61,13 +61,12 @@ export function ProgramEditorScreen({session,screen,onBack,onRefresh}){
     const block=blocks.find(ws=>ws[0].blockId===blockId)??blocks[0]??[];
     const [wi,setWi]=useState(0),[di,setDi]=useState(0),[draft,setDraft]=useState([]),[open,setOpen]=useState(null),[sheet,setSheet]=useState(null);
     const [busy,setBusy]=useState(''),[err,setErr]=useState(''),[result,setResult]=useState(null),[snack,setSnack]=useState(''),[changed,setChanged]=useState(false);
-    const rev=useRef(screen.workspaceRevision);
     const source=useRef(null),undoReceipt=useRef(null),[fit,setFit]=useState(null);
     const rememberUndo=a=>{undoReceipt.current=a?.receipt?.id&&a.receipt.planId&&a.receipt.approvalFingerprint?{id:a.receipt.id,planId:a.receipt.planId,fingerprint:a.receipt.approvalFingerprint}:null;};
     const identity=s=>({workspaceRevision:s.workspaceRevision,planId:s.view?.plan?.id,planRevision:s.view?.plan?.revision});
     const sourceCurrent=s=>!!source.current&&programDraftSourceMatches(s,source.current);
     // Someone else changed the plan (Coach, another tab) while a draft is open.
-    useEffect(()=>{if(screen.workspaceRevision!==rev.current){if(draft.length&&!sourceCurrent(screen))setChanged(true);rev.current=screen.workspaceRevision;}},[screen.workspaceRevision]);
+    useEffect(()=>{if(draft.length&&!sourceCurrent(screen))setChanged(true);},[screen.workspaceRevision,screen.view?.plan?.id,screen.view?.plan?.revision,screen.selectionLocked]);
     const week=block[Math.min(wi,block.length-1)],day=week?.sessions[Math.min(di,week.sessions.length-1)];
     // ---- draft model: non-overlapping entries per slot and week scope; values are the anchor week targets,
     // carried to other weeks as a change (sets and RIR shift, reps/rest/method set).
@@ -76,10 +75,10 @@ export function ProgramEditorScreen({session,screen,onBack,onRefresh}){
     const target=(d,w,e)=>draftTarget(d,block,w,e);
     const shown=(e,w=week)=>{const d=draftEntry(draft,block,w,day.dayId,e.slotId),t=d?target(d,w,e):null;
         return t?{...t,edited:true}:{sets:e.sets,reps:e.prescription.reps,rir:e.prescription.rir,rest:e.prescription.restSeconds,method:e.prescription.progressionMethod,edited:false};};
-    const put=(e,o)=>{if(!draft.length)source.current=identity(screen);if(!sourceCurrent(screen)){setChanged(true);return;}
+    const put=(e,o)=>{if(busy)return;if(!draft.length)source.current=identity(screen);if(!sourceCurrent(screen)){setChanged(true);return;}
         setDraft(ds=>putProgramDraft(ds,block,week,day.dayId,e,o,exerciseName(screen,e.exerciseId)));};
-    const drop=slotId=>{const d=entry(slotId);setDraft(ds=>ds.filter(x=>x!==d));};
-    const scopeFor=(slotId,scope)=>{const next=changeDraftScope(draft,block,entry(slotId),scope);if(next)setDraft(next);else setErr('That scope overlaps another unsaved edit. Keep the edits separate or undo one first.');};
+    const drop=slotId=>{if(busy)return;const d=entry(slotId);setDraft(ds=>ds.filter(x=>x!==d));};
+    const scopeFor=(slotId,scope)=>{if(busy)return;const next=changeDraftScope(draft,block,entry(slotId),scope);if(next)setDraft(next);else setErr('That scope overlaps another unsaved edit. Keep the edits separate or undo one first.');};
     const est=list=>Math.round(list.reduce((a,e)=>{const c=shown(e);return a+c.sets*(c.rest+45);},0)/60);
     // The engine's own day time (week audit) plus the change our draft makes; the cap is the plan's session length.
     const audited=week?.audit?.days?.find(x=>x.dayId===day?.dayId)?.seconds;
@@ -223,11 +222,13 @@ export function ProgramEditorScreen({session,screen,onBack,onRefresh}){
         setBusy('');setDraft(left);setResult({done,kept,left,atomic:committed});await onRefresh?.();
     }
     async function structural(label,req,check){
+        if(busy||draft.length){setErr('Save or discard your prescription draft before making structural changes.');return false;}
         setBusy(label+'…');const r=await reviewAccept(req,check);setBusy('');
         if(r.ok){setErr('');setSnack(label+' · saved');setResult(null);await onRefresh?.();}else setErr(label+' wasn\'t applied: '+reason(r)+'.');
         return r.ok;
     }
     async function undo(){
+        if(busy)return;
         setBusy('Undoing…');const s=await read(),target=undoReceipt.current;
         let r={status:'refused',reason:'UNDO_SOURCE_CHANGED_OR_EXPIRED'};
         if(target&&s.selectedPlanId===target.planId&&!s.selectionLocked){
@@ -243,7 +244,7 @@ export function ProgramEditorScreen({session,screen,onBack,onRefresh}){
     // ---- render ----
     if(!plan||!week||!day)return h('div',{className:'nx-screen'},h(DetailBar,{title:'Edit program',onBack}),
         h(Scroll,null,h(Note,{title:'Nothing left to edit in this block'},'Weeks you\'ve started or finished stay as they were. Edits open again when the next block is planned.')));
-    const back=()=>draft.length?setSheet({kind:'leave'}):onBack();
+    const back=()=>{if(!busy){if(draft.length)setSheet({kind:'leave'});else onBack();}};
     const sub=day.exercises.length+' exercises · '+nowSets+' sets'+(nowSets!==baseSets?' ('+(nowSets>baseSets?'+':'')+(nowSets-baseSets)+')':'')+
         ' · ~'+nowEst+' min'+(nowEst!==baseEst?' ('+(nowEst>baseEst?'+':'')+(nowEst-baseEst)+')':'');
     const openE=open&&day.exercises.find(e=>e.slotId===open);
@@ -258,20 +259,20 @@ export function ProgramEditorScreen({session,screen,onBack,onRefresh}){
                 h(Chips,{label:'Training block',value:block[0].blockId,onChange:id=>{if(draft.length||busy){setErr('Save or discard this block’s draft before switching blocks.');return;}setBlockId(id);setWi(0);setDi(0);setOpen(null);setSheet(null);},
                     options:blocks.map(ws=>({value:ws[0].blockId,label:phaseTitle(ws[0].phase)+' · weeks '+ws[0].absoluteWeek+'–'+ws.at(-1).absoluteWeek}))})),
             block.length>1&&h(Fragment,null,h(Overline,null,'Showing'),
-                h(Chips,{label:'Week',value:week.id,onChange:id=>{setWi(block.findIndex(w=>w.id===id));setOpen(null);},
+                h(Chips,{label:'Week',value:week.id,onChange:id=>{if(busy)return;setWi(block.findIndex(w=>w.id===id));setOpen(null);},
                     options:block.map((w,i)=>({value:w.id,label:'Week '+w.absoluteWeek+(i===0?' · next':'')+(w.weekInBlock===block.at(-1).weekInBlock&&/deload/i.test(w.phase??w.kind??'')?' · deload':'')}))})),
-            h(Segmented,{label:'Day',value:day.dayId,onChange:id=>{setDi(week.sessions.findIndex(s=>s.dayId===id));setOpen(null);},
+            h(Segmented,{label:'Day',value:day.dayId,onChange:id=>{if(busy)return;setDi(week.sessions.findIndex(s=>s.dayId===id));setOpen(null);},
                 options:week.sessions.map(s=>({value:s.dayId,label:dayLabel(week,s.dayId)}))}),
             h('div',{style:{fontSize:13,color:over?'var(--e)':'var(--osv)',padding:'0 4px'},'data-day-sum':''},sub+(cap?' of '+cap:'')),
             over&&h('div',{style:{fontSize:12,color:'var(--e)',padding:'0 4px'}},'Over your session length. Weeks where it doesn\'t fit keep their plan when you save. Lower sets or rest elsewhere, or raise the session length in the program\'s settings.'),
             h(Grp,{label:dayLabel(week,day.dayId)},day.exercises.map((e,i)=>{const c=shown(e),pl=pairLabel(e);
-                return h(Li,{key:e.slotId,'data-slot':e.slotId,role:'button',tabIndex:0,onClick:()=>setOpen(e.slotId),
+                return h(Li,{key:e.slotId,'data-slot':e.slotId,role:'button',tabIndex:0,onClick:()=>{if(!busy)setOpen(e.slotId);},
                     title:h('span',null,h('span',{className:'num',style:{display:'inline-block',minWidth:28,color:'var(--osv)'}},pl??String(i+1)),exerciseName(screen,e.exerciseId)),
                     sub:c.sets+' × '+range(c.reps)+' · RIR '+c.rir+' · '+fmt(c.rest)+(pl?' · paired':''),
                     trail:c.edited?h('span',{className:'nx-badge',style:{color:'var(--p)',fontWeight:800,fontSize:12}},'EDITED'):owned(e)?h('span',{style:{fontSize:12,color:'var(--osv)'}},'yours'):null});})),
             h('div',{style:{fontSize:12,color:'var(--osv)',padding:'0 4px'}},'"Yours" marks targets you set; the program won\'t change them on its own. Tap an exercise to edit, replace, reorder or pair it.'),
-            h('div',{style:{display:'flex',gap:8,flexWrap:'wrap'}},h(OutlineButton,{onClick:()=>setSheet({kind:'pair'}),'data-pair':''},'Pair two exercises'),
-                h(OutlineButton,{disabled:!!draft.length,onClick:()=>setSheet({kind:'topo'}),'data-topo':''},'Add, move or remove')),
+            h('div',{style:{display:'flex',gap:8,flexWrap:'wrap'}},h(OutlineButton,{disabled:!!draft.length||!!busy,onClick:()=>setSheet({kind:'pair'}),'data-pair':''},'Pair two exercises'),
+                h(OutlineButton,{disabled:!!draft.length||!!busy,onClick:()=>setSheet({kind:'topo'}),'data-topo':''},'Add, move or remove')),
             draft.length>0&&h('div',{style:{fontSize:12,color:'var(--osv)',padding:'0 4px'}},'Save or discard your edits before adding, moving or removing exercises.'),
             draft.length>0&&h(Note,{title:draft.length+' unsaved '+(draft.length===1?'change':'changes')},draft.map(d=>h('div',{key:d.weekId+':'+d.dayId+':'+d.slotId},describe(d,block,screen,false,tight(d)))))),
         h(Footer,null,h('div',{style:{display:'flex',gap:8}},
@@ -283,7 +284,7 @@ export function ProgramEditorScreen({session,screen,onBack,onRefresh}){
             onReset:()=>drop(openE.slotId),onClose:()=>setOpen(null),
             onMove:dir=>{setOpen(null);void structural(exerciseName(screen,openE.exerciseId)+' moved '+(dir<0?'up':'down'),
                 {kind:'reorder_exercises',exerciseOrder:{weekId:week.id,dayId:day.dayId,slotId:openE.slotId,direction:dir}});},
-            onReplace:()=>{setOpen(null);setSheet({kind:'replace',e:openE});},
+            onReplace:()=>{if(draft.length||busy){setErr('Save or discard your prescription draft before replacing exercises.');setOpen(null);return;}setOpen(null);setSheet({kind:'replace',e:openE});},
             onAuto:()=>{setOpen(null);void structural(exerciseName(screen,openE.exerciseId)+' back to automatic',
                 {kind:'reset_program_prescription',prescriptionReset:{weekId:week.id,dayId:day.dayId,slotId:openE.slotId}});}}),
         sheet?.kind==='topo'&&h(TopologySheet,{session,screen,week,plan,onClose:()=>setSheet(null),

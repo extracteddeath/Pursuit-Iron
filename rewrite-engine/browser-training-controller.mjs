@@ -1000,6 +1000,58 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
         // One revision-bound history page from the durable owner. Legacy
         // records remain separately labelled archival evidence, not replayed
         // actuals or invented progression receipts.
+        // Logger needs only four exact visits and a verified historical best
+        // for each active homogeneous scope. Avoid the full History page,
+        // archived-library read and a second performance dashboard replay.
+        async readLoggerHistory({workspaceRevision,workoutId,workoutRevision}={}){
+            const w=await store.read(),active=w.activeWorkout;
+            if(w.revision!==workspaceRevision||active?.workoutId!==workoutId||active?.revision!==workoutRevision)
+                return refused('LOGGER_HISTORY_VIEW_STALE');
+            const restored=restoreWorkout(active);
+            if(restored.status!=='session_ready'||JSON.stringify(restored.state)!==JSON.stringify(active))
+                return refused('ACTIVE_WORKOUT_REPLAY_REQUIRED');
+            const exact=r=>{
+                const id=r?.identity,unit=r?.status==='performed'?r.actual?.unit:(r?.target??r?.issuedTarget)?.unit;
+                const fields=[id?.exerciseId,id?.gymId,id?.equipmentInstanceId,id?.attachmentId,unit];
+                return fields.every(x=>typeof x==='string'&&x.length)&&['lb','kg'].includes(unit)?JSON.stringify(fields):null;
+            };
+            const bySlot=new Map();
+            for(const row of active.rows.filter(r=>r.kind==='working'&&r.status!=='skipped')){
+                const values=bySlot.get(row.identity.slotId)??[];values.push(exact(row));bySlot.set(row.identity.slotId,values);
+            }
+            const scopes=[...new Set([...bySlot.values()].filter(x=>x[0]&&x.every(v=>v===x[0])).map(x=>x[0]))].sort();
+            const byScope=Object.fromEntries(scopes.map(scope=>[scope,{best:null,sessions:[]}]));
+            const snapshots=w.finishedWorkouts??[];
+            if(!Array.isArray(snapshots)||snapshots.some(x=>!x||typeof x.workoutId!=='string'||!Number.isFinite(x.finishedAt)||!Array.isArray(x.rows))||
+                new Set(snapshots.map(x=>x.workoutId)).size!==snapshots.length)return refused('INVALID_LOGGER_HISTORY');
+            if(!scopes.length)return {status:'logger_history_ready',workspaceRevision,workoutId,workoutRevision,byScope,
+                examined:0,replayedVisits:0,performanceReplays:0,mayAutoApply:false};
+            const perf=reviewScheduledPerformance(w);
+            const complete=perf.status==='performance_review'&&perf.historyCoverage?.scope==='available_replay_history';
+            if(complete)for(const scope of scopes){
+                const value=perf.records[scope]?.estimated1RM?.value;
+                if(Number.isFinite(value)&&value>0)byScope[scope].best=value/100;
+            }
+            const wanted=new Set(scopes);let examined=0,replayedVisits=0;
+            for(const snapshot of [...snapshots].sort((a,b)=>b.finishedAt-a.finishedAt||a.workoutId.localeCompare(b.workoutId))){
+                if(!wanted.size)break;
+                examined++;
+                if(!snapshot.rows.some(r=>r.kind==='working'&&r.status==='performed'&&wanted.has(exact(r))))continue;
+                const replay=restoreWorkout(snapshot);
+                if(replay.status!=='session_ready'||replay.state.status!=='finished'||JSON.stringify(replay.state)!==JSON.stringify(snapshot)||
+                    !verifyFreestyleProgressionProvenance(w,replay.state)||!verifyManualAmplifierDecisionProvenance(w,replay.state)||
+                    !verifyIssuedAmplifierDecisionProvenance(w,replay.state))
+                    return refused('LOGGER_HISTORY_REPLAY_REQUIRED',snapshot.workoutId);
+                replayedVisits++;
+                for(const scope of [...wanted]){
+                    const rows=replay.state.rows.filter(r=>r.kind==='working'&&r.status==='performed'&&exact(r)===scope);
+                    if(rows.length)byScope[scope].sessions.push({at:replay.state.finishedAt,workoutId:replay.state.workoutId,rows:clone(rows)});
+                    if(byScope[scope].sessions.length===4)wanted.delete(scope);
+                }
+            }
+            return {status:'logger_history_ready',workspaceRevision,workoutId,workoutRevision,byScope,
+                examined,replayedVisits,performanceReplays:1,historyCoverage:perf.historyCoverage??null,mayAutoApply:false};
+        },
         async readPerformanceDashboard({scope=null,volumeAsOf=null,catalog=null,overviewAsOf=null,timeZone='UTC'}={}){
             const w=await store.read();
             const performance=reviewScheduledPerformance(w,{includeStrengthEvidence:true,includeRecency:true});

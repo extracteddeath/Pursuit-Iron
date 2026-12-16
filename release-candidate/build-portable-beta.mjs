@@ -10,8 +10,9 @@ import {fileURLToPath} from 'node:url';
 import {prepareDevicePairKit,verifyDevicePairKit} from './device-pair-kit.mjs';
 const [outArg,keyArg,origin,stableCommit,candidateCommit,...extra]=process.argv.slice(2);
 const exact=x=>/^[a-f0-9]{40}$/.test(x??'');
-if(!outArg||!keyArg||!origin||!exact(stableCommit)||!exact(candidateCommit)||stableCommit===candidateCommit||extra.length)
-    throw Error('USAGE: build-portable-beta.mjs NEW_OUTPUT NEW_EXTERNAL_PUBLIC_KEY LOOPBACK_ORIGIN STABLE_COMMIT CANDIDATE_COMMIT');
+if(!outArg||!keyArg||!origin||!exact(stableCommit)||!exact(candidateCommit)||stableCommit===candidateCommit||extra.length>1||extra.length===1&&extra[0]!=='--definitive-ui')
+    throw Error('USAGE: build-portable-beta.mjs NEW_OUTPUT NEW_EXTERNAL_PUBLIC_KEY LOOPBACK_ORIGIN STABLE_COMMIT CANDIDATE_COMMIT [--definitive-ui]');
+const definitive=extra[0]==='--definitive-ui';
 const u=new URL(origin);
 if(u.origin!==origin||u.hostname!=='127.0.0.1'||u.protocol!=='http:'||Number(u.port)<1024)
     throw Error('BETA_LOOPBACK_ORIGIN_REQUIRED');
@@ -35,7 +36,12 @@ try{
     for(const [name,sha,seq] of [['stable',stableCommit,1],['experimental',candidateCommit,2]]){
         const tree=join(temp,name+'-source');git('worktree','add','--detach',tree,sha);worktrees.push(tree);
         execFileSync(process.execPath,['release-candidate/build-isolated.mjs',join(temp,name),origin,name,privateKeyPath,publicKeyPath,String(seq)],
-            {cwd:tree,stdio:'inherit'});
+            {cwd:tree,stdio:'inherit',env:{...process.env,IRON_ISOLATED_DEFINITIVE_UI:definitive&&name==='experimental'?'1':'0'}});
+    }
+    if(definitive){
+        const signed=JSON.parse(JSON.parse(readFileSync(join(temp,'experimental','candidate-release.json'),'utf8')).payload);
+        if(!signed.files['ui-next/mount.mjs']||!signed.files['ui-next/boards/Data.js']||!signed.files['ui-next/fonts/roboto-flex.css'])
+            throw Error('DEFINITIVE_PORTABLE_INVENTORY_REQUIRED');
     }
     rmSync(privateKeyPath);
     mkdirSync(output,{mode:0o700});ownedOutput=true;
@@ -50,6 +56,7 @@ try{
         'Requires Node.js 22+. Android needs a workstation and separately authorized USB debugging.',
         'No production release, production data or automatic installation. Synthetic training only.',
         'External public key must be retained independently of this folder. Do not trust the included key alone.',
+        'Interface: '+(definitive?'experimental definitive UI, stable classic':'classic rewrite'),
         'Origin: '+origin,'Stable: '+stableCommit,'Experimental: '+candidateCommit,
         'From this folder, verify before serving:',
         'node tools/device-pair-kit.mjs verify kit EXTERNAL_PUBLIC_KEY '+origin+' '+stableCommit+' '+candidateCommit,
@@ -61,7 +68,7 @@ try{
     ].join('\n')+'\n',{flag:'wx',mode:0o600});
     verifyDevicePairKit({root:join(output,'kit'),...args});
     writeFileSync(externalKey,publicKey,{flag:'wx',mode:0o600});ownedKey=true;
-    console.log('IRON_PORTABLE_BETA_LOCAL',JSON.stringify({output,externalKey,receipt,productionChanged:false,published:false,physicalDevice:false}));
+    console.log('IRON_PORTABLE_BETA_LOCAL',JSON.stringify({output,externalKey,receipt,definitiveUi:definitive,productionChanged:false,published:false,physicalDevice:false}));
 }catch(error){
     if(ownedOutput)rmSync(output,{recursive:true,force:true});
     if(ownedKey)rmSync(externalKey,{force:true});

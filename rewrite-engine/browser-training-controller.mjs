@@ -6,7 +6,7 @@ import {reviewFinishedWorkoutRemovalPreflight,reviewFinishedWorkoutRemoval,commi
 import {inspectCsvHistoryMapping,reviewCsvHistoryImport,commitCsvHistoryImport,readCsvHistoryImports} from './csv-history-import.mjs';
 import {trainingProfileIndex,readTrainingProfile,applyProfileEvent,commitProfileEvent,projectBodyWeightTrend,projectBodyMeasurementTrend,reviewHistoricalBodyWeight,savedStrengthOptions,readArchivedExerciseGoals,archivedGoalCopyValue} from './training-profile.mjs';
 import {isUnconfiguredWorkoutIdentity} from './manual-workout-context.mjs';
-import {readGymRegistry,reviewGymRegistryUpdate,commitGymRegistryUpdate,reviewGymBinding,reviewUnconfiguredWorkoutBinding,historyEquipmentLabels,registeredSetupMetadata} from './gym-registry.mjs';
+import {readGymRegistry,reviewGymRegistryUpdate,commitGymRegistryUpdate,reviewGymBinding,reviewPlanGymCoverage,reviewUnconfiguredWorkoutBinding,historyEquipmentLabels,registeredSetupMetadata} from './gym-registry.mjs';
 import {reviewLegacyInjuryImport,commitLegacyInjuryImport} from './legacy-injury-import.mjs';
 import {readInjuryJournal,applyInjuryEvent,commitInjuryEvent,reviewInjuryRestrictions} from './injury-journal.mjs';
 import {reviewCatalogInjuryRestrictions,reviewCatalogInjuryAdjustment,commitCatalogInjuryAdjustment} from './injury-catalog.mjs';
@@ -2260,6 +2260,13 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             if(profile.status!=='training_profile_index_ready')return profile;
             return {...r,preferredUnit:profile.preferredUnit,preferredUnitEventId:profile.preferredUnitEventId,customMovements:(liveCustomExerciseSnapshots(w,{includeIndependent:true})??[]).map(s=>({id:s.entry.id,name:s.entry.name})),
                 customMovementNames:profile.customExercises.map(d=>({id:d.exerciseId,name:d.name,archived:d.archived}))};},
+        async readPlanGymCoverage(request={}){
+            request=clone(request);
+            const w=await store.read(),source=await fingerprint(w);
+            const result=reviewPlanGymCoverage(w,request);
+            if(await fingerprint(await store.read())!==source)return refused('PLAN_GYM_COVERAGE_SOURCE_CHANGED');
+            return result;
+        },
         async reviewGyms(request){return reviewGymRegistryUpdate(await store.read(),clone(request));},
         async saveGyms(args){return commitGymRegistryUpdate(store,clone(args));},
         async reviewGymBinding(request){return reviewGymBinding(await store.read(),clone(request));},

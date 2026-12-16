@@ -1,5 +1,5 @@
 import {unconfiguredWorkoutBinding,validUnconfiguredWorkoutBinding,isUnconfiguredWorkoutIdentity,unconfiguredDefaultGymId} from './manual-workout-context.mjs';
-import {resolveLoadInventory,legacyStockCompatible,validDeferredInventory,confirmDeferredInventory} from './load-inventory.mjs';
+import {resolveLoadInventory,legacyStockCompatible,validDeferredInventory,confirmDeferredInventory,deferredStockCompatible} from './load-inventory.mjs';
 import {fingerprint} from './plan-operations.mjs';
 import {restoreWorkout,workoutReceipts} from './session-runtime.mjs';
 
@@ -356,4 +356,64 @@ export function validateGymBindings(workspace,session,bindings){
             return fail('LEGACY_LOAD_CONVENTION_STOCK_MISMATCH',ex.slotId);
     }
     return {status:manual.length?'gym_bindings_mixed':'gym_bindings_ready'};
+}
+
+// Local, read-only comparison of registered physical bindings for one
+// saved planned week. This is not a workout issuance, a substitution, a
+// forecast of recovery, or an approval to transfer load between setups.
+export function reviewPlanGymCoverage(workspace,request={}){
+    const refuse=reason=>({status:'plan_gym_coverage_unresolved',reason,mayAutoApply:false});
+    if(!workspace||workspace.revision!==request.workspaceRevision||workspace.activeWorkout||
+        !Array.isArray(workspace.plans)||!key(request.planId)||!key(request.weekId)||
+        Object.keys(request).sort().join(',')!=='planId,planRevision,weekId,workspaceRevision')
+        return refuse('PLAN_GYM_COVERAGE_STALE_OR_ACTIVE');
+    const matches=workspace.plans.filter(p=>p.id===request.planId&&!p.libraryDisposition);
+    const plan=matches.length===1?matches[0]:null;
+    const weeks=plan?.weeks?.filter(w=>w.id===request.weekId);
+    const week=weeks?.length===1?weeks[0]:null;
+    if(!plan||plan.revision!==request.planRevision||week?.status!=='planned'||
+        !Array.isArray(week.sessions)||!week.sessions.length||week.sessions.length>100||
+        !unique(week.sessions,s=>s?.dayId)||week.sessions.some(s=>!key(s?.dayId)||
+            !Array.isArray(s.exercises)||!s.exercises.length||s.exercises.length>100||
+            !unique(s.exercises,e=>e?.slotId)||s.exercises.some(e=>!key(e?.slotId)||!key(e.exerciseId)||!int(e.sets,1,100))))
+        return refuse('EXACT_PLANNED_GYM_COVERAGE_SCOPE_REQUIRED');
+    const saved=readGymRegistry(workspace);
+    if(saved.status!=='gym_registry_ready')return refuse(saved.reason);
+    const gyms=saved.registry.gyms.filter(g=>g.active);
+    const result=[];
+    for(const gym of gyms){
+        const days=[];
+        for(const session of week.sessions){
+            const rows=[];
+            for(const ex of session.exercises){
+                const binding=resolveBinding(saved.registry,{slotId:ex.slotId,exerciseId:ex.exerciseId,gymId:gym.id});
+                const convention=ex.prescription?.legacyLoadingConvention??(ex.prescription?.loadingMode==='bodyweight'?'bodyweight':null);
+                let state='setup_required',reason=binding.reason??null,setup=null;
+                if(['gym_binding_ready','gym_binding_deferred'].includes(binding.status)){
+                    const b=binding.binding,stock={id:binding.stockId,inventory:b.inventory};
+                    const deferred=binding.status==='gym_binding_deferred';
+                    const compatible=deferred?deferredStockCompatible(stock,convention?[convention]:[]):
+                        !convention||legacyStockCompatible(stock,[convention]);
+                    if(!compatible){state='stock_incompatible';reason='LOAD_CONVENTION_OR_STOCK_MISMATCH';}
+                    else{
+                        state=deferred?'confirm_loads':'registered';reason=deferred?binding.reason:null;
+                        setup={gymId:b.gymId,equipmentInstanceId:b.equipmentInstanceId,attachmentId:b.attachmentId,
+                            unit:b.inventory.unit,requiresLoadConfirmation:deferred};
+                    }
+                }
+                rows.push({slotId:ex.slotId,exerciseId:ex.exerciseId,workingSets:ex.sets,state,reason,setup});
+            }
+            const dose={registered:0,confirm_loads:0,setup_required:0,stock_incompatible:0};
+            for(const row of rows)dose[row.state]+=row.workingSets;
+            days.push({dayId:session.dayId,workingSets:rows.reduce((n,r)=>n+r.workingSets,0),dose,rows});
+        }
+        const dose={registered:0,confirm_loads:0,setup_required:0,stock_incompatible:0};
+        for(const day of days)for(const k of Object.keys(dose))dose[k]+=day.dose[k];
+        result.push({gymId:gym.id,gymLabel:gym.label,isDefault:gym.id===saved.registry.defaultGymId,
+            workingSets:days.reduce((n,d)=>n+d.workingSets,0),dose,days});
+    }
+    return {status:'plan_gym_coverage_ready',policyVersion:'plan-gym-coverage-v1',
+        workspaceRevision:workspace.revision,registryRevision:saved.registry.revision,planId:plan.id,planRevision:plan.revision,
+        weekId:week.id,scope:'registered_default_bindings_only',gyms:result,
+        noRegisteredGym:gyms.length===0,requiresWorkoutReview:true,loadTransfer:'REVIEW_SEPARATELY',mayAutoApply:false};
 }

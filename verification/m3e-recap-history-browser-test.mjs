@@ -288,6 +288,13 @@ try{
         archived:'ACTIVE_EQUIPMENT_INSTANCE_REQUIRED',writes:1,historyUnchanged:true});
     console.log('M3E_ACTUAL_GYM_DISCOVERY',JSON.stringify(gymDiscovery));
 
+    const gymCoverage=await page.evaluate(async()=>{
+        const {runPlanGymCoveragePilot}=await import('/rewrite-engine/plan-gym-coverage-pilot.mjs');
+        return runPlanGymCoveragePilot();
+    });
+    assert.equal(gymCoverage.home.registered,8);assert.equal(gymCoverage.travel.confirm_loads,4);assert.equal(gymCoverage.travel.setup_required,4);assert.equal(gymCoverage.writes,0);
+    console.log('M3E_BROWSER_PLAN_GYM_COVERAGE',JSON.stringify(gymCoverage));
+
     // Real engine reads: supersede a delayed scoped history response with a
     // fresh request. The old request may complete, but cannot publish its data.
     const liftRace=await page.evaluate(async()=>{

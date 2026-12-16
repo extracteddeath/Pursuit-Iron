@@ -378,6 +378,7 @@ try{
                 projectionReason:b.clockProjection?.reason,afterStatus:afterAck.status,afterReason:afterAck.reason,
                 ackMatches:final.restAlertAcknowledgedId===beforeDue.restAlert.id,afterDue:!!afterAck.restAlert}));
         b.unmount();
+        globalThis.__keyboardLogger={session:cold,store,before:final,advance:()=>{elapsedMs+=1000;}};
         return {oneEvent:calls===1,duplicate:duplicate.status,busyNotSuccess,
             performed:after.activeWorkout.rows.filter(r=>r.status==='performed'&&r.kind==='working').length,
             firstRevisionDelta:after.revision-initial.revision,clockRefused:clockBefore.status!=='workout_clock_ready',
@@ -393,6 +394,34 @@ try{
     assert.equal(reliability.display.readOnly,true);
     console.log('M3E_LOGGER_MONOTONIC_BOARD',JSON.stringify(reliability.display));
     console.log('M3E_LOGGER_COLD_REST_DUPLICATE',JSON.stringify(reliability));
+
+    // Actual existing mounted logger, keyboard edits and native keyboard
+    // activation of its existing Log button (no new visual controls).
+    await page.evaluate(async()=>{
+        const {session,store}=globalThis.__keyboardLogger;
+        const {NextApp}=await import('/ui-next/app.js');
+        const {createElement}=await import('react'),{createRoot}=await import('react-dom/client');
+        const host=document.createElement('div');host.id='keyboard-logger-mount';document.body.append(host);
+        const root=createRoot(host);
+        root.render(createElement(NextApp,{session,initial:await session.read(),initialRoute:'Workout'}));
+        Object.assign(globalThis.__keyboardLogger,{root,host});
+    });
+    const kroot='#keyboard-logger-mount';
+    await page.waitForSelector(kroot+' input[aria-label="Set 2 reps"]',{timeout:30000});
+    await page.focus(kroot+' input[aria-label="Set 2 reps"]');
+    await page.keyboard.press('ControlOrMeta+A');await page.keyboard.type('7');
+    await page.waitForFunction(()=>document.querySelector('#keyboard-logger-mount input[aria-label="Set 2 reps"]')?.value==='7');
+    await page.evaluate(()=>globalThis.__keyboardLogger.advance());
+    await page.focus(kroot+' button[aria-label="Log set 2"]');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(async()=>{const w=await globalThis.__keyboardLogger.store.read();return w.activeWorkout?.rows.filter(r=>r.kind==='working'&&r.status==='performed').length===2;},{timeout:30000});
+    const keyboard=await page.evaluate(async()=>{
+        const k=globalThis.__keyboardLogger,w=await k.store.read(),row=w.activeWorkout.rows.filter(r=>r.kind==='working').at(-1);
+        return {actual:row.actual.reps,unit:row.actual.unit,delta:w.revision-k.before.revision,oldPreserved:JSON.stringify(w.activeWorkout.rows[0].actual)===JSON.stringify(k.before.activeWorkout.rows[0].actual)};
+    });
+    assert.deepEqual(keyboard,{actual:7,unit:'kg',delta:1,oldPreserved:true});
+    console.log('M3E_MOUNTED_LOGGER_KEYBOARD',JSON.stringify(keyboard));
+    await page.evaluate(()=>{const k=globalThis.__keyboardLogger;k.root.unmount();k.host.remove();});
 
     // Independent disposable CAS workspace, reviewed explicit cycle and
     // strict calendar; no fabricated completed workouts or plan state.

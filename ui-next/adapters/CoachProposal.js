@@ -117,9 +117,13 @@ export class CoachProposalAdapter extends Adapter{
         const decision=dc?.policyVersion==='renewal-decision-context-v1'&&dc.planId===p?.sourcePlanId&&dc.planRevision===p?.sourcePlanRevision&&
             dc.workspaceRevision===p?.workspaceRevision&&dc.action===r?.action?dc:null;
         const phaseReason=decision?.phaseSelection?.reason;
+        const duration=decision?.phaseSelection?.duration;
+        const durationExact=phaseReason==='MINIMUM_PHASE_DURATION_NOT_MET'&&duration?.phase===decision.sourcePhase&&
+            Number.isSafeInteger(duration.productiveWeeks)&&duration.productiveWeeks>=0&&Number.isSafeInteger(duration.requiredWeeks)&&
+            duration.requiredWeeks>duration.productiveWeeks&&duration.remainingWeeks===duration.requiredWeeks-duration.productiveWeeks;
         const phaseExplanation=({COACH_PHASE_PERMISSION_REQUIRED:'Phase changes are not permitted by your current Coach settings.',
             REVIEWED_PHASE_STRATEGY_REQUIRED:'A reviewed phase strategy is needed before changing phases.',
-            MINIMUM_PHASE_DURATION_NOT_MET:'The current phase has not reached its reviewed duration.'})[phaseReason];
+            MINIMUM_PHASE_DURATION_NOT_MET:durationExact?duration.productiveWeeks+' of '+duration.requiredWeeks+' productive weeks completed. '+duration.remainingWeeks+' more before the next phase can be reviewed.':'The current phase has not reached its reviewed duration.'})[phaseReason];
         const flagged=(r?.exerciseEffectiveness?.exercises??[]).filter(e=>e.flag&&e.flag!=='no_specific_review_signal');
         const st={s0:S.s===0,s1:S.s===1,s2:S.s===2,s3:S.s===3,s4:S.s===4,s5:S.s===5,s6:S.s===6};
         return {

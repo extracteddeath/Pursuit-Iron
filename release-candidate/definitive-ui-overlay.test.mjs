@@ -24,7 +24,7 @@ test('actual definitive package closure includes registered boards and fonts, ex
         mkdirSync(join(temp,'rewrite-engine'));writeFileSync(join(temp,source),canonical);
         overlayDefinitiveEntry(temp);
         const copied=readFileSync(join(temp,source),'utf8');
-        assert.match(copied,/nextElement\(\{session,initial,builderDraftStore\}\)/);
+        assert.match(copied,/nextElement\(\{session,initial,builderDraftStore,builderDraftScope:route\.builderDraftScope,storage\}\)/);
         assert.match(copied,/openFencedRewriteRoute/);
         assert.equal(readFileSync(source,'utf8'),canonical);
         assert.throws(()=>overlayDefinitiveEntry(temp),/DEFINITIVE_ENTRY_ANCHOR_CHANGED/);

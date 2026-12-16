@@ -14,7 +14,7 @@ function encode(data){
 const resolutions=[
     {dayIndex:0,slotIndex:0,exerciseId:'barbell_bench',role:'primary_strength',method:'double',loadingMode:'external_load',activeSeconds:35,setupSeconds:60},
     {dayIndex:1,slotIndex:0,exerciseId:'back_squat',role:'primary_strength',method:'double',loadingMode:'external_load',activeSeconds:35,setupSeconds:60,rir:3,restSeconds:180}];
-test('actual PI2 screen review, revocation, import, and exact read-only calendar export',async()=>{
+test('actual PI2 screen review, revocation, import, and exact read-only calendar export',{timeout:30000},async()=>{
     let w={revision:0,plans:[],history:[],coachingReceipts:[],finishedWorkouts:[],activeWorkout:null},writes=0,serial=0,date='2026-12-14';
     const store={read:async()=>structuredClone(w),compareAndSwap:async(q,next)=>{
         if(q.revision!==w.revision||q.fingerprint!==await fingerprint(w))return false;
@@ -44,7 +44,11 @@ test('actual PI2 screen review, revocation, import, and exact read-only calendar
     assert.notEqual(incomplete.status,'operation_review');
     const before=await fingerprint(w);
     block=true;
-    const revoked=session.reviewProgramShare(request);await start;
+    const revoked=session.reviewProgramShare(request);
+    // A premature refusal must fail with its real reason, not hang waiting
+    // for the controller gate. The gate still guarantees in-flight revocation.
+    const entered=await Promise.race([start.then(()=>({entered:true})),revoked.then(result=>({entered:false,result}))]);
+    assert.equal(entered.entered,true,JSON.stringify(entered.result));
     session.invalidatePlanSettingsReview();release();
     assert.equal((await revoked).reason,'SHARE_REVIEW_REVOKED');
     assert.equal((await session.acceptPlanSettings({accepted:true,fingerprint:'forged'})).reason,'EXACT_PLAN_SETTINGS_APPROVAL_REQUIRED');

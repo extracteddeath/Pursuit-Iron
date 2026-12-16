@@ -1,0 +1,14 @@
+package iron.portable
+
+fun main() {
+    val anchor = RestAnchor("boot-a", 1000, 60000)
+    check(projectRest(anchor, ClockSample("boot-a", 16000)) == RestProjection.Ready(45000, false))
+    check(projectRest(anchor, ClockSample("boot-a", 61000)) == RestProjection.Ready(0, true))
+    check(projectRest(anchor, ClockSample("boot-a", 90000)) == RestProjection.Ready(0, true))
+    check(projectRest(anchor, ClockSample("boot-b", 16000)) == RestProjection.ReviewRequired)
+    check(projectRest(anchor, ClockSample("boot-a", 999)) == RestProjection.ReviewRequired)
+    check(projectRest(anchor.copy(remainingMs = -1), ClockSample("boot-a", 1000)) == RestProjection.ReviewRequired)
+    check(projectRest(anchor.copy(bootId = ""), ClockSample("", 1000)) == RestProjection.ReviewRequired)
+    check(projectRest(anchor, ClockSample("boot-a", Long.MAX_VALUE)) == RestProjection.ReviewRequired)
+    println("IRON_NATIVE_REST_PROJECTION 8/8")
+}

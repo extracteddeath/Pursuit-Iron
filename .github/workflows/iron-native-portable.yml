@@ -1,0 +1,28 @@
+name: Iron native portable Kotlin contracts
+on:
+  push:
+    branches: ['draft/m3e-numeric-history-after-b926']
+    paths:
+      - 'native-portable/**'
+      - '.github/workflows/iron-native-portable.yml'
+permissions:
+  contents: read
+concurrency:
+  group: iron-native-portable-${{ github.sha }}
+  cancel-in-progress: false
+jobs:
+  kotlin:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Compile and execute isolated Kotlin contract
+        run: |
+          set -euo pipefail
+          command -v kotlinc
+          kotlinc native-portable/src/RestProjection.kt native-portable/test/RestProjectionTest.kt -include-runtime -d "$RUNNER_TEMP/iron-native-contract.jar"
+          java -jar "$RUNNER_TEMP/iron-native-contract.jar"

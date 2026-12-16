@@ -69,14 +69,11 @@ export class BuilderAdapter extends Adapter{
         // engine hasn't seeded the family's own anchors.
         const withLifts=q=>!named&&builderDraft.lifts&&!q.anchors.length?{...q,anchors:placeLifts(S.split,S.days,builderDraft.lifts).anchors}:q;
         const goalBuilt=withLifts(editBuilderTopology(base,S.split,S.days));
-        // Families the engine seeds with its own anchors and block (named methods,
-        // Strength Full Body, SBD, Academy Prep, U/L Alternate …): when the goal's
-        // phases don't fit, use the engine's own seeded single block instead.
-        if(named||authored||normalizeBuilderChoices(goalBuilt).status==='builder_ready')return goalBuilt;
-        const seeded=withLifts(editBuilderTopology({...base,phases:[{phase:'hypertrophy_accumulation',weeks:A.blockWeeks??6}]},S.split,S.days));
-        if(normalizeBuilderChoices(seeded).status==='builder_ready')return seeded;
-        const program=withLifts(editBuilderTopology({...base,operation:'create_program',phases:[{phase:'hypertrophy_accumulation',weeks:A.blockWeeks??6}]},S.split,S.days));
-        return normalizeBuilderChoices(program).status==='builder_ready'?program:goalBuilt;
+        // The family topology may seed its own method-specific anchors and phase.
+        // A rejected intent must reach review() unchanged, however: replacing a
+        // selected cycle/Auto Coach or goal with a fixed hypertrophy program
+        // would create a different program without an explicit user choice.
+        return goalBuilt;
     }
     async review(){
         if(!this.alive)return;const generation=++this.reviewGeneration;

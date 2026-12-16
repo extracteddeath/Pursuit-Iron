@@ -129,12 +129,15 @@ const setRows=[];
 const enc=v=>encodeURIComponent(v).replaceAll('~','%7E');
 const opt=v=>v==null?'~':enc(v);
 const act=a=>a==null?'~':[Math.round(a.load*100),a.reps,a.rir??'~',enc(a.unit),opt(a.rirSource)].join(',');
+const recoveryWire=e=>e.recovery?[enc(e.recovery.status),enc(e.recovery.policyVersion),enc(e.recovery.workoutId),
+  e.recovery.revision,e.recovery.previousEventAt,e.recovery.at,opt(e.recovery.timerIdentity),e.recovery.remainingMs,
+  e.recovery.measuredElapsedTime,enc(e.recovery.reason),enc(e.recovery.choice),e.recovery.sample.wallMs,e.approved===true].join(','):'~';
 const issueRows=issued.state.rows.map(r=>[enc(r.id),enc(r.issuedTarget.unit),enc(r.identity.slotId),r.position,Math.round(r.issuedTarget.load*100),r.issuedTarget.reps,r.issuedTarget.rir??'~',r.issuedTarget.restSeconds].join('|')).join(';');
 function setCase(name,s,expected='ready'){
   if(expected==='ready'){const r=restoreWorkout(cold(s));assert.equal(r.status,'session_ready',name);assert.deepEqual(r.state,s);}
-  const eventWire=s.events.map(e=>[enc(e.id),enc(e.type),enc(e.workoutId),e.expectedRevision,e.at,opt(e.rowId),act(e.actual),act(e.before),opt(e.undoCorrectionId),opt(e.sourceRowId),e.startedAt??'~',e.expectedDeadline??'~',e.remainingSeconds??'~'].join('|')).join(';');
+  const eventWire=s.events.map(e=>[enc(e.id),enc(e.type),enc(e.workoutId),e.expectedRevision,e.at,opt(e.rowId),act(e.actual),act(e.before),opt(e.undoCorrectionId),opt(e.sourceRowId),e.startedAt??'~',e.expectedDeadline??'~',e.remainingSeconds??'~',opt(e.expectedTimerIdentity),opt(e.control),recoveryWire(e)].join('|')).join(';');
   const rowWire=expected==='ready'?s.rows.map(r=>[enc(r.id),r.status,act(r.actual),r.completedAt??'~'].join('|')).join(';'):'';
-  const timerWire=expected==='ready'&&s.timer?[enc(s.timer.sourceRowId),s.timer.startedAt,s.timer.deadline].join('|'):'~';
+  const timerWire=expected==='ready'&&s.timer?[enc(s.timer.sourceRowId),s.timer.startedAt,s.timer.deadline,s.timer.control?.maximumMs??'~',s.timer.control?.pausedRemainingMs??'~',s.timer.control?.revision??'~'].join('|'):'~';
   let receiptWire='';
   if(expected==='ready'&&s.status==='finished'){
     const receipt=workoutReceipts(s);assert.equal(receipt.status,'receipts_ready');
@@ -182,5 +185,22 @@ setRefuse('stale-adjust',adjusted,'adjust_rest',null,'STALE_REST_TIMER',{...bind
 const dismissed=setApply(adjusted,'dismiss_rest',null,binding(adjusted));setCase('dismiss-rest',dismissed);
 setRefuse('stale-dismiss',adjusted,'dismiss_rest',null,'STALE_REST_SOURCE',binding(second));
 const zero=setApply(adjusted,'adjust_rest',null,{...binding(adjusted),remainingSeconds:0});setCase('zero-adjust',zero);
-writeFileSync(setOut,['iron-ordinary-set-replay-tsv-v2',...setRows].join('\n')+'\n');
+const ctl=(s,control)=>setApply(s,'control_rest',null,{expectedTimerIdentity:timerIdentity(s),control});
+const controlPause=ctl(adjusted,'pause');setCase('controlled-pause',controlPause);
+const controlResume=ctl(controlPause,'resume');setCase('controlled-resume',controlResume);
+const controlRestart=ctl(controlPause,'restart');setCase('controlled-restart',controlRestart);
+const controlAdjust=setApply(controlRestart,'adjust_rest',null,{...binding(controlRestart),expectedTimerIdentity:timerIdentity(controlRestart),remainingSeconds:120});setCase('controlled-adjust',controlAdjust);
+const controlDismiss=setApply(controlAdjust,'dismiss_rest',null,{...binding(controlAdjust),expectedTimerIdentity:timerIdentity(controlAdjust)});setCase('controlled-dismiss',controlDismiss);
+setRefuse('stale-control',controlPause,'control_rest',null,'STALE_REST_TIMER',{expectedTimerIdentity:timerIdentity(adjusted),control:'resume'});
+setRefuse('double-pause',controlPause,'control_rest',null,'REST_CONTROL_STATE_CHANGED',{expectedTimerIdentity:timerIdentity(controlPause),control:'pause'});
+setRefuse('resume-running',controlResume,'control_rest',null,'REST_CONTROL_STATE_CHANGED',{expectedTimerIdentity:timerIdentity(controlResume),control:'resume'});
+setRefuse('controlled-stale-adjust',controlPause,'adjust_rest',null,'STALE_REST_TIMER',{...binding(controlPause),remainingSeconds:30});
+setCase('recovered-running',recovered);
+const pausedSample=sample(controlPause.lastEventAt-wall);
+const pausedRecovery=reviewWorkoutClockRecovery(controlPause,captureWorkoutClock(controlPause,pausedSample).anchor,boot,'restart_remaining');
+const recoveredControl=apply(controlPause,{type:'recover_clock',at:pausedRecovery.at,recovery:pausedRecovery,approved:true});setCase('recovered-paused',recoveredControl);
+const dismissRecovery=reviewWorkoutClockRecovery(state,anchor,boot,'dismiss_countdown');
+const recoveredDismiss=apply(state,{type:'recover_clock',at:dismissRecovery.at,recovery:dismissRecovery,approved:true});setCase('recovery-dismiss',recoveredDismiss);
+setRefuse('recovery-forged',state,'recover_clock',null,'INVALID_CLOCK_RECOVERY_EVENT',{at:recovery.at,recovery:{...recovery,remainingMs:recovery.remainingMs+1},approved:true});
+writeFileSync(setOut,['iron-ordinary-set-replay-tsv-v3',...setRows].join('\n')+'\n');
 console.log('IRON_WEB_SHARED_ORDINARY_SET_REPLAY '+setRows.length+'/'+setRows.length);

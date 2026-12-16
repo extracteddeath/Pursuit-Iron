@@ -3,17 +3,44 @@ package iron.portable
 // Deliberately narrow ordinary, pre-issued straight working-set projection.
 // The caller must separately establish issuance authority and exclude stock-
 // discovery, paired, strength, amplifier, omitted and supplemental rows.
-// No durable mutation or receipt publication. Rest controls are limited to
-// exact-source-v2 adjustment/dismissal, not controlled pause/recovery.
+// No durable mutation or receipt publication. Supports ordinary controlled rest and reviewed recovery only.
 data class OrdinaryIssuedRow(val id: String, val unit: String, val slotId: String, val position: Int,
     val loadHundredths: Long, val reps: Int, val rir: Int?, val restSeconds: Int)
 data class SetActual(val loadHundredths: Long, val reps: Int, val rir: Int?, val unit: String, val rirSource: String? = null)
 data class OrdinarySetEvent(val envelope: ReplayEventEnvelope, val rowId: String?, val actual: SetActual?,
     val before: SetActual? = null, val undoCorrectionId: String? = null, val sourceRowId: String? = null,
-    val startedAt: Long? = null, val expectedDeadline: Long? = null, val remainingSeconds: Int? = null)
+    val startedAt: Long? = null, val expectedDeadline: Long? = null, val remainingSeconds: Int? = null,
+    val expectedTimerIdentity: String? = null, val control: String? = null,
+    val recovery: OrdinaryRecovery? = null)
 data class OrdinarySetRow(val issued: OrdinaryIssuedRow, val status: String = "pending",
     val actual: SetActual? = null, val completedAt: Long? = null)
-data class OrdinaryRestTimer(val sourceRowId: String, val startedAt: Long, val deadline: Long)
+data class OrdinaryRestControl(val maximumMs: Long, val pausedRemainingMs: Long?, val revision: Long)
+data class OrdinaryRecovery(val status: String, val policyVersion: String, val workoutId: String,
+    val revision: Long, val previousEventAt: Long, val at: Long, val timerIdentity: String?,
+    val remainingMs: Long, val measuredElapsedTime: Boolean, val reason: String, val choice: String,
+    val wallMs: Long, val approved: Boolean)
+data class OrdinaryRestTimer(val sourceRowId: String, val startedAt: Long, val deadline: Long,
+    val control: OrdinaryRestControl? = null) {
+    fun remaining(at: Long): Long = control?.pausedRemainingMs ?: (deadline-at).coerceAtLeast(0)
+    fun identity(): String {
+        val suffix = control?.let { ",{\"maximumMs\":" + it.maximumMs + ",\"pausedRemainingMs\":" + it.pausedRemainingMs + ",\"revision\":" + it.revision + "}" } ?: ""
+        return "[" + jsonQuote(sourceRowId) + "," + startedAt + "," + deadline + ",null" + suffix + "]"
+    }
+}
+private fun jsonQuote(value: String): String = buildString {
+    append('"')
+    for (c in value) when(c) {
+        '"' -> append("\\\"")
+        '\\' -> append("\\\\")
+        '\b' -> append("\\b")
+        '\u000c' -> append("\\f")
+        '\n' -> append("\\n")
+        '\r' -> append("\\r")
+        '\t' -> append("\\t")
+        else -> if(c.code < 32) append("\\u"+c.code.toString(16).padStart(4,'0')) else append(c)
+    }
+    append('"')
+}
 data class OrdinaryReceiptSet(val position: Int, val status: String, val loadHundredths: Long?, val reps: Int?, val rir: Int?)
 data class OrdinaryReceiptCore(val slotId: String, val unit: String, val sessionRevision: Long,
     val completedAt: Long, val sets: List<OrdinaryReceiptSet>)
@@ -37,6 +64,8 @@ fun replayOrdinarySets(snapshot: ReplayEnvelope, issued: List<OrdinaryIssuedRow>
         return refuse("INVALID_ORDINARY_ISSUANCE")
     var timer: OrdinaryRestTimer? = null
     var finishedAt: Long? = null
+    var retainedMaximum = 0L
+    var previousAt = snapshot.issuedAt
     val rows = issued.map { OrdinarySetRow(it) }.toMutableList()
     val indices = issued.mapIndexed { i, row -> row.id to i }.toMap()
     fun valid(a: SetActual?, unit: String) = a != null && a.loadHundredths in 0..500000 &&
@@ -46,12 +75,15 @@ fun replayOrdinarySets(snapshot: ReplayEnvelope, issued: List<OrdinaryIssuedRow>
         val e = event.envelope
         val index = event.rowId?.let { indices[it] }
         val row = index?.let { rows[it] }
+        val priorAt = previousAt
+        previousAt = e.at
         when (e.type) {
             "complete" -> {
                 if (row == null || row.status != "pending" || !valid(event.actual,row.issued.unit))
                     return refuse("INVALID_COMPLETION")
                 rows[index!!] = row.copy(status="performed",actual=event.actual,completedAt=e.at)
-                timer = if (row.issued.restSeconds == 0) null else OrdinaryRestTimer(row.issued.id,e.at,e.at+row.issued.restSeconds*1000L)
+                retainedMaximum = row.issued.restSeconds*1000L
+                timer = if (retainedMaximum == 0L) null else OrdinaryRestTimer(row.issued.id,e.at,e.at+retainedMaximum)
             }
             "skip" -> {
                 if (row == null || row.status != "pending") return refuse("INVALID_SKIP")
@@ -70,14 +102,58 @@ fun replayOrdinarySets(snapshot: ReplayEnvelope, issued: List<OrdinaryIssuedRow>
             "adjust_rest", "dismiss_rest" -> {
                 val current = timer
                 if (current == null || current.sourceRowId != event.sourceRowId ||
-                    current.startedAt != event.startedAt || current.deadline != event.expectedDeadline)
+                    current.startedAt != event.startedAt || current.deadline != event.expectedDeadline ||
+                    (current.control != null && current.identity() != event.expectedTimerIdentity))
                     return refuse(if (e.type == "adjust_rest") "STALE_REST_TIMER" else "STALE_REST_SOURCE")
                 if (e.type == "dismiss_rest") timer = null
                 else {
                     val seconds = event.remainingSeconds
                     if (seconds == null || seconds !in 0..900) return refuse("INVALID_REST_ADJUSTMENT")
-                    timer = if (seconds == 0) null else current.copy(deadline=e.at+seconds*1000L)
+                    val ms = seconds*1000L
+                    retainedMaximum = maxOf(retainedMaximum,ms)
+                    timer = if (seconds == 0) null else current.copy(deadline=e.at+ms,
+                        control=current.control?.let { OrdinaryRestControl(maxOf(it.maximumMs,ms),
+                            if(it.pausedRemainingMs == null) null else ms,e.expectedRevision+1) })
                 }
+            }
+            "control_rest" -> {
+                val current = timer
+                if (current == null || current.identity() != event.expectedTimerIdentity)
+                    return refuse("STALE_REST_TIMER")
+                val command = event.control
+                if (command !in setOf("pause","resume","restart")) return refuse("INVALID_REST_CONTROL")
+                val maximum = current.control?.maximumMs ?: retainedMaximum
+                if(maximum !in 1..900000) return refuse("REST_MAXIMUM_UNRESOLVED")
+                val remaining = current.remaining(e.at)
+                val paused = current.control?.pausedRemainingMs != null
+                if(command == "pause" && (paused || remaining <= 0) || command == "resume" && !paused)
+                    return refuse("REST_CONTROL_STATE_CHANGED")
+                val ms = if(command == "restart") maximum else remaining
+                if(ms !in 1..maximum) return refuse("REST_CONTROL_RANGE")
+                val hold = command == "pause" || command == "restart" && paused
+                timer = current.copy(deadline=e.at+ms,control=OrdinaryRestControl(maximum,
+                    if(hold) ms else null,e.expectedRevision+1))
+            }
+            "recover_clock" -> {
+                val q = event.recovery
+                val current = timer
+                val remaining = current?.remaining(priorAt) ?: 0L
+                if(q == null || !q.approved || q.status != "workout_clock_recovery_review" ||
+                    q.policyVersion != "clock-recovery-v1" || q.workoutId != snapshot.workoutId ||
+                    q.revision != e.expectedRevision || q.previousEventAt != priorAt || q.at != e.at ||
+                    q.timerIdentity != current?.identity() || q.remainingMs != remaining ||
+                    remaining !in 0..900000 || q.measuredElapsedTime ||
+                    q.reason !in setOf("LEGACY_CLOCK_ANCHOR_MISSING","CLOCK_TIMEBASE_CHANGED_REVIEW_REQUIRED","MONOTONIC_CLOCK_ROLLBACK") ||
+                    q.choice !in setOf("restart_remaining","dismiss_countdown") ||
+                    q.wallMs !in 1..(9007199254740991L-900000) || e.at != maxOf(priorAt,q.wallMs))
+                    return refuse("INVALID_CLOCK_RECOVERY_EVENT")
+                timer = if(q.choice == "restart_remaining" && current != null && remaining > 0)
+                    current.copy(startedAt=e.at,deadline=e.at+remaining,
+                        control=current.control?.copy(revision=e.expectedRevision+1)) else null
+                retainedMaximum = timer?.control?.maximumMs ?: remaining
+            }
+            "pause_workout_duration", "resume_workout_duration", "reset_workout_duration" -> {
+                if(event.rowId != null || event.actual != null) return refuse("INVALID_WORKOUT_DURATION_CONTROL")
             }
             "finish" -> {
                 if (rows.any { it.status == "pending" }) return refuse("PENDING_ROWS_REQUIRE_RESOLUTION")

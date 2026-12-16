@@ -1,0 +1,40 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {draftCovers,draftEntry,draftTarget,putProgramDraft,changeDraftScope,exactProgramEditDiff,programDraftSourceMatches} from './program-editor-draft.mjs';
+
+const row=(sets,rir,exerciseId='curl')=>({slotId:'slot',exerciseId,sets,prescription:{reps:[8,12],rir,restSeconds:90,progressionMethod:'double'}});
+const block=[row(3,3),row(4,2),row(5,1)].map((e,i)=>({id:'w'+i,sessions:[{dayId:'d1',exercises:[e]}]}));
+const e=i=>block[i].sessions[0].exercises[0];
+test('later-week steppers preserve anchor-relative changes and explicit non-overlapping scope',()=>{
+    let ds=putProgramDraft([],block,block[0],'d1',e(0),{sets:4,rir:2},'Curl');
+    assert.equal(draftTarget(ds[0],block,block[1],e(1)).sets,5);
+    ds=putProgramDraft(ds,block,block[1],'d1',e(1),{sets:6,rir:2},'Curl');
+    assert.equal(ds.length,1);assert.equal(ds[0].weekId,'w0');
+    assert.deepEqual(block.map((w,i)=>draftTarget(ds[0],block,w,e(i)).sets),[5,6,7]);
+    assert.deepEqual(block.map((w,i)=>draftTarget(ds[0],block,w,e(i)).rir),[3,2,1]);
+    ds=changeDraftScope(ds,block,ds[0],'week');
+    ds=putProgramDraft(ds,block,block[2],'d1',e(2),{sets:4},'Curl');
+    assert.equal(ds.length,2);assert.equal(ds[1].scope,'week');
+    assert.equal(draftEntry(ds,block,block[1],'d1','slot'),undefined);
+    assert.equal(changeDraftScope(ds,block,ds[0],'block'),null);
+    assert.equal(draftCovers({...ds[0],weekId:'missing'},block[1],block),false);
+    assert.equal(draftTarget(ds[1],block,block[2],row(5,1,'replacement')),null);
+    console.log('M3E_PROGRAM_DRAFT_SCOPES',JSON.stringify({relative:true,independent:true,overlapRefused:true,missingAnchorRefused:true,replacedSlotRefused:true}));
+});
+test('reviewed edit diff binds exact day, week, slot, method and rest; source guards reject changed selection',()=>{
+    const q={weekId:'w0',dayId:'d1',slotId:'slot',sets:4,reps:[8,12],rir:2,method:'dynamic'};
+    const st={operation:'edit_program_prescription',prescriptionEdit:q};
+    const diff={kind:'program_prescription',weekId:q.weekId,dayId:q.dayId,slotId:q.slotId,from:{method:'double'},to:{sets:4,reps:[8,12],rir:2,method:'dynamic'}};
+    assert.equal(exactProgramEditDiff(diff,st),true);
+    assert.equal(exactProgramEditDiff({...diff,dayId:'d2'},st),false);
+    assert.equal(exactProgramEditDiff({...diff,to:{...diff.to,method:'double'}},st),false);
+    const rest={operation:'edit_program_rest',restEdit:{weekId:'w0',dayId:'d1',slotId:'slot',restSeconds:120}};
+    assert.equal(exactProgramEditDiff({kind:'program_rest',weekId:'w0',dayId:'d1',slotId:'slot',to:120},rest),true);
+    assert.equal(exactProgramEditDiff({kind:'program_rest',weekId:'w1',dayId:'d1',slotId:'slot',to:120},rest),false);
+    const src={planId:'p1',planRevision:2,workspaceRevision:5};
+    const s={workspaceRevision:5,view:{plan:{id:'p1',revision:2}}};
+    assert.equal(programDraftSourceMatches(s,src),true);
+    for(const x of [{...s,workspaceRevision:6},{...s,selectionLocked:true},{...s,view:{plan:{id:'p2',revision:2}}},{...s,view:{plan:{id:'p1',revision:3}}}])
+        assert.equal(programDraftSourceMatches(x,src),false);
+    console.log('M3E_PROGRAM_EXACT_EDIT_IDENTITY',JSON.stringify({day:true,week:true,method:true,rest:true,staleRefused:true,selectionRefused:true}));
+});

@@ -135,3 +135,33 @@ test('logger clock values freeze at committed evidence until exact monotonic pro
     assert.equal(p.left,30);assert.equal(p.over,false);assert.equal(p.progress,0.5);
     console.log('M3E_LOGGER_MONOTONIC_VALUES',JSON.stringify({exact:true,staleFrozen:true,overtime:true,pausedRest:true}));
 });
+
+test('weekly volume uses exact dated sessions, archived dose, skipped sessions and extra actuals',async()=>{
+    const {weeklyVolume,volumeWindow}=await import('./weekly-volume.mjs');
+    const sess=(sets)=>({dayId:'d',exercises:[{sets}]});
+    const w=(id,sets)=>({id,sessions:[sess(sets)]});
+    const plan={id:'p',archivedBlocks:[{weeks:[w('w1',12)]}],weeks:[w('w2',6),w('w3',10)],
+        calendar:{mode:'strict',entries:[
+            {weekId:'w1',dayId:'d',date:'2026-11-30',status:'completed'},
+            {weekId:'w2',dayId:'d',date:'2026-12-07',status:'skipped'},
+            {weekId:'w3',dayId:'d',date:'2026-12-15',status:'planned'}]}};
+    const actual=(id,completedDate,planId,sets,freestyle=false)=>({workoutId:id,completedDate,planId,freestyle,
+        rows:[...Array.from({length:sets},()=>({kind:'working',status:'performed',actual:{reps:8}})),
+            {kind:'warmup',status:'performed',actual:{}},{kind:'extension',status:'performed',actual:{}},{kind:'working',status:'skipped'}]});
+    const history={status:'training_history_ready',hasMore:false,workouts:[
+        actual('a','2026-12-01','p',9),actual('b','2026-12-08','other',4),actual('c','2026-12-14','p',7),actual('d','2026-12-14',null,3,true)]};
+    const out=weeklyVolume({today:'2026-12-16',plan,history,weeks:4});
+    assert.equal(out.status,'weekly_volume_ready');assert.equal(out.scope,'selected_program');
+    assert.deepEqual(out.rows.map(r=>[r.date,r.planned,r.actual,r.extraActual,r.skippedPlanned]),
+        [['2026-11-23',null,0,0,0],['2026-11-30',12,9,0,0],['2026-12-07',6,0,4,6],['2026-12-14',10,7,3,0]]);
+    const flex=weeklyVolume({today:'2026-12-16',plan:{...plan,calendar:{...plan.calendar,mode:'flexible'}},history,weeks:4});
+    assert.ok(flex.rows.every(r=>r.planned===null));
+    const noPlan=weeklyVolume({today:'2026-12-16',history,weeks:4});
+    assert.deepEqual(noPlan.rows.map(r=>r.actual),[0,9,4,10]);assert.ok(noPlan.rows.every(r=>r.planned===null));
+    assert.equal(weeklyVolume({today:'2026-12-16',plan,history:{...history,hasMore:true}}).reason,'COMPLETE_DATED_HISTORY_REQUIRED');
+    assert.equal(weeklyVolume({today:'2026-12-16',plan,history:{...history,workouts:[history.workouts[0],history.workouts[0]]}}).reason,'INVALID_REPLAYED_HISTORY');
+    const gap=weeklyVolume({today:'2026-12-16',plan:{...plan,calendar:{...plan.calendar,entries:plan.calendar.entries.filter(e=>e.weekId!=='w2')}},history,weeks:4});
+    assert.equal(gap.rows[2].planned,0);assert.equal(gap.rows[0].planned,null);
+    assert.deepEqual(volumeWindow('2026-11-02',2),{from:'2026-10-26',to:'2026-11-02',weeks:['2026-10-26','2026-11-02']});
+    console.log('M3E_EXACT_WEEKLY_VOLUME',JSON.stringify({planned:[null,12,6,10],actual:[0,9,0,7],extra:[0,0,4,3],knownZero:true,flexibleUnknown:true,partialRefused:true}));
+});

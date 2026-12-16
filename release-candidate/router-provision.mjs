@@ -7,14 +7,14 @@ import {join} from 'node:path';
 import {verifyPackage,sha256} from './package-integrity.mjs';
 import {documentRouterSource} from './document-router-rehearsal.mjs';
 
-export function provisionTrustedRouter({incumbentRoot,candidateRoot,publicKey,origin,sourceCommit}){
+export function provisionTrustedRouter({incumbentRoot,candidateRoot,publicKey,origin,sourceCommit,incumbentSourceCommit=sourceCommit,candidateSourceCommit=sourceCommit}){
     const u=new URL(origin);
     if(u.origin!==origin||u.protocol!=='http:'||!['localhost','127.0.0.1','[::1]'].includes(u.hostname))
         throw Error('LOCAL_ROUTER_PROVISION_REQUIRED');
-    if(!/^[a-f0-9]{40}$/.test(sourceCommit??''))throw Error('EXACT_SOURCE_COMMIT_REQUIRED');
+    if(!/^[a-f0-9]{40}$/.test(incumbentSourceCommit??'')||!/^[a-f0-9]{40}$/.test(candidateSourceCommit??''))throw Error('EXACT_SOURCE_COMMIT_REQUIRED');
     const pinnedKey=[...createPublicKey(publicKey).export({type:'spki',format:'der'})];
-    const incumbent=verifyPackage(incumbentRoot,publicKey,{origin,channel:'stable',sourceCommit});
-    const candidate=verifyPackage(candidateRoot,publicKey,{origin,channel:'experimental',sourceCommit});
+    const incumbent=verifyPackage(incumbentRoot,publicKey,{origin,channel:'stable',sourceCommit:incumbentSourceCommit});
+    const candidate=verifyPackage(candidateRoot,publicKey,{origin,channel:'experimental',sourceCommit:candidateSourceCommit});
     if(!Number.isSafeInteger(incumbent.sequence)||!Number.isSafeInteger(candidate.sequence)||
         incumbent.sequence<1||candidate.sequence<=incumbent.sequence||incumbent.workspaceSchema!==1||
         candidate.workspaceSchema!==1||!candidate.readableWorkspaceSchemas?.includes(incumbent.workspaceSchema))

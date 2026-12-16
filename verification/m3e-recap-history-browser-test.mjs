@@ -306,9 +306,9 @@ try{
         if(saved.status!=='training_ready')throw Error(JSON.stringify(saved));
         const after=await store.read();a.unmount();
         if(!after.activeWorkout.timer)throw Error('Expected ordinary rest countdown');
-        let elapsedMs=0;const wall=after.activeWorkout.lastEventAt+120000,timebaseId=crypto.randomUUID();
+        let elapsedMs=0,wallDrift=0;const wall=after.activeWorkout.lastEventAt+120000,timebaseId=crypto.randomUUID();
         const cold=createTrainingScreenSession(controller,{newId:()=>crypto.randomUUID(),today:()=> '2026-12-15',
-            clock:()=>({timebaseId,wallMs:wall+elapsedMs,elapsedMs})});
+            clock:()=>({timebaseId,wallMs:wall+elapsedMs+wallDrift,elapsedMs})});
         const coldScreen=await cold.read(),clockBefore=await cold.reviewClock();
         const b=new WorkoutAdapter({session:cold,screen:coldScreen,params:{},refresh:()=>cold.read()});
         let delivered=0;b.deliverRestAlert=()=>{delivered++;};
@@ -316,7 +316,20 @@ try{
         const recovered=await b.recover();
         if(!recovered)throw Error(JSON.stringify(b.lastResult));
         const projected=await cold.reviewClock(),recoveredStore=await store.read();
-        elapsedMs=61000;
+        // Exercise the existing board's numeric binding with a real engine
+        // projection: a wall jump must not consume remaining measured rest.
+        elapsedMs=15000;wallDrift=3600000;
+        const beforeDisplay=await store.read();
+        await b.restAlert();
+        const {loggerClockValues}=await import('/ui-next/models/logger-clock.mjs');
+        const values=loggerClockValues(b.active,b.screen.workspaceRevision,b.clockProjection);
+        const board=b.renderVals();
+        const display={remaining:values.left,boardRest:board.restTxt,boardElapsed:board.elapsed,
+            wallDiscontinuity:b.clockProjection?.wallDiscontinuity,over:values.over,
+            readOnly:JSON.stringify(beforeDisplay)===JSON.stringify(await store.read())};
+        if(display.remaining!==45||display.boardRest!=='0:45'||display.wallDiscontinuity!==true||
+            display.over||!display.readOnly)throw Error(JSON.stringify(display));
+        elapsedMs=61000;wallDrift=0;
         let reviewEntered,reviewRelease,ackCalls=0;
         const reviewStarted=new Promise(r=>{reviewEntered=r;}),reviewHold=new Promise(r=>{reviewRelease=r;});
         const delayed={...cold,reviewClock:async()=>{const r=await cold.reviewClock();reviewEntered(r);await reviewHold;return r;},
@@ -337,11 +350,14 @@ try{
             beforeRecoveryDelivery,recovered,remaining:projected.remainingSeconds,
             actualPreserved:JSON.stringify(after.activeWorkout.rows)===JSON.stringify(recoveredStore.activeWorkout.rows),
             staleAckCalls:ackCalls,delivered,ackRevisionDelta:final.revision-beforeAck.revision,
-            noRepeatedDue:!afterAck.restAlert,finalPerformed:final.activeWorkout.rows.filter(r=>r.kind==='working'&&r.status==='performed').length};
+            display,noRepeatedDue:!afterAck.restAlert,finalPerformed:final.activeWorkout.rows.filter(r=>r.kind==='working'&&r.status==='performed').length};
     });
     assert.deepEqual(reliability,{oneEvent:true,duplicate:'busy',busyNotSuccess:true,performed:1,firstRevisionDelta:1,
         clockRefused:true,beforeRecoveryDelivery:0,recovered:true,remaining:60,actualPreserved:true,staleAckCalls:0,
-        delivered:1,ackRevisionDelta:1,noRepeatedDue:true,finalPerformed:1});
+        delivered:1,ackRevisionDelta:1,display:reliability.display,noRepeatedDue:true,finalPerformed:1});
+    assert.equal(reliability.display.boardRest,'0:45');
+    assert.equal(reliability.display.readOnly,true);
+    console.log('M3E_LOGGER_MONOTONIC_BOARD',JSON.stringify(reliability.display));
     console.log('M3E_LOGGER_COLD_REST_DUPLICATE',JSON.stringify(reliability));
 
 }finally{await browser?.close();await new Promise(r=>server.close(r));}

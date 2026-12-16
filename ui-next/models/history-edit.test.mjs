@@ -25,3 +25,17 @@ test('historical correction drafts refuse different source and workspace revisio
     assert.equal(matchesPendingCorrections(source,9),false);
     clearPendingCorrections();
 });
+
+test('identical replacement draft has a distinct owner and refuses obsolete cancellation',()=>{
+    const edits={row:{w:'25'}},revision={workoutRevision:4,workspaceRevision:9};
+    assert.equal(setPendingCorrections('source',edits,revision),true);
+    const old=pendingCorrections.generation;
+    assert.equal(setPendingCorrections('source',edits,revision),true);
+    const current=pendingCorrections.generation;
+    assert.notEqual(old,current);
+    assert.equal(clearPendingCorrections(old),false);
+    assert.equal(pendingCorrections.generation,current);
+    assert.equal(matchesPendingCorrections({workoutId:'source',revision:4},9),true);
+    assert.equal(clearPendingCorrections(current),true);
+    assert.equal(matchesPendingCorrections({workoutId:'source',revision:4},9),false);
+});

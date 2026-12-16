@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {rankExercises,recordedRowScope,recordedScopeTrends} from './discovery-trends.mjs';
+import {rankExercises,recordedRowScope,recordedScopeTrends,civilMonday,readCompleteScopedHistory} from './discovery-trends.mjs';
 const exercise=(id,name,equipment,muscles,extra={})=>({id,name,equipment,muscles,...extra});
 test('exercise search ranks exact compound terms, aliases, custom identity and international names',()=>{
     const a=exercise('db_curl','Dumbbell Curl',['dumbbell'],{biceps:{role:'primary',credit:1}});
@@ -37,4 +37,42 @@ test('recorded trends separate exact unit, equipment, gym and attachment and ign
     assert.equal(recordedRowScope(row(30,'unknown')),null);
     assert.equal(recordedRowScope({...row(30),identity:{exerciseId:'curl'}}),null);
     console.log('M3E_DISCOVERY_SCOPED_TRENDS',JSON.stringify({ranked:true,scopes:r.length,comparableSeries:2,readOnly:true}));
+});
+
+test('civil-week identity stays stable on both daylight saving weekends',()=>{
+    const old=process.env.TZ;
+    try{
+        process.env.TZ='America/New_York';
+        for(const [mon,sun,next] of [[new Date(2026,2,2),new Date(2026,2,8,23,59),new Date(2026,2,9)],
+            [new Date(2026,9,26),new Date(2026,10,1,23,59),new Date(2026,10,2)]]){
+            assert.equal(civilMonday(mon.getTime()),mon.getTime());
+            assert.equal(civilMonday(sun.getTime()),mon.getTime());
+            assert.equal(civilMonday(next.getTime()),next.getTime());
+        }
+        assert.equal(civilMonday(NaN),null);
+    }finally{if(old===undefined)delete process.env.TZ;else process.env.TZ=old;}
+});
+test('scoped history reads beyond 300 without truncation and refuses ambiguous pagination',async()=>{
+    const rows=Array.from({length:357},(_,i)=>({workoutId:'w'+i}));
+    const offsets=[];
+    const r=await readCompleteScopedHistory(async(off,limit)=>{
+        offsets.push(off);return {status:'training_history_ready',workouts:rows.slice(off,off+limit),hasMore:off+limit<rows.length};
+    });
+    assert.deepEqual(r.workouts,rows);
+    assert.deepEqual(offsets,[0,50,100,150,200,250,300,350]);
+    const stale={status:'training_history_unresolved',reason:'WORKSPACE_REVISION_STALE'};
+    assert.equal(await readCompleteScopedHistory(async off=>off===0?{status:'training_history_ready',workouts:rows.slice(0,50),hasMore:true}:stale),stale);
+    const duplicate=await readCompleteScopedHistory(async()=>({status:'training_history_ready',workouts:[rows[0]],hasMore:true}));
+    assert.equal(duplicate.reason,'HISTORY_PAGE_DUPLICATE_OR_INVALID_ID');
+    assert.equal(duplicate.workouts,undefined);
+    const empty=await readCompleteScopedHistory(async()=>({status:'training_history_ready',workouts:[],hasMore:true}));
+    assert.equal(empty.reason,'HISTORY_PAGE_INVALID');
+    let current=true,resolve,calls=0;
+    const oldRead=readCompleteScopedHistory(()=>{calls++;return new Promise(r=>{resolve=r;});},{isCurrent:()=>current});
+    current=false;
+    const newRead=await readCompleteScopedHistory(async()=>({status:'training_history_ready',workouts:[rows[356]],hasMore:false}));
+    resolve({status:'training_history_ready',workouts:rows.slice(0,50),hasMore:true});
+    assert.equal((await oldRead).reason,'HISTORY_READ_SUPERSEDED');
+    assert.equal(calls,1);assert.deepEqual(newRead.workouts,[rows[356]]);
+    console.log('M3E_SCOPED_HISTORY_COMPLETE',JSON.stringify({workouts:r.workouts.length,pages:offsets.length,staleRefused:true,duplicateRefused:true,superseded:true}));
 });

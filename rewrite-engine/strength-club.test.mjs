@@ -147,10 +147,39 @@ test('batched logger history returns exact sparse visits and canonical records f
     const limited=await controller.readLoggerHistory(request);
     assert.equal(limited.byScope[scope].best,null);assert.equal(limited.byScope[scope].sessions.length,4);
     assert.equal(limited.performanceReplays,1);assert.equal(limited.replayedVisits,0);assert.equal(limited.reusedVisits,4);assert.notEqual(limited.cacheHit,true);
+    // Full performance failure on an unrelated scope must withhold all-time
+    // bests but must not destroy independently verifiable scoped recent visits.
+    const unrelated=w.finishedWorkouts[5].rows.find(r=>r.kind==='working');
+    const oldLoad=unrelated.actual.load;unrelated.actual.load=999;
+    const fallback=await controller.readLoggerHistory(request);
+    assert.equal(fallback.status,'logger_history_ready');assert.equal(fallback.byScope[scope].best,null);
+    assert.equal(fallback.reusedVisits,0);assert.equal(fallback.replayedVisits,4);
+    assert.equal(fallback.byScope[scope].sessions.length,4);
+    unrelated.actual.load=oldLoad;
     w.finishedWorkouts[0].rows.find(r=>r.kind==='working').actual.load=999;
     const corrupt=await controller.readLoggerHistory(request);
     assert.equal(corrupt.reason,'LOGGER_HISTORY_REPLAY_REQUIRED');
     console.log('M3E_LOGGER_EXACT_SNAPSHOT_CACHE',JSON.stringify({history:130,ms:Math.round(cachedMs*100)/100,cacheHit:true,performanceReplays:0,visitsReplayed:0,detached:true,sameRevisionCoverageInvalidated:true,tamperRefused:true}));
     assert.equal(writes,0);
     console.log('M3E_BATCHED_LOGGER_HISTORY',JSON.stringify({history:130,visits:4,best:140,oneRead:true,onePerformanceReplay:true,reusedVisits:result.reusedVisits,additionalReplays:result.replayedVisits,ms:Math.round(ms*100)/100,staleRefused:true,unknownBestWithheld:true,writes}));
+});
+
+test('logger cold replay retention is bounded across a dense exact-scope history',async()=>{
+    const {createBrowserTrainingController}=await import('./browser-training-controller.mjs');
+    const finishedWorkouts=Array.from({length:130},(_,i)=>workout(i+1,'barbell_bench',100,5));
+    const active=issueWorkout({workoutId:'dense-active',planRevision:'p',issuedAt:13100000,
+        exercises:[{identity:{exerciseId:'barbell_bench',slotId:'lift',gymId:'gym',equipmentInstanceId:'rack',attachmentId:'none'},unit:'lb',
+            progressionContext:{phase:'hypertrophy_accumulation',method:'double',sets:1,reps:[6,10],rir:2},
+            targets:[{kind:'working',load:120,reps:8,rir:2,unit:'lb',restSeconds:90,owner:'prescription'}]}]});
+    assert.equal(active.status,'session_ready');
+    const w={revision:10,plans:[],history:[],coachingReceipts:[],finishedWorkouts,activeWorkout:active.state};
+    let writes=0;const controller=createBrowserTrainingController({read:async()=>structuredClone(w),compareAndSwap:async()=>{writes++;return false;}});
+    const q={workspaceRevision:10,workoutId:active.state.workoutId,workoutRevision:active.state.revision};
+    const t=performance.now(),r=await controller.readLoggerHistory(q),ms=performance.now()-t;
+    const scope=JSON.stringify(['barbell_bench','gym','rack','none','lb']);
+    assert.equal(r.status,'logger_history_ready');assert.equal(r.retainedReplayStates,4);
+    assert.equal(r.reusedVisits,4);assert.equal(r.replayedVisits,0);assert.equal(r.examined,4);
+    assert.deepEqual(r.byScope[scope].sessions.map(s=>s.workoutId),['club:130','club:129','club:128','club:127']);
+    assert.equal(r.byScope[scope].best,116.67);assert.equal(writes,0);
+    console.log('M3E_LOGGER_DENSE_BOUNDED_REUSE',JSON.stringify({history:130,retained:r.retainedReplayStates,reused:r.reusedVisits,extraReplays:r.replayedVisits,ms:Math.round(ms*100)/100,writes}));
 });

@@ -47,3 +47,18 @@ export function programDraftSourceMatches(screen,source){
     const p=screen?.view?.plan;
     return !!p&&p.id===source.planId&&screen.workspaceRevision===source.workspaceRevision&&p.revision===source.planRevision&&!screen.selectionLocked;
 }
+
+// Exact draft preview, preserving the canonical per-week phase and prescription.
+// This describes requested values only: a phase's engine policy and audit
+// still decide whether they may be saved.
+export function programDraftPreview(d,block){
+    return block.filter(w=>draftCovers(d,w,block)).map(w=>{
+        const day=w.sessions.find(s=>s.dayId===d.dayId),e=day?.exercises.find(x=>x.slotId===d.slotId);
+        const to=draftTarget(d,block,w,e);
+        if(!to)return {weekId:w.id,week:w.absoluteWeek,phase:w.phase,status:'unavailable'};
+        const p=e.prescription,from={sets:e.sets,reps:[...p.reps],rir:p.rir,rest:p.restSeconds,method:p.progressionMethod};
+        const base=block.find(x=>x.id===d.weekId)?.sessions.find(s=>s.dayId===d.dayId)?.exercises.find(x=>x.slotId===d.slotId);
+        const rawRir=d.values.rir!=null?p.rir+d.values.rir-base.prescription.rir:p.rir;
+        return {weekId:w.id,week:w.absoluteWeek,phase:w.phase,status:'requested',from,to:{...to,reps:[...to.reps]},rirFloored:rawRir<0};
+    });
+}

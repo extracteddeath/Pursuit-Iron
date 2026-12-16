@@ -967,15 +967,20 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             }
             return result;
         }),
-        readTodayOutlook:({workspaceRevision,planId,planRevision,sessionId}={})=>exclusive(async()=>{
-            const current=await read(),date=today();
-            const matches=s=>s?.status==='training_screen_ready'&&!s.selectionLocked&&
-                s.workspaceRevision===workspaceRevision&&s.selectedPlanId===planId&&
-                s.view?.planRevision===planRevision&&s.view?.calendar?.next?.id===sessionId&&s.view?.calendar?.today===date;
-            if(!matches(current))return refuse('TODAY_OUTLOOK_VIEW_STALE_OR_ACTIVE');
-            const result=await controller.readTodayOutlook({workspaceRevision,planId,planRevision,sessionId,today:date});
-            return matches(await read())&&today()===date?result:refuse('TODAY_OUTLOOK_VIEW_STALE_OR_ACTIVE');
-        }),
+        // Background Today analysis must not occupy the command lane or
+        // overwrite screen selection after navigation. The controller checks
+        // the complete saved snapshot; the session checks the visible source.
+        readTodayOutlook:async({workspaceRevision,planId,planRevision,sessionId}={})=>{
+            try{
+                const date=today();
+                const matches=s=>s?.status==='training_screen_ready'&&!s.selectionLocked&&
+                    s.workspaceRevision===workspaceRevision&&s.selectedPlanId===planId&&
+                    s.view?.planRevision===planRevision&&s.view?.calendar?.next?.id===sessionId&&s.view?.calendar?.today===date;
+                if(pending||!matches(screen))return refuse('TODAY_OUTLOOK_VIEW_STALE_OR_ACTIVE');
+                const result=await controller.readTodayOutlook({workspaceRevision,planId,planRevision,sessionId,today:date});
+                return !pending&&matches(screen)&&today()===date?result:refuse('TODAY_OUTLOOK_VIEW_STALE_OR_ACTIVE');
+            }catch(error){return refuse(error?.code??error?.message??'TODAY_OUTLOOK_READ_FAILED');}
+        },
         readTodayReadiness:async({workspaceRevision,planId,planRevision,sessionId}={})=>{
             if(pending)return refuse('TRAINING_COMMAND_PENDING');
             try{

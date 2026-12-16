@@ -7,16 +7,16 @@
 // Deleting a workout has no engine command (ENGINE-HANDOFF), so it isn't offered.
 import {Adapter} from '../board.js';
 import {exerciseName,sessionTitle} from '../models/today.mjs';
-import {pendingCorrections,clearPendingCorrections,historyCorrectionDraft} from '../models/history-edit.mjs';
+import {pendingCorrections,clearPendingCorrections,historyCorrectionDraft,matchesPendingCorrections} from '../models/history-edit.mjs';
 
 const num=n=>Number.isInteger(n)?String(n):String(Number(Number(n).toFixed(2)));
 const words=r=>String(r??'').toLowerCase().replace(/_/g,' ');
 
 export class HistoryEditAdapter extends Adapter{
-    constructor(ctx){super(ctx);this.state={reviews:null,msg:null,saving:false,toast:''};this.w=null;}
+    constructor(ctx){super(ctx);this.state={reviews:null,msg:null,saving:false,toast:''};this.w=null;this.sourceWorkspaceRevision=null;this.reviewRevision=null;this.reviewedDraft=null;}
     mount(){void this.load();}
     changes(){
-        const w=this.w;if(!w||pendingCorrections.workoutId!==w.workoutId)return [];
+        const w=this.w;if(!matchesPendingCorrections(w,this.sourceWorkspaceRevision))return [];
         return Object.entries(pendingCorrections.edits).map(([rowId,ed])=>{const row=w.rows.find(r=>r.id===rowId);if(!row?.actual)return null;
             const draft=historyCorrectionDraft(row.actual,ed);
             if(draft.reason)return {row,actual:row.actual,invalid:draft.reason};
@@ -24,32 +24,53 @@ export class HistoryEditAdapter extends Adapter{
     }
     async review(c){
         if(c.invalid)return {status:'history_correction_unresolved',reason:c.invalid};
-        return this.run(()=>this.session.reviewHistoryCorrection({workspaceRevision:this.screen.workspaceRevision,workoutId:this.w.workoutId,
+        return this.run(()=>this.session.reviewHistoryCorrection({workspaceRevision:this.reviewRevision,workoutId:this.w.workoutId,
             workoutRevision:this.w.revision,rowId:c.row.id,actual:c.actual}),{refresh:false});
     }
     async load(){
         const id=this.ctx.params?.workoutId;
         const h=await this.fetch(rev=>this.session.readHistory({workspaceRevision:rev,limit:1,filter:{workoutId:id}}));
-        this.w=h?.status==='training_history_ready'?h.workouts[0]??null:null;
-        const reviews=[];for(const c of this.changes())reviews.push({c,r:await this.review(c)});
+        this.w=h?.status==='training_history_ready'?h.workouts.find(w=>w.workoutId===id)??null:null;
+        this.sourceWorkspaceRevision=this.reviewRevision=h?.workspaceRevision??null;
+        this.reviewedDraft=null;
+        if(!matchesPendingCorrections(this.w,this.sourceWorkspaceRevision)){
+            this.setState({reviews:[],msg:{t:'Workout or history changed. Reopen the workout and review your edits again.',err:true}});return;
+        }
+        const draft=JSON.stringify(pendingCorrections),reviews=[];
+        for(const c of this.changes())reviews.push({c,r:await this.review(c)});
+        this.reviewedDraft=draft;
         this.setState({reviews});
     }
     async save(){
         if(this.state.saving)return;
         const changes=this.changes();
-        if(!changes.length||changes.some(c=>c.invalid)||this.state.reviews?.some(x=>x.r?.status!=='history_correction_review')){
+        if(!changes.length||changes.some(c=>c.invalid)||this.reviewedDraft!==JSON.stringify(pendingCorrections)||
+            this.state.reviews?.length!==changes.length||this.state.reviews.some(x=>x.r?.status!=='history_correction_review')){
             this.setState({msg:{t:'Review valid weight and reps before saving.',err:true}});return;
         }
         this.setState({saving:true});
         let n=0;
+        const current=await this.fetch(rev=>this.session.readHistory({workspaceRevision:rev,limit:1,filter:{workoutId:this.w.workoutId}}));
+        if(current?.status!=='training_history_ready'||!matchesPendingCorrections(current.workouts?.[0],current.workspaceRevision)||
+            this.reviewedDraft!==JSON.stringify(pendingCorrections)){
+            this.setState({saving:false,msg:{t:'Workout or history changed. Reopen before saving.',err:true}});return;
+        }
         for(const c of changes){
+            if(this.reviewedDraft!==JSON.stringify(pendingCorrections)){
+                this.setState({saving:false,msg:{t:'Stopped after '+n+' · draft changed. Reopen before saving.',err:true}});return;
+            }
             const rv=await this.review(c);
             if(rv?.status!=='history_correction_review'){this.setState({saving:false,msg:{t:'Not saved · '+words(rv?.reason),err:true}});return;}
             const r=await this.run(()=>this.session.acceptHistoryCorrection({fingerprint:rv.approvalFingerprint,accepted:true}));
-            if(/unresolved|refus/.test(r?.status??'')){this.setState({saving:false,msg:{t:'Stopped after '+n+' · '+words(r?.reason),err:true}});return;}
+            if(r?.status!=='training_ready'){this.setState({saving:false,msg:{t:'Stopped after '+n+' · '+words(r?.reason),err:true}});return;}
             n++;
             const h=await this.fetch(rev=>this.session.readHistory({workspaceRevision:rev,limit:1,filter:{workoutId:this.w.workoutId}}));
-            if(h?.status==='training_history_ready')this.w=h.workouts[0];
+            // Only the immediately committed correction may advance our review base.
+            const next=h?.status==='training_history_ready'?h.workouts.find(x=>x.workoutId===this.w.workoutId):null;
+            if(!next||h.workspaceRevision!==this.reviewRevision+1||next.revision!==this.w.revision+1){
+                this.setState({saving:false,msg:{t:'Saved '+n+' · history changed. Reopen to review remaining edits.',err:true}});return;
+            }
+            this.w=next;this.reviewRevision=h.workspaceRevision;
         }
         clearPendingCorrections();
         this.ctx.go('Session',{workoutId:this.w.workoutId});

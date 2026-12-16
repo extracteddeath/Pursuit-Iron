@@ -126,3 +126,30 @@ export function exactProgramResetDiff(diff,q,row){
         from?.sets===row.sets&&from.rir===p.rir&&from.method===p.progressionMethod&&
         JSON.stringify(from.reps)===JSON.stringify(p.reps);
 }
+
+// The sandbox uses the same ordered absolute steps as the finite save.
+// If any draft cannot be resolved, do not certify a partial hypothetical.
+export function programScenarioSteps(drafts,block,plan){
+    const steps=[];
+    for(const d of drafts)for(const w of block.filter(w=>draftCovers(d,w,block)).reverse()){
+        const e=plan?.weeks?.find(x=>x.id===w.id)?.sessions.find(x=>x.dayId===d.dayId)?.exercises.find(x=>x.slotId===d.slotId);
+        const t=e&&draftTarget(d,block,w,e),p=e?.prescription;
+        if(!t||!p)return null;
+        const q={weekId:w.id,dayId:d.dayId,slotId:d.slotId};
+        if(t.sets!==e.sets||JSON.stringify(t.reps)!==JSON.stringify(p.reps)||t.rir!==p.rir||t.method!==p.progressionMethod)
+            steps.push({operation:'edit_program_prescription',prescriptionEdit:{...q,sets:t.sets,reps:[...t.reps],rir:t.rir,
+                ...(t.method!==p.progressionMethod?{method:t.method}:{})}});
+        if(t.rest!==p.restSeconds)steps.push({operation:'edit_program_rest',restEdit:{...q,restSeconds:t.rest}});
+    }
+    return steps.length>=1&&steps.length<=32?steps:null;
+}
+export function exactProgramScenario(result,source,steps){
+    if(result?.status!=='program_scenario_ready'||!source||!Array.isArray(steps)||!steps.length||
+        result.workspaceRevision!==source.workspaceRevision||result.planId!==source.planId||result.planRevision!==source.planRevision||
+        result.mayAutoApply!==false||result.requiresFreshReview!==true||result.protectedWeeksUnchanged!==true||
+        result.evidence!=='engine_reviewed_planned_audits'||result.durationMeaning!=='audited_plan_estimate_not_observed_duration'||
+        !Array.isArray(result.changes)||result.changes.length!==steps.length||
+        !steps.every((st,i)=>exactProgramEditDiff(result.changes[i],st))||
+        Object.hasOwn(result,'approvalFingerprint')||Object.hasOwn(result,'proposal'))return null;
+    return result;
+}

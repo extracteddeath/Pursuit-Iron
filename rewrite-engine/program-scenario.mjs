@@ -1,10 +1,17 @@
 // Read-only exact hypothetical edits. The real review engine remains the
 // sole authority; this projection cannot be committed as an approval.
-import {reviewPlanOperation,restoreSavedConstruction,fingerprint} from './plan-operations.mjs';
+import {reviewPlanOperation,restoreSavedConstruction,fingerprint,auditFixedSwapWeek} from './plan-operations.mjs';
 
 const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const fail=(reason,detail=null)=>({status:'program_scenario_unresolved',reason,detail,mayAutoApply:false});
 const integer=n=>Number.isSafeInteger(n)&&n>=0;
+function exactAudit(week,catalog){
+    try{
+        const fresh=auditFixedSwapWeek(week,catalog);
+        const normalized=a=>({...a,ledgers:[...a.ledgers].sort((x,y)=>x.id.localeCompare(y.id))});
+        return fresh?.status==='pass'&&equal(normalized(fresh),normalized(week.audit));
+    }catch{return false;}
+}
 function plannedAudit(week){
     const a=week?.audit;
     if(week?.status!=='planned'||a?.status!=='pass'||!integer(a.workingSets)||
@@ -30,13 +37,19 @@ export async function reviewProgramScenario(workspace,request,catalog){
     if(p.continuous)return fail('FINITE_SCENARIO_SCOPE_REQUIRED');
     const saved=await restoreSavedConstruction(p,catalog);
     if(saved.status!=='saved_construction_ready')return fail(saved.reason??'SAVED_CONSTRUCTION_REVIEW_REQUIRED');
+    // The saved executable fingerprint does not include materialized audits.
+    // Independently recompute each affected source week before comparing it.
+    const scope=new Set(steps.map(s=>s[fields[s.operation]].weekId));
+    const exactCatalog=saved.construction.input.catalog;
+    for(const w of p.weeks)if(scope.has(w.id)&&!exactAudit(w,exactCatalog))
+        return fail('PROGRAM_SCENARIO_SOURCE_AUDIT_MISMATCH',w.id);
     const operation=steps.length===1?steps[0].operation:'edit_program_batch';
     const sourceFingerprint=await fingerprint(workspace);
     const reviewed=await reviewPlanOperation(workspace,{sourcePlanId:p.id,expectedPlanRevision:p.revision,
         expectedWorkspaceRevision:workspace.revision,targetPolicyVersion:p.policyVersion,catalog:saved.construction.input.catalog,
         ...(steps.length===1?steps[0]:{operation,batchEdits:steps})});
     if(reviewed.status!=='operation_review')return fail(reviewed.reason??'PROGRAM_SCENARIO_REVIEW_REQUIRED',structuredClone(reviewed.detail??null));
-    const q=reviewed.proposal,next=q.plan,scope=new Set(steps.map(s=>s[fields[s.operation]].weekId));
+    const q=reviewed.proposal,next=q.plan;
     if(q.workspaceFingerprint!==sourceFingerprint||q.sourcePlanId!==p.id||q.sourcePlanRevision!==p.revision||
         q.workspaceRevision!==workspace.revision||q.operation!==operation||next.id!==p.id||
         q.scopeWeekIds?.length!==scope.size||q.scopeWeekIds.some(id=>!scope.has(id))||
@@ -45,6 +58,7 @@ export async function reviewProgramScenario(workspace,request,catalog){
         return fail('PROGRAM_SCENARIO_SCOPE_CHANGED');
     const weeks=[];
     for(const [i,w] of p.weeks.entries())if(scope.has(w.id)){
+        if(!exactAudit(next.weeks[i],exactCatalog))return fail('PROGRAM_SCENARIO_RESULT_AUDIT_MISMATCH',w.id);
         const before=plannedAudit(w),after=plannedAudit(next.weeks[i]);
         if(!before||!after)return fail('PROGRAM_SCENARIO_AUDIT_REQUIRED',w.id);
         const directMilliSets={};

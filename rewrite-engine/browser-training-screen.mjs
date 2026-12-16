@@ -2,7 +2,7 @@
 // decisions live here. All numerical targets come from the controller.
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {continuousPreset} from './continuous-policy.mjs';
-import {dayNumber} from './training-calendar.mjs';
+import {dayNumber,prepareCalendarFile} from './training-calendar.mjs';
 import {restoreSavedConstruction} from './plan-operations.mjs';
 import {planCustomCatalog} from './custom-exercise-catalog.mjs';
 import {deriveBrowserRenewalInputs} from './browser-renewal-inputs.mjs';
@@ -491,6 +491,23 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
                 await controller.exportSharedCycle({planId,title,includeSpecialized});
             const after=await read();
             return after.workspaceRevision===workspaceRevision&&after.selectedPlanId===planId?result:refuse('SHARE_VIEW_STALE');
+        }),
+        // Calendar snapshots are read-only and tied to the selected plan,
+        // current civil date, and exact revision. No inferred time or alerts.
+        prepareTrainingCalendarExport:({workspaceRevision,planId,horizon,mode,time,durationMinutes,alarmMinutes}={})=>exclusive(async()=>{
+            const current=await read();
+            if(current?.status!=='training_screen_ready'||current.workspaceRevision!==workspaceRevision||
+                current.selectedPlanId!==planId||current.view?.plan?.id!==planId||current.selectionLocked)
+                return refuse('CALENDAR_EXPORT_VIEW_STALE_OR_ACTIVE');
+            const date=current.view.calendar?.today,plan=current.view.plan;
+            const result=await prepareCalendarFile(plan,{today:date,horizon,stampMs:clock().wallMs,
+                mode,time,durationMinutes,alarmMinutes});
+            const after=await read();
+            if(after?.status!=='training_screen_ready'||after.workspaceRevision!==workspaceRevision||
+                after.selectedPlanId!==planId||after.view?.plan?.revision!==plan.revision||
+                after.view?.calendar?.today!==date||after.selectionLocked)
+                return refuse('CALENDAR_EXPORT_VIEW_STALE_OR_ACTIVE');
+            return result.status==='calendar_file_ready'?{...result,workspaceRevision,planId,planRevision:plan.revision,today:date}:result;
         }),
         inspectLegacyProgramShare:({workspaceRevision,code}={})=>exclusive(async()=>{
             const current=await read();

@@ -39,6 +39,7 @@ const WHY={
     PROGRAM_PRESCRIPTION_DOSE_OR_TIME_REVIEW_REQUIRED:'would change that week\'s volume or time beyond what it allows',
     PROGRAM_PRESCRIPTION_FUTURE_DOSE_REVIEW_REQUIRED:'later weeks build on this week\'s volume',
     PROGRAM_PRESCRIPTION_UNCHANGED:'already set that way',
+    PROGRAM_EDITOR_SOURCE_CHANGED:'the program changed before this edit could be reviewed',
     PROGRAM_REST_SLOT_PROTECTED:'rest is fixed for this lift',
     ORDINARY_ADJACENT_ISOLATION_ORDER_REQUIRED:'only accessories can swap places with a neighbour',
     SUPERSET_INCOMPATIBLE_VISITS:'these two can\'t be done back to back (same equipment or muscles)',
@@ -66,7 +67,7 @@ export function ProgramEditorScreen({session,screen,onBack,onRefresh}){
     // Someone else changed the plan (Coach, another tab) while a draft is open.
     useEffect(()=>{if(screen.workspaceRevision!==rev.current){if(!ours.current&&draft.length)setChanged(true);rev.current=screen.workspaceRevision;ours.current=false;}},[screen.workspaceRevision]);
     const week=block[Math.min(wi,block.length-1)],day=week?.sessions[Math.min(di,week.sessions.length-1)];
-    // ---- draft model: one entry per slot; values are the target for the edited week,
+    // ---- draft model: non-overlapping entries per slot and week scope; values are the anchor week targets,
     // carried to other weeks as a change (sets and RIR shift, reps/rest/method set).
     const entry=slotId=>day&&week?draftEntry(draft,block,week,day.dayId,slotId):undefined;
     const covers=(d,w)=>draftCovers(d,w,block);
@@ -95,15 +96,16 @@ export function ProgramEditorScreen({session,screen,onBack,onRefresh}){
         return !!t&&sec+t.sets*(t.rest+per(e))-e.sets*(e.prescription.restSeconds+per(e))>cap*60;}).map(w=>w.absoluteWeek);};
     // ---- engine runs ----
     const read=async()=>{const s=await session.read();return s;};
-    async function reviewAccept(req,check){
+    async function reviewAccept(req,check,expected=identity(screen)){
         const s=await read();
+        if(!programDraftSourceMatches(s,expected))return {ok:false,reason:'PROGRAM_EDITOR_SOURCE_CHANGED'};
         const r=await session.reviewPlanSettings({workspaceRevision:s.workspaceRevision,...req});
         if(r?.status!=='operation_review')return {ok:false,reason:r?.reason??r?.status,detail:r?.detail};
         const diff=r.proposal?.diff??[];
         if(check&&!check(diff))return {ok:false,reason:'DIFFERENT_CHANGE'};
         ours.current=true;
         const a=await session.acceptPlanSettings({accepted:true,fingerprint:r.approvalFingerprint});
-        return a?.status==='transaction_committed'?{ok:true,diff}:{ok:false,reason:a?.reason??a?.status,detail:a?.detail};
+        return a?.status==='transaction_committed'?{ok:true,diff,nextSource:{planId:r.proposal.plan.id,planRevision:r.proposal.plan.revision,workspaceRevision:s.workspaceRevision+1}}:{ok:false,reason:a?.reason??a?.status,detail:a?.detail};
     }
     // TIME:dN from the engine's week audit → the day would outgrow the session length.
     const reason=r=>{const t=(r.detail?.issues??[]).find(x=>/^TIME:/.test(x));
@@ -127,22 +129,24 @@ export function ProgramEditorScreen({session,screen,onBack,onRefresh}){
         setFit({map:m});})();return ()=>{live=false;};},[sheet?.kind]);
     async function saveEach(){
         const initial=await read();if(!sourceCurrent(initial)){setBusy('');setChanged(true);setErr('Program changed. Discard and recreate the draft on the current program before saving.');return;}
+        let expected=identity(initial);
         const done=[],kept=[],left=[];
         for(const d of draft){
             const weeks=block.filter(w=>covers(d,w)).reverse();let saved=[],skipped=[];
             for(const w0 of weeks){
                 setBusy('Saving '+d.name+' · week '+w0.absoluteWeek+'…');
-                const cur=(await read()).view.plan.weeks.find(x=>x.id===w0.id),s=cur?.sessions.find(x=>x.dayId===d.dayId),e=s?.exercises.find(x=>x.slotId===d.slotId);
+                const fresh=await read();if(!programDraftSourceMatches(fresh,expected)){skipped.push({w:w0.absoluteWeek,why:'program changed before review'});setChanged(true);continue;}
+                const cur=fresh.view.plan.weeks.find(x=>x.id===w0.id),s=cur?.sessions.find(x=>x.dayId===d.dayId),e=s?.exercises.find(x=>x.slotId===d.slotId);
                 if(!e){skipped.push({w:w0.absoluteWeek,why:'not in that week'});continue;}
                 const t=target(d,w0,e),p=e.prescription;if(!t){skipped.push({w:w0.absoluteWeek,why:'exercise or draft scope changed'});continue;}
                 const rx=t.sets!==e.sets||!sameArr(t.reps,p.reps)||t.rir!==p.rir||t.method!==p.progressionMethod,rs=t.rest!==p.restSeconds;
                 let fail=null,part=[];
                 if(rx){const q={weekId:w0.id,dayId:d.dayId,slotId:d.slotId,sets:t.sets,reps:[...t.reps],rir:t.rir,...(t.method!==p.progressionMethod?{method:t.method}:{})};
-                    const r=await reviewAccept({kind:'edit_program_prescription',prescriptionEdit:q},diff=>diff.length===1&&exactProgramEditDiff(diff[0],{prescriptionEdit:q}));
-                    if(!r.ok)fail=reason(r);else part.push('sets/reps');}
+                    const r=await reviewAccept({kind:'edit_program_prescription',prescriptionEdit:q},diff=>diff.length===1&&exactProgramEditDiff(diff[0],{prescriptionEdit:q}),expected);
+                    if(!r.ok)fail=reason(r);else{expected=r.nextSource;part.push('sets/reps');}}
                 if(!fail&&rs){const r=await reviewAccept({kind:'edit_program_rest',restEdit:{weekId:w0.id,dayId:d.dayId,slotId:d.slotId,restSeconds:t.rest}},
-                        diff=>diff.length===1&&exactProgramEditDiff(diff[0],{restEdit:{weekId:w0.id,dayId:d.dayId,slotId:d.slotId,restSeconds:t.rest}}));
-                    if(!r.ok)fail=reason(r);else part.push('rest');}
+                        diff=>diff.length===1&&exactProgramEditDiff(diff[0],{restEdit:{weekId:w0.id,dayId:d.dayId,slotId:d.slotId,restSeconds:t.rest}}),expected);
+                    if(!r.ok)fail=reason(r);else{expected=r.nextSource;part.push('rest');}}
                 if(fail&&part.length){saved.push(w0.absoluteWeek);skipped.push({w:w0.absoluteWeek,why:'only '+part.join(' and ')+' saved; '+fail});}
                 else if(fail)skipped.push({w:w0.absoluteWeek,why:fail});else saved.push(w0.absoluteWeek);
             }
@@ -151,6 +155,7 @@ export function ProgramEditorScreen({session,screen,onBack,onRefresh}){
             if(skipped.length&&saved.length)kept.push({d,skipped});
             if(!saved.length)left.push({...d,why:groupWeeks(skipped).map(([w,y])=>'week'+(w.includes(',')?'s ':' ')+w+': '+y).join(' · ')});
         }
+        if(!done.length)source.current=expected;
         setBusy('');setDraft(left);setResult({done,kept,left,atomic:false});await onRefresh?.();
     }
     // One atomic save: the engine's finite batch (2–32 single-week steps, one revision, one
@@ -278,8 +283,8 @@ export function ProgramEditorScreen({session,screen,onBack,onRefresh}){
         sheet?.kind==='review'&&h(Sheet,{title:'Review changes',onClose:()=>setSheet(null)},
             h('div',{style:{display:'flex',flexDirection:'column',gap:10}},fit===null?h('div',{style:{fontSize:13,color:'var(--osv)'}},'Checking each week…'):null,
                 draft.map(d=>h('div',{key:d.weekId+':'+d.dayId+':'+d.slotId,style:{fontSize:14}},describe(d,block,screen,true,fit?.map?[]:tight(d),fit?.map?.get(d)))),
-                h('div',{style:{fontSize:12,color:'var(--osv)'}},'Everything saves together, and Undo puts it all back. A week the program can\'t change keeps its plan, and you\'ll see why.'),
-                h(Button,{kind:'filled',full:true,onClick:()=>void save(),'data-save':'',style:{flex:'none',minHeight:52}},'Save '+draft.length+(draft.length===1?' change':' changes')))),
+                h('div',{style:{fontSize:12,color:'var(--osv)'}},plan.continuous?'Changes are reviewed one week at a time. Undo reverses the last saved change.':'Eligible finite batches save together with one Undo; other changes save one at a time. You’ll see which weeks were saved or kept.'),
+                h(Button,{kind:'filled',full:true,disabled:!!busy||!sourceCurrent(screen),onClick:()=>void save(),'data-save':'',style:{flex:'none',minHeight:52}},'Save '+draft.length+(draft.length===1?' change':' changes')))),
         sheet?.kind==='leave'&&h(Sheet,{title:'Leave without saving?',onClose:()=>setSheet(null)},
             h('p',null,draft.length+(draft.length===1?' edit':' edits')+' will be lost.'),
             h('div',{style:{display:'flex',gap:8}},h(OutlineButton,{onClick:()=>{setDraft([]);setSheet(null);onBack();}},'Discard'),h(Button,{kind:'filled',full:true,onClick:()=>setSheet(null)},'Keep editing'))),

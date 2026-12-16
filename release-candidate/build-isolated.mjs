@@ -78,9 +78,9 @@ if(location.origin!==${JSON.stringify(origin)}||!['/','/__rc_route__/app/'].incl
             if(e.data?.recorded===true&&e.data.releaseId===releaseId)resolve();else reject(Error('BOOT_REPORT_REFUSED'));};
         controller.postMessage({type:'RC_BOOT_RESULT',releaseId,state},[port.port2]);
     });
-    let timer,observer,closed=false;
+    let timer,observer,stylePoll,closed=false;
     const stop=(state,reason)=>{
-        if(closed)return;closed=true;clearTimeout(timer);observer?.disconnect();
+        if(closed)return;closed=true;clearTimeout(timer);clearInterval(stylePoll);observer?.disconnect();
         if(!routed)stamp(state,reason);
         else void report(state).then(()=>stamp(state,reason)).catch(error=>stamp('failed',String(error?.message??error)));
     };
@@ -167,6 +167,9 @@ if(location.origin!==${JSON.stringify(origin)}||!['/','/__rc_route__/app/'].incl
     timer=setTimeout(()=>stop('failed','REWRITE_STARTUP_NOT_HEALTHY'),60000);
     observer=new MutationObserver(()=>{queueMicrotask(healthy);});
     observer.observe(document.getElementById('root'),{childList:true,subtree:true,attributes:true});
+    // CSS and React effects can settle without mutating the root. Keep the
+    // same bounded health deadline; do not certify before those assets load.
+    if(${JSON.stringify(definitive)})stylePoll=setInterval(healthy,100);
     const registration=await navigator.serviceWorker.getRegistration();
     if(routed&&(!registration||registration.scope!==location.origin+'/__rc_route__/'))
         throw Error('PINNED_DOCUMENT_ROUTER_REQUIRED');

@@ -114,3 +114,10 @@ Creates a standalone portable directory with signed pair, copied local verifier/
 ## Isolated definitive UI candidate (pending exact acceptance)
 
 The portable builder now accepts an optional final argument `--definitive-ui`. It builds the experimental source with an isolated-only copied-entry overlay through the existing real fenced session and signs the full permitted definitive UI runtime inventory. Stable source remains classic. No production entry, canonical graph, generated board or CSS was edited. No dev fixture/demo seed is packaged. The full functional gate requires this mode and an actual definitive offline Data export after distinct-source upgrade; exact CI pending. The prior classic portable evidence is retained but does not certify the new shell. The second full mounted run repeated the protocol timeout after average draft, diagnostics still pending. Separate gated mixed bodyweight/band test now required. No downloadable artifact or physical device acceptance, no public distribution.
+
+
+## Fresh definitive launch gate and progress-aware full mounted runner
+
+A direct fresh test may serve only the signed experimental package from the portable directory, using the independently retained public key and exact origin/source. Use a genuinely fresh disposable browser profile for direct mode, separately from the paired upgrade rehearsal; never switch servers on an existing test or live profile. No automatic ADB mapping or live migration. New actual signed inventory tests and fresh offline onboarding/empty-authority browser tests are mandatory but pending. Source audit found 42 phone and 19 tablet registered board variants, all present.
+
+Third classic full-mounted run timed out in one long CDP request; the new progress-aware status polling runs the same pilot and assertions with a bounded quiet/overall watchdog. Actual progress or failure still must be verified. No certified final package or download exists, no public distribution or physical hardware test.

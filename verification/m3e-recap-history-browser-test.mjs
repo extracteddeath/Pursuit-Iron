@@ -30,7 +30,7 @@ try{
         const {RecapAdapter}=await import('/ui-next/adapters/Recap.js');
         const {SessionAdapter}=await import('/ui-next/adapters/Session.js');
         const {HistoryEditAdapter}=await import('/ui-next/adapters/HistoryEdit.js');
-        const {setPendingCorrections,clearPendingCorrections}=await import('/ui-next/models/history-edit.mjs');
+        const {setPendingCorrections,clearPendingCorrections,pendingCorrections}=await import('/ui-next/models/history-edit.mjs');
         const gymId='recap-test-gym',exerciseId='db_curl',equipmentInstanceId='recap-test-dumbbells',attachmentId='none';
         const prior=await store.read(),gymView=await controller.readGyms();
         const gym={id:gymId,label:'Synthetic recap test',active:true,equipment:['dumbbell'],
@@ -83,8 +83,37 @@ try{
         const edit=new HistoryEditAdapter({session:d.session,screen,params:{workoutId:ids[2]}});
         await edit.load();const rejected=edit.state.reviews[0]?.r?.reason;
         await edit.save();clearPendingCorrections();
+        // Actual engine review with a controlled delayed delivery to the
+        // original adapter. Identical replacement must be a different owner.
+        const revision={workoutRevision:detail.workout().revision,workspaceRevision:screen.workspaceRevision};
+        const edits={[row.id]:{r:String(row.actual.reps-1)}};
+        setPendingCorrections(ids[2],edits,revision);
+        let pause=false,acceptCalls=0,goCalls=0,entered,release;
+        const started=new Promise(r=>{entered=r;}),hold=new Promise(r=>{release=r;});
+        const wrapped={...d.session,reviewHistoryCorrection:async q=>{
+            const r=await d.session.reviewHistoryCorrection(q);
+            if(pause){entered(r);await hold;}
+            return r;
+        },acceptHistoryCorrection:async q=>{acceptCalls++;return d.session.acceptHistoryCorrection(q);}};
+        const old=new HistoryEditAdapter({session:wrapped,screen,params:{workoutId:ids[2]},go:()=>{goCalls++;}});
+        await old.load();
+        if(old.state.reviews[0]?.r?.status!=='history_correction_review')throw Error(JSON.stringify(old.state.reviews));
+        const oldCancel=old.renderVals().cancel,oldGeneration=pendingCorrections.generation;
+        pause=true;
+        const saving=old.save();
+        const inFlight=await Promise.race([started.then(r=>({entered:true,review:r})),saving.then(()=>({entered:false}))]);
+        if(!inFlight.entered||inFlight.review.status!=='history_correction_review'){release();throw Error(JSON.stringify(inFlight));}
+        setPendingCorrections(ids[2],edits,revision);
+        const replacement=pendingCorrections.generation;
+        old.unmount();oldCancel();release();await saving;
+        const current=new HistoryEditAdapter({session:d.session,screen,params:{workoutId:ids[2]}});
+        await current.load();
+        const draftRace={distinctOwner:replacement!==oldGeneration,retained:pendingCorrections.generation===replacement,
+            oldAcceptCalls:acceptCalls,oldNavigation:goCalls,replacementReview:current.state.reviews[0]?.r?.status,
+            noWrites:before===JSON.stringify(await store.read())};
+        current.unmount();clearPendingCorrections(replacement);
         globalThis.__nx.go('Recap',{workoutId:ids[0]});
-        return {sourceWorkoutId:ids[0],newestWorkoutId:ids[2],detailVolume:detailView.stats[1],mixedRecap:mixedView.hero[2],detailBreakdown:detailView.volumeDetail,detailUnits:detailView.lifts.flatMap(l=>l.sets.map(s=>s.note)).sort(),rejected,volume:a.renderVals().hero[2],exact:a.workout()?.workoutId===ids[0],week:model.workouts.map(w=>w.workoutId).sort(),
+        return {draftRace,sourceWorkoutId:ids[0],newestWorkoutId:ids[2],detailVolume:detailView.stats[1],mixedRecap:mixedView.hero[2],detailBreakdown:detailView.volumeDetail,detailUnits:detailView.lifts.flatMap(l=>l.sets.map(s=>s.note)).sort(),rejected,volume:a.renderVals().hero[2],exact:a.workout()?.workoutId===ids[0],week:model.workouts.map(w=>w.workoutId).sort(),
             expected:ids.slice(0,2).sort(),missing:missing.reason,sets:a.workout()?.rows.filter(r=>r.kind==='working'&&r.status==='performed').length,
             unchanged:before===JSON.stringify(await store.read())};
     });
@@ -93,6 +122,9 @@ try{
     assert.deepEqual(proof.detailVolume,{v:'Mixed',l:'load groups'});assert.deepEqual(proof.mixedRecap,proof.detailVolume);
     assert.match(proof.detailBreakdown,/120 kg × reps/);assert.match(proof.detailBreakdown,/240 lb × reps/);
     assert.deepEqual(proof.detailUnits,['kg','lb']);assert.equal(proof.rejected,'ENTER_VALID_WEIGHT_AND_REPS');
+    assert.deepEqual(proof.draftRace,{distinctOwner:true,retained:true,oldAcceptCalls:0,oldNavigation:0,
+        replacementReview:'history_correction_review',noWrites:true});
+    console.log('M3E_HISTORY_CORRECTION_DRAFT_RACE',JSON.stringify(proof.draftRace));
     try{
         await page.waitForFunction(()=>document.querySelector('[data-route="Recap"]')&&document.body.textContent.includes('2/2'),{timeout:120000});
     }catch(error){

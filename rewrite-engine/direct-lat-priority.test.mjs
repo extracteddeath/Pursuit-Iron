@@ -415,6 +415,8 @@ test('premium what-if uses actual finite batch audits, never commits or returns 
     const tampered=structuredClone(w);tampered.plans[0].weeks[0].audit.ledgers.find(t=>t.id==='direct.biceps').actual+=1000;
     const {reviewTodayOutlook}=await import('./today-outlook.mjs');
     assert.notEqual(reviewTodayOutlook(tampered,{...outlookRequest,today:'2026-12-16'},EXERCISES).status,'today_outlook_ready');
+    const wrongTime=structuredClone(w);wrongTime.plans[0].weeks[0].audit.days[0].seconds+=60;
+    assert.notEqual(reviewTodayOutlook(wrongTime,{...outlookRequest,today:'2026-12-16'},EXERCISES).status,'today_outlook_ready');
     assert.equal(writes,0);assert.deepEqual(w,baseline);
     console.log('M3E_PREMIUM_TODAY_OUTLOOK',JSON.stringify({sets:outlook.session.workingSets,direct:outlook.session.directMilliSets,
         duration:outlook.session.auditedPlannedSeconds,completed:outlook.week.completedCalendarSessions,
@@ -434,5 +436,11 @@ test('premium what-if uses actual finite batch audits, never commits or returns 
     const review=await session.reviewPlanSettings({workspaceRevision:screen.workspaceRevision,kind:'edit_program_batch',batchEdits:steps});
     assert.equal(review.status,'operation_review');assert.deepEqual(review.proposal.diff,result.changes);
     assert.ok(review.approvalFingerprint);assert.equal(writes,0);assert.deepEqual(w,baseline);
+    let n=0;
+    const changedController=createBrowserTrainingController({read:async()=>{
+        const snapshot=structuredClone(w);if(++n===2)snapshot.history=[{id:'unrelated-reference'}];return snapshot;
+    },compareAndSwap:async()=>{writes++;return false;}});
+    const changed=await changedController.readProgramScenario({workspaceRevision:w.revision,planId:p.id,planRevision:p.revision,steps});
+    assert.equal(changed.reason,'PROGRAM_SCENARIO_SOURCE_CHANGED');assert.equal(writes,0);
     console.log('M3E_PREMIUM_PROGRAM_SCENARIO',JSON.stringify({weeks:result.weeks.map(x=>({week:x.absoluteWeek,delta:x.delta})),sameActualReview:true,noApprovalToken:true,invalidRefused:true,staleRefused:true,writes}));
 });

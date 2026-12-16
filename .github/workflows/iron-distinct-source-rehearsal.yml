@@ -30,7 +30,7 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
-          incumbent=08a7ac9b56c106f2bcd50a7263c788c06300ddd5
+          incumbent=48e7b468f03a4bc1f450871bf3b2834e2496f86e
           test "$incumbent" != "$GITHUB_SHA"
           git merge-base --is-ancestor "$incumbent" "$GITHUB_SHA"
           git worktree add --detach "$RUNNER_TEMP/iron-incumbent-source" "$incumbent"

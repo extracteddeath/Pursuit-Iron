@@ -61,6 +61,9 @@ export class HistoryEditAdapter extends Adapter{
             }
             const rv=await this.review(c);
             if(rv?.status!=='history_correction_review'){this.setState({saving:false,msg:{t:'Not saved · '+words(rv?.reason),err:true}});return;}
+            if(this.reviewedDraft!==JSON.stringify(pendingCorrections)){
+                this.setState({saving:false,msg:{t:'Stopped after '+n+' · draft changed. Reopen before saving.',err:true}});return;
+            }
             const r=await this.run(()=>this.session.acceptHistoryCorrection({fingerprint:rv.approvalFingerprint,accepted:true}));
             if(r?.status!=='training_ready'){this.setState({saving:false,msg:{t:'Stopped after '+n+' · '+words(r?.reason),err:true}});return;}
             n++;
@@ -72,8 +75,9 @@ export class HistoryEditAdapter extends Adapter{
             }
             this.w=next;this.reviewRevision=h.workspaceRevision;
         }
-        clearPendingCorrections();
-        this.ctx.go('Session',{workoutId:this.w.workoutId});
+        if(this.reviewedDraft===JSON.stringify(pendingCorrections)){
+            clearPendingCorrections();this.ctx.go('Session',{workoutId:this.w.workoutId});
+        }
     }
     renderVals(){
         const S=this.state,set=o=>this.setState(o),w=this.w,scr=this.screen;

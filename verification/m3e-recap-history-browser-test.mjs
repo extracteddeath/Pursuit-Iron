@@ -257,6 +257,39 @@ try{
     });
     assert.deepEqual(liftRace,{exactScope:true,newReadRetained:true,workouts:3,allSameRevision:true,noWrites:true});
     console.log('M3E_LIFT_SCOPED_READ_RACE',JSON.stringify(liftRace));
+    const paging=await page.evaluate(async()=>{
+        const {readCompleteScopedHistory}=await import('/ui-next/models/discovery-trends.mjs');
+        const {createBrowserTrainingController}=await import('/rewrite-engine/browser-training-controller.mjs');
+        const {session,store}=globalThis.__dev,screen=await session.read(),base=await store.read();
+        const filter={exerciseId:'db_curl'},before=JSON.stringify(base),offsets=[];
+        const request=(offset,limit)=>session.readHistory({workspaceRevision:screen.workspaceRevision,offset,limit,filter});
+        const all=await readCompleteScopedHistory((offset,limit)=>{offsets.push(offset);return request(offset,limit);},
+            {limit:1,workspaceRevision:screen.workspaceRevision,filter});
+        if(all.status!=='training_history_ready'||all.workouts.length!==3)throw Error(JSON.stringify(all));
+        let changed=structuredClone(base);
+        const matching=new Set(all.workouts.map(x=>x.workoutId));
+        const other=changed.finishedWorkouts.find(x=>!matching.has(x.workoutId));
+        // If every workout happens to contain curls, use an exact selected
+        // workout and corrupt a different one; the selected recap stays usable.
+        const selected=all.workouts[0].workoutId;
+        const unrelated=other??changed.finishedWorkouts.find(x=>x.workoutId!==selected);
+        if(!unrelated)throw Error('Missing unrelated workout');
+        const actual=unrelated.rows.find(x=>x.actual);
+        actual.actual.reps+=1;
+        const isolated={read:async()=>structuredClone(changed),compareAndSwap:async()=>{throw Error('Unexpected write');}};
+        const control=createBrowserTrainingController(isolated);
+        const recap=await control.readHistory({filter:{workoutId:selected}});
+        const mixed=await readCompleteScopedHistory(async(offset,limit)=>offset?control.readHistory({offset,limit,filter}):request(offset,limit),
+            {limit:1,workspaceRevision:screen.workspaceRevision,filter});
+        // The corrupted workout may itself be the next page; either explicit
+        // replay refusal or snapshot mismatch must suppress aggregate results.
+        return {pages:offsets,workouts:all.workouts.length,exactRecapAvailable:recap.status==='training_history_ready',
+            globalPRWithheld:recap.workouts?.[0]?.recapEvidence?.records?.available===false,
+            mixedRefused:mixed.status!=='training_history_ready'&&!mixed.workouts,
+            noWrites:before===JSON.stringify(await store.read())};
+    });
+    assert.deepEqual(paging,{pages:[0,1,2],workouts:3,exactRecapAvailable:true,globalPRWithheld:true,mixedRefused:true,noWrites:true});
+    console.log('M3E_ACTUAL_SCOPED_PAGINATION_INTEGRITY',JSON.stringify(paging));
 
     // Actual three finished quick workouts, no selected program: the
     // existing Progress model must show all six recorded working sets,

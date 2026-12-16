@@ -34,7 +34,7 @@ export class LiftDetailAdapter extends Adapter{
             const dash=await this.session.readPerformanceDashboard({workspaceRevision:rev,scope:pick});
             if(dash?.status!=='performance_dashboard_ready')return dash;
             const hist=await readCompleteScopedHistory((offset,limit)=>this.session.readHistory({
-                workspaceRevision:rev,offset,limit,filter:{exerciseId:ex,equipmentScope:pick}}),{isCurrent:current});
+                workspaceRevision:rev,offset,limit,filter:{exerciseId:ex,equipmentScope:pick}}),{isCurrent:current,workspaceRevision:rev,filter:{exerciseId:ex,equipmentScope:pick}});
             if(hist.status!=='training_history_ready')return hist;
             return {status:'lift_snapshot_ready',mine,pick,dash,workouts:hist.workouts};
         });

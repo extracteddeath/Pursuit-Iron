@@ -55,27 +55,37 @@ test('civil-week identity stays stable on both daylight saving weekends',()=>{
 });
 test('scoped history reads beyond 300 without truncation and refuses ambiguous pagination',async()=>{
     const rows=Array.from({length:357},(_,i)=>({workoutId:'w'+i}));
-    const offsets=[];
-    const r=await readCompleteScopedHistory(async(off,limit)=>{
-        offsets.push(off);return {status:'training_history_ready',workouts:rows.slice(off,off+limit),hasMore:off+limit<rows.length};
-    });
+    const offsets=[],filter={exerciseId:'curl',equipmentScope:'exact'};
+    const page=(off,limit,extra={})=>({status:'training_history_ready',workspaceRevision:7,historySnapshot:'snapshot-a',
+        filter:{from:'',to:'',planId:'',...filter},timeZone:'UTC',offset:off,limit,total:rows.length,
+        workouts:rows.slice(off,off+limit),hasMore:off+limit<rows.length,...extra});
+    const options={workspaceRevision:7,filter};
+    const r=await readCompleteScopedHistory(async(off,limit)=>{offsets.push(off);return page(off,limit);},options);
     assert.deepEqual(r.workouts,rows);
     assert.deepEqual(offsets,[0,50,100,150,200,250,300,350]);
     const stale={status:'training_history_unresolved',reason:'WORKSPACE_REVISION_STALE'};
-    assert.equal(await readCompleteScopedHistory(async off=>off===0?{status:'training_history_ready',workouts:rows.slice(0,50),hasMore:true}:stale),stale);
-    const duplicate=await readCompleteScopedHistory(async()=>({status:'training_history_ready',workouts:[rows[0]],hasMore:true}));
+    assert.equal(await readCompleteScopedHistory(async(off,limit)=>off===0?page(off,limit):stale,options),stale);
+    const duplicate=await readCompleteScopedHistory(async(off,limit)=>page(off,limit,{workouts:rows.slice(0,50)}),options);
     assert.equal(duplicate.reason,'HISTORY_PAGE_DUPLICATE_OR_INVALID_ID');
     assert.equal(duplicate.workouts,undefined);
-    const empty=await readCompleteScopedHistory(async()=>({status:'training_history_ready',workouts:[],hasMore:true}));
+    const empty=await readCompleteScopedHistory(async(off,limit)=>page(off,limit,{workouts:[]}),options);
     assert.equal(empty.reason,'HISTORY_PAGE_INVALID');
+    for(const change of [{workspaceRevision:8},{historySnapshot:'same-revision-different-content'},{filter:{exerciseId:'other'}},{total:358},{timeZone:'America/New_York'}]){
+        const bad=await readCompleteScopedHistory(async(off,limit)=>page(off,limit,off?change:{}),options);
+        assert.equal(bad.reason,'HISTORY_PAGE_SOURCE_MISMATCH');assert.equal(bad.workouts,undefined);
+    }
+    for(const change of [{offset:49},{limit:49},{hasMore:false},{workouts:rows.slice(50,99)}]){
+        const bad=await readCompleteScopedHistory(async(off,limit)=>page(off,limit,off?change:{}),options);
+        assert.equal(bad.reason,'HISTORY_PAGE_INVALID');assert.equal(bad.workouts,undefined);
+    }
     let current=true,resolve,calls=0;
-    const oldRead=readCompleteScopedHistory(()=>{calls++;return new Promise(r=>{resolve=r;});},{isCurrent:()=>current});
+    const oldRead=readCompleteScopedHistory(()=>{calls++;return new Promise(r=>{resolve=r;});},{...options,isCurrent:()=>current});
     current=false;
-    const newRead=await readCompleteScopedHistory(async()=>({status:'training_history_ready',workouts:[rows[356]],hasMore:false}));
-    resolve({status:'training_history_ready',workouts:rows.slice(0,50),hasMore:true});
+    const newRead=await readCompleteScopedHistory(async(off,limit)=>page(off,limit,{total:1,workouts:[rows[356]],hasMore:false}),options);
+    resolve(page(0,50));
     assert.equal((await oldRead).reason,'HISTORY_READ_SUPERSEDED');
     assert.equal(calls,1);assert.deepEqual(newRead.workouts,[rows[356]]);
-    console.log('M3E_SCOPED_HISTORY_COMPLETE',JSON.stringify({workouts:r.workouts.length,pages:offsets.length,staleRefused:true,duplicateRefused:true,superseded:true}));
+    console.log('M3E_SCOPED_HISTORY_COMPLETE',JSON.stringify({workouts:r.workouts.length,pages:offsets.length,staleRefused:true,duplicateRefused:true,superseded:true,sourceMismatchRefused:5,pageMismatchRefused:4}));
 });
 
 test('Today resumes actual quick workout even with no plan or a different selected program',()=>{

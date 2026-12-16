@@ -1281,7 +1281,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             // Historical PRs must use the complete replayed record, never
             // the filtered page or the current workout alone. Keep History
             // usable when record authority is unavailable.
-            const recapHistory=filtered.length?reviewScheduledPerformance(w):null;
+            const recapHistory=filtered.length?reviewScheduledPerformance(w,{requireExactHistory:true}):null;
             const recapUnmatched=(w.coachingReceipts??[]).filter(r=>!ids.has(r.workoutId));
             const recapUnknown=referenceOnlyHistoryCoverage(w).unknown;
             for(const snapshot of filtered.slice(offset,offset+limit)){
@@ -1323,7 +1323,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             }
             const archive=await readArchivedLegacyHistory(w,{offset:archiveOffset,limit,includeProgramIndex:true,...(archiveProgramId?{programId:archiveProgramId}:{})});
             if(archive.status!=='archived_history_ready')return archive;
-            return {status:'training_history_ready',workspaceRevision:w.revision,
+            return {status:'training_history_ready',workspaceRevision:w.revision,historySnapshot:await fingerprint(w),
                 workouts,total:filtered.length,allTotal:snapshots.length,offset,limit,hasMore:offset+limit<filtered.length,
                 filter:{from,to,planId,...(exerciseId?{exerciseId}:{}),...(workoutId?{workoutId}:{}),...(equipmentScope?{equipmentScope}:{})},historyPlans,historyExercises:[...movementIndex.values()],
                 // The unique recorded scopes also allow choosing exercise and equipment

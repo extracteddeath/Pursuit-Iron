@@ -71,24 +71,40 @@ export function civilMonday(timestamp){
 // Collect a complete history at a single caller-supplied revision. A stale
 // response is returned unchanged so the caller can retry the entire snapshot.
 // Never publish partial, duplicate, or non-advancing pagination.
-export async function readCompleteScopedHistory(readPage,{limit=50,isCurrent=()=>true}={}){
+export async function readCompleteScopedHistory(readPage,{limit=50,isCurrent=()=>true,workspaceRevision,filter}={}){
     const workouts=[],seen=new Set();
-    let offset=0;
+    const refuse=reason=>({status:'history_unavailable',reason});
+    const normalized=f=>JSON.stringify(Object.entries(f??{}).filter(([,v])=>v!=='').sort(([a],[b])=>a.localeCompare(b)));
+    if(!Number.isSafeInteger(limit)||limit<1||limit>50)return refuse('HISTORY_PAGE_INVALID');
+    let offset=0,source=null;
     while(isCurrent()){
         const p=await readPage(offset,limit);
         if(!isCurrent())break;
-        if(p?.status!=='training_history_ready')return p??{status:'history_unavailable',reason:'HISTORY_RESPONSE_MISSING'};
-        if(!Array.isArray(p.workouts)||typeof p.hasMore!=='boolean'||p.workouts.length>limit||
-            (p.hasMore&&p.workouts.length===0))return {status:'history_unavailable',reason:'HISTORY_PAGE_INVALID'};
+        if(p?.status!=='training_history_ready')return p??refuse('HISTORY_RESPONSE_MISSING');
+        if(!Number.isSafeInteger(p.workspaceRevision)||p.workspaceRevision<0||
+            typeof p.historySnapshot!=='string'||!p.historySnapshot||
+            !p.filter||typeof p.filter!=='object'||Array.isArray(p.filter)||
+            (workspaceRevision!==undefined&&p.workspaceRevision!==workspaceRevision)||
+            (filter!==undefined&&normalized(p.filter)!==normalized(filter)))
+            return refuse('HISTORY_PAGE_SOURCE_MISMATCH');
+        const identity=JSON.stringify([p.workspaceRevision,p.historySnapshot,normalized(p.filter),p.timeZone,p.total]);
+        if(source!==null&&source!==identity)return refuse('HISTORY_PAGE_SOURCE_MISMATCH');
+        source=identity;
+        if(!Number.isSafeInteger(p.total)||p.total<0||p.offset!==offset||p.limit!==limit||
+            !Array.isArray(p.workouts)||typeof p.hasMore!=='boolean'||
+            p.workouts.length!==Math.min(limit,Math.max(0,p.total-offset))||
+            p.hasMore!==(offset+p.workouts.length<p.total))
+            return refuse('HISTORY_PAGE_INVALID');
         for(const w of p.workouts){
             if(typeof w?.workoutId!=='string'||!w.workoutId||seen.has(w.workoutId))
-                return {status:'history_unavailable',reason:'HISTORY_PAGE_DUPLICATE_OR_INVALID_ID'};
+                return refuse('HISTORY_PAGE_DUPLICATE_OR_INVALID_ID');
             seen.add(w.workoutId);workouts.push(w);
         }
-        if(!p.hasMore)return {status:'training_history_ready',workouts,hasMore:false};
+        if(!p.hasMore)return {status:'training_history_ready',workouts,hasMore:false,workspaceRevision:p.workspaceRevision,
+            historySnapshot:p.historySnapshot,total:p.total,filter:structuredClone(p.filter)};
         offset+=p.workouts.length;
     }
-    return {status:'history_unavailable',reason:'HISTORY_READ_SUPERSEDED'};
+    return refuse('HISTORY_READ_SUPERSEDED');
 }
 
 // The logger may contain performed rows on earlier equipment and pending rows

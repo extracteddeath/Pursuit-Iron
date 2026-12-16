@@ -38,7 +38,7 @@ export class ProgressAdapter extends Adapter{
                 const today=screen.view?.calendar?.today??localToday;
                 const window=volumeWindow(today);
                 if(!window)return {status:'weekly_volume_unavailable',reason:'INVALID_VOLUME_WINDOW'};
-                const history=await readCompleteScopedHistory((offset,limit)=>this.session.readHistory({workspaceRevision:rev,offset,limit,filter:{from:window.from,to:window.to}}),{isCurrent:current});
+                const history=await readCompleteScopedHistory((offset,limit)=>this.session.readHistory({workspaceRevision:rev,offset,limit,filter:{from:window.from,to:window.to}}),{isCurrent:current,workspaceRevision:rev,filter:{from:window.from,to:window.to}});
                 if(history.status!=='training_history_ready')return history;
                 return {...weeklyVolume({today,plan:screen.view?.plan??null,history}),workspaceRevision:rev,today,workouts:history.workouts};
             })]);

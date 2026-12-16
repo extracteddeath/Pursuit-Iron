@@ -34,7 +34,20 @@ function weekStrip(view,titleOf){
     });
 }
 
-export function todayModel(screen,readiness=null){
+// A planned outlook must match the currently visible plan, date and session.
+// It is not observed volume or a readiness score.
+export function exactTodayOutlook(screen,result){
+    const v=screen?.view,n=v?.nextSession;
+    if(result?.status!=='today_outlook_ready'||screen?.status!=='training_screen_ready'||screen.selectionLocked||
+        v?.activeWorkout||screen.freestyleView?.activeWorkout||!n||
+        result.workspaceRevision!==screen.workspaceRevision||result.planId!==screen.selectedPlanId||
+        result.planRevision!==v.planRevision||result.sessionId!==v.calendar?.next?.id||result.today!==v.calendar?.today||
+        result.session?.dayId!==n.session?.dayId||result.week?.weekId!==n.weekId||
+        result.evidence!=='saved_plan_and_calendar_recomputed_dose'||result.mayAutoApply!==false)return null;
+    return result;
+}
+
+export function todayModel(screen,readiness=null,outlook=undefined){
     const ready=screen?.status==='training_screen_ready',select=screen?.status==='training_screen_selection_required';
     if(!ready&&!select)return {state:'unavailable',reason:screen?.reason??'TRAINING_SCREEN_UNAVAILABLE'};
     const view=screen.view??{},plan=view.plan,next=view.nextSession;
@@ -62,7 +75,8 @@ export function todayModel(screen,readiness=null){
     }
     const week=plan.weeks.find(w=>w.id===next.weekId);
     const blockWeeks=plan.weeks.filter(w=>w.blockId===week?.blockId).length;
-    const seconds=week?.audit?.days?.find(d=>d.dayId===next.session.dayId)?.seconds;
+    const audited=exactTodayOutlook(screen,outlook);
+    const seconds=outlook===undefined?week?.audit?.days?.find(d=>d.dayId===next.session.dayId)?.seconds:audited?.session.auditedPlannedSeconds;
     const exercises=next.session.exercises;
     const sets=exercises.reduce((n,e)=>n+e.sets,0);
     // A plan's completed-week status cannot establish actual comparable
@@ -97,7 +111,7 @@ export function todayModel(screen,readiness=null){
         dose:exercises.length+' exercises · '+sets+' working sets'+(Number.isFinite(seconds)?' · ~'+Math.ceil(seconds/60)+' min':''),
         insight:schedulingInsight??readinessInsight??(reviewCount?{t:'Loads reviewed before training.',
             d:'Existing matching history is checked first. If a load is still unknown, enter what you lift during the workout.'}:null),
-        primary:'Review and start',
+        primary:'Review and start',outlook:audited,
         outline:exercises.map((e,i)=>({n:i+1,slotId:e.slotId,name:exerciseName(screen,e.exerciseId),dose:doseText(e),
             tag:[METHODS[e.prescription?.progressionMethod]??null,needsReview(e)?'load review':null].filter(Boolean).join(' · ')})),...restFields};
 }

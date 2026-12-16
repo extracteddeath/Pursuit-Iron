@@ -28,7 +28,7 @@ import {planCustomCatalog} from '../../rewrite-engine/custom-exercise-catalog.mj
 import {EXERCISES} from '../../modules/next-engine/exercise-db.js';
 import {publicSplitName} from '../../modules/next-engine/method-policy.js';
 import {exerciseName,sessionTitle,METHODS} from '../models/today.mjs';
-import {draftCovers,draftEntry,draftTarget,putProgramDraft,changeDraftScope,exactProgramEditDiff,programDraftSourceMatches,programDraftPreview} from '../models/program-editor-draft.mjs';
+import {draftCovers,draftEntry,draftTarget,putProgramDraft,changeDraftScope,exactProgramEditDiff,programDraftSourceMatches,programDraftPreview,remainingProgramDrafts} from '../models/program-editor-draft.mjs';
 
 const fmt=s=>Math.floor(s/60)+':'+String(s%60).padStart(2,'0');
 const words=r=>String(r??'').toLowerCase().replace(/_/g,' ');
@@ -65,7 +65,7 @@ export function ProgramEditorScreen({session,screen,onBack,onRefresh}){
     const identity=s=>({workspaceRevision:s.workspaceRevision,planId:s.view?.plan?.id,planRevision:s.view?.plan?.revision});
     const sourceCurrent=s=>!!source.current&&programDraftSourceMatches(s,source.current);
     // Someone else changed the plan (Coach, another tab) while a draft is open.
-    useEffect(()=>{if(screen.workspaceRevision!==rev.current){if(!ours.current&&draft.length)setChanged(true);rev.current=screen.workspaceRevision;ours.current=false;}},[screen.workspaceRevision]);
+    useEffect(()=>{if(screen.workspaceRevision!==rev.current){if(draft.length&&!sourceCurrent(screen))setChanged(true);rev.current=screen.workspaceRevision;ours.current=false;}},[screen.workspaceRevision]);
     const week=block[Math.min(wi,block.length-1)],day=week?.sessions[Math.min(di,week.sessions.length-1)];
     // ---- draft model: non-overlapping entries per slot and week scope; values are the anchor week targets,
     // carried to other weeks as a change (sets and RIR shift, reps/rest/method set).
@@ -105,7 +105,7 @@ export function ProgramEditorScreen({session,screen,onBack,onRefresh}){
         if(check&&!check(diff))return {ok:false,reason:'DIFFERENT_CHANGE'};
         const a=await session.acceptPlanSettings({accepted:true,fingerprint:r.approvalFingerprint});
         if(a?.status==='transaction_committed'){ours.current=true;rememberUndo(a);}
-        return a?.status==='transaction_committed'?{ok:true,diff,nextSource:{planId:r.proposal.plan.id,planRevision:r.proposal.plan.revision,workspaceRevision:s.workspaceRevision+1}}:{ok:false,reason:a?.reason??a?.status,detail:a?.detail};
+        return a?.status==='transaction_committed'?{ok:true,diff,nextPlan:r.proposal.plan,nextSource:{planId:r.proposal.plan.id,planRevision:r.proposal.plan.revision,workspaceRevision:s.workspaceRevision+1}}:{ok:false,reason:a?.reason??a?.status,detail:a?.detail};
     }
     // TIME:dN from the engine's week audit → the day would outgrow the session length.
     const reason=r=>{const t=(r.detail?.issues??[]).find(x=>/^TIME:/.test(x));
@@ -129,8 +129,8 @@ export function ProgramEditorScreen({session,screen,onBack,onRefresh}){
         setFit({map:m});})();return ()=>{live=false;};},[sheet?.kind]);
     async function saveEach(){
         const initial=await read();if(!sourceCurrent(initial)){setBusy('');setChanged(true);setErr('Program changed. Discard and recreate the draft on the current program before saving.');return;}
-        let expected=identity(initial);
-        const done=[],kept=[],left=[];
+        let expected=identity(initial),trusted=initial.view.plan;
+        const done=[],kept=[],failures=[];
         for(const d of draft){
             const weeks=block.filter(w=>covers(d,w)).reverse();let saved=[],skipped=[];
             for(const w0 of weeks){
@@ -143,19 +143,20 @@ export function ProgramEditorScreen({session,screen,onBack,onRefresh}){
                 let fail=null,part=[];
                 if(rx){const q={weekId:w0.id,dayId:d.dayId,slotId:d.slotId,sets:t.sets,reps:[...t.reps],rir:t.rir,...(t.method!==p.progressionMethod?{method:t.method}:{})};
                     const r=await reviewAccept({kind:'edit_program_prescription',prescriptionEdit:q},diff=>diff.length===1&&exactProgramEditDiff(diff[0],{prescriptionEdit:q}),expected);
-                    if(!r.ok)fail=reason(r);else{expected=r.nextSource;part.push('sets/reps');}}
+                    if(!r.ok)fail=reason(r);else{expected=r.nextSource;trusted=r.nextPlan;part.push('prescription');}}
                 if(!fail&&rs){const r=await reviewAccept({kind:'edit_program_rest',restEdit:{weekId:w0.id,dayId:d.dayId,slotId:d.slotId,restSeconds:t.rest}},
                         diff=>diff.length===1&&exactProgramEditDiff(diff[0],{restEdit:{weekId:w0.id,dayId:d.dayId,slotId:d.slotId,restSeconds:t.rest}}),expected);
-                    if(!r.ok)fail=reason(r);else{expected=r.nextSource;part.push('rest');}}
+                    if(!r.ok)fail=reason(r);else{expected=r.nextSource;trusted=r.nextPlan;part.push('rest');}}
                 if(fail&&part.length){saved.push(w0.absoluteWeek);skipped.push({w:w0.absoluteWeek,why:'only '+part.join(' and ')+' saved; '+fail});}
                 else if(fail)skipped.push({w:w0.absoluteWeek,why:fail});else saved.push(w0.absoluteWeek);
             }
             saved.sort((a,b)=>a-b);skipped.sort((a,b)=>a.w-b.w);
             if(saved.length)done.push({d,saved});
             if(skipped.length&&saved.length)kept.push({d,skipped});
-            if(!saved.length)left.push({...d,why:groupWeeks(skipped).map(([w,y])=>'week'+(w.includes(',')?'s ':' ')+w+': '+y).join(' · ')});
+            failures.push(...skipped.map(x=>({...x,d})));
         }
-        if(!done.length)source.current=expected;
+        const left=remainingProgramDrafts(draft,block,trusted.weeks,(d,w)=>failures.find(x=>x.d===d&&x.w===w.absoluteWeek)?.why);
+        source.current=expected;
         setBusy('');setDraft(left);setResult({done,kept,left,atomic:false});await onRefresh?.();
     }
     // One atomic save: the engine's finite batch (2–32 single-week steps, one revision, one
@@ -185,7 +186,7 @@ export function ProgramEditorScreen({session,screen,onBack,onRefresh}){
         if(rx.length){const f=await session.readProgramPrescriptionFit({workspaceRevision:s0.workspaceRevision,prescriptionEdits:rx.map(x=>x.steps[0].prescriptionEdit)});
             if(f?.status==='program_prescription_fit_ready')for(const res of f.results)if(res.status==='refused'){const it=rx[res.index];
                 keptAll.push({d:it.d,w:it.w.absoluteWeek,why:reason(res)});items.splice(items.indexOf(it),1);}}
-        let committed=false,failed=null;
+        let committed=false,failed=null,trusted=fresh,expected=identity(s0);
         for(let tries=0;tries<8&&items.length;tries++){
             const steps=items.flatMap(x=>x.steps);
             setBusy('Saving '+steps.length+(steps.length===1?' change':' changes')+'…');
@@ -206,16 +207,17 @@ export function ProgramEditorScreen({session,screen,onBack,onRefresh}){
             if(!exact){failed=why('DIFFERENT_CHANGE');break;}
             const a=await session.acceptPlanSettings({accepted:true,fingerprint:r.approvalFingerprint});
             if(a?.status!=='transaction_committed'){failed=why(a?.reason??a?.status);break;}
-            ours.current=true;rememberUndo(a);committed=true;break;
+            ours.current=true;rememberUndo(a);committed=true;trusted=r.proposal.plan;expected={planId:trusted.id,planRevision:trusted.revision,workspaceRevision:s.workspaceRevision+1};break;
         }
-        const done=[],kept=[],left=[];
+        const done=[],kept=[];
         for(const d of draft){
             const saved=committed?items.filter(x=>x.d===d).map(x=>x.w.absoluteWeek).sort((a,b)=>a-b):[];
             const skipped=keptAll.filter(x=>x.d===d).map(x=>({w:x.w,why:x.why})).sort((a,b)=>a.w-b.w);
             if(saved.length)done.push({d,saved});
             if(skipped.length&&saved.length)kept.push({d,skipped});
-            if(!saved.length)left.push({...d,why:failed&&items.some(x=>x.d===d)?failed:groupWeeks(skipped).map(([w,y])=>'week'+(w.includes(',')?'s ':' ')+w+': '+y).join(' · ')});
         }
+        const left=remainingProgramDrafts(draft,block,trusted.weeks,(d,w)=>keptAll.find(x=>x.d===d&&x.w===w.absoluteWeek)?.why??failed);
+        source.current=expected;
         setBusy('');setDraft(left);setResult({done,kept,left,atomic:committed});await onRefresh?.();
     }
     async function structural(label,req,check){

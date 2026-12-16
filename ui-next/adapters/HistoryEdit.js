@@ -7,7 +7,7 @@
 // Deleting a workout has no engine command (ENGINE-HANDOFF), so it isn't offered.
 import {Adapter} from '../board.js';
 import {exerciseName,sessionTitle} from '../models/today.mjs';
-import {pendingCorrections,clearPendingCorrections} from '../models/history-edit.mjs';
+import {pendingCorrections,clearPendingCorrections,historyCorrectionDraft} from '../models/history-edit.mjs';
 
 const num=n=>Number.isInteger(n)?String(n):String(Number(Number(n).toFixed(2)));
 const words=r=>String(r??'').toLowerCase().replace(/_/g,' ');
@@ -18,10 +18,12 @@ export class HistoryEditAdapter extends Adapter{
     changes(){
         const w=this.w;if(!w||pendingCorrections.workoutId!==w.workoutId)return [];
         return Object.entries(pendingCorrections.edits).map(([rowId,ed])=>{const row=w.rows.find(r=>r.id===rowId);if(!row?.actual)return null;
-            const load=Number(ed.w??row.actual.load),reps=Number(ed.r??row.actual.reps);
-            return load===row.actual.load&&reps===row.actual.reps?null:{row,actual:{...row.actual,load,reps}};}).filter(Boolean);
+            const draft=historyCorrectionDraft(row.actual,ed);
+            if(draft.reason)return {row,actual:row.actual,invalid:draft.reason};
+            return draft.actual.load===row.actual.load&&draft.actual.reps===row.actual.reps?null:{row,actual:draft.actual};}).filter(Boolean);
     }
     async review(c){
+        if(c.invalid)return {status:'history_correction_unresolved',reason:c.invalid};
         return this.run(()=>this.session.reviewHistoryCorrection({workspaceRevision:this.screen.workspaceRevision,workoutId:this.w.workoutId,
             workoutRevision:this.w.revision,rowId:c.row.id,actual:c.actual}),{refresh:false});
     }
@@ -33,9 +35,14 @@ export class HistoryEditAdapter extends Adapter{
         this.setState({reviews});
     }
     async save(){
-        if(this.state.saving)return;this.setState({saving:true});
+        if(this.state.saving)return;
+        const changes=this.changes();
+        if(!changes.length||changes.some(c=>c.invalid)||this.state.reviews?.some(x=>x.r?.status!=='history_correction_review')){
+            this.setState({msg:{t:'Review valid weight and reps before saving.',err:true}});return;
+        }
+        this.setState({saving:true});
         let n=0;
-        for(const c of this.changes()){
+        for(const c of changes){
             const rv=await this.review(c);
             if(rv?.status!=='history_correction_review'){this.setState({saving:false,msg:{t:'Not saved · '+words(rv?.reason),err:true}});return;}
             const r=await this.run(()=>this.session.acceptHistoryCorrection({fingerprint:rv.approvalFingerprint,accepted:true}));
@@ -49,7 +56,7 @@ export class HistoryEditAdapter extends Adapter{
     }
     renderVals(){
         const S=this.state,set=o=>this.setState(o),w=this.w,scr=this.screen;
-        const plan=scr.view?.plan,ses=w&&plan?.weeks?.find(x=>x.id===w.weekId)?.sessions?.find(x=>x.dayId===w.dayId);
+        const plan=scr.view?.plan?.id===w?.planId?scr.view?.plan:null,ses=w&&plan?.weeks?.find(x=>x.id===w.weekId)?.sessions?.find(x=>x.dayId===w.dayId);
         const R=S.reviews??[],ok=R.filter(x=>x.r?.status==='history_correction_review'),bad=R.filter(x=>x.r?.status!=='history_correction_review');
         const setNo=row=>{const same=w.rows.filter(r=>r.identity.slotId===row.identity.slotId&&r.kind===row.kind);return same.indexOf(row)+1;};
         const later=new Set(ok.flatMap(x=>x.r.correction?.affectedLaterWorkouts??[])).size;
@@ -59,7 +66,7 @@ export class HistoryEditAdapter extends Adapter{
             title:w?'Edit '+new Date(w.finishedAt).toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'}):'Edit workout',
             sub:(ses?sessionTitle(ses):'Workout')+' · corrections change your records',
             rows:R.map(({c,r})=>({n:exerciseName(scr,c.row.identity.exerciseId)+' · '+(c.row.kind==='warmup'?'warm-up ':'set ')+setNo(c.row),
-                d:num(c.row.actual.load)+' × '+c.row.actual.reps+' → '+num(c.actual.load)+' × '+c.actual.reps+' '+c.actual.unit,
+                d:c.invalid?'Enter a valid weight and rep count':num(c.row.actual.load)+' × '+c.row.actual.reps+' → '+num(c.actual.load)+' × '+c.actual.reps+' '+c.actual.unit,
                 tag:r?.status==='history_correction_review'?'edited':'can’t change',tbg:r?.status==='history_correction_review'?'var(--tc)':'var(--errc,var(--sch))',tfg:r?.status==='history_correction_review'?'var(--otc)':'var(--err)'})),
             effOn:ok.length>0,
             eff:[{k:'Records and e1RM',v:'recalculated from the corrected sets'},{k:'New PR from this edit',v:pr?'yes':'no'},

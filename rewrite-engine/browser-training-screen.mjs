@@ -450,6 +450,15 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             return after.workspaceRevision===workspaceRevision&&after.selectedPlanId===current.selectedPlanId&&!after.selectionLocked?
                 result:refuse('COACH_PROPOSAL_LIMIT_VIEW_STALE_OR_ACTIVE');
         }),
+        readCoachBlockEvidence:({workspaceRevision,planId,planRevision,blockId}={})=>exclusive(async()=>{
+            const current=await read(),plan=current?.view?.plan;
+            if(current?.status!=='training_screen_ready'||current.workspaceRevision!==workspaceRevision||current.selectionLocked||
+                current.selectedPlanId!==planId||plan?.revision!==planRevision)return refuse('COACH_BLOCK_VIEW_STALE_OR_ACTIVE');
+            const result=await controller.readCoachBlockEvidence({workspaceRevision,planId,planRevision,blockId,asOf:clock().wallMs});
+            const after=await read();
+            return after.workspaceRevision===workspaceRevision&&after.selectedPlanId===planId&&!after.selectionLocked?
+                result:refuse('COACH_BLOCK_VIEW_STALE_OR_ACTIVE');
+        }),
         readCoachComparability:({workspaceRevision}={})=>exclusive(async()=>{
             const current=await read();
             if(current?.status!=='training_screen_ready'||current.workspaceRevision!==workspaceRevision||current.selectionLocked)

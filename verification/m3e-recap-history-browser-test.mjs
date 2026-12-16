@@ -766,7 +766,7 @@ try{
             const store={read:async()=>structuredClone(w),compareAndSwap:async(q,next)=>{
                 if(q.revision!==w.revision||q.fingerprint!==await fingerprint(w))return false;
                 w=structuredClone(next);writes++;return true;}};
-            const session=createTrainingScreenSession(createBrowserTrainingController(store),{today:()=> '2026-12-16',newId:()=> 'mounted-builder-'+(++serial)});
+            const session=createTrainingScreenSession(createBrowserTrainingController(store),{today:()=> '2026-12-16',clock:()=>({wallMs:Date.parse('2026-12-16T12:00Z'),timebaseId:'mounted-builder',elapsedMs:0}),newId:()=> 'mounted-builder-'+(++serial)});
             const map=new Map(),storage={getItem:k=>map.get(k)??null,setItem:(k,v)=>map.set(k,v),removeItem:k=>map.delete(k)};
             const draftOptions={scope:'disposable-mounted-builder',storage};
             configureBuilderDraft(draftOptions);
@@ -875,13 +875,17 @@ try{
         assert.equal(drafted.action,'review_maintain_structure');assert.equal(drafted.reviewCalls,1);assert.equal(drafted.unboundReads,0);
         assert.equal(drafted.writes,0);assert.equal(drafted.noMutation,true);assert.equal(drafted.source,true);
         assert.equal(drafted.workouts,4);assert.equal(drafted.actual,4);assert.equal(drafted.mayAutoApply,false);
-        await page.evaluate(()=>[...document.querySelectorAll('#actual-coach-proposal-mount button')].find(b=>b.textContent.trim()==='Details').click());
+        // The definitive board places the reasoning on Summary; Details contains the dose comparison.
         await page.waitForFunction(()=>document.querySelector('#actual-coach-proposal-mount')?.innerText.includes('Steady weeks for volume'),{timeout:30000});
         const details=await page.evaluate(()=>{
             const d=globalThis.__actualProposal,text=d.host.innerText,e=d.read().last.volumeEvidence.comparability;
             return {exact:text.includes(e.contiguousComparableWeeks+' of '+e.requiredComparableWeeks),assessment:text.includes('Assessment'),noUnboundRead:d.read().unboundReads===0};
         });
         assert.deepEqual(details,{exact:true,assessment:true,noUnboundRead:true});
+        await page.evaluate(()=>[...document.querySelectorAll('#actual-coach-proposal-mount button')].find(b=>b.textContent.trim()==='Details').click());
+        await page.waitForFunction(()=>document.querySelector('#actual-coach-proposal-mount')?.innerText.includes('PER EXERCISE'));
+        await page.evaluate(()=>[...document.querySelectorAll('#actual-coach-proposal-mount button')].find(b=>b.textContent.trim()==='Summary').click());
+        await page.waitForFunction(()=>document.querySelector('#actual-coach-proposal-mount')?.innerText.includes('Steady weeks for volume'));
         // Approve the exact mounted review once; retain every completed workout.
         await page.evaluate(()=>[...document.querySelectorAll('#actual-coach-proposal-mount button')].find(b=>b.textContent.trim()==='Approve').click());
         await page.waitForFunction(()=>document.querySelector('#actual-coach-proposal-mount')?.innerText.includes('approved'),{timeout:90000});

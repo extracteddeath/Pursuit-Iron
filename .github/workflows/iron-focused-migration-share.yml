@@ -23,7 +23,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Verify exact approved assembly and PI2 calendar contracts independently
+      - name: Verify exact approved assembly, PI2 calendar and derived advanced lat contracts
         shell: bash
         run: |
           set -euo pipefail

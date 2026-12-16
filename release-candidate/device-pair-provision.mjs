@@ -43,7 +43,12 @@ export async function stageApprovedDevicePair(approval,releaseId){
         throw Error('PAIR_SIGNATURE_OR_SCOPE_REFUSED');
     const ownership=createAppStorageOwnership(navigator.locks);let store,journal,staging;
     try{
-        await ownership.acquire();
+        for(let i=0;i<100;i++){
+            try{await ownership.acquire();break;}catch(error){
+                if(error.code!=='APP_STORAGE_BUSY'||i===99)throw error;
+                await new Promise(resolve=>setTimeout(resolve,50));
+            }
+        }
         store=await openBrowserWorkspaceStore({indexedDB,ownership});journal=await openUpdateJournal(indexedDB);
         const workspace=await store.read();
         if(!workspace?.engineAuthority||workspace.activeWorkout||await store.readRehearsalCodePointer()||

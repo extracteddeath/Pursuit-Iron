@@ -3,14 +3,27 @@
 // can't back yet are left out rather than faked: the readiness check-in
 // (Fresh / Normal / Beat up, sleep, RHR), "Train a different day" and
 // "Skip today" in the session menu, and the block-end Coach card.
-import {createElement as h,Fragment,useState} from 'react';
+import {createElement as h,Fragment,useState,useEffect} from 'react';
 import {Icon,Scroll,Sheet,Segmented} from '../kit.js';
 import {todayModel} from '../models/today.mjs';
 
 const LENGTHS=[{value:null,label:'Full'},{value:45,label:'45 m'},{value:30,label:'30 m'},{value:20,label:'20 m'}];
 
-export function TodayScreen({screen,onStart,onResume,onPlan,onSearch,onCoach,onQuick}){
-    const m=todayModel(screen);
+export function TodayScreen({session,screen,onStart,onResume,onPlan,onSearch,onCoach,onQuick}){
+    const [readiness,setReadiness]=useState(null);
+    const rev=screen?.workspaceRevision,pid=screen?.selectedPlanId,pr=screen?.view?.planRevision,
+        sid=screen?.view?.calendar?.next?.id,date=screen?.view?.calendar?.today,
+        mode=screen?.view?.plan?.preferences?.readinessMode,locked=screen?.selectionLocked;
+    useEffect(()=>{
+        let live=true;
+        setReadiness(null);
+        if(!locked&&pid&&sid&&['advisory','review'].includes(mode)&&session?.readTodayReadiness){
+            session.readTodayReadiness({workspaceRevision:rev,planId:pid,planRevision:pr,sessionId:sid})
+                .then(result=>{if(live)setReadiness(result);}).catch(()=>{});
+        }
+        return ()=>{live=false;};
+    },[session,rev,pid,pr,sid,date,mode,locked]);
+    const m=todayModel(screen,readiness);
     const [open,setOpen]=useState(m.state!=='rest'),[menu,setMenu]=useState(false),[len,setLen]=useState(null);
     const hero=['start','blocked','resume','complete','none','rest'].includes(m.state);
     const [early,setEarly]=useState(false);

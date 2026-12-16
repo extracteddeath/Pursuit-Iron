@@ -67,3 +67,30 @@ test('strength UI preserves canonical thresholds and exact logged single scope a
     assert.equal(exactStandardSingle({scope:'A'},{bench:{scope:'A',actualSingle:{load:100}}}),100);
     console.log('M3E_STRENGTH_CANONICAL_UNITS',JSON.stringify({lb:a.total,kg:b.total,progress:b.thousandPct,next:b.next,kgRemaining:b.remaining,partialRefused:true,exactScope:true}));
 });
+
+test('real replayed long history retains sparse exact logger sessions beyond the global first page',async()=>{
+    const {createBrowserTrainingController}=await import('./browser-training-controller.mjs');
+    const {readCompleteScopedHistory,loggerScopedHistory}=await import('../ui-next/models/discovery-trends.mjs');
+    // Replay real issued and completed events, not invented history summaries.
+    const older=[1,2,3,4].map(n=>workout(n,'barbell_bench',100+n*5,5));
+    const recent=Array.from({length:51},(_,i)=>workout(i+5,'back_squat',100,5));
+    const mixed=workout(56,'barbell_bench',90,5,'kg');
+    const w={revision:7,plans:[],history:[],coachingReceipts:[],finishedWorkouts:[...older,...recent,mixed],activeWorkout:null};
+    let writes=0;
+    const controller=createBrowserTrainingController({read:async()=>structuredClone(w),compareAndSwap:async()=>{writes++;return false;}});
+    const scope=JSON.stringify(['barbell_bench','gym','rack','none','lb']);
+    const first=await controller.readHistory({limit:50});
+    assert.equal(first.status,'training_history_ready',JSON.stringify(first.reason));assert.equal(first.hasMore,true);
+    assert.equal(loggerScopedHistory(first,scope).sessions.length,0);
+    const scoped=await controller.readHistory({limit:4,filter:{exerciseId:'barbell_bench',equipmentScope:scope}});
+    assert.equal(scoped.status,'training_history_ready',JSON.stringify(scoped.reason));
+    assert.equal(scoped.workspaceRevision,7);assert.equal(scoped.hasMore,false);
+    assert.deepEqual(scoped.workouts.map(x=>x.workoutId),['club:4','club:3','club:2','club:1']);
+    const summary=loggerScopedHistory(scoped,scope);
+    assert.equal(summary.sessions.length,4);
+    assert.ok(summary.sessions.every(x=>x.rows.every(r=>r.actual.unit==='lb')));
+    const complete=await readCompleteScopedHistory((offset,limit)=>controller.readHistory({offset,limit}));
+    assert.equal(complete.status,'training_history_ready');assert.equal(complete.workouts.length,56);
+    assert.equal(writes,0);
+    console.log('M3E_REAL_SPARSE_LOGGER_HISTORY',JSON.stringify({workouts:56,global:50,exactSessions:4,metricExcluded:true,complete:56,writes}));
+});

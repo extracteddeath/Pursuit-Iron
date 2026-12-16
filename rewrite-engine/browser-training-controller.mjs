@@ -1011,7 +1011,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             // byte-equivalent workspace fingerprint. A revision alone is not
             // evidence: imported/corrupted history at the same revision misses.
             const snapshotKey=await fingerprint(w);
-            if(loggerHistoryCache?.snapshotKey===snapshotKey)return {...clone(loggerHistoryCache.result),performanceReplays:0,replayedVisits:0,examined:0,cacheHit:true};
+            if(loggerHistoryCache?.snapshotKey===snapshotKey)return {...clone(loggerHistoryCache.result),performanceReplays:0,replayedVisits:0,reusedVisits:0,examined:0,cacheHit:true};
             const restored=restoreWorkout(active);
             if(restored.status!=='session_ready'||JSON.stringify(restored.state)!==JSON.stringify(active))
                 return refused('ACTIVE_WORKOUT_REPLAY_REQUIRED');
@@ -1031,23 +1031,27 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                 new Set(snapshots.map(x=>x.workoutId)).size!==snapshots.length)return refused('INVALID_LOGGER_HISTORY');
             if(!scopes.length)return {status:'logger_history_ready',workspaceRevision,workoutId,workoutRevision,byScope,
                 examined:0,replayedVisits:0,performanceReplays:0,mayAutoApply:false};
-            const perf=reviewScheduledPerformance(w);
+            const replayed=new Map();
+            const perf=reviewScheduledPerformance(w,undefined,(snapshot,state)=>{
+                if(state.rows.some(r=>r.kind==='working'&&r.status==='performed'&&Object.hasOwn(byScope,exact(r))))replayed.set(snapshot.workoutId,state);
+            });
             const complete=perf.status==='performance_review'&&perf.historyCoverage?.scope==='available_replay_history';
             if(complete)for(const scope of scopes){
                 const value=perf.records[scope]?.estimated1RM?.value;
                 if(Number.isFinite(value)&&value>0)byScope[scope].best=value/100;
             }
-            const wanted=new Set(scopes);let examined=0,replayedVisits=0;
+            const wanted=new Set(scopes);let examined=0,replayedVisits=0,reusedVisits=0;
             for(const snapshot of [...snapshots].sort((a,b)=>b.finishedAt-a.finishedAt||a.workoutId.localeCompare(b.workoutId))){
                 if(!wanted.size)break;
                 examined++;
                 if(!snapshot.rows.some(r=>r.kind==='working'&&r.status==='performed'&&wanted.has(exact(r))))continue;
-                const replay=restoreWorkout(snapshot);
+                const verified=perf.status==='performance_review'?replayed.get(snapshot.workoutId):null;
+                const replay=verified?{status:'session_ready',state:verified}:restoreWorkout(snapshot);
                 if(replay.status!=='session_ready'||replay.state.status!=='finished'||JSON.stringify(replay.state)!==JSON.stringify(snapshot)||
                     !verifyFreestyleProgressionProvenance(w,replay.state)||!verifyManualAmplifierDecisionProvenance(w,replay.state)||
                     !verifyIssuedAmplifierDecisionProvenance(w,replay.state))
                     return refused('LOGGER_HISTORY_REPLAY_REQUIRED',snapshot.workoutId);
-                replayedVisits++;
+                if(verified)reusedVisits++;else replayedVisits++;
                 for(const scope of [...wanted]){
                     const rows=replay.state.rows.filter(r=>r.kind==='working'&&r.status==='performed'&&exact(r)===scope);
                     if(rows.length)byScope[scope].sessions.push({at:replay.state.finishedAt,workoutId:replay.state.workoutId,rows:clone(rows)});
@@ -1055,7 +1059,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                 }
             }
             const result={status:'logger_history_ready',workspaceRevision,workoutId,workoutRevision,byScope,
-                examined,replayedVisits,performanceReplays:1,historyCoverage:perf.historyCoverage??null,mayAutoApply:false};
+                examined,replayedVisits,reusedVisits,performanceReplays:1,historyCoverage:perf.historyCoverage??null,mayAutoApply:false};
             loggerHistoryCache={snapshotKey,result:clone(result)};
             return result;
         },

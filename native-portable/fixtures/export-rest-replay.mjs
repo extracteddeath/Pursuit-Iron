@@ -220,11 +220,11 @@ function pairStart(kind,counts=[3,3,3]){
 }
 function pairCase(name,original,s,expected='ready'){
   if(expected==='ready'){const q=restoreWorkout(cold(s));assert.equal(q.status,'session_ready',name);assert.deepEqual(q.state,s);}
-  const issuedWire=original.rows.map(r=>[enc(r.id),r.issuedTarget.unit,enc(r.identity.slotId),r.position,r.issuedTarget.restSeconds].join('|')).join(';');
-  const g=original.executionGroups[0],groupWire=[g.id,g.kind,...g.optionIds,g.schedule?.transitionSeconds??'~'].join('|');
-  const eventWire=s.events.map(e=>[e.id,e.type,e.expectedRevision,e.at,opt(e.rowId),recoveryWire(e)].join('|')).join(';');
+  const issuedWire=original.rows.map(r=>[enc(r.id),r.issuedTarget.unit,enc(r.identity.slotId),r.position,r.issuedTarget.restSeconds,original.issuance.exercises.find(e=>e.identity.slotId===r.identity.slotId).activeSeconds??'~',original.issuance.exercises.find(e=>e.identity.slotId===r.identity.slotId).role==='hypertrophy_isolation'].join('|')).join(';');
+  const g=original.executionGroups[0],groupWire=g?[g.id,g.kind,...g.optionIds,g.schedule?.transitionSeconds??'~'].join('|'):'~';
+  const eventWire=s.events.map(e=>[e.id,e.type,e.expectedRevision,e.at,opt(e.rowId),recoveryWire(e),e.sequenceChange?[enc(e.sequenceChange.action),enc(e.sequenceChange.slotId),e.approved===true].join(','):'~'].join('|')).join(';');
   const timer=expected==='ready'&&s.timer?[enc(s.timer.sourceRowId),s.timer.startedAt,s.timer.deadline,opt(s.timer.executionGroupId),opt(s.timer.nextRowId)].join('|'):'~';
-  pairRows.push([name,s.workoutId,s.issuedAt,s.revision,s.lastEventAt,s.status,issuedWire,groupWire,eventWire,expected,s.rows.map(r=>r.status).join(','),timer].join('\t'));
+  pairRows.push([name,s.workoutId,s.issuedAt,s.revision,s.lastEventAt,s.status,issuedWire,groupWire,eventWire,expected,s.rows.map(r=>r.status).join(','),timer,original.issuance.allowSupersets===true].join('\t'));
 }
 function pairApply(s,type,i,at=s.lastEventAt+1000){return apply(s,{type,at,rowId:s.rows[i].id,...(type==='complete'?{actual:pairActual}:{})});}
 function pairRefuse(name,original,s,type,i,reason){
@@ -273,5 +273,38 @@ function refusedRecovery(name,recovery,reason){
 }
 refusedRecovery('pair-recovery-dismiss-refused',{...altReview,choice:'dismiss_countdown'},'PENDING_GROUP_REST_REQUIRES_RESTART');
 refusedRecovery('pair-recovery-forged-refused',{...altReview,remainingMs:altReview.remainingMs+1},'INVALID_CLOCK_RECOVERY_EVENT');
-writeFileSync(pairOut,['iron-paired-set-replay-tsv-v2',...pairRows].join('\n')+'\n');
+function livePairStart(counts,authorized=true){
+  const ex=(slotId,count)=>({identity:{slotId,exerciseId:slotId,gymId:'gym',equipmentInstanceId:slotId,attachmentId:'none'},
+    unit:'lb',role:'hypertrophy_isolation',activeSeconds:35,targets:Array.from({length:count},()=>({kind:'working',...pairActual,owner:'prescription',restSeconds:90}))});
+  const q=issueWorkout({workoutId:'live-unequal-'+counts.join('-'),planRevision:'1',issuedAt:1000,allowSupersets:authorized,
+    exercises:['curl','extension','calf'].map((id,i)=>ex(id,counts[i]))});
+  assert.equal(q.status,'session_ready');return q.state;
+}
+function liveAdd(s){return apply(s,{type:'edit_live_sequence',at:s.lastEventAt+1000,approved:true,sequenceChange:{action:'add_superset',slotId:'curl'}});}
+const longA=livePairStart([4,2,2]),la=liveAdd(longA);pairCase('live-a-long-add',longA,la);
+assert.equal(la.executionGroups[0].schedule.kind,'unequal_live_v1');
+const la1=pairApply(la,'complete',0,10000);pairCase('live-a-long-first',longA,la1);
+let lat=pairApply(la1,'complete',4,55000);
+lat=pairApply(lat,'complete',1,135000);lat=pairApply(lat,'complete',5,180000);
+lat=pairApply(lat,'complete',2,260000);assert.equal(lat.timer.deadline-lat.lastEventAt,90000);
+pairCase('live-a-long-tail',longA,lat);
+pairCase('live-a-long-tail-skip',longA,pairApply(lat,'skip',3,lat.lastEventAt+1000));
+pairCase('live-a-long-tail-undo',longA,pairApply(lat,'undo',2));
+const lr=pairRecovery(lat);pairCase('live-a-long-recovered',longA,apply(lat,{type:'recover_clock',at:lr.at,recovery:lr,approved:true}));
+const longB=livePairStart([2,4,2]),lb=liveAdd(longB);pairCase('live-b-long-add',longB,lb);
+let lbt=pairApply(lb,'complete',0,10000);
+lbt=pairApply(lbt,'complete',2,55000);lbt=pairApply(lbt,'complete',1,135000);lbt=pairApply(lbt,'complete',3,180000);
+assert.equal(lbt.timer.deadline-lbt.lastEventAt,90000);pairCase('live-b-long-tail',longB,lbt);
+lbt=pairApply(lbt,'complete',4,280000);lbt=pairApply(lbt,'complete',5,380000);pairCase('live-b-long-last',longB,lbt);
+function liveAddRefused(name,original,s,approved,reason){
+  const e={id:'bad-'+name,type:'edit_live_sequence',workoutId:s.workoutId,expectedRevision:s.revision,at:s.lastEventAt+1000,
+    approved,sequenceChange:{action:'add_superset',slotId:'curl'}};
+  const q=reduceWorkout(s,e);assert.equal(q.status,'session_unresolved');assert.equal(q.reason,reason,name);
+  pairCase(name,original,{...s,revision:s.revision+1,lastEventAt:e.at,events:[...s.events,e]},reason);
+}
+liveAddRefused('live-add-unapproved',longA,longA,false,'EXPLICIT_LIVE_SEQUENCE_APPROVAL_REQUIRED');
+liveAddRefused('live-add-started-refused',longA,pairApply(longA,'complete',0),true,'LIVE_ORDER_PROTECTED_SLOT');
+const unauthorized=livePairStart([4,2,2],false);
+liveAddRefused('live-add-unauthorized',unauthorized,unauthorized,true,'LIVE_SUPERSETS_NOT_AUTHORIZED');
+writeFileSync(pairOut,['iron-paired-set-replay-tsv-v3',...pairRows].join('\n')+'\n');
 console.log('IRON_WEB_SHARED_PAIRED_SET_REPLAY '+pairRows.length+'/'+pairRows.length);

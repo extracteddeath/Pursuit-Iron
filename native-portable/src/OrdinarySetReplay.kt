@@ -6,13 +6,15 @@ package iron.portable
 // Pre-reviewed ordinary initial pairs are supported.
 // No durable mutation or receipt publication. Supports ordinary controlled rest and reviewed recovery only.
 data class OrdinaryIssuedRow(val id: String, val unit: String, val slotId: String, val position: Int,
-    val loadHundredths: Long, val reps: Int, val rir: Int?, val restSeconds: Int)
+    val loadHundredths: Long, val reps: Int, val rir: Int?, val restSeconds: Int,
+    val activeSeconds: Int? = null, val liveIsolationEligible: Boolean = false)
 data class SetActual(val loadHundredths: Long, val reps: Int, val rir: Int?, val unit: String, val rirSource: String? = null)
 data class OrdinarySetEvent(val envelope: ReplayEventEnvelope, val rowId: String?, val actual: SetActual?,
     val before: SetActual? = null, val undoCorrectionId: String? = null, val sourceRowId: String? = null,
     val startedAt: Long? = null, val expectedDeadline: Long? = null, val remainingSeconds: Int? = null,
     val expectedTimerIdentity: String? = null, val control: String? = null,
-    val recovery: OrdinaryRecovery? = null)
+    val recovery: OrdinaryRecovery? = null, val livePairChange: OrdinaryLivePairChange? = null)
+data class OrdinaryLivePairChange(val action: String, val slotId: String, val approved: Boolean)
 data class OrdinarySetRow(val issued: OrdinaryIssuedRow, val status: String = "pending",
     val actual: SetActual? = null, val completedAt: Long? = null)
 data class OrdinaryRestControl(val maximumMs: Long, val pausedRemainingMs: Long?, val revision: Long)
@@ -52,7 +54,7 @@ sealed interface OrdinarySetResult {
     data class Refused(val reason: String): OrdinarySetResult
 }
 fun replayOrdinarySets(snapshot: ReplayEnvelope, issued: List<OrdinaryIssuedRow>,
-    events: List<OrdinarySetEvent>, pairs: List<OrdinaryPair> = emptyList()): OrdinarySetResult {
+    events: List<OrdinarySetEvent>, pairs: List<OrdinaryPair> = emptyList(), allowLiveSupersets: Boolean = false): OrdinarySetResult {
     fun refuse(reason: String) = OrdinarySetResult.Refused(reason)
     if (events.map { it.envelope } != snapshot.events) return refuse("EVENT_PAYLOAD_ENVELOPE_MISMATCH")
     val preflight = validateReplayEnvelope(snapshot, snapshot.lastEventAt)
@@ -64,7 +66,8 @@ fun replayOrdinarySets(snapshot: ReplayEnvelope, issued: List<OrdinaryIssuedRow>
     if (issued.groupBy { it.slotId }.values.any { group ->
         group.map { it.position } != (1..group.size).toList() || group.map { it.unit }.distinct().size != 1 })
         return refuse("INVALID_ORDINARY_ISSUANCE")
-    val groups = compileOrdinaryPairs(issued,pairs) ?: return refuse("INVALID_ORDINARY_PAIR_ISSUANCE")
+    if(pairs.any { it.unequalLive }) return refuse("INVALID_ORDINARY_PAIR_ISSUANCE")
+    var groups = compileOrdinaryPairs(issued,pairs) ?: return refuse("INVALID_ORDINARY_PAIR_ISSUANCE")
     var timer: OrdinaryRestTimer? = null
     var finishedAt: Long? = null
     var retainedMaximum = 0L
@@ -83,6 +86,24 @@ fun replayOrdinarySets(snapshot: ReplayEnvelope, issued: List<OrdinaryIssuedRow>
         val priorAt = previousAt
         previousAt = e.at
         when (e.type) {
+            "edit_live_sequence" -> {
+                val q=event.livePairChange
+                if(q==null || !q.approved || event.rowId!=null || event.actual!=null) return refuse("EXPLICIT_LIVE_SEQUENCE_APPROVAL_REQUIRED")
+                if(q.action!="add_superset") return refuse("UNSUPPORTED_NATIVE_LIVE_PAIR_CHANGE")
+                val slots=issued.map { it.slotId }.distinct()
+                val i=slots.indexOf(q.slotId)
+                if(i<0 || i+1>=slots.size) return refuse("LIVE_ORDER_ADJACENT_SLOT_REQUIRED")
+                val nextSlot=slots[i+1]
+                val a=issued.filter { it.slotId==q.slotId }
+                val b=issued.filter { it.slotId==nextSlot }
+                if((a+b).any { !it.liveIsolationEligible } || rows.any { it.issued.slotId in listOf(q.slotId,nextSlot) && it.status!="pending" } ||
+                    groups.any { it.pair.firstSlot in listOf(q.slotId,nextSlot) || it.pair.secondSlot in listOf(q.slotId,nextSlot) })
+                    return refuse("LIVE_ORDER_PROTECTED_SLOT")
+                if(!allowLiveSupersets) return refuse("LIVE_SUPERSETS_NOT_AUTHORIZED")
+                if(!liveAlternationHasBenefit(a,b)) return refuse("LIVE_SUPERSET_RECOVERY_SCHEDULE_UNAVAILABLE")
+                val p=OrdinaryPair("live-sequence:"+e.id,"superset",q.slotId,nextSlot,20,a.size!=b.size)
+                groups=compileOrdinaryPairs(issued,groups.map { it.pair }+p) ?: return refuse("INVALID_ORDINARY_PAIR_ISSUANCE")
+            }
             "complete" -> {
                 if (row == null || row.status != "pending" || !valid(event.actual,row.issued.unit))
                     return refuse("INVALID_COMPLETION")

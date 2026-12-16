@@ -22,7 +22,7 @@ fun validateReplayEnvelope(snapshot: ReplayEnvelope, logicalNow: Long): ReplayEn
         return refuse("INVALID_REPLAY_ENVELOPE")
     val supported = setOf("complete", "skip", "undo", "edit_actual", "finish",
         "correct_finished_actual", "pause_workout_duration", "resume_workout_duration",
-        "reset_workout_duration", "recover_clock", "control_rest", "adjust_rest", "dismiss_rest")
+        "reset_workout_duration", "recover_clock", "control_rest", "adjust_rest", "dismiss_rest", "edit_live_sequence")
     val ids = HashSet<String>()
     var at = snapshot.issuedAt
     var finished = false

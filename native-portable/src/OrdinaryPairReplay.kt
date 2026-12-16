@@ -2,9 +2,10 @@ package iron.portable
 
 // Restricted to pre-reviewed initial equal supersets and ordinary ordered
 // sequences. Catalog compatibility, planned savings, specialized rows and
-// live unequal group edits remain outside this projection.
+// other live group edits remain outside this projection.
+// Unequal alternation is allowed only for a validated live add.
 data class OrdinaryPair(val id: String, val kind: String, val firstSlot: String,
-    val secondSlot: String, val transitionSeconds: Int?)
+    val secondSlot: String, val transitionSeconds: Int?, val unequalLive: Boolean = false)
 data class CompiledOrdinaryPair(val pair: OrdinaryPair, val rowIds: List<String>)
 fun compileOrdinaryPairs(issued: List<OrdinaryIssuedRow>, pairs: List<OrdinaryPair>): List<CompiledOrdinaryPair>? {
     val slots = issued.map { it.slotId }.distinct()
@@ -18,11 +19,11 @@ fun compileOrdinaryPairs(issued: List<OrdinaryIssuedRow>, pairs: List<OrdinaryPa
         val a = issued.filter { it.slotId == p.firstSlot }
         val b = issued.filter { it.slotId == p.secondSlot }
         val ordered = when(p.kind) {
-            "ordered_sequence" -> { if(p.transitionSeconds != null) return null; a+b }
+            "ordered_sequence" -> { if(p.transitionSeconds != null || p.unequalLive) return null; a+b }
             "superset" -> {
-                if(p.transitionSeconds !in 5..120 || a.size < 2 || a.size != b.size ||
+                if(p.transitionSeconds !in 5..120 || a.size < 2 || b.size < 2 || (a.size != b.size) != p.unequalLive ||
                     a.map { it.restSeconds }.distinct().size != 1 || b.map { it.restSeconds }.distinct().size != 1) return null
-                a.zip(b).flatMap { listOf(it.first,it.second) }
+                (0 until maxOf(a.size,b.size)).flatMap { listOfNotNull(a.getOrNull(it),b.getOrNull(it)) }
             }
             else -> return null
         }
@@ -52,9 +53,40 @@ fun ordinaryPairTimer(rows: List<OrdinarySetRow>, group: CompiledOrdinaryPair, a
     var deadline = started + source.issued.restSeconds*1000L
     if(group.pair.kind == "superset" && pending != null) {
         val same = performed.lastOrNull { it.issued.slotId == pending.issued.slotId }
-        deadline = started + group.pair.transitionSeconds!!*1000L
+        val sameStationTail = group.pair.unequalLive && source.issued.slotId == pending.issued.slotId
+        deadline = started + (if(sameStationTail) 0 else group.pair.transitionSeconds!!)*1000L
         if(same != null) deadline = maxOf(deadline,reference(same)+same.issued.restSeconds*1000L)
     }
     return if(deadline>at) OrdinaryRestTimer(source.issued.id,started,deadline,
         executionGroupId=group.pair.id,nextRowId=pending?.issued?.id) else null
+}
+
+ // Validate the same positive timing benefit as compileLiveAlternatingSchedule.
+ // No inferred active-time credit is used for the actual runtime countdown.
+fun liveAlternationHasBenefit(a: List<OrdinaryIssuedRow>, b: List<OrdinaryIssuedRow>): Boolean {
+    if(a.size !in 2..20 || b.size !in 2..20 ||
+        (a+b).any { it.activeSeconds == null || it.activeSeconds !in 1..600 || !it.liveIsolationEligible } ||
+        a.map { it.restSeconds to it.activeSeconds }.distinct().size != 1 ||
+        b.map { it.restSeconds to it.activeSeconds }.distinct().size != 1) return false
+    val order=(0 until maxOf(a.size,b.size)).flatMap { listOfNotNull(if(it<a.size) 0 else null,if(it<b.size) 1 else null) }
+    val members=listOf(a.first(),b.first())
+    val lastEnd= arrayOfNulls<Long>(2)
+    var end=0L
+    var delays=0L
+    var previous: Int?=null
+    for(member in order) {
+        val start=if(previous==null) 0L else maxOf(end+(if(previous==member) 0 else 20),
+            lastEnd[member]?.plus(members[member].restSeconds) ?: 0L)
+        delays+=start-end
+        end=start+members[member].activeSeconds!!
+        lastEnd[member]=end
+        previous=member
+    }
+    val serial=(a.size-1)*a.first().restSeconds+(b.size-1)*b.first().restSeconds
+    // Equal legacy schedules use the fixed round formula, not the tail estimator.
+    if(a.size==b.size) {
+        val wait=maxOf(0,a.first().restSeconds-b.first().activeSeconds!!-40,b.first().restSeconds-a.first().activeSeconds!!-40)
+        return serial > a.size*20+(a.size-1)*(wait+20)
+    }
+    return serial>delays
 }

@@ -1507,6 +1507,64 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             const {readCoachProposalLimits}=await import('./coach-proposal-limits.mjs');
             return readCoachProposalLimits(await store.read(),{planId,weekId,expectedWorkspaceRevision:workspaceRevision});
         },
+        // Display-only block evidence, independent of the decision/approval
+        // lifecycle. Count calendar-resolved targets, never pending sessions
+        // or unrelated visits. Verify every completed session against replay.
+        async readCoachBlockEvidence({workspaceRevision,planId,planRevision,blockId,asOf}={}){
+            const w=await store.read(),plan=w.plans.find(p=>p.id===planId&&!p.libraryDisposition);
+            if(w.revision!==workspaceRevision||!plan||plan.revision!==planRevision||w.activeWorkout)
+                return refused('COACH_BLOCK_VIEW_STALE_OR_ACTIVE');
+            const weeks=plan.weeks.filter(x=>x.blockId===blockId),expected=new Map();
+            if(!weeks.length)return refused('COACH_BLOCK_UNAVAILABLE');
+            for(const week of weeks)for(const day of week.sessions){
+                const key=JSON.stringify([week.id,day.dayId]);
+                if(expected.has(key)||day.exercises.some(e=>!Number.isSafeInteger(e.sets)||e.sets<1))return refused('COACH_BLOCK_DOSE_UNRESOLVED');
+                expected.set(key,day.exercises.reduce((n,e)=>n+e.sets,0));
+            }
+            const weekIds=new Set(weeks.map(x=>x.id)),entries=plan.calendar?.entries?.filter(e=>weekIds.has(e.weekId));
+            if(!Array.isArray(entries)||entries.length!==expected.size)return refused('COACH_BLOCK_CALENDAR_REQUIRED');
+            const seen=new Set(),completedIds=new Set(),snapshots=w.finishedWorkouts??[];
+            if(new Set(snapshots.map(x=>x.workoutId)).size!==snapshots.length)return refused('DUPLICATE_FINISHED_WORKOUT');
+            const byId=new Map(snapshots.map(x=>[x.workoutId,x]));
+            let resolvedPlanned=0,scheduledPlanned=0,skippedPlanned=0,completed=0,skipped=0,remaining=0,performed=0,rirCount=0,rirDifference=0;
+            for(const entry of entries){
+                const key=JSON.stringify([entry.weekId,entry.dayId]),dose=expected.get(key);
+                if(dose===undefined||seen.has(key))return refused('COACH_BLOCK_CALENDAR_REQUIRED');
+                seen.add(key);scheduledPlanned+=dose;
+                if(entry.status==='planned'||entry.status==='issued'){remaining++;continue;}
+                resolvedPlanned+=dose;
+                if(entry.status==='skipped'){skipped++;skippedPlanned+=dose;continue;}
+                if(entry.status!=='completed'||completedIds.has(entry.workoutId))return refused('COACH_BLOCK_CALENDAR_REQUIRED');
+                const snapshot=byId.get(entry.workoutId),replay=restoreWorkout(snapshot);
+                if(replay.status!=='session_ready'||replay.state.status!=='finished'||JSON.stringify(replay.state)!==JSON.stringify(snapshot)||
+                    replay.state.issuance.planId!==planId||replay.state.issuance.weekId!==entry.weekId||replay.state.issuance.dayId!==entry.dayId||
+                    !verifyManualAmplifierDecisionProvenance(w,replay.state)||!verifyIssuedAmplifierDecisionProvenance(w,replay.state))
+                    return refused('COACH_BLOCK_REPLAY_REQUIRED',entry.workoutId);
+                completedIds.add(entry.workoutId);completed++;
+                for(const row of replay.state.rows.filter(r=>r.kind==='working'&&r.status==='performed')){
+                    performed++;
+                    const a=row.actual,t=row.target??row.issuedTarget;
+                    if(Number.isInteger(t?.rir)&&['reported','legacy_different'].includes(reportedEffortEvidence(row))&&
+                        !a.pain&&!a.interrupted&&!a.nonComparable&&!a.techniqueBreakdown){
+                        rirCount++;rirDifference+=a.rir-t.rir;
+                    }
+                }
+            }
+            const performance=reviewScheduledPerformance(w);
+            let recordGroups=null;
+            if(performance.status==='performance_review'&&performance.historyCoverage?.scope==='available_replay_history')
+                recordGroups=new Set(performance.events.filter(e=>completedIds.has(e.workoutId)).map(e=>JSON.stringify([e.workoutId,e.scope]))).size;
+            let assessment=null;
+            if(plan.continuous){
+                const {assessContinuousCoaching,reviewRecoveryExit}=await import('./coach-assessment.mjs');
+                const context={plan,receipts:w.coachingReceipts??[],asOf,finishedWorkouts:snapshots};
+                const last=planWeekHistory(plan).at(-1);
+                assessment=last?.phase==='recovery'&&last.status==='completed'?reviewRecoveryExit(context):assessContinuousCoaching(context);
+            }
+            return {status:'coach_block_evidence_ready',workspaceRevision,planId,planRevision,blockId,
+                scheduledPlanned,resolvedPlanned,skippedPlanned,completed,skipped,remaining,performed,rirCount,
+                averageRirDifference:rirCount?rirDifference/rirCount:null,recordGroups,assessment,mayAutoApply:false};
+        },
         async readCoachComparability({workspaceRevision,planId,catalog,asOf}={}){
             const w=await store.read(),p=w.plans.find(x=>x.id===planId);
             if(w.revision!==workspaceRevision||!p?.continuous||w.activeWorkout)return refused('COACH_EVIDENCE_VIEW_STALE_OR_ACTIVE');

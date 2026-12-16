@@ -1034,7 +1034,7 @@ try{
                 const {createTrainingScreenSession}=await import('/rewrite-engine/browser-training-screen.mjs');
                 const {NextApp}=await import('/ui-next/app.js'),{createElement}=await import('react'),{createRoot}=await import('react-dom/client');
                 const empty={revision:0,plans:[],history:[],coachingReceipts:[],finishedWorkouts:[],activeWorkout:null};
-                const c=construction('editor',2);c.input.phases[0].days[0].maximumSeconds=1300;
+                const c=construction('editor',2);c.input.phases[0].days[0].maximumSeconds=1150;
                 c.input.phases.push({...structuredClone(c.input.phases[0]),id:'later',phase:'intensification',days:[{...c.input.phases[0].days[0],maximumSeconds:1800}]});
                 const rv=await reviewPlanOperation(empty,{operation:continuous?'create_continuous':'create_cycle',expectedWorkspaceRevision:0,
                     targetPolicyVersion:'rewrite-v1',newPlanId:'editor-fixture',preferences,construction:c,calendar:{},recordConstructionRecipe:true,

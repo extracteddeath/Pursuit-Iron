@@ -1257,6 +1257,23 @@ try{
             const made=await accept(empty,r);
             if(made.status!=='operation_applied_for_persistence')throw Error(JSON.stringify(made));
             const base=structuredClone(made.workspace);let w=structuredClone(base),writes=0,serial=0;
+            const {reviewProgramScenario}=await import('/rewrite-engine/program-scenario.mjs');
+            const plan=base.plans[0],catalog=construction('premium',2).input.catalog;
+            const request={workspaceRevision:base.revision,planId:plan.id,planRevision:plan.revision,
+                steps:plan.weeks.map(week=>({operation:'edit_program_rest',restEdit:{weekId:week.id,
+                    dayId:week.sessions[0].dayId,slotId:'upper:db_curl',restSeconds:105}}))};
+            const intact=await reviewProgramScenario(base,request,catalog);
+            if(intact.status!=='program_scenario_ready'||intact.weeks.length!==2||intact.weeks.some(x=>x.delta.auditedPlannedSeconds!==45))
+                throw Error('Intact scenario failed independent audit: '+JSON.stringify(intact));
+            for(const kind of ['timing','dose','laterWeek']){
+                const changed=structuredClone(base),audit=changed.plans[0].weeks[kind==='laterWeek'?1:0].audit;
+                if(kind==='dose')audit.ledgers.find(x=>x.id==='direct.biceps').actual+=1000;
+                else audit.days[0].seconds+=60;
+                const original=JSON.stringify(changed),refusal=await reviewProgramScenario(changed,request,catalog);
+                if(refusal.reason!=='PROGRAM_SCENARIO_SOURCE_AUDIT_MISMATCH'||JSON.stringify(changed)!==original)
+                    throw Error('Scenario audit corruption not safely refused: '+kind+' '+JSON.stringify(refusal));
+            }
+            console.log('M3E_PREMIUM_SCENARIO_EXACT_AUDIT',JSON.stringify({intact:true,timingRefused:true,doseRefused:true,laterWeekRefused:true,readOnly:true}));
             const store={read:async()=>structuredClone(w),compareAndSwap:async(q,next)=>{
                 if(q.revision!==w.revision||q.fingerprint!==await fingerprint(w))return false;
                 w=structuredClone(next);writes++;return true;}};

@@ -2966,10 +2966,10 @@ export function applyFinishedReceiptRepair(workspace,request){
 
 // Explicit history read also supports a reopened application. Do not
 // mistake missing historical replay coverage for an all-time record.
-export function reviewScheduledPerformance(workspace,options){
+export function reviewScheduledPerformance(workspace,options,onReplay){
     if(!validWorkspace(workspace))return {status:'performance_unresolved',reason:'INVALID_WORKSPACE'};
     const snapshots=workspace.finishedWorkouts??[];
-    const result=reviewFinishedPerformance(snapshots,options);
+    const result=reviewFinishedPerformance(snapshots,options,onReplay);
     if(result.status!=='performance_review')return result;
     // A structurally valid workout can still carry an unsupported
     // cross-workout technique decision. Withhold derived PRs and trends

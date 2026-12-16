@@ -1,0 +1,89 @@
+name: Iron functional completion gate (no publish)
+on:
+  push:
+    branches: ['draft/m3e-numeric-history-after-b926']
+    paths:
+      - '.github/workflows/iron-functional-completion.yml'
+      - 'ci/iron-functional-completion.json'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: iron-functional-completion-${{ github.sha }}
+  cancel-in-progress: false
+jobs:
+  kernel:
+    if: github.ref == 'refs/heads/draft/m3e-numeric-history-after-b926'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Full rewrite kernel on exact candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          node --test rewrite-engine/*.test.mjs
+          git diff --exit-code -- index.html sw.js manifest.webmanifest RELEASE_MANIFEST.json BUILD_PROFILE.json modules/App.js
+  mounted-full:
+    if: github.ref == 'refs/heads/draft/m3e-numeric-history-after-b926'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Full actual mounted app journey, not feature-batch-only
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          export CHROME_BIN="$(command -v google-chrome || command -v chromium)"
+          test -n "$CHROME_BIN"
+          node scripts/finalize-release.mjs
+          PURSUIT_VERIFY_APP_STARTUP=1 node rewrite-engine/legacy-browser-staging-pilot.mjs
+  release-safety:
+    if: github.ref == 'refs/heads/draft/m3e-numeric-history-after-b926'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Full isolated release safety and migration checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          for module in release-candidate/*.mjs; do node --check "$module"; done
+          node --test release-candidate/*.test.mjs
+          node --test rewrite-engine/legacy-migration-candidate.test.mjs
+  gate-summary:
+    if: always() && github.ref == 'refs/heads/draft/m3e-numeric-history-after-b926'
+    needs: [kernel, mounted-full, release-safety]
+    runs-on: ubuntu-latest
+    steps:
+      - name: All three automated checks required
+        env:
+          KERNEL: ${{ needs.kernel.result }}
+          MOUNTED: ${{ needs.mounted-full.result }}
+          SAFETY: ${{ needs.release-safety.result }}
+        run: |
+          test "$KERNEL" = success && test "$MOUNTED" = success && test "$SAFETY" = success
+          echo "Automated checks passed for $GITHUB_SHA. Independent feature/route acceptance and physical pilot remain separate. No package published."

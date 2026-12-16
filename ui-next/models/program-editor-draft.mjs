@@ -131,7 +131,10 @@ export function exactProgramResetDiff(diff,q,row){
 // If any draft cannot be resolved, do not certify a partial hypothetical.
 export function programScenarioSteps(drafts,block,plan){
     const steps=[];
-    for(const d of drafts)for(const w of block.filter(w=>draftCovers(d,w,block)).reverse()){
+    for(const d of drafts){
+        const covered=block.filter(w=>draftCovers(d,w,block)).reverse();
+        if(!covered.length)return null;
+        for(const w of covered){
         const e=plan?.weeks?.find(x=>x.id===w.id)?.sessions.find(x=>x.dayId===d.dayId)?.exercises.find(x=>x.slotId===d.slotId);
         const t=e&&draftTarget(d,block,w,e),p=e?.prescription;
         if(!t||!p)return null;
@@ -140,6 +143,7 @@ export function programScenarioSteps(drafts,block,plan){
             steps.push({operation:'edit_program_prescription',prescriptionEdit:{...q,sets:t.sets,reps:[...t.reps],rir:t.rir,
                 ...(t.method!==p.progressionMethod?{method:t.method}:{})}});
         if(t.rest!==p.restSeconds)steps.push({operation:'edit_program_rest',restEdit:{...q,restSeconds:t.rest}});
+        }
     }
     return steps.length>=1&&steps.length<=32?steps:null;
 }
@@ -151,5 +155,15 @@ export function exactProgramScenario(result,source,steps){
         !Array.isArray(result.changes)||result.changes.length!==steps.length||
         !steps.every((st,i)=>exactProgramEditDiff(result.changes[i],st))||
         Object.hasOwn(result,'approvalFingerprint')||Object.hasOwn(result,'proposal'))return null;
+    const ids=new Set(steps.map(s=>(s.prescriptionEdit??s.restEdit).weekId));
+    const valid=n=>Number.isSafeInteger(n)&&n>=0;
+    if(!Array.isArray(result.weeks)||result.weeks.length!==ids.size||
+        new Set(result.weeks.map(w=>w.weekId)).size!==ids.size||
+        result.weeks.some(w=>!ids.has(w.weekId)||!Number.isSafeInteger(w.absoluteWeek)||w.absoluteWeek<1||
+            !w.before||!w.after||!w.delta||
+            !['workingSets','auditedPlannedSeconds'].every(k=>valid(w.before[k])&&valid(w.after[k])&&w.delta[k]===w.after[k]-w.before[k])||
+            !w.before.directMilliSets||!w.after.directMilliSets||!w.delta.directMilliSets||
+            Object.entries(w.delta.directMilliSets).some(([k,n])=>!k.startsWith('direct.')||
+                !valid(w.before.directMilliSets[k])||!valid(w.after.directMilliSets[k])||n!==w.after.directMilliSets[k]-w.before.directMilliSets[k])))return null;
     return result;
 }

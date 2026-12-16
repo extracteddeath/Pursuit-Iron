@@ -20,6 +20,7 @@ try{
     browser=await puppeteer.launch({executablePath:process.env.CHROME_BIN||'/usr/bin/google-chrome',headless:true,args:['--no-sandbox','--disable-dev-shm-usage']});
     const page=await browser.newPage();await page.setViewport({width:393,height:852,isMobile:true,hasTouch:true});
     const origin='http://127.0.0.1:'+server.address().port;
+    page.on('console',m=>{if(m.text().startsWith('M3E_STRICT_ISSUANCE_DIAGNOSTIC'))console.log(m.text());});
     await page.goto(origin+'/ui-next/dev.html?empty&today=2026-12-15',{waitUntil:'load'});
     await page.waitForFunction(()=>document.documentElement.dataset.devReady==='1'&&!!globalThis.__nx,{timeout:120000});
 
@@ -395,6 +396,8 @@ try{
     console.log('M3E_LOGGER_MONOTONIC_BOARD',JSON.stringify(reliability.display));
     console.log('M3E_LOGGER_COLD_REST_DUPLICATE',JSON.stringify(reliability));
 
+    const journeyFailures=[];
+    try{
     // Actual existing mounted logger, keyboard edits and native keyboard
     // activation of its existing Log button (no new visual controls).
     await page.evaluate(async()=>{
@@ -403,7 +406,10 @@ try{
         const {createElement}=await import('react'),{createRoot}=await import('react-dom/client');
         const host=document.createElement('div');host.id='keyboard-logger-mount';document.body.append(host);
         const root=createRoot(host);
-        root.render(createElement(NextApp,{session,initial:await session.read(),initialRoute:'Workout'}));
+        const calls=[];
+        const traced={...session,event:async q=>{const result=await session.event(q);calls.push({type:q.type,rowId:q.rowId,actual:q.actual,status:result.status,reason:result.reason,detail:result.detail});return result;}};
+        globalThis.__keyboardLogger.calls=calls;
+        root.render(createElement(NextApp,{session:traced,initial:await session.read(),initialRoute:'Workout'}));
         Object.assign(globalThis.__keyboardLogger,{root,host});
     });
     const kroot='#keyboard-logger-mount';
@@ -437,6 +443,19 @@ try{
 
     await page.evaluate(()=>{const k=globalThis.__keyboardLogger;k.root.unmount();k.host.remove();});
 
+    }catch(error){
+        const diagnostic=await page.evaluate(async()=>{
+            const k=globalThis.__keyboardLogger,w=await k.store.read(),root=k.host;
+            const weight=root?.querySelector('input[aria-label="Set 2 weight"]'),reps=root?.querySelector('input[aria-label="Set 2 reps"]'),button=root?.querySelector('button[aria-label="Log set 2"]');
+            const result={calls:k.calls,actual:w.activeWorkout?.rows.filter(r=>r.kind==='working').at(-1)?.actual,
+                weight:weight?.value,reps:reps?.value,button:button?.textContent,pressed:button?.getAttribute('aria-pressed'),text:root?.innerText.slice(-1500)};
+            k.root?.unmount();k.host?.remove();return result;
+        });
+        console.error('M3E_KEYBOARD_EDIT_DIAGNOSTIC',JSON.stringify(diagnostic));
+        journeyFailures.push('keyboard: '+String(error));
+    }
+
+    try{
     // Independent disposable CAS workspace, reviewed explicit cycle and
     // strict calendar; no fabricated completed workouts or plan state.
     const cycle=await page.evaluate(async()=>{
@@ -585,4 +604,6 @@ try{
     console.log('M3E_ACTUAL_STRICT_PHASE_VOLUME',JSON.stringify({...cycle,phoneMounted:true,tabletMounted:true}));
     await page.evaluate(()=>{globalThis.__doseCycle.mounted.unmount();globalThis.__doseCycle.host.remove();});
 
+    }catch(error){journeyFailures.push('strict cycle: '+String(error));console.error('M3E_STRICT_CYCLE_FAILURE',String(error));}
+    if(journeyFailures.length)throw Error(journeyFailures.join('\n'));
 }finally{await browser?.close();await new Promise(r=>server.close(r));}

@@ -30,3 +30,26 @@ test('definitive draft survives cold instance, exact scope and intent only; inva
     console.log('M3E_DEFINITIVE_DRAFT_INTENT',JSON.stringify({cold:true,exactScope:true,approvalExcluded:true,advanced:true,
         equipment:true,lifts:true,cycle:true,invalidRefused:true,staleAuthorityRefused:true,reset:true}));
 });
+
+test('advanced readiness, regional reference minimums and phase caps survive a cold draft without approval authority',()=>{
+    const map=new Map(),storage={getItem:k=>map.get(k)??null,setItem:(k,v)=>map.set(k,v),removeItem:k=>map.delete(k)};
+    const open=()=>openDefinitiveDraftStore({scope:'synthetic-builder',storage});
+    const draft=structuredClone(intent);
+    draft.adv={volumeApproach:'minimalist',readinessMode:'review',directMinimumSets:{lats:2,upper_back:3}};
+    draft.blocks=[{phase:'hypertrophy_accumulation',weeks:2,deload:false,maximumAccessorySets:4},
+        {phase:'hypertrophy_accumulation',weeks:2,deload:false,maximumAccessorySets:5}];
+    const a=createDefinitiveDraftState();a.configure(open());Object.assign(a.draft,draft);
+    const b=createDefinitiveDraftState();assert.equal(b.configure(open()),true);
+    assert.deepEqual(b.draft.adv,draft.adv);assert.deepEqual(b.draft.blocks,draft.blocks);
+    assert.equal(b.draft.state.review,null);
+    const raw=map.get(DEFINITIVE_DRAFT_KEY);
+    for(const adv of [{readinessMode:'automatic'},{directMinimumSets:{lats:1}},
+        {directMinimumSets:{lats:2,upper_back:3,chest:2,biceps:2,triceps:2}},{directMinimumSets:{unknown:3}}])
+        assert.equal(open().write({...draft,adv}),false);
+    assert.equal(open().write({...draft,blocks:[{...draft.blocks[0],maximumAccessorySets:9}]}),false);
+    assert.equal(map.get(DEFINITIVE_DRAFT_KEY),raw);
+    b.draft.blocks=b.draft.blocks.map(x=>({...x,maximumAccessorySets:null}));
+    assert.ok(open().read().blocks.every(x=>x.maximumAccessorySets===null));
+    b.draft.adv={};assert.deepEqual(open().read().adv,{});
+    console.log('M3E_ADVANCED_BUILDER_COLD_DRAFT',JSON.stringify({readiness:true,regionalMinima:true,phaseCaps:true,approvalExcluded:true,invalidRefused:true,cleared:true}));
+});

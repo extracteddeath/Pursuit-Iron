@@ -400,6 +400,25 @@ test('premium what-if uses actual finite batch audits, never commits or returns 
     const session=createTrainingScreenSession(createBrowserTrainingController(store),{today:()=> '2026-12-16',
         clock:()=>({wallMs:Date.parse('2026-12-16T12:00Z'),timebaseId:'premium-scenario',elapsedMs:0}),newId:()=> 'premium-scenario-1'});
     const screen=await session.read();
+    const outlookRequest={workspaceRevision:screen.workspaceRevision,planId:p.id,planRevision:p.revision,sessionId:screen.view.calendar.next.id};
+    const outlook=await session.readTodayOutlook(outlookRequest);
+    assert.equal(outlook.status,'today_outlook_ready',JSON.stringify(outlook));
+    assert.equal(outlook.session.workingSets,8);assert.equal(outlook.session.exercises,2);
+    assert.equal(outlook.session.auditedPlannedSeconds,p.weeks[0].audit.days[0].seconds);
+    assert.equal(outlook.session.directMilliSets['direct.biceps'],4000);
+    assert.equal(outlook.session.directMilliSets['direct.triceps'],4000);
+    assert.equal(outlook.week.completedCalendarSessions,0);
+    assert.equal(outlook.week.outstandingCalendarSessions,1);
+    assert.equal(outlook.nextPlannedBlock,null);assert.equal(outlook.mayAutoApply,false);
+    assert.equal(outlook.durationMeaning,'audited_plan_estimate_not_observed_duration');
+    assert.notEqual((await session.readTodayOutlook({...outlookRequest,sessionId:'wrong'})).status,'today_outlook_ready');
+    const tampered=structuredClone(w);tampered.plans[0].weeks[0].audit.ledgers.find(t=>t.id==='direct.biceps').actual+=1000;
+    const {reviewTodayOutlook}=await import('./today-outlook.mjs');
+    assert.notEqual(reviewTodayOutlook(tampered,{...outlookRequest,today:'2026-12-16'},EXERCISES).status,'today_outlook_ready');
+    assert.equal(writes,0);assert.deepEqual(w,baseline);
+    console.log('M3E_PREMIUM_TODAY_OUTLOOK',JSON.stringify({sets:outlook.session.workingSets,direct:outlook.session.directMilliSets,
+        duration:outlook.session.auditedPlannedSeconds,completed:outlook.week.completedCalendarSessions,
+        outstanding:outlook.week.outstandingCalendarSessions,staleRefused:true,tamperRefused:true,writes}));
     const steps=p.weeks.map(week=>({operation:'edit_program_rest',restEdit:{weekId:week.id,dayId:'upper',slotId:'upper:db_curl',restSeconds:105}}));
     const result=await session.readProgramScenario({workspaceRevision:screen.workspaceRevision,steps});
     assert.equal(result.status,'program_scenario_ready',JSON.stringify(result));assert.equal(result.weeks.length,2);

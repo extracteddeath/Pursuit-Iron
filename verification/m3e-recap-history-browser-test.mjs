@@ -600,7 +600,16 @@ try{
         const v=adapter.renderVals(),e=v.volumeEvidence;
         if(!e)throw Error('Missing weekly evidence');
         const latest=e.rows.slice(-3).map(x=>({date:x.date,planned:x.planned,actual:x.actual,skipped:x.skippedPlanned,extra:x.extraActual}));
-        const result={latest,first,second,third,readinessProof,workouts:w.finishedWorkouts.length,phases:screen.view.plan.weeks.map(x=>x.phase),
+        const plan=screen.view.plan,request={workspaceRevision:screen.workspaceRevision,planId:plan.id,planRevision:plan.revision};
+        const hEvidence=expect(await session.readCoachBlockEvidence({...request,blockId:plan.weeks[0].blockId}),'coach_block_evidence_ready','hypertrophy Coach evidence');
+        const rEvidence=expect(await session.readCoachBlockEvidence({...request,blockId:plan.weeks[2].blockId}),'coach_block_evidence_ready','recovery Coach evidence');
+        const staleCoach=await session.readCoachBlockEvidence({...request,workspaceRevision:request.workspaceRevision-1,blockId:plan.weeks[0].blockId});
+        const {CoachAdapter}=await import('/ui-next/adapters/Coach.js');
+        const coach=new CoachAdapter({session,screen,params:{},go:()=>{}});await coach.load();
+        const coachRows=coach.renderVals().evidence;coach.unmount();
+        const summary=e=>({scheduled:e.scheduledPlanned,resolved:e.resolvedPlanned,performed:e.performed,skippedDose:e.skippedPlanned,completed:e.completed,skipped:e.skipped,remaining:e.remaining,mayAutoApply:e.mayAutoApply});
+        const coachProof={hypertrophy:summary(hEvidence),recovery:summary(rEvidence),stale:staleCoach.reason,display:coachRows[0]?.v,noWrites:before===JSON.stringify(await store.read())};
+        const result={latest,first,second,third,readinessProof,coachProof,workouts:w.finishedWorkouts.length,phases:screen.view.plan.weeks.map(x=>x.phase),
             rescheduled:screen.view.plan.calendar.entries.some(x=>x.date==='2026-12-08'&&x.status==='completed'),
             noWrites:before===JSON.stringify(await store.read())};
         // Actual mounted replacement route, separate root, no changes to
@@ -617,6 +626,10 @@ try{
         {date:'2026-12-14',planned:12,actual:6,skipped:0,extra:0}]);
     assert.deepEqual(cycle.phases,['hypertrophy_accumulation','hypertrophy_accumulation','recovery']);
     assert.equal(cycle.workouts,3);assert.equal(cycle.rescheduled,true);assert.equal(cycle.noWrites,true);
+    assert.deepEqual(cycle.coachProof.hypertrophy,{scheduled:48,resolved:48,performed:18,skippedDose:24,completed:2,skipped:2,remaining:0,mayAutoApply:false});
+    assert.deepEqual(cycle.coachProof.recovery,{scheduled:12,resolved:6,performed:6,skippedDose:0,completed:1,skipped:0,remaining:1,mayAutoApply:false});
+    assert.equal(cycle.coachProof.stale,'COACH_BLOCK_VIEW_STALE_OR_ACTIVE');assert.equal(cycle.coachProof.display,'6 / 6');assert.equal(cycle.coachProof.noWrites,true);
+    console.log('M3E_ACTUAL_COACH_BLOCK_EVIDENCE',JSON.stringify(cycle.coachProof));
     console.log('M3E_ACTUAL_STRICT_PHASE_DATA',JSON.stringify(cycle));
     console.log('M3E_ACTUAL_TODAY_READINESS',JSON.stringify(cycle.readinessProof));
     await page.waitForFunction(()=>document.querySelector('#dose-cycle-mount [data-route="Progress"]'),{timeout:30000});

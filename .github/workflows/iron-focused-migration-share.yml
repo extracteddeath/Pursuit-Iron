@@ -23,7 +23,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Verify exact approved assembly, PI2 calendar and derived advanced lat contracts
+      - name: Verify exact assembly, PI2 calendar, advanced lat, civil dates and complete scoped history
         shell: bash
         run: |
           set -euo pipefail
@@ -32,7 +32,7 @@ jobs:
           for file in ui-next/models/discovery-trends.mjs ui-next/adapters/{Search,Exercises,Progress,LiftDetail}.js ui-next/app.js; do node --check "$file"; done
           git diff --exit-code -- index.html sw.js manifest.webmanifest RELEASE_MANIFEST.json BUILD_PROFILE.json modules/App.js
       - run: npm ci --ignore-scripts
-      - name: Actual historical recap, correction ownership and exact exercise discovery
+      - name: Actual recap, correction ownership, discovery and scoped lift read supersession
         run: |
           export CHROME_BIN="$(command -v google-chrome || command -v chromium)"
           test -n "$CHROME_BIN"

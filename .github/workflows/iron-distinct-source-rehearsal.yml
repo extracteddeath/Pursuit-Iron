@@ -15,7 +15,7 @@ jobs:
   distinct-source:
     if: github.ref == 'refs/heads/draft/m3e-numeric-history-after-b926'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
@@ -30,7 +30,7 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
-          incumbent=48e7b468f03a4bc1f450871bf3b2834e2496f86e
+          incumbent=728cc68f374a61e1f67dc7b14168903a5a5d8bf2
           test "$incumbent" != "$GITHUB_SHA"
           git merge-base --is-ancestor "$incumbent" "$GITHUB_SHA"
           git worktree add --detach "$RUNNER_TEMP/iron-incumbent-source" "$incumbent"
@@ -47,5 +47,8 @@ jobs:
           npm install --no-save --package-lock=false playwright
           npx playwright install --with-deps chromium
           node release-candidate/browser-rehearsal.mjs "$RUNNER_TEMP/iron-distinct-stable" http://127.0.0.1:4173 "$RUNNER_TEMP/iron-distinct-experimental" "$RUNNER_TEMP/iron-distinct-public.pem"
+      - name: Fresh distinct-source USB installation with actual completed training
+        run: |
+          node release-candidate/device-pair-browser-rehearsal.mjs "$RUNNER_TEMP/iron-distinct-stable" "$RUNNER_TEMP/iron-distinct-experimental" "$RUNNER_TEMP/iron-distinct-public.pem" http://127.0.0.1:4173
       - name: Confirm incumbent tracked packaging unchanged
         run: git diff --exit-code -- index.html sw.js manifest.webmanifest RELEASE_MANIFEST.json BUILD_PROFILE.json modules/App.js

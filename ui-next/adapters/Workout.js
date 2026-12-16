@@ -7,6 +7,7 @@
 // Values the board needs that the engine does not provide yet are listed in
 // ui-next/ENGINE-HANDOFF.md and are either left out (gated) or shown empty.
 import {Adapter} from '../board.js';
+import {workoutPlatePreview} from '../models/workout-plate-preview.mjs';
 import {EXERCISES} from '../../modules/next-engine/exercise-db.js';
 import {reviewRemainingWorkingLoad} from '../../rewrite-engine/session-runtime.mjs';
 import {METHODS} from '../models/today.mjs';
@@ -40,12 +41,7 @@ const PROGD={double:'Build reps, then raise the load',dynamic:'Progress each set
     linear:'Add load as successful sessions accumulate',wave:'Vary load and reps across the block',percentage:'Set loads from a percentage of your max',top_set:'One heavy top set, then lighter back-offs'};
 const DAY=t=>new Date(t).toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'});
 const radOf=(i,n)=>n===1?'24px':i===0?'24px 24px 8px 8px':(i===n-1?'8px 8px 24px 24px':'8px');
-const plateList=(w,bar=45,inv)=>{
-    let r=(Number(w)-bar)/2;const out=[];if(!(r>0))return out;
-    const pairs=(inv?.platePairs??[{weight:45,pairs:9},{weight:35,pairs:9},{weight:25,pairs:9},{weight:10,pairs:9},{weight:5,pairs:9},{weight:2.5,pairs:9}]).slice().sort((a,b)=>b.weight-a.weight);
-    for(const p of pairs){let n=p.pairs;while(n>0&&r>=p.weight-1e-9){out.push(p.weight);r-=p.weight;n--;}}
-    return r>1e-6?null:out;
-};
+
 
 const CAL_WHY={CLEAN_SAME_WORKOUT_CALIBRATION_REQUIRED:'Log the calibration set with 3–8 reps and 1–4 reps left (rated, not prefilled), with no pain or interruption flags.',
     EXACT_CALIBRATION_STOCK_AND_EFFORT_REQUIRED:'Use a weight this equipment can load and rate the reps you had left.',
@@ -233,7 +229,7 @@ export class WorkoutAdapter extends Adapter{
             const group=groups.find(g=>g.optionIds?.includes?.(slotId));
             return {slotId,exerciseId,idx,rows,iss,cat,stock,loads,step,bar,db,method,range,group,
                 n:custom?.name??cat?.name??words(exerciseId),unit:rows[0].target?.unit??'lb',
-                barWeight:stock?.plateInventory?.barWeight??45,plateInv:stock?.plateInventory??null,
+                barWeight:stock?.plateInventory?.barWeight??null,plateInv:stock?.plateInventory??null,
                 rest:rows.find(r=>r.kind==='working')?.target?.restSeconds??120,prev};
         });
     }
@@ -367,7 +363,7 @@ export class WorkoutAdapter extends Adapter{
             const done=doneRow(row),active=i===selIdx,label=labels[i],t=row.target??row.issuedTarget;
             const rating=active&&!done&&(!warm(row)||row===calR);
             const last=lastOf(row);
-            const pl=ex.bar?plateList(d.w,ex.barWeight,ex.plateInv):[];
+            const plate=ex.bar?workoutPlatePreview(ex.plateInv,t.unit??ex.unit,d.w):{plates:[],text:''};
             const beat=working(row)&&best&&e1(d.w,d.r)>best;
             const skipped=row.status==='skipped';
             const firstCal=calR?.percentageCalibrationRetry?ex.rows.find(r=>r.id===calR.retrySourceRowId):null;
@@ -398,8 +394,8 @@ export class WorkoutAdapter extends Adapter{
                 wDown:()=>this.setDraft(row,{w:this.loadable(ex,d.w)?this.snap(ex,Math.max(0,Number(d.w)-ex.step),-1):this.snap(ex,d.w,-1)}),
                 rUp:()=>this.setDraft(row,{r:String(Math.min(100,(Number(d.r)||0)+1))}),rDown:()=>this.setDraft(row,{r:String(Math.max(1,(Number(d.r)||1)-1))}),
                 delay:(i*40)+'ms',
-                plates:(pl??[]).map(v=>({w:v>=25?'12px':(v>=10?'9px':'6px'),h:v>=35?'36px':(v>=25?'30px':(v>=10?'24px':'16px')),c:v>=25?'var(--p)':(v>=10?'#C9A35A':'var(--osv)')})),
-                plateTxt:d.w===''?'enter the weight you use':pl===null?'can’t make this load':pl.length?pl.map(num).join(' · '):'empty bar',
+                plates:plate.plates.map(v=>({w:v>=25?'12px':(v>=10?'9px':'6px'),h:v>=35?'36px':(v>=25?'30px':(v>=10?'24px':'16px')),c:v>=25?'var(--p)':(v>=10?'#C9A35A':'var(--osv)')})),
+                plateTxt:plate.text,
                 ...effortOf(row,d),
                 unload:!done&&d.w!==''&&!this.loadable(ex,d.w),lo:this.snap(ex,d.w,-1),hi:this.snap(ex,d.w,1),
                 snapLo:()=>this.setDraft(row,{w:this.snap(ex,d.w,-1)}),snapHi:()=>this.setDraft(row,{w:this.snap(ex,d.w,1)}),
@@ -450,7 +446,7 @@ export class WorkoutAdapter extends Adapter{
                 return {n:e.n,ss:'',tag:String(p+1),wr:sel?'20px':'28px',ring:'none',cnt:skipped?(e.rows.some(r=>r.liveSubstituted)?'swapped':'skipped'):exDone(e)+'/'+exWork(e),sel:sel?'true':'false',r:sel?'14px':'999px',
                     bg:sel?'var(--p)':(fin?'var(--pc)':'var(--sch)'),fg:sel?'var(--op)':(fin?'var(--opc)':'var(--os)'),go:()=>go(p)};}),
             progLbl:ex.method?(METHODS[ex.method]??words(ex.method)):'Plan',
-            headSub:[ex.cat?.equipment?.includes('barbell')?'Barbell '+num(ex.barWeight)+' '+unit:words((ex.cat?.equipment??[])[0]??'')].filter(Boolean).join(' · ')||title,
+            headSub:[ex.cat?.equipment?.includes('barbell')?(ex.barWeight==null?'Barbell · plate inventory unavailable':'Barbell '+num(ex.barWeight)+' '+unit):words((ex.cat?.equipment??[])[0]??'')].filter(Boolean).join(' · ')||title,
             coach:coachTip,showCoach:!st.focus&&!!coachTip&&!(exWork(ex)>0&&exDone(ex)===exWork(ex)&&pos<list.length-1),
             pinShow:!!pinNote,pinHasSetup:false,pinHasNote:!!pinNote,pinNote,pinEmpty:!st.focus&&!pinNote,pinAria:pinNote,setupView:[],
             openPin:()=>this.setState({sheet:'pin',pinDraft:pins[0]?.text??''}),

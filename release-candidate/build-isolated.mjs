@@ -118,7 +118,7 @@ if(location.origin!==${JSON.stringify(origin)}||!['/','/__rc_route__/app/'].incl
         const reservation=pending?.reservation,token=reservation?.token;
         // A reviewed reservation may precede the code-pointer CAS. Admit
         // only the separate explicit review action, never ordinary training.
-        if(['reserved','locked'].includes(pending?.state)&&token!==metadata.pointer?.token){
+        if(['reserved','locked','aborting'].includes(pending?.state)&&token!==metadata.pointer?.token){
             if(metadata.pointer?.state==='probation'||pending.schema!==1||reservation.schema!==1||
                 !/^[a-f0-9]{64}$/.test(token??'')||
                 (metadata.barrier&&(metadata.barrier.token!==token||

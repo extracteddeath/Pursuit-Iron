@@ -70,21 +70,33 @@ export async function resumeUpdateHandoff(args={}){
 }
 export async function abortUpdateHandoff(args={}){
     return exclusive(args.locks,async()=>{
-        const {journal,store}=args,record=await journal.read();
-        if(!valid(record)||await fingerprint(record.proposal)!==record.approvalFingerprint)
+        const {journal,store}=args;
+        let record=await journal.read();
+        if(!record||!valid({...record,state:'reserved'})||
+            !['reserved','locked','aborting'].includes(record.state)||
+            await fingerprint(record.proposal)!==record.approvalFingerprint)
             return refuse('UPDATE_RESERVATION_INVALID');
+        const pointer=await store.readRehearsalCodePointer();
+        if(pointer?.state==='probation'||(pointer?.token===record.reservation.token&&
+            (pointer.state!=='rolled_back'||pointer.active!==record.proposal.fromRelease))||
+            (pointer&&pointer.active!==record.proposal.fromRelease))
+            return refuse('SELECTED_UPDATE_REQUIRES_RECOVERY');
         const barrier=await store.readAppUpdateBarrier();
-        if(barrier!==null){
-            if(!matches(barrier,record))return refuse('UPDATE_BARRIER_OWNERSHIP_CONFLICT');
-            if(!await store.releaseAppUpdateBarrier({expected:expected(record),token:record.reservation.token}))
-                return refuse('UPDATE_BARRIER_RELEASE_REFUSED');
+        if(barrier!==null&&!matches(barrier,record))return refuse('UPDATE_BARRIER_OWNERSHIP_CONFLICT');
+        // Legacy callers are explicit internal abort commands. Persist the
+        // disposition before release just as the reviewed adapter does.
+        // In particular reserved + barrier must never resume after release.
+        if(record.state!=='aborting'){
+            const intent={...record,state:'aborting'};
+            if(!await journal.transitionReservation(record,intent))return refuse('UPDATE_RESERVATION_STALE');
+            record=intent;
         }
-        // Crash after release is recoverable: no backup or training rewind.
+        if(barrier!==null&&!await store.releaseAppUpdateBarrier({expected:expected(record),token:record.reservation.token}))
+            return refuse('UPDATE_BARRIER_RELEASE_REFUSED');
         if(!await journal.transitionReservation(record,base(record)))return refuse('UPDATE_RESERVATION_STALE');
         return {status:'update_handoff_aborted',mayActivate:false};
     });
 }
-
 
 // A cancellation is an explicit reviewed disposition of a preselection
 // reservation, not an alternative way to unlock a selected probation.

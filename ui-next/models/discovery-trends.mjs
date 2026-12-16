@@ -1,6 +1,6 @@
 // Shared read-only exercise discovery and recorded trend projection.
 // No engine mutations, guessed inventory or cross-machine/unit comparisons.
-const normalize=v=>String(v??'').normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+const normalize=v=>String(v??'').normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
 const synonyms={db:['dumbbell'],bb:['barbell'],lat:['lats','pulldown'],lats:['lat','pulldown'],delts:['deltoid','shoulder','delt'],
     shoulders:['shoulder','delts','delt'],quads:['quadriceps'],hams:['hamstrings'],abs:['core','abdominal'],flye:['fly'],pulldowns:['pulldown']};
 const field=(v)=>normalize(Array.isArray(v)?v.flat(Infinity).join(' '):v);
@@ -20,7 +20,7 @@ export function rankExercises(catalog,query){
         else if(q&&name.includes(q))score+=100;
         let valid=true;
         for(const t of terms){
-            const variants=[t,...(synonyms[t]??[])];
+            const variants=[t,...(Object.hasOwn(synonyms,t)?synonyms[t]:[])];
             const weight=Math.max(0,...variants.map(a=>contains(name,a)?20:contains(id,a)||contains(aliases,a)?16:
                 contains(primary,a)?12:contains(other,a)?5:0));
             if(!weight){valid=false;break;}score+=weight;

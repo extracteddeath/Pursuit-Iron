@@ -1045,10 +1045,15 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                 }
             }
             const replayed=new Map();
+            let exactHistory=true;
             const perf=reviewScheduledPerformance(w,undefined,(snapshot,state)=>{
+                // Replay can reconstruct a valid event stream despite a
+                // tampered materialized row. It is not exact saved history.
+                if(JSON.stringify(snapshot)!==JSON.stringify(state))exactHistory=false;
                 if(candidateIds.has(snapshot.workoutId))replayed.set(snapshot.workoutId,state);
             });
-            const complete=perf.status==='performance_review'&&perf.historyCoverage?.scope==='available_replay_history';
+            const verifiedHistory=exactHistory&&perf.status==='performance_review';
+            const complete=verifiedHistory&&perf.historyCoverage?.scope==='available_replay_history';
             if(complete)for(const scope of scopes){
                 const value=perf.records[scope]?.estimated1RM?.value;
                 if(Number.isFinite(value)&&value>0)byScope[scope].best=value/100;
@@ -1058,7 +1063,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                 if(!wanted.size)break;
                 examined++;
                 if(!snapshot.rows.some(r=>r.kind==='working'&&r.status==='performed'&&wanted.has(exact(r))))continue;
-                const verified=perf.status==='performance_review'?replayed.get(snapshot.workoutId):null;
+                const verified=verifiedHistory?replayed.get(snapshot.workoutId):null;
                 const replay=verified?{status:'session_ready',state:verified}:restoreWorkout(snapshot);
                 if(replay.status!=='session_ready'||replay.state.status!=='finished'||JSON.stringify(replay.state)!==JSON.stringify(snapshot)||
                     !verifyFreestyleProgressionProvenance(w,replay.state)||!verifyManualAmplifierDecisionProvenance(w,replay.state)||
@@ -1072,7 +1077,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                 }
             }
             const result={status:'logger_history_ready',workspaceRevision,workoutId,workoutRevision,byScope,
-                examined,replayedVisits,reusedVisits,retainedReplayStates:replayed.size,performanceReplays:1,historyCoverage:perf.historyCoverage??null,mayAutoApply:false};
+                examined,replayedVisits,reusedVisits,retainedReplayStates:replayed.size,performanceReplays:1,historyCoverage:exactHistory?(perf.historyCoverage??null):null,historyIntegrity:verifiedHistory?'exact':'unresolved',mayAutoApply:false};
             loggerHistoryCache={snapshotKey,result:clone(result)};
             return result;
         },

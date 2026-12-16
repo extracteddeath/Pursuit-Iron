@@ -30,7 +30,7 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           node --test rewrite-engine/*.test.mjs
-          node --test ui-next/models/definitive-draft-store.test.mjs ui-next/models/workout-plate-preview.test.mjs ui-next/models/recap-history.test.mjs
+          node --test ui-next/models/definitive-draft-store.test.mjs ui-next/models/workout-plate-preview.test.mjs ui-next/models/recap-history.test.mjs ui-next/models/recap-volume.test.mjs
           # The sole default skip is an explicit expanded-catalog scenario.
           PURSUIT_EXPANDED_CATALOG_REHEARSAL=1 node --test rewrite-engine/bodyweight-bands-rehearsal.test.mjs
           git diff --exit-code -- index.html sw.js manifest.webmanifest RELEASE_MANIFEST.json BUILD_PROFILE.json modules/App.js

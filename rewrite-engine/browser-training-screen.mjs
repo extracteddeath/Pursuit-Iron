@@ -520,7 +520,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             return result;
         }),
         reviewProgramShare:({workspaceRevision,code,repeatWeeks,equipment,allowBodyweight,allowSupersets,includeWarmups,maximumSessionSeconds,allowPercentageProtocols,legacyMapping}={})=>exclusive(async()=>{
-            planReview=null;preview=null;
+            invalidatePlanSettingsReview();const generation=planSettingsGeneration;preview=null;
             const current=await read();
             if(!['training_screen_ready','training_screen_selection_required'].includes(current?.status)||
                 current.workspaceRevision!==workspaceRevision||current.selectionLocked)return refuse('INACTIVE_SHARE_VIEW_REQUIRED');
@@ -541,7 +541,11 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
                 allowBodyweight,allowSupersets,includeWarmups,maximumSessionSeconds,calendar:{mode:'flexible'},
                 ...(allowPercentageProtocols!==undefined?{allowPercentageProtocols}:{}),
                 ...(!cycle?{repeatWeeks}:{}),...(legacy?{legacyPhase:legacyMapping.phase,legacyResolutions:structuredClone(legacyMapping.resolutions)}:{})};
+            if(generation!==planSettingsGeneration)return refuse('SHARE_REVIEW_REVOKED');
             const result=await controller.reviewPlan(request);
+            const after=await read();
+            if(generation!==planSettingsGeneration)return refuse('SHARE_REVIEW_REVOKED');
+            if(after.workspaceRevision!==workspaceRevision||after.selectionLocked)return refuse('SHARE_VIEW_STALE');
             if(result.status==='operation_review')planReview={review:structuredClone(result),id:newId()};
             return result;
         }),

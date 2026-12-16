@@ -960,6 +960,15 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
                 return result;
             }catch(error){return refuse(error?.code??error?.message??'TODAY_READINESS_READ_FAILED');}
         },
+        readLoggerHistory:({workspaceRevision,workoutId,workoutRevision}={})=>exclusive(async()=>{
+            const current=await read(),active=workoutView(current)?.activeWorkout;
+            if(!active||current.workspaceRevision!==workspaceRevision||active.workoutId!==workoutId||active.revision!==workoutRevision)
+                return refuse('LOGGER_HISTORY_VIEW_STALE');
+            const result=await controller.readLoggerHistory({workspaceRevision,workoutId,workoutRevision});
+            if(result.status==='logger_history_ready'&&(result.workspaceRevision!==workspaceRevision||
+                result.workoutId!==workoutId||result.workoutRevision!==workoutRevision))return refuse('LOGGER_HISTORY_VIEW_STALE');
+            return result;
+        }),
         readPerformanceDashboard:({workspaceRevision,scope=null,volume=false}={})=>exclusive(async()=>{
             const current=await read();
             if(!['training_screen_ready','training_screen_selection_required'].includes(current?.status)||

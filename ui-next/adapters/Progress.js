@@ -6,6 +6,7 @@
 // from catalog credit. Body: readProfileDashboard (weights, measurements);
 // logging a bodyweight uses reviewProfileChange → acceptProfileChange.
 import {Adapter} from '../board.js';
+import {strengthClubValues} from '../models/strength-values.mjs';
 import {recordedScopeTrends,civilMonday,readCompleteScopedHistory} from '../models/discovery-trends.mjs';
 import {weeklyVolume,volumeWindow} from '../models/weekly-volume.mjs';
 import {recapRecordScope} from '../models/recap-volume.mjs';
@@ -71,8 +72,8 @@ export class ProgressAdapter extends Adapter{
         const tab=st.tab,ov=tab==='ov';
         const workouts=hist?.workouts??[];
         // 1,000 lb club
-        const sum=rows=>rows?.filter(r=>r.has).reduce((t,r)=>t+r.val,0)??0;
-        const lifted=sum(str?.lifted?.rows),est=sum(str?.estimated?.rows),missing=(str?.lifted?.rows??[]).filter(r=>!r.has).map(r=>r.label);
+        const actualClub=strengthClubValues(str?.lifted),estimatedClub=strengthClubValues(str?.estimated,'estimated');
+        const lifted=actualClub.total,est=estimatedClub.total,missing=(str?.lifted?.rows??[]).filter(r=>!r.has).map(r=>r.label);
         const stdOk=str?.standards?.status&&!/unresolved/.test(str.standards.status);
         // Recent PRs: verified improvements grouped by exercise + workout
         const imp=perf?.overview?.recentImprovements??[];
@@ -124,9 +125,9 @@ export class ProgressAdapter extends Adapter{
             tabs:[['ov','Overview'],['vol','Volume'],['body','Body'],['hi','History']].map(([k,t])=>({t,on:tab===k?'true':'false',bg:tab===k?'var(--s)':'transparent',pick:()=>this.setState({tab:k})})),
             ov,volTab:tab==='vol',body:tab==='body',hi:tab==='hi',
             ...this.timeVals(workouts),
-            clubPct:Math.round(Math.min(1,lifted/1000)*100)+'%',clubDash:(Math.min(1,lifted/1000)*251.3).toFixed(1)+' 252',clubAria:Math.round(lifted)+' of 1000 pounds, actual',
-            clubV:lifted?num(Math.round(lifted))+' lb':'—',clubSub1:missing.length?'Log '+missing.join(', ').toLowerCase()+' to complete your total':'Squat + bench + deadlift, heaviest logged',
-            clubSub2:est?'Estimated from e1RM:':'',clubEst:est?num(Math.round(est))+' lb':'',
+            clubPct:Math.round(actualClub.thousandPct)+'%',clubDash:(actualClub.thousandPct/100*251.3).toFixed(1)+' 252',clubAria:Math.round(actualClub.totalLb)+' of 1000 pounds, actual',
+            clubV:actualClub.hasAny?num(Math.round(lifted))+' '+actualClub.unit:'—',clubSub1:missing.length?'Log '+missing.join(', ').toLowerCase()+' to complete your total':'Squat + bench + deadlift, heaviest logged',
+            clubSub2:est?'Estimated from e1RM:':'',clubEst:estimatedClub.hasAny?num(Math.round(est))+' '+estimatedClub.unit:'',
             scoreV:stdOk?String(str.standards.score??'—'):'—',scoreT:stdOk?'Strength Score':'Strength Score',
             scoreD:stdOk?(str.standards.summary??''):'Add bodyweight, sex and age in You to see standards',
             prSub:imp.length?'Recent · '+imp.length:'None yet',prs,trends,

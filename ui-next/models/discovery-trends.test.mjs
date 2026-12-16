@@ -180,3 +180,18 @@ test('Today discloses exact missed-session and preferred recovery-gap signals wi
     assert.match(flexible.insight.d,/0 days.*preferred gap 1 day/);
     console.log('M3E_TODAY_SCHEDULE_ADVISORY',JSON.stringify({missed:2,flexibleGap:0,preferredGap:1,canStartPreserved:true}));
 });
+
+test('Today readiness insight binds to exact revision, plan, session and civil date',()=>{
+    const session={dayId:'d',intent:'upper',exercises:[{slotId:'s',exerciseId:'db_curl',sets:2,prescription:{reps:[8,12]}}]};
+    const screen={status:'training_screen_ready',workspaceRevision:7,selectedPlanId:'p',view:{planRevision:3,
+        plan:{weeks:[{id:'w',blockId:'b',weekInBlock:1,sessions:[session]}]},nextSession:{weekId:'w',absoluteWeek:1,phase:'hypertrophy_accumulation',session},canStart:true,
+        calendar:{today:'2026-12-16',mode:'strict',next:{id:'session',date:'2026-12-16'},missed:[]}}};
+    const evidence={status:'today_readiness_ready',workspaceRevision:7,planId:'p',planRevision:3,sessionId:'session',today:'2026-12-16',
+        review:{reviewRequired:true,historyComplete:true,reviewedWorkoutIds:['actual']}};
+    assert.equal(todayModel(screen,evidence).insight.t,'Review recent training before starting.');
+    for(const stale of [{workspaceRevision:6},{planId:'other'},{planRevision:2},{sessionId:'other'},{today:'2026-12-15'}])
+        assert.equal(todayModel(screen,{...evidence,...stale}).insight,null);
+    assert.equal(todayModel(screen,{...evidence,review:{...evidence.review,historyComplete:false}}).insight.t,'Recent training evidence is incomplete.');
+    assert.equal(todayModel(screen,evidence).state,'start');
+    console.log('M3E_TODAY_READINESS_IDENTITY',JSON.stringify({exact:true,staleRefused:5,eligibilityPreserved:true}));
+});

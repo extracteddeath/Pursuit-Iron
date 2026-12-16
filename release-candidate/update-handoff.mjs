@@ -84,3 +84,60 @@ export async function abortUpdateHandoff(args={}){
         return {status:'update_handoff_aborted',mayActivate:false};
     });
 }
+
+
+// A cancellation is an explicit reviewed disposition of a preselection
+// reservation, not an alternative way to unlock a selected probation.
+// Normalize only the aborting state so an interrupted cancellation can
+// replay the exact consent; bind all other journal and pointer fields.
+async function abortReview(args){
+    const {journal,store}=args,record=await journal.read(),pointer=await store.readRehearsalCodePointer();
+    if(!record||!['reserved','locked','aborting'].includes(record.state)||
+        !valid({...record,state:'reserved'})||await fingerprint(record.proposal)!==record.approvalFingerprint)
+        return refuse('NO_ABORTABLE_PRESELECTION');
+    if(pointer?.state==='probation'||pointer?.token===record.reservation.token||
+        (pointer&&pointer.active!==record.proposal.fromRelease))
+        return refuse('SELECTED_UPDATE_REQUIRES_RECOVERY');
+    const barrier=await store.readAppUpdateBarrier();
+    if(barrier!==null&&!matches(barrier,record))return refuse('UPDATE_BARRIER_OWNERSHIP_CONFLICT');
+    const proposal={policy:'reviewed-preselection-abort-v1',token:record.reservation.token,
+        recordFingerprint:await fingerprint({...record,state:'aborting'}),pointerFingerprint:await fingerprint(pointer),
+        fromRelease:record.proposal.fromRelease,toRelease:record.proposal.toRelease};
+    return {status:'preselection_abort_review',proposal,approvalFingerprint:await fingerprint(proposal),mayActivate:false};
+}
+export async function reviewPreselectionAbort(args={}){
+    try{return await abortReview(args);}catch{return refuse('ABORT_REVIEW_FAILED');}
+}
+export async function commitPreselectionAbort(args={}){
+    return exclusive(args.locks,async()=>{
+        const {journal,store,review,approval}=args;
+        if(review?.status!=='preselection_abort_review'||approval?.accepted!==true||
+            approval.fingerprint!==review.approvalFingerprint||
+            await fingerprint(review.proposal)!==review.approvalFingerprint)
+            return refuse('EXACT_ABORT_APPROVAL_REQUIRED');
+        const fresh=await abortReview(args);
+        if(fresh.status!=='preselection_abort_review'||fresh.approvalFingerprint!==review.approvalFingerprint)
+            return refuse('ABORT_REVIEW_STALE');
+        let record=await journal.read();
+        if(await fingerprint({...record,state:'aborting'})!==review.proposal.recordFingerprint)
+            return refuse('ABORT_REVIEW_STALE');
+        if(record.state!=='aborting'){
+            const intent={...record,state:'aborting'};
+            if(!await journal.transitionReservation(record,intent))return refuse('UPDATE_RESERVATION_STALE');
+            record=intent;
+        }
+        // A cold resume of activation refuses aborting. A lost response
+        // after barrier release cannot reacquire the old reservation.
+        const pointer=await store.readRehearsalCodePointer();
+        if(await fingerprint(pointer)!==review.proposal.pointerFingerprint)return refuse('ABORT_REVIEW_STALE');
+        const barrier=await store.readAppUpdateBarrier();
+        if(barrier!==null){
+            if(!matches(barrier,record))return refuse('UPDATE_BARRIER_OWNERSHIP_CONFLICT');
+            if(!await store.releaseAppUpdateBarrier({expected:expected(record),token:record.reservation.token}))
+                return refuse('UPDATE_BARRIER_RELEASE_REFUSED');
+        }
+        if(!await journal.transitionReservation(record,base(record)))return refuse('UPDATE_RESERVATION_STALE');
+        // Keep the encrypted preparation for explicit separate discard.
+        return {status:'preselection_aborted',backupRetained:true,mayActivate:false};
+    });
+}

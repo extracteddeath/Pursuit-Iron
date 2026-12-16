@@ -28,7 +28,7 @@ import {planCustomCatalog} from '../../rewrite-engine/custom-exercise-catalog.mj
 import {EXERCISES} from '../../modules/next-engine/exercise-db.js';
 import {publicSplitName} from '../../modules/next-engine/method-policy.js';
 import {exerciseName,sessionTitle,METHODS,phaseTitle} from '../models/today.mjs';
-import {draftCovers,draftEntry,draftTarget,putProgramDraft,changeDraftScope,exactProgramEditDiff,programDraftSourceMatches,programDraftPreview,remainingProgramDrafts,programDayTimePreview,programReviewSourceMatches,exactProgramResetDiff} from '../models/program-editor-draft.mjs';
+import {draftCovers,draftEntry,draftTarget,putProgramDraft,changeDraftScope,exactProgramEditDiff,programDraftSourceMatches,programDraftPreview,remainingProgramDrafts,programDayTimePreview,programReviewSourceMatches,exactProgramResetDiff,programScenarioSteps,exactProgramScenario} from '../models/program-editor-draft.mjs';
 
 const fmt=s=>Math.floor(s/60)+':'+String(s%60).padStart(2,'0');
 const words=r=>String(r??'').toLowerCase().replace(/_/g,' ');
@@ -62,6 +62,7 @@ export function ProgramEditorScreen({session,screen,onBack,onRefresh}){
     const [wi,setWi]=useState(0),[di,setDi]=useState(0),[draft,setDraft]=useState([]),[open,setOpen]=useState(null),[sheet,setSheet]=useState(null);
     const [busy,setBusy]=useState(''),[err,setErr]=useState(''),[result,setResult]=useState(null),[snack,setSnack]=useState(''),[changed,setChanged]=useState(false);
     const source=useRef(null),undoReceipt=useRef(null),[fit,setFit]=useState(null);
+    const [scenario,setScenario]=useState(null),scenarioGeneration=useRef(0);
     const rememberUndo=a=>{undoReceipt.current=a?.receipt?.id&&a.receipt.planId&&a.receipt.approvalFingerprint?{id:a.receipt.id,planId:a.receipt.planId,fingerprint:a.receipt.approvalFingerprint}:null;};
     const identity=s=>({workspaceRevision:s.workspaceRevision,planId:s.view?.plan?.id,planRevision:s.view?.plan?.revision});
     const sourceCurrent=s=>!!source.current&&programDraftSourceMatches(s,source.current);
@@ -123,6 +124,28 @@ export function ProgramEditorScreen({session,screen,onBack,onRefresh}){
         if(!live)return;if(f?.status!=='program_prescription_fit_ready'){setFit({});return;}
         const m=new Map();for(const r of f.results)if(r.status==='refused'){const x=q[r.index];m.set(x.d,[...(m.get(x.d)??[]),{w:x.w,why:reason(r)}]);}
         setFit({map:m});})();return ()=>{live=false;};},[sheet?.kind]);
+    // Optional audited comparison. It does not authorize a save, change
+    // the draft, or reuse a preview from a different source.
+    const scenarioKey=JSON.stringify([identity(screen),draft,block.map(w=>w.id),screen.selectionLocked,sheet?.kind]);
+    useEffect(()=>{scenarioGeneration.current++;setScenario(null);return ()=>{scenarioGeneration.current++;};},[scenarioKey]);
+    const shownScenario=scenario?.key===scenarioKey?scenario:null;
+    async function compareScenario(){
+        const generation=++scenarioGeneration.current;
+        setScenario({key:scenarioKey,status:'loading'});
+        try{
+            const fresh=await read();
+            if(generation!==scenarioGeneration.current)return;
+            if(!sourceCurrent(fresh)){setChanged(true);setScenario({key:scenarioKey,status:'unavailable'});return;}
+            const steps=programScenarioSteps(draft,block,fresh.view.plan);
+            if(!steps||fresh.view.plan.continuous||typeof session.readProgramScenario!=='function'){
+                setScenario({key:scenarioKey,status:'unavailable'});return;
+            }
+            const result=await session.readProgramScenario({workspaceRevision:fresh.workspaceRevision,steps});
+            if(generation!==scenarioGeneration.current)return;
+            const exact=exactProgramScenario(result,identity(fresh),steps);
+            setScenario({key:scenarioKey,status:exact?'ready':'unavailable',result:exact});
+        }catch{if(generation===scenarioGeneration.current)setScenario({key:scenarioKey,status:'unavailable'});}
+    }
     async function saveEach(){
         const initial=await read();if(!sourceCurrent(initial)){setBusy('');setChanged(true);setErr('Program changed. Discard and recreate the draft on the current program before saving.');return;}
         let expected=identity(initial),trusted=initial.view.plan;
@@ -292,8 +315,17 @@ export function ProgramEditorScreen({session,screen,onBack,onRefresh}){
         sheet?.kind==='review'&&h(Sheet,{title:'Review changes',onClose:()=>setSheet(null)},
             h('div',{style:{display:'flex',flexDirection:'column',gap:10}},fit===null?h('div',{style:{fontSize:13,color:'var(--osv)'}},'Checking each week…'):null,
                 draft.map(d=>h('div',{key:d.weekId+':'+d.dayId+':'+d.slotId,style:{fontSize:14}},describe(d,block,screen,true,tight(d),fit?.map?.get(d)))),
+                !plan.continuous&&typeof session.readProgramScenario==='function'&&h(Fragment,null,
+                    h(OutlineButton,{disabled:!!busy||!sourceCurrent(screen)||shownScenario?.status==='loading',onClick:()=>void compareScenario(),'data-scenario-compare':''},shownScenario?.status==='loading'?'Comparing…':'Compare planned impact'),
+                    shownScenario?.status==='unavailable'&&h('div',{role:'status','data-scenario':'unavailable',style:{fontSize:12,color:'var(--osv)'}},'An exact combined scenario is unavailable. Individual changes still require review.'),
+                    shownScenario?.status==='ready'&&h('div',{'data-scenario':'ready',style:{fontSize:13,display:'flex',flexDirection:'column',gap:4}},
+                        h('b',null,'Audited scenario · not saved'),
+                        shownScenario.result.weeks.map(w=>h('div',{key:w.weekId,'data-scenario-week':w.weekId},
+                            'Week '+w.absoluteWeek+': '+w.before.workingSets+' → '+w.after.workingSets+' planned sets · '+w.before.auditedPlannedSeconds+' → '+w.after.auditedPlannedSeconds+' s estimated weekly duration',
+                            Object.entries(w.delta.directMilliSets).map(([id,n])=>h('div',{key:id},id.slice(7).replace(/_/g,' ')+': '+w.before.directMilliSets[id]/1000+' → '+w.after.directMilliSets[id]/1000+' direct planned sets')))),
+                        h('div',{style:{fontSize:12,color:'var(--osv)'}},'A fresh review is required to save. No training outcome is predicted.'))),
                 h('div',{style:{fontSize:12,color:'var(--osv)'}},plan.continuous?'Changes are reviewed one week at a time. Undo reverses the last saved change.':'Eligible finite batches save together with one Undo; other changes save one at a time. You’ll see which weeks were saved or kept.'),
-                h(Button,{kind:'filled',full:true,disabled:!!busy||!sourceCurrent(screen),onClick:()=>void save(),'data-save':'',style:{flex:'none',minHeight:52}},'Save '+draft.length+(draft.length===1?' change':' changes')))),
+                h(Button,{kind:'filled',full:true,disabled:!!busy||!sourceCurrent(screen)||shownScenario?.status==='loading',onClick:()=>void save(),'data-save':'',style:{flex:'none',minHeight:52}},'Save '+draft.length+(draft.length===1?' change':' changes')))),
         sheet?.kind==='leave'&&h(Sheet,{title:'Leave without saving?',onClose:()=>setSheet(null)},
             h('p',null,draft.length+(draft.length===1?' edit':' edits')+' will be lost.'),
             h('div',{style:{display:'flex',gap:8}},h(OutlineButton,{onClick:()=>{setDraft([]);setSheet(null);onBack();}},'Discard'),h(Button,{kind:'filled',full:true,onClick:()=>setSheet(null)},'Keep editing'))),

@@ -6,10 +6,11 @@
 // from catalog credit. Body: readProfileDashboard (weights, measurements);
 // logging a bodyweight uses reviewProfileChange → acceptProfileChange.
 import {Adapter} from '../board.js';
+import {recordedScopeTrends} from '../models/discovery-trends.mjs';
+import {recapRecordScope} from '../models/recap-volume.mjs';
 import {EXERCISES} from '../../modules/next-engine/exercise-db.js';
 import {exerciseName,sessionTitle} from '../models/today.mjs';
 
-const e1=(w,r)=>r<=10&&w>0?(r===1?w:w*(30+r)/30):0;
 const num=n=>Number.isInteger(n)?n.toLocaleString('en-US'):Number(n.toFixed(1)).toLocaleString('en-US');
 const WD=t=>new Date(t).toLocaleDateString('en-US',{weekday:'short'});
 const METRIC={estimated1RM:v=>'e1RM '+num(v/100),heaviestLoad:v=>'Heaviest '+num(v/100),totalLoadVolume:v=>'Session workload '+num(Math.round(v/100)),
@@ -62,21 +63,22 @@ export class ProgressAdapter extends Adapter{
         const groups=new Map();
         for(const m of imp){const k=m.scope+'|'+m.workoutId;if(!groups.has(k))groups.set(k,{ex:scopeEx(m.scope),at:m.completedAt,ms:[]});groups.get(k).ms.push(m);}
         const prs=[...groups.values()].sort((a,b)=>b.at-a.at).slice(0,3).map(g=>({n:exerciseName(s,g.ex),when:WD(g.at),
-            tags:g.ms.sort((a,b)=>(b.metric==='estimated1RM')-(a.metric==='estimated1RM')).slice(0,3).map(metricTag)}));
-        // Lift trends from history (most-trained four exercises)
-        const series=new Map();
-        for(const w of workouts.slice().reverse())for(const r of w.rows){
-            if(r.kind!=='working'||r.status!=='performed'||!r.actual)continue;
-            const id=r.identity.exerciseId,v=e1(r.actual.load,r.actual.reps);if(!v)continue;
-            if(!series.has(id))series.set(id,new Map());const m=series.get(id);m.set(w.workoutId,Math.max(m.get(w.workoutId)??0,v));
-        }
+            tags:g.ms.sort((a,b)=>(b.metric==='estimated1RM')-(a.metric==='estimated1RM')).slice(0,3).map(m=>{const unit=recapRecordScope(m.scope)?.unit;return metricTag(m)+(unit&&(['estimated1RM','heaviestLoad','totalLoadVolume','highestSetVolume'].includes(m.metric)||m.metric.startsWith('loadAtReps:')||m.metric.startsWith('repsAtLoad:'))?' '+unit:'');})}));
+        // Recorded estimates must never join different physical setups or
+        // units. Do not infer bodyweight/band resistance or custom load semantics.
+        const catalog=new Map(EXERCISES.map(e=>[e.id,e]));
+        const series=recordedScopeTrends(workouts,id=>{const e=catalog.get(id);
+            return !!e&&e.flags?.bodyweight===false&&Array.isArray(e.equipment)&&e.equipment.length>0&&!e.equipment.includes('bands');});
         const line=vals=>{const lo=Math.min(...vals),hi=Math.max(...vals),span=hi-lo||1;return vals.map((v,i)=>(2+i*68/Math.max(1,vals.length-1)).toFixed(1)+','+(25-(v-lo)/span*22).toFixed(1)).join(' ');};
         const look={up:['var(--pc)','var(--opc)','var(--p)'],flat:['var(--tc)','var(--otc)','var(--gold, #7A5A12)'],mixed:['var(--schh)','var(--osv)','var(--osv)']};
-        const plateaus=new Set((perf?.plateaus??[]).map(p=>scopeEx(p.scope)));
-        const trends=[...series.entries()].map(([id,m])=>[id,[...m.values()]]).filter(([,v])=>v.length>=2).sort((a,b)=>b[1].length-a[1].length).slice(0,4).map(([id,v],i)=>{
-            const d=v.at(-1)-v[0],k=plateaus.has(id)?'flat':d>0.5?'up':Math.abs(d)<=0.5?'flat':'mixed';
-            return {n:exerciseName(s,id),e:num(Math.round(v.at(-1))),pts:line(v),s:plateaus.has(id)?'Plateau':k==='up'?'Progressing':k==='flat'?'Holding':'Mixed',
-                bg:look[k][0],fg:look[k][1],c:look[k][2],line:i?'1px solid var(--schh)':'0'};});
+        const trends=series.filter(x=>x.points.length>=2).slice(0,4).map((x,i)=>{
+            const v=x.points.map(p=>p.value),d=v.at(-1)-v[0],k=d>0.5?'up':Math.abs(d)<=0.5?'flat':'mixed';
+            const labels=perf?.scopes?.find(y=>y.id===x.scope)?.equipmentLabels;
+            const scopeLabel=[labels?.gymLabel??x.gymId,labels?.equipmentLabel??x.equipmentInstanceId,
+                labels?.attachmentLabel??(x.attachmentId==='none'?null:x.attachmentId)].filter(Boolean).join(' · ');
+            return {n:exerciseName(s,x.exerciseId)+' · '+scopeLabel,e:num(Math.round(v.at(-1)))+' '+x.unit,pts:line(v),
+                s:k==='up'?'Estimate up':k==='flat'?'Estimate steady':'Estimate down',
+                scope:x.scope,bg:look[k][0],fg:look[k][1],c:look[k][2],line:i?'1px solid var(--schh)':'0'};});
         // Volume: working sets per week (actual) vs planned
         const plan=s.view?.plan,entries=plan?.calendar?.entries??[];
         const byWeek=new Map();for(const w of workouts){const k=monday(w.finishedAt);byWeek.set(k,(byWeek.get(k)??0)+w.rows.filter(r=>r.kind==='working'&&r.status==='performed').length);}

@@ -122,6 +122,21 @@ const mime=path=>({'html':'text/html','js':'text/javascript','mjs':'text/javascr
 const response=(bytes,path)=>new Response(bytes,{headers:{'content-type':mime(path),'cache-control':'no-store','x-content-type-options':'nosniff'}});
 self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));
 self.addEventListener('message',e=>{
+    if(e.data?.type==='RC_REVIEWED_UPDATE_CONTEXT'&&e.ports?.length===1){
+        e.waitUntil((async()=>{
+            try{
+                const client=await self.clients.get(e.source?.id),url=client&&new URL(client.url);
+                if(!url||url.origin!==ORIGIN||url.pathname!=='/'||url.search!=='?isolated-update=1'||
+                    e.data.trustId!==TRUST_ID||TRUST.length!==2)throw Error('REVIEW_CONTEXT_SCOPE_INVALID');
+                const [old,target]=await Promise.all(TRUST.map(t=>checkedRecord(t.releaseId,t.manifestFingerprint)));
+                if(old.m.sequence>=target.m.sequence)throw Error('REVIEW_CONTEXT_SEQUENCE_INVALID');
+                e.ports[0].postMessage({trustId:TRUST_ID,pinnedKey:Array.from(KEY),envelope:target.r.envelope,
+                    context:{origin:ORIGIN,channel:target.m.channel,current:{...old.m,manifestFingerprint:old.r.manifestFingerprint}},
+                    incumbent:{envelope:old.r.envelope,context:{origin:ORIGIN,channel:old.m.channel,
+                        current:{...old.m,manifestFingerprint:old.r.manifestFingerprint}}}});
+            }catch{e.ports[0].postMessage({refused:true});}
+        })());return;
+    }
     if(e.data?.type==='RC_ROUTER_PROVISION_DESCRIBE'&&e.ports?.length===1){
         e.waitUntil((async()=>{
             const client=await self.clients.get(e.source?.id);

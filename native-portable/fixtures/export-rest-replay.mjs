@@ -1,0 +1,57 @@
+// Export a narrow, versioned TSV parity fixture from actual web issuance,
+// completed-set replay and reviewed recovery. Synthetic training data only.
+// The JVM consumes exact web generation IDs; this is not a full JSON codec.
+import assert from 'node:assert/strict';
+import {writeFileSync} from 'node:fs';
+import {issueWorkout,reduceWorkout,restoreWorkout} from '../../rewrite-engine/session-runtime.mjs';
+import {captureWorkoutClock,reviewRestAlert,reconcileRestAlert,reviewWorkoutClockRecovery,timerIdentity} from '../../rewrite-engine/workout-clock.mjs';
+const out=process.argv[2];assert.ok(out,'fixture output path required');
+const wall=Date.UTC(2026,11,4,15);
+const sample=(elapsedMs,timebaseId='boot-a',wallMs=wall+elapsedMs)=>({elapsedMs,timebaseId,wallMs});
+const cold=x=>JSON.parse(JSON.stringify(x));
+const identity={slotId:'upper:curl',exerciseId:'db_curl',gymId:'gym',equipmentInstanceId:'db',attachmentId:'none'};
+const target={kind:'working',load:35,reps:8,rir:2,unit:'lb',restSeconds:90,owner:'prescription'};
+const issued=issueWorkout({workoutId:'portable-replay',planRevision:'1',issuedAt:wall,exercises:[{identity,unit:'lb',targets:[target,target,target]}]});
+assert.equal(issued.status,'session_ready');
+function apply(s,event){const result=reduceWorkout(s,{id:'event-'+s.revision,workoutId:s.workoutId,expectedRevision:s.revision,...event});assert.equal(result.status,'session_ready',JSON.stringify(result));const restored=restoreWorkout(cold(result.state));assert.equal(restored.status,'session_ready');assert.deepEqual(restored.state,result.state);return restored.state;}
+const state=apply(issued.state,{type:'complete',at:wall+1000,rowId:issued.state.rows[0].id,actual:{load:35,reps:8,rir:2,unit:'lb'}});
+const anchor=captureWorkoutClock(state,sample(1000)).anchor;
+const alert=reviewRestAlert(state,anchor,sample(1000)).alert;
+assert.equal(alert.deadlineElapsedMs,91000);
+const intent=(a,at)=>a?[a.id,a.timebaseId,at,a.deadlineElapsedMs-at]:null;
+const current=intent(alert,1000);
+const rows=[];
+const none='-';
+const encode=i=>i??[none,none,none,none];
+function add(name,s,a,now,cur,ret,retWire,ack,expected){
+  const review=cold(reviewRestAlert(s,a,now)),d=reconcileRestAlert(review,retWire,ack);
+  const decision=[d.cancelAlertId,d.schedule?.id??null,d.dueAlert?.id??null];
+  assert.deepEqual(decision,expected,name);
+  const row=[name,...encode(cur),...encode(ret),ack??none,now.timebaseId,now.elapsedMs,...decision.map(v=>v??none)];
+  assert.ok(row.every(v=>!/[\t\r\n]/.test(String(v))));
+  rows.push(row.join('\t'));
+}
+const id=alert.id;
+add('pending',state,anchor,sample(31000),current,null,null,null,[null,id,null]);
+add('retained',state,anchor,sample(31000),current,current,alert,null,[null,null,null]);
+add('wall-rollback',state,anchor,sample(31000,'boot-a',wall-3600000),current,null,null,null,[null,id,null]);
+add('boundary-due',state,anchor,sample(91000),current,current,alert,null,[null,null,id]);
+add('late-acknowledged',state,anchor,sample(95000),current,current,alert,id,[null,null,null]);
+add('reboot',state,anchor,sample(1,'boot-b',wall+120000),current,current,alert,null,[id,null,null]);
+add('monotonic-rollback',state,anchor,sample(999),current,current,alert,null,[id,null,null]);
+add('corrupt-retained',state,anchor,sample(31000),current,[id,'boot-a',1000,90001],{...alert,deadlineElapsedMs:91001},null,[id,id,null]);
+const paused=apply(state,{type:'control_rest',at:wall+31000,expectedTimerIdentity:timerIdentity(state),control:'pause'});
+const pausedAnchor=captureWorkoutClock(paused,sample(31000)).anchor;
+add('paused',paused,pausedAnchor,sample(32000),null,current,alert,null,[id,null,null]);
+const boot=sample(1,'boot-b',wall+120000);
+const recovery=reviewWorkoutClockRecovery(state,anchor,boot,'restart_remaining');
+const recovered=apply(state,{type:'recover_clock',at:recovery.at,recovery,approved:true});
+const recoveredAnchor=captureWorkoutClock(recovered,boot).anchor;
+const newAlert=reviewRestAlert(recovered,recoveredAnchor,boot).alert;
+assert.notEqual(newAlert.id,id);assert.equal(newAlert.deadlineElapsedMs,90001);
+const replacement=intent(newAlert,1);
+add('reviewed-recovery',recovered,recoveredAnchor,boot,replacement,current,alert,id,[id,newAlert.id,null]);
+add('recovered-due',recovered,recoveredAnchor,sample(90001,'boot-b',wall+210000),replacement,replacement,newAlert,id,[null,null,newAlert.id]);
+assert.deepEqual(state.rows[0],recovered.rows[0]);
+writeFileSync(out,['iron-rest-replay-tsv-v1',...rows].join('\n')+'\n');
+console.log('IRON_WEB_SHARED_REST_REPLAY '+rows.length+'/'+rows.length);

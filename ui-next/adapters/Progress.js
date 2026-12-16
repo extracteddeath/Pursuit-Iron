@@ -47,22 +47,24 @@ export class ProgressAdapter extends Adapter{
         this.forceUpdate();
     }
     // Planned vs actual session time per day type (planned: the week's audit seconds for that day;
-    // actual: first completed set to finish). Last 4 of each; needs 2+ to show.
+    // actual: complete measured engine duration). Last 4 of each; needs 2+ to show.
     timeVals(workouts){
         const plan=this.screen.view?.plan,weeks=new Map((plan?.weeks??[]).map(w=>[w.id,w]));
         const by=new Map();
         for(const w of workouts){if(w.planId!==plan?.id||!w.weekId)continue;
             const wk=weeks.get(w.weekId),ses=wk?.sessions?.find(x=>x.dayId===w.dayId),planned=wk?.audit?.days?.find(d=>d.dayId===w.dayId)?.seconds;
-            const first=Math.min(...w.rows.map(r=>r.completedAt).filter(Number.isFinite));
-            if(!ses||!Number.isFinite(planned)||!Number.isFinite(first)||!Number.isFinite(w.finishedAt))continue;
-            // Engine's clock duration (includes setup) when complete; else first set → finish.
-            const dur=w.recapEvidence?.duration;const act=dur?.incomplete===false&&Number.isFinite(dur.durationMs)?dur.durationMs/1000:(w.finishedAt-first)/1000;if(act<60)continue;
+            if(!ses||!Number.isFinite(planned))continue;
+            // The duration authority excludes unknown clock intervals. Never
+            // substitute wall time or first-set-to-finish for full duration.
+            const dur=w.recapEvidence?.duration;
+            if(dur?.incomplete!==false||!Number.isFinite(dur.durationMs)||dur.durationMs<60000)continue;
+            const act=dur.durationMs/1000;
             const k=sessionTitle(ses),l=by.get(k)??[];if(l.length<4)l.push({planned,act});by.set(k,l);}
         const rows=[...by.entries()].filter(([,l])=>l.length>=2).map(([d,l])=>{const p=Math.round(l.reduce((a,x)=>a+x.planned,0)/l.length/60),a=Math.round(l.reduce((s2,x)=>s2+x.act,0)/l.length/60),diff=a-p;
             return {d,v:p+' → '+a+' min',diff:(diff>0?'+':diff<0?'−':'±')+Math.abs(diff),fg:diff>=10?'var(--err)':'var(--osv)',over:diff};});
         const worst=rows.slice().sort((x,y)=>y.over-x.over)[0];
         return {timeOn:rows.length>0,timeRows:rows,
-            timeNote:'Average of your last 4 of each, start to finish.'+(worst&&worst.over>=10?' '+worst.d+' runs about '+worst.over+' min long; on a busy day pick a shorter session in the start review.':'')};
+            timeNote:'Average of up to 4 sessions with complete measured duration.'+(worst&&worst.over>=10?' '+worst.d+' runs about '+worst.over+' min long; on a busy day pick a shorter session in the start review.':'')};
     }
     renderVals(){
         const st=this.state,{hist,perf,str,prof}=this.d,s=this.screen;

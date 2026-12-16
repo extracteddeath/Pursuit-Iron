@@ -117,7 +117,7 @@ export function manualProgramPrescriptionBounds(week,session,row,catalog){
     // method and timing retained. Never use this scope for strength anchors,
     // independent personal rows, rest composition or specialized protocols.
     if(week.phase==='peak'){
-        if(row.exerciseId.startsWith('custom:')||p.restAdjustment||authoredMethod||p.rir>=5||
+        if(row.exerciseId.startsWith('custom:')||p.restAdjustment||authoredMethod||!Number.isSafeInteger(p.rir)||p.rir<0||p.rir>5||
             !validBand(p.reps)||p.reps[0]<reps[0]||p.reps[1]>reps[1])return null;
         return {sets:[row.sets,row.sets],reps:[...p.reps],rir:[p.rir,5],methods:[p.progressionMethod],effortOnly:true};
     }
@@ -148,7 +148,7 @@ export function personalExerciseOrderEditable(week,session,row,catalog){
 // Shared UI/engine eligibility for rest-only changes to an authored
 // personal row. Its existing prescription lock is never removed.
 export function personalAuthoredRestEditable(week,session,row,catalog){
-    if(!row?.reviewedPrescription)return false;
+    if(!row?.reviewedPrescription||week?.phase==='peak')return false;
     if(row.exerciseId.startsWith('custom:'))return ['double','dynamic'].includes(row.prescription?.progressionMethod)&&
         personalExerciseOrderEditable(week,session,row,catalog);
     const q=row.reviewedPrescription,p=row.prescription;

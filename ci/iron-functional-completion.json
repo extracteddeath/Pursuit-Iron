@@ -1,0 +1,6 @@
+{
+  "requestId": "2026-12-15-functional-external-csv",
+  "purpose": "Repeat exact full functional acceptance including explicit reviewed external CSV mapping",
+  "previousImplementation": "c090ed45c21ffb8fcd3f43c82a157a3aa4977191",
+  "releaseAuthorized": false
+}

@@ -245,3 +245,42 @@ test('Builder readiness policy is an explicit reviewed preference, not a program
     assert.equal(w.plans.length,0);
     console.log('M3E_BUILDER_READINESS_REVIEW',JSON.stringify({defaultOff:true,advisory:true,review:true,unchangedConstruction:true,exactApproval:true,persisted:'review'}));
 });
+
+test('separate reviewed direct regional minima and per-block accessory caps preserve exact finite construction authority',async()=>{
+    const {normalizeBuilderChoices}=await import('./browser-builder-choices.mjs');
+    const {referenceAthleteBounds,compileAutomaticIntent}=await import('./automatic-intent.mjs');
+    const q={name:'Disposable regional programming',operation:'create_cycle',experience:'intermediate',volumeApproach:'minimalist',
+        minutes:120,barbellCap:2,equipment:['barbell','bench','rack','dumbbell','machine','cable','smith','inclinebench','leg_press','bands','pullup_bar'],
+        musclePriorities:{},allowBodyweight:true,allowTricepsOnLower:true,allowSupersets:false,includeWarmups:true,
+        automaticPairing:'none',strengthStyle:'top_backoff',split:'full_body',count:3,
+        phases:[{phase:'hypertrophy_accumulation',weeks:1,maximumAccessorySets:4},{phase:'hypertrophy_accumulation',weeks:1,maximumAccessorySets:5}],
+        anchors:[],excludedExerciseIds:[],directMinimumSets:{lats:2,upper_back:3}};
+    const n=normalizeBuilderChoices(q);
+    assert.equal(n.status,'builder_ready',JSON.stringify(n));
+    const reference=referenceAthleteBounds({experience:q.experience,volumeApproach:q.volumeApproach,musclePriorities:q.musclePriorities});
+    assert.deepEqual(n.preferences.reviewedDoseBounds,n.input.athlete.reviewedDoseBounds);
+    assert.deepEqual(n.preferences.reviewedDoseBounds.map(x=>[x.id,x.min]),[['direct.lats',2000],['direct.upper_back',3000]]);
+    for(const t of n.preferences.reviewedDoseBounds)assert.equal(t.max,reference.bounds.find(x=>x.id===t.id).max);
+    assert.deepEqual(n.input.phases.map(x=>x.maximumAccessorySets),[4,5]);
+    assert.equal(normalizeBuilderChoices({...q,directMinimumSets:{lats:20}}).status,'builder_unresolved');
+    assert.equal(normalizeBuilderChoices({...q,operation:'create_continuous'}).status,'builder_unresolved');
+    assert.equal(normalizeBuilderChoices({...q,directMinimumSets:undefined,phases:[{phase:'peak',weeks:1,maximumAccessorySets:4}]}).status,'builder_unresolved');
+    assert.equal(normalizeBuilderChoices({...q,maximumAccessorySets:4}).status,'builder_unresolved');
+    const input={...n.input,catalog:EXERCISES},compiled=compileAutomaticIntent(input);
+    assert.equal(compiled.status,'automatic_intent_compiled',JSON.stringify(compiled).slice(0,3000));
+    const w={revision:0,plans:[],history:[],activeWorkout:null};
+    const request={operation:n.operation,expectedWorkspaceRevision:0,targetPolicyVersion:'rewrite-v1',newPlanId:'regional-cycle',
+        preferences:n.preferences,construction:{kind:n.kind,preferences:n.preferences,input},calendar:n.calendar,recordConstructionRecipe:true};
+    const forged=structuredClone(request);forged.construction.input.athlete.reviewedDoseBounds[0].min=1000;
+    assert.equal((await reviewPlanOperation(w,forged)).reason,'REVIEWED_DOSE_PREFERENCE_MISMATCH');
+    const made=await reviewPlanOperation(w,request);
+    assert.equal(made.status,'operation_review',JSON.stringify({reason:made.reason,detail:made.detail}).slice(0,3000));
+    const applied=await applyPlanOperation(w,made,approve(made));
+    assert.equal(applied.status,'operation_applied_for_persistence');
+    const p=applied.workspace.plans[0];
+    assert.deepEqual(p.preferences.reviewedDoseBounds,n.preferences.reviewedDoseBounds);
+    assert.equal(p.weeks.length,2);
+    assert.ok(p.weeks.every((week,i)=>week.audit.status==='pass'&&week.sessions.every(day=>day.exercises.every(ex=>ex.prescription.role!=='hypertrophy_isolation'||ex.sets<=[4,5][i]))));
+    assert.equal((await restoreSavedConstruction(p,EXERCISES)).status,'saved_construction_ready');
+    console.log('M3E_BUILDER_REGIONAL_PHASE_LIMITS',JSON.stringify({minima:{lats:2,upperBack:3},referenceCeilings:true,phaseCaps:[4,5],weeks:2,audited:true,forgedRefused:true,recipeRestored:true}));
+});

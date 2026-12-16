@@ -12,6 +12,7 @@ import {EXERCISES} from '../../modules/next-engine/exercise-db.js';
 import {reviewRemainingWorkingLoad} from '../../rewrite-engine/session-runtime.mjs';
 import {METHODS} from '../models/today.mjs';
 import {exactLoadScope,loggerWorkingScope,loggerScopedHistory} from '../models/discovery-trends.mjs';
+import {timerIdentity} from '../../rewrite-engine/workout-clock.mjs';
 import {readTheme,setGymDark} from '../theme.js';
 import {INJURY_REGIONS} from '../../rewrite-engine/injury-journal.mjs';
 import {compileInjuryCatalogProjection} from '../../rewrite-engine/injury-catalog.mjs';
@@ -63,26 +64,38 @@ export class WorkoutAdapter extends Adapter{
     }
     mount(){
         this.historyClosed=false;
+        this.mountGeneration=(this.mountGeneration??0)+1;
         this.tick=setInterval(()=>{this.forceUpdate();void this.restAlert();},1000);
         void this.loadHistory();
         void this.loadInj();
     }
-    // Rest alert: when the countdown ends the engine reports one due alert. Deliver it
-    // once (vibrate; a system notification only if the app is hidden and permission
-    // was already granted), then acknowledge it so it never repeats after a reload.
+    // Review the authoritative monotonic clock, never deliver from wall time
+    // alone. Claim the exact due generation before the external effect.
+    // Durable acknowledgement is intentionally at-most-once delivery, not
+    // a guarantee that the OS vibrated while the app was suspended.
     async restAlert(){
-        const a=this.active,s=this.screen;if(!a?.timer||this.alertBusy)return;
-        if(a.timer.deadline-Date.now()>500)return;
+        const a=this.active,s=this.screen;
+        if(!a?.timer||this.alertBusy||this.busy||this.eventBusy||this.historyClosed)return;
+        const gen=this.mountGeneration,timer=timerIdentity(a);
+        const owns=()=>!this.historyClosed&&this.mountGeneration===gen&&this.active?.workoutId===a.workoutId&&timerIdentity(this.active)===timer;
         this.alertBusy=true;
         try{
-            const c=await this.session.reviewClock?.();const al=c?.restAlert;
-            if(!al||this.alertDone===al.id)return;
+            const c=await this.session.reviewClock?.(),al=c?.restAlert;
+            if(!owns()||this.busy||this.eventBusy||this.screen.workspaceRevision!==s.workspaceRevision||
+                this.active?.revision!==a.revision||c?.status!=='workout_clock_ready'||
+                c.workspaceRevision!==s.workspaceRevision||c.workoutRevision!==a.revision||
+                !al||al.workoutId!==a.workoutId||this.alertDone===al.id)return;
+            const result=await this.run(()=>this.session.acknowledgeRestAlert({
+                workspaceRevision:s.workspaceRevision,workoutRevision:a.revision,alertId:al.id}));
+            if(result?.status!=='training_ready'||!owns())return;
             this.alertDone=al.id;
-            try{navigator.vibrate?.([180,90,180]);}catch{}
-            try{if(document.hidden&&typeof Notification!=='undefined'&&Notification.permission==='granted')
-                new Notification('Rest is up',{body:'Next set is ready',tag:'pi-rest',silent:false});}catch{}
-            await this.session.acknowledgeRestAlert({workspaceRevision:s.workspaceRevision,workoutRevision:a.revision,alertId:al.id});
+            this.deliverRestAlert();
         }finally{this.alertBusy=false;}
+    }
+    deliverRestAlert(){
+        try{navigator.vibrate?.([180,90,180]);}catch{}
+        try{if(document.hidden&&typeof Notification!=='undefined'&&Notification.permission==='granted')
+            new Notification('Rest is up',{body:'Next set is ready',tag:'pi-rest',silent:false});}catch{}
     }
     // Reopened mid-exercise: review advice once for the exercise in progress (read-only review).
     adviceOnOpen(){
@@ -278,17 +291,23 @@ export class WorkoutAdapter extends Adapter{
         return loggerScopedHistory(this.hist,loggerWorkingScope(ex.rows),n).sessions;
     }
     async ev(type,extra={}){
-        const s=this.screen,a=this.active;
-        const {$retried,...ex}=extra;
-        const r=await this.run(()=>this.session.event({workspaceRevision:s.workspaceRevision,workoutRevision:a.revision,type,...ex}));
-        // The app was closed or the device clock reference changed: the engine
-        // needs an explicit clock recovery before the next event. Recover
-        // (keeping the remaining rest when a timer runs), then retry once.
-        if(r?.reason==='WORKOUT_CLOCK_REVIEW_REQUIRED'&&!extra.$retried){
-            const ok=await this.recover();
-            if(ok)return this.ev(type,{...extra,$retried:true});
-        }
-        return r;
+        if(this.eventBusy||this.busy)return {status:'busy'};
+        const initial=this.active,gen=this.mountGeneration;
+        if(!initial||this.historyClosed)return {status:'training_screen_unresolved',reason:'WORKOUT_VIEW_STALE'};
+        this.eventBusy=true;
+        try{
+            const attempt=async()=>{
+                const s=this.screen,a=this.active;
+                if(!a||a.workoutId!==initial.workoutId||this.historyClosed||this.mountGeneration!==gen)
+                    return {status:'training_screen_unresolved',reason:'WORKOUT_VIEW_STALE'};
+                return this.run(()=>this.session.event({workspaceRevision:s.workspaceRevision,workoutRevision:a.revision,type,...extra}));
+            };
+            let r=await attempt();
+            // Hold ownership through recovery and the single retry.
+            if(r?.reason==='WORKOUT_CLOCK_REVIEW_REQUIRED'&&!this.historyClosed&&this.mountGeneration===gen&&
+                this.active?.workoutId===initial.workoutId&&await this.recover())r=await attempt();
+            return r;
+        }finally{this.eventBusy=false;}
     }
     async recover(){
         const a=this.active,s=this.screen;
@@ -298,7 +317,8 @@ export class WorkoutAdapter extends Adapter{
         this.fail(r,'Clock not recovered');return false;
     }
     fail(r,prefix){
-        if(r?.status==='training_ready'||r?.status==='busy')return false;
+        if(r?.status==='training_ready')return false;
+        if(r?.status==='busy')return true;
         const why=String(r?.detail?.reason??r?.reason??r?.status??'unknown').toLowerCase().replace(/_/g,' ');
         this.snack((prefix??'Not saved')+' · '+why);return true;
     }
@@ -328,6 +348,7 @@ export class WorkoutAdapter extends Adapter{
         const bestIdx=(()=>{if(!loggerWorkingScope(ex.rows))return -1;let bi=-1,bv=0;ex.rows.forEach((r,j)=>{if(r.status==='performed'&&working(r)){const v=e1(r.actual.load,r.actual.reps);if(v>bv){bv=v;bi=j;}}});return bi;})();
         const timer=a.timer,left=timer?(timer.deadline-now)/1000:0,over=!!timer&&left<=0;
         const logRow=async(row,i)=>{
+            if(this.busy||this.eventBusy||this.active?.workoutId!==a.workoutId||this.active?.rows.find(x=>x.id===row.id)?.status!==row.status)return;
             if(row.status==='performed'){
                 const r=await this.ev('undo',{rowId:row.id});
                 if(!this.fail(r,'Couldn\'t undo'))this.snack((warm(row)?'Warm-up':'Set '+labels[i])+' un-logged');
@@ -349,6 +370,7 @@ export class WorkoutAdapter extends Adapter{
             if(working(row))void this.loadAdvice(row.identity?.slotId??ex.slotId);
         };
         const editLogged=async(row)=>{
+            if(this.busy||this.eventBusy||this.active?.workoutId!==a.workoutId||this.active?.rows.find(x=>x.id===row.id)?.status!=='performed')return;
             const d=this.draft(row);
             const rir=warm(row)||d.rir===''||d.rir==='?'?null:Number(d.rir);
             const r=await this.ev('edit_actual',{rowId:row.id,actual:{load:Number(d.w),unit,reps:Number(d.r),rir,...(rir!==null?{rirSource:'reported'}:{})}});

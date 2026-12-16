@@ -974,15 +974,16 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
         // screen snapshot. Every mutating event still reads durable data
         // and verifies the clock/revision again before compare-and-swap.
         async projectScreenClock({workspaceRevision,workoutRevision,sample}={}){
-            if(typeof store.assertCurrent!=='function'){
+            // A separate screen read may be rebuilding the cached view.
+            // Fall back to the durable exact revision rather than interpreting
+            // a temporarily absent cache as an unavailable clock.
+            if(typeof store.assertCurrent==='function')store.assertCurrent();
+            if(typeof store.assertCurrent!=='function'||!clockView||clockView.workspaceRevision!==workspaceRevision||clockView.state.revision!==workoutRevision){
                 const w=await store.read();
                 if(w.revision!==workspaceRevision||w.activeWorkout?.revision!==workoutRevision)return refused('WORKOUT_CLOCK_VIEW_STALE');
                 return {...reviewScheduledWorkoutClock(w,clone(sample)),restAlert:reviewScheduledRestAlert(w,clone(sample)).dueAlert??null,
                     workspaceRevision,workoutRevision};
             }
-            store.assertCurrent();
-            if(!clockView||clockView.workspaceRevision!==workspaceRevision||clockView.state.revision!==workoutRevision)
-                return refused('WORKOUT_CLOCK_VIEW_STALE');
             const projection=projectWorkoutClock(clockView.state,clockView.anchor,clone(sample));
             const alert=reconcileRestAlert(reviewRestAlert(clockView.state,clockView.anchor,clone(sample)),null,clockView.acknowledgedId);
             return {...projection,restAlert:alert.dueAlert??null,workspaceRevision,workoutRevision};

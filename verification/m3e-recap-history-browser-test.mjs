@@ -421,7 +421,7 @@ try{
                 setupSeconds:45,activeSeconds:35,restSeconds:i===0?150:90}))),
             doseCurve:{entryPermille:1000,exitPermille:1000},minimumWorkingSets:6*sets,maximumWorkingSets:6*sets,
             minimumPreviousSetRatioPermille:0,maximumPreviousSetRatioPermille:null});
-        const preferences={name:'Disposable weekly dose cycle',split:'custom',experience:'advanced',focus:['lats','triceps'],includeWarmups:false,allowSupersets:false};
+        const preferences={name:'Disposable weekly dose cycle',split:'custom',experience:'advanced',focus:['lats','triceps'],includeWarmups:false,allowSupersets:false,readinessMode:'advisory'};
         const initial=await session.read();
         const created=expect(await session.reviewCreatePlan({workspaceRevision:initial.workspaceRevision,operation:'create_cycle',kind:'explicit',preferences,
             input:{policyVersion:'explicit-phase-curves-v1',catalog:EXERCISES,equipment:['cable'],allowBodyweight:false,excludedExerciseIds:[],
@@ -473,6 +473,17 @@ try{
         };
         const first=await perform(20);
         if(first.omitted<=0||first.performed<=0||first.performed+first.omitted!==12)throw Error('Expected shortened issuance: '+JSON.stringify(first));
+        setDate('2026-12-01');
+        const readyScreen=await session.read(),readinessBefore=JSON.stringify(await store.read());
+        const readinessRequest={workspaceRevision:readyScreen.workspaceRevision,planId:readyScreen.selectedPlanId,
+            planRevision:readyScreen.view.planRevision,sessionId:readyScreen.view.calendar.next.id};
+        const readiness=expect(await session.readTodayReadiness(readinessRequest),'today_readiness_ready','actual recent readiness');
+        const staleRead=await session.readTodayReadiness({...readinessRequest,workspaceRevision:readinessRequest.workspaceRevision-1});
+        if(readiness.review.reviewedWorkoutIds.length!==1||!readiness.review.historyComplete||readiness.mayAutoApply!==false||
+            staleRead.reason!=='TODAY_READINESS_VIEW_STALE_OR_ACTIVE'||readinessBefore!==JSON.stringify(await store.read()))
+            throw Error('Invalid read-only readiness evidence: '+JSON.stringify({readiness,staleRead}));
+        const readinessProof={actualWorkouts:readiness.review.reviewedWorkoutIds.length,historyComplete:readiness.review.historyComplete,
+            staleRefused:true,readOnly:true,mayAutoApply:false};
         setDate('2026-12-03');
         await change({action:'skip',sessionId:(await session.read()).view.calendar.next.id,reason:'disposable test skip'});
         setDate('2026-12-07');
@@ -487,7 +498,7 @@ try{
         const v=adapter.renderVals(),e=v.volumeEvidence;
         if(!e)throw Error('Missing weekly evidence');
         const latest=e.rows.slice(-3).map(x=>({date:x.date,planned:x.planned,actual:x.actual,skipped:x.skippedPlanned,extra:x.extraActual}));
-        const result={latest,first,second,third,workouts:w.finishedWorkouts.length,phases:screen.view.plan.weeks.map(x=>x.phase),
+        const result={latest,first,second,third,readinessProof,workouts:w.finishedWorkouts.length,phases:screen.view.plan.weeks.map(x=>x.phase),
             rescheduled:screen.view.plan.calendar.entries.some(x=>x.date==='2026-12-08'&&x.status==='completed'),
             noWrites:before===JSON.stringify(await store.read())};
         // Actual mounted replacement route, separate root, no changes to
@@ -509,11 +520,13 @@ try{
     await page.evaluate(()=>[...document.querySelectorAll('#dose-cycle-mount [role="tab"]')].find(x=>x.textContent==='Volume').click());
     await page.waitForFunction(()=>document.querySelector('#dose-cycle-mount')?.textContent.includes('Selected program · logged vs dated plan'),{timeout:30000});
     assert.equal(await page.evaluate(async()=>globalThis.__doseCycle.before===JSON.stringify(await globalThis.__doseCycle.store.read())),true);
-    await page.setViewport({width:1024,height:900,isMobile:false,hasTouch:false});
+    await page.setViewport({width:1024,height:900,isMobile:true,hasTouch:true});
     await page.waitForFunction(()=>matchMedia('(min-width: 840px)').matches&&!!document.querySelector('link[data-board="ProgressTablet"]')&&!!document.querySelector('#dose-cycle-mount [role="tab"]'),{timeout:30000});
     await page.evaluate(()=>[...document.querySelectorAll('#dose-cycle-mount [role="tab"]')].find(x=>x.textContent==='Volume').click());
     await page.waitForFunction(()=>document.querySelector('#dose-cycle-mount')?.textContent.includes('Selected program · logged vs dated plan'),{timeout:30000});
     assert.equal(await page.evaluate(async()=>globalThis.__doseCycle.before===JSON.stringify(await globalThis.__doseCycle.store.read())),true);
+    assert.deepEqual(cycle.readinessProof,{actualWorkouts:1,historyComplete:true,staleRefused:true,readOnly:true,mayAutoApply:false});
+    console.log('M3E_ACTUAL_TODAY_READINESS',JSON.stringify(cycle.readinessProof));
     console.log('M3E_ACTUAL_STRICT_PHASE_VOLUME',JSON.stringify({...cycle,phoneMounted:true,tabletMounted:true}));
     await page.evaluate(()=>{globalThis.__doseCycle.mounted.unmount();globalThis.__doseCycle.host.remove();});
 

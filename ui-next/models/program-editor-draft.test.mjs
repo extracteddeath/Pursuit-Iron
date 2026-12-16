@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {draftCovers,draftEntry,draftTarget,putProgramDraft,changeDraftScope,exactProgramEditDiff,programDraftSourceMatches,programDraftPreview,remainingProgramDrafts,programDayTimePreview,programReviewSourceMatches,exactProgramResetDiff} from './program-editor-draft.mjs';
+import {draftCovers,draftEntry,draftTarget,putProgramDraft,changeDraftScope,exactProgramEditDiff,programDraftSourceMatches,programDraftPreview,remainingProgramDrafts,programDayTimePreview,programReviewSourceMatches,exactProgramResetDiff,programScenarioSteps,exactProgramScenario} from './program-editor-draft.mjs';
 
 const row=(sets,rir,exerciseId='curl')=>({slotId:'slot',exerciseId,sets,prescription:{reps:[8,12],rir,restSeconds:90,progressionMethod:'double'}});
 const block=[row(3,3),row(4,2),row(5,1)].map((e,i)=>({id:'w'+i,sessions:[{dayId:'d1',exercises:[e]}]}));
@@ -104,4 +104,26 @@ test('Program approvals require exact operation and source, and reset requires t
         {from:{...diff.from,rir:4}},{from:{...diff.from,reps:[8,10]}}])
         assert.equal(exactProgramResetDiff({...diff,...change},q,e),false);
     console.log('M3E_PROGRAM_REVIEW_SOURCE_FENCE',JSON.stringify({exact:true,wrongOperationRefused:true,staleRefused:true,otherPlanRefused:true,wrongRowRefused:true,restProtected:true}));
+});
+
+test('exact sandbox model preserves ordered draft scope and refuses mismatched scenario numbers or authority',()=>{
+    const ds=putProgramDraft([],block,block[0],'d1',e(0),{rest:105},'Curl');
+    const steps=programScenarioSteps(ds,block,{weeks:block});
+    assert.deepEqual(steps.map(x=>x.restEdit.weekId),['w2','w1','w0']);
+    assert.ok(steps.every(x=>x.restEdit.restSeconds===105));
+    assert.equal(programScenarioSteps([{...ds[0],weekId:'missing'}],block,{weeks:block}),null);
+    const source={workspaceRevision:9,planId:'p',planRevision:2};
+    const changes=steps.map(s=>({kind:'program_rest',...s.restEdit,to:s.restEdit.restSeconds}));
+    const weeks=block.map((w,i)=>({weekId:w.id,absoluteWeek:i+1,before:{workingSets:3,auditedPlannedSeconds:300,directMilliSets:{'direct.biceps':3000}},
+        after:{workingSets:3,auditedPlannedSeconds:330,directMilliSets:{'direct.biceps':3000}},
+        delta:{workingSets:0,auditedPlannedSeconds:30,directMilliSets:{'direct.biceps':0}}}));
+    const result={status:'program_scenario_ready',...source,mayAutoApply:false,requiresFreshReview:true,protectedWeeksUnchanged:true,
+        evidence:'engine_reviewed_planned_audits',durationMeaning:'audited_plan_estimate_not_observed_duration',changes,weeks};
+    assert.equal(exactProgramScenario(result,source,steps),result);
+    assert.equal(exactProgramScenario({...result,approvalFingerprint:'not-authority'},source,steps),null);
+    assert.equal(exactProgramScenario({...result,weeks:weeks.slice(1)},source,steps),null);
+    const bad=structuredClone(result);bad.weeks[0].delta.auditedPlannedSeconds=999;
+    assert.equal(exactProgramScenario(bad,source,steps),null);
+    assert.equal(exactProgramScenario({...result,workspaceRevision:8},source,steps),null);
+    console.log('M3E_PREMIUM_SCENARIO_MODEL',JSON.stringify({ordered:true,scopeRefused:true,inconsistentNumbersRefused:true,approvalRefused:true,staleRefused:true}));
 });

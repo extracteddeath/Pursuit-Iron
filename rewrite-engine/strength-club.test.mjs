@@ -185,3 +185,33 @@ test('logger cold replay retention is bounded across a dense exact-scope history
     assert.equal(r.byScope[scope].best,116.67);assert.equal(writes,0);
     console.log('M3E_LOGGER_DENSE_BOUNDED_REUSE',JSON.stringify({history:130,retained:r.retainedReplayStates,reused:r.reusedVisits,extraReplays:r.replayedVisits,ms:Math.round(ms*100)/100,writes}));
 });
+
+test('premium Progress refuses mismatched saved history instead of silently presenting records from repaired rows',async()=>{
+    const {createBrowserTrainingController}=await import('./browser-training-controller.mjs');
+    const {reviewScheduledPerformance}=await import('./scheduled-workout.mjs');
+    const history=[workout(1,'barbell_bench',100,5),workout(2,'barbell_bench',110,5),
+        workout(3,'barbell_bench',50,5,'kg'),workout(4,'back_squat',150,5)];
+    const w={revision:8,plans:[],history:[],coachingReceipts:[],finishedWorkouts:history,activeWorkout:null};
+    let writes=0;const c=createBrowserTrainingController({read:async()=>structuredClone(w),compareAndSwap:async()=>{writes++;return false;}});
+    const scope=JSON.stringify(['barbell_bench','gym','rack','none','lb']);
+    const exact=await c.readPerformanceDashboard({scope});
+    assert.equal(exact.status,'performance_dashboard_ready',JSON.stringify(exact));
+    assert.equal(exact.selected.id,scope);assert.equal(exact.strengthEvidenceTotal,2);
+    assert.ok(exact.strengthEvidence.every(e=>e.scope===scope));
+    assert.equal(exact.historyCoverage.scope,'available_replay_history');
+    const old=w.finishedWorkouts[3].rows.find(r=>r.kind==='working');
+    const load=old.actual.load;old.actual.load=999;
+    const refused=await c.readPerformanceDashboard({scope});
+    assert.equal(refused.status,'performance_unresolved');assert.equal(refused.reason,'EXACT_PERFORMANCE_HISTORY_MISMATCH');
+    assert.equal(refused.workoutId,'club:4');assert.ok(!Object.hasOwn(refused,'records'));
+    // Event replay remains usable by the explicit repair/legacy contract;
+    // user-facing analytics do not silently treat it as an exact snapshot.
+    assert.equal(reviewScheduledPerformance(w).status,'performance_review');
+    old.actual.load=load;
+    w.history=[{id:'reference-only'}];
+    const partial=await c.readPerformanceDashboard({scope});
+    assert.equal(partial.status,'performance_dashboard_ready');assert.equal(partial.historyCoverage.scope,'replay_history_only');
+    assert.equal(partial.strengthEvidenceTotal,2);assert.equal(writes,0);
+    console.log('M3E_PREMIUM_PROGRESS_EXACT_HISTORY',JSON.stringify({scope,points:2,mixedUnitExcluded:true,
+        unrelatedMismatchRefused:true,repairPathPreserved:true,partialCoverageDisclosed:true,writes}));
+});

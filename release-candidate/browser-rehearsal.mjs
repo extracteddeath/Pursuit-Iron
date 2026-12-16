@@ -449,6 +449,26 @@ try{
                     return {reviewVisible:true,trainingRefused:await doc.locator('[data-rewrite-app-shell]').count()===0};
                 }finally{await doc.close();}
             });
+            await harness.exposeFunction('observeCancelledReview',async expectedRelease=>{
+                const doc=await barrierContext.newPage();
+                try{
+                    await doc.goto(origin+'/',{waitUntil:'domcontentloaded'});
+                    await doc.waitForURL(origin+'/?isolated-update=1',{timeout:60000});
+                    await doc.locator('[data-isolated-update-review]').waitFor({timeout:30000});
+                    const button=doc.getByRole('button',{name:'Cancel pending update and keep current version'});
+                    await button.waitFor({timeout:30000});
+                    const noTraining=await doc.locator('[data-rewrite-app-shell]').count()===0;
+                    const activationRefused=await doc.getByRole('button',{name:'Back up and install reviewed update'}).isDisabled();
+                    await button.click({timeout:30000});
+                    await doc.waitForURL(origin+'/__rc_route__/app/',{timeout:90000});
+                    await doc.locator('[data-rewrite-app-shell]').waitFor({timeout:90000});
+                    await doc.waitForFunction(release=>{
+                        const h=JSON.parse(localStorage.getItem('iron:isolated-rc-boot-health-v1')||'null');
+                        return h?.state==='healthy'&&h.releaseId===release&&h.attempt===window.__ironBootAttempt;
+                    },expectedRelease,{timeout:60000});
+                    return {noTraining,activationRefused,exactIncumbent:await doc.evaluate(async()=> (await import('./candidate-identity.mjs')).releaseId)===expectedRelease};
+                }finally{await doc.close();}
+            });
             await harness.exposeFunction('observeFailedRoutedApp',async expectedRelease=>{
                 // Harness retains the real exclusive storage lease. Candidate
                 // startup must fail closed and report failure, not mount.
@@ -705,6 +725,57 @@ try{
                         routerApproval:{...routerApproval,trustId:'0'.repeat(64)},approval:{accepted:true,fingerprint:reviewed.approvalFingerprint}});
                     const forgedUnchanged=await journal.read()===null&&await store.readAppUpdateBarrier()===null;
                     const consent={accepted:true,fingerprint:reviewed.approvalFingerprint};
+                    // First exercise cancellation before selection. A reserved
+                    // token without a barrier can be cancelled without writes.
+                    const {reviewPreselectionAbort,commitPreselectionAbort}=await import('/release-candidate/update-handoff.mjs');
+                    const preparedAbort=await prepareAppUpdate({...activationArgs,approval:consent});
+                    if(preparedAbort.status!=='app_update_prepared')throw Error('abort preparation refused');
+                    await reserveUpdateHandoff({...args(),store:{...store,
+                        acquireAppUpdateBarrier:async()=>{throw Error('interrupted before barrier');}}});
+                    const reservedAbort=await journal.read(),abortReview=await reviewPreselectionAbort(args());
+                    const abortConsent={accepted:true,fingerprint:abortReview.approvalFingerprint};
+                    const declineAbort=await commitPreselectionAbort({...args(),review:abortReview,approval:{...abortConsent,accepted:false}});
+                    const forgedAbort=await commitPreselectionAbort({...args(),review:abortReview,approval:{...abortConsent,fingerprint:'0'.repeat(64)}});
+                    const unapprovedAbortUnchanged=JSON.stringify(await journal.read())===JSON.stringify(reservedAbort)&&await store.readAppUpdateBarrier()===null;
+                    const cancelledReserved=await commitPreselectionAbort({...args(),review:abortReview,approval:abortConsent});
+                    const retainedPrepared=await journal.read();
+                    const lockedAbort=await reserveUpdateHandoff(args());
+                    const lockedRecord=await journal.read(),lockedReview=await reviewPreselectionAbort(args());
+                    const oldConsent=await commitPreselectionAbort({...args(),review:abortReview,approval:abortConsent});
+                    const lostCancel=await commitPreselectionAbort({...args(),review:lockedReview,approval:{accepted:true,fingerprint:lockedReview.approvalFingerprint},
+                        journal:{...journal,transitionReservation:async (prior,next)=>{
+                            if(next.state==='prepared')throw Error('simulated cancellation lost after barrier release');
+                            return journal.transitionReservation(prior,next);
+                        }}});
+                    const abortingRecord=await journal.read();
+                    const noBarrierAfterAbort=await store.readAppUpdateBarrier()===null;
+                    await reopen();
+                    const noRestart=await resumeUpdateHandoff(args());
+                    store.close();await ownership.release();
+                    const cancelApp=await window.observeCancelledReview(p.fromRelease);
+                    for(let i=0;i<100;i++){
+                        const locks=await navigator.locks.query();
+                        if(!locks.held.some(x=>x.name==='pursuit-iron:wpb-storage'))break;
+                        await new Promise(resolve=>setTimeout(resolve,50));
+                    }
+                    await ownership.acquire();store=await openBrowserWorkspaceStore({indexedDB,ownership});
+                    const cancelled=await journal.read();
+                    const abortProof={reserved:reservedAbort.state==='reserved',declineRefused:declineAbort.reason==='EXACT_ABORT_APPROVAL_REQUIRED',
+                        forgedRefused:forgedAbort.reason==='EXACT_ABORT_APPROVAL_REQUIRED',unapprovedAbortUnchanged,
+                        reservedCancelled:cancelledReserved.status==='preselection_aborted'&&retainedPrepared.state==='prepared',
+                        locked:lockedAbort.status==='update_handoff_locked',staleRefused:oldConsent.reason==='ABORT_REVIEW_STALE',
+                        interrupted:lostCancel.reason==='UPDATE_HANDOFF_INTERRUPTED'&&abortingRecord.state==='aborting',
+                        noBarrierAfterAbort,noRestart:noRestart.reason==='UPDATE_RESERVATION_INVALID',cancelApp,
+                        backupRetained:cancelled?.state==='prepared'&&cancelled.backupFingerprint===lockedRecord.backupFingerprint&&
+                            JSON.stringify(cancelled.encryptedBackup)===JSON.stringify(lockedRecord.encryptedBackup),
+                        exactSource:await fingerprint(await store.read())===trainingFingerprint,
+                        exactSelection:JSON.stringify(await store.readRehearsalCodePointer())===JSON.stringify(failedSelection),
+                        barrierCleared:await store.readAppUpdateBarrier()===null};
+                    const discardCancelled=await reviewPreparedUpdateDiscard({journal});
+                    if((await discardPreparedUpdate({journal,review:discardCancelled,
+                        approval:{accepted:true,fingerprint:discardCancelled.approvalFingerprint}})).status!=='prepared_update_discarded')
+                        throw Error('cancelled preparation discard refused');
+                    Object.assign(activationArgs,args(),{incumbent:{...incumbentArgs,staging}});
                     const lostBefore=await beginReviewedRehearsalActivation({...activationArgs,approval:consent,
                         store:{...store,transitionRehearsalCodePointer:async()=>{throw Error('simulated loss before pointer');}}});
                     const durableBefore=await journal.read(),barrierBefore=await store.readAppUpdateBarrier();
@@ -758,7 +829,7 @@ try{
                         finishedHealthy:finishedHealthy.status==='selection_finished',
                         healthyBackupRetained:healthyArchive?.selection.state==='healthy'&&!!healthyArchive.record.encryptedBackup,
                         pendingCleared:await journal.read()===null,barrierCleared:await store.readAppUpdateBarrier()===null,
-                        trainingUnchanged:await fingerprint(await store.read())===trainingFingerprint,workoutProof,activationProof};
+                        trainingUnchanged:await fingerprint(await store.read())===trainingFingerprint,workoutProof,activationProof,abortProof};
 
                     const repeatedProof={cleared:cleared.status==='prepared_update_discarded',
                         freshPrepared:freshPrepared.status==='app_update_prepared',freshLocked:freshLocked.status==='update_handoff_locked',
@@ -793,7 +864,7 @@ try{
                     finishedHealthy:true,healthyBackupRetained:true,pendingCleared:true,barrierCleared:true,trainingUnchanged:true,
                     workoutProof:{started:true,finished:true,workingSets:2,replay:true,exactReceipts:true,priorHistoryPreserved:true,noActiveWorkout:true,revisionAdvanced:true},
                     activationProof:{declineRefused:true,unapprovedUnchanged:true,forgedRouterRefused:true,forgedUnchanged:true,exactPending:true,exactSource:true,durableBarrier:true,
-                        interruptionProof:{pendingReview:{reviewVisible:true,trainingRefused:true},reviewNoWrites:true,beforeRefused:true,beforeSelectionUnchanged:true,lockedBefore:true,afterResponseLost:true,replayed:true,exactPointer:true,exactJournal:true,exactBarrier:true}}}});
+                        interruptionProof:{pendingReview:{reviewVisible:true,trainingRefused:true},reviewNoWrites:true,beforeRefused:true,beforeSelectionUnchanged:true,lockedBefore:true,afterResponseLost:true,replayed:true,exactPointer:true,exactJournal:true,exactBarrier:true}},abortProof:{reserved:true,declineRefused:true,forgedRefused:true,unapprovedAbortUnchanged:true,reservedCancelled:true,locked:true,staleRefused:true,interrupted:true,noBarrierAfterAbort:true,noRestart:true,cancelApp:{noTraining:true,activationRefused:true,exactIncumbent:true},backupRetained:true,exactSource:true,exactSelection:true,barrierCleared:true}}});
             console.log('IRON_INTERRUPTED_UPDATE_HANDOFF',JSON.stringify(proof));
             const readRaw=()=>harness.evaluate(()=>new Promise((resolve,reject)=>{
                 const q=indexedDB.open('pursuit-iron-rewrite-workspace-v1');

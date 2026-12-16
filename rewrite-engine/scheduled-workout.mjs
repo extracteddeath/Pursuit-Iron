@@ -2969,8 +2969,16 @@ export function applyFinishedReceiptRepair(workspace,request){
 export function reviewScheduledPerformance(workspace,options,onReplay){
     if(!validWorkspace(workspace))return {status:'performance_unresolved',reason:'INVALID_WORKSPACE'};
     const snapshots=workspace.finishedWorkouts??[];
-    const result=reviewFinishedPerformance(snapshots,options,onReplay);
+    // Analytics must not silently reconcile inconsistent materialized
+    // history. Keep the older event-replay/repair contract opt-in separate.
+    let mismatch=null;
+    const strict=options?.requireExactHistory===true;
+    const result=reviewFinishedPerformance(snapshots,options,strict?(snapshot,state)=>{
+        if(mismatch===null&&JSON.stringify(snapshot)!==JSON.stringify(state))mismatch=snapshot.workoutId;
+        if(typeof onReplay==='function')onReplay(snapshot,state);
+    }:onReplay);
     if(result.status!=='performance_review')return result;
+    if(mismatch!==null)return {status:'performance_unresolved',reason:'EXACT_PERFORMANCE_HISTORY_MISMATCH',workoutId:mismatch};
     // A structurally valid workout can still carry an unsupported
     // cross-workout technique decision. Withhold derived PRs and trends
     // rather than certify that decision through Progress. The completion

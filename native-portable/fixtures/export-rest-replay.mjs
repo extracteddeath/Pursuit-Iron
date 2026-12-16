@@ -123,3 +123,48 @@ envelopeCase('status-mismatch',{...state,status:'finished'},'RESTORED_PROJECTION
 envelopeCase('unsupported',{...state,events:[{...first,type:'unrecognized-native-event'}]},'UNSUPPORTED_REPLAY_EVENT',true);
 writeFileSync(envelopeOut,['iron-replay-envelope-tsv-v1',...envelopeRows].join('\n')+'\n');
 console.log('IRON_WEB_SHARED_REPLAY_ENVELOPE '+envelopeRows.length+'/'+envelopeRows.length);
+
+const setOut=process.argv[5];assert.ok(setOut);
+const setRows=[];
+const enc=v=>encodeURIComponent(v).replaceAll('~','%7E');
+const opt=v=>v==null?'~':enc(v);
+const act=a=>a==null?'~':[Math.round(a.load*100),a.reps,a.rir??'~',enc(a.unit),opt(a.rirSource)].join(',');
+const issueRows=issued.state.rows.map(r=>[enc(r.id),enc(r.issuedTarget.unit)].join('|')).join(';');
+function setCase(name,s,expected='ready'){
+  if(expected==='ready'){const r=restoreWorkout(cold(s));assert.equal(r.status,'session_ready',name);assert.deepEqual(r.state,s);}
+  const eventWire=s.events.map(e=>[enc(e.id),enc(e.type),enc(e.workoutId),e.expectedRevision,e.at,opt(e.rowId),act(e.actual),act(e.before),opt(e.undoCorrectionId)].join('|')).join(';');
+  const rowWire=expected==='ready'?s.rows.map(r=>[enc(r.id),r.status,act(r.actual),r.completedAt??'~'].join('|')).join(';'):'';
+  setRows.push([name,enc(s.workoutId),s.issuedAt,s.revision,s.lastEventAt,s.status,issueRows,eventWire,expected,rowWire].join('\t'));
+}
+function setApply(s,type,rowId,extra={}){return apply(s,{type,at:s.lastEventAt+1000,...(rowId?{rowId}:{}),...extra});}
+function setRefuse(name,s,type,rowId,expected,extra={}){
+  const e={id:'invalid-'+name,type,workoutId:s.workoutId,expectedRevision:s.revision,at:s.lastEventAt+1000,...(rowId?{rowId}:{}),...extra};
+  const r=reduceWorkout(s,e);assert.equal(r.status,'session_unresolved',name);assert.equal(r.reason,expected,name);
+  setCase(name,{...s,status:type==='finish'?'finished':s.status,revision:s.revision+1,lastEventAt:e.at,events:[...s.events,e]},expected);
+}
+const [r1,r2,r3]=issued.state.rows.map(r=>r.id);
+const a1={load:37.5,reps:9,rir:1,unit:'lb',rirSource:'reported'};
+const a2={load:40,reps:7,rir:null,unit:'lb'};
+setCase('issued',issued.state);setCase('completed',state);
+const edited=setApply(state,'edit_actual',r1,{actual:a1});setCase('edited',edited);
+const skipped=setApply(edited,'skip',r2);setCase('skipped',skipped);
+const undoSkip=setApply(skipped,'undo',r2);setCase('undo-skip',undoSkip);
+const undoComplete=setApply(undoSkip,'undo',r1);setCase('undo-complete',undoComplete);
+const recompleted=setApply(undoComplete,'complete',r1,{actual:a2});setCase('recompleted',recompleted);
+let finished=setApply(recompleted,'skip',r2);finished=setApply(finished,'complete',r3,{actual:a1});finished=setApply(finished,'finish');setCase('finished',finished);
+const corrected=setApply(finished,'correct_finished_actual',r1,{before:a2,actual:a1});setCase('corrected',corrected);
+const undoneCorrection=setApply(corrected,'correct_finished_actual',r1,{before:a1,actual:a2,undoCorrectionId:corrected.events.at(-1).id});setCase('undo-correction',undoneCorrection);
+assert.equal(undoneCorrection.rows[0].completedAt,finished.rows[0].completedAt);assert.deepEqual(undoneCorrection.rows,finished.rows);
+setRefuse('wrong-unit',issued.state,'complete',r1,'INVALID_COMPLETION',{actual:{...a1,unit:'kg'}});
+setRefuse('invalid-effort',issued.state,'complete',r1,'INVALID_COMPLETION',{actual:{...a1,rir:null}});
+setRefuse('duplicate-completion',state,'complete',r1,'INVALID_COMPLETION',{actual:a1});
+setRefuse('undo-pending',state,'undo',r2,'INVALID_UNDO');
+setRefuse('edit-pending',state,'edit_actual',r2,'INVALID_ACTUAL_EDIT',{actual:a1});
+setRefuse('premature-finish',state,'finish',null,'PENDING_ROWS_REQUIRE_RESOLUTION');
+setRefuse('stale-correction',finished,'correct_finished_actual',r1,'STALE_OR_INVALID_HISTORY_CORRECTION',{before:a1,actual:a1});
+setRefuse('wrong-undo-correction',corrected,'correct_finished_actual',r1,'HISTORY_UNDO_REQUIRES_LATEST_CORRECTION',{before:a1,actual:a2,undoCorrectionId:'wrong'});
+setRefuse('unchanged-correction',finished,'correct_finished_actual',r1,'HISTORY_CORRECTION_UNCHANGED',{before:a2,actual:a2});
+let allSkipped=issued.state;for(const id of [r1,r2,r3])allSkipped=setApply(allSkipped,'skip',id);
+setRefuse('all-skipped',allSkipped,'finish',null,'NO_COMPLETED_WORK');
+writeFileSync(setOut,['iron-ordinary-set-replay-tsv-v1',...setRows].join('\n')+'\n');
+console.log('IRON_WEB_SHARED_ORDINARY_SET_REPLAY '+setRows.length+'/'+setRows.length);

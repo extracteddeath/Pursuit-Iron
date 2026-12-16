@@ -217,8 +217,11 @@ export class WorkoutAdapter extends Adapter{
         return (this.injD?.injuryHistory??[]).find(x=>x.state==='active'&&(x.lastReport.region?INJURY_REGIONS[x.lastReport.region]:[x.lastReport.part]).some(p=>parts.has(p)))??null;}
     unmount(){this.historyClosed=true;clearInterval(this.tick);}
     async loadHistory(){
+        const gen=this.mountGeneration,id=this.active?.workoutId;
         const r=await this.fetch(rev=>this.session.readHistory({workspaceRevision:rev,limit:50}));
-        if(r?.status==='training_history_ready'){this.hist=r;this.forceUpdate();}
+        if(!this.historyClosed&&this.mountGeneration===gen&&this.active?.workoutId===id&&r?.status==='training_history_ready'){
+            this.hist=r;this.forceUpdate();
+        }
     }
     // A Freestyle (quick) workout lives in freestyleView; a scheduled one in view.
     get wv(){return this.screen?.freestyleView??this.screen?.view;}
@@ -269,30 +272,46 @@ export class WorkoutAdapter extends Adapter{
         const below=ex.loads.filter(x=>x<=n+1e-9),above=ex.loads.filter(x=>x>=n-1e-9);
         return num(dir<0?(below.at(-1)??ex.loads[0]):(above[0]??ex.loads.at(-1)));
     }
-    best(ex){
-        const scope=loggerWorkingScope(ex.rows),summary=loggerScopedHistory(this.hist,scope);
-        if(!scope)return null;
-        if(this.hist?.hasMore!==true)return summary.best;
-        // A recent page cannot establish a PR. Read the engine's exact
-        // all-history record only for the visible scope, once per mount.
-        const records=this.scopeRecords??=new Map();
-        if(!records.has(scope)){
-            records.set(scope,null);
+    scopedHistory(ex){
+        const scope=loggerWorkingScope(ex.rows);
+        const summary=loggerScopedHistory(this.hist,scope);
+        if(!scope||this.hist?.hasMore!==true)return summary;
+        // The first global page can miss infrequently trained movements.
+        // One bounded exact-scope history read supplies the recent sessions,
+        // and one engine record supplies the all-time comparable estimate.
+        const records=this.scopeRecords??=new Map(),id=this.active?.workoutId,gen=this.mountGeneration;
+        const key=JSON.stringify([id,scope]);
+        if(!records.has(key)){
+            records.set(key,{pending:true,best:null,sessions:summary.sessions});
             queueMicrotask(async()=>{
-                if(this.historyClosed)return;
-                const d=await this.fetch(rev=>this.session.readPerformanceDashboard({workspaceRevision:rev,scope}));
-                if(this.historyClosed)return;
-                const selected=d?.selected,v=d?.records?.estimated1RM?.value;
-                if(d?.status==='performance_dashboard_ready'&&exactLoadScope(selected,selected?.unit)===scope&&Number.isFinite(v)&&v>0)
-                    records.set(scope,v/100);
+                const current=()=>!this.historyClosed&&this.mountGeneration===gen&&this.active?.workoutId===id;
+                if(!current())return;
+                const [exerciseId]=JSON.parse(scope);
+                const result=await this.fetch(async rev=>{
+                    if(!current())return {status:'history_unavailable',reason:'HISTORY_READ_SUPERSEDED'};
+                    const hist=await this.session.readHistory({workspaceRevision:rev,limit:4,filter:{exerciseId,equipmentScope:scope}});
+                    if(!['training_history_ready','controller_unresolved','training_screen_unresolved'].includes(hist?.status))return hist;
+                    if(hist.status!=='training_history_ready'&&hist.reason!=='HISTORY_EQUIPMENT_SCOPE_UNAVAILABLE'&&hist.reason!=='HISTORY_EXERCISE_UNAVAILABLE')return hist;
+                    const d=await this.session.readPerformanceDashboard({workspaceRevision:rev,scope});
+                    if(d?.status!=='performance_dashboard_ready'&&d?.reason!=='PERFORMANCE_SCOPE_UNAVAILABLE')return d;
+                    if(hist.status==='training_history_ready'&&hist.workspaceRevision!==rev||d?.status==='performance_dashboard_ready'&&d.workspaceRevision!==rev)
+                        return {status:'history_unavailable',reason:'LOGGER_HISTORY_VIEW_STALE'};
+                    const selected=d?.selected,v=d?.records?.estimated1RM?.value;
+                    return {status:'logger_scope_ready',best:exactLoadScope(selected,selected?.unit)===scope&&Number.isFinite(v)&&v>0?v/100:null,
+                        sessions:loggerScopedHistory(hist,scope).sessions};
+                });
+                if(!current())return;
+                if(result?.status==='logger_scope_ready')records.set(key,result);
+                else records.set(key,{best:null,sessions:summary.sessions,retryAt:Date.now()+3000});
                 this.forceUpdate();
             });
         }
-        return records.get(scope)??null;
+        const record=records.get(key);
+        if(record?.retryAt&&Date.now()>=record.retryAt)records.delete(key);
+        return record??summary;
     }
-    sessions(ex,n=4){
-        return loggerScopedHistory(this.hist,loggerWorkingScope(ex.rows),n).sessions;
-    }
+    best(ex){return this.scopedHistory(ex).best;}
+    sessions(ex,n=4){return this.scopedHistory(ex).sessions.slice(0,n);}
     async ev(type,extra={}){
         if(this.eventBusy||this.busy)return {status:'busy'};
         const initial=this.active,gen=this.mountGeneration;

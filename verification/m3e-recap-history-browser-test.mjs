@@ -68,7 +68,7 @@ try{
         await a.load();
         const missing=await readRecapHistory(q=>d.session.readHistory(q),screen.workspaceRevision,'missing-workout');
         globalThis.__nx.go('Recap',{workoutId:ids[0]});
-        return {sourceWorkoutId:ids[0],volume:a.renderVals().hero[2],exact:a.workout()?.workoutId===ids[0],week:model.workouts.map(w=>w.workoutId).sort(),
+        return {sourceWorkoutId:ids[0],newestWorkoutId:ids[2],volume:a.renderVals().hero[2],exact:a.workout()?.workoutId===ids[0],week:model.workouts.map(w=>w.workoutId).sort(),
             expected:ids.slice(0,2).sort(),missing:missing.reason,sets:a.workout()?.rows.filter(r=>r.kind==='working'&&r.status==='performed').length,
             unchanged:before===JSON.stringify(await store.read())};
     });
@@ -86,6 +86,17 @@ try{
     }
     assert.deepEqual(proof.volume,{v:'460',l:'lb × reps'});
     console.log('M3E_EXACT_RECAP',JSON.stringify({...proof,actualBoard:true}));
+    // Same-route identity changes must reload and never display another workout.
+    await page.evaluate(id=>globalThis.__nx.go('Recap',{workoutId:id}),proof.newestWorkoutId);
+    await page.waitForFunction(()=>document.querySelector('[data-route="Recap"]')&&
+        document.body.textContent.includes('Dec 14')&&document.body.textContent.includes('2/2'),{timeout:30000});
+    await page.evaluate(()=>globalThis.__nx.go('Recap',{workoutId:'missing-workout'}));
+    await page.waitForFunction(()=>document.querySelector('[data-route="Recap"]')&&
+        document.body.textContent.includes('History unavailable')&&!document.body.textContent.includes('2/2'),{timeout:30000});
+    await page.evaluate(id=>globalThis.__nx.go('Recap',{workoutId:id}),proof.sourceWorkoutId);
+    await page.waitForFunction(()=>document.querySelector('[data-route="Recap"]')&&
+        document.body.textContent.includes('Nov 2')&&document.body.textContent.includes('2/2'),{timeout:30000});
+    console.log('M3E_RECAP_ROUTE_IDENTITY',JSON.stringify({sameRouteSwitch:true,missingRefused:true,exactReturn:true}));
     // Same actual finished source; no invented routine or copied history.
     const routine=await page.evaluate(async id=>{
         const {store,session}=globalThis.__dev;

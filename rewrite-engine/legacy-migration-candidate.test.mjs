@@ -2616,3 +2616,37 @@ test('actual paired queued renewal preserves authored sequential group and sourc
     console.log('ACTUAL_PAIRED_QUEUED_RENEWAL',JSON.stringify({sourceWorkouts:completed.sessionCount,sourcePaired:snapshots.length,
         renewedWorkouts:renewed.sessionCount,renewedPaired:newSnapshots.length,sets:appended.map(w=>w.audit.workingSets),sourceUnchanged:true,exactConsent:true,coldReplay:true}));
 });
+
+test('disposable legacy copy preflight verifies exact bytes, exposes only counts and refuses changed copies',async()=>{
+    const {mkdtempSync,writeFileSync,readFileSync,rmSync}=await import('node:fs');
+    const {tmpdir}=await import('node:os');
+    const {join}=await import('node:path');
+    const {createHash}=await import('node:crypto');
+    const {spawnSync}=await import('node:child_process');
+    const {current}=await ordinaryFixture(7011),program=structuredClone(current.program);
+    program.name='private-synthetic-program-marker';
+    const raw=JSON.stringify({v:STORE_VERSION,savedAt:1000,saved:[program],cycles:[],history:[],custom:[],drafts:{},
+        pinnedId:program.id,unit:'lb',warmupCard:false,restScale:1});
+    const hash=createHash('sha256').update(raw).digest('hex'),dir=mkdtempSync(join(tmpdir(),'iron-legacy-copy-'));
+    const path=join(dir,'copy.json');
+    const run=(digest,live='--no-live')=>spawnSync(process.execPath,['release-candidate/audit-disposable-legacy-copy.mjs',
+        path,digest,live],{encoding:'utf8',timeout:60000});
+    try{
+        writeFileSync(path,raw,{flag:'wx'});
+        const ok=run(hash);assert.equal(ok.status,0,ok.stderr);
+        const report=JSON.parse(ok.stdout);
+        assert.equal(report.status,'disposable_legacy_copy_reviewed');
+        assert.deepEqual(report.sourceCounts,{program:1,cycle:0});
+        assert.equal(report.history.total,0);assert.equal(report.mayWrite,false);assert.equal(report.activationBlocked,true);
+        assert.equal(report.liveSnapshotSupplied,false);
+        assert.match(report.sourceFingerprint,/^[a-f0-9]{64}$/);assert.match(report.inventoryFingerprint,/^[a-f0-9]{64}$/);
+        assert.ok(!ok.stdout.includes(program.name));assert.ok(!ok.stdout.includes(program.id));
+        assert.equal(readFileSync(path,'utf8'),raw);
+        const bad=run('0'.repeat(64));assert.equal(bad.status,1);
+        assert.equal(JSON.parse(bad.stderr).reason,'APPROVED_COPY_DIGEST_MISMATCH');assert.equal(bad.stdout,'');
+        const missing=run(hash,'not-an-approved-live-copy');assert.equal(missing.status,1);
+        assert.equal(JSON.parse(missing.stderr).reason,'EXACT_LIVE_COPY_OR_EXPLICIT_ABSENCE_REQUIRED');
+        assert.equal(readFileSync(path,'utf8'),raw);
+        console.log('IRON_DISPOSABLE_LEGACY_COPY_AUDIT',JSON.stringify({exactBytes:true,aggregateOnly:true,changedRefused:true,liveChoiceRequired:true,sourceUnchanged:true}));
+    }finally{rmSync(dir,{recursive:true,force:true});}
+});

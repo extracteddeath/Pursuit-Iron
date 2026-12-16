@@ -607,6 +607,23 @@ try{
     await page.evaluate(()=>[...document.querySelectorAll('#dose-cycle-mount [role="tab"]')].find(x=>x.textContent==='Volume').click());
     await page.waitForFunction(()=>document.querySelector('#dose-cycle-mount')?.textContent.includes('Selected program · logged vs dated plan'),{timeout:30000});
     assert.equal(await page.evaluate(async()=>globalThis.__doseCycle.before===JSON.stringify(await globalThis.__doseCycle.store.read())),true);
+    // Dedicated tablet Volume is separate from its overview chart.
+    // It must expose the same selected-program data, never prototype copy,
+    // and only render planned markers when dated targets are known.
+    const tablet=await page.evaluate(()=>{
+        const host=document.querySelector('#dose-cycle-mount');
+        const text=host.innerText;
+        const markerNodes=[...host.querySelectorAll('span[aria-hidden="true"]')].filter(x=>x.style.position==='absolute'&&x.style.height==='2px');
+        return {scope:text.includes('Selected program · logged vs dated plan'),note:text.includes('Skipped sessions retain planned dose.'),
+            obsolete:text.includes('Week 5 is in progress'),markers:markerNodes.length,
+            markerBottoms:markerNodes.map(x=>parseFloat(x.style.bottom)),
+            volumeSelected:[...host.querySelectorAll('[role="tab"]')].find(x=>x.textContent==='Volume')?.getAttribute('aria-selected')};
+    });
+    assert.equal(tablet.scope,true);assert.equal(tablet.note,true);assert.equal(tablet.obsolete,false);
+    assert.equal(tablet.volumeSelected,'true');assert.equal(tablet.markers,3);
+    assert.ok(Math.abs(tablet.markerBottoms[0]-tablet.markerBottoms[1])<0.1);
+    assert.ok(Math.abs(tablet.markerBottoms[2]*2-tablet.markerBottoms[0])<0.1);
+    console.log('M3E_STRICT_PROGRESS_TABLET_MARKERS',JSON.stringify(tablet));
     assert.deepEqual(cycle.readinessProof,{actualWorkouts:1,historyComplete:true,staleRefused:true,readOnly:true,mayAutoApply:false});
     console.log('M3E_ACTUAL_TODAY_READINESS',JSON.stringify(cycle.readinessProof));
     console.log('M3E_ACTUAL_STRICT_PHASE_VOLUME',JSON.stringify({...cycle,phoneMounted:true,tabletMounted:true}));

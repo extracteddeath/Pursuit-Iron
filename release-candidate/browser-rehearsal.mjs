@@ -850,23 +850,23 @@ try{
                         journal:{...journal,readArchiveDeviceKey:async()=>null}});
                     const wrongKey=await verifyArchivedUpdateBackup({store,token:failedPointer.token,
                         journal:{...journal,readArchiveDeviceKey:()=>journal.readArchiveDeviceKey(healthyPointer.token)}});
-                    const snapshot=await store.read();
-                    const readOnlyStore={read:()=>store.read()};
-                    const readOnlyJournal={readArchive:token=>journal.readArchive(token),
+                    const archiveAuditSnapshot=await store.read();
+                    const archiveAuditReadOnlyStore={read:()=>store.read()};
+                    const archiveAuditReadOnlyJournal={readArchive:token=>journal.readArchive(token),
                         readArchiveDeviceKey:token=>journal.readArchiveDeviceKey(token)};
-                    const readOnly=await verifyArchivedUpdateBackup({store:readOnlyStore,journal:readOnlyJournal,token:failedPointer.token});
-                    const substituted=await verifyArchivedUpdateBackup({store:readOnlyStore,token:failedPointer.token,
-                        journal:{...readOnlyJournal,readArchive:()=>journal.readArchive(healthyPointer.token)}});
-                    const active=await verifyArchivedUpdateBackup({store:{read:async()=>({...snapshot,activeWorkout:{}})},
-                        journal:readOnlyJournal,token:failedPointer.token});
-                    const rewound=await verifyArchivedUpdateBackup({store:{read:async()=>({...snapshot,revision:recent.sourceRevision-1})},
-                        journal:readOnlyJournal,token:healthyPointer.token});
-                    let auditReads=0;
-                    const staleAudit=await verifyArchivedUpdateBackup({store:{read:async()=>++auditReads===1?snapshot:
-                        {...snapshot,revision:snapshot.revision+1}},journal:readOnlyJournal,token:failedPointer.token});
-                    const invalidToken=await verifyArchivedUpdateBackup({store:readOnlyStore,journal:readOnlyJournal,token:'invalid'});
-                    const malformed=await verifyArchivedUpdateBackup({store:readOnlyStore,token:failedPointer.token,
-                        journal:{...readOnlyJournal,readArchive:async token=>{const x=await journal.readArchive(token);
+                    const archiveAuditReadOnly=await verifyArchivedUpdateBackup({store:archiveAuditReadOnlyStore,journal:archiveAuditReadOnlyJournal,token:failedPointer.token});
+                    const archiveAuditSubstituted=await verifyArchivedUpdateBackup({store:archiveAuditReadOnlyStore,token:failedPointer.token,
+                        journal:{...archiveAuditReadOnlyJournal,readArchive:()=>journal.readArchive(healthyPointer.token)}});
+                    const archiveAuditActive=await verifyArchivedUpdateBackup({store:{read:async()=>({...archiveAuditSnapshot,activeWorkout:{}})},
+                        journal:archiveAuditReadOnlyJournal,token:failedPointer.token});
+                    const archiveAuditRewound=await verifyArchivedUpdateBackup({store:{read:async()=>({...archiveAuditSnapshot,revision:recent.sourceRevision-1})},
+                        journal:archiveAuditReadOnlyJournal,token:healthyPointer.token});
+                    let archiveAuditReadCount=0;
+                    const archiveAuditStale=await verifyArchivedUpdateBackup({store:{read:async()=>++archiveAuditReadCount===1?archiveAuditSnapshot:
+                        {...archiveAuditSnapshot,revision:archiveAuditSnapshot.revision+1}},journal:archiveAuditReadOnlyJournal,token:failedPointer.token});
+                    const archiveAuditInvalidToken=await verifyArchivedUpdateBackup({store:archiveAuditReadOnlyStore,journal:archiveAuditReadOnlyJournal,token:'invalid'});
+                    const archiveAuditMalformed=await verifyArchivedUpdateBackup({store:archiveAuditReadOnlyStore,token:failedPointer.token,
+                        journal:{...archiveAuditReadOnlyJournal,readArchive:async token=>{const x=await journal.readArchive(token);
                             const proposal={...x.record.proposal,policy:'unapproved'};
                             return {...x,record:{...x.record,proposal,approvalFingerprint:await fingerprint(proposal)}};}}});
                     const archiveAuditProof={historicalVerified:historical.status==='archived_update_backup_verified'&&
@@ -875,13 +875,13 @@ try{
                         damagedRefused:damaged.reason==='ARCHIVED_UPDATE_SCOPE_CONFLICT',
                         absentKeyRefused:absentKey.reason==='ARCHIVED_UPDATE_AUDIT_FAILED',
                         wrongKeyRefused:wrongKey.reason==='ARCHIVED_UPDATE_AUDIT_FAILED',
-                        readOnlyVerified:readOnly.status==='archived_update_backup_verified'&&readOnly.mayActivate===false&&readOnly.mayRestore===false,
-                        substitutedRefused:substituted.reason==='ARCHIVED_UPDATE_SCOPE_CONFLICT',
-                        activeRefused:active.reason==='INACTIVE_ARCHIVE_AUDIT_REQUIRED',
-                        rewindRefused:rewound.reason==='ARCHIVED_UPDATE_REVISION_CONFLICT',
-                        staleRefused:staleAudit.reason==='ARCHIVED_UPDATE_AUDIT_STALE',
-                        invalidTokenRefused:invalidToken.reason==='EXACT_ARCHIVE_TOKEN_REQUIRED',
-                        malformedRefused:malformed.reason==='ARCHIVED_UPDATE_SCOPE_CONFLICT',
+                        readOnlyVerified:archiveAuditReadOnly.status==='archived_update_backup_verified'&&archiveAuditReadOnly.mayActivate===false&&archiveAuditReadOnly.mayRestore===false,
+                        substitutedRefused:archiveAuditSubstituted.reason==='ARCHIVED_UPDATE_SCOPE_CONFLICT',
+                        activeRefused:archiveAuditActive.reason==='INACTIVE_ARCHIVE_AUDIT_REQUIRED',
+                        rewindRefused:archiveAuditRewound.reason==='ARCHIVED_UPDATE_REVISION_CONFLICT',
+                        staleRefused:archiveAuditStale.reason==='ARCHIVED_UPDATE_AUDIT_STALE',
+                        invalidTokenRefused:archiveAuditInvalidToken.reason==='EXACT_ARCHIVE_TOKEN_REQUIRED',
+                        malformedRefused:archiveAuditMalformed.reason==='ARCHIVED_UPDATE_SCOPE_CONFLICT',
                         sourceUnchanged:await fingerprint(await store.read())===trainingFingerprint};
                     const terminalProof={failedApp,failedReceipt:failedReceipt?.state==='failed',
                         failedRollback:failedSettlement.status==='startup_rollback_boot_required'&&failedSettlement.reason==='BOOT_FAILED',

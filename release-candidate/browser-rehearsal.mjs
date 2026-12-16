@@ -252,7 +252,8 @@ try{
     if(secondRoot){
         const current=JSON.parse(JSON.parse(readFileSync(join(root,'candidate-release.json'),'utf8')).payload);
         const provision=provisionTrustedRouter({incumbentRoot:root,candidateRoot:secondRoot,
-            publicKey:readFileSync(publicKeyPath),origin,sourceCommit:current.sourceCommit});
+            publicKey:readFileSync(publicKeyPath),origin,incumbentSourceCommit:current.sourceCommit,
+            candidateSourceCommit:JSON.parse(JSON.parse(readFileSync(join(secondRoot,'candidate-release.json'),'utf8')).payload).sourceCommit});
         routeWorker=provision.source;
         const baseline=await page.evaluate(async approval=>{
             const {installTrustedRehearsalRouter}=await import('/release-candidate/router-install.mjs');
@@ -347,10 +348,11 @@ try{
             const actualInventory=inventory(secondRoot).filter(p=>p!=='candidate-release.json');
             const candidate=JSON.parse(signed.payload);
             const provisionArgs={incumbentRoot:root,candidateRoot:secondRoot,publicKey:readFileSync(publicKeyPath),
-                origin,sourceCommit:current.sourceCommit};
+                origin,incumbentSourceCommit:current.sourceCommit,candidateSourceCommit:candidate.sourceCommit};
             assert.throws(()=>provisionTrustedRouter({...provisionArgs,publicKey:generateKeyPairSync('ed25519').publicKey.export({type:'spki',format:'pem'})}),
                 /RELEASE_SIGNATURE_INVALID/);
             assert.throws(()=>provisionTrustedRouter({...provisionArgs,candidateRoot:root}),/RELEASE_SCOPE_MISMATCH/);
+            assert.throws(()=>provisionTrustedRouter({...provisionArgs,candidateSourceCommit:'0'.repeat(40)}),/RELEASE_SCOPE_MISMATCH/);
             const provision=provisionTrustedRouter(provisionArgs);
             routeWorker=provision.source;
             const installed=await harness.evaluate(async approval=>{
@@ -366,7 +368,7 @@ try{
                     changedTrustRefused:changed.reason==='PERSISTED_ROUTER_TRUST_CONFLICT'};
             },provision.approval);
             assert.deepEqual(installed,{badDigestRefused:true,noUnapprovedInstall:true,exact:true,replay:true,changedTrustRefused:true});
-            console.log('IRON_TRUSTED_ROUTER_PROVISION',JSON.stringify({...installed,wrongKeyRefused:true,wrongChannelRefused:true}));
+            console.log('IRON_TRUSTED_ROUTER_PROVISION',JSON.stringify({...installed,wrongKeyRefused:true,wrongChannelRefused:true,wrongSourceRefused:true,distinctSources:current.sourceCommit!==candidate.sourceCommit}));
             let candidateDocument;
             await harness.exposeFunction('observePinnedRoute',async state=>{
                 const doc=await barrierContext.newPage();

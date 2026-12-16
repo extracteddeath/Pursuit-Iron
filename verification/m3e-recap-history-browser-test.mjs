@@ -882,6 +882,17 @@ try{
             return {exact:text.includes(e.contiguousComparableWeeks+' of '+e.requiredComparableWeeks),assessment:text.includes('Assessment'),noUnboundRead:d.read().unboundReads===0};
         });
         assert.deepEqual(details,{exact:true,assessment:true,noUnboundRead:true});
+        const phaseDecision=await page.evaluate(()=>{
+            const d=globalThis.__actualProposal,r=d.read().last,p=r.review.proposal,c=r.decisionContext;
+            return {exact:c?.planId===p.sourcePlanId&&c?.planRevision===p.sourcePlanRevision&&c?.workspaceRevision===p.workspaceRevision,
+                phase:c?.sourcePhase,reason:c?.phaseSelection?.reason,action:c?.action,mayAutoApply:c?.mayAutoApply,
+                explanation:d.host.innerText.includes('Why stay in this phase?'),comparable:d.host.innerText.includes('Comparable work')};
+        });
+        assert.equal(phaseDecision.exact,true);assert.equal(phaseDecision.phase,'hypertrophy_accumulation');
+        assert.ok(['COACH_PHASE_PERMISSION_REQUIRED','REVIEWED_PHASE_STRATEGY_REQUIRED','MINIMUM_PHASE_DURATION_NOT_MET'].includes(phaseDecision.reason));
+        assert.equal(phaseDecision.action,'review_maintain_structure');assert.equal(phaseDecision.mayAutoApply,false);
+        assert.equal(phaseDecision.explanation,true);assert.equal(phaseDecision.comparable,true);
+        console.log('M3E_COACH_PHASE_DECISION',JSON.stringify(phaseDecision));
         await page.evaluate(()=>[...document.querySelectorAll('#actual-coach-proposal-mount button')].find(b=>b.textContent.trim()==='Details').click());
         await page.waitForFunction(()=>document.querySelector('#actual-coach-proposal-mount')?.innerText.includes('PER EXERCISE'));
         await page.evaluate(()=>[...document.querySelectorAll('#actual-coach-proposal-mount button')].find(b=>b.textContent.trim()==='Summary').click());
@@ -1081,7 +1092,9 @@ try{
         await page.waitForSelector(host+' [data-preview-week]');
         const phaseReview=await page.evaluate(()=>[...document.querySelectorAll('#actual-program-editor-mount [data-preview-week]')].map(e=>e.innerText));
         assert.equal(phaseReview.length,2);assert.ok(phaseReview.every(t=>t.includes('intensification')&&t.includes('RIR')));
-        await click('[data-save]:not(:disabled)');await page.waitForSelector(host+' [data-undo]',{timeout:90000});
+        await click('[data-save]:not(:disabled)');await page.waitForFunction(()=>globalThis.__actualEditor.writes()===3,{timeout:90000});
+        await page.waitForFunction(()=>!document.querySelector('#actual-program-editor-mount')?.innerText.includes('unsaved change'));
+        await page.waitForSelector(host+' [data-undo]',{timeout:90000});
         const phase=await page.evaluate(async()=>{
             const d=globalThis.__actualEditor,w=await d.store.read(),p=w.plans[0],b=d.base.plans[0];
             const row=x=>x.sessions[0].exercises.find(e=>e.slotId==='upper:overhead_cable_triceps');

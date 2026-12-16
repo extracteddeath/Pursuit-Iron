@@ -74,7 +74,7 @@ export async function reviewContinuousRenewal(workspace,request){
         return hold('AMPLIFIER_SELECTION_CONFLICTS_WITH_RENEWAL_ACTION',{action,exerciseEffectiveness});
 
     const catalog=(automaticRecovery?request.recoveryConstraints?.catalog:automaticRestoration?request.restorationConstraints?.catalog:template?.input?.catalog);
-    const volumeEvidence=action!=='review_evidence_maintenance'&&Array.isArray(catalog)?reviewObservedVolume({workspace,planId:plan.id,catalog,asOf:request.asOf}):null;
+    const volumeEvidence=action!=='review_evidence_maintenance'&&Array.isArray(catalog)?reviewObservedVolume({workspace,planId:plan.id,catalog,asOf:request.asOf,includeComparabilityDiagnostics:true}):null;
     const experimentOutcome=action!=='review_evidence_maintenance'&&Array.isArray(catalog)?reviewVolumeExperimentOutcome({workspace,planId:plan.id,catalog,asOf:request.asOf}):null;
     const volumeExperiment=request.volumeExperiment!==undefined&&Array.isArray(catalog)?
         (assessment.state==='maintain'&&action==='review_maintain_structure'?

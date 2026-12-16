@@ -51,3 +51,19 @@ test('strength club: mixed-unit real performance retains source and no rounding 
     const near=[workout(5,'back_squat',365),workout(6,'barbell_bench',275),workout(7,'conventional_deadlift',359.99)];
     assert.equal(reviewStrengthClub(near).actualAchievement,false);
 });
+
+test('strength UI preserves canonical thresholds and exact logged single scope across units',async()=>{
+    const {strengthClubValues,exactStandardSingle}=await import('../ui-next/models/strength-values.mjs');
+    const h=[workout(1,'back_squat',365),workout(2,'barbell_bench',275),workout(3,'conventional_deadlift',360)];
+    const a=strengthClubValues(reviewStrengthClub(h)),b=strengthClubValues(reviewStrengthClub(h,{unit:'kg'}));
+    assert.equal(a.totalLb,1000);assert.equal(b.totalLb,1000);assert.equal(b.thousandPct,100);
+    assert.ok(Math.abs(b.total-453.59237)<1e-6);assert.deepEqual(a.reached,b.reached);
+    assert.equal(b.next,1200);assert.ok(Math.abs(b.remaining-90.718474)<1e-6);
+    const e=strengthClubValues(reviewStrengthClub(h,{unit:'kg',mode:'estimated'}),'estimated');
+    assert.deepEqual(e.reached,[]);assert.ok(e.estimatedTiers.includes(1000));
+    const partial=strengthClubValues(reviewStrengthClub([workout(4,'back_squat',1100)],{unit:'kg'}));
+    assert.equal(partial.complete,false);assert.deepEqual(partial.reached,[]);assert.equal(partial.maxedOut,false);
+    assert.equal(exactStandardSingle({scope:'A'},{bench:{scope:'B',actualSingle:{load:100}}}),null);
+    assert.equal(exactStandardSingle({scope:'A'},{bench:{scope:'A',actualSingle:{load:100}}}),100);
+    console.log('M3E_STRENGTH_CANONICAL_UNITS',JSON.stringify({lb:a.total,kg:b.total,progress:b.thousandPct,next:b.next,kgRemaining:b.remaining,partialRefused:true,exactScope:true}));
+});

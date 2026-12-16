@@ -1,0 +1,57 @@
+// Shared read-only exercise discovery and recorded trend projection.
+// No engine mutations, guessed inventory or cross-machine/unit comparisons.
+const normalize=v=>String(v??'').normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+const synonyms={db:['dumbbell'],bb:['barbell'],lat:['lats','pulldown'],lats:['lat','pulldown'],delts:['deltoid','shoulder','delt'],
+    shoulders:['shoulder','delts','delt'],quads:['quadriceps'],hams:['hamstrings'],abs:['core','abdominal'],flye:['fly'],pulldowns:['pulldown']};
+const field=(v)=>normalize(Array.isArray(v)?v.flat(Infinity).join(' '):v);
+const contains=(hay,t)=>hay.split(' ').some(w=>w===t||w.startsWith(t));
+export function rankExercises(catalog,query){
+    const q=normalize(query),terms=q.split(' ').filter(Boolean),seen=new Set(),results=[];
+    for(const e of catalog??[]){
+        if(typeof e?.id!=='string'||typeof e.name!=='string'||seen.has(e.id))continue;
+        seen.add(e.id);
+        const name=normalize(e.name),id=normalize(e.id),aliases=field(e.aliases),
+            primary=normalize(Object.entries(e.muscles??{}).filter(([,m])=>m?.role==='primary'||m?.credit===1).map(([m])=>m).join(' ')),
+            other=normalize([e.movementFamily,e.legacyPart,e.legacySubregion,...Object.keys(e.muscles??{}),
+                ...[e.equipment,e.equipmentAlternatives].flat(Infinity)].filter(Boolean).join(' '));
+        let score=0;
+        if(q&&name===q)score+=500;
+        else if(q&&name.startsWith(q))score+=180;
+        else if(q&&name.includes(q))score+=100;
+        let valid=true;
+        for(const t of terms){
+            const variants=[t,...(synonyms[t]??[])];
+            const weight=Math.max(0,...variants.map(a=>contains(name,a)?20:contains(id,a)||contains(aliases,a)?16:
+                contains(primary,a)?12:contains(other,a)?5:0));
+            if(!weight){valid=false;break;}score+=weight;
+        }
+        if(valid)results.push({e,score});
+    }
+    return results.sort((a,b)=>b.score-a.score||a.e.name.localeCompare(b.e.name)||a.e.id.localeCompare(b.e.id)).map(x=>x.e);
+}
+export function recordedRowScope(row){
+    if(row?.kind!=='working'||row.status!=='performed'||!row.actual)return null;
+    const r=row.identity??{},u=row.actual.unit;
+    const fields=[r.exerciseId,r.gymId,r.equipmentInstanceId,r.attachmentId,u];
+    if(!fields.every(x=>typeof x==='string'&&x.length)||!['lb','kg'].includes(u))return null;
+    return JSON.stringify(fields);
+}
+export function recordedScopeTrends(workouts,eligible=()=>true){
+    const scopes=new Map();
+    for(const w of workouts??[]){
+        if(typeof w?.workoutId!=='string'||!Number.isFinite(w.finishedAt))continue;
+        for(const r of w.rows??[]){
+            const scope=recordedRowScope(r);
+            if(!scope||!eligible(r.identity.exerciseId))continue;
+            const {load,reps}=r.actual;
+            if(!Number.isFinite(load)||load<=0||!Number.isSafeInteger(reps)||reps<1||reps>10)continue;
+            const value=reps===1?load:load*(30+reps)/30;
+            if(!scopes.has(scope)){const [exerciseId,gymId,equipmentInstanceId,attachmentId,unit]=JSON.parse(scope);
+                scopes.set(scope,{scope,exerciseId,gymId,equipmentInstanceId,attachmentId,unit,byWorkout:new Map()});}
+            const by=scopes.get(scope).byWorkout,old=by.get(w.workoutId);
+            if(!old||old.value<value)by.set(w.workoutId,{workoutId:w.workoutId,at:w.finishedAt,value});
+        }
+    }
+    return [...scopes.values()].map(({byWorkout,...s})=>({...s,points:[...byWorkout.values()].sort((a,b)=>a.at-b.at||a.workoutId.localeCompare(b.workoutId))}))
+        .sort((a,b)=>b.points.length-a.points.length||b.points.at(-1).at-a.points.at(-1).at||a.scope.localeCompare(b.scope));
+}

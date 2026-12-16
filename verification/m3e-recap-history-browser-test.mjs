@@ -425,7 +425,7 @@ try{
         const initial=await session.read();
         const created=expect(await session.reviewCreatePlan({workspaceRevision:initial.workspaceRevision,operation:'create_cycle',kind:'explicit',preferences,
             input:{policyVersion:'explicit-phase-curves-v1',catalog:EXERCISES,equipment:['cable'],allowBodyweight:false,excludedExerciseIds:[],
-                athleteDoseBounds:[],phases:[phase('h','hypertrophy_accumulation',2,4),phase('r','recovery',1,2)]},
+                athleteDoseBounds:[{id:'direct.lats',min:0,preferred:0,max:20000,weight:3},{id:'direct.triceps',min:0,preferred:0,max:20000,weight:3}],phases:[phase('h','hypertrophy_accumulation',2,4),phase('r','recovery',1,2)]},
             calendar:{mode:'strict',anchorDate:date,minimumGapDays:1,patterns:[{dayId:'d1',offset:0},{dayId:'d2',offset:3}]} }),
             'operation_review','create review');
         expect(await session.acceptPlanSettings({accepted:true,fingerprint:created.approvalFingerprint}),'transaction_committed','create');

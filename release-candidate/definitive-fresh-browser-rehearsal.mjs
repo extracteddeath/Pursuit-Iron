@@ -54,6 +54,29 @@ try{
     assert.equal(before.pointer,null);assert.equal(before.barrier,null);
     await context.setOffline(true);await page.close();page=await context.newPage();await ready(page);
     assert.deepEqual(await snapshot(page),before);
+    // Navigate the real offline definitive builder and edit through its
+    // existing board controls; never insert a fabricated program or review.
+    await page.evaluate(()=>globalThis.__nx.go('Builder'));
+    await page.locator('.b-Builder').waitFor();
+    await page.getByRole('button',{name:'Next',exact:true}).click();
+    const draft=await page.evaluate(()=>{
+        const raw=localStorage.getItem('pi:definitive-builder-intent:v1');
+        return raw?JSON.parse(raw):null;
+    });
+    assert.equal(draft?.intent?.state?.step,1);
+    assert.equal(Object.hasOwn(draft.intent.state,'review'),false);
+    assert.deepEqual(await snapshot(page),before);
+    await page.close();page=await context.newPage();await ready(page);
+    await page.evaluate(()=>globalThis.__nx.go('Builder'));
+    await page.locator('.b-Builder').waitFor();
+    const restored=await page.evaluate(async()=>{
+        const {builderDraft}=await import('/ui-next/models/builder-draft.mjs');
+        return {step:builderDraft.state.step,review:builderDraft.state.review,raw:JSON.parse(localStorage.getItem('pi:definitive-builder-intent:v1'))};
+    });
+    assert.equal(restored.step,1);assert.equal(restored.review,null);assert.deepEqual(restored.raw,draft);
+    assert.deepEqual(await snapshot(page),before);
+    console.log('IRON_DEFINITIVE_COLD_BUILDER',JSON.stringify({actualBoard:true,actualEdit:true,coldDocument:true,offline:true,
+        exactIntent:true,noApproval:true,trainingUnchanged:true}));
     await context.close();
     console.log('IRON_DEFINITIVE_FRESH_OFFLINE',JSON.stringify({actualFreshAuthority:true,actualOnboarding:true,noSeed:true,
         noLegacy:true,noUpdatePointer:true,offlineReopen:true,exactWorkspace:true,physicalDevice:false,published:false}));

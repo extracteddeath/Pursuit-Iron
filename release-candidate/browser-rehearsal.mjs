@@ -412,10 +412,14 @@ try{
                         unversionedRefused:proof.unversionedRefused,mounted:proof.mounted};
                 }finally{await doc.close();}
             });
-            await harness.exposeFunction('observeAutomaticRecovery',async ({expectedRelease,events})=>{
+            await harness.exposeFunction('observeAutomaticRecovery',async ({expectedRelease,events,reviewedAction=false})=>{
                 const doc=await barrierContext.newPage();
                 try{
-                    await doc.goto(origin+'/',{waitUntil:'domcontentloaded'});
+                    await doc.goto(origin+(reviewedAction?'/?isolated-update=1':'/'),{waitUntil:'domcontentloaded'});
+                    if(reviewedAction){
+                        await doc.locator('[data-isolated-update-review]').waitFor({timeout:30000});
+                        await doc.getByRole('button',{name:'Back up and install reviewed update'}).click({timeout:30000});
+                    }
                     await doc.waitForURL(origin+'/__rc_route__/app/',{timeout:240000});
                     await doc.locator('[data-rewrite-app-shell]').waitFor({timeout:90000});
                     await doc.waitForFunction(release=>{
@@ -472,10 +476,10 @@ try{
                     store=await openBrowserWorkspaceStore({indexedDB,ownership});
                     journal=await openUpdateJournal(indexedDB);staging=await openCandidateStaging(indexedDB);
                 };
-                const observeFull=async (releaseId,recoveryEvents=null)=>{
+                const observeFull=async (releaseId,recoveryEvents=null,reviewedAction=false)=>{
                     store.close();
                     await ownership.release();
-                    try{return recoveryEvents?await window.observeAutomaticRecovery({expectedRelease:releaseId,events:recoveryEvents}):await window.observeFullRoutedApp(releaseId);}
+                    try{return recoveryEvents?await window.observeAutomaticRecovery({expectedRelease:releaseId,events:recoveryEvents,reviewedAction}):await window.observeFullRoutedApp(releaseId);}
                     finally{
                         // Closing the real app document releases its exclusive
                         // lease. Never acquire concurrently with that writer.
@@ -719,7 +723,7 @@ try{
                         exactPending:JSON.stringify(await store.readRehearsalCodePointer())===JSON.stringify(healthyPointer),
                         exactSource:await fingerprint(await store.read())===trainingFingerprint,interruptionProof,
                         durableBarrier:(await store.readAppUpdateBarrier())?.token===healthyPointer.token};
-                    const healthyApp=await observeFull(p.toRelease,['probation_pending','candidate_healthy']);
+                    const healthyApp=await observeFull(p.toRelease,['probation_pending','candidate_healthy'],true);
                     const finishedHealthy=await recoverRehearsalStartup(settleArgs());
                     const healthySelection=await store.readRehearsalCodePointer();
                     const healthyArchive=await journal.readArchive(healthyPointer.token);

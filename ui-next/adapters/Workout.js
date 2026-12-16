@@ -14,6 +14,7 @@ import {METHODS} from '../models/today.mjs';
 import {exactLoadScope,loggerWorkingScope,loggerScopedHistory} from '../models/discovery-trends.mjs';
 import {timerIdentity} from '../../rewrite-engine/workout-clock.mjs';
 import {loggerClockValues} from '../models/logger-clock.mjs';
+import {loggerDraftEstimate,loggerActualEstimate,loggerDraftRir} from '../models/logger-strength.mjs';
 import {readTheme,setGymDark} from '../theme.js';
 import {INJURY_REGIONS} from '../../rewrite-engine/injury-journal.mjs';
 import {compileInjuryCatalogProjection} from '../../rewrite-engine/injury-catalog.mjs';
@@ -36,7 +37,7 @@ const pctOf=(st,slot)=>st.calPct?.[slot]??90;
 const PARTS=(()=>{const p=compileInjuryCatalogProjection();return p.status==='injury_catalog_ready'?p.exerciseParts:{};})();
 
 const fmt=s=>{s=Math.max(0,Math.round(s));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0');};
-const e1=(w,r)=>Math.round(Number(w)*(1+Number(r)/30));
+const e1=loggerDraftEstimate;
 const num=n=>n==null?'—':Number.isInteger(n)?String(n):String(Number(Number(n).toFixed(2)));
 const words=id=>String(id??'').replace(/[_:-]+/g,' ').replace(/\b\w/g,c=>c.toUpperCase());
 const MUSCLE=m=>words(m).replace(/^Delts /,'');
@@ -367,7 +368,7 @@ export class WorkoutAdapter extends Adapter{
         const rangeTxt=(r)=>{const t=r.target??r.issuedTarget,rr=ex.range&&working(r)&&['double','dynamic','ladder'].includes(ex.method)?ex.range:null;
             return (rr?(rr[0]===rr[1]?rr[0]:rr[0]+'–'+rr[1]):(Array.isArray(t.reps)?t.reps.join('–'):t.reps))+' @ '+num(t.load);};
         const lastOf=r=>ex.prev[r.id]?.actual??null;
-        const bestIdx=(()=>{if(!loggerWorkingScope(ex.rows))return -1;let bi=-1,bv=0;ex.rows.forEach((r,j)=>{if(r.status==='performed'&&working(r)){const v=e1(r.actual.load,r.actual.reps);if(v>bv){bv=v;bi=j;}}});return bi;})();
+        const bestIdx=(()=>{if(!loggerWorkingScope(ex.rows))return -1;let bi=-1,bv=0;ex.rows.forEach((r,j)=>{if(r.status==='performed'&&working(r)){const v=loggerActualEstimate(r);if(v>bv){bv=v;bi=j;}}});return bi;})();
         const clockVals=loggerClockValues(a,this.screen.workspaceRevision,this.clockProjection);
         const timer=a.timer,left=clockVals.left,over=clockVals.over;
         const logRow=async(row,i)=>{
@@ -380,7 +381,7 @@ export class WorkoutAdapter extends Adapter{
             if(row.status==='skipped')return;
             const d=this.draft(row),w=Number(d.w),reps=Number(d.r);
             if(d.w===''){this.snack('Enter the weight you used');return;}
-            if(!(reps>=1&&reps<=100)){this.snack('Enter the reps you did');return;}
+            if(!Number.isSafeInteger(reps)||reps<1||reps>100){this.snack('Enter the reps you did');return;}
             if(!this.loadable(ex,d.w)){this.snack(d.w+' '+unit+' can\'t be loaded on this equipment');return;}
             if(row===calR&&(d.rir===''||d.rir==='?')){this.snack('Rate the reps you had left (1–4) for the calibration set');return;}
             if(working(row)&&(row.target??row.issuedTarget)?.load==null&&ex.iss?.deferredPercentage){this.snack('Approve today’s training max first');return;}
@@ -407,8 +408,10 @@ export class WorkoutAdapter extends Adapter{
             if(!(w>0)||!(r>0))return {hint:'No estimate · enter load and reps'+planTxt,hintFg:'var(--osv)',hintW:500};
             if(!this.loadable(ex,d.w))return {hint:'No estimate · this load can’t be made'+planTxt,hintFg:'var(--osv)',hintW:500};
             if(!best)return {hint:'No estimate yet · not enough comparable history'+planTxt,hintFg:'var(--osv)',hintW:500};
-            const x=Math.round(30*(best/w-1)-r);
-            if(x<0)return {hint:'★ Possible PR attempt · estimate above your best e1RM'+planTxt,hintFg:'var(--p)',hintW:700};
+            const evidence=loggerDraftRir(best,w,r);
+            if(!evidence)return {hint:'No comparable effort estimate'+planTxt,hintFg:'var(--osv)',hintW:500};
+            const x=evidence.rir;
+            if(evidence.possiblePR)return {hint:'★ Possible PR attempt · estimate above your best e1RM'+planTxt,hintFg:'var(--p)',hintW:700};
             const off=Number.isInteger(plan)&&Math.abs(x-plan)>=2;
             return {hint:'Estimated ~'+x+' RIR'+planTxt+(off?(x>plan?' · lighter than planned':' · harder than planned'):''),hintFg:off?'var(--p)':'var(--osv)',hintW:off?700:500};
         };
@@ -419,12 +422,13 @@ export class WorkoutAdapter extends Adapter{
             const rating=active&&!done&&(!warm(row)||row===calR);
             const last=lastOf(row);
             const plate=ex.bar?workoutPlatePreview(ex.plateInv,t.unit??ex.unit,d.w):{plates:[],text:''};
-            const beat=working(row)&&best&&e1(d.w,d.r)>best;
+            const estimate=row.status==='performed'?loggerActualEstimate(row):loggerDraftEstimate(d.w,d.r);
+            const beat=working(row)&&best&&estimate!==null&&estimate>best;
             const skipped=row.status==='skipped';
             const firstCal=calR?.percentageCalibrationRetry?ex.rows.find(r=>r.id===calR.retrySourceRowId):null;
             const sub=row===firstCal?'First calibration · kept':row===calR?(done?'Calibration · '+(row.actual.rir!=null?row.actual.rir+' left':'no RIR'):'Calibration · about 5 reps, 1–4 left'):(working(row)&&(row.target??row.issuedTarget)?.load==null&&ex.iss?.deferredPercentage)?'Locked · approve today’s max':warm(row)?'Warm-up':skipped?(row.omissionReason==='TIME_LIMIT'?'Omitted · short session':'Skipped'):
                 st.last?(last?'RIR '+(last.rir??'–'):'—'):
-                (i===bestIdx?(beat?'★ PR · e1RM '+e1(d.w,d.r):'★ Best today · e1RM '+e1(d.w,d.r)):(beat&&!done?'PR pace · e1RM '+e1(d.w,d.r)+' if logged':'RIR '+(t.rir??'–')));
+                (i===bestIdx?(beat?'★ Above prior estimate · e1RM '+num(estimate):'★ Best today · e1RM '+num(estimate)):(beat&&!done?'PR pace · e1RM '+num(estimate)+' if logged':'RIR '+(t.rir??'–')));
             const rirShown=warm(row)&&row!==calR?'–':d.rir===''?(done?'–':String(t.rir??'–')):(st.scale==='rpe'&&d.rir!=='?'?String(10-Number(d.rir)):d.rir);
             const edited=done&&!skipped&&this.drafts[row.id];
             return {
@@ -523,8 +527,8 @@ export class WorkoutAdapter extends Adapter{
             warmCollapsed:hideWarm,warmTxt:warmN+' warm-ups done',expandWarm:()=>this.setState({warmOpen:true}),warmGen:false,
             sets,exDone:exDone(ex),exWork:exWork(ex),
             liftDone:exWork(ex)>0&&exDone(ex)===exWork(ex)&&pos<list.length-1,
-            doneSummary:(()=>{const w=ex.rows.filter(r=>working(r)&&r.status==='performed');if(!w.length)return '';if(!loggerWorkingScope(ex.rows))return w.length+' sets logged';const top=w.reduce((x,r)=>e1(r.actual.load,r.actual.reps)>e1(x.actual.load,x.actual.reps)?r:x,w[0]);
-                const v=e1(top.actual.load,top.actual.reps);return w.length+' sets · best '+top.actual.reps+' × '+num(top.actual.load)+(best&&v>best?' · new e1RM '+v:'');})(),
+            doneSummary:(()=>{const w=ex.rows.filter(r=>working(r)&&r.status==='performed');if(!w.length)return '';if(!loggerWorkingScope(ex.rows))return w.length+' sets logged';const eligible=w.filter(r=>loggerActualEstimate(r)!==null);if(!eligible.length)return w.length+' sets logged';const top=eligible.reduce((x,r)=>loggerActualEstimate(r)>loggerActualEstimate(x)?r:x,eligible[0]);
+                const v=loggerActualEstimate(top);return w.length+' sets · best '+top.actual.reps+' × '+num(top.actual.load)+(best&&v>best?' · new e1RM '+v:'');})(),
             doneCta:pos<list.length-1?'Next · '+list[pos+1].n:'',next:()=>pos<list.length-1&&go(pos+1),prev:()=>pos>0&&go(pos-1),prevFg:pos>0?'var(--os)':'var(--dis)',
             nextLbl:pos<list.length-1?'Next · '+list[pos+1].n:'Last exercise',
             finLbl:allDone?'Finish':'Finish early',finBg:allDone?'var(--p)':'var(--sch)',finFg:allDone?'var(--op)':'var(--os)',
@@ -865,7 +869,7 @@ export class WorkoutAdapter extends Adapter{
             fin:[st.saved?'Workout saved':(allDone?'Finish workout':'Finish early?'),title+' · '+fmt(elapsedS)],add:['Add to this workout',ex.n],
             type:['Set',ex.n+' · set type'],why:['Why this prescription',ex.n],prog:['Exercise progression',ex.n],exmenu:[ex.n,'Exercise options for today']};
         const sess=this.sessions(ex,4);
-        const hist=sess.map((s,k)=>{const sets=s.rows.map(r=>r.actual.reps+' @ '+num(r.actual.load));const e=Math.max(...s.rows.map(r=>e1(r.actual.load,r.actual.reps)));
+        const hist=sess.map((s,k)=>{const sets=s.rows.map(r=>r.actual.reps+' @ '+num(r.actual.load));const e=Math.max(...s.rows.map(r=>loggerActualEstimate(r)??0));
             return {d:DAY(s.at),sets,e:e||'—',rad:radOf(k,sess.length),ampOn:false,amp:''};});
         const finish=async()=>{
             // Pending rows are recorded as skipped (omitted, not failed), then the workout finishes.
@@ -881,9 +885,9 @@ export class WorkoutAdapter extends Adapter{
             this.ctx.go('Recap',{workoutId,performance:res.performance??null});
         };
         const tf=st.typeFor?a.rows.find(r=>r.id===st.typeFor):null;
-        const records=(()=>{let hw=0,bs=null,be=0;for(const s of sess)for(const r of s.rows){hw=Math.max(hw,r.actual.load);const v=e1(r.actual.load,r.actual.reps);if(v>be){be=v;bs=num(r.actual.load)+'×'+r.actual.reps;}}
+        const records=(()=>{let hw=0,bs=null,be=0;for(const s of sess)for(const r of s.rows){hw=Math.max(hw,r.actual.load);const v=loggerActualEstimate(r);if(v>be){be=v;bs=num(r.actual.load)+'×'+r.actual.reps;}}
             return [{v:hw?num(hw)+' '+unit:'—',l:'Heaviest'},{v:best?Math.round(best)+' '+unit:'—',l:'Best e1RM'},{v:bs??'—',l:'Best set'}];})();
-        const trend=(()=>{const v=sess.slice().reverse().map(s=>Math.max(...s.rows.map(r=>e1(r.actual.load,r.actual.reps))));
+        const trend=(()=>{const v=sess.slice().reverse().map(s=>Math.max(...s.rows.map(r=>loggerActualEstimate(r)??0))).filter(n=>n>0);
             if(v.length<2)return {trendPts:'',trendArea:'',trendDots:'',goalLine:'',trendDelta:'',trendAria:'Not enough sessions for a trend yet',trendSub:v.length+' session'+(v.length===1?'':'s')};
             const top=Math.max(...v)*1.03,bot=Math.min(...v)*0.95,y=x=>(8+(top-x)/(top-bot||1)*96).toFixed(1),X=i=>(10+i*300/(v.length-1)).toFixed(1);
             const pts=v.map((x,i)=>X(i)+','+y(x));

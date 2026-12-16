@@ -3,7 +3,7 @@ import {restoreWorkout,workoutReceipts} from './session-runtime.mjs';
 import {reviewPerformanceReceipts} from './performance-records.mjs';
 import {planWeekHistory} from './continuous-history.mjs';
 import {exerciseFeedbackIndex,summarizeExerciseFeedback} from './exercise-feedback.mjs';
-import {validDeferredInventory} from './load-inventory.mjs';
+import {deferredStockCompatible,resolveLoadInventory} from './load-inventory.mjs';
 import {visitPrescription,reviewedAccessoryRest} from './prescription-policy.mjs';
 
 const fail=(reason,detail=null)=>({status:'swap_review_unresolved',reason,detail,mayAutoApply:false});
@@ -154,9 +154,16 @@ export function discoverCatalogAlternatives({catalog,exerciseId,gym=null,exclude
     const unavailable=reason=>({status:'catalog_alternatives_unavailable',reason,candidates:[],mayAutoApply:false});
     if(!Array.isArray(catalog)||catalog.some(e=>!key(e?.id)||!e.muscles)||new Set(catalog.map(e=>e.id)).size!==catalog.length||
         !Array.isArray(excludedExerciseIds)||excludedExerciseIds.some(x=>!key(x))||typeof allowBodyweight!=='boolean')return unavailable('EXACT_CATALOG_REQUIRED');
+    const validReps=r=>Array.isArray(r)&&r.length===2&&r.every(n=>int(n,1,100))&&r[0]<=r[1];
     const source=catalog.find(e=>e.id===exerciseId),excluded=new Set(excludedExerciseIds);
-    if(!source||!key(source.movementFamily)||!source.flags||!Array.isArray(source.practicalReps))return unavailable('SOURCE_CATALOG_REQUIRED');
-    if(gym!==null&&(!gym.active||!Array.isArray(gym.equipment)||!Array.isArray(gym.movements)||!Array.isArray(gym.stocks)))return unavailable('ACTIVE_GYM_REQUIRED');
+    if(!source||!key(source.movementFamily)||!source.flags||!validReps(source.practicalReps))return unavailable('SOURCE_CATALOG_REQUIRED');
+    // Portable callers must not infer availability from ambiguous or damaged
+    // serialized registry fragments. Full workspace authority is still
+    // checked by the caller and by the separate slot/stock review.
+    const uniqueKeys=(items,field)=>Array.isArray(items)&&items.every(x=>key(x?.[field]))&&new Set(items.map(x=>x[field])).size===items.length;
+    if(gym!==null&&(!gym||gym.active!==true||!key(gym.id)||!Array.isArray(gym.equipment)||!gym.equipment.every(key)||
+        !uniqueKeys(gym.movements,'exerciseId')||!uniqueKeys(gym.stocks,'id')||
+        gym.movements.some(m=>!uniqueKeys(m.variants,'id'))))return unavailable('ACTIVE_GYM_REQUIRED');
     const targets=[...new Set(Object.keys(source.muscles).flatMap(m=>['direct.'+m,'fractional.'+m]).concat(source.muscles.back?['direct.lats','direct.upper_back']:[]))];
     const dose=ex=>executablePredecessor({sessions:[{dayId:'discovery',exercises:[{slotId:'discovery',exerciseId:ex.id,sets:1}]}]},catalog,targets);
     const baseline=dose(source);
@@ -166,7 +173,7 @@ export function discoverCatalogAlternatives({catalog,exerciseId,gym=null,exclude
         if(ex.id===source.id||excluded.has(ex.id)||ex.movementFamily!==source.movementFamily||!ex.flags||
             ['compound','barbell','bodyweight','unilateral'].some(k=>Boolean(ex.flags[k])!==Boolean(source.flags[k]))||
             (!allowBodyweight&&(ex.flags.bodyweight||ex.equipment?.includes('bodyweight')))||
-            !Array.isArray(ex.practicalReps)||ex.practicalReps.length!==2||!ex.practicalReps.every(n=>int(n,1,100)))continue;
+            !validReps(ex.practicalReps))continue;
         const reps=[Math.max(source.practicalReps[0],ex.practicalReps[0]),Math.min(source.practicalReps[1],ex.practicalReps[1])];
         if(reps[0]>reps[1])continue;
         let setup=null;
@@ -174,9 +181,14 @@ export function discoverCatalogAlternatives({catalog,exerciseId,gym=null,exclude
             if(!catalogExerciseEligible(ex,new Set(gym.equipment),allowBodyweight,excluded))continue;
             const movement=gym.movements.find(m=>m.exerciseId===ex.id),variant=movement?.variants?.find(x=>x.active&&x.id===movement.defaultId);
             const stock=gym.stocks.find(s=>s.id===variant?.stockId);
-            if(!variant||!stock||!variant.attachments?.includes(variant.defaultAttachmentId)||!['lb','kg'].includes(stock.inventory?.unit))continue;
+            if(!variant||variant.active!==true||!stock||!key(variant.defaultAttachmentId)||!Array.isArray(variant.attachments)||
+                !variant.attachments.includes(variant.defaultAttachmentId))continue;
+            // A valid deferred setup can have an unknown unit. It is never
+            // numeric stock. A limit-only record is not a physical inventory.
+            const deferred=deferredStockCompatible(stock,[]);
+            if(!deferred&&resolveLoadInventory(stock.inventory).status!=='inventory_ready')continue;
             setup={gymId:gym.id,equipmentInstanceId:variant.id,attachmentId:variant.defaultAttachmentId,unit:stock.inventory.unit,
-                requiresLoadConfirmation:validDeferredInventory(stock.inventory)};
+                requiresLoadConfirmation:deferred};
         }
         const next=dose(ex);
         if(next.status!=='predecessor_ready'||baseline.predecessor.ledger.some((x,i)=>next.predecessor.ledger[i].actual<x.actual))continue;

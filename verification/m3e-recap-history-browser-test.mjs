@@ -37,7 +37,8 @@ try{
             stocks:[{id:'recap-stock',label:'Dumbbells',inventory:{kind:'exact',unit:'lb',loads:[15,20,25]}},
                 {id:'recap-kg-stock',label:'Metric dumbbells',inventory:{kind:'exact',unit:'kg',loads:[5,10,15]}}],
             movements:[{exerciseId,defaultId:equipmentInstanceId,variants:[{id:equipmentInstanceId,label:'Dumbbells',
-                active:true,stockId:'recap-stock',attachments:[attachmentId],defaultAttachmentId:attachmentId}]},
+                active:true,stockId:'recap-stock',attachments:[attachmentId],defaultAttachmentId:attachmentId},
+                {id:'metric-curl',label:'Metric curls',active:true,stockId:'recap-kg-stock',attachments:[attachmentId],defaultAttachmentId:attachmentId}]},
                 {exerciseId:'db_lateral_raise',defaultId:'metric-db',variants:[{id:'metric-db',label:'Metric dumbbells',active:true,stockId:'recap-kg-stock',attachments:[attachmentId],defaultAttachmentId:attachmentId}]}]};
         const request={operationId:'recap-gym-review',expectedWorkspaceRevision:prior.revision,
             expectedRegistryRevision:gymView.registry.revision,defaultGymId:gymId,gyms:[...gymView.registry.gyms,gym]};
@@ -255,5 +256,33 @@ try{
     });
     assert.deepEqual(liftRace,{exactScope:true,newReadRetained:true,workouts:3,allSameRevision:true,noWrites:true});
     console.log('M3E_LIFT_SCOPED_READ_RACE',JSON.stringify(liftRace));
+
+    // Start a real quick workout with no selected program. Same exercise as
+    // three prior workouts, but a different registered equipment/unit scope.
+    const quickResume=await page.evaluate(async()=>{
+        const {session,store}=globalThis.__dev;
+        const {todayModel}=await import('/ui-next/models/today.mjs');
+        const {WorkoutAdapter}=await import('/ui-next/adapters/Workout.js');
+        const initial=await session.read();
+        const start=await session.reviewFreestyleStart({workspaceRevision:initial.workspaceRevision,choices:[
+            {exerciseId:'db_curl',gymId:'recap-test-gym',equipmentInstanceId:'metric-curl',attachmentId:'none',
+            targets:[{load:10,unit:'kg',reps:6,rir:2,restSeconds:60}]}]});
+        if(start.status!=='freestyle_issuance_review')throw Error(JSON.stringify(start));
+        const accepted=await session.acceptFreestyleStart({review:start,accepted:true});
+        if(accepted.status!=='training_ready')throw Error(JSON.stringify(accepted));
+        const screen=await session.read(),before=JSON.stringify(await store.read()),m=todayModel(screen);
+        const a=new WorkoutAdapter({session,screen,params:{}});
+        await a.loadHistory();
+        const ex=a.model()[0],history=a.sessions(ex),best=a.best(ex);
+        const proof={state:m.state,title:m.title,dose:m.dose,noPlan:!screen.selectedPlanId,
+            unit:ex.unit,priorWorkouts:a.hist?.workouts?.length,matchingHistory:history.length,best,
+            noWrites:before===JSON.stringify(await store.read())};
+        await globalThis.__nx.refresh();globalThis.__nx.go('Main');
+        return proof;
+    });
+    assert.deepEqual(quickResume,{state:'resume',title:'Quick workout',dose:'0 of 1 working sets logged',
+        noPlan:true,unit:'kg',priorWorkouts:3,matchingHistory:0,best:null,noWrites:true});
+    await page.waitForSelector('[data-route="Main"] [data-today-primary="resume"]',{timeout:30000});
+    console.log('M3E_TODAY_QUICK_RESUME_LOGGER_SCOPE',JSON.stringify({...quickResume,mountedToday:true}));
 
 }finally{await browser?.close();await new Promise(r=>server.close(r));}

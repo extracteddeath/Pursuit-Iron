@@ -1,8 +1,19 @@
 // Pending set corrections handed from Session to HistoryEdit (in memory only;
 // nothing is saved until HistoryEdit's reviewed confirmation).
-export const pendingCorrections={workoutId:null,edits:{}};
-export function setPendingCorrections(workoutId,edits){pendingCorrections.workoutId=workoutId;pendingCorrections.edits={...edits};}
-export function clearPendingCorrections(){pendingCorrections.workoutId=null;pendingCorrections.edits={};}
+export const pendingCorrections={workoutId:null,workoutRevision:null,workspaceRevision:null,edits:{}};
+export function setPendingCorrections(workoutId,edits,{workoutRevision,workspaceRevision}={}){
+    if(typeof workoutId!=='string'||!workoutId||!Number.isSafeInteger(workoutRevision)||workoutRevision<0||
+        !Number.isSafeInteger(workspaceRevision)||workspaceRevision<0||!edits||typeof edits!=='object'||Array.isArray(edits)){
+        clearPendingCorrections();return false;
+    }
+    Object.assign(pendingCorrections,{workoutId,workoutRevision,workspaceRevision,edits:structuredClone(edits)});
+    return true;
+}
+export function clearPendingCorrections(){Object.assign(pendingCorrections,{workoutId:null,workoutRevision:null,workspaceRevision:null,edits:{}});}
+export function matchesPendingCorrections(workout,workspaceRevision){
+    return !!workout&&typeof workout.workoutId==='string'&&pendingCorrections.workoutId===workout.workoutId&&
+        pendingCorrections.workoutRevision===workout.revision&&pendingCorrections.workspaceRevision===workspaceRevision;
+}
 
 // Empty, malformed or partially entered fields are not zero. Only a
 // deliberate numeric zero may become a corrected load. Domain rules and

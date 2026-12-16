@@ -27,4 +27,5 @@ fun main(args: Array<String>) {
     testSharedManualAmplifier(args[8])
     testScheduled(args[0]+".scheduled")
     testReceiptEvidence()
+    testStrengthProgression(args[0]+".progression")
 }

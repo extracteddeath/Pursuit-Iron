@@ -661,5 +661,6 @@ manualExecRefuse('exec-forged-recovery',mx,{type:'recover_clock',at:mxq.at,recov
 writeFileSync(manualOut,['iron-manual-amplifier-tsv-v2',...manualRows].join('\n')+'\n');
 console.log('IRON_WEB_SHARED_MANUAL_AMPLIFIER '+manualRows.length+'/'+manualRows.length);
 
-import {exportScheduled} from './export-scheduled.mjs';
+import {exportScheduled,exportProgression} from './export-scheduled.mjs';
 exportScheduled(out+'.scheduled');
+exportProgression(out+'.progression');

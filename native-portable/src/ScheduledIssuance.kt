@@ -6,7 +6,7 @@ data class PlanDay(val planId: String, val planRevision: String, val weekId: Str
 data class WorkingTarget(val loadHundredths: Long, val reps: Int, val rir: Int?, val restSeconds: Int)
 sealed interface ScheduledWork {
     data class Straight(val targets: List<WorkingTarget>): ScheduledWork
-    // Initial reviewed basis only. Never infer a top set from a prior workout.
+    // Initial reviewed basis or an explicitly approved continuation.
     data class Primary(val block: StrengthBlock, val sets: Int, val experience: String,
         val restSeconds: Int): ScheduledWork
 }
@@ -17,7 +17,8 @@ data class InitialTopApproval(val day: PlanDay, val identity: SlotIdentity, val 
 data class ScheduledRequest(val day: PlanDay, val workoutId: String, val issuedAt: Long)
 data class ScheduledAuthority(val request: ScheduledRequest, val slots: List<ScheduledSlot>,
     val inventory: List<ExactStock>, val initialApprovals: List<InitialTopApproval>,
-    val historySlots: Set<SlotIdentity> = emptySet())
+    val historySlots: Set<SlotIdentity> = emptySet(),
+    val continuations: List<StrengthConsent> = emptyList())
 data class IssuedSlot(val identity: SlotIdentity, val rows: List<OrdinaryIssuedRow>, val curve: StrengthCurve?)
 data class ScheduledIssue(val request: ScheduledRequest, val slots: List<IssuedSlot>,
     val effortEvidencePolicy: String = "reported-effort-v1", val restTimerPolicy: String = "exact-source-v2")
@@ -44,7 +45,9 @@ fun replayScheduledWorkout(authority: ScheduledAuthority, snapshot: ReplayEnvelo
     if (!listOf(day.planId, day.weekId, day.dayId).all(::key)) return refuse("INCOMPLETE_WORKOUT_PLAN_CONTEXT")
     val seen = mutableSetOf<String>()
     val issued = mutableListOf<IssuedSlot>()
-    for ((identity, unit, work) in slots) {
+    var linked = 0
+    for (slot in slots) {
+        val (identity, unit, work) = slot
         val id = identity.slotId
         if (!listOf(identity.exerciseId, id, identity.gymId, identity.equipmentInstanceId, identity.attachmentId).all(::key) ||
             !seen.add(id) || unit !in setOf("lb","kg")) return refuse("INVALID_ISSUED_EXERCISE")
@@ -60,16 +63,26 @@ fun replayScheduledWorkout(authority: ScheduledAuthority, snapshot: ReplayEnvelo
                     return refuse("INVALID_STRENGTH_SCHEME")
                 val c = compileStrengthCurve(work.block) ?: return refuse("INVALID_STRENGTH_SCHEME")
                 curve = c
-                if (identity in history) return refuse("STRENGTH_HISTORY_REVIEW_REQUIRED")
-                val basis = approvals.singleOrNull { it.identity == identity }
-                if (basis == null || !basis.approved || basis.day != day || basis.unit != unit ||
-                    basis.block != work.block || basis.topHundredths <= 0 || basis.topHundredths !in stock)
-                    return refuse("APPROVED_TOP_SET_BASIS_REQUIRED")
-                val back = stock.asSequence().filter { it > 0 && it <= basis.topHundredths * 9 / 10 }.maxOrNull()
-                    ?: return refuse("BACKOFF_LOAD_UNAVAILABLE")
-                List(work.sets) { i ->
-                    if (i == 0) WorkingTarget(basis.topHundredths, c.topReps, c.topRir, work.restSeconds)
-                    else WorkingTarget(back, c.backoffReps, c.backoffRir, work.restSeconds)
+                if (identity in history) {
+                    val consent = authority.continuations.singleOrNull { it.reviewed.slot.identity == identity }
+                        ?: return refuse("STRENGTH_HISTORY_REVIEW_REQUIRED")
+                    if (!consent.approved) return refuse("STRENGTH_APPROVAL_REQUIRED")
+                    val review = reviewStrengthProgression(consent.source, request, slot, ExactStock(identity,unit,stock))
+                    if (review !is StrengthReview.Ready || review != consent.reviewed)
+                        return refuse("STALE_STRENGTH_APPROVAL")
+                    linked++
+                    review.targets
+                } else {
+                    val basis = approvals.singleOrNull { it.identity == identity }
+                    if (basis == null || !basis.approved || basis.day != day || basis.unit != unit ||
+                        basis.block != work.block || basis.topHundredths <= 0 || basis.topHundredths !in stock)
+                        return refuse("APPROVED_TOP_SET_BASIS_REQUIRED")
+                    val back = stock.asSequence().filter { it > 0 && it <= basis.topHundredths * 9 / 10 }.maxOrNull()
+                        ?: return refuse("BACKOFF_LOAD_UNAVAILABLE")
+                    List(work.sets) { i ->
+                        if (i == 0) WorkingTarget(basis.topHundredths, c.topReps, c.topRir, work.restSeconds)
+                        else WorkingTarget(back, c.backoffReps, c.backoffRir, work.restSeconds)
+                    }
                 }
             }
         }
@@ -83,7 +96,7 @@ fun replayScheduledWorkout(authority: ScheduledAuthority, snapshot: ReplayEnvelo
         }
         issued.add(IssuedSlot(identity, rows, curve))
     }
-    if (approvals.size != issued.count { it.curve != null }) return refuse("UNUSED_TOP_APPROVAL")
+    if (linked != authority.continuations.size || approvals.size + linked != issued.count { it.curve != null }) return refuse("UNUSED_TOP_APPROVAL")
     val issue = ScheduledIssue(request, issued)
     if (retained != null && retained != issue) return refuse("RETAINED_ISSUANCE_MISMATCH")
     val replay = replayOrdinarySets(snapshot, issued.flatMap { it.rows }, events)

@@ -64,3 +64,69 @@ export function exportScheduled(path){
   writeFileSync(path,lines.join('\n')+'\n');
   console.log('IRON_WEB_SCHEDULED',lines.length-1);
 }
+
+export function exportProgression(path){
+  const lines=['iron-strength-continuation-v1'];
+  const identity={exerciseId:'barbell_bench',slotId:'bench',gymId:'g',equipmentInstanceId:'bar',attachmentId:'none'};
+  const unit='lb';
+  for(const mode of ['earn','blocked','weak-backoff','miss','back-miss','hold','pain','skip','missing-rir','low-rir',
+      'changed-week','taper','phase','repeated-week','new-block','lost-load','no-backoff','coarse','edited','changed-sets']){
+    const phase=mode==='taper'?'peak':'strength_accumulation';
+    const weeks=mode==='taper'?2:mode==='changed-week'?4:8;
+    const options={phase,weeks,week:1,blockId:'b',role:'primary_strength',sets:4,experience:'advanced',rir:2};
+    const scheme=compileTopBackoff(options);
+    const inventory={kind:'exact',unit,loads:[75,80,85,90,92.25,100,102.5,105]};
+    const basis={identity,unit,load:100,approved:true,referenceReceiptId:null};
+    const initial=reviewTopBackoff({scheme,inventory,identity,basis,asOf:1000});
+    function start(workoutId,weekId,issuedAt,strengthScheme,targets){
+      const q=issueWorkout({workoutId,weekId,issuedAt,planRevision:'r',planId:'p',dayId:'d',
+        exercises:[{identity,role:'primary_strength',unit,strengthScheme,
+          targets:targets.map(t=>({...t,kind:'working',owner:'prescription',restSeconds:120}))}]});
+      assert.equal(q.status,'session_ready',q.reason);
+      return q.state;
+    }
+    let state=start('prior','w1',1000,scheme,initial.targets);
+    function commit(event){
+      const q=reduceWorkout(state,{workoutId:state.workoutId,expectedRevision:state.revision,id:'e'+state.revision,
+        at:state.lastEventAt+1000,...event});
+      assert.equal(q.status,'session_ready',q.reason);
+      state=restoreWorkout(JSON.parse(JSON.stringify(q.state))).state;
+      assert.deepEqual(state,q.state);
+    }
+    for(const [i,r] of state.rows.entries()){
+      let {load,reps,rir}=r.issuedTarget;
+      if(mode==='skip'&&i===1){commit({type:'skip',rowId:r.id});continue;}
+      if(mode==='earn'||mode==='weak-backoff'&&i===0||mode==='edited')reps+=2;
+      if((['miss','coarse','no-backoff'].includes(mode)&&i===0)||mode==='back-miss'&&i>1||mode==='hold'&&i===1)reps--;
+      if(mode==='missing-rir'&&i===2)rir=null;
+      if(mode==='low-rir'&&i===0)rir--;
+      commit({type:'complete',rowId:r.id,actual:{load,reps,rir,unit,...(mode==='pain'&&i===1?{pain:true}:{})}});
+    }
+    commit({type:'finish'});
+    if(mode==='edited'){
+      const before=state.rows[0].actual;
+      commit({type:'correct_finished_actual',rowId:state.rows[0].id,before,actual:{...before,reps:4}});
+    }
+    const history=workoutReceipts(state).receipts;
+    const nextScheme=compileTopBackoff({...options,week:mode==='repeated-week'?1:2,
+      phase:mode==='phase'?'intensification':phase,blockId:mode==='new-block'?'other':'b',sets:mode==='changed-sets'?3:4});
+    const loads=mode==='lost-load'?[80,100]:mode==='no-backoff'?[90,100]:mode==='coarse'?[60,90,100]:inventory.loads;
+    const review=reviewTopBackoff({scheme:nextScheme,inventory:{kind:'exact',unit,loads},identity,history,asOf:10000});
+    let receipt='-',evidence='-';
+    if(review.status==='progression_review'){
+      assert.equal(review.mayAutoApply,false);
+      const e=review.evidence;
+      evidence=[review.referenceId,e.priorTop,e.selectedTop,e.allReady,e.topEarned,e.hardMisses].join('|');
+      state=start('next','w2',10000,nextScheme,review.targets);
+      for(const r of state.rows){
+        const {load,reps,rir}=r.issuedTarget;
+        commit({type:'complete',rowId:r.id,actual:{load,reps,rir,unit}});
+      }
+      commit({type:'finish'});
+      receipt=JSON.stringify(workoutReceipts(state));
+    }
+    lines.push([mode,review.reason,evidence,receipt].join('\t'));
+  }
+  writeFileSync(path,lines.join('\n')+'\n');
+  console.log('IRON_WEB_STRENGTH_CONTINUATION',lines.length-1);
+}

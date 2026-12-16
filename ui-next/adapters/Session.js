@@ -119,7 +119,7 @@ export class SessionAdapter extends Adapter{
             volumeDetail:volume.detail,
             lifts,corrected:changed>0,corrTxt:changed+(changed===1?' set changed.':' sets changed.')+' Records, e1RM and next loads recompute from the corrected sets; the original entry is kept.',
             // Corrections are reviewed on HistoryEdit (consequences first, then an explicit Save).
-            saveCorr:()=>{setPendingCorrections(w.workoutId,st.edits);this.ctx.go('HistoryEdit',{workoutId:w.workoutId});},discard:()=>this.setState({edits:{}}),ampCorr:false,
+            saveCorr:()=>{if(!setPendingCorrections(w.workoutId,st.edits,{workoutRevision:w.revision,workspaceRevision:this.hist.workspaceRevision})){this.snack('Reopen workout before editing');return;}this.ctx.go('HistoryEdit',{workoutId:w.workoutId});},discard:()=>this.setState({edits:{}}),ampCorr:false,
             noteTxt:st.note??note?.text??'',setNote:e=>this.setState({note:e.target.value}),saveNote:()=>void saveNote(),
             // Latest correction undo: engine-offered only (historyCorrectionUndo), reviewed, appends the exact inverse.
             ...(()=>{const u=w.historyCorrectionUndo,row=u&&w.rows.find(r=>r.id===u.rowId);

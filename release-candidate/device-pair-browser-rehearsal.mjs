@@ -42,8 +42,74 @@ try{
             t.onabort=()=>{db.close();reject(t.error);};};q.onerror=()=>reject(q.error);
     }));
     await page.goto(origin+'/',{waitUntil:'domcontentloaded'});await health(stable.releaseId);
-    const original=await snapshot();assert.ok(original.raw);assert.equal(original.pointer,null);
+    const baseline=await snapshot();assert.ok(baseline.raw);assert.equal(baseline.pointer,null);
+    // Release the mounted app's lease by entering the signed setup document.
+    // Use its real engine controller and screen session, never inject raw
+    // workspace data or fabricate coaching receipts.
     await page.goto(origin+'/?isolated-provision=1',{waitUntil:'domcontentloaded'});
+    await page.locator('[data-isolated-pair-provision]').waitFor();
+    const workoutProof=await page.evaluate(async()=>{
+        const {createAppStorageOwnership}=await import('/modules/app-storage-ownership.js');
+        const {openBrowserWorkspaceStore}=await import('/rewrite-engine/browser-workspace-store.mjs');
+        const {createBrowserTrainingController}=await import('/rewrite-engine/browser-training-controller.mjs');
+        const {createTrainingScreenSession}=await import('/rewrite-engine/browser-training-screen.mjs');
+        const {restoreWorkout,workoutReceipts}=await import('/rewrite-engine/session-runtime.mjs');
+        const {fingerprint}=await import('/rewrite-engine/plan-operations.mjs');
+        const ownership=createAppStorageOwnership(navigator.locks);
+        let store;
+        try{
+            for(let i=0;i<100;i++){
+                try{await ownership.acquire();break;}catch(e){
+                    if(e.code!=='APP_STORAGE_BUSY'||i===99)throw e;
+                    await new Promise(r=>setTimeout(r,50));
+                }
+            }
+            store=await openBrowserWorkspaceStore({indexedDB,ownership});
+            const controller=createBrowserTrainingController(store),prior=await store.read(),gymView=await controller.readGyms();
+            const gymId='rc-usb-training-gym',exerciseId='db_curl',equipmentInstanceId='rc-usb-dumbbells',attachmentId='none';
+            const gym={id:gymId,label:'Synthetic USB rehearsal',active:true,equipment:['dumbbell'],
+                stocks:[{id:'rc-usb-stock',label:'Dumbbells',inventory:{kind:'exact',unit:'lb',loads:[15,20,25]}}],
+                movements:[{exerciseId,defaultId:equipmentInstanceId,variants:[{id:equipmentInstanceId,label:'Dumbbells',
+                    active:true,stockId:'rc-usb-stock',attachments:[attachmentId],defaultAttachmentId:attachmentId}]}]};
+            const request={operationId:'rc-usb-gym-review',expectedWorkspaceRevision:prior.revision,
+                expectedRegistryRevision:gymView.registry.revision,defaultGymId:gymId,gyms:[...gymView.registry.gyms,gym]};
+            const review=await controller.reviewGyms(request);
+            const saved=await controller.saveGyms({request,review,approval:{accepted:true,fingerprint:review.approvalFingerprint}});
+            if(saved.status!=='gym_registry_update_ready')throw Error('USB_GYM_REFUSED');
+            const baseTime=Date.now(),timebaseId=crypto.randomUUID();let elapsedMs=0;
+            const session=createTrainingScreenSession(controller,{newId:()=>crypto.randomUUID(),
+                today:()=>new Date(baseTime).toISOString().slice(0,10),clock:()=>({timebaseId,wallMs:baseTime+elapsedMs,elapsedMs})});
+            const targets=[{load:20,unit:'lb',reps:12,rir:2,restSeconds:60},{load:20,unit:'lb',reps:11,rir:2,restSeconds:60}];
+            const startReview=await session.reviewFreestyleStart({workspaceRevision:(await session.read()).workspaceRevision,
+                choices:[{exerciseId,gymId,equipmentInstanceId,attachmentId,targets}]});
+            const started=await session.acceptFreestyleStart({review:startReview,accepted:true});
+            if(started.status!=='training_ready')throw Error('USB_START_REFUSED');
+            const workoutId=(await store.read()).activeWorkout.workoutId;
+            for(const target of targets){
+                elapsedMs+=120000;
+                const w=await store.read(),row=w.activeWorkout.rows.find(r=>r.kind==='working'&&r.status==='pending');
+                const result=await session.event({workspaceRevision:w.revision,workoutRevision:w.activeWorkout.revision,
+                    type:'complete',rowId:row.id,actual:{load:target.load,unit:target.unit,reps:target.reps,rir:target.rir,rirSource:'reported'}});
+                if(result.status!=='training_ready')throw Error('USB_SET_REFUSED');
+            }
+            elapsedMs+=120000;
+            const active=await store.read();
+            if((await session.event({workspaceRevision:active.revision,workoutRevision:active.activeWorkout.revision,type:'finish'})).status!=='training_ready')
+                throw Error('USB_FINISH_REFUSED');
+            store.close();store=await openBrowserWorkspaceStore({indexedDB,ownership});
+            const finished=await store.read(),workout=finished.finishedWorkouts.find(w=>w.workoutId===workoutId);
+            const receipts=workoutReceipts(workout),savedReceipts=finished.coachingReceipts.filter(r=>r.workoutId===workoutId);
+            return {workoutId,sourceFingerprint:await fingerprint(finished),workoutFingerprint:await fingerprint(workout),
+                receiptFingerprint:await fingerprint(savedReceipts),workingSets:workout.rows.filter(r=>r.kind==='working'&&r.status==='performed').length,
+                replay:restoreWorkout(workout).status==='session_ready',exactReceipts:receipts.status==='receipts_ready'&&
+                    receipts.receipts.length>0&&JSON.stringify(receipts.receipts)===JSON.stringify(savedReceipts),
+                priorHistoryPreserved:JSON.stringify(finished.finishedWorkouts.filter(w=>w.workoutId!==workoutId))===JSON.stringify(prior.finishedWorkouts??[]),
+                revisionAdvanced:finished.revision>prior.revision,noActiveWorkout:!finished.activeWorkout};
+        }finally{store?.close();await ownership.release();}
+    });
+    assert.equal(workoutProof.workingSets,2);
+    for(const key of ['replay','exactReceipts','priorHistoryPreserved','revisionAdvanced','noActiveWorkout'])assert.equal(workoutProof[key],true,key);
+    const original=await snapshot();assert.notEqual(original.raw,baseline.raw);assert.equal(original.pointer,null);
     const approval=page.getByRole('textbox',{name:'Approved router descriptor'});
     await approval.fill(JSON.stringify({...provision.approval,trustId:'0'.repeat(64)}));
     const stage=page.getByRole('button',{name:'Verify and stage signed release pair'});
@@ -72,7 +138,28 @@ try{
         const h=JSON.parse(localStorage.getItem('iron:isolated-rc-boot-health-v1')||'null');
         return h?.state==='healthy'&&h.releaseId===id&&h.attempt===window.__ironBootAttempt&&!!document.querySelector('[data-rewrite-app-shell]');
     },candidate.releaseId,{timeout:90000});
+    const offlineTraining=await reopened.evaluate(async proof=>{
+        const {fingerprint}=await import('./rewrite-engine/plan-operations.mjs');
+        const {restoreWorkout,workoutReceipts}=await import('./rewrite-engine/session-runtime.mjs');
+        const raw=await new Promise((resolve,reject)=>{
+            const q=indexedDB.open('pursuit-iron-rewrite-workspace-v1');
+            q.onsuccess=()=>{const db=q.result,t=db.transaction('workspace','readonly'),r=t.objectStore('workspace').get('current');
+                t.oncomplete=()=>{db.close();resolve(r.result);};t.onabort=()=>{db.close();reject(t.error);};};
+            q.onerror=()=>reject(q.error);
+        });
+        const decoded=typeof raw==='string'?JSON.parse(raw):raw,w=decoded.workspace;
+        const workout=w.finishedWorkouts.find(x=>x.workoutId===proof.workoutId);
+        const receipts=w.coachingReceipts.filter(r=>r.workoutId===proof.workoutId);
+        const rebuilt=workoutReceipts(workout);
+        return {exactSource:await fingerprint(w)===proof.sourceFingerprint,exactWorkout:await fingerprint(workout)===proof.workoutFingerprint,
+            exactReceipts:await fingerprint(receipts)===proof.receiptFingerprint&&rebuilt.status==='receipts_ready'&&
+                JSON.stringify(rebuilt.receipts)===JSON.stringify(receipts),replay:restoreWorkout(workout).status==='session_ready'};
+    },workoutProof);
+    assert.deepEqual(offlineTraining,{exactSource:true,exactWorkout:true,exactReceipts:true,replay:true});
     await context.close();
+    console.log('IRON_USB_PAIR_TRAINING_CONTINUITY',JSON.stringify({workingSets:workoutProof.workingSets,replay:workoutProof.replay,
+        exactReceipts:workoutProof.exactReceipts,priorHistoryPreserved:workoutProof.priorHistoryPreserved,offlineTraining,
+        distinctSources:stable.sourceCommit!==candidate.sourceCommit}));
     console.log('IRON_USB_PAIR_BROWSER_REHEARSAL',JSON.stringify({bodyRefused:true,unapprovedContextRefused:true,forgedTrustRefused:true,
         bothSignedPackagesStaged:true,noAutomaticActivation:true,declineUnchanged:true,actualFreshButtonActivation:true,
         exactWorkspace:true,candidateOffline:true,physicalDevice:false,published:false}));

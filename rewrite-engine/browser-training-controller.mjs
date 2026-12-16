@@ -45,9 +45,10 @@ import {reviewVolumeExperimentOutcome,reviewVolumeExperiment,reviewVolumeExperim
 import {deriveBrowserRenewalInputs,deriveVolumeExperimentTemplate} from './browser-renewal-inputs.mjs';
 import {planWeekHistory} from './continuous-history.mjs';
 import {trainingModeView} from './training-mode-view.mjs';
+import {reviewSessionReadiness} from './session-readiness.mjs';
 import {restoreWorkout,reviewLiveSubstitutionUndo,workoutExerciseBySlot,workoutReceipts,freestyleStockInventory,freestyleDeferredConvention} from './session-runtime.mjs';
 import {executablePredecessor} from './catalog-contract.mjs';
-import {liveCustomExerciseSnapshots,mergeHistoricalCustomCatalog,freestyleCatalogEntry} from './custom-exercise-catalog.mjs';
+import {liveCustomExerciseSnapshots,mergeHistoricalCustomCatalog,freestyleCatalogEntry,planCustomCatalog} from './custom-exercise-catalog.mjs';
 import {projectWorkoutClock,projectWorkoutDuration,reviewRestAlert,reconcileRestAlert} from './workout-clock.mjs';
 import {reviewLiveAdjustment,reviewAdaptiveRest,reviewWorkoutTuning} from './live-adjustment.mjs';
 import {reportedEffortEvidence} from './draft-set-effort.mjs';
@@ -1029,6 +1030,26 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                 historyCoverage:clone(performance.historyCoverage),
                 ...(overviewAsOf!==null?{overview:progressOverview(w,performance,overviewAsOf,timeZone)}:{}),
                 ...(volumeAsOf!==null?{loggedVolume:loggedProgressVolume(w,catalog,volumeAsOf,performance.historyCoverage)}:{})};
+        },
+        // Read-only preview. Same replay-based policy as workout issuance;
+        // never an approval token and never an automatic load adjustment.
+        async readTodayReadiness({workspaceRevision,planId,planRevision,sessionId,today,asOf,catalog}={}){
+            const w=await store.read(),plan=w.plans.find(p=>p.id===planId&&!p.libraryDisposition);
+            if(w.revision!==workspaceRevision||w.activeWorkout||!plan||plan.revision!==planRevision)
+                return refused('TODAY_READINESS_VIEW_STALE_OR_ACTIVE');
+            const calendar=calendarToday(plan,today);
+            if(calendar.status!=='calendar_ready'||calendar.next?.id!==sessionId||calendar.next?.status!=='planned')
+                return refused('TODAY_READINESS_SESSION_STALE');
+            const mode=plan.preferences.readinessMode??'off';
+            if(!['advisory','review'].includes(mode))return {status:'today_readiness_disabled',workspaceRevision,planId,planRevision,sessionId,today};
+            const session=plan.weeks.find(x=>x.id===calendar.next.weekId)?.sessions.find(x=>x.dayId===calendar.next.dayId);
+            const exactCatalog=session?.exercises.some(e=>e.exerciseId.startsWith('custom:'))?planCustomCatalog(plan,catalog):catalog;
+            if(!session||!exactCatalog)return refused('TODAY_READINESS_CATALOG_REQUIRED');
+            const review=reviewSessionReadiness({session,catalog:exactCatalog,budgets:plan.preferences.readinessBudgets,
+                muscleBudgets:plan.preferences.readinessMuscleBudgets,finishedWorkouts:w.finishedWorkouts??[],coachingReceipts:w.coachingReceipts??[],
+                asOf,workspaceRevision,planId,planRevision,sessionId});
+            if(review.status!=='readiness_ready')return {status:'today_readiness_unavailable',reason:review.reason,workspaceRevision,planId,planRevision,sessionId,today};
+            return {status:'today_readiness_ready',workspaceRevision,planId,planRevision,sessionId,today,mode,review,mayAutoApply:false};
         },
         async readStrengthDashboard({asOf,timeZone,catalog,displayUnit,liftSelections={},standardSelections={},equivalentScopes=[]}={}){
             const w=await store.read(),finished=w.finishedWorkouts??[];

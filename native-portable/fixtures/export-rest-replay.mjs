@@ -509,3 +509,59 @@ composedRecoveryRefuse('seq-recovery-dismiss-refused',css,{choice:'dismiss_count
 composedCase('multi-resolved-dismiss',applyComposedRecovery(cms,composedRecover(cms,'dismiss_countdown')));
 writeFileSync(composedOut,['iron-composed-amplifier-tsv-v2',...composedRows].join('\n')+'\n');
 console.log('IRON_WEB_SHARED_COMPOSED_AMPLIFIER '+composedRows.length+'/'+composedRows.length);
+
+const manualOut=process.argv[10];assert.ok(manualOut);
+const manualRows=[];
+function manualStart(earlier={},last={},skip=false,count=3){
+  const ex=cold(myo.s.issuance.exercises[0]);delete ex.technique;
+  const r=issueWorkout({workoutId:'manual-portable',planRevision:'1',issuedAt:1000,exercises:[ex]});
+  assert.equal(r.status,'session_ready');let s=r.state;
+  for(let i=0;i<count;i++)s=apply(s,{type:skip&&i===0?'skip':'complete',at:s.lastEventAt+1000,rowId:s.rows[i].id,
+    ...(skip&&i===0?{}:{actual:{load:50,reps:10,rir:1,unit:'lb',...(i===0?earlier:i===2?last:{})}})});
+  return s;
+}
+function manualReview(s,type='myo_reps',loads=[5,10,15,20,25,30,35,40,45,50]){
+  const protocol=cold(({myo_reps:myo,drop_set:drop,lengthened_partials:partial})[type].s.issuance.exercises[0].technique.protocol);
+  return {status:'manual_amplifier_review',policyVersion:'manual-amplifier-v1',workoutId:s.workoutId,workoutRevision:s.revision,
+    slotId:'amp',baseRowId:s.rows.filter(r=>r.kind==='working').at(-1).id,protocol,inventory:{kind:'exact',unit:'lb',loads},
+    audit:{beforeSeconds:300,afterSeconds:300+protocol.extraSeconds,maximumSeconds:900,workingSets:3,extraFatigueSetUnits:protocol.extraFatigueSetUnits}};
+}
+function manualCase(name,s,q=manualReview(s),reason=null,extra={}){
+  const e={id:'manual-'+name,type:'start_manual_amplifier',workoutId:s.workoutId,expectedRevision:s.revision,at:s.lastEventAt+1000,review:q,approved:true,...extra};
+  const r=reduceWorkout(s,e);if(reason){assert.equal(r.status,'session_unresolved',name);assert.equal(r.reason,reason,name);}
+  else {assert.equal(r.status,'session_ready',JSON.stringify(r));const c=restoreWorkout(cold(r.state));assert.equal(c.status,'session_ready');assert.deepEqual(c.state,r.state);assert.deepEqual(r.state.issuance,s.issuance);}
+  const p=q.protocol,a=q.audit;
+  const reviewWire=[q.status,q.policyVersion,enc(q.workoutId),q.workoutRevision,enc(q.slotId),enc(q.baseRowId),
+    [p.type,p.policyVersion,p.appliesTo,p.extraSeconds,p.additionalWorkingSets,p.extraDoseCredit,p.extraFatigueSetUnits,p.stopOnTechniqueBreakdown].join(','),
+    p.stages.map(t=>[t.stage,...t.reps,t.restBeforeSeconds,t.activeSeconds,t.loadPermille,t.rangeOfMotion].join(',')).join(';'),
+    q.inventory.unit,q.inventory.loads.map(n=>Math.round(n*100)).sort((a,b)=>a-b).join(','),
+    [a.beforeSeconds,a.afterSeconds,a.maximumSeconds,a.workingSets,a.extraFatigueSetUnits].join(',')].join('|');
+  const events=s.events.map(e=>[enc(e.id),e.type,e.expectedRevision,e.at,opt(e.rowId),act(e.actual),adv(e.actual),recoveryWire(e)].join('|')).join(';');
+  const ext=reason?'':r.state.rows.filter(r=>r.kind==='extension').map(r=>[r.stage,...r.issuedTarget.repRange,r.restBeforeSeconds,Math.round(r.issuedTarget.load*100),r.issuedTarget.rangeOfMotion].join('|')).join(';');
+  const timer=reason?'~':[enc(r.state.timer.sourceRowId),r.state.timer.startedAt,r.state.timer.deadline].join('|');
+  manualRows.push([name,s.workoutId,s.revision,s.lastEventAt,s.rows.filter(r=>r.kind==='working').map(r=>[enc(r.id),r.position].join('|')).join(';'),
+    events,[enc(e.id),e.expectedRevision,e.at,e.approved].join('|'),reviewWire,reason??'ready',ext,timer,reason?false:r.state.rows.filter(r=>r.kind==='extension').every(r=>r.manualAmplifier===true)].join('\t'));
+}
+const man=manualStart();
+manualCase('manual-myo',man);
+manualCase('manual-drop',man,manualReview(man,'drop_set'));
+manualCase('manual-partials',man,manualReview(man,'lengthened_partials'));
+manualCase('manual-window-edge',man,manualReview(man),null,{at:man.lastEventAt+30000});
+manualCase('manual-expired',man,manualReview(man),'MANUAL_AMPLIFIER_REST_WINDOW_EXPIRED',{at:man.lastEventAt+30001});
+manualCase('manual-unapproved',man,manualReview(man),'EXPLICIT_MANUAL_AMPLIFIER_APPROVAL_REQUIRED',{approved:false});
+manualCase('manual-stale-review',man,{...manualReview(man),workoutRevision:0},'MANUAL_AMPLIFIER_REQUIRES_CURRENT_CLEAN_FINAL_SET');
+const mq=manualReview(man);manualCase('manual-audit-forged',man,{...mq,audit:{...mq.audit,afterSeconds:1}},'MANUAL_AMPLIFIER_AUDIT_REQUIRED');
+const badProto=cold(mq);badProto.protocol.stages[0].loadPermille=500;manualCase('manual-protocol-forged',man,badProto,'MANUAL_AMPLIFIER_AUDIT_REQUIRED');
+const high=manualStart({},{rir:3});manualCase('manual-high-rir',high,manualReview(high),'VERIFIED_FINAL_WORKING_SET_REQUIRED');
+const pref=manualStart({},{rirSource:'prefilled'});manualCase('manual-prefilled',pref,manualReview(pref),'FINAL_WORKING_EFFORT_NOT_REPORTED');
+const pain=manualStart({pain:true});manualCase('manual-earlier-pain',pain,manualReview(pain),'BASE_EXPOSURE_NOT_ELIGIBLE');
+const skip=manualStart({},{},true);manualCase('manual-earlier-skip',skip,manualReview(skip),'BASE_EXPOSURE_NOT_ELIGIBLE');
+manualCase('manual-no-stock',man,manualReview(man,'drop_set',[35,50]),'EXTENSION_LOAD_UNAVAILABLE');
+const manRec=applyComposedRecovery(man);manualCase('manual-recovered-old',manRec,manualReview(manRec),'MANUAL_AMPLIFIER_REQUIRES_CURRENT_CLEAN_FINAL_SET');
+const pre=applyComposedRecovery(manualStart({},{},false,2));
+const fresh=apply(pre,{type:'complete',at:pre.lastEventAt+1000,rowId:pre.rows[2].id,actual:{load:50,reps:10,rir:1,unit:'lb'}});
+manualCase('manual-fresh-after-recovery',fresh);
+manualCase('manual-wrong-base',man,{...mq,baseRowId:man.rows[0].id},'MANUAL_AMPLIFIER_REQUIRES_CURRENT_CLEAN_FINAL_SET');
+manualCase('manual-stale-command',man,mq,'STALE_SESSION_REVISION',{expectedRevision:0});
+writeFileSync(manualOut,['iron-manual-amplifier-tsv-v1',...manualRows].join('\n')+'\n');
+console.log('IRON_WEB_SHARED_MANUAL_AMPLIFIER '+manualRows.length+'/'+manualRows.length);

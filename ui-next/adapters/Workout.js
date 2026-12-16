@@ -257,6 +257,9 @@ export class WorkoutAdapter extends Adapter{
     }
     draft(row){
         const d=this.drafts[row.id];if(d)return d;
+        // Editing one logged field starts from the actual values, not the
+        // old planned target. Preserve the other fields and reported effort.
+        if(row.status==='performed'&&row.actual)return {w:num(row.actual.load),r:String(row.actual.reps),rir:row.actual.rir==null?'':String(row.actual.rir)};
         const t=row.target??row.issuedTarget;
         // A first exposure may be issued with the load unset: the athlete enters it.
         return {w:t.load==null?'':num(t.load),r:String(Array.isArray(t.reps)?t.reps[0]:t.reps),rir:''};
@@ -396,8 +399,13 @@ export class WorkoutAdapter extends Adapter{
         const editLogged=async(row)=>{
             if(this.busy||this.eventBusy||this.active?.workoutId!==a.workoutId||this.active?.rows.find(x=>x.id===row.id)?.status!=='performed')return;
             const d=this.draft(row);
+            const load=Number(d.w),reps=Number(d.r);
+            if(d.w===''||!Number.isFinite(load)||load<0||!Number.isSafeInteger(reps)||reps<1||reps>100){this.snack('Enter valid weight and reps');return;}
             const rir=warm(row)||d.rir===''||d.rir==='?'?null:Number(d.rir);
-            const r=await this.ev('edit_actual',{rowId:row.id,actual:{load:Number(d.w),unit,reps:Number(d.r),rir,...(rir!==null?{rirSource:'reported'}:{})}});
+            const rirSource=rir===row.actual.rir?row.actual.rirSource:'reported';
+            const actual={...row.actual,load,unit:row.actual.unit,reps,rir};
+            if(rir===null)delete actual.rirSource;else actual.rirSource=rirSource??'reported';
+            const r=await this.ev('edit_actual',{rowId:row.id,actual});
             if(!this.fail(r,'Couldn\'t correct')){delete this.drafts[row.id];this.snack('Set corrected');}
         };
         const effortOf=(row,d)=>{

@@ -12,3 +12,7 @@ This source set targets Android 13 and later. It has no launcher, exported recei
 ## Device acceptance still required
 
 Test on Android 13 and a current device with notification permission granted and denied, channel blocked, exact scheduling available and unavailable, process death before and after posting, replacement timer, paused timer, finished session and reboot. Confirm no stale posts and verify recovery on cold launch. Reboot rescheduling requires a host launch or a separately integrated boot hook. No boot receiver is registered here.
+
+## Android simulation
+
+Include test/AlarmSmoke.kt only in a local JVM test source set with JUnit 4.13.2 and Robolectric 4.14.1. Run iron.portable.android.test.AlarmSmoke with the Android 13 and 15 SDKs. The tests use synthetic state and simulated system services. They exercise alarm scheduling and cancellation, stale callbacks, reboot, notification permissions, blocking and cold acknowledgement. They do not replace receiver and device testing.

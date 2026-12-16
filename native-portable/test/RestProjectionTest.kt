@@ -28,4 +28,5 @@ fun main(args: Array<String>) {
     testScheduled(args[0]+".scheduled")
     testReceiptEvidence()
     testStrengthProgression(args[0]+".progression")
+    testScheduledManual(args[0]+".manual-receipts")
 }

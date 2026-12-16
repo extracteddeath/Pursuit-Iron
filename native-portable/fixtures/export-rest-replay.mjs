@@ -664,3 +664,29 @@ console.log('IRON_WEB_SHARED_MANUAL_AMPLIFIER '+manualRows.length+'/'+manualRows
 import {exportScheduled,exportProgression} from './export-scheduled.mjs';
 exportScheduled(out+'.scheduled');
 exportProgression(out+'.progression');
+
+const manualReceipts=['iron-scheduled-manual-v1'];
+for(const type of ['myo_reps','drop_set','lengthened_partials']){
+  for(const mode of ['complete','stop','pain','reported']){
+    const ex=cold(man.issuance.exercises[0]);
+    ex.identity={exerciseId:'overhead_cable_triceps',slotId:'amp',gymId:'gym',equipmentInstanceId:'cable',attachmentId:'rope'};
+    const issued=issueWorkout({workoutId:'manual',planRevision:'r',planId:'p',weekId:'w',dayId:'d',issuedAt:1000,exercises:[ex]});
+    assert.equal(issued.status,'session_ready');
+    let s=issued.state;
+    for(const r of s.rows)s=apply(s,{type:'complete',at:s.lastEventAt+1000,rowId:r.id,actual:{load:50,reps:10,rir:1,unit:'lb'}});
+    s=manualExecStart(s,type);
+    for(const stage of s.rows.filter(r=>r.kind==='extension')){
+      if(s.rows.find(r=>r.id===stage.id).status!=='pending')break;
+      s=ampStep(s,stage.stage,mode==='pain'?{pain:true}:mode==='reported'?{rirSource:'reported'}:{},
+        mode==='stop'?'stop_extensions':'complete');
+    }
+    s=apply(s,{type:'finish',at:s.lastEventAt+1000});
+    const receipts=workoutReceipts(s);
+    assert.equal(receipts.status,'receipts_ready');
+    assert.equal(receipts.receipts[0].plannedWorkingSets,3);
+    assert.equal(receipts.extensionReceipts.length,s.rows.length-3);
+    manualReceipts.push([type,mode,JSON.stringify(receipts)].join('\t'));
+  }
+}
+writeFileSync(out+'.manual-receipts',manualReceipts.join('\n')+'\n');
+console.log('IRON_WEB_SCHEDULED_MANUAL_RECEIPTS',manualReceipts.length-1);

@@ -26,15 +26,27 @@ private fun scheme(slot: IssuedSlot, c: StrengthCurve) = linkedMapOf(
             "reps" to listOf(row.reps, row.reps), "rir" to row.rir, "loadPermille" to if (top) 1000 else 900)
     })
 
-internal fun scheduledReceipts(issue: ScheduledIssue, replay: OrdinarySetResult.Ready): String {
+private fun SlotIdentity.fields() = linkedMapOf("exerciseId" to exerciseId, "slotId" to slotId,
+    "gymId" to gymId, "equipmentInstanceId" to equipmentInstanceId, "attachmentId" to attachmentId)
+
+private fun SetActual.fields() = linkedMapOf<String,Any?>("load" to Weight(loadHundredths), "reps" to reps,
+    "rir" to rir, "unit" to unit).apply {
+    rirSource?.let { put("rirSource",it) }
+    if (pain) put("pain",true)
+    if (interrupted) put("interrupted",true)
+    if (nonComparable) put("nonComparable",true)
+    if (techniqueBreakdown) put("techniqueBreakdown",true)
+}
+
+internal fun scheduledReceipts(issue: ScheduledIssue, replay: OrdinarySetResult.Ready,
+    extensions: List<ManualExtensionReceiptCore> = emptyList()): String {
     val (day, workout) = issue.request
     val bySlot = replay.rows.groupBy { it.issued.slotId }
     val receipts = issue.slots.mapIndexed { index, slot ->
         val id = slot.identity
         val core = replay.receiptCores[index]
         val receipt = linkedMapOf<String, Any?>(
-            "identity" to linkedMapOf("exerciseId" to id.exerciseId, "slotId" to id.slotId,
-                "gymId" to id.gymId, "equipmentInstanceId" to id.equipmentInstanceId, "attachmentId" to id.attachmentId),
+            "identity" to id.fields(),
             "unit" to core.unit, "receiptId" to wire(listOf(workout, id.slotId)), "workoutId" to workout,
             "planRevision" to day.planRevision, "sessionRevision" to core.sessionRevision,
             "planId" to day.planId, "weekId" to day.weekId, "dayId" to day.dayId)
@@ -66,6 +78,21 @@ internal fun scheduledReceipts(issue: ScheduledIssue, replay: OrdinarySetResult.
         }
         receipt
     }
+    val extensionReceipts = extensions.mapIndexed { i, core ->
+        val slot = issue.slots.single()
+        val stage = core.stage
+        val base = slot.rows.last()
+        val rest = extensions.getOrNull(i+1)?.stage?.restBeforeSeconds ?: base.restSeconds
+        val target = linkedMapOf("kind" to "extension", "load" to Weight(stage.loadHundredths),
+            "reps" to stage.minimumReps, "repRange" to listOf(stage.minimumReps,stage.maximumReps),
+            "rir" to 0, "unit" to base.unit, "owner" to "prescription",
+            "rangeOfMotion" to stage.rangeOfMotion, "restSeconds" to rest)
+        linkedMapOf<String,Any?>("workoutId" to workout, "slotId" to core.slotId,
+            "identity" to slot.identity.fields(), "stage" to stage.stage, "techniqueType" to core.techniqueType,
+            "baseReceiptId" to core.baseReceiptId, "manualAmplifier" to true, "baseRowId" to core.baseRowId,
+            "status" to stage.status, "actual" to stage.actual?.fields(), "target" to target,
+            "completedAt" to stage.completedAt).apply { stage.stopReason?.let { put("stopReason",it) } }
+    }
     return wire(linkedMapOf("status" to "receipts_ready", "receipts" to receipts,
-        "extensionReceipts" to emptyList<Any>(), "warmupReceipts" to emptyList<Any>()))
+        "extensionReceipts" to extensionReceipts, "warmupReceipts" to emptyList<Any>()))
 }

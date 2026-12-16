@@ -5,6 +5,7 @@
 // reviewProfileChange(type 'exercise_favorite') → acceptProfileChange.
 // "Never suggest" is a plan preference (excludedExerciseIds) — see ENGINE-HANDOFF.
 import {Adapter} from '../board.js';
+import {rankExercises,recordedRowScope,recordedScopeTrends} from '../models/discovery-trends.mjs';
 import {EXERCISES} from '../../modules/next-engine/exercise-db.js';
 import {matches,activeCount} from '../models/exercise-filters.mjs';
 
@@ -15,7 +16,7 @@ const e1=(w,r)=>r<=10&&w>0?(r===1?w:w*(30+r)/30):0;
 const abbr=n=>n.split(/[\s-]+/).filter(w=>/^[A-Za-z]/.test(w)).slice(0,2).map(w=>w[0].toUpperCase()).join('')||'EX';
 
 export class ExercisesAdapter extends Adapter{
-    constructor(ctx){super(ctx);this.state={f:'All',sel:-1,q:ctx.params?.q??'',tab:0,variant:null};this.hist=null;this.gyms=null;}
+    constructor(ctx){super(ctx);this.state={f:'All',sel:ctx.params?.exerciseId?0:-1,selId:ctx.params?.exerciseId??null,q:ctx.params?.q??'',tab:0,variant:null};this.hist=null;this.gyms=null;}
     mount(){void this.load();}
     async load(){
         const [h,g]=await Promise.all([this.fetch(rev=>this.session.readHistory({workspaceRevision:rev,limit:50})),this.fetch(rev=>this.session.readGymDashboard({workspaceRevision:rev}))]);
@@ -49,13 +50,13 @@ export class ExercisesAdapter extends Adapter{
         const fctx={favs,recent:new Set(recent),here:null};
         {const gs=this.gyms?.registry?.gyms??[],g0=gs.find(g=>g.active)??gs[0];if(g0)fctx.here=new Set(g0.movements?.map(m=>m.exerciseId));}
         const nf=activeCount();
-        const vis=all.filter(e=>(!nf||matches(e,fctx))&&(st.f==='All'||(st.f==='Recent'?recent.includes(e.id):st.f==='Today'?today.has(e.id):st.f==='Favorites'?favs.has(e.id):groupOf(e)===st.f))&&
-            (!qq||(e.name+' '+meta(e)).toLowerCase().includes(qq)))
-            .sort((a,b)=>(today.has(b.id)-today.has(a.id))||(favs.has(b.id)-favs.has(a.id))||((freq.get(b.id)??0)-(freq.get(a.id)??0))||a.name.localeCompare(b.name));
+        const ranked=rankExercises(all,qq),rank=new Map(ranked.map((e,i)=>[e.id,i]));
+        const vis=ranked.filter(e=>(!nf||matches(e,fctx))&&(st.f==='All'||(st.f==='Recent'?recent.includes(e.id):st.f==='Today'?today.has(e.id):st.f==='Favorites'?favs.has(e.id):groupOf(e)===st.f)) )
+            .sort((a,b)=>(qq?rank.get(a.id)-rank.get(b.id):0)||(today.has(b.id)-today.has(a.id))||(favs.has(b.id)-favs.has(a.id))||((freq.get(b.id)??0)-(freq.get(a.id)??0))||a.name.localeCompare(b.name));
         const shown=vis.slice(0,80);
         const tints=['var(--pc)','var(--tc)','var(--sch)'];
         const selIdx=this.ctx.wide?(st.sel>=0?st.sel:0):st.sel;
-        const selEx=selIdx>=0?(st.selId?all.find(e=>e.id===st.selId):shown[selIdx])??shown[0]:shown[0];
+        const selEx=st.selId?all.find(e=>e.id===st.selId):selIdx>=0?shown[selIdx]??shown[0]:shown[0];
         const unit=this.hist?.workouts?.[0]?.rows?.[0]?.actual?.unit??'lb';
         const gyms=this.gyms?.registry?.gyms??[];
         const gym=gyms.find(g=>g.active)??gyms[0];

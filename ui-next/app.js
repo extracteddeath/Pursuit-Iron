@@ -97,7 +97,8 @@ export function NextApp({session,initial,renderClassic,initialRoute}){
         // Workout-specific adapters load on mount. Reusing one for a different
         // historical workout would retain its old data or unsaved edit state.
         const workoutKey=['Recap','Session','HistoryEdit'].includes(route)?':'+JSON.stringify(params.workoutId??null):'';
-        body=h(BoardView,{key:route+':'+board+workoutKey,name:board,Adapter:ADAPTERS[route],ctx});
+        const exerciseKey=['Exercises','LiftDetail','ExerciseEditor'].includes(route)?':'+JSON.stringify(params.exerciseId??null):'';
+        body=h(BoardView,{key:route+':'+board+workoutKey+exerciseKey,name:board,Adapter:ADAPTERS[route],ctx});
     }
     else{chrome=!route.startsWith('Workout');
         body=renderClassic?h('div',{className:'nx-classic','data-classic-route':route},renderClassic(route)):

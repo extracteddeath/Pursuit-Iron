@@ -79,7 +79,7 @@ try{
         const mixedRecap=new RecapAdapter({session:d.session,screen,params:{workoutId:ids[2]}});
         await mixedRecap.load();const mixedView=mixedRecap.renderVals();
         const row=detail.workout().rows.find(r=>r.kind==='working'&&r.status==='performed');
-        setPendingCorrections(ids[2],{[row.id]:{w:''}});
+        setPendingCorrections(ids[2],{[row.id]:{w:''}},{workoutRevision:detail.workout().revision,workspaceRevision:screen.workspaceRevision});
         const edit=new HistoryEditAdapter({session:d.session,screen,params:{workoutId:ids[2]}});
         await edit.load();const rejected=edit.state.reviews[0]?.r?.reason;
         await edit.save();clearPendingCorrections();

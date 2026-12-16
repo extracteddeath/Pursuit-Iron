@@ -79,7 +79,7 @@ export function NextApp({session,initial,renderClassic,initialRoute}){
     // First run: no saved program at all → onboarding instead of Today.
     const firstRun=screen?.status==='training_screen_selection_required'&&!(screen.library?.length)&&!screen.freestyleView?.activeWorkout&&!screen.view?.activeWorkout;
     if(route==='Main'&&firstRun)body=h(BoardView,{key:'Onboarding',name:wide?'OnboardingTablet':'Onboarding',Adapter:ADAPTERS.Onboarding,ctx});
-    else if(route==='Main'){chrome=true;body=h(TodayScreen,{screen,onStart:m=>go('WorkoutPrep',{minutes:m}),onResume:()=>go('Workout'),
+    else if(route==='Main'){chrome=true;body=h(TodayScreen,{session,screen,onStart:m=>go('WorkoutPrep',{minutes:m}),onResume:()=>go('Workout'),
         onPlan:()=>go('Plan'),onSearch:()=>go('Search'),onCoach:()=>go('Coach'),onQuick:()=>go('QuickStart')});}
     else if(route==='Themes')body=h(ThemesScreen,{onBack:()=>go('back')});
     else if(route==='WorkoutPrep')body=h(PrepScreen,{session,screen,initialMinutes:params.minutes??null,onBack:()=>go('back'),onRefresh:refresh,

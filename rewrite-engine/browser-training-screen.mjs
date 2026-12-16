@@ -946,6 +946,20 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             }
             return result;
         }),
+        readTodayReadiness:async({workspaceRevision,planId,planRevision,sessionId}={})=>{
+            if(pending)return refuse('TRAINING_COMMAND_PENDING');
+            try{
+                const current=screen,date=today();
+                if(current?.status!=='training_screen_ready'||current.selectionLocked||
+                    current.workspaceRevision!==workspaceRevision||current.selectedPlanId!==planId||
+                    current.view?.planRevision!==planRevision||current.view?.calendar?.next?.id!==sessionId||
+                    current.view?.calendar?.today!==date)return refuse('TODAY_READINESS_VIEW_STALE_OR_ACTIVE');
+                const result=await controller.readTodayReadiness({workspaceRevision,planId,planRevision,sessionId,today:date,asOf:clock().wallMs,catalog:EXERCISES});
+                if(pending||screen?.workspaceRevision!==workspaceRevision||screen?.selectedPlanId!==planId||
+                    screen?.view?.calendar?.next?.id!==sessionId||today()!==date)return refuse('TODAY_READINESS_VIEW_STALE_OR_ACTIVE');
+                return result;
+            }catch(error){return refuse(error?.code??error?.message??'TODAY_READINESS_READ_FAILED');}
+        },
         readPerformanceDashboard:({workspaceRevision,scope=null,volume=false}={})=>exclusive(async()=>{
             const current=await read();
             if(!['training_screen_ready','training_screen_selection_required'].includes(current?.status)||

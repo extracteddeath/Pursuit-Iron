@@ -187,4 +187,41 @@ try{
     assert.equal(routine.targets.length,2);assert.deepEqual(routine.targets.map(t=>t.reps),[12,11]);
     assert.equal(routine.saveRevision,1);assert.equal(routine.removeRevision,1);
     console.log('M3E_REVIEWED_HISTORICAL_ROUTINE',JSON.stringify(routine));
+    // Real global-search click → exact exercise detail; same-route identity
+    // replacement must never retain the old sheet or select an arbitrary row.
+    const discovery=await page.evaluate(async()=>{
+        const {EXERCISES}=await import('/modules/next-engine/exercise-db.js');
+        const {SearchAdapter}=await import('/ui-next/adapters/Search.js');
+        const {ExercisesAdapter}=await import('/ui-next/adapters/Exercises.js');
+        const {session,store}=globalThis.__dev,screen=await session.read();
+        const before=JSON.stringify(await store.read());
+        const first=EXERCISES.find(e=>e.id==='db_curl'),second=EXERCISES.find(e=>e.id==='db_lateral_raise');
+        const search=new SearchAdapter({session,screen,params:{}});
+        search.setState({q:first.name});const result=search.renderVals().groups.find(g=>g.t==='Exercises')?.items?.[0];
+        const links=search.renderVals().groups.flatMap(g=>g.items).map(x=>x.href);
+        const a=new ExercisesAdapter({session,screen,params:{exerciseId:first.id}});
+        await a.load();const av=a.renderVals();
+        const b=new ExercisesAdapter({session,screen,params:{exerciseId:second.id}});
+        await b.load();const bv=b.renderVals();
+        globalThis.__nx.go('Search');
+        return {first:first.name,second:second.name,exactHref:result?.href,
+            exactFirst:av.sel.n===first.name,exactSecond:bv.sel.n===second.name,
+            units:[av.unit,bv.unit],top:[av.sel.top,bv.sel.top],readOnly:before===JSON.stringify(await store.read()),before};
+    });
+    assert.equal(discovery.exactHref,'Exercises.dc.html?exerciseId=db_curl');
+    assert.equal(discovery.exactFirst,true);assert.equal(discovery.exactSecond,true);
+    assert.deepEqual(discovery.units,['lb','kg']);assert.deepEqual(discovery.top,['20','10']);
+    assert.equal(discovery.readOnly,true);
+    await page.waitForSelector('[data-route="Search"] input[type="search"]',{timeout:30000});
+    await page.type('[data-route="Search"] input[type="search"]',discovery.first);
+    await page.waitForFunction(name=>[...document.querySelectorAll('[data-route="Search"] a.li')].some(a=>a.textContent.includes(name)),{timeout:30000},discovery.first);
+    await page.evaluate(name=>[...document.querySelectorAll('[data-route="Search"] a.li')].find(a=>a.textContent.includes(name)).click(),discovery.first);
+    await page.waitForFunction(name=>document.querySelector('[data-route="Exercises"] [role="dialog"]')?.getAttribute('aria-label')===name+' details',{timeout:30000},discovery.first);
+    await page.evaluate(()=>globalThis.__nx.go('Exercises',{exerciseId:'db_lateral_raise'}));
+    await page.waitForFunction(name=>document.querySelector('[data-route="Exercises"] [role="dialog"]')?.getAttribute('aria-label')===name+' details',{timeout:30000},discovery.second);
+    await page.evaluate(()=>globalThis.__nx.go('Exercises',{exerciseId:'missing-exercise'}));
+    await page.waitForFunction(()=>document.querySelector('[data-route="Exercises"]')&&!document.querySelector('[data-route="Exercises"] [role="dialog"]'),{timeout:30000});
+    assert.equal(await page.evaluate(async before=>JSON.stringify(await globalThis.__dev.store.read())===before,discovery.before),true);
+    console.log('M3E_EXACT_DISCOVERY_ROUTE',JSON.stringify({actualSearchClick:true,exactSameRoute:true,missingRefused:true,units:discovery.units,top:discovery.top,readOnly:true}));
+
 }finally{await browser?.close();await new Promise(r=>server.close(r));}

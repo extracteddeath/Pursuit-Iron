@@ -28,12 +28,17 @@ try{
         const {createTrainingScreenSession}=await import('/rewrite-engine/browser-training-screen.mjs');
         const {readRecapHistory}=await import('/ui-next/models/recap-history.mjs');
         const {RecapAdapter}=await import('/ui-next/adapters/Recap.js');
+        const {SessionAdapter}=await import('/ui-next/adapters/Session.js');
+        const {HistoryEditAdapter}=await import('/ui-next/adapters/HistoryEdit.js');
+        const {setPendingCorrections,clearPendingCorrections}=await import('/ui-next/models/history-edit.mjs');
         const gymId='recap-test-gym',exerciseId='db_curl',equipmentInstanceId='recap-test-dumbbells',attachmentId='none';
         const prior=await store.read(),gymView=await controller.readGyms();
         const gym={id:gymId,label:'Synthetic recap test',active:true,equipment:['dumbbell'],
-            stocks:[{id:'recap-stock',label:'Dumbbells',inventory:{kind:'exact',unit:'lb',loads:[15,20,25]}}],
+            stocks:[{id:'recap-stock',label:'Dumbbells',inventory:{kind:'exact',unit:'lb',loads:[15,20,25]}},
+                {id:'recap-kg-stock',label:'Metric dumbbells',inventory:{kind:'exact',unit:'kg',loads:[5,10,15]}}],
             movements:[{exerciseId,defaultId:equipmentInstanceId,variants:[{id:equipmentInstanceId,label:'Dumbbells',
-                active:true,stockId:'recap-stock',attachments:[attachmentId],defaultAttachmentId:attachmentId}]}]};
+                active:true,stockId:'recap-stock',attachments:[attachmentId],defaultAttachmentId:attachmentId}]},
+                {exerciseId:'db_lateral_raise',defaultId:'metric-db',variants:[{id:'metric-db',label:'Metric dumbbells',active:true,stockId:'recap-kg-stock',attachments:[attachmentId],defaultAttachmentId:attachmentId}]}]};
         const request={operationId:'recap-gym-review',expectedWorkspaceRevision:prior.revision,
             expectedRegistryRevision:gymView.registry.revision,defaultGymId:gymId,gyms:[...gymView.registry.gyms,gym]};
         const review=await controller.reviewGyms(request);
@@ -45,12 +50,14 @@ try{
             const session=createTrainingScreenSession(controller,{newId:()=>crypto.randomUUID(),today:()=>day,
                 clock:()=>({timebaseId,wallMs:baseTime+elapsedMs,elapsedMs})});
             const targets=[{load:20,unit:'lb',reps:12,rir:2,restSeconds:60},{load:20,unit:'lb',reps:11,rir:2,restSeconds:60}];
-            const start=await session.reviewFreestyleStart({workspaceRevision:(await session.read()).workspaceRevision,
-                choices:[{exerciseId,gymId,equipmentInstanceId,attachmentId,targets}]});
+            const choices=day==='2026-12-14'?[{exerciseId,gymId,equipmentInstanceId,attachmentId,targets:[targets[0]]},
+                {exerciseId:'db_lateral_raise',gymId,equipmentInstanceId:'metric-db',attachmentId,targets:[{load:10,unit:'kg',reps:12,rir:2,restSeconds:60}]}]:
+                [{exerciseId,gymId,equipmentInstanceId,attachmentId,targets}];
+            const start=await session.reviewFreestyleStart({workspaceRevision:(await session.read()).workspaceRevision,choices});
             const accepted=await session.acceptFreestyleStart({review:start,accepted:true});
             if(accepted.status!=='training_ready')throw Error(JSON.stringify(accepted));
             ids.push((await store.read()).activeWorkout.workoutId);
-            for(const target of targets){
+            for(const target of choices.flatMap(c=>c.targets)){
                 elapsedMs+=120000;
                 const w=await store.read(),row=w.activeWorkout.rows.find(r=>r.kind==='working'&&r.status==='pending');
                 const result=await session.event({workspaceRevision:w.revision,workoutRevision:w.activeWorkout.revision,
@@ -67,13 +74,25 @@ try{
         const a=new RecapAdapter({session:d.session,screen,params:{workoutId:ids[0]}});
         await a.load();
         const missing=await readRecapHistory(q=>d.session.readHistory(q),screen.workspaceRevision,'missing-workout');
+        const detail=new SessionAdapter({session:d.session,screen,params:{workoutId:ids[2]}});
+        await detail.load();const detailView=detail.renderVals();
+        const mixedRecap=new RecapAdapter({session:d.session,screen,params:{workoutId:ids[2]}});
+        await mixedRecap.load();const mixedView=mixedRecap.renderVals();
+        const row=detail.workout().rows.find(r=>r.kind==='working'&&r.status==='performed');
+        setPendingCorrections(ids[2],{[row.id]:{w:''}});
+        const edit=new HistoryEditAdapter({session:d.session,screen,params:{workoutId:ids[2]}});
+        await edit.load();const rejected=edit.state.reviews[0]?.r?.reason;
+        await edit.save();clearPendingCorrections();
         globalThis.__nx.go('Recap',{workoutId:ids[0]});
-        return {sourceWorkoutId:ids[0],newestWorkoutId:ids[2],volume:a.renderVals().hero[2],exact:a.workout()?.workoutId===ids[0],week:model.workouts.map(w=>w.workoutId).sort(),
+        return {sourceWorkoutId:ids[0],newestWorkoutId:ids[2],detailVolume:detailView.stats[1],mixedRecap:mixedView.hero[2],detailBreakdown:detailView.volumeDetail,detailUnits:detailView.lifts.flatMap(l=>l.sets.map(s=>s.note)).sort(),rejected,volume:a.renderVals().hero[2],exact:a.workout()?.workoutId===ids[0],week:model.workouts.map(w=>w.workoutId).sort(),
             expected:ids.slice(0,2).sort(),missing:missing.reason,sets:a.workout()?.rows.filter(r=>r.kind==='working'&&r.status==='performed').length,
             unchanged:before===JSON.stringify(await store.read())};
     });
     assert.equal(proof.exact,true);assert.equal(proof.sets,2);assert.deepEqual(proof.week,proof.expected);
     assert.equal(proof.missing,'HISTORY_WORKOUT_UNAVAILABLE');assert.equal(proof.unchanged,true);
+    assert.deepEqual(proof.detailVolume,{v:'Mixed',l:'load groups'});assert.deepEqual(proof.mixedRecap,proof.detailVolume);
+    assert.match(proof.detailBreakdown,/120 kg × reps/);assert.match(proof.detailBreakdown,/240 lb × reps/);
+    assert.deepEqual(proof.detailUnits,['kg','lb']);assert.equal(proof.rejected,'ENTER_VALID_WEIGHT_AND_REPS');
     try{
         await page.waitForFunction(()=>document.querySelector('[data-route="Recap"]')&&document.body.textContent.includes('2/2'),{timeout:120000});
     }catch(error){

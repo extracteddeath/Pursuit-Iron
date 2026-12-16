@@ -5,7 +5,7 @@
 // "Skip today" in the session menu, and the block-end Coach card.
 import {createElement as h,Fragment,useState,useEffect} from 'react';
 import {Icon,Scroll,Sheet,Segmented} from '../kit.js';
-import {todayModel} from '../models/today.mjs';
+import {todayModel,phaseTitle} from '../models/today.mjs';
 
 const LENGTHS=[{value:null,label:'Full'},{value:45,label:'45 m'},{value:30,label:'30 m'},{value:20,label:'20 m'}];
 
@@ -23,7 +23,19 @@ export function TodayScreen({session,screen,onStart,onResume,onPlan,onSearch,onC
         }
         return ()=>{live=false;};
     },[session,rev,pid,pr,sid,date,mode,locked]);
-    const m=todayModel(screen,readiness);
+    const [outlook,setOutlook]=useState(null);
+    const outlookKey=JSON.stringify([rev,pid,pr,sid,date,locked]);
+    const outlookEnabled=!!session?.readTodayOutlook&&!locked&&!!pid&&!!sid&&
+        !screen?.view?.activeWorkout&&!screen?.freestyleView?.activeWorkout;
+    useEffect(()=>{
+        let live=true;
+        if(outlookEnabled)session.readTodayOutlook({workspaceRevision:rev,planId:pid,planRevision:pr,sessionId:sid})
+            .then(result=>{if(live)setOutlook({key:outlookKey,result});})
+            .catch(()=>{if(live)setOutlook({key:outlookKey,result:{status:'unavailable'}});});
+        return ()=>{live=false;};
+    },[session,outlookKey,outlookEnabled]);
+    const currentOutlook=outlook?.key===outlookKey?outlook.result:null;
+    const m=todayModel(screen,readiness,outlookEnabled?currentOutlook:undefined);
     const [open,setOpen]=useState(m.state!=='rest'),[menu,setMenu]=useState(false),[len,setLen]=useState(null);
     const hero=['start','blocked','resume','complete','none','rest'].includes(m.state);
     const [early,setEarly]=useState(false);
@@ -70,6 +82,14 @@ export function TodayScreen({session,screen,onStart,onResume,onPlan,onSearch,onC
                     h('span',{className:'emph num n'},l.n),
                     h('div',{style:{minWidth:0}},h('div',{className:'name'},l.name),l.tag&&h('div',{className:'tag'},l.tag)),
                     h('span',{className:'num dose'},l.dose)))),
+            m.outlook&&h('section',{className:'nx-outline','data-today-outlook':'ready','aria-label':'Planned training outlook'},
+                h('div',{className:'emph'},'Planned training outlook'),
+                h('div',{className:'tag'},'Program week '+m.outlook.week.absoluteWeek+' · '+m.outlook.week.completedCalendarSessions+' completed, '+m.outlook.week.explicitlySkippedSessions+' skipped, '+m.outlook.week.outstandingCalendarSessions+' outstanding calendar sessions'),
+                h('div',{className:'tag'},'Estimated session duration: '+Math.ceil(m.outlook.session.auditedPlannedSeconds/60)+' min'),
+                Object.entries(m.outlook.session.directMilliSets).map(([id,n])=>h('div',{key:id,className:'it','data-outlook-target':id},
+                    h('span',null,id.slice(7).replace(/_/g,' ')),h('span',{className:'num'},(n/1000)+' direct planned sets'))),
+                m.outlook.nextPlannedBlock&&h('div',{className:'tag'},'Next saved block: '+phaseTitle(m.outlook.nextPlannedBlock.phase)+' · week '+m.outlook.nextPlannedBlock.absoluteWeek)),
+            outlookEnabled&&currentOutlook&&!m.outlook&&h('div',{className:'nx-note','data-today-outlook':'unavailable',role:'status'},'Audited outlook unavailable. Your saved session can still be reviewed.'),
             m.week&&h('section',{style:{display:'flex',flexDirection:'column',gap:10}},
                 h('div',{className:'nx-weekh'},h('h3',{className:'emph'},'This week'),
                     h('a',{href:'#plan',onClick:e=>{e.preventDefault();onPlan();}},'Plan')),

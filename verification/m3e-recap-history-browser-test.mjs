@@ -341,8 +341,24 @@ try{
         if(!due.entered||!due.due){reviewRelease();throw Error(JSON.stringify(due));}
         stale.unmount();reviewRelease();await alert;
         const beforeAck=await store.read();
+        const beforeDue=await cold.reviewClock();
+        if(beforeDue.status!=='workout_clock_ready'||!beforeDue.restAlert)
+            throw Error('Exact due clock unavailable before ack: '+JSON.stringify({status:beforeDue.status,reason:beforeDue.reason,
+                workspaceRevision:beforeAck.revision,adapterRevision:b.screen.workspaceRevision,ack:beforeAck.restAlertAcknowledgedId??null}));
+        const attempts=[];
+        b.ctx={...b.ctx,session:{...cold,acknowledgeRestAlert:async q=>{
+            const result=await cold.acknowledgeRestAlert(q);
+            attempts.push({status:result.status,reason:result.reason,detail:result.detail});
+            return result;
+        }}};
         await b.restAlert();await b.restAlert();
         const final=await store.read(),afterAck=await cold.reviewClock();
+        if(delivered!==1||final.revision!==beforeAck.revision+1||afterAck.status!=='workout_clock_ready'||afterAck.restAlert||
+            final.restAlertAcknowledgedId!==beforeDue.restAlert.id)
+            throw Error('Durable rest alert acceptance: '+JSON.stringify({attempts,delivered,delta:final.revision-beforeAck.revision,
+                adapterRevision:b.screen.workspaceRevision,adapterWorkoutRevision:b.active?.revision,projectionStatus:b.clockProjection?.status,
+                projectionReason:b.clockProjection?.reason,afterStatus:afterAck.status,afterReason:afterAck.reason,
+                ackMatches:final.restAlertAcknowledgedId===beforeDue.restAlert.id,afterDue:!!afterAck.restAlert}));
         b.unmount();
         return {oneEvent:calls===1,duplicate:duplicate.status,busyNotSuccess,
             performed:after.activeWorkout.rows.filter(r=>r.status==='performed'&&r.kind==='working').length,

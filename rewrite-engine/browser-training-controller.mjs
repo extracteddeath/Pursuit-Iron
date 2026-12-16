@@ -1011,7 +1011,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             // byte-equivalent workspace fingerprint. A revision alone is not
             // evidence: imported/corrupted history at the same revision misses.
             const snapshotKey=await fingerprint(w);
-            if(loggerHistoryCache?.snapshotKey===snapshotKey)return {...clone(loggerHistoryCache.result),performanceReplays:0,replayedVisits:0,reusedVisits:0,examined:0,cacheHit:true};
+            if(loggerHistoryCache?.snapshotKey===snapshotKey)return {...clone(loggerHistoryCache.result),performanceReplays:0,replayedVisits:0,reusedVisits:0,retainedReplayStates:0,examined:0,cacheHit:true};
             const restored=restoreWorkout(active);
             if(restored.status!=='session_ready'||JSON.stringify(restored.state)!==JSON.stringify(active))
                 return refused('ACTIVE_WORKOUT_REPLAY_REQUIRED');
@@ -1031,9 +1031,22 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                 new Set(snapshots.map(x=>x.workoutId)).size!==snapshots.length)return refused('INVALID_LOGGER_HISTORY');
             if(!scopes.length)return {status:'logger_history_ready',workspaceRevision,workoutId,workoutRevision,byScope,
                 examined:0,replayedVisits:0,performanceReplays:0,mayAutoApply:false};
+            // Select only the raw candidates for the four most recent visits
+            // per scope. They are not trusted until the full replay succeeds.
+            // This bounds retained replay state even for years of one lift.
+            const ordered=[...snapshots].sort((a,b)=>b.finishedAt-a.finishedAt||a.workoutId.localeCompare(b.workoutId));
+            const counts=new Map(scopes.map(scope=>[scope,0])),candidateIds=new Set();
+            for(const snapshot of ordered){
+                if(!counts.size)break;
+                const matches=new Set(snapshot.rows.filter(r=>r.kind==='working'&&r.status==='performed').map(exact));
+                for(const scope of matches)if(counts.has(scope)){
+                    candidateIds.add(snapshot.workoutId);
+                    const n=counts.get(scope)+1;if(n===4)counts.delete(scope);else counts.set(scope,n);
+                }
+            }
             const replayed=new Map();
             const perf=reviewScheduledPerformance(w,undefined,(snapshot,state)=>{
-                if(state.rows.some(r=>r.kind==='working'&&r.status==='performed'&&Object.hasOwn(byScope,exact(r))))replayed.set(snapshot.workoutId,state);
+                if(candidateIds.has(snapshot.workoutId))replayed.set(snapshot.workoutId,state);
             });
             const complete=perf.status==='performance_review'&&perf.historyCoverage?.scope==='available_replay_history';
             if(complete)for(const scope of scopes){
@@ -1041,7 +1054,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                 if(Number.isFinite(value)&&value>0)byScope[scope].best=value/100;
             }
             const wanted=new Set(scopes);let examined=0,replayedVisits=0,reusedVisits=0;
-            for(const snapshot of [...snapshots].sort((a,b)=>b.finishedAt-a.finishedAt||a.workoutId.localeCompare(b.workoutId))){
+            for(const snapshot of ordered){
                 if(!wanted.size)break;
                 examined++;
                 if(!snapshot.rows.some(r=>r.kind==='working'&&r.status==='performed'&&wanted.has(exact(r))))continue;
@@ -1059,7 +1072,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                 }
             }
             const result={status:'logger_history_ready',workspaceRevision,workoutId,workoutRevision,byScope,
-                examined,replayedVisits,reusedVisits,performanceReplays:1,historyCoverage:perf.historyCoverage??null,mayAutoApply:false};
+                examined,replayedVisits,reusedVisits,retainedReplayStates:replayed.size,performanceReplays:1,historyCoverage:perf.historyCoverage??null,mayAutoApply:false};
             loggerHistoryCache={snapshotKey,result:clone(result)};
             return result;
         },

@@ -917,5 +917,100 @@ try{
         })));}
     finally{await page.evaluate(()=>{const d=globalThis.__actualProposal;if(d){d.root.unmount();d.host.remove();}});}
 
+
+    // Independently constructed finite and continuous plans. Exercise actual
+    // Program controls, review/commit, exact receipts and stale source refusal.
+    for(const continuous of [false,true]){
+        try{
+            await page.evaluate(async continuous=>{
+                const {construction,preferences,accept}=await import('/rewrite-engine/volume-experiment-pilot.mjs');
+                const {reviewPlanOperation,fingerprint}=await import('/rewrite-engine/plan-operations.mjs');
+                const {continuousPreset}=await import('/rewrite-engine/continuous-policy.mjs');
+                const {createBrowserTrainingController}=await import('/rewrite-engine/browser-training-controller.mjs');
+                const {createTrainingScreenSession}=await import('/rewrite-engine/browser-training-screen.mjs');
+                const {NextApp}=await import('/ui-next/app.js'),{createElement}=await import('react'),{createRoot}=await import('react-dom/client');
+                const empty={revision:0,plans:[],history:[],coachingReceipts:[],finishedWorkouts:[],activeWorkout:null};
+                const rv=await reviewPlanOperation(empty,{operation:continuous?'create_continuous':'create_program',expectedWorkspaceRevision:0,
+                    targetPolicyVersion:'rewrite-v1',newPlanId:'editor-fixture',preferences,construction:construction('editor',2),calendar:{},recordConstructionRecipe:true,
+                    ...(continuous?{configuration:continuousPreset('auto_coach').configuration}:{})});
+                if(rv.status!=='operation_review')throw Error(JSON.stringify(rv));
+                const made=await accept(empty,rv);
+                if(made.status!=='operation_applied_for_persistence')throw Error(JSON.stringify(made));
+                const base=structuredClone(made.workspace);let w=structuredClone(base),writes=0,serial=0;
+                const store={read:async()=>structuredClone(w),compareAndSwap:async(q,next)=>{
+                    if(q.revision!==w.revision||q.fingerprint!==await fingerprint(w))return false;
+                    w=structuredClone(next);writes++;return true;}};
+                const open=()=>createTrainingScreenSession(createBrowserTrainingController(store),{
+                    today:()=> '2026-12-16',clock:()=>({wallMs:Date.parse('2026-12-16T12:00Z'),timebaseId:'program-editor',elapsedMs:0}),
+                    newId:()=> 'editor-'+(++serial)});
+                const session=open(),host=document.createElement('div');host.id='actual-program-editor-mount';document.body.append(host);
+                const root=createRoot(host);globalThis.__actualEditor={base,store,session,open,host,root,writes:()=>writes};
+                root.render(createElement(NextApp,{session,initial:await session.read(),initialRoute:'ProgramEditor'}));
+            },continuous);
+            const host='#actual-program-editor-mount';
+            await page.waitForSelector(host+' [data-program-editor]');
+            const click=async selector=>{await page.waitForSelector(host+' '+selector);await page.click(host+' '+selector);};
+            const button=async text=>page.evaluate(text=>{
+                const b=[...document.querySelectorAll('#actual-program-editor-mount button')].find(b=>!b.disabled&&b.textContent.trim()===text);
+                if(!b)throw Error('Missing button '+text);b.click();
+            },text);
+            // Rest-only edit on both planned weeks. No prescription is fabricated.
+            await click('[data-slot="upper:db_curl"]');
+            await click('[aria-label="More Rest"]:not(:disabled)');
+            await button('Done');
+            // Separate slot for method-only change; preserve every load/rep target.
+            await click('[data-slot="upper:overhead_cable_triceps"]');
+            const method=await page.evaluate(()=>{
+                const g=document.querySelector('#actual-program-editor-mount [aria-label="Progression"]');
+                const b=g?.querySelector('button[aria-checked="false"]');
+                if(!b)throw Error('No alternative progression method');const label=b.textContent.trim();b.click();return label;
+            });
+            await button('Done');
+            await click('[data-review]:not(:disabled)');
+            await page.waitForSelector(host+' [data-save]:not(:disabled)');
+            const before=await page.evaluate(()=>globalThis.__actualEditor.writes());assert.equal(before,0);
+            await click('[data-save]:not(:disabled)');
+            await page.waitForSelector(host+' [data-undo]',{timeout:90000});
+            const accepted=await page.evaluate(async()=>{
+                const d=globalThis.__actualEditor,w=await d.store.read(),p=w.plans[0],base=d.base.plans[0];
+                return {writes:d.writes(),rest:p.weeks.map(x=>x.sessions[0].exercises.find(e=>e.slotId==='upper:db_curl').prescription.restSeconds),
+                    methods:p.weeks.map(x=>x.sessions[0].exercises.find(e=>e.slotId==='upper:overhead_cable_triceps').prescription.progressionMethod),
+                    previousMethods:base.weeks.map(x=>x.sessions[0].exercises.find(e=>e.slotId==='upper:overhead_cable_triceps').prescription.progressionMethod),
+                    audits:p.weeks.every(x=>x.audit.status==='pass'),history:JSON.stringify(w.finishedWorkouts)===JSON.stringify(d.base.finishedWorkouts),
+                    journal:w.operationJournal.filter(x=>x.kind==='commit').map(x=>x.operation)};
+            });
+            assert.equal(accepted.writes,continuous?4:1);assert.deepEqual(accepted.rest,[105,105]);
+            assert.ok(accepted.methods.every((m,i)=>m!==accepted.previousMethods[i]));assert.equal(accepted.methods[0],accepted.methods[1]);
+            assert.equal(accepted.audits,true);assert.equal(accepted.history,true);
+            assert.equal(accepted.journal.at(-1),continuous?'edit_program_prescription':'edit_program_batch');
+            await click('[data-undo]');
+            await page.waitForFunction(n=>globalThis.__actualEditor.writes()===n,{timeout:30000},accepted.writes+1);
+            const undone=await page.evaluate(async()=>{
+                const d=globalThis.__actualEditor,w=await d.store.read(),u=w.operationJournal.at(-1),c=w.operationJournal.at(-2);
+                return {exact:u.kind==='undo'&&u.commitId===c.id,restored:JSON.stringify(w.plans[0].weeks)===JSON.stringify(d.base.plans[0].weeks)};
+            });
+            assert.equal(undone.exact,true);assert.equal(undone.restored,!continuous);
+            // Stage another rest change then commit an unrelated reviewed rename
+            // through an independent session, without refreshing the mounted view.
+            await click('[data-slot="upper:db_curl"]');await click('[aria-label="More Rest"]:not(:disabled)');await button('Done');
+            await click('[data-review]:not(:disabled)');
+            const external=await page.evaluate(async()=>{
+                const d=globalThis.__actualEditor,s=d.open(),cur=await s.read();
+                const r=await s.reviewPlanSettings({workspaceRevision:cur.workspaceRevision,kind:'rename_program',programName:'Independent rename'});
+                if(r.status!=='operation_review')throw Error(JSON.stringify(r));
+                const a=await s.acceptPlanSettings({accepted:true,fingerprint:r.approvalFingerprint});return a.status;
+            });assert.equal(external,'transaction_committed');
+            // Save must either be disabled or refuse the stale source without a write.
+            await page.evaluate(()=>document.querySelector('#actual-program-editor-mount [data-save]:not(:disabled)')?.click());
+            await page.waitForFunction(()=>document.querySelector('#actual-program-editor-mount')?.innerText.includes('Program changed')||
+                document.querySelector('#actual-program-editor-mount')?.innerText.includes('The program changed')||
+                document.querySelector('#actual-program-editor-mount [data-save]')?.disabled,{timeout:30000});
+            assert.equal(await page.evaluate(()=>globalThis.__actualEditor.writes()),accepted.writes+2);
+            console.log('M3E_MOUNTED_PROGRAM_EDITOR',JSON.stringify({continuous,method,accepted,undone,staleRefused:true}));
+        }catch(error){journeyFailures.push('Program editor '+continuous+': '+String(error));console.error('M3E_PROGRAM_EDITOR_FAILURE',continuous,String(error),error.stack);
+            console.error('M3E_PROGRAM_EDITOR_DIAGNOSTIC',JSON.stringify(await page.evaluate(()=>({text:globalThis.__actualEditor?.host?.innerText.slice(-4500),writes:globalThis.__actualEditor?.writes()}))));}
+        finally{await page.evaluate(()=>{const d=globalThis.__actualEditor;if(d){d.root.unmount();d.host.remove();delete globalThis.__actualEditor;}});}
+    }
+
     if(journeyFailures.length)throw Error(journeyFailures.join('\n'));
 }finally{await browser?.close();await new Promise(r=>server.close(r));}

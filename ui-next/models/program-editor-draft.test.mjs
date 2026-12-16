@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {draftCovers,draftEntry,draftTarget,putProgramDraft,changeDraftScope,exactProgramEditDiff,programDraftSourceMatches,programDraftPreview} from './program-editor-draft.mjs';
+import {draftCovers,draftEntry,draftTarget,putProgramDraft,changeDraftScope,exactProgramEditDiff,programDraftSourceMatches,programDraftPreview,remainingProgramDrafts} from './program-editor-draft.mjs';
 
 const row=(sets,rir,exerciseId='curl')=>({slotId:'slot',exerciseId,sets,prescription:{reps:[8,12],rir,restSeconds:90,progressionMethod:'double'}});
 const block=[row(3,3),row(4,2),row(5,1)].map((e,i)=>({id:'w'+i,sessions:[{dayId:'d1',exercises:[e]}]}));
@@ -49,4 +49,24 @@ test('review preview exposes phase-specific exact requests, floors and unavailab
     const replaced=phaseBlock.map((w,i)=>i===2?{...w,sessions:[{dayId:'d1',exercises:[row(5,1,'replacement')]}]}:w);
     assert.equal(programDraftPreview(ds[0],replaced)[2].status,'unavailable');
     console.log('M3E_PROGRAM_PHASE_PREVIEW',JSON.stringify({weeks:3,phases:2,relative:true,floorDisclosed:true,replacedUnavailable:true,noApproval:true}));
+});
+
+test('partial saves retain only outstanding exact week-local fields, not committed relative targets',()=>{
+    const ds=putProgramDraft([],block,block[0],'d1',e(0),{sets:4,rest:120,method:'dynamic'},'Curl');
+    const committed=structuredClone(block);
+    committed[0].sessions[0].exercises[0].sets=4;
+    committed[0].sessions[0].exercises[0].prescription.restSeconds=120;
+    committed[0].sessions[0].exercises[0].prescription.progressionMethod='dynamic';
+    committed[1].sessions[0].exercises[0].sets=5;
+    committed[1].sessions[0].exercises[0].prescription.progressionMethod='dynamic';
+    const left=remainingProgramDrafts(ds,block,committed,(_,w)=>'refused '+w.id);
+    assert.deepEqual(left.map(d=>[d.weekId,d.scope,d.values]),[['w1','week',{rest:120}],['w2','week',{sets:6,rest:120,method:'dynamic'}]]);
+    assert.equal(draftTarget(left[0],committed,committed[1],committed[1].sessions[0].exercises[0]).sets,5);
+    assert.equal(draftTarget(left[1],committed,committed[2],committed[2].sessions[0].exercises[0]).sets,6);
+    assert.equal(draftTarget(left[1],committed,committed[2],row(5,1,'replacement')),null);
+    const all=structuredClone(committed);all[1].sessions[0].exercises[0].prescription.restSeconds=120;
+    all[2].sessions[0].exercises[0].sets=6;all[2].sessions[0].exercises[0].prescription.restSeconds=120;
+    all[2].sessions[0].exercises[0].prescription.progressionMethod='dynamic';
+    assert.deepEqual(remainingProgramDrafts(left,committed,all),[]);
+    console.log('M3E_PROGRAM_PARTIAL_RESIDUAL',JSON.stringify({savedRemoved:true,partialFieldsRetained:true,relativeNotReapplied:true,identityProtected:true,retryClears:true}));
 });

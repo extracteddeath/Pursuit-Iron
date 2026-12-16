@@ -442,5 +442,16 @@ test('premium what-if uses actual finite batch audits, never commits or returns 
     },compareAndSwap:async()=>{writes++;return false;}});
     const changed=await changedController.readProgramScenario({workspaceRevision:w.revision,planId:p.id,planRevision:p.revision,steps});
     assert.equal(changed.reason,'PROGRAM_SCENARIO_SOURCE_CHANGED');assert.equal(writes,0);
+    // The passive Today read cannot block a navigation or another screen read.
+    let release,entered;const held=new Promise(r=>{release=r;}),started=new Promise(r=>{entered=r;});
+    const actual=createBrowserTrainingController(store);
+    const delayed=createTrainingScreenSession({...actual,readTodayOutlook:async q=>{entered();await held;return actual.readTodayOutlook(q);}},
+        {today:()=> '2026-12-16',clock:()=>({wallMs:Date.parse('2026-12-16T12:00Z'),timebaseId:'premium-delayed',elapsedMs:0}),newId:()=> 'premium-delayed-1'});
+    await delayed.read();
+    const passive=delayed.readTodayOutlook(outlookRequest);await started;
+    const navigationRead=await delayed.read();release();
+    assert.equal(navigationRead.status,'training_screen_ready');
+    assert.equal((await passive).status,'today_outlook_ready');assert.equal(writes,0);
+    console.log('M3E_PREMIUM_TODAY_NONBLOCKING',JSON.stringify({navigationReady:true,actualOutlookReady:true,writes}));
     console.log('M3E_PREMIUM_PROGRAM_SCENARIO',JSON.stringify({weeks:result.weeks.map(x=>({week:x.absoluteWeek,delta:x.delta})),sameActualReview:true,noApprovalToken:true,invalidRefused:true,staleRefused:true,writes}));
 });

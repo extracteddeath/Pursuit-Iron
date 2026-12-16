@@ -195,3 +195,20 @@ test('Today readiness insight binds to exact revision, plan, session and civil d
     assert.equal(todayModel(screen,evidence).state,'start');
     console.log('M3E_TODAY_READINESS_IDENTITY',JSON.stringify({exact:true,staleRefused:5,eligibilityPreserved:true}));
 });
+
+test('logger strength uses canonical single, eligible actual sets and bounded draft effort',async()=>{
+    const {loggerDraftEstimate,loggerActualEstimate,loggerDraftRir}=await import('./logger-strength.mjs');
+    assert.equal(loggerDraftEstimate(100,1),100);
+    assert.equal(loggerDraftEstimate(100,10),133.33);
+    for(const [w,r] of [[100,11],[100,1.5],[0,5],['',5],[100.001,5]])assert.equal(loggerDraftEstimate(w,r),null);
+    const row={id:'r',kind:'working',status:'performed',identity:{exerciseId:'barbell_bench',gymId:'g',equipmentInstanceId:'b',attachmentId:'none'},
+        target:{unit:'lb'},actual:{load:100,reps:1,unit:'lb',rir:0}};
+    assert.equal(loggerActualEstimate(row),100);
+    for(const actual of [{pain:true},{interrupted:true},{techniqueBreakdown:true},{nonComparable:true},{reps:11},{unit:'kg'}])
+        assert.equal(loggerActualEstimate({...row,actual:{...row.actual,...actual}}),null);
+    assert.equal(loggerActualEstimate({...row,manualSupplementalSet:true}),null);
+    assert.deepEqual(loggerDraftRir(100,100,1),{possiblePR:false,estimate:100,rir:0});
+    assert.equal(loggerDraftRir(200,50,5),null);
+    assert.equal(loggerDraftRir(100,101,1).possiblePR,true);
+    console.log('M3E_LOGGER_CANONICAL_ESTIMATE',JSON.stringify({single:100,tenReps:133.33,highRepsRefused:true,ineligibleActualRefused:true,boundedEffort:true}));
+});

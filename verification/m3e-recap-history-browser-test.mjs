@@ -679,11 +679,26 @@ try{
         if(!['training_screen_ready','training_screen_selection_required'].includes(screen.status)||!screen.freestyleView?.activeWorkout&&!screen.view?.activeWorkout)
             throw Error('Independent logger screen unavailable: '+JSON.stringify({status:screen.status,reason:screen.reason}));
         let entered,release;const reached=new Promise(r=>entered=r),hold=new Promise(r=>release=r);
-        const traced={...k.session,event:async q=>{const result=await k.session.event(q);entered(result);await hold;return result;}};
+        // A transient busy refusal is NOT a durable edit acknowledgement.
+        // Let the real adapter retry that refusal before holding the
+        // first terminal response. Otherwise the test itself stalls the
+        // retry while incorrectly calling a busy response a commit.
+        let pendingAttempts=0,terminalAttempts=0;
+        const traced={...k.session,event:async q=>{
+            const result=await k.session.event(q);
+            if(result?.reason==='TRAINING_COMMAND_PENDING'){pendingAttempts++;return result;}
+            terminalAttempts++;entered(result);await hold;return result;
+        }};
         const a=new WorkoutAdapter({session:traced,screen,params:{},refresh:readReady});
         const before=await k.store.read(),row=before.activeWorkout.rows.filter(r=>r.kind==='working').at(-1);
         a.setDraft(row,{w:'10'});k.advance();
-        a.renderVals().sets.find(s=>s.label==='2').tap();
+        const tap=a.renderVals().sets.find(s=>s.label==='2').tap;
+        // Real session contention, not a synthetic return value. read()
+        // acquires the command lane synchronously until its async read
+        // settles. The first tap must receive PENDING without writing.
+        const competingRead=k.session.read();
+        tap();
+        await competingRead;
         const applied=await reached;
         if(applied.status!=='training_ready'){release();throw Error(JSON.stringify(applied));}
         a.setDraft(row,{w:'5'});
@@ -692,7 +707,10 @@ try{
         const after=await k.store.read(),v=a.renderVals().sets.find(s=>s.label==='2');
         const result={committed:after.activeWorkout.rows.filter(r=>r.kind==='working').at(-1).actual.load,
             draft:v.w,reps:v.r,label:v.logLbl,revisionDelta:after.revision-before.revision,busy:!!(a.busy||a.eventBusy)};
-        a.unmount();return result;
+        a.unmount();
+        if(pendingAttempts<1||terminalAttempts!==1)throw Error('Actual command contention not demonstrated '+JSON.stringify({pendingAttempts,terminalAttempts}));
+        console.log('M3E_LOGGER_REAL_COMMAND_CONTENTION',JSON.stringify({pendingAttempts,terminalAttempts,oneCommit:result.revisionDelta===1,newerDraft:result.draft==='5'}));
+        return result;
     });
     assert.deepEqual(race,{committed:10,draft:'5',reps:'7',label:'Save',revisionDelta:1,busy:false});
     console.log('M3E_LOGGER_NEWER_DRAFT_OWNERSHIP',JSON.stringify(race));

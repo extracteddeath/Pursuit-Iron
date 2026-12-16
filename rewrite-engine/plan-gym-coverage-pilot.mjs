@@ -21,6 +21,11 @@ export async function runPlanGymCoveragePilot(){
         [movement('db_curl','A','db'),movement('overhead_cable_triceps','T','cable')]),
         gym('travel',[stock('deferred',{kind:'deferred',unit:null,scope:'travel:db',convention:'dumbbell_per_hand'})],
         [movement('db_curl','B','deferred')])];
+    // A second, known-unit travel machine is a reviewable choice, not
+    // permission to count the default's deferred dose as registered.
+    gyms[1].stocks.push(stock('travel-known',known('kg')));
+    gyms[1].movements[0].variants.push({id:'C',label:'Metric alternate',stockId:'travel-known',active:true,attachments:['none'],defaultAttachmentId:'none'});
+    gyms[1].movements[0].variants.push({id:'D',label:'Archived alternate',stockId:'travel-known',active:false,attachments:['none'],defaultAttachmentId:'none'});
     const change={operationId:'gym-fit-registry',expectedWorkspaceRevision:base.revision,expectedRegistryRevision:0,gyms,defaultGymId:'travel'};
     const review=await reviewGymRegistryUpdate(base,change);
     assert(review.status==='gym_registry_review','registry review '+JSON.stringify(review));
@@ -33,11 +38,17 @@ export async function runPlanGymCoveragePilot(){
     assert(result.status==='plan_gym_coverage_ready'&&home?.dose.registered===8&&travel?.dose.confirm_loads===4&&travel.dose.setup_required===4,'coverage '+JSON.stringify(result));
     assert(travel.isDefault&&travel.days[0].rows.find(x=>x.exerciseId==='db_curl').setup.unit===null,'unknown unit');
     assert(result.requiresWorkoutReview&&result.loadTransfer==='REVIEW_SEPARATELY'&&!result.mayAutoApply,'review only');
+    const alternate=travel.days[0].rows.find(x=>x.exerciseId==='db_curl').alternateSetups;
+    assert(alternate.length===1&&alternate[0].state==='registered'&&alternate[0].setup.equipmentInstanceId==='C'&&alternate[0].setup.unit==='kg','exact alternate '+JSON.stringify(alternate));
+    assert(travel.dose.registered===0&&travel.dose.confirm_loads===4,'no implicit selection');
     assert(JSON.stringify(reviewPlanGymCoverage(JSON.parse(before),q))===JSON.stringify(result),'cold exact');
     assert((await controller.readPlanGymCoverage({...q,workspaceRevision:q.workspaceRevision-1})).status==='plan_gym_coverage_unresolved','stale');
     assert(reviewPlanGymCoverage({...w,activeWorkout:{}},q).status==='plan_gym_coverage_unresolved','active');
     const changed=structuredClone(w);changed.plans[0].weeks[0].sessions[0].exercises[0].sets=0;
     assert(reviewPlanGymCoverage(changed,q).status==='plan_gym_coverage_unresolved','invalid dose');
+    const positiveTamper=structuredClone(w);positiveTamper.plans[0].weeks[0].sessions[0].exercises[0].sets++;
+    assert(reviewPlanGymCoverage(positiveTamper,q).reason==='PLAN_GYM_COVERAGE_DOSE_AUDIT_MISMATCH','positive dose tamper');
+    console.log('M3E_PLAN_GYM_ALTERNATE_BINDINGS',JSON.stringify({registeredAlternate:'C',archivedRefused:true,defaultStillDeferred:true,positiveDoseTamperRefused:true,mayAutoApply:false}));
     let reads=0;
     const racing=createBrowserTrainingController({read:async()=>{reads++;const x=structuredClone(w);if(reads>1)x.history.push({changed:true});return x;},compareAndSwap:async()=>{throw Error('Unexpected write');}});
     assert((await racing.readPlanGymCoverage(q)).reason==='PLAN_GYM_COVERAGE_SOURCE_CHANGED','same revision changed');

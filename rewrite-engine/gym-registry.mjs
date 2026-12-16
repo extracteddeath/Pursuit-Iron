@@ -377,6 +377,9 @@ export function reviewPlanGymCoverage(workspace,request={}){
             !Array.isArray(s.exercises)||!s.exercises.length||s.exercises.length>100||
             !unique(s.exercises,e=>e?.slotId)||s.exercises.some(e=>!key(e?.slotId)||!key(e.exerciseId)||!int(e.sets,1,100))))
         return refuse('EXACT_PLANNED_GYM_COVERAGE_SCOPE_REQUIRED');
+    const plannedSets=week.sessions.reduce((n,s)=>n+s.exercises.reduce((sum,e)=>sum+e.sets,0),0);
+    if(week.audit?.status!=='pass'||week.audit.workingSets!==plannedSets)
+        return refuse('PLAN_GYM_COVERAGE_DOSE_AUDIT_MISMATCH');
     const saved=readGymRegistry(workspace);
     if(saved.status!=='gym_registry_ready')return refuse(saved.reason);
     const gyms=saved.registry.gyms.filter(g=>g.active);
@@ -386,22 +389,34 @@ export function reviewPlanGymCoverage(workspace,request={}){
         for(const session of week.sessions){
             const rows=[];
             for(const ex of session.exercises){
-                const binding=resolveBinding(saved.registry,{slotId:ex.slotId,exerciseId:ex.exerciseId,gymId:gym.id});
                 const convention=ex.prescription?.legacyLoadingConvention??(ex.prescription?.loadingMode==='bodyweight'?'bodyweight':null);
-                let state='setup_required',reason=binding.reason??null,setup=null;
-                if(['gym_binding_ready','gym_binding_deferred'].includes(binding.status)){
-                    const b=binding.binding,stock={id:binding.stockId,inventory:b.inventory};
-                    const deferred=binding.status==='gym_binding_deferred';
-                    const compatible=deferred?deferredStockCompatible(stock,convention?[convention]:[]):
-                        !convention||legacyStockCompatible(stock,[convention]);
-                    if(!compatible){state='stock_incompatible';reason='LOAD_CONVENTION_OR_STOCK_MISMATCH';}
-                    else{
-                        state=deferred?'confirm_loads':'registered';reason=deferred?binding.reason:null;
-                        setup={gymId:b.gymId,equipmentInstanceId:b.equipmentInstanceId,attachmentId:b.attachmentId,
-                            unit:b.inventory.unit,requiresLoadConfirmation:deferred};
+                const describe=binding=>{
+                    let state='setup_required',reason=binding.reason??null,setup=null;
+                    if(['gym_binding_ready','gym_binding_deferred'].includes(binding.status)){
+                        const b=binding.binding,stock={id:binding.stockId,inventory:b.inventory};
+                        const deferred=binding.status==='gym_binding_deferred';
+                        const compatible=deferred?deferredStockCompatible(stock,convention?[convention]:[]):
+                            !convention||legacyStockCompatible(stock,[convention]);
+                        if(!compatible){state='stock_incompatible';reason='LOAD_CONVENTION_OR_STOCK_MISMATCH';}
+                        else{
+                            state=deferred?'confirm_loads':'registered';reason=deferred?binding.reason:null;
+                            setup={gymId:b.gymId,equipmentInstanceId:b.equipmentInstanceId,attachmentId:b.attachmentId,
+                                unit:b.inventory.unit,requiresLoadConfirmation:deferred};
+                        }
                     }
-                }
-                rows.push({slotId:ex.slotId,exerciseId:ex.exerciseId,workingSets:ex.sets,state,reason,setup});
+                    return {state,reason,setup};
+                };
+                const request={slotId:ex.slotId,exerciseId:ex.exerciseId,gymId:gym.id};
+                const primary=describe(resolveBinding(saved.registry,request));
+                const movement=gym.movements.find(m=>m.exerciseId===ex.exerciseId);
+                // Show compatible non-default machines for the same slot.
+                // They are choices only, not additional covered sets, and
+                // cannot supply load/percentage approval or change default.
+                const alternateSetups=(movement?.variants??[]).filter(v=>v.active&&v.id!==movement.defaultId)
+                    .map(v=>({equipmentLabel:v.label,...registeredSetupMetadata(v),...describe(resolveBinding(saved.registry,
+                        {...request,equipmentInstanceId:v.id}))}))
+                    .filter(x=>x.setup!==null);
+                rows.push({slotId:ex.slotId,exerciseId:ex.exerciseId,workingSets:ex.sets,...primary,alternateSetups});
             }
             const dose={registered:0,confirm_loads:0,setup_required:0,stock_incompatible:0};
             for(const row of rows)dose[row.state]+=row.workingSets;

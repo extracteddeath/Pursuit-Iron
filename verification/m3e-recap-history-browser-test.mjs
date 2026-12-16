@@ -839,17 +839,20 @@ try{
     finally{await page.evaluate(()=>{const d=globalThis.__advancedBuilder;if(d){d.root.unmount();d.host.remove();d.configureBuilderDraft(null);}});}
 
 
-    try{
+    for(const reviewedDuration of [false,true])try{
         // Real scheduled workouts from the established volume fixture, not
         // fabricated Coach data. Mount the proposal against its actual session.
-        await page.evaluate(async()=>{
-            const {createVolumeFixtureBaseline}=await import('/rewrite-engine/volume-experiment-pilot.mjs');
+        await page.evaluate(async reviewedDuration=>{
+            const {createVolumeFixtureBaseline,preferences}=await import('/rewrite-engine/volume-experiment-pilot.mjs');
+            const {reviewCoachPhaseStrategy}=await import('/rewrite-engine/coach-phase.mjs');
             const {createBrowserTrainingController}=await import('/rewrite-engine/browser-training-controller.mjs');
             const {createTrainingScreenSession}=await import('/rewrite-engine/browser-training-screen.mjs');
             const {fingerprint}=await import('/rewrite-engine/plan-operations.mjs');
             const {NextApp}=await import('/ui-next/app.js');
             const {createElement}=await import('react'),{createRoot}=await import('react-dom/client');
-            const {workspace:baseline}=await createVolumeFixtureBaseline({revision:0,plans:[],history:[],coachingReceipts:[],finishedWorkouts:[],activeWorkout:null});
+            const strategy=reviewCoachPhaseStrategy('hypertrophy',[{phase:'hypertrophy_accumulation',weeks:5}]);
+            const {workspace:baseline}=await createVolumeFixtureBaseline({revision:0,plans:[],history:[],coachingReceipts:[],finishedWorkouts:[],activeWorkout:null},async()=>{},
+                reviewedDuration?{reviewedPreferences:{...preferences,goal:'hypertrophy',phaseStrategy:strategy.phaseStrategy}}:{});
             let w=structuredClone(baseline),writes=0,serial=0,last=null,reviewCalls=0,unboundReads=0;
             const store={read:async()=>structuredClone(w),compareAndSwap:async(q,next)=>{
                 if(q.revision!==w.revision||q.fingerprint!==await fingerprint(w))return false;
@@ -862,7 +865,7 @@ try{
             const host=document.createElement('div');host.id='actual-coach-proposal-mount';document.body.append(host);
             const root=createRoot(host);root.render(createElement(NextApp,{session,initial:await session.read(),initialRoute:'CoachProposal'}));
             globalThis.__actualProposal={baseline,store,open,host,root,read:()=>({last,reviewCalls,unboundReads,writes})};
-        });
+        },reviewedDuration);
         await page.waitForFunction(()=>globalThis.__actualProposal?.read().last?.status==='renewal_review_ready',{timeout:90000});
         await page.waitForFunction(()=>document.querySelector('#actual-coach-proposal-mount')?.innerText.includes('Volume evidence: 4 workouts'),{timeout:30000});
         const drafted=await page.evaluate(async()=>{
@@ -893,6 +896,12 @@ try{
         assert.equal(phaseDecision.action,'review_maintain_structure');assert.equal(phaseDecision.mayAutoApply,false);
         assert.equal(phaseDecision.explanation,true);assert.equal(phaseDecision.comparable,true);
         console.log('M3E_COACH_PHASE_DECISION',JSON.stringify(phaseDecision));
+        if(reviewedDuration){
+            const duration=await page.evaluate(()=>({context:globalThis.__actualProposal.read().last.decisionContext.phaseSelection.duration,
+                rendered:globalThis.__actualProposal.host.innerText.includes('4 of 5 productive weeks completed. 1 more before the next phase can be reviewed.'),writes:globalThis.__actualProposal.read().writes}));
+            assert.deepEqual(duration,{context:{phase:'hypertrophy_accumulation',productiveWeeks:4,requiredWeeks:5,remainingWeeks:1},rendered:true,writes:0});
+            console.log('M3E_MOUNTED_COACH_PHASE_DURATION',JSON.stringify(duration));
+        }
         await page.evaluate(()=>[...document.querySelectorAll('#actual-coach-proposal-mount button')].find(b=>b.textContent.trim()==='Details').click());
         await page.waitForFunction(()=>document.querySelector('#actual-coach-proposal-mount')?.innerText.includes('PER EXERCISE'));
         await page.evaluate(()=>[...document.querySelectorAll('#actual-coach-proposal-mount button')].find(b=>b.textContent.trim()==='Summary').click());

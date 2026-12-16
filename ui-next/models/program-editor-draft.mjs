@@ -185,6 +185,20 @@ function exactScenarioWeekEvidence(w,steps,changes){
             }
         }
     }
+    const capacity=w.capacity;
+    if(capacity?.meaning!=='saved_construction_limits_not_recovery_capacity'||!Array.isArray(capacity.days)||!Array.isArray(capacity.direct)||
+        capacity.days.length!==b.days.length||new Set(capacity.days.map(d=>d.dayId)).size!==b.days.length||
+        capacity.direct.length!==shared.length||new Set(capacity.direct.map(t=>t.id)).size!==shared.length)return false;
+    for(const day of capacity.days){
+        const before=b.days.find(d=>d.dayId===day.dayId),after=a.days.find(d=>d.dayId===day.dayId);
+        if(!before||!after||!valid(day.maximumSeconds)||day.maximumSeconds<1||!valid(day.beforeRemainingSeconds)||!valid(day.afterRemainingSeconds)||
+            day.maximumSeconds-before.auditedPlannedSeconds!==day.beforeRemainingSeconds||day.maximumSeconds-after.auditedPlannedSeconds!==day.afterRemainingSeconds)return false;
+    }
+    for(const target of capacity.direct){
+        if(!shared.includes(target.id)||!['min','preferred','max','before','after'].every(k=>valid(target[k]))||
+            target.min>target.preferred||target.preferred>target.max||target.before!==b.directMilliSets[target.id]||target.after!==a.directMilliSets[target.id]||
+            target.before<target.min||target.before>target.max||target.after<target.min||target.after>target.max)return false;
+    }
     return total===a.workingSets&&a.days.every(y=>states.get(y.dayId)?.workingSets===y.workingSets&&
         states.get(y.dayId)?.auditedPlannedSeconds===y.auditedPlannedSeconds)&&shared.every(k=>direct[k]===a.directMilliSets[k])&&steps.every(s=>{
         const edit=s.prescriptionEdit??s.restEdit;

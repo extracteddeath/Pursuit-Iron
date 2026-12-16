@@ -116,6 +116,7 @@ test('exact sandbox model preserves ordered draft scope and refuses mismatched s
     const changes=steps.map(s=>({kind:'program_rest',...s.restEdit,to:s.restEdit.restSeconds,previousSets:3,proposedSets:3,beforeSeconds:300,afterSeconds:330}));
     const weeks=block.map((w,i)=>({weekId:w.id,absoluteWeek:i+1,before:{workingSets:3,auditedPlannedSeconds:300,days:[{dayId:'d1',auditedPlannedSeconds:300,workingSets:3}],directMilliSets:{'direct.biceps':3000}},
         after:{workingSets:3,auditedPlannedSeconds:330,days:[{dayId:'d1',auditedPlannedSeconds:330,workingSets:3}],directMilliSets:{'direct.biceps':3000}},
+        capacity:{meaning:'saved_construction_limits_not_recovery_capacity',days:[{dayId:'d1',maximumSeconds:400,beforeRemainingSeconds:100,afterRemainingSeconds:70}],direct:[{id:'direct.biceps',min:2000,preferred:3000,max:4000,before:3000,after:3000}]},
         delta:{workingSets:0,auditedPlannedSeconds:30,directMilliSets:{'direct.biceps':0}}}));
     const result={status:'program_scenario_ready',...source,mayAutoApply:false,requiresFreshReview:true,protectedWeeksUnchanged:true,
         evidence:'engine_reviewed_planned_audits',durationMeaning:'audited_plan_estimate_not_observed_duration',muscleCoverage:'audited_direct_target_ledgers_only',changes,weeks};
@@ -142,6 +143,10 @@ test('exact sandbox model preserves ordered draft scope and refuses mismatched s
     }
     const forgedDose=structuredClone(result);forgedDose.weeks[0].after.workingSets=4;forgedDose.weeks[0].after.days[0].workingSets=4;forgedDose.weeks[0].delta.workingSets=1;
     assert.equal(exactProgramScenario(forgedDose,source,steps),null);
+    for(const change of [w=>w.capacity.days[0].afterRemainingSeconds++,w=>w.capacity.days[0].maximumSeconds=299,
+        w=>w.capacity.direct[0].max=2000,w=>w.capacity.direct[0].after=4000,w=>w.capacity.direct.push({...w.capacity.direct[0]})]){
+        const altered=structuredClone(result);change(altered.weeks[0]);assert.equal(exactProgramScenario(altered,source,steps),null);
+    }
     const partial=structuredClone(result);
     partial.weeks[0].before.directMilliSets['direct.triceps']=1000;
     assert.equal(exactProgramScenario(partial,source,steps),partial);

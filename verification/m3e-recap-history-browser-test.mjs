@@ -1522,5 +1522,86 @@ try{
         console.error('M3E_PREMIUM_MOUNTED_DIAGNOSTIC',JSON.stringify(await page.evaluate(()=>({text:globalThis.__premium?.host?.innerText.slice(-4500),writes:globalThis.__premium?.writes()}))));}
     finally{await page.evaluate(()=>{const d=globalThis.__premium;if(d){d.unmount();d.host.remove();delete globalThis.__premium;}});}
 
+    try{
+        // Same exact 3→4 catalog isolation construction already exercised
+        // by the engine F5 reviewed-dose/rest acceptance. This time drive
+        // the actual comparison and separate transaction through Program.
+        await page.evaluate(async()=>{
+            const {EXERCISES}=await import('/modules/next-engine/exercise-db.js');
+            const {reviewPlanOperation,applyPlanOperation,fingerprint}=await import('/rewrite-engine/plan-operations.mjs');
+            const {reviewProgramScenario}=await import('/rewrite-engine/program-scenario.mjs');
+            const {createBrowserTrainingController}=await import('/rewrite-engine/browser-training-controller.mjs');
+            const {createTrainingScreenSession}=await import('/rewrite-engine/browser-training-screen.mjs');
+            const {NextApp}=await import('/ui-next/app.js'),{createElement}=await import('react'),{createRoot}=await import('react-dom/client');
+            const preferences={split:'upper_lower',focus:['triceps'],allowSupersets:false};
+            const construction={kind:'explicit',preferences,input:{policyVersion:'explicit-phase-curves-v1',catalog:EXERCISES,
+                equipment:['cable'],allowBodyweight:false,excludedExerciseIds:[],
+                athleteDoseBounds:[{id:'direct.triceps',min:3000,preferred:3000,max:4000,weight:3}],
+                phases:[{id:'specialize',phase:'hypertrophy_accumulation',weeks:1,doseCurve:{entryPermille:1000,exitPermille:1000},
+                    days:[{id:'upper',maximumSeconds:1800,overheadSeconds:60,maxVisits:4,maxBarbellVisits:0}],
+                    visits:[{id:'upper:extension',exerciseId:'overhead_cable_triceps',dayId:'upper',requiredSets:3,minimumVisitSets:3,maximumSets:4,
+                        setupSeconds:45,activeSeconds:35,restSeconds:90,role:'hypertrophy_isolation'}],
+                    minimumWorkingSets:3,maximumWorkingSets:4,minimumPreviousSetRatioPermille:0,maximumPreviousSetRatioPermille:null}]}};
+            const empty={revision:0,plans:[],history:[],coachingReceipts:[],finishedWorkouts:[],activeWorkout:null};
+            const r=await reviewPlanOperation(empty,{operation:'create_program',expectedWorkspaceRevision:0,targetPolicyVersion:'rewrite-v1',
+                newPlanId:'specialization-scenario',preferences,construction,calendar:{},recordConstructionRecipe:true});
+            if(r.status!=='operation_review')throw Error(JSON.stringify(r));
+            const made=await applyPlanOperation(empty,r,{accepted:true,fingerprint:r.approvalFingerprint});
+            if(made.status!=='operation_applied_for_persistence')throw Error(JSON.stringify(made));
+            const base=structuredClone(made.workspace),p=base.plans[0],week=p.weeks[0],row=week.sessions[0].exercises[0];
+            if(row.sets!==3)throw Error('Unexpected construction baseline');
+            const step={operation:'edit_program_prescription',prescriptionEdit:{weekId:week.id,dayId:'upper',slotId:row.slotId,
+                sets:4,reps:row.prescription.reps,rir:row.prescription.rir}};
+            const rest={operation:'edit_program_rest',restEdit:{weekId:week.id,dayId:'upper',slotId:row.slotId,restSeconds:105}};
+            const request={workspaceRevision:base.revision,planId:p.id,planRevision:p.revision,steps:[step,rest]};
+            const comparison=await reviewProgramScenario(base,request,EXERCISES);
+            const reversed=await reviewProgramScenario(base,{...request,steps:[rest,step]},EXERCISES);
+            const invalid=await reviewProgramScenario(base,{...request,steps:[{...step,prescriptionEdit:{...step.prescriptionEdit,sets:5}}]},EXERCISES);
+            if(comparison.status!=='program_scenario_ready'||reversed.status!=='program_scenario_ready'||
+                JSON.stringify(comparison.weeks)!==JSON.stringify(reversed.weeks)||invalid.status!=='program_scenario_unresolved')
+                throw Error(JSON.stringify({comparison,reversed,invalid}));
+            const result=comparison.weeks[0];
+            if(result.before.workingSets!==3||result.after.workingSets!==4||result.delta.directMilliSets['direct.triceps']!==1000||
+                result.delta.auditedPlannedSeconds!==170||result.capacity.direct[0].max!==4000||result.capacity.days[0].maximumSeconds!==1800)
+                throw Error(JSON.stringify(result));
+            let w=structuredClone(base),writes=0,serial=0;
+            const store={read:async()=>structuredClone(w),compareAndSwap:async(q,next)=>{
+                if(q.revision!==w.revision||q.fingerprint!==await fingerprint(w))return false;
+                w=structuredClone(next);writes++;return true;}};
+            const session=createTrainingScreenSession(createBrowserTrainingController(store),{
+                today:()=> '2026-12-16',clock:()=>({wallMs:Date.parse('2026-12-16T12:00Z'),timebaseId:'specialization-scenario',elapsedMs:0}),
+                newId:()=> 'specialization-'+(++serial)});
+            const host=document.createElement('div');host.id='specialization-scenario-mount';document.body.append(host);
+            const root=createRoot(host);root.render(createElement(NextApp,{session,initial:await session.read(),initialRoute:'ProgramEditor'}));
+            globalThis.__specializationScenario={base,store,host,root,result,invalid:invalid.reason,writes:()=>writes};
+        });
+        const host='#specialization-scenario-mount';
+        const click=async selector=>{await page.waitForSelector(host+' '+selector,{timeout:30000});await page.click(host+' '+selector);};
+        await click('[data-slot="upper:extension"]');
+        await click('[aria-label="More Sets"]:not(:disabled)');await click('[aria-label="More Rest"]:not(:disabled)');
+        await page.evaluate(()=>{const h=document.querySelector('#specialization-scenario-mount [role="dialog"]');[...h.querySelectorAll('button')].find(b=>b.textContent.trim()==='Done').click();});
+        await click('[data-review]:not(:disabled)');await click('[data-scenario-compare]:not(:disabled)');
+        await page.waitForSelector(host+' [data-scenario="ready"]',{timeout:90000});
+        const compared=await page.evaluate(async()=>{
+            const d=globalThis.__specializationScenario,e=d.host.querySelector('[data-scenario="ready"]'),text=e.innerText;
+            return {dose:text.includes('3 → 4 planned sets')&&text.includes('triceps: 3 → 4 direct planned sets'),
+                capacity:!!e.querySelector('[data-scenario-capacity="upper"]')&&e.querySelector('[data-scenario-target-bound="direct.triceps"]')?.textContent.includes('3–4 direct sets'),
+                seconds:d.result.delta.auditedPlannedSeconds,invalid:d.invalid,readOnly:JSON.stringify(await d.store.read())===JSON.stringify(d.base),writes:d.writes()};
+        });
+        assert.equal(compared.dose,true);assert.equal(compared.capacity,true);assert.equal(compared.seconds,170);
+        assert.equal(compared.readOnly,true);assert.equal(compared.writes,0);
+        await click('[data-save]:not(:disabled)');await page.waitForSelector(host+' [data-undo]',{timeout:90000});
+        const saved=await page.evaluate(async()=>{const d=globalThis.__specializationScenario,w=await d.store.read(),week=w.plans[0].weeks[0],row=week.sessions[0].exercises[0];
+            return {sets:row.sets,rest:row.prescription.restSeconds,audit:week.audit.workingSets,seconds:week.audit.days[0].seconds,
+                expected:d.result.after.auditedPlannedSeconds,op:w.operationJournal.at(-1).operation,writes:d.writes()};});
+        assert.deepEqual(saved,{sets:4,rest:105,audit:4,seconds:saved.expected,expected:saved.expected,op:'edit_program_batch',writes:1});
+        await click('[data-undo]');await page.waitForFunction(()=>globalThis.__specializationScenario.writes()===2);
+        const undone=await page.evaluate(async()=>{const d=globalThis.__specializationScenario,w=await d.store.read(),u=w.operationJournal.at(-1),c=w.operationJournal.at(-2);
+            return {exact:u.kind==='undo'&&u.commitId===c.id,restored:JSON.stringify(w.plans[0].weeks)===JSON.stringify(d.base.plans[0].weeks)};});
+        assert.deepEqual(undone,{exact:true,restored:true});
+        console.log('M3E_MOUNTED_SPECIALIZATION_SCENARIO',JSON.stringify({compared,saved,undone}));
+    }catch(error){journeyFailures.push('Specialization scenario: '+String(error));console.error('M3E_SPECIALIZATION_SCENARIO_FAILURE',String(error),error.stack);}
+    finally{await page.evaluate(()=>{const d=globalThis.__specializationScenario;if(d){d.root.unmount();d.host.remove();delete globalThis.__specializationScenario;}});}
+
     if(journeyFailures.length)throw Error(journeyFailures.join('\n'));
 }finally{await browser?.close();await new Promise(r=>server.close(r));}

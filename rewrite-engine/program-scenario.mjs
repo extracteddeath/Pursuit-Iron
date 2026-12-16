@@ -30,6 +30,29 @@ function plannedAudit(week){
         days:a.days.map(d=>({dayId:d.dayId,auditedPlannedSeconds:d.seconds,workingSets:dayDose.get(d.dayId)})),
         directMilliSets:Object.fromEntries(a.ledgers.filter(t=>t.id.startsWith('direct.')).map(t=>[t.id,t.actual]))};
 }
+// Capacity is the saved construction envelope, not an individualized
+// recovery estimate. Require identical limits before/after the edit.
+function capacityEvidence(old,next,before,after){
+    const sourceLimits=old.constructionLimits?.days,resultLimits=next.constructionLimits?.days;
+    if(!Array.isArray(sourceLimits)||!equal(sourceLimits,resultLimits)||
+        sourceLimits.length!==before.days.length||before.days.length!==after.days.length)return null;
+    const days=[];
+    for(const b of before.days){
+        const a=after.days.find(x=>x.dayId===b.dayId),limit=sourceLimits.find(x=>x.dayId===b.dayId)?.maximumSeconds;
+        if(!a||!integer(limit)||limit<1||b.auditedPlannedSeconds>limit||a.auditedPlannedSeconds>limit)return null;
+        days.push({dayId:b.dayId,maximumSeconds:limit,beforeRemainingSeconds:limit-b.auditedPlannedSeconds,
+            afterRemainingSeconds:limit-a.auditedPlannedSeconds});
+    }
+    const direct=[];
+    for(const [id,b] of Object.entries(before.directMilliSets)){
+        if(!Object.hasOwn(after.directMilliSets,id))continue;
+        const a=after.directMilliSets[id],x=old.audit.ledgers.find(t=>t.id===id),y=next.audit.ledgers.find(t=>t.id===id);
+        if(!x||!y||!['min','preferred','max'].every(k=>integer(x[k])&&x[k]===y[k])||
+            x.min>x.preferred||x.preferred>x.max||b<x.min||b>x.max||a<x.min||a>x.max)return null;
+        direct.push({id,min:x.min,preferred:x.preferred,max:x.max,before:b,after:a});
+    }
+    return {meaning:'saved_construction_limits_not_recovery_capacity',days,direct};
+}
 export async function reviewProgramScenario(workspace,request,catalog){
     const p=workspace?.plans?.find(x=>x.id===request?.planId&&!x.libraryDisposition);
     const steps=request?.steps;
@@ -96,7 +119,9 @@ export async function reviewProgramScenario(workspace,request,catalog){
         if(runningSets!==after.workingSets||after.days.some(d=>!equal(d,dayState.get(d.dayId)))||
             Object.keys(directMilliSets).some(id=>targets[id]!==after.directMilliSets[id]))
             return fail('PROGRAM_SCENARIO_EDIT_TRACE_MISMATCH',w.id);
-        weeks.push({weekId:w.id,absoluteWeek:w.absoluteWeek,phase:w.phase,before,after,
+        const capacity=capacityEvidence(w,next.weeks[i],before,after);
+        if(!capacity)return fail('PROGRAM_SCENARIO_CAPACITY_EVIDENCE_REQUIRED',w.id);
+        weeks.push({weekId:w.id,absoluteWeek:w.absoluteWeek,phase:w.phase,before,after,capacity,
             delta:{workingSets:after.workingSets-before.workingSets,
                 auditedPlannedSeconds:after.auditedPlannedSeconds-before.auditedPlannedSeconds,directMilliSets}});
     }

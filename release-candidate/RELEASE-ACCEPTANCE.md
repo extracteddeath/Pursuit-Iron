@@ -99,3 +99,8 @@ node release-candidate/build-portable-beta.mjs NEW_OUTPUT NEW_EXTERNAL_PUBLIC_KE
 ```
 
 Creates a standalone portable directory with signed pair, copied local verifier/server/preflight tools and START-HERE.txt, plus a separately retained external public key. No private signing material is included. New CI assembly not yet verified; no finished downloadable app has been delivered. The repo is public, so do not upload a broadly accessible Actions artifact without explicit permission for that visibility; local or private delivery is preferred. Physical Android currently requires workstation/USB and separate browser origin/profile, not a standalone APK. No live migration or production publication authorized.
+
+
+## Standalone portable build verified; full functionality still gated
+
+49695627728/job153080020581 exactffbadd28 passed portable builder from cc74acbe to exact candidate, external public key and signed inventories (340 each), actual fresh USB browser install from portable directory, two performed sets and exact history/receipts/offline source/workout/replay. 49694902983/job153077581558 exact450118ae passed Android transport preflight refusal regression, 5/5 update/workstation/kit/preflight tests, 28/28 migration, all13 archive assertions and same-source actual browser upgrade. This is not a physical device test and artifacts were not uploaded. 49695541672 release safety passed but mounted-full job153079731800 failed protocol timeout after actual average draft acceptance. Full functionality remains unverified; instrumented rerun 49697312493 pending. G07 external CSV import/export actual screen contract tests and mounted UI integration remain outstanding. No downloadable final build, no public distribution or live replacement.

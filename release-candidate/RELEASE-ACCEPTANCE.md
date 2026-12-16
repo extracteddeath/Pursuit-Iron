@@ -126,3 +126,8 @@ Third classic full-mounted run timed out in one long CDP request; the new progre
 ## Verified CSV exports and stricter definitive health
 
 Separate CSV exports verified exact26525022 run49697191544: 27 native sets, one reference row, two body observations, exact units, reimport review, unsafe/stale refusal and unchanged workspace. Classic portable exact20b579d2 run49697312493 verified signed distinct-source 340/341 assets and actual protected upgrade/offline training. The new definitive shell is still pending. Its isolated bootstrap now requires actual expected startup route and loaded kit/board stylesheet evidence rather than any rendered child (which could be an error). The synthetic predicate regression and combined actual fresh and upgrade tests are queued; this is not an actual health pass. No public distribution, physical device acceptance or final download.
+
+
+## Definitive Data and cold builder gate
+
+Actual definitive Data board against disposable real engine verified in 49698147361/job153088479992: native CSV header, imported reference excluded, source unchanged. Classic distinct portable same head verified again; does not certify definitive signed package. 49697312493 repeated safety5/5 and migration28/28. New isolated definitive mount supplies exact verified authority scope to a separate bounded intent-only builder draft record. No saved approval or native history. Full gate49701274519 requires cold model and actual signed offline builder resume tests, still queued. Default Builder entry resumes retained intent; explicit fresh/template resets; UI-owner discard/status and broader cold acceptance still needed. No final download or physical device test; no publication.

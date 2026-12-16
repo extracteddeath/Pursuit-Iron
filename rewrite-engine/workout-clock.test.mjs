@@ -186,3 +186,22 @@ test('portable alarm wire refuses malformed or inconsistent callbacks, with safe
     console.log('M3E_PORTABLE_REST_ALARM_WIRE',JSON.stringify({invalidRefused:invalid.length,earlyRefused:true,
         duplicateSuppressed:true,coldExact:true,rebootCancelled:true,recoveryRescheduled:true,sourceUnchanged:true}));
 });
+
+test('portable alarm reconciliation repairs corrupt retained platform records',()=>{
+    const state=setup(),anchor=captureWorkoutClock(state,sample(1000)).anchor;
+    const pending=reviewRestAlert(state,anchor,sample(31000));
+    const original=JSON.parse(JSON.stringify(pending.alert));
+    for(const previous of [{id:original.id,timebaseId:original.timebaseId},
+        {...original,deadlineElapsedMs:original.deadlineElapsedMs+1},
+        {...original,sourceRowId:'corrupt-row'}]){
+        const result=reconcileRestAlert(pending,previous,null);
+        assert.equal(result.cancelAlertId,original.id);
+        assert.deepEqual(result.schedule,original);
+        assert.equal(result.dueAlert,null);
+    }
+    const invalidPrevious=reconcileRestAlert(pending,{id:123},null);
+    assert.equal(invalidPrevious.cancelAlertId,null);
+    assert.deepEqual(invalidPrevious.schedule,original);
+    assert.equal(reconcileRestAlert(pending,original,null).schedule,null);
+    console.log('M3E_PORTABLE_RETAINED_ALARM_REPAIR',JSON.stringify({corruptReplaced:3,invalidIdIgnored:true,validRetained:true}));
+});

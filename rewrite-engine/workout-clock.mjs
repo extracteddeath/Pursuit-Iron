@@ -162,8 +162,10 @@ export function reconcileRestAlert(review,previous,acknowledgedId){
             cancelAlertId:typeof previous?.id==='string'&&previous.id?previous.id:null,
             schedule:null,dueAlert:null,activeAlert:null};
     }
-    const same=previous&&current&&previous.id===current.id&&previous.timebaseId===current.timebaseId;
-    return {status:'rest_alert_reconciliation',cancelAlertId:previous&&!same?previous.id:null,
+    // A retained platform record is not proof of a valid scheduled alarm.
+    // Repair a corrupted record even if its ID happens to match.
+    const same=validRestAlertWire(previous)&&current&&previous.id===current.id&&previous.timebaseId===current.timebaseId;
+    return {status:'rest_alert_reconciliation',cancelAlertId:!same&&typeof previous?.id==='string'&&previous.id?previous.id:null,
         schedule:review.status==='rest_alert_pending'&&!same?structuredClone(current):null,
         dueAlert:review.status==='rest_alert_due'&&current.id!==acknowledgedId?structuredClone(current):null,
         activeAlert:current?structuredClone(current):null};

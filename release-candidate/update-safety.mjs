@@ -132,6 +132,38 @@ export async function verifyPreparedUpdate({store,journal,envelope,pinnedKey,con
         return {status:'prepared_update_verified',backupVerified:true,mayActivate:false};
     }catch{return refuse('UPDATE_JOURNAL_REPLAY_FAILED');}
 }
+// Historical backup audit is deliberately separate from startup/restore.
+// The current workspace may have progressed; verify the exact archived
+// source and terminal release scope without exposing decrypted records.
+export async function verifyArchivedUpdateBackup({store,journal,token,password}={}){
+    try{
+        if(!hex(token))return refuse('EXACT_ARCHIVE_TOKEN_REQUIRED');
+        const archive=await journal.readArchive(token),record=archive?.record,p=record?.proposal,selection=archive?.selection;
+        if(archive?.schema!==1||record?.schema!==1||record.state!=='locked'||record.reservation?.schema!==1||
+            record.reservation.token!==token||record.reservation.releaseId!==p?.toRelease||
+            record.reservation.manifestFingerprint!==p?.manifestFingerprint||
+            selection?.schema!==1||selection.token!==token||!['healthy','rolled_back'].includes(selection.state)||
+            selection.active!==(selection.state==='healthy'?p.toRelease:p.fromRelease)||
+            selection.previous!==(selection.state==='healthy'?p.fromRelease:p.toRelease)||
+            (selection.state==='healthy'?selection.activeManifest:selection.previousManifest)!==p.manifestFingerprint||
+            selection.workspaceSchema!==p.workspaceSchema||
+            await fingerprint(p)!==record.approvalFingerprint||
+            await fingerprint(record.encryptedBackup)!==record.backupFingerprint)
+            return refuse('ARCHIVED_UPDATE_SCOPE_CONFLICT');
+        const before=await store.read(),beforeHash=await fingerprint(before);
+        if(before.activeWorkout)return refuse('INACTIVE_ARCHIVE_AUDIT_REQUIRED');
+        const secret=await recoverySecret(record,{readDeviceKey:()=>journal.readArchiveDeviceKey(token)},password);
+        const reviewed=await reviewWorkspaceRestore(before,record.encryptedBackup,secret);
+        if(reviewed.status!=='workspace_restore_review'||reviewed.proposal.sourceFingerprint!==p.workspaceFingerprint||
+            reviewed.proposal.after.revision!==p.workspaceRevision)
+            return refuse('ARCHIVED_UPDATE_BACKUP_CONFLICT');
+        if(await fingerprint(await store.read())!==beforeHash||
+            await fingerprint(await journal.readArchive(token))!==await fingerprint(archive))
+            return refuse('ARCHIVED_UPDATE_AUDIT_STALE');
+        return {status:'archived_update_backup_verified',sourceRevision:p.workspaceRevision,
+            currentRevision:before.revision,sourceFingerprint:p.workspaceFingerprint,backupRetained:true,mayRestore:false,mayActivate:false};
+    }catch{return refuse('ARCHIVED_UPDATE_AUDIT_FAILED');}
+}
 // A locked preparation may become stale after ordinary training resumes.
 // Explicitly discard only that exact pending preparation, never a live or
 // probationary update. A fresh review and backup are required for retry.
@@ -233,5 +265,6 @@ export async function openUpdateJournal(indexedDB){
     });
     db.onversionchange=()=>db.close();
     return {read:()=>tx(false),readDeviceKey:()=>tx(false,undefined,undefined,'device-key'),
-        create:(r,key)=>tx(true,r,key),discardExact,transitionReservation,archiveExact,readArchive:token=>tx(false,undefined,undefined,'archive:'+token),close:()=>db.close()};
+        create:(r,key)=>tx(true,r,key),discardExact,transitionReservation,archiveExact,readArchive:token=>tx(false,undefined,undefined,'archive:'+token),
+        readArchiveDeviceKey:token=>tx(false,undefined,undefined,'archive-key:'+token),close:()=>db.close()};
 }

@@ -10,7 +10,7 @@ export function draftEntry(drafts,block,week,dayId,slotId){
 }
 export function draftTarget(d,block,w,e){
     const base=block.find(x=>x.id===d.weekId)?.sessions.find(s=>s.dayId===d.dayId)?.exercises.find(x=>x.slotId===d.slotId);
-    if(!base||!e||base.exerciseId!==e.exerciseId||!draftCovers(d,w,block))return null;
+    if(!base||!e||base.exerciseId!==e.exerciseId||(d.exerciseId!==undefined&&d.exerciseId!==e.exerciseId)||!draftCovers(d,w,block))return null;
     const v=d.values,p=e.prescription,bp=base.prescription;
     return {sets:v.sets!=null?e.sets+(v.sets-base.sets):e.sets,reps:v.reps??p.reps,
         rir:v.rir!=null?Math.max(0,p.rir+(v.rir-bp.rir)):p.rir,rest:v.rest??p.restSeconds,method:v.method??p.progressionMethod};
@@ -25,7 +25,7 @@ export function putProgramDraft(drafts,block,week,dayId,e,values,name){
     if(base&&v.sets!=null)v.sets+=base.sets-e.sets;
     if(base&&v.rir!=null)v.rir+=base.prescription.rir-e.prescription.rir;
     const next=current?{...current,values:{...current.values,...v}}:
-        {weekId:week.id,dayId,slotId:e.slotId,scope:drafts.some(d=>sameRow(d,dayId,e.slotId))?'week':'block',name,values:v};
+        {weekId:week.id,dayId,slotId:e.slotId,exerciseId:e.exerciseId,scope:drafts.some(d=>sameRow(d,dayId,e.slotId))?'week':'block',name,values:v};
     return current?drafts.map(d=>d===current?next:d):[...drafts,next];
 }
 export function changeDraftScope(drafts,block,current,scope){
@@ -61,4 +61,26 @@ export function programDraftPreview(d,block){
         const rawRir=d.values.rir!=null?p.rir+d.values.rir-base.prescription.rir:p.rir;
         return {weekId:w.id,week:w.absoluteWeek,phase:w.phase,status:'requested',from,to:{...to,reps:[...to.reps]},rirFloored:rawRir<0};
     });
+}
+
+// Reconcile only against the exact plan returned by our own approved review,
+// never an unrelated fresh read. Residuals are absolute, single-week intent:
+// an already committed relative change must not be added a second time.
+export function remainingProgramDrafts(drafts,originalBlock,committedWeeks,reasonFor=()=>undefined){
+    const out=[];
+    for(const d of drafts)for(const w of originalBlock.filter(w=>draftCovers(d,w,originalBlock))){
+        const old=w.sessions.find(s=>s.dayId===d.dayId)?.exercises.find(e=>e.slotId===d.slotId);
+        const desired=draftTarget(d,originalBlock,w,old);
+        const cur=committedWeeks.find(x=>x.id===w.id)?.sessions.find(s=>s.dayId===d.dayId)?.exercises.find(e=>e.slotId===d.slotId);
+        const same=!!desired&&!!cur&&old.exerciseId===cur.exerciseId;
+        const values={};
+        if(desired)for(const [k,v] of Object.entries(desired)){
+            const current=k==='sets'?cur?.sets:k==='rest'?cur?.prescription.restSeconds:k==='method'?cur?.prescription.progressionMethod:cur?.prescription[k];
+            if(Object.hasOwn(d.values,k)&&(!same||JSON.stringify(v)!==JSON.stringify(current)))values[k]=structuredClone(v);
+        }
+        if(!desired)Object.assign(values,structuredClone(d.values));
+        if(Object.keys(values).length)out.push({weekId:w.id,dayId:d.dayId,slotId:d.slotId,exerciseId:d.exerciseId??old?.exerciseId,
+            scope:'week',name:d.name,values,why:reasonFor(d,w)??(!same?'original exercise unavailable':'Not yet saved')});
+    }
+    return out;
 }

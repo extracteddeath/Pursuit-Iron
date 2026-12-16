@@ -10,7 +10,6 @@
 //   s0 summary · s1 details · s2 approved · s3 declined · s4 later
 //   s5 out of date · s6 not ready yet
 import {Adapter} from '../board.js';
-import {undoLatestPlanChange} from '../models/plan-undo.mjs';
 import {exerciseName,phaseTitle} from '../models/today.mjs';
 
 const words=r=>String(r??'').toLowerCase().replace(/_/g,' ');
@@ -34,20 +33,25 @@ const WHY={PRESCRIPTION_OR_EQUIPMENT_CONTEXT_CHANGED:'the plan or equipment chan
     SUPPLEMENTAL_WORK:'extra sets were added',SPECIALIZED_PRESCRIPTION:'strength or percentage work isn’t used for volume',MIXED_EQUIPMENT:'equipment was mixed',
     PRESCRIPTION_CONTEXT_UNAVAILABLE:'the plan details weren’t available'};
 export class CoachProposalAdapter extends Adapter{
-    constructor(ctx){super(ctx);this.state={s:0,r:ctx.params?.review??null,msg:'',reason:null};
+    constructor(ctx){super(ctx);this.state={s:0,r:ctx.params?.review??null,msg:'',reason:null};this.alive=true;this.declineGeneration=0;
         // Block numbers are fixed when the draft opens (approval adds a block).
         this.blocks=[...new Set((ctx.screen.view?.plan?.weeks??[]).map(w=>w.blockId))].length;}
     mount(){if(!this.state.r)void this.draft();void this.loadDeclines();}
+    unmount(){this.alive=false;this.declineGeneration++;}
     async loadDeclines(){
+        const generation=++this.declineGeneration;
         const h=await this.fetch(rev=>this.session.readCoachingDecisionHistory({workspaceRevision:rev,offset:0,limit:50}));
-        this.declines=(h?.entries??[]).filter(e=>e.outcome==='declined'&&!e.reconsideredBy);this.forceUpdate();
+        if(!this.alive||generation!==this.declineGeneration)return;
+        this.declineHistory=h?.status==='coaching_decision_history_ready'?h:null;this.forceUpdate();
     }
     // A still-open decline of this same draft (same operation, same source plan revision).
     // Latest still-open decline for this plan's current source revision.
     priorDecline(){const p=(this.state.r?.review??this.state.r)?.proposal;
-        return p?(this.declines??[]).filter(e=>e.canReviewExactRenewal===true&&e.sourcePlanRevision===p.sourcePlanRevision).at(-1)??null:null;}
+        return p&&this.declineHistory?.planId===p.sourcePlanId&&this.declineHistory.workspaceRevision===p.workspaceRevision?
+            this.declineHistory.entries.find(e=>e.outcome==='declined'&&!e.reconsideredBy&&e.canReviewExactRenewal===true&&e.sourcePlanRevision===p.sourcePlanRevision)??null:null;}
     async decline(){
         const rv=this.state.r?.review??this.state.r;
+        if(!this.alive||this.busy||!rv?.approvalFingerprint)return;
         if(!this.state.dConfirm){this.setState({dConfirm:true,msg:'Decline this draft? It\'s noted in Coach history; nothing in your plan changes. Tap again to confirm.'});return;}
         const r=await this.run(()=>this.session.declineCoachingReview({fingerprint:rv.approvalFingerprint,declined:true}));
         if(['coaching_decline_recorded','coaching_decline_already_recorded'].includes(r?.status)){this.setState({s:3,dConfirm:false,msg:''});void this.loadDeclines();return;}
@@ -55,7 +59,10 @@ export class CoachProposalAdapter extends Adapter{
     }
     // reconsider: an open decline's id — the engine rebuilds that exact declined candidate (F16).
     async draft(reconsider){
+        if(!this.alive||this.busy)return;
+        this.setState({dConfirm:false,msg:''});
         const r=await this.run(()=>this.session.reviewNextBlock({workspaceRevision:this.screen.workspaceRevision,...(reconsider?{reconsideredDeclineId:reconsider}:{})}),{refresh:false});
+        if(!this.alive)return;
         if(reconsider&&r?.status!=='renewal_review_ready'){this.setState({msg:'Can’t reopen that draft · '+words(r?.reason??r?.status)});return;}
         if(r?.status==='renewal_review_ready'||r?.status==='operation_review')this.setState({r,s:0,reason:null,recon:reconsider??null});
         else this.setState({s:6,reason:r?.reason??r?.status});
@@ -63,14 +70,27 @@ export class CoachProposalAdapter extends Adapter{
     async approve(){
         const rv=this.state.r?.review??this.state.r;
         const recon=this.state.recon;
+        if(!this.alive||this.busy||!rv?.approvalFingerprint)return;
         const r=await this.run(()=>this.session.acceptPlanSettings({accepted:true,fingerprint:rv.approvalFingerprint,...(recon?{reconsideredDeclineId:recon}:{})}));
-        if(r?.status==='transaction_committed'||r?.status==='training_screen_ready'){this.setState({s:2});return;}
+        if(!this.alive)return;
+        if(['transaction_committed','transaction_already_applied'].includes(r?.status)&&r.receipt?.id&&r.receipt.approvalFingerprint===rv.approvalFingerprint){
+            this.setState({s:2,approvedReceipt:{id:r.receipt.id,planId:r.receipt.planId,fingerprint:r.receipt.approvalFingerprint}});return;}
         if(/STALE|FINGERPRINT|APPROVAL_REQUIRED/.test(r?.reason??''))this.setState({s:5});
         else this.setState({msg:'Not approved · '+words(r?.reason??r?.status)});
     }
     async undo(){
-        const r=await this.run(()=>undoLatestPlanChange(this.session,this.screen.workspaceRevision));
-        if(['transaction_undone','transaction_already_applied','training_screen_ready'].includes(r?.status))this.setState({s:4,msg:'Approval undone. The new block isn’t applied.'});
+        const target=this.state.approvedReceipt;
+        if(!this.alive||this.busy||!target)return;
+        const r=await this.run(async()=>{
+            const current=await this.session.read(),revision=current.workspaceRevision;
+            if(current.selectedPlanId!==target.planId)return {status:'refused',reason:'UNDO_SOURCE_CHANGED_OR_EXPIRED'};
+            const u=await this.session.readPlanUndo({workspaceRevision:revision,planId:target.planId});
+            if(u?.status!=='plan_undo_available'||u.operationId!==target.id||u.approvalFingerprint!==target.fingerprint)
+                return {status:'refused',reason:'UNDO_SOURCE_CHANGED_OR_EXPIRED'};
+            return this.session.undoPlanSettings({workspaceRevision:revision,operationId:target.id,planId:target.planId,accepted:true});
+        });
+        if(!this.alive)return;
+        if(['transaction_undone','transaction_already_applied'].includes(r?.status))this.setState({s:4,msg:'Approval undone. The new block isn’t applied.',approvedReceipt:null});
         else this.setState({msg:'Couldn’t undo · '+words(r?.reason)});
     }
     renderVals(){

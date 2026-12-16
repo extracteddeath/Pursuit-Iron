@@ -95,3 +95,125 @@ test('direct lat targets cannot silently grow unrelated rows, relax time, miss t
     assert.equal((await reviewPlanOperation(w,incomplete)).reason,'EXACT_DIRECT_LAT_TARGET_SCOPE_REQUIRED');
     assert.deepEqual(w,before);
 });
+
+
+// Explicit advanced five-day, 18-week fixture. Required sets and existing
+// per-visit capacity are authored; the candidate derives only one extra
+// set per productive week. No personal records or inferred load history.
+test('derived 18-week high-volume lat review retains strength, recovery, peak and actual next workout',async()=>{
+    const {calendarToday}=await import('./training-calendar.mjs');
+    const {commitScheduledTraining}=await import('./scheduled-workout.mjs');
+    const {restoreWorkout,workoutReceipts}=await import('./session-runtime.mjs');
+    const roster={
+        upper:['barbell_bench','neutral_pulldown','cable_lateral_raise','cable_triceps','db_curl','rear_delt_fly'],
+        lower:['back_squat','seated_leg_curl','standing_calf','leg_extension','db_split_squat','cable_crunch'],
+        push:['incline_db_press','machine_press','cable_fly','overhead_cable_triceps','db_lateral_raise','cable_crunch'],
+        pull:['neutral_pulldown','one_arm_db_row','barbell_row','preacher_curl','db_rear_delt_raise','cable_curl'],
+        legs:['back_squat','db_rdl','leg_press','seated_leg_curl','standing_calf','leg_extension']
+    };
+    const defs=new Map(EXERCISES.map(e=>[e.id,e]));
+    const prefs={split:'ulppl',experience:'advanced',volumeApproach:'high_volume',focus:['lats','triceps','chest','biceps','traps','forearms'],
+        includeWarmups:false,allowSupersets:false};
+    const phases=[['hyper','hypertrophy_accumulation',10,5],['recovery','recovery',1,2],
+        ['strength','strength_accumulation',4,4],['peak','peak',3,3]].map(([id,phase,weeks,sets])=>{
+        const days=Object.keys(roster).map(dayId=>({id:dayId,maximumSeconds:7200,overheadSeconds:420,maxVisits:8,maxBarbellVisits:2}));
+        const visits=Object.entries(roster).flatMap(([dayId,ids])=>ids.map(exerciseId=>{
+            const ex=defs.get(exerciseId);assert.ok(ex,exerciseId);
+            const role=['barbell_bench','back_squat'].includes(exerciseId)?'primary_strength':
+                exerciseId==='incline_db_press'?'secondary_strength':ex.flags.compound?'hypertrophy_compound':'hypertrophy_isolation';
+            const restSeconds=role==='primary_strength'?240:role==='secondary_strength'?180:role==='hypertrophy_compound'?150:90;
+            return {...visit(dayId+':'+exerciseId,exerciseId,sets,dayId,role,restSeconds),
+                maximumSets:id==='hyper'&&dayId==='upper'&&exerciseId==='neutral_pulldown'?sets+1:sets};
+        }));
+        return {id,phase,weeks,days,visits,doseCurve:{entryPermille:1000,exitPermille:1000},
+            minimumWorkingSets:sets*30,maximumWorkingSets:sets*30+(id==='hyper'?1:0),
+            minimumPreviousSetRatioPermille:0,maximumPreviousSetRatioPermille:null,
+            recoveryBudgets:[{id:'weekly-grip',dimension:'grip',dayIds:Object.keys(roster),maximumPoints:1800}],
+            muscleWindowBudgets:[{id:'upper-pull-back',kind:'direct',muscle:'back',dayIds:['upper','pull'],maximumMilliSets:30000}]};
+    });
+    const c={kind:'explicit',preferences:prefs,input:{policyVersion:'explicit-phase-curves-v1',catalog:EXERCISES,
+        equipment:['barbell','bench','rack','dumbbell','machine','cable','leg_press','inclinebench'],
+        allowBodyweight:false,excludedExerciseIds:['conventional_deadlift','barbell_ohp'],
+        athleteDoseBounds:[{id:'direct.lats',min:0,preferred:0,max:20000,weight:3},
+            {id:'direct.triceps',min:0,preferred:0,max:20000,weight:3}],phases}};
+    const initial={revision:0,plans:[],history:[{id:'preserved-actual-marker'}],activeWorkout:null};
+    const created=await reviewPlanOperation(initial,{operation:'create_cycle',expectedWorkspaceRevision:0,targetPolicyVersion:'rewrite-v1',
+        newPlanId:'advanced-lat-cycle',preferences:prefs,construction:c,calendar:{},recordConstructionRecipe:true});
+    assert.equal(created.status,'operation_review',JSON.stringify({reason:created.reason,detail:created.detail}));
+    const applied=await applyPlanOperation(initial,created,approve(created));
+    assert.equal(applied.status,'operation_applied_for_persistence');
+    const w=applied.workspace,before=structuredClone(w),p=w.plans[0];
+    assert.equal(p.weeks.length,18);assert.equal(p.weeks[0].audit.workingSets,150);
+    const productive=p.weeks.filter(x=>x.phase==='hypertrophy_accumulation');
+    const q={operation:'optimize',expectedWorkspaceRevision:w.revision,sourcePlanId:p.id,expectedPlanRevision:p.revision,
+        targetPolicyVersion:p.policyVersion,recordConstructionRecipe:true,deriveDirectLatCandidate:true,
+        scopeWeekIds:productive.map(x=>x.id),reviewedDirectLatTargets:productive.map(x=>({weekId:x.id,
+            targetSets:x.audit.ledgers.find(t=>t.id==='direct.lats').actual/1000+1}))};
+    const optimized=await reviewPlanOperation(w,q),refreshed=await reviewPlanOperation(w,{...q,operation:'refresh'});
+    for(const r of [optimized,refreshed]){
+        assert.equal(r.status,'operation_review',JSON.stringify({reason:r.reason,detail:r.detail,retentionAttempt:r.retentionAttempt}));
+        assert.equal(r.mayAutoApply,false);assert.deepEqual(r.proposal.plan.preferences,prefs);
+        assert.deepEqual(r.proposal.plan.calendar,p.calendar);
+        assert.equal(r.proposal.transition.directLatReview.weeks.length,10);
+        assert.deepEqual(r.proposal.plan.weeks.slice(10),p.weeks.slice(10));
+        for(const [i,week] of r.proposal.plan.weeks.entries()){
+            const old=p.weeks[i];
+            assert.deepEqual(week.constructionLimits,old.constructionLimits);
+            assert.ok(week.sessions.flatMap(s=>s.exercises).every(e=>e.sets>=2));
+            assert.ok(week.audit.days.every(d=>d.seconds<=7200));
+            const anchors=x=>x.sessions.flatMap(s=>s.exercises.filter(e=>['primary_strength','secondary_strength'].includes(e.prescription.role)));
+            assert.deepEqual(anchors(week),anchors(old));
+        }
+    }
+    assert.deepEqual(optimized.proposal.plan,refreshed.proposal.plan);
+    const impossible={...q,reviewedDirectLatTargets:q.reviewedDirectLatTargets.map(t=>({...t,targetSets:t.targetSets+1}))};
+    assert.equal((await reviewPlanOperation(w,impossible)).reason,'DIRECT_LAT_EXISTING_VISIT_CAPACITY_REQUIRED');
+    const incomplete={...q,scopeWeekIds:q.scopeWeekIds.slice(1),reviewedDirectLatTargets:q.reviewedDirectLatTargets.slice(1)};
+    assert.equal((await reviewPlanOperation(w,incomplete)).reason,'DIRECT_LAT_WHOLE_PRODUCTIVE_BLOCK_REQUIRED');
+    let saved=structuredClone(w);
+    const store={read:async()=>JSON.parse(JSON.stringify(saved)),compareAndSwap:async(expected,next)=>{
+        if(saved.revision!==expected.revision||await fingerprint(saved)!==expected.fingerprint)return false;
+        saved=JSON.parse(JSON.stringify(next));return true;}};
+    assert.equal((await commitPlanReview(store,optimized,approve(optimized),'advanced-lat-review')).status,'transaction_committed');
+    const grown=await store.read();
+    const replay={...q,expectedWorkspaceRevision:grown.revision,expectedPlanRevision:grown.plans[0].revision};
+    assert.equal((await reviewPlanOperation(grown,replay)).status,'operation_unchanged');
+    const undo=await undoPlanCommit(store,{operationId:'advanced-lat-review',undoId:'advanced-lat-undo',
+        accepted:true,expectedWorkspaceRevision:grown.revision});
+    assert.equal(undo.status,'transaction_undone',JSON.stringify(undo));
+    assert.deepEqual(saved.plans[0].weeks,p.weeks);assert.deepEqual(saved.plans[0].constructionRecipe,p.constructionRecipe);
+    assert.deepEqual(saved.history,w.history);assert.deepEqual(w,before);
+    // Separate disposable fork of the approved candidate; do not undo
+    // issued/completed work. Exercise actual scheduled persistence.
+    saved=structuredClone(grown);
+    const today='2026-12-16',plan=saved.plans[0],next=calendarToday(plan,today).next;
+    const day=plan.weeks[0].sessions.find(s=>s.dayId===next.dayId);
+    const start=await commitScheduledTraining(store,{expectedWorkspaceRevision:saved.revision,expectedPlanRevision:plan.revision,
+        planId:plan.id,sessionId:next.id,workoutId:'advanced-lat-actual',today,issuedAt:Date.parse(today+'T15:00:00Z'),
+        equipment:day.exercises.map(e=>({slotId:e.slotId,gymId:'fixture-gym',equipmentInstanceId:e.exerciseId,
+            attachmentId:'none',inventory:{kind:'grid',unit:'lb',minimum:20,maximum:100,increment:2.5},calibrationLoad:40}))},'start');
+    assert.equal(start.status,'training_ready',JSON.stringify({reason:start.reason,detail:start.detail}));
+    const issued=await store.read(),rows=issued.activeWorkout.rows.filter(r=>r.kind==='working');
+    assert.equal(rows.length,31);
+    assert.equal(rows.filter(r=>r.identity.slotId==='upper:neutral_pulldown').length,6);
+    for(const row of rows){
+        const current=await store.read(),active=current.activeWorkout;
+        const result=await commitScheduledTraining(store,{expectedWorkspaceRevision:current.revision,today,
+            event:{id:active.workoutId+':'+(active.revision+1),workoutId:active.workoutId,expectedRevision:active.revision,
+                at:active.lastEventAt+1000,type:'complete',rowId:row.id,
+                actual:{load:row.issuedTarget.load,unit:row.issuedTarget.unit,reps:row.issuedTarget.reps,rir:row.issuedTarget.rir}}},'event');
+        assert.equal(result.status,'training_ready',JSON.stringify({reason:result.reason,detail:result.detail}));
+    }
+    const current=await store.read(),active=current.activeWorkout;
+    const finished=await commitScheduledTraining(store,{expectedWorkspaceRevision:current.revision,today,
+        event:{id:active.workoutId+':'+(active.revision+1),workoutId:active.workoutId,expectedRevision:active.revision,
+            at:active.lastEventAt+1000,type:'finish'}},'event');
+    assert.equal(finished.status,'training_ready',JSON.stringify({reason:finished.reason,detail:finished.detail}));
+    const cold=await store.read();
+    assert.equal(cold.finishedWorkouts.length,1);assert.equal(cold.coachingReceipts.length,6);
+    const restored=restoreWorkout(cold.finishedWorkouts[0]);assert.equal(restored.status,'session_ready');
+    assert.equal(workoutReceipts(restored.state).status,'receipts_ready');
+    console.log('M3E_ADVANCED_DERIVED_LAT_CYCLE',JSON.stringify({weeks:18,productiveWeeks:10,
+        beforeSets:150,afterSets:151,nonProductiveWeeksExact:8,anchorsExact:true,originalLimits:true,
+        coldUndo:true,actualWorkouts:1,actualWorkingSets:31,receipts:6,latSets:6}));
+});

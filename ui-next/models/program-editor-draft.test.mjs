@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {draftCovers,draftEntry,draftTarget,putProgramDraft,changeDraftScope,exactProgramEditDiff,programDraftSourceMatches,programDraftPreview,remainingProgramDrafts} from './program-editor-draft.mjs';
+import {draftCovers,draftEntry,draftTarget,putProgramDraft,changeDraftScope,exactProgramEditDiff,programDraftSourceMatches,programDraftPreview,remainingProgramDrafts,programDayTimePreview} from './program-editor-draft.mjs';
 
 const row=(sets,rir,exerciseId='curl')=>({slotId:'slot',exerciseId,sets,prescription:{reps:[8,12],rir,restSeconds:90,progressionMethod:'double'}});
 const block=[row(3,3),row(4,2),row(5,1)].map((e,i)=>({id:'w'+i,sessions:[{dayId:'d1',exercises:[e]}]}));
@@ -69,4 +69,20 @@ test('partial saves retain only outstanding exact week-local fields, not committ
     all[2].sessions[0].exercises[0].prescription.progressionMethod='dynamic';
     assert.deepEqual(remainingProgramDrafts(left,committed,all),[]);
     console.log('M3E_PROGRAM_PARTIAL_RESIDUAL',JSON.stringify({savedRemoved:true,partialFieldsRetained:true,relativeNotReapplied:true,identityProtected:true,retryClears:true}));
+});
+
+test('ordinary timing uses phase day capacity, between-set rest, aggregate changes and conservative rep duration',()=>{
+    const make=(slot)=>({...row(4,2),slotId:slot,activeSeconds:35,setupSeconds:45});
+    const day={dayId:'d1',exercises:[make('a'),make('b')]};
+    const w={id:'w1',absoluteWeek:1,sessions:[day],audit:{days:[{dayId:'d1',seconds:970}]},
+        constructionLimits:{days:[{dayId:'d1',maximumSeconds:1150}]}};
+    const block=[w];
+    let ds=putProgramDraft([],block,w,'d1',day.exercises[0],{rest:135},'A');
+    assert.deepEqual(programDayTimePreview(w,day,block,ds,90),{baseSeconds:970,requestedSeconds:1105,maximumSeconds:1150,over:false});
+    ds=putProgramDraft(ds,block,w,'d1',day.exercises[1],{rest:135},'B');
+    assert.deepEqual(programDayTimePreview(w,day,block,ds,90),{baseSeconds:970,requestedSeconds:1240,maximumSeconds:1150,over:true});
+    const rep=putProgramDraft([],block,w,'d1',day.exercises[0],{reps:[8,15]},'A');
+    assert.equal(programDayTimePreview(w,day,block,rep,90).requestedSeconds,1006);
+    assert.equal(programDayTimePreview(w,{...day,executionGroups:[{optionIds:['a','b']}]},block,ds,90).requestedSeconds,null);
+    console.log('M3E_PROGRAM_PHASE_TIMING',JSON.stringify({capSeconds:1150,combinedSeconds:1240,combinedOver:true,betweenSets:true,unsupportedWithheld:true}));
 });

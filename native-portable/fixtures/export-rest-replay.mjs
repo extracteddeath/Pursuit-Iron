@@ -540,7 +540,7 @@ function manualCase(name,s,q=manualReview(s),reason=null,extra={}){
   const ext=reason?'':r.state.rows.filter(r=>r.kind==='extension').map(r=>[r.stage,...r.issuedTarget.repRange,r.restBeforeSeconds,Math.round(r.issuedTarget.load*100),r.issuedTarget.rangeOfMotion].join('|')).join(';');
   const timer=reason?'~':[enc(r.state.timer.sourceRowId),r.state.timer.startedAt,r.state.timer.deadline].join('|');
   manualRows.push([name,s.workoutId,s.revision,s.lastEventAt,s.rows.filter(r=>r.kind==='working').map(r=>[enc(r.id),r.position].join('|')).join(';'),
-    events,[enc(e.id),e.expectedRevision,e.at,e.approved].join('|'),reviewWire,reason??'ready',ext,timer,reason?false:r.state.rows.filter(r=>r.kind==='extension').every(r=>r.manualAmplifier===true)].join('\t'));
+    events,[enc(e.id),e.expectedRevision,e.at,e.approved].join('|'),reviewWire,reason??'ready',ext,timer,reason?false:r.state.rows.filter(r=>r.kind==='extension').every(r=>r.manualAmplifier===true),'~','~','~','','~'].join('\t'));
 }
 const man=manualStart();
 manualCase('manual-myo',man);
@@ -563,5 +563,58 @@ const fresh=apply(pre,{type:'complete',at:pre.lastEventAt+1000,rowId:pre.rows[2]
 manualCase('manual-fresh-after-recovery',fresh);
 manualCase('manual-wrong-base',man,{...mq,baseRowId:man.rows[0].id},'MANUAL_AMPLIFIER_REQUIRES_CURRENT_CLEAN_FINAL_SET');
 manualCase('manual-stale-command',man,mq,'STALE_SESSION_REVISION',{expectedRevision:0});
-writeFileSync(manualOut,['iron-manual-amplifier-tsv-v1',...manualRows].join('\n')+'\n');
+function manualExecStart(s=man,type='myo_reps'){
+  const review=manualReview(s,type);
+  return apply(s,{type:'start_manual_amplifier',at:s.lastEventAt+1000,review,approved:true});
+}
+function manualExecCase(name,s,reason=null,attempt=null){
+  const index=s.events.findIndex(e=>e.type==='start_manual_amplifier'),e=s.events[index],q=e.review;
+  const prefix=s.events.slice(0,index),p=q.protocol,a=q.audit;
+  const wireEvents=events=>events.map(e=>[enc(e.id),e.type,e.expectedRevision,e.at,opt(e.rowId),act(e.actual),adv(e.actual),recoveryWire(e)].join('|')).join(';');
+  const reviewWire=[q.status,q.policyVersion,enc(q.workoutId),q.workoutRevision,enc(q.slotId),enc(q.baseRowId),
+    [p.type,p.policyVersion,p.appliesTo,p.extraSeconds,p.additionalWorkingSets,p.extraDoseCredit,p.extraFatigueSetUnits,p.stopOnTechniqueBreakdown].join(','),
+    p.stages.map(t=>[t.stage,...t.reps,t.restBeforeSeconds,t.activeSeconds,t.loadPermille,t.rangeOfMotion].join(',')).join(';'),
+    q.inventory.unit,q.inventory.loads.map(n=>Math.round(n*100)).sort((a,b)=>a-b).join(','),
+    [a.beforeSeconds,a.afterSeconds,a.maximumSeconds,a.workingSets,a.extraFatigueSetUnits].join(',')].join('|');
+  if(!reason){const c=restoreWorkout(cold(s));assert.equal(c.status,'session_ready');assert.deepEqual(c.state,s);}
+  const ext=s.rows.filter(r=>r.kind==='extension');
+  const stages=ext.map(r=>[r.stage,...r.issuedTarget.repRange,r.restBeforeSeconds,Math.round(r.issuedTarget.load*100),r.issuedTarget.rangeOfMotion,r.status,act(r.actual),r.completedAt??'~',opt(r.stopReason)].join('|')).join(';');
+  const timer=s.timer?[enc(s.timer.sourceRowId),s.timer.startedAt,s.timer.deadline].join('|'):'~';
+  let receipt='~',extensions='';
+  if(!reason&&s.status==='finished'){
+    const rr=workoutReceipts(s);assert.equal(rr.status,'receipts_ready');assert.equal(rr.receipts.length,1);
+    const r=rr.receipts[0];receipt=[enc(r.identity.slotId),r.unit,r.sessionRevision,r.completedAt,r.sets.map(x=>[x.position,x.status,x.load==null?'~':Math.round(x.load*100),x.reps??'~',x.rir??'~'].join(',')).join(':')].join('|');
+    extensions=rr.extensionReceipts.map((r,i)=>{
+      assert.equal(r.stage,ext[i].stage);assert.deepEqual(r.actual,ext[i].actual);assert.deepEqual(r.target,ext[i].issuedTarget);
+      assert.equal(r.status,ext[i].status);assert.equal(r.completedAt,ext[i].completedAt);assert.equal(r.stopReason,ext[i].stopReason);
+      return [enc(r.workoutId),enc(r.slotId),enc(r.baseRowId),enc(r.baseReceiptId),r.techniqueType,r.manualAmplifier===true].join('|');
+    }).join(';');
+  }
+  manualRows.push([name,s.workoutId,prefix.length,prefix.at(-1)?.at??s.issuedAt,s.rows.filter(r=>r.kind==='working').map(r=>[enc(r.id),r.position].join('|')).join(';'),
+    wireEvents(prefix),[enc(e.id),e.expectedRevision,e.at,e.approved].join('|'),reviewWire,reason??'ready',stages,timer,true,
+    wireEvents([...s.events.slice(index+1),...(attempt?[attempt]:[])]),attempt?.type==='finish'?'finished':s.status,receipt,extensions,ext.every(r=>r.manualAmplifier===true)].join('\t'));
+}
+function manualExecRefuse(name,s,event,reason){
+  const e={id:'bad-'+name,workoutId:s.workoutId,expectedRevision:s.revision,at:s.lastEventAt+1000,...event};
+  const r=reduceWorkout(s,e);assert.equal(r.status,'session_unresolved');assert.equal(r.reason,reason,name);
+  manualExecCase(name,s,reason,e);
+}
+const mx=manualExecStart();manualExecCase('exec-trigger',mx);
+const mx1=ampStep(mx,1);manualExecCase('exec-stage',mx1);
+const mxAll=ampStep(ampStep(mx1,2),3);manualExecCase('exec-full',mxAll);
+manualExecCase('exec-finish',apply(mxAll,{type:'finish',at:mxAll.lastEventAt+1000}));
+manualExecCase('exec-stop',ampStep(mx1,2,{},'stop_extensions'));
+manualExecCase('exec-pain-stop',ampStep(mx,1,{pain:true}));
+const mxDrop=manualExecStart(man,'drop_set');manualExecCase('exec-drop',ampStep(ampStep(mxDrop,1),2));
+manualExecCase('exec-partial',ampStep(manualExecStart(man,'lengthened_partials'),1));
+const mxRec=applyComposedRecovery(mx1);manualExecCase('exec-recover',mxRec);
+const mxStop=ampStep(mxRec,2,{},'stop_extensions');manualExecCase('exec-recover-stop',mxStop);
+manualExecCase('exec-recover-finish',apply(mxStop,{type:'finish',at:mxStop.lastEventAt+1000}));
+manualExecRefuse('exec-pending-finish',mx,{type:'finish'},'PENDING_ROWS_REQUIRE_RESOLUTION');
+manualExecRefuse('exec-protect-base',mx,{type:'undo',rowId:man.rows.at(-1).id},'RESOLVED_EXTENSION_PROTECTS_BASE');
+manualExecRefuse('exec-skip',mx,{type:'skip',rowId:mx.rows.find(r=>r.kind==='extension').id},'USE_STOP_EXTENSIONS');
+const mxq=composedRecover(mx);
+manualExecRefuse('exec-dismiss-refused',mx,{type:'recover_clock',at:mxq.at,recovery:{...mxq,choice:'dismiss_countdown'},approved:true},'PENDING_EXTENSION_REST_REQUIRES_RESTART');
+manualExecRefuse('exec-forged-recovery',mx,{type:'recover_clock',at:mxq.at,recovery:{...mxq,remainingMs:1},approved:true},'INVALID_CLOCK_RECOVERY_EVENT');
+writeFileSync(manualOut,['iron-manual-amplifier-tsv-v2',...manualRows].join('\n')+'\n');
 console.log('IRON_WEB_SHARED_MANUAL_AMPLIFIER '+manualRows.length+'/'+manualRows.length);

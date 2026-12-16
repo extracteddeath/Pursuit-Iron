@@ -18,7 +18,12 @@ const LABEL={chest:'Chest',back:'Back',lats:'Lats',upper_back:'Upper back',side_
     triceps:'Triceps',quads:'Quads',hamstrings:'Hamstrings',glutes:'Glutes',calves:'Calves',core:'Abs',traps:'Traps',forearms:'Forearms',adductors:'Adductors',
     abductors:'Abductors',neck:'Neck',lower_back:'Lower back'};
 const PERM={volume:'sets',deload:'a deload',exercises:'exercise choice',phase:'phase',split:'split',frequency:'days per week'};
-const REASON={NO_BROAD_RECOVERY_SIGNAL:'Your sessions were completed as planned with no broad recovery problems, so the structure carries on.'};
+const REASON={NO_BROAD_RECOVERY_SIGNAL:'The reviewed comparable weeks did not show a broad repeated recovery signal.',
+    REPEATED_BROAD_HARD_MISSES:'Repeated below-range sets at the planned effort support reviewing recovery or volume.',
+    COMPLETED_RECOVERY_WITHOUT_HARD_MISSES:'The completed recovery exposure supports reviewing a return to the prior productive plan, not a guarantee of recovery.',
+    PAIN_REPORTED:'Reported discomfort requires your review.',
+    TIME_LIMITED_TRAINING_NOT_RECOVERY_EVIDENCE:'Shortened sessions count as training, but do not establish a recovery signal.',
+    COMPLETE_VERIFIED_WEEK_RECEIPTS_REQUIRED:'Complete verified weekly training evidence is required.'};
 const d=ms=>new Date(ms).toLocaleDateString('en-US',{month:'short',day:'numeric'});
 
 // Comparability reasons (observed-volume.mjs), athlete words.
@@ -52,10 +57,7 @@ export class CoachProposalAdapter extends Adapter{
     async draft(reconsider){
         const r=await this.run(()=>this.session.reviewNextBlock({workspaceRevision:this.screen.workspaceRevision,...(reconsider?{reconsideredDeclineId:reconsider}:{})}),{refresh:false});
         if(reconsider&&r?.status!=='renewal_review_ready'){this.setState({msg:'Can’t reopen that draft · '+words(r?.reason??r?.status)});return;}
-        if(r?.status==='renewal_review_ready'||r?.status==='operation_review'){this.setState({r,s:0,reason:null,recon:reconsider??null});
-            // Read-only diagnostics: why weeks do or don't count as steady volume evidence.
-            const c=await this.fetch(rev=>this.session.readCoachComparability({workspaceRevision:rev}));
-            if(c?.status==='volume_observation_ready')this.setState({cmp:c.comparability});}
+        if(r?.status==='renewal_review_ready'||r?.status==='operation_review')this.setState({r,s:0,reason:null,recon:reconsider??null});
         else this.setState({s:6,reason:r?.reason??r?.status});
     }
     async approve(){
@@ -75,8 +77,10 @@ export class CoachProposalAdapter extends Adapter{
         const S=this.state,set=o=>this.setState(o),scr=this.screen,plan=scr.view?.plan,r=S.r;
         const rv=r?.review??r,p=rv?.proposal,t=p?.transition,a=r?.assessment,diff=p?.diff?.[0];
         const blocks=this.blocks,n=blocks+1;
-        const vol=r?.volumeEvidence,wk=vol?.weeks??[];
-        const fin=wk.flatMap(w=>w.workoutIds??[]).length;
+        const rawVolume=r?.volumeEvidence;
+        const vol=rawVolume?.status==='volume_observation_ready'&&rawVolume.planId===p?.sourcePlanId&&rawVolume.planRevision===p?.sourcePlanRevision?rawVolume:null;
+        const wk=vol?.weeks??[],cmp=vol?.comparability;
+        const fin=vol?new Set(wk.flatMap(w=>w.workoutIds??[])).size:null;
         const first=wk[0]?.firstCompletion,last=wk.at(-1)?.lastCompletion;
         const newWeeks=(p?.plan?.weeks??[]).filter(w=>w.status==='planned');
         const days=p?.plan?.preferences?.days??plan?.preferences?.days;
@@ -84,7 +88,7 @@ export class CoachProposalAdapter extends Adapter{
         const led=(diff?.doseComparison?.ledger??[]).filter(x=>x.id.startsWith('direct.')&&(x.before||x.after));
         const muscles=led.map(x=>({m:LABEL[x.id.slice(7)]??x.id.slice(7),a:Math.round(x.before/1000),b:Math.round(x.after/1000)})).sort((x,y)=>y.b-x.b).slice(0,10);
         const perms=[...new Set((t?.changes??[]).map(c=>c.permission))];
-        const prio=Object.entries(p?.plan?.preferences?.musclePriorities??plan?.preferences?.musclePriorities??{}).filter(([,v])=>v==='high').map(([k])=>(LABEL[k]??k)+' priority');
+        const prio=Object.entries(p?.plan?.preferences?.musclePriorities??plan?.preferences?.musclePriorities??{}).filter(([,v])=>['high','specialization','primary'].includes(v)).map(([k])=>(LABEL[k]??k)+' priority');
         const excl=(p?.plan?.preferences?.excludedExerciseIds??[]).map(id=>'No '+exerciseName(scr,id));
         const ev=a?.evidence??[];
         const misses=ev.reduce((x,e)=>x+(e.hardMisses??0),0),planned=ev.reduce((x,e)=>x+(e.planned??0),0),done=ev.reduce((x,e)=>x+(e.performed??0),0);
@@ -93,9 +97,9 @@ export class CoachProposalAdapter extends Adapter{
         return {
             st,stl:S.s<=1&&p?['Summary','Details'].map((x,i)=>({t:x,on:S.s===i?'true':'false',bg:S.s===i?'var(--os)':'transparent',fg:S.s===i?'var(--s)':'var(--osv)',bd:S.s===i?'none':'inset 0 0 0 1px var(--ov)',pick:()=>set({s:i})})):[],
             title:'Block '+n+' proposal',
-            sub:p?'Drafted from '+fin+' workout'+(fin===1?'':'s')+(first?' ('+d(first)+' – '+d(last)+')':''):'',
+            sub:p?(fin===null?'Reviewed proposal · comparable volume evidence unavailable':'Volume evidence: '+fin+' workout'+(fin===1?'':'s')+(first&&last?' ('+d(first)+' – '+d(last)+')':'')):'',
             headline:t?.phaseSelection?phaseTitle(t.phaseSelection.nextPhase)+' block · '+(t.phaseSelection.weeks??newWeeks.length)+' weeks'+(days?' · '+days+' days':''):'',
-            headDetail:(REASON[a?.reason]??(a?.reason?words(a.reason):''))+(S.recon?' This is the draft you declined; approving it now reconsiders that decision.':''),
+            headDetail:(REASON[a?.reason]??(a?.reason?words(a.reason):'No reviewed assessment supplied for this proposal.'))+(S.recon?' This is the draft you declined; approving it now reconsiders that decision.':''),
             reconOn:!S.recon&&!!this.priorDecline()&&S.s===0,reconT:this.priorDecline()?'You declined a draft on '+d(this.priorDecline().recordedAt)+'. This one is freshly made.':'',
             reconGo:()=>void this.draft(this.priorDecline().operationId),
             changes:diff?[
@@ -104,14 +108,14 @@ export class CoachProposalAdapter extends Adapter{
                 {k:'Exercises',v:[diff.added?.length?diff.added.length+' added':'',diff.removed?.length?diff.removed.length+' removed':'',diff.changed?.length?diff.changed.length+' adjusted':''].filter(Boolean).join(', ')||'unchanged'},
                 ...(perms.length?[{k:'Changed with your permission',v:perms.map(x=>PERM[x]??x).join(', ')}]:[])]:[],
             keptOn:prio.length+excl.length>0,kept:[...prio,...excl],
-            why:[{k:'Assessment',v:words(a?.state??'')+' · '+words(a?.reason??'')},
-                {k:'Last '+ev.length+' weeks',v:done+' of '+planned+' sets done · '+misses+' hard miss'+(misses===1?'':'es')},
-                ...(S.cmp?(()=>{const c=S.cmp,bad=c.weeks.filter(w=>!w.inComparableWindow).at(-1);
+            why:[{k:'Assessment',v:a?.state?(REASON[a.reason]??words(a.reason??a.state)):'Reviewed assessment unavailable'},
+                ...(ev.length?[{k:'Reviewed '+ev.length+' week'+(ev.length===1?'':'s'),v:done+' of '+planned+' sets done · '+misses+' hard miss'+(misses===1?'':'es')}]:[]),
+                ...(cmp?(()=>{const c=cmp,bad=c.weeks.filter(w=>!w.inComparableWindow).at(-1);
                     const why=[...new Set([...(bad?.reasons??[]),...(bad?.excluded??[]).flatMap(x=>x.reasons)])].map(x=>WHY[x]??words(x));
                     return [{k:'Steady weeks for volume',v:c.contiguousComparableWeeks+' of '+c.requiredComparableWeeks+(c.contiguousComparableWeeks>=c.requiredComparableWeeks?' · enough to judge volume':'')},
                         ...(c.contiguousComparableWeeks<c.requiredComparableWeeks&&why.length?[{k:'Not counted before that',v:why.slice(0,3).join('; ')}]:[]),
                         {k:'How this works',v:'Coach only judges volume from weeks run the same way. A planned ramp changes each week, so it shows your work but doesn’t prove a dose.'}];})()
-                    :[{k:'Comparable weeks',v:String(vol?.comparableWeeks??0)}]),
+                    :[{k:'Comparable weeks',v:vol?String(vol.comparableWeeks):'Evidence unavailable'}]),
                 ...(flagged.length?[{k:'Exercises to review',v:flagged.map(e=>exerciseName(scr,e.identity.exerciseId)).join(', ')}]:[])],
             cmpTitle:'Weekly sets: block '+blocks+' → block '+n,muscles,
             cmpGo:()=>p?.plan&&this.ctx.go('BlockCompare',{draft:p.plan}),

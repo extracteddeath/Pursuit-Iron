@@ -111,7 +111,7 @@ jobs:
         run: |
           set -euo pipefail
           stable=cc74acbea17a6b7542aaa8e567c15fbc85ecf370
-          node release-candidate/build-portable-beta.mjs "$RUNNER_TEMP/iron-portable" "$RUNNER_TEMP/iron-external-public.pem" http://127.0.0.1:4173 "$stable" "$GITHUB_SHA"
+          node release-candidate/build-portable-beta.mjs "$RUNNER_TEMP/iron-portable" "$RUNNER_TEMP/iron-external-public.pem" http://127.0.0.1:4173 "$stable" "$GITHUB_SHA" --definitive-ui
           cd "$RUNNER_TEMP/iron-portable"
           node tools/device-pair-kit.mjs verify kit "$RUNNER_TEMP/iron-external-public.pem" http://127.0.0.1:4173 "$stable" "$GITHUB_SHA"
       - name: Actual fresh browser installation from portable directory

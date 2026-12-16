@@ -445,6 +445,29 @@ try{
         return {load:r.actual.load,reps:r.actual.reps,unit:r.actual.unit,delta:w.revision-k.before.revision,performed:w.activeWorkout.rows.filter(r=>r.kind==='working'&&r.status==='performed').length};});
     assert.deepEqual(corrected,{load:15,reps:7,unit:'kg',delta:2,performed:2});
     console.log('M3E_MOUNTED_LOGGER_ACTUAL_EDIT',JSON.stringify(corrected));
+    // Exercise the actual adapter with a held response after durable commit.
+    // A newer draft must survive the earlier acknowledgement unchanged.
+    const race=await page.evaluate(async()=>{
+        const k=globalThis.__keyboardLogger,{WorkoutAdapter}=await import('/ui-next/adapters/Workout.js');
+        let entered,release;const reached=new Promise(r=>entered=r),hold=new Promise(r=>release=r);
+        const traced={...k.session,event:async q=>{const result=await k.session.event(q);entered(result);await hold;return result;}};
+        const a=new WorkoutAdapter({session:traced,screen:await k.session.read(),params:{},refresh:()=>k.session.read()});
+        const before=await k.store.read(),row=before.activeWorkout.rows.filter(r=>r.kind==='working').at(-1);
+        a.setDraft(row,{w:'10'});k.advance();
+        a.renderVals().sets.find(s=>s.label==='2').tap();
+        const applied=await reached;
+        if(applied.status!=='training_ready'){release();throw Error(JSON.stringify(applied));}
+        a.setDraft(row,{w:'5'});
+        release();
+        for(let i=0;i<80&&(a.busy||a.eventBusy);i++)await new Promise(r=>setTimeout(r,25));
+        const after=await k.store.read(),v=a.renderVals().sets.find(s=>s.label==='2');
+        const result={committed:after.activeWorkout.rows.filter(r=>r.kind==='working').at(-1).actual.load,
+            draft:v.w,reps:v.r,label:v.logLbl,revisionDelta:after.revision-before.revision,busy:!!(a.busy||a.eventBusy)};
+        a.unmount();return result;
+    });
+    assert.deepEqual(race,{committed:10,draft:'5',reps:'7',label:'Save',revisionDelta:1,busy:false});
+    console.log('M3E_LOGGER_NEWER_DRAFT_OWNERSHIP',JSON.stringify(race));
+
 
     await page.evaluate(()=>{const k=globalThis.__keyboardLogger;k.root.unmount();k.host.remove();});
 
@@ -613,7 +636,7 @@ try{
     const tablet=await page.evaluate(()=>{
         const host=document.querySelector('#dose-cycle-mount');
         const text=host.innerText;
-        const markerNodes=[...host.querySelectorAll('span[aria-hidden="true"]')].filter(x=>x.style.position==='absolute'&&x.style.height==='2px');
+        const markerNodes=[...host.querySelectorAll('span[aria-hidden="true"]')].filter(x=>x.style.position==='absolute'&&x.style.height==='2px'&&x.style.left==='-3px'&&x.style.right==='-3px');
         return {scope:text.includes('Selected program · logged vs dated plan'),note:text.includes('Skipped sessions retain planned dose.'),
             obsolete:text.includes('Week 5 is in progress'),markers:markerNodes.length,
             markerBottoms:markerNodes.map(x=>parseFloat(x.style.bottom)),

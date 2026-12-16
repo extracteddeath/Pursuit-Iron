@@ -266,7 +266,7 @@ try{
         const initial=await session.read();
         const start=await session.reviewFreestyleStart({workspaceRevision:initial.workspaceRevision,choices:[
             {exerciseId:'db_curl',gymId:'recap-test-gym',equipmentInstanceId:'metric-curl',attachmentId:'none',
-            targets:[{load:10,unit:'kg',reps:6,rir:2,restSeconds:60}]}]});
+            targets:[{load:10,unit:'kg',reps:6,rir:2,restSeconds:60},{load:10,unit:'kg',reps:6,rir:2,restSeconds:60}]}]});
         if(start.status!=='freestyle_issuance_review')throw Error(JSON.stringify(start));
         const accepted=await session.acceptFreestyleStart({review:start,accepted:true});
         if(accepted.status!=='training_ready')throw Error(JSON.stringify(accepted));
@@ -280,9 +280,68 @@ try{
         await globalThis.__nx.refresh();globalThis.__nx.go('Main');
         return proof;
     });
-    assert.deepEqual(quickResume,{state:'resume',title:'Quick workout',dose:'0 of 1 working sets logged',
+    assert.deepEqual(quickResume,{state:'resume',title:'Quick workout',dose:'0 of 2 working sets logged',
         noPlan:true,unit:'kg',priorWorkouts:3,matchingHistory:0,best:null,noWrites:true});
     await page.waitForSelector('[data-route="Main"] [data-today-primary="resume"]',{timeout:30000});
     console.log('M3E_TODAY_QUICK_RESUME_LOGGER_SCOPE',JSON.stringify({...quickResume,mountedToday:true}));
+
+    // Actual two-set quick workout. Hold completion response after the
+    // durable commit, issue another tap, then reopen on a new timebase.
+    const reliability=await page.evaluate(async()=>{
+        const {session,store,controller}=globalThis.__dev;
+        const {WorkoutAdapter}=await import('/ui-next/adapters/Workout.js');
+        const {createTrainingScreenSession}=await import('/rewrite-engine/browser-training-screen.mjs');
+        const screen=await session.read(),initial=await store.read();
+        const row=initial.activeWorkout.rows.find(r=>r.status==='pending'&&r.kind==='working');
+        const actual={load:10,unit:'kg',reps:6,rir:2,rirSource:'reported'};
+        let entered,release,calls=0;
+        const started=new Promise(r=>{entered=r;}),hold=new Promise(r=>{release=r;});
+        const wrapped={...session,event:async q=>{calls++;const r=await session.event(q);entered(r);await hold;return r;}};
+        const a=new WorkoutAdapter({session:wrapped,screen,params:{},refresh:()=>session.read()});
+        const save=a.ev('complete',{rowId:row.id,actual});
+        const first=await Promise.race([started.then(r=>({entered:true,status:r.status})),save.then(r=>({entered:false,status:r.status}))]);
+        if(!first.entered||first.status!=='training_ready'){release();throw Error(JSON.stringify(first));}
+        const duplicate=await a.ev('complete',{rowId:row.id,actual}),busyNotSuccess=a.fail(duplicate);
+        release();const saved=await save;
+        if(saved.status!=='training_ready')throw Error(JSON.stringify(saved));
+        const after=await store.read();a.unmount();
+        if(!after.activeWorkout.timer)throw Error('Expected ordinary rest countdown');
+        let elapsedMs=0;const wall=after.activeWorkout.lastEventAt+120000,timebaseId=crypto.randomUUID();
+        const cold=createTrainingScreenSession(controller,{newId:()=>crypto.randomUUID(),today:()=> '2026-12-15',
+            clock:()=>({timebaseId,wallMs:wall+elapsedMs,elapsedMs})});
+        const coldScreen=await cold.read(),clockBefore=await cold.reviewClock();
+        const b=new WorkoutAdapter({session:cold,screen:coldScreen,params:{},refresh:()=>cold.read()});
+        let delivered=0;b.deliverRestAlert=()=>{delivered++;};
+        await b.restAlert();const beforeRecoveryDelivery=delivered;
+        const recovered=await b.recover();
+        if(!recovered)throw Error(JSON.stringify(b.lastResult));
+        const projected=await cold.reviewClock(),recoveredStore=await store.read();
+        elapsedMs=61000;
+        let reviewEntered,reviewRelease,ackCalls=0;
+        const reviewStarted=new Promise(r=>{reviewEntered=r;}),reviewHold=new Promise(r=>{reviewRelease=r;});
+        const delayed={...cold,reviewClock:async()=>{const r=await cold.reviewClock();reviewEntered(r);await reviewHold;return r;},
+            acknowledgeRestAlert:async q=>{ackCalls++;return cold.acknowledgeRestAlert(q);}};
+        const stale=new WorkoutAdapter({session:delayed,screen:await cold.read(),params:{},refresh:()=>cold.read()});
+        stale.deliverRestAlert=()=>{delivered++;};
+        const alert=stale.restAlert();
+        const due=await Promise.race([reviewStarted.then(r=>({entered:true,due:!!r.restAlert})),alert.then(()=>({entered:false}))]);
+        if(!due.entered||!due.due){reviewRelease();throw Error(JSON.stringify(due));}
+        stale.unmount();reviewRelease();await alert;
+        const beforeAck=await store.read();
+        await b.restAlert();await b.restAlert();
+        const final=await store.read(),afterAck=await cold.reviewClock();
+        b.unmount();
+        return {oneEvent:calls===1,duplicate:duplicate.status,busyNotSuccess,
+            performed:after.activeWorkout.rows.filter(r=>r.status==='performed'&&r.kind==='working').length,
+            firstRevisionDelta:after.revision-initial.revision,clockRefused:clockBefore.status!=='workout_clock_ready',
+            beforeRecoveryDelivery,recovered,remaining:projected.remainingSeconds,
+            actualPreserved:JSON.stringify(after.activeWorkout.rows)===JSON.stringify(recoveredStore.activeWorkout.rows),
+            staleAckCalls:ackCalls,delivered,ackRevisionDelta:final.revision-beforeAck.revision,
+            noRepeatedDue:!afterAck.restAlert,finalPerformed:final.activeWorkout.rows.filter(r=>r.kind==='working'&&r.status==='performed').length};
+    });
+    assert.deepEqual(reliability,{oneEvent:true,duplicate:'busy',busyNotSuccess:true,performed:1,firstRevisionDelta:1,
+        clockRefused:true,beforeRecoveryDelivery:0,recovered:true,remaining:60,actualPreserved:true,staleAckCalls:0,
+        delivered:1,ackRevisionDelta:1,noRepeatedDue:true,finalPerformed:1});
+    console.log('M3E_LOGGER_COLD_REST_DUPLICATE',JSON.stringify(reliability));
 
 }finally{await browser?.close();await new Promise(r=>server.close(r));}

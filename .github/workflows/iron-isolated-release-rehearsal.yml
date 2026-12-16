@@ -25,6 +25,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Parse release candidate modules before costly browser setup
+        run: |
+          for module in release-candidate/*.mjs; do node --check "$module"; done
       - name: Update safety and legacy migration rehearsal
         run: |
           node --test release-candidate/update-safety.test.mjs release-candidate/package-integrity.test.mjs release-candidate/device-pair-kit.test.mjs

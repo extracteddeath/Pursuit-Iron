@@ -24,7 +24,7 @@ const manifest=JSON.parse(readFileSync('manifest.webmanifest','utf8'));
 const pageAssets=[...original.matchAll(/(?:href|src)="\.\/([^"]+)"/g)].map(m=>m[1]).filter(p=>!p.endsWith('.js')&&!p.endsWith('.mjs'));
 const staticFiles=['privacy.html','gallery.json','favicon.ico',...pageAssets,...manifest.icons.map(i=>i.src.replace(/^\.\//,'')),
     ...[...tracked].filter(p=>/^(?:modules|vendor|icons|assets)\/.*\.(?:css|png|jpe?g|webp|svg|woff2?|ico)$/.test(p))];
-const files=[...new Set([...runtime,'modules/App.js','release-candidate/update-safety.mjs','release-candidate/detached-staging.mjs','release-candidate/update-handoff.mjs','release-candidate/probation-rehearsal.mjs','release-candidate/recovery-entry.mjs','release-candidate/router-install.mjs','release-candidate/reviewed-activation.mjs','release-candidate/update-entry.mjs',...staticFiles])].filter(p=>!['index.html','manifest.webmanifest','sw.js'].includes(p));
+const files=[...new Set([...runtime,'modules/App.js','release-candidate/update-safety.mjs','release-candidate/detached-staging.mjs','release-candidate/update-handoff.mjs','release-candidate/probation-rehearsal.mjs','release-candidate/recovery-entry.mjs','release-candidate/router-install.mjs','release-candidate/reviewed-activation.mjs','release-candidate/update-entry.mjs','release-candidate/device-pair-provision.mjs',...staticFiles])].filter(p=>!['index.html','manifest.webmanifest','sw.js'].includes(p));
 for(const p of files)if(!safePath(p)||!tracked.has(p)||!lstatSync(p).isFile())throw Error('UNTRACKED_OR_MISSING_RUNTIME:'+p);
 mkdirSync(out);
 for(const p of files){mkdirSync(dirname(join(out,p)),{recursive:true});copyFileSync(p,join(out,p));}
@@ -152,6 +152,7 @@ if(location.origin!==${JSON.stringify(origin)}||!['/','/__rc_route__/app/'].incl
     }
     try{
     const updateEntry=!routed&&location.search==='?isolated-update=1';
+    const provisionEntry=!routed&&location.search==='?isolated-provision=1';
     const startup=!routed&&!updateEntry?await selectedStartup():false;
     if(startup){
         location.replace(startup==='review'?'/?isolated-update=1':'/__rc_route__/start/');
@@ -183,7 +184,11 @@ if(location.origin!==${JSON.stringify(origin)}||!['/','/__rc_route__/app/'].incl
     });
     if(described?.releaseId!==${JSON.stringify(releaseId)}||described.committed!==true||(routed&&described.rehearsal!==true))
         throw Error('EXACT_RELEASE_WORKER_REQUIRED');
-    if(updateEntry){
+    if(provisionEntry){
+        clearTimeout(timer);observer?.disconnect();closed=true;
+        const {mountIsolatedPairProvision}=await import('./release-candidate/device-pair-provision.mjs');
+        mountIsolatedPairProvision(releaseId);
+    }else if(updateEntry){
         clearTimeout(timer);observer?.disconnect();closed=true;
         const {mountIsolatedUpdateEntry}=await import('./release-candidate/update-entry.mjs');
         await mountIsolatedUpdateEntry();

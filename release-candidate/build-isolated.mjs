@@ -7,6 +7,7 @@ import {releaseRuntimeFiles,withPreloads} from '../scripts/module-graph.mjs';
 import {metadata,signManifest,verifyPackage,safePath,sha256} from './package-integrity.mjs';
 import {workerSource} from './offline-worker-template.mjs';
 import {definitiveRuntimeFiles,overlayDefinitiveEntry} from './definitive-ui-overlay.mjs';
+import {definitiveBootReady} from './definitive-boot-evidence.mjs';
 const [outArg,origin,channel,keyPath,pubPath,sequenceArg]=process.argv.slice(2),sequence=Number(sequenceArg);
 if(!outArg||!keyPath||!pubPath||!['stable','experimental'].includes(channel)||!Number.isSafeInteger(sequence)||sequence<1)throw Error('USAGE: build-isolated.mjs OUT LOOPBACK_ORIGIN CHANNEL SIGNING_KEY PINNED_PUBLIC_KEY SEQUENCE');
 const u=new URL(origin);
@@ -83,11 +84,12 @@ if(location.origin!==${JSON.stringify(origin)}||!['/','/__rc_route__/app/'].incl
         if(!routed)stamp(state,reason);
         else void report(state).then(()=>stamp(state,reason)).catch(error=>stamp('failed',String(error?.message??error)));
     };
+    const definitiveReady=${definitiveBootReady.toString()};
     const healthy=()=>{
         // Recovery and error screens can commit React too. Require the
         // actual authorized rewrite shell and exact boot marker.
         if(window.__pursuitMounted===true&&document.querySelector('[data-rewrite-app-shell]')&&
-            (!${JSON.stringify(definitive)}||!!document.querySelector('[data-isolated-definitive-shell] [data-ui-next] .nx-main > *')))
+            (!${JSON.stringify(definitive)}||definitiveReady(document,globalThis.__nx?.screen)))
             stop('healthy',null);
     };
     // Root is the installed PWA entry. Never import ordinary training code

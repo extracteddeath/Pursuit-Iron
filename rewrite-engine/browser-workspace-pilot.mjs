@@ -8,7 +8,19 @@ export async function runBrowserWorkspacePilot(){
     const {createBrowserTrainingController}=await import('./browser-training-controller.mjs');
     const {createTrainingScreenSession}=await import('./browser-training-screen.mjs');
     const {addCalendarDays,calendarToday}=await import('./training-calendar.mjs');
-    const check=(v,m)=>{if(!v)throw Error(m);};
+    // Progress means an existing acceptance assertion actually succeeded.
+    // Long construction/replay sequences need not emit a named milestone;
+    // report their real assertion progress without a synthetic heartbeat.
+    let passedAssertions=0,lastAssertionProgress=performance.now();
+    const check=(v,m)=>{
+        if(!v)throw Error(m);
+        passedAssertions++;
+        const now=performance.now();
+        if(now-lastAssertionProgress>=30000){
+            lastAssertionProgress=now;
+            console.log('M3E_FULL_WORKSPACE_ASSERTIONS '+passedAssertions);
+        }
+    };
     const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
     const owner=createAppStorageOwnership(navigator.locks);
     await owner.acquire();
@@ -2425,6 +2437,7 @@ export async function runBrowserWorkspacePilot(){
         store.close();store=await open();controller=createBrowserTrainingController(store);
         check(same(afterDeload,await store.read()),'deload undo survives cold reopen');
         interiorDeloadEvidence.coldReplay=true;
+        console.log('M3E_FULL_WORKSPACE_STEP deload-exact-cold-undo-complete');
         // Reuse the actual automatic builder recipe in the same persisted
         // workspace, which now has completed training and other saved plans.
         // The swap is not authorized by a synthetic template or fake audit.

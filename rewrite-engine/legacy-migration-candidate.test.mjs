@@ -2618,7 +2618,7 @@ test('actual paired queued renewal preserves authored sequential group and sourc
 });
 
 test('disposable legacy copy preflight verifies exact bytes, exposes only counts and refuses changed copies',async()=>{
-    const {mkdtempSync,writeFileSync,readFileSync,rmSync}=await import('node:fs');
+    const {mkdtempSync,writeFileSync,readFileSync,rmSync,symlinkSync}=await import('node:fs');
     const {tmpdir}=await import('node:os');
     const {join}=await import('node:path');
     const {createHash}=await import('node:crypto');
@@ -2647,6 +2647,11 @@ test('disposable legacy copy preflight verifies exact bytes, exposes only counts
         const missing=run(hash,'not-an-approved-live-copy');assert.equal(missing.status,1);
         assert.equal(JSON.parse(missing.stderr).reason,'EXACT_LIVE_COPY_OR_EXPLICIT_ABSENCE_REQUIRED');
         assert.equal(readFileSync(path,'utf8'),raw);
-        console.log('IRON_DISPOSABLE_LEGACY_COPY_AUDIT',JSON.stringify({exactBytes:true,aggregateOnly:true,changedRefused:true,liveChoiceRequired:true,sourceUnchanged:true}));
+        const alias=join(dir,'alias.json');symlinkSync(path,alias);
+        const linked=spawnSync(process.execPath,['release-candidate/audit-disposable-legacy-copy.mjs',alias,hash,'--no-live'],
+            {encoding:'utf8',timeout:60000});
+        assert.equal(linked.status,1);assert.equal(JSON.parse(linked.stderr).reason,'DISPOSABLE_COPY_OUTSIDE_REPOSITORY_REQUIRED');
+        assert.equal(linked.stdout,'');assert.equal(readFileSync(path,'utf8'),raw);
+        console.log('IRON_DISPOSABLE_LEGACY_COPY_AUDIT',JSON.stringify({exactBytes:true,aggregateOnly:true,changedRefused:true,liveChoiceRequired:true,symlinkRefused:true,sourceUnchanged:true}));
     }finally{rmSync(dir,{recursive:true,force:true});}
 });

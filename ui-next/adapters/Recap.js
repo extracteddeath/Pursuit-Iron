@@ -5,6 +5,7 @@
 // saveWorkoutFeedback, the closest field the engine records.
 import {Adapter} from '../board.js';
 import {readRecapHistory} from '../models/recap-history.mjs';
+import {recapVolume,recapVolumeDisplay,recapRecordScope} from '../models/recap-volume.mjs';
 import {EXERCISES} from '../../modules/next-engine/exercise-db.js';
 import {sessionTitle,exerciseName,doseText,phaseTitle,METHODS} from '../models/today.mjs';
 
@@ -36,17 +37,19 @@ export class RecapAdapter extends Adapter{
         const seg=on=>({on:on?'true':'false',bg:on?'var(--s)':'transparent'});
         const chip=on=>({on:on?'true':'false',r:on?'12px':'999px',bg:on?'var(--p)':'var(--sch)',fg:on?'var(--op)':'var(--os)'});
         if(!w)return {recapOver:'Workout complete',recapTitle:this.err?'History unavailable':this.hist?'No finished workouts yet':'Loading…',recapSub:this.err?String(this.err).toLowerCase().replace(/_/g,' '):'',hero:[],prs:[],prsOn:false,next:[],mus:[],feel:[],fmts:[],cardPrs:[],sw1:sw(false)};
-        const plan=v.plan,week=plan?.weeks?.find(x=>x.id===w.weekId),session=week?.sessions?.find(s=>s.dayId===w.dayId);
-        const title=session?sessionTitle(session):'Workout';
+        const plan=v.plan?.id===w.planId?v.plan:null,week=plan?.weeks?.find(x=>x.id===w.weekId),session=week?.sessions?.find(s=>s.dayId===w.dayId);
+        const historicalPlan=this.hist?.historyPlans?.find(p=>p.id===w.planId);
+        const title=session?sessionTitle(session):w.planName??historicalPlan?.name??(w.freestyle?'Quick workout':'Workout');
         const work=w.rows.filter(r=>r.kind==='working'),done=work.filter(r=>r.status==='performed'&&r.actual);
-        const unit=done[0]?.actual.unit??'lb';
-        const vol=done.reduce((t,r)=>t+r.actual.load*r.actual.reps,0);
+        const volume=recapVolumeDisplay(recapVolume(work,id=>EXERCISES.find(e=>e.id===id)));
         const groups=w.recapEvidence?.records?.available?w.recapEvidence.records.groups:[];
-        const prs=groups.flatMap(g=>{let id;try{id=JSON.parse(g.scope)[0];}catch{}
+        const prs=groups.flatMap(g=>{const scope=recapRecordScope(g.scope);if(!scope)return [];
+            const {exerciseId:id,unit}=scope;
             const m=g.metrics.find(x=>x.metric==='estimated1RM')??g.metrics.find(x=>METRIC[x.metric])??g.metrics[0];if(!m)return [];
-            const [label,show]=METRIC[m.metric]??[m.metric.replace(/^repsAtLoad:(\d+)/,(_,l)=>'Most reps at '+num(l/100)+' '+unit).replace(/^loadAtReps:(\d+)/,(_,r)=>'Most load for '+r+' reps'),x=>num(x>=100&&/load/i.test(m.metric)?x/100:x)];
+            const [label,show]=METRIC[m.metric]??[m.metric.replace(/^repsAtLoad:(\d+)/,(_,l)=>'Most reps at '+num(l/100)+' '+unit).replace(/^loadAtReps:(\d+)/,(_,r)=>'Most load for '+r+' reps'),x=>num(m.metric.startsWith('loadAtReps:')?x/100:x)];
             const up=m.previous!=null?'+'+(show(m.value-m.previous)):'new';
-            return [{n:exerciseName(this.screen,id),d:label+(g.metrics.length>1?' · +'+(g.metrics.length-1)+' more':''),v:show(m.value),up}];});
+            const measured=['estimated1RM','heaviestLoad','totalLoadVolume','highestSetVolume'].includes(m.metric)||m.metric.startsWith('loadAtReps:');
+            return [{n:exerciseName(this.screen,id),d:label+(g.metrics.length>1?' · +'+(g.metrics.length-1)+' more':''),v:show(m.value)+(measured?' '+unit:''),up}];});
         const dur=w.recapEvidence?.duration;
         const when=new Date(w.finishedAt);
         // Next scheduled session (what this program does next time).
@@ -78,11 +81,12 @@ export class RecapAdapter extends Adapter{
             recapOver:'Workout complete · '+when.toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'}),
             recapTitle:title,
             recapSub:week?'Week '+week.weekInBlock+' of '+plan.weeks.filter(x=>x.blockId===week.blockId).length+' · '+phaseTitle(week.phase)+'.':'',
-            hero:[[dur?fmt(dur.durationMs)+(dur.incomplete?'+':''):'—','time'],[done.length+'/'+work.length,'sets'],[(vol>=1000?Math.round(vol/100)/10+'k':String(Math.round(vol))),unit+' moved'],[String(prs.length),prs.length===1?'PR':'PRs']].map(([v,l])=>({v,l})),
+            hero:[[dur?fmt(dur.durationMs)+(dur.incomplete?'+':''):'—','time'],[done.length+'/'+work.length,'sets'],[volume.heroValue,volume.heroLabel],[String(prs.length),prs.length===1?'PR':'PRs']].map(([v,l])=>({v,l})),
             prsOn:prs.length>0,prSub:prs.length+' today',
             prs:prs.map((p,i)=>({...p,rad:rad(i,prs.length)})),
             nextSub:next?sessionTitle(next.session)+' · week '+next.absoluteWeek:'Nothing scheduled',
-            nextNote:'These are the next session’s exercises and doses. Loads are set when you review it before starting.',
+            nextNote:'Current schedule, not the session that historically followed this workout. Loads are set when you review it before starting.',
+            volumeDetail:volume.detail,
             next:nextEx.map(e=>({ic:'·',n:exerciseName(this.screen,e.exerciseId),why:METHODS[e.prescription?.progressionMethod]??'',t:doseText(e),bg:'var(--sch)',fg:'var(--osv)'})),
             mus:mus.map(([m,n])=>{const t=today.get(m)??0;return {n:words(m),v:n+(t?' · +'+t:''),wk:(n/mx*100).toFixed(1)+'%',tx:((n-t)/mx*100).toFixed(1)+'%',td:(t/mx*100).toFixed(1)+'%',tg:'-10%'};}),
             feel:FEEL.map(([t,d],i)=>({t,d,...chip(st.feel===i),r:st.feel===i?'16px':'999px',pick:()=>void feelPick(i)})),
@@ -90,7 +94,7 @@ export class RecapAdapter extends Adapter{
             share:st.share,openShare:()=>this.setState({share:true}),closeShare:()=>this.setState({share:false}),
             fmts:['Story','Square'].map((t,i)=>({t,...seg(st.fmt===i),pick:()=>this.setState({fmt:i})})),
             cardW:st.fmt===0?'168px':'236px',cardH:st.fmt===0?'298px':'236px',
-            sw1:sw(st.w),flipW:()=>this.setState({w:!st.w}),cardVol:st.w?' · '+Math.round(vol).toLocaleString('en-US')+' '+unit:'',
+            sw1:sw(st.w),flipW:()=>this.setState({w:!st.w}),cardVol:st.w&&volume.detail?' · '+volume.detail:'',
             cardPrs:prs.map(p=>({n:p.n,v:st.w?p.v:'PR'}))
         };
     }

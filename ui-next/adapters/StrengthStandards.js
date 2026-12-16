@@ -6,6 +6,7 @@
 // the first engine choice (a display selection, never stored).
 // Bodyweight / sex / age edits are reviewed profile events (weigh_in, profile).
 import {Adapter} from '../board.js';
+import {strengthClubValues,exactStandardSingle} from '../models/strength-values.mjs';
 import {exerciseName} from '../models/today.mjs';
 
 const LV=['Untrained','Beginner','Novice','Intermediate','Advanced','Elite'];
@@ -15,7 +16,7 @@ const words=r=>String(r??'').toLowerCase().replace(/_/g,' ');
 const wave=(W,p,H=12,A=3,L=22)=>{const x1=Math.max(0,Math.min(1,p))*W,y=H/2;let d='M0,'+y;for(let x=2;x<=x1;x+=2)d+=' L'+x+','+(y+A*Math.sin(x/L*2*Math.PI)).toFixed(2);
     const gap=p>0&&p<1?8:0;return {on:d,off:x1+gap<W?'M'+(x1+gap)+','+y+' L'+W+','+y:'M0,0'};};
 const TIERS=[600,800,1000,1200,1500];
-const BIG3={back_squat:'squat',barbell_bench:'bench',conventional_deadlift:'deadlift'};
+
 
 // The dashboard with each standard and lift pinned to its first equipment choice
 // (the same selection the You page summarises, so both show one score).
@@ -65,7 +66,7 @@ export class StrengthStandardsAdapter extends Adapter{
         const D=S.draft??{bw:bw||180,sex:sex??'male',age:age??30};
         const est=S.basis==='e1';
         // Lift rows (one per selected reference lift).
-        const actualOf=r=>{const k=BIG3[r.identity.exerciseId];return k?d.lifts.lifts[k]?.actualSingle?.load??null:null;};
+        const actualOf=r=>exactStandardSingle(r,d?.lifts?.lifts);
         const rows=(ready?st.selected:[]).map(r=>{const v=est?r.sourceLoad:actualOf(r);
             if(v==null)return {r,v:null};
             const th=r.thresholds,idx=th.filter(t=>v>=t).length,lo=idx===0?0:th[idx-1],hi=idx<5?th[idx]:th[4]*1.15;
@@ -73,9 +74,8 @@ export class StrengthStandardsAdapter extends Adapter{
         const score=ready?st.overall:null;
         const weak=ready&&st.patterns.length?st.patterns.reduce((a,b)=>b.score<a.score?b:a):null;
         const wr=weak&&st.selected.find(x=>x.scope===weak.scope);
-        const club=est?d?.estimated:d?.lifted,cTot=R(club?.total??0);
-        const nextTier=TIERS.find(t=>cTot<t)??1500,prevTier=[...TIERS].reverse().find(t=>cTot>=t)??0;
-        const reached=new Set((d?.lifted?.reached??[]).map(Number));
+        const club=est?d?.estimated:d?.lifted,cv=strengthClubValues(club,est?'estimated':'lifted'),cTot=R(cv.total);
+        const nextTier=cv.next,reached=new Set(cv.reached);
         const missing=!p?.bodyWeight||!sex;
         return {
             score:score??0,scoreDash:((score??0)/100*276.5).toFixed(1)+' 276.5',
@@ -99,9 +99,9 @@ export class StrengthStandardsAdapter extends Adapter{
                 to:idx<5?'+'+R(th[idx]-v)+' '+unit+' to '+LV[idx+1]:'Top of the table',bands:COL.map((c,i)=>({c:i<=idx?c:'var(--schh)'}))}),
             legend:LV.map((t,i)=>({t,c:COL[i]})),
             clubTotal:cTot.toLocaleString('en-US')+' '+unit,clubBasis:est?'estimated · e1RM total':'actual · heaviest logged',
-            clubWave:wave(318,(cTot-prevTier)/(nextTier-prevTier||1)),clubPct:R((cTot-prevTier)/(nextTier-prevTier||1)*100)+'%',clubNext:nextTier.toLocaleString('en-US')+' lb club',
-            clubLine:!club?.hasAny?'Log squat, bench and deadlift to start a club total':cTot>=1500?'All tiers reached':(nextTier-cTot)+' lb to the '+nextTier.toLocaleString('en-US')+' lb club'+(est?' (estimate only; doesn’t count)':''),
-            tiers:TIERS.map(t=>{const got=!est&&(reached.has(t)||cTot>=t)&&d?.lifted?.complete,estHit=est&&cTot>=t;
+            clubWave:wave(318,cv.pct/100),clubPct:R(cv.pct)+'%',clubNext:nextTier.toLocaleString('en-US')+' lb club',
+            clubLine:!cv.hasAny?'Log squat, bench and deadlift to start a club total':!cv.complete?'Log all three lifts to complete your total':cv.maxedOut?(est?'Estimated total exceeds all tiers; doesn’t count':'All tiers reached'):R(cv.remaining)+' '+cv.unit+' to the '+nextTier.toLocaleString('en-US')+' lb club'+(est?' (estimate only; doesn’t count)':''),
+            tiers:TIERS.map(t=>{const got=reached.has(t),estHit=cv.estimatedTiers.includes(t);
                 return {t:t.toLocaleString('en-US')+(got?' ✓':''),r:got?'12px':'999px',bg:got?'var(--p)':(estHit?'var(--tc)':'var(--sch)'),fg:got?'var(--op)':(estHit?'var(--otc)':'var(--osv)')};}),
             clubRows:(club?.rows??[]).map(x=>({n:x.label,d:est?'e1RM':'logged',v:x.has?R(x.val)+' '+unit:'—'})),
             deadOn:!!S.toast,deadMsg:S.toast,deadHide:()=>set({toast:''}),toastOn:!!S.toast,toast:S.toast,hideToast:()=>set({toast:''})

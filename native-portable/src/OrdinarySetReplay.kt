@@ -31,7 +31,7 @@ data class OrdinaryRestTimer(val sourceRowId: String, val startedAt: Long, val d
         return "[" + jsonQuote(sourceRowId) + "," + startedAt + "," + deadline + "," + (executionGroupId?.let { jsonQuote(it) } ?: "null") + suffix + "]"
     }
 }
-private fun jsonQuote(value: String): String = buildString {
+internal fun jsonQuote(value: String): String = buildString {
     append('"')
     for (c in value) when(c) {
         '"' -> append("\\\"")

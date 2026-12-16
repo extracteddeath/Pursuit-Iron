@@ -377,3 +377,41 @@ ampRefuse('wrong-load',myo,1,45);
 ampRefuse('wrong-order',myo,2,50);
 writeFileSync(amplifierOut,['iron-amplifier-replay-tsv-v1',...amplifierRows].join('\n')+'\n');
 console.log('IRON_WEB_SHARED_AMPLIFIER_REPLAY '+amplifierRows.length+'/'+amplifierRows.length);
+
+const ampWorkoutOut=process.argv[8];assert.ok(ampWorkoutOut);
+const awRows=[];
+function awCase(name,original,s,refusal=null,attempt=null){
+  if(!refusal){const q=restoreWorkout(cold(s));assert.equal(q.status,'session_ready');assert.deepEqual(q.state,s);}
+  const work=s.rows.filter(r=>r.kind==='working'),ext=s.rows.filter(r=>r.kind==='extension');
+  const issueWire=work.map(r=>[enc(r.id),r.position].join('|')).join(';');
+  const eventWire=[...s.events,...(attempt?[attempt]:[])].map(e=>[enc(e.id),e.type,e.expectedRevision,e.at,opt(e.rowId),act(e.actual),adv(e.actual)].join('|')).join(';');
+  const baseWire=work.map(r=>[r.status,act(r.actual),r.completedAt??'~'].join('|')).join(';');
+  const extWire=ext.map(r=>[r.stage,...r.issuedTarget.repRange,r.restBeforeSeconds,Math.round(r.issuedTarget.load*100),r.issuedTarget.rangeOfMotion,r.status,act(r.actual),r.completedAt??'~',opt(r.stopReason)].join('|')).join(';');
+  const timer=s.timer?[enc(s.timer.sourceRowId),s.timer.startedAt,s.timer.deadline].join('|'):'~';
+  awRows.push([name,s.workoutId,original.type,original.loads.map(n=>Math.round(n*100)).sort((a,b)=>a-b).join(','),s.revision+(attempt?1:0),attempt?.at??s.lastEventAt,
+    issueWire,eventWire,attempt?.type==='finish'?'finished':s.status,refusal??'ready',opt(work.at(-1).extensionResolution),baseWire,extWire,timer].join('\t'));
+}
+const awInitial=issueWorkout(myo.s.issuance).state;awCase('base-issued',myo,awInitial);
+const awFirst=apply(awInitial,{type:'complete',at:2000,rowId:awInitial.rows[0].id,actual:{load:50,reps:10,rir:1,unit:'lb'}});awCase('base-first',myo,awFirst);
+awCase('myo-trigger',myo,myo.s);awCase('myo-interstage',myo,myo1);
+const awMyoFull=ampStep(ampStep(myo1,2),3);awCase('myo-final-rest',myo,awMyoFull);
+awCase('myo-finished',myo,apply(awMyoFull,{type:'finish',at:awMyoFull.lastEventAt+1000}));
+awCase('myo-athlete-stop',myo,ampStep(myo1,2,{},'stop_extensions'));
+awCase('myo-technique-stop',myo,ampStep(myo.s,1,{reps:2}));
+awCase('drop-trigger',drop,drop.s);awCase('drop-interstage',drop,drop1);awCase('drop-final-rest',drop,ampStep(drop1,2));
+awCase('partial-trigger',partial,partial.s);awCase('partial-final-rest',partial,ampStep(partial.s,1));
+const awBaseId=myo.s.rows.filter(r=>r.kind==='working').at(-1).id;
+const awUndo=apply(myo.s,{type:'undo',at:myo.s.lastEventAt+1000,rowId:awBaseId});awCase('base-undo',myo,awUndo);
+awCase('base-recomplete',myo,apply(awUndo,{type:'complete',at:awUndo.lastEventAt+1000,rowId:awBaseId,actual:{load:45,reps:10,rir:1,unit:'lb'}}));
+const awHold=ampStart('myo_reps',undefined,{},{rir:3});awCase('hold-ordinary-rest',awHold,awHold.s);
+function awRefuse(name,original,s,type,rowId,reason){
+  const e={id:'bad-'+name,type,workoutId:s.workoutId,expectedRevision:s.revision,at:s.lastEventAt+1000,...(rowId?{rowId}:{})};
+  const q=reduceWorkout(s,e);assert.equal(q.status,'session_unresolved');assert.equal(q.reason,reason,name);
+  awCase(name,original,s,reason,e);
+}
+awRefuse('finish-pending-refused',myo,myo.s,'finish',null,'PENDING_ROWS_REQUIRE_RESOLUTION');
+awRefuse('resolved-base-undo-refused',myo,myo1,'undo',awBaseId,'RESOLVED_EXTENSION_PROTECTS_BASE');
+awRefuse('earlier-base-undo-refused',myo,myo.s,'undo',myo.s.rows[0].id,'EXTENSION_EXPOSURE_PROTECTS_WORK');
+awRefuse('extension-skip-refused',myo,myo.s,'skip',myo.s.rows.find(r=>r.kind==='extension').id,'USE_STOP_EXTENSIONS');
+writeFileSync(ampWorkoutOut,['iron-amplifier-workout-tsv-v1',...awRows].join('\n')+'\n');
+console.log('IRON_WEB_SHARED_AMPLIFIER_WORKOUT '+awRows.length+'/'+awRows.length);

@@ -65,3 +65,50 @@ test('actual reviewed CSV history import stays separate from coaching and encryp
     assert.equal(writes,1);
     console.log('M3E_REVIEWED_CSV_REFERENCE_IMPORT',JSON.stringify({actualScreen:true,rows:3,atomicConsent:true,duplicatesRefused:true,corruptionRefused:true,backupVerified:true,encryptedRestoreVerified:true,cancelRefused:true,noCoachingReceipts:true,coldReplay:true}));
 });
+
+
+test('explicit external CSV mapping imports reference history through actual screen without native evidence',async()=>{
+    let w={revision:0,plans:[],history:[],coachingReceipts:[],finishedWorkouts:[]},writes=0;
+    const store={read:async()=>structuredClone(w),compareAndSwap:async(expected,next)=>{
+        if(expected.revision!==w.revision||expected.fingerprint!==await fingerprint(w))return false;
+        w=structuredClone(next);writes++;return true;}};
+    const reopen=()=>createTrainingScreenSession(createBrowserTrainingController(store),{today:()=> '2026-12-15',
+        clock:()=>({timebaseId:'external-csv',wallMs:Date.parse('2026-12-15T15:00Z'),elapsedMs:0}),newId:()=> 'external-test'});
+    const external='Day,Session,Movement,Position,Weight,Repetitions,Effort,Ignored\r\n2026-12-10,001,External Curl,1,20,10,8,private note\r\n2026-12-10,001,External Curl,2,25,8,,other note\r\n';
+    const mapping={namespace:'external-test',columns:{date:'Day',workout:'Session',exercise:'Movement',set:'Position',load:'Weight',reps:'Repetitions',rpe:'Effort'},
+        defaults:{program:'Imported reference',kind:'working',status:'performed',unit:'kg'},
+        exerciseLabels:[{source:'External Curl',target:'Curl reference'}]};
+    let screen=reopen();await screen.read();
+    const inspect=await screen.inspectCsvHistoryMapping({csv:external,exerciseColumn:'Movement'});
+    assert.equal(inspect.status,'csv_history_mapping_ready');assert.equal(inspect.rowCount,2);
+    assert.deepEqual(inspect.exerciseLabels,['External Curl']);assert.equal(inspect.mayWrite,false);
+    assert.equal((await screen.reviewCsvHistoryImport({workspaceRevision:0,csv:external})).reason,'CSV_EXPORT_HEADER_REQUIRED');
+    assert.equal((await screen.reviewCsvHistoryImport({workspaceRevision:0,csv:external,mapping:{...mapping,exerciseLabels:[]}})).reason,'CSV_MAPPING_EXERCISE_REVIEW_REQUIRED');
+    const missing={...mapping,defaults:{...mapping.defaults}};delete missing.defaults.unit;
+    assert.equal((await screen.reviewCsvHistoryImport({workspaceRevision:0,csv:external,mapping:missing})).reason,'CSV_MAPPING_EXPLICIT_DEFAULT_REQUIRED');
+    assert.equal((await screen.inspectCsvHistoryMapping({csv:external.replace('Ignored','Weight')})).reason,'CSV_MAPPING_HEADER_AMBIGUOUS');
+    const request={workspaceRevision:0,csv:external,mapping};
+    let review=await screen.reviewCsvHistoryImport(request);
+    assert.equal(review.status,'csv_history_import_review',JSON.stringify(review));
+    assert.deepEqual(review.sample.map(r=>[r.workout,r.exercise,r.unit,r.rir,r.rirSource]),[
+        ['external:external-test:001','Curl reference','kg',2,'external-rpe'],
+        ['external:external-test:001','Curl reference','kg',null,null]]);
+    const changed={...mapping,defaults:{...mapping.defaults,unit:'lb'}};
+    assert.notEqual((await screen.acceptCsvHistoryImport({...request,mapping:changed,fingerprint:review.approvalFingerprint,accepted:true})).status,'csv_history_import_committed');
+    assert.equal(writes,0);
+    review=await screen.reviewCsvHistoryImport(request);
+    await screen.inspectCsvHistoryMapping({csv:external,exerciseColumn:'Movement'});
+    assert.notEqual((await screen.acceptCsvHistoryImport({...request,fingerprint:review.approvalFingerprint,accepted:true})).status,'csv_history_import_committed');
+    assert.equal(writes,0);
+    review=await screen.reviewCsvHistoryImport(request);
+    assert.equal((await screen.acceptCsvHistoryImport({...request,fingerprint:review.approvalFingerprint,accepted:true})).status,'csv_history_import_committed');
+    assert.equal(writes,1);assert.deepEqual(w.finishedWorkouts,[]);assert.deepEqual(w.coachingReceipts,[]);assert.deepEqual(w.history,[]);
+    assert.ok(!JSON.stringify(w).includes('private note'));
+    w=JSON.parse(JSON.stringify(w));screen=reopen();await screen.read();
+    assert.equal((await screen.readCsvHistoryImports({workspaceRevision:1})).total,2);
+    assert.equal((await screen.reviewCsvHistoryImport({...request,workspaceRevision:1})).status,'csv_history_import_unchanged');
+    assert.equal((await screen.reviewCsvHistoryImport({...request,workspaceRevision:1,mapping:changed})).reason,'CSV_IMPORTED_WORKOUT_CONFLICT');
+    assert.equal(await verifyCsvHistoryImports(w),true);assert.equal(writes,1);
+    console.log('M3E_EXTERNAL_CSV_MAPPING',JSON.stringify({actualScreen:true,explicitUnit:true,explicitLabels:true,rpeConverted:true,
+        unknownEffortRetained:true,changedConsentRefused:true,inspectionInvalidates:true,ignoredNotesExcluded:true,coldReplay:true,noNativeEvidence:true}));
+});

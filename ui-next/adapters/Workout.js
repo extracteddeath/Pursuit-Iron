@@ -382,7 +382,7 @@ export class WorkoutAdapter extends Adapter{
                 return;
             }
             if(row.status==='skipped')return;
-            const d=this.draft(row),w=Number(d.w),reps=Number(d.r);
+            const submittedDraft=this.drafts[row.id],d=this.draft(row),w=Number(d.w),reps=Number(d.r);
             if(d.w===''){this.snack('Enter the weight you used');return;}
             if(!Number.isSafeInteger(reps)||reps<1||reps>100){this.snack('Enter the reps you did');return;}
             if(!this.loadable(ex,d.w)){this.snack(d.w+' '+unit+' can\'t be loaded on this equipment');return;}
@@ -392,13 +392,16 @@ export class WorkoutAdapter extends Adapter{
             const actual={load:w,unit,reps,rir,...(rir!==null?{rirSource:'reported'}:{})};
             const r=await this.ev('complete',{rowId:row.id,actual});
             if(this.fail(r))return;
-            delete this.drafts[row.id];
-            this.setState({sel:null,restMin:false,snack:{at:Date.now(),msg:(warm(row)?'Warm-up':'Set')+' logged',fn:()=>void this.ev('undo',{rowId:row.id})}});
+            // A new edit may arrive after the durable save but before the
+            // asynchronous refresh completes. Do not erase a newer draft.
+            const unchanged=this.drafts[row.id]===submittedDraft;
+            if(unchanged)delete this.drafts[row.id];
+            this.setState({...(unchanged?{sel:null}:{}),restMin:false,snack:{at:Date.now(),msg:(warm(row)?'Warm-up':'Set')+' logged',fn:()=>void this.ev('undo',{rowId:row.id})}});
             if(working(row))void this.loadAdvice(row.identity?.slotId??ex.slotId);
         };
         const editLogged=async(row)=>{
             if(this.busy||this.eventBusy||this.active?.workoutId!==a.workoutId||this.active?.rows.find(x=>x.id===row.id)?.status!=='performed')return;
-            const d=this.draft(row);
+            const submittedDraft=this.drafts[row.id],d=this.draft(row);
             const load=Number(d.w),reps=Number(d.r);
             if(d.w===''||!Number.isFinite(load)||load<0||!Number.isSafeInteger(reps)||reps<1||reps>100){this.snack('Enter valid weight and reps');return;}
             const rir=warm(row)||d.rir===''||d.rir==='?'?null:Number(d.rir);
@@ -406,7 +409,7 @@ export class WorkoutAdapter extends Adapter{
             const actual={...row.actual,load,unit:row.actual.unit,reps,rir};
             if(rir===null)delete actual.rirSource;else actual.rirSource=rirSource??'reported';
             const r=await this.ev('edit_actual',{rowId:row.id,actual});
-            if(!this.fail(r,'Couldn\'t correct')){delete this.drafts[row.id];this.snack('Set corrected');}
+            if(!this.fail(r,'Couldn\'t correct')){if(this.drafts[row.id]===submittedDraft)delete this.drafts[row.id];this.snack('Set corrected');}
         };
         const effortOf=(row,d)=>{
             if(warm(row))return {hint:'Warm-up · no estimate',hintFg:'var(--osv)',hintW:500};

@@ -1,0 +1,51 @@
+name: Iron distinct-source signed update rehearsal (no publish)
+on:
+  push:
+    branches:
+      - draft/m3e-numeric-history-after-b926
+    paths:
+      - '.github/workflows/iron-distinct-source-rehearsal.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: iron-distinct-source-${{ github.sha }}
+  cancel-in-progress: false
+jobs:
+  distinct-source:
+    if: github.ref == 'refs/heads/draft/m3e-numeric-history-after-b926'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Sign exact distinct source builds in separate worktrees
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          incumbent=08a7ac9b56c106f2bcd50a7263c788c06300ddd5
+          test "$incumbent" != "$GITHUB_SHA"
+          git merge-base --is-ancestor "$incumbent" "$GITHUB_SHA"
+          git worktree add --detach "$RUNNER_TEMP/iron-incumbent-source" "$incumbent"
+          openssl genpkey -algorithm ED25519 -out "$RUNNER_TEMP/iron-distinct-private.pem"
+          openssl pkey -in "$RUNNER_TEMP/iron-distinct-private.pem" -pubout -out "$RUNNER_TEMP/iron-distinct-public.pem"
+          (cd "$RUNNER_TEMP/iron-incumbent-source" && node release-candidate/build-isolated.mjs "$RUNNER_TEMP/iron-distinct-stable" http://127.0.0.1:4173 stable "$RUNNER_TEMP/iron-distinct-private.pem" "$RUNNER_TEMP/iron-distinct-public.pem" 1)
+          node release-candidate/build-isolated.mjs "$RUNNER_TEMP/iron-distinct-experimental" http://127.0.0.1:4173 experimental "$RUNNER_TEMP/iron-distinct-private.pem" "$RUNNER_TEMP/iron-distinct-public.pem" 2
+          rm "$RUNNER_TEMP/iron-distinct-private.pem"
+          node release-candidate/package-rehearsal.mjs "$RUNNER_TEMP/iron-distinct-stable" "$RUNNER_TEMP/iron-distinct-public.pem" http://127.0.0.1:4173 stable "$incumbent"
+          node release-candidate/package-rehearsal.mjs "$RUNNER_TEMP/iron-distinct-experimental" "$RUNNER_TEMP/iron-distinct-public.pem" http://127.0.0.1:4173 experimental "$GITHUB_SHA"
+          git worktree remove "$RUNNER_TEMP/iron-incumbent-source"
+      - name: Actual distinct-source mobile browser update and rollback
+        run: |
+          npm install --no-save --package-lock=false playwright
+          npx playwright install --with-deps chromium
+          node release-candidate/browser-rehearsal.mjs "$RUNNER_TEMP/iron-distinct-stable" http://127.0.0.1:4173 "$RUNNER_TEMP/iron-distinct-experimental" "$RUNNER_TEMP/iron-distinct-public.pem"
+      - name: Confirm incumbent tracked packaging unchanged
+        run: git diff --exit-code -- index.html sw.js manifest.webmanifest RELEASE_MANIFEST.json BUILD_PROFILE.json modules/App.js

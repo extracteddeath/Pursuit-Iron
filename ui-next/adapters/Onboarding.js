@@ -25,6 +25,7 @@ const GYMS=[['Full gym','Barbells, machines, cables','full'],['Home gym','Rack, 
 export class OnboardingAdapter extends Adapter{
     constructor(ctx){super(ctx);this.state={step:0,path:0,unit:readUnit(ctx.screen),exp:1,gym:0};}
     finish(){
+        if(builderDraft.state){this.ctx.go('Builder',{resume:'1'});return;}
         resetBuilderDraft();
         builderDraft.state={step:1,kind:1,goal:0,exp:this.state.exp,days:4,len:60,split:'upper_lower',mus:{},review:null,msg:''};
         builderDraft.adv={equipment:GYMS[this.state.gym][2]};
@@ -46,7 +47,7 @@ export class OnboardingAdapter extends Adapter{
             gyms:GYMS.map((g,i)=>({t:g[0],d:g[1],...card(S.gym===i),pick:()=>set({gym:i})})),
             restoreTitle:'',restoreText:'',restoreRows:[],
             doneTitle:'Now, your program',doneText:'Pick a goal, days and split. You review the exact sets and time before anything is created.',
-            doneHref:'',doneCta:'Build my program',done:()=>this.finish(),
+            doneHref:'',doneCta:builderDraft.state?'Resume saved program draft':'Build my program',done:()=>this.finish(),
             back:()=>S.step>0&&set({step:S.step-1}),backFg:S.step>0?'var(--p)':'var(--ol)',
             // Restore and upgrade use the existing reviewed flows in Data and backup.
             next:()=>{if(S.step===0&&S.path>0){this.ctx.go('Data');return;}set({step:Math.min(2,S.step+1)});},

@@ -48,3 +48,17 @@ The paired server accepts only loopback, exact inventory GETs and empty-body exp
 - Workstation package verifier now requires exact signed release identity/sequence/schema, local origin, complete mandatory assets and regular root/manifest inputs before serving. New regression acceptance is pending CI.
 
 For the first physical pilot, use a spare unused loopback port, confirm it is not the existing app's origin, and choose a disposable browser profile. Use **synthetic data only** until baseline install, offline force-stop/reopen and fresh distinct-source update with an actual completed workout are independently checked. Record only source commits, manifest digests, counts and pass/fail; never collect raw training records or private keys. Do not remove an existing ADB reverse mapping to free a port. If a dedicated profile or unused origin cannot be confirmed, stop. An approved disposable copy of the legacy export must undergo the existing read-only audit before any separately reviewed migration. This pilot does not authorize production signing or publication.
+
+## Portable local USB pair kit (implemented; CI acceptance pending)
+
+The kit copies only the two authenticated signed inventories and their envelopes, the canonical public key, and a recomputable pair receipt. It does not contain a private signing key or user data, publish artifacts, start a listener, or invoke ADB. Prepare from independently approved source commits and a separately retained public key:
+
+```sh
+node release-candidate/device-pair-kit.mjs prepare KIT EXTERNAL_PUBLIC_KEY http://127.0.0.1:4173 STABLE_COMMIT EXPERIMENTAL_COMMIT STABLE_PACKAGE EXPERIMENTAL_PACKAGE
+node release-candidate/device-pair-kit.mjs verify KIT EXTERNAL_PUBLIC_KEY http://127.0.0.1:4173 STABLE_COMMIT EXPERIMENTAL_COMMIT
+node release-candidate/serve-device-rehearsal.mjs KIT/stable EXTERNAL_PUBLIC_KEY http://127.0.0.1:4173 stable STABLE_COMMIT KIT/experimental EXPERIMENTAL_COMMIT
+```
+
+Use a new KIT directory outside the checkout and both inputs. Replace the example port with the independently approved unused port encoded in both signed packages. The key and exact origin/source commits must be retained independently of the kit; do not trust the included public.pem or pair.json as new authority. The receipt records the external key digest, manifest digests, source commits, file/byte counts and reviewed router descriptor. Reverify after any local transfer. The existing isolated release CI now stages and installs from the verified kit, with no artifact upload. A distinct-source kit has synthetic unit coverage; actual distinct-source combined archive acceptance remains a separate gate. No physical device or actual personal migration has been performed.
+
+Historical backup audit evidence: [49690986094](https://github.com/extracteddeath/Pursuit-Iron/actions/runs/49690986094) at be2b2418 verified historical and recent backups, corrupted/missing/wrong key refusal and exact unchanged training. Expanded scope/staleness/rewind assertions pending.

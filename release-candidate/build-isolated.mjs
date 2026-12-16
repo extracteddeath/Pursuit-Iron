@@ -102,22 +102,33 @@ if(location.origin!==${JSON.stringify(origin)}||!['/','/__rc_route__/app/'].incl
             const p=s.get('app-update-code-pointer-rehearsal-v1'),b=s.get('app-update-write-barrier-v1');
             t.oncomplete=()=>resolve({pointer:p.result,barrier:b.result});t.onabort=()=>reject(t.error);
         });}finally{db.close();}
+        const journal=await new Promise((resolve,reject)=>{
+            const q=indexedDB.open('pursuit-iron-isolated-update-journal-v1');let absent=false;
+            q.onupgradeneeded=()=>{absent=true;q.transaction.abort();};
+            q.onsuccess=()=>resolve(q.result);q.onerror=()=>absent?resolve(null):reject(q.error);
+            q.onblocked=()=>reject(Error('STARTUP_JOURNAL_BLOCKED'));
+        });
+        let pending=null;
+        if(journal){
+            try{pending=await new Promise((resolve,reject)=>{
+                const t=journal.transaction('updates','readonly'),r=t.objectStore('updates').get('pending');
+                t.oncomplete=()=>resolve(r.result??null);t.onabort=()=>reject(t.error);
+            });}finally{journal.close();}
+        }
+        const reservation=pending?.reservation,token=reservation?.token;
+        // A reviewed reservation may precede the code-pointer CAS. Admit
+        // only the separate explicit review action, never ordinary training.
+        if(['reserved','locked'].includes(pending?.state)&&token!==metadata.pointer?.token){
+            if(metadata.pointer?.state==='probation'||pending.schema!==1||reservation.schema!==1||
+                !/^[a-f0-9]{64}$/.test(token??'')||
+                (metadata.barrier&&(metadata.barrier.token!==token||
+                    metadata.barrier.revision!==pending.proposal?.workspaceRevision||
+                    metadata.barrier.fingerprint!==pending.proposal?.workspaceFingerprint)))
+                throw Error('UNRESOLVED_UPDATE_RESERVATION');
+            return 'review';
+        }
         if(!metadata.pointer){
             if(metadata.barrier)throw Error('UNRESOLVED_UPDATE_BARRIER');
-            const journal=await new Promise((resolve,reject)=>{
-                const q=indexedDB.open('pursuit-iron-isolated-update-journal-v1');let absent=false;
-                q.onupgradeneeded=()=>{absent=true;q.transaction.abort();};
-                q.onsuccess=()=>resolve(q.result);q.onerror=()=>absent?resolve(null):reject(q.error);
-                q.onblocked=()=>reject(Error('STARTUP_JOURNAL_BLOCKED'));
-            });
-            if(journal){
-                try{const pending=await new Promise((resolve,reject)=>{
-                    const t=journal.transaction('updates','readonly'),r=t.objectStore('updates').get('pending');
-                    t.oncomplete=()=>resolve(r.result);t.onabort=()=>reject(t.error);
-                });
-                if(['reserved','locked'].includes(pending?.state))throw Error('UNRESOLVED_UPDATE_RESERVATION');
-                }finally{journal.close();}
-            }
             return false;
         }
         const registration=await navigator.serviceWorker.getRegistration(location.origin+'/__rc_route__/start/');
@@ -141,8 +152,9 @@ if(location.origin!==${JSON.stringify(origin)}||!['/','/__rc_route__/app/'].incl
     }
     try{
     const updateEntry=!routed&&location.search==='?isolated-update=1';
-    if(!routed&&!updateEntry&&await selectedStartup()){
-        location.replace('/__rc_route__/start/');
+    const startup=!routed&&!updateEntry?await selectedStartup():false;
+    if(startup){
+        location.replace(startup==='review'?'/?isolated-update=1':'/__rc_route__/start/');
     }else{
     timer=setTimeout(()=>stop('failed','REWRITE_STARTUP_NOT_HEALTHY'),60000);
     observer=new MutationObserver(()=>{queueMicrotask(healthy);});

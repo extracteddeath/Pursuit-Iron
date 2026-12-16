@@ -394,4 +394,124 @@ try{
     console.log('M3E_LOGGER_MONOTONIC_BOARD',JSON.stringify(reliability.display));
     console.log('M3E_LOGGER_COLD_REST_DUPLICATE',JSON.stringify(reliability));
 
+    // Independent disposable CAS workspace, reviewed explicit cycle and
+    // strict calendar; no fabricated completed workouts or plan state.
+    const cycle=await page.evaluate(async()=>{
+        const {createBrowserTrainingController}=await import('/rewrite-engine/browser-training-controller.mjs');
+        const {createTrainingScreenSession}=await import('/rewrite-engine/browser-training-screen.mjs');
+        const {fingerprint}=await import('/rewrite-engine/plan-operations.mjs');
+        const {ProgressAdapter}=await import('/ui-next/adapters/Progress.js');
+        const {EXERCISES}=await import('/modules/next-engine/exercise-db.js');
+        const {NextApp}=await import('/ui-next/app.js');
+        const {createElement}=await import('react'),{createRoot}=await import('react-dom/client');
+        let w={revision:0,plans:[],history:[],coachingReceipts:[],finishedWorkouts:[],activeWorkout:null},serial=0,date='2026-11-30',elapsed=0;
+        const store={read:async()=>structuredClone(w),compareAndSwap:async(q,next)=>{
+            if(q.revision!==w.revision||q.fingerprint!==await fingerprint(w))return false;
+            w=structuredClone(next);return true;}};
+        const controller=createBrowserTrainingController(store);
+        let timebase='cycle-0';
+        const session=createTrainingScreenSession(controller,{today:()=>date,newId:()=> 'dose-'+(++serial),
+            clock:()=>({timebaseId:timebase,wallMs:Date.parse(date+'T12:00:00Z')+elapsed,elapsedMs:elapsed})});
+        const expect=(result,status,label)=>{if(result.status!==status)throw Error(label+': '+JSON.stringify({status:result.status,reason:result.reason,detail:result.detail}).slice(0,5000));return result;};
+        const ids=['neutral_pulldown','overhead_cable_triceps','cable_curl'];
+        const days=['d1','d2'].map(id=>({id,maximumSeconds:3600,overheadSeconds:420,maxVisits:4,maxBarbellVisits:0}));
+        const phase=(id,phase,weeks,sets)=>({id,phase,weeks,days,
+            visits:days.flatMap(d=>ids.map((exerciseId,i)=>({id:d.id+':'+exerciseId,exerciseId,dayId:d.id,
+                role:i===0?'hypertrophy_compound':'hypertrophy_isolation',requiredSets:sets,minimumVisitSets:sets,maximumSets:sets,
+                setupSeconds:45,activeSeconds:35,restSeconds:i===0?150:90}))),
+            doseCurve:{entryPermille:1000,exitPermille:1000},minimumWorkingSets:6*sets,maximumWorkingSets:6*sets,
+            minimumPreviousSetRatioPermille:0,maximumPreviousSetRatioPermille:null});
+        const preferences={name:'Disposable weekly dose cycle',split:'custom',experience:'advanced',focus:['lats','triceps'],includeWarmups:false,allowSupersets:false};
+        const initial=await session.read();
+        const created=expect(await session.reviewCreatePlan({workspaceRevision:initial.workspaceRevision,operation:'create_cycle',kind:'explicit',preferences,
+            input:{policyVersion:'explicit-phase-curves-v1',catalog:EXERCISES,equipment:['cable'],allowBodyweight:false,excludedExerciseIds:[],
+                athleteDoseBounds:[],phases:[phase('h','hypertrophy_accumulation',2,4),phase('r','recovery',1,2)]},
+            calendar:{mode:'strict',anchorDate:date,minimumGapDays:1,patterns:[{dayId:'d1',offset:0},{dayId:'d2',offset:3}]} }),
+            'operation_review','create review');
+        expect(await session.acceptPlanSettings({accepted:true,fingerprint:created.approvalFingerprint}),'transaction_committed','create');
+        const gym={id:'dose-gym',label:'Disposable cable gym',active:true,equipment:['cable'],
+            stocks:[{id:'stack',label:'Cable',inventory:{kind:'grid',unit:'lb',minimum:5,maximum:200,increment:5}}],
+            movements:ids.map(exerciseId=>({exerciseId,defaultId:'A',variants:[{id:'A',label:'Cable',active:true,stockId:'stack',attachments:['none'],defaultAttachmentId:'none'}]}))};
+        let screen=await session.read(),gymView=await controller.readGyms();
+        const request={operationId:'dose-gym-create',expectedWorkspaceRevision:screen.workspaceRevision,expectedRegistryRevision:gymView.registry.revision,defaultGymId:gym.id,gyms:[gym]};
+        const review=await controller.reviewGyms(request);
+        expect(await controller.saveGyms({request,review,approval:{accepted:true,fingerprint:review.approvalFingerprint}}),'gym_registry_update_ready','gym');
+        const change=async(calendar)=>{
+            const screen=await session.read();
+            const rev=expect(await session.reviewPlanSettings({workspaceRevision:screen.workspaceRevision,kind:'calendar',calendar}),'operation_review','calendar '+calendar.action);
+            expect(await session.acceptPlanSettings({accepted:true,fingerprint:rev.approvalFingerprint}),'transaction_committed','calendar commit');
+        };
+        const setDate=d=>{date=d;elapsed=0;timebase='cycle-'+d;};
+        const perform=async(maximumMinutes=null)=>{
+            const screen=await session.read(),calibrations=[];let start;
+            for(let i=0;i<12;i++){
+                start=await session.reviewStart({workspaceRevision:screen.workspaceRevision,calibrations,maximumMinutes});
+                if(start.status==='workout_start_review')break;
+                if(start.reason!=='LOAD_REVIEW_REQUIRED'||start.detail?.reviewed?.reason!=='CALIBRATION_REQUIRED')break;
+                calibrations.push({slotId:start.detail.slotId,load:40});
+            }
+            expect(start,'workout_start_review','start '+date);
+            const rd=start.request?.readiness;
+            expect(await session.acceptStart(rd?.accepted===true?{readinessAccepted:true,readinessReview:rd.review}:{}),'training_ready','accept '+date);
+            const issued=(await store.read()).activeWorkout;
+            const omitted=issued.rows.filter(r=>r.kind==='working'&&r.status==='skipped').length;
+            let performed=0;
+            for(let i=0;i<100;i++){
+                const current=await store.read(),active=current.activeWorkout,row=active.rows.find(r=>r.status==='pending');
+                if(!row)break;
+                elapsed+=120000;
+                const t=row.target??row.issuedTarget;
+                expect(await session.event({workspaceRevision:current.revision,workoutRevision:active.revision,type:'complete',rowId:row.id,
+                    actual:{load:t.load??40,unit:t.unit,reps:Array.isArray(t.reps)?t.reps[0]:t.reps,rir:row.kind==='warmup'?null:t.rir??2,
+                        ...(row.kind==='warmup'?{}:{rirSource:'reported'})}}),'training_ready','complete '+date);
+                if(row.kind==='working')performed++;
+            }
+            elapsed+=120000;
+            const current=await store.read();
+            expect(await session.event({workspaceRevision:current.revision,workoutRevision:current.activeWorkout.revision,type:'finish'}),'training_ready','finish '+date);
+            return {performed,omitted};
+        };
+        const first=await perform(20);
+        if(first.omitted<=0||first.performed<=0||first.performed+first.omitted!==12)throw Error('Expected shortened issuance: '+JSON.stringify(first));
+        setDate('2026-12-03');
+        await change({action:'skip',sessionId:(await session.read()).view.calendar.next.id,reason:'disposable test skip'});
+        setDate('2026-12-07');
+        await change({action:'move_session',sessionId:(await session.read()).view.calendar.next.id,date:'2026-12-08'});
+        setDate('2026-12-08');const second=await perform();
+        setDate('2026-12-10');await change({action:'skip',sessionId:(await session.read()).view.calendar.next.id,reason:'disposable test skip'});
+        setDate('2026-12-14');const third=await perform();
+        setDate('2026-12-16');
+        screen=await session.read();const before=JSON.stringify(await store.read());
+        const adapter=new ProgressAdapter({session,screen,params:{tab:'vol'},wide:false});
+        await adapter.load();
+        const v=adapter.renderVals(),e=v.volumeEvidence;
+        if(!e)throw Error('Missing weekly evidence');
+        const latest=e.rows.slice(-3).map(x=>({date:x.date,planned:x.planned,actual:x.actual,skipped:x.skippedPlanned,extra:x.extraActual}));
+        const result={latest,first,second,third,workouts:w.finishedWorkouts.length,phases:screen.view.plan.weeks.map(x=>x.phase),
+            rescheduled:screen.view.plan.calendar.entries.some(x=>x.date==='2026-12-08'&&x.status==='completed'),
+            noWrites:before===JSON.stringify(await store.read())};
+        // Actual mounted replacement route, separate root, no changes to
+        // designer components. Existing shell uses exact same session.
+        const host=document.createElement('div');host.id='dose-cycle-mount';document.body.append(host);
+        const mounted=createRoot(host);mounted.render(createElement(NextApp,{session,initial:screen,initialRoute:'Progress'}));
+        globalThis.__doseCycle={session,store,before,mounted,host};
+        adapter.unmount();
+        return result;
+    });
+    assert.deepEqual(cycle.latest,[
+        {date:'2026-11-30',planned:24,actual:cycle.first.performed,skipped:12,extra:0},
+        {date:'2026-12-07',planned:24,actual:12,skipped:12,extra:0},
+        {date:'2026-12-14',planned:12,actual:6,skipped:0,extra:0}]);
+    assert.deepEqual(cycle.phases,['hypertrophy_accumulation','hypertrophy_accumulation','recovery']);
+    assert.equal(cycle.workouts,3);assert.equal(cycle.rescheduled,true);assert.equal(cycle.noWrites,true);
+    await page.waitForFunction(()=>document.querySelector('#dose-cycle-mount [data-route="Progress"]'),{timeout:30000});
+    await page.evaluate(()=>globalThis.__nx.go('Progress',{tab:'vol'}));
+    await page.waitForFunction(()=>document.querySelector('#dose-cycle-mount')?.textContent.includes('Selected program · logged vs dated plan'),{timeout:30000});
+    assert.equal(await page.evaluate(async()=>globalThis.__doseCycle.before===JSON.stringify(await globalThis.__doseCycle.store.read())),true);
+    await page.setViewport({width:1024,height:900});
+    await page.waitForFunction(()=>document.querySelector('#dose-cycle-mount')?.textContent.includes('Selected program · logged vs dated plan'),{timeout:30000});
+    assert.equal(await page.evaluate(async()=>globalThis.__doseCycle.before===JSON.stringify(await globalThis.__doseCycle.store.read())),true);
+    console.log('M3E_ACTUAL_STRICT_PHASE_VOLUME',JSON.stringify({...cycle,phoneMounted:true,tabletMounted:true}));
+    await page.evaluate(()=>{globalThis.__doseCycle.mounted.unmount();globalThis.__doseCycle.host.remove();});
+
 }finally{await browser?.close();await new Promise(r=>server.close(r));}

@@ -54,6 +54,25 @@ jobs:
           test -n "$CHROME_BIN"
           node scripts/finalize-release.mjs
           PURSUIT_VERIFY_APP_STARTUP=1 node rewrite-engine/legacy-browser-staging-pilot.mjs
+  definitive-data-board:
+    if: github.ref == 'refs/heads/draft/m3e-numeric-history-after-b926'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Actual definitive Data board and real disposable engine
+        run: |
+          export CHROME_BIN="$(command -v google-chrome || command -v chromium)"
+          test -n "$CHROME_BIN"
+          node verification/m3e-data-board-csv-browser-test.mjs
   release-safety:
     if: github.ref == 'refs/heads/draft/m3e-numeric-history-after-b926'
     runs-on: ubuntu-latest
@@ -104,15 +123,16 @@ jobs:
         run: git diff --exit-code -- index.html sw.js manifest.webmanifest RELEASE_MANIFEST.json BUILD_PROFILE.json modules/App.js
   gate-summary:
     if: always() && github.ref == 'refs/heads/draft/m3e-numeric-history-after-b926'
-    needs: [kernel, mounted-full, release-safety, portable-copy]
+    needs: [kernel, mounted-full, release-safety, portable-copy, definitive-data-board]
     runs-on: ubuntu-latest
     steps:
-      - name: All four automated checks required
+      - name: All five automated checks required
         env:
           KERNEL: ${{ needs.kernel.result }}
           MOUNTED: ${{ needs.mounted-full.result }}
           SAFETY: ${{ needs.release-safety.result }}
           PORTABLE: ${{ needs.portable-copy.result }}
+          DATA_BOARD: ${{ needs.definitive-data-board.result }}
         run: |
-          test "$KERNEL" = success && test "$MOUNTED" = success && test "$SAFETY" = success && test "$PORTABLE" = success
+          test "$KERNEL" = success && test "$MOUNTED" = success && test "$SAFETY" = success && test "$PORTABLE" = success && test "$DATA_BOARD" = success
           echo "Automated checks passed for $GITHUB_SHA. Independent feature/route acceptance and physical pilot remain separate. No package published."

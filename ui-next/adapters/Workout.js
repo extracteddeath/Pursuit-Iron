@@ -13,6 +13,7 @@ import {reviewRemainingWorkingLoad} from '../../rewrite-engine/session-runtime.m
 import {METHODS} from '../models/today.mjs';
 import {exactLoadScope,loggerWorkingScope,loggerScopedHistory} from '../models/discovery-trends.mjs';
 import {timerIdentity} from '../../rewrite-engine/workout-clock.mjs';
+import {loggerClockValues} from '../models/logger-clock.mjs';
 import {readTheme,setGymDark} from '../theme.js';
 import {INJURY_REGIONS} from '../../rewrite-engine/injury-journal.mjs';
 import {compileInjuryCatalogProjection} from '../../rewrite-engine/injury-catalog.mjs';
@@ -66,6 +67,7 @@ export class WorkoutAdapter extends Adapter{
         this.historyClosed=false;
         this.mountGeneration=(this.mountGeneration??0)+1;
         this.tick=setInterval(()=>{this.forceUpdate();void this.restAlert();},1000);
+        void this.restAlert();
         void this.loadHistory();
         void this.loadInj();
     }
@@ -75,16 +77,17 @@ export class WorkoutAdapter extends Adapter{
     // a guarantee that the OS vibrated while the app was suspended.
     async restAlert(){
         const a=this.active,s=this.screen;
-        if(!a?.timer||this.alertBusy||this.busy||this.eventBusy||this.historyClosed)return;
+        if(!a||this.alertBusy||this.busy||this.eventBusy||this.historyClosed)return;
         const gen=this.mountGeneration,timer=timerIdentity(a);
         const owns=()=>!this.historyClosed&&this.mountGeneration===gen&&this.active?.workoutId===a.workoutId&&timerIdentity(this.active)===timer;
         this.alertBusy=true;
         try{
             const c=await this.session.reviewClock?.(),al=c?.restAlert;
             if(!owns()||this.busy||this.eventBusy||this.screen.workspaceRevision!==s.workspaceRevision||
-                this.active?.revision!==a.revision||c?.status!=='workout_clock_ready'||
-                c.workspaceRevision!==s.workspaceRevision||c.workoutRevision!==a.revision||
-                !al||al.workoutId!==a.workoutId||this.alertDone===al.id)return;
+                this.active?.revision!==a.revision)return;
+            this.clockProjection=c?.status==='workout_clock_ready'&&c.workspaceRevision===s.workspaceRevision&&c.workoutRevision===a.revision?c:null;
+            this.forceUpdate();
+            if(!this.clockProjection||!al||al.workoutId!==a.workoutId||this.alertDone===al.id)return;
             const result=await this.run(()=>this.session.acknowledgeRestAlert({
                 workspaceRevision:s.workspaceRevision,workoutRevision:a.revision,alertId:al.id}));
             if(result?.status!=='training_ready'||!owns())return;
@@ -346,7 +349,8 @@ export class WorkoutAdapter extends Adapter{
             return (rr?(rr[0]===rr[1]?rr[0]:rr[0]+'–'+rr[1]):(Array.isArray(t.reps)?t.reps.join('–'):t.reps))+' @ '+num(t.load);};
         const lastOf=r=>ex.prev[r.id]?.actual??null;
         const bestIdx=(()=>{if(!loggerWorkingScope(ex.rows))return -1;let bi=-1,bv=0;ex.rows.forEach((r,j)=>{if(r.status==='performed'&&working(r)){const v=e1(r.actual.load,r.actual.reps);if(v>bv){bv=v;bi=j;}}});return bi;})();
-        const timer=a.timer,left=timer?(timer.deadline-now)/1000:0,over=!!timer&&left<=0;
+        const clockVals=loggerClockValues(a,this.screen.workspaceRevision,this.clockProjection);
+        const timer=a.timer,left=clockVals.left,over=clockVals.over;
         const logRow=async(row,i)=>{
             if(this.busy||this.eventBusy||this.active?.workoutId!==a.workoutId||this.active?.rows.find(x=>x.id===row.id)?.status!==row.status)return;
             if(row.status==='performed'){
@@ -446,18 +450,29 @@ export class WorkoutAdapter extends Adapter{
         const exDone=e=>e.rows.filter(r=>working(r)&&r.status==='performed').length,exWork=e=>e.rows.filter(r=>working(r)&&r.status!=='skipped').length;
         const go=p=>this.setState({pos:p,sel:null,warmOpen:false});
         const allDone=a.rows.every(r=>r.status!=='pending');
-        // Elapsed: issuedAt → now, minus paused spans recorded as events.
-        let paused=null,pausedMs=0;
-        for(const e of a.events){if(e.type==='pause_workout_duration')paused=e.at;if(e.type==='resume_workout_duration'&&paused){pausedMs+=e.at-paused;paused=null;}}
-        const elapsedS=((paused??now)-a.issuedAt-pausedMs)/1000;
+        const {elapsedS,paused}=clockVals;
         const title=this.sessionTitle();
         const wv=(W,p,A=3,L=22)=>{const x1=Math.max(0,Math.min(1,p))*W,y=6;let d='M0,'+y;for(let x=2;x<=x1;x+=2)d+=' L'+x+','+(y+A*Math.sin(x/L*2*Math.PI)).toFixed(2);return {on:d,off:x1+8<W?'M'+(x1+(p>0?8:0))+','+y+' L'+W+','+y:'M0,0'};};
         const frac=workAll?doneAll/workAll:0;
         const nextRow=ex.rows.find(r=>r.status==='pending'&&working(r));
         const restLabel=(()=>{if(!timer)return '';const src=a.rows.find(r=>r.id===timer.sourceRowId);const e=src&&list.find(x=>x.slotId===src.identity.slotId);
             const nx=e?.rows.find(r=>r.status==='pending');return nx?'next · '+rangeTxt(nx):'lift done'+(pos<list.length-1?' · '+list[pos+1].n+' next':' · finish when ready');})();
-        const adjust=async(sec,dismiss=false,again=false)=>{const s=this.screen,a=this.active;const r=await this.run(()=>this.session.adjustRest({workspaceRevision:s.workspaceRevision,workoutRevision:a.revision,timer:a.timer,...(dismiss?{dismiss:true}:{remainingSeconds:Math.max(0,Math.min(900,Math.round(sec)))})}));
-            if(r?.reason==='WORKOUT_CLOCK_REVIEW_REQUIRED'&&!again&&await this.recover())return adjust(sec,dismiss,true);this.fail(r,'Rest not changed');};
+        const adjust=async(delta,dismiss=false,again=false)=>{
+            if(this.busy||this.eventBusy||this.historyClosed)return;
+            const s=this.screen,a=this.active;
+            if(!a?.timer)return;
+            const c=await this.session.reviewClock();
+            if(this.busy||this.eventBusy||this.historyClosed||this.screen.workspaceRevision!==s.workspaceRevision||
+                this.active?.revision!==a.revision||this.active?.workoutId!==a.workoutId||timerIdentity(this.active)!==timerIdentity(a))return;
+            const v=loggerClockValues(a,s.workspaceRevision,c);
+            if(!v.ready){
+                if(!again&&['CLOCK_TIMEBASE_CHANGED_REVIEW_REQUIRED','MONOTONIC_CLOCK_ROLLBACK','LEGACY_CLOCK_ANCHOR_MISSING','INVALID_WORKOUT_CLOCK_SAMPLE'].includes(c?.reason)&&await this.recover())return adjust(delta,dismiss,true);
+                this.fail(c,'Rest not changed');return;
+            }
+            const r=await this.run(()=>this.session.adjustRest({workspaceRevision:s.workspaceRevision,workoutRevision:a.revision,timer:a.timer,
+                ...(dismiss?{dismiss:true}:{remainingSeconds:Math.max(0,Math.min(900,Math.round(Math.max(0,v.left)+delta)))})}));
+            this.fail(r,'Rest not changed');
+        };
         const coachTip=this.coachTip(ex,best,selIdx,sets);
         const pins=(this.wv.pinnedNotes?.notes??[]).filter(n=>n.scope?.exerciseId===ex.exerciseId);
         const pinNote=pins.map(n=>n.text).join(' · ');
@@ -495,10 +510,10 @@ export class WorkoutAdapter extends Adapter{
             nextLbl:pos<list.length-1?'Next · '+list[pos+1].n:'Last exercise',
             finLbl:allDone?'Finish':'Finish early',finBg:allDone?'var(--p)':'var(--sch)',finFg:allDone?'var(--op)':'var(--os)',
             resting:!!timer,restBig:!!timer&&!st.restMin,restMini:!!timer&&st.restMin,restCollapse:()=>this.setState({restMin:true}),restExpand:()=>this.setState({restMin:false}),
-            restTxt:over?'+'+fmt(-left):fmt(left),restPct:timer?Math.min(100,(1-left/((timer.deadline-timer.startedAt)/1000))*100)+'%':'0%',
-            restDash:timer?(Math.min(1,Math.max(0,1-left/((timer.deadline-timer.startedAt)/1000)))*69.1).toFixed(1)+' 69.1':'0 69.1',
+            restTxt:over?'+'+fmt(-left):fmt(left),restPct:clockVals.progress*100+'%',
+            restDash:timer?(clockVals.progress*69.1).toFixed(1)+' 69.1':'0 69.1',
             restLabel:over?'REST DONE · '+restLabel:'REST · '+restLabel,restBg:over?'var(--otc)':'var(--p)',skipLbl:over?'Dismiss':'Skip',
-            restPlus:()=>void adjust(Math.max(0,left)+15),restMinus:()=>void adjust(Math.max(0,left-15)),skipRest:()=>void adjust(0,true),
+            restPlus:()=>void adjust(15),restMinus:()=>void adjust(-15),skipRest:()=>void adjust(0,true),
             restBottom:snackOn?'148px':'92px',mainPad:timer&&!st.restMin?'128px':(timer||snackOn?'72px':'16px'),
             snack:snackOn,snackMsg:snackOn?st.snack.msg:'',undoOn:!!(snackOn&&st.snack.fn),undo:()=>{const f=st.snack?.fn;this.setState({snack:null});if(f)f();},
             lineup:st.lineup,openLineup:()=>this.setState({lineup:true}),closeLineup:()=>this.setState({lineup:false}),

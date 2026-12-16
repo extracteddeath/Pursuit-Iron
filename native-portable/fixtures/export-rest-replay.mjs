@@ -415,3 +415,63 @@ awRefuse('earlier-base-undo-refused',myo,myo.s,'undo',myo.s.rows[0].id,'EXTENSIO
 awRefuse('extension-skip-refused',myo,myo.s,'skip',myo.s.rows.find(r=>r.kind==='extension').id,'USE_STOP_EXTENSIONS');
 writeFileSync(ampWorkoutOut,['iron-amplifier-workout-tsv-v1',...awRows].join('\n')+'\n');
 console.log('IRON_WEB_SHARED_AMPLIFIER_WORKOUT '+awRows.length+'/'+awRows.length);
+
+const composedOut=process.argv[9];assert.ok(composedOut);
+const composedRows=[];
+function composedStart(sequence=false,two=false){
+  const first=cold(myo.s.issuance.exercises[0]);
+  const second=cold(drop.s.issuance.exercises[0]);
+  second.identity={...second.identity,slotId:'other'};
+  second.targets=second.targets.slice(0,2);
+  if(!two)delete second.technique;
+  const r=issueWorkout({workoutId:'composed-'+sequence+'-'+two,planRevision:'1',issuedAt:1000,exercises:[first,second],
+    ...(sequence?{executionGroups:[{id:'seq',kind:'ordered_sequence',optionIds:['amp','other'],schedule:null}]}:{})});
+  assert.equal(r.status,'session_ready',JSON.stringify(r));return r.state;
+}
+function composedCase(name,s,refusal=null,attempt=null){
+  if(!refusal){const q=restoreWorkout(cold(s));assert.equal(q.status,'session_ready');assert.deepEqual(q.state,s);}
+  const work=s.rows.filter(r=>r.kind==='working'),ext=s.rows.filter(r=>r.kind==='extension');
+  const config=s.issuance.exercises.filter(e=>e.technique).map(e=>[enc(e.identity.slotId),e.technique.protocol.type,e.technique.inventory.loads.map(n=>Math.round(n*100)).sort((a,b)=>a-b).join(',')].join('|')).join(';');
+  const eventWire=[...s.events,...(attempt?[attempt]:[])].map(e=>[enc(e.id),e.type,e.expectedRevision,e.at,opt(e.rowId),act(e.actual),adv(e.actual)].join('|')).join(';');
+  const issueWire=work.map(r=>[enc(r.id),enc(r.identity.slotId),r.position].join('|')).join(';');
+  const resolutions=work.filter(r=>r.extensionResolution).map(r=>[enc(r.identity.slotId),r.extensionResolution].join('|')).join(';');
+  const baseWire=work.map(r=>[r.status,act(r.actual),r.completedAt??'~'].join('|')).join(';');
+  const extWire=ext.map(r=>[enc(r.identity.slotId),r.stage,...r.issuedTarget.repRange,r.restBeforeSeconds,Math.round(r.issuedTarget.load*100),r.issuedTarget.rangeOfMotion,r.status,act(r.actual),r.completedAt??'~',opt(r.stopReason)].join('|')).join(';');
+  const timer=s.timer?[enc(s.timer.sourceRowId),s.timer.startedAt,s.timer.deadline,opt(s.timer.executionGroupId),opt(s.timer.nextRowId)].join('|'):'~';
+  composedRows.push([name,s.workoutId,config,s.issuance.executionGroups?.length?'seq':'~',s.revision+(attempt?1:0),attempt?.at??s.lastEventAt,
+    issueWire,eventWire,s.status,refusal??'ready',resolutions,baseWire,extWire,timer].join('\t'));
+}
+function composedBase(s,slot,position,type='complete'){
+  const r=s.rows.find(r=>r.kind==='working'&&r.identity.slotId===slot&&r.position===position);
+  return apply(s,{type,at:s.lastEventAt+1000,rowId:r.id,...(type==='complete'?{actual:{load:50,reps:10,rir:1,unit:'lb'}}:{})});
+}
+function composedExt(s,slot,stage,type='complete'){
+  const r=s.rows.find(r=>r.kind==='extension'&&r.identity.slotId===slot&&r.stage===stage);
+  return apply(s,{type,at:s.lastEventAt+1000,rowId:r.id,...(type==='complete'?{actual:{load:r.issuedTarget.load,reps:r.issuedTarget.reps,rir:0,unit:'lb'}}:{})});
+}
+function composedTrigger(s){for(let i=1;i<=3;i++)s=composedBase(s,'amp',i);return s;}
+function composedBlock(name,s,reason){
+  const row=s.rows.find(r=>r.identity.slotId==='other'&&r.position===1);
+  const e={id:'bad-'+name,type:'complete',workoutId:s.workoutId,expectedRevision:s.revision,at:s.lastEventAt+1000,rowId:row.id,actual:{load:50,reps:10,rir:1,unit:'lb'}};
+  const q=reduceWorkout(s,e);assert.equal(q.status,'session_unresolved');assert.equal(q.reason,reason,name);
+  composedCase(name,s,reason,e);
+}
+const cm=composedStart(false,true);composedCase('multi-issued',cm);
+const cmt=composedTrigger(cm);composedCase('multi-trigger',cmt);
+composedBlock('multi-blocked',cmt,'PENDING_EXTENSIONS_REQUIRE_RESOLUTION');
+const cms=composedExt(cmt,'amp',1,'stop_extensions');composedCase('multi-stop',cms);
+const cmo=composedBase(cms,'other',1);composedCase('multi-other',cmo);
+const cm2=composedBase(cmo,'other',2);composedCase('multi-two-protocols',cm2);
+const cmDone=composedExt(composedExt(cm2,'other',1),'other',2);
+composedCase('multi-finished',apply(cmDone,{type:'finish',at:cmDone.lastEventAt+1000}));
+const cs=composedStart(true);composedCase('seq-issued',cs);
+const cst=composedTrigger(cs);composedCase('seq-trigger',cst);
+composedBlock('seq-blocked',cst,'EXECUTION_GROUP_ORDER_REQUIRED');
+const cs1=composedExt(cst,'amp',1);composedCase('seq-stage',cs1);
+const css=composedExt(cs1,'amp',2,'stop_extensions');composedCase('seq-stop',css);
+const csCross=composedBase(css,'other',1);composedCase('seq-cross',csCross);
+const csDone=composedBase(csCross,'other',2);composedCase('seq-finished',apply(csDone,{type:'finish',at:csDone.lastEventAt+1000}));
+const csUndo=composedBase(cst,'amp',3,'undo');composedCase('seq-undo',csUndo);
+composedCase('seq-recomplete',composedBase(csUndo,'amp',3));
+writeFileSync(composedOut,['iron-composed-amplifier-tsv-v1',...composedRows].join('\n')+'\n');
+console.log('IRON_WEB_SHARED_COMPOSED_AMPLIFIER '+composedRows.length+'/'+composedRows.length);

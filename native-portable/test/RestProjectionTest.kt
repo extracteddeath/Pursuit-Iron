@@ -13,7 +13,7 @@ fun main(args: Array<String>) {
     println("IRON_NATIVE_REST_PROJECTION 8/8")
     testAlarmLifecycle()
     testFileAlarmAcknowledgements()
-    check(args.size == 7) { "Shared web replay fixture required" }
+    check(args.size == 8) { "Shared web replay fixture required" }
     testSharedRestReplay(args[0])
     testSharedDurationReplay(args[1])
     testSharedReplayEnvelope(args[2])
@@ -21,4 +21,5 @@ fun main(args: Array<String>) {
     testSharedPairReplay(args[4])
     testSharedAmplifierReplay(args[5])
     testSharedAmplifierWorkout(args[6])
+    testSharedComposedAmplifier(args[7])
 }

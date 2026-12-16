@@ -14,7 +14,7 @@ const CHECK={workspace:'Your saved data',plan_structure:'Program structure',cons
 const MEAN={pass:['var(--p)','checks out'],review_required:['var(--err)','needs a look'],not_available:['var(--ol)','can’t be checked (older data)']};
 export class DataAdapter extends Adapter{
     constructor(ctx){super(ctx);this.state={csv:null,busyCsv:false,toast:''};this.counts=null;this.csvGeneration=0;this.alive=true;}
-    mount(){this.alive=true;void this.load();}
+    mount(){this.alive=true;this.setState({busyCsv:false});void this.load();}
     async load(){
         const h=await this.fetch(rev=>this.session.readHistory({workspaceRevision:rev,limit:1}));
         const g=await this.fetch(rev=>this.session.readGymDashboard({workspaceRevision:rev}));
@@ -22,7 +22,7 @@ export class DataAdapter extends Adapter{
         this.forceUpdate();
     }
     async csv(){
-        if(this.state.busyCsv||!this.alive)return;
+        if(this.state.busyCsv||this.busy||!this.alive)return;
         const generation=++this.csvGeneration;
         this.setState({busyCsv:true,toast:'Preparing CSV…'});
         const r=await this.run(()=>this.session.readCsvExport({
@@ -56,12 +56,12 @@ export class DataAdapter extends Adapter{
         const generation=++this.csvGeneration;
         this.session.invalidateCsvHistoryReview?.();this.setState({csvRev:null});
         const i=document.createElement('input');i.type='file';i.accept='.csv,text/csv';
-        i.onchange=async()=>{const f=i.files?.[0];if(!f)return;
+        i.onchange=async()=>{const f=i.files?.[0];if(!f||!this.alive||generation!==this.csvGeneration)return;
             if(f.size>8*1024*1024){this.setState({toast:'That file is larger than 8 MB'});return;}
             let text;try{text=await f.text();}catch{if(this.alive&&generation===this.csvGeneration)this.setState({toast:'Could not read that CSV file.'});return;}
             if(!this.alive||generation!==this.csvGeneration)return;
             const r=await this.run(()=>this.session.reviewCsvHistoryImport({workspaceRevision:this.screen.workspaceRevision,csv:text}),{refresh:false});
-            if(!this.alive||generation!==this.csvGeneration){this.session.invalidateCsvHistoryReview?.();return;}
+            if(!this.alive||generation!==this.csvGeneration)return;
             if(r?.status==='csv_history_import_review')this.setState({csvRev:{r,text,name:f.name},toast:''});
             else if(r?.status==='csv_history_import_unchanged')this.setState({csvRev:null,toast:'Nothing new: every set in '+f.name+' is already here'});
             else this.setState({csvRev:null,toast:CSV_WHY[r?.reason]??('Can’t import this file · '+String(r?.reason??'').toLowerCase().replace(/_/g,' '))});};
@@ -74,7 +74,7 @@ export class DataAdapter extends Adapter{
         this.setState({csvRev:null,toast:a?.status==='csv_history_import_committed'?'Imported '+a.summary.newRows+' sets as reference history':'Not imported · '+String(a?.reason??'').toLowerCase().replace(/_/g,' ')});
         await this.load();
     }
-    unmount(){this.alive=false;this.csvGeneration++;this.session.invalidateCsvHistoryReview?.();if(this.state.csv)URL.revokeObjectURL(this.state.csv);}
+    unmount(){this.alive=false;this.csvGeneration++;this.session.invalidateCsvHistoryReview?.();if(this.state.csv)URL.revokeObjectURL(this.state.csv);this.state={...this.state,csv:null,csvRev:null,busyCsv:false};}
     testVals(T){
         if(!T)return {testSub:'Reads your programs and workouts. Changes nothing.',testCta:'Run',testRows:[]};
         if(T.busy)return {testSub:'Checking…',testCta:'',testRows:[]};

@@ -1,0 +1,49 @@
+// Stable, UI-only Program editor draft scopes. No engine review authority.
+const sameRow=(d,dayId,slotId)=>d.dayId===dayId&&d.slotId===slotId;
+const index=(block,id)=>block.findIndex(w=>w.id===id);
+export function draftCovers(d,w,block){
+    const anchor=index(block,d.weekId),at=index(block,w.id);
+    return anchor>=0&&at>=0&&(d.scope==='block'?at>=anchor:at===anchor);
+}
+export function draftEntry(drafts,block,week,dayId,slotId){
+    return drafts.find(d=>sameRow(d,dayId,slotId)&&draftCovers(d,week,block));
+}
+export function draftTarget(d,block,w,e){
+    const base=block.find(x=>x.id===d.weekId)?.sessions.find(s=>s.dayId===d.dayId)?.exercises.find(x=>x.slotId===d.slotId);
+    if(!base||!e||base.exerciseId!==e.exerciseId||!draftCovers(d,w,block))return null;
+    const v=d.values,p=e.prescription,bp=base.prescription;
+    return {sets:v.sets!=null?e.sets+(v.sets-base.sets):e.sets,reps:v.reps??p.reps,
+        rir:v.rir!=null?Math.max(0,p.rir+(v.rir-bp.rir)):p.rir,rest:v.rest??p.restSeconds,method:v.method??p.progressionMethod};
+}
+export function putProgramDraft(drafts,block,week,dayId,e,values,name){
+    const current=draftEntry(drafts,block,week,dayId,e.slotId);
+    const base=current&&block.find(x=>x.id===current.weekId)?.sessions.find(s=>s.dayId===dayId)?.exercises.find(x=>x.slotId===e.slotId);
+    if(current&&(!base||base.exerciseId!==e.exerciseId))return drafts;
+    // Steppers show the selected week's values. Convert them back into
+    // the anchor week's values so the same relative change is preserved.
+    const v={...values};
+    if(base&&v.sets!=null)v.sets+=base.sets-e.sets;
+    if(base&&v.rir!=null)v.rir+=base.prescription.rir-e.prescription.rir;
+    const next=current?{...current,values:{...current.values,...v}}:
+        {weekId:week.id,dayId,slotId:e.slotId,scope:drafts.some(d=>sameRow(d,dayId,e.slotId))?'week':'block',name,values:v};
+    return current?drafts.map(d=>d===current?next:d):[...drafts,next];
+}
+export function changeDraftScope(drafts,block,current,scope){
+    if(!current||!['week','block'].includes(scope))return null;
+    const next={...current,scope};
+    if(drafts.some(d=>d!==current&&sameRow(d,current.dayId,current.slotId)&&block.some(w=>draftCovers(d,w,block)&&draftCovers(next,w,block))))return null;
+    return drafts.map(d=>d===current?next:d);
+}
+export function exactProgramEditDiff(diff,step){
+    const q=step.prescriptionEdit??step.restEdit;
+    if(!q||!diff||diff.weekId!==q.weekId||diff.dayId!==q.dayId||diff.slotId!==q.slotId)return false;
+    if(step.restEdit)return diff.kind==='program_rest'&&diff.to===q.restSeconds;
+    const t=diff.to;
+    return diff.kind==='program_prescription'&&!!t&&t.sets===q.sets&&t.rir===q.rir&&Array.isArray(t.reps)&&
+        t.reps.length===q.reps.length&&t.reps.every((n,i)=>n===q.reps[i])&&
+        t.method===(q.method??diff.from?.method);
+}
+export function programDraftSourceMatches(screen,source){
+    const p=screen?.view?.plan;
+    return !!p&&p.id===source.planId&&screen.workspaceRevision===source.workspaceRevision&&p.revision===source.planRevision&&!screen.selectionLocked;
+}

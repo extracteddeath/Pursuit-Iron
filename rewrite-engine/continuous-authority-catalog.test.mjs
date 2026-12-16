@@ -4,7 +4,7 @@ import {generateNextProgramForShell,EXERCISES,STORE_VERSION} from '../modules/en
 import {EXERCISES as canonical} from '../modules/next-engine/exercise-db.js';
 import {config,ids} from '../verification/m265-generation-fixture.mjs';
 import {reviewInitialLegacyTransfer,reviewInitialTransferProgramming} from './legacy-app-source.mjs';
-import {reviewInitialTransferContinuity,reviewInitialTransferAssembly} from './legacy-library-stage.mjs';
+import {reviewInitialTransferContinuity,reviewInitialTransferAssembly,verifyInitialTransferAssemblyReceipt} from './legacy-library-stage.mjs';
 import {continuousPreset} from './continuous-policy.mjs';
 import {reviewBrowserEngineHandoff,commitBrowserEngineHandoff,resolveBrowserEngineAuthority} from './browser-engine-authority.mjs';
 import {resolveExactCatalogRevision} from './catalog-revision.mjs';
@@ -32,7 +32,25 @@ test('exact pre-expansion Endless catalog remains eligible for explicit Guided a
     const assembly=await reviewInitialTransferAssembly(storage,{...calendarRequest,continuityFingerprint:calendar.reviewFingerprint,
         operationId:'guided-regression-assembly',settings:{gym:null,injuries:false,profile:null}});
     assert.equal(assembly.status,'initial_transfer_assembly_review',JSON.stringify({reason:assembly.reason,detail:assembly.detail}));
-    let workspace=structuredClone(assembly.workspace);
+    // A preview is not an approved assembly. Match the exact receipt envelope
+    // written by initializeReviewedTransfer in browser-workspace-store.mjs;
+    // this focused authority test uses a disposable in-memory CAS, not IDB.
+    const unapproved=await reviewBrowserEngineHandoff(assembly.workspace,storage,ownership,{operationId:'guided-regression-handoff'});
+    assert.equal(unapproved.status,'engine_authority_unresolved');
+    assert.equal(unapproved.detail,'EXACT_UNTRAINED_INITIAL_ASSEMBLY_REQUIRED');
+    const fresh=await reviewInitialTransferAssembly(storage,{...calendarRequest,continuityFingerprint:calendar.reviewFingerprint,
+        operationId:'guided-regression-assembly',settings:{gym:null,injuries:false,profile:null}});
+    assert.equal(fresh.status,'initial_transfer_assembly_review');
+    assert.equal(fresh.approvalFingerprint,assembly.approvalFingerprint);
+    assert.equal(await fingerprint(fresh.workspace),fresh.proposal.workspaceFingerprint);
+    assert.equal(await fingerprint(fresh.proposal),assembly.approvalFingerprint);
+    let workspace=structuredClone({...fresh.workspace,initialTransferAssembly:{
+        proposal:fresh.proposal,approvalFingerprint:assembly.approvalFingerprint}});
+    assert.equal(await verifyInitialTransferAssemblyReceipt(workspace),true);
+    const tampered=structuredClone(workspace);
+    tampered.initialTransferAssembly.proposal.planCount++;
+    assert.equal(await verifyInitialTransferAssemblyReceipt(tampered),false);
+    assert.equal((await reviewBrowserEngineHandoff(tampered,storage,ownership,{operationId:'guided-regression-handoff'})).status,'engine_authority_unresolved');
     const source=workspace.legacyLibraryStage.batch.results.find(r=>r.continuousRehearsal);
     const expected=source.candidate.renewalConstraintReview.catalogFingerprint;
     assert.notEqual(expected,await fingerprint(canonical),'fixture exercises historical catalog, not current fingerprint');

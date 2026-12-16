@@ -600,10 +600,10 @@ try{
         const v=adapter.renderVals(),e=v.volumeEvidence;
         if(!e)throw Error('Missing weekly evidence');
         const latest=e.rows.slice(-3).map(x=>({date:x.date,planned:x.planned,actual:x.actual,skipped:x.skippedPlanned,extra:x.extraActual}));
-        const plan=screen.view.plan,request={workspaceRevision:screen.workspaceRevision,planId:plan.id,planRevision:plan.revision};
-        const hEvidence=expect(await session.readCoachBlockEvidence({...request,blockId:plan.weeks[0].blockId}),'coach_block_evidence_ready','hypertrophy Coach evidence');
-        const rEvidence=expect(await session.readCoachBlockEvidence({...request,blockId:plan.weeks[2].blockId}),'coach_block_evidence_ready','recovery Coach evidence');
-        const staleCoach=await session.readCoachBlockEvidence({...request,workspaceRevision:request.workspaceRevision-1,blockId:plan.weeks[0].blockId});
+        const plan=screen.view.plan,coachRequest={workspaceRevision:screen.workspaceRevision,planId:plan.id,planRevision:plan.revision};
+        const hEvidence=expect(await session.readCoachBlockEvidence({...coachRequest,blockId:plan.weeks[0].blockId}),'coach_block_evidence_ready','hypertrophy Coach evidence');
+        const rEvidence=expect(await session.readCoachBlockEvidence({...coachRequest,blockId:plan.weeks[2].blockId}),'coach_block_evidence_ready','recovery Coach evidence');
+        const staleCoach=await session.readCoachBlockEvidence({...coachRequest,workspaceRevision:coachRequest.workspaceRevision-1,blockId:plan.weeks[0].blockId});
         const {CoachAdapter}=await import('/ui-next/adapters/Coach.js');
         const coach=new CoachAdapter({session,screen,params:{},go:()=>{}});await coach.load();
         const coachRows=coach.renderVals().evidence;coach.unmount();

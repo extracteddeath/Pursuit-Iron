@@ -204,3 +204,47 @@ const recoveredDismiss=apply(state,{type:'recover_clock',at:dismissRecovery.at,r
 setRefuse('recovery-forged',state,'recover_clock',null,'INVALID_CLOCK_RECOVERY_EVENT',{at:recovery.at,recovery:{...recovery,remainingMs:recovery.remainingMs+1},approved:true});
 writeFileSync(setOut,['iron-ordinary-set-replay-tsv-v3',...setRows].join('\n')+'\n');
 console.log('IRON_WEB_SHARED_ORDINARY_SET_REPLAY '+setRows.length+'/'+setRows.length);
+
+const pairOut=process.argv[6];assert.ok(pairOut);
+const {compilePairSchedule}=await import('../../rewrite-engine/pair-policy.mjs');
+const pairRows=[];
+const pairActual={load:50,reps:10,rir:2,unit:'lb'};
+function pairStart(kind,counts=[3,3,3]){
+  const ex=(slotId,count)=>({identity:{slotId,exerciseId:slotId,gymId:'gym',equipmentInstanceId:slotId,attachmentId:'none'},
+    unit:'lb',role:'hypertrophy_isolation',activeSeconds:35,targets:Array.from({length:count},()=>({kind:'working',...pairActual,owner:'prescription',restSeconds:90}))});
+  const input={workoutId:'pair-'+kind,planRevision:'1',issuedAt:1000,allowSupersets:kind==='superset',
+    exercises:['curl','extension','calf'].map((id,i)=>ex(id,counts[i])),
+    executionGroups:[{id:'pair',kind,optionIds:['curl','extension'],schedule:kind==='superset'?
+      compilePairSchedule({activeSeconds:35,restSeconds:90},{activeSeconds:35,restSeconds:90},counts[0],10):null}]};
+  const q=issueWorkout(input);assert.equal(q.status,'session_ready',JSON.stringify(q));return q.state;
+}
+function pairCase(name,original,s,expected='ready'){
+  if(expected==='ready'){const q=restoreWorkout(cold(s));assert.equal(q.status,'session_ready',name);assert.deepEqual(q.state,s);}
+  const issuedWire=original.rows.map(r=>[enc(r.id),r.issuedTarget.unit,enc(r.identity.slotId),r.position,r.issuedTarget.restSeconds].join('|')).join(';');
+  const g=original.executionGroups[0],groupWire=[g.id,g.kind,...g.optionIds,g.schedule?.transitionSeconds??'~'].join('|');
+  const eventWire=s.events.map(e=>[e.id,e.type,e.expectedRevision,e.at,opt(e.rowId)].join('|')).join(';');
+  const timer=expected==='ready'&&s.timer?[enc(s.timer.sourceRowId),s.timer.startedAt,s.timer.deadline,opt(s.timer.executionGroupId),opt(s.timer.nextRowId)].join('|'):'~';
+  pairRows.push([name,s.workoutId,s.issuedAt,s.revision,s.lastEventAt,s.status,issuedWire,groupWire,eventWire,expected,s.rows.map(r=>r.status).join(','),timer].join('\t'));
+}
+function pairApply(s,type,i,at=s.lastEventAt+1000){return apply(s,{type,at,rowId:s.rows[i].id,...(type==='complete'?{actual:pairActual}:{})});}
+function pairRefuse(name,original,s,type,i,reason){
+  const e={id:'bad-'+name,type,workoutId:s.workoutId,expectedRevision:s.revision,at:s.lastEventAt+1000,rowId:s.rows[i].id,...(type==='complete'?{actual:pairActual}:{})};
+  const q=reduceWorkout(s,e);assert.equal(q.status,'session_unresolved');assert.equal(q.reason,reason,name);
+  pairCase(name,original,{...s,revision:s.revision+1,lastEventAt:e.at,events:[...s.events,e]},reason);
+}
+const alt=pairStart('superset');pairCase('alternating-start',alt,alt);
+const pa=pairApply(alt,'complete',0,10000);pairCase('alternating-a',alt,pa);
+const pb=pairApply(pa,'complete',3,55000);pairCase('alternating-b',alt,pb);
+pairCase('alternating-next-a',alt,pairApply(pb,'complete',1,135000));
+pairCase('alternating-skip',alt,pairApply(pa,'skip',3,20000));
+pairRefuse('alternating-wrong-order',alt,pa,'complete',1,'EXECUTION_GROUP_ORDER_REQUIRED');
+pairRefuse('alternating-outside',alt,pa,'complete',6,'EXECUTION_GROUP_ORDER_REQUIRED');
+pairRefuse('alternating-wrong-undo',alt,pb,'undo',0,'EXECUTION_GROUP_UNDO_REQUIRES_REVERSE_ORDER');
+pairCase('alternating-undo',alt,pairApply(pb,'undo',3));
+const seq=pairStart('ordered_sequence',[2,3,2]);pairCase('sequence-start',seq,seq);
+const sa=pairApply(seq,'complete',0,10000);pairCase('sequence-a',seq,sa);
+const sb=pairApply(sa,'complete',1,110000);pairCase('sequence-unequal',seq,sb);
+pairRefuse('sequence-wrong-order',seq,sa,'complete',2,'EXECUTION_GROUP_ORDER_REQUIRED');
+pairCase('sequence-cross',seq,pairApply(sb,'complete',2,210000));
+writeFileSync(pairOut,['iron-paired-set-replay-tsv-v1',...pairRows].join('\n')+'\n');
+console.log('IRON_WEB_SHARED_PAIRED_SET_REPLAY '+pairRows.length+'/'+pairRows.length);

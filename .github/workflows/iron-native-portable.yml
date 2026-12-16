@@ -6,6 +6,8 @@ on:
       - 'native-portable/**'
       - 'rewrite-engine/workout-clock.mjs'
       - 'rewrite-engine/session-runtime.mjs'
+      - 'rewrite-engine/pair-runtime.mjs'
+      - 'rewrite-engine/pair-policy.mjs'
       - '.github/workflows/iron-native-portable.yml'
 permissions:
   contents: read
@@ -26,6 +28,6 @@ jobs:
         run: |
           set -euo pipefail
           command -v kotlinc
-          node native-portable/fixtures/export-rest-replay.mjs "$RUNNER_TEMP/iron-rest-replay.tsv" "$RUNNER_TEMP/iron-duration-replay.tsv" "$RUNNER_TEMP/iron-replay-envelope.tsv" "$RUNNER_TEMP/iron-ordinary-set-replay.tsv"
+          node native-portable/fixtures/export-rest-replay.mjs "$RUNNER_TEMP/iron-rest-replay.tsv" "$RUNNER_TEMP/iron-duration-replay.tsv" "$RUNNER_TEMP/iron-replay-envelope.tsv" "$RUNNER_TEMP/iron-ordinary-set-replay.tsv" "$RUNNER_TEMP/iron-paired-set-replay.tsv"
           kotlinc native-portable/src/*.kt native-portable/test/*.kt -include-runtime -d "$RUNNER_TEMP/iron-native-contract.jar"
-          java -jar "$RUNNER_TEMP/iron-native-contract.jar" "$RUNNER_TEMP/iron-rest-replay.tsv" "$RUNNER_TEMP/iron-duration-replay.tsv" "$RUNNER_TEMP/iron-replay-envelope.tsv" "$RUNNER_TEMP/iron-ordinary-set-replay.tsv"
+          java -jar "$RUNNER_TEMP/iron-native-contract.jar" "$RUNNER_TEMP/iron-rest-replay.tsv" "$RUNNER_TEMP/iron-duration-replay.tsv" "$RUNNER_TEMP/iron-replay-envelope.tsv" "$RUNNER_TEMP/iron-ordinary-set-replay.tsv" "$RUNNER_TEMP/iron-paired-set-replay.tsv"

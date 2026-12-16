@@ -20,11 +20,12 @@ data class OrdinaryRecovery(val status: String, val policyVersion: String, val w
     val remainingMs: Long, val measuredElapsedTime: Boolean, val reason: String, val choice: String,
     val wallMs: Long, val approved: Boolean)
 data class OrdinaryRestTimer(val sourceRowId: String, val startedAt: Long, val deadline: Long,
-    val control: OrdinaryRestControl? = null) {
+    val control: OrdinaryRestControl? = null, val executionGroupId: String? = null,
+    val nextRowId: String? = null) {
     fun remaining(at: Long): Long = control?.pausedRemainingMs ?: (deadline-at).coerceAtLeast(0)
     fun identity(): String {
         val suffix = control?.let { ",{\"maximumMs\":" + it.maximumMs + ",\"pausedRemainingMs\":" + it.pausedRemainingMs + ",\"revision\":" + it.revision + "}" } ?: ""
-        return "[" + jsonQuote(sourceRowId) + "," + startedAt + "," + deadline + ",null" + suffix + "]"
+        return "[" + jsonQuote(sourceRowId) + "," + startedAt + "," + deadline + "," + (executionGroupId?.let { jsonQuote(it) } ?: "null") + suffix + "]"
     }
 }
 private fun jsonQuote(value: String): String = buildString {
@@ -50,7 +51,7 @@ sealed interface OrdinarySetResult {
     data class Refused(val reason: String): OrdinarySetResult
 }
 fun replayOrdinarySets(snapshot: ReplayEnvelope, issued: List<OrdinaryIssuedRow>,
-    events: List<OrdinarySetEvent>): OrdinarySetResult {
+    events: List<OrdinarySetEvent>, pairs: List<OrdinaryPair> = emptyList()): OrdinarySetResult {
     fun refuse(reason: String) = OrdinarySetResult.Refused(reason)
     if (events.map { it.envelope } != snapshot.events) return refuse("EVENT_PAYLOAD_ENVELOPE_MISMATCH")
     val preflight = validateReplayEnvelope(snapshot, snapshot.lastEventAt)
@@ -62,6 +63,7 @@ fun replayOrdinarySets(snapshot: ReplayEnvelope, issued: List<OrdinaryIssuedRow>
     if (issued.groupBy { it.slotId }.values.any { group ->
         group.map { it.position } != (1..group.size).toList() || group.map { it.unit }.distinct().size != 1 })
         return refuse("INVALID_ORDINARY_ISSUANCE")
+    val groups = compileOrdinaryPairs(issued,pairs) ?: return refuse("INVALID_ORDINARY_PAIR_ISSUANCE")
     var timer: OrdinaryRestTimer? = null
     var finishedAt: Long? = null
     var retainedMaximum = 0L
@@ -75,24 +77,30 @@ fun replayOrdinarySets(snapshot: ReplayEnvelope, issued: List<OrdinaryIssuedRow>
         val e = event.envelope
         val index = event.rowId?.let { indices[it] }
         val row = index?.let { rows[it] }
+        val group = groups.firstOrNull { event.rowId in it.rowIds }
         val priorAt = previousAt
         previousAt = e.at
         when (e.type) {
             "complete" -> {
                 if (row == null || row.status != "pending" || !valid(event.actual,row.issued.unit))
                     return refuse("INVALID_COMPLETION")
+                if(!pairAllowsResolve(rows,groups,row)) return refuse("EXECUTION_GROUP_ORDER_REQUIRED")
                 rows[index!!] = row.copy(status="performed",actual=event.actual,completedAt=e.at)
                 retainedMaximum = row.issued.restSeconds*1000L
-                timer = if (retainedMaximum == 0L) null else OrdinaryRestTimer(row.issued.id,e.at,e.at+retainedMaximum)
+                timer = if(group != null) ordinaryPairTimer(rows,group,e.at) else if (retainedMaximum == 0L) null else OrdinaryRestTimer(row.issued.id,e.at,e.at+retainedMaximum)
             }
             "skip" -> {
                 if (row == null || row.status != "pending") return refuse("INVALID_SKIP")
+                if(!pairAllowsResolve(rows,groups,row)) return refuse("EXECUTION_GROUP_ORDER_REQUIRED")
                 rows[index!!] = row.copy(status="skipped",completedAt=e.at)
+                if(group != null && timer?.executionGroupId == group.pair.id) timer = ordinaryPairTimer(rows,group,e.at)
             }
             "undo" -> {
                 if (row == null || row.status == "pending") return refuse("INVALID_UNDO")
+                if(group != null && !pairAllowsUndo(rows,group,row)) return refuse("EXECUTION_GROUP_UNDO_REQUIRES_REVERSE_ORDER")
                 rows[index!!] = OrdinarySetRow(row.issued)
                 if (timer?.sourceRowId == row.issued.id) timer = null
+                else if(group != null && timer?.executionGroupId == group.pair.id) timer = ordinaryPairTimer(rows,group,e.at)
             }
             "edit_actual" -> {
                 if (row == null || row.status != "performed" || !valid(event.actual,row.issued.unit))
@@ -105,6 +113,7 @@ fun replayOrdinarySets(snapshot: ReplayEnvelope, issued: List<OrdinaryIssuedRow>
                     current.startedAt != event.startedAt || current.deadline != event.expectedDeadline ||
                     (current.control != null && current.identity() != event.expectedTimerIdentity))
                     return refuse(if (e.type == "adjust_rest") "STALE_REST_TIMER" else "STALE_REST_SOURCE")
+                if (e.type == "adjust_rest" && current.executionGroupId != null) return refuse("STRUCTURED_REST_CHANGE_REQUIRES_REVIEW")
                 if (e.type == "dismiss_rest") timer = null
                 else {
                     val seconds = event.remainingSeconds
@@ -120,6 +129,7 @@ fun replayOrdinarySets(snapshot: ReplayEnvelope, issued: List<OrdinaryIssuedRow>
                 val current = timer
                 if (current == null || current.identity() != event.expectedTimerIdentity)
                     return refuse("STALE_REST_TIMER")
+                if(current.executionGroupId != null) return refuse("STRUCTURED_REST_CHANGE_REQUIRES_REVIEW")
                 val command = event.control
                 if (command !in setOf("pause","resume","restart")) return refuse("INVALID_REST_CONTROL")
                 val maximum = current.control?.maximumMs ?: retainedMaximum
@@ -135,6 +145,7 @@ fun replayOrdinarySets(snapshot: ReplayEnvelope, issued: List<OrdinaryIssuedRow>
                     if(hold) ms else null,e.expectedRevision+1))
             }
             "recover_clock" -> {
+                if(groups.isNotEmpty()) return refuse("PAIRED_CLOCK_RECOVERY_REQUIRES_NATIVE_REVIEW")
                 val q = event.recovery
                 val current = timer
                 val remaining = current?.remaining(priorAt) ?: 0L

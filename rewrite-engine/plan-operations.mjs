@@ -3798,6 +3798,77 @@ async function reviewOriginalRoundRestart(workspace,request,source){
         sourceRecipeFingerprint:await fingerprint(source.constructionRecipe),mayAutoApply:false});
 }
 
+// Opt-in targeted growth review. Ordinary Optimize/Refresh remains unchanged.
+// This is a result constraint on an existing reviewed construction, not a
+// second solver or authority to override the athlete's saved preferences.
+async function reviewDirectLatTargets(source,next,request,catalog){
+    const targets=request.reviewedDirectLatTargets;
+    if(!['optimize','refresh'].includes(request.operation)||!source||source.continuous||
+        source.archivedBlocks?.length||source.customCatalogSnapshots||
+        request.targetPolicyVersion!==source.policyVersion||request.recordConstructionRecipe!==true||
+        !Array.isArray(targets)||!targets.length||targets.length>104||
+        targets.some(t=>!t||Object.keys(t).sort().join(',')!=='targetSets,weekId'||
+            !key(t.weekId)||!int(t.targetSets,1,600))||
+        new Set(targets.map(t=>t.weekId)).size!==targets.length||
+        !same([...targets.map(t=>t.weekId)].sort(order),[...request.scopeWeekIds].sort(order)))
+        return fail('EXACT_DIRECT_LAT_TARGET_SCOPE_REQUIRED');
+    const {EXERCISES:canonicalCatalog}=await import('../modules/next-engine/exercise-db.js');
+    if(!same(catalog,canonicalCatalog))return fail('DIRECT_LAT_CANONICAL_CATALOG_REQUIRED');
+    const definitions=new Map(catalog.map(e=>[e.id,e])),byWeek=new Map(targets.map(t=>[t.weekId,t.targetSets]));
+    const evidence=[];
+    for(const [i,old] of source.weeks.entries()){
+        const w=next.weeks[i],target=byWeek.get(old.id);
+        if(!w||w.id!==old.id)return fail('DIRECT_LAT_ROSTER_CHANGED',old.id);
+        if(target===undefined){
+            if(!same(old,w))return fail('DIRECT_LAT_NON_TARGET_WEEK_CHANGED',old.id);
+            continue;
+        }
+        if(old.status!=='planned'||old.phase!=='hypertrophy_accumulation'||w.phase!==old.phase||
+            !same(old.constructionLimits,w.constructionLimits)||old.audit?.status!=='pass'||w.audit?.status!=='pass')
+            return fail('DIRECT_LAT_PRODUCTIVE_CONSTRAINTS_REQUIRED',old.id);
+        const prior=old.audit.ledgers.find(t=>t.id==='direct.lats'),after=w.audit.ledgers.find(t=>t.id==='direct.lats');
+        if(!prior||!after||target*1000<prior.actual||target*1000!==after.actual)
+            return fail('DIRECT_LAT_TARGET_NOT_MET',{weekId:old.id,before:prior?.actual??null,after:after?.actual??null,targetSets:target});
+        const oldRows=bySlot(old),newRows=bySlot(w),protectedIds=protectedSlots(old);
+        if(!oldRows||!newRows||!protectedIds||oldRows.size!==newRows.size||
+            !same(old.sessions.map(s=>[s.dayId,s.exercises.map(e=>e.slotId),s.executionGroups??[]]),
+                w.sessions.map(s=>[s.dayId,s.exercises.map(e=>e.slotId),s.executionGroups??[]])))
+            return fail('DIRECT_LAT_ROSTER_CHANGED',old.id);
+        const changes=[];
+        for(const [id,a] of oldRows){
+            const b=newRows.get(id);
+            if(!b||a.dayId!==b.dayId)return fail('DIRECT_LAT_ROSTER_CHANGED',id);
+            if(same(a,b))continue;
+            const e=a.exercise,n=b.exercise,def=definitions.get(e.exerciseId);
+            if(protectedIds.includes(id)||!['hypertrophy_compound','hypertrophy_isolation'].includes(e.prescription.role)||
+                e.prescription.advancedTechnique||e.reviewedPrescription||e.prescription.restAdjustment||
+                catalogDirectCredit(def,'lats')!==1000||n.sets<=e.sets||
+                !same({...e,sets:n.sets},n))
+                return fail('DIRECT_LAT_UNRELATED_OR_PROTECTED_CHANGE',{weekId:old.id,slotId:id});
+            changes.push({dayId:a.dayId,slotId:id,exerciseId:e.exerciseId,before:e.sets,after:n.sets});
+        }
+        if(changes.reduce((n,x)=>n+x.after-x.before,0)*1000!==after.actual-prior.actual)
+            return fail('DIRECT_LAT_EXACT_GROWTH_REQUIRED',old.id);
+        // Independently re-audit the candidate against the ORIGINAL ledger
+        // targets, equipment, day budgets, fatigue and muscle windows.
+        const originalLimitsAudit=auditFixedSwapWeek({...w,audit:old.audit},catalog);
+        if(originalLimitsAudit?.status!=='pass'||originalLimitsAudit.workingSets!==w.audit.workingSets||
+            originalLimitsAudit.ledgers.some(t=>t.actual!==w.audit.ledgers.find(x=>x.id===t.id)?.actual))
+            return fail('DIRECT_LAT_ORIGINAL_LIMITS_EXCEEDED',old.id);
+        if(old.audit.ledgers.length!==w.audit.ledgers.length||old.audit.ledgers.some(t=>{
+            const n=w.audit.ledgers.find(x=>x.id===t.id);
+            return !n||n.max!==t.max||n.min<t.min||n.actual<t.actual;
+        }))return fail('DIRECT_LAT_LEDGER_CONSTRAINT_CHANGED',old.id);
+        evidence.push({weekId:old.id,beforeSets:prior.actual/1000,afterSets:after.actual/1000,targetSets:target,
+            beforeWorkingSets:old.audit.workingSets,afterWorkingSets:w.audit.workingSets,
+            beforeDaySeconds:old.audit.days.map(d=>({dayId:d.dayId,seconds:d.seconds})),
+            afterDaySeconds:w.audit.days.map(d=>({dayId:d.dayId,seconds:d.seconds})),changes});
+    }
+    if(evidence.length!==targets.length)return fail('EXACT_DIRECT_LAT_TARGET_SCOPE_REQUIRED');
+    return {status:'direct_lat_targets_reviewed',weeks:evidence,originalLimitsAudited:true,
+        unrelatedRosterPreserved:true,mayAutoApply:false};
+}
+
 async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligibility}={}){
     try{
         if(!validateWorkspace(workspace)||!request||!operations.has(request.operation)||
@@ -3808,6 +3879,8 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
         const source=existing?workspace.plans.find(p=>p.id===request.sourcePlanId):null;
         if(existing&&(!source||source.revision!==request.expectedPlanRevision))
             return fail('STALE_OR_MISSING_SOURCE');
+        if(request.reviewedDirectLatTargets!==undefined&&(!['optimize','refresh'].includes(op)||workspace.activeWorkout||
+            !Array.isArray(request.scopeWeekIds)||!request.scopeWeekIds.length))return fail('EXACT_DIRECT_LAT_TARGET_SCOPE_REQUIRED');
         if(op==='manage_library_disposition')return reviewLibraryDisposition(workspace,request,source);
         if(source?.libraryDisposition!==undefined)return fail('PROGRAM_NOT_IN_ACTIVE_LIBRARY');
         if(op==='edit_program_batch')return reviewProgramBatch(workspace,request,source);
@@ -5297,6 +5370,9 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
             plan.calendar=calendar.calendar;
         }
         if(!validateCalendar(plan)||!validPeakEvent(plan))return fail('PLAN_CALENDAR_OR_EVENT_CONFLICT');
+        const directLatReview=request.reviewedDirectLatTargets===undefined?null:
+            await reviewDirectLatTargets(source,plan,request,constructionInput.catalog);
+        if(directLatReview&&directLatReview.status!=='direct_lat_targets_reviewed')return directLatReview;
         if(isEdit&&source.policyVersion===plan.policyVersion&&
             proposed.every((w,i)=>same(executable(w),executable(source.weeks[i])))){
             // Distinguish an independently rebuilt, audited saved recipe
@@ -5340,6 +5416,7 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
         return await envelopeReview(workspace,request,source,plan,diff,scope,swapEvidence?
             {exerciseSwap:swapEvidence,swapRequest:structuredClone(request)}:
             {constructionRequest:structuredClone(request),
+                ...(directLatReview?{directLatReview}:{}),
                 ...(generatedPairReview?{generatedPairReview}:{}),
                 ...(preferences.allowSupersets===true&&constructionInput.allowSupersets===true?{supersetAdvisory:reviewSupersetOpportunities(proposed.filter(w=>w.status==='planned'&&(!scope||scope.has(w.id))),constructionInput.catalog,{allowSupersets:true})}:{}),
                 ...(result.assumptions?.constrainedSessionReview?{constrainedSessionReview:structuredClone(result.assumptions.constrainedSessionReview)}:{}),

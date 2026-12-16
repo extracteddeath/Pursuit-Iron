@@ -16,6 +16,8 @@ const ADV={blockWeeks:v=>v===null||int(v,2,12),volumeApproach:enumOf('minimalist
     allowBodyweight:bool,allowTricepsOnLower:bool,strengthStyle:enumOf('top_backoff','straight_curve'),includeWarmups:bool,
     equipment:enumOf('full','standard','home','dumbbell'),weeklyVolumeRamp:enumOf('standard','flat'),
     maximumAccessorySets:v=>v===null||int(v,2,8),liveAdjustmentEnabled:bool,adaptiveRestEnabled:bool,
+    readinessMode:enumOf('off','advisory','review'),directMinimumSets:v=>record(v)&&Object.keys(v).length>=1&&Object.keys(v).length<=4&&
+        Object.entries(v).every(([k,n])=>[...BUILDER_MUSCLES,'lats','upper_back'].includes(k)&&int(n,2,20)),
     excludedExerciseIds:v=>distinct(v,id,100),directSessionCaps:v=>record(v)&&Object.keys(v).length<=4&&Object.entries(v).every(([k,n])=>BUILDER_MUSCLES.includes(k)&&int(n,2,20))};
 const PHASES=['foundation','hypertrophy_accumulation','mixed_accumulation','strength_accumulation','intensification','peak','maintenance'];
 export function copyDefinitiveIntent(d){
@@ -29,8 +31,9 @@ export function copyDefinitiveIntent(d){
         bool(v.on)&&['priority','normal','maintain'].includes(v.imp)&&int(v.n,1,3)&&int(v.variant,0,LIFTS.find(l=>l.key===k).extra.length-1))))return null;
     if(d.equip!==null&&(!keys(d.equip,['source','key','label','list'])||!['gym','custom'].includes(d.equip.source)||
         !id(d.equip.key)||!id(d.equip.label)||!distinct(d.equip.list,x=>BUILDER_EQUIPMENT.includes(x),BUILDER_EQUIPMENT.length)))return null;
-    if(d.blocks!==null&&(!Array.isArray(d.blocks)||!int(d.blocks.length,1,8)||!d.blocks.every(b=>keys(b,['phase','weeks','deload'])&&
-        PHASES.includes(b.phase)&&int(b.weeks,2,12)&&bool(b.deload))))return null;
+    if(d.blocks!==null&&(!Array.isArray(d.blocks)||!int(d.blocks.length,1,8)||!d.blocks.every(b=>keys(b,['phase','weeks','deload','maximumAccessorySets'])&&
+        PHASES.includes(b.phase)&&int(b.weeks,2,12)&&bool(b.deload)&&
+        (!Object.hasOwn(b,'maximumAccessorySets')||b.maximumAccessorySets===null||int(b.maximumAccessorySets,2,8)))))return null;
     // Only whitelisted fields are serialized. Review/msg may exist in live
     // state but never survive a reload. Construction still needs fresh review.
     return JSON.parse(JSON.stringify({state:{step,kind,goal,exp,days,len,split,mus},adv:d.adv,lifts:d.lifts,equip:d.equip,blocks:d.blocks}));

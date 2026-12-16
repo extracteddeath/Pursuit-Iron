@@ -84,3 +84,18 @@ node release-candidate/device-pilot-preflight.mjs KIT EXTERNAL_PUBLIC_KEY http:/
 ```
 
 It revalidates the kit and checks the explicitly selected ADB device, Android release/SDK, existing reverse mappings and point-in-time local port occupation. It refuses unauthorized/offline devices, occupied ports and unknown mappings, never changes mappings, launches a browser, installs, reads training data or publishes. The result is not a port reservation or proof of isolated browser profile: the operator must independently confirm the intended disposable profile and unused origin, then separately authorize the mapping and installation. Physical acceptance stays false. New preflight tests are pending; no device has been connected here. Only after an actual synthetic physical pilot should separately approved disposable legacy snapshots be audited and migrated. Production signing remains unapproved.
+
+
+## User-directed functional completion before portable delivery (2026-12-15)
+
+User requests all agreed functionality complete, then a downloadable portable version that leaves live app unchanged. Do not confuse scoped engine implementation or passing update rehearsals with complete mounted app parity. Full engine and mounted app acceptance are required, including the definitive register's 83 requirements, 60 suggestions and 11 journeys, original feature parity and independent UI82 response; preserve previously agreed deferrals (native Kotlin separate). Functional acceptance is distinct from aesthetic polish, production signing and actual personal-data migration.
+
+Verified additional exact f0174216 run 49693148904/job153071706883: workstation and kit unit checks 4/4, legacy 28/28, all13 archive assertions and exact same-source copied-kit workout continuity. New functional gate runs full rewrite kernel, full actual mounted app startup/journeys (not batch-only), all release safety tests and standalone portable assembly/fresh install in parallel at one exact candidate. Its summary cannot certify independent requirement-by-requirement coverage. Reconcile failures and outstanding register entries without weakening tests.
+
+Local assembly command, after reviewing the exact candidate and independently verified baseline, from a developer checkout with Node 22 and Git:
+
+```sh
+node release-candidate/build-portable-beta.mjs NEW_OUTPUT NEW_EXTERNAL_PUBLIC_KEY http://127.0.0.1:4173 STABLE_COMMIT CANDIDATE_COMMIT
+```
+
+Creates a standalone portable directory with signed pair, copied local verifier/server/preflight tools and START-HERE.txt, plus a separately retained external public key. No private signing material is included. New CI assembly not yet verified; no finished downloadable app has been delivered. The repo is public, so do not upload a broadly accessible Actions artifact without explicit permission for that visibility; local or private delivery is preferred. Physical Android currently requires workstation/USB and separate browser origin/profile, not a standalone APK. No live migration or production publication authorized.

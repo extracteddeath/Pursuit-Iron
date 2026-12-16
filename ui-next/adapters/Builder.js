@@ -63,7 +63,7 @@ export class BuilderAdapter extends Adapter{
             allowBodyweight:A.allowBodyweight,allowTricepsOnLower:A.allowTricepsOnLower,allowSupersets:A.allowSupersets,includeWarmups:A.includeWarmups,
             automaticPairing:A.allowSupersets?A.automaticPairing:'none',strengthStyle:A.strengthStyle,
             ...(A.weeklyVolumeRamp==='flat'?{weeklyVolumeRamp:'flat'}:{}),...(A.maximumAccessorySets!=null?{maximumAccessorySets:A.maximumAccessorySets}:{}),
-            ...(A.liveAdjustmentEnabled?{liveAdjustmentEnabled:true}:{}),...(A.adaptiveRestEnabled?{adaptiveRestEnabled:true}:{}),...(A.directSessionCaps?{directSessionCaps:{...A.directSessionCaps}}:{}),
+            ...(A.readinessMode!=='off'?{readinessMode:A.readinessMode}:{}),...(A.liveAdjustmentEnabled?{liveAdjustmentEnabled:true}:{}),...(A.adaptiveRestEnabled?{adaptiveRestEnabled:true}:{}),...(A.directSessionCaps?{directSessionCaps:{...A.directSessionCaps}}:{}),
             split:null,count:S.days,phases:named?[{phase:'hypertrophy_accumulation',weeks:NAMED_WEEKS[S.split]??6}]:authored??phases.map(([phase,weeks])=>({phase,weeks:A.blockWeeks??weeks})),anchors:[],excludedExerciseIds:[...(A.excludedExerciseIds??[])]};
         // Strength lifts step: our placement of the chosen main lifts, only where the
         // engine hasn't seeded the family's own anchors.

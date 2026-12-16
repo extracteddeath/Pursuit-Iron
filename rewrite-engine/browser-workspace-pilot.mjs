@@ -2307,10 +2307,27 @@ export async function runBrowserWorkspacePilot(){
         let deloadBaseline=await store.read();
         const deloadPlan=deloadBaseline.plans.find(x=>x.id==='browser-deload-cycle');
         check(deloadPlan?.weeks.length===6&&deloadPlan.weeks[2].blockId==='recovery'&&deloadPlan.weeks.at(-1).blockId==='final-recovery','fixed cycle has interior and terminal deloads');
-        const deloadSession=createTrainingScreenSession(controller,{today:()=>today,clock:()=>endSample,
+        // Narrow the reproduced stall to the actual command boundary without
+        // altering selection, storage, projection or any later assertion.
+        const deloadTrace=async(label,fn)=>{
+            console.log('M3E_FULL_WORKSPACE_STEP deload-'+label+'-begin');
+            let timer;
+            try{
+                const result=await Promise.race([fn(),new Promise((_,reject)=>{
+                    timer=setTimeout(()=>reject(Error('DELOAD_STAGE_TIMEOUT:'+label)),60000);
+                })]);
+                console.log('M3E_FULL_WORKSPACE_STEP deload-'+label+'-done '+String(result?.status??''));
+                return result;
+            }finally{clearTimeout(timer);}
+        };
+        const deloadController={...controller,
+            readTrainingScreen:(...args)=>deloadTrace('read-screen',()=>controller.readTrainingScreen(...args)),
+            selectTrainingPlan:(...args)=>deloadTrace('select-cas',()=>controller.selectTrainingPlan(...args))};
+        const deloadSession=createTrainingScreenSession(deloadController,{today:()=>today,clock:()=>endSample,
             newId:()=> 'browser-deload-'+(++visualIds)});
         console.log('M3E_FULL_WORKSPACE_STEP deload-selection');
         const selectedDeload=await deloadSession.select(deloadPlan.id);
+        console.log('M3E_FULL_WORKSPACE_STEP deload-selection-returned');
         check(selectedDeload.status==='training_screen_ready','explicit deload plan selection');
         const beforeSelection=deloadBaseline;
         deloadBaseline=await store.read();
@@ -2330,9 +2347,12 @@ export async function runBrowserWorkspacePilot(){
             throw Error(message+' '+deloadHost.textContent);
         };
         try{
+            console.log('M3E_FULL_WORKSPACE_STEP deload-render');
             deloadRoot.render(createElement(RewriteTrainingScreen,{session:deloadSession}));
             await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Program');
+            console.log('M3E_FULL_WORKSPACE_STEP deload-program-mounted');
             (await waitDeload(()=>deloadButton('Review final deload removal'),'deload review')).click();
+            console.log('M3E_FULL_WORKSPACE_STEP deload-review-clicked');
             await waitDeload(()=>deloadButton('Remove reviewed deload'),'deload removal preview');
             check(deloadHost.textContent.includes('3 → 0 working sets (removed)')&&
                 same(deloadBaseline,await store.read()),'deload preview displays exact removed dose without writing');

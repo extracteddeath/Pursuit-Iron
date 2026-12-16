@@ -41,6 +41,7 @@ jobs:
           openssl pkey -in "$RUNNER_TEMP/iron-rehearsal-private.pem" -pubout -out "$RUNNER_TEMP/iron-rehearsal-public.pem"
           node release-candidate/build-isolated.mjs "$RUNNER_TEMP/iron-stable" http://127.0.0.1:4173 stable "$RUNNER_TEMP/iron-rehearsal-private.pem" "$RUNNER_TEMP/iron-rehearsal-public.pem" 1
           node release-candidate/build-isolated.mjs "$RUNNER_TEMP/iron-experimental" http://127.0.0.1:4173 experimental "$RUNNER_TEMP/iron-rehearsal-private.pem" "$RUNNER_TEMP/iron-rehearsal-public.pem" 2
+          IRON_ISOLATED_DEFINITIVE_UI=1 node release-candidate/build-isolated.mjs "$RUNNER_TEMP/iron-definitive" http://127.0.0.1:4173 experimental "$RUNNER_TEMP/iron-rehearsal-private.pem" "$RUNNER_TEMP/iron-rehearsal-public.pem" 3
           rm "$RUNNER_TEMP/iron-rehearsal-private.pem"
           node release-candidate/package-rehearsal.mjs "$RUNNER_TEMP/iron-stable" "$RUNNER_TEMP/iron-rehearsal-public.pem" http://127.0.0.1:4173 stable "$GITHUB_SHA"
           node release-candidate/package-rehearsal.mjs "$RUNNER_TEMP/iron-experimental" "$RUNNER_TEMP/iron-rehearsal-public.pem" http://127.0.0.1:4173 experimental "$GITHUB_SHA"
@@ -57,5 +58,8 @@ jobs:
       - name: Actual isolated USB pair staging and fresh reviewed update
         run: |
           node release-candidate/device-pair-browser-rehearsal.mjs "$RUNNER_TEMP/iron-usb-kit/stable" "$RUNNER_TEMP/iron-usb-kit/experimental" "$RUNNER_TEMP/iron-rehearsal-public.pem" http://127.0.0.1:4173
+      - name: Actual signed definitive cold offline workout and builder
+        run: |
+          node release-candidate/definitive-fresh-browser-rehearsal.mjs "$RUNNER_TEMP/iron-definitive" "$RUNNER_TEMP/iron-rehearsal-public.pem" http://127.0.0.1:4173
       - name: Confirm incumbent tracked packaging unchanged
         run: git diff --exit-code -- index.html sw.js manifest.webmanifest RELEASE_MANIFEST.json BUILD_PROFILE.json modules/App.js

@@ -4,6 +4,7 @@ import {construction,preferences,accept} from './volume-experiment-pilot.mjs';
 import {reviewPlanOperation,fingerprint} from './plan-operations.mjs';
 import {reviewGymRegistryUpdate,applyGymRegistryUpdate,reviewPlanGymCoverage} from './gym-registry.mjs';
 import {createBrowserTrainingController} from './browser-training-controller.mjs';
+import {createTrainingScreenSession} from './browser-training-screen.mjs';
 const assert=(condition,message)=>{if(!condition)throw Error(message);};
 export async function runPlanGymCoveragePilot(){
     const empty={revision:0,plans:[],history:[],coachingReceipts:[],finishedWorkouts:[],activeWorkout:null};
@@ -40,6 +41,14 @@ export async function runPlanGymCoveragePilot(){
     let reads=0;
     const racing=createBrowserTrainingController({read:async()=>{reads++;const x=structuredClone(w);if(reads>1)x.history.push({changed:true});return x;},compareAndSwap:async()=>{throw Error('Unexpected write');}});
     assert((await racing.readPlanGymCoverage(q)).reason==='PLAN_GYM_COVERAGE_SOURCE_CHANGED','same revision changed');
+    const session=createTrainingScreenSession(controller,{today:()=> '2026-12-16',
+        clock:()=>({wallMs:Date.parse('2026-12-16T12:00Z'),timebaseId:'gym-fit-pilot',elapsedMs:0}),newId:()=> 'gym-fit-read-only'});
+    const view=await session.read();
+    assert(view.status==='training_screen_ready'&&view.selectedPlanId===p.id,'selected plan screen '+JSON.stringify(view.status));
+    const screenCoverage=await session.readPlanGymCoverage({workspaceRevision:w.revision,weekId:q.weekId});
+    assert(JSON.stringify(screenCoverage)===JSON.stringify(result),'screen/controller coverage equality');
+    assert((await session.readPlanGymCoverage({workspaceRevision:w.revision-1,weekId:q.weekId})).reason==='PLAN_GYM_COVERAGE_VIEW_STALE_OR_ACTIVE','screen stale refusal');
     assert(JSON.stringify(w)===before&&writes===0,'read only');
+    console.log('M3E_PLAN_GYM_SCREEN_CONTRACT',JSON.stringify({exact:true,staleRefused:true,writes}));
     return {home:home.dose,travel:travel.dose,unknownUnit:true,coldExact:true,staleRefused:true,activeRefused:true,invalidDoseRefused:true,sameRevisionChangeRefused:true,writes,source:await fingerprint(w)};
 }

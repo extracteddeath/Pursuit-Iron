@@ -28,5 +28,5 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          node --test rewrite-engine/continuous-authority-catalog.test.mjs rewrite-engine/pi2-calendar-screen-contract.test.mjs
+          node --test rewrite-engine/continuous-authority-catalog.test.mjs rewrite-engine/pi2-calendar-screen-contract.test.mjs rewrite-engine/direct-lat-priority.test.mjs
           git diff --exit-code -- index.html sw.js manifest.webmanifest RELEASE_MANIFEST.json BUILD_PROFILE.json modules/App.js

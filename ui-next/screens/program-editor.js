@@ -28,7 +28,7 @@ import {planCustomCatalog} from '../../rewrite-engine/custom-exercise-catalog.mj
 import {EXERCISES} from '../../modules/next-engine/exercise-db.js';
 import {publicSplitName} from '../../modules/next-engine/method-policy.js';
 import {exerciseName,sessionTitle,METHODS,phaseTitle} from '../models/today.mjs';
-import {draftCovers,draftEntry,draftTarget,putProgramDraft,changeDraftScope,exactProgramEditDiff,programDraftSourceMatches,programDraftPreview,remainingProgramDrafts,programDayTimePreview} from '../models/program-editor-draft.mjs';
+import {draftCovers,draftEntry,draftTarget,putProgramDraft,changeDraftScope,exactProgramEditDiff,programDraftSourceMatches,programDraftPreview,remainingProgramDrafts,programDayTimePreview,programReviewSourceMatches,exactProgramResetDiff} from '../models/program-editor-draft.mjs';
 
 const fmt=s=>Math.floor(s/60)+':'+String(s%60).padStart(2,'0');
 const words=r=>String(r??'').toLowerCase().replace(/_/g,' ');
@@ -98,7 +98,7 @@ export function ProgramEditorScreen({session,screen,onBack,onRefresh}){
         const r=await session.reviewPlanSettings({workspaceRevision:s.workspaceRevision,...req});
         if(r?.status!=='operation_review')return {ok:false,reason:r?.reason??r?.status,detail:r?.detail};
         const diff=r.proposal?.diff??[];
-        if(check&&!check(diff))return {ok:false,reason:'DIFFERENT_CHANGE'};
+        if(!programReviewSourceMatches(r,expected,req.kind)||check&&!check(diff))return {ok:false,reason:'DIFFERENT_CHANGE'};
         const a=await session.acceptPlanSettings({accepted:true,fingerprint:r.approvalFingerprint});
         if(a?.status==='transaction_committed'){rememberUndo(a);}
         return a?.status==='transaction_committed'?{ok:true,diff,nextPlan:r.proposal.plan,nextSource:{planId:r.proposal.plan.id,planRevision:r.proposal.plan.revision,workspaceRevision:s.workspaceRevision+1}}:{ok:false,reason:a?.reason??a?.status,detail:a?.detail};
@@ -199,7 +199,7 @@ export function ProgramEditorScreen({session,screen,onBack,onRefresh}){
                 if(/^EXACT_PROGRAM_BATCH_(SCOPE|CATALOG)/.test(String(r?.reason))&&!tries){setBusy('');return saveEach();}
                 failed=reason(r);break;}
             const diff=r.proposal?.diff??[];
-            const exact=diff.length===steps.length&&steps.every((st,i)=>exactProgramEditDiff(diff[i],st));
+            const exact=programReviewSourceMatches(r,identity(s),steps.length===1?steps[0].operation:'edit_program_batch')&&diff.length===steps.length&&steps.every((st,i)=>exactProgramEditDiff(diff[i],st));
             if(!exact){failed=why('DIFFERENT_CHANGE');break;}
             const a=await session.acceptPlanSettings({accepted:true,fingerprint:r.approvalFingerprint});
             if(a?.status!=='transaction_committed'){failed=why(a?.reason??a?.status);break;}
@@ -280,8 +280,8 @@ export function ProgramEditorScreen({session,screen,onBack,onRefresh}){
             onMove:dir=>{setOpen(null);void structural(exerciseName(screen,openE.exerciseId)+' moved '+(dir<0?'up':'down'),
                 {kind:'reorder_exercises',exerciseOrder:{weekId:week.id,dayId:day.dayId,slotId:openE.slotId,direction:dir}});},
             onReplace:()=>{if(draft.length||busy){setErr('Save or discard your prescription draft before replacing exercises.');setOpen(null);return;}setOpen(null);setSheet({kind:'replace',e:openE});},
-            onAuto:()=>{setOpen(null);void structural(exerciseName(screen,openE.exerciseId)+' back to automatic',
-                {kind:'reset_program_prescription',prescriptionReset:{weekId:week.id,dayId:day.dayId,slotId:openE.slotId}});}}),
+            onAuto:()=>{setOpen(null);const q={weekId:week.id,dayId:day.dayId,slotId:openE.slotId};void structural(exerciseName(screen,openE.exerciseId)+' back to automatic',
+                {kind:'reset_program_prescription',prescriptionReset:q},diff=>diff.length===1&&exactProgramResetDiff(diff[0],q,openE));}}),
         sheet?.kind==='topo'&&h(TopologySheet,{session,screen,week,plan,onClose:()=>setSheet(null),
             onApply:(label,edit)=>{setSheet(null);void structural(label,{kind:'edit_program_topology',topologyEdit:edit});}}),
         sheet?.kind==='replace'&&h(ReplaceSheet,{session,screen,week,day,e:sheet.e,onClose:()=>setSheet(null),

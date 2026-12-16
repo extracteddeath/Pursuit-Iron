@@ -750,5 +750,93 @@ try{
         console.log('M3E_MOUNTED_BATCHED_SPARSE_LOGGER',JSON.stringify(sparse));
         await page.evaluate(()=>{const s=globalThis.__sparseLogger;s.root.unmount();s.host.remove();});
     }catch(error){journeyFailures.push('sparse logger: '+String(error));console.error('M3E_SPARSE_LOGGER_FAILURE',String(error),error.stack);}
+
+    try{
+        // Independent disposable workspace. Seed only the earlier wizard
+        // choices; exercise advanced controls and phase caps through mounted DOM.
+        await page.setViewport({width:393,height:852,isMobile:true,hasTouch:true});
+        await page.evaluate(async()=>{
+            const {createBrowserTrainingController}=await import('/rewrite-engine/browser-training-controller.mjs');
+            const {createTrainingScreenSession}=await import('/rewrite-engine/browser-training-screen.mjs');
+            const {fingerprint}=await import('/rewrite-engine/plan-operations.mjs');
+            const {NextApp}=await import('/ui-next/app.js');
+            const {builderDraft,configureBuilderDraft}=await import('/ui-next/models/builder-draft.mjs');
+            const {createElement}=await import('react'),{createRoot}=await import('react-dom/client');
+            let w={revision:0,plans:[],history:[],coachingReceipts:[],finishedWorkouts:[],activeWorkout:null},writes=0,serial=0;
+            const store={read:async()=>structuredClone(w),compareAndSwap:async(q,next)=>{
+                if(q.revision!==w.revision||q.fingerprint!==await fingerprint(w))return false;
+                w=structuredClone(next);writes++;return true;}};
+            const session=createTrainingScreenSession(createBrowserTrainingController(store),{today:()=> '2026-12-16',newId:()=> 'mounted-builder-'+(++serial)});
+            const map=new Map(),storage={getItem:k=>map.get(k)??null,setItem:(k,v)=>map.set(k,v),removeItem:k=>map.delete(k)};
+            const draftOptions={scope:'disposable-mounted-builder',storage};
+            configureBuilderDraft(draftOptions);
+            builderDraft.state={step:5,kind:1,goal:0,exp:1,days:3,len:120,split:'full_body',mus:{},review:null,msg:''};
+            builderDraft.adv={volumeApproach:'minimalist',allowSupersets:false};
+            builderDraft.blocks=[{phase:'hypertrophy_accumulation',weeks:2,deload:false},{phase:'hypertrophy_accumulation',weeks:2,deload:false}];
+            const host=document.createElement('div');host.id='advanced-builder-mount';document.body.append(host);
+            const root=createRoot(host);root.render(createElement(NextApp,{session,initial:await session.read(),initialRoute:'BuilderAdvanced'}));
+            globalThis.__advancedBuilder={session,store,host,root,builderDraft,configureBuilderDraft,draftOptions,writes:()=>writes};
+        });
+        const host='#advanced-builder-mount';
+        await page.waitForFunction(()=>document.querySelector('#advanced-builder-mount')?.innerText.includes('Readiness review'),{timeout:30000});
+        const clickRow=async(name,button)=>page.evaluate(({name,button})=>{
+            const host=document.querySelector('#advanced-builder-mount');
+            const row=[...host.querySelectorAll('.li')].find(x=>x.querySelector('span > span')?.textContent.trim().replace(/CHANGED$/,'').trim()===name);
+            const el=[...(row?.querySelectorAll('button')??[])].find(x=>x.getAttribute('aria-label')===button||x.textContent.trim()===button);
+            if(!el)throw Error('Missing '+name+' / '+button);el.click();
+        },{name,button});
+        await clickRow('Readiness review','Off ▾');
+        await page.waitForFunction(()=>document.querySelector('#advanced-builder-mount')?.innerText.includes('Advisory ▾'));
+        await clickRow('Readiness review','Advisory ▾');
+        await clickRow('Lats','More');
+        await clickRow('Upper back','More');
+        await page.waitForFunction(()=>globalThis.__advancedBuilder.builderDraft.adv.directMinimumSets?.upper_back===2);
+        await clickRow('Upper back','More');
+        await page.waitForFunction(()=>globalThis.__advancedBuilder.builderDraft.adv.directMinimumSets?.upper_back===3);
+        await page.evaluate(()=>globalThis.__nx.go('CycleEditor'));
+        await page.waitForSelector(host+' [data-block="0"]');
+        for(const [i,n] of [[0,4],[1,5]]){
+            await page.click(host+' [data-block="'+i+'"]');
+            await page.waitForSelector(host+' [aria-label="Accessory sets per visit"]');
+            await page.evaluate(n=>{
+                const group=document.querySelector('#advanced-builder-mount [aria-label="Accessory sets per visit"]');
+                const b=[...group.querySelectorAll('button')].find(x=>x.textContent.trim()===String(n));
+                if(!b)throw Error('Missing cap '+n);b.click();
+            },n);
+            await page.waitForFunction((i,n)=>globalThis.__advancedBuilder.builderDraft.blocks[i].maximumAccessorySets===n,{},i,n);
+            await page.evaluate(()=>{
+                const buttons=[...document.querySelectorAll('#advanced-builder-mount button')].filter(x=>x.textContent.trim()==='Done');
+                buttons.at(-1).click();
+            });
+            await page.waitForFunction(()=>!document.querySelector('#advanced-builder-mount [aria-label="Accessory sets per visit"]'));
+        }
+        const retained=await page.evaluate(async()=>{
+            const d=globalThis.__advancedBuilder;d.root.unmount();
+            const reopened=d.configureBuilderDraft(d.draftOptions);
+            const result={reopened,adv:structuredClone(d.builderDraft.adv),blocks:structuredClone(d.builderDraft.blocks),review:d.builderDraft.state.review,writes:d.writes()};
+            const {NextApp}=await import('/ui-next/app.js'),{createElement}=await import('react'),{createRoot}=await import('react-dom/client');
+            d.root=createRoot(d.host);d.root.render(createElement(NextApp,{session:d.session,initial:await d.session.read(),initialRoute:'Builder'}));
+            return result;
+        });
+        assert.equal(retained.reopened,true);assert.equal(retained.adv.readinessMode,'review');
+        assert.deepEqual(retained.adv.directMinimumSets,{lats:2,upper_back:3});
+        assert.deepEqual(retained.blocks.map(b=>b.maximumAccessorySets),[4,5]);assert.equal(retained.review,null);assert.equal(retained.writes,0);
+        await page.waitForFunction(()=>[...document.querySelectorAll('#advanced-builder-mount button')].some(b=>b.textContent.trim()==='Create program'&&!b.disabled),{timeout:90000});
+        await page.evaluate(()=>[...document.querySelectorAll('#advanced-builder-mount button')].find(b=>b.textContent.trim()==='Create program').click());
+        await page.waitForFunction(async()=> (await globalThis.__advancedBuilder.store.read()).plans.length===1,{timeout:90000});
+        const accepted=await page.evaluate(async()=>{
+            const d=globalThis.__advancedBuilder,w=await d.store.read(),p=w.plans[0];
+            return {readiness:p.preferences.readinessMode,minimums:p.preferences.reviewedDoseBounds.map(x=>[x.id,x.min]),
+                weeks:p.weeks.length,audited:p.weeks.every(x=>x.audit.status==='pass'),
+                capped:p.weeks.every((week,i)=>week.sessions.every(day=>day.exercises.every(ex=>ex.prescription.role!=='hypertrophy_isolation'||ex.sets<=(i<2?4:5)))),
+                writes:d.writes(),history:w.history.length};
+        });
+        assert.equal(accepted.readiness,'review');assert.deepEqual(accepted.minimums,[['direct.lats',2000],['direct.upper_back',3000]]);
+        assert.equal(accepted.weeks,4);assert.equal(accepted.audited,true);assert.equal(accepted.capped,true);assert.equal(accepted.writes,1);assert.equal(accepted.history,0);
+        console.log('M3E_MOUNTED_ADVANCED_BUILDER',JSON.stringify({retained,accepted}));
+    }catch(error){journeyFailures.push('advanced Builder: '+String(error));console.error('M3E_ADVANCED_BUILDER_FAILURE',String(error),error.stack);
+        console.error('M3E_ADVANCED_BUILDER_DIAGNOSTIC',JSON.stringify(await page.evaluate(()=>({route:document.querySelector('#advanced-builder-mount [data-route]')?.dataset.route,text:document.querySelector('#advanced-builder-mount')?.innerText.slice(-3500)}))));}
+    finally{await page.evaluate(()=>{const d=globalThis.__advancedBuilder;if(d){d.root.unmount();d.host.remove();d.configureBuilderDraft(null);}});}
+
     if(journeyFailures.length)throw Error(journeyFailures.join('\n'));
 }finally{await browser?.close();await new Promise(r=>server.close(r));}

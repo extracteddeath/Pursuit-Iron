@@ -316,3 +316,45 @@ test('reviewed direct reference minimums coexist with an explicit deload without
     assert.equal((await restoreSavedConstruction(p,EXERCISES)).status,'saved_construction_ready');
     console.log('M3E_BUILDER_REGIONAL_DELOAD',JSON.stringify({scales:[850,450,850],caps:[4,null,5],dose:p.weeks.map(x=>x.audit.workingSets),audited:true,recipeRestored:true,unsupportedScopesRefused:true}));
 });
+
+test('reviewed terminal peak accessory effort may only become easier, with exact dose, reconstruction and cold Undo',async()=>{
+    const {construction:make,preferences:prefs,accept}=await import('./volume-experiment-pilot.mjs');
+    const {manualProgramPrescriptionBounds}=await import('./prescription-policy.mjs');
+    const c=make('base',2);
+    c.input.phases.push({...structuredClone(c.input.phases[0]),id:'peak',phase:'peak',weeks:2});
+    const empty={revision:0,plans:[],history:[],coachingReceipts:[],finishedWorkouts:[],activeWorkout:null};
+    const made=await reviewPlanOperation(empty,{operation:'create_cycle',expectedWorkspaceRevision:0,targetPolicyVersion:'rewrite-v1',
+        newPlanId:'peak-effort',preferences:prefs,construction:c,calendar:{},recordConstructionRecipe:true});
+    assert.equal(made.status,'operation_review',JSON.stringify({reason:made.reason,detail:made.detail}));
+    const a=await accept(empty,made);assert.equal(a.status,'operation_applied_for_persistence');
+    const w=a.workspace,p=w.plans[0],week=p.weeks.at(-1),day=week.sessions[0],row=day.exercises[0],rx=row.prescription;
+    assert.equal(week.phase,'peak');assert.equal(rx.rir,4);
+    const bounds=manualProgramPrescriptionBounds(week,day,row,EXERCISES);
+    assert.equal(bounds.effortOnly,true);assert.deepEqual(bounds.rir,[4,5]);
+    const base={operation:'edit_program_prescription',expectedWorkspaceRevision:w.revision,sourcePlanId:p.id,expectedPlanRevision:p.revision,
+        targetPolicyVersion:p.policyVersion,catalog:EXERCISES,prescriptionEdit:{weekId:week.id,dayId:day.dayId,slotId:row.slotId,
+            sets:row.sets,reps:rx.reps,rir:5}};
+    for(const change of [{rir:3},{sets:row.sets+1},{reps:[rx.reps[0]+1,rx.reps[1]]},{method:'dynamic'}]){
+        const refused=await reviewPlanOperation(w,{...base,prescriptionEdit:{...base.prescriptionEdit,...change}});
+        assert.equal(refused.status,'operation_unresolved',JSON.stringify({change,status:refused.status,reason:refused.reason}));
+    }
+    assert.equal(manualProgramPrescriptionBounds({...week,phase:'recovery'},day,row,EXERCISES),null);
+    assert.equal(manualProgramPrescriptionBounds(week,day,{...row,protected:true},EXERCISES),null);
+    assert.equal(manualProgramPrescriptionBounds(week,day,{...row,prescription:{...rx,role:'primary_strength'}},EXERCISES),null);
+    const review=await reviewPlanOperation(w,base);
+    assert.equal(review.status,'operation_review',JSON.stringify({reason:review.reason,detail:review.detail}));
+    const next=review.proposal.plan,edited=next.weeks.at(-1).sessions[0].exercises[0];
+    assert.equal(edited.prescription.rir,5);assert.deepEqual(edited.prescription.reps,rx.reps);
+    assert.equal(edited.sets,row.sets);assert.equal(edited.activeSeconds,row.activeSeconds);
+    assert.equal(edited.prescription.progressionMethod,rx.progressionMethod);
+    assert.deepEqual(next.weeks.slice(0,-1),p.weeks.slice(0,-1));assert.deepEqual(next.weeks.at(-1).audit,week.audit);
+    let saved=structuredClone(w),writes=0;
+    const store={read:async()=>structuredClone(saved),compareAndSwap:async(q,n)=>{
+        if(q.revision!==saved.revision||q.fingerprint!==await fingerprint(saved))return false;
+        saved=structuredClone(n);writes++;return true;}};
+    assert.equal((await commitPlanReview(store,review,approve(review),'peak-lighten')).status,'transaction_committed');
+    assert.equal((await restoreSavedConstruction(saved.plans[0],EXERCISES)).status,'saved_construction_ready');
+    assert.equal((await undoPlanCommit(store,{operationId:'peak-lighten',undoId:'peak-lighten-undo',accepted:true,expectedWorkspaceRevision:saved.revision})).status,'transaction_undone');
+    assert.deepEqual(saved.plans[0].weeks,p.weeks);assert.equal(writes,2);
+    console.log('M3E_REVIEWED_PEAK_EFFORT',JSON.stringify({before:4,after:5,setsExact:true,repsExact:true,methodExact:true,auditExact:true,earlierWeeksExact:true,harderRefused:true,recoveryRefused:true,anchorRefused:true,coldUndo:true,writes}));
+});

@@ -121,6 +121,9 @@ jobs:
           npm install --no-save --package-lock=false playwright
           npx playwright install --with-deps chromium
           node release-candidate/device-pair-browser-rehearsal.mjs "$RUNNER_TEMP/iron-portable/kit/stable" "$RUNNER_TEMP/iron-portable/kit/experimental" "$RUNNER_TEMP/iron-external-public.pem" http://127.0.0.1:4173
+      - name: Direct fresh definitive onboarding and offline empty workspace
+        run: |
+          node release-candidate/definitive-fresh-browser-rehearsal.mjs "$RUNNER_TEMP/iron-portable/kit/experimental" "$RUNNER_TEMP/iron-external-public.pem" http://127.0.0.1:4173
       - name: No source changes or publication
         run: git diff --exit-code -- index.html sw.js manifest.webmanifest RELEASE_MANIFEST.json BUILD_PROFILE.json modules/App.js
   gate-summary:

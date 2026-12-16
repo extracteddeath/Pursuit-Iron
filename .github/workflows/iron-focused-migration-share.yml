@@ -28,11 +28,11 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          node --test rewrite-engine/continuous-authority-catalog.test.mjs rewrite-engine/pi2-calendar-screen-contract.test.mjs rewrite-engine/direct-lat-priority.test.mjs ui-next/models/discovery-trends.test.mjs
-          for file in ui-next/models/discovery-trends.mjs ui-next/adapters/{Search,Exercises,Progress,LiftDetail,Workout}.js ui-next/models/today.mjs ui-next/models/logger-clock.mjs ui-next/models/weekly-volume.mjs ui-next/boards/{Progress,ProgressTablet}.js rewrite-engine/browser-training-controller.mjs ui-next/app.js; do node --check "$file"; done
+          node --test rewrite-engine/continuous-authority-catalog.test.mjs rewrite-engine/pi2-calendar-screen-contract.test.mjs rewrite-engine/direct-lat-priority.test.mjs rewrite-engine/strength-club.test.mjs ui-next/models/discovery-trends.test.mjs
+          for file in ui-next/models/discovery-trends.mjs ui-next/adapters/{Search,Exercises,Progress,LiftDetail,Workout}.js ui-next/models/today.mjs ui-next/models/logger-clock.mjs ui-next/models/weekly-volume.mjs ui-next/models/strength-values.mjs ui-next/adapters/StrengthStandards.js ui-next/screens/today.js rewrite-engine/browser-training-screen.mjs ui-next/boards/{Progress,ProgressTablet}.js rewrite-engine/browser-training-controller.mjs ui-next/app.js; do node --check "$file"; done
           git diff --exit-code -- index.html sw.js manifest.webmanifest RELEASE_MANIFEST.json BUILD_PROFILE.json modules/App.js
       - run: npm ci --ignore-scripts
-      - name: Actual recap, correction ownership, discovery, scoped lift supersession quick-workout resume, duplicate taps, cold rest recovery, monotonic display, exact weekly volume and strict phase comparison
+      - name: Actual recap, correction ownership, discovery, scoped lift supersession quick-workout resume, duplicate taps, cold rest recovery, monotonic display, exact weekly volume and strict phase comparison, actual readiness and canonical strength units
         run: |
           export CHROME_BIN="$(command -v google-chrome || command -v chromium)"
           test -n "$CHROME_BIN"

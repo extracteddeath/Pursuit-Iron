@@ -3535,7 +3535,14 @@ try{
         await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
         let manualReentry=null,feedbackPath=null,amplifierRevocation=null,manualPartials=null,mountedPartials=null,stoppedPartials=null;
         const averageMarkers=new Map();
+        let lastWorkspaceProgress=Date.now(),lastWorkspaceMarker='workspace-pilot-start';
         page.on('console',message=>{
+            const checkpoint=/^(M3E_[A-Z0-9_]+)(?: |$)/.exec(message.text());
+            if(checkpoint){
+                lastWorkspaceProgress=Date.now();lastWorkspaceMarker=checkpoint[1];
+                if(checkpoint[1]==='M3E_FULL_WORKSPACE_STEP')lastWorkspaceMarker=message.text();
+                console.log('M3E_WORKSPACE_PROGRESS',lastWorkspaceMarker);
+            }
             if(/^M3E_(MOUNTED_EFFORT_CLOCK_RECOVERY|LIVE_SET_ADDITION|MANUAL_AMPLIFIER_ACCEPTANCE|MANUAL_AMPLIFIER_MOUNTED_REENTRY|MANUAL_AMPLIFIER_FEEDBACK_PATH|MANUAL_AMPLIFIER_CONSENT_REVOCATION|MANUAL_LENGTHENED_PARTIALS|MANUAL_PARTIALS_MOUNTED_HISTORY|MANUAL_PARTIALS_STOP) /.test(message.text()))console.log(message.text());
             if(message.text().startsWith('M3E_FULL_WORKSPACE_STEP '))console.log(message.text());
             const marker=/^(M3E_ATOMIC_LEVEL|M3E_AVERAGE_DRAFT_MOUNTED) (.+)$/.exec(message.text());
@@ -3548,7 +3555,34 @@ try{
             if(message.text().startsWith('M3E_MANUAL_AMPLIFIER_MOUNTED_REENTRY '))manualReentry=JSON.parse(message.text().slice('M3E_MANUAL_AMPLIFIER_MOUNTED_REENTRY '.length));
         });
         if(screenshotDir)await page.exposeFunction('captureManualAmplifier',name=>capture(page,name).then(()=>true));
-        const result=await page.evaluate(async()=>{const {runBrowserWorkspacePilot}=await import('/rewrite-engine/browser-workspace-pilot.mjs');return runBrowserWorkspacePilot();});
+        // Do not hold one CDP Runtime.callFunctionOn request open for the
+        // entire large mounted suite. The browser still runs the same pilot
+        // and every assertion; only transport and progress diagnostics change.
+        const workspaceStarted=Date.now(),quietLimit=600000,overallLimit=2400000;
+        lastWorkspaceProgress=workspaceStarted;
+        await page.evaluate(()=>{
+            const state=globalThis.__m3eFullWorkspacePilot={status:'running'};
+            void import('/rewrite-engine/browser-workspace-pilot.mjs')
+                .then(m=>m.runBrowserWorkspacePilot())
+                .then(value=>{state.value=value;state.status='complete';},
+                    error=>{state.error=String(error?.stack??error);state.status='failed';});
+        });
+        let result;
+        for(;;){
+            let status;
+            try{status=await page.evaluate(()=>globalThis.__m3eFullWorkspacePilot?.status);}
+            catch(error){throw Error('FULL_WORKSPACE_PROTOCOL_FAILURE after '+lastWorkspaceMarker,{cause:error});}
+            if(status==='complete'){
+                result=await page.evaluate(()=>globalThis.__m3eFullWorkspacePilot.value);
+                break;
+            }
+            if(status==='failed')throw Error(await page.evaluate(()=>globalThis.__m3eFullWorkspacePilot.error));
+            if(status!=='running')throw Error('FULL_WORKSPACE_RESULT_LOST after '+lastWorkspaceMarker);
+            if(Date.now()-lastWorkspaceProgress>quietLimit)throw Error('FULL_WORKSPACE_NO_PROGRESS after '+lastWorkspaceMarker);
+            if(Date.now()-workspaceStarted>overallLimit)throw Error('FULL_WORKSPACE_OVERALL_LIMIT after '+lastWorkspaceMarker);
+            await new Promise(resolve=>setTimeout(resolve,1000));
+        }
+        console.log('M3E_FULL_WORKSPACE_TRANSPORT_COMPLETE',JSON.stringify({elapsedMs:Date.now()-workspaceStarted,lastMarker:lastWorkspaceMarker}));
         assert.deepEqual(stoppedPartials,{actual:true,directControl:true,accessible:true,skippedReceipt:true,noInventedActual:true,stopHistory:true,coldReplay:true,immutable:true});
         assert.deepEqual(mountedPartials,{actual:true,styledReview:true,cancelRevoked:true,freshApproval:true,loggerGuidance:true,baseUndoBlocked:true,actualStage:true,exactHistory:true,historyProtocol:true,coldReplay:true,immutable:true});
         assert.deepEqual(manualPartials,{actual:true,toolbar:true,explicitReview:true,cancel:true,exactFinalLoad:40,stageCount:1,repRange:[4,6],restBeforeSeconds:0,exactRange:true,coldReplay:true,actualReceipt:true,straightSets:3,immutablePrescription:true});

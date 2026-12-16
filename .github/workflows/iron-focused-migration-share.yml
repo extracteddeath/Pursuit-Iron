@@ -14,7 +14,7 @@ jobs:
   focused-contracts:
     if: github.ref == 'refs/heads/draft/m3e-numeric-history-after-b926'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
@@ -28,5 +28,12 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          node --test rewrite-engine/continuous-authority-catalog.test.mjs rewrite-engine/pi2-calendar-screen-contract.test.mjs rewrite-engine/direct-lat-priority.test.mjs
+          node --test rewrite-engine/continuous-authority-catalog.test.mjs rewrite-engine/pi2-calendar-screen-contract.test.mjs rewrite-engine/direct-lat-priority.test.mjs ui-next/models/discovery-trends.test.mjs
+          for file in ui-next/models/discovery-trends.mjs ui-next/adapters/{Search,Exercises,Progress,LiftDetail}.js ui-next/app.js; do node --check "$file"; done
           git diff --exit-code -- index.html sw.js manifest.webmanifest RELEASE_MANIFEST.json BUILD_PROFILE.json modules/App.js
+      - run: npm ci --ignore-scripts
+      - name: Actual historical recap, correction ownership and exact exercise discovery
+        run: |
+          export CHROME_BIN="$(command -v google-chrome || command -v chromium)"
+          test -n "$CHROME_BIN"
+          node verification/m3e-recap-history-browser-test.mjs

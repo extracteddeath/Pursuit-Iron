@@ -196,7 +196,9 @@ export function performanceComparisonContext(state,receipt){
                 x.actual?.pain||x.actual?.interrupted||x.actual?.nonComparable||x.actual?.techniqueBreakdown||
                 x.status==='performed'&&x.actual?.reps<x.issuedTarget.repRange[0])}: {})};
 }
-export function reviewFinishedPerformance(snapshots,options){
+// An optional read-local replay observer can retain states already verified in
+// this pass. It is never an input to performance calculation or authority.
+export function reviewFinishedPerformance(snapshots,options,onReplay){
     if(!Array.isArray(snapshots))return {status:'performance_unresolved',reason:'INVALID_WORKOUT_HISTORY'};
     const receipts=[],ids=new Set();
     for(const snapshot of snapshots){
@@ -207,6 +209,7 @@ export function reviewFinishedPerformance(snapshots,options){
         const r=workoutReceipts(replay.state);
         if(r.status!=='receipts_ready')return {status:'performance_unresolved',reason:'FINISHED_WORKOUT_REQUIRED'};
         receipts.push(...r.receipts.map(x=>({...x,...performanceComparisonContext(replay.state,x)})));
+        if(typeof onReplay==='function')onReplay(snapshot,replay.state);
     }
     return reviewPerformanceReceipts(receipts,options);
 }

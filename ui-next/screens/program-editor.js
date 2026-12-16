@@ -28,7 +28,7 @@ import {planCustomCatalog} from '../../rewrite-engine/custom-exercise-catalog.mj
 import {EXERCISES} from '../../modules/next-engine/exercise-db.js';
 import {publicSplitName} from '../../modules/next-engine/method-policy.js';
 import {exerciseName,sessionTitle,METHODS,phaseTitle} from '../models/today.mjs';
-import {draftCovers,draftEntry,draftTarget,putProgramDraft,changeDraftScope,exactProgramEditDiff,programDraftSourceMatches,programDraftPreview,remainingProgramDrafts} from '../models/program-editor-draft.mjs';
+import {draftCovers,draftEntry,draftTarget,putProgramDraft,changeDraftScope,exactProgramEditDiff,programDraftSourceMatches,programDraftPreview,remainingProgramDrafts,programDayTimePreview} from '../models/program-editor-draft.mjs';
 
 const fmt=s=>Math.floor(s/60)+':'+String(s%60).padStart(2,'0');
 const words=r=>String(r??'').toLowerCase().replace(/_/g,' ');
@@ -79,22 +79,17 @@ export function ProgramEditorScreen({session,screen,onBack,onRefresh}){
         setDraft(ds=>putProgramDraft(ds,block,week,day.dayId,e,o,exerciseName(screen,e.exerciseId)));};
     const drop=slotId=>{if(busy)return;const d=entry(slotId);setDraft(ds=>ds.filter(x=>x!==d));};
     const scopeFor=(slotId,scope)=>{if(busy)return;const next=changeDraftScope(draft,block,entry(slotId),scope);if(next)setDraft(next);else setErr('That scope overlaps another unsaved edit. Keep the edits separate or undo one first.');};
-    const est=list=>Math.round(list.reduce((a,e)=>{const c=shown(e);return a+c.sets*(c.rest+45);},0)/60);
-    // The engine's own day time (week audit) plus the change our draft makes; the cap is the plan's session length.
-    const audited=week?.audit?.days?.find(x=>x.dayId===day?.dayId)?.seconds;
-    const per=e=>e.sets?(e.activeSeconds??45*e.sets)/e.sets:45;
-    const delta=(day?.exercises??[]).reduce((a,e)=>{const c=shown(e);return a+c.sets*(c.rest+per(e))-e.sets*(e.prescription.restSeconds+per(e));},0);
-    const baseEst=Math.round((audited??(day?.exercises??[]).reduce((a,e)=>a+e.sets*(e.prescription.restSeconds+per(e)),0))/60),nowEst=Math.round(baseEst+delta/60);
-    const cap=plan?.preferences?.minutes,over=cap&&nowEst>cap;
+    const timing=programDayTimePreview(week,day,block,draft,plan?.preferences?.minutes);
+    const baseEst=timing.baseSeconds===null?null:Math.round(timing.baseSeconds/60);
+    const nowEst=timing.requestedSeconds===null?null:Math.round(timing.requestedSeconds/60);
+    const cap=timing.maximumSeconds===null?null:Math.round(timing.maximumSeconds/60*10)/10,over=timing.over;
     const nowSets=(day?.exercises??[]).reduce((t,e)=>t+shown(e).sets,0),baseSets=(day?.exercises??[]).reduce((t,e)=>t+e.sets,0);
     const groups=day?.executionGroups??[];
     const pairLabel=e=>{const gi=groups.findIndex(g=>g.optionIds.includes(e.slotId));return gi<0?null:String.fromCharCode(65+gi)+(groups[gi].optionIds.indexOf(e.slotId)+1);};
     const owned=e=>!!(e.reviewedPrescription||e.userOwned);
 
     // Weeks a draft entry likely won't fit (day time over the session length), so you see it before saving.
-    const tight=d=>{if(!cap)return [];return block.filter(w=>covers(d,w)).filter(w=>{const ss=w.sessions.find(x=>x.dayId===d.dayId),e=ss?.exercises.find(x=>x.slotId===d.slotId);
-        const sec=w.audit?.days?.find(x=>x.dayId===d.dayId)?.seconds;if(!e||sec==null)return false;const t=target(d,w,e);
-        return !!t&&sec+t.sets*(t.rest+per(e))-e.sets*(e.prescription.restSeconds+per(e))>cap*60;}).map(w=>w.absoluteWeek);};
+    const tight=d=>block.filter(w=>covers(d,w)&&programDayTimePreview(w,w.sessions.find(x=>x.dayId===d.dayId),block,draft,plan?.preferences?.minutes).over).map(w=>w.absoluteWeek);
     // ---- engine runs ----
     const read=async()=>{const s=await session.read();return s;};
     async function reviewAccept(req,check,expected=identity(screen)){
@@ -246,7 +241,7 @@ export function ProgramEditorScreen({session,screen,onBack,onRefresh}){
         h(Scroll,null,h(Note,{title:'Nothing left to edit in this block'},'Weeks you\'ve started or finished stay as they were. Edits open again when the next block is planned.')));
     const back=()=>{if(!busy){if(draft.length)setSheet({kind:'leave'});else onBack();}};
     const sub=day.exercises.length+' exercises · '+nowSets+' sets'+(nowSets!==baseSets?' ('+(nowSets>baseSets?'+':'')+(nowSets-baseSets)+')':'')+
-        ' · ~'+nowEst+' min'+(nowEst!==baseEst?' ('+(nowEst>baseEst?'+':'')+(nowEst-baseEst)+')':'');
+        (nowEst===null?' · time estimate unavailable':' · ~'+nowEst+' min'+(baseEst!==null&&nowEst!==baseEst?' ('+(nowEst>baseEst?'+':'')+(nowEst-baseEst)+')':''));
     const openE=open&&day.exercises.find(e=>e.slotId===open);
     return h('div',{className:'nx-screen','data-program-editor':''},
         h(DetailBar,{title:plan.preferences?.name??'Edit program',sub:'Weeks '+block[0].absoluteWeek+'–'+block.at(-1).absoluteWeek+' of this block · history isn\'t changed',onBack:back}),
@@ -264,7 +259,7 @@ export function ProgramEditorScreen({session,screen,onBack,onRefresh}){
             h(Segmented,{label:'Day',value:day.dayId,onChange:id=>{if(busy)return;setDi(week.sessions.findIndex(s=>s.dayId===id));setOpen(null);},
                 options:week.sessions.map(s=>({value:s.dayId,label:dayLabel(week,s.dayId)}))}),
             h('div',{style:{fontSize:13,color:over?'var(--e)':'var(--osv)',padding:'0 4px'},'data-day-sum':''},sub+(cap?' of '+cap:'')),
-            over&&h('div',{style:{fontSize:12,color:'var(--e)',padding:'0 4px'}},'Over your session length. Weeks where it doesn\'t fit keep their plan when you save. Lower sets or rest elsewhere, or raise the session length in the program\'s settings.'),
+            over&&h('div',{style:{fontSize:12,color:'var(--e)',padding:'0 4px'}},'Over your session length. Weeks where it doesn\'t fit keep their plan when you save. Lower sets or rest elsewhere, or review the session length for this phase.'),
             h(Grp,{label:dayLabel(week,day.dayId)},day.exercises.map((e,i)=>{const c=shown(e),pl=pairLabel(e);
                 return h(Li,{key:e.slotId,'data-slot':e.slotId,role:'button',tabIndex:0,onClick:()=>{if(!busy)setOpen(e.slotId);},
                     title:h('span',null,h('span',{className:'num',style:{display:'inline-block',minWidth:28,color:'var(--osv)'}},pl??String(i+1)),exerciseName(screen,e.exerciseId)),
@@ -296,7 +291,7 @@ export function ProgramEditorScreen({session,screen,onBack,onRefresh}){
             onUnpair:(g,scope)=>{setSheet(null);void structural('Unpair',{kind:'edit_exercise_pair',pairEdit:{weekId:week.id,scope,action:'remove',dayId:day.dayId,groupId:g.id}});}}),
         sheet?.kind==='review'&&h(Sheet,{title:'Review changes',onClose:()=>setSheet(null)},
             h('div',{style:{display:'flex',flexDirection:'column',gap:10}},fit===null?h('div',{style:{fontSize:13,color:'var(--osv)'}},'Checking each week…'):null,
-                draft.map(d=>h('div',{key:d.weekId+':'+d.dayId+':'+d.slotId,style:{fontSize:14}},describe(d,block,screen,true,fit?.map?[]:tight(d),fit?.map?.get(d)))),
+                draft.map(d=>h('div',{key:d.weekId+':'+d.dayId+':'+d.slotId,style:{fontSize:14}},describe(d,block,screen,true,tight(d),fit?.map?.get(d)))),
                 h('div',{style:{fontSize:12,color:'var(--osv)'}},plan.continuous?'Changes are reviewed one week at a time. Undo reverses the last saved change.':'Eligible finite batches save together with one Undo; other changes save one at a time. You’ll see which weeks were saved or kept.'),
                 h(Button,{kind:'filled',full:true,disabled:!!busy||!sourceCurrent(screen),onClick:()=>void save(),'data-save':'',style:{flex:'none',minHeight:52}},'Save '+draft.length+(draft.length===1?' change':' changes')))),
         sheet?.kind==='leave'&&h(Sheet,{title:'Leave without saving?',onClose:()=>setSheet(null)},
@@ -325,7 +320,7 @@ function describe(d,block,screen,long,tight=[],refused){
                     p.from.method!==p.to.method?(METHODS[p.from.method]??words(p.from.method))+' → '+(METHODS[p.to.method]??words(p.to.method)):null,
                     p.rirFloored?'effort request limited to 0 RIR':null].filter(Boolean).join(' · ')||'no change requested'))),
             h('div',null,'Requested targets only. The engine checks each week’s phase rules and training limits before saving.')),
-        tight.length>0&&h('div',{style:{fontSize:12,color:'var(--e)'}},'Likely too long for your session in week'+(tight.length>1?'s '+tight.join(', '):' '+tight[0])+'. Those weeks would keep their plan.'),
+        tight.length>0&&h('div',{style:{fontSize:12,color:'var(--e)'}},'Likely too long for your session in week'+(tight.length>1?'s '+tight.join(', '):' '+tight[0])+'. The engine checks the full session before saving.'),
         refused?.length>0&&groupWeeks(refused).map(([w,y])=>h('div',{key:w,style:{fontSize:12,color:'var(--e)'}},'Week'+(w.includes(',')?'s ':' ')+w+' will keep their plan: '+y+'.')),
         d.why&&h('div',{style:{fontSize:12,color:'var(--e)'}},'Not saved: '+d.why));
 }

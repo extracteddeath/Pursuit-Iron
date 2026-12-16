@@ -1057,7 +1057,8 @@ try{
         await page.waitForSelector(host+' [data-program-editor]');
         const click=async selector=>{await page.waitForSelector(host+' '+selector);await page.click(host+' '+selector);};
         const button=async text=>page.evaluate(text=>{
-            const b=[...document.querySelectorAll('#actual-program-editor-mount button')].find(b=>!b.disabled&&b.textContent.trim().replace(/^✓ /,'')===text);
+            const host=document.querySelector('#actual-program-editor-mount'),scope=host.querySelector('[role="dialog"]')??host;
+            const b=[...scope.querySelectorAll('button')].find(b=>!b.disabled&&b.textContent.trim().replace(/^✓ /,'')===text);
             if(!b)throw Error('Missing button '+text);b.click();
         },text);
         await click('[data-slot="upper:db_curl"]');await click('[aria-label="More Rest"]:not(:disabled)');
@@ -1073,6 +1074,7 @@ try{
                 retained:d.host.innerText.includes('1 unsaved change'),reason:d.host.innerText.includes('still in your draft'),audited:w.plans[0].weeks.every(x=>x.audit.status==='pass')};
         });
         assert.deepEqual(partial,{writes:1,rests:[105,90,90,90],retained:true,reason:true,audited:true});
+        console.log('M3E_PROGRAM_PARTIAL_INITIAL',JSON.stringify(partial));
         // Correct only the residual target; the saved week is not re-applied.
         await click('[data-slot="upper:db_curl"]');
         for(let i=0;i<5;i++)await click('[aria-label="Less Rest"]:not(:disabled)');

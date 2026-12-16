@@ -654,5 +654,67 @@ try{
 
     }catch(error){journeyFailures.push('strict cycle: '+String(error));console.error('M3E_STRICT_CYCLE_FAILURE',String(error),error.stack);
         console.error('M3E_STRICT_MOUNT_DIAGNOSTIC',JSON.stringify(await page.evaluate(()=>({innerWidth,wide:matchMedia('(min-width: 840px)').matches,route:document.querySelector('#dose-cycle-mount [data-route]')?.dataset.route,boards:[...document.querySelectorAll('link[data-board]')].map(x=>x.dataset.board),tabs:[...document.querySelectorAll('#dose-cycle-mount [role="tab"]')].map(x=>({text:x.textContent,selected:x.getAttribute('aria-selected')})),text:document.querySelector('#dose-cycle-mount')?.innerText.slice(0,2000)}))));}
+    try{
+        await page.setViewport({width:393,height:852,isMobile:true,hasTouch:true});
+        // Mount the real logger against an independent copy of the actual
+        // active quick workout plus reducer-replayed sparse history.
+        await page.evaluate(async()=>{
+            const k=globalThis.__keyboardLogger;
+            const {createBrowserTrainingController}=await import('/rewrite-engine/browser-training-controller.mjs');
+            const {createTrainingScreenSession}=await import('/rewrite-engine/browser-training-screen.mjs');
+            const {issueWorkout,reduceWorkout}=await import('/rewrite-engine/session-runtime.mjs');
+            const {NextApp}=await import('/ui-next/app.js');
+            const {createElement}=await import('react'),{createRoot}=await import('react-dom/client');
+            let w=structuredClone(await k.store.read()),reads=0,writes=0;
+            const active=w.activeWorkout,row=active.rows.find(r=>r.kind==='working'),id=row.identity;
+            const {unit}=row.actual;
+            const scope=JSON.stringify([id.exerciseId,id.gymId,id.equipmentInstanceId,id.attachmentId,unit]);
+            const start=active.issuance.issuedAt-10000000;
+            for(let i=0;i<56;i++){
+                const identity={...id,slotId:'sparse-'+i,exerciseId:i<4||i===55?id.exerciseId:'db_lateral_raise',
+                    equipmentInstanceId:i===55?'different-machine':id.equipmentInstanceId};
+                const load=i<4?15:5,reps=i<4?7+i:6;
+                let result=issueWorkout({workoutId:'sparse-history-'+i,planRevision:'disposable-history',issuedAt:start+i*100000,
+                    exercises:[{identity,unit,progressionContext:{phase:'hypertrophy_accumulation',method:'double',sets:1,reps:[6,10],rir:2},
+                        targets:[{kind:'working',load,reps,rir:2,unit,restSeconds:60,owner:'prescription'}]}]});
+                if(result.status!=='session_ready')throw Error(JSON.stringify(result));
+                let state=result.state;
+                for(const [type,extra] of [['complete',{rowId:state.rows[0].id,actual:{load,reps,unit,rir:2}}],['finish',{}]]){
+                    result=reduceWorkout(state,{id:'sparse-'+i+'-'+type,workoutId:state.workoutId,type,expectedRevision:state.revision,at:state.lastEventAt+1000,...extra});
+                    if(result.status!=='session_ready')throw Error(JSON.stringify(result));state=result.state;
+                }
+                w.finishedWorkouts.push(state);
+            }
+            const store={read:async()=>{reads++;return structuredClone(w);},compareAndSwap:async()=>{writes++;throw Error('Read-only mount');}};
+            const controller=createBrowserTrainingController(store);
+            const session=createTrainingScreenSession(controller,{newId:()=>crypto.randomUUID(),today:()=> '2026-12-15',
+                clock:()=>({timebaseId:'sparse-cold',wallMs:active.lastEventAt+1000,elapsedMs:0})});
+            const screen=await session.read(),before=JSON.stringify(w),counts={logger:0,history:0,performance:0},durations=[];
+            let last=null;
+            const traced={...session,readLoggerHistory:async q=>{counts.logger++;const t=performance.now();last=await session.readLoggerHistory(q);durations.push(performance.now()-t);return last;},
+                readHistory:async q=>{counts.history++;return session.readHistory(q);},
+                readPerformanceDashboard:async q=>{counts.performance++;return session.readPerformanceDashboard(q);}};
+            const host=document.createElement('div');host.id='sparse-logger-mount';document.body.append(host);
+            const root=createRoot(host);
+            root.render(createElement(NextApp,{session:traced,initial:screen,initialRoute:'Workout'}));
+            globalThis.__sparseLogger={host,root,scope,counts,durations,getLast:()=>last,proof:()=>({readOnly:before===JSON.stringify(w),writes,reads})};
+        });
+        await page.waitForFunction(()=>globalThis.__sparseLogger?.getLast()?.status==='logger_history_ready',{timeout:30000});
+        await page.waitForSelector('#sparse-logger-mount button',{timeout:30000});
+        await page.evaluate(()=>[...document.querySelectorAll('#sparse-logger-mount button')].find(x=>x.textContent.trim()==='History').click());
+        await page.waitForFunction(()=>document.querySelector('#sparse-logger-mount')?.innerText.includes('10 @ 15'),{timeout:30000});
+        const sparse=await page.evaluate(()=>{
+            const s=globalThis.__sparseLogger,r=s.getLast(),record=r.byScope[s.scope];
+            return {calls:{...s.counts},sessions:record.sessions.map(x=>x.workoutId),best:record.best,
+                historyText:s.host.innerText.includes('10 @ 15'),performanceReplays:r.performanceReplays,
+                elapsedMs:Math.round(s.durations[0]*100)/100,...s.proof()};
+        });
+        assert.deepEqual(sparse.calls,{logger:1,history:0,performance:0});
+        assert.deepEqual(sparse.sessions,['sparse-history-3','sparse-history-2','sparse-history-1','sparse-history-0']);
+        assert.equal(sparse.best,20);assert.equal(sparse.performanceReplays,1);assert.equal(sparse.historyText,true);
+        assert.equal(sparse.writes,0);assert.equal(sparse.readOnly,true);
+        console.log('M3E_MOUNTED_BATCHED_SPARSE_LOGGER',JSON.stringify(sparse));
+        await page.evaluate(()=>{const s=globalThis.__sparseLogger;s.root.unmount();s.host.remove();});
+    }catch(error){journeyFailures.push('sparse logger: '+String(error));console.error('M3E_SPARSE_LOGGER_FAILURE',String(error),error.stack);}
     if(journeyFailures.length)throw Error(journeyFailures.join('\n'));
 }finally{await browser?.close();await new Promise(r=>server.close(r));}

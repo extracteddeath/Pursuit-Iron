@@ -358,3 +358,31 @@ test('reviewed terminal peak accessory effort may only become easier, with exact
     assert.deepEqual(saved.plans[0].weeks,p.weeks);assert.equal(writes,2);
     console.log('M3E_REVIEWED_PEAK_EFFORT',JSON.stringify({before:4,after:5,setsExact:true,repsExact:true,methodExact:true,auditExact:true,earlierWeeksExact:true,harderRefused:true,recoveryRefused:true,anchorRefused:true,coldUndo:true,writes}));
 });
+
+test('Coach counts completed productive weeks against explicitly reviewed phase duration and binds renewal explanation',async()=>{
+    const {createVolumeFixtureBaseline,preferences:prefs}=await import('./volume-experiment-pilot.mjs');
+    const {reviewCoachPhaseStrategy,selectCoachPhase}=await import('./coach-phase.mjs');
+    const {createBrowserTrainingController}=await import('./browser-training-controller.mjs');
+    const {createTrainingScreenSession}=await import('./browser-training-screen.mjs');
+    const strategy=reviewCoachPhaseStrategy('hypertrophy',[{phase:'hypertrophy_accumulation',weeks:5}]);
+    assert.equal(strategy.status,'phase_strategy_ready');
+    const {workspace:w}=await createVolumeFixtureBaseline({revision:0,plans:[],history:[],coachingReceipts:[],finishedWorkouts:[],activeWorkout:null},async()=>{},
+        {reviewedPreferences:{...prefs,goal:'hypertrophy',phaseStrategy:strategy.phaseStrategy}});
+    const p=w.plans[0],asOf=Date.parse('2026-12-25T12:00Z'),before=structuredClone(w);
+    assert.equal(w.finishedWorkouts.length,4);
+    const r=selectCoachPhase({plan:p,receipts:w.coachingReceipts,finishedWorkouts:w.finishedWorkouts,asOf});
+    assert.equal(r.reason,'MINIMUM_PHASE_DURATION_NOT_MET',JSON.stringify(r));
+    assert.deepEqual(r.detail,{phase:'hypertrophy_accumulation',productiveWeeks:4,requiredWeeks:5,remainingWeeks:1});
+    let writes=0,serial=0;
+    const controller=createBrowserTrainingController({read:async()=>structuredClone(w),compareAndSwap:async()=>{writes++;return false;}});
+    const session=createTrainingScreenSession(controller,{today:()=> '2026-12-25',
+        clock:()=>({wallMs:asOf,timebaseId:'phase-duration',elapsedMs:0}),newId:()=> 'phase-duration-'+(++serial)});
+    const read=await session.read();
+    const renewal=await session.reviewNextBlock({workspaceRevision:read.workspaceRevision});
+    assert.equal(renewal.status,'renewal_review_ready',JSON.stringify({reason:renewal.reason,detail:renewal.detail}));
+    const dc=renewal.decisionContext;
+    assert.equal(dc.planId,p.id);assert.equal(dc.planRevision,p.revision);assert.equal(dc.workspaceRevision,w.revision);
+    assert.equal(dc.action,'review_maintain_structure');assert.deepEqual(dc.phaseSelection.duration,r.detail);
+    assert.equal(renewal.mayAutoApply,false);assert.equal(writes,0);assert.deepEqual(w,before);
+    console.log('M3E_COACH_REVIEWED_PHASE_DURATION',JSON.stringify({actualWorkouts:4,...r.detail,sourceBound:true,noWrites:true,mayAutoApply:false}));
+});

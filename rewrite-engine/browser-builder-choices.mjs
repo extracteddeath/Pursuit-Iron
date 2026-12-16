@@ -171,6 +171,7 @@ export function normalizeBuilderChoices(q){
         !['minimalist','balanced','high_volume'].includes(q.volumeApproach)||
         !integer(q.minutes,40,240)||!integer(q.barbellCap,0,12)||
         q.weeklyVolumeRamp!==undefined&&!['standard','flat'].includes(q.weeklyVolumeRamp)||
+        q.readinessMode!==undefined&&!['off','advisory','review'].includes(q.readinessMode)||
         !Array.isArray(q.equipment)||!q.equipment.length||new Set(q.equipment).size!==q.equipment.length||
         q.equipment.some(e=>!BUILDER_EQUIPMENT.includes(e))||
         !q.musclePriorities||Object.entries(q.musclePriorities).some(([m,v])=>!BUILDER_MUSCLES.includes(m)||
@@ -270,6 +271,7 @@ export function normalizeBuilderChoices(q){
         allowTricepsOnLower:q.allowTricepsOnLower,allowSupersets:q.allowSupersets,includeWarmups:q.includeWarmups,
         strengthStyle:q.strengthStyle,anchors:structuredClone(q.anchors),excludedExerciseIds:[...q.excludedExerciseIds],
         ...(q.automaticPairing&&q.automaticPairing!=='none'?{automaticPairing:q.automaticPairing}:{}),
+        ...(q.readinessMode!==undefined?{readinessMode:q.readinessMode}:{}),
         ...(q.liveAdjustmentEnabled!==undefined?{liveAdjustmentEnabled:q.liveAdjustmentEnabled}:{}),
         ...(q.adaptiveRestEnabled!==undefined?{adaptiveRestEnabled:q.adaptiveRestEnabled}:{})};
     const input={athlete:{experience:q.experience,volumeApproach:q.volumeApproach,musclePriorities:structuredClone(q.musclePriorities)},

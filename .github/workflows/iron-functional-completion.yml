@@ -29,6 +29,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          # Both focused contracts passed at 468c2528; require them again on the combined candidate.
           # Fail early on the exact previously blocked migration authority before the long mounted journey.
           node --test rewrite-engine/continuous-authority-catalog.test.mjs
           node --test rewrite-engine/pi2-calendar-screen-contract.test.mjs

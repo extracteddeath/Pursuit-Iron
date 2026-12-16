@@ -14,7 +14,7 @@ export const GOALS=[['foundation','Foundation','technique and base volume'],['hy
     ['intensification','Intensification','heavy, lower volume'],['peak','Peak','sharpen for a test or meet'],['maintenance','Maintain','keep what you have, less time']];
 const LENS=[2,3,4,5,6,8,10,12];
 export const goalName=p=>GOALS.find(g=>g[0]===p)?.[1]??p;
-export const flattenBlocks=blocks=>blocks.flatMap(b=>[{phase:b.phase,weeks:b.weeks},...(b.deload?[{phase:'recovery',weeks:1}]:[])]);
+export const flattenBlocks=blocks=>blocks.flatMap(b=>[{phase:b.phase,weeks:b.weeks,...(b.maximumAccessorySets!=null?{maximumAccessorySets:b.maximumAccessorySets}:{})},...(b.deload?[{phase:'recovery',weeks:1}]:[])]);
 export function blocksSummary(blocks){
     const w=flattenBlocks(blocks).reduce((n,p)=>n+p.weeks,0),d=blocks.filter(b=>b.deload).length;
     return blocks.length+(blocks.length===1?' block':' blocks')+' · '+w+' weeks'+(d?' · '+d+(d===1?' deload':' deloads'):'');
@@ -28,7 +28,7 @@ export function CycleEditorScreen({screen,defaults,onBack}){
     const flat=flattenBlocks(blocks),weeks=flat.reduce((n,p)=>n+p.weeks,0);
     const problems=[flat.length>8&&'At most 8 blocks, counting deload weeks ('+flat.length+' now). Remove a block or a deload.',
         weeks>104&&'At most 104 weeks in total ('+weeks+' now).'].filter(Boolean);
-    const save=next=>{setBlocks(next);builderDraft.blocks=next;};
+    const save=next=>{setBlocks(next);builderDraft.blocks=next;if(builderDraft.state)builderDraft.state={...builderDraft.state,review:null};};
     const put=(i,o)=>save(blocks.map((b,j)=>j===i?{...b,...o}:b));
     const move=(i,d)=>{const n=blocks.slice();[n[i],n[i+d]]=[n[i+d],n[i]];save(n);};
     const b=open!=null?blocks[open]:null;
@@ -37,7 +37,7 @@ export function CycleEditorScreen({screen,defaults,onBack}){
         h(Scroll,null,
             h(Grp,{label:'In order'},blocks.map((x,i)=>h(Li,{key:i,role:'button',tabIndex:0,'data-block':i,onClick:()=>setOpen(i),
                 title:h('span',null,h('span',{className:'num',style:{display:'inline-block',minWidth:24,color:'var(--osv)'}},String(i+1)),goalName(x.phase)),
-                sub:x.weeks+' wk'+(x.deload?' · deload week after':' · no deload')}))),
+                sub:x.weeks+' wk'+(x.deload?' · deload week after':' · no deload')+(x.maximumAccessorySets!=null?' · accessories ≤'+x.maximumAccessorySets+' sets':'')}))),
             h('div',{style:{display:'flex',justifyContent:'space-between',fontSize:14,padding:'0 4px'}},h('span',null,'Total'),h('b',null,weeks+' weeks · ends '+endDate(screen.view?.calendar?.today,weeks))),
             problems.map((p,i)=>h(Note,{key:i,tone:'ec'},p)),
             h(OutlineButton,{disabled:blocks.length>=8,onClick:()=>{save([...blocks,{phase:'strength_accumulation',weeks:4,deload:false}]);setOpen(blocks.length);},'data-add-block':''},'Add block'),
@@ -49,6 +49,10 @@ export function CycleEditorScreen({screen,defaults,onBack}){
             h('div',{style:{fontSize:12,color:'var(--osv)'}},GOALS.find(g=>g[0]===b.phase)?.[2]),
             h(Overline,null,'Length'),
             h(Chips,{label:'Length',value:b.weeks,onChange:v=>put(open,{weeks:v}),options:LENS.map(n=>({value:n,label:n+' wk'}))}),
+            (b.phase==='hypertrophy_accumulation'||b.maximumAccessorySets!=null)&&h(Fragment,null,
+                h(Overline,null,'Accessory sets per visit'),
+                h(Chips,{label:'Accessory sets per visit',value:b.maximumAccessorySets??null,onChange:v=>put(open,{maximumAccessorySets:v}),options:[{value:null,label:'Default'},...[2,3,4,5,6,7,8].map(n=>({value:n,label:String(n)}))]}),
+                h('div',{style:{fontSize:12,color:'var(--osv)'}},'Ordinary hypertrophy blocks only. The engine reviews time, dose and exercise constraints before creation.')),
             h(Overline,null,'Deload'),
             h(Chips,{label:'Deload',value:!!b.deload,onChange:v=>put(open,{deload:v}),options:[{value:true,label:'Deload week after'},{value:false,label:'No deload'}]}),
             h('div',{style:{display:'flex',gap:8,flexWrap:'wrap',marginTop:8}},

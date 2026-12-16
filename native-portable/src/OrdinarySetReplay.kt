@@ -2,7 +2,8 @@ package iron.portable
 
 // Deliberately narrow ordinary, pre-issued straight working-set projection.
 // The caller must separately establish issuance authority and exclude stock-
-// discovery, paired, strength, amplifier, omitted and supplemental rows.
+// discovery, specialized strength, amplifier, omitted and supplemental rows.
+// Pre-reviewed ordinary initial pairs are supported.
 // No durable mutation or receipt publication. Supports ordinary controlled rest and reviewed recovery only.
 data class OrdinaryIssuedRow(val id: String, val unit: String, val slotId: String, val position: Int,
     val loadHundredths: Long, val reps: Int, val rir: Int?, val restSeconds: Int)
@@ -68,6 +69,7 @@ fun replayOrdinarySets(snapshot: ReplayEnvelope, issued: List<OrdinaryIssuedRow>
     var finishedAt: Long? = null
     var retainedMaximum = 0L
     var previousAt = snapshot.issuedAt
+    var recoveryReference: Long? = null
     val rows = issued.map { OrdinarySetRow(it) }.toMutableList()
     val indices = issued.mapIndexed { i, row -> row.id to i }.toMap()
     fun valid(a: SetActual?, unit: String) = a != null && a.loadHundredths in 0..500000 &&
@@ -87,20 +89,20 @@ fun replayOrdinarySets(snapshot: ReplayEnvelope, issued: List<OrdinaryIssuedRow>
                 if(!pairAllowsResolve(rows,groups,row)) return refuse("EXECUTION_GROUP_ORDER_REQUIRED")
                 rows[index!!] = row.copy(status="performed",actual=event.actual,completedAt=e.at)
                 retainedMaximum = row.issued.restSeconds*1000L
-                timer = if(group != null) ordinaryPairTimer(rows,group,e.at) else if (retainedMaximum == 0L) null else OrdinaryRestTimer(row.issued.id,e.at,e.at+retainedMaximum)
+                timer = if(group != null) ordinaryPairTimer(rows,group,e.at,recoveryReference) else if (retainedMaximum == 0L) null else OrdinaryRestTimer(row.issued.id,e.at,e.at+retainedMaximum)
             }
             "skip" -> {
                 if (row == null || row.status != "pending") return refuse("INVALID_SKIP")
                 if(!pairAllowsResolve(rows,groups,row)) return refuse("EXECUTION_GROUP_ORDER_REQUIRED")
                 rows[index!!] = row.copy(status="skipped",completedAt=e.at)
-                if(group != null && timer?.executionGroupId == group.pair.id) timer = ordinaryPairTimer(rows,group,e.at)
+                if(group != null && timer?.executionGroupId == group.pair.id) timer = ordinaryPairTimer(rows,group,e.at,recoveryReference)
             }
             "undo" -> {
                 if (row == null || row.status == "pending") return refuse("INVALID_UNDO")
                 if(group != null && !pairAllowsUndo(rows,group,row)) return refuse("EXECUTION_GROUP_UNDO_REQUIRES_REVERSE_ORDER")
                 rows[index!!] = OrdinarySetRow(row.issued)
                 if (timer?.sourceRowId == row.issued.id) timer = null
-                else if(group != null && timer?.executionGroupId == group.pair.id) timer = ordinaryPairTimer(rows,group,e.at)
+                else if(group != null && timer?.executionGroupId == group.pair.id) timer = ordinaryPairTimer(rows,group,e.at,recoveryReference)
             }
             "edit_actual" -> {
                 if (row == null || row.status != "performed" || !valid(event.actual,row.issued.unit))
@@ -145,7 +147,6 @@ fun replayOrdinarySets(snapshot: ReplayEnvelope, issued: List<OrdinaryIssuedRow>
                     if(hold) ms else null,e.expectedRevision+1))
             }
             "recover_clock" -> {
-                if(groups.isNotEmpty()) return refuse("PAIRED_CLOCK_RECOVERY_REQUIRES_NATIVE_REVIEW")
                 val q = event.recovery
                 val current = timer
                 val remaining = current?.remaining(priorAt) ?: 0L
@@ -158,6 +159,9 @@ fun replayOrdinarySets(snapshot: ReplayEnvelope, issued: List<OrdinaryIssuedRow>
                     q.choice !in setOf("restart_remaining","dismiss_countdown") ||
                     q.wallMs !in 1..(9007199254740991L-900000) || e.at != maxOf(priorAt,q.wallMs))
                     return refuse("INVALID_CLOCK_RECOVERY_EVENT")
+                if(q.choice == "dismiss_countdown" && current?.executionGroupId != null && current.nextRowId != null)
+                    return refuse("PENDING_GROUP_REST_REQUIRES_RESTART")
+                recoveryReference = e.at
                 timer = if(q.choice == "restart_remaining" && current != null && remaining > 0)
                     current.copy(startedAt=e.at,deadline=e.at+remaining,
                         control=current.control?.copy(revision=e.expectedRevision+1)) else null

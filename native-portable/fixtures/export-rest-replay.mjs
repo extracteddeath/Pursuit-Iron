@@ -222,7 +222,7 @@ function pairCase(name,original,s,expected='ready'){
   if(expected==='ready'){const q=restoreWorkout(cold(s));assert.equal(q.status,'session_ready',name);assert.deepEqual(q.state,s);}
   const issuedWire=original.rows.map(r=>[enc(r.id),r.issuedTarget.unit,enc(r.identity.slotId),r.position,r.issuedTarget.restSeconds].join('|')).join(';');
   const g=original.executionGroups[0],groupWire=[g.id,g.kind,...g.optionIds,g.schedule?.transitionSeconds??'~'].join('|');
-  const eventWire=s.events.map(e=>[e.id,e.type,e.expectedRevision,e.at,opt(e.rowId)].join('|')).join(';');
+  const eventWire=s.events.map(e=>[e.id,e.type,e.expectedRevision,e.at,opt(e.rowId),recoveryWire(e)].join('|')).join(';');
   const timer=expected==='ready'&&s.timer?[enc(s.timer.sourceRowId),s.timer.startedAt,s.timer.deadline,opt(s.timer.executionGroupId),opt(s.timer.nextRowId)].join('|'):'~';
   pairRows.push([name,s.workoutId,s.issuedAt,s.revision,s.lastEventAt,s.status,issuedWire,groupWire,eventWire,expected,s.rows.map(r=>r.status).join(','),timer].join('\t'));
 }
@@ -246,5 +246,32 @@ const sa=pairApply(seq,'complete',0,10000);pairCase('sequence-a',seq,sa);
 const sb=pairApply(sa,'complete',1,110000);pairCase('sequence-unequal',seq,sb);
 pairRefuse('sequence-wrong-order',seq,sa,'complete',2,'EXECUTION_GROUP_ORDER_REQUIRED');
 pairCase('sequence-cross',seq,pairApply(sb,'complete',2,210000));
-writeFileSync(pairOut,['iron-paired-set-replay-tsv-v1',...pairRows].join('\n')+'\n');
+function pairRecovery(s,choice='restart_remaining'){
+  const oldSample={wallMs:s.lastEventAt,elapsedMs:s.lastEventAt,timebaseId:'pair-boot-a'};
+  const newSample={wallMs:600000,elapsedMs:1000,timebaseId:'pair-boot-b'};
+  const a=captureWorkoutClock(s,oldSample).anchor;
+  return reviewWorkoutClockRecovery(s,a,newSample,choice);
+}
+const altReview=pairRecovery(pa);
+assert.equal(altReview.status,'workout_clock_recovery_review');
+const altRecovered=apply(pa,{type:'recover_clock',at:altReview.at,recovery:altReview,approved:true});
+pairCase('alternating-recovery',alt,altRecovered);
+const recoverySkip=pairApply(altRecovered,'skip',3,altReview.at+1000);
+assert.equal(recoverySkip.timer.deadline-(altReview.at+1000),89000);
+pairCase('alternating-recovery-skip',alt,recoverySkip);
+pairCase('alternating-recovery-complete',alt,pairApply(altRecovered,'complete',3,altReview.at+45000));
+pairCase('alternating-recovery-undo',alt,pairApply(recoverySkip,'undo',3,altReview.at+2000));
+const seqReview=pairRecovery(sb);
+const seqRecovered=apply(sb,{type:'recover_clock',at:seqReview.at,recovery:seqReview,approved:true});
+pairCase('sequence-recovery',seq,seqRecovered);
+pairCase('sequence-recovery-cross',seq,pairApply(seqRecovered,'complete',2,seqReview.at+100000));
+assert.equal(pairRecovery(pa,'dismiss_countdown').reason,'PENDING_GROUP_REST_REQUIRES_RESTART');
+function refusedRecovery(name,recovery,reason){
+  const e={id:'bad-'+name,type:'recover_clock',workoutId:pa.workoutId,expectedRevision:pa.revision,at:recovery.at,recovery,approved:true};
+  const q=reduceWorkout(pa,e);assert.equal(q.status,'session_unresolved');assert.equal(q.reason,reason,name);
+  pairCase(name,alt,{...pa,revision:pa.revision+1,lastEventAt:e.at,events:[...pa.events,e]},reason);
+}
+refusedRecovery('pair-recovery-dismiss-refused',{...altReview,choice:'dismiss_countdown'},'PENDING_GROUP_REST_REQUIRES_RESTART');
+refusedRecovery('pair-recovery-forged-refused',{...altReview,remainingMs:altReview.remainingMs+1},'INVALID_CLOCK_RECOVERY_EVENT');
+writeFileSync(pairOut,['iron-paired-set-replay-tsv-v2',...pairRows].join('\n')+'\n');
 console.log('IRON_WEB_SHARED_PAIRED_SET_REPLAY '+pairRows.length+'/'+pairRows.length);

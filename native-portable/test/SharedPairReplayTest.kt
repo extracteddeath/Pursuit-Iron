@@ -6,7 +6,7 @@ import java.nio.charset.StandardCharsets
 
 fun testSharedPairReplay(path: String) {
     val lines = Files.readAllLines(Path.of(path))
-    check(lines.first()=="iron-paired-set-replay-tsv-v1")
+    check(lines.first()=="iron-paired-set-replay-tsv-v2")
     fun dec(s: String) = URLDecoder.decode(s,StandardCharsets.UTF_8)
     fun nullable(s: String) = s.takeUnless { it=="~" }?.let { dec(it) }
     val names=mutableSetOf<String>()
@@ -19,7 +19,13 @@ fun testSharedPairReplay(path: String) {
         val events=if(f[8].isEmpty()) emptyList() else f[8].split(';').map { raw ->
             val v=raw.split('|')
             OrdinarySetEvent(ReplayEventEnvelope(v[0],v[1],f[1],v[2].toLong(),v[3].toLong()),
-                nullable(v[4]),if(v[1]=="complete") SetActual(5000,10,2,"lb") else null)
+                nullable(v[4]),if(v[1]=="complete") SetActual(5000,10,2,"lb") else null,
+                recovery=if(v[5]=="~") null else v[5].split(',').let { q ->
+                    check(q.size==13)
+                    OrdinaryRecovery(dec(q[0]),dec(q[1]),dec(q[2]),q[3].toLong(),q[4].toLong(),
+                        q[5].toLong(),nullable(q[6]),q[7].toLong(),q[8].toBooleanStrict(),dec(q[9]),
+                        dec(q[10]),q[11].toLong(),q[12].toBooleanStrict())
+                })
         }
         val snapshot=ReplayEnvelope(f[1],f[2].toLong(),f[3].toLong(),f[4].toLong(),f[5],events.map { it.envelope })
         val result=replayOrdinarySets(snapshot,issued,events,listOf(pair))
@@ -34,6 +40,6 @@ fun testSharedPairReplay(path: String) {
     }
     check(names==setOf("alternating-start","alternating-a","alternating-b","alternating-next-a","alternating-skip",
         "alternating-wrong-order","alternating-outside","alternating-wrong-undo","alternating-undo",
-        "sequence-start","sequence-a","sequence-unequal","sequence-wrong-order","sequence-cross"))
+        "sequence-start","sequence-a","sequence-unequal","sequence-wrong-order","sequence-cross","alternating-recovery","alternating-recovery-skip","alternating-recovery-complete","alternating-recovery-undo","sequence-recovery","sequence-recovery-cross","pair-recovery-dismiss-refused","pair-recovery-forged-refused"))
     println("IRON_NATIVE_SHARED_PAIRED_SET_REPLAY ${names.size}/${names.size}")
 }

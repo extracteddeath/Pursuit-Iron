@@ -40,17 +40,20 @@ fun pairAllowsResolve(rows: List<OrdinarySetRow>, groups: List<CompiledOrdinaryP
 }
 fun pairAllowsUndo(rows: List<OrdinarySetRow>, group: CompiledOrdinaryPair, row: OrdinarySetRow): Boolean =
     pairRows(rows,group).drop(group.rowIds.indexOf(row.issued.id)+1).all { it.status == "pending" }
-fun ordinaryPairTimer(rows: List<OrdinarySetRow>, group: CompiledOrdinaryPair, at: Long): OrdinaryRestTimer? {
+fun ordinaryPairTimer(rows: List<OrdinarySetRow>, group: CompiledOrdinaryPair, at: Long, recoveryReference: Long? = null): OrdinaryRestTimer? {
     val rs = pairRows(rows,group)
     val performed = rs.filter { it.status == "performed" }
     val source = performed.lastOrNull() ?: return null
     val pending = rs.firstOrNull { it.status == "pending" }
-    val started = source.completedAt!!
+    // Match the web reducer: after a reviewed discontinuity, do not
+    // count unmeasured time toward any member's independent recovery.
+    fun reference(row: OrdinarySetRow) = maxOf(row.completedAt!!,recoveryReference ?: 0L)
+    val started = reference(source)
     var deadline = started + source.issued.restSeconds*1000L
     if(group.pair.kind == "superset" && pending != null) {
         val same = performed.lastOrNull { it.issued.slotId == pending.issued.slotId }
         deadline = started + group.pair.transitionSeconds!!*1000L
-        if(same != null) deadline = maxOf(deadline,same.completedAt!!+same.issued.restSeconds*1000L)
+        if(same != null) deadline = maxOf(deadline,reference(same)+same.issued.restSeconds*1000L)
     }
     return if(deadline>at) OrdinaryRestTimer(source.issued.id,started,deadline,
         executionGroupId=group.pair.id,nextRowId=pending?.issued?.id) else null

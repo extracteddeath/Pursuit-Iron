@@ -115,3 +115,32 @@ test('position-specific previous actuals retain sparse history beyond 120 unrela
     assert.equal(previousWorkoutActuals(broken,active).status,'previous_actuals_unresolved');
     console.log('M3E_PREVIOUS_ACTUALS_LONG_HISTORY',JSON.stringify({history:128,examined:p.examined,replayed:p.replayed,load:105,reps:7,unit:'lb',tamperRefused:true,readOnly:true}));
 });
+
+test('batched logger history returns exact sparse visits and canonical records from one revision',async()=>{
+    const {createBrowserTrainingController}=await import('./browser-training-controller.mjs');
+    const older=[1,2,3,4].map(n=>workout(n,'barbell_bench',100+n*5,5));
+    const newer=Array.from({length:125},(_,i)=>workout(i+5,'back_squat',100,5));
+    const mixed=workout(130,'barbell_bench',90,5,'kg');
+    const scope=JSON.stringify(['barbell_bench','gym','rack','none','lb']);
+    const active=issueWorkout({workoutId:'logger-active',planRevision:'p',issuedAt:13100000,
+        exercises:[{identity:{exerciseId:'barbell_bench',slotId:'lift',gymId:'gym',equipmentInstanceId:'rack',attachmentId:'none'},unit:'lb',
+            progressionContext:{phase:'hypertrophy_accumulation',method:'double',sets:1,reps:[6,10],rir:2},
+            targets:[{kind:'working',load:120,reps:8,rir:2,unit:'lb',restSeconds:90,owner:'prescription'}]}]});
+    assert.equal(active.status,'session_ready');
+    const w={revision:9,plans:[],history:[],coachingReceipts:[],finishedWorkouts:[...older,...newer,mixed],activeWorkout:active.state};
+    let reads=0,writes=0;
+    const controller=createBrowserTrainingController({read:async()=>{reads++;return structuredClone(w);},compareAndSwap:async()=>{writes++;return false;}});
+    const request={workspaceRevision:9,workoutId:active.state.workoutId,workoutRevision:active.state.revision};
+    const t=performance.now(),result=await controller.readLoggerHistory(request),ms=performance.now()-t;
+    assert.equal(result.status,'logger_history_ready',JSON.stringify(result));assert.equal(reads,1);
+    assert.equal(result.performanceReplays,1);assert.equal(result.replayedVisits,4);assert.equal(result.examined,130);
+    assert.deepEqual(Object.keys(result.byScope),[scope]);
+    assert.deepEqual(result.byScope[scope].sessions.map(s=>s.workoutId),['club:4','club:3','club:2','club:1']);
+    assert.equal(result.byScope[scope].best,140);
+    assert.equal((await controller.readLoggerHistory({...request,workspaceRevision:8})).reason,'LOGGER_HISTORY_VIEW_STALE');
+    w.history=[{id:'reference-only'}];
+    const limited=await controller.readLoggerHistory(request);
+    assert.equal(limited.byScope[scope].best,null);assert.equal(limited.byScope[scope].sessions.length,4);
+    assert.equal(writes,0);
+    console.log('M3E_BATCHED_LOGGER_HISTORY',JSON.stringify({history:130,visits:4,best:140,oneRead:true,onePerformanceReplay:true,ms:Math.round(ms*100)/100,staleRefused:true,unknownBestWithheld:true,writes}));
+});

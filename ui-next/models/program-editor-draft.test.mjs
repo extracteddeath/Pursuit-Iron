@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {draftCovers,draftEntry,draftTarget,putProgramDraft,changeDraftScope,exactProgramEditDiff,programDraftSourceMatches,programDraftPreview,remainingProgramDrafts,programDayTimePreview} from './program-editor-draft.mjs';
+import {draftCovers,draftEntry,draftTarget,putProgramDraft,changeDraftScope,exactProgramEditDiff,programDraftSourceMatches,programDraftPreview,remainingProgramDrafts,programDayTimePreview,programReviewSourceMatches,exactProgramResetDiff} from './program-editor-draft.mjs';
 
 const row=(sets,rir,exerciseId='curl')=>({slotId:'slot',exerciseId,sets,prescription:{reps:[8,12],rir,restSeconds:90,progressionMethod:'double'}});
 const block=[row(3,3),row(4,2),row(5,1)].map((e,i)=>({id:'w'+i,sessions:[{dayId:'d1',exercises:[e]}]}));
@@ -85,4 +85,23 @@ test('ordinary timing uses phase day capacity, between-set rest, aggregate chang
     assert.equal(programDayTimePreview(w,day,block,rep,90).requestedSeconds,1006);
     assert.equal(programDayTimePreview(w,{...day,executionGroups:[{optionIds:['a','b']}]},block,ds,90).requestedSeconds,null);
     console.log('M3E_PROGRAM_PHASE_TIMING',JSON.stringify({capSeconds:1150,combinedSeconds:1240,combinedOver:true,betweenSets:true,unsupportedWithheld:true}));
+});
+
+test('Program approvals require exact operation and source, and reset requires the exact authored row and preserved rest',()=>{
+    const source={workspaceRevision:9,planId:'plan',planRevision:3};
+    const review={status:'operation_review',mayAutoApply:false,proposal:{operation:'reset_program_prescription',
+        workspaceRevision:9,sourcePlanId:'plan',sourcePlanRevision:3,plan:{id:'plan',revision:4}}};
+    assert.equal(programReviewSourceMatches(review,source,'reset_program_prescription'),true);
+    for(const change of [{operation:'edit_program_rest'},{workspaceRevision:8},{sourcePlanId:'other'},
+        {sourcePlanRevision:2},{plan:{id:'other',revision:4}},{plan:{id:'plan',revision:3}}])
+        assert.equal(programReviewSourceMatches({...review,proposal:{...review.proposal,...change}},source,'reset_program_prescription'),false);
+    assert.equal(programReviewSourceMatches({...review,mayAutoApply:true},source,'reset_program_prescription'),false);
+    const q={weekId:'w1',dayId:'d1',slotId:'slot'},e=row(4,5);
+    const diff={kind:'program_prescription_reset',...q,exerciseId:e.exerciseId,
+        from:{sets:4,reps:[8,12],rir:5,method:'double'},restPreserved:true};
+    assert.equal(exactProgramResetDiff(diff,q,e),true);
+    for(const change of [{weekId:'w2'},{dayId:'other'},{slotId:'other'},{exerciseId:'other'},{restPreserved:false},
+        {from:{...diff.from,rir:4}},{from:{...diff.from,reps:[8,10]}}])
+        assert.equal(exactProgramResetDiff({...diff,...change},q,e),false);
+    console.log('M3E_PROGRAM_REVIEW_SOURCE_FENCE',JSON.stringify({exact:true,wrongOperationRefused:true,staleRefused:true,otherPlanRefused:true,wrongRowRefused:true,restProtected:true}));
 });

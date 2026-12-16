@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {draftCovers,draftEntry,draftTarget,putProgramDraft,changeDraftScope,exactProgramEditDiff,programDraftSourceMatches} from './program-editor-draft.mjs';
+import {draftCovers,draftEntry,draftTarget,putProgramDraft,changeDraftScope,exactProgramEditDiff,programDraftSourceMatches,programDraftPreview} from './program-editor-draft.mjs';
 
 const row=(sets,rir,exerciseId='curl')=>({slotId:'slot',exerciseId,sets,prescription:{reps:[8,12],rir,restSeconds:90,progressionMethod:'double'}});
 const block=[row(3,3),row(4,2),row(5,1)].map((e,i)=>({id:'w'+i,sessions:[{dayId:'d1',exercises:[e]}]}));
@@ -37,4 +37,16 @@ test('reviewed edit diff binds exact day, week, slot, method and rest; source gu
     for(const x of [{...s,workspaceRevision:6},{...s,selectionLocked:true},{...s,view:{plan:{id:'p2',revision:2}}},{...s,view:{plan:{id:'p1',revision:3}}}])
         assert.equal(programDraftSourceMatches(x,src),false);
     console.log('M3E_PROGRAM_EXACT_EDIT_IDENTITY',JSON.stringify({day:true,week:true,method:true,rest:true,staleRefused:true,selectionRefused:true}));
+});
+
+test('review preview exposes phase-specific exact requests, floors and unavailable rows without implying acceptance',()=>{
+    const phaseBlock=block.map((w,i)=>({...w,absoluteWeek:i+1,phase:i===2?'intensification':'hypertrophy_accumulation'}));
+    const ds=putProgramDraft([],phaseBlock,phaseBlock[0],'d1',e(0),{sets:4,rir:0,rest:120},'Curl');
+    const preview=programDraftPreview(ds[0],phaseBlock);
+    assert.deepEqual(preview.map(w=>[w.week,w.phase,w.from.sets,w.to.sets,w.from.rir,w.to.rir,w.rirFloored]),
+        [[1,'hypertrophy_accumulation',3,4,3,0,false],[2,'hypertrophy_accumulation',4,5,2,0,true],[3,'intensification',5,6,1,0,true]]);
+    assert.ok(preview.every(w=>w.status==='requested'&&w.to.rest===120));
+    const replaced=phaseBlock.map((w,i)=>i===2?{...w,sessions:[{dayId:'d1',exercises:[row(5,1,'replacement')]}]}:w);
+    assert.equal(programDraftPreview(ds[0],replaced)[2].status,'unavailable');
+    console.log('M3E_PROGRAM_PHASE_PREVIEW',JSON.stringify({weeks:3,phases:2,relative:true,floorDisclosed:true,replacedUnavailable:true,noApproval:true}));
 });

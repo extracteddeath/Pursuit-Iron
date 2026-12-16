@@ -438,6 +438,17 @@ try{
                             JSON.stringify(result.recovery.events)===JSON.stringify(events)};
                 }finally{await doc.close();}
             });
+            await harness.exposeFunction('observePendingReview',async ()=>{
+                const doc=await barrierContext.newPage();
+                try{
+                    await doc.goto(origin+'/',{waitUntil:'domcontentloaded'});
+                    await doc.waitForURL(origin+'/?isolated-update=1',{timeout:60000});
+                    await doc.locator('[data-isolated-update-review]').waitFor({timeout:30000});
+                    await doc.waitForFunction(()=>Array.from(document.querySelectorAll('button')).some(b=>
+                        b.textContent==='Back up and install reviewed update'&&!b.disabled),{},{timeout:30000});
+                    return {reviewVisible:true,trainingRefused:await doc.locator('[data-rewrite-app-shell]').count()===0};
+                }finally{await doc.close();}
+            });
             await harness.exposeFunction('observeFailedRoutedApp',async expectedRelease=>{
                 // Harness retains the real exclusive storage lease. Candidate
                 // startup must fail closed and report failure, not mount.
@@ -698,6 +709,17 @@ try{
                         store:{...store,transitionRehearsalCodePointer:async()=>{throw Error('simulated loss before pointer');}}});
                     const durableBefore=await journal.read(),barrierBefore=await store.readAppUpdateBarrier();
                     const beforePointer=await store.readRehearsalCodePointer();
+                    store.close();await ownership.release();
+                    const pendingReview=await window.observePendingReview();
+                    for(let i=0;i<100;i++){
+                        const locks=await navigator.locks.query();
+                        if(!locks.held.some(x=>x.name==='pursuit-iron:wpb-storage'))break;
+                        await new Promise(resolve=>setTimeout(resolve,50));
+                    }
+                    await ownership.acquire();store=await openBrowserWorkspaceStore({indexedDB,ownership});
+                    const reviewNoWrites=JSON.stringify(await journal.read())===JSON.stringify(durableBefore)&&
+                        JSON.stringify(await store.readAppUpdateBarrier())===JSON.stringify(barrierBefore)&&
+                        JSON.stringify(await store.readRehearsalCodePointer())===JSON.stringify(beforePointer);
                     await reopen();
                     const resumedArgs={...activationArgs,store,journal,staging,incumbent:{...incumbentArgs,staging},approval:consent};
                     const lostAfter=await beginReviewedRehearsalActivation({...resumedArgs,
@@ -711,7 +733,7 @@ try{
                     const activated=await beginReviewedRehearsalActivation(replayArgs);
                     if(activated.status!=='reviewed_probation_ready')throw Error('reviewed activation: '+JSON.stringify(activated));
                     const healthyPointer=activated.pointer;
-                    const interruptionProof={beforeRefused:lostBefore.status==='reviewed_activation_refused',
+                    const interruptionProof={pendingReview,reviewNoWrites,beforeRefused:lostBefore.status==='reviewed_activation_refused',
                         beforeSelectionUnchanged:JSON.stringify(beforePointer)===JSON.stringify(failedSelection),
                         lockedBefore:durableBefore.state==='locked'&&barrierBefore.token===durableBefore.reservation.token,
                         afterResponseLost:lostAfter.status==='reviewed_activation_refused',replayed:activated.replayed===true,
@@ -771,7 +793,7 @@ try{
                     finishedHealthy:true,healthyBackupRetained:true,pendingCleared:true,barrierCleared:true,trainingUnchanged:true,
                     workoutProof:{started:true,finished:true,workingSets:2,replay:true,exactReceipts:true,priorHistoryPreserved:true,noActiveWorkout:true,revisionAdvanced:true},
                     activationProof:{declineRefused:true,unapprovedUnchanged:true,forgedRouterRefused:true,forgedUnchanged:true,exactPending:true,exactSource:true,durableBarrier:true,
-                        interruptionProof:{beforeRefused:true,beforeSelectionUnchanged:true,lockedBefore:true,afterResponseLost:true,replayed:true,exactPointer:true,exactJournal:true,exactBarrier:true}}}});
+                        interruptionProof:{pendingReview:{reviewVisible:true,trainingRefused:true},reviewNoWrites:true,beforeRefused:true,beforeSelectionUnchanged:true,lockedBefore:true,afterResponseLost:true,replayed:true,exactPointer:true,exactJournal:true,exactBarrier:true}}}});
             console.log('IRON_INTERRUPTED_UPDATE_HANDOFF',JSON.stringify(proof));
             const readRaw=()=>harness.evaluate(()=>new Promise((resolve,reject)=>{
                 const q=indexedDB.open('pursuit-iron-rewrite-workspace-v1');

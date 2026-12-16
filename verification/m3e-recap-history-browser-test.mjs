@@ -505,10 +505,13 @@ try{
     assert.deepEqual(cycle.phases,['hypertrophy_accumulation','hypertrophy_accumulation','recovery']);
     assert.equal(cycle.workouts,3);assert.equal(cycle.rescheduled,true);assert.equal(cycle.noWrites,true);
     await page.waitForFunction(()=>document.querySelector('#dose-cycle-mount [data-route="Progress"]'),{timeout:30000});
-    await page.evaluate(()=>globalThis.__nx.go('Progress',{tab:'vol'}));
+    await page.waitForSelector('#dose-cycle-mount [role="tab"]',{timeout:30000});
+    await page.evaluate(()=>[...document.querySelectorAll('#dose-cycle-mount [role="tab"]')].find(x=>x.textContent==='Volume').click());
     await page.waitForFunction(()=>document.querySelector('#dose-cycle-mount')?.textContent.includes('Selected program · logged vs dated plan'),{timeout:30000});
     assert.equal(await page.evaluate(async()=>globalThis.__doseCycle.before===JSON.stringify(await globalThis.__doseCycle.store.read())),true);
-    await page.setViewport({width:1024,height:900});
+    await page.setViewport({width:1024,height:900,isMobile:false,hasTouch:false});
+    await page.waitForFunction(()=>matchMedia('(min-width: 840px)').matches&&!!document.querySelector('link[data-board="ProgressTablet"]')&&!!document.querySelector('#dose-cycle-mount [role="tab"]'),{timeout:30000});
+    await page.evaluate(()=>[...document.querySelectorAll('#dose-cycle-mount [role="tab"]')].find(x=>x.textContent==='Volume').click());
     await page.waitForFunction(()=>document.querySelector('#dose-cycle-mount')?.textContent.includes('Selected program · logged vs dated plan'),{timeout:30000});
     assert.equal(await page.evaluate(async()=>globalThis.__doseCycle.before===JSON.stringify(await globalThis.__doseCycle.store.read())),true);
     console.log('M3E_ACTUAL_STRICT_PHASE_VOLUME',JSON.stringify({...cycle,phoneMounted:true,tabletMounted:true}));

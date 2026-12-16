@@ -13,18 +13,21 @@ const num=n=>Number.isInteger(n)?String(n):String(Number(Number(n).toFixed(2)));
 const words=r=>String(r??'').toLowerCase().replace(/_/g,' ');
 
 export class HistoryEditAdapter extends Adapter{
-    constructor(ctx){super(ctx);this.state={reviews:null,msg:null,saving:false,toast:''};this.w=null;this.sourceWorkspaceRevision=null;this.reviewRevision=null;this.reviewedDraft=null;}
-    mount(){void this.load();}
+    constructor(ctx){super(ctx);this.state={reviews:null,msg:null,saving:false,toast:''};this.w=null;this.sourceWorkspaceRevision=null;this.reviewRevision=null;this.reviewedDraft=null;this.draftGeneration=pendingCorrections.generation;this.disposed=false;}
+    mount(){this.disposed=false;void this.load();}
+    unmount(){this.disposed=true;}
+    ownsDraft(){return !this.disposed&&this.draftGeneration===pendingCorrections.generation;}
     changes(){
-        const w=this.w;if(!matchesPendingCorrections(w,this.sourceWorkspaceRevision))return [];
+        const w=this.w;if(!this.ownsDraft()||!matchesPendingCorrections(w,this.sourceWorkspaceRevision))return [];
         return Object.entries(pendingCorrections.edits).map(([rowId,ed])=>{const row=w.rows.find(r=>r.id===rowId);if(!row?.actual)return null;
             const draft=historyCorrectionDraft(row.actual,ed);
             if(draft.reason)return {row,actual:row.actual,invalid:draft.reason};
             return draft.actual.load===row.actual.load&&draft.actual.reps===row.actual.reps?null:{row,actual:draft.actual};}).filter(Boolean);
     }
     async review(c){
+        if(!this.ownsDraft())return {status:'history_correction_unresolved',reason:'CORRECTION_DRAFT_REPLACED'};
         if(c.invalid)return {status:'history_correction_unresolved',reason:c.invalid};
-        return this.run(()=>this.session.reviewHistoryCorrection({workspaceRevision:this.reviewRevision,workoutId:this.w.workoutId,
+        return this.run(()=>!this.ownsDraft()?{status:'history_correction_unresolved',reason:'CORRECTION_DRAFT_REPLACED'}:this.session.reviewHistoryCorrection({workspaceRevision:this.reviewRevision,workoutId:this.w.workoutId,
             workoutRevision:this.w.revision,rowId:c.row.id,actual:c.actual}),{refresh:false});
     }
     async load(){
@@ -33,7 +36,7 @@ export class HistoryEditAdapter extends Adapter{
         this.w=h?.status==='training_history_ready'?h.workouts.find(w=>w.workoutId===id)??null:null;
         this.sourceWorkspaceRevision=this.reviewRevision=h?.workspaceRevision??null;
         this.reviewedDraft=null;
-        if(!matchesPendingCorrections(this.w,this.sourceWorkspaceRevision)){
+        if(!this.ownsDraft()||!matchesPendingCorrections(this.w,this.sourceWorkspaceRevision)){
             this.setState({reviews:[],msg:{t:'Workout or history changed. Reopen the workout and review your edits again.',err:true}});return;
         }
         const draft=JSON.stringify(pendingCorrections),reviews=[];
@@ -42,7 +45,7 @@ export class HistoryEditAdapter extends Adapter{
         this.setState({reviews});
     }
     async save(){
-        if(this.state.saving)return;
+        if(this.state.saving||!this.ownsDraft())return;
         const changes=this.changes();
         if(!changes.length||changes.some(c=>c.invalid)||this.reviewedDraft!==JSON.stringify(pendingCorrections)||
             this.state.reviews?.length!==changes.length||this.state.reviews.some(x=>x.r?.status!=='history_correction_review')){
@@ -56,15 +59,15 @@ export class HistoryEditAdapter extends Adapter{
             this.setState({saving:false,msg:{t:'Workout or history changed. Reopen before saving.',err:true}});return;
         }
         for(const c of changes){
-            if(this.reviewedDraft!==JSON.stringify(pendingCorrections)){
+            if(!this.ownsDraft()||this.reviewedDraft!==JSON.stringify(pendingCorrections)){
                 this.setState({saving:false,msg:{t:'Stopped after '+n+' · draft changed. Reopen before saving.',err:true}});return;
             }
             const rv=await this.review(c);
             if(rv?.status!=='history_correction_review'){this.setState({saving:false,msg:{t:'Not saved · '+words(rv?.reason),err:true}});return;}
-            if(this.reviewedDraft!==JSON.stringify(pendingCorrections)){
+            if(!this.ownsDraft()||this.reviewedDraft!==JSON.stringify(pendingCorrections)){
                 this.setState({saving:false,msg:{t:'Stopped after '+n+' · draft changed. Reopen before saving.',err:true}});return;
             }
-            const r=await this.run(()=>this.session.acceptHistoryCorrection({fingerprint:rv.approvalFingerprint,accepted:true}));
+            const r=await this.run(()=>!this.ownsDraft()||this.reviewedDraft!==JSON.stringify(pendingCorrections)?{status:'history_correction_unresolved',reason:'CORRECTION_DRAFT_REPLACED'}:this.session.acceptHistoryCorrection({fingerprint:rv.approvalFingerprint,accepted:true}));
             if(r?.status!=='training_ready'){this.setState({saving:false,msg:{t:'Stopped after '+n+' · '+words(r?.reason),err:true}});return;}
             n++;
             const h=await this.fetch(rev=>this.session.readHistory({workspaceRevision:rev,limit:1,filter:{workoutId:this.w.workoutId}}));
@@ -75,8 +78,8 @@ export class HistoryEditAdapter extends Adapter{
             }
             this.w=next;this.reviewRevision=h.workspaceRevision;
         }
-        if(this.reviewedDraft===JSON.stringify(pendingCorrections)){
-            clearPendingCorrections();this.ctx.go('Session',{workoutId:this.w.workoutId});
+        if(this.ownsDraft()&&this.reviewedDraft===JSON.stringify(pendingCorrections)){
+            clearPendingCorrections(this.draftGeneration);this.ctx.go('Session',{workoutId:this.w.workoutId});
         }
     }
     renderVals(){
@@ -99,7 +102,7 @@ export class HistoryEditAdapter extends Adapter{
             msgOn:!!S.msg||bad.length>0||(S.reviews&&!R.length),
             msg:S.msg?.t??(bad.length?bad.map(x=>words(x.r?.reason)).join('; '):'No changes to save. Edit sets on the workout first.'),
             msgFg:S.msg?.err||bad.length?'var(--err)':'var(--osv)',
-            cancel:()=>{clearPendingCorrections();this.ctx.go('Session',{workoutId:w?.workoutId});},
+            cancel:()=>{if(!this.ownsDraft())return;clearPendingCorrections(this.draftGeneration);this.ctx.go('Session',{workoutId:w?.workoutId});},
             save:()=>ok.length&&!bad.length?void this.save():set({toast:bad.length?'Fix or cancel the changes that can’t be saved':'Nothing to save'}),
             saveLbl:S.saving?'Saving…':'Save '+(ok.length||'')+(ok.length===1?' change':' changes'),
             toastOn:!!S.toast,toast:S.toast,hideToast:()=>set({toast:''})

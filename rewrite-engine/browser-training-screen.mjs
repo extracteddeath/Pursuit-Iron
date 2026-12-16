@@ -537,20 +537,24 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             return after.workspaceRevision===workspaceRevision?result:refuse('MIGRATION_INVENTORY_STALE');
         }),
         invalidateCsvHistoryReview,
-        reviewCsvHistoryImport:({workspaceRevision,csv}={})=>exclusive(async()=>{
+        inspectCsvHistoryMapping:({csv,exerciseColumn}={})=>exclusive(async()=>{
+            invalidateCsvHistoryReview();
+            return controller.inspectCsvHistoryMapping({csv,exerciseColumn});
+        }),
+        reviewCsvHistoryImport:({workspaceRevision,csv,mapping}={})=>exclusive(async()=>{
             invalidateCsvHistoryReview();const generation=csvHistoryGeneration;
             const current=await read();
             if(!['training_screen_ready','training_screen_selection_required'].includes(current?.status)||current.workspaceRevision!==workspaceRevision||current.selectionLocked)
                 return refuse('CSV_IMPORT_VIEW_STALE_OR_ACTIVE');
-            const result=await controller.reviewCsvHistoryImport({workspaceRevision,csv});
+            const result=await controller.reviewCsvHistoryImport({workspaceRevision,csv,mapping});
             if(generation!==csvHistoryGeneration)return refuse('CSV_IMPORT_REVIEW_INVALIDATED');
             if(result.status==='csv_history_import_review')csvHistoryReview=structuredClone(result);
             return result;
         }),
-        acceptCsvHistoryImport:({workspaceRevision,csv,fingerprint,accepted}={})=>exclusive(async()=>{
+        acceptCsvHistoryImport:({workspaceRevision,csv,mapping,fingerprint,accepted}={})=>exclusive(async()=>{
             if(accepted!==true||!csvHistoryReview||csvHistoryReview.approvalFingerprint!==fingerprint||csvHistoryReview.proposal.workspaceRevision!==workspaceRevision)
                 return refuse('EXACT_CSV_IMPORT_APPROVAL_REQUIRED');
-            const result=await controller.acceptCsvHistoryImport({request:{workspaceRevision,csv},review:csvHistoryReview,approval:{accepted:true,fingerprint}});
+            const result=await controller.acceptCsvHistoryImport({request:{workspaceRevision,csv,mapping},review:csvHistoryReview,approval:{accepted:true,fingerprint}});
             invalidateCsvHistoryReview();await read();return result;
         }),
         readCsvHistoryImports:({workspaceRevision,offset=0,limit=50}={})=>exclusive(()=>controller.readCsvHistoryImports({workspaceRevision,offset,limit})),

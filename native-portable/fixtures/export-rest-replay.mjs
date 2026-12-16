@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import {writeFileSync} from 'node:fs';
 import {issueWorkout,reduceWorkout,restoreWorkout} from '../../rewrite-engine/session-runtime.mjs';
-import {captureWorkoutClock,reviewRestAlert,reconcileRestAlert,reviewWorkoutClockRecovery,timerIdentity} from '../../rewrite-engine/workout-clock.mjs';
+import {captureWorkoutClock,reviewRestAlert,reconcileRestAlert,reviewWorkoutClockRecovery,timerIdentity,projectWorkoutDuration} from '../../rewrite-engine/workout-clock.mjs';
 const out=process.argv[2];assert.ok(out,'fixture output path required');
 const wall=Date.UTC(2026,11,4,15);
 const sample=(elapsedMs,timebaseId='boot-a',wallMs=wall+elapsedMs)=>({elapsedMs,timebaseId,wallMs});
@@ -61,3 +61,35 @@ add('recovered-due',recovered,recoveredAnchor,sample(90001,'boot-b',wall+210000)
 assert.deepEqual(state.rows[0],recovered.rows[0]);
 writeFileSync(out,['iron-rest-replay-tsv-v1',...rows].join('\n')+'\n');
 console.log('IRON_WEB_SHARED_REST_REPLAY '+rows.length+'/'+rows.length);
+
+const durationOut=process.argv[3];assert.ok(durationOut);
+const durationRows=[];
+function durationCase(name,s,now,expected){
+  assert.deepEqual(projectWorkoutDuration(s,now),expected,name);
+  const fields=[name,s.issuedAt,now,...(expected?[expected.durationMs,expected.durationPaused,expected.durationIncomplete]:['-','-','-']),
+      s.events.map(e=>e.type+':'+e.at).join(',')];
+  durationRows.push(fields.join('\t'));
+}
+const dur=(durationMs,durationPaused=false,durationIncomplete=false)=>({durationMs,durationPaused,durationIncomplete});
+durationCase('empty',issued.state,wall+500,dur(500));
+durationCase('running',state,wall+31000,dur(31000));
+durationCase('paused',durationPaused,wall+51000,dur(31000,true));
+const resumed=apply(durationPaused,{type:'resume_workout_duration',at:wall+61000});
+durationCase('resumed',resumed,wall+71000,dur(41000));
+durationCase('recovery-gap',recovered,wall+130000,dur(11000,false,true));
+const pausedBoot=reviewWorkoutClockRecovery(durationPaused,durationAnchor,boot,'restart_remaining');
+const recoveredPaused=apply(durationPaused,{type:'recover_clock',at:pausedBoot.at,recovery:pausedBoot,approved:true});
+durationCase('paused-recovery',recoveredPaused,wall+130000,dur(31000,true,false));
+const reset=apply(recovered,{type:'reset_workout_duration',at:wall+130000});
+durationCase('reset-incomplete',reset,wall+140000,dur(10000));
+const resetPaused=apply(durationPaused,{type:'reset_workout_duration',at:wall+41000});
+durationCase('reset-paused',resetPaused,wall+51000,dur(0,true));
+let done=recovered;
+for(const row of done.rows.filter(r=>r.status==='pending'))done=apply(done,{type:'complete',at:done.lastEventAt+100000,rowId:row.id,actual:{load:35,reps:8,rir:2,unit:'lb'}});
+done=apply(done,{type:'finish',at:done.lastEventAt+1000});
+durationCase('finished',done,done.lastEventAt+60000,dur(202000,false,true));
+durationCase('nonmonotonic',{...state,events:[...state.events,{type:'complete',at:wall}]},wall+10000,null);
+durationCase('duplicate-pause',{...durationPaused,events:[...durationPaused.events,{type:'pause_workout_duration',at:wall+32000}]},wall+33000,null);
+durationCase('resume-without-pause',{...state,events:[...state.events,{type:'resume_workout_duration',at:wall+2000}]},wall+3000,null);
+writeFileSync(durationOut,['iron-duration-replay-tsv-v1',...durationRows].join('\n')+'\n');
+console.log('IRON_WEB_SHARED_DURATION_REPLAY '+durationRows.length+'/'+durationRows.length);

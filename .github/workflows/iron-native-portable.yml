@@ -26,6 +26,6 @@ jobs:
         run: |
           set -euo pipefail
           command -v kotlinc
-          node native-portable/fixtures/export-rest-replay.mjs "$RUNNER_TEMP/iron-rest-replay.tsv"
+          node native-portable/fixtures/export-rest-replay.mjs "$RUNNER_TEMP/iron-rest-replay.tsv" "$RUNNER_TEMP/iron-duration-replay.tsv"
           kotlinc native-portable/src/*.kt native-portable/test/*.kt -include-runtime -d "$RUNNER_TEMP/iron-native-contract.jar"
-          java -jar "$RUNNER_TEMP/iron-native-contract.jar" "$RUNNER_TEMP/iron-rest-replay.tsv"
+          java -jar "$RUNNER_TEMP/iron-native-contract.jar" "$RUNNER_TEMP/iron-rest-replay.tsv" "$RUNNER_TEMP/iron-duration-replay.tsv"

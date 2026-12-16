@@ -1,7 +1,7 @@
 import {AUTOMATIC_SPLIT_FREQUENCIES,automaticSplitIntents,CUSTOM_DAY_INTENTS,CUSTOM_SPLIT_FREQUENCIES,validCustomDayIntents,validPhulBlock,validPhatBlock,validMainLiftWaveBlock,MAIN_LIFT_WAVE_DEFAULTS,validTexasBlock,TEXAS_DAY_TYPES,TEXAS_LIFTS,validBeginnerWaveBlock,BEGINNER_MAIN_LIFTS,TIERED_WAVE_SCHEMES,TIERED_WAVE_PRIMARY,TIERED_WAVE_SECONDARY,validTieredWaveBlock,validGzclpBlock,validStrengthFullBlock,validSbdBlock,validAcademyPrepBlock} from './automatic-topologies.mjs';
 export {CUSTOM_DAY_INTENTS,validCustomDayIntents};
 import {compilePercentagePrescription} from './percentage-prescription.mjs';
-import {validDirectSessionCaps} from './automatic-intent.mjs';
+import {validDirectSessionCaps,referenceAthleteBounds} from './automatic-intent.mjs';
 import {continuousPreset} from './continuous-policy.mjs';
 import {reviewCoachPhaseStrategy} from './coach-phase.mjs';
 import {dayNumber} from './training-calendar.mjs';
@@ -196,6 +196,30 @@ export function normalizeBuilderChoices(q){
         !['full_body','upper_lower','ppl','ulppl','pplul','custom','full_body_patterns'].includes(q.split)||
         q.automaticPairing&&q.automaticPairing!=='none'||q.personalExerciseIds?.length))
         return fail('DIRECT_SESSION_CAPS_ORDINARY_FINITE_HYPERTROPHY_REQUIRED');
+    const ordinary=['full_body','upper_lower','ppl','ulppl','pplul','custom','full_body_patterns'].includes(q.split);
+    const direct=q.directMinimumSets;
+    let reviewedDoseBounds;
+    if(direct!==undefined){
+        if(!direct||typeof direct!=='object'||Array.isArray(direct)||Object.keys(direct).length<1||Object.keys(direct).length>4||
+            Object.entries(direct).some(([m,n])=>![...BUILDER_MUSCLES,'lats','upper_back'].includes(m)||!integer(n,2,20))||
+            !ordinary||q.operation==='create_continuous'||q.phases.some(p=>p.phase!=='hypertrophy_accumulation')||
+            q.personalExerciseIds?.length||q.anchors?.some(a=>a.percentage!==undefined))
+            return fail('DIRECT_MINIMUM_FINITE_HYPERTROPHY_REQUIRED');
+        const athlete={experience:q.experience,volumeApproach:q.volumeApproach,musclePriorities:q.musclePriorities};
+        const reference=referenceAthleteBounds(athlete);
+        if(reference.status!=='bounds_ready')return fail('DIRECT_MINIMUM_REFERENCE_UNAVAILABLE');
+        reviewedDoseBounds=Object.entries(direct).sort(([a],[b])=>a.localeCompare(b)).map(([m,n])=>{
+            const original=reference.bounds.find(t=>t.id==='direct.'+m),min=n*1000;
+            return original?{id:original.id,min,preferred:Math.max(min,original.preferred),max:original.max}:null;
+        });
+        const checked=referenceAthleteBounds({...athlete,reviewedDoseBounds});
+        if(checked.status!=='bounds_ready')return fail(checked.reason);
+    }
+    const perPhaseCap=q.phases.some(p=>p.maximumAccessorySets!==undefined);
+    if(perPhaseCap&&(!ordinary||q.operation!=='create_cycle'||q.maximumAccessorySets!==undefined||
+        q.automaticPairing&&q.automaticPairing!=='none'||q.personalExerciseIds?.length||q.anchors?.some(a=>a.percentage!==undefined)||
+        q.phases.some(p=>p.maximumAccessorySets!==undefined&&(p.phase!=='hypertrophy_accumulation'||!integer(p.maximumAccessorySets,2,8)))))
+        return fail('PHASE_ACCESSORY_CAP_ORDINARY_FINITE_HYPERTROPHY_REQUIRED');
     const days=builderDays(q.split,q.count,q.customDayIntents).map(d=>({...d,maximumSeconds:q.minutes*60,
         overheadSeconds:420,maxVisits:12,maxBarbellVisits:q.barbellCap}));
     if(!days.length)return fail('INVALID_SPLIT_FREQUENCY');
@@ -265,6 +289,7 @@ export function normalizeBuilderChoices(q){
         ...(q.maximumAccessorySets!==undefined?{maximumAccessorySets:q.maximumAccessorySets}:{}),
         ...(q.directSessionCaps!==undefined?{directSessionCaps:structuredClone(q.directSessionCaps)}:{}),
         ...(q.weeklyVolumeRamp!==undefined?{weeklyVolumeRamp:q.weeklyVolumeRamp}:{}),
+        ...(reviewedDoseBounds?{reviewedDoseBounds:structuredClone(reviewedDoseBounds)}:{}),
         volumeApproach:q.volumeApproach,musclePriorities:structuredClone(q.musclePriorities),
         focus:Object.keys(q.musclePriorities).filter(m=>['high','specialization','primary'].includes(q.musclePriorities[m])),
         equipment:[...q.equipment],barbellCap:q.barbellCap,allowBodyweight:q.allowBodyweight,
@@ -274,12 +299,13 @@ export function normalizeBuilderChoices(q){
         ...(q.readinessMode!==undefined?{readinessMode:q.readinessMode}:{}),
         ...(q.liveAdjustmentEnabled!==undefined?{liveAdjustmentEnabled:q.liveAdjustmentEnabled}:{}),
         ...(q.adaptiveRestEnabled!==undefined?{adaptiveRestEnabled:q.adaptiveRestEnabled}:{})};
-    const input={athlete:{experience:q.experience,volumeApproach:q.volumeApproach,musclePriorities:structuredClone(q.musclePriorities)},
+    const input={athlete:{experience:q.experience,volumeApproach:q.volumeApproach,musclePriorities:structuredClone(q.musclePriorities),
+        ...(reviewedDoseBounds?{reviewedDoseBounds:structuredClone(reviewedDoseBounds)}:{})},
         split:q.split,days,equipment:[...q.equipment],allowBodyweight:q.allowBodyweight,
         allowTricepsOnLower:q.allowTricepsOnLower,allowSupersets:q.allowSupersets,
         excludedExerciseIds:[...q.excludedExerciseIds],strengthExposureMode:'auto',strengthStyle:q.strengthStyle,
         phases:q.phases.map((p,i)=>({id:'block'+i,phase:p.phase,weeks:p.weeks,
-            maximumAccessorySets:q.maximumAccessorySets??(q.volumeApproach==='high_volume'?5:4),
+            maximumAccessorySets:p.maximumAccessorySets??q.maximumAccessorySets??(q.volumeApproach==='high_volume'?5:4),
             ...(q.directSessionCaps!==undefined?{directSessionCaps:structuredClone(q.directSessionCaps)}:{}),
             ...(q.weeklyVolumeRamp!==undefined?{weeklyVolumeRamp:q.weeklyVolumeRamp}:{}),
             anchors:q.anchors.map(a=>{

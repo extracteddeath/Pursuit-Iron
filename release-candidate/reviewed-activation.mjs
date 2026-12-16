@@ -15,8 +15,11 @@ export async function beginReviewedRehearsalActivation(args={}){
             return refuse('EXACT_UPDATE_APPROVAL_REQUIRED');
         const p=review.proposal;
         const prior=await store.readRehearsalCodePointer();
-        if(prior&&(prior.state==='probation'||prior.active!==p.fromRelease||
-            prior.activeManifest!==incumbent?.context?.current?.manifestFingerprint))return refuse('CURRENT_SELECTION_CONFLICT');
+        const replay=prior?.state==='probation';
+        if(prior&&(replay?(prior.active!==p.toRelease||prior.previous!==p.fromRelease||
+            prior.activeManifest!==p.manifestFingerprint||prior.previousManifest!==incumbent?.context?.current?.manifestFingerprint):
+            (prior.active!==p.fromRelease||prior.activeManifest!==incumbent?.context?.current?.manifestFingerprint)))
+            return refuse('CURRENT_SELECTION_CONFLICT');
         const current=await reviewAppUpdate(args);
         if(current.status!=='app_update_review'||current.approvalFingerprint!==review.approvalFingerprint)
             return refuse('UPDATE_REVIEW_STALE');
@@ -35,6 +38,7 @@ export async function beginReviewedRehearsalActivation(args={}){
         if(installed.status!=='router_provisioned')return refuse(installed.reason);
         let record=await journal.read();
         if(!record){
+            if(replay)return refuse('EXACT_PENDING_REVIEW_REQUIRED');
             const prepared=await prepareAppUpdate(args);
             if(prepared.status!=='app_update_prepared')return refuse(prepared.reason);
             record=await journal.read();
@@ -42,10 +46,17 @@ export async function beginReviewedRehearsalActivation(args={}){
         if(record?.approvalFingerprint!==review.approvalFingerprint||
             await fingerprint(record.proposal)!==review.approvalFingerprint)
             return refuse('EXACT_PENDING_REVIEW_REQUIRED');
+        if(replay&&(record.state!=='locked'||record.reservation?.token!==prior.token))
+            return refuse('EXACT_PROBATION_RESERVATION_REQUIRED');
         const locked=record.state==='prepared'?await reserveUpdateHandoff(args):await resumeUpdateHandoff(args);
         if(locked.status!=='update_handoff_locked')return refuse(locked.reason);
         record=await journal.read();
         const token=record.reservation.token,expected={revision:p.workspaceRevision,fingerprint:p.workspaceFingerprint};
+        if(replay){
+            if(token!==prior.token||JSON.stringify(await store.readRehearsalCodePointer())!==JSON.stringify(prior))
+                return refuse('ACTIVATION_SELECTION_STALE');
+            return {status:'reviewed_probation_ready',pointer:prior,startPath:'/__rc_route__/start/',mayActivate:false,replayed:true};
+        }
         const next={schema:1,active:p.toRelease,previous:p.fromRelease,activeManifest:p.manifestFingerprint,
             previousManifest:retained.manifestFingerprint,workspaceSchema:p.workspaceSchema,token,state:'probation',
             bootDeadline:Date.now()+180000};

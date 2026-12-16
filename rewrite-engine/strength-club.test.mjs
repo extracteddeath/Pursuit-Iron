@@ -133,7 +133,7 @@ test('batched logger history returns exact sparse visits and canonical records f
     const request={workspaceRevision:9,workoutId:active.state.workoutId,workoutRevision:active.state.revision};
     const t=performance.now(),result=await controller.readLoggerHistory(request),ms=performance.now()-t;
     assert.equal(result.status,'logger_history_ready',JSON.stringify(result));assert.equal(reads,1);
-    assert.equal(result.performanceReplays,1);assert.equal(result.replayedVisits,4);assert.equal(result.examined,130);
+    assert.equal(result.performanceReplays,1);assert.equal(result.replayedVisits,0);assert.equal(result.reusedVisits,4);assert.equal(result.examined,130);
     assert.deepEqual(Object.keys(result.byScope),[scope]);
     assert.deepEqual(result.byScope[scope].sessions.map(s=>s.workoutId),['club:4','club:3','club:2','club:1']);
     assert.equal(result.byScope[scope].best,140);
@@ -146,11 +146,11 @@ test('batched logger history returns exact sparse visits and canonical records f
     w.history=[{id:'reference-only'}];
     const limited=await controller.readLoggerHistory(request);
     assert.equal(limited.byScope[scope].best,null);assert.equal(limited.byScope[scope].sessions.length,4);
-    assert.equal(limited.performanceReplays,1);assert.notEqual(limited.cacheHit,true);
+    assert.equal(limited.performanceReplays,1);assert.equal(limited.replayedVisits,0);assert.equal(limited.reusedVisits,4);assert.notEqual(limited.cacheHit,true);
     w.finishedWorkouts[0].rows.find(r=>r.kind==='working').actual.load=999;
     const corrupt=await controller.readLoggerHistory(request);
     assert.equal(corrupt.reason,'LOGGER_HISTORY_REPLAY_REQUIRED');
     console.log('M3E_LOGGER_EXACT_SNAPSHOT_CACHE',JSON.stringify({history:130,ms:Math.round(cachedMs*100)/100,cacheHit:true,performanceReplays:0,visitsReplayed:0,detached:true,sameRevisionCoverageInvalidated:true,tamperRefused:true}));
     assert.equal(writes,0);
-    console.log('M3E_BATCHED_LOGGER_HISTORY',JSON.stringify({history:130,visits:4,best:140,oneRead:true,onePerformanceReplay:true,ms:Math.round(ms*100)/100,staleRefused:true,unknownBestWithheld:true,writes}));
+    console.log('M3E_BATCHED_LOGGER_HISTORY',JSON.stringify({history:130,visits:4,best:140,oneRead:true,onePerformanceReplay:true,reusedVisits:result.reusedVisits,additionalReplays:result.replayedVisits,ms:Math.round(ms*100)/100,staleRefused:true,unknownBestWithheld:true,writes}));
 });

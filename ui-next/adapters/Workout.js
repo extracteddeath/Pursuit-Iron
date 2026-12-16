@@ -69,7 +69,8 @@ export class WorkoutAdapter extends Adapter{
         this.mountGeneration=(this.mountGeneration??0)+1;
         this.tick=setInterval(()=>{this.forceUpdate();void this.restAlert();},1000);
         void this.restAlert();
-        void this.loadHistory();
+        this.loggerHistoryMode=typeof this.session.readLoggerHistory==='function';
+        if(this.loggerHistoryMode)void this.loadLoggerHistory();else void this.loadHistory();
         void this.loadInj();
     }
     // Review the authoritative monotonic clock, never deliver from wall time
@@ -276,8 +277,42 @@ export class WorkoutAdapter extends Adapter{
         const below=ex.loads.filter(x=>x<=n+1e-9),above=ex.loads.filter(x=>x>=n-1e-9);
         return num(dir<0?(below.at(-1)??ex.loads[0]):(above[0]??ex.loads.at(-1)));
     }
+    loggerHistoryKey(active=this.active){
+        if(!active)return null;
+        const grouped=new Map();
+        for(const row of active.rows){const rows=grouped.get(row.identity.slotId)??[];rows.push(row);grouped.set(row.identity.slotId,rows);}
+        const scopes=[...new Set([...grouped.values()].map(loggerWorkingScope).filter(Boolean))].sort();
+        return JSON.stringify([active.workoutId,scopes]);
+    }
+    async loadLoggerHistory(){
+        const key=this.loggerHistoryKey(),gen=this.mountGeneration;
+        if(!key||this.historyClosed||this.loggerReadPending||this.loggerHistoryCache?.key===key||
+            (this.loggerRetry?.key===key&&Date.now()<this.loggerRetry.at))return;
+        this.loggerReadPending=true;
+        try{
+            const result=await this.fetch((rev,s)=>{
+                const active=(s.freestyleView??s.view)?.activeWorkout;
+                if(this.historyClosed||this.mountGeneration!==gen||this.loggerHistoryKey(active)!==key)
+                    return {status:'history_unavailable',reason:'HISTORY_READ_SUPERSEDED'};
+                return this.session.readLoggerHistory({workspaceRevision:rev,workoutId:active.workoutId,workoutRevision:active.revision});
+            });
+            if(this.historyClosed||this.mountGeneration!==gen||this.loggerHistoryKey()!==key)return;
+            if(result?.status==='logger_history_ready'){
+                this.loggerHistoryCache={key,byScope:result.byScope};this.loggerRetry=null;
+            }else this.loggerRetry={key,at:Date.now()+3000};
+        }catch{this.loggerRetry={key,at:Date.now()+3000};}
+        finally{this.loggerReadPending=false;if(!this.historyClosed&&this.mountGeneration===gen)this.forceUpdate();}
+    }
     scopedHistory(ex){
         const scope=loggerWorkingScope(ex.rows);
+        if(this.loggerHistoryMode){
+            if(!scope)return {best:null,sessions:[]};
+            const key=this.loggerHistoryKey();
+            if(this.loggerHistoryCache?.key===key)return this.loggerHistoryCache.byScope[scope]??{best:null,sessions:[]};
+            if(!this.loggerReadPending&&(!this.loggerRetry||this.loggerRetry.key!==key||Date.now()>=this.loggerRetry.at))
+                queueMicrotask(()=>void this.loadLoggerHistory());
+            return {best:null,sessions:[]};
+        }
         const summary=loggerScopedHistory(this.hist,scope);
         if(!scope||this.hist?.hasMore!==true)return summary;
         // The first global page can miss infrequently trained movements.

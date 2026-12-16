@@ -70,6 +70,6 @@ export function overlayDefinitiveEntry(out){
     // The wrapper retains the canonical health selector; the generated
     // bootstrap separately checks actual populated definitive route content.
     source="import {nextElement} from '../ui-next/mount.mjs';\n"+source.replace(anchor,
-        "element:createElement('div',{'data-rewrite-app-shell':true,'data-isolated-definitive-shell':true,style:{display:'contents'}},nextElement({session,initial,builderDraftStore}))");
+        "element:createElement('div',{'data-rewrite-app-shell':true,'data-isolated-definitive-shell':true,style:{display:'contents'}},nextElement({session,initial,builderDraftStore,builderDraftScope:route.builderDraftScope,storage}))");
     writeFileSync(path,source);
 }

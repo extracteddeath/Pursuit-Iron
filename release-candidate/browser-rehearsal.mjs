@@ -539,7 +539,23 @@ try{
                     const marker=await store.readAppUpdateBarrier(),pending=await journal.read();
                     const barrierSurvived=marker?.token===pending.reservation?.token&&pending.state==='reserved';
                     await reopen();
-                    const locked=await resumeUpdateHandoff(args());
+                    // Legacy internal abort must also persist intent before
+                    // releasing a reserved-but-not-locked barrier.
+                    const lostLegacyAbort=await abortUpdateHandoff({...args(),journal:{...journal,
+                        transitionReservation:async(a,b)=>{if(b.state==='prepared')throw Error('legacy abort lost after release');return journal.transitionReservation(a,b);}}});
+                    const abortingLegacy=await journal.read(),legacyNoBarrier=await store.readAppUpdateBarrier()===null;
+                    await reopen();
+                    const legacyResume=await resumeUpdateHandoff(args());
+                    const legacyDone=await abortUpdateHandoff(args());
+                    const legacyPrepared=await journal.read();
+                    const legacyAbortProof={interrupted:lostLegacyAbort.reason==='UPDATE_HANDOFF_INTERRUPTED',
+                        durableIntent:abortingLegacy.state==='aborting'&&abortingLegacy.reservation.token===pending.reservation.token,
+                        legacyNoBarrier,noRestart:legacyResume.reason==='UPDATE_RESERVATION_INVALID',
+                        cancelled:legacyDone.status==='update_handoff_aborted'&&legacyPrepared.state==='prepared',
+                        exactBackup:legacyPrepared.backupFingerprint===pending.backupFingerprint&&
+                            JSON.stringify(legacyPrepared.encryptedBackup)===JSON.stringify(pending.encryptedBackup),
+                        sourceUnchanged:await fingerprint(await store.read())===beforeHash};
+                    const locked=await reserveUpdateHandoff(args());
                     const next={...before,revision:before.revision+1};
                     const expected={revision:before.revision,fingerprint:beforeHash};
                     let blocked=false;try{await store.compareAndSwap(expected,next);}catch(e){blocked=e.code==='WORKSPACE_APP_UPDATE_WRITE_LOCK';}
@@ -560,6 +576,9 @@ try{
                         previousManifest:currentFingerprint,workspaceSchema:1,token:journalRecord.reservation.token,state:'probation',bootDeadline:Date.now()+180000};
                     const transition=(prior,next,token=pointer.token)=>store.transitionRehearsalCodePointer({expected,token,prior,next});
                     const begun=await transition(null,pointer);
+                    const forbiddenAbort=await abortUpdateHandoff(args());
+                    const selectedAbortRefused=forbiddenAbort.reason==='SELECTED_UPDATE_REQUIRES_RECOVERY'&&
+                        (await journal.read()).state==='locked'&&(await store.readAppUpdateBarrier())?.token===pointer.token;
                     const candidateRoute=await window.observePinnedRoute('probation');
                     const candidateFull=await observeFull(p.toRelease);
                     const bootReceipt=await readRoutedBootReceipt(indexedDB,pointer.token,p.toRelease);
@@ -594,7 +613,7 @@ try{
                     const rollbackRoute=await window.observePinnedRoute('rolled_back');
                     const incumbentFull=await observeFull(p.fromRelease);
                     const codeOnly=await fingerprint(await store.read())===beforeHash;
-                    const pointerProof={wrongIncumbentRefused:wrongIncumbent.reason==='INCUMBENT_IDENTITY_MISMATCH',
+                    const pointerProof={selectedAbortRefused,wrongIncumbentRefused:wrongIncumbent.reason==='INCUMBENT_IDENTITY_MISMATCH',
                         retained:retained.status==='candidate_staged',begun,duplicateRefused:duplicatePointer===false,
                         prematureReleaseRefused:prematureRelease===false,
                         coldPointer:JSON.stringify(coldPointer)===JSON.stringify(pointer),
@@ -843,7 +862,7 @@ try{
                         staged:staged.status==='candidate_staged',interrupted:interrupted.reason==='UPDATE_HANDOFF_INTERRUPTED',
                         reserved,discardRefused,interrupted2:interrupted2.reason==='UPDATE_HANDOFF_INTERRUPTED',barrierSurvived,
                         locked:locked.status==='update_handoff_locked'&&locked.mayActivate===false,blocked,
-                        interrupted3:interrupted3.reason==='UPDATE_HANDOFF_INTERRUPTED',released,
+                        interrupted3:interrupted3.reason==='UPDATE_HANDOFF_INTERRUPTED',released,legacyAbortProof,
                         noRelock:noRelock.reason==='UPDATE_LOCK_MISSING_ABORT_REQUIRED',
                         aborted:aborted.status==='update_handoff_aborted',exactBefore,saved,
                         staleRefused:stale.reason==='UPDATE_REVIEW_STALE',
@@ -852,8 +871,9 @@ try{
             },{signed,current,pinnedKey,origin,actualInventory,incumbentEnvelope,incumbentInventory,routerApproval:provision.approval});
             assert.deepEqual(proof,{prepared:true,missingRefused:true,staged:true,interrupted:true,reserved:true,discardRefused:true,
                 interrupted2:true,barrierSurvived:true,locked:true,blocked:true,interrupted3:true,released:true,
+                legacyAbortProof:{interrupted:true,durableIntent:true,legacyNoBarrier:true,noRestart:true,cancelled:true,exactBackup:true,sourceUnchanged:true},
                 noRelock:true,aborted:true,exactBefore:true,saved:true,staleRefused:true,noRewind:true,
-                pointerProof:{wrongIncumbentRefused:true,retained:true,begun:true,duplicateRefused:true,prematureReleaseRefused:true,coldPointer:true,
+                pointerProof:{selectedAbortRefused:true,wrongIncumbentRefused:true,retained:true,begun:true,duplicateRefused:true,prematureReleaseRefused:true,coldPointer:true,
                     retainedCold:true,oldCodeVerified:true,rolled:true,codeOnly:true,rollbackPointer:true,
                     candidateRoute:{candidateExecuted:true},rollbackRoute:{incumbentExecuted:true,oldDocumentPinned:true,forgedRefused:true,outsideRefused:true},candidateFull:{exactRelease:true,unversionedRefused:true,mounted:true},
                     incumbentFull:{exactRelease:true,unversionedRefused:true,mounted:true},candidateBootBound:true,

@@ -1,0 +1,32 @@
+name: Focused migration and share contract regression (no publish)
+on:
+  push:
+    branches: ['draft/m3e-numeric-history-after-b926']
+    paths:
+      - '.github/workflows/iron-focused-migration-share.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: iron-focused-migration-share-${{ github.sha }}
+  cancel-in-progress: false
+jobs:
+  focused-contracts:
+    if: github.ref == 'refs/heads/draft/m3e-numeric-history-after-b926'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify exact approved assembly and PI2 calendar contracts independently
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          node --test rewrite-engine/continuous-authority-catalog.test.mjs rewrite-engine/pi2-calendar-screen-contract.test.mjs
+          git diff --exit-code -- index.html sw.js manifest.webmanifest RELEASE_MANIFEST.json BUILD_PROFILE.json modules/App.js

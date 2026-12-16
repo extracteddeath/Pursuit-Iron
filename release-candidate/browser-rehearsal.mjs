@@ -249,6 +249,42 @@ try{
     assert.equal(finalRaw,before.raw);
     console.log('IRON_STARTUP_INTEGRITY_REPAIR',JSON.stringify({tamperedOfflineCodeRefused:true,
         unhealthyBootRecorded:true,exactOnlineRepair:true,workspaceUnchanged:true}));
+    if(secondRoot){
+        const current=JSON.parse(JSON.parse(readFileSync(join(root,'candidate-release.json'),'utf8')).payload);
+        const provision=provisionTrustedRouter({incumbentRoot:root,candidateRoot:secondRoot,
+            publicKey:readFileSync(publicKeyPath),origin,sourceCommit:current.sourceCommit});
+        routeWorker=provision.source;
+        const baseline=await page.evaluate(async approval=>{
+            const {installTrustedRehearsalRouter}=await import('/release-candidate/router-install.mjs');
+            const ordinary=(await fetch(approval.scriptPath)).status;
+            const denied=await installTrustedRehearsalRouter({...approval,scriptDigest:'0'.repeat(64)});
+            const installed=await installTrustedRehearsalRouter(approval);
+            const saved=JSON.parse(localStorage.getItem('iron:isolated-router-approval-v1')||'null');
+            return {ordinaryRefused:ordinary===503,badDigestRefused:denied.reason==='ROUTER_SCRIPT_DIGEST_MISMATCH',
+                installed:installed.status==='router_provisioned'&&!installed.alreadyInstalled,
+                exactApproval:JSON.stringify(saved)===JSON.stringify(approval),baselineMounted:window.__pursuitMounted===true};
+        },provision.approval);
+        assert.deepEqual(baseline,{ordinaryRefused:true,badDigestRefused:true,installed:true,exactApproval:true,baselineMounted:true});
+        await ctx.setOffline(true);
+        await page.close();page=await ctx.newPage();observeFailures(page);
+        await page.goto(origin+'/',{waitUntil:'domcontentloaded'});
+        await bootDiagnostics('provisioned-baseline-offline');await healthReady();
+        assert.equal(new URL(page.url()).pathname,'/');
+        const cold=await page.evaluate(async approval=>{
+            const {installTrustedRehearsalRouter}=await import('/release-candidate/router-install.mjs');
+            const result=await installTrustedRehearsalRouter(approval);
+            const raw=await new Promise((resolve,reject)=>{
+                const q=indexedDB.open('pursuit-iron-rewrite-workspace-v1');
+                q.onsuccess=()=>{const db=q.result,t=db.transaction('workspace','readonly'),r=t.objectStore('workspace').get('current');
+                    t.oncomplete=()=>{db.close();resolve(r.result);};t.onabort=()=>{db.close();reject(t.error);};};
+                q.onerror=()=>reject(q.error);
+            });
+            return {replayed:result.status==='router_provisioned'&&result.alreadyInstalled,raw};
+        },provision.approval);
+        assert.equal(cold.replayed,true);assert.equal(cold.raw,before.raw);
+        console.log('IRON_INSTALLED_BASELINE_PROVISION',JSON.stringify({...baseline,offlineReplay:true,workspaceUnchanged:true}));
+        await ctx.setOffline(false);
+    }
     await ctx.close();
     // A separate synthetic browser origin partition, real Web Lock and real
     // authoritative store. Seed only the fresh synthetic mounted snapshot
@@ -327,7 +363,7 @@ try{
                 return {badDigestRefused:wrong.reason==='ROUTER_SCRIPT_DIGEST_MISMATCH',noUnapprovedInstall:absent,
                     exact:exact.status==='router_provisioned'&&exact.trustId===approval.trustId&&!exact.alreadyInstalled,
                     replay:replay.status==='router_provisioned'&&replay.alreadyInstalled,
-                    changedTrustRefused:changed.reason==='EXISTING_ROUTER_TRUST_CONFLICT'};
+                    changedTrustRefused:changed.reason==='PERSISTED_ROUTER_TRUST_CONFLICT'};
             },provision.approval);
             assert.deepEqual(installed,{badDigestRefused:true,noUnapprovedInstall:true,exact:true,replay:true,changedTrustRefused:true});
             console.log('IRON_TRUSTED_ROUTER_PROVISION',JSON.stringify({...installed,wrongKeyRefused:true,wrongChannelRefused:true}));

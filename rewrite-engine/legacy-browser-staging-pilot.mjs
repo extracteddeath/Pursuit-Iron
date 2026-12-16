@@ -6875,8 +6875,25 @@ try{
                         root.render(reviewElement(RewriteTrainingScreen,{key:'queued-screen',session:queuedScreen}));
                         // React root.render is asynchronous. Do not click the
                         // old Endless screen's still-mounted Program tab.
-                        await wait(()=>host.querySelector('main[aria-busy="false"]')&&
-                            host.textContent.includes('10 weeks')&&host.textContent.includes('No remaining workouts'),'queued screen mounted');
+                        // Continuous completion has a dedicated boundary hero, not
+                        // the fixed-plan "No remaining workouts" empty state.
+                        // Match the new fixture's plan identity before clicking.
+                        const boundary=await wait(()=>{
+                            const hero=host.querySelector('[data-today-continuous-boundary]');
+                            return host.querySelector('main[aria-busy="false"]')&&
+                                hero?.getAttribute('data-active-program-id')===queuedPlanId&&
+                                hero.textContent.includes('Training block complete')&&
+                                host.textContent.includes('10 weeks')&&
+                                [...hero.querySelectorAll('button')].some(b=>b.textContent.trim()==='Review next training block'&&!b.disabled)?hero:null;
+                        },'exact queued continuous boundary mounted');
+                        const boundaryView=await queuedScreen.read();
+                        check(boundaryView.status==='training_screen_ready'&&boundaryView.selectedPlanId===queuedPlanId&&
+                            boundaryView.workspaceRevision===queueBefore.revision&&!boundaryView.view.calendar.next&&
+                            await fingerprint(await queuedStore.read())===queueHash,'exact completed queued screen is read-only');
+                        console.log('REWRITE_LIFECYCLE_QUEUED_BOUNDARY_MOUNTED',JSON.stringify({exactPlan:true,complete:true,readOnly:true}));
+                        // Exercise the actual Program → Coach route and the existing
+                        // separate topology, preference and dose approval journey.
+                        check(boundary.isConnected,'queued boundary still mounted');
                         await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Program');
                         (await wait(()=>button('Open coaching workspace'))).click();
                         const topology=await wait(()=>host.querySelector('[data-queued-topology-review]'),'queued topology panel');

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {rankExercises,recordedRowScope,recordedScopeTrends,civilMonday,readCompleteScopedHistory} from './discovery-trends.mjs';
+import {todayModel} from './today.mjs';
+import {rankExercises,recordedRowScope,recordedScopeTrends,civilMonday,readCompleteScopedHistory,loggerWorkingScope,loggerScopedHistory} from './discovery-trends.mjs';
 const exercise=(id,name,equipment,muscles,extra={})=>({id,name,equipment,muscles,...extra});
 test('exercise search ranks exact compound terms, aliases, custom identity and international names',()=>{
     const a=exercise('db_curl','Dumbbell Curl',['dumbbell'],{biceps:{role:'primary',credit:1}});
@@ -75,4 +76,43 @@ test('scoped history reads beyond 300 without truncation and refuses ambiguous p
     assert.equal((await oldRead).reason,'HISTORY_READ_SUPERSEDED');
     assert.equal(calls,1);assert.deepEqual(newRead.workouts,[rows[356]]);
     console.log('M3E_SCOPED_HISTORY_COMPLETE',JSON.stringify({workouts:r.workouts.length,pages:offsets.length,staleRefused:true,duplicateRefused:true,superseded:true}));
+});
+
+test('Today resumes actual quick workout even with no plan or a different selected program',()=>{
+    const active={workoutId:'quick',issuance:{freestyle:{}},rows:[row(20),{...row(20),status:'pending'},{...row(20),status:'skipped'}]};
+    const quick={status:'training_screen_selection_required',library:[],freestyleView:{activeWorkout:active}};
+    const m=todayModel(quick);
+    assert.equal(m.state,'resume');assert.equal(m.title,'Quick workout');
+    assert.equal(m.dose,'1 of 2 working sets logged');
+    const plan={weeks:[{id:'a',sessions:[{dayId:'upper',label:'Upper day'}]},{id:'b',sessions:[{dayId:'lower',label:'Lower day'}]}]};
+    const ready={...quick,status:'training_screen_ready',view:{plan,nextSession:{session:{label:'Lower day'}}}};
+    assert.equal(todayModel(ready).title,'Quick workout');
+    assert.equal(todayModel({...ready,freestyleView:null,view:{...ready.view,activeWorkout:{...active,issuance:{weekId:'a',dayId:'upper'}}}}).title,'Upper day');
+    assert.equal(todayModel({status:'training_screen_selection_required',library:[]}).state,'select');
+});
+test('Today delegates load history to issuance review instead of guessing first exposure',()=>{
+    const e={exerciseId:'db_curl',slotId:'s',sets:2,prescription:{reps:[8,12],loadStatus:'calibration_or_verified_history_required'}};
+    const p={...e,slotId:'pct',prescription:{...e.prescription,percentageProtocol:{}}};
+    const ses={dayId:'d',intent:'upper',exercises:[e,p]};
+    const planned={id:'w2',blockId:'b',weekInBlock:2,sessions:[ses]};
+    const view={plan:{weeks:[{id:'w1',blockId:'b',status:'completed',sessions:[ses]},planned]},nextSession:{weekId:'w2',absoluteWeek:2,phase:'hypertrophy_accumulation',session:ses},canStart:true};
+    const m=todayModel({status:'training_screen_ready',view});
+    assert.equal(m.state,'start');assert.equal(m.insight.t,'Loads reviewed before training.');
+    assert.equal(m.outline[0].tag,'load review');assert.equal(m.outline[1].tag,'');
+    assert.doesNotMatch(JSON.stringify(m),/first time|First session/);
+    assert.equal(todayModel({status:'training_screen_ready',view:{...view,canStart:false}}).state,'blocked');
+});
+test('logger history and PR evidence use exact working scope and never mix equipment or units',()=>{
+    const lb=row(20),kg=row(10,'kg'),machine=row(99,'lb','machine'),other=row(80,'lb','db','other'),handle=row(50,'lb','db','gym','handle');
+    const scope=recordedRowScope(lb);
+    const pending={...lb,status:'pending',target:{unit:'lb'},actual:null};
+    assert.equal(loggerWorkingScope([lb,pending]),scope);
+    assert.equal(loggerWorkingScope([lb,kg]),null);
+    assert.equal(loggerWorkingScope([lb,machine]),null);
+    const w={workoutId:'w',finishedAt:1000,rows:[lb,kg,machine,other,handle],recapEvidence:{strength:[
+        {scope,estimated1RM:2400},...([kg,machine,other,handle].map(r=>({scope:recordedRowScope(r),estimated1RM:9900})))]}};
+    assert.deepEqual(loggerScopedHistory({workouts:[w],hasMore:false},scope),{best:24,sessions:[{at:1000,rows:[lb]}]});
+    assert.equal(loggerScopedHistory({workouts:[w],hasMore:true},scope).best,null);
+    assert.deepEqual(loggerScopedHistory({workouts:[w],hasMore:false},null),{best:null,sessions:[]});
+    console.log('M3E_LOGGER_EXACT_HISTORY',JSON.stringify({fiveScopes:true,mixedRefused:true,partialPRRefused:true,exactBest:24}));
 });

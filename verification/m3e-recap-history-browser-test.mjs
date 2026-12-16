@@ -290,6 +290,75 @@ try{
     });
     assert.deepEqual(paging,{pages:[0,1,2],workouts:3,exactRecapAvailable:true,globalPRWithheld:true,mixedRefused:true,noWrites:true});
     console.log('M3E_ACTUAL_SCOPED_PAGINATION_INTEGRITY',JSON.stringify(paging));
+    const cacheProof=await page.evaluate(async()=>{
+        const {createBrowserTrainingController}=await import('/rewrite-engine/browser-training-controller.mjs');
+        const {issueWorkout,reduceWorkout}=await import('/rewrite-engine/session-runtime.mjs');
+        const {fingerprint}=await import('/rewrite-engine/plan-operations.mjs');
+        const {store}=globalThis.__dev;
+        const base=await store.read(),original=JSON.stringify(base),w=structuredClone(base);
+        // Actual reducer-issued/completed, disposable history; not seeded
+        // analytics. Preserve the existing real workouts and their receipts.
+        const sample=w.finishedWorkouts[0],row=sample.rows.find(r=>r.kind==='working'&&r.actual);
+        const identity=row.identity,unit=row.actual.unit;
+        const start=Math.max(...w.finishedWorkouts.map(x=>x.finishedAt))+10000;
+        for(let i=0;i<130;i++){
+            let result=issueWorkout({workoutId:'page-stress-'+i,planRevision:'page-stress',issuedAt:start+i*100000,
+                exercises:[{identity:{...identity,slotId:'page-stress-'+i},unit,
+                    progressionContext:{phase:'hypertrophy_accumulation',method:'double',sets:1,reps:[6,10],rir:2},
+                    targets:[{kind:'working',load:20+i%10,reps:6,rir:2,unit,restSeconds:60,owner:'prescription'}]}]});
+            if(result.status!=='session_ready')throw Error(JSON.stringify(result));
+            let state=result.state;
+            for(const [type,extra] of [['complete',{rowId:state.rows[0].id,actual:{load:20+i%10,reps:6,unit,rir:2}}],['finish',{}]]){
+                result=reduceWorkout(state,{id:'page-stress-'+i+'-'+type,workoutId:state.workoutId,type,expectedRevision:state.revision,at:state.lastEventAt+1000,...extra});
+                if(result.status!=='session_ready')throw Error(JSON.stringify(result));state=result.state;
+            }
+            w.finishedWorkouts.push(state);
+        }
+        let saved=structuredClone(w),writes=0;const measures=[];
+        const isolated={read:async()=>structuredClone(saved),compareAndSwap:async()=>{writes++;throw Error('Read-only');}};
+        const control=createBrowserTrainingController(isolated,{historyReadMetrics:m=>measures.push(m)});
+        const cold=createBrowserTrainingController(isolated);
+        const hashStart=performance.now();await fingerprint(saved);const canonicalHashMs=performance.now()-hashStart;
+        const q={filter:{exerciseId:identity.exerciseId},limit:50};
+        const pages=[],times=[];
+        for(const offset of [0,50,100]){
+            const t=performance.now(),p=await control.readHistory({...q,offset});times.push(performance.now()-t);
+            if(p.status!=='training_history_ready')throw Error(JSON.stringify(p));
+            pages.push(p);
+        }
+        const repeat=await control.readHistory(q),expected=await cold.readHistory(q);
+        const equal=JSON.stringify(repeat)===JSON.stringify(expected)&&JSON.stringify(repeat)===JSON.stringify(pages[0]);
+        const detached=structuredClone(repeat);repeat.workouts[0].recapEvidence.records.groups.push({fake:true});
+        const clean=await control.readHistory(q);
+        const cleanEqual=JSON.stringify(clean)===JSON.stringify(detached);
+        const selected=pages[0].workouts[0].workoutId;
+        const other=saved.finishedWorkouts.find(x=>x.workoutId!==selected);
+        const reordered=Object.fromEntries(Object.entries(other).reverse());
+        saved.finishedWorkouts[saved.finishedWorkouts.indexOf(other)]=reordered;
+        const reorderedResult=await control.readHistory({filter:{workoutId:selected}});
+        const reorderRefused=reorderedResult.status==='training_history_ready'&&reorderedResult.workouts[0].recapEvidence.records.available===false;
+        saved=structuredClone(w);
+        const corrupt=saved.finishedWorkouts.find(x=>x.workoutId!==selected);
+        corrupt.rows.find(x=>x.actual).actual.reps+=1;
+        const invalid=await control.readHistory({filter:{workoutId:selected}});
+        const invalidRepeat=await control.readHistory({filter:{workoutId:selected}});
+        saved=structuredClone(w);
+        const restored=await control.readHistory(q);
+        return {actualAdded:130,total:pages[0].total,counts:pages.map(p=>p.workouts.length),
+            firstThree:measures.slice(0,3),canonicalHashMs,times,
+            passes:measures.map(m=>m.globalReplayPasses),exact:equal,detached:cleanEqual,
+            originalAuthority:pages[0].workouts.every(x=>x.recapEvidence.records.available),
+            reorderRefused,corruptRefused:invalid.status==='training_history_ready'&&invalid.workouts[0].recapEvidence.records.available===false,
+            negativeCacheExact:JSON.stringify(invalid)===JSON.stringify(invalidRepeat),restored:JSON.stringify(restored)===JSON.stringify(pages[0]),
+            writes,noOriginalMutation:original===JSON.stringify(await store.read())};
+    });
+    assert.equal(cacheProof.actualAdded,130);assert.ok(cacheProof.total>=130);
+    assert.deepEqual(cacheProof.counts.slice(0,2),[50,50]);assert.ok(cacheProof.counts[2]>=30);
+    assert.deepEqual(cacheProof.passes,[1,0,0,0,0,1,1,0,1]);
+    for(const k of ['exact','detached','originalAuthority','reorderRefused','corruptRefused','negativeCacheExact','restored','noOriginalMutation'])
+        assert.equal(cacheProof[k],true,k+': '+JSON.stringify(cacheProof));
+    assert.equal(cacheProof.writes,0);
+    console.log('M3E_EXACT_HISTORY_RECORD_CACHE',JSON.stringify(cacheProof));
 
     // Actual three finished quick workouts, no selected program: the
     // existing Progress model must show all six recorded working sets,

@@ -487,9 +487,9 @@ function sharedStock(workspace,scope,selection){
         Object.keys(groupIdentities[i]).some(k=>b.identity[k]!==groupIdentities[i][k])))return null;
     return {groupIdentities,inventory,gymLabel:first.gymLabel,equipmentLabel:first.equipmentLabel};
 }
-export function createBrowserTrainingController(store,{legacyMigration=null,originalRecovery=null}={}){
+export function createBrowserTrainingController(store,{legacyMigration=null,originalRecovery=null,historyReadMetrics=null}={}){
     // One immutable snapshot result; no persistent cache or approval authority.
-    let topologyDiscoveryCache=null,loggerHistoryCache=null;
+    let topologyDiscoveryCache=null,loggerHistoryCache=null,historyRecordCache=null;
     if(typeof store?.read!=='function'||typeof store?.compareAndSwap!=='function')
         throw new Error('REWRITE_WORKSPACE_STORE_REQUIRED');
     // Bind the source and origin owner at construction; a screen command
@@ -1281,10 +1281,40 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             // Historical PRs must use the complete replayed record, never
             // the filtered page or the current workout alone. Keep History
             // usable when record authority is unavailable.
-            const recapHistory=filtered.length?reviewScheduledPerformance(w,{requireExactHistory:true}):null;
+            // Strict replay compares ordered JSON materialization; the general
+            // canonical fingerprint sorts object keys. Bind this read-local
+            // cache to ordered saved bytes so even a property reorder cannot
+            // reuse authority from an earlier exact replay.
+            const measure=typeof historyReadMetrics==='function';
+            const hashStart=measure?performance.now():0;
+            const bytes=new TextEncoder().encode(JSON.stringify(w));
+            const digest=await crypto.subtle.digest('SHA-256',bytes);
+            const historySnapshot=Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('');
+            const hashMs=measure?performance.now()-hashStart:0;
+            const reviewStart=measure?performance.now():0;
+            let globalReplayPasses=0,cacheHit=false,recapHistory=null;
+            const page=filtered.slice(offset,offset+limit);
+            if(page.length){
+                if(historyRecordCache?.snapshotKey===historySnapshot){
+                    recapHistory=historyRecordCache;cacheHit=true;
+                }else{
+                    const perf=reviewScheduledPerformance(w,{requireExactHistory:true});
+                    globalReplayPasses=1;
+                    const eventsByWorkout=new Map();
+                    if(perf.status==='performance_review')for(const e of perf.events){
+                        const events=eventsByWorkout.get(e.workoutId)??[];
+                        events.push(e);eventsByWorkout.set(e.workoutId,events);
+                    }
+                    // One controller-local snapshot; no workout replay states,
+                    // persistent index, or approval authority retained.
+                    recapHistory={snapshotKey:historySnapshot,available:perf.status==='performance_review',eventsByWorkout};
+                    historyRecordCache=recapHistory;
+                }
+            }
+            const globalReviewMs=measure?performance.now()-reviewStart:0;
             const recapUnmatched=(w.coachingReceipts??[]).filter(r=>!ids.has(r.workoutId));
             const recapUnknown=referenceOnlyHistoryCoverage(w).unknown;
-            for(const snapshot of filtered.slice(offset,offset+limit)){
+            for(const snapshot of page){
                 const r=restoreWorkout(snapshot);
                 if(r.status!=='session_ready'||r.state.status!=='finished'||JSON.stringify(r.state)!==JSON.stringify(snapshot))
                     return refused('FINISHED_WORKOUT_REPLAY_REQUIRED');
@@ -1302,7 +1332,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                 const recapPerformance=receiptReview.status==='receipts_ready'?reviewPerformanceReceipts(
                     receiptReview.receipts.map(receipt=>({...receipt,...performanceComparisonContext(state,receipt)})),
                     {includeStrengthEvidence:true}):null;
-                const recapPR=recapHistory?.status==='performance_review'?reviewPRNotifications({events:recapHistory.events,workoutId:state.workoutId,
+                const recapPR=recapHistory?.available?reviewPRNotifications({events:recapHistory.eventsByWorkout.get(state.workoutId)??[],workoutId:state.workoutId,
                     unmatchedReceipts:recapUnmatched,unknownHistoricalCoverage:recapUnknown}):null;
                 const recapEvidence={duration:duration?{durationMs:duration.durationMs,incomplete:duration.durationIncomplete}:null,
                     records:recapPR?.status==='pr_notifications_ready'?{available:true,withheld:recapPR.withheldEventIds.length,
@@ -1323,7 +1353,8 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             }
             const archive=await readArchivedLegacyHistory(w,{offset:archiveOffset,limit,includeProgramIndex:true,...(archiveProgramId?{programId:archiveProgramId}:{})});
             if(archive.status!=='archived_history_ready')return archive;
-            return {status:'training_history_ready',workspaceRevision:w.revision,historySnapshot:await fingerprint(w),
+            if(measure)historyReadMetrics({snapshotBytes:bytes.byteLength,hashMs,globalReviewMs,globalReplayPasses,cacheHit,pageReplays:page.length});
+            return {status:'training_history_ready',workspaceRevision:w.revision,historySnapshot,
                 workouts,total:filtered.length,allTotal:snapshots.length,offset,limit,hasMore:offset+limit<filtered.length,
                 filter:{from,to,planId,...(exerciseId?{exerciseId}:{}),...(workoutId?{workoutId}:{}),...(equipmentScope?{equipmentScope}:{})},historyPlans,historyExercises:[...movementIndex.values()],
                 // The unique recorded scopes also allow choosing exercise and equipment

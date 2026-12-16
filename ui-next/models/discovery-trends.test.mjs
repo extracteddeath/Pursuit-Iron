@@ -165,3 +165,18 @@ test('weekly volume uses exact dated sessions, archived dose, skipped sessions a
     assert.deepEqual(volumeWindow('2026-11-02',2),{from:'2026-10-26',to:'2026-11-02',weeks:['2026-10-26','2026-11-02']});
     console.log('M3E_EXACT_WEEKLY_VOLUME',JSON.stringify({planned:[null,12,6,10],actual:[0,9,0,7],extra:[0,0,4,3],knownZero:true,flexibleUnknown:true,partialRefused:true}));
 });
+
+test('Today discloses exact missed-session and preferred recovery-gap signals without diagnosing readiness',()=>{
+    const session={dayId:'d',intent:'upper',exercises:[{slotId:'s',exerciseId:'db_curl',sets:2,prescription:{reps:[8,12]}}]};
+    const week={id:'w',blockId:'b',weekInBlock:1,sessions:[session]};
+    const view={plan:{weeks:[week]},nextSession:{weekId:'w',absoluteWeek:1,phase:'hypertrophy_accumulation',session},canStart:false,
+        calendar:{today:'2026-12-16',mode:'strict',next:{date:'2026-12-14'},missed:[{id:'a'},{id:'b'}]}};
+    const blocked=todayModel({status:'training_screen_ready',view});
+    assert.equal(blocked.state,'blocked');assert.equal(blocked.insight.t,'Schedule review needed.');
+    assert.match(blocked.insight.d,/2 overdue sessions/);
+    const flexible=todayModel({status:'training_screen_ready',view:{...view,canStart:true,calendar:{today:'2026-12-16',mode:'flexible',next:{date:null},missed:[],
+        recoveryAdvisory:{reason:'SHORT_RECOVERY_INTERVAL',daysSincePrevious:0,preferredGapDays:1}}}});
+    assert.equal(flexible.state,'start');assert.equal(flexible.insight.t,'Short scheduled recovery interval.');
+    assert.match(flexible.insight.d,/0 days.*preferred gap 1 day/);
+    console.log('M3E_TODAY_SCHEDULE_ADVISORY',JSON.stringify({missed:2,flexibleGap:0,preferredGap:1,canStartPreserved:true}));
+});

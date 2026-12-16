@@ -839,6 +839,24 @@ try{
                     const finishedHealthy=await recoverRehearsalStartup(settleArgs());
                     const healthySelection=await store.readRehearsalCodePointer();
                     const healthyArchive=await journal.readArchive(healthyPointer.token);
+                    await reopen();
+                    const {verifyArchivedUpdateBackup}=await import('/release-candidate/update-safety.mjs');
+                    const historical=await verifyArchivedUpdateBackup({store,journal,token:failedPointer.token});
+                    const recent=await verifyArchivedUpdateBackup({store,journal,token:healthyPointer.token});
+                    const damaged=await verifyArchivedUpdateBackup({store,token:failedPointer.token,journal:{...journal,
+                        readArchive:async token=>{const x=await journal.readArchive(token);
+                            return {...x,record:{...x.record,encryptedBackup:x.record.encryptedBackup+' '}};}}});
+                    const absentKey=await verifyArchivedUpdateBackup({store,token:failedPointer.token,
+                        journal:{...journal,readArchiveDeviceKey:async()=>null}});
+                    const wrongKey=await verifyArchivedUpdateBackup({store,token:failedPointer.token,
+                        journal:{...journal,readArchiveDeviceKey:()=>journal.readArchiveDeviceKey(healthyPointer.token)}});
+                    const archiveAuditProof={historicalVerified:historical.status==='archived_update_backup_verified'&&
+                            historical.sourceRevision<historical.currentRevision&&historical.mayRestore===false,
+                        recentVerified:recent.status==='archived_update_backup_verified'&&recent.sourceFingerprint===trainingFingerprint,
+                        damagedRefused:damaged.reason==='ARCHIVED_UPDATE_SCOPE_CONFLICT',
+                        absentKeyRefused:absentKey.reason==='ARCHIVED_UPDATE_AUDIT_FAILED',
+                        wrongKeyRefused:wrongKey.reason==='ARCHIVED_UPDATE_AUDIT_FAILED',
+                        sourceUnchanged:await fingerprint(await store.read())===trainingFingerprint};
                     const terminalProof={failedApp,failedReceipt:failedReceipt?.state==='failed',
                         failedRollback:failedSettlement.status==='startup_rollback_boot_required'&&failedSettlement.reason==='BOOT_FAILED',
                         recoveredApp,earlyBootGate,interruptedArchive:interruptedArchive.reason==='TERMINAL_SELECTION_INTERRUPTED',
@@ -848,7 +866,7 @@ try{
                         finishedHealthy:finishedHealthy.status==='selection_finished',
                         healthyBackupRetained:healthyArchive?.selection.state==='healthy'&&!!healthyArchive.record.encryptedBackup,
                         pendingCleared:await journal.read()===null,barrierCleared:await store.readAppUpdateBarrier()===null,
-                        trainingUnchanged:await fingerprint(await store.read())===trainingFingerprint,workoutProof,activationProof,abortProof};
+                        trainingUnchanged:await fingerprint(await store.read())===trainingFingerprint,workoutProof,activationProof,abortProof,archiveAuditProof};
 
                     const repeatedProof={cleared:cleared.status==='prepared_update_discarded',
                         freshPrepared:freshPrepared.status==='app_update_prepared',freshLocked:freshLocked.status==='update_handoff_locked',
@@ -884,7 +902,7 @@ try{
                     finishedHealthy:true,healthyBackupRetained:true,pendingCleared:true,barrierCleared:true,trainingUnchanged:true,
                     workoutProof:{started:true,finished:true,workingSets:2,replay:true,exactReceipts:true,priorHistoryPreserved:true,noActiveWorkout:true,revisionAdvanced:true},
                     activationProof:{declineRefused:true,unapprovedUnchanged:true,forgedRouterRefused:true,forgedUnchanged:true,exactPending:true,exactSource:true,durableBarrier:true,
-                        interruptionProof:{pendingReview:{reviewVisible:true,trainingRefused:true},reviewNoWrites:true,beforeRefused:true,beforeSelectionUnchanged:true,lockedBefore:true,afterResponseLost:true,replayed:true,exactPointer:true,exactJournal:true,exactBarrier:true}},abortProof:{reserved:true,declineRefused:true,forgedRefused:true,unapprovedAbortUnchanged:true,reservedCancelled:true,locked:true,staleRefused:true,interrupted:true,noBarrierAfterAbort:true,noRestart:true,cancelApp:{noTraining:true,activationRefused:true,exactIncumbent:true},backupRetained:true,exactSource:true,exactSelection:true,barrierCleared:true}}});
+                        interruptionProof:{pendingReview:{reviewVisible:true,trainingRefused:true},reviewNoWrites:true,beforeRefused:true,beforeSelectionUnchanged:true,lockedBefore:true,afterResponseLost:true,replayed:true,exactPointer:true,exactJournal:true,exactBarrier:true}},abortProof:{reserved:true,declineRefused:true,forgedRefused:true,unapprovedAbortUnchanged:true,reservedCancelled:true,locked:true,staleRefused:true,interrupted:true,noBarrierAfterAbort:true,noRestart:true,cancelApp:{noTraining:true,activationRefused:true,exactIncumbent:true},backupRetained:true,exactSource:true,exactSelection:true,barrierCleared:true},archiveAuditProof:{historicalVerified:true,recentVerified:true,damagedRefused:true,absentKeyRefused:true,wrongKeyRefused:true,sourceUnchanged:true}}});
             console.log('IRON_INTERRUPTED_UPDATE_HANDOFF',JSON.stringify(proof));
             const readRaw=()=>harness.evaluate(()=>new Promise((resolve,reject)=>{
                 const q=indexedDB.open('pursuit-iron-rewrite-workspace-v1');

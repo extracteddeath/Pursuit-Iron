@@ -110,8 +110,9 @@ export function selectCoachPhase({plan,receipts,asOf,finishedWorkouts}={}){
         if(w.phase!==exit.phase)break;
         productiveWeeks++;
     }
-    if(productiveWeeks<strategy.weeksByPhase[exit.phase])
-        return refuse('MINIMUM_PHASE_DURATION_NOT_MET');
+    const requiredWeeks=strategy.weeksByPhase[exit.phase];
+    if(productiveWeeks<requiredWeeks)
+        return refuse('MINIMUM_PHASE_DURATION_NOT_MET',{phase:exit.phase,productiveWeeks,requiredWeeks,remainingWeeks:requiredWeeks-productiveWeeks});
     const assessment=assessContinuousCoaching({plan,receipts,asOf,finishedWorkouts});
     // Chronology belongs to the shared assessment. Retain the public
     // phase-specific refusal code while exposing the common evidence cause.

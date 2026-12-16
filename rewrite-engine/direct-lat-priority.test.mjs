@@ -386,3 +386,34 @@ test('Coach counts completed productive weeks against explicitly reviewed phase 
     assert.equal(renewal.mayAutoApply,false);assert.equal(writes,0);assert.deepEqual(w,before);
     console.log('M3E_COACH_REVIEWED_PHASE_DURATION',JSON.stringify({actualWorkouts:4,...r.detail,sourceBound:true,noWrites:true,mayAutoApply:false}));
 });
+
+test('premium what-if uses actual finite batch audits, never commits or returns an approval token',async()=>{
+    const {construction:make,preferences,accept}=await import('./volume-experiment-pilot.mjs');
+    const {createBrowserTrainingController}=await import('./browser-training-controller.mjs');
+    const {createTrainingScreenSession}=await import('./browser-training-screen.mjs');
+    const empty={revision:0,plans:[],history:[],coachingReceipts:[],finishedWorkouts:[],activeWorkout:null};
+    const made=await reviewPlanOperation(empty,{operation:'create_cycle',expectedWorkspaceRevision:0,targetPolicyVersion:'rewrite-v1',
+        newPlanId:'premium-scenario',preferences,construction:make('editor',2),calendar:{},recordConstructionRecipe:true});
+    assert.equal(made.status,'operation_review');const applied=await accept(empty,made);assert.equal(applied.status,'operation_applied_for_persistence');
+    const w=applied.workspace,baseline=structuredClone(w),p=w.plans[0];let writes=0,reads=0;
+    const store={read:async()=>{reads++;return structuredClone(w);},compareAndSwap:async()=>{writes++;return false;}};
+    const session=createTrainingScreenSession(createBrowserTrainingController(store),{today:()=> '2026-12-16',
+        clock:()=>({wallMs:Date.parse('2026-12-16T12:00Z'),timebaseId:'premium-scenario',elapsedMs:0}),newId:()=> 'premium-scenario-1'});
+    const screen=await session.read();
+    const steps=p.weeks.map(week=>({operation:'edit_program_rest',restEdit:{weekId:week.id,dayId:'upper',slotId:'upper:db_curl',restSeconds:105}}));
+    const result=await session.readProgramScenario({workspaceRevision:screen.workspaceRevision,steps});
+    assert.equal(result.status,'program_scenario_ready',JSON.stringify(result));assert.equal(result.weeks.length,2);
+    assert.equal(result.evidence,'engine_reviewed_planned_audits');assert.equal(result.mayAutoApply,false);
+    assert.equal(result.requiresFreshReview,true);assert.ok(!Object.hasOwn(result,'approvalFingerprint')&&!Object.hasOwn(result,'proposal'));
+    assert.ok(result.weeks.every(x=>x.delta.workingSets===0&&x.delta.auditedPlannedSeconds===45&&
+        Object.values(x.delta.directMilliSets).every(n=>n===0)));
+    assert.equal(writes,0);assert.deepEqual(w,baseline);
+    const invalid=await session.readProgramScenario({workspaceRevision:screen.workspaceRevision,steps:[{...steps[0],restEdit:{...steps[0].restEdit,restSeconds:999}}]});
+    assert.notEqual(invalid.status,'program_scenario_ready');assert.equal(writes,0);
+    const stale=await session.readProgramScenario({workspaceRevision:screen.workspaceRevision-1,steps});
+    assert.notEqual(stale.status,'program_scenario_ready');
+    const review=await session.reviewPlanSettings({workspaceRevision:screen.workspaceRevision,kind:'edit_program_batch',batchEdits:steps});
+    assert.equal(review.status,'operation_review');assert.deepEqual(review.proposal.diff,result.changes);
+    assert.ok(review.approvalFingerprint);assert.equal(writes,0);assert.deepEqual(w,baseline);
+    console.log('M3E_PREMIUM_PROGRAM_SCENARIO',JSON.stringify({weeks:result.weeks.map(x=>({week:x.absoluteWeek,delta:x.delta})),sameActualReview:true,noApprovalToken:true,invalidRefused:true,staleRefused:true,writes}));
+});

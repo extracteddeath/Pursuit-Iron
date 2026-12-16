@@ -45,11 +45,11 @@ export async function completeVolumeFixtureWorkout(workspace,today,workoutId,bas
     }
     await event('finish');return w;
 }
-export async function createVolumeFixtureBaseline(initial={revision:0,plans:[]},persist=async()=>{}){
-    const c=construction('h1',1);
+export async function createVolumeFixtureBaseline(initial={revision:0,plans:[]},persist=async()=>{},{reviewedPreferences=preferences}={}){
+    const c=construction('h1',1);c.preferences=structuredClone(reviewedPreferences);
     c.input.phases=Array.from({length:4},(_,i)=>({...structuredClone(c.input.phases[0]),id:'h'+(i+1)}));
     const made=await reviewPlanOperation(initial,{operation:'create_continuous',expectedWorkspaceRevision:initial.revision,targetPolicyVersion:'rewrite-v1',
-        newPlanId:'p1',preferences,configuration:continuousPreset('auto_coach').configuration,construction:c,calendar:{},recordConstructionRecipe:true});
+        newPlanId:'p1',preferences:reviewedPreferences,configuration:continuousPreset('auto_coach').configuration,construction:c,calendar:{},recordConstructionRecipe:true});
     check(made.status==='operation_review',JSON.stringify(made));
     const created=await accept(initial,made);
     check(created.status==='operation_applied_for_persistence',JSON.stringify(created));

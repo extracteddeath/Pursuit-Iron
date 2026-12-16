@@ -1,0 +1,63 @@
+// Read-only exact hypothetical edits. The real review engine remains the
+// sole authority; this projection cannot be committed as an approval.
+import {reviewPlanOperation,restoreSavedConstruction,fingerprint} from './plan-operations.mjs';
+
+const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+const fail=(reason,detail=null)=>({status:'program_scenario_unresolved',reason,detail,mayAutoApply:false});
+const integer=n=>Number.isSafeInteger(n)&&n>=0;
+function plannedAudit(week){
+    const a=week?.audit;
+    if(week?.status!=='planned'||a?.status!=='pass'||!integer(a.workingSets)||
+        !Array.isArray(a.days)||a.days.length!==week.sessions.length||
+        new Set(a.days.map(d=>d.dayId)).size!==a.days.length||
+        !week.sessions.every(s=>a.days.some(d=>d.dayId===s.dayId&&integer(d.seconds)))||
+        !Array.isArray(a.ledgers)||new Set(a.ledgers.map(t=>t.id)).size!==a.ledgers.length||
+        a.ledgers.some(t=>typeof t.id!=='string'||!integer(t.actual)))return null;
+    return {workingSets:a.workingSets,auditedPlannedSeconds:a.days.reduce((n,d)=>n+d.seconds,0),
+        days:a.days.map(d=>({dayId:d.dayId,auditedPlannedSeconds:d.seconds})),
+        directMilliSets:Object.fromEntries(a.ledgers.filter(t=>t.id.startsWith('direct.')).map(t=>[t.id,t.actual]))};
+}
+export async function reviewProgramScenario(workspace,request,catalog){
+    const p=workspace?.plans?.find(x=>x.id===request?.planId&&!x.libraryDisposition);
+    const steps=request?.steps;
+    if(!p||workspace.activeWorkout||workspace.revision!==request.workspaceRevision||p.revision!==request.planRevision||
+        Object.keys(request).sort().join(',')!=='planId,planRevision,steps,workspaceRevision'||
+        !Array.isArray(steps)||steps.length<1||steps.length>32)return fail('EXACT_PROGRAM_SCENARIO_SOURCE_REQUIRED');
+    const fields={edit_program_prescription:'prescriptionEdit',edit_program_rest:'restEdit'};
+    if(steps.some(s=>!fields[s?.operation]||Object.keys(s).sort().join(',')!==[fields[s.operation],'operation'].sort().join(',')||
+        !p.weeks.some(w=>w.id===s[fields[s.operation]]?.weekId&&w.status==='planned')))
+        return fail('EXACT_PROGRAM_SCENARIO_STEP_REQUIRED');
+    if(p.continuous)return fail('FINITE_SCENARIO_SCOPE_REQUIRED');
+    const saved=await restoreSavedConstruction(p,catalog);
+    if(saved.status!=='saved_construction_ready')return fail(saved.reason??'SAVED_CONSTRUCTION_REVIEW_REQUIRED');
+    const operation=steps.length===1?steps[0].operation:'edit_program_batch';
+    const sourceFingerprint=await fingerprint(workspace);
+    const reviewed=await reviewPlanOperation(workspace,{sourcePlanId:p.id,expectedPlanRevision:p.revision,
+        expectedWorkspaceRevision:workspace.revision,targetPolicyVersion:p.policyVersion,catalog:saved.construction.input.catalog,
+        ...(steps.length===1?steps[0]:{operation,batchEdits:steps})});
+    if(reviewed.status!=='operation_review')return fail(reviewed.reason??'PROGRAM_SCENARIO_REVIEW_REQUIRED',structuredClone(reviewed.detail??null));
+    const q=reviewed.proposal,next=q.plan,scope=new Set(steps.map(s=>s[fields[s.operation]].weekId));
+    if(q.workspaceFingerprint!==sourceFingerprint||q.sourcePlanId!==p.id||q.sourcePlanRevision!==p.revision||
+        q.workspaceRevision!==workspace.revision||q.operation!==operation||next.id!==p.id||
+        q.scopeWeekIds?.length!==scope.size||q.scopeWeekIds.some(id=>!scope.has(id))||
+        next.weeks.length!==p.weeks.length||p.weeks.some((w,i)=>w.id!==next.weeks[i].id||(!scope.has(w.id)&&!equal(w,next.weeks[i])))||
+        !equal(p.calendar,next.calendar)||!equal(p.preferences,next.preferences)||q.diff.length!==steps.length)
+        return fail('PROGRAM_SCENARIO_SCOPE_CHANGED');
+    const weeks=[];
+    for(const [i,w] of p.weeks.entries())if(scope.has(w.id)){
+        const before=plannedAudit(w),after=plannedAudit(next.weeks[i]);
+        if(!before||!after)return fail('PROGRAM_SCENARIO_AUDIT_REQUIRED',w.id);
+        const directMilliSets={};
+        // A missing ledger is unknown, never imputed as zero. Only the
+        // audited target keys shared by both plans have a numeric delta.
+        for(const [id,n] of Object.entries(before.directMilliSets))
+            if(Object.hasOwn(after.directMilliSets,id))directMilliSets[id]=after.directMilliSets[id]-n;
+        weeks.push({weekId:w.id,absoluteWeek:w.absoluteWeek,phase:w.phase,before,after,
+            delta:{workingSets:after.workingSets-before.workingSets,
+                auditedPlannedSeconds:after.auditedPlannedSeconds-before.auditedPlannedSeconds,directMilliSets}});
+    }
+    return {status:'program_scenario_ready',workspaceRevision:workspace.revision,planId:p.id,planRevision:p.revision,
+        evidence:'engine_reviewed_planned_audits',durationMeaning:'audited_plan_estimate_not_observed_duration',
+        muscleCoverage:'audited_direct_target_ledgers_only',weeks,changes:structuredClone(q.diff),
+        protectedWeeksUnchanged:true,mayAutoApply:false,requiresFreshReview:true};
+}

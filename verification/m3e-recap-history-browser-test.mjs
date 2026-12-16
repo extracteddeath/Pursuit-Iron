@@ -897,7 +897,7 @@ try{
     }catch(error){journeyFailures.push('continuous Coach proposal: '+String(error));console.error('M3E_CONTINUOUS_PROPOSAL_FAILURE',String(error),error.stack);
         console.error('M3E_CONTINUOUS_PROPOSAL_DIAGNOSTIC',JSON.stringify(await page.evaluate(()=>{
             const d=globalThis.__actualProposal,r=d?.read()?.last;return {status:r?.status,reason:r?.reason,action:r?.action,volume:r?.volumeEvidence?.status,text:d?.host?.innerText.slice(-3500)};
-        }))));}
+        })));}
     finally{await page.evaluate(()=>{const d=globalThis.__actualProposal;if(d){d.root.unmount();d.host.remove();}});}
 
     if(journeyFailures.length)throw Error(journeyFailures.join('\n'));

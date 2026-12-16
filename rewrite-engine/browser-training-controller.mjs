@@ -19,6 +19,7 @@ import {exportSharedWeek,decodeSharedWeek,exportSharedCycle,decodeSharedCycle} f
 import {projectStrengthProfile} from './strength-profile.mjs';
 import {projectStrengthStandards,projectStrengthStandardsTrend,projectStrengthScoreAttribution} from './strength-standards.mjs';
 import {reviewPlanComparison} from './plan-comparison.mjs';
+import {reviewProgramScenario} from './program-scenario.mjs';
 import {reviewPlateLoading,resolveLoadInventory} from './load-inventory.mjs';
 import {effectiveEquipmentSwitches} from './equipment-switch.mjs';
 import {createEncryptedWorkspaceBackup,reviewWorkspaceRestore,restoreWorkspaceBackup} from './workspace-backup.mjs';
@@ -1719,6 +1720,14 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             }
             return {status:'program_prescription_fit_ready',workspaceRevision:w.revision,planRevision:p.revision,
                 planId:p.id,results,independentWeeks:true,mayAutoApply:false};
+        },
+        async readProgramScenario(request={}){
+            request=clone(request);
+            const w=await store.read(),source=await fingerprint(w);
+            const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
+            const result=await reviewProgramScenario(w,request,EXERCISES);
+            if(await fingerprint(await store.read())!==source)return refused('PROGRAM_SCENARIO_SOURCE_CHANGED');
+            return result;
         },
         async reviewPlan(request){request=clone(request);return reviewPlanOperation(await store.read(),request);},
         async reviewLibraryDisposition({workspaceRevision,planId,planRevision,action}={}){

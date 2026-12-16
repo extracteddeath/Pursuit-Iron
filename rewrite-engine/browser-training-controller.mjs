@@ -1,3 +1,4 @@
+import {exportReferenceHistoryCsv,exportBodyCsv,exportVerifiedHistoryCsv} from './csv-data-export.mjs';
 import {reviewScheduledPercentageDiscovery} from './scheduled-workout.mjs';
 import {verifiedPercentageLateEntry,verifiedUnissuedFirstWeekSlot} from './percentage-omission.mjs';
 import {reviewProgramIntegrity} from './program-integrity.mjs';
@@ -1798,6 +1799,32 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
         async reviewCsvHistoryImport(request){return reviewCsvHistoryImport(await store.read(),clone(request));},
         async acceptCsvHistoryImport(args){return commitCsvHistoryImport(store,clone(args));},
         async readCsvHistoryImports(request){return readCsvHistoryImports(await store.read(),clone(request));},
+        async readCsvExport({workspaceRevision,scope,asOf,timeZone='UTC'}={}){
+            const initial=await store.read();
+            if(initial.revision!==workspaceRevision)return refused('CSV_EXPORT_VIEW_STALE');
+            const initialFingerprint=await fingerprint(initial);
+            let result;
+            if(scope==='reference_history')result=await exportReferenceHistoryCsv(initial,{workspaceRevision});
+            else if(scope==='body_observations')result=await exportBodyCsv(initial,{workspaceRevision,asOf});
+            else if(scope==='verified_workout_history'){
+                const workouts=[];
+                let offset=0,historyPlans=[],total=null;
+                do{
+                    const page=await this.readHistory({offset,limit:50,timeZone});
+                    if(page.status!=='training_history_ready')return page;
+                    if(page.workspaceRevision!==workspaceRevision||total!==null&&page.total!==total||
+                        page.total>50000||page.offset!==offset)return refused('CSV_EXPORT_VIEW_STALE_OR_LIMIT');
+                    total=page.total;historyPlans=page.historyPlans;workouts.push(...page.workouts);
+                    offset+=page.workouts.length;
+                    if(page.hasMore&&!page.workouts.length)return refused('CSV_EXPORT_HISTORY_PAGE_INCOMPLETE');
+                    if(!page.hasMore)break;
+                }while(offset<total);
+                if(workouts.length!==total)return refused('CSV_EXPORT_HISTORY_PAGE_INCOMPLETE');
+                result=await exportVerifiedHistoryCsv({workspaceRevision,workouts,historyPlans});
+            }else return refused('CSV_EXPORT_SCOPE_REQUIRED');
+            const after=await store.read();
+            return after.revision===workspaceRevision&&await fingerprint(after)===initialFingerprint?result:refused('CSV_EXPORT_VIEW_STALE');
+        },
         async reviewFinishedWorkoutRemovalPreflight(request){
             const w=await store.read(),{EXERCISES:catalog}=await import('../modules/next-engine/exercise-db.js');
             const result=await reviewFinishedWorkoutRemovalPreflight(w,catalog,clone(request));

@@ -74,7 +74,16 @@ try{
     });
     assert.equal(proof.exact,true);assert.equal(proof.sets,2);assert.deepEqual(proof.week,proof.expected);
     assert.equal(proof.missing,'HISTORY_WORKOUT_UNAVAILABLE');assert.equal(proof.unchanged,true);
-    await page.waitForFunction(()=>document.querySelector('[data-route="Recap"]')&&document.body.textContent.includes('2/2'),{timeout:120000});
+    try{
+        await page.waitForFunction(()=>document.querySelector('[data-route="Recap"]')&&document.body.textContent.includes('2/2'),{timeout:120000});
+    }catch(error){
+        console.error('M3E_RECAP_MOUNT_DIAGNOSTIC',JSON.stringify(await page.evaluate(()=>({
+            route:document.querySelector('[data-ui-next]')?.getAttribute('data-route'),
+            screenStatus:globalThis.__nx?.screen?.status,hasPlanView:!!globalThis.__nx?.screen?.view,
+            actualBoard:!!document.querySelector('.b-Recap,.b-RecapTablet'),text:document.body.textContent.slice(0,900)
+        }))));
+        throw error;
+    }
     assert.deepEqual(proof.volume,{v:'460',l:'lb × reps'});
     console.log('M3E_EXACT_RECAP',JSON.stringify({...proof,actualBoard:true}));
     // Same actual finished source; no invented routine or copied history.

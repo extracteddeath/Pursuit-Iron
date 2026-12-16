@@ -1085,7 +1085,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
         },
         async readPerformanceDashboard({scope=null,volumeAsOf=null,catalog=null,overviewAsOf=null,timeZone='UTC'}={}){
             const w=await store.read();
-            const performance=reviewScheduledPerformance(w,{includeStrengthEvidence:true,includeRecency:true});
+            const performance=reviewScheduledPerformance(w,{includeStrengthEvidence:true,includeRecency:true,requireExactHistory:true});
             if(performance.status!=='performance_review')return performance;
             const profileIndex=trainingProfileIndex(w.profileEvents);
             if(profileIndex.status!=='training_profile_index_ready')return profileIndex;
@@ -1151,7 +1151,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
         },
         async readStrengthDashboard({asOf,timeZone,catalog,displayUnit,liftSelections={},standardSelections={},equivalentScopes=[]}={}){
             const w=await store.read(),finished=w.finishedWorkouts??[];
-            const performance=reviewScheduledPerformance(w,{includeStrengthEvidence:true});
+            const performance=reviewScheduledPerformance(w,{includeStrengthEvidence:true,requireExactHistory:true});
             if(performance.status!=='performance_review')return performance;
             const profile=readTrainingProfile(w,asOf);
             if(profile.status!=='training_profile_ready')return profile;
@@ -2139,7 +2139,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
         async savedStrengthStandards(request){
             const w=await store.read(),r=savedStrengthOptions(w,clone(request));
             if(r.status!=='saved_strength_options_ready')return r;
-            const performance=reviewScheduledPerformance(w,{includeStrengthEvidence:true});
+            const performance=reviewScheduledPerformance(w,{includeStrengthEvidence:true,requireExactHistory:true});
             if(performance.status!=='performance_review')return performance;
             if(performance.strengthEvidence.some(e=>e.completedAt>request.asOf))return refused('STRENGTH_PROFILE_TIME_PRECEDES_HISTORY');
             const view=projectStrengthStandards(performance,r.options);
@@ -2151,15 +2151,15 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             if(historical?.at>=request.asOf)return refused('HISTORICAL_SCORE_MUST_PRECEDE_CURRENT_PROFILE');
             const weight=reviewHistoricalBodyWeight(w,clone(historical));
             if(weight.status!=='historical_bodyweight_ready')return weight;
-            const performance=reviewScheduledPerformance(w,{includeStrengthEvidence:true});
+            const performance=reviewScheduledPerformance(w,{includeStrengthEvidence:true,requireExactHistory:true});
             if(performance.status!=='performance_review')return performance;
             if(performance.strengthEvidence.some(e=>e.completedAt>request.asOf))return refused('STRENGTH_PROFILE_TIME_PRECEDES_HISTORY');
             const view=projectStrengthScoreAttribution(performance,r.options,{at:weight.at,bodyWeight:weight.bodyWeight});
             return {...view,profileProvenance:r.provenance,historicalWeightProvenance:weight};
         },
-        async strengthStandardsTrend(options){return projectStrengthStandardsTrend(reviewScheduledPerformance(await store.read(),{includeStrengthEvidence:true}),clone(options));},
-        async strengthScoreAttribution(options,historical){return projectStrengthScoreAttribution(reviewScheduledPerformance(await store.read(),{includeStrengthEvidence:true}),clone(options),clone(historical));},
-        async strengthStandards(options){return projectStrengthStandards(reviewScheduledPerformance(await store.read(),{includeStrengthEvidence:true}),clone(options));},
+        async strengthStandardsTrend(options){return projectStrengthStandardsTrend(reviewScheduledPerformance(await store.read(),{includeStrengthEvidence:true,requireExactHistory:true}),clone(options));},
+        async strengthScoreAttribution(options,historical){return projectStrengthScoreAttribution(reviewScheduledPerformance(await store.read(),{includeStrengthEvidence:true,requireExactHistory:true}),clone(options),clone(historical));},
+        async strengthStandards(options){return projectStrengthStandards(reviewScheduledPerformance(await store.read(),{includeStrengthEvidence:true,requireExactHistory:true}),clone(options));},
         async exportSharedWeek({planId,weekId,title}={}){
             const w=await store.read();return exportSharedWeek(w.plans.find(p=>p.id===planId),weekId,title);
         },

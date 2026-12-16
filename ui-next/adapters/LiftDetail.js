@@ -36,7 +36,7 @@ export class LiftDetailAdapter extends Adapter{
         const chip=(t,on,pick)=>({t:(on?'✓ ':'')+t,on:on?'true':'false',r:on?'12px':'999px',bg:on?'var(--p)':'var(--sch)',fg:on?'var(--op)':'var(--os)',pick});
         const since=RANGES[S.range][1]?Date.now()-RANGES[S.range][1]*86400000:0;
         // Sessions with this exact identity.
-        const sess=(this.hist??[]).map(w=>{const rows=w.rows.filter(r=>r.kind==='working'&&r.status==='performed'&&r.actual&&sc&&sameId(r.identity,sc));
+        const sess=(this.hist??[]).map(w=>{const rows=w.rows.filter(r=>r.kind==='working'&&r.status==='performed'&&r.actual&&sc&&r.actual.unit===sc.unit&&sameId(r.identity,sc));
             return rows.length?{t:w.finishedAt,rows}:null;}).filter(x=>x&&x.t>=since).sort((a,b)=>a.t-b.t);
         const loads=sess.flatMap(s=>s.rows.map(r=>r.actual.load)).filter(x=>x>0);
         // Reps-at load: the most common working load across these sessions.

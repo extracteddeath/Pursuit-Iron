@@ -33,6 +33,7 @@ jobs:
           # Fail early on the exact previously blocked migration authority before the long mounted journey.
           node --test rewrite-engine/continuous-authority-catalog.test.mjs
           node --test rewrite-engine/pi2-calendar-screen-contract.test.mjs
+          node --test rewrite-engine/direct-lat-priority.test.mjs
           node --test rewrite-engine/*.test.mjs
           node --test ui-next/models/definitive-draft-store.test.mjs ui-next/models/workout-plate-preview.test.mjs ui-next/models/recap-history.test.mjs ui-next/models/recap-volume.test.mjs ui-next/models/history-edit.test.mjs
           # The sole default skip is an explicit expanded-catalog scenario.

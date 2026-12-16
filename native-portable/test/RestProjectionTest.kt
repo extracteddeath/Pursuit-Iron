@@ -12,4 +12,5 @@ fun main() {
     check(projectRest(anchor, ClockSample("boot-a", Long.MAX_VALUE)) == RestProjection.ReviewRequired)
     println("IRON_NATIVE_REST_PROJECTION 8/8")
     testAlarmLifecycle()
+    testFileAlarmAcknowledgements()
 }

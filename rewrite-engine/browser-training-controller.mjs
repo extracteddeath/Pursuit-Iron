@@ -1125,9 +1125,11 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
         // never an approval token and never an automatic load adjustment.
         async readTodayOutlook(request={}){
             request=clone(request);
-            const w=await store.read();
+            const w=await store.read(),source=await fingerprint(w);
             const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
-            return reviewTodayOutlook(w,request,EXERCISES);
+            const result=reviewTodayOutlook(w,request,EXERCISES);
+            if(await fingerprint(await store.read())!==source)return refused('TODAY_OUTLOOK_SOURCE_CHANGED');
+            return result;
         },
         async readTodayReadiness({workspaceRevision,planId,planRevision,sessionId,today,asOf,catalog}={}){
             const w=await store.read(),plan=w.plans.find(p=>p.id===planId&&!p.libraryDisposition);

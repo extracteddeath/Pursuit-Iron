@@ -34,7 +34,7 @@ function weekStrip(view,titleOf){
     });
 }
 
-export function todayModel(screen){
+export function todayModel(screen,readiness=null){
     const ready=screen?.status==='training_screen_ready',select=screen?.status==='training_screen_selection_required';
     if(!ready&&!select)return {state:'unavailable',reason:screen?.reason??'TRAINING_SCREEN_UNAVAILABLE'};
     const view=screen.view??{},plan=view.plan,next=view.nextSession;
@@ -77,6 +77,13 @@ export function todayModel(screen){
         d:missed.length+' overdue '+(missed.length===1?'session':'sessions')+'. Review dates or skip explicitly in your program.'}:
         advisory?.reason==='SHORT_RECOVERY_INTERVAL'&&Number.isSafeInteger(advisory.daysSincePrevious)&&Number.isSafeInteger(advisory.preferredGapDays)?
             {t:'Short scheduled recovery interval.',d:advisory.daysSincePrevious+' '+(advisory.daysSincePrevious===1?'day':'days')+' since the previous program session; preferred gap '+advisory.preferredGapDays+' '+(advisory.preferredGapDays===1?'day':'days')+'. Review your options before starting.'}:null;
+    const evidence=readiness?.status==='today_readiness_ready'&&readiness.workspaceRevision===screen.workspaceRevision&&
+        readiness.planId===screen.selectedPlanId&&readiness.planRevision===view.planRevision&&
+        readiness.sessionId===view.calendar?.next?.id&&readiness.today===view.calendar?.today?readiness.review:null;
+    const recent=evidence?.reviewedWorkoutIds?.length??0;
+    const readinessInsight=evidence?.reviewRequired?{t:evidence.historyComplete?'Review recent training before starting.':'Recent training evidence is incomplete.',
+        d:evidence.historyComplete?(recent+' recent '+(recent===1?'workout reviewed':'workouts reviewed')+'. Review recovery and session options before starting.'):
+            'Some recent records could not be replayed. Review your training before changing loads.'}:null;
     const over=[planName,week?.weekInBlock&&blockWeeks?'Week '+week.weekInBlock+' of '+blockWeeks:'Week '+next.absoluteWeek,phaseTitle(next.phase)].join(' · ');
     // Fixed weekdays: when the next workout is dated after today, today is a rest
     // day. Starting early stays possible (the engine decides via canStart).
@@ -88,7 +95,7 @@ export function todayModel(screen){
         canEarly:!!view.canStart}:{};
     return {...base,state:view.canStart?'start':'blocked',over,title:sessionTitle(next.session),
         dose:exercises.length+' exercises · '+sets+' working sets'+(Number.isFinite(seconds)?' · ~'+Math.ceil(seconds/60)+' min':''),
-        insight:schedulingInsight??(reviewCount?{t:'Loads reviewed before training.',
+        insight:schedulingInsight??readinessInsight??(reviewCount?{t:'Loads reviewed before training.',
             d:'Existing matching history is checked first. If a load is still unknown, enter what you lift during the workout.'}:null),
         primary:'Review and start',
         outline:exercises.map((e,i)=>({n:i+1,slotId:e.slotId,name:exerciseName(screen,e.exerciseId),dose:doseText(e),

@@ -214,6 +214,52 @@ export function reviewFinishedPerformance(snapshots,options,onReplay){
     return reviewPerformanceReceipts(receipts,options);
 }
 
+// Internal, read-only reuse of exact replay-derived receipts. Keep one
+// bounded controller-local cache, never accept caller-provided receipts.
+// Aggregate the complete current history on every invocation; no cached
+// PRs, provenance, or partial history can become authority.
+export function createStrictFinishedPerformanceReader(){
+    const retained=new Map(),maxEntries=256,maxCharacters=4*1024*1024;
+    let characters=0;
+    function remove(id){const entry=retained.get(id);if(entry){characters-=entry.size;retained.delete(id);}}
+    return (snapshots,options={})=>{
+        let replayed=0,reused=0,mismatch=null;
+        const finish=result=>({result,metrics:{replayed,reused,retained:retained.size,retainedCharacters:characters}});
+        if(!Array.isArray(snapshots))return finish({status:'performance_unresolved',reason:'INVALID_WORKOUT_HISTORY'});
+        const receipts=[],ids=new Set();
+        // Remove entries absent from this revision, including corrections
+        // represented as deletion. Reappearance requires fresh replay.
+        const present=new Set(snapshots.map(s=>s?.workoutId));
+        for(const id of retained.keys())if(!present.has(id))remove(id);
+        for(const snapshot of snapshots){
+            const id=snapshot?.workoutId,source=JSON.stringify(snapshot),entry=retained.get(id);
+            if(ids.has(id))return finish({status:'performance_unresolved',reason:'WORKOUT_REPLAY_REQUIRED'});
+            if(entry&&entry.source===source){
+                reused++;ids.add(id);receipts.push(...entry.receipts);continue;
+            }
+            remove(id);replayed++;
+            const replay=restoreWorkout(snapshot);
+            if(replay.status!=='session_ready'||ids.has(replay.state.workoutId))
+                return finish({status:'performance_unresolved',reason:'WORKOUT_REPLAY_REQUIRED'});
+            ids.add(replay.state.workoutId);
+            const r=workoutReceipts(replay.state);
+            if(r.status!=='receipts_ready')return finish({status:'performance_unresolved',reason:'FINISHED_WORKOUT_REQUIRED'});
+            const projected=r.receipts.map(x=>({...x,...performanceComparisonContext(replay.state,x)}));
+            receipts.push(...projected);
+            if(source!==JSON.stringify(replay.state)){
+                mismatch??=replay.state.workoutId;continue;
+            }
+            const size=source.length+JSON.stringify(projected).length;
+            if(size>maxCharacters)continue;
+            while(retained.size>=maxEntries||characters+size>maxCharacters)remove(retained.keys().next().value);
+            retained.set(id,{source,receipts:structuredClone(projected),size});characters+=size;
+        }
+        const result=reviewPerformanceReceipts(receipts,options);
+        if(result.status!=='performance_review')return finish(result);
+        return finish(mismatch===null?result:{status:'performance_unresolved',reason:'EXACT_PERFORMANCE_HISTORY_MISMATCH',workoutId:mismatch});
+    };
+}
+
 // Notification presentation is separate from historical metric records.
 // Several independently earned metrics in one movement/workout become
 // one stable notification; incomplete older scope coverage is explicitly

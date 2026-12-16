@@ -357,10 +357,25 @@ try{
         const lift=new LiftDetailAdapter({session,screen:await session.read(),params:{exerciseId:identity.exerciseId}});
         await lift.load(scope);lift.setState({range:2});
         const chart=lift.renderVals();lift.unmount();
-        return {strengthPoints:strength.points?.length,sourceStrengthTotal:dash.strengthEvidenceTotal,recentSample:dash.strengthEvidence?.length,
+        const priorPasses=measures.map(m=>m.globalReplayPasses);
+        const incrementalStart=measures.length;
+        // A new workspace revision with identical finished workouts must
+        // recompute global evidence, but can reuse all verified local receipts.
+        saved={...structuredClone(w),revision:w.revision+1};
+        const metadata=await control.readHistory(q),metadataCold=await cold.readHistory(q);
+        const removed=saved.finishedWorkouts.pop();
+        saved.revision++;
+        const removedPage=await control.readHistory(q),removedCold=await cold.readHistory(q);
+        saved.finishedWorkouts.push(removed);saved.revision++;
+        const appendedPage=await control.readHistory(q),appendedCold=await cold.readHistory(q);
+        const incremental=measures.slice(incrementalStart).map(m=>m.receiptMetrics);
+        const incrementalExact=[metadata,removedPage,appendedPage].every(p=>p.status==='training_history_ready')&&
+            JSON.stringify(metadata)===JSON.stringify(metadataCold)&&JSON.stringify(removedPage)===JSON.stringify(removedCold)&&
+            JSON.stringify(appendedPage)===JSON.stringify(appendedCold);
+        return {incremental,incrementalExact,strengthPoints:strength.points?.length,sourceStrengthTotal:dash.strengthEvidenceTotal,recentSample:dash.strengthEvidence?.length,
             chartPoints:chart.dots.length,actualAdded:130,total:pages[0].total,counts:pages.map(p=>p.workouts.length),
             firstThree:measures.slice(0,3),canonicalHashMs,times,
-            passes:measures.map(m=>m.globalReplayPasses),exact:equal,detached:cleanEqual,
+            passes:priorPasses,exact:equal,detached:cleanEqual,
             originalAuthority:pages[0].workouts.every(x=>x.recapEvidence.records.available),
             reorderRefused,corruptRefused:invalid.status==='training_history_ready'&&invalid.workouts[0].recapEvidence.records.available===false,
             negativeCacheExact:JSON.stringify(invalid)===JSON.stringify(invalidRepeat),restored:JSON.stringify(restored)===JSON.stringify(pages[0]),
@@ -371,6 +386,8 @@ try{
     assert.equal(cacheProof.recentSample,30);assert.equal(cacheProof.chartPoints,cacheProof.strengthPoints);
     assert.deepEqual(cacheProof.counts.slice(0,2),[50,50]);assert.ok(cacheProof.counts[2]>=30);
     assert.deepEqual(cacheProof.passes,[1,0,0,0,0,1,1,0,1]);
+    assert.equal(cacheProof.incrementalExact,true);
+    assert.deepEqual(cacheProof.incremental.map(m=>[m.replayed,m.reused]),[[0,133],[0,132],[1,132]]);
     for(const k of ['exact','detached','originalAuthority','reorderRefused','corruptRefused','negativeCacheExact','restored','noOriginalMutation'])
         assert.equal(cacheProof[k],true,k+': '+JSON.stringify(cacheProof));
     assert.equal(cacheProof.writes,0);
@@ -563,13 +580,29 @@ try{
         return {load:r.actual.load,reps:r.actual.reps,unit:r.actual.unit,delta:w.revision-k.before.revision,performed:w.activeWorkout.rows.filter(r=>r.kind==='working'&&r.status==='performed').length};});
     assert.deepEqual(corrected,{load:15,reps:7,unit:'kg',delta:2,performed:2});
     console.log('M3E_MOUNTED_LOGGER_ACTUAL_EDIT',JSON.stringify(corrected));
+    // The mounted edit is durable before the shell's final asynchronous
+    // refresh completes. Wait for acknowledgement and remove its live
+    // timers before constructing the independent adapter race.
+    await page.waitForSelector(kroot+' button[aria-label="Log set 2"][aria-pressed="true"]',{timeout:30000});
+    await page.evaluate(()=>{const k=globalThis.__keyboardLogger;k.root.unmount();k.host.remove();});
     // Exercise the actual adapter with a held response after durable commit.
     // A newer draft must survive the earlier acknowledgement unchanged.
     const race=await page.evaluate(async()=>{
         const k=globalThis.__keyboardLogger,{WorkoutAdapter}=await import('/ui-next/adapters/Workout.js');
+        const readReady=async()=>{
+            for(let i=0;i<80;i++){
+                const screen=await k.session.read();
+                if(screen.reason!=='TRAINING_COMMAND_PENDING')return screen;
+                await new Promise(r=>setTimeout(r,25));
+            }
+            throw Error('Independent logger screen remained pending');
+        };
+        const screen=await readReady();
+        if(!['training_screen_ready','training_screen_selection_required'].includes(screen.status)||!screen.freestyleView?.activeWorkout&&!screen.view?.activeWorkout)
+            throw Error('Independent logger screen unavailable: '+JSON.stringify({status:screen.status,reason:screen.reason}));
         let entered,release;const reached=new Promise(r=>entered=r),hold=new Promise(r=>release=r);
         const traced={...k.session,event:async q=>{const result=await k.session.event(q);entered(result);await hold;return result;}};
-        const a=new WorkoutAdapter({session:traced,screen:await k.session.read(),params:{},refresh:()=>k.session.read()});
+        const a=new WorkoutAdapter({session:traced,screen,params:{},refresh:readReady});
         const before=await k.store.read(),row=before.activeWorkout.rows.filter(r=>r.kind==='working').at(-1);
         a.setDraft(row,{w:'10'});k.advance();
         a.renderVals().sets.find(s=>s.label==='2').tap();
@@ -587,15 +620,13 @@ try{
     console.log('M3E_LOGGER_NEWER_DRAFT_OWNERSHIP',JSON.stringify(race));
 
 
-    await page.evaluate(()=>{const k=globalThis.__keyboardLogger;k.root.unmount();k.host.remove();});
-
     }catch(error){
         const diagnostic=await page.evaluate(async()=>{
             const k=globalThis.__keyboardLogger,w=await k.store.read(),root=k.host;
             const weight=root?.querySelector('input[aria-label="Set 2 weight"]'),reps=root?.querySelector('input[aria-label="Set 2 reps"]'),button=root?.querySelector('button[aria-label="Log set 2"]');
             const result={calls:k.calls,actual:w.activeWorkout?.rows.filter(r=>r.kind==='working').at(-1)?.actual,
                 weight:weight?.value,reps:reps?.value,button:button?.textContent,pressed:button?.getAttribute('aria-pressed'),text:root?.innerText.slice(-1500)};
-            k.root?.unmount();k.host?.remove();return result;
+            if(k.host?.isConnected)k.root?.unmount();k.host?.remove();return result;
         });
         console.error('M3E_KEYBOARD_EDIT_DIAGNOSTIC',JSON.stringify(diagnostic));
         journeyFailures.push('keyboard: '+String(error));

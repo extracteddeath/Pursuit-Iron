@@ -39,7 +39,7 @@ import {issueWorkout,reduceWorkout,restoreWorkout,workoutReceipts,validFreestyle
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {independentExerciseFitsGym} from './independent-exercise-definition.mjs';
 import {liveCustomExerciseSnapshots,mergeHistoricalCustomCatalog,planCustomCatalog,validPlannedCustomRows,freestyleCatalogEntry,independentAuthoredRotationHistory} from './custom-exercise-catalog.mjs';
-import {reviewFinishedPerformance,reviewPRNotifications,referenceOnlyHistoryCoverage} from './performance-records.mjs';
+import {reviewFinishedPerformance,createStrictFinishedPerformanceReader,reviewPRNotifications,referenceOnlyHistoryCoverage} from './performance-records.mjs';
 import {applyExerciseFeedback} from './exercise-feedback.mjs';
 import {selectCoachPhase} from './coach-phase.mjs';
 import {assessContinuousCoaching,reviewRecoveryExit} from './coach-assessment.mjs';
@@ -2979,6 +2979,20 @@ export function reviewScheduledPerformance(workspace,options,onReplay){
     }:onReplay);
     if(result.status!=='performance_review')return result;
     if(mismatch!==null)return {status:'performance_unresolved',reason:'EXACT_PERFORMANCE_HISTORY_MISMATCH',workoutId:mismatch};
+    return finishScheduledPerformance(workspace,snapshots,result);
+}
+// Every changed workspace must revalidate cross-workout provenance and
+// coverage, even if all local reducer-derived receipts were reusable.
+export function createStrictScheduledPerformanceReader(){
+    const read=createStrictFinishedPerformanceReader();
+    return (workspace,options={})=>{
+        if(!validWorkspace(workspace))return {result:{status:'performance_unresolved',reason:'INVALID_WORKSPACE'},metrics:{replayed:0,reused:0}};
+        const snapshots=workspace.finishedWorkouts??[];
+        const {result,metrics}=read(snapshots,options);
+        return {result:result.status==='performance_review'?finishScheduledPerformance(workspace,snapshots,result):result,metrics};
+    };
+}
+function finishScheduledPerformance(workspace,snapshots,result){
     // A structurally valid workout can still carry an unsupported
     // cross-workout technique decision. Withhold derived PRs and trends
     // rather than certify that decision through Progress. The completion

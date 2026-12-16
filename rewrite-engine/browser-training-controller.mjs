@@ -55,7 +55,7 @@ import {projectWorkoutClock,projectWorkoutDuration,reviewRestAlert,reconcileRest
 import {reviewLiveAdjustment,reviewAdaptiveRest,reviewWorkoutTuning} from './live-adjustment.mjs';
 import {reportedEffortEvidence} from './draft-set-effort.mjs';
 import {verifyManualAmplifierDecisionProvenance,verifyIssuedAmplifierDecisionProvenance} from './amplifier-progression.mjs';
-import {reviewFreestyleIssuance,reviewSavedFreestyleIssuance,readFreestyleRoutines,reviewFreestyleRoutineChange,reviewFreestyleRoutine,startScheduledWorkout,applyScheduledWorkoutEvent,applyClockedScheduledTraining,commitScheduledTraining,reviewScheduledPerformance,
+import {reviewFreestyleIssuance,reviewSavedFreestyleIssuance,readFreestyleRoutines,reviewFreestyleRoutineChange,reviewFreestyleRoutine,startScheduledWorkout,applyScheduledWorkoutEvent,applyClockedScheduledTraining,commitScheduledTraining,reviewScheduledPerformance,createStrictScheduledPerformanceReader,
     reviewScheduledWorkoutClock,reviewScheduledRestAlert,reviewScheduledClockRecovery,reviewActiveEffortReconciliation,
     reviewFinishedReceiptRepair,verifyFreestyleProgressionProvenance,reviewScheduledEquipmentSwitch,reviewScheduledEquipmentSwitchUndo,readScheduledLiveAdditionOptions,reviewScheduledLiveExerciseAddition,readScheduledLiveSubstitutionOptions,reviewScheduledLiveSubstitution,reviewScheduledLiveSetAddition,reviewScheduledManualAmplifier,reviewSessionOnlySubstitution} from './scheduled-workout.mjs';
 
@@ -497,6 +497,7 @@ function sharedStock(workspace,scope,selection){
 export function createBrowserTrainingController(store,{legacyMigration=null,originalRecovery=null,historyReadMetrics=null}={}){
     // One immutable snapshot result; no persistent cache or approval authority.
     let topologyDiscoveryCache=null,loggerHistoryCache=null,historyRecordCache=null;
+    const strictHistoryReader=createStrictScheduledPerformanceReader();
     if(typeof store?.read!=='function'||typeof store?.compareAndSwap!=='function')
         throw new Error('REWRITE_WORKSPACE_STORE_REQUIRED');
     // Bind the source and origin owner at construction; a screen command
@@ -1297,14 +1298,14 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             const {historySnapshot,snapshotBytes}=await orderedHistoryIdentity(w);
             const hashMs=measure?performance.now()-hashStart:0;
             const reviewStart=measure?performance.now():0;
-            let globalReplayPasses=0,cacheHit=false,recapHistory=null;
+            let globalReplayPasses=0,cacheHit=false,recapHistory=null,receiptMetrics=null;
             const page=filtered.slice(offset,offset+limit);
             if(page.length){
                 if(historyRecordCache?.snapshotKey===historySnapshot){
                     recapHistory=historyRecordCache;cacheHit=true;
                 }else{
-                    const perf=reviewScheduledPerformance(w,{requireExactHistory:true});
-                    globalReplayPasses=1;
+                    const {result:perf,metrics}=strictHistoryReader(w,{requireExactHistory:true});
+                    receiptMetrics=metrics;globalReplayPasses=1;
                     const eventsByWorkout=new Map();
                     if(perf.status==='performance_review')for(const e of perf.events){
                         const events=eventsByWorkout.get(e.workoutId)??[];
@@ -1358,7 +1359,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             }
             const archive=await readArchivedLegacyHistory(w,{offset:archiveOffset,limit,includeProgramIndex:true,...(archiveProgramId?{programId:archiveProgramId}:{})});
             if(archive.status!=='archived_history_ready')return archive;
-            if(measure)historyReadMetrics({snapshotBytes,hashMs,globalReviewMs,globalReplayPasses,cacheHit,pageReplays:page.length});
+            if(measure)historyReadMetrics({snapshotBytes,hashMs,globalReviewMs,globalReplayPasses,cacheHit,pageReplays:page.length,receiptMetrics});
             return {status:'training_history_ready',workspaceRevision:w.revision,historySnapshot,
                 workouts,total:filtered.length,allTotal:snapshots.length,offset,limit,hasMore:offset+limit<filtered.length,
                 filter:{from,to,planId,...(exerciseId?{exerciseId}:{}),...(workoutId?{workoutId}:{}),...(equipmentScope?{equipmentScope}:{})},historyPlans,historyExercises:[...movementIndex.values()],

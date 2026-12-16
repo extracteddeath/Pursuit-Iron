@@ -26,13 +26,20 @@ export async function installTrustedRehearsalRouter(approval){
         const committed=()=>{
             localStorage.setItem('iron:isolated-router-approval-v1',JSON.stringify(approval));
         };
+        const saved=localStorage.getItem('iron:isolated-router-approval-v1');
+        if(saved!==null){
+            const prior=JSON.parse(saved);
+            if(prior?.trustId!==approval.trustId||prior.scriptDigest!==approval.scriptDigest||
+                prior.origin!==approval.origin||prior.scope!==approval.scope||prior.scriptPath!==approval.scriptPath)
+                return refuse('PERSISTED_ROUTER_TRUST_CONFLICT');
+        }
         const existing=await sw.getRegistration(scope);
         if(existing?.scope===scope){
             if(existing.installing||existing.waiting||!await exact(existing.active))return refuse('EXISTING_ROUTER_TRUST_CONFLICT');
             committed();
             return {status:'router_provisioned',trustId:approval.trustId,alreadyInstalled:true};
         }
-        const response=await fetch(url,{cache:'no-store',redirect:'error',credentials:'same-origin'});
+        const response=await fetch(url,{cache:'no-store',redirect:'error',credentials:'same-origin',mode:'same-origin',headers:{'x-iron-router-provision':'digest-only-v1'}});
         if(!response.ok||response.redirected)return refuse('ROUTER_SCRIPT_UNAVAILABLE');
         const bytes=await response.arrayBuffer();
         const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');

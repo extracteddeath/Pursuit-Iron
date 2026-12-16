@@ -3,7 +3,7 @@
 import {readFileSync,writeFileSync} from 'node:fs';
 import {join,posix} from 'node:path';
 import {staticModuleGraph,importMap} from '../scripts/module-graph.mjs';
-export const allowedUiPath=p=>/^ui-next\/(?:app\.js|board\.js|kit\.(?:js|css)|palettes\.css|theme\.js|mount\.mjs|(?:adapters|screens|models)\/[A-Za-z0-9_.-]+\.(?:js|mjs)|boards\/[A-Za-z0-9_.-]+\.(?:js|css)|fonts\/[A-Za-z0-9_.-]+\.(?:css|woff2?|txt))$/.test(p)&&!p.includes('.test.');
+export const allowedUiPath=p=>/^ui-next\/(?:app\.js|board\.js|kit\.(?:js|css)|palettes\.css|theme\.js|tokens\.json|mount\.mjs|(?:adapters|screens|models)\/[A-Za-z0-9_.-]+\.(?:js|mjs)|boards\/[A-Za-z0-9_.-]+\.(?:js|css)|fonts\/[A-Za-z0-9_.-]+\.(?:css|woff2?|txt))$/.test(p)&&!p.includes('.test.');
 // Board loading is computed at runtime; literal JS graph traversal cannot
 // discover these route assets. Audit the real adapter registry before signing.
 function boardNames(){
@@ -25,7 +25,7 @@ function boardNames(){
 }
 export function definitiveRuntimeFiles(html,tracked){
     const ui=[...tracked].filter(allowedUiPath),seen=new Set(ui);
-    for(const p of ['ui-next/mount.mjs','ui-next/app.js','ui-next/boards/Onboarding.js','ui-next/boards/Data.js','ui-next/fonts/roboto-flex.css'])
+    for(const p of ['ui-next/mount.mjs','ui-next/app.js','ui-next/tokens.json','ui-next/boards/Onboarding.js','ui-next/boards/Data.js','ui-next/fonts/roboto-flex.css'])
         if(!seen.has(p))throw Error('DEFINITIVE_RUNTIME_REQUIRED:'+p);
     for(const name of boardNames())for(const ext of ['js','css']){
         const p='ui-next/boards/'+name+'.'+ext;
@@ -46,7 +46,7 @@ export function definitiveRuntimeFiles(html,tracked){
     const allowed=p=>allowedUiPath(p)||/^(?:modules|vendor|rewrite-engine)\/.+\.(?:js|mjs)$/.test(p)&&!/(?:\.test\.|-pilot\.|\/verification\/|\/test-fixtures\/)/.test(p);
     const add=p=>{
         if(!tracked.has(p)||!allowed(p))throw Error('DEFINITIVE_RUNTIME_DEPENDENCY_REFUSED:'+p);
-        if(!seen.has(p)){seen.add(p);graph.push(p);}
+        if(!seen.has(p)){seen.add(p);if(/\.(?:js|mjs)$/.test(p))graph.push(p);}
     };
     for(let i=0;i<graph.length;i++){
         const file=graph[i];

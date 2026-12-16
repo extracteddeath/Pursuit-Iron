@@ -687,13 +687,35 @@ try{
                     const forgedRouter=await beginReviewedRehearsalActivation({...activationArgs,
                         routerApproval:{...routerApproval,trustId:'0'.repeat(64)},approval:{accepted:true,fingerprint:reviewed.approvalFingerprint}});
                     const forgedUnchanged=await journal.read()===null&&await store.readAppUpdateBarrier()===null;
-                    const activated=await beginReviewedRehearsalActivation({...activationArgs,approval:{accepted:true,fingerprint:reviewed.approvalFingerprint}});
+                    const consent={accepted:true,fingerprint:reviewed.approvalFingerprint};
+                    const lostBefore=await beginReviewedRehearsalActivation({...activationArgs,approval:consent,
+                        store:{...store,transitionRehearsalCodePointer:async()=>{throw Error('simulated loss before pointer');}}});
+                    const durableBefore=await journal.read(),barrierBefore=await store.readAppUpdateBarrier();
+                    const beforePointer=await store.readRehearsalCodePointer();
+                    await reopen();
+                    const resumedArgs={...activationArgs,store,journal,staging,incumbent:{...incumbentArgs,staging},approval:consent};
+                    const lostAfter=await beginReviewedRehearsalActivation({...resumedArgs,
+                        store:{...store,transitionRehearsalCodePointer:async command=>{
+                            const saved=await store.transitionRehearsalCodePointer(command);
+                            if(saved)throw Error('simulated lost pointer response');return saved;
+                        }}});
+                    const durablePointer=await store.readRehearsalCodePointer();
+                    await reopen();
+                    const replayArgs={...resumedArgs,store,journal,staging,incumbent:{...incumbentArgs,staging}};
+                    const activated=await beginReviewedRehearsalActivation(replayArgs);
                     if(activated.status!=='reviewed_probation_ready')throw Error('reviewed activation: '+JSON.stringify(activated));
                     const healthyPointer=activated.pointer;
+                    const interruptionProof={beforeRefused:lostBefore.status==='reviewed_activation_refused',
+                        beforeSelectionUnchanged:JSON.stringify(beforePointer)===JSON.stringify(failedSelection),
+                        lockedBefore:durableBefore.state==='locked'&&barrierBefore.token===durableBefore.reservation.token,
+                        afterResponseLost:lostAfter.status==='reviewed_activation_refused',replayed:activated.replayed===true,
+                        exactPointer:JSON.stringify(healthyPointer)===JSON.stringify(durablePointer),
+                        exactJournal:JSON.stringify(await journal.read())===JSON.stringify(durableBefore),
+                        exactBarrier:JSON.stringify(await store.readAppUpdateBarrier())===JSON.stringify(barrierBefore)};
                     const activationProof={declineRefused:rejected.reason==='EXACT_UPDATE_APPROVAL_REQUIRED',unapprovedUnchanged,
                         forgedRouterRefused:forgedRouter.reason==='ROUTER_RELEASE_BINDING_CONFLICT',forgedUnchanged,
                         exactPending:JSON.stringify(await store.readRehearsalCodePointer())===JSON.stringify(healthyPointer),
-                        exactSource:await fingerprint(await store.read())===trainingFingerprint,
+                        exactSource:await fingerprint(await store.read())===trainingFingerprint,interruptionProof,
                         durableBarrier:(await store.readAppUpdateBarrier())?.token===healthyPointer.token};
                     const healthyApp=await observeFull(p.toRelease,['probation_pending','candidate_healthy']);
                     const finishedHealthy=await recoverRehearsalStartup(settleArgs());
@@ -742,7 +764,8 @@ try{
                     finishedFailed:true,failedBackupRetained:true,healthyApp:{exactRelease:true,unversionedRefused:true,mounted:true,automaticRecovery:true},healthySettled:true,
                     finishedHealthy:true,healthyBackupRetained:true,pendingCleared:true,barrierCleared:true,trainingUnchanged:true,
                     workoutProof:{started:true,finished:true,workingSets:2,replay:true,exactReceipts:true,priorHistoryPreserved:true,noActiveWorkout:true,revisionAdvanced:true},
-                    activationProof:{declineRefused:true,unapprovedUnchanged:true,forgedRouterRefused:true,forgedUnchanged:true,exactPending:true,exactSource:true,durableBarrier:true}}});
+                    activationProof:{declineRefused:true,unapprovedUnchanged:true,forgedRouterRefused:true,forgedUnchanged:true,exactPending:true,exactSource:true,durableBarrier:true,
+                        interruptionProof:{beforeRefused:true,beforeSelectionUnchanged:true,lockedBefore:true,afterResponseLost:true,replayed:true,exactPointer:true,exactJournal:true,exactBarrier:true}}}});
             console.log('IRON_INTERRUPTED_UPDATE_HANDOFF',JSON.stringify(proof));
             const readRaw=()=>harness.evaluate(()=>new Promise((resolve,reject)=>{
                 const q=indexedDB.open('pursuit-iron-rewrite-workspace-v1');

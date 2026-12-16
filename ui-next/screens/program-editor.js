@@ -28,7 +28,7 @@ import {planCustomCatalog} from '../../rewrite-engine/custom-exercise-catalog.mj
 import {EXERCISES} from '../../modules/next-engine/exercise-db.js';
 import {publicSplitName} from '../../modules/next-engine/method-policy.js';
 import {exerciseName,sessionTitle,METHODS} from '../models/today.mjs';
-import {draftCovers,draftEntry,draftTarget,putProgramDraft,changeDraftScope,exactProgramEditDiff,programDraftSourceMatches} from '../models/program-editor-draft.mjs';
+import {draftCovers,draftEntry,draftTarget,putProgramDraft,changeDraftScope,exactProgramEditDiff,programDraftSourceMatches,programDraftPreview} from '../models/program-editor-draft.mjs';
 
 const fmt=s=>Math.floor(s/60)+':'+String(s%60).padStart(2,'0');
 const words=r=>String(r??'').toLowerCase().replace(/_/g,' ');
@@ -306,7 +306,17 @@ function describe(d,block,screen,long,tight=[],refused){
     const w=block.find(x=>x.id===d.weekId),ws=w?(d.scope==='block'?block.filter(x=>block.indexOf(x)>=block.indexOf(w)):[w]):[];
     const scope=!w?'original week unavailable':d.scope==='block'?(ws.length>1?'weeks '+ws[0].absoluteWeek+'–'+ws.at(-1).absoluteWeek:'week '+w.absoluteWeek):'week '+w.absoluteWeek+' only';
     return h(Fragment,null,h('b',null,d.name),' · '+parts.join(' · ')+' · '+scope,
-        long&&d.scope==='block'&&(v.sets!=null||v.rir!=null)&&h('div',{style:{fontSize:12,color:'var(--osv)'}},'Sets and RIR shift by the same amount in each week, so the block\'s build-up stays.'),
+        long&&d.scope==='block'&&(v.sets!=null||v.rir!=null)&&h('div',{style:{fontSize:12,color:'var(--osv)'}},'Sets and RIR shift relative to each week’s starting targets; any zero-RIR floor is shown below.'),
+        long&&h('div',{style:{display:'flex',flexDirection:'column',gap:4,marginTop:4,fontSize:12,color:'var(--osv)'}},
+            programDraftPreview(d,block).map(p=>h('div',{key:p.weekId,'data-preview-week':p.weekId},
+                'Week '+p.week+' · '+words(p.phase)+' · '+(p.status==='unavailable'?'original exercise unavailable':
+                    [p.from.sets!==p.to.sets?'sets '+p.from.sets+' → '+p.to.sets:null,
+                    !sameArr(p.from.reps,p.to.reps)?'reps '+range(p.from.reps)+' → '+range(p.to.reps):null,
+                    p.from.rir!==p.to.rir?'RIR '+p.from.rir+' → '+p.to.rir:null,
+                    p.from.rest!==p.to.rest?'rest '+fmt(p.from.rest)+' → '+fmt(p.to.rest):null,
+                    p.from.method!==p.to.method?(METHODS[p.from.method]??words(p.from.method))+' → '+(METHODS[p.to.method]??words(p.to.method)):null,
+                    p.rirFloored?'effort request limited to 0 RIR':null].filter(Boolean).join(' · ')||'no change requested'))),
+            h('div',null,'Requested targets only. The engine checks each week’s phase rules and training limits before saving.')),
         tight.length>0&&h('div',{style:{fontSize:12,color:'var(--e)'}},'Likely too long for your session in week'+(tight.length>1?'s '+tight.join(', '):' '+tight[0])+'. Those weeks would keep their plan.'),
         refused?.length>0&&groupWeeks(refused).map(([w,y])=>h('div',{key:w,style:{fontSize:12,color:'var(--e)'}},'Week'+(w.includes(',')?'s ':' ')+w+' will keep their plan: '+y+'.')),
         d.why&&h('div',{style:{fontSize:12,color:'var(--e)'}},'Not saved: '+d.why));

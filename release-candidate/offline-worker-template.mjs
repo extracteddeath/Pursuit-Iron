@@ -55,6 +55,21 @@ self.addEventListener('message',event=>{
 self.addEventListener('fetch',event=>{
     const request=event.request,u=new URL(request.url);
     if(request.method!=='GET'||u.origin!==ORIGIN)return;
+    // Only an explicit installer preflight may fetch the separately
+    // provisioned router source. This is data, not executable fallback:
+    // ordinary navigation/script/module requests remain catalog-only.
+    if(u.pathname==='/__rc_route__/worker.js'&&!u.search&&request.mode==='same-origin'&&
+        request.destination===''&&request.headers.get('x-iron-router-provision')==='digest-only-v1'){
+        event.respondWith((async()=>{
+            try{
+                const r=await fetch(request,{cache:'no-store',redirect:'error'});
+                if(!r.ok||r.redirected)throw Error('ROUTER_PREFLIGHT_UNAVAILABLE');
+                const bytes=await r.arrayBuffer();
+                if(bytes.byteLength>1024*1024)throw Error('ROUTER_PREFLIGHT_TOO_LARGE');
+                return new Response(bytes,{headers:{'content-type':'application/octet-stream','cache-control':'no-store','x-content-type-options':'nosniff'}});
+            }catch{return new Response('Router preflight unavailable',{status:503});}
+        })());return;
+    }
     const p=request.mode==='navigate'?'index.html':u.pathname.slice(1);
     if(!Object.hasOwn(ASSETS,p)){
         // Do not mix uncatalogued code from the network with a cached build.

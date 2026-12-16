@@ -70,6 +70,13 @@ export function todayModel(screen){
     // issuance review owns that decision; do not announce a first exposure.
     const needsReview=e=>e.prescription?.loadStatus==='calibration_or_verified_history_required'&&!e.prescription?.percentageProtocol;
     const reviewCount=exercises.filter(needsReview).length;
+    // Only disclose authoritative calendar signals. A preferred gap is
+    // scheduling advice, not a measured recovery or fatigue diagnosis.
+    const missed=view.calendar?.missed??[],advisory=view.calendar?.recoveryAdvisory;
+    const schedulingInsight=missed.length?{t:'Schedule review needed.',
+        d:missed.length+' overdue '+(missed.length===1?'session':'sessions')+'. Review dates or skip explicitly in your program.'}:
+        advisory?.reason==='SHORT_RECOVERY_INTERVAL'&&Number.isSafeInteger(advisory.daysSincePrevious)&&Number.isSafeInteger(advisory.preferredGapDays)?
+            {t:'Short scheduled recovery interval.',d:advisory.daysSincePrevious+' '+(advisory.daysSincePrevious===1?'day':'days')+' since the previous program session; preferred gap '+advisory.preferredGapDays+' '+(advisory.preferredGapDays===1?'day':'days')+'. Review your options before starting.'}:null;
     const over=[planName,week?.weekInBlock&&blockWeeks?'Week '+week.weekInBlock+' of '+blockWeeks:'Week '+next.absoluteWeek,phaseTitle(next.phase)].join(' · ');
     // Fixed weekdays: when the next workout is dated after today, today is a rest
     // day. Starting early stays possible (the engine decides via canStart).
@@ -81,8 +88,8 @@ export function todayModel(screen){
         canEarly:!!view.canStart}:{};
     return {...base,state:view.canStart?'start':'blocked',over,title:sessionTitle(next.session),
         dose:exercises.length+' exercises · '+sets+' working sets'+(Number.isFinite(seconds)?' · ~'+Math.ceil(seconds/60)+' min':''),
-        insight:reviewCount?{t:'Loads reviewed before training.',
-            d:'Existing matching history is checked first. If a load is still unknown, enter what you lift during the workout.'}:null,
+        insight:schedulingInsight??(reviewCount?{t:'Loads reviewed before training.',
+            d:'Existing matching history is checked first. If a load is still unknown, enter what you lift during the workout.'}:null),
         primary:'Review and start',
         outline:exercises.map((e,i)=>({n:i+1,slotId:e.slotId,name:exerciseName(screen,e.exerciseId),dose:doseText(e),
             tag:[METHODS[e.prescription?.progressionMethod]??null,needsReview(e)?'load review':null].filter(Boolean).join(' · ')})),...restFields};

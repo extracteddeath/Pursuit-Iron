@@ -110,8 +110,16 @@ export class CoachProposalAdapter extends Adapter{
         const perms=[...new Set((t?.changes??[]).map(c=>c.permission))];
         const prio=Object.entries(p?.plan?.preferences?.musclePriorities??plan?.preferences?.musclePriorities??{}).filter(([,v])=>['high','specialization','primary'].includes(v)).map(([k])=>(LABEL[k]??k)+' priority');
         const excl=(p?.plan?.preferences?.excludedExerciseIds??[]).map(id=>'No '+exerciseName(scr,id));
-        const ev=a?.evidence??[];
-        const misses=ev.reduce((x,e)=>x+(e.hardMisses??0),0),planned=ev.reduce((x,e)=>x+(e.planned??0),0),done=ev.reduce((x,e)=>x+(e.performed??0),0);
+        const ev=a?.planId===p?.sourcePlanId&&a?.planRevision===p?.sourcePlanRevision?(a.evidence??[]):[];
+        const total=k=>ev.length&&ev.every(e=>Number.isSafeInteger(e[k])&&e[k]>=0)?ev.reduce((n,e)=>n+e[k],0):null;
+        const misses=total('hardMisses'),planned=total('planned'),done=total('performed'),comparable=total('comparable');
+        const dc=r?.decisionContext;
+        const decision=dc?.policyVersion==='renewal-decision-context-v1'&&dc.planId===p?.sourcePlanId&&dc.planRevision===p?.sourcePlanRevision&&
+            dc.workspaceRevision===p?.workspaceRevision&&dc.action===r?.action?dc:null;
+        const phaseReason=decision?.phaseSelection?.reason;
+        const phaseExplanation=({COACH_PHASE_PERMISSION_REQUIRED:'Phase changes are not permitted by your current Coach settings.',
+            REVIEWED_PHASE_STRATEGY_REQUIRED:'A reviewed phase strategy is needed before changing phases.',
+            MINIMUM_PHASE_DURATION_NOT_MET:'The current phase has not reached its reviewed duration.'})[phaseReason];
         const flagged=(r?.exerciseEffectiveness?.exercises??[]).filter(e=>e.flag&&e.flag!=='no_specific_review_signal');
         const st={s0:S.s===0,s1:S.s===1,s2:S.s===2,s3:S.s===3,s4:S.s===4,s5:S.s===5,s6:S.s===6};
         return {
@@ -129,7 +137,10 @@ export class CoachProposalAdapter extends Adapter{
                 ...(perms.length?[{k:'Changed with your permission',v:perms.map(x=>PERM[x]??x).join(', ')}]:[])]:[],
             keptOn:prio.length+excl.length>0,kept:[...prio,...excl],
             why:[{k:'Assessment',v:a?.state?(REASON[a.reason]??words(a.reason??a.state)):'Reviewed assessment unavailable'},
-                ...(ev.length?[{k:'Reviewed '+ev.length+' week'+(ev.length===1?'':'s'),v:done+' of '+planned+' sets done · '+misses+' hard miss'+(misses===1?'':'es')}]:[]),
+                ...(ev.length?[{k:'Reviewed '+ev.length+' week'+(ev.length===1?'':'s'),v:done!==null&&planned!==null?done+' of '+planned+' sets done':'Set counts unavailable'},
+                    {k:'Comparable work',v:comparable!==null&&done!==null?comparable+' of '+done+' performed sets comparable':'Comparable set counts unavailable'},
+                    {k:'Hard misses',v:misses===null?'Evidence unavailable':misses+' observed'+(comparable!==null?' across '+comparable+' comparable sets':'')}]:[]),
+                ...(phaseExplanation&&decision.action==='review_maintain_structure'?[{k:'Why stay in this phase?',v:phaseExplanation}]:[]),
                 ...(cmp?(()=>{const c=cmp,bad=c.weeks.filter(w=>!w.inComparableWindow).at(-1);
                     const why=[...new Set([...(bad?.reasons??[]),...(bad?.excluded??[]).flatMap(x=>x.reasons)])].map(x=>WHY[x]??words(x));
                     return [{k:'Steady weeks for volume',v:c.contiguousComparableWeeks+' of '+c.requiredComparableWeeks+(c.contiguousComparableWeeks>=c.requiredComparableWeeks?' · enough to judge volume':'')},

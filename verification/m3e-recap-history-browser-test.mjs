@@ -1205,7 +1205,7 @@ try{
         // Reapply across the full remaining peak block, then restore just
         // the terminal week to its canonical automatic prescription.
         await page.waitForFunction(()=>document.querySelector('#actual-program-editor-mount')?.innerText.includes('Last change undone'));
-        await button('Week 3');await click('[data-slot="upper:db_curl"]');
+        await button('Week 3 · next');await click('[data-slot="upper:db_curl"]');
         await click('[aria-label="More Effort (reps in reserve)"]:not(:disabled)');
         await button('Done');await click('[data-review]:not(:disabled)');
         const blockPreview=await page.evaluate(()=>[...document.querySelectorAll('#actual-program-editor-mount [data-preview-week]')].map(e=>e.innerText));

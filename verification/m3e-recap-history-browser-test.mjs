@@ -257,6 +257,24 @@ try{
     assert.deepEqual(liftRace,{exactScope:true,newReadRetained:true,workouts:3,allSameRevision:true,noWrites:true});
     console.log('M3E_LIFT_SCOPED_READ_RACE',JSON.stringify(liftRace));
 
+    // Actual three finished quick workouts, no selected program: the
+    // existing Progress model must show all six recorded working sets,
+    // not invent a weekly planned target for them.
+    const weekly=await page.evaluate(async()=>{
+        const {session,store}=globalThis.__dev;
+        const {ProgressAdapter}=await import('/ui-next/adapters/Progress.js');
+        const screen=await session.read(),before=await store.read();
+        const a=new ProgressAdapter({session,screen,params:{tab:'vol'},wide:false});
+        await a.load();
+        const v=a.renderVals(),e=v.volumeEvidence;
+        a.unmount();
+        return {scope:e?.scope,sets:e?.rows.reduce((n,w)=>n+w.actual,0),rows:e?.rows.length,
+            targetsUnknown:e?.rows.every(w=>w.planned===null),markersHidden:v.weeksV.every(w=>!w.plannedKnown),
+            noWrites:JSON.stringify(before)===JSON.stringify(await store.read())};
+    });
+    assert.deepEqual(weekly,{scope:'all_recorded',sets:6,rows:8,targetsUnknown:true,markersHidden:true,noWrites:true});
+    console.log('M3E_ACTUAL_WEEKLY_VOLUME',JSON.stringify(weekly));
+
     // Start a real quick workout with no selected program. Same exercise as
     // three prior workouts, but a different registered equipment/unit scope.
     const quickResume=await page.evaluate(async()=>{

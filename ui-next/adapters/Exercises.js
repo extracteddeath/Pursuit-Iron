@@ -5,14 +5,13 @@
 // reviewProfileChange(type 'exercise_favorite') → acceptProfileChange.
 // "Never suggest" is a plan preference (excludedExerciseIds) — see ENGINE-HANDOFF.
 import {Adapter} from '../board.js';
-import {recordedRowScope} from '../models/discovery-trends.mjs';
+import {readCompleteScopedHistory,discoveryScopeHistory} from '../models/discovery-trends.mjs';
 import {EXERCISES} from '../../modules/next-engine/exercise-db.js';
 import {activeCount,discoveryGymContext,discoveryRecent,filterExerciseCatalog} from '../models/exercise-filters.mjs';
 
 const words=s=>String(s??'').replace(/[_-]+/g,' ').replace(/\b\w/g,c=>c.toUpperCase());
 const GROUP={chest:'Chest',back:'Back',lats:'Back',upper_back:'Back',traps:'Back',quads:'Legs',hamstrings:'Legs',glutes:'Legs',calves:'Legs',adductors:'Legs',abductors:'Legs',
     side_delts:'Shoulders',front_delts:'Shoulders',rear_delts:'Shoulders',biceps:'Arms',triceps:'Arms',forearms:'Arms',brachialis:'Arms',core:'Core'};
-const e1=(w,r)=>r<=10&&w>0?(r===1?w:w*(30+r)/30):0;
 const abbr=n=>n.split(/[\s-]+/).filter(w=>/^[A-Za-z]/.test(w)).slice(0,2).map(w=>w[0].toUpperCase()).join('')||'EX';
 
 export class ExercisesAdapter extends Adapter{
@@ -21,9 +20,11 @@ export class ExercisesAdapter extends Adapter{
     unmount(){this.loadGeneration=(this.loadGeneration??0)+1;}
     async load(){
         const generation=this.loadGeneration=(this.loadGeneration??0)+1;
-        const [h,g]=await Promise.all([this.fetch(rev=>this.session.readHistory({workspaceRevision:rev,limit:50})),this.fetch(rev=>this.session.readGymDashboard({workspaceRevision:rev}))]);
+        const current=()=>generation===this.loadGeneration;
+        const [h,g]=await Promise.all([this.fetch(rev=>readCompleteScopedHistory((offset,limit)=>this.session.readHistory({workspaceRevision:rev,offset,limit,filter:{}}),{workspaceRevision:rev,filter:{},isCurrent:current})),this.fetch(rev=>this.session.readGymDashboard({workspaceRevision:rev}))]);
         if(generation!==this.loadGeneration)return;
-        this.hist=h?.status==='training_history_ready'?h:null;this.gyms=g?.status==='gym_registry_ready'?g:null;this.forceUpdate();
+        this.hist=h?.status==='training_history_ready'?h:null;this.gyms=g?.status==='gym_registry_ready'?g:null;
+        this.historyProjection=discoveryScopeHistory(this.hist,this.hist?.workspaceRevision);this.forceUpdate();
     }
     catalog(){
         const s=this.screen;
@@ -38,37 +39,20 @@ export class ExercisesAdapter extends Adapter{
         const today=new Set(v?.nextSession?.session?.exercises?.map(e=>e.exerciseId)??[]);
         const weekId=v?.nextSession?.weekId,week=v?.plan?.weeks?.find(w=>w.id===weekId)??v?.plan?.weeks?.[0];
         const freq=new Map();for(const ses of week?.sessions??[])for(const e of ses.exercises)freq.set(e.exerciseId,(freq.get(e.exerciseId)??0)+1);
-        const recent=discoveryRecent(this.hist,s.workspaceRevision);
         const history=this.hist?.workspaceRevision===s.workspaceRevision?this.hist:null;
-        // Keep every recorded physical scope separate, including unit.
-        // Default cards show the most recent scope, never a combined maximum.
-        const scopeSessions=new Map(),scopeInfo=new Map();
-        for(const w of history?.workouts??[]){
-            const per=new Map();
-            for(const r of w.rows){
-                const key=recordedRowScope(r);
-                if(!key||!Number.isFinite(r.actual.load)||r.actual.load<0||
-                    !Number.isSafeInteger(r.actual.reps)||r.actual.reps<1)continue;
-                if(!per.has(key))per.set(key,[]);
-                per.get(key).push(r.actual);
-            }
-            for(const [key,sets] of per){
-                const [exerciseId,gymId,equipmentInstanceId,attachmentId,unit]=JSON.parse(key);
-                if(!scopeSessions.has(key)){scopeSessions.set(key,[]);scopeInfo.set(key,{exerciseId,gymId,equipmentInstanceId,attachmentId,unit});}
-                scopeSessions.get(key).push({at:w.finishedAt,sets});
-            }
-        }
-        const best=new Map(),top=new Map(),sess=new Map(),latestScope=new Map();
+        // Recent retains the same bounded 50-workout definition as Filters.
+        const recent=discoveryRecent(history?{...history,workouts:history.workouts.slice(0,50)}:null,s.workspaceRevision);
+        const scopes=history&&this.historyProjection?.status==='discovery_history_ready'?this.historyProjection.scopes:new Map();
+        const scopeInfo=scopes,scopeSessions=new Map([...scopes].map(([k,x])=>[k,x.sessions]));
+        const best=new Map(),latestScope=new Map();
         for(const [key,values] of scopeSessions){
-            const {exerciseId}=scopeInfo.get(key);
-            const old=latestScope.get(exerciseId);
+            const {exerciseId}=scopeInfo.get(key),old=latestScope.get(exerciseId);
             if(!old||values[0].at>scopeSessions.get(old)[0].at)latestScope.set(exerciseId,key);
         }
         for(const [id,key] of latestScope){
-            const values=scopeSessions.get(key),ex=all.find(e=>e.id===id);
-            sess.set(id,values);top.set(id,Math.max(...values.flatMap(x=>x.sets.map(a=>a.load))));
+            const ex=all.find(e=>e.id===id);
             if(ex?.flags?.bodyweight===false&&ex.equipment?.length&&!ex.equipment.includes('bands'))
-                best.set(id,Math.max(...values.flatMap(x=>x.sets.map(a=>e1(a.load,a.reps)))));
+                best.set(id,Math.max(0,...scopeSessions.get(key).map(x=>x.estimate??0)));
         }
         const groupOf=e=>{const p=Object.entries(e.muscles??{}).find(([,c])=>c.role==='primary');return GROUP[p?.[0]]??'Other';};
         const meta=e=>{const ms=Object.entries(e.muscles??{}).sort((a,b)=>(b[1].role==='primary')-(a[1].role==='primary')).slice(0,2).map(([m])=>words(m).toLowerCase());
@@ -95,8 +79,8 @@ export class ExercisesAdapter extends Adapter{
         const selectedKey=curVar?matching[0]?.[0]:latestScope.get(selEx?.id),selectedScope=scopeInfo.get(selectedKey);
         const unit=selectedScope?.unit??'—',selectedSessions=scopeSessions.get(selectedKey)??[];
         const external=selEx?.flags?.bodyweight===false&&selEx.equipment?.length&&!selEx.equipment.includes('bands');
-        const selectedBest=external?Math.max(0,...selectedSessions.flatMap(x=>x.sets.map(a=>e1(a.load,a.reps)))):0;
-        const selectedTop=Math.max(0,...selectedSessions.flatMap(x=>x.sets.map(a=>a.load)));
+        const selectedBest=external?Math.max(0,...selectedSessions.map(x=>x.estimate??0)):0;
+        const selectedTop=Math.max(0,...selectedSessions.map(x=>x.heaviest??0));
         const setup=(s.exerciseSetups??[]).find(x=>x.exerciseId===selEx?.id)?.fields??[];
         const isFav=selEx&&favs.has(selEx.id);
         const flipFav=async()=>{if(!selEx)return;
@@ -107,7 +91,7 @@ export class ExercisesAdapter extends Adapter{
             if(/unresolved|refus/.test(r?.status??''))this.snack('Not changed · '+String(r?.reason??'').toLowerCase().replace(/_/g,' '));
             else this.snack(isFav?'Removed from favourites':'Added to favourites. Auto Coach never swaps favourites.');};
         const sessions=selectedSessions.slice(0,6);
-        const series=external?selectedSessions.slice().reverse().map(x=>Math.max(...x.sets.map(a=>e1(a.load,a.reps)))).filter(v=>v>0):[];
+        const series=external?selectedSessions.slice().reverse().map(x=>x.estimate).filter(v=>v>0):[];
         const pts=(()=>{if(series.length<2)return [];const lo=Math.min(...series)*0.97,hi=Math.max(...series)*1.02;
             return series.map((x,i)=>(10+i*400/(series.length-1)).toFixed(1)+','+(10+(hi-x)/(hi-lo||1)*120).toFixed(1));})();
         const alts=selEx?EXERCISES.filter(e=>e.id!==selEx.id&&(e.movementFamily===selEx.movementFamily||groupOf(e)===groupOf(selEx)))
@@ -132,7 +116,7 @@ export class ExercisesAdapter extends Adapter{
             setupHead:gym?'Setup at '+gym.label:'Setup',
             variants:variants.map(x=>{const on=x.id===curVar;return {t:x.id+' · '+x.label,on:on?'true':'false',r:on?'12px':'999px',bg:on?'var(--p)':'var(--sch)',fg:on?'var(--op)':'var(--os)',pick:()=>this.setState({variant:x.id})};}),
             setupTxt:(variants.length>1?'Each variant keeps its own history. ':'')+(setup.length?setup.map(f=>f.key+' '+f.value).join(' · '):movement?'Nothing pinned yet.':'Not set up at this gym yet.'),
-            cuesOn:false,sessTxt:selectedSessions.length+' session'+(selectedSessions.length===1?'':'s')+(selectedScope?' · '+selectedScope.unit+' · '+(selectedScope.attachmentId==='none'?'':selectedScope.attachmentId+' · ')+selectedScope.equipmentInstanceId:''),
+            cuesOn:false,sessTxt:selectedSessions.length+' replayed session'+(selectedSessions.length===1?'':'s')+(selectedScope?' · '+selectedScope.unit+' · '+(selectedScope.attachmentId==='none'?'':selectedScope.attachmentId+' · ')+selectedScope.equipmentInstanceId:''),
             axis0:selectedSessions.length?new Date(selectedSessions.at(-1).at).toLocaleDateString('en-US',{month:'short',day:'numeric'}):'',
             axis1:selectedSessions.length?new Date(selectedSessions[0].at).toLocaleDateString('en-US',{month:'short',day:'numeric'}):'',
             availTxt:gyms.filter(g=>g.active&&g.movements?.some(m=>m.exerciseId===selEx?.id&&m.variants.some(v=>v.active))).map(g=>g.label).join(' · ')||'Not set up at any gym',favLbl:isFav?'Unfavourite':'Favorite',banLbl:'Never suggest',
@@ -142,10 +126,10 @@ export class ExercisesAdapter extends Adapter{
             gain:series.length>1?((series.at(-1)-series[0]>=0?'+':'−')+Math.abs(Math.round(series.at(-1)-series[0]))+' '+unit+' over '+series.length+' sessions'):'Not enough sessions yet',
             pts:pts.join(' '),area:pts.length?'M'+pts.join(' L')+' L410,135 L10,135 Z':'',
             dots:pts.map((p,i)=>{const [x,y]=p.split(',').map(Number),r=i===pts.length-1?5.5:3;return 'M'+(x-r)+' '+y+' a'+r+' '+r+' 0 1 0 '+2*r+' 0 a'+r+' '+r+' 0 1 0 '+(-2*r)+' 0';}).join(' '),
-            recs:[{v:selectedTop?String(selectedTop):'—',l:'Heaviest'},{v:sel.e1,l:'Best e1RM'},{v:(()=>{let b=null,bv=0;for(const x of sessions)for(const a of x.sets){const v2=external?e1(a.load,a.reps):0;if(v2>bv){bv=v2;b=a;}}return b?b.load+'×'+b.reps:'—';})(),l:'Best set'}],
+            recs:[{v:selectedTop?String(selectedTop):'—',l:'Heaviest replayed'},{v:sel.e1,l:'Best replayed e1RM'},{v:(()=>{const b=external?selectedSessions.filter(x=>x.bestSet&&x.estimate===selectedBest)[0]?.bestSet:null;return b?b.load+'×'+b.reps:'—';})(),l:'Best set'}],
             pinChips:setup.length?setup.map(f=>f.key+' '+f.value).join(' · '):'Nothing pinned yet',
             mus:muscleChips,cues:[],
-            hist:sessions.map(x=>({d:new Date(x.at).toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'}),e:external?Math.round(Math.max(...x.sets.map(a=>e1(a.load,a.reps)))):'—',s:x.sets.map(a=>a.load+' '+a.unit+' × '+a.reps)})),
+            hist:sessions.map(x=>({d:new Date(x.at).toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'}),e:external&&x.estimate?Math.round(x.estimate):'—',s:x.sets.map(a=>a.load+' '+a.unit+' × '+a.reps)})),
             alts:alts.map(({e,score})=>({n:e.name,m:meta(e),s:Math.round(score*100)+'%'})),
             deadOn:!!st.deadMsg,deadMsg:st.deadMsg??'',deadHide:()=>this.setState({deadMsg:''}),
             dead0:()=>this.ctx.go('ExerciseEditor',{name:st.q}),dead1:()=>selEx?.id?.startsWith('custom:')?this.ctx.go('ExerciseEditor',{exerciseId:selEx.id}):this.ctx.go('ExerciseEditor'),

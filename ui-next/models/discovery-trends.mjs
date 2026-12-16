@@ -162,3 +162,44 @@ export function completeLiftStrengthEvidence(history,dashboard,scope){
         return fail('LIFT_STRENGTH_COVERAGE_REQUIRED');
     return {status:'lift_strength_evidence_ready',points:points.sort((a,b)=>a.completedAt-b.completedAt||a.workoutId.localeCompare(b.workoutId))};
 }
+
+// Complete, exact replay history only. Actual logged sets are retained even
+// when a receipt excludes them from performance; never derive a record from
+// a raw row. Metrics are in hundredths of the recorded unit.
+export function discoveryScopeHistory(history,workspaceRevision){
+    const fail=()=>({status:'discovery_history_unavailable',scopes:new Map()});
+    if(history?.status!=='training_history_ready'||history.workspaceRevision!==workspaceRevision||history.hasMore!==false||
+        !history.historySnapshot||history.total!==history.workouts?.length||Object.values(history.filter??{}).some(Boolean))return fail();
+    const scopes=new Map(),seen=new Set();
+    const positive=n=>Number.isSafeInteger(n)&&n>0;
+    for(const w of history.workouts){
+        if(typeof w.workoutId!=='string'||seen.has(w.workoutId)||!Number.isSafeInteger(w.finishedAt)||!Array.isArray(w.rows))return fail();
+        seen.add(w.workoutId);
+        const per=new Map();
+        for(const r of w.rows){const key=recordedRowScope(r);if(!key)continue;
+            if(!Number.isFinite(r.actual.load)||r.actual.load<0||!positive(r.actual.reps))return fail();
+            const list=per.get(key)??[];list.push(structuredClone(r.actual));per.set(key,list);}
+        const evidence=w.recapEvidence,metrics=new Map();
+        if(evidence?.strengthAvailable!==true||!Array.isArray(evidence.scopeMetrics)||!Array.isArray(evidence.strength))return fail();
+        for(const entry of evidence.scopeMetrics){
+            if(!per.has(entry.scope)||metrics.has(entry.scope)||![entry.heaviestLoad,entry.estimated1RM].every(n=>n===null||positive(n))||
+                !Array.isArray(entry.loadAtReps)||new Set(entry.loadAtReps.map(x=>x.reps)).size!==entry.loadAtReps.length||
+                entry.loadAtReps.some(x=>!positive(x.reps)||!positive(x.load)||x.load>entry.heaviestLoad))return fail();
+            const points=evidence.strength.filter(x=>x.scope===entry.scope);
+            if(points.length!==(entry.estimated1RM===null?0:1)||points.some(x=>x.estimated1RM!==entry.estimated1RM))return fail();
+            const best=entry.loadAtReps.filter(x=>x.reps<=10).map(x=>({...x,value:x.reps===1?x.load:Math.round(x.load*(30+x.reps)/30)}))
+                .sort((a,b)=>b.value-a.value||b.load-a.load||a.reps-b.reps)[0];
+            if((best?.value??null)!==entry.estimated1RM)return fail();
+            metrics.set(entry.scope,{heaviest:entry.heaviestLoad===null?null:entry.heaviestLoad/100,estimate:entry.estimated1RM===null?null:entry.estimated1RM/100,
+                bestSet:best?{load:best.load/100,reps:best.reps}:null});
+        }
+        if(evidence.strength.some(x=>!metrics.has(x.scope)))return fail();
+        for(const [key,sets] of per){
+            const [exerciseId,gymId,equipmentInstanceId,attachmentId,unit]=JSON.parse(key);
+            if(!scopes.has(key))scopes.set(key,{exerciseId,gymId,equipmentInstanceId,attachmentId,unit,sessions:[]});
+            scopes.get(key).sessions.push({workoutId:w.workoutId,at:w.finishedAt,sets,...(metrics.get(key)??{heaviest:null,estimate:null,bestSet:null})});
+        }
+    }
+    for(const s of scopes.values())s.sessions.sort((a,b)=>b.at-a.at||a.workoutId.localeCompare(b.workoutId));
+    return {status:'discovery_history_ready',scopes};
+}

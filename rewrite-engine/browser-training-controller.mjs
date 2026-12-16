@@ -1343,6 +1343,11 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                 const recapEvidence={duration:duration?{durationMs:duration.durationMs,incomplete:duration.durationIncomplete}:null,
                     records:recapPR?.status==='pr_notifications_ready'?{available:true,withheld:recapPR.withheldEventIds.length,
                         groups:recapPR.notifications.map(g=>({scope:g.scope,metrics:g.metrics.map(m=>({metric:m.metric,previous:m.previous,value:m.value}))}))}:{available:false,withheld:0,groups:[]},
+                    // Local verified record metrics, not global PR awards. Keep the
+                    // compact load-at-reps evidence needed by exercise discovery.
+                    scopeMetrics:recapPerformance?.status==='performance_review'?Object.entries(recapPerformance.records).map(([scope,records])=>({scope,
+                        heaviestLoad:records.heaviestLoad?.value??null,estimated1RM:records.estimated1RM?.value??null,
+                        loadAtReps:Object.entries(records).filter(([k])=>k.startsWith('loadAtReps:')).map(([k,r])=>({reps:Number(k.slice(11)),load:r.value}))})):null,
                     strengthAvailable:recapPerformance?.status==='performance_review',
                     strength:recapPerformance?.status==='performance_review'?recapPerformance.strengthEvidence.map(e=>({scope:e.scope,estimated1RM:e.estimated1RM})):[]};
                 const lastCorrection=state.events.at(-1);

@@ -265,3 +265,20 @@ test('discovery shares exact default gym, active setups, query and performed rec
     assert.equal(setDiscoveryVariantActive(m,'A',true),true);assert.equal(m.defaultId,'B');
     console.log('M3E_EXACT_GYM_DISCOVERY_MODEL',JSON.stringify({defaultGym:'travel',activeOnly:true,unavailableClosed:true,staleClosed:true,recentPerformedOnly:true,defaultReassigned:true}));
 });
+
+test('complete exercise discovery uses receipt metrics, not excluded raw loads or partial pages',async()=>{
+    const {discoveryScopeHistory}=await import('./discovery-trends.mjs');
+    const scope=recordedRowScope(row(30)),workouts=Array.from({length:55},(_,i)=>({workoutId:'w'+i,finishedAt:i+1000,
+        rows:[row(i===0?60:30),{...row(999),actual:{...row(999).actual,pain:true}}],
+        recapEvidence:{strengthAvailable:true,strength:[{scope,estimated1RM:i===0?7200:3600}],scopeMetrics:[{scope,heaviestLoad:i===0?6000:3000,
+            estimated1RM:i===0?7200:3600,loadAtReps:[{reps:6,load:i===0?6000:3000}]}]}}));
+    const h={status:'training_history_ready',workspaceRevision:7,historySnapshot:'exact',hasMore:false,total:55,filter:{},workouts};
+    const result=discoveryScopeHistory(h,7);assert.equal(result.status,'discovery_history_ready');
+    const sessions=result.scopes.get(scope).sessions;assert.equal(sessions.length,55);assert.equal(Math.max(...sessions.map(s=>s.heaviest)),60);
+    assert.equal(sessions.at(-1).bestSet.load,60);assert.equal(sessions[0].sets[1].load,999);
+    for(const bad of [{...h,hasMore:true},{...h,workouts:workouts.slice(0,50)},{...h,workspaceRevision:6},{...h,filter:{exerciseId:'curl'}}])
+        assert.equal(discoveryScopeHistory(bad,7).status,'discovery_history_unavailable');
+    const forged=structuredClone(h);forged.workouts[0].recapEvidence.scopeMetrics[0].estimated1RM=99999;
+    assert.equal(discoveryScopeHistory(forged,7).status,'discovery_history_unavailable');
+    console.log('M3E_DISCOVERY_COMPLETE_HISTORY_MODEL',JSON.stringify({visits:55,oldBest:60,rawExcluded:999,refused:5}));
+});

@@ -413,6 +413,13 @@ try{
         const lift=new LiftDetailAdapter({session,screen:await session.read(),params:{exerciseId:identity.exerciseId}});
         await lift.load(scope);lift.setState({range:2});
         const chart=lift.renderVals();lift.unmount();
+        const {ExercisesAdapter}=await import('/ui-next/adapters/Exercises.js');
+        const directory=new ExercisesAdapter({session,screen:await session.read(),params:{exerciseId:identity.exerciseId}});
+        await directory.load();const detail=directory.renderVals();
+        const discoveryHistory={visits:directory.historyProjection?.scopes.get(scope)?.sessions.length,
+            expected:full.workouts.length,exactTop:detail.sel.top===String(dash.records.heaviestLoad.value/100),
+            exactEstimate:detail.sel.e1===String(Math.round(dash.records.estimated1RM.value/100)),
+            full:directory.hist?.workouts.length};directory.unmount();
         const priorPasses=measures.map(m=>m.globalReplayPasses);
         const incrementalStart=measures.length;
         // A new workspace revision with identical finished workouts must
@@ -428,7 +435,7 @@ try{
         const incrementalExact=[metadata,removedPage,appendedPage].every(p=>p.status==='training_history_ready')&&
             JSON.stringify(metadata)===JSON.stringify(metadataCold)&&JSON.stringify(removedPage)===JSON.stringify(removedCold)&&
             JSON.stringify(appendedPage)===JSON.stringify(appendedCold);
-        return {incremental,incrementalExact,strengthPoints:strength.points?.length,sourceStrengthTotal:dash.strengthEvidenceTotal,recentSample:dash.strengthEvidence?.length,
+        return {discoveryHistory,incremental,incrementalExact,strengthPoints:strength.points?.length,sourceStrengthTotal:dash.strengthEvidenceTotal,recentSample:dash.strengthEvidence?.length,
             chartPoints:chart.dots.length,actualAdded:130,total:pages[0].total,counts:pages.map(p=>p.workouts.length),
             firstThree:measures.slice(0,3),canonicalHashMs,times,
             passes:priorPasses,exact:equal,detached:cleanEqual,
@@ -443,6 +450,8 @@ try{
     assert.deepEqual(cacheProof.counts.slice(0,2),[50,50]);assert.ok(cacheProof.counts[2]>=30);
     assert.deepEqual(cacheProof.passes,[1,0,0,0,0,1,1,0,1]);
     assert.equal(cacheProof.incrementalExact,true);
+    assert.equal(cacheProof.discoveryHistory.visits,cacheProof.discoveryHistory.expected);assert.ok(cacheProof.discoveryHistory.visits>=130);
+    assert.equal(cacheProof.discoveryHistory.full,133);assert.equal(cacheProof.discoveryHistory.exactTop,true);assert.equal(cacheProof.discoveryHistory.exactEstimate,true);
     assert.deepEqual(cacheProof.incremental.map(m=>[m.replayed,m.reused]),[[0,133],[0,132],[1,132]]);
     for(const k of ['exact','detached','originalAuthority','reorderRefused','corruptRefused','negativeCacheExact','restored','noOriginalMutation'])
         assert.equal(cacheProof[k],true,k+': '+JSON.stringify(cacheProof));

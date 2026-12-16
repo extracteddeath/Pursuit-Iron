@@ -486,7 +486,12 @@ try{
         };
         const setDate=d=>{date=d;elapsed=0;timebase='cycle-'+d;};
         const perform=async(maximumMinutes=null)=>{
-            const screen=await session.read(),calibrations=[];let start;
+            const screen=await session.read();
+            // Review a known starting load for every first-session slot.
+            // Time-limited omissions must have issued intent, not inferred
+            // load from an unperformed first-exposure row.
+            const calibrations=date==='2026-11-30'?screen.view.nextSession.session.exercises.map(e=>({slotId:e.slotId,load:40})):[];
+            let start;
             for(let i=0;i<12;i++){
                 start=await session.reviewStart({workspaceRevision:screen.workspaceRevision,calibrations,maximumMinutes});
                 if(start.status==='workout_start_review')break;

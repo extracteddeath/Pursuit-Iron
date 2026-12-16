@@ -203,7 +203,7 @@ export function normalizeBuilderChoices(q){
         if(!direct||typeof direct!=='object'||Array.isArray(direct)||Object.keys(direct).length<1||Object.keys(direct).length>4||
             Object.entries(direct).some(([m,n])=>![...BUILDER_MUSCLES,'lats','upper_back'].includes(m)||!integer(n,2,20))||
             !ordinary||q.operation==='create_continuous'||q.phases.some(p=>p.phase!=='hypertrophy_accumulation')||
-            q.personalExerciseIds?.length||q.anchors?.some(a=>a.percentage!==undefined))
+            q.personalExerciseIds?.length||(!Array.isArray(q.anchors)||q.anchors.some(a=>a?.percentage!==undefined)))
             return fail('DIRECT_MINIMUM_FINITE_HYPERTROPHY_REQUIRED');
         const athlete={experience:q.experience,volumeApproach:q.volumeApproach,musclePriorities:q.musclePriorities};
         const reference=referenceAthleteBounds(athlete);
@@ -217,7 +217,7 @@ export function normalizeBuilderChoices(q){
     }
     const perPhaseCap=q.phases.some(p=>p.maximumAccessorySets!==undefined);
     if(perPhaseCap&&(!ordinary||q.operation!=='create_cycle'||q.maximumAccessorySets!==undefined||
-        q.automaticPairing&&q.automaticPairing!=='none'||q.personalExerciseIds?.length||q.anchors?.some(a=>a.percentage!==undefined)||
+        q.automaticPairing&&q.automaticPairing!=='none'||q.personalExerciseIds?.length||(!Array.isArray(q.anchors)||q.anchors.some(a=>a?.percentage!==undefined))||
         q.phases.some(p=>p.maximumAccessorySets!==undefined&&(p.phase!=='hypertrophy_accumulation'||!integer(p.maximumAccessorySets,2,8)))))
         return fail('PHASE_ACCESSORY_CAP_ORDINARY_FINITE_HYPERTROPHY_REQUIRED');
     const days=builderDays(q.split,q.count,q.customDayIntents).map(d=>({...d,maximumSeconds:q.minutes*60,

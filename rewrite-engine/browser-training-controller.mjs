@@ -487,7 +487,7 @@ function sharedStock(workspace,scope,selection){
 }
 export function createBrowserTrainingController(store,{legacyMigration=null,originalRecovery=null}={}){
     // One immutable snapshot result; no persistent cache or approval authority.
-    let topologyDiscoveryCache=null;
+    let topologyDiscoveryCache=null,loggerHistoryCache=null;
     if(typeof store?.read!=='function'||typeof store?.compareAndSwap!=='function')
         throw new Error('REWRITE_WORKSPACE_STORE_REQUIRED');
     // Bind the source and origin owner at construction; a screen command
@@ -1007,6 +1007,11 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             const w=await store.read(),active=w.activeWorkout;
             if(w.revision!==workspaceRevision||active?.workoutId!==workoutId||active?.revision!==workoutRevision)
                 return refused('LOGGER_HISTORY_VIEW_STALE');
+            // Same-revision repeats (e.g. reopen the history detail) reuse only a
+            // byte-equivalent workspace fingerprint. A revision alone is not
+            // evidence: imported/corrupted history at the same revision misses.
+            const snapshotKey=await fingerprint(w);
+            if(loggerHistoryCache?.snapshotKey===snapshotKey)return {...clone(loggerHistoryCache.result),performanceReplays:0,replayedVisits:0,examined:0,cacheHit:true};
             const restored=restoreWorkout(active);
             if(restored.status!=='session_ready'||JSON.stringify(restored.state)!==JSON.stringify(active))
                 return refused('ACTIVE_WORKOUT_REPLAY_REQUIRED');
@@ -1049,8 +1054,10 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                     if(byScope[scope].sessions.length===4)wanted.delete(scope);
                 }
             }
-            return {status:'logger_history_ready',workspaceRevision,workoutId,workoutRevision,byScope,
+            const result={status:'logger_history_ready',workspaceRevision,workoutId,workoutRevision,byScope,
                 examined,replayedVisits,performanceReplays:1,historyCoverage:perf.historyCoverage??null,mayAutoApply:false};
+            loggerHistoryCache={snapshotKey,result:clone(result)};
+            return result;
         },
         async readPerformanceDashboard({scope=null,volumeAsOf=null,catalog=null,overviewAsOf=null,timeZone='UTC'}={}){
             const w=await store.read();

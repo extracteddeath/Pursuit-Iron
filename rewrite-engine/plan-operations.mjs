@@ -3801,6 +3801,59 @@ async function reviewOriginalRoundRestart(workspace,request,source){
 // Opt-in targeted growth review. Ordinary Optimize/Refresh remains unchanged.
 // This is a result constraint on an existing reviewed construction, not a
 // second solver or authority to override the athlete's saved preferences.
+// Derive only from an exact saved explicit recipe. The first supported
+// scope is whole productive blocks with a uniform added dose. No new
+// visits, preference changes, increased visit maxima or relaxed bounds.
+// The ordinary construction and direct-lat audit remain the final authority.
+async function deriveDirectLatConstruction(source,request){
+    const targets=request.reviewedDirectLatTargets;
+    if(!source||source.continuous||source.archivedBlocks?.length||source.customCatalogSnapshots||
+        request.recordConstructionRecipe!==true||request.targetPolicyVersion!==source.policyVersion||
+        !Array.isArray(targets)||!targets.length||targets.length>104||
+        targets.some(t=>!t||Object.keys(t).sort().join(',')!=='targetSets,weekId'||!key(t.weekId)||!int(t.targetSets,1,600))||
+        new Set(targets.map(t=>t.weekId)).size!==targets.length||
+        !same([...targets.map(t=>t.weekId)].sort(order),[...request.scopeWeekIds].sort(order)))
+        return fail('EXACT_DIRECT_LAT_TARGET_SCOPE_REQUIRED');
+    const {EXERCISES:catalog}=await import('../modules/next-engine/exercise-db.js');
+    const saved=await restoreSavedConstruction(source,catalog);
+    if(saved.status!=='saved_construction_ready'||saved.construction.kind!=='explicit'||!same(saved.construction.input.catalog,catalog))
+        return fail('DIRECT_LAT_EXPLICIT_RECIPE_REQUIRED');
+    const construction=saved.construction,byWeek=new Map(targets.map(t=>[t.weekId,t.targetSets]));
+    const definitions=new Map(catalog.map(e=>[e.id,e])),consumed=new Set();
+    for(const phase of construction.input.phases){
+        const weeks=source.weeks.filter(w=>w.blockId===phase.id);
+        if(!weeks.some(w=>byWeek.has(w.id)))continue;
+        if(phase.phase!=='hypertrophy_accumulation'||weeks.length!==phase.weeks||
+            weeks.some(w=>w.status!=='planned'||!byWeek.has(w.id)))
+            return fail('DIRECT_LAT_WHOLE_PRODUCTIVE_BLOCK_REQUIRED',phase.id);
+        const deltas=weeks.map(w=>byWeek.get(w.id)*1000-(w.audit?.ledgers?.find(t=>t.id==='direct.lats')?.actual??NaN));
+        if(deltas.some(d=>!Number.isSafeInteger(d)||d<0||d%1000!==0||d!==deltas[0]))
+            return fail('DIRECT_LAT_UNIFORM_GROWTH_REQUIRED',phase.id);
+        const added=deltas[0]/1000;
+        for(const w of weeks)consumed.add(w.id);
+        if(!added)continue;
+        const candidates=phase.visits.filter(v=>{
+            if(!['hypertrophy_compound','hypertrophy_isolation'].includes(v.role)||
+                catalogDirectCredit(definitions.get(v.exerciseId),'lats')!==1000)return false;
+            const rows=weeks.map(w=>bySlot(w)?.get(v.id));
+            const first=rows[0]?.exercise;
+            return !!first&&rows.every((r,i)=>r?.dayId===v.dayId&&r.exercise.exerciseId===v.exerciseId&&
+                r.exercise.sets===first.sets&&!protectedSlots(weeks[i])?.includes(v.id)&&
+                !r.exercise.prescription.advancedTechnique&&!r.exercise.reviewedPrescription&&!r.exercise.prescription.restAdjustment)&&
+                int(first.sets+added,1,v.maximumSets)&&v.requiredSets===first.sets;
+        }).sort((a,b)=>order(a.id,b.id));
+        const choice=candidates[0];
+        if(!choice)return fail('DIRECT_LAT_EXISTING_VISIT_CAPACITY_REQUIRED',{blockId:phase.id,addedSets:added});
+        // Raise required work only. Keep the authored minimum and maximum;
+        // all other recipe fields remain byte-equivalent.
+        choice.requiredSets+=added;
+    }
+    if(consumed.size!==targets.length)return fail('EXACT_DIRECT_LAT_TARGET_SCOPE_REQUIRED');
+    if(request.construction!==undefined&&!same(request.construction,construction))
+        return fail('DIRECT_LAT_DERIVED_CONSTRUCTION_CHANGED');
+    return {status:'direct_lat_construction_ready',construction};
+}
+
 async function reviewDirectLatTargets(source,next,request,catalog){
     const targets=request.reviewedDirectLatTargets;
     if(!['optimize','refresh'].includes(request.operation)||!source||source.continuous||
@@ -3881,6 +3934,13 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
             return fail('STALE_OR_MISSING_SOURCE');
         if(request.reviewedDirectLatTargets!==undefined&&(!['optimize','refresh'].includes(op)||workspace.activeWorkout||
             !Array.isArray(request.scopeWeekIds)||!request.scopeWeekIds.length))return fail('EXACT_DIRECT_LAT_TARGET_SCOPE_REQUIRED');
+        if(request.deriveDirectLatCandidate!==undefined){
+            if(request.deriveDirectLatCandidate!==true||request.reviewedDirectLatTargets===undefined)
+                return fail('EXACT_DIRECT_LAT_TARGET_SCOPE_REQUIRED');
+            const derived=await deriveDirectLatConstruction(source,request);
+            if(derived.status!=='direct_lat_construction_ready')return derived;
+            request={...request,construction:derived.construction};
+        }
         if(op==='manage_library_disposition')return reviewLibraryDisposition(workspace,request,source);
         if(source?.libraryDisposition!==undefined)return fail('PROGRAM_NOT_IN_ACTIVE_LIBRARY');
         if(op==='edit_program_batch')return reviewProgramBatch(workspace,request,source);

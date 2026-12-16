@@ -2,8 +2,8 @@ import {reservedRemovedWorkoutIds} from './finished-workout-removal-journal.mjs'
 import {fingerprint,validateWorkspace} from './plan-operations.mjs';
 import {dayNumber} from './training-calendar.mjs';
 
-// Only the app's own exported set schema is supported. The CSV deliberately
-// lacks equipment identities, original events and exact prescription intent.
+// The app's own export schema and explicitly reviewed external mappings are
+// supported. CSV lacks equipment identities, events and prescription intent.
 // Imported sets are separate reference history, NEVER coaching receipts.
 const HEADER=['date','workout','program','exercise','set','kind','status','load','unit','reps','rir','rpe_source'];
 const MAX_BYTES=8*1024*1024,MAX_ROWS=50000,MAX_BATCHES=100;

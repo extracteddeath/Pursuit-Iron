@@ -6,7 +6,7 @@
 // from catalog credit. Body: readProfileDashboard (weights, measurements);
 // logging a bodyweight uses reviewProfileChange → acceptProfileChange.
 import {Adapter} from '../board.js';
-import {recordedScopeTrends} from '../models/discovery-trends.mjs';
+import {recordedScopeTrends,civilMonday} from '../models/discovery-trends.mjs';
 import {recapRecordScope} from '../models/recap-volume.mjs';
 import {EXERCISES} from '../../modules/next-engine/exercise-db.js';
 import {exerciseName,sessionTitle} from '../models/today.mjs';
@@ -17,7 +17,7 @@ const METRIC={estimated1RM:v=>'e1RM '+num(v/100),heaviestLoad:v=>'Heaviest '+num
     highestSetVolume:v=>'Set workload '+num(Math.round(v/100)),totalReps:v=>v+' total reps',workingSets:v=>v+' working sets'};
 const metricTag=m=>METRIC[m.metric]?.(m.value)??m.metric.replace(/^repsAtLoad:(\d+)/,(_,l)=>'Reps at '+num(l/100)+': '+m.value).replace(/^loadAtReps:(\d+)/,(_,r)=>num(m.value/100)+' × '+r);
 const scopeEx=s=>{try{return JSON.parse(s)[0];}catch{return null;}};
-const monday=t=>{const d=new Date(t);d.setHours(0,0,0,0);return d.getTime()-((d.getDay()+6)%7)*86400000;};
+const monday=civilMonday;
 
 export class ProgressAdapter extends Adapter{
     constructor(ctx){super(ctx);this.state={tab:ctx.params?.tab??'ov',len:'in'};this.d={};}
@@ -81,14 +81,14 @@ export class ProgressAdapter extends Adapter{
                 scope:x.scope,bg:look[k][0],fg:look[k][1],c:look[k][2],line:i?'1px solid var(--schh)':'0'};});
         // Volume: working sets per week (actual) vs planned
         const plan=s.view?.plan,entries=plan?.calendar?.entries??[];
-        const byWeek=new Map();for(const w of workouts){const k=monday(w.finishedAt);byWeek.set(k,(byWeek.get(k)??0)+w.rows.filter(r=>r.kind==='working'&&r.status==='performed').length);}
+        const byWeek=new Map();for(const w of workouts){const k=monday(w.finishedAt);if(k===null)continue;byWeek.set(k,(byWeek.get(k)??0)+w.rows.filter(r=>r.kind==='working'&&r.status==='performed').length);}
         const weekKeys=[...byWeek.keys()].sort((a,b)=>a-b).slice(-8);
         const plannedSets=plan?.weeks?.[0]?.sessions?.reduce((t,x)=>t+x.exercises.reduce((n,e)=>n+e.sets,0),0)??0;
         const mx=Math.max(1,plannedSets,...weekKeys.map(k=>byWeek.get(k)))*1.1;
         const weeksV=weekKeys.map((k,i)=>{const v=byWeek.get(k);return {v,l:new Date(k).toLocaleDateString('en-US',{month:'short',day:'numeric'}),h:(v/mx*72).toFixed(1)+'%',
             ph:plannedSets?(plannedSets/v*100).toFixed(1)+'%':'0%',c:i===weekKeys.length-1?'var(--p)':'var(--pc)'};});
         const thisWeek=monday(Date.now()),direct=new Map(),credit=new Map();
-        for(const w of workouts.filter(w=>w.finishedAt>=thisWeek))for(const r of w.rows)if(r.kind==='working'&&r.status==='performed'){
+        for(const w of workouts.filter(w=>monday(w.finishedAt)===thisWeek))for(const r of w.rows)if(r.kind==='working'&&r.status==='performed'){
             for(const [m,c] of Object.entries(EXERCISES.find(e=>e.id===r.identity.exerciseId)?.muscles??{})){
                 if(c.role==='primary')direct.set(m,(direct.get(m)??0)+1);else credit.set(m,(credit.get(m)??0)+(c.credit??0.5));}}
         const mus=[...new Set([...direct.keys(),...credit.keys()])].map(m=>[m,direct.get(m)??0,credit.get(m)??0]).sort((a,b)=>(b[1]+b[2])-(a[1]+a[2])).slice(0,8);

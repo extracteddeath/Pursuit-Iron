@@ -63,8 +63,11 @@ try{
         'For an authorized USB-connected device, run preflight:',
         'node tools/device-pilot-preflight.mjs kit EXTERNAL_PUBLIC_KEY '+origin+' '+stableCommit+' '+candidateCommit+' DEVICE_SERIAL',
         'Confirm separate disposable browser profile and unused origin before installing or adding any ADB mapping.',
-        'Serve locally: node tools/serve-device-rehearsal.mjs kit/stable EXTERNAL_PUBLIC_KEY '+origin+' stable '+stableCommit+' kit/experimental '+candidateCommit,
-        'Do not clear or migrate live app storage. This is not a production APK or physical-device certification.'
+        'For a fresh disposable profile, serve the experimental app directly:',
+        'node tools/serve-device-rehearsal.mjs kit/experimental EXTERNAL_PUBLIC_KEY '+origin+' experimental '+candidateCommit,
+        'For reviewed upgrade rehearsal, use a separate fresh disposable profile:',
+        'node tools/serve-device-rehearsal.mjs kit/stable EXTERNAL_PUBLIC_KEY '+origin+' stable '+stableCommit+' kit/experimental '+candidateCommit,
+        'Do not switch direct and paired servers on an existing browser origin/profile. Do not clear or migrate live app storage. This is not a production APK or physical-device certification.'
     ].join('\n')+'\n',{flag:'wx',mode:0o600});
     verifyDevicePairKit({root:join(output,'kit'),...args});
     writeFileSync(externalKey,publicKey,{flag:'wx',mode:0o600});ownedKey=true;

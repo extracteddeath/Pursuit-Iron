@@ -308,3 +308,72 @@ const unauthorized=livePairStart([4,2,2],false);
 liveAddRefused('live-add-unauthorized',unauthorized,unauthorized,true,'LIVE_SUPERSETS_NOT_AUTHORIZED');
 writeFileSync(pairOut,['iron-paired-set-replay-tsv-v3',...pairRows].join('\n')+'\n');
 console.log('IRON_WEB_SHARED_PAIRED_SET_REPLAY '+pairRows.length+'/'+pairRows.length);
+
+const amplifierOut=process.argv[7];assert.ok(amplifierOut);
+const {compileTechnique}=await import('../../rewrite-engine/technique-policy.mjs');
+const {EXERCISES}=await import('../../modules/next-engine/exercise-db.js');
+const amplifierRows=[];
+const adv=a=>['pain','interrupted','nonComparable','techniqueBreakdown'].some(k=>a?.[k]===true);
+function ampStart(type,loads=[5,10,15,20,25,30,35,40,45,50],earlier={},last={},skip=false){
+  const exerciseId='overhead_cable_triceps';
+  const protocol=compileTechnique(EXERCISES.find(e=>e.id===exerciseId),'hypertrophy_isolation','hypertrophy_accumulation','advanced',type).proposal;
+  assert.ok(protocol);
+  const q=issueWorkout({workoutId:'amp-'+type,planRevision:'1',issuedAt:1000,exercises:[
+    {identity:{slotId:'amp',exerciseId,gymId:'gym',equipmentInstanceId:'cable',attachmentId:'rope'},unit:'lb',role:'hypertrophy_isolation',
+      targets:Array.from({length:3},()=>({kind:'working',load:50,reps:10,rir:2,unit:'lb',owner:'prescription',restSeconds:90})),
+      technique:{protocol,inventory:{kind:'exact',unit:'lb',loads}}}]});
+  assert.equal(q.status,'session_ready',JSON.stringify(q));
+  let s=q.state;
+  for(let i=0;i<3;i++){
+    const actual={load:50,reps:10,rir:1,unit:'lb',...(i===0?earlier:i===2?last:{})};
+    s=apply(s,{type:skip&&i===0?'skip':'complete',at:s.lastEventAt+1000,rowId:s.rows[i].id,...(skip&&i===0?{}:{actual})});
+  }
+  return {s,loads,type};
+}
+function ampCase(name,original,s=original.s,refusal=null,attempt=null){
+  if(!refusal){const q=restoreWorkout(cold(s));assert.equal(q.status,'session_ready');assert.deepEqual(q.state,s);}
+  const base=original.s.rows.filter(r=>r.kind==='working');
+  const ext=s.rows.filter(r=>r.kind==='extension');
+  const b=base.map(r=>[r.position,r.status,act(r.actual),adv(r.actual)].join('|')).join(';');
+  const es=[...s.events.slice(3),...(attempt?[attempt]:[])].map(e=>{
+    const row=s.rows.find(r=>r.id===e.rowId);
+    return [row.stage,e.type,e.at,act(e.actual),adv(e.actual)].join('|');
+  }).join(';');
+  const wire=refusal?'':ext.map(r=>[r.stage,...r.issuedTarget.repRange,r.restBeforeSeconds,Math.round(r.issuedTarget.load*100),
+    r.issuedTarget.rangeOfMotion,r.status,act(r.actual),r.completedAt??'~',r.stopReason??'~'].join('|')).join(';');
+  amplifierRows.push([name,original.type,'lb',original.loads.map(n=>Math.round(n*100)).sort((a,b)=>a-b).join(','),b,base.at(-1).completedAt,es,
+    refusal?'refused':'ready',refusal??base.at(-1).extensionResolution,wire].join('\t'));
+}
+function ampStep(s,stage,extra={},type='complete'){
+  const row=s.rows.find(r=>r.kind==='extension'&&r.stage===stage);
+  return apply(s,{type,at:s.lastEventAt+1000,rowId:row.id,...(type==='complete'?{actual:{load:row.issuedTarget.load,reps:row.issuedTarget.reps,rir:0,unit:'lb',...extra}}:{})});
+}
+const myo=ampStart('myo_reps');ampCase('myo-issued',myo);
+const myo1=ampStep(myo.s,1);ampCase('myo-first',myo,myo1);
+ampCase('myo-full',myo,ampStep(ampStep(myo1,2),3));
+ampCase('myo-stop',myo,ampStep(myo1,2,{},'stop_extensions'));
+ampCase('myo-short-stop',myo,ampStep(myo.s,1,{reps:2}));
+ampCase('myo-pain-stop',myo,ampStep(myo.s,1,{pain:true}));
+const drop=ampStart('drop_set');ampCase('drop-issued',drop);
+const drop1=ampStep(drop.s,1);ampCase('drop-first',drop,drop1);
+ampCase('drop-full',drop,ampStep(drop1,2));
+ampCase('drop-coarse',ampStart('drop_set',[20,35,50]));
+ampCase('drop-no-lower',ampStart('drop_set',[35,50]));
+const partial=ampStart('lengthened_partials');ampCase('partial-issued',partial);
+ampCase('partial-full',partial,ampStep(partial.s,1));
+ampCase('earlier-adverse',ampStart('myo_reps',undefined,{pain:true}));
+ampCase('earlier-skipped',ampStart('myo_reps',undefined,{},{},true));
+ampCase('prefilled',ampStart('myo_reps',undefined,{},{rirSource:'prefilled'}));
+ampCase('high-rir',ampStart('myo_reps',undefined,{},{rir:3}));
+ampCase('unavailable-base',ampStart('myo_reps',[10,20,30,40]));
+function ampRefuse(name,original,stage,load){
+  const s=original.s,row=s.rows.find(r=>r.kind==='extension'&&r.stage===stage);
+  const e={id:'invalid-'+name,type:'complete',workoutId:s.workoutId,expectedRevision:s.revision,at:s.lastEventAt+1000,rowId:row.id,
+    actual:{load,reps:row.issuedTarget.reps,rir:0,unit:'lb'}};
+  const q=reduceWorkout(s,e);assert.equal(q.status,'session_unresolved');assert.equal(q.reason,'EXTENSION_SEQUENCE_OR_LOAD_MISMATCH');
+  ampCase(name,original,s,q.reason,e);
+}
+ampRefuse('wrong-load',myo,1,45);
+ampRefuse('wrong-order',myo,2,50);
+writeFileSync(amplifierOut,['iron-amplifier-replay-tsv-v1',...amplifierRows].join('\n')+'\n');
+console.log('IRON_WEB_SHARED_AMPLIFIER_REPLAY '+amplifierRows.length+'/'+amplifierRows.length);

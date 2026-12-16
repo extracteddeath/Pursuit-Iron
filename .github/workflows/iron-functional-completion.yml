@@ -84,7 +84,7 @@ jobs:
           export CHROME_BIN="$(command -v google-chrome || command -v chromium)"
           test -n "$CHROME_BIN"
           node verification/m3e-builder-intent-browser-test.mjs
-      - name: Exact historical recap and complete calendar week
+      - name: Exact historical recap, source navigation and reviewed routine lifecycle
         run: |
           export CHROME_BIN="$(command -v google-chrome || command -v chromium)"
           test -n "$CHROME_BIN"

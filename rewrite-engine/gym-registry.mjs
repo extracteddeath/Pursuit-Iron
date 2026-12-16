@@ -416,7 +416,14 @@ export function reviewPlanGymCoverage(workspace,request={}){
                     .map(v=>({equipmentLabel:v.label,...registeredSetupMetadata(v),...describe(resolveBinding(saved.registry,
                         {...request,equipmentInstanceId:v.id}))}))
                     .filter(x=>x.setup!==null);
-                rows.push({slotId:ex.slotId,exerciseId:ex.exerciseId,workingSets:ex.sets,...primary,alternateSetups});
+                // Attachments are separate reviewed physical identities even on the
+                // same machine. Never count these choices as additional dose.
+                const alternateAttachments=(movement?.variants??[]).filter(v=>v.active)
+                    .flatMap(v=>v.attachments.filter(id=>id!==v.defaultAttachmentId)
+                        .map(attachmentId=>({equipmentLabel:v.label,...describe(resolveBinding(saved.registry,
+                            {...request,equipmentInstanceId:v.id,attachmentId}))})))
+                    .filter(x=>x.setup!==null);
+                rows.push({slotId:ex.slotId,exerciseId:ex.exerciseId,workingSets:ex.sets,...primary,alternateSetups,alternateAttachments});
             }
             const dose={registered:0,confirm_loads:0,setup_required:0,stock_incompatible:0};
             for(const row of rows)dose[row.state]+=row.workingSets;

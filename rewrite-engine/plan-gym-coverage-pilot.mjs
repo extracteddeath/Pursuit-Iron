@@ -24,7 +24,7 @@ export async function runPlanGymCoveragePilot(){
     // A second, known-unit travel machine is a reviewable choice, not
     // permission to count the default's deferred dose as registered.
     gyms[1].stocks.push(stock('travel-known',known('kg')));
-    gyms[1].movements[0].variants.push({id:'C',label:'Metric alternate',stockId:'travel-known',active:true,attachments:['none'],defaultAttachmentId:'none'});
+    gyms[1].movements[0].variants.push({id:'C',label:'Metric alternate',stockId:'travel-known',active:true,attachments:['none','handle'],defaultAttachmentId:'none'});
     gyms[1].movements[0].variants.push({id:'D',label:'Archived alternate',stockId:'travel-known',active:false,attachments:['none'],defaultAttachmentId:'none'});
     const change={operationId:'gym-fit-registry',expectedWorkspaceRevision:base.revision,expectedRegistryRevision:0,gyms,defaultGymId:'travel'};
     const review=await reviewGymRegistryUpdate(base,change);
@@ -40,7 +40,10 @@ export async function runPlanGymCoveragePilot(){
     assert(result.requiresWorkoutReview&&result.loadTransfer==='REVIEW_SEPARATELY'&&!result.mayAutoApply,'review only');
     const alternate=travel.days[0].rows.find(x=>x.exerciseId==='db_curl').alternateSetups;
     assert(alternate.length===1&&alternate[0].state==='registered'&&alternate[0].setup.equipmentInstanceId==='C'&&alternate[0].setup.unit==='kg','exact alternate '+JSON.stringify(alternate));
+    const attachments=travel.days[0].rows.find(x=>x.exerciseId==='db_curl').alternateAttachments;
+    assert(attachments.length===1&&attachments[0].setup.equipmentInstanceId==='C'&&attachments[0].setup.attachmentId==='handle'&&attachments[0].state==='registered','exact attachment '+JSON.stringify(attachments));
     assert(travel.dose.registered===0&&travel.dose.confirm_loads===4,'no implicit selection');
+    console.log('M3E_PLAN_GYM_ATTACHMENT_CHOICES',JSON.stringify({exact:true,defaultUnchanged:true,choices:attachments.length}));
     assert(JSON.stringify(reviewPlanGymCoverage(JSON.parse(before),q))===JSON.stringify(result),'cold exact');
     assert((await controller.readPlanGymCoverage({...q,workspaceRevision:q.workspaceRevision-1})).status==='plan_gym_coverage_unresolved','stale');
     assert(reviewPlanGymCoverage({...w,activeWorkout:{}},q).status==='plan_gym_coverage_unresolved','active');

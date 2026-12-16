@@ -94,3 +94,24 @@ test('real replayed long history retains sparse exact logger sessions beyond the
     assert.equal(writes,0);
     console.log('M3E_REAL_SPARSE_LOGGER_HISTORY',JSON.stringify({workouts:56,global:50,exactSessions:4,metricExcluded:true,complete:56,writes}));
 });
+
+test('position-specific previous actuals retain sparse history beyond 120 unrelated visits',async()=>{
+    const {previousWorkoutActuals}=await import('./browser-training-controller.mjs');
+    const old=workout(1,'barbell_bench',105,7);
+    const others=Array.from({length:125},(_,i)=>workout(i+2,'back_squat',100,5));
+    const metric=workout(127,'barbell_bench',60,6,'kg');
+    const separateGym=workout(128,'barbell_bench',135,8,'lb','other');
+    const active=workout(129,'barbell_bench',110,5);
+    const state={revision:8,plans:[],history:[],coachingReceipts:[],finishedWorkouts:[old,...others,metric,separateGym],activeWorkout:null};
+    const before=JSON.stringify(state);
+    const row=active.rows.find(r=>r.kind==='working');
+    const p=previousWorkoutActuals(state,active);
+    assert.equal(p.status,'previous_actuals_ready');assert.equal(p.limited,false);
+    assert.equal(p.byRowId[row.id]?.workoutId,old.workoutId);
+    assert.equal(p.byRowId[row.id]?.actual.load,105);assert.equal(p.byRowId[row.id]?.actual.reps,7);
+    assert.equal(p.examined,128);assert.equal(p.replayed,1);
+    assert.equal(JSON.stringify(state),before);
+    const broken=structuredClone(state);broken.finishedWorkouts[0].rows.find(r=>r.kind==='working').actual.load=999;
+    assert.equal(previousWorkoutActuals(broken,active).status,'previous_actuals_unresolved');
+    console.log('M3E_PREVIOUS_ACTUALS_LONG_HISTORY',JSON.stringify({history:128,examined:p.examined,replayed:p.replayed,load:105,reps:7,unit:'lb',tamperRefused:true,readOnly:true}));
+});

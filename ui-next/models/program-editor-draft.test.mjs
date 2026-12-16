@@ -114,16 +114,34 @@ test('exact sandbox model preserves ordered draft scope and refuses mismatched s
     assert.equal(programScenarioSteps([{...ds[0],weekId:'missing'}],block,{weeks:block}),null);
     const source={workspaceRevision:9,planId:'p',planRevision:2};
     const changes=steps.map(s=>({kind:'program_rest',...s.restEdit,to:s.restEdit.restSeconds}));
-    const weeks=block.map((w,i)=>({weekId:w.id,absoluteWeek:i+1,before:{workingSets:3,auditedPlannedSeconds:300,directMilliSets:{'direct.biceps':3000}},
-        after:{workingSets:3,auditedPlannedSeconds:330,directMilliSets:{'direct.biceps':3000}},
+    const weeks=block.map((w,i)=>({weekId:w.id,absoluteWeek:i+1,before:{workingSets:3,auditedPlannedSeconds:300,days:[{dayId:'d1',auditedPlannedSeconds:300}],directMilliSets:{'direct.biceps':3000}},
+        after:{workingSets:3,auditedPlannedSeconds:330,days:[{dayId:'d1',auditedPlannedSeconds:330}],directMilliSets:{'direct.biceps':3000}},
         delta:{workingSets:0,auditedPlannedSeconds:30,directMilliSets:{'direct.biceps':0}}}));
     const result={status:'program_scenario_ready',...source,mayAutoApply:false,requiresFreshReview:true,protectedWeeksUnchanged:true,
-        evidence:'engine_reviewed_planned_audits',durationMeaning:'audited_plan_estimate_not_observed_duration',changes,weeks};
+        evidence:'engine_reviewed_planned_audits',durationMeaning:'audited_plan_estimate_not_observed_duration',muscleCoverage:'audited_direct_target_ledgers_only',changes,weeks};
     assert.equal(exactProgramScenario(result,source,steps),result);
     assert.equal(exactProgramScenario({...result,approvalFingerprint:'not-authority'},source,steps),null);
     assert.equal(exactProgramScenario({...result,weeks:weeks.slice(1)},source,steps),null);
     const bad=structuredClone(result);bad.weeks[0].delta.auditedPlannedSeconds=999;
     assert.equal(exactProgramScenario(bad,source,steps),null);
     assert.equal(exactProgramScenario({...result,workspaceRevision:8},source,steps),null);
+    for(const corrupt of [
+        w=>delete w.delta.directMilliSets['direct.biceps'],
+        w=>{w.before.directMilliSets['direct.unknown']=-1;},
+        w=>{w.after.directMilliSets['fractional.biceps']=3000;},
+        w=>{w.after.days[0].auditedPlannedSeconds=329;},
+        w=>{w.after.days=[{dayId:'d1',auditedPlannedSeconds:165},{dayId:'d1',auditedPlannedSeconds:165}];},
+        w=>{w.after.days[0].dayId='other';},
+        w=>{w.before.days[0].dayId=w.after.days[0].dayId='other';}
+    ]){
+        const altered=structuredClone(result);corrupt(altered.weeks[0]);
+        assert.equal(exactProgramScenario(altered,source,steps),null);
+    }
+    const partial=structuredClone(result);
+    partial.weeks[0].before.directMilliSets['direct.triceps']=1000;
+    assert.equal(exactProgramScenario(partial,source,steps),partial);
+    partial.weeks[0].delta.directMilliSets['direct.triceps']=-1000;
+    assert.equal(exactProgramScenario(partial,source,steps),null);
+    assert.equal(exactProgramScenario({...result,muscleCoverage:'unverified'},source,steps),null);
     console.log('M3E_PREMIUM_SCENARIO_MODEL',JSON.stringify({ordered:true,scopeRefused:true,inconsistentNumbersRefused:true,approvalRefused:true,staleRefused:true}));
 });

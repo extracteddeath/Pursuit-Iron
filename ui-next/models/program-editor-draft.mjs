@@ -147,11 +147,33 @@ export function programScenarioSteps(drafts,block,plan){
     }
     return steps.length>=1&&steps.length<=32?steps:null;
 }
+// Require full comparable evidence, not just arithmetically valid supplied
+// deltas. Missing catalog targets stay unknown, never synthesized as zero.
+function exactScenarioWeekEvidence(w,steps){
+    const valid=n=>Number.isSafeInteger(n)&&n>=0;
+    const record=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
+    const targets=x=>record(x)&&Object.entries(x).every(([k,n])=>k.startsWith('direct.')&&valid(n));
+    const b=w.before,a=w.after,d=w.delta;
+    if(!b||!a||!d||!targets(b.directMilliSets)||!targets(a.directMilliSets)||!record(d.directMilliSets))return false;
+    const shared=Object.keys(b.directMilliSets).filter(k=>Object.hasOwn(a.directMilliSets,k));
+    if(Object.keys(d.directMilliSets).length!==shared.length||!shared.every(k=>Object.hasOwn(d.directMilliSets,k)&&
+        d.directMilliSets[k]===a.directMilliSets[k]-b.directMilliSets[k]))return false;
+    const days=x=>Array.isArray(x.days)&&x.days.length>0&&x.days.every(y=>typeof y?.dayId==='string'&&y.dayId.length>0&&valid(y.auditedPlannedSeconds))&&
+        new Set(x.days.map(y=>y.dayId)).size===x.days.length&&
+        x.days.reduce((n,y)=>n+y.auditedPlannedSeconds,0)===x.auditedPlannedSeconds;
+    if(!days(b)||!days(a)||b.days.length!==a.days.length)return false;
+    const ids=new Set(b.days.map(y=>y.dayId));
+    return a.days.every(y=>ids.has(y.dayId))&&steps.every(s=>{
+        const edit=s.prescriptionEdit??s.restEdit;
+        return edit.weekId!==w.weekId||ids.has(edit.dayId);
+    });
+}
 export function exactProgramScenario(result,source,steps){
     if(result?.status!=='program_scenario_ready'||!source||!Array.isArray(steps)||!steps.length||
         result.workspaceRevision!==source.workspaceRevision||result.planId!==source.planId||result.planRevision!==source.planRevision||
         result.mayAutoApply!==false||result.requiresFreshReview!==true||result.protectedWeeksUnchanged!==true||
         result.evidence!=='engine_reviewed_planned_audits'||result.durationMeaning!=='audited_plan_estimate_not_observed_duration'||
+        result.muscleCoverage!=='audited_direct_target_ledgers_only'||
         !Array.isArray(result.changes)||result.changes.length!==steps.length||
         !steps.every((st,i)=>exactProgramEditDiff(result.changes[i],st))||
         Object.hasOwn(result,'approvalFingerprint')||Object.hasOwn(result,'proposal'))return null;
@@ -162,8 +184,6 @@ export function exactProgramScenario(result,source,steps){
         result.weeks.some(w=>!ids.has(w.weekId)||!Number.isSafeInteger(w.absoluteWeek)||w.absoluteWeek<1||
             !w.before||!w.after||!w.delta||
             !['workingSets','auditedPlannedSeconds'].every(k=>valid(w.before[k])&&valid(w.after[k])&&w.delta[k]===w.after[k]-w.before[k])||
-            !w.before.directMilliSets||!w.after.directMilliSets||!w.delta.directMilliSets||
-            Object.entries(w.delta.directMilliSets).some(([k,n])=>!k.startsWith('direct.')||
-                !valid(w.before.directMilliSets[k])||!valid(w.after.directMilliSets[k])||n!==w.after.directMilliSets[k]-w.before.directMilliSets[k])))return null;
+            !exactScenarioWeekEvidence(w,steps)))return null;
     return result;
 }

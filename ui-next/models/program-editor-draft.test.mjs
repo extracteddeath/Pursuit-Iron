@@ -113,9 +113,9 @@ test('exact sandbox model preserves ordered draft scope and refuses mismatched s
     assert.ok(steps.every(x=>x.restEdit.restSeconds===105));
     assert.equal(programScenarioSteps([{...ds[0],weekId:'missing'}],block,{weeks:block}),null);
     const source={workspaceRevision:9,planId:'p',planRevision:2};
-    const changes=steps.map(s=>({kind:'program_rest',...s.restEdit,to:s.restEdit.restSeconds}));
-    const weeks=block.map((w,i)=>({weekId:w.id,absoluteWeek:i+1,before:{workingSets:3,auditedPlannedSeconds:300,days:[{dayId:'d1',auditedPlannedSeconds:300}],directMilliSets:{'direct.biceps':3000}},
-        after:{workingSets:3,auditedPlannedSeconds:330,days:[{dayId:'d1',auditedPlannedSeconds:330}],directMilliSets:{'direct.biceps':3000}},
+    const changes=steps.map(s=>({kind:'program_rest',...s.restEdit,to:s.restEdit.restSeconds,previousSets:3,proposedSets:3,beforeSeconds:300,afterSeconds:330}));
+    const weeks=block.map((w,i)=>({weekId:w.id,absoluteWeek:i+1,before:{workingSets:3,auditedPlannedSeconds:300,days:[{dayId:'d1',auditedPlannedSeconds:300,workingSets:3}],directMilliSets:{'direct.biceps':3000}},
+        after:{workingSets:3,auditedPlannedSeconds:330,days:[{dayId:'d1',auditedPlannedSeconds:330,workingSets:3}],directMilliSets:{'direct.biceps':3000}},
         delta:{workingSets:0,auditedPlannedSeconds:30,directMilliSets:{'direct.biceps':0}}}));
     const result={status:'program_scenario_ready',...source,mayAutoApply:false,requiresFreshReview:true,protectedWeeksUnchanged:true,
         evidence:'engine_reviewed_planned_audits',durationMeaning:'audited_plan_estimate_not_observed_duration',muscleCoverage:'audited_direct_target_ledgers_only',changes,weeks};
@@ -137,6 +137,11 @@ test('exact sandbox model preserves ordered draft scope and refuses mismatched s
         const altered=structuredClone(result);corrupt(altered.weeks[0]);
         assert.equal(exactProgramScenario(altered,source,steps),null);
     }
+    for(const patch of [{previousSets:4},{proposedSets:4},{beforeSeconds:299},{afterSeconds:331},{ledgerChanges:[]}]){
+        const changed=structuredClone(result);Object.assign(changed.changes[0],patch);assert.equal(exactProgramScenario(changed,source,steps),null);
+    }
+    const forgedDose=structuredClone(result);forgedDose.weeks[0].after.workingSets=4;forgedDose.weeks[0].after.days[0].workingSets=4;forgedDose.weeks[0].delta.workingSets=1;
+    assert.equal(exactProgramScenario(forgedDose,source,steps),null);
     const partial=structuredClone(result);
     partial.weeks[0].before.directMilliSets['direct.triceps']=1000;
     assert.equal(exactProgramScenario(partial,source,steps),partial);

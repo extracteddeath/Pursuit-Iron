@@ -149,7 +149,7 @@ export function programScenarioSteps(drafts,block,plan){
 }
 // Require full comparable evidence, not just arithmetically valid supplied
 // deltas. Missing catalog targets stay unknown, never synthesized as zero.
-function exactScenarioWeekEvidence(w,steps){
+function exactScenarioWeekEvidence(w,steps,changes){
     const valid=n=>Number.isSafeInteger(n)&&n>=0;
     const record=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
     const targets=x=>record(x)&&Object.entries(x).every(([k,n])=>k.startsWith('direct.')&&valid(n));
@@ -158,14 +158,37 @@ function exactScenarioWeekEvidence(w,steps){
     const shared=Object.keys(b.directMilliSets).filter(k=>Object.hasOwn(a.directMilliSets,k));
     if(Object.keys(d.directMilliSets).length!==shared.length||!shared.every(k=>Object.hasOwn(d.directMilliSets,k)&&
         d.directMilliSets[k]===a.directMilliSets[k]-b.directMilliSets[k]))return false;
-    const days=x=>Array.isArray(x.days)&&x.days.length>0&&x.days.every(y=>typeof y?.dayId==='string'&&y.dayId.length>0&&valid(y.auditedPlannedSeconds))&&
+    const days=x=>Array.isArray(x.days)&&x.days.length>0&&x.days.every(y=>typeof y?.dayId==='string'&&y.dayId.length>0&&valid(y.auditedPlannedSeconds)&&valid(y.workingSets))&&
         new Set(x.days.map(y=>y.dayId)).size===x.days.length&&
-        x.days.reduce((n,y)=>n+y.auditedPlannedSeconds,0)===x.auditedPlannedSeconds;
+        x.days.reduce((n,y)=>n+y.auditedPlannedSeconds,0)===x.auditedPlannedSeconds&&x.days.reduce((n,y)=>n+y.workingSets,0)===x.workingSets;
     if(!days(b)||!days(a)||b.days.length!==a.days.length)return false;
-    const ids=new Set(b.days.map(y=>y.dayId));
-    return a.days.every(y=>ids.has(y.dayId))&&steps.every(s=>{
+    const states=new Map(b.days.map(y=>[y.dayId,{...y}]));
+    let total=b.workingSets;
+    const direct={...b.directMilliSets};
+    for(const change of changes.filter(x=>x.weekId===w.weekId)){
+        const day=states.get(change.dayId);
+        if(!day||change.previousSets!==total||!valid(change.beforeSeconds)||!valid(change.afterSeconds)||change.beforeSeconds!==day.auditedPlannedSeconds)return false;
+        let sets=0;
+        if(change.kind==='program_prescription'){
+            if(!valid(change.from?.sets)||!valid(change.to?.sets)||change.from.sets<1||change.to.sets<1||!Array.isArray(change.ledgerChanges))return false;
+            sets=change.to.sets-change.from.sets;
+        }else if(change.kind!=='program_rest'||change.ledgerChanges!==undefined)return false;
+        if(!valid(day.workingSets+sets)||!valid(total+sets)||change.proposedSets!==total+sets)return false;
+        total+=sets;day.workingSets+=sets;day.auditedPlannedSeconds=change.afterSeconds;
+        const seen=new Set();
+        for(const item of change.ledgerChanges??[]){
+            if(typeof item?.id!=='string'||seen.has(item.id)||!valid(item.from)||!valid(item.to))return false;
+            seen.add(item.id);
+            if(Object.hasOwn(direct,item.id)){
+                if(direct[item.id]!==item.from)return false;
+                direct[item.id]=item.to;
+            }
+        }
+    }
+    return total===a.workingSets&&a.days.every(y=>states.get(y.dayId)?.workingSets===y.workingSets&&
+        states.get(y.dayId)?.auditedPlannedSeconds===y.auditedPlannedSeconds)&&shared.every(k=>direct[k]===a.directMilliSets[k])&&steps.every(s=>{
         const edit=s.prescriptionEdit??s.restEdit;
-        return edit.weekId!==w.weekId||ids.has(edit.dayId);
+        return edit.weekId!==w.weekId||states.has(edit.dayId);
     });
 }
 export function exactProgramScenario(result,source,steps){
@@ -184,6 +207,6 @@ export function exactProgramScenario(result,source,steps){
         result.weeks.some(w=>!ids.has(w.weekId)||!Number.isSafeInteger(w.absoluteWeek)||w.absoluteWeek<1||
             !w.before||!w.after||!w.delta||
             !['workingSets','auditedPlannedSeconds'].every(k=>valid(w.before[k])&&valid(w.after[k])&&w.delta[k]===w.after[k]-w.before[k])||
-            !exactScenarioWeekEvidence(w,steps)))return null;
+            !exactScenarioWeekEvidence(w,steps,result.changes)))return null;
     return result;
 }

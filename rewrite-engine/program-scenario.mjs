@@ -20,8 +20,14 @@ function plannedAudit(week){
         !week.sessions.every(s=>a.days.some(d=>d.dayId===s.dayId&&integer(d.seconds)))||
         !Array.isArray(a.ledgers)||new Set(a.ledgers.map(t=>t.id)).size!==a.ledgers.length||
         a.ledgers.some(t=>typeof t.id!=='string'||!integer(t.actual)))return null;
+    const dayDose=new Map();
+    for(const session of week.sessions){
+        if(dayDose.has(session.dayId)||!Array.isArray(session.exercises)||session.exercises.some(e=>!integer(e.sets)||e.sets<1))return null;
+        dayDose.set(session.dayId,session.exercises.reduce((n,e)=>n+e.sets,0));
+    }
+    if([...dayDose.values()].reduce((n,v)=>n+v,0)!==a.workingSets)return null;
     return {workingSets:a.workingSets,auditedPlannedSeconds:a.days.reduce((n,d)=>n+d.seconds,0),
-        days:a.days.map(d=>({dayId:d.dayId,auditedPlannedSeconds:d.seconds})),
+        days:a.days.map(d=>({dayId:d.dayId,auditedPlannedSeconds:d.seconds,workingSets:dayDose.get(d.dayId)})),
         directMilliSets:Object.fromEntries(a.ledgers.filter(t=>t.id.startsWith('direct.')).map(t=>[t.id,t.actual]))};
 }
 export async function reviewProgramScenario(workspace,request,catalog){
@@ -56,6 +62,7 @@ export async function reviewProgramScenario(workspace,request,catalog){
         next.weeks.length!==p.weeks.length||p.weeks.some((w,i)=>w.id!==next.weeks[i].id||(!scope.has(w.id)&&!equal(w,next.weeks[i])))||
         !equal(p.calendar,next.calendar)||!equal(p.preferences,next.preferences)||q.diff.length!==steps.length)
         return fail('PROGRAM_SCENARIO_SCOPE_CHANGED');
+    // Exact ordered review trace is evidence, never a commit token.
     const weeks=[];
     for(const [i,w] of p.weeks.entries())if(scope.has(w.id)){
         if(!exactAudit(next.weeks[i],exactCatalog))return fail('PROGRAM_SCENARIO_RESULT_AUDIT_MISMATCH',w.id);
@@ -66,6 +73,29 @@ export async function reviewProgramScenario(workspace,request,catalog){
         // audited target keys shared by both plans have a numeric delta.
         for(const [id,n] of Object.entries(before.directMilliSets))
             if(Object.hasOwn(after.directMilliSets,id))directMilliSets[id]=after.directMilliSets[id]-n;
+        const changes=q.diff.filter(d=>d.weekId===w.id);
+        let runningSets=before.workingSets;
+        const dayState=new Map(before.days.map(d=>[d.dayId,{...d}]));
+        const targets={...before.directMilliSets};
+        for(const change of changes){
+            const day=dayState.get(change.dayId),delta=change.kind==='program_prescription'?change.to.sets-change.from.sets:0;
+            if(!day||change.previousSets!==runningSets||change.proposedSets!==runningSets+delta||
+                change.beforeSeconds!==day.auditedPlannedSeconds||!integer(change.afterSeconds)||
+                !integer(day.workingSets+delta))return fail('PROGRAM_SCENARIO_EDIT_TRACE_MISMATCH',w.id);
+            runningSets+=delta;day.workingSets+=delta;day.auditedPlannedSeconds=change.afterSeconds;
+            const ledgerIds=new Set();
+            for(const item of change.ledgerChanges??[]){
+                if(ledgerIds.has(item.id)||!integer(item.from)||!integer(item.to))return fail('PROGRAM_SCENARIO_EDIT_TRACE_MISMATCH',w.id);
+                ledgerIds.add(item.id);
+                if(Object.hasOwn(targets,item.id)){
+                    if(targets[item.id]!==item.from)return fail('PROGRAM_SCENARIO_EDIT_TRACE_MISMATCH',w.id);
+                    targets[item.id]=item.to;
+                }
+            }
+        }
+        if(runningSets!==after.workingSets||after.days.some(d=>!equal(d,dayState.get(d.dayId)))||
+            Object.keys(directMilliSets).some(id=>targets[id]!==after.directMilliSets[id]))
+            return fail('PROGRAM_SCENARIO_EDIT_TRACE_MISMATCH',w.id);
         weeks.push({weekId:w.id,absoluteWeek:w.absoluteWeek,phase:w.phase,before,after,
             delta:{workingSets:after.workingSets-before.workingSets,
                 auditedPlannedSeconds:after.auditedPlannedSeconds-before.auditedPlannedSeconds,directMilliSets}});

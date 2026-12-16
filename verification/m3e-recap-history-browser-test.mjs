@@ -1150,6 +1150,20 @@ try{
             await click('[data-review]:not(:disabled)');
             await page.waitForSelector(host+' [data-save]:not(:disabled)');
             const before=await page.evaluate(()=>globalThis.__actualEditor.writes());assert.equal(before,0);
+            if(!continuous){
+                await click('[data-scenario-compare]:not(:disabled)');
+                await page.waitForSelector(host+' [data-scenario="ready"]',{timeout:90000});
+                const composed=await page.evaluate(async()=>{
+                    const d=globalThis.__actualEditor,el=d.host.querySelector('[data-scenario="ready"]');
+                    const base=d.base.plans[0],cur=await d.store.read();
+                    return {weeks:[...el.querySelectorAll('[data-scenario-week]')].map(x=>x.innerText),writes:d.writes(),
+                        exact:JSON.stringify(cur)===JSON.stringify(d.base),audits:base.weeks.map(w=>w.audit.workingSets)};
+                });
+                assert.equal(composed.weeks.length,2);
+                assert.ok(composed.weeks.every(s=>s.includes('8 → 8 planned sets')&&s.includes('970 → 1015 s estimated weekly duration')));
+                assert.deepEqual(composed.audits,[8,8]);assert.equal(composed.writes,0);assert.equal(composed.exact,true);
+                console.log('M3E_MOUNTED_COMPOSED_PROGRAM_SCENARIO',JSON.stringify(composed));
+            }
             await click('[data-save]:not(:disabled)');
             await page.waitForSelector(host+' [data-undo]',{timeout:90000});
             const accepted=await page.evaluate(async()=>{
@@ -1434,7 +1448,14 @@ try{
                 if(refusal.reason!=='PROGRAM_SCENARIO_SOURCE_AUDIT_MISMATCH'||JSON.stringify(changed)!==original)
                     throw Error('Scenario audit corruption not safely refused: '+kind+' '+JSON.stringify(refusal));
             }
-            console.log('M3E_PREMIUM_SCENARIO_EXACT_AUDIT',JSON.stringify({intact:true,timingRefused:true,doseRefused:true,laterWeekRefused:true,readOnly:true}));
+            const final=plan.weeks.at(-1),curl=final.sessions[0].exercises.find(x=>x.slotId==='upper:db_curl');
+            const invalid=await reviewProgramScenario(base,{...request,steps:[{operation:'edit_program_prescription',
+                prescriptionEdit:{weekId:final.id,dayId:final.sessions[0].dayId,slotId:curl.slotId,sets:99,reps:curl.prescription.reps,rir:curl.prescription.rir}}]},catalog);
+            if(invalid.status!=='program_scenario_unresolved'||invalid.proposal||invalid.approvalFingerprint)
+                throw Error('Invalid dose scenario gained authority: '+JSON.stringify(invalid));
+            if(intact.weeks.some(x=>x.before.days[0].workingSets!==8||x.after.days[0].workingSets!==8))
+                throw Error('Missing exact day dose');
+            console.log('M3E_PREMIUM_SCENARIO_EXACT_AUDIT',JSON.stringify({intact:true,timingRefused:true,doseRefused:true,laterWeekRefused:true,invalidDoseRefused:true,dayDose:8,readOnly:true}));
             const store={read:async()=>structuredClone(w),compareAndSwap:async(q,next)=>{
                 if(q.revision!==w.revision||q.fingerprint!==await fingerprint(w))return false;
                 w=structuredClone(next);writes++;return true;}};

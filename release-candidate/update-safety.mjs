@@ -140,6 +140,11 @@ export async function verifyArchivedUpdateBackup({store,journal,token,password}=
         if(!hex(token))return refuse('EXACT_ARCHIVE_TOKEN_REQUIRED');
         const archive=await journal.readArchive(token),record=archive?.record,p=record?.proposal,selection=archive?.selection;
         if(archive?.schema!==1||record?.schema!==1||record.state!=='locked'||record.reservation?.schema!==1||
+            p?.policy!=='app-update-safety-v1'||!stableOrigin(p.origin)||!channelOk(p.channel)||
+            !positive(p.fromSequence)||!positive(p.toSequence)||p.toSequence<=p.fromSequence||
+            typeof p.fromRelease!=='string'||typeof p.toRelease!=='string'||p.fromRelease===p.toRelease||
+            !positive(p.workspaceSchema)||!Number.isSafeInteger(p.workspaceRevision)||p.workspaceRevision<0||
+            !hex(p.workspaceFingerprint)||!hex(p.manifestFingerprint)||
             record.reservation.token!==token||record.reservation.releaseId!==p?.toRelease||
             record.reservation.manifestFingerprint!==p?.manifestFingerprint||
             selection?.schema!==1||selection.token!==token||!['healthy','rolled_back'].includes(selection.state)||
@@ -152,6 +157,9 @@ export async function verifyArchivedUpdateBackup({store,journal,token,password}=
             return refuse('ARCHIVED_UPDATE_SCOPE_CONFLICT');
         const before=await store.read(),beforeHash=await fingerprint(before);
         if(before.activeWorkout)return refuse('INACTIVE_ARCHIVE_AUDIT_REQUIRED');
+        // A historical audit is not authority to accept a workspace rewind.
+        if(!Number.isSafeInteger(before.revision)||before.revision<p.workspaceRevision)
+            return refuse('ARCHIVED_UPDATE_REVISION_CONFLICT');
         const secret=await recoverySecret(record,{readDeviceKey:()=>journal.readArchiveDeviceKey(token)},password);
         const reviewed=await reviewWorkspaceRestore(before,record.encryptedBackup,secret);
         if(reviewed.status!=='workspace_restore_review'||reviewed.proposal.sourceFingerprint!==p.workspaceFingerprint||

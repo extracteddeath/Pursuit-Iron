@@ -202,7 +202,8 @@ export function normalizeBuilderChoices(q){
     if(direct!==undefined){
         if(!direct||typeof direct!=='object'||Array.isArray(direct)||Object.keys(direct).length<1||Object.keys(direct).length>4||
             Object.entries(direct).some(([m,n])=>![...BUILDER_MUSCLES,'lats','upper_back'].includes(m)||!integer(n,2,20))||
-            !ordinary||q.operation==='create_continuous'||q.phases.some(p=>p.phase!=='hypertrophy_accumulation')||
+            !ordinary||q.operation==='create_continuous'||!q.phases.some(p=>p.phase==='hypertrophy_accumulation')||
+            q.phases.some(p=>p.phase!=='hypertrophy_accumulation'&&(q.operation!=='create_cycle'||p.phase!=='recovery'))||
             q.personalExerciseIds?.length||(!Array.isArray(q.anchors)||q.anchors.some(a=>a?.percentage!==undefined)))
             return fail('DIRECT_MINIMUM_FINITE_HYPERTROPHY_REQUIRED');
         const athlete={experience:q.experience,volumeApproach:q.volumeApproach,musclePriorities:q.musclePriorities};

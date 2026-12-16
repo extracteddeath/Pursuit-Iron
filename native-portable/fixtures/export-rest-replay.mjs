@@ -93,3 +93,33 @@ durationCase('duplicate-pause',{...durationPaused,events:[...durationPaused.even
 durationCase('resume-without-pause',{...state,events:[...state.events,{type:'resume_workout_duration',at:wall+2000}]},wall+3000,null);
 writeFileSync(durationOut,['iron-duration-replay-tsv-v1',...durationRows].join('\n')+'\n');
 console.log('IRON_WEB_SHARED_DURATION_REPLAY '+durationRows.length+'/'+durationRows.length);
+
+const envelopeOut=process.argv[4];assert.ok(envelopeOut);
+const envelopeRows=[];
+function envelopeCase(name,s,expected,webRefusal=false){
+  const replay=restoreWorkout(cold(s));
+  if(expected==='ready'){assert.equal(replay.status,'session_ready',name);assert.deepEqual(replay.state,s);}
+  if(webRefusal)assert.equal(replay.status,'session_unresolved',name);
+  const events=s.events.map(e=>[e.id,e.type,e.workoutId,e.expectedRevision,e.at].join('|')).join(';');
+  envelopeRows.push([name,s.workoutId,s.issuedAt,s.revision,s.lastEventAt,s.status,s.lastEventAt,expected,events].join('\t'));
+}
+envelopeCase('issued',issued.state,'ready');
+envelopeCase('completed',state,'ready');
+envelopeCase('paused',durationPaused,'ready');
+envelopeCase('recovered',recovered,'ready');
+envelopeCase('finished',done,'ready');
+const first=state.events[0];
+function append(s,e){return {...s,events:[...s.events,e],revision:s.revision+1,lastEventAt:e.at};}
+envelopeCase('duplicate',append(state,first),'DUPLICATE_REPLAY_EVENT',true);
+envelopeCase('stale-revision',append(state,{...first,id:'stale',at:state.lastEventAt+1}),'STALE_SESSION_REVISION',true);
+envelopeCase('wrong-workout',{...state,events:[{...first,workoutId:'other'}]},'INVALID_SESSION_EVENT',true);
+envelopeCase('rollback',append(state,{...first,id:'rollback',expectedRevision:state.revision,at:wall}),'INVALID_EVENT_TIME_OR_LIMIT',true);
+envelopeCase('post-finish',append(done,{id:'after',type:'pause_workout_duration',workoutId:done.workoutId,expectedRevision:done.revision,at:done.lastEventAt+1}),'WORKOUT_ALREADY_FINISHED',true);
+envelopeCase('revision-mismatch',{...state,revision:state.revision+1},'RESTORED_PROJECTION_MISMATCH',true);
+// The web reconstructs these derived fields rather than trusting them. The
+// native preflight conservatively refuses a mismatching saved projection.
+envelopeCase('last-event-mismatch',{...state,lastEventAt:state.lastEventAt+1},'RESTORED_PROJECTION_MISMATCH');
+envelopeCase('status-mismatch',{...state,status:'finished'},'RESTORED_PROJECTION_MISMATCH');
+envelopeCase('unsupported',{...state,events:[{...first,type:'unrecognized-native-event'}]},'UNSUPPORTED_REPLAY_EVENT',true);
+writeFileSync(envelopeOut,['iron-replay-envelope-tsv-v1',...envelopeRows].join('\n')+'\n');
+console.log('IRON_WEB_SHARED_REPLAY_ENVELOPE '+envelopeRows.length+'/'+envelopeRows.length);

@@ -40,12 +40,16 @@ export class BuilderAdapter extends Adapter{
         const split=ctx.params?.split,days=split?(BUILDER_SPLITS[split]??[4]).find(d=>d>=2&&d<=6)??4:4;
         // Returning from Advanced settings resumes the same draft; a template
         // or a fresh "New program" starts a new one.
-        if(builderDraft.state&&!split&&ctx.params?.resume)this.state={...builderDraft.state,review:null,msg:''};
+        if(builderDraft.state&&!split&&!ctx.params?.fresh)this.state={...builderDraft.state,review:null,msg:''};
         else{resetBuilderDraft();this.state={step:0,kind:1,goal:0,exp:1,days,len:60,split:split??recommend(days),mus:{},review:null,msg:''};}
         builderDraft.state=this.state;
-        if(this.state.step===5)void this.review();
+        this.alive=true;this.reviewGeneration=0;
     }
-    setState(u){super.setState(u);builderDraft.state=this.state;}
+    mount(){if(this.state.step===5)void this.review();}
+    unmount(){this.alive=false;this.reviewGeneration++;this.session.invalidatePlanSettingsReview?.();
+    }
+    setState(u){if(!this.alive)return;super.setState(u);builderDraft.state=this.state;}
+    edit(u){this.reviewGeneration++;this.session.invalidatePlanSettingsReview?.();this.setState({...u,review:null});}
     choices(){
         const S=this.state,A={...ADV_DEFAULTS,...builderDraft.adv},ops=['create_program','create_cycle','create_continuous'];
         const phases=S.kind===0?[[GOAL_PHASE[S.goal],6]]:S.kind===1?CYCLE[S.goal]:[[GOAL_PHASE[S.goal],6]];
@@ -75,6 +79,7 @@ export class BuilderAdapter extends Adapter{
         return normalizeBuilderChoices(program).status==='builder_ready'?program:goalBuilt;
     }
     async review(){
+        if(!this.alive)return;const generation=++this.reviewGeneration;
         const q=this.choices(),n=normalizeBuilderChoices(q);
         if(n.status!=='builder_ready'){const why={BUILDER_PERCENTAGE_FINITE_PLAN_REQUIRED:'This method runs as a fixed program or cycle, not Auto Coach. Go back and pick one of those.',
             REVIEWED_PHASE_STRATEGY_REQUIRED:'This method runs as a fixed program or cycle, not Auto Coach. Go back and pick one of those.',
@@ -85,18 +90,20 @@ export class BuilderAdapter extends Adapter{
         this.setState({review:'pending',msg:''});
         const r=await this.run(()=>this.session.reviewCreatePlan({workspaceRevision:this.screen.workspaceRevision,operation:n.operation??q.operation,
             preferences:n.preferences,kind:n.kind,input:n.input,configuration:n.configuration,calendar:n.calendar}),{refresh:false});
+        if(!this.alive||generation!==this.reviewGeneration)return;
         if(r?.status!=='operation_review'){this.setState({review:null,msg:r?.reason==='ACTIVE_WORKOUT_LOCK'?'Finish or end your workout first, then create the program.':'Can’t build this · '+words(r?.reason)});return;}
         this.setState({review:r});
     }
     async create(){
         const rv=this.state.review;if(!rv||rv==='pending')return;
         const r=await this.run(()=>this.session.acceptPlanSettings({accepted:true,fingerprint:rv.approvalFingerprint}));
-        if(/unresolved|refus/.test(r?.status??'')){this.setState({msg:'Not created · '+words(r?.reason)});return;}
+        if(!['transaction_committed','transaction_already_applied'].includes(r?.status)){this.setState({review:null,msg:'Not created · '+words(r?.reason??r?.status)});return;}
+        if(!this.alive)return;
         resetBuilderDraft();
         this.ctx.go('Plan');
     }
     renderVals(){
-        const S=this.state,set=o=>this.setState({...o,review:null}),step=S.step;
+        const S=this.state,set=o=>this.edit(o),step=S.step;
         const sel=on=>({r:on?'16px':'28px',bg:on?'var(--p)':'var(--scl)',fg:on?'var(--op)':'var(--os)',on:on?'true':'false'});
         const pill=on=>({r:on?'12px':'999px',bg:on?'var(--p)':'var(--sch)',fg:on?'var(--op)':'var(--os)',on:on?'true':'false'});
         const rv=S.review&&S.review!=='pending'?S.review:null;
@@ -117,7 +124,7 @@ export class BuilderAdapter extends Adapter{
                 const on=LIFTS.filter(l=>builderDraft.lifts?.[l.key]?.on);
                 return on.length?on.map(l=>l.name+' '+builderDraft.lifts[l.key].n+'×').join(' · '):'Main lifts, importance and days per week';})(),
             stepTxt:(step+1)+' of 6',bars:[0,1,2,3,4,5].map(i=>i<=step?'var(--p)':'var(--schh)'),
-            back:()=>step>0&&this.setState({step:step-1}),backFg:step>0?'var(--p)':'var(--ol)',
+            back:()=>step>0&&this.edit({step:step-1}),backFg:step>0?'var(--p)':'var(--ol)',
             next:()=>{const n=Math.min(5,step+1);this.setState({step:n});if(n===5&&!S.review)void this.review();},
             goals:[['Hypertrophy','Build muscle. Moderate reps, volume drives progress.'],['Strength','Get stronger on the big lifts. Heavier top sets, lower reps.'],['Powerbuilding','Both: strength blocks around hypertrophy work.']]
                 .map((g,i)=>({t:g[0],d:g[1],...sel(S.goal===i),pick:()=>set({goal:i})})),

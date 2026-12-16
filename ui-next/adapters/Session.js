@@ -7,6 +7,8 @@
 import {Adapter} from '../board.js';
 import {exerciseName,sessionTitle} from '../models/today.mjs';
 import {setPendingCorrections} from '../models/history-edit.mjs';
+import {recapVolume,recapVolumeDisplay} from '../models/recap-volume.mjs';
+import {EXERCISES} from '../../modules/next-engine/exercise-db.js';
 
 const e1=(w,r)=>r<=10&&w>0?Math.round(r===1?w:w*(30+r)/30):0;
 const num=n=>Number.isInteger(n)?String(n):String(Number(Number(n).toFixed(2)));
@@ -16,17 +18,25 @@ export class SessionAdapter extends Adapter{
     mount(){void this.load();}
     async load(){
         const id=this.ctx.params?.workoutId;
-        // Recent history is the PR baseline; an older workout opened by id is fetched on its own.
-        const h=await this.fetch(rev=>this.session.readHistory({workspaceRevision:rev,limit:50}));
-        this.hist=h?.status==='training_history_ready'?h:null;
-        if(this.hist&&id&&!this.hist.workouts.some(w=>w.workoutId===id)){
-            const one=await this.fetch(rev=>this.session.readHistory({workspaceRevision:rev,limit:1,filter:{workoutId:id}}));
-            if(one?.status==='training_history_ready')this.hist={...this.hist,workouts:[...this.hist.workouts,...one.workouts]};
-        }
-        const w=this.workout();
-        if(w){const n=await this.fetch(rev=>this.session.readWorkoutNotes({workspaceRevision:rev,workoutId:w.workoutId}));this.notes=n?.status==='workout_notes_ready'?n:null;}
-        // Deletion is offered only where the engine's read-only preflight passes (latest standalone workout, no program).
-        this.rm=w&&this.session.reviewFinishedWorkoutRemovalPreflight?await this.fetch(rev=>this.session.reviewFinishedWorkoutRemovalPreflight({workspaceRevision:rev,workoutId:w.workoutId,workoutRevision:w.revision})):null;
+        // Exact history, notes and removal preflight share one workspace revision.
+        const result=await this.fetch(async rev=>{
+            const h=await this.session.readHistory({workspaceRevision:rev,limit:1,...(id?{filter:{workoutId:id}}:{})});
+            if(h?.status!=='training_history_ready')return h;
+            const w=h.workouts?.[0];
+            if(!w||id&&w.workoutId!==id)return {...h,workouts:[],notes:null,removal:null};
+            const n=await this.session.readWorkoutNotes({workspaceRevision:rev,workoutId:w.workoutId});
+            if(n?.reason==='TRAINING_COMMAND_PENDING'||/STALE/.test(String(n?.reason??'')))return n;
+            const rm=this.session.reviewFinishedWorkoutRemovalPreflight?await this.session.reviewFinishedWorkoutRemovalPreflight({
+                workspaceRevision:rev,workoutId:w.workoutId,workoutRevision:w.revision}):null;
+            if(rm?.reason==='TRAINING_COMMAND_PENDING'||/STALE/.test(String(rm?.reason??'')))return rm;
+            const after=await this.session.read();
+            if(after?.workspaceRevision!==rev)return {status:'stale',reason:'HISTORY_VIEW_STALE'};
+            return {...h,notes:n?.status==='workout_notes_ready'?n:null,removal:rm};
+        });
+        if(id!==this.ctx.params?.workoutId)return;
+        this.hist=result?.status==='training_history_ready'?result:null;
+        this.err=this.hist?null:result?.reason??result?.status??'HISTORY_UNAVAILABLE';
+        this.notes=this.hist?.notes??null;this.rm=this.hist?.removal??null;
         this.forceUpdate();
     }
     async remove(w){
@@ -51,29 +61,34 @@ export class SessionAdapter extends Adapter{
     }
     renderVals(){
         const st=this.state,w=this.workout(),s=this.screen;
-        if(!w)return {title:this.hist?'Workout not found':'Loading…',sub:'',lifts:[],stats:[],corrected:false,delOn:false,showDel:false,confirmDel:false};
-        const plan=s.view?.plan,ses=plan?.weeks?.find(x=>x.id===w.weekId)?.sessions?.find(x=>x.dayId===w.dayId);
+        if(!w)return {title:this.hist?'Workout not found':this.err?'History unavailable':'Loading…',sub:'',lifts:[],stats:[],corrected:false,delOn:false,showDel:false,confirmDel:false};
+        const plan=s.view?.plan?.id===w.planId?s.view?.plan:null,ses=plan?.weeks?.find(x=>x.id===w.weekId)?.sessions?.find(x=>x.dayId===w.dayId);
         const work=w.rows.filter(r=>r.kind==='working'&&r.status==='performed'&&r.actual);
         const bySlot=new Map();for(const r of work){if(!bySlot.has(r.identity.slotId))bySlot.set(r.identity.slotId,[]);bySlot.get(r.identity.slotId).push(r);}
         // Records come from the engine's recap evidence (scoped to equipment), not a UI estimate.
-        const recs=new Map();for(const g of w.recapEvidence?.records?.groups??[]){let id;try{id=JSON.parse(g.scope)[0];}catch{continue;}recs.set(id,[...(recs.get(id)??[]),...g.metrics]);}
-        const unitOf=w.rows.find(r=>r.actual)?.actual.unit??'lb';
+        const scope=r=>JSON.stringify(['exerciseId','gymId','equipmentInstanceId','attachmentId'].map(k=>r.identity[k]).concat(r.actual.unit));
+        const recs=new Map((w.recapEvidence?.records?.groups??[]).map(g=>[g.scope,g.metrics]));
+        const recordScopes=new Set();
+        const volume=recapVolumeDisplay(recapVolume(work,id=>EXERCISES.find(e=>e.id===id)));
         const MET={estimated1RM:'e1RM',heaviestLoad:'heaviest',totalReps:'total reps',workingSets:'working sets'};
-        const recTxt=m=>{const count=['totalReps','workingSets'].includes(m.metric)||m.metric.startsWith('repsAtLoad:');
-            const [kind,key]=m.metric.split(':');const name=kind==='repsAtLoad'?'reps at '+num(Number(key)/100):kind==='loadAtReps'?'load for '+key+' reps':MET[m.metric]??m.metric;
-            return name+' '+(count?m.value:num(m.value/100)+' '+unitOf);};
-        let vol=0,prs=0,changed=0;
+        const recTxt=(m,unit)=>{const count=['totalReps','workingSets'].includes(m.metric)||m.metric.startsWith('repsAtLoad:');
+            const [kind,key]=m.metric.split(':');const name=kind==='repsAtLoad'?'reps at '+num(Number(key)/100)+' '+unit:kind==='loadAtReps'?'load for '+key+' reps':MET[m.metric]??m.metric;
+            return name+' '+(count?m.value:num(m.value/100)+' '+unit);};
+        let changed=0;
         const val=(r,k)=>st.edits[r.id]?.[k]??(k==='w'?num(r.actual.load):String(r.actual.reps));
         const lifts=[...bySlot.values()].map(rows=>{
             const id=rows[0].identity.exerciseId;
-            const ms=(recs.get(id)??[]).filter(m=>m.metric!=='workingSets');if(ms.length)prs++;
-            return {n:exerciseName(s,id),pr:ms.length?'PR · '+recTxt(ms[0]):'',ampOn:false,ampRows:[],
+            const ms=[...new Map(rows.map(r=>[scope(r),r])).values()].flatMap(r=>{
+                const key=scope(r),metrics=(recs.get(key)??[]).filter(m=>m.metric!=='workingSets');
+                if(metrics.length)recordScopes.add(key);
+                return metrics.map(m=>({m,unit:r.actual.unit}));});
+            return {n:w.customExerciseNames?.[rows[0].identity.slotId]??exerciseName(s,id),pr:ms.length?'PR · '+recTxt(ms[0].m,ms[0].unit):'',ampOn:false,ampRows:[],
                 sets:rows.map((r,si)=>{const c=val(r,'w')!==num(r.actual.load)||val(r,'r')!==String(r.actual.reps);if(c)changed++;
-                    vol+=Number(val(r,'w'))*Number(val(r,'r'));
                     const set=(k,v)=>this.setState({edits:{...st.edits,[r.id]:{...st.edits[r.id],[k]:v}}});
-                    return {k:si+1,w:val(r,'w'),r:val(r,'r'),rir:'RIR '+(r.actual.rir??'–'),note:c?'was '+r.actual.reps+' × '+num(r.actual.load):'',noteFg:'var(--p)',bg:c?'var(--tc)':'transparent',
+                    return {k:si+1,w:val(r,'w'),r:val(r,'r'),rir:'RIR '+(r.actual.rir??'–'),note:c?'was '+r.actual.reps+' × '+num(r.actual.load)+' '+r.actual.unit:r.actual.unit,noteFg:'var(--p)',bg:c?'var(--tc)':'transparent',
                         setW:e=>set('w',e.target.value.replace(/[^0-9.]/g,'')),setR:e=>set('r',e.target.value.replace(/[^0-9]/g,''))};})};
         });
+        const prs=recordScopes.size;
         const dur=w.recapEvidence?.duration?.durationMs;
         const gym=Object.values(w.equipmentLabelsByRowId??{})[0]?.gymLabel;
         const save=async()=>{
@@ -98,9 +113,10 @@ export class SessionAdapter extends Adapter{
             if(/unresolved|refus/.test(r?.status??''))this.snack('Note not saved');else{this.snack('Note saved');void this.load();}
         };
         return {
-            title:ses?sessionTitle(ses):'Workout',
+            title:ses?sessionTitle(ses):w.planName??(w.freestyle?'Quick workout':this.hist?.historyPlans?.find(p=>p.id===w.planId)?.name??'Workout'),
             sub:[new Date(w.finishedAt).toLocaleDateString('en-US',{weekday:'long',month:'short',day:'numeric'}),dur>=60000?Math.round(dur/60000)+' min':null,gym].filter(Boolean).join(' · '),
-            stats:[{v:String(work.length),l:'working sets'},{v:(vol>=1000?Math.round(vol/100)/10+'k':String(Math.round(vol))),l:(work[0]?.actual.unit??'lb')+' moved'},{v:String(prs),l:prs===1?'PR':'PRs'}],
+            stats:[{v:String(work.length),l:'working sets'},{v:volume.heroValue,l:volume.heroLabel},{v:String(prs),l:prs===1?'PR':'PRs'}],
+            volumeDetail:volume.detail,
             lifts,corrected:changed>0,corrTxt:changed+(changed===1?' set changed.':' sets changed.')+' Records, e1RM and next loads recompute from the corrected sets; the original entry is kept.',
             // Corrections are reviewed on HistoryEdit (consequences first, then an explicit Save).
             saveCorr:()=>{setPendingCorrections(w.workoutId,st.edits);this.ctx.go('HistoryEdit',{workoutId:w.workoutId});},discard:()=>this.setState({edits:{}}),ampCorr:false,

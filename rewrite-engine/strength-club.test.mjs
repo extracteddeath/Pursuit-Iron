@@ -149,12 +149,14 @@ test('batched logger history returns exact sparse visits and canonical records f
     assert.equal(limited.performanceReplays,1);assert.equal(limited.replayedVisits,0);assert.equal(limited.reusedVisits,4);assert.notEqual(limited.cacheHit,true);
     // Full performance failure on an unrelated scope must withhold all-time
     // bests but must not destroy independently verifiable scoped recent visits.
+    w.history=[]; // isolate integrity failure from reference-only coverage
     const unrelated=w.finishedWorkouts[5].rows.find(r=>r.kind==='working');
     const oldLoad=unrelated.actual.load;unrelated.actual.load=999;
     const fallback=await controller.readLoggerHistory(request);
     assert.equal(fallback.status,'logger_history_ready');assert.equal(fallback.byScope[scope].best,null);
     assert.equal(fallback.reusedVisits,0);assert.equal(fallback.replayedVisits,4);
-    assert.equal(fallback.byScope[scope].sessions.length,4);
+    assert.equal(fallback.byScope[scope].sessions.length,4);assert.equal(fallback.historyIntegrity,'unresolved');
+    console.log('M3E_LOGGER_UNRELATED_CORRUPTION_FALLBACK',JSON.stringify({bestWithheld:true,independentVisits:4,extraReplays:fallback.replayedVisits,integrity:fallback.historyIntegrity}));
     unrelated.actual.load=oldLoad;
     w.finishedWorkouts[0].rows.find(r=>r.kind==='working').actual.load=999;
     const corrupt=await controller.readLoggerHistory(request);

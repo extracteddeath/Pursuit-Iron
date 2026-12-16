@@ -967,6 +967,15 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
             }
             return result;
         }),
+        readTodayOutlook:({workspaceRevision,planId,planRevision,sessionId}={})=>exclusive(async()=>{
+            const current=await read(),date=today();
+            const matches=s=>s?.status==='training_screen_ready'&&!s.selectionLocked&&
+                s.workspaceRevision===workspaceRevision&&s.selectedPlanId===planId&&
+                s.view?.planRevision===planRevision&&s.view?.calendar?.next?.id===sessionId&&s.view?.calendar?.today===date;
+            if(!matches(current))return refuse('TODAY_OUTLOOK_VIEW_STALE_OR_ACTIVE');
+            const result=await controller.readTodayOutlook({workspaceRevision,planId,planRevision,sessionId,today:date});
+            return matches(await read())&&today()===date?result:refuse('TODAY_OUTLOOK_VIEW_STALE_OR_ACTIVE');
+        }),
         readTodayReadiness:async({workspaceRevision,planId,planRevision,sessionId}={})=>{
             if(pending)return refuse('TRAINING_COMMAND_PENDING');
             try{

@@ -838,5 +838,67 @@ try{
         console.error('M3E_ADVANCED_BUILDER_DIAGNOSTIC',JSON.stringify(await page.evaluate(()=>({route:document.querySelector('#advanced-builder-mount [data-route]')?.dataset.route,text:document.querySelector('#advanced-builder-mount')?.innerText.slice(-3500)}))));}
     finally{await page.evaluate(()=>{const d=globalThis.__advancedBuilder;if(d){d.root.unmount();d.host.remove();d.configureBuilderDraft(null);}});}
 
+
+    try{
+        // Real scheduled workouts from the established volume fixture, not
+        // fabricated Coach data. Mount the proposal against its actual session.
+        await page.evaluate(async()=>{
+            const {createVolumeFixtureBaseline}=await import('/rewrite-engine/volume-experiment-pilot.mjs');
+            const {createBrowserTrainingController}=await import('/rewrite-engine/browser-training-controller.mjs');
+            const {createTrainingScreenSession}=await import('/rewrite-engine/browser-training-screen.mjs');
+            const {fingerprint}=await import('/rewrite-engine/plan-operations.mjs');
+            const {NextApp}=await import('/ui-next/app.js');
+            const {createElement}=await import('react'),{createRoot}=await import('react-dom/client');
+            const {workspace:baseline}=await createVolumeFixtureBaseline({revision:0,plans:[],history:[],coachingReceipts:[],finishedWorkouts:[],activeWorkout:null});
+            let w=structuredClone(baseline),writes=0,serial=0,last=null,reviewCalls=0,unboundReads=0;
+            const store={read:async()=>structuredClone(w),compareAndSwap:async(q,next)=>{
+                if(q.revision!==w.revision||q.fingerprint!==await fingerprint(w))return false;
+                w=structuredClone(next);writes++;return true;}};
+            const open=()=>createTrainingScreenSession(createBrowserTrainingController(store),{
+                today:()=> '2026-12-25',clock:()=>({wallMs:Date.parse('2026-12-25T12:00Z'),timebaseId:'proposal-browser',elapsedMs:0}),
+                newId:()=> 'proposal-browser-'+(++serial)});
+            const actual=open(),session={...actual,reviewNextBlock:async q=>{reviewCalls++;last=await actual.reviewNextBlock(q);return last;},
+                readCoachComparability:async q=>{unboundReads++;return actual.readCoachComparability(q);}};
+            const host=document.createElement('div');host.id='actual-coach-proposal-mount';document.body.append(host);
+            const root=createRoot(host);root.render(createElement(NextApp,{session,initial:await session.read(),initialRoute:'CoachProposal'}));
+            globalThis.__actualProposal={baseline,store,open,host,root,read:()=>({last,reviewCalls,unboundReads,writes})};
+        });
+        await page.waitForFunction(()=>globalThis.__actualProposal?.read().last?.status==='renewal_review_ready',{timeout:90000});
+        await page.waitForFunction(()=>document.querySelector('#actual-coach-proposal-mount')?.innerText.includes('Volume evidence: 4 workouts'),{timeout:30000});
+        const drafted=await page.evaluate(async()=>{
+            const d=globalThis.__actualProposal,{last,reviewCalls,unboundReads,writes}=d.read(),p=last.review.proposal,e=last.volumeEvidence;
+            return {action:last.action,reviewCalls,unboundReads,writes,noMutation:JSON.stringify(await d.store.read())===JSON.stringify(d.baseline),
+                source:e.planId===p.sourcePlanId&&e.planRevision===p.sourcePlanRevision,workouts:new Set(e.weeks.flatMap(w=>w.workoutIds)).size,
+                comparable:e.comparability.contiguousComparableWeeks,required:e.comparability.requiredComparableWeeks,
+                actual:d.baseline.finishedWorkouts.length,mayAutoApply:last.mayAutoApply};
+        });
+        assert.equal(drafted.action,'review_maintain_structure');assert.equal(drafted.reviewCalls,1);assert.equal(drafted.unboundReads,0);
+        assert.equal(drafted.writes,0);assert.equal(drafted.noMutation,true);assert.equal(drafted.source,true);
+        assert.equal(drafted.workouts,4);assert.equal(drafted.actual,4);assert.equal(drafted.mayAutoApply,false);
+        await page.evaluate(()=>[...document.querySelectorAll('#actual-coach-proposal-mount button')].find(b=>b.textContent.trim()==='Details').click());
+        await page.waitForFunction(()=>document.querySelector('#actual-coach-proposal-mount')?.innerText.includes('Steady weeks for volume'),{timeout:30000});
+        const details=await page.evaluate(()=>{
+            const d=globalThis.__actualProposal,text=d.host.innerText,e=d.read().last.volumeEvidence.comparability;
+            return {exact:text.includes(e.contiguousComparableWeeks+' of '+e.requiredComparableWeeks),assessment:text.includes('Assessment'),noUnboundRead:d.read().unboundReads===0};
+        });
+        assert.deepEqual(details,{exact:true,assessment:true,noUnboundRead:true});
+        // Approve the exact mounted review once; retain every completed workout.
+        await page.evaluate(()=>[...document.querySelectorAll('#actual-coach-proposal-mount button')].find(b=>b.textContent.trim()==='Approve').click());
+        await page.waitForFunction(()=>document.querySelector('#actual-coach-proposal-mount')?.innerText.includes('approved'),{timeout:90000});
+        const accepted=await page.evaluate(async()=>{
+            const d=globalThis.__actualProposal,w=await d.store.read(),source=d.baseline.plans[0],p=w.plans[0];
+            return {writes:d.read().writes,appended:p.weeks.length-source.weeks.length,
+                protectedWeeks:JSON.stringify(p.weeks.slice(0,source.weeks.length))===JSON.stringify(source.weeks),
+                protectedReceipts:JSON.stringify(w.coachingReceipts)===JSON.stringify(d.baseline.coachingReceipts),
+                protectedWorkouts:JSON.stringify(w.finishedWorkouts)===JSON.stringify(d.baseline.finishedWorkouts)};
+        });
+        assert.equal(accepted.writes,1);assert.ok(accepted.appended>0);assert.equal(accepted.protectedWeeks,true);assert.equal(accepted.protectedReceipts,true);assert.equal(accepted.protectedWorkouts,true);
+        console.log('M3E_MOUNTED_CONTINUOUS_COACH_PROPOSAL',JSON.stringify({drafted,details,accepted}));
+    }catch(error){journeyFailures.push('continuous Coach proposal: '+String(error));console.error('M3E_CONTINUOUS_PROPOSAL_FAILURE',String(error),error.stack);
+        console.error('M3E_CONTINUOUS_PROPOSAL_DIAGNOSTIC',JSON.stringify(await page.evaluate(()=>{
+            const d=globalThis.__actualProposal,r=d?.read()?.last;return {status:r?.status,reason:r?.reason,action:r?.action,volume:r?.volumeEvidence?.status,text:d?.host?.innerText.slice(-3500)};
+        }))));}
+    finally{await page.evaluate(()=>{const d=globalThis.__actualProposal;if(d){d.root.unmount();d.host.remove();}});}
+
     if(journeyFailures.length)throw Error(journeyFailures.join('\n'));
 }finally{await browser?.close();await new Promise(r=>server.close(r));}

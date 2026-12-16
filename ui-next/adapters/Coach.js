@@ -27,8 +27,9 @@ export class CoachAdapter extends Adapter{
         return p&&w?JSON.stringify([screen.workspaceRevision,p.id,p.revision,w.blockId]):null;
     }
     async load(){
-        const key=this.evidenceKey(),generation=this.generation=(this.generation??0)+1;
+        const key=this.evidenceKey();
         if(!key||this.closed||this.loadingKey===key)return;
+        const generation=this.generation=(this.generation??0)+1;
         this.loadingKey=key;
         const current=()=>!this.closed&&generation===this.generation&&this.evidenceKey()===key;
         try{
@@ -39,7 +40,7 @@ export class CoachAdapter extends Adapter{
             this.loadedKey=key;
             const q=this.session.readMigratedQueuedPreferences?await this.session.readMigratedQueuedPreferences({workspaceRevision}):null;
             if(current()){this.queued=q?.status==='queued_preferences_ready'?q.pending:null;this.queuedKey=key;}
-        }finally{if(this.loadingKey===key)this.loadingKey=null;if(current())this.forceUpdate();}
+        }catch{if(current()){this.blockEvidence=null;this.loadedKey=key;}}finally{if(this.loadingKey===key)this.loadingKey=null;if(current())this.forceUpdate();}
     }
     renderVals(){
         const st=this.state,s=this.screen,v=s.view;

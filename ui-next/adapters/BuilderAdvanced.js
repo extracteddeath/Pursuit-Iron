@@ -11,6 +11,7 @@ import {builderDraft,ADV_DEFAULTS,EQUIPMENT_PRESETS} from '../models/builder-dra
 
 const CAP_MUSCLES=[['chest','Chest'],['back','Back'],['quads','Quads'],['hamstrings','Hamstrings'],['glutes','Glutes'],['side_delts','Side delts'],
     ['rear_delts','Rear delts'],['front_delts','Front delts'],['biceps','Biceps'],['triceps','Triceps'],['calves','Calves'],['core','Core']];
+const DIRECT_MUSCLES=[['lats','Lats'],['upper_back','Upper back'],['traps','Traps'],['forearms','Forearms'],...CAP_MUSCLES];
 const NEVER=[['good-morning','Good Morning'],['upright-row','Upright Row'],['dips-chest','Chest Dip'],['dips-tri','Triceps Dip'],['skullcrusher','Skull Crusher'],
     ['walking-lunge','Walking Lunge'],['leg_press','Leg Press'],['hip_thrust','Hip Thrust'],['nordic','Nordic Curl'],['sissy-squat','Sissy Squat']];
 
@@ -34,6 +35,7 @@ const ROWS=[
         ['readinessMode','Readiness review','uses recent logged training; never changes loads automatically',['pick',[['off','Off'],['advisory','Advisory'],['review','Review before starting']]]],
         ['liveAdjustmentEnabled','Live target review','suggests a change mid-workout when a set misses; you approve',['sw']],
         ['adaptiveRestEnabled','Adaptive rest review','suggests longer or shorter rest from your sets; you approve',['sw']]]],
+    ['Direct reference minimums · up to 4 muscles',DIRECT_MUSCLES.map(([m,t])=>['min:'+m,t,'reference minimum · phase-scaled, not a guaranteed weekly total',['step',0,20]])],
     // excludedExerciseIds: the engine never programs these (a builder choice, kept on the plan's preferences).
     ['Never suggest',NEVER.map(([id,t])=>['ex:'+id,t,'never programmed in this plan',['sw']])],
     // directSessionCaps: at most 4 muscles, 2–20 direct sets each; fixed hypertrophy programs only.
@@ -42,6 +44,11 @@ const ROWS=[
 
 export class BuilderAdvancedAdapter extends Adapter{
     constructor(ctx){super(ctx);this.state={v:{...builderDraft.adv}};}
+    putMinimum(m,n){
+        const v={...this.state.v},mins={...(v.directMinimumSets??{})};
+        if(n<2)delete mins[m];else{if(!(m in mins)&&Object.keys(mins).length>=4){this.setState({minimumFull:m});return;}mins[m]=n;}
+        this.put('directMinimumSets',Object.keys(mins).length?mins:undefined);this.setState({minimumFull:null});
+    }
     putCap(m,n){
         const v={...this.state.v},caps={...(v.directSessionCaps??{})};
         if(n<2)delete caps[m];else{if(!(m in caps)&&Object.keys(caps).length>=4){this.setState({capFull:m});return;}caps[m]=n;}
@@ -59,6 +66,9 @@ export class BuilderAdvancedAdapter extends Adapter{
         const n=Object.keys(S.v).length;
         return {
             secs:ROWS.map(([t,rows])=>({t,rows:rows.map(([id,name,d,[kind,...o]])=>{
+                if(id.startsWith('min:')){const m=id.slice(4),c=S.v.directMinimumSets?.[m]??0;
+                    return {t:name,d:S.minimumFull===m?'Up to 4 muscles · clear another first':c?d:'Reference default',mod:!!c,isStep:true,isSw:false,isPick:false,val:c?String(c):'Default',
+                        dn:()=>this.putMinimum(m,c<=2?0:c-1),up:()=>this.putMinimum(m,c?Math.min(20,c+1):2),sw:sw(false),swDisp:'none',flip:()=>{},cycle:()=>{}};}
                 if(id.startsWith('cap:')){const m=id.slice(4),c=S.v.directSessionCaps?.[m]??0;
                     return {t:name,d:S.capFull===m?'Up to 4 muscles · set another to Off first':c?d:'no cap',mod:!!c,isStep:true,isSw:false,isPick:false,val:c?String(c):'Off',
                         dn:()=>this.putCap(m,c<=2?0:c-1),up:()=>this.putCap(m,c?Math.min(20,c+1):8),sw:sw(false),swDisp:'none',flip:()=>{},cycle:()=>{}};}

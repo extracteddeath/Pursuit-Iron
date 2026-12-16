@@ -2203,9 +2203,11 @@ export async function runBrowserWorkspacePilot(){
             console.log('M3E_AVERAGE_DRAFT_MOUNTED',JSON.stringify({actual:true,typedSource:true,readOnlyReview:true,atomic:true,entryDefaults:true,prescribedRepsUnchanged:true,historyUnchanged:true,undo:true}));
         }finally{root.unmount();host.remove();}
 
+        console.log('M3E_FULL_WORKSPACE_STEP clock-snapshot');
         w=await store.read();
         const clockSnapshot=structuredClone(w),initialAlert=await controller.reviewRestAlert(sample(3000));
         check(initialAlert.schedule&&w.activeWorkout.timer,'rest scheduled from exact completion');
+        console.log('M3E_FULL_WORKSPACE_STEP clock-cold-reopen');
         store.close();store=await open();controller=createBrowserTrainingController(store);
         check(same(await store.read(),clockSnapshot),'clock anchor and timer survive cold reopen');
         check(pendingEditEvidence&&clockSnapshot.activeWorkout.rows.find(r=>r.id===pendingEditEvidence.rowId)?.target.owner==='manual','cold reopen retains the committed pending manual target');
@@ -2222,6 +2224,7 @@ export async function runBrowserWorkspacePilot(){
         check(due.dueAlert?.id===initialAlert.schedule.id,'exact timer expiry survives reopen');
         // Mount at the reviewed deadline after reopening. Verify the alert
         // is a visible read-only projection until explicitly acknowledged.
+        console.log('M3E_FULL_WORKSPACE_STEP rest-alert-mounted');
         uiSample=sample(expiry);
         const alertSession=createTrainingScreenSession(controller,{today:()=>today,clock:()=>uiSample,
             newId:()=> 'browser-alert-'+(++visualIds)});
@@ -2254,6 +2257,7 @@ export async function runBrowserWorkspacePilot(){
         store.close();store=await open();controller=createBrowserTrainingController(store);
         check(!(await controller.reviewRestAlert(sample(expiry+1000),initialAlert.schedule)).dueAlert,
             'cold reopen cannot reissue acknowledged alert');
+        console.log('M3E_FULL_WORKSPACE_STEP clock-recovery');
         const recoverySample=sample(100,wall+3600000,'browser-clock-b');
         const clockRecovery=await controller.reviewClockRecovery(recoverySample,'restart_remaining');
         check(clockRecovery.status==='workout_clock_recovery_review'&&clockRecovery.measuredElapsedTime===false,JSON.stringify(clockRecovery));
@@ -2275,11 +2279,13 @@ export async function runBrowserWorkspacePilot(){
         elapsed+=1000;
         const endSample=sample(elapsed,recoverySample.wallMs+elapsed-recoverySample.elapsedMs,'browser-clock-b');
         const endClock=await controller.reviewClock(endSample);
+        console.log('M3E_FULL_WORKSPACE_STEP clock-finish');
         const end=await controller.event({...command('finish',{at:endClock.logicalNow}),clockSample:endSample});
         check(end.status==='training_ready'&&end.workspace.activeWorkout===null&&!end.workspace.workoutClockAnchor&&
             end.workspace.finishedWorkouts.length===2,'clock-aware finish clears active timer authority and persists history');
         // Exercise the actual Program-screen removal transaction against a
         // separate fixed cycle, retaining the two finished workouts above.
+        console.log('M3E_FULL_WORKSPACE_STEP deload-construction');
         const deloadConstruction=structuredClone(construction);
         const productive=deloadConstruction.input.phases[0];
         productive.minimumPreviousSetRatioPermille=0;
@@ -2288,11 +2294,13 @@ export async function runBrowserWorkspacePilot(){
             {...structuredClone(productive),id:'post-recovery'},
             {...structuredClone(productive),id:'final-recovery',phase:'recovery',weeks:1});
         const beforeDeloadCreate=await store.read();
+        console.log('M3E_FULL_WORKSPACE_STEP deload-review');
         const deloadReview=await controller.reviewPlan({operation:'create_cycle',
             expectedWorkspaceRevision:beforeDeloadCreate.revision,targetPolicyVersion:'rewrite-v1',
             newPlanId:'browser-deload-cycle',preferences:prefs,construction:deloadConstruction,
             calendar:{},recordConstructionRecipe:true});
         check(deloadReview.status==='operation_review',JSON.stringify(deloadReview));
+        console.log('M3E_FULL_WORKSPACE_STEP deload-commit');
         const deloadCreated=await controller.acceptPlan(deloadReview,
             {accepted:true,fingerprint:deloadReview.approvalFingerprint},'browser-deload-create');
         check(deloadCreated.status==='transaction_committed',JSON.stringify(deloadCreated));
@@ -2301,6 +2309,7 @@ export async function runBrowserWorkspacePilot(){
         check(deloadPlan?.weeks.length===6&&deloadPlan.weeks[2].blockId==='recovery'&&deloadPlan.weeks.at(-1).blockId==='final-recovery','fixed cycle has interior and terminal deloads');
         const deloadSession=createTrainingScreenSession(controller,{today:()=>today,clock:()=>endSample,
             newId:()=> 'browser-deload-'+(++visualIds)});
+        console.log('M3E_FULL_WORKSPACE_STEP deload-selection');
         const selectedDeload=await deloadSession.select(deloadPlan.id);
         check(selectedDeload.status==='training_screen_ready','explicit deload plan selection');
         const beforeSelection=deloadBaseline;

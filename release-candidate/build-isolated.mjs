@@ -6,6 +6,7 @@ import {resolve,dirname,relative,join} from 'node:path';
 import {releaseRuntimeFiles,withPreloads} from '../scripts/module-graph.mjs';
 import {metadata,signManifest,verifyPackage,safePath,sha256} from './package-integrity.mjs';
 import {workerSource} from './offline-worker-template.mjs';
+import {definitiveRuntimeFiles,overlayDefinitiveEntry} from './definitive-ui-overlay.mjs';
 const [outArg,origin,channel,keyPath,pubPath,sequenceArg]=process.argv.slice(2),sequence=Number(sequenceArg);
 if(!outArg||!keyPath||!pubPath||!['stable','experimental'].includes(channel)||!Number.isSafeInteger(sequence)||sequence<1)throw Error('USAGE: build-isolated.mjs OUT LOOPBACK_ORIGIN CHANNEL SIGNING_KEY PINNED_PUBLIC_KEY SEQUENCE');
 const u=new URL(origin);
@@ -20,14 +21,17 @@ const sourceCommit=git('rev-parse','HEAD'),releaseId=channel+'-'+sequence+'-'+so
 const privateKey=readFileSync(resolve(keyPath)),publicKey=readFileSync(resolve(pubPath));
 const original=readFileSync('index.html','utf8'),runtime=releaseRuntimeFiles(original);
 const tracked=new Set(git('ls-files','-z').split('\0').filter(Boolean));
+const definitive=process.env.IRON_ISOLATED_DEFINITIVE_UI==='1';
+const definitiveFiles=definitive?definitiveRuntimeFiles(original,tracked):[];
 const manifest=JSON.parse(readFileSync('manifest.webmanifest','utf8'));
 const pageAssets=[...original.matchAll(/(?:href|src)="\.\/([^"]+)"/g)].map(m=>m[1]).filter(p=>!p.endsWith('.js')&&!p.endsWith('.mjs'));
 const staticFiles=['privacy.html','gallery.json','favicon.ico',...pageAssets,...manifest.icons.map(i=>i.src.replace(/^\.\//,'')),
     ...[...tracked].filter(p=>/^(?:modules|vendor|icons|assets)\/.*\.(?:css|png|jpe?g|webp|svg|woff2?|ico)$/.test(p))];
-const files=[...new Set([...runtime,'modules/App.js','release-candidate/update-safety.mjs','release-candidate/detached-staging.mjs','release-candidate/update-handoff.mjs','release-candidate/probation-rehearsal.mjs','release-candidate/recovery-entry.mjs','release-candidate/router-install.mjs','release-candidate/reviewed-activation.mjs','release-candidate/update-entry.mjs','release-candidate/device-pair-provision.mjs',...staticFiles])].filter(p=>!['index.html','manifest.webmanifest','sw.js'].includes(p));
+const files=[...new Set([...runtime,...definitiveFiles,'modules/App.js','release-candidate/update-safety.mjs','release-candidate/detached-staging.mjs','release-candidate/update-handoff.mjs','release-candidate/probation-rehearsal.mjs','release-candidate/recovery-entry.mjs','release-candidate/router-install.mjs','release-candidate/reviewed-activation.mjs','release-candidate/update-entry.mjs','release-candidate/device-pair-provision.mjs',...staticFiles])].filter(p=>!['index.html','manifest.webmanifest','sw.js'].includes(p));
 for(const p of files)if(!safePath(p)||!tracked.has(p)||!lstatSync(p).isFile())throw Error('UNTRACKED_OR_MISSING_RUNTIME:'+p);
 mkdirSync(out);
 for(const p of files){mkdirSync(dirname(join(out,p)),{recursive:true});copyFileSync(p,join(out,p));}
+if(definitive)overlayDefinitiveEntry(out);
 const exact=(s,from,to)=>{if(s.split(from).length!==2)throw Error('SOURCE_SHELL_CHANGED');return s.replace(from,to);};
 let html=withPreloads(original);
 // The locked worker must be ready before the application graph is fetched.
@@ -82,7 +86,8 @@ if(location.origin!==${JSON.stringify(origin)}||!['/','/__rc_route__/app/'].incl
     const healthy=()=>{
         // Recovery and error screens can commit React too. Require the
         // actual authorized rewrite shell and exact boot marker.
-        if(window.__pursuitMounted===true&&document.querySelector('[data-rewrite-app-shell]'))
+        if(window.__pursuitMounted===true&&document.querySelector('[data-rewrite-app-shell]')&&
+            (!${JSON.stringify(definitive)}||!!document.querySelector('[data-isolated-definitive-shell] [data-ui-next] .nx-main > *')))
             stop('healthy',null);
     };
     // Root is the installed PWA entry. Never import ordinary training code
@@ -216,4 +221,4 @@ writeFileSync(join(out,'candidate-release.json'),JSON.stringify(signManifest(sig
 verifyPackage(out,publicKey,{origin,channel,sourceCommit});
 console.log('IRON_ISOLATED_PACKAGE',JSON.stringify({sourceCommit,releaseId,files:Object.keys(signed.files).length,
     bytes:Object.values(signed.files).reduce((n,f)=>n+f.bytes,0),manifestDigest:sha256(JSON.stringify(signed)),
-    origin,channel,signatureVerified:true,publishAllowed:false}));
+    origin,channel,definitiveUi:definitive,signatureVerified:true,publishAllowed:false}));

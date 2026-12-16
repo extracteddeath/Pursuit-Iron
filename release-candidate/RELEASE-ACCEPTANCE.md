@@ -71,3 +71,16 @@ The expanded archive fixture at 48f71f93 failed before executing the browser jou
 The distinct-source workflow now prepares and independently verifies a copied USB kit before its fresh install journey. Its provisional incumbent is cc74acbe, because the full browser audit executes from the incumbent module graph and the older six-condition archive module does not enforce the additional scope and rewind refusals. This is a compatible test baseline, not an independently accepted release. The earlier verified distinct-source installation (49690783926) is unchanged. Combined expanded archive, portable kit, actual distinct-source installation and exact training preservation still require terminal passing CI.
 
 Physical pilot, authorized disposable migration and production signing remain separate approval gates. No package is published, no production key is created and no device or personal data is accessed by these workflows.
+
+
+## Verified combined archive and portable kit; physical pilot preflight
+
+49693266687/job153072108829 exact dcc64298 passed using stable cc74acbe: 340 signed assets per package, two identical independently recomputed kit receipts, all 13 archiveAuditProof assertions, actual fresh copied-kit USB browser installation all9, completed synthetic two-set workout and exact prior history/receipts, offline source/workout/receipt/replay, distinctSources:true. PhysicalDevice:false and published:false. 49691876136/job153067361431 independently passed 28/28 migration, 2/2 safety, all6 archive audit and prior update lifecycle. 49692838957/job153070624796 independently passed all four workstation/kit/safety unit tests, including nine malformed signed packages and portable kit tamper/scope assertions; its obsolete browser fixture failed before execution. Corrected combined run supersedes that failure. The intermediate distinct-source run 49693175713 failed only malformedRefused and rewindRefused because its incumbent predated those checks; the compatible exact-source run passed.
+
+Before a separately authorized physical pilot, with both signed packages already built and copied, the new preflight can be run from a developer workstation:
+
+```sh
+node release-candidate/device-pilot-preflight.mjs KIT EXTERNAL_PUBLIC_KEY http://127.0.0.1:4173 STABLE_COMMIT EXPERIMENTAL_COMMIT DEVICE_SERIAL
+```
+
+It revalidates the kit and checks the explicitly selected ADB device, Android release/SDK, existing reverse mappings and point-in-time local port occupation. It refuses unauthorized/offline devices, occupied ports and unknown mappings, never changes mappings, launches a browser, installs, reads training data or publishes. The result is not a port reservation or proof of isolated browser profile: the operator must independently confirm the intended disposable profile and unused origin, then separately authorize the mapping and installation. Physical acceptance stays false. New preflight tests are pending; no device has been connected here. Only after an actual synthetic physical pilot should separately approved disposable legacy snapshots be audited and migrated. Production signing remains unapproved.

@@ -61,6 +61,13 @@ import {reviewFreestyleIssuance,reviewSavedFreestyleIssuance,readFreestyleRoutin
 
 const refused=(reason,detail=null)=>({status:'controller_unresolved',reason,detail});
 const clone=v=>structuredClone(v);
+// Keep the exact ordered materialization identity shared across read-only
+// History and Performance projections; never use it as mutation authority.
+async function orderedHistoryIdentity(workspace){
+    const bytes=new TextEncoder().encode(JSON.stringify(workspace));
+    const digest=await crypto.subtle.digest('SHA-256',bytes);
+    return {historySnapshot:Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join(''),snapshotBytes:bytes.byteLength};
+}
 // A prompt to report how a particular visit felt. Never infer tolerance
 // or clearance from the presence of a report, or expose the answers in History.
 function straightSetReports(state,index){
@@ -1113,7 +1120,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             }
             const series=selected?performance.strengthEvidence.filter(e=>e.scope===scope):[];
             const events=selected?performance.events.filter(e=>e.scope===scope):[];
-            return {status:'performance_dashboard_ready',workspaceRevision:w.revision,
+            return {status:'performance_dashboard_ready',workspaceRevision:w.revision,...(await orderedHistoryIdentity(w)),
                 scopes,selected,exerciseGoal,legacyGoals,legacyGoalCopy,legacyGoalIssue:archiveGoals.reason??null,records:selected?clone(performance.records[scope]):{},
                 strengthEvidence:series.slice(-30),strengthEvidenceTotal:series.length,
                 events:events.slice(-30).reverse(),eventTotal:events.length,plateaus,
@@ -1287,9 +1294,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             // reuse authority from an earlier exact replay.
             const measure=typeof historyReadMetrics==='function';
             const hashStart=measure?performance.now():0;
-            const bytes=new TextEncoder().encode(JSON.stringify(w));
-            const digest=await crypto.subtle.digest('SHA-256',bytes);
-            const historySnapshot=Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('');
+            const {historySnapshot,snapshotBytes}=await orderedHistoryIdentity(w);
             const hashMs=measure?performance.now()-hashStart:0;
             const reviewStart=measure?performance.now():0;
             let globalReplayPasses=0,cacheHit=false,recapHistory=null;
@@ -1353,7 +1358,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             }
             const archive=await readArchivedLegacyHistory(w,{offset:archiveOffset,limit,includeProgramIndex:true,...(archiveProgramId?{programId:archiveProgramId}:{})});
             if(archive.status!=='archived_history_ready')return archive;
-            if(measure)historyReadMetrics({snapshotBytes:bytes.byteLength,hashMs,globalReviewMs,globalReplayPasses,cacheHit,pageReplays:page.length});
+            if(measure)historyReadMetrics({snapshotBytes,hashMs,globalReviewMs,globalReplayPasses,cacheHit,pageReplays:page.length});
             return {status:'training_history_ready',workspaceRevision:w.revision,historySnapshot,
                 workouts,total:filtered.length,allTotal:snapshots.length,offset,limit,hasMore:offset+limit<filtered.length,
                 filter:{from,to,planId,...(exerciseId?{exerciseId}:{}),...(workoutId?{workoutId}:{}),...(equipmentScope?{equipmentScope}:{})},historyPlans,historyExercises:[...movementIndex.values()],
@@ -1584,6 +1589,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
             const w=await store.read(),plan=w.plans.find(p=>p.id===planId&&!p.libraryDisposition);
             if(w.revision!==workspaceRevision||!plan||plan.revision!==planRevision||w.activeWorkout)
                 return refused('COACH_BLOCK_VIEW_STALE_OR_ACTIVE');
+            if(!Number.isSafeInteger(asOf)||asOf<1)return refused('COACH_BLOCK_TIME_REQUIRED');
             const weeks=plan.weeks.filter(x=>x.blockId===blockId),expected=new Map();
             if(!weeks.length)return refused('COACH_BLOCK_UNAVAILABLE');
             for(const week of weeks)for(const day of week.sessions){
@@ -1607,8 +1613,8 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                 if(entry.status!=='completed'||completedIds.has(entry.workoutId))return refused('COACH_BLOCK_CALENDAR_REQUIRED');
                 const snapshot=byId.get(entry.workoutId),replay=restoreWorkout(snapshot);
                 if(replay.status!=='session_ready'||replay.state.status!=='finished'||JSON.stringify(replay.state)!==JSON.stringify(snapshot)||
-                    replay.state.issuance.planId!==planId||replay.state.issuance.weekId!==entry.weekId||replay.state.issuance.dayId!==entry.dayId||
-                    !verifyManualAmplifierDecisionProvenance(w,replay.state)||!verifyIssuedAmplifierDecisionProvenance(w,replay.state))
+                    replay.state.finishedAt>asOf||replay.state.issuance.planId!==planId||replay.state.issuance.weekId!==entry.weekId||replay.state.issuance.dayId!==entry.dayId||
+                    !verifyFreestyleProgressionProvenance(w,replay.state)||!verifyManualAmplifierDecisionProvenance(w,replay.state)||!verifyIssuedAmplifierDecisionProvenance(w,replay.state))
                     return refused('COACH_BLOCK_REPLAY_REQUIRED',entry.workoutId);
                 completedIds.add(entry.workoutId);completed++;
                 for(const row of replay.state.rows.filter(r=>r.kind==='working'&&r.status==='performed')){
@@ -1620,20 +1626,39 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                     }
                 }
             }
-            const performance=reviewScheduledPerformance(w);
+            const performance=reviewScheduledPerformance(w,{requireExactHistory:true});
             let recordGroups=null;
             if(performance.status==='performance_review'&&performance.historyCoverage?.scope==='available_replay_history')
                 recordGroups=new Set(performance.events.filter(e=>completedIds.has(e.workoutId)).map(e=>JSON.stringify([e.workoutId,e.scope]))).size;
-            let assessment=null;
-            if(plan.continuous){
+            // The adaptive assessment is a current-decision window, not a
+            // historical block statistic. Expose its actual week identities
+            // rather than attaching today's assessment to a previous block.
+            let assessment=null,assessmentScope=null;
+            const history=planWeekHistory(plan),current=plan.weeks.find(x=>x.status!=='completed')??plan.weeks.at(-1);
+            if(plan.continuous&&current?.blockId===blockId){
                 const {assessContinuousCoaching,reviewRecoveryExit}=await import('./coach-assessment.mjs');
                 const context={plan,receipts:w.coachingReceipts??[],asOf,finishedWorkouts:snapshots};
-                const last=planWeekHistory(plan).at(-1);
-                assessment=last?.phase==='recovery'&&last.status==='completed'?reviewRecoveryExit(context):assessContinuousCoaching(context);
+                const last=history.at(-1);
+                const candidate=last?.phase==='recovery'&&last.status==='completed'?reviewRecoveryExit(context):assessContinuousCoaching(context);
+                const evidenceWeeks=(candidate.evidence??[]).map(e=>history.find(x=>x.id===e.weekId));
+                const evidenceIds=new Set(evidenceWeeks.map(x=>x?.id));
+                const sourceReceipts=context.receipts.filter(x=>x.planId===planId&&evidenceIds.has(x.weekId));
+                const sources=snapshots.filter(x=>x.issuance?.planId===planId&&evidenceIds.has(x.issuance.weekId));
+                const sourceIds=new Set(sources.map(x=>x.workoutId));
+                const exact=evidenceWeeks.every(Boolean)&&sourceReceipts.every(x=>sourceIds.has(x.workoutId))&&
+                    sources.every(x=>{const q=restoreWorkout(x);return q.status==='session_ready'&&q.state.status==='finished'&&
+                        JSON.stringify(q.state)===JSON.stringify(x)&&q.state.finishedAt<=asOf&&
+                        verifyFreestyleProgressionProvenance(w,q.state)&&verifyManualAmplifierDecisionProvenance(w,q.state)&&
+                        verifyIssuedAmplifierDecisionProvenance(w,q.state);});
+                if(exact){
+                    assessment=candidate;
+                    assessmentScope={kind:'current_decision_window',weeks:evidenceWeeks.map(x=>({weekId:x.id,blockId:x.blockId,absoluteWeek:x.absoluteWeek})),
+                        crossesBlock:evidenceWeeks.some(x=>x.blockId!==blockId)};
+                }
             }
             return {status:'coach_block_evidence_ready',workspaceRevision,planId,planRevision,blockId,
                 scheduledPlanned,resolvedPlanned,skippedPlanned,completed,skipped,remaining,performed,rirCount,
-                averageRirDifference:rirCount?rirDifference/rirCount:null,recordGroups,assessment,mayAutoApply:false};
+                averageRirDifference:rirCount?rirDifference/rirCount:null,recordGroups,assessment,assessmentScope,mayAutoApply:false};
         },
         async readCoachComparability({workspaceRevision,planId,catalog,asOf}={}){
             const w=await store.read(),p=w.plans.find(x=>x.id===planId);

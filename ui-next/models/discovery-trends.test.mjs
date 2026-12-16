@@ -222,3 +222,19 @@ test('logger strength uses canonical single, eligible actual sets and bounded dr
     assert.equal(loggerDraftRir(100,101,1).possiblePR,true);
     console.log('M3E_LOGGER_CANONICAL_ESTIMATE',JSON.stringify({single:100,tenReps:133.33,highRepsRefused:true,ineligibleActualRefused:true,boundedEffort:true}));
 });
+
+test('complete lift evidence reconciles all visits with exact dashboard sample, not the latest thirty',async()=>{
+    const {completeLiftStrengthEvidence}=await import('./discovery-trends.mjs');
+    const scope=recordedRowScope(row(30)),points=Array.from({length:133},(_,i)=>({scope,workoutId:'w'+i,completedAt:1000+i,estimated1RM:3000+i}));
+    const history={status:'training_history_ready',hasMore:false,historySnapshot:'exact',workspaceRevision:4,workouts:points.slice().reverse().map(p=>({workoutId:p.workoutId,finishedAt:p.completedAt,
+        recapEvidence:{strengthAvailable:true,strength:[{scope:p.scope,estimated1RM:p.estimated1RM}]}}))};
+    const dash={status:'performance_dashboard_ready',historySnapshot:'exact',workspaceRevision:4,selected:{id:scope},strengthEvidenceTotal:133,strengthEvidence:points.slice(-30)};
+    assert.deepEqual(completeLiftStrengthEvidence(history,dash,scope).points,points);
+    for(const [h,d] of [[{...history,historySnapshot:'other'},dash],[{...history,hasMore:true},dash],[history,{...dash,workspaceRevision:5}],
+        [{...history,workouts:history.workouts.slice(0,-1)},dash],[history,{...dash,strengthEvidenceTotal:132}],
+        [history,{...dash,strengthEvidence:[...dash.strengthEvidence.slice(0,-1),{...points.at(-1),estimated1RM:1}]}],
+        [{...history,workouts:[...history.workouts,{...history.workouts[0]}]},dash]]){
+        const bad=completeLiftStrengthEvidence(h,d,scope);assert.equal(bad.status,'history_unavailable');assert.equal(bad.points,undefined);
+    }
+    console.log('M3E_COMPLETE_LIFT_STRENGTH_MODEL',JSON.stringify({points:133,recentSample:30,refused:7}));
+});

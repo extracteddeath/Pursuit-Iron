@@ -36,7 +36,8 @@ export class CoachAdapter extends Adapter{
             const [workspaceRevision,planId,planRevision,blockId]=JSON.parse(key);
             const evidence=await this.session.readCoachBlockEvidence?.({workspaceRevision,planId,planRevision,blockId});
             if(!current())return;
-            this.blockEvidence=evidence?.status==='coach_block_evidence_ready'?evidence:null;
+            this.blockEvidence=evidence?.status==='coach_block_evidence_ready'&&evidence.workspaceRevision===workspaceRevision&&
+                evidence.planId===planId&&evidence.planRevision===planRevision&&evidence.blockId===blockId?evidence:null;
             this.loadedKey=key;
             const q=this.session.readMigratedQueuedPreferences?await this.session.readMigratedQueuedPreferences({workspaceRevision}):null;
             if(current()){this.queued=q?.status==='queued_preferences_ready'?q.pending:null;this.queuedKey=key;}
@@ -62,7 +63,9 @@ export class CoachAdapter extends Adapter{
         const remaining=evidence?.remaining??outstanding?.length??null;
         const allDone=plan.weeks.every(w=>w.status==='completed');
         const assessment=evidence?.assessment;
-        const assessed=assessment?.status==='coach_assessment_ready'&&assessment.evidence?.length===2;
+        const assessmentWeeks=evidence?.assessmentScope?.weeks??[];
+        const assessed=assessment?.status==='coach_assessment_ready'&&assessment.evidence?.length===2&&
+            assessmentWeeks.length===2&&assessment.evidence.every((e,i)=>e.weekId===assessmentWeeks[i].weekId);
         const hardMisses=assessed?assessment.evidence.reduce((n,e)=>n+e.hardMisses,0):null;
         const reasonText={TWO_PRODUCTIVE_WEEKS_REQUIRED:'Coach needs two completed productive weeks before assessing repeated hard misses.',
             FRESH_COMPARABLE_PRODUCTIVE_WEEKS_REQUIRED:'Coach needs fresh comparable productive weeks.',
@@ -110,7 +113,7 @@ export class CoachAdapter extends Adapter{
             evidence:[{v:evidence?evidence.performed+' / '+evidence.resolvedPlanned:'—',l:'working sets / resolved target'+(evidence?.skipped?' · '+evidence.skipped+' skipped':'')},
                 {v:evidence?.rirCount?(evidence.averageRirDifference>=0?'+':'')+evidence.averageRirDifference.toFixed(1):'—',l:'avg reported RIR vs target'+(evidence?.rirCount?' · '+evidence.rirCount+' sets':'')},
                 {v:evidence?.recordGroups==null?'—':String(evidence.recordGroups),l:'record groups this block'},
-                {v:hardMisses===null?'—':String(hardMisses),l:'hard misses · reviewed weeks'}],
+                {v:hardMisses===null?'—':String(hardMisses),l:'hard misses · reviewed weeks'+(assessed?' '+assessmentWeeks.map(w=>w.absoluteWeek).join(' & '):'')}],
             perms:PERMS.map(([k,t,d],i)=>{const p=perms?!!perms[k]:false;return {t,d,on:on(p),line:'0',rad:i===0?'24px 24px 8px 8px':(i===PERMS.length-1?'8px 8px 24px 24px':'8px'),
                 track:p?'var(--p)':'var(--schh)',bord:p?'none':'inset 0 0 0 2px var(--ol)',thumb:p?'var(--op)':'var(--ol)',size:p?'24px':'16px',x:p?'24px':'8px',
                 flip:()=>this.ctx.go('CoachPermissions')};}),

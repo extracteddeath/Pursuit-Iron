@@ -131,3 +131,34 @@ export function loggerScopedHistory(history,scope,limit=4){
     // A bounded recent page is not sufficient to claim an all-time record.
     return {best:history?.hasMore===false?best:null,sessions};
 }
+
+// Reconcile all replayed visits against the dashboard's exact scope, count
+// and recent authoritative sample. Never reconstruct e1RM from raw rows.
+export function completeLiftStrengthEvidence(history,dashboard,scope){
+    const fail=reason=>({status:'history_unavailable',reason});
+    if(history?.status!=='training_history_ready'||history.hasMore!==false||
+        dashboard?.status!=='performance_dashboard_ready'||dashboard.selected?.id!==scope||
+        !history.historySnapshot||history.historySnapshot!==dashboard.historySnapshot||
+        history.workspaceRevision!==dashboard.workspaceRevision)
+        return fail('LIFT_STRENGTH_SOURCE_MISMATCH');
+    if(!Array.isArray(history.workouts)||!Array.isArray(dashboard.strengthEvidence)||
+        !Number.isSafeInteger(dashboard.strengthEvidenceTotal)||dashboard.strengthEvidenceTotal<0)
+        return fail('LIFT_STRENGTH_COVERAGE_REQUIRED');
+    const points=[],seen=new Set();
+    for(const w of history.workouts){
+        if(typeof w?.workoutId!=='string'||seen.has(w.workoutId)||!Number.isSafeInteger(w.finishedAt)||
+            w.recapEvidence?.strengthAvailable!==true||!Array.isArray(w.recapEvidence.strength))
+            return fail('LIFT_STRENGTH_VISIT_UNAVAILABLE');
+        seen.add(w.workoutId);
+        const matches=w.recapEvidence.strength.filter(e=>e.scope===scope);
+        if(matches.length>1||matches.some(e=>!Number.isSafeInteger(e.estimated1RM)||e.estimated1RM<=0))
+            return fail('LIFT_STRENGTH_VISIT_UNAVAILABLE');
+        if(matches.length)points.push({scope,workoutId:w.workoutId,completedAt:w.finishedAt,estimated1RM:matches[0].estimated1RM});
+    }
+    const byId=new Map(points.map(p=>[p.workoutId,p]));
+    const sample=dashboard.strengthEvidence,sampleIds=new Set(sample.map(e=>e.workoutId));
+    if(points.length!==dashboard.strengthEvidenceTotal||sample.length!==Math.min(30,points.length)||sampleIds.size!==sample.length||
+        sample.some(e=>{const p=byId.get(e.workoutId);return !p||e.scope!==scope||e.completedAt!==p.completedAt||e.estimated1RM!==p.estimated1RM;}))
+        return fail('LIFT_STRENGTH_COVERAGE_REQUIRED');
+    return {status:'lift_strength_evidence_ready',points:points.sort((a,b)=>a.completedAt-b.completedAt||a.workoutId.localeCompare(b.workoutId))};
+}

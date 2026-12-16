@@ -4,7 +4,7 @@
 // workload come from readHistory rows with that exact identity. Different
 // equipment (Smith vs barbell, another gym) is its own line, never joined.
 import {Adapter} from '../board.js';
-import {readCompleteScopedHistory} from '../models/discovery-trends.mjs';
+import {readCompleteScopedHistory,completeLiftStrengthEvidence} from '../models/discovery-trends.mjs';
 import {exerciseName} from '../models/today.mjs';
 
 const num=n=>Number.isInteger(n)?n.toLocaleString('en-US'):Number(n.toFixed(1)).toLocaleString('en-US');
@@ -20,7 +20,7 @@ export class LiftDetailAdapter extends Adapter{
         const generation=this.readGeneration=(this.readGeneration??0)+1;
         const ex=this.ctx.params?.exerciseId;
         const current=()=>generation===this.readGeneration&&ex===this.ctx.params?.exerciseId;
-        this.dash=null;this.hist=null;
+        this.dash=null;this.hist=null;this.strengthSeries=null;
         this.setState({scope,toast:''});
         const snapshot=await this.fetch(async rev=>{
             if(!current())return {status:'history_unavailable',reason:'HISTORY_READ_SUPERSEDED'};
@@ -33,17 +33,20 @@ export class LiftDetailAdapter extends Adapter{
             if(!mine.some(s=>s.id===pick))return {status:'history_unavailable',reason:'LIFT_SCOPE_UNAVAILABLE'};
             const dash=await this.session.readPerformanceDashboard({workspaceRevision:rev,scope:pick});
             if(dash?.status!=='performance_dashboard_ready')return dash;
+            if(all.historySnapshot!==dash.historySnapshot)return {status:'history_unavailable',reason:'LIFT_STRENGTH_SOURCE_MISMATCH'};
             const hist=await readCompleteScopedHistory((offset,limit)=>this.session.readHistory({
                 workspaceRevision:rev,offset,limit,filter:{exerciseId:ex,equipmentScope:pick}}),{isCurrent:current,workspaceRevision:rev,filter:{exerciseId:ex,equipmentScope:pick}});
             if(hist.status!=='training_history_ready')return hist;
-            return {status:'lift_snapshot_ready',mine,pick,dash,workouts:hist.workouts};
+            const strength=completeLiftStrengthEvidence(hist,dash,pick);
+            if(strength.status!=='lift_strength_evidence_ready')return strength;
+            return {status:'lift_snapshot_ready',mine,pick,dash,workouts:hist.workouts,strengthSeries:strength.points};
         });
         if(!current())return;
         if(snapshot?.status!=='lift_snapshot_ready'){
             this.setState({toast:'History unavailable · '+String(snapshot?.reason??'try again').toLowerCase().replace(/_/g,' ')});
             return;
         }
-        this.scopes=snapshot.mine;this.dash=snapshot.dash;this.hist=snapshot.workouts;
+        this.scopes=snapshot.mine;this.dash=snapshot.dash;this.hist=snapshot.workouts;this.strengthSeries=snapshot.strengthSeries??[];
         this.setState({scope:snapshot.pick});
     }
     renderVals(){
@@ -58,7 +61,7 @@ export class LiftDetailAdapter extends Adapter{
         // Reps-at load: the most common working load across these sessions.
         const freq={};for(const l of loads)freq[l]=(freq[l]??0)+1;
         const atLoad=Number(Object.entries(freq).sort((a,b)=>b[1]-a[1]||b[0]-a[0])[0]?.[0]??0);
-        const ev=(this.dash?.strengthEvidence??[]).filter(e=>e.completedAt>=since).sort((a,b)=>a.completedAt-b.completedAt);
+        const ev=(this.strengthSeries??[]).filter(e=>e.completedAt>=since).sort((a,b)=>a.completedAt-b.completedAt);
         const series=[
             ev.map(e=>({t:e.completedAt,v:e.estimated1RM/100})),
             sess.map(s=>({t:s.t,v:Math.max(...s.rows.map(r=>r.actual.load))})),

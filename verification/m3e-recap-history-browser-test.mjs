@@ -344,7 +344,21 @@ try{
         const invalidRepeat=await control.readHistory({filter:{workoutId:selected}});
         saved=structuredClone(w);
         const restored=await control.readHistory(q);
-        return {actualAdded:130,total:pages[0].total,counts:pages.map(p=>p.workouts.length),
+        const scope=JSON.stringify([identity.exerciseId,identity.gymId,identity.equipmentInstanceId,identity.attachmentId,unit]);
+        const dash=await control.readPerformanceDashboard({scope});
+        const {completeLiftStrengthEvidence,readCompleteScopedHistory}=await import('/ui-next/models/discovery-trends.mjs');
+        const scopedFilter={exerciseId:identity.exerciseId,equipmentScope:scope};
+        const full=await readCompleteScopedHistory((offset,limit)=>cold.readHistory({offset,limit,filter:scopedFilter}),
+            {workspaceRevision:saved.revision,filter:scopedFilter});
+        const strength=completeLiftStrengthEvidence(full,dash,scope);
+        const {LiftDetailAdapter}=await import('/ui-next/adapters/LiftDetail.js');
+        const {createTrainingScreenSession}=await import('/rewrite-engine/browser-training-screen.mjs');
+        const session=createTrainingScreenSession(cold,{today:()=> '2026-12-25',clock:()=>({wallMs:Date.parse('2026-12-25T12:00Z'),timebaseId:'history-range',elapsedMs:0}),newId:()=>crypto.randomUUID()});
+        const lift=new LiftDetailAdapter({session,screen:await session.read(),params:{exerciseId:identity.exerciseId}});
+        await lift.load(scope);lift.setState({range:2});
+        const chart=lift.renderVals();lift.unmount();
+        return {strengthPoints:strength.points?.length,sourceStrengthTotal:dash.strengthEvidenceTotal,recentSample:dash.strengthEvidence?.length,
+            chartPoints:chart.dots.length,actualAdded:130,total:pages[0].total,counts:pages.map(p=>p.workouts.length),
             firstThree:measures.slice(0,3),canonicalHashMs,times,
             passes:measures.map(m=>m.globalReplayPasses),exact:equal,detached:cleanEqual,
             originalAuthority:pages[0].workouts.every(x=>x.recapEvidence.records.available),
@@ -353,6 +367,8 @@ try{
             writes,noOriginalMutation:original===JSON.stringify(await store.read())};
     });
     assert.equal(cacheProof.actualAdded,130);assert.ok(cacheProof.total>=130);
+    assert.ok(cacheProof.strengthPoints>=130);assert.equal(cacheProof.strengthPoints,cacheProof.sourceStrengthTotal);
+    assert.equal(cacheProof.recentSample,30);assert.equal(cacheProof.chartPoints,cacheProof.strengthPoints);
     assert.deepEqual(cacheProof.counts.slice(0,2),[50,50]);assert.ok(cacheProof.counts[2]>=30);
     assert.deepEqual(cacheProof.passes,[1,0,0,0,0,1,1,0,1]);
     for(const k of ['exact','detached','originalAuthority','reorderRefused','corruptRefused','negativeCacheExact','restored','noOriginalMutation'])
@@ -705,12 +721,23 @@ try{
         const plan=screen.view.plan,coachRequest={workspaceRevision:screen.workspaceRevision,planId:plan.id,planRevision:plan.revision};
         const hEvidence=expect(await session.readCoachBlockEvidence({...coachRequest,blockId:plan.weeks[0].blockId}),'coach_block_evidence_ready','hypertrophy Coach evidence');
         const rEvidence=expect(await session.readCoachBlockEvidence({...coachRequest,blockId:plan.weeks[2].blockId}),'coach_block_evidence_ready','recovery Coach evidence');
+        const {createBrowserTrainingController:coachController}=await import('/rewrite-engine/browser-training-controller.mjs');
+        const isolatedCoach=structuredClone(await store.read()),selectedRecovery=plan.weeks[2].id;
+        const unrelatedCoach=isolatedCoach.finishedWorkouts.find(x=>x.issuance.weekId!==selectedRecovery);
+        unrelatedCoach.rows.find(x=>x.actual).actual.reps+=1;
+        let coachWrites=0;
+        const coachRead=coachController({read:async()=>structuredClone(isolatedCoach),compareAndSwap:async()=>{coachWrites++;throw Error('Unexpected write');}});
+        const blockRequest={...coachRequest,blockId:plan.weeks[2].blockId,asOf:Date.parse('2026-12-26T12:00Z')};
+        const corruptCoach=await coachRead.readCoachBlockEvidence(blockRequest);
+        const futureCoach=await coachRead.readCoachBlockEvidence({...blockRequest,asOf:1});
+        const coachScopeProof={localDose:corruptCoach.performed,globalRecordsWithheld:corruptCoach.recordGroups===null,
+            historicalNoAssessment:hEvidence.assessment===null,futureRefused:futureCoach.reason==='COACH_BLOCK_REPLAY_REQUIRED',writes:coachWrites};
         const staleCoach=await session.readCoachBlockEvidence({...coachRequest,workspaceRevision:coachRequest.workspaceRevision-1,blockId:plan.weeks[0].blockId});
         const {CoachAdapter}=await import('/ui-next/adapters/Coach.js');
         const coach=new CoachAdapter({session,screen,params:{},go:()=>{}});await coach.load();
         const coachRows=coach.renderVals().evidence;coach.unmount();
         const summary=e=>({scheduled:e.scheduledPlanned,resolved:e.resolvedPlanned,performed:e.performed,skippedDose:e.skippedPlanned,completed:e.completed,skipped:e.skipped,remaining:e.remaining,mayAutoApply:e.mayAutoApply});
-        const coachProof={hypertrophy:summary(hEvidence),recovery:summary(rEvidence),stale:staleCoach.reason,display:coachRows[0]?.v,noWrites:before===JSON.stringify(await store.read())};
+        const coachProof={hypertrophy:summary(hEvidence),recovery:summary(rEvidence),scope:coachScopeProof,stale:staleCoach.reason,display:coachRows[0]?.v,noWrites:before===JSON.stringify(await store.read())};
         const result={latest,first,second,third,readinessProof,coachProof,workouts:w.finishedWorkouts.length,phases:screen.view.plan.weeks.map(x=>x.phase),
             rescheduled:screen.view.plan.calendar.entries.some(x=>x.date==='2026-12-08'&&x.status==='completed'),
             noWrites:before===JSON.stringify(await store.read())};
@@ -730,6 +757,7 @@ try{
     assert.equal(cycle.workouts,3);assert.equal(cycle.rescheduled,true);assert.equal(cycle.noWrites,true);
     assert.deepEqual(cycle.coachProof.hypertrophy,{scheduled:48,resolved:48,performed:18,skippedDose:24,completed:2,skipped:2,remaining:0,mayAutoApply:false});
     assert.deepEqual(cycle.coachProof.recovery,{scheduled:12,resolved:6,performed:6,skippedDose:0,completed:1,skipped:0,remaining:1,mayAutoApply:false});
+    assert.deepEqual(cycle.coachProof.scope,{localDose:6,globalRecordsWithheld:true,historicalNoAssessment:true,futureRefused:true,writes:0});
     assert.equal(cycle.coachProof.stale,'COACH_BLOCK_VIEW_STALE_OR_ACTIVE');assert.equal(cycle.coachProof.display,'6 / 6');assert.equal(cycle.coachProof.noWrites,true);
     console.log('M3E_ACTUAL_COACH_BLOCK_EVIDENCE',JSON.stringify(cycle.coachProof));
     console.log('M3E_ACTUAL_STRICT_PHASE_DATA',JSON.stringify(cycle));

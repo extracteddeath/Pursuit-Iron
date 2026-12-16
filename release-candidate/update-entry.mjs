@@ -7,6 +7,7 @@ import {openUpdateJournal,reviewAppUpdate} from './update-safety.mjs';
 import {openCandidateStaging} from './detached-staging.mjs';
 import {beginReviewedRehearsalActivation} from './reviewed-activation.mjs';
 import {installTrustedRehearsalRouter} from './router-install.mjs';
+import {reviewPreselectionAbort,commitPreselectionAbort} from './update-handoff.mjs';
 const root=document.getElementById('root');
 function element(tag,text){const node=document.createElement(tag);node.textContent=text;return node;}
 export async function mountIsolatedUpdateEntry(){
@@ -16,7 +17,8 @@ export async function mountIsolatedUpdateEntry(){
     const heading=element('h1','Review app update'),status=element('p','Checking trusted staged release…');
     status.setAttribute('role','status');
     const details=element('p',''),approve=element('button','Back up and install reviewed update'),back=element('button','Return to app');
-    approve.disabled=true;main.append(heading,status,details,approve,back);root.replaceChildren(main);
+    const cancel=element('button','Cancel pending update and keep current version');cancel.hidden=true;cancel.disabled=true;
+    approve.disabled=true;main.append(heading,status,details,approve,cancel,back);root.replaceChildren(main);
     back.addEventListener('click',()=>location.replace('/'));
     let busy=false;
     async function withOwner(fn){
@@ -33,6 +35,28 @@ export async function mountIsolatedUpdateEntry(){
         }finally{store?.close();journal?.close();staging?.close();await ownership.release();}
     }
     try{
+        // Review cancellation independently of candidate availability.
+        // It must remain possible if the download or router is damaged.
+        const disposition=await withOwner(async resources=>({
+            abort:await reviewPreselectionAbort(resources),pending:await resources.journal.read()}));
+        const abort=disposition.abort;
+        if(abort.status==='preselection_abort_review'){
+            cancel.hidden=false;cancel.disabled=false;
+            cancel.addEventListener('click',async()=>{
+                if(busy)return;busy=true;cancel.disabled=true;approve.disabled=true;back.disabled=true;
+                status.textContent='Cancelling the exact pending update. Your training is not restored or changed.';
+                try{
+                    const result=await withOwner(resources=>commitPreselectionAbort({...resources,
+                        review:abort,approval:{accepted:true,fingerprint:abort.approvalFingerprint}}));
+                    if(result.status!=='preselection_aborted')throw Error(result.reason??'ABORT_REFUSED');
+                    location.replace('/');
+                }catch(error){status.textContent='Cancellation interrupted: '+String(error?.message??error);
+                    busy=false;cancel.disabled=false;back.disabled=false;}
+            });
+        }
+        if(disposition.pending?.state==='aborting'){
+            status.textContent='Cancellation was interrupted. Finish cancelling to keep the current version.';return;
+        }
         const routerApproval=JSON.parse(localStorage.getItem('iron:isolated-router-approval-v1')||'null');
         const reg=await navigator.serviceWorker.getRegistration(location.origin+'/__rc_route__/');
         if(!routerApproval||reg?.scope!==location.origin+'/__rc_route__/'||reg.active?.state!=='activated')
@@ -54,7 +78,7 @@ export async function mountIsolatedUpdateEntry(){
             '. An encrypted backup and verified rollback copy are required. Training data is never restored automatically.';
         status.textContent='Review the exact release before approving.';approve.disabled=false;
         approve.addEventListener('click',async()=>{
-            if(busy)return;busy=true;approve.disabled=true;back.disabled=true;status.textContent='Verifying and securing your training workspace…';
+            if(busy)return;busy=true;approve.disabled=true;cancel.disabled=true;back.disabled=true;status.textContent='Verifying and securing your training workspace…';
             try{
                 const result=await withOwner(resources=>beginReviewedRehearsalActivation({...args,...resources,
                     review,approval:{accepted:true,fingerprint:review.approvalFingerprint}}));
@@ -62,7 +86,7 @@ export async function mountIsolatedUpdateEntry(){
                 status.textContent='Verified startup pending. Training remains protected.';
                 location.replace(result.startPath);
             }catch(error){status.textContent='Update not started or interrupted: '+String(error?.message??error);
-                busy=false;approve.disabled=false;back.disabled=false;}
+                busy=false;approve.disabled=false;cancel.disabled=cancel.hidden;back.disabled=false;}
         });
     }catch(error){status.textContent='Update review unavailable: '+String(error?.message??error);}
 }

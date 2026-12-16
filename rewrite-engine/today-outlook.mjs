@@ -3,6 +3,7 @@ import {calendarToday} from './training-calendar.mjs';
 import {validatePlanHistory} from './continuous-history.mjs';
 import {planCustomCatalog} from './custom-exercise-catalog.mjs';
 import {executablePredecessor} from './catalog-contract.mjs';
+import {auditFixedSwapWeek} from './plan-operations.mjs';
 const fail=reason=>({status:'today_outlook_unresolved',reason,mayAutoApply:false});
 const int=n=>Number.isSafeInteger(n)&&n>=0;
 
@@ -19,6 +20,10 @@ export function reviewTodayOutlook(workspace,request,catalog){
         return fail('TODAY_OUTLOOK_AUDIT_REQUIRED');
     const exactCatalog=planCustomCatalog(p,catalog);
     if(!exactCatalog)return fail('TODAY_OUTLOOK_CATALOG_REQUIRED');
+    const recomputed=auditFixedSwapWeek(week,exactCatalog);
+    const normalized=x=>({...x,ledgers:[...x.ledgers].sort((a,b)=>a.id.localeCompare(b.id))});
+    if(recomputed?.status!=='pass'||JSON.stringify(normalized(recomputed))!==JSON.stringify(normalized(audit)))
+        return fail('TODAY_OUTLOOK_AUDIT_MISMATCH');
     const targets=audit.ledgers.filter(t=>typeof t.id==='string'&&t.id.startsWith('direct.'));
     if(targets.some(t=>!int(t.actual))||new Set(targets.map(t=>t.id)).size!==targets.length)
         return fail('TODAY_OUTLOOK_LEDGER_REQUIRED');

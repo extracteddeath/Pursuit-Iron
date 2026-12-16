@@ -30,7 +30,7 @@ jobs:
           for module in release-candidate/*.mjs; do node --check "$module"; done
       - name: Update safety and legacy migration rehearsal
         run: |
-          node --test release-candidate/update-safety.test.mjs release-candidate/package-integrity.test.mjs release-candidate/device-pair-kit.test.mjs
+          node --test release-candidate/update-safety.test.mjs release-candidate/package-integrity.test.mjs release-candidate/device-pair-kit.test.mjs release-candidate/device-pilot-preflight.test.mjs
           node --test rewrite-engine/legacy-migration-candidate.test.mjs
       - name: Assemble local-only signed packages with ephemeral rehearsal key
         shell: bash

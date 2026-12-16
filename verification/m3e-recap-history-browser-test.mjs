@@ -430,9 +430,14 @@ try{
     // Correct one field in the just-logged actual. The unedited reps
     // differ from the issued target and must not be silently reset.
     await page.waitForSelector(kroot+' button[aria-label="Log set 2"][aria-pressed="true"]',{timeout:30000});
+    // Selecting a compact set replaces its inputs with the existing
+    // expanded editor. Focus the replacement, not the removed element.
     await page.focus(kroot+' input[aria-label="Set 2 weight"]');
+    await page.waitForSelector(kroot+' input.disp[aria-label="Set 2 weight"]',{timeout:30000});
+    await page.focus(kroot+' input.disp[aria-label="Set 2 weight"]');
+    await page.waitForFunction(()=>document.activeElement?.matches('#keyboard-logger-mount input.disp[aria-label="Set 2 weight"]'));
     await page.keyboard.down('Control');await page.keyboard.press('a');await page.keyboard.up('Control');await page.keyboard.type('15');
-    await page.waitForFunction(()=>document.querySelector('#keyboard-logger-mount input[aria-label="Set 2 weight"]')?.value==='15');
+    await page.waitForFunction(()=>document.querySelector('#keyboard-logger-mount input.disp[aria-label="Set 2 weight"]')?.value==='15'&&document.querySelector('#keyboard-logger-mount button[aria-label="Log set 2"]')?.textContent.includes('Save'));
     await page.evaluate(()=>globalThis.__keyboardLogger.advance());
     await page.focus(kroot+' button[aria-label="Log set 2"]');await page.keyboard.press('Enter');
     await page.waitForFunction(async()=>{const w=await globalThis.__keyboardLogger.store.read();return w.activeWorkout?.rows.filter(r=>r.kind==='working').at(-1)?.actual?.load===15;},{timeout:30000});
@@ -589,11 +594,14 @@ try{
         {date:'2026-12-14',planned:12,actual:6,skipped:0,extra:0}]);
     assert.deepEqual(cycle.phases,['hypertrophy_accumulation','hypertrophy_accumulation','recovery']);
     assert.equal(cycle.workouts,3);assert.equal(cycle.rescheduled,true);assert.equal(cycle.noWrites,true);
+    console.log('M3E_ACTUAL_STRICT_PHASE_DATA',JSON.stringify(cycle));
+    console.log('M3E_ACTUAL_TODAY_READINESS',JSON.stringify(cycle.readinessProof));
     await page.waitForFunction(()=>document.querySelector('#dose-cycle-mount [data-route="Progress"]'),{timeout:30000});
     await page.waitForSelector('#dose-cycle-mount [role="tab"]',{timeout:30000});
     await page.evaluate(()=>[...document.querySelectorAll('#dose-cycle-mount [role="tab"]')].find(x=>x.textContent==='Volume').click());
     await page.waitForFunction(()=>document.querySelector('#dose-cycle-mount')?.textContent.includes('Selected program · logged vs dated plan'),{timeout:30000});
     assert.equal(await page.evaluate(async()=>globalThis.__doseCycle.before===JSON.stringify(await globalThis.__doseCycle.store.read())),true);
+    console.log('M3E_STRICT_PROGRESS_PHONE_MOUNTED');
     await page.setViewport({width:1024,height:900,isMobile:true,hasTouch:true});
     await page.waitForFunction(()=>matchMedia('(min-width: 840px)').matches&&!!document.querySelector('link[data-board="ProgressTablet"]')&&!!document.querySelector('#dose-cycle-mount [role="tab"]'),{timeout:30000});
     await page.evaluate(()=>[...document.querySelectorAll('#dose-cycle-mount [role="tab"]')].find(x=>x.textContent==='Volume').click());
@@ -604,6 +612,7 @@ try{
     console.log('M3E_ACTUAL_STRICT_PHASE_VOLUME',JSON.stringify({...cycle,phoneMounted:true,tabletMounted:true}));
     await page.evaluate(()=>{globalThis.__doseCycle.mounted.unmount();globalThis.__doseCycle.host.remove();});
 
-    }catch(error){journeyFailures.push('strict cycle: '+String(error));console.error('M3E_STRICT_CYCLE_FAILURE',String(error));}
+    }catch(error){journeyFailures.push('strict cycle: '+String(error));console.error('M3E_STRICT_CYCLE_FAILURE',String(error),error.stack);
+        console.error('M3E_STRICT_MOUNT_DIAGNOSTIC',JSON.stringify(await page.evaluate(()=>({innerWidth,wide:matchMedia('(min-width: 840px)').matches,route:document.querySelector('#dose-cycle-mount [data-route]')?.dataset.route,boards:[...document.querySelectorAll('link[data-board]')].map(x=>x.dataset.board),tabs:[...document.querySelectorAll('#dose-cycle-mount [role="tab"]')].map(x=>({text:x.textContent,selected:x.getAttribute('aria-selected')})),text:document.querySelector('#dose-cycle-mount')?.innerText.slice(0,2000)}))));}
     if(journeyFailures.length)throw Error(journeyFailures.join('\n'));
 }finally{await browser?.close();await new Promise(r=>server.close(r));}

@@ -124,13 +124,44 @@ export function reviewRestAlert(state,anchor,sample){
         remainingSeconds:projected.remainingSeconds,observedRestDuration:false};
 }
 
+// Wire-shape validation for the platform alarm bridge (web or native).
+// A structurally valid alert is not independently authoritative: callers
+// must derive it from replayed state and a trusted monotonic observation.
+// Recompute the identity rather than trusting a serialized callback ID.
+function validRestAlertWire(alert){
+    if(!alert||!key(alert.workoutId)||!key(alert.timebaseId)||
+        typeof alert.sourceRowId!=='string'||!alert.sourceRowId||
+        !int(alert.startedAt,1,Number.MAX_SAFE_INTEGER)||!int(alert.deadline,alert.startedAt,Number.MAX_SAFE_INTEGER)||
+        !int(alert.deadlineElapsedMs,0,Number.MAX_SAFE_INTEGER)||
+        typeof alert.id!=='string'||alert.id.length>16384)return false;
+    try{
+        const id=JSON.parse(alert.id),timer=JSON.parse(id[1]);
+        if(!Array.isArray(id)||id.length!==5||!Array.isArray(timer)||![4,5].includes(timer.length)||
+            timer[0]!==alert.sourceRowId||timer[1]!==alert.startedAt||timer[2]!==alert.deadline||
+            timer[3]!==(alert.executionGroupId??null))return false;
+        return alert.id===JSON.stringify([alert.workoutId,JSON.stringify(timer),alert.nextRowId??null,
+            alert.timebaseId,alert.deadlineElapsedMs]);
+    }catch{return false;}
+}
+function validRestAlertReviewWire(review){
+    if(!review)return false;
+    if(['rest_alert_idle','rest_alert_unresolved'].includes(review.status))return review.alert==null;
+    return ['rest_alert_pending','rest_alert_due'].includes(review.status)&&validRestAlertWire(review.alert)&&
+        review.observedRestDuration===false&&int(review.remainingSeconds,review.status==='rest_alert_due'?0:1,
+            review.status==='rest_alert_due'?0:Number.MAX_SAFE_INTEGER);
+}
 // Reconcile a single OS alarm slot against the latest replayed intent.
 // Unknown clock continuity cancels stale scheduling. The platform must
 // use the stable alert identity as an idempotency/replacement key.
 export function reconcileRestAlert(review,previous,acknowledgedId){
     const current=review?.alert;
-    if(!['rest_alert_pending','rest_alert_due','rest_alert_idle','rest_alert_unresolved'].includes(review?.status))
-        return {status:'rest_alert_reconciliation_unresolved'};
+    if(!validRestAlertReviewWire(review)){
+        // If an OS alarm was retained, remove it on bad current input.
+        // Never schedule/deliver from malformed serialized data.
+        return {status:'rest_alert_reconciliation_unresolved',reason:'REST_ALERT_WIRE_INVALID',
+            cancelAlertId:typeof previous?.id==='string'&&previous.id?previous.id:null,
+            schedule:null,dueAlert:null,activeAlert:null};
+    }
     const same=previous&&current&&previous.id===current.id&&previous.timebaseId===current.timebaseId;
     return {status:'rest_alert_reconciliation',cancelAlertId:previous&&!same?previous.id:null,
         schedule:review.status==='rest_alert_pending'&&!same?structuredClone(current):null,
@@ -139,7 +170,7 @@ export function reconcileRestAlert(review,previous,acknowledgedId){
 }
 
 export function acknowledgeRestAlert(review,alertId,previousId){
-    if(review?.status!=='rest_alert_due'||review.alert?.id!==alertId)
+    if(review?.status!=='rest_alert_due'||!validRestAlertReviewWire(review)||review.alert.id!==alertId)
         return {status:'rest_alert_ack_unresolved',reason:'STALE_OR_EARLY_REST_ALERT'};
     if(previousId===alertId)return {status:'rest_alert_ack_ready',reason:'ALREADY_ACKNOWLEDGED',acknowledgedId:alertId};
     return {status:'rest_alert_ack_ready',reason:'REST_ALERT_ACKNOWLEDGED',acknowledgedId:alertId};

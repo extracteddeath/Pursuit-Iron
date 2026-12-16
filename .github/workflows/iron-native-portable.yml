@@ -24,5 +24,5 @@ jobs:
         run: |
           set -euo pipefail
           command -v kotlinc
-          kotlinc native-portable/src/RestProjection.kt native-portable/test/RestProjectionTest.kt -include-runtime -d "$RUNNER_TEMP/iron-native-contract.jar"
+          kotlinc native-portable/src/*.kt native-portable/test/*.kt -include-runtime -d "$RUNNER_TEMP/iron-native-contract.jar"
           java -jar "$RUNNER_TEMP/iron-native-contract.jar"

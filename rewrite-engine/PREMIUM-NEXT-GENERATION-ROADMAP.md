@@ -111,3 +111,7 @@ Baseline a80001b447697919fe20886ac9e92dec0428a2f9 full36/36 browser GREEN. 842b6
 
 ### Slice46 — attachment acceptance and first isolated Kotlin implementation
 - e0f9ba63 focused49904396759/job153800065224 GREEN54/54 + full browser; registered attachment exact, default unchanged, screen exact/stale/zero writes. New native-portable pure Kotlin monotonic rest projection and executable eight-case JVM test; separate no-publish CI compiles/runs, no Android SDK or production dependency. This is a first native primitive, not full engine parity, OS alarm delivery or physical certification. Compiler availability and exact-head tests pending. Existing signed offline rehearsals retained. No definitive UI changes, release, publication or intentional cancellation.
+
+### Slice47 — verified native projection and executable alarm lifecycle
+- cea09c38 native49904706645/job153801171063 GREEN compiled Kotlin 8/8. e0f9ba63 web54/54 + browser remains verified; gallery and shared feedback green. Remaining isolated/prototype workflows active at check.
+- New pure Kotlin alarm reconciliation and acknowledgement CAS port: retained corruption replacement, boot cancellation, reviewed generation replacement, early/stale/duplicate callback refusal and lost CAS refusal. Ten executable JVM cases added; test storage is in-memory, not durable Android storage. No OS delivery or shared serialized wire parity claim. Actual Android adapter must supply authoritative replay and durable CAS; notification crash-gap policy remains open. No visual edits or release/publication/cancellation.

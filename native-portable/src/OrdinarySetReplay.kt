@@ -8,7 +8,9 @@ package iron.portable
 data class OrdinaryIssuedRow(val id: String, val unit: String, val slotId: String, val position: Int,
     val loadHundredths: Long, val reps: Int, val rir: Int?, val restSeconds: Int,
     val activeSeconds: Int? = null, val liveIsolationEligible: Boolean = false)
-data class SetActual(val loadHundredths: Long, val reps: Int, val rir: Int?, val unit: String, val rirSource: String? = null)
+data class SetActual(val loadHundredths: Long, val reps: Int, val rir: Int?, val unit: String, val rirSource: String? = null,
+    val pain: Boolean = false, val interrupted: Boolean = false,
+    val nonComparable: Boolean = false, val techniqueBreakdown: Boolean = false)
 data class OrdinarySetEvent(val envelope: ReplayEventEnvelope, val rowId: String?, val actual: SetActual?,
     val before: SetActual? = null, val undoCorrectionId: String? = null, val sourceRowId: String? = null,
     val startedAt: Long? = null, val expectedDeadline: Long? = null, val remainingSeconds: Int? = null,

@@ -25,4 +25,6 @@ fun main(args: Array<String>) {
     testSharedAmplifierWorkout(args[6])
     testSharedComposedAmplifier(args[7])
     testSharedManualAmplifier(args[8])
+    testScheduled(args[0]+".scheduled")
+    testReceiptEvidence()
 }

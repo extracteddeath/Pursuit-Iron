@@ -28,7 +28,7 @@ class FileAlarmAcknowledgements(directory: Path) : AlarmAcknowledgements {
     private fun readRecord(): String? {
         if (Files.notExists(record)) return null
         require(Files.size(record) in 1..65619) { "Invalid acknowledgement record" }
-        val fields = Files.readString(record).split('\n', limit = 3)
+        val fields = Charsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(Files.readAllBytes(record))).toString().split('\n', limit = 3)
         require(fields.size == 3 && fields[0] == "iron-alarm-ack-v1") { "Invalid acknowledgement envelope" }
         val payload = fields[2]
         require(payload.isNotBlank() && payload.toByteArray(Charsets.UTF_8).size <= 65536 &&

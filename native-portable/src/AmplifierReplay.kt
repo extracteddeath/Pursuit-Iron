@@ -26,7 +26,7 @@ fun replayPlannedAmplifier(type: String, unit: String, stock: List<Long>, bases:
         baseCompletedAt !in 1..9007199254740991L ||
         stock.isEmpty() || stock.size > 100000 || stock.any { it !in 0..500000 } ||
         stock != stock.distinct().sorted()) return refuse("INVALID_AMPLIFIER_INPUT")
-    if(bases.any { it.status != "performed" || it.actual == null || it.adverse })
+    if(bases.any { it.status != "performed" || it.actual == null || it.actual.hasAdverseEvidence() || it.adverse })
         return hold("BASE_EXPOSURE_NOT_ELIGIBLE")
     val base=bases.last().actual!!
     if(base.rirSource=="prefilled") return hold("FINAL_WORKING_EFFORT_NOT_REPORTED")
@@ -63,9 +63,11 @@ fun replayPlannedAmplifier(type: String, unit: String, stock: List<Long>, bases:
                 return refuse("INVALID_COMPLETION")
             if(a.loadHundredths!=stages[i].loadHundredths) return refuse("EXTENSION_SEQUENCE_OR_LOAD_MISMATCH")
             stages[i]=stages[i].copy(status="performed",actual=a,completedAt=e.at)
-            if(e.adverse || a.reps<stages[i].minimumReps)
+            if(e.adverse || a.hasAdverseEvidence() || a.reps<stages[i].minimumReps)
                 for(j in i+1 until stages.size) stages[j]=stages[j].copy(status="skipped",completedAt=e.at,stopReason="TECHNIQUE_STOP")
         } else return refuse("UNSUPPORTED_AMPLIFIER_EVENT")
     }
     return AmplifierResult.Ready("EXTENSIONS_READY",stages.toList())
 }
+
+private fun SetActual.hasAdverseEvidence() = pain || interrupted || nonComparable || techniqueBreakdown

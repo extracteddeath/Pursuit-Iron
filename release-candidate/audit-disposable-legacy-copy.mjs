@@ -2,7 +2,7 @@
 // No browser-profile access, migration, source modification or upload.
 // Never print program names, IDs, workout rows, notes or raw storage bytes.
 import {createHash} from 'node:crypto';
-import {readFileSync,lstatSync} from 'node:fs';
+import {readFileSync,lstatSync,realpathSync} from 'node:fs';
 import {resolve,relative} from 'node:path';
 import {execFileSync} from 'node:child_process';
 // Load the legacy runtime only after digest and copy-scope validation.
@@ -12,16 +12,17 @@ const hex=x=>/^[a-f0-9]{64}$/.test(x??'');
 const digest=b=>createHash('sha256').update(b).digest('hex');
 function checked(path,expected,repo){
     if(!path||!hex(expected))throw Error('EXACT_APPROVED_COPY_DIGEST_REQUIRED');
-    const absolute=resolve(path),rel=relative(repo,absolute);
-    if(!rel.startsWith('../')||!lstatSync(absolute).isFile()||lstatSync(absolute).isSymbolicLink())
+    const absolute=resolve(path),canonical=realpathSync(absolute),rel=relative(repo,canonical);
+    if(absolute!==canonical||!rel.startsWith('../')||!lstatSync(canonical).isFile())
         throw Error('DISPOSABLE_COPY_OUTSIDE_REPOSITORY_REQUIRED');
-    if(lstatSync(absolute).size>128*1024*1024)throw Error('COPY_SIZE_LIMIT');
-    const bytes=readFileSync(absolute);
+    if(lstatSync(canonical).size>128*1024*1024)throw Error('COPY_SIZE_LIMIT');
+    const bytes=readFileSync(canonical);
+    if(bytes.length>128*1024*1024)throw Error('COPY_SIZE_LIMIT');
     if(digest(bytes)!==expected)throw Error('APPROVED_COPY_DIGEST_MISMATCH');
     return new TextDecoder('utf-8',{fatal:true}).decode(bytes);
 }
 try{
-    const repo=execFileSync('git',['rev-parse','--show-toplevel'],{encoding:'utf8'}).trim();
+    const repo=realpathSync(execFileSync('git',['rev-parse','--show-toplevel'],{encoding:'utf8'}).trim());
     if(livePath!=='--no-live'&&!hex(liveDigest))throw Error('EXACT_LIVE_COPY_OR_EXPLICIT_ABSENCE_REQUIRED');
     if(livePath==='--no-live'&&liveDigest!==undefined)throw Error('AMBIGUOUS_LIVE_COPY');
     const store=checked(storePath,storeDigest,repo),live=livePath==='--no-live'?null:checked(livePath,liveDigest,repo);

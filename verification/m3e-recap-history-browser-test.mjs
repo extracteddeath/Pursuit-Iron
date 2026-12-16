@@ -226,6 +226,62 @@ try{
     assert.equal(await page.evaluate(async before=>JSON.stringify(await globalThis.__dev.store.read())===before,discovery.before),true);
     console.log('M3E_EXACT_DISCOVERY_ROUTE',JSON.stringify({actualSearchClick:true,exactSameRoute:true,missingRefused:true,units:discovery.units,top:discovery.top,readOnly:true}));
 
+    const gymDiscovery=await page.evaluate(async()=>{
+        const {reviewGymRegistryUpdate,applyGymRegistryUpdate,reviewGymBinding}=await import('/rewrite-engine/gym-registry.mjs');
+        const {createBrowserTrainingController}=await import('/rewrite-engine/browser-training-controller.mjs');
+        const {createTrainingScreenSession}=await import('/rewrite-engine/browser-training-screen.mjs');
+        const {ExercisesAdapter}=await import('/ui-next/adapters/Exercises.js');
+        const {ExerciseFiltersAdapter}=await import('/ui-next/adapters/ExerciseFilters.js');
+        const {filters,clearFilters,setDiscoveryVariantActive}=await import('/ui-next/models/exercise-filters.mjs');
+        const {fingerprint}=await import('/rewrite-engine/plan-operations.mjs');
+        const variant=(id,active)=>({id,label:id,stockId:'stock',active,attachments:['none'],defaultAttachmentId:'none'});
+        const movement=(exerciseId,active)=>({exerciseId,defaultId:active?'A':null,variants:[variant('A',active),variant('B',active)]});
+        const gym=(id,unit,movements)=>({id,label:id,active:true,equipment:['dumbbell'],stocks:[{id:'stock',label:'Stock',inventory:{kind:'grid',unit,minimum:5,maximum:50,increment:5}}],movements});
+        const empty={revision:0,plans:[],history:[],coachingReceipts:[],finishedWorkouts:[],activeWorkout:null};
+        const request={operationId:'discovery-gyms',expectedWorkspaceRevision:0,expectedRegistryRevision:0,defaultGymId:'travel',
+            gyms:[gym('home','lb',[movement('db_press',true)]),gym('travel','kg',[movement('db_curl',true),movement('db_lateral_raise',false)])]};
+        const review=await reviewGymRegistryUpdate(empty,request);
+        if(review.status!=='gym_registry_review')throw Error(JSON.stringify(review));
+        const applied=await applyGymRegistryUpdate(empty,{request,review,approval:{accepted:true,fingerprint:review.approvalFingerprint}});
+        if(applied.status!=='gym_registry_update_ready')throw Error(JSON.stringify(applied));
+        let w=structuredClone(applied.workspace),writes=0,serial=0;
+        const store={read:async()=>structuredClone(w),compareAndSwap:async(q,next)=>{
+            if(q.revision!==w.revision||q.fingerprint!==await fingerprint(w))return false;
+            w=structuredClone(next);writes++;return true;}};
+        const session=createTrainingScreenSession(createBrowserTrainingController(store),{today:()=> '2026-12-16',
+            clock:()=>({wallMs:Date.parse('2026-12-16T12:00Z'),timebaseId:'discovery-gym',elapsedMs:0}),newId:()=> 'gym-discovery-'+(++serial)});
+        const savedFilters=structuredClone(filters);
+        try{
+            clearFilters();filters.here=true;
+            const screen=await session.read(),a=new ExercisesAdapter({session,screen,params:{q:'db'}});
+            const b=new ExerciseFiltersAdapter({session,screen,params:{}});b.setState({q:'db'});
+            await a.load();await b.load();
+            const directory=a.renderVals(),sheet=b.renderVals();
+            const unavailable=new ExercisesAdapter({session,screen,params:{q:'db'}}).renderVals();
+            const exact=directory.list.length===1&&directory.list[0].n.includes('Curl')&&sheet.showT==='Show 1 result';
+            const closed=unavailable.list.length===0;
+            const unchanged=JSON.stringify(w)===JSON.stringify(applied.workspace)&&writes===0;
+            const dashboard=await session.readGymDashboard({workspaceRevision:w.revision}),gs=structuredClone(dashboard.registry.gyms);
+            const m=gs.find(g=>g.id==='travel').movements.find(x=>x.exerciseId==='db_curl');
+            if(!setDiscoveryVariantActive(m,'A',false))throw Error('Default reassignment refused');
+            const rv=await session.reviewGymChange({workspaceRevision:w.revision,registryRevision:dashboard.registry.revision,gyms:gs,defaultGymId:'travel'});
+            if(rv.status!=='gym_registry_review')throw Error(JSON.stringify(rv));
+            const accepted=await session.acceptGymChange({fingerprint:rv.approvalFingerprint,accepted:true});
+            if(accepted.status!=='gym_registry_update_ready')throw Error(JSON.stringify(accepted));
+            const binding=reviewGymBinding(w,{exerciseId:'db_curl',slotId:'curl'});
+            const archived=reviewGymBinding(w,{exerciseId:'db_curl',slotId:'curl',equipmentInstanceId:'A'});
+            const fresh=await session.read(),after=new ExercisesAdapter({session,screen:fresh,params:{q:'db'}});
+            await after.load();
+            const stillExact=after.renderVals().list.length===1;
+            a.unmount();b.unmount();after.unmount();
+            return {exact,closed,unchanged,stillExact,defaultVariant:binding.binding?.equipmentInstanceId,unit:binding.binding?.inventory?.unit,
+                archived:archived.reason,writes,historyUnchanged:JSON.stringify(w.history)===JSON.stringify(applied.workspace.history)};
+        }finally{Object.assign(filters,savedFilters);}
+    });
+    assert.deepEqual(gymDiscovery,{exact:true,closed:true,unchanged:true,stillExact:true,defaultVariant:'B',unit:'kg',
+        archived:'ACTIVE_EQUIPMENT_INSTANCE_REQUIRED',writes:1,historyUnchanged:true});
+    console.log('M3E_ACTUAL_GYM_DISCOVERY',JSON.stringify(gymDiscovery));
+
     // Real engine reads: supersede a delayed scoped history response with a
     // fresh request. The old request may complete, but cannot publish its data.
     const liftRace=await page.evaluate(async()=>{

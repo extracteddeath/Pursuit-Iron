@@ -238,3 +238,30 @@ test('complete lift evidence reconciles all visits with exact dashboard sample, 
     }
     console.log('M3E_COMPLETE_LIFT_STRENGTH_MODEL',JSON.stringify({points:133,recentSample:30,refused:7}));
 });
+
+test('discovery shares exact default gym, active setups, query and performed recent evidence',async()=>{
+    const {discoveryGymContext,discoveryRecent,filterExerciseCatalog,setDiscoveryVariantActive}=await import('./exercise-filters.mjs');
+    const variant=(id,active)=>({id,label:id,stockId:'s',active,attachments:['none'],defaultAttachmentId:'none'});
+    const movement=(exerciseId,active)=>({exerciseId,defaultId:active?'A':null,variants:[variant('A',active)]});
+    const gym=(id,movements)=>({id,label:id,active:true,equipment:['dumbbell'],stocks:[{id:'s',label:'Stock',inventory:{kind:'grid',unit:'lb',minimum:5,maximum:50,increment:5}}],movements});
+    const dashboard={status:'gym_registry_ready',workspaceRevision:7,registry:{schemaVersion:1,revision:1,defaultGymId:'travel',
+        gyms:[gym('home',[movement('press',true)]),gym('travel',[movement('curl',true),movement('raise',false)])]}};
+    const exact=discoveryGymContext(dashboard,7);assert.equal(exact.gym.id,'travel');assert.deepEqual([...exact.here],['curl']);
+    const catalog=[exercise('curl','Dumbbell Curl',['dumbbell'],{}),exercise('raise','Dumbbell Raise',['dumbbell'],{}),exercise('press','Dumbbell Press',['dumbbell'],{})];
+    const f={muscles:[],equip:[],moves:[],here:true,favs:false,recent:false};
+    const ctx={...exact,favs:new Set(),recent:new Set()};
+    assert.deepEqual(filterExerciseCatalog(catalog,'db curl',ctx,f).map(e=>e.id),['curl']);
+    assert.deepEqual(filterExerciseCatalog(catalog,'db',ctx,f).map(e=>e.id),['curl']);
+    for(const bad of [null,{...dashboard,workspaceRevision:6},{...dashboard,registry:{...dashboard.registry,defaultGymId:'missing'}}]){
+        assert.equal(discoveryGymContext(bad,7).here,null);
+        assert.deepEqual(filterExerciseCatalog(catalog,'',{...ctx,here:null},f),[]);
+    }
+    const recent={status:'training_history_ready',workspaceRevision:7,workouts:[{rows:[row(20),{...row(20,'lb','db','gym','none',6,'press'),status:'skipped'},
+        {...row(20,'lb','db','gym','none',6,'raise'),kind:'warmup'}]}]};
+    assert.deepEqual([...discoveryRecent(recent,7)],['curl']);assert.equal(discoveryRecent(recent,8).size,0);
+    const m={exerciseId:'curl',defaultId:'A',variants:[variant('A',true),variant('B',true)]};
+    assert.equal(setDiscoveryVariantActive(m,'A',false),true);assert.equal(m.defaultId,'B');
+    assert.equal(setDiscoveryVariantActive(m,'B',false),false);assert.equal(m.variants.length,2);
+    assert.equal(setDiscoveryVariantActive(m,'A',true),true);assert.equal(m.defaultId,'B');
+    console.log('M3E_EXACT_GYM_DISCOVERY_MODEL',JSON.stringify({defaultGym:'travel',activeOnly:true,unavailableClosed:true,staleClosed:true,recentPerformedOnly:true,defaultReassigned:true}));
+});

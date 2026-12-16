@@ -3,6 +3,7 @@
 // registry change: reviewGymChange({registryRevision, gyms, defaultGymId})
 // → acceptGymChange. The engine refuses changes during a workout.
 import {Adapter} from '../board.js';
+import {setDiscoveryVariantActive} from '../models/exercise-filters.mjs';
 import {exerciseName} from '../models/today.mjs';
 
 const num=n=>Number.isInteger(n)?String(n):String(Number(n.toFixed(2)));
@@ -49,8 +50,8 @@ export class GymsAdapter extends Adapter{
                 dn:()=>void setPairs(w,-1),upb:()=>void setPairs(w,1)};}),
             grids,
             machines:movs.slice(0,40).map(({m,v})=>({n:exerciseName(this.screen,m.exerciseId)+' · '+v.id,d:v.label+(m.defaultId===v.id?' · default':''),sw:sw(v.active),
-                flip:()=>void this.commit(gs=>{const mv=gs[gi].movements.find(x=>x.exerciseId===m.exerciseId);const vv=mv.variants.find(x=>x.id===v.id);
-                    if(vv.active&&mv.variants.filter(x=>x.active).length===1)return false;vv.active=!vv.active;},v.active?'Turned off · past workouts are kept':'Turned on')})),
+                flip:()=>void this.commit(gs=>{const mv=gs.find(g=>g.id===gym.id)?.movements.find(x=>x.exerciseId===m.exerciseId);
+                    return setDiscoveryVariantActive(mv,v.id,!v.active);},v.active?'Turned off · past workouts are kept':'Turned on')})),
             deadOn:!!st.deadMsg,deadMsg:st.deadMsg??'',deadHide:()=>this.setState({deadMsg:''}),dead0:()=>this.ctx.go('GymEditor')
         };
     }

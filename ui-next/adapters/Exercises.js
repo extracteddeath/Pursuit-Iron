@@ -5,9 +5,9 @@
 // reviewProfileChange(type 'exercise_favorite') → acceptProfileChange.
 // "Never suggest" is a plan preference (excludedExerciseIds) — see ENGINE-HANDOFF.
 import {Adapter} from '../board.js';
-import {rankExercises,recordedRowScope} from '../models/discovery-trends.mjs';
+import {recordedRowScope} from '../models/discovery-trends.mjs';
 import {EXERCISES} from '../../modules/next-engine/exercise-db.js';
-import {matches,activeCount} from '../models/exercise-filters.mjs';
+import {activeCount,discoveryGymContext,discoveryRecent,filterExerciseCatalog} from '../models/exercise-filters.mjs';
 
 const words=s=>String(s??'').replace(/[_-]+/g,' ').replace(/\b\w/g,c=>c.toUpperCase());
 const GROUP={chest:'Chest',back:'Back',lats:'Back',upper_back:'Back',traps:'Back',quads:'Legs',hamstrings:'Legs',glutes:'Legs',calves:'Legs',adductors:'Legs',abductors:'Legs',
@@ -18,8 +18,11 @@ const abbr=n=>n.split(/[\s-]+/).filter(w=>/^[A-Za-z]/.test(w)).slice(0,2).map(w=
 export class ExercisesAdapter extends Adapter{
     constructor(ctx){super(ctx);this.state={f:'All',sel:ctx.params?.exerciseId?0:-1,selId:ctx.params?.exerciseId??null,q:ctx.params?.q??'',tab:0,variant:null};this.hist=null;this.gyms=null;}
     mount(){void this.load();}
+    unmount(){this.loadGeneration=(this.loadGeneration??0)+1;}
     async load(){
+        const generation=this.loadGeneration=(this.loadGeneration??0)+1;
         const [h,g]=await Promise.all([this.fetch(rev=>this.session.readHistory({workspaceRevision:rev,limit:50})),this.fetch(rev=>this.session.readGymDashboard({workspaceRevision:rev}))]);
+        if(generation!==this.loadGeneration)return;
         this.hist=h?.status==='training_history_ready'?h:null;this.gyms=g?.status==='gym_registry_ready'?g:null;this.forceUpdate();
     }
     catalog(){
@@ -35,11 +38,12 @@ export class ExercisesAdapter extends Adapter{
         const today=new Set(v?.nextSession?.session?.exercises?.map(e=>e.exerciseId)??[]);
         const weekId=v?.nextSession?.weekId,week=v?.plan?.weeks?.find(w=>w.id===weekId)??v?.plan?.weeks?.[0];
         const freq=new Map();for(const ses of week?.sessions??[])for(const e of ses.exercises)freq.set(e.exerciseId,(freq.get(e.exerciseId)??0)+1);
-        const recent=[];for(const w of this.hist?.workouts??[])for(const r of w.rows)if(!recent.includes(r.identity.exerciseId))recent.push(r.identity.exerciseId);
+        const recent=discoveryRecent(this.hist,s.workspaceRevision);
+        const history=this.hist?.workspaceRevision===s.workspaceRevision?this.hist:null;
         // Keep every recorded physical scope separate, including unit.
         // Default cards show the most recent scope, never a combined maximum.
         const scopeSessions=new Map(),scopeInfo=new Map();
-        for(const w of this.hist?.workouts??[]){
+        for(const w of history?.workouts??[]){
             const per=new Map();
             for(const r of w.rows){
                 const key=recordedRowScope(r);
@@ -71,21 +75,20 @@ export class ExercisesAdapter extends Adapter{
             const eq=(e.equipment??[]).filter(x=>!['bench','rack'].includes(x))[0];return [ms.join(' · '),eq?(/^machine/.test(eq)?'Machine':/^cable/.test(eq)?'Cable':words(eq)):'Bodyweight'].filter(Boolean).join(' · ').replace(/^./,c=>c.toUpperCase());};
         const qq=st.q.trim().toLowerCase();
         const fl=this.ctx.wide?['All','Today','Favorites','Chest','Back','Legs','Shoulders','Arms']:['All','Recent','Favorites','Chest','Back','Legs','Shoulders','Arms'];
-        const fctx={favs,recent:new Set(recent),here:null};
-        {const gs=this.gyms?.registry?.gyms??[],g0=gs.find(g=>g.active)??gs[0];if(g0)fctx.here=new Set(g0.movements?.map(m=>m.exerciseId));}
+        const {gym,here}=discoveryGymContext(this.gyms,s.workspaceRevision);
+        const fctx={favs,recent,here};
         const nf=activeCount();
-        const ranked=rankExercises(all,qq),rank=new Map(ranked.map((e,i)=>[e.id,i]));
-        const vis=ranked.filter(e=>(!nf||matches(e,fctx))&&(st.f==='All'||(st.f==='Recent'?recent.includes(e.id):st.f==='Today'?today.has(e.id):st.f==='Favorites'?favs.has(e.id):groupOf(e)===st.f)) )
+        const ranked=filterExerciseCatalog(all,qq,fctx),rank=new Map(ranked.map((e,i)=>[e.id,i]));
+        const vis=ranked.filter(e=>st.f==='All'||(st.f==='Recent'?recent.has(e.id):st.f==='Today'?today.has(e.id):st.f==='Favorites'?favs.has(e.id):groupOf(e)===st.f))
             .sort((a,b)=>(qq?rank.get(a.id)-rank.get(b.id):0)||(today.has(b.id)-today.has(a.id))||(favs.has(b.id)-favs.has(a.id))||((freq.get(b.id)??0)-(freq.get(a.id)??0))||a.name.localeCompare(b.name));
         const shown=vis.slice(0,80);
         const tints=['var(--pc)','var(--tc)','var(--sch)'];
         const selIdx=this.ctx.wide?(st.sel>=0?st.sel:0):st.sel;
         const selEx=st.selId?all.find(e=>e.id===st.selId):selIdx>=0?shown[selIdx]??shown[0]:shown[0];
-        const gyms=this.gyms?.registry?.gyms??[];
-        const gym=gyms.find(g=>g.active&&g.id===this.gyms?.registry?.defaultGymId)??gyms.find(g=>g.active);
+        const gyms=this.gyms?.workspaceRevision===s.workspaceRevision?this.gyms.registry?.gyms??[]:[];
         const movement=gym?.movements?.find(m=>m.exerciseId===selEx?.id);
         const variants=(movement?.variants??[]).filter(x=>x.active);
-        const curVar=st.variant??movement?.defaultId??variants[0]?.id;
+        const curVar=variants.some(x=>x.id===st.variant)?st.variant:movement?.defaultId??null;
         // If the user chooses a setup, use only its most recent recorded unit and attachment.
         const matching=[...scopeInfo.entries()].filter(([,x])=>x.exerciseId===selEx?.id&&x.gymId===gym?.id&&x.equipmentInstanceId===curVar)
             .sort((a,b)=>scopeSessions.get(b[0])[0].at-scopeSessions.get(a[0])[0].at);
@@ -132,7 +135,7 @@ export class ExercisesAdapter extends Adapter{
             cuesOn:false,sessTxt:selectedSessions.length+' session'+(selectedSessions.length===1?'':'s')+(selectedScope?' · '+selectedScope.unit+' · '+(selectedScope.attachmentId==='none'?'':selectedScope.attachmentId+' · ')+selectedScope.equipmentInstanceId:''),
             axis0:selectedSessions.length?new Date(selectedSessions.at(-1).at).toLocaleDateString('en-US',{month:'short',day:'numeric'}):'',
             axis1:selectedSessions.length?new Date(selectedSessions[0].at).toLocaleDateString('en-US',{month:'short',day:'numeric'}):'',
-            availTxt:gyms.filter(g=>g.movements?.some(m=>m.exerciseId===selEx?.id)).map(g=>g.label).join(' · ')||'Not set up at any gym',favLbl:isFav?'Unfavourite':'Favorite',banLbl:'Never suggest',
+            availTxt:gyms.filter(g=>g.active&&g.movements?.some(m=>m.exerciseId===selEx?.id&&m.variants.some(v=>v.active))).map(g=>g.label).join(' · ')||'Not set up at any gym',favLbl:isFav?'Unfavourite':'Favorite',banLbl:'Never suggest',
             favOn:isFav?'true':'false',favFill:isFav?'currentColor':'none',favFg:isFav?'var(--p)':'var(--os)',flipFav:()=>void flipFav(),
             tabs:['Overview','History','Alternatives'].map((t,i)=>({t,on:st.tab===i?'true':'false',fg:st.tab===i?'var(--p)':'var(--osv)',op:st.tab===i?1:0,go:()=>this.setState({tab:i})})),
             tOver:st.tab===0,tHist:st.tab===1,tAlt:st.tab===2,

@@ -156,6 +156,43 @@ try{
                 JSON.stringify(rebuilt.receipts)===JSON.stringify(receipts),replay:restoreWorkout(workout).status==='session_ready'};
     },workoutProof);
     assert.deepEqual(offlineTraining,{exactSource:true,exactWorkout:true,exactReceipts:true,replay:true});
+    if(candidate.files['ui-next/mount.mjs']){
+        for(const path of ['ui-next/app.js','ui-next/boards/Onboarding.js','ui-next/boards/Data.js','ui-next/boards/Data.css',
+            'ui-next/fonts/roboto-flex.css','ui-next/fonts/roboto-flex-latin-standard-normal.woff2'])
+            assert.ok(candidate.files[path],path);
+        assert.ok(!Object.keys(candidate.files).some(p=>/^ui-next\/(?:dev\.|tools\/|fixtures\/|shared-fixtures\/|boards\/logic\/)/.test(p)));
+        await reopened.locator('[data-isolated-definitive-shell] [data-ui-next]').waitFor();
+        await reopened.waitForFunction(()=>!!globalThis.__nx&&!!document.querySelector('[data-ui-next] .nx-main > *'));
+        // Explicit route entry to exercise lazy board JS and CSS while offline.
+        // This is not a complete navigation or visual acceptance claim.
+        await reopened.evaluate(()=>globalThis.__nx.go('Data'));
+        const exportButton=reopened.getByRole('button',{name:/Export history as CSV/});
+        await exportButton.waitFor({timeout:30000});
+        await reopened.evaluate(()=>{
+            globalThis.__rcCsvBlobs=[];
+            const create=URL.createObjectURL.bind(URL);
+            URL.createObjectURL=blob=>{globalThis.__rcCsvBlobs.push(blob);return create(blob);};
+        });
+        await exportButton.click();
+        await reopened.waitForFunction(()=>globalThis.__rcCsvBlobs.length===1,{},{timeout:30000});
+        const csvProof=await reopened.evaluate(async()=>{
+            const csv=await globalThis.__rcCsvBlobs[0].text();
+            const {fingerprint}=await import('./rewrite-engine/plan-operations.mjs');
+            const raw=await new Promise((resolve,reject)=>{
+                const q=indexedDB.open('pursuit-iron-rewrite-workspace-v1');
+                q.onsuccess=()=>{const db=q.result,t=db.transaction('workspace','readonly'),r=t.objectStore('workspace').get('current');
+                    t.oncomplete=()=>{db.close();resolve(r.result);};t.onabort=()=>{db.close();reject(t.error);};};
+                q.onerror=()=>reject(q.error);
+            });
+            return {csv,workspaceFingerprint:await fingerprint((typeof raw==='string'?JSON.parse(raw):raw).workspace),
+                cssLoaded:[...document.querySelectorAll('link[data-board]')].some(x=>x.dataset.board==='Data'&&!!x.sheet)};
+        });
+        assert.equal(csvProof.workspaceFingerprint,workoutProof.sourceFingerprint);
+        assert.ok(csvProof.csv.includes(workoutProof.workoutId));assert.equal(csvProof.csv.trimEnd().split(/\r?\n/).length,3);
+        assert.equal(csvProof.cssLoaded,true);
+        console.log('IRON_DEFINITIVE_PORTABLE_OFFLINE',JSON.stringify({actualFencedShell:true,noDemoInventory:true,offlineLazyData:true,
+            actualCsvRows:2,exactSource:true,cssLoaded:true,published:false,physicalDevice:false}));
+    }
     await context.close();
     console.log('IRON_USB_PAIR_TRAINING_CONTINUITY',JSON.stringify({workingSets:workoutProof.workingSets,replay:workoutProof.replay,
         exactReceipts:workoutProof.exactReceipts,priorHistoryPreserved:workoutProof.priorHistoryPreserved,offlineTraining,

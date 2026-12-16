@@ -23,7 +23,7 @@ const fmtDate=iso=>{const d=new Date(iso+'T12:00:00Z');return isNaN(d)?null:d.to
 function weekStrip(view,titleOf){
     const today=view.calendar?.today,day=dayNumber(today);
     if(day===null||day===undefined)return null;
-    const first=day-((day+3)%7+7)%7,entries=view.plan.calendar?.entries??[];
+    const first=day-((day+3)%7+7)%7,entries=view.plan?.calendar?.entries??[];
     const trained=new Set(entries.filter(e=>e.status==='completed').map(e=>dayNumber(e.completedOn??e.date)).filter(n=>n!==null&&n<=day));
     const dated=new Map(entries.filter(e=>['planned','issued'].includes(e.status)&&e.date).map(e=>[e.date,e]));
     return ['M','T','W','T','F','S','S'].map((d,i)=>{
@@ -35,18 +35,26 @@ function weekStrip(view,titleOf){
 }
 
 export function todayModel(screen){
-    if(screen?.status==='training_screen_selection_required')return {state:'select',library:screen.library};
-    if(screen?.status!=='training_screen_ready')return {state:'unavailable',reason:screen?.reason??'TRAINING_SCREEN_UNAVAILABLE'};
-    const view=screen.view,plan=view.plan,next=view.nextSession,active=(screen.freestyleView??view).activeWorkout;
+    const ready=screen?.status==='training_screen_ready',select=screen?.status==='training_screen_selection_required';
+    if(!ready&&!select)return {state:'unavailable',reason:screen?.reason??'TRAINING_SCREEN_UNAVAILABLE'};
+    const view=screen.view??{},plan=view.plan,next=view.nextSession;
+    const quick=screen.freestyleView?.activeWorkout,active=quick??view.activeWorkout;
     const planName=screen.library?.find(p=>p.id===screen.selectedPlanId)?.name??'Saved training';
-    const titleOf=e=>{const w=plan.weeks.find(x=>x.id===e.weekId);return sessionTitle(w?.sessions?.find(s=>s.dayId===e.dayId))||'Train';};
+    const titleOf=e=>{const w=plan?.weeks?.find(x=>x.id===e.weekId);return sessionTitle(w?.sessions?.find(s=>s.dayId===e.dayId));};
     const base={planName,date:fmtDate(view.calendar?.today),week:weekStrip(view,titleOf),mode:view.mode?.mode??null};
+    // An issued workout has priority over program selection and upcoming plans.
     if(active){
-        const rows=active.rows.filter(r=>r.kind==='working');
+        const rows=(active.rows??[]).filter(r=>r.kind==='working');
         const done=rows.filter(r=>r.status==='performed').length,left=rows.filter(r=>r.status==='pending').length;
-        return {...base,state:'resume',over:planName+' · in progress',title:sessionTitle(next?.session??active.session),
+        const issued=active.issuance;
+        const session=plan?.weeks?.find(w=>w.id===issued?.weekId)?.sessions?.find(s=>s.dayId===issued?.dayId);
+        const freestyle=!!quick||!!issued?.freestyle;
+        return {...base,state:'resume',over:(freestyle?'Quick workout':planName)+' · in progress',
+            title:freestyle?'Quick workout':sessionTitle(session??active.session),
             dose:done+' of '+(done+left)+' working sets logged',primary:'Resume workout'};
     }
+    if(select)return {state:'select',library:screen.library};
+    if(!plan)return {state:'unavailable',reason:'TRAINING_PLAN_UNAVAILABLE'};
     if(!next){
         const complete=plan.weeks.length>0&&plan.weeks.every(w=>w.status==='completed');
         return {...base,state:complete?'complete':'none',over:planName+(complete?' · block complete':''),
@@ -57,12 +65,11 @@ export function todayModel(screen){
     const seconds=week?.audit?.days?.find(d=>d.dayId===next.session.dayId)?.seconds;
     const exercises=next.session.exercises;
     const sets=exercises.reduce((n,e)=>n+e.sets,0);
-    // Percentage lifts take their loads from a training max, not from a first logged set.
-    // An exercise already trained in a completed week of this plan starts from that history
-    // (the start review resolves its load), so only genuinely new ones are "first time".
-    const trained=new Set(plan.weeks.filter(w=>w.status==='completed').flatMap(w=>w.sessions.flatMap(x=>x.exercises.map(e=>e.exerciseId))));
-    const isFirst=e=>e.prescription?.loadStatus==='calibration_or_verified_history_required'&&!e.prescription?.percentageProtocol&&!trained.has(e.exerciseId);
-    const firstUse=exercises.filter(isFirst).length;
+    // A plan's completed-week status cannot establish actual comparable
+    // history, especially after skipped sets or an equipment change. The
+    // issuance review owns that decision; do not announce a first exposure.
+    const needsReview=e=>e.prescription?.loadStatus==='calibration_or_verified_history_required'&&!e.prescription?.percentageProtocol;
+    const reviewCount=exercises.filter(needsReview).length;
     const over=[planName,week?.weekInBlock&&blockWeeks?'Week '+week.weekInBlock+' of '+blockWeeks:'Week '+next.absoluteWeek,phaseTitle(next.phase)].join(' · ');
     // Fixed weekdays: when the next workout is dated after today, today is a rest
     // day. Starting early stays possible (the engine decides via canStart).
@@ -74,13 +81,9 @@ export function todayModel(screen){
         canEarly:!!view.canStart}:{};
     return {...base,state:view.canStart?'start':'blocked',over,title:sessionTitle(next.session),
         dose:exercises.length+' exercises · '+sets+' working sets'+(Number.isFinite(seconds)?' · ~'+Math.ceil(seconds/60)+' min':''),
-        // The hero insight is the one thing to know before starting. Today the
-        // engine exposes first-use loads; progression notes plug in here later.
-        // First exposures start without a weight: you enter it as you lift
-        // (the review asks up front only where the engine requires it).
-        insight:firstUse?{t:firstUse===exercises.length?'First session.':firstUse+' new '+(firstUse===1?'exercise.':'exercises.'),
-            d:'No weights to enter now. Log what you lift and Pursuit progresses from it.'}:null,
+        insight:reviewCount?{t:'Loads reviewed before training.',
+            d:'Existing matching history is checked first. If a load is still unknown, enter what you lift during the workout.'}:null,
         primary:'Review and start',
         outline:exercises.map((e,i)=>({n:i+1,slotId:e.slotId,name:exerciseName(screen,e.exerciseId),dose:doseText(e),
-            tag:[METHODS[e.prescription?.progressionMethod]??null,isFirst(e)?'first time':null].filter(Boolean).join(' · ')})),...restFields};
+            tag:[METHODS[e.prescription?.progressionMethod]??null,needsReview(e)?'load review':null].filter(Boolean).join(' · ')})),...restFields};
 }

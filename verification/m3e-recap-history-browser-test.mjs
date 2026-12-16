@@ -1241,5 +1241,87 @@ try{
         console.error('M3E_PEAK_EFFORT_DIAGNOSTIC',JSON.stringify(await page.evaluate(()=>({text:globalThis.__actualEditor?.host?.innerText.slice(-4500),writes:globalThis.__actualEditor?.writes()}))));}
     finally{await page.evaluate(()=>{const d=globalThis.__actualEditor;if(d){d.root.unmount();d.host.remove();delete globalThis.__actualEditor;}});}
 
+
+    try{
+        // One actual engine fixture, used by both existing production-route
+        // components. Neither outlook nor comparison may write the workspace.
+        await page.evaluate(async()=>{
+            const {construction,preferences,accept}=await import('/rewrite-engine/volume-experiment-pilot.mjs');
+            const {reviewPlanOperation,fingerprint}=await import('/rewrite-engine/plan-operations.mjs');
+            const {createBrowserTrainingController}=await import('/rewrite-engine/browser-training-controller.mjs');
+            const {createTrainingScreenSession}=await import('/rewrite-engine/browser-training-screen.mjs');
+            const {NextApp}=await import('/ui-next/app.js'),{createElement}=await import('react'),{createRoot}=await import('react-dom/client');
+            const empty={revision:0,plans:[],history:[],coachingReceipts:[],finishedWorkouts:[],activeWorkout:null};
+            const r=await reviewPlanOperation(empty,{operation:'create_cycle',expectedWorkspaceRevision:0,targetPolicyVersion:'rewrite-v1',
+                newPlanId:'premium-mounted',preferences,construction:construction('premium',2),calendar:{},recordConstructionRecipe:true});
+            const made=await accept(empty,r);
+            if(made.status!=='operation_applied_for_persistence')throw Error(JSON.stringify(made));
+            const base=structuredClone(made.workspace);let w=structuredClone(base),writes=0,serial=0;
+            const store={read:async()=>structuredClone(w),compareAndSwap:async(q,next)=>{
+                if(q.revision!==w.revision||q.fingerprint!==await fingerprint(w))return false;
+                w=structuredClone(next);writes++;return true;}};
+            const session=createTrainingScreenSession(createBrowserTrainingController(store),{
+                today:()=> '2026-12-16',clock:()=>({wallMs:Date.parse('2026-12-16T12:00Z'),timebaseId:'premium-mounted',elapsedMs:0}),
+                newId:()=> 'premium-mounted-'+(++serial)});
+            const host=document.createElement('div');host.id='premium-mounted';document.body.append(host);
+            const initial=await session.read();let root=createRoot(host);
+            const mount=route=>{root.unmount();root=createRoot(host);root.render(createElement(NextApp,{session,initial,initialRoute:route}));};
+            globalThis.__premium={base,store,session,host,mount,writes:()=>writes,unmount:()=>root.unmount(),
+                tamper:()=>{w.plans[0].weeks[0].audit.days[0].seconds+=60;},restore:()=>{w=structuredClone(base);}};
+            root.render(createElement(NextApp,{session,initial,initialRoute:'Main'}));
+        });
+        const host='#premium-mounted';
+        await page.waitForSelector(host+' [data-today-outlook="ready"]');
+        const outlook=await page.evaluate(async()=>{
+            const d=globalThis.__premium,section=d.host.querySelector('[data-today-outlook="ready"]');
+            return {text:section.innerText,targets:[...section.querySelectorAll('[data-outlook-target]')].map(e=>[e.dataset.outlookTarget,e.innerText]),
+                writes:d.writes(),unchanged:JSON.stringify(await d.store.read())===JSON.stringify(d.base)};
+        });
+        assert.ok(outlook.text.includes('0 completed, 0 skipped, 1 outstanding calendar sessions'));
+        assert.ok(outlook.text.includes('Estimated session duration: 17 min'));
+        assert.equal(outlook.targets.length,2);assert.ok(outlook.targets.every(x=>x[1].includes('4 direct planned sets')));
+        assert.deepEqual(outlook.targets.map(x=>x[0]).sort(),['direct.biceps','direct.triceps']);
+        assert.equal(outlook.writes,0);assert.equal(outlook.unchanged,true);
+        await page.evaluate(()=>{const d=globalThis.__premium;d.tamper();d.mount('Main');});
+        await page.waitForSelector(host+' [data-today-outlook="unavailable"]');
+        assert.equal(await page.evaluate(()=>globalThis.__premium.host.querySelector('[data-today-outlook="ready"]')===null),true);
+        await page.evaluate(()=>{const d=globalThis.__premium;d.restore();d.mount('ProgramEditor');});
+        await page.waitForSelector(host+' [data-program-editor]');
+        const click=async selector=>{await page.waitForSelector(host+' '+selector);await page.click(host+' '+selector);};
+        const button=async text=>page.evaluate(text=>{
+            const host=document.querySelector('#premium-mounted'),scope=host.querySelector('[role="dialog"]')??host;
+            const b=[...scope.querySelectorAll('button')].find(b=>!b.disabled&&b.textContent.trim().replace(/^✓ /,'')===text);
+            if(!b)throw Error('Missing button '+text);b.click();
+        },text);
+        await click('[data-slot="upper:db_curl"]');await click('[aria-label="More Rest"]:not(:disabled)');await button('Done');
+        await click('[data-review]:not(:disabled)');
+        await click('[data-scenario-compare]:not(:disabled)');
+        await page.waitForSelector(host+' [data-scenario="ready"]');
+        const scenario=await page.evaluate(async()=>{
+            const d=globalThis.__premium,el=d.host.querySelector('[data-scenario="ready"]');
+            return {text:el.innerText,weeks:[...el.querySelectorAll('[data-scenario-week]')].map(e=>e.innerText),
+                writes:d.writes(),unchanged:JSON.stringify(await d.store.read())===JSON.stringify(d.base)};
+        });
+        assert.equal(scenario.weeks.length,2);assert.ok(scenario.weeks.every(t=>t.includes('8 → 8 planned sets')&&t.includes('970 → 1015 s estimated weekly duration')));
+        assert.ok(scenario.text.includes('Audited scenario · not saved'));assert.ok(scenario.text.includes('A fresh review is required to save'));
+        assert.equal(scenario.writes,0);assert.equal(scenario.unchanged,true);
+        await click('[data-save]:not(:disabled)');await page.waitForFunction(()=>globalThis.__premium.writes()===1);
+        await page.waitForSelector(host+' [data-undo]');
+        const saved=await page.evaluate(async()=>{
+            const d=globalThis.__premium,w=await d.store.read();
+            return {rests:w.plans[0].weeks.map(x=>x.sessions[0].exercises.find(e=>e.slotId==='upper:db_curl').prescription.restSeconds),
+                seconds:w.plans[0].weeks.map(x=>x.audit.days[0].seconds),op:w.operationJournal.at(-1).operation};
+        });
+        assert.deepEqual(saved,{rests:[105,105],seconds:[1015,1015],op:'edit_program_batch'});
+        await click('[data-undo]');await page.waitForFunction(()=>globalThis.__premium.writes()===2);
+        const undone=await page.evaluate(async()=>{
+            const d=globalThis.__premium,w=await d.store.read(),u=w.operationJournal.at(-1),c=w.operationJournal.at(-2);
+            return {exact:u.kind==='undo'&&u.commitId===c.id,restored:JSON.stringify(w.plans[0].weeks)===JSON.stringify(d.base.plans[0].weeks)};
+        });assert.deepEqual(undone,{exact:true,restored:true});
+        console.log('M3E_MOUNTED_PREMIUM_OUTLOOK_SCENARIO',JSON.stringify({outlook,corruptUnavailable:true,scenario,saved,undone}));
+    }catch(error){journeyFailures.push('Premium mounted: '+String(error));console.error('M3E_PREMIUM_MOUNTED_FAILURE',String(error),error.stack);
+        console.error('M3E_PREMIUM_MOUNTED_DIAGNOSTIC',JSON.stringify(await page.evaluate(()=>({text:globalThis.__premium?.host?.innerText.slice(-4500),writes:globalThis.__premium?.writes()}))));}
+    finally{await page.evaluate(()=>{const d=globalThis.__premium;if(d){d.unmount();d.host.remove();delete globalThis.__premium;}});}
+
     if(journeyFailures.length)throw Error(journeyFailures.join('\n'));
 }finally{await browser?.close();await new Promise(r=>server.close(r));}

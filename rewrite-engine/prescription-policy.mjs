@@ -103,7 +103,7 @@ export function manualProgramPrescriptionBounds(week,session,row,catalog){
     const p=row?.prescription,ex=catalog?.find(e=>e.id===row?.exerciseId);
     const authored=row?.reviewedPrescription?.policyVersion==='reviewed-program-prescription-v1'&&row.userOwned===true;
     const authoredMethod=authored&&row.reviewedPrescription.method===p?.progressionMethod&&p?.progressionSelection?.method===p.progressionMethod&&p.progressionSelection.source==='manual'&&p.progressionSelection.reason==='EXPLICIT_METHOD_RETAINED';
-    if(week?.status!=='planned'||!ex||!p||!['foundation','hypertrophy_accumulation','mixed_accumulation','strength_accumulation','intensification','maintenance'].includes(week.phase)||
+    if(week?.status!=='planned'||!ex||!p||!['foundation','hypertrophy_accumulation','mixed_accumulation','strength_accumulation','intensification','maintenance','peak'].includes(week.phase)||
         !['hypertrophy_isolation','hypertrophy_compound'].includes(p.role)||p.policyVersion!=='reference-prescription-v1'||
         row.protected||(!authored&&(row.userOwned||week.protectedSlotIds?.includes(row.slotId)||row.reviewedPrescription))||
         p.owner==='manual'||Object.values(p.ownership??{}).includes('user')||p.progressionSelection?.source==='manual'&&!authoredMethod||
@@ -113,6 +113,14 @@ export function manualProgramPrescriptionBounds(week,session,row,catalog){
         session.executionGroups?.some(g=>g.optionIds.includes(row.slotId)))return null;
     const reps=intersect(phaseRules[week.phase][p.role==='hypertrophy_isolation'?'isolation':'compound'],ex.practicalReps);
     if(!validBand(reps))return null;
+    // Peak accessories may only be made easier, with exact dose, rep range,
+    // method and timing retained. Never use this scope for strength anchors,
+    // independent personal rows, rest composition or specialized protocols.
+    if(week.phase==='peak'){
+        if(row.exerciseId.startsWith('custom:')||p.restAdjustment||authoredMethod||p.rir>=5||
+            !validBand(p.reps)||p.reps[0]<reps[0]||p.reps[1]>reps[1])return null;
+        return {sets:[row.sets,row.sets],reps:[...p.reps],rir:[p.rir,5],methods:[p.progressionMethod],effortOnly:true};
+    }
     const minimumRir=Math.max(p.role==='hypertrophy_compound'?1:0,p.effortContext?.experience==='novice'?2:0,
         p.effortContext&&p.role==='hypertrophy_isolation'&&['hypertrophy_accumulation','mixed_accumulation'].includes(week.phase)?1:0);
     if(p.restAdjustment)return composableCatalogRest(row)?{sets:[2,20],reps,rir:[minimumRir,5],methods:[p.progressionMethod]}:
@@ -225,6 +233,8 @@ export function reviewedProgramPrescription(week,session,row,catalog,choice,{all
     if(!bounds||!choice||!validBand(choice.reps)||!Number.isSafeInteger(choice.sets)||choice.sets<bounds.sets[0]||choice.sets>bounds.sets[1]||
         choice.reps[0]<bounds.reps[0]||choice.reps[1]>bounds.reps[1]||!Number.isSafeInteger(choice.rir)||choice.rir<bounds.rir[0]||choice.rir>bounds.rir[1]||
         choice.method!==undefined&&!bounds.methods.includes(choice.method))return null;
+    if(bounds.effortOnly&&(choice.reps.some((n,i)=>n!==row.prescription.reps[i])||choice.sets!==row.sets||
+        choice.rir<=row.prescription.rir||choice.method!==undefined&&choice.method!==row.prescription.progressionMethod))return null;
     const next=structuredClone(row),p=next.prescription;
     next.sets=choice.sets;
     // Do not claim a shorter measured session from a smaller rep range.

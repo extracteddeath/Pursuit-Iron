@@ -30,7 +30,7 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
-          incumbent=728cc68f374a61e1f67dc7b14168903a5a5d8bf2
+          incumbent=be2b241801983d05c7d809a566167dd18d04b1b3
           test "$incumbent" != "$GITHUB_SHA"
           git merge-base --is-ancestor "$incumbent" "$GITHUB_SHA"
           git worktree add --detach "$RUNNER_TEMP/iron-incumbent-source" "$incumbent"
@@ -41,6 +41,8 @@ jobs:
           rm "$RUNNER_TEMP/iron-distinct-private.pem"
           node release-candidate/package-rehearsal.mjs "$RUNNER_TEMP/iron-distinct-stable" "$RUNNER_TEMP/iron-distinct-public.pem" http://127.0.0.1:4173 stable "$incumbent"
           node release-candidate/package-rehearsal.mjs "$RUNNER_TEMP/iron-distinct-experimental" "$RUNNER_TEMP/iron-distinct-public.pem" http://127.0.0.1:4173 experimental "$GITHUB_SHA"
+          node release-candidate/device-pair-kit.mjs prepare "$RUNNER_TEMP/iron-distinct-kit" "$RUNNER_TEMP/iron-distinct-public.pem" http://127.0.0.1:4173 "$incumbent" "$GITHUB_SHA" "$RUNNER_TEMP/iron-distinct-stable" "$RUNNER_TEMP/iron-distinct-experimental"
+          node release-candidate/device-pair-kit.mjs verify "$RUNNER_TEMP/iron-distinct-kit" "$RUNNER_TEMP/iron-distinct-public.pem" http://127.0.0.1:4173 "$incumbent" "$GITHUB_SHA"
           git worktree remove "$RUNNER_TEMP/iron-incumbent-source"
       - name: Actual distinct-source mobile browser update and rollback
         run: |
@@ -49,6 +51,6 @@ jobs:
           node release-candidate/browser-rehearsal.mjs "$RUNNER_TEMP/iron-distinct-stable" http://127.0.0.1:4173 "$RUNNER_TEMP/iron-distinct-experimental" "$RUNNER_TEMP/iron-distinct-public.pem"
       - name: Fresh distinct-source USB installation with actual completed training
         run: |
-          node release-candidate/device-pair-browser-rehearsal.mjs "$RUNNER_TEMP/iron-distinct-stable" "$RUNNER_TEMP/iron-distinct-experimental" "$RUNNER_TEMP/iron-distinct-public.pem" http://127.0.0.1:4173
+          node release-candidate/device-pair-browser-rehearsal.mjs "$RUNNER_TEMP/iron-distinct-kit/stable" "$RUNNER_TEMP/iron-distinct-kit/experimental" "$RUNNER_TEMP/iron-distinct-public.pem" http://127.0.0.1:4173
       - name: Confirm incumbent tracked packaging unchanged
         run: git diff --exit-code -- index.html sw.js manifest.webmanifest RELEASE_MANIFEST.json BUILD_PROFILE.json modules/App.js

@@ -421,6 +421,20 @@ try{
     });
     assert.deepEqual(keyboard,{actual:7,unit:'kg',delta:1,oldPreserved:true});
     console.log('M3E_MOUNTED_LOGGER_KEYBOARD',JSON.stringify(keyboard));
+    // Correct one field in the just-logged actual. The unedited reps
+    // differ from the issued target and must not be silently reset.
+    await page.waitForSelector(kroot+' button[aria-label="Log set 2"][aria-pressed="true"]',{timeout:30000});
+    await page.focus(kroot+' input[aria-label="Set 2 weight"]');
+    await page.keyboard.press('ControlOrMeta+A');await page.keyboard.type('15');
+    await page.waitForFunction(()=>document.querySelector('#keyboard-logger-mount input[aria-label="Set 2 weight"]')?.value==='15');
+    await page.evaluate(()=>globalThis.__keyboardLogger.advance());
+    await page.focus(kroot+' button[aria-label="Log set 2"]');await page.keyboard.press('Enter');
+    await page.waitForFunction(async()=>{const w=await globalThis.__keyboardLogger.store.read();return w.activeWorkout?.rows.filter(r=>r.kind==='working').at(-1)?.actual?.load===15;},{timeout:30000});
+    const corrected=await page.evaluate(async()=>{const k=globalThis.__keyboardLogger,w=await k.store.read(),r=w.activeWorkout.rows.filter(r=>r.kind==='working').at(-1);
+        return {load:r.actual.load,reps:r.actual.reps,unit:r.actual.unit,delta:w.revision-k.before.revision,performed:w.activeWorkout.rows.filter(r=>r.kind==='working'&&r.status==='performed').length};});
+    assert.deepEqual(corrected,{load:15,reps:7,unit:'kg',delta:2,performed:2});
+    console.log('M3E_MOUNTED_LOGGER_ACTUAL_EDIT',JSON.stringify(corrected));
+
     await page.evaluate(()=>{const k=globalThis.__keyboardLogger;k.root.unmount();k.host.remove();});
 
     // Independent disposable CAS workspace, reviewed explicit cycle and

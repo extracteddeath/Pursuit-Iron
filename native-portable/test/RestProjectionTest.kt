@@ -1,6 +1,7 @@
 package iron.portable
 
 fun main(args: Array<String>) {
+    if (args.firstOrNull() == "--crash-delivery") return crashDelivery(args[1])
     val anchor = RestAnchor("boot-a", 1000, 60000)
     check(projectRest(anchor, ClockSample("boot-a", 16000)) == RestProjection.Ready(45000, false))
     check(projectRest(anchor, ClockSample("boot-a", 61000)) == RestProjection.Ready(0, true))
@@ -13,6 +14,7 @@ fun main(args: Array<String>) {
     println("IRON_NATIVE_REST_PROJECTION 8/8")
     testAlarmLifecycle()
     testFileAlarmAcknowledgements()
+    testAlarmDelivery()
     check(args.size == 9) { "Shared web replay fixture required" }
     testSharedRestReplay(args[0])
     testSharedDurationReplay(args[1])

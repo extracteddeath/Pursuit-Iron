@@ -26,7 +26,7 @@ class FileAlarmAcknowledgements(directory: Path) : AlarmAcknowledgements {
     // Versioned integrity envelope detects accidental nonempty corruption; not authentication.
     private fun encode(payload: String): String = "iron-alarm-ack-v1\n${digest(payload)}\n$payload"
     private fun readRecord(): String? {
-        if (!Files.exists(record)) return null
+        if (Files.notExists(record)) return null
         require(Files.size(record) in 1..65619) { "Invalid acknowledgement record" }
         val fields = Files.readString(record).split('\n', limit = 3)
         require(fields.size == 3 && fields[0] == "iron-alarm-ack-v1") { "Invalid acknowledgement envelope" }
@@ -37,8 +37,37 @@ class FileAlarmAcknowledgements(directory: Path) : AlarmAcknowledgements {
     }
     override fun read(): String? = locked { readRecord() }
     override fun compareAndSwap(expected: String?, next: String): Boolean = locked {
-        require(next.isNotBlank() && next.toByteArray(Charsets.UTF_8).size <= 65536)
+        validateGeneration(next)
         if (readRecord() != expected) return@locked false
+        persist(next)
+        true
+    }
+
+    // Call on callback and cold startup. The committed workout is the durable
+    // source of pending work. Read it under the delivery lock, never from the
+    // callback. The caller must serialize workout edits with this operation.
+    // Neither callback may re-enter this store. Use the generation as a stable
+    // notification key so a retry after a crash replaces the same notification.
+    fun deliverDue(callbackGeneration: String?, replay: () -> Pair<AlarmIntent?, ClockSample>,
+                   postOrReplace: (String) -> Boolean): AlarmDelivery = locked {
+        val previous = readRecord()
+        val (current, now) = replay()
+        val due = reconcileAlarm(current, null, previous, now).due
+            ?: return@locked AlarmDelivery.NO_ACTION
+        if (callbackGeneration != null && callbackGeneration != due)
+            return@locked AlarmDelivery.NO_ACTION
+        validateGeneration(due)
+        if (!postOrReplace(due)) return@locked AlarmDelivery.RETRY
+        persist(due)
+        AlarmDelivery.ACCEPTED
+    }
+
+    private fun validateGeneration(next: String) {
+        require(next.isNotBlank() && next.length <= 65536 &&
+            Charsets.UTF_8.newEncoder().canEncode(next) && next.toByteArray(Charsets.UTF_8).size <= 65536)
+    }
+
+    private fun persist(next: String) {
         val temp = Files.createTempFile(root, "alarm-ack-", ".tmp")
         try {
             RandomAccessFile(temp.toFile(), "rw").use {
@@ -46,9 +75,10 @@ class FileAlarmAcknowledgements(directory: Path) : AlarmAcknowledgements {
                 it.fd.sync()
             }
             Files.move(temp, record, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
-            true
         } finally {
             Files.deleteIfExists(temp)
         }
     }
 }
+
+enum class AlarmDelivery { NO_ACTION, RETRY, ACCEPTED }

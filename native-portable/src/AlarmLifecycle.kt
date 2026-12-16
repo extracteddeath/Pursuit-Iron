@@ -28,8 +28,8 @@ fun reconcileAlarm(current: AlarmIntent?, retained: AlarmIntent?, acknowledged: 
     )
 }
 
-// Durable compare-and-swap is provided by the eventual storage adapter.
-// Only a winning acknowledgement may request notification delivery.
+// Claim-only API for consumers that need at-most-once arbitration.
+// Never preclaim before deliverDue. A preclaim suppresses crash recovery.
 interface AlarmAcknowledgements {
     fun read(): String?
     fun compareAndSwap(expected: String?, next: String): Boolean

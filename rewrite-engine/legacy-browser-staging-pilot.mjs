@@ -3540,7 +3540,7 @@ try{
             const checkpoint=/^(M3E_[A-Z0-9_]+)(?: |$)/.exec(message.text());
             if(checkpoint){
                 lastWorkspaceProgress=Date.now();lastWorkspaceMarker=checkpoint[1];
-                if(checkpoint[1]==='M3E_FULL_WORKSPACE_STEP')lastWorkspaceMarker=message.text();
+                if(['M3E_FULL_WORKSPACE_STEP','M3E_FULL_WORKSPACE_ASSERTIONS'].includes(checkpoint[1]))lastWorkspaceMarker=message.text();
                 console.log('M3E_WORKSPACE_PROGRESS',lastWorkspaceMarker);
             }
             if(/^M3E_(MOUNTED_EFFORT_CLOCK_RECOVERY|LIVE_SET_ADDITION|MANUAL_AMPLIFIER_ACCEPTANCE|MANUAL_AMPLIFIER_MOUNTED_REENTRY|MANUAL_AMPLIFIER_FEEDBACK_PATH|MANUAL_AMPLIFIER_CONSENT_REVOCATION|MANUAL_LENGTHENED_PARTIALS|MANUAL_PARTIALS_MOUNTED_HISTORY|MANUAL_PARTIALS_STOP) /.test(message.text()))console.log(message.text());

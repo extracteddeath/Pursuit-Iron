@@ -74,16 +74,45 @@ jobs:
           for module in release-candidate/*.mjs; do node --check "$module"; done
           node --test release-candidate/*.test.mjs
           node --test rewrite-engine/legacy-migration-candidate.test.mjs
+  portable-copy:
+    if: github.ref == 'refs/heads/draft/m3e-numeric-history-after-b926'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Assemble portable directory with standalone tools and independent trust key
+        shell: bash
+        run: |
+          set -euo pipefail
+          stable=cc74acbea17a6b7542aaa8e567c15fbc85ecf370
+          node release-candidate/build-portable-beta.mjs "$RUNNER_TEMP/iron-portable" "$RUNNER_TEMP/iron-external-public.pem" http://127.0.0.1:4173 "$stable" "$GITHUB_SHA"
+          cd "$RUNNER_TEMP/iron-portable"
+          node tools/device-pair-kit.mjs verify kit "$RUNNER_TEMP/iron-external-public.pem" http://127.0.0.1:4173 "$stable" "$GITHUB_SHA"
+      - name: Actual fresh browser installation from portable directory
+        run: |
+          npm install --no-save --package-lock=false playwright
+          npx playwright install --with-deps chromium
+          node release-candidate/device-pair-browser-rehearsal.mjs "$RUNNER_TEMP/iron-portable/kit/stable" "$RUNNER_TEMP/iron-portable/kit/experimental" "$RUNNER_TEMP/iron-external-public.pem" http://127.0.0.1:4173
+      - name: No source changes or publication
+        run: git diff --exit-code -- index.html sw.js manifest.webmanifest RELEASE_MANIFEST.json BUILD_PROFILE.json modules/App.js
   gate-summary:
     if: always() && github.ref == 'refs/heads/draft/m3e-numeric-history-after-b926'
-    needs: [kernel, mounted-full, release-safety]
+    needs: [kernel, mounted-full, release-safety, portable-copy]
     runs-on: ubuntu-latest
     steps:
-      - name: All three automated checks required
+      - name: All four automated checks required
         env:
           KERNEL: ${{ needs.kernel.result }}
           MOUNTED: ${{ needs.mounted-full.result }}
           SAFETY: ${{ needs.release-safety.result }}
+          PORTABLE: ${{ needs.portable-copy.result }}
         run: |
-          test "$KERNEL" = success && test "$MOUNTED" = success && test "$SAFETY" = success
+          test "$KERNEL" = success && test "$MOUNTED" = success && test "$SAFETY" = success && test "$PORTABLE" = success
           echo "Automated checks passed for $GITHUB_SHA. Independent feature/route acceptance and physical pilot remain separate. No package published."

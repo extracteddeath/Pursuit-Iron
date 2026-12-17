@@ -9,8 +9,41 @@ object BuilderReview {
             require(if(weight==null) unit==null else weight.isFinite() && weight>=0.01 && unit in setOf("lb","kg"))
         }
     }
-    enum class Duration(val cap:Int){
-        SHORT(40), FORTY_TO_SIXTY(60), EXACT_75(75), SIXTY_TO_NINETY(90), NINETY_TO_120(120), LONG(150)
+    data class Duration(val cap:Int){
+        init { require(cap in 20..240 && cap%5==0) }
+        companion object {
+            val SHORT=Duration(40)
+            val FORTY_TO_SIXTY=Duration(60)
+            val SIXTY_TO_NINETY=Duration(90)
+            val NINETY_TO_120=Duration(120)
+            val LONG=Duration(150)
+        }
+    }
+    fun powerbuildingCycle()=listOf("hypertrophy_accumulation" to 5,"strength_accumulation" to 4,"peak" to 2)
+    fun selectedSplit(ranked:List<String>,explicit:String?):String{
+        require(ranked.isNotEmpty())
+        return explicit?.takeIf{it in ranked}?:ranked.first()
+    }
+    data class WorkoutRules(val barbellCap:Int,val allowSupersets:Boolean,val allowBodyweight:Boolean){
+        init {require(barbellCap in 0..12)}
+        fun checkDay(barbellMovements:Int,hasSupersets:Boolean,hasBodyweight:Boolean){
+            require(barbellMovements in 0..barbellCap)
+            require(!hasSupersets || allowSupersets)
+            require(!hasBodyweight || allowBodyweight)
+        }
+        fun constrain(days:List<WeeklyBalance.Day>)=days.map{it.copy(maxBarbells=minOf(it.maxBarbells,barbellCap))}
+    }
+    data class SessionReview(val day:String,val seconds:Int,val exercises:List<Pair<String,Int>>)
+    data class WeekReview(val sessions:List<SessionReview>,val directSets:Map<String,Double>)
+    /** Keep zero and regional rows separate, including overlapping back credits. */
+    fun reviewWeek(cap:Duration,sessions:List<SessionReview>,ledger:Map<String,Int>):WeekReview{
+        require(sessions.isNotEmpty() && sessions.distinctBy{it.day}.size==sessions.size)
+        require(sessions.all{it.seconds in 1..cap.cap*60 && it.exercises.isNotEmpty() &&
+            it.exercises.all{row->row.first.isNotBlank() && row.second>0}})
+        val direct=ledger.filterKeys{it.startsWith("direct.")}
+        require(direct.isNotEmpty() && direct.values.all{it>=0})
+        return WeekReview(sessions.map{it.copy(exercises=it.exercises.toList())},
+            direct.mapKeys{it.key.removePrefix("direct.")}.mapValues{it.value/1000.0})
     }
     enum class Style { TOP_BACKOFF, STRAIGHT_CURVE }
     data class Block(val phase:String,val selection:Style?=null){

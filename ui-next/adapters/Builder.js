@@ -4,7 +4,7 @@
 // first session is the Day 1 preview. Create = acceptPlanSettings → Plan.
 // Equipment, session cap and strength style come from the current plan when
 // there is one (BuilderAdvanced edits them; not ported yet).
-import {createElement as h} from 'react';
+import {createElement as h,useState} from 'react';
 import {describeBuilderConstructionFailure,describeBuilderReviewRefusal} from '../../rewrite-engine/browser-builder-choices.mjs';
 import {EXERCISES} from '../../modules/next-engine/exercise-db.js';
 import {catalogExerciseEligible} from '../../rewrite-engine/catalog-contract.mjs';
@@ -29,9 +29,20 @@ const INTENT={full:'Full',upper:'Upper',lower:'Lower',push:'Push',pull:'Pull',le
 const splitDesc=(k,n)=>{const p=methodPolicyForSplit(k);const seq=builderDays(k,n).map(d=>INTENT[d.intent]??String(d.intent).replace(/_/g,' ').replace(/^./,c=>c.toUpperCase())).join(' · ');
     return (p.mode==='pursuit_interpretation'?'Named method · ':'')+seq;};
 const GOAL_PHASE=['hypertrophy_accumulation','strength_accumulation','mixed_accumulation'];
-export const CYCLE=[[['hypertrophy_accumulation',5],['mixed_accumulation',4]],[['hypertrophy_accumulation',4],['strength_accumulation',4],['peak',2]],[['hypertrophy_accumulation',5],['strength_accumulation',4]]];
-const LENS=[40,60,90,120,150,75];
-const duration=m=>({40:'20–40 min',60:'40–60 min',90:'60–90 min',120:'90–120 min',150:'120+ min (150 max)',75:'75 min exact cap'})[m]; // engine floor is 40 min (ENGINE-HANDOFF 17)
+export const CYCLE=[[['hypertrophy_accumulation',5],['mixed_accumulation',4]],[['hypertrophy_accumulation',4],['strength_accumulation',4],['peak',2]],[['hypertrophy_accumulation',5],['strength_accumulation',4],['peak',2]]];
+const LENS=[40,60,90,120,150];
+const duration=m=>({40:'20–40 min',60:'40–60 min',90:'60–90 min',120:'90–120 min',150:'120+ min (150 max)'})[m]??m+' min';
+function timeControl(S,set){
+ const update=len=>set({len,exact:true});
+ const button=(delta,label)=>h('button',{'aria-label':label,disabled:S.len+delta<20||S.len+delta>240,
+   onClick:()=>update(S.len+delta),style:{height:48,width:48,borderRadius:18,background:'var(--sch)',color:'var(--os)',fontSize:22}},delta<0?'−':'+');
+ return h('section',{style:{display:'grid',gap:6,background:'var(--scl)',borderRadius:20,padding:14}},
+ h('strong',null,'Hard cap · '+S.len+' min'),
+ h('div',{style:{display:'flex',alignItems:'center',gap:10}},button(-5,'Decrease cap by 5 minutes'),
+ h('input',{type:'range',min:20,max:240,step:5,value:S.len,'aria-label':'Session cap in minutes','aria-valuetext':S.len+' minutes',
+ onChange:e=>update(Number(e.target.value)),style:{minWidth:0,flex:1,height:48,accentColor:'var(--p)'}}),button(5,'Increase cap by 5 minutes')),
+ h('small',{style:{lineHeight:1.5}},'20–240 min in 5-minute steps. The plan can finish early. Each estimate includes setup and rest.'));
+}
 const recommend=days=>days<=3?'full_body':days===4?'upper_lower':days===5?'ulppl':'ppl';
 const words=r=>String(r??'').toLowerCase().replace(/_/g,' ');
 
@@ -39,14 +50,66 @@ const words=r=>String(r??'').toLowerCase().replace(/_/g,' ');
 export function builderCycleDefaults(){const S=builderDraft.state;if(!S)return null;const A={...ADV_DEFAULTS,...builderDraft.adv};
     return CYCLE[S.goal].map(([phase,weeks])=>({phase,weeks:A.blockWeeks??weeks,deload:false}));}
 
-function dayReview(plan){
- const first=plan?.weeks?.[0];if(!first)return null;
+const volumeNames={minimalist:'Lower',balanced:'Balanced',high_volume:'Higher'};
+const rowStyle={display:'grid',gap:6,padding:14,borderRadius:18,background:'var(--scl)',fontSize:15,color:'var(--os)',textAlign:'left'};
+function options(label,current,choices,pick){
+ return h('div',{role:'group','aria-label':label,style:{display:'flex',gap:6,flexWrap:'wrap'}},choices.map(([key,t])=>
+   h('button',{key:String(key),'aria-pressed':current===key,onClick:()=>pick(key),style:{flex:'1 0 auto',minHeight:48,padding:'0 10px',fontSize:14,fontWeight:650,
+      background:current===key?'var(--p)':'var(--sch)',color:current===key?'var(--op)':'var(--os)',borderRadius:15}},t)));
+}
+function workoutRules(a){
  const A={...ADV_DEFAULTS,...builderDraft.adv};
- return h('section',{style:{background:'var(--scl)',padding:14,borderRadius:18,display:'grid',gap:8,fontSize:14}},
- h('strong',null,'Week 1 · '+first.audit.workingSets+' working sets'),
- ...first.sessions.map((s,i)=>h('div',{key:s.dayId,style:{display:'flex',justifyContent:'space-between',gap:10}},
- h('span',null,(i+1)+' · '+(INTENT[s.intent]??words(s.intent))),h('span',null,s.exercises.length+' lifts · '+s.exercises.reduce((a,e)=>a+e.sets,0)+' sets · '+Math.ceil(first.audit.days.find(d=>d.dayId===s.dayId).seconds/60)+' min'))),
- ['ulppl','pplul'].includes(plan.preferences.split)&&A.spreadSessions&&h('small',null,A.forearmsOnLower?'Forearms allowed on lower days. Change in Advanced settings → Exercise selection.':'Forearm work stays on upper days.'));
+ const put=patch=>{
+   const v={...builderDraft.adv,...patch};
+   for(const k of Object.keys(patch))if(v[k]===ADV_DEFAULTS[k])delete v[k];
+   builderDraft.adv=v;a.edit({});
+ };
+ const cap=A.barbellCap;
+ const row=(title,control,help)=>h('section',{style:rowStyle},h('strong',null,title),control,help&&h('small',{style:{color:'var(--osv)',lineHeight:1.45}},help));
+ return h('div',{style:{display:'grid',gap:10}},
+ row('Supersets',options('Supersets',A.allowSupersets,[[false,'No supersets'],[true,'Allow supersets']],v=>put({allowSupersets:v,...(!v?{automaticPairing:'none'}:{})})),
+ !A.allowSupersets?'Every exercise stands alone.':A.automaticPairing==='none'?'Pair exercises yourself, or turn on automatic pairing in Advanced.':'Automatic pairing · '+words(A.automaticPairing)),
+ row('Barbell movements per workout',h('div',{style:{display:'grid',gap:6}},
+ options('Barbell limit',cap,[0,1,2,3,12].map(n=>[n,n===12?'Any':String(n)]),n=>put({barbellCap:n})),
+ h('select',{'aria-label':'Barbell movements per workout',value:cap>=4&&cap<=11?cap:'',onChange:e=>put({barbellCap:Number(e.target.value)}),style:{background:'var(--sch)',color:'var(--os)',borderRadius:12,padding:10,minHeight:46,fontSize:14}},
+ h('option',{value:'',disabled:true},'More limits · 4 to 11'),Array.from({length:8},(_,i)=>h('option',{value:i+4,key:i},'Up to '+(i+4)+' movements')))),
+ 'Each exercise counts once. Any allows up to 12 movements.'),
+ row('Bodyweight exercises',options('Bodyweight exercises',A.allowBodyweight,[[false,'Exclude'],[true,'Allow']],v=>put({allowBodyweight:v}))),
+ row('Weekly volume',options('Weekly volume',A.volumeApproach,Object.entries(volumeNames),v=>put({volumeApproach:v})),
+ 'Higher volume can be harder to fit within your time limit.'));
+}
+function rulesSummary(a){
+ const A={...ADV_DEFAULTS,...builderDraft.adv};
+ return h('button',{style:rowStyle,onClick:()=>{a.returning=true;a.edit({step:2})},'aria-label':'Edit workout rules'},
+ h('strong',null,'Workout rules · Edit'),
+ h('span',null,[A.allowSupersets?(A.automaticPairing==='none'?'Supersets allowed':words(A.automaticPairing)):'No supersets',
+ A.barbellCap===12?'Any barbell count':A.barbellCap+' barbell '+(A.barbellCap===1?'movement':'movements')+' max',A.allowBodyweight?'Bodyweight allowed':'No bodyweight',volumeNames[A.volumeApproach]+' volume'].join(' · ')));
+}
+function WeekReview({plan,screen,priorities}){
+ const [index,select]=useState(0),w=plan.weeks[index]??plan.weeks[0];
+ const A={...ADV_DEFAULTS,...builderDraft.adv};
+ const rows=w.audit.ledgers.filter(l=>l.id.startsWith('direct.')).map(l=>({key:l.id.slice(7),sets:l.actual/1000}))
+   .sort((a,b)=>(priorities[b.key]===1)-(priorities[a.key]===1)||b.sets-a.sets||a.key.localeCompare(b.key));
+ const max=Math.max(1,...rows.map(r=>r.sets));
+ const card={background:'var(--scl)',padding:'0 14px',borderRadius:18};
+ const line={display:'flex',alignItems:'center',justifyContent:'space-between',gap:12,minHeight:46};
+ return h('section',{style:{display:'grid',gridTemplateColumns:'minmax(0,1fr)',gap:8,fontSize:14,lineHeight:1.45}},
+ h('select',{'aria-label':'Preview week',value:index,onChange:e=>select(Number(e.target.value)),style:{...card,color:'var(--os)',fontWeight:700,minHeight:52,width:'100%',minWidth:0}},
+ plan.weeks.map((week,i)=>h('option',{key:i,value:i},'Week '+(i+1)+' · '+words(week.phase).replace(' accumulation','')+' · '+week.audit.workingSets+' sets'))),
+ h('small',null,'Tap a day for exercises, sets and reps.'),
+ ...w.sessions.map((s,i)=>h('details',{key:index+':'+s.dayId,style:card},
+ h('summary',{style:{cursor:'pointer',padding:'14px 0'}},h('strong',null,(i+1)+' · '+(INTENT[s.intent]??words(s.intent))),
+ h('span',{style:{display:'block',marginLeft:18,color:'var(--osv)'}},s.exercises.length+' lifts · '+s.exercises.reduce((a,e)=>a+e.sets,0)+' sets · '+Math.ceil(w.audit.days.find(d=>d.dayId===s.dayId).seconds/60)+' min')),
+ ...s.exercises.map((e,j)=>h('div',{key:j,style:{...line,borderTop:'1px solid var(--ov)',padding:'6px 0'}},
+ h('span',null,exerciseName(screen,e.exerciseId??e.identity?.exerciseId)),
+ h('strong',{style:{textAlign:'right',minWidth:78}},doseText(e)))))),
+ ['ulppl','pplul'].includes(plan.preferences.split)&&A.spreadSessions&&h('small',null,A.forearmsOnLower?'Forearms allowed on lower days. Change in Advanced settings → Exercise selection.':'Forearm work stays on upper days.'),
+ h('h3',{style:{margin:'12px 0 0'}},'Weekly direct sets'),
+ h('small',null,'Week '+(index+1)+' · Lats and upper back overlap with Back. Zero means no direct sets.'),
+ h('div',{style:card},rows.map(r=>h('div',{key:r.key,style:{display:'grid',gridTemplateColumns:'minmax(95px, 38%) 1fr 32px',gap:8,alignItems:'center',minHeight:36}},
+ h('span',null,LABEL[r.key]??words(r.key)),h('div',{style:{height:8,background:'var(--schh)',borderRadius:9}},
+ h('div',{style:{height:'100%',width:r.sets/max*100+'%',background:priorities[r.key]===1?'var(--p)':'var(--osv)',borderRadius:9}})),
+ h('strong',{style:{textAlign:'right'}},r.sets)))));
 }
 function overview(plan){
  if(!plan?.weeks?.length)return null;
@@ -87,15 +150,21 @@ export class BuilderAdapter extends Adapter{
         // Returning from Advanced settings resumes the same draft; a template
         // or a fresh "New program" starts a new one.
         if(builderDraft.state&&!split&&!ctx.params?.fresh)this.state={...builderDraft.state,review:null,msg:''};
-        else{resetBuilderDraft();this.state={step:0,kind:1,goal:0,exp:1,days,len:60,split:split??recommend(days),mus:{},review:null,msg:''};}
+        else{resetBuilderDraft();this.state={step:0,kind:1,goal:0,exp:1,days,len:60,splitPicked:!!split,split:split??recommend(days),mus:{},review:null,msg:''};}
         builderDraft.state=this.state;
         this.alive=true;this.reviewGeneration=0;
     }
-    mount(){if(this.state.step===5)void this.review();}
+    mount(){if(this.state.step===3&&!this.state.splitPicked)this.edit({step:3});if(this.state.step===5)void this.review();}
     unmount(){this.alive=false;this.reviewGeneration++;this.session.invalidatePlanSettingsReview?.();
     }
     setState(u){if(!this.alive)return;super.setState(u);builderDraft.state=this.state;}
-    edit(u){this.reviewGeneration++;this.session.invalidatePlanSettingsReview?.();this.setState({...u,review:null});}
+    edit(u){
+        const next={...this.state,...u};
+        if(!next.splitPicked&&(u.days||u.goal!==undefined||u.exp!==undefined||u.kind!==undefined||u.step===3)){
+            const keys=Object.keys(BUILDER_SPLITS).filter(k=>k!=='custom'&&BUILDER_SPLITS[k].includes(next.days));
+            u.split=rankSplits(keys,next)[0].k;
+        }
+        this.reviewGeneration++;this.session.invalidatePlanSettingsReview?.();this.setState({...u,review:null});}
     choices(){
         const S=this.state,A={...ADV_DEFAULTS,...builderDraft.adv},ops=['create_program','create_cycle','create_continuous'];
         const rotate=S.kind===2&&S.goal>0&&A.rotate===true;
@@ -132,6 +201,10 @@ export class BuilderAdapter extends Adapter{
             const bad=placeLifts(this.state.split,this.state.days,builderDraft.lifts).refused[0];
             if(bad){this.setState({review:null,msg:LIFTS.find(l=>l.key===bad.key).name+' has '+bad.reason+'. Edit Strength lifts or change the split.'});return;}
         }
+        if(n.status==='builder_ready'){
+            const conflict=n.input.days.find(d=>q.anchors.filter(a=>a.dayId===d.id&&EXERCISES.find(e=>e.id===a.exerciseId)?.flags.barbell).length>q.barbellCap);
+            if(conflict){this.setState({review:null,msg:'Day '+conflict.id.slice(1)+' needs more barbell movements than you allow. Edit workout rules or strength lifts.'});return;}
+        }
         if(n.status!=='builder_ready'){const why={REVIEWED_STRENGTH_ANCHORS_REQUIRED:'Select at least one main lift under Strength lifts to use a rotating strength or powerbuilding plan.',REQUIRED_LIFT_EXCLUDED:'A main lift is on your exclusion list. Open Advanced settings → Exclude exercises to remove the conflict.',BUILDER_PERCENTAGE_FINITE_PLAN_REQUIRED:'This method runs as a fixed program or cycle, not Auto Coach. Go back and pick one of those.',
             REVIEWED_PHASE_STRATEGY_REQUIRED:'This method runs as a fixed program or cycle, not Auto Coach. Go back and pick one of those.',
             FLAT_VOLUME_RAMP_ORDINARY_FINITE_HYPERTROPHY_REQUIRED:'A flat weekly ramp works only for a fixed hypertrophy program. Change it in Advanced, or pick that program type.',
@@ -145,7 +218,10 @@ export class BuilderAdapter extends Adapter{
         const r=await this.run(()=>this.session.reviewCreatePlan({workspaceRevision:this.screen.workspaceRevision,operation:n.operation??q.operation,
             preferences:n.preferences,kind:n.kind,input:n.input,configuration:n.configuration,calendar:n.calendar}),{refresh:false});
         if(!this.alive||generation!==this.reviewGeneration)return;
-        if(r?.status!=='operation_review'){this.setState({review:null,msg:r?.reason==='ACTIVE_WORKOUT_LOCK'?'Finish or end your workout first, then create the program.':explain(r)});return;}
+        if(r?.status!=='operation_review'){this.setState({review:null,msg:r?.reason==='ACTIVE_WORKOUT_LOCK'?'Finish or end your workout first, then create the program.':explain(r)+(q.minutes<40?' Try fewer main lifts, another training day or a longer cap. Your cap stays at '+q.minutes+' min.':'')});return;}
+        if(r.proposal.plan.weeks.some(w=>w.audit.days.some(d=>d.seconds>q.minutes*60))){
+            this.setState({review:null,msg:'A session exceeds your cap. Edit time, split or main lifts.'});return;
+        }
         this.setState({review:r});
     }
     async create(){
@@ -161,44 +237,40 @@ export class BuilderAdapter extends Adapter{
         const sel=on=>({r:on?'16px':'28px',bg:on?'var(--p)':'var(--scl)',fg:on?'var(--op)':'var(--os)',on:on?'true':'false'});
         const pill=on=>({r:on?'12px':'999px',bg:on?'var(--p)':'var(--sch)',fg:on?'var(--op)':'var(--os)',on:on?'true':'false'});
         const rv=S.review&&S.review!=='pending'?S.review:null;
-        const ledger=rv?.proposal?.diff?.[0]?.doseComparison?.ledger??[];
-        const direct=ledger.filter(x=>x.id.startsWith('direct.')).map(x=>({k:x.id.slice(7),v:Math.round((Number(x.after)||0)/1000)}));
-        const prio=S.mus,rows=direct.filter(x=>x.v>0||prio[x.k]).sort((a,b)=>(prio[b.k]===1)-(prio[a.k]===1)||b.v-a.v).slice(0,Math.max(8,Object.values(prio).filter(Boolean).length));
-        const day1=rv?.proposal?.plan?.weeks?.[0]?.sessions?.[0];
-        const preview=day1?'Day 1 preview: '+day1.exercises.slice(0,6).map(e=>exerciseName(this.screen,e.exerciseId??e.identity?.exerciseId)+' '+doseText(e).replace(' × ','×')).join(' · '):
-            S.review==='pending'?'Building your first block…':S.msg||'';
+        const preview=rv?'':S.review==='pending'?'Checking every week…':S.msg||'';
         const weeks=this.choices().phases.reduce((n,p)=>n+p.weeks,0),splits=Object.keys(BUILDER_SPLITS).filter(k=>k!=='custom'&&BUILDER_SPLITS[k].includes(S.days));
         return {
-            overview:step===5?h("div",{style:{display:"grid",gap:8}},dayReview(rv?.proposal?.plan),overview(rv?.proposal?.plan)):null,nextLabel:this.returning?'Return to review':'Next',
+            step,earlyLifts:step===3&&S.goal!==0?h('button',{style:rowStyle,onClick:()=>this.ctx.go('StrengthPriorities')},h('strong',null,'Choose main lifts'),h('small',null,'Set lift frequency to check which splits fit.')):null,
+            weekReview:rv?h(WeekReview,{key:rv.approvalFingerprint,plan:rv.proposal.plan,screen:this.screen,priorities:S.mus}):null,
+            overview:step===5?h("div",{style:{display:"grid",gap:8}},rulesSummary(this),preview&&h('div',{role:'status',style:rowStyle},preview),overview(rv?.proposal?.plan)):null,nextLabel:this.returning?'Return to review':'Next',
             jump:n=>{this.returning=true;this.edit({step:n});},
             links:step===5?h('div',{style:{display:'grid',gap:6}},...[[0,['Fixed program','Cycle','Auto Coach'][S.kind]],[1,['Hypertrophy','Strength','Powerbuilding'][S.goal]+' · '+['New','Intermediate','Advanced'][S.exp]],[3,publicSplitName(S.split)],[4,Object.entries(S.mus).filter(([,v])=>v).map(([k,v])=>(v===1?'+ ':'− ')+LABEL[k]).join(', ')||'Muscle priorities']].map(([n,t])=>h('button',{key:n,onClick:()=>{this.returning=true;this.edit({step:n})},style:{display:'flex',gap:10,justifyContent:'space-between',background:'var(--scl)',padding:13,borderRadius:16,color:'var(--os)',textAlign:'left',fontSize:15}},t,h('span',{style:{color:'var(--p)'}},'Edit')))):null,
             sT:step===0,s0:step===1,s1:step===2,s2:step===3,s3:step===4,s4:step===5,notLast:step<5,
             kinds:[['Fixed program','One block that repeats. You change it when you want to.'],['Cycle','Blocks in phases, e.g. hypertrophy → strength → peak, with deloads.'],['Auto Coach','Continuous training. Each block is drafted from your results; you approve every change.']]
                 .map((k,i)=>({t:k[0],d:k[1],...sel(S.kind===i),pick:()=>set({kind:i})})),
             eqSum:equipSummary(),isCycle:S.kind===1&&methodPolicyForSplit(S.split).mode!=='pursuit_interpretation',
-            cycSum:blocksSummary(builderDraft.blocks??builderCycleDefaults()??[]),
+            cycSum:blocksSummary(builderDraft.blocks??builderCycleDefaults()??[])+' · '+(builderDraft.blocks??builderCycleDefaults()??[]).map(b=>words(b.phase).replace(' accumulation','')).join(' → '),
             liftSum:(()=>{if(methodPolicyForSplit(S.split).mode==='pursuit_interpretation')return 'Set by '+publicSplitName(S.split);
                 const on=LIFTS.filter(l=>builderDraft.lifts?.[l.key]?.on);
                 return on.length?on.map(l=>l.name+' '+builderDraft.lifts[l.key].n+'×').join(' · '):'Main lifts, importance and days per week';})(),
             stepTxt:(step+1)+' of 6',bars:[0,1,2,3,4,5].map(i=>i<=step?'var(--p)':'var(--schh)'),
             back:()=>{if(this.returning){this.returning=false;this.edit({step:5});void this.review()}else if(step>0)this.edit({step:step-1})},backFg:step>0?'var(--p)':'var(--ol)',
-            next:()=>{const n=this.returning?5:Math.min(5,step+1);this.returning=false;this.setState({step:n});if(n===5&&!S.review)void this.review();},
-            goals:[['Hypertrophy','Build muscle. Moderate reps, volume drives progress.'],['Strength','Get stronger on the big lifts. Heavier top sets, lower reps.'],['Powerbuilding','Both: strength blocks around hypertrophy work.']]
+            next:()=>{const n=this.returning?5:Math.min(5,step+1);this.returning=false;if(n===3)this.edit({step:n});else this.setState({step:n});if(n===5&&!S.review)void this.review();},
+            goals:[['Hypertrophy','Build muscle. Moderate reps, volume drives progress.'],['Strength','Get stronger on the big lifts. Heavier top sets, lower reps.'],['Powerbuilding','Build muscle and strength. A cycle finishes with a peak.']]
                 .map((g,i)=>({t:g[0],d:g[1],...sel(S.goal===i),pick:()=>set({goal:i})})),
             hasExperience:S.fromSetup&&!this.editLevel,levelName:['New','Intermediate','Advanced'][S.exp],changeLevel:()=>{this.editLevel=true;this.forceUpdate()},
             exp:['New','Intermediate','Advanced'].map((t,i)=>({t,on:S.exp===i?'true':'false',bg:S.exp===i?'var(--s)':'transparent',pick:()=>set({exp:i})})),
             days:[2,3,4,5,6].map((d,i)=>{const on=S.days===d;return {t:d,on:on?'true':'false',bg:on?'var(--p)':'var(--sch)',fg:on?'var(--op)':'var(--os)',
                 r:on?'16px':(i===0?'28px 8px 8px 28px':i===3?'8px 28px 28px 8px':'8px'),
-                pick:()=>set({days:d,split:BUILDER_SPLITS[S.split].includes(d)?S.split:recommend(d)})};}),
-            lens:LENS.map(m=>({t:duration(m),...pill(S.len===m),pick:()=>set({len:m})})),
-            splits:step!==3?[]:rankSplits(splits,S).map(({k,reason,score},i)=>({t:(i+1)+'. '+publicSplitName(k),d:splitDesc(k,S.days)+' · '+reason,rec:i===0&&score>-10,...sel(S.split===k),pick:()=>set({split:k})})),
+                pick:()=>set({days:d,splitPicked:!!S.splitPicked&&BUILDER_SPLITS[S.split].includes(d)})};}),
+            timeControl:step===2?h('div',{style:{display:'grid',gap:14}},timeControl(S,set),workoutRules(this)):null,lens:LENS.map(m=>({t:duration(m),...pill(!S.exact&&S.len===m),pick:()=>set({len:m,exact:false})})),
+            splits:step!==3?[]:rankSplits(splits,S).map(({k,reason,score},i)=>({t:(i+1)+'. '+publicSplitName(k),d:splitDesc(k,S.days)+' · '+reason,rec:i===0&&score>-10,...sel(S.split===k),pick:()=>set({split:k,splitPicked:true})})),
             musc:MUSCLES.map(([t,k])=>{const v=S.mus[k]||0;
                 return {t,stLbl:['normal','focus','reduce'][v],icon:['','+ ','− '][v],r:v===1?'12px':'999px',bg:v===1?'var(--p)':(v===2?'var(--tc)':'var(--sch)'),fg:v===1?'var(--op)':(v===2?'var(--otc)':'var(--os)'),
                     tap:()=>set({mus:{...S.mus,[k]:(v+1)%3}})};}),
-            sum:[{v:S.days+'×',l:'per week'},{v:duration(S.len).split(' min')[0]+' min',l:'cap '+S.len+' min'},S.kind===0?{v:weeks+' wk',l:'repeats'}:S.kind===1?{v:weeks+' wk',l:(n=>n+(n===1?' block':' blocks'))(this.choices().phases.filter(p=>p.phase!=='recovery').length)}:{v:'Ongoing',l:'blocks you approve'}],
-            rev:rows.map(r=>({m:LABEL[r.k]??r.k,v:r.v,w:Math.min(100,r.v/20*100)+'%',c:prio[r.k]===1?'var(--p)':(prio[r.k]===2?'#C9A35A':'var(--ov)')})),
+            sum:[{v:S.days+'×',l:'per week'},{v:S.exact?S.len+' min':duration(S.len).split(' min')[0]+' min',l:S.exact?'hard cap':'cap '+S.len+' min'},S.kind===0?{v:weeks+' wk',l:'repeats'}:S.kind===1?{v:weeks+' wk',l:(n=>n+(n===1?' block':' blocks'))(this.choices().phases.filter(p=>p.phase!=='recovery').length)}:{v:'Ongoing',l:'blocks you approve'}],
             focusCount:Object.values(S.mus).filter(v=>v===1).length,
-            preview,create:()=>void this.create(),createOff:!rv||this.busy,createOp:rv&&!this.busy?'1':'.5'
+            preview:'',create:()=>void this.create(),createOff:!rv||this.busy,createOp:rv&&!this.busy?'1':'.5'
         };
     }
 }

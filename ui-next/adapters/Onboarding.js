@@ -68,18 +68,18 @@ export class OnboardingAdapter extends Adapter{
             s0:S.step===0,s1new:S.step===1,s1restore:false,profile:S.step===2?profileForm(this):null,s2:S.step===3,showFoot:S.step<2,
             // Choosing the unit here is the explicit consent; the engine reviews it first.
             units:['lb','kg'].map(t=>({t,...seg(S.unit===t),pick:async()=>{set({unit:t});if(!await savePreferredUnit(this,t))set({unit:readUnit(this.screen)});}})),
-            paths:[builderDraft.state?['Resume saved program draft','Keep your choices and return to the builder']:['Start fresh','Build a program from your goal, schedule and gym'],['Restore a backup','Bring back programs, history and settings from a file'],['Import reference history','Use a compatible Pursuit CSV. Use the original app’s transfer review for original backups.']]
+            paths:[builderDraft.state?['Resume saved program draft','Keep your choices and return to the builder']:['Start fresh','Build a program from your goal, schedule and gym'],['Restore a backup','Bring back programs, history and settings from a file'],['Import reference history','Use a compatible Pursuit CSV. Use the original app’s transfer review for original backups.'],...(!builderDraft.state?[['Browse templates','Compare splits and named programs before choosing.']]:[])]
                 .map((p,i)=>({t:p[0],d:p[1],...card(S.path===i),pick:()=>set({path:i})})),
             exp:[['New to lifting','Under a year of consistent training'],['Intermediate','1–4 years; you know RIR and progression'],['Advanced','4+ years; progress takes planning']]
                 .map((e,i)=>({t:e[0],d:e[1],...card(S.exp===i),pick:()=>set({exp:i})})),
             gyms:GYMS.map((g,i)=>({t:g[0],d:g[1],...card(S.gym===i),pick:()=>set({gym:i})})),
             restoreTitle:'',restoreText:'',restoreRows:[],
-            doneTitle:'Now, your program',doneText:['New to lifting','Intermediate','Advanced'][S.exp]+' · '+GYMS[S.gym][0]+' · '+S.unit+'. Review the sets and time before creating your program.',
+            doneTitle:'Now, your program',doneText:['New to lifting','Intermediate','Advanced'][S.exp]+' · '+GYMS[S.gym][0]+' · '+S.unit+'. Next, choose your schedule, supersets and barbell limit. You can edit everything before you create the plan.',
             doneHref:'',doneCta:builderDraft.state?'Resume saved program draft':'Build my program',done:()=>this.finish(),
             back:()=>S.step>0&&set({step:S.step-1}),backFg:S.step>0?'var(--p)':'var(--ol)',
             // Restore and upgrade use the existing reviewed flows in Data and backup.
-            next:()=>{if(S.step===0&&S.path===0&&builderDraft.state){this.finish();return;}if(S.step===0&&S.path>0){this.ctx.go('Data');return;}set({step:Math.min(2,S.step+1)});},
-            nextLbl:S.step===0&&S.path>0?'Open Data and backup':'Continue'
+            next:()=>{if(S.step===0&&S.path===0&&builderDraft.state){this.finish();return;}if(S.step===0&&S.path===3){this.ctx.go('ProgramLibrary',{tab:'1'});return;}if(S.step===0&&S.path>0){this.ctx.go('Data');return;}set({step:Math.min(2,S.step+1)});},
+            nextLbl:S.step===0&&S.path===3?'View templates':S.step===0&&S.path>0?'Open Data and backup':'Continue'
         };
     }
 }

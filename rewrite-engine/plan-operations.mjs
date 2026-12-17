@@ -64,7 +64,7 @@ export async function fingerprint(v){
 }
 // A saved future intent is a draft, not a prescription or a renewal
 // authorization. Scope the first slice to exact uniform recipe caps.
-const futureIntentFields={minutes:{min:40,max:240},barbellCap:{min:0,max:12},maxVisits:{min:1,max:12},allowBodyweight:{policy:true},excludedExerciseIds:{policy:true},equipment:{policy:true},allowSupersets:{policy:true}};
+const futureIntentFields={minutes:{min:20,max:240},barbellCap:{min:0,max:12},maxVisits:{min:1,max:12},allowBodyweight:{policy:true},excludedExerciseIds:{policy:true},equipment:{policy:true},allowSupersets:{policy:true}};
 const futurePolicyField=k=>futureIntentFields[k]?.policy===true;
 const validFutureValue=(k,v,prior=false)=>['allowBodyweight','allowSupersets'].includes(k)?typeof v==='boolean':k==='equipment'?
     Array.isArray(v)&&v.length>0&&v.length<=64&&v.every(key)&&new Set(v).size===v.length:k==='excludedExerciseIds'?

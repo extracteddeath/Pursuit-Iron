@@ -47,6 +47,26 @@ export function exportWorkload(file){
  assert.deepEqual(anchors.map(a=>a.dayId),['d1','d3','d2','d5']);
  const anchored=weeks({...q,anchors,minutes:75,barbellCap:1,volumeApproach:'high_volume',allowBodyweight:false,musclePriorities:{chest:'high',biceps:'high',triceps:'high',forearms:'high'}});
  assert(anchored.every(w=>w.audit.status==='pass'&&anchors.every(a=>w.sessions.find(s=>s.dayId===a.dayId).exercises.some(e=>e.exerciseId===a.exerciseId&&e.sets===a.sets))));
+ const fixed={...q,operation:'create_program',preset:undefined,goal:undefined,musclePriorities:{},phases:[{phase:'hypertrophy_accumulation',weeks:6}]};
+ for(let minutes=20;minutes<=240;minutes+=5){
+  assert(input({...fixed,minutes}).days.every(d=>d.maximumSeconds===minutes*60));
+ }
+ const compact=weeks({...fixed,minutes:20});
+ assert(compact.every(w=>w.audit.days.every(d=>d.seconds<=1200)));
+ const cycle=weeks({...fixed,operation:'create_cycle',musclePriorities:q.musclePriorities,minutes:75,volumeApproach:'high_volume',
+  anchors,barbellCap:1,allowSupersets:false,allowBodyweight:false,phases:[{phase:'hypertrophy_accumulation',weeks:5},{phase:'strength_accumulation',weeks:4},{phase:'peak',weeks:2}]});
+ assert.equal(cycle.length,11);assert.equal(cycle.at(-1).phase,'peak');
+ for(const w of cycle){
+  assert.equal(w.audit.status,'pass');
+  assert(w.audit.days.every(d=>d.seconds<=4500));
+  for(const day of w.sessions){
+   const lifts=day.exercises.map(e=>catalog.find(x=>x.id===e.exerciseId));
+   assert(lifts.filter(e=>e.flags.barbell).length<=1);
+   assert(!lifts.some(e=>e.flags.bodyweight||e.equipment.includes('bodyweight')));
+   assert(!day.exercises.some(e=>e.superset||e.pairId));
+  }
+ }
+ console.log('IRON_WEB_REVIEW 45 caps, 20-minute plan and constrained 11-week cycle passed');
  writeFileSync(file,lines.map(l=>l.join('\t')).join('\n')+'\n');
  console.log('IRON_WEB_WORKLOAD',after.map(sets));
 }

@@ -4556,7 +4556,7 @@ function FutureIntentEditor({plan,busy,onReview}){
     const initialEquipment=draft?.proposed.equipment??recipe?.input?.equipment??[];
     const [equipment,setEquipment]=useState(()=>[...initialEquipment]);
     const [query,setQuery]=useState('');
-    const fields=[['minutes',minutes,setMinutes,40,240],['barbellCap',barbellCap,setBarbellCap,0,12],['maxVisits',maxVisits,setMaxVisits,1,12]];
+    const fields=[['minutes',minutes,setMinutes,20,240],['barbellCap',barbellCap,setBarbellCap,0,12],['maxVisits',maxVisits,setMaxVisits,1,12]];
     const initialExclusions=draft?.proposed.excludedExerciseIds??recipe?.input?.excludedExerciseIds??[];
     const recordedDay=k=>{const input=recipe?.input;
         const days=recipe?.kind==='automatic'?(input?.phases?.some(p=>p.days!==undefined)?[]:input?.days??[]):input?.phases?.flatMap(p=>p.days??[])??[];
@@ -5553,7 +5553,7 @@ function BuilderForm({busy,onReview,failedReview,choices:q,setChoices:setQ,lift,
         if(normalized.status!=='builder_ready'){
             const message=!q.name.trim()?'Enter a plan name in Direction.':
                 unassigned.length?'Reassign the '+unassigned.length+' required lift exposures in Strength lifts. No lifts were removed.':
-                !Number.isInteger(q.minutes)||q.minutes<40||q.minutes>240?'Choose 40–240 minutes per workout in Schedule.':
+                !Number.isInteger(q.minutes)||q.minutes<20||q.minutes>240?'Choose 20–240 minutes per workout in Schedule.':
                 !Number.isInteger(q.barbellCap)||q.barbellCap<0||q.barbellCap>12?'Choose 0–12 barbell exercises per day in Schedule.':
                 !q.equipment.length?'Select available equipment in Equipment.':
                 q.phases.some(p=>!Number.isInteger(p.weeks)||p.weeks<1||p.weeks>104)||q.phases.reduce((n,p)=>n+p.weeks,0)>104?'Choose valid block lengths totaling no more than 104 weeks in Training blocks.':
@@ -5618,7 +5618,7 @@ function BuilderForm({busy,onReview,failedReview,choices:q,setChoices:setQ,lift,
                     ...old,customDayIntents:old.customDayIntents.map((intent,j)=>j===i?event.target.value:intent)}))},
                     CUSTOM_DAY_INTENTS.map(intent=>h('option',{key:intent,value:intent},label(intent))))))):
             h('div',{className:'wpb-rewrite-day-sequence','aria-label':'Weekly workout order'},days.map((d,i)=>h('div',{key:d.id},h('small',null,'Day '+(i+1)),h('strong',null,label(d.intent))))),
-        grid(num('Maximum minutes per workout',q.minutes,40,240,v=>update('minutes',v)),
+        grid(num('Maximum minutes per workout',q.minutes,20,240,v=>update('minutes',v)),
         num('Maximum barbell exercises per day',q.barbellCap,0,12,v=>update('barbellCap',v))),
         choose('Scheduling mode',q.scheduleMode??'flexible',[{value:'flexible',label:'Flexible · train on available days'},{value:'strict',label:'Strict · repeat selected dates'}],v=>update('scheduleMode',v)),
         (q.scheduleMode??'flexible')==='strict'&&h('div',{'data-builder-strict-schedule':true},

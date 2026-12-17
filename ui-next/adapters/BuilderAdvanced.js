@@ -25,7 +25,7 @@ const ROWS=[
     ['Exercise selection',[
         ['spreadSessions','Balance sets and time','Redistribute eligible accessories between days while keeping the weekly dose.',['sw']],
         ['forearmsOnLower','Forearms on lower days','Allow isolated forearm work on Lower or Legs to ease crowded upper days.',['sw']],
-        ['barbellCap','Barbell lifts per session','keeps sessions recoverable',['step',0,6]],
+        ['barbellCap','Barbell lifts per session','maximum number of barbell movements per workout',['step',0,12]],
         ['allowBodyweight','Bodyweight exercises','pull-ups, dips, push-ups',['sw']],
         ['allowTricepsOnLower','Triceps on lower days','balances upper-day time',['sw']]]],
     ['Loading',[

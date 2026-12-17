@@ -12,7 +12,7 @@ const bool=v=>typeof v==='boolean';
 const id=v=>typeof v==='string'&&v.length>0&&v.length<=160&&!/[\x00-\x1f]/.test(v);
 const distinct=(a,check,max)=>Array.isArray(a)&&a.length<=max&&new Set(a).size===a.length&&a.every(check);
 const ADV={spreadSessions:bool,forearmsOnLower:bool,rotate:bool,strengthBlock:enumOf('straight_curve','top_backoff'),peakBlock:enumOf('straight_curve','top_backoff'),intenseBlock:enumOf('straight_curve','top_backoff'),blockWeeks:v=>v===null||int(v,2,12),volumeApproach:enumOf('minimalist','balanced','high_volume'),
-    barbellCap:v=>int(v,0,6),allowSupersets:bool,automaticPairing:enumOf('none','ordered_sequence','superset'),
+    barbellCap:v=>int(v,0,12),allowSupersets:bool,automaticPairing:enumOf('none','ordered_sequence','superset'),
     allowBodyweight:bool,allowTricepsOnLower:bool,strengthStyle:enumOf('top_backoff','straight_curve'),includeWarmups:bool,
     equipment:enumOf('full','standard','home','dumbbell'),weeklyVolumeRamp:enumOf('standard','flat'),
     maximumAccessorySets:v=>v===null||int(v,2,8),liveAdjustmentEnabled:bool,adaptiveRestEnabled:bool,
@@ -24,7 +24,7 @@ export function copyDefinitiveIntent(d){
     if(!keys(d,['state','adv','lifts','equip','blocks'])||!record(d.state))return null;
     const {step,kind,goal,exp,days,len,split,mus}=d.state;
     if(!int(step,0,5)||!int(kind,0,2)||!int(goal,0,2)||!int(exp,0,2)||!int(days,2,6)||
-        ![40,60,75,90,120,150].includes(len)||!Object.hasOwn(BUILDER_SPLITS,split)||split==='custom'||!BUILDER_SPLITS[split].includes(days)||
+        !int(len,20,240)||len%5!==0||!Object.hasOwn(BUILDER_SPLITS,split)||split==='custom'||!BUILDER_SPLITS[split].includes(days)||
         !record(mus)||!Object.entries(mus).every(([k,n])=>BUILDER_MUSCLES.includes(k)&&int(n,0,2)))return null;
     if(!keys(d.adv,Object.keys(ADV))||!Object.entries(d.adv).every(([k,v])=>ADV[k](v)))return null;
     if(d.lifts!==null&&(!keys(d.lifts,LIFTS.map(l=>l.key))||!Object.entries(d.lifts).every(([k,v])=>keys(v,['on','imp','n','variant'])&&
@@ -36,7 +36,7 @@ export function copyDefinitiveIntent(d){
         (!Object.hasOwn(b,'maximumAccessorySets')||b.maximumAccessorySets===null||int(b.maximumAccessorySets,2,8)))))return null;
     // Only whitelisted fields are serialized. Review/msg may exist in live
     // state but never survive a reload. Construction still needs fresh review.
-    return JSON.parse(JSON.stringify({state:{step,kind,goal,exp,days,len,split,mus,...(d.state.fromSetup===true?{fromSetup:true}:{})},adv:d.adv,lifts:d.lifts,equip:d.equip,blocks:d.blocks}));
+    return JSON.parse(JSON.stringify({state:{step,kind,goal,exp,days,len,split,mus,...(d.state.exact===true?{exact:true}:{}),...(d.state.splitPicked===true?{splitPicked:true}:{}),...(d.state.fromSetup===true?{fromSetup:true}:{})},adv:d.adv,lifts:d.lifts,equip:d.equip,blocks:d.blocks}));
 }
 export function openDefinitiveDraftStore({scope,storage,guard=()=>true}={}){
     const permitted=()=>typeof scope==='string'&&scope.length>0&&scope.length<=256&&guard()===true;

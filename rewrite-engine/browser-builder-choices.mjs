@@ -169,7 +169,7 @@ export function normalizeBuilderChoices(q){
         !['create_program','create_cycle','create_continuous'].includes(q.operation)||
         !['novice','intermediate','advanced'].includes(q.experience)||
         !['minimalist','balanced','high_volume'].includes(q.volumeApproach)||
-        !integer(q.minutes,40,240)||!integer(q.barbellCap,0,12)||
+        !integer(q.minutes,20,240)||!integer(q.barbellCap,0,12)||
         q.weeklyVolumeRamp!==undefined&&!['standard','flat'].includes(q.weeklyVolumeRamp)||
         q.readinessMode!==undefined&&!['off','advisory','review'].includes(q.readinessMode)||
         !Array.isArray(q.equipment)||!q.equipment.length||new Set(q.equipment).size!==q.equipment.length||

@@ -8,6 +8,7 @@ import iron.portable.BuilderReview.LocalProfile
 
 
 fun testBuilderReview(){
+    testGuidedBuilder()
     for(i in 15..245) check(runCatching{Duration(i)}.isSuccess==(i in 20..240 && i%5==0))
     val ranks=listOf("ulppl","pplul","full_body")
     check(BuilderReview.selectedSplit(ranks,null)=="ulppl")

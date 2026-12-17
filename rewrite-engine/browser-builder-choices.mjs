@@ -10,9 +10,9 @@ import {dayNumber} from './training-calendar.mjs';
 // Stable day identities and explicit anchors enter the same automatic
 // constructor used by comparison benchmarks, Optimize and Restart.
 export const BUILDER_SPLITS=Object.freeze({...AUTOMATIC_SPLIT_FREQUENCIES,custom:CUSTOM_SPLIT_FREQUENCIES});
-export const DEFAULT_BUILDER_EQUIPMENT=Object.freeze(['barbell','bench','rack','dumbbell','machine','cable','smith','inclinebench','leg_press','bands']);
+export const DEFAULT_BUILDER_EQUIPMENT=Object.freeze(['barbell','bench','rack','dumbbell','machine','cable','smith','inclinebench','leg_press']);
 // Explicit opt-in only. Old default plans, drafts and recipes retain the prior list.
-export const BUILDER_EQUIPMENT=Object.freeze([...DEFAULT_BUILDER_EQUIPMENT,'pullup_bar']);
+export const BUILDER_EQUIPMENT=Object.freeze([...DEFAULT_BUILDER_EQUIPMENT,'bands','pullup_bar']);
 export const BUILDER_MUSCLES=Object.freeze(['chest','back','side_delts','rear_delts','front_delts','biceps','triceps','quads','hamstrings','glutes','calves','core','traps','forearms','adductors','abductors','neck','lower_back']);
 export const BUILDER_PHASES=Object.freeze(['foundation','hypertrophy_accumulation','mixed_accumulation','strength_accumulation','intensification','peak','maintenance','recovery']);
 // Finite reviewed lift loading, including exact authored linked exposures.

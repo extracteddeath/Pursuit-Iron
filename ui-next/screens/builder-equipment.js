@@ -54,3 +54,45 @@ export function BuilderEquipmentScreen({session,screen,onBack}){
                 sub:'For a gym that isn\'t set up yet',trail:sel==='custom'?h('span',{style:{color:'var(--p)',fontWeight:800}},'✓'):null})]),
             h('div',{style:{fontSize:12,color:'var(--osv)',padding:'0 4px'}},'The program only uses exercises this equipment allows. Your gym\'s plates and stacks are used to round loads when you train.')));
 }
+
+// The plan takes a snapshot. Registry changes require their own reviewed action.
+export function GymChecklist({session,list,onChange,allowSave=false}){
+    const [label,rename]=useState('My gym'),[pending,review]=useState(null),[busy,lock]=useState(false),[msg,note]=useState('');
+    const signature=JSON.stringify([label,list]);
+    const button={minHeight:46,borderRadius:14,padding:'9px 12px',background:'var(--sch)',color:'var(--os)',fontSize:14,fontWeight:650};
+    async function save(){
+        if(busy)return;
+        lock(true);note('');
+        try{
+            if(pending?.signature===signature){
+                const r=await session.acceptGymChange({accepted:true,fingerprint:pending.fingerprint});
+                review(null);
+                if(!['gym_registry_update_ready','gym_registry_already_applied'].includes(r?.status))throw Error();
+                note('Saved as your default gym.');onChange(list,pending.gym);return;
+            }
+            const s=await session.read(),g=await session.readGymDashboard({workspaceRevision:s.workspaceRevision});
+            if(g.status!=='gym_registry_ready')throw Error();
+            if(g.registry.gyms.some(x=>x.label.toLowerCase()===label.trim().toLowerCase())){note('That gym already exists. Choose a different name or use the saved gym.');return;}
+            const gym={id:'setup-'+Date.now(),label:label.trim(),active:true,equipment:[...list],movements:[],stocks:[]};
+            const r=await session.reviewGymChange({workspaceRevision:s.workspaceRevision,registryRevision:g.registry.revision,gyms:[...g.registry.gyms,gym],defaultGymId:gym.id});
+            if(r.status!=='gym_registry_review')throw Error();
+            review({signature,gym,fingerprint:r.approvalFingerprint});
+        }catch{review(null);note('Gym not saved. Keep this equipment for the plan or try again.');}
+        finally{lock(false);}
+    }
+    return h('section',{style:{display:'grid',gap:10,padding:14,borderRadius:20,background:'var(--scl)',fontSize:14}},
+        h('strong',null,'Available equipment · '+list.length),
+        h('span',null,'Only selected equipment is used. '+(list.includes('bands')?'Bands included.':'Bands excluded.')),
+        h('div',{style:{display:'flex',flexWrap:'wrap',gap:6}},Object.entries(EQUIP_LABEL).map(([key,title])=>{
+            const on=list.includes(key);
+            return h('button',{key,type:'button','aria-pressed':on,disabled:busy,style:{...button,background:on?'var(--p)':'var(--sch)',color:on?'var(--op)':'var(--os)'},
+                onClick:()=>{review(null);note('');onChange(on?list.filter(x=>x!==key):[...list,key]);}},title);
+        })),
+        !list.length&&h('strong',{role:'alert'},'Select equipment to continue.'),
+        allowSave&&h('details',null,h('summary',{style:{cursor:'pointer',padding:'12px 0'}},'Save as a new gym'),
+            h('div',{style:{display:'grid',gap:8}},
+            h('input',{'aria-label':'Gym name',style:{...button,width:'100%',boxSizing:'border-box'},disabled:busy,value:label,maxLength:80,onChange:e=>{review(null);note('');rename(e.target.value);}}),
+            pending?.signature===signature&&h('span',null,'Make '+label+' your default gym with '+list.map(k=>EQUIP_LABEL[k]).join(', ')+'? Existing gyms and plans stay unchanged.'),
+            h('button',{style:button,disabled:busy||!label.trim()||!list.length,onClick:save},pending?.signature===signature?'Confirm default gym':'Review new gym'),
+            msg&&h('span',{role:'status'},msg))));
+}

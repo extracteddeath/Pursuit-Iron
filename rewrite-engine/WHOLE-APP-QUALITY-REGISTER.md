@@ -445,3 +445,13 @@ Keep the onboarding choice between starting fresh, browsing templates, restoring
 Test at 360px and on tablet. Choose a 75-minute cap, one barbell exercise, higher volume, no supersets and no bodyweight. Verify top split selected until explicitly overridden. Review ULPPL with bench twice, squat and deadlift once. Verify 5/4/2 weeks through Peak, 52px Done controls, every day expandable, all direct ledgers including zeros, and identical settings after offline reload. Test the 20-minute floor and a rejected combination without relaxing any cap. Native checks cover portable rules and data, with UI integration still pending.
 
 Design follow-up: let users correct conflicts in place, filter templates by available gym and schedule, and offer an optional short path from workout rules to review while retaining access to all customisation. When details disagree, the actual proposed workouts take precedence.
+
+## December 17 · Gym before plan creation (#1336)
+
+Full gym used to include bands silently. New presets omit bands. Select Bands explicitly or select a saved gym that lists them. Onboarding and Builder show the actual checklist. Saving a new default gym requires a separate review and confirmation, with no guessed plates, weights or movements. Editing a draft does not update the registry. Existing plans keep their original equipment.
+
+Quick goes to review after schedule. Guided includes split and priorities. Both retain review edits and advanced settings. Recommendations use available equipment, exclusions, training intent, selected lifts, session length, schedule and priority coverage. These are fit estimates. Only full construction establishes feasibility. Keep the manual split unless its day count becomes invalid. Preserve all adjustments across screens.
+
+Design source acceptance: mirror the checklist on phone and tablet, keep Bands visible, put the setup route near the program choice, expose conflicting lifts as frequency changes, and open each timeline segment directly. Verify per-block loading, deload boundaries, and all week and exercise rows. Search across all eligible replacements and additions in the editor. Show the equipment saved for that day. Recommend a future reviewed, reversible re-fit to another gym for unstarted sessions with explicit changed sets, exercise and time comparisons.
+
+Portable Kotlin covers gym eligibility, conflict and ranking logic, setup steps, exercise search and timeline data. Complete Android UI integration remains separate. Keep production 1111 and existing plan history intact.

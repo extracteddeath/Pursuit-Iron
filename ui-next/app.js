@@ -89,7 +89,7 @@ export function NextApp({session,initial,renderClassic,initialRoute}){
     else if(route==='ProgramEditor')body=h(ProgramEditorScreen,{session,screen,onBack:()=>go('back'),onRefresh:refresh});
     else if(route==='BuilderEquipment')body=h(BuilderEquipmentScreen,{session,screen,onBack:()=>go('Builder',{resume:1})});
     else if(route==='ImportProgram')body=h(ShareScreen,{key:JSON.stringify(params),session,screen,params,onBack:()=>go('back'),onImported:async()=>{await refresh();go('Plan');}});
-    else if(route==='CycleEditor')body=h(CycleEditorScreen,{screen,defaults:builderCycleDefaults(),onBack:()=>go('Builder',{resume:1})});
+    else if(route==='CycleEditor')body=h(CycleEditorScreen,{screen,defaults:builderCycleDefaults(),initialBlock:ctx.params?.block===undefined?null:Number(ctx.params.block),onBack:()=>go('Builder',{resume:1})});
     else if(route==='StrengthPriorities')body=h(StrengthScreen,{onBack:()=>go('Builder',{resume:1})});
     else if(route==='PeakEvent')body=h(PeakScreen,{session,screen,onBack:()=>go('back'),onRefresh:refresh});
     else if(ADAPTERS[route]){

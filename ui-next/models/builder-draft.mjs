@@ -9,7 +9,7 @@ export const ADV_DEFAULTS=Object.freeze({spreadSessions:true,forearmsOnLower:tru
     allowBodyweight:true,allowTricepsOnLower:true,strengthStyle:'top_backoff',includeWarmups:true,equipment:'full',
     weeklyVolumeRamp:'standard',maximumAccessorySets:null,liveAdjustmentEnabled:false,adaptiveRestEnabled:false,readinessMode:'off'});
 export const EQUIPMENT_PRESETS=Object.freeze({
-    full:{label:'Full gym',list:['barbell','bench','rack','dumbbell','machine','cable','smith','inclinebench','leg_press','bands','pullup_bar']},
+    full:{label:'Full gym',list:['barbell','bench','rack','dumbbell','machine','cable','smith','inclinebench','leg_press','pullup_bar']},
     standard:{label:'Commercial basics',list:['barbell','bench','rack','dumbbell','machine','cable']},
     home:{label:'Home · barbell + dumbbells',list:['barbell','bench','rack','dumbbell','pullup_bar']},
     dumbbell:{label:'Dumbbells + bench',list:['dumbbell','bench']}

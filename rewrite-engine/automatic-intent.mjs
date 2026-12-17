@@ -142,6 +142,8 @@ export function referenceAthleteBounds(athlete){
             ...(overrides.length?{reviewedDoseBounds:structuredClone(overrides)}:{})}};
 }
 
+// Fast builder preview. The full constructor remains authoritative for special placements.
+export function previewDayMuscles(intent){return [...(INTENT[intent]??[])];}
 function matching(ex,intent,lowerTriceps){
     const direct=Object.entries(ex.muscles??{}).filter(([,v])=>v?.credit===1).map(([m])=>m);
     const allowed=INTENT[intent];

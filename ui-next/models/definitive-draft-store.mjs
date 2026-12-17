@@ -36,7 +36,7 @@ export function copyDefinitiveIntent(d){
         (!Object.hasOwn(b,'maximumAccessorySets')||b.maximumAccessorySets===null||int(b.maximumAccessorySets,2,8)))))return null;
     // Only whitelisted fields are serialized. Review/msg may exist in live
     // state but never survive a reload. Construction still needs fresh review.
-    return JSON.parse(JSON.stringify({state:{step,kind,goal,exp,days,len,split,mus,...(d.state.exact===true?{exact:true}:{}),...(d.state.splitPicked===true?{splitPicked:true}:{}),...(d.state.fromSetup===true?{fromSetup:true}:{})},adv:d.adv,lifts:d.lifts,equip:d.equip,blocks:d.blocks}));
+    return JSON.parse(JSON.stringify({state:{step,kind,goal,exp,days,len,split,mus,...(d.state.quick===true?{quick:true}:{}),...(d.state.exact===true?{exact:true}:{}),...(d.state.splitPicked===true?{splitPicked:true}:{}),...(d.state.fromSetup===true?{fromSetup:true}:{})},adv:d.adv,lifts:d.lifts,equip:d.equip,blocks:d.blocks}));
 }
 export function openDefinitiveDraftStore({scope,storage,guard=()=>true}={}){
     const permitted=()=>typeof scope==='string'&&scope.length>0&&scope.length<=256&&guard()===true;

@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import {writeFileSync} from 'node:fs';
-import {BUILDER_EQUIPMENT,normalizeBuilderChoices,editBuilderTopology} from '../../rewrite-engine/browser-builder-choices.mjs';
+import {EQUIPMENT_PRESETS} from '../../ui-next/models/builder-draft.mjs';
+import {catalogExerciseEligible} from '../../rewrite-engine/catalog-contract.mjs';
+import {DEFAULT_BUILDER_EQUIPMENT,BUILDER_EQUIPMENT,normalizeBuilderChoices,editBuilderTopology} from '../../rewrite-engine/browser-builder-choices.mjs';
 import {EXERCISES as catalog} from '../../modules/next-engine/exercise-db.js';
 import {compileAutomaticIntent,planAutomaticCycle} from '../../rewrite-engine/automatic-intent.mjs';
 import {compileCyclePolicy} from '../../rewrite-engine/phase-policy.mjs';
@@ -67,6 +69,20 @@ export function exportWorkload(file){
   }
  }
  console.log('IRON_WEB_REVIEW 45 caps, 20-minute plan and constrained 11-week cycle passed');
+ const stock=EQUIPMENT_PRESETS.full.list;
+ assert(!DEFAULT_BUILDER_EQUIPMENT.includes('bands')&&!stock.includes('bands')&&BUILDER_EQUIPMENT.includes('bands'));
+ const band=catalog.find(e=>e.id==='band_lateral_raise');
+ assert(!catalogExerciseEligible(band,new Set(stock),true,new Set()));
+ assert(catalogExerciseEligible(band,new Set([...stock,'bands']),true,new Set()));
+ const clean=weeks({...q,equipment:stock,allowBodyweight:false,allowSupersets:false,barbellCap:1,minutes:75,volumeApproach:'high_volume',anchors,
+    operation:'create_cycle',goal:undefined,preset:undefined,phases:[{phase:'hypertrophy_accumulation',weeks:5},{phase:'strength_accumulation',weeks:4},{phase:'peak',weeks:2}]});
+ assert.equal(clean.length,11);
+ for(const w of clean) for(const day of w.sessions)for(const e of day.exercises){
+    const ex=catalog.find(x=>x.id===e.exerciseId);
+    assert(catalogExerciseEligible(ex,new Set(stock),false,new Set()));
+    assert(!ex.equipment.includes('bands'));
+ }
+ console.log('IRON_GYM_WEB no automatic bands, explicit opt-in and 11 weeks of gym eligibility passed');
  writeFileSync(file,lines.map(l=>l.join('\t')).join('\n')+'\n');
  console.log('IRON_WEB_WORKLOAD',after.map(sets));
 }

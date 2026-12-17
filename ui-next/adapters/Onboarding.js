@@ -37,7 +37,8 @@ function profileForm(a){
     Object.keys(saved).length?button('Clear saved profile',()=>{try{localStorage.removeItem(profileKey);finish()}catch{a.setState({problem:'Could not clear profile.'})}}):null);
 }
 import {Adapter} from '../board.js';
-import {builderDraft,resetBuilderDraft} from '../models/builder-draft.mjs';
+import {GymChecklist,gymEquipment} from '../screens/builder-equipment.js';
+import {builderDraft,resetBuilderDraft,EQUIPMENT_PRESETS} from '../models/builder-draft.mjs';
 
 // The engine's preferred unit for new manual weights (defaults to lb).
 export const readUnit=screen=>screen?.preferredUnit==='kg'?'kg':'lb';
@@ -52,11 +53,22 @@ const GYMS=[['Full gym','Barbells, machines, cables','full'],['Home gym','Rack, 
 
 export class OnboardingAdapter extends Adapter{
     constructor(ctx){super(ctx);this.state={step:ctx.params?.profile==='1'?2:0,path:0,unit:readUnit(ctx.screen),exp:1,gym:0};}
+    mount(){
+        void this.fetch(rev=>this.session.readGymDashboard({workspaceRevision:rev})).then(r=>{
+            if(r?.status!=='gym_registry_ready')return;
+            const gyms=r.registry.gyms.filter(g=>g.active&&gymEquipment(g).length);
+            const def=gyms.find(g=>g.id===r.registry.defaultGymId);
+            this.setState({gyms,...(def&&!this.state.touched?{savedGym:def,gear:gymEquipment(def)}:{})});
+        });
+    }
+    gear(){return this.state.gear??EQUIPMENT_PRESETS[GYMS[this.state.gym][2]].list;}
     finish(){
         if(builderDraft.state){this.ctx.go('Builder',{resume:'1'});return;}
         resetBuilderDraft();
         builderDraft.state={step:0,fromSetup:true,kind:1,goal:0,exp:this.state.exp,days:4,len:60,split:'upper_lower',mus:{},review:null,msg:''};
         builderDraft.adv={equipment:GYMS[this.state.gym][2]};
+        const g=this.state.savedGym;
+        builderDraft.equip={source:g?'gym':'custom',key:g?.id??'setup',label:g?.label??GYMS[this.state.gym][0]+' setup',list:[...this.gear()]};
         this.ctx.go('Builder',{resume:'1'});
     }
     renderVals(){
@@ -72,13 +84,15 @@ export class OnboardingAdapter extends Adapter{
                 .map((p,i)=>({t:p[0],d:p[1],...card(S.path===i),pick:()=>set({path:i})})),
             exp:[['New to lifting','Under a year of consistent training'],['Intermediate','1–4 years; you know RIR and progression'],['Advanced','4+ years; progress takes planning']]
                 .map((e,i)=>({t:e[0],d:e[1],...card(S.exp===i),pick:()=>set({exp:i})})),
-            gyms:GYMS.map((g,i)=>({t:g[0],d:g[1],...card(S.gym===i),pick:()=>set({gym:i})})),
+            gyms:[...GYMS.map((g,i)=>({t:g[0],d:g[1],...card(!S.savedGym&&S.gym===i),pick:()=>set({gym:i,gear:null,savedGym:null,touched:true})})),
+                ...(S.gyms??[]).map(g=>({t:g.label,d:'Saved gym',...card(S.savedGym?.id===g.id),pick:()=>set({savedGym:g,gear:gymEquipment(g),touched:true})}))],
+            gearCheck:S.step===1?h(GymChecklist,{session:this.session,list:this.gear(),allowSave:true,onChange:(gear,g)=>set({gear,savedGym:g??null,touched:true})}):null,
             restoreTitle:'',restoreText:'',restoreRows:[],
-            doneTitle:'Now, your program',doneText:['New to lifting','Intermediate','Advanced'][S.exp]+' · '+GYMS[S.gym][0]+' · '+S.unit+'. Next, choose your schedule, supersets and barbell limit. You can edit everything before you create the plan.',
+            doneTitle:'Now, your program',doneText:['New to lifting','Intermediate','Advanced'][S.exp]+' · '+(S.savedGym?.label??GYMS[S.gym][0])+' · '+this.gear().length+' equipment types · '+S.unit+'. Next, choose your schedule, supersets and barbell limit. You can edit everything before you create the plan.',
             doneHref:'',doneCta:builderDraft.state?'Resume saved program draft':'Build my program',done:()=>this.finish(),
             back:()=>S.step>0&&set({step:S.step-1}),backFg:S.step>0?'var(--p)':'var(--ol)',
             // Restore and upgrade use the existing reviewed flows in Data and backup.
-            next:()=>{if(S.step===0&&S.path===0&&builderDraft.state){this.finish();return;}if(S.step===0&&S.path===3){this.ctx.go('ProgramLibrary',{tab:'1'});return;}if(S.step===0&&S.path>0){this.ctx.go('Data');return;}set({step:Math.min(2,S.step+1)});},
+            next:()=>{if(S.step===1&&!this.gear().length)return;if(S.step===0&&S.path===0&&builderDraft.state){this.finish();return;}if(S.step===0&&S.path===3){this.ctx.go('ProgramLibrary',{tab:'1'});return;}if(S.step===0&&S.path>0){this.ctx.go('Data');return;}set({step:Math.min(2,S.step+1)});},
             nextLbl:S.step===0&&S.path===3?'View templates':S.step===0&&S.path>0?'Open Data and backup':'Continue'
         };
     }

@@ -25,10 +25,39 @@ import {DetailBar,Scroll,Overline,Grp,Li,Note,Chips,Segmented,Button,OutlineButt
 import {manualProgramPrescriptionBounds,personalExerciseOrderEditable} from '../../rewrite-engine/prescription-policy.mjs';
 import {programRestEditable} from '../../rewrite-engine/plan-operations.mjs';
 import {planCustomCatalog} from '../../rewrite-engine/custom-exercise-catalog.mjs';
+import {catalogExerciseEligible} from '../../rewrite-engine/catalog-contract.mjs';
+import {EQUIP_LABEL} from './builder-equipment.js';
 import {EXERCISES} from '../../modules/next-engine/exercise-db.js';
 import {publicSplitName} from '../../modules/next-engine/method-policy.js';
 import {exerciseName,sessionTitle,METHODS,phaseTitle} from '../models/today.mjs';
 import {draftCovers,draftEntry,draftTarget,putProgramDraft,changeDraftScope,exactProgramEditDiff,programDraftSourceMatches,programDraftPreview,remainingProgramDrafts,programDayTimePreview,programReviewSourceMatches,exactProgramResetDiff,programScenarioSteps,exactProgramScenario} from '../models/program-editor-draft.mjs';
+
+function exerciseSearch(query,update,choices,screen){
+    const rows=choices.filter(x=>exerciseName(screen,x.exerciseId).toLowerCase().includes(query.toLowerCase().trim()));
+    return {rows,field:h('label',{style:{display:'grid',gap:6}},'Search eligible exercises · '+rows.length,
+        h('input',{type:'search',placeholder:'Exercise name',value:query,onChange:e=>update(e.target.value),
+            style:{background:'var(--sch)',color:'var(--os)',fontSize:16,borderRadius:16,padding:12,minHeight:48}}),
+        !rows.length&&h('small',null,'No matches. Try another name.'))};
+}
+function dayGear(week,dayId,plan){
+    return week.constructionLimits?.swapPolicy?.dayEquipment?.find(d=>d.dayId===dayId)?.equipment??plan?.preferences?.equipment;
+}
+function fitsSavedPlan(plan,choice,week,dayId){
+    const p=plan?.preferences,ex=EXERCISES.find(e=>e.id===choice.exerciseId);
+    const gear=dayGear(week,dayId,plan);if(!ex||!Array.isArray(gear))return true;
+    return catalogExerciseEligible(ex,new Set(gear),p?.allowBodyweight!==false,new Set(p?.excludedExerciseIds??[]));
+}
+function PlanRules({plan,day,catalog,week}){
+    const p={...plan.preferences,equipment:dayGear(week,day.dayId,plan)};
+    if(!p?.equipment?.length)return null;
+    const count=day.exercises.filter(e=>catalog.find(x=>x.id===e.exerciseId)?.flags?.barbell).length;
+    return h('details',{style:{background:'var(--scl)',padding:'0 14px',borderRadius:16,fontSize:14,lineHeight:1.5}},
+      h('summary',{style:{padding:'14px 0',fontWeight:700}},'Plan equipment · '+(p.equipment.includes('bands')?'Bands available':'No bands')),
+      h('div',null,p.equipment.map(k=>EQUIP_LABEL[k]??k).join(', ')),
+      h('p',null,[p.allowBodyweight===false?'No bodyweight':null,p.allowSupersets===false?'No supersets':null,
+        Number.isInteger(p.barbellCap)?count+' of '+p.barbellCap+' barbell movements today':null].filter(Boolean).join(' · ')),
+      h('p',null,'These are the rules saved with this plan. Changing your default gym leaves existing workouts intact.'));
+}
 
 const fmt=s=>Math.floor(s/60)+':'+String(s%60).padStart(2,'0');
 const words=r=>String(r??'').toLowerCase().replace(/_/g,' ');
@@ -273,6 +302,7 @@ export function ProgramEditorScreen({session,screen,onBack,onRefresh}){
                 'Something else updated this program while you were editing. Your edits are still here, but a changed source requires a fresh draft before saving.'),
             err&&h(Note,{tone:'ec',actions:[h(OutlineButton,{key:'x',onClick:()=>setErr('')},'Dismiss')]},err),
             result&&h(ResultCard,{result,onUndo:undo,onDone:()=>setResult(null)}),
+            h(PlanRules,{plan,day,catalog,week}),
             blocks.length>1&&h(Fragment,null,h(Overline,null,'Training block'),
                 h(Chips,{label:'Training block',value:block[0].blockId,onChange:id=>{if(draft.length||busy){setErr('Save or discard this block’s draft before switching blocks.');return;}setBlockId(id);setWi(0);setDi(0);setOpen(null);setSheet(null);},
                     options:blocks.map(ws=>({value:ws[0].blockId,label:phaseTitle(ws[0].phase)+' · weeks '+ws[0].absoluteWeek+'–'+ws.at(-1).absoluteWeek}))})),
@@ -408,7 +438,9 @@ function ReplaceSheet({session,screen,week,day,e,onClose,onDone}){
         if(r?.status!=='operation_review'){setMsg(exerciseName(screen,c.exerciseId)+': '+why(r?.reason));return;}setRv({r,c});};
     const accept=async()=>{const a=await session.acceptPlanSettings({accepted:true,fingerprint:rv.r.approvalFingerprint});
         if(a?.status==='transaction_committed')onDone(exerciseName(screen,e.exerciseId)+' → '+exerciseName(screen,rv.c.exerciseId),a);else setMsg('Not replaced: '+why(a?.reason));};
-    const name=exerciseName(screen,e.exerciseId),c=alt?.candidates??[];
+    const [query,update]=useState('');
+    const name=exerciseName(screen,e.exerciseId),c=(alt?.candidates??[]).filter(x=>fitsSavedPlan(screen.view?.plan,x,week,day.dayId));
+    const search=exerciseSearch(query,update,c,screen);
     if(rv){const diff=rv.r.proposal?.diff??[],weeks=diff.map(x=>x.week).filter(Boolean),dose=diff.flatMap(x=>x.doseComparison?.ledger??[]).filter(l=>l.delta&&l.id.startsWith('direct.'));
         return h(Sheet,{title:'Replace '+name+'?',onClose},
             h('p',null,exerciseName(screen,rv.c.exerciseId)+' takes its place'+(weeks.length?' in week'+(weeks.length>1?'s '+Math.min(...weeks)+'–'+Math.max(...weeks):' '+weeks[0]):'')+'. Sets stay '+rv.c.preservedWorkingSets+'.'),
@@ -420,7 +452,7 @@ function ReplaceSheet({session,screen,week,day,e,onClose,onDone}){
         !alt?h('p',null,'Finding alternatives…'):alt.status!=='swap_review_ready'?h(Note,null,'Can\'t replace here: '+why(alt.reason)):
         !c.length?h(Note,null,'No alternative trains the same muscles with your equipment.'):
         h(Fragment,null,h('div',{style:{fontSize:13,color:'var(--osv)'}},'Best match first. The replacement keeps the same sets in every unissued week of this block.'),
-            h(Grp,{label:'Alternatives'},c.slice(0,8).map(x=>h(Li,{key:x.exerciseId,role:'button',tabIndex:0,onClick:()=>void pick(x),'data-cand':x.exerciseId,
+            search.field,h(Grp,{label:'Alternatives'},search.rows.map(x=>h(Li,{key:x.exerciseId,role:'button',tabIndex:0,onClick:()=>void pick(x),'data-cand':x.exerciseId,
                 title:exerciseName(screen,x.exerciseId),sub:x.preservedWorkingSets+' sets · '+(x.history?.exposures?'done '+x.history.exposures+'× on this equipment':'new to you')})))),
         msg&&h(Note,{tone:'ec'},msg));
 }
@@ -463,7 +495,12 @@ function TopologySheet({session,screen,week,plan,onClose,onApply}){
     useEffect(()=>{let live=true;(async()=>{const s=await session.read();
         const r=await session.readProgramTopologyOptions({workspaceRevision:s.workspaceRevision,blockId:week.blockId});if(live)setO(r);})();return ()=>{live=false;};},[]);
     const ok=o?.status==='program_topology_options_ready',dname=id=>dayLabel(week,id);
-    const days=ok?o.days:[];
+    const [query,update]=useState('');
+    const days=ok?o.days.map(d=>{
+        const addCandidates=(d.addCandidates??[]).filter(x=>fitsSavedPlan(plan,x,week,d.dayId));
+        return {...d,addCandidates,canAdd:d.canAdd&&addCandidates.length>0};
+    }):[];
+    const search=exerciseSearch(query,v=>{update(v);setSets(null);},add?.addCandidates??[],screen);
     const any=days.some(d=>d.canAdd||d.slots?.some(x=>x.canRemove||x.destinations?.some(y=>y.eligible)));
     return h(Sheet,{title:'Add, move or remove',onClose},
         !o?h('p',{style:{color:'var(--osv)'}},'Checking what fits this block… this can take a few seconds.'):
@@ -476,9 +513,9 @@ function TopologySheet({session,screen,week,plan,onClose,onApply}){
                         trail:h('span',{style:{display:'flex',gap:6,flexWrap:'wrap',justifyContent:'flex-end'}},
                             ...mv.map(y=>h(OutlineButton,{key:y.dayId,onClick:()=>onApply(exerciseName(screen,x.exerciseId)+' moved to '+dname(y.dayId),y.topologyEdit),'data-topo-move':y.dayId},'Move to '+dname(y.dayId))),
                             x.canRemove&&h(OutlineButton,{key:'rm',onClick:()=>onApply(exerciseName(screen,x.exerciseId)+' removed',x.remove.topologyEdit),'data-topo-rm':''},'Remove'))})];}),
-                d.canAdd&&h(Li,{key:'add',role:'button',tabIndex:0,title:'Add an exercise',sub:d.addCandidates.length+' fit this day',onClick:()=>{setAdd(d);setSets(null);},'data-topo-add':d.dayId})])),
+                d.canAdd&&h(Li,{key:'add',role:'button',tabIndex:0,title:'Add an exercise',sub:d.addCandidates.length+' fit this day',onClick:()=>{setAdd(d);setSets(null);update("");},'data-topo-add':d.dayId})])),
             add&&h(Fragment,null,h(Overline,null,'Add to '+dname(add.dayId)),
-                h(Grp,{label:'Exercises that fit'},add.addCandidates.slice(0,30).map(c=>h(Li,{key:c.slotId,role:'button',tabIndex:0,'data-topo-cand':c.exerciseId,
+                search.field,h(Grp,{label:'Exercises that fit'},search.rows.map(c=>h(Li,{key:c.slotId,role:'button',tabIndex:0,'data-topo-cand':c.exerciseId,
                     title:exerciseName(screen,c.exerciseId),sub:c.allowedSets.length===1?c.allowedSets[0]+' sets':c.allowedSets.join(' / ')+' sets',
                     trail:sets?.slotId===c.slotId?h('span',{style:{color:'var(--p)',fontWeight:800}},'✓'):null,
                     onClick:()=>setSets({slotId:c.slotId,exerciseId:c.exerciseId,n:c.allowedSets[0],allowed:c.allowedSets})}))),

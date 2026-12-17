@@ -22,9 +22,26 @@ export function blocksSummary(blocks){
 const endDate=(today,weeks)=>{const t=new Date((today??new Date().toISOString().slice(0,10))+'T12:00:00Z');t.setUTCDate(t.getUTCDate()+weeks*7);
     return t.toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric',timeZone:'UTC'});};
 
-export function CycleEditorScreen({screen,defaults,onBack}){
+export function Timeline({blocks,choose}){
+    let at=1;
+    const colors=['var(--p)','var(--osv)','var(--os)'];
+    return h('section',{'aria-label':'Cycle timeline',style:{display:'grid',gap:6,background:'var(--scl)',borderRadius:20,padding:14}},
+        h('strong',null,'Cycle timeline'),
+        h('div',{'aria-hidden':true,style:{display:'flex',gap:3,height:12,margin:'6px 0'}},blocks.flatMap((b,i)=>[
+            h('span',{key:i,style:{flex:b.weeks,borderRadius:6,background:colors[i%3]}}),
+            b.deload&&h('span',{key:'rest'+i,style:{flex:1,borderRadius:6,background:'var(--ov)'}})])),
+        blocks.map((b,i)=>{
+            const first=at,last=first+b.weeks-1;at=last+1+(b.deload?1:0);
+            const loading=['strength_accumulation','intensification','peak'].includes(b.phase)?
+                (b.strengthStyle??builderDraft.adv?.strengthStyle??'top_backoff')==='straight_curve'?'Straight sets':'Top set + back-off':'Phase rep targets';
+            return h('button',{key:i,onClick:()=>choose(i),style:{display:'grid',gap:4,textAlign:'left',background:'transparent',color:'var(--os)',padding:'9px 0',minHeight:54,borderLeft:'4px solid '+colors[i%3],paddingLeft:10}},
+                h('strong',null,'Weeks '+first+'–'+last+' · '+goalName(b.phase)+' ›'),
+                h('span',null,loading+(b.deload?' · Deload week '+(last+1):'')));
+        }));
+}
+export function CycleEditorScreen({screen,defaults,onBack,initialBlock}){
     const [blocks,setBlocks]=useState(()=>builderDraft.blocks??defaults??[{phase:'hypertrophy_accumulation',weeks:5,deload:true},{phase:'strength_accumulation',weeks:4,deload:false}]);
-    const [open,setOpen]=useState(null);
+    const [open,setOpen]=useState(()=>Number.isInteger(initialBlock)&&blocks[initialBlock]?initialBlock:null);
     const flat=flattenBlocks(blocks),weeks=flat.reduce((n,p)=>n+p.weeks,0);
     const problems=[flat.length>8&&'At most 8 blocks, counting deload weeks ('+flat.length+' now). Remove a block or a deload.',
         weeks>104&&'At most 104 weeks in total ('+weeks+' now).'].filter(Boolean);
@@ -35,7 +52,7 @@ export function CycleEditorScreen({screen,defaults,onBack}){
     return h('div',{className:'nx-screen'},
         h(DetailBar,{title:'Blocks',sub:'Custom cycle · '+blocksSummary(blocks),onBack}),
         h(Scroll,null,
-            h(Grp,{label:'In order'},blocks.map((x,i)=>h(Li,{key:i,role:'button',tabIndex:0,'data-block':i,onClick:()=>setOpen(i),
+            h(Timeline,{blocks,choose:setOpen}),h(Grp,{label:'In order'},blocks.map((x,i)=>h(Li,{key:i,role:'button',tabIndex:0,'data-block':i,onClick:()=>setOpen(i),
                 title:h('span',null,h('span',{className:'num',style:{display:'inline-block',minWidth:24,color:'var(--osv)'}},String(i+1)),goalName(x.phase)),
                 sub:x.weeks+' wk · '+(!['strength_accumulation','intensification','peak'].includes(x.phase)?'Phase rep targets':x.strengthStyle==='straight_curve'?'Straight sets':x.strengthStyle==='top_backoff'?'Top set + back-off':'Plan default')+(x.deload?' · deload week after':' · no deload')+(x.maximumAccessorySets!=null?' · accessories ≤'+x.maximumAccessorySets+' sets':'')}))),
             h('div',{style:{display:'flex',justifyContent:'space-between',fontSize:14,padding:'0 4px'}},h('span',null,'Total'),h('b',null,weeks+' weeks · ends '+endDate(screen.view?.calendar?.today,weeks))),

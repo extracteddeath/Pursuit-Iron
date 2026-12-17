@@ -4,7 +4,9 @@
 // Named methods (5/3/1, Texas, SBD …) set their own main lifts: read-only here.
 import {createElement as h,useState} from 'react';
 import {DetailBar,Scroll,Overline,Grp,Li,Note,Chips,Segmented,Button} from '../kit.js';
-import {builderDraft} from '../models/builder-draft.mjs';
+import {catalogExerciseEligible} from '../../rewrite-engine/catalog-contract.mjs';
+import {EXERCISES} from '../../modules/next-engine/exercise-db.js';
+import {builderDraft,ADV_DEFAULTS,EQUIPMENT_PRESETS} from '../models/builder-draft.mjs';
 import {LIFTS,IMPORTANCE,defaultLift,placeLifts} from '../models/strength-lifts.mjs';
 import {methodPolicyForSplit,publicSplitName} from '../../modules/next-engine/method-policy.js';
 
@@ -22,12 +24,20 @@ export function StrengthScreen({onBack}){
     const named=methodPolicyForSplit(S.split).mode==='pursuit_interpretation';
     const set=(k,o)=>{const next={...lifts,[k]:{...lifts[k],...o}};setLifts(next);builderDraft.lifts=next;};
     const plan=placeLifts(S.split,S.days,lifts),days=plan.days;
+    const A={...ADV_DEFAULTS,...builderDraft.adv},gear=new Set(builderDraft.equip?.list??EQUIPMENT_PRESETS[A.equipment].list);
+    const warnings=days.flatMap((d,i)=>{
+        const ex=plan.anchors.filter(a=>a.dayId===d.id).map(a=>EXERCISES.find(e=>e.id===a.exerciseId)).filter(Boolean);
+        const missing=ex.filter(e=>!catalogExerciseEligible(e,gear,A.allowBodyweight,new Set(A.excludedExerciseIds??[])));
+        return [ex.filter(e=>e.flags.barbell).length>A.barbellCap?'Day '+(i+1)+' exceeds the barbell limit of '+A.barbellCap+'. Change frequency or workout rules.':null,
+            missing.length?missing.map(e=>e.name).join(', ')+' unavailable on day '+(i+1)+'. Check equipment and exclusions.':null].filter(Boolean);
+    });
     const where=k=>(plan.byLift[k]??[]).map(id=>{const i=days.findIndex(d=>d.id===id);return dayName(days[i],i);}).join(' + ');
     const any=LIFTS.some(l=>lifts[l.key].on);
     const fitLine=LIFTS.filter(l=>plan.byLift[l.key]?.length).map(l=>l.name.toLowerCase()+' '+where(l.key)).join(', ');
     return h('div',{className:'nx-screen'},
         h(DetailBar,{title:'Strength lifts',sub:'Builder · '+publicSplitName(S.split)+' · '+S.days+' days',onBack}),
         h(Scroll,null,
+            !named&&warnings.map((w,i)=>h(Note,{key:i,tone:'ec'},w)),
             named?h(Note,{title:publicSplitName(S.split)+' sets its own main lifts'},'This method decides which lifts are trained heavy and on which day. Pick a general split to choose them yourself.'):
             [h('p',{key:'i',style:{margin:'0 4px',fontSize:14,color:'var(--osv)'}},'Pick which of the big four you train as main lifts. None are required.'),
             ...LIFTS.map(l=>{const c=lifts[l.key];

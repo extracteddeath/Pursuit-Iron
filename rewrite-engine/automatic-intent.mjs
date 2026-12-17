@@ -157,6 +157,10 @@ function quality(ex){
 // day. Exact named anchors bypass this pruning but still pass eligibility.
 // The construction kernel independently prohibits duplicate family visits.
 export function automaticVisits(input,phase,{compactRearDeltFallback=false,compactPullDoseFallback=false,compactCorePlacement=false,compactShoulderOnPush=false,distinctShoulderPatterns=false,compactCalfPlacement=null,personalPhaseSource=null}={}){
+    if(phase?.strengthStyle!==undefined){
+        if(!['top_backoff','straight_curve'].includes(phase.strengthStyle)||!['strength_accumulation','intensification','peak'].includes(phase.phase))return fail('INVALID_BLOCK_LOADING');
+        input={...input,strengthStyle:phase.strengthStyle};
+    }
     const catalog=input.catalog,days=input.days;
     if(!Array.isArray(catalog)||!Array.isArray(days)||!Array.isArray(phase.anchors)||
         !Array.isArray(input.excludedExerciseIds)||!Array.isArray(input.equipment)||
@@ -247,12 +251,16 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
     const alternatingShoulderAccessory=(ex,day)=>input.split==='upper_lower_alt'&&day.intent==='lower'&&
         !ex.flags.compound&&!ex.flags.barbell&&['front_delts','side_delts','rear_delts'].some(m=>ex.muscles[m]?.credit===1);
     const exact=new Map(),anchorGroups=new Set();
+    const spread=['spread_v2','spread_upper_v2'].includes(input.workloadPolicy)&&['ulppl','pplul'].includes(input.split);
+    const finisher=(ex,day)=>spread&&input.workloadPolicy==='spread_v2'&&['lower','legs'].includes(day.intent)&&
+        !ex.flags.compound&&!ex.flags.barbell&&ex.muscles.forearms?.credit===1;
     const usable=(ex,day)=>catalogExerciseEligible(ex,new Set(day.equipmentOverride??input.equipment),
         input.allowBodyweight,excluded)&&
         !(compactPull&&compactShoulderOnPush&&day.intent==='pull'&&!ex.flags.compound&&
             (ex.muscles.rear_delts?.credit===1||ex.muscles.side_delts?.credit===1))&&
         (matching(ex,input.split==='five31_beginner'?'strength_full':day.intent,input.allowTricepsOnLower)||
             sbdThreeDayAccessory(ex,day)||alternatingShoulderAccessory(ex,day)||
+            finisher(ex,day)||
             ((TIERED_WAVE_SCHEMES.includes(input.split)||input.split==='gzclp')&&phase.anchors.some(a=>a?.dayId===day.id&&a.exerciseId===ex.id&&a.percentage?.scheme===input.split&&a.percentage?.tier==='t2'))||
             (compactPpl&&day.intent==='pull'&&!ex.flags.compound&&
                 ((!compactCorePlacement&&ex.muscles.core?.credit===1)||(ex.movementFamily==='lateral_raise'&&ex.muscles.side_delts?.credit===1)))||
@@ -407,6 +415,7 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
                 !usable(ex,day)||anchorGroups.has(JSON.stringify([day.id,family(ex)])))continue;
             const row=visit(ex,day,0,alternatingShoulderAccessory(ex,day)?Math.min(3,phase.maximumAccessorySets??4):input.split==='texas'&&day.id===days[1].id?2:input.split==='texas'&&day.id===days[2].id?Math.min(3,phase.maximumAccessorySets??4):phase.maximumAccessorySets??4);
             if(!row)continue;
+            if(finisher(ex,day))row.balanceOnly=true;
             const personalKey=JSON.stringify([day.id,ex.id]),reservation=phasePersonal.get(personalKey);
             if(reservation){
                 if(row.id!==reservation.slotId||row.role!=='hypertrophy_isolation'||row.minimumVisitSets>reservation.sets||
@@ -427,6 +436,12 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
             const retained=rows.filter(keep);
             optional.push(...retained,...rows.filter(r=>!keep(r)).slice(0,Math.max(0,3-retained.length)));
         }
+    }
+    // Preserve the original shortlist and first-pass group. Flexion and
+    // the Y raise have different direct targets, so permit both on Push
+    // during the subsequent equal-dose redistribution.
+    if(spread){
+        for(const v of optional)if(['front-raise','cable-front-raise'].includes(v.exerciseId)&&v.exclusiveGroup==='vertical_press')v.exclusiveGroup='spread_shoulder_flexion';
     }
     if(phasePersonal.size!==reservedPersonal.size)return fail('PERSONAL_PHASE_DESTINATION_MEMBER_UNAVAILABLE');
     if(selectionFailure)return fail('PROGRESSION_SELECTION_UNRESOLVED',selectionFailure);
@@ -604,7 +619,7 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,comp
             Math.ceil(11000*1000/chestDirect.min):null;
         const chestMinimumCurve=chestMinimum!==null&&chestMinimum<=2000?
             curve(Math.ceil(chestMinimum*phaseCurve.entryPermille/phaseCurve.exitPermille),chestMinimum):null;
-        phases.push({id:p.id,phase:p.phase,weeks:p.weeks,days:input.days.map((d,i)=>({...d,...(input.split==='texas'&&i===1?{maxVisits:Math.min(d.maxVisits,6)}:input.split==='texas'&&i===2?{maxVisits:Math.min(d.maxVisits,8)}:{}),minVisits:d.minVisits??Math.min(d.maxVisits,d.intent==='full'?3:2),balanceWorkload:true})),
+        phases.push({id:p.id,phase:p.phase,weeks:p.weeks,days:input.days.map((d,i)=>({...d,...(input.split==='texas'&&i===1?{maxVisits:Math.min(d.maxVisits,6)}:input.split==='texas'&&i===2?{maxVisits:Math.min(d.maxVisits,8)}:{}),minVisits:d.minVisits??Math.min(d.maxVisits,d.intent==='full'?3:2),balanceWorkload:true,...(['spread_v2','spread_upper_v2'].includes(input.workloadPolicy)&&['ulppl','pplul'].includes(input.split)?{spreadWorkload:true}:{})})),
             visits:options.visits,doseCurve:phaseCurve,
             ...(alternate?{alternatingUpperLower:{policyVersion:ALTERNATING_UPPER_LOWER,visits:alternate.visits}}:{}),
             ...(['five_three_one','five31_beginner'].includes(input.split)&&!archivedSeedOnly?{terminalMainLiftDeload:input.split==='five31_beginner'?'named-531beg-deload-v1':'named-531-deload-v1'}:{}),

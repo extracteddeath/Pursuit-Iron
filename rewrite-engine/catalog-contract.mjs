@@ -145,7 +145,7 @@ export function catalogWeekContract(input){
             requiredSets:v.requiredSets,minimumVisitSets:v.minimumVisitSets,
             maximumSets:v.maximumSets,exclusiveGroup:v.exclusiveGroup,preference:v.preference,setupSeconds:v.setupSeconds,
             activeSeconds:v.activeSeconds,restSeconds:v.restSeconds,
-            balanceProtected:v.balanceProtected===true||v.progressionSelection?.source==='manual'||v.exposure!==undefined||v.percentage!==undefined||v.strengthStyle!==undefined,
+            ...(v.balanceOnly?{balanceOnly:true}:{}),balanceProtected:v.balanceProtected===true||v.progressionSelection?.source==='manual'||v.exposure!==undefined||v.percentage!==undefined||v.strengthStyle!==undefined,
             balanceContext:JSON.stringify([v.role??null,v.loadingMode??null,v.progressionSelection?.method??null,
                 [...new Set(day.equipmentOverride??input.equipment)].sort()]),
             extensionSeconds:technique?.extraSeconds??0,extensionCredits,
@@ -157,8 +157,8 @@ export function catalogWeekContract(input){
     const pairing=normalizePairs(input.pairs,options);
     if(pairing.status!=='pairs_ready')return refused(pairing.reason,pairing.detail);
     return {status:'ready_for_construction',omitted,contract:{
-        days:input.days.map(({id,maximumSeconds,overheadSeconds,minVisits,maxVisits,maxBarbellVisits,balanceWorkload})=>
-            ({id,maximumSeconds,overheadSeconds,...(minVisits!==undefined?{minVisits}:{}),maxVisits,maxBarbellVisits,...(balanceWorkload===true?{balanceWorkload}: {})})),
+        days:input.days.map(({id,maximumSeconds,overheadSeconds,minVisits,maxVisits,maxBarbellVisits,balanceWorkload,spreadWorkload})=>
+            ({id,maximumSeconds,overheadSeconds,...(minVisits!==undefined?{minVisits}:{}),maxVisits,maxBarbellVisits,...(spreadWorkload?{spreadWorkload:true}:{}),...(balanceWorkload===true?{balanceWorkload}: {})})),
         targets:[...input.targets.map(({id,min,preferred,max,weight})=>({id,min,preferred,max,weight})),...derivedTargets],
         options,pairs:input.pairs===undefined?undefined:structuredClone(input.pairs)
     }};

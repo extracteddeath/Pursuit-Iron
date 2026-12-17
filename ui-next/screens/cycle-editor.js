@@ -14,7 +14,7 @@ export const GOALS=[['foundation','Foundation','technique and base volume'],['hy
     ['intensification','Intensification','heavy, lower volume'],['peak','Peak','sharpen for a test or meet'],['maintenance','Maintain','keep what you have, less time']];
 const LENS=[2,3,4,5,6,8,10,12];
 export const goalName=p=>GOALS.find(g=>g[0]===p)?.[1]??p;
-export const flattenBlocks=blocks=>blocks.flatMap(b=>[{phase:b.phase,weeks:b.weeks,...(b.maximumAccessorySets!=null?{maximumAccessorySets:b.maximumAccessorySets}:{})},...(b.deload?[{phase:'recovery',weeks:1}]:[])]);
+export const flattenBlocks=blocks=>blocks.flatMap(b=>[{phase:b.phase,weeks:b.weeks,...(b.strengthStyle?{strengthStyle:b.strengthStyle}:{}),...(b.maximumAccessorySets!=null?{maximumAccessorySets:b.maximumAccessorySets}:{})},...(b.deload?[{phase:'recovery',weeks:1}]:[])]);
 export function blocksSummary(blocks){
     const w=flattenBlocks(blocks).reduce((n,p)=>n+p.weeks,0),d=blocks.filter(b=>b.deload).length;
     return blocks.length+(blocks.length===1?' block':' blocks')+' · '+w+' weeks'+(d?' · '+d+(d===1?' deload':' deloads'):'');
@@ -37,7 +37,7 @@ export function CycleEditorScreen({screen,defaults,onBack}){
         h(Scroll,null,
             h(Grp,{label:'In order'},blocks.map((x,i)=>h(Li,{key:i,role:'button',tabIndex:0,'data-block':i,onClick:()=>setOpen(i),
                 title:h('span',null,h('span',{className:'num',style:{display:'inline-block',minWidth:24,color:'var(--osv)'}},String(i+1)),goalName(x.phase)),
-                sub:x.weeks+' wk'+(x.deload?' · deload week after':' · no deload')+(x.maximumAccessorySets!=null?' · accessories ≤'+x.maximumAccessorySets+' sets':'')}))),
+                sub:x.weeks+' wk · '+(!['strength_accumulation','intensification','peak'].includes(x.phase)?'Phase rep targets':x.strengthStyle==='straight_curve'?'Straight sets':x.strengthStyle==='top_backoff'?'Top set + back-off':'Plan default')+(x.deload?' · deload week after':' · no deload')+(x.maximumAccessorySets!=null?' · accessories ≤'+x.maximumAccessorySets+' sets':'')}))),
             h('div',{style:{display:'flex',justifyContent:'space-between',fontSize:14,padding:'0 4px'}},h('span',null,'Total'),h('b',null,weeks+' weeks · ends '+endDate(screen.view?.calendar?.today,weeks))),
             problems.map((p,i)=>h(Note,{key:i,tone:'ec'},p)),
             h(OutlineButton,{disabled:blocks.length>=8,onClick:()=>{save([...blocks,{phase:'strength_accumulation',weeks:4,deload:false}]);setOpen(blocks.length);},'data-add-block':''},'Add block'),
@@ -45,8 +45,11 @@ export function CycleEditorScreen({screen,defaults,onBack}){
             h(Button,{kind:'filled',full:true,disabled:problems.length>0,onClick:onBack},'Done')),
         b&&h(Sheet,{title:'Block '+(open+1),onClose:()=>setOpen(null)},
             h(Overline,null,'Goal'),
-            h(Chips,{label:'Goal',value:b.phase,onChange:v=>put(open,{phase:v}),options:GOALS.map(([v,t])=>({value:v,label:t}))}),
+            h(Chips,{label:'Goal',value:b.phase,onChange:v=>{const x={...b,phase:v};if(!['strength_accumulation','intensification','peak'].includes(v))delete x.strengthStyle;save(blocks.map((item,i)=>i===open?x:item))},options:GOALS.map(([v,t])=>({value:v,label:t}))}),
             h('div',{style:{fontSize:12,color:'var(--osv)'}},GOALS.find(g=>g[0]===b.phase)?.[2]),
+            h(Overline,null,'Main lifts in this block'),
+            ['strength_accumulation','intensification','peak'].includes(b.phase)?h(Chips,{label:'Block loading',value:b.strengthStyle??'default',onChange:v=>{const next={...b};if(v==='default')delete next.strengthStyle;else next.strengthStyle=v;save(blocks.map((x,i)=>i===open?next:x))},options:[{value:'default',label:'Plan default'},{value:'straight_curve',label:'Straight sets'},{value:'top_backoff',label:'Top set + back-off'}]}):h(Note,null,'Uses the block’s rep and effort targets. Top sets and back-offs do not apply here.'),
+            h(Note,null,(b.phase==='peak'?'Peak reduces main lifts to at most two sets per exposure. ':b.phase==='hypertrophy_accumulation'?'Hypertrophy builds volume across the block. ':'')+'Lighter exposures and deloads keep their own targets.'),
             h(Overline,null,'Length'),
             h(Chips,{label:'Length',value:b.weeks,onChange:v=>put(open,{weeks:v}),options:LENS.map(n=>({value:n,label:n+' wk'}))}),
             (b.phase==='hypertrophy_accumulation'||b.maximumAccessorySets!=null)&&h(Fragment,null,

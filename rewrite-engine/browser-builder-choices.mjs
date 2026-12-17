@@ -184,6 +184,7 @@ export function normalizeBuilderChoices(q){
         q.phases.some(p=>!BUILDER_PHASES.includes(p.phase)||!integer(p.weeks,1,104))||
         q.phases.reduce((n,p)=>n+p.weeks,0)>104||
         q.operation==='create_program'&&q.phases.length!==1)return fail('INVALID_BUILDER_CHOICES');
+    if(q.phases.some(p=>p.strengthStyle!==undefined&&(!['create_cycle','create_continuous'].includes(q.operation)||!['strength_accumulation','intensification','peak'].includes(p.phase)||!['straight_curve','top_backoff'].includes(p.strengthStyle)||!Array.isArray(q.anchors)||q.anchors.some(a=>a?.percentage))))return fail('INVALID_BLOCK_LOADING');
     if(q.maximumAccessorySets!==undefined&&(!integer(q.maximumAccessorySets,2,8)||q.operation!=='create_program'||
         q.phases.length!==1||q.phases[0].phase!=='hypertrophy_accumulation'||
         !['full_body','upper_lower','ppl','ulppl','pplul','custom'].includes(q.split)||
@@ -284,7 +285,9 @@ export function normalizeBuilderChoices(q){
         personalExerciseIds.length&&(q.operation==='create_continuous'&&(!['manual','hypertrophy'].includes(q.goal)||q.phases.length!==1||q.automaticPairing&&q.automaticPairing!=='none')||
             !q.phases.some(p=>['foundation','hypertrophy_accumulation','mixed_accumulation'].includes(p.phase))))
         return fail('PERSONAL_EXERCISE_BUILDER_SCOPE_REQUIRED');
-    const preferences={name:q.name.trim(),split:q.split,days:q.count,minutes:q.minutes,experience:q.experience,
+    const workload=['ulppl','pplul'].includes(q.split)&&q.spreadSessions===true?
+        {workloadPolicy:q.forearmsOnLower===true?'spread_v2':'spread_upper_v2'}:{};
+    const preferences={...workload,name:q.name.trim(),split:q.split,days:q.count,minutes:q.minutes,experience:q.experience,
         ...(q.split==='custom'?{customDayIntents:[...q.customDayIntents]}:{}),
         ...(personalExerciseIds.length?{personalExerciseIds:[...personalExerciseIds]}:{}),
         ...(q.maximumAccessorySets!==undefined?{maximumAccessorySets:q.maximumAccessorySets}:{}),
@@ -300,12 +303,12 @@ export function normalizeBuilderChoices(q){
         ...(q.readinessMode!==undefined?{readinessMode:q.readinessMode}:{}),
         ...(q.liveAdjustmentEnabled!==undefined?{liveAdjustmentEnabled:q.liveAdjustmentEnabled}:{}),
         ...(q.adaptiveRestEnabled!==undefined?{adaptiveRestEnabled:q.adaptiveRestEnabled}:{})};
-    const input={athlete:{experience:q.experience,volumeApproach:q.volumeApproach,musclePriorities:structuredClone(q.musclePriorities),
+    const input={...workload,athlete:{experience:q.experience,volumeApproach:q.volumeApproach,musclePriorities:structuredClone(q.musclePriorities),
         ...(reviewedDoseBounds?{reviewedDoseBounds:structuredClone(reviewedDoseBounds)}:{})},
         split:q.split,days,equipment:[...q.equipment],allowBodyweight:q.allowBodyweight,
         allowTricepsOnLower:q.allowTricepsOnLower,allowSupersets:q.allowSupersets,
         excludedExerciseIds:[...q.excludedExerciseIds],strengthExposureMode:'auto',strengthStyle:q.strengthStyle,
-        phases:q.phases.map((p,i)=>({id:'block'+i,phase:p.phase,weeks:p.weeks,
+        phases:q.phases.map((p,i)=>({id:'block'+i,phase:p.phase,weeks:p.weeks,...(p.strengthStyle?{strengthStyle:p.strengthStyle}:{}),
             maximumAccessorySets:p.maximumAccessorySets??q.maximumAccessorySets??(q.volumeApproach==='high_volume'?5:4),
             ...(q.directSessionCaps!==undefined?{directSessionCaps:structuredClone(q.directSessionCaps)}:{}),
             ...(q.weeklyVolumeRamp!==undefined?{weeklyVolumeRamp:q.weeklyVolumeRamp}:{}),

@@ -21,7 +21,7 @@ function normalize(input){
     const days=input.days.map(d=>d&&({
         id:d.id,maximumSeconds:d.maximumSeconds,overheadSeconds:d.overheadSeconds,
         minVisits:d.minVisits??0,maxVisits:d.maxVisits,maxBarbellVisits:d.maxBarbellVisits,
-        balanceWorkload:d.balanceWorkload===true
+        balanceWorkload:d.balanceWorkload===true,spreadWorkload:d.spreadWorkload===true
     }));
     const targets=input.targets.map(t=>t&&({
         id:t.id,min:t.min,preferred:t.preferred,max:t.max,weight:t.weight
@@ -56,7 +56,7 @@ function normalize(input){
         options.push({id:o.id,exerciseId:o.exerciseId,dayId:o.dayId,barbell:o.barbell,
             minimumVisitSets:o.minimumVisitSets,maximumSets:o.maximumSets,
             requiredSets:o.requiredSets,exclusiveGroup:o.exclusiveGroup,preference:o.preference??0,retained:o.retained===true,balanceProtected:o.balanceProtected===true,
-            balanceContext:o.balanceContext??null,setupSeconds:o.setupSeconds,
+            balanceOnly:o.balanceOnly===true,balanceContext:o.balanceContext??null,setupSeconds:o.setupSeconds,
             activeSeconds:o.activeSeconds,restSeconds:o.restSeconds,credits:entries,
             extensionSeconds:o.extensionSeconds??0,extensionCredits});
     }
@@ -404,12 +404,16 @@ function balanceWorkload(input,model,result){
         const key=JSON.stringify([o.exerciseId,o.credits.filter(([id])=>!windowCaps.has(id)),o.balanceContext]);
         const group=groups.get(key)??[];group.push(o);groups.set(key,group);
     }
+    const spread=days.every(d=>d.spreadWorkload);
     const counts=new Map(result.proposal.rows.map(r=>[r.optionId,r.sets]));
     const n=o=>counts.get(o.id)??0;
     const states=new Map(days.map(d=>[d.id,{...d,seconds:result.proposal.audit.days.find(a=>a.dayId===d.id).seconds,
         active:new Set(options.filter(o=>o.dayId===d.id&&n(o)>0).map(o=>o.id))}]));
     const byId=new Map(options.map(o=>[o.id,o]));
-    const score=(d,seconds)=>((seconds-d.overheadSeconds)/Math.max(1,d.maximumSeconds-d.overheadSeconds))**2;
+    // Normalize working sets to a 24-set reference alongside clock use.
+    // This is a ranking weight, never a volume floor or ceiling.
+    const score=(d,seconds,delta=0)=>(spread?((d.sets+delta)/24)**2:0)+((seconds-d.overheadSeconds)/Math.max(1,d.maximumSeconds-d.overheadSeconds))**2;
+    for(const d of states.values())d.sets=sum([...d.active].map(id=>counts.get(id)));
     const start=result.proposal.audit.days.map(d=>d.seconds);
     let moves=0;
     for(;moves<32;moves++){
@@ -437,7 +441,7 @@ function balanceWorkload(input,model,result){
                     // A split may introduce setup time; do not increase total
                     // session time. Prefer moves preserving previous visit IDs.
                     if(s+t>source.seconds+dest.seconds)continue;
-                    const gain=score(source,source.seconds)+score(dest,dest.seconds)-score(source,s)-score(dest,t);
+                    const gain=score(source,source.seconds)+score(dest,dest.seconds)-score(source,s,-k)-score(dest,t,k);
                     if(gain<=1e-9)continue;
                     const churn=(!after&&from.retained?1:0)+(!b?1:0);
                     if(!best||gain>best.gain+1e-9||(Math.abs(gain-best.gain)<=1e-9&&churn<best.churn))
@@ -450,7 +454,7 @@ function balanceWorkload(input,model,result){
         for(const [id,delta] of windowDelta)windowActual.set(id,windowActual.get(id)+delta*k);
         counts.set(from.id,after);counts.set(to.id,next);
         if(!after)source.active.delete(from.id);dest.active.add(to.id);
-        source.seconds=s;dest.seconds=t;
+        source.seconds=s;dest.seconds=t;source.sets-=k;dest.sets+=k;
     }
     if(!moves)return result;
     const rows=options.filter(o=>n(o)>0).map(o=>({optionId:o.id,sets:n(o)}));
@@ -475,13 +479,15 @@ function constructCandidate(input,model,emphasis,reserveDays=false,onStranded,ti
     const dose=new Map(targets.map(t=>[t.id,0]));
     const targetById=new Map(targets.map(t=>[t.id,t]));
     let candidatesChecked=0,awards=0,workingSets=0;
+    const family=o=>o.exclusiveGroup==='spread_shoulder_flexion'&&days.every(d=>d.spreadWorkload)?'vertical_press':o.exclusiveGroup;
     function trial(o,n){
+        if(o.balanceOnly&&!o.requiredSets)return null;
         const before=counts.get(o.id),after=before+n,d=dayState.get(o.dayId);
         if(after>o.maximumSets||(before===0&&after<o.minimumVisitSets)||
             (input.capacityWorkingSetCap!==undefined&&workingSets+n>input.capacityWorkingSetCap))return null;
         const extra=cost(o,after)-cost(o,before);
         if(d.seconds+extra>d.maximumSeconds||
-            (before===0&&(d.visits>=d.maxVisits||(o.exclusiveGroup&&d.groups.has(o.exclusiveGroup))||
+            (before===0&&(d.visits>=d.maxVisits||(o.exclusiveGroup&&d.groups.has(family(o)))||
                 (o.barbell&&d.barbellVisits>=d.maxBarbellVisits))))return null;
         let minimumGain=0,preferredGain=0;
         for(const [key,credit] of o.credits){
@@ -508,7 +514,7 @@ function constructCandidate(input,model,emphasis,reserveDays=false,onStranded,ti
     }
     function award(a){
         const {o,n,extra}=a,old=counts.get(o.id),d=dayState.get(o.dayId);
-        if(!old){d.visits++;if(o.barbell)d.barbellVisits++;if(o.exclusiveGroup)d.groups.add(o.exclusiveGroup);}
+        if(!old){d.visits++;if(o.barbell)d.barbellVisits++;if(o.exclusiveGroup)d.groups.add(family(o));}
         counts.set(o.id,old+n);d.seconds+=extra;workingSets+=n;
         for(const [key,credit] of o.credits)dose.set(key,dose.get(key)+n*credit);
         if(!old)for(const [key,credit] of o.extensionCredits)dose.set(key,dose.get(key)+credit);

@@ -8,6 +8,34 @@
 // Units: the engine's durable preferred unit (profile event preferred_unit,
 // reviewed and accepted; #1336 item 22). Registered stock and logged units are
 // never converted.
+import {createElement as h} from 'react';
+const profileKey='pi:optional-profile:v1';
+export function readProfile(){
+    try{return JSON.parse(localStorage.getItem(profileKey))||{};}catch{return {};}
+}
+function profileForm(a){
+    const S=a.state, saved=readProfile();
+    const field=(k,label,opts={})=>h('label',{key:k,style:{display:'grid',gap:5,fontWeight:600}},label,
+        h('input',{name:k,defaultValue:saved[k]??'',autoComplete:'off',...opts,
+        style:{boxSizing:'border-box',width:'100%',padding:'13px 16px',borderRadius:16,border:'1px solid var(--ol)',color:'var(--os)',background:'var(--sch)',fontSize:16}}));
+    const button=(label,fn,primary=false)=>h('button',{type:fn?'button':'submit',onClick:fn,style:{padding:'14px 18px',fontSize:16,fontWeight:650,borderRadius:30,background:primary?'var(--p)':'var(--sch)',color:primary?'var(--op)':'var(--os)'}},label);
+    const editing=a.ctx.params?.profile==="1"; const finish=()=>editing?a.ctx.go("back"):a.setState({step:3,problem:''});
+    return h('form',{style:{display:'grid',gap:15},onSubmit:e=>{
+        e.preventDefault();
+        const p=Object.fromEntries([...new FormData(e.currentTarget)].map(([k,v])=>[k,v.trim()]).filter(([,v])=>v));
+        if(p.weight)p.unit=S.unit;
+        try{if(Object.keys(p).length)localStorage.setItem(profileKey,JSON.stringify(p));else localStorage.removeItem(profileKey);finish();}
+        catch{a.setState({problem:'Could not save this profile. You can skip it.'})}
+    }},h('h1',{className:'disp',style:{fontSize:28,margin:0}},'About you'),
+    h('div',{style:{lineHeight:1.45,color:'var(--osv)'}},'All fields are optional. Saved only in this browser, outside training backups. These details won’t change your plan or weight log.'),
+    field('name','Name',{maxLength:60}),field('gender','Gender',{maxLength:60,placeholder:'Describe in your own words'}),
+    field('age','Age in years',{type:'number',min:1,max:125,step:1,inputMode:'numeric'}),
+    field('weight','Body weight ('+S.unit+')',{type:'number',min:0.01,step:'any',inputMode:'decimal',defaultValue:saved.unit===S.unit?saved.weight??'':''}),
+    saved.weight&&saved.unit!==S.unit?h('div',null,'Saved weight is '+saved.weight+' '+saved.unit+'. Enter the new value or skip to keep it. Saving a blank field clears it.'):null,
+    S.problem?h('div',{role:'alert'},S.problem):null,button(editing?'Save profile':'Save and continue',null,true),
+    editing?button('Cancel',finish):button('Skip for now',finish),editing?null:button('Back',()=>a.setState({step:1})),
+    Object.keys(saved).length?button('Clear saved profile',()=>{try{localStorage.removeItem(profileKey);finish()}catch{a.setState({problem:'Could not clear profile.'})}}):null);
+}
 import {Adapter} from '../board.js';
 import {builderDraft,resetBuilderDraft} from '../models/builder-draft.mjs';
 
@@ -23,11 +51,11 @@ export async function savePreferredUnit(adapter,unit){
 const GYMS=[['Full gym','Barbells, machines, cables','full'],['Home gym','Rack, barbell, dumbbells','home'],['Dumbbells only','Adjustable or fixed','dumbbell']];
 
 export class OnboardingAdapter extends Adapter{
-    constructor(ctx){super(ctx);this.state={step:0,path:0,unit:readUnit(ctx.screen),exp:1,gym:0};}
+    constructor(ctx){super(ctx);this.state={step:ctx.params?.profile==='1'?2:0,path:0,unit:readUnit(ctx.screen),exp:1,gym:0};}
     finish(){
         if(builderDraft.state){this.ctx.go('Builder',{resume:'1'});return;}
         resetBuilderDraft();
-        builderDraft.state={step:1,kind:1,goal:0,exp:this.state.exp,days:4,len:60,split:'upper_lower',mus:{},review:null,msg:''};
+        builderDraft.state={step:0,fromSetup:true,kind:1,goal:0,exp:this.state.exp,days:4,len:60,split:'upper_lower',mus:{},review:null,msg:''};
         builderDraft.adv={equipment:GYMS[this.state.gym][2]};
         this.ctx.go('Builder',{resume:'1'});
     }
@@ -36,21 +64,21 @@ export class OnboardingAdapter extends Adapter{
         const seg=on=>({on:on?'true':'false',bg:on?'var(--s)':'transparent'});
         const card=on=>({on:on?'true':'false',r:on?'16px':'24px',bg:on?'var(--p)':'var(--scl)',fg:on?'var(--op)':'var(--os)'});
         return {
-            bars:[0,1,2].map(i=>i<=S.step?'var(--p)':'var(--schh)'),
-            s0:S.step===0,s1new:S.step===1,s1restore:false,s2:S.step===2,showFoot:S.step<2,
+            bars:[0,1,2,3].map(i=>i<=S.step?'var(--p)':'var(--schh)'),
+            s0:S.step===0,s1new:S.step===1,s1restore:false,profile:S.step===2?profileForm(this):null,s2:S.step===3,showFoot:S.step<2,
             // Choosing the unit here is the explicit consent; the engine reviews it first.
             units:['lb','kg'].map(t=>({t,...seg(S.unit===t),pick:async()=>{set({unit:t});if(!await savePreferredUnit(this,t))set({unit:readUnit(this.screen)});}})),
-            paths:[['Start fresh','Build a program from your goal, schedule and gym'],['Restore a backup','Bring back programs, history and settings from a file'],['Upgrade from the old app','Move your programs and history over; you review it first']]
+            paths:[builderDraft.state?['Resume saved program draft','Keep your choices and return to the builder']:['Start fresh','Build a program from your goal, schedule and gym'],['Restore a backup','Bring back programs, history and settings from a file'],['Import reference history','Use a compatible Pursuit CSV. Use the original app’s transfer review for original backups.']]
                 .map((p,i)=>({t:p[0],d:p[1],...card(S.path===i),pick:()=>set({path:i})})),
             exp:[['New to lifting','Under a year of consistent training'],['Intermediate','1–4 years; you know RIR and progression'],['Advanced','4+ years; progress takes planning']]
                 .map((e,i)=>({t:e[0],d:e[1],...card(S.exp===i),pick:()=>set({exp:i})})),
             gyms:GYMS.map((g,i)=>({t:g[0],d:g[1],...card(S.gym===i),pick:()=>set({gym:i})})),
             restoreTitle:'',restoreText:'',restoreRows:[],
-            doneTitle:'Now, your program',doneText:'Pick a goal, days and split. You review the exact sets and time before anything is created.',
+            doneTitle:'Now, your program',doneText:['New to lifting','Intermediate','Advanced'][S.exp]+' · '+GYMS[S.gym][0]+' · '+S.unit+'. Review the sets and time before creating your program.',
             doneHref:'',doneCta:builderDraft.state?'Resume saved program draft':'Build my program',done:()=>this.finish(),
             back:()=>S.step>0&&set({step:S.step-1}),backFg:S.step>0?'var(--p)':'var(--ol)',
             // Restore and upgrade use the existing reviewed flows in Data and backup.
-            next:()=>{if(S.step===0&&S.path>0){this.ctx.go('Data');return;}set({step:Math.min(2,S.step+1)});},
+            next:()=>{if(S.step===0&&S.path===0&&builderDraft.state){this.finish();return;}if(S.step===0&&S.path>0){this.ctx.go('Data');return;}set({step:Math.min(2,S.step+1)});},
             nextLbl:S.step===0&&S.path>0?'Open Data and backup':'Continue'
         };
     }

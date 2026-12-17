@@ -12,6 +12,7 @@ fun main(args: Array<String>) {
     check(projectRest(anchor.copy(bootId = ""), ClockSample("", 1000)) == RestProjection.ReviewRequired)
     check(projectRest(anchor, ClockSample("boot-a", Long.MAX_VALUE)) == RestProjection.ReviewRequired)
     println("IRON_NATIVE_REST_PROJECTION 8/8")
+    testWeeklyBalance(args[0]+".workload")
     testAlarmLifecycle()
     testFileAlarmAcknowledgements()
     testAlarmDelivery()

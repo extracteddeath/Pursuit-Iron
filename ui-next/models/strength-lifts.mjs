@@ -12,7 +12,7 @@ export const LIFTS=Object.freeze([
     {key:'squat',name:'Squat',main:'back_squat',extra:[['back_squat','Back'],['front-squat','Front'],['box-squat','Box']],
         fits:['full','lower','legs','limbs']},
     {key:'deadlift',name:'Deadlift',main:'conventional_deadlift',extra:[['conventional_deadlift','Conventional'],['sumo-dl','Sumo'],['rdl','Romanian']],
-        fits:['full','lower','legs','pull','back_day','limbs','glute']},
+        fits:['full','lower','legs','limbs','glute']},
     {key:'ohp',name:'Overhead press',main:'barbell_ohp',extra:[['barbell_ohp','Standing'],['seated-ohp','Seated'],['machine_ohp','Machine']],
         fits:['full','upper','push','shoulders','torso','shoulders_arms']}
 ]);

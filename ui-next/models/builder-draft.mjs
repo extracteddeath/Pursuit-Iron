@@ -5,7 +5,7 @@ export const builderDraft=holder.draft;
 export const resetBuilderDraft=()=>holder.reset();
 export const configureBuilderDraft=options=>holder.configure(options?openDefinitiveDraftStore(options):null);
 // Advanced fields map one-to-one onto normalizeBuilderChoices fields.
-export const ADV_DEFAULTS=Object.freeze({blockWeeks:null,volumeApproach:'balanced',barbellCap:2,allowSupersets:true,automaticPairing:'none',
+export const ADV_DEFAULTS=Object.freeze({spreadSessions:true,forearmsOnLower:true,blockWeeks:null,volumeApproach:'balanced',barbellCap:2,allowSupersets:true,automaticPairing:'none',
     allowBodyweight:true,allowTricepsOnLower:true,strengthStyle:'top_backoff',includeWarmups:true,equipment:'full',
     weeklyVolumeRamp:'standard',maximumAccessorySets:null,liveAdjustmentEnabled:false,adaptiveRestEnabled:false,readinessMode:'off'});
 export const EQUIPMENT_PRESETS=Object.freeze({

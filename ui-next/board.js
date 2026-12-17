@@ -72,5 +72,6 @@ export function BoardView({name,Adapter:A,ctx}){
     let vals;
     try{vals=ref.current.renderVals();}
     catch(e){console.error(e);return h('div',{style:{padding:24}},'This screen failed to render: '+String(e.message));}
+    if(vals.renderAdvanced)return vals.renderAdvanced(ref.current,vals);
     return mod.render({...vals,$go:(n,p)=>ctx.go(n,p)});
 }

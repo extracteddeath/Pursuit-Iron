@@ -690,3 +690,6 @@ for(const type of ['myo_reps','drop_set','lengthened_partials']){
 }
 writeFileSync(out+'.manual-receipts',manualReceipts.join('\n')+'\n');
 console.log('IRON_WEB_SCHEDULED_MANUAL_RECEIPTS',manualReceipts.length-1);
+
+import {exportWorkload} from './workload.mjs';
+exportWorkload(out+'.workload');

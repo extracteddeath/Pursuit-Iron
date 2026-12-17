@@ -5,7 +5,7 @@
 // device preferences in localStorage.
 import {Adapter} from '../board.js';
 import {readTheme} from '../theme.js';
-import {readUnit,savePreferredUnit} from './Onboarding.js';
+import {readProfile,readUnit,savePreferredUnit} from './Onboarding.js';
 import {exerciseName} from '../models/today.mjs';
 import {readStrengthSelected} from './StrengthStandards.js';
 
@@ -42,14 +42,16 @@ export class YouAdapter extends Adapter{
         const wr=weak&&st.selected?.find(x=>x.scope===weak.scope);
         const R=n=>Math.round(n);
         const stats3=[[stats?num(stats.n):'—','workouts'],[stats?num(stats.prs):'—',stats?.prs===1?'all-time PR':'all-time PRs'],[stats?String(stats.best)+(stats.best===1?' wk':' wks'):'—','best streak']];
+        const person=readProfile(),displayName=typeof person?.name==='string'&&person.name.trim()?person.name.trim().slice(0,60):'You';
         const rows=[
+            {t:'Personal details',v:'Edit',href:'Onboarding.dc.html?profile=1'},
             {t:'Bodyweight',v:bw?R(conv(bw.mass)*10)/10+' '+unit+' · '+new Date(bw.observedAt).toLocaleDateString('en-US',{weekday:'short'}):'Log',href:'Body.dc.html'},
             {t:'Gyms and equipment',v:gym?gym.label:'Set up',href:'Gyms.dc.html'},
             {t:'Injury journal',v:activeInj.length?activeInj.length+' active':'Nothing active',href:'Injuries.dc.html',fg:activeInj.length?'var(--err)':'var(--osv)'},
             {t:'Tools',v:'Plates, 1RM, RIR',href:'Tools.dc.html'}
         ].map((r,i)=>({fg:'var(--osv)',...r,line:i?'1px solid var(--schh)':'0'}));
         return {
-            initial:'Y',name:'You',youSub:[EXP[prefs.experience]??'',prefs.days?prefs.days+' days a week':'',unit].filter(Boolean).join(' · '),
+            initial:Array.from(displayName)[0].toUpperCase(),name:displayName,youSub:[EXP[prefs.experience]??'',prefs.days?prefs.days+' days a week':'',unit].filter(Boolean).join(' · '),
             stats:stats3.map(([v,l],i)=>({v,l,line:i?'1px solid var(--schh)':'0'})),
             scoreV:ready?String(R(st.overall)):'—',scoreDash:ready?(st.overall/100*182.2).toFixed(1)+' 182.2':'0 182.2',
             ringOp:ready?1:0,scoreAria:ready?'Strength Score '+R(st.overall)+' of 100':'Strength Score unavailable',

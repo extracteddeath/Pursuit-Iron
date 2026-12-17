@@ -11,7 +11,7 @@ const enumOf=(...values)=>v=>values.includes(v);
 const bool=v=>typeof v==='boolean';
 const id=v=>typeof v==='string'&&v.length>0&&v.length<=160&&!/[\x00-\x1f]/.test(v);
 const distinct=(a,check,max)=>Array.isArray(a)&&a.length<=max&&new Set(a).size===a.length&&a.every(check);
-const ADV={blockWeeks:v=>v===null||int(v,2,12),volumeApproach:enumOf('minimalist','balanced','high_volume'),
+const ADV={spreadSessions:bool,forearmsOnLower:bool,rotate:bool,strengthBlock:enumOf('straight_curve','top_backoff'),peakBlock:enumOf('straight_curve','top_backoff'),intenseBlock:enumOf('straight_curve','top_backoff'),blockWeeks:v=>v===null||int(v,2,12),volumeApproach:enumOf('minimalist','balanced','high_volume'),
     barbellCap:v=>int(v,0,6),allowSupersets:bool,automaticPairing:enumOf('none','ordered_sequence','superset'),
     allowBodyweight:bool,allowTricepsOnLower:bool,strengthStyle:enumOf('top_backoff','straight_curve'),includeWarmups:bool,
     equipment:enumOf('full','standard','home','dumbbell'),weeklyVolumeRamp:enumOf('standard','flat'),
@@ -24,19 +24,19 @@ export function copyDefinitiveIntent(d){
     if(!keys(d,['state','adv','lifts','equip','blocks'])||!record(d.state))return null;
     const {step,kind,goal,exp,days,len,split,mus}=d.state;
     if(!int(step,0,5)||!int(kind,0,2)||!int(goal,0,2)||!int(exp,0,2)||!int(days,2,6)||
-        ![40,60,75,90,120].includes(len)||!Object.hasOwn(BUILDER_SPLITS,split)||split==='custom'||!BUILDER_SPLITS[split].includes(days)||
+        ![40,60,75,90,120,150].includes(len)||!Object.hasOwn(BUILDER_SPLITS,split)||split==='custom'||!BUILDER_SPLITS[split].includes(days)||
         !record(mus)||!Object.entries(mus).every(([k,n])=>BUILDER_MUSCLES.includes(k)&&int(n,0,2)))return null;
     if(!keys(d.adv,Object.keys(ADV))||!Object.entries(d.adv).every(([k,v])=>ADV[k](v)))return null;
     if(d.lifts!==null&&(!keys(d.lifts,LIFTS.map(l=>l.key))||!Object.entries(d.lifts).every(([k,v])=>keys(v,['on','imp','n','variant'])&&
         bool(v.on)&&['priority','normal','maintain'].includes(v.imp)&&int(v.n,1,3)&&int(v.variant,0,LIFTS.find(l=>l.key===k).extra.length-1))))return null;
     if(d.equip!==null&&(!keys(d.equip,['source','key','label','list'])||!['gym','custom'].includes(d.equip.source)||
         !id(d.equip.key)||!id(d.equip.label)||!distinct(d.equip.list,x=>BUILDER_EQUIPMENT.includes(x),BUILDER_EQUIPMENT.length)))return null;
-    if(d.blocks!==null&&(!Array.isArray(d.blocks)||!int(d.blocks.length,1,8)||!d.blocks.every(b=>keys(b,['phase','weeks','deload','maximumAccessorySets'])&&
-        PHASES.includes(b.phase)&&int(b.weeks,2,12)&&bool(b.deload)&&
+    if(d.blocks!==null&&(!Array.isArray(d.blocks)||!int(d.blocks.length,1,8)||!d.blocks.every(b=>keys(b,['phase','weeks','deload','maximumAccessorySets','strengthStyle'])&&
+        (b.strengthStyle===undefined||['top_backoff','straight_curve'].includes(b.strengthStyle))&&PHASES.includes(b.phase)&&int(b.weeks,2,12)&&bool(b.deload)&&
         (!Object.hasOwn(b,'maximumAccessorySets')||b.maximumAccessorySets===null||int(b.maximumAccessorySets,2,8)))))return null;
     // Only whitelisted fields are serialized. Review/msg may exist in live
     // state but never survive a reload. Construction still needs fresh review.
-    return JSON.parse(JSON.stringify({state:{step,kind,goal,exp,days,len,split,mus},adv:d.adv,lifts:d.lifts,equip:d.equip,blocks:d.blocks}));
+    return JSON.parse(JSON.stringify({state:{step,kind,goal,exp,days,len,split,mus,...(d.state.fromSetup===true?{fromSetup:true}:{})},adv:d.adv,lifts:d.lifts,equip:d.equip,blocks:d.blocks}));
 }
 export function openDefinitiveDraftStore({scope,storage,guard=()=>true}={}){
     const permitted=()=>typeof scope==='string'&&scope.length>0&&scope.length<=256&&guard()===true;

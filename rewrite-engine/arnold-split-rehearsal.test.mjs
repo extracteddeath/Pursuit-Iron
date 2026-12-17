@@ -2,13 +2,17 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {compileAutomaticIntent,planAutomaticCycle,referenceAthleteBounds} from './automatic-intent.mjs';
-import {normalizeBuilderChoices,builderDays,editBuilderTopology,DEFAULT_BUILDER_EQUIPMENT} from './browser-builder-choices.mjs';
+import {normalizeBuilderChoices,builderDays,editBuilderTopology} from './browser-builder-choices.mjs';
 import {openBuilderDraftStore} from './browser-builder-draft.mjs';
 import {reviewPlanOperation,applyPlanOperation,restoreSavedConstruction,fingerprint} from './plan-operations.mjs';
 import {reviewGymRegistryUpdate,applyGymRegistryUpdate,reviewGymBinding} from './gym-registry.mjs';
 import {calendarToday} from './training-calendar.mjs';
 import {startScheduledWorkout,applyScheduledWorkoutEvent} from './scheduled-workout.mjs';
 import {restoreWorkout,workoutReceipts} from './session-runtime.mjs';
+
+// The historical 54-workout benchmark includes bands. Freeze its physical
+// inventory independently of changes to new users' onboarding presets.
+const ARNOLD_TEST_GYM=Object.freeze(['barbell','bench','rack','dumbbell','machine','cable','smith','inclinebench','leg_press','bands']);
 
 // New topology, never an original seed or approximate PPL substitution.
 test('Arnold exact six day high volume canonical candidate',()=>{
@@ -55,7 +59,7 @@ test('Arnold exact six day high volume canonical candidate',()=>{
 
 test('Arnold durable six day builder and actual scheduled execution',async()=>{
     const intents=['chest_back','shoulders_arms','legs','chest_back','shoulders_arms','legs'];
-    const equipment=[...DEFAULT_BUILDER_EQUIPMENT],canonical=await fingerprint(EXERCISES);
+    const equipment=[...ARNOLD_TEST_GYM],canonical=await fingerprint(EXERCISES);
     const q={name:'Arnold Split — 6 day',operation:'create_program',preset:'guided',goal:'manual',experience:'advanced',volumeApproach:'high_volume',
         split:'arnold',count:6,minutes:90,barbellCap:2,automaticPairing:'none',strengthStyle:'top_backoff',equipment,
         musclePriorities:{},allowBodyweight:false,allowTricepsOnLower:false,allowSupersets:false,includeWarmups:true,liveAdjustmentEnabled:false,
@@ -221,7 +225,7 @@ test('Arnold high-volume bench squat incline powerbuilding combination',async()=
             {dayId:'d6',exerciseId:'back_squat',sets:3,role:'primary_strength'}];
     const q={name:'Advanced Arnold powerbuilding rehearsal',operation:'create_cycle',preset:'guided',goal:'manual',
         experience:'advanced',volumeApproach:'high_volume',split:'arnold',count:6,minutes:120,barbellCap:2,
-        automaticPairing:'none',strengthStyle:'top_backoff',equipment:[...DEFAULT_BUILDER_EQUIPMENT],
+        automaticPairing:'none',strengthStyle:'top_backoff',equipment:[...ARNOLD_TEST_GYM],
         musclePriorities:{chest:'high',biceps:'high',triceps:'specialization',traps:'high',forearms:'high'},
         allowBodyweight:false,allowTricepsOnLower:false,allowSupersets:false,includeWarmups:true,liveAdjustmentEnabled:false,
         adaptiveRestEnabled:false,excludedExerciseIds:['conventional_deadlift','barbell_ohp'],

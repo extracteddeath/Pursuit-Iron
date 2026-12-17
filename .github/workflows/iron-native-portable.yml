@@ -3,6 +3,7 @@ on:
   push:
     branches: ['draft/m3e-numeric-history-after-b926']
     paths:
+      - 'ci/m3e-milestone.json'
       - 'native-portable/**'
       - 'rewrite-engine/workout-clock.mjs'
       - 'rewrite-engine/session-runtime.mjs'

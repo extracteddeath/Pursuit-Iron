@@ -3,6 +3,15 @@ import java.io.File
 
 fun testWeeklyBalance(path:String){
     testBuilderReview()
+    val setupCases=File(path+".setups").readLines()
+    check(setupCases.size==3)
+    for(line in setupCases){
+        val (id,alternatives,available,expected)=line.split('\t')
+        val exercise=GuidedBuilder.Exercise(id,alternatives.split('|').map{it.split(',').toSet()},false,false,emptySet())
+        val gym=GuidedBuilder.Gym(available.split(',').toSet(),BuilderReview.WorkoutRules(1,false,false))
+        check(runCatching{gym.confirmSession(listOf(exercise),false)}.isSuccess==expected.toBooleanStrict())
+    }
+    println("IRON_BUILDER_SETUP_DIFFERENTIAL 3/3 reviewed catalog setups")
     val weeks=File(path).readLines().joinToString("\n").split(Regex("(?m)^W\\t")).drop(1)
     check(weeks.size==6)
     weeks.forEachIndexed { i,raw ->

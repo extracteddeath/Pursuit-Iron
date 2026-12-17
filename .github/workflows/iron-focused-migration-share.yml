@@ -3,6 +3,8 @@ on:
   push:
     branches: ['draft/m3e-numeric-history-after-b926']
     paths:
+      - 'ci/m3e-milestone.json'
+      - 'verification/m3e-recap-history-browser-test.mjs'
       - '.github/workflows/iron-focused-migration-share.yml'
       - 'rewrite-engine/plan-gym-coverage-pilot.mjs'
       - 'rewrite-engine/plan-gym-coverage.test.mjs'

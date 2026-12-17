@@ -18,3 +18,5 @@ Historical successful 49419334522 / job 152158553365: runner log 01:12:13.016 to
 Exact source selector inspection: manual-amplifier test-only selects 3/16 gates (81.25% fewer), training-max test-only selects 5 including unfiltered direct test, runtime and milestone select all 16, new test selects topology/syntax/direct test. All 16 old commands and 66 marker checks matched byte-for-byte.
 Development-only automatic_minor reuses the actual ten-workout boundary within one Node process, never cached consent/commit results or user data. Every consumer receives an independent deserialized copy, new fixture registry review remains actual. M3E_FIXTURE_SOURCE_TIMING logs build/reuse time; regression mutates one exported clone and proves fresh export fingerprint/bytes equal original.
 Compare exact new workflow durations and fixture markers against baseline after runners complete; do not claim measured runtime reduction until observed. Existing active workflows continue unchanged.
+
+Start each Codex pass at [CODEX-CHECKPOINT.md](../CODEX-CHECKPOINT.md) for the active objectives and exact-run report command.

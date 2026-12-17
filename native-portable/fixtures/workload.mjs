@@ -83,6 +83,14 @@ export function exportWorkload(file){
     assert(!ex.equipment.includes('bands'));
  }
  console.log('IRON_GYM_WEB no automatic bands, explicit opt-in and 11 weeks of gym eligibility passed');
+ // Compare real catalog setup alternatives through both Builder owners.
+ const row=catalog.find(e=>e.id==='chest_supported_row');
+ const setups=[row.equipment,...row.equipmentAlternatives];
+ const cases=[row.equipment,row.equipmentAlternatives[0],['dumbbell']];
+ const expected=cases.map(gear=>catalogExerciseEligible(row,new Set(gear),false,new Set()));
+ assert.deepEqual(expected,[true,true,false]);
+ writeFileSync(file+'.setups',cases.map((gear,i)=>[row.id,setups.map(s=>s.join(',')).join('|'),
+    gear.join(','),String(expected[i])].join('\t')).join('\n')+'\n');
  writeFileSync(file,lines.map(l=>l.join('\t')).join('\n')+'\n');
  console.log('IRON_WEB_WORKLOAD',after.map(sets));
 }

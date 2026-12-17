@@ -1035,20 +1035,25 @@ try{
             globalThis.__advancedBuilder={session,store,host,root,builderDraft,configureBuilderDraft,draftOptions,writes:()=>writes};
         });
         const host='#advanced-builder-mount';
-        await page.waitForFunction(()=>document.querySelector('#advanced-builder-mount')?.innerText.includes('Readiness review'),{timeout:30000});
-        const clickRow=async(name,button)=>page.evaluate(({name,button})=>{
-            const host=document.querySelector('#advanced-builder-mount');
-            const row=[...host.querySelectorAll('.li')].find(x=>x.querySelector('span > span')?.textContent.trim().replace(/CHANGED$/,'').trim()===name);
-            const el=[...(row?.querySelectorAll('button')??[])].find(x=>x.getAttribute('aria-label')===button||x.textContent.trim()===button);
-            if(!el)throw Error('Missing '+name+' / '+button);el.click();
-        },{name,button});
-        await clickRow('Readiness review','Off ▾');
-        await page.waitForFunction(()=>document.querySelector('#advanced-builder-mount')?.innerText.includes('Advisory ▾'));
-        await clickRow('Readiness review','Advisory ▾');
-        await clickRow('Lats','More');
-        await clickRow('Upper back','More');
+        async function disclose(selector){
+            const control=await page.waitForSelector(host+' '+selector);
+            const summary=await control.evaluateHandle(el=>el.closest('details').querySelector('summary'));
+            await summary.asElement().click();
+            await page.waitForSelector(host+' '+selector,{visible:true});
+        }
+        const readiness='select[aria-label="Readiness review"]';
+        await disclose(readiness);
+        assert.equal(await page.$eval(host+' '+readiness,el=>el.value),'off');
+        for(const mode of ['advisory','review']){
+            await page.select(host+' '+readiness,mode);
+            await page.waitForFunction(mode=>globalThis.__advancedBuilder.builderDraft.adv.readinessMode===mode,{},mode);
+        }
+        const lats='button[aria-label="Increase Lats"]',upper='button[aria-label="Increase Upper back"]';
+        await disclose(lats);
+        await page.click(host+' '+lats);
+        await page.click(host+' '+upper);
         await page.waitForFunction(()=>globalThis.__advancedBuilder.builderDraft.adv.directMinimumSets?.upper_back===2);
-        await clickRow('Upper back','More');
+        await page.click(host+' '+upper);
         await page.waitForFunction(()=>globalThis.__advancedBuilder.builderDraft.adv.directMinimumSets?.upper_back===3);
         await page.evaluate(()=>globalThis.__nx.go('CycleEditor'));
         await page.waitForSelector(host+' [data-block="0"]');

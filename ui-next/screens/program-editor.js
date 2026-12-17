@@ -47,6 +47,35 @@ function fitsSavedPlan(plan,choice,week,dayId){
     const gear=dayGear(week,dayId,plan);if(!ex||!Array.isArray(gear))return true;
     return catalogExerciseEligible(ex,new Set(gear),p?.allowBodyweight!==false,new Set(p?.excludedExerciseIds??[]));
 }
+function SessionGymPreview({session,screen,plan,week,day}){
+    const [result,setResult]=useState(null);
+    const [busy,setBusy]=useState(false);
+    async function compare(){
+        setBusy(true);
+        try{
+            const report=await session.readPlanGymCoverage({workspaceRevision:screen.workspaceRevision,weekId:week.id});
+            setResult(report.status==='plan_gym_coverage_ready'&&report.planId===plan.id&&
+                report.planRevision===plan.revision&&report.weekId===week.id?report:null);
+            if(report.status!=='plan_gym_coverage_ready')setResult({unavailable:true});
+        }catch{setResult({unavailable:true});}finally{setBusy(false);}
+    }
+    const seconds=week.audit?.days?.find(d=>d.dayId===day.dayId)?.seconds;
+    const states={registered:'Registered setup',confirm_loads:'Confirm stock',setup_required:'Set up equipment',stock_incompatible:'Review incompatible stock'};
+    return h('section',null,h(OutlineButton,{disabled:busy,onClick:compare},busy?'Checking gyms…':'Compare saved gyms for this day'),
+        result?.unavailable?h('p',null,'Refresh Program to review the current plan.'):null,
+        result?.gyms&&h('div',null,h('p',null,'Current prescription'+(Number.isFinite(seconds)?' · '+fmt(seconds)+' planned':'')+
+            '. Destination time needs review. Confirm equipment and loads before starting.'),
+            result.noRegisteredGym?h('p',null,'No saved gym is available.'):null,
+            ...result.gyms.map(gym=>{
+                const coverage=gym.days.find(d=>d.dayId===day.dayId);
+                if(!coverage)return null;
+                return h('details',{key:gym.gymId},h('summary',null,gym.gymLabel+(gym.isDefault?' (default)':'')+' · '+coverage.workingSets+' planned sets'),
+                    h('ul',null,...coverage.rows.map(row=>h('li',{key:row.slotId},
+                        exerciseName(screen,row.exerciseId)+' · '+row.workingSets+' sets · '+states[row.state]+
+                        (row.setup?' · '+[row.setup.equipmentInstanceId,row.setup.attachmentId,row.setup.unit].filter(Boolean).join(' / '):'')))));
+            })));
+}
+
 function PlanRules({plan,day,catalog,week}){
     const p={...plan.preferences,equipment:dayGear(week,day.dayId,plan)};
     if(!p?.equipment?.length)return null;
@@ -303,6 +332,7 @@ export function ProgramEditorScreen({session,screen,onBack,onRefresh}){
             err&&h(Note,{tone:'ec',actions:[h(OutlineButton,{key:'x',onClick:()=>setErr('')},'Dismiss')]},err),
             result&&h(ResultCard,{result,onUndo:undo,onDone:()=>setResult(null)}),
             h(PlanRules,{plan,day,catalog,week}),
+            h(SessionGymPreview,{key:JSON.stringify([plan.id,plan.revision,week.id,day.dayId,screen.workspaceRevision]),session,screen,plan,week,day}),
             blocks.length>1&&h(Fragment,null,h(Overline,null,'Training block'),
                 h(Chips,{label:'Training block',value:block[0].blockId,onChange:id=>{if(draft.length||busy){setErr('Save or discard this block’s draft before switching blocks.');return;}setBlockId(id);setWi(0);setDi(0);setOpen(null);setSheet(null);},
                     options:blocks.map(ws=>({value:ws[0].blockId,label:phaseTitle(ws[0].phase)+' · weeks '+ws[0].absoluteWeek+'–'+ws.at(-1).absoluteWeek}))})),

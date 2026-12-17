@@ -1,6 +1,6 @@
 // Actual constructed plan + reviewed gym registry; same pure local contract
 // used by browser and future native callers, with no network dependency.
-import {construction,preferences,accept} from './volume-experiment-pilot.mjs';
+import {construction,preferences,accept,completeVolumeFixtureWorkout} from './volume-experiment-pilot.mjs';
 import {reviewPlanOperation,fingerprint} from './plan-operations.mjs';
 import {reviewGymRegistryUpdate,applyGymRegistryUpdate,reviewPlanGymCoverage} from './gym-registry.mjs';
 import {createBrowserTrainingController} from './browser-training-controller.mjs';
@@ -9,10 +9,12 @@ const assert=(condition,message)=>{if(!condition)throw Error(message);};
 export async function runPlanGymCoveragePilot(){
     const empty={revision:0,plans:[],history:[],coachingReceipts:[],finishedWorkouts:[],activeWorkout:null};
     const r=await reviewPlanOperation(empty,{operation:'create_cycle',expectedWorkspaceRevision:0,targetPolicyVersion:'rewrite-v1',
-        newPlanId:'gym-fit-pilot',preferences,construction:construction('gymfit',2),calendar:{},recordConstructionRecipe:true});
+        newPlanId:'p1',preferences,construction:construction('gymfit',2),calendar:{},recordConstructionRecipe:true});
     const made=await accept(empty,r);
     assert(made.status==='operation_applied_for_persistence','plan construction '+JSON.stringify(made));
-    const base=made.workspace;
+    const base=await completeVolumeFixtureWorkout(made.workspace,'2026-12-01','gym-fit-finished');
+    assert(base.finishedWorkouts.length===1&&base.coachingReceipts.length>0,'real completed predecessor');
+    const historical=JSON.stringify([base.finishedWorkouts,base.coachingReceipts,base.history]);
     const stock=(id,inventory)=>({id,label:id,inventory});
     const movement=(exerciseId,id,stockId)=>({exerciseId,defaultId:id,variants:[{id,label:id,stockId,active:true,attachments:['none'],defaultAttachmentId:'none'}]});
     const gym=(id,stocks,movements)=>({id,label:id,active:true,equipment:['dumbbell','cable'],stocks,movements});
@@ -31,7 +33,9 @@ export async function runPlanGymCoveragePilot(){
     assert(review.status==='gym_registry_review','registry review '+JSON.stringify(review));
     const saved=await applyGymRegistryUpdate(base,{request:change,review,approval:{accepted:true,fingerprint:review.approvalFingerprint}});
     assert(saved.status==='gym_registry_update_ready','registry save '+JSON.stringify(saved));
-    const w=JSON.parse(JSON.stringify(saved.workspace)),p=w.plans[0],q={workspaceRevision:w.revision,planId:p.id,planRevision:p.revision,weekId:p.weeks[0].id};
+    const w=JSON.parse(JSON.stringify(saved.workspace)),p=w.plans[0],q={workspaceRevision:w.revision,planId:p.id,planRevision:p.revision,weekId:p.weeks[1].id};
+    assert(JSON.stringify([w.finishedWorkouts,w.coachingReceipts,w.history])===historical,'historical receipt preservation');
+    assert(reviewPlanGymCoverage(w,{...q,weekId:p.weeks[0].id}).status==='plan_gym_coverage_unresolved','completed week refusal');
     const before=JSON.stringify(w);let writes=0;
     const controller=createBrowserTrainingController({read:async()=>structuredClone(w),compareAndSwap:async()=>{writes++;throw Error('Unexpected write');}});
     const result=await controller.readPlanGymCoverage(q),home=result.gyms?.find(g=>g.gymId==='home'),travel=result.gyms?.find(g=>g.gymId==='travel');
@@ -47,9 +51,9 @@ export async function runPlanGymCoveragePilot(){
     assert(JSON.stringify(reviewPlanGymCoverage(JSON.parse(before),q))===JSON.stringify(result),'cold exact');
     assert((await controller.readPlanGymCoverage({...q,workspaceRevision:q.workspaceRevision-1})).status==='plan_gym_coverage_unresolved','stale');
     assert(reviewPlanGymCoverage({...w,activeWorkout:{}},q).status==='plan_gym_coverage_unresolved','active');
-    const changed=structuredClone(w);changed.plans[0].weeks[0].sessions[0].exercises[0].sets=0;
+    const changed=structuredClone(w);changed.plans[0].weeks[1].sessions[0].exercises[0].sets=0;
     assert(reviewPlanGymCoverage(changed,q).status==='plan_gym_coverage_unresolved','invalid dose');
-    const positiveTamper=structuredClone(w);positiveTamper.plans[0].weeks[0].sessions[0].exercises[0].sets++;
+    const positiveTamper=structuredClone(w);positiveTamper.plans[0].weeks[1].sessions[0].exercises[0].sets++;
     assert(reviewPlanGymCoverage(positiveTamper,q).reason==='PLAN_GYM_COVERAGE_DOSE_AUDIT_MISMATCH','positive dose tamper');
     console.log('M3E_PLAN_GYM_ALTERNATE_BINDINGS',JSON.stringify({registeredAlternate:'C',archivedRefused:true,defaultStillDeferred:true,positiveDoseTamperRefused:true,mayAutoApply:false}));
     let reads=0;

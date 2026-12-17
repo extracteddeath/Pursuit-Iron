@@ -12,7 +12,8 @@ import {restoreWorkout,workoutReceipts} from './session-runtime.mjs';
 
 test('Garage Gym durable explicit pullup bar choice and scheduled first week',async()=>{
     const oldDefault=['barbell','bench','rack','dumbbell','machine','cable','smith','inclinebench','leg_press','bands'];
-    assert.deepEqual(DEFAULT_BUILDER_EQUIPMENT,oldDefault);
+    assert.deepEqual(DEFAULT_BUILDER_EQUIPMENT,oldDefault.filter(k=>k!=='bands'));
+    assert.equal(DEFAULT_BUILDER_EQUIPMENT.includes('pullup_bar'),false);
     assert.deepEqual(BUILDER_EQUIPMENT,[...oldDefault,'pullup_bar']);
     const canonical=await fingerprint(EXERCISES),audit=garageGymStarterAudit(EXERCISES);
     assert.ok(audit);
@@ -23,6 +24,12 @@ test('Garage Gym durable explicit pullup bar choice and scheduled first week',as
         phases:[{phase:'mixed_accumulation',weeks:4}],anchors:[{dayId:'d1',exerciseId:'barbell_row',sets:3,role:'primary_strength'},
             {dayId:'d2',exerciseId:'rdl',sets:3,role:'primary_strength'}]};
     const beforeChoices=structuredClone(q),storage={value:null,getItem(){return this.value;},setItem(k,v){this.value=v;},removeItem(){this.value=null;}};
+    // A saved equipment list still owns its original, explicit band selection.
+    const previous={choices:{...q,equipment:[...oldDefault]},lift:null,step:4};
+    assert.equal(openBuilderDraftStore({scope:'garage-fixture',storage}).write(previous),true);
+    const replay=openBuilderDraftStore({scope:'garage-fixture',storage}).read();
+    assert.deepEqual(replay,previous);
+    assert.deepEqual(normalizeBuilderChoices(replay.choices).input.equipment,oldDefault);
     const draft={choices:q,lift:null,step:4};
     assert.equal(openBuilderDraftStore({scope:'garage-fixture',storage}).write(draft),true);
     const restoredDraft=openBuilderDraftStore({scope:'garage-fixture',storage}).read();
@@ -62,7 +69,7 @@ test('Garage Gym durable explicit pullup bar choice and scheduled first week',as
         assert.equal(result.evidence?.workingSets,358);
     }
     assert.deepEqual(w,reconstructionBaseline);assert.deepEqual(q,beforeChoices);
-    console.log('M3E_GARAGE_GYM_DURABLE_CONSTRUCTION',JSON.stringify({actual:true,explicitPullupBar:true,oldDefaultsUnchanged:true,draftReplay:true,approvalRequired:true,
+    console.log('M3E_GARAGE_GYM_DURABLE_CONSTRUCTION',JSON.stringify({actual:true,explicitPullupBar:true,oldDefaultsUnchanged:true,newBandsOptIn:true,draftReplay:true,approvalRequired:true,
         exactRecipe:true,optimize:true,refresh:true,immutable:true,weeks:4,sessions:16,workingSets:358,weeklySets:[86,90,90,92]}));
     const ids=[...new Set(roster.map(e=>e.exerciseId))],stockFor=id=>lookup.get(id).flags.bodyweight?'zero':lookup.get(id).flags.barbell?'barbell':'dumbbell';
     const gym={id:'garage',label:'Synthetic garage setup',active:true,equipment:[...GARAGE_GYM_EQUIPMENT,'bodyweight'],

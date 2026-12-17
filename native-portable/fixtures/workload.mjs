@@ -82,6 +82,40 @@ export function exportWorkload(file){
     assert(catalogExerciseEligible(ex,new Set(stock),false,new Set()));
     assert(!ex.equipment.includes('bands'));
  }
+ // Select a real baseline accessory to exclude, reproducibly and without changing the baseline.
+ const seed=1729;
+ const candidates=[...new Set(clean[0].sessions.flatMap(day=>day.exercises)
+    .filter(e=>!anchors.some(a=>a.exerciseId===e.exerciseId)).map(e=>e.exerciseId))].sort();
+ const excluded=candidates[seed%candidates.length];
+ const phases=[{phase:'strength_accumulation',weeks:2,strengthStyle:'straight_curve'},
+    {phase:'peak',weeks:2,strengthStyle:'top_backoff'}];
+ const cap=75;
+ const reviewed=weeks({...fixed,operation:'create_cycle',equipment:stock,excludedExerciseIds:[excluded],
+    allowBodyweight:false,allowSupersets:false,barbellCap:1,minutes:cap,anchors,phases});
+ assert.equal(reviewed.length,4);
+ const records=[['CONFIG',seed,cap,excluded,stock.join(',')]];
+ for(const [index,week] of reviewed.entries()){
+    const phase=phases[Math.floor(index/2)];
+    assert.equal(week.phase,phase.phase);
+    assert.equal(week.audit.status,'pass');
+    assert.equal(week.sessions.length,5);
+    const ledger=week.audit.ledgers.filter(row=>row.id.startsWith('direct.'));
+    records.push(['WEEK',index+1,ledger.map(row=>row.id+'='+row.actual).join(',')]);
+    for(const session of week.sessions){
+       const seconds=week.audit.days.find(d=>d.dayId===session.dayId).seconds;
+       assert(seconds>0 && seconds<=cap*60);
+       records.push(['DAY',index+1,week.phase,session.dayId,seconds]);
+       for(const e of session.exercises){
+          const ex=catalog.find(x=>x.id===e.exerciseId);
+          assert(catalogExerciseEligible(ex,new Set(stock),false,new Set([excluded])));
+          const style=e.prescription.strengthScheme?.kind??(e.prescription.straightCurve?'straight_curve':'none');
+          if(e.exerciseId==='barbell_bench' && session.dayId==='d1')assert.equal(style,phase.strengthStyle);
+          records.push(['ROW',e.exerciseId,e.sets,[ex.equipment,...(ex.equipmentAlternatives??[])].map(x=>x.join(',')).join('|'),
+             +ex.flags.barbell,+ex.flags.bodyweight,style]);
+       }
+    }
+ }
+ writeFileSync(file+'.seeded',records.map(fields=>fields.join('\t')).join('\n')+'\n');
  console.log('IRON_GYM_WEB no automatic bands, explicit opt-in and 11 weeks of gym eligibility passed');
  // Compare real catalog setup alternatives through both Builder owners.
  const row=catalog.find(e=>e.id==='chest_supported_row');

@@ -3,6 +3,7 @@ import java.io.File
 
 fun testWeeklyBalance(path:String){
     testBuilderReview()
+    checkSeededWeeks(File(path+".seeded").readText())
     val setupCases=File(path+".setups").readLines()
     check(setupCases.size==3)
     for(line in setupCases){
@@ -28,4 +29,44 @@ fun testWeeklyBalance(path:String){
         check(WeeklyBalance.redistribute(days,slots.map{it.copy(locked=true)})==slots.associate{it.id to it.sets})
     }
     println("IRON_NATIVE_WORKLOAD 6/6 weeks, order, lock and duplicate checks passed")
+}
+
+private fun checkSeededWeeks(input:String){
+    val weeks=input.trimEnd().split("\nWEEK\t")
+    val config=weeks.first().split('\t')
+    check(config.take(3)==listOf("CONFIG","1729","75") && config[3].isNotBlank())
+    val cap=BuilderReview.Duration(config[2].toInt())
+    val gym=GuidedBuilder.Gym(config[4].split(',').toSet(),BuilderReview.WorkoutRules(1,false,false),setOf(config[3]))
+    val blocks=listOf(
+        BuilderReview.Block("strength_accumulation",BuilderReview.Style.STRAIGHT_CURVE),
+        BuilderReview.Block("peak",BuilderReview.Style.TOP_BACKOFF))
+    val timeline=GuidedBuilder.timeline(blocks.map{GuidedBuilder.Phase(it,2)},BuilderReview.Style.TOP_BACKOFF)
+    check(weeks.size==5)
+    for((index,week) in weeks.drop(1).withIndex()){
+        val number=index+1
+        val days=week.split("\nDAY\t")
+        val header=days.first().split('\t')
+        check(header.first().toInt()==number && days.size==6)
+        val ledger=header.last().split(',').associate{
+            val (id,actual)=it.split('=')
+            id to actual.toInt()
+        }
+        val segment=timeline.single{number in it.first..it.last}
+        val sessions=days.drop(1).mapIndexed{day,record->
+            val lines=record.lines()
+            val (weekId,phase,id,time)=lines.first().split('\t')
+            check(weekId.toInt()==number && phase==segment.phase && id=="d${day+1}")
+            val rows=lines.drop(1).map{it.split('\t')}
+            if(day==0)check(rows.single{it[1]=="barbell_bench"}.last()==segment.style!!.name.lowercase())
+            val exercises=rows.map{row->
+                check(row[0]=="ROW")
+                GuidedBuilder.Exercise(row[1],row[3].split('|').map{it.split(',').toSet()},
+                    row[4]=="1",row[5]=="1",emptySet())
+            }
+            gym.confirmSession(exercises,false)
+            BuilderReview.SessionReview(id,time.toInt(),rows.map{it[1] to it[2].toInt()})
+        }
+        BuilderReview.reviewWeek(cap,sessions,ledger)
+    }
+    println("IRON_SEEDED_BUILDER 1729: 4 weeks, 20 sessions reviewed")
 }

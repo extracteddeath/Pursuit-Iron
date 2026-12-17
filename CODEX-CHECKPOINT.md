@@ -15,7 +15,15 @@ For one run with at most 100 jobs, fetch at least two commits of history. Run fr
 gh api "repos/extracteddeath/Pursuit-Iron/actions/runs/$RUN/attempts/$ATTEMPT/jobs?per_page=100" |
   node ci/exact-impact.mjs "$SHA" "$RUN" "$ATTEMPT"
 ```
-The report validates job provenance and lists selected focused gates using the repository selector. Selection is an impact estimate, not proof those gates ran. Baseline: full-focused, 16 gates. Next: inspect the corrected head’s migration/share and Kotlin results before accepting CI parity. For subsequent investments, inventory existing seeded simulation, longitudinal fixtures and mutation checks, then measure one uncovered case before adding another suite.
+The report validates job provenance and lists selected focused gates using the repository selector. Selection is an impact estimate, not proof those gates ran. Baseline: full-focused, 16 gates.
+
+## Seeded Builder differential
+Parent 0124511e4aeb9f413e177bec6f39bcd1d2b3f61a had green runs 50173685199, 50173685228 and 50173685255. The impact selector still chose full-focused (16 gates). This pass ran the focused workload fixture locally.
+
+Seed 1729 excluded machine-row from a real baseline roster. Web constructed two Strength and two Peak weeks, five days each. Portable Kotlin reviewed each roster against saved stock, the excluded exercise, bodyweight restrictions and the one-barbell limit. Its authored timeline matched all 20 day records, including D1 bench straight-curve in Strength and top/backoff in Peak. Its week review accepted the emitted times under the 75-minute cap. Changing only the first day from 3,070 to 4,501 seconds in a disposable copy produced exit 1 at BuilderReview.reviewWeek's cap guard. Original fixture passed. Local elapsed times: web export 1.320 s, focused Kotlin compilation 9.041 s, JVM execution 0.241 s.
+
+Kotlin consumes web-generated sessions and timings here. Independent full-roster generation, timing estimation, pairing, mounted UI, and physical Android remain outside this proof. Next differential: use a second reviewed stock configuration that removes a required setup and check the exact refusal before issuance. No change to programming defaults.
+
 
 ## Authoritative references
 CI routing and milestone gates: ci/M3E-VERIFICATION.md. History: CODEX-HANDOFF.md (search by identifier). Functional acceptance: rewrite-engine/REMAINING-FEATURE-PORTS.md and rewrite-engine/WHOLE-APP-QUALITY-REGISTER.md. Ownership: ENGINE-UI-COLLABORATION.md and GitHub issue #1336. Use separate git worktrees for independent slices.

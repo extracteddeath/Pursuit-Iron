@@ -27,3 +27,10 @@ Kotlin consumes web-generated sessions and timings here. Independent full-roster
 
 ## Authoritative references
 CI routing and milestone gates: ci/M3E-VERIFICATION.md. History: CODEX-HANDOFF.md (search by identifier). Functional acceptance: rewrite-engine/REMAINING-FEATURE-PORTS.md and rewrite-engine/WHOLE-APP-QUALITY-REGISTER.md. Ownership: ENGINE-UI-COLLABORATION.md and GitHub issue #1336. Use separate git worktrees for independent slices.
+
+## Development efficiency follow-up
+Baseline cf018318f7b472b56d473fbf9d7a887a8ea49c84 has successful 50183312329 (native), 50183312472 (source and targeted browser). Add read-only aggregate CI evidence, AGENTS.md and reusable verification skill; measured 33,402 → 849 compact JSON bytes on those actual runs, not a token count. `node --test ci/m3e-evidence.test.mjs` passed 7/7 locally. Use `node ci/m3e-evidence.mjs FULL_SHA` or explicit `--milestone` for aggregate evidence instead of repeated per-run polling. Existing gates remain authoritative.
+
+Shared seeded workload extends the original 20 reviewed sessions with a web-selected incompatible saved-stock configuration and a one-second-over-cap mutation for each day, tested by portable Kotlin against unchanged original reviews. This pass checked JavaScript syntax only; exact combined native and browser execution must be verified before claiming these new cases pass. Independent Kotlin generation, physical Android integration, source mutation coverage, longer longitudinal simulation and measured AI token/throughput savings remain open.
+
+Collector source mutation audit: 4/4 deliberately weakened isolated copies killed by intended assertions. Existing feature-batch source job runs both tooling checks. Programming-engine source mutation scoring remains open.

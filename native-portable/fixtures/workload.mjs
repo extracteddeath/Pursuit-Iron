@@ -104,7 +104,14 @@ export function exportWorkload(file){
     for(const session of week.sessions){
        const seconds=week.audit.days.find(d=>d.dayId===session.dayId).seconds;
        assert(seconds>0 && seconds<=cap*60);
-       records.push(['DAY',index+1,week.phase,session.dayId,seconds]);
+       // Find an actual saved-stock change that invalidates at least one reviewed slot.
+       // Prefer removing exactly one item; a singleton fallback handles alternative-rich rosters.
+       const sessionCatalog=session.exercises.map(e=>catalog.find(x=>x.id===e.exerciseId));
+       const alternatives=[...stock.map(removed=>stock.filter(item=>item!==removed)),...stock.map(item=>[item])];
+       const incompatible=alternatives.find(gear=>gear.length>0 && sessionCatalog.some(ex=>
+          !catalogExerciseEligible(ex,new Set(gear),false,new Set([excluded]))));
+       assert(incompatible,'No reproducible incompatible stock for '+session.dayId);
+       records.push(['DAY',index+1,week.phase,session.dayId,seconds,incompatible.join(',')]);
        for(const e of session.exercises){
           const ex=catalog.find(x=>x.id===e.exerciseId);
           assert(catalogExerciseEligible(ex,new Set(stock),false,new Set([excluded])));

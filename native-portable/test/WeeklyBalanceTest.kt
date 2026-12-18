@@ -54,7 +54,9 @@ private fun checkSeededWeeks(input:String){
         val segment=timeline.single{number in it.first..it.last}
         val sessions=days.drop(1).mapIndexed{day,record->
             val lines=record.lines()
-            val (weekId,phase,id,time)=lines.first().split('\t')
+            val dayFields=lines.first().split('\t')
+            check(dayFields.size==5)
+            val (weekId,phase,id,time,incompatibleStock)=dayFields
             check(weekId.toInt()==number && phase==segment.phase && id=="d${day+1}")
             val rows=lines.drop(1).map{it.split('\t')}
             if(day==0)check(rows.single{it[1]=="barbell_bench"}.last()==segment.style!!.name.lowercase())
@@ -64,9 +66,21 @@ private fun checkSeededWeeks(input:String){
                     row[4]=="1",row[5]=="1",emptySet())
             }
             gym.confirmSession(exercises,false)
+            val reducedStock=incompatibleStock.split(',').toSet()
+            check(reducedStock.isNotEmpty() && reducedStock!=gym.equipment && gym.equipment.containsAll(reducedStock))
+            val changedGym=gym.copy(equipment=reducedStock)
+            check(exercises.any{!changedGym.eligible(it)}){"Expected web/catalog stock refusal for week $number $id"}
+            check(runCatching{changedGym.confirmSession(exercises,false)}.isFailure){"Incompatible saved stock accepted for week $number $id"}
+            // The original roster must still be accepted; rejected reviews are read-only.
+            gym.confirmSession(exercises,false)
             BuilderReview.SessionReview(id,time.toInt(),rows.map{it[1] to it[2].toInt()})
         }
-        BuilderReview.reviewWeek(cap,sessions,ledger)
+        val original=BuilderReview.reviewWeek(cap,sessions,ledger)
+        for(day in sessions.indices){
+            val overCap=sessions.mapIndexed{i,s->if(i==day)s.copy(seconds=cap.cap*60+1) else s}
+            check(runCatching{BuilderReview.reviewWeek(cap,overCap,ledger)}.isFailure){"Over-cap mutation accepted for week $number day ${day+1}"}
+        }
+        check(BuilderReview.reviewWeek(cap,sessions,ledger)==original)
     }
-    println("IRON_SEEDED_BUILDER 1729: 4 weeks, 20 sessions reviewed")
+    println("IRON_SEEDED_BUILDER 1729: 4 weeks, 20 sessions reviewed, 20 stock and 20 cap mutations refused")
 }

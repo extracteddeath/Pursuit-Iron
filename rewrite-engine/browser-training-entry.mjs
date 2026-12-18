@@ -2,6 +2,7 @@ import {createElement} from 'react';
 import {openFencedRewriteRoute} from './browser-training-bootstrap.mjs';
 import {createTrainingScreenSession} from './browser-training-screen.mjs';
 import {RewriteTrainingScreen} from './browser-training-view.mjs';
+import {openBuilderDraftStore} from './browser-builder-draft.mjs';
 import {readPresentationTheme,applyPresentationTheme} from '../modules/presentation-theme.js';
 
 // One monotonic identity per document, never persisted as if it were
@@ -38,8 +39,10 @@ export async function openRewriteScreenRoute({storage=globalThis.localStorage,in
         }
         // Apply the saved palette before the first replacement render.
         applyPresentationTheme(readPresentationTheme(storage),{storage});
+        const builderDraftStore=openBuilderDraftStore({scope:route.builderDraftScope,
+            committedPlanIds:initial.library.map(plan=>plan.id)});
         return {...route,status:'rewrite_screen_ready',session,initial,
-            element:createElement(RewriteTrainingScreen,{session})};
+            element:createElement(RewriteTrainingScreen,{session,builderDraftStore})};
     }catch(error){
         await route?.close?.();
         return {status:'rewrite_screen_unresolved',reason:error?.code??error?.message??'REWRITE_SCREEN_ROUTE_FAILED',

@@ -81,7 +81,7 @@ export async function runBrowserWorkspacePilot(){
         const undone=await recipeUI.undoPlanSettings({workspaceRevision:restarted.workspace.revision,accepted:true});
         check(undone.status==='transaction_undone'&&(await recipeUI.read()).selectedPlanId===p.id,'copy undo restores source selection');
         w=await store.read();p=w.plans[0];
-        let automaticFixture;
+        let automaticFixture,durableRestEvidence,calculatorEvidence,originalWorkoutToolsEvidence;
         // Exercise the actual automatic builder form, not the explicit
         // fixture above. Match a validated novice/full-body intent.
         {
@@ -110,13 +110,24 @@ export async function runBrowserWorkspacePilot(){
             const baseline=structuredClone(w);
             try{
                 root.render(createElement(RewriteTrainingScreen,{session:recipeUI}));
-                (await waitFor(()=>button('Program'),'builder program navigation')).click();
+                const {navigateTrainingPage}=await import('/rewrite-engine/browser-ui-navigation-pilot.mjs');
+                const creationBack=()=>host.querySelector('[data-plan-creation] .wpb-rewrite-chrome button[aria-label="Back"]');
+                await navigateTrainingPage(document,'Program');
                 (await waitFor(()=>button('Create plan'),'open real builder')).click();
                 change(await waitFor(()=>field('Plan name'),'name field'),'Browser automatic plan');
                 change(field('Experience'),'novice');change(field('Volume approach'),'minimalist');
                 change(field('Weekly split'),'full_body');
                 await waitFor(()=>field('Weekly split')?.value==='full_body','full body choice');
                 change(field('Days per week'),3);change(field('Maximum minutes per workout'),60);
+                const stage=async index=>{
+                    (await waitFor(()=>host.querySelector('[data-builder-go-to="'+index+'"]'),'builder stage '+index)).click();
+                    await waitFor(()=>host.querySelector('.wpb-rewrite-builder')?.dataset.builderStep===String(index),'visible stage '+index);
+                    const stages=[...host.querySelectorAll('[aria-label="Plan creation stages"] button')];
+                    check(stages.length===5&&stages.filter(b=>b.getAttribute('aria-current')==='step').length===1&&
+                        stages[index].getAttribute('aria-current')==='step'&&stages.every(b=>b.getAttribute('aria-label')?.startsWith('Step ')),
+                        'compact builder stage navigation retains complete accessible names and current state');
+                };
+                await stage(3);
                 change(field('Weeks'),2);
                 const chooseLift=async(day,exercise)=>{
                     change(field('Training day'),day);change(field('Exercise'),exercise);
@@ -128,12 +139,39 @@ export async function runBrowserWorkspacePilot(){
                 await chooseLift('d1','back_squat');
                 await chooseLift('d2','incline_db_press');
                 await chooseLift('d3','back_squat');
+                await stage(1);
+                change(field('Days per week'),4);
+                await waitFor(()=>field('Days per week').value==='4','expanded schedule');
+                change(field('Days per week'),3);
+                await waitFor(()=>field('Days per week').value==='3','restored schedule');
+                await stage(3);
+                check([...host.querySelectorAll('.wpb-rewrite-builder button')].filter(el=>el.textContent==='Remove exposure').length===4,'schedule edits retain authored lift exposures');
+                await navigateTrainingPage(document,'Home');
+                await navigateTrainingPage(document,'Program');
+                await waitFor(()=>field('Plan name')?.value==='Browser automatic plan','builder choices survive a route change');
+                check(!host.querySelector('[data-training-library]')&&!button('Compare training blocks'),'creation has its own workspace without program management');
+                (await waitFor(creationBack,'close unfinished builder')).click();
+                (await waitFor(()=>button('Resume plan draft'),'reopen unfinished builder')).click();
+                await waitFor(()=>field('Plan name')?.value==='Browser automatic plan','draft name survives reopening');
+                check(field('Weekly split').value==='full_body'&&field('Days per week').value==='3'&&field('Weeks').value==='2'&&
+                    field('Exercise').value==='back_squat'&&host.textContent.includes('d2 · Incline Db Press')&&
+                    [...host.querySelectorAll('.wpb-rewrite-builder button')].filter(el=>el.textContent==='Remove exposure').length===4,
+                    'draft preserves schedule, blocks and authored lift exposures');
+                check(same(baseline,await store.read()),'builder draft leaves persisted training intact');
+                await stage(4);
+                check(host.querySelector('[data-builder-choice-details]')?.textContent.includes('Browser automatic plan'),'review stage reflects draft choices');
                 (await waitFor(()=>button('Review new plan'),'review builder choices')).click();
                 await waitFor(()=>button('Apply reviewed plan'),'actual automatic construction preview');
                 const prescriptions=host.querySelector('[data-reviewed-prescriptions]');
                 check(prescriptions&&prescriptions.textContent.includes('working sets')&&prescriptions.textContent.includes('reps')&&
                     prescriptions.textContent.includes('RIR')&&prescriptions.textContent.includes('s rest'),
                     'real builder review includes executable prescription details');
+                const phaseSummary=host.querySelector('[data-review-phase-summary]');
+                const dose=host.querySelector('[data-review-dose-comparison]');
+                check(phaseSummary?.textContent.includes('working sets/week')&&phaseSummary.textContent.includes('min/session')&&
+                    host.querySelector('[data-reviewed-session-minutes]'),'actual creation review includes block dose and audited time');
+                check(dose?.querySelector('[data-review-dose-kind="direct"]')&&dose.querySelector('[data-review-dose-kind="fractional"]'),
+                    'direct work and fractional credits have distinct tables');
                 check(same(baseline,await store.read()),'builder review does not write');
                 (await waitFor(()=>button('Apply reviewed plan'),'apply builder review')).click();
                 await waitFor(()=>button('Undo last settings change'),'builder commit');
@@ -148,12 +186,15 @@ export async function runBrowserWorkspacePilot(){
                 automaticFixture=automaticSaved.construction;
                 (await waitFor(()=>button('Undo last settings change'),'undo newly created plan')).click();
                 await waitFor(()=>!button('Undo last settings change')&&button('Create plan'),'builder undo');
+                button('Create plan').click();
+                await waitFor(()=>field('Plan name')?.value==='','completed creation clears draft');
+                (await waitFor(creationBack,'return from fresh builder')).click();
                 w=await store.read();p=w.plans[0];
                 check(w.plans.length===1&&same(w.plans[0],baseline.plans[0]),'builder undo restores original library');
                 // Reuse the existing unissued explicit cable block and UI
                 // mount; no extra training or independent storage fixture.
                 const beforeSwap=structuredClone(w),beforePlan=beforeSwap.plans[0];
-                (await waitFor(()=>button('Plan'),'open original planned block')).click();
+                await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Plan');
                 (await waitFor(()=>button('Find alternatives'),'open compatible exercise search')).click();
                 const alternatives=await waitFor(()=>host.querySelector('[data-exercise-alternatives]')&&
                     host.querySelector('main')?.getAttribute('aria-busy')==='false'&&
@@ -198,7 +239,8 @@ export async function runBrowserWorkspacePilot(){
             }finally{root.unmount();host.remove();}
         }
         const gym={id:'g',label:'Browser gym',active:true,equipment:['cable'],
-            stocks:[{id:'cable-stock',label:'Cable stack',inventory:{kind:'grid',unit:'lb',minimum:20,maximum:100,increment:2.5}}],
+            stocks:[{id:'cable-stock',label:'Cable stack',inventory:{kind:'grid',unit:'lb',minimum:20,maximum:100,increment:2.5}},
+                {id:'saved-bar',label:'35 lb saved bar',inventory:{kind:'barbell',unit:'lb',barWeight:35,platePairs:[{weight:25,pairs:1},{weight:5,pairs:2}]}}],
             movements:[{exerciseId:'overhead_cable_triceps',defaultId:'cable-a',variants:[{id:'cable-a',label:'Cable A',active:true,
                 stockId:'cable-stock',attachments:['rope'],defaultAttachmentId:'rope'},{id:'cable-b',label:'Cable B',active:true,
                 stockId:'cable-stock',attachments:['rope'],defaultAttachmentId:'rope'},{id:'cable-c',label:'Cable C',active:true,
@@ -307,6 +349,10 @@ export async function runBrowserWorkspacePilot(){
         check(finished.status==='training_ready',JSON.stringify(finished));w=await store.read();
         check(w.activeWorkout===null&&w.finishedWorkouts.length===1&&w.coachingReceipts.length===2,'atomic mixed equipment finish');
         check(same(w.coachingReceipts.map(r=>r.sets.filter(s=>s.status==='performed').map(s=>s.load)),[[40],[25,25]]),'separate actual load receipts');
+        const loggedVolume=await controller.readPerformanceDashboard({volumeAsOf:w.finishedWorkouts[0].finishedAt+1000,catalog:EXERCISES});
+        check(loggedVolume.loggedVolume?.status==='ready'&&loggedVolume.loggedVolume.workingSets===3&&
+            loggedVolume.loggedVolume.workouts===1&&loggedVolume.loggedVolume.direct.find(r=>r.id==='direct.triceps')?.sets===3&&
+            same(w,await store.read()),'logged Progress volume uses three actual sets across both physical machines, no writes');
         const exerciseScope={kind:'exercise',exerciseId:'overhead_cable_triceps'};
         const note=await controller.saveNote({operationId:'browser-note',noteId:'browser-pinned',action:'save',
             scope:exerciseScope,text:'Controlled eccentric',pinned:true,expectedWorkspaceRevision:w.revision,
@@ -540,6 +586,8 @@ export async function runBrowserWorkspacePilot(){
             await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
             releaseRead();
             const game=await waitFor(()=>host.querySelector('[data-game-plan]'),'game plan from actual saved week');
+            const strip=host.querySelector('[data-home-week-strip]');
+            check(strip&&strip.querySelectorAll('.wpb-home-strip-day').length===7&&strip.querySelectorAll('[data-today="true"]').length===1,'original calendar strip renders seven civil days and exactly one today');
             const savedWeek=beforeMount.plans.find(p=>p.id===clockPreview.issuance.planId).weeks.find(w=>w.id===clockPreview.issuance.weekId);
             const savedDay=savedWeek.sessions.find(s=>s.dayId===clockPreview.issuance.dayId);
             check(Number(game.querySelector('[data-game-plan-working-sets]').dataset.gamePlanWorkingSets)===savedDay.exercises.reduce((n,e)=>n+e.sets,0),'game plan exact prescribed sets');
@@ -564,43 +612,140 @@ export async function runBrowserWorkspacePilot(){
             check(same(w.workoutClockAnchor,clockPreview.clockAnchor)&&same(w.activeWorkout.rows,clockPreview.rows),
                 'visual equipment review and consent issue the exact canonical targets');
             check(host.querySelectorAll('[data-row-id]').length===w.activeWorkout.rows.length,'visual workout shows exact issued row count');
-            const inputs=host.querySelector('.wpb-rewrite-set-inputs');
-            check(inputs&&inputs.querySelectorAll('input').length===3&&['load','reps','rir'].every(name=>inputs.querySelector('[name="'+name+'"]')),'compact logging retains all three exact input fields');
+            const rail=[...host.querySelectorAll('.wpb-ex-nav-step')];
+            const slots=[...new Set(w.activeWorkout.rows.map(r=>r.identity.slotId))];
+            const visibleSlotRows=()=>[...host.querySelectorAll('[data-workout-slot]:not([hidden])')];
+            check(visibleSlotRows().length===w.activeWorkout.rows.filter(r=>r.identity.slotId===slots[0]).length&&
+                visibleSlotRows().every(el=>el.dataset.workoutSlot===slots[0]),'normal workout shows exactly the selected exercise');
+            check(visibleSlotRows()[0]?.querySelector('[data-workout-exercise-context]')?.dataset.workoutExerciseContext===w.activeWorkout.rows[0].identity.exerciseId,'selected context uses the actual issued movement');
+            check(rail.length===slots.length&&rail.every((b,i)=>{
+                const rows=w.activeWorkout.rows.filter(r=>r.identity.slotId===slots[i]&&r.kind==='working');
+                return b.querySelector('.wpb-ex-nav-count')?.textContent===rows.filter(r=>r.status==='performed').length+'/'+rows.length;
+            }),'original exercise navigation shows exact issued working set counts');
+            const inputs=host.querySelector('.wpb-rewrite-set-inputs'),loggingForm=inputs?.closest('form');
+            check(inputs&&loggingForm&&loggingForm.querySelectorAll('input[type=number]').length===3&&
+                ['load','reps','rir'].every(name=>{const el=loggingForm.elements.namedItem(name);return el&&!el.disabled&&el.getBoundingClientRect().width>0&&el.getBoundingClientRect().height>0;})&&
+                ['load','reps'].every(name=>inputs.querySelector('[name="'+name+'"]'))&&loggingForm.querySelector('[data-effort-picker] [aria-label="RIR (optional)"]'),
+                'compact logging retains all three exact visible input fields in one form, with effort below the original row');
+            const initialDraft=JSON.stringify(await store.read());
+            const repsDraft=loggingForm.elements.reps.value;
+            const effortChoice=loggingForm.querySelector('[data-effort-picker] button[aria-label="2 reps left"]');
+            check(effortChoice,'original effort choice is available');
+            effortChoice.click();
+            await waitFor(()=>loggingForm.elements.rir.value==='2','effort choice updates exact draft');
+            check(loggingForm.elements.reps.value===repsDraft&&JSON.stringify(await store.read())===initialDraft,
+                'effort draft changes neither reps nor durable state until logging');
             const progress=host.querySelector('.wpb-rewrite-workout-progress progress');
             check(progress&&progress.max===Math.max(1,w.activeWorkout.rows.filter(r=>r.kind==='working').length)&&progress.value===w.activeWorkout.rows.filter(r=>r.kind==='working'&&r.status!=='pending').length,'workout progress uses exact resolved working rows');
             check(host.querySelectorAll('[data-prescription-explanation]').length===w.activeWorkout.issuance.exercises.length,'issued workout explanations visible');
             const clockRow=w.activeWorkout.rows[0];
-            (await waitFor(()=>button('Show last performance'),'last performance control')).click();
+            const dock=host.querySelector('[data-workout-navigation]');
+            check(dock&&!host.querySelector('.wpb-tabbar')&&dock.querySelector('[aria-label="Previous exercise"]').disabled,'active workout owns a single action dock with bounded previous navigation');
+            check(!host.querySelector('.wpb-rewrite-rest-card')&&host.querySelector('[data-workout-rest-preferences]'),'idle rest timer does not consume first-set space; rest preferences remain available');
+            await waitFor(()=>host.querySelector('[data-workout-session-age="0"]'),'exact issued session clock');
+            uiSample=sample(65000);
+            await waitFor(()=>host.querySelector('[data-workout-session-age="65"]')?.textContent.includes('0:01:05'),'canonical elapsed time in workout header');
+            uiSample=sample(0);
+            await waitFor(()=>host.querySelector('[data-workout-session-age="0"]'),'reset disposable sample before continuing the established journey');
+            check(same(w,await store.read()),'session age display never writes training state');
+            check(!button('Show last performance'),'no duplicate global reference toggle');
+            (await waitFor(()=>host.querySelector('.wpb-m3-set-reference-toggle[aria-label="Show previous workout values"]'),'set-table last performance control')).click();
             await waitFor(()=>host.querySelector('[data-last-performance]'),'last-performance display');
             check([...host.querySelectorAll('[data-last-performance]')].every(e=>e.textContent.includes('No verified matching previous set')),
                 'fresh machine does not inherit actuals from previous machines');
             check(same(w,await store.read()),'last performance view is read only');
-            (await waitFor(()=>button('Show targets'),'target display control')).click();
+            (await waitFor(()=>host.querySelector('.wpb-m3-set-reference-toggle[aria-label="Show prescribed targets"]'),'set-table target display control')).click();
+            check(host.querySelector('.wpb-m3-workout-exercise-position')?.textContent==='Exercise 1 of '+new Set(w.activeWorkout.rows.map(r=>r.identity.slotId)).size,'workout exercise position reflects issued slots');
+            const exerciseRail=host.querySelector('[aria-label="Workout exercises"]');
+            const railButtons=[...exerciseRail.querySelectorAll('button')];
+            const slotOrder=[...new Set(w.activeWorkout.rows.map(r=>r.identity.slotId))];
+            const focusedIndex=slotOrder.indexOf(clockRow.identity.slotId);
+            const manuallySelected=railButtons.findIndex((b,i)=>i!==focusedIndex);
+            if(manuallySelected>=0){
+                check(manuallySelected===focusedIndex+1,'fixture next exercise is adjacent');
+                const next=await waitFor(()=>host.querySelector('[data-workout-next-exercise]:not(:disabled)'),'workout dock next exercise');
+                check(next.textContent.includes(railButtons[manuallySelected].querySelector('.wpb-ex-nav-name')?.textContent?.trim()??'Next exercise'),'dock exposes the upcoming exercise');
+                next.click();
+                await waitFor(()=>railButtons[manuallySelected].getAttribute('aria-current')==='step'&&
+                    visibleSlotRows().length>0&&visibleSlotRows().every(el=>el.dataset.workoutSlot===slotOrder[manuallySelected]),'manual exercise selection');
+                railButtons[focusedIndex].click();
+                await waitFor(()=>visibleSlotRows().every(el=>el.dataset.workoutSlot===clockRow.identity.slotId)&&loggingForm.elements.rir.value==='2','return restores unsaved effort draft');
+                check(loggingForm.isConnected,'ordinary exercise selection retains the exact mounted form');
+                railButtons[manuallySelected].click();
+                await waitFor(()=>railButtons[manuallySelected].getAttribute('aria-current')==='step','browse second exercise again');
+            }
             (await waitFor(()=>button('Focus mode'),'focus control')).click();
-            await waitFor(()=>button('Show all exercises'),'focused workout');
+            await waitFor(()=>button('Exit focus mode')&&host.querySelector('[data-workout-focus="focused"]'),'focused workout');
+            check([...exerciseRail.querySelectorAll('button')].findIndex(b=>b.getAttribute('aria-current')==='step')===focusedIndex,
+                'focus highlights executable slot even after manually browsing another exercise');
             check([...host.querySelectorAll('[data-row-id]')].every(e=>w.activeWorkout.rows.find(r=>r.id===e.dataset.rowId)?.identity.slotId===clockRow.identity.slotId),
                 'focus displays only current slot without changing issuance');
-            (await waitFor(()=>button('Show all exercises'),'exit focus')).click();
-            await waitFor(()=>host.querySelectorAll('[data-row-id]').length===w.activeWorkout.rows.length,'all rows restored');
+            check(host.querySelector('[data-workout-dock-log]')?.textContent==='Log set','focus dock exposes the existing native set submit path');
+            (await waitFor(()=>button('Exit focus mode'),'exit focus')).click();
+            await waitFor(()=>host.querySelectorAll('[data-row-id]').length===w.activeWorkout.rows.length,'normal canvas drafts restored');
+            if(manuallySelected>=0)check([...exerciseRail.querySelectorAll('button')].findIndex(b=>b.getAttribute('aria-current')==='step')===manuallySelected,
+                'leaving focus restores the previous browsed exercise');
             check(same(w,await store.read()),'focus mode is presentation only');
+            const tools=[...host.querySelectorAll('.wpb-workout-tools')];
+            check(tools.length===slots.length,'original tool rail appears once per issued slot');
+            check(tools.every(t=>t.querySelector('[data-workout-tool="warm"]').disabled&&t.querySelector('[data-workout-tool="ss"]').disabled&&
+                !t.querySelector('[data-workout-tool="pin"]').disabled&&!t.querySelector('[data-workout-tool="session-note"]').disabled),
+                'unsupported live edits remain disabled and original notes stay available');
+            exerciseRail.querySelectorAll('button')[focusedIndex].click();
+            await waitFor(()=>visibleSlotRows().length>0&&visibleSlotRows().every(el=>el.dataset.workoutSlot===clockRow.identity.slotId),'return to first exercise tools');
+            const firstTools=visibleSlotRows()[0].querySelector('.wpb-workout-tools');
+            firstTools.querySelector('[data-workout-tool="pin"]').click();
+            await waitFor(()=>host.querySelector('[data-workout-notes]')&&host.querySelector('[data-note-scope]')?.value===w.activeWorkout.rows[0].identity.exerciseId,'original exercise note opens exact scope');
+            (await waitFor(()=>button('Back to workout'),'return from original exercise notes')).click();
+            await waitFor(()=>host.querySelector('[data-row-id]'),'return to issued rows');
+            (await waitFor(()=>host.querySelector('.wpb-workout-tools [data-workout-tool="session-note"]:not(:disabled)'),'original session note')).click();
+            await waitFor(()=>host.querySelector('[data-workout-notes]')&&host.querySelector('[data-note-scope]')?.value==='','original session note opens whole workout');
+            (await waitFor(()=>button('Back to workout'),'return from original session note')).click();
+            await waitFor(()=>host.querySelector('[data-row-id]'),'return to issued logger');
+            check(same(w,await store.read()),'opening original note tools does not change workspace, issuance or active rows');
+            originalWorkoutToolsEvidence={slots:slots.length,exerciseNotes:true,sessionNotes:true,unavailableLiveEditsProtected:true,workspaceUnchanged:true};
             uiSample=sample(1000);
             check((await visual.select('other-plan')).reason==='ACTIVE_WORKOUT_OWNS_SELECTION','screen cannot switch active workout');
             check((await visual.event({workspaceRevision:w.revision-1,workoutRevision:w.activeWorkout.revision,type:'complete',
                 rowId:clockRow.id,actual:{load:clockRow.issuedTarget.load,unit:'lb',reps:12,rir:2}})).reason==='WORKOUT_VIEW_STALE','stale screen command refused');
-            (await waitFor(()=>button('Plan'),'plan navigation')).click();
-            await waitFor(()=>host.querySelector('[data-plan-session]'),'visual plan from same persisted workspace');
-            (await waitFor(()=>button('Program'),'program navigation')).click();
+            await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Plan');
+            await waitFor(()=>host.querySelector('.wpb-original-plan-embedded [data-plan-session]'),'original Plan view from same persisted workspace');
+            await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Program');
+            const cycleList=await waitFor(()=>host.querySelector('[data-program-cycle-list]'),'compact cycle list');
+            const cycleRows=[...cycleList.querySelectorAll('[data-program-block]')];
+            check(cycleRows.length>0&&cycleRows.every(row=>row.querySelector('progress')?.max>0&&row.querySelector('progress').value<=row.querySelector('progress').max),'cycle list exposes completed-week progress and real destinations');
+            check(cycleRows.filter(row=>row.dataset.currentBlock==='true').length===1,'active workout identifies exactly one current block');
             (await waitFor(()=>button('Compare training blocks'),'block comparison action')).click();
             const comparison=await waitFor(()=>host.querySelector('[data-block-comparison]'),'rendered block comparison');
             check(comparison.textContent.includes('Planned: 3 working sets/week')&&
                 comparison.textContent.includes('direct sets/week'),'program comparison reflects canonical dose');
             check(same(w,await store.read()),'program comparison is read only during active workout');
-            (await waitFor(()=>button('Home'),'home navigation')).click();
+            await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Exercises');
+            (await waitFor(()=>host.querySelector('.wpb-library-tool[data-tool="plates"]'),'original calculator opener')).click();
+            const target=await waitFor(()=>host.querySelector('#calculator-target:not(:disabled)'),'confirmed saved bar inventory');
+            const type=(el,value)=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,value);el.dispatchEvent(new Event('input',{bubbles:true}));};
+            type(target,'92..5');await waitFor(()=>host.querySelector('.wpb-calculator-error'),'invalid load rejected');
+            type(target,'100');await waitFor(()=>host.querySelector('[data-load-result="closest"]'),'confirmed lower load');
+            const plates=Array.from(host.querySelectorAll('.wpb-visual-plate')).map(el=>Number(el.dataset.plate));
+            check(same(plates,[25,5])&&host.querySelector('[data-load-result]').textContent.includes('95 lb')&&host.querySelector('[data-load-result]').textContent.includes('105 lb'),'exact saved 35 lb bar and limited plates, not default legacy stock');
+            (await waitFor(()=>host.querySelector('[aria-label="Close Calculators"]'),'close calculator')).click();
+            await waitFor(()=>!host.querySelector('.wpb-loading-calculator'),'calculator closes');
+            check(same(w,await store.read()),'calculator read-only during active workout');
+            calculatorEvidence={gym:'g',stock:'saved-bar',target:100,lower:95,upper:105,plates,workspaceUnchanged:true};
+            await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Home');
             await waitFor(()=>host.querySelector('[data-next-session]'),'visual home from same persisted workspace');
             (await waitFor(()=>button('Resume workout'),'resume action')).click();
-            const form=await waitFor(()=>rowElement(clockRow.id)?.querySelector('form'),'resumed set form');
+            await waitFor(()=>rowElement(clockRow.id)?.querySelector('form'),'resumed set form');
+            (await waitFor(()=>button('Focus mode'),'focus before dock log')).click();
+            const form=await waitFor(()=>host.querySelector('[data-workout-dock-log]')&&rowElement(clockRow.id)?.querySelector('form'),'focused exact set form');
+            const dockLog=host.querySelector('[data-workout-dock-log]');
+            form.elements.reps.value='';
+            check(!form.checkValidity(),'invalid native set draft');
+            dockLog.click();
+            await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+            check(same(w,await store.read()),'focus dock respects native form validation and never logs an invalid draft');
             form.elements.reps.value='12';form.elements.rir.value='2';
-            form.requestSubmit();
+            dockLog.click();
             await waitFor(()=>rowElement(clockRow.id)?.getAttribute('data-row-status')==='performed','visual set completion');
             const saved=await store.read();
             if(clockRow.kind==='working'&&saved.activeWorkout.rows.some(r=>r.kind==='working'&&r.position===clockRow.position+1)){
@@ -615,16 +760,46 @@ export async function runBrowserWorkspacePilot(){
             uiSample=sample(2000);
             await waitFor(()=>timerText()===(initialClock.remainingSeconds-1)+' seconds remaining','rendered countdown advances without a workout write');
             check(same(saved,await store.read()),'countdown presentation is read only');
+            const restCard=host.querySelector('[data-rest-card]');
+            check(restCard&&restCard.parentElement===host.querySelector('[data-workout-navigation]')&&restCard.querySelector('.wpb-rest-ring svg'),'original rest card is docked above workout navigation with retained countdown ring');
+            check(!host.querySelector('.wpb-m3-workout-logger [data-rest-card]'),'rest card does not scroll with exercise rows');
+            const originalRestActions=host.querySelector('.wpb-rest-actions');
+            check(originalRestActions&&['Reduce rest by 15 seconds','Add 15 seconds to rest','Restart rest','Pause rest','Skip rest'].every(name=>{
+                const control=originalRestActions.querySelector('button[aria-label="'+name+'"]');
+                // This independent controller fixture mounts on an intentionally unstyled document.
+                // The actual installed app's M3E_ACTIVE_REST_GEOMETRY gate owns pointer geometry.
+                return control&&!control.disabled;
+            }),'original rest actions expose the guarded adjustment and dismissal commands');
             const restInput=await waitFor(()=>[...host.querySelectorAll('input')].find(i=>i.name==='remainingSeconds'&&!i.disabled),'rendered manual rest adjustment');
             restInput.value='75';restInput.form.requestSubmit();
             await waitFor(()=>timerText()==='75 seconds remaining','rendered adjusted countdown');
             const adjusted=await store.read();
             check(adjusted.activeWorkout.timer.deadline===adjusted.activeWorkout.lastEventAt+75000&&
                 same(adjusted.activeWorkout.rows,saved.activeWorkout.rows),'rest adjustment changes only exact countdown authority');
+            const restAction=async name=>{
+                const b=await waitFor(()=>{const el=host.querySelector('.wpb-rest-actions button[aria-label="'+name+'"]');return el&&!el.disabled?el:null;},name);
+                b.click();
+            };
+            await restAction('Pause rest');
+            await waitFor(()=>timerText()==='75 seconds remaining · Paused','paused countdown');
+            const paused=await store.read();
+            uiSample=sample(3000);
+            await waitFor(()=>timerText()==='75 seconds remaining · Paused','paused countdown remains frozen');
+            check(same(paused,await store.read()),'pause display never writes ticks');
+            await restAction('Restart rest');
+            const maximum=Math.max(initialClock.remainingSeconds,75);
+            await waitFor(()=>timerText()===maximum+' seconds remaining · Paused','restart retains original maximum while paused');
+            await restAction('Resume rest');
+            await waitFor(()=>timerText()===maximum+' seconds remaining','resume original countdown');
+            const resumed=await store.read();
+            check(same(resumed.activeWorkout.rows,saved.activeWorkout.rows)&&resumed.activeWorkout.timer.control.pausedRemainingMs===null,
+                'original rest controls persist only timer state');
+            durableRestEvidence={paused:true,restarted:true,resumed:true,maximum,rowsUnchanged:true};
+            console.log('ORIGINAL_DURABLE_REST_ACCEPTANCE',JSON.stringify(durableRestEvidence));
         }finally{root.unmount();host.remove();}
 
         w=await store.read();
-        const clockSnapshot=structuredClone(w),initialAlert=await controller.reviewRestAlert(sample(2000));
+        const clockSnapshot=structuredClone(w),initialAlert=await controller.reviewRestAlert(sample(3000));
         check(initialAlert.schedule&&w.activeWorkout.timer,'rest scheduled from exact completion');
         store.close();store=await open();controller=createBrowserTrainingController(store);
         check(same(await store.read(),clockSnapshot),'clock anchor and timer survive cold reopen');
@@ -736,7 +911,7 @@ export async function runBrowserWorkspacePilot(){
         };
         try{
             deloadRoot.render(createElement(RewriteTrainingScreen,{session:deloadSession}));
-            (await waitDeload(()=>deloadButton('Program'),'deload Program navigation')).click();
+            await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Program');
             (await waitDeload(()=>deloadButton('Review final deload removal'),'deload review')).click();
             await waitDeload(()=>deloadButton('Remove reviewed deload'),'deload removal preview');
             check(deloadHost.textContent.includes('3 → 0 working sets (removed)')&&
@@ -808,7 +983,7 @@ export async function runBrowserWorkspacePilot(){
         let autoSwapEvidence;
         try{
             autoRoot.render(createElement(RewriteTrainingScreen,{session:autoSession}));
-            (await waitAuto(()=>autoButton('Plan'),'automatic plan screen')).click();
+            await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Plan');
             const slot=()=>[...autoHost.querySelectorAll('[data-plan-slot]')].find(e=>e.dataset.planSlot===exactChoice.request.slotId);
             const slotAction=()=>[...slot()?.querySelectorAll('button')??[]].find(b=>b.textContent==='Find alternatives'&&!b.disabled);
             (await waitAuto(slotAction,'automatic selected slot alternatives')).click();
@@ -833,7 +1008,7 @@ export async function runBrowserWorkspacePilot(){
             const reconstructed=[];
             // Exercise the actual management UI on the already swapped plan,
             // with no extra reconstruction loop. Inspect the review and cancel.
-            (await waitAuto(()=>autoButton('Program'),'automatic program management')).click();
+            await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Program');
             for(const operation of ['optimize','refresh']){
                 const buttonLabel=operation[0].toUpperCase()+operation.slice(1);
                 (await waitAuto(()=>autoButton(buttonLabel),'visible '+operation)).click();
@@ -845,13 +1020,17 @@ export async function runBrowserWorkspacePilot(){
                     const region=autoHost.querySelector('[data-settings-review]');
                     check(region&&region.getAttribute('aria-label')==='Reviewed plan proposal'&&visible.textContent.includes('Working sets across reviewed weeks'),
                         'review overview exposes scoped working-set comparison');
+                    check(region.querySelector('[data-review-phase-summary]')&&region.querySelector('[data-reviewed-week-card]'),
+                        'Optimize/Refresh review exposes actual phase and week evidence');
+                    const weekly=visible.querySelector('[data-reconstruction-all-weeks]');
+                    check(weekly&&weekly.querySelectorAll('[data-reconstruction-week-dose]').length>0&&[...weekly.querySelectorAll('[data-reconstruction-week-dose]')].every(row=>{const cells=row.querySelectorAll('td');return cells.length===3&&Number(cells[1].textContent)-Number(cells[0].textContent)===Number(cells[2].textContent);}), 'Every comparable weekly dose is exposed with its exact before/after difference');
                     (await waitAuto(()=>autoButton('Cancel review'),'cancel '+operation)).click();
                     await waitAuto(()=>!autoHost.querySelector('[data-settings-review]'),'review closed');
                 }
                 reconstructed.push({operation,status:visible.hasAttribute('data-reconstruction-overview')?'operation_review':'operation_unchanged',rendered:true});
             }
             check(same(swapped,await store.read()),'reconstruction previews do not mutate source');
-            (await waitAuto(()=>autoButton('Plan'),'return to swapped plan')).click();
+            await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Plan');
             (await waitAuto(()=>autoButton('Undo last plan change'),'automatic swap undo')).click();
             await waitAuto(()=>!autoButton('Undo last plan change'),'automatic swap restored');
             const undone=await store.read(),restored=undone.plans.find(p=>p.id===plan.id);
@@ -894,7 +1073,7 @@ export async function runBrowserWorkspacePilot(){
         owner.release();
         let refused=false;try{await store.read();}catch(e){refused=e.code==='WORKSPACE_OWNERSHIP_REQUIRED';}
         check(refused,'released ownership must refuse read');
-        return {controllerJourney:true,automaticSwapEvidence:autoSwapEvidence,clockedWorkoutJourney:true,clockedPreview:true,finalDeloadRemoval:true,restAlertRecovery:true,encryptedRestore:true,pinnedNotes:true,blockComparison:true,gymRegistry:true,injuryAdjustment:true,canonicalInjuryCatalog:true,sharedImportUndo:true,sharedCycleImportUndo:true,bodyMeasurementJournal:true,mixedEquipment:true,equipmentUndo:true,revision:final.revision,finishedWorkouts:final.finishedWorkouts.length,
+        return {controllerJourney:true,automaticSwapEvidence:autoSwapEvidence,ORIGINAL_WORKOUT_TOOLS_ACCEPTANCE:originalWorkoutToolsEvidence,ORIGINAL_DURABLE_REST_ACCEPTANCE:durableRestEvidence,ORIGINAL_CALCULATOR_ACCEPTANCE:calculatorEvidence,ORIGINAL_LOGGED_VOLUME_ACCEPTANCE:{workingSets:loggedVolume.loggedVolume.workingSets,workouts:loggedVolume.loggedVolume.workouts,directTriceps:loggedVolume.loggedVolume.direct.find(r=>r.id==='direct.triceps').sets,workspaceUnchanged:true},clockedWorkoutJourney:true,clockedPreview:true,finalDeloadRemoval:true,restAlertRecovery:true,encryptedRestore:true,pinnedNotes:true,blockComparison:true,gymRegistry:true,injuryAdjustment:true,canonicalInjuryCatalog:true,sharedImportUndo:true,sharedCycleImportUndo:true,bodyMeasurementJournal:true,mixedEquipment:true,equipmentUndo:true,revision:final.revision,finishedWorkouts:final.finishedWorkouts.length,
             receipts:final.coachingReceipts.length,coldActiveResume:true,atomicFinish:true,
             concurrentWrites:writes,legacyUnchanged:true};
     }finally{store?.close();owner.release();}
@@ -964,10 +1143,26 @@ export async function runBrowserAutoCoachPilot(){
         const baseline=structuredClone(w.plans[0]);
         try{
             root.render(createElement(RewriteTrainingScreen,{session:ui}));
-            (await waitFor(()=>button('Program'),'coach program navigation')).click();
+            await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Program');
+            (await waitFor(()=>button('Open coaching workspace'),'open distinct coaching workspace')).click();
+            await waitFor(()=>host.querySelector('[data-coach-workspace="auto_coach"]'),'coach workspace');
+            check(host.querySelector('main').dataset.rewritePage==='Coach'&&!button('Optimize'),'coach has separate navigation and no program editor');
+            check(same(w,await store.read()),'coach navigation is read only');
+            const intent=await waitFor(()=>host.querySelector('[data-coach-preference-summary]'),'saved coach intent');
+            check(intent.textContent.includes('Split')&&intent.textContent.includes('Volume approach')&&intent.textContent.includes('Barbell exercises per day')&&intent.textContent.includes('Allow supersets'),'coach displays saved preferences separately from permissions');
+            const beforeEvidence=structuredClone(await store.read());
+            (await waitFor(()=>button('Review training evidence'),'review coach evidence')).click();
+            await waitFor(()=>host.querySelector('[data-coach-evidence="reviewed"]')&&host.querySelector('main')?.getAttribute('aria-busy')==='false','coach evidence read settled with current comparison');
+            check(same(beforeEvidence,await store.read()),'evidence read cannot modify training');
             await waitFor(()=>host.querySelector('[data-coach-summary]'),'coach boundary status');
             check(host.querySelector('[data-coach-summary]').textContent.includes('Next assessment at a completed training boundary.'),'unassessed plan does not claim assessment');
-            const permissionGrid=await waitFor(()=>host.querySelector('.wpb-rewrite-permission-grid'),'coach permission controls');
+            const coachProgress=host.querySelector('[data-coach-block-progress]');
+            check(coachProgress&&coachProgress.value===baseline.weeks.filter(w=>w.blockId===baseline.weeks[0].blockId&&w.status==='completed').length&&
+                coachProgress.max===baseline.weeks.filter(w=>w.blockId===baseline.weeks[0].blockId).length,'coach block progress matches saved week statuses');
+            const permissionGrid=await waitFor(()=>{
+                const grid=host.querySelector('.wpb-rewrite-permission-grid'),boxes=grid?[...grid.querySelectorAll('input[type="checkbox"]')]:[];
+                return boxes.length&&boxes.every(b=>!b.disabled)?grid:null;
+            },'interactive coach permission controls');
             const toggles=[...permissionGrid.querySelectorAll('input[type="checkbox"]')];
             const checked=toggles.map(x=>x.checked);
             toggles[0].click();
@@ -987,6 +1182,7 @@ export async function runBrowserAutoCoachPilot(){
             await waitFor(()=>button('Auto Coach')&&!button('Undo last settings change'),'coach undo completed');
             saved=await store.read();
             check(same(saved.plans[0].continuous,baseline.continuous)&&same(saved.plans[0].weeks,baseline.weeks),'exact coaching configuration restored');
+            (await waitFor(()=>button('Program management'),'return to program schedule')).click();
             (await waitFor(()=>button('Strict'),'strict schedule choice')).click();
             const offset=await waitFor(()=>[...host.querySelectorAll('select')].find(s=>[...s.options].some(o=>o.textContent==='Start date')),'strict day offset');
             offset.value='0';offset.dispatchEvent(new Event('change',{bubbles:true}));
@@ -1127,7 +1323,9 @@ export async function runBrowserAutoCoachPilot(){
             };
             try{
                 root.render(createElement(RewriteTrainingScreen,{session}));
-                (await wait(()=>button('Program'),'renewal program navigation')).click();
+                await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Program');
+                (await wait(()=>button('Open coaching workspace'),'open completed coaching workspace')).click();
+                await wait(()=>host.querySelector('[data-coach-workspace]'),'completed coaching workspace');
                 (await wait(()=>button('Review next training block'),'completed-boundary renewal')).click();
                 await wait(()=>button('Apply reviewed plan'),'evidence-driven renewal preview');
                 const prescriptionReview=host.querySelector('[data-reviewed-prescriptions]');
@@ -1222,13 +1420,43 @@ export async function runBrowserAutoCoachPilot(){
             await pairWait(()=>pairRow(pairOrder[0])?.querySelector('form'),'paired workout rendered');
             check(!pairRow(pairOrder[1])?.querySelector('form')&&pairRow(pairOrder[1])?.querySelector('[data-group-order-blocked]'),
                 'out of sequence member blocked before first set');
+            const pairedSlots=[...new Set(pairIssued.activeWorkout.rows.map(r=>r.identity.slotId))];
+            const initialSlot=pairIssued.activeWorkout.rows.find(r=>r.id===pairOrder[0]).identity.slotId;
+            const nextSlot=pairIssued.activeWorkout.rows.find(r=>r.id===pairOrder[1]).identity.slotId;
+            check(initialSlot!==nextSlot&&pairedSlots.length>=2,'multi-slot real pair fixture');
+            const selectedSlot=()=>pairHost.querySelector('[data-selected-workout-slot]')?.dataset.selectedWorkoutSlot;
+            const visibleSlot=slot=>{const rows=[...pairHost.querySelectorAll('[data-workout-slot]:not([hidden])')];
+                return selectedSlot()===slot&&rows.length>0&&rows.every(el=>el.dataset.workoutSlot===slot);};
+            const chooseSlot=slot=>pairHost.querySelectorAll('[aria-label="Workout exercises"] button')[pairedSlots.indexOf(slot)].click();
+            const firstForm=pairRow(pairOrder[0]).querySelector('form');
+            const savedReps=firstForm.elements.reps.value;
+            const draftReps=String(Number(savedReps)===99?98:Number(savedReps)+1);
+            firstForm.elements.reps.value=draftReps;
+            chooseSlot(nextSlot);
+            await pairWait(()=>visibleSlot(nextSlot),'normal mode visibly navigates to paired second slot');
+            chooseSlot(initialSlot);
+            await pairWait(()=>visibleSlot(initialSlot)&&firstForm.isConnected&&firstForm.elements.reps.value===draftReps,'normal navigation preserves exact unsaved set draft');
+            chooseSlot(nextSlot);
+            await pairWait(()=>visibleSlot(nextSlot),'manual second slot before focus');
             (await pairWait(()=>pairButton('Focus mode'),'paired focus')).click();
-            await pairWait(()=>pairButton('Show all exercises'),'focus enabled');
+            await pairWait(()=>pairButton('Exit focus mode')&&visibleSlot(initialSlot),'focus selects actual executable first member');
+            (await pairWait(()=>pairButton('Exit focus mode'),'paired focus exit')).click();
+            await pairWait(()=>visibleSlot(nextSlot),'focus exit restores manually selected slot');
+            chooseSlot(initialSlot);
+            await pairWait(()=>visibleSlot(initialSlot),'return to executable pair member');
+            const readyForm=pairRow(pairOrder[0]).querySelector('form');
+            readyForm.elements.reps.value=savedReps;
+            check(same(pairIssued,await store.read()),'navigation and draft edits leave all durable data unchanged');
             tick(35000);
             const firstPair=await submit(pairOrder[0]);
-            await pairWait(()=>pairRow(pairOrder[1])?.querySelector('form'),'focus alternates to second exercise');
+            await pairWait(()=>visibleSlot(nextSlot)&&pairRow(pairOrder[1])?.querySelector('form'),'normal mode automatically follows the executable second member');
+            console.log('M3E_SINGLE_EXERCISE_CANVAS',JSON.stringify({railCount:pairedSlots.length,selection:true,draftRetention:true,focusExit:true,automaticPairedSelection:true,sourceUnchanged:true}));
+            (await pairWait(()=>pairButton('Focus mode'),'focus after automatic selection')).click();
+            await pairWait(()=>pairButton('Exit focus mode')&&pairRow(pairOrder[1])?.querySelector('form'),'focused second exercise');
             check(firstPair.activeWorkout.timer.nextRowId===pairOrder[1]&&!pairRow(pairOrder[2]),
                 'focus and structured timer agree on next member');
+            check([...pairHost.querySelectorAll('[aria-label="Workout exercises"] button')].findIndex(b=>b.getAttribute('aria-current')==='step')===pairedSlots.indexOf(nextSlot),
+                'focused exercise rail follows the actual next superset member');
             check(pairHost.querySelector('[data-execution-group-progress]')?.textContent.includes('2 of 6'),
                 'paired progress reflects actual sequence position');
             pairRoot.unmount();pairRoot=null;
@@ -1249,7 +1477,7 @@ export async function runBrowserAutoCoachPilot(){
             await pairWait(()=>pairRow(pairOrder[1])?.querySelector('form'),'reopened focus selects second member');
             for(const id of pairOrder.slice(1)){tick(180000);await submit(id);}
             (await pairWait(()=>pairButton('Finish workout'),'all paired sets complete')).click();
-            await pairWait(()=>pairButton('Home')&&!pairHost.querySelector('[data-row-id]'),'paired finish');
+            await pairWait(()=>pairHost.querySelector('[data-rewrite-page]')?.dataset.rewritePage==='Home'&&!pairHost.querySelector('[data-row-id]'),'paired finish');
             const completion=await pairWait(()=>pairHost.querySelector('[data-workout-completion]'),'committed workout summary');
             check(completion.textContent.includes('Workout saved')&&!completion.querySelector('[data-workout-pr]'),
                 'new equipment baseline does not manufacture personal records');
@@ -1358,7 +1586,7 @@ export async function runBrowserAutoCoachPilot(){
             const button=title=>[...host.querySelectorAll('button')].find(b=>b.textContent===title&&!b.disabled);
             try{
                 root.render(createElement(RewriteTrainingScreen,{session:correctionUI}));
-                (await wait(()=>button('History'),'open actual history')).click();
+                await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'History');
                 const workout=await wait(()=>[...host.querySelectorAll('[data-history-workout]')].find(e=>e.dataset.historyWorkout===later.workoutId),'later workout');
                 const form=await wait(()=>[...workout.querySelectorAll('[data-history-edit]')].find(e=>e.dataset.historyEdit===correctedRow.id&&
                     e.querySelector('button[type=submit]:not(:disabled)')),'historical actual editor ready');
@@ -1381,6 +1609,27 @@ export async function runBrowserAutoCoachPilot(){
                     e.metric==='totalReps'&&e.value===flexPerformance.events.find(x=>x.workoutId===later.workoutId&&x.metric==='totalReps').value-1),
                     'corrected actual rebuilds genuine rep PR without rewriting issuance');
                 check(!host.querySelector('[data-workout-completion]'),'historical correction does not announce a new completion PR');
+                await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Exercises');
+                (await wait(()=>button('Load verified exercise history'),'library history read')).click();
+                const filter=await wait(()=>host.querySelector('[data-library-saved-filters] select:not(:disabled) option[value="verified"]')?.parentElement,'verified library filter');
+                Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(filter,'verified');
+                filter.dispatchEvent(new Event('change',{bubbles:true}));
+                await wait(()=>filter.value==='verified'&&host.querySelector('[data-exercise-id="db_curl"]'),'verified exercise rows');
+                const expected=[...new Set(Object.keys(reviewed.records).map(id=>JSON.parse(id)[0]))].sort();
+                const known=expected.filter(id=>EXERCISES.some(e=>e.id===id));
+                check(same([...host.querySelectorAll('[data-exercise-id]')].map(e=>e.dataset.exerciseId).sort(),known),'library history filter uses exact verified catalog scopes');
+                (await wait(()=>button('Clear all filters'),'clear combined catalog filters')).click();
+                await wait(()=>filter.value==='all'&&!host.querySelector('[data-library-clear-filters]'),'catalog filters reset without losing history');
+                check(same(after,await store.read()),'clearing catalog filters is presentation only');
+                Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(filter,'verified');
+                filter.dispatchEvent(new Event('change',{bubbles:true}));
+                await wait(()=>filter.value==='verified'&&host.querySelector('[data-exercise-id="db_curl"]'),'restore verified filter');
+                host.querySelector('[data-exercise-id="db_curl"]').click();
+                const scope=await wait(()=>host.querySelector('[data-library-performance-scope] option')&&host.querySelector('[data-library-performance-scope]'),'exercise equipment scopes');
+                Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(scope,flexScope);
+                scope.dispatchEvent(new Event('change',{bubbles:true}));
+                await wait(()=>host.querySelector('[data-library-verified-records]'),'exact equipment records');
+                check(host.querySelector('[data-library-verified-records]').textContent.includes('Heaviest load')&&same(after,await store.read()),'exercise history is exact-scope and read only');
                 w=after;
             }finally{root.unmount();host.remove();}
         }
@@ -1596,7 +1845,7 @@ export async function runBrowserAutoCoachPilot(){
         }
         check(same(w.finishedWorkouts.slice(0,-2),shortBefore.finishedWorkouts),'short journey preserves earlier coach, bridge and amplifier workouts');
         w=coachFinished;
-        return {coachJourney:true,pairedWorkoutJourney:true,actualRepBridgeJourney:true,repBridgeContinuationJourney:true,temporaryWorkoutJourney:true,shortOutcomes,earnedPRJourney:true,historyCorrectionJourney:true,amplifierActualLoadJourney:true,dropSetActualLoadJourney:true,lengthenedPartialActualLoadJourney:true,weeklySets:w.plans[0].weeks.map(v=>v.audit.workingSets),finishedWorkouts:w.finishedWorkouts.length,
+        return {coachJourney:true,pairedWorkoutJourney:true,singleExerciseCanvas:{selection:true,draftRetention:true,focusExit:true,automaticPairedSelection:true,sourceUnchanged:true},actualRepBridgeJourney:true,repBridgeContinuationJourney:true,temporaryWorkoutJourney:true,shortOutcomes,earnedPRJourney:true,historyCorrectionJourney:true,amplifierActualLoadJourney:true,dropSetActualLoadJourney:true,lengthenedPartialActualLoadJourney:true,weeklySets:w.plans[0].weeks.map(v=>v.audit.workingSets),finishedWorkouts:w.finishedWorkouts.length,
             receipts:w.coachingReceipts.length,consentedRecovery:true,consentedRestoration:true,coldReopen:true,legacyUnchanged:true};
     }finally{store?.close();owner.release();}
 }

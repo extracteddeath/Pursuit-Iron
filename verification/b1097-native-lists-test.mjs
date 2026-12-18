@@ -6,9 +6,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 const app=fs.readFileSync(new URL('../modules/App.js',import.meta.url),'utf8');
 const css=fs.readFileSync(new URL('../app.css',import.meta.url),'utf8');
-assert.ok(app.includes('"data-seg": seg')&&app.includes('className: "wpb-library-section"'),'Exercises rows carry their segment position under muscle subheaders');
-assert.ok(!app.includes('wpb-library-row-icon')&&!css.includes('wpb-library-row-icon'),'The three-letter muscle avatar is gone; the subheader names the muscle');
-assert.ok(app.includes('const grouped = flag !== "recent"'),'Recent keeps recency order as one flat group');
+const originalLibrary=fs.readFileSync('modules/original-library-surfaces.js','utf8');
+assert.ok(app.includes('_jsx(OriginalLibraryRows,')&&originalLibrary.includes('"data-seg": seg')&&originalLibrary.includes('className: "wpb-library-section"'),'Exercises rows carry their segment position under muscle subheaders through the original shared owner');
+assert.ok(!app.includes('wpb-library-row-icon')&&!originalLibrary.includes('wpb-library-row-icon')&&!css.includes('wpb-library-row-icon'),'The three-letter muscle avatar is gone; the subheader names the muscle');
+assert.ok(app.includes('grouped: flag !== "recent"')&&originalLibrary.includes('const startsGroup = i === 0 || (grouped &&'),'Recent keeps recency order as one flat group through the shared row owner');
 assert.match(css,/\.wpb-library-section\{position:sticky;top:var\(--wpb-library-header-h,0px\)/,'Muscle subheaders stick under the app bar');
 assert.match(css,/\.wpb-library-results>\.wpb-library-row\{[^}]*margin-bottom:2px;[^}]*border-radius:6px/,'Library segments are 2px apart with small inner corners');
 assert.match(css,/\.wpb-plan-session-list\{display:flex;flex-direction:column;gap:2px;/,'Plan sessions are connected segments');
@@ -18,7 +19,8 @@ const prim=fs.readFileSync(new URL('../modules/ui-primitives.js',import.meta.url
 assert.match(css,/\.wpb \.wpb-settings-card\.wpb-ui-card\{display:flex;flex-direction:column;gap:2px;/,'Settings groups are segmented lists');
 assert.ok(!css.includes('.wpb .wpb-settings-card>:is(button,.wpb-settings-row)+.wpb-settings-row{border-top'),'Settings rows no longer draw dividers');
 // Material 3 1.5: WavyCircularProgressIndicator and MaterialShapes.
-assert.ok(prim.includes('export const UiWavyRing')&&app.includes('_jsx(UiWavyRing, { value: sscore ? sscore.overall : 0 })'),'Strength score uses the shared wavy ring');
+const originalYou=fs.readFileSync('modules/original-you-settings.js','utf8');
+assert.ok(prim.includes('export const UiWavyRing')&&app.includes('_jsx(OriginalProfileStrength,')&&originalYou.includes('_jsx(UiWavyRing, { value: sscore ? sscore.overall : 0 })'),'Strength score uses the shared wavy ring through the original Profile owner');
 assert.match(css,/\.wpb-profile-avatar\{--wpb-cookie-9:url\("data:image\/svg\+xml,/,'Profile avatar wears the Cookie9Sided shape');
 // Remaining hand-built sheets moved onto UiSheet.
 for(const id of ['exercise-info','add-exercise','swap-exercise','whats-new'])

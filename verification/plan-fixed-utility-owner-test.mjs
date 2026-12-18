@@ -4,10 +4,8 @@ import { report } from '../scripts/audit-ui-style-ownership.mjs';
 import { uiStyleBudget } from './ui-style-budgets.mjs';
 const app=fs.readFileSync('modules/App.js','utf8');
 const css=fs.readFileSync('app.css','utf8');
-const start=app.indexOf('function PlanView(');
-const end=app.indexOf('\nfunction ',start+1);
-const plan=app.slice(start,end);
-assert.ok(start>0 && end>start,'Plan has one screen owner');
+const plan=fs.readFileSync('modules/original-plan-view.js','utf8');
+assert.ok(plan.includes('export function OriginalPlanView(')&&app.includes('_jsx(OriginalPlanView,')&&plan.length>1000,'Plan has one real shared screen owner');
 // B1091: the native session cards retire eight more.
 assert.ok((plan.match(/style:\s*\{/g)||[]).length<=4,'Plan utility adoption and owner retirement must not regress');
 // B1091: the week line is the native Plan's own CSS-owned meta text.

@@ -1,3 +1,5 @@
+import {m3eColorRoles,m3eLayoutTokens} from './m3e-foundation.js';
+
 /* ============================== DESIGN TOKENS ============================== */
 // Full per-theme palettes (ported from the Pursuit running app — tinted, cohesive).
 // Each theme defines its own background/surface/text tints, not just an accent swap.
@@ -208,6 +210,10 @@ export function applyPresentationTheme(id,{storage,document:doc=globalThis.docum
                 danger:C.danger,'on-danger':C.dangerText,'danger-dim':C.dangerDim,'danger-edge':C.danger+'28',feature:C.feature
             };
             for(const [role,value] of Object.entries(paletteRoles))style.setProperty('--wpb-theme-'+role,value);
+            // One palette and preference owner. New design roles are projected, not stored.
+            // No existing screen consumes the new roles until the redesigned shell is integrated.
+            for(const [role,value] of Object.entries(m3eColorRoles(C,activeTheme.base)))style.setProperty('--pi-m3-'+role,value);
+            for(const [role,value] of Object.entries(m3eLayoutTokens()))style.setProperty('--pi-m3-'+role,value);
             for(const [role,value] of Object.entries({bg:C.bg,fg:C.text,muted:C.muted,accent:C.accent,'on-accent':C.accentText}))
                 style.setProperty('--boot-'+role,value);
         }

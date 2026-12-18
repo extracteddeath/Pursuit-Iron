@@ -2,10 +2,16 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 const app=fs.readFileSync('modules/App.js','utf8');
 const css=fs.readFileSync('app.css','utf8');
+const shared=fs.readFileSync('modules/workout-exercise-rail.js','utf8');
+const rewrite=fs.readFileSync('rewrite-engine/browser-training-view.mjs','utf8');
 const workout=app.slice(app.indexOf('function WorkoutSession('),app.indexOf('function shareSession('));
 const program=app.slice(app.indexOf('className: "wpb-page-header wpb-program-header"'),app.indexOf('className: "wpb-program-meta-line"'));
-for(const feature of ['"data-paused": runPaused ? "true" : "false"','"data-focus": focus ? "1" : "0"','"data-compact": narrowSet ? "true" : "false"','wpb-workout-timer-value','wpb-workout-save-error','wpb-workout-empty-icon','wpb-workout-empty-copy','wpb-workout-empty-add'])
+for(const feature of ['"data-paused": runPaused ? "true" : "false"','"data-focus": focus ? "1" : "0"','"data-compact": narrowSet ? "true" : "false"','wpb-workout-save-error','wpb-workout-empty-icon','wpb-workout-empty-copy','wpb-workout-empty-add'])
   assert.ok(workout.includes(feature),'Workout role/state missing: '+feature);
+// The actual timer face is now shared; retain the real owner and both call sites.
+assert.ok(shared.includes('export function OriginalWorkoutTimerFace(')&&shared.includes('wpb-workout-timer-value'),'Shared Workout timer face must retain its value role');
+assert.ok(workout.includes('_jsx(OriginalWorkoutTimerFace, { paused: runPaused, value: fmtEl })')&&workout.includes('onClick: onTimerTap')&&workout.includes('onPointerDown: beginTimerHold'),'Original timer interaction and shared face must remain connected');
+assert.ok(rewrite.includes('h(OriginalWorkoutTimerFace,{value:ageDigits})')&&rewrite.includes("'data-workout-session-age'"),'Rewrite must render the shared face from canonical session age');
 for(const feature of ['wpb-program-header-back','wpb-program-icon-change','wpb-program-rename-input','wpb-program-rename-save'])
   assert.ok(program.includes(feature),'Program role missing: '+feature);
 assert.ok(!workout.includes('className: "pressable wpb-workout-timer", style:'),'Timer palette must not recompute inline');

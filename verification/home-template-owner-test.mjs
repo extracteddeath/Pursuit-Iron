@@ -37,8 +37,12 @@ const extractedCoachCards = fs.readFileSync(new URL('../modules/auto-coach-surfa
 assert.ok(extractedCoachCards.includes('export function SecondPressingChoice(') && extractedCoachCards.includes('export function CoachingActionEvidence('), 'New strength and coaching surfaces retain a shared owner');
 assert.equal((extractedCoachCards.match(/_jsx(?:s)?\(UiCard\b/g)||[]).length,1,'One shared card in the extracted owner; coaching action and evidence are UiListItem rows inside the Auto Coach hero card');
 // B1080: You's two grouped settings lists are shared Card calls.
-assert.equal(report.shared.Card.appCalls,68,'B1092: progress, cycle, gym, compare, recovery, state, finish and profile surfaces adopt the shared card');
-assert.equal(report.shared.Card.appCalls+(optimizationReview.match(/_jsx(?:s)?\(UiCard\b/g)||[]).length,70,'Previously audited card calls plus the new shared cycle explanation remain covered');
+// Original logged-volume surface adds exactly one shared card to the audited app inventory.
+const originalProgressCards=fs.readFileSync(new URL('../modules/original-progress-surfaces.js',import.meta.url),'utf8');
+assert.equal((originalProgressCards.match(/_jsx(?:s)?\(UiCard\b/g)||[]).length,1,'Original logged volume retains exactly one shared Card owner');
+assert.ok(originalProgressCards.includes('export function OriginalLoggedVolume(') && originalProgressCards.includes("'data-logged-volume':model.workingSets"),'Logged volume card is tied to the actual replayed model');
+assert.equal(report.shared.Card.appCalls,69,'B1092 plus original logged-volume card: progress, cycle, gym, compare, recovery, state, finish and profile surfaces adopt the shared card');
+assert.equal(report.shared.Card.appCalls+(optimizationReview.match(/_jsx(?:s)?\(UiCard\b/g)||[]).length,71,'Previously audited card calls plus the new shared cycle explanation remain covered');
 for(const owner of ['wpb-template-card','wpb-template-featured','wpb-template-row','wpb-template-sheet','wpb-template-filter','wpb-template-gym-choice','wpb-template-filter-clear','wpb-template-browse-link'])
  assert.ok(home.includes(owner)&&css.includes('.'+owner),'Missing shared template owner '+owner);
 assert.ok(home.includes('as: "button", type: "button", onClick: () => onTemplate(t)'),

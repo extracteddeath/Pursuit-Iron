@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+const frame=fs.readFileSync('modules/original-app-frame.js','utf8');
 const app=fs.readFileSync('modules/App.js','utf8'),css=fs.readFileSync('app.css','utf8');
 const workout=app.slice(app.indexOf('function WorkoutSession('),app.indexOf('function shareSession('));
 const info=workout.slice(workout.indexOf('_jsx(Exit, { when: info'),workout.indexOf('_jsx(Exit, { when:',workout.indexOf('_jsx(Exit, { when: info')+1));
@@ -39,9 +40,9 @@ assert.ok(whyDisclosure.includes('min-height:48px'),'Workout Info Why disclosure
 assert.ok(css.includes('max-height:min(90dvh,calc(var(--visual-h'),'Sheet must account for visual viewport');
 // The legacy theme's !important all-sheet cap must not override Info's dedicated
 // 90dvh visual-viewport owner, including compact-landscape and detent modes.
-assert.equal((app.match(/:not\(:is\(\.wpb-program-share-panel,\.wpb-exercise-options-sheet,\.wpb-exinfo-sheet\)\)\{max-height:/g)||[]).length,4,
+assert.equal((frame.match(/:not\(:is\(\.wpb-program-share-panel,\.wpb-exercise-options-sheet,\.wpb-exinfo-sheet\)\)\{max-height:/g)||[]).length,4,
  'Generic sheet caps exclude Info in phone, tablet and both detent selectors');
-assert.ok(app.includes(':not(.wpb-exinfo-sheet){max-height:min(calc(var(--visual-h'),
+assert.ok(frame.includes(':not(.wpb-exinfo-sheet){max-height:min(calc(var(--visual-h'),
  'Compact landscape also leaves Info viewport sizing to its scoped CSS owner');
 assert.ok((app.match(/style: \{/g)||[]).length<=1101,'Fixed Workout info CSS must not return to inline style');
 assert.ok((css.match(/!important/g)||[]).length<=2060,'No priority overrides added');

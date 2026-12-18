@@ -1,0 +1,32 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import {THEMES} from '../modules/presentation-theme.js';
+import {M3E_SCALE,COMPOSE_MATERIAL3,m3eLayout,m3eColorRoles,m3eContrast,m3eLayoutTokens} from '../modules/m3e-foundation.js';
+import {ROOT_DESTINATIONS,ROUTE_CONTRACTS,COMPONENT_OWNERS,RELEASE_GATES} from '../rewrite-engine/m3e-frontend-contract.mjs';
+assert.equal(COMPOSE_MATERIAL3,'1.5.0');
+assert.deepEqual(ROOT_DESTINATIONS,['today','plan','progress','exercises','profile']);
+assert.equal(new Set(ROUTE_CONTRACTS.map(r=>r.id)).size,ROUTE_CONTRACTS.length);
+assert.ok(ROOT_DESTINATIONS.every(id=>ROUTE_CONTRACTS.some(r=>r.id===id)));
+const featureSource=fs.readFileSync('rewrite-engine/APPROVED-FEATURE-REGISTER.md','utf8');
+const approved=[...featureSource.matchAll(/^\| (F\d+) \|/gm)].map(x=>x[1]);
+const mapped=[...new Set(ROUTE_CONTRACTS.flatMap(r=>r.features))].sort();
+assert.deepEqual(mapped,[...new Set(approved)].sort(),'All approved feature groups remain mapped');
+assert.ok(ROUTE_CONTRACTS.every(r=>r.status==='open'&&r.purpose&&r.commands.length));
+const controller=fs.readFileSync('rewrite-engine/browser-training-screen.mjs','utf8');
+for(const command of new Set(ROUTE_CONTRACTS.flatMap(r=>r.commands)))assert.ok(new RegExp('\\b'+command+'\\s*:').test(controller),'Known authority command: '+command);
+for(const owner of Object.values(COMPONENT_OWNERS))assert.ok(fs.existsSync(owner.split(':')[0]),'Existing owner '+owner);
+assert.ok(RELEASE_GATES.includes('explicit-publication-approval'));
+const pairs=['primary','primary-container','secondary','secondary-container','tertiary','tertiary-container','error','error-container','warning','surface','surface-container-lowest','surface-container-low','surface-container','surface-container-high','surface-container-highest'];
+for(const [id,theme] of Object.entries(THEMES)){
+  const roles=m3eColorRoles(theme.palette,theme.base);
+  for(const role of pairs)assert.ok(m3eContrast(roles[role],roles['on-'+role])>=4.5,id+' '+role+' AA pair');
+  assert.ok(m3eContrast(roles['surface-container'],roles['on-surface-variant'])>=4.5,id+' supporting text');
+  assert.ok(m3eContrast(roles['surface-container'],roles['focus-ring'])>=3,id+' focus');
+}
+assert.deepEqual([320,599,600,839,840,1199,1200,1600].map(w=>m3eLayout(w,852).size),['compact','compact','medium','medium','expanded','expanded','large','extra-large']);
+assert.equal(m3eLayout(1000,400).panes,1);assert.equal(m3eLayout(840,800).panes,2);
+assert.equal(m3eLayout(393,852).navigation,'bar');assert.equal(m3eLayout(600,852).navigation,'rail');
+assert.throws(()=>m3eLayout(NaN,400),RangeError);assert.equal(M3E_SCALE.touch.minimum,48);
+assert.equal(m3eLayoutTokens()['type-body-large-size'],'1rem');
+assert.equal(m3eLayoutTokens()['touch-min'],'48px');
+console.log('M3E_FOUNDATION_ACCEPTANCE '+JSON.stringify({themes:Object.keys(THEMES).length,features:mapped.length,routes:ROUTE_CONTRACTS.length,releaseGates:RELEASE_GATES.length,visualAcceptance:false}));

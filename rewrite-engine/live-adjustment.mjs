@@ -115,7 +115,7 @@ export function reviewAdaptiveRest(state,slotId,asOf){
     if(![prior,source].every(r=>r.actual.reps<p.reps[0]&&r.actual.rir<=p.rir))
         return holdRest('REPEATED_HARD_MISSES_REQUIRED');
     const t=state.timer,seconds=source.target.restSeconds;
-    if(!t||t.sourceRowId!==source.id||t.startedAt!==source.completedAt||
+    if(!t||t.control||t.sourceRowId!==source.id||t.startedAt!==source.completedAt||
         t.deadline!==source.completedAt+seconds*1000||asOf>=t.deadline)
         return holdRest('UNMODIFIED_ACTIVE_REST_REQUIRED');
     const maximum=p.role==='hypertrophy_compound'?300:180;

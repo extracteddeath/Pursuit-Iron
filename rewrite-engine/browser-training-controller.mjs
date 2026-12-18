@@ -30,6 +30,7 @@ import {deriveBrowserRenewalInputs,deriveVolumeExperimentTemplate} from './brows
 import {planWeekHistory} from './continuous-history.mjs';
 import {trainingModeView} from './training-mode-view.mjs';
 import {restoreWorkout} from './session-runtime.mjs';
+import {executablePredecessor} from './catalog-contract.mjs';
 import {projectWorkoutClock,reviewRestAlert,reconcileRestAlert} from './workout-clock.mjs';
 import {reviewLiveAdjustment,reviewAdaptiveRest} from './live-adjustment.mjs';
 import {startScheduledWorkout,applyScheduledWorkoutEvent,applyClockedScheduledTraining,commitScheduledTraining,reviewScheduledPerformance,
@@ -38,6 +39,30 @@ import {startScheduledWorkout,applyScheduledWorkoutEvent,applyClockedScheduledTr
 
 const refused=(reason,detail=null)=>({status:'controller_unresolved',reason,detail});
 const clone=v=>structuredClone(v);
+// Actual volume is a controller projection of replay-verified working rows,
+// never the current plan or archived reference-only evidence.
+function loggedProgressVolume(w,catalog,asOf,coverage){
+    if(!Number.isSafeInteger(asOf)||asOf<=0||!Array.isArray(catalog)||!catalog.length)
+        return {status:'unavailable'};
+    const since=asOf-7*86400000;
+    const recent=(w.finishedWorkouts??[]).filter(s=>s.finishedAt>=since&&s.finishedAt<=asOf);
+    const sessions=[];
+    for(const [i,snapshot] of recent.entries()){
+        const replay=restoreWorkout(snapshot);
+        if(replay.status!=='session_ready'||replay.state.status!=='finished'||
+            JSON.stringify(replay.state)!==JSON.stringify(snapshot))return {status:'unavailable'};
+        sessions.push({dayId:'logged-'+i,exercises:replay.state.rows.filter(r=>r.kind==='working'&&r.status==='performed')
+            .map((r,j)=>({slotId:'logged-'+i+'-'+j,exerciseId:r.identity.exerciseId,sets:1}))});
+    }
+    const muscles=[...new Set(catalog.flatMap(e=>Object.keys(e.muscles??{})))].sort();
+    const ids=[...new Set([...muscles,'lats','upper_back'])].map(m=>'direct.'+m).concat(muscles.map(m=>'fractional.'+m));
+    const result=executablePredecessor({sessions},catalog,ids);
+    if(result.status!=='predecessor_ready')return {status:'unavailable',reason:result.reason};
+    const rows=result.predecessor.ledger.filter(r=>r.actual>0).map(r=>({id:r.id,name:r.id.split('.')[1],sets:r.actual/1000}));
+    return {status:'ready',workouts:recent.length,workingSets:result.predecessor.workingSets,
+        partial:coverage.scope==='replay_history_only',direct:rows.filter(r=>r.id.startsWith('direct.')),
+        credited:rows.filter(r=>r.id.startsWith('fractional.'))};
+}
 // Display-only actuals. Never feed these into load selection. Match the
 // physical equipment and exact working-set position; do not merge sessions
 // or copy a different machine's numbers. Bound interactive history replay.
@@ -198,7 +223,7 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
         // One revision-bound history page from the durable owner. Legacy
         // records remain separately labelled archival evidence, not replayed
         // actuals or invented progression receipts.
-        async readPerformanceDashboard({scope=null}={}){
+        async readPerformanceDashboard({scope=null,volumeAsOf=null,catalog=null}={}){
             const w=await store.read();
             const performance=reviewScheduledPerformance(w,{includeStrengthEvidence:true});
             if(performance.status!=='performance_review')return performance;
@@ -220,7 +245,8 @@ export function createBrowserTrainingController(store,{legacyMigration=null,orig
                 scopes,selected,records:selected?clone(performance.records[scope]):{},
                 strengthEvidence:series.slice(-30),strengthEvidenceTotal:series.length,
                 events:events.slice(-30).reverse(),eventTotal:events.length,plateaus,
-                historyCoverage:clone(performance.historyCoverage)};
+                historyCoverage:clone(performance.historyCoverage),
+                ...(volumeAsOf!==null?{loggedVolume:loggedProgressVolume(w,catalog,volumeAsOf,performance.historyCoverage)}:{})};
         },
         async readStrengthDashboard({asOf,timeZone,catalog,displayUnit='lb',liftSelections={},standardSelections={},equivalentScopes=[]}={}){
             const w=await store.read(),finished=w.finishedWorkouts??[];

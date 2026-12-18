@@ -2,7 +2,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 const app=fs.readFileSync('modules/App.js','utf8');
 const css=fs.readFileSync('app.css','utf8');
-const total=(app.match(/style: \{/g)||[]).length;
+const originalTable=fs.readFileSync('modules/original-workout-set-table.js','utf8');
+const originalOwners=app+'\n'+originalTable;
+assert.ok(app.includes('_jsx(OriginalEffortChoices,'),'Original WorkoutSession mounts the extracted effort owner');
+const total=(originalOwners.match(/style: \{/g)||[]).length;
 assert.ok(total<=1522,'B960 retained utility owners must not regress to a higher inline-style count; later builds may retire more');
 const owners=[...css.matchAll(/#root \.wpb \.(wpb-s960-[a-z0-9-]+),#root \.\1\{([^}]+)\}/g)];
 // B1031: marginright-4px served only the removed Progress milestones card.
@@ -15,7 +18,7 @@ assert.equal(owners.length,64,'B960 CSS owners must remain one declaration per e
 const names=new Set(owners.map(m=>m[1]));
 assert.equal(names.size,owners.length,'no competing CSS utility owners');
 for(const name of names){
- assert.ok(app.includes(name),'new static style owner must be used: '+name);
+ assert.ok(originalOwners.includes(name),'new static style owner must be used: '+name);
  assert.equal((css.match(new RegExp(name+'\\{','g'))||[]).length,1,'single shared CSS declaration: '+name);
 }
 assert.ok(owners.every(o=>!o[2].includes('!important')),'static migration adds no priority overrides');

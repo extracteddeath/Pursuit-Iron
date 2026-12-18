@@ -29,7 +29,7 @@ const app = fs.readFileSync('modules/App.js', 'utf8');
 const programs = app.slice(app.indexOf('function HomePrograms('), app.indexOf('\nfunction Home('));
 assert.ok(!/h\('style'/.test(programs), 'All programs no longer injects its own stylesheet');
 assert.ok(!/h\('(?:button|input)'/.test(programs), 'All programs controls are shared primitives');
-for (const [file, owner] of [['modules/global-search.js', 'wpb-global-search-field'], ['modules/App.js', 'wpb-progress-session-search'], ['modules/App.js', 'hp-search'], ['modules/App.js', 'wpb-library-search'], ['modules/App.js', 'wpb-progress-lift-search'], ['modules/App.js', 'wpb-chart-favorites-search']]) {
+for (const [file, owner] of [['modules/global-search.js', 'wpb-global-search-field'], ['modules/App.js', 'wpb-progress-session-search'], ['modules/App.js', 'hp-search'], ['modules/original-library-surfaces.js', 'wpb-library-search'], ['modules/App.js', 'wpb-progress-lift-search'], ['modules/App.js', 'wpb-chart-favorites-search']]) {
     const src = fs.readFileSync(file, 'utf8');
     const calls = [...src.matchAll(/(?:_jsx|h)\(UiSearchField, \{/g)].map(m => src.slice(m.index, m.index + 500));
     assert.ok(calls.some(c => c.includes(`className: '${owner}'`) || c.includes(`className: "${owner}"`)), owner + ' uses the shared search bar');

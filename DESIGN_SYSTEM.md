@@ -1,3 +1,5 @@
+> **New frontend baseline (2026-12-07):** [Material 3 Expressive frontend rewrite](rewrite-engine/M3E-FRONTEND-REWRITE.md). Existing primitive and theme owners remain the reuse candidates; old visual-layout prescriptions are historical where they conflict. Do not introduce a parallel active component library, duplicate theme preference, or training logic in presentation. The new executable foundation projects semantic roles from the saved palette; existing screens are unchanged until individually migrated to the new architecture.
+
 # Pursuit Iron design-system contract
 
 ### B1079 — Compose M3 Expressive foundation (mirrors the native app)

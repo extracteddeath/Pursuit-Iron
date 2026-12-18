@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {issueWorkout,reduceWorkout,restoreWorkout} from './session-runtime.mjs';
-import {captureWorkoutClock,projectWorkoutClock,reviewWorkoutClockRecovery,clockInterruptedExposure} from './workout-clock.mjs';
+import {captureWorkoutClock,projectWorkoutClock,reviewWorkoutClockRecovery,clockInterruptedExposure,timerIdentity,reviewRestAlert,reconcileRestAlert} from './workout-clock.mjs';
 import {workoutReceipts} from './session-runtime.mjs';
 import {performanceComparisonContext,reviewPerformanceReceipts} from './performance-records.mjs';
 import {constrainAmplifierProgression} from './amplifier-progression.mjs';
@@ -89,4 +89,49 @@ test('clock-interrupted straight work remains logged but cannot award automatic 
     assert.equal(constrained.reason,'HOLD_AFTER_CLOCK_INTERRUPTION',JSON.stringify(constrained));
     assert.ok(constrained.targets.every(x=>x.load===35));
     assert.equal(constrained.evidence.amplifierGuard.clockInterrupted,true);
+});
+
+test('original pause, resume and retained maximum are replayed without changing issued or actual rows',()=>{
+    let s=setup();
+    const rows=structuredClone(s.rows),legacyIdentity=timerIdentity(s);
+    assert.equal(JSON.parse(legacyIdentity).length,4);
+    function apply(type,at,extra={}){
+        const result=reduceWorkout(s,{id:'rest-'+s.revision,workoutId:s.workoutId,
+            expectedRevision:s.revision,type,at:wall+at,...extra});
+        assert.equal(result.status,'session_ready',JSON.stringify(result));s=result.state;
+    }
+    const fields=()=>({sourceRowId:s.timer.sourceRowId,startedAt:s.timer.startedAt,
+        expectedDeadline:s.timer.deadline,expectedTimerIdentity:timerIdentity(s)});
+    // Pre-upgrade adjustment has no new metadata; maximum must be reconstructed.
+    apply('adjust_rest',11000,{...fields(),remainingSeconds:120});
+    apply('adjust_rest',21000,{...fields(),remainingSeconds:60});
+    const oldAnchor=captureWorkoutClock(s,sample(21000)).anchor;
+    const previousAlert=reviewRestAlert(s,oldAnchor,sample(21000)).alert;
+    const stale=timerIdentity(s);
+    apply('control_rest',31000,{expectedTimerIdentity:stale,control:'pause'});
+    assert.equal(s.timer.control.maximumMs,120000);
+    const anchor=captureWorkoutClock(s,sample(31000)).anchor;
+    const cold=restoreWorkout(JSON.parse(JSON.stringify(s))).state;
+    assert.deepEqual(cold,s);
+    assert.equal(projectWorkoutClock(cold,anchor,sample(231000)).remainingSeconds,50);
+    assert.equal(projectWorkoutClock(cold,anchor,sample(231000)).paused,true);
+    const pausedAlert=reviewRestAlert(cold,anchor,sample(231000));
+    assert.equal(pausedAlert.status,'rest_alert_idle');
+    assert.equal(reconcileRestAlert(pausedAlert,previousAlert,null).cancelAlertId,previousAlert.id);
+    assert.equal(reduceWorkout(s,{id:'stale',workoutId:s.workoutId,expectedRevision:s.revision,
+        type:'control_rest',at:wall+231000,expectedTimerIdentity:stale,control:'resume'}).reason,'STALE_REST_TIMER');
+    // Restart stays paused and uses retained max, not the latest short remainder.
+    apply('control_rest',231000,{expectedTimerIdentity:timerIdentity(s),control:'restart'});
+    assert.equal(s.timer.control.pausedRemainingMs,120000);
+    const recovery=reviewWorkoutClockRecovery(s,captureWorkoutClock(s,sample(231000)).anchor,
+        sample(1,wall+400000,'boot-b'),'restart_remaining');
+    assert.equal(recovery.remainingMs,120000);
+    apply('recover_clock',400000,{recovery,approved:true});
+    assert.equal(s.timer.control.pausedRemainingMs,120000);
+    apply('control_rest',401000,{expectedTimerIdentity:timerIdentity(s),control:'resume'});
+    const resumedAnchor=captureWorkoutClock(s,sample(1001,wall+401000,'boot-b')).anchor;
+    assert.equal(projectWorkoutClock(s,resumedAnchor,sample(31001,wall+431000,'boot-b')).remainingSeconds,90);
+    assert.notEqual(reviewRestAlert(s,resumedAnchor,sample(1001,wall+401000,'boot-b')).alert.id,previousAlert.id);
+    assert.deepEqual(s.rows,rows);
+    assert.deepEqual(restoreWorkout(JSON.parse(JSON.stringify(s))).state,s);
 });

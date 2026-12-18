@@ -238,18 +238,6 @@ async function boot(){
             await assertEmptyOriginalDestination();
             originalRestore=true;
             globalThis.addEventListener('pagehide',()=>{void appStorageOwnership.release();},{once:true});
-        }else if(!transferReviewRequested()&&globalThis.localStorage.getItem('wpb:v1')===null&&
-            globalThis.localStorage.getItem('wpb:live')===null){
-            // Only an empty origin may initialize new rewrite authority.
-            // Existing or ambiguous data is refused, never sent to the old engine.
-            appStorageOwnership.require();
-            const {initializeFreshRewriteAuthority}=await import("../rewrite-engine/browser-training-bootstrap.mjs");
-            const initialized=await initializeFreshRewriteAuthority({storage:globalThis.localStorage,
-                indexedDB:globalThis.indexedDB,locks:globalThis.navigator?.locks,newId:()=>globalThis.crypto.randomUUID()});
-            if(initialized.status==='fresh_authority_ready'){
-                globalThis.location.reload();return;
-            }
-            reason=initialized.reason;
         }else if(transferReviewRequested()){
             // Even an accidental import of an incumbent writer cannot
             // write through its singleton while the private review owns storage.
@@ -263,6 +251,9 @@ async function boot(){
                 TransferInventory=(await import("./backup-restore-panel.js")).EngineTransferInventory;
             }else reason=opened.reason;
         }else{
+        // Clean and existing production profiles take the same reviewed incumbent
+        // startup path. Never initialize rewrite authority merely because local
+        // training storage is empty. A present fence is handled above.
         await appStorageOwnership.acquire();
         const decision=await reviewIncumbentStartup({storage:globalThis.localStorage,
             indexedDB:globalThis.indexedDB,ownership:appStorageOwnership});

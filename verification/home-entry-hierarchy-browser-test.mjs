@@ -37,6 +37,30 @@ let browser;
 try{
  browser=await puppeteer.launch({executablePath:process.env.CHROME_BIN||'/usr/bin/google-chrome',
   headless:true,args:['--no-sandbox','--disable-dev-shm-usage']});
+ // Production must also work with genuinely empty browser storage. The
+ // seeded profile cases below would otherwise hide accidental rewrite startup.
+ for(const width of [393,834]){
+  const fresh=await browser.createBrowserContext();
+  try{
+   const page=await fresh.newPage(),errors=[];
+   page.on('pageerror',e=>errors.push(e.message));
+   await page.setViewport({width,height:852,isMobile:width<600,hasTouch:width<600});
+   await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'networkidle0'});
+   await page.waitForFunction(()=>window.__pursuitMounted===true);
+   await page.waitForSelector('.wpb-home, .wpb-onboarding-feature');
+   const observed=await page.evaluate(()=>({
+    fence:localStorage.getItem('wpb:engine-authority-v1'),
+    experimental:!!document.querySelector('.wpb-rewrite-nav')
+   }));
+   assert.equal(observed.fence,null,'Clean production startup must not grant rewrite authority');
+   assert.equal(observed.experimental,false,'Clean production startup must render the original UI');
+   assert.deepEqual(errors,[],'Fresh original app must mount without page errors');
+   await page.reload({waitUntil:'networkidle0'});
+   await page.waitForSelector('.wpb-home, .wpb-onboarding-feature');
+   assert.equal(await page.evaluate(()=>localStorage.getItem('wpb:engine-authority-v1')),null);
+  }finally{await fresh.close();}
+ }
+ console.log('PASS fresh production startup at phone and tablet widths, including reload, without implicit rewrite authority.');
  for(const {width,theme,populated} of [
   {width:320,theme:'amethyst',populated:false},
   {width:393,theme:'rosewater',populated:false},

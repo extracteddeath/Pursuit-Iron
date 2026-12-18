@@ -114,3 +114,24 @@ test('bodyweight-only progression refuses positive explicit calibration without 
     assert.deepEqual(q,before);
     console.log('M3E_BODYWEIGHT_CALIBRATION_BOUNDARY',JSON.stringify({positiveRefused:true,invalidRefused:true,zeroAccepted:true,omittedAccepted:true,priorPositiveRefused:true,zeroBandRefused:true,unregisteredBandRefused:true,registeredBandAccepted:true,immutable:true}));
 });
+
+test('one difficult miss does not justify a reduction; majority evidence is required',()=>{
+    const r=request();
+    r.history[0].sets[0]={...r.history[0].sets[0],reps:6,rir:0};
+    const q=reviewDoubleProgression(r);
+    assert.equal(q.reason,'HOLD_VERIFIED_LOAD');
+    assert.deepEqual(q.targets.map(t=>t.load),[155,155,155]);
+    r.history[0].sets[1]={...r.history[0].sets[1],reps:6,rir:0};
+    assert.equal(reviewDoubleProgression(r).reason,'REPEATED_VERIFIED_HARD_MISS');
+});
+
+test('discrete stock is not permission for excessive increases or decreases',()=>{
+    const up=request();up.inventory={kind:'exact',unit:'lb',loads:[155,180]};
+    const q=reviewDoubleProgression(up);
+    assert.equal(q.reason,'AVAILABLE_INCREMENT_TOO_LARGE');
+    assert(q.targets.every(t=>t.load===155));
+    const down=request(receipt(155,6,0));down.inventory={kind:'exact',unit:'lb',loads:[100,155]};
+    const d=reviewDoubleProgression(down);
+    assert.equal(d.reason,'AVAILABLE_DECREASE_TOO_LARGE');
+    assert.equal(d.targets,null);
+});

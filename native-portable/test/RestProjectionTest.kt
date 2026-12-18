@@ -30,4 +30,5 @@ fun main(args: Array<String>) {
     testReceiptEvidence()
     testStrengthProgression(args[0]+".progression")
     testScheduledManual(args[0]+".manual-receipts")
+    testOrdinaryLongitudinal(args[0]+".ordinary-longitudinal")
 }

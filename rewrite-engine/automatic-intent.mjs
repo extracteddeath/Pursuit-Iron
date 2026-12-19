@@ -146,8 +146,10 @@ export function referenceAthleteBounds(athlete){
 }
 
 // Fast builder preview. The full constructor remains authoritative for special placements.
-export function previewDayMuscles(intent){return [...(INTENT[intent]??[])];}
-function dayIntent(input,day){return input.visitBalance==='session_budget_v1'&&input.split==='glute_focus'&&day.intent==='core_day'?'glute_core_day':day.intent;}
+export function previewDayMuscles(intent,split=null){return [...(INTENT[split==='glute_focus'&&intent==='core_day'?'glute_core_day':intent]??[])];}
+// A symbol, so spreads carry it but saved recipes and validation never see it.
+const PLAIN_CORE_DAY=Symbol('plainCoreDay');
+function dayIntent(input,day){return input.visitBalance==='session_budget_v1'&&input.split==='glute_focus'&&day.intent==='core_day'&&!input[PLAIN_CORE_DAY]?'glute_core_day':day.intent;}
 function matching(ex,intent,lowerTriceps){
     const direct=Object.entries(ex.muscles??{}).filter(([,v])=>v?.credit===1).map(([m])=>m);
     const allowed=INTENT[intent];
@@ -1156,6 +1158,50 @@ const VISIT_BUDGET_DOSE_ALLOWANCE=2000;
 // Fields that replay a saved plan's weeks rather than build afresh.
 const REPLAY_FIELDS=Object.freeze(['lockedWeeks','retentionWeeks','swapRetentionWeeks']);
 export function planAutomaticCycle(input,options={}){
+    // Glute focus five days: the core and hips day takes glute work only when
+    // the block's glute volume does not drop for it. The extra glute exposure
+    // can let the allocator meet the glute dose with fewer sets on the glute
+    // days (15 to 12 weekly sets with glutes prioritised). Decided on the
+    // fresh recipe, so a replay of saved weeks makes the same choice.
+    if(input?.visitBalance==='session_budget_v1'&&input.split==='glute_focus'&&!input[PLAIN_CORE_DAY]&&
+        Array.isArray(input.days)&&input.days.some(d=>d?.intent==='core_day')&&!options.personalPhaseSource){
+        const fresh={...input};for(const k of REPLAY_FIELDS)delete fresh[k];
+        const defs=new Map((input.catalog??[]).map(e=>[e.id,e]));
+        const glutes=r=>r.status!=='cycle_constructed_for_review'?-Infinity:r.proposal.weeks.reduce((n,w)=>n+w.sessions.reduce((m,s)=>
+            m+s.exercises.reduce((k,e)=>k+e.sets*(defs.get(e.exerciseId)?.muscles?.glutes?.credit??0),0),0),0);
+        const withGlutes=planAutomaticCycleBody(fresh,options),plain=planAutomaticCycleBody({...fresh,[PLAIN_CORE_DAY]:true},options);
+        // Half a glute set a week is the most the core and hips day may cost
+        // the glute days; past that the day stays core and hips only.
+        const keep=glutes(withGlutes)>=glutes(plain)-0.5*(withGlutes.proposal?.weeks?.length??0);
+        const chosen=keep?input:{...input,[PLAIN_CORE_DAY]:true};
+        if(REPLAY_FIELDS.some(k=>Array.isArray(input[k])&&input[k].length))return planAutomaticCycleBody(chosen,options);
+        return keep?withGlutes:plain;
+    }
+    return planAutomaticCycleBody(input,options);
+}
+function planAutomaticCycleBody(input,options={}){
+    // Over 90 minutes neither construction may build a split whose days
+    // cannot hold its floors strictly (glute focus three days has one upper
+    // day for every upper muscle) while the same plan at 90 minutes builds.
+    // Then the 90-minute plan stands: it fits the longer session. Decided on
+    // the fresh recipe, so a replay of saved weeks takes the same path.
+    if(input?.visitBalance==='session_budget_v1'&&options.allowConstrainedReview&&!options.personalPhaseSource&&
+        Array.isArray(input.days)&&input.days.some(d=>d?.maximumSeconds>5400)){
+        const replay=REPLAY_FIELDS.some(k=>Array.isArray(input[k])&&input[k].length);
+        const fresh={...input};for(const k of REPLAY_FIELDS)delete fresh[k];
+        const built=r=>r.status==='cycle_constructed_for_review';
+        const full=planAutomaticCycleOnce(fresh,options);
+        if(built(full))return replay?planAutomaticCycleBodyRest(input,options):full;
+        const {visitBalance,...plainFresh}=fresh,original=planAutomaticCycleOnce(plainFresh,options);
+        if(built(original))return replay?planAutomaticCycleBodyRest(input,options):original;
+        const clamp=x=>({...x,days:x.days.map(d=>d.maximumSeconds>5400?{...d,maximumSeconds:5400}:d)});
+        const shorter=planAutomaticCycleOnce(clamp(fresh),options);
+        if(!built(shorter))return original;
+        return replay?planAutomaticCycleBodyRest(clamp(input),options):shorter;
+    }
+    return planAutomaticCycleBodyRest(input,options);
+}
+function planAutomaticCycleBodyRest(input,options={}){
     // A saved Builder recipe keeps visitBalance, but its plan may have been
     // built by the original construction when the Builder rules could not
     // build it. Replays of its weeks (Optimize, Refresh, renewals) use the

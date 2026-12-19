@@ -145,7 +145,7 @@ function rankSplits(keys,S){
   const upper=p.days.filter(d=>LIFTS[0].fits.includes(d.intent)).length,lower=p.days.filter(d=>LIFTS[1].fits.includes(d.intent)).length;
   const limit=p.days.find(d=>lifts.filter(a=>d.id===a.dayId&&EXERCISES.find(e=>e.id===a.exerciseId)?.flags.barbell).length>A.barbellCap);
   const unavailable=lifts.find(a=>!available.some(ex=>ex.id===a.exerciseId));
-  const groups=p.days.map(d=>previewDayMuscles(d.intent));
+  const groups=p.days.map(d=>previewDayMuscles(d.intent,k));
   const thin=groups.filter(g=>g.length&&g.filter(m=>direct.has(m)).length<2).length;
   const hits=focus.reduce((sum,k)=>sum+Math.min(2,groups.filter(g=>g.includes(k)&&direct.has(k)).length),0);
   const issue=!gear.size?'Select equipment':!available.length?'No eligible exercises':!seeded.length&&p.refused.length?'Reduce main lift frequency or change split':

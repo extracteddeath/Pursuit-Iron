@@ -155,4 +155,6 @@ test('light days are raised toward the busiest day and short glute focus keeps c
     for(const w of five){const core=w.sessions.find(s=>s.intent==='core_day');
         assert.ok(core.exercises.some(e=>['hip_extension','hip_abduction'].includes(byId.get(e.exerciseId).movementFamily)&&byId.get(e.exerciseId).muscles.glutes?.credit===1),'core day glute work '+core.exercises.map(e=>e.exerciseId));
         assert.ok(!core.exercises.some(e=>['hip_hinge','squat'].includes(byId.get(e.exerciseId).movementFamily)),'no heavy hinge or squat on the core day');}
+    // Glute focus three days at 120 minutes was refused while 90 built.
+    assert.ok(build(choices({split:'glute_focus',days:3,minutes:120})).length>0);
 });

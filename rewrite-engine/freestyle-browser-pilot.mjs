@@ -2678,9 +2678,10 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
                 const actualStart=await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Start reviewed workout'&&!b.disabled),'second week actual mounted issuance');await idle();
                 const explanation=host.querySelector('[data-prescription-explanation="'+repeatedSlot+'"]');explanation.open=true;
                 check(explanation.querySelector('[data-issuance-reason]')?.dataset.issuanceReason===decision.reason&&explanation.textContent.includes('recorded performance exposure'),'actual mounted canonical decision and recorded source visible');
-                check(explanation.querySelector('summary')?.textContent.includes('Dumbbell Floor Press')&&
+                const repeatedName=(await import('../modules/next-engine/exercise-db.js')).EXERCISES.find(x=>x.id===(selected.identity?.exerciseId??selected.exerciseId))?.name;
+                check(repeatedName&&explanation.querySelector('summary')?.textContent.includes(repeatedName)&&
                     explanation.querySelector('[data-issuance-reason]')?.textContent.includes('Keep the verified weight; follow the new prescription.'),
-                    'specific exercise explanation and readable weekly effort decision');
+                    'specific exercise explanation and readable weekly effort decision '+JSON.stringify({exercise:selected.identity?.exerciseId??selected.exerciseId,repeatedName,summary:explanation.querySelector('summary')?.textContent,reason:explanation.querySelector('[data-issuance-reason]')?.textContent}));
                 const fixedReference=explanation.querySelector('[data-fixed-stock-reference]');
                 const actualNodes=[...(fixedReference?.querySelectorAll('[data-fixed-stock-actual-position]')??[])];
                 check(fixedReference?.textContent.includes('Single registered weight: 20 lb')&&

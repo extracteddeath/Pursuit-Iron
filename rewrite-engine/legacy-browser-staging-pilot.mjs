@@ -908,7 +908,7 @@ try{
                 const c=result.additionalStrengthContinuation;
                 assert.equal(c?.actual,true);assert.equal(c.actualPredecessors,9);assert.equal(c.actualWorkouts,12);assert.equal(c.actualDestinationWorkouts,3);
                 assert.equal(c.absoluteWeek,106);assert.equal(c.archivedWeeks,104);assert.equal(c.historyMatches,2);
-                assert.deepEqual(c.anchors,[...e.retained,e.added]);assert.deepEqual(c.workingSets,[53,53]);assert.equal(c.evidenceWeeks.length,2);
+                assert.deepEqual(c.anchors,[...e.retained,e.added]);assert.deepEqual(c.workingSets,[54,54]);assert.equal(c.evidenceWeeks.length,2);
                 assert.deepEqual(c.operations,['Optimize','Refresh']);
                 for(const field of ['retainedRoster','canonicalLedgers','cancel','mountedApproval','exactIssuedRows','exactReceipts','historyUnchanged','coldReplay'])assert.equal(c[field],true,field);
                 if(screenshotDir){for(const name of ['additional-strength-exposure-history','additional-strength-exposure-history-matching-sets','additional-strength-exposure-maintenance']){

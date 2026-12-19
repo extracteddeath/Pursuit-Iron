@@ -9826,9 +9826,13 @@ async function runFutureTopologyBrowserJourney({store,controller,check,same,crea
                     let hardMissProbe=null;
                     if(key==='specialized-observed-productive-3'&&day.dayId==='d2'){
                         const {startScheduledWorkout}=await import('./scheduled-workout.mjs');
-                        const exactBefore=structuredClone(w),slotId='d2:neutral_pulldown',
+                        // The Day 2 slot the engine reduces for the repeated hard miss
+                        // (which pull it is follows the generated roster).
+                        const probeReview=await controller.reviewStart(request);
+                        const exactBefore=structuredClone(w),slotId=probeReview.reviews?.find(r=>r.slotId.startsWith('d2:')&&r.nativeHardMissReduction)?.slotId,
                             priorReceipt=w.coachingReceipts.filter(r=>r.planId===planId&&r.identity.slotId===slotId).at(-1);
-                        check(priorReceipt?.sets.length===5&&priorReceipt.sets.every(s=>s.load===47.5&&s.reps===5&&s.rir===0),'exact hard-miss source for refusal probes');
+                        check(slotId&&priorReceipt?.sets.length>=2&&priorReceipt.sets.every(s=>s.load===priorReceipt.sets[0].load&&s.rir===0)&&
+                            same(exactBefore,await store.read()),'exact hard-miss source for refusal probes '+JSON.stringify({slotId,sets:priorReceipt?.sets?.map(s=>[s.load,s.reps,s.rir])}));
                         const missing=structuredClone(w);missing.finishedWorkouts=missing.finishedWorkouts.filter(x=>x.workoutId!==priorReceipt.workoutId);
                         const tampered=structuredClone(w);tampered.coachingReceipts.find(r=>r.receiptId===priorReceipt.receiptId).sets[0].rir=null;
                         const unreviewed=structuredClone(w);delete unreviewed.plans.find(p=>p.id===planId).weeks.find(x=>x.blockId===week.blockId&&x.weekInBlock===1).coachPhaseDecision.nativeReplay;

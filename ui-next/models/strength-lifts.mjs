@@ -19,6 +19,23 @@ export const LIFTS=Object.freeze([
 // Sets of the first exposure by importance; later exposures are lighter.
 export const IMPORTANCE=Object.freeze([['priority','Priority',4],['normal','Normal',3],['maintain','Maintain',2]]);
 export const defaultLift=()=>({on:false,imp:'normal',n:1,variant:0});
+// Strength and Powerbuilding goals start with squat, bench (twice where two
+// days fit) and deadlift switched on, as the original generator always
+// chose main lifts. Without them the engine has no exact anchor to load
+// heavily, so strength and peak blocks kept 8-rep machine work. Hypertrophy
+// starts with none. Any edit on the Strength lifts screen replaces this.
+// Squat and deadlift share a day only when it has an hour or more; in
+// shorter sessions two heavy barbell lifts on one day do not fit.
+export function defaultLifts(goal,split,count,minutes=60){
+    if(!(goal>0))return null;
+    const days=builderDays(split,count),fit=l=>days.filter(d=>l.fits.includes(d.intent)).length;
+    const shared=fit(LIFTS[1])<2&&minutes<60;
+    const want={squat:1,bench:2,deadlift:shared?0:1};
+    return Object.fromEntries(LIFTS.map(l=>{const n=Math.min(want[l.key]??0,fit(l));
+        return [l.key,{...defaultLift(),...(n?{on:true,n}:{})}];}));
+}
+// The athlete's own choices when made, otherwise the goal's defaults.
+export const effectiveLifts=draft=>draft.lifts??(draft.state?defaultLifts(draft.state.goal,draft.state.split,draft.state.days,draft.state.len):null);
 
 // Returns {anchors, days:[{id,intent}], byLift:{key:[dayId…]}, refused:[{key,reason}]}.
 export function placeLifts(split,count,lifts){

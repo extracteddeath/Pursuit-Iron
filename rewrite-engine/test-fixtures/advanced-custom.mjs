@@ -29,6 +29,11 @@ export async function runAdvancedCustomJourney(scenario,{stopAt=null}={}){
         includeWarmups:false,phases:[{phase:'hypertrophy_accumulation',weeks:4}],
         scheduleMode:'strict',scheduleAnchor:'2027-03-01',scheduleOffsets:highVolume?{d1:0,d2:1,d3:3,d4:4,d5:5}:{d1:0,d2:2,d3:4}};
     const normal=normalizeBuilderChoices(q);assert.equal(normal.status,'builder_ready',JSON.stringify(normal));
+    // The bounded recovery refusal below (80 productive sets, a 68-set two-set
+    // roster against a 60-set recovery ceiling) is a property of the
+    // unbudgeted roster. Pin that scenario to it; the budgeted Builder roster
+    // fits a recovery week, which the other scenarios cover.
+    if(recovering&&!dense)delete normal.input.visitBalance;
     let w={revision:0,plans:[],history:[{id:'old-reference'}]},day='2027-03-01',serial=0,ordinal=0;
     const store={read:async()=>structuredClone(w),compareAndSwap:async(expected,next)=>{
         if(expected.revision!==w.revision||expected.fingerprint!==await fingerprint(w))return false;
@@ -378,7 +383,7 @@ export async function runAdvancedCustomJourney(scenario,{stopAt=null}={}){
             weeklySets:next.audit.workingSets,stableRoster:true,noSingleSetAccessories:true,timeCaps:true}));
         if(composed){
             const {EXERCISES}=await import('../../modules/next-engine/exercise-db.js');
-            assert.equal(next.audit.workingSets,80);
+            assert.equal(next.audit.workingSets,scenario==='composed'?83:80);
             assert.ok(next.sessions.flatMap(s=>s.exercises).every(e=>e.sets>=2&&e.sets<=3));
             for(const day of next.sessions)for(const [muscle,cap] of Object.entries(q.directSessionCaps))
                 assert.ok(day.exercises.reduce((n,e)=>n+(EXERCISES.find(x=>x.id===e.exerciseId)?.muscles[muscle]?.credit===1?e.sets:0),0)<=cap);
@@ -388,7 +393,7 @@ export async function runAdvancedCustomJourney(scenario,{stopAt=null}={}){
             const rereview=await screen.reviewNextBlock({workspaceRevision:w.revision});
             assert.equal(rereview.status,'renewal_review_ready');
             renewal.review=rereview.review;
-            console.log('M3E_ADVANCED_DOSE_CONTROL_RENEWAL',JSON.stringify({weeklySets:80,cap:3,directCaps:true,flatRamp:true,stableRoster:true,unsafePermissionRefused:true}));
+            console.log('M3E_ADVANCED_DOSE_CONTROL_RENEWAL',JSON.stringify({weeklySets:next.audit.workingSets,cap:3,directCaps:true,flatRamp:true,stableRoster:true,unsafePermissionRefused:true}));
         }
     }
     assert.equal((await screen.acceptPlanSettings({accepted:true,fingerprint:renewal.review.approvalFingerprint})).status,'transaction_committed');

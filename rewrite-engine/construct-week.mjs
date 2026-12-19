@@ -21,7 +21,9 @@ function normalize(input){
     const days=input.days.map(d=>d&&({
         id:d.id,maximumSeconds:d.maximumSeconds,overheadSeconds:d.overheadSeconds,
         minVisits:d.minVisits??0,maxVisits:d.maxVisits,maxBarbellVisits:d.maxBarbellVisits,
-        balanceWorkload:d.balanceWorkload===true,spreadWorkload:d.spreadWorkload===true
+        balanceWorkload:d.balanceWorkload===true,spreadWorkload:d.spreadWorkload===true,
+        minCompoundVisits:Number.isInteger(d.minCompoundVisits)?d.minCompoundVisits:0,
+        coverMuscles:Array.isArray(d.coverMuscles)?d.coverMuscles.filter(m=>typeof m==='string'):[]
     }));
     const targets=input.targets.map(t=>t&&({
         id:t.id,min:t.min,preferred:t.preferred,max:t.max,weight:t.weight
@@ -56,7 +58,7 @@ function normalize(input){
         options.push({id:o.id,exerciseId:o.exerciseId,dayId:o.dayId,barbell:o.barbell,
             minimumVisitSets:o.minimumVisitSets,maximumSets:o.maximumSets,
             requiredSets:o.requiredSets,exclusiveGroup:o.exclusiveGroup,preference:o.preference??0,retained:o.retained===true,balanceProtected:o.balanceProtected===true,
-            balanceOnly:o.balanceOnly===true,balanceContext:o.balanceContext??null,setupSeconds:o.setupSeconds,
+            balanceOnly:o.balanceOnly===true,compound:o.compound===true,covers:Array.isArray(o.covers)?o.covers.filter(m=>typeof m==='string'):[],balanceContext:o.balanceContext??null,setupSeconds:o.setupSeconds,
             activeSeconds:o.activeSeconds,restSeconds:o.restSeconds,credits:entries,
             extensionSeconds:o.extensionSeconds??0,extensionCredits});
     }
@@ -475,7 +477,7 @@ function constructCandidate(input,model,emphasis,reserveDays=false,onStranded,ti
     for(const pair of pairs)if(pair.schedule)
         fixedSavings.set(pair.dayId,fixedSavings.get(pair.dayId)+pair.schedule.savedSeconds);
     const counts=new Map(options.map(o=>[o.id,0]));
-    const dayState=new Map(days.map(d=>[d.id,{...d,seconds:d.overheadSeconds-fixedSavings.get(d.id),visits:0,barbellVisits:0,groups:new Set()}]));
+    const dayState=new Map(days.map(d=>[d.id,{...d,seconds:d.overheadSeconds-fixedSavings.get(d.id),visits:0,barbellVisits:0,compounds:0,covered:new Set(),groups:new Set()}]));
     const dose=new Map(targets.map(t=>[t.id,0]));
     const targetById=new Map(targets.map(t=>[t.id,t]));
     let candidatesChecked=0,awards=0,workingSets=0;
@@ -510,11 +512,17 @@ function constructCandidate(input,model,emphasis,reserveDays=false,onStranded,ti
             const regular=o.credits.find(([k])=>k===key)?.[1]??0;
             if(dose.get(key)+n*regular+credit>targetById.get(key).max)return null;
         }
-        return {o,n,extra,minimumGain,preferredGain,dayGain:reserveDays&&before===0&&d.visits<d.minVisits?1:0};
+        // Builder plans: a day without a compound opens one before more
+        // isolations (a priority, not a hard bound; the audit is unchanged).
+        return {o,n,extra,minimumGain,preferredGain,dayGain:reserveDays&&before===0&&d.visits<d.minVisits?1:0,
+            compoundGain:before===0&&o.compound&&d.compounds<d.minCompoundVisits?1:0,
+            // Under a shared exercise cap, keep a muscle on each day it needs
+            // to stay trained twice a week (planBudgetedCycle's coverMuscles).
+            coverGain:before===0?o.covers.filter(m=>d.coverMuscles.includes(m)&&!d.covered.has(m)).length:0};
     }
     function award(a){
         const {o,n,extra}=a,old=counts.get(o.id),d=dayState.get(o.dayId);
-        if(!old){d.visits++;if(o.barbell)d.barbellVisits++;if(o.exclusiveGroup)d.groups.add(family(o));}
+        if(!old){d.visits++;if(o.compound)d.compounds++;for(const m of o.covers)d.covered.add(m);if(o.barbell)d.barbellVisits++;if(o.exclusiveGroup)d.groups.add(family(o));}
         counts.set(o.id,old+n);d.seconds+=extra;workingSets+=n;
         for(const [key,credit] of o.credits)dose.set(key,dose.get(key)+n*credit);
         if(!old)for(const [key,credit] of o.extensionCredits)dose.set(key,dose.get(key)+credit);
@@ -536,6 +544,8 @@ function constructCandidate(input,model,emphasis,reserveDays=false,onStranded,ti
     function better(a,b){
         if(!b)return true;
         if(a.dayGain!==b.dayGain)return a.dayGain>b.dayGain;
+        if(a.compoundGain!==b.compoundGain)return a.compoundGain>b.compoundGain;
+        if(a.coverGain!==b.coverGain)return a.coverGain>b.coverGain;
         if(timeDensity){
             const left=a.minimumGain*Math.max(1,b.extra),right=b.minimumGain*Math.max(1,a.extra);
             if(left!==right)return left>right;

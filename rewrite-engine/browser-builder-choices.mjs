@@ -164,6 +164,10 @@ export function unresolvedBuilderAnchors(q){
     const days=builderDays(q.split,q.count,q.customDayIntents);
     return q.anchors.filter(a=>!days.some(d=>d.id===a.dayId));
 }
+// New Builder plans cap exercises per session by its length and narrow the
+// exercise-count gap between days (construct-week visitBalance). Saved
+// recipes without this field keep their original construction.
+const SESSION_VISIT_BALANCE='session_budget_v1';
 export function normalizeBuilderChoices(q){
     if(!q||typeof q.name!=='string'||!q.name.trim()||q.name.trim().length>80||
         !['create_program','create_cycle','create_continuous'].includes(q.operation)||
@@ -303,7 +307,7 @@ export function normalizeBuilderChoices(q){
         ...(q.readinessMode!==undefined?{readinessMode:q.readinessMode}:{}),
         ...(q.liveAdjustmentEnabled!==undefined?{liveAdjustmentEnabled:q.liveAdjustmentEnabled}:{}),
         ...(q.adaptiveRestEnabled!==undefined?{adaptiveRestEnabled:q.adaptiveRestEnabled}:{})};
-    const input={...workload,athlete:{experience:q.experience,volumeApproach:q.volumeApproach,musclePriorities:structuredClone(q.musclePriorities),
+    const input={...workload,visitBalance:SESSION_VISIT_BALANCE,athlete:{experience:q.experience,volumeApproach:q.volumeApproach,musclePriorities:structuredClone(q.musclePriorities),
         ...(reviewedDoseBounds?{reviewedDoseBounds:structuredClone(reviewedDoseBounds)}:{})},
         split:q.split,days,equipment:[...q.equipment],allowBodyweight:q.allowBodyweight,
         allowTricepsOnLower:q.allowTricepsOnLower,allowSupersets:q.allowSupersets,

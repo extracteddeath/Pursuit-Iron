@@ -1658,6 +1658,10 @@ for(const scenario of ['ordinary','anchored','phase','exercise-intent','exercise
             {dayId:'d1',exerciseId:'barbell_bench',sets:3,role:'primary_strength'},
             {dayId:'d3',exerciseId:'back_squat',sets:3,role:'primary_strength'}]:[],excludedExerciseIds:[],preset:'auto_coach',goal:'manual'});
     assert.equal(normalized.status,'builder_ready');
+    // The clear-floor refusal below (55 < 56 sets) is a property of the
+    // unbudgeted roster. Pin that profile to it; the budgeted Builder roster
+    // can clear this preference, which the other scenarios cover.
+    if(scenario==='exercise-phase')delete normalized.input.visitBalance;
     const empty={revision:0,plans:[]};
     const created=await reviewPlanOperation(empty,{operation:'create_continuous',expectedWorkspaceRevision:0,targetPolicyVersion:'rewrite-v1',newPlanId:'topology',
         preferences:normalized.preferences,construction:{kind:'automatic',preferences:normalized.preferences,input:{...normalized.input,catalog:EXERCISES}},

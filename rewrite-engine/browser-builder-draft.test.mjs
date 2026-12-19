@@ -569,7 +569,7 @@ test('PHUL gallery candidate requires four audited mixed-phase weeks and exact e
         const derived=workoutReceipts(cold.state);assert.equal(derived.status,'receipts_ready');
         assert.deepEqual(w.coachingReceipts.filter(r=>r.workoutId===finished.workoutId),derived.receipts);receipts+=derived.receipts.length;
     }
-    assert.equal(sets,351);assert.equal(w.finishedWorkouts.length,16);
+    assert.equal(sets,341);assert.equal(w.finishedWorkouts.length,16);
     assert.deepEqual(w.plans[0].weeks.map(w=>w.sessions),planned);
     console.log('PHUL_GENERAL_BUILDER_EXECUTION',JSON.stringify({fourWeekGalleryMatch:true,workouts:16,sets,receipts,coldReplay:true}));
     console.log('PHUL_GALLERY_CANONICAL_CANDIDATE',JSON.stringify({actualConstruction:true,exactAnchors:true,lateHypertrophy:true,productiveSets:true,timeCap:true,immutableChoices:true,weeks:4,sessions:16,weeklySets:weeks.map(w=>w.audit.workingSets),maximumMinutes:Math.max(...weeks.flatMap(w=>w.audit.days.map(d=>d.seconds)))/60}));
@@ -1066,7 +1066,7 @@ test('named 5/3/1 builder requires four canonical main-lift waves and real sched
         act('finish');const finished=w.finishedWorkouts.at(-1),cold=restoreWorkout(JSON.parse(JSON.stringify(finished)));assert.deepEqual(cold.state,finished);
         const derived=workoutReceipts(cold.state);assert.equal(derived.status,'receipts_ready');assert.deepEqual(w.coachingReceipts.filter(r=>r.workoutId===finished.workoutId),derived.receipts);receipts+=derived.receipts.length;
     }
-    assert.deepEqual(weeks.slice(0,3).map(w=>w.audit.workingSets),[70,78,78]);
+    assert.deepEqual(weeks.slice(0,3).map(w=>w.audit.workingSets),[67,74,74]);
     assert.ok(weeks[3].audit.workingSets<=Math.floor(weeks[2].audit.workingSets*.75));
     assert.ok(weeks[3].sessions.every(d=>d.exercises.filter(e=>e.prescription.role.startsWith('hypertrophy_')).every(e=>e.sets>=2&&e.prescription.rir>=4&&!e.prescription.advancedTechnique)));
     console.log('M3E_NAMED_531_WHOLE_SESSION_DELOAD',JSON.stringify({productiveWeeks:weeks.slice(0,3).map(w=>w.audit.workingSets),deloadSets:weeks[3].audit.workingSets,mainLiftSets:12,accessoryRirFloor:4,audited:true}));
@@ -1085,7 +1085,7 @@ test('named 5/3/1 builder requires four canonical main-lift waves and real sched
     assert.equal(nextReview.status,'operation_review',JSON.stringify({reason:nextReview.reason,detail:nextReview.detail}).slice(0,9000));
     assert.deepEqual(w,completed);assert.equal(nextReview.nativeWaveForecast.forecasts.length,4);
     assert.deepEqual(nextReview.proposal.plan.weeks.slice(0,4),completed.plans[0].weeks);
-    assert.deepEqual(nextReview.proposal.plan.weeks.slice(4).map(w=>w.audit.workingSets),[70,78,78,48]);
+    assert.deepEqual(nextReview.proposal.plan.weeks.slice(4).map(w=>w.audit.workingSets),[67,74,74,48]);
     assert.ok(nextReview.proposal.plan.weeks[7].sessions.every(d=>d.exercises.filter(e=>e.prescription.role.startsWith('hypertrophy_')).every(e=>e.prescription.rir>=4)));
     assert.notEqual((await controller.reviewNativeWaveAppend({...args,choices:args.choices.slice(1)})).status,'operation_review');
     const {nativeWaveForecast,...canonical}=nextReview;await apply(canonical);
@@ -1096,7 +1096,7 @@ test('named 5/3/1 builder requires four canonical main-lift waves and real sched
     assert.equal(next.status,'training_ready',JSON.stringify({reason:next.reason,detail:next.detail}));
     const forecast=nativeWaveForecast.forecasts.find(f=>f.identity.slotId===identity(q.anchors[0]).slotId);
     assert.deepEqual(next.workspace.activeWorkout.rows.filter(r=>r.kind==='working'&&r.identity.slotId===forecast.identity.slotId).map(r=>r.target.load),forecast.weeks[0].targets.map(t=>t.load));
-    console.log('M3E_NAMED_531_RENEWAL',JSON.stringify({sourceWorkouts:16,lifts:4,appendedWeeks:[5,6,7,8],weeklySets:[70,78,78,48],exactFirstIssue:true,historyImmutable:true,reviewReadOnly:true}));
+    console.log('M3E_NAMED_531_RENEWAL',JSON.stringify({sourceWorkouts:16,lifts:4,appendedWeeks:[5,6,7,8],weeklySets:[67,74,74,48],exactFirstIssue:true,historyImmutable:true,reviewReadOnly:true}));
 
 });
 
@@ -1499,11 +1499,12 @@ test('shared feedback F5 copied nine-week program composes dose and rest in both
     const saved=await restoreSavedConstruction(source,EXERCISES);assert.equal(saved.status,'saved_construction_ready');
     w=await accept(w,await reviewPlanOperation(w,{operation:'duplicate',expectedWorkspaceRevision:w.revision,sourcePlanId:'source',expectedPlanRevision:source.revision,targetPolicyVersion:'rewrite-v1',newPlanId:'copy',preferences:n.preferences,construction:saved.construction,calendar:n.calendar,recordConstructionRecipe:true}));
     const origin=structuredClone(w),p=origin.plans.find(p=>p.id==='copy'),week=p.weeks[0],day=week.sessions.find(s=>s.dayId==='d1'),row=day.exercises.find(e=>e.slotId==='d1:chest_supported_row');
-    assert.ok(row,'reported exact row must exist');assert.equal(row.sets,2);assert.equal(row.prescription.restSeconds,150);
+    // Builder compounds now start at three sets; the reported edit adds one more.
+    assert.ok(row,'reported exact row must exist');assert.equal(row.sets,3);assert.equal(row.prescription.restSeconds,150);
     if(!exactUiDefaults){
         const refused=await reviewPlanOperation(w,{operation:'edit_program_prescription',expectedWorkspaceRevision:w.revision,sourcePlanId:p.id,
             expectedPlanRevision:p.revision,targetPolicyVersion:p.policyVersion,catalog:EXERCISES,
-            prescriptionEdit:{weekId:week.id,dayId:day.dayId,slotId:row.slotId,sets:3,reps:row.prescription.reps,rir:row.prescription.rir}});
+            prescriptionEdit:{weekId:week.id,dayId:day.dayId,slotId:row.slotId,sets:4,reps:row.prescription.reps,rir:row.prescription.rir}});
         assert.equal(refused.reason,'PROGRAM_PRESCRIPTION_DOSE_OR_TIME_REVIEW_REQUIRED');
         assert.ok(refused.detail.issues.includes('TIME:d1'));assert.deepEqual(w,origin);
         console.log('M3E_DUPLICATE_TIME_CAP_REFUSAL',JSON.stringify({seconds:refused.detail.days.find(d=>d.dayId==='d1').seconds,cap:3600,unchanged:true}));
@@ -1515,18 +1516,18 @@ test('shared feedback F5 copied nine-week program composes dose and rest in both
             const p=w.plans.find(p=>p.id==='copy'),week=p.weeks[0],session=week.sessions.find(s=>s.dayId==='d1'),row=session.exercises.find(e=>e.slotId==='d1:chest_supported_row');
             const base={expectedWorkspaceRevision:w.revision,sourcePlanId:p.id,expectedPlanRevision:p.revision,targetPolicyVersion:p.policyVersion,catalog:EXERCISES},scope={weekId:week.id,dayId:session.dayId,slotId:row.slotId};
             assert.ok(action==='rest'?programRestEditable(week,session,row,EXERCISES,p):manualProgramPrescriptionBounds(week,session,row,EXERCISES));
-            const before=structuredClone(w),review=await reviewPlanOperation(w,action==='rest'?{...base,operation:'edit_program_rest',restEdit:{...scope,restSeconds:165}}:{...base,operation:'edit_program_prescription',prescriptionEdit:{...scope,sets:3,reps:row.prescription.reps,rir:row.prescription.rir}});
+            const before=structuredClone(w),review=await reviewPlanOperation(w,action==='rest'?{...base,operation:'edit_program_rest',restEdit:{...scope,restSeconds:165}}:{...base,operation:'edit_program_prescription',prescriptionEdit:{...scope,sets:4,reps:row.prescription.reps,rir:row.prescription.rir}});
             assert.deepEqual(w,before);assert.equal(review.status,'operation_review',JSON.stringify({order,action,reason:review.reason,detail:review.detail}).slice(0,3000));w=await accept(w,review);
         }
         const copy=w.plans.find(p=>p.id==='copy'),r=copy.weeks[0].sessions.find(s=>s.dayId==='d1').exercises.find(e=>e.slotId===row.slotId);
-        assert.equal(r.sets,3);assert.equal(r.prescription.restSeconds,165);assert.deepEqual(copy.weeks.slice(1),p.weeks.slice(1));assert.deepEqual(w.plans.find(p=>p.id==='source'),source);assert.deepEqual(w.history,origin.history);
+        assert.equal(r.sets,4);assert.equal(r.prescription.restSeconds,165);assert.deepEqual(copy.weeks.slice(1),p.weeks.slice(1));assert.deepEqual(w.plans.find(p=>p.id==='source'),source);assert.deepEqual(w.history,origin.history);
         const recipe=await restoreSavedConstruction(copy,EXERCISES);assert.equal(recipe.status,'saved_construction_ready');
         for(const operation of ['optimize','refresh']){
             const rr=await reviewPlanOperation(w,{operation,expectedWorkspaceRevision:w.revision,sourcePlanId:copy.id,expectedPlanRevision:copy.revision,targetPolicyVersion:copy.policyVersion,construction:recipe.construction,scopeWeekIds:copy.weeks.map(w=>w.id),recordConstructionRecipe:true});
             assert.ok(['operation_unchanged','operation_review'].includes(rr.status),JSON.stringify({operation,reason:rr.reason,detail:rr.detail,retention:rr.retentionAttempt}).slice(0,3000));
             if(rr.status==='operation_review')assert.deepEqual(rr.proposal.plan.weeks[0].sessions.find(s=>s.dayId==='d1').exercises.find(e=>e.slotId===row.slotId),r);
         }
-        console.log('M3E_DUPLICATE_REST_DOSE',JSON.stringify({order,sets:3,rest:165,sourceUnchanged:true,otherWeeksUnchanged:true,optimize:true,refresh:true}));
+        console.log('M3E_DUPLICATE_REST_DOSE',JSON.stringify({order,sets:4,rest:165,sourceUnchanged:true,otherWeeksUnchanged:true,optimize:true,refresh:true}));
     }
     }
 });

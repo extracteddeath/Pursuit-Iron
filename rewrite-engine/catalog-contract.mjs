@@ -29,10 +29,14 @@ function regionalCredit(ex,region){
     }
     return ex.muscles[regions[region]]?.credit??0;
 }
+export const PATTERN_LEDGERS=Object.freeze(['vertical_pull','knee_flexion','hip_hinge','squat']);
+const PATTERN_FAMILIES=Object.freeze({squat:['squat','leg_press']});
 function contribution(ex,target){
     const [kind,name,...extra]=target.split('.');
     if(extra.length||!name)return null;
     if(kind==='region')return Object.hasOwn(regions,name)?milli(regionalCredit(ex,name)):null;
+    // Weekly movement-pattern ledger: one per working set of that family.
+    if(kind==='pattern')return PATTERN_LEDGERS.includes(name)?((PATTERN_FAMILIES[name]??[name]).includes(ex.movementFamily)?1000:0):null;
     // Regional direct dose is not the aggregate back ledger or partial regional credit.
     if(kind==='direct'&&['lats','upper_back'].includes(name))
         return regionalCredit(ex,name)===1&&ex.muscles.back?.credit===1?1000:0;
@@ -145,7 +149,7 @@ export function catalogWeekContract(input){
             requiredSets:v.requiredSets,minimumVisitSets:v.minimumVisitSets,
             maximumSets:v.maximumSets,exclusiveGroup:v.exclusiveGroup,preference:v.preference,setupSeconds:v.setupSeconds,
             activeSeconds:v.activeSeconds,restSeconds:v.restSeconds,
-            ...(v.balanceOnly?{balanceOnly:true}:{}),balanceProtected:v.balanceProtected===true||v.progressionSelection?.source==='manual'||v.exposure!==undefined||v.percentage!==undefined||v.strengthStyle!==undefined,
+            ...(v.balanceOnly?{balanceOnly:true}:{}),...(day.minCompoundVisits&&ex.flags.compound?{compound:true}:{}),...(Array.isArray(day.coverMuscles)&&day.coverMuscles.some(m=>(ex.muscles?.[m]?.credit??0)>=0.5)?{covers:day.coverMuscles.filter(m=>(ex.muscles?.[m]?.credit??0)>=0.5)}:{}),balanceProtected:v.balanceProtected===true||v.progressionSelection?.source==='manual'||v.exposure!==undefined||v.percentage!==undefined||v.strengthStyle!==undefined,
             balanceContext:JSON.stringify([v.role??null,v.loadingMode??null,v.progressionSelection?.method??null,
                 [...new Set(day.equipmentOverride??input.equipment)].sort()]),
             extensionSeconds:technique?.extraSeconds??0,extensionCredits,
@@ -157,8 +161,8 @@ export function catalogWeekContract(input){
     const pairing=normalizePairs(input.pairs,options);
     if(pairing.status!=='pairs_ready')return refused(pairing.reason,pairing.detail);
     return {status:'ready_for_construction',omitted,contract:{
-        days:input.days.map(({id,maximumSeconds,overheadSeconds,minVisits,maxVisits,maxBarbellVisits,balanceWorkload,spreadWorkload})=>
-            ({id,maximumSeconds,overheadSeconds,...(minVisits!==undefined?{minVisits}:{}),maxVisits,maxBarbellVisits,...(spreadWorkload?{spreadWorkload:true}:{}),...(balanceWorkload===true?{balanceWorkload}: {})})),
+        days:input.days.map(({id,maximumSeconds,overheadSeconds,minVisits,maxVisits,maxBarbellVisits,balanceWorkload,spreadWorkload,minCompoundVisits,coverMuscles})=>
+            ({id,maximumSeconds,overheadSeconds,...(minVisits!==undefined?{minVisits}:{}),maxVisits,maxBarbellVisits,...(spreadWorkload?{spreadWorkload:true}:{}),...(minCompoundVisits?{minCompoundVisits}:{}),...(Array.isArray(coverMuscles)&&coverMuscles.length?{coverMuscles:[...coverMuscles]}:{}),...(balanceWorkload===true?{balanceWorkload}: {})})),
         targets:[...input.targets.map(({id,min,preferred,max,weight})=>({id,min,preferred,max,weight})),...derivedTargets],
         options,pairs:input.pairs===undefined?undefined:structuredClone(input.pairs)
     }};

@@ -12,7 +12,7 @@ import {Adapter} from '../board.js';
 import {normalizeBuilderChoices,editBuilderTopology,builderDays,BUILDER_SPLITS} from '../../rewrite-engine/browser-builder-choices.mjs';
 import {methodPolicyForSplit,publicSplitName} from '../../modules/next-engine/method-policy.js';
 import {exerciseName,doseText} from '../models/today.mjs';
-import {placeLifts,LIFTS} from '../models/strength-lifts.mjs';
+import {placeLifts,LIFTS,effectiveLifts} from '../models/strength-lifts.mjs';
 import {previewDayMuscles} from '../../rewrite-engine/automatic-intent.mjs';
 import {equipSummary,GymChecklist,gymEquipment} from '../screens/builder-equipment.js';
 import {flattenBlocks,blocksSummary,Timeline} from '../screens/cycle-editor.js';
@@ -139,7 +139,7 @@ function rankSplits(keys,S){
  const direct=new Set(available.flatMap(e=>Object.keys(e.muscles??{}).filter(m=>e.muscles[m].credit===1)));
  const missing=focus.filter(k=>!direct.has(k));
  return keys.map(k=>{
-  const named=methodPolicyForSplit(k).mode==='pursuit_interpretation',p=placeLifts(k,S.days,builderDraft.lifts);
+  const named=methodPolicyForSplit(k).mode==='pursuit_interpretation',p=placeLifts(k,S.days,builderDraft.lifts??(S.goal>0?effectiveLifts({state:{...S,split:k}}):null));
   const seeded=editBuilderTopology({split:null,anchors:[],phases:[{phase:'hypertrophy_accumulation',weeks:6}]},k,S.days).anchors;
   const lifts=seeded.length?seeded:p.anchors;
   const upper=p.days.filter(d=>LIFTS[0].fits.includes(d.intent)).length,lower=p.days.filter(d=>LIFTS[1].fits.includes(d.intent)).length;
@@ -232,7 +232,8 @@ export class BuilderAdapter extends Adapter{
             }),anchors:[],excludedExerciseIds:[...(A.excludedExerciseIds??[])]};
         // Strength lifts step: our placement of the chosen main lifts, only where the
         // engine hasn't seeded the family's own anchors.
-        const withLifts=q=>!named&&builderDraft.lifts&&!q.anchors.length?{...q,anchors:placeLifts(S.split,S.days,builderDraft.lifts).anchors}:q;
+        const lifts=effectiveLifts({...builderDraft,state:S});
+        const withLifts=q=>!named&&lifts&&!q.anchors.length?{...q,anchors:placeLifts(S.split,S.days,lifts).anchors}:q;
         const goalBuilt=withLifts(editBuilderTopology(base,S.split,S.days));
         // The family topology may seed its own method-specific anchors and phase.
         // A rejected intent must reach review() unchanged, however: replacing a
@@ -244,7 +245,7 @@ export class BuilderAdapter extends Adapter{
         if(!this.alive)return;const generation=++this.reviewGeneration;
         const q=this.choices(),n=normalizeBuilderChoices(q);
         if(methodPolicyForSplit(this.state.split).mode!=='pursuit_interpretation'){
-            const bad=placeLifts(this.state.split,this.state.days,builderDraft.lifts).refused[0];
+            const bad=placeLifts(this.state.split,this.state.days,effectiveLifts({...builderDraft,state:this.state})).refused[0];
             if(bad){this.setState({review:null,msg:LIFTS.find(l=>l.key===bad.key).name+' has '+bad.reason+'. Edit Strength lifts or change the split.'});return;}
         }
         if(n.status==='builder_ready'){
@@ -305,8 +306,8 @@ export class BuilderAdapter extends Adapter{
             eqSum:equipSummary(),isCycle:S.kind===1&&methodPolicyForSplit(S.split).mode!=='pursuit_interpretation',
             cycSum:blocksSummary(builderDraft.blocks??builderCycleDefaults()??[])+' · '+(builderDraft.blocks??builderCycleDefaults()??[]).map(b=>words(b.phase).replace(' accumulation','')).join(' → '),
             liftSum:(()=>{if(methodPolicyForSplit(S.split).mode==='pursuit_interpretation')return 'Set by '+publicSplitName(S.split);
-                const on=LIFTS.filter(l=>builderDraft.lifts?.[l.key]?.on);
-                return on.length?on.map(l=>l.name+' '+builderDraft.lifts[l.key].n+'×').join(' · '):'Main lifts, importance and days per week';})(),
+                const lifts=effectiveLifts({...builderDraft,state:S}),on=LIFTS.filter(l=>lifts?.[l.key]?.on);
+                return on.length?on.map(l=>l.name+' '+lifts[l.key].n+'×').join(' · '):'Main lifts, importance and days per week';})(),
             stepTxt:S.quick&&![3,4].includes(step)?(step===5?4:step+1)+' of 4':(step+1)+' of 6',bars:(S.quick&&![3,4].includes(step)?[0,1,2,5]:[0,1,2,3,4,5]).map(i=>i<=step?'var(--p)':'var(--schh)'),
             back:()=>{if(this.returning){this.returning=false;this.edit({step:5});void this.review()}else if(step>0)this.edit({step:S.quick&&step===5?2:step-1})},backFg:step>0?'var(--p)':'var(--ol)',
             next:()=>{if(step===0&&!equipment().length){document.querySelector('[role=alert]')?.scrollIntoView({block:'center'});return;}const n=this.returning||S.quick&&step===2?5:Math.min(5,step+1);this.returning=false;if(n===3)this.edit({step:n});else this.setState({step:n});if(n===5&&!S.review)void this.review();},

@@ -7,7 +7,7 @@ import {DetailBar,Scroll,Overline,Grp,Li,Note,Chips,Segmented,Button} from '../k
 import {catalogExerciseEligible} from '../../rewrite-engine/catalog-contract.mjs';
 import {EXERCISES} from '../../modules/next-engine/exercise-db.js';
 import {builderDraft,ADV_DEFAULTS,EQUIPMENT_PRESETS} from '../models/builder-draft.mjs';
-import {LIFTS,IMPORTANCE,defaultLift,placeLifts} from '../models/strength-lifts.mjs';
+import {LIFTS,IMPORTANCE,defaultLift,placeLifts,effectiveLifts} from '../models/strength-lifts.mjs';
 import {methodPolicyForSplit,publicSplitName} from '../../modules/next-engine/method-policy.js';
 
 const INTENT={full:'Full',upper:'Upper',lower:'Lower',push:'Push',pull:'Pull',legs:'Legs',chest:'Chest',back_day:'Back',shoulders:'Shoulders',arms:'Arms',
@@ -19,7 +19,7 @@ const liftLabel=a=>{const l=LIFTS.find(x=>x.main===a.exerciseId||x.extra.some(e=
 
 export function StrengthScreen({onBack}){
     const S=builderDraft.state;
-    const [lifts,setLifts]=useState(()=>Object.fromEntries(LIFTS.map(l=>[l.key,{...defaultLift(),...(builderDraft.lifts?.[l.key]??{})}])));
+    const [lifts,setLifts]=useState(()=>Object.fromEntries(LIFTS.map(l=>[l.key,{...defaultLift(),...(effectiveLifts(builderDraft)?.[l.key]??{})}])));
     if(!S)return h('div',{className:'nx-screen'},h(DetailBar,{title:'Strength lifts',onBack}),h(Scroll,null,h(Note,null,'Start a new program first.')));
     const named=methodPolicyForSplit(S.split).mode==='pursuit_interpretation';
     const set=(k,o)=>{const next={...lifts,[k]:{...lifts[k],...o}};setLifts(next);builderDraft.lifts=next;};

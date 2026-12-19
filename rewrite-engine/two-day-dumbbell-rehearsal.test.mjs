@@ -92,7 +92,7 @@ test('two day dumbbell durable builder and exact scheduled execution',async()=>{
     const applied=await applyPlanOperation(initial,reviewed,{accepted:true,fingerprint:reviewed.approvalFingerprint});
     assert.equal(applied.status,'operation_applied_for_persistence');
     let w=applied.workspace;const saved=structuredClone(w.plans[0]),weeks=saved.weeks,lookup=new Map(EXERCISES.map(e=>[e.id,e]));
-    assert.deepEqual(weeks.map(x=>x.audit.workingSets),[44,46,47,47]);
+    assert.deepEqual(weeks.map(x=>x.audit.workingSets),[44,44,45,45]);
     assert.deepEqual(saved.preferences.equipment,equipment);assert.equal(saved.preferences.days,2);
     assert.ok(weeks.every(x=>x.audit.status==='pass'&&x.sessions.length===2&&x.audit.days.every(d=>d.seconds<=5400)));
     const roster=weeks.flatMap(x=>x.sessions.flatMap(s=>s.exercises));
@@ -104,10 +104,10 @@ test('two day dumbbell durable builder and exact scheduled execution',async()=>{
             expectedPlanRevision:saved.revision,targetPolicyVersion:saved.policyVersion,construction:recipe.construction,
             scopeWeekIds:weeks.map(x=>x.id),recordConstructionRecipe:true});
         assert.equal(result.status,'operation_unchanged',JSON.stringify(result).slice(0,8000));
-        assert.equal(result.evidence?.kind,'saved_automatic_recipe_reconstructed');assert.equal(result.evidence?.workingSets,184);
+        assert.equal(result.evidence?.kind,'saved_automatic_recipe_reconstructed');assert.equal(result.evidence?.workingSets,178);
     }
     assert.deepEqual(w,baseline);assert.deepEqual(q,beforeChoices);
-    console.log('M3E_TWO_DAY_DUMBBELL_DURABLE_CONSTRUCTION',JSON.stringify({actual:true,exactBuilderTopology:true,removedAnchorProtected:true,strictCalendar:true,draftReplay:true,approvalRequired:true,exactRecipe:true,optimize:true,refresh:true,immutable:true,weeks:4,sessions:8,workingSets:184,weeklySets:[44,46,47,47]}));
+    console.log('M3E_TWO_DAY_DUMBBELL_DURABLE_CONSTRUCTION',JSON.stringify({actual:true,exactBuilderTopology:true,removedAnchorProtected:true,strictCalendar:true,draftReplay:true,approvalRequired:true,exactRecipe:true,optimize:true,refresh:true,immutable:true,weeks:4,sessions:8,workingSets:178,weeklySets:[44,44,45,45]}));
     const ids=[...new Set(roster.map(e=>e.exerciseId))],inventory={kind:'grid',unit:'lb',minimum:5,maximum:100,increment:5};
     const gym={id:'two-day-home',label:'Synthetic dumbbell and flat bench',active:true,equipment,
         stocks:[{id:'dumbbells',label:'Synthetic adjustable dumbbell stock',inventory}],
@@ -209,14 +209,14 @@ test('two day dumbbell durable builder and exact scheduled execution',async()=>{
         assert.equal(w.plans[0].weeks[j].status,'completed');remaining.push({week:j+1,days,workingSets:days.reduce((n,d)=>n+d.workingSets,0)});
     }
     const finalDays=remaining.flatMap(w=>w.days),sum=key=>finalDays.reduce((n,d)=>n+d[key],0);
-    assert.deepEqual(remaining.map(x=>x.workingSets),[46,47,47]);assert.deepEqual(finalDays.map(d=>d.workingSets),[26,20,27,20,27,20]);
-    assert.equal(w.finishedWorkouts.length,8);assert.equal(w.finishedWorkouts.flatMap(x=>x.rows.filter(r=>r.kind==='working')).length,184);
+    assert.deepEqual(remaining.map(x=>x.workingSets),[44,45,45]);assert.deepEqual(finalDays.map(d=>d.workingSets),[26,18,27,18,27,18]);
+    assert.equal(w.finishedWorkouts.length,8);assert.equal(w.finishedWorkouts.flatMap(x=>x.rows.filter(r=>r.kind==='working')).length,178);
     assert.equal(w.coachingReceipts.length,13+sum('receipts'));assert.ok(sum('references')>0);
     assert.ok(w.plans[0].weeks.every(x=>x.status==='completed'));assert.equal(calendarToday(w.plans[0],'2026-12-29').next,null);
     assert.deepEqual(w.finishedWorkouts.slice(0,firstWeek.finishedWorkouts.length),firstWeek.finishedWorkouts);assert.deepEqual(w.coachingReceipts.slice(0,firstWeek.coachingReceipts.length),firstWeek.coachingReceipts);
     assert.deepEqual(w.plans[0].weeks.map(x=>x.sessions),saved.weeks.map(x=>x.sessions));assert.deepEqual(w.plans[0].constructionRecipe,saved.constructionRecipe);
     assert.deepEqual(w.gymRegistry,registeredState.gymRegistry);assert.deepEqual(w.history,before.history);assert.equal(await fingerprint(EXERCISES),canonical);
-    console.log('M3E_TWO_DAY_DUMBBELL_FULL_CYCLE',JSON.stringify({actual:true,allWeeksCompleted:true,exactSameDay:true,exactPhysicalScope:true,latestVerifiedReference:true,newSlotIsolation:true,priorPrescription:true,priorActuals:true,exactStock:true,exactReceipts:true,coldReplay:true,immutablePredecessors:true,immutablePrescriptions:true,terminalCalendar:true,workouts:8,workingSets:184,totalReceipts:w.coachingReceipts.length,additionalWorkouts:6,additionalSets:140,exactReferences:sum('references'),newCalibrations:sum('calibrations'),remaining}));
+    console.log('M3E_TWO_DAY_DUMBBELL_FULL_CYCLE',JSON.stringify({actual:true,allWeeksCompleted:true,exactSameDay:true,exactPhysicalScope:true,latestVerifiedReference:true,newSlotIsolation:true,priorPrescription:true,priorActuals:true,exactStock:true,exactReceipts:true,coldReplay:true,immutablePredecessors:true,immutablePrescriptions:true,terminalCalendar:true,workouts:8,workingSets:178,totalReceipts:w.coachingReceipts.length,additionalWorkouts:6,additionalSets:140,exactReferences:sum('references'),newCalibrations:sum('calibrations'),remaining}));
 });
 
 test('shared mounted two day starter eligibility equals the accepted source exclusions',()=>{

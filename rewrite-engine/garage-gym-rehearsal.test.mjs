@@ -51,12 +51,12 @@ test('Garage Gym durable explicit pullup bar choice and scheduled first week',as
     assert.equal(applied.status,'operation_applied_for_persistence');
     let w=applied.workspace;
     const saved=structuredClone(w.plans[0]),weeks=saved.weeks,lookup=new Map(EXERCISES.map(e=>[e.id,e]));
-    assert.deepEqual(weeks.map(x=>x.audit.workingSets),[86,90,90,92]);
+    assert.deepEqual(weeks.map(x=>x.audit.workingSets),[87,89,91,92]);
     assert.deepEqual(saved.preferences.equipment,GARAGE_GYM_EQUIPMENT);
     assert.ok(weeks.every(x=>x.audit.status==='pass'&&x.sessions.length===4&&x.audit.days.every(d=>d.seconds<=5400)));
     const roster=weeks.flatMap(x=>x.sessions.flatMap(s=>s.exercises));
     assert.ok(roster.every(e=>e.sets>=2&&garageGymMovementEligible(lookup.get(e.exerciseId))&&e.prescription.loadingMode===(lookup.get(e.exerciseId).flags.bodyweight?'bodyweight':'external_load')));
-    assert.deepEqual(weeks.map(x=>x.sessions.flatMap(s=>s.exercises).filter(e=>e.exerciseId==='pullup').reduce((n,e)=>n+e.sets,0)),[4,3,4,4]);
+    assert.deepEqual(weeks.map(x=>x.sessions.flatMap(s=>s.exercises).filter(e=>e.exerciseId==='pullup').reduce((n,e)=>n+e.sets,0)),[4,4,4,4]);
     const recipe=await restoreSavedConstruction(saved,EXERCISES);
     assert.equal(recipe.status,'saved_construction_ready');
     const reconstructionBaseline=structuredClone(w);
@@ -66,11 +66,11 @@ test('Garage Gym durable explicit pullup bar choice and scheduled first week',as
             scopeWeekIds:weeks.map(x=>x.id),recordConstructionRecipe:true});
         assert.equal(result.status,'operation_unchanged',JSON.stringify(result).slice(0,8000));
         assert.equal(result.evidence?.kind,'saved_automatic_recipe_reconstructed');
-        assert.equal(result.evidence?.workingSets,358);
+        assert.equal(result.evidence?.workingSets,359);
     }
     assert.deepEqual(w,reconstructionBaseline);assert.deepEqual(q,beforeChoices);
     console.log('M3E_GARAGE_GYM_DURABLE_CONSTRUCTION',JSON.stringify({actual:true,explicitPullupBar:true,oldDefaultsUnchanged:true,newBandsOptIn:true,draftReplay:true,approvalRequired:true,
-        exactRecipe:true,optimize:true,refresh:true,immutable:true,weeks:4,sessions:16,workingSets:358,weeklySets:[86,90,90,92]}));
+        exactRecipe:true,optimize:true,refresh:true,immutable:true,weeks:4,sessions:16,workingSets:359,weeklySets:[87,89,91,92]}));
     const ids=[...new Set(roster.map(e=>e.exerciseId))],stockFor=id=>lookup.get(id).flags.bodyweight?'zero':lookup.get(id).flags.barbell?'barbell':'dumbbell';
     const gym={id:'garage',label:'Synthetic garage setup',active:true,equipment:[...GARAGE_GYM_EQUIPMENT,'bodyweight'],
         stocks:[{id:'zero',label:'Zero added weight',inventory:{kind:'exact',unit:'lb',loads:[0]}},
@@ -123,7 +123,7 @@ test('Garage Gym durable explicit pullup bar choice and scheduled first week',as
         assert.deepEqual(w.coachingReceipts.filter(r=>r.workoutId!==finished.workoutId),predecessor.coachingReceipts??[]);
         receiptCount+=derived.receipts.length;actualDays.push({dayId:day.dayId,workingSets:active.rows.filter(r=>r.kind==='working').length,receipts:derived.receipts.length});
     }
-    assert.equal(workingSets,86);assert.equal(pullupSets,4);assert.equal(w.finishedWorkouts.length,4);assert.ok(receiptCount>0);
+    assert.equal(workingSets,87);assert.equal(pullupSets,4);assert.equal(w.finishedWorkouts.length,4);assert.ok(receiptCount>0);
     assert.equal(w.plans[0].weeks[0].status,'completed');
     assert.deepEqual(w.plans[0].weeks.map(x=>x.sessions),saved.weeks.map(x=>x.sessions));assert.deepEqual(w.plans[0].constructionRecipe,saved.constructionRecipe);
     assert.deepEqual(w.gymRegistry,registeredState.gymRegistry);assert.deepEqual(w.history,before.history);assert.equal(await fingerprint(EXERCISES),canonical);

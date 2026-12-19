@@ -1,5 +1,11 @@
 import {fingerprint} from './plan-operations.mjs';
-import {referenceAthleteBounds} from './automatic-intent.mjs';
+import {referenceAthleteBounds,verticalPullBound} from './automatic-intent.mjs';
+// Builder plans (visitBalance) also carry the weekly vertical-pull ledger;
+// the productive baseline and its renewals must share the same ledgers.
+// Only ledgers the productive week was actually built with (a refused
+// budgeted plan is rebuilt without them).
+const withBuilderBounds=(r,input,catalog,week)=>r.status!=='bounds_ready'?r:{...r,bounds:[...r.bounds,
+    ...verticalPullBound(input,catalog).filter(b=>week?.audit?.ledgers?.some(t=>t.id===b.id))]};
 import {planWeekHistory} from './continuous-history.mjs';
 import {planCustomCatalog,resolveSavedCustomCatalogRevision,validPlannedCustomRows,independentAuthoredRotationHistory} from './custom-exercise-catalog.mjs';
 import {resolveExactCatalogRevision} from './catalog-revision.mjs';
@@ -72,7 +78,7 @@ export async function deriveBrowserRenewalInputs(plan,catalog,blockId,{verifiedL
             exit.phase==='recovery'?history.at(-2):exit;
         if(!productive)return fail('PRE_PEAK_PRODUCTIVE_BASELINE_REQUIRED');
         const original=verifiedLegacyProductiveBounds?{status:'bounds_ready',bounds:verifiedLegacyProductiveBounds}:
-            recipe.kind==='automatic'?referenceAthleteBounds(recipe.input.athlete):{status:'bounds_ready',bounds:recipe.input.athleteDoseBounds};
+            recipe.kind==='automatic'?withBuilderBounds(referenceAthleteBounds(recipe.input.athlete),recipe.input,catalog,productive):{status:'bounds_ready',bounds:recipe.input.athleteDoseBounds};
         if(original.status!=='bounds_ready')return fail('PRODUCTIVE_DOSE_BOUNDS_REQUIRED');
         const derived=deriveProductiveRenewalConstraints(productive,catalog,original.bounds);
         if(derived.status!=='productive_renewal_constraints_ready')return derived;

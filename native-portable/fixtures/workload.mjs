@@ -17,7 +17,10 @@ const choices=editBuilderTopology({
     automaticPairing:'none',strengthStyle:'top_backoff',split:null,count:5,
     phases:[{phase:'mixed_accumulation',weeks:6}],anchors:[],excludedExerciseIds:[]
 },'ulppl',5);
-const input=q=>({...normalizeBuilderChoices(q).input,catalog});
+// Pinned to the set/time balance replayed by WeeklyBalance.kt. New Builder
+// plans also carry visitBalance (session exercise budget, construct-week),
+// which Kotlin does not model yet; saved plans without it construct as here.
+const input=q=>{const {visitBalance,...pinned}=normalizeBuilderChoices(q).input;return {...pinned,catalog};};
 const weeks=q=>planAutomaticCycle(input(q),{allowConstrainedReview:true}).proposal.weeks;
 const sets=w=>w.sessions.map(s=>s.exercises.reduce((n,e)=>n+e.sets,0));
 const totals=w=>w.sessions.flatMap(s=>s.exercises).reduce((m,e)=>{m[e.exerciseId]=(m[e.exerciseId]??0)+e.sets;return m},{});

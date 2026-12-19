@@ -3262,7 +3262,10 @@ async function reviewFutureTopologyBoundary(workspace,request,source){
     const actual=exit.constructionLimits;
     if(!Array.isArray(actual?.days)||actual.days.length!==input.days.length||
         actual.days.some((d,i)=>d.dayId!==input.days[i].id||
-            ['maximumSeconds','overheadSeconds','maxVisits','maxBarbellVisits'].some(k=>d[k]!==dayLimits[k])||
+            ['maximumSeconds','overheadSeconds','maxBarbellVisits'].some(k=>d[k]!==dayLimits[k])||
+            // Builder plans with visitBalance build under a shared exercise cap
+            // at most the recipe's limit; their renewals search it again.
+            (input.visitBalance==='session_budget_v1'?!(d.maxVisits<=dayLimits.maxVisits):d.maxVisits!==dayLimits.maxVisits)||
             dayLimits.minVisits!==undefined&&d.minVisits!==dayLimits.minVisits))
         return fail('FUTURE_TOPOLOGY_PREDECESSOR_LIMITS_CHANGED');
     const athlete={...input.athlete,musclePriorities:structuredClone(q.musclePriorities)};

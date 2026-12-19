@@ -8973,7 +8973,9 @@ async function runFutureTopologyBrowserJourney({store,controller,check,same,crea
         const review=async()=>{(await wait(()=>button('Review future programming'),'review topology')).click();
             await wait(()=>host.querySelector('[data-future-topology-consent]')&&host.querySelector('main')?.getAttribute('aria-busy')==='false','topology reviewed');};
         await review();check(same(before,await store.read()),'topology review read only');
-        if(renewed||rolling||advancedTopology){
+        // The destination dose follows the generated roster; every later
+        // check holds the plan, review and reconstruction to this value.
+        {
             const text=host.querySelector('[data-topology-working-sets]').textContent;
             const match=text.match(/(\d+)\s*→\s*(\d+)/);
             check(match&&Number(match[1])===previousSets&&Number(match[2])>=previousSets,'reviewed renewed topology dose');

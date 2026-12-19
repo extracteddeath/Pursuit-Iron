@@ -1,5 +1,5 @@
 {
-  "requestId": "2026-12-19-engine-generation-balance-feature-batch-9",
+  "requestId": "2026-12-19-engine-generation-balance-feature-batch-10",
   "purpose": "Run the isolated feature batch on the Builder generation-balance engine changes (4280781..58fe297), including the recovery-week fix",
   "previousImplementation": "05cdbeb",
   "sourceOnly": false,

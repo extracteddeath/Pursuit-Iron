@@ -8978,7 +8978,7 @@ async function runFutureTopologyBrowserJourney({store,controller,check,same,crea
         {
             const text=host.querySelector('[data-topology-working-sets]').textContent;
             const match=text.match(/(\d+)\s*→\s*(\d+)/);
-            check(match&&Number(match[1])===previousSets&&Number(match[2])>=previousSets,'reviewed renewed topology dose');
+            check(match&&Number(match[1])===previousSets&&Number(match[2])>=previousSets,'reviewed renewed topology dose '+JSON.stringify({anchored,phaseStrategy,renewed,rolling,advancedTopology,previousSets,shown:text}));
             nextSets=Number(match[2]);
         }
         check(host.querySelector('[data-topology-working-sets]').textContent.includes(previousSets+' → '+nextSets)&&host.querySelector('[data-reviewed-week-card]'),'exact executable topology comparison '+JSON.stringify({anchored,expected:previousSets+' → '+nextSets,shown:host.querySelector('[data-topology-working-sets]')?.textContent}));

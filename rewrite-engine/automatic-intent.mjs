@@ -41,6 +41,9 @@ const INTENT={
     limbs:['quads','hamstrings','glutes','calves','biceps','triceps','forearms','core','adductors','abductors','lower_back'],
     glute:['glutes','hamstrings','quads','abductors','adductors','calves','core','lower_back'],
     core_day:['core','adductors','abductors'],
+    // Glute focus five days, new Builder plans: the fifth (core and hips)
+    // day also trains glutes, a third glute day in a glute-focus week.
+    glute_core_day:['core','adductors','abductors','glutes'],
     // Original day-intent muscle scopes, not generic full-body aliases.
     press_focus:['front_delts','triceps','side_delts','back'],
     deadlift_focus:['hamstrings','glutes','back','calves','core','lower_back','traps','forearms','biceps'],
@@ -144,6 +147,7 @@ export function referenceAthleteBounds(athlete){
 
 // Fast builder preview. The full constructor remains authoritative for special placements.
 export function previewDayMuscles(intent){return [...(INTENT[intent]??[])];}
+function dayIntent(input,day){return input.visitBalance==='session_budget_v1'&&input.split==='glute_focus'&&day.intent==='core_day'?'glute_core_day':day.intent;}
 function matching(ex,intent,lowerTriceps){
     const direct=Object.entries(ex.muscles??{}).filter(([,v])=>v?.credit===1).map(([m])=>m);
     const allowed=INTENT[intent];
@@ -276,7 +280,11 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
         input.allowBodyweight,excluded)&&
         !(compactPull&&compactShoulderOnPush&&day.intent==='pull'&&!ex.flags.compound&&
             (ex.muscles.rear_delts?.credit===1||ex.muscles.side_delts?.credit===1))&&
-        (matching(ex,input.split==='five31_beginner'?'strength_full':day.intent,input.allowTricepsOnLower)||
+        // Its glute work is thrusts, bridges and abduction, not a second
+        // heavy hinge or squat beside the week's lower days.
+        !(dayIntent(input,day)==='glute_core_day'&&ex.muscles.glutes?.credit===1&&!['hip_extension','hip_abduction'].includes(ex.movementFamily)&&
+            !['core','adductors','abductors'].some(m=>ex.muscles[m]?.credit===1))&&
+        (matching(ex,input.split==='five31_beginner'?'strength_full':dayIntent(input,day),input.allowTricepsOnLower)||
             sbdThreeDayAccessory(ex,day)||alternatingShoulderAccessory(ex,day)||
             finisher(ex,day)||
             (coached&&!ex.flags.compound&&!ex.flags.barbell&&['calf','core'].includes(ex.movementFamily)&&singleLegDay)||
@@ -1051,7 +1059,7 @@ function capVisits(input,reference,plan,{reviewed=false}={}){
     const reach=weeks.map(frequency);
     // Only days whose split intent trains the muscle count (calves on Push
     // and Pull in a three-day PPL are spill, not the split's frequency).
-    const intended=Object.fromEntries(MAJOR_MUSCLES.map(m=>[m,input.days.filter(d=>(INTENT[d.intent]??[]).includes(m)).length]));
+    const intended=Object.fromEntries(MAJOR_MUSCLES.map(m=>[m,input.days.filter(d=>(INTENT[dayIntent(input,d)]??[]).includes(m)).length]));
     const keepsFrequency=r=>r.proposal.weeks.every((w,i)=>{const f=frequency(w);return MAJOR_MUSCLES.every(m=>f[m]>=Math.min(2,reach[i][m],intended[m]));});
     // Each day keeps the major muscles that need it for that frequency: a
     // priority in the allocator, not a bound (the check above decides).

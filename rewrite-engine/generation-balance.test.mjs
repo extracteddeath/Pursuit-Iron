@@ -149,4 +149,10 @@ test('light days are raised toward the busiest day and short glute focus keeps c
         assert.ok(s.exercises.some(e=>byId.get(e.exerciseId).flags.compound),'glute day '+s.dayId+' keeps a compound');
     const families=new Set(weeks[0].sessions.flatMap(s=>s.exercises.map(e=>byId.get(e.exerciseId).movementFamily)));
     assert.ok(families.has('hip_hinge')&&(families.has('squat')||families.has('leg_press')),'weekly squat and hinge');
+    // Glute focus five days: the core and hips day adds a thrust or
+    // abduction, never a second heavy hinge or squat.
+    const five=build(choices({split:'glute_focus',days:5,minutes:60}));
+    for(const w of five){const core=w.sessions.find(s=>s.intent==='core_day');
+        assert.ok(core.exercises.some(e=>['hip_extension','hip_abduction'].includes(byId.get(e.exerciseId).movementFamily)&&byId.get(e.exerciseId).muscles.glutes?.credit===1),'core day glute work '+core.exercises.map(e=>e.exerciseId));
+        assert.ok(!core.exercises.some(e=>['hip_hinge','squat'].includes(byId.get(e.exerciseId).movementFamily)),'no heavy hinge or squat on the core day');}
 });

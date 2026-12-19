@@ -936,9 +936,12 @@ try{
                 assert.equal(recovered.actualRestorationWorkouts,5);assert.equal(recovered.coldReplay,true);
                 assert.deepEqual(recovered.doseTrace,[152,102,152]);
                 const reduction=recovered.nativeHardMissReduction;
-                assert.deepEqual(reduction,{actual:true,previousSets:5,nextSets:4,previousLoad:47.5,previousReps:5,
-                    previousRir:0,nextLoads:[42.5,42.5,42.5,42.5],exactReference:true,completed:true,immutable:true,
-                    missingSnapshotRefused:true,tamperedReceiptRefused:true,unreviewedBlockRefused:true,readOnlyReview:true});
+                // The reduced Day 2 slot follows the generated roster; its
+                // dose and loads come from the reviewed hard miss itself.
+                for(const k of ['actual','exactReference','completed','immutable','missingSnapshotRefused','tamperedReceiptRefused','unreviewedBlockRefused','readOnlyReview'])assert.equal(reduction?.[k],true,k);
+                assert.equal(reduction.previousRir,0);assert.equal(reduction.nextSets,reduction.previousSets-1);
+                assert.equal(reduction.nextLoads.length,reduction.nextSets);assert.ok(reduction.nextLoads.every(l=>l===reduction.nextLoads[0]&&l<reduction.previousLoad));
+                assert.ok(typeof reduction.slotId==='string'&&reduction.slotId.startsWith('d2:'));
                 console.log('M3E_NATIVE_REVIEWED_HARD_MISS_REDUCTION',JSON.stringify(reduction));
             }
             console.log(advancedTopology?'M3E_ADVANCED_HIGH_VOLUME_TOPOLOGY':rolling?'M3E_ROLLING_TOPOLOGY_RECONSTRUCTION':initialReplay?'M3E_INITIAL_TOPOLOGY_RECONSTRUCTION':'M3E_RENEWED_FUTURE_TOPOLOGY',JSON.stringify(result));

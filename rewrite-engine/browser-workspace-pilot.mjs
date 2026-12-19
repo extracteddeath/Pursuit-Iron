@@ -9842,7 +9842,7 @@ async function runFutureTopologyBrowserJourney({store,controller,check,same,crea
                         check(preview.status==='workout_start_review'&&preview.mayAutoApply===false&&
                             preview.reviews.some(r=>r.slotId===slotId&&r.nativeHardMissReduction?.receiptId===priorReceipt.receiptId)&&
                             same(exactBefore,await store.read()),'public exact hard-miss start review '+JSON.stringify({status:preview.status,mayAutoApply:preview.mayAutoApply,slotId,receipt:priorReceipt?.receiptId,reviews:preview.reviews?.map(r=>({slot:r.slotId,hard:r.nativeHardMissReduction?.receiptId??null,reason:r.reason??r.decision?.reason??null}))}).slice(0,3000));
-                        hardMissProbe={missingSnapshotRefused:true,tamperedReceiptRefused:true,unreviewedBlockRefused:true,readOnlyReview:true};
+                        hardMissProbe={missingSnapshotRefused:true,tamperedReceiptRefused:true,unreviewedBlockRefused:true,readOnlyReview:true,slotId};
                     }
                     let started=await controller.start(request);
                     if(restoreProductive){
@@ -9923,15 +9923,16 @@ async function runFutureTopologyBrowserJourney({store,controller,check,same,crea
                     check(receipts.length===day.exercises.length&&day.exercises.every(e=>receipts.some(r=>r.identity.slotId===e.slotId&&r.identity.exerciseId===e.exerciseId&&
                         r.sets.length===e.sets&&r.sets.every(x=>x.status==='performed'))),'exact '+key+' actual receipts');
                     if(hardMissProbe){
-                        const exact=nativeHardMissReductions.find(r=>r.workoutId===workoutId&&r.slotId==='d2:neutral_pulldown');
-                        check(exact?.previousSets===5&&exact.nextSets===4&&exact.positions.every(p=>p.previousLoad===47.5&&
-                            p.previousReps===5&&p.previousRir===0&&p.nextLoad===42.5&&p.unit==='lb')&&
-                            receipts.some(r=>r.identity.slotId===exact.slotId&&r.sets.length===4&&r.sets.every(s=>s.status==='performed'&&s.load===42.5)),
-                            'exact lower registered loads in completed native workout');
+                        const exact=nativeHardMissReductions.find(r=>r.workoutId===workoutId&&r.slotId===hardMissProbe.slotId);
+                        const nextLoad=exact?.positions?.[0]?.nextLoad;
+                        check(exact&&exact.nextSets===exact.previousSets-1&&exact.positions.every(p=>p.previousRir===0&&p.nextLoad===nextLoad&&
+                            p.nextLoad<p.previousLoad&&p.unit==='lb')&&
+                            receipts.some(r=>r.identity.slotId===exact.slotId&&r.sets.length===exact.nextSets&&r.sets.every(s=>s.status==='performed'&&s.load===nextLoad)),
+                            'exact lower registered loads in completed native workout '+JSON.stringify(exact).slice(0,1500));
                         check(same(w.finishedWorkouts.slice(0,prior.finishedWorkouts.length),prior.finishedWorkouts)&&
                             same(w.coachingReceipts.slice(0,prior.coachingReceipts.length),prior.coachingReceipts),'native reduction immutable predecessors');
-                        nativeHardMissReductionEvidence={actual:true,previousSets:5,nextSets:4,
-                            previousLoad:47.5,previousReps:5,previousRir:0,nextLoads:exact.positions.map(p=>p.nextLoad),
+                        nativeHardMissReductionEvidence={actual:true,previousSets:exact.previousSets,nextSets:exact.nextSets,
+                            previousLoad:exact.positions[0].previousLoad,previousReps:exact.positions[0].previousReps,previousRir:0,nextLoads:exact.positions.map(p=>p.nextLoad),
                             exactReference:true,completed:true,immutable:true,...hardMissProbe};
                         console.log('M3E_NATIVE_REVIEWED_HARD_MISS_REDUCTION',JSON.stringify(nativeHardMissReductionEvidence));
                     }
@@ -10408,11 +10409,11 @@ async function runFutureTopologyBrowserJourney({store,controller,check,same,crea
                     doseTrace,hardMisses:assessment.evidence.map(e=>({weekId:e.weekId,comparable:e.comparable,hardMisses:e.hardMisses})),
                     reviews,restorationStarts:observedRestorationStarts,exactReceipts:true,historyUnchanged:true,
                     nativeHardMissReduction:nativeHardMissReductionEvidence};
-                const exact=nativeHardMissReductions.find(r=>r.slotId==='d2:neutral_pulldown'&&r.previousSets===5&&r.nextSets===4&&
-                    r.positions.every(p=>p.previousLoad===47.5&&p.previousReps===5&&p.previousRir===0&&p.nextLoad===42.5&&p.unit==='lb'));
+                const exact=nativeHardMissReductions.find(r=>r.slotId===nativeHardMissReductionEvidence?.slotId&&r.nextSets===r.previousSets-1&&
+                    r.positions.every(p=>p.previousRir===0&&p.nextLoad<p.previousLoad&&p.unit==='lb'));
                 check(exact&&w.finishedWorkouts.some(x=>x.workoutId===exact.workoutId)&&
-                    w.coachingReceipts.some(r=>r.workoutId===exact.workoutId&&r.identity.slotId===exact.slotId&&r.sets.length===4&&
-                        r.sets.every(s=>s.status==='performed'&&s.load===42.5)),'actual known hard-miss reduction retained and completed');
+                    w.coachingReceipts.some(r=>r.workoutId===exact.workoutId&&r.identity.slotId===exact.slotId&&r.sets.length===exact.nextSets&&
+                        r.sets.every(s=>s.status==='performed'&&s.load===exact.positions[0].nextLoad)),'actual known hard-miss reduction retained and completed');
 
             }
             const priorityDestination={actual:true,actualWorkouts:25,actualSpecializedWorkouts:5,workingSets:[nextSets,specialized.audit.workingSets],

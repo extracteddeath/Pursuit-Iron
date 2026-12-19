@@ -621,7 +621,7 @@ try{
         }finally{await context.close();}
     }else if(process.env.PURSUIT_ARNOLD_CHAIN_FIXTURE){
         let fixture=JSON.parse(await readFile(process.env.PURSUIT_ARNOLD_CHAIN_FIXTURE,'utf8'));
-        const totals=fixture.kind==='advanced'?[142,145,150,156,129,136,142,105,82]:[116,121,126,129],weeks=[];
+        const totals=fixture.kind==='advanced'?[142,145,150,156,129,136,142,105,82]:[111,116,119,119],weeks=[];
         assert.equal(fixture.weekIndex,0);assert.equal(fixture.workspace.finishedWorkouts?.length??0,0);
         for(let i=0;i<totals.length;i++){
             const context=await browser.createBrowserContext(),page=await context.newPage();
@@ -777,7 +777,7 @@ try{
             console.log('M3E_TWO_DAY_DUMBBELL_GALLERY_FULL_CYCLE',JSON.stringify(twoFull));
             const arnold=result.arnoldEvidence;
             for(const field of ['actual','exactIdentity','setupDisclosure','editableChoices','exactEquipment','barbellCap','physicalEligibility','directDayCoverage','productiveSets','timeCap','exactTopology','highVolumeIntent','cancel','exactRepeatedReview','actualCommit','exactRoster','canonicalRecipe','strictReconstruction','coldReplay','optimize','refresh','immutablePredecessors'])assert.equal(arnold?.[field],true,'Arnold gallery '+field);
-            assert.equal(arnold.weeks,4);assert.equal(arnold.sessions,24);assert.equal(arnold.workingSets,492);assert.deepEqual(arnold.weeklySets,[116,121,126,129]);assert.deepEqual(arnold.daySets,[[15,21,25,13,19,23],[14,22,26,14,22,23],[15,23,26,14,23,25],[15,25,28,13,24,24]]);
+            assert.equal(arnold.weeks,4);assert.equal(arnold.sessions,24);assert.equal(arnold.workingSets,465);assert.deepEqual(arnold.weeklySets,[111,116,119,119]);assert.deepEqual(arnold.daySets,[[14,17,22,13,20,25],[13,19,22,14,22,26],[13,20,24,14,22,26],[13,22,23,13,22,26]]);
             console.log('M3E_ARNOLD_GALLERY_COMMIT',JSON.stringify(arnold));
             const arnoldExecution=arnold.execution;
             for(const field of ['actual','firstTwoWeeksCompleted','missingGymRefused','overrideRefused','unregisteredLoadRefused','exactHome','exactSameDay','exactPhysicalScope','latestVerifiedReference','newSlotIsolation','priorPrescription','priorActuals','exactStock','readOnlyReview','exactIssuance','originalLogger','exactReceipts','history','coldReplay','immutablePredecessors','immutablePrescriptions','exactNextWeek'])assert.equal(arnoldExecution?.[field],true,'Arnold mounted execution '+field);

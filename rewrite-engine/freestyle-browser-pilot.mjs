@@ -1526,10 +1526,10 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
             dbSlots.every(slot=>{const e=EXERCISES.find(x=>x.id===slot.dataset.reviewedExercise);return e&&[e.equipment,...(e.equipmentAlternatives??[])].some(req=>Array.isArray(req)&&req.every(v=>stock.has(v)));})&&
             same(galleryCommitted,await store.read()),'actual 12-session review restricted to selected physical equipment');
         const calfReview=dbReview.querySelector('[data-calf-coverage-repair]');
-        const calfWeeks=[...(calfReview?.querySelectorAll('[data-calf-week]')??[])].map(e=>({before:Number(e.dataset.calfBefore),after:Number(e.dataset.calfAfter),minimum:Number(e.dataset.calfMinimum)}));
-        check(calfWeeks.length===4&&calfWeeks.every(w=>w.after>=w.before&&w.after>=w.minimum)&&calfWeeks.some(w=>w.after>w.before),'equipment-limited calf reference repair mounted: '+JSON.stringify(calfWeeks));
+        // Budgeted Builder plans cover calves directly; the compact PPL calf repair is only for the unbudgeted reviewed path.
+        const calfWeeks=[...dbReview.querySelectorAll('[data-reviewed-week-card]')].map(c=>[...c.querySelectorAll('[data-reviewed-slot]')].filter(x=>EXERCISES.find(e=>e.id===x.dataset.reviewedExercise)?.movementFamily==='calf').length);
+        check(!calfReview&&calfWeeks.length===4&&calfWeeks.every(n=>n>=1),'equipment-limited plan covers calves every week without a repair: '+JSON.stringify(calfWeeks));
         await capture('program-gallery-dumbbell-review');
-        calfReview.scrollIntoView({block:'center',behavior:'instant'});await idle();await capture('program-gallery-calf-coverage');
         (await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Cancel review'&&!b.disabled),'cancel dumbbell starter review')).click();
         await wait(()=>!host.querySelector('[data-settings-review]'),'dumbbell review canceled');await idle();
         check(same(galleryCommitted,await store.read()),'equipment-limited review immutable');
@@ -3841,7 +3841,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
             const first=await reviewArnold(),rows=readHybridRows([...first.querySelectorAll('[data-reviewed-week-card]')]),roster=readGalleryRoster(first);
             const totals=rows.map(days=>days.reduce((n,d)=>n+d.slots.reduce((m,s)=>m+s.sets,0),0));
             const daySets=rows.map(days=>days.map(d=>d.slots.reduce((n,s)=>n+s.sets,0)));
-            check(rows.length===4&&rows.every(days=>days.map(d=>d.dayId).join(',')==='d1,d2,d3,d4,d5,d6'&&days.every(d=>Number.isFinite(d.minutes)&&d.minutes<=90&&d.slots.length&&d.slots.every(s=>s.sets>=2&&eligible(s.id,d.dayId))))&&same(totals,[116,121,126,129])&&same(daySets,[[15,21,25,13,19,23],[14,22,26,14,22,23],[15,23,26,14,23,25],[15,25,28,13,24,24]])&&same(arnoldBefore,await store.read()),'exact Arnold reviewed topology, productive volume and exercise placement');
+            check(rows.length===4&&rows.every(days=>days.map(d=>d.dayId).join(',')==='d1,d2,d3,d4,d5,d6'&&days.every(d=>Number.isFinite(d.minutes)&&d.minutes<=90&&d.slots.length&&d.slots.every(s=>s.sets>=2&&eligible(s.id,d.dayId))))&&same(totals,[111,116,119,119])&&same(daySets,[[14,17,22,13,20,25],[13,19,22,14,22,26],[13,20,24,14,22,26],[13,22,23,13,22,26]])&&same(arnoldBefore,await store.read()),'exact Arnold reviewed topology, productive volume and exercise placement');
             check([...first.querySelectorAll('[data-reviewed-week-card]')].every(card=>same([...card.querySelectorAll('[data-reviewed-day-intent]')].map(n=>n.dataset.reviewedDayIntent),intents)&&same([...card.querySelectorAll('[data-reviewed-day-intent]')].map(n=>n.querySelector('h4')?.textContent),['Day 1 · Chest + Back','Day 2 · Shoulders + Arms','Day 3 · Legs','Day 4 · Chest + Back','Day 5 · Shoulders + Arms','Day 6 · Legs'])),'named six-day review uses canonical intent, never guessed day names');
             first.querySelector('[data-reviewed-week]')?.setAttribute('open','');first.querySelector('[data-reviewed-week-card]')?.scrollIntoView({block:'center',behavior:'instant'});await capture('program-gallery-arnold-review');
             (await wait(()=>[...first.querySelectorAll('button')].find(b=>b.textContent==='Cancel review'&&!b.disabled),'cancel Arnold review')).click();

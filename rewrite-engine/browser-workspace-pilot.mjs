@@ -8979,7 +8979,7 @@ async function runFutureTopologyBrowserJourney({store,controller,check,same,crea
             check(match&&Number(match[1])===previousSets&&Number(match[2])>=previousSets,'reviewed renewed topology dose');
             nextSets=Number(match[2]);
         }
-        check(host.querySelector('[data-topology-working-sets]').textContent.includes(previousSets+' → '+nextSets)&&host.querySelector('[data-reviewed-week-card]'),'exact executable topology comparison');
+        check(host.querySelector('[data-topology-working-sets]').textContent.includes(previousSets+' → '+nextSets)&&host.querySelector('[data-reviewed-week-card]'),'exact executable topology comparison '+JSON.stringify({anchored,expected:previousSets+' → '+nextSets,shown:host.querySelector('[data-topology-working-sets]')?.textContent}));
         if(rolling)check(host.querySelector('[data-topology-rolling-history]')?.textContent.includes('104 archived weeks retained · 1 active weeks · 105 total weeks'),'exact rolling topology review');
         if(advancedTopology){
             disclosedCapacity=[...host.querySelectorAll('[data-topology-capacity]')].map(n=>({dayId:n.dataset.topologyCapacity,seconds:+n.dataset.seconds,
@@ -9837,7 +9837,7 @@ async function runFutureTopologyBrowserJourney({store,controller,check,same,crea
                         const preview=await controller.reviewStart(request);
                         check(preview.status==='workout_start_review'&&preview.mayAutoApply===false&&
                             preview.reviews.some(r=>r.slotId===slotId&&r.nativeHardMissReduction?.receiptId===priorReceipt.receiptId)&&
-                            same(exactBefore,await store.read()),'public exact hard-miss start review');
+                            same(exactBefore,await store.read()),'public exact hard-miss start review '+JSON.stringify({status:preview.status,mayAutoApply:preview.mayAutoApply,slotId,receipt:priorReceipt?.receiptId,reviews:preview.reviews?.map(r=>({slot:r.slotId,hard:r.nativeHardMissReduction?.receiptId??null,reason:r.reason??r.decision?.reason??null}))}).slice(0,3000));
                         hardMissProbe={missingSnapshotRefused:true,tamperedReceiptRefused:true,unreviewedBlockRefused:true,readOnlyReview:true};
                     }
                     let started=await controller.start(request);

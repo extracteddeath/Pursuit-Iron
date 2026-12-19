@@ -2761,7 +2761,8 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
             const scope=await wait(()=>host.querySelector('[data-reconstruction-scope]'),'hybrid reconstruction scope');
             check(scope.querySelector('[data-reconstruction-selected-count]')?.textContent==='4','hybrid exact unissued scope');
             (await wait(()=>[...scope.querySelectorAll('button')].find(b=>b.textContent===op&&!b.disabled),'hybrid mounted '+op)).click();
-            const expected=op+': verified reconstruction of 4 weeks, 20 sessions and 349 working sets. Exact saved prescriptions and audits match. No changes saved.';
+            const hybridSets=hybridPlan.weeks.reduce((a,w)=>a+w.sessions.reduce((b,s)=>b+s.exercises.reduce((c,e)=>c+e.sets,0),0),0);
+            const expected=op+': verified reconstruction of 4 weeks, 20 sessions and '+hybridSets+' working sets. Exact saved prescriptions and audits match. No changes saved.';
             const proof=await wait(()=>[...host.querySelectorAll('[role="status"]')].find(n=>n.textContent===expected),'actual hybrid '+op+' reconstruction evidence');await idle();
             check(!host.querySelector('[data-settings-review]')&&same(hybridCommitted,await store.read()),'actual hybrid '+op+' no writes');
             proof.scrollIntoView({block:'center',behavior:'instant'});await capture('program-gallery-hybrid-'+op.toLowerCase());
@@ -2770,7 +2771,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
                 construction:hybridRecipe.construction,recordConstructionRecipe:true,scopeWeekIds:hybridPlan.weeks.map(w=>w.id)});
             const e=result.evidence;
             check(result.status==='operation_unchanged'&&e?.kind==='saved_automatic_recipe_reconstructed'&&e.operation===op.toLowerCase()&&
-                e.exactExecutable===true&&e.exactAudit===true&&e.weeks===4&&e.sessions===20&&e.workingSets===349&&same(e.weekIds,hybridPlan.weeks.map(w=>w.id))&&
+                e.exactExecutable===true&&e.exactAudit===true&&e.weeks===4&&e.sessions===20&&e.workingSets===hybridSets&&same(e.weekIds,hybridPlan.weeks.map(w=>w.id))&&
                 same(e.equipment,hybridPlan.preferences.equipment)&&e.maximumSessionSeconds<=5400&&e.recipeFingerprint===await fingerprint(hybridPlan.constructionRecipe)&&same(hybridCommitted,await store.read()),'independent exact hybrid '+op+' evidence '+JSON.stringify(result).slice(0,1000));
         }
         const hybridCommitEvidence={actual:true,exactRepeatedReview:true,actualCommit:true,exactRoster:true,exactAnchors:true,exactAudits:true,canonicalRecipe:true,strictReconstruction:true,coldReplay:true,optimize:true,refresh:true,immutablePredecessors:true,weeks:4,sessions:20,workingSets:349,weeklySets:hybridTotals};

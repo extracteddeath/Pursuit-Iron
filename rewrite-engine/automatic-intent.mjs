@@ -158,7 +158,7 @@ function quality(ex){
 // Keep only a bounded number of distinct choices per movement family and
 // day. Exact named anchors bypass this pruning but still pass eligibility.
 // The construction kernel independently prohibits duplicate family visits.
-export function automaticVisits(input,phase,{compactRearDeltFallback=false,compactPullDoseFallback=false,compactCorePlacement=false,compactShoulderOnPush=false,distinctShoulderPatterns=false,compactCalfPlacement=null,personalPhaseSource=null,frontRaiseFallback=false}={}){
+export function automaticVisits(input,phase,{compactRearDeltFallback=false,compactPullDoseFallback=false,compactCorePlacement=false,compactShoulderOnPush=false,distinctShoulderPatterns=false,compactCalfPlacement=null,personalPhaseSource=null,frontRaiseFallback=false,compoundTwoSets=false}={}){
     if(phase?.strengthStyle!==undefined){
         if(!['top_backoff','straight_curve'].includes(phase.strengthStyle)||!['strength_accumulation','intensification','peak'].includes(phase.phase))return fail('INVALID_BLOCK_LOADING');
         input={...input,strengthStyle:phase.strengthStyle};
@@ -354,7 +354,7 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
         const automaticExposurePending=input.strengthExposureMode==='auto'&&exposure===undefined&&
             ['strength_accumulation','intensification','peak'].includes(phase.phase)&&phase.weeks>=2;
         // Builder compounds start at three sets, reserved pattern visits too.
-        const minimumVisitSets=anchor?sets:budgeted&&ex.flags.compound?Math.min(3,maximumSets):2;
+        const minimumVisitSets=anchor?sets:budgeted&&ex.flags.compound&&!compoundTwoSets?Math.min(3,maximumSets):2;
         return {id:slotId,exerciseId:ex.id,dayId:day.id,progressionSelection:selection,loadingMode,
             effortContext:{experience:input.athlete.experience,volumeApproach:input.athlete.volumeApproach},
             requiredSets:sets>0&&!anchor?Math.max(sets,minimumVisitSets):sets,minimumVisitSets,maximumSets,role,
@@ -508,7 +508,7 @@ export function verticalPullBound(input,catalog=input.catalog){
 export function sessionVisitBudget(maximumSeconds){
     return Math.max(3,Math.min(12,Math.floor((maximumSeconds-420)/480)));
 }
-export function compileAutomaticIntent(input,{compactRearDeltFallback=false,compactPullDoseFallback=false,compactCorePlacement=false,compactShoulderOnPush=false,distinctShoulderPatterns=false,compactCalfPlacement=null,archivedSeedOnly=false,focusedChestPhaseExperiment=false,personalPhaseSource=null,frontRaiseFallback=false}={}){
+export function compileAutomaticIntent(input,{compactRearDeltFallback=false,compactPullDoseFallback=false,compactCorePlacement=false,compactShoulderOnPush=false,distinctShoulderPatterns=false,compactCalfPlacement=null,archivedSeedOnly=false,focusedChestPhaseExperiment=false,personalPhaseSource=null,frontRaiseFallback=false,compoundTwoSets=false}={}){
     const athlete=referenceAthleteBounds(input?.athlete);
     if(athlete.status!=='bounds_ready')return athlete;
     // Isolated candidate: emphasize hypertrophy chest volume without
@@ -621,7 +621,7 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,comp
         // policy without inventing options. Exact source rows are
         // required later by constructive retention and catalog audit.
         const options=archivedSeedOnly?{status:'visits_ready',visits:[]}:
-            automaticVisits(input,p,{compactRearDeltFallback,compactPullDoseFallback,compactCorePlacement,compactShoulderOnPush,distinctShoulderPatterns,compactCalfPlacement,personalPhaseSource,frontRaiseFallback});
+            automaticVisits(input,p,{compactRearDeltFallback,compactPullDoseFallback,compactCorePlacement,compactShoulderOnPush,distinctShoulderPatterns,compactCalfPlacement,personalPhaseSource,frontRaiseFallback,compoundTwoSets});
         if(options.status!=='visits_ready')return options;
         const alternate=input.split==='upper_lower_alt'?automaticVisits({...input,days:alternatingUpperLowerDays(input.days,1)},p,{distinctShoulderPatterns}):null;
         if(alternate&&alternate.status!=='visits_ready')return alternate;
@@ -1063,6 +1063,24 @@ function capVisits(input,reference,plan,{reviewed=false}={}){
         return ws.some(w=>w.audit.days.some(d=>d.visits>first.get(d.dayId)))?
             {...base,days:covered(base.days.map(d=>({...d,maxVisits:Math.min(d.maxVisits,Math.max(d.minVisits??0,first.get(d.id)??d.maxVisits))})))}:null;};
     const accept=r=>r.status==='cycle_constructed_for_review'&&r.proposal.weeks.length===weeks.length&&shortfall(r)<=allowed&&keepsFrequency(r);
+    // Light days: a cap trims the busiest day, but a day the allocator left
+    // with three exercises beside two of seven (torso/limbs) stays light.
+    // Raise each light day toward two below the busiest, highest first,
+    // while the dose and frequency checks above still hold.
+    const counts=r=>r.proposal.weeks.map(w=>w.audit.days.map(d=>d.visits));
+    const spread=r=>Math.max(...counts(r).map(c=>Math.max(...c)-Math.min(...c)));
+    const original=new Map(input.days.map(d=>[d.id,d.maxVisits]));
+    const evenOut=(base,result,assumption)=>{
+        const first=result.proposal.weeks[0].audit.days,top=Math.max(...first.map(d=>d.visits)),low=Math.min(...first.map(d=>d.visits));
+        for(let floor=top-2;floor>low;floor--){
+            const raise=new Set(first.filter(d=>d.visits<floor&&(original.get(d.dayId)??0)>=floor).map(d=>d.dayId));
+            if(!raise.size)continue;
+            const raised={...base,days:base.days.map(d=>raise.has(d.id)?{...d,minVisits:Math.max(d.minVisits??0,floor),maxVisits:Math.max(d.maxVisits,floor)}:d)};
+            const trial=plan(raised);
+            if(accept(trial)&&spread(trial)<spread(result))return {...trial,budgetedInput:raised,assumptions:{...trial.assumptions,sessionExerciseCap:{...assumption,lightDayFloor:floor}}};
+        }
+        return {...result,budgetedInput:base,assumptions:{...result.assumptions,sessionExerciseCap:assumption}};
+    };
     const budget=Math.max(...input.days.map(d=>sessionVisitBudget(d.maximumSeconds)));
     // Start from the average day, not the session budget: a 90-minute PHUL
     // fitted 10 exercises on one day and 5 on another inside a budget of 10.
@@ -1073,23 +1091,25 @@ function capVisits(input,reference,plan,{reviewed=false}={}){
         if(!accept(trial))continue;
         // A day below the cap could still add an exercise late in the block.
         const held=hold(capped,trial.proposal.weeks),settled=held&&plan(held);
-        if(settled&&accept(settled))return {...settled,budgetedInput:held,assumptions:{...settled.assumptions,sessionExerciseCap:{cap,budget,uncappedBusiestDay:busiest,heldToFirstWeek:true}}};
-        return {...trial,budgetedInput:capped,assumptions:{...trial.assumptions,sessionExerciseCap:{cap,budget,uncappedBusiestDay:busiest}}};
+        if(settled&&accept(settled))return evenOut(held,settled,{cap,budget,uncappedBusiestDay:busiest,heldToFirstWeek:true});
+        return evenOut(capped,trial,{cap,budget,uncappedBusiestDay:busiest});
     }
     // No shared cap holds the dose: keep each day at its first-week roster
     // size, so later weeks add sets rather than new exercises.
     const held=hold(input,weeks);
     if(held){
         const trial=plan(held);
-        if(accept(trial))return {...trial,budgetedInput:held,assumptions:{...trial.assumptions,sessionExerciseCap:{perDay:Object.fromEntries(held.days.map(d=>[d.id,d.maxVisits])),budget,uncappedBusiestDay:busiest}}};
+        if(accept(trial))return evenOut(held,trial,{perDay:Object.fromEntries(held.days.map(d=>[d.id,d.maxVisits])),budget,uncappedBusiestDay:busiest});
     }
-    return null;
+    // No cap or hold applies: the reference may still leave a light day.
+    const even=evenOut(input,reference,{budget,uncappedBusiestDay:busiest});
+    return even.assumptions.sessionExerciseCap.lightDayFloor?even:null;
 }
 // Builder plans: the reviewed shortfall plan spread two-set visits over
 // every muscle (12 exercises in an hour); it takes the same shared cap.
 function reviewBudgeted(input,focusedChestPhaseExperiment){
-    let frontRaiseFallback=false;
-    const review=inp=>reviewConstrainedSession(compileAutomaticIntent(inp,{focusedChestPhaseExperiment,frontRaiseFallback}),inp);
+    let frontRaiseFallback=false,compoundTwoSets=false;
+    const review=inp=>reviewConstrainedSession(compileAutomaticIntent(inp,{focusedChestPhaseExperiment,frontRaiseFallback,compoundTwoSets}),inp);
     let candidate=review(input);
     // A short upper day may hold no press: then a front-raise isolation may
     // cover the front-delt floor, as it can in the original construction.
@@ -1103,6 +1123,17 @@ function reviewBudgeted(input,focusedChestPhaseExperiment){
         const relaxed={...input,days:input.days.map(d=>d.minVisits===undefined?{...d,minVisits:Math.min(d.maxVisits,d.intent==='full'?3:2)}:d)};
         const second=review(relaxed);
         if(second.status==='cycle_constructed_for_review'){input=relaxed;candidate=second;}
+    }
+    // A short session that still cannot hold every floor: automatic
+    // compounds may open with two working sets, as in the original
+    // construction, so the day keeps its compound and the week its floors.
+    if(candidate.status!=='cycle_constructed_for_review'&&candidate.detail?.result?.reason==='MINIMUM_DOSE_UNRESOLVED'){
+        compoundTwoSets=true;
+        for(const fr of [frontRaiseFallback,true]){
+            frontRaiseFallback=fr;const second=review(input);
+            if(second.status==='cycle_constructed_for_review'){candidate=second;break;}
+        }
+        if(candidate.status!=='cycle_constructed_for_review'){compoundTwoSets=false;frontRaiseFallback=false;}
     }
     if(candidate.status!=='cycle_constructed_for_review')return candidate;
     const capped=capVisits(input,candidate,review,{reviewed:true});

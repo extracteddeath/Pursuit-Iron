@@ -135,3 +135,18 @@ test('every Builder split family at 60 minutes: a compound each day, weekly squa
         }
     }
 });
+test('light days are raised toward the busiest day and short glute focus keeps compounds',()=>{
+    // Torso/limbs five days at 60 minutes built 3/7/4/7/4 exercises.
+    for(const minutes of [60,90]){
+        const weeks=build(choices({split:'torso_limbs',days:5,minutes}));
+        for(const w of weeks)assert.ok(Math.max(...counts(w))-Math.min(...counts(w))<=3&&Math.min(...counts(w))>=5,'torso/limbs '+minutes+': '+counts(w).join('/'));
+    }
+    // Glute focus three days at 40 minutes fell back to the original
+    // construction: glute days of leg extension, crunch, reverse hyper,
+    // curl and calf raise with no squat or hinge.
+    const weeks=build(choices({split:'glute_focus',days:3,minutes:40}));
+    for(const w of weeks)for(const s of w.sessions.filter(s=>s.intent==='glute'))
+        assert.ok(s.exercises.some(e=>byId.get(e.exerciseId).flags.compound),'glute day '+s.dayId+' keeps a compound');
+    const families=new Set(weeks[0].sessions.flatMap(s=>s.exercises.map(e=>byId.get(e.exerciseId).movementFamily)));
+    assert.ok(families.has('hip_hinge')&&(families.has('squat')||families.has('leg_press')),'weekly squat and hinge');
+});

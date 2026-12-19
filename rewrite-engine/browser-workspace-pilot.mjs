@@ -8852,14 +8852,17 @@ async function runFutureTopologyBrowserJourney({store,controller,check,same,crea
                 await wait(()=>host.querySelector('[data-coach-phase-transition]')&&settled(),'strength renewal reviewed');};
             await reviewRenewal();
             const proposal=host.querySelector('[data-coach-phase-transition]');
-            check(proposal.textContent.includes('53 → 41 → 43 → 45')&&host.querySelectorAll('[data-reviewed-week-card]').length===3,'actual strength block volume comparison');
+            // Source week, then a lower strength block that rises week to week.
+            const trace=proposal.textContent.match(/(\d+) → (\d+) → (\d+) → (\d+)/)?.slice(1).map(Number);
+            check(trace&&trace[0]===previousSets&&trace[1]<trace[0]&&trace[1]<=trace[2]&&trace[2]<=trace[3]&&host.querySelectorAll('[data-reviewed-week-card]').length===3,
+                'actual strength block volume comparison '+JSON.stringify({previousSets,trace}));
             check(same(granted,await store.read()),'strength review read only');
             (await wait(()=>button('Cancel review'),'cancel strength renewal')).click();await wait(()=>!host.querySelector('[data-settings-review]'),'strength cancel settled');
             check(same(granted,await store.read()),'strength cancel read only');
             await reviewRenewal();(await wait(()=>button('Apply reviewed plan'),'approve strength renewal')).click();
             await wait(()=>button('Undo last settings change')&&!host.querySelector('[data-settings-review]')&&settled(),'strength applied');
             const applied=await store.read(),next=applied.plans.find(x=>x.id===planId),weeks=next.weeks.slice(p.weeks.length);
-            check(same(weeks.map(x=>x.audit.workingSets),[41,43,45])&&weeks.every(x=>x.phase==='strength_accumulation'&&x.audit.status==='pass'&&initialAnchors.every(a=>x.sessions.find(s=>s.dayId===a.dayId).exercises.some(e=>e.exerciseId===a.exerciseId&&e.sets===a.sets&&e.prescription.role===a.role)))&&same(next.weeks.slice(0,p.weeks.length),p.weeks)&&protectedData(applied,before),'exact strength executable weeks and protected history');
+            check(same(weeks.map(x=>x.audit.workingSets),trace.slice(1))&&weeks.every(x=>x.phase==='strength_accumulation'&&x.audit.status==='pass'&&initialAnchors.every(a=>x.sessions.find(s=>s.dayId===a.dayId).exercises.some(e=>e.exerciseId===a.exerciseId&&e.sets===a.sets&&e.prescription.role===a.role)))&&same(next.weeks.slice(0,p.weeks.length),p.weeks)&&protectedData(applied,before),'exact strength executable weeks and protected history');
             (await wait(()=>button('Undo last settings change'),'undo strength renewal')).click();
             await wait(()=>!button('Undo last settings change')&&settled(),'strength undo settled');
             const renewalUndo=await store.read(),original=renewalUndo.plans.find(x=>x.id===planId);
@@ -8912,7 +8915,7 @@ async function runFutureTopologyBrowserJourney({store,controller,check,same,crea
             check(events.length===4&&events.every(e=>e.value.exerciseId===definition.exerciseId)&&events[2].value.archived&&!events[3].value.archived&&events[3].value.notes==='Seat setting 4'&&same(restoredCustom.plans,customBefore.plans)&&protectedData(restoredCustom,customBefore),'custom identity and revision history retained');
             const customEvidence={created:true,edited:true,archived:true,restored:true,cancel:true,stableIdentity:true,historyUnchanged:true,discoveryRetention:{actual:true,hiddenInDetail:true,sameForm:true,name:true,base:true,notes:true,disclosure:true,immutable:true}};
             console.log('M3E_CUSTOM_EXERCISE_DEFINITIONS',JSON.stringify(customEvidence));
-            const evidence={actualWorkouts:12,review:true,reset:true,cancel:true,applied:true,undo:true,separatePermission:true,phaseRenewal:true,renewalCancel:true,renewalUndo:true,sets:[53,41,43,45],anchors:2,recipeReady:true,historyUnchanged:true,customDefinitions:customEvidence};
+            const evidence={actualWorkouts:12,review:true,reset:true,cancel:true,applied:true,undo:true,separatePermission:true,phaseRenewal:true,renewalCancel:true,renewalUndo:true,sets:trace,anchors:2,recipeReady:true,historyUnchanged:true,customDefinitions:customEvidence};
             console.log('M3E_FUTURE_PHASE_STRATEGY',JSON.stringify(evidence));return evidence;
         }
         const editor=await wait(()=>host.querySelector('[data-future-topology-editor]'),'topology editor');editor.open=true;

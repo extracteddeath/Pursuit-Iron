@@ -761,7 +761,7 @@ try{
             for(const field of ['actual','missingGymRefused','physicalStock','overrideRefused','positivePullupRefused','exactHome','earlyStrength','realWarmups','lateHypertrophy','readOnlyReview','exactIssuance','originalLogger','coldActiveReplay','actualCompletion','exactReceipts','history','immutablePredecessors','coldReplay','exactSameDay','exactPhysicalScope','priorActualDisclosure','newSlotIsolation'])assert.equal(garageExecution?.[field],true,'Garage actual execution '+field);
             assert.equal(garageExecution.workouts,8);assert.equal(garageExecution.workingSets,173);
             assert.equal(garageExecution.firstWeek.workingSets,85);assert.ok(garageExecution.firstWeek.receiptCount>0);assert.equal(garageExecution.firstWeek.warmupSets,6);assert.equal(garageExecution.firstWeek.pullupSets,4);
-            assert.equal(garageExecution.secondWeek.workingSets,88);assert.equal(garageExecution.secondWeek.pullupSets,3);assert.ok(garageExecution.secondWeek.references>0);
+            assert.equal(garageExecution.secondWeek.workingSets,88);assert.equal(garageExecution.secondWeek.pullupSets,4);assert.ok(garageExecution.secondWeek.references>0);
             console.log('M3E_GARAGE_GYM_GALLERY_EXECUTION_PROGRESSION',JSON.stringify(garageExecution));
             const garageFull=garage.fullCycle;
             for(const field of ['actual','allWeeksCompleted','exactSameDay','exactPhysicalScope','latestVerifiedReference','newSlotIsolation','zeroBodyweight','registeredStock','exactReceipts','exactWarmupReceipts','coldReplay','immutablePredecessors','immutablePrescriptions','terminalCalendar'])assert.equal(garageFull?.[field],true,'Garage full cycle '+field);

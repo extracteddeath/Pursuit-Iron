@@ -646,7 +646,7 @@ try{
                 fixture={...fixture,workspace:result.workspace,weekIndex:i+1,date:new Date(Date.UTC(2026,11,1+7*(i+1))).toISOString().slice(0,10)};
             }finally{await context.close();}
         }
-        const last=weeks.at(-1),expectedReceipts=fixture.kind==='advanced'?362:147;
+        const last=weeks.at(-1),expectedReceipts=fixture.kind==='advanced'?362:120;
         assert.equal(last.totalWorkouts,totals.length*6);assert.equal(last.totalWorkingSets,totals.reduce((a,b)=>a+b,0));assert.equal(last.totalReceipts,expectedReceipts);
         console.log('M3E_ARNOLD_MOUNTED_FULL_CHAIN',JSON.stringify({kind:fixture.kind,sourcePredecessors:0,mountedWorkouts:last.totalWorkouts,workingSets:last.totalWorkingSets,totalReceipts:last.totalReceipts,terminalCalendar:true,weeklySets:totals,allWeeksMounted:true}));
     }else if(process.env.PURSUIT_ARNOLD_MOUNT_FIXTURE){

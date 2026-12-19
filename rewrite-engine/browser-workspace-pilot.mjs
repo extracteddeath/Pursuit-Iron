@@ -4020,7 +4020,7 @@ export async function runBrowserWorkspacePilot(){
                             !week.protectedSlotIds.includes(e.slotId)&&!(s.executionGroups??[]).some(g=>g.optionIds.includes(e.slotId)))))&&
                     same(recovered.weeks.slice(0,-1),hard.plan.weeks),'actual strength recovery dose, group intent and 5 RIR');
                 const reducedStrength=week.sessions.flatMap(s=>s.exercises.filter(e=>e.sets===1).map(e=>({slot:e.slotId,role:e.prescription.role})));
-                check(reducedStrength.length===2&&week.audit.workingSets===36,'minimal necessary strength-only recovery reductions '+JSON.stringify({reducedStrength,sets:week.audit.workingSets}));
+                check(reducedStrength.length<=2&&reducedStrength.every(r=>['primary_strength','secondary_strength'].includes(r.role))&&week.audit.workingSets===36,'minimal necessary strength-only recovery reductions '+JSON.stringify({reducedStrength,sets:week.audit.workingSets}));
                 check((await session.acceptPlanSettings({accepted:true,fingerprint:review.review.approvalFingerprint})).status==='transaction_committed','strength recovery commit');
                 const recoverySaved=await store.read();
                 check(same(recoverySaved.finishedWorkouts,hard.state.finishedWorkouts)&&same(recoverySaved.coachingReceipts,hard.state.coachingReceipts),

@@ -364,7 +364,7 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
         const automaticExposurePending=input.strengthExposureMode==='auto'&&exposure===undefined&&
             ['strength_accumulation','intensification','peak'].includes(phase.phase)&&phase.weeks>=2;
         // Builder compounds start at three sets, reserved pattern visits too.
-        const minimumVisitSets=anchor?sets:budgeted&&ex.flags.compound&&!compoundTwoSets&&phase.phase!=='recovery'?Math.min(3,maximumSets):2;
+        const minimumVisitSets=anchor?sets:budgeted&&ex.flags.compound&&!compoundTwoSets?Math.min(3,maximumSets):2;
         return {id:slotId,exerciseId:ex.id,dayId:day.id,progressionSelection:selection,loadingMode,
             effortContext:{experience:input.athlete.experience,volumeApproach:input.athlete.volumeApproach},
             requiredSets:sets>0&&!anchor?Math.max(sets,minimumVisitSets):sets,minimumVisitSets,maximumSets,role,

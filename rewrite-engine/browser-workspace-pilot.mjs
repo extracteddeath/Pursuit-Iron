@@ -8796,7 +8796,7 @@ async function runFutureTopologyBrowserJourney({store,controller,check,same,crea
     const root=createRoot(host);
     const button=t=>[...host.querySelectorAll('button')].find(b=>b.textContent===t&&!b.disabled);
     const wait=async(fn,msg)=>{const end=performance.now()+20000;while(performance.now()<end){const v=fn();if(v)return v;await new Promise(r=>setTimeout(r,25));}throw Error(msg+' '+host.textContent.slice(-6000));};
-    const previousSets=renewed||rolling||advancedTopology?p.weeks.at(-1).audit.workingSets:anchored?53:51,
+    const previousSets=p.weeks.at(-1).audit.workingSets,
         destinationSplit=advancedTopology?'pplul':'upper_lower',destinationDays=advancedTopology?5:4;
     let nextSets=anchored?56:55,disclosedCapacity=[],disclosedDirectDose=[];
     if(advancedTopology)check(previousSets>=100&&p.preferences.volumeApproach==='high_volume'&&p.preferences.experience==='advanced'&&p.weeks.length===2&&

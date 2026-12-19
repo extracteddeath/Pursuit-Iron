@@ -158,7 +158,7 @@ function quality(ex){
 // Keep only a bounded number of distinct choices per movement family and
 // day. Exact named anchors bypass this pruning but still pass eligibility.
 // The construction kernel independently prohibits duplicate family visits.
-export function automaticVisits(input,phase,{compactRearDeltFallback=false,compactPullDoseFallback=false,compactCorePlacement=false,compactShoulderOnPush=false,distinctShoulderPatterns=false,compactCalfPlacement=null,personalPhaseSource=null}={}){
+export function automaticVisits(input,phase,{compactRearDeltFallback=false,compactPullDoseFallback=false,compactCorePlacement=false,compactShoulderOnPush=false,distinctShoulderPatterns=false,compactCalfPlacement=null,personalPhaseSource=null,frontRaiseFallback=false}={}){
     if(phase?.strengthStyle!==undefined){
         if(!['top_backoff','straight_curve'].includes(phase.strengthStyle)||!['strength_accumulation','intensification','peak'].includes(phase.phase))return fail('INVALID_BLOCK_LOADING');
         input={...input,strengthStyle:phase.strengthStyle};
@@ -236,7 +236,7 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
     const FOREARM_ISOLATION=['wrist_flexion','wrist_extension'];
     const coachedPick=(ex,day)=>!coached||phasePersonal.has(JSON.stringify([day.id,ex.id]))||!(
         ['dorsiflexion','wrist_deviation','grip'].includes(ex.movementFamily)||
-        ex.movementFamily==='vertical_press'&&!ex.flags.compound&&ex.muscles.front_delts?.credit===1);
+        !frontRaiseFallback&&ex.movementFamily==='vertical_press'&&!ex.flags.compound&&ex.muscles.front_delts?.credit===1);
     const family=ex=>{
         if(coached&&FOREARM_ISOLATION.includes(ex.movementFamily)&&!ex.flags.compound)return 'forearm_isolation';
         if((compactPpl||distinctShoulderPatterns)&&ex.movementFamily==='vertical_press'&&!ex.flags.compound&&
@@ -508,7 +508,7 @@ export function verticalPullBound(input,catalog=input.catalog){
 export function sessionVisitBudget(maximumSeconds){
     return Math.max(3,Math.min(12,Math.floor((maximumSeconds-420)/480)));
 }
-export function compileAutomaticIntent(input,{compactRearDeltFallback=false,compactPullDoseFallback=false,compactCorePlacement=false,compactShoulderOnPush=false,distinctShoulderPatterns=false,compactCalfPlacement=null,archivedSeedOnly=false,focusedChestPhaseExperiment=false,personalPhaseSource=null}={}){
+export function compileAutomaticIntent(input,{compactRearDeltFallback=false,compactPullDoseFallback=false,compactCorePlacement=false,compactShoulderOnPush=false,distinctShoulderPatterns=false,compactCalfPlacement=null,archivedSeedOnly=false,focusedChestPhaseExperiment=false,personalPhaseSource=null,frontRaiseFallback=false}={}){
     const athlete=referenceAthleteBounds(input?.athlete);
     if(athlete.status!=='bounds_ready')return athlete;
     // Isolated candidate: emphasize hypertrophy chest volume without
@@ -621,7 +621,7 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,comp
         // policy without inventing options. Exact source rows are
         // required later by constructive retention and catalog audit.
         const options=archivedSeedOnly?{status:'visits_ready',visits:[]}:
-            automaticVisits(input,p,{compactRearDeltFallback,compactPullDoseFallback,compactCorePlacement,compactShoulderOnPush,distinctShoulderPatterns,compactCalfPlacement,personalPhaseSource});
+            automaticVisits(input,p,{compactRearDeltFallback,compactPullDoseFallback,compactCorePlacement,compactShoulderOnPush,distinctShoulderPatterns,compactCalfPlacement,personalPhaseSource,frontRaiseFallback});
         if(options.status!=='visits_ready')return options;
         const alternate=input.split==='upper_lower_alt'?automaticVisits({...input,days:alternatingUpperLowerDays(input.days,1)},p,{distinctShoulderPatterns}):null;
         if(alternate&&alternate.status!=='visits_ready')return alternate;
@@ -1064,7 +1064,10 @@ function capVisits(input,reference,plan,{reviewed=false}={}){
             {...base,days:covered(base.days.map(d=>({...d,maxVisits:Math.min(d.maxVisits,Math.max(d.minVisits??0,first.get(d.id)??d.maxVisits))})))}:null;};
     const accept=r=>r.status==='cycle_constructed_for_review'&&r.proposal.weeks.length===weeks.length&&shortfall(r)<=allowed&&keepsFrequency(r);
     const budget=Math.max(...input.days.map(d=>sessionVisitBudget(d.maximumSeconds)));
-    for(let cap=budget;cap<busiest;cap++){
+    // Start from the average day, not the session budget: a 90-minute PHUL
+    // fitted 10 exercises on one day and 5 on another inside a budget of 10.
+    const mean=weeks[0].audit.days.reduce((n,d)=>n+d.visits,0)/weeks[0].audit.days.length;
+    for(let cap=Math.max(3,Math.min(budget,Math.ceil(mean)));cap<busiest;cap++){
         const capped={...input,days:covered(input.days.map(d=>({...d,maxVisits:Math.min(d.maxVisits,Math.max(d.minVisits??0,cap))})))};
         const trial=plan(capped);
         if(!accept(trial))continue;
@@ -1085,8 +1088,17 @@ function capVisits(input,reference,plan,{reviewed=false}={}){
 // Builder plans: the reviewed shortfall plan spread two-set visits over
 // every muscle (12 exercises in an hour); it takes the same shared cap.
 function reviewBudgeted(input,focusedChestPhaseExperiment){
-    const review=inp=>reviewConstrainedSession(compileAutomaticIntent(inp,{focusedChestPhaseExperiment}),inp);
+    let frontRaiseFallback=false;
+    const review=inp=>reviewConstrainedSession(compileAutomaticIntent(inp,{focusedChestPhaseExperiment,frontRaiseFallback}),inp);
     let candidate=review(input);
+    // A short upper day may hold no press: then a front-raise isolation may
+    // cover the front-delt floor, as it can in the original construction.
+    if(candidate.status!=='cycle_constructed_for_review'&&
+        candidate.detail?.result?.evidence?.unmet?.some(t=>t.id.endsWith('.front_delts'))){
+        frontRaiseFallback=true;
+        const second=review(input);
+        if(second.status==='cycle_constructed_for_review')candidate=second;else frontRaiseFallback=false;
+    }
     if(candidate.status!=='cycle_constructed_for_review'&&candidate.detail?.result?.reason==='MINIMUM_DAY_VISITS_UNRESOLVED'){
         const relaxed={...input,days:input.days.map(d=>d.minVisits===undefined?{...d,minVisits:Math.min(d.maxVisits,d.intent==='full'?3:2)}:d)};
         const second=review(relaxed);

@@ -569,7 +569,7 @@ test('PHUL gallery candidate requires four audited mixed-phase weeks and exact e
         const derived=workoutReceipts(cold.state);assert.equal(derived.status,'receipts_ready');
         assert.deepEqual(w.coachingReceipts.filter(r=>r.workoutId===finished.workoutId),derived.receipts);receipts+=derived.receipts.length;
     }
-    assert.equal(sets,341);assert.equal(w.finishedWorkouts.length,16);
+    assert.equal(sets,336);assert.equal(w.finishedWorkouts.length,16);
     assert.deepEqual(w.plans[0].weeks.map(w=>w.sessions),planned);
     console.log('PHUL_GENERAL_BUILDER_EXECUTION',JSON.stringify({fourWeekGalleryMatch:true,workouts:16,sets,receipts,coldReplay:true}));
     console.log('PHUL_GALLERY_CANONICAL_CANDIDATE',JSON.stringify({actualConstruction:true,exactAnchors:true,lateHypertrophy:true,productiveSets:true,timeCap:true,immutableChoices:true,weeks:4,sessions:16,weeklySets:weeks.map(w=>w.audit.workingSets),maximumMinutes:Math.max(...weeks.flatMap(w=>w.audit.days.map(d=>d.seconds)))/60}));

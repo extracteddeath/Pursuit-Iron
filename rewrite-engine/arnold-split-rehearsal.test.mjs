@@ -85,7 +85,7 @@ test('Arnold durable six day builder and actual scheduled execution',async()=>{
     const applied=await applyPlanOperation(initial,review,{accepted:true,fingerprint:review.approvalFingerprint});
     assert.equal(applied.status,'operation_applied_for_persistence');let w=applied.workspace;
     const saved=structuredClone(w.plans[0]),weeks=saved.weeks,lookup=new Map(EXERCISES.map(e=>[e.id,e]));
-    assert.deepEqual(weeks.map(x=>x.audit.workingSets),[111,116,119,120]);assert.equal(saved.preferences.split,'arnold');assert.equal(saved.preferences.days,6);
+    assert.deepEqual(weeks.map(x=>x.audit.workingSets),[111,116,119,119]);assert.equal(saved.preferences.split,'arnold');assert.equal(saved.preferences.days,6);
     const allowed={chest_back:['chest','back','traps'],shoulders_arms:['side_delts','rear_delts','front_delts','biceps','triceps','forearms','neck'],
         legs:['quads','hamstrings','glutes','calves','core','adductors','abductors','lower_back']};
     assert.ok(weeks.every(x=>x.audit.status==='pass'&&x.sessions.length===6&&x.audit.days.every(d=>d.seconds<=5400&&d.barbellVisits<=2)));
@@ -98,10 +98,10 @@ test('Arnold durable six day builder and actual scheduled execution',async()=>{
         const result=await reviewPlanOperation(w,{operation,expectedWorkspaceRevision:w.revision,sourcePlanId:saved.id,expectedPlanRevision:saved.revision,
             targetPolicyVersion:saved.policyVersion,construction:recipe.construction,scopeWeekIds:weeks.map(x=>x.id),recordConstructionRecipe:true});
         assert.equal(result.status,'operation_unchanged',JSON.stringify(result).slice(0,8000));
-        assert.equal(result.evidence?.kind,'saved_automatic_recipe_reconstructed');assert.equal(result.evidence?.workingSets,466);
+        assert.equal(result.evidence?.kind,'saved_automatic_recipe_reconstructed');assert.equal(result.evidence?.workingSets,465);
     }
     assert.deepEqual(w,baseline);assert.deepEqual(q,beforeChoices);
-    console.log('M3E_ARNOLD_DURABLE_CONSTRUCTION',JSON.stringify({actual:true,exactTopology:true,wrongFrequencyRefused:true,removedAnchorProtected:true,strictCalendar:true,draftReplay:true,approvalRequired:true,exactRecipe:true,optimize:true,refresh:true,immutable:true,weeks:4,sessions:24,workingSets:466,weeklySets:[111,116,119,120]}));
+    console.log('M3E_ARNOLD_DURABLE_CONSTRUCTION',JSON.stringify({actual:true,exactTopology:true,wrongFrequencyRefused:true,removedAnchorProtected:true,strictCalendar:true,draftReplay:true,approvalRequired:true,exactRecipe:true,optimize:true,refresh:true,immutable:true,weeks:4,sessions:24,workingSets:465,weeklySets:[111,116,119,119]}));
     const roster=weeks.flatMap(x=>x.sessions.flatMap(s=>s.exercises)),ids=[...new Set(roster.map(e=>e.exerciseId))];
     const stocks=[{id:'barbell',label:'Synthetic bar and plates',inventory:{kind:'grid',unit:'lb',minimum:45,maximum:225,increment:5}},
         {id:'external',label:'Synthetic registered external loading',inventory:{kind:'grid',unit:'lb',minimum:5,maximum:200,increment:5}}];
@@ -203,15 +203,15 @@ test('Arnold durable six day builder and actual scheduled execution',async()=>{
         assert.equal(w.plans[0].weeks[j].status,'completed');remaining.push({week:j+1,days,workingSets:days.reduce((n,d)=>n+d.workingSets,0)});
     }
     const finalDays=remaining.flatMap(w=>w.days),sum=key=>finalDays.reduce((n,d)=>n+d[key],0);
-    assert.deepEqual(remaining.map(x=>x.workingSets),[116,119,120]);
-    assert.deepEqual(finalDays.map(d=>d.workingSets),[13,19,22,14,22,26,13,20,22,14,22,28,13,22,22,13,22,28]);
-    assert.equal(w.finishedWorkouts.length,24);assert.equal(w.finishedWorkouts.flatMap(x=>x.rows.filter(r=>r.kind==='working')).length,466);
+    assert.deepEqual(remaining.map(x=>x.workingSets),[116,119,119]);
+    assert.deepEqual(finalDays.map(d=>d.workingSets),[13,19,22,14,22,26,13,20,24,14,22,26,13,22,23,13,22,26]);
+    assert.equal(w.finishedWorkouts.length,24);assert.equal(w.finishedWorkouts.flatMap(x=>x.rows.filter(r=>r.kind==='working')).length,465);
     assert.equal(w.coachingReceipts.length,firstWeek.coachingReceipts.length+sum('receipts'));assert.ok(sum('references')>0);
     assert.ok(w.plans[0].weeks.every(x=>x.status==='completed'));assert.equal(calendarToday(w.plans[0],'2026-12-29').next,null);
     assert.deepEqual(w.finishedWorkouts.slice(0,firstWeek.finishedWorkouts.length),firstWeek.finishedWorkouts);assert.deepEqual(w.coachingReceipts.slice(0,firstWeek.coachingReceipts.length),firstWeek.coachingReceipts);
     assert.deepEqual(w.plans[0].weeks.map(x=>x.sessions),saved.weeks.map(x=>x.sessions));assert.deepEqual(w.plans[0].constructionRecipe,saved.constructionRecipe);
     assert.deepEqual(w.gymRegistry,registeredState.gymRegistry);assert.deepEqual(w.history,before.history);assert.equal(await fingerprint(EXERCISES),canonical);
-    console.log('M3E_ARNOLD_GALLERY_SOURCE_FULL_CYCLE',JSON.stringify({actual:true,allWeeksCompleted:true,exactSameDay:true,exactPhysicalScope:true,latestVerifiedReference:true,newSlotIsolation:true,priorPrescription:true,priorActuals:true,exactStock:true,exactReceipts:true,coldReplay:true,immutablePredecessors:true,immutablePrescriptions:true,terminalCalendar:true,workouts:24,workingSets:466,totalReceipts:w.coachingReceipts.length,additionalWorkouts:18,additionalSets:376,exactReferences:sum('references'),newCalibrations:sum('calibrations'),remaining}));
+    console.log('M3E_ARNOLD_GALLERY_SOURCE_FULL_CYCLE',JSON.stringify({actual:true,allWeeksCompleted:true,exactSameDay:true,exactPhysicalScope:true,latestVerifiedReference:true,newSlotIsolation:true,priorPrescription:true,priorActuals:true,exactStock:true,exactReceipts:true,coldReplay:true,immutablePredecessors:true,immutablePrescriptions:true,terminalCalendar:true,workouts:24,workingSets:465,totalReceipts:w.coachingReceipts.length,additionalWorkouts:18,additionalSets:376,exactReferences:sum('references'),newCalibrations:sum('calibrations'),remaining}));
 
 });
 

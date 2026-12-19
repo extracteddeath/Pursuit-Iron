@@ -241,7 +241,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
             const {fingerprint}=await import('./plan-operations.mjs'),{calendarToday}=await import('./training-calendar.mjs'),
                 {restoreWorkout,workoutReceipts}=await import('./session-runtime.mjs'),{resolveLoadInventory}=await import('./load-inventory.mjs');
             const {workspace,planId,kind,weekIndex}=peakFixture,plan=workspace.plans.find(p=>p.id===planId),week=plan.weeks[weekIndex],empty=await store.read();
-            const expected=kind==='advanced'?[142,145,150,156,129,136,142,105,82]:[116,121,126,129];
+            const expected=kind==='advanced'?[142,145,150,156,129,136,142,105,82]:[111,116,119,119];
             check(week&&plan.weeks.length===expected.length&&(workspace.finishedWorkouts?.length??0)===weekIndex*6,'exact chain predecessor count');
             const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
             check(await store.compareAndSwapRestore({revision:empty.revision,fingerprint:await fingerprint(empty)},workspace),'restore isolated chain checkpoint');
@@ -2541,7 +2541,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
             // Identical successful reconstruction is not an edit. Require
             // the exact canonical replay evidence from the actual mounted
             // command, not generic "already up to date" or refusal.
-            const expected=op+': verified reconstruction of 4 weeks, 12 sessions and 238 working sets. Exact saved prescriptions and audits match. No changes saved.';
+            const expected=op+': verified reconstruction of 4 weeks, 12 sessions and 259 working sets. Exact saved prescriptions and audits match. No changes saved.';
             const proof=await wait(()=>[...host.querySelectorAll('[role="status"]')].find(n=>n.textContent===expected),'actual '+op+' canonical reconstruction evidence');
             await idle();check(!host.querySelector('[data-settings-review]')&&same(onePairCommitted,await store.read()),'verified no-change reconstruction writes nothing');
             proof.scrollIntoView({block:'center',behavior:'instant'});await capture('program-gallery-one-pair-'+op.toLowerCase());
@@ -3036,7 +3036,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
             const scope=await wait(()=>host.querySelector('[data-reconstruction-scope]'),'PHUL reconstruction scope');
             check(scope.querySelector('[data-reconstruction-selected-count]')?.textContent==='4','exact PHUL scope');
             (await wait(()=>[...scope.querySelectorAll('button')].find(b=>b.textContent===op&&!b.disabled),'mounted PHUL '+op)).click();
-            const expected=op+': verified reconstruction of 4 weeks, 16 sessions and 351 working sets. Exact saved prescriptions and audits match. No changes saved.';
+            const expected=op+': verified reconstruction of 4 weeks, 16 sessions and 336 working sets. Exact saved prescriptions and audits match. No changes saved.';
             const proof=await wait(()=>[...host.querySelectorAll('[role="status"]')].find(n=>n.textContent===expected),'actual PHUL '+op+' proof');await idle();
             check(!host.querySelector('[data-settings-review]')&&same(phulSaved,await store.read()),'PHUL no writes');proof.scrollIntoView({block:'center',behavior:'instant'});await capture('program-gallery-phul-'+op.toLowerCase());
             const result=await controller.reviewPlan({operation:op.toLowerCase(),expectedWorkspaceRevision:phulSaved.revision,sourcePlanId:phulPlan.id,expectedPlanRevision:phulPlan.revision,targetPolicyVersion:phulPlan.policyVersion,construction:phulRecipe.construction,recordConstructionRecipe:true,scopeWeekIds:phulPlan.weeks.map(w=>w.id)});
@@ -3275,7 +3275,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
             const scope=await wait(()=>host.querySelector('[data-reconstruction-scope]'),'bands reconstruction scope');
             check(scope.querySelector('[data-reconstruction-selected-count]')?.textContent==='4','exact bands scope');
             (await wait(()=>[...scope.querySelectorAll('button')].find(b=>b.textContent===op&&!b.disabled),'mounted bands '+op)).click();
-            const expected=op+': verified reconstruction of 4 weeks, 12 sessions and 253 working sets. Exact saved prescriptions and audits match. No changes saved.';
+            const expected=op+': verified reconstruction of 4 weeks, 12 sessions and 258 working sets. Exact saved prescriptions and audits match. No changes saved.';
             const proof=await wait(()=>[...host.querySelectorAll('[role="status"]')].find(n=>n.textContent===expected),'actual bands '+op+' proof');await idle();
             check(!host.querySelector('[data-settings-review]')&&same(bandsSaved,await store.read()),'bands reconstruction no writes');proof.scrollIntoView({block:'center',behavior:'instant'});await capture('program-gallery-bodyweight-bands-'+op.toLowerCase());
             const result=await controller.reviewPlan({operation:op.toLowerCase(),expectedWorkspaceRevision:bandsSaved.revision,sourcePlanId:bandsPlan.id,expectedPlanRevision:bandsPlan.revision,targetPolicyVersion:bandsPlan.policyVersion,construction:bandsRecipe.construction,recordConstructionRecipe:true,scopeWeekIds:bandsPlan.weeks.map(w=>w.id)});
@@ -3518,7 +3518,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
                 const scope=await wait(()=>host.querySelector('[data-reconstruction-scope]'),'garage reconstruction scope');
                 check(scope.querySelector('[data-reconstruction-selected-count]')?.textContent==='4','exact garage scope');
                 (await wait(()=>[...scope.querySelectorAll('button')].find(b=>b.textContent===op&&!b.disabled),'mounted garage '+op)).click();
-                const expected=op+': verified reconstruction of 4 weeks, 16 sessions and 358 working sets. Exact saved prescriptions and audits match. No changes saved.';
+                const expected=op+': verified reconstruction of 4 weeks, 16 sessions and 350 working sets. Exact saved prescriptions and audits match. No changes saved.';
                 const proof=await wait(()=>[...host.querySelectorAll('[role="status"]')].find(n=>n.textContent===expected),'actual garage '+op+' proof');await idle();
                 check(!host.querySelector('[data-settings-review]')&&same(saved,await store.read()),'garage reconstruction no writes');proof.scrollIntoView({block:'center',behavior:'instant'});await capture('program-gallery-garage-'+op.toLowerCase());
                 const result=await controller.reviewPlan({operation:op.toLowerCase(),expectedWorkspaceRevision:saved.revision,sourcePlanId:plan.id,expectedPlanRevision:plan.revision,targetPolicyVersion:plan.policyVersion,construction:recipe.construction,recordConstructionRecipe:true,scopeWeekIds:plan.weeks.map(w=>w.id)});
@@ -3698,7 +3698,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
                 const scope=await wait(()=>host.querySelector('[data-reconstruction-scope]'),'two-day reconstruction scope');
                 check(scope.querySelector('[data-reconstruction-selected-count]')?.textContent==='4','exact two-day scope');
                 (await wait(()=>[...scope.querySelectorAll('button')].find(b=>b.textContent===op&&!b.disabled),'mounted two-day '+op)).click();
-                const expected=op+': verified reconstruction of 4 weeks, 8 sessions and 184 working sets. Exact saved prescriptions and audits match. No changes saved.';
+                const expected=op+': verified reconstruction of 4 weeks, 8 sessions and 178 working sets. Exact saved prescriptions and audits match. No changes saved.';
                 const proof=await wait(()=>[...host.querySelectorAll('[role="status"]')].find(n=>n.textContent===expected),'actual two-day '+op+' proof');await idle();
                 check(!host.querySelector('[data-settings-review]')&&same(saved,await store.read()),'two-day reconstruction no writes');proof.scrollIntoView({block:'center',behavior:'instant'});await capture('program-gallery-two-day-'+op.toLowerCase());
                 const result=await controller.reviewPlan({operation:op.toLowerCase(),expectedWorkspaceRevision:saved.revision,sourcePlanId:plan.id,expectedPlanRevision:plan.revision,targetPolicyVersion:plan.policyVersion,construction:recipe.construction,recordConstructionRecipe:true,scopeWeekIds:plan.weeks.map(w=>w.id)});
@@ -3866,7 +3866,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
                 const scope=await wait(()=>host.querySelector('[data-reconstruction-scope]'),'Arnold reconstruction scope');
                 check(scope.querySelector('[data-reconstruction-selected-count]')?.textContent==='4','exact Arnold scope');
                 (await wait(()=>[...scope.querySelectorAll('button')].find(b=>b.textContent===op&&!b.disabled),'mounted Arnold '+op)).click();
-                const expected=op+': verified reconstruction of 4 weeks, 24 sessions and 492 working sets. Exact saved prescriptions and audits match. No changes saved.';
+                const expected=op+': verified reconstruction of 4 weeks, 24 sessions and 465 working sets. Exact saved prescriptions and audits match. No changes saved.';
                 const proof=await wait(()=>[...host.querySelectorAll('[role="status"]')].find(n=>n.textContent===expected),'actual Arnold '+op+' proof');await idle();
                 check(!host.querySelector('[data-settings-review]')&&same(saved,await store.read()),'Arnold reconstruction no writes');proof.scrollIntoView({block:'center',behavior:'instant'});await capture('program-gallery-arnold-'+op.toLowerCase());
                 const result=await controller.reviewPlan({operation:op.toLowerCase(),expectedWorkspaceRevision:saved.revision,sourcePlanId:plan.id,expectedPlanRevision:plan.revision,targetPolicyVersion:plan.policyVersion,construction:recipe.construction,recordConstructionRecipe:true,scopeWeekIds:plan.weeks.map(w=>w.id)});

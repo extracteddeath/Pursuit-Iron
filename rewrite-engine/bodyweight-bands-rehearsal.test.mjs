@@ -39,7 +39,7 @@ test('detached expanded catalog constructs and executes actual mixed bodyweight 
     assert.equal(applied.status,'operation_applied_for_persistence');
     let w=applied.workspace;
     const saved=structuredClone(w.plans[0]),weeks=saved.weeks,defs=new Map(EXERCISES.map(e=>[e.id,e]));
-    assert.deepEqual(weeks.map(x=>x.audit.workingSets),[62,62,64,65]);
+    assert.deepEqual(weeks.map(x=>x.audit.workingSets),[63,63,65,67]);
     assert.ok(weeks.every(x=>x.audit.status==='pass'&&x.sessions.length===3&&x.audit.days.every(d=>d.seconds<=5400)));
     const roster=weeks.flatMap(x=>x.sessions.flatMap(s=>s.exercises));
     assert.ok(roster.every(e=>e.sets>=2&&usable(defs.get(e.exerciseId))&&e.prescription.loadingMode===(floor.has(e.exerciseId)?'bodyweight':'external_load')));
@@ -53,7 +53,7 @@ test('detached expanded catalog constructs and executes actual mixed bodyweight 
             scopeWeekIds:weeks.map(x=>x.id),recordConstructionRecipe:true});
         assert.equal(result.status,'operation_unchanged',JSON.stringify(result));
         assert.equal(result.evidence?.kind,'saved_automatic_recipe_reconstructed');
-        assert.equal(result.evidence?.workingSets,253);
+        assert.equal(result.evidence?.workingSets,258);
     }
     assert.deepEqual(w,beforeReconstruction);
     const ids=[...new Set(roster.map(e=>e.exerciseId))];
@@ -128,7 +128,7 @@ test('detached expanded catalog constructs and executes actual mixed bodyweight 
         assert.deepEqual(w.coachingReceipts.slice(0,-derived.receipts.length),before.coachingReceipts??[]);
         receiptCount+=derived.receipts.length;actualDays.push({dayId:day.dayId,workingSets:working.length,receipts:derived.receipts.length});
     }
-    assert.equal(performed,62);assert.ok(bodyRows>0&&bandRows>0&&bridgeRows>0&&bodyRows+bandRows===performed);
+    assert.equal(performed,63);assert.ok(bodyRows>0&&bandRows>0&&bridgeRows>0&&bodyRows+bandRows===performed);
     assert.equal(w.plans[0].weeks[0].status,'completed');
     assert.deepEqual(w.plans[0].weeks.map(x=>x.sessions),saved.weeks.map(x=>x.sessions));
     assert.deepEqual(w.plans[0].constructionRecipe,saved.constructionRecipe);
@@ -137,7 +137,7 @@ test('detached expanded catalog constructs and executes actual mixed bodyweight 
         exactEquipment:true,exactRecipe:true,optimize:true,refresh:true,registeredStock:true,missingBindingRefused:true,
         alteredStockRefused:true,exactIssuedRows:true,actualCompletion:true,exactReceipts:true,coldReplay:true,
         immutablePredecessors:true,immutablePrescriptions:true,immutableCatalog:true,weeks:4,plannedSessions:12,
-        plannedSets:253,workouts:3,workingSets:performed,bodyweightSets:bodyRows,bandSets:bandRows,bridgeSets:bridgeRows,receipts:receiptCount,days:actualDays}));
+        plannedSets:258,workouts:3,workingSets:performed,bodyweightSets:bodyRows,bandSets:bandRows,bridgeSets:bridgeRows,receipts:receiptCount,days:actualDays}));
     // Follow the first completed week with real next-week issuance.
     // Calibration may only occur for a genuinely new exact physical slot.
     const firstWeek=structuredClone(w),referenceDays=[];
@@ -203,7 +203,7 @@ test('detached expanded catalog constructs and executes actual mixed bodyweight 
         assert.deepEqual(w.finishedWorkouts.slice(0,-1),before.finishedWorkouts);assert.deepEqual(w.coachingReceipts.slice(0,-derived.receipts.length),before.coachingReceipts);
         referenceDays.push({dayId:day.dayId,workingSets:working.length,receipts:derived.receipts.length,references:disclosures});
     }
-    assert.equal(secondSets,62);assert.equal(bodySets+bandSets,secondSets);assert.ok(bodySets>0&&bandSets>0&&bridgeReferences>0&&exactReferences>0);
+    assert.equal(secondSets,63);assert.equal(bodySets+bandSets,secondSets);assert.ok(bodySets>0&&bandSets>0&&bridgeReferences>0&&exactReferences>0);
     assert.equal(w.plans[0].weeks[1].status,'completed');
     assert.deepEqual(w.plans[0].weeks.map(x=>x.sessions),saved.weeks.map(x=>x.sessions));
     assert.deepEqual(w.plans[0].constructionRecipe,saved.constructionRecipe);
@@ -214,7 +214,7 @@ test('detached expanded catalog constructs and executes actual mixed bodyweight 
         exactPriorReceipts:true,newSlotIsolation:true,zeroBodyweight:true,registeredBandStock:true,actualCompletion:true,
         coldReplay:true,exactReceipts:true,immutablePredecessors:true,immutablePrescriptions:true,immutableCatalog:true,
         workouts:3,workingSets:secondSets,bodyweightSets:bodySets,bandSets,exactReferences,newCalibrations,bridgeReferences,days:referenceDays}));
-    assert.equal(bodyProofs+bandProofs,20);assert.ok(bodyProofs>0&&bandProofs>0&&bridgeReferences>0);
+    assert.equal(bodyProofs+bandProofs,23);assert.ok(bodyProofs>0&&bandProofs>0&&bridgeReferences>0);
     console.log('M3E_MIXED_PRIOR_ACTUAL_DISCLOSURE',JSON.stringify({actual:true,exactSameDay:true,exactPhysicalScope:true,exactReceipt:true,exactPriorPrescription:true,
         exactActualRows:true,zeroAddedBodyweight:true,nominalBand:true,newSlotWithheld:true,immutable:true,bodyweightReferences:bodyProofs,bandReferences:bandProofs,totalReferences:20}));
     // Finish the actual remaining weeks. Reintroduced slots can use only
@@ -274,7 +274,7 @@ test('detached expanded catalog constructs and executes actual mixed bodyweight 
         assert.equal(dayEvidence.reduce((n,d)=>n+d.workingSets,0),weeks[j].audit.workingSets);
         finalWeeks.push({week:j+1,workingSets:weeks[j].audit.workingSets,days:dayEvidence});
     }
-    assert.equal(finalBody+finalBand,129);assert.ok(finalBody>0&&finalBand>0&&finalReferences>0);
+    assert.equal(finalBody+finalBand,132);assert.ok(finalBody>0&&finalBand>0&&finalReferences>0);
     assert.ok(w.plans[0].weeks.every(x=>x.status==='completed'));
     assert.equal(w.finishedWorkouts.length,12);assert.equal(w.activeWorkout,null);
     assert.equal(calendarToday(w.plans[0],'2026-12-29').issueEligible,false);
@@ -285,7 +285,7 @@ test('detached expanded catalog constructs and executes actual mixed bodyweight 
     assert.deepEqual(w.history,initial.history);assert.equal(await fingerprint(EXERCISES),canonical);
     const finalState=JSON.parse(JSON.stringify(w));
     assert.ok(finalState.finishedWorkouts.every(x=>restoreWorkout(x).status==='session_ready'));
-    assert.equal(finalState.finishedWorkouts.flatMap(x=>x.rows.filter(r=>r.kind==='working')).length,253);
+    assert.equal(finalState.finishedWorkouts.flatMap(x=>x.rows.filter(r=>r.kind==='working')).length,258);
     console.log('M3E_BODYWEIGHT_BANDS_DETACHED_FULL_CYCLE',JSON.stringify({actual:true,allWeeksCompleted:true,exactSameDay:true,exactPhysicalScope:true,
         latestVerifiedReference:true,newSlotIsolation:true,zeroBodyweight:true,registeredBandStock:true,exactReceipts:true,coldReplay:true,
         immutablePredecessors:true,immutablePrescriptions:true,immutableCatalog:true,terminalCalendar:true,workouts:12,workingSets:253,

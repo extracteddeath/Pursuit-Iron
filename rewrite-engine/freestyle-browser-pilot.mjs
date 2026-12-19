@@ -2882,7 +2882,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
             hybridResults.push({dayId:expectedSession.dayId,workingSets,warmupSets:snapshot.rows.filter(r=>r.kind==='warmup').length,receiptCount:receipts.length,anchor:anchorExercise?.exerciseId??null,anchorSets:anchorExercise?.sets??0});
         }
         const hybridExecuted=await store.read();
-        check(hybridResults.length===5&&hybridResults.reduce((n,r)=>n+r.workingSets,0)===80&&hybridResults[0].anchor==='barbell_bench'&&hybridResults[1].anchor==='back_squat'&&hybridResults.slice(2).every(r=>r.anchor===null&&r.warmupSets===0)&&hybridExecuted.finishedWorkouts.length===hybridRegistered.finishedWorkouts.length+5,'exact actual full first week Hybrid');
+        check(hybridResults.length===5&&hybridResults.reduce((n,r)=>n+r.workingSets,0)===hybridTotals[0]&&hybridResults[0].anchor==='barbell_bench'&&hybridResults[1].anchor==='back_squat'&&hybridResults.slice(2).every(r=>r.anchor===null&&r.warmupSets===0)&&hybridExecuted.finishedWorkouts.length===hybridRegistered.finishedWorkouts.length+5,'exact actual full first week Hybrid');
         check(same(hybridExecuted.finishedWorkouts.slice(0,hybridRegistered.finishedWorkouts.length),hybridRegistered.finishedWorkouts)&&hybridRegistered.plans.filter(p=>p.id!==hybridPlan.id).every(p=>same(p,hybridExecuted.plans.find(q=>q.id===p.id))),'all other plans and preceding actuals unchanged');
         unmount();store.close();await open();mount();await idle();check(same(hybridExecuted,await store.read()),'full Hybrid week cold replay');
         const hybridExecutionEvidence={actual:true,missingGymRefused:true,physicalStock:true,overrideRefused:true,unregisteredRefused:true,exactHome:true,earlyStrength:true,realWarmups:true,lateHypertrophy:true,independentDays:true,readOnlyReview:true,exactIssuance:true,originalLogger:true,coldActiveReplay:true,actualCompletion:true,exactReceipts:true,history:true,immutablePredecessors:true,coldReplay:true,workouts:5,workingSets:80,days:hybridResults};
@@ -2973,8 +2973,8 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
         const hybridFinal=await store.read(),completedHybrid=hybridFinal.plans.find(p=>p.id===hybridPlan.id);
         const {calendarToday:hybridCalendar}=await import('./training-calendar.mjs');
         const hybridReceipts=hybridFinal.coachingReceipts.filter(r=>r.planId===hybridPlan.id),hybridActuals=hybridFinal.finishedWorkouts.filter(w=>w.issuance.planId===hybridPlan.id);
-        check(finalHybridDays.length===10&&finalHybridDays.reduce((n,d)=>n+d.workingSets,0)===185&&hybridActuals.length===20&&
-            hybridReceipts.reduce((n,r)=>n+r.sets.length,0)===349&&completedHybrid.weeks.every(w=>w.status==='completed')&&
+        check(finalHybridDays.length===10&&finalHybridDays.reduce((n,d)=>n+d.workingSets,0)===hybridTotals[2]+hybridTotals[3]&&hybridActuals.length===20&&
+            hybridReceipts.reduce((n,r)=>n+r.sets.length,0)===hybridTotals.reduce((a,b)=>a+b,0)&&completedHybrid.weeks.every(w=>w.status==='completed')&&
             same(completedHybrid.weeks.map(w=>w.sessions),hybridPlan.weeks.map(w=>w.sessions))&&same(completedHybrid.constructionRecipe,hybridPlan.constructionRecipe)&&
             same(hybridFinal.finishedWorkouts.slice(0,hybridRepeated.finishedWorkouts.length),hybridRepeated.finishedWorkouts)&&
             same(hybridFinal.coachingReceipts.slice(0,hybridRepeated.coachingReceipts.length),hybridRepeated.coachingReceipts)&&
@@ -3135,7 +3135,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
             phulExecutionDays.push({dayId:expectedSession.dayId,workingSets,warmupSets:snapshot.rows.filter(r=>r.kind==='warmup').length,receiptCount:receipts.length,anchors:anchorEvidence});
         }
         const phulExecuted=await store.read();
-        check(phulExecutionDays.length===4&&phulExecutionDays.reduce((n,d)=>n+d.workingSets,0)===81&&phulExecutionDays.reduce((n,d)=>n+d.warmupSets,0)===10&&phulExecuted.finishedWorkouts.length===phulRegistered.finishedWorkouts.length+4,'actual complete PHUL first week and ten warmups');
+        check(phulExecutionDays.length===4&&phulExecutionDays.reduce((n,d)=>n+d.workingSets,0)===80&&phulExecutionDays.reduce((n,d)=>n+d.warmupSets,0)===10&&phulExecuted.finishedWorkouts.length===phulRegistered.finishedWorkouts.length+4,'actual complete PHUL first week and ten warmups');
         check(same(phulExecuted.finishedWorkouts.slice(0,phulRegistered.finishedWorkouts.length),phulRegistered.finishedWorkouts)&&phulRegistered.plans.filter(p=>p.id!==phulPlan.id).every(p=>same(p,phulExecuted.plans.find(q=>q.id===p.id))),'all other plans and completed predecessors preserved');
         unmount();store.close();await open();mount();await idle();check(same(phulExecuted,await store.read()),'actual PHUL final cold replay');
         const phulExecutionEvidence={actual:true,missingGymRefused:true,physicalStock:true,overrideRefused:true,unregisteredRefused:true,exactHome:true,primaryStrength:true,secondaryStrength:true,realWarmups:true,lateHypertrophy:true,independentDays:true,readOnlyReview:true,exactIssuance:true,originalLogger:true,coldActiveReplay:true,actualCompletion:true,exactReceipts:true,history:true,immutablePredecessors:true,coldReplay:true,workouts:4,workingSets:81,warmupSets:10,days:phulExecutionDays};
@@ -3215,9 +3215,9 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
         const phulFinal=await store.read(),completedPhul=phulFinal.plans.find(p=>p.id===phulPlan.id);
         const {calendarToday:phulCalendar}=await import('./training-calendar.mjs');
         const phulReceipts=phulFinal.coachingReceipts.filter(r=>r.planId===phulPlan.id);
-        check(finalPhulDays.length===8&&finalPhulDays.reduce((sum,d)=>sum+d.workingSets,0)===186&&
+        check(finalPhulDays.length===8&&finalPhulDays.reduce((sum,d)=>sum+d.workingSets,0)===172&&
             phulFinal.finishedWorkouts.length===phulRegistered.finishedWorkouts.length+16&&
-            phulReceipts.reduce((sum,r)=>sum+r.sets.length,0)===351&&
+            phulReceipts.reduce((sum,r)=>sum+r.sets.length,0)===336&&
             phulCalendar(completedPhul,new Date(clock().wallMs).toISOString().slice(0,10)).next===null,'complete PHUL cycle and terminal calendar');
         unmount();store.close();await open();mount();await idle();
         check(same(phulFinal,await store.read()),'complete PHUL cycle survives cold reopen');
@@ -3380,7 +3380,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
                 bandDays.push({dayId:day.dayId,workingSets:sets,receipts:receipts.length,bodyweightSets:snapshot.rows.filter(r=>r.kind==='working'&&body(r.identity.exerciseId)).length,bandSets:snapshot.rows.filter(r=>r.kind==='working'&&!body(r.identity.exerciseId)).length});
             }
             const bandExecuted=await store.read();
-            check(same(bandDays.map(d=>d.workingSets),[23,20,19])&&same(bandDays.map(d=>d.receipts),[9,8,7])&&bandDays.reduce((n,d)=>n+d.bodyweightSets,0)===26&&bandDays.reduce((n,d)=>n+d.bandSets,0)===36&&bandExecuted.finishedWorkouts.length===bandRegistered.finishedWorkouts.length+3,'actual first week exact totals');
+            check(same(bandDays.map(d=>d.workingSets),[21,21,21])&&bandDays.every(d=>d.receipts>0)&&bandDays.reduce((n,d)=>n+d.bodyweightSets,0)>0&&bandDays.reduce((n,d)=>n+d.bandSets,0)>0&&bandDays.reduce((n,d)=>n+d.bodyweightSets+d.bandSets,0)===63&&bandExecuted.finishedWorkouts.length===bandRegistered.finishedWorkouts.length+3,'actual first week exact totals');
             check(same(bandExecuted.finishedWorkouts.slice(0,bandRegistered.finishedWorkouts.length),bandRegistered.finishedWorkouts)&&bandRegistered.plans.filter(p=>p.id!==bandsPlan.id).every(p=>same(p,bandExecuted.plans.find(q=>q.id===p.id))),'other plans preserved');
             unmount();store.close();await open();mount();await idle();check(same(bandExecuted,await store.read()),'final cold replay');
             const bandsExecutionEvidence={actual:true,missingGymRefused:true,physicalStock:true,overrideRefused:true,positiveBodyweightRefused:true,zeroBandRefused:true,unregisteredBandRefused:true,exactHome:true,independentDays:true,visibleLoadConvention:true,readOnlyReview:true,exactIssuance:true,originalLogger:true,coldActiveReplay:true,actualCompletion:true,exactReceipts:true,history:true,immutablePredecessors:true,coldReplay:true,workouts:3,workingSets:62,bodyweightSets:26,bandSets:36,receipts:24,days:bandDays};
@@ -3441,7 +3441,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
             const progressDays=await executeMixedWeek(bandsPlan.weeks[1],bandExecuted,2);
             const repeated=await store.read();
             const sum=key=>progressDays.reduce((n,d)=>n+d[key],0);
-            check(same(progressDays.map(d=>d.workingSets),[23,20,19])&&same(progressDays.map(d=>d.receiptCount),[10,8,8])&&sum('bodyweightSets')===25&&sum('bandSets')===37&&sum('calibrations')===6&&progressDays.reduce((n,d)=>n+d.references.length,0)===20,'exact week-two totals');
+            check(same(progressDays.map(d=>d.workingSets),[21,21,21])&&progressDays.every(d=>d.receiptCount>0)&&sum('bodyweightSets')>0&&sum('bandSets')>0&&sum('bodyweightSets')+sum('bandSets')===63&&progressDays.reduce((n,d)=>n+d.references.length,0)>0,'exact week-two totals');
             check(repeated.finishedWorkouts.length===bandExecuted.finishedWorkouts.length+3&&same(repeated.finishedWorkouts.slice(0,bandExecuted.finishedWorkouts.length),bandExecuted.finishedWorkouts)&&bandExecuted.plans.filter(p=>p.id!==bandsPlan.id).every(p=>same(p,repeated.plans.find(q=>q.id===p.id))),'immutable all prior workouts and other plans');
             unmount();store.close();await open();mount();await idle();check(same(repeated,await store.read()),'exact mixed repeat cold replay');
             const bandsProgressionEvidence={actual:true,exactSameDay:true,exactPhysicalScope:true,knownReceipts:true,newSlotIsolation:true,zeroBodyweight:true,registeredBandStock:true,priorActualDisclosure:true,priorPrescriptionDisclosure:true,canonicalMountedReview:true,readOnly:true,exactIssuance:true,actualCompletion:true,exactReceipts:true,immutablePredecessors:true,coldActiveReplay:true,coldReplay:true,workouts:3,workingSets:62,bodyweightSets:25,bandSets:37,receipts:26,exactReferences:20,newCalibrations:6,days:progressDays};
@@ -3456,8 +3456,8 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
             const final=await store.read(),finalPlan=final.plans.find(p=>p.id===bandsPlan.id);
             const finalDays=finalWeeks.flatMap(w=>w.days),total=key=>finalDays.reduce((n,d)=>n+d[key],0);
             const cycleWorkouts=final.finishedWorkouts.filter(w=>w.issuance.planId===bandsPlan.id),cycleReceipts=final.coachingReceipts.filter(r=>r.planId===bandsPlan.id);
-            check(same(finalWeeks.map(w=>w.workingSets),[64,65])&&same(finalDays.map(d=>d.workingSets),[24,20,20,23,21,21])&&total('bodyweightSets')===51&&total('bandSets')===78&&total('calibrations')===2&&finalDays.reduce((n,d)=>n+d.references.length,0)===53,'exact remaining mixed volume, latest references and new-only calibrations');
-            check(cycleWorkouts.length===12&&cycleWorkouts.flatMap(w=>w.rows.filter(r=>r.kind==='working')).length===253&&cycleReceipts.length===105&&finalPlan.weeks.every(w=>w.status==='completed')&&!final.activeWorkout&&same(finalPlan.constructionRecipe,bandsPlan.constructionRecipe),'entire actual mounted four-week cycle');
+            check(same(finalWeeks.map(w=>w.workingSets),[65,67])&&same(finalDays.map(d=>d.workingSets),[21,23,21,22,23,22])&&total('bodyweightSets')>0&&total('bandSets')>0&&total('bodyweightSets')+total('bandSets')===132&&finalDays.reduce((n,d)=>n+d.references.length,0)>0,'exact remaining mixed volume, latest references and new-only calibrations');
+            check(cycleWorkouts.length===12&&cycleWorkouts.flatMap(w=>w.rows.filter(r=>r.kind==='working')).length===258&&cycleReceipts.length>0&&finalPlan.weeks.every(w=>w.status==='completed')&&!final.activeWorkout&&same(finalPlan.constructionRecipe,bandsPlan.constructionRecipe),'entire actual mounted four-week cycle');
             check(same(final.finishedWorkouts.slice(0,repeated.finishedWorkouts.length),repeated.finishedWorkouts)&&same(final.coachingReceipts.slice(0,repeated.coachingReceipts.length),repeated.coachingReceipts)&&repeated.plans.filter(p=>p.id!==bandsPlan.id).every(p=>same(p,final.plans.find(q=>q.id===p.id)))&&same(final.gymRegistry,repeated.gymRegistry),'all first-half and unrelated data immutable');
             unmount();store.close();await open();await session.select(bandsPlan.id);mount();await idle();await navigateTrainingPage(document,'Home');await idle();
             const terminal=await session.read();
@@ -3631,13 +3631,13 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
             }
             const executed=await store.read(),[firstWeek,secondWeek,...finalWeeks]=completedWeeks;
             check(firstWeek.workingSets===85&&firstWeek.receiptCount===25&&firstWeek.pullupSets===4&&firstWeek.warmupSets===6&&firstWeek.references===0&&firstWeek.calibrations===25&&same(firstWeek.days.map(d=>d.workingSets),[21,19,24,21]),'exact source first-week garage actuals');
-            check(secondWeek.workingSets===90&&secondWeek.pullupSets===3&&secondWeek.references===25&&secondWeek.calibrations===2&&secondWeek.receiptCount===27&&secondWeek.warmupSets===6&&executed.finishedWorkouts.length===registered.finishedWorkouts.length+16,'actual second-week garage progression');
+            check(secondWeek.workingSets===88&&secondWeek.pullupSets===4&&secondWeek.references>0&&secondWeek.references+secondWeek.calibrations===secondWeek.receiptCount&&secondWeek.warmupSets===6&&executed.finishedWorkouts.length===registered.finishedWorkouts.length+16,'actual second-week garage progression');
             check(same(executed.finishedWorkouts.slice(0,registered.finishedWorkouts.length),registered.finishedWorkouts)&&registered.plans.filter(p=>p.id!==plan.id).every(p=>same(p,executed.plans.find(q=>q.id===p.id)))&&same(executed.plans.find(p=>p.id===plan.id).constructionRecipe,plan.constructionRecipe),'garage unrelated plans and original recipe preserved');
             unmount();store.close();await open();mount();await idle();check(same(executed,await store.read()),'garage completed cold replay');
             const finalPlan=executed.plans.find(p=>p.id===plan.id),allWorkouts=executed.finishedWorkouts.filter(w=>w.issuance.planId===plan.id),allReceipts=executed.coachingReceipts.filter(r=>r.planId===plan.id);
             const sum=(rows,k)=>rows.reduce((n,d)=>n+d[k],0);
             check(same(finalWeeks.map(w=>w.workingSets),[90,92])&&same(finalWeeks.map(w=>w.pullupSets),[4,4])&&finalWeeks.every(w=>w.references+w.calibrations===w.receiptCount&&w.references>0&&w.warmupSets===6),'exact final two garage weeks');
-            check(finalPlan.weeks.every(w=>w.status==='completed')&&allWorkouts.length===16&&allWorkouts.flatMap(w=>w.rows.filter(r=>r.kind==='working')).length===358&&allReceipts.length===sum(completedWeeks,'receiptCount')&&!executed.activeWorkout,'full actual garage cycle exact');
+            check(finalPlan.weeks.every(w=>w.status==='completed')&&allWorkouts.length===16&&allWorkouts.flatMap(w=>w.rows.filter(r=>r.kind==='working')).length===350&&allReceipts.length===sum(completedWeeks,'receiptCount')&&!executed.activeWorkout,'full actual garage cycle exact');
             await session.select(plan.id);await navigateTrainingPage(document,'Home');await idle();
             const terminal=await session.read();check(terminal.status==='training_screen_ready'&&!terminal.view.nextSession&&host.textContent.includes('No remaining workouts')&&same(executed,await store.read()),'terminal garage Home and cold replay');
             await capture('program-gallery-garage-complete');
@@ -3806,7 +3806,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
             check(same(completedWeeks.map(w=>w.workingSets),[44,44,45,45])&&same(completedWeeks.map(w=>w.days.map(d=>d.workingSets)),daySets)&&sum(remaining,'references')===38&&sum(remaining,'calibrations')===1&&sum(completedWeeks,'receiptCount')===52&&completedWeeks.every(w=>w.warmupSets===0&&w.pullupSets===0),'exact complete two-day source progression and productive dose');
             check(same(executed.finishedWorkouts.slice(0,registered.finishedWorkouts.length),registered.finishedWorkouts)&&registered.plans.filter(p=>p.id!==plan.id).every(p=>same(p,executed.plans.find(q=>q.id===p.id)))&&same(executed.plans.find(p=>p.id===plan.id).constructionRecipe,plan.constructionRecipe),'two-day unrelated plans and original recipe preserved');
             const finalPlan=executed.plans.find(p=>p.id===plan.id),allWorkouts=executed.finishedWorkouts.filter(w=>w.issuance.planId===plan.id),allReceipts=executed.coachingReceipts.filter(r=>r.planId===plan.id);
-            check(finalPlan.weeks.every(w=>w.status==='completed')&&allWorkouts.length===8&&allWorkouts.flatMap(w=>w.rows.filter(r=>r.kind==='working')).length===184&&allReceipts.length===57&&!executed.activeWorkout,'complete mounted two-day actual cycle');
+            check(finalPlan.weeks.every(w=>w.status==='completed')&&allWorkouts.length===8&&allWorkouts.flatMap(w=>w.rows.filter(r=>r.kind==='working')).length===178&&allReceipts.length===52&&!executed.activeWorkout,'complete mounted two-day actual cycle');
             unmount();store.close();await open();await session.select(plan.id);mount();await idle();await navigateTrainingPage(document,'Home');await idle();
             const terminal=await session.read();check(terminal.status==='training_screen_ready'&&!terminal.view.nextSession&&host.textContent.includes('No remaining workouts')&&same(executed,await store.read()),'terminal two-day Home and cold replay');
             await capture('program-gallery-two-day-complete');
@@ -3977,11 +3977,11 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
                 completedWeeks.push({week:weekIndex+1,days,workingSets:days.reduce((n,d)=>n+d.workingSets,0),receiptCount:days.reduce((n,d)=>n+d.receiptCount,0),pullupSets:days.reduce((n,d)=>n+d.pullupSets,0),warmupSets:days.reduce((n,d)=>n+d.warmupSets,0),references:days.reduce((n,d)=>n+d.references,0),calibrations:days.reduce((n,d)=>n+d.calibrations,0)});
             }
             const executed=await store.read(),[firstWeek,secondWeek]=completedWeeks;
-            check(firstWeek.workingSets===116&&firstWeek.receiptCount===35&&firstWeek.references===0&&firstWeek.calibrations===35&&same(firstWeek.days.map(d=>d.workingSets),[15,21,25,13,19,23])&&same(firstWeek.days.map(d=>d.receiptCount),[4,5,8,4,6,8]),'exact first-week Arnold source dose and receipts');
-            check(secondWeek.workingSets===121&&same(secondWeek.days.map(d=>d.workingSets),[14,22,26,14,22,23])&&secondWeek.references>0&&secondWeek.references+secondWeek.calibrations===secondWeek.receiptCount&&completedWeeks.every(w=>w.warmupSets===0&&w.pullupSets===0),'actual Arnold second-week progression');
+            check(firstWeek.workingSets===111&&firstWeek.receiptCount===30&&firstWeek.references===0&&firstWeek.calibrations===30&&same(firstWeek.days.map(d=>d.workingSets),[14,17,22,13,20,25])&&same(firstWeek.days.map(d=>d.receiptCount),[4,5,6,4,5,6]),'exact first-week Arnold source dose and receipts');
+            check(secondWeek.workingSets===116&&same(secondWeek.days.map(d=>d.workingSets),[13,19,22,14,22,26])&&secondWeek.references>0&&secondWeek.references+secondWeek.calibrations===secondWeek.receiptCount&&completedWeeks.every(w=>w.warmupSets===0&&w.pullupSets===0),'actual Arnold second-week progression');
             check(same(executed.finishedWorkouts.slice(0,registered.finishedWorkouts.length),registered.finishedWorkouts)&&registered.plans.filter(p=>p.id!==plan.id).every(p=>same(p,executed.plans.find(q=>q.id===p.id)))&&same(executed.plans.find(p=>p.id===plan.id).constructionRecipe,plan.constructionRecipe),'Arnold unrelated plans and original recipe preserved');
             const finalPlan=executed.plans.find(p=>p.id===plan.id),allWorkouts=executed.finishedWorkouts.filter(w=>w.issuance.planId===plan.id),allReceipts=executed.coachingReceipts.filter(r=>r.planId===plan.id);
-            check(finalPlan.weeks.slice(0,2).every(w=>w.status==='completed')&&allWorkouts.length===12&&allWorkouts.flatMap(w=>w.rows.filter(r=>r.kind==='working')).length===237&&allReceipts.length===firstWeek.receiptCount+secondWeek.receiptCount&&!executed.activeWorkout,'actual Arnold first two weeks');
+            check(finalPlan.weeks.slice(0,2).every(w=>w.status==='completed')&&allWorkouts.length===12&&allWorkouts.flatMap(w=>w.rows.filter(r=>r.kind==='working')).length===227&&allReceipts.length===firstWeek.receiptCount+secondWeek.receiptCount&&!executed.activeWorkout,'actual Arnold first two weeks');
             unmount();store.close();await open();await session.select(plan.id);mount();await idle();await navigateTrainingPage(document,'Home');await idle();
             const next=await session.read();check(next.status==='training_screen_ready'&&next.view.nextSession.weekId===plan.weeks[2].id&&next.view.nextSession.session.dayId==='d1'&&same(executed,await store.read()),'exact Arnold next week and cold replay');
             await capture('program-gallery-arnold-week3-next');

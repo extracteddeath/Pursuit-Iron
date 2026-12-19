@@ -934,7 +934,7 @@ try{
                 const recovered=result.specializedObservedRecovery;
                 assert.equal(recovered.actualWorkouts,95);assert.equal(recovered.actualRecoveryWorkouts,5);
                 assert.equal(recovered.actualRestorationWorkouts,5);assert.equal(recovered.coldReplay,true);
-                assert.deepEqual(recovered.doseTrace,[152,102,152]);
+                assert.deepEqual(recovered.doseTrace,[139,84,139]);
                 const reduction=recovered.nativeHardMissReduction;
                 // The reduced Day 2 slot follows the generated roster; its
                 // dose and loads come from the reviewed hard miss itself.

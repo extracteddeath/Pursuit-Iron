@@ -1074,10 +1074,21 @@ function planBudgetedCycle(input,options){
         const relaxed={...input,days:input.days.map(d=>d.minVisits===undefined?{...d,minVisits:Math.min(d.maxVisits,d.intent==='full'?3:2)}:d)};
         const second=planStrictAutomaticCycle(relaxed,options);
         if(second.status==='cycle_constructed_for_review'){input=relaxed;reference={...second,budgetedInput:relaxed};}
+        else if(second.detail?.result?.reason==='MINIMUM_DAY_VISITS_UNRESOLVED'){
+            // A saved recipe can carry day-size floors raised for its first
+            // block (light and short days). A later phase built from it (a
+            // strength block after hypertrophy) may not fill them; it keeps
+            // the ordinary floor instead of refusing the renewal.
+            const ordinary={...input,days:relaxedFloors(input.days)},third=planStrictAutomaticCycle(ordinary,options);
+            if(third.status==='cycle_constructed_for_review'){input=ordinary;reference={...third,budgetedInput:ordinary};}
+        }
     }
     if(reference.status!=='cycle_constructed_for_review')return reference;
     return capVisits(input,reference,capped=>planStrictAutomaticCycle(capped,options))??reference;
 }
+// Day-size floors back to the ordinary minimum (two, three on full-body days).
+const relaxedFloors=days=>days.map(d=>{const fewest=Math.min(d.maxVisits,d.intent==='full'?3:2);
+    return {...d,minVisits:Math.min(d.minVisits??fewest,fewest)};});
 // Shared by the strict and the constrained (reviewed shortfall) planners.
 // Returns the capped result with budgetedInput, or null to keep reference.
 function capVisits(input,reference,plan,{reviewed=false}={}){
@@ -1227,6 +1238,10 @@ function reviewBudgeted(input,focusedChestPhaseExperiment){
         const relaxed={...input,days:input.days.map(d=>d.minVisits===undefined?{...d,minVisits:Math.min(d.maxVisits,d.intent==='full'?3:2)}:d)};
         const second=review(relaxed);
         if(second.status==='cycle_constructed_for_review'){input=relaxed;candidate=second;}
+        else if(second.detail?.result?.reason==='MINIMUM_DAY_VISITS_UNRESOLVED'){
+            const ordinary={...input,days:relaxedFloors(input.days)},third=review(ordinary);
+            if(third.status==='cycle_constructed_for_review'){input=ordinary;candidate=third;}
+        }
     }
     // A short session that still cannot hold every floor: automatic
     // compounds may open with two working sets, as in the original

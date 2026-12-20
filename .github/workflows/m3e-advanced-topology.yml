@@ -4,6 +4,7 @@ on:
     branches: ['draft/m3e-numeric-history-after-b926']
     paths:
       - 'rewrite-engine/plan-operations.mjs'
+      - 'rewrite-engine/automatic-intent.mjs'
       - 'rewrite-engine/browser-workspace-pilot.mjs'
       - '.github/workflows/m3e-advanced-topology.yml'
 permissions:

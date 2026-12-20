@@ -10199,7 +10199,8 @@ async function runFutureTopologyBrowserJourney({store,controller,check,same,crea
                     (await wait(()=>button('Review next training block'),'review specialized '+phase)).click();
                     const panel=await wait(()=>host.querySelector('[data-native-phase-review="'+phase+'"]')&&host.querySelector('main')?.getAttribute('aria-busy')==='false'&&
                         host.querySelector('[data-native-phase-review="'+phase+'"]'),'exact specialized '+phase+' review').catch(e=>{
-                        // Diagnostic only: name the review outcome the screen announced.
+                        // Diagnostic only: name the renewal result behind a missing phase review
+                        // (it found the peak floor defect fixed in e73a880).
                         throw Error(e.message.slice(0,200)+' RESULT '+JSON.stringify({status:mountedRenewalResult?.status,reason:mountedRenewalResult?.reason,detail:mountedRenewalResult?.detail}).slice(0,12000));});
                     check(same([...panel.querySelectorAll('[data-phase-evidence-week]')].map(n=>n.dataset.phaseEvidenceWeek),source.weeks.slice(-2).map(x=>x.id))&&
                         same([...panel.querySelectorAll('[data-phase-retained-priority]')].map(n=>[n.dataset.phaseRetainedPriority,n.dataset.priority]),focus)&&

@@ -3127,7 +3127,8 @@ try {
             assert.ok(geometry.paint.alpha===255&&geometry.paint.image==='none'&&
                 geometry.card.alpha===255&&geometry.card.image==='none'&&!geometry.overflow,
                 'Fresh replacement entry keeps solid paint and no horizontal overflow: '+JSON.stringify(geometry));
-            assert.deepEqual(geometry.actions.map(a=>a.title),['Create your first plan','Set up gym','Backup and restore']);
+            // B1113: the fresh new-engine entry also offers the program gallery.
+            assert.deepEqual(geometry.actions.map(a=>a.title),['Create your first plan','Browse program gallery','Set up gym','Backup and restore']);
             assert.ok(geometry.actions.every(a=>a.height>=48-.01&&!a.overflow&&a.touch==='manipulation'),
                 'Fresh entry preserves shared 48px touch targets at normal/enlarged text: '+JSON.stringify(geometry));
         }

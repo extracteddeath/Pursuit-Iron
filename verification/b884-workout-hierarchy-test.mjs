@@ -101,7 +101,9 @@ assert.ok(workout.includes('aria-label": "Confirm skip exercise for today"') &&
 /* B969: toolbar buttons are icon-only; feature callbacks remain in WorkoutSession. */
 assert.ok(originalTools.includes('className: "wpb-workout-tool", "aria-label": c.label') &&
   originalTools.includes('"aria-pressed": c.active === undefined ? undefined : !!c.active') &&
-  originalTools.includes('children: _jsx(c.icon, { size: 19, "aria-hidden": true })'),
+  // B1113: the M3 labeled tool row adds a visible label beside the same decorative icon.
+  originalTools.includes(':_jsx(c.icon, { size: 19, "aria-hidden": true })') &&
+  originalTools.includes('_jsx(c.icon,{size:18,"aria-hidden":true}, "icon")'),
   'Accessible icon actions retain their labels and toggle semantics');
 assert.ok(!workout.includes('padding: "8px 13px", borderRadius: 999, border: '),
   'Toolbar presentation must no longer be owned by JSX styles');

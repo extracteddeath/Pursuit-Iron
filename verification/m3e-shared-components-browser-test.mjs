@@ -26,7 +26,7 @@ const fixture=[
 const html='<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width,initial-scale=1">'
  +'<link rel="stylesheet" href="/app.css">'+importMap
  +'</head><body><div id="root" data-pi-motion="expressive"></div><script type="module">'+fixture+'</script></body></html>';
-const mime={'.js':'text/javascript','.html':'text/html','.css':'text/css'};
+const mime={'.js':'text/javascript','.mjs':'text/javascript','.html':'text/html','.css':'text/css'};
 const server=http.createServer((req,res)=>{
  const route=new URL(req.url,'http://localhost').pathname;
  if(route==='/m3e-components.html'){res.setHeader('Content-Type','text/html');res.end(html);return;}

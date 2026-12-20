@@ -111,7 +111,7 @@ jobs:
       # The consolidated CSS reset affects the entire UI. Validate all seven
       # Chrome shards before the PR leaves draft; no PWA build bump needed.
       matrix:
-        shard: [lifecycle, workout, program, integration, integration-motion, integration-accessibility, integration-data]
+        shard: [lifecycle, workout, program, integration, integration-motion, integration-accessibility, integration-data, definitive-ui]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

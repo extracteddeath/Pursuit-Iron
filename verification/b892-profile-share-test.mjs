@@ -32,6 +32,6 @@ assert.deepEqual(read({favorites:["bench","bench","squat","deadlift","curl",null
 assert.deepEqual(read({share:["streak","favorites","unknown"]}).share,["streak","favorites"]);
 assert.equal(read(null).cardName,"");
 assert.match(app,/function profileCardRows/);
-assert.match(app,/const rows = profileCardRows\(\{ history, unit, score, level, milestones, prefs \}\)/);
-assert.match(app,/prefs.cardName.trim\(\) \|\| "My training"/);
+assert.match(app,/rows:profileCardRows\(\{ history, unit, score, level, milestones, prefs \}\)/);
+assert.match(original,/prefs.cardName.trim\(\) \|\| "My training"/);
 console.log("PASS B892: Profile preference normalization, fixed sections, share metrics and responsive controls.");

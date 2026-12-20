@@ -21,7 +21,7 @@ const fixture=[
 "createRoot(document.getElementById('root')).render(React.createElement(Demo));"
 ].join('\n');
 const html='<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/app.css">'+map+'</head><body><div id="root" data-pi-motion="expressive"></div><script type="module">'+fixture+'</script></body></html>';
-const mime={'.js':'text/javascript','.css':'text/css','.html':'text/html'};
+const mime={'.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.html':'text/html'};
 const server=http.createServer((req,res)=>{
  const p=new URL(req.url,'http://localhost').pathname;
  if(p==='/segmented.html'){res.setHeader('Content-Type','text/html');res.end(html);return;}

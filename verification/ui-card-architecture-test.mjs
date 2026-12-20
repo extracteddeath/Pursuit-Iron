@@ -47,7 +47,8 @@ assert.ok(originalProgressCards.includes('export function OriginalLoggedVolume('
 assert.equal(report.shared.Card.appCalls,69,'B1092 plus original logged-volume card: progress, cycle, gym, compare, recovery, state, finish and profile surfaces adopt the shared card');
 assert.equal(report.shared.Card.appCalls+(optimizationReview.match(/_jsx(?:s)?\(UiCard\b/g)||[]).length,71,'Previously audited card calls plus the new shared cycle explanation remain covered');
 assert.equal(report.screens.Settings.sharedCardCalls,15,'Settings grouped cards, plates inventory and the gym card share UiCard');
-assert.ok(app.includes('_jsxs(UiCard, { as: "section", className: "wpb-profile-share-card"'),
+// B1113: the share card moved into original-you-settings.js with the rest of You.
+assert.ok(fs.readFileSync('modules/original-you-settings.js','utf8').includes('_jsxs(UiCard, { as: "section", className: "wpb-profile-share-card"'),
  'Profile share card must remain a semantic section');
 assert.ok(app.includes('_jsxs(UiCard, { className: "wpb-gallery-program"'),
  'Gallery card must use shared surface paint');

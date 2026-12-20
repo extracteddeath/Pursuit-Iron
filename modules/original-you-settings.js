@@ -1,7 +1,7 @@
 // Original You settings hierarchy, shared by both presentation routes. No training or persistence authority.
 import {jsx as _jsx,jsxs as _jsxs} from 'react/jsx-runtime';
 import {ChevronRight,Dumbbell,Target,Timer,Heart,Clock,Palette,Settings2,HardDrive,Info,Share2,Award,Trophy,ChevronDown,Check} from 'lucide-react';
-import {UiListItem,UiCard,UiSection,UiClickable,UiIconAction,UiWavyRing,UiOverline,UiWavyProgress} from './ui-primitives.js';
+import {UiListItem,UiCard,UiSection,UiClickable,UiIconAction,UiWavyRing,UiOverline,UiWavyProgress,UiSummary} from './ui-primitives.js';
 import {UiSheet} from './ui-sheet.js';
 export const SettingsTitle = ({ children }) => _jsx("div", { className: "wpb-settings-title", children: children, role: "heading", "aria-level": 2 });
 export function YouSettingsHub({ onGyms = null, onOpenSettings, onInjuries, injuryCount = 0, gymName, gymCount = 0, unit, loadMode, lastBackup, rowOptions = {} }) {
@@ -120,7 +120,7 @@ export function ProfileShareCard({ rows }) {
             _jsx("dd", { children: row.lines?.length ? row.lines.map((line,i) => _jsx("span", { children: line }, i)) : row.value }),
         ] }, row.id)) }),
         _jsxs("details", { className: "wpb-profile-card-details", children: [
-            _jsx("summary", { children: "About these metrics" }),
+            _jsx(UiSummary, { children: "About these metrics" }),
             ...rows.map(row => _jsxs("p", { children: [_jsx("strong", { children: row.label + ": " }), row.detail] }, row.id))
         ] })
     ] });

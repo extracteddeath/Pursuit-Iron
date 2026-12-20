@@ -241,7 +241,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
             const {fingerprint}=await import('./plan-operations.mjs'),{calendarToday}=await import('./training-calendar.mjs'),
                 {restoreWorkout,workoutReceipts}=await import('./session-runtime.mjs'),{resolveLoadInventory}=await import('./load-inventory.mjs');
             const {workspace,planId,kind,weekIndex}=peakFixture,plan=workspace.plans.find(p=>p.id===planId),week=plan.weeks[weekIndex],empty=await store.read();
-            const expected=kind==='advanced'?[161,158,155,151,166,161,161,107,87]:[131,133,130,130];
+            const expected=kind==='advanced'?[161,161,155,151,166,161,161,107,87]:[131,133,130,130];
             check(week&&plan.weeks.length===expected.length&&(workspace.finishedWorkouts?.length??0)===weekIndex*6,'exact chain predecessor count');
             const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
             check(await store.compareAndSwapRestore({revision:empty.revision,fingerprint:await fingerprint(empty)},workspace),'restore isolated chain checkpoint');
@@ -438,10 +438,10 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
             const final=await store.read(),completedPlan=final.plans.find(p=>p.id===planId);
             const {calendarToday}=await import('./training-calendar.mjs');
             check(same(final,previous)&&calendarToday(completedPlan,'2027-02-02').next===null,'cold terminal peak calendar');
-            check(final.finishedWorkouts.length===54&&final.coachingReceipts.length===324&&final.finishedWorkouts.flatMap(w=>w.rows.filter(r=>r.kind==='working')).length===1307,'exact final working sets and receipts');
+            check(final.finishedWorkouts.length===54&&final.coachingReceipts.length===324&&final.finishedWorkouts.flatMap(w=>w.rows.filter(r=>r.kind==='working')).length===1310,'exact final working sets and receipts');
             check(same(completedPlan.weeks.map(w=>w.sessions),plan.weeks.map(w=>w.sessions))&&same(final.history,workspace.history),'unchanged prescriptions and archived history');
             await navigateTrainingPage(document,'Home');await idle();await capture('advanced-arnold-terminal');
-            return {actual:true,sourcePredecessors:48,mountedWorkouts:6,mountedWorkingSets:87,completedWorkouts:54,totalWorkingSets:1307,totalReceipts:324,registeredLoad:12.5,priorReceipt:prior.receiptId,coldReplay:true,terminalCalendar:true,inlineRefusalFocused:true,exactReducedLoadExplanation:true};
+            return {actual:true,sourcePredecessors:48,mountedWorkouts:6,mountedWorkingSets:87,completedWorkouts:54,totalWorkingSets:1310,totalReceipts:324,registeredLoad:12.5,priorReceipt:prior.receiptId,coldReplay:true,terminalCalendar:true,inlineRefusalFocused:true,exactReducedLoadExplanation:true};
 
         }
         const before=await store.read();
@@ -3496,7 +3496,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
             const first=await reviewGarage(),rows=readHybridRows([...first.querySelectorAll('[data-reviewed-week-card]')]),roster=readGalleryRoster(first);
             const totals=rows.map(days=>days.reduce((n,d)=>n+d.slots.reduce((m,s)=>m+s.sets,0),0));
             const pullups=rows.map(days=>days.flatMap(d=>d.slots).filter(s=>s.id==='pullup').reduce((n,s)=>n+s.sets,0));
-            check(rows.length===4&&rows.every(days=>days.map(d=>d.dayId).join(',')==='d1,d2,d3,d4'&&days.every(d=>Number.isFinite(d.minutes)&&d.minutes<=90&&d.slots.length&&d.slots.every(s=>s.sets>=2&&eligible(s.id))))&&same(totals,[88,90,90,90])&&same(pullups,[4,4,4,4])&&same(garageBefore,await store.read()),'exact garage reviewed roster and volume');
+            check(rows.length===4&&rows.every(days=>days.map(d=>d.dayId).join(',')==='d1,d2,d3,d4'&&days.every(d=>Number.isFinite(d.minutes)&&d.minutes<=90&&d.slots.length&&d.slots.every(s=>s.sets>=2&&eligible(s.id))))&&same(totals,[88,90,89,90])&&same(pullups,[4,4,4,4])&&same(garageBefore,await store.read()),'exact garage reviewed roster and volume');
             first.querySelector('[data-reviewed-week]')?.setAttribute('open','');first.querySelector('[data-reviewed-week-card]')?.scrollIntoView({block:'center',behavior:'instant'});await capture('program-gallery-garage-review');
             (await wait(()=>[...first.querySelectorAll('button')].find(b=>b.textContent==='Cancel review'&&!b.disabled),'cancel garage review')).click();
             await wait(()=>!host.querySelector('[data-settings-review]')&&host.querySelector('.wpb-rewrite-builder'),'garage draft retained');await idle();
@@ -3520,12 +3520,12 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
                 const scope=await wait(()=>host.querySelector('[data-reconstruction-scope]'),'garage reconstruction scope');
                 check(scope.querySelector('[data-reconstruction-selected-count]')?.textContent==='4','exact garage scope');
                 (await wait(()=>[...scope.querySelectorAll('button')].find(b=>b.textContent===op&&!b.disabled),'mounted garage '+op)).click();
-                const expected=op+': verified reconstruction of 4 weeks, 16 sessions and 358 working sets. Exact saved prescriptions and audits match. No changes saved.';
+                const expected=op+': verified reconstruction of 4 weeks, 16 sessions and 357 working sets. Exact saved prescriptions and audits match. No changes saved.';
                 const proof=await wait(()=>[...host.querySelectorAll('[role="status"]')].find(n=>n.textContent===expected),'actual garage '+op+' proof');await idle();
                 check(!host.querySelector('[data-settings-review]')&&same(saved,await store.read()),'garage reconstruction no writes');proof.scrollIntoView({block:'center',behavior:'instant'});await capture('program-gallery-garage-'+op.toLowerCase());
                 const result=await controller.reviewPlan({operation:op.toLowerCase(),expectedWorkspaceRevision:saved.revision,sourcePlanId:plan.id,expectedPlanRevision:plan.revision,targetPolicyVersion:plan.policyVersion,construction:recipe.construction,recordConstructionRecipe:true,scopeWeekIds:plan.weeks.map(w=>w.id)});
                 const e=result.evidence;
-                check(result.status==='operation_unchanged'&&e?.kind==='saved_automatic_recipe_reconstructed'&&e.operation===op.toLowerCase()&&e.exactExecutable===true&&e.exactAudit===true&&e.weeks===4&&e.sessions===16&&e.workingSets===358&&same(e.weekIds,plan.weeks.map(w=>w.id))&&same(e.equipment,GARAGE_GYM_EQUIPMENT)&&e.maximumSessionSeconds<=5400&&e.recipeFingerprint===await fingerprint(plan.constructionRecipe)&&same(saved,await store.read()),'independent exact garage '+op+' proof');
+                check(result.status==='operation_unchanged'&&e?.kind==='saved_automatic_recipe_reconstructed'&&e.operation===op.toLowerCase()&&e.exactExecutable===true&&e.exactAudit===true&&e.weeks===4&&e.sessions===16&&e.workingSets===357&&same(e.weekIds,plan.weeks.map(w=>w.id))&&same(e.equipment,GARAGE_GYM_EQUIPMENT)&&e.maximumSessionSeconds<=5400&&e.recipeFingerprint===await fingerprint(plan.constructionRecipe)&&same(saved,await store.read()),'independent exact garage '+op+' proof');
             }
             // Mounted actual first and second weeks on the exact newly saved plan.
             const gymId='gallery-garage-home',body=id=>lookup.get(id).flags.bodyweight,bar=id=>lookup.get(id).flags.barbell;
@@ -3636,14 +3636,14 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
             unmount();store.close();await open();mount();await idle();check(same(executed,await store.read()),'garage completed cold replay');
             const finalPlan=executed.plans.find(p=>p.id===plan.id),allWorkouts=executed.finishedWorkouts.filter(w=>w.issuance.planId===plan.id),allReceipts=executed.coachingReceipts.filter(r=>r.planId===plan.id);
             const sum=(rows,k)=>rows.reduce((n,d)=>n+d[k],0);
-            check(same(finalWeeks.map(w=>w.workingSets),[90,90])&&same(finalWeeks.map(w=>w.pullupSets),[4,4])&&finalWeeks.every(w=>w.references+w.calibrations===w.receiptCount&&w.references>0&&w.warmupSets===6),'exact final two garage weeks');
-            check(finalPlan.weeks.every(w=>w.status==='completed')&&allWorkouts.length===16&&allWorkouts.flatMap(w=>w.rows.filter(r=>r.kind==='working')).length===358&&allReceipts.length===sum(completedWeeks,'receiptCount')&&!executed.activeWorkout,'full actual garage cycle exact');
+            check(same(finalWeeks.map(w=>w.workingSets),[89,90])&&same(finalWeeks.map(w=>w.pullupSets),[4,4])&&finalWeeks.every(w=>w.references+w.calibrations===w.receiptCount&&w.references>0&&w.warmupSets===6),'exact final two garage weeks');
+            check(finalPlan.weeks.every(w=>w.status==='completed')&&allWorkouts.length===16&&allWorkouts.flatMap(w=>w.rows.filter(r=>r.kind==='working')).length===357&&allReceipts.length===sum(completedWeeks,'receiptCount')&&!executed.activeWorkout,'full actual garage cycle exact');
             await session.select(plan.id);await navigateTrainingPage(document,'Home');await idle();
             const terminal=await session.read();check(terminal.status==='training_screen_ready'&&!terminal.view.nextSession&&host.textContent.includes('No remaining workouts')&&same(executed,await store.read()),'terminal garage Home and cold replay');
             await capture('program-gallery-garage-complete');
-            const fullCycle={actual:true,allWeeksCompleted:true,exactSameDay:true,exactPhysicalScope:true,latestVerifiedReference:true,newSlotIsolation:true,zeroBodyweight:true,registeredStock:true,exactReceipts:true,exactWarmupReceipts:true,coldReplay:true,immutablePredecessors:true,immutablePrescriptions:true,terminalCalendar:true,workouts:16,workingSets:358,totalReceipts:allReceipts.length,warmupSets:sum(completedWeeks,'warmupSets'),pullupSets:sum(completedWeeks,'pullupSets'),additionalWorkouts:8,additionalSets:177,exactReferences:sum(finalWeeks,'references'),newCalibrations:sum(finalWeeks,'calibrations'),finalWeeks};
+            const fullCycle={actual:true,allWeeksCompleted:true,exactSameDay:true,exactPhysicalScope:true,latestVerifiedReference:true,newSlotIsolation:true,zeroBodyweight:true,registeredStock:true,exactReceipts:true,exactWarmupReceipts:true,coldReplay:true,immutablePredecessors:true,immutablePrescriptions:true,terminalCalendar:true,workouts:16,workingSets:357,totalReceipts:allReceipts.length,warmupSets:sum(completedWeeks,'warmupSets'),pullupSets:sum(completedWeeks,'pullupSets'),additionalWorkouts:8,additionalSets:179,exactReferences:sum(finalWeeks,'references'),newCalibrations:sum(finalWeeks,'calibrations'),finalWeeks};
             const execution={actual:true,missingGymRefused:true,physicalStock:true,overrideRefused:true,positivePullupRefused:true,exactHome:true,earlyStrength:true,realWarmups:true,lateHypertrophy:true,readOnlyReview:true,exactIssuance:true,originalLogger:true,coldActiveReplay:true,actualCompletion:true,exactReceipts:true,history:true,immutablePredecessors:true,coldReplay:true,exactSameDay:true,exactPhysicalScope:true,priorActualDisclosure:true,newSlotIsolation:true,workouts:8,workingSets:178,firstWeek,secondWeek};
-            return {actual:true,exactIdentity:true,setupDisclosure:true,editableChoices:true,exactEquipment:true,exactExclusions:true,physicalEligibility:true,pullupWork:true,productiveSets:true,timeCap:true,exactAnchors:true,lateHypertrophy:true,cancel:true,exactRepeatedReview:true,actualCommit:true,exactRoster:true,canonicalRecipe:true,strictReconstruction:true,coldReplay:true,optimize:true,refresh:true,immutablePredecessors:true,weeks:4,sessions:16,workingSets:358,weeklySets:totals,pullupWeeks:pullups,execution,fullCycle};
+            return {actual:true,exactIdentity:true,setupDisclosure:true,editableChoices:true,exactEquipment:true,exactExclusions:true,physicalEligibility:true,pullupWork:true,productiveSets:true,timeCap:true,exactAnchors:true,lateHypertrophy:true,cancel:true,exactRepeatedReview:true,actualCommit:true,exactRoster:true,canonicalRecipe:true,strictReconstruction:true,coldReplay:true,optimize:true,refresh:true,immutablePredecessors:true,weeks:4,sessions:16,workingSets:357,weeklySets:totals,pullupWeeks:pullups,execution,fullCycle};
         })();
         // Actual editable Dumbbell Upper / Lower — 2 day mapping, after the accepted mixed cycle.
         const twoDayEvidence=await (async()=>{

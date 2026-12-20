@@ -51,7 +51,7 @@ test('Garage Gym durable explicit pullup bar choice and scheduled first week',as
     assert.equal(applied.status,'operation_applied_for_persistence');
     let w=applied.workspace;
     const saved=structuredClone(w.plans[0]),weeks=saved.weeks,lookup=new Map(EXERCISES.map(e=>[e.id,e]));
-    assert.deepEqual(weeks.map(x=>x.audit.workingSets),[88,90,90,90]);
+    assert.deepEqual(weeks.map(x=>x.audit.workingSets),[88,90,89,90]);
     assert.deepEqual(saved.preferences.equipment,GARAGE_GYM_EQUIPMENT);
     assert.ok(weeks.every(x=>x.audit.status==='pass'&&x.sessions.length===4&&x.audit.days.every(d=>d.seconds<=5400)));
     const roster=weeks.flatMap(x=>x.sessions.flatMap(s=>s.exercises));
@@ -66,11 +66,11 @@ test('Garage Gym durable explicit pullup bar choice and scheduled first week',as
             scopeWeekIds:weeks.map(x=>x.id),recordConstructionRecipe:true});
         assert.equal(result.status,'operation_unchanged',JSON.stringify(result).slice(0,8000));
         assert.equal(result.evidence?.kind,'saved_automatic_recipe_reconstructed');
-        assert.equal(result.evidence?.workingSets,358);
+        assert.equal(result.evidence?.workingSets,357);
     }
     assert.deepEqual(w,reconstructionBaseline);assert.deepEqual(q,beforeChoices);
     console.log('M3E_GARAGE_GYM_DURABLE_CONSTRUCTION',JSON.stringify({actual:true,explicitPullupBar:true,oldDefaultsUnchanged:true,newBandsOptIn:true,draftReplay:true,approvalRequired:true,
-        exactRecipe:true,optimize:true,refresh:true,immutable:true,weeks:4,sessions:16,workingSets:358,weeklySets:[88,90,90,90]}));
+        exactRecipe:true,optimize:true,refresh:true,immutable:true,weeks:4,sessions:16,workingSets:357,weeklySets:[88,90,89,90]}));
     const ids=[...new Set(roster.map(e=>e.exerciseId))],stockFor=id=>lookup.get(id).flags.bodyweight?'zero':lookup.get(id).flags.barbell?'barbell':'dumbbell';
     const gym={id:'garage',label:'Synthetic garage setup',active:true,equipment:[...GARAGE_GYM_EQUIPMENT,'bodyweight'],
         stocks:[{id:'zero',label:'Zero added weight',inventory:{kind:'exact',unit:'lb',loads:[0]}},

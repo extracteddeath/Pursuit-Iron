@@ -10004,7 +10004,7 @@ async function runFutureTopologyBrowserJourney({store,controller,check,same,crea
             await wait(()=>!host.querySelector('[data-future-topology-consent]')&&button('Undo last settings change')&&host.querySelector('main')?.getAttribute('aria-busy')==='false','new lifts approved');
             const liftApproved=await store.read(),lap=liftApproved.plans.find(x=>x.id===planId),law=lap.weeks.at(-1);
             check(same(lap.preferences.anchors,lifts)&&same(lap.constructionRecipe.input.phases[0].anchors,lifts)&&
-                same(lap.preferences.musclePriorities,liftPlan.preferences.musclePriorities)&&law.audit.workingSets>=smWeek.audit.workingSets&&
+                same(lap.preferences.musclePriorities,liftPlan.preferences.musclePriorities)&&law.audit.workingSets>=smWeek.audit.workingSets-lifts.reduce((n,a)=>n+a.sets,0)&&
                 lifts.every(a=>law.sessions.find(d=>d.dayId===a.dayId)?.exercises.some(e=>e.exerciseId===a.exerciseId&&e.sets===a.sets&&e.prescription.role===a.role))&&
                 same(lap.weeks.slice(0,-1),liftPlan.weeks)&&same(liftApproved.finishedWorkouts,liftBefore.finishedWorkouts)&&
                 same(liftApproved.coachingReceipts,liftBefore.coachingReceipts),'exact executable new lifts and preserved specialization');

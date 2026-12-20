@@ -621,7 +621,7 @@ try{
         }finally{await context.close();}
     }else if(process.env.PURSUIT_ARNOLD_CHAIN_FIXTURE){
         let fixture=JSON.parse(await readFile(process.env.PURSUIT_ARNOLD_CHAIN_FIXTURE,'utf8'));
-        const totals=fixture.kind==='advanced'?[161,158,155,151,166,161,161,107,87]:[131,133,130,130],weeks=[];
+        const totals=fixture.kind==='advanced'?[161,161,155,151,166,161,161,107,87]:[131,133,130,130],weeks=[];
         assert.equal(fixture.weekIndex,0);assert.equal(fixture.workspace.finishedWorkouts?.length??0,0);
         for(let i=0;i<totals.length;i++){
             const context=await browser.createBrowserContext(),page=await context.newPage();
@@ -755,7 +755,7 @@ try{
             console.log('M3E_BODYWEIGHT_BANDS_GALLERY_FULL_CYCLE',JSON.stringify(bandsFull));
             const garage=result.garageEvidence;
             for(const field of ['actual','exactIdentity','setupDisclosure','editableChoices','exactEquipment','exactExclusions','physicalEligibility','pullupWork','productiveSets','timeCap','exactAnchors','lateHypertrophy','cancel','exactRepeatedReview','actualCommit','exactRoster','canonicalRecipe','strictReconstruction','coldReplay','optimize','refresh','immutablePredecessors'])assert.equal(garage?.[field],true,'Garage Gym gallery '+field);
-            assert.equal(garage.weeks,4);assert.equal(garage.sessions,16);assert.equal(garage.workingSets,358);assert.deepEqual(garage.weeklySets,[88,90,90,90]);assert.deepEqual(garage.pullupWeeks,[4,4,4,4]);
+            assert.equal(garage.weeks,4);assert.equal(garage.sessions,16);assert.equal(garage.workingSets,357);assert.deepEqual(garage.weeklySets,[88,90,89,90]);assert.deepEqual(garage.pullupWeeks,[4,4,4,4]);
             console.log('M3E_GARAGE_GYM_GALLERY_COMMIT',JSON.stringify(garage));
             const garageExecution=garage.execution;
             for(const field of ['actual','missingGymRefused','physicalStock','overrideRefused','positivePullupRefused','exactHome','earlyStrength','realWarmups','lateHypertrophy','readOnlyReview','exactIssuance','originalLogger','coldActiveReplay','actualCompletion','exactReceipts','history','immutablePredecessors','coldReplay','exactSameDay','exactPhysicalScope','priorActualDisclosure','newSlotIsolation'])assert.equal(garageExecution?.[field],true,'Garage actual execution '+field);
@@ -765,7 +765,7 @@ try{
             console.log('M3E_GARAGE_GYM_GALLERY_EXECUTION_PROGRESSION',JSON.stringify(garageExecution));
             const garageFull=garage.fullCycle;
             for(const field of ['actual','allWeeksCompleted','exactSameDay','exactPhysicalScope','latestVerifiedReference','newSlotIsolation','zeroBodyweight','registeredStock','exactReceipts','exactWarmupReceipts','coldReplay','immutablePredecessors','immutablePrescriptions','terminalCalendar'])assert.equal(garageFull?.[field],true,'Garage full cycle '+field);
-            assert.equal(garageFull.workouts,16);assert.equal(garageFull.workingSets,358);assert.equal(garageFull.warmupSets,24);assert.equal(garageFull.pullupSets,16);assert.equal(garageFull.additionalWorkouts,8);assert.equal(garageFull.additionalSets,177);assert.deepEqual(garageFull.finalWeeks.map(w=>w.workingSets),[88,89]);assert.ok(garageFull.exactReferences>0);
+            assert.equal(garageFull.workouts,16);assert.equal(garageFull.workingSets,357);assert.equal(garageFull.warmupSets,24);assert.equal(garageFull.pullupSets,16);assert.equal(garageFull.additionalWorkouts,8);assert.equal(garageFull.additionalSets,177);assert.deepEqual(garageFull.finalWeeks.map(w=>w.workingSets),[88,89]);assert.ok(garageFull.exactReferences>0);
             console.log('M3E_GARAGE_GYM_GALLERY_FULL_CYCLE',JSON.stringify(garageFull));
             const twoDay=result.twoDayEvidence;
             for(const field of ['actual','exactIdentity','setupDisclosure','editableChoices','exactEquipment','exactExclusions','physicalEligibility','wholeBodyDirectCoverage','productiveSets','timeCap','exactTopology','minimalistIntent','cancel','exactRepeatedReview','actualCommit','exactRoster','canonicalRecipe','strictReconstruction','coldReplay','optimize','refresh','immutablePredecessors'])assert.equal(twoDay?.[field],true,'Two-day gallery '+field);

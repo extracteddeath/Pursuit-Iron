@@ -9973,7 +9973,14 @@ async function runFutureTopologyBrowserJourney({store,controller,check,same,crea
             const checkLiftReview=async()=>{
                 (await wait(()=>button('Review future programming'),'review new strength exposures')).click();
                 const panel=await wait(()=>host.querySelector('[data-future-topology-consent]')&&host.querySelector('main')?.getAttribute('aria-busy')==='false'&&
-                    host.querySelector('[data-future-topology-consent]'),'reviewed strength exposures');
+                    host.querySelector('[data-future-topology-consent]'),'reviewed strength exposures').catch(async e=>{
+                    // Diagnostic only: the same review through the controller, so a
+                    // refusal or a slow review is named in the failure.
+                    const started=performance.now(),direct=await controller.reviewPlan({operation:'advance_future_topology',sourcePlanId:planId,
+                        expectedWorkspaceRevision:liftBefore.revision,expectedPlanRevision:liftPlan.revision,targetPolicyVersion:liftPlan.policyVersion,
+                        asOf:Date.parse(dateAt(41)+'T12:00Z'),blockId:fixtureId+'-diagnostic-lift',
+                        futureTopology:{split:'pplul',days:5,musclePriorities:liftPlan.preferences.musclePriorities,newAnchors:lifts}});
+                    throw Error(e.message.slice(0,300)+' DIRECT '+Math.round(performance.now()-started)+'ms '+JSON.stringify({status:direct.status,reason:direct.reason,detail:direct.detail}).slice(0,6000));});
                 const exact=[...panel.querySelectorAll('[data-reviewed-new-lift]')].map(n=>({dayId:n.dataset.reviewedDay,exerciseId:n.dataset.reviewedNewLift,
                     sets:+n.dataset.reviewedSets,role:n.dataset.reviewedRole}));
                 check(same(exact,lifts)&&!button('Apply reviewed future programming'),'exact lift consent before approval');

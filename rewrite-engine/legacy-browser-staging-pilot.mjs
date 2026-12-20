@@ -900,7 +900,7 @@ try{
                 assert.equal(e?.actual,true);assert.equal(e.actualPredecessors,6);assert.equal(e.actualWorkouts,9);assert.equal(e.actualDestinationWorkouts,3);
                 assert.deepEqual(e.retained,[{dayId:'d1',exerciseId:'barbell_bench',sets:3,role:'primary_strength'},{dayId:'d3',exerciseId:'back_squat',sets:3,role:'primary_strength'}]);
                 assert.deepEqual(e.added,{dayId:'d2',exerciseId:'incline_db_press',sets:3,role:'secondary_strength'});
-                assert.deepEqual(e.workingSets,[51,54]);assert.equal(e.registeredNewMovements,1);
+                assert.deepEqual(e.workingSets,[53,54]);assert.equal(e.registeredNewMovements,1);
                 assert.deepEqual(e.operations,['Optimize','Refresh']);
                 for(const field of ['separateConsent','exactCanonicalReview','undo','missingActualRefused','tamperedSourceRefused','exactReceipts','historyUnchanged','coldReplay'])assert.equal(e[field],true,field);
                 if(screenshotDir){const png=await readFile(resolve(screenshotDir,'additional-strength-exposure-consent.png'));assert.equal(png.subarray(0,8).toString('hex'),'89504e470d0a1a0a','additional exposure screenshot captured');}

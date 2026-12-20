@@ -579,7 +579,10 @@ function constructCandidate(input,model,emphasis,reserveDays=false,onStranded,ti
         // counts for less than a different exercise of similar value, so a
         // second exposure picks another press, curl or extension when one
         // fits as well. Dose and time checks are unchanged.
-        const repeat=x=>input.varyExercises===true&&!counts.get(x.o.id)&&[...(usedDays.get(x.o.exerciseId)??[])].some(day=>day!==x.o.dayId);
+        // An exercise the athlete already does on that day (roster continuity)
+        // is never a repeat: variety is chosen once, not rotated each week.
+        const repeat=x=>input.varyExercises===true&&!(input.preferRosterContinuity===true&&x.o.retained)&&
+            !counts.get(x.o.id)&&[...(usedDays.get(x.o.exerciseId)??[])].some(day=>day!==x.o.dayId);
         const bonus=x=>(input.preferRosterContinuity===true&&x.o.retained?115:100)*(repeat(x)?0.8:1);
         const left=a.preferredGain*b.extra*bonus(a),right=b.preferredGain*a.extra*bonus(b);
         if(left!==right)return left>right;

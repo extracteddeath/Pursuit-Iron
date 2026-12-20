@@ -1,6 +1,6 @@
 {
-  "requestId": "2026-12-20-engine-generation-release-review-batch-20",
-  "purpose": "Release review of the Builder generation changes on the shared branch: range fill, variety, paired compounds, roster-first added lifts, peak floors and the agreed drop",
+  "requestId": "2026-12-20-engine-release-1113-exact-head-batch-21",
+  "purpose": "Exact-head release acceptance for build 1113: Builder generation changes plus the re-pinned browser pilots; Freestyle passed on 4453ae8",
   "previousImplementation": "05cdbeb",
   "sourceOnly": false,
   "releaseAuthorized": false

@@ -9329,7 +9329,7 @@ async function runFutureTopologyBrowserJourney({store,controller,check,same,crea
             console.log('M3E_HISTORY_MATCHING_SETS',JSON.stringify(historyMatchingSets));
             const exposureExecution={actual:true,actualPredecessors:base.finishedWorkouts.length,actualWorkouts:w.finishedWorkouts.length,
                 actualDestinationWorkouts:3,retained:source.preferences.anchors,added:extra,workingSets:[source.weeks.at(-1).audit.workingSets,applied.audit.workingSets],
-                registeredNewMovements:added.length,separateConsent:true,exactCanonicalReview:true,operations:['Optimize','Refresh'],undo:true,
+                registeredNewMovements:added.length,addedMovements:added,sourceRoster:source.weeks.at(-1).sessions.map(d=>d.dayId+':'+d.exercises.map(e=>e.exerciseId).join(',')),appliedRoster:applied.sessions.map(d=>d.dayId+':'+d.exercises.map(e=>e.exerciseId).join(',')),separateConsent:true,exactCanonicalReview:true,operations:['Optimize','Refresh'],undo:true,
                 missingActualRefused:true,tamperedSourceRefused:true,exactReceipts:true,historyUnchanged:true,exactIssuedRows:true,activeAndCompletedScopeRefused:true,mountedHistory:true,historyMatches:expected.length};
             // The extra strength exposure is only useful if it survives the
             // next ordinary Auto Coach renewal, including a rolling archive.
@@ -10198,7 +10198,9 @@ async function runFutureTopologyBrowserJourney({store,controller,check,same,crea
                 const inspect=async()=>{
                     (await wait(()=>button('Review next training block'),'review specialized '+phase)).click();
                     const panel=await wait(()=>host.querySelector('[data-native-phase-review="'+phase+'"]')&&host.querySelector('main')?.getAttribute('aria-busy')==='false'&&
-                        host.querySelector('[data-native-phase-review="'+phase+'"]'),'exact specialized '+phase+' review');
+                        host.querySelector('[data-native-phase-review="'+phase+'"]'),'exact specialized '+phase+' review').catch(e=>{
+                        // Diagnostic only: name the review outcome the screen announced.
+                        throw Error(e.message.slice(0,200)+' STATUS '+JSON.stringify([...host.querySelectorAll('[role="status"],[role="alert"],[data-renewal-reason],[data-review-reason]')].map(n=>n.textContent.slice(0,600))).slice(0,4000));});
                     check(same([...panel.querySelectorAll('[data-phase-evidence-week]')].map(n=>n.dataset.phaseEvidenceWeek),source.weeks.slice(-2).map(x=>x.id))&&
                         same([...panel.querySelectorAll('[data-phase-retained-priority]')].map(n=>[n.dataset.phaseRetainedPriority,n.dataset.priority]),focus)&&
                         same(before,await store.read()),'retained specialization choices and evidence '+phase);

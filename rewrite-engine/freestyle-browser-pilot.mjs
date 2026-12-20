@@ -241,7 +241,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
             const {fingerprint}=await import('./plan-operations.mjs'),{calendarToday}=await import('./training-calendar.mjs'),
                 {restoreWorkout,workoutReceipts}=await import('./session-runtime.mjs'),{resolveLoadInventory}=await import('./load-inventory.mjs');
             const {workspace,planId,kind,weekIndex}=peakFixture,plan=workspace.plans.find(p=>p.id===planId),week=plan.weeks[weekIndex],empty=await store.read();
-            const expected=kind==='advanced'?[142,145,150,156,129,136,142,105,82]:[111,116,119,119];
+            const expected=kind==='advanced'?[163,163,157,157,163,163,163,107,87]:[131,133,130,130];
             check(week&&plan.weeks.length===expected.length&&(workspace.finishedWorkouts?.length??0)===weekIndex*6,'exact chain predecessor count');
             const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
             check(await store.compareAndSwapRestore({revision:empty.revision,fingerprint:await fingerprint(empty)},workspace),'restore isolated chain checkpoint');
@@ -328,15 +328,15 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
                         const expected=name+' · '+p.load+' '+(proof.loadingMode==='bodyweight'?'added ':'')+proof.unit+(priorMovementMode(movement)==='external_load'?' nominal resistance':'')+' × '+p.reps+(p.rir===null?'':' @ '+p.rir+' RIR');
                         return Number(n.dataset.performanceReferencePosition)===p.position&&n.textContent===expected;
                     })&&details.querySelector('[data-issuance-reason]')?.dataset.issuanceReason===decision.reason,'mounted exact prior rows');
-                    if(stockReviewed&&index===0&&slot==='d1:bent-db-pullover'){
+                    if(stockReviewed&&index===0&&slot==='d1:neutral_pulldown'){
                         check(details.querySelector('[data-issuance-reason]')?.textContent.includes('lower registered load')&&[...details.querySelectorAll('[data-boundary-reduced-position]')].length===3&&[...details.querySelectorAll('[data-boundary-reduced-position]')].every((n,i)=>Number(n.dataset.boundaryReducedPosition)===i+1&&n.textContent.includes('15 → 12.5 lb')),'exact three reduced loads and accurate explanation');
                         details.scrollIntoView({block:'center',behavior:'instant'});await capture(prefix+'-reduced-pullover');
                     }
                     if(index===0&&slot===[...refs.keys()][0]){details.scrollIntoView({block:'center',behavior:'instant'});await capture(prefix+'-prior');}details.open=false;
                 }
                 if(stockReviewed&&index===0){
-                    const pulley=proposal.rows.filter(r=>r.identity.slotId==='d1:bent-db-pullover'&&r.kind==='working');
-                    check(pulley.length===3&&pulley.every(r=>r.target.load===12.5),'exact reviewed recovery load');
+                    const pulley=proposal.rows.filter(r=>r.identity.slotId==='d1:neutral_pulldown'&&r.kind==='working');
+                    check(pulley.length===4&&pulley.every(r=>r.target.load===12.5),'exact reviewed recovery load');
                 }
                 await named('Start reviewed workout');await wait(()=>host.querySelector('[data-workout-exercise-heading]'),'original logger');await idle();
                 const active=(await store.read()).activeWorkout;
@@ -367,7 +367,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
         if(peakFixture&&!focusedFigureEvidence){
             const {fingerprint}=await import('./plan-operations.mjs');
             const empty=await store.read(),{workspace,prior,planId,calibrations}=peakFixture;
-            check(workspace.finishedWorkouts.length===48&&workspace.coachingReceipts.length===330,'48 verified fixture predecessors');
+            check(workspace.finishedWorkouts.length===48&&workspace.coachingReceipts.length===298,'48 verified fixture predecessors');
             check(await store.compareAndSwapRestore({revision:empty.revision,fingerprint:await fingerprint(empty)},workspace),'initialize isolated peak checkpoint');
             const reopen=async()=>{unmount();store.close();await open();await session.select(planId);mount();await idle();};
             const named=async name=>(await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent===name&&!b.disabled),name)).click();
@@ -438,10 +438,10 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
             const final=await store.read(),completedPlan=final.plans.find(p=>p.id===planId);
             const {calendarToday}=await import('./training-calendar.mjs');
             check(same(final,previous)&&calendarToday(completedPlan,'2027-02-02').next===null,'cold terminal peak calendar');
-            check(final.finishedWorkouts.length===54&&final.coachingReceipts.length===362&&final.finishedWorkouts.flatMap(w=>w.rows.filter(r=>r.kind==='working')).length===1187,'exact final working sets and receipts');
+            check(final.finishedWorkouts.length===54&&final.coachingReceipts.length===328&&final.finishedWorkouts.flatMap(w=>w.rows.filter(r=>r.kind==='working')).length===1323,'exact final working sets and receipts');
             check(same(completedPlan.weeks.map(w=>w.sessions),plan.weeks.map(w=>w.sessions))&&same(final.history,workspace.history),'unchanged prescriptions and archived history');
             await navigateTrainingPage(document,'Home');await idle();await capture('advanced-arnold-terminal');
-            return {actual:true,sourcePredecessors:48,mountedWorkouts:6,mountedWorkingSets:82,completedWorkouts:54,totalWorkingSets:1187,totalReceipts:362,registeredLoad:12.5,priorReceipt:prior.receiptId,coldReplay:true,terminalCalendar:true,inlineRefusalFocused:true,exactReducedLoadExplanation:true};
+            return {actual:true,sourcePredecessors:48,mountedWorkouts:6,mountedWorkingSets:87,completedWorkouts:54,totalWorkingSets:1323,totalReceipts:328,registeredLoad:12.5,priorReceipt:prior.receiptId,coldReplay:true,terminalCalendar:true,inlineRefusalFocused:true,exactReducedLoadExplanation:true};
 
         }
         const before=await store.read();
@@ -2541,7 +2541,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
             // Identical successful reconstruction is not an edit. Require
             // the exact canonical replay evidence from the actual mounted
             // command, not generic "already up to date" or refusal.
-            const expected=op+': verified reconstruction of 4 weeks, 12 sessions and 259 working sets. Exact saved prescriptions and audits match. No changes saved.';
+            const expected=op+': verified reconstruction of 4 weeks, 12 sessions and 311 working sets. Exact saved prescriptions and audits match. No changes saved.';
             const proof=await wait(()=>[...host.querySelectorAll('[role="status"]')].find(n=>n.textContent===expected),'actual '+op+' canonical reconstruction evidence');
             await idle();check(!host.querySelector('[data-settings-review]')&&same(onePairCommitted,await store.read()),'verified no-change reconstruction writes nothing');
             proof.scrollIntoView({block:'center',behavior:'instant'});await capture('program-gallery-one-pair-'+op.toLowerCase());
@@ -2552,7 +2552,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
                 construction:onePairRecipe.construction,recordConstructionRecipe:true,scopeWeekIds:onePairPlan.weeks.map(w=>w.id)});
             const e=result.evidence;
             check(result.status==='operation_unchanged'&&e?.kind==='saved_automatic_recipe_reconstructed'&&e.operation===op.toLowerCase()&&
-                e.exactExecutable===true&&e.exactAudit===true&&e.weeks===4&&e.sessions===12&&e.workingSets===259&&
+                e.exactExecutable===true&&e.exactAudit===true&&e.weeks===4&&e.sessions===12&&e.workingSets===311&&
                 same(e.weekIds,onePairPlan.weeks.map(w=>w.id))&&same(e.equipment,['dumbbell'])&&e.maximumSessionSeconds<=5400&&
                 e.recipeFingerprint===await fingerprint(onePairPlan.constructionRecipe)&&same(onePairCommitted,await store.read()),'independent exact '+op+' evidence '+JSON.stringify(result).slice(0,1000));
         }
@@ -3014,7 +3014,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
         check(phulRows.every(days=>same(sortAnchors(days.flatMap(d=>d.slots.filter(s=>s.role.endsWith('_strength')).map(s=>({dayId:d.dayId,exerciseId:s.id,sets:s.sets,role:s.role})))),sortAnchors(phulAnchors))&&days.slice(2).every(d=>d.slots.length&&d.slots.every(s=>['hypertrophy_compound','hypertrophy_isolation'].includes(s.role)))),'exact four strength anchors and late hypertrophy');
         check(phulRows.every(days=>days.every(d=>Number.isFinite(d.minutes)&&d.minutes<=90&&d.slots.every(s=>s.sets>=2&&EXERCISES.some(e=>e.id===s.id&&!e.flags.bodyweight)))),'canonical IDs, productive sets and audited time');
         const phulTotals=phulRows.map(days=>days.reduce((n,d)=>n+d.slots.reduce((m,s)=>m+s.sets,0),0));
-        check(same(phulTotals,[80,84,86,86])&&same(hybridFinal,await store.read()),'exact source audited volume and read-only review');
+        check(same(phulTotals,[87,90,90,90])&&same(hybridFinal,await store.read()),'exact source audited volume and read-only review');
         firstPhul.querySelector('[data-reviewed-week]')?.setAttribute('open','');firstPhul.querySelector('[data-reviewed-week-card]')?.scrollIntoView({block:'start',behavior:'instant'});await capture('program-gallery-phul-review');
         (await wait(()=>[...firstPhul.querySelectorAll('button')].find(b=>b.textContent==='Cancel review'&&!b.disabled),'cancel PHUL review')).click();
         await wait(()=>!host.querySelector('[data-settings-review]')&&host.querySelector('.wpb-rewrite-builder'),'PHUL editable draft retained');await idle();
@@ -3038,12 +3038,12 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
             const scope=await wait(()=>host.querySelector('[data-reconstruction-scope]'),'PHUL reconstruction scope');
             check(scope.querySelector('[data-reconstruction-selected-count]')?.textContent==='4','exact PHUL scope');
             (await wait(()=>[...scope.querySelectorAll('button')].find(b=>b.textContent===op&&!b.disabled),'mounted PHUL '+op)).click();
-            const expected=op+': verified reconstruction of 4 weeks, 16 sessions and 336 working sets. Exact saved prescriptions and audits match. No changes saved.';
+            const expected=op+': verified reconstruction of 4 weeks, 16 sessions and 357 working sets. Exact saved prescriptions and audits match. No changes saved.';
             const proof=await wait(()=>[...host.querySelectorAll('[role="status"]')].find(n=>n.textContent===expected),'actual PHUL '+op+' proof');await idle();
             check(!host.querySelector('[data-settings-review]')&&same(phulSaved,await store.read()),'PHUL no writes');proof.scrollIntoView({block:'center',behavior:'instant'});await capture('program-gallery-phul-'+op.toLowerCase());
             const result=await controller.reviewPlan({operation:op.toLowerCase(),expectedWorkspaceRevision:phulSaved.revision,sourcePlanId:phulPlan.id,expectedPlanRevision:phulPlan.revision,targetPolicyVersion:phulPlan.policyVersion,construction:phulRecipe.construction,recordConstructionRecipe:true,scopeWeekIds:phulPlan.weeks.map(w=>w.id)});
             const e=result.evidence;
-            check(result.status==='operation_unchanged'&&e?.kind==='saved_automatic_recipe_reconstructed'&&e.operation===op.toLowerCase()&&e.exactExecutable===true&&e.exactAudit===true&&e.weeks===4&&e.sessions===16&&e.workingSets===336&&same(e.weekIds,phulPlan.weeks.map(w=>w.id))&&same(e.equipment,phulPlan.preferences.equipment)&&e.maximumSessionSeconds<=5400&&e.recipeFingerprint===await fingerprint(phulPlan.constructionRecipe)&&same(phulSaved,await store.read()),'independent exact PHUL '+op+' evidence');
+            check(result.status==='operation_unchanged'&&e?.kind==='saved_automatic_recipe_reconstructed'&&e.operation===op.toLowerCase()&&e.exactExecutable===true&&e.exactAudit===true&&e.weeks===4&&e.sessions===16&&e.workingSets===357&&same(e.weekIds,phulPlan.weeks.map(w=>w.id))&&same(e.equipment,phulPlan.preferences.equipment)&&e.maximumSessionSeconds<=5400&&e.recipeFingerprint===await fingerprint(phulPlan.constructionRecipe)&&same(phulSaved,await store.read()),'independent exact PHUL '+op+' evidence');
         }
         const phulEvidence={actual:true,exactIdentity:true,editableChoices:true,canonicalReview:true,earlyAnchors:true,lateHypertrophy:true,productiveSets:true,timeCap:true,cancel:true,exactRepeatedReview:true,actualCommit:true,exactRoster:true,canonicalRecipe:true,strictReconstruction:true,coldReplay:true,optimize:true,refresh:true,immutablePredecessors:true,weeks:4,sessions:16,workingSets:336,weeklySets:phulTotals};
         // Complete the actual first PHUL week using a separate registered
@@ -3215,13 +3215,13 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
         const phulFinal=await store.read(),completedPhul=phulFinal.plans.find(p=>p.id===phulPlan.id);
         const {calendarToday:phulCalendar}=await import('./training-calendar.mjs');
         const phulReceipts=phulFinal.coachingReceipts.filter(r=>r.planId===phulPlan.id);
-        check(finalPhulDays.length===8&&finalPhulDays.reduce((sum,d)=>sum+d.workingSets,0)===172&&
+        check(finalPhulDays.length===8&&finalPhulDays.reduce((sum,d)=>sum+d.workingSets,0)===180&&
             phulFinal.finishedWorkouts.length===phulRegistered.finishedWorkouts.length+16&&
-            phulReceipts.reduce((sum,r)=>sum+r.sets.length,0)===336&&
+            phulReceipts.reduce((sum,r)=>sum+r.sets.length,0)===357&&
             phulCalendar(completedPhul,new Date(clock().wallMs).toISOString().slice(0,10)).next===null,'complete PHUL cycle and terminal calendar');
         unmount();store.close();await open();mount();await idle();
         check(same(phulFinal,await store.read()),'complete PHUL cycle survives cold reopen');
-        const phulFullCycleEvidence={mountedWorkouts:16,workingSets:336,totalReceipts:phulReceipts.length,finalWeeksWorkingSets:172,terminalCalendar:true,coldReplay:true};
+        const phulFullCycleEvidence={mountedWorkouts:16,workingSets:357,totalReceipts:phulReceipts.length,finalWeeksWorkingSets:180,terminalCalendar:true,coldReplay:true};
         // Exact source-audited bodyweight and bands starter; a new
         // editable recipe, never execution of the original encoded seed.
         await navigateTrainingPage(document,'Program');await idle();
@@ -3277,12 +3277,12 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
             const scope=await wait(()=>host.querySelector('[data-reconstruction-scope]'),'bands reconstruction scope');
             check(scope.querySelector('[data-reconstruction-selected-count]')?.textContent==='4','exact bands scope');
             (await wait(()=>[...scope.querySelectorAll('button')].find(b=>b.textContent===op&&!b.disabled),'mounted bands '+op)).click();
-            const expected=op+': verified reconstruction of 4 weeks, 12 sessions and 258 working sets. Exact saved prescriptions and audits match. No changes saved.';
+            const expected=op+': verified reconstruction of 4 weeks, 12 sessions and 293 working sets. Exact saved prescriptions and audits match. No changes saved.';
             const proof=await wait(()=>[...host.querySelectorAll('[role="status"]')].find(n=>n.textContent===expected),'actual bands '+op+' proof');await idle();
             check(!host.querySelector('[data-settings-review]')&&same(bandsSaved,await store.read()),'bands reconstruction no writes');proof.scrollIntoView({block:'center',behavior:'instant'});await capture('program-gallery-bodyweight-bands-'+op.toLowerCase());
             const result=await controller.reviewPlan({operation:op.toLowerCase(),expectedWorkspaceRevision:bandsSaved.revision,sourcePlanId:bandsPlan.id,expectedPlanRevision:bandsPlan.revision,targetPolicyVersion:bandsPlan.policyVersion,construction:bandsRecipe.construction,recordConstructionRecipe:true,scopeWeekIds:bandsPlan.weeks.map(w=>w.id)});
             const e=result.evidence;
-            check(result.status==='operation_unchanged'&&e?.kind==='saved_automatic_recipe_reconstructed'&&e.operation===op.toLowerCase()&&e.exactExecutable===true&&e.exactAudit===true&&e.weeks===4&&e.sessions===12&&e.workingSets===258&&same(e.weekIds,bandsPlan.weeks.map(w=>w.id))&&same(e.equipment,['bands'])&&e.maximumSessionSeconds<=5400&&e.recipeFingerprint===await fingerprint(bandsPlan.constructionRecipe)&&same(bandsSaved,await store.read()),'independent exact bands '+op+' proof');
+            check(result.status==='operation_unchanged'&&e?.kind==='saved_automatic_recipe_reconstructed'&&e.operation===op.toLowerCase()&&e.exactExecutable===true&&e.exactAudit===true&&e.weeks===4&&e.sessions===12&&e.workingSets===293&&same(e.weekIds,bandsPlan.weeks.map(w=>w.id))&&same(e.equipment,['bands'])&&e.maximumSessionSeconds<=5400&&e.recipeFingerprint===await fingerprint(bandsPlan.constructionRecipe)&&same(bandsSaved,await store.read()),'independent exact bands '+op+' proof');
         }
         const bandsEvidence={actual:true,setupDisclosure:true,exactPhysicalEligibility:true,exactExclusions:true,floorBridge:true,exactIdentity:true,editableChoices:true,exactEquipment:true,usesBodyweight:true,usesBands:true,productiveSets:true,timeCap:true,cancel:true,exactRepeatedReview:true,actualCommit:true,exactRoster:true,canonicalRecipe:true,strictReconstruction:true,coldReplay:true,optimize:true,refresh:true,immutablePredecessors:true,weeks:4,sessions:12,workingSets:258,weeklySets:bandTotals};
         const {bandsExecutionEvidence,bandsProgressionEvidence,bandsFullCycleEvidence}=await (async()=>{
@@ -3457,7 +3457,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
             const finalDays=finalWeeks.flatMap(w=>w.days),total=key=>finalDays.reduce((n,d)=>n+d[key],0);
             const cycleWorkouts=final.finishedWorkouts.filter(w=>w.issuance.planId===bandsPlan.id),cycleReceipts=final.coachingReceipts.filter(r=>r.planId===bandsPlan.id);
             check(same(finalWeeks.map(w=>w.workingSets),[65,67])&&same(finalDays.map(d=>d.workingSets),[21,23,21,22,23,22])&&total('bodyweightSets')>0&&total('bandSets')>0&&total('bodyweightSets')+total('bandSets')===132&&finalDays.reduce((n,d)=>n+d.references.length,0)>0,'exact remaining mixed volume, latest references and new-only calibrations');
-            check(cycleWorkouts.length===12&&cycleWorkouts.flatMap(w=>w.rows.filter(r=>r.kind==='working')).length===258&&cycleReceipts.length>0&&finalPlan.weeks.every(w=>w.status==='completed')&&!final.activeWorkout&&same(finalPlan.constructionRecipe,bandsPlan.constructionRecipe),'entire actual mounted four-week cycle');
+            check(cycleWorkouts.length===12&&cycleWorkouts.flatMap(w=>w.rows.filter(r=>r.kind==='working')).length===293&&cycleReceipts.length>0&&finalPlan.weeks.every(w=>w.status==='completed')&&!final.activeWorkout&&same(finalPlan.constructionRecipe,bandsPlan.constructionRecipe),'entire actual mounted four-week cycle');
             check(same(final.finishedWorkouts.slice(0,repeated.finishedWorkouts.length),repeated.finishedWorkouts)&&same(final.coachingReceipts.slice(0,repeated.coachingReceipts.length),repeated.coachingReceipts)&&repeated.plans.filter(p=>p.id!==bandsPlan.id).every(p=>same(p,final.plans.find(q=>q.id===p.id)))&&same(final.gymRegistry,repeated.gymRegistry),'all first-half and unrelated data immutable');
             unmount();store.close();await open();await session.select(bandsPlan.id);mount();await idle();await navigateTrainingPage(document,'Home');await idle();
             const terminal=await session.read();
@@ -3496,7 +3496,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
             const first=await reviewGarage(),rows=readHybridRows([...first.querySelectorAll('[data-reviewed-week-card]')]),roster=readGalleryRoster(first);
             const totals=rows.map(days=>days.reduce((n,d)=>n+d.slots.reduce((m,s)=>m+s.sets,0),0));
             const pullups=rows.map(days=>days.flatMap(d=>d.slots).filter(s=>s.id==='pullup').reduce((n,s)=>n+s.sets,0));
-            check(rows.length===4&&rows.every(days=>days.map(d=>d.dayId).join(',')==='d1,d2,d3,d4'&&days.every(d=>Number.isFinite(d.minutes)&&d.minutes<=90&&d.slots.length&&d.slots.every(s=>s.sets>=2&&eligible(s.id))))&&same(totals,[85,88,88,89])&&same(pullups,[4,4,4,4])&&same(garageBefore,await store.read()),'exact garage reviewed roster and volume');
+            check(rows.length===4&&rows.every(days=>days.map(d=>d.dayId).join(',')==='d1,d2,d3,d4'&&days.every(d=>Number.isFinite(d.minutes)&&d.minutes<=90&&d.slots.length&&d.slots.every(s=>s.sets>=2&&eligible(s.id))))&&same(totals,[88,90,90,90])&&same(pullups,[4,4,4,4])&&same(garageBefore,await store.read()),'exact garage reviewed roster and volume');
             first.querySelector('[data-reviewed-week]')?.setAttribute('open','');first.querySelector('[data-reviewed-week-card]')?.scrollIntoView({block:'center',behavior:'instant'});await capture('program-gallery-garage-review');
             (await wait(()=>[...first.querySelectorAll('button')].find(b=>b.textContent==='Cancel review'&&!b.disabled),'cancel garage review')).click();
             await wait(()=>!host.querySelector('[data-settings-review]')&&host.querySelector('.wpb-rewrite-builder'),'garage draft retained');await idle();
@@ -3520,12 +3520,12 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
                 const scope=await wait(()=>host.querySelector('[data-reconstruction-scope]'),'garage reconstruction scope');
                 check(scope.querySelector('[data-reconstruction-selected-count]')?.textContent==='4','exact garage scope');
                 (await wait(()=>[...scope.querySelectorAll('button')].find(b=>b.textContent===op&&!b.disabled),'mounted garage '+op)).click();
-                const expected=op+': verified reconstruction of 4 weeks, 16 sessions and 350 working sets. Exact saved prescriptions and audits match. No changes saved.';
+                const expected=op+': verified reconstruction of 4 weeks, 16 sessions and 358 working sets. Exact saved prescriptions and audits match. No changes saved.';
                 const proof=await wait(()=>[...host.querySelectorAll('[role="status"]')].find(n=>n.textContent===expected),'actual garage '+op+' proof');await idle();
                 check(!host.querySelector('[data-settings-review]')&&same(saved,await store.read()),'garage reconstruction no writes');proof.scrollIntoView({block:'center',behavior:'instant'});await capture('program-gallery-garage-'+op.toLowerCase());
                 const result=await controller.reviewPlan({operation:op.toLowerCase(),expectedWorkspaceRevision:saved.revision,sourcePlanId:plan.id,expectedPlanRevision:plan.revision,targetPolicyVersion:plan.policyVersion,construction:recipe.construction,recordConstructionRecipe:true,scopeWeekIds:plan.weeks.map(w=>w.id)});
                 const e=result.evidence;
-                check(result.status==='operation_unchanged'&&e?.kind==='saved_automatic_recipe_reconstructed'&&e.operation===op.toLowerCase()&&e.exactExecutable===true&&e.exactAudit===true&&e.weeks===4&&e.sessions===16&&e.workingSets===350&&same(e.weekIds,plan.weeks.map(w=>w.id))&&same(e.equipment,GARAGE_GYM_EQUIPMENT)&&e.maximumSessionSeconds<=5400&&e.recipeFingerprint===await fingerprint(plan.constructionRecipe)&&same(saved,await store.read()),'independent exact garage '+op+' proof');
+                check(result.status==='operation_unchanged'&&e?.kind==='saved_automatic_recipe_reconstructed'&&e.operation===op.toLowerCase()&&e.exactExecutable===true&&e.exactAudit===true&&e.weeks===4&&e.sessions===16&&e.workingSets===358&&same(e.weekIds,plan.weeks.map(w=>w.id))&&same(e.equipment,GARAGE_GYM_EQUIPMENT)&&e.maximumSessionSeconds<=5400&&e.recipeFingerprint===await fingerprint(plan.constructionRecipe)&&same(saved,await store.read()),'independent exact garage '+op+' proof');
             }
             // Mounted actual first and second weeks on the exact newly saved plan.
             const gymId='gallery-garage-home',body=id=>lookup.get(id).flags.bodyweight,bar=id=>lookup.get(id).flags.barbell;
@@ -3630,14 +3630,14 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
                 completedWeeks.push({week:weekIndex+1,days,workingSets:days.reduce((n,d)=>n+d.workingSets,0),receiptCount:days.reduce((n,d)=>n+d.receiptCount,0),pullupSets:days.reduce((n,d)=>n+d.pullupSets,0),warmupSets:days.reduce((n,d)=>n+d.warmupSets,0),references:days.reduce((n,d)=>n+d.references,0),calibrations:days.reduce((n,d)=>n+d.calibrations,0)});
             }
             const executed=await store.read(),[firstWeek,secondWeek,...finalWeeks]=completedWeeks;
-            check(firstWeek.workingSets===85&&firstWeek.receiptCount===25&&firstWeek.pullupSets===4&&firstWeek.warmupSets===6&&firstWeek.references===0&&firstWeek.calibrations===firstWeek.receiptCount&&same(firstWeek.days.map(d=>d.workingSets),[21,19,24,21]),'exact source first-week garage actuals');
+            check(firstWeek.workingSets===88&&firstWeek.receiptCount===25&&firstWeek.pullupSets===4&&firstWeek.warmupSets===6&&firstWeek.references===0&&firstWeek.calibrations===firstWeek.receiptCount&&same(firstWeek.days.map(d=>d.workingSets),[21,19,24,21]),'exact source first-week garage actuals');
             check(secondWeek.workingSets===88&&secondWeek.pullupSets===4&&secondWeek.references>0&&secondWeek.references+secondWeek.calibrations===secondWeek.receiptCount&&secondWeek.warmupSets===6&&executed.finishedWorkouts.length===registered.finishedWorkouts.length+16,'actual second-week garage progression');
             check(same(executed.finishedWorkouts.slice(0,registered.finishedWorkouts.length),registered.finishedWorkouts)&&registered.plans.filter(p=>p.id!==plan.id).every(p=>same(p,executed.plans.find(q=>q.id===p.id)))&&same(executed.plans.find(p=>p.id===plan.id).constructionRecipe,plan.constructionRecipe),'garage unrelated plans and original recipe preserved');
             unmount();store.close();await open();mount();await idle();check(same(executed,await store.read()),'garage completed cold replay');
             const finalPlan=executed.plans.find(p=>p.id===plan.id),allWorkouts=executed.finishedWorkouts.filter(w=>w.issuance.planId===plan.id),allReceipts=executed.coachingReceipts.filter(r=>r.planId===plan.id);
             const sum=(rows,k)=>rows.reduce((n,d)=>n+d[k],0);
             check(same(finalWeeks.map(w=>w.workingSets),[88,89])&&same(finalWeeks.map(w=>w.pullupSets),[4,4])&&finalWeeks.every(w=>w.references+w.calibrations===w.receiptCount&&w.references>0&&w.warmupSets===6),'exact final two garage weeks');
-            check(finalPlan.weeks.every(w=>w.status==='completed')&&allWorkouts.length===16&&allWorkouts.flatMap(w=>w.rows.filter(r=>r.kind==='working')).length===350&&allReceipts.length===sum(completedWeeks,'receiptCount')&&!executed.activeWorkout,'full actual garage cycle exact');
+            check(finalPlan.weeks.every(w=>w.status==='completed')&&allWorkouts.length===16&&allWorkouts.flatMap(w=>w.rows.filter(r=>r.kind==='working')).length===358&&allReceipts.length===sum(completedWeeks,'receiptCount')&&!executed.activeWorkout,'full actual garage cycle exact');
             await session.select(plan.id);await navigateTrainingPage(document,'Home');await idle();
             const terminal=await session.read();check(terminal.status==='training_screen_ready'&&!terminal.view.nextSession&&host.textContent.includes('No remaining workouts')&&same(executed,await store.read()),'terminal garage Home and cold replay');
             await capture('program-gallery-garage-complete');
@@ -3843,7 +3843,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
             const first=await reviewArnold(),rows=readHybridRows([...first.querySelectorAll('[data-reviewed-week-card]')]),roster=readGalleryRoster(first);
             const totals=rows.map(days=>days.reduce((n,d)=>n+d.slots.reduce((m,s)=>m+s.sets,0),0));
             const daySets=rows.map(days=>days.map(d=>d.slots.reduce((n,s)=>n+s.sets,0)));
-            check(rows.length===4&&rows.every(days=>days.map(d=>d.dayId).join(',')==='d1,d2,d3,d4,d5,d6'&&days.every(d=>Number.isFinite(d.minutes)&&d.minutes<=90&&d.slots.length&&d.slots.every(s=>s.sets>=2&&eligible(s.id,d.dayId))))&&same(totals,[111,116,119,119])&&same(daySets,[[14,17,22,13,20,25],[13,19,22,14,22,26],[13,20,24,14,22,26],[13,22,23,13,22,26]])&&same(arnoldBefore,await store.read()),'exact Arnold reviewed topology, productive volume and exercise placement');
+            check(rows.length===4&&rows.every(days=>days.map(d=>d.dayId).join(',')==='d1,d2,d3,d4,d5,d6'&&days.every(d=>Number.isFinite(d.minutes)&&d.minutes<=90&&d.slots.length&&d.slots.every(s=>s.sets>=2&&eligible(s.id,d.dayId))))&&same(totals,[131,133,130,130])&&same(daySets,[[16,25,22,18,25,25],[19,25,22,16,25,26],[16,22,22,19,25,26],[17,21,23,18,25,26]])&&same(arnoldBefore,await store.read()),'exact Arnold reviewed topology, productive volume and exercise placement');
             check([...first.querySelectorAll('[data-reviewed-week-card]')].every(card=>same([...card.querySelectorAll('[data-reviewed-day-intent]')].map(n=>n.dataset.reviewedDayIntent),intents)&&same([...card.querySelectorAll('[data-reviewed-day-intent]')].map(n=>n.querySelector('h4')?.textContent),['Day 1 · Chest + Back','Day 2 · Shoulders + Arms','Day 3 · Legs','Day 4 · Chest + Back','Day 5 · Shoulders + Arms','Day 6 · Legs'])),'named six-day review uses canonical intent, never guessed day names');
             first.querySelector('[data-reviewed-week]')?.setAttribute('open','');first.querySelector('[data-reviewed-week-card]')?.scrollIntoView({block:'center',behavior:'instant'});await capture('program-gallery-arnold-review');
             (await wait(()=>[...first.querySelectorAll('button')].find(b=>b.textContent==='Cancel review'&&!b.disabled),'cancel Arnold review')).click();
@@ -3868,12 +3868,12 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
                 const scope=await wait(()=>host.querySelector('[data-reconstruction-scope]'),'Arnold reconstruction scope');
                 check(scope.querySelector('[data-reconstruction-selected-count]')?.textContent==='4','exact Arnold scope');
                 (await wait(()=>[...scope.querySelectorAll('button')].find(b=>b.textContent===op&&!b.disabled),'mounted Arnold '+op)).click();
-                const expected=op+': verified reconstruction of 4 weeks, 24 sessions and 465 working sets. Exact saved prescriptions and audits match. No changes saved.';
+                const expected=op+': verified reconstruction of 4 weeks, 24 sessions and 524 working sets. Exact saved prescriptions and audits match. No changes saved.';
                 const proof=await wait(()=>[...host.querySelectorAll('[role="status"]')].find(n=>n.textContent===expected),'actual Arnold '+op+' proof');await idle();
                 check(!host.querySelector('[data-settings-review]')&&same(saved,await store.read()),'Arnold reconstruction no writes');proof.scrollIntoView({block:'center',behavior:'instant'});await capture('program-gallery-arnold-'+op.toLowerCase());
                 const result=await controller.reviewPlan({operation:op.toLowerCase(),expectedWorkspaceRevision:saved.revision,sourcePlanId:plan.id,expectedPlanRevision:plan.revision,targetPolicyVersion:plan.policyVersion,construction:recipe.construction,recordConstructionRecipe:true,scopeWeekIds:plan.weeks.map(w=>w.id)});
                 const e=result.evidence;
-                check(result.status==='operation_unchanged'&&e?.kind==='saved_automatic_recipe_reconstructed'&&e.operation===op.toLowerCase()&&e.exactExecutable===true&&e.exactAudit===true&&e.weeks===4&&e.sessions===24&&e.workingSets===465&&same(e.weekIds,plan.weeks.map(w=>w.id))&&same(e.equipment,DEFAULT_BUILDER_EQUIPMENT)&&e.maximumSessionSeconds<=5400&&e.recipeFingerprint===await fingerprint(plan.constructionRecipe)&&same(saved,await store.read()),'independent exact Arnold '+op+' proof');
+                check(result.status==='operation_unchanged'&&e?.kind==='saved_automatic_recipe_reconstructed'&&e.operation===op.toLowerCase()&&e.exactExecutable===true&&e.exactAudit===true&&e.weeks===4&&e.sessions===24&&e.workingSets===524&&same(e.weekIds,plan.weeks.map(w=>w.id))&&same(e.equipment,DEFAULT_BUILDER_EQUIPMENT)&&e.maximumSessionSeconds<=5400&&e.recipeFingerprint===await fingerprint(plan.constructionRecipe)&&same(saved,await store.read()),'independent exact Arnold '+op+' proof');
             }
             // Mounted actual first and second weeks on the exact newly saved plan.
             const gymId='gallery-arnold-home',body=id=>false;
@@ -3977,7 +3977,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
                 completedWeeks.push({week:weekIndex+1,days,workingSets:days.reduce((n,d)=>n+d.workingSets,0),receiptCount:days.reduce((n,d)=>n+d.receiptCount,0),pullupSets:days.reduce((n,d)=>n+d.pullupSets,0),warmupSets:days.reduce((n,d)=>n+d.warmupSets,0),references:days.reduce((n,d)=>n+d.references,0),calibrations:days.reduce((n,d)=>n+d.calibrations,0)});
             }
             const executed=await store.read(),[firstWeek,secondWeek]=completedWeeks;
-            check(firstWeek.workingSets===111&&firstWeek.receiptCount===30&&firstWeek.references===0&&firstWeek.calibrations===30&&same(firstWeek.days.map(d=>d.workingSets),[14,17,22,13,20,25])&&same(firstWeek.days.map(d=>d.receiptCount),[4,5,6,4,5,6]),'exact first-week Arnold source dose and receipts');
+            check(firstWeek.workingSets===131&&firstWeek.receiptCount===32&&firstWeek.references===0&&firstWeek.calibrations===32&&same(firstWeek.days.map(d=>d.workingSets),[16,25,22,18,25,25])&&same(firstWeek.days.map(d=>d.receiptCount),[5,5,6,5,5,6]),'exact first-week Arnold source dose and receipts');
             check(secondWeek.workingSets===116&&same(secondWeek.days.map(d=>d.workingSets),[13,19,22,14,22,26])&&secondWeek.references>0&&secondWeek.references+secondWeek.calibrations===secondWeek.receiptCount&&completedWeeks.every(w=>w.warmupSets===0&&w.pullupSets===0),'actual Arnold second-week progression');
             check(same(executed.finishedWorkouts.slice(0,registered.finishedWorkouts.length),registered.finishedWorkouts)&&registered.plans.filter(p=>p.id!==plan.id).every(p=>same(p,executed.plans.find(q=>q.id===p.id)))&&same(executed.plans.find(p=>p.id===plan.id).constructionRecipe,plan.constructionRecipe),'Arnold unrelated plans and original recipe preserved');
             const finalPlan=executed.plans.find(p=>p.id===plan.id),allWorkouts=executed.finishedWorkouts.filter(w=>w.issuance.planId===plan.id),allReceipts=executed.coachingReceipts.filter(r=>r.planId===plan.id);
@@ -3986,7 +3986,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
             const next=await session.read();check(next.status==='training_screen_ready'&&next.view.nextSession.weekId===plan.weeks[2].id&&next.view.nextSession.session.dayId==='d1'&&same(executed,await store.read()),'exact Arnold next week and cold replay');
             await capture('program-gallery-arnold-week3-next');
             const execution={actual:true,firstTwoWeeksCompleted:true,missingGymRefused:true,overrideRefused:true,unregisteredLoadRefused:true,exactHome:true,exactSameDay:true,exactPhysicalScope:true,latestVerifiedReference:true,newSlotIsolation:true,priorPrescription:true,priorActuals:true,exactStock:true,readOnlyReview:true,exactIssuance:true,originalLogger:true,exactReceipts:true,history:true,coldReplay:true,immutablePredecessors:true,immutablePrescriptions:true,exactNextWeek:true,workouts:12,workingSets:227,totalReceipts:allReceipts.length,exactReferences:secondWeek.references,newCalibrations:secondWeek.calibrations,firstWeek,secondWeek};
-            return {actual:true,exactIdentity:true,setupDisclosure:true,editableChoices:true,exactEquipment:true,barbellCap:true,physicalEligibility:true,directDayCoverage:true,productiveSets:true,timeCap:true,exactTopology:true,highVolumeIntent:true,cancel:true,exactRepeatedReview:true,actualCommit:true,exactRoster:true,canonicalRecipe:true,strictReconstruction:true,coldReplay:true,optimize:true,refresh:true,immutablePredecessors:true,weeks:4,sessions:24,workingSets:465,weeklySets:totals,daySets,execution};
+            return {actual:true,exactIdentity:true,setupDisclosure:true,editableChoices:true,exactEquipment:true,barbellCap:true,physicalEligibility:true,directDayCoverage:true,productiveSets:true,timeCap:true,exactTopology:true,highVolumeIntent:true,cancel:true,exactRepeatedReview:true,actualCommit:true,exactRoster:true,canonicalRecipe:true,strictReconstruction:true,coldReplay:true,optimize:true,refresh:true,immutablePredecessors:true,weeks:4,sessions:24,workingSets:524,weeklySets:totals,daySets,execution};
         })();
         const archiveRecapEvidence={actual:true,verifiedArchive:true,referenceOnly:true,exactEarlierActuals:true,workoutWithheld:true,estimateRetained:true,weeklyTotalsRetained:true,weeklyClaimsWithheld:true,completeCoverageVerified:true,identifiersExcluded:true,actualWorkoutPng:true,actualWeeklyPng:true,discard:true,readOnly:true,archiveRows:1,withheldWorkout:archiveRecapModel.records.withheld,withheldWeekly:archivedOverview.withheldRecordCount};
         const liveSuperDeferredEvidence={actual:true,encryptedRestore:true,removedReuseRefused:true,removedHistoryRetained:true,restoredExactReceipts:true,restoredFreshConsent:true,restoredReview:true,restoredCancel:true,initialStockReview:true,initialUnpaired:true,exactSchedule:true,tamperRefused:true,liveReview:true,liveCancel:true,topologyOnly:true,recovery:true,coldReplay:true,actualReceipts:true,savableSource:true,immutableHistory:true,immutableRoutine:true,immutableGym:true,immutablePlan:true,sets:[3,3],confirmedLoads:[20,25,30]};

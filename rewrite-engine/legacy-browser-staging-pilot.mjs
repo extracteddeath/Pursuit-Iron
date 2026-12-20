@@ -621,7 +621,7 @@ try{
         }finally{await context.close();}
     }else if(process.env.PURSUIT_ARNOLD_CHAIN_FIXTURE){
         let fixture=JSON.parse(await readFile(process.env.PURSUIT_ARNOLD_CHAIN_FIXTURE,'utf8'));
-        const totals=fixture.kind==='advanced'?[142,145,150,156,129,136,142,105,82]:[111,116,119,119],weeks=[];
+        const totals=fixture.kind==='advanced'?[163,163,157,157,163,163,163,107,87]:[131,133,130,130],weeks=[];
         assert.equal(fixture.weekIndex,0);assert.equal(fixture.workspace.finishedWorkouts?.length??0,0);
         for(let i=0;i<totals.length;i++){
             const context=await browser.createBrowserContext(),page=await context.newPage();
@@ -722,7 +722,7 @@ try{
             console.log('M3E_HYBRID_STRENGTH_SIZE_FULL_CYCLE',JSON.stringify(hybridFull));
             const phul=result.phulEvidence;
             for(const field of ['actual','exactIdentity','editableChoices','canonicalReview','earlyAnchors','lateHypertrophy','productiveSets','timeCap','cancel','exactRepeatedReview','actualCommit','exactRoster','canonicalRecipe','strictReconstruction','coldReplay','optimize','refresh','immutablePredecessors'])assert.equal(phul?.[field],true,'PHUL '+field);
-            assert.equal(phul.weeks,4);assert.equal(phul.sessions,16);assert.equal(phul.workingSets,336);assert.deepEqual(phul.weeklySets,[80,84,86,86]);
+            assert.equal(phul.weeks,4);assert.equal(phul.sessions,16);assert.equal(phul.workingSets,357);assert.deepEqual(phul.weeklySets,[87,90,90,90]);
             console.log('M3E_PHUL_GALLERY_COMMIT',JSON.stringify(phul));
             const phulExecution=result.phulExecutionEvidence;
             for(const field of ['actual','missingGymRefused','physicalStock','overrideRefused','unregisteredRefused','exactHome','primaryStrength','secondaryStrength','realWarmups','lateHypertrophy','independentDays','readOnlyReview','exactIssuance','originalLogger','coldActiveReplay','actualCompletion','exactReceipts','history','immutablePredecessors','coldReplay'])assert.equal(phulExecution?.[field],true,'PHUL actual execution '+field);
@@ -738,7 +738,7 @@ try{
             console.log('M3E_PHUL_GALLERY_FULL_CYCLE',JSON.stringify(result.phulFullCycleEvidence));
             const bands=result.bandsEvidence;
             for(const field of ['actual','setupDisclosure','exactPhysicalEligibility','exactExclusions','floorBridge','exactIdentity','editableChoices','exactEquipment','usesBodyweight','usesBands','productiveSets','timeCap','cancel','exactRepeatedReview','actualCommit','exactRoster','canonicalRecipe','strictReconstruction','coldReplay','optimize','refresh','immutablePredecessors'])assert.equal(bands?.[field],true,'Bodyweight & Bands gallery '+field);
-            assert.equal(bands.weeks,4);assert.equal(bands.sessions,12);assert.equal(bands.workingSets,258);assert.deepEqual(bands.weeklySets,[63,63,65,67]);
+            assert.equal(bands.weeks,4);assert.equal(bands.sessions,12);assert.equal(bands.workingSets,293);assert.deepEqual(bands.weeklySets,[74,74,73,72]);
             console.log('M3E_BODYWEIGHT_BANDS_GALLERY_COMMIT',JSON.stringify(bands));
             const bandsExecution=result.bandsExecutionEvidence;
             for(const field of ['actual','missingGymRefused','physicalStock','overrideRefused','positiveBodyweightRefused','zeroBandRefused','unregisteredBandRefused','exactHome','independentDays','visibleLoadConvention','readOnlyReview','exactIssuance','originalLogger','coldActiveReplay','actualCompletion','exactReceipts','history','immutablePredecessors','coldReplay'])assert.equal(bandsExecution?.[field],true,'mixed execution '+field);
@@ -755,7 +755,7 @@ try{
             console.log('M3E_BODYWEIGHT_BANDS_GALLERY_FULL_CYCLE',JSON.stringify(bandsFull));
             const garage=result.garageEvidence;
             for(const field of ['actual','exactIdentity','setupDisclosure','editableChoices','exactEquipment','exactExclusions','physicalEligibility','pullupWork','productiveSets','timeCap','exactAnchors','lateHypertrophy','cancel','exactRepeatedReview','actualCommit','exactRoster','canonicalRecipe','strictReconstruction','coldReplay','optimize','refresh','immutablePredecessors'])assert.equal(garage?.[field],true,'Garage Gym gallery '+field);
-            assert.equal(garage.weeks,4);assert.equal(garage.sessions,16);assert.equal(garage.workingSets,350);assert.deepEqual(garage.weeklySets,[85,88,88,89]);assert.deepEqual(garage.pullupWeeks,[4,4,4,4]);
+            assert.equal(garage.weeks,4);assert.equal(garage.sessions,16);assert.equal(garage.workingSets,358);assert.deepEqual(garage.weeklySets,[88,90,90,90]);assert.deepEqual(garage.pullupWeeks,[4,4,4,4]);
             console.log('M3E_GARAGE_GYM_GALLERY_COMMIT',JSON.stringify(garage));
             const garageExecution=garage.execution;
             for(const field of ['actual','missingGymRefused','physicalStock','overrideRefused','positivePullupRefused','exactHome','earlyStrength','realWarmups','lateHypertrophy','readOnlyReview','exactIssuance','originalLogger','coldActiveReplay','actualCompletion','exactReceipts','history','immutablePredecessors','coldReplay','exactSameDay','exactPhysicalScope','priorActualDisclosure','newSlotIsolation'])assert.equal(garageExecution?.[field],true,'Garage actual execution '+field);
@@ -765,7 +765,7 @@ try{
             console.log('M3E_GARAGE_GYM_GALLERY_EXECUTION_PROGRESSION',JSON.stringify(garageExecution));
             const garageFull=garage.fullCycle;
             for(const field of ['actual','allWeeksCompleted','exactSameDay','exactPhysicalScope','latestVerifiedReference','newSlotIsolation','zeroBodyweight','registeredStock','exactReceipts','exactWarmupReceipts','coldReplay','immutablePredecessors','immutablePrescriptions','terminalCalendar'])assert.equal(garageFull?.[field],true,'Garage full cycle '+field);
-            assert.equal(garageFull.workouts,16);assert.equal(garageFull.workingSets,350);assert.equal(garageFull.warmupSets,24);assert.equal(garageFull.pullupSets,16);assert.equal(garageFull.additionalWorkouts,8);assert.equal(garageFull.additionalSets,177);assert.deepEqual(garageFull.finalWeeks.map(w=>w.workingSets),[88,89]);assert.ok(garageFull.exactReferences>0);
+            assert.equal(garageFull.workouts,16);assert.equal(garageFull.workingSets,358);assert.equal(garageFull.warmupSets,24);assert.equal(garageFull.pullupSets,16);assert.equal(garageFull.additionalWorkouts,8);assert.equal(garageFull.additionalSets,177);assert.deepEqual(garageFull.finalWeeks.map(w=>w.workingSets),[88,89]);assert.ok(garageFull.exactReferences>0);
             console.log('M3E_GARAGE_GYM_GALLERY_FULL_CYCLE',JSON.stringify(garageFull));
             const twoDay=result.twoDayEvidence;
             for(const field of ['actual','exactIdentity','setupDisclosure','editableChoices','exactEquipment','exactExclusions','physicalEligibility','wholeBodyDirectCoverage','productiveSets','timeCap','exactTopology','minimalistIntent','cancel','exactRepeatedReview','actualCommit','exactRoster','canonicalRecipe','strictReconstruction','coldReplay','optimize','refresh','immutablePredecessors'])assert.equal(twoDay?.[field],true,'Two-day gallery '+field);
@@ -777,11 +777,11 @@ try{
             console.log('M3E_TWO_DAY_DUMBBELL_GALLERY_FULL_CYCLE',JSON.stringify(twoFull));
             const arnold=result.arnoldEvidence;
             for(const field of ['actual','exactIdentity','setupDisclosure','editableChoices','exactEquipment','barbellCap','physicalEligibility','directDayCoverage','productiveSets','timeCap','exactTopology','highVolumeIntent','cancel','exactRepeatedReview','actualCommit','exactRoster','canonicalRecipe','strictReconstruction','coldReplay','optimize','refresh','immutablePredecessors'])assert.equal(arnold?.[field],true,'Arnold gallery '+field);
-            assert.equal(arnold.weeks,4);assert.equal(arnold.sessions,24);assert.equal(arnold.workingSets,465);assert.deepEqual(arnold.weeklySets,[111,116,119,119]);assert.deepEqual(arnold.daySets,[[14,17,22,13,20,25],[13,19,22,14,22,26],[13,20,24,14,22,26],[13,22,23,13,22,26]]);
+            assert.equal(arnold.weeks,4);assert.equal(arnold.sessions,24);assert.equal(arnold.workingSets,524);assert.deepEqual(arnold.weeklySets,[131,133,130,130]);assert.deepEqual(arnold.daySets,[[16,25,22,18,25,25],[19,25,22,16,25,26],[16,22,22,19,25,26],[17,21,23,18,25,26]]);
             console.log('M3E_ARNOLD_GALLERY_COMMIT',JSON.stringify(arnold));
             const arnoldExecution=arnold.execution;
             for(const field of ['actual','firstTwoWeeksCompleted','missingGymRefused','overrideRefused','unregisteredLoadRefused','exactHome','exactSameDay','exactPhysicalScope','latestVerifiedReference','newSlotIsolation','priorPrescription','priorActuals','exactStock','readOnlyReview','exactIssuance','originalLogger','exactReceipts','history','coldReplay','immutablePredecessors','immutablePrescriptions','exactNextWeek'])assert.equal(arnoldExecution?.[field],true,'Arnold mounted execution '+field);
-            assert.equal(arnoldExecution.workouts,12);assert.equal(arnoldExecution.workingSets,227);assert.equal(arnoldExecution.firstWeek.receiptCount,30);assert.equal(arnoldExecution.firstWeek.workingSets,111);assert.equal(arnoldExecution.secondWeek.workingSets,116);assert.ok(arnoldExecution.exactReferences>0);
+            assert.equal(arnoldExecution.workouts,12);assert.equal(arnoldExecution.workingSets,264);assert.equal(arnoldExecution.firstWeek.receiptCount,30);assert.equal(arnoldExecution.firstWeek.workingSets,111);assert.equal(arnoldExecution.secondWeek.workingSets,116);assert.ok(arnoldExecution.exactReferences>0);
             console.log('M3E_ARNOLD_GALLERY_EXECUTION_PROGRESSION',JSON.stringify(arnoldExecution));
             const empty=result.emptyEvidence;
             for(const field of ['actual','zeroIssuance','clocked','coldResume','finishDisabled','discardCancel','discardNoHistory','firstAddition','originalLogger','completion','immutableActuals'])assert.equal(empty?.[field],true,'empty Freestyle '+field);

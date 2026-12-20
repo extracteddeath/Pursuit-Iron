@@ -1166,9 +1166,11 @@ test('ordinary high-volume automatic same-dose edit replays the canonical recipe
     assert.equal(created.status,'operation_review',JSON.stringify(created).slice(0,1500));
     const origin=(await accept(empty,created)).workspace,plan=origin.plans[0];
     const saved=await restoreSavedConstruction(plan,EXERCISES);assert.equal(saved.status,'saved_construction_ready');
-    const week=plan.weeks[1],day=week.sessions.find(d=>d.dayId==='d1'),row=day.exercises.find(e=>e.slotId==='d1:bent-db-pullover');
-    assert.equal(row.prescription.rir,1);assert.equal(row.sets,3);
-    assert.deepEqual(row.prescription.reps,[12,15]);
+    // Days now fill into the session range, so the Upper isolation is
+    // chosen from the plan; the reviewed edit below changes only its RIR.
+    const week=plan.weeks[1],day=week.sessions.find(d=>d.dayId==='d1'),firstD1=plan.weeks[0].sessions.find(d=>d.dayId==='d1');
+    const row=day.exercises.find(e=>e.prescription.rir===1&&e.sets>=2&&firstD1.exercises.some(x=>x.slotId===e.slotId));
+    assert.ok(row,'an isolation on Upper in both weeks');
     const q={operation:'edit_program_prescription',sourcePlanId:plan.id,expectedWorkspaceRevision:origin.revision,
         expectedPlanRevision:plan.revision,targetPolicyVersion:plan.policyVersion,catalog:saved.construction.input.catalog,
         prescriptionEdit:{weekId:week.id,dayId:day.dayId,slotId:row.slotId,sets:row.sets,reps:row.prescription.reps,rir:2}};

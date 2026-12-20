@@ -383,7 +383,7 @@ export async function runAdvancedCustomJourney(scenario,{stopAt=null}={}){
             weeklySets:next.audit.workingSets,stableRoster:true,noSingleSetAccessories:true,timeCaps:true}));
         if(composed){
             const {EXERCISES}=await import('../../modules/next-engine/exercise-db.js');
-            assert.equal(next.audit.workingSets,scenario==='composed'?83:80);
+            assert.equal(next.audit.workingSets,scenario==='composed'?105:80);
             assert.ok(next.sessions.flatMap(s=>s.exercises).every(e=>e.sets>=2&&e.sets<=3));
             for(const day of next.sessions)for(const [muscle,cap] of Object.entries(q.directSessionCaps))
                 assert.ok(day.exercises.reduce((n,e)=>n+(EXERCISES.find(x=>x.id===e.exerciseId)?.muscles[muscle]?.credit===1?e.sets:0),0)<=cap);

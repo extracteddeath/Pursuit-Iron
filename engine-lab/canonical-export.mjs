@@ -19,7 +19,10 @@ const walk = directory => fs.readdirSync(path.join(root, directory), { withFileT
     const file = path.posix.join(directory, entry.name);
     return entry.isDirectory() ? walk(file) : [file];
 });
-const moduleFiles = walk('modules').filter(f => f.endsWith('.js'));
+// The canonical catalog can import a shared rewrite-engine definition
+// (catalog-revision.mjs); such files join the closure only when reached.
+const moduleFiles = [...walk('modules').filter(f => f.endsWith('.js')),
+    ...walk('rewrite-engine').filter(f => f.endsWith('.mjs') && !f.endsWith('.test.mjs'))];
 const moduleSet = new Set(moduleFiles);
 const engineRoot = 'modules/engine-api.js';
 function resolveRelative(from, specifier) {

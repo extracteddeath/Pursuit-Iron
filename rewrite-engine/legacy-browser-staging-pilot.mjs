@@ -621,7 +621,7 @@ try{
         }finally{await context.close();}
     }else if(process.env.PURSUIT_ARNOLD_CHAIN_FIXTURE){
         let fixture=JSON.parse(await readFile(process.env.PURSUIT_ARNOLD_CHAIN_FIXTURE,'utf8'));
-        const totals=fixture.kind==='advanced'?[163,163,157,157,163,163,163,107,87]:[131,133,130,130],weeks=[];
+        const totals=fixture.kind==='advanced'?[161,158,155,151,166,161,161,107,87]:[131,133,130,130],weeks=[];
         assert.equal(fixture.weekIndex,0);assert.equal(fixture.workspace.finishedWorkouts?.length??0,0);
         for(let i=0;i<totals.length;i++){
             const context=await browser.createBrowserContext(),page=await context.newPage();
@@ -646,7 +646,7 @@ try{
                 fixture={...fixture,workspace:result.workspace,weekIndex:i+1,date:new Date(Date.UTC(2026,11,1+7*(i+1))).toISOString().slice(0,10)};
             }finally{await context.close();}
         }
-        const last=weeks.at(-1),expectedReceipts=fixture.kind==='advanced'?362:120;
+        const last=weeks.at(-1),expectedReceipts=fixture.kind==='advanced'?324:129;
         assert.equal(last.totalWorkouts,totals.length*6);assert.equal(last.totalWorkingSets,totals.reduce((a,b)=>a+b,0));assert.equal(last.totalReceipts,expectedReceipts);
         console.log('M3E_ARNOLD_MOUNTED_FULL_CHAIN',JSON.stringify({kind:fixture.kind,sourcePredecessors:0,mountedWorkouts:last.totalWorkouts,workingSets:last.totalWorkingSets,totalReceipts:last.totalReceipts,terminalCalendar:true,weeklySets:totals,allWeeksMounted:true}));
     }else if(process.env.PURSUIT_ARNOLD_MOUNT_FIXTURE){

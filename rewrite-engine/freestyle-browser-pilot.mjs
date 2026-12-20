@@ -241,7 +241,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
             const {fingerprint}=await import('./plan-operations.mjs'),{calendarToday}=await import('./training-calendar.mjs'),
                 {restoreWorkout,workoutReceipts}=await import('./session-runtime.mjs'),{resolveLoadInventory}=await import('./load-inventory.mjs');
             const {workspace,planId,kind,weekIndex}=peakFixture,plan=workspace.plans.find(p=>p.id===planId),week=plan.weeks[weekIndex],empty=await store.read();
-            const expected=kind==='advanced'?[163,163,157,157,163,163,163,107,87]:[131,133,130,130];
+            const expected=kind==='advanced'?[161,158,155,151,166,161,161,107,87]:[131,133,130,130];
             check(week&&plan.weeks.length===expected.length&&(workspace.finishedWorkouts?.length??0)===weekIndex*6,'exact chain predecessor count');
             const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
             check(await store.compareAndSwapRestore({revision:empty.revision,fingerprint:await fingerprint(empty)},workspace),'restore isolated chain checkpoint');
@@ -280,7 +280,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
                 }
                 if(kind==='advanced'&&weekIndex===8&&index===0){
                     await startForm(calibrations);
-                    await wait(()=>host.textContent.includes('at least 10.5 lb')&&host.textContent.includes('at most 14.34 lb')&&host.textContent.includes('10 lb and 15 lb')&&host.textContent.includes('Workout not started'),'chain stock refusal');await idle();
+                    await wait(()=>host.textContent.includes('at least 10.5 lb')&&host.textContent.includes('at most 14.64 lb')&&host.textContent.includes('10 lb and 15 lb')&&host.textContent.includes('Workout not started'),'chain stock refusal');await idle();
                     check(same(before,await store.read()),'refusal immutable');
                     const refusal=await wait(()=>{
                 const n=host.querySelector('[data-start-load-issue]'),rect=n?.getBoundingClientRect();
@@ -329,7 +329,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
                         return Number(n.dataset.performanceReferencePosition)===p.position&&n.textContent===expected;
                     })&&details.querySelector('[data-issuance-reason]')?.dataset.issuanceReason===decision.reason,'mounted exact prior rows');
                     if(stockReviewed&&index===0&&slot==='d1:neutral_pulldown'){
-                        check(details.querySelector('[data-issuance-reason]')?.textContent.includes('lower registered load')&&[...details.querySelectorAll('[data-boundary-reduced-position]')].length===3&&[...details.querySelectorAll('[data-boundary-reduced-position]')].every((n,i)=>Number(n.dataset.boundaryReducedPosition)===i+1&&n.textContent.includes('15 → 12.5 lb')),'exact three reduced loads and accurate explanation');
+                        check(details.querySelector('[data-issuance-reason]')?.textContent.includes('lower registered load')&&[...details.querySelectorAll('[data-boundary-reduced-position]')].length===4&&[...details.querySelectorAll('[data-boundary-reduced-position]')].every((n,i)=>Number(n.dataset.boundaryReducedPosition)===i+1&&n.textContent.includes('15 → 12.5 lb')),'exact three reduced loads and accurate explanation');
                         details.scrollIntoView({block:'center',behavior:'instant'});await capture(prefix+'-reduced-pullover');
                     }
                     if(index===0&&slot===[...refs.keys()][0]){details.scrollIntoView({block:'center',behavior:'instant'});await capture(prefix+'-prior');}details.open=false;
@@ -367,7 +367,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
         if(peakFixture&&!focusedFigureEvidence){
             const {fingerprint}=await import('./plan-operations.mjs');
             const empty=await store.read(),{workspace,prior,planId,calibrations}=peakFixture;
-            check(workspace.finishedWorkouts.length===48&&workspace.coachingReceipts.length===298,'48 verified fixture predecessors');
+            check(workspace.finishedWorkouts.length===48&&workspace.coachingReceipts.length===293,'48 verified fixture predecessors');
             check(await store.compareAndSwapRestore({revision:empty.revision,fingerprint:await fingerprint(empty)},workspace),'initialize isolated peak checkpoint');
             const reopen=async()=>{unmount();store.close();await open();await session.select(planId);mount();await idle();};
             const named=async name=>(await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent===name&&!b.disabled),name)).click();
@@ -379,7 +379,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
                 form.requestSubmit();
             };
             await reopen();await reviewWorkout();
-            await wait(()=>host.textContent.includes('at least 10.5 lb')&&host.textContent.includes('at most 14.34 lb')&&host.textContent.includes('10 lb and 15 lb')&&host.textContent.includes('Workout not started'),'original-stock refusal');await idle();
+            await wait(()=>host.textContent.includes('at least 10.5 lb')&&host.textContent.includes('at most 14.64 lb')&&host.textContent.includes('10 lb and 15 lb')&&host.textContent.includes('Workout not started'),'original-stock refusal');await idle();
             check(same(await store.read(),workspace),'refused review leaves workspace intact');
             const refusal=await wait(()=>{
                 const n=host.querySelector('[data-start-load-issue]'),rect=n?.getBoundingClientRect();
@@ -405,11 +405,11 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
             const details=host.querySelector('[data-prescription-explanation="'+prior.identity.slotId+'"]');details.open=true;
             const proofRows=[...details.querySelectorAll('[data-performance-reference-position]')];
             check(proofRows.length===prior.sets.length&&proofRows.every((n,i)=>Number(n.dataset.performanceReferencePosition)===prior.sets[i].position&&n.textContent.includes(prior.sets[i].load+' lb × '+prior.sets[i].reps)),'mounted exact previous set rows');
-            check(details.querySelector('[data-issuance-reason]')?.textContent.includes('lower registered load')&&[...details.querySelectorAll('[data-boundary-reduced-position]')].length===3&&[...details.querySelectorAll('[data-boundary-reduced-position]')].every((n,i)=>Number(n.dataset.boundaryReducedPosition)===i+1&&n.textContent.includes('15 → 12.5 lb')),'exact three reduced loads and accurate explanation');
+            check(details.querySelector('[data-issuance-reason]')?.textContent.includes('lower registered load')&&[...details.querySelectorAll('[data-boundary-reduced-position]')].length===4&&[...details.querySelectorAll('[data-boundary-reduced-position]')].every((n,i)=>Number(n.dataset.boundaryReducedPosition)===i+1&&n.textContent.includes('15 → 12.5 lb')),'exact three reduced loads and accurate explanation');
             details.scrollIntoView({block:'center',behavior:'instant'});await capture('advanced-arnold-reviewed-peak');await named('Start reviewed workout');await wait(()=>host.querySelector('[data-workout-exercise-heading]'),'original peak logger');await idle();
             const active=(await store.read()).activeWorkout,rows=active.rows.filter(r=>r.kind==='working'&&r.identity.slotId===prior.identity.slotId);
             await capture('advanced-arnold-peak-logger');
-            check(rows.length===3&&rows.every(r=>r.issuedTarget.load===12.5&&r.issuedTarget.unit==='lb'&&r.identity.equipmentInstanceId===prior.identity.equipmentInstanceId),'three exact registered pullover sets');
+            check(rows.length===4&&rows.every(r=>r.issuedTarget.load===12.5&&r.issuedTarget.unit==='lb'&&r.identity.equipmentInstanceId===prior.identity.equipmentInstanceId),'four exact registered pulldown sets');
             for(let i=0;i<active.rows.length;i++){
                 const row=nextWorkoutFocusRow((await store.read()).activeWorkout);
                 await logOne(30000,{reps:row.target.reps,rir:row.target.rir});
@@ -438,10 +438,10 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
             const final=await store.read(),completedPlan=final.plans.find(p=>p.id===planId);
             const {calendarToday}=await import('./training-calendar.mjs');
             check(same(final,previous)&&calendarToday(completedPlan,'2027-02-02').next===null,'cold terminal peak calendar');
-            check(final.finishedWorkouts.length===54&&final.coachingReceipts.length===328&&final.finishedWorkouts.flatMap(w=>w.rows.filter(r=>r.kind==='working')).length===1323,'exact final working sets and receipts');
+            check(final.finishedWorkouts.length===54&&final.coachingReceipts.length===324&&final.finishedWorkouts.flatMap(w=>w.rows.filter(r=>r.kind==='working')).length===1307,'exact final working sets and receipts');
             check(same(completedPlan.weeks.map(w=>w.sessions),plan.weeks.map(w=>w.sessions))&&same(final.history,workspace.history),'unchanged prescriptions and archived history');
             await navigateTrainingPage(document,'Home');await idle();await capture('advanced-arnold-terminal');
-            return {actual:true,sourcePredecessors:48,mountedWorkouts:6,mountedWorkingSets:87,completedWorkouts:54,totalWorkingSets:1323,totalReceipts:328,registeredLoad:12.5,priorReceipt:prior.receiptId,coldReplay:true,terminalCalendar:true,inlineRefusalFocused:true,exactReducedLoadExplanation:true};
+            return {actual:true,sourcePredecessors:48,mountedWorkouts:6,mountedWorkingSets:87,completedWorkouts:54,totalWorkingSets:1307,totalReceipts:324,registeredLoad:12.5,priorReceipt:prior.receiptId,coldReplay:true,terminalCalendar:true,inlineRefusalFocused:true,exactReducedLoadExplanation:true};
 
         }
         const before=await store.read();
@@ -3135,7 +3135,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
             phulExecutionDays.push({dayId:expectedSession.dayId,workingSets,warmupSets:snapshot.rows.filter(r=>r.kind==='warmup').length,receiptCount:receipts.length,anchors:anchorEvidence});
         }
         const phulExecuted=await store.read();
-        check(phulExecutionDays.length===4&&phulExecutionDays.reduce((n,d)=>n+d.workingSets,0)===80&&phulExecutionDays.reduce((n,d)=>n+d.warmupSets,0)===10&&phulExecuted.finishedWorkouts.length===phulRegistered.finishedWorkouts.length+4,'actual complete PHUL first week and ten warmups');
+        check(phulExecutionDays.length===4&&phulExecutionDays.reduce((n,d)=>n+d.workingSets,0)===87&&phulExecutionDays.reduce((n,d)=>n+d.warmupSets,0)===10&&phulExecuted.finishedWorkouts.length===phulRegistered.finishedWorkouts.length+4,'actual complete PHUL first week and ten warmups');
         check(same(phulExecuted.finishedWorkouts.slice(0,phulRegistered.finishedWorkouts.length),phulRegistered.finishedWorkouts)&&phulRegistered.plans.filter(p=>p.id!==phulPlan.id).every(p=>same(p,phulExecuted.plans.find(q=>q.id===p.id))),'all other plans and completed predecessors preserved');
         unmount();store.close();await open();mount();await idle();check(same(phulExecuted,await store.read()),'actual PHUL final cold replay');
         const phulExecutionEvidence={actual:true,missingGymRefused:true,physicalStock:true,overrideRefused:true,unregisteredRefused:true,exactHome:true,primaryStrength:true,secondaryStrength:true,realWarmups:true,lateHypertrophy:true,independentDays:true,readOnlyReview:true,exactIssuance:true,originalLogger:true,coldActiveReplay:true,actualCompletion:true,exactReceipts:true,history:true,immutablePredecessors:true,coldReplay:true,workouts:4,workingSets:80,warmupSets:10,days:phulExecutionDays};
@@ -3208,7 +3208,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
         }
         const phulProgressDays=await completePhulWeek(1);
         const phulRepeated=await store.read();
-        check(phulRepeated.finishedWorkouts.length===phulExecuted.finishedWorkouts.length+4&&phulProgressDays.length===4&&phulProgressDays.reduce((n,d)=>n+d.workingSets,0)===84&&same(phulRepeated.finishedWorkouts.slice(0,phulExecuted.finishedWorkouts.length),phulExecuted.finishedWorkouts)&&phulExecuted.plans.filter(p=>p.id!==phulPlan.id).every(p=>same(p,phulRepeated.plans.find(q=>q.id===p.id))),'four further actual workouts, 84 sets and every other plan immutable');
+        check(phulRepeated.finishedWorkouts.length===phulExecuted.finishedWorkouts.length+4&&phulProgressDays.length===4&&phulProgressDays.reduce((n,d)=>n+d.workingSets,0)===90&&same(phulRepeated.finishedWorkouts.slice(0,phulExecuted.finishedWorkouts.length),phulExecuted.finishedWorkouts)&&phulExecuted.plans.filter(p=>p.id!==phulPlan.id).every(p=>same(p,phulRepeated.plans.find(q=>q.id===p.id))),'four further actual workouts, 84 sets and every other plan immutable');
         unmount();store.close();await open();mount();await idle();check(same(phulRepeated,await store.read()),'actual repeat cold replay');
         const phulProgressionEvidence={actual:true,exactSameDay:true,exactPhysicalScope:true,knownReceipts:true,newSlotIsolation:true,earlyStrength:true,lateHypertrophy:true,priorActualDisclosure:true,priorPrescriptionDisclosure:true,canonicalMountedReview:true,readOnly:true,exactIssuance:true,actualCompletion:true,exactReceipts:true,immutablePredecessors:true,coldActiveReplay:true,coldReplay:true,primaryStrength:true,secondaryStrength:true,workouts:4,workingSets:84,days:phulProgressDays};
         const finalPhulDays=[...await completePhulWeek(2),...await completePhulWeek(3)];

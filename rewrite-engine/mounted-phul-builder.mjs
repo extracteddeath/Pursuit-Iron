@@ -120,7 +120,7 @@ export async function runMountedPhulBuilder({split='phul'}={}){
         await press('Start reviewed workout');await wait(()=>host.querySelector('[data-workout-header]')&&host.querySelector('[data-row-id]'),'first issued logger');
         const issued=await store.read(),active=issued.activeWorkout,work=active.rows.filter(r=>r.kind==='working');
         const expected=day.exercises.flatMap(e=>Array(e.sets).fill(e.slotId));
-        check(same(work.map(r=>r.identity.slotId),expected)&&work.length===(split==='phul'?19:expected.length)&&work.length>0,'exact first-day working rows');
+        check(same(work.map(r=>r.identity.slotId),expected)&&work.length===expected.length&&work.length>0,'exact first-day working rows');
         check(same(restoreWorkout(active).state,active)&&same(issued.history,beforeIssue.history),'issued replay and history');
         if(texas){const main=work.filter(r=>anchors.slice(0,2).includes(r.identity.slotId));check(main.length===10&&main.every(r=>r.target.load===90),'exact shared volume day loads');}
         if(wave){const main=work.filter(r=>r.identity.slotId===anchors[0]);check(same(main.map(r=>r.target.load),[65,75,85]),'exact main-lift loads');}

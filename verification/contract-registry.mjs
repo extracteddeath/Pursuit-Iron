@@ -328,6 +328,13 @@ export const browserShards = Object.freeze({
         'm219-ui-integration-browser-test.mjs',
         'm222-custom-program-parity-browser-test.mjs',
         'm225-percentage-workout-browser-test.mjs'
+    ]),
+    // Definitive UI (ui-next) boards on the real session. ui-next is not in
+    // the release graph yet; iron-functional-completion runs these.
+    'definitive-ui': Object.freeze([
+        'm3e-builder-intent-browser-test.mjs',
+        'm3e-data-board-csv-browser-test.mjs',
+        'm3e-recap-history-browser-test.mjs'
     ])
 });
 

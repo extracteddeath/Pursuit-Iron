@@ -50,8 +50,8 @@ window.__pursuitMounted=false;
   // Paint the last chosen theme before the app bundle parses. This cache contains presentation
   // tokens only; the authoritative theme still comes from wpb:v1 after normal storage recovery.
   try{var bt=JSON.parse(localStorage.getItem('wpb:boot-theme')||'null');if(bt&&bt.bg){var rs=document.documentElement.style;rs.setProperty('--boot-bg',bt.bg);rs.setProperty('--boot-fg',bt.text||'#F5F0E8');rs.setProperty('--boot-muted',bt.muted||bt.text||'#A29EA8');rs.setProperty('--boot-accent',bt.accent||bt.text||'#F5F0E8');rs.setProperty('--boot-on-accent',bt.onAccent||bt.bg);document.documentElement.style.colorScheme=bt.base==='light'?'light':'dark';}}catch(_){}
-  function record(message,source){try{var k='wpb:release-diag',rows=JSON.parse(localStorage.getItem(k)||'[]');if(!Array.isArray(rows))rows=[];rows.push({at:Date.now(),event:'startup_failure',source:source||'bootstrap',reason:String(message||'Unknown error').slice(0,180),build:'1112'});localStorage.setItem(k,JSON.stringify(rows.slice(-40)));}catch(_){}}
-  function bootHealth(ok){try{var k='wpb:boot-health',build='1112',v=JSON.parse(localStorage.getItem(k)||'{}');if(!v||typeof v!=='object')v={};var attempts=(v.build===build?Number(v.attempts||0):0);localStorage.setItem(k,JSON.stringify(ok?{build:build,attempts:0,lastOk:Date.now()}:{build:build,attempts:attempts+1,lastAttempt:Date.now()}));}catch(_){}}
+  function record(message,source){try{var k='wpb:release-diag',rows=JSON.parse(localStorage.getItem(k)||'[]');if(!Array.isArray(rows))rows=[];rows.push({at:Date.now(),event:'startup_failure',source:source||'bootstrap',reason:String(message||'Unknown error').slice(0,180),build:'1113'});localStorage.setItem(k,JSON.stringify(rows.slice(-40)));}catch(_){}}
+  function bootHealth(ok){try{var k='wpb:boot-health',build='1113',v=JSON.parse(localStorage.getItem(k)||'{}');if(!v||typeof v!=='object')v={};var attempts=(v.build===build?Number(v.attempts||0):0);localStorage.setItem(k,JSON.stringify(ok?{build:build,attempts:0,lastOk:Date.now()}:{build:build,attempts:attempts+1,lastAttempt:Date.now()}));}catch(_){}}
   bootHealth(false);
   function status(message,color){if(window.__pursuitMounted)return;var el=document.getElementById('pursuit-startup-status');if(!el)return;el.textContent=message;if(color)el.style.color=color;el.style.opacity='1';}
   function recoveryActions(){var host=document.getElementById('pursuit-startup');if(!host||host.querySelector('[data-boot-recovery]'))return;var wrap=document.createElement('div');wrap.setAttribute('data-boot-recovery','1');wrap.className='pursuit-boot-actions';var reload=document.createElement('button');reload.textContent='Reload';reload.className='pursuit-boot-button pursuit-boot-button--primary';reload.onclick=function(){location.reload();};var safe=document.createElement('button');safe.textContent='Safe start';safe.className='pursuit-boot-button pursuit-boot-button--secondary';safe.onclick=function(){try{sessionStorage.setItem('wpb:safe-start','1');}catch(_){}location.reload();};wrap.appendChild(reload);wrap.appendChild(safe);var inner=host.firstElementChild||host;inner.appendChild(wrap);}
@@ -77,10 +77,49 @@ window.__pursuitMounted=false;
     <link rel="modulepreload" href="./vendor/lucide-react.js">
     <link rel="modulepreload" href="./modules/ui-choice-navigation.js">
     <link rel="modulepreload" href="./modules/presentation-theme.js">
+    <link rel="modulepreload" href="./modules/m3e-foundation.js">
     <link rel="modulepreload" href="./rewrite-engine/browser-training-entry.mjs">
     <link rel="modulepreload" href="./rewrite-engine/browser-training-bootstrap.mjs">
     <link rel="modulepreload" href="./rewrite-engine/browser-engine-authority.mjs">
     <link rel="modulepreload" href="./rewrite-engine/plan-operations.mjs">
+    <link rel="modulepreload" href="./rewrite-engine/future-exercise-intent.mjs">
+    <link rel="modulepreload" href="./rewrite-engine/automatic-topologies.mjs">
+    <link rel="modulepreload" href="./rewrite-engine/gym-registry.mjs">
+    <link rel="modulepreload" href="./rewrite-engine/manual-workout-context.mjs">
+    <link rel="modulepreload" href="./rewrite-engine/load-inventory.mjs">
+    <link rel="modulepreload" href="./rewrite-engine/session-runtime.mjs">
+    <link rel="modulepreload" href="./rewrite-engine/same-workout-percentage.mjs">
+    <link rel="modulepreload" href="./rewrite-engine/percentage-prescription.mjs">
+    <link rel="modulepreload" href="./rewrite-engine/strength-loading.mjs">
+    <link rel="modulepreload" href="./rewrite-engine/load-transition.mjs">
+    <link rel="modulepreload" href="./rewrite-engine/workout-clock.mjs">
+    <link rel="modulepreload" href="./rewrite-engine/warmup-policy.mjs">
+    <link rel="modulepreload" href="./rewrite-engine/mixed-equipment-receipts.mjs">
+    <link rel="modulepreload" href="./rewrite-engine/custom-exercise-catalog.mjs">
+    <link rel="modulepreload" href="./modules/next-engine/exercise-db.js">
+    <link rel="modulepreload" href="./modules/next-engine/extended-exercise-catalog.js">
+    <link rel="modulepreload" href="./rewrite-engine/catalog-revision.mjs">
+    <link rel="modulepreload" href="./rewrite-engine/training-profile.mjs">
+    <link rel="modulepreload" href="./rewrite-engine/independent-exercise-definition.mjs">
+    <link rel="modulepreload" href="./rewrite-engine/pair-policy.mjs">
+    <link rel="modulepreload" href="./rewrite-engine/prescription-policy.mjs">
+    <link rel="modulepreload" href="./rewrite-engine/strength-intensity-curve.mjs">
+    <link rel="modulepreload" href="./rewrite-engine/strength-scheme.mjs">
+    <link rel="modulepreload" href="./rewrite-engine/rep-flex.mjs">
+    <link rel="modulepreload" href="./rewrite-engine/technique-policy.mjs">
+    <link rel="modulepreload" href="./rewrite-engine/progression-selection.mjs">
+    <link rel="modulepreload" href="./rewrite-engine/equipment-switch.mjs">
+    <link rel="modulepreload" href="./rewrite-engine/double-progression.mjs">
+    <link rel="modulepreload" href="./rewrite-engine/phase-load-continuity.mjs">
+    <link rel="modulepreload" href="./rewrite-engine/legacy-percentage-issuance-contract.mjs">
+    <link rel="modulepreload" href="./rewrite-engine/legacy-advanced-progression.mjs">
+    <link rel="modulepreload" href="./rewrite-engine/continuous-history.mjs">
+    <link rel="modulepreload" href="./rewrite-engine/continuous-policy.mjs">
+    <link rel="modulepreload" href="./rewrite-engine/temporary-load.mjs">
+    <link rel="modulepreload" href="./rewrite-engine/legacy-effort-profile.mjs">
+    <link rel="modulepreload" href="./rewrite-engine/pair-runtime.mjs">
+    <link rel="modulepreload" href="./rewrite-engine/live-adjustment.mjs">
+    <link rel="modulepreload" href="./rewrite-engine/technique-runtime.mjs">
     <link rel="modulepreload" href="./rewrite-engine/archived-restart.mjs">
     <link rel="modulepreload" href="./rewrite-engine/legacy-app-source.mjs">
     <link rel="modulepreload" href="./modules/engine-api.js">
@@ -89,8 +128,6 @@ window.__pursuitMounted=false;
     <link rel="modulepreload" href="./modules/next-engine/shell-equipment.js">
     <link rel="modulepreload" href="./modules/training-domain/records.js">
     <link rel="modulepreload" href="./modules/next-engine/shell-projection.js">
-    <link rel="modulepreload" href="./modules/next-engine/exercise-db.js">
-    <link rel="modulepreload" href="./modules/next-engine/extended-exercise-catalog.js">
     <link rel="modulepreload" href="./modules/next-engine/simulation.js">
     <link rel="modulepreload" href="./modules/next-engine/generate.js">
     <link rel="modulepreload" href="./modules/next-engine/domain-contracts.js">
@@ -168,6 +205,7 @@ window.__pursuitMounted=false;
     <link rel="modulepreload" href="./modules/training-domain/analytics.js">
     <link rel="modulepreload" href="./modules/training-domain/history-import.js">
     <link rel="modulepreload" href="./modules/training-domain/loading-tools.js">
+    <link rel="modulepreload" href="./modules/calculator-estimates.js">
     <link rel="modulepreload" href="./modules/next-engine/workout-replay.js">
     <link rel="modulepreload" href="./modules/engine-shell.js">
     <link rel="modulepreload" href="./modules/next-engine/cycle-runtime-adapter.js">
@@ -179,46 +217,24 @@ window.__pursuitMounted=false;
     <link rel="modulepreload" href="./rewrite-engine/legacy-migration-scope.mjs">
     <link rel="modulepreload" href="./rewrite-engine/legacy-prescription-review.mjs">
     <link rel="modulepreload" href="./rewrite-engine/legacy-pair-bridge.mjs">
-    <link rel="modulepreload" href="./rewrite-engine/pair-policy.mjs">
-    <link rel="modulepreload" href="./rewrite-engine/legacy-effort-profile.mjs">
     <link rel="modulepreload" href="./rewrite-engine/legacy-technique-bridge.mjs">
-    <link rel="modulepreload" href="./rewrite-engine/technique-policy.mjs">
-    <link rel="modulepreload" href="./rewrite-engine/load-inventory.mjs">
-    <link rel="modulepreload" href="./rewrite-engine/legacy-advanced-progression.mjs">
-    <link rel="modulepreload" href="./rewrite-engine/load-transition.mjs">
-    <link rel="modulepreload" href="./rewrite-engine/strength-loading.mjs">
-    <link rel="modulepreload" href="./rewrite-engine/phase-load-continuity.mjs">
-    <link rel="modulepreload" href="./rewrite-engine/strength-intensity-curve.mjs">
-    <link rel="modulepreload" href="./rewrite-engine/rep-flex.mjs">
     <link rel="modulepreload" href="./rewrite-engine/legacy-percentage-inventory.mjs">
     <link rel="modulepreload" href="./rewrite-engine/legacy-migration-candidate.mjs">
     <link rel="modulepreload" href="./rewrite-engine/training-calendar.mjs">
-    <link rel="modulepreload" href="./rewrite-engine/continuous-history.mjs">
     <link rel="modulepreload" href="./rewrite-engine/catalog-contract.mjs">
     <link rel="modulepreload" href="./rewrite-engine/recovery-policy.mjs">
     <link rel="modulepreload" href="./rewrite-engine/construct-week.mjs">
     <link rel="modulepreload" href="./rewrite-engine/legacy-library-stage.mjs">
     <link rel="modulepreload" href="./rewrite-engine/program-sharing.mjs">
     <link rel="modulepreload" href="./rewrite-engine/legacy-program-share.mjs">
-    <link rel="modulepreload" href="./rewrite-engine/percentage-prescription.mjs">
-    <link rel="modulepreload" href="./rewrite-engine/strength-scheme.mjs">
     <link rel="modulepreload" href="./rewrite-engine/amplifier-history.mjs">
-    <link rel="modulepreload" href="./rewrite-engine/technique-runtime.mjs">
-    <link rel="modulepreload" href="./rewrite-engine/equipment-switch.mjs">
-    <link rel="modulepreload" href="./rewrite-engine/double-progression.mjs">
-    <link rel="modulepreload" href="./rewrite-engine/mixed-equipment-receipts.mjs">
-    <link rel="modulepreload" href="./rewrite-engine/warmup-policy.mjs">
     <link rel="modulepreload" href="./rewrite-engine/recovery-construction.mjs">
-    <link rel="modulepreload" href="./rewrite-engine/session-runtime.mjs">
-    <link rel="modulepreload" href="./rewrite-engine/workout-clock.mjs">
-    <link rel="modulepreload" href="./rewrite-engine/legacy-percentage-issuance-contract.mjs">
-    <link rel="modulepreload" href="./rewrite-engine/temporary-load.mjs">
-    <link rel="modulepreload" href="./rewrite-engine/pair-runtime.mjs">
-    <link rel="modulepreload" href="./rewrite-engine/live-adjustment.mjs">
     <link rel="modulepreload" href="./rewrite-engine/coach-assessment.mjs">
-    <link rel="modulepreload" href="./rewrite-engine/continuous-policy.mjs">
     <link rel="modulepreload" href="./rewrite-engine/coach-adaptation.mjs">
-    <link rel="modulepreload" href="./rewrite-engine/prescription-policy.mjs">
+    <link rel="modulepreload" href="./rewrite-engine/phase-policy.mjs">
+    <link rel="modulepreload" href="./rewrite-engine/construct-cycle.mjs">
+    <link rel="modulepreload" href="./rewrite-engine/constructive-retention.mjs">
+    <link rel="modulepreload" href="./rewrite-engine/automatic-techniques.mjs">
     <link rel="modulepreload" href="./rewrite-engine/exercise-effectiveness.mjs">
     <link rel="modulepreload" href="./rewrite-engine/exercise-feedback.mjs">
     <link rel="modulepreload" href="./rewrite-engine/performance-records.mjs">
@@ -228,46 +244,49 @@ window.__pursuitMounted=false;
     <link rel="modulepreload" href="./rewrite-engine/supplemental-basis.mjs">
     <link rel="modulepreload" href="./rewrite-engine/shared-basis-recovery.mjs">
     <link rel="modulepreload" href="./rewrite-engine/wave-renewal.mjs">
+    <link rel="modulepreload" href="./rewrite-engine/percentage-omission.mjs">
     <link rel="modulepreload" href="./rewrite-engine/texas-progression.mjs">
     <link rel="modulepreload" href="./rewrite-engine/ramp-volume-progression.mjs">
     <link rel="modulepreload" href="./rewrite-engine/nsuns-progression.mjs">
     <link rel="modulepreload" href="./rewrite-engine/gzclp-progression.mjs">
-    <link rel="modulepreload" href="./rewrite-engine/gym-registry.mjs">
     <link rel="modulepreload" href="./rewrite-engine/accessory-recovery.mjs">
     <link rel="modulepreload" href="./rewrite-engine/boundary-load.mjs">
     <link rel="modulepreload" href="./rewrite-engine/peak-event.mjs">
     <link rel="modulepreload" href="./rewrite-engine/coach-phase.mjs">
     <link rel="modulepreload" href="./rewrite-engine/observed-volume.mjs">
     <link rel="modulepreload" href="./rewrite-engine/exercise-alternatives.mjs">
-    <link rel="modulepreload" href="./rewrite-engine/phase-policy.mjs">
-    <link rel="modulepreload" href="./rewrite-engine/construct-cycle.mjs">
-    <link rel="modulepreload" href="./rewrite-engine/constructive-retention.mjs">
-    <link rel="modulepreload" href="./rewrite-engine/automatic-techniques.mjs">
     <link rel="modulepreload" href="./rewrite-engine/automatic-intent.mjs">
     <link rel="modulepreload" href="./rewrite-engine/constrained-session-policy.mjs">
     <link rel="modulepreload" href="./rewrite-engine/automatic-exposures.mjs">
-    <link rel="modulepreload" href="./rewrite-engine/progression-selection.mjs">
     <link rel="modulepreload" href="./rewrite-engine/browser-workspace-store.mjs">
     <link rel="modulepreload" href="./rewrite-engine/browser-training-controller.mjs">
-    <link rel="modulepreload" href="./rewrite-engine/training-profile.mjs">
-    <link rel="modulepreload" href="./rewrite-engine/legacy-injury-import.mjs">
-    <link rel="modulepreload" href="./rewrite-engine/injury-journal.mjs">
-    <link rel="modulepreload" href="./rewrite-engine/injury-catalog.mjs">
-    <link rel="modulepreload" href="./rewrite-engine/injury-adjustment.mjs">
+    <link rel="modulepreload" href="./rewrite-engine/csv-data-export.mjs">
+    <link rel="modulepreload" href="./rewrite-engine/csv-history-import.mjs">
+    <link rel="modulepreload" href="./rewrite-engine/finished-workout-removal-journal.mjs">
     <link rel="modulepreload" href="./rewrite-engine/scheduled-workout.mjs">
     <link rel="modulepreload" href="./rewrite-engine/clock-training-evidence.mjs">
     <link rel="modulepreload" href="./rewrite-engine/interruption-return.mjs">
     <link rel="modulepreload" href="./rewrite-engine/shared-strength.mjs">
+    <link rel="modulepreload" href="./rewrite-engine/injury-return.mjs">
+    <link rel="modulepreload" href="./rewrite-engine/injury-journal.mjs">
+    <link rel="modulepreload" href="./rewrite-engine/injury-catalog.mjs">
+    <link rel="modulepreload" href="./rewrite-engine/injury-adjustment.mjs">
     <link rel="modulepreload" href="./rewrite-engine/session-readiness.mjs">
     <link rel="modulepreload" href="./rewrite-engine/strength-evidence.mjs">
     <link rel="modulepreload" href="./rewrite-engine/short-session.mjs">
     <link rel="modulepreload" href="./rewrite-engine/amplifier-progression.mjs">
     <link rel="modulepreload" href="./rewrite-engine/manual-prescription-issuance.mjs">
+    <link rel="modulepreload" href="./rewrite-engine/plan-transactions.mjs">
+    <link rel="modulepreload" href="./rewrite-engine/program-integrity.mjs">
+    <link rel="modulepreload" href="./rewrite-engine/finished-workout-removal.mjs">
+    <link rel="modulepreload" href="./rewrite-engine/legacy-injury-import.mjs">
     <link rel="modulepreload" href="./rewrite-engine/strength-club.mjs">
     <link rel="modulepreload" href="./rewrite-engine/achievements.mjs">
     <link rel="modulepreload" href="./rewrite-engine/strength-profile.mjs">
     <link rel="modulepreload" href="./rewrite-engine/strength-standards.mjs">
     <link rel="modulepreload" href="./rewrite-engine/plan-comparison.mjs">
+    <link rel="modulepreload" href="./rewrite-engine/program-scenario.mjs">
+    <link rel="modulepreload" href="./rewrite-engine/today-outlook.mjs">
     <link rel="modulepreload" href="./rewrite-engine/workspace-backup.mjs">
     <link rel="modulepreload" href="./rewrite-engine/legacy-profile-import.mjs">
     <link rel="modulepreload" href="./rewrite-engine/legacy-settings.mjs">
@@ -278,14 +297,40 @@ window.__pursuitMounted=false;
     <link rel="modulepreload" href="./rewrite-engine/legacy-calibration.mjs">
     <link rel="modulepreload" href="./rewrite-engine/legacy-starting-load.mjs">
     <link rel="modulepreload" href="./rewrite-engine/legacy-load-evidence.mjs">
-    <link rel="modulepreload" href="./rewrite-engine/plan-transactions.mjs">
     <link rel="modulepreload" href="./rewrite-engine/continuous-renewal.mjs">
+    <link rel="modulepreload" href="./rewrite-engine/browser-531-wave-options.mjs">
     <link rel="modulepreload" href="./rewrite-engine/browser-renewal-inputs.mjs">
     <link rel="modulepreload" href="./rewrite-engine/training-mode-view.mjs">
+    <link rel="modulepreload" href="./rewrite-engine/draft-set-effort.mjs">
     <link rel="modulepreload" href="./rewrite-engine/original-app-recovery.mjs">
     <link rel="modulepreload" href="./rewrite-engine/browser-training-screen.mjs">
     <link rel="modulepreload" href="./rewrite-engine/browser-training-view.mjs">
+    <link rel="modulepreload" href="./modules/training-tab-bar.js">
     <link rel="modulepreload" href="./rewrite-engine/browser-builder-choices.mjs">
+    <link rel="modulepreload" href="./rewrite-engine/bodyweight-bands-starter.mjs">
+    <link rel="modulepreload" href="./rewrite-engine/garage-gym-starter.mjs">
+    <link rel="modulepreload" href="./modules/workout-exercise-rail.js">
+    <link rel="modulepreload" href="./modules/workout-nav-labels.js">
+    <link rel="modulepreload" href="./modules/workout-rest-actions.js">
+    <link rel="modulepreload" href="./modules/original-workout-set-table.js">
+    <link rel="modulepreload" href="./modules/home-week-strip-surface.js">
+    <link rel="modulepreload" href="./modules/original-plan-view.js">
+    <link rel="modulepreload" href="./modules/ui-disclosure.js">
+    <link rel="modulepreload" href="./modules/program-volume-meter.js">
+    <link rel="modulepreload" href="./modules/original-library-surfaces.js">
+    <link rel="modulepreload" href="./modules/loading-calculator.js">
+    <link rel="modulepreload" href="./modules/session-choice-dialog.js">
+    <link rel="modulepreload" href="./modules/program-sheet-focus.js">
+    <link rel="modulepreload" href="./modules/global-search.js">
+    <link rel="modulepreload" href="./modules/mobile-lifecycle.js">
+    <link rel="modulepreload" href="./modules/original-app-frame.js">
+    <link rel="modulepreload" href="./rewrite-engine/original-plan-read-model.mjs">
+    <link rel="modulepreload" href="./modules/original-progress-surfaces.js">
+    <link rel="modulepreload" href="./modules/release-notes.js">
+    <link rel="modulepreload" href="./modules/original-you-settings.js">
+    <link rel="modulepreload" href="./modules/ui-sheet.js">
+    <link rel="modulepreload" href="./vendor/react-dom.js">
+    <link rel="modulepreload" href="./rewrite-engine/browser-builder-draft.mjs">
     <!-- modulepreload:end -->
     <script type="module" src="./modules/main.js"></script>
     <script>

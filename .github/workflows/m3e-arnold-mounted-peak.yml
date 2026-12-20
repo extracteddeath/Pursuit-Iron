@@ -1,0 +1,44 @@
+name: Advanced Arnold mounted peak week
+on:
+  push:
+    branches: ['draft/m3e-numeric-history-after-b926']
+    paths:
+      - '.github/workflows/m3e-arnold-mounted-peak.yml'
+      - 'rewrite-engine/arnold-split-rehearsal.test.mjs'
+      - 'rewrite-engine/freestyle-browser-pilot.mjs'
+      - 'rewrite-engine/legacy-browser-staging-pilot.mjs'
+      - 'rewrite-engine/browser-training-view.mjs'
+      - 'rewrite-engine/boundary-load.mjs'
+permissions:
+  contents: read
+concurrency:
+  group: m3e-arnold-mounted-peak-${{ github.sha }}
+  cancel-in-progress: false
+jobs:
+  mounted-peak:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+      - name: Complete week nine and verify the visible registered stock review
+        run: |
+          set -o pipefail
+          export CHROME_BIN="$(command -v google-chrome || command -v chromium)"
+          export PURSUIT_ARNOLD_MOUNT_FIXTURE="$RUNNER_TEMP/arnold-peak-fixture.json"
+          export PURSUIT_UI_PARITY_SCREENSHOTS="$RUNNER_TEMP/arnold-peak-visuals"
+          node --test --test-name-pattern='Arnold high-volume bench squat incline powerbuilding combination' rewrite-engine/arnold-split-rehearsal.test.mjs
+          node scripts/finalize-release.mjs
+          node rewrite-engine/legacy-browser-staging-pilot.mjs | tee "$RUNNER_TEMP/arnold-peak.log"
+          grep 'M3E_ARNOLD_MOUNTED_PEAK_STOCK_RECOVERY' "$RUNNER_TEMP/arnold-peak.log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: advanced-arnold-mounted-peak
+          path: |
+            ${{ runner.temp }}/arnold-peak-visuals/
+            ${{ runner.temp }}/arnold-peak.log
+          if-no-files-found: warn

@@ -73,3 +73,13 @@ test('interrupted strength receipts stop corroboration and preserve deliberate r
     assert.deepEqual(constrainClockStrengthProgression(reduction,[latest],inventory).targets,reduction.targets);
     assert.deepEqual(constrainClockStrengthProgression(candidate,history,inventory),candidate);
 });
+
+test('time-limited complete strength exposure breaks corroboration without discarding history',()=>{
+    const shortened=history.map(r=>r.receiptId==='r2'?{...r,timeLimitedSession:true}:r);
+    const snapshot=structuredClone(shortened);
+    assert.equal(evidence(shortened).sampleCount,1);
+    assert.deepEqual(evidence(shortened).receiptIds,['r3']);
+    assert.equal(evidence([...history.slice(0,2),{...history[2],timeLimitedSession:true}]).sampleCount,0);
+    assert.deepEqual(shortened,snapshot);
+    console.log('M3E_SHORT_STRENGTH_TREND_EXCLUSION',JSON.stringify({completeWork:true,latestExcluded:true,noOlderBypass:true,immutable:true}));
+});

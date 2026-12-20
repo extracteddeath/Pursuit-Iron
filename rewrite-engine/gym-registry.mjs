@@ -1,4 +1,5 @@
-import {resolveLoadInventory,legacyStockCompatible,validDeferredInventory,confirmDeferredInventory} from './load-inventory.mjs';
+import {unconfiguredWorkoutBinding,validUnconfiguredWorkoutBinding,isUnconfiguredWorkoutIdentity,unconfiguredDefaultGymId} from './manual-workout-context.mjs';
+import {resolveLoadInventory,legacyStockCompatible,validDeferredInventory,confirmDeferredInventory,deferredStockCompatible} from './load-inventory.mjs';
 import {fingerprint} from './plan-operations.mjs';
 import {restoreWorkout,workoutReceipts} from './session-runtime.mjs';
 
@@ -21,8 +22,69 @@ function validStock(s){
         (!s.inventory.platePairs||s.inventory.platePairs.every(p=>fields(p,['weight','pairs'])))&&
         resolveLoadInventory(s.inventory).status==='inventory_ready');
 }
+// A bench angle is an optional, explicitly registered property of a new
+// physical setup. It never changes the existing receipt identity schema.
+// Missing means unrecorded, not flat, default, or inferred from a label.
+export const validBenchAngle=value=>Number.isSafeInteger(value)&&value>=-30&&value<=90;
+export function benchAngleLabel(value){
+    if(!validBenchAngle(value))return 'Bench angle not recorded';
+    return value===0?'Flat · 0°':value<0?'Decline · '+Math.abs(value)+'°':'Incline · '+value+'°';
+}
+// A recorded pulley position is an explicit setup attribute, not an
+// inferred cable direction or a measured angle. Precise notch/height cues
+// can remain notes; never retrofit this metadata onto a previous identity.
+export const PULLEY_POSITIONS=Object.freeze(['low','middle','high']);
+export const validPulleyPosition=value=>PULLEY_POSITIONS.includes(value);
+export const pulleyPositionLabel=value=>validPulleyPosition(value)?({low:'Low pulley',middle:'Mid-height pulley',high:'High pulley'})[value]:'Pulley position not recorded';
+export function registeredSetupMetadata(v){
+    return {...(validBenchAngle(v?.benchAngleDegrees)?{benchAngleDegrees:v.benchAngleDegrees}:{}),
+        ...(validPulleyPosition(v?.pulleyPosition)?{pulleyPosition:v.pulleyPosition}:{})};
+}
+// Exact IDs remain the authority. Only explicitly recognized conventional
+// keys receive friendly copy; arbitrary user IDs are not normalized or merged.
+const ATTACHMENT_LABELS=Object.freeze({none:'No attachment',default:'Default attachment (unspecified)',rope:'Rope',straight:'Straight bar',straight_bar:'Straight bar',ez_bar:'EZ bar',v_bar:'V-bar',d_handle:'D-handle',single_handle:'Single handle',ankle_strap:'Ankle strap',lat_bar:'Lat pulldown bar',neutral_grip:'Neutral-grip handle'});
+export function attachmentDisplayLabel(id){
+    if(typeof id!=='string'||!id)return 'Attachment not recorded';
+    return Object.hasOwn(ATTACHMENT_LABELS,id)?ATTACHMENT_LABELS[id]:id;
+}
+export function equipmentSetupLabel(v){
+    if(!v)return 'Equipment not recorded';
+    const name=v.label??v.equipmentLabel??v.id??'Equipment not recorded';
+    return [name,validBenchAngle(v.benchAngleDegrees)?benchAngleLabel(v.benchAngleDegrees):null,
+        validPulleyPosition(v.pulleyPosition)?pulleyPositionLabel(v.pulleyPosition):null].filter(Boolean).join(' · ');
+}
+// Historical displays must distinguish conventional IDs with identical friendly
+// names. This is presentation only; exact receipt and filter keys are untouched.
+const setupGymName=(identity,labels)=>labels?.gymLabel??identity.gymId;
+const setupEquipmentName=(identity,labels)=>equipmentSetupLabel(labels??{id:identity.equipmentInstanceId});
+const setupGymKey=(identity,labels)=>JSON.stringify([identity.exerciseId,setupGymName(identity,labels)]);
+const setupEquipmentKey=(identity,labels)=>JSON.stringify([identity.exerciseId,identity.gymId,setupEquipmentName(identity,labels)]);
+// Build once per view; distinct physical IDs, not the number of rows or
+// attachments, determine whether a friendly name needs disambiguation.
+export function indexSetupScopeLabels(peers=[]){
+    const gyms=new Map(),equipment=new Map();
+    const add=(map,key,id)=>{const ids=map.get(key)??new Set();ids.add(id);map.set(key,ids);};
+    for(const {identity,labels} of peers){
+        add(gyms,setupGymKey(identity,labels),identity.gymId);
+        add(equipment,setupEquipmentKey(identity,labels),identity.equipmentInstanceId);
+    }
+    return {gyms,equipment};
+}
+export function setupScopeDisplayLabel(identity,labels,peers=[]){
+    const attachment=attachmentDisplayLabel(identity.attachmentId);
+    const knownAlias=Object.keys(ATTACHMENT_LABELS).some(id=>id!==identity.attachmentId&&ATTACHMENT_LABELS[id]===attachment);
+    const gym=setupGymName(identity,labels),equipment=setupEquipmentName(identity,labels);
+    const index=Array.isArray(peers)?indexSetupScopeLabels(peers):peers;
+    const collision=(ids,id)=>!!ids&&(ids.size>1||!ids.has(id));
+    const gymCollision=collision(index.gyms.get(setupGymKey(identity,labels)),identity.gymId);
+    const equipmentCollision=collision(index.equipment.get(setupEquipmentKey(identity,labels)),identity.equipmentInstanceId);
+    return [gym+(gymCollision?' ('+identity.gymId+')':''),equipment+(equipmentCollision?' ('+identity.equipmentInstanceId+')':''),
+        attachment+(knownAlias?' ('+identity.attachmentId+')':'')].join(' · ');
+}
 function validVariant(v,stockIds){
-    return fields(v,['id','label','active','stockId','attachments','defaultAttachmentId'])&&key(v.id)&&
+    return fields(v,['id','label','active','stockId','attachments','defaultAttachmentId','benchAngleDegrees','pulleyPosition'])&&key(v.id)&&
+        (v.benchAngleDegrees===undefined||validBenchAngle(v.benchAngleDegrees))&&
+        (v.pulleyPosition===undefined||validPulleyPosition(v.pulleyPosition))&&
         label(v.label)&&typeof v.active==='boolean'&&stockIds.has(v.stockId)&&
         array(v.attachments,100,key)&&v.attachments.length>0&&unique(v.attachments)&&
         v.attachments.includes(v.defaultAttachmentId);
@@ -57,7 +119,7 @@ export function retainsIdentities(before,after){
             const target=next.movements.find(x=>x.exerciseId===m.exerciseId);
             return target&&m.variants.every(v=>{
                 const nv=target.variants.find(x=>x.id===v.id);
-                return nv&&v.attachments.every(a=>nv.attachments.includes(a));
+                return nv&&v.benchAngleDegrees===nv.benchAngleDegrees&&v.pulleyPosition===nv.pulleyPosition&&v.attachments.every(a=>nv.attachments.includes(a));
             });
         });
     });
@@ -79,6 +141,22 @@ export function readGymRegistry(workspace){
     const r=workspace?.gymRegistry;
     if(r===undefined)return {status:'gym_registry_ready',registry:empty(),workspaceRevision:workspace?.revision};
     return {status:'gym_registry_ready',registry:clone(r),workspaceRevision:workspace.revision};
+}
+// History labels are a display projection of the current validated registry.
+ // Never use current defaults or other physical scopes for a historical row.
+ // Retired identities are still valid references, not executable bindings.
+export function historyEquipmentLabels(registry,identity){
+    if(isUnconfiguredWorkoutIdentity(identity)){
+        const scope=unconfiguredDefaultGymId(identity),gym=registry?.gyms?.find(g=>g.id===scope);
+        return {gymLabel:gym?.label??(scope??'Unconfigured gym'),equipmentLabel:'Equipment not recorded',attachmentLabel:'Not recorded'};
+    }
+    if(!identity||!Array.isArray(registry?.gyms))return null;
+    const gym=registry.gyms.find(g=>g.id===identity.gymId);
+    const movement=gym?.movements.find(m=>m.exerciseId===identity.exerciseId);
+    const variant=movement?.variants.find(v=>v.id===identity.equipmentInstanceId&&v.attachments.includes(identity.attachmentId));
+    if(!gym||!variant)return null;
+    return {gymLabel:gym.label,equipmentLabel:variant.label,gymActive:gym.active,equipmentActive:variant.active,
+        ...registeredSetupMetadata(variant)};
 }
 export async function reviewGymRegistryUpdate(workspace,request){
     try{
@@ -134,7 +212,41 @@ export async function commitGymRegistryUpdate(store,args){
 // New workout binding: the exact logical movement, gym, physical
 // instance and attachment define comparable load history. No inferred
 // machine equivalence, no hidden stock defaults, no relabeling units.
+// Only the training adapter may offer an unconfigured logical scope.
+// Missing movement at the implicit default gym may use a separate logical scope.
+// Never downgrade an explicit selection, a registered movement or deferred stock.
+export function reviewUnconfiguredWorkoutBinding(workspace,request){
+    const saved=readGymRegistry(workspace);
+    if(saved.status!=='gym_registry_ready')return saved;
+    if(request?.gymId!==undefined||request?.equipmentInstanceId!==undefined||
+        request?.attachmentId!==undefined||request?.manualInventory!==undefined)
+        return fail('UNCONFIGURED_CONTEXT_NOT_AVAILABLE');
+    const gym=saved.registry.gyms.find(g=>g.active&&g.id===saved.registry.defaultGymId);
+    if(gym&&gym.movements.some(m=>m.exerciseId===request?.exerciseId))return fail('UNCONFIGURED_CONTEXT_NOT_AVAILABLE');
+    const binding=unconfiguredWorkoutBinding({slotId:request?.slotId,exerciseId:request?.exerciseId,unit:request?.unit,
+        ...(gym?{defaultGymId:gym.id}:{})});
+    if(!binding||saved.registry.gyms.some(g=>g.id===binding.gymId))return fail('INVALID_UNCONFIGURED_WORKOUT_CONTEXT');
+    return {status:'gym_binding_ready',registryRevision:saved.registry.revision,exerciseId:request.exerciseId,
+        gymLabel:gym?.label??'Unconfigured gym',equipmentLabel:'Equipment not recorded',binding,manualContext:true,mayAutoApply:false};
+}
+// Explicit, workout-local percentage stock in a logical scope. Never
+// register a gym or treat it as physically equivalent to a machine.
+export function reviewLogicalPercentageStock(workspace,request){
+    const scope=reviewUnconfiguredWorkoutBinding(workspace,{slotId:request?.slotId,exerciseId:request?.exerciseId,unit:request?.manualInventory?.unit??'lb'});
+    if(scope.status!=='gym_binding_ready')return scope;
+    const b=scope.binding;
+    if(!['gymId','equipmentInstanceId','attachmentId'].every(k=>request?.[k]===b[k]))
+        return fail('EXACT_LOGICAL_PERCENTAGE_SCOPE_REQUIRED');
+    const saved=readGymRegistry(workspace),gym=saved.registry.gyms.find(g=>g.active&&g.id===saved.registry.defaultGymId);
+    if(request.manualInventory===undefined)return {...scope,status:'gym_binding_deferred',logicalPercentageStock:true,reason:'CONFIRM_AVAILABLE_LOADS_FOR_THIS_WORKOUT'};
+    const stock=confirmDeferredInventory({kind:'deferred',scope:'logical-percentage',unit:null,convention:'barbell_total'},
+        request.manualInventory,'barbell_total',gym?.stocks.map(s=>s.inventory)??[]);
+    if(stock.status!=='inventory_ready')return fail(stock.reason,request.slotId);
+    return {...scope,manualContext:false,logicalPercentageStock:true,
+        binding:{...b,inventory:stock.inventory,manualInventory:clone(stock.inventory),logicalPercentageStock:true}};
+}
 export function reviewGymBinding(workspace,request){
+    if(isUnconfiguredWorkoutIdentity(request))return reviewLogicalPercentageStock(workspace,request);
     const saved=readGymRegistry(workspace);
     if(saved.status!=='gym_registry_ready')return saved;
     const reviewed=resolveBinding(saved.registry,request);
@@ -204,10 +316,32 @@ function resolveBinding(registry,request){
 }
 export function validateGymBindings(workspace,session,bindings){
     if(!validGymWorkspace(workspace))return fail('INVALID_SAVED_GYM_REGISTRY');
+    const logical=bindings.filter(b=>b.logicalPercentageStock===true||b.inventory?.kind!=='manual_actual'&&isUnconfiguredWorkoutIdentity({...b,exerciseId:session.exercises.find(e=>e.slotId===b.slotId)?.exerciseId}));
+    for(const b of logical){
+        const ex=session.exercises.find(e=>e.slotId===b.slotId),p=ex?.prescription?.percentageProtocol;
+        if(!p||!['rippler','jt','gzclp'].includes(p.scheme))return fail('LOGICAL_PERCENTAGE_STOCK_UNSUPPORTED',b.slotId);
+        const reviewed=reviewLogicalPercentageStock(workspace,{...b,exerciseId:ex.exerciseId});
+        if(reviewed.status!=='gym_binding_ready'||!same(reviewed.binding,Object.fromEntries(Object.keys(reviewed.binding).map(k=>[k,b[k]]))))
+            return fail('EXACT_LOGICAL_PERCENTAGE_STOCK_REQUIRED',b.slotId);
+    }
+    const manual=bindings.filter(b=>b.inventory?.kind==='manual_actual');
+    if(manual.length){
+        for(const b of manual){
+            const ex=session.exercises.find(e=>e.slotId===b.slotId);
+            const r=reviewUnconfiguredWorkoutBinding(workspace,{slotId:b.slotId,exerciseId:ex?.exerciseId,unit:b.inventory.unit});
+            if(!validUnconfiguredWorkoutBinding(ex?.exerciseId,b)||r.status!=='gym_binding_ready'||!same(r.binding,b))
+                return fail('INVALID_UNCONFIGURED_WORKOUT_CONTEXT',b.slotId);
+        }
+        if(!workspace.gymRegistry?.gyms.some(g=>g.active)){
+            if(workspace.gymRegistry!==undefined&&manual.length+logical.length!==bindings.length)return fail('EXACT_GYM_BINDING_REQUIRED');
+            return {status:'gym_bindings_unconfigured'};
+        }
+    }
     if(workspace.gymRegistry===undefined)return {status:'gym_bindings_unconfigured'};
     for(const ex of session.exercises){
         const b=bindings.find(x=>x.slotId===ex.slotId);
         if(!b||!key(b.gymId)||!key(b.equipmentInstanceId)||!key(b.attachmentId))return fail('EXACT_GYM_BINDING_REQUIRED',ex.slotId);
+        if(b.inventory?.kind==='manual_actual'||logical.includes(b))continue; // validated above against current default gym
         const r=resolveBinding(workspace.gymRegistry,{slotId:ex.slotId,exerciseId:ex.exerciseId,
             gymId:b.gymId,equipmentInstanceId:b.equipmentInstanceId,attachmentId:b.attachmentId,
             ...(b.manualInventory!==undefined?{manualInventory:b.manualInventory,
@@ -221,5 +355,87 @@ export function validateGymBindings(workspace,session,bindings){
             !legacyStockCompatible({id:r.stockId,inventory:r.binding.inventory},[ex.prescription.legacyLoadingConvention]))
             return fail('LEGACY_LOAD_CONVENTION_STOCK_MISMATCH',ex.slotId);
     }
-    return {status:'gym_bindings_ready'};
+    return {status:manual.length?'gym_bindings_mixed':'gym_bindings_ready'};
+}
+
+// Local, read-only comparison of registered physical bindings for one
+// saved planned week. This is not a workout issuance, a substitution, a
+// forecast of recovery, or an approval to transfer load between setups.
+export function reviewPlanGymCoverage(workspace,request={}){
+    const refuse=reason=>({status:'plan_gym_coverage_unresolved',reason,mayAutoApply:false});
+    if(!workspace||workspace.revision!==request.workspaceRevision||workspace.activeWorkout||
+        !Array.isArray(workspace.plans)||!key(request.planId)||!key(request.weekId)||
+        Object.keys(request).sort().join(',')!=='planId,planRevision,weekId,workspaceRevision')
+        return refuse('PLAN_GYM_COVERAGE_STALE_OR_ACTIVE');
+    const matches=workspace.plans.filter(p=>p.id===request.planId&&!p.libraryDisposition);
+    const plan=matches.length===1?matches[0]:null;
+    const weeks=plan?.weeks?.filter(w=>w.id===request.weekId);
+    const week=weeks?.length===1?weeks[0]:null;
+    if(!plan||plan.revision!==request.planRevision||week?.status!=='planned'||
+        !Array.isArray(week.sessions)||!week.sessions.length||week.sessions.length>100||
+        !unique(week.sessions,s=>s?.dayId)||week.sessions.some(s=>!key(s?.dayId)||
+            !Array.isArray(s.exercises)||!s.exercises.length||s.exercises.length>100||
+            !unique(s.exercises,e=>e?.slotId)||s.exercises.some(e=>!key(e?.slotId)||!key(e.exerciseId)||!int(e.sets,1,100))))
+        return refuse('EXACT_PLANNED_GYM_COVERAGE_SCOPE_REQUIRED');
+    const plannedSets=week.sessions.reduce((n,s)=>n+s.exercises.reduce((sum,e)=>sum+e.sets,0),0);
+    if(week.audit?.status!=='pass'||week.audit.workingSets!==plannedSets)
+        return refuse('PLAN_GYM_COVERAGE_DOSE_AUDIT_MISMATCH');
+    const saved=readGymRegistry(workspace);
+    if(saved.status!=='gym_registry_ready')return refuse(saved.reason);
+    const gyms=saved.registry.gyms.filter(g=>g.active);
+    const result=[];
+    for(const gym of gyms){
+        const days=[];
+        for(const session of week.sessions){
+            const rows=[];
+            for(const ex of session.exercises){
+                const convention=ex.prescription?.legacyLoadingConvention??(ex.prescription?.loadingMode==='bodyweight'?'bodyweight':null);
+                const describe=binding=>{
+                    let state='setup_required',reason=binding.reason??null,setup=null;
+                    if(['gym_binding_ready','gym_binding_deferred'].includes(binding.status)){
+                        const b=binding.binding,stock={id:binding.stockId,inventory:b.inventory};
+                        const deferred=binding.status==='gym_binding_deferred';
+                        const compatible=deferred?deferredStockCompatible(stock,convention?[convention]:[]):
+                            !convention||legacyStockCompatible(stock,[convention]);
+                        if(!compatible){state='stock_incompatible';reason='LOAD_CONVENTION_OR_STOCK_MISMATCH';}
+                        else{
+                            state=deferred?'confirm_loads':'registered';reason=deferred?binding.reason:null;
+                            setup={gymId:b.gymId,equipmentInstanceId:b.equipmentInstanceId,attachmentId:b.attachmentId,
+                                unit:b.inventory.unit,requiresLoadConfirmation:deferred};
+                        }
+                    }
+                    return {state,reason,setup};
+                };
+                const request={slotId:ex.slotId,exerciseId:ex.exerciseId,gymId:gym.id};
+                const primary=describe(resolveBinding(saved.registry,request));
+                const movement=gym.movements.find(m=>m.exerciseId===ex.exerciseId);
+                // Show compatible non-default machines for the same slot.
+                // They are choices only, not additional covered sets, and
+                // cannot supply load/percentage approval or change default.
+                const alternateSetups=(movement?.variants??[]).filter(v=>v.active&&v.id!==movement.defaultId)
+                    .map(v=>({equipmentLabel:v.label,...registeredSetupMetadata(v),...describe(resolveBinding(saved.registry,
+                        {...request,equipmentInstanceId:v.id}))}))
+                    .filter(x=>x.setup!==null);
+                // Attachments are separate reviewed physical identities even on the
+                // same machine. Never count these choices as additional dose.
+                const alternateAttachments=(movement?.variants??[]).filter(v=>v.active)
+                    .flatMap(v=>v.attachments.filter(id=>id!==v.defaultAttachmentId)
+                        .map(attachmentId=>({equipmentLabel:v.label,...describe(resolveBinding(saved.registry,
+                            {...request,equipmentInstanceId:v.id,attachmentId}))})))
+                    .filter(x=>x.setup!==null);
+                rows.push({slotId:ex.slotId,exerciseId:ex.exerciseId,workingSets:ex.sets,...primary,alternateSetups,alternateAttachments});
+            }
+            const dose={registered:0,confirm_loads:0,setup_required:0,stock_incompatible:0};
+            for(const row of rows)dose[row.state]+=row.workingSets;
+            days.push({dayId:session.dayId,workingSets:rows.reduce((n,r)=>n+r.workingSets,0),dose,rows});
+        }
+        const dose={registered:0,confirm_loads:0,setup_required:0,stock_incompatible:0};
+        for(const day of days)for(const k of Object.keys(dose))dose[k]+=day.dose[k];
+        result.push({gymId:gym.id,gymLabel:gym.label,isDefault:gym.id===saved.registry.defaultGymId,
+            workingSets:days.reduce((n,d)=>n+d.workingSets,0),dose,days});
+    }
+    return {status:'plan_gym_coverage_ready',policyVersion:'plan-gym-coverage-v1',
+        workspaceRevision:workspace.revision,registryRevision:saved.registry.revision,planId:plan.id,planRevision:plan.revision,
+        weekId:week.id,scope:'registered_default_bindings_only',gyms:result,
+        noRegisteredGym:gyms.length===0,requiresWorkoutReview:true,loadTransfer:'REVIEW_SEPARATELY',mayAutoApply:false};
 }

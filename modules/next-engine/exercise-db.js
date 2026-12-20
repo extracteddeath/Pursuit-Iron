@@ -1,4 +1,5 @@
 import { EXTENDED_EXERCISE_CATALOG } from './extended-exercise-catalog.js';
+import {floorGluteBridgeDefinition} from '../../rewrite-engine/catalog-revision.mjs';
 const f = (systemic, axial, lowerBack, grip, shoulder, elbow, knee) => ({ systemic, axial, lowerBack, grip, shoulder, elbow, knee });
 export const CURATED_EXERCISES = [
     { id: 'barbell_bench', name: 'Barbell Bench Press', equipment: ['barbell', 'bench', 'rack'], movementFamily: 'horizontal_press', flags: { barbell: true, bodyweight: false, compound: true }, muscles: { chest: { role: 'primary', credit: 1 }, triceps: { role: 'secondary', credit: .5 }, front_delts: { role: 'secondary', credit: .5 } }, fatigue: f(3, 1, 0, 1, 3, 2, 0), stability: 4, loadability: 7, technicalComplexity: 5, setupCost: 4, practicalReps: [1, 15], preferredReps: { strength: [3, 6], hypertrophy: [5, 12] }, suitability: { hypertrophy: 6, strength: 7 }, liftSpecificity: { bench_press: 1 } },
@@ -56,7 +57,8 @@ for (const ex of [...CURATED_EXERCISES, ...EXTENDED_EXERCISE_CATALOG]) {
     builtinById.set(ex.id, ex);
     builtinNames.add(nameKey);
 }
-export const EXERCISES = [...builtinById.values()];
+// Reviewed append-only canonical revision; preserve all preceding identities/order.
+export const EXERCISES = [...builtinById.values(), floorGluteBridgeDefinition()];
 export const EXERCISE_MAP = new Map(EXERCISES.map(e => [e.id, e]));
 const BUILTIN_EXERCISE_IDS = new Set(EXERCISE_MAP.keys());
 export function createExerciseCatalog(customExercises = []) {
@@ -83,7 +85,7 @@ export function createExerciseCatalog(customExercises = []) {
  */
 export function createAutomaticExerciseCatalog(customExercises = []) {
     return createExerciseCatalog(customExercises)
-        .filter(ex => ex.source !== 'pursuit_requested_variant_20261117');
+        .filter(ex => ex.source !== 'pursuit_requested_variant_20261117' && ex.id !== 'bodyweight-floor-glute-bridge');
 }
 export function createExerciseMap(customExercises = []) {
     // An isolated Map copy is required: callers may mutate lookup indexes.

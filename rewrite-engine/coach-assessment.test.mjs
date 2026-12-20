@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import {continuousPreset} from './continuous-policy.mjs';
 import {assessContinuousCoaching} from './coach-assessment.mjs';
 import {trainingModeView,TRAINING_MODE_OPTIONS} from './training-mode-view.mjs';
-import {issueWorkout,reduceWorkout,workoutReceipts} from './session-runtime.mjs';
+import {issueWorkout,reduceWorkout,workoutReceipts,restoreWorkout} from './session-runtime.mjs';
+import {captureWorkoutClock,reviewWorkoutClockRecovery} from './workout-clock.mjs';
 const config=(preset='auto_coach',overrides={})=>continuousPreset(preset,overrides).configuration;
 const exercise=(slotId)=>({slotId,exerciseId:slotId,sets:3,prescription:{reps:[8,12],rir:2}});
 const week=(id)=>({id,status:'completed',phase:'hypertrophy_accumulation',
@@ -108,4 +109,43 @@ test('mixed physical equipment contributes actual weekly dose and pain but not a
     const pain=structuredClone(all);pain[0].sets[0].pain=true;
     assert.equal(review(p,pain).reason,'PAIN_REPORTED');
     assert.equal(review(p,all.slice(1)).reason,'COMPLETE_VERIFIED_WEEK_RECEIPTS_REQUIRED');
+});
+
+test('Coach excludes only replay-verified clock interrupted slots from weekly adaptive effort evidence',()=>{
+    const p=plan(),snapshots=[],rows=[];
+    for(const [i,w] of p.weeks.entries()){
+        const wall=Date.UTC(2026,11,1+i*7,15),workoutId='clock-coach-'+i;
+        const exercises=w.sessions[0].exercises.map(e=>({identity:{slotId:e.slotId,exerciseId:e.exerciseId,
+            gymId:'g',equipmentInstanceId:'db',attachmentId:'none'},unit:'lb',
+            targets:Array.from({length:3},()=>({kind:'working',load:50,reps:8,rir:2,unit:'lb',restSeconds:90,owner:'prescription'}))}));
+        const issued=issueWorkout({workoutId,planRevision:'1',planId:p.id,weekId:w.id,dayId:'upper',issuedAt:wall,exercises});
+        assert.equal(issued.status,'session_ready');let s=issued.state;
+        const apply=(type,extra={})=>{
+            const result=reduceWorkout(s,{id:workoutId+':'+s.revision,type,workoutId,expectedRevision:s.revision,at:s.lastEventAt+1000,...extra});
+            assert.equal(result.status,'session_ready',JSON.stringify(result));s=result.state;
+        };
+        for(const [j,row] of s.rows.entries()){
+            apply('complete',{rowId:row.id,actual:{load:50,reps:6,rir:0,unit:'lb'}});
+            if(i===1&&j===0){
+                const anchor=captureWorkoutClock(s,{elapsedMs:1000,wallMs:wall+1000,timebaseId:'a'}).anchor;
+                const q=reviewWorkoutClockRecovery(s,anchor,{elapsedMs:2000,wallMs:wall+600000,timebaseId:'b'},'restart_remaining');
+                assert.equal(q.status,'workout_clock_recovery_review');
+                apply('recover_clock',{at:q.at,recovery:q,approved:true});
+            }
+        }
+        apply('finish');s=restoreWorkout(JSON.parse(JSON.stringify(s))).state;
+        snapshots.push(s);rows.push(...workoutReceipts(s).receipts);
+    }
+    const asOf=snapshots.at(-1).finishedAt+1000,before=structuredClone({p,rows,snapshots});
+    assert.equal(assessContinuousCoaching({plan:p,receipts:rows,asOf}).state,'recovery_review');
+    const actual=assessContinuousCoaching({plan:p,receipts:rows,asOf,finishedWorkouts:snapshots});
+    assert.equal(actual.state,'collecting_evidence');assert.equal(actual.reason,'INTERRUPTED_OR_INCOMPLETE_EVIDENCE');
+    assert.deepEqual(actual.evidence.map(e=>[e.planned,e.performed,e.comparable,e.hardMisses,e.interrupted]),[[6,6,6,6,0],[6,6,3,3,3]]);
+    assert.equal(actual.evidence[1].signals[0].slotId,'extension');
+    assert.deepEqual(actual.recommendations,[]);
+    assert.deepEqual({p,rows,snapshots},before);
+    const tampered=structuredClone(rows);tampered.at(-1).sets[0].reps=7;
+    assert.equal(assessContinuousCoaching({plan:p,receipts:tampered,asOf,finishedWorkouts:snapshots}).reason,'COACH_WORKOUT_RECEIPT_REPAIR_REQUIRED');
+    console.log('M3E_COACH_CLOCK_EVIDENCE',JSON.stringify({actual:true,completedWorkouts:2,performedSets:12,interruptedSets:3,unaffectedSets:3,
+        noFalseRecovery:true,exactSlot:true,tamperedRefused:true,coldReplay:true,immutable:true}));
 });

@@ -1,0 +1,23 @@
+/* GENERATED from HistoryList.dc.html — do not edit. */
+.b-HistoryList .pi *{scrollbar-width:none}
+.b-HistoryList .pi *::-webkit-scrollbar{display:none}
+.b-HistoryList .pi main>*,.b-HistoryList .pi aside>*,.b-HistoryList .pi main>sc-if>*{flex-shrink:0}
+.b-HistoryList .pi{font-family:"Roboto Flex",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+.b-HistoryList .disp{font-weight:780;font-variation-settings:'wdth' 118,'wght' 780,'opsz' 96}
+.b-HistoryList .emph{font-weight:680;font-variation-settings:'wdth' 108,'wght' 680}
+.b-HistoryList .num{font-variant-numeric:tabular-nums}
+.b-HistoryList .pi button,.b-HistoryList .pi a,.b-HistoryList .pi input,.b-HistoryList .pi textarea{font:inherit;border:0;cursor:pointer;text-decoration:none;transition:all 320ms cubic-bezier(.3,1.4,.5,1)}
+.b-HistoryList .pi input,.b-HistoryList .pi textarea{cursor:text;outline:none}
+.b-HistoryList .pi button:active,.b-HistoryList .pi a:active{transform:scale(.96)}
+.b-HistoryList .ov{font-size:12px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;color:var(--osv)}
+.b-HistoryList .grp{display:flex;flex-direction:column;gap:2px}
+.b-HistoryList .grp>*{background:var(--scl);border-radius:8px}
+.b-HistoryList .grp>:first-child{border-top-left-radius:24px;border-top-right-radius:24px}
+.b-HistoryList .grp>:last-child{border-bottom-left-radius:24px;border-bottom-right-radius:24px}
+.b-HistoryList .li{display:flex;align-items:center;gap:16px;min-height:64px;padding:10px 16px;color:var(--os);background:transparent;width:100%;text-align:left;box-sizing:border-box}
+.b-HistoryList .grp>.li{background:var(--scl)}
+.b-HistoryList .li:hover,.b-HistoryList .grp>.li:hover{background:var(--sch)}
+.b-HistoryList .sec{display:flex;flex-direction:column;gap:12px}
+.b-HistoryList .fab{position:absolute;right:16px;bottom:24px;height:56px;padding:0 20px 0 16px;border-radius:18px;background:var(--pc);color:var(--opc);display:flex;align-items:center;gap:10px;font-size:15px;font-weight:700;box-shadow:0 4px 12px rgba(0,0,0,.18)}
+.b-HistoryList .fld{height:48px;border-radius:14px;background:var(--sch);color:var(--os);padding:0 14px;font-size:16px;box-sizing:border-box}
+@media (prefers-reduced-motion:reduce){.b-HistoryList .pi *{animation:none!important;transition:none!important}}

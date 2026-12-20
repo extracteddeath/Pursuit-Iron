@@ -1,4 +1,5 @@
 import {constructCycle} from './construct-cycle.mjs';
+import {ALTERNATING_UPPER_LOWER,alternatingUpperLowerDays} from './automatic-topologies.mjs';
 
 // Versioned, explicit phase-curve compiler. The athlete's reviewed bounds
 // and block prescriptions are supplied once; every executable week derives
@@ -77,14 +78,26 @@ export function compileCyclePolicy(input){
         if(phase.weeks===1&&[phase.doseCurve,...Object.values(overrides),...Object.values(minimumCurves)]
             .some(c=>c.entryPermille!==c.exitPermille))
             return invalid('AMBIGUOUS_SINGLE_WEEK_CURVE',phase.id);
+        const beginner=phase.terminalMainLiftDeload==='named-531beg-deload-v1';
+        if(phase.terminalMainLiftDeload!==undefined&&(!['named-531-deload-v1','named-531beg-deload-v1'].includes(phase.terminalMainLiftDeload)||
+            phase.phase!=='strength_accumulation'||phase.weeks!==4||phase.visits.filter(v=>v.requiredSets>0).length!==(beginner?6:4)||
+            phase.visits.filter(v=>v.requiredSets>0).some(v=>beginner?(v.percentage?.scheme!=='531beg'||!['t1','t2'].includes(v.percentage?.tier)||v.requiredSets!==(v.percentage.tier==='t1'?3:5)):(v.percentage?.scheme!=='531'||v.percentage?.tier!=='t1'||v.requiredSets!==3))))
+            return invalid('INVALID_NAMED_531_DELOAD',phase.id);
+        const alternate=phase.alternatingUpperLower;
+        if(alternate!==undefined&&(input.split!=='upper_lower_alt'||input.phases.length!==1||
+            alternate?.policyVersion!==ALTERNATING_UPPER_LOWER||!Array.isArray(alternate.visits)||
+            !alternatingUpperLowerDays(phase.days,1)||phase.phase!=='hypertrophy_accumulation'||
+            phase.weeks<2||phase.weeks%2||input.predecessorWeek||phase.retainPreviousVisits===true))
+            return invalid('INVALID_ALTERNATING_UPPER_LOWER_POLICY',phase.id);
         const weeks=[];
         for(let index=0;index<phase.weeks;index++){
+            const deload=phase.terminalMainLiftDeload!==undefined&&index===3;
             const targets=[];
             for(const t of bounds){
                 const c=Object.hasOwn(overrides,t.id)?overrides[t.id]:phase.doseCurve;
-                const scale=lerp(c.entryPermille,c.exitPermille,index,phase.weeks);
+                const scale=deload?Math.round(lerp(c.entryPermille,c.exitPermille,index,phase.weeks)*.55):lerp(c.entryPermille,c.exitPermille,index,phase.weeks);
                 const minimum=minimumCurves[t.id]??c;
-                const rawMin=Math.ceil(t.min*lerp(minimum.entryPermille,minimum.exitPermille,index,phase.weeks)/1000);
+                const rawMin=Math.ceil(t.min*lerp(minimum.entryPermille,minimum.exitPermille,index,phase.weeks)*(deload?.5:1)/1000);
                 // A provisional 6.054-set floor is six executable sets,
                 // not seven. Leave explicit target curves, positive floor
                 // identity, preferred dose, fractional ledgers and ceilings
@@ -103,24 +116,30 @@ export function compileCyclePolicy(input){
                     {phaseId:phase.id,week:index+1,targetId:t.id,min,preferred,maximum:t.max});
                 targets.push({...t,min,preferred});
             }
-            weeks.push({days:structuredClone(phase.days),visits:structuredClone(phase.visits),
+            weeks.push({days:structuredClone(alternate?alternatingUpperLowerDays(phase.days,index):phase.days),visits:structuredClone(alternate&&index%2?alternate.visits:phase.visits),
+                ...(deload?{terminalMainLiftDeload:phase.terminalMainLiftDeload,allocationPolicy:'capacity_balanced_v1'}:{}),
+                ...(phase.texasRecoveryDay?{texasRecoveryDay:phase.texasRecoveryDay}:{}),
                 ...(input.preserveRetainedFractionalDose===true?{preserveRetainedFractionalDose:true}:{}),
                 ...(input.preserveAboveReferenceDose===true?{preserveAboveReferenceDose:true}:{}),
                 ...(input.seedRetainedRoster===true?{seedRetainedRoster:true,seedAccessoryCap:input.seedAccessoryCap}:{}),
                 targets,recoveryBudgets:structuredClone(phase.recoveryBudgets),
                 muscleWindowBudgets:structuredClone(phase.muscleWindowBudgets),
                 pairs:structuredClone(phase.pairs),allowSupersets:input.allowSupersets===true,
-                automaticTechniques:structuredClone(phase.automaticTechniques),
+                automaticTechniques:deload||phase.texasRecoveryDay?false:structuredClone(phase.automaticTechniques),
                 retainPreviousVisits:phase.retainPreviousVisits===true,
                 preferRosterContinuity:phase.preferRosterContinuity===true,
+                ...(phase.varyExercises===true?{varyExercises:true}:{}),
+                ...(phase.rosterFirst===true?{rosterFirst:true}:{}),
                 ...(phase.doseMatchedPeakRetry===true?{doseMatchedPeakRetry:true}:{}),
+                ...(phase.semanticPeakSlotRetry===true?{semanticPeakSlotRetry:true}:{}),
                 minimumWorkingSets:phase.minimumWorkingSets,
                 maximumWorkingSets:phase.maximumWorkingSets,
-                minimumPreviousSetRatioPermille:phase.minimumPreviousSetRatioPermille,
-                maximumPreviousSetRatioPermille:phase.maximumPreviousSetRatioPermille,
-                minimumPreviousDoseRatios:structuredClone(phase.minimumPreviousDoseRatios??[])});
+                minimumPreviousSetRatioPermille:deload?450:phase.minimumPreviousSetRatioPermille,
+                maximumPreviousSetRatioPermille:deload?750:phase.maximumPreviousSetRatioPermille,
+                minimumPreviousDoseRatios:deload?[]:structuredClone(phase.minimumPreviousDoseRatios??[])});
         }
         blocks.push({id:phase.id,phase:phase.phase,weeks,
+            ...(alternate?{alternatingUpperLower:ALTERNATING_UPPER_LOWER}:{}),
             allowSplitChangeFromPrevious:phase.allowSplitChangeFromPrevious===true});
     }
     if(consumed.size!==nearByWeek.size)return invalid('PROVISIONAL_NEAR_MISS_WEEK_UNAVAILABLE',null);
@@ -128,11 +147,13 @@ export function compileCyclePolicy(input){
         catalog:input.catalog,equipment:input.equipment,allowBodyweight:input.allowBodyweight,
         excludedExerciseIds:input.excludedExerciseIds,predecessorWeek:input.predecessorWeek,
         retentionWeeks:input.retentionWeeks,lockedWeeks:input.lockedWeeks,swapRetentionWeeks:input.swapRetentionWeeks,
-        retainProtectedPredecessor:input.retainProtectedPredecessor===true,carryPairPredecessor:input.carryPairPredecessor===true,blocks}};
+        retainProtectedPredecessor:input.retainProtectedPredecessor===true,
+        retainExactMaintenancePredecessor:input.retainProtectedPredecessor===true&&input.retainExactMaintenancePredecessor===true,
+        carryPairPredecessor:input.carryPairPredecessor===true,blocks}};
 }
-export function planCycle(input){
+export function planCycle(input,{reviewedPersonalPairPeakTaper=false}={}){
     const policy=compileCyclePolicy(input);
     if(policy.status!=='policy_compiled')return policy;
-    const result=constructCycle(policy.contract);
+    const result=constructCycle(policy.contract,{reviewedPersonalPairPeakTaper});
     return {...result,policyVersion:policy.policyVersion};
 }

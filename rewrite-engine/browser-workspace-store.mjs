@@ -5,7 +5,7 @@ import {verifyBrowserEngineAuthority,verifyFreshAuthorityGenesis} from './browse
 
 import {ENGINE_WORKSPACE_DB,ENGINE_AUTHORITY_FENCE_KEY} from '../modules/app-storage-ownership.js';
 export const REWRITE_WORKSPACE_DB=ENGINE_WORKSPACE_DB;
-const STORE='workspace',KEY='current';
+const STORE='workspace',KEY='current',UPDATE_BARRIER='app-update-write-barrier-v1',CODE_POINTER='app-update-code-pointer-rehearsal-v1';
 const fail=code=>{throw Object.assign(new Error(code),{code});};
 const valid=w=>w&&Number.isSafeInteger(w.revision)&&w.revision>=0&&
     Array.isArray(w.plans)&&w.plans.length<=1000&&
@@ -35,7 +35,7 @@ export async function openBrowserWorkspaceStore({indexedDB,ownership,authorityGu
     const close=()=>{closed=true;cached=null;db.close();};
     db.onversionchange=close;
     const current=()=>{owned();if(closed)fail('WORKSPACE_DATABASE_CLOSED');};
-    function transaction(mode,callback){
+    function transaction(mode,callback,barrierOperation=false){
         current();
         return new Promise((resolve,reject)=>{
             const tx=mode==='readwrite'?db.transaction(STORE,mode,{durability:'strict'}):db.transaction(STORE,mode);
@@ -44,11 +44,27 @@ export async function openBrowserWorkspaceStore({indexedDB,ownership,authorityGu
             tx.onabort=()=>reject(error??tx.error??new Error('WORKSPACE_TRANSACTION_ABORTED'));
             const finish=v=>{result=v;};
             const stop=e=>{error=e;tx.abort();};
-            const request=tx.objectStore(STORE).get(KEY);
-            request.onsuccess=()=>{
-                try{current();callback(request.result??null,tx.objectStore(STORE),finish);}
-                catch(e){stop(e);}
+            const store=tx.objectStore(STORE);
+            const readCurrent=barrier=>{
+                const request=store.get(KEY);
+                request.onsuccess=()=>{
+                    try{current();callback(request.result??null,store,finish,barrier);}
+                    catch(e){stop(e);}
+                };
             };
+            // All authoritative writes share this same IDB transaction scope.
+            // A concurrent CAS either wins before the barrier's exact-source
+            // check, or sees the durable barrier and cannot write.
+            if(mode==='readwrite'||barrierOperation){
+                const gate=store.get(UPDATE_BARRIER);
+                gate.onsuccess=()=>{
+                    try{
+                        current();
+                        if(gate.result!==undefined&&!barrierOperation)fail('WORKSPACE_APP_UPDATE_WRITE_LOCK');
+                        readCurrent(gate.result);
+                    }catch(e){stop(e);}
+                };
+            }else readCurrent(undefined);
         });
     }
     const readRaw=()=>transaction('readonly',(raw,store,finish)=>finish(raw));
@@ -154,6 +170,116 @@ export async function openBrowserWorkspaceStore({indexedDB,ownership,authorityGu
     }
     return {
         close,
+        // Engine-owned primitive for a future reviewed update coordinator.
+        // Caller must persist its random token in the verified update journal
+        // BEFORE acquisition. Not wired to any UI or service worker yet.
+        // Rehearsal-only code selection metadata. No runtime reads this key
+        // as an executable authority yet. Every pointer transition is atomic
+        // with the exact existing workspace barrier and never writes KEY.
+        async readRehearsalCodePointer(){
+            return transaction('readonly',(raw,store,finish)=>{
+                const r=store.get(CODE_POINTER);
+                r.onsuccess=()=>finish(r.result??null);
+            });
+        },
+        async transitionRehearsalCodePointer({expected,token,prior,next}={}){
+            expected=structuredClone(expected);prior=structuredClone(prior);next=structuredClone(next);
+            const id=x=>typeof x==='string'&&/^(stable|experimental)-[1-9][0-9]*-[a-f0-9]{40}$/.test(x);
+            const valid=x=>x?.schema===1&&id(x.active)&&id(x.previous)&&x.active!==x.previous&&
+                /^[a-f0-9]{64}$/.test(x.activeManifest??'')&&/^[a-f0-9]{64}$/.test(x.previousManifest??'')&&
+                x.workspaceSchema===1&&/^[a-f0-9]{64}$/.test(x.token??'')&&Number.isSafeInteger(x.bootDeadline)&&x.bootDeadline>0&&['probation','healthy','rolled_back'].includes(x.state);
+            if(!/^[a-f0-9]{64}$/.test(token??'')||!valid(next)||next.token!==token||
+                !Number.isSafeInteger(expected?.revision)||! /^[a-f0-9]{64}$/.test(expected?.fingerprint??''))
+                fail('INVALID_REHEARSAL_CODE_POINTER');
+            const samePair=prior&&next.active===prior.active&&next.previous===prior.previous&&
+                next.activeManifest===prior.activeManifest&&next.previousManifest===prior.previousManifest;
+            const reversed=prior&&next.active===prior.previous&&next.previous===prior.active&&
+                next.activeManifest===prior.previousManifest&&next.previousManifest===prior.activeManifest;
+            const newer=(a,b)=>{const sequence=x=>Number(x.split('-')[1]);return Number.isSafeInteger(sequence(a))&&
+                Number.isSafeInteger(sequence(b))&&sequence(a)>sequence(b);};
+            // A completed rotation permits a fresh reviewed reservation from
+            // the exact selected code; never reuse the former lock token.
+            const freshRotation=valid(prior)&&prior.state!=='probation'&&next.state==='probation'&&
+                prior.token!==token&&next.previous===prior.active&&next.previousManifest===prior.activeManifest&&
+                newer(next.active,prior.active);
+            if(!(prior===null&&next.state==='probation'&&newer(next.active,next.previous)||
+                freshRotation||valid(prior)&&prior.token===token&&prior.bootDeadline===next.bootDeadline&&prior.state==='probation'&&
+                (next.state==='healthy'&&samePair||next.state==='rolled_back'&&reversed)))
+                fail('INVALID_REHEARSAL_CODE_TRANSITION');
+            const w=await decode(await readRaw());
+            if(!w||w.workspace.activeWorkout||w.workspace.revision!==expected.revision||w.fingerprint!==expected.fingerprint)
+                return false;
+            return transaction('readwrite',(raw,store,finish,barrier)=>{
+                if(raw!==w.raw||barrier?.schema!==1||barrier.token!==token||
+                    barrier.revision!==expected.revision||barrier.fingerprint!==expected.fingerprint){finish(false);return;}
+                const r=store.get(CODE_POINTER);
+                r.onsuccess=()=>{
+                    try{
+                        current();
+                        if(JSON.stringify(r.result??null)!==JSON.stringify(prior)){finish(false);return;}
+                        store.put(next,CODE_POINTER);finish(true);
+                    }catch(e){store.transaction.abort();}
+                };
+            },true);
+        },
+        async readAppUpdateBarrier(){
+            return transaction('readonly',(raw,store,finish,barrier)=>finish(barrier===undefined?null:structuredClone(barrier)),true);
+        },
+        async acquireAppUpdateBarrier({expected,token}={}){
+            expected=structuredClone(expected);
+            if(!/^[a-f0-9]{64}$/.test(token??'')||!Number.isSafeInteger(expected?.revision)||
+                !/^[a-f0-9]{64}$/.test(expected?.fingerprint??''))fail('INVALID_APP_UPDATE_BARRIER');
+            const prior=await decode(await readRaw());
+            if(!prior||prior.workspace.activeWorkout||!prior.workspace.engineAuthority||
+                prior.workspace.revision!==expected.revision||prior.fingerprint!==expected.fingerprint)
+                return false;
+            const marker={schema:1,token,revision:expected.revision,fingerprint:expected.fingerprint};
+            return transaction('readwrite',(actual,store,finish,barrier)=>{
+                if(actual!==prior.raw||barrier!==undefined){finish(false);return;}
+                store.add(marker,UPDATE_BARRIER);finish(true);
+            },true);
+        },
+        async releaseAppUpdateBarrier({expected,token}={}){
+            expected=structuredClone(expected);
+            if(!/^[a-f0-9]{64}$/.test(token??'')||!Number.isSafeInteger(expected?.revision)||
+                !/^[a-f0-9]{64}$/.test(expected?.fingerprint??''))fail('INVALID_APP_UPDATE_BARRIER');
+            const prior=await decode(await readRaw());
+            if(!prior||prior.workspace.activeWorkout||prior.workspace.revision!==expected.revision||
+                prior.fingerprint!==expected.fingerprint)return false;
+            return transaction('readwrite',(actual,store,finish,barrier)=>{
+                if(actual!==prior.raw||barrier?.schema!==1||barrier.token!==token||
+                    barrier.revision!==expected.revision||barrier.fingerprint!==expected.fingerprint){
+                    finish(false);return;
+                }
+                const pointer=store.get(CODE_POINTER);
+                pointer.onsuccess=()=>{
+                    try{
+                        current();
+                        const selected=pointer.result;
+                        if(selected?.state==='probation'){finish(false);return;}
+                        // Ordinary pre-selection aborts have no matching
+                        // code pointer. After selection, the same transaction
+                        // must observe exact healthy evidence from that code.
+                        if(selected?.token!==token){store.delete(UPDATE_BARRIER);finish(true);return;}
+                        if(!['healthy','rolled_back'].includes(selected.state)){finish(false);return;}
+                        const proof=store.get('app-update-boot-proof-v1:'+token+':'+selected.active);
+                        proof.onsuccess=()=>{
+                            try{
+                                current();
+                                const r=proof.result;
+                                if(r?.schema!==1||r.state!=='healthy'||r.token!==token||r.releaseId!==selected.active||
+                                    r.manifestFingerprint!==selected.activeManifest||r.revision!==expected.revision||
+                                    r.fingerprint!==expected.fingerprint||typeof r.documentId!=='string'||!r.documentId||
+                                    !Number.isSafeInteger(r.observedAt)||r.observedAt<=0||
+                                    (selected.state==='healthy'?(r.pointerState!=='probation'||r.observedAt>selected.bootDeadline):
+                                        r.pointerState!=='rolled_back')){finish(false);return;}
+                                store.delete(UPDATE_BARRIER);finish(true);
+                            }catch(e){store.transaction.abort();}
+                        };
+                    }catch(e){store.transaction.abort();}
+                };
+            },true);
+        },
         // Presentation-only projections may verify the live origin lease
         // without cloning or replaying the entire saved library each tick.
         assertCurrent:current,

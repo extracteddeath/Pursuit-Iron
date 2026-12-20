@@ -1,5 +1,5 @@
 import {validEquipmentReceiptPartition,outsideEquipmentPosition} from './mixed-equipment-receipts.mjs';
-import {validRepFlex,bridgeLoad,acceptedBelowRange,rebuildBridge} from './rep-flex.mjs';
+import {validRepFlex,bridgeLoad,acceptedBelowRange,rebuildBridge,validIssuedBridge} from './rep-flex.mjs';
 import {reviewPhaseLoadContinuity} from './phase-load-continuity.mjs';
 import {availableIncrease,availableDecrease,nonComparable} from './load-transition.mjs';
 import {resolveLoadInventory,loadHundredths,loadAtOrBelow,nextLoadAbove} from './load-inventory.mjs';
@@ -19,6 +19,22 @@ const refused=(reason,detail=null)=>({status:'progression_unresolved',reason,det
 const review=(reason,rows,referenceId)=>({status:'progression_review',reason,
     referenceId,targets:rows,mayAutoApply:false});
 const clamp=(n,min,max)=>Math.max(min,Math.min(max,n));
+// An issued below-range bridge is a reviewed target, not an actual rep
+// count. Unknown effort or an uneven exposure must not silently replace it
+// with the higher nominal minimum. Only retain the exact same-load bridge.
+const heldBelowBridge=(row,p)=>row?.status==='performed'&&row.reps<p.reps[0]&&
+    row.issuedBridge?.reps<p.reps[0]&&validIssuedBridge(row.issuedBridge,p,row.load,row.issuedBridge.reps)?
+    structuredClone(row.issuedBridge):null;
+// Above-range work has a different guard: retain only a target that
+// was actually reached at the issued load, and never treat known
+// insufficient reserve as proof of capacity. Unknown effort permits
+// a repeat, not an earned increment. No policy or stock extrapolation.
+const heldAboveBridge=(row,p)=>row?.status==='performed'&&
+    row.issuedBridge?.kind==='build_above_range'&&row.reps>=row.issuedBridge.reps&&
+    (row.rir===null||row.rir>=p.rir)&&
+    validIssuedBridge(row.issuedBridge,p,row.load,row.issuedBridge.reps)?
+        structuredClone(row.issuedBridge):null;
+const heldReviewedBridge=(row,p)=>heldBelowBridge(row,p)??heldAboveBridge(row,p);
 
 export function reviewDoubleProgression(request){
     return reviewProgression(request,'double');
@@ -41,6 +57,8 @@ export function reviewProgression(request,requiredMethod=request?.prescription?.
     // Bodyweight-only ladders represent no external load, not zero total
     // resistance. Weighted/assisted variants require their own policy.
     const bodyweight=request.loadingMode==='bodyweight';
+    if(bodyweight&&request.calibrationLoad!==undefined&&request.calibrationLoad!==0)
+        return refused('BODYWEIGHT_ZERO_ADDED_LOAD_REQUIRED');
     if(bodyweight&&(!request.inventory||request.inventory.kind!=='exact'||
         !Array.isArray(request.inventory.loads)||request.inventory.loads.length!==1||
         request.inventory.loads[0]!==0))return refused('BODYWEIGHT_ONLY_INVENTORY_REQUIRED');
@@ -131,6 +149,48 @@ export function reviewProgression(request,requiredMethod=request?.prescription?.
     if(positions.size!==h.plannedWorkingSets)return refused('INCOMPLETE_RECEIPT');
     const performed=[...positions.values()].filter(r=>r.status==='performed');
     if(performed.some(nonComparable))return refused('NON_COMPARABLE_EXPOSURE_REVIEW_REQUIRED',h.receiptId);
+    // First-session weight discovery may be uneven or incomplete. Keep the
+    // actual evidence; do not manufacture a performed set or grant an increase.
+    // Omitted positions had no issued weight, so only the observed minimum
+    // registered weight may seed the next prescription.
+    if(h.firstExposureLoad==='first-exposure-load-v2'&&
+        !bodyweight&&['double','dynamic','linear'].includes(p.method)&&
+        !h.mixedEquipment&&!h.temporarySession&&!h.temporaryLoad&&!h.interruptionReturn&&
+        !h.clockInterruptedExposure&&!h.manualEffort&&!h.percentageProtocol&&!h.strengthScheme&&
+        !h.progressionContext?.straightCurve&&JSON.stringify(h.progressionContext)===JSON.stringify(request.progressionContext)&&
+        h.plannedWorkingSets===p.sets&&
+        (performed.length!==p.sets||new Set(performed.map(s=>s.load)).size!==1&&p.method!=='dynamic')){
+        if(!performed.length)return refused('FIRST_EXPOSURE_NO_ACTUAL_LOAD',h.receiptId);
+        const loads=performed.map(s=>loadHundredths(s.load));
+        if(performed.some(s=>s.recordIneligible||s.load<=0||s.reps<minReps||
+            s.rir!==null&&s.rir<p.rir)||loads.some(n=>n===null||!inventory.loads.includes(n)))
+            return refused('FIRST_EXPOSURE_BASELINE_REVIEW_REQUIRED',h.receiptId);
+        const weakest=Math.min(...loads);
+        return {...review('FIRST_EXPOSURE_CONSERVATIVE_BASELINE',rows(Array.from({length:p.sets},(_,i)=>
+            p.method==='dynamic'&&positions.get(i+1)?.status==='performed'?loadHundredths(positions.get(i+1).load):weakest),
+            Array(p.sets).fill(minReps)),h.receiptId),
+            evidence:{observedPositions:performed.map(s=>s.position),
+                omittedPositions:[...positions.values()].filter(s=>s.status==='skipped').map(s=>s.position),mayAutoIncrease:false}};
+    }
+    if(h.partialLiveSubstitution===true){
+        // A reviewed substitution is an incomplete source exposure, not
+        // failed work. Preserve actuals and the unperformed target provenance;
+        // no increment or penalty from the replaced positions.
+        const skipped=[...positions.values()].filter(r=>r.status==='skipped');
+        if(bodyweight||!['double','dynamic','linear'].includes(p.method)||h.plannedWorkingSets!==p.sets||
+            !performed.length||!skipped.length||skipped.some(r=>r.omissionReason!=='LIVE_SUBSTITUTION')||
+            h.mixedEquipment||h.shortened||h.temporarySession||h.temporaryLoad||h.interruptionReturn||
+            h.manualEffort||h.percentageProtocol||h.strengthScheme||h.progressionContext?.straightCurve||
+            JSON.stringify(h.progressionContext)!==JSON.stringify(request.progressionContext))
+            return refused('PARTIAL_SUBSTITUTION_CONTEXT_REVIEW_REQUIRED',h.receiptId);
+        const held=Array.from({length:p.sets},(_,i)=>loadHundredths(positions.get(i+1).status==='performed'?
+            positions.get(i+1).load:positions.get(i+1).issuedLoad));
+        if(held.some(n=>n===null||n<=0||!inventory.loads.includes(n))||
+            (p.method!=='dynamic'&&new Set(held).size!==1))
+            return refused('PARTIAL_SUBSTITUTION_LOAD_REVIEW_REQUIRED',h.receiptId);
+        return {...review('HOLD_AFTER_PARTIAL_SUBSTITUTION',rows(held,Array(p.sets).fill(minReps)),h.receiptId),
+            evidence:{observedPositions:performed.map(r=>r.position),substitutedPositions:skipped.map(r=>r.position),mayAutoIncrease:false}};
+    }
     if(h.shortened===true){
         // A deliberately shorter exposure does not earn a new increment
         // or justify regression. Omitted targets are issued intent, NOT
@@ -142,16 +202,39 @@ export function reviewProgression(request,requiredMethod=request?.prescription?.
             if(!actual&&row?.omissionReason!=='TIME_LIMIT')return refused('SHORT_EXPOSURE_REVIEW_REQUIRED',h.receiptId);
             const load=loadHundredths(actual?row.load:row.issuedLoad);
             if(load===null||!inventory.loads.includes(load))return refused('SHORT_EXPOSURE_LOAD_UNAVAILABLE',h.receiptId);
+            // Preserve reviewed out-of-range intent during a shortened visit.
+            // Omitted rows carry issuedLoad/issuedReps, not actual performance.
+            // Reconstitute only the bounded target under the exact typed policy;
+            // do not add fields to historical receipts or grant a new increment.
+            if(!actual&&!int(row.issuedReps,1,100))
+                return refused('SHORT_EXPOSURE_OMITTED_TARGET_REVIEW_REQUIRED',{position:i,receiptId:h.receiptId});
+            let reps=actual?clamp(row.reps,minReps,maxReps):row.issuedReps,repBridge;
+            const issued=actual?row.issuedBridge?.reps:row.issuedReps;
+            if(issued!==undefined&&(issued<minReps||issued>maxReps)){
+                if(!h.progressionContext||!request.progressionContext)
+                    return refused('SHORT_EXPOSURE_BRIDGE_REVIEW_REQUIRED',{position:i,receiptId:h.receiptId});
+                const bridge=actual?row.issuedBridge:{
+                    load,reps:issued,kind:issued<minReps?'rebuild_into_range':'build_above_range',
+                    nominalReps:[...p.reps],min:p.repFlex?.min,max:p.repFlex?.max,policyVersion:p.repFlex?.policyVersion};
+                if(!validIssuedBridge(bridge,flexPolicy,load/100,issued)||
+                    (actual&&(row.reps<issued||row.rir===null||row.rir<p.rir)))
+                    return refused('SHORT_EXPOSURE_BRIDGE_REVIEW_REQUIRED',{position:i,receiptId:h.receiptId});
+                reps=issued;repBridge=structuredClone(bridge);
+            }
             held.push({position:i,load:load/100,unit:inventory.unit,
-                reps:actual?clamp(row.reps,minReps,maxReps):minReps,rir:p.rir});
+                reps,rir:p.rir,...(repBridge?{repBridge}:{})});
         }
         if(p.method!=='dynamic'&&new Set(held.map(t=>t.load)).size!==1)
             return refused('SHORT_EXPOSURE_MIXED_LOAD_REVIEW_REQUIRED',h.receiptId);
         if(p.method==='e1rm')return refused('SHORT_EXPOSURE_STRENGTH_REVIEW_REQUIRED',h.receiptId);
-        if(p.method==='ladder'){const rung=Math.min(...held.map(t=>t.reps));held.forEach(t=>t.reps=rung);}
+        if(p.method==='ladder'){
+            const weakest=held.reduce((a,b)=>a.reps<=b.reps?a:b);
+            held.forEach(t=>{t.reps=weakest.reps;if(weakest.repBridge)t.repBridge=structuredClone(weakest.repBridge);else delete t.repBridge;});
+        }
         return {...review('HOLD_AFTER_TIME_LIMITED_EXPOSURE',held,h.receiptId),
             evidence:{observedPositions:performed.map(r=>r.position),
-                omittedPositions:[...positions.values()].filter(r=>r.status==='skipped').map(r=>r.position)}};
+                omittedPositions:[...positions.values()].filter(r=>r.status==='skipped').map(r=>r.position),
+                ...(held.some(t=>t.repBridge)?{heldBridgePositions:held.filter(t=>t.repBridge).map(t=>t.position)}:{})}};
     }
     if(!performed.length)return refused('NO_PERFORMED_WORK');
     if(p.method==='dynamic')return reviewPositional(request,h,positions,inventory);
@@ -197,6 +280,24 @@ export function reviewProgression(request,requiredMethod=request?.prescription?.
                 ...r,reps:weakest.reps,...(weakest.repBridge?{repBridge:structuredClone(weakest.repBridge)}:{})})),h.receiptId);
         }
         return review('REP_RANGE_BRIDGE_REBUILD',rebuilt,h.receiptId);
+    }
+    const heldBridges=performed.map(row=>({position:row.position,bridge:heldReviewedBridge(row,flexPolicy)})).filter(x=>x.bridge);
+    if(heldBridges.length){
+        // Ordinary skipped rows lack issued target provenance. Do not
+        // borrow another position's bridge or construct a higher target.
+        if(!allComplete)return refused('INCOMPLETE_REP_BRIDGE_REVIEW_REQUIRED',h.receiptId);
+        const held=Array.from({length:p.sets},(_,i)=>{
+            const observed=positions.get(i+1),bridge=heldReviewedBridge(observed,flexPolicy);
+            return {position:i+1,load:baseline/100,unit:inventory.unit,
+                reps:bridge?.reps??clamp(observed.reps,minReps,maxReps),rir:p.rir,
+                ...(bridge?{repBridge:bridge}:{})};
+        });
+        if(p.method==='ladder'){
+            const weakest=held.reduce((a,b)=>a.reps<=b.reps?a:b);
+            held.forEach(t=>{t.reps=weakest.reps;if(weakest.repBridge)t.repBridge=structuredClone(weakest.repBridge);else delete t.repBridge;});
+        }
+        return {...review('HOLD_REVIEWED_REP_BRIDGE',held,h.receiptId),
+            evidence:{heldBridgePositions:held.filter(t=>t.repBridge).map(t=>t.position)}};
     }
     if(p.method==='ladder'){
         // A ladder advances a common rung only when every required row
@@ -260,7 +361,11 @@ function reviewPositional(request,h,positions,inventory){
             }else{
                 const b=bridgeLoad({p:flexPolicy,loads:inventory.loads,baseline,observed:[observed],blockedReason:step.reason});
                 if(b){load=b.load;reps=b.reps;repBridge=b;reason='REP_RANGE_BRIDGE';}
-                else reason=step.reason;
+                else {
+                    const held=heldAboveBridge(observed,flexPolicy);
+                    if(held){reps=held.reps;repBridge=held;reason='HOLD_REVIEWED_REP_BRIDGE';}
+                    else reason=step.reason;
+                }
             }
         }else if(sameSetCount&&acceptedBelowRange(observed,flexPolicy)){
             const b=rebuildBridge(observed,flexPolicy);reps=b.reps;repBridge=b.bridge;reason='REP_RANGE_BRIDGE_REBUILD';
@@ -268,6 +373,8 @@ function reviewPositional(request,h,positions,inventory){
             const step=availableDecrease(inventory.loads,baseline),next=step.load;
             if(next===null)return refused(step.reason,{position:i,receiptId:h.receiptId});
             load=next;reps=minReps;reason='VERIFIED_POSITION_HARD_MISS';
+        }else if(heldReviewedBridge(observed,flexPolicy)){
+            repBridge=heldReviewedBridge(observed,flexPolicy);reps=repBridge.reps;reason='HOLD_REVIEWED_REP_BRIDGE';
         }else if(observed.rir!==null&&observed.rir>p.rir&&observed.reps>=minReps){
             reps=clamp(observed.reps+1,minReps,maxReps);reason='POSITION_EARNED_REP';
         }

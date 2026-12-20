@@ -59,7 +59,113 @@ export function reviewPhaseLoadContinuity(request,matching,inventory){
             latest.sets.some(s=>s.status==='performed'&&s.rir!==null&&s.rir<current.rir))
             return fail('CHANGED_STRENGTH_CURVE_REVIEW_REQUIRED');
         return null;
-    }else if(equal(current,latest.progressionContext))return null;
+    }else if(equal(current,latest.progressionContext)&&!latest.progressionContext.straightCurve)return null;
+    // A shortened ordinary accessory visit can support a changed, no
+    // greater dose at the same load if the actual sets support the new
+    // minimum demand. Omitted targets constrain intent, never capacity.
+    // Dynamic continuation is restricted to retained performed positions.
+    // Never borrow positions, extrapolate additional volume, cross phase
+    // or enter recovery/strength-specialized prescriptions.
+    if(source===latest&&source.shortened===true){
+        const prior=source.progressionContext,observed=source.sets.filter(s=>s.status==='performed'),
+            omitted=source.sets.filter(s=>s.status==='skipped');
+        const supportedPhase=['foundation','hypertrophy_accumulation','mixed_accumulation','maintenance'];
+        if(!supportedPhase.includes(current.phase)||current.phase!==prior.phase||
+            current.method!==prior.method||!['double','dynamic','linear','ladder'].includes(current.method)||
+            current.straightCurve||prior.straightCurve||current.sets>prior.sets||observed.length<2||!omitted.length||
+            source.temporarySession||source.temporaryLoad!==undefined||source.percentageProtocol||source.strengthScheme||
+            source.mixedEquipment||source.interruptionReturn||source.manualEffort)
+            return fail('SHORT_EXPOSURE_CHANGED_CONTEXT_REVIEW_REQUIRED');
+        const demand=current.reps[0]+current.rir;
+        if(request.loadingMode==='bodyweight'){
+            // A zero-added-load ladder may retain only actual completed
+            // positions. An omitted bodyweight target is intent, not a
+            // measured capacity or authority for additional repetitions.
+            const retained=Array.from({length:current.sets},(_,i)=>observed.find(s=>s.position===i+1));
+            if(current.method!=='ladder'||inventory.loads.length!==1||inventory.loads[0]!==0||
+                current.sets<2||retained.some(s=>!s)||source.clockInterruptedExposure||source.legacyPercentage||
+                observed.some(s=>loadHundredths(s.load)!==0||nonComparable(s)||s.recordIneligible||s.rir===null||
+                    s.reps+s.rir>30||s.reps<prior.reps[0]||s.rir<prior.rir||s.reps+s.rir<demand)||
+                omitted.some(s=>s.omissionReason!=='TIME_LIMIT'||loadHundredths(s.issuedLoad)!==0||
+                    !int(s.issuedReps,prior.reps[0],prior.reps[1])))
+                return fail('SHORT_EXPOSURE_CHANGED_CAPACITY_REVIEW_REQUIRED');
+            return {status:'progression_review',reason:'SHORT_EXPOSURE_CHANGED_CONTEXT_HOLD',referenceId:source.receiptId,
+                targets:retained.map(s=>({position:s.position,load:0,unit:inventory.unit,reps:current.reps[0],rir:current.rir})),
+                evidence:{previousContext:structuredClone(prior),currentContext:structuredClone(current),
+                    observedPositions:observed.map(s=>s.position),omittedPositions:omitted.map(s=>s.position),
+                    zeroAddedLoadRetainedPositions:true},mayAutoApply:false};
+        }
+        if(current.method==='dynamic'){
+            // A reduced positional prescription may reuse each retained
+            // actual independently. No omitted position can establish
+            // a baseline, even if its issued target was well formed.
+            const retained=Array.from({length:current.sets},(_,i)=>observed.find(s=>s.position===i+1));
+            if(retained.some(s=>!s))return fail('SHORT_EXPOSURE_CHANGED_POSITION_REVIEW_REQUIRED');
+            if(observed.some(s=>nonComparable(s)||s.recordIneligible||s.rir===null||
+                s.reps+s.rir>30||s.reps<prior.reps[0]||s.rir<prior.rir)||
+                retained.some(s=>s.load<=0||!inventory.loads.includes(loadHundredths(s.load))||s.reps+s.rir<demand)||
+                omitted.some(s=>s.omissionReason!=='TIME_LIMIT'||!loadHundredths(s.issuedLoad)||
+                    !int(s.issuedReps,prior.reps[0],prior.reps[1])))
+                return fail('SHORT_EXPOSURE_CHANGED_CAPACITY_REVIEW_REQUIRED');
+            return {status:'progression_review',reason:'SHORT_EXPOSURE_CHANGED_CONTEXT_HOLD',referenceId:source.receiptId,
+                targets:retained.map(s=>({position:s.position,load:s.load,unit:inventory.unit,reps:current.reps[0],rir:current.rir})),
+                evidence:{previousContext:structuredClone(prior),currentContext:structuredClone(current),
+                    observedPositions:observed.map(s=>s.position),omittedPositions:omitted.map(s=>s.position)},mayAutoApply:false};
+        }
+        const loads=observed.map(s=>loadHundredths(s.load)),baseline=loads[0];
+        if(baseline===null||baseline<=0||!inventory.loads.includes(baseline)||loads.some(n=>n!==baseline)||
+            observed.some(s=>nonComparable(s)||s.recordIneligible||s.rir===null||
+                s.reps+s.rir>30||s.reps+s.rir<demand||s.reps<prior.reps[0]||s.rir<prior.rir)||
+            omitted.some(s=>s.omissionReason!=='TIME_LIMIT'||loadHundredths(s.issuedLoad)!==baseline||
+                !int(s.issuedReps,prior.reps[0],prior.reps[1])||s.issuedReps+prior.rir<demand))
+            return fail('SHORT_EXPOSURE_CHANGED_CAPACITY_REVIEW_REQUIRED');
+        return {status:'progression_review',reason:'SHORT_EXPOSURE_CHANGED_CONTEXT_HOLD',referenceId:source.receiptId,
+            targets:Array.from({length:current.sets},(_,i)=>({position:i+1,load:baseline/100,unit:inventory.unit,
+                reps:current.reps[0],rir:current.rir})),
+            evidence:{previousContext:structuredClone(prior),currentContext:structuredClone(current),
+                observedPositions:observed.map(s=>s.position),omittedPositions:omitted.map(s=>s.position)},mayAutoApply:false};
+    }
+    // A fully completed productive exposure can support a smaller ordinary
+    // dose without a fresh calibration. Preserve only exact registered
+    // loads, never infer capacity from fewer sets or award an increment.
+    // Increasing the dose and changing methods/phases remain separate reviews.
+    if(source===latest&&current.sets<source.plannedWorkingSets&&current.sets>=2&&
+        current.phase===source.progressionContext.phase&&
+        ['foundation','hypertrophy_accumulation','mixed_accumulation','maintenance'].includes(current.phase)&&
+        current.method===source.progressionContext.method&&['double','dynamic','linear','ladder'].includes(current.method)&&
+        (request.loadingMode==='external_load'||request.loadingMode==='bodyweight'&&current.method==='ladder'&&
+            inventory.loads.length===1&&inventory.loads[0]===0)&&!current.straightCurve&&!source.progressionContext.straightCurve){
+        const prior=source.progressionContext,ordered=[...source.sets].sort((a,b)=>a.position-b.position);
+        const loads=ordered.map(s=>loadHundredths(s.load));
+        if(source.shortened||source.temporarySession||source.temporaryLoad!==undefined||
+            source.percentageProtocol||source.strengthScheme||source.legacyPercentage||source.mixedEquipment||
+            source.interruptionReturn||source.manualEffort||source.clockInterruptedExposure||
+            ordered.some((s,i)=>s.status!=='performed'||nonComparable(s)||s.recordIneligible||
+                s.rir===null||s.reps+s.rir>30||s.reps<prior.reps[0]||s.rir<prior.rir||
+                loads[i]===null||(request.loadingMode==='bodyweight'?loads[i]!==0:loads[i]<=0)||
+                !inventory.loads.includes(loads[i]))||
+            (current.method!=='dynamic'&&new Set(loads).size!==1))
+            return {...fail('FULL_EXPOSURE_REDUCED_DOSE_REVIEW_REQUIRED'),detail:{receiptId:source.receiptId,
+                prior:structuredClone(prior),current:structuredClone(current),actuals:ordered.map(s=>({position:s.position,status:s.status,load:s.load,reps:s.reps,rir:s.rir})),
+                timeLimited:!!source.timeLimitedSession,temporary:!!source.temporarySession,clockInterrupted:!!source.clockInterruptedExposure}};
+        // A clean complete source may require a lower weight for a harder
+        // rep/effort demand. Distinguish capacity from adverse evidence;
+        // only this reason can enter the bounded scheduled transfer.
+        if(ordered.some(s=>s.reps+s.rir<current.reps[0]+current.rir))
+            return fail(source.timeLimitedSession||request.loadingMode==='bodyweight'?'FULL_EXPOSURE_REDUCED_DOSE_REVIEW_REQUIRED':'FULL_EXPOSURE_REDUCED_DOSE_CAPACITY_TRANSFER_REQUIRED');
+        // A fully performed visit within a shortened session has exact
+        // positional actuals. Hold only those observed registered loads
+        // at a smaller dose; never use omitted sibling work to infer
+        // capacity or authorize a harder-demand transfer.
+        return {status:'progression_review',reason,referenceId:source.receiptId,
+            targets:loads.slice(0,current.sets).map((load,i)=>({position:i+1,load:load/100,
+                unit:inventory.unit,reps:current.reps[0],rir:current.rir})),
+            evidence:{previousContext:structuredClone(prior),currentContext:structuredClone(current),
+                ...(source.timeLimitedSession?{completeVisitInTimeLimitedSession:true}:{})},mayAutoApply:false};
+    }
+    // Leaving a strength curve is a prescription boundary even when the
+    // last week's numerical targets match the new ordinary prescription.
+    // Reuse verified capacity, not an earned ordinary increment.
     if(current.method==='e1rm'||current.method!==source.progressionContext.method||
         current.sets!==source.plannedWorkingSets||source.sets.some(s=>s.status!=='performed'||
             nonComparable(s)||s.rir===null||s.reps+s.rir>30))

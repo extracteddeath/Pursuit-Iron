@@ -19,7 +19,10 @@ const walk = directory => fs.readdirSync(path.join(root, directory), { withFileT
     const file = path.posix.join(directory, entry.name);
     return entry.isDirectory() ? walk(file) : [file];
 });
-const moduleFiles = walk('modules').filter(f => f.endsWith('.js'));
+// The canonical catalog can import a shared rewrite-engine definition
+// (catalog-revision.mjs); such files join the closure only when reached.
+const moduleFiles = [...walk('modules').filter(f => f.endsWith('.js')),
+    ...walk('rewrite-engine').filter(f => f.endsWith('.mjs') && !f.endsWith('.test.mjs'))];
 const moduleSet = new Set(moduleFiles);
 const engineRoot = 'modules/engine-api.js';
 function resolveRelative(from, specifier) {
@@ -88,6 +91,7 @@ const coverage = {
 };
 write('coverage.json', JSON.stringify(coverage, null, 2) + '\n');
 const suites = [];
+const portable = new Map();
 for (const file of fs.readdirSync(path.join(root, 'verification'))) {
     if (!file.endsWith('.mjs')) continue;
     const text = fs.readFileSync(path.join(root, 'verification', file), 'utf8');
@@ -104,6 +108,18 @@ for (const file of fs.readdirSync(path.join(root, 'verification'))) {
         || importsOutsideEngine || nonPortableImports) {
         continue;
     }
+    portable.set(file, text);
+}
+// A portable file can still import a sibling verification helper that is not
+// portable (for example contract-registry.mjs reads the repository). Drop such
+// files until every sibling import resolves inside the export.
+const siblingImports = text => [...text.matchAll(/(?:from\s*|import\s*)['"]\.\/([^'"]+\.mjs)['"]/g)].map(match => match[1]);
+for (let changed = true; changed;) {
+    changed = false;
+    for (const [file, text] of portable)
+        if (siblingImports(text).some(sibling => !portable.has(sibling))) { portable.delete(file); changed = true; }
+}
+for (const [file, text] of [...portable].sort(([a], [b]) => a.localeCompare(b))) {
     write('verification/' + file, text);
     if (/-(test|matrix)\.mjs$/.test(file) || file === 'm198-creation-audit.mjs') suites.push(file);
 }

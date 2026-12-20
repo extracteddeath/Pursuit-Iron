@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createEncryptedWorkspaceBackup,reviewWorkspaceRestore,restoreWorkspaceBackup} from './workspace-backup.mjs';
+import {createEncryptedWorkspaceBackup,verifyEncryptedWorkspaceBackup,reviewWorkspaceRestore,restoreWorkspaceBackup} from './workspace-backup.mjs';
 import {fingerprint} from './plan-operations.mjs';
 test('encrypted backup preview and restore bind exact source and safety bytes without exposing plaintext or reviving undo',async()=>{
     const password='local test passphrase 123';
@@ -117,4 +117,80 @@ test('fresh-device adoption preserves destination authority and source actuals; 
     damaged.freshBackupAdoption.sourceFingerprint='0'.repeat(64);
     assert.equal(await verifyBrowserEngineAuthority(damaged),false);
     assert.equal((await createEncryptedWorkspaceBackup(damaged,password)).reason,'INVALID_ENGINE_AUTHORITY_RECEIPT');
+});
+
+
+test('standalone encrypted backup verification reveals coverage only, never restore authorization or raw records',async()=>{
+    const password='standalone local backup passphrase';
+    const {createFreshAuthorityGenesis}=await import('./browser-engine-authority.mjs');
+    const source={...await createFreshAuthorityGenesis('source-standalone'),revision:3,history:[{id:'private-source-actual'}]};
+    const destination={...await createFreshAuthorityGenesis('destination-standalone'),revision:2,history:[{id:'private-destination-actual'}]};
+    const before=structuredClone(source),local=structuredClone(destination);
+    const exported=await createEncryptedWorkspaceBackup(source,password);
+    assert.equal(exported.status,'encrypted_backup_ready');
+    const result=await verifyEncryptedWorkspaceBackup(exported.backup,password);
+    assert.deepEqual(result,{status:'encrypted_backup_verified',summary:exported.summary,unmatchedReceipts:exported.unmatchedReceipts});
+    assert.equal(result.summary.otherStoredHistoryRecords,1);
+    assert.equal(result.summary.finishedWorkouts,0);
+    assert.equal(result.summary.savedFreestyleRoutines,0);
+    assert.equal(result.summary.originalArchivePresent,false);
+    assert.equal(Object.hasOwn(result.summary,'originalHistoryRecords'),false);
+    assert.ok(!JSON.stringify(result).includes('private-source-actual')&&!JSON.stringify(result).includes('source-standalone'));
+    assert.equal((await reviewWorkspaceRestore(destination,exported.backup,password)).reason,'RESTORE_ENGINE_AUTHORITY_MISMATCH');
+    assert.deepEqual(await verifyEncryptedWorkspaceBackup(exported.backup,'incorrect passphrase'),{status:'backup_unresolved',reason:'BACKUP_DECRYPTION_OR_INTEGRITY_FAILED'});
+    const tampered=JSON.parse(exported.backup);tampered.ciphertext=(tampered.ciphertext[0]==='A'?'B':'A')+tampered.ciphertext.slice(1);
+    assert.deepEqual(await verifyEncryptedWorkspaceBackup(JSON.stringify(tampered),password),{status:'backup_unresolved',reason:'BACKUP_DECRYPTION_OR_INTEGRITY_FAILED'});
+    assert.equal((await verifyEncryptedWorkspaceBackup('not an encrypted file',password)).status,'backup_unresolved');
+    assert.deepEqual(source,before);assert.deepEqual(destination,local);
+    console.log('M3E_BACKUP_FILE_VERIFICATION_SOURCE',JSON.stringify({actual:true,exactSummary:true,privateRecordsWithheld:true,wrongPasswordRefused:true,tamperRefused:true,authorityIndependent:true,immutable:true}));
+});
+
+
+test('restore review discloses exact replacement impact even at equal counts and preserves duplicate reference multiplicity',async()=>{
+    const password='exact replacement impact passphrase';
+    const current={revision:4,plans:[],history:[{id:'private-shared',load:25},{id:'private-shared',load:25},{id:'private-edited',load:30},{id:'private-current',load:40}]};
+    const incoming={revision:5,plans:[],history:[{load:25,id:'private-shared'},{id:'private-edited',load:35},{id:'private-backup',load:40},{id:'private-backup',load:40}]};
+    const original=structuredClone(current),source=structuredClone(incoming);
+    const backup=await createEncryptedWorkspaceBackup(incoming,password);
+    assert.equal(backup.status,'encrypted_backup_ready');
+    const review=await reviewWorkspaceRestore(current,backup.backup,password);
+    assert.equal(review.status,'workspace_restore_review');
+    const impact=review.proposal.replacementCoverage;
+    assert.equal(impact.length,9);
+    assert.deepEqual(impact.find(r=>r.key==='history'),{key:'history',current:4,replacement:4,identical:1,currentNotIdentical:3,replacementNotIdentical:3});
+    assert.ok(impact.filter(r=>r.key!=='history').every(r=>r.current===0&&r.replacement===0&&r.identical===0&&r.currentNotIdentical===0&&r.replacementNotIdentical===0));
+    assert.ok(!JSON.stringify(impact).includes('private-'));
+    const safety=await createEncryptedWorkspaceBackup(current,password);
+    let writes=0;const store={async read(){return structuredClone(current);},async compareAndSwapRestore(){writes++;return false;}};
+    const changed=structuredClone(review);changed.proposal.replacementCoverage.find(r=>r.key==='history').currentNotIdentical=0;
+    const refusal=await restoreWorkspaceBackup(store,{backup:backup.backup,password,review:changed,approval:{accepted:true,fingerprint:review.approvalFingerprint},safetyBackup:safety.backup,safetyPassword:password});
+    assert.equal(refusal.reason,'EXACT_RESTORE_APPROVAL_REQUIRED');assert.equal(writes,0);
+    assert.deepEqual(current,original);assert.deepEqual(incoming,source);
+    console.log('M3E_RESTORE_REPLACEMENT_COVERAGE_SOURCE',JSON.stringify({exactCounts:true,equalCountDifferences:true,canonicalOrder:true,duplicateMultiplicity:true,privacy:true,tamperedReviewRefused:true,immutable:true}));
+});
+
+
+test('backup integrity requires valid saved note state and structured athlete feedback lineage',async()=>{
+    const password='verified workout metadata passphrase';
+    const {applyTrainingNote}=await import('./training-notes.mjs');
+    const original={revision:0,plans:[]};
+    const note=await applyTrainingNote(original,{operationId:'note-op',noteId:'note',action:'save',expectedWorkspaceRevision:0,expectedNoteRevision:0,scope:{kind:'exercise',exerciseId:'barbell_bench'},text:'Private technique reminder',pinned:true,at:100});
+    assert.equal(note.status,'training_note_ready');
+    const valid=note.workspace,copy=structuredClone(valid);
+    const backup=await createEncryptedWorkspaceBackup(valid,password);
+    assert.equal(backup.status,'encrypted_backup_ready');
+    assert.equal(backup.summary.notes,1);assert.equal(backup.summary.exerciseFeedbackRecords,0);
+    assert.ok(!backup.backup.includes('Private technique reminder'));
+    const malformed=structuredClone(valid);malformed.trainingNotes[0].scope={kind:'session',workoutId:'unknown'};
+    assert.equal((await createEncryptedWorkspaceBackup(malformed,password)).reason,'INVALID_BACKUP_TRAINING_NOTES');
+    assert.equal((await reviewWorkspaceRestore(malformed,backup.backup,password)).reason,'INVALID_CURRENT_TRAINING_NOTES');
+    const brokenJournal={...valid,trainingNoteJournal:[...valid.trainingNoteJournal,...valid.trainingNoteJournal]};
+    assert.equal((await createEncryptedWorkspaceBackup(brokenJournal,password)).reason,'INVALID_BACKUP_TRAINING_NOTES');
+    const brokenFeedback={...valid,exerciseFeedbackEvents:[{id:'feedback',workoutId:'fixture-workout',slotId:'fixture-slot',at:200,previousEventId:'missing',feedback:{stimulus:'high'}}]};
+    assert.equal((await createEncryptedWorkspaceBackup(brokenFeedback,password)).reason,'INVALID_BACKUP_EXERCISE_FEEDBACK');
+    assert.equal((await reviewWorkspaceRestore(brokenFeedback,backup.backup,password)).reason,'INVALID_CURRENT_EXERCISE_FEEDBACK');
+    const invalidValues={...brokenFeedback,exerciseFeedbackEvents:[{...brokenFeedback.exerciseFeedbackEvents[0],previousEventId:null,feedback:{stimulus:'invented'}}]};
+    assert.equal((await createEncryptedWorkspaceBackup(invalidValues,password)).reason,'INVALID_BACKUP_EXERCISE_FEEDBACK');
+    assert.deepEqual(valid,copy);assert.deepEqual(original,{revision:0,plans:[]});
+    console.log('M3E_BACKUP_METADATA_INTEGRITY',JSON.stringify({validNote:true,privateTextWithheld:true,invalidNoteRefused:true,duplicateJournalRefused:true,brokenFeedbackRefused:true,invalidFeedbackRefused:true,currentRefused:true,immutable:true}));
 });

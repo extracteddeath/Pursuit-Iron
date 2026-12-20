@@ -1810,17 +1810,39 @@ async function completeDetachedSourceRound(shadow,today,prefix,store=null){
 test('read-only continuous source rehearsal preserves round, queued settings and explicit permissions',async()=>{
     const {reviewLegacyContinuousTransfer}=await import('./legacy-continuous-transfer.mjs');
     const {continuousPreset}=await import('./continuous-policy.mjs');
-    const built=generateNextCycleForShell({legacyExercises:EXERCISES,seed:7010,templateId:'auto_coach',
-        config:{...config,goal:'hypertrophy',split:'ulppl',days:5,session:'s120',equipment:[...config.equipment,'inclinebench'],
-            noSupersets:true,noBodyweight:true,progressionStyle:'double'},
-        adaptTrainingSplit:false,makeId:ids('auto-coach-transfer')});
+    const archiveExport=process.env.PURSUIT_CATALOG_REVISION_ARCHIVE_EXPORT;
+    const archiveImport=process.env.PURSUIT_CATALOG_REVISION_ARCHIVE_IMPORT;
+    const {readFile,writeFile}=await import('node:fs/promises');
+    const previous=archiveImport?JSON.parse(await readFile(archiveImport,'utf8')):null;
+    // Read the actual baseline source bytes. Re-generating a seeded cycle
+    // still generates new createdAt timestamps and is not an archive replay.
     const {autoCoachNextRoundSettings,queueAutoCoachNextRoundSettings}=await import('../modules/engine-api.js');
-    const originalSettings=autoCoachNextRoundSettings(built.cycle);
-    const cycle=queueAutoCoachNextRoundSettings(built.cycle,{...originalSettings,goal:'both',days:4,split:'auto',session:'s90',adaptTrainingSplit:true,
-        strengthPreferences:{bench_press:{priority:'high',frequency:2,secondaryExerciseId:'incline_db_press'},back_squat:{priority:'high',frequency:2},deadlift:{priority:'excluded'},overhead_press:{priority:'excluded'}}},EXERCISES);
-    const blob={v:STORE_VERSION,savedAt:1000,saved:built.blocks,cycles:[cycle],
-        history:[],custom:[],drafts:{},pinnedId:built.blocks[0].id,unit:'lb'};
-    const raw=JSON.stringify(blob),data=new Map([['wpb:v1',raw]]);
+    const raw=previous?previous.source:(()=>{
+        const built=generateNextCycleForShell({legacyExercises:EXERCISES,seed:7010,templateId:'auto_coach',
+            config:{...config,goal:'hypertrophy',split:'ulppl',days:5,session:'s120',equipment:[...config.equipment,'inclinebench'],
+                noSupersets:true,noBodyweight:true,progressionStyle:'double'},
+            adaptTrainingSplit:false,makeId:ids('auto-coach-transfer')});
+        const originalSettings=autoCoachNextRoundSettings(built.cycle);
+        const cycle=queueAutoCoachNextRoundSettings(built.cycle,{...originalSettings,goal:'both',days:4,split:'auto',session:'s90',adaptTrainingSplit:true,
+            strengthPreferences:{bench_press:{priority:'high',frequency:2,secondaryExerciseId:'incline_db_press'},back_squat:{priority:'high',frequency:2},deadlift:{priority:'excluded'},overhead_press:{priority:'excluded'}}},EXERCISES);
+        const blob={v:STORE_VERSION,savedAt:1000,saved:built.blocks,cycles:[cycle],
+            history:[],custom:[],drafts:{},pinnedId:built.blocks[0].id,unit:'lb'};
+            return JSON.stringify(blob);
+    })();
+    const blob=JSON.parse(raw),cycle=blob.cycles[0],data=new Map([['wpb:v1',raw]]);
+    if(previous){
+        const {verifyLibraryStageArchive,verifyLibraryMaterialization}=await import('./legacy-library-stage.mjs');
+        const {EXERCISES:actualCanonical}=await import('../modules/next-engine/exercise-db.js');
+        const {floorGluteBridgeDefinition}=await import('./catalog-revision.mjs');
+        assert.deepEqual(actualCanonical.at(-1),floorGluteBridgeDefinition());
+        assert.equal(await fingerprint(actualCanonical.slice(0,-1)),previous.catalogFingerprint);
+        const immutable=await fingerprint(previous.workspace);
+        // Run before constructing any other archive, so the successful
+        // verification cannot be served by an already warmed replay cache.
+        assert.equal(await verifyLibraryStageArchive(previous.workspace),true,'cold exact archived source verification');
+        assert.equal(await verifyLibraryMaterialization(previous.workspace),true,'cold exact materialization verification');
+        assert.equal(await fingerprint(previous.workspace),immutable);
+    }
     const storage={getItem:k=>data.get(k)??null,setItem(){throw Error('Original source is read-only');}};
     const ownership={require(){},writable:()=>true};
     const inventory=await reviewLegacyLibraryInventory(storage,{ownership});
@@ -1892,7 +1914,68 @@ test('read-only continuous source rehearsal preserves round, queued settings and
     const saved=await commitReviewedLibraryMaterialization(db,storage,{...cutoverOptions,review:cutover,
         approval:{accepted:true,fingerprint:cutover.reviewFingerprint},operationId:'queue-source-materialization'});
     assert.equal(saved.status,'library_materialized',JSON.stringify({reason:saved.reason,detail:saved.detail}));
+    // Development-only dual-checkout rehearsal: baseline writes only
+    // disposable generated test data, expanded checkout must independently
+    // verify the exact archived source and materialized plan from that file.
+    if(archiveExport||archiveImport){
+        const {verifyLibraryStageArchive}=await import('./legacy-library-stage.mjs');
+        const {EXERCISES:actualCanonical}=await import('../modules/next-engine/exercise-db.js');
+        const {floorGluteBridgeDefinition}=await import('./catalog-revision.mjs');
+        const known=floorGluteBridgeDefinition(),definition=actualCanonical.find(e=>e.id===known.id);
+        if(archiveExport){
+            assert.equal(definition,undefined,'baseline catalog must not contain the candidate');
+            assert.equal(await verifyLibraryStageArchive(materialized),true);
+            assert.equal(await verifyLibraryMaterialization(materialized),true);
+            await writeFile(archiveExport,JSON.stringify({workspace:materialized,source:raw,translation:translated.proposal,
+                catalogFingerprint:await fingerprint(actualCanonical)}));
+            if(process.env.PURSUIT_CATALOG_REVISION_EXPORT_ONLY==='1'){
+                console.log('M3E_CATALOG_REVISION_BASELINE_EXPORTED',JSON.stringify({actualArchive:true,actualMaterialization:true,sourceBytes:true}));
+                return;
+            }
+        }
+        if(archiveImport){
+            assert.deepEqual(definition,known,'expanded checkout uses the exact new canonical definition');
+            const immutable=await fingerprint(previous.workspace);
+            assert.equal(await fingerprint(actualCanonical.slice(0,-1)),previous.catalogFingerprint);
+            assert.equal(previous.source,raw);
+            assert.deepEqual(translated.proposal,previous.translation);
+            assert.deepEqual(materialized.legacyLibraryStage,previous.workspace.legacyLibraryStage);
+            assert.deepEqual(materialized.legacyLibraryMaterialization,previous.workspace.legacyLibraryMaterialization);
+            assert.equal(await verifyLibraryStageArchive(previous.workspace),true);
+            assert.equal(await verifyLibraryMaterialization(previous.workspace),true);
+            assert.equal(await fingerprint(previous.workspace),immutable);
+            console.log('M3E_CATALOG_REVISION_ARCHIVE_REPLAY',JSON.stringify({actualOldArchive:true,expandedRuntimeFixture:true,
+                exactCatalogPrefix:true,sourceBytes:true,exactTranslation:true,exactStage:true,exactMaterialization:true,
+                verifiedArchive:true,verifiedMaterialization:true,immutableWorkspace:true}));
+            // Subsequent actual completion and consented queued renewal
+            // operate on the baseline's materialized workspace, not a copy
+            // freshly constructed by the expanded catalog.
+            materialized=structuredClone(previous.workspace);
+            if(process.env.PURSUIT_CATALOG_REVISION_REPLAY_ONLY==='1')return;
+        }
+    }
+    const {createTrainingScreenSession}=await import('./browser-training-screen.mjs');
+    const queuedScreen=createTrainingScreenSession(createBrowserTrainingController(db),{
+        today:()=>startDate,clock:()=>({timebaseId:'queue-projection',wallMs:Date.parse(startDate+'T15:00Z'),elapsedMs:0}),newId:()=> 'queue-projection'});
+    await queuedScreen.select(options.newPlanId);
+    const immutableBefore=await fingerprint(materialized);
+    const pending=await queuedScreen.readMigratedQueuedPreferences({workspaceRevision:materialized.revision});
+    assert.equal(pending.status,'queued_preferences_ready',JSON.stringify(pending).slice(0,2000));
+    assert.equal(pending.pending.kind,'migrated_preferences');
+    assert.deepEqual(pending.pending.queued,q.preferenceManifest);
+    assert.deepEqual(pending.pending.before,materialized.plans[0].preferences);
+    assert.equal(pending.pending.boundaryReached,false);assert.equal(pending.mayApply,false);
+    assert.equal(pending.pending.requiresSeparateDoseConsent,true);
+    assert.equal(await fingerprint(materialized),immutableBefore);
+    const damagedProjection=structuredClone(materialized);
+    damagedProjection.legacyLibraryMaterialization.integrityFingerprint='0'.repeat(64);
+    const damagedController=createBrowserTrainingController({read:async()=>damagedProjection,compareAndSwap:async()=>{throw Error('READ_ONLY');}});
+    assert.equal((await damagedController.readMigratedQueuedPreferences({workspaceRevision:damagedProjection.revision,planId:options.newPlanId})).reason,
+        'VERIFIED_CONTINUOUS_REHEARSAL_REQUIRED');
     const actual=await completeDetachedSourceRound(materialized,startDate,'auto-coach-queue',db),completed=actual.workspace;
+    const boundaryProjection=await queuedScreen.readMigratedQueuedPreferences({workspaceRevision:materialized.revision});
+    assert.equal(boundaryProjection.pending.boundaryReached,true);
+    assert.deepEqual(boundaryProjection.pending.queued,q.preferenceManifest);
     assert.deepEqual(completed,materialized);
     const beforeBoundary=await fingerprint(completed);
     const reviewBoundary=userDirectedChanges=>reviewLegacyQueuedContinuousBoundary(storage,queuedOptions,completed,{
@@ -1948,6 +2031,11 @@ test('read-only continuous source rehearsal preserves round, queued settings and
     assert.equal(plan.weeks.length,completed.plans[0].weeks.length+q.preview.weeks.length);
     assert.equal(plan.preferences.split,'upper_lower');assert.equal(plan.preferences.days,4);
     assert.equal(plan.legacyQueuedRenewal.sourceQueueFingerprint,q.sourceQueueFingerprint);
+    const consumedProjection=await queuedScreen.readMigratedQueuedPreferences({workspaceRevision:reopened.revision});
+    assert.equal(consumedProjection.status,'queued_preferences_ready');assert.equal(consumedProjection.pending,null);
+    assert.equal((await queuedScreen.readMigratedQueuedPreferences({workspaceRevision:completed.revision})).reason,'QUEUED_PREFERENCE_VIEW_STALE');
+    console.log('M3E_MIGRATED_QUEUE_PROJECTION',JSON.stringify({actualScreen:true,archiveVerified:true,beforeBoundary:true,
+        boundaryReached:true,consumedCleared:true,staleRefused:true,damagedArchiveRefused:true,noWrites:true}));
     assert.equal(plan.legacyQueuedRenewal.doseLossFingerprint,transition.doseLossFingerprint);
     for(const key of ['legacyLibraryStage','legacyLibraryMaterialization','finishedWorkouts','coachingReceipts','history'])
         assert.deepEqual(reopened[key],completed[key]);
@@ -1959,6 +2047,17 @@ test('read-only continuous source rehearsal preserves round, queued settings and
     console.log('LEGACY_QUEUED_ROUND_TRANSACTION',JSON.stringify({sessions:actual.sessionCount,receipts:reopened.coachingReceipts.length,
         appendedWeeks:q.preview.weeks.length,sets:plan.weeks.slice(-q.preview.weeks.length).map(w=>w.audit.workingSets),
         explicitPreferenceConsent:true,explicitDoseConsent:true,immutableArchive:true,idempotent:true,authorityBlocked:true}));
+    if(archiveImport){
+        const {restoreSavedConstruction}=await import('./plan-operations.mjs');
+        const {EXERCISES:actualCanonical}=await import('../modules/next-engine/exercise-db.js');
+        const restored=await restoreSavedConstruction(plan,actualCanonical);
+        assert.equal(restored.status,'saved_construction_ready',JSON.stringify(restored));
+        assert.equal(await fingerprint(restored.construction.input.catalog),q.catalogFingerprint);
+        assert.ok(!restored.construction.input.catalog.some(e=>e.id==='bodyweight-floor-glute-bridge'));
+        console.log('M3E_CATALOG_REVISION_QUEUED_EXECUTION',JSON.stringify({actualCompletedSource:true,exactHistoricalRecipe:true,
+            exactQueuedConsent:true,immutableArchive:true,immutableActuals:true,authorityBlocked:true,
+            workouts:actual.sessionCount,receipts:reopened.coachingReceipts.length,appendedWeeks:q.preview.weeks.length}));
+    }
     // Reuse the exact consented queue transaction to exercise the subsequent
     // ordinary phase rotation. No second source construction, fabricated
     // completed weeks, or second browser copy of these 36 workouts.
@@ -2516,4 +2615,43 @@ test('actual paired queued renewal preserves authored sequential group and sourc
         assert.deepEqual(restoreWorkout(JSON.parse(JSON.stringify(snapshot))).state,snapshot);}
     console.log('ACTUAL_PAIRED_QUEUED_RENEWAL',JSON.stringify({sourceWorkouts:completed.sessionCount,sourcePaired:snapshots.length,
         renewedWorkouts:renewed.sessionCount,renewedPaired:newSnapshots.length,sets:appended.map(w=>w.audit.workingSets),sourceUnchanged:true,exactConsent:true,coldReplay:true}));
+});
+
+test('disposable legacy copy preflight verifies exact bytes, exposes only counts and refuses changed copies',async()=>{
+    const {mkdtempSync,writeFileSync,readFileSync,rmSync,symlinkSync}=await import('node:fs');
+    const {tmpdir}=await import('node:os');
+    const {join}=await import('node:path');
+    const {createHash}=await import('node:crypto');
+    const {spawnSync}=await import('node:child_process');
+    const {current}=await ordinaryFixture(7011),program=structuredClone(current.program);
+    program.name='private-synthetic-program-marker';
+    const raw=JSON.stringify({v:STORE_VERSION,savedAt:1000,saved:[program],cycles:[],history:[],custom:[],drafts:{},
+        pinnedId:program.id,unit:'lb',warmupCard:false,restScale:1});
+    const hash=createHash('sha256').update(raw).digest('hex'),dir=mkdtempSync(join(tmpdir(),'iron-legacy-copy-'));
+    const path=join(dir,'copy.json');
+    const run=(digest,live='--no-live')=>spawnSync(process.execPath,['release-candidate/audit-disposable-legacy-copy.mjs',
+        path,digest,live],{encoding:'utf8',timeout:60000});
+    try{
+        writeFileSync(path,raw,{flag:'wx'});
+        const ok=run(hash);assert.equal(ok.status,0,ok.stderr);
+        const report=JSON.parse(ok.stdout);
+        assert.equal(report.status,'disposable_legacy_copy_reviewed');
+        assert.deepEqual(report.sourceCounts,{program:1,cycle:0});
+        assert.equal(report.history.total,0);assert.equal(report.mayWrite,false);assert.equal(report.activationBlocked,true);
+        assert.equal(report.liveSnapshotSupplied,false);
+        assert.match(report.sourceFingerprint,/^[a-f0-9]{64}$/);assert.match(report.inventoryFingerprint,/^[a-f0-9]{64}$/);
+        assert.ok(!ok.stdout.includes(program.name));assert.ok(!ok.stdout.includes(program.id));
+        assert.equal(readFileSync(path,'utf8'),raw);
+        const bad=run('0'.repeat(64));assert.equal(bad.status,1);
+        assert.equal(JSON.parse(bad.stderr).reason,'APPROVED_COPY_DIGEST_MISMATCH');assert.equal(bad.stdout,'');
+        const missing=run(hash,'not-an-approved-live-copy');assert.equal(missing.status,1);
+        assert.equal(JSON.parse(missing.stderr).reason,'EXACT_LIVE_COPY_OR_EXPLICIT_ABSENCE_REQUIRED');
+        assert.equal(readFileSync(path,'utf8'),raw);
+        const alias=join(dir,'alias.json');symlinkSync(path,alias);
+        const linked=spawnSync(process.execPath,['release-candidate/audit-disposable-legacy-copy.mjs',alias,hash,'--no-live'],
+            {encoding:'utf8',timeout:60000});
+        assert.equal(linked.status,1);assert.equal(JSON.parse(linked.stderr).reason,'DISPOSABLE_COPY_OUTSIDE_REPOSITORY_REQUIRED');
+        assert.equal(linked.stdout,'');assert.equal(readFileSync(path,'utf8'),raw);
+        console.log('IRON_DISPOSABLE_LEGACY_COPY_AUDIT',JSON.stringify({exactBytes:true,aggregateOnly:true,changedRefused:true,liveChoiceRequired:true,symlinkRefused:true,sourceUnchanged:true}));
+    }finally{rmSync(dir,{recursive:true,force:true});}
 });

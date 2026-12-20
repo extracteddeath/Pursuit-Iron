@@ -19,7 +19,8 @@ jobs:
     runs-on: ubuntu-latest
     # The actual 491-test suite, benchmark and disposable package verifier
     # all finished in the previous run, but cleanup crossed the 5m job cap.
-    timeout-minutes: 12
+    # B1113: the suite is now 855 tests and was still passing at the 12m cap.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -91,7 +92,8 @@ jobs:
     # Repeated 8m cancellations occurred after the 50+1 workout queued
     # lifecycle and advanced cold authority. Allow the existing complete
     # journey to finish; no checks removed or shortened.
-    timeout-minutes: 12
+    # B1113: same full journey as iron-functional-completion, which allows 60m.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -111,4 +113,12 @@ jobs:
           export CHROME_BIN="$(command -v google-chrome || command -v chromium)"
           test -n "$CHROME_BIN"
           node scripts/finalize-release.mjs
-          PURSUIT_VERIFY_APP_STARTUP=1 node rewrite-engine/legacy-browser-staging-pilot.mjs
+          PURSUIT_UI_PARITY_SCREENSHOTS="$RUNNER_TEMP/original-app-ui" PURSUIT_VERIFY_APP_STARTUP=1 node rewrite-engine/legacy-browser-staging-pilot.mjs
+      - name: Retain actual incumbent and activated mobile screenshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: original-app-mobile-comparison
+          path: ${{ runner.temp }}/original-app-ui/
+          if-no-files-found: warn
+          retention-days: 7

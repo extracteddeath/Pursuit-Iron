@@ -1,7 +1,9 @@
+import {independentMaintenanceScope,independentAuthoredRotationHistory} from './custom-exercise-catalog.mjs';
 import {openAmplifierSuspensions} from './exercise-effectiveness.mjs';
 import {planWeekHistory} from './continuous-history.mjs';
 import {assessContinuousCoaching} from './coach-assessment.mjs';
 import {validReviewedRest} from './prescription-policy.mjs';
+import {validFutureExerciseIntents} from './future-exercise-intent.mjs';
 
 const int=(n,a,b)=>Number.isSafeInteger(n)&&n>=a&&n<=b;
 const refuse=(reason,detail=null)=>({status:'phase_selection_unresolved',reason,detail});
@@ -74,6 +76,26 @@ const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 // and individualized phase durations are later policies.
 export function selectCoachPhase({plan,receipts,asOf,finishedWorkouts}={}){
     if(plan?.continuous?.permissions?.phase!==true)return refuse('COACH_PHASE_PERMISSION_REQUIRED');
+    // A completed, reviewed explicit H/S/P cycle can return to its
+    // original productive H block; a generic phase preference is not
+    // authority to synthesize a new independent exercise prescription.
+    const rotation=independentAuthoredRotationHistory(plan);
+    if(rotation?.atBoundary&&plan.constructionRecipe?.kind==='explicit'){
+        const history=planWeekHistory(plan),exit=history.at(-1),destination=rotation.original[rotation.nextIndex];
+        if(!independentMaintenanceScope(plan)||history.some(w=>w.status!=='completed')||rotation.rounds.length>=8)
+            return refuse('EXACT_INDEPENDENT_PHASE_BOUNDARY_REQUIRED');
+        const assessment=assessContinuousCoaching({plan,receipts,asOf,finishedWorkouts});
+        const recent=history.slice(-2),baseline=exit.phase==='peak'?history.findLast(w=>w.phase==='strength_accumulation'):exit;
+        if(!baseline||assessment.status!=='coach_assessment_ready'||assessment.state!=='maintain'||
+            assessment.evidence.length!==2||assessment.evidence.some((e,i)=>e.weekId!==recent[i].id||
+                e.performed!==e.planned||e.comparable!==e.performed||e.hardMisses!==0)||
+            !comparableRoster(recent[0],recent[1]))return refuse('PHASE_TRANSITION_EVIDENCE_REQUIRED',assessment);
+        return {status:'phase_selection_ready',policyVersion:exit.phase==='peak'?'independent-authored-peak-exit-v1':'independent-authored-phase-rotation-v1',
+            fromPhase:exit.phase,nextPhase:destination[0].phase,weeks:destination.length,sourceWeekId:exit.id,
+            productiveAnchorWeekId:baseline.id,assessment,mayAutoApply:false};
+    }
+    if(plan.customCatalogSnapshots?.some(s=>s.schemaVersion===3)&&plan.weeks?.at(-1)?.phase==='peak')
+        return refuse('EXACT_INDEPENDENT_PEAK_BOUNDARY_REQUIRED');
     const strategy=plan.preferences?.phaseStrategy,sequence=cycles[plan.preferences?.goal];
     if(!sequence||strategy?.schemaVersion!==1||!strategy.weeksByPhase||
         Object.keys(strategy.weeksByPhase).length!==sequence.length||
@@ -88,8 +110,9 @@ export function selectCoachPhase({plan,receipts,asOf,finishedWorkouts}={}){
         if(w.phase!==exit.phase)break;
         productiveWeeks++;
     }
-    if(productiveWeeks<strategy.weeksByPhase[exit.phase])
-        return refuse('MINIMUM_PHASE_DURATION_NOT_MET');
+    const requiredWeeks=strategy.weeksByPhase[exit.phase];
+    if(productiveWeeks<requiredWeeks)
+        return refuse('MINIMUM_PHASE_DURATION_NOT_MET',{phase:exit.phase,productiveWeeks,requiredWeeks,remainingWeeks:requiredWeeks-productiveWeeks});
     const assessment=assessContinuousCoaching({plan,receipts,asOf,finishedWorkouts});
     // Chronology belongs to the shared assessment. Retain the public
     // phase-specific refusal code while exposing the common evidence cause.
@@ -143,6 +166,15 @@ export function compileCoachPhase({plan,receipts,asOf,template,finishedWorkouts}
     if(!phase?.id||planWeekHistory(plan).some(w=>w.blockId===phase.id))return refuse('PHASE_ID_CONFLICT');
     if(!same(template.days.map(d=>[d.id,d.intent??null]),exit.sessions.map(s=>[s.dayId,s.intent??null])))
         return refuse('COACH_PHASE_SPLIT_MISMATCH');
+    // Future semantic isolation choices belong to the persisted, separately
+    // approved preferences, not to the caller's next-phase template. Carry
+    // the identical intent through strength/peak (where the compiler defers
+    // it) and into the next hypertrophy phase. Do not accept a template
+    // that silently introduces, replaces or clears the choices.
+    const intents=plan.preferences?.exerciseIntents;
+    if(intents!==undefined&&!validFutureExerciseIntents(intents)||
+        !same(intents??null,phase.exerciseIntents??null))
+        return refuse('COACH_PHASE_EXERCISE_INTENT_MISMATCH');
     // No template may invent or replace a strength anchor. Peak reduces
     // exposures' sets, not their frequency. All other volume is constructed
     // by the common phase/athlete policy.
@@ -169,16 +201,40 @@ export function compileCoachPhase({plan,receipts,asOf,template,finishedWorkouts}
     const next={...structuredClone(phase),phase:selection.nextPhase,weeks:selection.weeks,reviewedRestChoices,suspendedAmplifiers,
         anchors:nextAnchors,allowSplitChangeFromPrevious:false};
     delete next.progressionContexts; // future phase does not own verified load/effort evidence
+    // A same-phase one-week productive floor is not a cross-phase curve.
+    // The next phase is constrained by its own audited phase policy.
+    delete next.reviewedProductiveContinuation;
     return {status:'phase_compiled',input:{...structuredClone(template),phases:[next]},
-        evidence:{...selection,reviewedRestChoices,suspendedAmplifiers,action:'review_next_phase'}};
+        evidence:{...selection,reviewedRestChoices,suspendedAmplifiers,action:'review_next_phase',
+            ...(intents?.length?{semanticPhaseIntent:true}:{})}};
 }
 export function auditCoachPhase(weeks,selection,previous){
     if(!Array.isArray(weeks)||weeks.length!==selection.weeks||
         weeks.some(w=>w.phase!==selection.nextPhase))return refuse('PHASE_EXECUTABLE_MISMATCH');
     const previousSets=previous.sessions.flatMap(s=>s.exercises).reduce((n,e)=>n+e.sets,0);
     const peak=selection.nextPhase==='peak';
-    let last=null;
+    let last=null,previousWeek=null;
     for(const w of weeks){
+        // Independently verify realized semantic phase rows, not just
+        // the solver's selected option IDs. Reject an incompatible taper
+        // before approval, including a changed schedule/anchor identity,
+        // mismatched dose ledger or fragmented ordinary accessory dose.
+        // Older explicit and legacy phase review contracts are unchanged.
+        if(selection.semanticPhaseIntent===true){
+            const realized=w.sessions.flatMap(s=>s.exercises);
+            const actual=realized.reduce((n,e)=>n+e.sets,0);
+            if(w.audit?.status!=='pass'||w.audit.workingSets!==actual||
+                roster(w).size!==realized.length||
+                realized.some(e=>!int(e.sets,1,20)))
+                return refuse('SEMANTIC_PHASE_REALIZED_DOSE_MISMATCH',w.absoluteWeek);
+            if(realized.some(e=>['hypertrophy_isolation','hypertrophy_compound'].includes(e.prescription?.role)&&
+                e.sets<2&&!e.userOwned&&!e.protected&&!w.protectedSlotIds?.includes(e.slotId)))
+                return refuse('SEMANTIC_PHASE_FRAGMENTED_ACCESSORY_DOSE',w.absoluteWeek);
+            if(peak&&previousWeek&&(!comparableRoster(previousWeek,w)||
+                previousWeek.blockId!==w.blockId||w.weekInBlock!==previousWeek.weekInBlock+1||
+                w.absoluteWeek!==previousWeek.absoluteWeek+1))
+                return refuse('SEMANTIC_PHASE_REALIZED_TAPER_NOT_COMPARABLE',w.absoluteWeek);
+        }
         for(const suspended of selection.suspendedAmplifiers??[]){
             if(w.sessions.some(d=>d.dayId===suspended.dayId&&d.exercises.some(e=>
                 e.exerciseId===suspended.exerciseId&&e.prescription.advancedTechnique)))
@@ -199,7 +255,7 @@ export function auditCoachPhase(weeks,selection,previous){
             return refuse('PHASE_STRENGTH_EXPOSURE_CHANGED',w.absoluteWeek);
         if(sets*100<previousSets*(peak?45:65))return refuse('PHASE_PRODUCTIVE_DOSE_COLLAPSE',w.absoluteWeek);
         if(peak&&((last!==null&&sets>last)||sets>=previousSets))return refuse('PEAK_TAPER_NOT_PROGRESSIVE',w.absoluteWeek);
-        last=sets;
+        last=sets;previousWeek=w;
     }
     return {status:'phase_audit_pass'};
 }

@@ -8,6 +8,7 @@ import {deriveProductiveRenewalConstraints,deriveBrowserRenewalInputs} from './b
 import {reviewContinuousRenewal} from './continuous-renewal.mjs';
 import {planWeekHistory} from './continuous-history.mjs';
 import {executablePredecessor} from './catalog-contract.mjs';
+import {resolveExactCatalogRevision} from './catalog-revision.mjs';
 import {fingerprint,validateWorkspace} from './plan-operations.mjs';
 import {reviewAutoCoachQueuedRequest,reviewAutoCoachUnchangedRequest} from '../modules/next-engine/cycle-runtime-adapter.js';
 import {reviewQueuedRenewalIntent,reviewQueuedRoundBoundary} from './legacy-queued-renewal.mjs';
@@ -246,7 +247,8 @@ export async function reviewMaterializedLegacyContinuousRenewal(workspace,{planI
         if(candidate.queuedPreferences!==null)return fail('QUEUED_RENEWAL_BOUNDARY_CONSENT_REQUIRED',candidate.queuedRenewalReview);
         if(candidate.mode!=='endless')return fail('AUTO_COACH_PHASE_STRATEGY_TRANSLATION_REQUIRED');
         const baseline=candidate.renewalConstraintReview;
-        if(baseline.catalogFingerprint!==await fingerprint(catalog))return fail('SOURCE_PRODUCTIVE_RESTORATION_BASELINE_REQUIRED');
+        catalog=await resolveExactCatalogRevision(catalog,baseline.catalogFingerprint,fingerprint);
+        if(!catalog)return fail('SOURCE_PRODUCTIVE_RESTORATION_BASELINE_REQUIRED');
         if(history.length>candidate.plan.weeks.length){
             const first=history[candidate.plan.weeks.length];
             if(first.coachRecoveryDecision?.action!=='review_productive_restoration'||

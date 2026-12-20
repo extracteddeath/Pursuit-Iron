@@ -1,0 +1,117 @@
+name: M3E isolated feature batch
+on:
+  push:
+    branches: ['draft/m3e-numeric-history-after-b926']
+    # Engine-only edits get the focused gates. Actual browser integration
+    # runs for UI / other runtime changes and explicit milestone requests.
+    paths:
+      - '**'
+      - '!**/*.md'
+      - '!rewrite-engine/**'
+      - '!ci/m3e-*'
+      - 'rewrite-engine/browser-training-view.mjs'
+      - 'rewrite-engine/browser-training-entry.mjs'
+      - 'rewrite-engine/browser-training.css'
+      - '!.github/workflows/m3e-focused-prototype-engine-contracts.yml'
+      - 'ci/m3e-milestone.json'
+permissions:
+  contents: read
+concurrency:
+  group: m3e-isolated-feature-batch-${{ github.sha }}
+  cancel-in-progress: false
+jobs:
+  targeted-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - name: Verify exact build and record visual provenance
+        shell: bash
+        run: |
+          actual_sha="$(git rev-parse HEAD)"
+          test "$actual_sha" = "$GITHUB_SHA"
+          mkdir -p "$RUNNER_TEMP/m3e-batch"
+          printf 'commit=%s\nrun_id=%s\nrun_attempt=%s\n' "$actual_sha" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" > "$RUNNER_TEMP/m3e-batch/build-provenance.txt"
+          echo "M3E_VISUAL_BUILD_SHA=$actual_sha"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Actual startup and focused feature journeys (development only)
+        run: |
+          set -euo pipefail
+          start=$SECONDS
+          export CHROME_BIN="$(command -v google-chrome || command -v chromium)"
+          test -n "$CHROME_BIN"
+          node scripts/finalize-release.mjs
+          PURSUIT_VERIFY_APP_STARTUP=1 PURSUIT_UI_BATCH_ONLY=1 PURSUIT_UI_PARITY_SCREENSHOTS="$RUNNER_TEMP/m3e-batch" node rewrite-engine/legacy-browser-staging-pilot.mjs
+          echo "M3E_BROWSER_SECONDS=$((SECONDS-start))"
+      - name: Retain feature batch visuals
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: m3e-feature-batch-visuals-${{ github.sha }}
+          path: ${{ runner.temp }}/m3e-batch/
+          if-no-files-found: ignore
+          retention-days: 7
+  source-contracts:
+    # Source checks and Chromium do not depend on one another; both are
+    # mandatory on the same exact commit. No fail-fast cancellation.
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Targeted source contracts
+        shell: bash
+        run: |
+          set -euo pipefail
+          start=$SECONDS
+          node --test ci/m3e-evidence.test.mjs
+          node ci/m3e-evidence-mutation.mjs
+          node ci/m3e-engine-mutation.mjs
+          node --check rewrite-engine/browser-training-view.mjs
+          node --test rewrite-engine/browser-training-screen-switch.test.mjs rewrite-engine/browser-training-screen-freestyle.test.mjs
+          node --test rewrite-engine/training-calendar.test.mjs rewrite-engine/rep-flex.test.mjs rewrite-engine/boundary-load.test.mjs rewrite-engine/coach-assessment.test.mjs rewrite-engine/phase-load-continuity.test.mjs rewrite-engine/strength-scheme.test.mjs rewrite-engine/strength-loading.test.mjs rewrite-engine/strength-evidence.test.mjs
+          node --test rewrite-engine/workspace-backup.test.mjs
+          node --test --test-name-pattern='verified recency|supplemental actuals' rewrite-engine/performance-records.test.mjs
+          node --check rewrite-engine/legacy-browser-staging-pilot.mjs
+          node --check rewrite-engine/browser-workspace-pilot.mjs
+          node --test rewrite-engine/percentage-recalibration.test.mjs
+          node --test rewrite-engine/ramp-volume-progression.test.mjs rewrite-engine/wave-renewal.test.mjs rewrite-engine/gzclp-progression.test.mjs rewrite-engine/nsuns-progression.test.mjs
+          node --check modules/original-workout-set-table.js
+          node verification/b991-workout-program-header-test.mjs
+          node verification/b965-workout-shell-layout-owner-test.mjs
+          node verification/b1000-workout-controls-test.mjs
+          node --test rewrite-engine/training-profile.test.mjs rewrite-engine/training-notes.test.mjs rewrite-engine/session-runtime.test.mjs rewrite-engine/browser-builder-draft.test.mjs
+          node --test --test-name-pattern='historical equipment labels|freestyle reviewed unscheduled|freestyle clocked CAS' rewrite-engine/gym-registry.test.mjs
+          node --test --test-name-pattern='manual exercise order|manual program rest edit|manual program prescription edit|workout review preferences|manual program progression selection|reviewed program name|interior deload removal|unissued terminal deload' rewrite-engine/plan-operations.test.mjs
+          # Run the entire runtime suite: a name filter silently omitted new lineage tests.
+          node --test rewrite-engine/technique-runtime.test.mjs | tee "$RUNNER_TEMP/m3e-technique-runtime.log"
+          node verification/m3e-amplifier-marker-contract.mjs "$RUNNER_TEMP/m3e-technique-runtime.log"
+          node --test --test-name-pattern='planned custom exercise scoped catalog|supplemental set preview|scheduled short-session flexible bridge|scheduled completely omitted accessory|scheduled shortened accessory changed dose' rewrite-engine/scheduled-workout.test.mjs | tee "$RUNNER_TEMP/m3e-custom-short.log"
+          node verification/m3e-custom-short-session-contract.mjs "$RUNNER_TEMP/m3e-custom-short.log"
+          node --test --test-name-pattern='scheduled short-session multi-focus' rewrite-engine/scheduled-workout.test.mjs | tee "$RUNNER_TEMP/m3e-short-multi-focus.log"
+          node verification/m3e-short-multi-focus-contract.mjs "$RUNNER_TEMP/m3e-short-multi-focus.log"
+          node --test --test-name-pattern='scheduled manual amplifier cannot bypass' rewrite-engine/scheduled-workout.test.mjs | tee "$RUNNER_TEMP/m3e-manual-lineage.log"
+          grep -F '# M3E_MANUAL_AMPLIFIER_LINEAGE_GUARD ' "$RUNNER_TEMP/m3e-manual-lineage.log"
+          grep -F '# M3E_MANUAL_AMPLIFIER_REENTRY ' "$RUNNER_TEMP/m3e-manual-lineage.log"
+          grep -F '# M3E_MANUAL_AMPLIFIER_BACKUP_PROVENANCE ' "$RUNNER_TEMP/m3e-manual-lineage.log"
+          node verification/m3e-manual-partials-marker-contract.mjs "$RUNNER_TEMP/m3e-manual-lineage.log"
+          node --test --test-name-pattern='scheduled optional amplifier authored and automatic' rewrite-engine/scheduled-workout.test.mjs | tee "$RUNNER_TEMP/m3e-scheduled-authored-amplifier.log"
+          node verification/m3e-scheduled-authored-amplifier-contract.mjs "$RUNNER_TEMP/m3e-scheduled-authored-amplifier.log"
+          node --test --test-name-pattern='reviewed source wave and e1RM' rewrite-engine/scheduled-workout.test.mjs | tee "$RUNNER_TEMP/m3e-legacy-advanced-clock.log"
+          for method in wave e1rm dynamic; do
+            for marker in M3E_LEGACY_ADVANCED_CLOCK_HOLD M3E_LEGACY_ADVANCED_ARCHIVED_SOURCE M3E_LEGACY_ADVANCED_REST_CONTINUITY; do
+              grep -F "# $marker " "$RUNNER_TEMP/m3e-legacy-advanced-clock.log" | grep -F "\"method\":\"$method\""
+            done
+          done
+          node --test --test-name-pattern='future limit draft|future exercise eligibility draft|reviewed future caps|authored progression continuity|reviewed future topology' rewrite-engine/continuous-policy.test.mjs rewrite-engine/coach-adaptation.test.mjs
+          echo "M3E_BROWSER_SOURCE_SECONDS=$((SECONDS-start))"

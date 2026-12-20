@@ -1,0 +1,15 @@
+/* GENERATED from SettingsTablet.dc.html — do not edit. */
+.b-SettingsTablet .pi *{scrollbar-width:none}
+.b-SettingsTablet .pi *::-webkit-scrollbar{display:none}
+.b-SettingsTablet .pi main>*,.b-SettingsTablet .pi aside>*,.b-SettingsTablet .pi main>sc-if>*{flex-shrink:0}
+.b-SettingsTablet .pi{font-family:"Roboto Flex",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+.b-SettingsTablet .emph{font-weight:680;font-variation-settings:'wdth' 108,'wght' 680}
+.b-SettingsTablet .num{font-variant-numeric:tabular-nums}
+.b-SettingsTablet .pi button,.b-SettingsTablet .pi a,.b-SettingsTablet .pi input{font:inherit;border:0;cursor:pointer;text-decoration:none;transition:all 300ms cubic-bezier(.3,1.4,.5,1)}
+.b-SettingsTablet .pi button:active,.b-SettingsTablet .pi a:active{transform:scale(.97)}
+.b-SettingsTablet .ov{font-size:12px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;color:var(--osv);padding:0 4px 6px}
+.b-SettingsTablet .card{border-radius:24px;background:var(--scl)}
+.b-SettingsTablet .grp{display:flex;flex-direction:column;gap:2px}
+.b-SettingsTablet .grp>*{background:var(--scl);border-radius:8px}
+.b-SettingsTablet .grp>:first-child{border-top-left-radius:24px;border-top-right-radius:24px}
+.b-SettingsTablet .grp>:last-child{border-bottom-left-radius:24px;border-bottom-right-radius:24px}

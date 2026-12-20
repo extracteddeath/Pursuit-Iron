@@ -1,11 +1,226 @@
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
-import {readFile} from 'node:fs/promises';
+import {readFile,mkdir,writeFile} from 'node:fs/promises';
 import {resolve,extname,sep} from 'node:path';
 import puppeteer from 'puppeteer-core';
 
 const root=resolve('.');
 const verifyStartup=process.env.PURSUIT_VERIFY_APP_STARTUP==='1';
+const uiBatchOnly=process.env.PURSUIT_UI_BATCH_ONLY==='1';
+if(uiBatchOnly&&!verifyStartup)throw Error('UI batch checks require actual startup');
+const screenshotDir=process.env.PURSUIT_UI_PARITY_SCREENSHOTS||
+    (process.env.PURSUIT_RENEWED_TOPOLOGY_ONLY==='1'&&process.env.PURSUIT_ROLLING_TOPOLOGY==='1'?'artifacts/renewed-topology':undefined);
+if(screenshotDir)await mkdir(screenshotDir,{recursive:true});
+const navigate=(page,destination)=>page.evaluate(async destination=>{
+    const {navigateTrainingPage}=await import('/rewrite-engine/browser-ui-navigation-pilot.mjs');
+    await navigateTrainingPage(document,destination);
+},destination);
+const capture=(page,name)=>screenshotDir?page.screenshot({path:resolve(screenshotDir,name+'.png')}):Promise.resolve();
+// Responsive geometry is checked on the actual mounted review, while
+// its existing browser fixture owns the proposal and all training actions.
+async function auditMountedReviewGeometry(page,name,theme){
+    const selector=name.endsWith('-start')?'[data-scheduled-start-review]':'[data-settings-review]';
+    const original=page.viewport(),rows=[],programFocusRows=[];
+    try{
+        for(const width of [320,393,840,1280]){
+            await page.setViewport({...original,width,height:width>=840?900:852});
+            const row=await page.evaluate(async selector=>{
+                const root=document.querySelector('.wpb-rewrite-training'),body=document.querySelector(selector);
+                if(!root||!body||!body.classList.contains('wpb-ui-review-body'))throw Error('Shared mounted review body unavailable');
+                await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+                const rect=body.getBoundingClientRect(),bounds=root.getBoundingClientRect(),style=getComputedStyle(body);
+                const buttons=[...body.querySelectorAll(':scope > button.wpb-ui-action')];
+                if(buttons.length!==2)throw Error('Expected explicit primary and cancel actions');
+                const actions=buttons.map(button=>{
+                    button.scrollIntoView({block:'center',behavior:'instant'});
+                    const b=button.getBoundingClientRect(),chrome=root.querySelector('.wpb-rewrite-chrome')?.getBoundingClientRect();
+                    return {height:b.height,width:b.width,contained:b.left>=rect.left-1&&b.right<=rect.right+1,
+                        reachable:b.top>=(chrome?.bottom??bounds.top)-1&&b.bottom<=bounds.bottom+1};
+                });
+                const surface=body.closest('section.wpb-rewrite-card');
+                // Focused workout confirmation uses the app-bar title and a real
+                // session heading instead of a redundant section heading.
+                const scheduled=selector==='[data-scheduled-start-review]';
+                const heading=scheduled?body.querySelector(':scope > [data-scheduled-review-overview] > h3'):surface?.querySelector(':scope > h2');
+                if(!surface||!heading||!heading.textContent.trim()||(scheduled&&surface.getAttribute('aria-label')!=='Confirm workout'))throw Error('Review section heading unavailable: '+selector);
+                surface.scrollIntoView({block:'start',behavior:'instant'});
+                await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+                const h=heading.getBoundingClientRect(),chrome=root.querySelector('.wpb-rewrite-chrome')?.getBoundingClientRect();
+                const programEdit=root.dataset.rewritePage==='Program'&&!!body.querySelector('[data-program-prescription-review],[data-program-rest-review],[data-exercise-order-review],[data-pair-edit-review]');
+                let programFocus=null;
+                if(programEdit){
+                    const back=root.querySelector('.wpb-root-back'),editor=root.querySelector('[data-program-section="week"]');
+                    const competing=[...root.children].filter(el=>el!==surface&&!el.classList.contains('wpb-rewrite-chrome')&&el.getAttribute('role')!=='status');
+                    const comparisons=[...body.querySelectorAll('[data-program-change-comparison]')].map(group=>{
+                        const g=group.getBoundingClientRect(),before=group.querySelector('[data-program-change-before]'),after=group.querySelector('[data-program-change-after]');
+                        return {label:group.getAttribute('aria-label'),contained:[before,after].every(el=>{
+                            if(!el)return false;const b=el.getBoundingClientRect();return b.width>0&&b.left>=g.left-1&&b.right<=g.right+1&&el.scrollWidth<=el.clientWidth+1&&el.scrollHeight<=el.clientHeight+1;
+                        })};
+                    });
+                    programFocus={width:innerWidth,focused:root.hasAttribute('data-program-focused-review'),title:root.querySelector('.wpb-root-header h1')?.textContent,
+                        back:!!back&&back.getBoundingClientRect().height>=47.9&&back.getBoundingClientRect().width>=47.9,
+                        editorRetained:!!editor&&getComputedStyle(editor).display==='none',competingHidden:competing.every(el=>getComputedStyle(el).display==='none'),
+                        noDirectory:!root.querySelector('[data-program-directory-shortcut]'),comparisons};
+                }
+                return {programFocus,width:innerWidth,bodyWidth:rect.width,overflow:body.scrollWidth>body.clientWidth+1||rect.left<bounds.left-1||rect.right>bounds.right+1,
+                    headingReachable:h.top>=(chrome?.bottom??bounds.top)-1&&h.bottom<=bounds.bottom+1,
+                    headingUnclipped:heading.scrollWidth<=heading.clientWidth+1&&heading.scrollHeight<=heading.clientHeight+1,
+                    sharedLayout:scheduled?style.display==='grid'&&getComputedStyle(body).gridTemplateColumns.trim().split(/\s+/).length===1:style.display==='flex'&&style.flexDirection==='column',actions};
+            },selector);
+            assert.equal(row.width,width);
+            assert.equal(row.overflow,false,name+' horizontal overflow '+JSON.stringify(row));
+            assert.equal(row.sharedLayout,true,name+' shared layout');
+            assert.ok(row.headingReachable&&row.headingUnclipped,name+' complete section heading '+JSON.stringify(row));
+            for(const action of row.actions){
+                assert.ok(action.height>=47.9&&action.width>=47.9,name+' 48px action '+JSON.stringify(action));
+                assert.ok(action.contained&&action.reachable,name+' reachable action '+JSON.stringify(action));
+            }
+            const {programFocus,...existingGeometry}=row;
+            if(programFocus){
+                assert.ok(programFocus.focused&&programFocus.title==='Review changes'&&programFocus.back&&programFocus.editorRetained&&programFocus.competingHidden&&programFocus.noDirectory,name+' focused Program task '+JSON.stringify(programFocus));
+                assert.ok(programFocus.comparisons.every(c=>c.contained),name+' exact comparison geometry '+JSON.stringify(programFocus));
+                programFocusRows.push(programFocus);
+            }
+            rows.push(existingGeometry);await capture(page,name+'-'+theme+'-'+width);
+        }
+    }finally{
+        await page.setViewport(original);
+        await page.evaluate(selector=>document.querySelector(selector)?.scrollIntoView({block:'center',behavior:'instant'}),selector);
+    }
+    console.log('M3E_MOUNTED_REVIEW_GEOMETRY',JSON.stringify({name,theme,rows}));
+    if(programFocusRows.length)console.log('M3E_PROGRAM_FOCUSED_REVIEW_GEOMETRY',JSON.stringify({name,theme,rows:programFocusRows}));
+}
+// Audit the real installed destination, not a parallel component demo.
+// Only the existing recommended migration journey calls this helper.
+async function auditMountedDestinationGeometry(page,destination){
+    const original=page.viewport(),results=[];
+    try{
+        for(const width of [320,393,840,1280]){
+            await page.setViewport({...original,width,height:width>=840?900:852});
+            const row=await page.evaluate(async destination=>{
+                await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+                const main=document.querySelector('[data-rewrite-page]'),title=main?.querySelector('.wpb-root-header h1'),nav=document.querySelector('[aria-label="Primary"]');
+                if(!main||main.dataset.rewritePage!==destination||!title||!nav)throw Error('Mounted destination not ready: '+destination);
+                const bounds=main.getBoundingClientRect(),t=title.getBoundingClientRect();
+                const tools=[...main.querySelectorAll('.wpb-library-tool')].map(button=>{
+                    const rect=button.getBoundingClientRect(),desc=button.querySelector('span'),s=getComputedStyle(desc);
+                    return {id:button.dataset.tool,description:desc.textContent,width:rect.width,height:rect.height,
+                        readable:s.whiteSpace==='normal'&&desc.scrollWidth<=desc.clientWidth+1&&desc.scrollHeight<=desc.clientHeight+1,
+                        inside:rect.left>=bounds.left-1&&rect.right<=bounds.right+1};
+                });
+                const search=main.querySelector('[data-settings-search]');
+                const librarySearch=main.querySelector('input[aria-label="Search exercises"]'),management=main.querySelector('[data-library-custom-management]'),customSummary=management?.querySelector('summary');
+                const customRect=customSummary?.getBoundingClientRect();
+                const exerciseDiscovery=destination==='Exercises'?{
+                    searchFirst:!!(librarySearch&&management&&(librarySearch.compareDocumentPosition(management)&Node.DOCUMENT_POSITION_FOLLOWING)),
+                    shared:!!customSummary?.classList.contains('wpb-ui-disclosure-summary'),height:customRect?.height??0,
+                    contained:!!customRect&&customRect.left>=bounds.left-1&&customRect.right<=bounds.right+1,
+                    collapsed:management?.querySelector('details')?.open===false,
+                    unique:main.querySelectorAll('[data-custom-exercise-library]').length===1
+                }:null;
+                const outline=main.querySelector('[data-today-outline-toggle]'),outlineRect=outline?.getBoundingClientRect();
+                const start=main.querySelector('[data-today-start-review]'),hero=start?.closest('[data-rewrite-today-hero]');
+                const workoutHeading=hero?.querySelector('[data-today-session-heading]');
+                const homeStart=start?{label:start.textContent.trim(),count:hero.querySelectorAll('[data-today-start-review]').length,
+                    staticHeading:!!workoutHeading?.querySelector('h2')&&!workoutHeading.closest('button,[role="button"],a')&&!workoutHeading.querySelector('button,a,[role="button"]'),
+                    headingReadable:!!workoutHeading&&workoutHeading.scrollWidth<=workoutHeading.clientWidth+1,
+                    planRoute:!!main.querySelector('[data-home-week-strip] button[aria-label="Open this week in Plan"]'),
+                    duplicate:[...hero.querySelectorAll('button')].some(b=>b.textContent.trim()==='Review workout'),
+                    described:document.getElementById(start.getAttribute('aria-describedby'))?.textContent,height:start.getBoundingClientRect().height,
+                    taskFirst:!!(main.querySelector('[data-home-week-strip]')&&(hero.compareDocumentPosition(main.querySelector('[data-home-week-strip]'))&Node.DOCUMENT_POSITION_FOLLOWING)),
+                    outlineSeparate:!!main.querySelector('[data-today-outline-surface]')&&!hero.contains(outline),
+                    metricsReadable:[...hero.querySelectorAll('[data-today-task-metrics] dd')].length>=2&&[...hero.querySelectorAll('[data-today-task-metrics] dd')].every(n=>n.scrollWidth<=n.clientWidth+1)}:null;
+                const progressNav=destination==='Progress'?{
+                    history:main.querySelectorAll('[data-rewrite-destination="History"]').length,
+                    strength:main.querySelectorAll('[data-rewrite-destination="Strength"]').length,
+                    historyTab:!!main.querySelector('[data-rewrite-destination="History"][role="tab"]'),
+                    emptyAction:main.querySelector('[data-progress-empty-action]')?.textContent??null
+                }:null;
+                const settingsShortcut=main.querySelector('[data-profile-settings-shortcut]'),shortcutRect=settingsShortcut?.getBoundingClientRect();
+                const profileSettings=shortcutRect?{label:settingsShortcut.getAttribute('aria-label'),width:shortcutRect.width,height:shortcutRect.height,inside:shortcutRect.left>=bounds.left-1&&shortcutRect.right<=bounds.right+1,aboveFold:shortcutRect.top>=bounds.top-1&&shortcutRect.bottom<=bounds.bottom+1}:null;
+                const programDirectory=destination==='Program'?(()=>{
+                    const directory=main.querySelector('[data-program-section-directory]'),shortcut=main.querySelector('[data-program-directory-shortcut]');
+                    const rows=[...directory.querySelectorAll('[data-program-section-link]')].map(b=>{
+                        const rect=b.getBoundingClientRect(),content=b.querySelector('.wpb-ui-list-content'),c=content.getBoundingClientRect();
+                        return {key:b.dataset.programSectionLink,width:rect.width,height:rect.height,textWidth:c.width,readable:content.scrollWidth<=content.clientWidth+1,inside:rect.left>=bounds.left-1&&rect.right<=bounds.right+1};
+                    });
+                    const overview=main.querySelector('[data-program-training-overview]'),grid=directory.querySelector('.wpb-program-directory-grid');
+                    const available=directory.clientWidth-parseFloat(getComputedStyle(directory).paddingLeft)-parseFloat(getComputedStyle(directory).paddingRight);
+                    const columns=grid?getComputedStyle(grid).gridTemplateColumns.split(' ').length:0;
+                    const r=shortcut?.getBoundingClientRect();return {rows,overviewFirst:!!overview&&!!(overview.compareDocumentPosition(directory)&Node.DOCUMENT_POSITION_FOLLOWING),available,columns,shortcut:r?{width:r.width,height:r.height,label:shortcut.getAttribute('aria-label'),inside:r.left>=bounds.left-1&&r.right<=bounds.right+1,aboveFold:r.top>=bounds.top-1&&r.bottom<=bounds.bottom+1}:null};
+                })():null;
+                const planSessionSummary=destination==='Plan'?[...main.querySelectorAll('[data-plan-task-summary]')].map(summary=>{
+                    const dose=summary.querySelector('.wpb-plan-session-dose-summary'),lead=summary.querySelector('.wpb-plan-session-lead'),link=summary.closest('button');
+                    const readable=el=>!!el&&el.scrollWidth<=el.clientWidth+1&&el.scrollHeight<=el.clientHeight+1;
+                    return {dose:dose?.textContent??'',doseReadable:readable(dose),leadReadable:!lead||readable(lead),doseFirst:!lead||!!(dose.compareDocumentPosition(lead)&Node.DOCUMENT_POSITION_FOLLOWING),
+                        touch:link.getBoundingClientRect().height>=47.5};
+                }):null;
+                const selected=[...nav.querySelectorAll('[aria-current="page"]')].map(b=>b.dataset.tab);
+                return {width:innerWidth,heading:title.textContent,headingInside:t.left>=bounds.left-1&&t.right<=bounds.right+1,
+                    headingUnclipped:title.scrollWidth<=title.clientWidth+1&&title.scrollHeight<=title.clientHeight+1,
+                    headingSingleLine:title.getBoundingClientRect().height<=parseFloat(getComputedStyle(title).lineHeight)+1,
+                    overflow:main.scrollWidth>main.clientWidth+1,selected,tools,progressNav,homeStart,exerciseDiscovery,profileSettings,programDirectory,planSessionSummary,
+                    homeOutline:outline?{height:outlineRect.height,inside:outlineRect.left>=bounds.left-1&&outlineRect.right<=bounds.right+1,
+                        expanded:outline.getAttribute('aria-expanded')==='true',count:outline.querySelector('span')?.textContent,
+                        rows:main.querySelectorAll('[data-today-outline-content] li').length}:null,
+                    settingsSearch:search?{label:search.labels?.[0]?.textContent,shared:!!search.closest('.wpb-ui-search')}:null};
+            },destination);
+            const tab={Home:'home',Plan:'plan',Program:'plan',Progress:'progress',Exercises:'library',Profile:'profile',Settings:'profile'}[destination];
+            assert.equal(row.width,width);assert.equal(row.overflow,false,JSON.stringify({destination,row}));
+            assert.ok(row.headingInside&&row.headingUnclipped,JSON.stringify({destination,row}));
+            if(destination==='Program')assert.ok(row.headingSingleLine,'Program app bar must not split its short title '+JSON.stringify(row));
+            assert.deepEqual(row.selected,[tab],destination+' selected navigation');
+            if(destination==='Exercises'){
+                assert.deepEqual(row.tools.map(t=>[t.id,t.description]),[['plates','Load the bar'],['orm','Estimate a max'],['rir','Weight by reps']]);
+                assert.ok(row.tools.every(t=>t.readable&&t.inside&&t.width>=47.9&&t.height>=47.9),JSON.stringify(row));
+                assert.ok(row.exerciseDiscovery?.searchFirst&&row.exerciseDiscovery.shared&&row.exerciseDiscovery.height>=47.9&&row.exerciseDiscovery.contained&&row.exerciseDiscovery.collapsed&&row.exerciseDiscovery.unique,JSON.stringify(row));
+            }
+            if(destination==='Plan')assert.ok(row.planSessionSummary?.length&&row.planSessionSummary.every(s=>/\d+ sets/.test(s.dose)&&s.doseReadable&&s.leadReadable&&s.doseFirst&&s.touch),JSON.stringify(row));
+            if(destination==='Program'){
+                const d=row.programDirectory;
+                assert.ok(d?.rows.length&&d.rows.every(r=>r.readable&&r.inside&&r.width>=47.9&&r.height>=47.9&&r.textWidth>=100),JSON.stringify(row));
+                assert.ok(d.overviewFirst&&d.columns===(d.available>=640?2:1),JSON.stringify(row));
+                assert.ok(d.shortcut?.label==='Program sections'&&d.shortcut.width>=47.9&&d.shortcut.height>=47.9&&d.shortcut.inside&&d.shortcut.aboveFold,JSON.stringify(row));
+            }
+            if(destination==='Settings')assert.deepEqual(row.settingsSearch,{label:'Find a setting',shared:true});
+            if(destination==='Profile')assert.ok(row.profileSettings?.label==='Settings'&&row.profileSettings.width>=47.9&&row.profileSettings.height>=47.9&&row.profileSettings.inside&&row.profileSettings.aboveFold,JSON.stringify(row));
+            if(destination==='Home')assert.ok(row.homeOutline?.height>=47.9&&row.homeOutline.inside&&row.homeOutline.expanded&&
+                row.homeOutline.count===row.homeOutline.rows+' exercises',JSON.stringify(row));
+            if(destination==='Home')assert.ok(row.homeStart?.label==='Start workout'&&row.homeStart.count===1&&!row.homeStart.duplicate&&
+                row.homeStart.described==='Review equipment and working sets before starting.'&&row.homeStart.height>=47.9&&
+                row.homeStart.staticHeading&&row.homeStart.headingReadable&&row.homeStart.planRoute&&row.homeStart.taskFirst&&row.homeStart.outlineSeparate&&row.homeStart.metricsReadable,JSON.stringify(row));
+            if(destination==='Progress')assert.ok(row.progressNav.history===1&&row.progressNav.historyTab&&row.progressNav.strength===1&&
+                (!row.progressNav.emptyAction||['View next workout','Return to Today','Go to Today'].includes(row.progressNav.emptyAction)),JSON.stringify(row));
+            results.push(row);
+            if(width!==393)await capture(page,'m3e-destination-'+destination.toLowerCase()+'-'+width);
+        }
+    }finally{await page.setViewport(original);}
+    console.log('M3E_MOUNTED_DESTINATION_GEOMETRY',JSON.stringify({destination,results}));
+}
+function assertBarbellFigures(figure){
+    assert.equal(figure.supported,15);
+    for(const key of ['actual','defaultVideo','explicitOptIn','noAutoplay','illustrationFilter',
+        'exactBarbellBench','benchFixedSupport','benchFixedLengths','benchAnimation',
+        'exactBackSquat','squatFixedFoot','squatFixedLengths','squatBarContact','squatAnimation',
+        'exactConventionalDeadlift','exactRomanianDeadlift','exactOverheadPress',
+        'barbellReducedMotion','barbellImmutable','variantNotGuessed','barbellResume','libraryReturnFocus',
+        'exactInclineDumbbellPress','inclineFixedSupport','inclineFixedLengths','inclineAnimation','inclineReducedMotion'])
+        assert.equal(figure[key],true,'barbell figure '+key);
+    for(const key of ['actual','exactCanonical','collapsed','externalReference','explicitOptIn',
+        'staticPose','readOnly','originalLogger','closeStopsPlayback','noReopenAutoplay'])
+        assert.equal(figure.workoutFormEvidence?.[key],true,'workout form '+key);
+}
+// Only standalone fixture documents use this helper. Installed startup
+// continues to own its real root, theme and motion lifecycle.
+const prepareStandaloneFixture=page=>page.evaluate(async()=>{
+    if(document.getElementById('root'))throw Error('Standalone fixture must not replace an installed root');
+    const root=document.createElement('div');root.id='root';root.dataset.standalonePilotRoot='true';document.body.append(root);
+    const {readPresentationTheme,applyPresentationTheme}=await import('/modules/presentation-theme.js');
+    applyPresentationTheme(readPresentationTheme(),{storage:{setItem(){}}});
+    const {installAppMotion}=await import('/modules/ui-motion.js'),{installNoticeLayout}=await import('/modules/ui-layout.js');
+    const disposeMotion=installAppMotion(root),disposeLayout=installNoticeLayout(root);
+    window.addEventListener('pagehide',()=>{disposeLayout();disposeMotion();},{once:true});
+});
 let startupNetworkBlocked=false;
 const server=createServer(async(req,res)=>{
     try{
@@ -41,23 +256,851 @@ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
 let browser;
 try{
     browser=await puppeteer.launch({executablePath:process.env.CHROME_BIN||'/usr/bin/google-chrome',
-        headless:true,protocolTimeout:600000,args:['--no-sandbox','--disable-dev-shm-usage']});
+        headless:true,protocolTimeout:process.env.PURSUIT_FREESTYLE_ONLY==='1'?2400000:uiBatchOnly||process.env.PURSUIT_SPECIALIZED_RECOVERY==='1'||process.env.PURSUIT_ADVANCED_TOPOLOGY==='1'?1080000:600000,args:['--no-sandbox','--disable-dev-shm-usage']});
+    if(process.env.PURSUIT_GENERAL_PHUL_ONLY==='1'||process.env.PURSUIT_GENERAL_PHAT_ONLY==='1'||process.env.PURSUIT_GENERAL_531_ONLY==='1'||process.env.PURSUIT_GENERAL_TEXAS_ONLY==='1'){
+        const split=process.env.PURSUIT_GENERAL_TEXAS_ONLY==='1'?'texas':process.env.PURSUIT_GENERAL_531_ONLY==='1'?'five_three_one':process.env.PURSUIT_GENERAL_PHAT_ONLY==='1'?'phat':'phul';
+        const context=await browser.createBrowserContext(),page=await context.newPage();
+        try{
+            await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+            await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
+            for(const url of ['/app.css','/modules/rewrite-training.css'])await page.addStyleTag({url});
+            const report=await page.evaluate(async split=>{
+                const {runMountedPhulBuilder}=await import('/rewrite-engine/mounted-phul-builder.mjs');
+                return runMountedPhulBuilder({split});
+            },split);
+            console.log('M3E_MOUNTED_GENERAL_'+split.toUpperCase(),JSON.stringify(report));
+        }finally{await context.close();}
+    }else if(process.env.PURSUIT_DEFINITIVE_COMPACT_ONLY==='1'){
+        const context=await browser.createBrowserContext(),page=await context.newPage();
+        try{
+            await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+            await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
+            let stylesReady=false;
+            await page.exposeFunction('prepareVerifiedOverviewStyles',async()=>{
+                if(!stylesReady){for(const url of ['/app.css','/modules/rewrite-training.css','/modules/workout-machine-switch.css'])await page.addStyleTag({url});stylesReady=true;}
+                return true;
+            });
+            await page.exposeFunction('setDefinitiveCompactViewport',(width,height)=>page.setViewport({width,height,deviceScaleFactor:2,isMobile:true,hasTouch:true}).then(()=>true));
+            if(screenshotDir)await page.exposeFunction('captureVerifiedOverview',name=>capture(page,name).then(()=>true));
+            const markers=new Map();
+            page.on('console',message=>{const line=message.text(),match=/^(M3E_DEFINITIVE_EIGHT_SET_FIT|M3E_COMPACT_NOTES_SAVE|M3E_MOUNTED_TUNING_REST_UNDO|M3E_PREPARATION_GYM_SWITCH) (.+)$/.exec(line);if(match){markers.set(match[1],JSON.parse(match[2]));console.log(line);}});
+            const result=await page.evaluate(async()=>{const {runDefinitiveCompactLoggerPilot}=await import('/rewrite-engine/browser-workspace-pilot.mjs');return runDefinitiveCompactLoggerPilot();});
+            assert.deepEqual(result,{actual:true,coldReplay:true,legacyUnchanged:true});
+            const fit=markers.get('M3E_DEFINITIVE_EIGHT_SET_FIT');
+            assert.ok(fit?.actual&&fit.geometry.width===360&&fit.geometry.height===640&&fit.geometry.rows===8&&fit.geometry.heights.every(h=>h>=51&&h<=54)&&fit.geometry.contained&&fit.geometry.nonoverlap&&fit.geometry.touch&&fit.geometry.rest&&fit.geometry.footerInFlow&&fit.keyboardHeightRetained&&fit.readOnly&&fit.receiptDose);
+            assert.deepEqual(markers.get('M3E_COMPACT_NOTES_SAVE'),{actual:true,pinned:true,exactScope:true,activeUnchanged:true,timerUnchanged:true,historyUnchanged:true,returned:true});
+            assert.deepEqual(markers.get('M3E_MOUNTED_TUNING_REST_UNDO'),{actual:true,keepReadOnly:true,rest:true,target:true,exactRows:true,exactDeadline:true,history:true});
+            assert.deepEqual(markers.get('M3E_PREPARATION_GYM_SWITCH'),{actual:true,exactBinding:true,calibrationCleared:true,durationRetained:true,readOnly:true});
+            console.log('M3E_FOCUSED_COMPACT_LOGGER',JSON.stringify(result));
+        }finally{await context.close();}
+    }else if(process.env.PURSUIT_SHORT_BODYWEIGHT_DOSE_ONLY==='1'){
+        const context=await browser.createBrowserContext(),page=await context.newPage();
+        try{
+            page.on('pageerror',e=>console.error('SHORT_BODYWEIGHT_DOSE_PAGE_ERROR',e.stack??String(e)));
+            await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+            await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
+            for(const url of ['/app.css','/modules/rewrite-training.css','/modules/workout-machine-switch.css'])await page.addStyleTag({url});
+            if(screenshotDir)await page.exposeFunction('captureShortBodyweight',name=>capture(page,name).then(()=>true));
+            const result=await page.evaluate(async()=>{const {runBrowserShortBodyweightDosePilot}=await import('/rewrite-engine/browser-short-bodyweight-dose-pilot.mjs');return runBrowserShortBodyweightDosePilot();});
+            assert.deepEqual(result,{actual:true,workouts:2,sets:12,receipts:4,sourcePerformed:2,sourceOmitted:2,nextSets:2,zeroAddedLoad:true,nextReps:15,exactReference:true,exactOmissionReference:true,cancel:true,history:true,coldReplay:true,immutable:true});
+            if(screenshotDir)for(const pose of ['short-bodyweight-review','short-bodyweight-logger','short-bodyweight-history','short-bodyweight-held-preview','short-bodyweight-held-logger','short-bodyweight-held-history']){
+                const png=await readFile(resolve(screenshotDir,pose+'.png'));assert.equal(png.subarray(0,8).toString('hex'),'89504e470d0a1a0a',pose);
+            }
+            console.log('M3E_MOUNTED_SHORT_BODYWEIGHT_REDUCED_DOSE',JSON.stringify(result));
+        }finally{await context.close();}
+    }else if(process.env.PURSUIT_SHORT_PAIR_ONLY==='1'){
+        const context=await browser.createBrowserContext(),page=await context.newPage();
+        try{
+            page.on('pageerror',e=>console.error('SHORT_PAIR_PAGE_ERROR',e.stack??String(e)));
+            await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+            await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
+            for(const url of ['/app.css','/modules/rewrite-training.css','/modules/workout-machine-switch.css'])await page.addStyleTag({url});
+            if(screenshotDir)await page.exposeFunction('captureShortPair',name=>capture(page,name).then(()=>true));
+            const result=await page.evaluate(async()=>{const {runBrowserShortPairPilot}=await import('/rewrite-engine/browser-short-pair-pilot.mjs');return runBrowserShortPairPilot();});
+            assert.deepEqual(result,{actual:true,workouts:2,sets:22,receipts:6,pairedSets:16,omittedSets:2,publicDisclosure:true,
+                savedSeconds:365,estimatedSeconds:1170,exactAlternation:true,exactReferences:3,cancel:true,history:true,coldReplay:true,immutable:true});
+            if(screenshotDir)for(const pose of ['short-review','short-logger','short-history','full-return']){
+                const png=await readFile(resolve(screenshotDir,pose+'.png'));assert.equal(png.subarray(0,8).toString('hex'),'89504e470d0a1a0a',pose);
+            }
+            console.log('M3E_MOUNTED_SHORT_VERIFIED_SUPERSET',JSON.stringify(result));
+        }finally{await context.close();}
+    }else if(process.env.PURSUIT_REDUCED_DOSE_ONLY==='1'){
+        for(const method of ['double','dynamic']){
+            const context=await browser.createBrowserContext(),page=await context.newPage();
+            try{
+                page.on('pageerror',e=>console.error('REDUCED_DOSE_PAGE_ERROR',e.stack??String(e)));
+                await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+                await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
+                for(const url of ['/app.css','/modules/rewrite-training.css','/modules/workout-machine-switch.css'])await page.addStyleTag({url});
+                if(screenshotDir)await page.exposeFunction('captureReducedDose',name=>capture(page,name).then(()=>true));
+                const result=await page.evaluate(async method=>{
+                    const {runBrowserReducedDosePilot}=await import('/rewrite-engine/browser-reduced-dose-pilot.mjs');
+                    return runBrowserReducedDosePilot(method);
+                },method);
+                assert.deepEqual(result,{method,actual:true,workouts:3,sets:8,receipts:3,heldLoads:method==='dynamic'?[40,35]:[40,40],
+                    earnedLoads:method==='dynamic'?[42.5,37.5]:[42.5,42.5],exactReferences:2,timers:5,
+                    readOnlyReview:true,history:true,coldReplay:true,immutable:true});
+                if(screenshotDir)for(const pose of ['hold-preview','hold-logger','earned-preview','earned-history']){
+                    const png=await readFile(resolve(screenshotDir,method+'-'+pose+'.png'));
+                    assert.equal(png.subarray(0,8).toString('hex'),'89504e470d0a1a0a',pose);
+                }
+                console.log('M3E_MOUNTED_REDUCED_DOSE_CONTINUITY',JSON.stringify(result));
+            }finally{await context.close();}
+        }
+    }else if(process.env.PURSUIT_WEEK_TEXT_ONLY==='1'){
+        const context=await browser.createBrowserContext(),page=await context.newPage();
+        try{
+            const origin='http://127.0.0.1:'+server.address().port;
+            await context.overridePermissions(origin,['clipboard-read','clipboard-write','clipboard-sanitized-write']);
+            await page.bringToFront();
+            await page.exposeFunction('clickWeekTextCopy',()=>page.click('[data-saved-week-text] button'));
+            await page.goto(origin+'/');
+            const result=await page.evaluate(async()=>{
+                const {runSavedWeekTextPilot}=await import('/rewrite-engine/browser-saved-week-text-pilot.mjs');
+                return runSavedWeekTextPilot();
+            });
+            assert.deepEqual(result,{selectedWeek:true,exactClipboard:true,visibleFallback:true,staleCleared:true,workspaceUnchanged:true});
+            console.log('M3E_SAVED_WEEK_PLAIN_TEXT',JSON.stringify(result));
+        }finally{await context.close();}
+    }else if(process.env.PURSUIT_CONTINUOUS_PERSONAL_REST_ONLY==='1'){
+        const context=await browser.createBrowserContext(),page=await context.newPage();
+        try{
+            page.on('pageerror',e=>console.error('CONTINUOUS_PERSONAL_REST_PAGE_ERROR',e.stack??String(e)));
+            await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+            await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
+            for(const url of ['/app.css','/modules/rewrite-training.css','/modules/workout-machine-switch.css'])await page.addStyleTag({url});
+            if(screenshotDir)await page.exposeFunction('captureCustomShort',name=>capture(page,name).then(()=>true));
+            const result=await page.evaluate(async()=>{const {runBrowserPersonalRestPilot}=await import('/rewrite-engine/browser-personal-rest-pilot.mjs');return runBrowserPersonalRestPilot({continuous:true});});
+            assert.deepEqual(result,{actual:true,workouts:3,sets:9,receipts:3,publicReview:true,staleRefused:true,undo:true,reapply:true,
+                identityLock:true,renewalUnchanged:true,permissionsUnchanged:true,boundaryProtected:true,addedSeconds:60,exactTimers:4,
+                priorReferences:2,exactCatalog:true,optimize:true,refresh:true,nextWeekRest:90,history:true,coldReplay:true,immutable:true});
+            if(screenshotDir)for(const pose of ['review','timer','history','return-timer','return-history']){
+                const png=await readFile(resolve(screenshotDir,'continuous-personal-rest-'+pose+'.png'));
+                assert.equal(png.subarray(0,8).toString('hex'),'89504e470d0a1a0a',pose);
+            }
+            console.log('M3E_MOUNTED_CONTINUOUS_PERSONAL_INTERIOR_REST',JSON.stringify(result));
+        }finally{await context.close();}
+    }else if(process.env.PURSUIT_CONTINUOUS_METHOD_RESET_ONLY==='1'){
+        for(const direction of ['rest-then-prescription','prescription-then-rest']){
+            const context=await browser.createBrowserContext(),page=await context.newPage();
+            try{
+                page.on('pageerror',e=>console.error('CONTINUOUS_METHOD_RESET_PAGE_ERROR',e.stack??String(e)));
+                await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+                await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
+                for(const url of ['/app.css','/modules/rewrite-training.css','/modules/workout-machine-switch.css'])await page.addStyleTag({url});
+                if(screenshotDir)await page.exposeFunction('captureCustomShort',name=>capture(page,name).then(()=>true));
+                const result=await page.evaluate(async composition=>{
+                    const {runBrowserPersonalPrescriptionPilot}=await import('/rewrite-engine/browser-personal-prescription-pilot.mjs');
+                    return runBrowserPersonalPrescriptionPilot({methodSwitch:true,continuousMethod:true,composition,canonicalReset:true});
+                },direction);
+                assert.deepEqual(result,{direction,actual:true,workouts:2,sets:6,receipts:2,publicMethodReset:true,staleRefused:true,
+                    undo:true,reapply:true,canonicalMethod:true,exactRest:120,exactDose:true,identityLock:true,referenceIssuance:true,
+                    priorReference:true,renewalUnchanged:true,permissionsUnchanged:true,boundaryProtected:true,optimize:true,refresh:true,
+                    exactTimers:2,history:true,coldReplay:true,immutable:true});
+                if(screenshotDir)for(const pose of ['method-reset-review','personal-prescription-start','personal-prescription-logger','personal-prescription-history']){
+                    const png=await readFile(resolve(screenshotDir,'continuous-method-reset-'+direction+'-'+pose+'.png'));
+                    assert.equal(png.subarray(0,8).toString('hex'),'89504e470d0a1a0a',pose);
+                }
+                console.log('M3E_MOUNTED_CONTINUOUS_PERSONAL_METHOD_RESET',JSON.stringify(result));
+            }finally{await context.close();}
+        }
+    }else if(process.env.PURSUIT_CONTINUOUS_REST_METHOD_ONLY==='1'){
+        for(const direction of ['rest-then-prescription','prescription-then-rest']){
+            const context=await browser.createBrowserContext(),page=await context.newPage();
+            try{
+                page.on('pageerror',e=>console.error('CONTINUOUS_REST_METHOD_PAGE_ERROR',e.stack??String(e)));
+                await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+                await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
+                for(const url of ['/app.css','/modules/rewrite-training.css','/modules/workout-machine-switch.css'])await page.addStyleTag({url});
+                if(screenshotDir)await page.exposeFunction('captureCustomShort',name=>capture(page,name).then(()=>true));
+                let renewal=null;
+                if(direction==='rest-then-prescription')await page.exposeFunction('reportComposedRenewal',result=>{renewal=result;});
+                const result=await page.evaluate(async composition=>{
+                    const {runBrowserPersonalPrescriptionPilot}=await import('/rewrite-engine/browser-personal-prescription-pilot.mjs');
+                    return runBrowserPersonalPrescriptionPilot({methodSwitch:true,continuousMethod:true,composition,exerciseRenewal:composition==='rest-then-prescription'});
+                },direction);
+                assert.deepEqual(result,{direction,actual:true,workouts:3,sets:9,receipts:3,publicRest:true,publicMethod:true,
+                    staleRefused:true,undo:true,reapply:true,exactDose:true,exactCatalog:true,identityLock:true,renewalUnchanged:true,
+                    permissionsUnchanged:true,boundaryProtected:true,heldLoad:25,priorReferences:2,optimize:true,refresh:true,
+                    exactTimers:4,addedSeconds:60,reset:true,canonicalReturn:true,history:true,coldReplay:true,immutable:true});
+                if(screenshotDir)for(const pose of ['rest-review','personal-prescription-review','rest-reset-review','personal-prescription-start','personal-prescription-logger','personal-prescription-history','return-start','return-logger','return-history']){
+                    const png=await readFile(resolve(screenshotDir,'continuous-method-'+direction+'-'+pose+'.png'));
+                    assert.equal(png.subarray(0,8).toString('hex'),'89504e470d0a1a0a',pose);
+                }
+                if(direction==='rest-then-prescription'){
+                    assert.deepEqual(renewal,{workouts:6,sets:18,receipts:6,cancel:true,commit:true,canonicalNext:true,optimize:true,refresh:true,priorReference:true,exactTimers:2,coldReplay:true,immutable:true});
+                    console.log('M3E_MOUNTED_CONTINUOUS_COMPOSED_RENEWAL',JSON.stringify(renewal));
+                }
+                console.log('M3E_MOUNTED_CONTINUOUS_REST_METHOD_COMPOSITION',JSON.stringify(result));
+            }finally{await context.close();}
+        }
+    }else if(process.env.PURSUIT_CONTINUOUS_PERSONAL_METHOD_ONLY==='1'){
+        const context=await browser.createBrowserContext(),page=await context.newPage();
+        try{
+            page.on('pageerror',e=>console.error('CONTINUOUS_PERSONAL_METHOD_PAGE_ERROR',e.stack??String(e)));
+            await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+            await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
+            for(const url of ['/app.css','/modules/rewrite-training.css','/modules/workout-machine-switch.css'])await page.addStyleTag({url});
+            if(screenshotDir)await page.exposeFunction('captureCustomShort',name=>capture(page,name).then(()=>true));
+            const result=await page.evaluate(async()=>{
+                const {runBrowserPersonalPrescriptionPilot}=await import('/rewrite-engine/browser-personal-prescription-pilot.mjs');
+                return runBrowserPersonalPrescriptionPilot({methodSwitch:true,continuousMethod:true});
+            });
+            assert.deepEqual(result,{actual:true,workouts:3,sets:9,receipts:3,publicReview:true,staleRefused:true,undo:true,reapply:true,
+                exactDose:true,exactCatalog:true,identityLock:true,renewalUnchanged:true,permissionsUnchanged:true,boundaryProtected:true,
+                heldLoad:25,priorReferences:2,optimize:true,refresh:true,exactTimers:4,canonicalReturn:true,history:true,coldReplay:true,immutable:true});
+            if(screenshotDir)for(const pose of ['personal-prescription-review','personal-prescription-start','personal-prescription-logger','personal-prescription-history','return-start','return-logger','return-history']){
+                const png=await readFile(resolve(screenshotDir,'continuous-method-'+pose+'.png'));
+                assert.equal(png.subarray(0,8).toString('hex'),'89504e470d0a1a0a',pose);
+            }
+            console.log('M3E_MOUNTED_CONTINUOUS_PERSONAL_INTERIOR_METHOD',JSON.stringify(result));
+        }finally{await context.close();}
+    }else if(process.env.PURSUIT_PERSONAL_ALTERNATING_METHOD_ONLY==='1'){
+        for(const direction of ['pair-first','method-first']){
+            const context=await browser.createBrowserContext(),page=await context.newPage();
+            try{
+                page.on('pageerror',e=>console.error('PERSONAL_ALTERNATING_METHOD_PAGE_ERROR',e.stack??String(e)));
+                await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+                await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
+                for(const url of ['/app.css','/modules/rewrite-training.css','/modules/workout-machine-switch.css'])await page.addStyleTag({url});
+                const geometry=process.env.PURSUIT_M3E_REVIEW_GEOMETRY==='1',theme=direction==='pair-first'?'graphite':'light';
+                if(geometry)await page.evaluate(async theme=>{
+                    const {applyPresentationTheme}=await import('/modules/presentation-theme.js');applyPresentationTheme(theme);
+                },theme);
+                if(screenshotDir||geometry)await page.exposeFunction('captureCustomShort',async name=>{
+                    await capture(page,name);
+                    if(geometry&&(name.endsWith('-review')||name.endsWith('-start')))await auditMountedReviewGeometry(page,name,theme);
+                    return true;
+                });
+                const result=await page.evaluate(async direction=>{
+                    const {runBrowserPersonalPrescriptionPilot}=await import('/rewrite-engine/browser-personal-prescription-pilot.mjs');
+                    return runBrowserPersonalPrescriptionPilot({methodSwitch:true,sequential:direction,alternating:true});
+                },direction);
+                assert.deepEqual(result,{direction,actual:true,workouts:2,sets:12,receipts:4,publicPair:true,publicMethod:true,retainedDisclosure:direction==='pair-first',staleRefused:true,
+                    undo:true,reapply:true,exactEqualSets:true,exactOrder:true,exactDose:true,exactCatalog:true,heldLoad:25,
+                    priorReferences:2,optimize:true,refresh:true,exactTimers:5,history:true,coldReplay:true,immutable:true});
+                if(screenshotDir)for(const pose of ['pair-review','personal-prescription-review','personal-prescription-start','personal-prescription-logger','personal-prescription-history']){
+                    const png=await readFile(resolve(screenshotDir,'alternating-'+direction+'-'+pose+'.png'));
+                    assert.equal(png.subarray(0,8).toString('hex'),'89504e470d0a1a0a',pose);
+                }
+                console.log('M3E_MOUNTED_PERSONAL_ALTERNATING_METHOD_COMPOSITION',JSON.stringify(result));
+            }finally{await context.close();}
+        }
+    }else if(process.env.PURSUIT_PERSONAL_SEQUENTIAL_METHOD_ONLY==='1'){
+        for(const direction of ['pair-first','method-first']){
+            const context=await browser.createBrowserContext(),page=await context.newPage();
+            try{
+                page.on('pageerror',e=>console.error('PERSONAL_SEQUENTIAL_METHOD_PAGE_ERROR',e.stack??String(e)));
+                await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+                await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
+                for(const url of ['/app.css','/modules/rewrite-training.css','/modules/workout-machine-switch.css'])await page.addStyleTag({url});
+                if(screenshotDir)await page.exposeFunction('captureCustomShort',name=>capture(page,name).then(()=>true));
+                const result=await page.evaluate(async direction=>{
+                    const {runBrowserPersonalPrescriptionPilot}=await import('/rewrite-engine/browser-personal-prescription-pilot.mjs');
+                    return runBrowserPersonalPrescriptionPilot({methodSwitch:true,sequential:direction});
+                },direction);
+                assert.deepEqual(result,{direction,actual:true,workouts:2,sets:10,receipts:4,publicPair:true,publicMethod:true,staleRefused:true,
+                    undo:true,reapply:true,exactUnequalSets:true,exactOrder:true,exactDose:true,exactCatalog:true,heldLoad:25,
+                    priorReferences:2,optimize:true,refresh:true,exactTimers:3,history:true,coldReplay:true,immutable:true});
+                if(screenshotDir)for(const pose of ['pair-review','personal-prescription-review','personal-prescription-start','personal-prescription-logger','personal-prescription-history']){
+                    const png=await readFile(resolve(screenshotDir,direction+'-'+pose+'.png'));
+                    assert.equal(png.subarray(0,8).toString('hex'),'89504e470d0a1a0a',pose);
+                }
+                console.log('M3E_MOUNTED_PERSONAL_SEQUENTIAL_METHOD_COMPOSITION',JSON.stringify(result));
+            }finally{await context.close();}
+        }
+    }else if(process.env.PURSUIT_PERSONAL_METHOD_ONLY==='1'){
+        for(const methodSwitch of [true,'reverse']){
+        const context=await browser.createBrowserContext(),page=await context.newPage();
+        try{
+            page.on('pageerror',e=>console.error('PERSONAL_METHOD_PAGE_ERROR',e.stack??String(e)));
+            await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+            await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
+            for(const url of ['/app.css','/modules/rewrite-training.css','/modules/workout-machine-switch.css'])await page.addStyleTag({url});
+            if(screenshotDir)await page.exposeFunction('captureCustomShort',name=>capture(page,name).then(()=>true));
+            const result=await page.evaluate(async methodSwitch=>{const {runBrowserPersonalPrescriptionPilot}=await import('/rewrite-engine/browser-personal-prescription-pilot.mjs');return runBrowserPersonalPrescriptionPilot({methodSwitch});},methodSwitch);
+            assert.deepEqual(result,{actual:true,workouts:2,sets:6,receipts:2,publicReview:true,staleRefused:true,undo:true,reapply:true,
+                exactDose:true,exactCatalog:true,conservativeHold:true,priorReference:true,optimize:true,refresh:true,exactTimers:2,history:true,coldReplay:true,immutable:true});
+            if(screenshotDir)for(const pose of ['review','start','logger','history']){
+                const png=await readFile(resolve(screenshotDir,(methodSwitch==='reverse'?'method-reverse-':'method-switch-')+'personal-prescription-'+pose+'.png'));
+                assert.equal(png.subarray(0,8).toString('hex'),'89504e470d0a1a0a',pose);
+            }
+            console.log(methodSwitch==='reverse'?'M3E_MOUNTED_PERSONAL_METHOD_TRANSITION_REVERSE':'M3E_MOUNTED_PERSONAL_METHOD_TRANSITION',JSON.stringify(result));
+        }finally{await context.close();}
+        }
+    }else if(process.env.PURSUIT_PERSONAL_REST_COMPOSITION_ONLY==='1'){
+        for(const composition of ['rest-then-prescription','prescription-then-rest']){
+            const context=await browser.createBrowserContext(),page=await context.newPage();
+            try{
+                page.on('pageerror',e=>console.error('PERSONAL_REST_COMPOSITION_PAGE_ERROR',e.stack??String(e)));
+                const resetEvidence=[];
+                page.on('console',message=>{
+                    const prefix='M3E_MOUNTED_PERSONAL_REST_RESET_REVIEW ';
+                    if(message.text().startsWith(prefix))resetEvidence.push(JSON.parse(message.text().slice(prefix.length)));
+                });
+                await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+                await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
+                for(const url of ['/app.css','/modules/rewrite-training.css','/modules/workout-machine-switch.css'])await page.addStyleTag({url});
+                if(screenshotDir)await page.exposeFunction('captureCustomShort',name=>capture(page,name).then(()=>true));
+                const result=await page.evaluate(async composition=>{
+                    const {runBrowserPersonalPrescriptionPilot}=await import('/rewrite-engine/browser-personal-prescription-pilot.mjs');
+                    return runBrowserPersonalPrescriptionPilot({composition});
+                },composition);
+                assert.deepEqual(result,{direction:composition,actual:true,workouts:2,sets:6,receipts:2,priorReference:true,exactCatalog:true,
+                    methodRetained:true,exactTargets:true,restSeconds:120,addedSeconds:60,exactTimers:2,publicReviews:true,staleRefused:true,
+                    undo:true,reapply:true,optimize:true,refresh:true,history:true,coldReplay:true,immutable:true});
+                assert.deepEqual(resetEvidence,[{direction:composition,publicControl:true,review:true,staleRefused:true,commit:true,
+                    exactRow:true,lockRetained:true,durationRestored:true,undo:true,immutable:true}]);
+                console.log('M3E_MOUNTED_PERSONAL_REST_RESET_REVIEW',JSON.stringify(resetEvidence[0]));
+                if(screenshotDir)for(const name of ['rest-review','personal-prescription-review','personal-prescription-start','personal-prescription-logger','personal-prescription-history','rest-reset-review']){
+                    const png=await readFile(resolve(screenshotDir,composition+'-'+name+'.png'));
+                    assert.equal(png.subarray(0,8).toString('hex'),'89504e470d0a1a0a',composition+' '+name);
+                }
+                console.log('M3E_MOUNTED_PERSONAL_REST_PRESCRIPTION_COMPOSITION',JSON.stringify(result));
+            }finally{await context.close();}
+        }
+    }else if(process.env.PURSUIT_PERSONAL_EDITS_ONLY==='1'){
+        // Focused isolated acceptance uses the very same mounted journey,
+        // but avoids waiting for the unrelated whole-browser batch.
+        for(const sameWeek of [false,true]){
+            const context=await browser.createBrowserContext(),page=await context.newPage();
+            try{
+                page.on('pageerror',e=>console.error('PERSONAL_EDIT_PAGE_ERROR',e.stack??String(e)));
+                await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+                await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
+                for(const url of ['/app.css','/modules/rewrite-training.css','/modules/workout-machine-switch.css'])await page.addStyleTag({url});
+                if(screenshotDir)await page.exposeFunction('captureCustomShort',name=>capture(page,name).then(()=>true));
+                const result=await page.evaluate(async sameWeek=>{
+                    const {runBrowserPersonalOrderPilot}=await import('/rewrite-engine/browser-personal-order-pilot.mjs');
+                    return runBrowserPersonalOrderPilot({combined:true,sameWeek});
+                },sameWeek);
+                const expected={actual:true,workouts:2,sets:12,receipts:4,priorReferences:2,exactCatalog:true,methodRetained:true,
+                    exactTargets:true,firstOrder:true,secondOrder:true,publicReview:true,staleRefused:true,optimize:true,refresh:true,
+                    exactTimer:true,history:true,coldReplay:true,immutable:true};
+                if(sameWeek)Object.assign(expected,{exactAuthoredRow:true,orderCancelled:true,orderUndo:true,orderReapply:true});
+                assert.deepEqual(result,expected);
+                if(screenshotDir){
+                    const prefix=sameWeek?'same-week-':'combined-';
+                    for(const name of ['personal-order-review','personal-order-logger','personal-order-history',
+                        'prescription-review','prescription-start','prescription-logger','prescription-history',...(sameWeek?['order-review']:[])]){
+                        const png=await readFile(resolve(screenshotDir,prefix+name+'.png'));assert.equal(png.subarray(0,8).toString('hex'),'89504e470d0a1a0a',prefix+name);
+                    }
+                }
+                console.log(sameWeek?'M3E_MOUNTED_PERSONAL_PRESCRIPTION_THEN_ORDER':'M3E_MOUNTED_PERSONAL_ORDER_THEN_PRESCRIPTION',JSON.stringify(result));
+            }finally{await context.close();}
+        }
+    }else if(process.env.PURSUIT_BARBELL_FIGURES==='1'){
+        const context=await browser.createBrowserContext(),page=await context.newPage();
+        try{
+            page.on('pageerror',error=>console.error('M3E_BARBELL_PAGE_ERROR',error.stack??String(error)));
+            page.on('console',msg=>{if(msg.type()==='error')console.error('M3E_BARBELL_CONSOLE_ERROR',msg.text());});
+            await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+            await page.goto('http://127.0.0.1:'+server.address().port+'/');
+            for(const url of ['/app.css','/modules/rewrite-training.css','/modules/workout-machine-switch.css'])await page.addStyleTag({url});
+            await page.exposeFunction('setFreestyleReducedMotion',enabled=>page.emulateMediaFeatures([{name:'prefers-reduced-motion',value:enabled?'reduce':'no-preference'}]).then(()=>true));
+            await page.emulateMediaFeatures([{name:'prefers-reduced-motion',value:'no-preference'}]);
+            if(screenshotDir)await page.exposeFunction('captureFreestyle',name=>capture(page,name).then(()=>true));
+            const evidence=await page.evaluate(async()=>{
+                const {runFreestyleBrowserPilot}=await import('/rewrite-engine/freestyle-browser-pilot.mjs');
+                return runFreestyleBrowserPilot({kind:'barbell-figures',date:'2026-12-11',weekIndex:0});
+            });
+            assertBarbellFigures(evidence);
+            assert.equal(evidence.actualWorkoutCompletion,true);
+            assert.equal(evidence.freestyleCloseConsentRevoked,true);assert.equal(evidence.freestyleCancelConsentRevoked,true);
+            for(const key of ['actual','library','attachmentDisambiguation','exactStartChoices','exactWorkoutInfo','distinctReceipts','originalWorkoutUnchanged','registryUnchanged',
+                'visualAttachments','unknownAttachmentNotGuessed','actualRegistration','registrationCancel','exactSharedStock','pulleyRegistration','unknownSettingsPreserved','actualEncryptedRestore','coldSetupReplay','restoredReceipts',
+                'scheduledAngleSwitch','scheduledAttachmentSwitch','visualPicker','compactAnglePicker','groupedSetupChoices','angleRegistrationPreset','preWorkoutAnglePicker','preWorkoutAttachmentPicker','sharedAttachmentReferences','freestyleExactSetupDraft','mixedSetupDisclosure','selectionPermissionReset','switchConsentRevoked','switchNavigationRevoked','calibrationReset','exactSelectedHistory','noBorrowedHistory','switchCancel','mixedReceiptPartition','coldSwitchReplay'])
+                assert.equal(evidence.setupEvidence?.[key],true,'registered setup '+key);
+            assert.equal(evidence.setupEvidence.angleWorkouts,2);
+            assert.equal(evidence.setupEvidence.workingSets,4);
+            assert.equal(evidence.setupEvidence.scheduledWorkingSets,6);
+            assert.equal(evidence.setupEvidence.scheduledReceipts,3);
+            console.log('M3E_MOUNTED_REGISTERED_SETUP',JSON.stringify(evidence.setupEvidence));
+            console.log('M3E_WORKOUT_FORM_REFERENCE',JSON.stringify(evidence.workoutFormEvidence));
+            console.log('M3E_BARBELL_EXERCISE_ILLUSTRATION',JSON.stringify(evidence));
+        }finally{await context.close();}
+    }else if(process.env.PURSUIT_ARNOLD_CHAIN_FIXTURE){
+        let fixture=JSON.parse(await readFile(process.env.PURSUIT_ARNOLD_CHAIN_FIXTURE,'utf8'));
+        const totals=fixture.kind==='advanced'?[163,163,160,157,165,159,160,107,87]:[131,133,130,130],weeks=[];
+        assert.equal(fixture.weekIndex,0);assert.equal(fixture.workspace.finishedWorkouts?.length??0,0);
+        for(let i=0;i<totals.length;i++){
+            const context=await browser.createBrowserContext(),page=await context.newPage();
+            try{
+                await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+                await page.goto('http://127.0.0.1:'+server.address().port+'/');
+                for(const url of ['/app.css','/modules/rewrite-training.css','/modules/workout-machine-switch.css'])await page.addStyleTag({url});
+                if(screenshotDir)await page.exposeFunction('captureFreestyle',name=>capture(page,name).then(()=>true));
+                const result=await page.evaluate(async fixture=>{
+                    const {runFreestyleBrowserPilot}=await import('/rewrite-engine/freestyle-browser-pilot.mjs');
+                    return runFreestyleBrowserPilot(fixture);
+                },fixture);
+                const evidence=result.evidence;
+                for(const key of ['actual','exactStock','exactPrior','independentReview','originalLogger','history','coldReplay','immutable','datesConsistent'])assert.equal(evidence[key],true,key);
+                assert.equal(evidence.week,i+1);assert.equal(evidence.mountedWorkouts,6);assert.equal(evidence.workingSets,totals[i]);
+                assert.equal(evidence.stockReviewed,fixture.kind==='advanced'&&i===8);
+                assert.equal(evidence.terminalCalendar,i===totals.length-1);
+                assert.deepEqual(result.workspace.finishedWorkouts.slice(0,i*6),fixture.workspace.finishedWorkouts??[]);
+                assert.deepEqual(result.workspace.coachingReceipts.slice(0,fixture.workspace.coachingReceipts?.length??0),fixture.workspace.coachingReceipts??[]);
+                console.log('M3E_ARNOLD_MOUNTED_CHAIN_WEEK',JSON.stringify(evidence));
+                weeks.push(evidence);
+                fixture={...fixture,workspace:result.workspace,weekIndex:i+1,date:new Date(Date.UTC(2026,11,1+7*(i+1))).toISOString().slice(0,10)};
+            }finally{await context.close();}
+        }
+        const last=weeks.at(-1),expectedReceipts=fixture.kind==='advanced'?330:129;
+        assert.equal(last.totalWorkouts,totals.length*6);assert.equal(last.totalWorkingSets,totals.reduce((a,b)=>a+b,0));assert.equal(last.totalReceipts,expectedReceipts);
+        console.log('M3E_ARNOLD_MOUNTED_FULL_CHAIN',JSON.stringify({kind:fixture.kind,sourcePredecessors:0,mountedWorkouts:last.totalWorkouts,workingSets:last.totalWorkingSets,totalReceipts:last.totalReceipts,terminalCalendar:true,weeklySets:totals,allWeeksMounted:true}));
+    }else if(process.env.PURSUIT_ARNOLD_MOUNT_FIXTURE){
+        const fixture=JSON.parse(await readFile(process.env.PURSUIT_ARNOLD_MOUNT_FIXTURE,'utf8'));
+        const context=await browser.createBrowserContext(),page=await context.newPage();
+        try{
+            await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+            await page.goto('http://127.0.0.1:'+server.address().port+'/');
+            for(const url of ['/app.css','/modules/rewrite-training.css','/modules/workout-machine-switch.css'])await page.addStyleTag({url});
+            if(screenshotDir)await page.exposeFunction('captureFreestyle',name=>capture(page,name).then(()=>true));
+            const evidence=await page.evaluate(async fixture=>{
+                const {runFreestyleBrowserPilot}=await import('/rewrite-engine/freestyle-browser-pilot.mjs');
+                return runFreestyleBrowserPilot(fixture);
+            },fixture);
+            assert.equal(evidence.mountedWorkouts,6);
+            assert.equal(evidence.inlineRefusalFocused,true);assert.equal(evidence.exactReducedLoadExplanation,true);
+            console.log('M3E_ARNOLD_MOUNTED_PEAK_STOCK_RECOVERY',JSON.stringify(evidence));
+        }finally{await context.close();}
+    }else if(process.env.PURSUIT_FREESTYLE_ONLY==='1'){
+        const context=await browser.createBrowserContext(),page=await context.newPage();
+        const startedAt=Date.now();
+        try{
+            page.on('pageerror',error=>console.error('M3E_FREESTYLE_PAGE_ERROR',error.stack??String(error)));
+            page.on('console',msg=>{if(msg.type()==='error')console.error('M3E_FREESTYLE_CONSOLE_ERROR',msg.text());});
+            await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+            await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
+            for(const url of ['/app.css','/modules/rewrite-training.css','/modules/workout-machine-switch.css'])await page.addStyleTag({url});
+            await page.exposeFunction('setFreestyleReducedMotion',enabled=>page.emulateMediaFeatures([{name:'prefers-reduced-motion',value:enabled?'reduce':'no-preference'}]).then(()=>true));
+            await page.emulateMediaFeatures([{name:'prefers-reduced-motion',value:'no-preference'}]);
+            if(screenshotDir)await page.exposeFunction('captureFreestyle',async name=>{await capture(page,name);console.log('M3E_FREESTYLE_CAPTURE',name);return true;});
+            console.log('M3E_FREESTYLE_FULL_EVALUATION_BEGIN');
+            const result=await page.evaluate(async()=>{const {runFreestyleBrowserPilot}=await import('/rewrite-engine/freestyle-browser-pilot.mjs');return runFreestyleBrowserPilot();});
+            console.log('M3E_FREESTYLE_FULL_EVALUATION_END',JSON.stringify({elapsedMs:Date.now()-startedAt}));
+            for(const field of ['actual','noPlan','reviewCancel','freestyleCloseConsentRevoked','freestyleCancelConsentRevoked','freestyleRoutineNavigationRevoked','clocked','originalLogger','coldResume','history','progress','recap','routineSave','routineReuse','routineRemove','encryptedRestore','immutableActuals','originalStorageUnchanged','liveAddition','liveAdditionColdReplay','liveAdditionRoutineSource'])assert.equal(result[field],true,field);
+            assert.equal(result.completedWorkouts,2);assert.equal(result.workingSets,8);
+            const recovery=result.recoveryEvidence;
+            for(const field of ['actual','exactDirectSets','exactCompletion','distinctWorkouts','uncertainty','readOnly','encryptedColdReplay'])assert.equal(recovery?.[field],true,'recovery '+field);
+            assert.equal(recovery.firstDirectSets,3);assert.equal(recovery.restoredDirectSets,8);assert.equal(recovery.restoredWorkoutCount,2);
+            const supplemental=result.supplementalEvidence;
+            for(const field of ['actual','reviewCancel','pendingRemoval','coldReplay','exactReceipt','originalActuals','routineSource','history'])assert.equal(supplemental?.[field],true,'Freestyle set '+field);
+            assert.equal(supplemental.baseSets,3);assert.equal(supplemental.actualSets,4);
+            const multi=result.multiSlotEvidence;
+            for(const field of ['actual','liveAddedSlot','distinctSlots','duplicateRefused','exactReceipts','coldReplay','routineSource','history','immutableActuals'])assert.equal(multi?.[field],true,'Freestyle multi slot '+field);
+            assert.equal(multi.baseSets,5);assert.equal(multi.actualSets,7);
+            const gallery=result.galleryEvidence;
+            for(const field of ['actual','search','filter','exactMapping','draftProtected','canonicalReview','cancel','immutableActuals'])assert.equal(gallery?.[field],true,'gallery '+field);
+            assert.equal(gallery.inventory,12);assert.equal(gallery.supported,12);assert.equal(gallery.unsupported,0);assert.equal(gallery.dumbbellStarter,true);assert.equal(gallery.dumbbellEquipmentExact,true);assert.equal(gallery.dumbbellReviewedDays,12);
+            assert.equal(gallery.calfCoverageRepair,false);assert.equal(gallery.calfWeeks.length,4);assert.ok(gallery.calfWeeks.every(n=>n>=1));
+            console.log('M3E_EQUIPMENT_LIMITED_CALF_COVERAGE',JSON.stringify(gallery.calfWeeks));
+            assert.equal(gallery.reviewedWeeks,4);assert.equal(gallery.reviewedDays,16);
+            const hybrid=result.hybridEvidence;
+            for(const field of ['actual','exactSeedIdentity','editableChoices','mixedPhase','canonicalReview','earlyAnchors','lateHypertrophy','canonicalIds','productiveSets','timeCap','cancel','readOnly'])assert.equal(hybrid?.[field],true,'hybrid gallery '+field);
+            assert.equal(hybrid.weeks,4);assert.equal(hybrid.sessions,20);assert.equal(hybrid.weeklySets.length,4);assert.ok(hybrid.weeklySets.every(n=>Number.isSafeInteger(n)&&n>0));
+            console.log('M3E_HYBRID_STRENGTH_SIZE_GALLERY',JSON.stringify(hybrid));
+            const hybridCommit=result.hybridCommitEvidence;
+            for(const field of ['actual','exactRepeatedReview','actualCommit','exactRoster','exactAnchors','exactAudits','canonicalRecipe','strictReconstruction','coldReplay','optimize','refresh','immutablePredecessors'])assert.equal(hybridCommit?.[field],true,'hybrid durable '+field);
+            assert.equal(hybridCommit.weeks,4);assert.equal(hybridCommit.sessions,20);assert.equal(hybridCommit.weeklySets.length,4);assert.equal(hybridCommit.workingSets,hybridCommit.weeklySets.reduce((a,b)=>a+b,0));
+            console.log('M3E_HYBRID_STRENGTH_SIZE_COMMIT',JSON.stringify(hybridCommit));
+            const hybridExecution=result.hybridExecutionEvidence;
+            for(const field of ['actual','missingGymRefused','physicalStock','overrideRefused','unregisteredRefused','exactHome','earlyStrength','realWarmups','lateHypertrophy','independentDays','readOnlyReview','exactIssuance','originalLogger','coldActiveReplay','actualCompletion','exactReceipts','history','immutablePredecessors','coldReplay'])assert.equal(hybridExecution?.[field],true,'hybrid execution '+field);
+            assert.equal(hybridExecution.workouts,5);assert.equal(hybridExecution.workingSets,hybridCommit.weeklySets[0]);assert.equal(hybridExecution.days.length,5);assert.equal(hybridExecution.days[0].anchor,'barbell_bench');assert.equal(hybridExecution.days[1].anchor,'back_squat');
+            console.log('M3E_HYBRID_STRENGTH_SIZE_EXECUTION',JSON.stringify(hybridExecution));
+            const hybridProgression=result.hybridProgressionEvidence;
+            for(const field of ['actual','exactSameDay','exactPhysicalScope','knownReceipts','newSlotIsolation','earlyStrength','lateHypertrophy','priorActualDisclosure','priorPrescriptionDisclosure','canonicalMountedReview','readOnly','exactIssuance','actualCompletion','exactReceipts','immutablePredecessors','coldActiveReplay','coldReplay'])assert.equal(hybridProgression?.[field],true,'hybrid progression '+field);
+            assert.equal(hybridProgression.workouts,5);assert.equal(hybridProgression.days.length,5);
+            assert.deepEqual(hybridProgression.days.map(d=>d.anchor),['barbell_bench','back_squat',null,null,null]);
+            assert.ok(hybridProgression.days.every(d=>d.references.length>0&&d.workingSets>0));
+            console.log('M3E_HYBRID_STRENGTH_SIZE_PROGRESSION',JSON.stringify(hybridProgression));
+            const hybridFull=result.hybridFullCycleEvidence;
+            for(const key of ['actual','terminalCalendar','coldReplay','exactPrior','exactStock','immutable'])assert.equal(hybridFull?.[key],true,'Hybrid full cycle '+key);
+            assert.equal(hybridFull.mountedWorkouts,20);assert.equal(hybridFull.workingSets,hybridCommit.weeklySets.reduce((a,b)=>a+b,0));assert.equal(hybridFull.finalWeeksWorkingSets,hybridCommit.weeklySets[2]+hybridCommit.weeklySets[3]);
+            assert.deepEqual(hybridFull.weeklySets,hybridCommit.weeklySets);assert.ok(Number.isSafeInteger(hybridFull.totalReceipts)&&hybridFull.totalReceipts>0);
+            console.log('M3E_HYBRID_STRENGTH_SIZE_FULL_CYCLE',JSON.stringify(hybridFull));
+            const phul=result.phulEvidence;
+            for(const field of ['actual','exactIdentity','editableChoices','canonicalReview','earlyAnchors','lateHypertrophy','productiveSets','timeCap','cancel','exactRepeatedReview','actualCommit','exactRoster','canonicalRecipe','strictReconstruction','coldReplay','optimize','refresh','immutablePredecessors'])assert.equal(phul?.[field],true,'PHUL '+field);
+            assert.equal(phul.weeks,4);assert.equal(phul.sessions,16);assert.equal(phul.workingSets,357);assert.deepEqual(phul.weeklySets,[87,90,90,90]);
+            console.log('M3E_PHUL_GALLERY_COMMIT',JSON.stringify(phul));
+            const phulExecution=result.phulExecutionEvidence;
+            for(const field of ['actual','missingGymRefused','physicalStock','overrideRefused','unregisteredRefused','exactHome','primaryStrength','secondaryStrength','realWarmups','lateHypertrophy','independentDays','readOnlyReview','exactIssuance','originalLogger','coldActiveReplay','actualCompletion','exactReceipts','history','immutablePredecessors','coldReplay'])assert.equal(phulExecution?.[field],true,'PHUL actual execution '+field);
+            assert.equal(phulExecution.workouts,4);assert.equal(phulExecution.workingSets,80);assert.equal(phulExecution.warmupSets,10);assert.deepEqual(phulExecution.days.map(d=>d.anchors.length),[2,2,0,0]);
+            console.log('M3E_PHUL_GALLERY_EXECUTION',JSON.stringify(phulExecution));
+            const phulProgression=result.phulProgressionEvidence;
+            for(const field of ['actual','exactSameDay','exactPhysicalScope','knownReceipts','newSlotIsolation','earlyStrength','lateHypertrophy','priorActualDisclosure','priorPrescriptionDisclosure','canonicalMountedReview','readOnly','exactIssuance','actualCompletion','exactReceipts','immutablePredecessors','coldActiveReplay','coldReplay','primaryStrength','secondaryStrength'])assert.equal(phulProgression?.[field],true,'PHUL progression '+field);
+            assert.equal(phulProgression.workouts,4);assert.equal(phulProgression.workingSets,84);assert.equal(phulProgression.days.length,4);
+            assert.deepEqual(phulProgression.days.map(d=>d.anchors.map(a=>a.exerciseId)),[['barbell_bench','barbell_row'],['back_squat','rdl'],[],[]]);
+            assert.ok(phulProgression.days.every(d=>d.references.length>0&&d.workingSets>0));
+            console.log('M3E_PHUL_GALLERY_PROGRESSION',JSON.stringify(phulProgression));
+            assert.equal(result.phulFullCycleEvidence.mountedWorkouts,16);
+            console.log('M3E_PHUL_GALLERY_FULL_CYCLE',JSON.stringify(result.phulFullCycleEvidence));
+            const bands=result.bandsEvidence;
+            for(const field of ['actual','setupDisclosure','exactPhysicalEligibility','exactExclusions','floorBridge','exactIdentity','editableChoices','exactEquipment','usesBodyweight','usesBands','productiveSets','timeCap','cancel','exactRepeatedReview','actualCommit','exactRoster','canonicalRecipe','strictReconstruction','coldReplay','optimize','refresh','immutablePredecessors'])assert.equal(bands?.[field],true,'Bodyweight & Bands gallery '+field);
+            assert.equal(bands.weeks,4);assert.equal(bands.sessions,12);assert.equal(bands.workingSets,293);assert.deepEqual(bands.weeklySets,[74,74,73,72]);
+            console.log('M3E_BODYWEIGHT_BANDS_GALLERY_COMMIT',JSON.stringify(bands));
+            const bandsExecution=result.bandsExecutionEvidence;
+            for(const field of ['actual','missingGymRefused','physicalStock','overrideRefused','positiveBodyweightRefused','zeroBandRefused','unregisteredBandRefused','exactHome','independentDays','visibleLoadConvention','readOnlyReview','exactIssuance','originalLogger','coldActiveReplay','actualCompletion','exactReceipts','history','immutablePredecessors','coldReplay'])assert.equal(bandsExecution?.[field],true,'mixed execution '+field);
+            assert.equal(bandsExecution.workouts,3);assert.equal(bandsExecution.workingSets,74);assert.equal(bandsExecution.bodyweightSets+bandsExecution.bandSets,74);assert.ok(bandsExecution.bodyweightSets>0&&bandsExecution.bandSets>0&&bandsExecution.receipts>0);
+            assert.deepEqual(bandsExecution.days.map(d=>d.workingSets),[24,25,25]);
+            console.log('M3E_BODYWEIGHT_BANDS_GALLERY_EXECUTION',JSON.stringify(bandsExecution));
+            const bandsProgression=result.bandsProgressionEvidence;
+            for(const field of ['actual','exactSameDay','exactPhysicalScope','knownReceipts','newSlotIsolation','zeroBodyweight','registeredBandStock','priorActualDisclosure','priorPrescriptionDisclosure','canonicalMountedReview','readOnly','exactIssuance','actualCompletion','exactReceipts','immutablePredecessors','coldActiveReplay','coldReplay'])assert.equal(bandsProgression?.[field],true,'mixed progression '+field);
+            assert.equal(bandsProgression.workouts,3);assert.equal(bandsProgression.workingSets,74);assert.equal(bandsProgression.bodyweightSets+bandsProgression.bandSets,74);assert.ok(bandsProgression.bodyweightSets>0&&bandsProgression.bandSets>0&&bandsProgression.receipts>0&&bandsProgression.exactReferences>0);assert.equal(bandsProgression.newCalibrations,6);
+            console.log('M3E_BODYWEIGHT_BANDS_GALLERY_PROGRESSION',JSON.stringify(bandsProgression));
+            const bandsFull=result.bandsFullCycleEvidence;
+            for(const field of ['actual','allWeeksCompleted','exactSameDay','exactPhysicalScope','latestVerifiedReference','newSlotIsolation','zeroBodyweight','registeredBandStock','exactReceipts','coldReplay','immutablePredecessors','immutablePrescriptions','terminalCalendar'])assert.equal(bandsFull?.[field],true,'mixed full mounted cycle '+field);
+            assert.equal(bandsFull.workouts,12);assert.equal(bandsFull.workingSets,293);assert.equal(bandsFull.additionalWorkouts,6);assert.equal(bandsFull.additionalSets,145);assert.equal(bandsFull.bodyweightSets+bandsFull.bandSets,145);assert.ok(bandsFull.bodyweightSets>0&&bandsFull.bandSets>0&&bandsFull.exactReferences>0);assert.ok(bandsFull.newCalibrations>=0);assert.ok(bandsFull.totalReceipts>0);assert.deepEqual(bandsFull.finalWeeks.map(w=>w.workingSets),[73,72]);
+            console.log('M3E_BODYWEIGHT_BANDS_GALLERY_FULL_CYCLE',JSON.stringify(bandsFull));
+            const garage=result.garageEvidence;
+            for(const field of ['actual','exactIdentity','setupDisclosure','editableChoices','exactEquipment','exactExclusions','physicalEligibility','pullupWork','productiveSets','timeCap','exactAnchors','lateHypertrophy','cancel','exactRepeatedReview','actualCommit','exactRoster','canonicalRecipe','strictReconstruction','coldReplay','optimize','refresh','immutablePredecessors'])assert.equal(garage?.[field],true,'Garage Gym gallery '+field);
+            assert.equal(garage.weeks,4);assert.equal(garage.sessions,16);assert.equal(garage.workingSets,357);assert.deepEqual(garage.weeklySets,[88,90,89,90]);assert.deepEqual(garage.pullupWeeks,[4,4,4,4]);
+            console.log('M3E_GARAGE_GYM_GALLERY_COMMIT',JSON.stringify(garage));
+            const garageExecution=garage.execution;
+            for(const field of ['actual','missingGymRefused','physicalStock','overrideRefused','positivePullupRefused','exactHome','earlyStrength','realWarmups','lateHypertrophy','readOnlyReview','exactIssuance','originalLogger','coldActiveReplay','actualCompletion','exactReceipts','history','immutablePredecessors','coldReplay','exactSameDay','exactPhysicalScope','priorActualDisclosure','newSlotIsolation'])assert.equal(garageExecution?.[field],true,'Garage actual execution '+field);
+            assert.equal(garageExecution.workouts,8);assert.equal(garageExecution.workingSets,178);
+            assert.equal(garageExecution.firstWeek.workingSets,88);assert.ok(garageExecution.firstWeek.receiptCount>0);assert.equal(garageExecution.firstWeek.warmupSets,6);assert.equal(garageExecution.firstWeek.pullupSets,4);
+            assert.equal(garageExecution.secondWeek.workingSets,90);assert.equal(garageExecution.secondWeek.pullupSets,4);assert.ok(garageExecution.secondWeek.references>0);
+            console.log('M3E_GARAGE_GYM_GALLERY_EXECUTION_PROGRESSION',JSON.stringify(garageExecution));
+            const garageFull=garage.fullCycle;
+            for(const field of ['actual','allWeeksCompleted','exactSameDay','exactPhysicalScope','latestVerifiedReference','newSlotIsolation','zeroBodyweight','registeredStock','exactReceipts','exactWarmupReceipts','coldReplay','immutablePredecessors','immutablePrescriptions','terminalCalendar'])assert.equal(garageFull?.[field],true,'Garage full cycle '+field);
+            assert.equal(garageFull.workouts,16);assert.equal(garageFull.workingSets,357);assert.equal(garageFull.warmupSets,24);assert.equal(garageFull.pullupSets,16);assert.equal(garageFull.additionalWorkouts,8);assert.equal(garageFull.additionalSets,179);assert.deepEqual(garageFull.finalWeeks.map(w=>w.workingSets),[89,90]);assert.ok(garageFull.exactReferences>0);
+            console.log('M3E_GARAGE_GYM_GALLERY_FULL_CYCLE',JSON.stringify(garageFull));
+            const twoDay=result.twoDayEvidence;
+            for(const field of ['actual','exactIdentity','setupDisclosure','editableChoices','exactEquipment','exactExclusions','physicalEligibility','wholeBodyDirectCoverage','productiveSets','timeCap','exactTopology','minimalistIntent','cancel','exactRepeatedReview','actualCommit','exactRoster','canonicalRecipe','strictReconstruction','coldReplay','optimize','refresh','immutablePredecessors'])assert.equal(twoDay?.[field],true,'Two-day gallery '+field);
+            assert.equal(twoDay.weeks,4);assert.equal(twoDay.sessions,8);assert.equal(twoDay.workingSets,190);assert.deepEqual(twoDay.weeklySets,[47,47,48,48]);assert.deepEqual(twoDay.daySets,[[26,21],[26,21],[27,21],[27,21]]);
+            console.log('M3E_TWO_DAY_DUMBBELL_GALLERY_COMMIT',JSON.stringify(twoDay));
+            const twoFull=twoDay.fullCycle;
+            for(const field of ['actual','allWeeksCompleted','missingGymRefused','overrideRefused','unregisteredLoadRefused','exactHome','exactSameDay','exactPhysicalScope','latestVerifiedReference','newSlotIsolation','priorPrescription','priorActuals','exactStock','readOnlyReview','exactIssuance','originalLogger','exactReceipts','history','coldReplay','immutablePredecessors','immutablePrescriptions','terminalCalendar'])assert.equal(twoFull?.[field],true,'Two-day full mounted cycle '+field);
+            assert.equal(twoFull.workouts,8);assert.equal(twoFull.workingSets,190);assert.equal(twoFull.totalReceipts,56);assert.equal(twoFull.exactReferences,42);assert.equal(twoFull.newCalibrations,0);assert.deepEqual(twoFull.completedWeeks.map(w=>w.workingSets),[47,47,48,48]);
+            console.log('M3E_TWO_DAY_DUMBBELL_GALLERY_FULL_CYCLE',JSON.stringify(twoFull));
+            const arnold=result.arnoldEvidence;
+            for(const field of ['actual','exactIdentity','setupDisclosure','editableChoices','exactEquipment','barbellCap','physicalEligibility','directDayCoverage','productiveSets','timeCap','exactTopology','highVolumeIntent','cancel','exactRepeatedReview','actualCommit','exactRoster','canonicalRecipe','strictReconstruction','coldReplay','optimize','refresh','immutablePredecessors'])assert.equal(arnold?.[field],true,'Arnold gallery '+field);
+            assert.equal(arnold.weeks,4);assert.equal(arnold.sessions,24);assert.equal(arnold.workingSets,524);assert.deepEqual(arnold.weeklySets,[131,133,130,130]);assert.deepEqual(arnold.daySets,[[16,25,22,18,25,25],[19,25,22,16,25,26],[16,22,22,19,25,26],[17,21,23,18,25,26]]);
+            console.log('M3E_ARNOLD_GALLERY_COMMIT',JSON.stringify(arnold));
+            const arnoldExecution=arnold.execution;
+            for(const field of ['actual','firstTwoWeeksCompleted','missingGymRefused','overrideRefused','unregisteredLoadRefused','exactHome','exactSameDay','exactPhysicalScope','latestVerifiedReference','newSlotIsolation','priorPrescription','priorActuals','exactStock','readOnlyReview','exactIssuance','originalLogger','exactReceipts','history','coldReplay','immutablePredecessors','immutablePrescriptions','exactNextWeek'])assert.equal(arnoldExecution?.[field],true,'Arnold mounted execution '+field);
+            assert.equal(arnoldExecution.workouts,12);assert.equal(arnoldExecution.workingSets,264);assert.equal(arnoldExecution.firstWeek.receiptCount,32);assert.equal(arnoldExecution.firstWeek.workingSets,131);assert.equal(arnoldExecution.secondWeek.workingSets,133);assert.ok(arnoldExecution.exactReferences>0);
+            console.log('M3E_ARNOLD_GALLERY_EXECUTION_PROGRESSION',JSON.stringify(arnoldExecution));
+            const empty=result.emptyEvidence;
+            for(const field of ['actual','zeroIssuance','clocked','coldResume','finishDisabled','discardCancel','discardNoHistory','firstAddition','originalLogger','completion','immutableActuals'])assert.equal(empty?.[field],true,'empty Freestyle '+field);
+            assert.equal(empty.workingSets,2);
+            const figure=result.figureEvidence;
+            for(const field of ['actual','exactDumbbell','exactCable','defaultVideo','explicitOptIn','staticPoses','animated','pause','unsupportedNotGuessed','readOnly','reducedMotion','visibilityEvent','noAutoplay'])assert.equal(figure?.[field],true,'figure '+field);
+            assert.equal(figure.hideReopen,true);
+            assertBarbellFigures(figure);
+            for(const field of ['exactPullup','pullupFixedGrip','pullupAnimation','exactCalfRaise','calfFixedToe','calfAnimation','newReducedMotion','newImmutable'])assert.equal(figure[field],true,'new figure '+field);for(const field of ['exactHipHinge','hipHingeAnimation','exactFloorPress','floorPressAnimation','compoundReducedMotion','compoundImmutable'])assert.equal(figure[field],true,'compound figure '+field);assert.equal(figure.exactCableTriceps,true);assert.equal(figure.pushdownAnimation,true);assert.equal(figure.exactCableLateralRaise,true);assert.equal(figure.cableLateralAnimation,true);assert.equal(figure.exactLateralRaise,true);assert.equal(figure.lateralAnimation,true);
+            console.log('M3E_WORKOUT_FORM_REFERENCE',JSON.stringify(figure.workoutFormEvidence));
+            const progression=result.progressionEvidence;
+            for(const field of ['actual','exactScope','verifiedReceipts','supplementalExcluded','conservativeReps','largeJumpAvoided','tamperedRefused','missingConsentRefused','cancel','ordinaryReuse','issued','coldReplay','completion','immutableRoutine','immutableActuals'])assert.equal(progression?.[field],true,'progression '+field);
+            assert.equal(progression.sourceSets,3);assert.equal(progression.previousReps,8);assert.equal(progression.issuedReps,9);assert.equal(progression.nextReps,10);assert.equal(progression.load,25);
+            for(const field of ['stockDisclosure','smallLoadIssued','stockRevisionRefusal','loadColdReplay','loadCompletion','loadContinuity'])assert.equal(progression?.[field],true,'progression '+field);
+            assert.equal(progression.smallLoad,27);assert.equal(progression.resetReps,8);assert.equal(progression.actualAfterLoad,9);
+            for(const field of ['durableApproval','provenanceReceipt','provenanceTamperRefused','provenanceHistory','provenanceBackupReview','provenanceColdReplay'])assert.equal(progression?.[field],true,'progression '+field);
+            for(const field of ['removedRoutineProof','restoreConsentRefused','actualEncryptedProgressionRestore','restoredExactReceipts','restoredProgressionContinuity'])assert.equal(progression?.[field],true,'progression '+field);
+            const bodyweight=result.bodyweightEvidence;
+            for(const field of ['actual','exactZeroStock','mixedRefused','loadedZeroRefused','positiveRefused','originalLogger','coldActiveReplay','exactReceipts','history','routine','repOnly','approvedProgression','durableProof','immutablePriorActuals','immutablePlan','coldReplay','actualEncryptedRestore','restoredContinuity'])assert.equal(bodyweight?.[field],true,'bodyweight '+field);
+            assert.equal(bodyweight.load,0);assert.equal(bodyweight.initialReps,10);assert.equal(bodyweight.issuedReps,11);assert.equal(bodyweight.actualReps,12);
+            const bodyLive=result.bodyweightLiveEvidence;
+            for(const field of ['actual','exactStock','mixedRefused','additionCancel','additionCommit','baseRowsPreserved','extraReview','extraCancel','pendingRemoval','coldReplay','duplicateRefused','separateReceipts','routineSource','history','immutablePriorActuals','immutablePlan'])assert.equal(bodyLive?.[field],true,'bodyweight live '+field);
+            assert.equal(bodyLive.baseSets,5);assert.equal(bodyLive.actualSets,6);assert.equal(bodyLive.load,0);
+            const custom=result.customEvidence;
+            for(const field of ['actual','canonicalSnapshot','namedReview','originalLogger','tamperRefused','coldReplay','exactReceipts','history','routineSave','ordinaryReuse','reviewedProgression','progressionReceipt','definitionTamperRefused','liveAddition','liveCancel','liveColdReplay','liveReceipt','distinctSlotRefused','archiveRefused','archiveHistory','actualEncryptedRestore','restoredPicker','immutablePriorActuals','immutablePlan'])assert.equal(custom?.[field],true,'custom Freestyle '+field);
+            assert.equal(custom.load,30);assert.equal(custom.initialReps,10);assert.equal(custom.issuedReps,11);assert.equal(custom.actualReps,12);
+            const deferred=result.deferredEvidence;
+            for(const field of ['actual','missingRefused','boundsRefused','incrementRefused','unitRefused','loadedZeroRefused','verifiedOverrideRefused','exactReview','cancel','issued','durableProof','tamperRefused','coldReplay','supplemental','exactReceipt','routineStockNotPersisted','routineReuseRefused','progressionRefused','liveReview','liveIssued','liveColdReplay','liveReceipt','immutableRegistry','immutableActuals','immutablePlan'])assert.equal(deferred?.[field],true,'deferred Freestyle '+field);
+            assert.equal(deferred.load,30);assert.deepEqual(deferred.confirmedLoads,[25,30,35]);
+            const warmPair=result.warmPairEvidence;
+            for(const field of ['actual','encryptedReconfirmRestore','restoredContinuity','removedRoutineHistory','warmupStockRefused','warmupAdd','warmupRemove','warmupColdReplay','warmupReceipt','warmupRoutineExclusion','pairReview','pairCancel','pairUnequal','pairOrder','pairNormalRest','pairColdReplay','pairReceipts','pairedRoutinePreserved','immutablePlan','immutableRegistry','immutablePriorActuals'])assert.equal(warmPair?.[field],true,'Freestyle warmup/pair '+field);
+            assert.deepEqual(warmPair.pairSets,[3,2]);assert.equal(warmPair.warmupLoad,20);assert.equal(warmPair.warmupReps,6);
+            const onePairProgression=result.onePairProgressionEvidence;
+            for(const field of ['actual','threeAdditionalSessions','dayIndependent','exactStock','actualRepeat','verifiedReceipt','noExtraCalibration','positionDisclosure','exactRepContinuity','actualUpperRange','maximumHeld','immutableHistory','coldReplay'])assert.equal(onePairProgression?.[field],true,'one pair fixed progression '+field);
+            assert.equal(onePairProgression.roundResults.length,3);assert.ok(onePairProgression.roundResults[2].repeatProof.maximumRows>0);console.log('M3E_ONE_PAIR_DUMBBELL_PROGRESSION',JSON.stringify(onePairProgression));
+            const onePairExecution=result.onePairExecutionEvidence;
+            for(const field of ['actual','missingGymRefused','registeredFixedStock','overrideRefused','exactHomeDose','stockDisclosure','readOnlyReview','exactIssuance','originalLogger','coldReplay','actualCompletion','exactReceipts','history','immutablePredecessors'])assert.equal(onePairExecution?.[field],true,'one pair execution '+field);
+            assert.equal(onePairExecution.physicalWeight,20);assert.equal(onePairExecution.workingSets,27);assert.ok(onePairExecution.receiptCount>0);console.log('M3E_ONE_PAIR_DUMBBELL_EXECUTION',JSON.stringify(onePairExecution));
+            const onePairCommit=result.onePairCommitEvidence;
+            for(const field of ['actual','finalEquipmentDisclosure','exactRepeatedReview','actualCommit','exactRoster','canonicalRecipe','strictReconstruction','coldReplay','optimize','refresh','scopeAndTime','cancel','immutablePredecessors'])assert.equal(onePairCommit?.[field],true,'one pair commit '+field);
+            assert.equal(onePairCommit.weeks,4);assert.equal(onePairCommit.sessions,12);assert.equal(onePairCommit.workingSets,311);console.log('M3E_ONE_PAIR_DUMBBELL_COMMIT',JSON.stringify(onePairCommit));
+            const onePairGallery=result.onePairGalleryEvidence;
+            for(const field of ['actual','exactCanonicalIds','fixedStockDisclosure','exactChoices','canonicalReview','noBenchOrRack','productiveSets','weeklyMovementCoverage','timeCap','cancel','readOnly'])assert.equal(onePairGallery?.[field],true,'one pair gallery '+field);
+            assert.equal(onePairGallery.weeks,4);assert.equal(onePairGallery.sessions,12);console.log('M3E_ONE_PAIR_DUMBBELL_GALLERY',JSON.stringify(onePairGallery));
+            const archiveRecap=result.archiveRecapEvidence;
+            for(const field of ['actual','verifiedArchive','referenceOnly','exactEarlierActuals','workoutWithheld','estimateRetained','weeklyTotalsRetained','weeklyClaimsWithheld','completeCoverageVerified','identifiersExcluded','actualWorkoutPng','actualWeeklyPng','discard','readOnly'])assert.equal(archiveRecap?.[field],true,'archive recap '+field);
+            assert.equal(archiveRecap.archiveRows,1);assert.ok(archiveRecap.withheldWorkout>0);assert.ok(archiveRecap.withheldWeekly>=archiveRecap.withheldWorkout);console.log('M3E_ARCHIVE_PR_RECAP',JSON.stringify(archiveRecap));
+            const prRecap=result.prRecapEvidence;
+            for(const field of ['actual','firstExposureNoRecord','exactHeaviestLoad','fullHistory','filteredPageInvariant','unknownCoverageRefused','identifiersExcluded','unusedUnitOmitted','singularGrammar','actualPng','discard','readOnly'])assert.equal(prRecap?.[field],true,'verified PR recap '+field);
+            assert.equal(prRecap.previousLoad,2500);assert.equal(prRecap.newLoad,2700);console.log('M3E_VERIFIED_PR_RECAP',JSON.stringify(prRecap));
+            const richRecap=result.richRecapEvidence;
+            for(const field of ['actual','exactWorkingRows','exactTimer','exactStrength','estimateDisclosure','identifiersExcluded','weeklyTrainedDays','actualPng','discard','readOnly'])assert.equal(richRecap?.[field],true,'rich recap '+field);
+            assert.equal(richRecap.durationMs,300000);assert.equal(richRecap.estimated1RM,3250);console.log('M3E_RICH_RECAP',JSON.stringify(richRecap));
+            const liveSuperDeferred=result.liveSuperDeferredEvidence;
+            for(const field of ['actual','encryptedRestore','removedReuseRefused','removedHistoryRetained','restoredExactReceipts','restoredFreshConsent','restoredReview','restoredCancel','initialStockReview','initialUnpaired','exactSchedule','tamperRefused','liveReview','liveCancel','topologyOnly','recovery','coldReplay','actualReceipts','savableSource','immutableHistory','immutableRoutine','immutableGym','immutablePlan'])assert.equal(liveSuperDeferred?.[field],true,'live local alternating '+field);
+            assert.deepEqual(liveSuperDeferred.sets,[3,3]);assert.deepEqual(liveSuperDeferred.confirmedLoads,[20,25,30]);console.log('M3E_FREESTYLE_LIVE_SUPERSET_DEFERRED_STOCK',JSON.stringify(liveSuperDeferred));
+            const superDeferred=result.superDeferredEvidence;
+            for(const field of ['actual','silentReuseRefused','wrongStockRefused','progressionRefused','combinedLineage','flatteningRefused','oneMemberConfirmation','exactReview','cancel','exactIssuance','transition','recovery','coldReplay','actualReceipts','savedLocalSource','confirmationNotPersisted','freshReuse','immutableRoutine','immutableGym','immutablePlan','immutableHistory'])assert.equal(superDeferred?.[field],true,'local alternating '+field);
+            assert.deepEqual(superDeferred.sets,[3,3]);assert.deepEqual(superDeferred.confirmedLoads,[20,25,30]);assert.equal(superDeferred.restSeconds,180);assert.equal(superDeferred.transitionSeconds,20);console.log('M3E_FREESTYLE_SUPERSET_DEFERRED_STOCK',JSON.stringify(superDeferred));
+            const superProgress=result.supersetProgressEvidence;
+            for(const field of ['actual','latestSameSource','missingReceiptRefused','doseTamperRefused','intervalDisclosure','reviewImmutable','cancel','exactIssuance','topologyProtected','midGroupColdReplay','actualReceipts','nextContinuity','shortIntervalActualRetained','shortIntervalRefused','immutableRoutine','immutableRegistry','immutablePlan','immutableHistory'])assert.equal(superProgress?.[field],true,'superset progression '+field);
+            assert.deepEqual(superProgress.sets,[3,3]);assert.deepEqual(superProgress.issuedReps,[9,11]);assert.deepEqual(superProgress.actualReps,[10,12]);assert.equal(superProgress.restSeconds,180);console.log('M3E_FREESTYLE_SUPERSET_PROGRESSION',JSON.stringify(superProgress));
+            const superset=result.supersetEvidence;
+            for(const field of ['encryptedRestore','removedReuseRefused','removedHistoryRetained','restoredExactReceipts','restoredReview','restoredCancel','midGroupColdReplay','restoredActualCompletion','correctConsentLabel','actual','compatible','interferenceRefused','unequalRefused','consentRequired','reviewImmutable','cancel','exactAlternation','coldReplay','transition','recovery','actualReceipts','savedSource','savedReview','durableRoutine','savedReuse','scheduleTamperRefused','progressionReviewed','actualRepeat','immutableHistory','immutableRegistry','immutablePlan'])assert.equal(superset?.[field],true,'Freestyle superset '+field);
+            assert.deepEqual(superset.sets,[3,3]);assert.equal(superset.restSeconds,180);assert.equal(superset.transitionSeconds,20);console.log('M3E_FREESTYLE_SUPERSET',JSON.stringify(superset));
+            const pairedDeferred=result.pairedDeferredEvidence;
+            for(const field of ['actual','unpairedSourceRefused','silentReuseRefused','wrongStockRefused','progressionRefused','flatteningRefused','exactCombinedReview','oneMemberConfirmation','cancel','exactIssuance','coldReplay','actualReceipts','savedLocalSource','confirmationNotPersisted','freshReuse','immutableRoutine','immutableGym','immutablePlan','immutableHistory'])assert.equal(pairedDeferred?.[field],true,'paired deferred stock '+field);
+            assert.deepEqual(pairedDeferred.sets,[3,2]);assert.deepEqual(pairedDeferred.confirmedLoads,[20,30,40]);console.log('M3E_FREESTYLE_PAIRED_DEFERRED_STOCK',JSON.stringify(pairedDeferred));
+            const pairedProgress=result.pairedProgressEvidence;
+            for(const field of ['actual','sameSource','missingReceiptRefused','doseTamperRefused','reviewImmutable','cancel','exactIssuance','topologyProtected','coldReplay','actualReceipts','nextContinuity','immutableRoutine','immutableRegistry','immutablePlan','immutableHistory'])assert.equal(pairedProgress?.[field],true,'paired progression '+field);
+            assert.deepEqual(pairedProgress.sets,[3,2]);assert.deepEqual(pairedProgress.issuedReps,[9,11]);assert.deepEqual(pairedProgress.actualReps,[10,12]);console.log('M3E_FREESTYLE_PAIRED_PROGRESSION',JSON.stringify(pairedProgress));
+            const savedPair=result.savedPairEvidence;
+            for(const field of ['actual','encryptedRestore','removedReuseRefused','removedHistoryRetained','restoredReceipts','restoredExactReview','restoredCancel','exactSource','saveReview','durableRoutine','progressionReviewed','orderTamperRefused','doseTamperRefused','exactReuse','unpairReview','unpairWorkoutOnly','reapply','coldReplay','completion','immutableHistory','immutableRoutine','immutablePlan','immutableRegistry','lineageTamperRefused'])assert.equal(savedPair?.[field],true,'saved pair '+field);
+            assert.deepEqual(savedPair.sets,[3,2]);console.log('M3E_FREESTYLE_SAVED_SEQUENCE',JSON.stringify(savedPair));
+            console.log('M3E_FREESTYLE_WARMUP_SEQUENCE',JSON.stringify(warmPair));
+            const reconfirm=result.reconfirmEvidence;
+            for(const field of ['actual','invalidConfirmationRefused','progressionRefused','targetTamperRefused','missingConsentRefused','exactReview','missingLoadRefused','cancel','issued','durableLineage','coldReplay','exactReceipt','lineageTamperRefused','immutableRoutine','immutableRegistry','immutableActuals','immutablePlan'])assert.equal(reconfirm?.[field],true,'routine stock '+field);
+            assert.deepEqual(reconfirm.confirmedLoads,[20,30,40]);assert.equal(reconfirm.workingLoad,30);assert.equal(reconfirm.savedSets,3);assert.equal(reconfirm.actualSets,3);
+            console.log('M3E_FREESTYLE_ROUTINE_RECONFIRMATION',JSON.stringify(reconfirm));
+            console.log('M3E_FREESTYLE_DEFERRED_STOCK',JSON.stringify(deferred));
+            console.log('M3E_FREESTYLE_CUSTOM',JSON.stringify(custom));
+            console.log('M3E_FREESTYLE_BODYWEIGHT_LIVE',JSON.stringify(bodyLive));
+            console.log('M3E_FREESTYLE_BODYWEIGHT',JSON.stringify(bodyweight));
+            console.log('M3E_FREESTYLE_PROGRESSION',JSON.stringify(progression));
+            console.log('M3E_EXERCISE_ILLUSTRATION',JSON.stringify(figure));
+            console.log('M3E_EMPTY_FREESTYLE',JSON.stringify(empty));
+            assert.equal(gallery.hamstringStarter,true);assert.equal(gallery.hamstringCanonicalReview,true);assert.equal(gallery.hamstringReviewedDays,24);
+            for(const field of ['galleryCommit','exactCommittedRoster','canonicalRecipe','commitColdReplay','commitImmutableActuals'])assert.equal(gallery[field],true,'gallery '+field);
+            console.log('M3E_PROGRAM_GALLERY',JSON.stringify(gallery));
+            console.log('M3E_FREESTYLE_MULTI_SLOT_EXTRA',JSON.stringify(multi));
+            console.log('M3E_FREESTYLE_SUPPLEMENTAL_SET',JSON.stringify(supplemental));
+            console.log('M3E_MUSCLE_RECOVERY_EVIDENCE',JSON.stringify(recovery));
+            console.log('M3E_FREESTYLE_MOUNTED',JSON.stringify(result));
+        }finally{await context.close();}
+    }else if(process.env.PURSUIT_RENEWED_TOPOLOGY_ONLY==='1'){
+        const context=await browser.createBrowserContext(),page=await context.newPage();
+        try{
+            await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+            await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
+            for(const url of ['/app.css','/modules/rewrite-training.css','/modules/workout-machine-switch.css'])await page.addStyleTag({url});
+            if(screenshotDir)await page.exposeFunction('captureRenewedTopology',name=>capture(page,name).then(()=>true));
+            const anchored=process.env.PURSUIT_RENEWED_TOPOLOGY_ANCHORED==='1',initialReplay=process.env.PURSUIT_INITIAL_TOPOLOGY_REPLAY==='1',
+                rolling=process.env.PURSUIT_ROLLING_TOPOLOGY==='1',advancedTopology=process.env.PURSUIT_ADVANCED_TOPOLOGY==='1',observedRecovery=process.env.PURSUIT_SPECIALIZED_RECOVERY==='1';
+            const result=await page.evaluate(async options=>{const {runRenewedTopologyBrowserPilot}=await import('/rewrite-engine/browser-workspace-pilot.mjs');return runRenewedTopologyBrowserPilot(options);},{anchored,initialReplay,rolling,advancedTopology,observedRecovery});
+            assert.equal(result.actual,true);assert.equal(result.actualWorkouts,advancedTopology?10:initialReplay?6:9);assert.equal(result.renewedTopologyDecisionReplayed,true);assert.equal(result.missingActualRefused,true);assert.equal(result.tamperedSourceRefused,true);assert.equal(result.coldReplay,true);
+            if(initialReplay)assert.equal(result.initialTopologyDecisionReplayed,true);
+            else{
+                assert.equal(result.destination.actualWorkouts,13);assert.equal(result.destination.actualDestinationWorkouts,4);assert.equal(result.destination.exactDestinationDose,true);
+                if(anchored){assert.equal(result.authoredContinuation.actual,true);assert.equal(result.authoredContinuation.retainedActualAnchors.length,2);assert.equal(result.authoredContinuation.coldReplay,true);}
+            }
+            if(rolling){assert.equal(result.rollingHistoryReplayed,true);assert.equal(result.archivedWeeks,104);assert.equal(result.historicalSkippedSessions,306);assert.equal(result.actualBoundaryWorkouts,6);assert.equal(result.tamperedLayoutRefused,true);}
+            if(rolling&&anchored){
+                // Assert the additional exposure at the external runner boundary;
+                // the generic rolling marker alone is not sufficient evidence.
+                const e=result.additionalStrengthExposure;
+                assert.equal(e?.actual,true);assert.equal(e.actualPredecessors,6);assert.equal(e.actualWorkouts,9);assert.equal(e.actualDestinationWorkouts,3);
+                assert.deepEqual(e.retained,[{dayId:'d1',exerciseId:'barbell_bench',sets:3,role:'primary_strength'},{dayId:'d3',exerciseId:'back_squat',sets:3,role:'primary_strength'}]);
+                assert.deepEqual(e.added,{dayId:'d2',exerciseId:'incline_db_press',sets:3,role:'secondary_strength'});
+                assert.deepEqual(e.workingSets,[53,53]);assert.equal(e.registeredNewMovements,1,JSON.stringify({added:e.addedMovements,source:e.sourceRoster,applied:e.appliedRoster}));
+                assert.deepEqual(e.operations,['Optimize','Refresh']);
+                for(const field of ['separateConsent','exactCanonicalReview','undo','missingActualRefused','tamperedSourceRefused','exactReceipts','historyUnchanged','coldReplay'])assert.equal(e[field],true,field);
+                if(screenshotDir){const png=await readFile(resolve(screenshotDir,'additional-strength-exposure-consent.png'));assert.equal(png.subarray(0,8).toString('hex'),'89504e470d0a1a0a','additional exposure screenshot captured');}
+                console.log('M3E_ADDITIONAL_STRENGTH_EXPOSURE_EXECUTION',JSON.stringify(e));
+                const c=result.additionalStrengthContinuation;
+                assert.equal(c?.actual,true);assert.equal(c.actualPredecessors,9);assert.equal(c.actualWorkouts,12);assert.equal(c.actualDestinationWorkouts,3);
+                assert.equal(c.absoluteWeek,106);assert.equal(c.archivedWeeks,104);assert.equal(c.historyMatches,2);
+                assert.deepEqual(c.anchors,[...e.retained,e.added]);assert.deepEqual(c.workingSets,[53,53]);assert.equal(c.evidenceWeeks.length,2);
+                assert.deepEqual(c.operations,['Optimize','Refresh']);
+                for(const field of ['retainedRoster','canonicalLedgers','cancel','mountedApproval','exactIssuedRows','exactReceipts','historyUnchanged','coldReplay'])assert.equal(c[field],true,field);
+                if(screenshotDir){for(const name of ['additional-strength-exposure-history','additional-strength-exposure-history-matching-sets','additional-strength-exposure-maintenance']){
+                    const png=await readFile(resolve(screenshotDir,name+'.png'));assert.equal(png.subarray(0,8).toString('hex'),'89504e470d0a1a0a',name+' captured');
+                }}
+                console.log('M3E_ADDITIONAL_STRENGTH_EXPOSURE_CONTINUATION',JSON.stringify(c));
+                const h=result.historyMatchingSets;
+                assert.equal(h?.actual,true);assert.equal(h.matchingRows,3);assert.equal(h.allRows,20);
+                for(const field of ['exactIds','focus','specificSetFocus','exactActualSummary','nonoverlappingNavigation','opaqueChrome','measuredScrollClearance','rootStyles','readOnly'])assert.equal(h[field],true,field);
+                console.log('M3E_HISTORY_MATCHING_SETS',JSON.stringify(h));
+                const equipment=result.historyEquipmentContext;
+                for(const field of ['actual','exactCurrentLabels','exactRecordedIds','exactScope','wrongScopeRefused','mountedFilter','fullScopeLabel','oneStepFilter','allRowsRetained','readOnly'])assert.equal(equipment?.[field],true,field);
+                if(screenshotDir){const png=await readFile(resolve(screenshotDir,'additional-strength-exposure-history-equipment-filter.png'));assert.equal(png.subarray(0,8).toString('hex'),'89504e470d0a1a0a');}
+                console.log('M3E_HISTORY_EQUIPMENT_CONTEXT',JSON.stringify(equipment));
+                const inline=result.inlineHistoryEvidence;
+                for(const field of ['actual','exactEquipmentScope','closed','readOnly','scopedPagination','normalClock'])assert.equal(inline?.[field],true,field);
+                assert.equal(inline.matchingRows,3);assert.equal(inline.priorWorkouts,1);assert.equal(inline.completedScopeWorkouts,2);
+                if(screenshotDir){const png=await readFile(resolve(screenshotDir,'additional-strength-exposure-inline-history.png'));assert.equal(png.subarray(0,8).toString('hex'),'89504e470d0a1a0a');}
+                console.log('M3E_INLINE_EXACT_EQUIPMENT_HISTORY',JSON.stringify(inline));
+            }
+            if(advancedTopology){assert.equal(result.advancedHighVolume,true);assert.equal(result.exactCapacityDisclosure,true);assert.equal(result.exactDirectDoseDisclosure,true);assert.ok(result.nextSets>=result.previousSets);}
+            if(observedRecovery){
+                const recovered=result.specializedObservedRecovery;
+                assert.equal(recovered.actualWorkouts,95);assert.equal(recovered.actualRecoveryWorkouts,5);
+                assert.equal(recovered.actualRestorationWorkouts,5);assert.equal(recovered.coldReplay,true);
+                assert.deepEqual(recovered.doseTrace,[165,101,165]);
+                const reduction=recovered.nativeHardMissReduction;
+                // The reduced Day 2 slot follows the generated roster; its
+                // dose and loads come from the reviewed hard miss itself.
+                for(const k of ['actual','exactReference','completed','immutable','missingSnapshotRefused','tamperedReceiptRefused','unreviewedBlockRefused','readOnlyReview'])assert.equal(reduction?.[k],true,k);
+                assert.equal(reduction.previousRir,0);assert.equal(reduction.nextSets,reduction.previousSets-1);
+                assert.equal(reduction.nextLoads.length,reduction.nextSets);assert.ok(reduction.nextLoads.every(l=>l===reduction.nextLoads[0]&&l<reduction.previousLoad));
+                assert.ok(typeof reduction.slotId==='string'&&reduction.slotId.startsWith('d2:'));
+                console.log('M3E_NATIVE_REVIEWED_HARD_MISS_REDUCTION',JSON.stringify(reduction));
+            }
+            console.log(advancedTopology?'M3E_ADVANCED_HIGH_VOLUME_TOPOLOGY':rolling?'M3E_ROLLING_TOPOLOGY_RECONSTRUCTION':initialReplay?'M3E_INITIAL_TOPOLOGY_RECONSTRUCTION':'M3E_RENEWED_FUTURE_TOPOLOGY',JSON.stringify(result));
+        }finally{await context.close();}
+    }else if(process.env.PURSUIT_NATIVE_PHASE_ONLY==='1'){
+        const context=await browser.createBrowserContext(),page=await context.newPage();
+        try{
+            await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+            await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
+            const errors=[];page.on('pageerror',e=>errors.push(String(e?.stack??e)));
+            for(const url of ['/app.css','/modules/rewrite-training.css','/modules/workout-machine-switch.css'])await page.addStyleTag({url});
+            await prepareStandaloneFixture(page);
+            assert.equal(await page.evaluate(()=>[...document.querySelectorAll('link[rel="stylesheet"]')].every(e=>e.sheet)),true,'actual phase styles loaded');
+            if(screenshotDir)await page.exposeFunction('captureWaveRestoration',name=>capture(page,name).then(()=>true));
+            const result=await page.evaluate(async()=>{const {runNativePhaseBrowserPilot}=await import('/rewrite-engine/native-phase-browser-pilot.mjs');return runNativePhaseBrowserPilot();});
+            assert.deepEqual(errors,[]);
+            assert.equal(result.actualChainWorkouts,46);assert.equal(result.mountedPostPeak.actual,true);
+            assert.equal(result.mountedPostPeak.sourceWorkouts,45);assert.equal(result.mountedPostPeak.restoredSlots,8);
+            assert.equal(result.mountedPostPeak.revocation,true);assert.equal(result.mountedPostPeak.actualCompletion,true);
+            assert.equal(result.mountedCrossPeak.crossCycle,true);assert.equal(result.mountedCrossPeak.actualCompletion,true);
+            assert.equal(result.mountedCrossPeak.sourceWorkouts,45);assert.equal(result.mountedCrossPeak.restoredSlots,8);
+            assert.equal(result.actual,true);assert.equal(result.actualPredecessors,20);assert.equal(result.actualDestinationWorkouts,1);
+            assert.deepEqual(result.destinationSets,[127,139,145]);assert.deepEqual(result.operations,['Optimize','Refresh']);
+            assert.equal(result.coldReplay,true);console.log('M3E_NATIVE_PHASE_RECONSTRUCTION',JSON.stringify(result));
+        }finally{await context.close();}
+    }else if(process.env.PURSUIT_NATIVE_RECOVERY_ONLY==='1'||process.env.PURSUIT_ROLLING_RECOVERY_ONLY==='1'){
+        const rolling=process.env.PURSUIT_ROLLING_RECOVERY_ONLY==='1';
+        const context=await browser.createBrowserContext(),page=await context.newPage();
+        try{
+            await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+            await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
+            for(const url of ['/app.css','/modules/rewrite-training.css','/modules/workout-machine-switch.css'])await page.addStyleTag({url});
+            await prepareStandaloneFixture(page);
+            if(screenshotDir)await page.exposeFunction('captureOrdinaryRestoration',name=>capture(page,name).then(()=>true));
+            const result=await page.evaluate(async rolling=>{const {runNativeRecoveryBrowserPilot}=await import('/rewrite-engine/native-recovery-browser-pilot.mjs');return runNativeRecoveryBrowserPilot({rolling});},rolling);
+            assert.equal(result.actual,true);assert.deepEqual(result.workingSets,[8,8,4,8]);assert.equal(result.coldReplay,true);
+            assert.deepEqual(result.operations,['Optimize','Refresh','Optimize','Refresh']);
+            assert.equal(result.actualWorkouts,rolling?106:4);
+            assert.equal(result.ordinaryRestorationConsent.actualCompletion,true);assert.equal(result.ordinaryRestorationConsent.wrongRefused,true);assert.equal(result.ordinaryRestorationConsent.revocation,true);
+            if(rolling){assert.equal(result.archivedWeeks,104);assert.equal(result.activeWeeks,2);}
+            console.log(rolling?'M3E_ROLLING_NATIVE_RECOVERY_RECONSTRUCTION':'M3E_NATIVE_RECOVERY_RECONSTRUCTION',JSON.stringify(result));
+        }finally{await context.close();}
+    }else if(process.env.PURSUIT_ROLLING_HISTORY_ONLY==='1'||process.env.PURSUIT_ROLLING_FUTURE_ONLY==='1'){
+        const futureOnly=process.env.PURSUIT_ROLLING_FUTURE_ONLY==='1';
+        const context=await browser.createBrowserContext(),page=await context.newPage();
+        try{
+            await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+            await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
+            const result=await page.evaluate(async futureOnly=>{const {runRollingMaintenanceBrowserPilot}=await import('/rewrite-engine/rolling-maintenance-browser-pilot.mjs');return runRollingMaintenanceBrowserPilot({futureOnly});},futureOnly);
+            assert.equal(result.actual,true);assert.equal(result.actualWorkouts,106);
+            assert.equal(result.archivedWeeks,104);assert.equal(result.activeWeeks,2);
+            assert.equal(result.coldReplay,true);assert.deepEqual(result.operations,['Optimize','Refresh','Optimize','Refresh']);
+            if(futureOnly){assert.equal(result.actualConsent,true);assert.equal(result.reviews.length,2);assert.equal(result.tamperedLayoutRefused,true);assert.equal(result.missingActualRefused,true);}
+            console.log(futureOnly?'M3E_ROLLING_FUTURE_INTENT_RECONSTRUCTION':'M3E_ROLLING_NATIVE_MAINTENANCE',JSON.stringify(result));
+        }finally{await context.close();}
+    }else if(process.env.PURSUIT_COACH_BOUNDARY_ONLY==='1'){
+        const context=await browser.createBrowserContext(),page=await context.newPage();
+        try{
+            await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+            await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
+            for(const url of ['/app.css','/modules/rewrite-training.css','/modules/workout-machine-switch.css'])await page.addStyleTag({url});
+            const result=await page.evaluate(async()=>{const {runVolumeExperimentBrowserPilot}=await import('/rewrite-engine/volume-experiment-pilot.mjs');return runVolumeExperimentBrowserPilot({boundaryOnly:true});});
+            const evidence=result.M3E_COACH_BOUNDARY_DRAFT_DISCOVERY;
+            assert.equal(evidence.actual,true);assert.equal(evidence.actualWorkouts,5);assert.equal(evidence.actualCommit,true);assert.equal(evidence.actualCompletion,true);assert.equal(evidence.coldReplay,true);
+            console.log('M3E_COACH_BOUNDARY_DRAFT_DISCOVERY',JSON.stringify(evidence));
+            assert.equal(result.M3E_FUTURE_SUPERSET_ELIGIBILITY?.actual,true);assert.equal(result.M3E_FUTURE_SUPERSET_ELIGIBILITY.actualWorkouts,6);
+            console.log('M3E_FUTURE_SUPERSET_ELIGIBILITY',JSON.stringify(result.M3E_FUTURE_SUPERSET_ELIGIBILITY));
+        }finally{await context.close();}
+    }else if(process.env.PURSUIT_HIGH_VOLUME_FUTURE_ONLY==='1'){
+        const context=await browser.createBrowserContext(),page=await context.newPage();
+        try{
+            await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+            await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
+            const result=await page.evaluate(async()=>{const {runHighVolumeFutureBrowserPilot}=await import('/rewrite-engine/high-volume-future-browser-pilot.mjs');return runHighVolumeFutureBrowserPilot();});
+            assert.equal(result.actual,true);assert.equal(result.actualWorkouts,20);assert.deepEqual(result.workingSets,[120,120,120,120]);assert.equal(result.mountedCapacityRefusal,true);assert.equal(result.ordinaryCarry,true);assert.equal(result.exactCarriedCapacity,true);assert.equal(result.mountedMaintenance,true);assert.equal(result.maintenanceReconstruction,true);assert.equal(result.coldReplay,true);
+            console.log('M3E_HIGH_VOLUME_FUTURE_INTENT',JSON.stringify(result));
+        }finally{await context.close();}
+    }else if(process.env.PURSUIT_HIGH_VOLUME_RECOVERY_ONLY==='1'){
+        const context=await browser.createBrowserContext(),page=await context.newPage();
+        try{
+            await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+            await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
+            for(const url of ['/app.css','/modules/rewrite-training.css','/modules/workout-machine-switch.css'])await page.addStyleTag({url});
+            await prepareStandaloneFixture(page);
+            assert.equal(await page.evaluate(()=>[...document.querySelectorAll('link[rel="stylesheet"]')].every(e=>e.sheet)),true,'actual recovery styles loaded');
+            if(screenshotDir)await page.exposeFunction('captureHighVolumeReview',name=>capture(page,name).then(()=>true));
+            const result=await page.evaluate(async()=>{const {runHighVolumeFutureBrowserPilot}=await import('/rewrite-engine/high-volume-future-browser-pilot.mjs');return runHighVolumeFutureBrowserPilot({recoveryChain:true});});
+            assert.equal(result.actual,true);assert.equal(result.actualWorkouts,30);assert.deepEqual(result.workingSets,[120,120,120,120,60,120]);assert.equal(result.actualRecoveryLoads,true);assert.equal(result.actualRestoredIssuance,true);assert.equal(result.exactObservedCoachingEvidence,true);assert.equal(result.coldReplay,true);
+            const {postRecoveryBridge,resumedProgression,...recovery}=result;
+            console.log('M3E_HIGH_VOLUME_FUTURE_RECOVERY',JSON.stringify(recovery));
+            assert.equal(postRecoveryBridge?.actual,true);assert.equal(postRecoveryBridge.actualWorkouts,35);assert.deepEqual(postRecoveryBridge.workingSets,[120,120,120,120,60,120,120]);
+            assert.equal(postRecoveryBridge.exactUnchangedPrescription,true);assert.equal(postRecoveryBridge.coldReplay,true);assert.equal(postRecoveryBridge.missingActualRefused,true);assert.equal(postRecoveryBridge.tamperedTemplateRefused,true);
+            console.log('M3E_HIGH_VOLUME_POST_RECOVERY_BRIDGE',JSON.stringify(postRecoveryBridge));
+            assert.equal(resumedProgression?.actual,true);assert.equal(resumedProgression.actualWorkouts,40);assert.deepEqual(resumedProgression.workingSets,[120,120,120,120,60,120,120,120]);
+            assert.equal(resumedProgression.earnedIncrementLb,5);assert.equal(resumedProgression.exactMountedEvidence,true);assert.equal(resumedProgression.coldReplay,true);
+            console.log('M3E_HIGH_VOLUME_RESUMED_PROGRESSION',JSON.stringify(resumedProgression));
+        }finally{await context.close();}
+    }else if(process.env.PURSUIT_PAIRED_FUTURE_ONLY==='1'){
+        for(const kind of ['ordered_sequence','superset']){
+            const context=await browser.createBrowserContext(),page=await context.newPage();
+            try{
+                await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+                await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
+                const result=await page.evaluate(async kind=>{const {runPairedMaintenanceBrowserPilot}=await import('/rewrite-engine/volume-experiment-pilot.mjs');return runPairedMaintenanceBrowserPilot(kind,{futureOnly:true});},kind);
+                assert.equal(result.actual,true);assert.equal(result.actualWorkouts,3);assert.equal(result.kind,kind);assert.equal(result.actualExecutionOrder,true);assert.equal(result.actualConsent,true);assert.equal(result.coldReplay,true);
+                console.log('M3E_PAIRED_FUTURE_INTENT',JSON.stringify(result));
+            }finally{await context.close();}
+        }
+    }else if(process.env.PURSUIT_ORDINARY_RECONSTRUCTION_ONLY==='1'){
+        const context=await browser.createBrowserContext(),page=await context.newPage();
+        try{
+            await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+            await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
+            const result=await page.evaluate(async()=>{const {runVolumeExperimentBrowserPilot}=await import('/rewrite-engine/volume-experiment-pilot.mjs');return runVolumeExperimentBrowserPilot({ordinaryOnly:true});});
+            assert.equal(result.M3E_RENEWED_ORDINARY_OPTIMIZE_REFRESH?.actual,true);
+            console.log('M3E_RENEWED_ORDINARY_OPTIMIZE_REFRESH',JSON.stringify(result.M3E_RENEWED_ORDINARY_OPTIMIZE_REFRESH));
+        }finally{await context.close();}
+        const highContext=await browser.createBrowserContext(),highPage=await highContext.newPage();
+        try{
+            await highPage.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+            await highPage.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
+            const high=await highPage.evaluate(async()=>{const {runHighVolumeOrdinaryBrowserPilot}=await import('/rewrite-engine/volume-experiment-pilot.mjs');return runHighVolumeOrdinaryBrowserPilot();});
+            assert.equal(high.actual,true);assert.deepEqual(high.workingSets,[120,120,120]);assert.equal(high.renewedCompletions,5);
+            const {chain,...first}=high;
+            console.log('M3E_RENEWED_HIGH_VOLUME_ULPPL',JSON.stringify(first));
+            assert.equal(chain?.actual,true);assert.equal(chain.actualWorkouts,20);assert.deepEqual(chain.workingSets,[120,120,120,120]);
+            console.log('M3E_RENEWED_HIGH_VOLUME_ULPPL_CHAIN',JSON.stringify(chain));
+        }finally{await highContext.close();}
+        for(const kind of ['ordered_sequence','superset']){
+            const pairContext=await browser.createBrowserContext(),pairPage=await pairContext.newPage();
+            try{
+                await pairPage.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+                await pairPage.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
+                const result=await pairPage.evaluate(async kind=>{const {runPairedMaintenanceBrowserPilot}=await import('/rewrite-engine/volume-experiment-pilot.mjs');return runPairedMaintenanceBrowserPilot(kind);},kind);
+                assert.equal(result.actual,true);assert.equal(result.actualWorkouts,3);assert.equal(result.kind,kind);
+                assert.deepEqual(result.workingSets,kind==='ordered_sequence'?[7,7,7]:[8,8,8]);
+                console.log('M3E_RENEWED_PAIRED_MAINTENANCE',JSON.stringify(result));
+            }finally{await pairContext.close();}
+        }
+    }else{
     // Real mobile shell: no physical stock list, one final consent, exact
     // source archive, deferred machine identity and cold workout recovery.
     if(verifyStartup)for(const route of ['recommended','reviewed-programming']){
         const context=await browser.createBrowserContext(),page=await context.newPage();
         const origin='http://127.0.0.1:'+server.address().port;
+        const startupPageErrors=[];
+        page.on('pageerror',error=>{if(startupPageErrors.length<20)startupPageErrors.push(String(error?.stack??error));});
         const click=async title=>{
             await page.waitForFunction(t=>[...document.querySelectorAll('button')].some(b=>b.textContent.trim()===t&&!b.disabled),{timeout:30000},title);
             await page.evaluate(t=>[...document.querySelectorAll('button')].find(b=>b.textContent.trim()===t&&!b.disabled).click(),title);
         };
         const visible=s=>page.waitForSelector(s,{visible:true,timeout:30000});
+        const workoutViewport=(width,height=852)=>page.setViewport({width,height,deviceScaleFactor:2,isMobile:true,hasTouch:true});
         const snapshot=()=>page.evaluate(async()=>{
             const {inspectExistingEngineWorkspace,ENGINE_AUTHORITY_FENCE_KEY}=await import('/modules/app-storage-ownership.js');
             return {workspace:await inspectExistingEngineWorkspace(indexedDB),fence:localStorage.getItem(ENGINE_AUTHORITY_FENCE_KEY),raw:localStorage.getItem('wpb:v1')};
         });
         try{
-            await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+            await workoutViewport(393);
             await page.goto(origin+'/',{waitUntil:'load'});
             const raw=await page.evaluate(async route=>{
                 const api=await import('/modules/engine-api.js');
@@ -65,20 +1108,55 @@ try{
                 const p=api.generateNextProgramForShell({legacyExercises:api.EXERCISES,seed:7010,
                     config:{...config,goal:'hypertrophy',weeks:2,deload:false,progressionStyle:'double',noSupersets:true,noBodyweight:true},
                     makeId:ids('automatic-stock-upgrade')}).program;
-                const bytes=JSON.stringify({v:api.STORE_VERSION,savedAt:1000,saved:[p],cycles:[],history:[],drafts:{},custom:[],
-                    pinnedId:p.id,unit:'lb',unitChosen:true,experience:'advanced',seenIntro:999,seenWhatsNew:999,
-                    ...(route==='reviewed-programming'?{bodyweight:'188.5',measurements:{waist:[{date:Date.parse('2026-11-22T12:00Z'),v:32,unit:'in'}]}}:{}),
+                // Disposable reviewed-programming fixture: use canonical movement IDs
+                // so whichever ordinary exercise is issued has an original goal.
+                const {EXERCISES}=await import('/modules/next-engine/exercise-db.js');
+                const goals=route==='reviewed-programming'?Object.fromEntries(EXERCISES.map(e=>[e.id,45])):{db_curl:45};
+                const archive=route==='reviewed-programming'?[
+                    {id:'archive-a',programId:'deleted-program',date:1000},
+                    {id:'archive-missing-reference',date:2000},
+                    {id:'archive-b',programId:'deleted-program',date:3000},
+                    {id:'archive-c',programId:'other-deleted-program',date:4000}
+                ]:[];
+                // A saved source with an explicitly archived unsaved draft must
+                // remain eligible for later reviewed reconstruction.
+                const drafts=route==='reviewed-programming'?{[p.id]:{...structuredClone(p),name:'Unsaved draft — not the saved prescription'}}:{};
+                const bytes=JSON.stringify({v:api.STORE_VERSION,savedAt:1000,saved:[p],cycles:[],history:archive,drafts,custom:[],
+                    pinnedId:p.id,unit:'lb',unitChosen:true,experience:'advanced',theme:'graphite',seenIntro:999,seenWhatsNew:999,goals,
+                    ...(route==='reviewed-programming'?{exNotes:{...Object.fromEntries(EXERCISES.map(e=>[e.id,'Original cue for '+e.id])),'retired-original-exercise':'Keep this original cue'},exSetup:{...Object.fromEntries(EXERCISES.map(e=>[e.id,{seat:'4',old_field:'Unmapped original'}])),'retired-original-exercise':{old_field:'Original retired setup'}},bodyweight:'188.5',measurements:{waist:[{date:Date.parse('2026-11-22T12:00Z'),v:32,unit:'in'}]}}:{}),
                     activeGymId:'automatic-gym',gyms:[{id:'automatic-gym',name:'Saved fixture gym',equipment:config.equipment,
                         limitUnit:'lb',limits:{machine:200},barWeights:{unit:'lb'},platePairs:{lb:{5:2,25:1}},
                         machineVariants:{'seated-curl':{defaultId:'saved-curl-A',legacyHistoryMachineId:'saved-curl-A',
                             instances:[{id:'saved-curl-A',label:'Machine A',active:true,loading:{increment:5}}]}}}]});
                 localStorage.setItem('wpb:v1',bytes);return bytes;
             },route);
+            // Capture the incumbent on a separate disposable origin with the same input bytes.
+            if(screenshotDir&&route==='recommended'){
+                const baseline=await browser.createBrowserContext();
+                try{
+                    const original=await baseline.newPage();
+                    await original.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+                    await original.goto(origin+'/',{waitUntil:'load'});
+                    await original.evaluate(bytes=>localStorage.setItem('wpb:v1',bytes),raw);
+                    await original.goto(origin+'/startup/index.html',{waitUntil:'load'});
+                    await original.waitForSelector('.wpb-tabbar [data-tab="home"]',{visible:true,timeout:30000});
+                    for(const tab of ['home','plan','progress','library','profile']){
+                        await original.click('.wpb-tabbar [data-tab="'+tab+'"]');
+                        await original.waitForFunction(tab=>document.querySelector('.wpb-tabbar [data-tab="'+tab+'"]')?.getAttribute('aria-current')==='page',{timeout:30000},tab);
+                        await capture(original,'incumbent-'+tab);
+                    }
+                }finally{await baseline.close();}
+            }
             await page.goto(origin+'/startup/index.html#engine-transfer-review',{waitUntil:'load'});
             await visible('[data-exclusive-transfer-review]');
             await click('Review saved training');
             if(route==='recommended')await click('Review recommended upgrade');
             else{
+                if(route==='reviewed-programming'){
+                    await visible('[data-draft-archive-choice] input[type="checkbox"]');
+                    await page.click('[data-draft-archive-choice] input[type="checkbox"]');
+                    assert.equal(await page.$eval('[data-draft-archive-choice] input[type="checkbox"]',e=>e.checked),true);
+                }
                 await page.waitForFunction(()=>[...document.querySelectorAll('[data-engine-transfer-inventory] fieldset select')].some(e=>e.parentElement.textContent.startsWith('Engine effort ranges')),{timeout:30000});
                 await page.evaluate(()=>{
                     const fields=[...document.querySelectorAll('[data-engine-transfer-inventory] fieldset select')];
@@ -100,7 +1178,696 @@ try{
             assert.equal(await page.evaluate(()=>document.querySelectorAll('[data-transfer-machine]').length),0,'technical machine form is not mounted until requested');
             await click('Upgrade engine');
             await visible('[data-next-session]');
-            const saved=await snapshot(),w=saved.workspace;
+            let saved=await snapshot(),w=saved.workspace;
+            if(route==='reviewed-programming'){
+                const evidence=await page.evaluate(async()=>{
+                    const {inspectExistingEngineWorkspace}=await import('/modules/app-storage-ownership.js');
+                    const {captureLegacyAppSource}=await import('/rewrite-engine/legacy-app-source.mjs');
+                    const {reviewMigratedConstruction}=await import('/rewrite-engine/migrated-construction-inputs.mjs');
+                    const {verifyLibraryMaterialization}=await import('/rewrite-engine/legacy-library-stage.mjs');
+                    const {EXERCISES:legacy}=await import('/modules/engine-api.js');
+                    const {EXERCISES}=await import('/modules/next-engine/exercise-db.js');
+                    const {fingerprint}=await import('/rewrite-engine/plan-operations.mjs');
+                    const w=await inspectExistingEngineWorkspace(indexedDB),stage=w.legacyLibraryStage;
+                    const result=stage.batch.results.find(r=>r.status==='suffix_reviewed');
+                    const plan=w.plans.find(p=>p.id===result.newPlanId);
+                    const storage={getItem:k=>k==='wpb:v1'?stage.archive.store:k==='wpb:live'?stage.archive.live:null};
+                    const args={sourceId:result.sourceId,kind:result.kind,baseCatalog:legacy};
+                    const without=await captureLegacyAppSource(storage,args);
+                    const wrong=await captureLegacyAppSource(storage,{...args,archiveDraftIds:['unapproved-id']});
+                    const exact=await captureLegacyAppSource(storage,{...args,archiveDraftIds:stage.batch.archivedDraftIds});
+                    const mapped=await reviewMigratedConstruction(w,{planId:plan.id,expectedWorkspaceRevision:w.revision,volumeApproach:'balanced',allowTricepsOnLower:false},EXERCISES);
+                    return {approvedIds:stage.batch.archivedDraftIds,sourceId:result.sourceId,
+                        noConsentRefused:without.reason==='LEGACY_UNSAVED_PROGRAM_DRAFT',wrongConsentRefused:wrong.reason==='EXACT_DRAFT_ARCHIVE_CONSENT_REQUIRED',
+                        exactSource:exact.status==='legacy_app_source_ready'&&exact.sourceFingerprint===result.sourceFingerprint,
+                        mappingStatus:mapped.status,mappingReason:mapped.reason??null,mappingDetail:mapped.detail??null,
+                        sourceBound:mapped.evidence?.sourceFingerprint===stage.inventory.rawFingerprint,
+                        planBound:mapped.evidence?.planFingerprint===await fingerprint(plan),
+                        archiveVerified:await verifyLibraryMaterialization(w)};
+                });
+                assert.deepEqual(evidence.approvedIds,[evidence.sourceId]);
+                assert.ok(evidence.noConsentRefused&&evidence.wrongConsentRefused&&evidence.exactSource&&evidence.archiveVerified,JSON.stringify(evidence));
+                assert.equal(evidence.mappingStatus,'migrated_construction_ready',JSON.stringify(evidence));
+                assert.ok(evidence.sourceBound&&evidence.planBound,JSON.stringify(evidence));
+                assert.deepEqual(await snapshot(),saved,'draft archive reconstruction review is read-only');
+                console.log('M3E_MIGRATED_DRAFT_RECONSTRUCTION',JSON.stringify({...evidence,sourceUnchanged:true,readOnly:true}));
+                await navigate(page,'Program');
+                const migrated=await visible('[data-migrated-reconstruction]');
+                const source=w.plans.find(p=>p.id===w.selectedTrainingPlanId)??w.plans[0];
+                const last=source.weeks.at(-1);
+                assert.ok(last.status==='planned'&&source.weeks.length>=2);
+                const expected=source.weeks.filter((week,i)=>week.status==='planned'&&source.weeks.slice(i).every(x=>x.status==='planned')).map(week=>week.id);
+                assert.deepEqual(await page.evaluate(()=>Array.from(document.querySelectorAll('[data-migrated-reconstruction-start-week] option'),o=>o.value)),['',...expected]);
+                await page.select('[data-migrated-reconstruction-start-week]',last.id);
+                await page.waitForFunction(()=>document.querySelector('[data-migrated-reconstruction-count]')?.dataset.migratedReconstructionCount==='1',{timeout:30000});
+                assert.equal(await migrated.$eval('button',b=>b.disabled),true,'missing explicit mapping choices cannot be approved');
+                // Build the expected request using the existing authoritative
+                // review owner. If infeasible, the real UI must show refusal,
+                // never broaden the selected suffix or change training.
+                const readExpected=async(operation)=>page.evaluate(async({lastId,operation})=>{
+                    const {inspectExistingEngineWorkspace}=await import('/modules/app-storage-ownership.js');
+                    const {createBrowserTrainingController}=await import('/rewrite-engine/browser-training-controller.mjs');
+                    const {EXERCISES}=await import('/modules/next-engine/exercise-db.js');
+                    const w=await inspectExistingEngineWorkspace(indexedDB),plan=w.plans.find(p=>p.id===w.selectedTrainingPlanId)??w.plans[0];
+                    const controller=createBrowserTrainingController({read:async()=>structuredClone(w),compareAndSwap:async()=>{throw Error('READ_ONLY_REVIEW_FIXTURE');}});
+                    const request={planId:plan.id,expectedWorkspaceRevision:w.revision,volumeApproach:'balanced',allowTricepsOnLower:false,fromWeekId:lastId};
+                    const invalid=await controller.reviewMigratedPlan({...request,operation:'optimize',fromWeekId:'missing-week'},EXERCISES);
+                    const r=await controller.reviewMigratedPlan({...request,operation},EXERCISES);
+                    return {invalid:invalid.reason,operation,status:r.status,reason:r.reason??null,scope:r.proposal?.scopeWeekIds??null,
+                        proposedWeeks:r.proposal?.plan.weeks??null,fingerprint:r.approvalFingerprint??null,
+                        protected:r.status==='operation_review'?plan.weeks.slice(0,-1).every((week,i)=>JSON.stringify(week)===JSON.stringify(r.proposal.plan.weeks[i])):null};
+                },{lastId:last.id,operation});
+                const chooseMigrationScope=async()=>{
+                    await visible('[data-migrated-reconstruction]');
+                    await page.evaluate(lastId=>{
+                        const fields=[...document.querySelectorAll('[data-migrated-reconstruction] select')];
+                        const set=(field,value)=>{Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(field,value);field.dispatchEvent(new Event('change',{bubbles:true}));};
+                        set(fields[0],'balanced');set(fields[1],'no');set(fields[2],lastId);
+                    },last.id);
+                    await page.waitForFunction(lastId=>document.querySelector('[data-migrated-reconstruction-start-week]')?.value===lastId&&
+                        document.querySelector('[data-migrated-reconstruction-count]')?.dataset.migratedReconstructionCount==='1',{timeout:30000},last.id);
+                };
+                const reviewed=[],commits=[];
+                const protectedWorkspace=(workspace)=>Object.fromEntries(Object.entries(workspace).filter(([k])=>!['revision','plans','operationJournal','operationUndo','selectedTrainingPlanId'].includes(k)));
+                const cards=()=>page.evaluate(()=>Array.from(document.querySelectorAll('[data-reviewed-week-card]'),e=>e.dataset.reviewedWeekCard));
+                for(const operation of ['optimize','refresh']){
+                    const result=await readExpected(operation),before=await snapshot();
+                    assert.equal(result.invalid,'INVALID_RECONSTRUCTION_SUFFIX');
+                    assert.deepEqual(before,saved);
+                    const title=operation[0].toUpperCase()+operation.slice(1);
+                    const reviewButton='Review '+title;
+                    await chooseMigrationScope();
+                    await click(reviewButton);
+                    await page.waitForFunction(()=>document.querySelector('main')?.getAttribute('aria-busy')==='false',{timeout:60000});
+                    if(result.status==='operation_review'){
+                        assert.deepEqual(result.scope,[last.id]);assert.equal(result.protected,true);
+                        await visible('[data-reconstruction-overview]');
+                        assert.deepEqual(await cards(),[String(last.absoluteWeek)]);
+                        await click('Cancel review');
+                        await page.waitForSelector('[data-settings-review]',{hidden:true});
+                    }else if(result.status==='operation_unchanged'){
+                        assert.equal(await page.$('[data-settings-review]'),null);
+                        assert.ok(await page.evaluate(()=>document.body.textContent.includes('already up to date')));
+                    }else{
+                        assert.equal(await page.$('[data-settings-review]'),null);
+                        assert.ok(result.reason,'explicit authoritative refusal');
+                        const message=result.reason.replace(/[_:-]+/g,' ').replace(/\b\w/g,c=>c.toUpperCase());
+                        assert.ok(await page.evaluate(message=>document.body.textContent.includes(message),message),'visible exact refusal: '+result.reason);
+                    }
+                    assert.deepEqual(await snapshot(),before,'scoped migrated review/cancel leaves all data unchanged');
+                    reviewed.push({operation,status:result.status,reason:result.reason,scope:result.scope,protected:result.protected});
+                    if(result.status!=='operation_review')continue;
+                    // Re-review the identical scope and actually apply the
+                    // exact proposal. An unchanged or refused proposal never
+                    // counts as a successful reconstruction commit.
+                    await click(reviewButton);
+                    await visible('[data-reconstruction-overview]');
+                    await page.waitForFunction(()=>document.querySelector('main')?.getAttribute('aria-busy')==='false',{timeout:60000});
+                    assert.deepEqual(await cards(),[String(last.absoluteWeek)]);
+                    assert.deepEqual(await snapshot(),before);
+                    await click('Apply reviewed plan');
+                    await page.waitForFunction(()=>document.querySelector('main')?.getAttribute('aria-busy')==='false'&&
+                        [...document.querySelectorAll('button')].some(b=>b.textContent==='Undo last settings change'&&!b.disabled),{timeout:60000});
+                    const applied=await snapshot(),prior=before.workspace.plans.find(p=>p.id===source.id),next=applied.workspace.plans.find(p=>p.id===source.id);
+                    assert.equal(applied.workspace.revision,before.workspace.revision+1);
+                    assert.deepEqual(next.weeks,result.proposedWeeks);
+                    assert.deepEqual(next.weeks.slice(0,-1),prior.weeks.slice(0,-1));
+                    assert.deepEqual(protectedWorkspace(applied.workspace),protectedWorkspace(before.workspace));
+                    assert.equal(applied.raw,before.raw);assert.equal(applied.fence,before.fence);
+                    const receipt=applied.workspace.operationJournal.at(-1);
+                    assert.equal(receipt.kind,'commit');assert.equal(receipt.operation,operation);assert.equal(receipt.approvalFingerprint,result.fingerprint);
+                    const recipeReady=await page.evaluate(async planId=>{
+                        const {inspectExistingEngineWorkspace}=await import('/modules/app-storage-ownership.js');
+                        const {restoreSavedConstruction}=await import('/rewrite-engine/plan-operations.mjs');
+                        const {EXERCISES}=await import('/modules/next-engine/exercise-db.js');
+                        const current=await inspectExistingEngineWorkspace(indexedDB);
+                        return (await restoreSavedConstruction(current.plans.find(p=>p.id===planId),EXERCISES)).status==='saved_construction_ready';
+                    },source.id);
+                    assert.equal(recipeReady,true,'scoped migrated reconstruction must preserve usable recipe');
+                    await click('Undo last settings change');
+                    await page.waitForFunction(()=>document.querySelector('main')?.getAttribute('aria-busy')==='false'&&
+                        ![...document.querySelectorAll('button')].some(b=>b.textContent==='Undo last settings change'),{timeout:60000});
+                    const undone=await snapshot(),restored=undone.workspace.plans.find(p=>p.id===source.id);
+                    assert.equal(undone.workspace.revision,applied.workspace.revision+1);
+                    assert.deepEqual({...restored,revision:prior.revision},prior);
+                    assert.deepEqual(protectedWorkspace(undone.workspace),protectedWorkspace(before.workspace));
+                    assert.equal(undone.raw,before.raw);assert.equal(undone.fence,before.fence);
+                    assert.deepEqual(undone.workspace.selectedTrainingPlanId,before.workspace.selectedTrainingPlanId);
+                    assert.equal(undone.workspace.operationJournal.at(-1).kind,'undo');
+                    assert.equal(undone.workspace.operationJournal.at(-1).commitId,receipt.id);
+                    commits.push({operation,week:last.absoluteWeek,actualCommit:true,exactProposal:true,recipeReady:true,undo:true,outsideUnchanged:true,archiveAndAuthorityUnchanged:true});
+                    saved=undone;w=undone.workspace;
+                }
+                assert.deepEqual(commits.map(c=>c.operation),['optimize','refresh'],'this exact reviewed-programming fixture must actually commit and undo both operations');
+                console.log('M3E_MIGRATED_SCOPED_RECONSTRUCTION',JSON.stringify({selectedWeek:last.absoluteWeek,invalidRefused:true,reviewed,commits,readOnlyReviews:true,sourceUnchangedAfterUndo:true}));
+                await navigate(page,'Home');
+            }
+            const navigation=await page.evaluate(async()=>{
+                const {inspectOriginalNavigation}=await import('/rewrite-engine/browser-ui-navigation-pilot.mjs');
+                return inspectOriginalNavigation(document);
+            });
+            assert.deepEqual(navigation.labels,['Today','Plan','Progress','Exercises','You']);
+            assert.equal(navigation.selected,'home');
+            assert.ok(navigation.noPrototypeStrip&&navigation.icons&&navigation.visible&&navigation.belowContent,JSON.stringify(navigation));
+            await capture(page,route+'-activated-today');
+            if(route==='recommended'){
+                await auditMountedDestinationGeometry(page,'Home');
+                const beforeOutline=await snapshot();
+                await page.$eval('[data-today-outline-toggle]',el=>el.scrollIntoView({block:'center',behavior:'instant'}));
+                await page.click('[data-today-outline-toggle]');
+                await page.waitForFunction(()=>document.querySelector('[data-today-outline-toggle]')?.getAttribute('aria-expanded')==='false'&&
+                    document.querySelector('[data-today-outline-content]')?.hidden===true);
+                await capture(page,route+'-today-outline-collapsed');
+                await page.click('[data-today-outline-toggle]');
+                await page.waitForFunction(()=>document.querySelector('[data-today-outline-toggle]')?.getAttribute('aria-expanded')==='true'&&
+                    document.querySelector('[data-today-outline-content]')?.hidden===false);
+                assert.deepEqual(await snapshot(),beforeOutline,'Today outline toggle is presentation only');
+                console.log('M3E_TODAY_OUTLINE_CONTEXT',JSON.stringify({actual:true,collapse:true,expand:true,taskFirst:true,independentOutline:true,geometry:true,immutable:true}));
+                for(const destination of ['Plan','Program','Progress','Exercises','Profile','Settings']){
+                    await navigate(page,destination);
+                    await auditMountedDestinationGeometry(page,destination);
+                    await capture(page,route+'-'+destination.toLowerCase());
+                    if(destination==='Program'){
+                        const before=await snapshot(),original=page.viewport();
+                        const selectedWeek=await page.$eval('[data-program-edit-week]',el=>({original:el.value,planned:[...el.options].find(o=>/· Planned$/i.test(o.textContent.trim()))?.value}));
+                        assert.ok(selectedWeek.planned,'recommended fixture includes an unissued week');
+                        const geometry=[];
+                        try{
+                            await page.select('[data-program-edit-week]',selectedWeek.planned);
+                            await page.waitForSelector('[data-program-day-scope]:not(:disabled)');
+                            const day=await page.$eval('[data-program-day-scope]',el=>[...el.options].find(o=>o.value)?.value);
+                            assert.ok(day);await page.select('[data-program-day-scope]',day);
+                            await page.waitForSelector('[data-program-exercise-scope]:not(:disabled)');
+                            const slot=await page.$eval('[data-program-exercise-scope]',el=>[...el.options].find(o=>o.value)?.value);
+                            assert.ok(slot);await page.select('[data-program-exercise-scope]',slot);
+                            await page.waitForFunction(slot=>document.querySelector('[data-program-exercise-scope]')?.value===slot&&document.querySelector('.wpb-rewrite-program-edit-heading')?.textContent==='Exercise settings',{},slot);
+                            await page.evaluate(()=>{window.__adaptiveProgramPane=document.querySelector('[data-program-edit-pane]');});
+                            for(const width of [320,393,840,1280]){
+                                await page.setViewport({...original,width,height:width>=840?900:852});
+                                const row=await page.$eval('[data-program-adaptive-workspace]',async el=>{
+                                    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+                                    const context=el.querySelector('[data-program-day-context]'),pane=el.querySelector('[data-program-edit-pane]'),bounds=el.getBoundingClientRect(),a=context.getBoundingClientRect(),b=pane.getBoundingClientRect();
+                                    const available=el.clientWidth,split=b.left>=a.right-1&&Math.abs(b.top-a.top)<=2;
+                                    return {available,split,samePane:window.__adaptiveProgramPane===pane,contained:[a,b].every(r=>r.left>=bounds.left-1&&r.right<=bounds.right+1),overflow:el.scrollWidth>available+1,
+                                        scope:context.querySelector('[data-program-exercise-scope]').value,touch:context.querySelector('[data-program-exercise-scope]').getBoundingClientRect().height};
+                                });
+                                assert.ok(row.samePane&&row.contained&&!row.overflow&&row.scope===slot&&row.touch>=47.9&&row.split===(row.available>=640),JSON.stringify(row));
+                                geometry.push({width,...row});
+                                await page.$eval('[data-program-adaptive-workspace]',el=>el.scrollIntoView({block:'start',behavior:'instant'}));
+                                await capture(page,route+'-program-adaptive-editor-'+width);
+                            }
+                            assert.ok(geometry.some(row=>row.split),'expanded viewport must make the actual Program pane wide enough for two columns');
+                            assert.deepEqual(await snapshot(),before,'adaptive Program geometry and selection are read-only');
+                            console.log('M3E_PROGRAM_ADAPTIVE_GEOMETRY',JSON.stringify({actual:true,geometry,immutable:true}));
+                        }finally{
+                            await page.setViewport(original);
+                            await page.evaluate(()=>{delete window.__adaptiveProgramPane;});
+                            await page.select('[data-program-day-scope]','');
+                            await page.select('[data-program-edit-week]',selectedWeek.original);
+                        }
+                    }
+                    if(destination==='Exercises'){
+                        await page.waitForSelector('.wpb-library-filter-strip--muscles button',{timeout:30000});
+                        const filters=await page.evaluate(async()=>{
+                            const {EXERCISES}=await import('/modules/next-engine/exercise-db.js');
+                            const scope=document.querySelector('.wpb-library');
+                            const rows=()=>Array.from(scope.querySelectorAll('[data-exercise-id]')).map(e=>e.dataset.exerciseId).sort();
+                            const tick=()=>new Promise(r=>setTimeout(r,50));
+                            const choose=async(strip,title)=>{
+                                const b=Array.from(scope.querySelectorAll('.wpb-library-filter-strip--'+strip+' button')).find(e=>e.textContent.trim()===title);
+                                if(!b)throw Error('Missing original library '+title+' control');
+                                b.click();await tick();
+                            };
+                            const initial=rows();
+                            await choose('muscles','Chest');await choose('equipment','Barbell');
+                            const actual=rows(),expected=EXERCISES.filter(e=>e.muscles?.chest?.role==='primary'&&e.equipment?.includes('barbell')).map(e=>e.id).sort();
+                            const segments=Array.from(scope.querySelectorAll('[data-exercise-id]')).map(e=>e.dataset.seg);
+                            const selected=Array.from(scope.querySelectorAll('.wpb-library-filter-strip [aria-pressed="true"]')).map(e=>e.textContent.trim());
+                            await choose('muscles','All muscles');await choose('equipment','Any equipment');
+                            const reset=rows();
+                            return {initial,actual,expected,segments,selected,reset,canonical:EXERCISES.map(e=>e.id).sort()};
+                        });
+                        assert.deepEqual(filters.initial,filters.canonical);
+                        assert.deepEqual(filters.actual,filters.expected);
+                        assert.ok(filters.actual.length>1&&filters.actual.length<filters.initial.length);
+                        assert.deepEqual(filters.selected,['Chest','Barbell']);
+                        assert.equal(filters.segments[0],'start');assert.equal(filters.segments.at(-1),'end');
+                        assert.deepEqual(filters.reset,filters.initial);
+                        await page.type('input[aria-label="Search exercises"]','zz-no-matching-exercise-zz');
+                        await page.waitForSelector('.wpb-library-empty-action',{timeout:10000});
+                        await page.click('.wpb-library-empty-action');
+                        await page.waitForFunction(count=>document.querySelectorAll('.wpb-library [data-exercise-id]').length===count,{},filters.initial.length);
+                        await page.evaluate(()=>document.querySelector('.wpb-library [data-exercise-id="db_curl"]').click());
+                        await page.waitForSelector('[data-library-exercise-detail="db_curl"]');
+                        const detailBefore=await snapshot(),detailViewport=page.viewport(),detailGeometry=[];
+                        const sectionKeys=await page.$$eval('[data-exercise-detail-jump]',els=>els.map(el=>el.dataset.exerciseDetailJump));
+                        assert.ok(sectionKeys.includes('equipment')&&sectionKeys.includes('notes')&&sectionKeys.includes('history'));
+                        await page.evaluate(()=>{window.__exerciseDetailFormReference=document.querySelector('[data-exercise-form-reference="db_curl"]');});
+                        assert.equal(await page.$eval('[data-exercise-detail-navigation]',el=>el.open),false,'secondary navigation is quiet by default');
+                        for(const key of sectionKeys){
+                            await page.$eval('[data-exercise-detail-navigation] summary',el=>el.click());
+                            await page.waitForFunction(()=>document.querySelector('[data-exercise-detail-navigation]')?.open===true);
+                            await page.$eval('[data-exercise-detail-jump="'+key+'"]',el=>el.click());
+                            await page.waitForFunction(key=>document.activeElement?.dataset.exerciseDetailSection===key&&!document.querySelector('[data-exercise-detail-navigation]')?.open,{},key);
+                            assert.equal(await page.evaluate(()=>window.__exerciseDetailFormReference===document.querySelector('[data-exercise-form-reference="db_curl"]')),true);
+                        }
+                        await page.$eval('[data-exercise-detail-overview-return]',el=>el.click());
+                        await page.waitForFunction(()=>document.activeElement?.dataset.exerciseDetailSection==='overview');
+                        try{
+                            for(const width of [320,393,840,1280]){
+                                await page.setViewport({...detailViewport,width,height:width>=840?900:852});
+                                await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+                                await page.$eval('[data-exercise-detail-navigation] summary',el=>el.click());
+                                await page.waitForFunction(()=>document.querySelector('[data-exercise-detail-navigation]')?.open===true);
+                                const record=await page.$eval('[data-exercise-detail-section="overview"]',el=>{
+                                    const rect=el.getBoundingClientRect(),controls=[...el.querySelectorAll('[data-exercise-detail-jump]')],muscles=el.querySelector('.wpb-rewrite-exercise-muscles'),form=el.querySelector('.wpb-rewrite-exercise-form-section');
+                                    return {width:innerWidth,links:controls.length,touch:controls.every(b=>b.getBoundingClientRect().height>=47.5&&b.getBoundingClientRect().width>=47.5),
+                                        contained:controls.every(b=>{const r=b.getBoundingClientRect();return r.left>=rect.left-1&&r.right<=rect.right+1&&b.scrollWidth<=b.clientWidth+1;}),
+                                        muscleFirst:!!(muscles.compareDocumentPosition(form)&Node.DOCUMENT_POSITION_FOLLOWING),roleCount:muscles.querySelectorAll('[data-library-muscle-role]').length,noOverflow:el.scrollWidth<=el.clientWidth+1};
+                                });
+                                assert.ok(record.width===width&&record.links===sectionKeys.length&&record.touch&&record.contained&&record.muscleFirst&&record.roleCount>0&&record.noOverflow,JSON.stringify(record));
+                                detailGeometry.push(record);
+                                await page.$eval('[data-exercise-detail-navigation] summary',el=>el.click());
+                                await page.waitForFunction(()=>document.querySelector('[data-exercise-detail-navigation]')?.open===false);
+                                await page.$eval('[data-exercise-detail-section="overview"]',el=>el.scrollIntoView({block:'start',behavior:'instant'}));
+                                await capture(page,route+'-exercise-detail-overview-'+width);
+                            }
+                        }finally{await page.setViewport(detailViewport);}
+                        assert.deepEqual(await snapshot(),detailBefore,'exercise detail task navigation is read only');
+                        console.log('M3E_EXERCISE_DETAIL_TASK_NAVIGATION',JSON.stringify({actual:true,sections:sectionKeys,focus:true,overviewReturn:true,formRetained:true,collapsedByDefault:true,geometry:detailGeometry,readOnly:true}));
+                        const loadArchiveGoal=await page.evaluate(()=>{const b=[...document.querySelectorAll('button')].find(b=>b.textContent==='Load verified exercise history');if(b){b.click();return true;}return false;});
+                        await page.waitForSelector('[data-archived-exercise-goal="db_curl"]');
+                        const goalRef=await page.$eval('[data-archived-exercise-goal="db_curl"]',el=>({text:el.textContent,copy:!!el.querySelector('[data-copy-archived-goal]')}));
+                        assert.ok(goalRef.text.includes('45 lb')&&goalRef.text.includes('No equipment or attachment was recorded'));
+                        assert.equal(goalRef.copy,false,'cannot assign a legacy goal to an invented scope');
+                        assert.deepEqual(await snapshot(),saved,'archived goal reference read only');
+                        console.log('M3E_ARCHIVED_EXERCISE_GOAL',JSON.stringify({reference:true,load:45,unit:'lb',unscopedRefused:true,sourceUnchanged:true}));
+                        await click('Back to exercises');
+                        await page.waitForSelector('.wpb-library-tool[data-tool="plates"]');
+                        await page.click('.wpb-library-tool[data-tool="plates"]');
+                        await page.waitForSelector('[data-calculator-inventory-unavailable]',{timeout:10000});
+                        assert.equal(await page.$eval('#calculator-target',el=>el.disabled),true,'deferred bar cannot fabricate plate layout');
+                        const calculatorPlateContext=await page.$eval('[data-calculator-task-context="plates"]',el=>({gym:el.querySelector('[aria-label="Calculator gym"]').value,unit:el.querySelector('[aria-label="Calculator unit"]').value,taskFirst:!!(el.parentElement.querySelector('.wpb-calculator-tabs').compareDocumentPosition(el)&Node.DOCUMENT_POSITION_FOLLOWING)}));
+                        assert.equal(calculatorPlateContext.taskFirst,true);
+                        await page.click('[aria-label="Close Calculators"]');
+                        await page.waitForSelector('.wpb-loading-calculator',{hidden:true});
+                        await page.click('.wpb-library-tool[data-tool="rir"]');
+                        await page.waitForSelector('#calculator-orm-weight');
+                        await page.type('#calculator-orm-weight','200');await page.type('#calculator-orm-reps','8');
+                        await page.waitForSelector('[data-estimated-max]');
+                        assert.equal(await page.$eval('[data-estimated-max]',el=>Number(el.dataset.estimatedMax)),253);
+                        assert.equal(await page.evaluate(()=>document.querySelectorAll('[data-rir-load]').length),24);
+                        const calculatorRirContext=await page.$eval('[data-calculator-task-context="orm"]',el=>({gymHidden:!el.querySelector('[aria-label="Calculator gym"]'),unit:el.querySelector('[aria-label="Calculator unit"]').value,taskFirst:!!(el.parentElement.querySelector('.wpb-calculator-tabs').compareDocumentPosition(el)&Node.DOCUMENT_POSITION_FOLLOWING),rirFirst:!!(el.parentElement.querySelector('.wpb-calculator-rir').compareDocumentPosition(el.parentElement.querySelector('.wpb-calculator-percentages'))&Node.DOCUMENT_POSITION_FOLLOWING)}));
+                        assert.deepEqual(calculatorRirContext,{gymHidden:true,unit:calculatorPlateContext.unit,taskFirst:true,rirFirst:true});
+                        await page.waitForFunction(()=>{const el=document.querySelector('.wpb-loading-calculator');return !!el&&Number(getComputedStyle(el).opacity)>=.99&&[el,el.parentElement].every(node=>node.getAnimations().every(a=>a.playState!=='running'||a.effect?.getTiming().iterations===Infinity));});
+                        const calculatorViewport=page.viewport(),calculatorGeometry=[];
+                        try{
+                            for(const width of [320,393,840,1280]){
+                                await page.setViewport({...calculatorViewport,width,height:width>=840?900:852});
+                                const record=await page.$eval('.wpb-loading-calculator',el=>{
+                                    const context=el.querySelector('[data-calculator-task-context="orm"]'),tabs=[...el.querySelectorAll('.wpb-calculator-tabs button')],unit=context.querySelector('select'),rects=[...tabs,unit].map(e=>e.getBoundingClientRect());
+                                    const frame=el.getBoundingClientRect();
+                                    return {width:document.documentElement.clientWidth,tabs:tabs.length,touch:rects.every(r=>r.height>=47.5),contained:rects.every(r=>r.left>=frame.left-1&&r.right<=frame.right+1&&r.width>0),gymHidden:!context.querySelector('[aria-label="Calculator gym"]'),rirCells:el.querySelectorAll('[data-rir-load]').length};
+                                });
+                                assert.ok(record.tabs===2&&record.touch&&record.contained&&record.gymHidden&&record.rirCells===24,JSON.stringify(record));
+                                calculatorGeometry.push({...record,requestedWidth:width});
+                                await capture(page,route+'-calculator-rir-'+width);
+                            }
+                        }finally{await page.setViewport(calculatorViewport);}
+                        await capture(page,route+'-calculator-rir');
+                        const percentLoad=await page.$eval('[data-calculator-percent]',el=>el.querySelector('strong').textContent.split(' ')[0]);
+                        await page.click('[data-calculator-percent]');
+                        await page.waitForSelector('[data-calculator-task-context="plates"]');
+                        assert.equal(await page.$eval('#calculator-target',el=>el.value),percentLoad);
+                        assert.equal(await page.$eval('[aria-label="Calculator gym"]',el=>el.value),calculatorPlateContext.gym);
+                        assert.equal(await page.$eval('#calculator-target',el=>el.disabled),true,'percent transfer must not fabricate deferred stock');
+                        await capture(page,route+'-calculator-percent-plate-context');
+                        await page.click('.wpb-calculator-tabs button:nth-child(2)');
+                        await page.waitForSelector('[data-estimated-max]');
+                        assert.equal(await page.$eval('#calculator-orm-weight',el=>el.value),'200');
+                        assert.equal(await page.$eval('#calculator-orm-reps',el=>el.value),'8');
+                        assert.equal(await page.$eval('[data-estimated-max]',el=>Number(el.dataset.estimatedMax)),253);
+                        assert.deepEqual(await snapshot(),saved,'calculator task navigation and estimate remain read-only');
+                        console.log('M3E_CALCULATOR_TASK_CONTEXT',JSON.stringify({plateContext:calculatorPlateContext,rirContext:calculatorRirContext,geometry:calculatorGeometry,percentTransfer:true,deferredRefused:true,retainedEstimate:253,readOnly:true}));
+                        await page.click('[aria-label="Close Calculators"]');
+                        await page.waitForSelector('.wpb-loading-calculator',{hidden:true});
+                        console.log('ORIGINAL_DEFERRED_CALCULATOR_ACCEPTANCE',JSON.stringify({deferredRefused:true,estimatedMax:253,rirCells:24,workspaceReadOnly:true}));
+                        console.log('ORIGINAL_LIBRARY_FILTER_ACCEPTANCE',JSON.stringify({catalog:filters.initial.length,filtered:filters.actual.length,segments:filters.segments,selected:filters.selected,reset:true}));
+                    }
+                    if(destination==='Profile'){
+                        await page.waitForSelector('[data-original-profile] [data-profile-level]');
+                        const identity=await page.evaluate(async()=>{
+                            const {ACHIEVEMENT_DEFINITIONS}=await import('/rewrite-engine/achievements.mjs');
+                            const root=document.querySelector('[data-original-profile]'),level=root.querySelector('[data-profile-level]');
+                            return {name:root.querySelector('.wpb-profile-name').textContent,level:Number(level.dataset.profileLevel),
+                                earned:Number(level.dataset.profileMilestoneEarned),total:Number(level.dataset.profileMilestoneTotal),
+                                expected:ACHIEVEMENT_DEFINITIONS.length,shareDisabled:root.querySelector('[aria-label="Share profile"]').disabled,
+                                strength:!!root.querySelector('.wpb-profile-strength-link')};
+                        });
+                        assert.ok(identity.name&&identity.strength&&!identity.shareDisabled);
+                        assert.equal(identity.level,1);assert.equal(identity.earned,0);assert.equal(identity.total,identity.expected);
+                        await page.evaluate(()=>[...document.querySelectorAll('[data-original-profile] button')].find(b=>b.textContent==='Edit display name').click());
+                        await page.waitForSelector('[data-profile-name-editor] input');
+                        await page.type('[data-profile-name-editor] input','Pursuit Test Athlete');
+                        await page.click('[data-profile-name-editor] button[type=submit]');
+                        await page.waitForFunction(()=>document.querySelector('.wpb-profile-name')?.textContent==='Pursuit Test Athlete');
+                        assert.deepEqual(await snapshot(),saved,'display name must not change training or legacy authority');
+                        // Exercise the real saved identity, not just the placeholder.
+                        // Restore viewport even when a geometry assertion fails.
+                        const identityViewport=page.viewport(),identityGeometry=[];
+                        try{
+                            for(const width of [320,393,840,1280]){
+                                await page.setViewport({...identityViewport,width,height:width>=840?900:852});
+                                const row=await page.$eval('[data-original-profile] .wpb-profile-person',async header=>{
+                                    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+                                    const name=header.querySelector('.wpb-profile-name'),edit=header.querySelector('.wpb-profile-edit'),share=header.querySelector('.wpb-profile-share-action');
+                                    const bounds=header.getBoundingClientRect(),nr=name.getBoundingClientRect(),er=edit.getBoundingClientRect(),sr=share.getBoundingClientRect();
+                                    const inside=r=>r.left>=bounds.left-1&&r.right<=bounds.right+1;
+                                    return {width:innerWidth,name:name.textContent,readable:getComputedStyle(name).whiteSpace==='normal'&&name.scrollWidth<=name.clientWidth+1&&name.scrollHeight<=name.clientHeight+1,
+                                        contained:[nr,er,sr].every(inside),editHeight:er.height,shareWidth:sr.width,shareHeight:sr.height,nonoverlap:nr.right<=sr.left+1,
+                                        overflow:header.scrollWidth>header.clientWidth+1};
+                                });
+                                assert.ok(row.name==='Pursuit Test Athlete'&&row.readable&&row.contained&&row.nonoverlap&&!row.overflow&&row.editHeight>=47.9&&row.shareWidth>=47.9&&row.shareHeight>=47.9,JSON.stringify(row));
+                                identityGeometry.push(row);
+                                await capture(page,route+'-profile-saved-name-'+width);
+                            }
+                        }finally{await page.setViewport(identityViewport);}
+                        console.log('M3E_PROFILE_IDENTITY_GEOMETRY',JSON.stringify({rows:identityGeometry,immutable:true}));
+                        assert.deepEqual(await snapshot(),saved,'identity layout must not change training or legacy authority');
+                        await navigate(page,'Plan');await navigate(page,'Profile');
+                        await page.waitForFunction(()=>document.querySelector('.wpb-profile-name')?.textContent==='Pursuit Test Athlete');
+                        await page.evaluate(()=>[...document.querySelectorAll('[data-original-profile] button')].find(b=>b.textContent==='Edit display name').click());
+                        await page.$eval('[data-profile-name-editor] input',el=>{
+                            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,'');
+                            el.dispatchEvent(new Event('input',{bubbles:true}));
+                        });
+                        await page.click('[data-profile-name-editor] button[type=submit]');
+                        await page.waitForFunction(()=>document.querySelector('.wpb-profile-name')?.textContent==='Your profile');
+                        const savedShare=await page.evaluate(()=>localStorage.getItem('wpb:profile-layout-v1'));
+                        await page.click('[data-original-profile] [aria-label="Share profile"]');
+                        await page.waitForSelector('[data-verified-profile-share]');
+                        await page.click('[data-profile-share-choice="favorites"]');
+                        await page.waitForSelector('[data-profile-favorite="0"]');
+                        const favorite=await page.evaluate(()=>document.querySelector('[data-profile-favorite="0"] option[value="db_curl"]')?.value);
+                        assert.equal(favorite,'db_curl');
+                        await page.select('[data-profile-favorite="0"]',favorite);
+                        await page.waitForFunction(()=>document.querySelector('[data-card-metric="favorites"]')?.textContent.includes('Curl'));
+                        await page.evaluate(()=>[...document.querySelectorAll('[data-verified-profile-share] button')].find(b=>b.textContent==='Save share choices').click());
+                        await page.waitForFunction(()=>JSON.parse(localStorage.getItem('wpb:profile-layout-v1')).favorites.includes('db_curl'));
+                        const exported=await page.evaluate(()=>{
+                            const old=HTMLAnchorElement.prototype.click;let result=null;
+                            HTMLAnchorElement.prototype.click=function(){if(this.download==='pursuit-iron-profile.png')result={name:this.download,png:this.href.startsWith('data:image/png;base64,'),length:this.href.length};};
+                            try{[...document.querySelectorAll('[data-verified-profile-share] button')].find(b=>b.textContent==='Download profile card').click();return result;}
+                            finally{HTMLAnchorElement.prototype.click=old;}
+                        });
+                        assert.ok(exported?.png&&exported.length>1000);
+                        await page.evaluate(()=>[...document.querySelectorAll('[data-verified-profile-share] button')].find(b=>b.textContent==='Close share card').click());
+                        await navigate(page,'Plan');await navigate(page,'Profile');
+                        await page.waitForSelector('[data-original-profile] [aria-label="Share profile"]:not(:disabled)');
+                        await page.click('[data-original-profile] [aria-label="Share profile"]');
+                        await page.waitForFunction(()=>document.querySelector('[data-profile-favorite="0"]')?.value==='db_curl');
+                        await page.evaluate(raw=>{if(raw===null)localStorage.removeItem('wpb:profile-layout-v1');else localStorage.setItem('wpb:profile-layout-v1',raw);},savedShare);
+                        await navigate(page,'Plan');await navigate(page,'Profile');
+                        await page.waitForSelector('[data-original-profile]');
+                        assert.deepEqual(await snapshot(),saved,'share preferences and export do not change training or legacy authority');
+                        console.log('M3E_VERIFIED_PROFILE_SHARE',JSON.stringify({png:exported.png,retained:true,sourceUnchanged:true}));
+                        await page.click('.wpb-profile-edit');
+                        assert.equal(await page.evaluate(()=>!!document.activeElement?.closest('[data-profile-settings]')),true);
+                        await page.evaluate(()=>document.querySelector('.wpb-profile-achievement-glance').click());
+                        await page.waitForSelector('.wpb-profile-achievement-board .wpb-profile-achievement-tile');
+                        await page.evaluate(()=>document.querySelector('.wpb-profile-achievement-tile').click());
+                        await page.waitForSelector('[role="dialog"][aria-labelledby="profile-achievement-detail-title"]');
+                        const closeAchievement='[role="dialog"][aria-labelledby="profile-achievement-detail-title"] [aria-label="Close"]';
+                        await page.waitForFunction(selector=>{
+                            const button=document.querySelector(selector);
+                            const rect=button?.getBoundingClientRect();
+                            return !!rect?.width&&!!rect.height&&button.contains(document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2));
+                        },{},closeAchievement);
+                        await page.click(closeAchievement);
+                        await page.waitForSelector('[role="dialog"][aria-labelledby="profile-achievement-detail-title"]',{hidden:true});
+                        await page.evaluate(()=>document.querySelector('.wpb-profile-achievement-glance').click());
+                        await page.evaluate(()=>document.querySelector('[data-rewrite-page]').scrollTop=0);
+                        await capture(page,route+'-original-profile');
+                        console.log('ORIGINAL_PROFILE_ACCEPTANCE',JSON.stringify({...identity,detail:true,edit:true}));
+                        const settings=await page.evaluate(()=>{
+                            const hub=document.querySelector('.wpb-you-settings');
+                            return {headings:[...hub.querySelectorAll('[role="heading"]')].map(e=>e.textContent.trim()),
+                                groups:[...hub.querySelectorAll('.wpb-you-settings-group')].map(g=>[...g.querySelectorAll('button')].map(b=>({title:b.querySelector('.wpb-ui-list-headline').textContent,disabled:b.disabled})))};
+                        });
+                        assert.deepEqual(settings.headings,['Training','App']);
+                        assert.deepEqual(settings.groups.map(g=>g.map(r=>r.title)),[['Gyms & equipment','Training preferences','During a workout','Injuries'],['Training reminders','Appearance','Training engine','Data & backup','About Pursuit Iron','All settings']]);
+                        assert.deepEqual(settings.groups.flat().filter(r=>r.disabled).map(r=>r.title),[]);
+                        await page.click('[data-profile-settings-shortcut]:not(:disabled)');
+                        await page.waitForSelector('[data-rewrite-page="Settings"] [data-rewrite-settings-directory]');
+                        await page.click('[data-rewrite-page="Settings"] .wpb-root-back');
+                        await page.waitForSelector('[data-rewrite-page="Profile"] [data-profile-settings-shortcut]');
+                        assert.deepEqual(await snapshot(),saved,'profile settings shortcut and return are presentation only');
+                        console.log('M3E_PROFILE_SETTINGS_SHORTCUT',JSON.stringify({direct:true,back:true,immutable:true}));
+                        await navigate(page,'Gyms');await page.waitForSelector('[data-gym-dashboard]');
+                        await navigate(page,'Recovery');await page.waitForSelector('[data-injury-dashboard]');
+                        await navigate(page,'Data');
+                        await navigate(page,'Profile');
+                        await page.click('[data-original-settings-key="reminders"]');
+                        await page.waitForSelector('[data-training-calendar-export]');
+                        assert.ok(await page.$('[data-calendar-export-unavailable]'));
+                        assert.equal(await page.$('[data-calendar-export-ready]'),null);
+                        assert.deepEqual(await snapshot(),saved,'flexible calendar export does not assign dates or modify workspace');
+                        await navigate(page,'Profile');
+                        await page.click('[data-original-settings-key="appearance"]');
+                        await page.waitForSelector('[data-rewrite-appearance]');
+                        await page.waitForFunction(()=>document.querySelector('[data-rewrite-page]')?.getAttribute('aria-busy')==='false');
+                        await navigate(page,'Profile');
+                        await page.click('[data-original-settings-key="engine"]');
+                        await page.waitForSelector('[data-rewrite-engine-management]');
+                        await navigate(page,'Profile');
+                        await page.click('[data-original-settings-key="preferences"]');
+                        await page.waitForSelector('[data-rewrite-training-preferences] [data-coach-preference-summary]');
+                        assert.ok(await page.$eval('[data-rewrite-training-preferences]',el=>el.textContent.includes('Manage program')));
+                        await navigate(page,'Profile');
+                        await page.click('[data-original-settings-key="workout"]');
+                        await page.waitForSelector('[data-rewrite-workout-preferences]');
+                        assert.ok(await page.$eval('[data-rewrite-workout-preferences]',el=>el.textContent.includes('Rest alerts')));
+                        await navigate(page,'Profile');
+                        await page.click('[data-original-settings-key="about"]');
+                        await page.waitForSelector('[data-rewrite-about]');
+                        assert.ok(await page.$eval('[data-rewrite-about]',el=>el.textContent.includes('Workspace revision')));
+                        const releaseBefore=await snapshot();
+                        const methodology=await page.waitForSelector('[data-rewrite-methodology]');
+                        assert.ok((await methodology.evaluate(el=>el.textContent)).includes('same physical equipment'));
+                        assert.equal(await page.$('[data-engine-self-check-result]'),null);
+                        await page.click('[data-engine-self-check]');
+                        await page.waitForSelector('[data-engine-self-check-result]');
+                        const selfCheck=await page.evaluate(()=>Array.from(document.querySelectorAll('[data-engine-self-check-id]'),el=>({id:el.dataset.engineSelfCheckId,pass:el.dataset.engineSelfCheckPass})));
+                        assert.deepEqual(selfCheck,['exact-stock','unregistered-stock','calibration','maximum','scope','calendar'].map(id=>({id,pass:'true'})));
+                        assert.ok(await page.$eval('[data-engine-self-check-result]',el=>el.textContent.includes('6 of 6 checks passed')));
+                        assert.deepEqual(await snapshot(),releaseBefore,'local synthetic self-check leaves workspace untouched');
+                        await page.click('[data-engine-self-check-clear]');
+                        await page.waitForFunction(()=>!document.querySelector('[data-engine-self-check-result]'));
+                        assert.deepEqual(await snapshot(),releaseBefore,'clear self-check is presentation only');
+                        console.log('M3E_ENGINE_METHODOLOGY_SELF_CHECK',JSON.stringify({actual:true,methodology:true,explicitOptIn:true,exactStock:true,unregisteredRefused:true,calibration:true,maximumHeld:true,scopeIsolated:true,calendar:true,clear:true,readOnly:true,checks:6}));
+                        assert.equal(await page.$('[data-engine-extended-result]'),null);
+                        await page.click('[data-engine-extended-check]');
+                        await page.waitForSelector('[data-engine-extended-result]');
+                        const extended=await page.evaluate(()=>Array.from(document.querySelectorAll('[data-engine-extended-check-id]'),el=>({id:el.dataset.engineExtendedCheckId,pass:el.dataset.engineExtendedPass})));
+                        assert.deepEqual(extended,['plates','actual-separation','pending-finish','receipts-replay','revision-refusal','earned-increment'].map(id=>({id,pass:'true'})));
+                        assert.ok(await page.$eval('[data-engine-extended-result]',el=>el.textContent.includes('6 of 6 checks passed')));
+                        assert.deepEqual(await snapshot(),releaseBefore,'extended synthetic workout remains outside actual workspace');
+                        await page.click('[data-engine-extended-clear]');await page.waitForFunction(()=>!document.querySelector('[data-engine-extended-result]'));
+                        assert.deepEqual(await snapshot(),releaseBefore,'clear extended results read-only');
+                        console.log('M3E_ENGINE_EXTENDED_SELF_CHECK',JSON.stringify({actual:true,explicitOptIn:true,plates:true,actualSeparation:true,pendingFinishRefused:true,receiptReplay:true,revisionRefused:true,earnedIncrement:true,clear:true,readOnly:true,checks:6}));
+                        // Exercise both already-accepted local authorities while
+                        // Chromium actually has network disabled. This is
+                        // separate from installed-shell/device cold startup.
+                        await page.setOfflineMode(true);
+                        try{
+                            assert.equal(await page.evaluate(()=>navigator.onLine),false,'actual Chromium offline mode');
+                            await page.click('[data-engine-self-check]');
+                            await page.waitForSelector('[data-engine-self-check-result]');
+                            await page.click('[data-engine-extended-check]');
+                            await page.waitForSelector('[data-engine-extended-result]');
+                            const offlineChecks=await page.evaluate(()=>({
+                                basic:Array.from(document.querySelectorAll('[data-engine-self-check-id]'),el=>({id:el.dataset.engineSelfCheckId,pass:el.dataset.engineSelfCheckPass})),
+                                extended:Array.from(document.querySelectorAll('[data-engine-extended-check-id]'),el=>({id:el.dataset.engineExtendedCheckId,pass:el.dataset.engineExtendedPass}))
+                            }));
+                            assert.deepEqual(offlineChecks.basic,selfCheck);
+                            assert.deepEqual(offlineChecks.extended,extended);
+                            assert.deepEqual(await snapshot(),releaseBefore,'offline synthetic checks cannot change workspace');
+                            await page.$eval('[data-engine-self-check-result]',el=>el.scrollIntoView({block:'center',behavior:'instant'}));
+                            await capture(page,route+'-offline-local-self-check');
+                            await page.$eval('[data-engine-extended-result]',el=>el.scrollIntoView({block:'center',behavior:'instant'}));
+                            await capture(page,route+'-offline-extended-self-check');
+                            // Clear one mounted control at a time; clearing changes
+                            // layout and can move the other control before a pointer click.
+                            for(const [button,result] of [['[data-engine-self-check-clear]','[data-engine-self-check-result]'],['[data-engine-extended-clear]','[data-engine-extended-result]']]){
+                                await page.$eval(button,el=>{el.scrollIntoView({block:'center',behavior:'instant'});el.click();});
+                                await page.waitForFunction(selector=>!document.querySelector(selector),{},result);
+                            }
+                            await page.waitForFunction(()=>!document.querySelector('[data-engine-self-check-result]')&&!document.querySelector('[data-engine-extended-result]'));
+                            assert.deepEqual(await snapshot(),releaseBefore,'offline clear leaves workspace unchanged');
+                            console.log('M3E_ENGINE_OFFLINE_SELF_CHECK',JSON.stringify({actual:true,chromiumOffline:true,allTwelve:true,identicalResults:true,clear:true,immutableWorkspace:true,checks:12}));
+                        }finally{await page.setOfflineMode(false);}
+                        const releaseInfo=await page.waitForSelector('[data-rewrite-release-information]');
+                        const currentNotes=await page.$eval('[data-rewrite-current-highlights]',el=>({count:el.children.length,disclaimer:el.previousElementSibling.textContent}));
+                        assert.equal(currentNotes.count,4);assert.ok(currentNotes.disclaimer.includes('not a production release announcement'));
+                        console.log('M3E_REWRITE_CURRENT_HIGHLIGHTS',JSON.stringify({actual:true,previewDisclosure:true,concise:true,highlights:currentNotes.count}));
+                        const links=await releaseInfo.evaluate(el=>['email','link'].map(key=>el.querySelector('[data-rewrite-support-'+key+']')?.getAttribute('href')).concat(el.querySelector('[data-rewrite-privacy-link]')?.getAttribute('href')));
+                        assert.ok(links[0]?.startsWith('mailto:pursuitiron@gmail.com?'));
+                        assert.equal(links[1],'https://ko-fi.com/extracteddeath');
+                        assert.equal(links[2],'./privacy.html');
+                        assert.equal(await page.$('[data-rewrite-changelog]'),null);
+                        const editorial=await page.evaluate(async()=>{
+                            const {CHANGELOG,CHANGELOG_HIGHLIGHTS}=await import('/modules/release-notes.js');
+                            const builds=new Set(CHANGELOG.map(x=>String(x.build))),list=document.querySelector('[data-rewrite-changelog-highlights]');
+                            return {count:CHANGELOG_HIGHLIGHTS.length,sourceBuilds:CHANGELOG_HIGHLIGHTS.every(x=>x.builds.length>0&&x.builds.every(b=>builds.has(b))),
+                                rendered:[...list.querySelectorAll('[data-release-highlight]')].map(x=>[x.querySelector('strong').textContent,x.querySelector('p').textContent]),
+                                expected:CHANGELOG_HIGHLIGHTS.map(x=>[x.title,x.text]),archiveHidden:!document.querySelector('[data-rewrite-changelog-release]'),
+                                concise:CHANGELOG_HIGHLIGHTS.every(x=>x.text.length<=260)};
+                        });
+                        assert.equal(editorial.count,8);assert.equal(editorial.sourceBuilds,true);assert.equal(editorial.concise,true);
+                        assert.equal(editorial.archiveHidden,true);assert.deepEqual(editorial.rendered,editorial.expected);
+                        await page.click('[data-rewrite-changelog-toggle]');
+                        await page.waitForSelector('[data-rewrite-changelog-items]');
+                        const expectedRelease=await page.evaluate(async()=>{const {CHANGELOG}=await import('/modules/release-notes.js');return {count:CHANGELOG.length,first:CHANGELOG[0].items.length,last:CHANGELOG.at(-1).items.length,lastBuild:CHANGELOG.at(-1).build};});
+                        const releasePicker='[data-rewrite-changelog-release]';
+                        assert.equal(await page.$eval(releasePicker,el=>el.options.length),expectedRelease.count);
+                        assert.equal(await page.$eval('[data-rewrite-changelog-items]',el=>el.children.length),expectedRelease.first);
+                        await page.select(releasePicker,String(expectedRelease.count-1));
+                        await page.waitForFunction(build=>document.querySelector('[data-rewrite-changelog-heading]')?.textContent.includes('build '+build),{},expectedRelease.lastBuild);
+                        assert.equal(await page.$eval('[data-rewrite-changelog-items]',el=>el.children.length),expectedRelease.last);
+                        await page.click('[data-rewrite-changelog-toggle]');
+                        await page.waitForFunction(()=>!document.querySelector('[data-rewrite-changelog]'));
+                        assert.deepEqual(await snapshot(),releaseBefore,'read-only release archive and support links do not change workspace');
+                        console.log('M3E_RELEASE_INFORMATION',JSON.stringify({actual:true,allReleases:expectedRelease.count,firstAndLast:true,closed:true,explicitSupport:true,privacy:true,readOnly:true}));
+                        console.log('M3E_CURATED_CHANGELOG',JSON.stringify({actual:true,highlights:editorial.count,sourceBuilds:true,concise:true,archiveHidden:true,allReleases:expectedRelease.count,firstAndLast:true,readOnly:true}));
+                        const diagnostics=await page.evaluate(async()=>{
+                            const host=document.querySelector('[data-local-diagnostics]');
+                            [...host.querySelectorAll('button')].find(b=>b.textContent==='Prepare diagnostic report').click();
+                            let link=null;
+                            const deadline=performance.now()+5000;
+                            while(performance.now()<deadline&&!link){
+                                link=host.querySelector('a[download="pursuit-iron-diagnostics.json"]');
+                                if(!link)await new Promise(r=>setTimeout(r,20));
+                            }
+                            if(!link)throw Error('diagnostic download missing');
+                            const report=await (await fetch(link.href)).json();
+                            [...host.querySelectorAll('button')].find(b=>b.textContent==='Discard report').click();
+                            return report;
+                        });
+                        assert.deepEqual(Object.keys(diagnostics).sort(),['schemaVersion','product','authority','workspaceRevision','policyVersion','counts','activeWorkout','selectedPlan','archiveReference'].sort());
+                        assert.equal(diagnostics.authority,'rewritten');
+                        assert.ok(Number.isSafeInteger(diagnostics.workspaceRevision));
+                        assert.deepEqual(Object.keys(diagnostics.counts).sort(),['plans','plannedWeeks','issuedWeeks','completedWeeks'].sort());
+                        await page.waitForFunction(()=>!document.querySelector('[data-diagnostic-report-ready]'));
+                        console.log('M3E_LOCAL_DIAGNOSTICS_ACCEPTANCE',JSON.stringify({actualBlob:true,allowlist:true,discard:true}));
+                        await navigate(page,'Profile');
+                        await navigate(page,'Settings');
+                        const directory=await page.waitForSelector('[data-rewrite-settings-directory]');
+                        const sections=await directory.evaluate(el=>[...el.querySelectorAll('section')].map(group=>({
+                            title:group.querySelector('h2').textContent,
+                            keys:[...group.querySelectorAll('[data-settings-directory-key]')].map(row=>row.getAttribute('data-settings-directory-key'))
+                        })));
+                        assert.deepEqual(sections,[
+                            {title:'Training',keys:['preferences','gyms','exercises','injuries']},
+                            {title:'Workout experience',keys:['workout','reminders']},
+                            {title:'App preferences',keys:['appearance','engine']},
+                            {title:'Data & support',keys:['data','about']}
+                        ]);
+                        assert.equal(await page.$('[data-rewrite-appearance]'),null);
+                        assert.equal(await page.$('[data-rewrite-workout-preferences]'),null);
+                        await page.type('[data-settings-search]','equipment');
+                        await page.waitForFunction(()=>document.querySelectorAll('[data-settings-directory-key]').length===1&&document.querySelector('[data-settings-directory-key="gyms"]'));
+                        await page.click('[data-rewrite-settings-directory] .wpb-ui-search button[aria-label="Clear settings search"]');
+                        assert.equal(await page.evaluate(()=>document.activeElement?.hasAttribute('data-settings-search')),true,'clear returns focus to settings search');
+                        await page.waitForFunction(()=>document.querySelectorAll('[data-settings-directory-key]').length===10&&document.querySelector('[data-settings-search]').value==='');
+                        assert.deepEqual(await snapshot(),saved,'search and clear preserve exact workspace');
+                        const originalViewport=page.viewport(),settingsGeometry=[];
+                        for(const width of [320,393,840]){
+                            await page.setViewport({...originalViewport,width});
+                            const geometry=await page.evaluate(()=>{
+                                const root=document.querySelector('[data-rewrite-page="Settings"]'),host=root.querySelector('[data-rewrite-settings-directory]');
+                                const bounds=host.getBoundingClientRect();
+                                return {viewport:innerWidth,scrollWidth:root.scrollWidth,clientWidth:root.clientWidth,
+                                    rows:[...host.querySelectorAll('[data-settings-directory-key]')].map(row=>{
+                                        const r=row.getBoundingClientRect();
+                                        const content=row.querySelector('.wpb-ui-list-content');
+                                        return {key:row.dataset.settingsDirectoryKey,width:r.width,height:r.height,inside:r.left>=bounds.left-1&&r.right<=bounds.right+1,
+                                            textWidth:content?.getBoundingClientRect().width??0,textUnclipped:!!content&&content.scrollWidth<=content.clientWidth+1};
+                                    })};
+                            });
+                            assert.equal(geometry.rows.length,10);
+                            assert.ok(geometry.scrollWidth<=geometry.clientWidth+1&&geometry.rows.every(r=>r.inside&&r.width>=48&&r.height>=48),JSON.stringify(geometry));
+                            assert.ok(geometry.rows.every(r=>r.textUnclipped&&r.textWidth>=100),JSON.stringify(geometry));
+                            settingsGeometry.push({width,minHeight:Math.min(...geometry.rows.map(r=>r.height)),minTextWidth:Math.min(...geometry.rows.map(r=>r.textWidth)),overflow:false});
+                            await capture(page,route+'-settings-directory-'+width);
+                        }
+                        await page.setViewport(originalViewport);
+                        console.log('M3E_SETTINGS_DIRECTORY_GEOMETRY',JSON.stringify(settingsGeometry));
+                        await page.click('[data-settings-directory-key="appearance"]');
+                        await page.waitForSelector('[data-rewrite-appearance]');
+                        assert.equal(await page.$('[data-rewrite-about]'),null);
+                        assert.equal(await page.$('[data-rewrite-settings-directory]'),null);
+                        await page.click('header button[aria-label="Back"]');
+                        await page.waitForSelector('[data-rewrite-settings-directory]');
+                        await page.waitForFunction(()=>document.activeElement?.dataset.settingsDirectoryKey==='appearance');
+                        await page.click('[data-settings-directory-key="gyms"]');
+                        await page.waitForSelector('[data-gym-dashboard]');
+                        await page.click('header button[aria-label="Back"]');
+                        await page.waitForSelector('[data-rewrite-settings-directory]');
+                        await page.waitForFunction(()=>document.activeElement?.dataset.settingsDirectoryKey==='gyms');
+                        await page.click('[data-settings-directory-key="exercises"]');
+                        await page.waitForSelector('section[data-rewrite-custom-settings]');
+                        await page.waitForFunction(()=>[...document.querySelectorAll('[data-rewrite-custom-settings] button')].some(b=>b.textContent==='Create custom definition'));
+                        assert.equal(await page.$('[data-rewrite-settings-directory]'),null);
+                        await page.click('header button[aria-label="Back"]');
+                        await page.waitForSelector('[data-rewrite-settings-directory]');
+                        await page.waitForFunction(()=>document.activeElement?.dataset.settingsDirectoryKey==='exercises');
+                        assert.deepEqual(await snapshot(),saved,'original settings navigation is read-only');
+                        console.log('M3E_SETTINGS_DIRECTORY_ACCEPTANCE',JSON.stringify({sections,isolatedPanel:true,back:true,gymBack:true,readOnly:true,focusReturn:true,personalExercises:true}));
+                        console.log('ORIGINAL_YOU_SETTINGS_ACCEPTANCE',JSON.stringify({settings,gyms:true,recovery:true,data:true,appearance:true,engine:true,readOnly:true}));
+                    }
+                    if(destination==='Progress'){
+                        const tabs=await page.evaluate(()=>[...document.querySelectorAll('[aria-label="Progress sections"] [role="tab"]')].map(e=>e.textContent.trim()));
+                        assert.deepEqual(tabs,['Overview','History','Lifts','Volume','Body']);
+                        await navigate(page,'Volume');
+                        await page.waitForSelector('[data-logged-volume]');
+                        assert.equal(await page.$eval('[data-logged-volume]',el=>Number(el.dataset.loggedVolume)),0);
+                        await navigate(page,'Body');
+                        await page.waitForSelector('[data-profile-dashboard]');
+                        await navigate(page,'Lifts');
+                        await page.waitForSelector('[data-performance-dashboard]');
+                        await navigate(page,'History');
+                        await navigate(page,'Progress');
+                        console.log('ORIGINAL_PROGRESS_TABS_ACCEPTANCE',JSON.stringify({tabs,emptyVerifiedVolume:0,body:true,lifts:true,history:true}));
+                    }
+                    if(destination==='Plan'){
+                        await page.waitForSelector('[aria-label="Direct sets"] [role="meter"]',{timeout:30000});
+                        const expectedWeek=w.plans[0].weeks[0];
+                        const dose=await page.evaluate(async week=>{
+                            const {projectOriginalWeekVolume}=await import('/rewrite-engine/original-plan-read-model.mjs');
+                            const {EXERCISES}=await import('/modules/next-engine/exercise-db.js');
+                            const model=projectOriginalWeekVolume(week,EXERCISES);
+                            const values=group=>[...document.querySelectorAll('[aria-label="'+group+'"] [role="meter"]')].map(el=>Number(el.getAttribute('aria-valuenow')));
+                            return {status:model.status,workingSets:model.workingSets,
+                                expectedDirect:model.direct?.map(r=>r.sets),expectedCredited:model.credited?.map(r=>r.sets),
+                                direct:values('Direct sets'),credited:values('Estimated muscle credits')};
+                        },expectedWeek);
+                        assert.equal(dose.status,'ready');
+                        assert.equal(dose.workingSets,expectedWeek.sessions.flatMap(s=>s.exercises).reduce((n,e)=>n+e.sets,0));
+                        assert.deepEqual(dose.direct,dose.expectedDirect);
+                        assert.deepEqual(dose.credited,dose.expectedCredited);
+                        assert.ok(dose.direct.length>0&&dose.credited.length>0);
+                        const names=await page.evaluate(()=>[...document.querySelectorAll('.wpb-original-plan-embedded .wpb-plan-ex-name')].filter(e=>e.getClientRects().length&&e.clientWidth>0).map(e=>({name:e.textContent,wrap:getComputedStyle(e).whiteSpace,inside:e.scrollWidth<=e.clientWidth+1})));
+                        assert.ok(names.length>0&&names.every(e=>e.wrap==='normal'&&e.inside),'full Plan exercise names wrap without horizontal clipping');
+                        console.log('M3E_PLAN_EXERCISE_NAMES',JSON.stringify({route,names}));
+                        await page.evaluate(()=>document.querySelector('[aria-label="Direct sets"]')?.scrollIntoView({block:'start'}));
+                        await capture(page,route+'-plan-volume');
+                        console.log('ORIGINAL_PLAN_VOLUME_ACCEPTANCE',JSON.stringify(dose));
+                    }
+                }
+                await navigate(page,'Home');
+                assert.deepEqual(await snapshot(),saved,'read-only public navigation preserves the exact migrated workspace and source');
+                console.log('ORIGINAL_APP_NAVIGATION_ACCEPTANCE',JSON.stringify({...navigation,readOnlyNavigation:true}));
+            }
             assert.equal(saved.raw,raw);assert.ok(saved.fence);assert.equal(w.engineAuthority.owner,'rewrite');
             assert.ok(w.initialTransferAssembly&&w.plans.length===1);
             const gym=w.gymRegistry.gyms.find(g=>g.id==='automatic-gym');
@@ -115,6 +1882,223 @@ try{
             },w),true);
             console.log('REWRITE_AUTOMATIC_UPGRADE',JSON.stringify({route,oneConfirmation:true,sourceUnchanged:true,archiveVerified:true,
                 machineIdentity:curl.defaultId,deferredStocks:gym.stocks.filter(s=>s.inventory.kind==='deferred').length}));
+            // The actual migrated installed shell must be able to open
+            // the gallery after a cold reload from its finalized worker.
+            // Verify the exact cached source, and disable both network
+            // access at the server and Chromium before opening the UI.
+            if(route==='recommended'){
+                const offlineBefore=await snapshot();
+                const gallerySource=JSON.parse(await readFile(resolve(root,'gallery.json'),'utf8'));
+                await page.waitForFunction(()=>!!navigator.serviceWorker.controller,{timeout:30000});
+                const cachedGallery=await page.evaluate(async()=>{
+                    const registration=await navigator.serviceWorker.getRegistration();
+                    if(!registration?.active||!navigator.serviceWorker.controller)return null;
+                    const response=await caches.match(new URL('./gallery.json',registration.scope).href);
+                    return response?.ok?await response.json():null;
+                });
+                assert.deepEqual(cachedGallery,gallerySource,'exact finalized gallery cached before going offline');
+                startupNetworkBlocked=true;
+                try{
+                    await page.setOfflineMode(true);
+                    await page.reload({waitUntil:'load',timeout:30000});
+                    await visible('[data-next-session]');
+                    const boot=await page.evaluate(()=>({offline:!navigator.onLine,controlled:!!navigator.serviceWorker.controller,
+                        modules:performance.getEntriesByType('resource').map(e=>new URL(e.name).pathname)}));
+                    assert.equal(boot.offline,true);assert.equal(boot.controlled,true);
+                    assert.ok(boot.modules.some(p=>p.endsWith('/rewrite-engine/browser-training-entry.mjs'))&&!boot.modules.some(p=>p.endsWith('/modules/App.js')),'cold cached shell uses exclusive rewritten authority');
+                    assert.deepEqual(await snapshot(),offlineBefore,'offline cold startup preserves exact migrated workspace');
+                    await navigate(page,'Exercises');
+                    const listFilter='[data-library-saved-filters] select:not(:disabled)';
+                    await visible(listFilter);
+                    await page.select(listFilter,'illustrated');
+                    await page.waitForFunction(()=>document.querySelectorAll('.wpb-library [data-exercise-id]').length===15);
+                    // The long list can put a row under the fixed navigation
+                    // during the tab transition. Check the actual hit target
+                    // before sending a real browser pointer click.
+                    const activateVisible=async(selector,label=null)=>{
+                        // Focus restoration and nested scroll containers can
+                        // finish layout on different animation frames. A
+                        // one-frame hit test is not proof of the later click.
+                        const target=await page.waitForFunction(async(s,label)=>{
+                            const el=label===null?document.querySelector(s):[...document.querySelectorAll(s)].find(e=>e.textContent===label);
+                            if(!el||el.matches(':disabled'))return false;
+                            el.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
+                            let stable=null;
+                            for(let i=0;i<3;i++){
+                                await new Promise(resolve=>requestAnimationFrame(resolve));
+                                if(!el.isConnected)return false;
+                                const r=el.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2;
+                                if(!r.width||!r.height||!el.contains(document.elementFromPoint(x,y)))return false;
+                                if(stable&&(Math.abs(stable.x-x)>.5||Math.abs(stable.y-y)>.5))return false;
+                                stable={x,y};
+                            }
+                            return stable;
+                        },{polling:'raf',timeout:10000},selector,label);
+                        const {x,y}=await target.jsonValue();await target.dispose();
+                        await page.mouse.move(x,y);
+                        // Observe actual trusted pointer delivery at the
+                        // requested target. Never substitute DOM .click()
+                        // or accept an unrelated row opening.
+                        await page.evaluate((s,label)=>{
+                            const el=label===null?document.querySelector(s):[...document.querySelectorAll(s)].find(e=>e.textContent===label);
+                            const evidence={pointerdown:false,pointerup:false,click:false};
+                            window.__m3eOfflinePointerEvidence=evidence;
+                            for(const type of Object.keys(evidence))document.addEventListener(type,e=>{
+                                evidence[type]=!!el&&e.isTrusted&&el.contains(e.target);
+                            },{capture:true,once:true});
+                        },selector,label);
+                        await page.mouse.click(x,y);
+                        const evidence=await page.evaluate(()=>window.__m3eOfflinePointerEvidence);
+                        assert.deepEqual(evidence,{pointerdown:true,pointerup:true,click:true},'exact trusted offline pointer delivery: '+selector+' '+(label??''));
+                    };
+                    await activateVisible('.wpb-library [data-exercise-id="conventional_deadlift"]');
+                    await visible('[data-exercise-illustration="conventional_deadlift"]');
+                    await activateVisible('[data-figure-toggle]');
+                    await visible('[data-figure-motion="conventional_deadlift"][data-figure-phase="0.000"]');
+                    await activateVisible('[data-figure-end]');
+                    await visible('[data-figure-motion="conventional_deadlift"][data-figure-phase="1.000"]');
+                    await page.$eval('[data-figure-motion]',svg=>svg.scrollIntoView({block:'center',behavior:'instant'}));
+                    await capture(page,route+'-offline-conventional-deadlift');
+                    // Return using the actual Back button, retaining the exact
+                    // selected list and focus even in the installed offline shell.
+                    await activateVisible('[data-library-exercise-detail] button','Back to exercises');
+                    await page.waitForFunction(()=>document.querySelector('[data-library-saved-filters] select')?.value==='illustrated'&&
+                        document.activeElement?.dataset.exerciseId==='conventional_deadlift');
+                    await activateVisible('.wpb-library [data-exercise-id="incline_db_press"]');
+                    await visible('[data-exercise-illustration="incline_db_press"]');
+                    await page.emulateMediaFeatures([{name:'prefers-reduced-motion',value:'reduce'}]);
+                    await activateVisible('[data-figure-toggle]');
+                    await visible('[data-figure-motion="incline_db_press"][data-figure-equipment="dumbbell_bench"][data-figure-phase="0.000"]');
+                    await visible('[data-figure-reduced-motion]');
+                    assert.equal(await page.$('[data-figure-play]'),null,'offline reduced motion has no playback control');
+                    await activateVisible('[data-figure-end]');
+                    await visible('[data-figure-motion="incline_db_press"][data-figure-phase="1.000"]');
+                    assert.equal(await page.$eval('[data-figure-motion]',svg=>!!svg.querySelector('[data-figure-incline-backrest]')&&
+                        !!svg.querySelector('[data-figure-dumbbell]')&&!svg.querySelector('[data-figure-barbell-end]')),true,'offline exact incline apparatus');
+                    await page.$eval('[data-figure-motion]',svg=>svg.scrollIntoView({block:'center',behavior:'instant'}));
+                    await capture(page,route+'-offline-incline-db-press');
+                    await page.emulateMediaFeatures([{name:'prefers-reduced-motion',value:'no-preference'}]);
+                    assert.deepEqual(await snapshot(),offlineBefore,'offline exercise illustrations preserve exact workspace');
+                    console.log('M3E_OFFLINE_EXERCISE_ILLUSTRATION',JSON.stringify({workerControlled:true,chromiumOffline:true,illustrated:15,staticPoses:true,immutable:true,exactIncline:true,inclineStaticPoses:true,reducedMotion:true,libraryReturnFocus:true,actualPointer:true}));
+                    await navigate(page,'Program');
+                    await visible('[data-gallery-open]');
+                    await page.$eval('[data-gallery-open]',el=>el.click());
+                    await visible('[data-program-gallery] [data-gallery-count="12"]');
+                    const actual=await page.evaluate(()=>[...document.querySelectorAll('[data-gallery-entry]')].map(e=>({code:e.dataset.galleryEntry,title:e.querySelector('h3')?.textContent,supported:e.dataset.gallerySupported,use:!!e.querySelector('[data-gallery-use]'),legacy:!!e.querySelector('[data-gallery-legacy-disclosure]')})));
+                    assert.deepEqual(actual.map(({code,title})=>({code,title})),gallerySource.programs.map(({code,title})=>({code,title})));
+                    assert.ok(actual.every(e=>e.supported==='true'?e.use&&!e.legacy:!e.use&&e.legacy),'exact supported and withheld affordances offline');
+                    assert.ok(actual.length===12&&actual.every(e=>e.supported==='true'&&e.use&&!e.legacy),'all twelve audited new starter mappings; no legacy execution');
+                    await page.$eval('[data-program-gallery]',el=>el.scrollIntoView({block:'start',behavior:'instant'}));
+                    await capture(page,route+'-offline-cold-gallery');
+                    await page.type('[data-gallery-search]','Upper / Lower — 4 day');
+                    await page.waitForFunction(()=>document.querySelectorAll('[data-gallery-entry]').length===1);
+                    assert.equal(await page.$eval('[data-gallery-entry]',el=>el.dataset.galleryEntry),'PI-6RCM-C60F-ZR00-000E-JF50-4M');
+                    await capture(page,route+'-offline-cold-gallery-search');
+                    // Reuse the real cold-installed gallery journey: confirm the shared
+                    // presentation without creating a second gallery fixture or writes.
+                    const galleryViewport=page.viewport();
+                    const galleryGeometry=[];
+                    try{
+                        for(const width of [320,393,840,1280]){
+                            await page.setViewport({...galleryViewport,width});
+                            await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+                            const geometry=await page.$eval('[data-program-gallery]',panel=>{
+                                const field=panel.querySelector('[data-gallery-search]'),search=field.closest('.wpb-ui-search');
+                                const clear=search?.querySelector('[aria-label="Clear gallery search"]');
+                                const entry=panel.querySelector('[data-gallery-entry]'),summary=entry?.querySelector('summary');
+                                const action=entry?.querySelector('[data-gallery-use]'),starter=entry?.querySelector('[data-gallery-starter-summary]');
+                                const bounds=panel.getBoundingClientRect();
+                                const within=el=>{if(!el)return false;const b=el.getBoundingClientRect();return b.width>0&&b.left>=bounds.left-1&&b.right<=bounds.right+1;};
+                                const touch=el=>{if(!el)return false;const b=el.getBoundingClientRect();return b.width>=47.5&&b.height>=47.5;};
+                                const explanation=panel.querySelector('[data-gallery-starter-explanation]'),explanationSummary=explanation?.querySelector('summary');
+                                return {searchBeforeExplanation:!!(explanation&&field.compareDocumentPosition(explanation)&Node.DOCUMENT_POSITION_FOLLOWING),
+                                    explanationCollapsed:explanation?.open===false,explanationTouch:touch(explanationSummary),
+                                    sharedSearch:!!search&&search.getAttribute('role')==='search',
+                                    labeled:!!field.labels?.length&&field.labels[0].textContent==='Search gallery',
+                                    heading:!!entry?.querySelector('h3.wpb-ui-section-title'),
+                                    sharedDisclosure:!!summary?.classList.contains('wpb-ui-disclosure-summary'),
+                                    starter:!!starter?.textContent.startsWith('New starter:'),
+                                    contained:[field,clear,summary,action,starter].every(within),
+                                    touch:[clear,summary,action].every(touch),
+                                    noOverflow:panel.scrollWidth<=panel.clientWidth+1};
+                            });
+                            assert.ok(Object.values(geometry).every(Boolean),'shared gallery geometry '+width+' '+JSON.stringify(geometry));
+                            galleryGeometry.push({width,...geometry});
+                            await page.$eval('[data-program-gallery]',el=>el.scrollIntoView({block:'start',behavior:'instant'}));
+                            await capture(page,route+'-offline-gallery-shared-'+width);
+                        }
+                    }finally{await page.setViewport(galleryViewport);}
+                    await activateVisible('[data-gallery-starter-explanation] summary');
+                    await page.waitForFunction(()=>document.querySelector('[data-gallery-starter-explanation]')?.open===true);
+                    assert.ok(await page.$eval('[data-gallery-starter-explanation]',el=>el.textContent.includes('not exact copies of the old seed programs')));
+                    assert.equal(await page.$eval('[data-gallery-search]',el=>el.value),'Upper / Lower — 4 day');
+                    await activateVisible('[data-gallery-starter-explanation] summary');
+                    await page.waitForFunction(()=>document.querySelector('[data-gallery-starter-explanation]')?.open===false);
+                    await activateVisible('[data-program-gallery] [aria-label="Clear gallery search"]');
+                    await page.waitForFunction(()=>document.querySelector('[data-gallery-search]')?.value===''&&document.querySelectorAll('[data-gallery-entry]').length===12);
+                    assert.equal(await page.$('[data-program-gallery] [aria-label="Clear gallery search"]'),null);
+                    assert.deepEqual(await snapshot(),offlineBefore,'shared gallery search and clear are read-only');
+                    await page.type('[data-gallery-search]','Upper / Lower — 4 day');
+                    await page.waitForFunction(()=>document.querySelectorAll('[data-gallery-entry]').length===1);
+                    console.log('M3E_OFFLINE_GALLERY_SHARED_PRESENTATION',JSON.stringify({actual:true,chromiumOffline:true,workerControlled:true,geometry:galleryGeometry,clearRestoresTwelve:true,immutable:true}));
+                    // The new audited starter must also be independently
+                    // discoverable using actual cold cached modules.
+                    await page.click('[data-gallery-search]');
+                    await page.keyboard.down('Control');await page.keyboard.press('A');await page.keyboard.up('Control');
+                    await page.keyboard.press('Backspace');
+                    await page.type('[data-gallery-search]','Bodyweight & Bands');
+                    await page.waitForFunction(()=>document.querySelectorAll('[data-gallery-entry]').length===1&&
+                        document.querySelector('[data-gallery-entry]')?.dataset.galleryEntry==='PI-6R32-C408-0000-000F-AJP0-H4');
+                    const bands=await page.$eval('[data-gallery-entry]',el=>({supported:el.dataset.gallerySupported==='true',
+                        title:el.querySelector('h3')?.textContent,use:!!el.querySelector('[data-gallery-use]'),
+                        disclosure:el.querySelector('[data-gallery-bodyweight-bands]')?.textContent,equipment:el.querySelector('[data-gallery-equipment]')?.textContent}));
+                    assert.equal(bands.title,'Bodyweight & Bands');assert.equal(bands.supported,true);assert.equal(bands.use,true);
+                    assert.ok(bands.disclosure.includes('secure band anchor')&&bands.disclosure.includes('load-bearing doorway')&&bands.disclosure.includes('nominal resistance'));
+                    assert.ok(bands.equipment.includes('Bands'));assert.equal(actual.filter(e=>e.supported==='true').length,12);
+                    await page.$eval('[data-gallery-bodyweight-bands]',el=>el.scrollIntoView({block:'center',behavior:'instant'}));
+                    await capture(page,route+'-offline-cold-gallery-bands');
+                    assert.deepEqual(await snapshot(),offlineBefore,'offline bands search and disclosure are read-only');
+                    console.log('M3E_OFFLINE_COLD_BANDS_STARTER',JSON.stringify({actual:true,chromiumOffline:true,serverBlocked:true,workerControlled:true,
+                        exactIdentity:true,supported:true,editableAffordance:true,physicalDisclosure:true,nominalResistance:true,immutableWorkspace:true,entries:12,supportedEntries:12}));
+                    await page.click('[data-gallery-search]');
+                    await page.keyboard.down('Control');await page.keyboard.press('A');await page.keyboard.up('Control');
+                    await page.keyboard.press('Backspace');await page.type('[data-gallery-search]','Garage Gym');
+                    await page.waitForFunction(()=>document.querySelectorAll('[data-gallery-entry]').length===1&&document.querySelector('[data-gallery-entry]')?.dataset.galleryEntry==='PI-6RCM-G601-1R00-000F-THR0-24');
+                    const garage=await page.$eval('[data-gallery-entry]',el=>({supported:el.dataset.gallerySupported==='true',title:el.querySelector('h3')?.textContent,
+                        use:!!el.querySelector('[data-gallery-use]'),disclosure:el.querySelector('[data-gallery-garage-setup]')?.textContent,equipment:el.querySelector('[data-gallery-equipment]')?.textContent}));
+                    assert.equal(garage.title,'Garage Gym');assert.equal(garage.supported,true);assert.equal(garage.use,true);
+                    assert.ok(garage.disclosure.includes('load-rated pull-up bar')&&garage.disclosure.includes('No rack or incline bench is assumed')&&garage.equipment.includes('Pullup Bar'));
+                    await page.$eval('[data-gallery-garage-setup]',el=>el.scrollIntoView({block:'center',behavior:'instant'}));await capture(page,route+'-offline-cold-gallery-garage');
+                    assert.deepEqual(await snapshot(),offlineBefore,'offline garage search and disclosure read-only');
+                    console.log('M3E_OFFLINE_COLD_GARAGE_STARTER',JSON.stringify({actual:true,chromiumOffline:true,serverBlocked:true,workerControlled:true,exactIdentity:true,supported:true,editableAffordance:true,physicalDisclosure:true,immutableWorkspace:true,entries:12,supportedEntries:12}));
+                    await page.click('[data-gallery-search]');
+                    await page.keyboard.down('Control');await page.keyboard.press('A');await page.keyboard.up('Control');
+                    await page.keyboard.press('Backspace');await page.type('[data-gallery-search]','Dumbbell Upper / Lower — 2 day');
+                    await page.waitForFunction(()=>document.querySelectorAll('[data-gallery-entry]').length===1&&document.querySelector('[data-gallery-entry]')?.dataset.galleryEntry==='PI-6RAJ-C400-1G00-000F-EW90-4M');
+                    const twoDay=await page.$eval('[data-gallery-entry]',el=>({supported:el.dataset.gallerySupported==='true',title:el.querySelector('h3')?.textContent,
+                        use:!!el.querySelector('[data-gallery-use]'),disclosure:el.querySelector('[data-gallery-two-day-setup]')?.textContent,equipment:el.querySelector('[data-gallery-equipment]')?.textContent}));
+                    assert.equal(twoDay.title,'Dumbbell Upper / Lower — 2 day');assert.equal(twoDay.supported,true);assert.equal(twoDay.use,true);
+                    assert.ok(twoDay.disclosure.includes('stable flat bench')&&twoDay.disclosure.includes('Two weekly sessions')&&twoDay.equipment.includes('Dumbbell, Bench'));
+                    await page.$eval('[data-gallery-two-day-setup]',el=>el.scrollIntoView({block:'center',behavior:'instant'}));await capture(page,route+'-offline-cold-gallery-two-day');
+                    assert.deepEqual(await snapshot(),offlineBefore,'offline two-day gallery search and disclosure read-only');
+                    console.log('M3E_OFFLINE_COLD_TWO_DAY_STARTER',JSON.stringify({actual:true,chromiumOffline:true,serverBlocked:true,workerControlled:true,exactIdentity:true,supported:true,editableAffordance:true,physicalDisclosure:true,immutableWorkspace:true,entries:12,supportedEntries:12}));
+                    await page.click('[data-gallery-search]');
+                    await page.keyboard.down('Control');await page.keyboard.press('A');await page.keyboard.up('Control');
+                    await page.keyboard.press('Backspace');await page.type('[data-gallery-search]','Arnold Split');
+                    await page.waitForFunction(()=>document.querySelectorAll('[data-gallery-entry]').length===1&&document.querySelector('[data-gallery-entry]')?.dataset.galleryEntry==='PI-6T66-C60F-ZR00-000F-VP70-RW');
+                    const arnold=await page.$eval('[data-gallery-entry]',el=>({supported:el.dataset.gallerySupported==='true',title:el.querySelector('h3')?.textContent,use:!!el.querySelector('[data-gallery-use]'),disclosure:el.querySelector('[data-gallery-arnold-setup]')?.textContent}));
+                    assert.equal(arnold.title,'Arnold Split — 6 day');assert.equal(arnold.supported,true);assert.equal(arnold.use,true);
+                    assert.ok(arnold.disclosure.includes('Chest + Back / Shoulders + Arms / Legs')&&arnold.disclosure.includes('not a copy of the original seed'));
+                    await page.$eval('[data-gallery-arnold-setup]',el=>el.scrollIntoView({block:'center',behavior:'instant'}));await capture(page,route+'-offline-cold-gallery-arnold');
+                    assert.deepEqual(await snapshot(),offlineBefore,'offline Arnold search and disclosure read-only');
+                    console.log('M3E_OFFLINE_COLD_ARNOLD_STARTER',JSON.stringify({actual:true,chromiumOffline:true,serverBlocked:true,workerControlled:true,exactIdentity:true,supported:true,editableAffordance:true,exactTopologyDisclosure:true,immutableWorkspace:true,entries:12,supportedEntries:12}));
+                    await page.$eval('[data-gallery-close]',el=>el.click());
+                    await page.waitForFunction(()=>!document.querySelector('[data-program-gallery]'));
+                    await navigate(page,'Home');await visible('[data-next-session]');
+                    assert.deepEqual(await snapshot(),offlineBefore,'offline gallery and search leave workspace and source unchanged');
+                    console.log('M3E_OFFLINE_COLD_GALLERY',JSON.stringify({actual:true,chromiumOffline:true,serverBlocked:true,workerControlled:true,exactCachedSource:true,exclusiveAuthority:true,actualGallery:true,exactSearch:true,immutableWorkspace:true,entries:actual.length,supported:actual.filter(e=>e.supported==='true').length}));
+                }finally{startupNetworkBlocked=false;await page.setOfflineMode(false);}
+            }
             await page.reload({waitUntil:'load'});await visible('[data-next-session]');
             const cold=await snapshot();assert.equal(cold.raw,raw);assert.equal(cold.fence,saved.fence);
             assert.deepEqual(cold.workspace.gymRegistry,w.gymRegistry);
@@ -126,11 +2110,88 @@ try{
                 return (await inspectExistingEngineWorkspace(indexedDB)).revision===revision;
             },cold.workspace.revision);
             assert.equal(originalReview,true);
-            await click('Data');await visible('[data-original-app-recovery]');
+            await navigate(page,'Data');await visible('[data-original-app-recovery]');
+            await visible('[data-migration-inventory]');await click('Review original migration inventory');
+            await visible('[data-migration-inventory-ready]');
+            const inventoryActual=await page.evaluate(()=>({
+                fingerprint:document.querySelector('[data-migration-inventory-ready]').dataset.migrationSourceFingerprint,
+                sources:Array.from(document.querySelectorAll('[data-migration-source-id]'),e=>({
+                    sourceId:e.dataset.migrationSourceId,kind:e.dataset.migrationSourceKind,disposition:e.dataset.migrationDisposition,
+                    planId:e.querySelector('[data-migration-mapped-plan]')?.dataset.migrationMappedPlan??null})),
+                drafts:Array.from(document.querySelectorAll('[data-migration-draft-id]'),e=>e.dataset.migrationDraftId)}));
+            const inventoryStage=cold.workspace.legacyLibraryStage,inventoryReceipt=cold.workspace.legacyLibraryMaterialization;
+            assert.equal(inventoryActual.fingerprint,inventoryReceipt.sourceFingerprint);
+            assert.deepEqual(inventoryActual.sources,inventoryStage.inventory.sources.map(source=>{
+                const result=inventoryStage.batch.results.find(r=>r.sourceId===source.id&&r.kind===source.kind);
+                const link=inventoryReceipt.plans.find(r=>r.sourceId===source.id&&r.kind===source.kind);
+                return {sourceId:source.id,kind:source.kind,disposition:result.status,planId:link?.planId??null};
+            }));
+            assert.deepEqual(inventoryActual.drafts,inventoryStage.batch.archivedDraftIds??[]);
+            assert.deepEqual(await snapshot(),cold,'migration inventory leaves exact workspace, archive and authority unchanged');
+            await page.$eval('[data-migration-inventory-ready]',e=>e.scrollIntoView({block:'center',behavior:'instant'}));
+            await capture(page,route+'-migration-inventory');
+            await click('Close migration inventory');
+            await page.waitForFunction(()=>!document.querySelector('[data-migration-inventory-ready]'));
+            assert.deepEqual(await snapshot(),cold,'closing migration inventory is read only');
+            console.log('M3E_MIGRATION_INVENTORY',JSON.stringify({route,actual:true,exactSource:true,exactMappings:true,archivedDraftIds:inventoryActual.drafts,closed:true,readOnly:true}));
             await click('Review original app recovery');
-            await page.waitForFunction(()=>document.querySelector('[data-original-app-recovery]')?.textContent.includes('No committed post-activation changes detected'),{timeout:30000});
+            // The scoped reconstruction journey above deliberately writes two
+            // commits and two undo receipts. Undo restores the plan, not the
+            // activation revision; the recovery boundary must remain conservative.
+            if(route==='reviewed-programming'){
+                assert.equal(cold.workspace.revision,cold.workspace.engineAuthority.activatedAtRevision+4,'exact two reconstruction commits and two undo revisions survive cold reopen');
+                await visible('[data-original-app-recovery] [data-original-recovery-result="POST_ACTIVATION_CHANGE_REQUIRES_REVERSE_REVIEW"]');
+                assert.equal(await page.$eval('[data-original-recovery-result]',el=>Number(el.dataset.reviewedRevision)),cold.workspace.revision);
+                assert.equal(await page.$eval('[data-original-recovery-revisions]',el=>Number(el.dataset.originalRecoveryRevisions)),4);
+                assert.ok(await page.$eval('[data-original-recovery-result]',el=>el.textContent.includes('a reverse migration review is required.')&&el.textContent.includes('An undo does not reset the activation boundary.')));
+                assert.deepEqual(cold.workspace.operationJournal,saved.workspace.operationJournal,'exact transaction receipts survive cold reopen');
+                assert.deepEqual(cold.workspace.plans,saved.workspace.plans,'exact restored prescriptions survive cold reopen');
+                assert.equal(await page.$('[data-original-app-recovery] input[type=checkbox]'),null,'post-activation reconstruction cannot authorize direct original restore');
+                assert.equal(await page.$('[data-original-app-recovery] a[download]'),null,'post-activation changes must withhold original archive');
+                assert.deepEqual(await snapshot(),cold,'reverse review refusal must preserve all training, receipts, archive and authority');
+                console.log('M3E_MIGRATED_RECONSTRUCTION_RECOVERY_FENCE',JSON.stringify({actualCommitUndoPairs:2,activationRevision:cold.workspace.engineAuthority.activatedAtRevision,revision:cold.workspace.revision,coldReplay:true,reverseReviewRequired:true,originalDownloadWithheld:true,sourceUnchanged:true}));
+                await page.$eval('[data-original-recovery-result]',el=>el.scrollIntoView({block:'center',behavior:'instant'}));
+                await capture(page,route+'-reconstruction-recovery-fence');
+            }else{
+                await visible('[data-original-app-recovery] [data-original-recovery-result="ORIGINAL_ARCHIVE_VERIFIED_NO_POST_ACTIVATION_WRITES"]');
+                assert.ok(await page.$eval('[data-original-recovery-result]',el=>el.textContent.includes('No committed post-activation changes detected')));
+                assert.equal(await page.$('[data-original-recovery-revisions]'),null,'unchanged workspace must not display a post-activation warning');
+            }
             assert.deepEqual(await snapshot(),cold,'original recovery review is read only');
             assert.equal(await page.$('[data-original-app-recovery] a[download]'),null,'original download needs current encrypted safety copy');
+            if(route==='reviewed-programming'){
+                // The recommended fixture intentionally has no original
+                // history. Prove nonzero archived/deleted-source coverage
+                // independently on the reviewed-programming migration.
+                const password='reviewed migration archive verification passphrase';
+                const setPass=async (label,value)=>page.evaluate(({label,value})=>{
+                    const input=[...document.querySelectorAll('[data-workspace-backup] label')].find(e=>e.firstChild?.textContent===label)?.querySelector('input');
+                    if(!input)throw Error('Missing backup field '+label);
+                    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,value);
+                    input.dispatchEvent(new Event('input',{bubbles:true}));
+                },{label,value});
+                await setPass('Backup passphrase (12 or more characters)',password);
+                await click('Prepare encrypted backup');await visible('[data-encrypted-backup-ready] a[download]');
+                const bytes=await page.$eval('[data-encrypted-backup-ready] a[download]',async e=>(await fetch(e.href)).text());
+                await page.evaluate(bytes=>{
+                    const input=document.querySelector('[data-workspace-backup] input[type=file]'),transfer=new DataTransfer();
+                    transfer.items.add(new File([bytes],'reviewed-migration-archive.json',{type:'application/json'}));
+                    input.files=transfer.files;input.dispatchEvent(new Event('change',{bubbles:true}));
+                },bytes);
+                await page.waitForFunction(()=>document.querySelector('[data-workspace-backup]')?.textContent.includes('Encrypted file loaded locally.'));
+                await setPass('Passphrase for selected file',password);
+                await click('Verify backup without restoring');await visible('[data-backup-verification="encrypted_backup_verified"]');
+                const actual=await page.$eval('[data-backup-verification]',e=>Object.fromEntries([...e.querySelectorAll('[data-backup-summary-field]')].map(row=>[row.dataset.backupSummaryField,row.querySelector('dd').textContent])));
+                assert.deepEqual([actual.originalHistoryRecords,actual.originalHistorySavedSource,actual.originalHistoryDeletedOrUnknownSource,actual.originalHistoryAmbiguousSource,actual.originalArchivedDrafts],['4','0','4','0','1']);
+                assert.equal(actual.finishedWorkouts,String((cold.workspace.finishedWorkouts??[]).length));
+                assert.equal(actual.originalArchivePresent,'Yes');assert.ok(await page.$('[data-backup-copy-match]'));
+                assert.equal(await page.$('[data-restore-review]'),null);
+                assert.equal(await page.$('[data-original-app-recovery] a[download]'),null,'post-activation fence remains intact');
+                assert.deepEqual(await snapshot(),cold,'nonempty archive verification retains original bytes and post-activation receipts');
+                await page.$eval('[data-backup-verification] [data-backup-summary-field="originalHistoryRecords"]',e=>e.scrollIntoView({block:'center',behavior:'instant'}));
+                await capture(page,'reviewed-programming-backup-nonempty-archive');
+                console.log('M3E_MIGRATED_BACKUP_NONEMPTY_ARCHIVE',JSON.stringify({actualBlob:true,originalRecords:4,deletedOrUnknown:4,archivedDrafts:1,referenceOnly:true,exactPreparedBytes:true,noRestoreApproval:true,postActivationFence:true,immutable:true}));
+            }
             if(route==='recommended'){
                 const recoveryPassword='original restore fixture safety copy';
                 await page.evaluate(password=>{
@@ -139,6 +2200,61 @@ try{
                     field.dispatchEvent(new Event('input',{bubbles:true}));
                 },recoveryPassword);
                 await click('Prepare encrypted backup');await visible('[data-encrypted-backup-ready] a[download]');
+                // Use the exact actual encrypted Blob from the migrated
+                // workspace, not a reconstructed or synthetic summary.
+                const migratedBackupBytes=await page.$eval('[data-encrypted-backup-ready] a[download]',async e=>(await fetch(e.href)).text());
+                await page.evaluate(bytes=>{
+                    const input=document.querySelector('[data-workspace-backup] input[type=file]'),transfer=new DataTransfer();
+                    transfer.items.add(new File([bytes],'migrated-local-copy.json',{type:'application/json'}));
+                    input.files=transfer.files;input.dispatchEvent(new Event('change',{bubbles:true}));
+                },migratedBackupBytes);
+                await page.waitForFunction(()=>document.querySelector('[data-workspace-backup]')?.textContent.includes('Encrypted file loaded locally.'));
+                const setBackupPass=async password=>page.evaluate(value=>{
+                    const field=[...document.querySelectorAll('[data-workspace-backup] label')].find(l=>l.firstChild?.textContent==='Passphrase for selected file').querySelector('input');
+                    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(field,value);
+                    field.dispatchEvent(new Event('input',{bubbles:true}));
+                },password);
+                await setBackupPass('incorrect migrated passphrase');
+                await click('Verify backup without restoring');
+                await visible('[data-backup-verification="backup_unresolved"]');
+                assert.equal(await page.$('[data-restore-review]'),null);
+                assert.deepEqual(await snapshot(),cold,'wrong migrated backup passphrase leaves source workspace and archive unchanged');
+                await page.$eval('[data-backup-verification]',e=>e.scrollIntoView({block:'center',behavior:'instant'}));
+                await capture(page,'migrated-backup-verification-refused');
+                await setBackupPass(recoveryPassword);
+                await click('Verify backup without restoring');
+                await visible('[data-backup-verification="encrypted_backup_verified"]');
+                const verifiedCoverage=await page.$eval('[data-backup-verification]',e=>Object.fromEntries([...e.querySelectorAll('[data-backup-summary-field]')].map(row=>[row.dataset.backupSummaryField,row.querySelector('dd').textContent])));
+                const originalHistory=inventoryStage.inventory.history;
+                const expectedCoverage={originalArchivePresent:'Yes',originalHistoryRecords:String(originalHistory.total),
+                    originalHistorySavedSource:String(originalHistory.savedSource),originalHistoryDeletedOrUnknownSource:String(originalHistory.deletedOrUnknownSource),
+                    originalHistoryAmbiguousSource:String(originalHistory.ambiguousSource),originalArchivedDrafts:String((inventoryStage.batch.archivedDraftIds??[]).length),
+                    originalArchivedCycles:String(inventoryStage.batch.results.filter(r=>['completed_cycle_archived','inactive_cycle_archived'].includes(r.status)).length),
+                    finishedWorkouts:String((cold.workspace.finishedWorkouts??[]).length),stagedLegacySources:String(inventoryStage.batch.results.length)};
+                for(const [key,value] of Object.entries(expectedCoverage))assert.equal(verifiedCoverage[key],value,'verified migrated backup '+key);
+                assert.ok(await page.$('[data-backup-copy-match]'),'reselected bytes match exact current prepared snapshot');
+                assert.equal(await page.$('[data-restore-review]'),null,'verification never opens restore approval');
+                assert.ok(await page.$eval('[data-backup-verification]',e=>e.textContent.includes('Original archived history is preserved for reference')));
+                assert.deepEqual(await snapshot(),cold,'migrated encrypted copy verification preserves source and engine authority');
+                await page.$eval('[data-backup-verification]',e=>e.scrollIntoView({block:'start',behavior:'instant'}));
+                await capture(page,'migrated-backup-verification-success');
+                await page.$eval('[data-backup-verification] [data-backup-summary-field="originalHistoryRecords"]',e=>e.scrollIntoView({block:'center',behavior:'instant'}));
+                await capture(page,'migrated-backup-original-coverage');
+                console.log('M3E_MIGRATED_BACKUP_COVERAGE',JSON.stringify({actualBlob:true,wrongPasswordRefused:true,exactOriginalCoverage:true,exactPreparedBytes:true,referenceOnly:true,noRestoreApproval:true,immutable:true,coverage:expectedCoverage}));
+                await click('Review restore');await visible('[data-restore-impact]');
+                const identicalImpact=await page.$eval('[data-restore-impact]',e=>({rows:e.querySelectorAll('[data-restore-impact-row]').length,
+    feedback:!!e.querySelector('[data-restore-impact-row="exerciseFeedbackEvents"]'),
+                    plans:Number(e.querySelector('[data-restore-impact-row="plans"] [data-restore-impact-identical]').dataset.restoreImpactIdentical),
+                    differences:e.querySelectorAll('[data-restore-impact-current],[data-restore-impact-replacement]').length}));
+                assert.deepEqual(identicalImpact,{rows:9,feedback:true,plans:cold.workspace.plans.length,differences:0});
+                assert.equal(await page.$eval('[data-restore-review]',e=>[...e.querySelectorAll('button')].find(b=>b.textContent==='Replace workspace with reviewed backup').disabled),true);
+                assert.deepEqual(await snapshot(),cold,'migrated restore impact review cannot write');
+                await page.$eval('[data-restore-impact]',e=>e.scrollIntoView({block:'start',behavior:'instant'}));
+                await capture(page,'migrated-restore-impact');
+                await click('Cancel restore review');
+                await page.waitForFunction(()=>!document.querySelector('[data-restore-impact]'));
+                assert.deepEqual(await snapshot(),cold,'cancelled migration restore impact review cannot write');
+                console.log('M3E_MIGRATED_RESTORE_IMPACT',JSON.stringify({actual:true,exactIdenticalPlans:true,noInventedDifferences:true,safetyCopyRequired:true,cancel:true,immutable:true}));
                 await page.click('[data-encrypted-backup-ready] a[download]');
                 await page.click('[data-original-app-recovery] input[type=checkbox]');
                 await visible('[data-original-app-recovery] a[download]');
@@ -184,6 +2300,29 @@ try{
                     // optional Focus footer; use the existing working-set owner.
                     if(await target.$('.wpb-workout[data-focus-mode="true"] [aria-label="Exit focused mode"]'))
                         await target.click('[aria-label="Exit focused mode"]');
+                    // Close the real initial readiness and per-session warm-up surfaces using
+                    // their public controls, without permanently hiding the warm-up preference.
+                    // This disposable original workspace is isolated from the activated source.
+                    if(await target.$('.wpb-readiness-skip')){
+                        await target.click('.wpb-readiness-skip');
+                        await target.waitForSelector('.wpb-readiness-dialog',{hidden:true,timeout:30000});
+                    }
+                    if(await target.$('.wpb-warmup-finish')){
+                        await target.click('.wpb-warmup-finish');
+                        await target.waitForSelector('.wpb-warmup-card',{hidden:true,timeout:30000});
+                    }
+                    // Capture the actual isolated original using the same recovered archive
+                    // and viewport flags as the activated comparison. No mock UI.
+                    if(screenshotDir){
+                        for(const width of [393,320,840]){
+                            await target.setViewport({width,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+                            await target.waitForSelector('.wpb-workout-header',{visible:true,timeout:30000});
+                            assert.equal(await target.$('.wpb-readiness-dialog'),null,'readiness must not obscure comparison');
+                            assert.equal(await target.$('.wpb-warmup-card'),null,'session warm-up must not obscure the set table');
+                            await capture(target,'recovered-original-workout-'+width);
+                        }
+                        await target.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+                    }
                     const working='.wpb-set-controls:has([aria-label^="Options for working set"]):has([aria-label="Mark set done"])';
                     await target.waitForSelector(working,{visible:true,timeout:30000});
                     const row=await target.$(working);
@@ -206,6 +2345,25 @@ try{
                         const sets=(w?.data??[]).flatMap(e=>e.sets??[]).filter(s=>s.done&&!s.warm&&!s.sub);
                         return sets.length===n&&sets.some(s=>Number(s.weight)===20&&Number(s.reps)===8);
                     },{timeout:30000},logged);
+                    if(screenshotDir){
+                        await target.waitForSelector('.wpb-rest-card',{visible:true,timeout:30000});
+                        for(const width of [393,320,840]){
+                            await target.setViewport({width,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+                            // On wide production layouts the contextual dock intentionally owns active rest.
+                            // Capture its real default, then use its public Close action for footer parity.
+                            if(width===840){
+                                await target.waitForSelector('.wpb-set-dock-prototype[data-mode="rest"]',{visible:true,timeout:30000});
+                                await capture(target,'recovered-original-rest-dock-840');
+                                await target.click('.wpb-set-dock-prototype [aria-label="Close set dock prototype"]');
+                                await target.waitForSelector('.wpb-set-dock-prototype',{hidden:true,timeout:30000});
+                            }
+                            await target.waitForSelector('.wpb-workout-footer .wpb-rest-card',{visible:true,timeout:30000});
+                            assert.equal(await target.$('.wpb-readiness-dialog'),null);
+                            assert.equal(await target.$('.wpb-warmup-card'),null);
+                            await capture(target,'recovered-original-rest-'+width);
+                        }
+                        await target.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+                    }
                     const savedOriginalWorkout=await durable();
                     assert.equal(savedOriginalWorkout.programId,expected.pinnedId);
                     await target.reload({waitUntil:'load'});
@@ -223,8 +2381,8 @@ try{
                     console.log('ORIGINAL_ISOLATED_RESTORE',JSON.stringify({byteExactArchive:true,safetyCopyOffered:true,originalMounted:true,selectedProgramPreserved:true,coldReopen:true,loggedSets:logged-initialDone,workoutColdRecovery:true,sourceUnchanged:true}));
                 }finally{await isolated.close();}
             }
-            await click('Home');
-            await click('Review workout');
+            await navigate(page,'Home');
+            await click('Start workout');
             await visible('[data-deferred-stock-review]');
             const fields=await page.evaluate(()=>{
                 const form=[...document.querySelectorAll('form')].find(f=>f.querySelector('[name="sessionDuration"]'));
@@ -249,20 +2407,540 @@ try{
             await click('Review prescribed sets');await visible('[data-preview-row]');
             assert.deepEqual((await snapshot()).workspace,cold.workspace,'preview has no training write');
             await click('Start reviewed workout');await visible('[data-row-id]');
+            await capture(page,route+'-active-workout');
             const started=await snapshot();
             assert.equal(started.raw,raw);assert.deepEqual(started.workspace.gymRegistry,w.gymRegistry);
             assert.ok(started.workspace.activeWorkout?.rows.some(r=>r.kind==='working'));
             assert.ok(started.workspace.activeWorkout.rows.filter(r=>r.kind==='working').every(r=>[10,20].includes(r.target.load)));
+            if(route==='recommended'){
+                const measure=()=>page.evaluate(()=>{
+                    const logger=document.querySelector('.wpb-m3-workout-logger');
+                    const header=logger.querySelector('.wpb-m3-set-header');
+                    const row=header.parentElement.querySelector('.wpb-rewrite-set-inputs');
+                    const title=document.querySelector('.wpb-rewrite-chrome h1');
+                    const topbar=document.querySelector('[data-workout-header]');
+                    const headerControls=[...topbar.querySelectorAll('[data-workout-header-control]')];
+                    const box=el=>el.getBoundingClientRect();
+                    const firstFour=[...header.children].map((el,i)=>Math.abs(
+                        (box(el).left+box(el).right)/2-(box(row.children[i]).left+box(row.children[i]).right)/2));
+                    const dock=document.querySelector('[data-workout-navigation]');
+                    const controls=[header.querySelector('button'),...row.querySelectorAll('input,button'),
+                        ...row.closest('form').querySelectorAll('[data-effort-picker] button'),...dock.querySelectorAll('button'),...headerControls];
+                    const exact=row.closest('form').querySelector('[data-effort-picker] input[name="rir"]');
+                    if(exact&&!exact.closest('[hidden]'))controls.push(exact);
+                    const lineup=logger.querySelector('.wpb-workout-side');
+                    const lineupShown=!!lineup&&getComputedStyle(lineup).display!=='none';
+                    const canvas=logger.querySelector('[data-selected-workout-slot]');
+                    const shown=[...canvas.querySelectorAll('[data-workout-slot]')].filter(el=>box(el).height>0);
+                    return {singleExercise:shown.length>0&&shown.every(el=>el.dataset.workoutSlot===canvas.dataset.selectedWorkoutSlot),
+                        hiddenRows:[...canvas.querySelectorAll('[data-workout-slot][hidden]')].every(el=>box(el).height===0),
+                        lineupShown,lineupInside:!lineupShown||box(lineup).right<=innerWidth+1,
+                        lineupMatches:!!lineup&&lineup.querySelectorAll('button').length===logger.querySelectorAll('.wpb-ex-nav-step').length&&lineup.querySelector('[aria-current="step"]')?.getAttribute('aria-label')?.includes('working sets completed'),
+                        firstFour,minimumTouch:Math.min(...controls.map(el=>Math.min(box(el).width,box(el).height))),
+                        undersizedControls:controls.filter(el=>Math.min(box(el).width,box(el).height)<48).map(el=>({name:el.getAttribute('aria-label')||el.name||el.textContent,classes:el.className,width:box(el).width,height:box(el).height})),
+                        aligned:getComputedStyle(row).display==='grid',inside:box(row).right<=box(logger).right+1,
+                        firstSetBottom:box(row).bottom,viewportHeight:window.innerHeight,titleFits:title.textContent==='Workout'&&headerControls.every(el=>box(el).left>=box(topbar).left-1&&box(el).right<=box(topbar).right+1),
+                        finishInHeader:!!document.querySelector('.wpb-rewrite-chrome button[data-action="primary"]:disabled'),
+                        clockInHeader:!!document.querySelector('.wpb-rewrite-chrome [data-workout-session-age]'),
+                        compactHeader:headerControls.length===4&&headerControls.map(el=>el.dataset.workoutHeaderControl).join(',')==='leave,focus,options,finish'&&headerControls.every(el=>Math.abs((box(el).top+box(el).bottom)/2-(box(document.querySelector('[data-workout-session-age]')).top+box(document.querySelector('[data-workout-session-age]')).bottom)/2)<=4),
+                        noIdleRest:!document.querySelector('.wpb-rewrite-rest-card'),
+                        nextExerciseNamed:!!dock.querySelector('[data-workout-next-exercise] strong')?.textContent,
+                        dockInFlow:box(dock).top>=box(document.querySelector('main')).bottom-1&&box(dock).bottom<=innerHeight+1,
+                        noCompetingPrimaryNav:!document.querySelector('[aria-label="Primary"]')};
+                });
+                const layouts=[];
+                for(const width of [393,320,840]){
+                    await workoutViewport(width);
+                    const layout=await measure();
+                    assert.ok(layout.aligned&&layout.inside&&layout.titleFits&&layout.finishInHeader&&layout.clockInHeader&&layout.compactHeader&&layout.noIdleRest&&layout.nextExerciseNamed&&layout.dockInFlow&&layout.noCompetingPrimaryNav,JSON.stringify({width,layout}));
+                    assert.ok(layout.firstFour.every(offset=>offset<=1)&&layout.minimumTouch>=48,JSON.stringify({width,layout}));
+                    assert.ok(layout.lineupMatches&&layout.lineupInside&&layout.lineupShown===(width>=800),JSON.stringify({width,layout}));
+                    assert.ok(layout.singleExercise&&layout.hiddenRows,JSON.stringify({width,layout}));
+                    assert.ok(layout.firstSetBottom<=layout.viewportHeight,JSON.stringify({width,layout}));
+                    const steps=await page.evaluate(()=>{
+                        const container=document.querySelector('[data-workout-slot]:not([hidden]) [data-row-id][data-active="1"] [data-actual-steppers]');
+                        if(!container)return {groups:0,targets:0,inside:false,minimum:0};
+                        const b=container.getBoundingClientRect(),groups=[...container.querySelectorAll('.wpb-m3-actual-step-group')],buttons=[...container.querySelectorAll('button')];
+                        const inside=(r,p)=>r.left>=p.left-1&&r.right<=p.right+1&&r.top>=p.top-1&&r.bottom<=p.bottom+1;
+                        const groupsFit=groups.every(g=>{const r=g.getBoundingClientRect();return inside(r,b)&&[...g.children].every(el=>inside(el.getBoundingClientRect(),r));});
+                        return {groups:groups.length,targets:buttons.length,inside:groupsFit,minimum:Math.min(...buttons.map(el=>Math.min(el.getBoundingClientRect().width,el.getBoundingClientRect().height)))};
+                    });
+                    assert.ok(steps.groups===2&&steps.targets===4&&steps.inside&&steps.minimum>=48,JSON.stringify({width,steps}));
+                    const effort=await page.evaluate(()=>{
+                        const root=document.querySelector('[data-workout-slot]:not([hidden]) [data-row-id][data-active="1"] [data-effort-picker]');
+                        if(!root)return null;
+                        const exact=root.querySelector('input[name="rir"]'),choices=[...root.querySelectorAll('[aria-label="Reps in reserve"] button')];
+                        const toggle=root.querySelector('[data-effort-exact-toggle]');
+                        const bounds=root.getBoundingClientRect(),targets=[toggle,...choices].filter(Boolean);
+                        const rects=targets.map(el=>el.getBoundingClientRect());
+                        const contained=rects.every(r=>r.left>=bounds.left-1&&r.right<=bounds.right+1&&r.top>=bounds.top-1&&r.bottom<=bounds.bottom+1);
+                        const nonoverlap=rects.every((r,i)=>rects.slice(i+1).every(s=>r.right<=s.left+1||s.right<=r.left+1||r.bottom<=s.top+1||s.bottom<=r.top+1));
+                        const stepGroups=[...root.closest('[data-row-id]').querySelectorAll('.wpb-m3-actual-step-group')].map(el=>el.getBoundingClientRect());
+                        return {choices:choices.length,unknown:choices.some(b=>b.getAttribute('aria-label')==='Unknown effort'),capped:choices.some(b=>b.textContent==='4+'),planned:!!root.querySelector('[data-planned-effort]'),exact:!!exact,exactHidden:exact?.getBoundingClientRect().height===0,contained,nonoverlap,minimum:Math.min(...rects.map(r=>Math.min(r.width,r.height))),height:bounds.height,sideBySide:stepGroups.length===2&&Math.abs(stepGroups[0].top-stepGroups[1].top)<=1};
+                    });
+                    assert.ok(effort?.choices===6&&effort.unknown&&effort.capped&&effort.planned&&effort.exact&&effort.exactHidden&&effort.contained&&effort.nonoverlap&&effort.minimum>=48,JSON.stringify({width,effort}));
+                    if(width===320)assert.ok(effort.sideBySide,JSON.stringify({width,effort}));
+                    const stepAlignment=await page.evaluate(()=>{
+                        const pane=document.querySelector('.wpb-rewrite-workout-rows'),row=pane.querySelector('[data-workout-slot]:not([hidden]) [data-active="1"]');
+                        const inputs=[row.querySelector('input[name="load"]'),row.querySelector('input[name="reps"]')],groups=[...row.querySelectorAll('.wpb-m3-actual-step-group')];
+                        const center=r=>(r.left+r.right)/2;
+                        const offsets=groups.map((g,i)=>Math.abs(center(g.getBoundingClientRect())-center(inputs[i].getBoundingClientRect())));
+                        return {paneWidth:pane.clientWidth,aligned:offsets.every(n=>n<=2),offsets};
+                    });
+                    if(stepAlignment.paneWidth>=448)assert.ok(stepAlignment.aligned,JSON.stringify({width,stepAlignment}));
+                    const extraActions=await page.evaluate(()=>{const bar=document.querySelector('[data-workout-slot]:not([hidden]) .wpb-m3-supplemental-actions');const buttons=[...(bar?.querySelectorAll('button')??[])];const rects=buttons.map(b=>b.getBoundingClientRect());return {count:buttons.length,minWidth:Math.min(...rects.map(r=>r.width)),minHeight:Math.min(...rects.map(r=>r.height)),sameLine:rects.every(r=>Math.abs(r.top-rects[0].top)<=1),nowrap:buttons.every(b=>getComputedStyle(b).whiteSpace==='nowrap'&&b.scrollWidth<=b.clientWidth+1)};});
+                    assert.ok(extraActions.count===3&&extraActions.minWidth>=48&&extraActions.minHeight>=48&&extraActions.sameLine&&extraActions.nowrap,JSON.stringify({width,extraActions}));
+                    const nextDock=await page.evaluate(()=>{
+                        const button=document.querySelector('[data-workout-next-exercise]'),name=button?.querySelector('strong'),label=button?.querySelector('.wpb-m3-workout-next-label'),previous=document.querySelector('[aria-label="Previous exercise"]');
+                        if(!button||!name||!label||!previous)return null;
+                        const b=button.getBoundingClientRect(),n=name.getBoundingClientRect(),p=previous.getBoundingClientRect(),style=getComputedStyle(name);
+                        return {fullName:button.getAttribute('aria-label')==='Next exercise: '+name.textContent,singleLine:style.whiteSpace==='nowrap'&&n.height<=parseFloat(style.lineHeight)+1,ellipsis:style.textOverflow==='ellipsis'&&style.overflow==='hidden',inside:n.left>=b.left-1&&n.right<=b.right+1,minimum:Math.min(b.width,b.height,p.width,p.height),aligned:Math.abs(b.top-p.top)<=1&&Math.abs(b.bottom-p.bottom)<=1,rects:{next:{top:b.top,bottom:b.bottom,height:b.height},previous:{top:p.top,bottom:p.bottom,height:p.height}}};
+                    });
+                    assert.ok(nextDock?.fullName&&nextDock.singleLine&&nextDock.ellipsis&&nextDock.inside&&nextDock.minimum>=48&&nextDock.aligned,JSON.stringify({width,nextDock}));
+                    layouts.push({width,...layout,steps,effort,stepAlignment,extraActions,nextDock});
+                    if(width!==393)await capture(page,route+'-active-workout-'+width);
+                }
+                await workoutViewport(393);
+                // Original keyboard Next and Done must never implicitly submit an issued set.
+                const numeric='[data-workout-slot]:not([hidden]) [data-row-id][data-active="1"]';
+                const loadSelector=numeric+' input[name="load"]',repsSelector=numeric+' input[name="reps"]';
+                await page.focus(loadSelector);
+                await page.keyboard.press('Enter');
+                await page.waitForFunction(selector=>document.activeElement===document.querySelector(selector),{},repsSelector);
+                await page.keyboard.press('Enter');
+                await page.waitForFunction(selector=>document.activeElement!==document.querySelector(selector),{},repsSelector);
+                assert.deepEqual((await snapshot()).workspace,started.workspace,'numeric Next and Done do not log or edit a set');
+                const stepButtons=numeric+' [data-actual-steppers] button';
+                const geometry=await page.evaluate(selector=>Array.from(document.querySelectorAll(selector),el=>({label:el.getAttribute('aria-label'),width:el.getBoundingClientRect().width,height:el.getBoundingClientRect().height})),stepButtons);
+                assert.equal(geometry.length,4);assert.ok(geometry.every(g=>g.width>=48&&g.height>=48),JSON.stringify(geometry));
+                const repsBefore=Number(await page.$eval(repsSelector,el=>el.value));
+                const direction=repsBefore<100?'Increase':'Decrease';
+                await page.click(numeric+' [aria-label="'+direction+' reps"]');
+                assert.equal(Number(await page.$eval(repsSelector,el=>el.value)),repsBefore+(direction==='Increase'?1:-1));
+                await page.click(numeric+' [aria-label="'+(direction==='Increase'?'Decrease':'Increase')+' reps"]');
+                assert.equal(Number(await page.$eval(repsSelector,el=>el.value)),repsBefore);
+                // Real pointer hold must repeat, and release must stop all repeat
+                // callbacks. Use a bounded disposable draft so the cap cannot mask it.
+                await page.$eval(repsSelector,el=>{el.value='20';});
+                const holdSelector=numeric+' [aria-label="Increase reps"]';
+                const holdButton=await page.waitForSelector(holdSelector,{visible:true});
+                await holdButton.evaluate(el=>el.scrollIntoView({block:'center'}));
+                const holdBox=await holdButton.boundingBox();
+                assert.ok(holdBox,'hold control must be visible');
+                await page.mouse.move(holdBox.x+holdBox.width/2,holdBox.y+holdBox.height/2);
+                await page.mouse.down();
+                try{await page.waitForFunction(selector=>Number(document.querySelector(selector)?.value)>21,{timeout:3000},repsSelector);}
+                finally{await page.mouse.up();}
+                const released=Number(await page.$eval(repsSelector,el=>el.value));
+                await new Promise(resolve=>setTimeout(resolve,350));
+                assert.equal(Number(await page.$eval(repsSelector,el=>el.value)),released,'pointer release stops repeat');
+                await page.$eval(repsSelector,(el,value)=>{el.value=String(value);},repsBefore);
+                assert.deepEqual((await snapshot()).workspace,started.workspace,'physical steppers do not log or edit a set');
+                // Real effort choices and the exact editor remain independent
+                // draft inputs, including values beyond the quick choice scale.
+                const rirSelector=numeric+' [data-effort-picker] input[name="rir"]';
+                const originalRir=await page.$eval(rirSelector,el=>el.value);
+                assert.equal(originalRir,'','new actual effort starts blank');
+                const choices=numeric+' [aria-label="Reps in reserve"] button';
+                assert.equal(await page.$$eval(choices,els=>els.filter(el=>el.getAttribute('aria-pressed')==='true').length),0);
+                const effortContext=()=>page.$eval(numeric,el=>({plan:el.querySelector('[data-planned-effort]').textContent,
+                    estimate:el.querySelector('[data-draft-set-effort]').textContent}));
+                const contextBefore=await effortContext();assert.match(contextBefore.plan,/^Plan: /);
+                await page.click(choices+':nth-child(3)');
+                await page.waitForFunction((selector,choices)=>document.querySelector(selector)?.value==='2'&&document.querySelectorAll(choices)[2]?.getAttribute('aria-pressed')==='true',{},rirSelector,choices);
+                // Connected toggle group: keyboard navigation follows the same
+                // transient selection path as a tap, never the submit path.
+                const checkEffortKey=async(key,index)=>{
+                    await page.keyboard.press(key);
+                    await page.waitForFunction((selector,choices,index)=>{
+                        const buttons=[...document.querySelectorAll(choices)];
+                        return document.querySelector(selector)?.value===(index===5?'':String(index))&&
+                            buttons[index]===document.activeElement&&
+                            buttons.filter(b=>b.getAttribute('aria-pressed')==='true').length===1&&
+                            buttons[index].getAttribute('aria-pressed')==='true';
+                    },{},rirSelector,choices,index);
+                };
+                await page.focus(choices+':nth-child(3)');
+                await checkEffortKey('ArrowRight',3);
+                await checkEffortKey('Home',0);
+                await checkEffortKey('ArrowLeft',5);
+                await checkEffortKey('ArrowLeft',4);
+                await checkEffortKey('End',5);
+                await checkEffortKey('ArrowRight',0);
+                // Wait for the existing 140ms paint transition and the
+                // interruptible shape spring, then verify exact semantic roles.
+                // Compare a middle button to itself before/after selection;
+                // outer connected corners alone cannot satisfy this gate.
+                const settledEffort=async(index,round)=>page.waitForFunction((choices,index,round)=>{
+                    const buttons=[...document.querySelectorAll(choices)];
+                    if(buttons.length!==6)return false;
+                    const ctx=document.createElement('canvas').getContext('2d');
+                    const normalize=color=>{ctx.fillStyle='#010203';ctx.fillStyle=color.trim();return ctx.fillStyle;};
+                    return buttons.every((b,i)=>{
+                        const css=getComputedStyle(b),selected=i===index,box=b.getBoundingClientRect();
+                        const bg=css.getPropertyValue(selected?'--pi-m3-primary':'--pi-m3-surface-container-high');
+                        const fg=css.getPropertyValue(selected?'--pi-m3-on-primary':'--pi-m3-on-surface-container-high');
+                        return !!bg.trim()&&!!fg.trim()&&normalize(css.backgroundColor)===normalize(bg)&&
+                            normalize(css.color)===normalize(fg)&&box.width>=48&&box.height>=48&&
+                            (i!==2||(round?parseFloat(css.borderTopLeftRadius)>=18:parseFloat(css.borderTopLeftRadius)<=6));
+                    });
+                },{timeout:4000},choices,index,round);
+                await settledEffort(0,false);
+                await checkEffortKey('ArrowRight',1);
+                await checkEffortKey('ArrowRight',2);
+                await settledEffort(2,true);
+                await checkEffortKey('ArrowRight',3);
+                await settledEffort(3,false);
+                assert.deepEqual((await snapshot()).workspace,started.workspace,'keyboard effort selection is a draft only');
+                console.log('M3E_CONNECTED_EFFORT_KEYBOARD',JSON.stringify({arrows:true,homeEnd:true,wrap:true,focus:true,shape:true,tone:true,exactRoles:true,reversibleMiddleShape:true,readOnly:true}));
+                const typeRir=async value=>{
+                    await page.focus(rirSelector);
+                    await page.keyboard.press('Home');
+                    await page.keyboard.down('Shift');await page.keyboard.press('End');await page.keyboard.up('Shift');
+                    await page.keyboard.press('Backspace');
+                    if(value!=='')await page.keyboard.type(value);
+                    await page.waitForFunction((selector,value)=>document.querySelector(selector)?.value===value,{},rirSelector,value);
+                };
+                await page.click(numeric+' [data-effort-exact-toggle]');
+                await visible(rirSelector);
+                const exactGeometry=await page.$eval(rirSelector,el=>{const r=el.getBoundingClientRect();return {width:r.width,height:r.height};});
+                assert.ok(exactGeometry.width>=48&&exactGeometry.height>=48,JSON.stringify(exactGeometry));
+                await typeRir('5');
+                assert.deepEqual(await page.$$eval(choices,els=>els.filter(el=>el.getAttribute('aria-pressed')==='true').map(el=>el.textContent)),['4+']);
+                assert.deepEqual(await effortContext(),contextBefore,'reporting actual effort preserves plan and estimate');
+                await typeRir(originalRir);
+                await page.keyboard.press('Enter');
+                await page.waitForFunction(selector=>document.querySelector(selector)?.getBoundingClientRect().height===0,{},rirSelector);
+                assert.deepEqual((await snapshot()).workspace,started.workspace,'RIR draft controls do not log or edit a set');
+                console.log('M3E_WORKOUT_EFFORT_DRAFT',JSON.stringify({quickChoice:true,exactBeyondScale:true,restored:true,readOnly:true}));
+                console.log('M3E_WORKOUT_ACTUAL_STEPPERS',JSON.stringify({geometry,reps:true,hold:true,released,sourceUnchanged:true}));
+                console.log('M3E_WORKOUT_NUMERIC_KEYBOARD',JSON.stringify({sameRow:true,doneDismissed:true,sourceUnchanged:true}));
+                await page.click('[data-workout-header-control="options"]');
+                await visible('[data-workout-rest-preferences]');
+                assert.deepEqual((await snapshot()).workspace,started.workspace,'workout options leave durable state untouched');
+                await page.click('[data-workout-header-control="options"]');
+                assert.ok(await page.$eval('[data-workout-header-control="focus"]',el=>el.getAttribute('aria-label')==='Focus mode'),'focus action is in header');
+                await page.click('.wpb-m3-set-reference-toggle');await visible('[data-last-performance]');
+                await page.click('.wpb-m3-set-reference-toggle');
+                const option='[data-row-status="pending"] .wpb-m3-set-index[aria-expanded]';
+                const optionPanel=await page.$eval(option,button=>button.getAttribute('aria-controls'));
+                await page.click(option);
+                await page.waitForFunction(id=>!document.getElementById(id).hidden,{},optionPanel);
+                await page.click(option);
+                await page.waitForFunction(id=>document.getElementById(id).hidden,{},optionPanel);
+                const activeOption='[data-workout-slot]:not([hidden]) [data-active="1"] .wpb-m3-set-index';
+                const activePanel=await page.$eval(activeOption,b=>b.getAttribute('aria-controls'));
+                await page.click(activeOption);
+                await page.waitForFunction(id=>!document.getElementById(id).hidden&&document.getElementById(id).textContent.includes('Skip set'),{},activePanel);
+                await page.click(activeOption);
+                await page.waitForFunction(id=>document.getElementById(id).hidden,{},activePanel);
+                console.log('M3E_ORIGINAL_SET_OPTIONS',JSON.stringify({active:true,disclosure:true,compact:true}));
+                assert.deepEqual((await snapshot()).workspace,started.workspace,'Reference mode, resizing, and opening set options leave training data intact');
+                console.log('M3E_WORKOUT_GEOMETRY',JSON.stringify(layouts));
+                const list='[data-live-exercise-order]',trigger='[data-workout-lineup-trigger]';
+                // Scroll real original progress link into view before hit
+                // testing (the preceding row controls can scroll the pane).
+                await page.$eval(trigger,el=>el.scrollIntoView({block:'center'}));
+                const listHit=await page.$eval(trigger,el=>{const r=el.getBoundingClientRect(),hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return {w:r.width,h:r.height,hit:hit===el||el.contains(hit),underline:getComputedStyle(el).textDecorationLine.includes('underline'),text:el.innerText};});
+                assert.ok(listHit.w>=48&&listHit.h>=48&&listHit.hit&&listHit.underline&&listHit.text==='Exercise 1 of 7',JSON.stringify({listHit}));
+                await page.click(trigger);await visible(list);
+                // The shared expressive dialog animates scale and opacity. Measure and
+                // capture the settled surface, never a transient 47.94px transform.
+                await page.waitForFunction(selector=>{
+                    const list=document.querySelector(selector),dialog=list?.closest('[role="dialog"]');
+                    const buttons=[...(list?.querySelectorAll('[data-live-order-slot] button')??[])];
+                    return !!dialog&&buttons.length>0&&buttons.every(b=>{
+                        const r=b.getBoundingClientRect();return b.offsetWidth>=48&&b.offsetHeight>=48&&Math.round(r.width*1024)/1024>=48&&Math.round(r.height*1024)/1024>=48;
+                    })&&dialog.getAnimations({subtree:true}).every(a=>a.playState!=='running');
+                },{timeout:5000},list);
+                await capture(page,route+'-full-workout-lineup');
+                const fullList=await page.$$eval(list+' [data-live-order-slot]',els=>els.map(el=>({
+                    id:el.dataset.liveOrderSlot,name:el.querySelector('[data-workout-lineup-select]').innerText,
+                    selectors:el.querySelectorAll('[data-workout-lineup-select]').length,order:[...el.querySelectorAll('[data-live-order-direction]')].map(b=>b.dataset.liveOrderDirection),pair:el.querySelectorAll('[data-lineup-pair-action]').length,
+                    buttons:[...el.querySelectorAll('button')].map(b=>({w:Math.round(b.getBoundingClientRect().width*1024)/1024,h:Math.round(b.getBoundingClientRect().height*1024)/1024,layoutW:b.offsetWidth,layoutH:b.offsetHeight}))
+                })));
+                assert.deepEqual(fullList.map(x=>x.id),[...new Set(started.workspace.activeWorkout.rows.map(r=>r.identity.slotId))]);
+                assert.ok(fullList.every(x=>x.name&&x.selectors===1&&x.order.join(',')==='-1,1'&&x.pair<=1&&x.buttons.length===3+x.pair&&x.buttons.every(b=>b.w>=48&&b.h>=48&&b.layoutW>=48&&b.layoutH>=48)),JSON.stringify({fullList}));
+                await page.click('[aria-label="Close Today’s exercises"]');
+                await page.waitForFunction(selector=>!document.querySelector(selector),{timeout:5000},list);
+                await page.focus(trigger);await page.keyboard.press('Enter');await visible(list);
+                await page.keyboard.press('Escape');
+                await page.waitForFunction(selector=>!document.querySelector(selector),{timeout:5000},list);
+                console.log('M3E_COMPACT_LINEUP_INTERACTION',JSON.stringify({pointer:true,keyboard:true,hit:listHit,rows:fullList.length,readOnly:true}));
+                const anatomy=await page.evaluate(()=>{
+                    const row=document.querySelector('[data-workout-slot]:not([hidden]) .wpb-rewrite-logger-row');
+                    const wrap=row.closest('.wpb-rewrite-logger-item'),css=getComputedStyle(row);
+                    const tools=[...document.querySelectorAll('[data-workout-slot]:not([hidden]) .wpb-workout-tools button')];
+                    return {flat:parseFloat(css.borderRadius)===0&&parseFloat(css.paddingInlineStart)===0,
+                        full:Math.abs(row.getBoundingClientRect().width-wrap.getBoundingClientRect().width)<1&&
+                            Math.abs(row.getBoundingClientRect().width-row.closest('.wpb-rewrite-training').clientWidth)<1,
+                        labels:tools.length>0&&tools.every(b=>b.getAttribute('aria-label')?.trim()&&b.querySelector('.wpb-m3-tool-label')?.innerText.trim()&&b.getBoundingClientRect().height>=48&&b.getBoundingClientRect().width>=48),
+                        history:!!document.querySelector('[data-workout-slot]:not([hidden]) [data-workout-exercise-heading] [data-workout-tool="history"]')};
+                });
+                assert.deepEqual(anatomy,{flat:true,full:true,labels:true,history:true});
+                const noRedundantRir=await page.evaluate(()=>!document.querySelector('[data-workout-slot]:not([hidden]) [data-target-effort]')&&
+                    document.querySelector('[data-workout-slot]:not([hidden]) [data-active="1"] input[name="rir"]')?.getBoundingClientRect().height===0);
+                assert.ok(noRedundantRir,'no redundant visible RIR box or target badge');
+                console.log('M3E_ORIGINAL_FULL_PANE',JSON.stringify({fullPane:true,originalProgressLink:true,noRedundantRir:true,exactDisclosure:true}));
+                console.log('M3E_LABELED_WORKOUT_TOOLS',JSON.stringify({visibleLabels:anatomy.labels,minimumTouch:48}));
+                const heading='[data-workout-slot]:not([hidden]) [data-workout-exercise-heading]';
+                const headingGeometry=await page.evaluate(selector=>Array.from(document.querySelectorAll(selector),b=>({kind:b.dataset.workoutTool,w:b.offsetWidth,h:b.offsetHeight})),heading+' .wpb-m3-heading-action');
+                assert.deepEqual(headingGeometry.map(b=>b.kind),['info','history','skip-exercise']);
+                assert.ok(headingGeometry.every(b=>b.w>=48&&b.h>=48));
+                await page.click(heading+' [data-workout-tool="info"]');
+                await visible('[data-workout-exercise-info]');
+                await click('Close exercise info');
+                await page.waitForFunction(()=>!document.querySelector('[data-workout-exercise-info]'));
+                assert.deepEqual((await snapshot()).workspace,started.workspace,'original info dialog is read-only');
+                console.log('M3E_ORIGINAL_HEADING_ACTIONS',JSON.stringify({geometry:headingGeometry,info:true,readOnly:true}));
+                const quickHistory='[data-workout-slot]:not([hidden]) [data-workout-tool="history"]';
+                await page.click(quickHistory);
+                await visible('[data-workout-inline-history]');
+                await page.waitForFunction(()=>document.querySelector('main')?.getAttribute('aria-busy')==='false');
+                assert.ok((await page.$eval('[data-workout-inline-history]',el=>el.textContent)).includes('No verified completed exercise history yet.'));
+                await click('Close history');
+                assert.equal(await page.$('[data-workout-inline-history]'),null);
+                assert.equal(await page.evaluate(()=>[...document.querySelectorAll('main [role="status"]')].some(el=>el.textContent.trim()==='History Exercise Unavailable')),false,'empty inline history must not leak a global error banner');
+                console.log('M3E_INLINE_HISTORY_EMPTY',JSON.stringify({localEmpty:true,closed:true,noGlobalError:true,readOnly:true}));
+                assert.deepEqual((await snapshot()).workspace,started.workspace,'full lineup and workout history are read-only');
+                console.log('M3E_ORIGINAL_WORKOUT_LAYOUT',JSON.stringify({flat:true,fullWidth:true,labels:true,lineup:fullList.length,reorderTargets:true,history:true,readOnly:true}));
+                const exerciseRail='[aria-label="Workout exercises"]';
+                const railCount=await page.evaluate(selector=>document.querySelectorAll(selector+' button').length,exerciseRail);
+                const expectedSlots=new Set(started.workspace.activeWorkout.rows.map(r=>r.identity.slotId)).size;
+                assert.equal(railCount,expectedSlots,'real exercise rail matches all issued slots');
+                assert.ok(railCount>1,'recommended migration fixture must exercise real multi-slot navigation');
+                {
+                    const initial=await page.$eval(exerciseRail+' [aria-current="step"]',el=>[...el.parentElement.children].indexOf(el));
+                    const alternate=initial===0?1:0;
+                    const draftField=await page.$('[data-workout-slot]:not([hidden]) [data-row-id] input[name="reps"]');
+                    const initialReps=await draftField.evaluate(el=>el.value);
+                    const draftReps=String(Number(initialReps)===99?98:Number(initialReps)+1);
+                    await draftField.evaluate((el,value)=>{el.value=value;},draftReps);
+                    await page.click(exerciseRail+' button:nth-child('+(alternate+1)+')');
+                    await page.waitForFunction((selector,index)=>{
+                        const rail=document.querySelector(selector),selected=rail.querySelector('[aria-current="step"]');
+                        const canvas=document.querySelector('[data-selected-workout-slot]');
+                        const shown=[...canvas.querySelectorAll('[data-workout-slot]:not([hidden])')];
+                        return [...rail.children].indexOf(selected)===index&&shown.length>0&&shown.every(el=>el.dataset.workoutSlot===canvas.dataset.selectedWorkoutSlot&&el.getBoundingClientRect().height>0);
+                    },{},exerciseRail,alternate);
+                    await page.waitForFunction(selector=>{const rail=document.querySelector(selector),main=rail.closest('main'),chrome=main.querySelector('.wpb-rewrite-chrome');return rail.getBoundingClientRect().top>=chrome.getBoundingClientRect().bottom-1&&rail.getBoundingClientRect().bottom<=main.getBoundingClientRect().bottom+1;},{},exerciseRail);
+                    await capture(page,'recommended-selected-exercise');
+                    await page.click(exerciseRail+' button:nth-child('+(initial+1)+')');
+                    await page.waitForFunction((selector,index)=>{
+                        const rail=document.querySelector(selector),selected=rail.querySelector('[aria-current="step"]'),canvas=document.querySelector('[data-selected-workout-slot]');
+                        const shown=[...canvas.querySelectorAll('[data-workout-slot]:not([hidden])')];
+                        return [...rail.children].indexOf(selected)===index&&shown.length>0&&shown.every(el=>el.dataset.workoutSlot===canvas.dataset.selectedWorkoutSlot&&el.getBoundingClientRect().height>0);
+                    },{},exerciseRail,initial);
+                    assert.equal(await draftField.evaluate(el=>el.isConnected&&el.closest('[data-workout-slot]').hidden===false&&el.value),draftReps,'real visible set retains unsaved reps draft');
+                    await draftField.evaluate((el,value)=>{el.value=value;},initialReps);
+                    assert.deepEqual((await snapshot()).workspace,started.workspace,'ordinary exercise selection changes no issued rows or clock');
+                    console.log('M3E_SINGLE_EXERCISE_CANVAS',JSON.stringify({railCount,selection:true,draftRetention:true,sourceUnchanged:true}));
+                }
+
+                const layoutOf=()=>page.evaluate(async()=>{
+                    const {m3eLayout}=await import('/modules/m3e-foundation.js');
+                    const main=document.querySelector('[data-rewrite-page]');
+                    const nav=document.querySelector('[role="navigation"][aria-label="Primary"]');
+                    const resume=document.querySelector('.wpb-rewrite-resume'),dock=document.querySelector('[data-workout-navigation]');
+                    const a=main.getBoundingClientRect(),c=resume?.getBoundingClientRect();
+                    if(dock){
+                        const d=dock.getBoundingClientRect();
+                        return {expected:'workout-dock',actual:d.top>=a.bottom-1&&d.bottom<=innerHeight+1?'workout-dock':'overlap',
+                            page:main.dataset.rewritePage,navCount:document.querySelectorAll('[role="navigation"][aria-label="Primary"]').length,
+                            dockControls:[...dock.querySelectorAll('button')].every(el=>{
+                                const r=el.getBoundingClientRect(),hidden=r.width===0&&r.height===0;
+                                if(hidden)return innerHeight<700&&!!el.closest('.wpb-level-dock')&&!!document.querySelector('[data-compact-chrome="closed"]');
+                                return r.width>=48&&r.height>=48&&r.left>=0&&r.right<=innerWidth+1;
+                            })&&[...dock.querySelectorAll(':scope > button')].length>=2&&[...dock.querySelectorAll(':scope > button')].every(el=>el.getBoundingClientRect().height>=48)};
+                    }
+                    const b=nav.getBoundingClientRect();
+                    return {expected:m3eLayout(innerWidth,innerHeight).navigation,
+                        actual:b.top>=a.bottom-1?'bar':b.right<=a.left+1?'rail':'overlap',page:main.dataset.rewritePage,
+                        navCount:document.querySelectorAll('[role="navigation"][aria-label="Primary"]').length,
+                        destination:nav.querySelector('[aria-current="page"]')?.dataset.tab,
+                        resumeInFlow:!c||c.top>=a.bottom-1&&(b.top>=c.bottom-1||b.right<=c.left+1),
+                        visibleDestinations:[...nav.querySelectorAll('[data-tab]')].filter(el=>{
+                            const r=el.getBoundingClientRect();return r.width>=48&&r.height>=48&&r.left>=0&&r.right<=innerWidth+1&&r.top>=0&&r.bottom<=innerHeight+1;
+                        }).length};
+                });
+                const loggerField=await page.$('[data-row-id] input[name="reps"]');
+                await loggerField.focus();
+                const adaptive=[];
+                for(const [width,height] of [[599,852],[600,852],[840,852],[844,390],[1200,852],[393,852]]){
+                    await workoutViewport(width,height);
+                    const result=await layoutOf();
+                    assert.equal(result.actual,result.expected,JSON.stringify({width,height,result}));
+                    assert.equal(result.navCount,0);assert.equal(result.page,'Workout');assert.equal(result.dockControls,true,JSON.stringify({width,height,result}));
+                    assert.equal(await loggerField.evaluate(el=>el.isConnected&&el===document.activeElement),true,'resize retains the active workout input');
+                    adaptive.push({width,height,navigation:result.actual});
+                }
+                await navigate(page,'Plan');
+                for(const [width,height] of [[393,852],[599,852],[600,852],[840,852],[844,390],[1200,852]]){
+                    await workoutViewport(width,height);
+                    const result=await layoutOf();
+                    assert.ok(result.resumeInFlow&&result.actual===result.expected,JSON.stringify(result));
+                    assert.equal(result.destination,'plan');assert.equal(result.navCount,1);assert.equal(result.visibleDestinations,5);
+                }
+                await click('Resume workout');await visible('[data-row-id]');
+                assert.deepEqual((await snapshot()).workspace,started.workspace,'adaptive navigation resumes the identical workout without writing');
+                await workoutViewport(393);
+                console.log('M3E_ADAPTIVE_SHELL',JSON.stringify({adaptive,inputFocusRetained:true,workoutUnchanged:true,resumeInFlow:true}));
+            }
+            if(route==='recommended'){
+                // Capture live rest on the same valid clock timebase as issuance. A cold
+                // navigation may require explicit clock review; never log through that safeguard.
+                await page.waitForFunction(()=>{const el=document.querySelector('[data-workout-session-age]');return el&&el.dataset.workoutSessionAge!=='unavailable';},{timeout:30000});
+                await visible('[data-row-id]');
+                const first='[data-row-status="pending"][data-row-kind="working"][data-active="1"]';
+                await visible(first+' button[aria-label="Complete set"]');
+                await page.$eval(first+' input[name="reps"]',el=>{
+                    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,'8');
+                    el.dispatchEvent(new Event('input',{bubbles:true}));
+                });
+                await page.click(first+' button[aria-label="Unknown effort"]');
+                assert.equal(await page.$eval(first+' input[name="rir"]',el=>el.value),'');
+                const compactBefore=await snapshot(),compactLayouts=[];
+                await page.evaluate(()=>document.activeElement?.blur());
+                for(const [width,height] of [[360,640],[320,640],[844,390]]){
+                    await workoutViewport(width,height);
+                    const layout=await page.$eval(first,row=>{
+                        const summary=row.querySelector('.wpb-compact-set-summary'),form=row.querySelector('form'),log=row.querySelector('[data-compact-log]');
+                        const a=summary.getBoundingClientRect(),b=log.getBoundingClientRect(),c=row.getBoundingClientRect();
+                        return {width:innerWidth,height:innerHeight,summaryTouch:a.height>=48,logTouch:Math.min(b.width,b.height)>=48,
+                            compact:c.height>=52&&c.height<=64,contained:a.left>=c.left-1&&b.right<=c.right+1&&a.right<=b.left+1,
+                            draft:form.elements.reps.value==='8'&&form.elements.rir.value==='',formCollapsed:form.getBoundingClientRect().height===0,
+                            noOverflow:row.scrollWidth<=row.clientWidth+1};
+                    });
+                    assert.ok(layout.summaryTouch&&layout.logTouch&&layout.compact&&layout.contained&&layout.draft&&layout.formCollapsed&&layout.noOverflow,JSON.stringify(layout));
+                    compactLayouts.push(layout);
+                    const chrome=await page.$eval('[data-compact-workout-overview]',el=>{
+                        const root=el.closest('.wpb-m3-workout-logger'),toggle=el.querySelector('[data-compact-chrome-toggle]');
+                        const heading=root.querySelector('[data-workout-slot]:not([hidden]) [data-workout-exercise-heading]');
+                        return {height:el.getBoundingClientRect().height,touch:Math.min(toggle.getBoundingClientRect().width,toggle.getBoundingClientRect().height),
+                            collapsed:toggle.getAttribute('aria-expanded')==='false'&&heading.getBoundingClientRect().height===0&&root.querySelector('.wpb-ex-nav').getBoundingClientRect().height===0};
+                    });
+                    assert.ok(chrome.height>=48&&chrome.touch>=47.9&&chrome.collapsed,JSON.stringify(chrome));
+                    await page.click('[data-compact-chrome-toggle]');
+                    await visible('[data-workout-slot]:not([hidden]) [data-workout-exercise-heading]');
+                    await visible('.wpb-ex-nav');
+                    await page.click('[data-compact-chrome-toggle]');
+                    await page.waitForFunction(()=>document.querySelector('[data-compact-chrome-toggle]')?.getAttribute('aria-expanded')==='false');
+                    layout.chrome=chrome;layout.toolsReachable=true;
+                    await page.click(first+' .wpb-compact-set-summary');
+                    await visible(first+' input[name="reps"]');
+                    assert.equal(await page.$eval(first+' input[name="reps"]',el=>el.value),'8');
+                    await page.click(first+' .wpb-compact-set-summary');
+                    await page.waitForFunction(selector=>document.querySelector(selector)?.getBoundingClientRect().height===0,{},first+' form');
+                }
+                assert.deepEqual((await snapshot()).workspace,compactBefore.workspace,'compact toggle and resize preserve exact workspace');
+                await workoutViewport(360,640);
+                const compactDraft=await page.$(first+' input[name="reps"]');
+                const notesTouch=await page.$eval('[data-compact-notes-open]',el=>{const r=el.getBoundingClientRect();return r.width>=47.9&&r.height>=47.9&&r.left>=0&&r.right<=innerWidth+1;});
+                assert.equal(notesTouch,true);
+                await page.click('[data-compact-notes-open]');
+                await visible('.wpb-compact-notes-dialog [data-note-form="new"] textarea');
+                assert.equal(await page.$eval('main',el=>el.dataset.rewritePage),'Workout');
+                assert.equal(await page.$eval('.wpb-compact-notes-dialog [data-note-scope]',el=>!!el.value),true,'selected exercise scope');
+                await page.type('.wpb-compact-notes-dialog [data-note-form="new"] textarea','Unsaved fixture note');
+                await capture(page,'definitive-compact-notes-draft-360');
+                await page.click('.wpb-compact-notes-dialog button[aria-label="Close Workout notes"]');
+                await page.waitForFunction(()=>!document.querySelector('.wpb-compact-notes-dialog'));
+                assert.equal(await compactDraft.evaluate(el=>el.isConnected&&el.value==='8'),true,'notes dismissal retains exact mounted set draft');
+                assert.deepEqual((await snapshot()).workspace,compactBefore.workspace,'discarded note is read-only');
+                console.log('M3E_COMPACT_NOTES_DISMISS',JSON.stringify({actual:true,touch:true,exerciseScope:true,loggerMounted:true,draftRetained:true,readOnly:true}));
+                await capture(page,'definitive-compact-360-pending');
+                await page.click(first+' [data-compact-log]');
+                await workoutViewport(393);
+                await visible('[data-workout-navigation] [data-rest-card]');
+                console.log('M3E_COMPACT_SET_ROWS',JSON.stringify({actual:true,layouts:compactLayouts,retainedDraft:true,readOnlyToggle:true,sameFormLog:true}));
+                const logged=await snapshot();
+                assert.equal(logged.raw,raw);assert.deepEqual(logged.workspace.gymRegistry,started.workspace.gymRegistry);
+                assert.equal(logged.workspace.activeWorkout.rows.filter(r=>r.status==='performed'&&r.kind==='working').length,1);
+                assert.equal(logged.workspace.activeWorkout.rows.find(r=>r.status==='performed'&&r.kind==='working').actual.reps,8);
+                const unknown=logged.workspace.activeWorkout.rows.find(r=>r.status==='performed'&&r.kind==='working');
+                assert.equal(unknown.actual.rir,null);assert.equal(unknown.actual.rirSource,undefined);
+                const compactRestLayouts=[];
+                for(const [width,height] of [[360,640],[320,640],[844,390]]){
+                    await workoutViewport(width,height);
+                    const layout=await page.evaluate(()=>{
+                        const card=document.querySelector('[data-rest-card]'),controls=card?.querySelector('.wpb-compact-rest-controls'),details=controls?.querySelector('details');
+                        const bounds=el=>el.getBoundingClientRect();
+                        const buttons=[...(controls?.querySelectorAll(':scope > button')??[])];
+                        return {width:innerWidth,height:innerHeight,visible:bounds(controls).height>0,
+                            originalHidden:bounds(card.querySelector('.wpb-rest-actions')).height===0,
+                            common:buttons.length===2&&buttons.every(el=>Math.min(bounds(el).width,bounds(el).height)>=47.9),
+                            more:!details.open&&bounds(details.querySelector('summary')).height>=47.9,
+                            contained:bounds(controls).left>=0&&bounds(controls).right<=innerWidth+1};
+                    });
+                    assert.ok(layout.visible&&layout.originalHidden&&layout.common&&layout.more&&layout.contained,JSON.stringify(layout));
+                    compactRestLayouts.push(layout);
+                    await page.click('.wpb-compact-rest-more > summary');
+                    const advanced=await page.$$eval('.wpb-compact-rest-more button',els=>els.map(el=>({name:el.textContent.trim(),visible:el.getBoundingClientRect().height>=47.9})));
+                    assert.deepEqual(advanced.map(v=>v.name),['Restart rest','Pause rest','Skip rest']);
+                    assert.ok(advanced.every(v=>v.visible),JSON.stringify(advanced));
+                    await page.click('.wpb-compact-rest-more > summary');
+                    await capture(page,'definitive-compact-rest-'+width+'x'+height);
+                }
+                assert.deepEqual((await snapshot()).workspace,logged.workspace,'compact rest disclosure retains exact durable timer and workout');
+                console.log('M3E_COMPACT_REST_CONTROLS',JSON.stringify({actual:true,layouts:compactRestLayouts,advancedReachable:true,readOnly:true}));
+                await workoutViewport(393);
+                const restLayouts=[];
+                for(const width of [393,320,840]){
+                    await workoutViewport(width);
+                    const layout=await page.evaluate(()=>{
+                        const dock=document.querySelector('[data-workout-navigation]'),card=dock?.querySelector('[data-rest-card]');
+                        const main=document.querySelector('main'),box=el=>el.getBoundingClientRect();
+                        const actions=[...(card?.querySelectorAll('.wpb-rest-actions button')??[])];
+                        const names=['Reduce rest by 15 seconds','Add 15 seconds to rest','Restart rest','Pause rest','Skip rest'];
+                        return {namedActions:names.every(name=>actions.some(el=>el.getAttribute('aria-label')===name&&!el.disabled)),cardInDock:!!card&&card.parentElement===dock,ring:!!card?.querySelector('.wpb-rest-ring svg'),
+                            controls:actions.length,minimumTouch:Math.min(...actions.map(el=>Math.min(box(el).width,box(el).height))),
+                            inside:actions.every(el=>box(el).left>=-1&&box(el).right<=innerWidth+1&&box(el).bottom<=innerHeight+1),
+                            dockInFlow:box(dock).top>=box(main).bottom-1&&box(dock).bottom<=innerHeight+1};
+                    });
+                    assert.ok(layout.namedActions&&layout.cardInDock&&layout.ring&&layout.controls===5&&layout.minimumTouch>=47.9&&layout.inside&&layout.dockInFlow,JSON.stringify({width,layout}));
+                    restLayouts.push({width,...layout});
+                    await capture(page,'recommended-active-rest-'+width);
+                }
+                await workoutViewport(393);
+                assert.deepEqual((await snapshot()).workspace,logged.workspace,'active rest layout and timer ticks do not write training state');
+                console.log('M3E_ACTIVE_REST_GEOMETRY',JSON.stringify(restLayouts));
+                const performed='[data-row-kind="working"][data-row-status="performed"]';
+                await page.click(performed+' .wpb-m3-set-index');
+                await page.click(performed+' button[aria-label="2 reps left"]');
+                await page.click(performed+' button[aria-label="Save actual"]');
+                let edited;
+                for(let i=0;i<100;i++){
+                    edited=(await snapshot()).workspace;
+                    if(edited.activeWorkout.rows.find(r=>r.id===unknown.id)?.actual?.rir===2)break;
+                    await new Promise(resolve=>setTimeout(resolve,50));
+                }
+                const corrected=edited.activeWorkout.rows.find(r=>r.id===unknown.id);
+                assert.deepEqual(corrected.actual,{...unknown.actual,rir:2,rirSource:'reported'});
+                assert.deepEqual(corrected.target,unknown.target);assert.deepEqual(corrected.issuedTarget,unknown.issuedTarget);
+                assert.deepEqual(edited.history,logged.workspace.history);
+                assert.deepEqual(edited.activeWorkout.issuance,logged.workspace.activeWorkout.issuance);
+            }
+            const beforeCold=await snapshot();
             await page.reload({waitUntil:'load'});await visible('[data-row-id]');
             const recovered=await snapshot();
             assert.equal(recovered.raw,raw);assert.equal(recovered.fence,saved.fence);
-            assert.deepEqual(recovered.workspace.activeWorkout.rows,started.workspace.activeWorkout.rows);
+            assert.deepEqual(recovered.workspace.activeWorkout.rows,beforeCold.workspace.activeWorkout.rows);
+            assert.deepEqual(recovered.workspace.activeWorkout.timer,beforeCold.workspace.activeWorkout.timer,'cold reopen preserves durable timer identity and control state');
+            if(route==='recommended')assert.equal(recovered.workspace.activeWorkout.rows.filter(r=>r.kind==='working'&&r.status==='performed').length,1,'logged set survives cold reopen');
+            else assert.deepEqual(recovered.workspace.activeWorkout.rows,started.workspace.activeWorkout.rows);
+            if(route==='recommended'){
+                const corrected=recovered.workspace.activeWorkout.rows.find(r=>r.kind==='working'&&r.status==='performed');
+                assert.equal(corrected.actual.rir,2);assert.equal(corrected.actual.rirSource,'reported');
+                console.log('W02_MOUNTED_OPTIONAL_EFFORT',JSON.stringify({blank:true,sixChoices:true,keyboardWrap:true,
+                    exactFive:true,planAndEstimateRetained:true,persistedNull:true,correctedReported:true,coldReplay:true}));
+            }
+            console.log('REWRITE_ACTIVE_REST_COLD_ACCEPTANCE',JSON.stringify({route,logged:recovered.workspace.activeWorkout.rows.filter(r=>r.kind==='working'&&r.status==='performed').length,timerPreserved:true,sourceUnchanged:true}));
             await page.evaluate(()=>history.replaceState(null,'','#restore-original-app'));
             await page.reload({waitUntil:'load'});
             await visible('[data-row-id]');
             assert.equal(await page.$('[data-original-isolated-restore]'),null,'activated origin never mounts original restore');
             assert.deepEqual(await snapshot(),recovered,'restore URL cannot bypass activated authority');
-            await click('Data');await visible('[data-original-app-recovery]');
+            await navigate(page,'Data');await visible('[data-original-app-recovery]');
             await click('Review original app recovery');
             await page.waitForFunction(()=>document.querySelector('[data-original-app-recovery]')?.textContent.includes('current workspace has changed since activation'),{timeout:30000});
             assert.equal(await page.$('[data-original-app-recovery] a[download]'),null,'post-activation changes withhold original archive');
@@ -270,9 +2948,587 @@ try{
             console.log('ORIGINAL_POST_ACTIVATION_REFUSAL',JSON.stringify({activeWorkout:true,archiveWithheld:true,sourceUnchanged:true}));
             console.log('REWRITE_DEFERRED_STOCK_COLD_WORKOUT',JSON.stringify({route,fields,workingRows:started.workspace.activeWorkout.rows.filter(r=>r.kind==='working').length,
                 coldAuthority:true,confirmedLoadsOnly:true,registryUnchanged:true}));
+            if(route==='reviewed-programming'){
+                // Do this only after the existing cold-active and recovery
+                // refusal evidence has been captured. Finish via actual UI,
+                // never insert synthetic receipt or fabricate a machine scope.
+                await click('Resume workout');await visible('[data-row-id]');
+                await page.waitForFunction(()=>document.querySelector('[data-workout-session-age]')?.dataset.workoutSessionAge!=='unavailable'||
+                    [...document.querySelectorAll('button')].some(b=>b.textContent==='Restart remaining rest'&&!b.disabled),{timeout:30000});
+                const needsRecovery=await page.evaluate(()=>[...document.querySelectorAll('button')].some(b=>b.textContent==='Restart remaining rest'&&!b.disabled));
+                if(needsRecovery)await click('Restart remaining rest');
+                await page.waitForFunction(()=>document.querySelector('[data-workout-session-age]')?.dataset.workoutSessionAge!=='unavailable'&&document.querySelector('main')?.getAttribute('aria-busy')==='false',{timeout:30000});
+                const pending=recovered.workspace.activeWorkout.rows.filter(r=>r.status==='pending').length;
+                for(let i=0;i<pending;i++){
+                    await page.waitForFunction(()=>!!document.querySelector('[data-row-status="pending"][data-active="1"] form button[aria-label="Complete set"]:not(:disabled)'),{timeout:30000});
+                    const id=await page.evaluate(()=>{
+                        const row=document.querySelector('[data-row-status="pending"][data-active="1"]'),form=row.querySelector('form');
+                        form.requestSubmit();return row.dataset.rowId;
+                    });
+                    await page.waitForFunction(id=>[...document.querySelectorAll('[data-row-id]')].some(r=>r.dataset.rowId===id&&r.dataset.rowStatus==='performed')&&document.querySelector('main')?.getAttribute('aria-busy')==='false',{timeout:30000},id);
+                }
+                await page.waitForFunction(()=>document.querySelector('button[aria-label="Finish workout"]:not(:disabled)'),{timeout:30000});
+                await page.evaluate(()=>document.querySelector('button[aria-label="Finish workout"]:not(:disabled)').click());
+                await visible('[data-workout-completion]');
+                const finished=await snapshot();
+                assert.equal(finished.raw,raw);assert.equal(finished.fence,saved.fence);assert.equal(finished.workspace.activeWorkout,null);
+                const receipt=finished.workspace.coachingReceipts.find(r=>r.workoutId===recovered.workspace.activeWorkout.workoutId&&r.sets.some(s=>s.status==='performed'));
+                assert.ok(receipt,'completed migrated workout must produce verified actual scope');
+                const exerciseId=receipt.identity.exerciseId,scope=JSON.stringify([exerciseId,receipt.identity.gymId,receipt.identity.equipmentInstanceId,receipt.identity.attachmentId,receipt.unit]);
+                assert.equal(receipt.unit,'lb');assert.equal(JSON.parse(raw).goals[exerciseId],45);
+                await navigate(page,'Exercises');
+                await page.waitForSelector('.wpb-library [data-exercise-id]',{timeout:30000});
+                await page.evaluate(id=>[...document.querySelectorAll('.wpb-library [data-exercise-id]')].find(el=>el.dataset.exerciseId===id).click(),exerciseId);
+                await page.waitForSelector('[data-library-exercise-detail]',{timeout:30000});
+                if(await page.evaluate(()=>[...document.querySelectorAll('button')].some(b=>b.textContent==='Load verified exercise history'&&!b.disabled)))await click('Load verified exercise history');
+                await page.waitForFunction(scope=>[...document.querySelectorAll('[data-library-performance-scope] option')].some(o=>o.value===scope),{timeout:30000},scope);
+                await page.select('[data-library-performance-scope]',scope);
+                await visible('[data-copy-archived-goal]');
+                await page.click('[data-copy-archived-goal]');
+                await visible('[data-exercise-goal-review]');
+                assert.deepEqual(await snapshot(),finished,'copy review leaves migrated history and archive unchanged');
+                await click('Cancel goal review');await page.waitForSelector('[data-exercise-goal-review]',{hidden:true});
+                assert.deepEqual(await snapshot(),finished,'cancel copy review is read only');
+                await page.click('[data-copy-archived-goal]');await visible('[data-exercise-goal-review]');
+                await click('Confirm exercise goal');
+                await page.waitForFunction(()=>document.querySelector('[data-exercise-goal]')?.dataset.goalLoad==='45'&&document.querySelector('main')?.getAttribute('aria-busy')==='false',{timeout:30000});
+                const copied=await snapshot(),event=copied.workspace.profileEvents.at(-1);
+                assert.equal(event.type,'exercise_goal');assert.deepEqual(event.value,{scope,targetLoad:45});
+                assert.equal(copied.workspace.revision,finished.workspace.revision+1);
+                const protectedFields=({revision,profileEvents,...rest})=>rest;
+                assert.deepEqual(protectedFields(copied.workspace),protectedFields(finished.workspace));
+                assert.equal(copied.raw,raw);assert.equal(copied.fence,saved.fence);assert.equal(await page.$('[data-copy-archived-goal]'),null);
+                // The restore URL refusal was independently verified above. Reopen the
+                // normal activated application for the distinct goal-persistence check.
+                // A successful document load alone does not imply React/authority ready.
+                await page.goto(origin+'/startup/index.html',{waitUntil:'load'});
+                await visible('[data-rewrite-app-shell]');
+                await page.waitForFunction(()=>document.querySelector('[data-rewrite-page]')?.getAttribute('aria-busy')==='false',{timeout:30000});
+                assert.deepEqual(await snapshot(),copied,'ordinary cold startup preserves the exact copied-goal workspace');
+                await navigate(page,'Exercises');
+                await page.waitForSelector('.wpb-library [data-exercise-id]',{timeout:30000});
+                await page.evaluate(id=>[...document.querySelectorAll('.wpb-library [data-exercise-id]')].find(el=>el.dataset.exerciseId===id).click(),exerciseId);
+                if(await page.evaluate(()=>[...document.querySelectorAll('button')].some(b=>b.textContent==='Load verified exercise history'&&!b.disabled)))await click('Load verified exercise history');
+                await page.waitForFunction(scope=>[...document.querySelectorAll('[data-library-performance-scope] option')].some(o=>o.value===scope),{timeout:30000},scope);
+                await page.select('[data-library-performance-scope]',scope);
+                await page.waitForFunction(()=>document.querySelector('[data-exercise-goal]')?.dataset.goalLoad==='45',{timeout:30000});
+                assert.equal(await page.$('[data-copy-archived-goal]'),null);assert.deepEqual(await snapshot(),copied);
+                console.log('M3E_MIGRATED_GOAL_COPY',JSON.stringify({scope,load:45,review:true,cancel:true,confirmed:true,existingGoalProtected:true,coldRecovery:true,sourceUnchanged:true}));
+                // The full release-only fixture also exercises gyms, but
+                // this focused route now proves the new sections offline
+                // using the already migrated, completed-workout workspace.
+                await navigate(page,'Gyms');
+                await visible('[data-gym-dashboard]');
+                const gymBefore=await snapshot();
+                assert.deepEqual(gymBefore,copied);
+                await page.setOfflineMode(true);
+                try{
+                    assert.equal(await page.evaluate(()=>navigator.onLine),false);
+                    const section=async key=>{
+                        await page.click('[data-gym-section="'+key+'"]');
+                        await page.waitForFunction(key=>document.querySelector('[data-gym-section="'+key+'"]')?.getAttribute('aria-pressed')==='true'&&
+                            document.querySelector('[data-gym-panel="'+key+'"]')?.hidden===false,{},key);
+                        assert.equal(await page.evaluate(()=>[...document.querySelectorAll('[data-gym-panel]')].filter(el=>!el.hidden&&el.getBoundingClientRect().height>0).length),1);
+                    };
+                    const geometry=[],original=page.viewport();
+                    for(const width of [320,393,840,1280]){
+                        await page.setViewport({...original,width});
+                        const m=await page.evaluate(()=>{
+                            const main=document.querySelector('main'),elements=[...document.querySelectorAll('[data-gym-section]')],buttons=elements.map(e=>e.getBoundingClientRect());
+                            const labelsFit=elements.length===4&&elements.every((el,i)=>{
+                                const range=document.createRange();range.selectNodeContents(el);
+                                const text=[...range.getClientRects()],b=buttons[i];
+                                return text.length>0&&el.scrollWidth<=el.clientWidth+1&&text.every(r=>r.left>=b.left-1&&r.right<=b.right+1&&r.top>=b.top-1&&r.bottom<=b.bottom+1);
+                            });
+                            const select=main.querySelector('[data-gym-select]'),add=main.querySelector('[data-add-gym]'),summary=main.querySelector('[data-gym-selection-summary]');
+                            const bounds=main.getBoundingClientRect(),inside=el=>{const r=el?.getBoundingClientRect();return !!r&&r.left>=bounds.left-1&&r.right<=bounds.right+1};
+                            return {minHeight:Math.min(...buttons.map(r=>r.height)),minWidth:Math.min(...buttons.map(r=>r.width)),labelsFit,
+                                selectionFirst:!!(select.compareDocumentPosition(add)&Node.DOCUMENT_POSITION_FOLLOWING),summaryExact:summary?.dataset.gymSelectionSummary===select.value,
+                                controlsContained:[select,add,summary].every(inside),addHeight:add.querySelector('button').getBoundingClientRect().height,
+                                metricLabelSpace:!!summary&&summary.querySelectorAll('dt').length===3&&[...summary.querySelectorAll('dt')].every(dt=>{const dd=dt.nextElementSibling;return !!dd&&dt.getBoundingClientRect().width>dd.getBoundingClientRect().width&&dd.scrollWidth<=dd.clientWidth+1&&dt.scrollWidth<=dt.clientWidth+1;}),
+                                overflow:main.scrollWidth>main.clientWidth+1||buttons.some(r=>r.right>innerWidth+1||r.left<0)};
+                        });
+                        assert.ok(m.minHeight>=48&&m.minWidth>=48&&!m.overflow&&m.labelsFit&&m.selectionFirst&&m.summaryExact&&m.controlsContained&&m.metricLabelSpace&&m.addHeight>=47.9,JSON.stringify(m));
+                        geometry.push({width,...m});await capture(page,route+'-gym-sections-'+width);
+                    }
+                    await page.setViewport(original);
+                    await page.type('[data-add-gym] input[name="gymName"]','Offline section fixture gym');
+                    await click('Add gym');
+                    await page.waitForFunction(()=>document.querySelector('[data-gym-select]')?.selectedOptions[0]?.textContent==='Offline section fixture gym');
+                    assert.ok(await page.$eval('[data-gym-selection-summary]',el=>el.textContent.includes('Offline section fixture gym')&&[...el.querySelectorAll('dd')].every(d=>d.textContent==='0')));
+                    await section('loads');
+                    await page.type('[data-add-stock] input[name="stockName"]','Offline verified bar');
+                    await page.select('[data-add-stock] select[name="stockKind"]','barbell');
+                    await section('machines');await section('details');await section('loads');
+                    assert.equal(await page.$eval('[data-add-stock] input[name="stockName"]',el=>el.value),'Offline verified bar');
+                    assert.equal(await page.$eval('[data-add-stock] select[name="stockKind"]',el=>el.value),'barbell');
+                    await click('Add inventory');await visible('[data-stock-editor]');
+                    assert.ok(await page.$eval('[data-stock-editor] summary',el=>el.classList.contains('wpb-ui-disclosure-summary')&&el.getBoundingClientRect().height>=47.9));
+                    await section('details');await section('loads');
+                    assert.ok(await page.$('[data-gym-unsaved]'));assert.deepEqual(await snapshot(),gymBefore);
+                    await page.evaluate(()=>{window.__gymDraftPreparation=document.querySelector('[data-gym-preparation]');window.__gymDraftStock=document.querySelector('[data-stock-editor]');});
+                    await click('Review gym changes');await visible('[data-gym-review]');
+                    assert.deepEqual(await snapshot(),gymBefore);
+                    const reviewGeometry=[];
+                    for(const width of [320,393,840,1280]){
+                        await page.setViewport({...original,width,height:width>=840?900:852});
+                        const m=await page.$eval('[data-gym-review]',async el=>{
+                            await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+                            const prep=document.querySelector('[data-gym-preparation]'),bounds=el.getBoundingClientRect(),buttons=[...el.querySelectorAll(':scope > button')];
+                            return {focused:prep===window.__gymDraftPreparation&&prep.hidden&&getComputedStyle(prep).display==='none',sameStock:window.__gymDraftStock===prep.querySelector('[data-stock-editor]'),noCompetingAction:prep.querySelector('button')?.getClientRects().length===0,
+                                exactSummary:el.textContent.includes('Your equipment update')&&el.textContent.includes('Default gym'),actions:buttons.length,
+                                minHeight:Math.min(...buttons.map(b=>b.getBoundingClientRect().height)),
+                                contained:buttons.every(b=>{const r=b.getBoundingClientRect();return r.left>=bounds.left-1&&r.right<=bounds.right+1;}),
+                                overflow:el.scrollWidth>el.clientWidth+1};
+                        });
+                        assert.ok(m.focused&&m.sameStock&&m.noCompetingAction&&m.exactSummary&&m.actions===2&&m.minHeight>=47.9&&m.contained&&!m.overflow,JSON.stringify(m));
+                        reviewGeometry.push({width,...m});await capture(page,route+'-gym-focused-review-'+width);
+                    }
+                    await page.setViewport(original);
+                    await click('Cancel gym review');await page.waitForSelector('[data-gym-review]',{hidden:true});
+                    await page.waitForFunction(()=>!document.querySelector('[data-gym-preparation]')?.hidden);
+                    assert.ok(await page.evaluate(()=>{const same=window.__gymDraftPreparation===document.querySelector('[data-gym-preparation]')&&window.__gymDraftStock===document.querySelector('[data-stock-editor]');delete window.__gymDraftPreparation;delete window.__gymDraftStock;return same;}));
+                    assert.deepEqual(await snapshot(),gymBefore);assert.ok(await page.$('[data-gym-unsaved]'));
+                    console.log('M3E_GYM_FOCUSED_REVIEW',JSON.stringify({actual:true,geometry:reviewGeometry,sameDraft:true,cancel:true,immutable:true}));
+                    await click('Review gym changes');await visible('[data-gym-review]');
+                    await click('Apply reviewed gym changes');await page.waitForSelector('[data-gym-review]',{hidden:true});
+                    await page.waitForFunction(()=>document.querySelector('main')?.getAttribute('aria-busy')==='false');
+                    const gymAfter=await snapshot(),added=gymAfter.workspace.gymRegistry.gyms.find(g=>g.label==='Offline section fixture gym');
+                    assert.ok(added&&added.stocks.length===1&&added.stocks[0].inventory.kind==='barbell'&&added.stocks[0].inventory.barWeight===45);
+                    assert.equal(gymAfter.workspace.revision,gymBefore.workspace.revision+1);
+                    assert.deepEqual(gymAfter.workspace.plans,gymBefore.workspace.plans);
+                    assert.deepEqual(gymAfter.workspace.finishedWorkouts,gymBefore.workspace.finishedWorkouts);
+                    assert.deepEqual(gymAfter.workspace.coachingReceipts,gymBefore.workspace.coachingReceipts);
+                    assert.deepEqual(gymAfter.workspace.profileEvents,gymBefore.workspace.profileEvents);
+                    assert.equal(gymAfter.raw,gymBefore.raw);assert.equal(gymAfter.fence,gymBefore.fence);
+                    assert.ok(gymBefore.workspace.gymRegistry.gyms.every(g=>gymAfter.workspace.gymRegistry.gyms.some(x=>JSON.stringify(x)===JSON.stringify(g))));
+                    await page.select('[data-gym-select]',added.id);
+                    await section('plates');await page.select('[data-plate-stock]',added.stocks[0].id);
+                    await page.type('[data-plate-target]','45');await click('Calculate plates');await visible('[data-plate-result]');
+                    assert.ok((await page.$eval('[data-plate-result]',el=>el.innerText)).includes('Exact load available'));
+                    assert.ok((await page.$eval('[data-plate-result]',el=>el.innerText)).includes('45 lb'));
+                    assert.deepEqual(await snapshot(),gymAfter);
+                    console.log('M3E_GYM_SECTIONS_ACCEPTANCE',JSON.stringify({sections:['details','loads','machines','plates'],geometry,oneVisible:true,formDraftRetained:true,cancel:true,reviewedCommit:true,offline:true,plateReadOnly:true,historyUnchanged:true}));
+                }finally{await page.setOfflineMode(false);}
+
+                // Read exact incumbent note/setup, stage a new note without
+                // writing, discard, then save via the existing note journal.
+                await navigate(page,'Exercises');
+                await page.waitForSelector('.wpb-library [data-exercise-id]',{timeout:30000});
+                await page.evaluate(id=>[...document.querySelectorAll('.wpb-library [data-exercise-id]')].find(el=>el.dataset.exerciseId===id).click(),exerciseId);
+                const notesBefore=await snapshot();
+                await click('Load exercise notes');await visible('[data-archived-exercise-note]');
+                const originalNote=JSON.parse(raw).exNotes[exerciseId];
+                assert.ok((await page.$eval('[data-archived-exercise-note]',el=>el.textContent)).includes(originalNote));
+                assert.ok((await page.$eval('[data-archived-exercise-note]',el=>el.textContent)).includes('Unmapped original'));
+                assert.deepEqual(await snapshot(),notesBefore);
+                await click('Copy original pinned note to draft');await visible('[data-archived-note-draft]');
+                assert.equal(await page.$eval('[data-library-exercise-notes] [data-note-form="new"] textarea',el=>el.value),originalNote);
+                assert.equal(await page.$eval('[data-library-exercise-notes] [data-note-form="new"] input[name="pinned"]',el=>el.checked),true);
+                assert.deepEqual(await snapshot(),notesBefore);
+                await click('Discard copied note draft');await page.waitForSelector('[data-archived-note-draft]',{hidden:true});
+                assert.deepEqual(await snapshot(),notesBefore);
+                await click('Copy original pinned note to draft');await visible('[data-archived-note-draft]');
+                await click('Save note');await visible('[data-library-saved-note]');
+                await page.waitForFunction(()=>document.querySelector('main')?.getAttribute('aria-busy')==='false');
+                const notesAfter=await snapshot(),newNote=notesAfter.workspace.trainingNotes.at(-1);
+                assert.deepEqual(newNote.scope,{kind:'exercise',exerciseId});assert.equal(newNote.text,originalNote);assert.equal(newNote.pinned,true);
+                assert.equal(notesAfter.workspace.revision,notesBefore.workspace.revision+1);
+                const protectNotes=({revision,trainingNotes,trainingNoteJournal,...rest})=>rest;
+                assert.deepEqual(protectNotes(notesAfter.workspace),protectNotes(notesBefore.workspace));
+                assert.equal(notesAfter.raw,notesBefore.raw);assert.equal(notesAfter.fence,notesBefore.fence);
+                await page.goto(origin+'/startup/index.html',{waitUntil:'load'});await visible('[data-rewrite-app-shell]');
+                await page.waitForFunction(()=>document.querySelector('[data-rewrite-page]')?.getAttribute('aria-busy')==='false',{timeout:30000});
+                assert.deepEqual(await snapshot(),notesAfter);
+                await navigate(page,'Exercises');await page.waitForSelector('.wpb-library [data-exercise-id]',{timeout:30000});
+                await page.evaluate(id=>[...document.querySelectorAll('.wpb-library [data-exercise-id]')].find(el=>el.dataset.exerciseId===id).click(),exerciseId);
+                await click('Load exercise notes');await visible('[data-library-saved-note]');
+                assert.ok((await page.$eval('[data-library-saved-note]',el=>el.textContent)).includes(originalNote));
+                assert.deepEqual(await snapshot(),notesAfter);
+                console.log('M3E_ARCHIVED_PINNED_NOTE_COPY',JSON.stringify({exactSource:true,setupReferenceOnly:true,draft:true,discard:true,newPinnedNote:true,coldReplay:true,sourceUnchanged:true,protectedWorkspace:true}));
+
+                await navigate(page,'Data');await click('Review original note inventory');await visible('[data-archived-note-counts]');
+                const noteSource=JSON.parse(raw),expectedNoteIds=new Set([...Object.keys(noteSource.exNotes),...Object.keys(noteSource.exSetup)]);
+                const noteCounts=await page.$eval('[data-archived-note-counts]',el=>({...el.dataset}));
+                assert.equal(Number(noteCounts.countTotal),expectedNoteIds.size);assert.equal(Number(noteCounts.countUnmatched),1);
+                assert.equal(Number(noteCounts.countNotes),Object.keys(noteSource.exNotes).length);assert.equal(Number(noteCounts.countSetup),Object.keys(noteSource.exSetup).length);
+                await page.select('[data-archived-note-filter]','unmatched');await click('Apply original note filters');
+                await page.waitForFunction(()=>document.querySelector('[data-archived-note-total]')?.dataset.archivedNoteTotal==='1'&&document.querySelector('main')?.getAttribute('aria-busy')==='false');
+                const retired='[data-archived-note-row="retired-original-exercise"]';
+                await page.click(retired+' summary');
+                assert.ok((await page.$eval(retired,el=>el.innerText)).includes('Keep this original cue'));
+                assert.ok((await page.$eval(retired,el=>el.innerText)).includes('Original retired setup'));
+                assert.equal(await page.$eval(retired+' [data-note-link-target]',el=>el.value),'','unmatched notes require explicit target selection');
+                assert.equal(await page.evaluate(selector=>[...document.querySelectorAll(selector+' button')].find(b=>b.textContent==='Review reference link')?.disabled,retired),true,'unmatched notes cannot be silently assigned');
+                assert.deepEqual(await snapshot(),notesAfter);
+                await page.select('[data-archived-note-filter]','matched');
+                await page.type('[data-archived-note-query]',exerciseId);await click('Apply original note filters');
+                await page.waitForFunction(id=>document.querySelector('[data-archived-note-row="'+id+'"]')&&document.querySelector('main')?.getAttribute('aria-busy')==='false',{},exerciseId);
+                await page.evaluate(id=>document.querySelector('[data-archived-note-row="'+id+'"]').open=true,exerciseId);
+                await click('Open exact exercise notes');await visible('[data-library-saved-note]');
+                assert.deepEqual(await snapshot(),notesAfter);
+                console.log('M3E_ARCHIVED_NOTE_INVENTORY',JSON.stringify({exactCounts:true,unmatchedVisible:true,unmatchedAssignmentRefused:true,matchedNavigation:true,sourceUnchanged:true}));
+                await visible('[data-copy-original-setup]');await click('Copy original setup to draft');await visible('[data-setup-draft]');
+                const originalSetup=Object.entries(noteSource.exSetup[exerciseId]).map(([key,value])=>({key,value}));
+                assert.deepEqual(await page.evaluate(()=>Array.from(document.querySelectorAll('[data-setup-field]'),el=>({key:el.querySelectorAll('input')[0].value,value:el.querySelectorAll('input')[1].value}))),originalSetup);
+                await click('Review setup cues');await visible('[data-setup-review]');assert.deepEqual(await snapshot(),notesAfter);
+                await click('Cancel setup review');await page.waitForSelector('[data-setup-review]',{hidden:true});
+                await click('Discard setup draft');assert.deepEqual(await snapshot(),notesAfter);
+                await click('Copy original setup to draft');await click('Review setup cues');await visible('[data-setup-review]');
+                await click('Confirm setup cues');await page.waitForFunction(()=>document.querySelector('main')?.getAttribute('aria-busy')==='false'&&!document.querySelector('[data-setup-review]'));
+                const setupSaved=await snapshot(),setupEvent=setupSaved.workspace.profileEvents.at(-1);
+                assert.equal(setupEvent.type,'exercise_setup');assert.deepEqual(setupEvent.value,{exerciseId,fields:originalSetup});
+                const protectedSetup=({revision,profileEvents,...rest})=>rest;
+                assert.deepEqual(protectedSetup(setupSaved.workspace),protectedSetup(notesAfter.workspace));
+                assert.equal(setupSaved.raw,notesAfter.raw);assert.equal(setupSaved.fence,notesAfter.fence);
+                await page.goto(origin+'/startup/index.html',{waitUntil:'load'});await visible('[data-rewrite-app-shell]');
+                await page.waitForFunction(()=>document.querySelector('[data-rewrite-page]')?.getAttribute('aria-busy')==='false',{timeout:30000});
+                assert.deepEqual(await snapshot(),setupSaved);
+                await navigate(page,'Exercises');await page.waitForSelector('.wpb-library [data-exercise-id]',{timeout:30000});
+                await page.evaluate(id=>[...document.querySelectorAll('.wpb-library [data-exercise-id]')].find(el=>el.dataset.exerciseId===id).click(),exerciseId);
+                await visible('[data-saved-exercise-setup]');
+                assert.deepEqual(await page.evaluate(()=>Array.from(document.querySelectorAll('[data-saved-exercise-setup] div'),el=>({key:el.querySelector('dt').textContent,value:el.querySelector('dd').textContent}))),originalSetup);
+                assert.deepEqual(await snapshot(),setupSaved);
+                console.log('M3E_EXERCISE_SETUP_CUES',JSON.stringify({exactOriginalFields:true,review:true,cancel:true,discard:true,confirmed:true,coldReplay:true,protectedWorkspace:true,sourceUnchanged:true}));
+
+                // Explicitly link the retired reference only after a reviewed
+                // target choice. Original IDs, notes, equipment and actuals
+                // must remain byte-identical.
+                await navigate(page,'Data');await click('Review original note inventory');await visible('[data-archived-note-counts]');
+                await page.select('[data-archived-note-filter]','unmatched');await click('Apply original note filters');
+                await page.waitForFunction(()=>document.querySelector('[data-archived-note-total]')?.dataset.archivedNoteTotal==='1'&&document.querySelector('main')?.getAttribute('aria-busy')==='false');
+                await page.click(retired+' summary');await page.select(retired+' [data-note-link-target]',exerciseId);
+                await click('Review reference link');await visible('[data-note-link-review]');assert.deepEqual(await snapshot(),setupSaved);
+                await click('Cancel reference link');await page.waitForSelector('[data-note-link-review]',{hidden:true});assert.deepEqual(await snapshot(),setupSaved);
+                await click('Review reference link');await visible('[data-note-link-review]');await click('Confirm reference link');
+                await page.waitForFunction(()=>document.querySelector('main')?.getAttribute('aria-busy')==='false'&&!document.querySelector('[data-note-link-review]'));
+                const linkSaved=await snapshot(),linkEvent=linkSaved.workspace.profileEvents.at(-1);
+                assert.equal(linkEvent.type,'legacy_note_link');assert.equal(linkEvent.value.sourceExerciseId,'retired-original-exercise');assert.equal(linkEvent.value.targetExerciseId,exerciseId);
+                assert.equal(linkSaved.workspace.revision,setupSaved.workspace.revision+1);assert.deepEqual(protectedSetup(linkSaved.workspace),protectedSetup(setupSaved.workspace));
+                assert.equal(linkSaved.raw,setupSaved.raw);assert.equal(linkSaved.fence,setupSaved.fence);
+                await page.goto(origin+'/startup/index.html',{waitUntil:'load'});await visible('[data-rewrite-app-shell]');
+                await page.waitForFunction(()=>document.querySelector('[data-rewrite-page]')?.getAttribute('aria-busy')==='false',{timeout:30000});
+                assert.deepEqual(await snapshot(),linkSaved);
+                await navigate(page,'Exercises');await page.waitForSelector('.wpb-library [data-exercise-id]',{timeout:30000});
+                await page.evaluate(id=>[...document.querySelectorAll('.wpb-library [data-exercise-id]')].find(el=>el.dataset.exerciseId===id).click(),exerciseId);
+                await click('Load exercise notes');await visible('[data-linked-original-note="retired-original-exercise"]');
+                assert.ok((await page.$eval('[data-linked-original-note="retired-original-exercise"]',el=>el.textContent)).includes('Keep this original cue'));
+                assert.deepEqual(await snapshot(),linkSaved);
+                await navigate(page,'Data');await click('Review original note inventory');await visible('[data-archived-note-counts]');
+                await page.select('[data-archived-note-filter]','unmatched');await click('Apply original note filters');
+                await page.waitForFunction(()=>document.querySelector('[data-linked-target]')&&document.querySelector('main')?.getAttribute('aria-busy')==='false');
+                await page.click(retired+' summary');await click('Review removal of reference link');await visible('[data-note-link-review]');assert.deepEqual(await snapshot(),linkSaved);
+                await click('Confirm reference link');await page.waitForFunction(()=>document.querySelector('main')?.getAttribute('aria-busy')==='false'&&!document.querySelector('[data-note-link-review]'));
+                const unlinked=await snapshot(),unlink=unlinked.workspace.profileEvents.at(-1);
+                assert.equal(unlink.previousEventId,linkEvent.id);assert.equal(unlink.value.targetExerciseId,null);
+                assert.deepEqual(protectedSetup(unlinked.workspace),protectedSetup(linkSaved.workspace));assert.equal(unlinked.raw,linkSaved.raw);
+                await navigate(page,'Exercises');await page.waitForSelector('.wpb-library [data-exercise-id]',{timeout:30000});
+                await page.evaluate(id=>[...document.querySelectorAll('.wpb-library [data-exercise-id]')].find(el=>el.dataset.exerciseId===id).click(),exerciseId);
+                await click('Load exercise notes');await visible('[data-library-saved-note]');assert.equal(await page.$('[data-linked-original-note="retired-original-exercise"]'),null);
+                assert.deepEqual(await snapshot(),unlinked);
+                console.log('M3E_LEGACY_NOTE_LINK',JSON.stringify({explicitTarget:true,review:true,cancel:true,confirmed:true,exactSource:true,coldReplay:true,removed:true,lineage:true,referenceOnly:true,protectedWorkspace:true}));
+
+                // The original records are actual migrated archive bytes, not
+                // fixtures inserted into replacement-engine performance.
+                const archiveBefore=await snapshot();
+                const verified=archiveBefore.workspace.finishedWorkouts.find(x=>x.workoutId===receipt.workoutId);
+                assert.ok(verified);assert.equal(JSON.parse(raw).history.length,4);
+                await navigate(page,'History');await visible('[data-training-history]');
+                const archiveSelect='[data-archive-program-filter]',exerciseSelect='[data-history-exercise-filter]';
+                const settled=()=>page.waitForFunction(()=>document.querySelector('main')?.getAttribute('aria-busy')==='false'&&!!document.querySelector('[data-training-history]'),{timeout:30000});
+                await settled();
+                const archiveRows=()=>page.evaluate(()=>[...document.querySelectorAll('[data-archived-history-ordinal]')].map(el=>Number(el.dataset.archivedHistoryOrdinal)));
+                const verifiedRows=()=>page.evaluate(()=>[...document.querySelectorAll('[data-history-row]')].map(el=>el.dataset.historyRow));
+                const chooseArchive=async(id,ordinals)=>{
+                    await page.select(archiveSelect,id);
+                    await page.waitForFunction((id,ordinals)=>document.querySelector('main')?.getAttribute('aria-busy')==='false'&&document.querySelector('[data-archive-program-filter]')?.value===id&&JSON.stringify([...document.querySelectorAll('[data-archived-history-ordinal]')].map(el=>Number(el.dataset.archivedHistoryOrdinal)))===JSON.stringify(ordinals),{timeout:30000},id,ordinals);
+                    assert.deepEqual(await verifiedRows(),verified.rows.map(r=>r.id));
+                };
+                assert.deepEqual(await archiveRows(),[0,1,2,3]);
+                const coverage=()=>page.evaluate(()=>Object.fromEntries([...document.querySelectorAll('[data-archive-coverage-kind]')].map(el=>[el.dataset.archiveCoverageKind,Number(el.dataset.archiveCoverageCount)])));
+                const expectedCoverage={savedSource:0,deletedOrUnknownSource:4,ambiguousSource:0,withoutUsableProgramId:1};
+                assert.deepEqual(await coverage(),expectedCoverage);
+                assert.ok((await page.$eval('[data-archived-history-ordinal="1"]',el=>el.innerText)).includes('Not recorded'));
+                assert.deepEqual(await page.$eval(archiveSelect,el=>[...el.options].map(o=>o.value)),['','deleted-program','other-deleted-program']);
+                await chooseArchive('other-deleted-program',[3]);
+                await chooseArchive('deleted-program',[0,2]);
+                assert.deepEqual(await coverage(),expectedCoverage,'source coverage is archive-wide, not current filtered page');
+                await page.select(exerciseSelect,exerciseId);await click('Apply history filters');await settled();
+                await page.waitForFunction(id=>document.querySelector('[data-history-exercise-filter]')?.value===id&&document.querySelector('[data-history-match-count]')?.dataset.historyMatchCount==='1'&&document.querySelector('main')?.getAttribute('aria-busy')==='false',{timeout:30000},exerciseId);
+                assert.equal(await page.$eval(archiveSelect,el=>el.value),'deleted-program');
+                await chooseArchive('',[0,1,2,3]);
+                assert.equal(await page.$eval(exerciseSelect,el=>el.value),exerciseId);
+                await chooseArchive('deleted-program',[0,2]);
+                assert.deepEqual(await snapshot(),archiveBefore,'both filter queries and clearing archive are read-only');
+                const row=verified.rows.find(r=>r.kind==='working'&&r.status==='performed');
+                const reps=row.actual.reps===100?99:row.actual.reps+1;
+                await page.evaluate((rowId,reps)=>{
+                    const form=[...document.querySelectorAll('[data-history-edit]')].find(el=>el.dataset.historyEdit===rowId);
+                    if(!form)throw Error('Missing actual correction editor');
+                    for(let el=form.parentElement;el;el=el.parentElement)if(el.tagName==='DETAILS')el.open=true;
+                    form.elements.namedItem('reps').value=String(reps);
+                    form.requestSubmit();
+                },row.id,reps);
+                await visible('[data-history-correction-review]');
+                assert.deepEqual(await snapshot(),archiveBefore,'review does not write history or archive');
+                await click('Cancel correction');await page.waitForSelector('[data-history-correction-review]',{hidden:true});await settled();
+                assert.deepEqual(await snapshot(),archiveBefore,'cancel preserves all workspace bytes');
+                await page.evaluate(rowId=>[...document.querySelectorAll('[data-history-edit]')].find(el=>el.dataset.historyEdit===rowId).requestSubmit(),row.id);
+                await visible('[data-history-correction-review]');await click('Apply reviewed correction');
+                await page.waitForSelector('[data-history-correction-review]',{hidden:true});await settled();
+                const after=await snapshot(),actual=after.workspace.finishedWorkouts.find(x=>x.workoutId===verified.workoutId);
+                assert.equal(after.workspace.revision,archiveBefore.workspace.revision+1);
+                assert.equal(actual.rows.find(r=>r.id===row.id).actual.reps,reps);
+                assert.deepEqual(actual.issuance,verified.issuance);assert.deepEqual(actual.events.slice(0,-1),verified.events);
+                assert.deepEqual(after.workspace.legacyLibraryStage,archiveBefore.workspace.legacyLibraryStage);
+                assert.deepEqual(after.workspace.plans,archiveBefore.workspace.plans);
+                assert.deepEqual(after.workspace.gymRegistry,archiveBefore.workspace.gymRegistry);
+                assert.deepEqual(after.workspace.profileEvents,archiveBefore.workspace.profileEvents);
+                assert.equal(after.raw,raw);assert.equal(after.fence,archiveBefore.fence);
+                assert.equal(await page.$eval(archiveSelect,el=>el.value),'deleted-program');
+                assert.equal(await page.$eval(exerciseSelect,el=>el.value),exerciseId);
+                assert.deepEqual(await archiveRows(),[0,2]);
+                assert.deepEqual(await verifiedRows(),verified.rows.map(r=>r.id));
+                // Open the real completed-workout notes destination and return
+                // through its public Back control. Both independent applied
+                // queries must be re-read without touching the archive.
+                await click('Notes and feedback');await visible('[data-workout-notes]');
+                await page.waitForFunction(()=>document.querySelector('main')?.getAttribute('aria-busy')==='false',{timeout:30000});
+                await click('Back to history');await visible('[data-training-history]');await settled();
+                assert.equal(await page.$eval(archiveSelect,el=>el.value),'deleted-program');
+                assert.equal(await page.$eval(exerciseSelect,el=>el.value),exerciseId);
+                assert.deepEqual(await archiveRows(),[0,2]);
+                assert.deepEqual(await verifiedRows(),verified.rows.map(r=>r.id));
+                assert.deepEqual(await snapshot(),after,'notes round-trip retains both queries without writing');
+                await navigate(page,'Profile');await navigate(page,'History');await visible('[data-training-history]');await settled();
+                assert.equal(await page.$eval(archiveSelect,el=>el.value),'deleted-program');
+                assert.equal(await page.$eval(exerciseSelect,el=>el.value),exerciseId);
+                assert.deepEqual(await archiveRows(),[0,2]);
+                assert.deepEqual(await verifiedRows(),verified.rows.map(r=>r.id));
+                assert.deepEqual(await snapshot(),after,'root navigation retains both queries without writing');
+                assert.deepEqual(await coverage(),expectedCoverage,'original coverage survives correction and navigation');
+                console.log('M3E_ARCHIVE_SOURCE_COVERAGE',JSON.stringify({counts:expectedCoverage,independentFilter:true,correctionRetained:true,readOnly:true}));
+                console.log('M3E_HISTORY_ROUTE_CONTINUITY',JSON.stringify({notesReturn:true,rootReturn:true,verifiedFilter:true,archiveFilter:true,readOnly:true}));
+                await capture(page,route+'-reference-archive-filter');
+                console.log('M3E_ORIGINAL_ARCHIVE_FILTER',JSON.stringify({deletedReferences:true,missingReference:true,originalOrdinals:true,independentFilters:true,reviewCancel:true,correctionRetained:true,immutableArchive:true,readOnlyFilters:true}));
+                // Bounded actual offline restoration on this already completed,
+                // migrated workout. Unlike a source-only check, exercise the
+                // finalized worker, actual older Blob, mounted notes and
+                // separate safety-copy approval, then cold replay the result.
+                await page.waitForFunction(()=>!!navigator.serviceWorker.controller,{timeout:30000});
+                startupNetworkBlocked=true;
+                try{
+                    await page.setOfflineMode(true);
+                    await page.reload({waitUntil:'load',timeout:30000});
+                    await visible('[data-rewrite-app-shell]');
+                    await page.waitForFunction(()=>document.querySelector('[data-rewrite-page]')?.getAttribute('aria-busy')==='false');
+                    assert.equal(await page.evaluate(()=>!navigator.onLine&&!!navigator.serviceWorker.controller),true);
+                    assert.deepEqual(await snapshot(),after,'offline cold boot retains exact corrected workout and archive');
+                    await navigate(page,'Data');await visible('[data-workspace-backup]');
+                    const passphrase='offline migrated replacement fixture passphrase';
+                    const setPass=async (title,value)=>page.evaluate(({title,value})=>{
+                        const input=[...document.querySelectorAll('[data-workspace-backup] label')].find(l=>l.firstChild?.textContent===title)?.querySelector('input');
+                        if(!input)throw Error('Missing backup input '+title);
+                        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,value);
+                        input.dispatchEvent(new Event('input',{bubbles:true}));
+                    },{title,value});
+                    await setPass('Backup passphrase (12 or more characters)',passphrase);
+                    await click('Prepare encrypted backup');await visible('[data-encrypted-backup-ready] a[download]');
+                    const bytes=await page.$eval('[data-encrypted-backup-ready] a[download]',async e=>(await fetch(e.href)).text());
+                    await navigate(page,'History');await visible('[data-training-history]');
+                    await click('Notes and feedback');await visible('[data-workout-notes]');
+                    const texts=['Offline newer session note A','Offline newer session note B'];
+                    for(const value of texts){
+                        await page.waitForSelector('[data-note-form="new"] textarea:not(:disabled)');
+                        await page.type('[data-note-form="new"] textarea',value);
+                        await page.$eval('[data-note-form="new"]',form=>form.requestSubmit());
+                        await page.waitForFunction(value=>document.querySelector('main')?.getAttribute('aria-busy')==='false'&&[...document.querySelectorAll('[data-saved-note]')].some(e=>e.textContent.includes(value)),{timeout:30000},value);
+                    }
+                    const newer=await snapshot();
+                    assert.equal(newer.workspace.revision,after.workspace.revision+2);
+                    assert.equal(newer.workspace.trainingNotes.length,(after.workspace.trainingNotes??[]).length+2);
+                    assert.deepEqual(newer.workspace.finishedWorkouts,after.workspace.finishedWorkouts);
+                    await navigate(page,'Data');await visible('[data-workspace-backup]');
+                    await page.evaluate(bytes=>{
+                        const input=document.querySelector('[data-workspace-backup] input[type=file]'),transfer=new DataTransfer();
+                        transfer.items.add(new File([bytes],'older-offline-copy.json',{type:'application/json'}));
+                        input.files=transfer.files;input.dispatchEvent(new Event('change',{bubbles:true}));
+                    },bytes);
+                    await page.waitForFunction(()=>document.querySelector('[data-workspace-backup]')?.textContent.includes('Encrypted file loaded locally.'));
+                    await setPass('Passphrase for selected file',passphrase);
+                    await click('Review restore');await visible('[data-restore-impact]');
+                    const impact=await page.$eval('[data-restore-impact]',e=>{
+                        const notes=e.querySelector('[data-restore-impact-row="trainingNotes"]'),workouts=e.querySelector('[data-restore-impact-row="finishedWorkouts"]');
+                        return {newerNotes:Number(notes.querySelector('[data-restore-impact-current]')?.dataset.restoreImpactCurrent),
+                            backupNotes:notes.querySelector('[data-restore-impact-replacement]')?.dataset.restoreImpactReplacement??null,
+                            identicalWorkouts:Number(workouts.querySelector('[data-restore-impact-identical]')?.dataset.restoreImpactIdentical),
+                            lostWorkouts:workouts.querySelector('[data-restore-impact-current]')?.dataset.restoreImpactCurrent??null};
+                    });
+                    assert.deepEqual(impact,{newerNotes:2,backupNotes:null,identicalWorkouts:after.workspace.finishedWorkouts.length,lostWorkouts:null});
+                    assert.equal(await page.$eval('[data-restore-review]',e=>[...e.querySelectorAll('button')].find(b=>b.textContent==='Replace workspace with reviewed backup').disabled),true);
+                    assert.deepEqual(await snapshot(),newer,'offline impact review cannot write');
+                    await page.$eval('[data-restore-impact-row="trainingNotes"]',e=>e.scrollIntoView({block:'center',behavior:'instant'}));
+                    await capture(page,'offline-migrated-newer-notes-impact');
+                    await setPass('Safety-copy passphrase (12 or more characters)',passphrase);
+                    await click('Prepare current safety copy');await visible('[data-restore-review] a[download]');
+                    assert.ok((await page.$eval('[data-restore-review] a[download]',async e=>(await fetch(e.href)).text())).length>0);
+                    await page.click('[data-restore-review] a[download]');
+                    await page.waitForSelector('[data-restore-review] input[type=checkbox]:not(:disabled)');
+                    await page.click('[data-restore-review] input[type=checkbox]');
+                    await click('Replace workspace with reviewed backup');
+                    await page.waitForFunction(()=>!document.querySelector('[data-workspace-backup]')&&document.querySelector('[data-rewrite-page]')?.getAttribute('aria-busy')==='false',{timeout:30000});
+                    const restored=await snapshot(),expected=structuredClone(after);
+                    expected.workspace.revision=newer.workspace.revision+1;delete expected.workspace.operationUndo;
+                    assert.deepEqual(restored,expected,'actual offline reviewed restore recovers exact earlier records and unchanged original archive');
+                    await page.reload({waitUntil:'load',timeout:30000});await visible('[data-rewrite-app-shell]');
+                    await page.waitForFunction(()=>document.querySelector('[data-rewrite-page]')?.getAttribute('aria-busy')==='false');
+                    assert.deepEqual(await snapshot(),restored,'cold offline replay retains exact restored workspace');
+                    console.log('M3E_OFFLINE_RESTORE_IMPACT',JSON.stringify({actual:true,newerNotes:2,exactWorkouts:true,readOnly:true,safetyCopyRequired:true,chromiumOffline:true,workerControlled:true,actualRestore:true,coldReplay:true,immutableArchive:true}));
+                }finally{await page.setOfflineMode(false);startupNetworkBlocked=false;}
+            }
         }catch(e){
             const diagnostic=await page.evaluate(()=>({url:location.href,text:document.body.innerText.slice(-8000)})).catch(()=>null);
-            console.error('REWRITE_AUTOMATIC_UPGRADE_DIAGNOSTIC',JSON.stringify(diagnostic));throw e;
+            console.error('REWRITE_AUTOMATIC_UPGRADE_DIAGNOSTIC',JSON.stringify({...diagnostic,pageErrors:startupPageErrors}));throw e;
+        }finally{await context.close();}
+    }
+    // Independent actual custom shorter-session journey. Keep its
+    // own IndexedDB context and explicit physical stock.
+    {
+        const context=await browser.createBrowserContext(),page=await context.newPage();
+        await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+        try{
+            await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
+            for(const url of ['/app.css','/modules/rewrite-training.css','/modules/workout-machine-switch.css'])await page.addStyleTag({url});
+            if(screenshotDir)await page.exposeFunction('captureCustomShort',name=>capture(page,name).then(()=>true));
+            const result=await page.evaluate(async()=>{const {runBrowserCustomShortPilot}=await import('/rewrite-engine/browser-custom-short-pilot.mjs');return runBrowserCustomShortPilot();});
+            for(const field of ['actual','registeredStock','namedReview','exactOmissions','readOnlyPreview','coldActive','actualHistory','exactReceipts','fullReturn','coldCompleted','immutable'])assert.equal(result[field],true,'custom short '+field);
+            assert.equal(result.planned,6);assert.equal(result.retained,2);assert.equal(result.load,25);
+            assert.ok(Number.isSafeInteger(result.retainedSeconds)&&result.retainedSeconds<=1200);
+            assert.equal(Object.keys(result).length,15);
+            if(screenshotDir)for(const name of ['custom-short-review','custom-short-logger','custom-short-history','custom-short-full-return']){
+                const png=await readFile(resolve(screenshotDir,name+'.png'));assert.equal(png.subarray(0,8).toString('hex'),'89504e470d0a1a0a',name+' captured');
+            }
+            console.log('M3E_MOUNTED_CUSTOM_SHORT_SESSION',JSON.stringify(result));
+        }finally{await context.close();}
+    }
+    // Separate context: preserve the original custom short acceptance
+    // and exercise configured review-mode readiness without reusing data.
+    {
+        const context=await browser.createBrowserContext(),page=await context.newPage();
+        await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+        try{
+            await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
+            for(const url of ['/app.css','/modules/rewrite-training.css','/modules/workout-machine-switch.css'])await page.addStyleTag({url});
+            if(screenshotDir)await page.exposeFunction('captureCustomShort',name=>capture(page,name).then(()=>true));
+            const markers=new Map();
+            page.on('console',message=>{
+                const match=/^(M3E_MOUNTED_READINESS_PREFERENCES|M3E_MOUNTED_READINESS_REVOCATION) (.+)$/.exec(message.text());
+                if(match){assert.ok(!markers.has(match[1]),'duplicate '+match[1]);markers.set(match[1],JSON.parse(match[2]));}
+            });
+            const result=await page.evaluate(async()=>{const {runBrowserCustomShortPilot}=await import('/rewrite-engine/browser-custom-short-pilot.mjs');return runBrowserCustomShortPilot({readinessMode:true});});
+            assert.deepEqual(markers.get('M3E_MOUNTED_READINESS_PREFERENCES'),{actual:true,publicSettings:true,exactReview:true,readOnly:true,cancel:true,committed:true,recipeUnchanged:true,personalProgramUnchanged:true});
+            assert.deepEqual(markers.get('M3E_MOUNTED_READINESS_REVOCATION'),{actual:true,cancelled:true,staleRefused:true,freshUnchecked:true,freshAccepted:true,immutable:true});
+            for(const [marker,evidence] of markers)console.log(marker,JSON.stringify(evidence));
+            assert.deepEqual(result,{actual:true,readOnly:true,shortAdvice:true,exactSource:true,uncheckedRefused:true,forgedRefused:true,explicitConsent:true,
+                recentMilliSets:2000,plannedMilliSets:6000,combinedMilliSets:8000,fullDose:6,heldLoad:25,coldReplay:true,immutable:true});
+            if(screenshotDir)for(const name of ['readiness-custom-short-review','readiness-custom-short-logger','readiness-custom-short-history','readiness-custom-readiness-setting','readiness-custom-readiness-review','readiness-custom-short-full-return']){
+                const png=await readFile(resolve(screenshotDir,name+'.png'));assert.equal(png.subarray(0,8).toString('hex'),'89504e470d0a1a0a',name+' captured');
+            }
+            console.log('M3E_MOUNTED_CUSTOM_READINESS',JSON.stringify(result));
+        }finally{await context.close();}
+    }
+    // Finite personal programmed rest: independent synthetic workspace,
+    // actual public review, exact undo/reapply and clocked completed sets.
+    {
+        const context=await browser.createBrowserContext(),page=await context.newPage();
+        await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+        try{
+            await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
+            for(const url of ['/app.css','/modules/rewrite-training.css','/modules/workout-machine-switch.css'])await page.addStyleTag({url});
+            if(screenshotDir)await page.exposeFunction('captureCustomShort',name=>capture(page,name).then(()=>true));
+            const result=await page.evaluate(async()=>{const {runBrowserPersonalRestPilot}=await import('/rewrite-engine/browser-personal-rest-pilot.mjs');return runBrowserPersonalRestPilot();});
+            assert.deepEqual(result,{actual:true,publicReview:true,cancel:true,commit:true,undo:true,reapply:true,recipe:true,plannedSets:3,
+                previousRest:90,nextRest:120,addedSeconds:60,exactTimers:2,progressionUnchanged:true,exactReceipts:true,coldReplay:true,immutable:true});
+            if(screenshotDir)for(const name of ['personal-rest-review','personal-rest-timer','personal-rest-history']){
+                const png=await readFile(resolve(screenshotDir,name+'.png'));assert.equal(png.subarray(0,8).toString('hex'),'89504e470d0a1a0a',name+' captured');
+            }
+            console.log('M3E_MOUNTED_PERSONAL_REST',JSON.stringify(result));
+        }finally{await context.close();}
+    }
+    // Independent finite personal order: actual public review and
+    // original mounted logger, six performed rows and two receipts.
+    {
+        const context=await browser.createBrowserContext(),page=await context.newPage();
+        await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+        try{
+            await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
+            for(const url of ['/app.css','/modules/rewrite-training.css','/modules/workout-machine-switch.css'])await page.addStyleTag({url});
+            if(screenshotDir)await page.exposeFunction('captureCustomShort',name=>capture(page,name).then(()=>true));
+            const result=await page.evaluate(async()=>{const {runBrowserPersonalOrderPilot}=await import('/rewrite-engine/browser-personal-order-pilot.mjs');return runBrowserPersonalOrderPilot();});
+            assert.deepEqual(result,{actual:true,publicReview:true,cancel:true,commit:true,undo:true,reapply:true,recipe:true,sets:6,
+                unchangedAudit:true,unchangedOtherWeeks:true,optimize:true,refresh:true,actualOrder:true,receipts:2,coldReplay:true,immutable:true});
+            if(screenshotDir)for(const name of ['personal-order-review','personal-order-logger','personal-order-history']){
+                const png=await readFile(resolve(screenshotDir,name+'.png'));assert.equal(png.subarray(0,8).toString('hex'),'89504e470d0a1a0a',name+' captured');
+            }
+            console.log('M3E_MOUNTED_PERSONAL_ORDER',JSON.stringify(result));
+        }finally{await context.close();}
+    }
+    // Independent composed journey; the separately accepted order and
+    // prescription pilots remain unchanged and independently reported.
+    {
+        const context=await browser.createBrowserContext(),page=await context.newPage();
+        await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+        try{
+            await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
+            for(const url of ['/app.css','/modules/rewrite-training.css','/modules/workout-machine-switch.css'])await page.addStyleTag({url});
+            if(screenshotDir)await page.exposeFunction('captureCustomShort',name=>capture(page,name).then(()=>true));
+            const result=await page.evaluate(async()=>{const {runBrowserPersonalOrderPilot}=await import('/rewrite-engine/browser-personal-order-pilot.mjs');return runBrowserPersonalOrderPilot({combined:true});});
+            assert.deepEqual(result,{actual:true,workouts:2,sets:12,receipts:4,priorReferences:2,exactCatalog:true,methodRetained:true,
+                exactTargets:true,firstOrder:true,secondOrder:true,publicReview:true,staleRefused:true,optimize:true,refresh:true,
+                exactTimer:true,history:true,coldReplay:true,immutable:true});
+            if(screenshotDir)for(const name of ['combined-personal-order-review','combined-personal-order-logger','combined-personal-order-history',
+                'combined-prescription-review','combined-prescription-start','combined-prescription-logger','combined-prescription-history']){
+                const png=await readFile(resolve(screenshotDir,name+'.png'));assert.equal(png.subarray(0,8).toString('hex'),'89504e470d0a1a0a',name+' captured');
+            }
+            console.log('M3E_MOUNTED_PERSONAL_ORDER_THEN_PRESCRIPTION',JSON.stringify(result));
+        }finally{await context.close();}
+    }
+    // Separate same-week prescription-then-order journey, never replace
+    // the original order or cross-week composed acceptance contexts.
+    {
+        const context=await browser.createBrowserContext(),page=await context.newPage();
+        await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+        try{
+            await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
+            for(const url of ['/app.css','/modules/rewrite-training.css','/modules/workout-machine-switch.css'])await page.addStyleTag({url});
+            if(screenshotDir)await page.exposeFunction('captureCustomShort',name=>capture(page,name).then(()=>true));
+            const result=await page.evaluate(async()=>{const {runBrowserPersonalOrderPilot}=await import('/rewrite-engine/browser-personal-order-pilot.mjs');return runBrowserPersonalOrderPilot({combined:true,sameWeek:true});});
+            assert.deepEqual(result,{actual:true,workouts:2,sets:12,receipts:4,priorReferences:2,exactCatalog:true,methodRetained:true,
+                exactTargets:true,firstOrder:true,secondOrder:true,publicReview:true,staleRefused:true,optimize:true,refresh:true,
+                exactTimer:true,history:true,coldReplay:true,immutable:true,exactAuthoredRow:true,orderCancelled:true,orderUndo:true,orderReapply:true});
+            if(screenshotDir)for(const name of ['same-week-personal-order-review','same-week-personal-order-logger','same-week-personal-order-history',
+                'same-week-prescription-review','same-week-order-review','same-week-prescription-start','same-week-prescription-logger','same-week-prescription-history']){
+                const png=await readFile(resolve(screenshotDir,name+'.png'));assert.equal(png.subarray(0,8).toString('hex'),'89504e470d0a1a0a',name+' captured');
+            }
+            console.log('M3E_MOUNTED_PERSONAL_PRESCRIPTION_THEN_ORDER',JSON.stringify(result));
+        }finally{await context.close();}
+    }
+    // Actual finite personal prescription: existing registered stock,
+    // exact public review and engine-managed progression from real history.
+    {
+        const context=await browser.createBrowserContext(),page=await context.newPage();
+        await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+        try{
+            await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
+            for(const url of ['/app.css','/modules/rewrite-training.css','/modules/workout-machine-switch.css'])await page.addStyleTag({url});
+            if(screenshotDir)await page.exposeFunction('captureCustomShort',name=>capture(page,name).then(()=>true));
+            const result=await page.evaluate(async()=>{const {runBrowserPersonalPrescriptionPilot}=await import('/rewrite-engine/browser-personal-prescription-pilot.mjs');return runBrowserPersonalPrescriptionPilot();});
+            assert.deepEqual(result,{actual:true,publicReview:true,cancel:true,staleRefused:true,commit:true,undo:true,reapply:true,recipe:true,sets:3,
+                unchangedAudit:true,optimize:true,refresh:true,progressionReference:true,exactTargets:true,exactReceipts:true,coldReplay:true,immutable:true});
+            if(screenshotDir)for(const name of ['personal-prescription-review','personal-prescription-start','personal-prescription-logger','personal-prescription-history']){
+                const png=await readFile(resolve(screenshotDir,name+'.png'));assert.equal(png.subarray(0,8).toString('hex'),'89504e470d0a1a0a',name+' captured');
+            }
+            console.log('M3E_MOUNTED_PERSONAL_PRESCRIPTION',JSON.stringify(result));
         }finally{await context.close();}
     }
     // Independent real IndexedDB runtime and plan transaction journey.
@@ -280,10 +3536,120 @@ try{
         const context=await browser.createBrowserContext(),page=await context.newPage();
         await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
         await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
-        const result=await page.evaluate(async()=>{const {runBrowserWorkspacePilot}=await import('/rewrite-engine/browser-workspace-pilot.mjs');return runBrowserWorkspacePilot();});
+        let manualReentry=null,feedbackPath=null,amplifierRevocation=null,manualPartials=null,mountedPartials=null,stoppedPartials=null;
+        const averageMarkers=new Map();
+        let lastWorkspaceProgress=Date.now(),lastWorkspaceMarker='workspace-pilot-start';
+        page.on('console',message=>{
+            const checkpoint=/^(M3E_[A-Z0-9_]+)(?: |$)/.exec(message.text());
+            if(checkpoint){
+                lastWorkspaceProgress=Date.now();lastWorkspaceMarker=checkpoint[1];
+                if(['M3E_FULL_WORKSPACE_STEP','M3E_FULL_WORKSPACE_ASSERTIONS'].includes(checkpoint[1]))lastWorkspaceMarker=message.text();
+                console.log('M3E_WORKSPACE_PROGRESS',lastWorkspaceMarker);
+            }
+            if(/^M3E_(MOUNTED_EFFORT_CLOCK_RECOVERY|LIVE_SET_ADDITION|MANUAL_AMPLIFIER_ACCEPTANCE|MANUAL_AMPLIFIER_MOUNTED_REENTRY|MANUAL_AMPLIFIER_FEEDBACK_PATH|MANUAL_AMPLIFIER_CONSENT_REVOCATION|MANUAL_LENGTHENED_PARTIALS|MANUAL_PARTIALS_MOUNTED_HISTORY|MANUAL_PARTIALS_STOP) /.test(message.text()))console.log(message.text());
+            if(message.text().startsWith('M3E_FULL_WORKSPACE_STEP '))console.log(message.text());
+            const marker=/^(M3E_ATOMIC_LEVEL|M3E_AVERAGE_DRAFT_MOUNTED) (.+)$/.exec(message.text());
+            if(marker){averageMarkers.set(marker[1],JSON.parse(marker[2]));console.log(message.text());}
+            if(message.text().startsWith('M3E_MANUAL_PARTIALS_STOP '))stoppedPartials=JSON.parse(message.text().slice('M3E_MANUAL_PARTIALS_STOP '.length));
+            if(message.text().startsWith('M3E_MANUAL_PARTIALS_MOUNTED_HISTORY '))mountedPartials=JSON.parse(message.text().slice('M3E_MANUAL_PARTIALS_MOUNTED_HISTORY '.length));
+            if(message.text().startsWith('M3E_MANUAL_LENGTHENED_PARTIALS '))manualPartials=JSON.parse(message.text().slice('M3E_MANUAL_LENGTHENED_PARTIALS '.length));
+            if(message.text().startsWith('M3E_MANUAL_AMPLIFIER_CONSENT_REVOCATION '))amplifierRevocation=JSON.parse(message.text().slice('M3E_MANUAL_AMPLIFIER_CONSENT_REVOCATION '.length));
+            if(message.text().startsWith('M3E_MANUAL_AMPLIFIER_FEEDBACK_PATH '))feedbackPath=JSON.parse(message.text().slice('M3E_MANUAL_AMPLIFIER_FEEDBACK_PATH '.length));
+            if(message.text().startsWith('M3E_MANUAL_AMPLIFIER_MOUNTED_REENTRY '))manualReentry=JSON.parse(message.text().slice('M3E_MANUAL_AMPLIFIER_MOUNTED_REENTRY '.length));
+        });
+        if(screenshotDir)await page.exposeFunction('captureManualAmplifier',name=>capture(page,name).then(()=>true));
+        // Do not hold one CDP Runtime.callFunctionOn request open for the
+        // entire large mounted suite. The browser still runs the same pilot
+        // and every assertion; only transport and progress diagnostics change.
+        const workspaceStarted=Date.now(),quietLimit=600000,overallLimit=2400000;
+        lastWorkspaceProgress=workspaceStarted;
+        await page.evaluate(()=>{
+            const state=globalThis.__m3eFullWorkspacePilot={status:'running'};
+            void import('/rewrite-engine/browser-workspace-pilot.mjs')
+                .then(m=>m.runBrowserWorkspacePilot())
+                .then(value=>{state.value=value;state.status='complete';},
+                    error=>{state.error=String(error?.stack??error);state.status='failed';});
+        });
+        let result;
+        for(;;){
+            let status;
+            try{status=await page.evaluate(()=>globalThis.__m3eFullWorkspacePilot?.status);}
+            catch(error){throw Error('FULL_WORKSPACE_PROTOCOL_FAILURE after '+lastWorkspaceMarker,{cause:error});}
+            if(status==='complete'){
+                result=await page.evaluate(()=>globalThis.__m3eFullWorkspacePilot.value);
+                break;
+            }
+            if(status==='failed')throw Error(await page.evaluate(()=>globalThis.__m3eFullWorkspacePilot.error));
+            if(status!=='running')throw Error('FULL_WORKSPACE_RESULT_LOST after '+lastWorkspaceMarker);
+            if(Date.now()-lastWorkspaceProgress>quietLimit)throw Error('FULL_WORKSPACE_NO_PROGRESS after '+lastWorkspaceMarker);
+            if(Date.now()-workspaceStarted>overallLimit)throw Error('FULL_WORKSPACE_OVERALL_LIMIT after '+lastWorkspaceMarker);
+            await new Promise(resolve=>setTimeout(resolve,1000));
+        }
+        console.log('M3E_FULL_WORKSPACE_TRANSPORT_COMPLETE',JSON.stringify({elapsedMs:Date.now()-workspaceStarted,lastMarker:lastWorkspaceMarker}));
+        assert.deepEqual(stoppedPartials,{actual:true,directControl:true,accessible:true,skippedReceipt:true,noInventedActual:true,stopHistory:true,coldReplay:true,immutable:true});
+        assert.deepEqual(mountedPartials,{actual:true,styledReview:true,cancelRevoked:true,freshApproval:true,loggerGuidance:true,baseUndoBlocked:true,actualStage:true,exactHistory:true,historyProtocol:true,coldReplay:true,immutable:true});
+        assert.deepEqual(manualPartials,{actual:true,toolbar:true,explicitReview:true,cancel:true,exactFinalLoad:40,stageCount:1,repRange:[4,6],restBeforeSeconds:0,exactRange:true,coldReplay:true,actualReceipt:true,straightSets:3,immutablePrescription:true});
+        assert.deepEqual(amplifierRevocation,{actual:true,heldDialogCancel:true,straightOnlyDialogCancel:true,reentryDialogCancel:true,unmountRevoked:true,staleApprovalRefused:true,freshReviewAccepted:true,immutable:true});
+        assert.deepEqual(feedbackPath,{actual:true,exactDeadline:true,lateRefused:true,heldRowsLocked:true,straightOnlyAtThreeRIR:true,
+            completionShortcut:true,historyShortcut:true,firstMissingFocused:true,partialReport:true,unsavedNotePreserved:true,
+            unchangedSaveDisabled:true,exactHistoryStatus:true,styledReviews:true});
+        assert.deepEqual(manualReentry,{actual:true,workouts:6,heldExposures:2,adverseOrigin:true,unmarkedVisits:2,actualToolbar:true,
+            holdCancel:true,holdConsent:true,toleranceForms:true,reentryDisclosure:true,reentryCancel:true,reentryConsent:true,
+            performedStages:3,exactLineage:true,coldReplay:true,immutable:true});
+        assert.deepEqual(averageMarkers.get('M3E_AVERAGE_DRAFT_MOUNTED'),{actual:true,typedSource:true,readOnlyReview:true,atomic:true,entryDefaults:true,prescribedRepsUnchanged:true,historyUnchanged:true,undo:true});
+        const backupVerification=result.M3E_BACKUP_FILE_VERIFICATION;
+        for(const key of ['actualBlob','wrongPasswordRefused','correctPasswordVerified','tamperRefused','passwordInvalidation','fileInvalidation','noRestoreApproval','immutable'])assert.equal(backupVerification?.[key],true,'backup file verification '+key);
+        console.log('M3E_BACKUP_FILE_VERIFICATION',JSON.stringify(backupVerification));
+        const restoreImpact=result.M3E_RESTORE_REPLACEMENT_COVERAGE;
+        for(const key of ['actualBlob','exactCollections','identicalPlans','noInventedDifferences','safetyCopyRequired','cancel','immutable'])assert.equal(restoreImpact?.[key],true,'restore impact '+key);
+        console.log('M3E_RESTORE_REPLACEMENT_COVERAGE',JSON.stringify(restoreImpact));
+        const revokedConsent=result.M3E_RESTORE_CONSENT_REVOCATION;
+        for(const key of ['exactReview','sessionCancelled','oldApprovalRefused','validSafetyBytes','freshReviewPossible','immutable','passphraseEditRevoked','fileEditRevoked','unmountRevoked'])assert.equal(revokedConsent?.[key],true,'restore consent revocation '+key);
+        console.log('M3E_RESTORE_CONSENT_REVOCATION',JSON.stringify(revokedConsent));
         assert.equal(result.finishedWorkouts,1);assert.equal(result.receipts,2);assert.equal(result.mixedEquipment,true);
         assert.equal(result.clockedWorkoutJourney,true);assert.equal(result.clockedPreview,true);assert.equal(result.restAlertRecovery,true);
+        const interior=result.M3E_INTERIOR_DELOAD_REMOVAL;
+        for(const field of ['actual','exactMapping','unchangedPrescriptions','canonicalRecipe','review','cancel','commit','undo','historyUnchanged','coldReplay','sectionNavigation'])assert.equal(interior?.[field],true,field);
+        assert.equal(interior.removedWeeks,1);assert.equal(interior.retainedWeeks,5);
+        assert.deepEqual(interior.reconstructionOperations,['optimize','refresh']);
+        console.log('M3E_INTERIOR_DELOAD_REMOVAL',JSON.stringify(interior));
         assert.equal(result.legacyUnchanged,true);
+        for(const marker of ['M3E_EXACT_STOCK_STEPPERS','M3E_DURABLE_WORKOUT_DURATION','M3E_SCOPED_BLOCK_COMPARISON','M3E_PENDING_TARGET_EDIT']){
+            assert.ok(result[marker]?.sourceUnchanged===true||marker==='M3E_DURABLE_WORKOUT_DURATION'&&result[marker]?.rowsUnchanged===true,marker);
+            console.log(marker,JSON.stringify(result[marker]));
+        }
+        assert.equal(result.M3E_BUILDER_STRICT_SCHEDULE?.earlyIssueRefused,true);assert.equal(result.M3E_BUILDER_STRICT_SCHEDULE?.draftRetention,true);
+        assert.deepEqual(result.M3E_BUILDER_STRICT_SCHEDULE?.dates,['2026-12-02','2026-12-04','2026-12-06','2026-12-09','2026-12-11','2026-12-13']);
+        console.log('M3E_BUILDER_STRICT_SCHEDULE',JSON.stringify(result.M3E_BUILDER_STRICT_SCHEDULE));
+        const timedCalendar=result.M3E_BUILDER_STRICT_SCHEDULE?.timedCalendarExport;
+        for(const key of ['actualBlob','explicitTime','floatingLocal','exactDuration','optionalAlert','stableIdentity','privacy','alertInvalidation','timeInvalidation','allDayReturn','readOnly'])assert.equal(timedCalendar?.[key],true,'timed calendar '+key);
+        console.log('M3E_TIMED_CALENDAR_EXPORT_ACCEPTANCE',JSON.stringify(timedCalendar));
+        assert.equal(result.M3E_MANUAL_PROGRAM_ORDER?.undo,true);assert.equal(result.M3E_MANUAL_PROGRAM_ORDER?.unchangedDose,true);
+        console.log('M3E_MANUAL_PROGRAM_ORDER',JSON.stringify(result.M3E_MANUAL_PROGRAM_ORDER));
+        assert.equal(result.M3E_MANUAL_PROGRAM_REST?.undo,true);assert.equal(result.M3E_MANUAL_PROGRAM_REST?.unchangedDose,true);
+        console.log('M3E_MANUAL_PROGRAM_REST',JSON.stringify(result.M3E_MANUAL_PROGRAM_REST));
+        assert.equal(result.M3E_MANUAL_PROGRAM_PRESCRIPTION?.undo,true);assert.equal(result.M3E_MANUAL_PROGRAM_PRESCRIPTION?.progressionUnchanged,true);
+        console.log('M3E_MANUAL_PROGRAM_PRESCRIPTION',JSON.stringify(result.M3E_MANUAL_PROGRAM_PRESCRIPTION));
+        assert.equal(result.M3E_PROGRAM_PROGRESSION_METHOD?.undo,true);assert.equal(result.M3E_PROGRAM_PROGRESSION_METHOD?.unchangedDose,true);
+        console.log('M3E_PROGRAM_PROGRESSION_METHOD',JSON.stringify(result.M3E_PROGRAM_PROGRESSION_METHOD));
+        assert.equal(result.M3E_SCOPED_RECONSTRUCTION?.sourceUnchanged,true);assert.equal(result.M3E_SCOPED_RECONSTRUCTION?.invalidRefused,true);
+        console.log('M3E_SCOPED_RECONSTRUCTION',JSON.stringify(result.M3E_SCOPED_RECONSTRUCTION));
+        assert.equal(result.M3E_SCOPED_RECONSTRUCTION?.programSectionNavigation?.focus,true);assert.equal(result.M3E_SCOPED_RECONSTRUCTION?.programSectionNavigation?.readOnly,true);
+        console.log('M3E_PROGRAM_SECTION_NAVIGATION',JSON.stringify(result.M3E_SCOPED_RECONSTRUCTION.programSectionNavigation));
+        assert.equal(result.M3E_WORKOUT_REVIEW_PERMISSIONS?.undo,true);assert.equal(result.M3E_WORKOUT_REVIEW_PERMISSIONS?.recipeUnchanged,true);assert.equal(result.M3E_WORKOUT_REVIEW_PERMISSIONS?.eligibleIssuance,true);
+        console.log('M3E_WORKOUT_REVIEW_PERMISSIONS',JSON.stringify(result.M3E_WORKOUT_REVIEW_PERMISSIONS));
+        assert.equal(result.M3E_LIVE_EXERCISE_ADDITION?.receipt,true);assert.equal(result.M3E_LIVE_EXERCISE_ADDITION?.coldRecovery,true);assert.equal(result.M3E_LIVE_EXERCISE_ADDITION?.planUnchanged,true);
+        console.log('M3E_LIVE_EXERCISE_ADDITION',JSON.stringify(result.M3E_LIVE_EXERCISE_ADDITION));
+        assert.equal(result.M3E_MANUAL_WARMUP_EDIT?.coldRecovery,true);assert.equal(result.M3E_MANUAL_WARMUP_EDIT?.workingRowsUnchanged,true);
+        console.log('M3E_MANUAL_WARMUP_EDIT',JSON.stringify(result.M3E_MANUAL_WARMUP_EDIT));
+        assert.equal(result.M3E_PROFILE_OBSERVATION_CHART?.exactProjection,true);assert.equal(result.M3E_PROFILE_OBSERVATION_CHART?.readOnly,true);
+        console.log('M3E_PROFILE_OBSERVATION_CHART',JSON.stringify(result.M3E_PROFILE_OBSERVATION_CHART));
+        assert.equal(result.M3E_INLINE_PLATE_STRIP?.readOnly,true);assert.equal(result.M3E_INLINE_PLATE_STRIP?.lower,95);assert.equal(result.M3E_INLINE_PLATE_STRIP?.upper,105);
+        console.log('M3E_INLINE_PLATE_STRIP',JSON.stringify(result.M3E_INLINE_PLATE_STRIP));
+        assert.equal(result.M3E_PHYSICAL_PLATE_WORKOUT?.typedDraft,true);assert.equal(result.M3E_PHYSICAL_PLATE_WORKOUT?.calculator,true);assert.equal(result.M3E_PHYSICAL_PLATE_WORKOUT?.readOnly,true);
+        console.log('M3E_PHYSICAL_PLATE_WORKOUT',JSON.stringify(result.M3E_PHYSICAL_PLATE_WORKOUT));
+        assert.equal(result.M3E_WORKOUT_WAKE_LOCK?.visibleReacquire,true);assert.equal(result.M3E_WORKOUT_WAKE_LOCK?.unmount,true);assert.equal(result.M3E_WORKOUT_WAKE_LOCK?.originalStorageUnchanged,true);assert.equal(result.M3E_WORKOUT_WAKE_LOCK?.readOnly,true);
+        console.log('M3E_WORKOUT_WAKE_LOCK',JSON.stringify(result.M3E_WORKOUT_WAKE_LOCK));
         console.log('REWRITE_BROWSER_WORKSPACE',JSON.stringify(result));
         await context.close();
     }
@@ -293,10 +3659,105 @@ try{
         const context=await browser.createBrowserContext(),page=await context.newPage();
         await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
         await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
+        let coachDesignStylesReady=false;
+        await page.exposeFunction('prepareVerifiedOverviewStyles',async()=>{
+            if(!coachDesignStylesReady){
+                for(const url of ['/app.css','/modules/rewrite-training.css','/modules/workout-machine-switch.css'])await page.addStyleTag({url});
+                coachDesignStylesReady=true;
+            }
+            return true;
+        });
+        await page.exposeFunction('setCoachDesignViewport',width=>page.setViewport({width,height:width>=840?900:852,deviceScaleFactor:2,isMobile:true,hasTouch:true}).then(()=>true));
+        await page.exposeFunction('setDefinitiveCompactViewport',(width,height)=>page.setViewport({width,height,deviceScaleFactor:2,isMobile:true,hasTouch:true}).then(()=>true));
+        if(screenshotDir)await page.exposeFunction('captureVerifiedOverview',name=>capture(page,name).then(()=>true));
+        // Retain the original PNG bytes from this isolated Auto Coach fixture
+        // alongside the screenshots, so both export modes can be inspected.
+        if(screenshotDir)await page.exposeFunction('captureRecapFixture',async(kind,full,summary)=>{
+            assert.ok(kind==='workout'||kind==='weekly');
+            for(const [mode,url] of [['detailed',full],['summary',summary]]){
+                const prefix='data:image/png;base64,';
+                assert.ok(url.startsWith(prefix));
+                await writeFile(resolve(screenshotDir,kind+'-recap-'+mode+'.png'),Buffer.from(url.slice(prefix.length),'base64'));
+            }
+        });
+        const featureMarkers=new Map();
+        page.on('console',message=>{
+            const line=message.text(),match=/^(M3E_WORKOUT_RECAP_IMAGE|M3E_WEEKLY_RECAP_IMAGE|M3E_EXERCISE_FORM_REFERENCE|M3E_WORKOUT_RECAP_PRIVACY|M3E_WEEKLY_RECAP_PRIVACY_SHARE|M3E_LINEUP_PAIR_CONTEXT|M3E_PAIR_CONVERSION_MOUNTED|M3E_EXPLICIT_PARTNER_MOUNTED|M3E_PAIR_MODE_GEOMETRY|M3E_GENERAL_PAIR_UNDO_MOUNTED|M3E_ISSUED_PAIR_MOUNTED_UNDO|M3E_UNEQUAL_PAIR_MOUNTED|M3E_CUSTOM_PREPARATION_TIME|M3E_DEFINITIVE_EIGHT_SET_FIT|M3E_COMPACT_NOTES_SAVE|M3E_MOUNTED_TUNING_REST_UNDO) (.+)$/.exec(line);
+            if(match){featureMarkers.set(match[1],JSON.parse(match[2]));console.log(line);}
+        });
         const result=await page.evaluate(async()=>{const {runBrowserAutoCoachPilot}=await import('/rewrite-engine/browser-workspace-pilot.mjs');return runBrowserAutoCoachPilot();});
+        for(const [marker,fields] of Object.entries({M3E_WORKOUT_RECAP_IMAGE:['actual','exactRows','png','discard','readOnly'],
+            M3E_WEEKLY_RECAP_IMAGE:['actual','exactTotals','png','discard','readOnly'],M3E_WORKOUT_RECAP_PRIVACY:['actual','exactSummary','hiddenDetails','actualPng','staleImageInvalidated','defaultRetained','immutable'],M3E_WEEKLY_RECAP_PRIVACY_SHARE:['actual','exactSummary','actualPng','staleImageInvalidated','explicitOnly','exactShareBytes','singleFlight','cancel','failureFallback','unsupportedFallback','defaultRetained','immutable','simulatedShare'],M3E_EXERCISE_FORM_REFERENCE:['actual','exactCatalog','explicitExternal','readOnly']})){
+            for(const field of fields)assert.equal(featureMarkers.get(marker)?.[field],true,marker+' '+field);
+        }
+        assert.deepEqual(featureMarkers.get('M3E_LINEUP_PAIR_CONTEXT'),{sequential:true,alternating:true,scoped:true,touch:true,cancel:true,immutable:true});
+        assert.deepEqual(featureMarkers.get('M3E_PAIR_CONVERSION_MOUNTED'),{actual:true,scoped:true,readOnly:true,cancel:true,atomic:true,reverse:true,exactSchedule:true,immutable:true});
+        assert.deepEqual(featureMarkers.get('M3E_PAIR_MODE_GEOMETRY'),{actual:true,choices:2,touch:true,contained:true,noDefault:true});
+        assert.deepEqual(featureMarkers.get('M3E_GENERAL_PAIR_UNDO_MOUNTED'),{actual:true,review:true,cancel:true,atomic:true,exactGroups:true,exactRows:true,timer:true,issuance:true,history:true,reapply:true});
+        assert.deepEqual(featureMarkers.get('M3E_ISSUED_PAIR_MOUNTED_UNDO'),{actual:true,summary:true,preview:true,cancel:true,localOnly:true,exactRows:true,issuedRetained:true,coldReopen:true,exactUndo:true,orderEnforced:true,history:true});
+        assert.deepEqual(featureMarkers.get('M3E_UNEQUAL_PAIR_MOUNTED'),{actual:true,review:true,explicitMode:true,exactOrder:true,tailRest:true,coldActive:true,receipts:true,coldCompleted:true,history:true});
+        assert.deepEqual(featureMarkers.get('M3E_CUSTOM_PREPARATION_TIME'),{actual:true,engineBounds:true,exactDuration:true,readOnly:true,cancelRetains:true,reopen:true});
+        assert.deepEqual(featureMarkers.get('M3E_COMPACT_NOTES_SAVE'),{actual:true,pinned:true,exactScope:true,activeUnchanged:true,timerUnchanged:true,historyUnchanged:true,returned:true});
+        assert.deepEqual(featureMarkers.get('M3E_MOUNTED_TUNING_REST_UNDO'),{actual:true,keepReadOnly:true,rest:true,target:true,exactRows:true,exactDeadline:true,history:true});
+        const eight=featureMarkers.get('M3E_DEFINITIVE_EIGHT_SET_FIT');
+        for(const field of ['actual','keyboardHeightRetained','readOnly','receiptDose'])assert.equal(eight?.[field],true,field);
+        assert.deepEqual([eight.geometry.width,eight.geometry.height,eight.geometry.rows],[360,640,8]);
+        assert.ok(eight.geometry.heights.every(h=>h>=51&&h<=54)&&eight.geometry.contained&&eight.geometry.nonoverlap&&eight.geometry.touch&&eight.geometry.rest&&eight.geometry.footerInFlow);
+
+        assert.deepEqual(featureMarkers.get('M3E_EXPLICIT_PARTNER_MOUNTED'),{actual:true,scoped:true,nonadjacent:true,readOnly:true,atomic:true,exactOrder:true,undo:true,immutable:true});
         assert.deepEqual(result.weeklySets,[8,8,4,8]);assert.equal(result.finishedWorkouts,4);
-        assert.equal(result.legacyUnchanged,true);console.log('REWRITE_BROWSER_AUTO_COACH',JSON.stringify(result));await context.close();
+        assert.equal(result.legacyUnchanged,true);assert.equal(result.M3E_ARCHIVED_CYCLE_COMPARISON?.writes,0);
+        console.log('M3E_ARCHIVED_CYCLE_COMPARISON',JSON.stringify(result.M3E_ARCHIVED_CYCLE_COMPARISON));
+        assert.equal(result.M3E_HISTORY_CALENDAR?.exerciseFilter?.calendarRetained,true);assert.equal(result.M3E_HISTORY_CALENDAR?.exerciseFilter?.readOnly,true);
+        console.log('M3E_HISTORY_EXERCISE_FILTER',JSON.stringify(result.M3E_HISTORY_CALENDAR.exerciseFilter));
+        assert.equal(result.M3E_FUTURE_EXERCISE_ELIGIBILITY?.sourceUnchanged,true);assert.equal(result.M3E_FUTURE_EXERCISE_ELIGIBILITY?.discard,true);
+        console.log('M3E_FUTURE_EXERCISE_ELIGIBILITY',JSON.stringify(result.M3E_FUTURE_EXERCISE_ELIGIBILITY));
+        const coachNavigation=result.M3E_COACH_SECTION_NAVIGATION;
+        for(const field of ['actionFirst','focus','return','editorRetained','draftRetained','immutable'])assert.equal(coachNavigation?.[field],true,'Coach '+field);
+        assert.deepEqual(coachNavigation.geometry.map(g=>g.width),[320,393,840,1280]);
+        assert.ok(coachNavigation.geometry.every(g=>g.contained&&g.touch&&g.textFit&&!g.overflow&&g.heading==='Coach'));
+        console.log('M3E_COACH_SECTION_NAVIGATION',JSON.stringify(coachNavigation));
+        assert.equal(result.M3E_LIBRARY_PLANNED_DOSE?.sourceUnchanged,true);assert.equal(result.M3E_LIBRARY_PLANNED_DOSE?.navigation,true);
+        assert.equal(result.M3E_LIBRARY_PLANNED_DOSE?.recency?.exactReplay,true);assert.equal(result.M3E_LIBRARY_PLANNED_DOSE?.recency?.retained,true);
+        console.log('M3E_LIBRARY_RECENCY_ACCEPTANCE',JSON.stringify(result.M3E_LIBRARY_PLANNED_DOSE.recency));
+        const exactPerformance=result.M3E_LIBRARY_PLANNED_DOSE.performanceSourceWorkout;
+        for(const field of ['actual','exactWorkout','allRows','exactEquipment','scopeRestored','recordsPreserved','readOnly','exactSetHighlights','directScopeHistory','currentEquipmentLabels'])assert.equal(exactPerformance?.[field],true,field);
+        console.log('M3E_PERFORMANCE_EXACT_HISTORY',JSON.stringify(exactPerformance));
+        const recordSource=result.M3E_LIBRARY_PLANNED_DOSE.performanceRecordSource;
+        for(const field of ['actual','bestSource','allRows','scopeRestored','readOnly'])assert.equal(recordSource?.[field],true,field);
+        assert.ok(recordSource.exactRecordCount>0);assert.equal(recordSource.improvementSource,recordSource.exactImprovementCount>0);
+        console.log('M3E_PERFORMANCE_RECORD_SOURCE',JSON.stringify(recordSource));
+        const completionHistory=result.M3E_LIBRARY_PLANNED_DOSE.completionHistory;
+        for(const field of ['actual','allRows','readOnly','noStaleAnnouncement','savedWorkout','earnedPR','exactEquipment'])assert.equal(completionHistory?.[field],true,field);
+        console.log('M3E_COMPLETION_SOURCE_HISTORY',JSON.stringify(completionHistory));
+        const overview=result.M3E_LIBRARY_PLANNED_DOSE.progressOverview;
+        for(const field of ['actual','exactDays','exactVolumeUnits','exactActuals','exactDuration','readOnly','dayHistory','improvementSource','exactEquipment','allRows','scopeRestored','scopeNavigation','styledCalendar','installedNavigation','actionTouchTargets','exactStreak','strengthShortcut'])assert.equal(overview?.[field],true,field);
+        assert.equal(overview.civilDays,28);assert.ok(overview.workouts>0&&overview.workingSets>0);
+        if(screenshotDir)for(const name of ['verified-progress-week','verified-progress-consistency','verified-progress-improvements','verified-progress-improvement-source']){
+            const png=await readFile(resolve(screenshotDir,name+'.png'));assert.equal(png.subarray(0,8).toString('hex'),'89504e470d0a1a0a',name+' captured');
+        }
+        const comparison=overview.comparisonPresentation;
+        for(const k of ['exact','scoped','source','touch','immutable'])assert.equal(comparison?.[k],true,k);
+        assert.ok(comparison.rows>0);
+        console.log('M3E_PROGRESS_COMPARISON_PRESENTATION',JSON.stringify(comparison));
+        const retention=result.M3E_FUTURE_PHASE_STRATEGY?.customDefinitions?.discoveryRetention;
+        for(const k of ['actual','hiddenInDetail','sameForm','name','base','notes','disclosure','immutable'])assert.equal(retention?.[k],true,k);
+        console.log('M3E_CUSTOM_DEFINITION_DISCOVERY_RETENTION',JSON.stringify(retention));
+        console.log('M3E_VERIFIED_PROGRESS_OVERVIEW',JSON.stringify(overview));
+        assert.equal(result.M3E_EXERCISE_GOAL?.protectedWorkspace,true);assert.equal(result.M3E_EXERCISE_GOAL?.removed,true);
+        console.log('M3E_LIBRARY_PLANNED_DOSE',JSON.stringify(result.M3E_LIBRARY_PLANNED_DOSE));
+        console.log('M3E_EXERCISE_GOAL',JSON.stringify(result.M3E_EXERCISE_GOAL));
+        assert.equal(result.M3E_LIVE_EXERCISE_ORDER?.coldRecovery,true);assert.equal(result.M3E_LIVE_EXERCISE_ORDER?.protectedWorkspace,true);
+        console.log('M3E_LIVE_EXERCISE_ORDER',JSON.stringify(result.M3E_LIVE_EXERCISE_ORDER));
+        assert.equal(result.M3E_LIVE_SEQUENCE_EDIT?.coldRecovery,true);assert.equal(result.M3E_LIVE_SEQUENCE_EDIT?.protectedWorkspace,true);
+        console.log('M3E_LIVE_SEQUENCE_EDIT',JSON.stringify(result.M3E_LIVE_SEQUENCE_EDIT));
+        assert.equal(result.M3E_LIVE_SUPERSET_EDIT?.coldRecovery,true);assert.equal(result.M3E_LIVE_SUPERSET_EDIT?.protectedWorkspace,true);
+        console.log('M3E_LIVE_SUPERSET_EDIT',JSON.stringify(result.M3E_LIVE_SUPERSET_EDIT));
+        assert.equal(result.M3E_LIVE_ROSTER_OMISSION?.coldRecovery,true);assert.equal(result.M3E_LIVE_ROSTER_OMISSION?.protectedWorkspace,true);assert.equal(result.M3E_LIVE_ROSTER_OMISSION?.originalHeading,true);
+        console.log('M3E_LIVE_ROSTER_OMISSION',JSON.stringify(result.M3E_LIVE_ROSTER_OMISSION));
+        console.log('REWRITE_BROWSER_AUTO_COACH',JSON.stringify(result));await context.close();
     }
+    if(!uiBatchOnly){
     // Reuse the actual kernel dose fixture in a separate real IndexedDB origin
     // context. DOM review/consent/cancellation and cold persistence are the
     // remaining acceptance gap, not another independent programming matrix.
@@ -308,10 +3769,12 @@ try{
         assert.equal(result.actualWorkouts,8);assert.equal(result.receipts,16);assert.equal(result.coldReopen,true);
         console.log('REWRITE_VOLUME_EXPERIMENT_BROWSER',JSON.stringify(result));await context.close();
     }
+    }
     // The real installed shell must create its own rewrite workspace on a
     // pristine origin, not initialize the incumbent store. Then create a
     // plan through the real first-run UI and cold reopen from the worker.
     if(verifyStartup){
+        const runPristineDesign=async()=>{
         const context=await browser.createBrowserContext(),page=await context.newPage();
         const origin='http://127.0.0.1:'+server.address().port;
         const visible=selector=>page.waitForSelector(selector,{visible:true,timeout:30000});
@@ -323,7 +3786,7 @@ try{
         // isolation. Limit this audit to the installed shell's navigation
         // and program chooser; other controls retain separate acceptance.
         const mobileControls=()=>page.evaluate(()=>{
-            const main=document.querySelector('.wpb-rewrite-training'),nav=main.querySelector('.wpb-rewrite-nav');
+            const main=document.querySelector('.wpb-rewrite-training'),nav=document.querySelector('.wpb-tabbar');
             const canvas=document.createElement('canvas');canvas.width=canvas.height=1;
             const ctx=canvas.getContext('2d',{willReadFrequently:true});
             const rgba=color=>{ctx.clearRect(0,0,1,1);ctx.fillStyle=color;ctx.fillRect(0,0,1,1);
@@ -331,11 +3794,12 @@ try{
             const blend=(f,b)=>f.slice(0,3).map((v,i)=>v*f[3]+b[i]*(1-f[3]));
             const lum=rgb=>rgb.map(v=>{v/=255;return v<=.04045?v/12.92:((v+.055)/1.055)**2.4;})
                 .reduce((v,c,i)=>v+c*[.2126,.7152,.0722][i],0);
-            const controls=[...main.querySelectorAll('.wpb-rewrite-nav button, [data-program-chooser] button, [data-program-chooser] input[type=search]')]
+            const controls=[...nav.querySelectorAll('button'),...main.querySelectorAll('[data-program-chooser] button, [data-program-chooser] input[type=search]')]
                 .filter(el=>!el.disabled&&el.getBoundingClientRect().height>0).map(el=>{
                     const chain=[];for(let p=el;p;p=p.parentElement)chain.unshift(p);
                     const bg=chain.reduce((b,p)=>blend(rgba(getComputedStyle(p).backgroundColor),b),[255,255,255]);
-                    const fg=blend(rgba(getComputedStyle(el).color),bg),a=lum(fg),b=lum(bg),rect=el.getBoundingClientRect();
+                    const ink=el.matches('.wpb-tab')?el.querySelector('.wpb-tab-label-full'):el;
+                    const fg=blend(rgba(getComputedStyle(ink).color),bg),a=lum(fg),b=lum(bg),rect=el.getBoundingClientRect();
                     const style=getComputedStyle(el);
                     return {label:el.textContent.trim()||el.placeholder,width:rect.width,height:rect.height,contrast:(Math.max(a,b)+.05)/(Math.min(a,b)+.05),
                         ink:style.color,fill:style.backgroundColor,fg,bg,transition:style.transitionProperty,
@@ -343,14 +3807,14 @@ try{
                         roles:Object.fromEntries(['--pi-color-control','--pi-color-on-control','--pi-color-active','--pi-color-on-active','--wpb-theme-text','--wpb-theme-card-high'].map(k=>[k,style.getPropertyValue(k)])),
                         ancestors:chain.map(p=>({tag:p.tagName,fill:getComputedStyle(p).backgroundColor,opacity:getComputedStyle(p).opacity}))};
                 });
-            const selected=nav.querySelector('[aria-pressed=true]')?.getBoundingClientRect(),bounds=nav.getBoundingClientRect();
+            const selected=nav.querySelector('[aria-current=page]')?.getBoundingClientRect(),bounds=nav.getBoundingClientRect();
             return {width:innerWidth,theme:document.documentElement.style.colorScheme,controls,
                 selectedVisible:!!selected&&selected.left>=bounds.left-1&&selected.right<=bounds.right+1,
                 fit:main.scrollWidth<=main.clientWidth+1};
         });
         const checkMobileControls=async()=>{
             const sample=await mobileControls();
-            assert.ok(sample.controls.length>=11,'mobile controls measured');
+            assert.ok(sample.controls.length>=5,'mobile controls measured');
             assert.ok(sample.fit&&sample.selectedVisible,JSON.stringify(sample));
             assert.ok(sample.controls.every(c=>c.width>=47.9&&c.height>=47.9),JSON.stringify(sample));
             assert.ok(sample.controls.every(c=>c.contrast>=4.5),JSON.stringify(sample));
@@ -375,14 +3839,52 @@ try{
             // workspace. Verify actual document paint, no legacy source changes,
             // and use a non-neon default for a pristine origin.
             assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('wpb:boot-theme')).id),'graphite');
-            await clickText('Profile');
+            await navigate(page,'Settings');
+            await visible('[data-settings-directory-key="appearance"]');
+            await page.click('[data-settings-directory-key="appearance"]');
             await visible('[data-rewrite-appearance]');
+            // All previews are real projected theme roles, not invented swatches.
+            const themeGeometry=[],themeViewport=page.viewport();
+            try{
+                for(const width of [320,393,840,1280]){
+                    await page.setViewport({...themeViewport,width});
+                    const row=await page.evaluate(async()=>{
+                        const {THEMES}=await import('/modules/presentation-theme.js');
+                        const {m3eColorRoles,m3eContrast}=await import('/modules/m3e-foundation.js');
+                        const main=document.querySelector('[data-rewrite-page="Settings"]');
+                        const rgb=hex=>'rgb('+[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)).join(', ')+')';
+                        const bounds=main.getBoundingClientRect(),choices=[...main.querySelectorAll('[data-rewrite-theme-option]')];
+                        const previews=choices.map(b=>{
+                            const id=b.dataset.rewriteThemeOption,t=THEMES[id],roles=m3eColorRoles(t.palette,t.base);
+                            const preview=b.querySelector('[data-palette-preview]'),surface=b.querySelector('.wpb-rewrite-palette-surface'),action=b.querySelector('.wpb-rewrite-palette-action');
+                            const r=b.getBoundingClientRect(),name=b.querySelector('.wpb-rewrite-palette-name');
+                            const exact=(el,bg,ink)=>getComputedStyle(el).backgroundColor===rgb(bg)&&getComputedStyle(el).color===rgb(ink);
+                            return {id,base:t.base,exact:exact(preview,roles.surface,roles['on-surface'])&&exact(surface,roles['surface-container-high'],roles['on-surface-container-high'])&&exact(action,roles.primary,roles['on-primary']),
+                                contrast:Math.min(m3eContrast(roles.surface,roles['on-surface']),m3eContrast(roles['surface-container-high'],roles['on-surface-container-high']),m3eContrast(roles.primary,roles['on-primary'])),
+                                w:r.width,h:r.height,inside:r.left>=bounds.left-1&&r.right<=bounds.right+1,readable:name.scrollWidth<=name.clientWidth+1,
+                                selected:b.getAttribute('aria-pressed')==='true',check:!!b.querySelector('[data-palette-selected]')};
+                        });
+                        return {width:innerWidth,expected:Object.keys(THEMES).length,previews,overflow:main.scrollWidth>main.clientWidth+1};
+                    });
+                    assert.equal(row.previews.length,row.expected);
+                    assert.ok(row.previews.every(p=>p.exact&&p.contrast>=4.5&&p.w>=47.9&&p.h>=47.9&&p.inside&&p.readable&&p.selected===p.check)&&!row.overflow,JSON.stringify(row));
+                    assert.deepEqual(row.previews.filter(p=>p.selected).map(p=>p.id),['graphite']);
+                    themeGeometry.push(row);
+                    await capture(page,'m3e-appearance-dark-'+width);
+                }
+            }finally{await page.setViewport(themeViewport);}
+            console.log('M3E_APPEARANCE_PALETTE_GEOMETRY',JSON.stringify({rows:themeGeometry,immutable:true}));
+            assert.deepEqual(await probe(),genesis);
             await page.click('[data-rewrite-theme-option="clay"]');
             await page.waitForFunction(()=>document.documentElement.style.colorScheme==='light'&&
                 document.querySelector('[data-rewrite-theme-option="clay"]').getAttribute('aria-pressed')==='true',{timeout:30000});
             assert.deepEqual(await probe(),genesis);
             assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('wpb:boot-theme')).id),'clay');
-            await clickText('Home');
+            assert.equal(await page.$eval('[data-current-appearance]',el=>el.dataset.currentAppearance),'clay');
+            assert.equal(await page.$$eval('[data-palette-selected]',els=>els.length),1);
+            await capture(page,'m3e-appearance-light-selected');
+
+            await navigate(page,'Home');
             await clickText('Create your first plan');
             await page.waitForFunction(()=>[...document.querySelectorAll('label')].some(l=>l.textContent==='Plan name'),{timeout:30000});
             // An exact high-volume, short-session request cannot silently
@@ -402,21 +3904,178 @@ try{
                     return [...form.querySelectorAll('label')].find(l=>l.firstChild?.textContent===title)?.querySelector('input,select')?.value===String(value);
                 },{timeout:30000},{title,value});
             };
-            await setBuilderField('Plan name','Constrained high volume review');
+            const builderStep=async step=>{
+                const selector='[data-builder-go-to="'+step+'"]';
+                await page.waitForSelector(selector+':not(:disabled)');
+                await page.waitForFunction(()=>document.querySelector('[data-rewrite-page]')?.getAttribute('aria-busy')==='false');
+                await page.$eval(selector,el=>el.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'}));
+                await page.waitForFunction(selector=>{
+                    const b=document.querySelector(selector),r=b?.getBoundingClientRect();
+                    return r?.width>=48&&r.height>=48&&!b.disabled&&b.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+                },{timeout:10000},selector);
+                await page.click(selector);
+                await page.waitForFunction(step=>document.querySelector('.wpb-rewrite-builder')?.dataset.builderStep===String(step),{timeout:10000},step);
+            };
+            const modeChoices=await page.$eval('[data-builder-mode-choices]',group=>[...group.querySelectorAll('label')].map(l=>({mode:l.querySelector('input').value,checked:l.querySelector('input').checked,selected:l.dataset.selected==='true',height:l.getBoundingClientRect().height,width:l.getBoundingClientRect().width})));
+            assert.deepEqual(modeChoices.map(x=>x.mode),['create_program','create_cycle','create_continuous']);
+            assert.ok(modeChoices.every(x=>x.height>=47.9&&x.width>=47.9&&x.checked===x.selected),JSON.stringify(modeChoices));
+            assert.equal(modeChoices.filter(x=>x.checked).length,1);
+            await page.$eval('[data-builder-mode-choice="create_cycle"]',el=>el.closest('label').click());
+            await page.waitForFunction(()=>document.querySelector('[data-builder-mode-choice="create_cycle"]').checked);
+            await page.$eval('[data-builder-mode-choice="create_program"]',el=>el.closest('label').click());
+            await page.waitForFunction(()=>document.querySelector('[data-builder-mode-choice="create_program"]').checked);
+            assert.deepEqual(await probe(),genesis);
+            await capture(page,'m3e-builder-training-mode');
+            console.log('M3E_BUILDER_MODE_CHOICES',JSON.stringify({actual:true,choices:modeChoices,nativeRadio:true,changedAndReturned:true,immutable:true}));
             await setBuilderField('Experience','advanced');
+            await page.click('[data-plan-creation] .wpb-rewrite-chrome button[aria-label="Back"]');
+            await clickText('Resume plan draft');
+            await visible('.wpb-rewrite-builder');
+            assert.equal(await page.$eval('.wpb-rewrite-builder',form=>
+                [...form.querySelectorAll('label')].find(label=>label.firstChild?.textContent==='Experience').querySelector('select').value),'advanced');
+            await builderStep(4);
+            await setBuilderField('Exercise','barbell_bench');
+            await setBuilderField('Required working sets','');
+            await page.evaluate(async()=>{await navigator.serviceWorker.ready;});
+            await page.waitForFunction(()=>!!navigator.serviceWorker.controller,{timeout:30000});
+            await page.evaluate(()=>fetch('/__startup-network?blocked=1',{method:'POST'}));
+            try{
+                await page.reload({waitUntil:'load'});
+                await clickText('Resume plan draft');
+                await visible('.wpb-rewrite-builder');
+                const draft=await page.$eval('.wpb-rewrite-builder',form=>{
+                    const value=title=>[...form.querySelectorAll('label')].find(l=>l.firstChild?.textContent===title).querySelector('input,select').value;
+                    return {name:value('Plan name'),experience:value('Experience'),lift:value('Exercise'),sets:value('Required working sets')};
+                });
+                assert.deepEqual(draft,{name:'',experience:'advanced',lift:'barbell_bench',sets:''});
+                assert.equal(await page.$eval('.wpb-rewrite-builder',form=>form.dataset.builderStep),'4');
+                assert.deepEqual(await page.$eval('.wpb-rewrite-builder',form=>[...form.querySelectorAll('fieldset:not([hidden]) legend')].map(x=>x.textContent)),['Required strength lifts']);
+                assert.equal(await page.$('[data-settings-review]'),null);
+                assert.deepEqual(await probe(),genesis);
+            }finally{await page.evaluate(()=>fetch('/__startup-network?blocked=0',{method:'POST'}));}
+            await setBuilderField('Exercise','');
+            await setBuilderField('Required working sets','3');
+            // An invalid draft remains editable; the exact correction is actionable and read-only.
+            await builderStep(6);
+            await clickText('Review new plan');
+            await visible('[data-builder-correction-stage="0"]');
+            assert.ok(await page.$eval('[data-builder-correction]',el=>el.textContent.includes('Enter a plan name in Direction.')&&document.activeElement===el));
+            assert.ok(await page.$eval('[data-builder-correction]',el=>{
+                const form=el.closest('form'),summary=form.querySelector('[data-builder-choice-details]');
+                return !!(el.compareDocumentPosition(summary)&Node.DOCUMENT_POSITION_FOLLOWING)&&
+                    !form.querySelector('[data-builder-edit-stage="0"]')&&
+                    !!form.querySelector('[data-builder-edit-stage="2"]')&&
+                    el.querySelector('[data-builder-correction-stage="0"]').getBoundingClientRect().height>=47.5;
+            }),'correction precedes summary and owns the only contextual edit action for its stage');
+            await capture(page,'m3e-builder-correction-direction');
+            await page.click('[data-builder-correction-stage="0"]');
+            await page.waitForFunction(()=>document.querySelector('.wpb-rewrite-builder')?.dataset.builderStep==='0');
+            assert.deepEqual(await probe(),genesis);
+            await setBuilderField('Plan name','Constrained high volume review');
             await setBuilderField('Volume approach','high_volume');
             await setBuilderField('Weekly split','ppl');
             await setBuilderField('Days per week','3');
             await setBuilderField('Maximum minutes per workout','40');
-            assert.ok(await page.evaluate(()=>{
+            const builderContract=await page.evaluate(()=>{
                 const builder=document.querySelector('.wpb-rewrite-builder'),summary=builder?.querySelector('[data-builder-summary]');
                 const groups=[...builder?.querySelectorAll('legend')??[]].map(x=>x.textContent);
-                return groups.length===8&&groups.includes('Weekly schedule')&&groups.includes('Required strength lifts')&&
-                    summary?.textContent.includes('3 days/week · 40 min/workout')&&builder.querySelectorAll('.wpb-rewrite-day-sequence>div').length===3&&
-                    builder.scrollWidth<=builder.clientWidth+2;
-            }),'compact builder groups, exact selected summary, weekly sequence and no horizontal overflow');
+                const split=[...builder.querySelectorAll('label')].find(l=>l.firstChild?.textContent==='Weekly split');
+                return {groups,split:split?.querySelector('select')?.selectedOptions[0]?.textContent,
+                    summary:summary?.textContent,days:builder.querySelectorAll('.wpb-rewrite-day-sequence>div').length,
+                    noOverflow:builder.scrollWidth<=builder.clientWidth+2};
+            });
+            assert.deepEqual(builderContract.groups,['Training direction','Weekly schedule','Available equipment','Training preferences','Muscle priorities','Excluded exercises','Personal exercise preferences','Required strength lifts','Training blocks']);
+            assert.equal(builderContract.split,'PPL',JSON.stringify(builderContract));
+            assert.ok(builderContract.summary.includes('3 days/week · 40 min/workout')&&builderContract.days===3&&builderContract.noOverflow,JSON.stringify(builderContract));
+            console.log('M3E_BUILDER_GROUP_CONTRACT',JSON.stringify(builderContract));
+            await builderStep(1);
+            const stageGeometry=[];
+            for(const width of [320,393,840,1280]){
+                // Keep mobile/touch emulation unchanged: changing those
+                // flags can reload Chromium and exit the open draft.
+                await page.setViewport({width,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+                await builderStep(6);
+                const readStage=()=>page.$eval('.wpb-rewrite-builder',form=>{
+                    const buttons=[...form.querySelectorAll('[data-builder-go-to]')],selected=buttons.filter(b=>b.getAttribute('aria-current')==='step');
+                    const nav=form.querySelector('.wpb-rewrite-builder-stages'),n=nav.getBoundingClientRect(),s=selected[0]?.getBoundingClientRect();
+                    return {width:window.innerWidth,controls:buttons.length,minimumTouch:Math.min(...buttons.map(b=>Math.min(b.getBoundingClientRect().width,b.getBoundingClientRect().height))),
+                        current:selected.length,selectedVisible:!!s&&s.left>=n.left-1&&s.right<=n.right+1,
+                        noOverflow:form.scrollWidth<=form.clientWidth+2};
+                });
+                const last=await readStage();
+                assert.equal(last.selectedVisible,true,JSON.stringify(last));
+                const editGeometry=await page.$eval('[data-builder-edit-links]',el=>{
+                    const bounds=el.getBoundingClientRect();return [...el.querySelectorAll('button')].map(b=>{const r=b.getBoundingClientRect();return {stage:b.dataset.builderEditStage,section:b.closest('[data-builder-review-section]')?.dataset.builderReviewSection,w:r.width,h:r.height,inside:r.left>=bounds.left-1&&r.right<=bounds.right+1};});
+                });
+                assert.deepEqual(editGeometry.map(x=>x.stage),['0','1','2','3','4','5']);
+                assert.ok(editGeometry.every(x=>x.w>=47.9&&x.h>=47.9&&x.inside&&x.stage===x.section),JSON.stringify(editGeometry));
+                await capture(page,'m3e-builder-edit-review-'+width);
+                await page.$eval('[data-builder-edit-stage="2"]',el=>el.scrollIntoView({block:'center',behavior:'instant'}));
+                await page.click('[data-builder-edit-stage="2"]');
+                await page.waitForFunction(()=>document.querySelector('.wpb-rewrite-builder')?.dataset.builderStep==='2');
+                const g=await readStage();
+                assert.equal(g.controls,7);assert.equal(g.current,1);assert.ok(g.minimumTouch>=48);assert.equal(g.noOverflow,true);
+                assert.equal(g.selectedVisible,true,JSON.stringify(g));
+                const equipmentGeometry=await page.$eval('.wpb-rewrite-builder-equipment',grid=>{
+                    const bounds=grid.getBoundingClientRect(),labels=[...grid.querySelectorAll('label')];
+                    const rows=labels.map(label=>{
+                        const rect=label.getBoundingClientRect(),input=label.querySelector('input[type="checkbox"]');
+                        return {w:rect.width,h:rect.height,contained:rect.left>=bounds.left-1&&rect.right<=bounds.right+1,
+                            exactSelection:!!input&&(label.dataset.selected==='true')===input.checked};
+                    });
+                    const actions=grid.closest('form').querySelector('.wpb-rewrite-builder-actions');
+                    return {count:rows.length,minimumTouch:Math.min(...rows.map(r=>Math.min(r.w,r.h))),
+                        contained:rows.every(r=>r.contained),exactSelection:rows.every(r=>r.exactSelection),
+                        footer:[...actions.querySelectorAll('button')].map(b=>({text:b.textContent.trim(),h:b.getBoundingClientRect().height}))};
+                });
+                assert.ok(equipmentGeometry.count>0&&equipmentGeometry.minimumTouch>=47.9&&equipmentGeometry.contained&&equipmentGeometry.exactSelection,JSON.stringify(equipmentGeometry));
+                assert.deepEqual(equipmentGeometry.footer.map(x=>x.text),['Previous step','Continue']);
+                assert.ok(equipmentGeometry.footer.every(x=>x.h>=47.9),JSON.stringify(equipmentGeometry));
+                stageGeometry.push({...g,lastStageVisible:last.selectedVisible,editGeometry,directEdit:true,equipmentGeometry});
+                await capture(page,'m3e-builder-stage-'+width);
+                await page.$eval('.wpb-rewrite-builder-equipment',el=>el.scrollIntoView({block:'start',behavior:'instant'}));
+                await capture(page,'m3e-builder-equipment-'+width);
+            }
+            await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
+            console.log('M3E_BUILDER_STAGE_GEOMETRY',JSON.stringify(stageGeometry));
+            await builderStep(0);
+            await page.click('[data-builder-mode-choice="create_cycle"]');
+            await builderStep(5);
+            const blockOrder=()=>page.$$eval('[data-builder-cycle-block]',els=>els.map(e=>({phase:e.querySelector('select')?.value,weeks:e.querySelector('input[type=number]')?.value})));
+            const originalBlocks=await blockOrder();
+            assert.equal(originalBlocks.length,1);
+            await clickText('Add block');
+            await page.waitForFunction(()=>document.querySelectorAll('[data-builder-cycle-block]').length===2);
+            const addedBlocks=await blockOrder();
+            await page.click('[data-builder-cycle-block="1"] [data-builder-block-move="earlier"]');
+            await page.waitForFunction(phase=>document.querySelector('[data-builder-cycle-block="0"] select')?.value===phase,{},addedBlocks[1].phase);
+            assert.deepEqual(await blockOrder(),[addedBlocks[1],addedBlocks[0]]);
+            const blockTargets=await page.$$eval('[data-builder-block-move]',els=>els.every(e=>{const r=e.getBoundingClientRect();return r.height>=47.9&&r.width>=47.9&&r.left>=0&&r.right<=innerWidth+1;}));
+            assert.equal(blockTargets,true);
+            await capture(page,'definitive-builder-cycle-reordered-393');
+            await builderStep(6);
+            assert.equal(await page.$$eval('.wpb-builder-review-blocks>li',els=>els.length),2);
+            await builderStep(5);
+            assert.deepEqual(await blockOrder(),[addedBlocks[1],addedBlocks[0]]);
+            await page.click('[data-builder-cycle-block="0"] [data-builder-block-move="later"]');
+            await page.waitForFunction(phase=>document.querySelector('[data-builder-cycle-block="0"] select')?.value===phase,{},addedBlocks[0].phase);
+            assert.deepEqual(await blockOrder(),addedBlocks);
+            await clickText('Remove block');
+            await page.waitForFunction(()=>document.querySelectorAll('[data-builder-cycle-block]').length===1);
+            assert.deepEqual(await blockOrder(),originalBlocks);
+            await builderStep(0);
+            await page.click('[data-builder-mode-choice="create_program"]');
+            await builderStep(2);
+            assert.deepEqual(await probe(),genesis);
+            console.log('M3E_BUILDER_CYCLE_DRAFT_ORDER',JSON.stringify({actual:true,exactBlockOrder:true,durationPreserved:true,reviewRetained:true,reversible:true,touch:true,readOnly:true}));
+            await capture(page,'fresh-plan-creation');
+            assert.deepEqual(await probe(),genesis);
+            console.log('M3E_PRISTINE_DESIGN_ACCEPTANCE',JSON.stringify({actual:true,palettes:themeGeometry.length,builder:stageGeometry.length,correction:true,offlineDraft:true,immutable:true}));
+            if(uiBatchOnly)return;
+            await builderStep(3);
             for(const [title,value] of [['Chest','high'],['Triceps','specialization'],['Biceps','high'],['Traps','high'],['Forearms','high'],['Front Delts','maintenance']])
                 await setBuilderField(title,value);
+            await builderStep(6);
             await clickText('Review new plan');
             await visible('[data-constrained-session-review]');
             assert.ok(await page.evaluate(()=>document.querySelector('[data-constrained-session-review]').textContent.includes('reference shortfalls')));
@@ -434,6 +4093,7 @@ try{
                 await page.waitForFunction(checked=>[...document.querySelectorAll('label')].find(l=>l.textContent==='Allow supersets')?.querySelector('input')?.checked===checked,{timeout:30000},checked);
             };
             await setPairPermission(true);
+            await builderStep(6);
             await clickText('Review new plan');
             await visible('[data-superset-advisory]');
             assert.ok(await page.evaluate(()=>document.querySelector('[data-superset-advisory]').textContent.includes('audited workout time remain unchanged')));
@@ -446,13 +4106,37 @@ try{
             console.log('REWRITE_SUPERSET_ADVISORY_BROWSER',JSON.stringify({explicitPermission:true,reviewOnly:true,cancelUnchanged:true}));
             // An actually impossible authored workload must still fail,
             // even though estimated volume can now be reviewed separately.
+            await builderStep(4);
             await setBuilderField('Training day','d1');
             await setBuilderField('Exercise','barbell_bench');
             await setBuilderField('Required working sets','8');
             await clickText('Add lift exposure');
+            const strengthExposure='[data-builder-strength-exposure="d1:barbell_bench"]';
+            await visible(strengthExposure);
+            await page.click(strengthExposure+' details > summary');
+            const editedSets=strengthExposure+' input[type="number"]';
+            await page.$eval(editedSets,el=>{
+                Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,'7');
+                el.dispatchEvent(new Event('input',{bubbles:true}));
+            });
+            await page.waitForFunction(selector=>document.querySelector(selector)?.textContent.includes('7 sets'),{},strengthExposure);
+            await builderStep(6);
+            assert.ok(await page.$eval('[data-builder-review-section="4"]',el=>el.textContent.includes('7 sets')));
+            await builderStep(4);
+            assert.equal(await page.$eval(editedSets,el=>el.value),'7');
+            await page.$eval(editedSets,el=>{
+                Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,'8');
+                el.dispatchEvent(new Event('input',{bubbles:true}));
+            });
+            await page.waitForFunction(selector=>document.querySelector(selector)?.textContent.includes('8 sets'),{},strengthExposure);
+            assert.equal(await page.$eval('[data-builder-strength-summary] [data-builder-strength-lift="barbell_bench"]',el=>el.textContent.includes('1 exposures')),true);
+            assert.deepEqual(await probe(),genesis);
+            await capture(page,'definitive-builder-strength-exposure-edit-393');
+            console.log('M3E_BUILDER_STRENGTH_EXPOSURE_EDIT',JSON.stringify({actual:true,edited:true,reviewRetained:true,reversible:true,readOnly:true}));
             await setBuilderField('Exercise','barbell_ohp');
             await setBuilderField('Required working sets','3');
             await clickText('Add lift exposure');
+            await builderStep(6);
             await clickText('Review new plan');
             await visible('[data-builder-feasibility]');
             assert.ok(await page.evaluate(()=>document.querySelector('[data-builder-feasibility]').textContent.includes('week 1')));
@@ -461,25 +4145,69 @@ try{
             await page.waitForFunction(()=>!document.querySelector('[data-builder-feasibility]'));
             assert.equal(await page.evaluate(()=>[...document.querySelectorAll('label')].find(l=>l.firstChild?.textContent==='Maximum minutes per workout').querySelector('input').value),'55');
             assert.deepEqual(await probe(),genesis);
-            await clickText('Close builder');await clickText('Create plan');
-            await page.waitForFunction(()=>[...document.querySelectorAll('label')].some(l=>l.textContent==='Plan name'),{timeout:30000});
-            console.log('REWRITE_BUILDER_FEASIBILITY_BROWSER',JSON.stringify({constrainedReview:true,cancelUnchanged:true,actualHardFailure:true,explicitTimeChange:true,trainingUnchanged:true}));
+            await page.click('[data-plan-creation] .wpb-rewrite-chrome button[aria-label="Back"]');
+            await clickText('Resume plan draft');
+            await visible('[data-plan-creation]');
+            assert.deepEqual(await page.evaluate(()=>{
+                const builder=document.querySelector('.wpb-rewrite-builder');
+                return {minutes:[...builder.querySelectorAll('label')].find(l=>l.firstChild?.textContent==='Maximum minutes per workout').querySelector('input').value,
+                    lifts:[...builder.querySelectorAll('button')].filter(b=>b.textContent==='Remove exposure').length};
+            }),{minutes:'55',lifts:2});
+            await page.click('.wpb-rewrite-draft-discard>summary');
+            await clickText('Discard plan draft');
+            const noStoredBuilderDraft=()=>page.evaluate(async()=>{
+                const {PLAN_BUILDER_DRAFT_KEY}=await import('/rewrite-engine/browser-builder-draft.mjs');
+                return sessionStorage.getItem(PLAN_BUILDER_DRAFT_KEY)===null;
+            });
+            await clickText('Create plan');
+            await visible('[data-plan-creation]');
+            assert.equal(await noStoredBuilderDraft(),true);
+            assert.deepEqual(await page.evaluate(()=>{
+                const builder=document.querySelector('.wpb-rewrite-builder');
+                return {name:[...builder.querySelectorAll('label')].find(l=>l.textContent==='Plan name').querySelector('input').value,
+                    lifts:[...builder.querySelectorAll('button')].filter(b=>b.textContent==='Remove exposure').length};
+            }),{name:'',lifts:0});
+            assert.deepEqual(await probe(),genesis);
+            await builderStep(6);
+            await clickText('Review new plan');
+            await page.waitForFunction(()=>document.querySelector('.wpb-rewrite-builder [role="status"]')?.textContent.includes('Enter a plan name'));
+            assert.equal(await page.$('[data-settings-review]'),null);
+            assert.deepEqual(await probe(),genesis);
+            await builderStep(0);
+            console.log('REWRITE_BUILDER_FEASIBILITY_BROWSER',JSON.stringify({constrainedReview:true,cancelUnchanged:true,actualHardFailure:true,explicitTimeChange:true,
+                resumedDraft:true,offlineDraftReopen:true,explicitDiscard:true,trainingUnchanged:true}));
             await page.evaluate(()=>{
                 const field=[...document.querySelectorAll('label')].find(l=>l.textContent==='Plan name').querySelector('input');
                 Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(field,'Fresh install verification');
                 field.dispatchEvent(new Event('input',{bubbles:true}));
                 field.dispatchEvent(new Event('change',{bubbles:true}));
             });
+            await builderStep(6);
             await page.evaluate(()=>[...document.forms].find(f=>[...f.querySelectorAll('label')].some(l=>l.textContent==='Plan name')).requestSubmit());
             await visible('[data-settings-review]');
-            await clickText('Apply reviewed plan');
+            await page.waitForFunction(()=>[...document.querySelectorAll('button')].some(b=>b.textContent==='Apply reviewed plan'&&!b.disabled));
+            const interruptedApply=await page.evaluate(async()=>{
+                const {PLAN_BUILDER_DRAFT_KEY}=await import('/rewrite-engine/browser-builder-draft.mjs');
+                [...document.querySelectorAll('button')].find(b=>b.textContent==='Apply reviewed plan'&&!b.disabled).click();
+                return sessionStorage.getItem(PLAN_BUILDER_DRAFT_KEY);
+            });
             await page.waitForFunction(()=>!document.querySelector('[data-settings-review]')&&document.body.textContent.includes('Fresh install verification'),{timeout:30000});
             const saved=await probe();
+            assert.equal(await noStoredBuilderDraft(),true);
             assert.equal(saved.workspace.plans.length,1);
             assert.equal(saved.workspace.selectedTrainingPlanId,saved.workspace.plans[0].id);
             assert.equal(saved.workspace.plans[0].preferences.name,'Fresh install verification');
+            assert.equal(JSON.parse(interruptedApply).draft.applyingPlanId,saved.workspace.plans[0].id);
             assert.deepEqual(saved.marker,genesis.marker);
             assert.equal(saved.old,null);assert.equal(saved.live,null);
+            await page.evaluate(async raw=>{
+                const {PLAN_BUILDER_DRAFT_KEY}=await import('/rewrite-engine/browser-builder-draft.mjs');
+                sessionStorage.setItem(PLAN_BUILDER_DRAFT_KEY,raw);
+            },interruptedApply);
+            await page.reload({waitUntil:'load'});
+            await navigate(page,'Program');
+            assert.deepEqual(await probe(),saved);
+            assert.equal(await noStoredBuilderDraft(),true);
             // Create a second plan, then explicitly select the first.
             // Cold reopen must show its real next session, not a library-only screen.
             await clickText('Create plan');
@@ -492,6 +4220,7 @@ try{
             await setBuilderField('Maximum minutes per workout','40');
             for(const [title,value] of [['Chest','high'],['Triceps','specialization'],['Biceps','high'],['Traps','high'],['Forearms','high'],['Front Delts','maintenance']])
                 await setBuilderField(title,value);
+            await builderStep(6);
             await clickText('Review new plan');
             await visible('[data-constrained-session-review]');
             assert.deepEqual(await probe(),saved);
@@ -534,6 +4263,19 @@ try{
             await page.waitForFunction(()=>document.querySelector('[data-program-chooser]')?.textContent.includes('No matching programs.'));
             await clickText('Clear search');
             await page.waitForFunction(()=>document.querySelectorAll('[data-program-chooser] .wpb-rewrite-program-option').length===2);
+            const modes='[data-library-mode-filter]',statuses='[data-library-status-filter]';
+            await page.select(modes,'continuous');
+            await page.waitForFunction(()=>document.querySelector('[data-program-chooser]')?.textContent.includes('No matching programs.'));
+            await page.select(modes,'all');
+            await page.select(statuses,'completed');
+            await page.waitForFunction(()=>document.querySelector('[data-program-chooser]')?.textContent.includes('No matching programs.'));
+            await page.select(statuses,'remaining');
+            await page.waitForFunction(()=>document.querySelectorAll('[data-program-chooser] .wpb-rewrite-program-option').length===2);
+            const labels=await page.$$eval('[data-library-plan-progress]',els=>els.map(e=>e.textContent));
+            assert.equal(labels.length,2);assert.ok(labels.every(t=>t.includes('0 of ')&&t.includes('current weeks complete')&&t.includes('Unissued weeks available')));
+            await clickText('Clear program filters');
+            assert.deepEqual((await probe()).workspace,second.workspace);
+            console.log('M3E_PROGRAM_LIBRARY_FILTERS',JSON.stringify({mode:true,status:true,progress:true,readOnly:true}));
             const mobileSamples=[];
             for(const width of [360,430]){
                 await page.setViewport({width,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
@@ -545,7 +4287,10 @@ try{
             }
             await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
             await clickText('Fresh install verification');
-            await page.waitForFunction(()=>document.querySelector('main header')?.textContent.includes('Fresh install verification'),{timeout:30000});
+            await page.waitForFunction(()=>document.querySelector('main[aria-busy="false"] [data-active-program-name]')?.textContent==='Fresh install verification'&&!document.querySelector('[data-program-chooser]'),{timeout:30000});
+            await navigate(page,'Home');
+            await visible('[data-next-session]');
+            await page.waitForFunction(()=>document.querySelector('main[data-rewrite-page="Home"] [data-active-program-name]')?.textContent==='Fresh install verification',{timeout:30000});
             const selected=await probe();
             assert.equal(selected.workspace.selectedTrainingPlanId,saved.workspace.plans[0].id);
             assert.deepEqual(selected.workspace.plans,second.workspace.plans);
@@ -562,7 +4307,8 @@ try{
                 await visible('[data-next-session]');
                 assert.equal(await page.evaluate(()=>document.documentElement.style.colorScheme),'light');
                 assert.equal(await page.evaluate(()=>getComputedStyle(document.querySelector('.wpb-rewrite-training')).backgroundColor),'rgb(242, 237, 225)');
-                await clickText('Profile');await visible('[data-rewrite-appearance]');
+                await navigate(page,'Settings');await visible('[data-settings-directory-key="appearance"]');
+                await page.click('[data-settings-directory-key="appearance"]');await visible('[data-rewrite-appearance]');
                 await page.click('[data-rewrite-theme-option="graphite"]');
                 await page.waitForFunction(()=>document.documentElement.style.colorScheme==='dark',{timeout:30000});
                 assert.deepEqual(await probe(),selected);
@@ -578,13 +4324,14 @@ try{
                 await page.evaluate(()=>{
                     const main=document.querySelector('.wpb-rewrite-training');
                     main.scrollTop=main.scrollHeight;
-                    const nav=main.querySelector('.wpb-rewrite-nav');nav.scrollLeft=nav.scrollWidth;
                 });
-                await page.tap('.wpb-rewrite-nav button:last-child');
+                await page.tap('.wpb-tabbar [data-tab="profile"]');
+                await visible('[data-rewrite-destination="Data"]');
+                await page.tap('[data-rewrite-destination="Data"]');
                 await visible('[data-workspace-backup]');
                 await page.waitForFunction(()=>document.querySelector('.wpb-rewrite-training').scrollTop<=1);
                 mobileSamples.push(await checkMobileControls());
-                await clickText('Home');
+                await navigate(page,'Home');
                 await visible('[data-next-session]');
                 await page.waitForFunction(()=>document.querySelector('.wpb-rewrite-training').scrollTop<=1);
                 mobileSamples.push(await checkMobileControls());
@@ -606,7 +4353,7 @@ try{
                     await target.waitForFunction(title=>[...document.querySelectorAll('button')].some(b=>b.textContent.trim()===title&&!b.disabled),{timeout:30000},title);
                     await target.evaluate(title=>[...document.querySelectorAll('button')].find(b=>b.textContent.trim()===title&&!b.disabled).click(),title);
                 };
-                const password=async(title,value)=>target.evaluate(({title,value})=>{
+                const setInput=async(title,value)=>target.evaluate(({title,value})=>{
                     const field=[...document.querySelectorAll('label')].find(l=>l.textContent===title).querySelector('input');
                     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(field,value);
                     field.dispatchEvent(new Event('input',{bubbles:true}));
@@ -621,17 +4368,24 @@ try{
                 const before=await read();
                 assert.equal(before.workspace.revision,0);
                 assert.notEqual(before.workspace.engineAuthority.operationId,selected.workspace.engineAuthority.operationId);
-                await click('Data');await wait('[data-workspace-backup]');
+                const storedDraft=()=>target.evaluate(async()=>{
+                    const {PLAN_BUILDER_DRAFT_KEY}=await import('/rewrite-engine/browser-builder-draft.mjs');
+                    return sessionStorage.getItem(PLAN_BUILDER_DRAFT_KEY);
+                });
+                await click('Create your first plan');await wait('.wpb-rewrite-builder');
+                await setInput('Plan name','Draft before backup restore');
+                await navigate(target,'Data');await wait('[data-workspace-backup]');
+                assert.equal(JSON.parse(await storedDraft()).draft.choices.name,'Draft before backup restore');
                 await target.evaluate(bytes=>{
                     const input=document.querySelector('[data-workspace-backup] input[type=file]');
                     const transfer=new DataTransfer();
                     transfer.items.add(new File([bytes],'pursuit-transfer.json',{type:'application/json'}));
                     input.files=transfer.files;input.dispatchEvent(new Event('change',{bubbles:true}));
                 },exported.backup);
-                await password('Passphrase for selected file',transferPassword);
+                await setInput('Passphrase for selected file',transferPassword);
                 await click('Review restore');await wait('[data-fresh-device-adoption]');
                 assert.deepEqual(await read(),before);
-                await password('Safety-copy passphrase (12 or more characters)',transferPassword);
+                await setInput('Safety-copy passphrase (12 or more characters)',transferPassword);
                 await click('Prepare current safety copy');
                 await wait('[data-restore-review] a[download]');
                 await target.click('[data-restore-review] a[download]');
@@ -645,10 +4399,11 @@ try{
                 assert.deepEqual(restored.workspace.history,selected.workspace.history);
                 assert.equal(restored.workspace.selectedTrainingPlanId,selected.workspace.selectedTrainingPlanId);
                 assert.equal(restored.legacy,null);
+                assert.equal(await storedDraft(),null);
                 await target.reload({waitUntil:'load'});await wait('[data-next-session]');
                 assert.deepEqual(await read(),restored);
                 assert.deepEqual(await probe(),selected);
-                console.log('REWRITE_FRESH_DEVICE_ADOPTION_BROWSER',JSON.stringify({reviewed:true,safetyCopy:true,localAuthorityPreserved:true,sourceUnchanged:true,exactPlans:true,coldReopen:true}));
+                console.log('REWRITE_FRESH_DEVICE_ADOPTION_BROWSER',JSON.stringify({reviewed:true,safetyCopy:true,localAuthorityPreserved:true,sourceUnchanged:true,exactPlans:true,coldReopen:true,draftCleared:true}));
             }finally{await destination.close();}
             // Losing a marker after actual training-plan creation must not
             // manufacture new authority or silently open the old engine.
@@ -658,9 +4413,15 @@ try{
             const refused=await probe();
             assert.deepEqual(refused.workspace,selected.workspace);assert.equal(refused.marker,null);
             assert.equal(refused.old,null);assert.equal(refused.live,null);
-            console.log('REWRITE_FRESH_INSTALL_BROWSER',JSON.stringify({freshAuthority:true,firstPlan:true,durableSelection:true,offlineReopen:true,missingFenceBlocked:true,legacyUntouched:true}));
+            console.log('REWRITE_FRESH_INSTALL_BROWSER',JSON.stringify({freshAuthority:true,firstPlan:true,durableSelection:true,offlineReopen:true,
+                interruptedApplyReconciled:true,missingFenceBlocked:true,legacyUntouched:true}));
         }finally{await context.close();}
+        };
+        await runPristineDesign();
     }
+    if(uiBatchOnly){
+        console.log('M3E_UI_BATCH_ACCEPTANCE',JSON.stringify({realStartup:true,workspace:true,autoCoach:true,pristineDesign:true,fullRelease:false}));
+    }else{
     // Verify the real incumbent Settings navigation, queued-save boundary,
     // refusal of live workout data, and return from the exclusive route.
     // Use a separate context: the later replacement-only coverage fixture
@@ -1419,7 +5180,7 @@ try{
                             const now=new Date(),today=[now.getFullYear(),String(now.getMonth()+1).padStart(2,'0'),String(now.getDate()).padStart(2,'0')].join('-');
                             const due=calendarToday(selected,today);
                             check(first.dataset.nextSession===due.next.dayId,'actual next workout matches approved calendar');
-                            await click('Review workout');
+                            await click('Start workout');
                             const form=await waitFrame(doc=>[...doc.querySelectorAll('form')].find(f=>f.querySelector('[name="sessionDuration"]')),'first replacement workout equipment');
                             const next=selected.weeks.find(w=>w.id===due.next.weekId).sessions.find(s=>s.dayId===due.next.dayId);
                             const {resolveLoadInventory}=await import('/rewrite-engine/load-inventory.mjs');
@@ -1863,9 +5624,8 @@ try{
                                         !offlineModules.some(p=>p.endsWith('/modules/App.js'))&&!frame.contentDocument.querySelector('[data-view-frame]'),
                                         'offline cold authority never imports retired incumbent application');
                                     const doc=frame.contentDocument;
-                                    const historyTab=[...doc.querySelectorAll('button')].find(b=>b.textContent.trim()==='History');
-                                    check(historyTab&&!historyTab.disabled,'offline canonical History tab');
-                                    historyTab.click();
+                                    const {navigateTrainingPage}=await import('/rewrite-engine/browser-ui-navigation-pilot.mjs');
+                                    await navigateTrainingPage(doc,'History');
                                     const historyDeadline=performance.now()+10000;
                                     while(!doc.querySelector('[data-training-history]')&&performance.now()<historyDeadline)
                                         await new Promise(r=>setTimeout(r,30));
@@ -1954,9 +5714,7 @@ try{
                                     check(doc.querySelector('[data-performance-coverage]').innerText.includes('not verified lifetime PRs'),
                                         'archive coverage explicitly limits PR claims');
                                     check(JSON.stringify(await probe())===JSON.stringify(corrected),'progress reads do not mutate history');
-                                    const strengthTab=[...doc.querySelectorAll('button')].find(b=>b.textContent.trim()==='Strength');
-                                    check(strengthTab&&!strengthTab.disabled,'strength tab available offline');
-                                    strengthTab.click();
+                                    await navigateTrainingPage(doc,'Strength');
                                     await waitReady(()=>doc.querySelector('[data-strength-dashboard]'));
                                     const {reviewAchievements}=await import('/rewrite-engine/achievements.mjs');
                                     const expectedLevel=reviewAchievements(corrected.finishedWorkouts,{
@@ -1971,8 +5729,7 @@ try{
                                         'missing reference and archived history remain explicit');
                                     check(JSON.stringify(await probe())===JSON.stringify(corrected),'strength and achievement projections are read-only');
                                     const clickTab=async(name,selector)=>{
-                                        const tab=[...doc.querySelectorAll('button')].find(b=>b.textContent.trim()===name);
-                                        check(tab&&!tab.disabled,name+' tab available');tab.click();
+                                        await navigateTrainingPage(doc,name);
                                         await waitReady(()=>doc.querySelector(selector));
                                     };
                                     const changeField=(field,value)=>{
@@ -2024,12 +5781,30 @@ try{
                                     changeField(gymForm.querySelector('[name="gymName"]'),'Offline secondary gym');
                                     await new Promise(r=>setTimeout(r,50));gymForm.requestSubmit();
                                     await waitReady(()=>doc.querySelector('[data-gym-select]')?.selectedOptions[0]?.textContent==='Offline secondary gym');
+                                    const gymSection=async key=>{
+                                        const button=doc.querySelector('[data-gym-section="'+key+'"]');
+                                        check(button&&!button.disabled,'gym section available '+key);
+                                        button.click();
+                                        await waitReady(()=>button.getAttribute('aria-pressed')==='true'&&
+                                            !doc.querySelector('[data-gym-panel="'+key+'"]')?.hidden);
+                                        check([...doc.querySelectorAll('[data-gym-panel]')].filter(p=>!p.hidden).length===1,
+                                            'one visible gym section '+key);
+                                    };
+                                    await gymSection('loads');
                                     const addStock=doc.querySelector('[data-add-stock]');
                                     changeField(addStock.querySelector('[name="stockName"]'),'Offline bar');
                                     changeField(addStock.querySelector('[name="stockKind"]'),'barbell');
                                     await waitReady(()=>[...addStock.querySelectorAll('button')].some(b=>b.textContent==='Add inventory'&&!b.disabled));
+                                    await gymSection('machines');
+                                    await gymSection('loads');
+                                    check(addStock.querySelector('[name="stockName"]').value==='Offline bar'&&
+                                        addStock.querySelector('[name="stockKind"]').value==='barbell','stock editor draft retained across sections');
                                     addStock.requestSubmit();
                                     await waitReady(()=>doc.querySelector('[data-stock-editor]'));
+                                    await gymSection('details');
+                                    await gymSection('loads');
+                                    check(doc.querySelector('[data-gym-unsaved]')&&doc.querySelector('[data-stock-editor]')&&
+                                        JSON.stringify(await probe())===JSON.stringify(measured),'section changes preserve gym draft without writes');
                                     const reviewGymButton=[...doc.querySelectorAll('button')].find(b=>b.textContent.trim()==='Review gym changes');
                                     check(reviewGymButton&&!reviewGymButton.disabled,'gym draft can be reviewed');reviewGymButton.click();
                                     await waitReady(()=>doc.querySelector('[data-gym-review]'));
@@ -2047,6 +5822,7 @@ try{
                                     check(addedGym.stocks.length===1&&addedGym.stocks[0].inventory.kind==='barbell'&&
                                         addedGym.stocks[0].inventory.barWeight===45,'reviewed bar inventory persisted');
                                     changeField(doc.querySelector('[data-gym-select]'),addedGym.id);
+                                    await gymSection('plates');
                                     await waitReady(()=>[...doc.querySelector('[data-plate-stock]').options].some(o=>o.value===addedGym.stocks[0].id));
                                     changeField(doc.querySelector('[data-plate-stock]'),addedGym.stocks[0].id);
                                     changeField(doc.querySelector('[data-plate-target]'),'45');
@@ -2057,6 +5833,7 @@ try{
                                     check(doc.querySelector('[data-plate-result]').innerText.includes('Exact load available')&&
                                         doc.querySelector('[data-plate-result]').innerText.includes('45 lb'),'saved bar calculator returns exact physical load');
                                     check(JSON.stringify(await probe())===JSON.stringify(gymSaved),'plate calculation does not mutate training');
+                                    console.log('M3E_GYM_SECTIONS_ACCEPTANCE',JSON.stringify({sections:['details','loads','machines','plates'],oneVisible:true,formDraftRetained:true,reviewedCommit:true,offline:true,plateReadOnly:true,historyUnchanged:true}));
                                     await clickTab('Recovery','[data-injury-dashboard]');
                                     const injuryForm=doc.querySelector('[data-injury-form="new"]');
                                     changeField(injuryForm.querySelector('[name="region"]'),'elbow');
@@ -2157,6 +5934,15 @@ try{
                                     check(buttonInPanel('Replace workspace with reviewed backup').disabled,'replacement requires a saved safety copy');
                                     check(JSON.stringify(await probe())===JSON.stringify(feedbackSaved),'offline backup export and restore review preserve workspace');
                                     const reviewPanel=panel.querySelector('[data-restore-review]');
+                                    const impact=reviewPanel.querySelector('[data-restore-impact]');
+                                    const noteImpact=impact?.querySelector('[data-restore-impact-row="trainingNotes"]');
+                                    const workoutImpact=impact?.querySelector('[data-restore-impact-row="finishedWorkouts"]');
+                                    check(!!noteImpact&&Number(noteImpact.querySelector('[data-restore-impact-current]')?.dataset.restoreImpactCurrent)===2&&
+                                        !noteImpact.querySelector('[data-restore-impact-replacement]'),'restore impact warns of two exact newer note records absent from backup');
+                                    check(!!workoutImpact&&Number(workoutImpact.querySelector('[data-restore-impact-identical]')?.dataset.restoreImpactIdentical)===resolved.finishedWorkouts.length&&
+                                        !workoutImpact.querySelector('[data-restore-impact-current]'),'unchanged workouts are not falsely reported lost');
+                                    check(JSON.stringify(await probe())===JSON.stringify(feedbackSaved),'restore impact comparison is read-only before separate approval');
+                                    console.log('M3E_OFFLINE_RESTORE_IMPACT',JSON.stringify({actual:true,newerNotes:2,exactWorkouts:true,readOnly:true,safetyCopyRequired:true}));
                                     changeField(reviewPanel.querySelector('input[type="password"]'),password);
                                     await waitReady(()=>!buttonInPanel('Prepare current safety copy').disabled);
                                     buttonInPanel('Prepare current safety copy').click();
@@ -2175,18 +5961,23 @@ try{
                                     expectedRestore.revision=feedbackSaved.revision+1;
                                     check(JSON.stringify(restored)===JSON.stringify(expectedRestore),'offline restore recovers exact earlier workspace with a new revision');
                                     const buttonNamed=name=>[...doc.querySelectorAll('button')].find(b=>b.textContent.trim()===name);
-                                    buttonNamed('Program').click();
+                                    await navigateTrainingPage(doc,'Program');
                                     await waitReady(()=>buttonNamed('Create plan'));
                                     buttonNamed('Create plan').click();
-                                    await waitReady(()=>buttonNamed('Review new plan'));
-                                    const builder=buttonNamed('Review new plan').form;
+                                    await waitReady(()=>doc.querySelector('.wpb-rewrite-builder'));
+                                    const builder=doc.querySelector('.wpb-rewrite-builder');
                                     const field=name=>[...builder.querySelectorAll('label')].find(l=>l.firstChild.textContent===name)?.querySelector('input,select');
                                     changeField(field('Plan name'),'Offline taper verification');
-                                    changeField(field('Training mode'),'create_cycle');
+                                    builder.querySelector('[data-builder-mode-choice="create_cycle"]').click();
+                                    await waitReady(()=>builder.querySelector('[data-builder-mode-choice="create_cycle"]').checked);
+                                    doc.querySelector('[data-builder-go-to="4"]').click();
+                                    await waitReady(()=>builder.dataset.builderStep==='4');
                                     changeField(field('Phase 1'),'strength_accumulation');
                                     buttonNamed('Add block').click();
                                     await waitReady(()=>field('Phase 2'));
                                     changeField(field('Phase 2'),'peak');
+                                    doc.querySelector('[data-builder-go-to="6"]').click();
+                                    await waitReady(()=>builder.dataset.builderStep==='6');
                                     builder.requestSubmit();
                                     await waitReady(()=>doc.querySelector('[data-settings-review]'));
                                     check(JSON.stringify(await probe())===JSON.stringify(restored),'offline cycle preview preserves existing plan');
@@ -2234,6 +6025,19 @@ try{
                                     const {EXERCISES:comparisonCatalog}=await import('/modules/next-engine/exercise-db.js');
                                     const comparison=reviewPlanComparison({workspace:created,planId:cycle.id,catalog:comparisonCatalog});
                                     check(comparison.status==='plan_comparison_ready','independent comparison source '+JSON.stringify({reason:comparison.reason,detail:comparison.detail}));
+                                    const chart=volume.querySelector('[data-direct-volume-chart]');
+                                    const chartRows=[...chart.querySelectorAll('[data-direct-volume-block]')];
+                                    const max=Math.max(1,...comparison.blocks.flatMap(b=>[b.plannedAverageMilliSets?.['direct.lats'],b.observedAverageMilliSets?.['direct.lats']]).filter(Number.isFinite));
+                                    check(chart.dataset.directVolumeChart==='lats'&&chartRows.length===comparison.blocks.length,'direct dose chart exact scope');
+                                    for(const [i,node] of chartRows.entries()){
+                                        const model=comparison.blocks[i],planned=node.querySelector('[data-dose-series="planned"]'),actual=node.querySelector('[data-dose-series="actual"]');
+                                        const n=model.plannedAverageMilliSets['direct.lats'];
+                                        check(node.dataset.directVolumeBlock===model.blockId&&Number(planned.dataset.doseValue)===n&&
+                                            Math.abs(parseFloat(planned.querySelector('.wpb-rewrite-dose-track>span').style.width)-n/max*100)<.001&&
+                                            !actual.hasAttribute('data-dose-value')&&!actual.querySelector('.wpb-rewrite-dose-track')&&actual.textContent.includes('Not available'),
+                                            'exact planned chart and unavailable actual, never zero');
+                                    }
+                                    console.log('M3E_DIRECT_VOLUME_CHART',JSON.stringify({actual:true,blocks:chartRows.length,muscle:'lats',sharedScale:true,exactPlanned:true,missingActual:true}));
                                     const weekly=[...volume.querySelectorAll('[data-muscle-week-volume] tbody tr')];
                                     check(weekly.length===cycle.weeks.length,'all executable weeks included in volume projection');
                                     for(const [i,row] of weekly.entries()){
@@ -2475,7 +6279,7 @@ try{
             },title);
             const before=await read();
             assert.equal(before.workspace.revision,0);
-            await click('Data');
+            await navigate(target,'Data');
             await target.waitForSelector('[data-workspace-backup]');
             await target.evaluate(bytes=>{
                 const input=document.querySelector('[data-workspace-backup] input[type=file]');
@@ -2828,7 +6632,9 @@ try{
                             clock:()=>({timebaseId:'browser-endless-clock',wallMs:Date.parse('2026-12-20T15:00Z'),elapsedMs:0}),
                             newId:ids('browser-endless-renewal')});
                         root.render(reviewElement(RewriteTrainingScreen,{session}));
-                        (await wait(()=>button('Program'))).click();
+                        await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Program');
+                        (await wait(()=>button('Open coaching workspace'))).click();
+                        await wait(()=>host.querySelector('[data-coach-workspace]'));
                         (await wait(()=>button('Review next training block'))).click();
                         await wait(()=>host.querySelector('[data-settings-review]'));
                         check(await fingerprint(await store.read())===completedHash,'rendered renewal review is read-only');
@@ -3072,9 +6878,27 @@ try{
                         root.render(reviewElement(RewriteTrainingScreen,{key:'queued-screen',session:queuedScreen}));
                         // React root.render is asynchronous. Do not click the
                         // old Endless screen's still-mounted Program tab.
-                        await wait(()=>host.querySelector('main[aria-busy="false"]')&&
-                            host.textContent.includes('10 weeks')&&host.textContent.includes('No remaining workouts'),'queued screen mounted');
-                        (await wait(()=>button('Program'),'queued Program tab')).click();
+                        // Continuous completion has a dedicated boundary hero, not
+                        // the fixed-plan "No remaining workouts" empty state.
+                        // Match the new fixture's plan identity before clicking.
+                        const boundary=await wait(()=>{
+                            const hero=host.querySelector('[data-today-continuous-boundary]');
+                            return host.querySelector('main[aria-busy="false"]')&&
+                                hero?.getAttribute('data-active-program-id')===queuedPlanId&&
+                                hero.textContent.includes('Training block complete')&&
+                                host.textContent.includes('10 weeks')&&
+                                [...hero.querySelectorAll('button')].some(b=>b.textContent.trim()==='Review next training block'&&!b.disabled)?hero:null;
+                        },'exact queued continuous boundary mounted');
+                        const boundaryView=await queuedScreen.read();
+                        check(boundaryView.status==='training_screen_ready'&&boundaryView.selectedPlanId===queuedPlanId&&
+                            boundaryView.workspaceRevision===queueBefore.revision&&!boundaryView.view.calendar.next&&
+                            await fingerprint(await queuedStore.read())===queueHash,'exact completed queued screen is read-only');
+                        console.log('REWRITE_LIFECYCLE_QUEUED_BOUNDARY_MOUNTED',JSON.stringify({exactPlan:true,complete:true,readOnly:true}));
+                        // Exercise the actual Program → Coach route and the existing
+                        // separate topology, preference and dose approval journey.
+                        check(boundary.isConnected,'queued boundary still mounted');
+                        await (await import('/rewrite-engine/browser-ui-navigation-pilot.mjs')).navigateTrainingPage(document,'Program');
+                        (await wait(()=>button('Open coaching workspace'))).click();
                         const topology=await wait(()=>host.querySelector('[data-queued-topology-review]'),'queued topology panel');
                         for(const checkbox of topology.querySelectorAll('input[type=checkbox]'))checkbox.click();
                         (await wait(()=>button('Review saved next round'))).click();
@@ -3411,6 +7235,8 @@ try{
             console.log('REWRITE_MIGRATED_HIGH_VOLUME_REVIEW',JSON.stringify(evidence));
             assert.equal(evidence.accepted,true,'advanced migrated reconstruction must be resolved');
         }finally{await context.close();}
+    }
+    }
     }
 }finally{
     await browser?.close();

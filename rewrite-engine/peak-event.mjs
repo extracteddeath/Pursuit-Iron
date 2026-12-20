@@ -23,10 +23,34 @@ export function validPeakEvent(plan,event=plan.peakEvent){
     const weeks=peakBlock(plan,event.blockId);
     if(weeks.length<2)return false;
     const last=weeks.at(-1),previous=weeks.at(-2);
-    return event.exerciseIds.every(id=>[previous,last].every(w=>w.sessions.some(s=>s.exercises.some(e=>
+    return event.exerciseIds.every(id=>[previous,last].every(w=>eligiblePeakRows(w,last,weeks.length,id).length>0));
+}
+function eligiblePeakRows(w,last,count,id){
+    return w.sessions.flatMap(s=>s.exercises.filter(e=>
         e.exerciseId===id&&primary(e)&&validStrengthCurve(curve(e),w.phase)&&
-        curve(e).blockId===w.blockId&&curve(e).week===w.weekInBlock&&curve(e).weeks===weeks.length&&
-        (w===last?curve(e).stage==='taper':curve(e).stage!=='taper')))));
+        curve(e).blockId===w.blockId&&curve(e).week===w.weekInBlock&&curve(e).weeks===count&&
+        (w===last?curve(e).stage==='taper':curve(e).stage!=='taper')));
+}
+function exactPeakEventSlots(plan,event){
+    const weeks=peakBlock(plan,event.blockId),last=weeks.at(-1),previous=weeks.at(-2);
+    // New event approval needs a matching productive and taper slot.
+    // Keep the historical schema validator compatible with previously
+    // persisted metadata; the forecast flags any unmatched lift instead
+    // of making a previously saved workspace unreadable.
+    return event.exerciseIds.every(id=>eligiblePeakRows(last,last,weeks.length,id).some(t=>
+        eligiblePeakRows(previous,last,weeks.length,id).some(p=>p.slotId===t.slotId)));
+}
+// Enumerate only lifts the existing exact event validator supports. A
+// picker does not confer authorization to change a plan or start a test.
+export function peakEventChoices(plan,today){
+    if(!validatePlanHistory(plan)||!validateCalendar(plan)||dayNumber(today)===null||plan.customCatalogSnapshots)return [];
+    const blocks=[...new Set(plan.weeks.filter(w=>w.phase==='peak'&&w.status==='planned').map(w=>w.blockId))];
+    return blocks.flatMap(blockId=>{
+        const weeks=peakBlock(plan,blockId);
+        const exerciseIds=[...new Set(weeks.flatMap(w=>w.sessions.flatMap(s=>s.exercises.filter(primary).map(e=>e.exerciseId))))].filter(id=>
+            configurePeakEvent(plan,{action:'set',today,date:today,kind:'strength_test',blockId,exerciseIds:[id],minimumRestDays:2}).status==='peak_event_ready');
+        return exerciseIds.length?[{blockId,firstWeek:weeks[0].absoluteWeek,lastWeek:weeks.at(-1).absoluteWeek,exerciseIds}]:[];
+    });
 }
 // Event configuration is metadata only. Flexible scheduling is not
 // converted to strict scheduling; dates in a forecast are not promises.
@@ -38,7 +62,7 @@ export function configurePeakEvent(plan,request){
         return fail('FUTURE_PEAK_EVENT_DATE_REQUIRED');
     const event={policyVersion:'peak-event-v1',blockId:request.blockId,date:request.date,
         kind:request.kind,exerciseIds:request.exerciseIds,minimumRestDays:request.minimumRestDays??2};
-    if(!validPeakEvent(plan,event)||!peakBlock(plan,event.blockId).some(w=>w.status==='planned'))
+    if(!validPeakEvent(plan,event)||!exactPeakEventSlots(plan,event)||!peakBlock(plan,event.blockId).some(w=>w.status==='planned'))
         return fail('COMPATIBLE_UNFINISHED_PEAK_BLOCK_REQUIRED');
     return {status:'peak_event_ready',event:structuredClone(event)};
 }
@@ -71,6 +95,11 @@ export function reviewPeakEvent({plan,today,forecast=[]}={}){
     const preceding=active.slice(0,active.findLastIndex(e=>weekIds.has(e.weekId))+1);
     const undated=preceding.filter(e=>e.status==='planned'&&!dateOf(e));
     if(undated.length)add('FLEXIBLE_FORECAST_INCOMPLETE',{count:undated.length});
+    // Even without a forecast, remaining undated workouts cannot fit a
+    // rest window whose cutoff is already before today. Do not invent
+    // session dates or claim that moving the event is authorized.
+    if(undated.length&&now>cutoff)add('TRAINING_INSIDE_REST_WINDOW',{
+        count:undated.length,earliestPossibleDate:today,undated:true});
     for(const e of preceding){
         const d=dateOf(e);
         if(d&&dayNumber(d)>cutoff)add('TRAINING_INSIDE_REST_WINDOW',{sessionId:e.id,date:d});
@@ -79,12 +108,19 @@ export function reviewPeakEvent({plan,today,forecast=[]}={}){
     for(const exerciseId of event.exerciseIds){
         const rows=entries.flatMap(e=>{
             const w=weeks.find(w=>w.id===e.weekId),s=w.sessions.find(s=>s.dayId===e.dayId);
-            return s.exercises.filter(x=>x.exerciseId===exerciseId&&primary(x)&&validStrengthCurve(curve(x),w.phase))
+            const eligible=new Set(eligiblePeakRows(w,last,weeks.length,exerciseId));
+            return s.exercises.filter(x=>eligible.has(x))
                 .map(x=>({sessionId:e.id,weekId:w.id,slotId:x.slotId,status:e.status,date:dateOf(e),
                     stage:curve(x).stage}));
         });
-        const productive=rows.filter(x=>x.stage!=='taper'&&x.status!=='skipped').at(-1);
-        const taper=rows.filter(x=>x.weekId===last.id&&x.stage==='taper'&&x.status!=='skipped').at(-1);
+        // The final productive week and taper must both survive on the
+        // same exact slot. A skipped final productive exposure cannot
+        // borrow an earlier week's different intensity as its baseline.
+        const penultimate=weeks.at(-2);
+        const productiveRows=rows.filter(x=>x.weekId===penultimate.id&&x.stage!=='taper'&&x.status!=='skipped');
+        const taper=rows.filter(x=>x.weekId===last.id&&x.stage==='taper'&&x.status!=='skipped'&&
+            productiveRows.some(p=>p.slotId===x.slotId)).at(-1);
+        const productive=taper?productiveRows.filter(x=>x.slotId===taper.slotId).at(-1):null;
         if(!productive||!taper)add('REQUIRED_PEAK_EXPOSURE_SKIPPED',{exerciseId});
         if(taper?.date&&deadline-dayNumber(taper.date)>7)add('TAPER_FINISH_TOO_EARLY',{exerciseId,date:taper.date});
         if(productive?.date&&deadline-dayNumber(productive.date)>14)add('PRODUCTIVE_PEAK_TOO_EARLY',{exerciseId,date:productive.date});

@@ -1,0 +1,15 @@
+/* GENERATED from Settings.dc.html — do not edit. */
+.b-Settings .pi *{scrollbar-width:none}
+.b-Settings .pi *::-webkit-scrollbar{display:none}
+.b-Settings .pi main>*,.b-Settings .pi aside>*,.b-Settings .pi main>sc-if>*{flex-shrink:0}
+.b-Settings .pi{font-family:"Roboto Flex",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+.b-Settings .emph{font-weight:680;font-variation-settings:'wdth' 108,'wght' 680}
+.b-Settings .num{font-variant-numeric:tabular-nums}
+.b-Settings .pi button,.b-Settings .pi a,.b-Settings .pi input{font:inherit;border:0;cursor:pointer;text-decoration:none;transition:all 300ms cubic-bezier(.3,1.4,.5,1)}
+.b-Settings .pi button:active,.b-Settings .pi a:active{transform:scale(.97)}
+.b-Settings .ov{font-size:12px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;color:var(--osv);padding:0 4px 6px}
+.b-Settings .card{border-radius:24px;background:var(--scl)}
+.b-Settings .grp{display:flex;flex-direction:column;gap:2px}
+.b-Settings .grp>*{background:var(--scl);border-radius:8px}
+.b-Settings .grp>:first-child{border-top-left-radius:24px;border-top-right-radius:24px}
+.b-Settings .grp>:last-child{border-bottom-left-radius:24px;border-bottom-right-radius:24px}

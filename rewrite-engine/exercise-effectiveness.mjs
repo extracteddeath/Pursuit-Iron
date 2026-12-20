@@ -13,7 +13,7 @@ const adverse=r=>r.sets.some(s=>s.pain===true);
 export function amplifierExposure(state,receipt){
     const slot=receipt.identity.slotId;
     const issued=state.issuance.exercises.find(e=>e.identity.slotId===slot);
-    const protocol=issued?.technique?.protocol;
+    const protocol=issued?.technique?.protocol??state.events.find(e=>e.type==='start_manual_amplifier'&&e.review?.slotId===slot)?.review.protocol;
     const work=state.rows.filter(r=>r.kind==='working'&&r.identity.slotId===slot);
     const extensions=state.rows.filter(r=>r.kind==='extension'&&r.identity.slotId===slot);
     const performed=extensions.filter(r=>r.status==='performed');

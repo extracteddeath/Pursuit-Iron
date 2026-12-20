@@ -18,9 +18,9 @@ if(mode!==undefined&&!reviewedRelease)throw Error('Unknown acceptance mode');
 const disposition=JSON.parse(readFileSync(new URL('./focused-review-disposition.json',import.meta.url),'utf8'));
 const exceptions=disposition.exceptions;
 const hash=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
-if(disposition.schemaVersion!==1||Object.keys(baseline).length!==45||Object.keys(exceptions).length!==25||
+if(disposition.schemaVersion!==1||Object.keys(baseline).length!==43||Object.keys(exceptions).length!==27||
     Object.keys(exceptions).some(k=>Object.hasOwn(baseline,k))||
-    Object.values(exceptions).filter(e=>e.status==='constrained_review').length!==24||
+    Object.values(exceptions).filter(e=>e.status==='constrained_review').length!==26||
     Object.values(exceptions).filter(e=>e.status==='cycle_unresolved').length!==1)
     throw Error('Invalid reviewed outcome inventory');
 function refusalSignature(r){return {reason:r.reason,primary:{week:r.detail?.absoluteWeek,reason:r.detail?.result?.reason,unmet:r.detail?.result?.evidence?.unmet},
@@ -55,7 +55,7 @@ for(const minutes of durations){
         if(reviewed?.status===r.status&&reviewed.status==='cycle_unresolved'&&
             reviewed.refusalHash===hash(refusalSignature(r))&&actionable?.deficits?.length)reviewedMatches++;
         else dispositionRegressions++;
-        console.log('FOCUSED_MATRIX_CASE',JSON.stringify({split,count,minutes,status:r.status,reason:r.reason,detail:r.detail,compactPullDoseAttempt:r.compactPullDoseAttempt,compactCorePlacementAttempt:r.compactCorePlacementAttempt,provisionalDirectFloorAttempt:r.provisionalDirectFloorAttempt,compactShoulderPlacementAttempt:r.compactShoulderPlacementAttempt,compactRoundedShoulderPlacementAttempt:r.compactRoundedShoulderPlacementAttempt,provisionalNearMissAttempts:r.provisionalNearMissAttempts,constrainedSessionAttempt:r.constrainedSessionAttempt,ms}));
+        console.log('FOCUSED_MATRIX_CASE',JSON.stringify({split,count,minutes,status:r.status,reason:r.reason,refusalHash:hash(refusalSignature(r)),actionableDeficits:actionable?.deficits?.length??0,detail:r.detail,compactPullDoseAttempt:r.compactPullDoseAttempt,compactCorePlacementAttempt:r.compactCorePlacementAttempt,provisionalDirectFloorAttempt:r.provisionalDirectFloorAttempt,compactShoulderPlacementAttempt:r.compactShoulderPlacementAttempt,compactRoundedShoulderPlacementAttempt:r.compactRoundedShoulderPlacementAttempt,provisionalNearMissAttempts:r.provisionalNearMissAttempts,constrainedSessionAttempt:r.constrainedSessionAttempt,ms}));
         continue;
     }
     const weeks=r.proposal.weeks.map(w=>({phase:w.phase,days:w.sessions.map(s=>({intent:s.intent,
@@ -106,7 +106,7 @@ for(const minutes of durations){
             reviewed.disclosedWeeksHash===hash(constrained.weeks)&&constrained.requiresExplicitApproval===true&&issues.length===0)reviewedMatches++;
         else dispositionRegressions++;
     }else if(!expected||reviewed)dispositionRegressions++;
-    console.log('FOCUSED_MATRIX_CASE',JSON.stringify({split,count,minutes,status:constrained?'constrained_review':'generated',ms,issues,prescriptionHash,constrainedSessionReview:constrained??null,
+    console.log('FOCUSED_MATRIX_CASE',JSON.stringify({split,count,minutes,status:constrained?'constrained_review':'generated',ms,issues,prescriptionHash,disclosedWeeksHash:constrained?hash(constrained.weeks):null,constrainedSessionReview:constrained??null,
         weeks:q.weeks.map(w=>({week:w.week,phase:w.phase,sets:w.workingSets,
             direct:Object.fromEntries(focused.map(m=>[m,w.direct[m]])),creditedLats:w.fractional.lats,
             directFrequency:Object.fromEntries(focused.map(m=>[m,w.frequency[m]])),dayMinutes:w.days.map(d=>d.minutes)})),

@@ -5,7 +5,7 @@ import {constructCycle} from './construct-cycle.mjs';
 // the strict reference policy. Coverage floors are product guardrails,
 // NOT scientifically measured individual MEV. Every reference shortfall
 // is reported from actual executable ledgers before approval.
-export function reviewConstrainedSession(compiled,input){
+export function reviewConstrainedSession(compiled,input,{calfReference=null}={}){
     const fail=(reason,detail)=>({status:'constrained_session_unresolved',reason,detail,proposal:null});
     if(compiled?.status!=='automatic_intent_compiled'||!input?.days?.length||
         input.days.some(d=>d.maximumSeconds>5400)||
@@ -52,7 +52,15 @@ export function reviewConstrainedSession(compiled,input){
                 // Focused glutes and all regional back floors remain intact.
                 const indirectGluteCoverage=shortDays&&t.id==='direct.glutes'&&t.weight<3&&
                     !Object.hasOwn(phase.targetCurves??{},'fractional.glutes')&&!Object.hasOwn(phase.targetMinimumCurves??{},'fractional.glutes');
-                return {...t,min:indirectGluteCoverage?0:Math.min(t.min,2000)};
+                const floor=indirectGluteCoverage?0:Math.min(t.min,2000);
+                if(calfReference){
+                    const previous=calfReference.weeks[references.length-1];
+                    if(t.id==='fractional.calves')return t;
+                    const shortfall=previous.shortfalls.find(x=>x.id===t.id);
+                    // Keep each original reference deficit from increasing.
+                    return {...t,min:Math.max(floor,shortfall?.actual??t.min)};
+                }
+                return {...t,min:floor};
             });
             // A peak may not increase the prior weekly working-set count.
             if(block.phase==='peak')week.maximumPreviousSetRatioPermille=Math.min(week.maximumPreviousSetRatioPermille??1000,1000);

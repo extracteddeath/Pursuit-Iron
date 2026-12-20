@@ -9,7 +9,7 @@ const expected={
     lengthened_partials:[{stage:1,reps:[4,6],restBeforeSeconds:0,activeSeconds:25,loadPermille:1000,rangeOfMotion:'lengthened_partial'}]
 };
 export function validTechniqueProtocol(p){
-    const stages=expected[p?.type];
+    const stages=typeof p?.type==='string'&&Object.hasOwn(expected,p.type)?expected[p.type]:null;
     if(!p||!stages||p.policyVersion!=='explicit-extension-v1'||p.appliesTo!=='last_working_set'||
         p.additionalWorkingSets!==0||p.extraDoseCredit!==0||!Array.isArray(p.stages)||
         p.stages.length!==stages.length||p.stopOnTechniqueBreakdown!==true||
@@ -31,19 +31,23 @@ export function techniqueFor(state,slotId){
     const inventory=effectiveEquipmentInventory(state,slotId,'technique');
     return inventory===null?undefined:inventory===undefined?config:{...config,inventory};
 }
-export function extensionRows(state,base){
-    const config=techniqueFor(state,base.identity.slotId);
+export function extensionRows(state,base,manualConfig){
+    const config=manualConfig??techniqueFor(state,base.identity.slotId);
     if(!config)return {reason:'NOT_PLANNED',rows:[]};
     const work=state.rows.filter(r=>r.kind==='working'&&r.identity.slotId===base.identity.slotId);
     if(base.kind!=='working'||base.position!==work.length)return {reason:'NOT_FINAL_SET',rows:[]};
     // A successful last set cannot erase an earlier adverse working set.
     // Extensions are optional, so keep the ordinary rest and skip the
     // entire protocol when any base exposure is unsuitable.
-    const checkedWork=state.issuance.amplifierTriggerPolicy==='all-working-sets-v2'?work:[base];
+    const checkedWork=manualConfig||state.issuance.amplifierTriggerPolicy==='all-working-sets-v2'?work:[base];
     if(work.some(r=>r.status!=='performed'||['exerciseId','slotId','gymId','equipmentInstanceId','attachmentId'].some(k=>r.identity[k]!==base.identity[k]))||checkedWork.some(r=>r.actual?.pain===true||
         r.actual?.interrupted===true||r.actual?.nonComparable===true||
         r.actual?.techniqueBreakdown===true))
         return {reason:'BASE_EXPOSURE_NOT_ELIGIBLE',rows:[]};
+    // A numeric draft is not a report of exertion. Legacy unmarked actuals
+    // retain their established interpretation; explicitly prefilled effort
+    // cannot authorize additional near-failure work.
+    if(state.issuance.effortEvidencePolicy==='reported-effort-v1'&&base.actual?.rirSource==='prefilled')return {reason:'FINAL_WORKING_EFFORT_NOT_REPORTED',rows:[]};
     const checked=reviewTechniqueLoads({technique:config.protocol,inventory:config.inventory,
         slotId:base.identity.slotId,workingSets:work.length,
         baseSet:{...base.actual,position:base.position,slotId:base.identity.slotId,
@@ -61,6 +65,50 @@ export function extensionRows(state,base){
             target,status:'pending',actual:null,completedAt:null};
     });
     return {reason:'EXTENSIONS_READY',rows};
+}
+// A recovered clock cannot prove the elapsed time since a set that was
+// already logged. However, a freshly logged final set after the last
+// explicit recovery starts a new, exact rest interval. Event order AND
+// logical time must establish that boundary, including cold replay.
+function recoveredClockAllowsManualBase(state,base){
+    const events=state.events,lastRecovery=events.findLastIndex(e=>e.type==='recover_clock');
+    if(lastRecovery<0)return true;
+    const completion=events.findLastIndex(e=>e.type==='complete'&&e.rowId===base.id);
+    if(completion<=lastRecovery)return false;
+    const source=events[completion],recovery=events[lastRecovery];
+    return base.status==='performed'&&source.at===base.completedAt&&source.at>recovery.at&&
+        JSON.stringify(source.actual)===JSON.stringify(base.actual)&&
+        !events.slice(completion+1).some(e=>e.rowId===base.id&&['edit_actual','undo','skip','complete'].includes(e.type));
+}
+
+// Explicit same-session extension review; no modification of issuance.
+export function reviewManualAmplifier(state,q){
+    const slot=q?.slotId,ex=state?.issuance?.exercises?.find(e=>e.identity.slotId===slot);
+    const work=state?.rows?.filter(r=>r.identity.slotId===slot&&r.kind==='working')??[],base=work.at(-1);
+    if(state?.status!=='active'||q?.status!=='manual_amplifier_review'||q.policyVersion!=='manual-amplifier-v1'||
+        q.workoutId!==state.workoutId||q.workoutRevision!==state.revision||!ex||!base||
+        !['hypertrophy_isolation','hypertrophy_compound'].includes(ex.role)||ex.technique||ex.livePolicy||ex.amplifierHold||ex.amplifierReentry||
+        ex.manualEffort||ex.strengthScheme||ex.percentageProtocol||ex.legacyPercentage||ex.legacyAdvancedIssuance||ex.temporaryLoad||
+        ex.interruptionReturn||ex.progressionContext?.straightCurve||
+        (q.reentry!==undefined&&!validManualAmplifierReentry(q.reentry,state))||
+        state.events.some(e=>e.type==='record_manual_amplifier_hold'&&e.review?.slotId===slot)||
+        state.issuance.shortSession||state.issuance.temporarySession||
+        state.issuance.interruptionReturn||state.issuance.peakEvent||state.executionGroups?.length||
+        state.rows.some(r=>r.kind==='extension'||r.manualSupplementalSet)||state.events.some(e=>['switch_equipment','undo_equipment_switch'].includes(e.type))||
+        !recoveredClockAllowsManualBase(state,base)||
+        work.length!==ex.targets.filter(t=>t.kind==='working').length||work.some(r=>r.target.owner!=='prescription'||r.issuedTarget.repBridge||r.issuedTarget.amrap||r.issuedTarget.failure||r.issuedTarget.percentage)||
+        base.id!==q.baseRowId||state.timer?.sourceRowId!==base.id||state.timer.startedAt!==base.completedAt||state.timer.control||
+        state.timer.deadline!==base.completedAt+base.target.restSeconds*1000||
+        state.rows.some(r=>r.status==='performed'&&r.id!==base.id&&r.completedAt>base.completedAt))
+        return {status:'manual_amplifier_unresolved',reason:'MANUAL_AMPLIFIER_REQUIRES_CURRENT_CLEAN_FINAL_SET'};
+    const config={protocol:q.protocol,inventory:q.inventory},a=q.audit;
+    if(!['drop_set','myo_reps','lengthened_partials'].includes(q.protocol?.type)||!validateIssuedTechnique(config,base.actual?.unit)||
+        !a||!int(a.beforeSeconds,1,86400)||a.afterSeconds!==a.beforeSeconds+q.protocol.extraSeconds||
+        !int(a.maximumSeconds,a.afterSeconds,86400)||!int(a.workingSets,1,3600)||a.extraFatigueSetUnits!==q.protocol.extraFatigueSetUnits)
+        return {status:'manual_amplifier_unresolved',reason:'MANUAL_AMPLIFIER_AUDIT_REQUIRED'};
+    const projected=extensionRows(state,base,config);
+    if(projected.reason!=='EXTENSIONS_READY')return {status:'manual_amplifier_unresolved',reason:projected.reason};
+    return {status:'manual_amplifier_ready',rows:projected.rows,baseRowId:base.id};
 }
 export function extensionCanComplete(state,row,actual){
     const base=state.rows.find(r=>r.id===row.baseRowId);
@@ -114,4 +162,35 @@ export function reviewTechniqueActualCorrection(state,row,actual){
         }
     }
     return {status:'technique_correction_ready'};
+}
+
+const receiptKey=x=>typeof x==='string'&&x.length>0&&x.length<=1024;
+export function validManualAmplifierReentry(p,state){
+    return !!(p&&Object.keys(p).sort().join(',')==='adverseReceiptId,heldReceiptIds,policyVersion,reviewedAt'&&
+        p.policyVersion==='manual-amplifier-reentry-v1'&&receiptKey(p.adverseReceiptId)&&
+        Array.isArray(p.heldReceiptIds)&&p.heldReceiptIds.length===2&&new Set(p.heldReceiptIds).size===2&&
+        p.heldReceiptIds.every(id=>receiptKey(id)&&id!==p.adverseReceiptId)&&p.reviewedAt===state.lastEventAt);
+}
+export function reviewManualAmplifierHold(state,q){
+    const ex=state?.issuance?.exercises?.find(e=>e.identity.slotId===q?.slotId);
+    const work=state?.rows?.filter(r=>r.kind==='working'&&r.identity.slotId===q?.slotId)??[];
+    const ctx=ex?.progressionContext,h=q?.hold;
+    if(state?.status!=='active'||q?.status!=='manual_amplifier_hold_review'||q.policyVersion!=='manual-amplifier-hold-v1'||
+        q.workoutId!==state.workoutId||q.workoutRevision!==state.revision||!ctx||!ex||
+        !['hypertrophy_compound','hypertrophy_isolation'].includes(ex.role)||ex.technique||ex.livePolicy||ex.amplifierHold||ex.amplifierReentry||
+        ex.manualEffort||ex.temporaryLoad||ex.interruptionReturn||ex.strengthScheme||ex.percentageProtocol||ex.legacyAdvancedIssuance||
+        state.issuance.shortSession||state.issuance.temporarySession||state.issuance.interruptionReturn||state.executionGroups?.length||
+        state.rows.some(r=>r.kind==='extension'||r.manualSupplementalSet)||state.events.some(e=>
+            ['switch_equipment','undo_equipment_switch','recover_clock'].includes(e.type)||e.type==='record_manual_amplifier_hold'&&e.review?.slotId===q.slotId)||
+        h?.policyVersion!=='amplifier-exposure-hold-v1'||h.reason!=='ADVERSE_PREVIOUS_EXTENSION'||
+        !['drop_set','myo_reps','lengthened_partials'].includes(h.type)||!receiptKey(h.receiptId)||
+        !['drop_set','myo_reps','lengthened_partials'].includes(q.type)||q.baseRowId!==work.at(-1)?.id||
+        work.length!==ctx.sets||work.some(r=>r.status!=='performed'||r.target.owner!=='prescription'||
+            r.actual?.pain||r.actual?.interrupted||r.actual?.nonComparable||r.actual?.techniqueBreakdown||
+            r.actual?.rir==null||(state.issuance.effortEvidencePolicy==='reported-effort-v1'&&r.actual.rirSource==='prefilled')||r.actual.rir<ctx.rir||r.actual.reps<ctx.reps[0]||
+            r.issuedTarget.repBridge||r.issuedTarget.amrap||r.issuedTarget.failure||
+            ['exerciseId','slotId','gymId','equipmentInstanceId','attachmentId'].some(k=>r.identity[k]!==ex.identity[k]))||
+        JSON.stringify(q.actuals)!==JSON.stringify(work.map(r=>({id:r.id,actual:r.actual,target:r.target}))))
+        return {status:'manual_amplifier_hold_unresolved',reason:'MANUAL_AMPLIFIER_HELD_EXPOSURE_REVIEW_REQUIRED'};
+    return {status:'manual_amplifier_hold_ready'};
 }

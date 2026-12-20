@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {issueWorkout,reduceWorkout,restoreWorkout} from './session-runtime.mjs';
-import {captureWorkoutClock,projectWorkoutClock,reviewWorkoutClockRecovery,clockInterruptedExposure} from './workout-clock.mjs';
+import {captureWorkoutClock,projectWorkoutClock,reviewWorkoutClockRecovery,clockInterruptedExposure,timerIdentity,reviewRestAlert,reconcileRestAlert,acknowledgeRestAlert} from './workout-clock.mjs';
 import {workoutReceipts} from './session-runtime.mjs';
 import {performanceComparisonContext,reviewPerformanceReceipts} from './performance-records.mjs';
 import {constrainAmplifierProgression} from './amplifier-progression.mjs';
@@ -89,4 +89,119 @@ test('clock-interrupted straight work remains logged but cannot award automatic 
     assert.equal(constrained.reason,'HOLD_AFTER_CLOCK_INTERRUPTION',JSON.stringify(constrained));
     assert.ok(constrained.targets.every(x=>x.load===35));
     assert.equal(constrained.evidence.amplifierGuard.clockInterrupted,true);
+});
+
+test('original pause, resume and retained maximum are replayed without changing issued or actual rows',()=>{
+    let s=setup();
+    const rows=structuredClone(s.rows),legacyIdentity=timerIdentity(s);
+    assert.equal(JSON.parse(legacyIdentity).length,4);
+    function apply(type,at,extra={}){
+        const result=reduceWorkout(s,{id:'rest-'+s.revision,workoutId:s.workoutId,
+            expectedRevision:s.revision,type,at:wall+at,...extra});
+        assert.equal(result.status,'session_ready',JSON.stringify(result));s=result.state;
+    }
+    const fields=()=>({sourceRowId:s.timer.sourceRowId,startedAt:s.timer.startedAt,
+        expectedDeadline:s.timer.deadline,expectedTimerIdentity:timerIdentity(s)});
+    // Pre-upgrade adjustment has no new metadata; maximum must be reconstructed.
+    apply('adjust_rest',11000,{...fields(),remainingSeconds:120});
+    apply('adjust_rest',21000,{...fields(),remainingSeconds:60});
+    const oldAnchor=captureWorkoutClock(s,sample(21000)).anchor;
+    const previousAlert=reviewRestAlert(s,oldAnchor,sample(21000)).alert;
+    const stale=timerIdentity(s);
+    apply('control_rest',31000,{expectedTimerIdentity:stale,control:'pause'});
+    assert.equal(s.timer.control.maximumMs,120000);
+    const anchor=captureWorkoutClock(s,sample(31000)).anchor;
+    const cold=restoreWorkout(JSON.parse(JSON.stringify(s))).state;
+    assert.deepEqual(cold,s);
+    assert.equal(projectWorkoutClock(cold,anchor,sample(231000)).remainingSeconds,50);
+    assert.equal(projectWorkoutClock(cold,anchor,sample(231000)).paused,true);
+    const pausedAlert=reviewRestAlert(cold,anchor,sample(231000));
+    assert.equal(pausedAlert.status,'rest_alert_idle');
+    assert.equal(reconcileRestAlert(pausedAlert,previousAlert,null).cancelAlertId,previousAlert.id);
+    assert.equal(reduceWorkout(s,{id:'stale',workoutId:s.workoutId,expectedRevision:s.revision,
+        type:'control_rest',at:wall+231000,expectedTimerIdentity:stale,control:'resume'}).reason,'STALE_REST_TIMER');
+    // Restart stays paused and uses retained max, not the latest short remainder.
+    apply('control_rest',231000,{expectedTimerIdentity:timerIdentity(s),control:'restart'});
+    assert.equal(s.timer.control.pausedRemainingMs,120000);
+    const recovery=reviewWorkoutClockRecovery(s,captureWorkoutClock(s,sample(231000)).anchor,
+        sample(1,wall+400000,'boot-b'),'restart_remaining');
+    assert.equal(recovery.remainingMs,120000);
+    apply('recover_clock',400000,{recovery,approved:true});
+    assert.equal(s.timer.control.pausedRemainingMs,120000);
+    apply('control_rest',401000,{expectedTimerIdentity:timerIdentity(s),control:'resume'});
+    const resumedAnchor=captureWorkoutClock(s,sample(1001,wall+401000,'boot-b')).anchor;
+    assert.equal(projectWorkoutClock(s,resumedAnchor,sample(31001,wall+431000,'boot-b')).remainingSeconds,90);
+    assert.notEqual(reviewRestAlert(s,resumedAnchor,sample(1001,wall+401000,'boot-b')).alert.id,previousAlert.id);
+    assert.deepEqual(s.rows,rows);
+    assert.deepEqual(restoreWorkout(JSON.parse(JSON.stringify(s))).state,s);
+});
+
+test('portable alarm wire refuses malformed or inconsistent callbacks, with safe cancellation',()=>{
+    const state=setup(),anchor=captureWorkoutClock(state,sample(1000)).anchor;
+    const pending=reviewRestAlert(state,anchor,sample(31000)),due=reviewRestAlert(state,anchor,sample(91000));
+    const cold=x=>JSON.parse(JSON.stringify(x)),active=cold(pending.alert);
+    assert.equal(pending.status,'rest_alert_pending');assert.equal(due.status,'rest_alert_due');
+    assert.equal(pending.alert.id,due.alert.id);
+    assert.deepEqual(reconcileRestAlert(cold(pending),null,null).schedule,active);
+    assert.equal(reconcileRestAlert(cold(pending),active,null).schedule,null);
+    assert.deepEqual(reconcileRestAlert(cold(due),active,null).dueAlert,due.alert);
+    assert.equal(acknowledgeRestAlert(cold(due),active.id,null).reason,'REST_ALERT_ACKNOWLEDGED');
+    assert.equal(reconcileRestAlert(cold(due),active,active.id).dueAlert,null);
+    assert.equal(acknowledgeRestAlert(cold(due),active.id,active.id).reason,'ALREADY_ACKNOWLEDGED');
+    assert.equal(acknowledgeRestAlert(pending,active.id,null).status,'rest_alert_ack_unresolved');
+    const invalid=[
+        {status:'rest_alert_due',alert:null},
+        {status:'rest_alert_pending',alert:undefined},
+        {...due,remainingSeconds:1},
+        {...pending,remainingSeconds:0},
+        {...due,observedRestDuration:true},
+        {...due,alert:{...due.alert,timebaseId:'boot-forged'}},
+        {...due,alert:{...due.alert,deadlineElapsedMs:due.alert.deadlineElapsedMs+1}},
+        {...due,alert:{...due.alert,sourceRowId:'wrong-row'}},
+        {...due,alert:{...due.alert,id:'[]'}},
+        {status:'rest_alert_idle',alert:due.alert}
+    ];
+    for(const review of invalid){
+        const result=reconcileRestAlert(cold(review),active,null);
+        assert.deepEqual(result,{status:'rest_alert_reconciliation_unresolved',reason:'REST_ALERT_WIRE_INVALID',
+            cancelAlertId:active.id,schedule:null,dueAlert:null,activeAlert:null});
+        assert.equal(acknowledgeRestAlert(cold(review),review.alert?.id,null).status,'rest_alert_ack_unresolved');
+    }
+    const changedBoot=reviewRestAlert(state,anchor,sample(1,wall+120000,'boot-b'));
+    assert.equal(changedBoot.status,'rest_alert_unresolved');
+    const cancelled=reconcileRestAlert(cold(changedBoot),active,null);
+    assert.equal(cancelled.cancelAlertId,active.id);assert.equal(cancelled.dueAlert,null);assert.equal(cancelled.schedule,null);
+    const before=JSON.stringify(state);
+    const recovery=reviewWorkoutClockRecovery(state,anchor,sample(1,wall+120000,'boot-b'),'restart_remaining');
+    const recovered=reduceWorkout(state,{id:'native-recovery',type:'recover_clock',workoutId:state.workoutId,
+        expectedRevision:state.revision,at:recovery.at,recovery,approved:true});
+    assert.equal(recovered.status,'session_ready');
+    const restored=restoreWorkout(cold(recovered.state)).state;
+    const nextAnchor=captureWorkoutClock(restored,sample(1,wall+120000,'boot-b')).anchor;
+    const next=reviewRestAlert(restored,nextAnchor,sample(1,wall+120000,'boot-b'));
+    const replaced=reconcileRestAlert(cold(next),active,active.id);
+    assert.equal(replaced.cancelAlertId,active.id);assert.equal(replaced.schedule.timebaseId,'boot-b');
+    assert.notEqual(replaced.schedule.id,active.id);assert.equal(replaced.dueAlert,null);
+    assert.equal(JSON.stringify(state),before);
+    console.log('M3E_PORTABLE_REST_ALARM_WIRE',JSON.stringify({invalidRefused:invalid.length,earlyRefused:true,
+        duplicateSuppressed:true,coldExact:true,rebootCancelled:true,recoveryRescheduled:true,sourceUnchanged:true}));
+});
+
+test('portable alarm reconciliation repairs corrupt retained platform records',()=>{
+    const state=setup(),anchor=captureWorkoutClock(state,sample(1000)).anchor;
+    const pending=reviewRestAlert(state,anchor,sample(31000));
+    const original=JSON.parse(JSON.stringify(pending.alert));
+    for(const previous of [{id:original.id,timebaseId:original.timebaseId},
+        {...original,deadlineElapsedMs:original.deadlineElapsedMs+1},
+        {...original,sourceRowId:'corrupt-row'}]){
+        const result=reconcileRestAlert(pending,previous,null);
+        assert.equal(result.cancelAlertId,original.id);
+        assert.deepEqual(result.schedule,original);
+        assert.equal(result.dueAlert,null);
+    }
+    const invalidPrevious=reconcileRestAlert(pending,{id:123},null);
+    assert.equal(invalidPrevious.cancelAlertId,null);
+    assert.deepEqual(invalidPrevious.schedule,original);
+    assert.equal(reconcileRestAlert(pending,original,null).schedule,null);
+    console.log('M3E_PORTABLE_RETAINED_ALARM_REPAIR',JSON.stringify({corruptReplaced:3,invalidIdIgnored:true,validRetained:true}));
 });

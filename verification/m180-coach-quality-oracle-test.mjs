@@ -2,6 +2,14 @@ import assert from 'node:assert/strict';
 import { evaluateCoachQualityEvidence } from './coach-quality-oracle.mjs';
 import { createStrengthClaims, normalizeRequest, selectStrengthClaimsForCapacity } from '../modules/next-engine/prescription.js';
 
+for (const aggregate of [undefined, {}, { reviewerCount: 2, byOrigin: { candidate: {} } },
+  { ...cleanHumanAggregate(), candidateRevision: 'wrong-revision' }]) {
+  const report = evaluateCoachQualityEvidence({ audit: { findings: [] }, humanAggregate: aggregate });
+  assert.equal(report.automaticResult, 'pass');
+  assert.equal(report.independentReview, aggregate == null ? 'missing' : 'unverified');
+  assert.equal(report.releaseEligible, false);
+}
+
 function cleanHumanAggregate(overrides = {}) {
   return {
     reviewerCount: 3,
@@ -31,6 +39,7 @@ function cleanHumanAggregate(overrides = {}) {
     humanAggregate: cleanHumanAggregate()
   });
   assert.equal(oracle.result, 'reject');
+  assert.equal(oracle.automaticResult, 'reject');
   assert.equal(oracle.releaseEligible, false);
   assert.equal(oracle.qualityScore, null);
   assert.ok(oracle.hardFailures.some(f => f.code === 'SESSION_TIME_CAP_EXCEEDED'));
@@ -44,9 +53,11 @@ function cleanHumanAggregate(overrides = {}) {
     humanAggregate: cleanHumanAggregate()
   });
   assert.equal(oracle.result, 'pass');
-  assert.equal(oracle.releaseEligible, true);
+  assert.equal(oracle.automaticResult, 'pass');
+  assert.equal(oracle.independentReview, 'unverified');
+  assert.equal(oracle.releaseEligible, false);
   for (const domain of Object.values(oracle.domains)) assert.equal(domain.result, 'pass');
-  console.log('PASS clean domain evidence is release-eligible');
+  console.log('PASS synthetic clean domain evidence passes without certifying independent review');
 }
 
 {

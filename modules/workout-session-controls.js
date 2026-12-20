@@ -8,75 +8,17 @@ import { SessionChoiceDialog } from './session-choice-dialog.js';
 import { UiAction, UiClickable, UiField } from './ui-primitives.js';
 import { latestMachineSet, machineHistory, LEGACY_MACHINE_ID, resolveMachineVariant } from './next-engine/machine-instances.js';
 import { EX_BY_ID, isMachineLike, isWorkSet } from './engine-api.js';
-import { workoutNavLabel } from './workout-nav-labels.js';
+import { WorkoutExerciseRail } from './workout-exercise-rail.js';
 import { navigateChoiceRow } from './ui-choice-navigation.js';
 
-export function selectNumericInput(event) {
-    const input = event.currentTarget;
-    if (!input.readOnly && !input.disabled)
-        input.select();
-}
+// Preserve the original exports while the pure set-table owner supplies both routes.
+export {selectNumericInput,dismissWorkoutNumericSelection} from './original-workout-set-table.js';
+import {selectNumericInput} from './original-workout-set-table.js';
 
-/** Dismiss a numeric editor's native selection when tapping a non-editor
- * workout control. Do not prevent the gesture, alter values, or intercept
- * intentional selection and keyboard navigation inside text fields. */
-export function dismissWorkoutNumericSelection(event) {
-    const root = event.currentTarget;
-    const input = root?.ownerDocument?.activeElement;
-    const numeric = 'input[inputmode="decimal"],input[inputmode="numeric"]';
-    if (!input?.matches?.(numeric) || !root.contains(input)) return;
-    if (event.target?.closest?.('input,textarea,select,[contenteditable]')) return;
-    if (typeof input.selectionEnd === 'number')
-        input.setSelectionRange(input.selectionEnd,input.selectionEnd);
-    input.blur();
+export function WorkoutExerciseNav({data,exIdx,onSelect}) {
+    return _jsx(WorkoutExerciseRail,{data:data.map(row=>({id:row.id,name:EX_BY_ID[row.id]?.name,
+        workingSets:row.sets.filter(isWorkSet).length,completedSets:row.sets.filter(s=>isWorkSet(s)&&s.done).length})),exIdx,onSelect});
 }
-
-// Reveal a single button inside its rail; never scroll the workout page itself.
-function revealExerciseInRail(list, active) {
-    if (!list?.isConnected || !active?.isConnected) return;
-    const a = active.getBoundingClientRect(), r = list.getBoundingClientRect();
-    if (a.left < r.left + 4) list.scrollLeft -= r.left + 4 - a.left;
-    else if (a.right > r.right - 4) list.scrollLeft += a.right - r.right + 4;
-}
-
-export function WorkoutExerciseNav({ data, exIdx, onSelect }) {
-    const rail = useRef(null);
-    useLayoutEffect(() => {
-        const list = rail.current, active = list?.querySelector('[aria-current="step"]');
-        if (!list || !active) return;
-        // Selection changes and responsive reflow both need to reveal the
-        // current exercise, without scrolling the surrounding workout page.
-        const reveal = () => revealExerciseInRail(list, active);
-        reveal();
-        if (typeof ResizeObserver !== 'function') {
-            window.addEventListener('resize', reveal);
-            return () => window.removeEventListener('resize', reveal);
-        }
-        const observer = new ResizeObserver(reveal);
-        observer.observe(list);
-        observer.observe(active);
-        return () => observer.disconnect();
-    }, [exIdx, data.length]);
-    return _jsx("nav", { ref: rail, className: "wpb-hscroll wpb-ex-nav", "aria-label": "Workout exercises",
-        onKeyDown: event => navigateChoiceRow(event, onSelect),
-        onFocus: event => {
-            const focused = event.target?.closest?.('.wpb-ex-nav-step');
-            if (focused) revealExerciseInRail(rail.current, focused);
-        },
-        children: data.map((row, i) => {
-        const work = row.sets.filter(isWorkSet), done = work.filter(s => s.done).length;
-        const complete = work.length > 0 && done === work.length, active = i === exIdx;
-        const name = EX_BY_ID[row.id]?.name || "Exercise";
-        return _jsxs(UiClickable, { type: "button", onClick: () => onSelect(i),
-            className: "hit wpb-ex-nav-step", "data-active": active ? "1" : "0", "data-complete": complete ? "1" : "0",
-            "aria-current": active ? "step" : undefined,
-            "aria-label": `${name} · exercise ${i + 1} of ${data.length} · ${done} of ${work.length} working sets completed`,
-            title: name, children: [complete && _jsx(Check, { size: 14, "aria-hidden": true }),
-                _jsx("span", { className: "wpb-ex-nav-name", children: workoutNavLabel(name) }),
-                _jsxs("span", { className: "mono wpb-ex-nav-count", children: [done, "/", work.length] })] }, `${row.id}:${i}`);
-    }) });
-}
-
 
 export function WorkingSetCountControl({ value, onChange, label, minimum = 1, disabled = false }) {
     // Keep partial input editable, but never let a stepper emit NaN,

@@ -15,9 +15,14 @@ assert.ok(/className: "wpb-exercise-name(?:\s[^"]*)?"/.test(workout) && css.incl
 assert.ok(css.includes('.wpb-set-controls>.wpb-set-index') && css.includes('.wpb-set-index:focus-visible'), 'Set-index button replaces span in phone grid without losing focus treatment');
 assert.ok(workout.includes('onClick: () => toggleDone(ei, si)') && workout.includes('onStep: () => bumpReps(ei, si, -1)') && workout.includes('onStep: () => bumpWeight(ei, si, 1)'), 'Set completion and steppers preserved');
 const controls=fs.readFileSync('modules/workout-session-controls.js','utf8');
-for(const name of ['WorkingSetCountControl','SessionNoteEditor','selectNumericInput']) {
+for(const name of ['WorkingSetCountControl','SessionNoteEditor']) {
   assert.equal((controls.match(new RegExp('(?:function|export function) '+name+'\\(', 'g'))||[]).length,1,'One shared UI owner for '+name);
   assert.ok(!app.includes('function '+name+'('),'Removed the stale App definition for '+name);
 }
+// B1113: selectNumericInput is owned by the set table and re-exported by the shared controls.
+const setTable=fs.readFileSync('modules/original-workout-set-table.js','utf8');
+assert.equal((setTable.match(/export function selectNumericInput\(/g)||[]).length,1,'One shared UI owner for selectNumericInput');
+assert.ok(controls.includes("export {selectNumericInput,dismissWorkoutNumericSelection} from './original-workout-set-table.js'"),'Shared controls re-export the set-table owner');
+assert.ok(!app.includes('function selectNumericInput('),'Removed the stale App definition for selectNumericInput');
 assert.ok(app.includes("from './workout-session-controls.js'"),'WorkoutSession imports shared controls');
 console.log('PASS B886 set number menu: safe per-set type, add-only removal, larger heading, no bulk completion');

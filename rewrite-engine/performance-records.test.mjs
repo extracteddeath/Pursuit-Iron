@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {reviewPerformanceReceipts,reviewFinishedPerformance,reviewPRNotifications} from './performance-records.mjs';
+import {reviewPerformanceReceipts,reviewFinishedPerformance,reviewPRNotifications,reviewWorkoutBestSets} from './performance-records.mjs';
 import {issueWorkout,reduceWorkout} from './session-runtime.mjs';
 const identity={exerciseId:'bench',slotId:'upper:bench',gymId:'gym',equipmentInstanceId:'rack',attachmentId:'none'};
 function receipt(n,rows,extra={}){
@@ -202,4 +202,95 @@ test('flat aggregate metrics with real later-set gains are mixed performance, no
     assert.equal(r.events.length,0);
     const permuted=[before[0],before[2],before[1],before[3]];
     assert.equal(plateau(review(receipt(1,before),receipt(2,before),receipt(3,before),receipt(4,permuted))).status,'plateau_candidate');
+});
+
+
+test('verified recency tracks latest eligible completed exposure rather than PR date or e1RM',()=>{
+    const first=receipt(1,[[225,8]]),later=receipt(2,[[50,15]]),other=receipt(3,[[0,15]],{identity:{...identity,equipmentInstanceId:'bodyweight'}});
+    const skipped=receipt(4,[[225,8]]);skipped.sets[0]={position:1,status:'skipped'};
+    const adverse=receipt(5,[[225,8]]);adverse.sets[0].pain=true;
+    const r=reviewPerformanceReceipts([adverse,other,skipped,later,first],{includeStrengthEvidence:true,includeRecency:true});
+    const id=JSON.stringify(['bench','gym','rack','none','lb']),otherId=JSON.stringify(['bench','gym','bodyweight','none','lb']);
+    assert.equal(r.status,'performance_review');assert.equal(r.records[id].heaviestLoad.completedAt,1000);
+    assert.equal(r.latestVerifiedByScope[id],2000);assert.equal(r.latestVerifiedByScope[otherId],3000);
+    assert.equal(r.strengthEvidence.filter(e=>e.scope===id).at(-1).completedAt,1000);
+    assert.equal(reviewPerformanceReceipts([first]).latestVerifiedByScope,undefined);
+});
+
+
+test('supplemental actuals count toward records without changing prescribed set count or comparison eligibility',()=>{
+    const one=receipt(1,a),extra={rowId:'extra',baseRowId:'base',position:4,status:'performed',completedAt:1900,
+        target:{kind:'working',owner:'manual',load:205,reps:8,rir:2,unit:'lb',restSeconds:90},actual:{load:205,reps:8,rir:2,unit:'lb'}};
+    const two=receipt(2,a,{supplementalSets:[extra]});
+    const before=structuredClone(two),r=review(one,two);
+    assert.equal(r.status,'performance_review');assert.equal(plateau(r).status,'insufficient_comparable_history');
+    assert.ok(r.events.some(e=>e.metric==='workingSets'&&e.value===4));
+    assert.ok(r.events.some(e=>e.metric==='totalLoadVolume'&&e.value===672000));
+    assert.deepEqual(two,before);assert.equal(two.plannedWorkingSets,3);
+    const forged=structuredClone(two);forged.supplementalSets[0].actual.unit='kg';
+    assert.equal(review(one,forged).status,'performance_unresolved');
+    const skipped=structuredClone(two);skipped.supplementalSets[0].status='skipped';skipped.supplementalSets[0].actual=null;
+    assert.equal(review(one,skipped).events.length,0);
+    const duplicated=structuredClone(two);duplicated.supplementalSets.push(extra);
+    assert.equal(review(one,duplicated).status,'performance_unresolved');
+});
+
+test('verified recency history scope filters before pagination and exposes exact equipment discovery',async()=>{
+    const {createBrowserTrainingController}=await import('./browser-training-controller.mjs');
+    const make=(n,physical,unit)=>{
+        const base={...identity,...physical};
+        const working={kind:'working',load:50,reps:8,rir:2,unit,restSeconds:90,owner:'prescription'};
+        let issued=issueWorkout({workoutId:'scope-workout-'+n,planRevision:'scope-plan',issuedAt:n*100000,
+            exercises:[{identity:base,unit,targets:[working]},
+                {identity:{...base,exerciseId:'other',slotId:'other-slot'},unit,targets:[working]}]});
+        assert.equal(issued.status,'session_ready',JSON.stringify(issued));
+        let state=issued.state;
+        const apply=(type,extra={})=>{
+            const result=reduceWorkout(state,{id:'scope-event-'+(state.revision+1),type,workoutId:state.workoutId,
+                expectedRevision:state.revision,at:state.lastEventAt+1000,...extra});
+            assert.equal(result.status,'session_ready',JSON.stringify(result));state=result.state;
+        };
+        for(const row of state.rows)apply('complete',{rowId:row.id,actual:{load:50,reps:8,rir:2,unit}});
+        apply('finish');return state;
+    };
+    // The two matching old visits are behind more than an entire default
+    // page of newer visits that differ in gym, machine, attachment or unit.
+    const old=[make(1,{},'lb'),make(2,{},'lb')];
+    const others=Array.from({length:24},(_,i)=>{
+        const changes=[{gymId:'other-gym'},{equipmentInstanceId:'other-rack'},{attachmentId:'rope'},{}];
+        return make(i+3,changes[i%4],i%4===3?'kg':'lb');
+    });
+    const workspace={revision:0,plans:[],finishedWorkouts:[...old,...others]};
+    const original=structuredClone(workspace);
+    const controller=createBrowserTrainingController({read:async()=>structuredClone(workspace),compareAndSwap:async()=>{throw Error('HISTORY_MUST_NOT_WRITE');}});
+    const scope=JSON.stringify(['bench','gym','rack','none','lb']);
+    const broad=await controller.readHistory({filter:{exerciseId:'bench'}});
+    assert.equal(broad.status,'training_history_ready');assert.equal(broad.total,26);
+    assert.equal(broad.workouts.length,20);assert.ok(broad.workouts.every(x=>!old.some(o=>o.workoutId===x.workoutId)));
+    const discovery=await controller.readHistory();
+    assert.equal(discovery.status,'training_history_ready');
+    assert.equal(discovery.historyEquipmentScopeIndex.filter(s=>s.exerciseId==='bench').length,5);
+    assert.ok(discovery.historyEquipmentScopeIndex.some(s=>s.key===scope&&s.labels===null));
+    for(const offset of [0,1]){
+        const page=await controller.readHistory({offset,limit:1,filter:{exerciseId:'bench',equipmentScope:scope}});
+        assert.equal(page.status,'training_history_ready');assert.equal(page.total,2);assert.equal(page.hasMore,offset===0);
+        assert.equal(page.workouts[0].workoutId,old[1-offset].workoutId);
+        assert.deepEqual(page.workouts[0].rows,old[1-offset].rows);
+        assert.equal(page.workouts[0].rows.length,2);
+    }
+    assert.equal((await controller.readHistory({filter:{exerciseId:'bench',equipmentScope:JSON.stringify(['bench','gym','rack','none','g'])}})).reason,'HISTORY_EQUIPMENT_SCOPE_UNAVAILABLE');
+    assert.equal((await controller.readHistory({filter:{exerciseId:'other',equipmentScope:scope}})).reason,'HISTORY_EQUIPMENT_SCOPE_UNAVAILABLE');
+    assert.deepEqual(workspace,original);
+});
+
+
+test('session best set uses canonical estimated 1RM, exact equipment, actuals and stable ties',()=>{
+    const row=(id,load,reps,patch={})=>({id,identity:{...identity},kind:'working',status:'performed',target:{unit:'lb'},actual:{load,reps,rir:2,unit:'lb'},...patch});
+    const rows=[row('a',225,8),row('b',245,2),row('c',225,8),row('d',300,1,{status:'pending'}),row('e',500,1,{kind:'warmup'}),row('f',500,1,{kind:'extension'}),row('g',500,1,{manualSupplementalSet:true}),row('h',500,11),row('i',500,1,{actual:{load:500,reps:1,unit:'lb',pain:true}}),row('j',500,1,{actual:{load:500,reps:1,unit:'lb',nonComparable:true}}),row('k',100,8,{identity:{...identity,equipmentInstanceId:'other'}})];
+    const original=structuredClone(rows);
+    assert.deepEqual(reviewWorkoutBestSets(rows),{a:{rowId:'a',value:28500,unit:'lb'},k:{rowId:'k',value:12667,unit:'lb'}});
+    assert.deepEqual(rows,original);
+    assert.equal(reviewWorkoutBestSets(rows.filter(r=>r.id!=='a')).c.value,28500);
+    assert.equal(reviewWorkoutBestSets([row('single',100,1)]).single.value,10000);
+    assert.deepEqual(reviewWorkoutBestSets([]),{});
 });

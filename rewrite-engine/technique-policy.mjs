@@ -2,6 +2,7 @@ import {resolveLoadInventory,loadHundredths,loadAtOrBelow} from './load-inventor
 
 const LENGTHENED=new Set(['cable_fly','preacher_curl','inc-curl','overhead_cable_triceps','oh-cable-ext',
     'seated_leg_curl','calf_raise','cable_lateral_raise']);
+export const supportsLengthenedPartials=exercise=>!!exercise?.flags&&!exercise.flags.barbell&&!exercise.flags.bodyweight&&LENGTHENED.has(exercise.id)&&Number(exercise.stability)>=5;
 const PHASES=new Set(['hypertrophy_accumulation','mixed_accumulation']);
 const int=(n,a,b)=>Number.isSafeInteger(n)&&n>=a&&n<=b;
 const refuse=(reason,detail=null)=>({status:'technique_unresolved',reason,detail,proposal:null});
@@ -22,7 +23,7 @@ export function compileTechnique(exercise,role,phase,experience,type){
     else if(type==='drop_set'&&stable>=(exercise.flags.compound?6:5))
         stages=[800,600].map((loadPermille,i)=>({stage:i+1,reps:[6,10],restBeforeSeconds:10,
             activeSeconds:35,loadPermille,rangeOfMotion:'full'}));
-    else if(type==='lengthened_partials'&&LENGTHENED.has(exercise.id)&&stable>=5)
+    else if(type==='lengthened_partials'&&supportsLengthenedPartials(exercise))
         stages=[{stage:1,reps:[4,6],restBeforeSeconds:0,activeSeconds:25,
             loadPermille:1000,rangeOfMotion:'lengthened_partial'}];
     else return refuse('TECHNIQUE_INELIGIBLE_EXERCISE',type);

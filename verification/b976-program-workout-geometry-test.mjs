@@ -27,7 +27,8 @@ assert.ok(!scope.includes('!important'),'B976 must not introduce priority overri
 assert.ok(app.includes('setSchedSheet(true)'),'Program schedule still opens its editor');
 assert.ok(app.includes('setTraceOpen(open ? null : ei)'),'Workout trace still expands on demand');
 assert.ok(app.includes('setConfirmExit(true)'),'Workout exit still requests confirmation');
-assert.ok(app.includes('setDetail(m)'),'Profile achievements still open details');
+const originalYou=fs.readFileSync('modules/original-you-settings.js','utf8');
+assert.ok(app.includes('_jsx(OriginalProfileMilestones,')&&originalYou.includes('setDetail(m)'),'Profile achievements still open details through the original shared owner');
 assert.ok(app.includes('onClick: onClose'),'Backdrops keep their native dismissal owner');
 const baseStyle = name => {
   const selector='.wpb-b976-'+name+'{';

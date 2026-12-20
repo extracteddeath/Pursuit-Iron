@@ -205,7 +205,11 @@ export function evaluateCoachQualityEvidence({ audit, guardrails = [], humanAggr
 
   return {
     result,
-    releaseEligible: result === 'pass',
+    automaticResult: hardFailures.some(f => f.source !== 'blind_coach_review') ? 'reject'
+      : warnings.some(f => f.source !== 'blind_coach_review') ? 'review' : 'pass',
+    independentReview: humanAggregate == null ? 'missing' : 'unverified',
+    // The summary has no verified link to the candidate, constraints, comparator or reviewers.
+    releaseEligible: false,
     hardFailures,
     warnings,
     domains,

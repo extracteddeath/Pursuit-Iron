@@ -1,0 +1,53 @@
+name: M3E comprehensive milestone regression
+on:
+  push:
+    branches: ['draft/m3e-numeric-history-after-b926']
+    paths:
+      - 'ci/m3e-milestone.json'
+permissions:
+  contents: read
+concurrency:
+  group: m3e-milestone-regression-${{ github.sha }}
+  cancel-in-progress: false
+jobs:
+  full-kernel:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify exact milestone source and run the full engine registry
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          cat ci/m3e-milestone.json
+          start=$SECONDS
+          node --test rewrite-engine/*.test.mjs | tee "$RUNNER_TEMP/m3e-full-kernel.log"
+          echo "M3E_FULL_KERNEL_SECONDS=$((SECONDS-start))"
+      - name: Retain full kernel timing and evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: m3e-milestone-kernel-${{ github.sha }}
+          path: ${{ runner.temp }}/m3e-full-kernel.log
+          if-no-files-found: warn
+          retention-days: 7
+  controlled-engine-benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Existing engine benchmark without parallel load on its runner
+        run: node rewrite-engine/benchmark.mjs

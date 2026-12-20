@@ -1,5 +1,5 @@
 import {planWeekHistory} from './continuous-history.mjs';
-import {restoreWorkout,workoutReceipts} from './session-runtime.mjs';
+import {restoreWorkout,workoutReceipts,workoutExercises} from './session-runtime.mjs';
 import {validPercentagePrescription} from './percentage-prescription.mjs';
 import {reviewPercentageLoading,estimateStrengthNumerator} from './strength-loading.mjs';
 import {loadHundredths} from './load-inventory.mjs';
@@ -15,7 +15,7 @@ const slots=(plan,blockId,identity)=>planWeekHistory(plan).filter(w=>w.blockId==
 export function percentageBasisHistory(plan,blockId,identity){
     const initial=(plan.trainingMaxBases??[]).find(b=>b.blockId===blockId&&same(b.identity,identity));
     if(!initial)return [];
-    return [{fromWeek:1,basis:initial},...(plan.percentageRecalibrations??[])
+    return [{fromWeek:initial.discovery?.lateEntry?.fromWeek??1,basis:initial},...(plan.percentageRecalibrations??[])
         .filter(r=>r.blockId===blockId&&r.slotId===identity.slotId)
         .sort((a,b)=>a.fromWeek-b.fromWeek).map(r=>({fromWeek:r.fromWeek,basis:r.basis,receiptId:r.receiptId}))];
 }
@@ -106,7 +106,7 @@ function reviewSlotRecalibration({workspace,plan,request},shared=false){
         r.state.issuance.weekId!==prior.week.id||r.state.issuance.dayId!==prior.session.dayId||
         r.state.issuance.shortSession||r.state.issuance.temporarySession)
         return fail('EXACT_FAILED_WORKOUT_REPLAY_REQUIRED');
-    const issued=r.state.issuance.exercises.find(e=>same(e.identity,id));
+    const issued=workoutExercises(r.state).find(e=>same(e.identity,id));
     if(!issued||!eq(issued.percentageBasis,base)||!eq(issued.percentageProtocol,prior.protocol)||
         !eq(issued.percentageInventory,request.inventory))return fail('RECALIBRATION_BASIS_OR_INVENTORY_CHANGED');
     const receiptId=JSON.stringify([snap.workoutId,id.slotId]);
@@ -181,7 +181,7 @@ export function reviewPercentageRecalibration(input={}){
 // It can only maintain a successfully reduced basis or reduce it further.
 function reviewRecoveredSlot({workspace,plan,request,old,target,predecessor},shared=false){
     const id=request.identity,h=percentageBasisHistory(plan,predecessor,id),base=h.at(-1)?.basis;
-    if(!base||(shared?base.sharedGroup!=='531beg-fsl-v1':base.sharedGroup!==undefined)||request.revision===base.revision||
+    if(!base||h[0]?.fromWeek!==1||(shared?base.sharedGroup!=='531beg-fsl-v1':base.sharedGroup!==undefined)||request.revision===base.revision||
         h.some(x=>x.basis.revision===request.revision)||request.asOf<=base.approvedAt||
         base.unit!==request.unit||old.length!==target.length||
         old.some((x,i)=>x.protocol.scheme!==target[i].protocol.scheme||
@@ -204,7 +204,7 @@ function reviewRecoveredSlot({workspace,plan,request,old,target,predecessor},sha
             r.state.issuance.dayId!==x.session.dayId||r.state.issuance.shortSession||r.state.issuance.temporarySession)
             return fail('RECOVERY_EXACT_REPLAY_REQUIRED',x.week.id);
         last=snap.finishedAt;
-        const issued=r.state.issuance.exercises.find(e=>same(e.identity,id));
+        const issued=workoutExercises(r.state).find(e=>same(e.identity,id));
         if(!issued||!eq(issued.percentageBasis,expected)||!eq(issued.percentageProtocol,x.protocol)||
             !eq(issued.percentageInventory,request.inventory))return fail('RECOVERY_BASIS_OR_INVENTORY_CHANGED');
         const receiptId=JSON.stringify([snap.workoutId,id.slotId]);

@@ -34,7 +34,7 @@ createRoot(document.querySelector('#root')).render(jsx(ExercisePickerSheet,{
   String(q).trim().toLowerCase()),sheetDragRef:null
 }));
 </script></body></html>`;
-const mime={'.js':'text/javascript','.css':'text/css','.html':'text/html',
+const mime={'.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.html':'text/html',
  '.json':'application/json','.png':'image/png','.svg':'image/svg+xml'};
 const server=http.createServer((req,res)=>{
  const url=new URL(req.url,'http://localhost').pathname;

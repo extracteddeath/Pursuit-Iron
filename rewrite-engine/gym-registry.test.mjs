@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readGymRegistry,reviewGymRegistryUpdate,applyGymRegistryUpdate,commitGymRegistryUpdate,reviewGymBinding,validateGymBindings} from './gym-registry.mjs';
+import {readGymRegistry,reviewGymRegistryUpdate,applyGymRegistryUpdate,commitGymRegistryUpdate,reviewGymBinding,validateGymBindings,historyEquipmentLabels,validBenchAngle,benchAngleLabel,attachmentDisplayLabel,equipmentSetupLabel,validPulleyPosition,pulleyPositionLabel,registeredSetupMetadata,setupScopeDisplayLabel,indexSetupScopeLabels} from './gym-registry.mjs';
 import {fingerprint} from './plan-operations.mjs';
 import {issueWorkout,reduceWorkout,workoutReceipts} from './session-runtime.mjs';
 const stock=(id,inventory)=>({id,label:id,inventory});
@@ -153,4 +153,241 @@ test('deferred stock prefills only replayed actual loads from the latest exact e
     assert.equal(reviewGymBinding(bad,q).previousStock,undefined);
     const orphan=structuredClone(w);orphan.coachingReceipts=[];
     assert.equal(reviewGymBinding(orphan,q).previousStock,undefined);
+});
+
+test('historical equipment labels resolve exact current identities including retired variants, never defaults',async()=>{
+    const home=gym('home'),travel=gym('travel','kg');
+    home.label='Home gym';home.movements[0].variants[0].label='Old cable station';
+    home.movements[0].variants[0].active=false;home.movements[0].defaultId='B';
+    const initial={revision:0,plans:[]};
+    const w=(await applyGymRegistryUpdate(initial,await args(initial,[home,travel],'travel','history-equipment-create'))).workspace;
+    const registry=readGymRegistry(w).registry,identity={gymId:'home',exerciseId:'cable_curl',equipmentInstanceId:'A',attachmentId:'straight'};
+    const before=JSON.stringify(w);
+    assert.deepEqual(historyEquipmentLabels(registry,identity),{gymLabel:'Home gym',equipmentLabel:'Old cable station',gymActive:true,equipmentActive:false});
+    assert.deepEqual(historyEquipmentLabels(registry,{...identity,gymId:'travel'}),{gymLabel:'travel',equipmentLabel:'A',gymActive:true,equipmentActive:true});
+    for(const change of [{gymId:'unregistered'},{exerciseId:'db_curl'},{equipmentInstanceId:'B'},{attachmentId:'unknown'}])
+        assert.equal(historyEquipmentLabels(registry,{...identity,...change}),null);
+    const gyms=structuredClone(registry.gyms);gyms[0].label='Renamed home gym';gyms[0].active=false;
+    const updated=(await applyGymRegistryUpdate(w,await args(w,gyms,'travel','history-equipment-rename'))).workspace;
+    assert.deepEqual(historyEquipmentLabels(readGymRegistry(updated).registry,identity),{gymLabel:'Renamed home gym',equipmentLabel:'Old cable station',gymActive:false,equipmentActive:false});
+    assert.equal(JSON.stringify(w),before);
+});
+
+test('freestyle reviewed unscheduled runtime, exact physical stock and authored routine candidate',async()=>{
+    const {reviewFreestyleIssuance,acceptFreestyleIssuanceReview,reviewFreestyleRoutine,reviewScheduledPerformance}=await import('./scheduled-workout.mjs');
+    const {restoreWorkout}=await import('./session-runtime.mjs');
+    let w={revision:0,plans:[],finishedWorkouts:[],coachingReceipts:[]};
+    w=(await applyGymRegistryUpdate(w,await args(w,[gym('home')],'home','freestyle-gym'))).workspace;
+    const prior=structuredClone(w);
+    const choice={slotId:'free-curl',exerciseId:'cable_curl',gymId:'home',equipmentInstanceId:'A',attachmentId:'rope',
+        targets:[{load:20,unit:'lb',reps:10,rir:2,restSeconds:90},{load:25,unit:'lb',reps:8,rir:2,restSeconds:90}]};
+    const request={expectedWorkspaceRevision:w.revision,workoutId:'free-1',issuedAt:1000,choices:[choice]};
+    const review=reviewFreestyleIssuance(w,request);
+    assert.equal(review.status,'freestyle_issuance_review',JSON.stringify(review));
+    assert.equal(review.workingSets,2);assert.equal(review.state.issuance.planId,undefined);
+    assert.deepEqual(w,prior);
+    assert.equal(reviewFreestyleIssuance(w,{...request,choices:[]}).reason,'FREESTYLE_EXERCISES_REQUIRED');
+    assert.equal(reviewFreestyleIssuance(w,{...request,expectedWorkspaceRevision:0}).reason,'INVALID_OR_STALE_FREESTYLE_REQUEST');
+    assert.equal(reviewFreestyleIssuance(w,{...request,choices:[{...choice,targets:[{...choice.targets[0],load:21}]}]}).reason,'FREESTYLE_INVALID_TARGET_OR_STOCK');
+    assert.equal(acceptFreestyleIssuanceReview(w,request,review,{accepted:false}).reason,'EXACT_FREESTYLE_APPROVAL_REQUIRED');
+    assert.equal(acceptFreestyleIssuanceReview(w,request,{...review,workingSets:99},{accepted:true}).reason,'EXACT_FREESTYLE_APPROVAL_REQUIRED');
+    let s=acceptFreestyleIssuanceReview(w,request,review,{accepted:true}).state;
+    for(const row of s.rows){
+        const event={id:'free-event-'+s.revision,workoutId:s.workoutId,expectedRevision:s.revision,at:s.lastEventAt+100000,
+            type:'complete',rowId:row.id,actual:{load:row.target.load,unit:'lb',reps:row.target.reps+1,rir:2}};
+        const logged=reduceWorkout(s,event);assert.equal(logged.status,'session_ready',JSON.stringify(logged));s=logged.state;
+    }
+    const finished=reduceWorkout(s,{id:'free-finish',workoutId:s.workoutId,expectedRevision:s.revision,at:s.lastEventAt+1000,type:'finish'});
+    assert.equal(finished.status,'session_ready',JSON.stringify(finished));s=finished.state;
+    assert.deepEqual(restoreWorkout(JSON.parse(JSON.stringify(s))).state,s);
+    const receipts=workoutReceipts(s);assert.equal(receipts.status,'receipts_ready');
+    assert.equal(receipts.receipts.length,1);assert.deepEqual(receipts.receipts[0].sets.map(x=>x.reps),[11,9]);
+    assert.equal(reviewScheduledPerformance({...w,finishedWorkouts:[s],coachingReceipts:receipts.receipts}).status,'performance_review');
+    const routine=reviewFreestyleRoutine(s,'Curl day');assert.equal(routine.status,'freestyle_routine_review',JSON.stringify(routine));
+    assert.deepEqual(routine.choices,[choice]);
+    const tampered=structuredClone(s);tampered.rows[0].actual.load=100;
+    assert.equal(reviewFreestyleRoutine(tampered,'Curl day').reason,'EXACT_FINISHED_FREESTYLE_REQUIRED');
+    const next=reviewFreestyleIssuance({...w,finishedWorkouts:[s],coachingReceipts:receipts.receipts},
+        {...request,workoutId:'free-2',issuedAt:s.finishedAt+1000,choices:routine.choices});
+    assert.equal(next.status,'freestyle_issuance_review');assert.deepEqual(next.state.issuance.exercises,s.issuance.exercises);
+    assert.deepEqual(w,prior);
+});
+
+test('freestyle clocked CAS completion preserves plans, actual receipts and encrypted restore without a calendar',async()=>{
+    const {reviewFreestyleIssuance,commitScheduledTraining,reviewFinishedReceiptRepair,reviewScheduledWorkoutClock,readFreestyleRoutines,reviewFreestyleRoutineChange,reviewSavedFreestyleIssuance}=await import('./scheduled-workout.mjs');
+    const {restoreWorkout}=await import('./session-runtime.mjs');
+    const {createEncryptedWorkspaceBackup,reviewWorkspaceRestore}=await import('./workspace-backup.mjs');
+    let w={revision:0,plans:[],finishedWorkouts:[],coachingReceipts:[],activeWorkout:null};
+    w=(await applyGymRegistryUpdate(w,await args(w,[gym('home')],'home','freestyle-cas-gym'))).workspace;
+    const prior=structuredClone(w);
+    const store={async read(){return structuredClone(w);},async compareAndSwap(expected,next){
+        if(expected.revision!==w.revision||expected.fingerprint!==await fingerprint(w)||next.revision!==w.revision+1)return false;
+        w=JSON.parse(JSON.stringify(next));return true;
+    }};
+    const wall=Date.UTC(2026,11,10),sample=elapsedMs=>({elapsedMs,wallMs:wall+elapsedMs,timebaseId:'freestyle-test'});
+    const request={expectedWorkspaceRevision:w.revision,workoutId:'free-cas',issuedAt:wall,choices:[
+        {slotId:'free-1',exerciseId:'cable_curl',gymId:'home',equipmentInstanceId:'A',attachmentId:'rope',
+            targets:[{load:20,unit:'lb',reps:10,rir:2,restSeconds:90},{load:25,unit:'lb',reps:8,rir:2,restSeconds:90}]}]};
+    const review=reviewFreestyleIssuance(w,request),command={request,review,approval:{accepted:true},clockSample:sample(0)};
+    assert.equal(review.status,'freestyle_issuance_review',JSON.stringify(review));
+    assert.equal((await commitScheduledTraining(store,{...command,approval:{accepted:false}},'freestyle_start')).reason,'EXACT_FREESTYLE_APPROVAL_REQUIRED');
+    assert.deepEqual(w,prior);
+    assert.equal((await commitScheduledTraining(store,command,'freestyle_start')).reason,'FREESTYLE_WORKOUT_STARTED');
+    assert.deepEqual(restoreWorkout(w.activeWorkout).state,w.activeWorkout);
+    const cmd=(type,at,extra={})=>({expectedWorkspaceRevision:w.revision,clockSample:sample(at),
+        event:{id:'event-'+w.activeWorkout.revision,workoutId:w.activeWorkout.workoutId,expectedRevision:w.activeWorkout.revision,
+            type,at:wall+at,...extra}});
+    const rowId=w.activeWorkout.rows[0].id;
+    const invalid=cmd('complete',1000,{rowId,actual:{load:21,unit:'lb',reps:11,rir:2}});
+    assert.equal((await commitScheduledTraining(store,invalid,'event')).reason,'FREESTYLE_EVENT_OR_STOCK_UNSUPPORTED');
+    const first=cmd('complete',1000,{rowId,actual:{load:20,unit:'lb',reps:11,rir:2}});
+    assert.equal((await commitScheduledTraining(store,first,'event')).reason,'EVENT_APPLIED');
+    assert.equal((await commitScheduledTraining(store,first,'event')).reason,'ALREADY_APPLIED');
+    assert.equal(reviewScheduledWorkoutClock(w,sample(31000)).remainingSeconds,60);
+    assert.deepEqual(restoreWorkout(w.activeWorkout).state,w.activeWorkout);
+    assert.equal((await commitScheduledTraining(store,cmd('complete',101000,{rowId:w.activeWorkout.rows[1].id,
+        actual:{load:25,unit:'lb',reps:9,rir:2}}),'event')).reason,'EVENT_APPLIED');
+    const finish=cmd('finish',102000);
+    const result=await commitScheduledTraining(store,finish,'event');
+    assert.equal(result.reason,'WORKOUT_COMPLETED',JSON.stringify(result));assert.equal(result.unscheduled,true);
+    assert.equal(w.activeWorkout,null);assert.equal(w.workoutClockAnchor,undefined);
+    assert.deepEqual(w.plans,prior.plans);assert.equal(w.finishedWorkouts.length,1);
+    assert.deepEqual(w.coachingReceipts[0].sets.map(x=>x.reps),[11,9]);
+    assert.equal(reviewFinishedReceiptRepair(w,'free-cas').status,'receipt_repair_not_needed');
+    assert.deepEqual(restoreWorkout(w.finishedWorkouts[0]).state,w.finishedWorkouts[0]);
+    assert.equal((await commitScheduledTraining(store,finish,'event')).reason,'ALREADY_APPLIED');
+    const savedActuals=structuredClone(w.finishedWorkouts),save={action:'save',expectedWorkspaceRevision:w.revision,operationId:'routine-save',routineId:'routine-one',
+        sourceWorkoutId:'free-cas',sourceRevision:w.finishedWorkouts[0].revision,name:'Curl day',at:wall+103000};
+    const savedReview=reviewFreestyleRoutineChange(w,save);
+    assert.equal(savedReview.status,'freestyle_routine_change_review',JSON.stringify(savedReview));
+    const saveCommand={request:save,review:savedReview,approval:{accepted:true}};
+    assert.equal((await commitScheduledTraining(store,{...saveCommand,approval:{accepted:false}},'freestyle_routine')).reason,'EXACT_FREESTYLE_ROUTINE_APPROVAL_REQUIRED');
+    assert.equal((await commitScheduledTraining(store,saveCommand,'freestyle_routine')).reason,'FREESTYLE_ROUTINE_SAVED');
+    assert.equal((await commitScheduledTraining(store,saveCommand,'freestyle_routine')).reason,'ALREADY_APPLIED');
+    const registry=readFreestyleRoutines(w);assert.equal(registry.status,'freestyle_routines_ready');assert.equal(registry.routines.length,1);
+    assert.deepEqual(registry.routines[0].choices,request.choices);
+    const routineStart=reviewSavedFreestyleIssuance(w,{routineId:'routine-one',workoutId:'free-repeat',issuedAt:wall+200000,expectedWorkspaceRevision:w.revision});
+    assert.equal(routineStart.status,'freestyle_issuance_review');assert.deepEqual(routineStart.state.issuance.exercises,savedActuals[0].issuance.exercises);
+    const wrongSource=structuredClone(w);wrongSource.freestyleRoutineEvents[0].routine.choices[0].targets[0].load=100;
+    assert.equal(readFreestyleRoutines(wrongSource).reason,'FREESTYLE_ROUTINE_SOURCE_CONFLICT');
+    const password='freestyle local backup passphrase';
+    assert.equal((await createEncryptedWorkspaceBackup(wrongSource,password)).reason,'INVALID_FREESTYLE_ROUTINE_REGISTRY');
+    const withRoutine=await createEncryptedWorkspaceBackup(w,password);assert.equal(withRoutine.status,'encrypted_backup_ready');
+    assert.equal((await reviewWorkspaceRestore(prior,withRoutine.backup,password)).status,'workspace_restore_review');
+    const remove={action:'remove',expectedWorkspaceRevision:w.revision,operationId:'routine-remove',routineId:'routine-one',saveOperationId:'routine-save',at:wall+204000};
+    const removal=reviewFreestyleRoutineChange(w,remove);assert.equal(removal.status,'freestyle_routine_change_review');
+    assert.equal((await commitScheduledTraining(store,{request:remove,review:removal,approval:{accepted:true}},'freestyle_routine')).reason,'FREESTYLE_ROUTINE_REMOVED');
+    assert.equal(readFreestyleRoutines(w).routines.length,0);assert.deepEqual(w.finishedWorkouts,savedActuals);
+    assert.equal(reviewSavedFreestyleIssuance(w,{routineId:'routine-one'}).reason,'FREESTYLE_ROUTINE_UNAVAILABLE');
+    const backup=await createEncryptedWorkspaceBackup(w,password);
+    assert.equal(backup.status,'encrypted_backup_ready',JSON.stringify(backup));
+    const restore=await reviewWorkspaceRestore(prior,backup.backup,password);
+    assert.equal(restore.status,'workspace_restore_review',JSON.stringify(restore));
+    assert.equal(restore.proposal.after.finishedWorkouts,1);
+    const damaged=structuredClone(w);damaged.finishedWorkouts[0].issuance.freestyle.inventory[0].inventory.increment=7;
+    assert.equal((await createEncryptedWorkspaceBackup(damaged,password)).reason,'BACKUP_HISTORY_REVIEW_REQUIRED');
+});
+
+test('historical equipment labels preserve explicit bench angle scopes and unknown legacy setups and attachment identities',async()=>{
+    const original={revision:0,plans:[],history:[{id:'original',actual:40}],coachingReceipts:[{id:'existing'}]};
+    const g=gym('home'),m=g.movements.find(x=>x.exerciseId==='incline_smith');
+    m.variants.push({...variant('incline-30','smith',true,['none','default']),label:'Smith A',benchAngleDegrees:30},
+        {...variant('incline-45','smith'),label:'Smith A',benchAngleDegrees:45});
+    const request=await args(original,[g],'home','angle-create');
+    const w=(await applyGymRegistryUpdate(original,request)).workspace;
+    const baseline=structuredClone(w);
+    const q={exerciseId:'incline_smith',slotId:'press',gymId:'home'};
+    const a=reviewGymBinding(w,{...q,equipmentInstanceId:'incline-30'}),b=reviewGymBinding(w,{...q,equipmentInstanceId:'incline-45'});
+    assert.equal(a.status,'gym_binding_ready');assert.equal(b.status,'gym_binding_ready');
+    assert.deepEqual(a.binding.inventory,b.binding.inventory);assert.notEqual(a.binding.equipmentInstanceId,b.binding.equipmentInstanceId);
+    assert.notEqual(reviewGymBinding(w,{...q,equipmentInstanceId:'incline-30',attachmentId:'default'}).binding.attachmentId,a.binding.attachmentId);
+    const labels=id=>historyEquipmentLabels(w.gymRegistry,{...q,equipmentInstanceId:id,attachmentId:'none'});
+    assert.equal(labels('S').benchAngleDegrees,undefined);assert.equal(labels('incline-30').benchAngleDegrees,30);assert.equal(labels('incline-45').benchAngleDegrees,45);
+    assert.equal(equipmentSetupLabel(labels('incline-30')),'Smith A · Incline · 30°');
+    assert.equal(benchAngleLabel(0),'Flat · 0°');assert.equal(benchAngleLabel(-15),'Decline · 15°');
+    assert.equal(benchAngleLabel(undefined),'Bench angle not recorded');
+    assert.equal(attachmentDisplayLabel('none'),'No attachment');assert.notEqual(attachmentDisplayLabel('none'),attachmentDisplayLabel('default'));
+    assert.equal(attachmentDisplayLabel('my-cable:2026'),'my-cable:2026');
+    for(const angle of [-31,91,30.5,'30',null,NaN])assert.equal(validBenchAngle(angle),false);
+    const edit={operationId:'angle-edit',expectedWorkspaceRevision:w.revision,expectedRegistryRevision:w.gymRegistry.revision,defaultGymId:'home'};
+    for(const [id,angle] of [['incline-30',45],['incline-30',undefined],['S',30]]){
+        const gyms=structuredClone(w.gymRegistry.gyms),v=gyms[0].movements.find(x=>x.exerciseId==='incline_smith').variants.find(x=>x.id===id);
+        if(angle===undefined)delete v.benchAngleDegrees;else v.benchAngleDegrees=angle;
+        assert.equal((await reviewGymRegistryUpdate(w,{...edit,gyms})).reason,'HISTORICAL_EQUIPMENT_IDENTITY_REQUIRED');
+    }
+    const invalid=structuredClone(w.gymRegistry.gyms);invalid[0].movements[1].variants.push({...variant('invalid','smith'),benchAngleDegrees:91});
+    assert.equal((await reviewGymRegistryUpdate(w,{...edit,gyms:invalid})).reason,'INVALID_GYM_CONFIGURATION');
+    const gyms=structuredClone(w.gymRegistry.gyms);gyms[0].movements[1].variants.push({...variant('incline-60','smith'),label:'Smith A',benchAngleDegrees:60});
+    const next=(await applyGymRegistryUpdate(w,await args(w,gyms,'home','angle-add'))).workspace;
+    assert.equal(readGymRegistry(JSON.parse(JSON.stringify(next))).registry.gyms[0].movements[1].variants.at(-1).benchAngleDegrees,60);
+    assert.deepEqual(next.history,original.history);assert.deepEqual(next.coachingReceipts,original.coachingReceipts);assert.deepEqual(w,baseline);
+    console.log('M3E_REGISTERED_SETUP_ANGLE',JSON.stringify({actualRegistry:true,independentScopes:true,sameStock:true,legacyUnspecified:true,immutableAngle:true,invalidRefused:true,attachmentIdentity:true,roundTrip:true,historyUnchanged:true}));
+});
+
+test('historical equipment labels preserve explicit immutable pulley positions without retrofitting unknown legacy equipment',async()=>{
+    const initial={revision:0,plans:[],history:[{id:'historical',actual:25}],coachingReceipts:[]};
+    const g=gym('home'),movement=g.movements[0];
+    movement.variants.push({...variant('cable-low','rack',true,['rope','straight']),label:'Cable station',pulleyPosition:'low'},
+        {...variant('cable-high','rack',true,['rope','straight']),label:'Cable station',pulleyPosition:'high'});
+    const w=(await applyGymRegistryUpdate(initial,await args(initial,[g],'home','pulley-create'))).workspace;
+    const baseline=structuredClone(w),q={exerciseId:'cable_curl',slotId:'curl',gymId:'home',attachmentId:'rope'};
+    const low=reviewGymBinding(w,{...q,equipmentInstanceId:'cable-low'}),high=reviewGymBinding(w,{...q,equipmentInstanceId:'cable-high'});
+    assert.equal(low.status,'gym_binding_ready');assert.equal(high.status,'gym_binding_ready');
+    assert.deepEqual(low.binding.inventory,high.binding.inventory);assert.notEqual(low.binding.equipmentInstanceId,high.binding.equipmentInstanceId);
+    const read=id=>historyEquipmentLabels(w.gymRegistry,{...q,equipmentInstanceId:id});
+    assert.equal(read('A').pulleyPosition,undefined);
+    assert.equal(equipmentSetupLabel(read('cable-low')),'Cable station · Low pulley');
+    assert.equal(equipmentSetupLabel(read('cable-high')),'Cable station · High pulley');
+    assert.equal(pulleyPositionLabel(undefined),'Pulley position not recorded');
+    assert.deepEqual(registeredSetupMetadata({benchAngleDegrees:0,pulleyPosition:'middle'}),{benchAngleDegrees:0,pulleyPosition:'middle'});
+    for(const bad of ['LOW','mid','unknown',0,null,{},undefined])assert.equal(validPulleyPosition(bad),false);
+    const edit={operationId:'pulley-change',expectedWorkspaceRevision:w.revision,expectedRegistryRevision:w.gymRegistry.revision,defaultGymId:'home'};
+    for(const [id,pos] of [['A','low'],['cable-low','high'],['cable-high',undefined]]){
+        const gyms=structuredClone(w.gymRegistry.gyms),v=gyms[0].movements[0].variants.find(x=>x.id===id);
+        if(pos===undefined)delete v.pulleyPosition;else v.pulleyPosition=pos;
+        assert.equal((await reviewGymRegistryUpdate(w,{...edit,gyms})).reason,'HISTORICAL_EQUIPMENT_IDENTITY_REQUIRED');
+    }
+    const invalid=structuredClone(w.gymRegistry.gyms);invalid[0].movements[0].variants.push({...variant('invalid-pulley','rack'),pulleyPosition:'unknown'});
+    assert.equal((await reviewGymRegistryUpdate(w,{...edit,gyms:invalid})).reason,'INVALID_GYM_CONFIGURATION');
+    const gyms=structuredClone(w.gymRegistry.gyms);gyms[0].movements[0].variants.push({...variant('cable-middle','rack'),label:'Cable station',pulleyPosition:'middle'});
+    const next=(await applyGymRegistryUpdate(w,await args(w,gyms,'home','pulley-add'))).workspace;
+    assert.equal(readGymRegistry(JSON.parse(JSON.stringify(next))).registry.gyms[0].movements[0].variants.at(-1).pulleyPosition,'middle');
+    assert.deepEqual(next.history,initial.history);assert.deepEqual(w,baseline);
+    console.log('M3E_REGISTERED_PULLEY_SETUP',JSON.stringify({actualRegistry:true,independentScopes:true,sameStock:true,legacyUnspecified:true,immutablePosition:true,invalidRefused:true,roundTrip:true,historyUnchanged:true}));
+});
+
+
+test('historical equipment labels distinguish display collisions without changing exact identities',()=>{
+    const identity={exerciseId:'cable_curl',gymId:'home',equipmentInstanceId:'cable-a',attachmentId:'straight'};
+    const labels={gymLabel:'Training gym',equipmentLabel:'Cable station'};
+    const straightBar={...identity,attachmentId:'straight_bar'};
+    const otherMachine={...identity,equipmentInstanceId:'cable-b'};
+    const otherGym={...identity,gymId:'travel'};
+    const peers=[identity,straightBar,otherMachine,otherGym].map(identity=>({identity,labels}));
+    const before=structuredClone(peers);
+    assert.equal(setupScopeDisplayLabel(identity,labels,peers),'Training gym (home) · Cable station (cable-a) · Straight bar (straight)');
+    assert.equal(setupScopeDisplayLabel(straightBar,labels,peers),'Training gym (home) · Cable station (cable-a) · Straight bar (straight_bar)');
+    assert.equal(setupScopeDisplayLabel(otherMachine,labels,peers),'Training gym (home) · Cable station (cable-b) · Straight bar (straight)');
+    assert.equal(setupScopeDisplayLabel(otherGym,labels,peers),'Training gym (travel) · Cable station · Straight bar (straight)');
+    assert.equal(setupScopeDisplayLabel({...identity,attachmentId:'personal-cuff'},labels),'Training gym · Cable station · personal-cuff');
+    assert.equal(setupScopeDisplayLabel({...identity,attachmentId:'none'},{...labels,benchAngleDegrees:0}),'Training gym · Cable station · Flat · 0° · No attachment');
+    assert.equal(setupScopeDisplayLabel({...identity,attachmentId:'rope'},{...labels,pulleyPosition:'low'}),'Training gym · Cable station · Low pulley · Rope');
+    assert.deepEqual(peers,before);
+    console.log('M3E_SETUP_SCOPE_DISPLAY',JSON.stringify({exactAttachmentLabels:true,duplicateMachines:true,duplicateGyms:true,customUnchanged:true,recordedSettings:true,immutable:true}));
+});
+
+
+test('historical equipment labels indexed once retain collision semantics across large histories',()=>{
+    const identity={exerciseId:'cable_curl',gymId:'home',equipmentInstanceId:'cable-a',attachmentId:'straight'};
+    const labels={gymLabel:'Training gym',equipmentLabel:'Cable station'};
+    const peers=[{identity,labels},{identity:{...identity,equipmentInstanceId:'cable-b'},labels},
+        {identity:{...identity,gymId:'travel'},labels},...Array.from({length:2000},(_,i)=>({identity:{...identity,exerciseId:'movement-'+i},labels}))];
+    const index=indexSetupScopeLabels(peers),before=JSON.stringify(peers);
+    for(const p of peers)assert.equal(setupScopeDisplayLabel(p.identity,p.labels,index),setupScopeDisplayLabel(p.identity,p.labels,peers));
+    const unseen={...identity,equipmentInstanceId:'new-station'};
+    assert.equal(setupScopeDisplayLabel(unseen,labels,index),'Training gym (home) · Cable station (new-station) · Straight bar (straight)');
+    const duplicates=indexSetupScopeLabels(Array.from({length:100},()=>({identity,labels})));
+    assert.equal(setupScopeDisplayLabel(identity,labels,duplicates),'Training gym · Cable station · Straight bar (straight)');
+    assert.equal(JSON.stringify(peers),before);
+    console.log('M3E_SETUP_SCOPE_INDEX',JSON.stringify({exactEquivalence:true,scopes:peers.length,unseenCollision:true,repeatedIdentityNotCollision:true,immutable:true}));
 });

@@ -17,7 +17,7 @@ const day=86400000;
 const windowDays=42;
 function observation(r){
     const c=context(r);
-    if(r.clockInterruptedExposure||r.verified!==true||r.completed!==true||!key(r.receiptId)||r.shortened||r.temporaryLoad!==undefined||r.temporarySession===true||
+    if(r.clockInterruptedExposure||r.verified!==true||r.completed!==true||!key(r.receiptId)||r.shortened||r.timeLimitedSession===true||r.temporaryLoad!==undefined||r.temporarySession===true||
         !c||!(r.strengthScheme?validStrengthScheme(c):validProgressionContext(c))||c.phase==='recovery'||curve(r)?.stage==='taper'||
         !int(c.sets,1,20)||r.plannedWorkingSets!==c.sets||!Array.isArray(r.sets)||r.sets.length!==c.sets||
         new Set(r.sets.map(s=>s.position)).size!==c.sets||

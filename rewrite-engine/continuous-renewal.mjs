@@ -19,6 +19,7 @@ export async function reviewContinuousRenewal(workspace,request){
         typeof request.targetPolicyVersion!=='string'||!request.targetPolicyVersion)
         return hold('STALE_OR_INVALID_RENEWAL_REQUEST');
     const plan=workspace.plans.find(p=>p.id===request.planId);
+    if(plan?.libraryDisposition!==undefined)return hold('PROGRAM_NOT_IN_ACTIVE_LIBRARY');
     if(!plan||plan.revision!==request.expectedPlanRevision||!validContinuous(plan.continuous))
         return hold('CONTINUOUS_PLAN_REQUIRED');
     if(!plan.weeks.length||plan.weeks.some(w=>w.status!=='completed'))
@@ -58,6 +59,8 @@ export async function reviewContinuousRenewal(workspace,request){
     if(!action)return hold('ATHLETE_OR_EVIDENCE_REVIEW_REQUIRED',assessment);
     const automaticRecovery=action==='review_recovery_week'&&request.recoveryConstraints!==undefined;
     const automaticRestoration=action==='review_productive_restoration'&&request.restorationConstraints!==undefined;
+    if(request.reviewTemporaryAccessoryOmission!==undefined&&(request.reviewTemporaryAccessoryOmission!==true||!automaticRecovery))
+        return hold('TEMPORARY_RECOVERY_OMISSION_SCOPE_REQUIRED');
     const template=request.templates?.[action];
     if(!template&&!automaticRecovery&&!automaticRestoration)return hold('RENEWAL_TEMPLATE_REQUIRED',{action,assessment});
     if(!actions.includes(action))return hold('INVALID_RENEWAL_ACTION');
@@ -71,7 +74,7 @@ export async function reviewContinuousRenewal(workspace,request){
         return hold('AMPLIFIER_SELECTION_CONFLICTS_WITH_RENEWAL_ACTION',{action,exerciseEffectiveness});
 
     const catalog=(automaticRecovery?request.recoveryConstraints?.catalog:automaticRestoration?request.restorationConstraints?.catalog:template?.input?.catalog);
-    const volumeEvidence=action!=='review_evidence_maintenance'&&Array.isArray(catalog)?reviewObservedVolume({workspace,planId:plan.id,catalog,asOf:request.asOf}):null;
+    const volumeEvidence=action!=='review_evidence_maintenance'&&Array.isArray(catalog)?reviewObservedVolume({workspace,planId:plan.id,catalog,asOf:request.asOf,includeComparabilityDiagnostics:true}):null;
     const experimentOutcome=action!=='review_evidence_maintenance'&&Array.isArray(catalog)?reviewVolumeExperimentOutcome({workspace,planId:plan.id,catalog,asOf:request.asOf}):null;
     const volumeExperiment=request.volumeExperiment!==undefined&&Array.isArray(catalog)?
         (assessment.state==='maintain'&&action==='review_maintain_structure'?
@@ -84,6 +87,7 @@ export async function reviewContinuousRenewal(workspace,request){
         coachAction:action,asOf:request.asOf,
         ...(suspension!==undefined?{amplifierSuspension:structuredClone(suspension)}:{}),
         ...(restoration!==undefined?{amplifierRestoration:structuredClone(restoration)}:{}),
+        ...(request.reviewTemporaryAccessoryOmission===true?{reviewTemporaryAccessoryOmission:true}:{}),
         ...(automaticRecovery?{recoveryConstraints:request.recoveryConstraints}:automaticRestoration?{restorationConstraints:request.restorationConstraints}:{construction:template})});
     if(review.status!=='operation_review')return hold('RENEWAL_CONSTRUCTION_UNRESOLVED',{action,review,assessment,exerciseEffectiveness});
     // Offer the experiment as a separate executable alternative, never
@@ -96,7 +100,10 @@ export async function reviewContinuousRenewal(workspace,request){
             targetPolicyVersion:request.targetPolicyVersion,predecessorWeekId:exit.id,
             coachAction:'review_maintain_structure',asOf:request.asOf,
             construction:experimentTemplate,volumeExperiment:structuredClone(request.volumeExperiment)}):null;
-    return {status:'renewal_review_ready',action,assessment,review,exerciseEffectiveness,...(volumeEvidence?{volumeEvidence}:{}),
+    return {status:'renewal_review_ready',action,assessment,review,exerciseEffectiveness,
+        decisionContext:{policyVersion:'renewal-decision-context-v1',planId:plan.id,planRevision:plan.revision,workspaceRevision:workspace.revision,
+            sourceWeekId:exit.id,sourcePhase:exit.phase,action,phaseSelection:phaseSelection?{status:phaseSelection.status,
+                ...(phaseSelection.reason?{reason:phaseSelection.reason}:{}),...(phaseSelection.reason==='MINIMUM_PHASE_DURATION_NOT_MET'?{duration:structuredClone(phaseSelection.detail)}:{}),...(phaseSelection.nextPhase?{nextPhase:phaseSelection.nextPhase,weeks:phaseSelection.weeks}:{})}:null,mayAutoApply:false},...(volumeEvidence?{volumeEvidence}:{}),
         ...(volumeExperiment?{volumeExperiment}:{}),...(experimentReview?{experimentReview}:{}),
         ...(experimentOutcome&&experimentOutcome.status!=='no_volume_experiment'?{experimentOutcome}:{}),mayAutoApply:false};
 }

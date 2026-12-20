@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 const css=fs.readFileSync('app.css','utf8');
-const source=fs.readFileSync('modules/workout-session-controls.js','utf8');
+const source=fs.readFileSync('modules/workout-exercise-rail.js','utf8');
 assert.ok(css.includes('height:48px!important;min-height:48px!important;padding:0 12px!important'),
     'the horizontal exercise rail must use a genuine 48px rather than a visual-only 44px hit target');
 assert.ok(css.includes('.wpb-working-set-stepper input{width:clamp(56px,4rem,88px)'),

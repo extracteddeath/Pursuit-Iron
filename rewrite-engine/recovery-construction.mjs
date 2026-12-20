@@ -2,6 +2,7 @@ import {planWeekHistory} from './continuous-history.mjs';
 import {restoreWorkout,workoutReceipts} from './session-runtime.mjs';
 import {assessContinuousCoaching,reviewRecoveryExit} from './coach-assessment.mjs';
 import {compileCoachAdaptation} from './coach-adaptation.mjs';
+import {planCycle} from './phase-policy.mjs';
 import {reviewRecoveryAmplifierSuspensions} from './exercise-effectiveness.mjs';
 const fail=(reason,detail=null)=>({status:'recovery_construction_unresolved',reason,detail});
 const eq=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
@@ -11,8 +12,10 @@ const key=s=>typeof s==='string'&&/^[A-Za-z0-9_.:-]{1,80}$/.test(s);
 // not an adapter-supplied list of desired exercises or set counts.
 // Only explicitly reviewed equipment, dose bounds, day limits and a new
 // block identity are inputs. Existing constructor independently audits it.
-export function deriveRecoveryConstruction({workspace,plan,asOf,constraints,action='review_recovery_week'}={}){
+export function deriveRecoveryConstruction({workspace,plan,asOf,constraints,action='review_recovery_week',previewTemporaryAccessoryOmission=false}={}){
     const restoring=action==='review_productive_restoration';
+    if(typeof previewTemporaryAccessoryOmission!=='boolean'||previewTemporaryAccessoryOmission&&restoring)
+        return fail('INVALID_RECOVERY_OMISSION_PREVIEW');
     if(!restoring&&action!=='review_recovery_week')return fail('INVALID_DERIVED_RECOVERY_ACTION');
     if(!workspace||!plan||workspace.activeWorkout||!int(asOf,1,Number.MAX_SAFE_INTEGER)||
         !constraints||!key(constraints.blockId)||!Array.isArray(constraints.catalog)||
@@ -55,15 +58,17 @@ export function deriveRecoveryConstruction({workspace,plan,asOf,constraints,acti
     const visits=exit.sessions.flatMap(s=>s.exercises.map(e=>({
         id:e.slotId,dayId:s.dayId,exerciseId:e.exerciseId,role:e.prescription.role,
         setupSeconds:e.setupSeconds,activeSeconds:e.activeSeconds,restSeconds:e.prescription.restSeconds,
-        requiredSets:e.sets,minimumVisitSets:Math.min(2,e.sets),maximumSets:e.sets
+        requiredSets:e.sets,minimumVisitSets:Math.min(!restoring&&exit.phase==='strength_accumulation'&&
+            ['primary_strength','secondary_strength'].includes(e.prescription.role)?1:2,e.sets),maximumSets:e.sets
     })));
     if(exit.sessions.some(s=>s.exercises.some(e=>e.prescription.percentageProtocol||
         e.prescription.strengthScheme||e.prescription.straightCurve||
         e.prescription.loadingMode==='bodyweight'||e.prescription.progressionSelection?.source==='manual')))
         return fail('RECOVERY_ADVANCED_ROSTER_REVIEW_REQUIRED');
     const template={policyVersion:'explicit-phase-curves-v1',catalog:structuredClone(constraints.catalog),
+        ...(plan.customCatalogSnapshots?.some(x=>x.schemaVersion===3)?{independentPlanningChoices:structuredClone(plan.constructionRecipe?.input?.independentPlanningChoices)}:{}),
         equipment:structuredClone(constraints.equipment),allowBodyweight:constraints.allowBodyweight,
-        excludedExerciseIds:structuredClone(constraints.excludedExerciseIds),
+        ...(constraints.allowSupersets===true?{allowSupersets:true}:{}),excludedExerciseIds:structuredClone(constraints.excludedExerciseIds),
         athleteDoseBounds:structuredClone(constraints.athleteDoseBounds),
         phases:[{id:constraints.blockId,phase:restoring?exit.phase:'recovery',weeks:restoring?(constraints.weeks??1):1,days:structuredClone(constraints.days),visits,
             doseCurve:{entryPermille:1000,exitPermille:1000},
@@ -73,8 +78,39 @@ export function deriveRecoveryConstruction({workspace,plan,asOf,constraints,acti
             maximumPreviousSetRatioPermille:restoring?1000:750}]};
     const amplifierReview=restoring?reviewRecoveryAmplifierSuspensions({workspace,plan,asOf}):{status:'recovery_amplifier_review',suspensions:[]};
     if(amplifierReview.status!=='recovery_amplifier_review')return fail('RECOVERY_AMPLIFIER_REVIEW_REQUIRED',amplifierReview);
-    const compiled=compileCoachAdaptation({plan,receipts,asOf,action,template,recoveryAmplifierSuspensions:amplifierReview.suspensions});
+    const compiled=compileCoachAdaptation({plan,receipts,asOf,action,template,recoveryAmplifierSuspensions:amplifierReview.suspensions,previewTemporaryAccessoryOmission});
     if(compiled.status!=='adaptation_compiled')return fail('RECOVERY_CONSTRUCTION_REFUSED',compiled);
+    if(previewTemporaryAccessoryOmission){
+        const omissions=compiled.evidence.temporaryAccessoryOmissions;
+        if(!omissions?.length)return fail('TEMPORARY_RECOVERY_OMISSION_NOT_REQUIRED');
+        // Run the ordinary independent constructor, including exact day,
+        // equipment, muscle/window, and predecessor bounds. This preview
+        // is not an executable plan operation or an acceptance token.
+        const result=planCycle({...compiled.input,predecessorWeek:exit});
+        const candidate=result.proposal?.weeks?.[0];
+        const omitted=new Set(omissions.map(x=>x.slotId));
+        const source=exit.sessions.map(d=>[d.dayId,d.intent??null,d.exercises.filter(e=>!omitted.has(e.slotId)).map(e=>[e.slotId,e.exerciseId])]);
+        const next=candidate?.sessions.map(d=>[d.dayId,d.intent??null,d.exercises.map(e=>[e.slotId,e.exerciseId])]);
+        if(result.status!=='cycle_constructed_for_review'||result.proposal.weeks.length!==1||candidate.audit?.status!=='pass'||
+            candidate.phase!=='recovery'||candidate.audit.workingSets!==compiled.evidence.proposedSets||!eq(source,next)||
+            candidate.sessions.some(d=>d.exercises.some(e=>e.sets<2)))
+            return fail('TEMPORARY_RECOVERY_OMISSION_AUDIT_REQUIRED',result.status==='cycle_constructed_for_review'?{source,next,audit:candidate?.audit}:result);
+        return {status:'temporary_recovery_omission_review',policyVersion:'temporary-recovery-omission-v1',
+            workspaceRevision:workspace.revision,planId:plan.id,planRevision:plan.revision,productiveWeekId:exit.id,
+            priorWeekIds:weeks.map(w=>w.id),originalSets:compiled.evidence.originalSets,proposedSets:compiled.evidence.proposedSets,
+            omissions:structuredClone(omissions),candidate:structuredClone(candidate),
+            restorationBaseline:exit.sessions.map(d=>({dayId:d.dayId,intent:d.intent??null,
+                visits:d.exercises.map(e=>({slotId:e.slotId,exerciseId:e.exerciseId,sets:e.sets}))})),
+            // The raw template is only input to canonical plan review.
+            // The independently derived candidate and omissions must be
+            // reproduced there; the preview itself is never accepted.
+            construction:{kind:'explicit',preferences:structuredClone(plan.preferences),input:template},
+            evidence:{policyVersion:'recovery-construction-v1',priorWeekIds:weeks.map(w=>w.id),
+                originalSets:compiled.evidence.originalSets,proposedSets:compiled.evidence.proposedSets,
+                techniqueChanges:structuredClone(compiled.evidence.techniqueChanges),
+                temporaryAccessoryOmissions:structuredClone(omissions)},
+            mayAutoApply:false,mayAccept:false};
+    }
     return {status:'recovery_construction_ready',construction:{kind:'explicit',preferences:structuredClone(plan.preferences),input:template},
         evidence:{policyVersion:restoring?'restoration-construction-v1':'recovery-construction-v1',priorWeekIds:weeks.map(w=>w.id),
             originalSets:compiled.evidence.originalSets,proposedSets:compiled.evidence.proposedSets,

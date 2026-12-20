@@ -1,0 +1,36 @@
+name: M3E mounted shortened bodyweight dose
+on:
+  push:
+    branches: ['draft/m3e-numeric-history-after-b926']
+    paths:
+      - 'rewrite-engine/browser-short-bodyweight-dose-pilot.mjs'
+      - 'rewrite-engine/legacy-browser-staging-pilot.mjs'
+      - 'rewrite-engine/scheduled-workout.mjs'
+      - 'rewrite-engine/short-session.mjs'
+      - '.github/workflows/m3e-short-bodyweight-dose.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  mounted-short-bodyweight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Actual mounted shortened bodyweight changed-dose continuity
+        run: |
+          export CHROME_BIN="$(command -v google-chrome || command -v chromium)"
+          test -n "$CHROME_BIN"
+          node scripts/finalize-release.mjs
+          PURSUIT_SHORT_BODYWEIGHT_DOSE_ONLY=1 PURSUIT_UI_PARITY_SCREENSHOTS="$RUNNER_TEMP/m3e-short-bodyweight" node rewrite-engine/legacy-browser-staging-pilot.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m3e-short-bodyweight-dose
+          path: ${{ runner.temp }}/m3e-short-bodyweight
+          if-no-files-found: ignore

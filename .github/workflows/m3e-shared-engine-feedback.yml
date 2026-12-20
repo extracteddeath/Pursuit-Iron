@@ -1,0 +1,205 @@
+name: M3E shared engine feedback contracts
+on:
+  push:
+    branches:
+      - draft/m3e-numeric-history-after-b926
+    paths:
+      - 'rewrite-engine/manual-workout-context.mjs'
+      - 'rewrite-engine/gym-registry.mjs'
+      - 'rewrite-engine/browser-training-controller.mjs'
+      - 'rewrite-engine/browser-training-screen.mjs'
+      - 'rewrite-engine/scheduled-workout.mjs'
+      - 'rewrite-engine/session-runtime.mjs'
+      - 'rewrite-engine/training-profile.mjs'
+      - 'rewrite-engine/training-profile.test.mjs'
+      - 'rewrite-engine/scheduled-workout.test.mjs'
+      - 'rewrite-engine/browser-builder-draft.test.mjs'
+      - 'rewrite-engine/prescription-policy.mjs'
+      - 'rewrite-engine/plan-operations.mjs'
+      - 'rewrite-engine/plan-operations.test.mjs'
+      - 'rewrite-engine/automatic-topologies.mjs'
+      - 'rewrite-engine/automatic-intent.mjs'
+      - 'rewrite-engine/browser-builder-choices.mjs'
+      - 'rewrite-engine/percentage-prescription.mjs'
+      - 'rewrite-engine/gzclp-progression.mjs'
+      - 'rewrite-engine/gzclp-progression.test.mjs'
+      - 'rewrite-engine/same-workout-percentage.mjs'
+      - 'rewrite-engine/training-max.mjs'
+      - 'rewrite-engine/training-max.test.mjs'
+      - '.github/workflows/m3e-shared-engine-feedback.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  feedback:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Actual mixed gym and live profile transactions
+        shell: bash
+        run: |
+          set -o pipefail
+          node --test --test-name-pattern='partial default gym starts|unconfigured default gym manual weight|unconfigured bodyweight ladder|first strength discovery|durable preferred unit controls' rewrite-engine/scheduled-workout.test.mjs | tee "$RUNNER_TEMP/feedback-start.log"
+          grep -F 'M3E_PARTIAL_GYM_MIXED_ISSUANCE' "$RUNNER_TEMP/feedback-start.log"
+          grep -F 'M3E_LIVE_PROFILE_METADATA' "$RUNNER_TEMP/feedback-start.log"
+          grep -F 'M3E_DURABLE_PREFERRED_UNIT' "$RUNNER_TEMP/feedback-start.log"
+      - name: Actual UI-reported ULPPL anchor case
+        shell: bash
+        run: |
+          set -o pipefail
+          node --test --test-name-pattern='UI sample ULPPL anchors discover' rewrite-engine/browser-builder-draft.test.mjs | tee "$RUNNER_TEMP/feedback-builder.log"
+          grep -F 'M3E_UI_SAMPLE_STRENGTH_DISCOVERY' "$RUNNER_TEMP/feedback-builder.log"
+      - name: Profile journal and gym registry regression
+        run: node --test rewrite-engine/training-profile.test.mjs rewrite-engine/gym-registry.test.mjs
+      - name: Composed ordinary rest and prescription edits
+        shell: bash
+        run: |
+          set -o pipefail
+          node --test --test-name-pattern='shared feedback F5 composes|manual program rest edit|manual program prescription edit' rewrite-engine/plan-operations.test.mjs | tee "$RUNNER_TEMP/feedback-edits.log"
+          test "$(grep -c 'M3E_COMPOSED_CATALOG_REST_DOSE' "$RUNNER_TEMP/feedback-edits.log")" -eq 4
+      - name: Exact GZCLP tier and named construction
+        shell: bash
+        run: |
+          set -o pipefail
+          node --test rewrite-engine/gzclp-progression.test.mjs | tee "$RUNNER_TEMP/feedback-gzclp.log"
+          grep -F 'M3E_GZCLP_SECONDARY_STAGE_REVIEW' "$RUNNER_TEMP/feedback-gzclp.log"
+          node --test --test-name-pattern='named GZCLP tiered construction|restored original structural families|named tiered wave methods' rewrite-engine/browser-builder-draft.test.mjs | tee "$RUNNER_TEMP/feedback-gzclp-builder.log"
+          grep -F 'M3E_NAMED_GZCLP_EXECUTION' "$RUNNER_TEMP/feedback-gzclp-builder.log"
+      - name: Copied cycle composition and deferred percentage stock
+        shell: bash
+        run: |
+          set -o pipefail
+          node --test --test-name-pattern='shared feedback F5 copied nine-week|initial individual percentage review accepts' rewrite-engine/browser-builder-draft.test.mjs | tee "$RUNNER_TEMP/feedback-copy-stock.log"
+          test "$(grep -c '^# M3E_DUPLICATE_REST_DOSE' "$RUNNER_TEMP/feedback-copy-stock.log")" -eq 2
+          grep -F 'M3E_DEFERRED_PERCENTAGE_BASIS' "$RUNNER_TEMP/feedback-copy-stock.log"
+      - name: Actual Strength Full Body construction and scheduled runtime
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          set -o pipefail
+          node --test --test-name-pattern='named Strength Full Body uses' rewrite-engine/browser-builder-draft.test.mjs | tee "$RUNNER_TEMP/feedback-strength-full.log"
+          grep -F 'M3E_NAMED_STRENGTH_FULL_BODY' "$RUNNER_TEMP/feedback-strength-full.log"
+      - name: Actual unregistered independent percentage stock
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          set -o pipefail
+          node --test --test-name-pattern='explicit logical percentage stock starts' rewrite-engine/browser-builder-draft.test.mjs | tee "$RUNNER_TEMP/feedback-logical-percentage.log"
+          test "$(grep -c '^# M3E_LOGICAL_PERCENTAGE_ISSUANCE' "$RUNNER_TEMP/feedback-logical-percentage.log")" -eq 2
+      - name: Actual logical GZCLP progression and renewal
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          set -o pipefail
+          node --test --test-name-pattern='logical GZCLP renews both tiers' rewrite-engine/browser-builder-draft.test.mjs | tee "$RUNNER_TEMP/feedback-logical-renewal.log"
+          grep -F 'M3E_LOGICAL_GZCLP_RENEWAL' "$RUNNER_TEMP/feedback-logical-renewal.log"
+      - name: Actual live session substitution
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          set -o pipefail
+          node --test --test-name-pattern='actual live substitution preserves|actual logical live substitution requires|session-only substitution audits' rewrite-engine/scheduled-workout.test.mjs | tee "$RUNNER_TEMP/feedback-live-replace.log"
+          grep -F 'M3E_ACTUAL_LIVE_SUBSTITUTION' "$RUNNER_TEMP/feedback-live-replace.log"
+          grep -F 'M3E_PARTIAL_LIVE_SUBSTITUTION' "$RUNNER_TEMP/feedback-live-replace.log"
+          grep -F 'M3E_REGISTERED_FIRST_EXPOSURE_PARTIAL_SWAP' "$RUNNER_TEMP/feedback-live-replace.log"
+          grep -F 'M3E_MULTIPLE_LIVE_SUBSTITUTIONS' "$RUNNER_TEMP/feedback-live-replace.log"
+          grep -F 'M3E_CUMULATIVE_SUBSTITUTION_CAP_REFUSED' "$RUNNER_TEMP/feedback-live-replace.log"
+          test "$(grep -c '^# M3E_LOGICAL_LIVE_SUBSTITUTION' "$RUNNER_TEMP/feedback-live-replace.log")" -eq 4
+          grep -F 'M3E_SESSION_ONLY_SUBSTITUTION' "$RUNNER_TEMP/feedback-live-replace.log"
+      - name: Actual logical repeated wave renewal
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          set -o pipefail
+          node --test --test-name-pattern='logical Rippler and J&T renew both tiers' rewrite-engine/browser-builder-draft.test.mjs | tee "$RUNNER_TEMP/feedback-logical-waves.log"
+          test "$(grep -c '^# M3E_LOGICAL_WAVE_RENEWAL' "$RUNNER_TEMP/feedback-logical-waves.log")" -eq 2
+      - name: Actual named SBD Power runtime
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          set -o pipefail
+          node --test --test-name-pattern='named SBD Power executes' rewrite-engine/browser-builder-draft.test.mjs | tee "$RUNNER_TEMP/feedback-sbd.log"
+          test "$(grep -c '^# M3E_NAMED_SBD_POWER' "$RUNNER_TEMP/feedback-sbd.log")" -eq 2
+      - name: Actual named Academy Prep runtime
+        run: |
+          set -o pipefail
+          node --test --test-name-pattern='named Academy Prep executes' rewrite-engine/browser-builder-draft.test.mjs | tee "$RUNNER_TEMP/feedback-academy.log"
+          test "$(grep -c '^# M3E_NAMED_ACADEMY_PREP' "$RUNNER_TEMP/feedback-academy.log")" -eq 2
+      - name: Actual named Full Body Patterns runtime
+        run: |
+          set -o pipefail
+          node --test --test-name-pattern='named Full Body Patterns executes' rewrite-engine/browser-builder-draft.test.mjs | tee "$RUNNER_TEMP/feedback-patterns.log"
+          test "$(grep -c '^# M3E_NAMED_FULL_BODY_PATTERNS' "$RUNNER_TEMP/feedback-patterns.log")" -eq 5
+      - name: Actual named Upper Lower Alternate runtime
+        run: |
+          set -o pipefail
+          node --test --test-name-pattern='named Upper Lower Alternate executes' rewrite-engine/browser-builder-draft.test.mjs | tee "$RUNNER_TEMP/feedback-alternate.log"
+          grep -F 'M3E_NAMED_UPPER_LOWER_ALT' "$RUNNER_TEMP/feedback-alternate.log"
+      - name: Actual advanced weekly volume target ramp
+        run: |
+          set -o pipefail
+          node --test --test-name-pattern='advanced weekly volume ramp controls' rewrite-engine/browser-builder-draft.test.mjs | tee "$RUNNER_TEMP/feedback-ramp.log"
+          grep -F 'M3E_ADVANCED_WEEKLY_VOLUME_RAMP' "$RUNNER_TEMP/feedback-ramp.log"
+      - name: Actual in-workout percentage discovery and completed-source basis
+        run: |
+          set -o pipefail
+          node --test --test-name-pattern='actual registered in-workout percentage discovery' rewrite-engine/training-max.test.mjs | tee "$RUNNER_TEMP/feedback-discovery.log"
+          grep -F 'M3E_PERCENTAGE_DISCOVERY_FROM_ACTUAL' "$RUNNER_TEMP/feedback-discovery.log"
+      - name: Actual advanced direct session muscle caps
+        run: |
+          set -o pipefail
+          node --test --test-name-pattern='advanced direct session caps constrain' rewrite-engine/browser-builder-draft.test.mjs | tee "$RUNNER_TEMP/feedback-caps.log"
+          grep -F 'M3E_ADVANCED_DIRECT_SESSION_CAPS' "$RUNNER_TEMP/feedback-caps.log"
+      - name: Actual terminal peak fixed cycle renewal
+        run: |
+          set -o pipefail
+          node --test --test-name-pattern='actual fixed terminal peak cycle converts' rewrite-engine/coach-phase.test.mjs | tee "$RUNNER_TEMP/feedback-fixed-peak.log"
+          grep -F '# M3E_FIXED_TERMINAL_PEAK_RENEWAL ' "$RUNNER_TEMP/feedback-fixed-peak.log"
+      - name: Actual fixed native program to Auto Coach conversion
+        run: |
+          set -o pipefail
+          node --test --test-name-pattern='actual fixed native program converts|actual fixed Coach conversion identifies' rewrite-engine/scheduled-workout.test.mjs | tee "$RUNNER_TEMP/feedback-fixed-coach.log"
+          grep -F 'M3E_FIXED_AUTO_COACH_CONVERSION' "$RUNNER_TEMP/feedback-fixed-coach.log"
+          grep -F 'M3E_FIXED_CYCLE_AUTO_COACH_CONVERSION' "$RUNNER_TEMP/feedback-fixed-coach.log"
+          grep -F 'M3E_FIXED_MIXED_PHASE_AUTO_COACH_CONVERSION' "$RUNNER_TEMP/feedback-fixed-coach.log"
+          grep -F 'M3E_FIXED_STRENGTH_PREFIX_COACH_CONVERSION' "$RUNNER_TEMP/feedback-fixed-coach.log"
+          grep -F 'M3E_FIXED_TERMINAL_STRENGTH_COACH_CONVERSION' "$RUNNER_TEMP/feedback-fixed-coach.log"
+          grep -F 'M3E_FIXED_COACH_IN_PROGRESS_WEEK' "$RUNNER_TEMP/feedback-fixed-coach.log"
+      - name: Actual Coach comparable-week diagnostics
+        run: |
+          set -o pipefail
+          node --test --test-name-pattern='observed muscle dose uses replayed' rewrite-engine/scheduled-workout.test.mjs | tee "$RUNNER_TEMP/feedback-comparability.log"
+          test "$(grep -c '^# M3E_COACH_COMPARABILITY_REASONS' "$RUNNER_TEMP/feedback-comparability.log")" -eq 2
+      - name: Actual earned GZCLP stage reconstruction
+        run: |
+          set -o pipefail
+          node --test --test-name-pattern='earned GZCLP stage reconstruction rebuilds' rewrite-engine/browser-builder-draft.test.mjs | tee "$RUNNER_TEMP/feedback-earned-stage.log"
+          grep -F 'M3E_EARNED_GZCLP_STAGE_RECONSTRUCTION' "$RUNNER_TEMP/feedback-earned-stage.log"
+          grep -F 'M3E_NONFINAL_GZCLP_STAGE_RECONSTRUCTION' "$RUNNER_TEMP/feedback-earned-stage.log"
+          grep -F 'M3E_GZCLP_STAGE_THREE_RESET_LIFECYCLE' "$RUNNER_TEMP/feedback-earned-stage.log"
+      - name: Actual builder percentage partial completion with accessories
+        run: |
+          set -o pipefail
+          node --test --test-name-pattern='actual named tiered builder partial completion' rewrite-engine/browser-builder-draft.test.mjs | tee "$RUNNER_TEMP/feedback-builder-partial.log"
+          test "$(grep -c '^# M3E_BUILDER_PARTIAL_ACCESSORIES ' "$RUNNER_TEMP/feedback-builder-partial.log")" -eq 4
+      - name: Actual same workout percentage calibration and approval
+        run: |
+          set -o pipefail
+          node --test --test-name-pattern='actual same workout percentage calibration approval|permanent stop after actual percentage work' rewrite-engine/training-max.test.mjs | tee "$RUNNER_TEMP/feedback-same-workout-percentage.log"
+          grep -F 'M3E_SAME_WORKOUT_PERCENTAGE_DISCOVERY' "$RUNNER_TEMP/feedback-same-workout-percentage.log"
+          grep -F 'M3E_SAME_WORKOUT_PERCENTAGE_SOURCE_RECONCILIATION' "$RUNNER_TEMP/feedback-same-workout-percentage.log"
+          grep -F 'M3E_ABANDONED_CALIBRATION_REOPEN_INTEGRITY' "$RUNNER_TEMP/feedback-same-workout-percentage.log"
+          test "$(grep -c '^# M3E_SAME_WORKOUT_PERCENTAGE_METHOD' "$RUNNER_TEMP/feedback-same-workout-percentage.log")" -eq 5
+          grep -F 'M3E_SAME_WORKOUT_PERCENTAGE_WARMUPS' "$RUNNER_TEMP/feedback-same-workout-percentage.log"
+          grep -F '# M3E_SAME_WORKOUT_PERCENTAGE_MULTISLOT ' "$RUNNER_TEMP/feedback-same-workout-percentage.log"
+          grep -F '# M3E_SAME_WORKOUT_PERCENTAGE_MULTISLOT_WARMUPS ' "$RUNNER_TEMP/feedback-same-workout-percentage.log"
+          grep -F '# M3E_PARTIAL_PERCENTAGE_STOP_REFUSAL ' "$RUNNER_TEMP/feedback-same-workout-percentage.log"
+          test "$(grep -c '^# M3E_PARTIAL_PERCENTAGE_CALIBRATION_RETRY ' "$RUNNER_TEMP/feedback-same-workout-percentage.log")" -eq 2
+          test "$(grep -c '^# M3E_PERMANENT_PARTIAL_PERCENTAGE_LATE_ENTRY ' "$RUNNER_TEMP/feedback-same-workout-percentage.log")" -eq 2
+          test "$(grep -c '^# M3E_PERMANENT_PARTIAL_PERCENTAGE_EXTENDED ' "$RUNNER_TEMP/feedback-same-workout-percentage.log")" -eq 9
+          grep -F '# M3E_LATE_ENTRY_WAVE_RENEWAL ' "$RUNNER_TEMP/feedback-same-workout-percentage.log"
+          test "$(grep -c '^# M3E_SAME_WORKOUT_PERCENTAGE_SEQUENTIAL ' "$RUNNER_TEMP/feedback-same-workout-percentage.log")" -eq 2

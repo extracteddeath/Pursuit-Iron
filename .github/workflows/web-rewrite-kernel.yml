@@ -19,7 +19,8 @@ jobs:
     runs-on: ubuntu-latest
     # The actual 491-test suite, benchmark and disposable package verifier
     # all finished in the previous run, but cleanup crossed the 5m job cap.
-    timeout-minutes: 12
+    # B1113: the suite is now 855 tests and was still passing at the 12m cap.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -91,7 +92,8 @@ jobs:
     # Repeated 8m cancellations occurred after the 50+1 workout queued
     # lifecycle and advanced cold authority. Allow the existing complete
     # journey to finish; no checks removed or shortened.
-    timeout-minutes: 12
+    # B1113: same full journey as iron-functional-completion, which allows 60m.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

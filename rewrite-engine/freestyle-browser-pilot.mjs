@@ -3045,7 +3045,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
             const e=result.evidence;
             check(result.status==='operation_unchanged'&&e?.kind==='saved_automatic_recipe_reconstructed'&&e.operation===op.toLowerCase()&&e.exactExecutable===true&&e.exactAudit===true&&e.weeks===4&&e.sessions===16&&e.workingSets===357&&same(e.weekIds,phulPlan.weeks.map(w=>w.id))&&same(e.equipment,phulPlan.preferences.equipment)&&e.maximumSessionSeconds<=5400&&e.recipeFingerprint===await fingerprint(phulPlan.constructionRecipe)&&same(phulSaved,await store.read()),'independent exact PHUL '+op+' evidence');
         }
-        const phulEvidence={actual:true,exactIdentity:true,editableChoices:true,canonicalReview:true,earlyAnchors:true,lateHypertrophy:true,productiveSets:true,timeCap:true,cancel:true,exactRepeatedReview:true,actualCommit:true,exactRoster:true,canonicalRecipe:true,strictReconstruction:true,coldReplay:true,optimize:true,refresh:true,immutablePredecessors:true,weeks:4,sessions:16,workingSets:336,weeklySets:phulTotals};
+        const phulEvidence={actual:true,exactIdentity:true,editableChoices:true,canonicalReview:true,earlyAnchors:true,lateHypertrophy:true,productiveSets:true,timeCap:true,cancel:true,exactRepeatedReview:true,actualCommit:true,exactRoster:true,canonicalRecipe:true,strictReconstruction:true,coldReplay:true,optimize:true,refresh:true,immutablePredecessors:true,weeks:4,sessions:16,workingSets:357,weeklySets:phulTotals};
         // Complete the actual first PHUL week using a separate registered
         // synthetic gym. Both primary and secondary strength anchors use
         // the real plate inventory. Never infer a real athlete's load.

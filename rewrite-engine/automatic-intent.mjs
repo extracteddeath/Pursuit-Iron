@@ -1074,7 +1074,7 @@ function planBudgetedCycle(input,options){
         const relaxed={...input,days:input.days.map(d=>d.minVisits===undefined?{...d,minVisits:Math.min(d.maxVisits,d.intent==='full'?3:2)}:d)};
         const second=planStrictAutomaticCycle(relaxed,options);
         if(second.status==='cycle_constructed_for_review'){input=relaxed;reference={...second,budgetedInput:relaxed};}
-        else if(second.detail?.result?.reason==='MINIMUM_DAY_VISITS_UNRESOLVED'){
+        else if(second.detail?.result?.reason==='MINIMUM_DAY_VISITS_UNRESOLVED'&&renewedTrainingBlock(input)){
             // A saved recipe can carry day-size floors raised for its first
             // block (light and short days). A later phase built from it (a
             // strength block after hypertrophy) may not fill them; it keeps
@@ -1088,7 +1088,7 @@ function planBudgetedCycle(input,options){
     // exercise on a capped day to reach a muscle's floor: search the cap
     // again from the session budget instead of refusing the renewal.
     if(reference.status!=='cycle_constructed_for_review'&&reference.detail?.result?.reason==='MINIMUM_DOSE_UNRESOLVED'&&
-        input.days.some(d=>d.maxVisits<sessionVisitBudget(d.maximumSeconds))){
+        renewedTrainingBlock(input)&&input.days.some(d=>d.maxVisits<sessionVisitBudget(d.maximumSeconds))){
         const reopened={...input,days:input.days.map(d=>({...d,maxVisits:Math.max(d.maxVisits,sessionVisitBudget(d.maximumSeconds))}))};
         const second=planStrictAutomaticCycle(reopened,options);
         if(second.status==='cycle_constructed_for_review'){input=reopened;reference={...second,budgetedInput:reopened};}
@@ -1096,6 +1096,11 @@ function planBudgetedCycle(input,options){
     if(reference.status!=='cycle_constructed_for_review')return reference;
     return capVisits(input,reference,capped=>planStrictAutomaticCycle(capped,options))??reference;
 }
+// The saved-recipe fallbacks below serve a training block renewed from a
+// completed one; fresh plans, recovery, peak and retained restorations
+// construct as before.
+const renewedTrainingBlock=input=>input.predecessorWeek!==undefined&&Array.isArray(input.phases)&&
+    input.phases.every(p=>['hypertrophy_accumulation','mixed_accumulation','strength_accumulation','foundation'].includes(p.phase)&&p.retainPreviousVisits!==true);
 // Day-size floors back to the ordinary minimum (two, three on full-body days).
 const relaxedFloors=days=>days.map(d=>{const fewest=Math.min(d.maxVisits,d.intent==='full'?3:2);
     return {...d,minVisits:Math.min(d.minVisits??fewest,fewest)};});
@@ -1248,7 +1253,7 @@ function reviewBudgeted(input,focusedChestPhaseExperiment){
         const relaxed={...input,days:input.days.map(d=>d.minVisits===undefined?{...d,minVisits:Math.min(d.maxVisits,d.intent==='full'?3:2)}:d)};
         const second=review(relaxed);
         if(second.status==='cycle_constructed_for_review'){input=relaxed;candidate=second;}
-        else if(second.detail?.result?.reason==='MINIMUM_DAY_VISITS_UNRESOLVED'){
+        else if(second.detail?.result?.reason==='MINIMUM_DAY_VISITS_UNRESOLVED'&&renewedTrainingBlock(input)){
             const ordinary={...input,days:relaxedFloors(input.days)},third=review(ordinary);
             if(third.status==='cycle_constructed_for_review'){input=ordinary;candidate=third;}
         }

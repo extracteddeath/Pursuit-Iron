@@ -1,7 +1,7 @@
 // Original App.js rest actions. Only expose commands provided by the active training authority.
 import {jsx as _jsx,jsxs as _jsxs} from 'react/jsx-runtime';
 import {RefreshCw,Play,Pause,SkipForward,Timer} from 'lucide-react';
-import {UiClickable} from './ui-primitives.js';
+import {UiClickable,UiSummary} from './ui-primitives.js';
 export function WorkoutRestActions({ paused=false, onBump, onReset, onPause, onSkip, disabled=false }) {
     const action = (label, onClick, children) => _jsx(UiClickable, { type: "button", disabled, onClick,
         "aria-label": label, className: "hit wpb-rest-action", children });
@@ -28,7 +28,7 @@ export function OriginalRestCard({rest,restMax,paused=false,focus=false,keyboard
             onBump && _jsx(UiClickable, { type: "button", disabled, onClick: () => onBump(-15), "aria-label": "Reduce rest by 15 seconds", children: "-15" }),
             onBump && _jsx(UiClickable, { type: "button", disabled, onClick: () => onBump(15), "aria-label": "Add 15 seconds to rest", children: "+15" }),
             _jsxs("details", { className: "wpb-compact-rest-more", children: [
-                _jsx("summary", { children: "Rest options" }),
+                _jsx(UiSummary, { children: "Rest options" }),
                 _jsxs("div", { children: [
                     onReset && _jsx(UiClickable, { type: "button", disabled, onClick: onReset, children: "Restart rest" }),
                     onPause && _jsx(UiClickable, { type: "button", disabled, onClick: onPause, children: paused ? "Resume rest" : "Pause rest" }),

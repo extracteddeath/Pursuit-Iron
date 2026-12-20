@@ -85,8 +85,12 @@ for(const [id] of expected.map(([id])=>[id])) {
   assert.ok(manual.some(ex=>ex.id===id),'manual catalog lost '+id);
   assert.ok(!automatic.some(ex=>ex.id===id),'new provisional variant was auto-generated: '+id);
 }
-assert.equal(manual.length-automatic.length,expected.length,
-  'only the seven new provisional variants may be excluded from automatic generation');
+// The floor glute bridge is manual-only too: the bodyweight/bands starter
+// places it explicitly, and generated plans must not pick it on their own.
+assert.ok(manual.some(ex=>ex.id==='bodyweight-floor-glute-bridge'),'manual catalog lost the floor glute bridge');
+assert.ok(!automatic.some(ex=>ex.id==='bodyweight-floor-glute-bridge'),'floor glute bridge was auto-generated');
+assert.equal(manual.length-automatic.length,expected.length+1,
+  'only the seven new provisional variants and the floor glute bridge may be excluded from automatic generation');
 const sourceContext=createEngineContext({
   athlete:{experience:'advanced'},goal:{type:'hypertrophy'},
   schedule:{days:[{day:'monday'}]},

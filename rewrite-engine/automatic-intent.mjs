@@ -288,7 +288,7 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
     // No heavy upper work, no triceps override, and no altered dose floors.
     const alternatingShoulderAccessory=(ex,day)=>input.split==='upper_lower_alt'&&day.intent==='lower'&&
         !ex.flags.compound&&!ex.flags.barbell&&['front_delts','side_delts','rear_delts'].some(m=>ex.muscles[m]?.credit===1);
-    const exact=new Map(),anchorGroups=new Set();
+    const exact=new Map(),anchorGroups=new Set(),anchorLines=new Set();
     const spread=['spread_v2','spread_upper_v2'].includes(input.workloadPolicy)&&['ulppl','pplul'].includes(input.split);
     const finisher=(ex,day)=>spread&&input.workloadPolicy==='spread_v2'&&['lower','legs'].includes(day.intent)&&
         !ex.flags.compound&&!ex.flags.barbell&&ex.muscles.forearms?.credit===1;
@@ -422,7 +422,7 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
             delete row.strengthStyle;delete row.strengthExperience;
         }
         if(exact.has(row.id)||anchorGroups.has(group))return fail('CONFLICTING_REQUIRED_LIFTS',a);
-        exact.set(row.id,row);anchorGroups.add(group);
+        exact.set(row.id,row);anchorGroups.add(group);if(row.pairedGroup)anchorLines.add(JSON.stringify([day.id,row.pairedGroup]));
     }
     // Pattern emphasis is a construction constraint, not just a day label.
     // Reserve a real eligible compound for each pattern, retaining an
@@ -457,7 +457,12 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
         const groups=new Map();
         for(const ex of catalog){
             if(ex.custom===true||!id(ex.movementFamily)||ex.source==='pursuit_requested_variant_20261117'||
-                !usable(ex,day)||!coachedPick(ex,day)||anchorGroups.has(JSON.stringify([day.id,family(ex,day)])))continue;
+                !usable(ex,day)||!coachedPick(ex,day))continue;
+            // A main lift holds its movement family for the day; the
+            // session-range fill may still add a compound of another line
+            // beside it (an incline press beside barbell bench).
+            const anchored=anchorGroups.has(JSON.stringify([day.id,family(ex,day)])),line=pairedGroup(ex,day);
+            if(anchored&&(!line||anchorLines.has(JSON.stringify([day.id,line]))))continue;
             const row=visit(ex,day,0,alternatingShoulderAccessory(ex,day)?Math.min(3,phase.maximumAccessorySets??4):input.split==='texas'&&day.id===days[1].id?2:input.split==='texas'&&day.id===days[2].id?Math.min(3,phase.maximumAccessorySets??4):phase.maximumAccessorySets??4);
             if(!row)continue;
             if(finisher(ex,day))row.balanceOnly=true;

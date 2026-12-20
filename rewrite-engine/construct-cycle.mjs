@@ -364,7 +364,8 @@ function constructCycleOnce(input,{reviewedPersonalPairPeakTaper=false}={},stead
                 // keep the first week's count; the ordinary construction
                 // decides where that does not build. A 40-minute day has no
                 // room to hold one: it keeps the ordinary count.
-                const steady=steadyRoster&&policy.varyExercises===true&&!alternating&&blockRoster!==null&&!source&&
+                const steady=steadyRoster&&policy.varyExercises===true&&!alternating&&blockRoster!==null&&
+                    ['hypertrophy_accumulation','mixed_accumulation','strength_accumulation','foundation'].includes(block.phase)&&!source&&
                     contract.days.every(d=>blockRoster.has(d.id)&&blockRoster.get(d.id)<=d.maxVisits&&blockRoster.get(d.id)>=(d.minVisits??0));
                 const held=steady?constructWeek({...contract,days:contract.days.map(d=>d.maximumSeconds>2400?{...d,minVisits:blockRoster.get(d.id)}:d)}):null;
                 baseline=held?.status==='constructed_for_review'?held:constructWeek(contract);

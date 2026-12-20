@@ -114,7 +114,15 @@ export function chooseFamiliarPeak(contract,baseline,prior,focusIds,{boundedCloc
     return second.evidence?.familiarPeak?.selected?second:first;
 }
 
-export function constructCycle(input,{reviewedPersonalPairPeakTaper=false}={}){
+// Builder blocks first try to keep each day's exercise count through the
+// block; a block that cannot be built that way (a re-optimize after a
+// trained week whose kept rows leave no room) is built as before.
+export function constructCycle(input,options={}){
+    const steady=constructCycleOnce(input,options,true);
+    if(steady.status==='cycle_constructed_for_review'||!input?.blocks?.some?.(b=>b?.weeks?.some?.(w=>w?.varyExercises===true)))return steady;
+    return constructCycleOnce(input,options,false);
+}
+function constructCycleOnce(input,{reviewedPersonalPairPeakTaper=false}={},steadyRoster=true){
     if(!input||!Array.isArray(input.blocks)||!integer(input.blocks.length,1,8)||
         !Array.isArray(input.catalog)||!Array.isArray(input.equipment)||
         !Array.isArray(input.excludedExerciseIds)||typeof input.allowBodyweight!=='boolean')
@@ -146,6 +154,8 @@ export function constructCycle(input,{reviewedPersonalPairPeakTaper=false}={}){
     for(const block of input.blocks){
         let dayOrder=null,previousVisits=completed.length===0?initialVisits:null;
         const alternating=block.alternatingUpperLower!==undefined,parityVisits=new Map();
+        // Builder blocks keep one exercise count per day: the first week's.
+        let blockRoster=null;
         if(alternating&&(block.alternatingUpperLower!==ALTERNATING_UPPER_LOWER||input.blocks.length!==1||input.predecessorWeek||
             block.phase!=='hypertrophy_accumulation'||block.weeks.length<2||block.weeks.length%2||
             !alternatingUpperLowerDays(block.weeks[0]?.days,0)))return fail('INVALID_ALTERNATING_UPPER_LOWER_BLOCK',block.id,completed);
@@ -308,6 +318,8 @@ export function constructCycle(input,{reviewedPersonalPairPeakTaper=false}={}){
             }
             const options=adapted.contract.options.map(o=>({...o,retained:!!identityMatches(o)}));
             const contract={...adapted.contract,options,preferRosterContinuity:policy.preferRosterContinuity===true,
+                ...(policy.varyExercises===true?{varyExercises:true}:{}),
+                ...(policy.varyExercises===true&&policy.minimumWorkingSets>0?{workingSetFloor:policy.minimumWorkingSets}:{}),
                 ...(policy.allocationPolicy==='capacity_balanced_v1'?{allocationPolicy:policy.allocationPolicy,
                     capacityWorkingSetCap:Math.min(600,policy.maximumWorkingSets,
                         predecessor!==null&&policy.maximumPreviousSetRatioPermille!==null?
@@ -346,7 +358,17 @@ export function constructCycle(input,{reviewedPersonalPairPeakTaper=false}={}){
                     baseline={...baseline,proposal:{...baseline.proposal,audit},evidence:{...baseline.evidence,
                         archivedStrengthCeiling}};
                 }
-            }else baseline=constructWeek(contract);
+            }else{
+                // A later week that would drop an exercise on a day (a
+                // progression set pushing one off a full day) first tries to
+                // keep the first week's count; the ordinary construction
+                // decides where that does not build. A 40-minute day has no
+                // room to hold one: it keeps the ordinary count.
+                const steady=steadyRoster&&policy.varyExercises===true&&!alternating&&blockRoster!==null&&!source&&
+                    contract.days.every(d=>blockRoster.has(d.id)&&blockRoster.get(d.id)<=d.maxVisits&&blockRoster.get(d.id)>=(d.minVisits??0));
+                const held=steady?constructWeek({...contract,days:contract.days.map(d=>d.maximumSeconds>2400?{...d,minVisits:blockRoster.get(d.id)}:d)}):null;
+                baseline=held?.status==='constructed_for_review'?held:constructWeek(contract);
+            }
             // Give the taper the strongest safe opportunity to retain exact
             // slots, not merely a previously seen exercise on another day.
             // A second candidate remains subject to the original hard audit
@@ -601,6 +623,7 @@ export function constructCycle(input,{reviewedPersonalPairPeakTaper=false}={}){
                     return !after||after.exerciseId!==o.exerciseId||after.dayId!==o.dayId;
                 }).map(o=>o.id)
             };
+            if(blockRoster===null)blockRoster=new Map(result.proposal.audit.days.map(d=>[d.dayId,d.visits]));
             completed.push({...where,phase:block.phase,rows:result.proposal.rows,rosterChanges,
                 // Persist the reviewed limits separately from measured audit
                 // totals. Legacy weeks without provenance require review.

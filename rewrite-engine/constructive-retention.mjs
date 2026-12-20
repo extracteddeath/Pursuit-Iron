@@ -57,7 +57,7 @@ export function prepareRetainedWeek(policy,source,catalog,{preserveDose=true}={}
         e.prescription?.strengthScheme||e.prescription?.straightCurve)))
         return fail('SEEDED_ADVANCED_ROSTER_REQUIRES_REVIEW');
     const ids=seed?new Set(source.sessions.flatMap(s=>s.exercises.map(e=>e.slotId))):owned;
-    const rows=new Map(),visits=new Map((seed?[]:policy.visits).map(v=>[v.id,structuredClone(v)]));
+    const rows=new Map(),unranked=new Set(),visits=new Map((seed?[]:policy.visits).map(v=>[v.id,structuredClone(v)]));
     const defs=new Map(catalog.map(e=>[e.id,e])),days=new Set(policy.days.map(d=>d.id));
     // The exact reviewed week owns its full grouping, including an
     // explicitly empty list after unpairing. Do not merge stale block pairs.
@@ -131,6 +131,7 @@ export function prepareRetainedWeek(policy,source,catalog,{preserveDose=true}={}
             role:p.role,requiredSets:e.sets,minimumVisitSets:e.sets,maximumSets,
             activeSeconds:e.activeSeconds,setupSeconds:e.setupSeconds,restSeconds:p.restSeconds,
             retained:true,protected:true,...(seed?{}:{exclusiveGroup:prior?.exclusiveGroup??ex.movementFamily})};
+        if(!seed&&!prior?.exclusiveGroup)unranked.add(e.slotId);
         delete fixed.reviewedRestSeconds;
         const exactMethodRest=validReviewedPersonalMethodRest(source,e);
         if(p.restAdjustment){
@@ -158,6 +159,15 @@ export function prepareRetainedWeek(policy,source,catalog,{preserveDose=true}={}
         }
     }
     if(rows.size!==ids.size)return fail('RETAINED_SLOT_NOT_FOUND');
+    // Two required rows the source session already held together (a flat
+    // and an incline press, an upper-back and a lat row on a long Builder
+    // day) stay together. Only a row with no current group takes a
+    // group of its own; optional visits in its family stay excluded.
+    for(const slotId of unranked){
+        const v=visits.get(slotId);
+        if(v?.exclusiveGroup&&[...visits].some(([id,x])=>id!==slotId&&x.dayId===v.dayId&&x.requiredSets>0&&x.exclusiveGroup===v.exclusiveGroup))
+            v.exclusiveGroup=v.exclusiveGroup+'.'+slotId;
+    }
     // Authored ordered finishers can intentionally use related movement
     // families. Keep their reserved members but exclude other optional
     // visits in those families; this is not a global duplicate bypass.

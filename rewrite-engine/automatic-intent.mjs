@@ -243,7 +243,21 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
     const coachedPick=(ex,day)=>!coached||phasePersonal.has(JSON.stringify([day.id,ex.id]))||!(
         ['dorsiflexion','wrist_deviation','grip'].includes(ex.movementFamily)||
         !frontRaiseFallback&&ex.movementFamily==='vertical_press'&&!ex.flags.compound&&ex.muscles.front_delts?.credit===1);
-    const family=ex=>{
+    // Builder sessions past an hour have room for a second compound of a
+    // distinct line: an incline press beside a flat press, a lat-biased row
+    // beside an upper-back row, a lunge beside a squat. Not two variants of
+    // one movement. Offered only to the session-range fill (construct-week),
+    // after every floor is met with one compound per pattern; catalog
+    // credits and every dose and time cap are unchanged.
+    // Only where that muscle wants the volume: a high-volume athlete or a
+    // high-priority muscle. Otherwise one press per day spreads the dose.
+    const wants=m=>input.athlete.volumeApproach==='high_volume'||input.athlete.musclePriorities?.[m]==='high';
+    const longCompound=ex=>!ex.flags.compound?null:
+        ex.movementFamily==='horizontal_press'&&wants('chest')?(ex.legacyPattern==='incline-push'||/(^|[-_])inc(line)?([-_]|$)/.test(ex.id)?'incline_press':'flat_press'):
+        ex.movementFamily==='horizontal_pull'&&wants('back')?(ex.legacyPart==='lats'&&ex.muscles.back?.credit===1?'lat_biased_horizontal_pull':'upper_back_row'):
+        ex.movementFamily==='squat'&&wants('quads')?(ex.legacyPattern==='lunge'?'unilateral_squat':'bilateral_squat'):null;
+    const pairedGroup=(ex,day)=>coached&&day&&day.maximumSeconds>3600?longCompound(ex):null;
+    const family=(ex,day)=>{
         if(coached&&FOREARM_ISOLATION.includes(ex.movementFamily)&&!ex.flags.compound)return 'forearm_isolation';
         if((compactPpl||distinctShoulderPatterns)&&ex.movementFamily==='vertical_press'&&!ex.flags.compound&&
             ['front-raise','cable-front-raise'].includes(ex.id))return 'shoulder_flexion_isolation';
@@ -375,7 +389,7 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
                 ['double','linear'].includes(selection.method)?{strengthStyle:'straight_curve',strengthExperience:input.athlete.experience}:{}),
             ...(exposure!==undefined?{exposure,strengthExperience:input.athlete.experience,
                 strengthStyle:exposure==='heavy'&&input.strengthStyle==='top_backoff'?'top_backoff':'straight_curve'}:{}),
-            exclusiveGroup:family(ex),preference:quality(ex),
+            exclusiveGroup:family(ex,day),...(pairedGroup(ex,day)?{pairedGroup:pairedGroup(ex,day)}:{}),preference:quality(ex),
             setupSeconds:Math.max(anchor?405:ex.flags.compound?165:45,restChoice?.setupSeconds??0),
             activeSeconds,
             ...(restChoice?{reviewedRestSeconds:restChoice.restSeconds}:{}),
@@ -392,7 +406,7 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
             !['strength_accumulation','intensification','peak'].includes(phase.phase)||phase.weeks<2||
             (role==='secondary_strength'&&a.exposure==='heavy')))
             return fail('INVALID_STRENGTH_EXPOSURE',a);
-        const row=visit(ex,day,a.sets,a.sets,role,a.exposure),group=JSON.stringify([day.id,family(ex)]);
+        const row=visit(ex,day,a.sets,a.sets,role,a.exposure),group=JSON.stringify([day.id,family(ex,day)]);
         if(!row)return selectionFailure?fail('PROGRESSION_SELECTION_UNRESOLVED',selectionFailure):fail('ANCHOR_PRESCRIPTION_UNAVAILABLE',a);
         if(a.percentage!==undefined){
             const spec=a.percentage;
@@ -422,14 +436,14 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
                 if([...exact.values()].some(v=>v.dayId===day.id&&matches(byId.get(v.exerciseId))&&v.requiredSets>=2))continue;
                 const occupied=[...exact.values()].filter(v=>v.dayId===day.id&&byId.get(v.exerciseId)?.flags?.barbell).length;
                 const candidates=catalog.filter(ex=>matches(ex)&&!ex.custom&&ex.source!=='pursuit_requested_variant_20261117'&&
-                    !personalByBase.has(ex.id)&&usable(ex,day)&&!anchorGroups.has(JSON.stringify([day.id,family(ex)]))&&
+                    !personalByBase.has(ex.id)&&usable(ex,day)&&!anchorGroups.has(JSON.stringify([day.id,family(ex,day)]))&&
                     (!ex.flags.barbell||occupied<day.maxBarbellVisits))
                     .sort((a,b)=>Number(a.flags.barbell)-Number(b.flags.barbell)||
                         Number(b.movementFamily===pattern)-Number(a.movementFamily===pattern)||quality(b)-quality(a)||order(a.id,b.id));
                 let row;
                 for(const ex of candidates){row=visit(ex,day,2,phase.maximumAccessorySets??4);if(row)break;}
                 if(!row)return fail('FULL_BODY_PATTERN_UNAVAILABLE',{dayId:day.id,pattern});
-                exact.set(row.id,row);anchorGroups.add(JSON.stringify([day.id,family(byId.get(row.exerciseId))]));
+                exact.set(row.id,row);anchorGroups.add(JSON.stringify([day.id,family(byId.get(row.exerciseId),day)]));
             }
         }
     }
@@ -443,7 +457,7 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
         const groups=new Map();
         for(const ex of catalog){
             if(ex.custom===true||!id(ex.movementFamily)||ex.source==='pursuit_requested_variant_20261117'||
-                !usable(ex,day)||!coachedPick(ex,day)||anchorGroups.has(JSON.stringify([day.id,family(ex)])))continue;
+                !usable(ex,day)||!coachedPick(ex,day)||anchorGroups.has(JSON.stringify([day.id,family(ex,day)])))continue;
             const row=visit(ex,day,0,alternatingShoulderAccessory(ex,day)?Math.min(3,phase.maximumAccessorySets??4):input.split==='texas'&&day.id===days[1].id?2:input.split==='texas'&&day.id===days[2].id?Math.min(3,phase.maximumAccessorySets??4):phase.maximumAccessorySets??4);
             if(!row)continue;
             if(finisher(ex,day))row.balanceOnly=true;
@@ -457,15 +471,24 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
                 row.requiredSets=row.minimumVisitSets=row.maximumSets=reservation.sets;
                 row.balanceProtected=true;reservedPersonal.add(personalKey);
             }else if(personalPhaseSource===null&&personalByBase.has(ex.id))row.exerciseId=personalByBase.get(ex.id);
-            const group=family(ex),rows=groups.get(group)??[];
+            const group=family(ex,day),rows=groups.get(group)??[];
             rows.push(row);groups.set(group,rows);
         }
+        const shortlisted=new Set();
         for(const rows of groups.values()){
             rows.sort((a,b)=>b.preference-a.preference||order(a.id,b.id));
             // Keep reviewed candidates available even if catalog ranking would prune them.
             const keep=r=>r.requiredSets>0||r.reviewedRestSeconds!==undefined||pairedMembers.has(JSON.stringify([r.dayId,r.exerciseId]));
-            const retained=rows.filter(keep);
-            optional.push(...retained,...rows.filter(r=>!keep(r)).slice(0,Math.max(0,3-retained.length)));
+            const retained=rows.filter(keep),kept=[...retained,...rows.filter(r=>!keep(r)).slice(0,Math.max(0,3-retained.length))];
+            optional.push(...kept);for(const r of kept)shortlisted.add(r);
+            // The session-range fill also sees the best of each paired line
+            // the shortlist left out; nothing earlier may choose them.
+            const lines=new Map();
+            for(const r of rows)if(r.pairedGroup&&!shortlisted.has(r)){const l=lines.get(r.pairedGroup)??[];l.push(r);lines.set(r.pairedGroup,l);}
+            for(const [line,l] of lines){
+                const have=kept.filter(r=>r.pairedGroup===line).length;
+                for(const r of l.slice(0,Math.max(0,3-have)))optional.push({...r,fillOnly:true});
+            }
         }
     }
     // Preserve the original shortlist and first-pass group. Flexion and
@@ -514,6 +537,11 @@ export function verticalPullBound(input,catalog=input.catalog){
     return Object.entries(PATTERN_DAYS).filter(([family,intents])=>input.days.some(d=>intents.includes(d.intent))&&
         catalog.some(e=>(family==='squat'?['squat','leg_press']:[family]).includes(e.movementFamily)&&catalogExerciseEligible(e,equipment,input.allowBodyweight,excluded)))
         .map(([family])=>({id:'pattern.'+family,min:2000,preferred:2000,max:600000,weight:1}));
+}
+// Lower bound of the Builder session range whose top is maximumSeconds.
+export function sessionRangeFloor(maximumSeconds){
+    const m=maximumSeconds/60;
+    return 60*(m>120?120:m>90?90:m>60?60:m>40?40:m>20?20:0);
 }
 export function sessionVisitBudget(maximumSeconds){
     return Math.max(3,Math.min(12,Math.floor((maximumSeconds-420)/480)));
@@ -673,7 +701,9 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,comp
             Math.ceil(11000*1000/chestDirect.min):null;
         const chestMinimumCurve=chestMinimum!==null&&chestMinimum<=2000?
             curve(Math.ceil(chestMinimum*phaseCurve.entryPermille/phaseCurve.exitPermille),chestMinimum):null;
-        phases.push({id:p.id,phase:p.phase,weeks:p.weeks,days:input.days.map((d,i)=>({...d,...(input.split==='texas'&&i===1?{maxVisits:Math.min(d.maxVisits,6)}:input.split==='texas'&&i===2?{maxVisits:Math.min(d.maxVisits,8)}:{}),minVisits:d.minVisits??Math.min(d.maxVisits,d.intent==='full'||(input.visitBalance==='session_budget_v1'&&d.intent!=='core_day')?3:2),balanceWorkload:true,...(input.visitBalance==='session_budget_v1'&&!['arms','core_day','shoulders_arms','shoulders'].includes(d.intent)?{minCompoundVisits:1}:{}),...(['spread_v2','spread_upper_v2'].includes(input.workloadPolicy)&&['ulppl','pplul'].includes(input.split)?{spreadWorkload:true}:{})})),
+        phases.push({id:p.id,phase:p.phase,weeks:p.weeks,days:input.days.map((d,i)=>({...d,...(input.split==='texas'&&i===1?{maxVisits:Math.min(d.maxVisits,6)}:input.split==='texas'&&i===2?{maxVisits:Math.min(d.maxVisits,8)}:{}),minVisits:d.minVisits??Math.min(d.maxVisits,d.intent==='full'||(input.visitBalance==='session_budget_v1'&&d.intent!=='core_day')?3:2),balanceWorkload:true,...(input.visitBalance==='session_budget_v1'&&!['arms','core_day','shoulders_arms','shoulders'].includes(d.intent)?{minCompoundVisits:d.minCompoundVisits??1}:{}),
+            // The session range's lower bound fills training blocks only, never recovery or peak weeks.
+            minimumSeconds:['hypertrophy_accumulation','mixed_accumulation','strength_accumulation','foundation'].includes(p.phase)?d.minimumSeconds:undefined,...(['spread_v2','spread_upper_v2'].includes(input.workloadPolicy)&&['ulppl','pplul'].includes(input.split)?{spreadWorkload:true}:{})})),
             visits:options.visits,doseCurve:phaseCurve,
             ...(alternate?{alternatingUpperLower:{policyVersion:ALTERNATING_UPPER_LOWER,visits:alternate.visits}}:{}),
             ...(['five_three_one','five31_beginner'].includes(input.split)&&!archivedSeedOnly?{terminalMainLiftDeload:input.split==='five31_beginner'?'named-531beg-deload-v1':'named-531-deload-v1'}:{}),
@@ -687,6 +717,7 @@ export function compileAutomaticIntent(input,{compactRearDeltFallback=false,comp
                 id:'cap-'+d.id+'-'+muscle,kind:'direct',muscle,dayIds:[d.id],maximumMilliSets:n*1000
             }))):p.muscleWindowBudgets,retainPreviousVisits:p.retainPreviousVisits===true,
             preferRosterContinuity:input.preferRosterContinuity!==false,
+            ...(input.visitBalance==='session_budget_v1'?{varyExercises:true}:{}),
             ...(p.phase==='peak'&&p.exerciseIntents?.length?{semanticPeakSlotRetry:true}:{}),
             ...(p.phase==='peak'&&athlete.assumptions.focusedChestPolicy==='productive-phase-chest-v3'?{doseMatchedPeakRetry:true}:{}),
             allowSplitChangeFromPrevious:p.allowSplitChangeFromPrevious===true,
@@ -1091,6 +1122,61 @@ function capVisits(input,reference,plan,{reviewed=false}={}){
         }
         return {...result,budgetedInput:base,assumptions:{...result.assumptions,sessionExerciseCap:assumption}};
     };
+    // Short days: a day that ends well inside its session (Push at 34 of
+    // 60 minutes with one press) takes one more exercise, a second compound
+    // where it has one, while the day stays inside its exercise budget and
+    // the week passes the same dose, frequency and time checks.
+    const fill=r=>{
+        const first=r.proposal.weeks[0].audit.days;
+        const compounds=new Map(r.proposal.weeks[0].sessions.map(s=>[s.dayId,s.exercises.filter(e=>defs.get(e.exerciseId)?.flags?.compound).length]));
+        const short=first.filter(d=>{const day=r.budgetedInput.days.find(x=>x.id===d.dayId);
+            return day&&!['arms','core_day','shoulders_arms','shoulders'].includes(day.intent)&&d.seconds<0.75*day.maximumSeconds&&
+                d.visits+1<=Math.min(sessionVisitBudget(day.maximumSeconds),original.get(d.dayId)??0);});
+        if(!short.length)return r;
+        const raised=ids=>({...r.budgetedInput,days:r.budgetedInput.days.map(d=>{const f=ids.find(x=>x.dayId===d.id);
+            return f?{...d,minVisits:Math.max(d.minVisits??0,f.visits+1),maxVisits:Math.max(d.maxVisits,f.visits+1),...((compounds.get(f.dayId)??0)<2?{minCompoundVisits:2}:{})}:d;})});
+        const tryRaise=ids=>{const inp=raised(ids),t=plan(inp);return accept(t)&&spread(t)<=Math.max(2,spread(r))?{...t,budgetedInput:inp,
+            assumptions:{...t.assumptions,sessionExerciseCap:{...r.assumptions.sessionExerciseCap,filledShortDays:ids.map(x=>x.dayId)}}}:null;};
+        let best=tryRaise(short);
+        if(!best){let cur=r,done=[];for(const d of short){const t=tryRaise([...done,d]);if(t){cur=t;done.push(d);}}best=done.length?cur:null;}
+        return best??r;
+    };
+    // Session range: the Builder's session choices are ranges (40 = 20-40,
+    // 60 = 40-60, 90 = 60-90, 120 = 90-120, 150 = 120-150 minutes). A day
+    // below the range's lower bound keeps adding useful work there (see
+    // construct-week), within every maximum; a week that cannot pass the
+    // same checks keeps its shorter days.
+    const ranged=r=>{
+        // A minimalist athlete asked for the least effective dose, not a full session.
+        if(input.athlete?.volumeApproach==='minimalist')return r;
+        const floored=ids=>({...r.budgetedInput,days:r.budgetedInput.days.map(d=>ids.includes(d.id)?{...d,minimumSeconds:sessionRangeFloor(d.maximumSeconds)}:d)});
+        const ids=r.budgetedInput.days.filter(d=>sessionRangeFloor(d.maximumSeconds)>0).map(d=>d.id);
+        if(!ids.length)return r;
+        let inp=floored(ids),t=plan(inp);
+        // Where filling every day at once costs a muscle a training day
+        // later in the block, fill the days one at a time and keep each
+        // that still passes.
+        if(!accept(t)){
+            const done=[];t=null;
+            for(const id of ids){const next=floored([...done,id]),u=plan(next);if(accept(u)){done.push(id);inp=next;t=u;}}
+            if(!t)return r;
+        }
+        // A day still below its range only for want of exercises (the
+        // shared cap) may open one more, up to its own budget, while the
+        // days stay within two exercises of each other.
+        let cur=inp;
+        for(let step=0;step<3;step++){
+            const first=t.proposal.weeks[0].audit.days;
+            const low=first.filter(d=>{const day=cur.days.find(x=>x.id===d.dayId);return d.seconds<day.minimumSeconds&&d.visits>=day.maxVisits&&
+                day.maxVisits<Math.min(sessionVisitBudget(day.maximumSeconds),original.get(d.dayId)??0);}).map(d=>d.dayId);
+            if(!low.length)break;
+            const next={...cur,days:cur.days.map(d=>low.includes(d.id)?{...d,maxVisits:d.maxVisits+1}:d)};
+            const u=plan(next);
+            if(!accept(u)||spread(u)>Math.max(2,spread(t)))break;
+            cur=next;t=u;
+        }
+        return {...t,budgetedInput:cur,assumptions:{...t.assumptions,sessionExerciseCap:{...r.assumptions.sessionExerciseCap,sessionRangeFloor:true}}};
+    };
     const budget=Math.max(...input.days.map(d=>sessionVisitBudget(d.maximumSeconds)));
     // Start from the average day, not the session budget: a 90-minute PHUL
     // fitted 10 exercises on one day and 5 on another inside a budget of 10.
@@ -1101,19 +1187,20 @@ function capVisits(input,reference,plan,{reviewed=false}={}){
         if(!accept(trial))continue;
         // A day below the cap could still add an exercise late in the block.
         const held=hold(capped,trial.proposal.weeks),settled=held&&plan(held);
-        if(settled&&accept(settled))return evenOut(held,settled,{cap,budget,uncappedBusiestDay:busiest,heldToFirstWeek:true});
-        return evenOut(capped,trial,{cap,budget,uncappedBusiestDay:busiest});
+        if(settled&&accept(settled))return ranged(fill(evenOut(held,settled,{cap,budget,uncappedBusiestDay:busiest,heldToFirstWeek:true})));
+        return ranged(fill(evenOut(capped,trial,{cap,budget,uncappedBusiestDay:busiest})));
     }
     // No shared cap holds the dose: keep each day at its first-week roster
     // size, so later weeks add sets rather than new exercises.
     const held=hold(input,weeks);
     if(held){
         const trial=plan(held);
-        if(accept(trial))return evenOut(held,trial,{perDay:Object.fromEntries(held.days.map(d=>[d.id,d.maxVisits])),budget,uncappedBusiestDay:busiest});
+        if(accept(trial))return ranged(fill(evenOut(held,trial,{perDay:Object.fromEntries(held.days.map(d=>[d.id,d.maxVisits])),budget,uncappedBusiestDay:busiest})));
     }
     // No cap or hold applies: the reference may still leave a light day.
-    const even=evenOut(input,reference,{budget,uncappedBusiestDay:busiest});
-    return even.assumptions.sessionExerciseCap.lightDayFloor?even:null;
+    const even=ranged(fill(evenOut(input,reference,{budget,uncappedBusiestDay:busiest})));
+    const cap=even.assumptions.sessionExerciseCap;
+    return cap.lightDayFloor||cap.filledShortDays||cap.sessionRangeFloor?even:null;
 }
 // Builder plans: the reviewed shortfall plan spread two-set visits over
 // every muscle (12 exercises in an hour); it takes the same shared cap.

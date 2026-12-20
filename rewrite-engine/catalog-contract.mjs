@@ -147,7 +147,7 @@ export function catalogWeekContract(input){
             .map(([key,credit])=>[key,credit*technique.extraFatigueSetUnits])):{};
         options.push({id:v.id,exerciseId:ex.id,dayId:day.id,barbell:ex.flags.barbell,
             requiredSets:v.requiredSets,minimumVisitSets:v.minimumVisitSets,
-            maximumSets:v.maximumSets,exclusiveGroup:v.exclusiveGroup,preference:v.preference,setupSeconds:v.setupSeconds,
+            maximumSets:v.maximumSets,exclusiveGroup:v.exclusiveGroup,...(v.pairedGroup!==undefined?{pairedGroup:v.pairedGroup}:{}),...(v.fillOnly===true?{fillOnly:true}:{}),preference:v.preference,setupSeconds:v.setupSeconds,
             activeSeconds:v.activeSeconds,restSeconds:v.restSeconds,
             ...(v.balanceOnly?{balanceOnly:true}:{}),...(day.minCompoundVisits&&ex.flags.compound?{compound:true}:{}),...(Array.isArray(day.coverMuscles)&&day.coverMuscles.some(m=>(ex.muscles?.[m]?.credit??0)>=0.5)?{covers:day.coverMuscles.filter(m=>(ex.muscles?.[m]?.credit??0)>=0.5)}:{}),balanceProtected:v.balanceProtected===true||v.progressionSelection?.source==='manual'||v.exposure!==undefined||v.percentage!==undefined||v.strengthStyle!==undefined,
             balanceContext:JSON.stringify([v.role??null,v.loadingMode??null,v.progressionSelection?.method??null,
@@ -161,8 +161,8 @@ export function catalogWeekContract(input){
     const pairing=normalizePairs(input.pairs,options);
     if(pairing.status!=='pairs_ready')return refused(pairing.reason,pairing.detail);
     return {status:'ready_for_construction',omitted,contract:{
-        days:input.days.map(({id,maximumSeconds,overheadSeconds,minVisits,maxVisits,maxBarbellVisits,balanceWorkload,spreadWorkload,minCompoundVisits,coverMuscles})=>
-            ({id,maximumSeconds,overheadSeconds,...(minVisits!==undefined?{minVisits}:{}),maxVisits,maxBarbellVisits,...(spreadWorkload?{spreadWorkload:true}:{}),...(minCompoundVisits?{minCompoundVisits}:{}),...(Array.isArray(coverMuscles)&&coverMuscles.length?{coverMuscles:[...coverMuscles]}:{}),...(balanceWorkload===true?{balanceWorkload}: {})})),
+        days:input.days.map(({id,maximumSeconds,overheadSeconds,minVisits,maxVisits,maxBarbellVisits,balanceWorkload,spreadWorkload,minCompoundVisits,coverMuscles,minimumSeconds})=>
+            ({id,maximumSeconds,overheadSeconds,...(minimumSeconds?{minimumSeconds}:{}),...(minVisits!==undefined?{minVisits}:{}),maxVisits,maxBarbellVisits,...(spreadWorkload?{spreadWorkload:true}:{}),...(minCompoundVisits?{minCompoundVisits}:{}),...(Array.isArray(coverMuscles)&&coverMuscles.length?{coverMuscles:[...coverMuscles]}:{}),...(balanceWorkload===true?{balanceWorkload}: {})})),
         targets:[...input.targets.map(({id,min,preferred,max,weight})=>({id,min,preferred,max,weight})),...derivedTargets],
         options,pairs:input.pairs===undefined?undefined:structuredClone(input.pairs)
     }};

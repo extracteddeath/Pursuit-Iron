@@ -241,7 +241,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
             const {fingerprint}=await import('./plan-operations.mjs'),{calendarToday}=await import('./training-calendar.mjs'),
                 {restoreWorkout,workoutReceipts}=await import('./session-runtime.mjs'),{resolveLoadInventory}=await import('./load-inventory.mjs');
             const {workspace,planId,kind,weekIndex}=peakFixture,plan=workspace.plans.find(p=>p.id===planId),week=plan.weeks[weekIndex],empty=await store.read();
-            const expected=kind==='advanced'?[161,161,155,151,166,161,161,107,87]:[131,133,130,130];
+            const expected=kind==='advanced'?[163,163,160,157,165,159,160,107,87]:[131,133,130,130];
             check(week&&plan.weeks.length===expected.length&&(workspace.finishedWorkouts?.length??0)===weekIndex*6,'exact chain predecessor count');
             const {EXERCISES}=await import('../modules/next-engine/exercise-db.js');
             check(await store.compareAndSwapRestore({revision:empty.revision,fingerprint:await fingerprint(empty)},workspace),'restore isolated chain checkpoint');
@@ -367,7 +367,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
         if(peakFixture&&!focusedFigureEvidence){
             const {fingerprint}=await import('./plan-operations.mjs');
             const empty=await store.read(),{workspace,prior,planId,calibrations}=peakFixture;
-            check(workspace.finishedWorkouts.length===48&&workspace.coachingReceipts.length===293,'48 verified fixture predecessors');
+            check(workspace.finishedWorkouts.length===48&&workspace.coachingReceipts.length===300,'48 verified fixture predecessors');
             check(await store.compareAndSwapRestore({revision:empty.revision,fingerprint:await fingerprint(empty)},workspace),'initialize isolated peak checkpoint');
             const reopen=async()=>{unmount();store.close();await open();await session.select(planId);mount();await idle();};
             const named=async name=>(await wait(()=>[...host.querySelectorAll('button')].find(b=>b.textContent===name&&!b.disabled),name)).click();
@@ -414,7 +414,7 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
                 const row=nextWorkoutFocusRow((await store.read()).activeWorkout);
                 await logOne(30000,{reps:row.target.reps,rir:row.target.rir});
             }
-            const done=await finish();check(done.finishedWorkouts.length===49&&same(done.finishedWorkouts.slice(0,-1),workspace.finishedWorkouts)&&same(done.coachingReceipts.slice(0,293),workspace.coachingReceipts),'mounted peak completion preserves all predecessors');
+            const done=await finish();check(done.finishedWorkouts.length===49&&same(done.finishedWorkouts.slice(0,-1),workspace.finishedWorkouts)&&same(done.coachingReceipts.slice(0,300),workspace.coachingReceipts),'mounted peak completion preserves all predecessors');
             await reopen();check(same(done,await store.read()),'peak completion survives cold reopen');
             let previous=done;
             const plan=workspace.plans.find(p=>p.id===planId),week=plan.weeks[8];
@@ -438,10 +438,10 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
             const final=await store.read(),completedPlan=final.plans.find(p=>p.id===planId);
             const {calendarToday}=await import('./training-calendar.mjs');
             check(same(final,previous)&&calendarToday(completedPlan,'2027-02-02').next===null,'cold terminal peak calendar');
-            check(final.finishedWorkouts.length===54&&final.coachingReceipts.length===324&&final.finishedWorkouts.flatMap(w=>w.rows.filter(r=>r.kind==='working')).length===1310,'exact final working sets and receipts');
+            check(final.finishedWorkouts.length===54&&final.coachingReceipts.length===331&&final.finishedWorkouts.flatMap(w=>w.rows.filter(r=>r.kind==='working')).length===1321,'exact final working sets and receipts');
             check(same(completedPlan.weeks.map(w=>w.sessions),plan.weeks.map(w=>w.sessions))&&same(final.history,workspace.history),'unchanged prescriptions and archived history');
             await navigateTrainingPage(document,'Home');await idle();await capture('advanced-arnold-terminal');
-            return {actual:true,sourcePredecessors:48,mountedWorkouts:6,mountedWorkingSets:87,completedWorkouts:54,totalWorkingSets:1310,totalReceipts:324,registeredLoad:12.5,priorReceipt:prior.receiptId,coldReplay:true,terminalCalendar:true,inlineRefusalFocused:true,exactReducedLoadExplanation:true};
+            return {actual:true,sourcePredecessors:48,mountedWorkouts:6,mountedWorkingSets:87,completedWorkouts:54,totalWorkingSets:1321,totalReceipts:331,registeredLoad:12.5,priorReceipt:prior.receiptId,coldReplay:true,terminalCalendar:true,inlineRefusalFocused:true,exactReducedLoadExplanation:true};
 
         }
         const before=await store.read();

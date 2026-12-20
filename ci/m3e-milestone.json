@@ -1,6 +1,6 @@
 {
-  "requestId": "2026-12-20-engine-release-1113-exact-head-batch-21",
-  "purpose": "Exact-head release acceptance for build 1113: Builder generation changes plus the re-pinned browser pilots; Freestyle passed on 4453ae8",
+  "requestId": "2026-12-20-engine-release-1113-exact-head-batch-22",
+  "purpose": "Exact-head release acceptance for build 1113 after the renewal fixes (6d7cafb, 3f775ad, 8a9e208): all mounted suites, topology and observed recovery passed on 82d1652",
   "previousImplementation": "05cdbeb",
   "sourceOnly": false,
   "releaseAuthorized": false

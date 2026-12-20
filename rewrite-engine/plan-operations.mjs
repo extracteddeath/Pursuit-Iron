@@ -3280,12 +3280,22 @@ async function reviewFutureTopologyBoundary(workspace,request,source){
         templates:inputs.templates,recoveryConstraints:inputs.recoveryConstraints,restorationConstraints:inputs.restorationConstraints});
     if(baseline.status!=='renewal_review_ready'||baseline.action!=='review_maintain_structure'||baseline.experimentOutcome)
         return fail('FUTURE_TOPOLOGY_DEFERRED_FOR_COACH_REVIEW',{action:baseline.action??null,reason:baseline.reason??null});
-    const nextInput={...input,athlete,split:q.split,days:desiredDays.map(d=>({...d,...structuredClone(dayLimits)})),
+    const inputFor=minimumWorkingSets=>({...input,athlete,split:q.split,days:desiredDays.map(d=>({...d,...structuredClone(dayLimits)})),
         phases:[{...structuredClone(phase),id:request.blockId,weeks:1,anchors:mapped,allowSplitChangeFromPrevious:topologyChanged,
             ...(exerciseIntents!==undefined?{exerciseIntents:structuredClone(exerciseIntents)}:{}),
-            reviewedProductiveContinuation:{policyVersion:'productive-continuation-v1',minimumWorkingSets:exit.audit.workingSets}}],
-        predecessorWeek:exit};
-    const built=planAutomaticCycle(nextInput,{allowConstrainedReview:false});
+            reviewedProductiveContinuation:{policyVersion:'productive-continuation-v1',minimumWorkingSets}}],
+        predecessorWeek:exit});
+    // Added main lifts are a deliberate trade (owner decision, Dec 20): a
+    // week already at its muscle maximums may give up at most as many sets
+    // as the new lifts bring, never more. Tried only when the full volume
+    // cannot be kept; the review shows both totals.
+    const addedSets=adding?q.newAnchors.reduce((n,a)=>n+a.sets,0):0;
+    let volumeFloor=exit.audit.workingSets,nextInput=inputFor(volumeFloor);
+    let built=planAutomaticCycle(nextInput,{allowConstrainedReview:false});
+    if(addedSets>0&&built.status!=='cycle_constructed_for_review'&&built.detail?.reason==='WEEK_WORKING_SET_BOUND'){
+        const relaxedInput=inputFor(exit.audit.workingSets-addedSets),relaxed=planAutomaticCycle(relaxedInput,{allowConstrainedReview:false});
+        if(relaxed.status==='cycle_constructed_for_review'){volumeFloor=exit.audit.workingSets-addedSets;nextInput=relaxedInput;built=relaxed;}
+    }
     if(built.status!=='cycle_constructed_for_review'||built.proposal.weeks.length!==1)
         return fail('FUTURE_TOPOLOGY_CONSTRUCTION_UNRESOLVED',built);
     const w={...structuredClone(built.proposal.weeks[0]),absoluteWeek:history.length+1,
@@ -3298,7 +3308,7 @@ async function reviewFutureTopologyBoundary(workspace,request,source){
     if(conflict)return fail('PROTECTED_PROGRAMMING_CHANGED',conflict);
     w.protectedSlotIds=protectedSlots(exit);
     const selections=inheritedSwapSelections(w,exit);if(selections.length)w.exerciseSwapSelections=selections;
-    if(w.audit.workingSets<exit.audit.workingSets)return fail('FUTURE_TOPOLOGY_WORKING_VOLUME_LOSS',{before:exit.audit.workingSets,after:w.audit.workingSets});
+    if(w.audit.workingSets<volumeFloor)return fail('FUTURE_TOPOLOGY_WORKING_VOLUME_LOSS',{before:exit.audit.workingSets,after:w.audit.workingSets});
     if(w.sessions.some(s=>s.exercises.some(e=>e.prescription.advancedTechnique||e.sets===1&&!e.prescription.role?.endsWith('_strength'))))
         return fail('FUTURE_TOPOLOGY_ACCESSORY_OR_AMPLIFIER_REVIEW_REQUIRED');
     const transition=reviewContinuousTransition({configuration:source.continuous,previous:exit,weeks:[w],

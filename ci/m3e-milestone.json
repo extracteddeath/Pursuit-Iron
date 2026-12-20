@@ -1,6 +1,6 @@
 {
-  "requestId": "2026-12-19-engine-generation-balance-feature-batch-19",
-  "purpose": "Run the isolated feature batch on the Builder generation-balance engine changes (4280781..58fe297), including the recovery-week fix",
+  "requestId": "2026-12-20-engine-generation-release-review-batch-20",
+  "purpose": "Release review of the Builder generation changes on the shared branch: range fill, variety, paired compounds, roster-first added lifts, peak floors and the agreed drop",
   "previousImplementation": "05cdbeb",
   "sourceOnly": false,
   "releaseAuthorized": false

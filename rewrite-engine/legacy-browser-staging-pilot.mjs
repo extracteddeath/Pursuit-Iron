@@ -781,7 +781,7 @@ try{
             console.log('M3E_ARNOLD_GALLERY_COMMIT',JSON.stringify(arnold));
             const arnoldExecution=arnold.execution;
             for(const field of ['actual','firstTwoWeeksCompleted','missingGymRefused','overrideRefused','unregisteredLoadRefused','exactHome','exactSameDay','exactPhysicalScope','latestVerifiedReference','newSlotIsolation','priorPrescription','priorActuals','exactStock','readOnlyReview','exactIssuance','originalLogger','exactReceipts','history','coldReplay','immutablePredecessors','immutablePrescriptions','exactNextWeek'])assert.equal(arnoldExecution?.[field],true,'Arnold mounted execution '+field);
-            assert.equal(arnoldExecution.workouts,12);assert.equal(arnoldExecution.workingSets,264);assert.equal(arnoldExecution.firstWeek.receiptCount,30);assert.equal(arnoldExecution.firstWeek.workingSets,111);assert.equal(arnoldExecution.secondWeek.workingSets,116);assert.ok(arnoldExecution.exactReferences>0);
+            assert.equal(arnoldExecution.workouts,12);assert.equal(arnoldExecution.workingSets,264);assert.equal(arnoldExecution.firstWeek.receiptCount,32);assert.equal(arnoldExecution.firstWeek.workingSets,131);assert.equal(arnoldExecution.secondWeek.workingSets,133);assert.ok(arnoldExecution.exactReferences>0);
             console.log('M3E_ARNOLD_GALLERY_EXECUTION_PROGRESSION',JSON.stringify(arnoldExecution));
             const empty=result.emptyEvidence;
             for(const field of ['actual','zeroIssuance','clocked','coldResume','finishDisabled','discardCancel','discardNoHistory','firstAddition','originalLogger','completion','immutableActuals'])assert.equal(empty?.[field],true,'empty Freestyle '+field);

@@ -70,3 +70,41 @@ test('reported severity remains independent from athlete restriction and exact l
     assert.deepEqual(onlyBiceps.slots.map(s=>s.slotId),['curl']);assert.equal(onlyBiceps.slots[0].impact,'reduce');
     assert.equal((await applyInjuryEvent(w,req(event('bad','old',null,3000,{...r,onset:'2026-02-30'}),0))).reason,'INVALID_INJURY_EVENT');
 });
+
+test('read-only injury dashboard preserves last report through resolve and explicit reopen',async()=>{
+    const {createBrowserTrainingController}=await import('./browser-training-controller.mjs');
+    let w={revision:0,plans:[]},writes=0;
+    const store={read:async()=>structuredClone(w),compareAndSwap:async(expected,next)=>{
+        if(expected.revision!==w.revision||expected.fingerprint!==await fingerprint(w))return false;
+        w=structuredClone(next);writes++;return true;}};
+    const controller=createBrowserTrainingController(store);
+    const apply=async(e)=>assert.equal((await controller.saveInjury(req(e,w.revision))).status,'injury_event_ready');
+    await apply(event('r1','knee',null,100,report('knee')));
+    await apply(event('r2','knee','r1',200,report('knee','sharp','skip')));
+    await apply(event('r3','knee','r2',300,null,'resolve'));
+    await apply(event('r4','wrist',null,400,report('wrist')));
+    await apply(event('r5','wrist','r4',500,null,'remove'));
+    const before=structuredClone(w),count=writes;
+    w=JSON.parse(JSON.stringify(w));
+    const resolved=await controller.readInjuryDashboard();
+    assert.equal(resolved.status,'injury_dashboard_ready');assert.equal(resolved.reports.length,1);
+    assert.equal(resolved.reports[0].report,null);assert.equal(resolved.active.length,0);
+    assert.equal(resolved.injuryHistory.length,1);
+    const detail=resolved.injuryHistory[0];
+    assert.equal(detail.state,'resolved');assert.equal(detail.latestEventId,'r3');assert.equal(detail.lastReportEventId,'r2');
+    assert.deepEqual(detail.lastReport,report('knee','sharp','skip'));
+    assert.deepEqual(detail.history.map(e=>e.id),['r1','r2','r3']);
+    assert.deepEqual(w,before);assert.equal(writes,count);
+    const changed=event('r6',detail.injuryId,detail.latestEventId,600,detail.lastReport);
+    const reviewed=await controller.reviewInjuryChange({workspaceRevision:w.revision,event:changed});
+    assert.equal(reviewed.status,'injury_change_review');assert.deepEqual(w,before);
+    await apply(changed);
+    const reopened=await controller.readInjuryDashboard();
+    assert.equal(reopened.injuryHistory[0].state,'active');
+    assert.deepEqual(reopened.active[0].report,detail.lastReport);
+    assert.equal(reopened.injuryHistory[0].history.length,4);
+    assert.equal(reopened.injuryHistory.some(x=>x.injuryId==='wrist'),false);
+    const corrupted=structuredClone(w);corrupted.injuryEvents[2].previousEventId='forged';w=corrupted;
+    assert.equal((await controller.readInjuryDashboard()).reason,'INVALID_INJURY_LINEAGE');
+    console.log('M3E_RESOLVED_INJURY_HISTORY',JSON.stringify({exactLastReport:true,explicitReopen:true,removedHidden:true,readOnly:true,corruptRefused:true}));
+});

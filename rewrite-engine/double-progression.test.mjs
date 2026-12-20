@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {resolveLoadInventory,loadAtOrBelow,nextLoadAbove} from './load-inventory.mjs';
-import {reviewDoubleProgression} from './double-progression.mjs';
+import {reviewDoubleProgression,reviewProgression} from './double-progression.mjs';
 
 const identity={exerciseId:'cable_triceps',slotId:'upper:triceps',gymId:'gym-a',
     equipmentInstanceId:'machine-a',attachmentId:'rope'};
@@ -92,4 +92,46 @@ test('manual targets are returned unchanged, unsupported methods and bodyweight 
     assert.equal(reviewDoubleProgression(r).reason,'METHOD_NOT_IMPLEMENTED');
     const body=request();body.loadingMode='bodyweight';
     assert.equal(reviewDoubleProgression(body).reason,'BODYWEIGHT_POLICY_REQUIRED');
+});
+
+test('bodyweight-only progression refuses positive explicit calibration without losing valid zero-load progression',()=>{
+    const q={...request(),identity:{...identity,exerciseId:'bodyweight-floor-glute-bridge'},prescription:{sets:3,reps:[8,12],rir:2,method:'ladder'},
+        loadingMode:'bodyweight',inventory:{kind:'exact',unit:'lb',loads:[0]},history:[]};
+    const before=structuredClone(q);
+    for(const load of [10,-1,NaN,null,'0']){
+        const r=reviewProgression({...q,calibrationLoad:load});
+        assert.equal(r.reason,'BODYWEIGHT_ZERO_ADDED_LOAD_REQUIRED');assert.equal(r.targets,null);
+    }
+    for(const load of [undefined,0]){
+        const r=reviewProgression({...q,calibrationLoad:load});
+        assert.equal(r.status,'progression_review');assert.ok(r.targets.every(t=>t.load===0));
+    }
+    const past={...receipt(0,10,2),identity:{...q.identity}};
+    assert.equal(reviewProgression({...q,history:[past],calibrationLoad:10}).reason,'BODYWEIGHT_ZERO_ADDED_LOAD_REQUIRED');
+    const band={...request(),history:[],inventory:{kind:'exact',unit:'lb',loads:[10,20,30]}};
+    for(const load of [0,25])assert.equal(reviewProgression({...band,calibrationLoad:load}).reason,'CALIBRATION_REQUIRED');
+    assert.equal(reviewProgression({...band,calibrationLoad:20}).targets[0].load,20);
+    assert.deepEqual(q,before);
+    console.log('M3E_BODYWEIGHT_CALIBRATION_BOUNDARY',JSON.stringify({positiveRefused:true,invalidRefused:true,zeroAccepted:true,omittedAccepted:true,priorPositiveRefused:true,zeroBandRefused:true,unregisteredBandRefused:true,registeredBandAccepted:true,immutable:true}));
+});
+
+test('one difficult miss does not justify a reduction; majority evidence is required',()=>{
+    const r=request();
+    r.history[0].sets[0]={...r.history[0].sets[0],reps:6,rir:0};
+    const q=reviewDoubleProgression(r);
+    assert.equal(q.reason,'HOLD_VERIFIED_LOAD');
+    assert.deepEqual(q.targets.map(t=>t.load),[155,155,155]);
+    r.history[0].sets[1]={...r.history[0].sets[1],reps:6,rir:0};
+    assert.equal(reviewDoubleProgression(r).reason,'REPEATED_VERIFIED_HARD_MISS');
+});
+
+test('discrete stock is not permission for excessive increases or decreases',()=>{
+    const up=request();up.inventory={kind:'exact',unit:'lb',loads:[155,180]};
+    const q=reviewDoubleProgression(up);
+    assert.equal(q.reason,'AVAILABLE_INCREMENT_TOO_LARGE');
+    assert(q.targets.every(t=>t.load===155));
+    const down=request(receipt(155,6,0));down.inventory={kind:'exact',unit:'lb',loads:[100,155]};
+    const d=reviewDoubleProgression(down);
+    assert.equal(d.reason,'AVAILABLE_DECREASE_TOO_LARGE');
+    assert.equal(d.targets,null);
 });

@@ -100,3 +100,28 @@ test('actual reviewed GZCLP stage journey keeps immutable completed work and req
     assert.equal(w.plans[0].trainingMaxBases.length,5);
     console.log('GZCLP_STAGE_JOURNEY',JSON.stringify(trace));
 });
+
+
+test('GZCLP secondary exact stages, earned increment, hard misses and reviewed reset',()=>{
+    const make=(stage,mode)=>{
+        const protocol=compilePercentagePrescription({scheme:'gzclp',tier:'t2',stage,blockId:'b1',week:1,weeks:1,phase:'strength_accumulation'});
+        return {protocol,basis:{kind:'working_weight',unit:'lb',load:230},inventory,increment:5,
+            working:protocol.rows.map((t,i)=>({position:t.position,status:'performed',target:{owner:'prescription'},
+                issuedTarget:{load:230,reps:t.reps,rir:t.rir},actual:{load:230,unit:'lb',
+                    reps:mode==='miss'&&i===2?t.reps-1:t.reps+(mode==='strong'?2:0),
+                    rir:mode==='miss'&&i===2?0:t.rir}}))};
+    };
+    assert.deepEqual([1,2,3].map(s=>[make(s).protocol.rows.length,make(s).protocol.rows[0].reps]),[[3,10],[3,8],[3,6]]);
+    for(const stage of [1,2,3]){
+        const r=reviewGzclpProgression(make(stage,'strong'));assert.equal(r.nextLoad,235);assert.equal(r.nextStage,stage);assert.equal(r.tier,'t2');
+        assert.equal(reviewGzclpProgression(make(stage,'normal')).nextLoad,230);
+    }
+    for(const stage of [1,2]){
+        const r=reviewGzclpProgression(make(stage,'miss'));assert.equal(r.nextStage,stage+1);assert.equal(r.nextLoad,230);
+    }
+    const reset=reviewGzclpProgression({...make(3,'miss'),resetLoad:200});assert.equal(reset.nextStage,1);assert.equal(reset.nextLoad,200);
+    assert.equal(reviewGzclpProgression({...make(3,'normal'),resetLoad:200}).reason,'GZCLP_SECONDARY_RESET_REQUIRES_HARD_MISS');
+    const ambiguous=make(1,'miss');ambiguous.working[2].actual.rir=3;assert.equal(reviewGzclpProgression(ambiguous).reason,'GZCLP_AMBIGUOUS_REP_MISS_REVIEW_REQUIRED');
+    const skipped=make(2,'miss');skipped.working[2].status='skipped';assert.equal(reviewGzclpProgression(skipped).reason,'GZCLP_COMPARABLE_COMPLETE_WORK_REQUIRED');
+    console.log('M3E_GZCLP_SECONDARY_STAGE_REVIEW',JSON.stringify({stages:[10,8,6],sets:3,earned:true,hold:true,missTransitions:true,reset:true,skippedRefused:true,ambiguousRefused:true}));
+});

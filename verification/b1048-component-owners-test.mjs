@@ -3,8 +3,9 @@ import fs from 'node:fs';
 // B1048/B1049: each consolidated component has exactly one owner block. No other base rule (outside
 // media/interaction states the owner deliberately leaves alone) may target it again.
 const css = fs.readFileSync('app.css', 'utf8');
-const app = fs.readFileSync('modules/App.js', 'utf8');
+const app = fs.readFileSync('modules/original-app-frame.js', 'utf8');
 const style = app.slice(app.indexOf('return (_jsx("style", { children: `'), app.indexOf('` }));', app.indexOf('return (_jsx("style", { children: `')));
+assert.ok(style.length>1000,'Extracted original StyleTag must be inspected, not an empty slice');
 const glance = css.indexOf('/* B1048 — Progress glance'), nav = css.indexOf('/* B1049 — Navigation bar');
 assert.ok(glance > 0 && nav > glance, 'Both owners exist');
 const before = css.slice(0, glance);

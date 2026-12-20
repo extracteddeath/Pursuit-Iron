@@ -1,0 +1,44 @@
+name: M3E definitive compact logger
+on:
+  push:
+    branches:
+      - draft/m3e-numeric-history-after-b926
+    paths:
+      - 'rewrite-engine/browser-workspace-pilot.mjs'
+      - 'rewrite-engine/legacy-browser-staging-pilot.mjs'
+      - 'rewrite-engine/browser-training-view.mjs'
+      - 'rewrite-engine/browser-training-screen.mjs'
+      - 'rewrite-engine/session-runtime.mjs'
+      - 'rewrite-engine/scheduled-workout.mjs'
+      - 'rewrite-engine/live-adjustment.mjs'
+      - 'modules/rewrite-training.css'
+      - 'modules/original-workout-set-table.js'
+      - 'modules/workout-rest-actions.js'
+      - '.github/workflows/m3e-definitive-compact-logger.yml'
+permissions:
+  contents: read
+jobs:
+  compact:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci
+      - name: Actual mounted eight-set journey
+        env:
+          PURSUIT_DEFINITIVE_COMPACT_ONLY: '1'
+          PURSUIT_UI_PARITY_SCREENSHOTS: ${{ runner.temp }}/m3e-definitive-compact
+        run: |
+          set -o pipefail
+          node rewrite-engine/legacy-browser-staging-pilot.mjs | tee "$RUNNER_TEMP/compact-logger.log"
+          grep -F 'M3E_FOCUSED_COMPACT_LOGGER ' "$RUNNER_TEMP/compact-logger.log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: definitive-compact-logger-${{ github.sha }}
+          path: ${{ runner.temp }}/m3e-definitive-compact/
+          if-no-files-found: ignore
+          retention-days: 7

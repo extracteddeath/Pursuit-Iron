@@ -1,0 +1,13 @@
+/* GENERATED from Exercises.dc.html — do not edit. */
+.b-Exercises .pi *{scrollbar-width:none}
+.b-Exercises .pi *::-webkit-scrollbar{display:none}
+.b-Exercises .pi main>*,.b-Exercises .pi aside>*,.b-Exercises .pi main>sc-if>*{flex-shrink:0}
+.b-Exercises .pi{font-family:"Roboto Flex",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+.b-Exercises .disp{font-weight:780;font-variation-settings:'wdth' 118,'wght' 780,'opsz' 96}
+.b-Exercises .emph{font-weight:680;font-variation-settings:'wdth' 108,'wght' 680}
+.b-Exercises .num{font-variant-numeric:tabular-nums}
+.b-Exercises .pi button,.b-Exercises .pi a,.b-Exercises .pi input{font:inherit;border:0;cursor:pointer;text-decoration:none;transition:all 350ms cubic-bezier(.3,1.4,.5,1)}
+.b-Exercises .pi button:active,.b-Exercises .pi a:active{transform:scale(.95)}
+.b-Exercises .nav a{display:flex;flex-direction:column;align-items:center;gap:4px;font-size:12px;font-weight:600;color:var(--osv);flex:1}
+.b-Exercises .nav .pill{width:56px;height:32px;border-radius:999px;display:flex;align-items:center;justify-content:center}
+.b-Exercises .st{background:var(--scl);border-radius:18px;padding:10px 12px}

@@ -1,6 +1,7 @@
 // Loading tools share the production plate solver, unit conversion and e1RM model.
 import { BARS, platesPerSide, barWeightFor, platePairsFor } from './analytics.js';
-import { e1rm, E1RM_REP_CAP } from './programs.js';
+import { readLoadingNumber, repMaxPreview } from '../calculator-estimates.js';
+export { readLoadingNumber, repMaxPreview };
 import { convertHistoryLoad } from '../next-engine/history-contract.js';
 
 /** Resolve each staged edit against the latest gym, not the render that began typing. */
@@ -15,15 +16,6 @@ export const gymPlatePairDraftUpdate = (unit, plate, value, plates) => gym => {
     } } };
 };
 
-export function readLoadingNumber(input, { min = 0, max = Infinity, integer = false } = {}) {
-    const raw = input == null ? '' : String(input).trim();
-    if (!raw) return { status: 'empty', value: null };
-    const valid = typeof input === 'number' || /^(?:\d+(?:\.\d+)?|\.\d+)$/.test(raw);
-    const value = Number(raw);
-    return valid && Number.isFinite(value) && value >= min && value <= max && (!integer || Number.isInteger(value))
-        ? { status: 'valid', value } : { status: 'invalid', value: null };
-}
-
 export function plateLoadPreview(input, bar, unit) {
     const parsed = readLoadingNumber(input);
     if (parsed.status !== 'valid') return parsed;
@@ -36,19 +28,6 @@ export function plateLoadPreview(input, bar, unit) {
     const achievable = Math.round((result.barW + result.plates.reduce((sum, plate) => sum + plate, 0) * 2) * 1000000) / 1000000;
     const exact = Math.abs(achievable - target) < 1e-6;
     return { ...result, target, achievable, status: exact ? 'exact' : result.plates.length ? 'closest' : 'no_plates' };
-}
-
-export function repMaxPreview(weightInput, repsInput, unit) {
-    const weight = readLoadingNumber(weightInput, { min: Number.MIN_VALUE });
-    const reps = readLoadingNumber(repsInput, { min: 1, max: E1RM_REP_CAP, integer: true });
-    if (weight.status === 'invalid' || reps.status === 'invalid' || !['lb', 'kg'].includes(unit))
-        return { status: 'invalid', maxReps: E1RM_REP_CAP, weightStatus: weight.status, repsStatus: reps.status };
-    if (weight.status === 'empty' || reps.status === 'empty') return { status: 'empty', maxReps: E1RM_REP_CAP };
-    const oneRM = e1rm(weight.value, reps.value), increment = unit === 'lb' ? 5 : 2.5;
-    if (!Number.isFinite(oneRM)) return { status: 'invalid', maxReps: E1RM_REP_CAP };
-    return { status: 'valid', oneRM, increment, maxReps: E1RM_REP_CAP,
-        percentages: [100, 95, 90, 85, 80, 75, 70, 65, 60].map(percent =>
-            ({ percent, load: Math.floor(oneRM * percent / 100 / increment) * increment })) };
 }
 
 const rackKeys = ['dumbbell', 'kettlebell', 'machine'];

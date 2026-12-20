@@ -394,6 +394,33 @@ test('PI5 percentage sharing preserves a complete 5/3/1 wave and requires a fres
     const changed=structuredClone(p);changed.weeks[1].sessions[0].exercises[0].prescription.percentageProtocol.rows[0].permille=999;
     assert.equal((await exportSharedCycle(changed,'Bad table',{includeSpecialized:true})).reason,'SPECIALIZED_SHARED_PERCENTAGE_REVIEW_REQUIRED');
     const initial={revision:0,plans:[],coachingReceipts:[],finishedWorkouts:[]};
+    // UI-79: explicit recipient consent belongs to the actual screen
+    // session; accepting an import preview is not implicit consent.
+    const {createTrainingScreenSession}=await import('./browser-training-screen.mjs');
+    const {createBrowserTrainingController}=await import('./browser-training-controller.mjs');
+    let branch=structuredClone(initial),serial=0,writes=0;
+    const store={read:async()=>structuredClone(branch),compareAndSwap:async(expected,next)=>{
+        if(expected.revision!==branch.revision||expected.fingerprint!==await fingerprint(branch))return false;
+        branch=structuredClone(next);writes++;return true;
+    }};
+    const screen=createTrainingScreenSession(createBrowserTrainingController(store),{today:()=> '2026-12-01',
+        clock:()=>({wallMs:Date.parse('2026-12-01T15:00Z'),elapsedMs:0,timebaseId:'portable-percentage-screen'}),
+        newId:()=> 'portable-screen-'+(++serial)});
+    await screen.read();
+    const shareRequest={workspaceRevision:initial.revision,code:share.code,equipment:q.equipment,allowBodyweight:q.allowBodyweight,
+        allowSupersets:q.allowSupersets,includeWarmups:q.includeWarmups,maximumSessionSeconds:q.maximumSessionSeconds};
+    for(const choice of [undefined,false,'true']){
+        const refused=await screen.reviewProgramShare({...shareRequest,allowPercentageProtocols:choice});
+        assert.equal(refused.reason,'EXPLICIT_RECIPIENT_PERCENTAGE_CONSENT_REQUIRED');
+    }
+    assert.equal(writes,0);assert.deepEqual(branch,initial);
+    const consent=await screen.reviewProgramShare({...shareRequest,allowPercentageProtocols:true});
+    assert.equal(consent.status,'operation_review',JSON.stringify(consent).slice(0,3000));assert.equal(writes,0);
+    assert.deepEqual(consent.proposal.plan.trainingMaxBases,[]);
+    assert.equal((await screen.acceptPlanSettings({accepted:true,fingerprint:consent.approvalFingerprint})).status,'transaction_committed');
+    assert.equal(writes,1);assert.deepEqual(branch.plans[0].trainingMaxBases,[]);
+    console.log('M3E_SHARED_PERCENTAGE_SCREEN_CONSENT',JSON.stringify({omittedFalseMalformedRefused:true,explicitTrueReviewed:true,
+        noWriteBeforeApproval:true,oneCommit:true,noImportedTrainingMax:true}));
     const review=await reviewPlanOperation(initial,request);
     assert.equal(review.status,'operation_review',JSON.stringify(review));
     const applied=await applyPlanOperation(initial,review,{accepted:true,fingerprint:review.approvalFingerprint});
@@ -484,4 +511,52 @@ test('ordinary strength sequential pair shares without granting a superset time 
     assert.equal(session.exercises[0].prescription.role,'primary_strength');
     assert.equal(session.exercises[0].prescription.restSeconds,180);
     assert.equal(imported.summary[0].workingSets,6);
+});
+
+
+test('portable week and cycle preserve canonical day intent and report all unavailable movements without substitutions',async()=>{
+    const p=structuredClone(source);p.weeks[0].sessions[0].intent='shoulders_arms';
+    p.weeks[0].sessions[0].label='Arms';
+    const shared=await exportSharedWeek(p,p.weeks[0].id,'Portable intent');
+    assert.equal(shared.status,'program_share_ready');assert.equal(shared.payload.sessions[0].intent,'shoulders_arms');
+    const refusal=await compileSharedProgramImport({...request(shared.code),equipment:[]});
+    assert.equal(refusal.reason,'SHARED_EXERCISE_UNAVAILABLE');
+    assert.deepEqual(refusal.unavailableExerciseIds,['db_curl','overhead_cable_triceps']);
+    assert.equal(refusal.unavailableExercises.length,2);
+    const accepted=await compileSharedProgramImport(request(shared.code));
+    assert.equal(accepted.status,'shared_program_compiled');
+    assert.ok(accepted.plan.weeks.every(w=>w.sessions[0].intent==='shoulders_arms'&&w.sessions[0].label==='Arms'));
+    const cycle=cycleSource();
+    for(const w of cycle.weeks)for(const d of w.sessions)d.intent='upper';
+    const code=await exportSharedCycle(cycle,'Portable cycle intent');
+    assert.equal(code.status,'program_cycle_share_ready');
+    const blocked=await compileSharedCycleImport({...cycleRequest(code.code),equipment:[]});
+    assert.equal(blocked.reason,'SHARED_EXERCISE_UNAVAILABLE');
+    const all=code.payload.weeks.flatMap(w=>w.week.sessions.flatMap(d=>d.exercises.map(e=>e.exerciseId)));
+    assert.deepEqual(blocked.unavailableExerciseIds,[...new Set(all)]);
+    assert.equal(blocked.unavailableExercises.reduce((n,e)=>n+e.occurrences.length,0),all.length);
+    const result=await compileSharedCycleImport(cycleRequest(code.code));
+    assert.equal(result.status,'shared_program_compiled',JSON.stringify(result).slice(0,2000));
+    assert.ok(result.plan.weeks.every(w=>w.sessions.every(d=>d.intent==='upper')));
+    const {createTrainingScreenSession}=await import('./browser-training-screen.mjs');
+    const {createBrowserTrainingController}=await import('./browser-training-controller.mjs');
+    const initial={revision:0,plans:[],coachingReceipts:[],finishedWorkouts:[]};let serial=0,writes=0;
+    const screen=createTrainingScreenSession(createBrowserTrainingController({
+        read:async()=>structuredClone(initial),compareAndSwap:async()=>{writes++;return false;}
+    }),{today:()=> '2026-12-01',clock:()=>({wallMs:Date.parse('2026-12-01T15:00Z'),elapsedMs:0,timebaseId:'share-unavailable'}),
+        newId:()=> 'share-unavailable-'+(++serial)});
+    await screen.read();
+    for(const [q,expected] of [[request(shared.code),refusal],[cycleRequest(code.code),blocked]]){
+        const reviewed=await screen.reviewProgramShare({workspaceRevision:0,code:q.code,repeatWeeks:q.repeatWeeks,
+            equipment:[],allowBodyweight:q.allowBodyweight,allowSupersets:q.allowSupersets,
+            includeWarmups:q.includeWarmups,maximumSessionSeconds:q.maximumSessionSeconds});
+        assert.equal(reviewed.reason,'SHARED_EXERCISE_UNAVAILABLE');
+        assert.deepEqual(reviewed.unavailableExerciseIds,expected.unavailableExerciseIds);
+        assert.deepEqual(reviewed.unavailableExercises,expected.unavailableExercises);
+        assert.equal(reviewed.detail,expected.detail);
+        assert.equal((await screen.acceptPlanSettings({accepted:true,fingerprint:'forged'})).reason,'EXACT_PLAN_SETTINGS_APPROVAL_REQUIRED');
+    }
+    assert.equal(writes,0);
+    console.log('M3E_UI81_SHARE_UNAVAILABLE_SCREEN',JSON.stringify({week:true,cycle:true,allOccurrences:true,noWrites:true}));
+    console.log('M3E_SHARED_PORTABLE_INTENT_AND_UNAVAILABLE',JSON.stringify({week:true,cycle:true,allUnavailable:true,noSubstitutions:true,canonicalIntent:true}));
 });

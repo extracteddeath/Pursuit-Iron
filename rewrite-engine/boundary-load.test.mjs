@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import {reviewBoundaryLoads} from './boundary-load.mjs';
 import {compileTopBackoff} from './strength-scheme.mjs';
 import {initializeCalendar,calendarToday} from './training-calendar.mjs';
-import {startScheduledWorkout,applyScheduledWorkoutEvent} from './scheduled-workout.mjs';
+import {startScheduledWorkout,applyScheduledWorkoutEvent,commitScheduledTraining,reviewScheduledClockRecovery} from './scheduled-workout.mjs';
+import {fingerprint} from './plan-operations.mjs';
+import {reviewShortSession} from './short-session.mjs';
 
 const identity={exerciseId:'barbell_bench',slotId:'upper:bench',gymId:'g',equipmentInstanceId:'bar',attachmentId:'none'};
 const inventory={kind:'grid',unit:'lb',minimum:45,maximum:350,increment:5};
@@ -151,4 +153,128 @@ test('capacity matching does not force an increase when no safe increment exists
     const accessory=reviewBoundaryLoads({...req(peak,[heavy]),role:'hypertrophy_compound'});
     assert.equal(accessory.targets[0].load,235);
     assert.equal(accessory.evidence.intensificationEligible,false);
+});
+
+test('blocked straight boundary discloses the common interval instead of a misleading positional cap',()=>{
+    const priorContext=context('hypertrophy_accumulation',3,[5,8],2);
+    const history=[receipt(priorContext,[100,50,50],8,2)];
+    const target=context('hypertrophy_accumulation',3,[6,8],2);
+    const request={...req(target,history),inventory:{kind:'grid',unit:'lb',minimum:5,maximum:100,increment:5}};
+    const snapshot=structuredClone(request),blocked=reviewBoundaryLoads(request);
+    assert.equal(blocked.reason,'BOUNDARY_LOAD_REQUIRES_CALIBRATION');
+    assert.deepEqual(blocked.detail.sharedLimits,{minimum:7000,ceiling:5000,stockBelow:5000,stockAbove:5500});
+    assert.equal(blocked.detail.position,1);assert.equal(blocked.detail.ceiling,10000);
+    assert.deepEqual(request,snapshot);
+    const finer=reviewBoundaryLoads({...request,inventory:{...request.inventory,increment:2.5}});
+    assert.equal(finer.reason,'BOUNDARY_LOAD_REQUIRES_CALIBRATION');
+    assert.equal(finer.detail.sharedLimits.minimum,7000);assert.equal(finer.detail.sharedLimits.ceiling,5000);
+    const positional=reviewBoundaryLoads({...request,context:{...target,method:'dynamic'}});
+    assert.equal(positional.status,'progression_review');assert.deepEqual(positional.targets.map(t=>t.load),[100,50,50]);
+    assert.deepEqual(request,snapshot);
+    console.log('M3E_BOUNDARY_SHARED_STOCK_DIAGNOSTIC',JSON.stringify({actual:true,exactIntersection:true,impossibleEvenWithFinerStock:true,positionalPreserved:true,immutable:true}));
+});
+
+test('phase intensity holds after shortened, temporary or clock-interrupted evidence without discarding verified capacity',()=>{
+    const c=context('strength_accumulation',3,[3,5],2);
+    const normal=reviewBoundaryLoads({...req(c),role:'primary_strength'});
+    assert.equal(normal.reason,'PHASE_INTENSITY_INCREASE');
+    for(const [flag,reason] of [['timeLimitedSession','TIME_LIMITED_SESSION'],['temporarySession','TEMPORARY_EXPOSURE'],['clockInterruptedExposure','CLOCK_INTERRUPTED_EXPOSURE']]){
+        const h={...structuredClone(prior),[flag]:true},request={...req(c,[h]),role:'primary_strength'},before=structuredClone(request);
+        const reviewed=reviewBoundaryLoads(request);
+        assert.equal(reviewed.status,'progression_review');
+        assert.equal(reviewed.evidence.intensityHold,reason);
+        assert.equal(reviewed.evidence.intensificationEligible,false);
+        assert.ok(reviewed.targets.every(t=>t.load===225&&t.reps===3));
+        assert.deepEqual(request,before);
+        const specialized=reviewBoundaryLoads({...req(strength,[h]),role:'primary_strength'});
+        assert.equal(specialized.evidence.intensityHold,reason);
+        assert.ok(specialized.targets[0].load<=225);
+    }
+});
+test('ordinary phase boundary uses actual replay-derived interrupted clock evidence',async()=>{
+    const next=context('strength_accumulation',3,[3,5],2);
+    const plan={id:'p',revision:1,policyVersion:'v1',preferences:{includeWarmups:false},
+        weeks:[hyper,next].map((c,i)=>({id:'p:week:'+(i+1),absoluteWeek:i+1,weekInBlock:1,blockId:'block-'+i,
+            phase:c.phase,status:'planned',protectedSlotIds:[],sessions:[{dayId:'upper',exercises:[{
+                slotId:identity.slotId,exerciseId:identity.exerciseId,sets:c.sets,activeSeconds:35,setupSeconds:405,
+                prescription:{role:'primary_strength',reps:c.reps,rir:c.rir,restSeconds:240,progressionMethod:'double'}}]}]}))};
+    plan.calendar=initializeCalendar(plan).calendar;
+    let current={revision:0,plans:[plan]},elapsed=1000,timebaseId='boot-a',wall=Date.parse('2026-12-01T15:00:00Z');
+    const store={read:async()=>structuredClone(current),compareAndSwap:async(expected,n)=>{
+        if(expected.revision!==current.revision||expected.fingerprint!==await fingerprint(current))return false;
+        current=structuredClone(n);return true;
+    }};
+    const req=(day,id)=>({expectedWorkspaceRevision:current.revision,expectedPlanRevision:current.plans[0].revision,
+        planId:plan.id,sessionId:calendarToday(current.plans[0],day).next.id,workoutId:id,today:day,issuedAt:wall,
+        equipment:[{slotId:identity.slotId,gymId:'g',equipmentInstanceId:'bar',attachmentId:'none',inventory,calibrationLoad:225}]});
+    const sample=()=>({wallMs:wall,elapsedMs:elapsed,timebaseId});
+    const advance=ms=>{wall+=ms;elapsed+=ms;};
+    const command=async(type,extra={})=>{
+        const state=current.activeWorkout,result=await commitScheduledTraining(store,{expectedWorkspaceRevision:current.revision,today:'2026-12-01',
+            event:{id:'e'+state.revision,type,workoutId:state.workoutId,expectedRevision:state.revision,at:wall,...extra},clockSample:sample()},'event');
+        assert.equal(result.status,'training_ready',JSON.stringify(result));return result;
+    };
+    const started=await commitScheduledTraining(store,{...req('2026-12-01','first'),clockSample:sample()},'start');
+    assert.equal(started.status,'training_ready',JSON.stringify(started));
+    const log=async row=>{advance(1000);await command('complete',{rowId:row.id,actual:{load:225,reps:8,rir:2,unit:'lb'}});};
+    await log(current.activeWorkout.rows[0]);
+    wall+=3600000;elapsed=2000;timebaseId='boot-b';
+    const recovery=reviewScheduledClockRecovery(current,sample(),'restart_remaining');
+    assert.equal(recovery.status,'workout_clock_recovery_review',JSON.stringify(recovery));
+    await command('recover_clock',{at:recovery.at,recovery,approved:true});
+    await log(current.activeWorkout.rows[1]);await log(current.activeWorkout.rows[2]);advance(1000);await command('finish');
+    const before=structuredClone(current),receipt=current.coachingReceipts[0];
+    assert.ok(receipt.sets.every(r=>r.status==='performed'&&r.load===225&&r.reps===8));
+    assert.equal(receipt.clockInterruptedExposure,undefined);
+    wall=Date.parse('2026-12-08T15:00:00Z');
+    const nextReq=req('2026-12-08','second');
+    const normal=reviewBoundaryLoads({identity,context:next,inventory,history:[receipt],asOf:wall,role:'primary_strength'});
+    assert.equal(normal.reason,'PHASE_INTENSITY_INCREASE');
+    const held=startScheduledWorkout(current,nextReq);
+    assert.equal(held.status,'training_ready',JSON.stringify(held));
+    assert.equal(held.reviews[0].intensityHold,'CLOCK_INTERRUPTED_EXPOSURE');
+    assert.ok(held.workspace.activeWorkout.rows.every(r=>r.target.load===225&&r.target.reps===3));
+    assert.deepEqual(held.workspace.finishedWorkouts,before.finishedWorkouts);
+    assert.deepEqual(held.workspace.coachingReceipts,before.coachingReceipts);
+    assert.deepEqual(current,before);
+    console.log('M3E_ORDINARY_PHASE_CLOCK_HOLD',JSON.stringify({actual:true,clockRecovery:true,verifiedActuals:true,uninterruptedIncrease:normal.targets[0].load,
+        interruptedHold:225,exactReview:true,immutableReceipts:true,immutableHistory:true}));
+});
+
+test('protected strength work completed in a shortened workout cannot earn a phase intensity increase',()=>{
+    const next=context('strength_accumulation',3,[3,5],2);
+    const plan={id:'p',revision:1,policyVersion:'v1',preferences:{includeWarmups:false},
+        weeks:[hyper,next].map((c,i)=>({id:'p:week:'+(i+1),absoluteWeek:i+1,weekInBlock:1,blockId:'block-'+i,
+            phase:c.phase,status:'planned',protectedSlotIds:[],sessions:[{dayId:'upper',exercises:[{
+                slotId:identity.slotId,exerciseId:identity.exerciseId,sets:c.sets,activeSeconds:35,setupSeconds:405,
+                prescription:{role:'primary_strength',reps:c.reps,rir:c.rir,restSeconds:240,progressionMethod:'double'}},
+                ...(i===0?[{slotId:'upper:curl',exerciseId:'db_curl',sets:3,activeSeconds:35,setupSeconds:45,
+                    prescription:{role:'hypertrophy_isolation',reps:[8,12],rir:2,restSeconds:90,progressionMethod:'double'}}]:[])]}]}))};
+    plan.calendar=initializeCalendar(plan).calendar;
+    const initial={revision:0,plans:[plan]},catalog=[{id:'barbell_bench',muscles:{chest:{credit:1}}},{id:'db_curl',muscles:{biceps:{credit:1}}}];
+    const review=reviewShortSession({session:plan.weeks[0].sessions[0],catalog,maximumMinutes:25});
+    assert.equal(review.status,'short_session_review');
+    assert.deepEqual(review.selections.map(x=>x.selectedSets),[3,0]);
+    const equipment=[{slotId:identity.slotId,gymId:'g',equipmentInstanceId:'bar',attachmentId:'none',inventory,calibrationLoad:225}];
+    const issue=(state,day,id,extra={})=>startScheduledWorkout(state,{expectedWorkspaceRevision:state.revision,
+        expectedPlanRevision:state.plans[0].revision,planId:plan.id,sessionId:calendarToday(state.plans[0],day).next.id,
+        workoutId:id,today:day,issuedAt:Date.parse(day+'T15:00:00Z'),equipment,...extra});
+    let started=issue(initial,'2026-12-01','short',{equipment:[...equipment,{slotId:'upper:curl',gymId:'g',
+        equipmentInstanceId:'db',attachmentId:'none',inventory:{kind:'exact',unit:'lb',loads:[20,25]},calibrationLoad:20}],
+        shortSession:{catalog,maximumMinutes:25,accepted:true,review}});
+    assert.equal(started.status,'training_ready',JSON.stringify(started));let state=started.workspace;
+    const apply=(type,extra={})=>{const a=state.activeWorkout,r=applyScheduledWorkoutEvent(state,{expectedWorkspaceRevision:state.revision,
+        today:'2026-12-01',event:{id:'e'+a.revision,type,workoutId:a.workoutId,expectedRevision:a.revision,at:a.lastEventAt+1000,...extra}});
+        assert.equal(r.status,'training_ready',JSON.stringify(r));state=r.workspace;};
+    for(const row of state.activeWorkout.rows.filter(r=>r.status==='pending'))apply('complete',{rowId:row.id,actual:{load:225,reps:8,rir:2,unit:'lb'}});
+    apply('finish');
+    const source=state.coachingReceipts.find(r=>r.identity.slotId===identity.slotId);
+    assert.equal(source.timeLimitedSession,true);assert.equal(source.shortened,undefined);
+    assert.ok(source.sets.every(s=>s.status==='performed'&&s.load===225&&s.reps===8));
+    const before=structuredClone(state),held=issue(state,'2026-12-08','full');
+    assert.equal(held.status,'training_ready',JSON.stringify(held));
+    assert.equal(held.reviews[0].intensityHold,'TIME_LIMITED_SESSION');
+    assert.ok(held.workspace.activeWorkout.rows.every(r=>r.target.load===225&&r.target.reps===3));
+    assert.deepEqual(state,before);assert.deepEqual(held.workspace.coachingReceipts,before.coachingReceipts);
+    console.log('M3E_SHORT_PHASE_INTENSITY_HOLD',JSON.stringify({actual:true,protectedSets:3,omittedAccessorySets:3,priorLoad:225,nextLoad:225,exactReason:true,immutable:true}));
 });

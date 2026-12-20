@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
-import {visitPrescription,realizePrescriptionRows} from './prescription-policy.mjs';
+import {visitPrescription,realizePrescriptionRows,personalMethodSwitchBounds,manualProgramPrescriptionBounds,reviewedProgramPrescription} from './prescription-policy.mjs';
 const find=id=>EXERCISES.find(e=>e.id===id);
 
 test('phase and role govern legal reps, effort, rest and unresolved load',()=>{
@@ -56,4 +56,36 @@ test('ordinary automatic isolation accumulation avoids blanket failure without c
         assert.equal(visitPrescription(curl,'hypertrophy_isolation',phase,4,4).rir,0,
             'explicit no-context template behavior retained');
     }
+});
+
+test('reviewed sequential personal method switch preserves unequal dose, clock and topology',()=>{
+    const custom={...find('db_curl'),id:'custom:sequential-method'};
+    const catalog=[...EXERCISES,custom];
+    const p=visitPrescription(custom,'hypertrophy_isolation','hypertrophy_accumulation',2,3);
+    const row={slotId:'a',exerciseId:custom.id,sets:3,activeSeconds:35,setupSeconds:180,prescription:p};
+    const second={...structuredClone(row),slotId:'b',exerciseId:'db_curl',sets:2};
+    const spec={id:'seq',kind:'ordered_sequence',optionIds:['a','b']};
+    const group={id:'seq',kind:'ordered_sequence',dayId:'upper',optionIds:['a','b'],schedule:null};
+    const week={status:'planned',phase:'hypertrophy_accumulation',reviewedPairEdit:true,
+        protectedSlotIds:[],constructionLimits:{swapPolicy:{pairs:[spec]}}};
+    const session={dayId:'upper',exercises:[row,second],executionGroups:[group]};
+    const before=structuredClone({week,session});
+    assert.equal(manualProgramPrescriptionBounds(week,session,row,catalog),null);
+    const bounds=personalMethodSwitchBounds(week,session,row,catalog);
+    assert.deepEqual(bounds,{sets:[3,3],reps:p.reps,rir:[p.rir,p.rir],methods:['double','dynamic']});
+    const choice={sets:3,reps:p.reps,rir:p.rir,method:'dynamic'};
+    const edited=reviewedProgramPrescription(week,session,row,catalog,choice);
+    assert.equal(edited.prescription.progressionMethod,'dynamic');
+    assert.equal(edited.reviewedPrescription.method,'dynamic');
+    assert.equal(edited.sets,3);assert.equal(edited.activeSeconds,35);assert.equal(edited.setupSeconds,180);
+    assert.equal(edited.prescription.restSeconds,p.restSeconds);
+    assert.deepEqual(edited.prescription.reps,p.reps);assert.equal(edited.prescription.rir,p.rir);
+    assert.equal(reviewedProgramPrescription(week,session,row,catalog,{...choice,sets:4}),null);
+    assert.equal(personalMethodSwitchBounds({...week,reviewedPairEdit:false},session,row,catalog),null);
+    assert.equal(personalMethodSwitchBounds({...week,constructionLimits:{swapPolicy:{pairs:[]}}},session,row,catalog),null);
+    assert.equal(personalMethodSwitchBounds(week,{...session,exercises:[second,row]},row,catalog),null);
+    assert.equal(personalMethodSwitchBounds(week,{...session,executionGroups:[{...group,kind:'superset'}]},row,catalog),null);
+    assert.equal(personalMethodSwitchBounds(week,{...session,exercises:[row,{...second,sets:1}]},row,catalog),null);
+    assert.equal(personalMethodSwitchBounds({...week,protectedSlotIds:['a']},session,row,catalog),null);
+    assert.deepEqual({week,session},before);
 });

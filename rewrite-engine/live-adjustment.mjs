@@ -47,7 +47,7 @@ export function reviewLiveAdjustment(state,slotId){
     const base=loadHundredths(pending.target.load);
     const comparable=r=>allowedRow(r)&&sameScope(r,pending)&&r.status==='performed'&&r.actual&&
         r.actual.unit===pending.target.unit&&loadHundredths(r.actual.load)===base&&
-        loadHundredths(r.target.load)===base&&int(r.actual.reps,1,100)&&int(r.actual.rir,0,10)&&
+        loadHundredths(r.target.load)===base&&int(r.actual.reps,1,100)&&int(r.actual.rir,0,10)&&(state.issuance.effortEvidencePolicy!=='reported-effort-v1'||r.actual.rirSource!=='prefilled')&&
         r.actual.interrupted!==true&&r.actual.nonComparable!==true&&r.actual.pain!==true&&
         r.actual.techniqueBreakdown!==true;
     if(base===null||base<=0||!comparable(source))return hold('COMPARABLE_SAME_LOAD_OBSERVATION_REQUIRED');
@@ -108,14 +108,14 @@ export function reviewAdaptiveRest(state,slotId,asOf){
     const base=loadHundredths(pending.target.load);
     const comparable=r=>allowedRow(r)&&sameScope(r,pending)&&r.status==='performed'&&
         r.actual?.unit===pending.target.unit&&loadHundredths(r.actual.load)===base&&
-        loadHundredths(r.target.load)===base&&int(r.actual.reps,1,100)&&int(r.actual.rir,0,10)&&
+        loadHundredths(r.target.load)===base&&int(r.actual.reps,1,100)&&int(r.actual.rir,0,10)&&(state.issuance.effortEvidencePolicy!=='reported-effort-v1'||r.actual.rirSource!=='prefilled')&&
         !r.actual.pain&&!r.actual.interrupted&&!r.actual.nonComparable&&!r.actual.techniqueBreakdown;
     if(base===null||base<=0||![prior,source].every(comparable))
         return holdRest('COMPARABLE_SAME_LOAD_OBSERVATIONS_REQUIRED');
     if(![prior,source].every(r=>r.actual.reps<p.reps[0]&&r.actual.rir<=p.rir))
         return holdRest('REPEATED_HARD_MISSES_REQUIRED');
     const t=state.timer,seconds=source.target.restSeconds;
-    if(!t||t.sourceRowId!==source.id||t.startedAt!==source.completedAt||
+    if(!t||t.control||t.sourceRowId!==source.id||t.startedAt!==source.completedAt||
         t.deadline!==source.completedAt+seconds*1000||asOf>=t.deadline)
         return holdRest('UNMODIFIED_ACTIVE_REST_REQUIRED');
     const maximum=p.role==='hypertrophy_compound'?300:180;
@@ -130,4 +130,36 @@ export function reviewAdaptiveRest(state,slotId,asOf){
         policyVersion:'adaptive-rest-v1'};
     return {status:'rest_review',reason:'REPEATED_SAME_LOAD_HARD_MISSES',
         advice:{...advice,id:JSON.stringify(advice)}};
+}
+
+// Shared read-only review frame for web and native adapters. A platform
+// supplies the already reconciled logical clock, never wall time alone.
+// Accepted decisions still go through their exact event IDs and reducer.
+export function reviewWorkoutTuning(state,{slotId,expectedRevision,asOf}={}){
+    const refuse=reason=>({status:'workout_tuning_unresolved',reason});
+    if(state?.status!=='active'||state.revision!==expectedRevision)return refuse('WORKOUT_TUNING_VIEW_STALE');
+    if(!int(asOf,state.lastEventAt,Number.MAX_SAFE_INTEGER))return refuse('WORKOUT_TUNING_CLOCK_REQUIRED');
+    if(typeof slotId!=='string'||!state.rows.some(r=>r.identity.slotId===slotId&&r.kind==='working'))return refuse('WORKOUT_TUNING_SLOT_REQUIRED');
+    const live=reviewLiveAdjustment(state,slotId),rest=reviewAdaptiveRest(state,slotId,asOf);
+    return {status:'workout_tuning_review',workoutId:state.workoutId,workoutRevision:state.revision,slotId,asOf,
+        effortEvidencePolicy:state.issuance.effortEvidencePolicy??null,live,rest,mayAutoApply:false};
+}
+
+
+// Platform-neutral acceptance construction. The reducer independently
+// rederives the advice from its own state, so a client cannot forge a
+// load, repetition or timer decision by submitting a fabricated event.
+export function reviewWorkoutTuningAcceptance(state,{kind,advice,accepted,expectedRevision,asOf,eventId}={}){
+    const refuse=reason=>({status:'workout_tuning_acceptance_unresolved',reason,event:null});
+    if(accepted!==true||!['live','rest'].includes(kind)||!advice||
+        typeof eventId!=='string'||!eventId.length||eventId.length>160)
+        return refuse('EXACT_WORKOUT_ADVICE_APPROVAL_REQUIRED');
+    const frame=reviewWorkoutTuning(state,{slotId:advice.slotId,expectedRevision,asOf});
+    if(frame.status!=='workout_tuning_review')return refuse(frame.reason);
+    const current=frame[kind].advice;
+    if(!current||JSON.stringify(current)!==JSON.stringify(advice))
+        return refuse('WORKOUT_ADVICE_STALE_OR_UNAVAILABLE');
+    return {status:'workout_tuning_acceptance_ready',event:{
+        id:eventId,workoutId:state.workoutId,expectedRevision,type:kind==='live'?'accept_live_advice':'accept_rest_advice',
+        at:asOf,rowId:current.rowId,adviceId:current.id},mayAutoApply:false};
 }

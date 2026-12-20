@@ -1,0 +1,48 @@
+name: M3E short verified pair timing
+on:
+  push:
+    branches:
+      - draft/m3e-numeric-history-after-b926
+    paths:
+      - 'rewrite-engine/short-session.mjs'
+      - 'rewrite-engine/browser-short-pair-pilot.mjs'
+      - 'rewrite-engine/legacy-browser-staging-pilot.mjs'
+      - 'rewrite-engine/phase-load-continuity.mjs'
+      - 'rewrite-engine/scheduled-workout.mjs'
+      - 'rewrite-engine/scheduled-workout.test.mjs'
+      - '.github/workflows/m3e-short-verified-pair.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  source:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts
+      - name: Exact saved superset short-session contract
+        run: |
+          set -o pipefail
+          node --test --test-name-pattern='short sessions use verified alternating timing' rewrite-engine/scheduled-workout.test.mjs | tee "$RUNNER_TEMP/short-pair.log"
+          node --input-type=module -e 'import {readFileSync} from "node:fs"; import assert from "node:assert/strict"; const lines=readFileSync(process.argv[1],"utf8").split("\n").filter(x=>x.startsWith("# M3E_SHORT_VERIFIED_SUPERSET_TIMING ")); assert.equal(lines.length,1); assert.deepEqual(JSON.parse(lines[0].slice("# M3E_SHORT_VERIFIED_SUPERSET_TIMING ".length)),{actual:true,pairSavedSeconds:365,originalSeconds:1420,estimatedSeconds:1170,retainedSets:10,omittedSets:2,pairedSets:8,receipts:3,exactAlternation:true,forgedRefused:true,sequenceSerial:true,coldReplay:true,immutable:true}); console.log("M3E_SHORT_VERIFIED_SUPERSET_TIMING_CONTRACT",JSON.stringify({fields:13,exact:true}));' "$RUNNER_TEMP/short-pair.log"
+      - name: Existing short-session source controls
+        run: node --test --test-name-pattern='short sessions prioritize|shortened issuance preserves|scheduled short-session multi-focus|scheduled shortened accessory changed dose' rewrite-engine/scheduled-workout.test.mjs
+      - name: Complete visit within shortened session
+        run: node --test --test-name-pattern='complete retained visit in a short session' rewrite-engine/scheduled-workout.test.mjs
+      - name: Shortened bodyweight reduced dose
+        run: node --test --test-name-pattern='shortened bodyweight ladder retains actual positions' rewrite-engine/scheduled-workout.test.mjs
+      - name: Reduced-dose bodyweight ladder
+        run: node --test --test-name-pattern='scheduled reduced bodyweight ladder' rewrite-engine/scheduled-workout.test.mjs
+      - name: Reduced-dose capacity transfer
+        run: node --test --test-name-pattern='clean reduced-dose harder demand' rewrite-engine/scheduled-workout.test.mjs
+      - run: node scripts/finalize-release.mjs
+      - run: PURSUIT_SHORT_PAIR_ONLY=1 PURSUIT_UI_PARITY_SCREENSHOTS=artifacts/short-pair node rewrite-engine/legacy-browser-staging-pilot.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: short-pair-visuals
+          path: artifacts/short-pair

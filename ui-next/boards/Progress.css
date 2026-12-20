@@ -1,0 +1,12 @@
+/* GENERATED from Progress.dc.html — do not edit. */
+.b-Progress .pi *{scrollbar-width:none}
+.b-Progress .pi *::-webkit-scrollbar{display:none}
+.b-Progress .pi main>*,.b-Progress .pi aside>*,.b-Progress .pi main>sc-if>*{flex-shrink:0}
+.b-Progress .pi{font-family:"Roboto Flex",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+.b-Progress .disp{font-weight:780;font-variation-settings:'wdth' 118,'wght' 780,'opsz' 96}
+.b-Progress .emph{font-weight:680;font-variation-settings:'wdth' 108,'wght' 680}
+.b-Progress .num{font-variant-numeric:tabular-nums}
+.b-Progress .pi button,.b-Progress .pi a{font:inherit;border:0;cursor:pointer;text-decoration:none;transition:all 350ms cubic-bezier(.3,1.4,.5,1)}
+.b-Progress .pi button:active,.b-Progress .pi a:active{transform:scale(.94)}
+.b-Progress .nav a{display:flex;flex-direction:column;align-items:center;gap:4px;font-size:12px;font-weight:600;color:var(--osv);flex:1}
+.b-Progress .nav .pill{width:56px;height:32px;border-radius:999px;display:flex;align-items:center;justify-content:center}

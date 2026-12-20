@@ -1,6 +1,7 @@
 import {reviewLegacyMigrationScope} from './legacy-migration-scope.mjs';
 import {reviewLegacyPrescriptions} from './legacy-prescription-review.mjs';
 import {createExerciseMap,EXERCISE_MAP} from '../modules/next-engine/exercise-db.js';
+import {legacyMigrationExerciseMap} from './catalog-revision.mjs';
 import {resolveLoadingMode} from '../modules/next-engine/loading.js';
 import {fingerprint} from './plan-operations.mjs';
 import {reviewLegacyPairs} from './legacy-pair-bridge.mjs';
@@ -63,7 +64,7 @@ export async function deriveLegacyMigrationContract(capture,current,request={}){
         const mixedEligibility=requests.some(r=>!same(legacyBlockEligibility(r),{allowBodyweight,excludedExerciseIds}));
         const equipment=sorted(requests.flatMap(r=>r.equipment.available)),defs=new Map();
         for(const r of requests){
-            for(const [id,def] of createExerciseMap(r.customExercises)){
+            for(const [id,def] of legacyMigrationExerciseMap(createExerciseMap(r.customExercises))){
                 const prior=defs.get(id);
                 if(prior&&!same(prior,def))return fail('LEGACY_BLOCK_CATALOG_CONFLICT',id);
                 defs.set(id,def);

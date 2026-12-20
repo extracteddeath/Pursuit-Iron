@@ -1,0 +1,88 @@
+name: M3E physical gallery source audit
+on:
+  push:
+    branches:
+      - draft/m3e-numeric-history-after-b926
+    paths:
+      - 'rewrite-engine/**'
+      - 'modules/next-engine/**'
+      - '.github/workflows/m3e-physical-gallery-source.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  physical-gallery-source:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Exact physical candidate evidence (no browser dependency)
+        shell: bash
+        run: |
+          set -o pipefail
+          node --test --test-name-pattern='bodyweight-only progression refuses positive explicit calibration' rewrite-engine/double-progression.test.mjs | tee bodyweight-calibration-source.log
+          grep -E 'M3E_BODYWEIGHT_CALIBRATION_BOUNDARY' bodyweight-calibration-source.log
+          node --test --test-name-pattern='Bodyweight and Bands physical setup' rewrite-engine/browser-builder-draft.test.mjs | tee physical-gallery-source.log
+          grep -E 'BODYWEIGHT_BANDS_PHYSICAL_CANDIDATE' physical-gallery-source.log
+          grep -E 'BODYWEIGHT_BANDS_FLOOR_BRIDGE_TRIAL_(CANDIDATE|WITHHELD)' physical-gallery-source.log
+          node --test --test-name-pattern='Garage Gym physical source candidate' rewrite-engine/browser-builder-draft.test.mjs | tee garage-gym-source.log
+          grep -E 'GARAGE_GYM_PHYSICAL_AUDIT' garage-gym-source.log
+          grep -E 'GARAGE_GYM_CANONICAL_CANDIDATE' garage-gym-source.log
+          node --test rewrite-engine/garage-gym-rehearsal.test.mjs | tee garage-gym-durable.log
+          grep -E 'M3E_GARAGE_GYM_DURABLE_CONSTRUCTION' garage-gym-durable.log
+          grep -E 'M3E_GARAGE_GYM_SCHEDULED_EXECUTION' garage-gym-durable.log
+          node --test rewrite-engine/two-day-dumbbell-rehearsal.test.mjs | tee two-day-dumbbell-source.log
+          grep -E 'TWO_DAY_DUMBBELL_TOPOLOGY_AUDIT' two-day-dumbbell-source.log
+          grep -E 'TWO_DAY_DUMBBELL_CANONICAL_CANDIDATE' two-day-dumbbell-source.log
+          grep -E 'M3E_TWO_DAY_DUMBBELL_DURABLE_CONSTRUCTION' two-day-dumbbell-source.log
+          grep -E 'M3E_TWO_DAY_DUMBBELL_SCHEDULED_EXECUTION' two-day-dumbbell-source.log
+          grep -E 'M3E_TWO_DAY_DUMBBELL_SHARED_PHYSICAL_AUDIT' two-day-dumbbell-source.log
+          grep -E 'M3E_TWO_DAY_DUMBBELL_FULL_CYCLE' two-day-dumbbell-source.log
+          node --test rewrite-engine/arnold-split-rehearsal.test.mjs | tee arnold-split-source.log
+          grep -E 'ARNOLD_SIX_DAY_TOPOLOGY_AUDIT' arnold-split-source.log
+          grep -E 'ARNOLD_SIX_DAY_CANONICAL_CANDIDATE' arnold-split-source.log
+          grep -E 'M3E_ARNOLD_DURABLE_CONSTRUCTION' arnold-split-source.log
+          grep -E 'M3E_ARNOLD_SCHEDULED_EXECUTION' arnold-split-source.log
+          grep -E 'M3E_ARNOLD_GALLERY_SOURCE_FULL_CYCLE' arnold-split-source.log
+          grep -E 'ARNOLD_POWERBUILDING_COMBINATION_CANDIDATE' arnold-split-source.log
+          grep -E 'M3E_ARNOLD_PEAK_STOCK_REFUSAL' arnold-split-source.log
+          grep -E 'M3E_ARNOLD_PEAK_REVIEWED_STOCK_RECOVERY' arnold-split-source.log
+          grep -E 'M3E_ARNOLD_POWERBUILDING_FULL_CYCLE_EXECUTION' arnold-split-source.log
+          node --test rewrite-engine/boundary-load.test.mjs | tee boundary-stock-source.log
+          grep -E 'M3E_BOUNDARY_SHARED_STOCK_DIAGNOSTIC' boundary-stock-source.log
+          node --test --test-name-pattern='known append-only floor bridge catalog revision' rewrite-engine/plan-operations.test.mjs | tee catalog-revision-source.log
+          grep -E 'M3E_EXACT_CATALOG_REVISION_CANDIDATE' catalog-revision-source.log
+          git worktree add --detach "$RUNNER_TEMP/custom-baseline" HEAD
+          cd "$RUNNER_TEMP/custom-baseline"
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const path='modules/next-engine/exercise-db.js',needle='export const EXERCISES = [...builtinById.values(), floorGluteBridgeDefinition()];';
+          const old=fs.readFileSync(path,'utf8');
+          if(old.split(needle).length!==2)throw Error('unexpected canonical catalog export');
+          fs.writeFileSync(path,old.replace(needle,'export const EXERCISES = [...builtinById.values()];'));
+          NODE
+          PURSUIT_CUSTOM_CATALOG_EXPORT="$RUNNER_TEMP/custom-old.json" node --test --test-name-pattern='planned custom exercise scoped catalog' rewrite-engine/scheduled-workout.test.mjs | tee "$GITHUB_WORKSPACE/custom-baseline-source.log"
+          cd "$GITHUB_WORKSPACE"
+          PURSUIT_CUSTOM_CATALOG_IMPORT="$RUNNER_TEMP/custom-old.json" node --test --test-name-pattern='planned custom exercise scoped catalog' rewrite-engine/scheduled-workout.test.mjs | tee custom-catalog-revision-source.log
+          grep -E 'M3E_CUSTOM_CATALOG_REVISION_CANDIDATE' custom-catalog-revision-source.log
+          grep -E 'PLANNED_CUSTOM_PROGRESSION_ACCEPTANCE' custom-catalog-revision-source.log
+      - name: Retain source audit outcome
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: m3e-physical-gallery-source
+          path: |
+            physical-gallery-source.log
+            garage-gym-source.log
+            garage-gym-durable.log
+            two-day-dumbbell-source.log
+            arnold-split-source.log
+            boundary-stock-source.log
+            bodyweight-calibration-source.log
+            catalog-revision-source.log
+            custom-catalog-revision-source.log
+            custom-baseline-source.log
+          if-no-files-found: error

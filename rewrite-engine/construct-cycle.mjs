@@ -4,6 +4,7 @@ import {catalogWeekContract,executablePredecessor} from './catalog-contract.mjs'
 import {realizePrescriptionRows} from './prescription-policy.mjs';
 import {selectWeekTechniques} from './automatic-techniques.mjs';
 import {reserveRenewalPairs} from './pair-policy.mjs';
+import {ALTERNATING_UPPER_LOWER,alternatingUpperLowerDays} from './automatic-topologies.mjs';
 
 // Candidate cycle review, not issuance. Each week gets its explicit policy
 // BEFORE construction; no post-projection multiplier or repair pass. A
@@ -34,10 +35,10 @@ function acceptablePeakSpread(before,after){
 // The temporary search ledger is never part of an executable prescription;
 // re-audit the selected rows against the original contract and still require
 // the caller's unchanged dose, fatigue, ownership and time comparisons.
-function constructSetMatchedPeakAlternative(contract,options,workingSets,allowRetry){
+function constructSetMatchedPeakAlternative(contract,options,workingSets,allowRetry,retryUnresolved=false){
     const original={...contract,options};
     const first=constructWeek(original);
-    if(!allowRetry||first.status!=='constructed_for_review'||first.proposal.audit.workingSets===workingSets||
+    if(!allowRetry||first.status!=='constructed_for_review'&&!retryUnresolved||first.status==='constructed_for_review'&&first.proposal.audit.workingSets===workingSets||
         !integer(workingSets,1,600)||contract.targets.length>=100)return first;
     const id='construction.peak_working_sets';
     if(contract.targets.some(t=>t.id===id))return first;
@@ -54,7 +55,7 @@ function constructSetMatchedPeakAlternative(contract,options,workingSets,allowRe
 // dose and achieved preferred dose up front. The temporary floors do not
 // alter the original audit or the final comparator. No relaxed acceptance
 // and no novel option is introduced by this search.
-function constructDoseMatchedPeakAlternative(contract,options,baseline,focusIds){
+function constructDoseMatchedPeakAlternative(contract,options,baseline,focusIds,retryUnresolved=false){
     const a=baseline.proposal.audit;
     const byId=new Map(a.ledgers.map(t=>[t.id,t.actual]));
     const targets=contract.targets.map(t=>{
@@ -66,7 +67,7 @@ function constructDoseMatchedPeakAlternative(contract,options,baseline,focusIds)
         return {...t,min,preferred:Math.max(t.preferred,min)};
     });
     if(targets.some(t=>t.min>t.preferred||t.preferred>t.max))return null;
-    const candidate=constructSetMatchedPeakAlternative({...contract,targets},options,a.workingSets,true);
+    const candidate=constructSetMatchedPeakAlternative({...contract,targets},options,a.workingSets,true,retryUnresolved);
     if(candidate.status!=='constructed_for_review')return null;
     const audit=auditConstructedWeek({...contract,options},candidate.proposal.rows);
     if(audit.status!=='pass'||audit.workingSets!==a.workingSets)return null;
@@ -113,7 +114,15 @@ export function chooseFamiliarPeak(contract,baseline,prior,focusIds,{boundedCloc
     return second.evidence?.familiarPeak?.selected?second:first;
 }
 
-export function constructCycle(input){
+// Builder blocks first try to keep each day's exercise count through the
+// block; a block that cannot be built that way (a re-optimize after a
+// trained week whose kept rows leave no room) is built as before.
+export function constructCycle(input,options={}){
+    const steady=constructCycleOnce(input,options,true);
+    if(steady.status==='cycle_constructed_for_review'||!input?.blocks?.some?.(b=>b?.weeks?.some?.(w=>w?.varyExercises===true)))return steady;
+    return constructCycleOnce(input,options,false);
+}
+function constructCycleOnce(input,{reviewedPersonalPairPeakTaper=false}={},steadyRoster=true){
     if(!input||!Array.isArray(input.blocks)||!integer(input.blocks.length,1,8)||
         !Array.isArray(input.catalog)||!Array.isArray(input.equipment)||
         !Array.isArray(input.excludedExerciseIds)||typeof input.allowBodyweight!=='boolean')
@@ -144,6 +153,12 @@ export function constructCycle(input){
     }
     for(const block of input.blocks){
         let dayOrder=null,previousVisits=completed.length===0?initialVisits:null;
+        const alternating=block.alternatingUpperLower!==undefined,parityVisits=new Map();
+        // Builder blocks keep one exercise count per day: the first week's.
+        let blockRoster=null;
+        if(alternating&&(block.alternatingUpperLower!==ALTERNATING_UPPER_LOWER||input.blocks.length!==1||input.predecessorWeek||
+            block.phase!=='hypertrophy_accumulation'||block.weeks.length<2||block.weeks.length%2||
+            !alternatingUpperLowerDays(block.weeks[0]?.days,0)))return fail('INVALID_ALTERNATING_UPPER_LOWER_BLOCK',block.id,completed);
         for(let index=0;index<block.weeks.length;index++){
             let policy=block.weeks[index];
             const where={blockId:block.id,weekInBlock:index+1,absoluteWeek:completed.length+1};
@@ -160,7 +175,12 @@ export function constructCycle(input){
             if(index===0&&previousDayOrder!==null&&thisOrder!==previousDayOrder&&
                 block.allowSplitChangeFromPrevious!==true)
                 return fail('UNAUTHORIZED_BLOCK_SPLIT_CHANGE',where,completed);
-            if(dayOrder!==null&&thisOrder!==dayOrder)
+            if(alternating){
+                const expected=alternatingUpperLowerDays(block.weeks[0].days,index);
+                if(JSON.stringify(expected.map(d=>[d.id,d.intent]))!==thisOrder||policy.retainPreviousVisits===true)
+                    return fail('INVALID_ALTERNATING_UPPER_LOWER_WEEK',where,completed);
+                previousVisits=parityVisits.get(index%2)??null;
+            }else if(dayOrder!==null&&thisOrder!==dayOrder)
                 return fail('UNAUTHORIZED_IN_BLOCK_SPLIT_CHANGE',where,completed);
             dayOrder=thisOrder;
             // Recovery is a temporary workload, not a new productive dose baseline.
@@ -182,6 +202,7 @@ export function constructCycle(input){
                 previousLedger=new Map(seed.predecessor.ledger.map(t=>[t.id,t.actual]));
                 previousDayOrder=thisOrder;
                 previousVisits=new Map(seed.predecessor.visits.map(v=>[v.id,v]));
+                if(alternating)parityVisits.set(index%2,previousVisits);
                 previousPhase=block.phase;
                 if(block.phase!=='recovery')productiveBaseline={sets:predecessor,ledger:previousLedger};
                 completed.push({...structuredClone(historical),...where,historicalSource:true});
@@ -204,7 +225,15 @@ export function constructCycle(input){
                     thisOrder!==JSON.stringify(protectedBaseline.sessions.map(s=>[s.dayId,s.intent??null])))
                     return fail('PROTECTED_ADAPTATION_TOPOLOGY_MISMATCH',where,completed);
                 const ids=new Set(protectedBaseline.protectedSlotIds??[]);
-                for(const s of protectedBaseline.sessions)for(const e of s.exercises)if(isOwned(e))ids.add(e.slotId);
+                // Same-structure maintenance may reserve every previous
+                // ordinary row for this construction only. The source
+                // plan's actual protection metadata remains unchanged.
+                for(const s of protectedBaseline.sessions)for(const e of s.exercises)
+                    if(isOwned(e)||input.retainExactMaintenancePredecessor===true)ids.add(e.slotId);
+                // Retain every member of a reviewed group alongside protected
+                // personal rows; partial groups cannot be independently audited.
+                if(input.carryPairPredecessor===true)for(const s of protectedBaseline.sessions)
+                    for(const g of s.executionGroups??[])for(const id of g.optionIds)ids.add(id);
                 if(ids.size){
                     const exact={...protectedBaseline,protectedSlotIds:[...ids],
                         sessions:protectedBaseline.sessions.map(s=>({...s,
@@ -221,8 +250,11 @@ export function constructCycle(input){
                     policy=retained.policy;
                 }
             }
-            if(input.carryPairPredecessor===true&&!source){
-                const reserved=reserveRenewalPairs(policy,input.predecessorWeek,input.catalog);
+            // Exact same-phase retention has already reserved and audited all
+            // predecessor groups. Cross-phase compilation still uses the
+            // destination-policy pair reservation below.
+            if(input.carryPairPredecessor===true&&!source&&!protectedBaseline){
+                const reserved=reserveRenewalPairs(policy,input.predecessorWeek,input.catalog,{reviewedPersonalPeakTaper:reviewedPersonalPairPeakTaper&&block.phase==='peak'});
                 if(reserved.status!=='pair_renewal_ready')return fail('PAIR_RENEWAL_CONSTRUCTION_REFUSED',{...where,reserved},completed);
                 policy=reserved.policy;
             }
@@ -286,6 +318,9 @@ export function constructCycle(input){
             }
             const options=adapted.contract.options.map(o=>({...o,retained:!!identityMatches(o)}));
             const contract={...adapted.contract,options,preferRosterContinuity:policy.preferRosterContinuity===true,
+                ...(policy.varyExercises===true?{varyExercises:true}:{}),
+                ...(policy.rosterFirst===true&&rosterPredecessor?{rosterFirst:true}:{}),
+                ...(policy.varyExercises===true&&policy.minimumWorkingSets>0?{workingSetFloor:policy.minimumWorkingSets}:{}),
                 ...(policy.allocationPolicy==='capacity_balanced_v1'?{allocationPolicy:policy.allocationPolicy,
                     capacityWorkingSetCap:Math.min(600,policy.maximumWorkingSets,
                         predecessor!==null&&policy.maximumPreviousSetRatioPermille!==null?
@@ -324,7 +359,18 @@ export function constructCycle(input){
                     baseline={...baseline,proposal:{...baseline.proposal,audit},evidence:{...baseline.evidence,
                         archivedStrengthCeiling}};
                 }
-            }else baseline=constructWeek(contract);
+            }else{
+                // A later week that would drop an exercise on a day (a
+                // progression set pushing one off a full day) first tries to
+                // keep the first week's count; the ordinary construction
+                // decides where that does not build. A 40-minute day has no
+                // room to hold one: it keeps the ordinary count.
+                const steady=steadyRoster&&policy.varyExercises===true&&!alternating&&blockRoster!==null&&
+                    ['hypertrophy_accumulation','mixed_accumulation','strength_accumulation','foundation'].includes(block.phase)&&!source&&
+                    contract.days.every(d=>blockRoster.has(d.id)&&blockRoster.get(d.id)<=d.maxVisits&&blockRoster.get(d.id)>=(d.minVisits??0));
+                const held=steady?constructWeek({...contract,days:contract.days.map(d=>d.maximumSeconds>2400?{...d,minVisits:blockRoster.get(d.id)}:d)}):null;
+                baseline=held?.status==='constructed_for_review'?held:constructWeek(contract);
+            }
             // Give the taper the strongest safe opportunity to retain exact
             // slots, not merely a previously seen exercise on another day.
             // A second candidate remains subject to the original hard audit
@@ -332,15 +378,152 @@ export function constructCycle(input){
             const peakContinuity=block.phase==='peak'&&policy.preferRosterContinuity===true&&!source;
             let result=peakContinuity?
                 chooseFamiliarPeak(contract,baseline,prior,new Set(requirements.map(t=>t.id)),{boundedClockTradeoff:true,doseMatchedRetry:policy.doseMatchedPeakRetry===true}):baseline;
+            // Match the phase selector's flat-identical exception as
+            // well as its genuinely descending taper requirement. A
+            // same-dose changed roster cannot be treated as a taper.
+            const semanticComparable=(rows,audit)=>{
+                const shared=rows.filter(r=>identityMatches(currentOptions.get(r.optionId)));
+                const total=audit.workingSets;
+                if(total===predecessor)return shared.length===prior.size&&shared.length===rows.length;
+                return total<predecessor&&shared.length*100>=rows.length*90&&shared.length*100>=prior.size*60&&
+                    shared.reduce((n,r)=>n+r.sets,0)*100>=total*90&&rows.length<=prior.size;
+            };
             if(peakContinuity&&prior.size&&result.status==='constructed_for_review'){
                 const protectedIds=new Set(contract.options.filter(o=>o.requiredSets||o.balanceProtected).map(o=>o.id));
                 const allowed=contract.options.filter(o=>protectedIds.has(o.id)||identityMatches(o));
                 // Only retry when the prior solution introduced a novel slot;
                 // never remove authored/protected options to force retention.
-                const hasNovel=result.proposal.rows.some(r=>!prior.has(r.optionId)&&!protectedIds.has(r.optionId));
+                const hasNovel=result.proposal.rows.some(r=>!identityMatches(currentOptions.get(r.optionId))&&!protectedIds.has(r.optionId));
                 if(hasNovel&&allowed.length){
-                    const exact=constructSetMatchedPeakAlternative(contract,allowed,result.proposal.audit.workingSets,true);
-                    if(exact.status==='constructed_for_review'){
+                    const semantic=policy.semanticPeakSlotRetry===true&&index>0;
+                    const focusIds=new Set(requirements.map(t=>t.id));
+                    // Lazily search exact and one-novel-slot candidates.
+                    // Stop at the first fully audited, comparable result.
+                    // For the new semantic scope only, retry a failed
+                    // unconstrained solve with the exact total set ledger.
+                    // Try a bounded local familiar-slot exchange before rebuilding
+                    // the entire taper. The greedy full solver can strand a
+                    // feasible same-day substitution by reallocating unrelated
+                    // dose. Preserve every other selected row and the total
+                    // set count; the original audit and comparator still decide.
+                    function* localCandidates(){
+                        const initial=result.proposal.rows;
+                        const byId=new Map(contract.options.map(o=>[o.id,o]));
+                        const novel=initial.filter(r=>!protectedIds.has(r.optionId)&&!identityMatches(byId.get(r.optionId)));
+                        const familiar=contract.options.filter(o=>!protectedIds.has(o.id)&&identityMatches(o));
+                        function* replacements(rows,id){
+                            const from=rows.find(r=>r.optionId===id);
+                            if(!from)return;
+                            const sourceOption=byId.get(id);
+                            for(const to of familiar){
+                                if(to.dayId!==sourceOption.dayId)continue;
+                                const existing=rows.find(r=>r.optionId===to.id);
+                                const total=(existing?.sets??0)+from.sets;
+                                if(total<to.minimumVisitSets||total>to.maximumSets)continue;
+                                const changed=rows.filter(r=>r.optionId!==id&&r.optionId!==to.id);
+                                changed.push({optionId:to.id,sets:total});
+                                changed.sort((a,b)=>a.optionId<b.optionId?-1:a.optionId>b.optionId?1:0);
+                                yield changed;
+                            }
+                        }
+                        let checked=0;
+                        const review=rows=>{
+                            const audit=auditConstructedWeek(contract,rows);
+                            return audit.status==='pass'?{status:'constructed_for_review',proposal:{rows,audit},
+                                evidence:{...result.evidence,localPeakSlotExchange:true}}:null;
+                        };
+                        // A familiar exercise can have moved to a different
+                        // lower day. Try exact exercise-dose relocations and
+                        // reciprocal day exchanges before changing exercise
+                        // identity. Both rows must be eligible on their
+                        // destination days; no protected slot can be moved.
+                        function* relocate(rows,id,familiarOnly){
+                            const from=rows.find(r=>r.optionId===id);
+                            if(!from)return;
+                            const source=byId.get(id);
+                            for(const to of contract.options){
+                                if(protectedIds.has(to.id)||to.dayId===source.dayId||
+                                    to.exerciseId!==source.exerciseId||
+                                    (familiarOnly&&!identityMatches(to)))continue;
+                                if(rows.some(r=>r.optionId===to.id)||
+                                    from.sets<to.minimumVisitSets||from.sets>to.maximumSets)continue;
+                                yield rows.map(r=>r.optionId===id?{optionId:to.id,sets:from.sets}:r)
+                                    .sort((a,b)=>a.optionId<b.optionId?-1:a.optionId>b.optionId?1:0);
+                            }
+                        }
+                        for(const n of novel)for(const first of relocate(initial,n.optionId,true)){
+                            if(++checked>128)break;
+                            const single=review(first);
+                            if(single)yield single;
+                            for(const other of novel){
+                                if(other.optionId===n.optionId)continue;
+                                for(const rows of relocate(first,other.optionId,false)){
+                                    if(++checked>128)break;
+                                    const candidate=review(rows);
+                                    if(candidate)yield candidate;
+                                }
+                                if(checked>128)break;
+                            }
+                        }
+                        checked=0;
+                        for(const n of novel)for(const rows of replacements(initial,n.optionId)){
+                            if(++checked>256)return;
+                            const candidate=review(rows);
+                            if(candidate)yield candidate;
+                        }
+                        // Two complementary exchanges can be feasible even
+                        // when neither alone satisfies the original ledger.
+                        for(let i=0;i<novel.length;i++)for(let j=i+1;j<novel.length;j++)
+                            for(const first of replacements(initial,novel[i].optionId))
+                                for(const rows of replacements(first,novel[j].optionId)){
+                                    if(++checked>512)return;
+                                    const candidate=review(rows);
+                                    if(candidate)yield candidate;
+                                }
+                    }
+                    function* candidates(){
+                        if(semantic)yield* localCandidates();
+                        yield constructSetMatchedPeakAlternative(contract,allowed,result.proposal.audit.workingSets,true,semantic);
+                        if(!semantic)return;
+                        const matched=constructDoseMatchedPeakAlternative(contract,allowed,result,focusIds,true);
+                        if(matched)yield matched;
+                        const novel=contract.options.filter(o=>!protectedIds.has(o.id)&&!identityMatches(o));
+                        const baselineRows=new Set(result.proposal.rows.map(r=>r.optionId));
+                        const ordered=[...novel.filter(o=>baselineRows.has(o.id)),...novel.filter(o=>!baselineRows.has(o.id))];
+                        // Reserve the already selected protected dose rather
+                        // than asking the search to rediscover it. Cap the
+                        // allowed novel working sets at the existing 10%
+                        // coverage budget. These are search-only bounds;
+                        // final candidates are independently audited against
+                        // the original contract, and all comparators remain.
+                        const originalRows=new Map(result.proposal.rows.map(r=>[r.optionId,r.sets]));
+                        const cap=Math.floor(result.proposal.audit.workingSets/10);
+                        const reserved=extra=>contract.options.flatMap(o=>{
+                            if(protectedIds.has(o.id)){
+                                const n=originalRows.get(o.id)??0;
+                                return n?[{...o,requiredSets:n,minimumVisitSets:n,maximumSets:n}]:[];
+                            }
+                            if(identityMatches(o))return [o];
+                            if(o.id!==extra?.id)return [];
+                            const maximumSets=Math.min(o.maximumSets,cap);
+                            return maximumSets>=o.minimumVisitSets?[{...o,maximumSets}]:[];
+                        });
+                        for(const extra of [null,...ordered.slice(0,12)]){
+                            const limited=reserved(extra);
+                            if(!limited.length)continue;
+                            const candidate=constructSetMatchedPeakAlternative(contract,limited,result.proposal.audit.workingSets,true,true);
+                            if(candidate.status==='constructed_for_review'){
+                                const audit=auditConstructedWeek(contract,candidate.proposal.rows);
+                                if(audit.status==='pass')yield {...candidate,proposal:{...candidate.proposal,audit}};
+                            }
+                            const doseMatched=constructDoseMatchedPeakAlternative(contract,limited,result,focusIds,true);
+                            if(doseMatched){
+                                const audit=auditConstructedWeek(contract,doseMatched.proposal.rows);
+                                if(audit.status==='pass')yield {...doseMatched,proposal:{...doseMatched.proposal,audit}};
+                            }
+                        }
+                    }
+                    for(const exact of candidates())if(exact.status==='constructed_for_review'){
                         const a=result.proposal.audit,b=exact.proposal.audit;
                         const actual=new Map(b.ledgers.map(t=>[t.id,t.actual]));
                         const focus=new Set(requirements.map(t=>t.id));
@@ -348,17 +531,35 @@ export function constructCycle(input){
                             (contract.targets.find(x=>x.id===t.id)?.weight??1),0);
                         const rows=new Map(result.proposal.rows.map(r=>[r.optionId,r.sets]));
                         const next=new Map(exact.proposal.rows.map(r=>[r.optionId,r.sets]));
-                        if(a.workingSets===b.workingSets&&deficit(b)<=deficit(a)&&
+                        const comparable=policy.semanticPeakSlotRetry!==true||index===0||
+                            semanticComparable(exact.proposal.rows,b);
+                        if(comparable&&a.workingSets===b.workingSets&&deficit(b)<=deficit(a)&&
                             a.ledgers.every(t=>!focus.has(t.id)||actual.get(t.id)>=t.actual)&&
                             a.ledgers.every(t=>!t.id.startsWith('fatigue.')||actual.get(t.id)<=t.actual)&&
                             [...protectedIds].every(id=>(rows.get(id)??0)===(next.get(id)??0))&&
                             b.days.reduce((n,d)=>n+d.seconds,0)<=a.days.reduce((n,d)=>n+d.seconds,0)&&acceptablePeakSpread(a,b))
-                            result={...exact,evidence:{...exact.evidence,exactPeakSlotRetention:true}};
+                            {result={...exact,evidence:{...exact.evidence,exactPeakSlotRetention:true}};break;}
                     }
                 }
             }
             if(result.status!=='constructed_for_review')
                 return fail('WEEK_CONSTRUCTION_REFUSED',{...where,result},completed);
+            // Semantic automatic phase renewal must not publish a taper
+            // that its own exact exit-evidence policy will later reject.
+            // This guard is scoped to the reviewed semantic phase search;
+            // older finite and nonsemantic construction contracts are intact.
+            if(peakContinuity&&policy.semanticPeakSlotRetry===true&&index>0&&prior.size){
+                const rows=result.proposal.rows;
+                const familiar=rows.filter(r=>identityMatches(currentOptions.get(r.optionId)));
+                const familiarSets=familiar.reduce((n,r)=>n+r.sets,0);
+                const total=result.proposal.audit.workingSets;
+                if(!semanticComparable(rows,result.proposal.audit))
+                    return fail('SEMANTIC_PEAK_TAPER_ROSTER_NOT_COMPARABLE',{...where,
+                        previousSlots:prior.size,currentSlots:rows.length,shared:familiar.length,
+                        familiarSets,currentSets:total,
+                        previousRows:[...prior.values()].map(o=>({id:o.id,dayId:o.dayId,exerciseId:o.exerciseId})),
+                        novelRows:rows.filter(r=>!identityMatches(currentOptions.get(r.optionId)))},completed);
+            }
             const sets=result.proposal.audit.workingSets;
             if(sets<policy.minimumWorkingSets||sets>policy.maximumWorkingSets)
                 return fail('WEEK_WORKING_SET_BOUND',{...where,sets,
@@ -398,6 +599,23 @@ export function constructCycle(input){
                 }
                 if(retained.size)return fail('RETAINED_REALIZATION_MISSING',where,completed);
             }
+            // Full exact maintenance/restoration reserves every source row.
+            // The realization sorter may put a valid authored pair later
+            // in the session. Retain the actual reviewed session sequence
+            // only after proving identical rows and group contracts. Never
+            // reorder a newly allocated or phase-changing roster this way.
+            if(input.retainExactMaintenancePredecessor===true&&protectedBaseline&&!source){
+                const exact=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+                for(const session of realized.sessions){
+                    const before=protectedBaseline.sessions.find(s=>s.dayId===session.dayId);
+                    const rows=new Map(session.exercises.map(e=>[e.slotId,e]));
+                    if(!before||rows.size!==session.exercises.length||rows.size!==before.exercises.length||
+                        before.exercises.some(e=>!exact(e,rows.get(e.slotId)))||
+                        !exact(before.executionGroups??[],session.executionGroups??[]))
+                        return fail('EXACT_MAINTENANCE_SESSION_ORDER_UNRESOLVED',{...where,dayId:session.dayId},completed);
+                    session.exercises=before.exercises.map(e=>rows.get(e.slotId));
+                }
+            }
             const selected=new Map(result.proposal.rows.map(row=>[row.optionId,currentOptions.get(row.optionId)]));
             const rosterChanges=rosterPredecessor===null?null:{
                 retained:[...selected.values()].filter(identityMatches).map(o=>o.id),
@@ -407,6 +625,7 @@ export function constructCycle(input){
                     return !after||after.exerciseId!==o.exerciseId||after.dayId!==o.dayId;
                 }).map(o=>o.id)
             };
+            if(blockRoster===null)blockRoster=new Map(result.proposal.audit.days.map(d=>[d.dayId,d.visits]));
             completed.push({...where,phase:block.phase,rows:result.proposal.rows,rosterChanges,
                 // Persist the reviewed limits separately from measured audit
                 // totals. Legacy weeks without provenance require review.
@@ -429,6 +648,7 @@ export function constructCycle(input){
             previousLedger=new Map(enhancements.audit.ledgers.map(t=>[t.id,t.actual]));
             previousDayOrder=thisOrder;
             previousVisits=selected;
+            if(alternating)parityVisits.set(index%2,selected);
             previousPhase=block.phase;
             if(block.phase!=='recovery')productiveBaseline={sets:predecessor,ledger:previousLedger};
         }

@@ -1,3 +1,4 @@
+import {validTemporaryRecoveryRoster} from './continuous-policy.mjs';
 // Logical rolling history. Archived blocks retain the exact original weeks;
 // no renumbering, aggregation, or deletion. A persistence adapter can later
 // store these immutable segments separately. This module performs no I/O.
@@ -42,10 +43,72 @@ export function validatePlanHistory(plan){
     // New decision metadata must point to its own immediate completed
     // source window. Historical plans without this metadata remain readable.
     const history=planWeekHistory(plan);
+    if(plan.preferences?.split==='upper_lower_alt'){
+        if(plan.continuous||archives.length||history.length<2||history.length%2||
+            history.some((w,i)=>w.blockId!==history[0].blockId||w.phase!=='hypertrophy_accumulation'||
+                w.sessions.length!==3||w.sessions.some((s,j)=>s.dayId!==history[0].sessions[j]?.dayId||
+                    s.intent!==(i%2?['lower','upper','lower']:['upper','lower','upper'])[j])))return false;
+    }
     for(const [i,w] of history.entries()){
+        const topology=w.renewedTopologyDecision;
+        if(topology!==undefined){
+            const prior=history.slice(i-2,i),initial=topology?.sourceBoundary==='initial_native',
+                layoutStart=topology?.sourceActiveFirstWeekId===undefined?null:history.findIndex(old=>old.id===topology.sourceActiveFirstWeekId);
+            if((layoutStart!==null&&(layoutStart<0||layoutStart>=i||i-layoutStart>ACTIVE_WEEK_LIMIT||
+                history[layoutStart].weekInBlock!==1||typeof topology.sourceHadArchivedBlocks!=='boolean'||
+                !/^[a-f0-9]{64}$/.test(topology.sourceHistoryLayoutFingerprint??'')))||
+                (layoutStart===null&&(topology?.sourceHadArchivedBlocks!==undefined||topology?.sourceHistoryLayoutFingerprint!==undefined)))return false;
+            if(!plan.continuous||i<(initial?2:3)||!topology||topology.policyVersion!=='renewed-topology-decision-v1'||
+                (topology.sourceBoundary!==undefined&&!initial)||w.weekInBlock!==1||
+                w.phase!=='hypertrophy_accumulation'||w.coachMaintenanceDecision||w.coachRecoveryDecision||w.coachPhaseDecision||w.futureIntentDecision||
+                !int(topology.sourcePlanRevision,1,plan.revision)||!int(topology.asOf,1,Number.MAX_SAFE_INTEGER)||
+                !/^[a-f0-9]{64}$/.test(topology.sourcePlanFingerprint??'')||!topology.sourcePreferences||!topology.sourceRecipe||!topology.choices||
+                !Array.isArray(topology.evidenceWeekIds)||topology.evidenceWeekIds.length!==2||
+                prior.some((p,j)=>p.id!==topology.evidenceWeekIds[j]||p.status!=='completed'||p.phase!==w.phase)||
+                (!initial&&prior.at(-1)?.coachMaintenanceDecision?.action!=='review_maintain_structure')||
+                (initial&&history.slice(0,i).some((old,j)=>old.blockId!==history[0].blockId||old.weekInBlock!==j+1||
+                    old.coachMaintenanceDecision||old.coachRecoveryDecision||old.coachPhaseDecision||old.futureIntentDecision||old.renewedTopologyDecision)))return false;
+        }
+        const maintenance=w.coachMaintenanceDecision;
+        if(maintenance!==undefined){
+            const bridge=maintenance?.action==='review_evidence_maintenance',prior=history.slice(i-(bridge?1:2),i);
+            const layoutStart=maintenance?.sourceActiveFirstWeekId===undefined?null:history.findIndex(p=>p.id===maintenance.sourceActiveFirstWeekId);
+            if((layoutStart!==null&&(layoutStart<0||layoutStart>=i||i-layoutStart>ACTIVE_WEEK_LIMIT||
+                    history[layoutStart].weekInBlock!==1||! /^[0-9a-f]{64}$/.test(maintenance.sourceHistoryLayoutFingerprint)))||
+                (layoutStart===null&&maintenance?.sourceHistoryLayoutFingerprint!==undefined))return false;
+            if(!plan.continuous||i<2||w.weekInBlock!==1||!maintenance||w.coachRecoveryDecision!==undefined||w.coachPhaseDecision!==undefined||
+                maintenance.policyVersion!=='coach-maintenance-decision-v1'||!['review_maintain_structure','review_evidence_maintenance'].includes(maintenance.action)||
+                (bridge&&(i<3||history[i-2].phase!=='recovery'||history[i-3].phase!==w.phase||
+                    prior[0]?.coachRecoveryDecision?.action!=='review_productive_restoration'||!prior[0]?.coachRecoveryDecision?.nativeReplay||
+                    !history[i-2].coachRecoveryDecision?.nativeReplay))||
+                !int(maintenance.asOf,1,Number.MAX_SAFE_INTEGER)||!int(maintenance.sourcePlanRevision,1,plan.revision)||
+                !/^[0-9a-f]{64}$/.test(maintenance.sourceRecipeFingerprint)||!/^[0-9a-f]{64}$/.test(maintenance.templateFingerprint)||
+                !Array.isArray(maintenance.evidenceWeekIds)||maintenance.evidenceWeekIds.length!==(bridge?1:2)||prior.length!==(bridge?1:2)||
+                prior.some((p,j)=>p.id!==maintenance.evidenceWeekIds[j]||p.status!=='completed'||p.phase!==w.phase)||
+                maintenance.sourceWeekId!==prior.at(-1).id||['peak','recovery'].includes(w.phase))return false;
+        }
         const recovery=w.coachRecoveryDecision;
         if(recovery!==undefined){
-            const prior=history.slice(i-2,i),restoring=recovery?.action==='review_productive_restoration';
+            const prior=history.slice(i-2,i),restoring=recovery?.action==='review_productive_restoration',native=recovery?.nativeReplay;
+            const layoutStart=native?.sourceActiveFirstWeekId===undefined?null:history.findIndex(p=>p.id===native.sourceActiveFirstWeekId);
+            if(native!==undefined&&(!native||!['review_recovery_week','review_productive_restoration'].includes(recovery.action)||
+                !['constraintsFingerprint,sourcePlanRevision,sourceRecipeFingerprint','constraintsFingerprint,sourceActiveFirstWeekId,sourceHistoryLayoutFingerprint,sourcePlanRevision,sourceRecipeFingerprint'].includes(Object.keys(native).sort().join(','))||
+                (layoutStart!==null&&(layoutStart<0||layoutStart>=i||i-layoutStart>ACTIVE_WEEK_LIMIT||
+                    history[layoutStart].weekInBlock!==1||! /^[0-9a-f]{64}$/.test(native.sourceHistoryLayoutFingerprint)))||
+                (layoutStart===null&&native.sourceHistoryLayoutFingerprint!==undefined)||
+                !int(native.sourcePlanRevision,1,plan.revision)||! /^[0-9a-f]{64}$/.test(native.sourceRecipeFingerprint)||
+                ! /^[0-9a-f]{64}$/.test(native.constraintsFingerprint)))return false;
+            if(recovery?.temporaryAccessoryOmissions!==undefined&&(!native||recovery.action!=='review_recovery_week'||
+                recovery.restoredTemporaryAccessoryOmissions!==undefined||
+                !validTemporaryRecoveryRoster(prior[1],w,recovery.temporaryAccessoryOmissions)))return false;
+            const omitted=prior[1]?.coachRecoveryDecision?.temporaryAccessoryOmissions;
+            if(recovery?.restoredTemporaryAccessoryOmissions!==undefined||restoring&&omitted!==undefined){
+                if(!native||!restoring||!Array.isArray(omitted)||
+                    JSON.stringify(recovery.restoredTemporaryAccessoryOmissions)!==JSON.stringify(omitted)||
+                    !validTemporaryRecoveryRoster(prior[0],prior[1],omitted)||
+                    JSON.stringify(w.sessions)!==JSON.stringify(prior[0].sessions)||
+                    w.audit?.workingSets!==prior[0].audit?.workingSets)return false;
+            }
             if(!plan.continuous||i<2||w.weekInBlock!==1||!recovery||w.coachPhaseDecision!==undefined||
                 recovery.policyVersion!=='coach-recovery-decision-v1'||!int(recovery.asOf,1,Number.MAX_SAFE_INTEGER)||
                 !['review_recovery_week','review_volume_reduction','review_productive_restoration'].includes(recovery.action)||
@@ -59,6 +122,10 @@ export function validatePlanHistory(plan){
         }
         const d=w.coachPhaseDecision;
         if(d===undefined)continue;
+        const native=d?.nativeReplay;
+        if(native!==undefined&&(!native||Object.keys(native).sort().join(',')!=='sourcePlanRevision,sourceRecipeFingerprint,templateFingerprint'||
+            !int(native.sourcePlanRevision,1,plan.revision)||! /^[0-9a-f]{64}$/.test(native.sourceRecipeFingerprint)||
+            ! /^[0-9a-f]{64}$/.test(native.templateFingerprint)))return false;
         const prior=history.slice(i-2,i);
         if(!plan.continuous||i<2||w.weekInBlock!==1||!d||
             d.policyVersion!=='coach-phase-decision-v1'||!int(d.asOf,1,Number.MAX_SAFE_INTEGER)||

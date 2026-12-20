@@ -1,0 +1,13 @@
+/* GENERATED from YouTablet.dc.html — do not edit. */
+.b-YouTablet .pi *{scrollbar-width:none}
+.b-YouTablet .pi *::-webkit-scrollbar{display:none}
+.b-YouTablet .pi main>*,.b-YouTablet .pi aside>*,.b-YouTablet .pi main>sc-if>*{flex-shrink:0}
+.b-YouTablet .pi{font-family:"Roboto Flex",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+.b-YouTablet .disp{font-weight:780;font-variation-settings:'wdth' 118,'wght' 780,'opsz' 96}
+.b-YouTablet .emph{font-weight:680;font-variation-settings:'wdth' 108,'wght' 680}
+.b-YouTablet .num{font-variant-numeric:tabular-nums}
+.b-YouTablet .pi button,.b-YouTablet .pi a{font:inherit;border:0;cursor:pointer;text-decoration:none;transition:all 350ms cubic-bezier(.3,1.4,.5,1)}
+.b-YouTablet .pi button:active,.b-YouTablet .pi a:active{transform:scale(.95)}
+.b-YouTablet .nav a{display:flex;flex-direction:column;align-items:center;gap:4px;font-size:12px;font-weight:600;color:var(--osv);flex:1}
+.b-YouTablet .nav .pill{width:56px;height:32px;border-radius:999px;display:flex;align-items:center;justify-content:center}
+.b-YouTablet .ov{font-size:12px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;color:var(--osv)}

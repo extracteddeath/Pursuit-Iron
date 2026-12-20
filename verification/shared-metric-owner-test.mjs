@@ -12,7 +12,7 @@ const view=(marker)=>{
   assert.ok(start>0 && end>start,'Missing screen boundary for '+marker);
   return app.slice(start,end);
 };
-const plan=view('PlanView'),progress=view('HistoryView'),profile=view('ProfileView');
+const plan=fs.readFileSync('modules/original-plan-view.js','utf8'),progress=view('HistoryView'),profile=view('ProfileView');
 const owner=primitives.slice(primitives.indexOf('export function UiMetric('),
   primitives.indexOf('export const UiAction = forwardRef(function UiAction('));
 assert.ok(owner.startsWith('export function UiMetric('),'One canonical metric owner');

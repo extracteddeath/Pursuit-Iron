@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {issueWorkout,reduceWorkout,restoreWorkout,workoutReceipts} from './session-runtime.mjs';
-import {reviewLiveAdjustment} from './live-adjustment.mjs';
+import {reviewLiveAdjustment,reviewAdaptiveRest,reviewWorkoutTuning,reviewWorkoutTuningAcceptance} from './live-adjustment.mjs';
 const identity=slotId=>({slotId,exerciseId:'cable_triceps',gymId:'gym-a',
     equipmentInstanceId:'cable-a',attachmentId:'rope'});
 const start=(overrides={})=>issueWorkout({workoutId:'live',planRevision:'p1',issuedAt:1000,
@@ -77,4 +77,105 @@ test('accepted advice remains explicit manual intent even if source is undone, a
     const receipt=workoutReceipts(s).receipts[0];
     assert.deepEqual(receipt.sets.map(r=>[r.position,r.status,r.load??null]),
         [[1,'skipped',null],[2,'performed',100],[3,'performed',95],[4,'skipped',null]]);
+});
+
+test('known prefilled RIR cannot drive live rep, weight or rest advice; explicit reports can',()=>{
+    const policy={enabled:true,adaptiveRest:true,role:'hypertrophy_isolation',method:'double',reps:[8,12],rir:2,
+        inventory:{kind:'grid',unit:'lb',minimum:5,maximum:200,increment:5}};
+    let s=complete(start({livePolicy:policy}),0,{...actual(8,2),rirSource:'prefilled'});
+    assert.equal(advice(s).status,'live_hold');
+    s=complete(s,1,{...actual(6,0),rirSource:'prefilled'});
+    assert.equal(advice(s).status,'live_hold');
+    assert.equal(reviewAdaptiveRest(s,'a',s.lastEventAt).status,'rest_hold');
+    let r=complete(start({livePolicy:policy}),0,{...actual(6,0),rirSource:'reported'});
+    r=complete(r,1,{...actual(6,0),rirSource:'reported'});
+    assert.equal(advice(r).reason,'suggest_load_reduction');
+    assert.equal(reviewAdaptiveRest(r,'a',r.lastEventAt).status,'rest_review');
+    const decision=advice(r);
+    const accepted=apply(r,'accept_live_advice',{rowId:r.rows[2].id,adviceId:decision.advice.id});
+    assert.deepEqual(restoreWorkout(accepted).state,accepted);
+});
+
+
+test('unversioned live advice history retains its original evidence and new sessions refuse known prefill',()=>{
+    const policy={enabled:true,adaptiveRest:true,role:'hypertrophy_isolation',method:'double',reps:[8,12],rir:2,
+        inventory:{kind:'grid',unit:'lb',minimum:5,maximum:200,increment:5}};
+    let s=start({livePolicy:policy});
+    assert.equal(s.issuance.effortEvidencePolicy,'reported-effort-v1');
+    const historic=structuredClone(s);delete historic.issuance.effortEvidencePolicy;
+    let old=restoreWorkout(historic).state;
+    old=complete(old,0,{...actual(6,0),rirSource:'prefilled'});
+    old=complete(old,1,{...actual(6,0),rirSource:'prefilled'});
+    const decision=advice(old);
+    assert.equal(decision.reason,'suggest_load_reduction');
+    old=apply(old,'accept_live_advice',{rowId:old.rows[2].id,adviceId:decision.advice.id});
+    assert.deepEqual(restoreWorkout(old).state,old);
+    s=complete(s,0,{...actual(6,0),rirSource:'prefilled'});
+    s=complete(s,1,{...actual(6,0),rirSource:'prefilled'});
+    assert.equal(advice(s).status,'live_hold');
+    assert.equal(reviewAdaptiveRest(s,'a',s.lastEventAt).status,'rest_hold');
+});
+
+
+test('portable tuning review binds both independent decisions to one immutable revision and logical clock',()=>{
+    const policy={enabled:true,adaptiveRest:true,role:'hypertrophy_isolation',method:'double',reps:[8,12],rir:2,
+        inventory:{kind:'grid',unit:'lb',minimum:5,maximum:200,increment:5}};
+    let s=complete(start({livePolicy:policy}),0,{...actual(),rirSource:'reported'});
+    s=complete(s,1,{...actual(),rirSource:'reported'});
+    const before=structuredClone(s),q={slotId:'a',expectedRevision:s.revision,asOf:s.lastEventAt};
+    const review=reviewWorkoutTuning(s,q);assert.equal(review.status,'workout_tuning_review');
+    assert.equal(review.live.reason,'suggest_load_reduction');assert.equal(review.rest.status,'rest_review');
+    assert.equal(review.effortEvidencePolicy,'reported-effort-v1');assert.equal(review.mayAutoApply,false);
+    assert.deepEqual(JSON.parse(JSON.stringify(review)),review);assert.deepEqual(s,before);
+    assert.equal(reviewWorkoutTuning(s,{...q,expectedRevision:s.revision-1}).reason,'WORKOUT_TUNING_VIEW_STALE');
+    assert.equal(reviewWorkoutTuning(s,{...q,asOf:s.lastEventAt-1}).reason,'WORKOUT_TUNING_CLOCK_REQUIRED');
+    assert.equal(reviewWorkoutTuning(s,{...q,slotId:'other'}).reason,'WORKOUT_TUNING_SLOT_REQUIRED');
+    const acceptanceInput={kind:'live',advice:review.live.advice,accepted:true,expectedRevision:s.revision,asOf:s.lastEventAt+1000,eventId:'portable-accept'};
+    const command=reviewWorkoutTuningAcceptance(s,acceptanceInput);
+    assert.equal(command.status,'workout_tuning_acceptance_ready');assert.equal(command.mayAutoApply,false);
+    assert.deepEqual(JSON.parse(JSON.stringify(command)),command);
+    assert.equal(reviewWorkoutTuningAcceptance(s,{...acceptanceInput,accepted:false}).reason,'EXACT_WORKOUT_ADVICE_APPROVAL_REQUIRED');
+    assert.equal(reviewWorkoutTuningAcceptance(s,{...acceptanceInput,advice:{...review.live.advice,to:{load:5,reps:8}}}).reason,'WORKOUT_ADVICE_STALE_OR_UNAVAILABLE');
+    const restInput={...acceptanceInput,kind:'rest',advice:review.rest.advice};
+    assert.equal(reviewWorkoutTuningAcceptance(s,{...restInput,asOf:s.timer.deadline}).reason,'WORKOUT_ADVICE_STALE_OR_UNAVAILABLE');
+    const restCommand=reviewWorkoutTuningAcceptance(s,restInput);
+    assert.equal(restCommand.status,'workout_tuning_acceptance_ready');
+    const rested=reduceWorkout(s,restCommand.event).state;
+    assert.equal(rested.timer.deadline,s.timer.deadline+30000);assert.deepEqual(rested.rows.map(r=>r.target),s.rows.map(r=>r.target));
+    assert.deepEqual(restoreWorkout(rested).state,rested);
+    const restUndo={...ev(rested,'undo_rest_advice',{approved:true,sourceEventId:restCommand.event.id}),at:s.timer.deadline+1000};
+    assert.equal(reduceWorkout(rested,{...restUndo,approved:false}).reason,'TUNING_UNDO_REQUIRES_LATEST_CHANGE');
+    assert.equal(reduceWorkout(rested,{...restUndo,sourceEventId:'wrong'}).reason,'TUNING_UNDO_REQUIRES_LATEST_CHANGE');
+    const restUndone=reduceWorkout(rested,restUndo);
+    assert.equal(restUndone.status,'session_ready',JSON.stringify(restUndone));
+    assert.deepEqual(restUndone.state.rows,s.rows);
+    assert.deepEqual(restUndone.state.timer,s.timer);
+    assert.ok(restUndone.state.timer.deadline<restUndone.state.lastEventAt,'no elapsed rest is added back');
+    assert.deepEqual(restUndone.state.issuance,s.issuance);
+    assert.deepEqual(restoreWorkout(restUndone.state).state,restUndone.state);
+    assert.equal(reduceWorkout(restUndone.state,restUndo).reason,'ALREADY_APPLIED');
+    const restLogged=complete(rested,2,actual(8,2));
+    assert.equal(reduceWorkout(restLogged,ev(restLogged,'undo_rest_advice',{approved:true,sourceEventId:restCommand.event.id})).reason,'TUNING_UNDO_REQUIRES_LATEST_CHANGE');
+    console.log('M3E_REST_ADVICE_UNDO',JSON.stringify({explicit:true,wrongSourceRefused:true,exactRows:true,exactDeadline:true,elapsedPreserved:true,issuance:true,coldReplay:true,duplicateSafe:true,loggedRefused:true}));
+    const accepted=reduceWorkout(s,command.event).state;
+    assert.ok(accepted);assert.equal(accepted.rows[2].target.load,95);
+    const undo=ev(accepted,'undo_live_advice',{approved:true,sourceEventId:command.event.id});
+    const refused=reduceWorkout(accepted,{...undo,approved:false});
+    assert.equal(refused.reason,'TUNING_UNDO_REQUIRES_LATEST_CHANGE');
+    const undone=reduceWorkout(accepted,undo);
+    assert.equal(undone.status,'session_ready',JSON.stringify(undone));
+    assert.deepEqual(undone.state.rows,s.rows);assert.deepEqual(undone.state.timer,s.timer);
+    assert.deepEqual(undone.state.issuance,s.issuance);assert.deepEqual(restoreWorkout(undone.state).state,undone.state);
+    assert.equal(reduceWorkout(undone.state,undo).reason,'ALREADY_APPLIED');
+    const logged=complete(accepted,2,actual(8,2,95));
+    assert.equal(reduceWorkout(logged,ev(logged,'undo_live_advice',{approved:true,sourceEventId:command.event.id})).reason,'TUNING_UNDO_REQUIRES_LATEST_CHANGE');
+    console.log('M3E_TUNING_UNDO',JSON.stringify({exactRows:true,timer:true,issuance:true,coldReplay:true,explicit:true,duplicateSafe:true,loggedRefused:true}));
+    assert.equal(reviewWorkoutTuningAcceptance(accepted,acceptanceInput).reason,'WORKOUT_TUNING_VIEW_STALE');
+    assert.deepEqual(s,before);
+    console.log('M3E_PORTABLE_TUNING_ACCEPTANCE',JSON.stringify({explicit:true,forgeryRefused:true,expiredRestRefused:true,independentRest:true,independentLoad:true,serializable:true,staleRefused:true,coldReplay:true,immutable:true}));
+    assert.equal(reviewWorkoutTuning(accepted,q).reason,'WORKOUT_TUNING_VIEW_STALE');
+    const fresh=reviewWorkoutTuning(accepted,{...q,expectedRevision:accepted.revision,asOf:accepted.lastEventAt});
+    assert.equal(fresh.live.status,'live_hold');assert.equal(fresh.rest.status,'rest_hold');
+    assert.deepEqual(restoreWorkout(accepted).state,accepted);
+    console.log('M3E_PORTABLE_TUNING_FRAME',JSON.stringify({exactRevision:true,logicalClock:true,scope:true,serializable:true,reviewOnly:true,staleRefused:true,independentChoices:true,coldReplay:true}));
 });

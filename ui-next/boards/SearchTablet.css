@@ -1,0 +1,23 @@
+/* GENERATED from SearchTablet.dc.html — do not edit. */
+.b-SearchTablet .pi *{scrollbar-width:none}
+.b-SearchTablet .pi *::-webkit-scrollbar{display:none}
+.b-SearchTablet .pi main>*,.b-SearchTablet .pi aside>*,.b-SearchTablet .pi main>sc-if>*{flex-shrink:0}
+.b-SearchTablet .pi{font-family:"Roboto Flex",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+.b-SearchTablet .disp{font-weight:780;font-variation-settings:'wdth' 118,'wght' 780,'opsz' 96}
+.b-SearchTablet .emph{font-weight:680;font-variation-settings:'wdth' 108,'wght' 680}
+.b-SearchTablet .num{font-variant-numeric:tabular-nums}
+.b-SearchTablet .pi button,.b-SearchTablet .pi a,.b-SearchTablet .pi input,.b-SearchTablet .pi textarea{font:inherit;border:0;cursor:pointer;text-decoration:none;transition:all 320ms cubic-bezier(.3,1.4,.5,1)}
+.b-SearchTablet .pi input,.b-SearchTablet .pi textarea{cursor:text;outline:none}
+.b-SearchTablet .pi button:active,.b-SearchTablet .pi a:active{transform:scale(.96)}
+.b-SearchTablet .ov{font-size:12px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;color:var(--osv)}
+.b-SearchTablet .grp{display:flex;flex-direction:column;gap:2px}
+.b-SearchTablet .grp>*{background:var(--scl);border-radius:8px}
+.b-SearchTablet .grp>:first-child{border-top-left-radius:24px;border-top-right-radius:24px}
+.b-SearchTablet .grp>:last-child{border-bottom-left-radius:24px;border-bottom-right-radius:24px}
+.b-SearchTablet .li{display:flex;align-items:center;gap:16px;min-height:64px;padding:10px 16px;color:var(--os);background:transparent;width:100%;text-align:left;box-sizing:border-box}
+.b-SearchTablet .grp>.li{background:var(--scl)}
+.b-SearchTablet .li:hover,.b-SearchTablet .grp>.li:hover{background:var(--sch)}
+.b-SearchTablet .sec{display:flex;flex-direction:column;gap:12px}
+.b-SearchTablet .fab{position:absolute;right:16px;bottom:24px;height:56px;padding:0 20px 0 16px;border-radius:18px;background:var(--pc);color:var(--opc);display:flex;align-items:center;gap:10px;font-size:15px;font-weight:700;box-shadow:0 4px 12px rgba(0,0,0,.18)}
+.b-SearchTablet .fld{height:48px;border-radius:14px;background:var(--sch);color:var(--os);padding:0 14px;font-size:16px;box-sizing:border-box}
+@media (prefers-reduced-motion:reduce){.b-SearchTablet .pi *{animation:none!important;transition:none!important}}

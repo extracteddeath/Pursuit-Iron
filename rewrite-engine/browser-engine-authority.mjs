@@ -4,6 +4,7 @@ import {verifyLibraryMaterialization,verifyInitialTransferAssemblyReceipt} from 
 import {legacyAdvancedContext} from './legacy-advanced-progression.mjs';
 import {validContinuous} from './continuous-policy.mjs';
 import {planWeekHistory} from './continuous-history.mjs';
+import {resolveExactCatalogRevision} from './catalog-revision.mjs';
 
 const key=s=>typeof s==='string'&&s.length>0&&s.length<=160;
 const hex=s=>typeof s==='string'&&/^[0-9a-f]{64}$/.test(s);
@@ -124,11 +125,18 @@ async function continuousSourceCapability(workspace,{checkInitial=false}={}){
     const records=stage.batch.results.filter(r=>r.continuousRehearsal===true),sources=[];
     if(!records.length)return null;
     const {EXERCISES:catalog}=await import('../modules/next-engine/exercise-db.js');
-    const catalogFingerprint=await fingerprint(catalog);
+    let catalogFingerprint=null;
     for(const r of records){
         const q=r.candidate,p=q?.plan,b=q?.renewalConstraintReview,weeks=p?.weeks;
         const queued=q?.mode==='auto_coach',queue=q?.queuedRenewalReview;
         const productive=weeks?.findLast(w=>!['recovery','peak'].includes(w.phase));
+        // Migrated source review and renewal retain the exact original full
+        // catalog. A known append-only revision is compatible only when the
+        // complete archived fingerprint resolves; never accept an arbitrary
+        // subset or a changed definition. All sources share one catalog.
+        if(!await resolveExactCatalogRevision(catalog,b?.catalogFingerprint,fingerprint)||
+            (catalogFingerprint!==null&&catalogFingerprint!==b.catalogFingerprint))return null;
+        catalogFingerprint=b.catalogFingerprint;
         if(r.status!=='suffix_reviewed'||r.continuousRequest?.acceptInactiveSourceArchive!==true||
             !validContinuous(p?.continuous)||!['endless','auto_coach'].includes(q?.mode)||
             p.continuous.preset!==(queued?'auto_coach':'guided')||

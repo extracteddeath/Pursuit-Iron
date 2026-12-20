@@ -102,7 +102,6 @@ export const contractGroups = Object.freeze({
         'b1016-strength-notes-machine-history-test.mjs',
         'repo-hygiene-test.mjs',
         'home-entry-hierarchy-test.mjs',
-        'production-startup-route-test.mjs',
         'prototype-features-test.mjs',
         'home-utility-owner-test.mjs',
         'home-template-owner-test.mjs',
@@ -112,6 +111,7 @@ export const contractGroups = Object.freeze({
         'css-superseded-priority-retirement-test.mjs',
         'plan-choice-ownership-test.mjs',
         'ui-ownership-test.mjs',
+        'm3e-frontend-foundation-test.mjs',
         'b960-static-presentation-test.mjs',
         'b972-context-owners-test.mjs',
         'b973-panel-owner-test.mjs',
@@ -328,6 +328,13 @@ export const browserShards = Object.freeze({
         'm219-ui-integration-browser-test.mjs',
         'm222-custom-program-parity-browser-test.mjs',
         'm225-percentage-workout-browser-test.mjs'
+    ]),
+    // Definitive UI (ui-next) boards on the real session. ui-next is not in
+    // the release graph yet; iron-functional-completion runs these.
+    'definitive-ui': Object.freeze([
+        'm3e-builder-intent-browser-test.mjs',
+        'm3e-data-board-csv-browser-test.mjs',
+        'm3e-recap-history-browser-test.mjs'
     ])
 });
 

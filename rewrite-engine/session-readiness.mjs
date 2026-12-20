@@ -1,4 +1,5 @@
-import {restoreWorkout} from './session-runtime.mjs';
+import {restoreWorkout,workoutExerciseBySlot} from './session-runtime.mjs';
+import {validLiveCustomSnapshot} from './custom-exercise-catalog.mjs';
 
 // Readiness advice from actual elapsed time and replayed work, not from
 // scheduled weekdays. Catalog stress points are planning heuristics, not
@@ -65,7 +66,13 @@ export function reviewSessionReadiness({session,catalog,finishedWorkouts=[],coac
             return fail('READINESS_HISTORY_REPLAY_FAILED',snapshot.workoutId);
         const rows=replay.state.rows.filter(r=>['working','extension'].includes(r.kind)&&r.status==='performed');
         for(const row of rows){
-            const ex=defs.get(row.identity.exerciseId);
+            // Historical personal movements carry their own immutable
+            // issued definition. A renamed/archived or absent current
+            // catalog entry must never change its historical stress.
+            const personal=row.identity.exerciseId.startsWith('custom:');
+            const issued=personal?workoutExerciseBySlot(replay.state,row.identity.slotId):null;
+            const ex=personal?(validLiveCustomSnapshot(issued?.customCatalog,row.identity.exerciseId)?issued.customCatalog.entry:null):
+                defs.get(row.identity.exerciseId);
             if(!ex?.muscles||budgets.some(b=>points(ex,b.dimension)===null)||muscleBudgets.some(b=>credit(ex,b)===null))
                 return fail('READINESS_CATALOG_METADATA_REQUIRED',row.identity.exerciseId);
             if(!int(row.completedAt,1,snapshot.finishedAt))return fail('INVALID_ACTUAL_SET_TIME',row.id);

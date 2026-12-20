@@ -1,0 +1,33 @@
+name: M3E focused prototype engine contracts
+on:
+  push:
+    branches:
+      - draft/m3e-numeric-history-after-b926
+    paths:
+      - 'rewrite-engine/**'
+      - 'ci/m3e-focused-runner.mjs'
+      - 'ci/m3e-milestone.json'
+      - '.github/workflows/m3e-focused-prototype-engine-contracts.yml'
+permissions:
+  contents: read
+# Distinct commits retain their own evidence. Never cancel an older run.
+concurrency:
+  group: m3e-focused-contracts-${{ github.sha }}
+  cancel-in-progress: false
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Exact changed-file selection and independent focused evidence
+        env:
+          M3E_BEFORE: ${{ github.event.before }}
+        run: node ci/m3e-focused-runner.mjs

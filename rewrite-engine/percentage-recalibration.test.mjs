@@ -118,6 +118,10 @@ test('recalibrated completed block can carry its reduced reference into next blo
     const r=await reviewPlanOperation(w,op(w));
     const a=await applyPlanOperation(w,r,{accepted:true,fingerprint:r.approvalFingerprint});
     assert.equal(a.status,'operation_applied_for_persistence',JSON.stringify(a));w=a.workspace;
+    let insufficient=structuredClone(w);
+    for(let i=1;i<4;i++){const s=issue(insufficient,i);assert.equal(s.status,'training_ready',JSON.stringify(s));insufficient=finish(s.workspace,i,'normal');}
+    const weakRequest=recoverOp(insufficient,220,4).trainingMax;
+    assert.equal(reviewTrainingMax({workspace:insufficient,plan:insufficient.plans[0],request:weakRequest}).reason,'RECOVERY_OPENING_CAPACITY_REQUIRED');
     for(let i=1;i<4;i++){const s=issue(w,i);assert.equal(s.status,'training_ready',JSON.stringify(s));w=finish(s.workspace,i,i===2?'strong':'normal');}
     const req=recoverOp(w,225,4).trainingMax;
     assert.equal(reviewTrainingMax({workspace:w,plan:w.plans[0],request:req}).reason,'RECOVERY_BOUNDED_BASIS_REQUIRED');

@@ -1,0 +1,11 @@
+/* GENERATED from ReviewTablet.dc.html — do not edit. */
+.b-ReviewTablet .pi *{scrollbar-width:none}
+.b-ReviewTablet .pi *::-webkit-scrollbar{display:none}
+.b-ReviewTablet .pi main>*,.b-ReviewTablet .pi aside>*,.b-ReviewTablet .pi main>sc-if>*{flex-shrink:0}
+.b-ReviewTablet .pi{font-family:"Roboto Flex",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+.b-ReviewTablet .disp{font-weight:780;font-variation-settings:'wdth' 118,'wght' 780,'opsz' 96}
+.b-ReviewTablet .emph{font-weight:680;font-variation-settings:'wdth' 108,'wght' 680}
+.b-ReviewTablet .num{font-variant-numeric:tabular-nums}
+.b-ReviewTablet .pi button,.b-ReviewTablet .pi a{font:inherit;border:0;cursor:pointer;text-decoration:none;transition:all 350ms cubic-bezier(.3,1.6,.5,1)}
+.b-ReviewTablet .pi button:active,.b-ReviewTablet .pi a:active{transform:scale(.94)}
+.b-ReviewTablet .ov{font-size:12px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;color:var(--osv)}

@@ -1,5 +1,5 @@
 import {fingerprint} from './plan-operations.mjs';
-import {restoreWorkout} from './session-runtime.mjs';
+import {restoreWorkout,workoutExercises} from './session-runtime.mjs';
 
 // Preserve incumbent region vocabulary and severity choices. These are
 // athlete-reported training restrictions, not medical interpretations.
@@ -98,7 +98,7 @@ export function reviewInjuryRestrictions(workspace,exerciseParts){
     const replay=restoreWorkout(workspace?.activeWorkout);
     if(replay.status!=='session_ready'||replay.state.status!=='active')return fail('ACTIVE_WORKOUT_REQUIRED');
     const state=replay.state,slots=[],unknownExerciseIds=[];
-    for(const e of state.issuance.exercises){
+    for(const e of workoutExercises(state)){
         const {slotId,exerciseId}=e.identity,parts=Object.hasOwn(exerciseParts,exerciseId)?exerciseParts[exerciseId]:null;
         if(!parts){unknownExerciseIds.push(exerciseId);continue;}
         const matches=journal.active.filter(x=>(INJURY_REGIONS[x.report.region]??[x.report.part]).some(p=>parts.includes(p)));

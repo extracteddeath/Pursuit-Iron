@@ -29,12 +29,13 @@ const additional={
 function compileAdditional({scheme,tier,blockId,week,weeks,phase,dayType,stage}){
     const spec=Object.hasOwn(additional,scheme)?additional[scheme]:null;
     if(!spec||!key(blockId)||!int(weeks,1,12)||!int(week,1,weeks)||
-        !['t1','t2'].includes(tier)||(tier==='t2'&&!spec.t2)||
+        !['t1','t2'].includes(tier)||(tier==='t2'&&!spec.t2&&!(scheme==='gzclp'&&stage!==undefined))||
         (scheme==='gvt'?!['hypertrophy_accumulation','mixed_accumulation'].includes(phase):
             !['strength_accumulation','intensification','mixed_accumulation'].includes(phase))||
         (scheme==='texas'?(!Object.hasOwn(spec.days,dayType)||tier!=='t1'):dayType!==undefined))return null;
-    if(stage!==undefined&&(scheme!=='gzclp'||tier!=='t1'||weeks!==1||!int(stage,1,3)))return null;
-    const staged=stage===undefined?null:Array.from({length:[5,6,10][stage-1]},(_,i)=>[1000,4-stage,i===[5,6,10][stage-1]-1]);
+    if(stage!==undefined&&(scheme!=='gzclp'||weeks!==1||!int(stage,1,3)))return null;
+    const staged=stage===undefined?null:tier==='t2'?Array.from({length:3},()=>[1000,[10,8,6][stage-1]]):
+        Array.from({length:[5,6,10][stage-1]},(_,i)=>[1000,4-stage,i===[5,6,10][stage-1]-1]);
     const table=staged??(tier==='t2'?spec.t2:spec.days?spec.days[dayType]:spec.waves?spec.waves[(week-1)%spec.waves.length]:spec.rows);
     return {policyVersion:stage===undefined?'percentage-prescription-v2':'percentage-prescription-v3',scheme,tier,blockId,week,weeks,phase,
         ...(stage!==undefined?{stage}:{}),
@@ -61,6 +62,12 @@ export function validPercentagePrescription(p){
     const expected=compilePercentagePrescription(p);
     return !!expected&&JSON.stringify(expected)===JSON.stringify(p);
 }
+// A late-entry basis is limited to an explicitly omitted week-one exposure.
+export function validPercentageLateEntry(entry,protocol){
+    return !!entry&&Object.keys(entry).sort().join(',')==='fromWeek,omissionEventId,omittedWorkoutId,policyVersion'&&
+        entry.policyVersion==='percentage-late-entry-v1'&&entry.fromWeek===2&&key(entry.omittedWorkoutId)&&key(entry.omissionEventId)&&
+        ['rippler','jt'].includes(protocol?.scheme)&&protocol.weeks>=2&&protocol.basisKind==='training_max';
+}
 // Basis is explicit athlete approval for exact plan/block/lift/equipment.
 // It is not automatically inferred from e1RM or rounded to a stock plate.
 // A later session cannot silently change the block's basis.
@@ -71,8 +78,13 @@ export function reviewProtocolLoads({protocol,basis,identity,planId,inventory,hi
         basis.kind!==protocol.basisKind||!same(basis.identity,identity)||!key(basis.revision)||
         !int(basis.approvedAt,1,asOf)||!loadHundredths(basis.load))
         return fail('EXACT_APPROVED_TRAINING_MAX_REQUIRED');
-    const timeline=basisHistory??[{fromWeek:1,basis}];
-    if(!Array.isArray(timeline)||!timeline.length||timeline[0].fromWeek!==1||
+    const late= (basisHistory?.[0]?.basis??basis).discovery?.lateEntry;
+    if(late!==undefined&&(!validPercentageLateEntry(late,protocol)||protocol.week<late.fromWeek||
+        (basisHistory?.[0]?.basis??basis).discovery.policyVersion!=='same-workout-percentage-v1'))
+        return fail('INVALID_PERCENTAGE_LATE_ENTRY');
+    const firstWeek=late?.fromWeek??1;
+    const timeline=basisHistory??[{fromWeek:firstWeek,basis}];
+    if(!Array.isArray(timeline)||!timeline.length||timeline[0].fromWeek!==firstWeek||
         timeline.some((x,i)=>!x?.basis||!int(x.fromWeek,1,protocol.weeks)||
             (i>0&&(x.fromWeek<=timeline[i-1].fromWeek||!key(x.receiptId)))||
             x.basis.planId!==planId||x.basis.blockId!==protocol.blockId||!same(x.basis.identity,identity)||
@@ -88,10 +100,10 @@ export function reviewProtocolLoads({protocol,basis,identity,planId,inventory,hi
         return fail('PERCENTAGE_BASIS_OR_HISTORY_CHANGED');
     const ordered=[...matching].sort((a,b)=>a.percentageProtocol.week-b.percentageProtocol.week);
     if(new Set(matching.map(r=>r.receiptId)).size!==matching.length||
-        ordered.some((r,i)=>r.percentageProtocol.week!==i+1||i>0&&r.completedAt<=ordered[i-1].completedAt))
+        ordered.some((r,i)=>r.percentageProtocol.week!==i+firstWeek||i>0&&r.completedAt<=ordered[i-1].completedAt))
         return fail('PERCENTAGE_HISTORY_SEQUENCE_REVIEW_REQUIRED');
     const latest=ordered.at(-1);
-    if(requireHistory&&ordered.length!==protocol.week-1)return fail('PERCENTAGE_HISTORY_SEQUENCE_REVIEW_REQUIRED');
+    if(requireHistory&&ordered.length!==protocol.week-firstWeek)return fail('PERCENTAGE_HISTORY_SEQUENCE_REVIEW_REQUIRED');
     const acknowledged=latest&&timeline.some(x=>x.fromWeek===protocol.week&&x.receiptId===latest.receiptId);
     if(latest&&!acknowledged&&(latest.percentageProtocol.week!==protocol.week-1||
         !Array.isArray(latest.sets)||latest.sets.length!==latest.percentageProtocol.rows.length||

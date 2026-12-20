@@ -18,10 +18,15 @@ function normalize(input){
         !integer(input.targets.length,1,100)||!integer(input.options.length,1,600))
         return null;
     if(input.capacityWorkingSetCap!==undefined&&!integer(input.capacityWorkingSetCap,0,600))return null;
+    if(input.workingSetFloor!==undefined&&!integer(input.workingSetFloor,1,3600))return null;
+    if(input.rosterFirst!==undefined&&input.rosterFirst!==true)return null;
     const days=input.days.map(d=>d&&({
         id:d.id,maximumSeconds:d.maximumSeconds,overheadSeconds:d.overheadSeconds,
         minVisits:d.minVisits??0,maxVisits:d.maxVisits,maxBarbellVisits:d.maxBarbellVisits,
-        balanceWorkload:d.balanceWorkload===true
+        balanceWorkload:d.balanceWorkload===true,spreadWorkload:d.spreadWorkload===true,
+        minCompoundVisits:Number.isInteger(d.minCompoundVisits)?d.minCompoundVisits:0,
+        coverMuscles:Array.isArray(d.coverMuscles)?d.coverMuscles.filter(m=>typeof m==='string'):[],
+        minimumSeconds:Number.isInteger(d.minimumSeconds)&&d.minimumSeconds>0?Math.min(d.minimumSeconds,d.maximumSeconds):0
     }));
     const targets=input.targets.map(t=>t&&({
         id:t.id,min:t.min,preferred:t.preferred,max:t.max,weight:t.weight
@@ -38,7 +43,7 @@ function normalize(input){
     const options=[];
     for(const o of input.options){
         if(!o||!id(o.id)||!id(o.exerciseId)||!dayIds.has(o.dayId)||
-            typeof o.barbell!=='boolean'||(o.exclusiveGroup!==undefined&&!id(o.exclusiveGroup))||
+            typeof o.barbell!=='boolean'||(o.exclusiveGroup!==undefined&&!id(o.exclusiveGroup))||(o.pairedGroup!==undefined&&!id(o.pairedGroup))||
             (o.preference!==undefined&&!integer(o.preference,0,10000))||
             (o.retained!==undefined&&typeof o.retained!=='boolean')||
             (o.balanceProtected!==undefined&&typeof o.balanceProtected!=='boolean')||
@@ -55,8 +60,8 @@ function normalize(input){
         if(extensionCredits.some(([key,v])=>!targetIds.has(key)||!key.startsWith('fatigue.')||!integer(v,0,10000)))return null;
         options.push({id:o.id,exerciseId:o.exerciseId,dayId:o.dayId,barbell:o.barbell,
             minimumVisitSets:o.minimumVisitSets,maximumSets:o.maximumSets,
-            requiredSets:o.requiredSets,exclusiveGroup:o.exclusiveGroup,preference:o.preference??0,retained:o.retained===true,balanceProtected:o.balanceProtected===true,
-            balanceContext:o.balanceContext??null,setupSeconds:o.setupSeconds,
+            requiredSets:o.requiredSets,exclusiveGroup:o.exclusiveGroup,...(o.pairedGroup!==undefined?{pairedGroup:o.pairedGroup}:{}),...(o.fillOnly===true?{fillOnly:true}:{}),preference:o.preference??0,retained:o.retained===true,balanceProtected:o.balanceProtected===true,
+            balanceOnly:o.balanceOnly===true,compound:o.compound===true,covers:Array.isArray(o.covers)?o.covers.filter(m=>typeof m==='string'):[],balanceContext:o.balanceContext??null,setupSeconds:o.setupSeconds,
             activeSeconds:o.activeSeconds,restSeconds:o.restSeconds,credits:entries,
             extensionSeconds:o.extensionSeconds??0,extensionCredits});
     }
@@ -212,6 +217,21 @@ export function constructWeek(input){
         attempts.push(efficient.evidence);
         if(efficient.status==='constructed_for_review')return balanceWorkload(input,model,withEvidence({...efficient,
             evidence:{...efficient.evidence,minimumGainPolicy:'time_density_v1'}}));
+    }
+    // A week that cannot meet its floors with one compound per movement
+    // family may take a second compound of a distinct line (an incline
+    // beside a flat press, a lat row beside an upper-back row) on a long
+    // Builder day, before refusing. Every bound and the audit are unchanged.
+    if(!model.pairAll&&model.options.some(o=>o.pairedGroup&&o.credits.some(([k])=>missing.includes(k)))){
+        const pairedModel={...model,pairAll:true},reserve=model.days.some(d=>d.minVisits>0);
+        let focus=missing;
+        for(const boost of [1,16,64]){
+            const next=constructCandidate(input,pairedModel,boost===1?new Map():new Map(focus.map(id=>[id,boost])),reserve);
+            attempts.push(next.evidence);
+            if(next.status==='constructed_for_review')return balanceWorkload(input,model,withEvidence({...next,
+                evidence:{...next.evidence,pairedCompounds:true}}));
+            focus=[...new Set([...focus,...(next.evidence.unmet??[]).map(t=>t.id)])].sort(order);
+        }
     }
     const failed=withEvidence(first);
     return bestDiagnostic?{...failed,evidence:{...failed.evidence,
@@ -404,12 +424,16 @@ function balanceWorkload(input,model,result){
         const key=JSON.stringify([o.exerciseId,o.credits.filter(([id])=>!windowCaps.has(id)),o.balanceContext]);
         const group=groups.get(key)??[];group.push(o);groups.set(key,group);
     }
+    const spread=days.every(d=>d.spreadWorkload);
     const counts=new Map(result.proposal.rows.map(r=>[r.optionId,r.sets]));
     const n=o=>counts.get(o.id)??0;
     const states=new Map(days.map(d=>[d.id,{...d,seconds:result.proposal.audit.days.find(a=>a.dayId===d.id).seconds,
         active:new Set(options.filter(o=>o.dayId===d.id&&n(o)>0).map(o=>o.id))}]));
     const byId=new Map(options.map(o=>[o.id,o]));
-    const score=(d,seconds)=>((seconds-d.overheadSeconds)/Math.max(1,d.maximumSeconds-d.overheadSeconds))**2;
+    // Normalize working sets to a 24-set reference alongside clock use.
+    // This is a ranking weight, never a volume floor or ceiling.
+    const score=(d,seconds,delta=0)=>(spread?((d.sets+delta)/24)**2:0)+((seconds-d.overheadSeconds)/Math.max(1,d.maximumSeconds-d.overheadSeconds))**2;
+    for(const d of states.values())d.sets=sum([...d.active].map(id=>counts.get(id)));
     const start=result.proposal.audit.days.map(d=>d.seconds);
     let moves=0;
     for(;moves<32;moves++){
@@ -437,7 +461,7 @@ function balanceWorkload(input,model,result){
                     // A split may introduce setup time; do not increase total
                     // session time. Prefer moves preserving previous visit IDs.
                     if(s+t>source.seconds+dest.seconds)continue;
-                    const gain=score(source,source.seconds)+score(dest,dest.seconds)-score(source,s)-score(dest,t);
+                    const gain=score(source,source.seconds)+score(dest,dest.seconds)-score(source,s,-k)-score(dest,t,k);
                     if(gain<=1e-9)continue;
                     const churn=(!after&&from.retained?1:0)+(!b?1:0);
                     if(!best||gain>best.gain+1e-9||(Math.abs(gain-best.gain)<=1e-9&&churn<best.churn))
@@ -450,7 +474,7 @@ function balanceWorkload(input,model,result){
         for(const [id,delta] of windowDelta)windowActual.set(id,windowActual.get(id)+delta*k);
         counts.set(from.id,after);counts.set(to.id,next);
         if(!after)source.active.delete(from.id);dest.active.add(to.id);
-        source.seconds=s;dest.seconds=t;
+        source.seconds=s;dest.seconds=t;source.sets-=k;dest.sets+=k;
     }
     if(!moves)return result;
     const rows=options.filter(o=>n(o)>0).map(o=>({optionId:o.id,sets:n(o)}));
@@ -471,17 +495,26 @@ function constructCandidate(input,model,emphasis,reserveDays=false,onStranded,ti
     for(const pair of pairs)if(pair.schedule)
         fixedSavings.set(pair.dayId,fixedSavings.get(pair.dayId)+pair.schedule.savedSeconds);
     const counts=new Map(options.map(o=>[o.id,0]));
-    const dayState=new Map(days.map(d=>[d.id,{...d,seconds:d.overheadSeconds-fixedSavings.get(d.id),visits:0,barbellVisits:0,groups:new Set()}]));
+    const dayState=new Map(days.map(d=>[d.id,{...d,seconds:d.overheadSeconds-fixedSavings.get(d.id),visits:0,barbellVisits:0,compounds:0,covered:new Set(),groups:new Set()}]));
     const dose=new Map(targets.map(t=>[t.id,0]));
     const targetById=new Map(targets.map(t=>[t.id,t]));
     let candidatesChecked=0,awards=0,workingSets=0;
+    const family=o=>o.exclusiveGroup==='spread_shoulder_flexion'&&days.every(d=>d.spreadWorkload)?'vertical_press':o.exclusiveGroup;
+    // The session-range fill may add a second compound of a distinct line
+    // (pairedGroup); every earlier step keeps one per movement family.
+    let filling=false;
+    const pairAll=model.pairAll===true;
+    const group=o=>(filling||pairAll)&&o.pairedGroup?o.pairedGroup:family(o);
+    const usedDays=new Map();
     function trial(o,n){
+        if(o.balanceOnly&&!o.requiredSets)return null;
+        if(o.fillOnly&&!filling&&!pairAll)return null;
         const before=counts.get(o.id),after=before+n,d=dayState.get(o.dayId);
         if(after>o.maximumSets||(before===0&&after<o.minimumVisitSets)||
             (input.capacityWorkingSetCap!==undefined&&workingSets+n>input.capacityWorkingSetCap))return null;
         const extra=cost(o,after)-cost(o,before);
         if(d.seconds+extra>d.maximumSeconds||
-            (before===0&&(d.visits>=d.maxVisits||(o.exclusiveGroup&&d.groups.has(o.exclusiveGroup))||
+            (before===0&&(d.visits>=d.maxVisits||(o.exclusiveGroup&&d.groups.has(group(o)))||
                 (o.barbell&&d.barbellVisits>=d.maxBarbellVisits))))return null;
         let minimumGain=0,preferredGain=0;
         for(const [key,credit] of o.credits){
@@ -504,11 +537,17 @@ function constructCandidate(input,model,emphasis,reserveDays=false,onStranded,ti
             const regular=o.credits.find(([k])=>k===key)?.[1]??0;
             if(dose.get(key)+n*regular+credit>targetById.get(key).max)return null;
         }
-        return {o,n,extra,minimumGain,preferredGain,dayGain:reserveDays&&before===0&&d.visits<d.minVisits?1:0};
+        // Builder plans: a day without a compound opens one before more
+        // isolations (a priority, not a hard bound; the audit is unchanged).
+        return {o,n,extra,minimumGain,preferredGain,dayGain:reserveDays&&before===0&&d.visits<d.minVisits?1:0,
+            compoundGain:before===0&&o.compound&&d.compounds<d.minCompoundVisits?1:0,
+            // Under a shared exercise cap, keep a muscle on each day it needs
+            // to stay trained twice a week (planBudgetedCycle's coverMuscles).
+            coverGain:before===0?o.covers.filter(m=>d.coverMuscles.includes(m)&&!d.covered.has(m)).length:0};
     }
     function award(a){
         const {o,n,extra}=a,old=counts.get(o.id),d=dayState.get(o.dayId);
-        if(!old){d.visits++;if(o.barbell)d.barbellVisits++;if(o.exclusiveGroup)d.groups.add(o.exclusiveGroup);}
+        if(!old){d.visits++;if(o.exerciseId!==undefined){if(!usedDays.has(o.exerciseId))usedDays.set(o.exerciseId,new Set());usedDays.get(o.exerciseId).add(o.dayId);}if(o.compound)d.compounds++;for(const m of o.covers)d.covered.add(m);if(o.barbell)d.barbellVisits++;if(o.exclusiveGroup)d.groups.add(group(o));if(o.pairedGroup)d.groups.add(o.pairedGroup);}
         counts.set(o.id,old+n);d.seconds+=extra;workingSets+=n;
         for(const [key,credit] of o.credits)dose.set(key,dose.get(key)+n*credit);
         if(!old)for(const [key,credit] of o.extensionCredits)dose.set(key,dose.get(key)+credit);
@@ -529,13 +568,26 @@ function constructCandidate(input,model,emphasis,reserveDays=false,onStranded,ti
     // additional second, then stable option ID. No reward for filler.
     function better(a,b){
         if(!b)return true;
+        // Roster first (added lifts on an unchanged schedule): exercises the
+        // athlete already does come before any new one that still helps.
+        if(input.rosterFirst===true&&a.o.retained!==b.o.retained)return a.o.retained;
         if(a.dayGain!==b.dayGain)return a.dayGain>b.dayGain;
+        if(a.compoundGain!==b.compoundGain)return a.compoundGain>b.compoundGain;
+        if(a.coverGain!==b.coverGain)return a.coverGain>b.coverGain;
         if(timeDensity){
             const left=a.minimumGain*Math.max(1,b.extra),right=b.minimumGain*Math.max(1,a.extra);
             if(left!==right)return left>right;
         }
         if(a.minimumGain!==b.minimumGain)return a.minimumGain>b.minimumGain;
-        const bonus=x=>input.preferRosterContinuity===true&&x.o.retained?115:100;
+        // Builder plans vary the week: an exercise already on another day
+        // counts for less than a different exercise of similar value, so a
+        // second exposure picks another press, curl or extension when one
+        // fits as well. Dose and time checks are unchanged.
+        // An exercise the athlete already does on that day (roster continuity)
+        // is never a repeat: variety is chosen once, not rotated each week.
+        const repeat=x=>input.varyExercises===true&&!(input.preferRosterContinuity===true&&x.o.retained)&&
+            !counts.get(x.o.id)&&[...(usedDays.get(x.o.exerciseId)??[])].some(day=>day!==x.o.dayId);
+        const bonus=x=>(input.preferRosterContinuity===true&&x.o.retained?115:100)*(repeat(x)?0.8:1);
         const left=a.preferredGain*b.extra*bonus(a),right=b.preferredGain*a.extra*bonus(b);
         if(left!==right)return left>right;
         if(a.preferredGain!==b.preferredGain)return a.preferredGain>b.preferredGain;
@@ -572,6 +624,34 @@ function constructCandidate(input,model,emphasis,reserveDays=false,onStranded,ti
         if(!winner)break;
         award(winner);
     }
+    // Session range (Builder plans): a day below the lower bound of its
+    // session range keeps adding useful work, sets on exercises it already
+    // has before new exercises, up to each muscle's weekly maximum and the
+    // day's own exercise, barbell and time limits. Muscles still below
+    // their preferred dose and prioritised muscles come first.
+    filling=true;
+    if(targets.every(t=>dose.get(t.id)>=t.min)&&[...dayState.values()].every(d=>d.visits>=d.minVisits))while(awards<MAX_AWARDS){
+        let winner=null,best=0;
+        for(const o of options){
+            const d=dayState.get(o.dayId);
+            // A week bound to keep its predecessor's working sets (a new
+            // topology for the next block) also fills any day with time left.
+            const short=d.minimumSeconds&&d.seconds<d.minimumSeconds,below=workingSets<(input.workingSetFloor??0);
+            if((!short&&!below)||o.balanceOnly)continue;
+            const old=counts.get(o.id),n=old?1:o.minimumVisitSets;
+            candidatesChecked++;
+            const a=trial(o,n);if(!a)continue;
+            let value=0;
+            for(const [key,credit] of o.credits){const t=targetById.get(key);if(!t.preferred)continue;
+                value+=t.weight*(emphasis.get(key)??1)*credit*n*t.preferred/Math.max(t.preferred,dose.get(key));}
+            if(value<=0)continue;
+            const score=value/Math.max(1,a.extra)*(old?1.5:1);
+            if(score>best||(score===best&&winner&&order(o.id,winner.o.id)<0)){best=score;winner=a;}
+        }
+        if(!winner)break;
+        award(winner);
+    }
+    filling=false;
     const stats=evidence();
     const rows=options.filter(o=>counts.get(o.id)>0)
         .map(o=>({optionId:o.id,sets:counts.get(o.id)}));
@@ -614,7 +694,8 @@ export function auditConstructedWeek(input,rows){
         }
         const seconds=serialSeconds-savedSeconds;
         const barbellVisits=active.filter(o=>o.barbell).length;
-        const groups=active.map(o=>o.exclusiveGroup).filter(Boolean);
+        // A paired second compound counts under its own line.
+        const groups=active.map(o=>o.pairedGroup&&active.some(x=>x!==o&&x.exclusiveGroup===o.exclusiveGroup)?o.pairedGroup:o.exclusiveGroup).filter(Boolean);
         if(new Set(groups).size!==groups.length)issues.push('EXCLUSIVE_GROUP:'+d.id);
         if(seconds>d.maximumSeconds)issues.push('TIME:'+d.id);
         if(active.length>d.maxVisits)issues.push('VISITS:'+d.id);

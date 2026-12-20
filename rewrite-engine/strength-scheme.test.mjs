@@ -4,6 +4,7 @@ import {compileTopBackoff,reviewTopBackoff} from './strength-scheme.mjs';
 import {realizePrescriptionRows} from './prescription-policy.mjs';
 import {issueWorkout,reduceWorkout,workoutReceipts,restoreWorkout} from './session-runtime.mjs';
 import {initializeCalendar,calendarToday} from './training-calendar.mjs';
+import {reviewShortSession} from './short-session.mjs';
 import {startScheduledWorkout,applyScheduledWorkoutEvent,applyClockedScheduledTraining,reviewScheduledClockRecovery} from './scheduled-workout.mjs';
 
 const identity={exerciseId:'barbell_bench',slotId:'upper:bench',gymId:'g',equipmentInstanceId:'bar',attachmentId:'none'};
@@ -173,4 +174,55 @@ test('top/backoff regression is bounded and incomplete, manual or changed-phase 
     assert.equal(automatic(exposure(),changed).reason,'CHANGED_STRENGTH_SCHEME_BASIS_REVIEW_REQUIRED');
     const nextRir=compileTopBackoff({phase:'strength_accumulation',role:'primary_strength',sets:4,rir:1,experience:'advanced'});
     assert.equal(automatic(exposure(),nextRir).reason,'TOP_BACKOFF_EFFORT_CHANGE_HOLD');
+});
+
+test('complete top/backoff work in a shortened session holds linked loads before resuming full training',()=>{
+    const catalog=[{id:'barbell_bench',muscles:{chest:{credit:1}}},{id:'db_curl',muscles:{biceps:{credit:1}}}];
+    const plan={id:'p',revision:1,policyVersion:'v1',preferences:{includeWarmups:false},
+        weeks:[1,2].map(i=>({id:'p:week:'+i,absoluteWeek:i,weekInBlock:i,blockId:'s',phase:'strength_accumulation',
+            status:'planned',protectedSlotIds:[],sessions:[{dayId:'upper',exercises:[{
+                slotId:identity.slotId,exerciseId:identity.exerciseId,sets:4,activeSeconds:35,setupSeconds:405,
+                prescription:{role:'primary_strength',reps:[3,6],rir:2,restSeconds:240,progressionMethod:'double',strengthScheme:scheme}},
+                {slotId:'upper:curl',exerciseId:'db_curl',sets:3,activeSeconds:35,setupSeconds:45,
+                    prescription:{role:'hypertrophy_isolation',reps:[8,12],rir:2,restSeconds:90,progressionMethod:'double'}}]}]}))};
+    plan.calendar=initializeCalendar(plan).calendar;
+    const initial={revision:0,plans:[plan]},review=reviewShortSession({session:plan.weeks[0].sessions[0],catalog,maximumMinutes:30});
+    assert.equal(review.status,'short_session_review');assert.deepEqual(review.selections.map(s=>s.selectedSets),[4,0]);
+    const equipment=[{slotId:identity.slotId,gymId:'g',equipmentInstanceId:'bar',attachmentId:'none',inventory},
+        {slotId:'upper:curl',gymId:'g',equipmentInstanceId:'db',attachmentId:'none',inventory:{kind:'exact',unit:'lb',loads:[20,25]},calibrationLoad:20}];
+    const request=(state,today,id,extra={})=>({expectedWorkspaceRevision:state.revision,expectedPlanRevision:state.plans[0].revision,planId:plan.id,
+        sessionId:calendarToday(state.plans[0],today).next.id,workoutId:id,today,issuedAt:Date.parse(today+'T15:00:00Z'),equipment,...extra});
+    const first=startScheduledWorkout(initial,request(initial,'2026-12-01','short-strength',{equipment:[{...equipment[0],strengthBasis:basis},equipment[1]],
+        shortSession:{catalog,maximumMinutes:30,accepted:true,review}}));
+    assert.equal(first.status,'training_ready',JSON.stringify(first));
+    let state=first.workspace;
+    const apply=(type,extra={})=>{const active=state.activeWorkout,r=applyScheduledWorkoutEvent(state,{expectedWorkspaceRevision:state.revision,today:'2026-12-01',
+        event:{id:'e'+active.revision,type,workoutId:active.workoutId,expectedRevision:active.revision,at:active.lastEventAt+1000,...extra}});
+        assert.equal(r.status,'training_ready',JSON.stringify(r));state=r.workspace;};
+    for(const row of state.activeWorkout.rows.filter(r=>r.status==='pending'))apply('complete',{rowId:row.id,
+        actual:{load:row.target.load,reps:row.target.repRange[1],rir:row.target.rir,unit:'lb'}});
+    apply('finish');
+    const receipt=state.coachingReceipts.find(r=>r.identity.slotId===identity.slotId);
+    assert.equal(receipt.timeLimitedSession,true);assert.equal(receipt.shortened,undefined);
+    assert.equal(receipt.sets.length,4);assert.ok(receipt.sets.every(s=>s.status==='performed'));
+    const before=structuredClone(state),control=automatic({...receipt,completedAt:1000,timeLimitedSession:false});
+    assert.equal(control.reason,'TOP_BACKOFF_EARNED_INCREMENT');
+    const next=startScheduledWorkout(state,request(state,'2026-12-08','full-strength'));
+    assert.equal(next.status,'training_ready',JSON.stringify(next));
+    assert.equal(next.reviews[0].reason,'TOP_BACKOFF_TIME_LIMITED_HOLD');
+    assert.deepEqual(next.workspace.activeWorkout.rows.filter(r=>r.identity.slotId===identity.slotId).map(r=>[r.target.load,r.target.reps,r.target.strengthSetKind]),
+        [[225,3,'top'],[200,4,'backoff'],[200,4,'backoff'],[200,4,'backoff']]);
+    assert.equal(next.workspace.activeWorkout.rows.filter(r=>r.identity.slotId==='upper:curl'&&r.status==='pending').length,3);
+    assert.deepEqual(restoreWorkout(next.workspace.activeWorkout).state,next.workspace.activeWorkout);
+    assert.deepEqual(state,before);assert.deepEqual(next.workspace.coachingReceipts,before.coachingReceipts);
+    const hard=structuredClone(receipt);hard.completedAt=1000;hard.sets[0].reps=1;hard.sets[0].rir=0;
+    assert.equal(automatic(hard).reason,'TIME_LIMITED_STRENGTH_CAPACITY_REVIEW_REQUIRED');
+    console.log('M3E_TOP_BACKOFF_SHORT_HOLD',JSON.stringify({actual:true,protectedSets:4,omittedAccessorySets:3,topLoad:225,backoffLoad:200,
+        controlIncrement:230,exactRoles:true,fullAccessoryRestored:true,hardMissRefused:true,coldReplay:true,immutable:true}));
+});
+test('top/backoff curve exit requires boundary capacity review rather than ordinary progression',()=>{
+    const curved=compileTopBackoff({phase:'strength_accumulation',role:'primary_strength',sets:4,rir:2,experience:'advanced',
+        week:3,weeks:3,blockId:'s'});
+    const r=exposure({strengthScheme:curved});
+    assert.equal(automatic(r,scheme).reason,'CHANGED_STRENGTH_CURVE_REVIEW_REQUIRED');
 });

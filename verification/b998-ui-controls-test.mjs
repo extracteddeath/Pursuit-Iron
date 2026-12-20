@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 const home=fs.readFileSync('modules/plan-session-surfaces.js','utf8');
 const controls=fs.readFileSync('modules/workout-session-controls.js','utf8');
+const rail=fs.readFileSync('modules/workout-exercise-rail.js','utf8');
 const css=fs.readFileSync('app.css','utf8');
 assert.ok(home.includes("import { useId } from 'react'") && home.includes('const listId = useId()'),
     'Home/Plan each receive a stable unique disclosure ID');
@@ -40,9 +41,9 @@ assert.ok(sharedChoices.includes("event.key === 'ArrowRight'") &&
     'Native choice row supports arrow/Home/End and skips unavailable choices without scrolling the page');
 assert.ok(primitives.includes("onKeyDown: event => navigateChoiceRow(event, index => onChange(options[index][0]))"),
     'Shared segmented groups use the same user-owned selection transaction on keyboard and tap');
-assert.ok(controls.includes("onKeyDown: event => navigateChoiceRow(event, onSelect)") &&
-    controls.includes("onFocus: event =>") &&
-    controls.includes("revealExerciseInRail(rail.current, focused)"),
+assert.ok(rail.includes("onKeyDown: event => navigateChoiceRow(event, onSelect)") &&
+    rail.includes("onFocus: event =>") &&
+    rail.includes("revealExerciseInRail(rail.current, focused)"),
     'Exercise rail uses the same workout selection owner and reveals focused steps locally');
 assert.ok(css.includes('scroll-snap-type:x proximity') && css.includes('.wpb-ex-nav-step:focus-visible'),
     'Workout rail exposes finger-friendly inertial navigation and visible keyboard focus');

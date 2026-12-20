@@ -75,6 +75,193 @@ export function visitPrescription(ex,role,phase,week=1,weeks=1,effortContext){
                     'ORDINARY_ISOLATION_ACCUMULATION'}}:{})};
 }
 
+// A week-local authored prescription owns its dose/effort, not its load
+// progression. The normal progression issuer continues using verified history.
+// Only ordinary personal isolation rows with an exact reviewed rest
+// choice may compose effort/range with rest. No new dose, timing or
+// progression method is authorized by this exception.
+// Ordinary catalog prescriptions can compose independent reviewed rest and dose.
+// Personal/custom rows keep their narrower existing retention contract.
+function composableCatalogRest(row){
+    const p=row?.prescription,q=row?.reviewedPrescription;
+    return !!p&&typeof row.exerciseId==='string'&&!row.exerciseId.startsWith('custom:')&&
+        ['hypertrophy_isolation','hypertrophy_compound'].includes(p.role)&&
+        ['double','dynamic','linear','ladder'].includes(p.progressionMethod)&&p.progressionSelection?.source!=='manual'&&
+        validReviewedRest(p)&&Object.keys(p.restAdjustment).sort().join(',')==='policyVersion,referenceSeconds,source'&&
+        (!q||q.policyVersion==='reviewed-program-prescription-v1'&&q.progression==='engine'&&q.method===undefined&&
+            Object.keys(q).sort().join(',')==='policyVersion,progression');
+}
+function composablePersonalRest(row){
+    const p=row?.prescription;
+    return !!p&&row.exerciseId.startsWith('custom:')&&p.role==='hypertrophy_isolation'&&
+        ['double','dynamic'].includes(p.progressionMethod)&&p.progressionSelection?.source!=='manual'&&
+        validReviewedRest(p)&&Object.keys(p.restAdjustment).sort().join(',')==='policyVersion,referenceSeconds,source'&&
+        (!row.reviewedPrescription||row.reviewedPrescription.progression==='engine'&&row.reviewedPrescription.method===undefined&&
+            Object.keys(row.reviewedPrescription).sort().join(',')==='policyVersion,progression');
+}
+export function manualProgramPrescriptionBounds(week,session,row,catalog){
+    const p=row?.prescription,ex=catalog?.find(e=>e.id===row?.exerciseId);
+    const authored=row?.reviewedPrescription?.policyVersion==='reviewed-program-prescription-v1'&&row.userOwned===true;
+    const authoredMethod=authored&&row.reviewedPrescription.method===p?.progressionMethod&&p?.progressionSelection?.method===p.progressionMethod&&p.progressionSelection.source==='manual'&&p.progressionSelection.reason==='EXPLICIT_METHOD_RETAINED';
+    if(week?.status!=='planned'||!ex||!p||!['foundation','hypertrophy_accumulation','mixed_accumulation','strength_accumulation','intensification','maintenance','peak'].includes(week.phase)||
+        !['hypertrophy_isolation','hypertrophy_compound'].includes(p.role)||p.policyVersion!=='reference-prescription-v1'||
+        row.protected||(!authored&&(row.userOwned||week.protectedSlotIds?.includes(row.slotId)||row.reviewedPrescription))||
+        p.owner==='manual'||Object.values(p.ownership??{}).includes('user')||p.progressionSelection?.source==='manual'&&!authoredMethod||
+        !['double','dynamic','linear','ladder'].includes(p.progressionMethod)||p.advancedTechnique||p.strengthScheme||p.straightCurve||
+        p.percentageProtocol||p.legacyPercentageReference||p.legacyAdvancedProgression||p.legacyEffortProfile||
+        p.legacyRepRangeException||p.manualRirRange||p.techniqueContext||(p.restAdjustment&&!composablePersonalRest(row)&&!composableCatalogRest(row))||
+        session.executionGroups?.some(g=>g.optionIds.includes(row.slotId)))return null;
+    const reps=intersect(phaseRules[week.phase][p.role==='hypertrophy_isolation'?'isolation':'compound'],ex.practicalReps);
+    if(!validBand(reps))return null;
+    // Peak accessories may only be made easier, with exact dose, rep range,
+    // method and timing retained. Never use this scope for strength anchors,
+    // independent personal rows, rest composition or specialized protocols.
+    if(week.phase==='peak'){
+        if(row.exerciseId.startsWith('custom:')||p.restAdjustment||authoredMethod||!Number.isSafeInteger(p.rir)||p.rir<0||p.rir>5||
+            !validBand(p.reps)||p.reps[0]<reps[0]||p.reps[1]>reps[1])return null;
+        return {sets:[row.sets,row.sets],reps:[...p.reps],rir:[p.rir,5],methods:[p.progressionMethod],effortOnly:true};
+    }
+    const minimumRir=Math.max(p.role==='hypertrophy_compound'?1:0,p.effortContext?.experience==='novice'?2:0,
+        p.effortContext&&p.role==='hypertrophy_isolation'&&['hypertrophy_accumulation','mixed_accumulation'].includes(week.phase)?1:0);
+    if(p.restAdjustment)return composableCatalogRest(row)?{sets:[2,20],reps,rir:[minimumRir,5],methods:[p.progressionMethod]}:
+        {sets:[row.sets,row.sets],reps:[reps[0],Math.min(reps[1],p.reps[1])],rir:[minimumRir,5],methods:[p.progressionMethod]};
+    return {sets:[2,20],reps,rir:[minimumRir,5],methods:(p.loadingMode??(ex.flags?.bodyweight?'bodyweight':'external_load'))==='external_load'?['double','dynamic','linear','ladder']:[p.progressionMethod]};
+}
+// A personal prescription owns the row, not the position in an unpaired
+// isolation session. Keep all other explicit locks and specialized rows
+// protected. This predicate never authorizes a dose or method change.
+export function personalExerciseOrderEditable(week,session,row,catalog){
+    const p=row?.prescription;
+    if(!p||p.role!=='hypertrophy_isolation'||p.advancedTechnique||p.percentageProtocol||
+        p.legacyPercentageReference||p.legacyAdvancedProgression||row.protected||
+        p.owner==='manual'||Object.values(p.ownership??{}).includes('user')||p.progressionSelection?.source==='manual')return false;
+    if(!row.userOwned&&!week.protectedSlotIds?.includes(row.slotId)&&!row.reviewedPrescription)return true;
+    const authored=row.reviewedPrescription;
+    if(!row.exerciseId.startsWith('custom:')||row.userOwned!==true||
+        !week.protectedSlotIds?.includes(row.slotId)||authored?.policyVersion!=='reviewed-program-prescription-v1'||
+        authored.progression!=='engine'||authored.method!==undefined||Object.keys(authored).sort().join(',')!=='policyVersion,progression')return false;
+    const bounds=manualProgramPrescriptionBounds(week,session,row,catalog);
+    return !!bounds&&validBand(p.reps)&&row.sets>=bounds.sets[0]&&row.sets<=bounds.sets[1]&&
+        p.reps[0]>=bounds.reps[0]&&p.reps[1]<=bounds.reps[1]&&Number.isSafeInteger(p.rir)&&
+        p.rir>=bounds.rir[0]&&p.rir<=bounds.rir[1]&&bounds.methods.includes(p.progressionMethod);
+}
+// Shared UI/engine eligibility for rest-only changes to an authored
+// personal row. Its existing prescription lock is never removed.
+export function personalAuthoredRestEditable(week,session,row,catalog){
+    if(!row?.reviewedPrescription||week?.phase==='peak')return false;
+    if(row.exerciseId.startsWith('custom:'))return ['double','dynamic'].includes(row.prescription?.progressionMethod)&&
+        personalExerciseOrderEditable(week,session,row,catalog);
+    const q=row.reviewedPrescription,p=row.prescription;
+    if(row.userOwned!==true||!week?.protectedSlotIds?.includes(row.slotId)||
+        q.policyVersion!=='reviewed-program-prescription-v1'||q.progression!=='engine'||q.method!==undefined||
+        Object.keys(q).sort().join(',')!=='policyVersion,progression'||p?.progressionSelection?.source==='manual')return false;
+    const bounds=manualProgramPrescriptionBounds(week,session,row,catalog);
+    return !!bounds&&validBand(p.reps)&&row.sets>=bounds.sets[0]&&row.sets<=bounds.sets[1]&&
+        p.reps[0]>=bounds.reps[0]&&p.reps[1]<=bounds.reps[1]&&Number.isSafeInteger(p.rir)&&
+        p.rir>=bounds.rir[0]&&p.rir<=bounds.rir[1]&&bounds.methods.includes(p.progressionMethod);
+}
+// A method chosen in the original recipe owns the method, not the
+// working dose. Only this separate method-only review can replace it.
+// The caller still has to prove exact saved-recipe reconstruction.
+export function personalMethodSwitchBounds(week,session,row,catalog,{allowReviewedRest=false}={}){
+    const p=row?.prescription,selection=p?.progressionSelection;
+    if(!p||typeof row.exerciseId!=='string'||!row.exerciseId.startsWith('custom:')||row.userOwned||row.protected||row.reviewedPrescription||
+        p.role!=='hypertrophy_isolation'||!['double','dynamic'].includes(p.progressionMethod))return null;
+    const copy=structuredClone(row);
+    if(p.restAdjustment){
+        // The default remains the accepted finite guard. The exact
+        // continuous caller separately establishes its saved scope.
+        if(!allowReviewedRest||!validReviewedRest(p)||
+            Object.keys(p.restAdjustment).sort().join(',')!=='policyVersion,referenceSeconds,source'||
+            session.executionGroups?.some(g=>g.optionIds.includes(row.slotId)))return null;
+        copy.prescription.restSeconds=p.restAdjustment.referenceSeconds;
+        delete copy.prescription.restAdjustment;
+    }
+    if(selection?.source==='manual'){
+        if(selection.status!=='method_selected'||selection.reason!=='EXPLICIT_METHOD_RETAINED'||
+            selection.method!==p.progressionMethod||Object.keys(selection).sort().join(',')!=='method,reason,source,status')return null;
+        // Ignore only the original method marker for ordinary policy
+        // eligibility; never persist this projection or clear a slot lock.
+        delete copy.prescription.progressionSelection;
+    }
+    // Project only an independently reproducible, explicitly reviewed
+    // ordinary sequential or equal-dose alternating group out
+    // of eligibility; the actual row, order and group stay untouched.
+    let eligibilitySession=session;
+    const groups=(session?.executionGroups??[]).filter(g=>g.optionIds?.includes(row.slotId));
+    if(groups.length){
+        if(groups.length!==1||week?.reviewedPairEdit!==true)return null;
+        const group=groups[0];
+        if(!['ordered_sequence','superset'].includes(group.kind)||
+            (group.kind==='ordered_sequence'?group.schedule!==null:!group.schedule)||group.dayId!==session.dayId||
+            group.optionIds.length!==2||group.optionIds[0]===group.optionIds[1])return null;
+        const members=group.optionIds.map(id=>session.exercises?.find(e=>e.slotId===id));
+        if(members.some(e=>!e||!Number.isSafeInteger(e.sets)||e.sets<2||
+            e.prescription?.role!=='hypertrophy_isolation'||e.prescription?.advancedTechnique||
+            e.prescription?.strengthScheme||e.prescription?.straightCurve||e.prescription?.percentageProtocol||
+            e.prescription?.legacyPercentageReference||e.prescription?.legacyAdvancedProgression||
+            e.prescription?.owner==='manual'||e.prescription?.restAdjustment||
+            e.prescription?.legacyEffortProfile||e.prescription?.techniqueContext||
+            Object.values(e.prescription?.ownership??{}).includes('user')))return null;
+        const first=session.exercises.findIndex(e=>e.slotId===group.optionIds[0]);
+        if(first<0||session.exercises[first+1]?.slotId!==group.optionIds[1])return null;
+        const spec={id:group.id,kind:group.kind,optionIds:group.optionIds,
+            ...(group.kind==='superset'?{transitionSeconds:group.schedule.transitionSeconds}:{})};
+        const policy=week.constructionLimits?.swapPolicy;
+        if(!policy?.pairs?.some(q=>q.id===spec.id&&q.kind===spec.kind&&
+            Object.keys(q).sort().join(',')===(group.kind==='superset'?'id,kind,optionIds,transitionSeconds':'id,kind,optionIds')&&
+            JSON.stringify(q.optionIds)===JSON.stringify(spec.optionIds)&&q.transitionSeconds===spec.transitionSeconds))return null;
+        const defs=new Map(catalog.map(e=>[e.id,e]));
+        const visits=members.map(e=>({id:e.slotId,dayId:session.dayId,exerciseId:e.exerciseId,role:e.prescription.role,
+            requiredSets:e.sets,maximumSets:e.sets,activeSeconds:e.activeSeconds,restSeconds:e.prescription.restSeconds,
+            barbell:defs.get(e.exerciseId)?.flags?.barbell}));
+        const compiled=normalizePairs([spec],visits);
+        if(compiled.status!=='pairs_ready'||JSON.stringify(compiled.pairs[0])!==JSON.stringify(group)||
+            validateCatalogPairs({pairs:[spec],allowSupersets:policy.allowSupersets},visits,defs).status!=='pairs_ready')return null;
+        eligibilitySession={...session,executionGroups:session.executionGroups.filter(g=>g!==group)};
+    }
+    const bounds=manualProgramPrescriptionBounds(week,eligibilitySession,copy,catalog);
+    if(!bounds||!bounds.methods.includes('double')||!bounds.methods.includes('dynamic')||
+        row.sets<bounds.sets[0]||row.sets>bounds.sets[1]||!validBand(p.reps)||
+        p.reps[0]<bounds.reps[0]||p.reps[1]>bounds.reps[1]||!Number.isSafeInteger(p.rir)||p.rir<bounds.rir[0]||p.rir>bounds.rir[1])return null;
+    return {sets:[row.sets,row.sets],reps:[...p.reps],rir:[p.rir,p.rir],methods:['double','dynamic']};
+}
+export function reviewedProgramPrescription(week,session,row,catalog,choice,{allowReviewedRest=false}={}){
+    const methodOnly=!!row?.prescription&&choice?.method!==undefined&&choice.method!==row.prescription.progressionMethod&&
+        choice.sets===row?.sets&&validBand(choice.reps)&&choice.reps.every((n,i)=>n===row.prescription.reps[i])&&choice.rir===row.prescription.rir;
+    const bounds=(methodOnly?personalMethodSwitchBounds(week,session,row,catalog,{allowReviewedRest}):null)??manualProgramPrescriptionBounds(week,session,row,catalog);
+    if(!bounds||!choice||!validBand(choice.reps)||!Number.isSafeInteger(choice.sets)||choice.sets<bounds.sets[0]||choice.sets>bounds.sets[1]||
+        choice.reps[0]<bounds.reps[0]||choice.reps[1]>bounds.reps[1]||!Number.isSafeInteger(choice.rir)||choice.rir<bounds.rir[0]||choice.rir>bounds.rir[1]||
+        choice.method!==undefined&&!bounds.methods.includes(choice.method))return null;
+    if(bounds.effortOnly&&(choice.reps.some((n,i)=>n!==row.prescription.reps[i])||choice.sets!==row.sets||
+        choice.rir<=row.prescription.rir||choice.method!==undefined&&choice.method!==row.prescription.progressionMethod))return null;
+    const next=structuredClone(row),p=next.prescription;
+    next.sets=choice.sets;
+    // Do not claim a shorter measured session from a smaller rep range.
+    next.activeSeconds=Math.max(row.activeSeconds,Math.ceil(row.activeSeconds*choice.reps[1]/p.reps[1]));
+    if(!Number.isSafeInteger(next.activeSeconds)||next.activeSeconds<1||next.activeSeconds>600)return null;
+    // A method-only change must preserve the exact dose/effort bytes.
+    if(choice.sets!==row.sets||choice.reps.some((n,i)=>n!==p.reps[i])||choice.rir!==p.rir){
+        p.reps=[...choice.reps];p.rir=choice.rir;p.repSource='reviewed_manual_range';
+        delete p.effortAdjustment;delete p.repFlex;
+        const flex=compileRepFlex(catalog.find(e=>e.id===row.exerciseId),p.role,week.phase,p.reps);
+        if(flex&&p.rir>=1)p.repFlex=flex;
+    }
+    const changedMethod=choice.method!==undefined&&choice.method!==p.progressionMethod;
+    if(changedMethod){
+        // Same basic external-load methods as the canonical selector. No
+        // advanced scheme, evidence or calibration is authorized here.
+        if(bounds.methods.length<2)return null;
+        p.progressionMethod=choice.method;
+        p.progressionSelection={status:'method_selected',method:choice.method,source:'manual',reason:'EXPLICIT_METHOD_RETAINED'};
+        p.loadingMode='external_load';
+    }
+    next.userOwned=true;
+    next.reviewedPrescription={policyVersion:'reviewed-program-prescription-v1',progression:'engine',
+        ...(changedMethod||row.reviewedPrescription?.method?{method:p.progressionMethod}:{})};
+    return next;
+}
+
 // A reviewed longer rest interval is an explicit hypertrophy prescription,
 // not an automatic fatigue inference. It must be included in construction
 // timing, and is not permitted for advanced/paired protocols.
@@ -100,6 +287,29 @@ export function validReviewedRest(p){
         p.restSeconds<=(p.role==='hypertrophy_isolation'?180:300)&&
         !p.advancedTechnique&&!p.strengthScheme&&!p.straightCurve&&!p.percentageProtocol&&
         p.progressionSelection?.source!=='manual';
+}
+
+// The ordinary rest validator deliberately rejects manual progression
+// selections. Only an exact reviewed personal method-owned row with its
+// recorded identity lock can prove the additional, independent rest choice.
+// This validator does not authorize new edits or relax the generic guard.
+export function validReviewedPersonalMethodRest(week,row){
+    const p=row?.prescription,q=row?.reviewedPrescription,selection=p?.progressionSelection;
+    if(!p||typeof row.exerciseId!=='string'||!row.exerciseId.startsWith('custom:')||
+        row.userOwned!==true||row.protected||p.role!=='hypertrophy_isolation'||
+        !['double','dynamic'].includes(p.progressionMethod)||p.loadingMode!=='external_load'||
+        p.owner==='manual'||Object.values(p.ownership??{}).includes('user')||p.techniqueContext||
+        p.legacyPercentageReference||p.legacyAdvancedProgression||p.legacyEffortProfile||p.legacyRepRangeException||p.manualRirRange||
+        q?.policyVersion!=='reviewed-program-prescription-v1'||q.progression!=='engine'||q.method!==p.progressionMethod||
+        Object.keys(q).sort().join(',')!=='method,policyVersion,progression'||
+        selection?.status!=='method_selected'||selection.method!==q.method||selection.source!=='manual'||
+        selection.reason!=='EXPLICIT_METHOD_RETAINED'||Object.keys(selection).sort().join(',')!=='method,reason,source,status'||
+        !week?.protectedSlotIds?.includes(row.slotId)||!week.exerciseSwapSelections?.some(x=>
+            x.policyVersion==='exercise-swap-selection-v1'&&x.slotId===row.slotId&&x.exerciseId===row.exerciseId)||
+        !p.restAdjustment||Object.keys(p.restAdjustment).sort().join(',')!=='policyVersion,referenceSeconds,source'||
+        week.sessions?.some(s=>s.executionGroups?.some(g=>g.optionIds.includes(row.slotId))))return false;
+    const base=structuredClone(p);delete base.progressionSelection;
+    return validReviewedRest(base);
 }
 
 /** Resolve final chosen rows by stable IDs and independently verify the
@@ -203,6 +413,11 @@ export function realizePrescriptionRows(policy,phase,week,weeks,rows,catalog,blo
             prescription.techniqueContext={source:visit.techniqueSource==='automatic'?'automatic':
                 visit.techniqueSource==='manual'?'manual':'authored',
                 phase,experience:visit.techniqueExperience};
+        }
+        if((['named-531-deload-v1','named-531beg-deload-v1'].includes(policy.terminalMainLiftDeload)&&week===4&&weeks===4||policy.texasRecoveryDay===visit.dayId)&&visit.role.startsWith('hypertrophy_')){
+            // A lighter entire session, not just a lighter main lift. Keep ordinary
+            // accessory identities and rep ranges; stop well short of failure.
+            prescription.rir=Math.max(4,prescription.rir);
         }
         if(prescription.advancedTechnique||['e1rm','wave'].includes(prescription.progressionMethod))delete prescription.repFlex;
         byDay.get(visit.dayId).exercises.push({slotId:visit.id,exerciseId:visit.exerciseId,

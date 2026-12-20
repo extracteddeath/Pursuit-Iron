@@ -40,8 +40,12 @@ assert.ok(extractedCoachCards.includes('export function SecondPressingChoice(') 
 assert.equal((extractedCoachCards.match(/_jsx(?:s)?\(UiCard\b/g)||[]).length,1,'One shared card in the extracted owner; coaching action and evidence are UiListItem rows inside the Auto Coach hero card');
 // B1080: You's two grouped settings lists are shared Card calls.
 // B1091: Today's "Quick workout / Switch program" group is one more shared Card.
-assert.equal(report.shared.Card.appCalls,68,'B1092: progress, cycle, gym, compare, recovery, state, finish and profile surfaces adopt the shared card');
-assert.equal(report.shared.Card.appCalls+(optimizationReview.match(/_jsx(?:s)?\(UiCard\b/g)||[]).length,70,'Previously audited card calls plus the new shared cycle explanation remain covered');
+// Original logged-volume surface adds exactly one shared card to the audited app inventory.
+const originalProgressCards=fs.readFileSync(new URL('../modules/original-progress-surfaces.js',import.meta.url),'utf8');
+assert.equal((originalProgressCards.match(/_jsx(?:s)?\(UiCard\b/g)||[]).length,1,'Original logged volume retains exactly one shared Card owner');
+assert.ok(originalProgressCards.includes('export function OriginalLoggedVolume(') && originalProgressCards.includes("'data-logged-volume':model.workingSets"),'Logged volume card is tied to the actual replayed model');
+assert.equal(report.shared.Card.appCalls,69,'B1092 plus original logged-volume card: progress, cycle, gym, compare, recovery, state, finish and profile surfaces adopt the shared card');
+assert.equal(report.shared.Card.appCalls+(optimizationReview.match(/_jsx(?:s)?\(UiCard\b/g)||[]).length,71,'Previously audited card calls plus the new shared cycle explanation remain covered');
 assert.equal(report.screens.Settings.sharedCardCalls,15,'Settings grouped cards, plates inventory and the gym card share UiCard');
 assert.ok(app.includes('_jsxs(UiCard, { as: "section", className: "wpb-profile-share-card"'),
  'Profile share card must remain a semantic section');

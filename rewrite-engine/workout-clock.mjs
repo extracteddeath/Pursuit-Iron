@@ -9,10 +9,16 @@ const validSample=s=>s&&key(s.timebaseId)&&int(s.wallMs,1,Number.MAX_SAFE_INTEGE
 const validState=s=>s?.status==='active'&&key(s.workoutId)&&int(s.revision,0,5000)&&
     int(s.lastEventAt,1,Number.MAX_SAFE_INTEGER-900000)&&
     (!s.timer||(key(s.timer.sourceRowId)||typeof s.timer.sourceRowId==='string')&&
-        int(s.timer.startedAt,1,s.lastEventAt)&&int(s.timer.deadline,s.timer.startedAt,Number.MAX_SAFE_INTEGER));
+        int(s.timer.startedAt,1,s.lastEventAt)&&int(s.timer.deadline,s.timer.startedAt,Number.MAX_SAFE_INTEGER)&&
+        (s.timer.control===undefined||(int(s.timer.control?.maximumMs,1,900000)&&
+            (s.timer.control.pausedRemainingMs===null||int(s.timer.control.pausedRemainingMs,1,s.timer.control.maximumMs))&&
+            int(s.timer.control.revision,1,s.revision))));
 const fail=reason=>({status:'workout_clock_unresolved',reason,remainingSeconds:null,mayAutoApply:false});
+// Preserve legacy anchor identity byte-for-byte; new controlled timers carry
+// a replayed generation so even same-timestamp pause/resume cannot revive an alert.
 export const timerIdentity=s=>s.timer?JSON.stringify([s.timer.sourceRowId,s.timer.startedAt,s.timer.deadline,
-    s.timer.executionGroupId??null]):null;
+    s.timer.executionGroupId??null,...(s.timer.control?[s.timer.control]:[])]):null;
+export const restRemainingMs=(timer,at)=>timer?timer.control?.pausedRemainingMs??Math.max(0,timer.deadline-at):0;
 
 // Capture the clock observation paired with a committed event, not a
 // later observation at arbitrary UI mount time. The adapter persists the
@@ -24,6 +30,30 @@ export function captureWorkoutClock(state,sample){
         timerIdentity:timerIdentity(state),timebaseId:sample.timebaseId,wallMs:sample.wallMs,
         elapsedMs:sample.elapsedMs}};
 }
+// Duration is a read model of the same ordered workout events. No separate
+// persisted stopwatch or tick writes. Recovery excludes the unmeasured gap
+// since the last committed event; reset begins a new measurement epoch.
+export function projectWorkoutDuration(state,logicalNow){
+    if(!state||!Array.isArray(state.events)||!int(state.issuedAt,1,Number.MAX_SAFE_INTEGER)||
+        !int(logicalNow,state.issuedAt,Number.MAX_SAFE_INTEGER))return null;
+    let at=state.issuedAt,ms=0,paused=false,incomplete=false,finished=false;
+    for(const event of state.events){
+        if(finished)break;
+        if(!int(event.at,at,logicalNow))return null;
+        if(event.type==='recover_clock'){
+            if(!paused)incomplete=true;
+        }else if(!paused)ms+=event.at-at;
+        at=event.at;
+        if(event.type==='pause_workout_duration'){if(paused)return null;paused=true;}
+        if(event.type==='resume_workout_duration'){if(!paused)return null;paused=false;}
+        if(event.type==='reset_workout_duration'){ms=0;incomplete=false;}
+        if(event.type==='finish')finished=true;
+    }
+    if(!paused&&!finished)ms+=logicalNow-at;
+    if(!int(ms,0,Number.MAX_SAFE_INTEGER))return null;
+    return {durationMs:ms,durationPaused:paused,durationIncomplete:incomplete};
+}
+
 export function projectWorkoutClock(state,anchor,sample){
     if(!validState(state)||!validSample(sample)||anchor?.policyVersion!=='elapsed-workout-clock-v1'||
         !validSample(anchor))return fail('INVALID_WORKOUT_CLOCK_SAMPLE');
@@ -35,8 +65,11 @@ export function projectWorkoutClock(state,anchor,sample){
     const elapsed=sample.elapsedMs-anchor.elapsedMs,logicalNow=anchor.lastEventAt+elapsed;
     if(!int(logicalNow,state.lastEventAt,Number.MAX_SAFE_INTEGER-900000))return fail('WORKOUT_CLOCK_RANGE');
     const wallDelta=sample.wallMs-anchor.wallMs,driftMs=wallDelta-elapsed;
-    return {status:'workout_clock_ready',logicalNow,elapsedMs:elapsed,
-        remainingSeconds:state.timer?Math.max(0,Math.ceil((state.timer.deadline-logicalNow)/1000)):null,
+    const duration=projectWorkoutDuration(state,logicalNow);
+    if(!duration)return fail('WORKOUT_DURATION_REPLAY_UNRESOLVED');
+    return {status:'workout_clock_ready',logicalNow,elapsedMs:elapsed,...duration,
+        remainingSeconds:state.timer?Math.ceil(restRemainingMs(state.timer,logicalNow)/1000):null,
+        ...(state.timer?.control?{paused:state.timer.control.pausedRemainingMs!==null}:{}),
         wallDiscontinuity:Math.abs(driftMs)>2000,wallDriftMs:driftMs,
         timerIdentity:timerIdentity(state),mayAutoApply:false};
 }
@@ -60,7 +93,7 @@ export function reviewWorkoutClockRecovery(state,anchor,sample,choice){
     if(choice==='dismiss_countdown'&&state.timer?.executionGroupId&&state.timer.nextRowId)
         return fail('PENDING_GROUP_REST_REQUIRES_RESTART');
     const at=Math.max(state.lastEventAt,sample.wallMs);
-    const remainingMs=state.timer?Math.max(0,state.timer.deadline-state.lastEventAt):0;
+    const remainingMs=restRemainingMs(state.timer,state.lastEventAt);
     if(!int(remainingMs,0,900000)||!int(at,1,Number.MAX_SAFE_INTEGER-900000))
         return fail('CLOCK_RECOVERY_RANGE');
     return {status:'workout_clock_recovery_review',policyVersion:'clock-recovery-v1',
@@ -76,7 +109,7 @@ export function reviewRestAlert(state,anchor,sample){
     const projected=projectWorkoutClock(state,anchor,sample);
     if(projected.status!=='workout_clock_ready')
         return {status:'rest_alert_unresolved',reason:projected.reason,alert:null};
-    if(!state.timer)return {status:'rest_alert_idle',alert:null};
+    if(!state.timer||state.timer.control?.pausedRemainingMs>0)return {status:'rest_alert_idle',alert:null};
     const t=state.timer;
     // An acknowledgement is scoped to this exact alert generation,
     // never to the exercise alone. OS delivery is an external effect.
@@ -91,22 +124,55 @@ export function reviewRestAlert(state,anchor,sample){
         remainingSeconds:projected.remainingSeconds,observedRestDuration:false};
 }
 
+// Wire-shape validation for the platform alarm bridge (web or native).
+// A structurally valid alert is not independently authoritative: callers
+// must derive it from replayed state and a trusted monotonic observation.
+// Recompute the identity rather than trusting a serialized callback ID.
+function validRestAlertWire(alert){
+    if(!alert||!key(alert.workoutId)||!key(alert.timebaseId)||
+        typeof alert.sourceRowId!=='string'||!alert.sourceRowId||
+        !int(alert.startedAt,1,Number.MAX_SAFE_INTEGER)||!int(alert.deadline,alert.startedAt,Number.MAX_SAFE_INTEGER)||
+        !int(alert.deadlineElapsedMs,0,Number.MAX_SAFE_INTEGER)||
+        typeof alert.id!=='string'||alert.id.length>16384)return false;
+    try{
+        const id=JSON.parse(alert.id),timer=JSON.parse(id[1]);
+        if(!Array.isArray(id)||id.length!==5||!Array.isArray(timer)||![4,5].includes(timer.length)||
+            timer[0]!==alert.sourceRowId||timer[1]!==alert.startedAt||timer[2]!==alert.deadline||
+            timer[3]!==(alert.executionGroupId??null))return false;
+        return alert.id===JSON.stringify([alert.workoutId,JSON.stringify(timer),alert.nextRowId??null,
+            alert.timebaseId,alert.deadlineElapsedMs]);
+    }catch{return false;}
+}
+function validRestAlertReviewWire(review){
+    if(!review)return false;
+    if(['rest_alert_idle','rest_alert_unresolved'].includes(review.status))return review.alert==null;
+    return ['rest_alert_pending','rest_alert_due'].includes(review.status)&&validRestAlertWire(review.alert)&&
+        review.observedRestDuration===false&&int(review.remainingSeconds,review.status==='rest_alert_due'?0:1,
+            review.status==='rest_alert_due'?0:Number.MAX_SAFE_INTEGER);
+}
 // Reconcile a single OS alarm slot against the latest replayed intent.
 // Unknown clock continuity cancels stale scheduling. The platform must
 // use the stable alert identity as an idempotency/replacement key.
 export function reconcileRestAlert(review,previous,acknowledgedId){
     const current=review?.alert;
-    if(!['rest_alert_pending','rest_alert_due','rest_alert_idle','rest_alert_unresolved'].includes(review?.status))
-        return {status:'rest_alert_reconciliation_unresolved'};
-    const same=previous&&current&&previous.id===current.id&&previous.timebaseId===current.timebaseId;
-    return {status:'rest_alert_reconciliation',cancelAlertId:previous&&!same?previous.id:null,
+    if(!validRestAlertReviewWire(review)){
+        // If an OS alarm was retained, remove it on bad current input.
+        // Never schedule/deliver from malformed serialized data.
+        return {status:'rest_alert_reconciliation_unresolved',reason:'REST_ALERT_WIRE_INVALID',
+            cancelAlertId:typeof previous?.id==='string'&&previous.id?previous.id:null,
+            schedule:null,dueAlert:null,activeAlert:null};
+    }
+    // A retained platform record is not proof of a valid scheduled alarm.
+    // Repair a corrupted record even if its ID happens to match.
+    const same=validRestAlertWire(previous)&&current&&previous.id===current.id&&previous.timebaseId===current.timebaseId;
+    return {status:'rest_alert_reconciliation',cancelAlertId:!same&&typeof previous?.id==='string'&&previous.id?previous.id:null,
         schedule:review.status==='rest_alert_pending'&&!same?structuredClone(current):null,
         dueAlert:review.status==='rest_alert_due'&&current.id!==acknowledgedId?structuredClone(current):null,
         activeAlert:current?structuredClone(current):null};
 }
 
 export function acknowledgeRestAlert(review,alertId,previousId){
-    if(review?.status!=='rest_alert_due'||review.alert?.id!==alertId)
+    if(review?.status!=='rest_alert_due'||!validRestAlertReviewWire(review)||review.alert.id!==alertId)
         return {status:'rest_alert_ack_unresolved',reason:'STALE_OR_EARLY_REST_ALERT'};
     if(previousId===alertId)return {status:'rest_alert_ack_ready',reason:'ALREADY_ACKNOWLEDGED',acknowledgedId:alertId};
     return {status:'rest_alert_ack_ready',reason:'REST_ALERT_ACKNOWLEDGED',acknowledgedId:alertId};

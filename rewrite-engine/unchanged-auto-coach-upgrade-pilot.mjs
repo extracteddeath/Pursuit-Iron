@@ -503,12 +503,13 @@ try{
                         await fingerprint(await inspectExistingEngineWorkspace(indexedDB))===initialHash,'canceled review preserves candidate');
                     await click('Review engine activation');await click('Activate reviewed engine');
                     await wait(doc=>doc.querySelector('[data-next-session]'),'actual rewritten Home');
-                    await click('Profile','.wpb-rewrite-nav button');
+                    const {navigateTrainingPage}=await import('/rewrite-engine/browser-ui-navigation-pilot.mjs');
+                    await navigateTrainingPage(frame.contentDocument,'Settings');
                     const management=await wait(doc=>doc.querySelector('[data-rewrite-engine-management]'),'rewritten engine management');
                     check(management.textContent.includes('Rewritten engine active')&&management.textContent.includes('no separately verified candidate available'),'truthful active engine identity');
                     console.log('UNCHANGED_AUTO_COACH_RENDERED_ACTIVATION',JSON.stringify({automaticPreview:true,readOnly:true,cancelPreserved:true,explicitActivation:true,engineManagement:true}));
                     const activatedHash=await fingerprint(await inspectExistingEngineWorkspace(indexedDB));
-                    await click('History','.wpb-rewrite-nav button');
+                    await navigateTrainingPage(frame.contentDocument,'History');
                     const archive=await wait(doc=>doc.querySelector('[data-completed-cycle-archive]'),'rendered completed cycle archive');
                     const item=[...archive.querySelectorAll('[data-archived-cycle-id]')].find(e=>e.getAttribute('data-archived-cycle-id')===archivedCycle.id);
                     check(item?.textContent.includes('Completed archive fixture')&&item.textContent.includes('2 saved blocks')&&

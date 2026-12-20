@@ -916,7 +916,7 @@ try{
                 }}
                 console.log('M3E_ADDITIONAL_STRENGTH_EXPOSURE_CONTINUATION',JSON.stringify(c));
                 const h=result.historyMatchingSets;
-                assert.equal(h?.actual,true);assert.equal(h.matchingRows,3);assert.equal(h.allRows,18);
+                assert.equal(h?.actual,true);assert.equal(h.matchingRows,3);assert.equal(h.allRows,20);
                 for(const field of ['exactIds','focus','specificSetFocus','exactActualSummary','nonoverlappingNavigation','opaqueChrome','measuredScrollClearance','rootStyles','readOnly'])assert.equal(h[field],true,field);
                 console.log('M3E_HISTORY_MATCHING_SETS',JSON.stringify(h));
                 const equipment=result.historyEquipmentContext;

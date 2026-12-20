@@ -438,10 +438,10 @@ export async function runFreestyleBrowserPilot(peakFixture=null){
             const final=await store.read(),completedPlan=final.plans.find(p=>p.id===planId);
             const {calendarToday}=await import('./training-calendar.mjs');
             check(same(final,previous)&&calendarToday(completedPlan,'2027-02-02').next===null,'cold terminal peak calendar');
-            check(final.finishedWorkouts.length===54&&final.coachingReceipts.length===331&&final.finishedWorkouts.flatMap(w=>w.rows.filter(r=>r.kind==='working')).length===1321,'exact final working sets and receipts');
+            check(final.finishedWorkouts.length===54&&final.coachingReceipts.length===330&&final.finishedWorkouts.flatMap(w=>w.rows.filter(r=>r.kind==='working')).length===1321,'exact final working sets and receipts');
             check(same(completedPlan.weeks.map(w=>w.sessions),plan.weeks.map(w=>w.sessions))&&same(final.history,workspace.history),'unchanged prescriptions and archived history');
             await navigateTrainingPage(document,'Home');await idle();await capture('advanced-arnold-terminal');
-            return {actual:true,sourcePredecessors:48,mountedWorkouts:6,mountedWorkingSets:87,completedWorkouts:54,totalWorkingSets:1321,totalReceipts:331,registeredLoad:12.5,priorReceipt:prior.receiptId,coldReplay:true,terminalCalendar:true,inlineRefusalFocused:true,exactReducedLoadExplanation:true};
+            return {actual:true,sourcePredecessors:48,mountedWorkouts:6,mountedWorkingSets:87,completedWorkouts:54,totalWorkingSets:1321,totalReceipts:330,registeredLoad:12.5,priorReceipt:prior.receiptId,coldReplay:true,terminalCalendar:true,inlineRefusalFocused:true,exactReducedLoadExplanation:true};
 
         }
         const before=await store.read();

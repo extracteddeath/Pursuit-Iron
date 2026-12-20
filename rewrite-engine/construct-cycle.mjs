@@ -319,6 +319,7 @@ function constructCycleOnce(input,{reviewedPersonalPairPeakTaper=false}={},stead
             const options=adapted.contract.options.map(o=>({...o,retained:!!identityMatches(o)}));
             const contract={...adapted.contract,options,preferRosterContinuity:policy.preferRosterContinuity===true,
                 ...(policy.varyExercises===true?{varyExercises:true}:{}),
+                ...(policy.rosterFirst===true&&rosterPredecessor?{rosterFirst:true}:{}),
                 ...(policy.varyExercises===true&&policy.minimumWorkingSets>0?{workingSetFloor:policy.minimumWorkingSets}:{}),
                 ...(policy.allocationPolicy==='capacity_balanced_v1'?{allocationPolicy:policy.allocationPolicy,
                     capacityWorkingSetCap:Math.min(600,policy.maximumWorkingSets,

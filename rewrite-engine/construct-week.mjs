@@ -19,6 +19,7 @@ function normalize(input){
         return null;
     if(input.capacityWorkingSetCap!==undefined&&!integer(input.capacityWorkingSetCap,0,600))return null;
     if(input.workingSetFloor!==undefined&&!integer(input.workingSetFloor,1,3600))return null;
+    if(input.rosterFirst!==undefined&&input.rosterFirst!==true)return null;
     const days=input.days.map(d=>d&&({
         id:d.id,maximumSeconds:d.maximumSeconds,overheadSeconds:d.overheadSeconds,
         minVisits:d.minVisits??0,maxVisits:d.maxVisits,maxBarbellVisits:d.maxBarbellVisits,
@@ -567,6 +568,9 @@ function constructCandidate(input,model,emphasis,reserveDays=false,onStranded,ti
     // additional second, then stable option ID. No reward for filler.
     function better(a,b){
         if(!b)return true;
+        // Roster first (added lifts on an unchanged schedule): exercises the
+        // athlete already does come before any new one that still helps.
+        if(input.rosterFirst===true&&a.o.retained!==b.o.retained)return a.o.retained;
         if(a.dayGain!==b.dayGain)return a.dayGain>b.dayGain;
         if(a.compoundGain!==b.compoundGain)return a.compoundGain>b.compoundGain;
         if(a.coverGain!==b.coverGain)return a.coverGain>b.coverGain;

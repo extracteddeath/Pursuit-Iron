@@ -3280,8 +3280,9 @@ async function reviewFutureTopologyBoundary(workspace,request,source){
         templates:inputs.templates,recoveryConstraints:inputs.recoveryConstraints,restorationConstraints:inputs.restorationConstraints});
     if(baseline.status!=='renewal_review_ready'||baseline.action!=='review_maintain_structure'||baseline.experimentOutcome)
         return fail('FUTURE_TOPOLOGY_DEFERRED_FOR_COACH_REVIEW',{action:baseline.action??null,reason:baseline.reason??null});
-    const inputFor=minimumWorkingSets=>({...input,athlete,split:q.split,days:desiredDays.map(d=>({...d,...structuredClone(dayLimits)})),
+    const inputFor=(minimumWorkingSets,rosterFirst=false)=>({...input,athlete,split:q.split,days:desiredDays.map(d=>({...d,...structuredClone(dayLimits)})),
         phases:[{...structuredClone(phase),id:request.blockId,weeks:1,anchors:mapped,allowSplitChangeFromPrevious:topologyChanged,
+            ...(rosterFirst?{rosterFirst:true}:{}),
             ...(exerciseIntents!==undefined?{exerciseIntents:structuredClone(exerciseIntents)}:{}),
             reviewedProductiveContinuation:{policyVersion:'productive-continuation-v1',minimumWorkingSets}}],
         predecessorWeek:exit});
@@ -3290,8 +3291,15 @@ async function reviewFutureTopologyBoundary(workspace,request,source){
     // as the new lifts bring, never more. Tried only when the full volume
     // cannot be kept; the review shows both totals.
     const addedSets=adding?q.newAnchors.reduce((n,a)=>n+a.sets,0):0;
-    let volumeFloor=exit.audit.workingSets,nextInput=inputFor(volumeFloor);
-    let built=planAutomaticCycle(nextInput,{allowConstrainedReview:false});
+    let volumeFloor=exit.audit.workingSets,nextInput=inputFor(volumeFloor),built=null;
+    // Lifts added on an unchanged schedule keep the exercises the athlete
+    // already does wherever they still fit, and add only what is needed;
+    // the ordinary search decides when that week cannot be built.
+    if(adding&&!topologyChanged){
+        const keptInput=inputFor(volumeFloor,true),kept=planAutomaticCycle(keptInput,{allowConstrainedReview:false});
+        if(kept.status==='cycle_constructed_for_review'){nextInput=keptInput;built=kept;}
+    }
+    built??=planAutomaticCycle(nextInput,{allowConstrainedReview:false});
     if(addedSets>0&&built.status!=='cycle_constructed_for_review'&&built.detail?.reason==='WEEK_WORKING_SET_BOUND'){
         const relaxedInput=inputFor(exit.audit.workingSets-addedSets),relaxed=planAutomaticCycle(relaxedInput,{allowConstrainedReview:false});
         if(relaxed.status==='cycle_constructed_for_review'){volumeFloor=exit.audit.workingSets-addedSets;nextInput=relaxedInput;built=relaxed;}

@@ -5,7 +5,7 @@
   "build": 1113,
   "engineVersion": "0.65.27",
   "candidateStatus": "verification_enforced_by_ci",
-  "runtimeAggregate": "8c07a4ac385d2383f8d5182dac69f08566c2a4fc7bd72f23bc77eafa8d06853c",
+  "runtimeAggregate": "71da2442c30690f84dc8220005231274a40674b9a8a52664935c71cdcea8ec96",
   "runtimeFiles": {
     "modules/app-storage-ownership.js": "cad831c840c30b02c4db41b1b7f261f98fa89608089396a4732dd96dbfee624b",
     "modules/auto-coach-surfaces.js": "09f7bc61ca2dfd00d42c342abf260dc61a5a9f5b5fa15d8477ce3787695a8b6b",
@@ -117,7 +117,7 @@
     "modules/original-plan-view.js": "87d8ba19779263030880f53c01a6a714ae73ca7e8bdfb873043b2d605ef7e5b4",
     "modules/original-progress-surfaces.js": "54d1a57a23ed47151183067ed2dd7a29ea68350a5d54e8fa8bd042db9e9bdd01",
     "modules/original-workout-set-table.js": "78e55255d597ce0fa6042f0a345a2a5145838134b38aded34c6e027093d7995a",
-    "modules/original-you-settings.js": "6031fed1df94f958f51adea02750d7016b48fd243f25a1e8a85de6914003de22",
+    "modules/original-you-settings.js": "50695dc5f7046759f392e02b5bc7110466ef3350478e5f990e28c2ce4e1679c7",
     "modules/pain-check.js": "f11bb89908eaae484aecf2720b29139f4e518241bd103667b1caa7cc4389f1f7",
     "modules/plan-session-surfaces.js": "8c6777456f84269d06f76644d53f415fb99326572c15f5cb32b1fdfc3f9fbd2b",
     "modules/presentation-theme.js": "d9a93693dd92ca0edbcd3568747bd4f175a6911e81653f5ad867476f2ec40393",
@@ -168,7 +168,7 @@
     "modules/workout-nav-labels.js": "a08f5bce6fe86db617e7827979e79d373c0fb85514af75749e1249016102d72e",
     "modules/workout-pr.js": "50a748430c3036a31bf0c469877d603c6735727afa8a6310f7ad198d120fec9e",
     "modules/workout-readiness.js": "3bf455f73b4600f80f5c15ee3e74b948fe761a9602fa41b6680fb618d51f4838",
-    "modules/workout-rest-actions.js": "5110738157ce0e1f8717ee91b27d4443a0790df693ceb1bf83525a33b165f9c8",
+    "modules/workout-rest-actions.js": "1fbfe5528ee11555934bf854809ad8e17229480dc71644eaca16c256635c6d97",
     "modules/workout-session-controls.js": "f4ead70c8348dcb58866c830d0f5c22d98698ec1fe8cf87f502affe85c57c9b9",
     "rewrite-engine/531-wave-append.mjs": "92d9bf2b939462e7d6e3e838c907282b9ed3a2069de72f2f7ff42ccdc1c848cf",
     "rewrite-engine/accessory-recovery.mjs": "153b1154366b5c6c5d699efd89a1391af24e0900462372cc7c104f3633b4ad79",
@@ -331,8 +331,8 @@
   "uiFiles": {
     "modules/App.js": "266480ba08480d10001f2e358c590bd1f951ff25f4c02af5dfb9868f024e0237",
     "index.html": "044e658476df0af90cafe78fe5186eb6b014a3daa4946015b84e1116e69eaade",
-    "sw.js": "2fcc6fabbae611f93941c2545b9275f97f8ecce49a6889fc0ff7666fcbf96cf5",
-    "BUILD_PROFILE.json": "7f2769da077c7e3e6c9b46e3b4c3e1b69d6ec17850ee5eed5fef97ce11b35c49",
+    "sw.js": "c72162bd75a4b8b56f72e88f0b52d7443887b6330d7369c1ed7ae7b48c3e6a8a",
+    "BUILD_PROFILE.json": "610633edc8f7f72e67c4df40c708f460f50d6473318ce4dc70941b5a87bc5881",
     "CHANGELOG.md": "891f99076f8c4fd2d90ee3d0c4101045da1b2c4a6b9400a91b785e59d01e37a5",
     "app.css": "4a1d3b5e2c15eb29b6d5714f06aee0625f5869a3471e7daff0641a3948536699",
     "modules/rewrite-training.css": "ae306cd003a8d5b37c39d8ce61f1da10b61ccef3ec058325f7cf4e060d1b4cdb",
@@ -342,6 +342,6 @@
   "sourceFilesStatus": "JavaScript modules are the maintained production source. Runtime and UI hashes certify this release; historical source provenance is retained in git.",
   "runtimeAggregateAlgorithm": "sha256(sorted path:sha256 newline records)",
   "runtimeHotfix": "Reuse catalog and loading snapshots only within one canonical history analysis; retain independent inventory outputs and refresh coaching for complete factual inputs and elapsed recovery time.",
-  "cache": "pursuit-iron-production-v4-0-0-m234-candidate-selection-b1113-rf1698c35a445d4b8",
+  "cache": "pursuit-iron-production-v4-0-0-m234-candidate-selection-b1113-rc1bece4812110feb",
   "uiMilestone": "Build 1113 · New training engine: session-range plans, varied exercises and safer renewals"
 }

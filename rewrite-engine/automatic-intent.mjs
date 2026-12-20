@@ -1083,6 +1083,16 @@ function planBudgetedCycle(input,options){
             if(third.status==='cycle_constructed_for_review'){input=ordinary;reference={...third,budgetedInput:ordinary};}
         }
     }
+    // A saved recipe also carries the exercise cap found for its first block.
+    // A later phase (hypertrophy again after a peak) may need another
+    // exercise on a capped day to reach a muscle's floor: search the cap
+    // again from the session budget instead of refusing the renewal.
+    if(reference.status!=='cycle_constructed_for_review'&&reference.detail?.result?.reason==='MINIMUM_DOSE_UNRESOLVED'&&
+        input.days.some(d=>d.maxVisits<sessionVisitBudget(d.maximumSeconds))){
+        const reopened={...input,days:input.days.map(d=>({...d,maxVisits:Math.max(d.maxVisits,sessionVisitBudget(d.maximumSeconds))}))};
+        const second=planStrictAutomaticCycle(reopened,options);
+        if(second.status==='cycle_constructed_for_review'){input=reopened;reference={...second,budgetedInput:reopened};}
+    }
     if(reference.status!=='cycle_constructed_for_review')return reference;
     return capVisits(input,reference,capped=>planStrictAutomaticCycle(capped,options))??reference;
 }

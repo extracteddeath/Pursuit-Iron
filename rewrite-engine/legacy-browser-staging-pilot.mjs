@@ -256,7 +256,7 @@ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
 let browser;
 try{
     browser=await puppeteer.launch({executablePath:process.env.CHROME_BIN||'/usr/bin/google-chrome',
-        headless:true,protocolTimeout:process.env.PURSUIT_FREESTYLE_ONLY==='1'?2400000:uiBatchOnly||process.env.PURSUIT_SPECIALIZED_RECOVERY==='1'?1080000:600000,args:['--no-sandbox','--disable-dev-shm-usage']});
+        headless:true,protocolTimeout:process.env.PURSUIT_FREESTYLE_ONLY==='1'?2400000:uiBatchOnly||process.env.PURSUIT_SPECIALIZED_RECOVERY==='1'||process.env.PURSUIT_ADVANCED_TOPOLOGY==='1'?1080000:600000,args:['--no-sandbox','--disable-dev-shm-usage']});
     if(process.env.PURSUIT_GENERAL_PHUL_ONLY==='1'||process.env.PURSUIT_GENERAL_PHAT_ONLY==='1'||process.env.PURSUIT_GENERAL_531_ONLY==='1'||process.env.PURSUIT_GENERAL_TEXAS_ONLY==='1'){
         const split=process.env.PURSUIT_GENERAL_TEXAS_ONLY==='1'?'texas':process.env.PURSUIT_GENERAL_531_ONLY==='1'?'five_three_one':process.env.PURSUIT_GENERAL_PHAT_ONLY==='1'?'phat':'phul';
         const context=await browser.createBrowserContext(),page=await context.newPage();

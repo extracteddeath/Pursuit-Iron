@@ -27,6 +27,8 @@ export class ExercisesAdapter extends Adapter{
         this.hist=h?.status==='training_history_ready'?h:null;this.gyms=g?.status==='gym_registry_ready'?g:null;
         this.historyProjection=discoveryScopeHistory(this.hist,this.hist?.workspaceRevision);this.forceUpdate();
     }
+    // Messages go to the app's snackbar (the Android layout has no inline one).
+    snack(msg,undo){if(this.ctx.toast)this.ctx.toast(msg);else super.snack(msg,undo);}
     catalog(){
         const s=this.screen;
         const custom=(s.personalExerciseLibrary??[]).map(x=>x.entry).filter(Boolean);
@@ -84,13 +86,14 @@ export class ExercisesAdapter extends Adapter{
         const selectedTop=Math.max(0,...selectedSessions.map(x=>x.heaviest??0));
         const setup=(s.exerciseSetups??[]).find(x=>x.exerciseId===selEx?.id)?.fields??[];
         const isFav=selEx&&favs.has(selEx.id);
-        const flipFav=async()=>{if(!selEx)return;
-            const prev=(s.exerciseFavorites??[]).find(f=>f.exerciseId===selEx.id);
-            const rv=await this.run(()=>this.session.reviewProfileChange({workspaceRevision:this.screen.workspaceRevision,type:'exercise_favorite',value:{exerciseId:selEx.id,favorite:!isFav},previousEventId:prev?.eventId??null}),{refresh:false});
+        const favFlip=async id=>{if(!id)return;const on=favs.has(id);
+            const prev=(this.screen.exerciseFavorites??[]).find(f=>f.exerciseId===id);
+            const rv=await this.run(()=>this.session.reviewProfileChange({workspaceRevision:this.screen.workspaceRevision,type:'exercise_favorite',value:{exerciseId:id,favorite:!on},previousEventId:prev?.eventId??null}),{refresh:false});
             if(!/review/.test(rv?.status??'')){this.snack('Not changed · '+String(rv?.reason??'').toLowerCase().replace(/_/g,' '));return;}
             const r=await this.run(()=>this.session.acceptProfileChange({fingerprint:rv.approvalFingerprint,accepted:true}));
             if(/unresolved|refus/.test(r?.status??''))this.snack('Not changed · '+String(r?.reason??'').toLowerCase().replace(/_/g,' '));
-            else this.snack(isFav?'Removed from favourites':'Added to favourites. Auto Coach never swaps favourites.');};
+            else this.snack(on?'Removed from favourites':'Added to favourites. Auto Coach never swaps favourites.');};
+        const flipFav=()=>favFlip(selEx?.id);
         const sessions=selectedSessions.slice(0,6);
         const series=external?selectedSessions.slice().reverse().map(x=>x.estimate).filter(v=>v>0):[];
         const pts=(()=>{if(series.length<2)return [];const lo=Math.min(...series)*0.97,hi=Math.max(...series)*1.02;
@@ -109,7 +112,9 @@ export class ExercisesAdapter extends Adapter{
                 ...fl.map(l=>({l,p:l===st.f?'true':'false',r:l===st.f?'12px':'999px',bg:l===st.f?'var(--p)':'var(--sch)',fg:l===st.f?'var(--op)':'var(--os)',pick:()=>this.setState({f:l,sel:-1,selId:null})}))],
             fl:[{t:nf?'Filters · '+nf:'Filters',on:nf?'true':'false',r:nf?'12px':'999px',bg:nf?'var(--p)':'var(--sch)',fg:nf?'var(--op)':'var(--os)',pick:()=>this.ctx.go('ExerciseFilters')},
                 ...fl.map(t=>({t,on:t===st.f?'true':'false',r:t===st.f?'12px':'999px',bg:t===st.f?'var(--p)':'var(--sch)',fg:t===st.f?'var(--op)':'var(--os)',pick:()=>this.setState({f:t,sel:0,selId:null})}))],
-            list:shown.map((e,i)=>({n:e.name,m:meta(e),ab:abbr(e.name),today:today.has(e.id),fav:favs.has(e.id),tint:tints[i%3],open:()=>this.setState({sel:i,selId:e.id,variant:null})})),
+            list:shown.map((e,i)=>({id:e.id,n:e.name,m:meta(e),ab:abbr(e.name),cat:groupOf(e),today:today.has(e.id),fav:favs.has(e.id),tint:tints[i%3],
+                e1:best.get(e.id)?String(Math.round(best.get(e.id))):'',star:()=>void favFlip(e.id),open:()=>this.setState({sel:i,selId:e.id,variant:null,tab:0})})),
+            selId:selEx?.id??null,snackMsg:st.snack?.msg??'',busy:this.busy,
             vis:shown.map((e,i)=>({n:e.name,m:meta(e),ab:abbr(e.name),today:today.has(e.id),e1:best.get(e.id)?Math.round(best.get(e.id))+' '+scopeInfo.get(latestScope.get(e.id)).unit:'—',tint:tints[i%3],
                 cur:e.id===selEx?.id?'true':'false',bg:e.id===selEx?.id?'var(--pc)':'transparent',rad:e.id===selEx?.id?'20px':'16px',pick:()=>this.setState({sel:i,selId:e.id,tab:0,variant:null})})),
             sheet:st.sel>=0&&!!selEx,sel,d:sel,close:()=>this.setState({sel:-1,selId:null}),unit,

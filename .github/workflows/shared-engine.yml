@@ -1,0 +1,34 @@
+name: Shared engine bundle
+# The native app runs the web engine itself (scripts/build-shared-engine.mjs).
+# Any engine change must still bundle and run a full journey in a bare
+# JavaScript engine, so web and native never drift apart.
+on:
+  pull_request:
+    paths:
+      - 'rewrite-engine/**'
+      - 'modules/next-engine/**'
+      - 'native-engine/**'
+      - 'scripts/build-shared-engine.mjs'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/shared-engine.yml'
+  push:
+    branches: ['draft/m3e-numeric-history-after-b926','native/**']
+    paths:
+      - 'rewrite-engine/**'
+      - 'native-engine/**'
+      - 'scripts/build-shared-engine.mjs'
+      - '.github/workflows/shared-engine.yml'
+permissions:
+  contents: read
+jobs:
+  bundle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci
+      - run: node --test native-engine/*.test.mjs

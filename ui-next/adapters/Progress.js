@@ -79,6 +79,18 @@ export class ProgressAdapter extends Adapter{
         const imp=perf?.overview?.recentImprovements??[];
         const groups=new Map();
         for(const m of imp){const k=m.scope+'|'+m.workoutId;if(!groups.has(k))groups.set(k,{ex:scopeEx(m.scope),at:m.completedAt,ms:[]});groups.get(k).ms.push(m);}
+        // PR Vault (Android layout): every verified improvement group, newest
+        // first, filtered by the kind of record that leads it.
+        const kind=m=>m.metric==='estimated1RM'?'e1rm':m.metric==='heaviestLoad'||m.metric.startsWith('loadAtReps:')?'weight':
+            m.metric==='totalReps'||m.metric.startsWith('repsAtLoad:')?'reps':'volume';
+        const lead=g=>g.ms.slice().sort((a,b)=>(b.metric==='estimated1RM')-(a.metric==='estimated1RM'))[0];
+        const tagOf=m=>{const unit=recapRecordScope(m.scope)?.unit;return metricTag(m)+(unit&&(['estimated1RM','heaviestLoad','totalLoadVolume','highestSetVolume'].includes(m.metric)||m.metric.startsWith('loadAtReps:')||m.metric.startsWith('repsAtLoad:'))?' '+unit:'');};
+        const prf=st.prf??'all',allGroups=[...groups.values()].sort((a,b)=>b.at-a.at);
+        const vault=allGroups.filter(g=>prf==='all'||kind(lead(g))===prf).slice(0,10).map(g=>{const m=lead(g),rest=g.ms.filter(x=>x!==m);
+            return {n:exerciseName(s,g.ex),when:new Date(g.at).toLocaleDateString('en-US',{month:'short',day:'numeric'}),k:kind(m),head:tagOf(m),
+                detail:rest.slice(0,2).map(tagOf).join(' · '),go:()=>g.ex&&this.ctx.go('LiftDetail',{exerciseId:g.ex})};});
+        const prChips=[['all','All'],['e1rm','e1RM'],['weight','Weight'],['reps','Reps'],['volume','Volume']]
+            .map(([k,t])=>({k,t,on:prf===k,pick:()=>this.setState({prf:k})}));
         const prs=[...groups.values()].sort((a,b)=>b.at-a.at).slice(0,3).map(g=>({n:exerciseName(s,g.ex),when:WD(g.at),
             tags:g.ms.sort((a,b)=>(b.metric==='estimated1RM')-(a.metric==='estimated1RM')).slice(0,3).map(m=>{const unit=recapRecordScope(m.scope)?.unit;return metricTag(m)+(unit&&(['estimated1RM','heaviestLoad','totalLoadVolume','highestSetVolume'].includes(m.metric)||m.metric.startsWith('loadAtReps:')||m.metric.startsWith('repsAtLoad:'))?' '+unit:'');})}));
         // Recorded estimates must never join different physical setups or
@@ -95,7 +107,7 @@ export class ProgressAdapter extends Adapter{
                 labels?.attachmentLabel??(x.attachmentId==='none'?null:x.attachmentId)].filter(Boolean).join(' · ');
             return {n:exerciseName(s,x.exerciseId)+' · '+scopeLabel,e:num(Math.round(v.at(-1)))+' '+x.unit,pts:line(v),
                 s:k==='up'?'Estimate up':k==='flat'?'Estimate steady':'Estimate down',
-                scope:x.scope,bg:look[k][0],fg:look[k][1],c:look[k][2],line:i?'1px solid var(--schh)':'0'};});
+                id:x.exerciseId,k,scope:x.scope,bg:look[k][0],fg:look[k][1],c:look[k][2],line:i?'1px solid var(--schh)':'0'};});
         // Exact date-window history is independent of the recent 50 rows.
         // The chart compares the selected program to its own current dated
         // schedule, or shows all logged sets when there is no selected plan.
@@ -122,7 +134,14 @@ export class ProgressAdapter extends Adapter{
         const bw=weights.at(-1),bw0=weights[0];
         const bwPts=weights.length>1?(()=>{const v=weights.map(x=>x.value),lo=Math.min(...v),hi=Math.max(...v),span=hi-lo||1;return v.map((x,i)=>(4+i*315/(v.length-1)).toFixed(0)+','+(64-(x-lo)/span*58).toFixed(1)).join(' ');})():'';
         const meas=(prof?.measurements??[]).slice(0,6).map((m,i)=>({n:words(m.kind??m.label??'Measurement'),v:num(m.value)+' '+(m.unit??st.len),dl:'—',dc:'var(--osv)',line:i?'1px solid var(--schh)':'0'}));
+        const layout={vault,prChips,vaultCount:allGroups.length,tab,setTab:k=>this.setState({tab:k}),
+            standards:()=>this.ctx.go('StrengthStandards'),logWeight:()=>this.ctx.go('Body'),
+            lift:id=>()=>this.ctx.go('LiftDetail',{exerciseId:id}),
+            weighIns:weights.slice(-6).reverse().map(x=>({v:num(x.value)+' '+unit,d:new Date(x.at).toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'})})),
+            bwAvg:(()=>{const cut=(weights.at(-1)?.at??0)-7*86400000,w=weights.filter(x=>x.at>cut);return w.length?num(Math.round(w.reduce((a,x)=>a+x.value,0)/w.length*10)/10)+' '+unit:'';})(),
+            scoreN:stdOk&&Number.isFinite(str.standards.overall)?Math.round(str.standards.overall):null,scoreTier:stdOk?str.standards.overallLevel??'':''};
         return {
+            layout,
             tabs:[['ov','Overview'],['vol','Volume'],['body','Body'],['hi','History']].map(([k,t])=>({t,on:tab===k?'true':'false',bg:tab===k?'var(--s)':'transparent',pick:()=>this.setState({tab:k})})),
             ov,volTab:tab==='vol',body:tab==='body',hi:tab==='hi',
             ...this.timeVals(workouts),

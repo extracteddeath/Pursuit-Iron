@@ -10,13 +10,19 @@ import {createElement as h,Fragment,useEffect,useReducer,useRef,useState} from '
 
 const loaded=new Set();
 export function ensureBoardCss(name){
-    if(loaded.has(name)||typeof document==='undefined')return;
+    if(loaded.has(name)||typeof document==='undefined'||layoutOf(name))return;
     loaded.add(name);
     const l=document.createElement('link');l.rel='stylesheet';l.href=new URL('./boards/'+name+'.css',import.meta.url).href;l.dataset.board=name;document.head.append(l);
 }
 const modules=new Map();
+// Screens rebuilt by hand to the Android app's layouts (ui-next/layouts/).
+// They take the same adapter values as the board they replace, on phone and
+// tablet alike (render gets $wide).
+export const LAYOUTS=new Set(['You','Progress','Exercises']);
+const layoutOf=name=>{const base=String(name).replace(/Tablet$/,'');return LAYOUTS.has(base)?base:null;};
 export function loadBoard(name){
-    if(!modules.has(name))modules.set(name,import('./boards/'+name+'.js'));
+    const layout=layoutOf(name);
+    if(!modules.has(name))modules.set(name,layout?import('./layouts/'+layout+'.js'):import('./boards/'+name+'.js'));
     return modules.get(name);
 }
 
@@ -76,6 +82,6 @@ export function BoardView({name,Adapter:A,ctx}){
     // An adapter may draw one kit overlay (a sheet the board has no markup
     // for) over its board: overlay() returns a React element or null.
     const overlay=ref.current.overlay?.()??null;
-    const board=mod.render({...vals,$go:(n,p)=>ctx.go(n,p)});
+    const board=mod.render({...vals,$go:(n,p)=>ctx.go(n,p),$wide:!!ctx.wide});
     return overlay?h(Fragment,null,board,overlay):board;
 }

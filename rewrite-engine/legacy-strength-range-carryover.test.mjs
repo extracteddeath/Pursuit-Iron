@@ -14,12 +14,12 @@ import {reviewInitialTransferSettings} from './legacy-settings.mjs';
 import {reviewInitialContinuousSource} from './legacy-continuous-transfer.mjs';
 import {runAutomaticTransfer,describeAutomaticRefusal} from './automatic-engine-upgrade.mjs';
 
-const gym=id=>({id,name:id,equipment:[...config.equipment],limitUnit:'lb',limits:{},inventory:{dumbbell:[5,10,15,20,25,30,35,40,45,50,60,70,80,90,100]},
+const gym=id=>({id,name:id,equipment:[...config.equipment,'inclinebench'],limitUnit:'lb',limits:{},inventory:{dumbbell:[5,10,15,20,25,30,35,40,45,50,60,70,80,90,100]},
     barWeights:{unit:'lb',barbell:45,smith:25},platePairs:{lb:{'2.5':2,'5':2,'10':2,'25':2,'45':4}},machineVariants:{}});
 const ownership={require(){},writable:()=>true};
-function strengthProgram(mutate){
-    const p=generateNextProgramForShell({config:{...config,name:'Power',split:'ppl',days:6,goal:'strength',experience:'intermediate',
-        progression:'auto',session:'s60'},legacyExercises:EXERCISES,seed:1,makeId:ids('power')}).program;
+function strengthProgram(mutate,shape={split:'ppl',days:6,goal:'strength',session:'s60'}){
+    const p=generateNextProgramForShell({config:{...config,name:'Power',...shape,experience:'intermediate',
+        progression:'auto',equipment:[...config.equipment,'inclinebench']},legacyExercises:EXERCISES,seed:1,makeId:ids('power')}).program;
     mutate?.(p);
     const blob={v:STORE_VERSION,savedAt:1000,saved:[p],cycles:[],history:[],custom:[],drafts:{},pinnedId:p.id,unit:'lb',
         warmupCard:false,gyms:[gym('home')],activeGymId:'home'};
@@ -82,4 +82,31 @@ test('a saved range above the catalog window still stops, and says which lift an
     assert.deepEqual(row.savedReps,[40,50]);
     const [line]=describeAutomaticRefusal(result);
     assert.match(line,/^Power: .+ in week \d+ is saved as 40–50 reps; the new engine's range for it is \d+–\d+$/,line);
+});
+
+// Reported on Build 1118: "inc-bb-bench in week 5 is saved as 5-9 reps; the new
+// engine's range for it is 6-10" on three plans. Outside the strength exception
+// (here a hypertrophy role in a mixed block), the overlap with the catalog
+// window carries over and is listed; a range with no overlap still refuses.
+function inclineProgram(reps){
+    return strengthProgram(p=>{
+        const day=p.days.find(d=>d.exercises.includes('cable-fly'))??p.days[0];
+        const i=day.exercises.indexOf('cable-fly'),slot=day.id+':'+i;
+        day.exercises[i]='inc-bb-bench';
+        p.overrides[slot]={...p.overrides[slot],legacyExerciseId:'inc-bb-bench',nextExerciseId:'inc-bb-bench'};
+        for(const w of Object.values(p.nextWeekPrescriptions[slot]))w.reps=reps;
+    },{split:'ulppl',days:5,goal:'both',session:'s90'});
+}
+test('a saved range overlapping the catalog window carries over as the overlap',async()=>{
+    const {storage}=inclineProgram('5-9'),saved=[];
+    const result=await runAutomaticTransfer(transferFor(storage,saved),{today:'2026-12-21',timeZone:'America/New_York',operationId:'fit-op'});
+    assert.equal(result.status,'automatic_upgrade_activated',JSON.stringify(result));
+    const plan=saved[0].review.proposal;
+    assert.ok(plan,'assembly reviewed');
+});
+test('a saved range with no overlap still stops and names the row',async()=>{
+    const {storage}=inclineProgram('1-3');
+    const result=await runAutomaticTransfer(transferFor(storage,[]),{today:'2026-12-21',timeZone:'America/New_York',operationId:'fit-op-2'});
+    assert.equal(result.status,'automatic_upgrade_refused');
+    assert.match(describeAutomaticRefusal(result)[0],/^Power: Incline Barbell Press in week \d+ is saved as 1–3 reps; the new engine's range for it is 6–10$/);
 });

@@ -29,7 +29,8 @@ export const AUTOMATIC_UPGRADE_KEY='pi:auto-engine-upgrade';
 // v3: other rows outside the window carry over as their overlap with it.
 // v4: rows with a saved per-set effort profile carry over as that overlap too.
 // v5: a gym rack list saved without a unit is read as kg, as the original app reads it.
-export const AUTOMATIC_UPGRADE_POLICY='automatic-upgrade-v5';
+// v6: a pin to a program no longer saved resolves as the original app shows it.
+export const AUTOMATIC_UPGRADE_POLICY='automatic-upgrade-v6';
 const refused=(reason,detail)=>({status:'automatic_upgrade_refused',reason,...(detail===undefined?{}:{detail})});
 const localDate=(d=new Date())=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
 

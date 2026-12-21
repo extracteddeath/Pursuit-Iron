@@ -27,8 +27,11 @@ try{
         const d=globalThis.__dev,s=d.session;
         // Actual reviewed reference import, no fabricated native workouts.
         const csv='date,workout,program,exercise,set,kind,status,load,unit,reps,rir,rpe_source\r\n2026-12-10,old-reference,Imported,Curl,1,working,performed,20,kg,8,,\r\n';
-        const q={workspaceRevision:(await s.read()).workspaceRevision,csv};
-        const r=await s.reviewCsvHistoryImport(q);
+        // A cold-start command can still be in flight just after devReady; wait it out
+        // exactly as ui-next/app.js and board.js do, never accepting another outcome.
+        const settle=async fn=>{let x;for(let i=0;i<40;i++){x=await fn();if(x?.reason!=='TRAINING_COMMAND_PENDING')return x;await new Promise(res=>setTimeout(res,150));}return x;};
+        const q={workspaceRevision:(await settle(()=>s.read())).workspaceRevision,csv};
+        const r=await settle(()=>s.reviewCsvHistoryImport(q));
         if(r.status!=='csv_history_import_review')throw Error(JSON.stringify(r));
         const a=await s.acceptCsvHistoryImport({...q,fingerprint:r.approvalFingerprint,accepted:true});
         if(a.status!=='csv_history_import_committed')throw Error(JSON.stringify(a));

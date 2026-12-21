@@ -3104,6 +3104,9 @@ try {
         const context=await browser.createBrowserContext(),page=await context.newPage(),errors=[];
         page.on('pageerror',e=>errors.push(e.message));
         await page.setViewport({width,height:844,deviceScaleFactor:1,isMobile:true,hasTouch:true});
+        // B1114 makes the new design the default; this check covers the
+        // classic first-plan entry, which stays one switch away.
+        await page.evaluateOnNewDocument(()=>localStorage.setItem('pi:ui-next','0'));
         await page.goto('http://127.0.0.1:8794/',{waitUntil:'networkidle0'});
         await page.waitForFunction(()=>[...document.querySelectorAll('.wpb-rewrite-training button')]
             .some(b=>b.textContent.trim()==='Create your first plan'&&!b.disabled));

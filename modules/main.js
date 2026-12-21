@@ -263,6 +263,25 @@ async function boot(){
                 TransferInventory=(await import("./backup-restore-panel.js")).EngineTransferInventory;
             }else reason=opened.reason;
         }else{
+        // B1114: saved programs and cycles move to the new engine on their
+        // own. The same exclusive transfer review the upgrade screen uses
+        // runs with the recommended choices; any refusal leaves this start
+        // on the original engine with the manual review still available.
+        // The original saved data is never changed; it becomes the archive.
+        // Browser automation keeps the original start unless a check asks
+        // for the automatic upgrade, so existing UI checks still reach the
+        // original screens they cover.
+        const autoUpgrade=globalThis.localStorage.getItem('pi:auto-engine-upgrade-mode');
+        if(autoUpgrade!=='off'&&(globalThis.navigator?.webdriver!==true||autoUpgrade==='force')){
+            appStorageOwnership.require();
+            const {runAutomaticEngineUpgrade}=await import("../rewrite-engine/automatic-engine-upgrade.mjs");
+            const {openExclusiveTransferReview}=await import("../rewrite-engine/browser-training-bootstrap.mjs");
+            const {EXERCISES}=await import("./engine-api.js");
+            const upgraded=await runAutomaticEngineUpgrade({storage:globalThis.localStorage,indexedDB:globalThis.indexedDB,
+                locks:globalThis.navigator?.locks,openExclusiveTransferReview,baseCatalog:EXERCISES});
+            if(upgraded.status==='automatic_upgrade_activated'){bootPending=false;globalThis.location.reload();return;}
+            globalThis.__pursuitAutomaticUpgrade=upgraded.reason;
+        }
         await appStorageOwnership.acquire();
         const decision=await reviewIncumbentStartup({storage:globalThis.localStorage,
             indexedDB:globalThis.indexedDB,ownership:appStorageOwnership});

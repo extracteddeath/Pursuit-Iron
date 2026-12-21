@@ -15,7 +15,22 @@ const OP={optimize:1,refresh:2,restart:4};
 
 export class OptimizeRefreshAdapter extends Adapter{
     constructor(ctx){super(ctx);this.state={s:0,op:null,r:null,toast:'',done:null,none:null};}
+    // A plan carried over from the original engine starts partway through
+    // the original program. Restart then means the whole original program
+    // from its first week, rebuilt on the current engine; the carried-over
+    // plan and every logged workout stay as they are.
+    // Plan › Restart opens this screen straight on the restart review.
+    mount(){if(this.ctx.params?.restart==='1'&&this.state.s===0&&!this.state.r)void this.review('restart');}
+    async reviewArchivedRestart(){
+        const ask=reviewAdvanced=>this.run(()=>this.session.reviewReconstruction({workspaceRevision:this.screen.workspaceRevision,
+            operation:'restart_archived',calendar:{mode:'flexible'},migrationChoices:{engineRirResolution:'upper',reviewAdvanced}}),{refresh:false});
+        let r=await ask(false);
+        if(r?.reason==='ARCHIVED_ADVANCED_RESTART_REQUIRES_REVIEW')r=await ask(true);
+        if(r?.status!=='operation_review'){this.setState({toast:'Can’t restart this program · '+words(r?.reason??r?.status)});return;}
+        this.setState({s:4,op:'restart',r,orig:false,arch:true,none:null});
+    }
     async review(op){
+        if(op==='restart'&&this.screen.hasArchivedLoadReference)return this.reviewArchivedRestart();
         const r=await this.run(()=>this.session.reviewReconstruction({workspaceRevision:this.screen.workspaceRevision,operation:op,
             ...(['restart','duplicate'].includes(op)?{calendar:{mode:'flexible'}}:{})}),{refresh:false});
         if(r?.status==='operation_unchanged'){this.setState({s:3,op,r:null,done:null,none:op});return;}
@@ -23,17 +38,17 @@ export class OptimizeRefreshAdapter extends Adapter{
         // separately scoped restart of the original round only; it is offered explicitly, never substituted.
         if(op==='restart'&&r?.reason==='SAVED_CONSTRUCTION_STALE'&&this.screen.view?.plan?.continuous){
             const o=await this.run(()=>this.session.reviewReconstruction({workspaceRevision:this.screen.workspaceRevision,operation:'restart',restartScope:'original_round',calendar:{mode:'flexible'}}),{refresh:false});
-            if(o?.status==='operation_review'){this.setState({s:4,op:'restart',r:o,orig:true,none:null});return;}
+            if(o?.status==='operation_review'){this.setState({s:4,op:'restart',r:o,orig:true,arch:false,none:null});return;}
             // A saved next-block draft blocks the plain original round; a separate scope keeps the draft on
             // this program (not copied) and says so before approval.
             if(this.screen.view?.plan?.futureBlockIntent){
                 const k=await this.run(()=>this.session.reviewReconstruction({workspaceRevision:this.screen.workspaceRevision,operation:'restart',restartScope:'original_round_keep_draft',calendar:{mode:'flexible'}}),{refresh:false});
-                if(k?.status==='operation_review'){this.setState({s:4,op:'restart',r:k,orig:true,none:null});return;}
+                if(k?.status==='operation_review'){this.setState({s:4,op:'restart',r:k,orig:true,arch:false,none:null});return;}
             }
         }
         if(r?.status!=='operation_review'){this.setState({toast:'Can’t '+op+' this program · '+words(r?.reason??r?.status)});return;}
         if(op==='duplicate'){this.setState({op,r,toast:'Duplicate as a new program? Tap Duplicate again to confirm.',dupArm:true});return;}
-        this.setState({s:OP[op],op,r,none:null,orig:false});
+        this.setState({s:OP[op],op,r,none:null,orig:false,arch:false});
     }
     async apply(){
         const st=this.state;if(!st.r)return;
@@ -68,7 +83,10 @@ export class OptimizeRefreshAdapter extends Adapter{
             doneT:S.done?(cap(S.done)+(S.done==='restart'?'ed':'d')+(S.doneN?' · '+S.doneN+' week'+(S.doneN===1?'':'s')+' changed.':'.')):'',
             noneT:S.none?'No changes needed':'Done',noneD:S.none?cap(S.none)+' found nothing to change, so nothing changed.':'Undo puts the program back as it was.',
             rsT:S.orig?'Restart the original round of '+name+'?':'Restart '+name+' from week 1?',
-            rsRows:S.orig?(t=>[{k:'New',v:'a copy of the original '+(t?.originalRoundWeeks??'?')+'-week round, active from your next workout'},
+            rsRows:S.arch?(w=>[{k:'New',v:'the whole original program from week 1'+(w?' ('+w+' week'+(w===1?'':'s')+')':'')+' on the current engine, active from your next workout'},
+                {k:'This one',v:'kept in your library · every workout kept'},
+                ...((S.r?.proposal?.transition?.representationChanges?.length)?[{k:'Converted',v:S.r.proposal.transition.representationChanges.length+' training technique'+(S.r.proposal.transition.representationChanges.length===1?'':'s')+' the current engine runs differently'}]:[]),
+                ...this.rows(S.r).slice(0,1)])(S.r?.proposal?.plan?.weeks?.length):S.orig?(t=>[{k:'New',v:'a copy of the original '+(t?.originalRoundWeeks??'?')+'-week round, active from your next workout'},
                 {k:'Not included',v:(t?.excludedRenewalWeekIds?.length??0)+' later week'+((t?.excludedRenewalWeekIds?.length??0)===1?'':'s')+' Auto Coach added as renewals'},
                 {k:'This one',v:'kept in your library'+(t?.sourceHistoryPreserved?' · every workout kept':'')},
                 ...(t?.pendingFutureIntent?[{k:'Saved draft',v:'stays on this program; not copied'+(d=>d?' ('+Object.keys(d.proposed??{}).map(x=>x==='minutes'?'session '+d.before?.minutes+' → '+d.proposed.minutes+' min':x==='excludedExerciseIds'?'never suggest: '+((d.proposed.excludedExerciseIds??[]).map(id=>exerciseName(this.screen,id)).join(', ')||'none'):x).join(' · ')+')':'')(t.pendingFutureIntent)}]:[])])(S.r?.proposal?.transition):

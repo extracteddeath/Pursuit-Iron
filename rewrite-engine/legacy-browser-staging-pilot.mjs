@@ -3,6 +3,9 @@ import {createServer} from 'node:http';
 import {readFile,mkdir,writeFile} from 'node:fs/promises';
 import {resolve,extname,sep} from 'node:path';
 import puppeteer from 'puppeteer-core';
+// B1114 makes the new design the default. These pilots cover the classic
+// replacement screens, which stay one switch away.
+const classicScreens=async page=>{await page.evaluateOnNewDocument(()=>{try{localStorage.setItem('pi:ui-next','0');}catch{}});return page;};
 
 const root=resolve('.');
 const verifyStartup=process.env.PURSUIT_VERIFY_APP_STARTUP==='1';
@@ -259,7 +262,7 @@ try{
         headless:true,protocolTimeout:process.env.PURSUIT_FREESTYLE_ONLY==='1'?2400000:uiBatchOnly||process.env.PURSUIT_SPECIALIZED_RECOVERY==='1'||process.env.PURSUIT_ADVANCED_TOPOLOGY==='1'?1080000:600000,args:['--no-sandbox','--disable-dev-shm-usage']});
     if(process.env.PURSUIT_GENERAL_PHUL_ONLY==='1'||process.env.PURSUIT_GENERAL_PHAT_ONLY==='1'||process.env.PURSUIT_GENERAL_531_ONLY==='1'||process.env.PURSUIT_GENERAL_TEXAS_ONLY==='1'){
         const split=process.env.PURSUIT_GENERAL_TEXAS_ONLY==='1'?'texas':process.env.PURSUIT_GENERAL_531_ONLY==='1'?'five_three_one':process.env.PURSUIT_GENERAL_PHAT_ONLY==='1'?'phat':'phul';
-        const context=await browser.createBrowserContext(),page=await context.newPage();
+        const context=await browser.createBrowserContext(),page=await classicScreens(await context.newPage());
         try{
             await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
             await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
@@ -271,7 +274,7 @@ try{
             console.log('M3E_MOUNTED_GENERAL_'+split.toUpperCase(),JSON.stringify(report));
         }finally{await context.close();}
     }else if(process.env.PURSUIT_DEFINITIVE_COMPACT_ONLY==='1'){
-        const context=await browser.createBrowserContext(),page=await context.newPage();
+        const context=await browser.createBrowserContext(),page=await classicScreens(await context.newPage());
         try{
             await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
             await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
@@ -294,7 +297,7 @@ try{
             console.log('M3E_FOCUSED_COMPACT_LOGGER',JSON.stringify(result));
         }finally{await context.close();}
     }else if(process.env.PURSUIT_SHORT_BODYWEIGHT_DOSE_ONLY==='1'){
-        const context=await browser.createBrowserContext(),page=await context.newPage();
+        const context=await browser.createBrowserContext(),page=await classicScreens(await context.newPage());
         try{
             page.on('pageerror',e=>console.error('SHORT_BODYWEIGHT_DOSE_PAGE_ERROR',e.stack??String(e)));
             await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
@@ -309,7 +312,7 @@ try{
             console.log('M3E_MOUNTED_SHORT_BODYWEIGHT_REDUCED_DOSE',JSON.stringify(result));
         }finally{await context.close();}
     }else if(process.env.PURSUIT_SHORT_PAIR_ONLY==='1'){
-        const context=await browser.createBrowserContext(),page=await context.newPage();
+        const context=await browser.createBrowserContext(),page=await classicScreens(await context.newPage());
         try{
             page.on('pageerror',e=>console.error('SHORT_PAIR_PAGE_ERROR',e.stack??String(e)));
             await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
@@ -326,7 +329,7 @@ try{
         }finally{await context.close();}
     }else if(process.env.PURSUIT_REDUCED_DOSE_ONLY==='1'){
         for(const method of ['double','dynamic']){
-            const context=await browser.createBrowserContext(),page=await context.newPage();
+            const context=await browser.createBrowserContext(),page=await classicScreens(await context.newPage());
             try{
                 page.on('pageerror',e=>console.error('REDUCED_DOSE_PAGE_ERROR',e.stack??String(e)));
                 await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
@@ -348,7 +351,7 @@ try{
             }finally{await context.close();}
         }
     }else if(process.env.PURSUIT_WEEK_TEXT_ONLY==='1'){
-        const context=await browser.createBrowserContext(),page=await context.newPage();
+        const context=await browser.createBrowserContext(),page=await classicScreens(await context.newPage());
         try{
             const origin='http://127.0.0.1:'+server.address().port;
             await context.overridePermissions(origin,['clipboard-read','clipboard-write','clipboard-sanitized-write']);
@@ -363,7 +366,7 @@ try{
             console.log('M3E_SAVED_WEEK_PLAIN_TEXT',JSON.stringify(result));
         }finally{await context.close();}
     }else if(process.env.PURSUIT_CONTINUOUS_PERSONAL_REST_ONLY==='1'){
-        const context=await browser.createBrowserContext(),page=await context.newPage();
+        const context=await browser.createBrowserContext(),page=await classicScreens(await context.newPage());
         try{
             page.on('pageerror',e=>console.error('CONTINUOUS_PERSONAL_REST_PAGE_ERROR',e.stack??String(e)));
             await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
@@ -382,7 +385,7 @@ try{
         }finally{await context.close();}
     }else if(process.env.PURSUIT_CONTINUOUS_METHOD_RESET_ONLY==='1'){
         for(const direction of ['rest-then-prescription','prescription-then-rest']){
-            const context=await browser.createBrowserContext(),page=await context.newPage();
+            const context=await browser.createBrowserContext(),page=await classicScreens(await context.newPage());
             try{
                 page.on('pageerror',e=>console.error('CONTINUOUS_METHOD_RESET_PAGE_ERROR',e.stack??String(e)));
                 await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
@@ -406,7 +409,7 @@ try{
         }
     }else if(process.env.PURSUIT_CONTINUOUS_REST_METHOD_ONLY==='1'){
         for(const direction of ['rest-then-prescription','prescription-then-rest']){
-            const context=await browser.createBrowserContext(),page=await context.newPage();
+            const context=await browser.createBrowserContext(),page=await classicScreens(await context.newPage());
             try{
                 page.on('pageerror',e=>console.error('CONTINUOUS_REST_METHOD_PAGE_ERROR',e.stack??String(e)));
                 await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
@@ -435,7 +438,7 @@ try{
             }finally{await context.close();}
         }
     }else if(process.env.PURSUIT_CONTINUOUS_PERSONAL_METHOD_ONLY==='1'){
-        const context=await browser.createBrowserContext(),page=await context.newPage();
+        const context=await browser.createBrowserContext(),page=await classicScreens(await context.newPage());
         try{
             page.on('pageerror',e=>console.error('CONTINUOUS_PERSONAL_METHOD_PAGE_ERROR',e.stack??String(e)));
             await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
@@ -457,7 +460,7 @@ try{
         }finally{await context.close();}
     }else if(process.env.PURSUIT_PERSONAL_ALTERNATING_METHOD_ONLY==='1'){
         for(const direction of ['pair-first','method-first']){
-            const context=await browser.createBrowserContext(),page=await context.newPage();
+            const context=await browser.createBrowserContext(),page=await classicScreens(await context.newPage());
             try{
                 page.on('pageerror',e=>console.error('PERSONAL_ALTERNATING_METHOD_PAGE_ERROR',e.stack??String(e)));
                 await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
@@ -488,7 +491,7 @@ try{
         }
     }else if(process.env.PURSUIT_PERSONAL_SEQUENTIAL_METHOD_ONLY==='1'){
         for(const direction of ['pair-first','method-first']){
-            const context=await browser.createBrowserContext(),page=await context.newPage();
+            const context=await browser.createBrowserContext(),page=await classicScreens(await context.newPage());
             try{
                 page.on('pageerror',e=>console.error('PERSONAL_SEQUENTIAL_METHOD_PAGE_ERROR',e.stack??String(e)));
                 await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
@@ -511,7 +514,7 @@ try{
         }
     }else if(process.env.PURSUIT_PERSONAL_METHOD_ONLY==='1'){
         for(const methodSwitch of [true,'reverse']){
-        const context=await browser.createBrowserContext(),page=await context.newPage();
+        const context=await browser.createBrowserContext(),page=await classicScreens(await context.newPage());
         try{
             page.on('pageerror',e=>console.error('PERSONAL_METHOD_PAGE_ERROR',e.stack??String(e)));
             await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
@@ -530,7 +533,7 @@ try{
         }
     }else if(process.env.PURSUIT_PERSONAL_REST_COMPOSITION_ONLY==='1'){
         for(const composition of ['rest-then-prescription','prescription-then-rest']){
-            const context=await browser.createBrowserContext(),page=await context.newPage();
+            const context=await browser.createBrowserContext(),page=await classicScreens(await context.newPage());
             try{
                 page.on('pageerror',e=>console.error('PERSONAL_REST_COMPOSITION_PAGE_ERROR',e.stack??String(e)));
                 const resetEvidence=[];
@@ -563,7 +566,7 @@ try{
         // Focused isolated acceptance uses the very same mounted journey,
         // but avoids waiting for the unrelated whole-browser batch.
         for(const sameWeek of [false,true]){
-            const context=await browser.createBrowserContext(),page=await context.newPage();
+            const context=await browser.createBrowserContext(),page=await classicScreens(await context.newPage());
             try{
                 page.on('pageerror',e=>console.error('PERSONAL_EDIT_PAGE_ERROR',e.stack??String(e)));
                 await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
@@ -590,7 +593,7 @@ try{
             }finally{await context.close();}
         }
     }else if(process.env.PURSUIT_BARBELL_FIGURES==='1'){
-        const context=await browser.createBrowserContext(),page=await context.newPage();
+        const context=await browser.createBrowserContext(),page=await classicScreens(await context.newPage());
         try{
             page.on('pageerror',error=>console.error('M3E_BARBELL_PAGE_ERROR',error.stack??String(error)));
             page.on('console',msg=>{if(msg.type()==='error')console.error('M3E_BARBELL_CONSOLE_ERROR',msg.text());});
@@ -624,7 +627,7 @@ try{
         const totals=fixture.kind==='advanced'?[163,163,160,157,165,159,160,107,87]:[131,133,130,130],weeks=[];
         assert.equal(fixture.weekIndex,0);assert.equal(fixture.workspace.finishedWorkouts?.length??0,0);
         for(let i=0;i<totals.length;i++){
-            const context=await browser.createBrowserContext(),page=await context.newPage();
+            const context=await browser.createBrowserContext(),page=await classicScreens(await context.newPage());
             try{
                 await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
                 await page.goto('http://127.0.0.1:'+server.address().port+'/');
@@ -651,7 +654,7 @@ try{
         console.log('M3E_ARNOLD_MOUNTED_FULL_CHAIN',JSON.stringify({kind:fixture.kind,sourcePredecessors:0,mountedWorkouts:last.totalWorkouts,workingSets:last.totalWorkingSets,totalReceipts:last.totalReceipts,terminalCalendar:true,weeklySets:totals,allWeeksMounted:true}));
     }else if(process.env.PURSUIT_ARNOLD_MOUNT_FIXTURE){
         const fixture=JSON.parse(await readFile(process.env.PURSUIT_ARNOLD_MOUNT_FIXTURE,'utf8'));
-        const context=await browser.createBrowserContext(),page=await context.newPage();
+        const context=await browser.createBrowserContext(),page=await classicScreens(await context.newPage());
         try{
             await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
             await page.goto('http://127.0.0.1:'+server.address().port+'/');
@@ -666,7 +669,7 @@ try{
             console.log('M3E_ARNOLD_MOUNTED_PEAK_STOCK_RECOVERY',JSON.stringify(evidence));
         }finally{await context.close();}
     }else if(process.env.PURSUIT_FREESTYLE_ONLY==='1'){
-        const context=await browser.createBrowserContext(),page=await context.newPage();
+        const context=await browser.createBrowserContext(),page=await classicScreens(await context.newPage());
         const startedAt=Date.now();
         try{
             page.on('pageerror',error=>console.error('M3E_FREESTYLE_PAGE_ERROR',error.stack??String(error)));
@@ -877,7 +880,7 @@ try{
             console.log('M3E_FREESTYLE_MOUNTED',JSON.stringify(result));
         }finally{await context.close();}
     }else if(process.env.PURSUIT_RENEWED_TOPOLOGY_ONLY==='1'){
-        const context=await browser.createBrowserContext(),page=await context.newPage();
+        const context=await browser.createBrowserContext(),page=await classicScreens(await context.newPage());
         try{
             await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
             await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
@@ -947,7 +950,7 @@ try{
             console.log(advancedTopology?'M3E_ADVANCED_HIGH_VOLUME_TOPOLOGY':rolling?'M3E_ROLLING_TOPOLOGY_RECONSTRUCTION':initialReplay?'M3E_INITIAL_TOPOLOGY_RECONSTRUCTION':'M3E_RENEWED_FUTURE_TOPOLOGY',JSON.stringify(result));
         }finally{await context.close();}
     }else if(process.env.PURSUIT_NATIVE_PHASE_ONLY==='1'){
-        const context=await browser.createBrowserContext(),page=await context.newPage();
+        const context=await browser.createBrowserContext(),page=await classicScreens(await context.newPage());
         try{
             await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
             await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
@@ -969,7 +972,7 @@ try{
         }finally{await context.close();}
     }else if(process.env.PURSUIT_NATIVE_RECOVERY_ONLY==='1'||process.env.PURSUIT_ROLLING_RECOVERY_ONLY==='1'){
         const rolling=process.env.PURSUIT_ROLLING_RECOVERY_ONLY==='1';
-        const context=await browser.createBrowserContext(),page=await context.newPage();
+        const context=await browser.createBrowserContext(),page=await classicScreens(await context.newPage());
         try{
             await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
             await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
@@ -986,7 +989,7 @@ try{
         }finally{await context.close();}
     }else if(process.env.PURSUIT_ROLLING_HISTORY_ONLY==='1'||process.env.PURSUIT_ROLLING_FUTURE_ONLY==='1'){
         const futureOnly=process.env.PURSUIT_ROLLING_FUTURE_ONLY==='1';
-        const context=await browser.createBrowserContext(),page=await context.newPage();
+        const context=await browser.createBrowserContext(),page=await classicScreens(await context.newPage());
         try{
             await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
             await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
@@ -998,7 +1001,7 @@ try{
             console.log(futureOnly?'M3E_ROLLING_FUTURE_INTENT_RECONSTRUCTION':'M3E_ROLLING_NATIVE_MAINTENANCE',JSON.stringify(result));
         }finally{await context.close();}
     }else if(process.env.PURSUIT_COACH_BOUNDARY_ONLY==='1'){
-        const context=await browser.createBrowserContext(),page=await context.newPage();
+        const context=await browser.createBrowserContext(),page=await classicScreens(await context.newPage());
         try{
             await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
             await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
@@ -1011,7 +1014,7 @@ try{
             console.log('M3E_FUTURE_SUPERSET_ELIGIBILITY',JSON.stringify(result.M3E_FUTURE_SUPERSET_ELIGIBILITY));
         }finally{await context.close();}
     }else if(process.env.PURSUIT_HIGH_VOLUME_FUTURE_ONLY==='1'){
-        const context=await browser.createBrowserContext(),page=await context.newPage();
+        const context=await browser.createBrowserContext(),page=await classicScreens(await context.newPage());
         try{
             await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
             await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
@@ -1020,7 +1023,7 @@ try{
             console.log('M3E_HIGH_VOLUME_FUTURE_INTENT',JSON.stringify(result));
         }finally{await context.close();}
     }else if(process.env.PURSUIT_HIGH_VOLUME_RECOVERY_ONLY==='1'){
-        const context=await browser.createBrowserContext(),page=await context.newPage();
+        const context=await browser.createBrowserContext(),page=await classicScreens(await context.newPage());
         try{
             await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
             await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
@@ -1041,7 +1044,7 @@ try{
         }finally{await context.close();}
     }else if(process.env.PURSUIT_PAIRED_FUTURE_ONLY==='1'){
         for(const kind of ['ordered_sequence','superset']){
-            const context=await browser.createBrowserContext(),page=await context.newPage();
+            const context=await browser.createBrowserContext(),page=await classicScreens(await context.newPage());
             try{
                 await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
                 await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
@@ -1051,7 +1054,7 @@ try{
             }finally{await context.close();}
         }
     }else if(process.env.PURSUIT_ORDINARY_RECONSTRUCTION_ONLY==='1'){
-        const context=await browser.createBrowserContext(),page=await context.newPage();
+        const context=await browser.createBrowserContext(),page=await classicScreens(await context.newPage());
         try{
             await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
             await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
@@ -1059,7 +1062,7 @@ try{
             assert.equal(result.M3E_RENEWED_ORDINARY_OPTIMIZE_REFRESH?.actual,true);
             console.log('M3E_RENEWED_ORDINARY_OPTIMIZE_REFRESH',JSON.stringify(result.M3E_RENEWED_ORDINARY_OPTIMIZE_REFRESH));
         }finally{await context.close();}
-        const highContext=await browser.createBrowserContext(),highPage=await highContext.newPage();
+        const highContext=await browser.createBrowserContext(),highPage=await classicScreens(await highContext.newPage());
         try{
             await highPage.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
             await highPage.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
@@ -1071,7 +1074,7 @@ try{
             console.log('M3E_RENEWED_HIGH_VOLUME_ULPPL_CHAIN',JSON.stringify(chain));
         }finally{await highContext.close();}
         for(const kind of ['ordered_sequence','superset']){
-            const pairContext=await browser.createBrowserContext(),pairPage=await pairContext.newPage();
+            const pairContext=await browser.createBrowserContext(),pairPage=await classicScreens(await pairContext.newPage());
             try{
                 await pairPage.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
                 await pairPage.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
@@ -1085,7 +1088,7 @@ try{
     // Real mobile shell: no physical stock list, one final consent, exact
     // source archive, deferred machine identity and cold workout recovery.
     if(verifyStartup)for(const route of ['recommended','reviewed-programming']){
-        const context=await browser.createBrowserContext(),page=await context.newPage();
+        const context=await browser.createBrowserContext(),page=await classicScreens(await context.newPage());
         const origin='http://127.0.0.1:'+server.address().port;
         const startupPageErrors=[];
         page.on('pageerror',error=>{if(startupPageErrors.length<20)startupPageErrors.push(String(error?.stack??error));});
@@ -1134,7 +1137,7 @@ try{
             if(screenshotDir&&route==='recommended'){
                 const baseline=await browser.createBrowserContext();
                 try{
-                    const original=await baseline.newPage();
+                    const original=await classicScreens(await baseline.newPage());
                     await original.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
                     await original.goto(origin+'/',{waitUntil:'load'});
                     await original.evaluate(bytes=>localStorage.setItem('wpb:v1',bytes),raw);
@@ -2260,7 +2263,7 @@ try{
                 await visible('[data-original-app-recovery] a[download]');
                 const archive=await page.$eval('[data-original-app-recovery] a[download]',async el=>(await fetch(el.href)).text());
                 assert.equal(archive,raw,'actual offered original archive is byte exact');
-                const isolated=await browser.createBrowserContext(),target=await isolated.newPage();
+                const isolated=await browser.createBrowserContext(),target=await classicScreens(await isolated.newPage());
                 try{
                     await target.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
                     await target.goto(origin+'/startup/index.html#restore-original-app',{waitUntil:'load'});
@@ -3394,7 +3397,7 @@ try{
     // Independent actual custom shorter-session journey. Keep its
     // own IndexedDB context and explicit physical stock.
     {
-        const context=await browser.createBrowserContext(),page=await context.newPage();
+        const context=await browser.createBrowserContext(),page=await classicScreens(await context.newPage());
         await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
         try{
             await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
@@ -3414,7 +3417,7 @@ try{
     // Separate context: preserve the original custom short acceptance
     // and exercise configured review-mode readiness without reusing data.
     {
-        const context=await browser.createBrowserContext(),page=await context.newPage();
+        const context=await browser.createBrowserContext(),page=await classicScreens(await context.newPage());
         await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
         try{
             await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
@@ -3440,7 +3443,7 @@ try{
     // Finite personal programmed rest: independent synthetic workspace,
     // actual public review, exact undo/reapply and clocked completed sets.
     {
-        const context=await browser.createBrowserContext(),page=await context.newPage();
+        const context=await browser.createBrowserContext(),page=await classicScreens(await context.newPage());
         await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
         try{
             await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
@@ -3458,7 +3461,7 @@ try{
     // Independent finite personal order: actual public review and
     // original mounted logger, six performed rows and two receipts.
     {
-        const context=await browser.createBrowserContext(),page=await context.newPage();
+        const context=await browser.createBrowserContext(),page=await classicScreens(await context.newPage());
         await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
         try{
             await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
@@ -3476,7 +3479,7 @@ try{
     // Independent composed journey; the separately accepted order and
     // prescription pilots remain unchanged and independently reported.
     {
-        const context=await browser.createBrowserContext(),page=await context.newPage();
+        const context=await browser.createBrowserContext(),page=await classicScreens(await context.newPage());
         await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
         try{
             await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
@@ -3496,7 +3499,7 @@ try{
     // Separate same-week prescription-then-order journey, never replace
     // the original order or cross-week composed acceptance contexts.
     {
-        const context=await browser.createBrowserContext(),page=await context.newPage();
+        const context=await browser.createBrowserContext(),page=await classicScreens(await context.newPage());
         await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
         try{
             await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
@@ -3516,7 +3519,7 @@ try{
     // Actual finite personal prescription: existing registered stock,
     // exact public review and engine-managed progression from real history.
     {
-        const context=await browser.createBrowserContext(),page=await context.newPage();
+        const context=await browser.createBrowserContext(),page=await classicScreens(await context.newPage());
         await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
         try{
             await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
@@ -3533,7 +3536,7 @@ try{
     }
     // Independent real IndexedDB runtime and plan transaction journey.
     {
-        const context=await browser.createBrowserContext(),page=await context.newPage();
+        const context=await browser.createBrowserContext(),page=await classicScreens(await context.newPage());
         await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
         await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
         let manualReentry=null,feedbackPath=null,amplifierRevocation=null,manualPartials=null,mountedPartials=null,stoppedPartials=null;
@@ -3656,7 +3659,7 @@ try{
     // Full Auto Coach recovery and productive return through the same
     // browser controller, isolated from the earlier workout workspace.
     {
-        const context=await browser.createBrowserContext(),page=await context.newPage();
+        const context=await browser.createBrowserContext(),page=await classicScreens(await context.newPage());
         await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
         await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
         let coachDesignStylesReady=false;
@@ -3762,7 +3765,7 @@ try{
     // context. DOM review/consent/cancellation and cold persistence are the
     // remaining acceptance gap, not another independent programming matrix.
     {
-        const context=await browser.createBrowserContext(),page=await context.newPage();
+        const context=await browser.createBrowserContext(),page=await classicScreens(await context.newPage());
         await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
         await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
         const result=await page.evaluate(async()=>{const {runVolumeExperimentBrowserPilot}=await import('/rewrite-engine/volume-experiment-pilot.mjs');return runVolumeExperimentBrowserPilot();});
@@ -3775,7 +3778,7 @@ try{
     // plan through the real first-run UI and cold reopen from the worker.
     if(verifyStartup){
         const runPristineDesign=async()=>{
-        const context=await browser.createBrowserContext(),page=await context.newPage();
+        const context=await browser.createBrowserContext(),page=await classicScreens(await context.newPage());
         const origin='http://127.0.0.1:'+server.address().port;
         const visible=selector=>page.waitForSelector(selector,{visible:true,timeout:30000});
         const clickText=async title=>{
@@ -4346,7 +4349,7 @@ try{
                 return createEncryptedWorkspaceBackup(workspace,password);
             },{workspace:selected.workspace,password:transferPassword});
             assert.equal(exported.status,'encrypted_backup_ready');
-            const destination=await browser.createBrowserContext(),target=await destination.newPage();
+            const destination=await browser.createBrowserContext(),target=await classicScreens(await destination.newPage());
             try{
                 const wait=selector=>target.waitForSelector(selector,{visible:true,timeout:30000});
                 const click=async title=>{
@@ -4427,7 +4430,7 @@ try{
     // Use a separate context: the later replacement-only coverage fixture
     // must never execute the incumbent RootApp.
     if(verifyStartup){
-        const context=await browser.createBrowserContext(),page=await context.newPage();
+        const context=await browser.createBrowserContext(),page=await classicScreens(await context.newPage());
         try{
             await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
             const origin='http://127.0.0.1:'+server.address().port;
@@ -4494,7 +4497,7 @@ try{
     // Independent actual saved-app settings migration with origin ownership
     // and durable IndexedDB. No production app routing or source writes.
     {
-        const context=await browser.createBrowserContext(),page=await context.newPage();
+        const context=await browser.createBrowserContext(),page=await classicScreens(await context.newPage());
         await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
         await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
         const result=await page.evaluate(async({verifyStartup})=>{
@@ -4783,7 +4786,7 @@ try{
     }
     for(const percentage of [false,true]){
     const context=await browser.createBrowserContext();
-    const page=await context.newPage();
+    const page=await classicScreens(await context.newPage());
     await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
     await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});
     // Record actual V8 calls from the installed app separately from the fixture
@@ -6257,7 +6260,7 @@ try{
     const portable=initial.portableMigrated;
     delete initial.portableMigrated;
     if(portable){
-        const destination=await browser.createBrowserContext(),target=await destination.newPage();
+        const destination=await browser.createBrowserContext(),target=await classicScreens(await destination.newPage());
         const origin='http://127.0.0.1:'+server.address().port;
         try{
             await target.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
@@ -6396,7 +6399,7 @@ try{
     // timer fixtures above. The incumbent has only standard/minimalist;
     // high_volume is the explicit replacement reconstruction preference.
     if(verifyStartup){
-        const context=await browser.createBrowserContext(),page=await context.newPage();
+        const context=await browser.createBrowserContext(),page=await classicScreens(await context.newPage());
         try{
             await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
             await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});

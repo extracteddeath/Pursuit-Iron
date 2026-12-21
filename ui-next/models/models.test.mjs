@@ -18,9 +18,9 @@ test('today: next session hero from real plan',()=>{
     assert.equal(m.over,'SekuFit Cycle · Week 1 of 5 · Hypertrophy');
     assert.match(m.dose,new RegExp('^'+ex.length+' exercises · '+ex.reduce((n,e)=>n+e.sets,0)+' working sets · ~\\d+ min$'));
     assert.equal(m.date,'Monday, Dec 14');
-    assert.equal(m.outline[0].n,1);assert.match(m.outline[0].tag,/^Double progression · first time$/);
+    assert.equal(m.outline[0].n,1);assert.match(m.outline[0].tag,/^Double progression · load review$/);
     assert.ok(m.outline.every(o=>o.name&&!/_/.test(o.name)),'names are human, never ids');
-    assert.ok(m.insight.d.includes('No weights to enter'),'first exposures are announced as weight-as-you-go');
+    assert.ok(m.insight.d.includes('enter what you lift during the workout'),'first exposures are announced as weight-as-you-go');
     assert.equal(m.week.length,7);assert.equal(m.week.find(d=>d.kind==='today').s,'Today');
 });
 test('today: other states',()=>{

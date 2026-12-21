@@ -218,6 +218,28 @@ test('host gym stations: a stack makes a stock, machines only for the lifts name
     assert.equal(m('leg_extension'),undefined,'a machine lift no station names stays manual');
 });
 
+test('the host switches, restarts, refreshes, duplicates and undoes plans in one call each',{timeout:900000},async()=>{
+    const host=bareEngine();await host.open(null,'2026-12-14');
+    const id=async()=>(await host.call('read')).result.selectedPlanId,week=async()=>(await host.call('today')).result.program.week;
+    await host.call('createPlanFromChoices',CHOICES);const A=await id();
+    await host.call('createPlanFromChoices',{...CHOICES,name:'Other',split:'full_body',count:3});const B=await id();
+    assert.notEqual(A,B);
+    assert.equal((await host.call('selectPlan',{planId:A})).result.status,'plan_selected');assert.equal(await id(),A);
+    assert.equal((await host.call('selectPlan',{planId:'nope'})).result.reason,'PLAN_NOT_IN_LIBRARY');
+    for(let k=0;k<4;k++){const q=(await host.call('previewWorkout')).result.exercises;
+        await host.call('recordWorkout',{exercises:q.map(x=>({slotId:x.slotId,sets:x.sets.map(()=>({load:50,reps:12,rir:2}))}))});}
+    assert.equal(await week(),2);
+    assert.equal((await host.call('reconstructPlan',{planId:A,operation:'refresh'})).result.status,'plan_unchanged');
+    const r=(await host.call('reconstructPlan',{planId:A,operation:'restart'})).result;
+    assert.equal(r.status,'plan_changed',JSON.stringify(r));assert.notEqual(r.planId,A);assert.equal(await id(),r.planId);
+    assert.equal(await week(),1,'a restart starts at week 1');
+    const u=(await host.call('undoPlanChange',{operationId:r.operationId})).result;
+    assert.equal(u.status,'plan_change_undone',JSON.stringify(u));assert.equal(u.planId,A);assert.equal(await week(),2);
+    const d=(await host.call('reconstructPlan',{planId:B,operation:'duplicate'})).result;
+    assert.equal(d.status,'plan_changed',JSON.stringify(d));assert.equal(await id(),d.planId);
+    assert.equal((await host.call('read')).result.library.length,3);
+});
+
 test('builderOptions lists exactly the choice space the engine accepts',{timeout:300000},async()=>{
     const e=bareEngine();await e.open(null,'2026-12-14');
     const o=(await e.call('builderOptions')).result;

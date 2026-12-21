@@ -205,6 +205,14 @@ function plannedSets(rows){
     }
     return [...by].map(([slotId,sets])=>({slotId,sets}));
 }
+async function selectPlan(session,planId){
+    const s=await session.read();
+    if(s?.selectedPlanId===planId)return {status:'plan_selected',planId};
+    if(!(s?.library??[]).some(p=>p.id===planId))return {status:'plan_not_selected',reason:'PLAN_NOT_IN_LIBRARY'};
+    const r=await session.select(planId);
+    const after=await session.read();
+    return after?.selectedPlanId===planId?{status:'plan_selected',planId}:{status:'plan_not_selected',reason:r?.reason??r?.status??'SELECTION_REFUSED'};
+}
 const LB_PER_KG=2.20462262185;
 // drop: "slotId#n" keys of logged sets to leave out. With skipRefused a set
 // the engine refuses (for example a first load the registered gym can't
@@ -307,6 +315,47 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
             const r=await session.reviewStart({workspaceRevision:s.workspaceRevision,calibrations:[]});
             if(r?.status!=='workout_start_review')return {status:'preview_unavailable',reason:r?.reason??'START_REVIEW_REFUSED',slotId:r?.detail?.slotId??null};
             return {status:'preview_ready',active:false,exercises:plannedSets(r.rows)};
+        },
+        // The host's program switcher: select a plan the engine holds.
+        selectPlan:async({planId}={})=>selectPlan(session,planId),
+        // Refresh, restart or duplicate one plan as the web Plan screen does, in
+        // one call: select it, review the reconstruction, accept it. Restart and
+        // duplicate make a new plan (planId), which is then selected, as on the
+        // web. operationId undoes it while nothing else has changed the plan.
+        reconstructPlan:async({planId,operation}={})=>{
+            if(!['refresh','restart','duplicate'].includes(operation))return {status:'plan_not_changed',reason:'INVALID_RECONSTRUCTION_OPERATION'};
+            const sel=await selectPlan(session,planId);
+            if(sel.status!=='plan_selected')return {status:'plan_not_changed',reason:sel.reason};
+            let s=await session.read();
+            const ask=extra=>session.reviewReconstruction({workspaceRevision:s.workspaceRevision,operation,
+                ...(operation==='refresh'?{}:{calendar:{mode:'flexible'}}),...extra});
+            let r=await ask({});
+            // Auto Coach renewals can't be replayed whole; the web restarts the
+            // original round instead (keeping a saved next-block draft if any).
+            if(operation==='restart'&&r?.reason==='SAVED_CONSTRUCTION_STALE'&&s.view?.plan?.continuous){
+                const o=await ask({restartScope:'original_round'});
+                r=o?.status==='operation_review'||!s.view?.plan?.futureBlockIntent?o:await ask({restartScope:'original_round_keep_draft'});
+            }
+            if(r?.status==='operation_unchanged')return {status:'plan_unchanged',planId};
+            if(r?.status!=='operation_review')return {status:'plan_not_changed',reason:r?.reason??r?.status??'RECONSTRUCTION_REFUSED'};
+            const a=await session.acceptPlanSettings({accepted:true,fingerprint:r.approvalFingerprint});
+            if(a?.status!=='transaction_committed')return {status:'plan_not_changed',reason:a?.reason??a?.status??'ACCEPT_REFUSED'};
+            s=await session.read();
+            const made=s.selectedPlanId,undo=await session.readPlanUndo({workspaceRevision:s.workspaceRevision});
+            const operationId=undo?.status==='plan_undo_available'?undo.operationId:null;
+            return {status:'plan_changed',operation,planId:made,sourcePlanId:planId,operationId};
+        },
+        // Undo the last plan change (or the one operationId names), as the web's
+        // Undo does; planId is the plan selected afterwards.
+        undoPlanChange:async({operationId}={})=>{
+            let s=await session.read();
+            let r=await session.undoPlanSettings({workspaceRevision:s.workspaceRevision,accepted:true,...(operationId?{operationId}:{})});
+            if(!operationId&&r?.reason==='EXACT_PLAN_SETTINGS_UNDO_REQUIRED'){
+                const u=await session.readPlanUndo({workspaceRevision:s.workspaceRevision});
+                if(u?.status==='plan_undo_available')r=await session.undoPlanSettings({workspaceRevision:s.workspaceRevision,accepted:true,operationId:u.operationId});
+            }
+            s=await session.read();
+            return {status:/undone|committed/.test(r?.status??'')?'plan_change_undone':'plan_change_not_undone',reason:r?.reason??null,planId:s?.selectedPlanId??null};
         },
         // A workout the host logged itself (the native logger), recorded as the
         // engine's own: start the next session, using the first logged load of

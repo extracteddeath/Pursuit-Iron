@@ -24,8 +24,13 @@ object EngineHost {
   private val lock = Mutex()
   private var engine: SharedEngine? = null
 
-  /** The running engine, starting it on first use. Throws when the device can't run it. */
+  /**
+   * The running engine, starting it on first use. A retired engine (runtime
+   * died, or a save failed) is closed and replaced by a fresh one opened from
+   * the saved envelope. Throws when the device can't run it.
+   */
   suspend fun get(context: Context): SharedEngine = lock.withLock {
+    engine?.takeIf { it.broken != null }?.let { runCatching { it.close() }; engine = null }
     engine ?: run {
       val app = context.applicationContext
       val bundle = app.assets.open("pursuit-engine.js").bufferedReader().use { it.readText() }

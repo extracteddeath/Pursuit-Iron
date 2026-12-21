@@ -84,7 +84,6 @@ android {
 }
 
 dependencies {
-  implementation(project(":engine"))
   implementation(project(":engine-js"))
   implementation(libs.androidx.javascriptengine)
   implementation(libs.androidx.concurrent.futures.ktx)

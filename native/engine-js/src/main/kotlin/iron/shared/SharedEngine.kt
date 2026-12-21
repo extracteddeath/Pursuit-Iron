@@ -48,23 +48,47 @@ class SharedEngine(
   private var methods: List<String> = emptyList()
   val availableMethods: List<String> get() = methods
 
+  /**
+   * True once this instance can no longer be trusted: the JavaScript runtime
+   * failed (for example the sandbox process died), or a committed change could
+   * not be saved, so memory and disk may disagree. Every later call refuses;
+   * the host must start a new engine from the saved envelope.
+   */
+  @Volatile var broken: String? = null
+    private set
+
   /** Loads the bundle and opens the saved workspace (a new empty one when nothing is saved). */
   suspend fun start(bundle: String) = mutex.withLock {
-    runtime.evaluate("$bundle\n;'loaded'")
+    evaluate("$bundle\n;'loaded'")
     val saved = store.read()
-    val answer = parse(runtime.evaluate("PursuitEngine.open(${literal(saved)}, ${literal(entropy())}, ${literal(today)})"))
+    val answer = parse(evaluate("PursuitEngine.open(${literal(saved)}, ${literal(entropy())}, ${literal(today)})"))
     answer.error()?.let { throw SharedEngineException(it, answer.message()) }
-    answer["saved"]?.jsonPrimitive?.contentOrNull?.let { store.write(it) }
+    answer["saved"]?.jsonPrimitive?.contentOrNull?.let { save(it) }
     methods = answer["methods"]?.jsonArray?.map { it.jsonPrimitive.content } ?: emptyList()
   }
 
   /** Calls one engine method. A committed change is saved before this returns. */
   suspend fun call(method: String, arg: JsonElement? = null): EngineResult = mutex.withLock {
-    val answer = parse(runtime.evaluate(
+    broken?.let { throw SharedEngineException("ENGINE_RESTART_REQUIRED", it) }
+    val answer = parse(evaluate(
       "PursuitEngine.call(${literal(method)}, ${literal(arg?.toString())}, ${literal(entropy())})"))
-    answer["saved"]?.jsonPrimitive?.contentOrNull?.let { store.write(it) }
+    answer["saved"]?.jsonPrimitive?.contentOrNull?.let { save(it) }
     EngineResult(answer["result"], answer.error(), answer.message())
   }
+
+  private suspend fun evaluate(script: String): String =
+    try { runtime.evaluate(script) } catch (e: Exception) {
+      broken = "ENGINE_RUNTIME_FAILED"
+      throw SharedEngineException("ENGINE_RUNTIME_FAILED", e.message)
+    }
+
+  // The engine has already committed in memory. If the disk write fails the
+  // two disagree, so the result is not shown and this instance is retired.
+  private fun save(envelope: String) =
+    try { store.write(envelope) } catch (e: Exception) {
+      broken = "ENGINE_SAVE_FAILED"
+      throw SharedEngineException("ENGINE_SAVE_FAILED", e.message)
+    }
 
   override fun close() = runtime.close()
 

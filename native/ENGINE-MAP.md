@@ -14,7 +14,13 @@ built from `rewrite-engine/` at app build time (`scripts/build-shared-engine.mjs
   atomic file holding the web app's own workspace envelope) and `EngineHost`
   (starts it once; `PursuitViewModel.engineStatus` reports Ready / Unsupported
   / Failed).
-- `native-portable/` and `:engine` are no longer where engine features go.
+- A `SharedEngine` that loses its runtime (sandbox process died) or fails to
+  save a committed change marks itself broken and refuses further calls;
+  `EngineHost.get` replaces it with a fresh engine opened from the saved
+  envelope, so memory never runs ahead of disk.
+- `native-portable/` and `:engine` are no longer where engine features go, and
+  `:app` no longer links `:engine`, so the app carries one engine. The module
+  still builds in CI for the portable contracts.
   Each row in section 2 now means: switch the screen from its `app/model`
   preview rule to the engine call, not port the owner.
 

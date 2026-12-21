@@ -77,4 +77,50 @@ class SharedEngineTest {
     val error = runCatching { SharedEngine(GraalRuntime(), store, today = "2026-12-14").use { it.start(bundle) } }.exceptionOrNull()
     assertTrue(error is SharedEngineException && error.code == "WORKSPACE_INTEGRITY_CONFLICT")
   }
+
+  @Test
+  fun aFailedSaveRetiresTheEngine() = runBlocking {
+    val store = MemoryStore()
+    SharedEngine(GraalRuntime(), store, today = "2026-12-14").use { it.start(bundle) }
+    val saved = store.saved
+    val failing = object : EnvelopeStore {
+      override fun read() = saved
+      override fun write(envelope: String) = throw java.io.IOException("disk full")
+    }
+    SharedEngine(GraalRuntime(), failing, today = "2026-12-14").use { engine ->
+      engine.start(bundle)
+      val screen = engine.call("read").result!!.jsonObject
+      val built = engine.call("normalizeBuilderChoices", choices).result!!.jsonObject
+      val review = engine.call("reviewCreatePlan", buildJsonObject {
+        put("workspaceRevision", screen["workspaceRevision"]!!.jsonPrimitive.int)
+        put("operation", "create_cycle")
+        for (k in listOf("preferences", "kind", "input", "configuration", "calendar")) built[k]?.let { put(k, it) }
+      }).result!!.jsonObject
+      val commit = runCatching {
+        engine.call("acceptPlanSettings", buildJsonObject { put("accepted", true); put("fingerprint", review.str("approvalFingerprint")) })
+      }.exceptionOrNull()
+      assertTrue("a commit that can't be saved is not reported as done", commit is SharedEngineException && commit.code == "ENGINE_SAVE_FAILED")
+      assertEquals("ENGINE_SAVE_FAILED", engine.broken)
+      val after = runCatching { engine.call("read") }.exceptionOrNull()
+      assertTrue(after is SharedEngineException && after.code == "ENGINE_RESTART_REQUIRED")
+    }
+  }
+
+  @Test
+  fun aDeadRuntimeRetiresTheEngine() = runBlocking {
+    val store = MemoryStore()
+    var alive = true
+    val real = GraalRuntime()
+    val dying = object : JsRuntime {
+      override suspend fun evaluate(script: String): String { check(alive) { "isolate terminated" }; return real.evaluate(script) }
+      override fun close() = real.close()
+    }
+    SharedEngine(dying, store, today = "2026-12-14").use { engine ->
+      engine.start(bundle)
+      alive = false
+      val error = runCatching { engine.call("read") }.exceptionOrNull()
+      assertTrue(error is SharedEngineException && error.code == "ENGINE_RUNTIME_FAILED")
+      assertEquals("ENGINE_RUNTIME_FAILED", engine.broken)
+    }
+  }
 }

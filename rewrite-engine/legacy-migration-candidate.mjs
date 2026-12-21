@@ -161,24 +161,22 @@ export async function reviewLegacyMigrationCandidate(capture,current,request={})
                     const context={phase:w.phase,method:bodyweightDouble?'ladder':row.progressionStyle,sets:row.sets,reps:row.reps,rir};
                     if(bodyweightDouble)changes.push({absoluteWeek:w.absoluteWeek,dayId:s.dayId,slotId:row.slotId,
                         field:'bodyweightProgressionResolution',before:'double',after:'ladder'});
-                    // Retain a specifically reviewed archival strength range
-                    // outside the preferred catalog window; see the bounded cases below.
-                    // This is not a new-generation eligibility change or load
+                    // Retain a reviewed archival strength range that sits below
+                    // the preferred catalog window (lower edge under the catalog's,
+                    // upper edge not above it). This is exactly the shape
+                    // legacyAdvancedContext issues at runtime, behind the same
+                    // start review and with issuanceBlocked/mayAuthorizeLoad:false.
+                    // It is not a new-generation eligibility change or load
                     // authorization. Both source and destination definitions
-                    // must agree on the same practical range.
+                    // must agree on the same practical range. Ranges above the
+                    // catalog window still refuse: the runtime has no issuer for them.
                     const outside=row.reps[0]<ex.practicalReps?.[0]||row.reps[1]>ex.practicalReps?.[1];
                     const rangeException=outside&&request.repRangeMigrationMode==='reviewed_preservation'&&
                         ex.flags?.compound&&old.flags?.compound&&equal(old.practicalReps,ex.practicalReps)&&
                         ['primary_strength','secondary_strength'].includes(row.role)&&
                         ['strength_accumulation','intensification','peak'].includes(w.phase)&&loadingMode==='external_load'&&
                         !row.protected&&!pct&&!effort.profile&&!technique.protocol&&(!row.supersetGroup||request.pairMigrationMode==='reviewed_sequential')&&
-                        (row.reps[0]===ex.practicalReps[0]-1&&row.reps[1]>=ex.practicalReps[0]&&row.reps[1]<=ex.practicalReps[1]||
-                        // Observed archived incline dumbbell strength/peak rows.
-                        // Preserve only these exact source ranges for rehearsal;
-                        // ordinary catalog validation and issuance remain fenced.
-                        row.exerciseId==='incline_db_press'&&row.role==='secondary_strength'&&
-                        equal(ex.practicalReps,[5,20])&&['strength_accumulation','peak'].includes(w.phase)&&
-                        [[3,4],[4,4]].some(r=>equal(r,row.reps)));
+                        row.reps[0]>=1&&row.reps[0]<ex.practicalReps[0]&&row.reps[1]<=ex.practicalReps[1];
                     if((!pct&&!advanced.context&&!validProgressionContext(context))||(loadingMode==='bodyweight'&&context.method!=='ladder')||
                         (outside&&!rangeException))
                         return fail('LEGACY_CONTEXT_NOT_REPRESENTABLE',{week:w.absoluteWeek,slot:row.slotId,exerciseId:row.exerciseId,

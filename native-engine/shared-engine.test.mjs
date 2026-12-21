@@ -130,3 +130,23 @@ test('createPlanFromChoices applies the split defaults the web builder applies',
         assert.equal(r.result.status,'transaction_committed',c.split+' '+JSON.stringify(r.result).slice(0,200));
     }
 });
+
+test('recordWorkout records a workout a native logger kept itself',{timeout:600000},async()=>{
+    const host=bareEngine();await host.open(null,'2026-12-14');
+    assert.equal((await host.call('createPlanFromChoices',CHOICES)).result.status,'transaction_committed');
+    const t=(await host.call('today')).result;
+    // The logger has each lift's sets as Today listed them; log all but the
+    // last set of the last lift, at 100 lb for 8 reps, 2 in reserve.
+    const s=(await host.call('read')).result,ex=s.view.nextSession.session.exercises;
+    const sets=ex.map((e,i)=>({slotId:e.slotId,sets:Array.from({length:e.sets-(i===ex.length-1?1:0)},()=>({load:100,reps:8,rir:2}))}));
+    const nothing=await host.call('recordWorkout',{exercises:[{slotId:ex[0].slotId,sets:[]}]});
+    assert.equal(nothing.result.reason,'NO_LOGGED_SETS');assert.equal(nothing.saved,undefined,'nothing logged starts nothing');
+    const r=await host.call('recordWorkout',{exercises:sets});
+    assert.equal(r.result.status,'workout_recorded',JSON.stringify(r.result));
+    assert.equal(r.result.completed,t.program.total-1);
+    const hist=(await host.call('readHistory',{workspaceRevision:(await host.call('read')).result.workspaceRevision,limit:5})).result;
+    assert.equal(hist.workouts.length,1);
+    const after=(await host.call('today')).result;
+    assert.ok(after.days.find(d=>d.dayId===t.days.find(x=>x.next).dayId).done,'the session shows done on Today');
+    console.log('SHARED_RECORD',JSON.stringify({...r.result,next:after.model.title}));
+});

@@ -106,6 +106,51 @@ export async function createMemoryWorkspaceStore(raw,onCommit){
 // The host object. config: {today:'YYYY-MM-DD'} is optional and fixes the
 // civil date (tests); otherwise the device clock decides. Ids come from the
 // host's crypto-quality random source through newId().
+const LB_PER_KG=2.20462262185;
+async function recordWorkout(session,exercises){
+    const logged=new Map((Array.isArray(exercises)?exercises:[]).map(e=>[e?.slotId,(Array.isArray(e?.sets)?e.sets:[])
+        .filter(x=>Number.isFinite(x?.load)&&x.load>=0&&Number.isSafeInteger(x?.reps)&&x.reps>0).map(x=>({...x}))]));
+    // Nothing logged is not a workout: start nothing.
+    if(![...logged.values()].some(q=>q.length))return {status:'workout_not_recorded',reason:'NO_LOGGED_SETS'};
+    let s=await session.read();
+    if(s?.status!=='training_screen_ready')return {status:'workout_not_recorded',reason:s?.reason??'TRAINING_SCREEN_UNAVAILABLE'};
+    if(!s.view.activeWorkout){
+        const ex=s.view.nextSession?.session?.exercises??[];
+        if(!ex.length)return {status:'workout_not_recorded',reason:'NO_NEXT_SESSION'};
+        const calibrations=[];let start;
+        for(let k=0;k<=ex.length;k++){
+            start=await session.reviewStart({workspaceRevision:s.workspaceRevision,calibrations});
+            const inner=start?.detail?.reviewed?.reason??start?.detail?.review?.reason;
+            if(!(start?.reason==='LOAD_REVIEW_REQUIRED'&&inner==='CALIBRATION_REQUIRED'))break;
+            const slotId=start.detail.slotId,first=logged.get(slotId)?.[0];
+            if(!first||calibrations.some(c=>c.slotId===slotId))return {status:'workout_not_recorded',reason:'STARTING_LOAD_REQUIRED',slotId};
+            const e=ex.find(x=>x.slotId===slotId);
+            calibrations.push({slotId,load:first.load,...(e?.prescription?.strengthScheme?{kind:'initial_top_set'}:{})});
+        }
+        if(start?.status!=='workout_start_review')return {status:'workout_not_recorded',reason:start?.reason??'START_REFUSED'};
+        const rd=start.request?.readiness;
+        const st=await session.acceptStart(rd?.accepted===true?{readinessAccepted:true,readinessReview:rd.review}:{});
+        if(!['training_ready','training_screen_ready'].includes(st?.status))return {status:'workout_not_recorded',reason:st?.reason??'START_REFUSED'};
+    }
+    let completed=0,skipped=0;
+    for(let guard=0;guard<500;guard++){
+        s=await session.read();
+        const w=s.view.activeWorkout,row=w?.rows?.find(r=>r.status==='pending');
+        if(!row)break;
+        const queue=row.kind==='working'?logged.get(row.identity?.slotId):null,set=queue?.shift();
+        const t=row.target??row.issuedTarget??{};
+        const event=set?{type:'complete',rowId:row.id,actual:{load:t.unit==='kg'?Math.round(set.load/LB_PER_KG*4)/4:set.load,unit:t.unit??'lb',reps:set.reps,
+            rir:Number.isSafeInteger(set.rir)?set.rir:(t.rir??2),rirSource:'reported'}}:{type:'skip',rowId:row.id};
+        const r=await session.event({workspaceRevision:s.workspaceRevision,workoutRevision:w.revision,...event});
+        if(r?.status!=='training_ready')return {status:'workout_not_recorded',reason:r?.reason??'EVENT_REFUSED',rowId:row.id,completed,skipped,active:true};
+        if(set)completed++;else skipped++;
+    }
+    s=await session.read();
+    const fin=await session.event({workspaceRevision:s.workspaceRevision,workoutRevision:s.view.activeWorkout.revision,type:'finish'});
+    if(fin?.status!=='training_ready')return {status:'workout_not_recorded',reason:fin?.reason??'FINISH_REFUSED',completed,skipped,active:true};
+    return {status:'workout_recorded',completed,skipped};
+}
+
 export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now()}={}){
     if(typeof newId!=='function')fail('SHARED_HOST_ID_SOURCE_REQUIRED');
     let saved=null;
@@ -125,6 +170,12 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         catalog:()=>EXERCISES,
         version:()=>({host:SHARED_HOST_VERSION}),
         today:async()=>todayView(await session.read()),
+        // A workout the host logged itself (the native logger), recorded as the
+        // engine's own: start the next session, using the first logged load of
+        // a lift as its starting load where the engine asks for one, record each
+        // logged working set in order, skip warm-ups and unlogged sets, finish.
+        // An active engine workout is continued, never replaced.
+        recordWorkout:async({exercises=[]}={})=>recordWorkout(session,exercises),
         // The native builder's choices, reviewed and accepted in one call: the
         // host's Create button is the athlete's acceptance. A refused review
         // comes back as is, and nothing is saved.

@@ -3,8 +3,8 @@
 // Per-lift analytics for the lift detail screen: session log, rep-bucket bests,
 // percentiles and warm-up plan.
 //
-// STATUS: builds SYNTHETIC history from a seeded e1RM (buildHistoryFor). Nothing
-// here reflects logged training. Must read persisted history before any release.
+// Session history comes from the lifter's saved workouts (WorkoutHistory) plus
+// today's logged sets. With no logged sessions the charts and log stay empty.
 
 package io.github.extracteddeath.pursuitiron.model
 
@@ -73,6 +73,7 @@ data class LiftAnalyticsSnapshot(
 object LiftAnalyticsEngine {
     fun buildSnapshot(
         exercise: WorkoutExercise,
+        history: List<CompletedWorkout>,
         recordProfile: LiftRecordProfile?,
         userProfile: UserProfile,
         bodyweightLbs: Int,
@@ -80,7 +81,7 @@ object LiftAnalyticsEngine {
         val baseE1rm = (recordProfile?.bestE1rmLbs ?: exercise.e1rmCurrent).coerceAtLeast(
             defaultSeedE1rm(exercise),
         )
-        val seedSessions = buildHistoryFor(exercise, baseE1rm)
+        val pastSessions = WorkoutHistory.sessionsFor(history, exercise)
         val todayLogged = exercise.sets.filter { it.isLogged }
         val todayEntry = if (todayLogged.isNotEmpty()) {
             val mapped = todayLogged.map {
@@ -109,7 +110,7 @@ object LiftAnalyticsEngine {
             )
         } else null
 
-        val allSessions = if (todayEntry != null) listOf(todayEntry) + seedSessions else seedSessions
+        val allSessions = if (todayEntry != null) listOf(todayEntry) + pastSessions else pastSessions
         val chronological = allSessions.reversed()
 
         val e1rmPoints = chronological.map { it.dateLabel to it.topE1rm.toFloat() }
@@ -176,63 +177,6 @@ object LiftAnalyticsEngine {
             name.contains("lateral") -> 35
             name.contains("calf") -> 240
             else -> 135
-        }
-    }
-
-    private fun buildHistoryFor(
-        exercise: WorkoutExercise,
-        currentE1rm: Int,
-    ): List<LiftSessionLogEntry> {
-        val dates = listOf("Dec 7", "Dec 2", "Nov 26", "Nov 19", "Nov 12", "Nov 5")
-        val multipliers = listOf(1.00f, 0.985f, 0.965f, 0.95f, 0.93f, 0.91f)
-        val repPattern = when {
-            exercise.usesBarbell -> listOf(6, 6, 7, 8)
-            exercise.equipment.contains("Cable", ignoreCase = true) ||
-                exercise.name.contains("Lateral", ignoreCase = true) ||
-                exercise.name.contains("Curl", ignoreCase = true) -> listOf(12, 12, 14, 15)
-            else -> listOf(8, 9, 10, 10)
-        }
-        val seedOffset = abs(exercise.name.hashCode()) % 3
-        val setCount = exercise.sets.size.coerceIn(3, 4)
-
-        return dates.mapIndexed { idx, date ->
-            val sessionE1rm = (currentE1rm * multipliers[idx]).roundToInt().coerceAtLeast(25)
-            val sets = (0 until setCount).map { sIdx ->
-                val reps = (repPattern[(sIdx + idx + seedOffset) % repPattern.size]).coerceIn(3, 20)
-                val rawWeight = sessionE1rm / (1f + reps / 30f)
-                val rounded = ((rawWeight / 5f).roundToInt() * 5).coerceAtLeast(15)
-                val rir = when {
-                    idx == 0 && sIdx == 0 -> 1
-                    idx % 2 == 0 -> 2
-                    else -> (1 + (sIdx % 2))
-                }
-                val prs = buildList {
-                    if (idx == 0 && sIdx == 0) add(PrType.E1rm)
-                    if (idx == 0 && sIdx == setCount - 1) add(PrType.SetVolume)
-                    if (idx == 2 && sIdx == 0) add(PrType.RepCountBest)
-                }
-                LiftSessionSetLog(
-                    setNumber = sIdx + 1,
-                    weightLbs = rounded,
-                    reps = reps,
-                    rir = rir,
-                    targetRir = 2,
-                    prTypes = prs,
-                )
-            }
-            val top = sets.maxOf { PrRecordEngine.estimateE1rm(it.weightLbs, it.reps) }
-            val vol = sets.sumOf { it.weightLbs * it.reps }
-            val drift = sets.map { (it.rir - it.targetRir).toFloat() }.average().toFloat()
-            LiftSessionLogEntry(
-                id = "${exercise.id}_hist_$idx",
-                dateLabel = date,
-                sessionName = "Block ${3 - (idx / 3)} · W${(5 - idx).coerceAtLeast(1)}",
-                sets = sets,
-                totalVolumeLbs = vol,
-                topE1rm = top,
-                avgRirDrift = drift,
-                hasPr = sets.any { it.prTypes.isNotEmpty() },
-            )
         }
     }
 

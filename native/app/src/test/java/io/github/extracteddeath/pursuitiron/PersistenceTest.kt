@@ -1,0 +1,114 @@
+// Pursuit Iron — PersistenceTest.kt
+//
+// JVM tests for saving: the whole state survives a JSON round trip unchanged,
+// screen-only state is dropped on restore, an older save with missing fields
+// still loads, and the history numbers the screens show are exact.
+
+package io.github.extracteddeath.pursuitiron
+
+import io.github.extracteddeath.pursuitiron.data.SavedState
+import io.github.extracteddeath.pursuitiron.data.StateStore
+import io.github.extracteddeath.pursuitiron.data.stateJson
+import io.github.extracteddeath.pursuitiron.model.ActiveOverlay
+import io.github.extracteddeath.pursuitiron.model.SetType
+import io.github.extracteddeath.pursuitiron.model.WorkoutEffort
+import io.github.extracteddeath.pursuitiron.model.WorkoutHistory
+import io.github.extracteddeath.pursuitiron.viewmodel.PursuitUiState
+import io.github.extracteddeath.pursuitiron.viewmodel.SnackbarNotice
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.LocalDate
+
+class PersistenceTest {
+    private fun roundTrip(state: PursuitUiState, savedAt: Long = 0L): SavedState =
+        stateJson.decodeFromString(
+            SavedState.serializer(),
+            stateJson.encodeToString(SavedState.serializer(), SavedState(savedAtMillis = savedAt, state = state)),
+        )
+
+    @Test
+    fun wholeStateRoundTripsUnchanged() {
+        // The default state carries the sample program, gym, workout, records and
+        // coach data, so this exercises every saved type.
+        val state = PursuitUiState(hasCompletedOnboarding = true, themePalette = io.github.extracteddeath.pursuitiron.ui.theme.ThemePalette.Ember)
+        assertEquals(state, roundTrip(state).state)
+    }
+
+    @Test
+    fun restoreDropsScreenOnlyState() {
+        val state = PursuitUiState(
+            activeOverlay = ActiveOverlay.Settings,
+            showHurtSheet = true,
+            isRestRunning = true,
+            snackbarNotice = SnackbarNotice(1, "Saved"),
+        )
+        val restored = StateStore.restore(roundTrip(state), nowMillis = 0L)
+        assertEquals(ActiveOverlay.None, restored.activeOverlay)
+        assertFalse(restored.showHurtSheet)
+        assertFalse(restored.isRestRunning)
+        assertNull(restored.snackbarNotice)
+    }
+
+    @Test
+    fun workoutInProgressReopensWithClockAdvanced() {
+        val state = PursuitUiState(activeOverlay = ActiveOverlay.WorkoutLogger, workoutClockSeconds = 600, isWorkoutPaused = false)
+        val restored = StateStore.restore(roundTrip(state, savedAt = 1_000L), nowMillis = 1_000L + 90_000L)
+        assertEquals(ActiveOverlay.WorkoutLogger, restored.activeOverlay)
+        assertEquals(690, restored.workoutClockSeconds)
+
+        val paused = StateStore.restore(roundTrip(state.copy(isWorkoutPaused = true), savedAt = 1_000L), nowMillis = 91_000L)
+        assertEquals(600, paused.workoutClockSeconds)
+    }
+
+    @Test
+    fun olderSaveWithMissingFieldsStillLoads() {
+        val minimal = """{"schema":1,"savedAtMillis":5,"state":{"hasCompletedOnboarding":true,"unknownFutureField":42}}"""
+        val saved = stateJson.decodeFromString(SavedState.serializer(), minimal)
+        assertTrue(saved.state.hasCompletedOnboarding)
+        assertTrue(saved.state.workoutHistory.isEmpty())
+    }
+
+    @Test
+    fun captureKeepsOnlyLoggedSets() {
+        val exercises = PursuitUiState().workoutExercises
+        val first = exercises.first()
+        val logged = exercises.mapIndexed { i, ex ->
+            if (i == 0) ex.copy(sets = ex.sets.mapIndexed { j, s -> if (j == 0) s.copy(isLogged = true) else s.copy(isLogged = false) })
+            else ex.copy(sets = ex.sets.map { it.copy(isLogged = false) })
+        }
+        val record = WorkoutHistory.capture("w1", "Day", "p", 1200, WorkoutEffort.Hard, logged, epochDay = 100)
+        assertEquals(1, record.exercises.size)
+        assertEquals(first.name, record.exercises.single().name)
+        assertEquals(1, record.exercises.single().sets.size)
+        assertEquals(first.sets.first().type != SetType.WarmUp, record.exercises.single().sets.single().isWorking)
+    }
+
+    @Test
+    fun statsAreExact() {
+        val monday = LocalDate.of(2026, 12, 21).toEpochDay() // a Monday
+        fun w(day: Long, sets: Int) = WorkoutHistory.capture(
+            "w$day", "Day", "p", 60, WorkoutEffort.Right,
+            PursuitUiState().workoutExercises.take(1).map { ex ->
+                ex.copy(sets = List(sets) { i -> ex.sets.first().copy(id = "s$i", number = i + 1, type = SetType.Working, isLogged = true) })
+            },
+            epochDay = day,
+        )
+        val history = listOf(w(monday - 14, 3), w(monday - 7, 4), w(monday - 6, 2), w(monday, 5))
+        val stats = WorkoutHistory.stats(history, today = monday + 2)
+        assertEquals(4, stats.workouts)
+        assertEquals(14, stats.workingSets)
+        assertEquals(3, stats.currentWeekStreak)
+        assertEquals(3, stats.longestWeekStreak)
+        assertEquals(1, stats.workoutsThisWeek)
+        assertEquals(5, stats.workingSetsThisWeek)
+        assertEquals(2, stats.daysSinceLast)
+
+        val empty = WorkoutHistory.stats(emptyList(), today = monday)
+        assertEquals(0, empty.workouts)
+        assertEquals(0, empty.currentWeekStreak)
+        assertNull(empty.daysSinceLast)
+    }
+}

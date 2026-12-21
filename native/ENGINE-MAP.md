@@ -1,13 +1,53 @@
 # Native engine map
 
-Which screen-side engine in `app/model` stands in for which rewrite-engine owner,
-and what `:engine` (native-portable/src) has today. This maps owners. Requirements
-and order come from `rewrite-engine/REMAINING-FEATURE-PORTS.md`.
+The native app is the UI. Every engine feature needs a place on screen where the
+lifter can see it and act on it. This file tracks two things:
 
-Baseline: shared branch head `46ce4028` (Build 1115 on main). Re-check every row
-against Build 1116 when it lands. See "1116 rebase" below.
+1. **Display coverage:** for each feature in
+   `rewrite-engine/APPROVED-FEATURE-REGISTER.md`, the screens that show it and
+   what's still missing.
+2. **Preview rules:** the screen-side code in `app/model` that produces numbers
+   until the engine is connected, and the engine owner that replaces it.
 
-## Screen-side engines to replace
+Requirements and order still come from `rewrite-engine/REMAINING-FEATURE-PORTS.md`.
+Baseline: shared branch head `46ce4028` (Build 1115 on main). Re-check against
+Build 1116 when it lands.
+
+## 1. Display coverage
+
+Shown = a screen exists for it. Partial = some of the feature has a screen.
+Gap = nothing to show it yet.
+
+| ID | Feature | Where it shows | Status | Missing display |
+|---|---|---|---|---|
+| F01 | Program/cycle creation | Onboarding, Program builder, Templates | Shown | — |
+| F02 | Volume, direct vs fractional | Program details sheet, editor live volume, Progress › Volume | Shown | — |
+| F03 | Optimize / Refresh / Restart / Duplicate | Plan › Optimize opens Coach review | Gap | Whole-program Refresh, Restart, Duplicate, with a before/after preview and undo |
+| F04 | Auto Coach / Endless | Coach, Coach review, template mode badges | Shown | — |
+| F05 | Progression | Logger Target/Why strip, progression picker, scheme sheets | Shown | — |
+| F06 | PRs | Logger PR celebration, Progress PR list, lift records | Shown | — |
+| F07 | Plateaus vs regression | Progress and coach cards mention plateaus | Partial | Per-lift plateau / regression / mixed verdict with the evidence |
+| F08 | Rest timer | Logger rest pill and controls | Partial | OS notification and alarm (`native-portable/android/RestAlarmAdapter.kt` not wired) |
+| F09 | Amplifiers | Amplifier card, set type menu | Shown | — |
+| F10 | Adaptive rest / live fatigue | Smart alerts, adaptive rest setting | Shown | — |
+| F11 | Individual volume tolerance | Finish-workout muscle feedback | Partial | Volume experiment review: start, outcome, keep/revert |
+| F12 | Recovery / deload | Coach review, program settings deload | Partial | Deload approval with reasons, restoration after recovery |
+| F13 | Exercise selection | Swap sheet, ban/unban, favourites, Something hurt | Shown | Ranked-alternative reasons from the engine |
+| F14 | Load continuity, gyms, plates | Gyms editor, calculators, plate strip | Shown | Mid-workout equipment switch |
+| F15 | Flexible schedule, missed, short sessions | Schedule settings, short-session action | Partial | Event calendar, missed-workout handling view |
+| F16 | Persistence and history | Saved on device; lift detail session log | Partial | Workout history list, editing a finished workout, backup and restore |
+| F17 | Analytics and explanations | Progress tab, lift detail, strength standards, 1000 lb club | Shown | — |
+| F18 | Workout UI | Workout logger and sheets | Shown | — |
+| F19 | Plan vs Program | Plan tab, switcher, editor | Shown | — |
+| F20 | Performance | Engine concern | n/a | — |
+| F21 | Kotlin + Material 3 Expressive | This app | In progress | Engine connection |
+| F22 | Offline, missing data stays missing | Local only; history-driven stats show empty when empty | Partial | Sample workout, records and coach review still show demo values |
+
+Next display work, in order: F16 history list and edit, F16 backup/restore, F03
+program operations, F12 deload/restoration, F11 experiments, F15 calendar, F07
+per-lift verdict, F08 notifications.
+
+## 2. Preview rules to replace
 
 | app/model file | Rewrite-engine owners (.mjs) | In :engine today | Action |
 |---|---|---|---|
@@ -15,32 +55,24 @@ against Build 1116 when it lands. See "1116 rebase" below.
 | ProgressionEngine.kt | progression-selection, plus the ordinary and strength progressions | OrdinaryDoubleProgression, StrengthProgression (tested) | Wire the logger's advice to these; port progression-selection |
 | StrengthSchemes.kt | percentage-prescription, strength-intensity-curve, training-max, gzclp/nsuns/ramp-volume/texas/wave-progression, strength-scheme | StrengthPrescription (curve), StrengthProgression | Port training-max and percentage-prescription, then one scheme at a time |
 | CoachGuardrails.kt | rep-flex, short-session, injury-adjustment, session-readiness, coach-assessment | Nothing | Port after progression; all stay advisory |
-| CoachIntelligence.kt | coach-assessment, session-readiness | Nothing | Needs persisted history first; it reads seed data now |
+| CoachIntelligence.kt | coach-assessment, session-readiness | Nothing | Reads sample data now; switch to saved history |
 | ProgramVolumeEngine.kt | observed-volume and the web volume model | WeeklyBalance (places dose within a week; no per-muscle landmarks) | Port the volume model, then make this a view over it |
 | GoalPrescriptionEngine.kt | construct-week, construct-cycle | GuidedBuilder, BuilderReview (builder steps and eligibility only) | Port construct-week; the builder must call it |
 | PrRecordEngine.kt | performance-records | Nothing | Port performance-records |
-| LiftAnalyticsEngine.kt | continuous-history, performance-records | Nothing | Synthetic history now. Read stored history |
+| LiftAnalyticsEngine.kt | continuous-history, performance-records | Nothing | Reads saved history (WorkoutHistory) now; switch to the engine's records |
 | ExerciseCatalog.kt | catalog-contract, custom-exercise-catalog, exercise-alternatives | Nothing | Exercise ids must match the web catalog before any history import |
 | WorkoutFocusEngine.kt | session-runtime, live-adjustment | OrdinarySetReplay, OrdinaryPairReplay, RestProjection, WorkoutDuration | Logger state should come from the replayed session |
 
-## Not in the app yet
+## Storage
 
-- **Persistence.** PursuitViewModel is in memory only. The engine's replay
-  envelope (WorkoutReplayEnvelope) defines what a committed session is. Storage
-  must persist events, not screen state.
-- **Rest alarm.** `native-portable/android/RestAlarmAdapter.kt` exists with its
-  own host wiring steps in its README. It is not included in `:app` yet.
-- **Migration from the web app.** There is no import path for a web user's data.
-
-## Open design items (need sign-off, not changed here)
-
-- Ember's dark seed in `ui/theme/Color.kt` is the old orange `#FF8A3D`. The tonal
-  Ember chosen for the redesign is `#8F4C38`.
+`data/StateStore.kt` saves `PursuitUiState` as JSON through AtomicFile.
+Finished workouts are `model/WorkoutHistory.kt` records holding logged sets only.
+When the logger runs on the engine, the engine's replay envelope becomes the
+session record and this shape is migrated into it. No web-app import exists yet.
 
 ## 1116 rebase
 
 1. Fetch the shared branch and diff `rewrite-engine/` and `native-portable/`
    between `46ce4028` and the 1116 head.
-2. Update the table above for any owner that moved or was added.
+2. Update both tables for any owner or feature that moved.
 3. Rebase `native/kotlin-rewrite` onto the new head (no force push to shared refs).
-4. Start the first engine slice from the top row.

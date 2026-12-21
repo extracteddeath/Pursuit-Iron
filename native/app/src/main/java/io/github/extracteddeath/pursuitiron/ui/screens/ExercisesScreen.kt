@@ -5,6 +5,8 @@
 
 package io.github.extracteddeath.pursuitiron.ui.screens
 
+import io.github.extracteddeath.pursuitiron.model.CompletedWorkout
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -197,6 +199,7 @@ fun ExercisesScreen(
                                     bodyweightLbs = uiState.bodyweightLbs,
                                     trainingPrefs = uiState.trainingPrefs,
                                     activeGym = uiState.activeGym,
+                                    history = uiState.workoutHistory,
                                     onSwapLift = { onSwapLift(detailExercise) },
                                 )
                             }
@@ -548,15 +551,17 @@ fun ExerciseDetailContent(
     bodyweightLbs: Int = 180,
     trainingPrefs: TrainingPreferences = TrainingPreferences(),
     activeGym: GymProfile? = null,
+    history: List<CompletedWorkout> = emptyList(),
     onSwapLift: (() -> Unit)? = null,
 ) {
     val extended = LocalPursuitColors.current
     val haptics = rememberPursuitHaptics()
     var showAllReps by remember(exercise.id) { mutableStateOf(false) }
 
-    val analytics = remember(exercise.id, exercise.sets, recordProfile, userProfile, bodyweightLbs) {
+    val analytics = remember(exercise.id, exercise.sets, recordProfile, userProfile, bodyweightLbs, history) {
         LiftAnalyticsEngine.buildSnapshot(
             exercise = exercise,
+            history = history,
             recordProfile = recordProfile,
             userProfile = userProfile,
             bodyweightLbs = bodyweightLbs,

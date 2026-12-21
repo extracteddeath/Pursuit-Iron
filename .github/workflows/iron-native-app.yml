@@ -37,8 +37,16 @@ jobs:
           echo NATIVE_NO_GENERATOR_LEFTOVERS
       - name: Engine module
         run: ./gradlew --no-daemon :engine:build
+      - name: Saving and history tests
+        run: ./gradlew --no-daemon :app:testDebugUnitTest --tests 'io.github.extracteddeath.pursuitiron.PersistenceTest'
       - name: Debug APK
         run: ./gradlew --no-daemon :app:assembleDebug
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-unit-test-report
+          path: native/app/build/reports/tests/
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         with:
           name: pursuit-iron-native-debug

@@ -9,6 +9,8 @@
 
 package io.github.extracteddeath.pursuitiron.model
 
+import kotlinx.serialization.Serializable
+
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -139,6 +141,7 @@ enum class StrengthCurveExposure(val label: String, val offset: Int) {
     Light("Light", 2),
 }
 
+@Serializable
 data class PercentageSchemeConfig(
     val scheme: PercentageScheme,
     val basisLbs: Int,

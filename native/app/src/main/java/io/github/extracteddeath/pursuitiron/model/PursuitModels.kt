@@ -6,6 +6,8 @@
 
 package io.github.extracteddeath.pursuitiron.model
 
+import kotlinx.serialization.Serializable
+
 enum class AppTab(val label: String) {
     Today("Today"),
     Plan("Plan"),
@@ -61,6 +63,7 @@ enum class SetType(
     Tempo("Tp", "Tempo set", "Controlled cadence (E-P-C-P) with rep logging", SetTypeGroup.Control, true),
 }
 
+@Serializable
 data class DropStage(
     val id: String,
     val weightLbs: Int,
@@ -123,6 +126,7 @@ enum class AmplifierStatus {
     Dismissed,
 }
 
+@Serializable
 data class AmplifierStage(
     val id: String,
     val label: String,
@@ -132,6 +136,7 @@ data class AmplifierStage(
     val isCompleted: Boolean = false,
 )
 
+@Serializable
 data class AmplifierState(
     val type: AmplifierType,
     val status: AmplifierStatus,
@@ -144,6 +149,7 @@ data class AmplifierState(
     val stages: List<AmplifierStage> = emptyList(),
 )
 
+@Serializable
 data class SetSuggestion(
     val deltaLabel: String,
     val targetWeightLbs: Int,
@@ -152,6 +158,7 @@ data class SetSuggestion(
     val applied: Boolean = false,
 )
 
+@Serializable
 data class PinnedSetup(
     val rack: String? = null,
     val safeties: String? = null,
@@ -182,6 +189,7 @@ data class RirDriftInfo(
     val shortBadge: String,
 )
 
+@Serializable
 data class ExerciseSet(
     val id: String,
     val number: Int,
@@ -257,6 +265,7 @@ data class ExerciseSet(
         }
 }
 
+@Serializable
 data class WorkoutExercise(
     val id: String,
     val initials: String,
@@ -309,6 +318,7 @@ enum class GymType(val label: String, val subtitle: String) {
     University("Rec / Studio", "Shared campus or studio"),
 }
 
+@Serializable
 data class BarWeightConfig(
     val barbellLbs: Int = 45,
     val womensBarLbs: Int = 35,
@@ -318,6 +328,7 @@ data class BarWeightConfig(
     val ssbBarLbs: Int = 65,
 )
 
+@Serializable
 data class DumbbellInventory(
     val minLbs: Int = 5,
     val maxLbs: Int = 80,
@@ -336,6 +347,7 @@ data class DumbbellInventory(
         }
 }
 
+@Serializable
 data class MachineToggleItem(
     val id: String,
     val name: String,
@@ -344,6 +356,7 @@ data class MachineToggleItem(
     val category: String = "Machines",
 )
 
+@Serializable
 data class GymProfile(
     val id: String,
     val name: String,
@@ -361,6 +374,7 @@ data class GymProfile(
     }
 }
 
+@Serializable
 data class ProgramExerciseDraft(
     val id: String,
     val name: String,
@@ -380,12 +394,14 @@ data class ProgramExerciseDraft(
         get() = formatPrescription(sets, repsLow, repsHigh, rirLow, rirHigh)
 }
 
+@Serializable
 data class ProgramDayDraft(
     val id: String,
     val name: String,
     val exercises: List<ProgramExerciseDraft>,
 )
 
+@Serializable
 data class DecisionLogItem(
     val id: String,
     val badge: String,
@@ -395,6 +411,7 @@ data class DecisionLogItem(
     val reverted: Boolean = false,
 )
 
+@Serializable
 data class WeekDayCell(
     val shortDay: String,
     val status: String,
@@ -402,6 +419,7 @@ data class WeekDayCell(
     val isToday: Boolean = false,
 )
 
+@Serializable
 data class PlanDayItem(
     val id: String,
     val dayName: String,
@@ -432,6 +450,7 @@ data class RecentPr(
     val deltaLabel: String,
 )
 
+@Serializable
 data class BodyweightEntry(
     val id: String,
     val dateLabel: String,
@@ -488,6 +507,7 @@ data class StrengthStandardLift(
     val progressFraction: Float,
 )
 
+@Serializable
 data class InjuryEntry(
     val id: String,
     val location: String,
@@ -498,6 +518,7 @@ data class InjuryEntry(
     val isActive: Boolean,
 )
 
+@Serializable
 data class AutoCoachRule(
     val id: String,
     val title: String,

@@ -5,6 +5,10 @@
 
 package io.github.extracteddeath.pursuitiron.ui.screens
 
+import io.github.extracteddeath.pursuitiron.model.WorkoutHistory
+
+import io.github.extracteddeath.pursuitiron.model.HistoryStats
+
 import androidx.compose.animation.AnimatedContentScope
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExperimentalSharedTransitionApi
@@ -211,7 +215,7 @@ fun TodayScreen(
 
                 item {
                     if (uiState.isRestDayPreview) {
-                        RecoveryMetricsRow(onSwitchBack = onToggleRestDayPreview)
+                        RecoveryMetricsRow(stats = WorkoutHistory.stats(uiState.workoutHistory), onSwitchBack = onToggleRestDayPreview)
                     } else {
                         FeelingReadinessCard(
                             selectedMood = uiState.selectedMood,
@@ -448,8 +452,13 @@ private fun ActiveWorkoutHeroCard(
                     }
                 }
 
-                // Progression highlight sub-card
-                Surface(
+                // Progression highlight: the first open suggestion in today's
+                // workout. Hidden when there is none rather than showing a sample.
+                val highlight = uiState.workoutExercises.firstNotNullOfOrNull { ex ->
+                    ex.sets.firstNotNullOfOrNull { it.suggestion?.takeIf { s -> !s.resolved } }
+                        ?.let { "${ex.name}: ${it.deltaLabel} to ${it.targetWeightLbs} lb. ${it.reason}" }
+                }
+                if (highlight != null) Surface(
                     shape = MaterialTheme.shapes.medium,
                     color = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
                     modifier = Modifier.fillMaxWidth(),
@@ -466,7 +475,7 @@ private fun ActiveWorkoutHeroCard(
                             modifier = Modifier.size(18.dp),
                         )
                         Text(
-                            text = "Squat +5 lb to 245. You hit the top of 6–8 at 2 RIR last week.",
+                            text = highlight,
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
@@ -631,7 +640,7 @@ private fun RestDayHeroCard(
 }
 
 @Composable
-private fun RecoveryMetricsRow(onSwitchBack: () -> Unit) {
+private fun RecoveryMetricsRow(stats: HistoryStats, onSwitchBack: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -657,9 +666,17 @@ private fun RecoveryMetricsRow(onSwitchBack: () -> Unit) {
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            RecoveryTile("Sleep", "7h 45m", "+35 min vs avg", Modifier.weight(1f))
-            RecoveryTile("Resting HR", "52", "-2 vs avg", Modifier.weight(1f))
-            RecoveryTile("Weekly sets", "74", "on target", Modifier.weight(1f))
+            // Only numbers the app actually has. Sleep and heart rate need a
+            // Health Connect source, which isn't wired yet.
+            val last = stats.daysSinceLast
+            RecoveryTile(
+                "Last workout",
+                when (last) { null -> "—"; 0 -> "Today"; 1 -> "1 day"; else -> "$last days" },
+                if (last == null) "none logged yet" else "ago",
+                Modifier.weight(1f),
+            )
+            RecoveryTile("This week", "${stats.workoutsThisWeek}", if (stats.workoutsThisWeek == 1) "workout" else "workouts", Modifier.weight(1f))
+            RecoveryTile("Weekly sets", "${stats.workingSetsThisWeek}", "working sets", Modifier.weight(1f))
         }
     }
 }
@@ -746,7 +763,7 @@ private fun FeelingReadinessCard(
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                         Text(
-                            text = "Sleep 7h 10m · RHR 54",
+                            text = "Your answer adjusts today's targets",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )

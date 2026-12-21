@@ -1,8 +1,10 @@
 # Pursuit Iron — native Android app
 
-This is the Kotlin and Jetpack Compose version of Pursuit Iron. The screens are the
-complete Android UI (Material 3 Expressive) that the web app's next UI follows. The
-training engine is the rewrite engine on `draft/m3e-numeric-history-after-b926`.
+This is the Kotlin and Jetpack Compose UI for Pursuit Iron (Material 3 Expressive),
+the design the web app's next UI follows. The app is the UI: its job is to display
+everything the rewrite engine decides and to record what the lifter does. Training
+decisions belong to the engine (`draft/m3e-numeric-history-after-b926`), not to
+this module.
 
 ## Layout
 
@@ -16,7 +18,9 @@ native/
     ui/components/  shared Expressive components
     ui/screens/     one file per screen or sheet group
   engine/   Gradle module that compiles ../native-portable/src (package iron.portable)
-  ENGINE-MAP.md   which screen-side engine maps to which rewrite-engine owner
+    data/       StateStore: saves app state on the device
+  ENGINE-MAP.md   where each engine feature is displayed, and the preview rules
+                  that stand in until it is connected
 ```
 
 `:engine` does not copy the portable sources. It compiles the same files that
@@ -43,12 +47,14 @@ unsigned. Nothing here publishes.
 
 ## Where it stands
 
-- The UI is complete as a design. The data behind it is not real yet: state lives
-  in memory, starts from `PursuitSeedData`, and lift history on the detail screen
-  is synthetic. Nothing survives a restart.
-- Training rules on screen come from screen-side re-implementations in `model/`.
-  They have never been checked against the rewrite engine. `ENGINE-MAP.md` lists
-  each one and the engine owner that replaces it.
+- State is saved on the device (`data/StateStore.kt`): programs, gyms, settings,
+  the workout in progress and every finished workout. It survives a restart and a
+  process kill mid-workout.
+- Finished workouts feed lift history, the You stats and the Today recovery tiles.
+  With nothing logged those show empty, not sample numbers.
+- The sample program, gym and workout still fill the screens until the engine is
+  connected, and the numbers on them come from preview rules in `model/`. These
+  have never been checked against the rewrite engine. `ENGINE-MAP.md` lists them.
 - Requirements come from `rewrite-engine/REMAINING-FEATURE-PORTS.md` and
   `rewrite-engine/WHOLE-APP-QUALITY-REGISTER.md`. This folder does not keep a
   separate roadmap.

@@ -1,12 +1,14 @@
 // :app — Pursuit Iron's Compose UI.
 //
-// The screens under ui/ are the definitive Android design. Training decisions come
-// from :engine; model/ in this module holds the UI's own state shapes and the
-// screen-side engines that have not been replaced by :engine yet (see
-// native/ENGINE-MAP.md for which is which).
+// The screens under ui/ are the definitive Android design. This module is the UI:
+// it displays what the engine decides and records what the lifter does. model/
+// holds the UI's state shapes and the preview rules that stand in until each
+// engine feature is connected (native/ENGINE-MAP.md). State is saved on device by
+// data/StateStore.kt.
 plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.kotlin.compose)
+  alias(libs.plugins.kotlin.serialization)
 }
 
 android {
@@ -50,6 +52,7 @@ android {
   buildFeatures {
     compose = true
   }
+  testOptions { unitTests.isReturnDefaultValues = true }
 }
 
 dependencies {
@@ -69,6 +72,7 @@ dependencies {
   implementation(libs.androidx.lifecycle.viewmodel.compose)
   implementation(libs.kotlinx.coroutines.android)
   implementation(libs.kotlinx.coroutines.core)
+  implementation(libs.kotlinx.serialization.json)
 
   testImplementation(libs.junit)
 

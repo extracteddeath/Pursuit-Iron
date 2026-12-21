@@ -105,7 +105,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.activity.viewModels
 import io.github.extracteddeath.pursuitiron.model.ActiveOverlay
 import io.github.extracteddeath.pursuitiron.model.AppTab
 import io.github.extracteddeath.pursuitiron.ui.screens.AddInjurySheet
@@ -148,11 +148,13 @@ import io.github.extracteddeath.pursuitiron.viewmodel.PursuitViewModel
 import io.github.extracteddeath.pursuitiron.viewmodel.SwapperMode
 
 class MainActivity : ComponentActivity() {
+    private val pursuitViewModel: PursuitViewModel by viewModels()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            val viewModel: PursuitViewModel = viewModel()
+            val viewModel = pursuitViewModel
             val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
             PursuitIronTheme(
@@ -166,6 +168,13 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
+    }
+
+    // Save when the app leaves the foreground. Android may end the process from
+    // the background without another callback.
+    override fun onStop() {
+        super.onStop()
+        pursuitViewModel.flush()
     }
 }
 
@@ -382,7 +391,7 @@ fun PursuitIronRoot(
                     ActiveOverlay.WorkoutRecap -> WorkoutRecapScreen(
                         uiState = uiState,
                         onSelectEffort = viewModel::selectWorkoutEffort,
-                        onDone = viewModel::closeOverlay,
+                        onDone = viewModel::finishRecap,
                     )
 
                     ActiveOverlay.Coach -> CoachScreen(
@@ -869,6 +878,7 @@ fun PursuitIronRoot(
                             userProfile = uiState.userProfile,
                             bodyweightLbs = uiState.bodyweightLbs,
                             trainingPrefs = uiState.trainingPrefs,
+                            history = uiState.workoutHistory,
                             activeGym = uiState.activeGym,
                             onSwapLift = {
                                 viewModel.closeExerciseSheet()

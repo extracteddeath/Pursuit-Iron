@@ -1,9 +1,7 @@
 // Pursuit Iron — ui/theme/Color.kt
 //
 // Palettes. Each seeds a full Material 3 tonal scale for light and dark.
-// NOTE: Ember's dark seed here is #FF8A3D, the old orange. The tonal Ember chosen
-// for the redesign is #8F4C38. Left as delivered pending sign-off; tracked in
-// native/ENGINE-MAP.md.
+// Ember is the tonal Ember (#8F4C38 light, #FFB5A0 dark), not the old orange.
 
 package io.github.extracteddeath.pursuitiron.ui.theme
 
@@ -32,7 +30,8 @@ enum class ThemePalette(
 ) {
     // Row 1-3 (Curated Dark-origin palettes — full dual-polarity support)
     Lime("Lime", 0xFFC8F73B, 0xFF4C6E00, 0xFF14180F, neutralChroma = 0.22f),
-    Ember("Ember", 0xFFFF8A3D, 0xFFBA4908, 0xFF18120E, neutralChroma = 0.26f),
+    // Tonal Ember: light primary #8F4C38 (chosen over the old orange #FF8A3D), dark primary is its tone-80.
+    Ember("Ember", 0xFFFFB5A0, 0xFF8F4C38, 0xFF18120E, neutralChroma = 0.26f),
     Ice("Ice", 0xFF56D8F2, 0xFF006780, 0xFF0F1619, neutralChroma = 0.24f),
     Rose("Rose", 0xFFFF6D92, 0xFFB52650, 0xFF191114, neutralChroma = 0.25f),
     Forest("Forest", 0xFF9EE665, 0xFF376B15, 0xFF121710, neutralChroma = 0.21f),

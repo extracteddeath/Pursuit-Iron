@@ -5,6 +5,8 @@
 
 package io.github.extracteddeath.pursuitiron.model
 
+import kotlinx.serialization.Serializable
+
 enum class UserGender(val label: String, val standardLabel: String, val factor: Float) {
     Male("Male", "Men", 1.0f),
     Female("Female", "Women", 0.68f),
@@ -75,6 +77,7 @@ enum class DeloadStyle(val label: String, val subtitle: String) {
     Combined("Full reset", "Cut both sets (−35%) and load (−10%)"),
 }
 
+@Serializable
 data class TrainingPreferences(
     val weightUnit: WeightUnit = WeightUnit.Lb,
     val plateRoundingStepLbs: Float = 5f,
@@ -94,6 +97,7 @@ data class TrainingPreferences(
     val trainingWeekdays: Set<Int> = setOf(1, 2, 4, 5, 6), // 1=Mon .. 7=Sun
 )
 
+@Serializable
 data class CoachSettings(
     val deloadFatigueThresholdPct: Int = 92,
     val stallExposureTrigger: Int = 3,
@@ -166,6 +170,7 @@ enum class MuscleGroupOption(val id: String, val label: String) {
     Core("core", "Core"),
 }
 
+@Serializable
 data class CyclePhase(
     val id: String,
     val name: String,
@@ -194,6 +199,7 @@ data class RankedSplitOption(
     val isRecommended: Boolean,
 )
 
+@Serializable
 data class ProgramConstraints(
     val daysPerWeek: Int = 5,
     val blockWeeks: Int = 5,
@@ -220,6 +226,7 @@ data class ProgramConstraints(
     val autoSetRepTargets: Boolean = true,
 )
 
+@Serializable
 data class UserProfile(
     val displayName: String = "Haiden",
     val gender: UserGender = UserGender.Male,
@@ -229,6 +236,7 @@ data class UserProfile(
     val goal: TrainingGoal = TrainingGoal.Powerbuilding,
 )
 
+@Serializable
 data class TrainingProgram(
     val id: String,
     val name: String,
@@ -279,6 +287,7 @@ data class ProgramTemplate(
     val highlights: List<String>,
 )
 
+@Serializable
 data class BuilderDraft(
     val name: String = "My Pursuit Cycle",
     val mode: ProgramMode = ProgramMode.TrainingCycle,

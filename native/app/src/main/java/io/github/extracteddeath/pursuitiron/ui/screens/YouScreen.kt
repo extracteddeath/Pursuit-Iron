@@ -5,6 +5,10 @@
 
 package io.github.extracteddeath.pursuitiron.ui.screens
 
+import io.github.extracteddeath.pursuitiron.model.PrRecordEngine
+
+import io.github.extracteddeath.pursuitiron.model.WorkoutHistory
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,6 +35,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -60,6 +65,14 @@ fun YouScreen(
 ) {
     val extended = LocalPursuitColors.current
     val activeInjuriesCount = uiState.injuries.count { it.isActive }
+    val stats = remember(uiState.workoutHistory) { WorkoutHistory.stats(uiState.workoutHistory) }
+    val nextMilestone = remember(stats.workouts) { workoutMilestones.firstOrNull { it > stats.workouts } ?: ((stats.workouts / 250) + 1) * 250 }
+    // Heaviest estimated 1RM from logged working sets, with the lift's name.
+    val bestLift = remember(uiState.workoutHistory) {
+        uiState.workoutHistory.flatMap { w -> w.exercises }
+            .flatMap { ex -> ex.sets.filter { it.isWorking }.map { ex.name to PrRecordEngine.estimateE1rm(it.weightLbs, it.reps) } }
+            .maxByOrNull { it.second }
+    }
 
     Box(
         modifier = modifier.fillMaxSize(),
@@ -145,14 +158,14 @@ fun YouScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        YouStatTile("142", "workouts logged", Modifier.weight(1f))
-                        YouStatTile("2,431", "working sets", Modifier.weight(1f))
+                        YouStatTile("%,d".format(stats.workouts), "workouts logged", Modifier.weight(1f))
+                        YouStatTile("%,d".format(stats.workingSets), "working sets", Modifier.weight(1f))
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        YouStatTile("11 wks", "current streak", Modifier.weight(1f))
+                        YouStatTile(weeksLabel(stats.currentWeekStreak), "current streak", Modifier.weight(1f))
                         YouStatTile("${uiState.allTimePrCount}", "all-time PRs", Modifier.weight(1f))
                     }
                 }
@@ -231,21 +244,25 @@ fun YouScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text("Level 12", style = MaterialTheme.typography.titleMedium)
+                        Text("Next milestone", style = MaterialTheme.typography.titleMedium)
                         Text(
-                            text = "640 / 900 XP to 13",
+                            text = "${stats.workouts} / $nextMilestone workouts",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    WavyExpressiveProgressBar(progress = 640f / 900f, height = 12.dp)
+                    WavyExpressiveProgressBar(progress = stats.workouts.toFloat() / nextMilestone, height = 12.dp)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        MilestoneTile("100", "workouts milestone", Modifier.weight(1f))
-                        MilestoneTile("11 wk", "longest streak", Modifier.weight(1f))
-                        MilestoneTile("300", "first 300 lb squat", Modifier.weight(1f))
+                        MilestoneTile("$nextMilestone", "workouts milestone", Modifier.weight(1f))
+                        MilestoneTile(weeksLabel(stats.longestWeekStreak), "longest streak", Modifier.weight(1f))
+                        MilestoneTile(
+                            bestLift?.let { "${it.second}" } ?: "—",
+                            bestLift?.let { "best e1RM · ${it.first}" } ?: "best e1RM",
+                            Modifier.weight(1f),
+                        )
                     }
                 }
             }
@@ -348,3 +365,7 @@ private fun MilestoneTile(value: String, label: String, modifier: Modifier) {
         }
     }
 }
+
+private val workoutMilestones = listOf(1, 10, 25, 50, 100, 150, 200, 300, 500, 750, 1000)
+
+private fun weeksLabel(weeks: Int) = if (weeks == 1) "1 wk" else "$weeks wks"

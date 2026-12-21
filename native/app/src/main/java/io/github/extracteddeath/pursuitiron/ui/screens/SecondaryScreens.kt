@@ -496,9 +496,9 @@ fun SettingsScreen(
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("ENGINE UPDATE · STABLE", style = MaterialTheme.typography.labelSmall, color = extended.onAmberContainer)
-                            Text("Pursuit Iron Expressive v2.5 active.", style = MaterialTheme.typography.titleSmall, color = extended.onAmberContainer)
-                            Text("21 dual-polarity themes · 12 splits · 102 lifts · in-memory session.", style = MaterialTheme.typography.bodySmall, color = extended.onAmberContainer)
+                            Text("ENGINE · PREVIEW", style = MaterialTheme.typography.labelSmall, color = extended.onAmberContainer)
+                            Text("Targets use preview rules until the rewrite engine is connected.", style = MaterialTheme.typography.titleSmall, color = extended.onAmberContainer)
+                            Text("Your programs, settings and finished workouts are saved on this device.", style = MaterialTheme.typography.bodySmall, color = extended.onAmberContainer)
                         }
                     }
                 }
@@ -860,7 +860,7 @@ fun SearchScreen(
         "How does Auto Coach decide changes?" to "Auto Coach reviews your last 3–5 weeks of logged RIR, rep targets, and skipped sets before proposing block changes.",
         "What happens when I skip a workout?" to "It is dropped and counts as passed for the week. Progression, volume and streaks ignore it, and nothing is doubled up later.",
         "Why is a weight marked \"can't be loaded\"?" to "The prescribed weight cannot be built using the plates configured in your active gym.",
-        "Is my data stored anywhere else?" to "Everything lives locally on this device. Optional encrypted backups are exported manually.",
+        "Is my data stored anywhere else?" to "Everything is saved only on this device. Backup and restore are not available yet.",
     )
     var expandedFaq by remember { mutableStateOf(1) }
 

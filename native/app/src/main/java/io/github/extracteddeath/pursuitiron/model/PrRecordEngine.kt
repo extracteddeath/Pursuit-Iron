@@ -5,6 +5,8 @@
 
 package io.github.extracteddeath.pursuitiron.model
 
+import kotlinx.serialization.Serializable
+
 enum class PrType(val label: String, val shortBadge: String) {
     Weight("Weight PR", "WT PR"),
     E1rm("Est. 1RM PR", "e1RM"),
@@ -14,6 +16,7 @@ enum class PrType(val label: String, val shortBadge: String) {
     RepCountBest("Best at Rep Count", "RM BEST"),
 }
 
+@Serializable
 data class RepBestEntry(
     val reps: Int,
     val weightLbs: Int,
@@ -23,6 +26,7 @@ data class RepBestEntry(
     val setNote: String = "",
 )
 
+@Serializable
 data class PrEvent(
     val id: String,
     val exerciseId: String,
@@ -36,6 +40,7 @@ data class PrEvent(
     val reps: Int = 0,
 )
 
+@Serializable
 data class LiftRecordProfile(
     val exerciseId: String,
     val exerciseName: String,

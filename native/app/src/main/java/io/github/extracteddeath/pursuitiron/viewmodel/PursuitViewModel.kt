@@ -8,7 +8,21 @@
 
 package io.github.extracteddeath.pursuitiron.viewmodel
 
-import androidx.lifecycle.ViewModel
+import kotlinx.serialization.Serializable
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import io.github.extracteddeath.pursuitiron.data.StateStore
+import io.github.extracteddeath.pursuitiron.model.CompletedWorkout
+import io.github.extracteddeath.pursuitiron.model.WorkoutHistory
+import io.github.extracteddeath.pursuitiron.model.todayLabel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 import androidx.lifecycle.viewModelScope
 import io.github.extracteddeath.pursuitiron.model.ActiveOverlay
 import io.github.extracteddeath.pursuitiron.model.AmplifierStatus
@@ -91,6 +105,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+@Serializable
 data class SnackbarNotice(
     val id: Long,
     val message: String,
@@ -104,6 +119,7 @@ enum class SwapperMode {
     AddToLogger,
 }
 
+@Serializable
 data class SwapperSheetState(
     val mode: SwapperMode,
     val sourceExerciseId: String? = null,
@@ -116,6 +132,7 @@ data class SwapperSheetState(
     val selectedEquipment: Set<EquipmentType> = emptySet(),
 )
 
+@Serializable
 data class PrCelebrationEvent(
     val id: Long,
     val liftName: String,
@@ -123,6 +140,7 @@ data class PrCelebrationEvent(
     val valueLabel: String,
 )
 
+@Serializable
 data class PursuitUiState(
     // Onboarding & Profile
     val hasCompletedOnboarding: Boolean = false,
@@ -253,6 +271,10 @@ data class PursuitUiState(
     val prCelebrationEvent: PrCelebrationEvent? = null,
     // Snackbar Undo queue
     val snackbarNotice: SnackbarNotice? = null,
+    // Finished workouts, newest last. See model/WorkoutHistory.kt.
+    val workoutHistory: List<CompletedWorkout> = emptyList(),
+    /** Set when the current workout is first finished, so finishing twice updates one record. */
+    val activeSessionId: String? = null,
 ) {
     val activeProgram: TrainingProgram
         get() = savedPrograms.find { it.id == activeProgramId } ?: savedPrograms.first()
@@ -494,8 +516,10 @@ data class PursuitUiState(
         }
 }
 
-class PursuitViewModel : ViewModel() {
-    private val _uiState = MutableStateFlow(PursuitUiState())
+@OptIn(FlowPreview::class)
+class PursuitViewModel(application: Application) : AndroidViewModel(application) {
+    private val store = StateStore(application)
+    private val _uiState = MutableStateFlow(store.load() ?: freshState())
     val uiState: StateFlow<PursuitUiState> = _uiState.asStateFlow()
 
     private var clockJob: Job? = null
@@ -504,6 +528,28 @@ class PursuitViewModel : ViewModel() {
     private var amplifierRestJob: Job? = null
     private var snackbarSeq = 0L
     private var undoAction: (() -> Unit)? = null
+
+    init {
+        if (_uiState.value.activeOverlay == ActiveOverlay.WorkoutLogger) ensureWorkoutClockRunning()
+        // Save after every real change. Ticking clocks are left out of the
+        // comparison so a running workout doesn't rewrite the file every second;
+        // they are written with the next real change and by flush() when the app
+        // leaves the foreground.
+        viewModelScope.launch {
+            _uiState
+                .map { it.copy(workoutClockSeconds = 0, restSecondsRemaining = 0, restPauseSecondsRemaining = 0, snackbarNotice = null) }
+                .distinctUntilChanged()
+                .drop(1)
+                .debounce(400L)
+                .collect { withContext(Dispatchers.IO) { store.save(_uiState.value) } }
+        }
+    }
+
+    /** Writes the current state now. Called when the activity stops. */
+    fun flush() {
+        val snapshot = _uiState.value
+        viewModelScope.launch(Dispatchers.IO) { store.save(snapshot) }
+    }
 
     private fun postNotice(message: String, actionLabel: String? = null, onUndo: (() -> Unit)? = null) {
         undoAction = onUndo
@@ -615,7 +661,7 @@ class PursuitViewModel : ViewModel() {
         )
         val todayBw = BodyweightEntry(
             id = "bw_onboard_${System.currentTimeMillis()}",
-            dateLabel = "Dec 18",
+            dateLabel = todayLabel(),
             weightLbs = current.bodyweightLbs.toFloat(),
             note = "Onboarding baseline",
         )
@@ -3332,7 +3378,21 @@ class PursuitViewModel : ViewModel() {
             val updatedWeek = s.weekStrip.map { d ->
                 if (d.isToday) d.copy(status = "Done", isDone = true) else d
             }
+            val sessionId = s.activeSessionId ?: "w_${System.currentTimeMillis()}"
+            val record = WorkoutHistory.capture(
+                id = sessionId,
+                title = s.workoutTitle,
+                programId = s.activeProgramId,
+                durationSeconds = s.workoutClockSeconds,
+                effort = s.workoutEffort,
+                exercises = s.workoutExercises,
+            )
+            // A workout with nothing logged is not history.
+            val history = s.workoutHistory.filterNot { it.id == sessionId } +
+                listOfNotNull(record.takeIf { it.exercises.isNotEmpty() })
             s.copy(
+                workoutHistory = history,
+                activeSessionId = sessionId,
                 showFinishEarlySheet = false,
                 isRestRunning = false,
                 restPillVisible = false,
@@ -3342,7 +3402,57 @@ class PursuitViewModel : ViewModel() {
         }
     }
 
-    fun selectWorkoutEffort(effort: WorkoutEffort) = _uiState.update { it.copy(workoutEffort = effort) }
+    fun selectWorkoutEffort(effort: WorkoutEffort) = _uiState.update { s ->
+        s.copy(
+            workoutEffort = effort,
+            workoutHistory = s.workoutHistory.map { if (it.id == s.activeSessionId) it.copy(effort = effort) else it },
+        )
+    }
+
+    /**
+     * Leaves the recap. The finished workout is already in history; the logger is
+     * reset so the next session starts clean, with each set's Last showing what
+     * was just done. Sets added during the workout are dropped.
+     */
+    fun finishRecap() {
+        _uiState.update { s ->
+            s.copy(
+                activeOverlay = ActiveOverlay.None,
+                activeSessionId = null,
+                workoutClockSeconds = 0,
+                isWorkoutPaused = false,
+                activeExerciseIndex = 0,
+                activeSetIndex = 0,
+                workoutEffort = WorkoutEffort.Right,
+                dismissedSmartAlertIds = emptySet(),
+                workoutExercises = s.workoutExercises.map { ex ->
+                    ex.copy(
+                        amplifier = ex.amplifier?.let { a ->
+                            a.copy(
+                                status = if (a.status == AmplifierStatus.Unavailable) a.status else AmplifierStatus.Planned,
+                                currentStageIndex = 0,
+                                interStageSecondsRemaining = 0,
+                                stages = a.stages.map { it.copy(isCompleted = false) },
+                            )
+                        },
+                        sets = ex.sets.filterNot { it.isUserAdded }.map { set ->
+                            set.copy(
+                                lastWeightLbs = if (set.isLogged) set.weightLbs else set.lastWeightLbs,
+                                lastReps = if (set.isLogged) set.reps else set.lastReps,
+                                isLogged = false,
+                                isPr = false,
+                                prTypes = emptyList(),
+                                suggestion = null,
+                                restPauseClusters = emptyList(),
+                                dropStages = set.dropStages.map { it.copy(isLogged = false) },
+                                myoStoppedReason = null,
+                            )
+                        },
+                    )
+                },
+            )
+        }
+    }
 
     // Coach
     fun setCoachMode(auto: Boolean) = _uiState.update { it.copy(coachModeAuto = auto) }
@@ -3485,7 +3595,7 @@ class PursuitViewModel : ViewModel() {
             id = "inj_${System.currentTimeMillis()}",
             location = "$cleanLoc · ${severity.lowercase()}",
             severity = severity,
-            dateRange = "Since Dec 18",
+            dateRange = "Since ${todayLabel()}",
             summary = note.trim().ifEmpty { "Protection applied: $action." },
             tags = listOf(action, severity),
             isActive = true,
@@ -3519,7 +3629,7 @@ class PursuitViewModel : ViewModel() {
         val clamped = weightLbs.coerceIn(80f, 400f)
         val entry = BodyweightEntry(
             id = "bw_${System.currentTimeMillis()}",
-            dateLabel = "Dec 18",
+            dateLabel = todayLabel(),
             weightLbs = clamped,
             note = note.trim(),
         )
@@ -3537,3 +3647,17 @@ class PursuitViewModel : ViewModel() {
 
     fun adjustBodyweight(delta: Int) = logBodyweight((_uiState.value.bodyweightLbs + delta).toFloat(), "")
 }
+
+/**
+ * State for a first launch. The sample program, gym and workout stay so every
+ * screen has something to show before the engine is connected, but nothing that
+ * reads as the lifter's own past is invented: no injuries, bodyweight log, coach
+ * decisions or PR list.
+ */
+private fun freshState() = PursuitUiState(
+    injuries = emptyList(),
+    bodyweightHistory = emptyList(),
+    decisionHistory = emptyList(),
+    prEvents = emptyList(),
+    workoutClockSeconds = 0,
+)

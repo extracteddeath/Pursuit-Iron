@@ -1,8 +1,8 @@
 // Pursuit Iron — EngineBuilderTest.kt
 //
 // The builder's choices reach the shared engine (the real bundle, run in
-// GraalJS through the same bridge as the app): every template and cycle preset
-// whose split the engine has builds a program there, Today then draws that
+// GraalJS through the same bridge as the app): the templates that need the
+// engine's own forms build a program there, Today then draws that
 // program for the linked native program, and an unlinked program keeps its
 // own Today.
 
@@ -45,12 +45,13 @@ class EngineBuilderTest {
   }
 
   @Test
-  fun everyTemplateAndPresetTheEngineCanBuildIsBuilt() = runBlocking {
-    // Every template, plus the one preset no template uses (the GraalJS
-    // interpreter takes a minute or two per program, so presets the templates
-    // already cover are left to the engine's own tests).
-    val drafts = ProgramCatalog.templates.map { "template ${it.id}" to templateDraft(it.id) } +
-      listOf("preset strength_peak" to BuilderDraft(name = "Strength Peak", mode = ProgramMode.TrainingCycle, cyclePresetId = "strength_peak"))
+  fun templatesWithSpecialFormsBuildInTheEngine() = runBlocking {
+    // The templates whose choices need the engine's own forms: Auto Coach
+    // (coach preset and goal), PHAT (power/hypertrophy blocks) and the glute
+    // split. Every template and preset built on 2026-12-21 (CI run
+    // 50775557306); the GraalJS interpreter takes a minute or two per program,
+    // so this keeps to the ones with special handling.
+    val drafts = listOf("pursuit_cycle", "phat_5d", "glutes_lower_4d").map { "template $it" to templateDraft(it) }
     SharedEngine(GraalRuntime(), MemoryStore(), today = "2026-12-14").use { engine ->
       engine.start(bundle)
       val results = drafts.map { (label, draft) ->
@@ -63,7 +64,7 @@ class EngineBuilderTest {
       }
       val refused = results.filter { (_, choices, status) -> choices != null && status != "transaction_committed" }
       assertTrue("refused by the engine: ${refused.map { it.first to it.third }}", refused.isEmpty())
-      assertTrue(results.count { it.third == "transaction_committed" } >= 5)
+      assertEquals(drafts.size, results.count { it.third == "transaction_committed" })
     }
   }
 

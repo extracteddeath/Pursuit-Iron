@@ -54,6 +54,7 @@ class SharedEngine(
     val saved = store.read()
     val answer = parse(runtime.evaluate("PursuitEngine.open(${literal(saved)}, ${literal(entropy())}, ${literal(today)})"))
     answer.error()?.let { throw SharedEngineException(it, answer.message()) }
+    answer["saved"]?.jsonPrimitive?.contentOrNull?.let { store.write(it) }
     methods = answer["methods"]?.jsonArray?.map { it.jsonPrimitive.content } ?: emptyList()
   }
 

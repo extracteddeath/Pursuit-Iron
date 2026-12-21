@@ -35,4 +35,8 @@ tasks.test {
   dependsOn(buildSharedEngine)
   systemProperty("pursuit.engine.bundle", sharedEngineBundle.get().asFile.absolutePath)
   maxHeapSize = "2g"
+  testLogging {
+    events("passed", "failed")
+    exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+  }
 }

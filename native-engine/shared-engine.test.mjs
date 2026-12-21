@@ -95,3 +95,26 @@ test('the prelude hashes exactly like the platform',async()=>{
     assert.equal(vm.runInContext('new TextDecoder().decode(new TextEncoder().encode("é😀 ok"))',ctx),'é😀 ok');
     assert.equal(vm.runInContext('atob(btoa("Pursuit\\u00ff"))',ctx),'Pursuit\u00ff');
 });
+
+test('Today for a native host: one call builds the program, one call reads Today',{timeout:300000},async()=>{
+    const host=bareEngine();
+    await host.open(null,'2026-12-14');
+    let t=(await host.call('today')).result;
+    assert.equal(t.program,null);assert.equal(t.days.length,0);
+    assert.ok(['unavailable','select'].includes(t.model.state),t.model.state);
+    const bad=await host.call('createPlanFromChoices',{...CHOICES,split:'nope'});
+    assert.equal(bad.saved,undefined,'a refused build saves nothing');
+    const c=await host.call('createPlanFromChoices',{...CHOICES,split:'ulppl',count:5,minutes:90,volumeApproach:'high_volume',
+        phases:[{phase:'hypertrophy_accumulation',weeks:5},{phase:'strength_accumulation',weeks:4}]});
+    assert.equal(c.result.status,'transaction_committed',JSON.stringify(c).slice(0,300));assert.ok(c.saved);
+    t=(await host.call('today')).result;
+    assert.equal(t.program.name.length>0,true);
+    assert.equal(t.program.split,'ulppl');assert.equal(t.program.week,1);assert.ok(t.program.weeks>=9,String(t.program.weeks));
+    assert.equal(t.days.length,5);assert.equal(t.days.filter(d=>d.next).length,1);
+    assert.ok(['start','rest','blocked'].includes(t.model.state),t.model.state);
+    assert.ok(t.model.outline.length>=4&&t.model.outline.every(x=>x.name&&/×/.test(x.dose)),JSON.stringify(t.model.outline));
+    assert.equal(t.model.week.length,7);
+    assert.equal(t.program.total,t.days.find(d=>d.next).sets);
+    assert.ok(t.days.every(d=>d.preview.length>0&&Number.isInteger(d.minutes)&&d.minutes<=90),JSON.stringify(t.days.map(d=>d.minutes)));
+    console.log('SHARED_TODAY',JSON.stringify({state:t.model.state,title:t.model.title,dose:t.model.dose,week:t.program.week+'/'+t.program.weeks,days:t.days.map(d=>d.title+' '+d.sets+'s '+d.minutes+'m')}));
+});

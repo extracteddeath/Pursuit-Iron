@@ -34,6 +34,16 @@ export function PrepScreen({session,screen,initialMinutes=null,onBack,onStarted,
         const b=(screen.view?.plan?.trainingMaxBases??[]).find(x=>x.identity?.slotId===e.slotId&&String(x.identity?.gymId).startsWith('unconfigured-training-v1'));
         return b?[{slotId:e.slotId,exerciseId:e.exerciseId,identity:b.identity,unit:b.unit}]:[];});
     const [stockRaw,setStockRaw]=useState({});
+    // Lifts bound to gym equipment whose loads are confirmed per workout
+    // (deferred stock, e.g. a machine that came over from the original app
+    // without its weights). The engine names them one at a time
+    // (GYM_BINDING_REVIEW_REQUIRED · gym_binding_deferred); each needs the
+    // weights available today, and a unit when the stock has none. Nothing
+    // is saved to the gym.
+    const [deferred,setDeferred]=useState({});
+    const deferredList=Object.values(deferred).filter(d=>(screen.view?.nextSession?.session?.exercises??[]).some(e=>e.slotId===d.slotId));
+    const stockRows=[...logical.map(l=>({...l,unitFixed:true})),...deferredList.filter(d=>!logical.some(l=>l.slotId===d.slotId))
+        .map(d=>({slotId:d.slotId,exerciseId:d.exerciseId,identity:d.identity,unit:d.unit??stockRaw[d.slotId]?.unit??null,unitFixed:d.unit!=null,equipmentLabel:d.equipmentLabel,deferred:true}))];
     // Swap for today (session-only substitution): one exercise, this workout only.
     const [sub,setSub]=useState(null),[swapFor,setSwapFor]=useState(null),[subMsg,setSubMsg]=useState('');
     const subArgs=sub?{substitutionChoice:{slotId:sub.slotId,exerciseId:sub.exerciseId}}:{};
@@ -57,7 +67,7 @@ export function PrepScreen({session,screen,initialMinutes=null,onBack,onStarted,
         setLast({bySlot,byEx});})();return ()=>{live=false;};},[screen.workspaceRevision]);
     const irArgs=Object.keys(irLoads).length?{injuryReturnLoads:Object.entries(irLoads).map(([slotId,load])=>({slotId,load}))}:{};
     const discArgs=disc.length?{percentageDiscoverySlotIds:disc,...(seq&&disc.length===2?{percentageDiscoverySequence:'per-slot-v1'}:{})}:{};
-    const selections=logical.map(l=>{const r=stockRaw[l.slotId]??{},inv=stockFromRange(r.from,r.to,r.step,l.unit);
+    const selections=stockRows.map(l=>{const r=stockRaw[l.slotId]??{},inv=l.unit&&(!l.deferred||r.confirmed)?stockFromRange(r.from,r.to,r.step,l.unit):null;
         return inv?{slotId:l.slotId,gymId:l.identity.gymId,equipmentInstanceId:l.identity.equipmentInstanceId,attachmentId:l.identity.attachmentId,manualInventory:inv}:null;});
     const stockMissing=selections.some(x=>!x);
     useEffect(()=>{
@@ -105,12 +115,17 @@ export function PrepScreen({session,screen,initialMinutes=null,onBack,onStarted,
                 setSubMsg(sub.name+' can\'t replace '+sub.from+' today: '+String(r.reason==='SESSION_SUBSTITUTION_DOSE_OR_TIME_REFUSED'?'it would change the workout\'s sets or time':
                     r.reason==='SESSION_SUBSTITUTION_ORDINARY_PLANNED_SLOT_REQUIRED'?'this lift is fixed by the program':r.reason.toLowerCase().replace(/_/g,' '))+'.');
                 setSub(null);setBusy(false);return;}
+            const dr=r?.reason==='GYM_BINDING_REVIEW_REQUIRED'&&r.detail?.review?.status==='gym_binding_deferred'?r.detail.review:null;
+            if(dr?.binding&&!deferred[dr.binding.slotId]){const b=dr.binding;
+                setDeferred(x=>({...x,[b.slotId]:{slotId:b.slotId,exerciseId:dr.exerciseId,equipmentLabel:dr.equipmentLabel,
+                    unit:['lb','kg'].includes(b.inventory?.unit)?b.inventory.unit:null,
+                    identity:{gymId:b.gymId,equipmentInstanceId:b.equipmentInstanceId,attachmentId:b.attachmentId}}}));}
             const slot=calibrationRefusal(r);
             if(slot&&!need.includes(slot)){setBusy(false);setNeed(n=>[...n,slot]);return;}
             setReview(r);setBusy(false);
         },250);
         return ()=>clearTimeout(t);
-    },[JSON.stringify(calibrations),JSON.stringify(selections),minutes,custom,need.join(),screen.workspaceRevision,disc.join(),seq,JSON.stringify(irLoads),Object.keys(irInfo).join(),JSON.stringify(sub)]);
+    },[JSON.stringify(calibrations),JSON.stringify(selections),minutes,custom,need.join(),screen.workspaceRevision,disc.join(),seq,JSON.stringify(irLoads),Object.keys(irInfo).join(),JSON.stringify(sub),JSON.stringify(selections)]);
     // No session to start (e.g. the block is finished and the next one isn't approved yet).
     if(!screen.view?.nextSession)return h('div',{style:{padding:16,display:'flex',flexDirection:'column',gap:12}},
         h(Note,{tone:'tc',icon:'info',title:'Nothing to start yet'},'Your current block is finished. Review the next one in Coach to keep training, or start a quick workout.'));
@@ -141,12 +156,21 @@ export function PrepScreen({session,screen,initialMinutes=null,onBack,onStarted,
                 h('input',{className:'nx-fld num',inputMode:'numeric',value:customRaw,placeholder:'e.g. 35',style:{width:104},'aria-label':'Custom session length in minutes',
                     'data-prep-custom':true,autoFocus:true,onChange:e=>setCustomRaw(e.target.value)}),
                 h('span',{style:{fontSize:13,color:customBad?'var(--err)':'var(--osv)'}},customBad?'Enter 10 to 150 minutes':'minutes · 10 to 150')),
-            logical.length>0&&h(Fragment,null,
-                h(Note,{tone:'tc',icon:'info',title:'Confirm the weights you can load'},'These lifts aren\'t set up at your gym, so today\'s loads come from the weights you confirm here. Your gym isn\'t changed.'),
-                h(Grp,{label:'Available weights'},logical.map(l=>h('div',{key:l.slotId,className:'nx-li',role:'listitem','data-prep-stock':l.slotId,style:{flexWrap:'wrap',rowGap:6}},
-                    h('span',{className:'b'},h('span',{className:'t'},exerciseName(screen,l.exerciseId)),h('span',{className:'s'},'lightest · heaviest · step ('+l.unit+')')),
+            stockRows.length>0&&h(Fragment,null,
+                h(Note,{tone:'tc',icon:'info',title:'Confirm the weights you can load'},deferredList.length?
+                    'Your gym doesn\'t have the weights saved for '+(stockRows.length===1?'this lift':'these lifts')+', so today\'s loads come from the weights you confirm here. Your gym isn\'t changed.':
+                    'These lifts aren\'t set up at your gym, so today\'s loads come from the weights you confirm here. Your gym isn\'t changed.'),
+                h(Grp,{label:'Available weights'},stockRows.map(l=>h('div',{key:l.slotId,className:'nx-li',role:'listitem','data-prep-stock':l.slotId,style:{flexWrap:'wrap',rowGap:6}},
+                    h('span',{className:'b'},h('span',{className:'t'},exerciseName(screen,l.exerciseId)),h('span',{className:'s'},(l.equipmentLabel?l.equipmentLabel+' · ':'')+'lightest · heaviest · step'+(l.unit?' ('+l.unit+')':''))),
+                    !l.unitFixed&&h('span',{role:'radiogroup','aria-label':exerciseName(screen,l.exerciseId)+' unit',style:{display:'flex',gap:6}},['lb','kg'].map(u=>h('button',{key:u,type:'button',role:'radio',
+                        'aria-checked':l.unit===u?'true':'false','data-prep-stock-unit':u,className:'nx-btn','data-kind':l.unit===u?undefined:'out',style:{height:40,padding:'0 14px'},
+                        onClick:()=>setStockRaw(x=>({...x,[l.slotId]:{...(x[l.slotId]??{}),unit:u}}))},u))),
                     ...['from','to','step'].map(k=>h('input',{key:k,className:'nx-fld num',inputMode:'decimal',style:{width:72},value:stockRaw[l.slotId]?.[k]??'','data-prep-stock-field':k,
-                        'aria-label':exerciseName(screen,l.exerciseId)+' '+k,onChange:e=>{const v=e.target.value;setStockRaw(x=>({...x,[l.slotId]:{...(x[l.slotId]??{}),[k]:v}}));}})))))),
+                        'aria-label':exerciseName(screen,l.exerciseId)+' '+k,onChange:e=>{const v=e.target.value;setStockRaw(x=>({...x,[l.slotId]:{...(x[l.slotId]??{}),[k]:v}}));}})),
+                    l.deferred&&h('label',{style:{display:'flex',alignItems:'center',gap:8,width:'100%',fontSize:13}},
+                        h('input',{type:'checkbox',checked:!!stockRaw[l.slotId]?.confirmed,'data-prep-stock-confirm':l.slotId,
+                            onChange:e=>{const v=e.target.checked;setStockRaw(x=>({...x,[l.slotId]:{...(x[l.slotId]??{}),confirmed:v}}));}}),
+                        'These weights are available on this equipment today'))))),
             slots.length>0&&h(Fragment,null,
                 h(Note,{tone:'tc',icon:'info',title:slots.length===1?'1 exercise needs a starting load':slots.length+' exercises need a starting load'},
                     'No history yet for '+(slots.length===1?'this lift':'these lifts')+'. Pick a load you could lift for the top of the rep range with the target reps in reserve. Everything else starts without a weight — enter it as you train.'),

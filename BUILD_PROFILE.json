@@ -6,6 +6,6 @@
   "runtime": "React 18.3.1 (production ESM, single shared instance)",
   "nextRuntimeModules": 77,
   "storageNamespace": "wpb",
-  "cache": "pursuit-iron-production-v4-0-0-m234-candidate-selection-b1118-rda2b13da3172acfd",
-  "uiMilestone": "Build 1118 · Engine upgrade carries saved strength ranges; no startup stall"
+  "cache": "pursuit-iron-production-v4-0-0-m234-candidate-selection-b1119-rbbf34a45eb1f7992",
+  "uiMilestone": "Build 1119 · Engine upgrade carries saved ranges outside the catalog window"
 }

@@ -13,7 +13,8 @@ The native Android app runs the web engine itself. There is one engine:
   random values from host entropy). Encrypted backup (AES-GCM) is not
   available in the bare engine yet.
 - `rewrite-engine/shared-host-entry.mjs`: sets `globalThis.PursuitEngine`.
-  - `open(savedEnvelopeOrNull, entropyHex, todayOrNull)` → `{"methods":[…]}`
+  - `open(savedEnvelopeOrNull, entropyHex, todayOrNull)` → `{"methods":[…], "saved"?:…}`
+    (`saved` is the new empty workspace when nothing was saved yet)
   - `call(method, argJsonOrNull, entropyHex)` → `{"result":…, "saved"?:…}`
   - Both return promises of JSON text. `entropyHex` is at least 32 fresh
     secure random bytes from the host.

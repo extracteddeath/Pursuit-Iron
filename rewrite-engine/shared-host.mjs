@@ -82,6 +82,8 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
     let saved=null;
     const store=await createMemoryWorkspaceStore(raw,r=>{saved=r;});
     if(raw===null||raw===undefined)await store.initializeEmpty({accepted:true});
+    // A new empty workspace is saved by the host like any other commit.
+    const created=saved;
     const civil=()=>{const d=new Date(now());return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');};
     const timebaseId='shared-'+newId();
     const session=createTrainingScreenSession(createBrowserTrainingController(store),{
@@ -110,6 +112,7 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
                 return JSON.stringify({error:error?.code??'ENGINE_CALL_FAILED',message:String(error?.message??error).slice(0,400),...(saved===null?{}:{saved})});
             }
         },
+        created:()=>created,
         methods:()=>[...Object.keys(helpers),...Object.keys(session).filter(k=>typeof session[k]==='function')].sort()
     };
 }

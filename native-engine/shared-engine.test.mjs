@@ -35,6 +35,7 @@ const CHOICES={name:'Shared',operation:'create_cycle',experience:'intermediate',
 test('the bundle runs a whole journey in a bare JavaScript engine',{timeout:300000},async()=>{
     const host=bareEngine();
     const opened=await host.open(null,'2026-12-14');
+    assert.equal(typeof opened.saved,'string','a new workspace comes back to be saved');
     assert.ok(opened.methods.includes('reviewCreatePlan')&&opened.methods.includes('event'),JSON.stringify(opened).slice(0,200));
     assert.match((await host.call('nope')).error,/UNKNOWN_ENGINE_METHOD/);
     let s=(await host.call('read')).result;

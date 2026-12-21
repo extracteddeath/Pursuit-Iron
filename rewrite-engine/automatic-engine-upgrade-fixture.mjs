@@ -18,7 +18,7 @@ export function automaticUpgradeLibrary(){
     // An inactive ordinary program the athlete still sees in the library.
     const other=generateNextProgramForShell({config:{...config,name:'Older upper/lower'},legacyExercises:EXERCISES,seed:8115,makeId:()=>'auto-other'}).program;
     // A saved quick workout: the library hides it, and the old engine wrote it.
-    const quick={...structuredClone(other),id:'auto-quick',name:'Quick workout',quick:true,artifactType:'freestyle',engineSource:'legacy',createdAt:5};
+    const quick={...structuredClone(other),id:'auto-quick',name:'Hotel arm pump',quick:true,artifactType:'freestyle',engineSource:'legacy',createdAt:5};
     delete quick.nextEngine;
     const blob={v:STORE_VERSION,savedAt:1000,saved:[...built.blocks,other,quick],cycles:[active],history,custom:[],drafts:{},
         pinnedId:first.id,unit:'lb',warmupCard:false,gyms:[gym('home')],activeGymId:'home'};

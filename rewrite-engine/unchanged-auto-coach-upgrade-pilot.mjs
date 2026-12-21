@@ -7,6 +7,9 @@ import {readFile,writeFile,mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {resolve,extname,sep} from 'node:path';
 import puppeteer from 'puppeteer-core';
+// B1114 makes the new design the default. These pilots cover the classic
+// replacement screens, which stay one switch away.
+const classicScreens=async page=>{await page.evaluateOnNewDocument(()=>{try{localStorage.setItem('pi:ui-next','0');}catch{}});return page;};
 
 const root=resolve('.');
 const packageDir=process.env.ENGINE_REHEARSAL_DIR;
@@ -91,7 +94,7 @@ async function verifyIncumbentBackupRestore(browser,origin,fixtureRaw){
         Object.assign(source,{gyms:[fixtureGym],activeGymId:fixtureGym.id,bodyweight:180,sex:'male',birth:'1990-01-01',
             birthEst:false,bwLog:[],measurements:{}});
         const makePage=async(context,raw)=>{
-            const p=await context.newPage();
+            const p=await classicScreens(await context.newPage());
             await p.setViewport({width:393,height:852,isMobile:true,hasTouch:true});
             await p.goto(origin+'/',{waitUntil:'load'});
             await p.evaluate(value=>localStorage.setItem('wpb:v1',JSON.stringify(value)),{
@@ -276,7 +279,7 @@ async function verifyIncumbentBackupRestore(browser,origin,fixtureRaw){
 // shortcuts or a prepopulated replacement database.
 async function verifyScreenshotArchive(browser,origin){
     const fixture=JSON.parse(await readFile(process.env.SCREENSHOT_ARCHIVE_FIXTURE,'utf8'));
-    const context=await browser.createBrowserContext(),page=await context.newPage();
+    const context=await browser.createBrowserContext(),page=await classicScreens(await context.newPage());
     try{
         await page.setViewport({width:393,height:852,isMobile:true,hasTouch:true});
         await page.goto(origin+'/',{waitUntil:'load'});
@@ -387,7 +390,7 @@ try{
     browser=await puppeteer.launch({executablePath:process.env.CHROME_BIN||'/usr/bin/google-chrome',
         headless:true,protocolTimeout:600000,args:['--no-sandbox','--disable-dev-shm-usage',
             ...(certificatePin?['--ignore-certificate-errors-spki-list='+certificatePin]:[])]});
-    const context=await browser.createBrowserContext(),page=await context.newPage();
+    const context=await browser.createBrowserContext(),page=await classicScreens(await context.newPage());
     try{
         await page.setViewport({width:393,height:852,isMobile:true,hasTouch:true});
         const origin=(packaged?'https':'http')+'://127.0.0.1:'+server.address().port;

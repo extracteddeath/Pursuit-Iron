@@ -547,6 +547,7 @@ export async function reviewInitialTransferProgramming(storage,options={}){
                     const saved=reps(d.context?.reps),catalog=reps(d.practicalReps);
                     return {week:Number.isSafeInteger(d.week)?d.week:null,
                         exerciseId:typeof d.exerciseId==='string'?d.exerciseId.slice(0,160):null,
+                        exerciseName:typeof d.exerciseName==='string'?d.exerciseName.slice(0,80):null,
                         phase:typeof d.context?.phase==='string'?d.context.phase.slice(0,40):null,
                         role:typeof d.role==='string'?d.role.slice(0,40):null,
                         method:typeof d.context?.method==='string'?d.context.method.slice(0,40):null,

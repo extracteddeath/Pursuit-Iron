@@ -56,4 +56,34 @@ class SharedTodayTest {
       }
     }
   }
+
+  @Test
+  fun aWorkoutLoggedNativelyIsRecordedByTheEngine() = runBlocking {
+    val store = MemoryStore()
+    SharedEngine(GraalRuntime(), store, today = "2026-12-14").use { engine ->
+      engine.start(bundle)
+      assertEquals("transaction_committed", engine.createPlan(BuilderChoices("Logged", split = "upper_lower", count = 4, minutes = 60,
+        phases = listOf("hypertrophy_accumulation" to 4))))
+      val today = engine.today()
+      val next = today.days.first { it.next }
+      val writes = store.writes
+      val nothing = engine.recordWorkout(today.outline.map { LoggedExercise(it.slotId!!, emptyList()) })
+      assertEquals(false, nothing.recorded)
+      assertEquals("NO_LOGGED_SETS", nothing.reason)
+      assertEquals("nothing logged saves nothing", writes, store.writes)
+
+      // Every set Today listed, at 100 lb x 8 with 2 in reserve.
+      val logged = today.outline.map { item ->
+        val n = Regex("^(\\d+)").find(item.dose)!!.groupValues[1].toInt()
+        LoggedExercise(item.slotId!!, List(n) { LoggedSet(100.0, 8, 2) })
+      }
+      val r = engine.recordWorkout(logged)
+      assertTrue("not recorded: ${r.reason}", r.recorded)
+      assertEquals(today.program!!.total, r.completed)
+
+      val after = engine.today()
+      assertTrue(after.days.first { it.dayId == next.dayId }.done)
+      println("NATIVE_RECORD completed ${r.completed} skipped ${r.skipped}; next ${after.title}")
+    }
+  }
 }

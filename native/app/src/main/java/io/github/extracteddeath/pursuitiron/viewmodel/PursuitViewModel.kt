@@ -8,6 +8,7 @@
 
 package io.github.extracteddeath.pursuitiron.viewmodel
 
+import iron.shared.recordWorkout
 import io.github.extracteddeath.pursuitiron.engine.withEngineToday
 import iron.shared.createPlan
 import iron.shared.today
@@ -167,6 +168,9 @@ data class PursuitUiState(
     // Programs that also exist in the shared engine: native program id → engine
     // plan id. Today draws the engine's program only for a linked program.
     val enginePlans: Map<String, String> = emptyMap(),
+    // Set when the workout in the logger is the engine's next session (started
+    // from Today on a linked program): finishing records it in the engine too.
+    val engineWorkoutPlanId: String? = null,
     val builderDraft: BuilderDraft = BuilderDraft(),
     val showProgramSwitcherSheet: Boolean = false,
     val templateFilterGoal: TrainingGoal? = null,
@@ -575,6 +579,29 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    // A workout started from the engine's session is recorded in the engine as
+    // well (iron.shared.recordWorkout), so its history, progression and next
+    // session are the engine's. The phone's own history keeps the workout
+    // either way; if the engine refuses, the lifter is told why.
+    private fun recordInEngine(state: PursuitUiState) {
+        val planId = state.engineWorkoutPlanId ?: return
+        if (state.enginePlans[state.activeProgramId] != planId) return
+        val logged = state.workoutExercises.mapNotNull { ex ->
+            val sets = ex.sets.filter { it.isLogged && it.type != SetType.WarmUp && it.reps > 0 }
+                .map { iron.shared.LoggedSet(it.weightLbs.toDouble(), it.reps, it.rir) }
+            if (sets.isEmpty()) null else iron.shared.LoggedExercise(ex.id, sets)
+        }
+        if (logged.isEmpty()) return
+        viewModelScope.launch(Dispatchers.Default) {
+            runCatching { io.github.extracteddeath.pursuitiron.engine.EngineHost.get(getApplication()).recordWorkout(logged) }
+                .onSuccess { r ->
+                    if (r.recorded) refreshEngineToday()
+                    else postNotice("Saved on this phone; the engine didn't record it (${r.reason ?: "refused"})")
+                }
+                .onFailure { postNotice("Saved on this phone; the engine couldn't record it right now") }
+        }
+    }
+
     /**
      * Start from Today. For a program linked to the engine, the logger opens on
      * the engine's next session (its exercises, sets and reps); loads are entered
@@ -583,7 +610,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
     fun startWorkoutFromToday(today: iron.shared.TodayView?) {
         val state = _uiState.value
         val shown = state.withEngineToday(today)
-        if (shown !== state) _uiState.update { it.copy(workoutTitle = shown.workoutTitle, workoutExercises = shown.workoutExercises, activeExerciseIndex = 0, activeSetIndex = 0) }
+        if (shown !== state) _uiState.update { it.copy(workoutTitle = shown.workoutTitle, workoutExercises = shown.workoutExercises, activeExerciseIndex = 0, activeSetIndex = 0, engineWorkoutPlanId = today?.program?.planId) }
         openOverlay(ActiveOverlay.WorkoutLogger)
     }
 
@@ -3580,6 +3607,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
     fun completeWorkoutToRecap() {
         restJob?.cancel()
         amplifierRestJob?.cancel()
+        recordInEngine(_uiState.value)
         _uiState.update { s ->
             val updatedWeek = s.weekStrip.map { d ->
                 if (d.isToday) d.copy(status = "Done", isDone = true) else d
@@ -3598,6 +3626,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
                 listOfNotNull(record.takeIf { it.exercises.isNotEmpty() })
             s.copy(
                 workoutHistory = history,
+                engineWorkoutPlanId = null,
                 activeSessionId = sessionId,
                 showFinishEarlySheet = false,
                 isRestRunning = false,

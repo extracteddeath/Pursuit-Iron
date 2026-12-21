@@ -172,3 +172,39 @@ suspend fun SharedEngine.createPlan(choices: BuilderChoices): String? {
   if (!answer.ok) throw SharedEngineException(answer.error!!, answer.message)
   return ((answer.result as? JsonObject)?.get("status") as? JsonPrimitive)?.contentOrNull
 }
+
+/** One set the native logger recorded: load in pounds, reps, reps in reserve when known. */
+data class LoggedSet(val loadLbs: Double, val reps: Int, val rir: Int? = null)
+
+/** The sets logged for one lift, keyed by the engine slot it came from. */
+data class LoggedExercise(val slotId: String, val sets: List<LoggedSet>)
+
+/** recorded, or not_recorded with the engine's reason (nothing is saved for NO_LOGGED_SETS). */
+data class RecordResult(val recorded: Boolean, val reason: String?, val completed: Int, val skipped: Int)
+
+/**
+ * Records a workout the native logger kept as the engine's own: the engine
+ * starts its next session, takes each logged set in order (the first logged
+ * load of a lift is its starting load where it asks for one), skips the rest
+ * and finishes. Saved before this returns.
+ */
+suspend fun SharedEngine.recordWorkout(exercises: List<LoggedExercise>): RecordResult {
+  val arg = buildJsonObject {
+    put("exercises", buildJsonArray {
+      exercises.forEach { e ->
+        add(buildJsonObject {
+          put("slotId", e.slotId)
+          put("sets", buildJsonArray {
+            e.sets.forEach { x -> add(buildJsonObject { put("load", x.loadLbs); put("reps", x.reps); x.rir?.let { put("rir", it) } }) }
+          })
+        })
+      }
+    })
+  }
+  val answer = call("recordWorkout", arg)
+  if (!answer.ok) throw SharedEngineException(answer.error!!, answer.message)
+  val r = answer.result as? JsonObject ?: JsonObject(emptyMap())
+  fun str(k: String) = (r[k] as? JsonPrimitive)?.contentOrNull
+  fun int(k: String) = (r[k] as? JsonPrimitive)?.intOrNull ?: 0
+  return RecordResult(str("status") == "workout_recorded", str("reason"), int("completed"), int("skipped"))
+}

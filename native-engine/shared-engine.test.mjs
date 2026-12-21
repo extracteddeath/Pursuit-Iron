@@ -150,3 +150,18 @@ test('recordWorkout records a workout a native logger kept itself',{timeout:6000
     assert.ok(after.days.find(d=>d.dayId===t.days.find(x=>x.next).dayId).done,'the session shows done on Today');
     console.log('SHARED_RECORD',JSON.stringify({...r.result,next:after.model.title}));
 });
+
+test('previewWorkout gives the next workout\'s targets without starting or saving anything',{timeout:600000},async()=>{
+    const host=bareEngine();await host.open(null,'2026-12-14');
+    assert.equal((await host.call('createPlanFromChoices',CHOICES)).result.status,'transaction_committed');
+    const first=await host.call('previewWorkout');
+    assert.equal(first.result.status,'preview_ready',JSON.stringify(first.result));
+    assert.equal(first.saved,undefined,'a preview saves nothing');
+    assert.equal((await host.call('read')).result.view.activeWorkout,null,'a preview starts nothing');
+    const d1=first.result.exercises,today=(await host.call('today')).result;
+    assert.deepEqual(d1.map(e=>e.sets.length),today.model.outline.map(o=>Number(o.dose.split(' ')[0])),'same sets as Today lists');
+    assert.ok(d1.every(e=>e.sets.every(x=>Number.isInteger(x.reps)&&Number.isInteger(x.rir)&&Number.isInteger(x.restSeconds))));
+    // With no gym registered in the engine, loads are the lifter's to enter.
+    assert.ok(d1.every(e=>e.sets.every(x=>x.load===null)));
+    console.log('SHARED_PREVIEW',JSON.stringify(d1.map(e=>e.slotId.split(':')[1]+' '+e.sets.map(x=>x.reps+'@'+x.rir+' '+x.restSeconds+'s').join(','))));
+});

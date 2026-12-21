@@ -190,7 +190,7 @@
 .nx-hero .over{font-size:11px;line-height:14px;font-weight:600;letter-spacing:.4px;opacity:.85;padding-right:52px}
 .nx-hero h2{font-size:34px;line-height:36px;letter-spacing:-.2px;font-weight:700}
 .nx-hero .dose{font-size:13.5px;line-height:19px;font-weight:400;opacity:.88}
-.nx-hero .insight{background:color-mix(in srgb,var(--sl) 72%,transparent);color:var(--os);border-radius:18px;padding:12px;gap:10px;font-size:13.5px;line-height:19px}
+.nx-hero .insight{background:color-mix(in srgb,var(--surf) 72%,transparent);color:var(--os);border-radius:18px;padding:12px;gap:10px;font-size:13.5px;line-height:19px}
 .nx-hero .insight svg{color:var(--p)}
 .nx-hero .acts{gap:2px}
 .nx.nx .nx-hero .go{flex:none;height:50px;padding:0 28px;border-radius:999px 8px 8px 999px;font-family:"Plus Jakarta Sans",system-ui,sans-serif;font-size:14px;font-weight:600}
@@ -249,3 +249,38 @@
 .nx [data-shell-nav] [class^="b-"] main{padding-bottom:96px!important}
 @media (min-width:840px){.nx [data-shell-nav] [class^="b-"] main{padding-bottom:24px!important}}
 .nx [data-shell-nav] .nx-classic{padding-bottom:96px}@media (min-width:840px){.nx [data-shell-nav] .nx-classic{padding-bottom:0}}
+/* Progression engine sheet (Android ProgressionRulesSheet). */
+.nx-ptabs{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;border-radius:14px;background:var(--sch)}
+.nx-ptabs button{height:42px;border-radius:10px;font-size:14px;font-weight:500;color:var(--osv)}
+.nx-ptabs button[aria-selected="true"]{background:var(--surf);color:var(--os);font-weight:700}
+.nx-pwhy{display:flex;gap:8px;align-items:flex-start;padding:12px;border-radius:24px;background:color-mix(in srgb,var(--pc) 55%,transparent);color:var(--opc);font-size:12px;line-height:16px}
+.nx-pwhy svg{flex:none;color:var(--p)}
+.nx-pcard{width:100%;display:flex;flex-direction:column;gap:3px;text-align:left;padding:12px 14px;border-radius:24px;background:var(--surf);color:var(--os);box-shadow:inset 0 0 0 1px var(--ov)}
+.nx-pcard[data-on]{background:color-mix(in srgb,var(--pc) 70%,transparent);box-shadow:inset 0 0 0 1.5px var(--p)}
+.nx-pcard .t{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:13px;line-height:18px;font-weight:700}
+.nx-pcard .d{font-size:12px;line-height:16px}
+.nx-pcard .r{font-size:11px;line-height:14px;color:var(--osv)}
+.nx-pbadge{height:20px;padding:0 6px;border-radius:6px;background:var(--sch);color:var(--osv);font-size:11px;font-weight:600;display:inline-flex;align-items:center}
+.nx-pbadge[data-active]{background:var(--p);color:var(--op)}
+.nx-pdetail{display:flex;flex-direction:column;gap:8px;padding:14px;border-radius:24px;background:var(--surf)}
+.nx-pdetail .row{display:flex;flex-direction:column;gap:2px}
+.nx-pprev{display:flex;flex-direction:column;gap:6px;padding:10px;border-radius:10px;background:var(--sch)}
+.nx-pprev .sets{display:flex;flex-wrap:wrap;gap:6px}
+.nx-pprev .sets span{padding:4px 8px;border-radius:8px;background:var(--surf);font-size:12px;font-weight:600;font-variant-numeric:tabular-nums}
+.nx-pprev .sets span[data-amrap]{background:var(--pc);color:var(--opc)}
+.nx-pacts{display:flex;gap:8px;position:sticky;bottom:-24px;padding:8px 0 4px;background:var(--scl)}
+/* Timed hold (Android InlineTimedHoldControl), above the logger's bottom bar. */
+.nx-hold{position:fixed;left:12px;right:12px;bottom:92px;z-index:15;max-width:560px;margin:0 auto;border-radius:24px;padding:14px;display:flex;flex-direction:column;gap:10px;
+  background:color-mix(in srgb,var(--tc) 92%,var(--s));color:var(--otc);box-shadow:0 6px 18px rgba(0,0,0,.25)}
+.nx-hold .top{display:flex;align-items:center;gap:10px}.nx-hold .top>div:first-child{flex:1}
+.nx-hold .ov{color:inherit;opacity:.85}.nx-hold .t{font-size:15px;font-weight:600}
+.nx-hold .n{font-family:"Barlow Condensed",system-ui,sans-serif;font-weight:700;font-size:34px;line-height:36px;font-variant-numeric:tabular-nums}
+.nx-hold .n[data-done]{color:var(--suc)}
+.nx-hold .x{width:40px;height:40px;border-radius:999px;display:flex;align-items:center;justify-content:center}
+.nx-hold .bar{height:8px;border-radius:99px;background:color-mix(in srgb,var(--otc) 16%,transparent);overflow:hidden}
+.nx-hold .bar i{display:block;height:100%;border-radius:99px;background:var(--t)}.nx-hold .bar i[data-done]{background:var(--suc)}
+.nx-hold .acts{display:flex;gap:8px;align-items:center}
+.nx-hold .r{width:44px;height:44px;border-radius:999px;background:var(--surf);color:var(--os);font-size:22px;font-weight:600}
+.nx-hold .go{flex:1;height:48px;border-radius:999px;background:var(--t);color:var(--ot);display:flex;align-items:center;justify-content:center;gap:6px;font-size:14px;font-weight:600}
+.nx-hold .hint{font-size:12px;line-height:16px}
+.nx-hold-pill{position:fixed;right:16px;bottom:96px;z-index:15;height:40px;padding:0 14px;border-radius:999px;background:var(--tc);color:var(--otc);display:flex;align-items:center;gap:6px;font-size:13px;font-weight:600;box-shadow:0 4px 12px rgba(0,0,0,.2)}

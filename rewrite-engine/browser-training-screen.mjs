@@ -296,7 +296,7 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
         // These metadata operations retain existing executable weeks.
         // Do not synthesize a replacement training construction from an
         // incomplete migrated preference snapshot.
-        reviewPlanSettings:({workspaceRevision,kind,preset,permissions,proposalSize,minorAutoEnabled,calendar,deload,decision,pairEdit,futureIntent,exerciseOrder,restEdit,prescriptionEdit,batchEdits,topologyEdit,prescriptionReset,workoutReviews,programName,phaseStrategy,peakEvent}={})=>exclusive(async()=>{
+        reviewPlanSettings:({workspaceRevision,kind,preset,permissions,proposalSize,minorAutoEnabled,calendar,deload,decision,pairEdit,futureIntent,exerciseOrder,restEdit,prescriptionEdit,batchEdits,schemeEdit,topologyEdit,prescriptionReset,workoutReviews,programName,phaseStrategy,peakEvent}={})=>exclusive(async()=>{
             invalidatePlanSettingsReview();const generation=planSettingsGeneration;
             await read();
             if(screen?.status!=='training_screen_ready'||screen.workspaceRevision!==workspaceRevision)
@@ -334,10 +334,10 @@ export function createTrainingScreenSession(controller,{clock,today,newId}={}){
                 request={...request,operation:'rename_program',programName};
             }else if(kind==='configure_workout_reviews'){
                 request={...request,operation:'configure_workout_reviews',workoutReviews:structuredClone(workoutReviews)};
-            }else if(['edit_program_batch','edit_program_topology','reset_program_prescription'].includes(kind)){
+            }else if(['edit_program_batch','edit_program_scheme','edit_program_topology','reset_program_prescription'].includes(kind)){
                 const saved=await restoreSavedConstruction(p,EXERCISES);
                 if(saved.status!=='saved_construction_ready')return refuse(saved.reason??'SAVED_CONSTRUCTION_REVIEW_REQUIRED');
-                const [field,value]=kind==='edit_program_batch'?['batchEdits',batchEdits]:
+                const [field,value]=kind==='edit_program_batch'?['batchEdits',batchEdits]:kind==='edit_program_scheme'?['schemeEdit',schemeEdit]:
                     kind==='edit_program_topology'?['topologyEdit',topologyEdit]:['prescriptionReset',prescriptionReset];
                 request={...request,operation:kind,catalog:saved.construction.input.catalog,[field]:structuredClone(value)};
             }else if(kind==='edit_program_prescription'){

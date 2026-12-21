@@ -23,6 +23,11 @@ export function compileTechnique(exercise,role,phase,experience,type){
     else if(type==='drop_set'&&stable>=(exercise.flags.compound?6:5))
         stages=[800,600].map((loadPermille,i)=>({stage:i+1,reps:[6,10],restBeforeSeconds:10,
             activeSeconds:35,loadPermille,rangeOfMotion:'full'}));
+    // Rest-pause: the final working set is the activation set, then two short
+    // clusters at the same load after ~15 s each (Android "RP" set type).
+    else if(type==='rest_pause'&&stable>=5)
+        stages=Array.from({length:2},(_,i)=>({stage:i+1,reps:[2,4],restBeforeSeconds:15,
+            activeSeconds:15,loadPermille:1000,rangeOfMotion:'full'}));
     else if(type==='lengthened_partials'&&supportsLengthenedPartials(exercise))
         stages=[{stage:1,reps:[4,6],restBeforeSeconds:0,activeSeconds:25,
             loadPermille:1000,rangeOfMotion:'lengthened_partial'}];

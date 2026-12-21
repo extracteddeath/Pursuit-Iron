@@ -6,7 +6,7 @@
 // reads training data from the current screen, calls session methods for
 // every change, and returns the board's values from renderVals(). Boards
 // never see the engine; adapters never write markup.
-import {createElement as h,useEffect,useReducer,useRef,useState} from 'react';
+import {createElement as h,Fragment,useEffect,useReducer,useRef,useState} from 'react';
 
 const loaded=new Set();
 export function ensureBoardCss(name){
@@ -73,5 +73,9 @@ export function BoardView({name,Adapter:A,ctx}){
     try{vals=ref.current.renderVals();}
     catch(e){console.error(e);return h('div',{style:{padding:24}},'This screen failed to render: '+String(e.message));}
     if(vals.renderAdvanced)return vals.renderAdvanced(ref.current,vals);
-    return mod.render({...vals,$go:(n,p)=>ctx.go(n,p)});
+    // An adapter may draw one kit overlay (a sheet the board has no markup
+    // for) over its board: overlay() returns a React element or null.
+    const overlay=ref.current.overlay?.()??null;
+    const board=mod.render({...vals,$go:(n,p)=>ctx.go(n,p)});
+    return overlay?h(Fragment,null,board,overlay):board;
 }

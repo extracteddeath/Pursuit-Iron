@@ -288,7 +288,7 @@ function issueWorkoutWithPolicy(input,replaying){
         if(!validateIssuedTechnique(exercise.technique,exercise.unit))return refuse('INVALID_ISSUED_TECHNIQUE');
         const hold=exercise.amplifierHold;
         if(hold!==undefined&&(!hold||hold.policyVersion!=='amplifier-exposure-hold-v1'||
-            !['myo_reps','drop_set','lengthened_partials'].includes(hold.type)||
+            !['myo_reps','drop_set','lengthened_partials','rest_pause'].includes(hold.type)||
             !key(hold.receiptId)||hold.reason!=='ADVERSE_PREVIOUS_EXTENSION'||exercise.technique!==undefined||
             exercise.livePolicy||exercise.temporaryLoad||exercise.interruptionReturn||
             exercise.targets.some(t=>t.owner!=='prescription')))

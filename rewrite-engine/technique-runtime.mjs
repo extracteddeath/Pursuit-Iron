@@ -6,7 +6,8 @@ const int=(n,a,b)=>Number.isSafeInteger(n)&&n>=a&&n<=b;
 const expected={
     myo_reps:Array.from({length:3},(_,i)=>({stage:i+1,reps:[3,5],restBeforeSeconds:20,activeSeconds:20,loadPermille:1000,rangeOfMotion:'full'})),
     drop_set:[800,600].map((loadPermille,i)=>({stage:i+1,reps:[6,10],restBeforeSeconds:10,activeSeconds:35,loadPermille,rangeOfMotion:'full'})),
-    lengthened_partials:[{stage:1,reps:[4,6],restBeforeSeconds:0,activeSeconds:25,loadPermille:1000,rangeOfMotion:'lengthened_partial'}]
+    lengthened_partials:[{stage:1,reps:[4,6],restBeforeSeconds:0,activeSeconds:25,loadPermille:1000,rangeOfMotion:'lengthened_partial'}],
+    rest_pause:Array.from({length:2},(_,i)=>({stage:i+1,reps:[2,4],restBeforeSeconds:15,activeSeconds:15,loadPermille:1000,rangeOfMotion:'full'}))
 };
 export function validTechniqueProtocol(p){
     const stages=typeof p?.type==='string'&&Object.hasOwn(expected,p.type)?expected[p.type]:null;
@@ -102,7 +103,7 @@ export function reviewManualAmplifier(state,q){
         state.rows.some(r=>r.status==='performed'&&r.id!==base.id&&r.completedAt>base.completedAt))
         return {status:'manual_amplifier_unresolved',reason:'MANUAL_AMPLIFIER_REQUIRES_CURRENT_CLEAN_FINAL_SET'};
     const config={protocol:q.protocol,inventory:q.inventory},a=q.audit;
-    if(!['drop_set','myo_reps','lengthened_partials'].includes(q.protocol?.type)||!validateIssuedTechnique(config,base.actual?.unit)||
+    if(!['drop_set','myo_reps','lengthened_partials','rest_pause'].includes(q.protocol?.type)||!validateIssuedTechnique(config,base.actual?.unit)||
         !a||!int(a.beforeSeconds,1,86400)||a.afterSeconds!==a.beforeSeconds+q.protocol.extraSeconds||
         !int(a.maximumSeconds,a.afterSeconds,86400)||!int(a.workingSets,1,3600)||a.extraFatigueSetUnits!==q.protocol.extraFatigueSetUnits)
         return {status:'manual_amplifier_unresolved',reason:'MANUAL_AMPLIFIER_AUDIT_REQUIRED'};
@@ -183,8 +184,8 @@ export function reviewManualAmplifierHold(state,q){
         state.rows.some(r=>r.kind==='extension'||r.manualSupplementalSet)||state.events.some(e=>
             ['switch_equipment','undo_equipment_switch','recover_clock'].includes(e.type)||e.type==='record_manual_amplifier_hold'&&e.review?.slotId===q.slotId)||
         h?.policyVersion!=='amplifier-exposure-hold-v1'||h.reason!=='ADVERSE_PREVIOUS_EXTENSION'||
-        !['drop_set','myo_reps','lengthened_partials'].includes(h.type)||!receiptKey(h.receiptId)||
-        !['drop_set','myo_reps','lengthened_partials'].includes(q.type)||q.baseRowId!==work.at(-1)?.id||
+        !['drop_set','myo_reps','lengthened_partials','rest_pause'].includes(h.type)||!receiptKey(h.receiptId)||
+        !['drop_set','myo_reps','lengthened_partials','rest_pause'].includes(q.type)||q.baseRowId!==work.at(-1)?.id||
         work.length!==ctx.sets||work.some(r=>r.status!=='performed'||r.target.owner!=='prescription'||
             r.actual?.pain||r.actual?.interrupted||r.actual?.nonComparable||r.actual?.techniqueBreakdown||
             r.actual?.rir==null||(state.issuance.effortEvidencePolicy==='reported-effort-v1'&&r.actual.rirSource==='prefilled')||r.actual.rir<ctx.rir||r.actual.reps<ctx.reps[0]||

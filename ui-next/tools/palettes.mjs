@@ -89,9 +89,9 @@ export function scheme([,darkHex,lightHex,nC],mode){
     const e=EXT[mode],tint=hsl(hue,clamp(nC,0,.35),dark?.18:.90),amt=clamp(nC*.32,.02,.12);
     const out={
         s:r.s,sl:r.sl,scl:r.scl,sc:r.sc,sch:r.sch,schh:r.schh,os:r.os,osv,ov:r.ov,ol:r.ol,
-        p,op:contrastOn(p),pc:r.pc,opc,sec:r.sec,osec:contrastOn(r.sec),secc:r.secc,osecc,t:r.t,tc:r.tc,otc,
+        p,op:contrastOn(p),pc:r.pc,opc,sec:r.sec,osec:contrastOn(r.sec),secc:r.secc,osecc,t:r.t,ot:contrastOn(r.t),tc:r.tc,otc,
         ec:r.ec,oec:r.oec,err:r.err,oerr:r.oerr,ip:fromHex(dark?lightHex:darkHex),inv:r.inv,oinv:r.oinv,
-        card:dark?r.sc:r.scl,cardHi:dark?r.sch:r.sl,
+        surf:dark?r.scl:r.sl,card:dark?r.sc:r.scl,cardHi:dark?r.sch:r.sl,
         sucC:lerp(fromHex(e.sucC),tint,amt),oSucC:fromHex(e.oSucC),suc:fromHex(e.suc),
         ambC:lerp(fromHex(e.ambC),tint,amt),oAmbC:fromHex(e.oAmbC),amb:fromHex(e.amb),
         ampC:lerp(fromHex(e.ampC),tint,amt),oAmpC:fromHex(e.oAmpC),amp:fromHex(e.amp),

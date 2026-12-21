@@ -169,9 +169,21 @@ export async function reviewLegacyLibraryInventory(storage,{ownership}={}){
             s.historyRows=history.filter(h=>s.programIds.includes(h.programId)).length;
         }
         const pinnedId=parsed.pinnedId??null;
-        const activeSource=pinnedId===null?null:(sourceByProgram.get(pinnedId)??[]);
-        if(pinnedId!==null&&(!byId.has(pinnedId)||activeSource.length!==1))
-            blockers.push({reason:'PINNED_PROGRAM_IDENTITY_UNRESOLVED',id:pinnedId});
+        // A pin to a program that is no longer saved (a restored backup, an
+        // older delete path) is ignored by the original app: pickActiveProgram
+        // (modules/training-domain/analytics.js) falls back to the most recently
+        // trained saved program, then the active block of an unfinished cycle,
+        // then the newest program. Resolve the current source the same way, so
+        // the plan that carries over as current is the one the lifter sees.
+        const danglingPin=pinnedId!==null&&!byId.has(pinnedId);
+        const shownProgramId=!danglingPin?pinnedId:
+            (history.map(h=>h?.programId).find(id=>byId.has(id))??
+            (()=>{const c=cycles.find(c=>!c.done&&Array.isArray(c.blockIds)&&c.blockIds.length);
+                const id=c?.blockIds[c.activeBlock||0];return byId.has(id)?id:null;})()??
+            saved.slice().sort((a,b)=>b.createdAt-a.createdAt)[0]?.id??null);
+        const activeSource=shownProgramId===null?null:(sourceByProgram.get(shownProgramId)??[]);
+        if(shownProgramId!==null&&activeSource.length!==1)
+            blockers.push({reason:'PINNED_PROGRAM_IDENTITY_UNRESOLVED',id:shownProgramId});
         if(historyCoverage.ambiguousSource)
             blockers.push({reason:'LEGACY_HISTORY_SOURCE_AMBIGUOUS',count:historyCoverage.ambiguousSource});
         // The raw store is the rollback/archive authority. No legacy
@@ -180,7 +192,7 @@ export async function reviewLegacyLibraryInventory(storage,{ownership}={}){
         const after=readRaw(storage);
         if(!ownership.writable()||after.store!==raw.store||after.live!==raw.live)
             return fail('LEGACY_LIBRARY_SOURCE_CHANGED_DURING_CAPTURE');
-        const packet={schemaVersion:1,rawFingerprint,pinnedId,activeSource:activeSource?.length===1?activeSource[0]:null,
+        const packet={schemaVersion:1,rawFingerprint,pinnedId,...(danglingPin?{danglingPinnedId:true,shownProgramId}:{}),activeSource:activeSource?.length===1?activeSource[0]:null,
             sources,history:{total:history.length,...historyCoverage,requiresArchive:history.length>0},
             drafts,customExerciseCount:(parsed.custom??[]).length,gymCount:(parsed.gyms??[]).length,
             sourceFields:Object.keys(JSON.parse(raw.store)).sort(),blockers,

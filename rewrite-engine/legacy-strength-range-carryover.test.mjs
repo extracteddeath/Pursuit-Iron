@@ -17,12 +17,12 @@ import {runAutomaticTransfer,describeAutomaticRefusal} from './automatic-engine-
 const gym=id=>({id,name:id,equipment:[...config.equipment,'inclinebench'],limitUnit:'lb',limits:{},inventory:{dumbbell:[5,10,15,20,25,30,35,40,45,50,60,70,80,90,100]},
     barWeights:{unit:'lb',barbell:45,smith:25},platePairs:{lb:{'2.5':2,'5':2,'10':2,'25':2,'45':4}},machineVariants:{}});
 const ownership={require(){},writable:()=>true};
-function strengthProgram(mutate,shape={split:'ppl',days:6,goal:'strength',session:'s60'}){
+function strengthProgram(mutate,shape={split:'ppl',days:6,goal:'strength',session:'s60'},blobPatch={}){
     const p=generateNextProgramForShell({config:{...config,name:'Power',...shape,experience:'intermediate',
         progression:'auto',equipment:[...config.equipment,'inclinebench']},legacyExercises:EXERCISES,seed:1,makeId:ids('power')}).program;
     mutate?.(p);
     const blob={v:STORE_VERSION,savedAt:1000,saved:[p],cycles:[],history:[],custom:[],drafts:{},pinnedId:p.id,unit:'lb',
-        warmupCard:false,gyms:[gym('home')],activeGymId:'home'};
+        warmupCard:false,gyms:[gym('home')],activeGymId:'home',...blobPatch};
     const data=new Map([['wpb:v1',JSON.stringify(blob)]]);
     return {program:p,storage:{getItem:k=>data.get(k)??null,setItem:(k,v)=>{if(k.startsWith('wpb:'))throw Error('original source is read-only');data.set(k,v);},
         removeItem:k=>data.delete(k)}};
@@ -129,4 +129,17 @@ test('an effort-profile row saved outside the catalog window carries the overlap
     const result=await runAutomaticTransfer(transferFor(again,saved),{today:'2026-12-21',timeZone:'America/New_York',operationId:'fit-op-3'});
     assert.equal(result.status,'automatic_upgrade_activated',JSON.stringify(result));
     assert.match(JSON.stringify(saved[0]),/legacyEffortProfile/,'effort profile kept');
+});
+
+// Reported on Build 1121: "pinned program identity unresolved". The saved pin
+// names a program that is no longer saved. The original app ignores such a pin
+// and shows the most recently trained saved program; the upgrade does the same.
+test('a pin to a program that is no longer saved resolves as the original app shows it',async()=>{
+    const {storage,program}=strengthProgram(null,undefined,{pinnedId:'deleted-program'});
+    const inventory=await reviewInitialLegacyTransfer(storage,{ownership});
+    assert.equal(inventory.status,'initial_transfer_inventory_ready',JSON.stringify(inventory.reason??inventory.blockers));
+    assert.equal(inventory.sources.find(s=>s.id===program.id)?.current,true,'the only saved program is current');
+    const saved=[];
+    const result=await runAutomaticTransfer(transferFor(storage,saved),{today:'2026-12-21',timeZone:'America/New_York',operationId:'pin-op'});
+    assert.equal(result.status,'automatic_upgrade_activated',JSON.stringify(describeAutomaticRefusal(result)));
 });

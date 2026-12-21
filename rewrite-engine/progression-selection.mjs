@@ -38,13 +38,20 @@ export function selectProgressionMethod(input){
         return choose('e1rm','auto','LOW_REP_VERIFIED_STRENGTH');
     if(input.experience!=='novice'&&input.phase==='intensification'&&waveReady&&input.blockWeeks>=5)
         return choose('wave','auto','APPROVED_STRENGTH_WAVE');
-    // No invented evidence or wave to support an advanced method.
+    // No invented evidence or wave to support an advanced method. Peak,
+    // maintenance and recovery keep the simple rep/load method that fits
+    // the exercise, as the original engine did: per-set (dynamic) loading
+    // where load changes are quick, one shared load otherwise.
+    const positional=ex.flags.compound&&!ex.flags.barbell&&input.quickLoadChanges===true;
     if(input.phase==='peak'||input.phase==='recovery'||input.phase==='maintenance')
-        return choose('double','auto','CONSERVATIVE_PHASE_DEFAULT');
-    if(input.experience==='novice'&&strength&&ex.flags.compound&&
+        return positional?choose('dynamic','auto','CONSERVATIVE_PHASE_POSITIONAL'):choose('double','auto','CONSERVATIVE_PHASE_DEFAULT');
+    // A novice on any loadable, stable compound (not only a main lift) can
+    // take simple load steps while adaptation is rapid, as the original
+    // engine chose; isolation work stays rep-first.
+    if(input.experience==='novice'&&ex.flags.compound&&
         (ex.flags.barbell||Number(ex.stability)>=6)&&Number(ex.loadability)>=5)
-        return choose('linear','auto','NOVICE_LOADABLE_STRENGTH');
-    if(ex.flags.compound&&!ex.flags.barbell&&input.quickLoadChanges===true)
+        return choose('linear','auto',strength?'NOVICE_LOADABLE_STRENGTH':'NOVICE_LOADABLE_COMPOUND');
+    if(positional)
         return choose('dynamic','auto','PRACTICAL_POSITIONAL_LOADING');
     return choose('double','auto','ROBUST_REP_FIRST_DEFAULT');
 }

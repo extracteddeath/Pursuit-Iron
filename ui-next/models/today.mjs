@@ -15,7 +15,17 @@ export function exerciseName(screen,id){
 }
 export const doseText=e=>e.sets+' × '+(Array.isArray(e.prescription?.reps)?(e.prescription.reps[0]===e.prescription.reps[1]?e.prescription.reps[0]:e.prescription.reps.join('–')):'reviewed');
 
-export const METHODS={double:'Double progression',linear:'Linear',percentage:'Percentage',wave:'Wave loading',ladder:'Rep ladder',dynamic:'Dynamic double progression',top_set:'Top set + back-off'};
+export const METHODS={double:'Double progression',linear:'Linear',percentage:'Percentage',wave:'Wave loading',ladder:'Rep ladder',dynamic:'Dynamic double progression',top_set:'Top set + back-off',
+    straight_curve:'Strength curve',e1rm:'e1RM autoregulation'};
+// The method the athlete actually trains: a main lift on a strength scheme
+// runs a top set and back-offs (or straight sets) on the block's intensity
+// curve, whatever rep method sits underneath it.
+export function methodKey(p){
+    if(!p)return null;
+    if(p.strengthScheme?.kind==='top_backoff')return 'top_set';
+    if(p.strengthScheme||p.straightCurve)return 'straight_curve';
+    return p.progressionMethod??null;
+}
 const fmtDate=iso=>{const d=new Date(iso+'T12:00:00Z');return isNaN(d)?null:d.toLocaleDateString('en-US',{weekday:'long',month:'short',day:'numeric',timeZone:'UTC'});};
 
 // Board Main "This week": Mon–Sun tiles. Done = a completed session that day,
@@ -113,5 +123,5 @@ export function todayModel(screen,readiness=null,outlook=undefined){
             d:'Existing matching history is checked first. If a load is still unknown, enter what you lift during the workout.'}:null),
         primary:'Review and start',outlook:audited,
         outline:exercises.map((e,i)=>({n:i+1,slotId:e.slotId,name:exerciseName(screen,e.exerciseId),dose:doseText(e),
-            tag:[METHODS[e.prescription?.progressionMethod]??null,needsReview(e)?'load review':null].filter(Boolean).join(' · ')})),...restFields};
+            tag:[METHODS[methodKey(e.prescription)]??null,needsReview(e)?'load review':null].filter(Boolean).join(' · ')})),...restFields};
 }

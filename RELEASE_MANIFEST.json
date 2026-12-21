@@ -2,10 +2,10 @@
   "schemaVersion": 3,
   "milestone": "M234",
   "appVersion": "4.0.0",
-  "build": 1122,
+  "build": 1123,
   "engineVersion": "0.65.27",
   "candidateStatus": "verification_enforced_by_ci",
-  "runtimeAggregate": "cfeb998b5e069c966d82038eb461adca014f4a9c0ea5dfe7fc8f6b3decbd7ac2",
+  "runtimeAggregate": "d6d4642459360be4069b45f05c7409ebc632d2e1a569d916323bfc6e047a0081",
   "runtimeFiles": {
     "modules/app-storage-ownership.js": "cad831c840c30b02c4db41b1b7f261f98fa89608089396a4732dd96dbfee624b",
     "modules/auto-coach-surfaces.js": "09f7bc61ca2dfd00d42c342abf260dc61a5a9f5b5fa15d8477ce3787695a8b6b",
@@ -525,7 +525,7 @@
     "ui-next/screens/hold-timer.js": "e942978102f4468d998fe8767b83b6be03bc51bb5ad894be70e12918215df120",
     "ui-next/screens/library.js": "d8d5e435d2587f1301527a10045cad32f6005ecb279f01251b6ade6ffba5502b",
     "ui-next/screens/peak.js": "7c59d05ac17ce227bb3cf5eefb8bf7a68aa9a6ad75091cd4a1b203f8dc62dd81",
-    "ui-next/screens/prep.js": "b5fdf336cb848764331391afa0442bcf0a02baa52d4562263e4850afecf47e83",
+    "ui-next/screens/prep.js": "e7a0e0d3acb773b785c48b75556f216cf48bf03011afa3bee00e0d1524f2fa56",
     "ui-next/screens/program-editor.js": "02b7f84011dfa97412e95b38295833ba0a84487de7777b3c7a127c72ffc0f018",
     "ui-next/screens/progression-sheet.js": "cf9db15238699900f6dd8ec91d3fa501116c98fd9f28e938b96b527ab771c55f",
     "ui-next/screens/share.js": "d20608207facbcd06041f5c05d4b1b4a7fabfd5154e232f8a4b39bc3bd9520de",
@@ -548,10 +548,10 @@
     "validation": "Full-object static candidate caching, constraint-first ranking, bounded expensive evaluation, M230 decomposition preservation and M228–M234 permanent engine contracts."
   },
   "uiFiles": {
-    "modules/App.js": "e5800b30cc793b5a78afb89eec31f419dac6d735f4bc2b721cb2541530eed0ff",
-    "index.html": "cf9f093b7d3e6ce7675302caacd20c6d8846194fbe8384c690a6bdcfa0032670",
-    "sw.js": "3efe507743c5e5f98306306db33e86a975a41c55d83d435cdb91ef1cf57cdb85",
-    "BUILD_PROFILE.json": "da11ea9d7d16e747b2381e6c2a697177d8a60c71893e7fb824710fd0ca4df546",
+    "modules/App.js": "94b8aa25bcba55cfd909e89b2f057a046b54f3e80c8c092c52faad84d6952be0",
+    "index.html": "01d88b7d59adf4782b1afdce5f4caebb5e04c1d0ceb767647f54e711d5d4a92d",
+    "sw.js": "d21b992fae9201ad639f900b913f93ef601f557d99eda47a56bfa0f2a707934b",
+    "BUILD_PROFILE.json": "bac9c0e60eaac090c3f395eb34a7ba694b5816e43238f0962fe2d78699362a36",
     "CHANGELOG.md": "891f99076f8c4fd2d90ee3d0c4101045da1b2c4a6b9400a91b785e59d01e37a5",
     "app.css": "4a1d3b5e2c15eb29b6d5714f06aee0625f5869a3471e7daff0641a3948536699",
     "modules/rewrite-training.css": "ae306cd003a8d5b37c39d8ce61f1da10b61ccef3ec058325f7cf4e060d1b4cdb",
@@ -561,6 +561,6 @@
   "sourceFilesStatus": "JavaScript modules are the maintained production source. Runtime and UI hashes certify this release; historical source provenance is retained in git.",
   "runtimeAggregateAlgorithm": "sha256(sorted path:sha256 newline records)",
   "runtimeHotfix": "Reuse catalog and loading snapshots only within one canonical history analysis; retain independent inventory outputs and refresh coaching for complete factual inputs and elapsed recovery time.",
-  "cache": "pursuit-iron-production-v4-0-0-m234-candidate-selection-b1122-r21f3414d87e1a60d",
-  "uiMilestone": "Build 1122 · Engine upgrade carries saved ranges outside the catalog window"
+  "cache": "pursuit-iron-production-v4-0-0-m234-candidate-selection-b1123-r7ee7f7c95b81a062",
+  "uiMilestone": "Build 1123 · Engine upgrade carries saved ranges outside the catalog window"
 }

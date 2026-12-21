@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Auto Backup on Android 11 and older. Training data is not stored on disk yet;
+     revisit when persistence lands so history is included and nothing secret is. -->
+<full-backup-content />

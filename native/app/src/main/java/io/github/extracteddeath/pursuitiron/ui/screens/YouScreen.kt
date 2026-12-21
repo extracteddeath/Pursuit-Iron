@@ -1,0 +1,350 @@
+// Pursuit Iron — ui/screens/YouScreen.kt
+//
+// You tab: profile summary and entry points to settings, gyms, tools, strength
+// standards, injury journal and bodyweight.
+
+package io.github.extracteddeath.pursuitiron.ui.screens
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.FitnessCenter
+import androidx.compose.material.icons.filled.Healing
+import androidx.compose.material.icons.filled.MonitorWeight
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import io.github.extracteddeath.pursuitiron.R
+import io.github.extracteddeath.pursuitiron.ui.components.ActionListRow
+import io.github.extracteddeath.pursuitiron.ui.components.CircularScoreRing
+import io.github.extracteddeath.pursuitiron.ui.components.CookieBadge
+import io.github.extracteddeath.pursuitiron.ui.components.WavyExpressiveProgressBar
+import io.github.extracteddeath.pursuitiron.ui.theme.LocalPursuitColors
+import io.github.extracteddeath.pursuitiron.ui.theme.MonoStatMedium
+import io.github.extracteddeath.pursuitiron.ui.theme.groupedCardShape
+import io.github.extracteddeath.pursuitiron.viewmodel.PursuitUiState
+
+@Composable
+fun YouScreen(
+    uiState: PursuitUiState,
+    onOpenSettings: () -> Unit,
+    onOpenGyms: () -> Unit,
+    onOpenTools: () -> Unit,
+    onOpenStrengthStandards: () -> Unit,
+    onOpenInjuryJournal: () -> Unit,
+    onLogBodyweight: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val extended = LocalPursuitColors.current
+    val activeInjuriesCount = uiState.injuries.count { it.isActive }
+
+    Box(
+        modifier = modifier.fillMaxSize(),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 720.dp),
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 112.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "You",
+                        style = MaterialTheme.typography.displayLarge,
+                        color = MaterialTheme.colorScheme.onBackground,
+                    )
+                    IconButton(
+                        onClick = onOpenSettings,
+                        modifier = Modifier.testTag("you_settings_icon_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Settings,
+                            contentDescription = stringResource(R.string.cd_settings),
+                        )
+                    }
+                }
+            }
+
+            // Editorial Athlete Profile Hero Card
+            item {
+                val displayName = uiState.userProfile.displayName.ifBlank { "Athlete" }
+                val initial = displayName.firstOrNull()?.uppercaseChar()?.toString() ?: "A"
+                Surface(
+                    shape = MaterialTheme.shapes.extraLarge,
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        CookieBadge(
+                            size = 64.dp,
+                            containerColor = MaterialTheme.colorScheme.primary,
+                        ) {
+                            Text(
+                                text = initial,
+                                style = MaterialTheme.typography.headlineLarge,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = MaterialTheme.colorScheme.onPrimary,
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = displayName,
+                                style = MaterialTheme.typography.headlineLarge,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = "${uiState.userProfile.experience.label} · ${uiState.activeProgram.constraints.daysPerWeek} days a week · ${uiState.userProfile.unit.label}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 2x2 Stat Grid
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        YouStatTile("142", "workouts logged", Modifier.weight(1f))
+                        YouStatTile("2,431", "working sets", Modifier.weight(1f))
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        YouStatTile("11 wks", "current streak", Modifier.weight(1f))
+                        YouStatTile("${uiState.allTimePrCount}", "all-time PRs", Modifier.weight(1f))
+                    }
+                }
+            }
+
+            // Strength Standards Card
+            item {
+                Surface(
+                    onClick = onOpenStrengthStandards,
+                    shape = MaterialTheme.shapes.extraLarge,
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("you_strength_standards_card"),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        val standards = uiState.computedStrengthStandards
+                        val weakest = standards.minByOrNull { it.progressFraction }
+                        val score = uiState.computedStrengthScore
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        ) {
+                            CircularScoreRing(fraction = score / 100f, centerText = "$score", size = 64.dp)
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "STRENGTH STANDARDS",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f),
+                                )
+                                Text(
+                                    text = uiState.computedStrengthTier,
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                )
+                                if (weakest != null) {
+                                    Text(
+                                        text = "${weakest.name} ${weakest.nextMilestone}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
+                                    )
+                                }
+                            }
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            standards.take(3).forEach { lift ->
+                                RatioItem(
+                                    lift = lift.name.replace("Back ", ""),
+                                    ratio = lift.bwMultiplier.replace(" bw", ""),
+                                    tier = lift.tier,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Level 12 Wavy XP Progress + Milestones
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Level 12", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            text = "640 / 900 XP to 13",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    WavyExpressiveProgressBar(progress = 640f / 900f, height = 12.dp)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        MilestoneTile("100", "workouts milestone", Modifier.weight(1f))
+                        MilestoneTile("11 wk", "longest streak", Modifier.weight(1f))
+                        MilestoneTile("300", "first 300 lb squat", Modifier.weight(1f))
+                    }
+                }
+            }
+
+            // M3E Grouped Action Rows
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    ActionListRow(
+                        badgeText = "GY",
+                        icon = Icons.Filled.FitnessCenter,
+                        title = "Gyms and equipment",
+                        subtitle = "${uiState.activeGym.name} active · plates to ${uiState.activeGym.maxLoadLbs()} lb",
+                        trailingText = "Configure",
+                        onClick = onOpenGyms,
+                        testTag = "you_gyms_row",
+                        shape = groupedCardShape(0, 5, outer = 24.dp, inner = 6.dp),
+                    )
+                    val latestBw = uiState.bodyweightHistory.lastOrNull()?.weightLbs ?: uiState.bodyweightLbs.toFloat()
+                    ActionListRow(
+                        badgeText = "BW",
+                        icon = Icons.Filled.MonitorWeight,
+                        title = "Bodyweight",
+                        subtitle = "%.1f lb · 7d avg %.1f lb".format(latestBw, uiState.rollingBodyweightAvg),
+                        trailingText = "Log",
+                        onClick = onLogBodyweight,
+                        testTag = "you_bodyweight_row",
+                        shape = groupedCardShape(1, 5, outer = 24.dp, inner = 6.dp),
+                    )
+                    ActionListRow(
+                        badgeText = "IJ",
+                        icon = Icons.Filled.Healing,
+                        title = "Injury journal",
+                        subtitle = if (activeInjuriesCount > 0) "$activeInjuriesCount active · left knee, mild" else "No active injuries",
+                        trailingText = "Open",
+                        onClick = onOpenInjuryJournal,
+                        testTag = "you_injury_row",
+                        badgeContainer = if (activeInjuriesCount > 0) extended.dangerContainer else MaterialTheme.colorScheme.surfaceVariant,
+                        badgeContent = if (activeInjuriesCount > 0) extended.onDangerContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                        shape = groupedCardShape(2, 5, outer = 24.dp, inner = 6.dp),
+                    )
+                    ActionListRow(
+                        badgeText = "TL",
+                        icon = Icons.Filled.Build,
+                        title = "Tools",
+                        subtitle = "Plates, 1RM and RIR load calculators",
+                        trailingText = "Open",
+                        onClick = onOpenTools,
+                        testTag = "you_tools_row",
+                        shape = groupedCardShape(3, 5, outer = 24.dp, inner = 6.dp),
+                    )
+                    ActionListRow(
+                        badgeText = "ST",
+                        icon = Icons.Filled.Settings,
+                        title = "All settings",
+                        subtitle = "Theme (${uiState.themePalette.label}), units, timer, coach",
+                        trailingText = "Open",
+                        onClick = onOpenSettings,
+                        testTag = "you_settings_row",
+                        shape = groupedCardShape(4, 5, outer = 24.dp, inner = 6.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun YouStatTile(value: String, label: String, modifier: Modifier) {
+    Surface(
+        modifier = modifier,
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(value, style = MonoStatMedium, color = MaterialTheme.colorScheme.onSurface)
+            Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun RatioItem(lift: String, ratio: String, tier: String) {
+    Column {
+        Text(lift, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f))
+        Text(ratio, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
+        Text(tier, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f))
+    }
+}
+
+@Composable
+private fun MilestoneTile(value: String, label: String, modifier: Modifier) {
+    Surface(
+        modifier = modifier,
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+    ) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
+            Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f))
+        }
+    }
+}

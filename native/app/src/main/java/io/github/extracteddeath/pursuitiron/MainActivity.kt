@@ -1,0 +1,1142 @@
+// Pursuit Iron — MainActivity.kt
+//
+// Entry point and app shell. Hosts the single PursuitViewModel, applies the
+// theme, and routes between the five tabs (Today, Plan, Progress, Exercises, You)
+// and the full-screen overlays (workout logger, recap, coach, settings, editors).
+// All navigation state lives in PursuitUiState; there is no NavController yet.
+
+package io.github.extracteddeath.pursuitiron
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedContentScope
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.SharedTransitionScope
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.ui.draw.scale
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CalendarToday
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.FitnessCenter
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.ShowChart
+import androidx.compose.material.icons.outlined.CalendarToday
+import androidx.compose.material.icons.outlined.FitnessCenter
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.ShowChart
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.FloatingActionButtonDefaults
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import io.github.extracteddeath.pursuitiron.model.ActiveOverlay
+import io.github.extracteddeath.pursuitiron.model.AppTab
+import io.github.extracteddeath.pursuitiron.ui.screens.AddInjurySheet
+import io.github.extracteddeath.pursuitiron.ui.screens.CoachReviewScreen
+import io.github.extracteddeath.pursuitiron.ui.screens.CoachScreen
+import io.github.extracteddeath.pursuitiron.ui.screens.ContextualSwapperSheet
+import io.github.extracteddeath.pursuitiron.ui.screens.ExerciseDetailContent
+import io.github.extracteddeath.pursuitiron.ui.screens.ExercisesScreen
+import io.github.extracteddeath.pursuitiron.ui.screens.AddSetBlockSheet
+import io.github.extracteddeath.pursuitiron.ui.screens.FinishEarlySheet
+import io.github.extracteddeath.pursuitiron.ui.screens.GymsAndEquipmentScreen
+import io.github.extracteddeath.pursuitiron.ui.screens.InjuryJournalScreen
+import io.github.extracteddeath.pursuitiron.ui.screens.LevelRemainingSetsSheet
+import io.github.extracteddeath.pursuitiron.ui.screens.LogBodyweightSheet
+import io.github.extracteddeath.pursuitiron.ui.screens.OnboardingScreen
+import io.github.extracteddeath.pursuitiron.ui.screens.PinnedSetupSheet
+import io.github.extracteddeath.pursuitiron.ui.screens.PlanScreen
+import io.github.extracteddeath.pursuitiron.ui.screens.ProgramBuilderScreen
+import io.github.extracteddeath.pursuitiron.ui.screens.ProgramEditorScreen
+import io.github.extracteddeath.pursuitiron.ui.screens.ProgramSwitcherSheet
+import io.github.extracteddeath.pursuitiron.ui.screens.ProgramTemplatesScreen
+import io.github.extracteddeath.pursuitiron.ui.screens.ProgressScreen
+import io.github.extracteddeath.pursuitiron.ui.screens.ProgressionPickerSheet
+import io.github.extracteddeath.pursuitiron.ui.screens.SearchScreen
+import io.github.extracteddeath.pursuitiron.ui.screens.SetTypeMenuSheet
+import io.github.extracteddeath.pursuitiron.ui.screens.SettingsScreen
+import io.github.extracteddeath.pursuitiron.ui.screens.SomethingHurtSheet
+import io.github.extracteddeath.pursuitiron.ui.screens.StrengthStandardsScreen
+import io.github.extracteddeath.pursuitiron.ui.screens.TodayLineupSheet
+import io.github.extracteddeath.pursuitiron.ui.screens.TodayScreen
+import io.github.extracteddeath.pursuitiron.ui.screens.ToolsScreen
+import io.github.extracteddeath.pursuitiron.ui.screens.WorkoutLoggerScreen
+import io.github.extracteddeath.pursuitiron.ui.screens.WorkoutRecapScreen
+import io.github.extracteddeath.pursuitiron.ui.screens.YouScreen
+import io.github.extracteddeath.pursuitiron.ui.theme.LocalPursuitMotion
+import io.github.extracteddeath.pursuitiron.ui.theme.PursuitIronTheme
+import io.github.extracteddeath.pursuitiron.ui.theme.rememberPursuitHaptics
+import io.github.extracteddeath.pursuitiron.viewmodel.PursuitUiState
+import io.github.extracteddeath.pursuitiron.viewmodel.PursuitViewModel
+import io.github.extracteddeath.pursuitiron.viewmodel.SwapperMode
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent {
+            val viewModel: PursuitViewModel = viewModel()
+            val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+
+            PursuitIronTheme(
+                palette = uiState.themePalette,
+                darkTheme = uiState.isDarkTheme,
+                comfortMotion = uiState.comfortMotion,
+            ) {
+                PursuitIronRoot(
+                    uiState = uiState,
+                    viewModel = viewModel,
+                )
+            }
+        }
+    }
+}
+
+private data class TabItemSpec(
+    val tab: AppTab,
+    val labelRes: Int,
+    val selectedIcon: ImageVector,
+    val unselectedIcon: ImageVector,
+    val tag: String,
+)
+
+private val appNavItems = listOf(
+    TabItemSpec(AppTab.Today, R.string.nav_today, Icons.Filled.Home, Icons.Outlined.Home, "nav_today"),
+    TabItemSpec(AppTab.Plan, R.string.nav_plan, Icons.Filled.CalendarToday, Icons.Outlined.CalendarToday, "nav_plan"),
+    TabItemSpec(AppTab.Progress, R.string.nav_progress, Icons.Filled.ShowChart, Icons.Outlined.ShowChart, "nav_progress"),
+    TabItemSpec(AppTab.Exercises, R.string.nav_exercises, Icons.Filled.FitnessCenter, Icons.Outlined.FitnessCenter, "nav_exercises"),
+    TabItemSpec(AppTab.You, R.string.nav_you, Icons.Filled.Person, Icons.Outlined.Person, "nav_you"),
+)
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalSharedTransitionApi::class)
+@Composable
+fun PursuitIronRoot(
+    uiState: PursuitUiState,
+    viewModel: PursuitViewModel,
+) {
+    val motion = LocalPursuitMotion.current
+    val haptics = rememberPursuitHaptics()
+    val snackbarHostState = remember { SnackbarHostState() }
+    LaunchedEffect(uiState.snackbarNotice?.id) {
+        val notice = uiState.snackbarNotice ?: return@LaunchedEffect
+        val result = snackbarHostState.showSnackbar(
+            message = notice.message,
+            actionLabel = notice.actionLabel,
+            duration = if (notice.actionLabel != null) SnackbarDuration.Short else SnackbarDuration.Short,
+        )
+        if (result == SnackbarResult.ActionPerformed) {
+            viewModel.performSnackbarAction()
+        } else {
+            viewModel.dismissSnackbar()
+        }
+    }
+
+    // First-time onboarding gate — step 4 launches the exact same full 6-step ProgramBuilderScreen!
+    if (!uiState.hasCompletedOnboarding) {
+        if (uiState.onboardingStep == 4) {
+            BackHandler {
+                viewModel.setOnboardingStep(3)
+            }
+            ProgramBuilderScreen(
+                uiState = uiState,
+                onBack = { viewModel.setOnboardingStep(3) },
+                onUpdateDraft = viewModel::updateBuilderDraft,
+                onSave = { viewModel.completeOnboarding(null, null) },
+                finalCtaLabel = "Launch Pursuit Iron",
+                footerNote = "Finish setup · edit your cycle anytime in Plan",
+            )
+            return
+        }
+        BackHandler(enabled = uiState.onboardingStep > 0) {
+            viewModel.setOnboardingStep(uiState.onboardingStep - 1)
+        }
+        OnboardingScreen(
+            uiState = uiState,
+            onStepChange = viewModel::setOnboardingStep,
+            onSelectPalette = viewModel::selectPalette,
+            onToggleDarkTheme = viewModel::toggleDarkTheme,
+            onToggleComfortMotion = { viewModel.toggleSetting("comfort") },
+            onUpdateProfile = viewModel::updateUserProfile,
+            onSetBodyweight = viewModel::setOnboardingBodyweight,
+            onSelectGym = viewModel::selectActiveGym,
+            onAddGym = viewModel::addGym,
+            onRenameGym = viewModel::renameActiveGym,
+            onSelectGymType = viewModel::selectActiveGymType,
+            onUpdateBarWeights = viewModel::updateActiveBarWeights,
+            onUpdateDumbbells = viewModel::updateActiveDumbbells,
+            onAdjustPlatePairs = viewModel::adjustGymPlatePairs,
+            onToggleMachine = viewModel::toggleGymMachine,
+            onAddCustomMachine = viewModel::addCustomGymMachine,
+            onOpenCycleBuilder = { viewModel.setOnboardingStep(4) },
+            onComplete = { mode, tplId -> viewModel.completeOnboarding(mode, tplId) },
+            onSkip = viewModel::skipOnboarding,
+        )
+        return
+    }
+
+    // Handle system back on overlays and secondary tabs
+    BackHandler(enabled = uiState.activeOverlay != ActiveOverlay.None) {
+        if (uiState.activeOverlay == ActiveOverlay.CoachReview) {
+            viewModel.openOverlay(ActiveOverlay.Coach)
+        } else {
+            viewModel.closeOverlay()
+        }
+    }
+    BackHandler(enabled = uiState.activeOverlay == ActiveOverlay.None && uiState.activeTab != AppTab.Today) {
+        viewModel.selectTab(AppTab.Today)
+    }
+
+    SharedTransitionLayout {
+        val sharedScope = this
+        AnimatedContent(
+            targetState = uiState.activeOverlay,
+            transitionSpec = {
+                if (motion.comfortMode) {
+                    fadeIn(tween(80)) togetherWith fadeOut(tween(80))
+                } else {
+                    val enteringLogger = targetState == ActiveOverlay.WorkoutLogger
+                    val exitingLogger = initialState == ActiveOverlay.WorkoutLogger
+                    val returningHome = targetState == ActiveOverlay.None
+                    when {
+                        enteringLogger -> (slideInVertically(motion.defaultSpatial()) { it / 6 } + fadeIn(motion.effects()) + scaleIn(initialScale = 0.96f, animationSpec = motion.defaultSpatial())) togetherWith fadeOut(motion.effects())
+                        exitingLogger && returningHome -> fadeIn(motion.effects()) togetherWith (slideOutVertically(motion.fastSpatial()) { it / 5 } + fadeOut(motion.effects()))
+                        returningHome -> (slideInHorizontally(motion.defaultSpatial()) { -it / 6 } + fadeIn(motion.effects())) togetherWith (slideOutHorizontally(motion.fastSpatial()) { it / 5 } + fadeOut(motion.effects()))
+                        else -> (slideInHorizontally(motion.defaultSpatial()) { it / 6 } + fadeIn(motion.effects())) togetherWith (slideOutHorizontally(motion.fastSpatial()) { -it / 6 } + fadeOut(motion.effects()))
+                    }
+                }
+            },
+            label = "overlayTransition",
+        ) { currentOverlay ->
+            val overlayAnimatedScope = this
+            if (currentOverlay != ActiveOverlay.None) {
+                Scaffold(
+                    containerColor = MaterialTheme.colorScheme.background,
+                    contentWindowInsets = WindowInsets.safeDrawing,
+                    snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+                ) { innerPadding ->
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(innerPadding),
+                    ) {
+                        when (currentOverlay) {
+                            ActiveOverlay.WorkoutLogger -> WorkoutLoggerScreen(
+                                uiState = uiState,
+                                onCollapse = viewModel::closeOverlay,
+                                onSelectExercise = viewModel::selectWorkoutExercise,
+                        onStepExercise = viewModel::stepWorkoutExercise,
+                        onOpenExerciseSheet = viewModel::openExerciseSheet,
+                        onToggleTargetOrLast = viewModel::toggleTargetOrLast,
+                        onToggleWarmups = viewModel::toggleWarmupsExpanded,
+                        onToggleSetupChip = viewModel::toggleSetupChipExpanded,
+                        onToggleCueChip = viewModel::toggleCueChipExpanded,
+                        onSelectSet = viewModel::selectActiveSet,
+                        onToggleLogSet = viewModel::toggleLogSet,
+                        onAdjustWeight = viewModel::adjustSetWeight,
+                        onAdjustReps = viewModel::adjustSetReps,
+                        onSetRir = viewModel::setSetRir,
+                        onSetExactLoadReps = viewModel::setExactSetLoadAndReps,
+                        onApplySuggestion = viewModel::applySetSuggestion,
+                        onDismissSuggestion = viewModel::dismissSetSuggestion,
+                        onStartAmplifier = viewModel::startActiveAmplifier,
+                        onDismissAmplifier = viewModel::dismissActiveAmplifier,
+                        onAdjustAmplifierReps = viewModel::adjustAmplifierStageReps,
+                        onLogAmplifierStage = viewModel::logAmplifierStage,
+                        onToggleAmplifierStages = viewModel::toggleAmplifierStagesExpanded,
+                        onAddSet = { viewModel.openAddSetSheet(true) },
+                        onOpenLevelSheet = { viewModel.openLevelSheet(true) },
+                        onOpenPinnedSetup = { viewModel.openPinnedSetupSheet(true) },
+                        onOpenSetTypeSheet = { viewModel.openSetTypeSheet(it) },
+                        onOpenLineup = { viewModel.openLineupSheet(true) },
+                        onOpenHurt = { viewModel.openHurtSheet(true) },
+                        onToggleRestPillExpanded = viewModel::toggleRestPillExpanded,
+                        onAdjustRest = viewModel::adjustRestTimer,
+                        onSkipRest = viewModel::skipRestTimer,
+                        onOpenFinishEarly = { viewModel.openFinishEarlySheet(true) },
+                        onOpenSwapExercise = { ex ->
+                            viewModel.openSwapper(
+                                mode = SwapperMode.SwapInLogger,
+                                sourceExerciseId = ex.catalogId?.ifBlank { null } ?: ex.id,
+                                sourceExerciseName = ex.name,
+                            )
+                        },
+                        onOpenAddExercise = {
+                            viewModel.openSwapper(mode = SwapperMode.AddToLogger)
+                        },
+                        onDismissPrCelebration = viewModel::dismissPrCelebration,
+                        onSetRestPreset = viewModel::setRestPreset,
+                        onToggleSparkline = viewModel::toggleSparklineExpanded,
+                        onJumpToSupersetPartner = viewModel::jumpToSupersetPartner,
+                        onApplySmartAlertAction = viewModel::applySmartAlertAction,
+                        onDismissSmartAlert = viewModel::dismissSmartAlert,
+                        onToggleTargetWhy = viewModel::toggleTargetWhyExpanded,
+                        onOpenProgressionRules = { viewModel.openProgressionRulesSheet(true) },
+                        onCloseProgressionRules = { viewModel.openProgressionRulesSheet(false) },
+                        onSelectProgressionMethod = viewModel::switchActiveExerciseProgression,
+                        onOpenCalculatorsForSet = { setId -> viewModel.openCalculatorsSheet(setId) },
+                        onCloseCalculators = { viewModel.openCalculatorsSheet(null) },
+                        onApplyCalculatorWeight = viewModel::applyCalculatorWeight,
+                        onApplyAverageLoad = viewModel::applyAverageLoadToRemainingSets,
+                        onSetClusterDuration = viewModel::setSetClusterDuration,
+                        onAddClusterReps = viewModel::addSetClusterReps,
+                        onUndoLastCluster = viewModel::undoLastSetCluster,
+                        onAddDropStage = viewModel::addDropStage,
+                        onRemoveDropStage = viewModel::removeDropStage,
+                        onAdjustDropWeight = viewModel::adjustDropStageWeight,
+                        onAdjustDropReps = viewModel::adjustDropStageReps,
+                        onToggleDropLogged = viewModel::toggleDropStageLogged,
+                        onAdjustHoldTarget = viewModel::adjustHoldTargetSeconds,
+                        onRecordHoldActual = viewModel::recordHoldActualSeconds,
+                        onSelectTempo = viewModel::setSetTempoCode,
+                        onToggleTimerPaused = viewModel::toggleWorkoutTimerPaused,
+                        onOpenResetTimerDialog = viewModel::openResetTimerDialog,
+                        onConfirmResetTimer = viewModel::resetWorkoutTimer,
+                        onApplyLiveAdjustment = viewModel::applyLiveAdjustment,
+                        onApplyAdaptiveRest = viewModel::applyAdaptiveRest,
+                        onApplyPercentageScheme = viewModel::applyPercentageScheme,
+                        onClearPercentageScheme = viewModel::clearPercentageScheme,
+                        onApplySchemeReview = viewModel::applySchemeReviewNextSession,
+                        onApplyInjuryLightenLoad = viewModel::applyInjuryLightenLoad,
+                        onApplyReadinessRirBuffer = viewModel::applyReadinessRirBuffer,
+                        sharedTransitionScope = sharedScope,
+                        animatedContentScope = overlayAnimatedScope,
+                    )
+
+                    ActiveOverlay.WorkoutRecap -> WorkoutRecapScreen(
+                        uiState = uiState,
+                        onSelectEffort = viewModel::selectWorkoutEffort,
+                        onDone = viewModel::closeOverlay,
+                    )
+
+                    ActiveOverlay.Coach -> CoachScreen(
+                        uiState = uiState,
+                        onBack = viewModel::closeOverlay,
+                        onSetCoachMode = viewModel::setCoachMode,
+                        onSetAggressiveness = viewModel::setCoachAggressiveness,
+                        onUpdateCoachSettings = viewModel::updateCoachSettings,
+                        onReviewChanges = { viewModel.openOverlay(ActiveOverlay.CoachReview) },
+                        onToggleRule = viewModel::toggleCoachRule,
+                        onRevertDecision = viewModel::revertDecision,
+                        onToggleProposal = viewModel::toggleCoachProposal,
+                        onApproveAll = viewModel::approveAllCoachProposals,
+                    )
+
+                    ActiveOverlay.CoachReview -> CoachReviewScreen(
+                        uiState = uiState,
+                        onClose = { viewModel.openOverlay(ActiveOverlay.Coach) },
+                        onToggleKeptExercise = viewModel::toggleKeptCoachExercise,
+                        onToggleProposal = viewModel::toggleCoachProposal,
+                        onApprove = viewModel::approveBlock4,
+                    )
+
+                    ActiveOverlay.Settings -> SettingsScreen(
+                        uiState = uiState,
+                        onBack = viewModel::closeOverlay,
+                        onSelectPalette = viewModel::selectPalette,
+                        onSetDarkTheme = viewModel::setDarkTheme,
+                        onToggleSetting = viewModel::toggleSetting,
+                        onSetWeightUnit = viewModel::setWeightUnit,
+                        onUpdateTrainingPrefs = viewModel::updateTrainingPreferences,
+                        onToggleWeekday = viewModel::toggleTrainingWeekday,
+                        onSetFlexibleSchedule = viewModel::setFlexibleSchedule,
+                        onReplayOnboarding = viewModel::replayOnboarding,
+                    )
+
+                    ActiveOverlay.Tools -> ToolsScreen(
+                        uiState = uiState,
+                        onBack = viewModel::closeOverlay,
+                        onOpenGyms = { viewModel.openOverlay(ActiveOverlay.GymsAndEquipment) },
+                        onSelectTab = viewModel::selectToolsTab,
+                        onAdjustTargetLoad = viewModel::adjustToolsTargetLoad,
+                        onSetTargetLoad = viewModel::setToolsTargetLoad,
+                        onSelectBarWeight = viewModel::selectToolsBarWeight,
+                        onAdjustOneRm = viewModel::adjustToolsOneRm,
+                    )
+
+                    ActiveOverlay.Search -> SearchScreen(
+                        uiState = uiState,
+                        onBack = viewModel::closeOverlay,
+                        onQueryChange = viewModel::updateSearchQuery,
+                        onSelectFilter = viewModel::selectSearchFilter,
+                        onInspectExercise = { viewModel.openExerciseSheet(it, 0) },
+                    )
+
+                    ActiveOverlay.StrengthStandards -> StrengthStandardsScreen(
+                        uiState = uiState,
+                        onBack = viewModel::closeOverlay,
+                    )
+
+                    ActiveOverlay.InjuryJournal -> InjuryJournalScreen(
+                        uiState = uiState,
+                        onBack = viewModel::closeOverlay,
+                        onToggleInjury = viewModel::toggleInjuryActive,
+                        onOpenAddInjury = { viewModel.openAddInjurySheet(true) },
+                    )
+
+                    ActiveOverlay.ProgramEditor -> ProgramEditorScreen(
+                        uiState = uiState,
+                        onBack = viewModel::closeOverlay,
+                        onSelectBlockTab = viewModel::selectProgramBlockTab,
+                        onSelectDay = viewModel::selectEditorDay,
+                        onToggleExpandExercise = viewModel::toggleEditorExerciseExpanded,
+                        onAdjustExercise = { exId, setsD, lowD, highD, rirLowD, rirHighD, restD ->
+                            viewModel.adjustEditorExercise(
+                                exId = exId,
+                                setsDelta = setsD,
+                                repsLowDelta = lowD,
+                                repsHighDelta = highD,
+                                restDelta = restD,
+                                rirLowDelta = rirLowD,
+                                rirHighDelta = rirHighD,
+                            )
+                        },
+                        onOpenProgressionPicker = { viewModel.openProgressionPicker(it) },
+                        onResetExercise = viewModel::resetEditorExercise,
+                        onAddDay = viewModel::addEditorDay,
+                        onRenameDay = viewModel::renameEditorDay,
+                        onDuplicateDay = viewModel::duplicateEditorDay,
+                        onDeleteDay = viewModel::deleteEditorDay,
+                        onMoveDay = viewModel::moveEditorDay,
+                        onOpenAddExercise = {
+                            viewModel.openSwapper(mode = SwapperMode.AddToEditorDay)
+                        },
+                        onOpenSwapExercise = { draft ->
+                            viewModel.openSwapper(
+                                mode = SwapperMode.ReplaceInEditor,
+                                sourceExerciseId = draft.catalogId?.ifBlank { null } ?: draft.id,
+                                sourceExerciseName = draft.name,
+                                editorExerciseId = draft.id,
+                            )
+                        },
+                        onMoveExercise = viewModel::moveEditorExercise,
+                        onDuplicateExercise = viewModel::duplicateEditorExercise,
+                        onDeleteExercise = viewModel::deleteEditorExercise,
+                        onToggleSuperset = viewModel::togglePairSuperset,
+                        onUndoAll = viewModel::undoProgramEdits,
+                        onSave = viewModel::saveProgramEdits,
+                        onInspectExercise = { viewModel.openExerciseSheet(it, 0) },
+                        onBanExerciseGlobally = { draft ->
+                            viewModel.banExerciseGlobally(
+                                editorExerciseId = draft.id,
+                                catalogId = draft.catalogId,
+                                exerciseName = draft.name,
+                                autoSwapInEditor = true,
+                            )
+                        },
+                        onUnbanExercise = viewModel::unbanExercise,
+                        onClearAllBans = viewModel::clearAllBans,
+                        onSavePinnedNote = viewModel::savePinnedSetupNote,
+                        onApplyProgramSettings = { goal, phases, weeks, autoTargets, style, bbLimit, supersets, deload ->
+                            viewModel.applyProgramSettings(
+                                goal = goal,
+                                updatedPhases = phases,
+                                blockWeeks = weeks,
+                                autoSetRepTargets = autoTargets,
+                                volumeStyle = style,
+                                barbellLimit = bbLimit,
+                                allowSupersets = supersets,
+                                deloadAtEnd = deload,
+                            )
+                        },
+                    )
+
+                    ActiveOverlay.ProgramBuilder -> ProgramBuilderScreen(
+                        uiState = uiState,
+                        onBack = viewModel::closeOverlay,
+                        onUpdateDraft = viewModel::updateBuilderDraft,
+                        onSave = viewModel::saveBuiltProgram,
+                    )
+
+                    ActiveOverlay.ProgramTemplates -> ProgramTemplatesScreen(
+                        uiState = uiState,
+                        onBack = viewModel::closeOverlay,
+                        onSelectFilter = viewModel::setTemplateFilter,
+                        onActivateTemplate = viewModel::activateTemplate,
+                        onCustomizeTemplate = viewModel::customizeTemplate,
+                        onCreateFromScratch = { viewModel.openNewProgramBuilder() },
+                    )
+
+                    ActiveOverlay.GymsAndEquipment -> GymsAndEquipmentScreen(
+                        uiState = uiState,
+                        onBack = viewModel::closeOverlay,
+                        onSelectGym = viewModel::selectActiveGym,
+                        onAddGym = viewModel::addGym,
+                        onDeleteGym = viewModel::deleteGym,
+                        onRenameGym = viewModel::renameActiveGym,
+                        onSelectGymType = viewModel::selectActiveGymType,
+                        onUpdateBarWeights = viewModel::updateActiveBarWeights,
+                        onUpdateDumbbells = viewModel::updateActiveDumbbells,
+                        onAdjustPlatePairs = viewModel::adjustGymPlatePairs,
+                        onToggleMachine = viewModel::toggleGymMachine,
+                        onAddCustomMachine = viewModel::addCustomGymMachine,
+                    )
+
+                    ActiveOverlay.None -> Unit
+                }
+            }
+        }
+    } else {
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val useRail = maxWidth >= 600.dp
+
+            if (useRail) {
+                Scaffold(
+                    containerColor = MaterialTheme.colorScheme.background,
+                    contentWindowInsets = WindowInsets.safeDrawing,
+                    snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+                ) { innerPadding ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(innerPadding),
+                    ) {
+                        NavigationRail(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                            header = {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                                    modifier = Modifier.padding(top = 8.dp),
+                                ) {
+                                    FloatingActionButton(
+                                        onClick = {
+                                            haptics.confirm()
+                                            viewModel.openOverlay(ActiveOverlay.WorkoutLogger)
+                                        },
+                                        shape = RoundedCornerShape(18.dp),
+                                        containerColor = MaterialTheme.colorScheme.primary,
+                                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                                        elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 3.dp),
+                                        modifier = Modifier.testTag("rail_start_fab"),
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = if (uiState.hasActiveWorkout) Icons.Filled.FitnessCenter else Icons.Rounded.PlayArrow,
+                                                contentDescription = if (uiState.hasActiveWorkout) "Resume workout" else "Start workout",
+                                            )
+                                            if (uiState.hasActiveWorkout) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .align(Alignment.TopEnd)
+                                                        .padding(top = 2.dp, end = 2.dp)
+                                                        .size(8.dp)
+                                                        .clip(CircleShape)
+                                                        .background(MaterialTheme.colorScheme.tertiary),
+                                                )
+                                            }
+                                        }
+                                    }
+                                    Surface(
+                                        onClick = {
+                                            haptics.tick()
+                                            viewModel.openOverlay(ActiveOverlay.Search)
+                                        },
+                                        shape = CircleShape,
+                                        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                        modifier = Modifier.minimumInteractiveComponentSize(),
+                                    ) {
+                                        Box(modifier = Modifier.padding(12.dp), contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                Icons.Filled.Search,
+                                                contentDescription = stringResource(R.string.cd_search),
+                                                tint = MaterialTheme.colorScheme.onSurface,
+                                            )
+                                        }
+                                    }
+                                }
+                            },
+                            modifier = Modifier.fillMaxHeight(),
+                        ) {
+                            Spacer(modifier = Modifier.weight(1f))
+                            appNavItems.forEach { item ->
+                                val selected = uiState.activeTab == item.tab
+                                val iconScale by animateFloatAsState(
+                                    targetValue = if (selected) 1.08f else 1f,
+                                    animationSpec = if (motion.comfortMode) tween(0) else spring(dampingRatio = 0.58f, stiffness = 550f),
+                                    label = "railIconScale",
+                                )
+                                NavigationRailItem(
+                                    selected = selected,
+                                    onClick = {
+                                        if (!selected) haptics.tick()
+                                        viewModel.selectTab(item.tab)
+                                    },
+                                    icon = {
+                                        Icon(
+                                            imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
+                                            contentDescription = stringResource(item.labelRes),
+                                            modifier = Modifier.scale(iconScale),
+                                        )
+                                    },
+                                    label = {
+                                        Text(stringResource(item.labelRes), style = MaterialTheme.typography.labelSmall)
+                                    },
+                                    colors = NavigationRailItemDefaults.colors(
+                                        selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        selectedTextColor = MaterialTheme.colorScheme.onSurface,
+                                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                    ),
+                                    modifier = Modifier.testTag(item.tag),
+                                )
+                            }
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
+
+                        VerticalDivider(
+                            thickness = 1.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                        )
+
+                        MainTabHost(
+                            uiState = uiState,
+                            viewModel = viewModel,
+                            sharedTransitionScope = sharedScope,
+                            overlayAnimatedScope = overlayAnimatedScope,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            } else {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    Scaffold(
+                        containerColor = MaterialTheme.colorScheme.background,
+                        contentWindowInsets = WindowInsets.safeDrawing,
+                        snackbarHost = {
+                            SnackbarHost(
+                                hostState = snackbarHostState,
+                                modifier = Modifier.padding(bottom = 84.dp),
+                            )
+                        },
+                    ) { innerPadding ->
+                        MainTabHost(
+                            uiState = uiState,
+                            viewModel = viewModel,
+                            sharedTransitionScope = sharedScope,
+                            overlayAnimatedScope = overlayAnimatedScope,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(top = innerPadding.calculateTopPadding()),
+                        )
+                    }
+
+                    // M3E Floating Pill Navigation Toolbar + Detached Quick Start / Resume FAB
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .windowInsetsPadding(WindowInsets.navigationBars)
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(32.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            shadowElevation = 8.dp,
+                            border = BorderStroke(
+                                1.dp,
+                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f),
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(64.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(horizontal = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceEvenly,
+                            ) {
+                                appNavItems.forEach { item ->
+                                    val selected = uiState.activeTab == item.tab
+                                    val iconScale by animateFloatAsState(
+                                        targetValue = if (selected) 1.08f else 1f,
+                                        animationSpec = if (motion.comfortMode) tween(0) else spring(dampingRatio = 0.58f, stiffness = 550f),
+                                        label = "navIconScale",
+                                    )
+                                    val pillColor by animateColorAsState(
+                                        targetValue = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0f),
+                                        animationSpec = tween(180),
+                                        label = "navPillColor",
+                                    )
+                                    val fgColor by animateColorAsState(
+                                        targetValue = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        animationSpec = tween(180),
+                                        label = "navFgColor",
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(52.dp)
+                                            .clip(RoundedCornerShape(26.dp))
+                                            .background(pillColor)
+                                            .clickable(
+                                                interactionSource = remember { MutableInteractionSource() },
+                                                indication = null,
+                                            ) {
+                                                if (!selected) haptics.tick()
+                                                viewModel.selectTab(item.tab)
+                                            }
+                                            .testTag(item.tag),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Column(
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
+                                                contentDescription = stringResource(item.labelRes),
+                                                tint = fgColor,
+                                                modifier = Modifier
+                                                    .size(22.dp)
+                                                    .scale(iconScale),
+                                            )
+                                            Text(
+                                                text = stringResource(item.labelRes),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                                color = if (selected) MaterialTheme.colorScheme.onSurface else fgColor,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        FloatingActionButton(
+                            onClick = {
+                                haptics.confirm()
+                                viewModel.openOverlay(ActiveOverlay.WorkoutLogger)
+                            },
+                            shape = RoundedCornerShape(22.dp),
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                            elevation = FloatingActionButtonDefaults.elevation(
+                                defaultElevation = 8.dp,
+                                pressedElevation = 3.dp,
+                            ),
+                            modifier = Modifier
+                                .size(60.dp)
+                                .testTag("floating_start_fab"),
+                        ) {
+                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = if (uiState.hasActiveWorkout) Icons.Filled.FitnessCenter else Icons.Rounded.PlayArrow,
+                                    contentDescription = if (uiState.hasActiveWorkout) "Resume workout" else "Start workout",
+                                    modifier = Modifier.size(28.dp),
+                                )
+                                if (uiState.hasActiveWorkout) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .padding(top = 10.dp, end = 10.dp)
+                                            .size(9.dp)
+                                            .clip(CircleShape)
+                                            .background(MaterialTheme.colorScheme.onPrimary),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+            }
+        }
+    }
+
+    // Shared Exercise Detail Bottom Sheet (Pages 35-37)
+    val inspectedEx = uiState.inspectedExercise
+    if (uiState.showExerciseSheet && inspectedEx != null) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = viewModel::closeExerciseSheet,
+            sheetState = sheetState,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            scrimColor = MaterialTheme.colorScheme.scrim.copy(alpha = 0.55f),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 28.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                ) {
+                    IconButton(onClick = viewModel::closeExerciseSheet) {
+                        Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.cd_close))
+                    }
+                }
+                androidx.compose.foundation.lazy.LazyColumn(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    item {
+                        ExerciseDetailContent(
+                            exercise = inspectedEx,
+                            recordProfile = uiState.recordProfiles[inspectedEx.id]
+                                ?: uiState.recordProfiles[inspectedEx.catalogId]
+                                ?: uiState.recordProfiles.values.find { it.exerciseName.equals(inspectedEx.name, ignoreCase = true) },
+                            selectedTab = uiState.exerciseSheetTab,
+                            onSelectTab = viewModel::selectExerciseSheetTab,
+                            onToggleFavorite = { viewModel.toggleExerciseFavorite(inspectedEx.id) },
+                            userProfile = uiState.userProfile,
+                            bodyweightLbs = uiState.bodyweightLbs,
+                            trainingPrefs = uiState.trainingPrefs,
+                            activeGym = uiState.activeGym,
+                            onSwapLift = {
+                                viewModel.closeExerciseSheet()
+                                viewModel.openSwapper(
+                                    mode = SwapperMode.SwapInLogger,
+                                    sourceExerciseId = inspectedEx.catalogId?.ifBlank { null } ?: inspectedEx.id,
+                                    sourceExerciseName = inspectedEx.name,
+                                )
+                            },
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    // Workout Logger Modal Sheets
+    if (uiState.showLevelSheet) {
+        LevelRemainingSetsSheet(
+            exercise = uiState.activeExercise,
+            targetLoad = uiState.levelTargetLoad,
+            onAdjustTarget = viewModel::adjustLevelTarget,
+            onSetExact = viewModel::setLevelTargetExact,
+            onApply = viewModel::applyLevelRemainingSets,
+            onDismiss = { viewModel.openLevelSheet(false) },
+        )
+    }
+
+    if (uiState.showPinnedSetupSheet) {
+        PinnedSetupSheet(
+            exerciseName = uiState.activeExercise.name,
+            setup = uiState.activeExercise.pinnedSetup,
+            onSave = viewModel::updatePinnedSetup,
+            onDismiss = { viewModel.openPinnedSetupSheet(false) },
+        )
+    }
+
+    if (uiState.showAddSetSheet) {
+        AddSetBlockSheet(
+            exercise = uiState.activeExercise,
+            gym = uiState.activeGym,
+            onAddSet = { type, dropCount -> viewModel.addSetWithOptions(type, dropCount) },
+            onDismiss = { viewModel.openAddSetSheet(false) },
+        )
+    }
+
+    val setTypeTargetId = uiState.showSetTypeSheetForId
+    val setTypeTarget = uiState.activeExercise.sets.find { it.id == setTypeTargetId }
+    if (setTypeTarget != null) {
+        SetTypeMenuSheet(
+            exerciseName = uiState.activeExercise.name,
+            set = setTypeTarget,
+            onSelectType = { type -> viewModel.changeSetType(setTypeTarget.id, type) },
+            onRemoveSet = if (setTypeTarget.isUserAdded && uiState.activeExercise.sets.size > 1) {
+                { viewModel.removeUserAddedSet(setTypeTarget.id) }
+            } else null,
+            onDismiss = { viewModel.openSetTypeSheet(null) },
+        )
+    }
+
+    if (uiState.showLineupSheet) {
+        TodayLineupSheet(
+            exercises = uiState.workoutExercises,
+            activeIndex = uiState.activeExerciseIndex,
+            onMoveExercise = viewModel::moveExerciseInLineup,
+            onReorderExercise = viewModel::reorderExerciseInLineup,
+            onSelectExercise = viewModel::selectWorkoutExercise,
+            onAddExercise = {
+                viewModel.openLineupSheet(false)
+                viewModel.openSwapper(mode = SwapperMode.AddToLogger)
+            },
+            onSwapExercise = { ex ->
+                viewModel.openLineupSheet(false)
+                viewModel.openSwapper(
+                    mode = SwapperMode.SwapInLogger,
+                    sourceExerciseId = ex.catalogId?.ifBlank { null } ?: ex.id,
+                    sourceExerciseName = ex.name,
+                )
+            },
+            onApplyShortSession = viewModel::applyShortSessionPlan,
+            onDismiss = { viewModel.openLineupSheet(false) },
+        )
+    }
+
+    if (uiState.showHurtSheet) {
+        SomethingHurtSheet(
+            exerciseName = uiState.activeExercise.name,
+            selectedPart = uiState.hurtBodyPart,
+            selectedSeverity = uiState.hurtSeverity,
+            selectedAction = uiState.hurtAction,
+            onSelect = viewModel::selectHurtDetails,
+            onSubmit = viewModel::submitHurtReport,
+            onDismiss = { viewModel.openHurtSheet(false) },
+        )
+    }
+
+    if (uiState.showFinishEarlySheet) {
+        FinishEarlySheet(
+            workoutTitle = uiState.workoutTitle,
+            elapsedSeconds = uiState.workoutClockSeconds,
+            loggedSets = uiState.loggedSetsCount,
+            totalSets = uiState.totalSetsCount,
+            volumeLbs = uiState.totalVolumeMovedLbs,
+            prCount = uiState.sessionRecapSummary.prCount,
+            onKeepGoing = { viewModel.openFinishEarlySheet(false) },
+            onSaveWorkout = viewModel::completeWorkoutToRecap,
+        )
+    }
+
+    val progressionTargetId = uiState.progressionPickerExerciseId
+    val progressionTarget = progressionTargetId?.let { id ->
+        uiState.programDayDrafts.flatMap { it.exercises }.find { it.id == id }
+    }
+    if (progressionTarget != null) {
+        ProgressionPickerSheet(
+            exerciseName = progressionTarget.name,
+            selectedMethod = progressionTarget.progression,
+            onSelect = { method -> viewModel.setEditorExerciseProgression(progressionTarget.id, method) },
+            onDismiss = { viewModel.openProgressionPicker(null) },
+        )
+    }
+
+    if (uiState.showBodyweightSheet) {
+        val currentBw = uiState.bodyweightHistory.lastOrNull()?.weightLbs ?: uiState.bodyweightLbs.toFloat()
+        LogBodyweightSheet(
+            currentWeightLbs = currentBw,
+            rollingAvgLbs = uiState.rollingBodyweightAvg,
+            history = uiState.bodyweightHistory,
+            onSave = viewModel::logBodyweight,
+            onDismiss = { viewModel.openBodyweightSheet(false) },
+        )
+    }
+
+    if (uiState.showAddInjurySheet) {
+        AddInjurySheet(
+            onSave = viewModel::addInjury,
+            onDismiss = { viewModel.openAddInjurySheet(false) },
+        )
+    }
+
+    if (uiState.showProgramSwitcherSheet) {
+        ProgramSwitcherSheet(
+            uiState = uiState,
+            onSwitchProgram = viewModel::switchProgram,
+            onNewProgram = { viewModel.openNewProgramBuilder() },
+            onBrowseTemplates = {
+                viewModel.openProgramSwitcher(false)
+                viewModel.openOverlay(ActiveOverlay.ProgramTemplates)
+            },
+            onEditActive = {
+                viewModel.openProgramSwitcher(false)
+                viewModel.openOverlay(ActiveOverlay.ProgramEditor)
+            },
+            onDismiss = { viewModel.openProgramSwitcher(false) },
+        )
+    }
+
+    val swapperState = uiState.swapperState
+    if (swapperState != null) {
+        ContextualSwapperSheet(
+            state = swapperState,
+            activeGym = uiState.activeGym,
+            onQueryChange = viewModel::updateSwapperQuery,
+            onToggleOnlyInGym = viewModel::toggleSwapperOnlyInGym,
+            onToggleBenchAngle = viewModel::toggleSwapperBenchAngle,
+            onToggleAttachment = viewModel::toggleSwapperAttachment,
+            onToggleEquipment = viewModel::toggleSwapperEquipment,
+            onSelectExercise = viewModel::applySwapSelection,
+            onDismiss = viewModel::closeSwapper,
+            bannedIds = uiState.bannedExerciseIds,
+        )
+    }
+}
+
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Composable
+private fun MainTabHost(
+    uiState: PursuitUiState,
+    viewModel: PursuitViewModel,
+    sharedTransitionScope: SharedTransitionScope,
+    overlayAnimatedScope: AnimatedContentScope,
+    modifier: Modifier = Modifier,
+) {
+    val motion = LocalPursuitMotion.current
+    AnimatedContent(
+        targetState = uiState.activeTab,
+        modifier = modifier,
+        transitionSpec = {
+            if (motion.comfortMode) {
+                fadeIn(tween(80)) togetherWith fadeOut(tween(80))
+            } else {
+                val forward = targetState.ordinal >= initialState.ordinal
+                (slideInHorizontally(motion.defaultSpatial()) { w -> if (forward) w / 10 else -w / 10 } + fadeIn(motion.effects())) togetherWith
+                    (slideOutHorizontally(motion.fastSpatial()) { w -> if (forward) -w / 12 else w / 12 } + fadeOut(motion.effects()))
+            }
+        },
+        label = "mainTabTransition",
+    ) { activeTab ->
+        when (activeTab) {
+            AppTab.Today -> TodayScreen(
+                uiState = uiState,
+                onStartWorkout = { viewModel.openOverlay(ActiveOverlay.WorkoutLogger) },
+                onOpenSearch = { viewModel.openOverlay(ActiveOverlay.Search) },
+                onOpenCoach = { viewModel.openOverlay(ActiveOverlay.Coach) },
+                onOpenCoachReview = { viewModel.openOverlay(ActiveOverlay.CoachReview) },
+                onSelectMood = viewModel::selectMood,
+                onToggleOutline = viewModel::toggleOutlineExpanded,
+                onToggleRestDayPreview = viewModel::toggleRestDayPreview,
+                onNavigateToPlan = { viewModel.selectTab(AppTab.Plan) },
+                onInspectExercise = { viewModel.openExerciseSheet(it, 0) },
+                sharedTransitionScope = sharedTransitionScope,
+                animatedContentScope = overlayAnimatedScope,
+            )
+
+            AppTab.Plan -> PlanScreen(
+                uiState = uiState,
+                onSelectWeek = viewModel::selectWeek,
+                onSelectPlanDay = viewModel::selectPlanDay,
+                onStartWorkout = { viewModel.openOverlay(ActiveOverlay.WorkoutLogger) },
+                onOpenProgramEditor = { viewModel.openOverlay(ActiveOverlay.ProgramEditor) },
+                onOpenCoachReview = { viewModel.openOverlay(ActiveOverlay.CoachReview) },
+                onOpenProgramSwitcher = { viewModel.openProgramSwitcher(true) },
+                onOpenProgramBuilder = { viewModel.openNewProgramBuilder() },
+                onOpenTemplates = { viewModel.openOverlay(ActiveOverlay.ProgramTemplates) },
+            )
+
+            AppTab.Progress -> ProgressScreen(
+                uiState = uiState,
+                onSelectSubTab = viewModel::selectProgressSubTab,
+                onSelectVolumeWeek = viewModel::selectVolumeWeek,
+                onSelectPrFilter = viewModel::selectPrFilterType,
+                onOpenBodyweightSheet = { viewModel.openBodyweightSheet(true) },
+                onOpenStrengthStandards = { viewModel.openOverlay(ActiveOverlay.StrengthStandards) },
+                onInspectExercise = { viewModel.openExerciseSheet(it, 1) },
+            )
+
+            AppTab.Exercises -> ExercisesScreen(
+                uiState = uiState,
+                onSearchChanged = viewModel::updateExerciseSearch,
+                onClearSearch = viewModel::clearExerciseSearch,
+                onSelectCategory = viewModel::selectExerciseCategory,
+                onSelectBenchFilter = viewModel::setExerciseBenchFilter,
+                onSelectAttachmentFilter = viewModel::setExerciseAttachmentFilter,
+                onToggleOnlyInGym = viewModel::toggleExerciseOnlyInGym,
+                onToggleFavorite = viewModel::toggleExerciseFavorite,
+                onSelectExercise = { id, inline ->
+                    if (inline) viewModel.selectExerciseInline(id)
+                    else viewModel.openExerciseSheet(id, 0)
+                },
+                onSelectDetailTab = viewModel::selectExerciseSheetTab,
+                onSwapLift = { ex ->
+                    viewModel.openSwapper(
+                        mode = SwapperMode.SwapInLogger,
+                        sourceExerciseId = ex.catalogId?.ifBlank { null } ?: ex.id,
+                        sourceExerciseName = ex.name,
+                    )
+                },
+            )
+
+            AppTab.You -> YouScreen(
+                uiState = uiState,
+                onOpenSettings = { viewModel.openOverlay(ActiveOverlay.Settings) },
+                onOpenGyms = { viewModel.openOverlay(ActiveOverlay.GymsAndEquipment) },
+                onOpenTools = { viewModel.openOverlay(ActiveOverlay.Tools) },
+                onOpenStrengthStandards = { viewModel.openOverlay(ActiveOverlay.StrengthStandards) },
+                onOpenInjuryJournal = { viewModel.openOverlay(ActiveOverlay.InjuryJournal) },
+                onLogBodyweight = { viewModel.openBodyweightSheet(true) },
+            )
+        }
+    }
+}

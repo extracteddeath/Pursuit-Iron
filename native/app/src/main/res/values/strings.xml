@@ -1,0 +1,16 @@
+<resources>
+    <string name="app_name">Pursuit Iron</string>
+    <string name="nav_today">Today</string>
+    <string name="nav_plan">Plan</string>
+    <string name="nav_progress">Progress</string>
+    <string name="nav_exercises">Exercises</string>
+    <string name="nav_you">You</string>
+    <string name="cd_search">Search lifts, workouts, settings, and help</string>
+    <string name="cd_back">Navigate back</string>
+    <string name="cd_close">Close</string>
+    <string name="cd_collapse">Collapse workout</string>
+    <string name="cd_settings">Open settings</string>
+    <string name="cd_lineup">Open workout lineup</string>
+    <string name="cd_share">Share summary</string>
+    <string name="cd_more">More workout options</string>
+</resources>

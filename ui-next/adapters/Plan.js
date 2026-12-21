@@ -39,8 +39,10 @@ export class PlanAdapter extends Adapter{
             const hi=isNext;
             return {wd:d?WD[d.getUTCDay()]:'Day',dt:d?String(d.getUTCDate()):String(i+1),n:sessionTitle(ses),
                 s:ses.exercises.length+' lifts · '+sets+' sets'+(Number.isFinite(secs)?' · '+Math.ceil(secs/60)+' min':''),
-                st:stLabel,bg:hi?'var(--p)':(done?'var(--pc)':'var(--scl)'),fg:hi?'var(--op)':(done?'var(--opc)':'var(--os)'),
-                tbg:hi?'var(--veil2)':(done?'var(--veil)':'var(--schh)'),
+                // Android: the next session is the primaryContainer card; done days
+                // stay quiet with a success status pill.
+                st:stLabel,bg:hi?'var(--pc)':(done?'var(--sc)':'var(--scl)'),fg:hi?'var(--opc)':'var(--os)',
+                tbg:hi?'var(--surf)':(done?'var(--sucC)':'var(--schh)'),
                 open:(st.open??(isNext?i:-1))===i,exp:(st.open??(isNext?i:-1))===i?'true':'false',isToday:hi&&v.canStart,
                 lifts:ses.exercises.map(x=>({n:exerciseName(s,x.exerciseId),d:doseText(x)})),
                 toggle:()=>this.setState({open:(st.open??(isNext?i:-1))===i?-1:i}),

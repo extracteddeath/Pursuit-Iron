@@ -284,3 +284,7 @@
 .nx-hold .go{flex:1;height:48px;border-radius:999px;background:var(--t);color:var(--ot);display:flex;align-items:center;justify-content:center;gap:6px;font-size:14px;font-weight:600}
 .nx-hold .hint{font-size:12px;line-height:16px}
 .nx-hold-pill{position:fixed;right:16px;bottom:96px;z-index:15;height:40px;padding:0 14px;border-radius:999px;background:var(--tc);color:var(--otc);display:flex;align-items:center;gap:6px;font-size:13px;font-weight:600;box-shadow:0 4px 12px rgba(0,0,0,.2)}
+/* Logger header: the progression badge as an Android pill (the header opens the lift sheet, whose Progression row opens the Progression engine). */
+.nx .nx-progpill{height:24px;padding:0 10px;border-radius:999px;background:color-mix(in srgb,var(--pc) 72%,transparent);color:var(--opc);font-size:11px;font-weight:600;letter-spacing:.2px;display:inline-flex;align-items:center}
+/* Plan: Start workout on the next-session card is the primary button (Android). */
+.nx .b-Plan a[href="#Workout"],.nx .b-PlanTablet a[href="#Workout"]{background:var(--p)!important;color:var(--op)!important;height:50px!important}

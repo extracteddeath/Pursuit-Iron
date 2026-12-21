@@ -14,6 +14,7 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
@@ -207,4 +208,33 @@ suspend fun SharedEngine.recordWorkout(exercises: List<LoggedExercise>): RecordR
   fun str(k: String) = (r[k] as? JsonPrimitive)?.contentOrNull
   fun int(k: String) = (r[k] as? JsonPrimitive)?.intOrNull ?: 0
   return RecordResult(str("status") == "workout_recorded", str("reason"), int("completed"), int("skipped"))
+}
+
+/** One set as the engine would issue it. load is null where the lifter enters it. */
+data class PlannedSet(val load: Double?, val unit: String, val reps: Int?, val rir: Int?, val restSeconds: Int?, val done: Boolean)
+
+/**
+ * The next workout's sets per engine slot (or the active workout's), as the
+ * engine would issue them now. Nothing starts and nothing is saved. Null
+ * when the engine can't preview (no program, no next session).
+ */
+suspend fun SharedEngine.previewWorkout(): Map<String, List<PlannedSet>>? {
+  val answer = call("previewWorkout")
+  if (!answer.ok) throw SharedEngineException(answer.error!!, answer.message)
+  val r = answer.result as? JsonObject ?: return null
+  if ((r["status"] as? JsonPrimitive)?.contentOrNull != "preview_ready") return null
+  return (r["exercises"] as? JsonArray).orEmpty().mapNotNull { e ->
+    val o = e as? JsonObject ?: return@mapNotNull null
+    val slot = (o["slotId"] as? JsonPrimitive)?.contentOrNull ?: return@mapNotNull null
+    slot to (o["sets"] as? JsonArray).orEmpty().map { x ->
+      val s = x as? JsonObject ?: JsonObject(emptyMap())
+      fun p(k: String) = s[k] as? JsonPrimitive
+      PlannedSet(
+        load = p("load")?.takeUnless { it is JsonNull }?.doubleOrNull,
+        unit = p("unit")?.contentOrNull ?: "lb",
+        reps = p("reps")?.intOrNull, rir = p("rir")?.intOrNull, restSeconds = p("restSeconds")?.intOrNull,
+        done = p("done")?.booleanOrNull ?: false,
+      )
+    }
+  }.toMap()
 }

@@ -86,4 +86,22 @@ class SharedTodayTest {
       println("NATIVE_RECORD completed ${r.completed} skipped ${r.skipped}; next ${after.title}")
     }
   }
+
+  @Test
+  fun previewGivesTodaysSetsWithoutStartingAnything() = runBlocking {
+    val store = MemoryStore()
+    SharedEngine(GraalRuntime(), store, today = "2026-12-14").use { engine ->
+      engine.start(bundle)
+      assertEquals("transaction_committed", engine.createPlan(BuilderChoices("Preview", split = "upper_lower", count = 4, minutes = 60,
+        phases = listOf("hypertrophy_accumulation" to 4))))
+      val today = engine.today()
+      val writes = store.writes
+      val preview = engine.previewWorkout()!!
+      assertEquals("a preview saves nothing", writes, store.writes)
+      assertEquals(today.outline.map { it.slotId }, preview.keys.toList())
+      assertEquals(today.program!!.total, preview.values.sumOf { it.size })
+      assertTrue(preview.values.flatten().all { it.reps != null && it.rir != null && it.restSeconds != null && !it.done })
+      println("NATIVE_PREVIEW " + preview.entries.joinToString { (k, v) -> "$k ${v.size}x${v.first().reps}@${v.first().rir}" })
+    }
+  }
 }

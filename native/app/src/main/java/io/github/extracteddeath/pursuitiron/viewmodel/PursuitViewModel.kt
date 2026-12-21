@@ -8,6 +8,7 @@
 
 package io.github.extracteddeath.pursuitiron.viewmodel
 
+import iron.shared.previewWorkout
 import iron.shared.recordWorkout
 import io.github.extracteddeath.pursuitiron.engine.withEngineToday
 import iron.shared.createPlan
@@ -610,8 +611,18 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
     fun startWorkoutFromToday(today: iron.shared.TodayView?) {
         val state = _uiState.value
         val shown = state.withEngineToday(today)
-        if (shown !== state) _uiState.update { it.copy(workoutTitle = shown.workoutTitle, workoutExercises = shown.workoutExercises, activeExerciseIndex = 0, activeSetIndex = 0, engineWorkoutPlanId = today?.program?.planId) }
-        openOverlay(ActiveOverlay.WorkoutLogger)
+        if (shown === state) { openOverlay(ActiveOverlay.WorkoutLogger); return }
+        viewModelScope.launch {
+            // The engine's own targets for each set (reps, reps in reserve, rest,
+            // and the load where the engine sets one). Without a preview the
+            // session still opens with Today's sets and reps.
+            val preview = kotlinx.coroutines.withContext(Dispatchers.Default) {
+                runCatching { io.github.extracteddeath.pursuitiron.engine.EngineHost.get(getApplication()).previewWorkout() }.getOrNull()
+            }
+            val exercises = shown.workoutExercises.map { ex -> io.github.extracteddeath.pursuitiron.engine.EngineTargets.apply(ex, preview?.get(ex.id)) }
+            _uiState.update { it.copy(workoutTitle = shown.workoutTitle, workoutExercises = exercises, activeExerciseIndex = 0, activeSetIndex = 0, engineWorkoutPlanId = today?.program?.planId) }
+            openOverlay(ActiveOverlay.WorkoutLogger)
+        }
     }
 
     private var clockJob: Job? = null

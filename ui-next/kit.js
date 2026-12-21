@@ -15,6 +15,7 @@ const ICONS={
     more:s=>svg(s,[5,12,19].map(y=>h('circle',{key:y,cx:12,cy:y,r:2})),{fill:'currentColor'}),
     bolt:s=>svg(s,p('M13 3L5 14h6l-1 7 8-11h-6z')),info:s=>svg(s,p('M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 11v6M12 7.5h.01')),
     warn:s=>svg(s,p('M12 3l10 18H2zM12 10v5M12 18h.01')),
+    lift:s=>svg(s,p('M3 10v4M6 7v10M18 7v10M21 10v4M6 12h12'),{sw:2.4}),
     today:(s,sw)=>svg(s,p('M3 11l9-7 9 7v9H3z'),{sw}),
     plan:(s,sw)=>svg(s,[h('rect',{key:1,x:4,y:5,width:16,height:15,rx:3}),h('path',{key:2,d:'M4 10h16M9 3v4M15 3v4'})],{sw}),
     progress:(s,sw)=>svg(s,p('M4 19l5-6 4 3 7-9'),{sw}),library:(s,sw)=>svg(s,p('M3 9v6M6 6v12M18 6v12M21 9v6M6 12h12'),{sw}),
@@ -22,7 +23,7 @@ const ICONS={
 };
 export function Icon({name,size=20,sw}){return (ICONS[name]??ICONS.info)(size,sw);}
 
-export function Frame({nav,children}){return h('div',{className:'nx-frame'},h('div',{className:'nx-main'},children),nav);}
+export function Frame({nav,children}){return h('div',{className:'nx-frame','data-shell-nav':nav?'':undefined},h('div',{className:'nx-main'},children),nav);}
 export function Scroll({children,deep=false}){return h('main',{className:'nx-scroll'+(deep?' deep':'')},h('div',{className:'nx-col'},children));}
 // Detail header: back + emphasised title + sub (WorkoutPrep).
 export function DetailBar({title,sub,onBack}){
@@ -72,8 +73,14 @@ export function Snackbar({text,action,onAction,onClose}){
     return h('div',{className:'nx-snack',role:'status'},h('span',{style:{flex:1}},text),
         action&&h('button',{type:'button',onClick:onAction,style:{height:40,padding:'0 12px',borderRadius:999,color:'var(--ip)',fontWeight:800}},action));
 }
-export function NavBar({items,current,onGo}){
-    return h('nav',{className:'nx-nav','aria-label':'Primary'},items.map(i=>{const on=current===i.id;
-        return h('a',{key:i.id,href:'#'+i.id,'aria-current':on?'page':undefined,onClick:e=>{e.preventDefault();onGo(i.id);}},
-            h('span',{className:'pill'},h(Icon,{name:i.icon,size:22,sw:on?2.2:1.8})),i.label);}));
+// Android navigation: a floating pill toolbar with a detached start/resume
+// button on phones; a rail with that button on top at ≥840px.
+export function NavBar({items,current,onGo,fab}){
+    const fabEl=fab&&h('button',{type:'button',className:'nx-fab','aria-label':fab.active?'Resume workout':'Start workout','data-active':fab.active?'':undefined,
+        'data-nav-fab':fab.active?'resume':'start',onClick:fab.onClick},h(Icon,{name:fab.active?'lift':'play',size:28}));
+    return h('nav',{className:'nx-nav','aria-label':'Primary'},
+        h('div',{className:'bar'},items.map(i=>{const on=current===i.id;
+            return h('a',{key:i.id,href:'#'+i.id,'aria-current':on?'page':undefined,onClick:e=>{e.preventDefault();onGo(i.id);}},
+                h('span',{className:'pill'},h(Icon,{name:i.icon,size:22,sw:on?2.2:1.8})),h('span',{className:'lbl'},i.label));})),
+        fabEl);
 }

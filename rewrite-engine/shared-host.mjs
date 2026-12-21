@@ -17,6 +17,7 @@ import {normalizeBuilderChoices,editBuilderTopology,BUILDER_PERCENTAGE_OPTIONS,B
     DEFAULT_BUILDER_EQUIPMENT,BUILDER_MUSCLES,BUILDER_OPERATIONS,BUILDER_EXPERIENCE,BUILDER_VOLUME_APPROACHES,BUILDER_STRENGTH_STYLES,
     BUILDER_PRIORITY_LEVELS,BUILDER_MINUTES,BUILDER_BARBELL_CAP,BUILDER_PHASE_COUNT} from './browser-builder-choices.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
+import {resolveLoadingMode} from '../modules/next-engine/loading.js';
 import {todayModel,sessionTitle,exerciseName,doseText} from './today-view.mjs';
 
 export const SHARED_HOST_VERSION=1;
@@ -108,6 +109,54 @@ export async function createMemoryWorkspaceStore(raw,onCommit){
 // The host object. config: {today:'YYYY-MM-DD'} is optional and fixes the
 // civil date (tests); otherwise the device clock decides. Ids come from the
 // host's crypto-quality random source through newId().
+// The host gym in the engine's registry form (rewrite-engine/gym-registry.mjs).
+export function hostGymDraft(g){
+    const unit=g?.unit==='kg'?'kg':'lb',equipment=[...new Set((g?.equipment??[]).filter(k=>typeof k==='string'))];
+    const pairs=p=>(Array.isArray(p)?p:[]).filter(x=>Number.isFinite(x?.weight)&&x.weight>0&&Number.isSafeInteger(x?.pairs)&&x.pairs>0)
+        .map(x=>({weight:x.weight,pairs:x.pairs})).sort((a,b)=>b.weight-a.weight);
+    const stocks=[];
+    if(g?.barbell&&Number.isFinite(g.barbell.barWeight))stocks.push({id:'bar:barbell',label:'Barbell',inventory:{kind:'barbell',unit,barWeight:g.barbell.barWeight,platePairs:pairs(g.barbell.platePairs)}});
+    if(g?.smith&&Number.isFinite(g.smith.barWeight))stocks.push({id:'bar:smith',label:'Smith machine',inventory:{kind:'smith',unit,barWeight:g.smith.barWeight,platePairs:pairs(g.smith.platePairs)}});
+    const d=g?.dumbbells;
+    if(d&&[d.minimum,d.maximum,d.increment].every(Number.isFinite)&&d.increment>0&&d.minimum<=d.maximum)
+        stocks.push({id:'rack:dumbbell',label:'Dumbbells',inventory:{kind:'grid',unit,minimum:d.minimum,maximum:d.maximum,increment:d.increment}});
+    // Machines and cables get no stock: without a known stack the engine treats
+    // them as unconfigured and the lifter logs what they lift, as before.
+    stocks.push({id:'bodyweight',label:'Bodyweight',inventory:{kind:'exact',unit,loads:[0]}});
+    const ids=new Set(stocks.map(s=>s.id));
+    const STOCK={barbell_total:'bar:barbell',smith_total:'bar:smith',dumbbell_per_hand:'rack:dumbbell',bodyweight:'bodyweight'};
+    const have=new Set([...equipment,'bodyweight']);
+    const movements=[];
+    for(const e of EXERCISES){
+        if(String(e.id).startsWith('custom:')||!Array.isArray(e.equipment)||!e.equipment.every(x=>have.has(x)))continue;
+        const stockId=STOCK[resolveLoadingMode(e.id,equipment)];
+        if(!stockId||!ids.has(stockId))continue;
+        movements.push({exerciseId:e.id,defaultId:'A',variants:[{id:'A',label:'Standard',stockId,active:true,attachments:['none'],defaultAttachmentId:'none'}]});
+    }
+    const id=typeof g?.id==='string'&&/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,100}$/.test(g.id)?'host:'+g.id:'host:gym';
+    return {id,label:String(g?.label??'Gym').trim().slice(0,80)||'Gym',active:true,equipment,stocks,movements};
+}
+async function registerHostGym(session,g){
+    const s=await session.read();
+    const dash=await session.readGymDashboard({workspaceRevision:s.workspaceRevision});
+    if(dash?.status!=='gym_registry_ready')return {status:'gym_not_registered',reason:dash?.reason??'GYM_REGISTRY_UNAVAILABLE'};
+    const gym=hostGymDraft(g),reg=dash.registry;
+    const gyms=[...reg.gyms.filter(x=>x.id!==gym.id),gym];
+    const prior=reg.gyms.find(x=>x.id===gym.id);
+    // Keep every identity the gym already registered: a stock or movement
+    // the new equipment no longer covers stays, switched off, never dropped.
+    if(prior){
+        for(const st of prior.stocks)if(!gym.stocks.some(x=>x.id===st.id))gym.stocks.push(st);
+        for(const m of prior.movements)if(!gym.movements.some(x=>x.exerciseId===m.exerciseId))
+            gym.movements.push({...m,defaultId:null,variants:m.variants.map(v=>({...v,active:false}))});
+    }
+    if(prior&&JSON.stringify(prior)===JSON.stringify(gym)&&reg.defaultGymId===gym.id)return {status:'gym_registered',gymId:gym.id,unchanged:true,movements:gym.movements.length};
+    const rv=await session.reviewGymChange({workspaceRevision:s.workspaceRevision,registryRevision:reg.revision,gyms,defaultGymId:gym.id});
+    if(rv?.status!=='gym_registry_review')return {status:'gym_not_registered',reason:rv?.reason??'GYM_REVIEW_REFUSED',detail:rv?.detail??null};
+    const a=await session.acceptGymChange({fingerprint:rv.approvalFingerprint,accepted:true});
+    if(!['gym_registry_update_ready','gym_registry_already_applied'].includes(a?.status))return {status:'gym_not_registered',reason:a?.reason??'GYM_ACCEPT_REFUSED'};
+    return {status:'gym_registered',gymId:gym.id,movements:gym.movements.length};
+}
 function plannedSets(rows){
     const by=new Map();
     for(const row of rows??[]){
@@ -121,9 +170,14 @@ function plannedSets(rows){
     return [...by].map(([slotId,sets])=>({slotId,sets}));
 }
 const LB_PER_KG=2.20462262185;
-async function recordWorkout(session,exercises){
+// drop: "slotId#n" keys of logged sets to leave out. With skipRefused a set
+// the engine refuses (for example a first load the registered gym can't
+// make) is skipped and listed in refused, so the rest still records.
+async function recordWorkout(session,exercises,{drop=new Set(),skipRefused=false}={}){
     const logged=new Map((Array.isArray(exercises)?exercises:[]).map(e=>[e?.slotId,(Array.isArray(e?.sets)?e.sets:[])
-        .filter(x=>Number.isFinite(x?.load)&&x.load>=0&&Number.isSafeInteger(x?.reps)&&x.reps>0).map(x=>({...x}))]));
+        .filter(x=>Number.isFinite(x?.load)&&x.load>=0&&Number.isSafeInteger(x?.reps)&&x.reps>0)
+        .map((x,n)=>({...x,key:e?.slotId+'#'+n})).filter(x=>!drop.has(x.key))]));
+    const refused=[];
     // Nothing logged is not a workout: start nothing.
     if(![...logged.values()].some(q=>q.length))return {status:'workout_not_recorded',reason:'NO_LOGGED_SETS'};
     let s=await session.read();
@@ -155,28 +209,34 @@ async function recordWorkout(session,exercises){
         const t=row.target??row.issuedTarget??{};
         const event=set?{type:'complete',rowId:row.id,actual:{load:t.unit==='kg'?Math.round(set.load/LB_PER_KG*4)/4:set.load,unit:t.unit??'lb',reps:set.reps,
             rir:Number.isSafeInteger(set.rir)?set.rir:(t.rir??2),rirSource:'reported'}}:{type:'skip',rowId:row.id};
-        const r=await session.event({workspaceRevision:s.workspaceRevision,workoutRevision:w.revision,...event});
-        if(r?.status!=='training_ready')return {status:'workout_not_recorded',reason:r?.reason??'EVENT_REFUSED',rowId:row.id,completed,skipped,active:true};
+        let r=await session.event({workspaceRevision:s.workspaceRevision,workoutRevision:w.revision,...event});
+        if(set&&r?.status!=='training_ready'&&skipRefused){
+            refused.push({key:set.key,slotId:row.identity?.slotId,load:set.load,reps:set.reps,reason:r?.reason??'EVENT_REFUSED'});
+            r=await session.event({workspaceRevision:s.workspaceRevision,workoutRevision:w.revision,type:'skip',rowId:row.id});
+            if(r?.status==='training_ready'){skipped++;continue;}
+        }
+        if(r?.status!=='training_ready')return {status:'workout_not_recorded',reason:r?.reason??'EVENT_REFUSED',rowId:row.id,completed,skipped,refused,active:true};
         if(set)completed++;else skipped++;
     }
     s=await session.read();
     const fin=await session.event({workspaceRevision:s.workspaceRevision,workoutRevision:s.view.activeWorkout.revision,type:'finish'});
-    if(fin?.status!=='training_ready')return {status:'workout_not_recorded',reason:fin?.reason??'FINISH_REFUSED',completed,skipped,active:true};
-    return {status:'workout_recorded',completed,skipped};
+    if(fin?.status!=='training_ready')return {status:'workout_not_recorded',reason:fin?.reason??'FINISH_REFUSED',completed,skipped,refused,active:true};
+    return {status:'workout_recorded',completed,skipped,refused};
 }
 
 export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now()}={}){
     if(typeof newId!=='function')fail('SHARED_HOST_ID_SOURCE_REQUIRED');
-    let saved=null;
-    const store=await createMemoryWorkspaceStore(raw,r=>{saved=r;});
+    let saved=null,current=raw??null;
+    const store=await createMemoryWorkspaceStore(raw,r=>{saved=r;current=r;});
     if(raw===null||raw===undefined)await store.initializeEmpty({accepted:true});
     // A new empty workspace is saved by the host like any other commit.
     const created=saved;
     const civil=()=>{const d=new Date(now());return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');};
     const timebaseId='shared-'+newId();
-    const session=createTrainingScreenSession(createBrowserTrainingController(store),{
+    const sessionOn=st=>createTrainingScreenSession(createBrowserTrainingController(st),{
         today:today?()=>today:civil,
         clock:()=>({wallMs:now(),timebaseId,elapsedMs:now()}),newId});
+    const session=sessionOn(store);
     // Plain helpers the native screens need besides the session.
     const helpers={
         normalizeBuilderChoices:a=>normalizeBuilderChoices(a),
@@ -193,6 +253,12 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         catalog:()=>EXERCISES,
         version:()=>({host:SHARED_HOST_VERSION}),
         today:async()=>todayView(await session.read()),
+        // A host's gym, registered as the engine's default gym so it can set
+        // loads: exact barbell and smith plates and a dumbbell range. Machines
+        // and cables stay unregistered (no assumed stack): their loads are
+        // logged as lifted, as before.
+        // Every catalog lift the equipment covers loads from the matching stock.
+        registerHostGym:async gym=>registerHostGym(session,gym),
         // The next workout's sets as the engine would issue them now (or the
         // active workout's), per lift: target load, unit, reps, reps in reserve
         // and rest. Nothing starts and nothing is saved. A load is null where
@@ -211,7 +277,15 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         // a lift as its starting load where the engine asks for one, record each
         // logged working set in order, skip warm-ups and unlogged sets, finish.
         // An active engine workout is continued, never replaced.
-        recordWorkout:async({exercises=[]}={})=>recordWorkout(session,exercises),
+        // A rehearsal on a scratch copy finds the sets the engine refuses; the
+        // real record then leaves them out, so a refusal never strands an
+        // active engine workout. Nothing is saved unless the rehearsal records.
+        recordWorkout:async({exercises=[]}={})=>{
+            const dry=await recordWorkout(sessionOn(await createMemoryWorkspaceStore(current,()=>{})),exercises,{skipRefused:true});
+            if(dry.status!=='workout_recorded'){const s=await session.read();return {...dry,active:!!s?.view?.activeWorkout};}
+            const real=await recordWorkout(session,exercises,{drop:new Set(dry.refused.map(x=>x.key))});
+            return {...real,refused:dry.refused.map(({key,...x})=>x)};
+        },
         // The native builder's choices, reviewed and accepted in one call: the
         // host's Create button is the athlete's acceptance. A refused review
         // comes back as is, and nothing is saved.

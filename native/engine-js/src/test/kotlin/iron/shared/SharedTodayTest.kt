@@ -115,7 +115,8 @@ class SharedTodayTest {
       engine.start(bundle)
       val gym = HostGym("home", "Home gym", listOf("barbell", "bench", "rack", "dumbbell", "machine", "cable", "pullup_bar"),
         barbellLbs = 45.0, platePairs = mapOf(45.0 to 4, 25.0 to 2, 10.0 to 2, 5.0 to 2, 2.5 to 2), smithLbs = null,
-        dumbbellMinLbs = 5.0, dumbbellMaxLbs = 75.0, dumbbellStepLbs = 5.0)
+        dumbbellMinLbs = 5.0, dumbbellMaxLbs = 75.0, dumbbellStepLbs = 5.0,
+        stations = listOf(HostStation("cables", "Functional trainer", "cable", 5.0, 200.0, 5.0, listOf("rope", "straight_bar", "lat_bar"))))
       assertTrue(engine.registerHostGym(gym))
       val writes = store.writes
       assertTrue(engine.registerHostGym(gym))

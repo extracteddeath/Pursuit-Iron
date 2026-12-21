@@ -78,12 +78,17 @@ export function automaticTransferSettings(review){
     return {status:'automatic_transfer_settings',settings:{gym,injuries:p.injuries.count>0,profile:q}};
 }
 
-// One attempt for an exact original store; never loop on the same data.
+// One startup attempt per carry-over policy. A refusal is about the saved
+// plans, and the original app rewrites its store on every logged set, so
+// retrying whenever the store changed re-ran the whole review (up to a minute
+// on a phone) on nearly every start and stalled the app. Startup now retries
+// only when a build changes what the carry-over accepts
+// (AUTOMATIC_UPGRADE_POLICY); "Upgrade automatically" on the review page
+// always runs it on request.
 export async function automaticUpgradeAttempted(storage){
     try{
         const saved=JSON.parse(storage.getItem(AUTOMATIC_UPGRADE_KEY)??'null');
-        if(!saved||saved.policy!==AUTOMATIC_UPGRADE_POLICY)return false;
-        return saved.source===await fingerprint({store:storage.getItem('wpb:v1'),live:storage.getItem('wpb:live')});
+        return !!saved&&saved.policy===AUTOMATIC_UPGRADE_POLICY;
     }catch{return false;}
 }
 // What a refused attempt left behind, for the original app to show.

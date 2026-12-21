@@ -8,7 +8,7 @@
 //   Muscles: direct + credited weekly sets from the week's audit ledgers.
 import {Adapter} from '../board.js';
 import {undoLatestPlanChange,UNDO_LABEL} from '../models/plan-undo.mjs';
-import {exerciseName,phaseTitle,METHODS} from '../models/today.mjs';
+import {exerciseName,phaseTitle,METHODS,methodKey} from '../models/today.mjs';
 import {publicSplitName} from '../../modules/next-engine/method-policy.js';
 
 const MODES={fixed_cycle:'Fixed cycle',fixed_block:'Fixed block',continuous:'Auto Coach',auto_coach:'Auto Coach'};
@@ -100,7 +100,7 @@ export class ProgramDetailAdapter extends Adapter{
         const wave=bars(block.map(w=>({id:w.id,v:setsOf(w),l:'W'+w.weekInBlock,future:w.status==='planned'&&w.id!==cur.id})),cur.id);
         const ex=block.flatMap(w=>w.sessions.flatMap(s=>s.exercises));
         const groups=new Map();for(const e of ex){const k=ROLE[e.prescription?.role]??'Accessories';const m=e.prescription?.percentageProtocol?.scheme?
-            publicSplitName(e.prescription.percentageProtocol.scheme)+' percentages':METHODS[e.prescription?.progressionMethod]??String(e.prescription?.progressionMethod??'').replace(/_/g,' ');
+            publicSplitName(e.prescription.percentageProtocol.scheme)+' percentages':METHODS[methodKey(e.prescription)]??String(methodKey(e.prescription)??'').replace(/_/g,' ');
             const g=groups.get(k)??new Map();g.set(m,(g.get(m)??0)+1);groups.set(k,g);}
         const prog=[...groups].map(([k,g])=>({k,v:[...g].sort((a,b)=>b[1]-a[1]).map(([m])=>m).filter(Boolean).join(' · '),now:false}));
         const weeks=block.map(w=>{const d=this.done.get(w.id),pl=setsOf(w);

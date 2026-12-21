@@ -22,7 +22,7 @@ Gap = nothing to show it yet.
 |---|---|---|---|---|
 | F01 | Program/cycle creation | Onboarding, Program builder, Templates | Shown | — |
 | F02 | Volume, direct vs fractional | Program details sheet, editor live volume, Progress › Volume | Shown | — |
-| F03 | Optimize / Refresh / Restart / Duplicate | Plan › Optimize opens Coach review | Gap | Whole-program Refresh, Restart, Duplicate, with a before/after preview and undo |
+| F03 | Optimize / Refresh / Restart / Duplicate | Plan › Optimize opens Coach review; program switcher › Refresh (day-by-day preview, then apply, undo), Restart (confirm, undo), Duplicate (undo) | Partial | Refresh uses the preview generator, so it does not yet keep user-owned exercises, finishers or progression choices; needs engine plan-operations |
 | F04 | Auto Coach / Endless | Coach, Coach review, template mode badges | Shown | — |
 | F05 | Progression | Logger Target/Why strip, progression picker, scheme sheets | Shown | — |
 | F06 | PRs | Logger PR celebration, Progress PR list, lift records | Shown | — |
@@ -43,7 +43,7 @@ Gap = nothing to show it yet.
 | F21 | Kotlin + Material 3 Expressive | This app | In progress | Engine connection |
 | F22 | Offline, missing data stays missing | Local only; history-driven stats show empty when empty | Partial | Sample workout, records and coach review still show demo values |
 
-Next display work, in order: F03 program operations, F12 deload/restoration,
+Next display work, in order: F12 deload/restoration,
 F11 experiments, F15 calendar, F07 per-lift verdict, F08 notifications.
 
 ## 2. Preview rules to replace

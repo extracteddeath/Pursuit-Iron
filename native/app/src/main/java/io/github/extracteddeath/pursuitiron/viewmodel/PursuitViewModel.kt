@@ -8,6 +8,8 @@
 
 package io.github.extracteddeath.pursuitiron.viewmodel
 
+import io.github.extracteddeath.pursuitiron.model.ProgramOperations
+
 import io.github.extracteddeath.pursuitiron.data.BackupException
 
 import android.net.Uri
@@ -549,6 +551,60 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
                 .debounce(400L)
                 .collect { withContext(Dispatchers.IO) { store.save(_uiState.value) } }
         }
+    }
+
+    // Program operations (switcher) ------------------------------------------
+
+    /** Replaces a saved program and, if it is active, the drafts and plan derived from it. */
+    private fun replaceProgram(s: PursuitUiState, program: TrainingProgram): PursuitUiState {
+        val programs = s.savedPrograms.map { if (it.id == program.id) program else it }
+        return if (program.id != s.activeProgramId) s.copy(savedPrograms = programs)
+        else s.copy(
+            savedPrograms = programs,
+            programDayDrafts = program.dayDrafts,
+            planDays = program.planDays,
+            selectedWeek = program.currentWeek,
+            selectedEditorDayId = program.dayDrafts.firstOrNull()?.id ?: s.selectedEditorDayId,
+            programDirty = false,
+        )
+    }
+
+    private fun undoProgramChange(prev: PursuitUiState): () -> Unit = {
+        _uiState.update {
+            it.copy(
+                savedPrograms = prev.savedPrograms,
+                programDayDrafts = prev.programDayDrafts,
+                planDays = prev.planDays,
+                selectedWeek = prev.selectedWeek,
+                selectedEditorDayId = prev.selectedEditorDayId,
+                programDirty = prev.programDirty,
+            )
+        }
+    }
+
+    fun applyProgramRefresh(programId: String) {
+        val prev = _uiState.value
+        val program = prev.savedPrograms.find { it.id == programId } ?: return
+        _uiState.update { replaceProgram(it, ProgramOperations.refreshed(program)) }
+        postNotice("Refreshed ${program.name}", "Undo", undoProgramChange(prev))
+    }
+
+    fun restartProgram(programId: String) {
+        val prev = _uiState.value
+        val program = prev.savedPrograms.find { it.id == programId } ?: return
+        _uiState.update { replaceProgram(it, program.copy(currentBlock = 1, currentWeek = 1)) }
+        postNotice("${program.name} restarts at week 1 · history kept", "Undo", undoProgramChange(prev))
+    }
+
+    fun duplicateProgram(programId: String) {
+        val prev = _uiState.value
+        val program = prev.savedPrograms.find { it.id == programId } ?: return
+        val copy = ProgramOperations.duplicate(program, "prog_${System.currentTimeMillis()}")
+        _uiState.update { s ->
+            val i = s.savedPrograms.indexOfFirst { it.id == programId }
+            s.copy(savedPrograms = s.savedPrograms.toMutableList().apply { add(i + 1, copy) })
+        }
+        postNotice("Added ${copy.name}", "Undo", undoProgramChange(prev))
     }
 
     // Workout history ---------------------------------------------------------

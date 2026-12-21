@@ -1051,6 +1051,9 @@ fun PursuitIronRoot(
         ProgramSwitcherSheet(
             uiState = uiState,
             onSwitchProgram = viewModel::switchProgram,
+            onRefresh = viewModel::applyProgramRefresh,
+            onRestart = viewModel::restartProgram,
+            onDuplicate = viewModel::duplicateProgram,
             onNewProgram = { viewModel.openNewProgramBuilder() },
             onBrowseTemplates = {
                 viewModel.openProgramSwitcher(false)

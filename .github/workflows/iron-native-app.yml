@@ -37,8 +37,8 @@ jobs:
           echo NATIVE_NO_GENERATOR_LEFTOVERS
       - name: Engine module
         run: ./gradlew --no-daemon :engine:build
-      - name: Saving and history tests
-        run: ./gradlew --no-daemon :app:testDebugUnitTest --tests 'io.github.extracteddeath.pursuitiron.PersistenceTest'
+      - name: Saving, history and program-operation tests
+        run: ./gradlew --no-daemon :app:testDebugUnitTest --tests 'io.github.extracteddeath.pursuitiron.PersistenceTest' --tests 'io.github.extracteddeath.pursuitiron.ProgramOperationsTest'
       - name: Debug APK
         run: ./gradlew --no-daemon :app:assembleDebug
       - uses: actions/upload-artifact@v4

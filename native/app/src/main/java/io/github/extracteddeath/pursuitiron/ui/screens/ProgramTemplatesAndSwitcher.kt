@@ -5,6 +5,36 @@
 
 package io.github.extracteddeath.pursuitiron.ui.screens
 
+import androidx.compose.foundation.verticalScroll
+
+import androidx.compose.foundation.rememberScrollState
+
+import androidx.compose.foundation.layout.heightIn
+
+import io.github.extracteddeath.pursuitiron.model.TrainingProgram
+
+import io.github.extracteddeath.pursuitiron.model.ProgramOperations
+
+import androidx.compose.runtime.remember
+
+import androidx.compose.runtime.mutableStateOf
+
+import androidx.compose.runtime.setValue
+
+import androidx.compose.runtime.getValue
+
+import androidx.compose.material.icons.filled.ContentCopy
+
+import androidx.compose.material.icons.filled.RestartAlt
+
+import androidx.compose.material.icons.filled.Refresh
+
+import androidx.compose.material3.FilledTonalButton
+
+import androidx.compose.material3.TextButton
+
+import androidx.compose.material3.AlertDialog
+
 import io.github.extracteddeath.pursuitiron.ui.components.ProgramCoverArt
 
 import androidx.compose.foundation.BorderStroke
@@ -318,8 +348,27 @@ fun ProgramSwitcherSheet(
     onBrowseTemplates: () -> Unit,
     onEditActive: () -> Unit,
     onDismiss: () -> Unit,
+    onRefresh: (String) -> Unit = {},
+    onRestart: (String) -> Unit = {},
+    onDuplicate: (String) -> Unit = {},
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var previewId by remember { mutableStateOf<String?>(null) }
+    var confirmRestartId by remember { mutableStateOf<String?>(null) }
+    previewId?.let { id ->
+        uiState.savedPrograms.find { it.id == id }?.let { program ->
+            RefreshPreviewDialog(program = program, onApply = { previewId = null; onRefresh(id) }, onDismiss = { previewId = null })
+        }
+    }
+    confirmRestartId?.let { id ->
+        AlertDialog(
+            onDismissRequest = { confirmRestartId = null },
+            title = { Text("Restart from week 1?") },
+            text = { Text("The plan goes back to the first week. Every workout you've logged stays in your history.") },
+            confirmButton = { TextButton(onClick = { confirmRestartId = null; onRestart(id) }, modifier = Modifier.testTag("switcher_restart_confirm")) { Text("Restart") } },
+            dismissButton = { TextButton(onClick = { confirmRestartId = null }) { Text("Cancel") } },
+        )
+    }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
@@ -422,6 +471,22 @@ fun ProgramSwitcherSheet(
                                     )
                                 }
                             }
+                            if (isActive) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    FilledTonalButton(onClick = { previewId = prog.id }, contentPadding = PaddingValues(horizontal = 12.dp), modifier = Modifier.testTag("switcher_refresh_${prog.id}")) {
+                                        Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Text(" Refresh", style = MaterialTheme.typography.labelMedium)
+                                    }
+                                    FilledTonalButton(onClick = { confirmRestartId = prog.id }, contentPadding = PaddingValues(horizontal = 12.dp), modifier = Modifier.testTag("switcher_restart_${prog.id}")) {
+                                        Icon(Icons.Filled.RestartAlt, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Text(" Restart", style = MaterialTheme.typography.labelMedium)
+                                    }
+                                    FilledTonalButton(onClick = { onDuplicate(prog.id) }, contentPadding = PaddingValues(horizontal = 12.dp), modifier = Modifier.testTag("switcher_duplicate_${prog.id}")) {
+                                        Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Text(" Duplicate", style = MaterialTheme.typography.labelMedium)
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -471,3 +536,45 @@ fun ProgramSwitcherSheet(
         }
     }
 }
+
+/**
+ * Shows what Refresh changes before anything is replaced: exercises added and
+ * removed, and prescription changes, day by day.
+ */
+@Composable
+private fun RefreshPreviewDialog(program: TrainingProgram, onApply: () -> Unit, onDismiss: () -> Unit) {
+    val changes = remember(program) { ProgramOperations.diff(program, ProgramOperations.refreshed(program)) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Refresh ${program.name}?") },
+        text = {
+            Column(
+                modifier = Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    "Rebuilds the program from its settings with the current program logic. Your place in the cycle and your workout history stay.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                if (changes.isEmpty()) {
+                    Text("Nothing would change.", style = MaterialTheme.typography.titleSmall, modifier = Modifier.testTag("refresh_no_changes"))
+                } else {
+                    Text(
+                        "Edits you made to this program are replaced.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                    changes.groupBy { it.day }.forEach { (day, lines) ->
+                        Text(day.uppercase(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 6.dp))
+                        lines.forEach { Text(it.text, style = MaterialTheme.typography.bodySmall) }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onApply, enabled = changes.isNotEmpty(), modifier = Modifier.testTag("refresh_apply")) { Text("Apply") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+

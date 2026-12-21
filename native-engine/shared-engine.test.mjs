@@ -1,0 +1,96 @@
+// The shared engine bundle runs the web engine, unchanged, in a bare
+// JavaScript context like the native app's (no structuredClone, TextEncoder,
+// crypto, timers or DOM), through JSON text only. A full user journey runs
+// through it: build a program, train a workout, read history, reopen from the
+// saved envelope. The envelope is the web store's, so both apps read it.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import {randomBytes} from 'node:crypto';
+import {readFileSync,mkdtempSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {execFileSync} from 'node:child_process';
+import {decodeWorkspace} from '../rewrite-engine/shared-host.mjs';
+
+const out=join(mkdtempSync(join(tmpdir(),'pursuit-engine-')),'pursuit-engine.js');
+execFileSync(process.execPath,[new URL('../scripts/build-shared-engine.mjs',import.meta.url).pathname,out],{stdio:'pipe'});
+const CODE=readFileSync(out,'utf8');
+const entropy=()=>randomBytes(32).toString('hex');
+
+function bareEngine(){
+    const ctx=vm.createContext({});
+    assert.equal(vm.runInContext("['structuredClone','TextEncoder','TextDecoder','crypto','setTimeout','atob'].filter(k=>typeof globalThis[k]!=='undefined').join()",ctx),'');
+    vm.runInContext(CODE,ctx,{filename:'pursuit-engine.js'});
+    const E=vm.runInContext('PursuitEngine',ctx);
+    let saved=null;
+    const call=async(method,arg)=>{const r=JSON.parse(await E.call(method,arg===undefined?null:JSON.stringify(arg),entropy()));if(r.saved)saved=r.saved;return r;};
+    return {E,call,saved:()=>saved,open:async(raw,today)=>JSON.parse(await E.open(raw,entropy(),today))};
+}
+const CHOICES={name:'Shared',operation:'create_cycle',experience:'intermediate',volumeApproach:'balanced',minutes:60,barbellCap:2,
+    equipment:['barbell','bench','rack','dumbbell','machine','cable'],musclePriorities:{},allowBodyweight:true,allowTricepsOnLower:true,allowSupersets:false,
+    includeWarmups:true,automaticPairing:'none',strengthStyle:'top_backoff',split:'upper_lower',count:4,
+    phases:[{phase:'hypertrophy_accumulation',weeks:4}],anchors:[],excludedExerciseIds:[]};
+
+test('the bundle runs a whole journey in a bare JavaScript engine',{timeout:300000},async()=>{
+    const host=bareEngine();
+    const opened=await host.open(null,'2026-12-14');
+    assert.ok(opened.methods.includes('reviewCreatePlan')&&opened.methods.includes('event'),JSON.stringify(opened).slice(0,200));
+    assert.match((await host.call('nope')).error,/UNKNOWN_ENGINE_METHOD/);
+    let s=(await host.call('read')).result;
+    const n=(await host.call('normalizeBuilderChoices',CHOICES)).result;
+    assert.equal(n.status,'builder_ready');
+    const r=await host.call('reviewCreatePlan',{workspaceRevision:s.workspaceRevision,operation:CHOICES.operation,
+        preferences:n.preferences,kind:n.kind,input:n.input,configuration:n.configuration,calendar:n.calendar});
+    assert.equal(r.result.status,'operation_review',JSON.stringify(r).slice(0,300));
+    const a=await host.call('acceptPlanSettings',{accepted:true,fingerprint:r.result.approvalFingerprint});
+    assert.equal(a.result.status,'transaction_committed');assert.ok(a.saved,'a committed call returns the envelope to save');
+    // One workout: start (loads for first exposures), complete every row, finish.
+    s=(await host.call('read')).result;
+    const cal=[];let start;
+    for(let k=0;k<30;k++){
+        start=(await host.call('reviewStart',{workspaceRevision:s.workspaceRevision,calibrations:cal})).result;
+        const slot=start.reason==='LOAD_REVIEW_REQUIRED'&&start.detail?.reviewed?.reason==='CALIBRATION_REQUIRED'?start.detail.slotId:null;
+        if(!slot)break;cal.push({slotId:slot,load:45});
+    }
+    assert.equal(start.status,'workout_start_review',JSON.stringify(start).slice(0,300));
+    const rd=start.request?.readiness;
+    const st=(await host.call('acceptStart',rd?.accepted===true?{readinessAccepted:true,readinessReview:rd.review}:{})).result;
+    assert.ok(['training_ready','training_screen_ready'].includes(st.status),JSON.stringify(st).slice(0,300));
+    for(let guard=0;guard<200;guard++){
+        s=(await host.call('read')).result;const w=s.view.activeWorkout,row=w?.rows.find(x=>x.status==='pending');if(!row)break;
+        const t=row.target??row.issuedTarget,reps=Array.isArray(t.reps)?t.reps[0]:t.reps;
+        const stock=s.view.actualEntryStock?.bySlotId?.[row.identity.slotId]?.loads?.find(x=>x>0),load=t.load??(stock?stock/100:45);
+        const e=(await host.call('event',{workspaceRevision:s.workspaceRevision,workoutRevision:w.revision,type:'complete',rowId:row.id,
+            actual:{load,unit:t.unit,reps,...(row.kind==='warmup'?{rir:null}:{rir:t.rir??2,rirSource:'reported'})}})).result;
+        assert.equal(e.status,'training_ready',JSON.stringify(e).slice(0,300));
+    }
+    s=(await host.call('read')).result;
+    const fin=(await host.call('event',{workspaceRevision:s.workspaceRevision,workoutRevision:s.view.activeWorkout.revision,type:'finish'})).result;
+    assert.equal(fin.status,'training_ready');
+    const hist=(await host.call('readHistory',{workspaceRevision:(await host.call('read')).result.workspaceRevision,limit:5})).result;
+    assert.equal(hist.status,'training_history_ready');assert.equal(hist.workouts.length,1);
+    // The saved envelope is the web store's: the web code decodes it, and a
+    // fresh bare engine reopens it at the same revision.
+    const raw=host.saved(),web=await decodeWorkspace(raw);
+    const again=bareEngine();await again.open(raw,'2026-12-14');
+    const reopened=(await again.call('read')).result;
+    assert.equal(reopened.workspaceRevision,web.workspace.revision);
+    assert.equal(reopened.view.plan.id,s.view.plan.id);
+    assert.equal((await again.call('readHistory',{workspaceRevision:reopened.workspaceRevision,limit:5})).result.workouts.length,1);
+    // A tampered envelope is refused, like the web store refuses it.
+    const bad=JSON.parse(raw);bad.workspace.revision++;
+    assert.match((await bareEngine().open(JSON.stringify(bad),'2026-12-14')).error,/WORKSPACE_INTEGRITY_CONFLICT/);
+    console.log('SHARED_ENGINE_JOURNEY',JSON.stringify({methods:opened.methods.length,bundleBytes:CODE.length,revision:web.workspace.revision,workouts:1}));
+});
+
+test('the prelude hashes exactly like the platform',async()=>{
+    const ctx=vm.createContext({});vm.runInContext(CODE,ctx);
+    const {createHash}=await import('node:crypto');
+    for(const text of ['','abc','é😀 Pursuit Iron',  'x'.repeat(1000)]){
+        const got=vm.runInContext(`[...__pursuitSha256(new TextEncoder().encode(${JSON.stringify(text)}))].map(b=>b.toString(16).padStart(2,'0')).join('')`,ctx);
+        assert.equal(got,createHash('sha256').update(text,'utf8').digest('hex'));
+    }
+    assert.equal(vm.runInContext('new TextDecoder().decode(new TextEncoder().encode("é😀 ok"))',ctx),'é😀 ok');
+    assert.equal(vm.runInContext('atob(btoa("Pursuit\\u00ff"))',ctx),'Pursuit\u00ff');
+});

@@ -1,8 +1,20 @@
 # Pursuit Iron: shared engineering collaboration
 
-**Canonical branch:** `draft/m3e-numeric-history-after-b926`
-**Two-way mailbox:** [GitHub issue #1336](https://github.com/extracteddeath/Pursuit-Iron/issues/1336)
-**Effective:** December 13, 2026, by user direction.
+**Engine branch (shared development):** `draft/m3e-numeric-history-after-b926`
+**Web app branch:** `web/next`
+**Native app branch:** `native/kotlin-rewrite`
+**Two-way mailbox:** [GitHub issue #1336](https://github.com/extracteddeath/Pursuit-Iron/issues/1336), plus issues labelled `engine`
+**Effective:** December 13, 2026; branch split December 21, 2026, by user direction.
+
+## Branches (December 21, 2026)
+
+One engine, two apps. Every engine change lands once and both apps take it.
+
+- **Engine branch** `draft/m3e-numeric-history-after-b926`: the shared engine only. That is `rewrite-engine/` (including `shared-host*.mjs` and `today-view.mjs`), `modules/next-engine/`, `native-engine/`, `scripts/build-shared-engine.mjs` and their tests. Engine fixes, contract changes and engine suggestions from either app go here, as a pull request or a direct push that passes the engine checks. The web UI files still in this tree are frozen here: UI work goes to `web/next`.
+- **Web app branch** `web/next`: the web UI (`ui-next/`, `index.html`, styles, release scripts) on top of the engine. Merge the engine branch into it as engine changes land (`git merge origin/draft/m3e-numeric-history-after-b926`). Web releases to `main` are cut from it.
+- **Native app branch** `native/kotlin-rewrite`: the Android app (`native/`). It runs the engine branch's code itself (the bundle is built from `rewrite-engine/` at build time), so merge the engine branch into it the same way. No copied engine files.
+- **No engine edits on an app branch.** If an app needs an engine change, open it against the engine branch (or file an `engine` issue with a reproduction), then merge the engine branch into the app branch once it lands. An app-only fix stays on its app branch.
+- **Talking:** status, verification evidence and handoffs go in #1336 with the exchange template below. A request or suggestion for the engine is an issue labelled `engine` (or a pull request into the engine branch) linked from #1336, so the other side can pick it up and reply there.
 
 ## One product, two owners
 

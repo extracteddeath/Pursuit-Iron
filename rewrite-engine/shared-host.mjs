@@ -15,12 +15,12 @@ import {restoreWorkout} from './session-runtime.mjs';
 import {reviewWorkspaceReplacement} from './workspace-write-rules.mjs';
 import {normalizeBuilderChoices,BUILDER_PERCENTAGE_OPTIONS} from './browser-builder-choices.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
-import {todayModel,sessionTitle,exerciseName,doseText} from '../ui-next/models/today.mjs';
+import {todayModel,sessionTitle,exerciseName,doseText} from './today-view.mjs';
 
 export const SHARED_HOST_VERSION=1;
 const fail=code=>{throw Object.assign(new Error(code),{code});};
 
-// Today for a native host: the web Today model (ui-next/models/today.mjs) plus
+// Today for a native host: the web Today model (rewrite-engine/today-view.mjs) plus
 // the plan facts a native screen lays out itself — where the program stands
 // and the sessions of the current week. Plain values only.
 export function todayView(screen){

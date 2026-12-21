@@ -540,6 +540,20 @@ export async function reviewInitialTransferProgramming(storage,options={}){
                     exerciseId:typeof r.detail?.exerciseId==='string'?r.detail.exerciseId.slice(0,160):null,
                     blockers:Array.isArray(r.detail?.blockers)?r.detail.blockers.filter(x=>typeof x==='string'&&/^[A-Z][A-Z0-9_]+$/.test(x)).slice(0,30):[]
                 }}:{}),
+                // Which saved row could not be represented, in controlled
+                // fields only: plan prescription values, never logged data.
+                ...(r.reason==='LEGACY_CONTEXT_NOT_REPRESENTABLE'?{contextIssue:(()=>{
+                    const d=r.detail??{},reps=a=>Array.isArray(a)&&a.length===2&&a.every(Number.isSafeInteger)?[a[0],a[1]]:null;
+                    const saved=reps(d.context?.reps),catalog=reps(d.practicalReps);
+                    return {week:Number.isSafeInteger(d.week)?d.week:null,
+                        exerciseId:typeof d.exerciseId==='string'?d.exerciseId.slice(0,160):null,
+                        phase:typeof d.context?.phase==='string'?d.context.phase.slice(0,40):null,
+                        role:typeof d.role==='string'?d.role.slice(0,40):null,
+                        method:typeof d.context?.method==='string'?d.context.method.slice(0,40):null,
+                        savedReps:saved,catalogReps:catalog,
+                        cause:d.contextValid===false?'progression_context':d.loadingMode==='bodyweight'&&d.context?.method!=='ladder'?'bodyweight_method':
+                            saved&&catalog&&saved[1]>catalog[1]?'reps_above_catalog':saved&&catalog&&saved[0]<catalog[0]?'reps_below_catalog':'other'};
+                })()}:{}),
                 ...(['LEGACY_TECHNIQUE_CONTRACT_UNRESOLVED','LEGACY_TECHNIQUE_CANDIDATE_UNRESOLVED'].includes(r.reason)?{techniqueIssue:{
                     week:Number.isSafeInteger(r.detail?.week)?r.detail.week:null,
                     slot:typeof r.detail?.slot==='string'?r.detail.slot.slice(0,160):null,

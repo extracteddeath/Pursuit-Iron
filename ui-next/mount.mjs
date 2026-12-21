@@ -11,7 +11,7 @@ export {uiNextEnabled,setUiNextEnabled} from '../rewrite-engine/ui-choice.mjs';
 
 export function ensureKitStyles(doc=globalThis.document){
     if(!doc||doc.querySelector('link[data-ui-next-kit]'))return;
-    for(const f of ['./fonts/roboto-flex.css','./kit.css','./palettes.css']){
+    for(const f of ['./fonts/roboto-flex.css','./fonts/android-fonts.css','./kit.css','./palettes.css']){
         const l=doc.createElement('link');l.rel='stylesheet';l.href=new URL(f,import.meta.url).href;l.dataset.uiNextKit=f;doc.head.append(l);
     }
 }

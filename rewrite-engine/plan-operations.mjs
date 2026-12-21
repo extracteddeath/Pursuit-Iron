@@ -82,11 +82,11 @@ function validFutureBlockIntent(v){
         fields.every(k=>Object.hasOwn(futureIntentFields,k)&&Object.hasOwn(v.before,k)&&
             validFutureValue(k,v.proposed[k])&&validFutureValue(k,v.before[k],true)&&!sameFutureValue(k,v.before[k],v.proposed[k]));
 }
-const operations=new Set(['create_program','create_cycle','import_shared_week','import_shared_cycle','optimize','refresh','restart','duplicate','restart_archived','create_continuous','advance_continuous','advance_legacy_queued_round','configure_continuous','configure_coach_proposal_size','configure_coach_minor_auto','migrate_continuous','configure_calendar','reschedule_calendar','configure_peak_event','configure_training_max','rebind_percentage_equipment','recalibrate_percentage','renew_531_wave','swap_exercise','resolve_volume_experiment','remove_planned_deload','edit_exercise_pair','reorder_exercises','edit_program_rest','edit_program_prescription','edit_program_batch','reset_program_prescription','edit_program_topology','configure_workout_reviews','rename_program','manage_library_disposition','configure_future_intent','advance_future_intent','advance_future_topology','configure_phase_strategy']);
+const operations=new Set(['create_program','create_cycle','import_shared_week','import_shared_cycle','optimize','refresh','restart','duplicate','restart_archived','create_continuous','advance_continuous','advance_legacy_queued_round','configure_continuous','configure_coach_proposal_size','configure_coach_minor_auto','migrate_continuous','configure_calendar','reschedule_calendar','configure_peak_event','configure_training_max','rebind_percentage_equipment','recalibrate_percentage','renew_531_wave','swap_exercise','resolve_volume_experiment','remove_planned_deload','edit_exercise_pair','reorder_exercises','edit_program_rest','edit_program_prescription','edit_program_batch','edit_program_scheme','reset_program_prescription','edit_program_topology','configure_workout_reviews','rename_program','manage_library_disposition','configure_future_intent','advance_future_intent','advance_future_topology','configure_phase_strategy']);
 const edits=new Set(['optimize','refresh','swap_exercise']);
 const continuousUpdates=new Set(['advance_continuous','configure_continuous','configure_coach_proposal_size','configure_coach_minor_auto','migrate_continuous']);
 const calendarUpdates=new Set(['configure_calendar','reschedule_calendar']);
-const updates=new Set([...edits,...continuousUpdates,...calendarUpdates,'advance_legacy_queued_round','configure_peak_event','configure_training_max','rebind_percentage_equipment','recalibrate_percentage','renew_531_wave','resolve_volume_experiment','remove_planned_deload','edit_exercise_pair','reorder_exercises','edit_program_rest','edit_program_prescription','edit_program_batch','reset_program_prescription','edit_program_topology','configure_workout_reviews','rename_program','manage_library_disposition','configure_future_intent','advance_future_intent','advance_future_topology','configure_phase_strategy']);
+const updates=new Set([...edits,...continuousUpdates,...calendarUpdates,'advance_legacy_queued_round','configure_peak_event','configure_training_max','rebind_percentage_equipment','recalibrate_percentage','renew_531_wave','resolve_volume_experiment','remove_planned_deload','edit_exercise_pair','reorder_exercises','edit_program_rest','edit_program_prescription','edit_program_batch','edit_program_scheme','reset_program_prescription','edit_program_topology','configure_workout_reviews','rename_program','manage_library_disposition','configure_future_intent','advance_future_intent','advance_future_topology','configure_phase_strategy']);
 const copies=new Set(['restart','duplicate','restart_archived']);
 const locked=new Set(['issued','completed']);
 // Display-name changes are metadata, but the historical recipe hash
@@ -1368,6 +1368,161 @@ export function programRestEditable(week,session,e,catalog,plan=null){
 // reviewed operation and application boundary on a detached snapshot.
 // Intermediate snapshots are never persisted; a failure rejects all edits.
 // No implicit repair, reordering, automatic acceptance or partial saving.
+// One lift's percentage scheme (the Android "Progression engine" sheet).
+// The saved automatic recipe gains (or loses) this lift's scheme anchor on
+// its day for every unissued block whose phase can load it. The unissued
+// suffix is then reconstructed with every other lift retained exactly, so
+// only this lift's rows change; the usual dose, audit and recipe checks
+// apply (a scheme with fewer sets than planned is a dose reduction and is
+// refused). Applying re-reviews this request and must match exactly.
+async function reviewProgramScheme(workspace,request,source){
+    const q=request.schemeEdit,eq=(x,y)=>x===undefined||y===undefined?x===y:same(x,y);
+    const {validBuilderPercentage,builderPercentageOption}=await import('./browser-builder-choices.mjs');
+    const {compilePercentagePrescription,SCHEME_REST_SECONDS}=await import('./percentage-prescription.mjs');
+    const option=q?.percentage?builderPercentageOption(q.percentage):null;
+    if(workspace.activeWorkout||source.continuous||source.customCatalogSnapshots||source.archivedBlocks?.length||
+        source.futureBlockIntent||source.peakEvent||source.weeks.at(-1)?.renewedTopologyDecision||request.targetPolicyVersion!==source.policyVersion||
+        !q||Object.keys(q).sort().join(',')!=='dayId,exerciseId,percentage'||!key(q.dayId)||!key(q.exerciseId)||
+        (q.percentage!==null&&(!validBuilderPercentage(q.percentage)||!option||option.group))||
+        !Array.isArray(request.catalog)||!request.catalog.length||
+        Object.keys(request).sort().join(',')!=='catalog,expectedPlanRevision,expectedWorkspaceRevision,operation,schemeEdit,sourcePlanId,targetPolicyVersion')
+        return fail('EXACT_PROGRAM_SCHEME_SCOPE_REQUIRED');
+    const saved=await restoreSavedConstruction(source,request.catalog);
+    if(saved.status!=='saved_construction_ready'||saved.construction.kind!=='automatic'||!same(saved.construction.input.catalog,request.catalog))
+        return fail('EXACT_PROGRAM_SCHEME_RECIPE_REQUIRED');
+    const planned=new Set(source.weeks.filter(w=>w.status==='planned').map(w=>w.blockId));
+    const construction=structuredClone(saved.construction),changed=new Set();
+    for(const phase of construction.input.phases??[]){
+        if(!planned.has(phase.id)||!Array.isArray(phase.anchors))continue;
+        if(option&&Array.from({length:phase.weeks},(_,i)=>compilePercentagePrescription({...q.percentage,blockId:phase.id,
+            week:i+1,weeks:phase.weeks,phase:phase.phase})).some(x=>!x))continue;
+        const i=phase.anchors.findIndex(a=>a.exerciseId===q.exerciseId&&a.dayId===q.dayId);
+        if(!option){
+            if(i>=0&&phase.anchors[i].percentage!==undefined){
+                delete phase.anchors[i].percentage;delete phase.anchors[i].restSeconds;
+                // Back to the lift's own dose from before the scheme, when the
+                // program still shows one.
+                const prior=source.weeks.flatMap(w=>w.sessions.filter(s=>s.dayId===q.dayId).flatMap(s=>s.exercises))
+                    .filter(e=>e.exerciseId===q.exerciseId&&!e.prescription?.percentageProtocol).at(-1);
+                if(int(prior?.sets,1,8))phase.anchors[i].sets=prior.sets;
+                changed.add(phase.id);
+            }
+            continue;
+        }
+        if(i>=0&&eq(phase.anchors[i].percentage,q.percentage)&&phase.anchors[i].sets===option.sets)continue;
+        const a={...(i>=0?phase.anchors[i]:{dayId:q.dayId,exerciseId:q.exerciseId}),sets:option.sets,role:option.role,percentage:structuredClone(q.percentage)};
+        delete a.exposure;delete a.restSeconds;
+        // The scheme's own rest (GVT 90 s, nSuns 150 s) where it is shorter.
+        if(SCHEME_REST_SECONDS[q.percentage.scheme]<(option.role==='primary_strength'?240:180))a.restSeconds=SCHEME_REST_SECONDS[q.percentage.scheme];
+        if(i>=0)phase.anchors[i]=a;else phase.anchors.push(a);
+        changed.add(phase.id);
+    }
+    if(!changed.size)return fail(option?'PROGRAM_SCHEME_BLOCK_UNAVAILABLE':'PROGRAM_SCHEME_NOT_SET');
+    const first=source.weeks.findIndex(w=>w.status==='planned'&&changed.has(w.blockId));
+    const suffix=source.weeks.slice(first);
+    if(first<0||suffix.some(w=>w.status!=='planned'))return fail('UNISSUED_PROGRAM_SCHEME_SCOPE_REQUIRED');
+    const target=(dayId,e)=>dayId===q.dayId&&e.exerciseId===q.exerciseId;
+    // First try keeping every other row exactly. When the scheme needs more
+    // time than the day has (nSuns, GVT, Madcow), or when it is cleared, that
+    // day's accessories go back to the constructor. When the week's muscle
+    // minimums then can't be met on that day alone, every day's accessories
+    // go back so the displaced work moves to other days. Strength rows and
+    // logged weeks always stay exactly as they are.
+    const tiers=option?['exact','day','week']:['day','week'];
+    let result;
+    // Clearing a scheme gives back the session length an earlier scheme
+    // added to that day (the program's own minutes), when it still fits.
+    const own=source.preferences?.minutes*60,cleared=construction.input.days?.find(d=>d.id===q.dayId);
+    if(!option&&int(own,600,14400)&&cleared?.maximumSeconds>own){
+        const restored=structuredClone(construction);
+        restored.input.days.find(d=>d.id===q.dayId).maximumSeconds=own;
+        for(const wide of tiers){
+            const r=await programSchemeAttempt(workspace,request,source,{q,option,construction:restored,first,suffix,target,eq,wide,
+                extraDiff:[{kind:'program_scheme_time',dayId:q.dayId,fromMinutes:cleared.maximumSeconds/60,toMinutes:own/60}]});
+            if(r.status==='operation_review'||r.reason!=='PROGRAM_SCHEME_RECONSTRUCTION_UNRESOLVED')return r;
+        }
+    }
+    for(const wide of tiers){
+        result=await programSchemeAttempt(workspace,request,source,{q,option,construction,first,suffix,target,eq,wide});
+        if(result.status==='operation_review'||result.reason!=='PROGRAM_SCHEME_RECONSTRUCTION_UNRESOLVED')return result;
+    }
+    // A full week has no room for a long scheme (nSuns is nine sets): that
+    // day runs longer by the time the scheme adds, rounded up to five
+    // minutes and at most fifteen, and the review says so.
+    const before=source.weeks.find(w=>w.id===suffix[0].id)?.sessions.find(s=>s.dayId===q.dayId)?.exercises.find(e=>e.exerciseId===q.exerciseId);
+    const day=construction.input.days?.find(d=>d.id===q.dayId);
+    if(option&&before&&int(day?.maximumSeconds,600,14400)){
+        const rest=SCHEME_REST_SECONDS[q.percentage.scheme]<(option.role==='primary_strength'?240:180)?SCHEME_REST_SECONDS[q.percentage.scheme]:(option.role==='primary_strength'?240:180);
+        const added=option.sets*(rest+before.activeSeconds)-before.sets*(before.prescription.restSeconds+before.activeSeconds);
+        // The displaced accessories need room too, so the day grows in
+        // five-minute steps until the week fits.
+        for(let extra=Math.max(300,Math.ceil(added/300)*300);added>0&&extra<=900;extra+=300){
+            const longer=structuredClone(construction);
+            longer.input.days.find(d=>d.id===q.dayId).maximumSeconds+=extra;
+            for(const wide of ['day','week']){
+                const r=await programSchemeAttempt(workspace,request,source,{q,option,construction:longer,first,suffix,target,eq,wide,
+                    extraDiff:[{kind:'program_scheme_time',dayId:q.dayId,fromMinutes:day.maximumSeconds/60,toMinutes:(day.maximumSeconds+extra)/60}]});
+                if(r.status==='operation_review')return r;
+            }
+        }
+    }
+    return result;
+}
+async function programSchemeAttempt(workspace,request,source,{q,option,construction,first,suffix,target,eq,wide,extraDiff=[]}){
+    const accessory=e=>!e.prescription?.role?.endsWith('_strength');
+    const released=(dayId,e)=>target(dayId,e)||wide==='day'&&dayId===q.dayId&&accessory(e)||wide==='week'&&accessory(e);
+    // Retain every other lift exactly while the constructor places this one.
+    // The lift itself is released from retention (a strength role is
+    // otherwise always retained) so the constructor issues it from the anchor.
+    const exact=structuredClone(source);
+    for(const w of exact.weeks.slice(first)){
+        w.protectedSlotIds=[...new Set([...w.protectedSlotIds,...w.sessions.flatMap(s=>s.exercises.filter(e=>!released(s.dayId,e)).map(e=>e.slotId))])].sort(order);
+        for(const s of w.sessions)for(const e of s.exercises)if(released(s.dayId,e)){
+            w.protectedSlotIds=w.protectedSlotIds.filter(id=>id!==e.slotId);
+            if(e.prescription.role.endsWith('_strength'))e.prescription.role='hypertrophy_compound';
+            if(e.prescription.progressionSelection?.source==='manual')e.prescription.progressionSelection={...e.prescription.progressionSelection,source:'auto'};
+            delete e.protected;delete e.userOwned;delete e.prescription.owner;delete e.prescription.ownership;
+        }
+    }
+    const rebuilt=await reviewPlanOperation({...workspace,plans:workspace.plans.map(p=>p.id===exact.id?exact:p)},
+        {operation:'optimize',expectedWorkspaceRevision:workspace.revision,sourcePlanId:exact.id,expectedPlanRevision:exact.revision,
+            targetPolicyVersion:exact.policyVersion,construction:structuredClone(construction),scopeWeekIds:suffix.map(w=>w.id),retentionMode:'constructive',recordConstructionRecipe:true});
+    if(rebuilt.status!=='operation_review')
+        return fail('PROGRAM_SCHEME_RECONSTRUCTION_UNRESOLVED',{reason:rebuilt.reason??rebuilt.status,detail:rebuilt.detail??null});
+    const next=structuredClone(rebuilt.proposal.plan),diff=[];
+    for(const w of next.weeks){
+        const old=source.weeks.find(x=>x.id===w.id);
+        if(!old)return fail('PROGRAM_SCHEME_WEEK_SCOPE_CHANGED');
+        w.protectedSlotIds=structuredClone(old.protectedSlotIds);
+        if(!suffix.some(x=>x.id===w.id)){if(!same(w,old))return fail('PROGRAM_SCHEME_OUTSIDE_SCOPE_CHANGED',{week:w.id});continue;}
+        const a=bySlot(old),b=bySlot(w);
+        if(!a||!b)return fail('PROGRAM_SCHEME_ROWS_UNRESOLVED',{week:w.id});
+        for(const [slotId,row] of a){
+            if(target(row.dayId,row.exercise))continue;
+            if(released(row.dayId,row.exercise)){
+                if(!eq(row,b.get(slotId)))diff.push({kind:'program_scheme_day',weekId:w.id,dayId:row.dayId,slotId,exerciseId:row.exercise.exerciseId,
+                    from:row.exercise.sets,to:b.get(slotId)?.exercise.sets??0});
+                continue;
+            }
+            if(!eq(row,b.get(slotId)))return fail('PROGRAM_SCHEME_OTHER_LIFTS_CHANGED',{week:w.id,slotId});
+        }
+        for(const [slotId,row] of b){
+            if(!target(row.dayId,row.exercise))continue;
+            const before=a.get(slotId)?.exercise??[...a.values()].find(x=>target(x.dayId,x.exercise))?.exercise;
+            if(!eq(before,row.exercise))diff.push({kind:'program_scheme',weekId:w.id,dayId:row.dayId,slotId,exerciseId:q.exerciseId,
+                from:{sets:before?.sets??0,scheme:before?.prescription.percentageProtocol?.scheme??null,method:before?.prescription.progressionMethod??null},
+                to:{sets:row.exercise.sets,scheme:row.exercise.prescription.percentageProtocol?.scheme??null,method:row.exercise.prescription.progressionMethod}});
+        }
+        // Time the lift frees may be filled by the constructor; every
+        // existing lift stays exactly as it was, so dose can only grow.
+        for(const [slotId,row] of b)if(!target(row.dayId,row.exercise)&&!a.has(slotId))
+            diff.push({kind:'program_scheme_added',weekId:w.id,dayId:row.dayId,slotId,exerciseId:row.exercise.exerciseId,sets:row.exercise.sets});
+    }
+    if(!diff.length)return fail('PROGRAM_SCHEME_UNCHANGED');
+    diff.push(...structuredClone(extraDiff));
+    if(!validateWorkspace({...workspace,plans:workspace.plans.map(p=>p.id===source.id?next:p)}))return fail('INVALID_PROGRAM_SCHEME_WORKSPACE');
+    return envelopeReview(workspace,request,source,next,diff,suffix.map(w=>w.id),{schemeEditRequest:structuredClone(request),recipeUpdated:true});
+}
 async function reviewProgramBatch(workspace,request,source){
     const q=request.batchEdits;
     if(workspace.activeWorkout||source.continuous||source.archivedBlocks?.length||
@@ -3965,6 +4120,7 @@ async function reviewPlanOperationOnce(workspace,request,{futureSequentialEligib
         if(op==='manage_library_disposition')return reviewLibraryDisposition(workspace,request,source);
         if(source?.libraryDisposition!==undefined)return fail('PROGRAM_NOT_IN_ACTIVE_LIBRARY');
         if(op==='edit_program_batch')return reviewProgramBatch(workspace,request,source);
+        if(op==='edit_program_scheme')return reviewProgramScheme(workspace,request,source);
         if(op==='reset_program_prescription')return reviewProgramPrescriptionReset(workspace,request,source);
         if(op==='edit_program_topology')return reviewProgramTopologyEdit(workspace,request,source);
         const recordedTopology=source?.constructionRecipe?.input?.reviewedTopologyEdits;
@@ -5601,6 +5757,10 @@ export async function applyPlanOperation(workspace,review,approval){
                 const rebuilt=await reviewPlanOperation(workspace,p.transition?.prescriptionResetRequest);
                 if(rebuilt.status!=='operation_review'||rebuilt.approvalFingerprint!==review.approvalFingerprint)
                     return fail('PROGRAM_RESET_REVIEW_CHANGED');
+            }else if(p.operation==='edit_program_scheme'){
+                const rebuilt=await reviewPlanOperation(workspace,p.transition?.schemeEditRequest);
+                if(rebuilt.status!=='operation_review'||rebuilt.approvalFingerprint!==review.approvalFingerprint)
+                    return fail('PROGRAM_SCHEME_REVIEW_CHANGED');
             }else if(p.operation==='edit_program_batch'){
                 const rebuilt=await reviewPlanOperation(workspace,p.transition?.batchEditRequest);
                 if(rebuilt.status!=='operation_review'||rebuilt.approvalFingerprint!==review.approvalFingerprint)

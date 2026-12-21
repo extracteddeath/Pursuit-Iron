@@ -6,10 +6,17 @@
 import {createElement as h,Fragment,useState,useEffect} from 'react';
 import {Icon,Scroll,Sheet,Segmented} from '../kit.js';
 import {todayModel,phaseTitle} from '../models/today.mjs';
+import {readPendingProgression,writePendingProgression} from '../models/progression-sheet.mjs';
+import {ProgressionSheet} from './progression-sheet.js';
+import {OutlineButton} from '../kit.js';
 
 const LENGTHS=[{value:null,label:'Full'},{value:45,label:'45 m'},{value:30,label:'30 m'},{value:20,label:'20 m'}];
 
-export function TodayScreen({session,screen,onStart,onResume,onPlan,onSearch,onCoach,onQuick}){
+export function TodayScreen({session,screen,onStart,onResume,onPlan,onSearch,onCoach,onQuick,onRefresh,toast}){
+    // A progression change chosen during a workout waits here until it ends.
+    const [pending,setPending]=useState(readPendingProgression),[prog,setProg]=useState(false);
+    useEffect(()=>{const f=()=>setPending(readPendingProgression());addEventListener('pi:pending-progression',f);return ()=>removeEventListener('pi:pending-progression',f);},[]);
+    const pendingReady=!!pending&&!screen?.selectionLocked&&!screen?.view?.activeWorkout&&!screen?.freestyleView?.activeWorkout&&pending.planId===screen?.view?.plan?.id;
     const [readiness,setReadiness]=useState(null);
     const rev=screen?.workspaceRevision,pid=screen?.selectedPlanId,pr=screen?.view?.planRevision,
         sid=screen?.view?.calendar?.next?.id,date=screen?.view?.calendar?.today,
@@ -46,6 +53,10 @@ export function TodayScreen({session,screen,onStart,onResume,onPlan,onSearch,onC
                 h('button',{type:'button',className:'nx-round','aria-label':'Search',onClick:onSearch},h(Icon,{name:'search',size:20})),
                 h('button',{type:'button',className:'nx-coach','aria-label':'Open Coach',onClick:onCoach},h(Icon,{name:'star',size:20}),screen?.view?.plan?.continuous?'Auto Coach':'Coach'))),
         h(Scroll,null,
+            pendingReady&&h('div',{className:'nx-note','data-tone':'pc','data-pending-progression':''},
+                h('div',{className:'head'},h(Icon,{name:'trend',size:18}),h('span',{className:'emph t'},'Progression change ready')),
+                h('div',{className:'body'},pending.label+'. You chose this during your workout; review it to apply it to your upcoming sessions.'),
+                h('div',{className:'row'},h(OutlineButton,{onClick:()=>setProg(pending)},'Review'),h(OutlineButton,{onClick:()=>writePendingProgression(null)},'Discard'))),
             m.state==='select'&&h('section',{className:'nx-hero'},h('div',{className:'in'},
                 h('h2',{className:'disp'},'Choose a program'),h('div',{className:'dose'},'Pick which saved program Today should follow.'),
                 h('div',{className:'acts'},h('button',{type:'button',className:'go emph',onClick:onPlan},'Open programs')))),
@@ -63,7 +74,7 @@ export function TodayScreen({session,screen,onStart,onResume,onPlan,onSearch,onC
                         h('div',{className:'acts'},
                             h('button',{type:'button',className:'go emph',onClick:()=>onStart(null),disabled:m.state!=='start','data-today-primary':'start'},
                                 h(Icon,{name:'play',size:22}),m.primary),
-                            h('button',{type:'button',className:'more','aria-label':'Session options: shorten',onClick:()=>setMenu(true)},h(Icon,{name:'more',size:22}))),
+                            h('button',{type:'button',className:'more','aria-label':'Session options: shorten',onClick:()=>setMenu(true)},h(Icon,{name:'down',size:22}))),
                         h('div',{className:'foot'},'Equipment and working sets are reviewed before you begin.')),
                     m.state==='resume'&&h('div',{className:'acts'},h('button',{type:'button',className:'go emph',onClick:onResume,'data-today-primary':'resume'},
                         h(Icon,{name:'play',size:22}),m.primary)),
@@ -99,6 +110,8 @@ export function TodayScreen({session,screen,onStart,onResume,onPlan,onSearch,onC
                 h('div',{className:'ic'},h(Icon,{name:'bolt',size:22})),
                 h('div',{style:{flex:1,minWidth:0}},h('div',{className:'emph t'},'Quick workout'),h('div',{className:'d'},'Pick lifts or a routine and go. Your plan stays put.')),
                 h(Icon,{name:'chev',size:20}))),
+        prog&&h(ProgressionSheet,{session,screen,dayId:prog.dayId,exerciseId:prog.exerciseId,inWorkout:false,
+            current:null,initial:prog,onClose:()=>setProg(false),onApplied:()=>onRefresh?.(),toast}),
         menu&&h(Sheet,{title:'Today\'s session',onClose:()=>setMenu(false)},
             h('div',null,
                 h('div',{className:'ov',style:{marginBottom:8}},'Short on time?'),

@@ -1,7 +1,7 @@
 import {validFutureExerciseIntents,constrainFutureExerciseVisits} from './future-exercise-intent.mjs';
 import {automaticSplitMatches,validPhulBlock,validPhatBlock,validMainLiftWaveBlock,validTexasBlock,validBeginnerWaveBlock,TIERED_WAVE_SCHEMES,validTieredWaveBlock,validGzclpBlock,validStrengthFullBlock,validSbdBlock,validAcademyPrepBlock,FULL_BODY_PATTERN_ROTATION,ALTERNATING_UPPER_LOWER,alternatingUpperLowerDays} from './automatic-topologies.mjs';
 import {reviewConstrainedSession} from './constrained-session-policy.mjs';
-import {compilePercentagePrescription} from './percentage-prescription.mjs';
+import {compilePercentagePrescription,SCHEME_REST_SECONDS} from './percentage-prescription.mjs';
 import {allocateAutomaticExposures} from './automatic-exposures.mjs';
 import {catalogExerciseEligible} from './catalog-contract.mjs';
 import {planCycle} from './phase-policy.mjs';
@@ -398,7 +398,7 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
     }
     for(const a of phase.anchors){
         const ex=byId.get(a?.exerciseId),day=byDay.get(a?.dayId);
-        if(!ex||!day||!int(a.sets,1,a.percentage===undefined?8:20)||!usable(ex,day)||!id(ex.movementFamily))
+        if(!ex||!day||a.restSeconds!==undefined&&a.percentage===undefined||!int(a.sets,1,a.percentage===undefined?8:20)||!usable(ex,day)||!id(ex.movementFamily))
             return fail('REQUIRED_LIFT_UNAVAILABLE',a);
         const role=a.role??'primary_strength';
         if(!['primary_strength','secondary_strength'].includes(role))return fail('INVALID_ANCHOR_ROLE',a);
@@ -419,6 +419,10 @@ export function automaticVisits(input,phase,{compactRearDeltFallback=false,compa
             if(protocols.some(p=>!p||p.rows.length!==a.sets||p.rows.some(t=>t.reps<ex.practicalReps[0]||t.reps>ex.practicalReps[1])))
                 return fail('PERCENTAGE_ANCHOR_DOSE_OR_REP_CONFLICT',a);
             row.percentage={scheme:spec.scheme,tier:spec.tier??'t1',...(spec.dayType!==undefined?{dayType:spec.dayType}:{}),...(spec.stage!==undefined?{stage:spec.stage}:{})};
+            if(a.restSeconds!==undefined){
+                if(a.restSeconds!==SCHEME_REST_SECONDS[spec.scheme]||a.restSeconds>=row.restSeconds)return fail('PERCENTAGE_ANCHOR_REST_CONFLICT',a);
+                row.restSeconds=row.schemeRestSeconds=a.restSeconds;
+            }
             delete row.strengthStyle;delete row.strengthExperience;
         }
         if(exact.has(row.id)||anchorGroups.has(group))return fail('CONFLICTING_REQUIRED_LIFTS',a);

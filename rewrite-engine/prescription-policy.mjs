@@ -1,4 +1,4 @@
-import {compilePercentagePrescription} from './percentage-prescription.mjs';
+import {compilePercentagePrescription,SCHEME_REST_SECONDS} from './percentage-prescription.mjs';
 import {compileStrengthCurve} from './strength-intensity-curve.mjs';
 import {compileTopBackoff} from './strength-scheme.mjs';
 import {compileRepFlex} from './rep-flex.mjs';
@@ -344,7 +344,9 @@ export function realizePrescriptionRows(policy,phase,week,weeks,rows,catalog,blo
                 return {status:'unresolved',reason:'REVIEWED_REST_PROTOCOL_CONFLICT',optionId:row.optionId};
             prescription=reviewedAccessoryRest(prescription,visit.reviewedRestSeconds);
         }
-        if(!prescription||prescription.restSeconds!==visit.restSeconds)
+        const schemeRest=visit.percentage!==undefined&&visit.schemeRestSeconds!==undefined?visit.schemeRestSeconds:null;
+        if(!prescription||(schemeRest??prescription.restSeconds)!==visit.restSeconds||
+            schemeRest!==null&&(schemeRest!==SCHEME_REST_SECONDS[visit.percentage.scheme]||schemeRest>=prescription.restSeconds))
             return {status:'unresolved',reason:'PRESCRIPTION_OR_TIME_MISMATCH',optionId:row.optionId};
         if(visit.progressionSelection!==undefined){
             const selection=visit.progressionSelection;
@@ -368,6 +370,7 @@ export function realizePrescriptionRows(policy,phase,week,weeks,rows,catalog,blo
                 p.rows.some(t=>t.reps<ex.practicalReps[0]||t.reps>ex.practicalReps[1]))
                 return {status:'unresolved',reason:'PERCENTAGE_PRESCRIPTION_CONFLICT',optionId:row.optionId};
             prescription.percentageProtocol=p;
+            if(schemeRest!==null)prescription.restSeconds=schemeRest;
             prescription.progressionMethod='percentage';
             prescription.progressionSelection={status:'method_selected',method:'percentage',source:'manual',reason:'AUTHORED_PERCENTAGE_PROTOCOL'};
             prescription.reps=[Math.min(...p.rows.map(t=>t.reps)),Math.max(...p.rows.map(t=>t.reps))];

@@ -4240,7 +4240,7 @@ function HistoryPanel({history,busy,onPage,onReview,review,onAccept,onCancel,onN
             h('details',{'data-history-equipment-identifiers':true},h(UiSummary,{variant:'inline-disclosure'},'Recorded equipment IDs'),h('p',{className:'wpb-rewrite-support','data-history-equipment-ids':true},raw)));
     };
     const historyTarget=(row,t)=>physicalTarget(row.identity.exerciseId,t);
-    const historyPosition=row=>row.manualSupplementalSet?'Added set '+row.position:row.kind==='extension'?(row.techniqueType==='drop_set'?'Drop':row.techniqueType==='lengthened_partials'?'Lengthened partials':row.techniqueType==='myo_reps'?'Myo':label(row.techniqueType)||'Extension')+' stage '+row.stage:(row.position??row.kind);
+    const historyPosition=row=>row.manualSupplementalSet?'Added set '+row.position:row.kind==='extension'?(row.techniqueType==='drop_set'?'Drop':row.techniqueType==='lengthened_partials'?'Lengthened partials':row.techniqueType==='myo_reps'?'Myo':row.techniqueType==='rest_pause'?'Rest-pause':label(row.techniqueType)||'Extension')+' stage '+row.stage:(row.position??row.kind);
     const showMatchingRows=event=>{
         const control=event.currentTarget,card=control.closest('[data-history-workout]'),details=card?.querySelector('[data-history-recorded-rows]');
         const requested=control.dataset.historyInspectRow;

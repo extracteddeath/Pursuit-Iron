@@ -1,5 +1,5 @@
 /* Pursuit Iron 4.0 — M234 production release. */
-const CACHE="pursuit-iron-production-v4-0-0-m234-candidate-selection-b1115-rb6e4abaf35dab6d8";
+const CACHE="pursuit-iron-production-v4-0-0-m234-candidate-selection-b1116-r29db0624bf0ac3ea";
 const PURSUIT_CACHE=/^pursuit-iron-(?:next-(?:beta|only|lab)|production)-/;
 const SHELL=[
   "./app.css",
@@ -633,6 +633,13 @@ const SHELL=[
   "./ui-next/boards/YouTablet.css",
   "./ui-next/boards/YouTablet.js",
   "./ui-next/boards/runtime.js",
+  "./ui-next/fonts/android-fonts.css",
+  "./ui-next/fonts/barlow-condensed-latin-500-normal.woff2",
+  "./ui-next/fonts/barlow-condensed-latin-600-normal.woff2",
+  "./ui-next/fonts/barlow-condensed-latin-700-normal.woff2",
+  "./ui-next/fonts/barlow-condensed-latin-800-normal.woff2",
+  "./ui-next/fonts/jetbrains-mono-latin-wght-normal.woff2",
+  "./ui-next/fonts/plus-jakarta-sans-latin-wght-normal.woff2",
   "./ui-next/fonts/roboto-flex-latin-ext-standard-normal.woff2",
   "./ui-next/fonts/roboto-flex-latin-standard-normal.woff2",
   "./ui-next/fonts/roboto-flex.css",
@@ -648,6 +655,7 @@ const SHELL=[
   "./ui-next/models/plan-undo.mjs",
   "./ui-next/models/prep.mjs",
   "./ui-next/models/program-editor-draft.mjs",
+  "./ui-next/models/progression-sheet.mjs",
   "./ui-next/models/recap-history.mjs",
   "./ui-next/models/recap-volume.mjs",
   "./ui-next/models/strength-lifts.mjs",
@@ -661,10 +669,12 @@ const SHELL=[
   "./ui-next/screens/builder-equipment.js",
   "./ui-next/screens/cycle-editor.js",
   "./ui-next/screens/cycle.js",
+  "./ui-next/screens/hold-timer.js",
   "./ui-next/screens/library.js",
   "./ui-next/screens/peak.js",
   "./ui-next/screens/prep.js",
   "./ui-next/screens/program-editor.js",
+  "./ui-next/screens/progression-sheet.js",
   "./ui-next/screens/share.js",
   "./ui-next/screens/strength.js",
   "./ui-next/screens/themes.js",

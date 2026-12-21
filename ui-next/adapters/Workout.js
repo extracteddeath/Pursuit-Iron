@@ -6,7 +6,10 @@
 // saveExerciseNote, saveWorkoutNote, saveWorkoutFeedback.
 // Values the board needs that the engine does not provide yet are listed in
 // ui-next/ENGINE-HANDOFF.md and are either left out (gated) or shown empty.
+import {createElement as h} from 'react';
 import {Adapter} from '../board.js';
+import {ProgressionSheet} from '../screens/progression-sheet.js';
+import {HoldTimer,HOLD_EXERCISES} from '../screens/hold-timer.js';
 import {workoutPlatePreview} from '../models/workout-plate-preview.mjs';
 import {EXERCISES} from '../../modules/next-engine/exercise-db.js';
 import {reviewRemainingWorkingLoad} from '../../rewrite-engine/session-runtime.mjs';
@@ -30,7 +33,7 @@ const HURT_ACTS=[['Keep going','Logged only. This lift stays as planned.','monit
     ['Stop this lift','The remaining sets are skipped, not failed.','skip']];
 const LOAD_WHY={INJURY_LOAD_REQUIRES_REDUCE_REPORT_NOT_STOP_OR_STRUCTURED:'only for a “fewer sets”-level report on an ordinary lift',INJURY_LOAD_REQUIRES_UNCHANGED_LOWER_PENDING_WORK:'the remaining sets were already changed',
     INJURY_LOAD_MUST_BE_BELOW_LAST_ACTUAL:'it must be below your last set',INJURY_LOAD_REQUIRES_REGISTERED_ORDINARY_WORKOUT:'not available in this kind of workout'};
-const AMP_NAME={drop_set:'Drop set',myo_reps:'Myo reps',lengthened_partials:'Lengthened partials'};
+const AMP_NAME={drop_set:'Drop set',myo_reps:'Myo reps',lengthened_partials:'Lengthened partials',rest_pause:'Rest-pause'};
 const ADVICE_WHY={suggest_load_reduction:'The last two matching sets missed the rep range at the planned effort.',suggest_rep_cap:'Your previous matching set supports fewer reps at the planned effort.',
     REPEATED_SAME_LOAD_HARD_MISSES:'The last two matching sets were harder than planned.'};
 const pctOf=(st,slot)=>st.calPct?.[slot]??90;
@@ -403,7 +406,7 @@ export class WorkoutAdapter extends Adapter{
         const hideWarm=warmN>0&&warmDone&&!st.warmOpen&&!(selIdx>=0&&warm(ex.rows[selIdx]));
         let workNo=0;
         const calR=this.calRow(ex);
-        const labels=ex.rows.map(r=>r===calR?'C':r.kind==='warmup'?'W':r.kind==='extension'?'E':String(++workNo));
+        const labels=ex.rows.map(r=>r===calR?'C':r.kind==='warmup'?'W':r.kind==='extension'?({rest_pause:'RP',drop_set:'D',myo_reps:'M',lengthened_partials:'LP'}[r.techniqueType]??'E'):String(++workNo));
         const rangeTxt=(r)=>{const t=r.target??r.issuedTarget,rr=ex.range&&working(r)&&['double','dynamic','ladder'].includes(ex.method)?ex.range:null;
             return (rr?(rr[0]===rr[1]?rr[0]:rr[0]+'–'+rr[1]):(Array.isArray(t.reps)?t.reps.join('–'):t.reps))+' @ '+num(t.load);};
         const lastOf=r=>ex.prev[r.id]?.actual??null;
@@ -449,7 +452,7 @@ export class WorkoutAdapter extends Adapter{
         };
         const effortOf=(row,d)=>{
             if(warm(row))return {hint:'Warm-up · no estimate',hintFg:'var(--osv)',hintW:500};
-            if(row.kind==='extension')return {hint:'Extends your last working set · stop if technique breaks down',hintFg:'var(--osv)',hintW:500};
+            if(row.kind==='extension')return {hint:row.techniqueType==='rest_pause'?'Rest-pause cluster · same weight after ~15 s · stop if technique breaks down':'Extends your last working set · stop if technique breaks down',hintFg:'var(--osv)',hintW:500};
             const t=row.target??row.issuedTarget,plan=t.rir,planTxt=Number.isInteger(plan)?' · plan '+plan:'';
             const w=Number(d.w),r=Number(d.r);
             if(!(w>0)||!(r>0))return {hint:'No estimate · enter load and reps'+planTxt,hintFg:'var(--osv)',hintW:500};
@@ -555,7 +558,7 @@ export class WorkoutAdapter extends Adapter{
             theme:'',grip:st.gripOn?'grip':'',wide,narrow:!wide,rootW:'100%',rootH:'100%',restX:wide?'max(12px, calc(50% - 390px))':'12px',
             mainMax:wide?'780px':'100%',mainTop:wide?'28px':'10px',footPad:wide?'12px 24px 16px':'10px 12px 18px',
             shX:wide?'calc(50% - 300px)':'0',shB:wide?'40px':'0',shR:wide?'28px':'28px 28px 0 0',shMax:wide?'720px':'760px',
-            title,ex:{n:ex.n,bar:ex.bar,db:ex.db&&!(nextRow&&this.draft(nextRow).w==='')},unit,step:stepTxt,wLbl:'Weight · '+unit,
+            title,ex:{n:ex.n,bar:ex.bar,db:ex.db&&!(nextRow&&this.draft(nextRow).w==='')},unit,step:stepTxt,wLbl:'Weight · '+unit,repsLbl:HOLD_EXERCISES.has(ex.exerciseId)?'Sec':'Reps',
             elapsed:fmt(elapsedS),paused:!!paused,timerAria:paused?'Resume workout timer':'Pause workout timer',
             toggleTimer:()=>void this.ev(paused?'resume_workout_duration':'pause_workout_duration').then(r=>this.fail(r,'Timer unchanged')),
             pos:pos+1,total:list.length,doneAll,workAll,sessWave:wv(358,frac),sideWave:wv(272,frac),
@@ -951,7 +954,7 @@ export class WorkoutAdapter extends Adapter{
             shWhy:sh==='why',shProg:false,shExMenu:false,shPlat:false,shHurt:sh==='hurt',shSwap:sh==='swap',shInfo:false,shHist:false,
             openEx:()=>sk('ex',{exTab:'today',whyOpen:false,skipConfirm:false,ret:null}),openHistQ:()=>sk('ex',{exTab:'hist',whyOpen:false,ret:null}),
             openFinish:()=>sk('fin'),openNotes:()=>sk('notes',{ret:sh==='ex'?'ex':null}),openLeave:()=>sk('leave'),openAdd:()=>sk('add'),
-            openSwap:()=>void this.openSwap(ex),openProg:()=>sk('why',{ret:sh==='ex'?'ex':null}),
+            openSwap:()=>void this.openSwap(ex),openProg:()=>this.setState({sheet:null,prog:{slotId:ex.slotId}}),
             exTabs:[['today','Today'],['hist','History'],['about','About']].map(([k,t])=>{const on=(st.exTab||'today')===k;return {t,on:on?'true':'false',bar:on?'56px':'0px',go:()=>this.setState({exTab:k})};}),
             tabToday:(st.exTab||'today')==='today',tabHist:st.exTab==='hist',tabAbout:st.exTab==='about',
             whyOpen:!!st.whyOpen,whyAria:st.whyOpen?'true':'false',whyRot:st.whyOpen?'90deg':'0deg',toggleWhy:()=>this.setState({whyOpen:!st.whyOpen}),
@@ -1031,7 +1034,7 @@ export class WorkoutAdapter extends Adapter{
                 ...(()=>{const w=ex.rows.filter(r=>r.kind==='working');const last=w.at(-1);
                     if(!last||last.status!=='performed'||ex.rows.some(r=>r.kind==='extension')||!(last.actual?.rir!=null&&last.actual.rir<=2))return [];
                     const role=ex.iss?.role;
-                    return [['drop_set','D','Drop set','Lighter weight right after your last set'],...(role==='hypertrophy_isolation'?[['myo_reps','M','Myo reps','Short mini-sets after your last set']]:[]),
+                    return [['drop_set','D','Drop set','Lighter weight right after your last set'],['rest_pause','RP','Rest-pause','Two short clusters at the same weight, ~15 s apart'],...(role==='hypertrophy_isolation'?[['myo_reps','M','Myo reps','Short mini-sets after your last set']]:[]),
                         ['lengthened_partials','P','Lengthened partials','Stretched-range reps to finish']].map(([t,k,n,d])=>({k,t:n,d:d+' · within 30 s',tint:'var(--sch)',tfg:'var(--os)',pick:()=>void this.openAmp(ex,t)}));})()],
             ssSuggest:false
         };
@@ -1042,6 +1045,20 @@ export class WorkoutAdapter extends Adapter{
         const r=await this.run(()=>this.session.saveExerciseNote({workspaceRevision:this.screen.workspaceRevision,exerciseId:ex.exerciseId,
             ...(p?{noteId:p.id,noteRevision:p.revision,action:text?'edit':'delete'}:{action:'create'}),text,pinned:true}));
         if(r?.status&&/unresolved|refus|error/.test(r.status))this.fail(r,'Note not saved');else this.snack(text?'Pinned for '+ex.n:'Note removed');
+    }
+    // Android "Progression engine" sheet for the current lift. Plan edits are
+    // locked during a workout, so a choice waits until it ends (Today).
+    overlay(){
+        const a=this.active,p=this.state.prog;if(!a)return null;
+        if(!p){
+            // Timed hold: the current lift is a hold, so its reps are seconds.
+            const list=this.model(),ex=list[Math.min(list.length-1,Math.max(0,this.state.pos??0))];
+            const row=ex&&HOLD_EXERCISES.has(ex.exerciseId)&&!this.state.sheet?ex.rows.find(r=>r.status==='pending'):null;
+            return row?h(HoldTimer,{key:row.id,name:ex.n,target:row.target?.reps,onDone:sec=>this.setDraft(row,{r:String(sec)})}):null;
+        }
+        const ex=this.model().find(e=>e.slotId===p.slotId);if(!ex)return null;
+        return h(ProgressionSheet,{session:this.session,screen:this.screen,dayId:a.issuance.dayId,exerciseId:ex.exerciseId,current:ex.method,inWorkout:true,
+            onClose:()=>this.setState({prog:null}),toast:m=>this.snack(m)});
     }
     emptyVals(){return {cal:{on:false},ampShow:false,amp:{},pairs:[],inj:false,deadOn:false,deadMsg:'',deadHide:()=>this.setState({deadMsg:''}),saveBanner:false,recoverBanner:false,
         alts:[],areas:[],sevs:[],acts:[],scopes:[],prList:[],prs:'0',celebrate:'Workout saved',celebrateSub:''};}

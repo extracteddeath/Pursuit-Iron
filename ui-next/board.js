@@ -18,7 +18,7 @@ const modules=new Map();
 // Screens rebuilt by hand to the Android app's layouts (ui-next/layouts/).
 // They take the same adapter values as the board they replace, on phone and
 // tablet alike (render gets $wide).
-export const LAYOUTS=new Set(['You','Progress','Exercises']);
+export const LAYOUTS=new Set(['You','Progress','Exercises','Gyms']);
 const layoutOf=name=>{const base=String(name).replace(/Tablet$/,'');return LAYOUTS.has(base)?base:null;};
 export function loadBoard(name){
     const layout=layoutOf(name);

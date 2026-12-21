@@ -5,7 +5,7 @@
   "build": 1120,
   "engineVersion": "0.65.27",
   "candidateStatus": "verification_enforced_by_ci",
-  "runtimeAggregate": "537851e61e59b618a1fe951c1f8dc1a641398a79fc0e05da1fa01bfce08f6988",
+  "runtimeAggregate": "65ddffdba031fbb624a96a52074110f03b523d1c9afbb2f793160e40041d4c49",
   "runtimeFiles": {
     "modules/app-storage-ownership.js": "cad831c840c30b02c4db41b1b7f261f98fa89608089396a4732dd96dbfee624b",
     "modules/auto-coach-surfaces.js": "09f7bc61ca2dfd00d42c342abf260dc61a5a9f5b5fa15d8477ce3787695a8b6b",
@@ -176,7 +176,7 @@
     "rewrite-engine/amplifier-history.mjs": "eafecba5fe8facd602dab4bca5ded096ee588fd99fba1ca6d4ce347cbdafbad7",
     "rewrite-engine/amplifier-progression.mjs": "de6aaee04e77de38e528ef60fe41f0134060345303a271609e544bf5cc09d81a",
     "rewrite-engine/archived-restart.mjs": "803d6b67e9fd6cea0f2d1798e603331d82fdc2fa73093a058d3805e60a95fe39",
-    "rewrite-engine/automatic-engine-upgrade.mjs": "7ea0b6ca7548b6e1ab25e63a910b762b1d5466bb817fa402183cb4a9e14f870a",
+    "rewrite-engine/automatic-engine-upgrade.mjs": "b7677bd4015c239a85e02df898c26cdc9e409284027d62899922adac613fd0da",
     "rewrite-engine/automatic-exposures.mjs": "7947c848e03f77e0949fd87e109074b7ea56d547ff058e22f52d0b1d5a02b315",
     "rewrite-engine/automatic-intent.mjs": "920c4855ad5f52860e8b372e95c2b95092e2451abd5942bff6949d59efa22ee5",
     "rewrite-engine/automatic-techniques.mjs": "4f69c9b7cbd1d8972a288e3b8c9ce9a94a272f84e656920a482147fbbd28b384",
@@ -550,8 +550,8 @@
   "uiFiles": {
     "modules/App.js": "d09642dc1d8cc35a96ec34388bb731eb952bb5f906f767d62c9017c422b9d2ae",
     "index.html": "4cd32bc597d8698746516e0ae86c4f8f74e65c81100081bc755dbf0505c9a70c",
-    "sw.js": "9ca9b088a21cd8c24cb8c77a8c5326a48174a6d4d059d980c7e479c44b239b12",
-    "BUILD_PROFILE.json": "51c8e1146de6b6860f1d9e0742f9a4eed0ce49ca3884ca7af02545a5c7bf8ed9",
+    "sw.js": "64c3d4e8ce5831b8cf86614bd2a87f3e8b8087d82c63e738425960d18d6eca74",
+    "BUILD_PROFILE.json": "bcf060eaa524e8bdb91977cbdef667b6e38fe1d8114a8ce8dcbe17c294019164",
     "CHANGELOG.md": "891f99076f8c4fd2d90ee3d0c4101045da1b2c4a6b9400a91b785e59d01e37a5",
     "app.css": "4a1d3b5e2c15eb29b6d5714f06aee0625f5869a3471e7daff0641a3948536699",
     "modules/rewrite-training.css": "ae306cd003a8d5b37c39d8ce61f1da10b61ccef3ec058325f7cf4e060d1b4cdb",
@@ -561,6 +561,6 @@
   "sourceFilesStatus": "JavaScript modules are the maintained production source. Runtime and UI hashes certify this release; historical source provenance is retained in git.",
   "runtimeAggregateAlgorithm": "sha256(sorted path:sha256 newline records)",
   "runtimeHotfix": "Reuse catalog and loading snapshots only within one canonical history analysis; retain independent inventory outputs and refresh coaching for complete factual inputs and elapsed recovery time.",
-  "cache": "pursuit-iron-production-v4-0-0-m234-candidate-selection-b1120-r3c98309411cd2317",
+  "cache": "pursuit-iron-production-v4-0-0-m234-candidate-selection-b1120-r15562c08b4a4d91a",
   "uiMilestone": "Build 1120 · Engine upgrade carries saved ranges outside the catalog window"
 }

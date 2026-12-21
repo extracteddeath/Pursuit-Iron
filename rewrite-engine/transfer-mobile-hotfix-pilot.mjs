@@ -3,6 +3,9 @@ import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
 import {resolve,extname,sep} from 'node:path';
 import puppeteer from 'puppeteer-core';
+// B1114 makes the new design the default. These pilots cover the classic
+// replacement screens, which stay one switch away.
+const classicScreens=async page=>{await page.evaluateOnNewDocument(()=>{try{localStorage.setItem('pi:ui-next','0');}catch{}});return page;};
 
 const root=resolve('.');
 const verifyStartup=true;
@@ -47,7 +50,7 @@ try{
     // Use a separate context: the later replacement-only coverage fixture
     // must never execute the incumbent RootApp.
     if(verifyStartup){
-        const context=await browser.createBrowserContext(),page=await context.newPage();
+        const context=await browser.createBrowserContext(),page=await classicScreens(await context.newPage());
         try{
             await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
             const origin='http://127.0.0.1:'+server.address().port;
@@ -158,7 +161,7 @@ try{
     // Render the actual replacement Program editor in an isolated origin
     // using IndexedDB and the normal revision-bound screen adapter.
     {
-        const context=await browser.createBrowserContext(),page=await context.newPage();
+        const context=await browser.createBrowserContext(),page=await classicScreens(await context.newPage());
         try{
             await page.setViewport({width:393,height:852,deviceScaleFactor:2,isMobile:true,hasTouch:true});
             await page.goto('http://127.0.0.1:'+server.address().port+'/',{waitUntil:'load'});

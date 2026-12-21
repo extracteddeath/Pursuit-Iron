@@ -16,20 +16,33 @@ const server=http.createServer((req,res)=>{const n=new URL(req.url,'http://x').p
     res.setHeader('Content-Type',mime[path.extname(f)]||'application/octet-stream');res.setHeader('Cache-Control','no-store');res.end(fs.readFileSync(f));});
 await new Promise(done=>server.listen(0,'127.0.0.1',done));
 const origin='http://127.0.0.1:'+server.address().port;
-const {blob}=automaticUpgradeLibrary();
+const {blob,quick}=automaticUpgradeLibrary();
 const raw=JSON.stringify(blob);
+// Only a hidden quick workout: nothing can become an active plan, so the
+// automatic upgrade refuses and the original app must say so.
+const refusedRaw=JSON.stringify({...blob,saved:[quick],cycles:[],history:[],pinnedId:null});
 let browser;
 try{
     browser=await puppeteer.launch({executablePath:process.env.CHROME_BIN||'/usr/bin/google-chrome',headless:true,args:['--no-sandbox','--disable-dev-shm-usage']});
-    for(const mode of ['force','default']){
+    for(const mode of ['force','default','refused']){
         const context=await browser.createBrowserContext();
         const page=await context.newPage(),errors=[];
         page.on('pageerror',e=>errors.push(e.message));
         await page.setBypassServiceWorker(true);
         await page.setViewport({width:393,height:844,deviceScaleFactor:1,isMobile:true,hasTouch:true});
         await page.evaluateOnNewDocument((s,m)=>{if(!sessionStorage.getItem('auto-seeded')){sessionStorage.setItem('auto-seeded','1');
-            localStorage.setItem('wpb:v1',s);if(m==='force')localStorage.setItem('pi:auto-engine-upgrade-mode','force');}},raw,mode);
+            localStorage.setItem('wpb:v1',s);if(m!=='default')localStorage.setItem('pi:auto-engine-upgrade-mode','force');}},mode==='refused'?refusedRaw:raw,mode);
         await page.goto(origin+'/',{waitUntil:'load'});
+        if(mode==='refused'){
+            await page.waitForSelector('[data-testid="automatic-upgrade-refused"]',{visible:true,timeout:90000});
+            const banner=await page.$eval('[data-testid="automatic-upgrade-refused"]',el=>el.innerText);
+            assert.match(banner,/still on the original engine/);
+            assert.match(banner,/Your plans and history are unchanged/);
+            assert.equal(await page.evaluate(()=>localStorage.getItem('wpb:engine-authority-v1')),null);
+            assert.deepEqual(errors,[],'no page errors');
+            console.log('AUTO_UPGRADE_REFUSAL_SHOWN',JSON.stringify(banner.slice(0,200)));
+            await context.close();continue;
+        }
         if(mode==='default'){
             // Automation without the request keeps the original start, which
             // the existing original-screen checks depend on.

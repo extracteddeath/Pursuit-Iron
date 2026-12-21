@@ -84,3 +84,14 @@ test('a refusal is remembered for the exact original data only',async()=>{
     assert.equal(busy.reason,'APP_STORAGE_BUSY');
     assert.equal(await automaticUpgradeAttempted(storage),false);
 });
+
+test('a refusal names each saved plan that stopped the upgrade',async()=>{
+    const {describeAutomaticRefusal}=await import('./automatic-engine-upgrade.mjs');
+    assert.deepEqual(describeAutomaticRefusal({status:'automatic_upgrade_refused',reason:'SOURCE_PROGRAMMING_UNRESOLVED',
+        detail:[{kind:'cycle',name:'SekuFit Cycle',reason:'LEGACY_PAIR_CONTRACT_UNRESOLVED',detail:'LEGACY_SEQUENTIAL_PAIR_REQUIRES_SUPPORTED_ORDINARY_ROWS',week:9}]}),
+        ['SekuFit Cycle: legacy pair contract unresolved (legacy sequential pair requires supported ordinary rows) in week 9']);
+    assert.deepEqual(describeAutomaticRefusal({status:'automatic_upgrade_refused',reason:'AUTOMATIC_UPGRADE_ALREADY_ATTEMPTED',
+        detail:{reason:'SOURCE_NEEDS_MANUAL_REVIEW',detail:[{kind:'program',name:'Power',issues:['PROGRAM_ENGINE_OR_CONTINUOUS_MODE_REQUIRES_REVIEW']}]}}),
+        ['Power: program engine or continuous mode requires review']);
+    assert.deepEqual(describeAutomaticRefusal({status:'automatic_upgrade_refused',reason:'APP_STORAGE_BUSY'}),['app storage busy']);
+});

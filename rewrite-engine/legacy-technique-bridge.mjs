@@ -8,9 +8,19 @@ const fail=reason=>({status:'legacy_technique_unresolved',reason});
 // A single existing straight set can be an optional extension base on
 // archived restart only; fresh automatic selection remains multi-set.
 // Never invent or remove straight working sets to migrate the technique.
+const LEGACY_TECHNIQUE_SECONDS={myo_reps:75,drop_set:60,lengthened_partials:45};
 export function reviewLegacyTechnique(row,{mode,exercise,phase,experience,rir,pairMigrationMode}={}){
     if(!row.technique&&!row.sourceTechnique)return {status:'legacy_technique_ready',protocol:null};
     const old=row.sourceTechnique,type=old?.type;
+    // B1115: the athlete's choice. A saved amplifier (myo reps, drop set,
+    // partials) is not copied into the plan: the sets, reps and method carry
+    // over, and the engine decides when an amplifier applies. The original
+    // is kept in the archive and in the review's changes.
+    if(mode==='engine_managed'){
+        if(!old||!Object.hasOwn(LEGACY_TECHNIQUE_SECONDS,type))return fail('LEGACY_TECHNIQUE_TYPE_UNRESOLVED');
+        return {status:'legacy_technique_ready',protocol:null,engineManaged:true,original:structuredClone(old),
+            originalCue:structuredClone(row.technique??null),legacySeconds:LEGACY_TECHNIQUE_SECONDS[type],rewriteSeconds:0};
+    }
     if(mode!=='reviewed_replacement'||!old||old.appliesTo!=='last_set'||
         !['myo_reps','drop_set','lengthened_partials'].includes(type)||
         // Method-only ownership is orthogonal to the reviewed extension.
@@ -25,7 +35,7 @@ export function reviewLegacyTechnique(row,{mode,exercise,phase,experience,rir,pa
             progressionStyle:row.progressionStyle,rir,exerciseId:row.exerciseId,role:row.role,phase}};
     const next=compileTechnique(exercise,row.role,phase,experience,type);
     if(next.status!=='technique_compiled')return fail(next.reason);
-    const legacySeconds={myo_reps:75,drop_set:60,lengthened_partials:45}[type];
+    const legacySeconds=LEGACY_TECHNIQUE_SECONDS[type];
     return {status:'legacy_technique_ready',protocol:next.proposal,
         original:structuredClone(old),originalCue:structuredClone(row.technique),
         legacySeconds,rewriteSeconds:next.proposal.extraSeconds,conditionalOnActualRir:2};

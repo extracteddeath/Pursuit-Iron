@@ -14362,7 +14362,7 @@ function automaticUpgradeText(r){
     const names=list.map(x=>x?.name).filter(Boolean);
     const why={
         SOURCE_NEEDS_MANUAL_REVIEW:(names.length?names.slice(0,3).join(", ")+(names.length>3?" and "+(names.length-3)+" more":"")+(names.length===1?" needs":" need"):"Some saved plans need")+" choices the app can't make on its own.",
-        SOURCE_PROGRAMMING_UNRESOLVED:(list.length||1)+" saved "+((list.length||1)===1?"plan":"plans")+" couldn't be rebuilt on the new engine automatically.",
+        SOURCE_PROGRAMMING_UNRESOLVED:(names.length?names.slice(0,3).join(", ")+(names.length>3?" and "+(names.length-3)+" more":""):(list.length||1)+" saved "+((list.length||1)===1?"plan":"plans"))+" couldn't be rebuilt on the new engine automatically.",
         ACTIVE_LEGACY_WORKOUT_REQUIRES_RESOLUTION:"A workout is in progress. Finish or discard it, then reopen the app.",
         APP_STORAGE_BUSY:"The app is open in another tab or window. Close it, then reopen the app.",
         NO_TRAINING_PLAN_TO_ACTIVATE:"No saved plan could become your active plan on the new engine."

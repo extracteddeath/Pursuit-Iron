@@ -41,6 +41,16 @@ try{
             assert.equal(await page.evaluate(()=>localStorage.getItem('wpb:engine-authority-v1')),null);
             assert.deepEqual(errors,[],'no page errors');
             console.log('AUTO_UPGRADE_REFUSAL_SHOWN',JSON.stringify(banner.slice(0,200)));
+            // Review the upgrade opens the transfer page with the one-tap
+            // automatic upgrade, which names what stops it.
+            await page.$$eval('[data-testid="automatic-upgrade-refused"] button',bs=>bs.at(-1).click());
+            await page.waitForSelector('[data-automatic-transfer] button',{visible:true,timeout:90000});
+            await page.$eval('[data-automatic-transfer] button',b=>b.click());
+            await page.waitForSelector('[data-automatic-transfer-refusal] li',{visible:true,timeout:120000});
+            const why=await page.$eval('[data-automatic-transfer-refusal]',el=>el.innerText);
+            assert.equal(await page.evaluate(()=>localStorage.getItem('wpb:engine-authority-v1')),null);
+            assert.deepEqual(errors,[],'no page errors on the transfer page');
+            console.log('AUTO_UPGRADE_MANUAL_REFUSAL_NAMED',JSON.stringify(why.slice(0,200)));
             await context.close();continue;
         }
         if(mode==='default'){

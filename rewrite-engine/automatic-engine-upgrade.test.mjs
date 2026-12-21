@@ -76,6 +76,12 @@ test('a refusal is remembered for the exact original data only',async()=>{
     // The original app shows the first refusal's reason, not the repeat.
     assert.deepEqual(again.detail,{reason:'FIXTURE_REFUSAL',detail:null});
     assert.deepEqual(rememberedUpgradeRefusal(storage),{reason:'FIXTURE_REFUSAL',detail:null});
+    // A refusal remembered by an older carry-over policy gets one new attempt.
+    const remembered=JSON.parse(storage.data.get(AUTOMATIC_UPGRADE_KEY));
+    storage.data.set(AUTOMATIC_UPGRADE_KEY,JSON.stringify({...remembered,policy:undefined}));
+    assert.equal(await automaticUpgradeAttempted(storage),false,'a pre-policy refusal is retried');
+    storage.data.set(AUTOMATIC_UPGRADE_KEY,JSON.stringify(remembered));
+    assert.equal(await automaticUpgradeAttempted(storage),true);
     // Changed data gets a new attempt; a busy lease is never remembered.
     storage.data.set('wpb:v1',JSON.stringify({...blob,savedAt:2000}));
     assert.equal(await automaticUpgradeAttempted(storage),false);

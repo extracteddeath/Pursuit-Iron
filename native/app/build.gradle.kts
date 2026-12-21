@@ -38,6 +38,16 @@ val buildSharedEngine = tasks.register<BuildSharedEngine>("buildSharedEngine") {
 androidComponents {
   onVariants { variant -> variant.sources.assets?.addGeneratedSourceDirectory(buildSharedEngine, BuildSharedEngine::outputDir) }
 }
+tasks.withType<Test>().configureEach {
+  dependsOn(buildSharedEngine)
+  systemProperty("pursuit.engine.bundle", layout.buildDirectory.file("generated/sharedEngine/pursuit-engine.js").get().asFile.absolutePath)
+  maxHeapSize = "2g"
+  testLogging {
+    events("passed", "failed")
+    exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+    showStandardStreams = true
+  }
+}
 
 android {
   namespace = "io.github.extracteddeath.pursuitiron"
@@ -105,6 +115,8 @@ dependencies {
   implementation(libs.kotlinx.serialization.json)
 
   testImplementation(libs.junit)
+  // Runs the real engine bundle in GraalJS through the same bridge (EngineBuilderTest).
+  testImplementation(testFixtures(project(":engine-js")))
 
   debugImplementation(libs.androidx.compose.ui.tooling)
 }

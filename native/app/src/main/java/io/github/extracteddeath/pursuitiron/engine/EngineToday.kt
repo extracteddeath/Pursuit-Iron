@@ -3,8 +3,8 @@
 // Today on the shared engine. When the engine's workspace holds a program,
 // the Today screen shows the engine's program, week, next session and this
 // week's days (iron.shared.TodayView, built by the web app's own Today model)
-// in place of the preview state. Without a program in the engine, Today is
-// unchanged. Only what Today draws is replaced; the workout logger keeps its
+// in place of the preview state, for a native program linked to the engine
+// plan (PursuitUiState.enginePlans). Otherwise Today is unchanged. Only what Today draws is replaced; the workout logger keeps its
 // own state until it moves onto the engine.
 package io.github.extracteddeath.pursuitiron.engine
 
@@ -22,6 +22,8 @@ private val WEEKDAY = mapOf(1 to "Mon", 2 to "Tue", 3 to "Wed", 4 to "Thu", 5 to
 /** The state Today draws: the engine's when it holds a program, otherwise this one. */
 fun PursuitUiState.withEngineToday(today: TodayView?): PursuitUiState {
   val program = today?.program ?: return this
+  // Only for a program built in the engine and still the one the engine has selected.
+  if (program.planId == null || enginePlans[activeProgramId] != program.planId) return this
   val shown = activeProgram.copy(
     id = "engine_${program.planId ?: "plan"}",
     name = program.name,

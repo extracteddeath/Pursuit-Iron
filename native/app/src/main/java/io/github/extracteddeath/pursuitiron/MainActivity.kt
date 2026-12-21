@@ -1115,7 +1115,7 @@ private fun MainTabHost(
                 val engineToday by viewModel.engineToday.collectAsStateWithLifecycle()
                 TodayScreen(
                     uiState = uiState.withEngineToday(engineToday),
-                    onStartWorkout = { viewModel.openOverlay(ActiveOverlay.WorkoutLogger) },
+                    onStartWorkout = { viewModel.startWorkoutFromToday(engineToday) },
                     onOpenSearch = { viewModel.openOverlay(ActiveOverlay.Search) },
                     onOpenCoach = { viewModel.openOverlay(ActiveOverlay.Coach) },
                     onOpenCoachReview = { viewModel.openOverlay(ActiveOverlay.CoachReview) },

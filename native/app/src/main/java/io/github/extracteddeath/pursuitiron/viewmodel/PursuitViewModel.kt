@@ -8,6 +8,8 @@
 
 package io.github.extracteddeath.pursuitiron.viewmodel
 
+import io.github.extracteddeath.pursuitiron.engine.withEngineToday
+import iron.shared.createPlan
 import iron.shared.today
 import io.github.extracteddeath.pursuitiron.model.CUSTOM_MAX_MAX_MINUTES
 
@@ -162,6 +164,9 @@ data class PursuitUiState(
     // Programs, Cycles & Templates
     val savedPrograms: List<TrainingProgram> = listOf(ProgramCatalog.initialDefaultProgram()),
     val activeProgramId: String = "pursuit_default",
+    // Programs that also exist in the shared engine: native program id → engine
+    // plan id. Today draws the engine's program only for a linked program.
+    val enginePlans: Map<String, String> = emptyMap(),
     val builderDraft: BuilderDraft = BuilderDraft(),
     val showProgramSwitcherSheet: Boolean = false,
     val templateFilterGoal: TrainingGoal? = null,
@@ -551,6 +556,35 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
             runCatching { io.github.extracteddeath.pursuitiron.engine.EngineHost.get(getApplication()).today() }
                 .onSuccess { _engineToday.value = it }
         }
+    }
+
+    // Builds the same program in the shared engine from the builder's choices
+    // and links it to the native program, so Today shows the engine's program.
+    // A split or day count the engine doesn't have leaves the program unlinked.
+    private fun linkEngineProgram(programId: String, draft: BuilderDraft) {
+        val choices = io.github.extracteddeath.pursuitiron.engine.EngineBuilder.choices(draft, _uiState.value.userProfile.experience) ?: return
+        viewModelScope.launch(Dispatchers.Default) {
+            runCatching {
+                val engine = io.github.extracteddeath.pursuitiron.engine.EngineHost.get(getApplication())
+                if (engine.createPlan(choices) == "transaction_committed") engine.today() else null
+            }.onSuccess { today ->
+                val planId = today?.program?.planId ?: return@onSuccess
+                _uiState.update { it.copy(enginePlans = it.enginePlans + (programId to planId)) }
+                _engineToday.value = today
+            }
+        }
+    }
+
+    /**
+     * Start from Today. For a program linked to the engine, the logger opens on
+     * the engine's next session (its exercises, sets and reps); loads are entered
+     * in the logger until it reads them from the engine.
+     */
+    fun startWorkoutFromToday(today: iron.shared.TodayView?) {
+        val state = _uiState.value
+        val shown = state.withEngineToday(today)
+        if (shown !== state) _uiState.update { it.copy(workoutTitle = shown.workoutTitle, workoutExercises = shown.workoutExercises, activeExerciseIndex = 0, activeSetIndex = 0) }
+        openOverlay(ActiveOverlay.WorkoutLogger)
     }
 
     private var clockJob: Job? = null
@@ -963,6 +997,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
                 activeTab = AppTab.Plan,
             )
         }
+        linkEngineProgram(generated.id, draft)
         postNotice("Created & activated ${generated.name}", "Undo") {
             _uiState.update { it.copy(savedPrograms = prevPrograms) }
             switchProgram(prevActiveId)
@@ -1004,6 +1039,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
                 activeTab = AppTab.Plan,
             )
         }
+        linkEngineProgram(generated.id, draft)
         postNotice("Activated ${tpl.name}", "Undo") {
             _uiState.update { it.copy(savedPrograms = prevPrograms) }
             switchProgram(prevActiveId)

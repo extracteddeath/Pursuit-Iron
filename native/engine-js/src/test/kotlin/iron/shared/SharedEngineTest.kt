@@ -15,13 +15,6 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-class MemoryStore : EnvelopeStore {
-  var saved: String? = null
-  var writes = 0
-  override fun read() = saved
-  override fun write(envelope: String) { saved = envelope; writes++ }
-}
-
 class SharedEngineTest {
   private val bundle = File(System.getProperty("pursuit.engine.bundle")).readText()
 

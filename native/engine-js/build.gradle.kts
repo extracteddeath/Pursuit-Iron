@@ -6,6 +6,7 @@
 // bundle in GraalJS, so a broken bridge fails the native build.
 plugins {
   alias(libs.plugins.kotlin.jvm)
+  `java-test-fixtures`
 }
 
 kotlin {
@@ -16,8 +17,10 @@ dependencies {
   implementation(libs.kotlinx.coroutines.core)
   implementation(libs.kotlinx.serialization.json)
   testImplementation(libs.junit)
-  testImplementation(libs.graal.polyglot)
-  testImplementation(libs.graal.js)
+  // GraalRuntime and MemoryStore are test fixtures, so :app's tests can run the
+  // real bundle through the same bridge.
+  testFixturesApi(libs.graal.polyglot)
+  testFixturesApi(libs.graal.js)
 }
 
 // The bundle is built from the repository's engine sources, never copied.

@@ -177,12 +177,14 @@ export async function reviewLegacyMigrationCandidate(capture,current,request={})
                     // Any other saved range outside the catalog window carries over as
                     // its overlap with that window (saved 5–9 against 6–10 → 6–9): every
                     // rep target stays inside what the lifter saved, and the change is
-                    // listed in the review. Rows whose reps belong to another contract
-                    // (percentage, saved advanced progression, effort profile, authored
-                    // technique) keep refusing, as does a range with no overlap.
+                    // listed in the review. A saved per-set effort profile is compiled
+                    // from the RIR range, set count and role only, never the reps, so it
+                    // carries over unchanged beside the fitted range. Rows whose reps
+                    // belong to another contract (percentage, saved advanced progression,
+                    // authored technique) keep refusing, as does a range with no overlap.
                     const catalogWindow=ex.practicalReps;
                     const fittedReps=outside&&!rangeException&&request.repRangeMigrationMode==='reviewed_preservation'&&
-                        !pct&&!advanced.context&&!effort.profile&&!technique.protocol&&Array.isArray(catalogWindow)&&
+                        !pct&&!advanced.context&&!technique.protocol&&Array.isArray(catalogWindow)&&
                         Math.max(row.reps[0],catalogWindow[0])<=Math.min(row.reps[1],catalogWindow[1])?
                         [Math.max(row.reps[0],catalogWindow[0]),Math.min(row.reps[1],catalogWindow[1])]:null;
                     const plannedReps=fittedReps??row.reps;

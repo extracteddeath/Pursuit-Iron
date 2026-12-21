@@ -7,42 +7,39 @@ package io.github.extracteddeath.pursuitiron.ui.theme
 
 import androidx.compose.material3.Typography
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
-import io.github.extracteddeath.pursuitiron.R
 
-val BarlowCondensedFamily = FontFamily(
-    Font(R.font.barlow_condensed, FontWeight.Normal),
-    Font(R.font.barlow_condensed, FontWeight.Medium),
-    Font(R.font.barlow_condensed, FontWeight.SemiBold),
-    Font(R.font.barlow_condensed, FontWeight.Bold),
-    Font(R.font.barlow_condensed, FontWeight.ExtraBold),
-)
+/**
+ * The app's four typefaces. The platform installs them before the first frame:
+ * Android from the app's res/font, the web from the same files fetched by the
+ * browser. Until then the platform default is used.
+ */
+object PursuitFonts {
+    var barlowCondensed: FontFamily = FontFamily.Default
+        private set
+    var plusJakartaSans: FontFamily = FontFamily.Default
+        private set
+    var robotoFlex: FontFamily = FontFamily.Default
+        private set
+    var jetBrainsMono: FontFamily = FontFamily.Default
+        private set
 
-val PlusJakartaSansFamily = FontFamily(
-    Font(R.font.plus_jakarta_sans, FontWeight.Normal),
-    Font(R.font.plus_jakarta_sans, FontWeight.Medium),
-    Font(R.font.plus_jakarta_sans, FontWeight.SemiBold),
-    Font(R.font.plus_jakarta_sans, FontWeight.Bold),
-)
+    fun install(barlowCondensed: FontFamily, plusJakartaSans: FontFamily, robotoFlex: FontFamily, jetBrainsMono: FontFamily) {
+        this.barlowCondensed = barlowCondensed
+        this.plusJakartaSans = plusJakartaSans
+        this.robotoFlex = robotoFlex
+        this.jetBrainsMono = jetBrainsMono
+    }
+}
 
-val RobotoFlexFamily = FontFamily(
-    Font(R.font.roboto_flex, FontWeight.Normal),
-    Font(R.font.roboto_flex, FontWeight.Medium),
-    Font(R.font.roboto_flex, FontWeight.SemiBold),
-    Font(R.font.roboto_flex, FontWeight.Bold),
-    Font(R.font.roboto_flex, FontWeight.ExtraBold),
-)
+val BarlowCondensedFamily: FontFamily get() = PursuitFonts.barlowCondensed
+val PlusJakartaSansFamily: FontFamily get() = PursuitFonts.plusJakartaSans
+val RobotoFlexFamily: FontFamily get() = PursuitFonts.robotoFlex
+val JetBrainsMonoFamily: FontFamily get() = PursuitFonts.jetBrainsMono
 
-val JetBrainsMonoFamily = FontFamily(
-    Font(R.font.jetbrains_mono, FontWeight.Normal),
-    Font(R.font.jetbrains_mono, FontWeight.Medium),
-    Font(R.font.jetbrains_mono, FontWeight.Bold),
-)
-
-val PursuitTypography = Typography(
+val PursuitTypography: Typography get() = Typography(
     displayLarge = TextStyle(
         fontFamily = BarlowCondensedFamily,
         fontWeight = FontWeight.ExtraBold,
@@ -128,7 +125,7 @@ val PursuitTypography = Typography(
     ),
 )
 
-val MonoStatLarge = TextStyle(
+val MonoStatLarge: TextStyle get() = TextStyle(
     fontFamily = BarlowCondensedFamily,
     fontWeight = FontWeight.Bold,
     fontSize = 34.sp,
@@ -136,7 +133,7 @@ val MonoStatLarge = TextStyle(
     fontFeatureSettings = "tnum",
 )
 
-val MonoStatMedium = TextStyle(
+val MonoStatMedium: TextStyle get() = TextStyle(
     fontFamily = BarlowCondensedFamily,
     fontWeight = FontWeight.Bold,
     fontSize = 22.sp,
@@ -144,7 +141,7 @@ val MonoStatMedium = TextStyle(
     fontFeatureSettings = "tnum",
 )
 
-val MonoStatSmall = TextStyle(
+val MonoStatSmall: TextStyle get() = TextStyle(
     fontFamily = PlusJakartaSansFamily,
     fontWeight = FontWeight.Bold,
     fontSize = 13.5.sp,
@@ -152,7 +149,7 @@ val MonoStatSmall = TextStyle(
     fontFeatureSettings = "tnum",
 )
 
-val CodeMonoSmall = TextStyle(
+val CodeMonoSmall: TextStyle get() = TextStyle(
     fontFamily = JetBrainsMonoFamily,
     fontWeight = FontWeight.Medium,
     fontSize = 12.sp,

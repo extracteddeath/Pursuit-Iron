@@ -95,6 +95,7 @@ android {
 
 dependencies {
   implementation(project(":engine-js"))
+  implementation(project(":ui-shared"))
   implementation(libs.androidx.javascriptengine)
   implementation(libs.androidx.concurrent.futures.ktx)
 

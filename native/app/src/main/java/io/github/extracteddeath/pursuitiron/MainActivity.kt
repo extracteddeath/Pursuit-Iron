@@ -161,6 +161,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        io.github.extracteddeath.pursuitiron.ui.theme.AndroidFonts.install()
         enableEdgeToEdge()
         setContent {
             val viewModel = pursuitViewModel

@@ -13,6 +13,10 @@ junit = "4.13.2"
 serialization = "1.9.0"
 graal = "24.1.1"
 javascriptengine = "1.0.0"
+# Compose Multiplatform: the same Compose screens on the web (wasm), Haiden's pick Dec 21.
+composeMultiplatform = "1.13.0"
+composeIcons = "1.7.3"
+kotlinxBrowser = "0.6.1"
 concurrentFutures = "1.2.0"
 
 [libraries]
@@ -38,9 +42,18 @@ androidx-javascriptengine = { group = "androidx.javascriptengine", name = "javas
 androidx-concurrent-futures-ktx = { group = "androidx.concurrent", name = "concurrent-futures-ktx", version.ref = "concurrentFutures" }
 graal-polyglot = { group = "org.graalvm.polyglot", name = "polyglot", version.ref = "graal" }
 graal-js = { group = "org.graalvm.polyglot", name = "js-community", version.ref = "graal" }
+# ui-shared (commonMain): Compose Multiplatform. On Android these resolve to the androidx artifacts.
+cmp-runtime = { group = "org.jetbrains.compose.runtime", name = "runtime", version.ref = "composeMultiplatform" }
+cmp-foundation = { group = "org.jetbrains.compose.foundation", name = "foundation", version.ref = "composeMultiplatform" }
+cmp-ui = { group = "org.jetbrains.compose.ui", name = "ui", version.ref = "composeMultiplatform" }
+cmp-material3 = { group = "org.jetbrains.compose.material3", name = "material3", version.ref = "composeMultiplatform" }
+kotlinx-browser = { group = "org.jetbrains.kotlinx", name = "kotlinx-browser", version.ref = "kotlinxBrowser" }
+cmp-icons-extended = { group = "org.jetbrains.compose.material", name = "material-icons-extended", version.ref = "composeIcons" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
+kotlin-multiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }
+android-kmp-library = { id = "com.android.kotlin.multiplatform.library", version.ref = "agp" }
 kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }

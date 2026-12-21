@@ -5,8 +5,6 @@
 
 package io.github.extracteddeath.pursuitiron.ui.theme
 
-import android.app.Activity
-import android.os.Build
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.snap
@@ -16,16 +14,10 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
-import androidx.core.view.WindowCompat
 
 /**
  * Generates an official-spec Material 3 Light ColorScheme whose entire neutral ramp
@@ -295,11 +287,11 @@ fun PursuitIronTheme(
     comfortMotion: Boolean = false,
     content: @Composable () -> Unit,
 ) {
-    val context = LocalContext.current
-    val useDynamic = palette == ThemePalette.Dynamic && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    // The wallpaper palette exists only where the platform has one (Android 12+).
+    val dynamicScheme = if (palette == ThemePalette.Dynamic) platformDynamicColorScheme(darkTheme) else null
+    val useDynamic = dynamicScheme != null
     val targetScheme = when {
-        useDynamic && darkTheme -> dynamicDarkColorScheme(context)
-        useDynamic && !darkTheme -> dynamicLightColorScheme(context)
+        dynamicScheme != null -> dynamicScheme
         darkTheme -> buildDarkScheme(palette)
         else -> buildLightScheme(palette)
     }
@@ -318,20 +310,7 @@ fun PursuitIronTheme(
     val motion = PursuitMotion(comfortMode = comfortMotion)
     val motionScheme = if (comfortMotion) MotionScheme.standard() else MotionScheme.expressive()
 
-    val view = LocalView.current
-    if (!view.isInEditMode) {
-        SideEffect {
-            val window = (view.context as? Activity)?.window
-            if (window != null) {
-                val controller = WindowCompat.getInsetsController(window, view)
-                controller.isAppearanceLightStatusBars = !darkTheme
-                controller.isAppearanceLightNavigationBars = !darkTheme
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    window.isNavigationBarContrastEnforced = false
-                }
-            }
-        }
-    }
+    PlatformSystemBars(darkTheme)
 
     CompositionLocalProvider(
         LocalPursuitColors provides extended,
@@ -346,3 +325,11 @@ fun PursuitIronTheme(
         )
     }
 }
+
+/** The platform's wallpaper color scheme, or null where there is none. */
+@Composable
+internal expect fun platformDynamicColorScheme(darkTheme: Boolean): ColorScheme?
+
+/** Light or dark status and navigation bar icons, where the platform has system bars. */
+@Composable
+internal expect fun PlatformSystemBars(darkTheme: Boolean)

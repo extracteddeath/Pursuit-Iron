@@ -23,6 +23,11 @@ const additional={
     jt:{basisKind:'training_max',rows:[[700,5],[800,3],[875,2],[925,1,true],[825,3],[750,5,true]],
         t2:[[650,10],[700,8],[700,6,true]]}
 };
+// Rest each scheme is written with, where it is shorter than a main lift's
+// default: GVT is 10x10 on 60-90 s, nSuns back-off sets run on ~2-3 min.
+// Used only when a lift's scheme is chosen per lift (anchor restSeconds);
+// saved whole programs keep the rest they were built with.
+export const SCHEME_REST_SECONDS=Object.freeze({gvt:90,nsuns:150,madcow:180,rippler:180,jt:180});
 // V2 owns the exact loading shape, not automatic weekly basis creep or
 // failure-stage advancement. A fixed reviewed basis avoids compounding an
 // unearned increase. Named whole-program constraints remain separate.

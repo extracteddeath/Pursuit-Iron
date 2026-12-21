@@ -8,7 +8,7 @@ import {reviewInitialLegacyTransfer,reviewInitialTransferProgramming,reviewInact
 import {reviewInitialTransferContinuity,reviewInitialTransferAssembly} from './legacy-library-stage.mjs';
 import {reviewInitialTransferSettings} from './legacy-settings.mjs';
 import {reviewInitialContinuousSource} from './legacy-continuous-transfer.mjs';
-import {runAutomaticTransfer,automaticUpgradeAttempted,runAutomaticEngineUpgrade,AUTOMATIC_UPGRADE_KEY} from './automatic-engine-upgrade.mjs';
+import {runAutomaticTransfer,automaticUpgradeAttempted,runAutomaticEngineUpgrade,rememberedUpgradeRefusal,AUTOMATIC_UPGRADE_KEY} from './automatic-engine-upgrade.mjs';
 
 const memoryStorage=raw=>{const data=new Map([['wpb:v1',raw]]);
     return {data,getItem:k=>data.get(k)??null,setItem:(k,v)=>{if(k==='wpb:v1'||k==='wpb:live')throw Error('original source is read-only');data.set(k,v);},
@@ -71,8 +71,11 @@ test('a refusal is remembered for the exact original data only',async()=>{
         readInventory:async()=>({status:'legacy_app_source_unresolved',reason:'FIXTURE_REFUSAL'}),close:async()=>{}}),baseCatalog:EXERCISES});
     assert.equal(refused.reason,'FIXTURE_REFUSAL');
     assert.equal(await automaticUpgradeAttempted(storage),true);
-    assert.equal((await runAutomaticEngineUpgrade({storage,openExclusiveTransferReview:async()=>{throw Error('must not reopen');},baseCatalog:EXERCISES})).reason,
-        'AUTOMATIC_UPGRADE_ALREADY_ATTEMPTED');
+    const again=await runAutomaticEngineUpgrade({storage,openExclusiveTransferReview:async()=>{throw Error('must not reopen');},baseCatalog:EXERCISES});
+    assert.equal(again.reason,'AUTOMATIC_UPGRADE_ALREADY_ATTEMPTED');
+    // The original app shows the first refusal's reason, not the repeat.
+    assert.deepEqual(again.detail,{reason:'FIXTURE_REFUSAL',detail:null});
+    assert.deepEqual(rememberedUpgradeRefusal(storage),{reason:'FIXTURE_REFUSAL',detail:null});
     // Changed data gets a new attempt; a busy lease is never remembered.
     storage.data.set('wpb:v1',JSON.stringify({...blob,savedAt:2000}));
     assert.equal(await automaticUpgradeAttempted(storage),false);

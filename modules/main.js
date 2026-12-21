@@ -280,7 +280,9 @@ async function boot(){
             const upgraded=await runAutomaticEngineUpgrade({storage:globalThis.localStorage,indexedDB:globalThis.indexedDB,
                 locks:globalThis.navigator?.locks,openExclusiveTransferReview,baseCatalog:EXERCISES});
             if(upgraded.status==='automatic_upgrade_activated'){bootPending=false;globalThis.location.reload();return;}
-            globalThis.__pursuitAutomaticUpgrade=upgraded.reason;
+            // The original app shows why and offers the manual review.
+            globalThis.__pursuitAutomaticUpgrade=upgraded.reason==='AUTOMATIC_UPGRADE_ALREADY_ATTEMPTED'?
+                (upgraded.detail??{reason:upgraded.reason,detail:null}):{reason:upgraded.reason,detail:upgraded.detail??null};
         }
         await appStorageOwnership.acquire();
         const decision=await reviewIncumbentStartup({storage:globalThis.localStorage,

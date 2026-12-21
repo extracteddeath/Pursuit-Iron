@@ -5,7 +5,7 @@
   "build": 1115,
   "engineVersion": "0.65.27",
   "candidateStatus": "verification_enforced_by_ci",
-  "runtimeAggregate": "53ed2c16a606e719cc958eda81be89862c4f989dce1de901ae01d7800494e256",
+  "runtimeAggregate": "8996a1bb35f1b5385ff932aa3504c443b844efce0f45069b67ec8cb002f62507",
   "runtimeFiles": {
     "modules/app-storage-ownership.js": "cad831c840c30b02c4db41b1b7f261f98fa89608089396a4732dd96dbfee624b",
     "modules/auto-coach-surfaces.js": "09f7bc61ca2dfd00d42c342abf260dc61a5a9f5b5fa15d8477ce3787695a8b6b",
@@ -33,7 +33,7 @@
     "modules/loading-calculator.js": "9afde4c2a0a85b001f0e6b638e6c9fd2092e6ddeab7d3674379b308732189dad",
     "modules/m3e-foundation.js": "efdc76a9fe3d27dd4c04ee967872c0ed78381cf0cdd6c3736c3ccb00b1dfd281",
     "modules/machine-chart-scope.js": "4c5824ca511a60a77b21e0093d4d621afee617776728561535c0636a215804a7",
-    "modules/main.js": "6b2d765c2ada333666adeb0734b5f8f136a7e2a05bee1c557b5ba85f8eb1bdda",
+    "modules/main.js": "2700206aba82b366b8348fbdf94394f1bed18254d8267b2be021e9c728a60857",
     "modules/mobile-lifecycle.js": "ae743cd31a8b7c10b6bcbb5dcf0a6b6354e8bcdcbd906367672250638bb63110",
     "modules/next-engine/adaptive-cycle-upgrade.js": "f338621e1e4bd17545f0df9f175d410579095249c9902071d3e7819eae26fe02",
     "modules/next-engine/allocator.js": "49bf3bd3cb2abae756d55ba3b150cb5683eb1b6698d59faa6a6de3e61b3a06b9",
@@ -176,7 +176,7 @@
     "rewrite-engine/amplifier-history.mjs": "eafecba5fe8facd602dab4bca5ded096ee588fd99fba1ca6d4ce347cbdafbad7",
     "rewrite-engine/amplifier-progression.mjs": "de6aaee04e77de38e528ef60fe41f0134060345303a271609e544bf5cc09d81a",
     "rewrite-engine/archived-restart.mjs": "803d6b67e9fd6cea0f2d1798e603331d82fdc2fa73093a058d3805e60a95fe39",
-    "rewrite-engine/automatic-engine-upgrade.mjs": "edc3431588002a1b7cfda04534fece46a58fad6b992e1513ade4111e1125a009",
+    "rewrite-engine/automatic-engine-upgrade.mjs": "0224094c6a6417ff15883c6de561f10fe5cda795f92fc9839f7a73fe3f0c5076",
     "rewrite-engine/automatic-exposures.mjs": "7947c848e03f77e0949fd87e109074b7ea56d547ff058e22f52d0b1d5a02b315",
     "rewrite-engine/automatic-intent.mjs": "1813bdd8ae7a144bfff31c80087923d3afde2c62dfe7e37dd568b6f47be79e39",
     "rewrite-engine/automatic-techniques.mjs": "4f69c9b7cbd1d8972a288e3b8c9ce9a94a272f84e656920a482147fbbd28b384",
@@ -541,10 +541,10 @@
     "validation": "Full-object static candidate caching, constraint-first ranking, bounded expensive evaluation, M230 decomposition preservation and M228–M234 permanent engine contracts."
   },
   "uiFiles": {
-    "modules/App.js": "cfce1cb83c26448ba5288a3b257a47e1bcda519781b93d1b36ed448bc2056c38",
+    "modules/App.js": "ac0c829d2f4e455823c9fab3c4e632f47c3a0052ab46fb1d533e0e76b16ed486",
     "index.html": "46bf86c84b5b6fc39824b2f255657466fc121fa20817ef68486b6d28d2b5401e",
-    "sw.js": "e87ec428d817a90fc8166e78bb6e60681b2d92b27479511f59781f1bd83bcd6c",
-    "BUILD_PROFILE.json": "b1a501a70a12eae5501a064fba801a91cd59db7108471e4c16d3fa7df36fb813",
+    "sw.js": "42ac3a65c73bf069572853cd5bb6eed2d652cd9be79a0586aa57a0ec04f89320",
+    "BUILD_PROFILE.json": "74e694ae3f497b21630c70d3e74c9a96a84bdd6f67b7162de435a497f201d012",
     "CHANGELOG.md": "891f99076f8c4fd2d90ee3d0c4101045da1b2c4a6b9400a91b785e59d01e37a5",
     "app.css": "4a1d3b5e2c15eb29b6d5714f06aee0625f5869a3471e7daff0641a3948536699",
     "modules/rewrite-training.css": "ae306cd003a8d5b37c39d8ce61f1da10b61ccef3ec058325f7cf4e060d1b4cdb",
@@ -554,6 +554,6 @@
   "sourceFilesStatus": "JavaScript modules are the maintained production source. Runtime and UI hashes certify this release; historical source provenance is retained in git.",
   "runtimeAggregateAlgorithm": "sha256(sorted path:sha256 newline records)",
   "runtimeHotfix": "Reuse catalog and loading snapshots only within one canonical history analysis; retain independent inventory outputs and refresh coaching for complete factual inputs and elapsed recovery time.",
-  "cache": "pursuit-iron-production-v4-0-0-m234-candidate-selection-b1115-r6d09689f84440c44",
+  "cache": "pursuit-iron-production-v4-0-0-m234-candidate-selection-b1115-r80883b94ae4c4e27",
   "uiMilestone": "Build 1115 · New training engine: session-range plans, varied exercises and safer renewals"
 }

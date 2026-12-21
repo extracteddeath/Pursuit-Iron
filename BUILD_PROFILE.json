@@ -6,6 +6,6 @@
   "runtime": "React 18.3.1 (production ESM, single shared instance)",
   "nextRuntimeModules": 77,
   "storageNamespace": "wpb",
-  "cache": "pursuit-iron-production-v4-0-0-m234-candidate-selection-b1117-r324a5ad48f394fd8",
-  "uiMilestone": "Build 1117 · Android screens: Progress, Exercises and You follow the Android layouts"
+  "cache": "pursuit-iron-production-v4-0-0-m234-candidate-selection-b1118-rda2b13da3172acfd",
+  "uiMilestone": "Build 1118 · Engine upgrade carries saved strength ranges; no startup stall"
 }

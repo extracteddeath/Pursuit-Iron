@@ -165,3 +165,21 @@ test('previewWorkout gives the next workout\'s targets without starting or savin
     assert.ok(d1.every(e=>e.sets.every(x=>x.load===null)));
     console.log('SHARED_PREVIEW',JSON.stringify(d1.map(e=>e.slotId.split(':')[1]+' '+e.sets.map(x=>x.reps+'@'+x.rir+' '+x.restSeconds+'s').join(','))));
 });
+
+test('builderOptions lists exactly the choice space the engine accepts',{timeout:300000},async()=>{
+    const e=bareEngine();await e.open(null,'2026-12-14');
+    const o=(await e.call('builderOptions')).result;
+    assert.ok(o.splits.length>=10&&o.splits.every(s=>typeof s.id==='string'&&s.counts.length>0),JSON.stringify(o.splits));
+    assert.ok(o.splits.some(s=>s.id==='ulppl'&&s.counts.includes(5)));
+    assert.deepEqual(o.minutes,{min:20,max:240});
+    // Every listed split at every listed count, and every listed phase, is accepted;
+    // one step outside each listed bound is refused.
+    for(const s of o.splits.filter(x=>x.id!=='custom'))for(const count of s.counts){
+        const r=(await e.call('normalizeBuilderChoices',{...CHOICES,split:s.id,count})).result;
+        assert.notEqual(r.reason,'INVALID_BUILDER_CHOICES',s.id+'/'+count+': '+JSON.stringify(r));
+    }
+    for(const phase of o.phases)
+        assert.notEqual((await e.call('normalizeBuilderChoices',{...CHOICES,phases:[{phase,weeks:4}]})).result.reason,'INVALID_BUILDER_CHOICES',phase);
+    for(const bad of [{minutes:o.minutes.min-1},{minutes:o.minutes.max+1},{barbellCap:o.barbellCap.max+1},{experience:'elite'},{equipment:['jetpack']}])
+        assert.equal((await e.call('normalizeBuilderChoices',{...CHOICES,...bad})).result.reason,'INVALID_BUILDER_CHOICES',JSON.stringify(bad));
+});

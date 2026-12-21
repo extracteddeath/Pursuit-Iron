@@ -13,7 +13,9 @@ import {createTrainingScreenSession} from './browser-training-screen.mjs';
 import {fingerprint} from './plan-operations.mjs';
 import {restoreWorkout} from './session-runtime.mjs';
 import {reviewWorkspaceReplacement} from './workspace-write-rules.mjs';
-import {normalizeBuilderChoices,editBuilderTopology,BUILDER_PERCENTAGE_OPTIONS} from './browser-builder-choices.mjs';
+import {normalizeBuilderChoices,editBuilderTopology,BUILDER_PERCENTAGE_OPTIONS,BUILDER_SPLITS,BUILDER_PHASES,BUILDER_EQUIPMENT,
+    DEFAULT_BUILDER_EQUIPMENT,BUILDER_MUSCLES,BUILDER_OPERATIONS,BUILDER_EXPERIENCE,BUILDER_VOLUME_APPROACHES,BUILDER_STRENGTH_STYLES,
+    BUILDER_PRIORITY_LEVELS,BUILDER_MINUTES,BUILDER_BARBELL_CAP,BUILDER_PHASE_COUNT} from './browser-builder-choices.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {todayModel,sessionTitle,exerciseName,doseText} from './today-view.mjs';
 
@@ -179,6 +181,15 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
     const helpers={
         normalizeBuilderChoices:a=>normalizeBuilderChoices(a),
         percentageOptions:()=>BUILDER_PERCENTAGE_OPTIONS,
+        // The builder's choice space, from the same tables normalizeBuilderChoices
+        // checks, so a native builder offers exactly what the engine accepts.
+        builderOptions:()=>({
+            splits:Object.entries(BUILDER_SPLITS).map(([id,counts])=>({id,counts:[...counts]})),
+            phases:[...BUILDER_PHASES],equipment:[...BUILDER_EQUIPMENT],defaultEquipment:[...DEFAULT_BUILDER_EQUIPMENT],
+            muscles:[...BUILDER_MUSCLES],priorityLevels:[...BUILDER_PRIORITY_LEVELS],operations:[...BUILDER_OPERATIONS],
+            experience:[...BUILDER_EXPERIENCE],volumeApproaches:[...BUILDER_VOLUME_APPROACHES],strengthStyles:[...BUILDER_STRENGTH_STYLES],
+            minutes:{...BUILDER_MINUTES},barbellCap:{...BUILDER_BARBELL_CAP},phaseCount:{...BUILDER_PHASE_COUNT},
+            percentage:BUILDER_PERCENTAGE_OPTIONS}),
         catalog:()=>EXERCISES,
         version:()=>({host:SHARED_HOST_VERSION}),
         today:async()=>todayView(await session.read()),

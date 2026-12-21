@@ -6,6 +6,7 @@ on:
   pull_request:
     paths:
       - 'rewrite-engine/**'
+      - 'ui-next/models/**'
       - 'modules/next-engine/**'
       - 'native-engine/**'
       - 'scripts/build-shared-engine.mjs'
@@ -16,6 +17,7 @@ on:
     branches: ['draft/m3e-numeric-history-after-b926','native/**']
     paths:
       - 'rewrite-engine/**'
+      - 'ui-next/models/**'
       - 'native-engine/**'
       - 'scripts/build-shared-engine.mjs'
       - '.github/workflows/shared-engine.yml'

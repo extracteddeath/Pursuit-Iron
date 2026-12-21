@@ -29,7 +29,7 @@ export function todayView(screen){
     if(!plan||screen?.status!=='training_screen_ready')return {model,workspaceRevision:screen?.workspaceRevision??null,program:null,days:[]};
     const entries=plan.calendar?.entries??[];
     const issued=v.activeWorkout?.issuance;
-    const weekId=next?.weekId??issued?.weekId??plan.weeks.findLast?.(w=>w.status==='completed')?.id??plan.weeks[0]?.id;
+    const weekId=next?.weekId??issued?.weekId??[...plan.weeks].reverse().find(w=>w.status==='completed')?.id??plan.weeks[0]?.id;
     const wi=Math.max(0,plan.weeks.findIndex(w=>w.id===weekId)),week=plan.weeks[wi];
     const nextDay=next?.weekId===week?.id?next.session?.dayId:null;
     const days=(week?.sessions??[]).map(s=>{

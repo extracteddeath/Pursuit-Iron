@@ -424,6 +424,7 @@ fun PursuitIronRoot(
                         onRevertDecision = viewModel::revertDecision,
                         onToggleProposal = viewModel::toggleCoachProposal,
                         onApproveAll = viewModel::approveAllCoachProposals,
+                        onAdjustSessionMax = viewModel::adjustSessionMax,
                     )
 
                     ActiveOverlay.CoachReview -> CoachReviewScreen(

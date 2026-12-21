@@ -5,6 +5,10 @@
 
 package io.github.extracteddeath.pursuitiron.ui.screens
 
+import io.github.extracteddeath.pursuitiron.model.CUSTOM_MAX_MAX_MINUTES
+
+import io.github.extracteddeath.pursuitiron.model.CUSTOM_MAX_MIN_MINUTES
+
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -1390,18 +1394,64 @@ fun ProgramConstraintsEditor(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                val lengths = SessionLengthPool.entries
+                val lengths = SessionLengthPool.current
                 SegmentedPillBar(
                     options = lengths.map { it.shortLabel },
-                    selectedIndex = lengths.indexOf(constraints.sessionLength).coerceAtLeast(0),
+                    // An older saved range matches none of these, so nothing is
+                    // highlighted until the lifter picks one.
+                    selectedIndex = lengths.indexOf(constraints.sessionLength),
                     onSelect = { idx -> onUpdate(constraints.copy(sessionLength = lengths[idx])) },
                     testTagPrefix = "constraint_length",
                 )
+                if (constraints.sessionLength.isLegacy) {
+                    Text(
+                        text = "Saved as ${constraints.sessionLength.label}. Pick one of the ranges above; nothing changes until you do.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.testTag("constraint_length_legacy_note"),
+                    )
+                }
+                val bounds = constraints.sessionBounds
                 Text(
-                    text = "${constraints.sessionLength.label} · ~${constraints.sessionLength.liftsPerDay} lifts/day",
+                    text = "Planned days stay within ${bounds.label.replaceFirstChar { it.lowercase() }} · ~${constraints.sessionLength.liftsPerDay} lifts/day",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("constraint_length_bounds"),
                 )
+                // An explicit ceiling below the range, only when the lifter sets one.
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = constraints.customMaxMinutes?.let { "Your max: $it min" } ?: "No max of your own",
+                        style = MaterialTheme.typography.labelLarge,
+                        modifier = Modifier.weight(1f),
+                    )
+                    val cur = constraints.customMaxMinutes
+                    OutlinedButton(
+                        onClick = {
+                            val next = (cur ?: constraints.sessionLength.maxMinutes) - 5
+                            onUpdate(constraints.copy(customMaxMinutes = next.coerceAtLeast(CUSTOM_MAX_MIN_MINUTES)))
+                        },
+                        modifier = Modifier.testTag("constraint_custom_max_minus"),
+                    ) { Text("−5") }
+                    OutlinedButton(
+                        onClick = {
+                            val next = (cur ?: constraints.sessionLength.maxMinutes) + 5
+                            onUpdate(constraints.copy(customMaxMinutes = next.coerceAtMost(CUSTOM_MAX_MAX_MINUTES)))
+                        },
+                        enabled = cur != null,
+                        modifier = Modifier.testTag("constraint_custom_max_plus"),
+                    ) { Text("+5") }
+                    if (cur != null) {
+                        TextButton(
+                            onClick = { onUpdate(constraints.copy(customMaxMinutes = null)) },
+                            modifier = Modifier.testTag("constraint_custom_max_clear"),
+                        ) { Text("Clear") }
+                    }
+                }
             }
 
             // Barbell movements per day

@@ -8,6 +8,10 @@
 
 package io.github.extracteddeath.pursuitiron.viewmodel
 
+import io.github.extracteddeath.pursuitiron.model.CUSTOM_MAX_MAX_MINUTES
+
+import io.github.extracteddeath.pursuitiron.model.CUSTOM_MAX_MIN_MINUTES
+
 import io.github.extracteddeath.pursuitiron.model.ProgramOperations
 
 import io.github.extracteddeath.pursuitiron.data.BackupException
@@ -553,6 +557,25 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    /**
+     * Moves the active program's own maximum by [delta] minutes. The first step
+     * down starts from the range's upper edge; stepping back up to it clears the
+     * custom max, so the range applies again.
+     */
+    fun adjustSessionMax(delta: Int) {
+        _uiState.update { s ->
+            val prog = s.activeProgram
+            val c = prog.constraints
+            val base = c.customMaxMinutes ?: c.sessionLength.maxMinutes
+            val next = (base + delta).coerceIn(CUSTOM_MAX_MIN_MINUTES, CUSTOM_MAX_MAX_MINUTES)
+            val custom = if (next >= c.sessionLength.maxMinutes && delta > 0) null else next
+            if (custom == c.customMaxMinutes) s
+            else s.copy(savedPrograms = s.savedPrograms.map {
+                if (it.id == prog.id) it.copy(constraints = c.copy(customMaxMinutes = custom)) else it
+            })
+        }
+    }
+
     // Program operations (switcher) ------------------------------------------
 
     /** Replaces a saved program and, if it is active, the drafts and plan derived from it. */
@@ -795,7 +818,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
 
         _uiState.update { s ->
             val updatedPrograms = listOf(generated) + s.savedPrograms.filterNot { it.id == generated.id }
-            val nextDay = generated.planDays.lastOrNull()
+            val nextDay = generated.planDays.find { it.isToday } ?: generated.planDays.firstOrNull()
             s.copy(
                 hasCompletedOnboarding = true,
                 onboardingStep = 0,
@@ -815,7 +838,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
                 builderDraft = draft,
             )
         }
-        postNotice("Welcome ${current.userProfile.displayName} · ${generated.name} is ready")
+        postNotice(current.userProfile.displayName.ifBlank { null }?.let { "Welcome $it · ${generated.name} is ready" } ?: "${generated.name} is ready")
     }
 
     fun skipOnboarding() {

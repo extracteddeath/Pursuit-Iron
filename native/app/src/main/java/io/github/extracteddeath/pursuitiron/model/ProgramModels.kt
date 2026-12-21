@@ -31,12 +31,58 @@ enum class TrainingGoal(val label: String, val subtitle: String, val defaultRepR
     GeneralFitness("General fitness", "Balanced, sustainable conditioning", 8 to 15, 3),
 }
 
-enum class SessionLengthPool(val label: String, val shortLabel: String, val targetMinutes: Int, val liftsPerDay: Int, val setsMultiplier: Float) {
-    Short30To45("30–45 min", "30–45m", 38, 4, 0.78f),
-    Standard45To60("45–60 min", "45–60m", 52, 5, 1.0f),
-    Extended60To90("60–90 min", "60–90m", 75, 6, 1.25f),
-    Long90Plus("90+ min", "90+m", 95, 7, 1.4f),
+/**
+ * Workout length, as the same ranges the web app uses (web preset id in [webId]).
+ * A range is a range: the lower edge is preferred, the upper edge binds planned
+ * time, and nothing in between is cut. A tighter ceiling only applies when the
+ * lifter sets one explicitly (ProgramConstraints.customMaxMinutes).
+ *
+ * The four legacy entries are what earlier builds of this app saved. They stay
+ * so an old save still reads exactly as it was; the builder shows them as an
+ * older range and asks the lifter to pick a current one instead of switching
+ * it silently. liftsPerDay and setsMultiplier only size the preview generator.
+ */
+enum class SessionLengthPool(
+    val label: String,
+    val shortLabel: String,
+    val minMinutes: Int,
+    val maxMinutes: Int,
+    val liftsPerDay: Int,
+    val setsMultiplier: Float,
+    val webId: String?,
+    val isLegacy: Boolean = false,
+) {
+    UpTo20("Up to 20 min", "≤20", 0, 20, 2, 0.6f, "s20"),
+    From20To40("20–40 min", "20–40", 20, 40, 4, 0.78f, "s40"),
+    From40To60("40–60 min", "40–60", 40, 60, 5, 1.0f, "s60"),
+    From60To90("60–90 min", "60–90", 60, 90, 6, 1.25f, "s90"),
+    From90To120("90–120 min", "90–120", 90, 120, 7, 1.4f, "s120"),
+    Over120("120+ min", "120+", 120, 150, 8, 1.55f, "s120p"),
+
+    // Saved by earlier builds; not offered for new choices.
+    Short30To45("30–45 min (older range)", "30–45", 30, 45, 4, 0.78f, null, isLegacy = true),
+    Standard45To60("45–60 min (older range)", "45–60", 45, 60, 5, 1.0f, null, isLegacy = true),
+    Extended60To90("60–90 min (older range)", "60–90", 60, 90, 6, 1.25f, null, isLegacy = true),
+    Long90Plus("90+ min (older range)", "90+", 90, 150, 7, 1.4f, null, isLegacy = true);
+
+    companion object {
+        val current: List<SessionLengthPool> get() = entries.filterNot { it.isLegacy }
+    }
 }
+
+/** Planned-time bounds for a day. [maxMinutes] binds; [minMinutes] is preferred. */
+data class SessionBounds(val minMinutes: Int, val maxMinutes: Int, val isCustomMax: Boolean) {
+    /** True when a planned day of [seconds] stays inside the binding upper edge. */
+    fun fits(seconds: Int): Boolean = seconds <= maxMinutes * 60
+    val label: String get() = when {
+        isCustomMax -> "≤ $maxMinutes min (your max)"
+        minMinutes == 0 -> "Up to $maxMinutes min"
+        else -> "$minMinutes–$maxMinutes min"
+    }
+}
+
+const val CUSTOM_MAX_MIN_MINUTES = 20
+const val CUSTOM_MAX_MAX_MINUTES = 150
 
 enum class BarbellLimit(val label: String, val shortLabel: String, val maxPerDay: Int?) {
     NoBarbells("No barbells", "0 BB", 0),
@@ -105,7 +151,8 @@ data class CoachSettings(
     val autoSwapOnStall: Boolean = true,
     val autoMevSetBumps: Boolean = true,
     val preserveManualEdits: Boolean = true,
-    val capSessionMinutes: Int = 75,
+    // Session time lives in the program (ProgramConstraints.sessionBounds), not
+    // here, so Coach, the builder and the plan all read one setting.
 )
 
 fun formatWeightDisplay(weightLbs: Number, unit: WeightUnit, includeUnit: Boolean = true): String {
@@ -203,7 +250,7 @@ data class RankedSplitOption(
 data class ProgramConstraints(
     val daysPerWeek: Int = 5,
     val blockWeeks: Int = 5,
-    val sessionLength: SessionLengthPool = SessionLengthPool.Standard45To60,
+    val sessionLength: SessionLengthPool = SessionLengthPool.From40To60,
     val barbellLimit: BarbellLimit = BarbellLimit.MaxTwo,
     val allowBodyweight: Boolean = true,
     val allowSupersets: Boolean = true,
@@ -224,11 +271,20 @@ data class ProgramConstraints(
     val compoundRestSec: Int = 180,
     val isolationRestSec: Int = 75,
     val autoSetRepTargets: Boolean = true,
-)
+    /** An explicit ceiling the lifter chose, in 5-minute steps from 20. Null = use the range. */
+    val customMaxMinutes: Int? = null,
+) {
+    val sessionBounds: SessionBounds
+        get() {
+            val custom = customMaxMinutes?.coerceIn(CUSTOM_MAX_MIN_MINUTES, CUSTOM_MAX_MAX_MINUTES)
+            return if (custom == null) SessionBounds(sessionLength.minMinutes, sessionLength.maxMinutes, false)
+            else SessionBounds(minOf(sessionLength.minMinutes, custom), custom, true)
+        }
+}
 
 @Serializable
 data class UserProfile(
-    val displayName: String = "Haiden",
+    val displayName: String = "",
     val gender: UserGender = UserGender.Male,
     val age: Int = 28,
     val unit: WeightUnit = WeightUnit.Lb,
@@ -476,7 +532,7 @@ object ProgramCatalog {
             constraints = ProgramConstraints(
                 daysPerWeek = 5,
                 blockWeeks = 5,
-                sessionLength = SessionLengthPool.Standard45To60,
+                sessionLength = SessionLengthPool.From40To60,
                 barbellLimit = BarbellLimit.MaxTwo,
                 allowBodyweight = true,
                 allowSupersets = true,
@@ -496,7 +552,7 @@ object ProgramCatalog {
             constraints = ProgramConstraints(
                 daysPerWeek = 5,
                 blockWeeks = 6,
-                sessionLength = SessionLengthPool.Extended60To90,
+                sessionLength = SessionLengthPool.From60To90,
                 barbellLimit = BarbellLimit.MaxTwo,
                 allowBodyweight = true,
                 allowSupersets = true,
@@ -516,7 +572,7 @@ object ProgramCatalog {
             constraints = ProgramConstraints(
                 daysPerWeek = 5,
                 blockWeeks = 6,
-                sessionLength = SessionLengthPool.Extended60To90,
+                sessionLength = SessionLengthPool.From60To90,
                 barbellLimit = BarbellLimit.MaxOne,
                 allowBodyweight = true,
                 allowSupersets = true,
@@ -536,7 +592,7 @@ object ProgramCatalog {
             constraints = ProgramConstraints(
                 daysPerWeek = 6,
                 blockWeeks = 6,
-                sessionLength = SessionLengthPool.Extended60To90,
+                sessionLength = SessionLengthPool.From60To90,
                 barbellLimit = BarbellLimit.MaxTwo,
                 allowBodyweight = true,
                 allowSupersets = true,
@@ -556,7 +612,7 @@ object ProgramCatalog {
             constraints = ProgramConstraints(
                 daysPerWeek = 4,
                 blockWeeks = 6,
-                sessionLength = SessionLengthPool.Standard45To60,
+                sessionLength = SessionLengthPool.From40To60,
                 barbellLimit = BarbellLimit.MaxTwo,
                 allowBodyweight = true,
                 allowSupersets = true,
@@ -576,7 +632,7 @@ object ProgramCatalog {
             constraints = ProgramConstraints(
                 daysPerWeek = 4,
                 blockWeeks = 6,
-                sessionLength = SessionLengthPool.Standard45To60,
+                sessionLength = SessionLengthPool.From40To60,
                 barbellLimit = BarbellLimit.MaxTwo,
                 allowBodyweight = true,
                 allowSupersets = true,
@@ -597,7 +653,7 @@ object ProgramCatalog {
             constraints = ProgramConstraints(
                 daysPerWeek = 3,
                 blockWeeks = 4,
-                sessionLength = SessionLengthPool.Short30To45,
+                sessionLength = SessionLengthPool.From20To40,
                 volumeStyle = TrainingVolume.Minimalist,
                 barbellLimit = BarbellLimit.MaxOne,
                 allowBodyweight = true,
@@ -1185,9 +1241,7 @@ object ProgramCatalog {
         val planDays = (0 until dayCount).map { idx ->
             val src = generatedDays[idx % generatedDays.size]
             val totalSets = src.exercises.sumOf { it.sets }
-            val supersetCount = if (c.allowSupersets) (src.exercises.size / 3).coerceAtLeast(0) else 0
-            val volSavings = if (c.volumeStyle == TrainingVolume.Minimalist) 8 else 0
-            val estMin = (c.sessionLength.targetMinutes - supersetCount * 4 - volSavings).coerceAtLeast(24)
+            val estMin = PlanTime.minutes(src.exercises)
             PlanDayItem(
                 id = "${id}_plan_$idx",
                 dayName = dayNames[idx],
@@ -1196,8 +1250,9 @@ object ProgramCatalog {
                 liftsCount = src.exercises.size,
                 setsCount = totalSets,
                 durationMin = estMin,
-                isDone = idx < (dayCount - 1),
-                isToday = idx == (dayCount - 1),
+                // A new program has done nothing yet; its first day is next.
+                isDone = false,
+                isToday = idx == 0,
                 previewLifts = src.exercises.take(5).map { ex ->
                     val rirText = if (ex.rirLow == ex.rirHigh) "${ex.rirLow} RIR" else "${ex.rirLow}–${ex.rirHigh} RIR"
                     ex.name to "${ex.sets} × ${ex.repsLow}–${ex.repsHigh} @ $rirText"
@@ -1256,7 +1311,7 @@ object ProgramCatalog {
         constraints = ProgramConstraints(
             daysPerWeek = 5,
             blockWeeks = 5,
-            sessionLength = SessionLengthPool.Standard45To60,
+            sessionLength = SessionLengthPool.From40To60,
             barbellLimit = BarbellLimit.MaxTwo,
             allowBodyweight = true,
             allowSupersets = true,

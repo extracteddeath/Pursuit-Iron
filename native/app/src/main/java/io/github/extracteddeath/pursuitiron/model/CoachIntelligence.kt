@@ -172,7 +172,7 @@ object CoachEngine {
             activeInjuries.isNotEmpty() && readinessRaw < 78 ->
                 "Performance is up, but ${activeInjuries.first().location.lowercase()} and W${selectedWeek} volume warrant a lighter transition week."
             avgRirDrift >= 0.8f ->
-                "You are finishing sets +${"%.1f".format(avgRirDrift)} RIR easier than goal — clear headroom for heavier top sets (cap ${coachSettings.capSessionMinutes}m)."
+                "You are finishing sets +${"%.1f".format(avgRirDrift)} RIR easier than goal — clear headroom for heavier top sets (${activeProgram.constraints.sessionBounds.label})."
             avgRirDrift <= -0.5f ->
                 "Sets are running harder than target (${"%.1f".format(avgRirDrift)} RIR). Hold loads and trim marginal volume."
             else ->

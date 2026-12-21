@@ -10,8 +10,10 @@ lifter can see it and act on it. This file tracks two things:
    until the engine is connected, and the engine owner that replaces it.
 
 Requirements and order still come from `rewrite-engine/REMAINING-FEATURE-PORTS.md`.
-Baseline: shared branch head `46ce4028` (Build 1115 on main). Re-check against
-Build 1116 when it lands.
+Baseline: shared branch head `3988fe4d` (Build 1116 on main, 838ce7b8), merged
+into this branch. 1116 changed `plan-operations` (per-lift scheme time fitting),
+`percentage-prescription`, `prescription-policy`, `technique-policy` and
+`technique-runtime` (rest-pause, timed holds). `native-portable/` did not change.
 
 ## 1. Display coverage
 
@@ -34,7 +36,7 @@ Gap = nothing to show it yet.
 | F12 | Recovery / deload | Coach review, program settings deload | Partial | Deload approval with reasons, restoration after recovery |
 | F13 | Exercise selection | Swap sheet, ban/unban, favourites, Something hurt | Shown | Ranked-alternative reasons from the engine |
 | F14 | Load continuity, gyms, plates | Gyms editor, calculators, plate strip | Shown | Mid-workout equipment switch |
-| F15 | Flexible schedule, missed, short sessions | Schedule settings, short-session action | Partial | Event calendar, missed-workout handling view |
+| F15 | Flexible schedule, missed, short sessions | Schedule settings, short-session action; session length uses the web ranges (s20–s120p) with an optional explicit max, shared by builder, plan and Coach | Partial | Per-day overrides, expiring one-session limits saved with the program, event calendar, missed-workout view |
 | F16 | Persistence and history | Saved on device; You › Workout history (list, edit sets, delete with undo); Settings › Your data (backup and restore to a file); lift detail session log | Partial | PR records rebuilt after an edit (engine performance-records); session and pinned notes in history |
 | F17 | Analytics and explanations | Progress tab, lift detail, strength standards, 1000 lb club | Shown | — |
 | F18 | Workout UI | Workout logger and sheets | Shown | — |
@@ -61,6 +63,21 @@ F11 experiments, F15 calendar, F07 per-lift verdict, F08 notifications.
 | LiftAnalyticsEngine.kt | continuous-history, performance-records | Nothing | Reads saved history (WorkoutHistory) now; switch to the engine's records |
 | ExerciseCatalog.kt | catalog-contract, custom-exercise-catalog, exercise-alternatives | Nothing | Exercise ids must match the web catalog before any history import |
 | WorkoutFocusEngine.kt | session-runtime, live-adjustment | OrdinarySetReplay, OrdinaryPairReplay, RestProjection, WorkoutDuration | Logger state should come from the replayed session |
+
+## Session length (from the #1336 handoff)
+
+- `SessionLengthPool` holds the six web ranges with their web ids. The lower edge
+  is preferred and the upper edge binds; `ProgramConstraints.customMaxMinutes` is
+  an explicit ceiling (5-minute steps from 20) and the only way a tighter limit
+  applies. Coach shows and edits this same setting; its old separate 75-minute
+  cap was removed (nothing read it).
+- Ranges saved by earlier builds read back unchanged as legacy entries. The
+  builder marks them and asks for a current range; nothing switches silently.
+- Planned minutes come from `PlanTime` (warm-ups, sets, rest once per round for
+  pairs, setup). It is a preview estimate until the engine's duration model is
+  connected. `SessionBoundsTest` covers 84 in 60–90, explicit 75, 90:01, the
+  five-day ULPPL fixture and save/reopen.
+- History matches lifts by catalog id, else exercise id, never by name.
 
 ## Storage
 

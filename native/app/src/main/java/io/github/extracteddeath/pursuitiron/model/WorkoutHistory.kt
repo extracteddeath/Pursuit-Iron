@@ -130,10 +130,15 @@ object WorkoutHistory {
             )
         }
 
-    private fun matches(done: CompletedExercise, ex: WorkoutExercise): Boolean =
-        (ex.catalogId != null && done.catalogId == ex.catalogId) ||
-            done.exerciseId == ex.id ||
-            done.name.equals(ex.name, ignoreCase = true)
+    /**
+     * Same lift only by stable identity: the catalog id when both records have
+     * one, otherwise the exercise id. Names are never used, because two
+     * different variants or machines can share one, and combining their records
+     * would mix loads that aren't comparable.
+     */
+    internal fun matches(done: CompletedExercise, ex: WorkoutExercise): Boolean =
+        if (done.catalogId != null && ex.catalogId != null) done.catalogId == ex.catalogId
+        else done.exerciseId == ex.id
 
     fun stats(history: List<CompletedWorkout>, today: Long = todayEpochDay()): HistoryStats {
         val todayDate = LocalDate.ofEpochDay(today)

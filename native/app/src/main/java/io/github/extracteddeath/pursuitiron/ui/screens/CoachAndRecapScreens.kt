@@ -92,6 +92,7 @@ fun CoachScreen(
     onRevertDecision: (String) -> Unit,
     onToggleProposal: (String) -> Unit = {},
     onApproveAll: () -> Unit = {},
+    onAdjustSessionMax: (Int) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val telemetry = uiState.coachTelemetry
@@ -293,11 +294,12 @@ fun CoachScreen(
                                 onPlus = { onUpdateCoachSettings { it.copy(stallExposureTrigger = (it.stallExposureTrigger + 1).coerceAtMost(5)) } },
                                 tagPrefix = "coach_stall_trigger",
                             )
+                            // Same setting as the program builder: the range, or your own max.
                             CoachTuningStepper(
-                                label = "Session time cap",
-                                valueLabel = "${cs.capSessionMinutes} min",
-                                onMinus = { onUpdateCoachSettings { it.copy(capSessionMinutes = (it.capSessionMinutes - 5).coerceAtLeast(30)) } },
-                                onPlus = { onUpdateCoachSettings { it.copy(capSessionMinutes = (it.capSessionMinutes + 5).coerceAtMost(120)) } },
+                                label = "Session time",
+                                valueLabel = uiState.activeProgram.constraints.sessionBounds.label,
+                                onMinus = { onAdjustSessionMax(-5) },
+                                onPlus = { onAdjustSessionMax(5) },
                                 tagPrefix = "coach_session_cap",
                             )
 

@@ -17,8 +17,8 @@ The native Android app runs the web engine itself. There is one engine:
   - `call(method, argJsonOrNull, entropyHex)` → `{"result":…, "saved"?:…}`
   - Both return promises of JSON text. `entropyHex` is at least 32 fresh
     secure random bytes from the host.
-- `scripts/build-shared-engine.mjs [out.js]`: bundles it with esbuild into one
-  script (about 5 MB unminified). The native build runs it, and the bundle is
+- `scripts/build-shared-engine.mjs [out.js] [--minify]`: bundles it with esbuild
+  into one script (about 5 MB, 3.2 MB minified; the app ships it minified). The native build runs it, and the bundle is
   not committed, so the app always carries the current engine.
 - `native-engine/shared-engine.test.mjs`: builds the bundle and runs a whole
   journey (build a program, train a workout, read history, reopen, refuse a

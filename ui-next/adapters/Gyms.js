@@ -2,27 +2,83 @@
 // every edit (plate pairs, machine on/off, default gym) is one reviewed
 // registry change: reviewGymChange({registryRevision, gyms, defaultGymId})
 // → acceptGymChange. The engine refuses changes during a workout.
+//
+// Gym-level setup from the original web app, which the board has no markup
+// for (layouts/Gyms.js draws it): rename, new gym (blank or from a preset),
+// equipment by group with search and Select all / Clear all, default gym and
+// archive. Equipment uses the engine's own tokens (BUILDER_EQUIPMENT); the
+// original app's per-machine list isn't read by the new engine, so it isn't
+// offered. Plates, bars, dumbbells and stacks stay in Inventory.
 import {Adapter} from '../board.js';
+import {EQUIP_LABEL} from '../screens/builder-equipment.js';
+import {EQUIPMENT_PRESETS} from '../models/builder-draft.mjs';
 import {setDiscoveryVariantActive} from '../models/exercise-filters.mjs';
 import {exerciseName} from '../models/today.mjs';
 
 const num=n=>Number.isInteger(n)?String(n):String(Number(n.toFixed(2)));
+const words=r=>String(r??'').toLowerCase().replace(/_/g,' ');
+// Groups as the original web app's gym sheet showed them.
+export const EQUIP_GROUPS=[['Bars and racks',['barbell','rack','smith']],['Benches',['bench','inclinebench']],
+    ['Free weights',['dumbbell','bands']],['Machines',['machine','cable','leg_press','pullup_bar']]];
 const clone=x=>structuredClone(x);
 
 export class GymsAdapter extends Adapter{
-    constructor(ctx){super(ctx);this.state={gym:null};this.reg=null;}
+    constructor(ctx){super(ctx);this.state={gym:null,q:'',name:null,adding:false,newName:'',preset:'full',confirmArchive:false};this.reg=null;}
     mount(){void this.load();}
+    // The board has no snackbar slot: show results in the app's snackbar.
+    snack(msg){this.ctx.toast?.(msg);}
     async load(){const g=await this.fetch(rev=>this.session.readGymDashboard({workspaceRevision:rev}));this.reg=g?.status==='gym_registry_ready'?g:null;this.err=this.reg?null:g?.reason;this.forceUpdate();}
     async commit(mutate,msg){
         const r0=this.reg?.registry;if(!r0)return;
         const gyms=clone(r0.gyms);let def=r0.defaultGymId;
         const res=mutate(gyms,d=>{def=d;});
-        if(res===false)return;
+        if(res===false)return false;
         const rv=await this.run(()=>this.session.reviewGymChange({workspaceRevision:this.screen.workspaceRevision,registryRevision:r0.revision,gyms,defaultGymId:def}),{refresh:false});
-        if(rv?.status!=='gym_registry_review'){this.snack('Not changed · '+String(rv?.reason??'').toLowerCase().replace(/_/g,' '));return;}
+        if(rv?.status!=='gym_registry_review'){this.snack('Not changed · '+words(rv?.reason));return false;}
         const a=await this.run(()=>this.session.acceptGymChange({fingerprint:rv.approvalFingerprint,accepted:true}));
-        if(!['gym_registry_update_ready','gym_registry_already_applied'].includes(a?.status)){this.snack('Not changed · '+String(a?.reason??'').toLowerCase().replace(/_/g,' '));return;}
-        await this.load();if(msg)this.snack(msg);
+        if(!['gym_registry_update_ready','gym_registry_already_applied'].includes(a?.status)){this.snack('Not changed · '+words(a?.reason));return false;}
+        await this.load();if(msg)this.snack(msg);return true;
+    }
+    // Gym-level setup values for layouts/Gyms.js.
+    setupVals(reg,gym,gi){
+        const st=this.state,set=o=>this.setState(o),busy=this.busy,isDef=gym.id===reg.defaultGymId;
+        const taken=(label,except)=>reg.gyms.some(g=>g.id!==except&&g.label.trim().toLowerCase()===label.trim().toLowerCase());
+        const name=st.name??gym.label,q=st.q.trim().toLowerCase();
+        const groups=EQUIP_GROUPS.map(([label,keys])=>{
+            const items=keys.filter(k=>!q||EQUIP_LABEL[k].toLowerCase().includes(q));
+            const allOn=items.length>0&&items.every(k=>gym.equipment.includes(k));
+            return {label,allOn,allLbl:allOn?'Clear all':'Select all',
+                toggleAll:()=>void this.commit(gs=>{const e=new Set(gs[gi].equipment);for(const k of items)allOn?e.delete(k):e.add(k);gs[gi].equipment=[...e];},
+                    (allOn?'Cleared ':'Added ')+label.toLowerCase()),
+                items:items.map(k=>{const on=gym.equipment.includes(k);return {k,label:EQUIP_LABEL[k],on,
+                    toggle:()=>void this.commit(gs=>{gs[gi].equipment=on?gs[gi].equipment.filter(x=>x!==k):[...gs[gi].equipment,k];},
+                        (on?'Removed ':'Added ')+EQUIP_LABEL[k].toLowerCase())};})};
+        }).filter(g=>g.items.length);
+        return {
+            busy,gymId:gym.id,gymLabel:gym.label,isDefault:isDef,
+            activeGyms:reg.gyms.map((g,i)=>({g,i})).filter(({g})=>g.active).map(({g,i})=>({id:g.id,t:g.label,on:i===gi,def:g.id===reg.defaultGymId,pick:()=>set({gym:g.id,name:null,confirmArchive:false})})),
+            name,setName:e=>set({name:e.target.value}),nameChanged:name.trim()!==gym.label&&name.trim().length>0,
+            saveName:()=>{const n=name.trim();if(!n||n.length>80)return;if(taken(n,gym.id)){this.snack('Another gym already uses that name.');return;}
+                void this.commit(gs=>{gs[gi].label=n;},'Renamed to '+n).then(ok=>{if(ok)set({name:null});});},
+            makeDefault:()=>{if(isDef)return;void this.commit((gs,setDef)=>{setDef(gym.id);},gym.label+' is now your default gym');},
+            q:st.q,setQ:e=>set({q:e.target.value}),groups,equipCount:gym.equipment.filter(k=>EQUIP_LABEL[k]).length,
+            noRack:gym.equipment.includes('barbell')&&!gym.equipment.includes('rack'),
+            inventory:()=>this.ctx.go('Inventory',{gym:gym.id}),lifts:()=>this.ctx.go('GymEditor',{gym:gym.id}),
+            liftCount:gym.movements.length,stockCount:gym.stocks.length,
+            // New gym: blank stock; its equipment comes from a preset or from scratch.
+            adding:st.adding,openAdd:()=>set({adding:true,newName:'',preset:'full'}),closeAdd:()=>set({adding:false}),
+            newName:st.newName,setNewName:e=>set({newName:e.target.value}),
+            presets:[...Object.entries(EQUIPMENT_PRESETS).map(([k,p])=>({k,label:p.label,sub:p.list.map(x=>EQUIP_LABEL[x]).join(', ')})),
+                {k:'none',label:'Start empty',sub:'Pick equipment after it is created'}].map(p=>({...p,on:st.preset===p.k,pick:()=>set({preset:p.k})})),
+            createGym:()=>{const n=st.newName.trim();if(!n||n.length>80)return;if(taken(n)){this.snack('Another gym already uses that name.');return;}
+                const id='gym-'+Date.now().toString(36);
+                void this.commit(gs=>{gs.push({id,label:n,active:true,equipment:[...(EQUIPMENT_PRESETS[st.preset]?.list??[])],stocks:[],movements:[]});},
+                    'Added '+n).then(ok=>{if(ok)set({adding:false,gym:id,name:null});});},
+            // Archive keeps history; the default gym can't be archived.
+            confirmArchive:st.confirmArchive,askArchive:()=>{if(isDef){this.snack('Make another gym the default before archiving this one.');return;}set({confirmArchive:true});},
+            cancelArchive:()=>set({confirmArchive:false}),
+            archive:()=>void this.commit(gs=>{gs[gi].active=false;},'Archived '+gym.label+' · its workouts stay').then(ok=>{if(ok)set({confirmArchive:false,gym:null,name:null});})
+        };
     }
     renderVals(){
         const st=this.state,reg=this.reg?.registry;
@@ -41,7 +97,7 @@ export class GymsAdapter extends Adapter{
         const movs=gym.movements.flatMap(m=>m.variants.map(v=>({m,v})));
         return {
             unit,
-            gyms:reg.gyms.map((g,i)=>({t:g.label,d:g.stocks.length+' stocks · '+g.movements.length+' lifts'+(g.id===reg.defaultGymId?' · default':''),...chip(i===gi),pick:()=>this.setState({gym:g.id})})),
+            gyms:reg.gyms.map((g,i)=>({active:g.active,t:g.label,d:g.stocks.length+' stocks · '+g.movements.length+' lifts'+(g.id===reg.defaultGymId?' · default':''),...chip(i===gi),pick:()=>this.setState({gym:g.id})})),
             defTxt:gym.id===reg.defaultGymId?'This gym':(reg.gyms.find(g=>g.id===reg.defaultGymId)?.label??'—'),defFg:gym.id===reg.defaultGymId?'var(--p)':'var(--osv)',
             units:['lb','kg'].map(t=>({t,...seg(unit===t),pick:()=>{if(t!==unit)this.setState({deadMsg:'Changing a gym’s unit converts every stock; edit the gym to review it.'});}})),
             bars:gym.stocks.filter(s=>['barbell','smith'].includes(s.inventory?.kind)).map(s=>({n:s.label,d:s.inventory.kind==='smith'?'Counterbalanced':'Bar weight',w:num(s.inventory.barWeight??0)+' '+unit})),
@@ -52,7 +108,8 @@ export class GymsAdapter extends Adapter{
             machines:movs.slice(0,40).map(({m,v})=>({n:exerciseName(this.screen,m.exerciseId)+' · '+v.id,d:v.label+(m.defaultId===v.id?' · default':''),sw:sw(v.active),
                 flip:()=>void this.commit(gs=>{const mv=gs.find(g=>g.id===gym.id)?.movements.find(x=>x.exerciseId===m.exerciseId);
                     return setDiscoveryVariantActive(mv,v.id,!v.active);},v.active?'Turned off · past workouts are kept':'Turned on')})),
-            deadOn:!!st.deadMsg,deadMsg:st.deadMsg??'',deadHide:()=>this.setState({deadMsg:''}),dead0:()=>this.ctx.go('GymEditor')
+            deadOn:!!st.deadMsg,deadMsg:st.deadMsg??'',deadHide:()=>this.setState({deadMsg:''}),dead0:()=>this.ctx.go('GymEditor'),
+            ...this.setupVals(reg,gym,gi)
         };
     }
 }

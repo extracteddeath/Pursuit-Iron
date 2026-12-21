@@ -231,6 +231,25 @@ data class HostGym(
   val dumbbellMinLbs: Double?,
   val dumbbellMaxLbs: Double?,
   val dumbbellStepLbs: Double?,
+  val stations: List<HostStation> = emptyList(),
+)
+
+/**
+ * A cable station or selectorized machine with a known weight stack. Cable
+ * lifts register on every cable station with its attachments (the engine's
+ * ids: rope, straight_bar, ez_bar, v_bar, d_handle, single_handle,
+ * ankle_strap, lat_bar, neutral_grip). A machine station takes only the
+ * catalog lifts in exerciseIds.
+ */
+data class HostStation(
+  val id: String,
+  val label: String,
+  val kind: String,
+  val minLbs: Double,
+  val maxLbs: Double,
+  val stepLbs: Double,
+  val attachments: List<String> = emptyList(),
+  val exerciseIds: List<String> = emptyList(),
 )
 
 /** Registers g as the engine's default gym; true when it is registered (or already was). */
@@ -245,6 +264,16 @@ suspend fun SharedEngine.registerHostGym(g: HostGym): Boolean {
     g.smithLbs?.let { b -> putJsonObject("smith") { put("barWeight", b); put("platePairs", plates) } }
     if (g.dumbbellMinLbs != null && g.dumbbellMaxLbs != null && g.dumbbellStepLbs != null)
       putJsonObject("dumbbells") { put("minimum", g.dumbbellMinLbs); put("maximum", g.dumbbellMaxLbs); put("increment", g.dumbbellStepLbs) }
+    putJsonArray("stations") {
+      g.stations.forEach { t ->
+        add(buildJsonObject {
+          put("id", t.id); put("label", t.label); put("kind", t.kind)
+          put("minimum", t.minLbs); put("maximum", t.maxLbs); put("increment", t.stepLbs)
+          putJsonArray("attachments") { t.attachments.forEach { add(JsonPrimitive(it)) } }
+          putJsonArray("exerciseIds") { t.exerciseIds.forEach { add(JsonPrimitive(it)) } }
+        })
+      }
+    }
   }
   val answer = call("registerHostGym", arg)
   if (!answer.ok) throw SharedEngineException(answer.error!!, answer.message)

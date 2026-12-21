@@ -2,7 +2,8 @@
 //
 // The active gym as the engine's gym (iron.shared.HostGym), so the engine can
 // set loads for barbell, smith and dumbbell lifts. Machines and cables have no
-// known stack yet: they stay the lifter's to load, as before.
+// known stack yet: they stay the lifter's to load, as before. Once the gym
+// screen records stacks and attachments (#1355), they go in HostGym.stations.
 package io.github.extracteddeath.pursuitiron.engine
 
 import io.github.extracteddeath.pursuitiron.model.GymProfile

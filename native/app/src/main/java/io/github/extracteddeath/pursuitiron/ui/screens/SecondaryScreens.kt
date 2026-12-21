@@ -5,6 +5,16 @@
 
 package io.github.extracteddeath.pursuitiron.ui.screens
 
+import io.github.extracteddeath.pursuitiron.ui.components.ActionListRow
+
+import androidx.compose.material3.TextButton
+
+import androidx.compose.material3.AlertDialog
+
+import androidx.compose.material.icons.filled.Download
+
+import androidx.compose.material.icons.filled.Upload
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -101,10 +111,24 @@ fun SettingsScreen(
     onToggleWeekday: (Int) -> Unit,
     onSetFlexibleSchedule: (Boolean) -> Unit,
     onReplayOnboarding: () -> Unit,
+    onBackup: () -> Unit = {},
+    onRestore: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val extended = LocalPursuitColors.current
     val prefs = uiState.trainingPrefs
+    var confirmRestore by remember { mutableStateOf(false) }
+    if (confirmRestore) {
+        AlertDialog(
+            onDismissRequest = { confirmRestore = false },
+            title = { Text("Restore a backup?") },
+            text = { Text("Everything on this device is replaced by the backup: programs, gyms, settings and workout history. You can undo right after.") },
+            confirmButton = {
+                TextButton(onClick = { confirmRestore = false; onRestore() }, modifier = Modifier.testTag("settings_restore_confirm")) { Text("Choose file") }
+            },
+            dismissButton = { TextButton(onClick = { confirmRestore = false }) { Text("Cancel") } },
+        )
+    }
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
@@ -486,6 +510,35 @@ fun SettingsScreen(
                 }
 
                 item {
+                    Text("YOUR DATA", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        ActionListRow(
+                            badgeText = null,
+                            icon = Icons.Filled.Upload,
+                            title = "Back up to a file",
+                            subtitle = "Programs, gyms, settings and ${uiState.workoutHistory.size} workouts",
+                            trailingText = "Save",
+                            onClick = onBackup,
+                            testTag = "settings_backup_row",
+                            shape = groupedCardShape(0, 2, outer = 22.dp, inner = 6.dp),
+                        )
+                        ActionListRow(
+                            badgeText = null,
+                            icon = Icons.Filled.Download,
+                            title = "Restore from a file",
+                            subtitle = "Replaces what's on this device",
+                            trailingText = "Open",
+                            onClick = { confirmRestore = true },
+                            testTag = "settings_restore_row",
+                            shape = groupedCardShape(1, 2, outer = 22.dp, inner = 6.dp),
+                        )
+                    }
+                }
+
+                item {
                     Text("SETUP & PROFILE", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
 
@@ -860,7 +913,7 @@ fun SearchScreen(
         "How does Auto Coach decide changes?" to "Auto Coach reviews your last 3–5 weeks of logged RIR, rep targets, and skipped sets before proposing block changes.",
         "What happens when I skip a workout?" to "It is dropped and counts as passed for the week. Progression, volume and streaks ignore it, and nothing is doubled up later.",
         "Why is a weight marked \"can't be loaded\"?" to "The prescribed weight cannot be built using the plates configured in your active gym.",
-        "Is my data stored anywhere else?" to "Everything is saved only on this device. Backup and restore are not available yet.",
+        "Is my data stored anywhere else?" to "Everything is saved only on this device. Settings › Your data backs it up to a file you choose.",
     )
     var expandedFaq by remember { mutableStateOf(1) }
 

@@ -7,6 +7,14 @@
 
 package io.github.extracteddeath.pursuitiron
 
+import io.github.extracteddeath.pursuitiron.ui.screens.WorkoutHistoryScreen
+
+import androidx.compose.ui.platform.LocalContext
+
+import androidx.activity.result.contract.ActivityResultContracts
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -262,11 +270,22 @@ fun PursuitIronRoot(
 
     // Handle system back on overlays and secondary tabs
     BackHandler(enabled = uiState.activeOverlay != ActiveOverlay.None) {
-        if (uiState.activeOverlay == ActiveOverlay.CoachReview) {
-            viewModel.openOverlay(ActiveOverlay.Coach)
-        } else {
-            viewModel.closeOverlay()
+        when (uiState.activeOverlay) {
+            ActiveOverlay.CoachReview -> viewModel.openOverlay(ActiveOverlay.Coach)
+            // Back from the recap is the same as Done: the workout is kept and the logger resets.
+            ActiveOverlay.WorkoutRecap -> viewModel.finishRecap()
+            else -> viewModel.closeOverlay()
         }
+    }
+
+    // Backup and restore go through the system file picker, so the lifter
+    // chooses where the file lives (Drive, Downloads, a USB stick).
+    val resolver = LocalContext.current.contentResolver
+    val backupLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) viewModel.writeBackup(resolver, uri)
+    }
+    val restoreLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) viewModel.readBackup(resolver, uri)
     }
     BackHandler(enabled = uiState.activeOverlay == ActiveOverlay.None && uiState.activeTab != AppTab.Today) {
         viewModel.selectTab(AppTab.Today)
@@ -426,6 +445,8 @@ fun PursuitIronRoot(
                         onToggleWeekday = viewModel::toggleTrainingWeekday,
                         onSetFlexibleSchedule = viewModel::setFlexibleSchedule,
                         onReplayOnboarding = viewModel::replayOnboarding,
+                        onBackup = { backupLauncher.launch("pursuit-iron-backup-${java.time.LocalDate.now()}.json") },
+                        onRestore = { restoreLauncher.launch(arrayOf("application/json", "application/octet-stream", "text/plain")) },
                     )
 
                     ActiveOverlay.Tools -> ToolsScreen(
@@ -555,6 +576,13 @@ fun PursuitIronRoot(
                         onAdjustPlatePairs = viewModel::adjustGymPlatePairs,
                         onToggleMachine = viewModel::toggleGymMachine,
                         onAddCustomMachine = viewModel::addCustomGymMachine,
+                    )
+
+                    ActiveOverlay.WorkoutHistory -> WorkoutHistoryScreen(
+                        uiState = uiState,
+                        onBack = viewModel::closeOverlay,
+                        onEditSet = { ref, w, r, rir -> viewModel.editHistorySet(ref.workoutId, ref.exerciseId, ref.setNumber, w, r, rir) },
+                        onDeleteWorkout = viewModel::deleteHistoryWorkout,
                     )
 
                     ActiveOverlay.None -> Unit
@@ -1146,6 +1174,7 @@ private fun MainTabHost(
                 onOpenStrengthStandards = { viewModel.openOverlay(ActiveOverlay.StrengthStandards) },
                 onOpenInjuryJournal = { viewModel.openOverlay(ActiveOverlay.InjuryJournal) },
                 onLogBodyweight = { viewModel.openBodyweightSheet(true) },
+                onOpenHistory = { viewModel.openOverlay(ActiveOverlay.WorkoutHistory) },
             )
         }
     }

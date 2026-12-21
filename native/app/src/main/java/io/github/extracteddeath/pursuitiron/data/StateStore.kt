@@ -42,6 +42,8 @@ internal val stateJson = Json {
     allowSpecialFloatingPointValues = true
 }
 
+class BackupException(message: String) : Exception(message)
+
 class StateStore(context: Context) {
     private val file = AtomicFile(File(context.filesDir, FILE_NAME))
     private val json = stateJson
@@ -60,8 +62,7 @@ class StateStore(context: Context) {
     }
 
     fun save(state: PursuitUiState, nowMillis: Long = System.currentTimeMillis()) {
-        val bytes = json.encodeToString(SavedState.serializer(), SavedState(savedAtMillis = nowMillis, state = state))
-            .encodeToByteArray()
+        val bytes = encode(state, nowMillis)
         val out = file.startWrite()
         try {
             out.write(bytes)
@@ -75,6 +76,25 @@ class StateStore(context: Context) {
     companion object {
         private const val TAG = "StateStore"
         private const val FILE_NAME = "pursuit-state.json"
+
+        /** The save file format. A backup file is exactly this. */
+        fun encode(state: PursuitUiState, nowMillis: Long): ByteArray =
+            stateJson.encodeToString(SavedState.serializer(), SavedState(savedAtMillis = nowMillis, state = state)).encodeToByteArray()
+
+        /**
+         * Reads a backup. Throws [BackupException] with a message for the lifter
+         * when the file isn't a backup or was written by a newer app version.
+         */
+        fun decodeBackup(bytes: ByteArray, nowMillis: Long): PursuitUiState {
+            val saved = try {
+                stateJson.decodeFromString(SavedState.serializer(), bytes.decodeToString())
+            } catch (e: Exception) {
+                throw BackupException("That file isn't a Pursuit Iron backup")
+            }
+            if (saved.schema > SavedState.SCHEMA) throw BackupException("That backup is from a newer version of the app")
+            // A backup never reopens a workout or a screen; it lands on Today.
+            return restore(saved, nowMillis).copy(activeOverlay = ActiveOverlay.None, activeTab = io.github.extracteddeath.pursuitiron.model.AppTab.Today)
+        }
 
         /**
          * Drops screen-only state. A workout in progress reopens in the logger, and

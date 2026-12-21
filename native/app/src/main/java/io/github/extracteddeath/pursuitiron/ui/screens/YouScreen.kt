@@ -5,6 +5,8 @@
 
 package io.github.extracteddeath.pursuitiron.ui.screens
 
+import androidx.compose.material.icons.filled.History
+
 import io.github.extracteddeath.pursuitiron.model.PrRecordEngine
 
 import io.github.extracteddeath.pursuitiron.model.WorkoutHistory
@@ -61,6 +63,7 @@ fun YouScreen(
     onOpenStrengthStandards: () -> Unit,
     onOpenInjuryJournal: () -> Unit,
     onLogBodyweight: () -> Unit,
+    onOpenHistory: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val extended = LocalPursuitColors.current
@@ -271,6 +274,18 @@ fun YouScreen(
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     ActionListRow(
+                        badgeText = "WH",
+                        icon = Icons.Filled.History,
+                        title = "Workout history",
+                        subtitle = stats.workouts.let { n ->
+                            if (n == 0) "No workouts yet" else "$n workouts · last ${uiState.workoutHistory.maxBy { it.epochDay }.dateLabel}"
+                        },
+                        trailingText = "Open",
+                        onClick = onOpenHistory,
+                        testTag = "you_history_row",
+                        shape = groupedCardShape(0, 6, outer = 24.dp, inner = 6.dp),
+                    )
+                    ActionListRow(
                         badgeText = "GY",
                         icon = Icons.Filled.FitnessCenter,
                         title = "Gyms and equipment",
@@ -278,7 +293,7 @@ fun YouScreen(
                         trailingText = "Configure",
                         onClick = onOpenGyms,
                         testTag = "you_gyms_row",
-                        shape = groupedCardShape(0, 5, outer = 24.dp, inner = 6.dp),
+                        shape = groupedCardShape(1, 6, outer = 24.dp, inner = 6.dp),
                     )
                     val latestBw = uiState.bodyweightHistory.lastOrNull()?.weightLbs ?: uiState.bodyweightLbs.toFloat()
                     ActionListRow(
@@ -289,19 +304,19 @@ fun YouScreen(
                         trailingText = "Log",
                         onClick = onLogBodyweight,
                         testTag = "you_bodyweight_row",
-                        shape = groupedCardShape(1, 5, outer = 24.dp, inner = 6.dp),
+                        shape = groupedCardShape(2, 6, outer = 24.dp, inner = 6.dp),
                     )
                     ActionListRow(
                         badgeText = "IJ",
                         icon = Icons.Filled.Healing,
                         title = "Injury journal",
-                        subtitle = if (activeInjuriesCount > 0) "$activeInjuriesCount active · left knee, mild" else "No active injuries",
+                        subtitle = if (activeInjuriesCount > 0) "$activeInjuriesCount active · ${uiState.injuries.first { it.isActive }.location}" else "No active injuries",
                         trailingText = "Open",
                         onClick = onOpenInjuryJournal,
                         testTag = "you_injury_row",
                         badgeContainer = if (activeInjuriesCount > 0) extended.dangerContainer else MaterialTheme.colorScheme.surfaceVariant,
                         badgeContent = if (activeInjuriesCount > 0) extended.onDangerContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                        shape = groupedCardShape(2, 5, outer = 24.dp, inner = 6.dp),
+                        shape = groupedCardShape(3, 6, outer = 24.dp, inner = 6.dp),
                     )
                     ActionListRow(
                         badgeText = "TL",
@@ -311,7 +326,7 @@ fun YouScreen(
                         trailingText = "Open",
                         onClick = onOpenTools,
                         testTag = "you_tools_row",
-                        shape = groupedCardShape(3, 5, outer = 24.dp, inner = 6.dp),
+                        shape = groupedCardShape(4, 6, outer = 24.dp, inner = 6.dp),
                     )
                     ActionListRow(
                         badgeText = "ST",
@@ -321,7 +336,7 @@ fun YouScreen(
                         trailingText = "Open",
                         onClick = onOpenSettings,
                         testTag = "you_settings_row",
-                        shape = groupedCardShape(4, 5, outer = 24.dp, inner = 6.dp),
+                        shape = groupedCardShape(5, 6, outer = 24.dp, inner = 6.dp),
                     )
                 }
             }

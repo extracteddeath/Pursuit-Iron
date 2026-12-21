@@ -31,6 +31,7 @@ enum class ActiveOverlay {
     ProgramBuilder,
     ProgramTemplates,
     GymsAndEquipment,
+    WorkoutHistory,
 }
 
 enum class ReadinessMood(val label: String, val subtitle: String) {

@@ -72,6 +72,26 @@ class PersistenceTest {
     }
 
     @Test
+    fun backupRoundTripsAndLandsOnToday() {
+        val state = PursuitUiState(hasCompletedOnboarding = true, activeOverlay = ActiveOverlay.WorkoutLogger, activeTab = io.github.extracteddeath.pursuitiron.model.AppTab.Plan)
+        val restored = StateStore.decodeBackup(StateStore.encode(state, 0L), nowMillis = 0L)
+        assertEquals(ActiveOverlay.None, restored.activeOverlay)
+        assertEquals(io.github.extracteddeath.pursuitiron.model.AppTab.Today, restored.activeTab)
+        assertEquals(state.savedPrograms, restored.savedPrograms)
+    }
+
+    @Test
+    fun backupRefusesForeignAndNewerFiles() {
+        val notBackup = runCatching { StateStore.decodeBackup("{\"hello\":1}".encodeToByteArray(), 0L) }.exceptionOrNull()
+        assertTrue(notBackup is io.github.extracteddeath.pursuitiron.data.BackupException)
+        val garbage = runCatching { StateStore.decodeBackup(byteArrayOf(0x50, 0x4b, 3, 4), 0L) }.exceptionOrNull()
+        assertTrue(garbage is io.github.extracteddeath.pursuitiron.data.BackupException)
+        val newer = String(StateStore.encode(PursuitUiState(), 0L)).replaceFirst("\"schema\":1", "\"schema\":99")
+        val refused = runCatching { StateStore.decodeBackup(newer.encodeToByteArray(), 0L) }.exceptionOrNull()
+        assertEquals("That backup is from a newer version of the app", refused?.message)
+    }
+
+    @Test
     fun captureKeepsOnlyLoggedSets() {
         val exercises = PursuitUiState().workoutExercises
         val first = exercises.first()

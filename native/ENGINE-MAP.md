@@ -35,7 +35,7 @@ Gap = nothing to show it yet.
 | F13 | Exercise selection | Swap sheet, ban/unban, favourites, Something hurt | Shown | Ranked-alternative reasons from the engine |
 | F14 | Load continuity, gyms, plates | Gyms editor, calculators, plate strip | Shown | Mid-workout equipment switch |
 | F15 | Flexible schedule, missed, short sessions | Schedule settings, short-session action | Partial | Event calendar, missed-workout handling view |
-| F16 | Persistence and history | Saved on device; lift detail session log | Partial | Workout history list, editing a finished workout, backup and restore |
+| F16 | Persistence and history | Saved on device; You › Workout history (list, edit sets, delete with undo); Settings › Your data (backup and restore to a file); lift detail session log | Partial | PR records rebuilt after an edit (engine performance-records); session and pinned notes in history |
 | F17 | Analytics and explanations | Progress tab, lift detail, strength standards, 1000 lb club | Shown | — |
 | F18 | Workout UI | Workout logger and sheets | Shown | — |
 | F19 | Plan vs Program | Plan tab, switcher, editor | Shown | — |
@@ -43,9 +43,8 @@ Gap = nothing to show it yet.
 | F21 | Kotlin + Material 3 Expressive | This app | In progress | Engine connection |
 | F22 | Offline, missing data stays missing | Local only; history-driven stats show empty when empty | Partial | Sample workout, records and coach review still show demo values |
 
-Next display work, in order: F16 history list and edit, F16 backup/restore, F03
-program operations, F12 deload/restoration, F11 experiments, F15 calendar, F07
-per-lift verdict, F08 notifications.
+Next display work, in order: F03 program operations, F12 deload/restoration,
+F11 experiments, F15 calendar, F07 per-lift verdict, F08 notifications.
 
 ## 2. Preview rules to replace
 

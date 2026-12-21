@@ -8,6 +8,12 @@
 
 package io.github.extracteddeath.pursuitiron.viewmodel
 
+import io.github.extracteddeath.pursuitiron.data.BackupException
+
+import android.net.Uri
+
+import android.content.ContentResolver
+
 import kotlinx.serialization.Serializable
 
 import android.app.Application
@@ -542,6 +548,68 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
                 .drop(1)
                 .debounce(400L)
                 .collect { withContext(Dispatchers.IO) { store.save(_uiState.value) } }
+        }
+    }
+
+    // Workout history ---------------------------------------------------------
+
+    /** Corrects one logged set. Its PR mark is dropped because the record no longer matches it. */
+    fun editHistorySet(workoutId: String, exerciseId: String, setNumber: Int, weightLbs: Int, reps: Int, rir: Int) {
+        val prev = _uiState.value.workoutHistory
+        _uiState.update { s ->
+            s.copy(workoutHistory = s.workoutHistory.map { w ->
+                if (w.id != workoutId) w else w.copy(exercises = w.exercises.map { ex ->
+                    if (ex.exerciseId != exerciseId) ex else ex.copy(sets = ex.sets.map { set ->
+                        if (set.number != setNumber) set
+                        else {
+                            val changed = set.weightLbs != weightLbs || set.reps != reps || set.rir != rir
+                            set.copy(weightLbs = weightLbs, reps = reps, rir = rir, prTypes = if (changed) emptyList() else set.prTypes)
+                        }
+                    })
+                })
+            })
+        }
+        postNotice("Set updated", "Undo") { _uiState.update { it.copy(workoutHistory = prev) } }
+    }
+
+    fun deleteHistoryWorkout(workoutId: String) {
+        val prev = _uiState.value.workoutHistory
+        val title = prev.firstOrNull { it.id == workoutId }?.title ?: return
+        _uiState.update { s -> s.copy(workoutHistory = s.workoutHistory.filterNot { it.id == workoutId }) }
+        postNotice("Deleted $title", "Undo") { _uiState.update { it.copy(workoutHistory = prev) } }
+    }
+
+    // Backup and restore ------------------------------------------------------
+
+    /** Writes everything to a file the lifter picked. */
+    fun writeBackup(resolver: ContentResolver, uri: Uri) {
+        val bytes = StateStore.encode(_uiState.value, System.currentTimeMillis())
+        viewModelScope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                runCatching { resolver.openOutputStream(uri, "wt")!!.use { it.write(bytes) } }.isSuccess
+            }
+            postNotice(if (ok) "Backup saved" else "Couldn't write the backup file")
+        }
+    }
+
+    /** Replaces everything with a backup file. Undo puts the previous data back. */
+    fun readBackup(resolver: ContentResolver, uri: Uri) {
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val bytes = resolver.openInputStream(uri)!!.use { it.readBytes() }
+                    StateStore.decodeBackup(bytes, System.currentTimeMillis())
+                }
+            }
+            result.fold(
+                onSuccess = { restored ->
+                    val prev = _uiState.value
+                    clockJob?.cancel(); restJob?.cancel(); restPauseJob?.cancel(); amplifierRestJob?.cancel()
+                    _uiState.value = restored
+                    postNotice("Backup restored · ${restored.workoutHistory.size} workouts", "Undo") { _uiState.value = prev }
+                },
+                onFailure = { e -> postNotice((e as? BackupException)?.message ?: "Couldn't read that file") },
+            )
         }
     }
 

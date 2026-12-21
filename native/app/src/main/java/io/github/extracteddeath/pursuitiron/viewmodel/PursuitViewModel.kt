@@ -10,6 +10,7 @@ package io.github.extracteddeath.pursuitiron.viewmodel
 
 import iron.shared.previewWorkout
 import iron.shared.recordWorkout
+import iron.shared.registerHostGym
 import io.github.extracteddeath.pursuitiron.engine.withEngineToday
 import iron.shared.createPlan
 import iron.shared.today
@@ -580,6 +581,15 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    // The engine with the active gym registered as its gym, so it can set loads
+    // for barbell, smith and dumbbell lifts. Registering an unchanged gym
+    // changes nothing; if the engine refuses the gym, its loads stay manual.
+    private suspend fun engineWithGym(state: PursuitUiState): iron.shared.SharedEngine {
+        val engine = io.github.extracteddeath.pursuitiron.engine.EngineHost.get(getApplication())
+        runCatching { engine.registerHostGym(io.github.extracteddeath.pursuitiron.engine.EngineGym.from(state.activeGym)) }
+        return engine
+    }
+
     // A workout started from the engine's session is recorded in the engine as
     // well (iron.shared.recordWorkout), so its history, progression and next
     // session are the engine's. The phone's own history keeps the workout
@@ -594,10 +604,11 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
         }
         if (logged.isEmpty()) return
         viewModelScope.launch(Dispatchers.Default) {
-            runCatching { io.github.extracteddeath.pursuitiron.engine.EngineHost.get(getApplication()).recordWorkout(logged) }
+            runCatching { engineWithGym(state).recordWorkout(logged) }
                 .onSuccess { r ->
                     if (r.recorded) refreshEngineToday()
-                    else postNotice("Saved on this phone; the engine didn't record it (${r.reason ?: "refused"})")
+                    if (!r.recorded) postNotice("Saved on this phone; the engine didn't record it (${r.reason ?: "refused"})")
+                    else if (r.refused > 0) postNotice("${r.refused} set${if (r.refused == 1) "" else "s"} used a load this gym doesn't have, so the engine left ${if (r.refused == 1) "it" else "them"} out")
                 }
                 .onFailure { postNotice("Saved on this phone; the engine couldn't record it right now") }
         }
@@ -617,7 +628,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
             // and the load where the engine sets one). Without a preview the
             // session still opens with Today's sets and reps.
             val preview = kotlinx.coroutines.withContext(Dispatchers.Default) {
-                runCatching { io.github.extracteddeath.pursuitiron.engine.EngineHost.get(getApplication()).previewWorkout() }.getOrNull()
+                runCatching { engineWithGym(state).previewWorkout() }.getOrNull()
             }
             val exercises = shown.workoutExercises.map { ex -> io.github.extracteddeath.pursuitiron.engine.EngineTargets.apply(ex, preview?.get(ex.id)) }
             _uiState.update { it.copy(workoutTitle = shown.workoutTitle, workoutExercises = exercises, activeExerciseIndex = 0, activeSetIndex = 0, engineWorkoutPlanId = today?.program?.planId) }

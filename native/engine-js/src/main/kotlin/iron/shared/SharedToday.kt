@@ -180,8 +180,12 @@ data class LoggedSet(val loadLbs: Double, val reps: Int, val rir: Int? = null)
 /** The sets logged for one lift, keyed by the engine slot it came from. */
 data class LoggedExercise(val slotId: String, val sets: List<LoggedSet>)
 
-/** recorded, or not_recorded with the engine's reason (nothing is saved for NO_LOGGED_SETS). */
-data class RecordResult(val recorded: Boolean, val reason: String?, val completed: Int, val skipped: Int)
+/**
+ * recorded, or not_recorded with the engine's reason (nothing is saved for
+ * NO_LOGGED_SETS). refused counts logged sets the engine left out, such as a
+ * first load the registered gym can't make; the rest of the workout records.
+ */
+data class RecordResult(val recorded: Boolean, val reason: String?, val completed: Int, val skipped: Int, val refused: Int = 0)
 
 /**
  * Records a workout the native logger kept as the engine's own: the engine
@@ -207,7 +211,44 @@ suspend fun SharedEngine.recordWorkout(exercises: List<LoggedExercise>): RecordR
   val r = answer.result as? JsonObject ?: JsonObject(emptyMap())
   fun str(k: String) = (r[k] as? JsonPrimitive)?.contentOrNull
   fun int(k: String) = (r[k] as? JsonPrimitive)?.intOrNull ?: 0
-  return RecordResult(str("status") == "workout_recorded", str("reason"), int("completed"), int("skipped"))
+  return RecordResult(str("status") == "workout_recorded", str("reason"), int("completed"), int("skipped"),
+    (r["refused"] as? JsonArray)?.size ?: 0)
+}
+
+/**
+ * A host's gym for the engine, in pounds. The engine sets loads for barbell,
+ * smith and dumbbell lifts from it; machines and cables have no known stack, so
+ * their loads stay the lifter's to enter. equipment uses the builder's names
+ * (barbell, rack, bench, dumbbell, cable, machine, smith, pullup_bar, ...).
+ */
+data class HostGym(
+  val id: String,
+  val label: String,
+  val equipment: List<String>,
+  val barbellLbs: Double?,
+  val platePairs: Map<Double, Int>,
+  val smithLbs: Double?,
+  val dumbbellMinLbs: Double?,
+  val dumbbellMaxLbs: Double?,
+  val dumbbellStepLbs: Double?,
+)
+
+/** Registers g as the engine's default gym; true when it is registered (or already was). */
+suspend fun SharedEngine.registerHostGym(g: HostGym): Boolean {
+  val plates = buildJsonArray {
+    g.platePairs.forEach { (w, n) -> add(buildJsonObject { put("weight", w); put("pairs", n) }) }
+  }
+  val arg = buildJsonObject {
+    put("id", g.id); put("label", g.label); put("unit", "lb")
+    putJsonArray("equipment") { g.equipment.forEach { add(JsonPrimitive(it)) } }
+    g.barbellLbs?.let { b -> putJsonObject("barbell") { put("barWeight", b); put("platePairs", plates) } }
+    g.smithLbs?.let { b -> putJsonObject("smith") { put("barWeight", b); put("platePairs", plates) } }
+    if (g.dumbbellMinLbs != null && g.dumbbellMaxLbs != null && g.dumbbellStepLbs != null)
+      putJsonObject("dumbbells") { put("minimum", g.dumbbellMinLbs); put("maximum", g.dumbbellMaxLbs); put("increment", g.dumbbellStepLbs) }
+  }
+  val answer = call("registerHostGym", arg)
+  if (!answer.ok) throw SharedEngineException(answer.error!!, answer.message)
+  return ((answer.result as? JsonObject)?.get("status") as? JsonPrimitive)?.contentOrNull == "gym_registered"
 }
 
 /** One set as the engine would issue it. load is null where the lifter enters it. */

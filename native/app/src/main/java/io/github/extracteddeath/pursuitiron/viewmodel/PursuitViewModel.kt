@@ -11,6 +11,9 @@ package io.github.extracteddeath.pursuitiron.viewmodel
 import iron.shared.previewWorkout
 import iron.shared.recordWorkout
 import iron.shared.registerHostGym
+import iron.shared.reconstructPlan
+import iron.shared.selectPlan
+import iron.shared.undoPlanChange
 import io.github.extracteddeath.pursuitiron.engine.withEngineToday
 import iron.shared.createPlan
 import iron.shared.today
@@ -158,6 +161,10 @@ data class PrCelebrationEvent(
     val valueLabel: String,
 )
 
+/** Engine operations owed to a program: run on sourceProgramId's engine plan, in order. */
+@kotlinx.serialization.Serializable
+data class PendingEngineOps(val sourceProgramId: String, val operations: List<String>)
+
 @Serializable
 data class PursuitUiState(
     // Onboarding & Profile
@@ -173,6 +180,11 @@ data class PursuitUiState(
     // Set when the workout in the logger is the engine's next session (started
     // from Today on a linked program): finishing records it in the engine too.
     val engineWorkoutPlanId: String? = null,
+    // Engine actions a linked program still owes: a restart or refresh made
+    // while it wasn't active, or a duplicate of a linked program. They run in
+    // the engine when the program becomes active (the engine acts on its
+    // selected plan), so Today never shows another program's week.
+    val enginePending: Map<String, PendingEngineOps> = emptyMap(),
     val builderDraft: BuilderDraft = BuilderDraft(),
     val showProgramSwitcherSheet: Boolean = false,
     val templateFilterGoal: TrainingGoal? = null,
@@ -707,7 +719,68 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
                 selectedWeek = prev.selectedWeek,
                 selectedEditorDayId = prev.selectedEditorDayId,
                 programDirty = prev.programDirty,
+                enginePlans = prev.enginePlans,
+                enginePending = prev.enginePending,
             )
+        }
+        // A change the engine already made is undone there too.
+        lastEngineChange?.let { (_, operationId) ->
+            lastEngineChange = null
+            viewModelScope.launch(Dispatchers.Default) {
+                val back = runCatching { io.github.extracteddeath.pursuitiron.engine.EngineHost.get(getApplication()).undoPlanChange(operationId) }.getOrNull()
+                if (back == null) postNotice("Undone on this phone; the engine couldn't undo it")
+                refreshEngineToday()
+            }
+        }
+    }
+
+    // The last change the engine made for a program action: (program, operation to undo it).
+    private var lastEngineChange: Pair<String, String>? = null
+
+    /** Owes the engine operation for programId when that program (or what it copies) is in the engine. */
+    private fun queueEngineOp(programId: String, sourceProgramId: String, operation: String) {
+        _uiState.update { s ->
+            val owed = s.enginePending[programId]
+            if (owed == null && s.enginePlans[sourceProgramId] == null && s.enginePending[sourceProgramId] == null) return@update s
+            s.copy(enginePending = s.enginePending + (programId to (owed?.copy(operations = owed.operations + operation)
+                ?: PendingEngineOps(sourceProgramId, listOf(operation)))))
+        }
+    }
+
+    /**
+     * Brings the engine in step with the active program: runs what it owes
+     * (restart, refresh, duplicate) or selects its plan. If the lifter undid the
+     * action meanwhile, the engine's change is undone at once.
+     */
+    private fun syncEngineProgram(programId: String) {
+        val s = _uiState.value
+        if (s.activeProgramId != programId) return
+        val owed = s.enginePending[programId]
+        val linked = s.enginePlans[programId]
+        if (owed == null && linked == null) return
+        viewModelScope.launch(Dispatchers.Default) {
+            runCatching {
+                val engine = io.github.extracteddeath.pursuitiron.engine.EngineHost.get(getApplication())
+                if (owed == null) { engine.selectPlan(linked!!); return@runCatching }
+                var plan = _uiState.value.enginePlans[owed.sourceProgramId]
+                var undo: String? = null
+                if (plan != null) for (op in owed.operations) {
+                    val r = engine.reconstructPlan(plan!!, op)
+                    if (r.reason != null) { postNotice("The engine couldn't $op this program (${r.reason})"); break }
+                    if (r.changed && r.planId != null) { plan = r.planId; undo = r.operationId }
+                }
+                if (_uiState.value.enginePending[programId] != owed) {
+                    // Undone on the phone while the engine worked: undo it there too.
+                    undo?.let { engine.undoPlanChange(it) }
+                    return@runCatching
+                }
+                lastEngineChange = if (owed.operations.size == 1 && undo != null) programId to undo else null
+                _uiState.update { st ->
+                    st.copy(enginePlans = if (plan != null) st.enginePlans + (programId to plan!!) else st.enginePlans,
+                        enginePending = st.enginePending - programId)
+                }
+            }
+            refreshEngineToday()
         }
     }
 
@@ -715,6 +788,9 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
         val prev = _uiState.value
         val program = prev.savedPrograms.find { it.id == programId } ?: return
         _uiState.update { replaceProgram(it, ProgramOperations.refreshed(program)) }
+        lastEngineChange = null
+        queueEngineOp(programId, programId, "refresh")
+        syncEngineProgram(programId)
         postNotice("Refreshed ${program.name}", "Undo", undoProgramChange(prev))
     }
 
@@ -722,6 +798,9 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
         val prev = _uiState.value
         val program = prev.savedPrograms.find { it.id == programId } ?: return
         _uiState.update { replaceProgram(it, program.copy(currentBlock = 1, currentWeek = 1)) }
+        lastEngineChange = null
+        queueEngineOp(programId, programId, "restart")
+        syncEngineProgram(programId)
         postNotice("${program.name} restarts at week 1 · history kept", "Undo", undoProgramChange(prev))
     }
 
@@ -733,6 +812,9 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
             val i = s.savedPrograms.indexOfFirst { it.id == programId }
             s.copy(savedPrograms = s.savedPrograms.toMutableList().apply { add(i + 1, copy) })
         }
+        lastEngineChange = null
+        // The engine copies its plan when the copy is first opened.
+        queueEngineOp(copy.id, programId, "duplicate")
         postNotice("Added ${copy.name}", "Undo", undoProgramChange(prev))
     }
 
@@ -992,6 +1074,7 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
                 showProgramSwitcherSheet = false,
             )
         }
+        syncEngineProgram(target.id)
         postNotice("Switched to ${target.name}")
     }
 

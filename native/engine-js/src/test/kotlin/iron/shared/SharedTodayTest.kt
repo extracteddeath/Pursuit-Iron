@@ -126,4 +126,24 @@ class SharedTodayTest {
       assertEquals(engine.today().outline.map { it.slotId }, engine.previewWorkout()!!.keys.toList())
     }
   }
+
+  @Test
+  fun theBridgeSelectsDuplicatesAndUndoesPlans() = runBlocking {
+    val store = MemoryStore()
+    SharedEngine(GraalRuntime(), store, today = "2026-12-14").use { engine ->
+      engine.start(bundle)
+      fun choices(name: String, split: String, count: Int) =
+        BuilderChoices(name, split = split, count = count, minutes = 60, phases = listOf("hypertrophy_accumulation" to 4))
+      assertEquals("transaction_committed", engine.createPlan(choices("A", "upper_lower", 4)))
+      val a = engine.today().program!!.planId!!
+      assertEquals("transaction_committed", engine.createPlan(choices("B", "full_body", 3)))
+      assertTrue(engine.selectPlan(a))
+      assertEquals(a, engine.today().program!!.planId)
+      val copy = engine.reconstructPlan(a, "duplicate")
+      assertTrue(copy.toString(), copy.changed && copy.planId != a && copy.operationId != null)
+      assertEquals(copy.planId, engine.today().program!!.planId)
+      assertEquals(a, engine.undoPlanChange(copy.operationId!!))
+      assertEquals(a, engine.today().program!!.planId)
+    }
+  }
 }

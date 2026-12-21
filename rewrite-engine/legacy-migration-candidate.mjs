@@ -36,7 +36,7 @@ export async function reviewLegacyMigrationCandidate(capture,current,request={})
             !['lower','upper','exact_only'].includes(request.engineRirResolution)||
             (request.manualRirMode!==undefined&&request.manualRirMode!=='preserve_range')||
             (request.effortProfileMode!==undefined&&request.effortProfileMode!=='reviewed_profile')||
-            (request.techniqueMigrationMode!==undefined&&request.techniqueMigrationMode!=='reviewed_replacement')||
+            (request.techniqueMigrationMode!==undefined&&!['reviewed_replacement','engine_managed'].includes(request.techniqueMigrationMode))||
             (request.advancedProgressionMode!==undefined&&request.advancedProgressionMode!=='reviewed_preservation')||
             (request.repRangeMigrationMode!==undefined&&request.repRangeMigrationMode!=='reviewed_preservation')||
             (request.percentageBindings!==undefined&&!Array.isArray(request.percentageBindings))||
@@ -116,7 +116,7 @@ export async function reviewLegacyMigrationCandidate(capture,current,request={})
                         return fail(advanced.reason,{week:w.absoluteWeek,slot:row.slotId,exerciseId:row.exerciseId,detail:advanced.detail});
                     if(pct&&pct.reference.equipment.loadingMode!==t.loadingConvention)
                         return fail('LEGACY_PERCENTAGE_LOADING_MISMATCH',row.slotId);
-                    if(row.blockers.some(b=>!['RIR_RANGE_REVIEW_REQUIRED','PAIR_CONTEXT_REVIEW_REQUIRED',...(effort.profile?['SET_EFFORT_PROFILE_REVIEW_REQUIRED']:[]),...(technique.protocol?['ADVANCED_TECHNIQUE_REVIEW_REQUIRED']:[]),
+                    if(row.blockers.some(b=>!['RIR_RANGE_REVIEW_REQUIRED','PAIR_CONTEXT_REVIEW_REQUIRED',...(effort.profile?['SET_EFFORT_PROFILE_REVIEW_REQUIRED']:[]),...(technique.protocol||technique.engineManaged?['ADVANCED_TECHNIQUE_REVIEW_REQUIRED']:[]),
                         ...(percentage?['PERCENTAGE_CONTEXT_REVIEW_REQUIRED']:[]),...(pct||advanced.context?['PROGRESSION_CONTEXT_REVIEW_REQUIRED']:[])].includes(b)))
                         return fail('LEGACY_ADVANCED_PRESCRIPTION_REVIEW_REQUIRED',{week:w.absoluteWeek,slot:row.slotId,blockers:row.blockers,
                             exerciseId:row.exerciseId,phase:w.phase,role:row.role,progressionStyle:row.progressionStyle,reps:row.reps,rirRange:row.rirRange,
@@ -213,6 +213,9 @@ export async function reviewLegacyMigrationCandidate(capture,current,request={})
                             legacySeconds:technique.legacySeconds,rewriteSeconds:technique.rewriteSeconds,
                             conditionalOnActualRir:technique.conditionalOnActualRir});
                     }
+                    if(technique.engineManaged)changes.push({absoluteWeek:w.absoluteWeek,slotId:row.slotId,field:'engineManagedTechnique',
+                        before:technique.original,originalCue:technique.originalCue,after:null,
+                        legacySeconds:technique.legacySeconds,rewriteSeconds:0});
                     const e={slotId:row.slotId,exerciseId:row.exerciseId,sets:row.sets,prescription,
                         activeSeconds:t.activeSeconds,setupSeconds:t.setupSeconds};
                     exercises.push(e);

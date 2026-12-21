@@ -7,7 +7,7 @@ import {Adapter} from '../board.js';
 import {readRecapHistory} from '../models/recap-history.mjs';
 import {recapVolume,recapVolumeDisplay,recapRecordScope} from '../models/recap-volume.mjs';
 import {EXERCISES} from '../../modules/next-engine/exercise-db.js';
-import {sessionTitle,exerciseName,doseText,phaseTitle,METHODS} from '../models/today.mjs';
+import {sessionTitle,exerciseName,doseText,phaseTitle,METHODS,methodKey} from '../models/today.mjs';
 
 const fmt=ms=>{const s=Math.max(0,Math.round(ms/1000)),h=Math.floor(s/3600),m=Math.floor(s%3600/60);return h?h+':'+String(m).padStart(2,'0')+':'+String(s%60).padStart(2,'0'):m+':'+String(s%60).padStart(2,'0');};
 const num=n=>Number.isInteger(n)?String(n):String(Number(Number(n).toFixed(1)));
@@ -88,7 +88,7 @@ export class RecapAdapter extends Adapter{
             nextSub:next?sessionTitle(next.session)+' · week '+next.absoluteWeek:'Nothing scheduled',
             nextNote:'Current schedule, not the session that historically followed this workout. Loads are set when you review it before starting.',
             volumeDetail:volume.detail,
-            next:nextEx.map(e=>({ic:'·',n:exerciseName(this.screen,e.exerciseId),why:METHODS[e.prescription?.progressionMethod]??'',t:doseText(e),bg:'var(--sch)',fg:'var(--osv)'})),
+            next:nextEx.map(e=>({ic:'·',n:exerciseName(this.screen,e.exerciseId),why:METHODS[methodKey(e.prescription)]??'',t:doseText(e),bg:'var(--sch)',fg:'var(--osv)'})),
             mus:mus.map(([m,n])=>{const t=today.get(m)??0;return {n:words(m),v:n+(t?' · +'+t:''),wk:(n/mx*100).toFixed(1)+'%',tx:((n-t)/mx*100).toFixed(1)+'%',td:(t/mx*100).toFixed(1)+'%',tg:'-10%'};}),
             feel:FEEL.map(([t,d],i)=>({t,d,...chip(st.feel===i),r:st.feel===i?'16px':'999px',pick:()=>void feelPick(i)})),
             feelTxt:st.feel==null?'':['Logged. Auto Coach reads this alongside your RIR.','Logged. Matches what your RIR said.','Logged. Auto Coach weighs this when it drafts the next block.'][st.feel],

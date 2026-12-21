@@ -42,7 +42,8 @@ const num=n=>n==null?'—':Number.isInteger(n)?String(n):String(Number(Number(n)
 const words=id=>String(id??'').replace(/[_:-]+/g,' ').replace(/\b\w/g,c=>c.toUpperCase());
 const MUSCLE=m=>words(m).replace(/^Delts /,'');
 const PROGD={double:'Build reps, then raise the load',dynamic:'Progress each set from its previous result',ladder:'Build reps in steps before adding load',
-    linear:'Add load as successful sessions accumulate',wave:'Vary load and reps across the block',percentage:'Set loads from a percentage of your max',top_set:'One heavy top set, then lighter back-offs'};
+    linear:'Add load as successful sessions accumulate',wave:'Vary load and reps across the block',percentage:'Set loads from a percentage of your max',top_set:'One heavy top set, then lighter back-offs',
+    straight_curve:'Straight sets that follow the block’s intensity curve',e1rm:'Pick the load from your estimated max at the target effort'};
 const DAY=t=>new Date(t).toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'});
 const radOf=(i,n)=>n===1?'24px':i===0?'24px 24px 8px 8px':(i===n-1?'8px 8px 24px 24px':'8px');
 
@@ -247,7 +248,7 @@ export class WorkoutAdapter extends Adapter{
             const bar=!!stock?.plateInventory||!!cat?.flags?.barbell;
             const db=(cat?.equipment??[]).includes('dumbbell')&&!bar;
             const pc=iss?.progressionContext;
-            const method=pc?.method??null;
+            const method=iss?.strengthScheme?(iss.strengthScheme.kind==='top_backoff'?'top_set':'straight_curve'):pc?.straightCurve?'straight_curve':pc?.method??null;
             const range=Array.isArray(pc?.reps)?pc.reps:null;
             const group=groups.find(g=>g.optionIds?.includes?.(slotId));
             return {slotId,exerciseId,idx,rows,iss,cat,stock,loads,step,bar,db,method,range,group,
@@ -617,7 +618,7 @@ export class WorkoutAdapter extends Adapter{
         const t=cand?.target;
         if(!t||cand.kind!=='working')return null;
         const range=ex.range&&['double','dynamic','ladder'].includes(ex.method)?ex.range[0]+'–'+ex.range[1]:String(t.reps);
-        const head={double:'Chase reps.',dynamic:'Set by set.',linear:'Linear.',ladder:'Rep ladder.',wave:'Wave.',percentage:'Percentage.'}[ex.method]??'Today.';
+        const head={double:'Chase reps.',dynamic:'Set by set.',linear:'Linear.',ladder:'Rep ladder.',wave:'Wave.',percentage:'Percentage.',top_set:'Top set.',straight_curve:'Strength curve.',e1rm:'Estimated max.'}[ex.method]??'Today.';
         const body={double:'Hit the top of '+range+' on every set and the load goes up next time.',dynamic:'Each set’s result sets the next. Aim '+range+' at RIR '+t.rir+'.',
             linear:'Same load across sets; success adds load next time.'}[ex.method]??('Aim '+range+' @ '+num(t.load)+' at RIR '+t.rir+'.');
         return {t:head,d:body,bg:'var(--sch)',fg:'var(--os)',icon:'M4 17l6-6 4 4 6-8'};

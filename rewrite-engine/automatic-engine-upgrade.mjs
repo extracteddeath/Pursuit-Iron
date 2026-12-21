@@ -39,7 +39,7 @@ function carryChoice(s,timeZone){
     const currentWeekMode=s.nextWorkout?.currentWeekMode??'include_unstarted';
     return {kind:s.kind,sourceId:s.id,disposition:'migrate_suffix',currentWeekMode,engineRirResolution:'upper',
         includeWarmups:s.savedWarmupChecklist!=='no',manualRirMode:'preserve_range',effortProfileMode:'reviewed_profile',
-        techniqueMigrationMode:'reviewed_replacement',advancedProgressionMode:'reviewed_preservation',
+        techniqueMigrationMode:'engine_managed',advancedProgressionMode:'reviewed_preservation',
         repRangeMigrationMode:'reviewed_preservation',...(currentWeekMode==='include_remaining'?{currentWeekTimeZone:timeZone}:{})};
 }
 // Inactive source whose carry-over failed: keep it in the archive instead.
@@ -82,8 +82,15 @@ export async function automaticUpgradeAttempted(storage){
         return saved.source===await fingerprint({store:storage.getItem('wpb:v1'),live:storage.getItem('wpb:live')});
     }catch{return false;}
 }
-async function rememberAttempt(storage,reason){
-    try{storage.setItem(AUTOMATIC_UPGRADE_KEY,JSON.stringify({schemaVersion:1,reason,at:Date.now(),
+// What a refused attempt left behind, for the original app to show.
+export function rememberedUpgradeRefusal(storage=globalThis.localStorage){
+    try{const saved=JSON.parse(storage.getItem(AUTOMATIC_UPGRADE_KEY)??'null');
+        return saved&&typeof saved.reason==='string'?{reason:saved.reason,detail:saved.detail??null}:null;}catch{return null;}
+}
+async function rememberAttempt(storage,reason,detail){
+    let kept=null;
+    try{kept=detail===undefined?null:JSON.parse(JSON.stringify(detail));if(JSON.stringify(kept).length>4000)kept=null;}catch{kept=null;}
+    try{storage.setItem(AUTOMATIC_UPGRADE_KEY,JSON.stringify({schemaVersion:1,reason,detail:kept,at:Date.now(),
         source:await fingerprint({store:storage.getItem('wpb:v1'),live:storage.getItem('wpb:live')})}));}catch{/* best effort */}
 }
 
@@ -123,7 +130,11 @@ export async function runAutomaticTransfer(transfer,{today=localDate(),timeZone=
             return c;
         });
         if(!changed)return refused('SOURCE_PROGRAMMING_UNRESOLVED',programming.sources.filter(s=>s.status==='source_unresolved')
-            .map(s=>({kind:s.kind,sourceId:s.sourceId??s.id,reason:s.reason,detail:s.detailReason??null})));
+            .map(s=>{const id=s.sourceId??s.id,src=inventory.sources.find(x=>x.kind===s.kind&&x.id===id),
+                choice=choices.find(c=>c.kind===s.kind&&c.sourceId===id);
+                return {kind:s.kind,sourceId:id,name:src?.name??null,reason:s.reason,detail:s.detailReason??null,
+                    active:!!src&&!fallbackArchive(src),disposition:choice?.disposition??null,
+                    ...(s.pairIssue?{week:s.pairIssue.week??null,day:s.pairIssue.day??null}:{})};}));
     }
     if(programming.unresolvedSources!==0)return refused('SOURCE_PROGRAMMING_UNRESOLVED');
     const sourceCalendars=programming.sources.filter(s=>s.status==='suffix_reviewed').map(s=>({kind:s.kind,sourceId:s.sourceId??s.id,mode:'flexible'}));
@@ -165,7 +176,8 @@ export async function activateSavedTransfer(transfer,{today=localDate()}={}){
 // engine) or a refusal (continue on the original engine).
 export async function runAutomaticEngineUpgrade({storage=globalThis.localStorage,indexedDB=globalThis.indexedDB,
     locks=globalThis.navigator?.locks,openExclusiveTransferReview,baseCatalog}={}){
-    if(await automaticUpgradeAttempted(storage))return refused('AUTOMATIC_UPGRADE_ALREADY_ATTEMPTED');
+    if(await automaticUpgradeAttempted(storage))
+        return refused('AUTOMATIC_UPGRADE_ALREADY_ATTEMPTED',rememberedUpgradeRefusal(storage));
     let transfer,result;
     try{
         transfer=await openExclusiveTransferReview({storage,indexedDB,locks,baseCatalog});
@@ -176,6 +188,17 @@ export async function runAutomaticEngineUpgrade({storage=globalThis.localStorage
     // A busy lease or an unfinished workout is worth retrying next start;
     // a refusal on the data itself is not, until that data changes.
     if(result.status!=='automatic_upgrade_activated'&&!['APP_STORAGE_BUSY','ACTIVE_LEGACY_WORKOUT_REQUIRES_RESOLUTION',
-        'TRANSFER_REVIEW_UNAVAILABLE'].includes(result.reason))await rememberAttempt(storage,result.reason);
+        'TRANSFER_REVIEW_UNAVAILABLE'].includes(result.reason))await rememberAttempt(storage,result.reason,result.detail);
     return result;
+}
+
+// Plain lines for a person: which saved plan stopped the upgrade and why.
+const words=r=>String(r??'').toLowerCase().replace(/_/g,' ');
+export function describeAutomaticRefusal(result){
+    const d=result?.detail,list=Array.isArray(d)?d:Array.isArray(d?.detail)?d.detail:[];
+    const reason=Array.isArray(d)?result.reason:d?.reason??result?.reason;
+    if(!list.length)return [words(reason)];
+    return list.map(x=>(x.name??(x.kind==='cycle'?'A saved cycle':'A saved program'))+': '+
+        (x.issues?.length?x.issues.map(words).join(', '):words(x.reason)+(x.detail?' ('+words(x.detail)+')':'')+
+            (x.week?' in week '+x.week:'')));
 }

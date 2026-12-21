@@ -5,6 +5,7 @@
 
 package io.github.extracteddeath.pursuitiron.ui.screens
 
+import io.github.extracteddeath.pursuitiron.engine.EngineBuilder
 import io.github.extracteddeath.pursuitiron.model.CUSTOM_MAX_MAX_MINUTES
 
 import io.github.extracteddeath.pursuitiron.model.CUSTOM_MAX_MIN_MINUTES
@@ -1234,6 +1235,17 @@ fun RankedSplitSelector(
                         )
                     }
                     Text(option.reason, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    // A split the shared engine can't build stays on the app's
+                    // preview rules (see EngineBuilder). Say so before the
+                    // lifter picks it, rather than after the program is made.
+                    if (option.split !in EngineBuilder.SPLITS) {
+                        Text(
+                            "Preview only: the engine doesn't build this split yet, so loads and progression won't come from it.",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.tertiary,
+                            modifier = Modifier.testTag("ranked_split_preview_only_${option.split.name.lowercase()}"),
+                        )
+                    }
                 }
             }
         }

@@ -1,19 +1,14 @@
-// Opt-in mount used by rewrite-engine/browser-training-entry.mjs.
-// Enable with ?ui=next or localStorage 'pi:ui-next' = '1'. Off by default.
+// Mount used by rewrite-engine/browser-training-entry.mjs (loaded lazily).
+// B1114: the new screens are the default. ?ui=classic or the "Classic screens"
+// setting stores 'pi:ui-next' = '0'; ?ui=next or the setting in the classic
+// screens clears it again.
 import {createElement} from 'react';
 import {NextApp} from './app.js';
 import {configureBuilderDraft} from './models/builder-draft.mjs';
 import {ENGINE_AUTHORITY_FENCE_KEY} from '../modules/app-storage-ownership.js';
 import {RewriteTrainingScreen} from '../rewrite-engine/browser-training-view.mjs';
+export {uiNextEnabled,setUiNextEnabled} from '../rewrite-engine/ui-choice.mjs';
 
-export function uiNextEnabled(storage=globalThis.localStorage,loc=globalThis.location){
-    try{
-        const q=new URLSearchParams(loc?.search??'').get('ui');
-        if(q==='next'){storage?.setItem('pi:ui-next','1');return true;}
-        if(q==='classic'){storage?.removeItem('pi:ui-next');return false;}
-        return storage?.getItem('pi:ui-next')==='1';
-    }catch{return false;}
-}
 export function ensureKitStyles(doc=globalThis.document){
     if(!doc||doc.querySelector('link[data-ui-next-kit]'))return;
     for(const f of ['./fonts/roboto-flex.css','./kit.css','./palettes.css']){

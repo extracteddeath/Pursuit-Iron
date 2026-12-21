@@ -249,8 +249,40 @@ export async function reviewInactiveLegacyCycleArchive(storage,inventory,sourceI
         return {status:'inactive_cycle_archive_review',evidence,evidenceFingerprint:await fingerprint(evidence)};
     }catch(error){return fail('INACTIVE_CYCLE_ARCHIVE_REVIEW_FAILED',String(error?.message??error));}
 }
-export const archiveOnlyDisposition=q=>['archive_completed_cycle','archive_incompatible_inactive_cycle'].includes(q.disposition);
-export const archiveOnlyResult=r=>['completed_cycle_archived','inactive_cycle_archived'].includes(r.status);
+// Archive an inactive saved program instead of carrying it over: a saved
+// quick workout the library no longer shows, or an inactive program the
+// new engine cannot replay. Its exact original bytes and history rows stay
+// in the raw archive; nothing is interpreted, dropped or rewritten. The
+// pinned program, a program inside another source and one with an unsaved
+// draft are refused.
+export async function reviewInactiveLegacyProgramArchive(storage,inventory,sourceId){
+    try{
+        const s=inventory?.sources?.find(x=>x.kind==='program'&&x.id===sourceId);
+        if(!s||inventory.pinnedId===sourceId||inventory.activeSource?.kind==='program'&&inventory.activeSource?.id===sourceId)
+            return fail('INACTIVE_PROGRAM_ARCHIVE_REQUIRES_INACTIVE_SOURCE');
+        const raw=readRaw(storage);
+        if(await fingerprint(raw)!==inventory.rawFingerprint)return fail('LEGACY_LIBRARY_INVENTORY_STALE');
+        if(raw.live!==null&&JSON.parse(raw.live)!==null)return fail('LEGACY_ACTIVE_WORKOUT_REQUIRES_RESOLUTION');
+        const parsed=parseStoredData(raw.store),program=parsed.saved.find(p=>p.id===sourceId);
+        if(!program)return fail('LEGACY_APP_PROGRAM_MISSING');
+        if(Object.hasOwn(parsed.drafts??{},sourceId))return fail('INACTIVE_PROGRAM_ARCHIVE_HAS_UNRESOLVED_ACTIVITY');
+        if(inventory.sources.some(x=>x!==s&&x.programIds.includes(sourceId)))return fail('INACTIVE_ARCHIVE_OVERLAPS_ANOTHER_SOURCE');
+        const evidence={schemaVersion:1,sourceId,programIds:[sourceId],rawFingerprint:inventory.rawFingerprint,
+            issues:[...s.issues],hiddenQuickWorkout:program.quick===true,
+            historyRows:(parsed.history??[]).filter(h=>h.programId===sourceId).length,referenceOnly:true};
+        return {status:'inactive_program_archive_review',evidence,evidenceFingerprint:await fingerprint(evidence)};
+    }catch(error){return fail('INACTIVE_PROGRAM_ARCHIVE_REVIEW_FAILED',String(error?.message??error));}
+}
+export const archiveOnlyDisposition=q=>['archive_completed_cycle','archive_incompatible_inactive_cycle','archive_inactive_program'].includes(q.disposition);
+export const archiveOnlyResult=r=>['completed_cycle_archived','inactive_cycle_archived','inactive_program_archived'].includes(r.status);
+// The source kind each archive-only disposition applies to.
+export const archiveOnlyKind=q=>q.disposition==='archive_inactive_program'?'program':'cycle';
+// Re-run the exact archive review that produced an archive-only result.
+export function archiveOnlyReview(status){
+    return status==='inactive_program_archived'?[reviewInactiveLegacyProgramArchive,'inactive_program_archive_review']:
+        status==='inactive_cycle_archived'?[reviewInactiveLegacyCycleArchive,'inactive_cycle_archive_review']:
+        [reviewCompletedLegacyCycleArchive,'completed_cycle_archive_review'];
+}
 export async function reviewLegacyLibraryCandidates(storage,{ownership,inventory,baseCatalog,requests}={}){
     try{
         const verified=await verifyLegacyLibraryInventory(storage,inventory,{ownership});
@@ -261,7 +293,7 @@ export async function reviewLegacyLibraryCandidates(storage,{ownership,inventory
         const bySource=new Map(requests.map(q=>[identity(q),q]));
         if(bySource.size!==requests.length||inventory.packet.sources.some(s=>!bySource.has(identity(s)))||
             requests.some(q=>archiveOnlyDisposition(q)?
-                q.kind!=='cycle'||q.newPlanId!==undefined:
+                q.kind!==archiveOnlyKind(q)||q.newPlanId!==undefined:
                 (q.disposition!==undefined&&!['migrate_suffix','migrate_continuous_rehearsal'].includes(q.disposition))||!key(q.newPlanId)||!key(q.targetPolicyVersion))||
             new Set(requests.filter(q=>!archiveOnlyDisposition(q)).map(q=>q.newPlanId)).size!==
                 requests.filter(q=>!archiveOnlyDisposition(q)).length)
@@ -274,12 +306,14 @@ export async function reviewLegacyLibraryCandidates(storage,{ownership,inventory
             const q=bySource.get(identity(s));
             const result={kind:s.kind,sourceId:s.id,...(q.newPlanId!==undefined?{newPlanId:q.newPlanId}:{})};
             if(archiveOnlyDisposition(q)){
-                const incompatible=q.disposition==='archive_incompatible_inactive_cycle';
-                const archive=await (incompatible?reviewInactiveLegacyCycleArchive:reviewCompletedLegacyCycleArchive)(storage,inventory.packet,s.id);
-                if(archive.status!==(incompatible?'inactive_cycle_archive_review':'completed_cycle_archive_review')){
+                const archived={archive_completed_cycle:'completed_cycle_archived',archive_incompatible_inactive_cycle:'inactive_cycle_archived',
+                    archive_inactive_program:'inactive_program_archived'}[q.disposition];
+                const [review,reviewed]=archiveOnlyReview(archived);
+                const archive=await review(storage,inventory.packet,s.id);
+                if(archive.status!==reviewed){
                     results.push({...result,status:'source_unresolved',reason:archive.reason});continue;
                 }
-                results.push({...result,status:incompatible?'inactive_cycle_archived':'completed_cycle_archived',evidence:archive.evidence,
+                results.push({...result,status:archived,evidence:archive.evidence,
                     evidenceFingerprint:archive.evidenceFingerprint});continue;
             }
             if(q.disposition==='migrate_continuous_rehearsal'){
@@ -382,8 +416,11 @@ export async function reviewInitialLegacyTransfer(storage,{ownership}={}){
             const completedArchive=s.kind==='cycle'&&saved?.done===true?
                 await reviewCompletedLegacyCycleArchive(storage,p,s.id):null;
             const inactiveArchive=s.kind==='cycle'&&s.issues.length?await reviewInactiveLegacyCycleArchive(storage,p,s.id):null;
+            const programArchive=s.kind==='program'?await reviewInactiveLegacyProgramArchive(storage,p,s.id):null;
             return {kind:s.kind,id:s.id,name,programCount:s.programIds.length,historyRows:s.historyRows,
                 ...(inactiveArchive?.status==='inactive_cycle_archive_review'?{inactiveArchiveReady:true}:{}),
+                ...(programArchive?.status==='inactive_program_archive_review'?{programArchiveReady:true}:{}),
+                ...(s.kind==='program'&&saved?.quick===true?{hiddenQuickWorkout:true}:{}),
                 ...(completedArchive?.status==='completed_cycle_archive_review'?{completedArchiveReady:true}:{}),
                 current:p.activeSource?.kind===s.kind&&p.activeSource?.id===s.id,issues:[...s.issues],nextWorkout,
                 ...(typeof parsed.warmupCard==='boolean'?{savedWarmupChecklist:parsed.warmupCard?'yes':'no'}:{}),
@@ -423,7 +460,7 @@ export async function prepareInitialTransferProgramming(storage,{ownership,baseC
         for(const s of p.sources){
             const q=choices.find(q=>identity(q)===identity(s));
             if(archiveOnlyDisposition(q)){
-                if(s.kind!=='cycle')return fail('COMPLETED_CYCLE_ARCHIVE_REQUIRES_INACTIVE_SOURCE');
+                if(s.kind!==archiveOnlyKind(q))return fail(s.kind==='cycle'?'INACTIVE_PROGRAM_ARCHIVE_REQUIRES_INACTIVE_SOURCE':'COMPLETED_CYCLE_ARCHIVE_REQUIRES_INACTIVE_SOURCE');
                 requests.push({kind:s.kind,sourceId:s.id,disposition:q.disposition});continue;
             }
             const continuous=q.disposition==='migrate_continuous_rehearsal';

@@ -33,3 +33,20 @@ test('advanced selection requires reliable movement, low reps and actual context
     assert.equal(selectProgressionMethod(context('db_curl',{...base,manualMethod:'e1rm',
         role:'hypertrophy_isolation'})).reason,'E1RM_CONTEXT_REQUIRED');
 });
+
+// B1115: Auto matches the original engine's per-exercise choices. Peak,
+// maintenance and recovery keep per-set loading for quick-change compounds,
+// and novices take simple load steps on any loadable, stable compound.
+test('conservative phases keep positional loading and novices progress compounds linearly',()=>{
+    for(const phase of ['peak','maintenance','recovery']){
+        const r=selectProgressionMethod(context('incline_db_press',{role:'hypertrophy_compound',experience:'advanced',phase,quickLoadChanges:true}));
+        assert.equal(r.method,'dynamic',phase);
+        assert.equal(r.reason,'CONSERVATIVE_PHASE_POSITIONAL');
+        assert.equal(selectProgressionMethod(context('db_curl',{role:'hypertrophy_isolation',experience:'advanced',phase,quickLoadChanges:true})).method,'double',phase);
+        assert.equal(selectProgressionMethod(context('barbell_bench',{experience:'advanced',phase})).method,'double',phase);
+    }
+    const novice=selectProgressionMethod(context('leg_press',{role:'hypertrophy_compound',phase:'hypertrophy_accumulation',quickLoadChanges:true}));
+    assert.equal(novice.method,'linear');
+    assert.equal(novice.reason,'NOVICE_LOADABLE_COMPOUND');
+    assert.equal(selectProgressionMethod(context('db_curl',{role:'hypertrophy_isolation',phase:'hypertrophy_accumulation',quickLoadChanges:true})).method,'double');
+});

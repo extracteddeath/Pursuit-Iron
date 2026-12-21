@@ -352,12 +352,13 @@ readContinuity=async request=> (await import('./legacy-transfer-readers.js')).re
     const supportedContinuous=s=>s.kind==='program'&&s.issues.includes('ENDLESS_WAVE_CONTINUATION_REQUIRES_REVIEW')||
         s.kind==='cycle'&&s.issues.length===1&&s.issues[0]==='AUTO_COACH_CONTINUATION_REQUIRES_REVIEW';
     const eligibleInventory=ready&&result.blockers.every(b=>b.reason==='LEGACY_UNSAVED_PROGRAM_DRAFTS'||
-        b.reason==='LEGACY_SOURCE_REQUIRES_REVIEW'&&result.sources.some(s=>s.kind===b.kind&&s.id===b.id&&(supportedContinuous(s)||s.inactiveArchiveReady)));
+        b.reason==='LEGACY_SOURCE_REQUIRES_REVIEW'&&result.sources.some(s=>s.kind===b.kind&&s.id===b.id&&(supportedContinuous(s)||s.inactiveArchiveReady||s.programArchiveReady)));
     const canPreview=eligibleInventory&&(!result.draftCount||archiveDrafts)&&result.sources.length>0&&result.sources.every(s=>{
         const c=choices[sourceKey(s)];
         return c?.disposition==='migrate_continuous_rehearsal'&&c.acceptInactiveSourceArchive===true||
             c?.disposition==='archive_completed_cycle'&&s.kind==='cycle'||
             c?.disposition==='archive_incompatible_inactive_cycle'&&s.inactiveArchiveReady===true||
+            c?.disposition==='archive_inactive_program'&&s.programArchiveReady===true||
             c?.disposition==='migrate_suffix'&&c.currentWeekMode&&c.engineRirResolution&&c.includeWarmups;
     });
     const canRecommend=eligibleInventory&&(!result.draftCount||archiveDrafts)&&result.sources.length>0&&result.sources.every(s=>{
@@ -365,6 +366,7 @@ readContinuity=async request=> (await import('./legacy-transfer-readers.js')).re
         return c?.disposition==='migrate_suffix'&&c.currentWeekMode||
             c?.disposition==='archive_completed_cycle'&&s.kind==='cycle'||
             c?.disposition==='archive_incompatible_inactive_cycle'&&s.inactiveArchiveReady===true||
+            c?.disposition==='archive_inactive_program'&&s.programArchiveReady===true||
             c?.disposition==='migrate_continuous_rehearsal'&&c.acceptInactiveSourceArchive===true;
     });
     const calendarReady=programming?.status==='initial_transfer_programming_review'&&programming.unresolvedSources===0&&reviewedIntent;
@@ -467,12 +469,19 @@ readContinuity=async request=> (await import('./legacy-transfer-readers.js')).re
                         _jsx('p',{children:'This inactive cycle cannot safely run in the new engine. Preserve its exact original plans, history and settings in the archive and encrypted backup. It will not be deleted or issue workouts.'}),
                         _jsxs('label',{children:[_jsx(UiField,{bare:true,type:'checkbox',checked:c.disposition==='archive_incompatible_inactive_cycle',disabled:reviewLocked,onChange:e=>choose(s,'disposition',e.target.checked?'archive_incompatible_inactive_cycle':'')}),' Keep '+s.name+' as an inactive archive']})
                     ]},sourceKey(s));
+                    if(s.programArchiveReady&&(s.hiddenQuickWorkout||s.issues.length&&!supportedContinuous(s)))return _jsxs('fieldset',{'data-program-archive-source':s.id,children:[
+                        _jsx('legend',{children:s.name}),
+                        _jsx('p',{children:s.hiddenQuickWorkout?'A saved quick workout that your library no longer shows. Keep it and its history in the archive and encrypted backup; it will not become a training plan.':
+                            'This inactive program cannot carry over to the new engine. Keep its exact original plan and history in the archive and encrypted backup. It will not be deleted or issue workouts.'}),
+                        _jsxs('label',{children:[_jsx(UiField,{bare:true,type:'checkbox',checked:c.disposition==='archive_inactive_program',disabled:reviewLocked,onChange:e=>choose(s,'disposition',e.target.checked?'archive_inactive_program':undefined)}),' Keep in archive only']})
+                    ]},sourceKey(s));
                     if(supportedContinuous(s))return _jsxs('fieldset',{children:[_jsx('legend',{children:s.name}),_jsx('p',{children:c.disposition==='migrate_continuous_rehearsal'?'Inactive archive selected. Activation remains blocked.':'Review the continuous source above and explicitly choose its inactive archive.'})]},sourceKey(s));
                     return _jsxs('fieldset',{children:[
                         _jsx('legend',{children:s.name+(s.current?' · Active':'')}),
                         s.nextWorkout&&_jsx('p',{children:'Saved next workout: Week '+s.nextWorkout.week+' · '+s.nextWorkout.day}),
                         s.completedArchiveReady&&_jsx('p',{'data-completed-archive-default':true,children:'Completed inactive cycle — keep the original program and its history in the archive. No new training cycle is created.'}),
-                        select('Source disposition',c.disposition,[['migrate_suffix','Preserve remaining training'],...(s.kind==='cycle'?[['archive_completed_cycle','Archive completed inactive cycle']]:[])],v=>choose(s,'disposition',v)),
+                        select('Source disposition',c.disposition,[['migrate_suffix','Preserve remaining training'],...(s.kind==='cycle'?[['archive_completed_cycle','Archive completed inactive cycle']]:[]),
+                            ...(s.kind==='program'&&s.programArchiveReady?[['archive_inactive_program','Keep in archive only']]:[])],v=>choose(s,'disposition',v)),
                         c.disposition==='migrate_suffix'&&_jsxs(_Fragment,{children:[
                             select('Current week',c.currentWeekMode,[['include_unstarted','Entire week is unstarted'],['include_remaining','Keep recorded sessions; review remaining days']],v=>choose(s,'currentWeekMode',v)),
                             select('Engine effort ranges',c.engineRirResolution,[['upper','Use upper RIR (more reserve)'],['lower','Use lower RIR (less reserve)'],['exact_only','Require exact RIR']],v=>choose(s,'engineRirResolution',v)),
@@ -537,7 +546,7 @@ readContinuity=async request=> (await import('./legacy-transfer-readers.js')).re
                             s.scopeReasons?.some(x=>x.startsWith('PARTIAL_WEEK_')||x.includes('WEEK_HAS_LEGACY_ACTIVITY'))&&_jsx('p',{children:'The saved workout history and next-workout position must agree. Your recorded sessions are protected; changing the effort or pair settings will not resolve a scope conflict. Copy the exact reason above when reporting the issue.'}),
 
                         ]}):
-                        ['completed_cycle_archived','inactive_cycle_archived'].includes(s.status)?_jsx('p',{children:'Inactive cycle: preserved in archive only'}):
+                        ['completed_cycle_archived','inactive_cycle_archived','inactive_program_archived'].includes(s.status)?_jsx('p',{children:s.status==='inactive_program_archived'?'Inactive program: preserved in archive only':'Inactive cycle: preserved in archive only'}):
                         _jsxs('div',{children:[
                             _jsx('p',{children:s.continuousRehearsal?'Inactive continuous archive · '+s.representationChanges+' representation changes · activation blocked':s.protectedThrough+' earlier weeks protected · '+s.representationChanges+' representation changes'}),
                             s.preservedRepresentations?.length>0&&_jsxs('details',{'data-preserved-advanced-representations':true,children:[
@@ -588,7 +597,7 @@ readContinuity=async request=> (await import('./legacy-transfer-readers.js')).re
                         _jsx('strong',{children:'Next workout continuity verified'}),
                         ...continuity.sources.map(s=>_jsxs('div',{children:[
                             _jsx('h4',{children:result.sources.find(x=>x.kind===s.kind&&x.id===s.sourceId)?.name??s.sourceId}),
-                            ['completed_cycle_archived','inactive_cycle_archived'].includes(s.status)?_jsx('p',{children:'Archive only'}):
+                            ['completed_cycle_archived','inactive_cycle_archived','inactive_program_archived'].includes(s.status)?_jsx('p',{children:'Archive only'}):
                                 _jsx('p',{children:'Next original week '+s.next.weekIndex+' · '+(s.calendar.nextDate??'Flexible date')+' · '+s.calendar.mode+' · '+s.workingSets+' planned sets'+(s.newPlanId===continuity.selectedPlanId?' · Current plan':'')})
                         ]},s.kind+':'+s.sourceId)),
                         _jsx('p',{children:'Review only — your current training engine and saved workouts remain unchanged.'}),

@@ -84,9 +84,10 @@ export function releaseRuntimeFiles(indexHtml) {
     // ui-next loads its compiled boards by name (import('./boards/'+name+'.js')),
     // which the literal-import scan above cannot see. Ship every compiled board
     // whenever the board renderer ships, so each screen works offline.
-    if(seen.has('ui-next/board.js'))for(const entry of fs.readdirSync('ui-next/boards',{withFileTypes:true})){
+    // The hand-built Android layouts (ui-next/layouts) load the same way.
+    if(seen.has('ui-next/board.js'))for(const dir of ['ui-next/boards','ui-next/layouts'])for(const entry of fs.readdirSync(dir,{withFileTypes:true})){
         if(!entry.isFile()||!entry.name.endsWith('.js'))continue;
-        for(const dependency of staticModuleGraph(indexHtml,'ui-next/boards/'+entry.name))
+        for(const dependency of staticModuleGraph(indexHtml,dir+'/'+entry.name))
             if(!seen.has(dependency)){seen.add(dependency);graph.push(dependency);}
     }
     for(const file of graph){

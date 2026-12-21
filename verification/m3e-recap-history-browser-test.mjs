@@ -896,7 +896,7 @@ try{
     assert.equal(await page.evaluate(async()=>globalThis.__doseCycle.before===JSON.stringify(await globalThis.__doseCycle.store.read())),true);
     console.log('M3E_STRICT_PROGRESS_PHONE_MOUNTED');
     await page.setViewport({width:1024,height:900,isMobile:true,hasTouch:true});
-    await page.waitForFunction(()=>matchMedia('(min-width: 840px)').matches&&!!document.querySelector('link[data-board="ProgressTablet"]')&&!!document.querySelector('#dose-cycle-mount [role="tab"]'),{timeout:30000});
+    await page.waitForFunction(()=>matchMedia('(min-width: 840px)').matches&&!!document.querySelector('#dose-cycle-mount [role="tablist"][data-wide="true"]')&&!!document.querySelector('#dose-cycle-mount [role="tab"]'),{timeout:30000});
     await page.evaluate(()=>[...document.querySelectorAll('#dose-cycle-mount [role="tab"]')].find(x=>x.textContent==='Volume').click());
     await page.waitForFunction(()=>document.querySelector('#dose-cycle-mount')?.textContent.includes('Selected program · logged vs dated plan'),{timeout:30000});
     assert.equal(await page.evaluate(async()=>globalThis.__doseCycle.before===JSON.stringify(await globalThis.__doseCycle.store.read())),true);
@@ -906,7 +906,9 @@ try{
     const tablet=await page.evaluate(()=>{
         const host=document.querySelector('#dose-cycle-mount');
         const text=host.innerText;
-        const markerNodes=[...host.querySelectorAll('span[aria-hidden="true"]')].filter(x=>x.style.position==='absolute'&&x.style.height==='2px'&&x.style.left==='-3px'&&x.style.right==='-3px');
+        // B1117: Progress follows the Android layout; a planned marker is the
+        // bar's .plan tick, placed at the dated target's share of the chart.
+        const markerNodes=[...host.querySelectorAll('.nx-wk .track .plan[data-planned]')];
         return {scope:text.includes('Selected program · logged vs dated plan'),note:text.includes('Skipped sessions retain planned dose.'),
             obsolete:text.includes('Week 5 is in progress'),markers:markerNodes.length,
             markerBottoms:markerNodes.map(x=>parseFloat(x.style.bottom)),

@@ -1,5 +1,5 @@
 /* Pursuit Iron 4.0 — M234 production release. */
-const CACHE="pursuit-iron-production-v4-0-0-m234-candidate-selection-b1116-r29db0624bf0ac3ea";
+const CACHE="pursuit-iron-production-v4-0-0-m234-candidate-selection-b1117-r324a5ad48f394fd8";
 const PURSUIT_CACHE=/^pursuit-iron-(?:next-(?:beta|only|lab)|production)-/;
 const SHELL=[
   "./app.css",
@@ -645,6 +645,10 @@ const SHELL=[
   "./ui-next/fonts/roboto-flex.css",
   "./ui-next/kit.css",
   "./ui-next/kit.js",
+  "./ui-next/layouts/Exercises.js",
+  "./ui-next/layouts/Progress.js",
+  "./ui-next/layouts/You.js",
+  "./ui-next/layouts/parts.js",
   "./ui-next/models/builder-draft.mjs",
   "./ui-next/models/definitive-draft-store.mjs",
   "./ui-next/models/discovery-trends.mjs",

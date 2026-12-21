@@ -48,7 +48,8 @@ try{
         assert.equal(state.store,raw,'the original saved data stays unchanged as the archive');
         assert.equal(state.fence.owner,'rewrite');
         assert.equal(state.upgradePrompt,false,'no upgrade screen or notice');
-        assert.ok(!/Quick workout/.test(state.text),'the hidden quick workout is not shown as a plan');
+        // Today has its own Quick workout action, so look for the saved workout's own name.
+        assert.ok(!/Hotel arm pump/.test(state.text),'the hidden quick workout is not shown as a plan');
         assert.deepEqual(errors,[],'no page errors');
         // A second start stays on the new engine and does not run again.
         await page.reload({waitUntil:'load'});

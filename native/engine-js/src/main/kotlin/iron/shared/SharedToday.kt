@@ -137,6 +137,9 @@ data class BuilderChoices(
   val allowBodyweight: Boolean = true,
   val allowSupersets: Boolean = false,
   val strengthStyle: String = "top_backoff",
+  /** Auto Coach (create_continuous): the coach preset and goal, as the web builder sends them. */
+  val preset: String? = null,
+  val goal: String? = null,
 ) {
   fun toJson(): JsonObject = buildJsonObject {
     put("name", name); put("operation", operation); put("experience", experience)
@@ -148,6 +151,7 @@ data class BuilderChoices(
     put("split", split); put("count", count)
     put("phases", buildJsonArray { phases.forEach { (phase, weeks) -> add(buildJsonObject { put("phase", phase); put("weeks", weeks) }) } })
     put("anchors", JsonArray(emptyList())); put("excludedExerciseIds", JsonArray(emptyList()))
+    preset?.let { put("preset", it) }; goal?.let { put("goal", it) }
   }
 }
 

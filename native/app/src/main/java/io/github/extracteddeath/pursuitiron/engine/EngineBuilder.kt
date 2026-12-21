@@ -64,8 +64,16 @@ object EngineBuilder {
     val split = SPLITS[draft.split] ?: return null
     val c = draft.constraints
     val single = listOf(goalPhase(draft.goal) to c.blockWeeks.coerceIn(1, 104))
-    val phases = when (draft.mode) {
-      ProgramMode.TrainingCycle -> draft.activePhases
+    val phases = when {
+      // PHAT runs as power/hypertrophy blocks throughout (two power days, three
+      // hypertrophy days): the engine has no other form of it.
+      draft.split == ProgramSplit.PHAT ->
+        listOf("mixed_accumulation" to (if (draft.mode == ProgramMode.TrainingCycle) draft.activePhases.sumOf { it.weeks } else c.blockWeeks).coerceIn(1, 104))
+      // Auto Coach, as the web builder sends it: a hypertrophy goal, or one
+      // block of the goal's phase that the coach manages.
+      draft.mode == ProgramMode.AutoCoach ->
+        listOf((if (draft.goal == TrainingGoal.GeneralFitness) "hypertrophy_accumulation" else goalPhase(draft.goal)) to c.blockWeeks.coerceIn(1, 104))
+      draft.mode == ProgramMode.TrainingCycle -> draft.activePhases
         .map { (phaseOf(it) ?: goalPhase(draft.goal)) to it.weeks.coerceAtLeast(1) }
         // Two consecutive phases of the same kind are one engine phase.
         .fold(mutableListOf<Pair<String, Int>>()) { acc, p ->
@@ -95,6 +103,8 @@ object EngineBuilder {
       barbellCap = c.barbellLimit.maxPerDay ?: 12,
       allowBodyweight = c.allowBodyweight,
       allowSupersets = c.allowSupersets,
+      preset = if (draft.mode == ProgramMode.AutoCoach) "auto_coach" else null,
+      goal = if (draft.mode == ProgramMode.AutoCoach) (if (draft.goal == TrainingGoal.Hypertrophy) "hypertrophy" else "manual") else null,
     )
   }
 }

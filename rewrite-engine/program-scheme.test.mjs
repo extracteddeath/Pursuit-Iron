@@ -69,3 +69,28 @@ test('5/3/1 on one lift changes only that lift in the blocks that can load it, t
     assert.ok(squat(s.view.plan).every(x=>!x.startsWith('531')));
     console.log('M3E_PROGRAM_SCHEME',JSON.stringify({applied:squat(after),cleared:squat(s.view.plan)}));
 });
+
+// High-set schemes on a full week: the lift gets the scheme's own rest
+// (nSuns 150 s, GVT 90 s), accessories move where the week has room, and
+// when it has none the day grows in five-minute steps (at most fifteen),
+// which the review states. Strength rows elsewhere never change.
+test('nSuns, Madcow and GVT apply on a full high-volume week',{timeout:600000},async()=>{
+    const {session}=await seeded();
+    let s=await session.read();const before=structuredClone(s.view.plan);
+    const strength=plan=>plan.weeks.map(w=>w.sessions.flatMap(x=>x.exercises.filter(e=>e.prescription.role.endsWith('_strength')&&!(x.dayId==='d1'&&e.exerciseId==='barbell_bench')).map(e=>[x.dayId,e.slotId,e.sets,e.prescription])));
+    const edit=(dayId,exerciseId,scheme)=>session.reviewPlanSettings({workspaceRevision:s.workspaceRevision,kind:'edit_program_scheme',schemeEdit:{dayId,exerciseId,percentage:{scheme,tier:'t1'}}});
+    for(const [dayId,exerciseId,scheme] of [['d1','barbell_bench','madcow'],['d2','back_squat','gvt'],['d2','back_squat','nsuns']]){
+        const r=await edit(dayId,exerciseId,scheme);
+        assert.equal(r.status,'operation_review',scheme+' '+JSON.stringify(r).slice(0,400));
+    }
+    const r=await edit('d1','barbell_bench','nsuns');
+    assert.equal(r.status,'operation_review',JSON.stringify(r).slice(0,400));
+    const time=r.proposal.diff.find(d=>d.kind==='program_scheme_time');
+    assert.ok(!time||time.dayId==='d1'&&time.fromMinutes===75&&time.toMinutes>75&&time.toMinutes<=90,JSON.stringify(time));
+    await session.acceptPlanSettings({accepted:true,fingerprint:r.approvalFingerprint});
+    s=await session.read();
+    const bench=s.view.plan.weeks.slice(5).map(w=>w.sessions.find(x=>x.dayId==='d1').exercises.find(e=>e.exerciseId==='barbell_bench'));
+    assert.deepEqual(bench.map(e=>[e.sets,e.prescription.percentageProtocol?.scheme,e.prescription.restSeconds]),Array(4).fill([9,'nsuns',150]));
+    assert.deepEqual(strength(s.view.plan),strength(before));
+    console.log('M3E_PROGRAM_SCHEME_HIGH_SET',JSON.stringify({time:time??null}));
+});

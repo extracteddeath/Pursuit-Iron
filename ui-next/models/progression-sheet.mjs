@@ -87,7 +87,7 @@ export function progressionSheetModel({plan,dayId,exerciseId,current:given}){
         let why=null;
         if(!ex?.flags?.barbell)why='Barbell lifts only';
         else if(!first)why='No unissued session left';
-        else if(!fits.length)why=o.scheme==='gvt'?'Needs a hypertrophy block':'Needs a strength block';
+        else if(!fits.length)why=o.scheme==='gzclp'?'Runs in GZCLP programs (its stages advance week by week)':o.scheme==='gvt'?'Needs a hypertrophy block':'Needs a strength block';
         else if(!ok.length)why='Reps fall outside this lift\'s range';
         const use=ok[0]??fits[0]??null,span=ok.flatMap(x=>x.b.weeks).map(w=>w.absoluteWeek).filter(Boolean);
         return {key:o.key,spec,title:o.tier==='t2'?info.t.replace(/ T1$/,'')+' · T2':info.t,short:info.s,summary:o.tier==='t2'?o.label:info.d,

@@ -16,7 +16,10 @@ const WHY={ACTIVE_WORKOUT_LOCK:'Finish your workout first.',DOSE_REDUCTION_REQUI
     STRENGTH_SCHEME_BLOCK_UNAVAILABLE:'No block left in this program can load that scheme.',
     PERCENTAGE_ANCHOR_CONFLICT:'This lift can\'t carry a percentage scheme in this program.',
     PERCENTAGE_ANCHOR_DOSE_OR_REP_CONFLICT:'The scheme\'s sets or reps don\'t fit this lift here.',
-    NO_UNISSUED_WEEKS:'No unissued week is left in this program.'};
+    NO_UNISSUED_WEEKS:'No unissued week is left in this program.',
+    PROGRAM_SCHEME_RECONSTRUCTION_UNRESOLVED:'Not applied: your week is full. Even with that day up to 15 minutes longer, this scheme would leave some muscles below their planned volume.',
+    PROGRAM_SCHEME_BLOCK_UNAVAILABLE:'No upcoming block in this program can run this scheme.',
+    PROGRAM_SCHEME_UNCHANGED:'This lift already runs that scheme.'};
 const MUSCLE=m=>String(m??'').replace(/_/g,' ');
 function refusal(r){
     if(!r)return 'The engine didn\'t accept this change.';
@@ -62,7 +65,11 @@ export function ProgressionSheet({session,screen,dayId,exerciseId,current,inWork
             const percentage=kind==='clear'?null:sel.spec;
             const r=await run(()=>session.reviewPlanSettings({workspaceRevision:screen.workspaceRevision,kind:'edit_program_scheme',schemeEdit:{dayId,exerciseId,percentage}}));
             if(r?.status!=='operation_review'){setMsg(refusal(r));return;}
-            setStep({r,scheme:kind!=='clear',label:m.exercise+' · '+(kind==='clear'?'scheme cleared':sel.title)});
+            const diff=r.proposal?.diff??[],longer=diff.find(d=>d.kind==='program_scheme_time');
+            const moved=diff.some(d=>d.kind==='program_scheme_day'||d.kind==='program_scheme_added');
+            setStep({r,scheme:kind!=='clear',label:m.exercise+' · '+(kind==='clear'?'scheme cleared':sel.title),
+                note:(longer?' That day\'s session limit goes from '+longer.fromMinutes+' to '+longer.toMinutes+' min.':'')+
+                    (moved?' Some accessories shift to make room.':'')});
         }
     };
     const apply=async()=>{
@@ -104,7 +111,7 @@ export function ProgressionSheet({session,screen,dayId,exerciseId,current,inWork
                 h('span',{key:'t',className:'t'},s.title,badge(s.basis[0]),s.active&&badge('Active',true)),
                 h('span',{key:'d',className:'d'},s.summary),s.why&&h('span',{key:'w',className:'r'},s.why)]))),
         msg&&h('div',{className:'nx-note','data-tone':'ec',role:'alert'},h('div',{className:'body'},msg)),
-        step&&h('div',{className:'nx-note','data-tone':'pc'},h('div',{className:'body'},step.label+(diffCount?' · '+diffCount+' change'+(diffCount>1?'s':'')+' to upcoming weeks':'')+'. Apply it?')),
+        step&&h('div',{className:'nx-note','data-tone':'pc'},h('div',{className:'body'},step.label+(diffCount?' · '+diffCount+' change'+(diffCount>1?'s':'')+' to upcoming weeks':'')+'.'+(step.note??'')+' Apply it?')),
         h('div',{className:'nx-pacts'},
             tab===1&&m.schemes.some(s=>s.active)&&!step&&h('button',{type:'button',className:'nx-btn','data-kind':'out',disabled:busy,
                 onClick:()=>inWorkout?wait({kind:'clear'},m.exercise+' · scheme cleared'):void review('clear')},'Clear scheme'),

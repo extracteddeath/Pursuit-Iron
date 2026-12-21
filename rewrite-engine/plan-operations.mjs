@@ -1378,7 +1378,7 @@ export function programRestEditable(week,session,e,catalog,plan=null){
 async function reviewProgramScheme(workspace,request,source){
     const q=request.schemeEdit,eq=(x,y)=>x===undefined||y===undefined?x===y:same(x,y);
     const {validBuilderPercentage,builderPercentageOption}=await import('./browser-builder-choices.mjs');
-    const {compilePercentagePrescription}=await import('./percentage-prescription.mjs');
+    const {compilePercentagePrescription,SCHEME_REST_SECONDS}=await import('./percentage-prescription.mjs');
     const option=q?.percentage?builderPercentageOption(q.percentage):null;
     if(workspace.activeWorkout||source.continuous||source.customCatalogSnapshots||source.archivedBlocks?.length||
         source.futureBlockIntent||source.peakEvent||source.weeks.at(-1)?.renewedTopologyDecision||request.targetPolicyVersion!==source.policyVersion||
@@ -1399,7 +1399,7 @@ async function reviewProgramScheme(workspace,request,source){
         const i=phase.anchors.findIndex(a=>a.exerciseId===q.exerciseId&&a.dayId===q.dayId);
         if(!option){
             if(i>=0&&phase.anchors[i].percentage!==undefined){
-                delete phase.anchors[i].percentage;
+                delete phase.anchors[i].percentage;delete phase.anchors[i].restSeconds;
                 // Back to the lift's own dose from before the scheme, when the
                 // program still shows one.
                 const prior=source.weeks.flatMap(w=>w.sessions.filter(s=>s.dayId===q.dayId).flatMap(s=>s.exercises))
@@ -1411,7 +1411,9 @@ async function reviewProgramScheme(workspace,request,source){
         }
         if(i>=0&&eq(phase.anchors[i].percentage,q.percentage)&&phase.anchors[i].sets===option.sets)continue;
         const a={...(i>=0?phase.anchors[i]:{dayId:q.dayId,exerciseId:q.exerciseId}),sets:option.sets,role:option.role,percentage:structuredClone(q.percentage)};
-        delete a.exposure;
+        delete a.exposure;delete a.restSeconds;
+        // The scheme's own rest (GVT 90 s, nSuns 150 s) where it is shorter.
+        if(SCHEME_REST_SECONDS[q.percentage.scheme]<(option.role==='primary_strength'?240:180))a.restSeconds=SCHEME_REST_SECONDS[q.percentage.scheme];
         if(i>=0)phase.anchors[i]=a;else phase.anchors.push(a);
         changed.add(phase.id);
     }
@@ -1420,9 +1422,55 @@ async function reviewProgramScheme(workspace,request,source){
     const suffix=source.weeks.slice(first);
     if(first<0||suffix.some(w=>w.status!=='planned'))return fail('UNISSUED_PROGRAM_SCHEME_SCOPE_REQUIRED');
     const target=(dayId,e)=>dayId===q.dayId&&e.exerciseId===q.exerciseId;
-    // Clearing gives the day back to the constructor (other days stay
-    // exactly as they are): time a scheme freed may have been filled.
-    const released=(dayId,e)=>target(dayId,e)||!option&&dayId===q.dayId&&!e.prescription?.role?.endsWith('_strength');
+    // First try keeping every other row exactly. When the scheme needs more
+    // time than the day has (nSuns, GVT, Madcow), or when it is cleared, that
+    // day's accessories go back to the constructor. When the week's muscle
+    // minimums then can't be met on that day alone, every day's accessories
+    // go back so the displaced work moves to other days. Strength rows and
+    // logged weeks always stay exactly as they are.
+    const tiers=option?['exact','day','week']:['day','week'];
+    let result;
+    // Clearing a scheme gives back the session length an earlier scheme
+    // added to that day (the program's own minutes), when it still fits.
+    const own=source.preferences?.minutes*60,cleared=construction.input.days?.find(d=>d.id===q.dayId);
+    if(!option&&int(own,600,14400)&&cleared?.maximumSeconds>own){
+        const restored=structuredClone(construction);
+        restored.input.days.find(d=>d.id===q.dayId).maximumSeconds=own;
+        for(const wide of tiers){
+            const r=await programSchemeAttempt(workspace,request,source,{q,option,construction:restored,first,suffix,target,eq,wide,
+                extraDiff:[{kind:'program_scheme_time',dayId:q.dayId,fromMinutes:cleared.maximumSeconds/60,toMinutes:own/60}]});
+            if(r.status==='operation_review'||r.reason!=='PROGRAM_SCHEME_RECONSTRUCTION_UNRESOLVED')return r;
+        }
+    }
+    for(const wide of tiers){
+        result=await programSchemeAttempt(workspace,request,source,{q,option,construction,first,suffix,target,eq,wide});
+        if(result.status==='operation_review'||result.reason!=='PROGRAM_SCHEME_RECONSTRUCTION_UNRESOLVED')return result;
+    }
+    // A full week has no room for a long scheme (nSuns is nine sets): that
+    // day runs longer by the time the scheme adds, rounded up to five
+    // minutes and at most fifteen, and the review says so.
+    const before=source.weeks.find(w=>w.id===suffix[0].id)?.sessions.find(s=>s.dayId===q.dayId)?.exercises.find(e=>e.exerciseId===q.exerciseId);
+    const day=construction.input.days?.find(d=>d.id===q.dayId);
+    if(option&&before&&int(day?.maximumSeconds,600,14400)){
+        const rest=SCHEME_REST_SECONDS[q.percentage.scheme]<(option.role==='primary_strength'?240:180)?SCHEME_REST_SECONDS[q.percentage.scheme]:(option.role==='primary_strength'?240:180);
+        const added=option.sets*(rest+before.activeSeconds)-before.sets*(before.prescription.restSeconds+before.activeSeconds);
+        // The displaced accessories need room too, so the day grows in
+        // five-minute steps until the week fits.
+        for(let extra=Math.max(300,Math.ceil(added/300)*300);added>0&&extra<=900;extra+=300){
+            const longer=structuredClone(construction);
+            longer.input.days.find(d=>d.id===q.dayId).maximumSeconds+=extra;
+            for(const wide of ['day','week']){
+                const r=await programSchemeAttempt(workspace,request,source,{q,option,construction:longer,first,suffix,target,eq,wide,
+                    extraDiff:[{kind:'program_scheme_time',dayId:q.dayId,fromMinutes:day.maximumSeconds/60,toMinutes:(day.maximumSeconds+extra)/60}]});
+                if(r.status==='operation_review')return r;
+            }
+        }
+    }
+    return result;
+}
+async function programSchemeAttempt(workspace,request,source,{q,option,construction,first,suffix,target,eq,wide,extraDiff=[]}){
+    const accessory=e=>!e.prescription?.role?.endsWith('_strength');
+    const released=(dayId,e)=>target(dayId,e)||wide==='day'&&dayId===q.dayId&&accessory(e)||wide==='week'&&accessory(e);
     // Retain every other lift exactly while the constructor places this one.
     // The lift itself is released from retention (a strength role is
     // otherwise always retained) so the constructor issues it from the anchor.
@@ -1438,7 +1486,7 @@ async function reviewProgramScheme(workspace,request,source){
     }
     const rebuilt=await reviewPlanOperation({...workspace,plans:workspace.plans.map(p=>p.id===exact.id?exact:p)},
         {operation:'optimize',expectedWorkspaceRevision:workspace.revision,sourcePlanId:exact.id,expectedPlanRevision:exact.revision,
-            targetPolicyVersion:exact.policyVersion,construction,scopeWeekIds:suffix.map(w=>w.id),retentionMode:'constructive',recordConstructionRecipe:true});
+            targetPolicyVersion:exact.policyVersion,construction:structuredClone(construction),scopeWeekIds:suffix.map(w=>w.id),retentionMode:'constructive',recordConstructionRecipe:true});
     if(rebuilt.status!=='operation_review')
         return fail('PROGRAM_SCHEME_RECONSTRUCTION_UNRESOLVED',{reason:rebuilt.reason??rebuilt.status,detail:rebuilt.detail??null});
     const next=structuredClone(rebuilt.proposal.plan),diff=[];
@@ -1471,6 +1519,7 @@ async function reviewProgramScheme(workspace,request,source){
             diff.push({kind:'program_scheme_added',weekId:w.id,dayId:row.dayId,slotId,exerciseId:row.exercise.exerciseId,sets:row.exercise.sets});
     }
     if(!diff.length)return fail('PROGRAM_SCHEME_UNCHANGED');
+    diff.push(...structuredClone(extraDiff));
     if(!validateWorkspace({...workspace,plans:workspace.plans.map(p=>p.id===source.id?next:p)}))return fail('INVALID_PROGRAM_SCHEME_WORKSPACE');
     return envelopeReview(workspace,request,source,next,diff,suffix.map(w=>w.id),{schemeEditRequest:structuredClone(request),recipeUpdated:true});
 }

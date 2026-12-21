@@ -299,11 +299,17 @@ async function boot(){
         const autoUpgrade=globalThis.localStorage.getItem('pi:auto-engine-upgrade-mode');
         if(autoUpgrade!=='off'&&(globalThis.navigator?.webdriver!==true||autoUpgrade==='force')){
             appStorageOwnership.require();
-            const {runAutomaticEngineUpgrade}=await import("../rewrite-engine/automatic-engine-upgrade.mjs");
+            const {runAutomaticEngineUpgrade,automaticUpgradeAttempted}=await import("../rewrite-engine/automatic-engine-upgrade.mjs");
             const {openExclusiveTransferReview}=await import("../rewrite-engine/browser-training-bootstrap.mjs");
             const {EXERCISES}=await import("./engine-api.js");
+            // The upgrade reviews every saved plan and can take a minute on a
+            // phone. Say so on the start screen, and keep the startup watchdog
+            // from calling it a failed start.
+            const willRun=!(await automaticUpgradeAttempted(globalThis.localStorage));
+            if(willRun)globalThis.__pursuitBootStatus?.('Moving your training to the new engine. This can take a minute; your saved training is safe.');
             const upgraded=await runAutomaticEngineUpgrade({storage:globalThis.localStorage,indexedDB:globalThis.indexedDB,
-                locks:globalThis.navigator?.locks,openExclusiveTransferReview,baseCatalog:EXERCISES});
+                locks:globalThis.navigator?.locks,openExclusiveTransferReview,baseCatalog:EXERCISES})
+                .finally(()=>globalThis.__pursuitBootStatus?.(null));
             if(upgraded.status==='automatic_upgrade_activated'){bootPending=false;globalThis.location.reload();return;}
             // The original app shows why and offers the manual review.
             globalThis.__pursuitAutomaticUpgrade=upgraded.reason==='AUTOMATIC_UPGRADE_ALREADY_ATTEMPTED'?

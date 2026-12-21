@@ -60,7 +60,12 @@ window.__pursuitMounted=false;
   window.addEventListener('error',function(e){showBootError(e&&e.message,'window.error');});
   window.addEventListener('unhandledrejection',function(e){var r=e&&e.reason;showBootError(r&&r.message?r.message:String(r||'Promise rejection'),'unhandledrejection');});
   softTimer=setTimeout(function(){if(!window.__pursuitMounted)status('Still starting — your saved training is safe.');},8000);
-  hardTimer=setTimeout(function(){if(!window.__pursuitMounted)showBootError('App did not finish its first render','watchdog');},20000);
+  // A long, visible startup step (the one-time engine upgrade) sets
+  // window.__pursuitBootBusy to a message; the watchdog waits for it instead
+  // of reporting a failed start.
+  window.__pursuitBootStatus=function(message){window.__pursuitBootBusy=message||null;if(message)status(message);};
+  function watchdog(){if(window.__pursuitMounted)return;if(window.__pursuitBootBusy){hardTimer=setTimeout(watchdog,5000);return;}showBootError('App did not finish its first render','watchdog');}
+  hardTimer=setTimeout(watchdog,20000);
 })();
 </script>
     <script type="importmap">{"imports":{"react":"./vendor/react.js","react/jsx-runtime":"./vendor/react-jsx-runtime.js","react-dom/client":"./vendor/react-dom-client.js","lucide-react":"./vendor/lucide-react.js"}}</script>

@@ -13,7 +13,7 @@ import {createTrainingScreenSession} from './browser-training-screen.mjs';
 import {fingerprint} from './plan-operations.mjs';
 import {restoreWorkout} from './session-runtime.mjs';
 import {reviewWorkspaceReplacement} from './workspace-write-rules.mjs';
-import {normalizeBuilderChoices,BUILDER_PERCENTAGE_OPTIONS} from './browser-builder-choices.mjs';
+import {normalizeBuilderChoices,editBuilderTopology,BUILDER_PERCENTAGE_OPTIONS} from './browser-builder-choices.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
 import {todayModel,sessionTitle,exerciseName,doseText} from './today-view.mjs';
 
@@ -129,10 +129,15 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         // host's Create button is the athlete's acceptance. A refused review
         // comes back as is, and nothing is saved.
         createPlanFromChoices:async choices=>{
-            const n=normalizeBuilderChoices(choices);
+            // The split's own defaults first, as the web builder applies them
+            // (for example PHAT's power-day lifts). Authored lifts are kept.
+            const seeded=choices&&typeof choices.split==='string'?
+                editBuilderTopology({...choices,split:null,anchors:Array.isArray(choices.anchors)?choices.anchors:[]},choices.split,choices.count):null;
+            const q=seeded?.split?seeded:choices;
+            const n=normalizeBuilderChoices(q);
             if(n?.status!=='builder_ready')return n;
             const s=await session.read();
-            const r=await session.reviewCreatePlan({workspaceRevision:s.workspaceRevision,operation:choices.operation,
+            const r=await session.reviewCreatePlan({workspaceRevision:s.workspaceRevision,operation:q.operation,
                 preferences:n.preferences,kind:n.kind,input:n.input,configuration:n.configuration,calendar:n.calendar});
             if(r?.status!=='operation_review')return r;
             return session.acceptPlanSettings({accepted:true,fingerprint:r.approvalFingerprint});

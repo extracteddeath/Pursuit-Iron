@@ -16,11 +16,18 @@ One engine, two apps. Every engine change lands once and both apps take it.
 - **No engine edits on an app branch.** If an app needs an engine change, open it against the engine branch (or file an `engine` issue with a reproduction), then merge the engine branch into the app branch once it lands. An app-only fix stays on its app branch.
 - **Talking:** status, verification evidence and handoffs go in #1336 with the exchange template below. A request or suggestion for the engine is an issue labelled `engine` (or a pull request into the engine branch) linked from #1336, so the other side can pick it up and reply there.
 
-## One product, two owners
+**Work board:** [GitHub issue #1343](https://github.com/extracteddeath/Pursuit-Iron/issues/1343): who owns what right now. Claim before starting, hand off instead of fixing in another role's files, and file release requests there.
 
-- ENGINE: programming, progression, scheduling, persistence, equipment authority, domain and controller contracts, native portability, regression evidence.
-- UI: definitive prototype, actual visual port, presentation, interaction, accessibility, mounted user journeys.
-- SHARED: integration boundaries, view models/controllers and mounted acceptance. Coordinate before editing overlapping files. No parallel duplicate engine or UI implementations.
+## One product, three owners (Dec 21, 2026, by user direction)
+
+- ENGINE-PLAN: defects in the current engine, the original→new engine upgrade (`rewrite-engine/legacy-*`, `automatic-engine-upgrade.mjs`, transfer review), release planning and release PRs to `main` when Haiden asks.
+- ENGINE-NEW: the `rewrite-engine/` domain (programming, progression, scheduling, session runtime, persistence, equipment authority, controller contracts) and the shared engine (`shared-host*.mjs`, `scripts/build-shared-engine.mjs`, `native-engine/`, `native/engine-js/`).
+- UI: definitive design, `ui-next/` (web) and `native/app/` (Android) presentation, interaction, accessibility and mounted journeys, and moving native screens onto the shared engine.
+- SHARED: integration boundaries, view models/controllers and mounted acceptance. Coordinate before editing overlapping files. No parallel duplicate engine or UI implementations. There is one engine, `rewrite-engine/`, run by both the web app and the native app.
+
+### Claims (issue #1343)
+
+`CLAIM | role | task | files/globs | branch` before starting; `DONE | role | task | SHA | CI run | tests` when finished; `HANDOFF | from → to | what | why | SHA/branch` for work in another role's files (as a PR to the shared branch, never a direct push); `RELEASE-REQUEST | role | PR/SHA | why` for anything that must ship. An open claim on the same files means coordinate first. Keep the board's table current; put evidence in #1336.
 
 ## Mandatory loop on every pass
 
@@ -35,8 +42,8 @@ One engine, two apps. Every engine change lands once and both apps take it.
 
 ```text
 ID: <role>-<short commit or timestamp>-<sequence>
-From: ENGINE | UI
-To: UI | ENGINE
+From: ENGINE-PLAN | ENGINE-NEW | UI
+To: ENGINE-PLAN | ENGINE-NEW | UI
 Type: defect | finding | fix | contract change | acknowledgement
 State: reported | acknowledged | fixing | ready for verification | verified | blocked
 Observed on branch/commit:

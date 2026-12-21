@@ -18,6 +18,8 @@ native/
     ui/components/  shared Expressive components
     ui/screens/     one file per screen or sheet group
   engine/   Gradle module that compiles ../native-portable/src (package iron.portable)
+  engine-js/  Bridge to the shared engine: the web engine itself, bundled at build
+            time and run on the device (package iron.shared)
     data/       StateStore: saves app state on the device
   ENGINE-MAP.md   where each engine feature is displayed, and the preview rules
                   that stand in until it is connected
@@ -29,7 +31,8 @@ fixtures, so there is one Kotlin engine on the branch.
 
 ## Build
 
-Requirements: JDK 21 and an Android SDK with platform 37.
+Requirements: JDK 21, an Android SDK with platform 37, and Node.js 22 with
+`npm ci` run at the repository root (the build bundles the shared engine).
 
 ```
 cd native

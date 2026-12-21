@@ -1,0 +1,47 @@
+// Pursuit Iron — engine/EngineHost.kt
+//
+// Starts the shared engine once for the app: loads the bundled engine
+// (assets/pursuit-engine.js, built from rewrite-engine/ by
+// scripts/build-shared-engine.mjs) into SandboxJsRuntime and opens the saved
+// workspace. Screens move onto it one at a time (native/ENGINE-MAP.md); until a
+// screen does, its preview rules in model/ still drive it.
+package io.github.extracteddeath.pursuitiron.engine
+
+import android.content.Context
+import iron.shared.SharedEngine
+import iron.shared.SharedEngineException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+sealed interface EngineStatus {
+  data object Starting : EngineStatus
+  data class Ready(val methods: Int) : EngineStatus
+  data class Unsupported(val feature: String) : EngineStatus
+  data class Failed(val code: String) : EngineStatus
+}
+
+object EngineHost {
+  private val lock = Mutex()
+  private var engine: SharedEngine? = null
+
+  /** The running engine, starting it on first use. Throws when the device can't run it. */
+  suspend fun get(context: Context): SharedEngine = lock.withLock {
+    engine ?: run {
+      val app = context.applicationContext
+      val bundle = app.assets.open("pursuit-engine.js").bufferedReader().use { it.readText() }
+      val started = SharedEngine(SandboxJsRuntime.create(app), FileEnvelopeStore(app))
+      try { started.start(bundle) } catch (e: Exception) { started.close(); throw e }
+      started.also { engine = it }
+    }
+  }
+
+  suspend fun start(context: Context): EngineStatus = try {
+    EngineStatus.Ready(get(context).availableMethods.size)
+  } catch (e: UnsupportedEngineException) {
+    EngineStatus.Unsupported(e.feature)
+  } catch (e: SharedEngineException) {
+    EngineStatus.Failed(e.code)
+  } catch (e: Exception) {
+    EngineStatus.Failed(e.javaClass.simpleName)
+  }
+}

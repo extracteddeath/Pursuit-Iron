@@ -1,5 +1,24 @@
 # Native engine map
 
+## Direction (Dec 21): one shared engine
+
+Haiden chose to run the web engine itself in the native app instead of
+porting it to Kotlin, so every engine change reaches both apps. The bundle is
+built from `rewrite-engine/` at app build time (`scripts/build-shared-engine.mjs`,
+`native-engine/README.md`) and runs in Jetpack's JavaScriptEngine:
+
+- `:engine-js` (`iron.shared.SharedEngine`): open the saved workspace, call any
+  engine method by name with JSON, and save each committed change before the
+  answer returns. Its tests run the real bundle in GraalJS.
+- `app/engine/`: `SandboxJsRuntime` (on-device V8), `FileEnvelopeStore` (one
+  atomic file holding the web app's own workspace envelope) and `EngineHost`
+  (starts it once; `PursuitViewModel.engineStatus` reports Ready / Unsupported
+  / Failed).
+- `native-portable/` and `:engine` are no longer where engine features go.
+  Each row in section 2 now means: switch the screen from its `app/model`
+  preview rule to the engine call, not port the owner.
+
+
 The native app is the UI. Every engine feature needs a place on screen where the
 lifter can see it and act on it. This file tracks two things:
 
@@ -50,7 +69,7 @@ F11 experiments, F15 calendar, F07 per-lift verdict, F08 notifications.
 
 ## 2. Preview rules to replace
 
-| app/model file | Rewrite-engine owners (.mjs) | In :engine today | Action |
+| app/model file | Rewrite-engine owners (.mjs) | In :engine today | Action (port column superseded by the shared engine) |
 |---|---|---|---|
 | RewriteEngineRules.kt | load-inventory, strength-loading, warmup-policy, technique-policy, live-adjustment, progression-selection | Exact loads per slot (ScheduledIssuance.ExactStock); amplifier and technique replay | Port load-inventory and strength-loading first, then switch the logger to them |
 | ProgressionEngine.kt | progression-selection, plus the ordinary and strength progressions | OrdinaryDoubleProgression, StrengthProgression (tested) | Wire the logger's advice to these; port progression-selection |

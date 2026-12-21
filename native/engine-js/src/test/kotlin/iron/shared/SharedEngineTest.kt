@@ -1,0 +1,80 @@
+package iron.shared
+
+import java.io.File
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class MemoryStore : EnvelopeStore {
+  var saved: String? = null
+  var writes = 0
+  override fun read() = saved
+  override fun write(envelope: String) { saved = envelope; writes++ }
+}
+
+class SharedEngineTest {
+  private val bundle = File(System.getProperty("pursuit.engine.bundle")).readText()
+
+  private val choices = Json.parseToJsonElement("""
+    {"name":"Native","operation":"create_cycle","experience":"intermediate","volumeApproach":"balanced","minutes":60,"barbellCap":2,
+     "equipment":["barbell","bench","rack","dumbbell","machine","cable"],"musclePriorities":{},"allowBodyweight":true,
+     "allowTricepsOnLower":true,"allowSupersets":false,"includeWarmups":true,"automaticPairing":"none","strengthStyle":"top_backoff",
+     "split":"upper_lower","count":4,"phases":[{"phase":"hypertrophy_accumulation","weeks":4}],"anchors":[],"excludedExerciseIds":[]}
+  """).jsonObject
+
+  private fun JsonObject.str(key: String) = this[key]?.jsonPrimitive?.content
+
+  @Test
+  fun buildsAProgramSavesItAndReopens() = runBlocking {
+    val store = MemoryStore()
+    SharedEngine(GraalRuntime(), store, today = "2026-12-14").use { engine ->
+      engine.start(bundle)
+      assertTrue(engine.availableMethods.containsAll(listOf("read", "reviewCreatePlan", "acceptPlanSettings", "event")))
+      assertEquals(1, store.writes) // the new empty workspace
+      val unknown = engine.call("noSuchMethod")
+      assertEquals("UNKNOWN_ENGINE_METHOD", unknown.error)
+
+      val screen = engine.call("read").result!!.jsonObject
+      val built = engine.call("normalizeBuilderChoices", choices).result!!.jsonObject
+      assertEquals("builder_ready", built.str("status"))
+      val review = engine.call("reviewCreatePlan", buildJsonObject {
+        put("workspaceRevision", screen["workspaceRevision"]!!.jsonPrimitive.int)
+        put("operation", "create_cycle")
+        for (k in listOf("preferences", "kind", "input", "configuration", "calendar")) built[k]?.let { put(k, it) }
+      }).result!!.jsonObject
+      assertEquals("operation_review", review.str("status"))
+      val writesBefore = store.writes
+      val accepted = engine.call("acceptPlanSettings", buildJsonObject {
+        put("accepted", true); put("fingerprint", review.str("approvalFingerprint"))
+      }).result!!.jsonObject
+      assertEquals("transaction_committed", accepted.str("status"))
+      assertEquals("the committed plan is saved before the answer returns", writesBefore + 1, store.writes)
+    }
+    // A fresh engine reopens the saved envelope with the plan in it.
+    SharedEngine(GraalRuntime(), store, today = "2026-12-14").use { engine ->
+      engine.start(bundle)
+      val view = engine.call("read").result!!.jsonObject["view"]!!.jsonObject
+      assertEquals(4, view["plan"]!!.jsonObject["weeks"]!!.jsonArray.size)
+      assertNotNull(view["nextSession"])
+    }
+  }
+
+  @Test
+  fun refusesATamperedEnvelope() = runBlocking {
+    val store = MemoryStore()
+    SharedEngine(GraalRuntime(), store, today = "2026-12-14").use { it.start(bundle) }
+    store.saved = store.saved!!.replace("\"revision\":0", "\"revision\":5")
+    val error = runCatching { SharedEngine(GraalRuntime(), store, today = "2026-12-14").use { it.start(bundle) } }.exceptionOrNull()
+    assertTrue(error is SharedEngineException && error.code == "WORKSPACE_INTEGRITY_CONFLICT")
+  }
+}

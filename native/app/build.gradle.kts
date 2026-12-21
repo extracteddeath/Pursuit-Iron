@@ -5,10 +5,38 @@
 // holds the UI's state shapes and the preview rules that stand in until each
 // engine feature is connected (native/ENGINE-MAP.md). State is saved on device by
 // data/StateStore.kt.
+import javax.inject.Inject
+
 plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.kotlin.compose)
   alias(libs.plugins.kotlin.serialization)
+}
+
+// The shared engine: the web engine itself (rewrite-engine/), bundled into
+// assets/pursuit-engine.js on every build so the app always carries the
+// current engine. Needs Node.js and `npm ci` at the repository root.
+abstract class BuildSharedEngine : DefaultTask() {
+  @get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE) abstract val sources: ConfigurableFileCollection
+  @get:Internal abstract val repo: DirectoryProperty
+  @get:OutputDirectory abstract val outputDir: DirectoryProperty
+  @get:Inject abstract val exec: ExecOperations
+  @TaskAction fun run() {
+    val out = outputDir.file("pursuit-engine.js").get().asFile
+    exec.exec {
+      workingDir = repo.get().asFile
+      commandLine("node", "scripts/build-shared-engine.mjs", out.absolutePath, "--minify")
+    }
+  }
+}
+val repoRoot = rootDir.resolve("..")
+val buildSharedEngine = tasks.register<BuildSharedEngine>("buildSharedEngine") {
+  repo.set(repoRoot)
+  sources.from(repoRoot.resolve("rewrite-engine"), repoRoot.resolve("modules/next-engine"), repoRoot.resolve("scripts/build-shared-engine.mjs"))
+  outputDir.set(layout.buildDirectory.dir("generated/sharedEngine"))
+}
+androidComponents {
+  onVariants { variant -> variant.sources.assets?.addGeneratedSourceDirectory(buildSharedEngine, BuildSharedEngine::outputDir) }
 }
 
 android {
@@ -57,6 +85,9 @@ android {
 
 dependencies {
   implementation(project(":engine"))
+  implementation(project(":engine-js"))
+  implementation(libs.androidx.javascriptengine)
+  implementation(libs.androidx.concurrent.futures.ktx)
 
   implementation(platform(libs.androidx.compose.bom))
   implementation(libs.androidx.activity.compose)

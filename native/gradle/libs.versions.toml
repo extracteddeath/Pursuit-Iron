@@ -11,6 +11,9 @@ lifecycle = "2.8.7"
 coroutines = "1.10.2"
 junit = "4.13.2"
 serialization = "1.9.0"
+graal = "24.1.1"
+javascriptengine = "1.0.0"
+concurrentFutures = "1.2.0"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -30,6 +33,11 @@ kotlinx-coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-
 kotlinx-coroutines-core = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-core", version.ref = "coroutines" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 kotlinx-serialization-json = { group = "org.jetbrains.kotlinx", name = "kotlinx-serialization-json", version.ref = "serialization" }
+# Shared engine: on-device JavaScript engine (app) and GraalJS for the bridge's JVM tests.
+androidx-javascriptengine = { group = "androidx.javascriptengine", name = "javascriptengine", version.ref = "javascriptengine" }
+androidx-concurrent-futures-ktx = { group = "androidx.concurrent", name = "concurrent-futures-ktx", version.ref = "concurrentFutures" }
+graal-polyglot = { group = "org.graalvm.polyglot", name = "polyglot", version.ref = "graal" }
+graal-js = { group = "org.graalvm.polyglot", name = "js-community", version.ref = "graal" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

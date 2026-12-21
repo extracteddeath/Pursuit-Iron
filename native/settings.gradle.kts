@@ -31,4 +31,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "PursuitIron"
 
-include(":app", ":engine")
+include(":app", ":engine", ":engine-js")

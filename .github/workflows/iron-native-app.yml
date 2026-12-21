@@ -7,6 +7,8 @@ on:
     paths:
       - 'native/**'
       - 'native-portable/src/**'
+      - 'rewrite-engine/**'
+      - 'scripts/build-shared-engine.mjs'
       - '.github/workflows/iron-native-app.yml'
   workflow_dispatch:
 permissions:
@@ -28,6 +30,13 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v4
+      # The app bundles the shared engine (the web engine) at build time.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Engine bundler
+        working-directory: .
+        run: npm ci
       - name: No generator leftovers in the native app
         run: |
           set -euo pipefail
@@ -37,6 +46,8 @@ jobs:
           echo NATIVE_NO_GENERATOR_LEFTOVERS
       - name: Engine module
         run: ./gradlew --no-daemon :engine:build
+      - name: Shared engine bridge (runs the real engine bundle in GraalJS)
+        run: ./gradlew --no-daemon :engine-js:test
       - name: Saving, history, program-operation and session-length tests
         run: ./gradlew --no-daemon :app:testDebugUnitTest --tests 'io.github.extracteddeath.pursuitiron.PersistenceTest' --tests 'io.github.extracteddeath.pursuitiron.ProgramOperationsTest' --tests 'io.github.extracteddeath.pursuitiron.SessionBoundsTest'
       - name: Debug APK
@@ -45,7 +56,9 @@ jobs:
         if: always()
         with:
           name: native-unit-test-report
-          path: native/app/build/reports/tests/
+          path: |
+            native/app/build/reports/tests/
+            native/engine-js/build/reports/tests/
           if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         with:

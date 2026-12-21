@@ -534,6 +534,11 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
     private val _uiState = MutableStateFlow(store.load() ?: freshState())
     val uiState: StateFlow<PursuitUiState> = _uiState.asStateFlow()
 
+    // The shared engine (the web engine itself, run on the device). Screens move
+    // onto it one at a time; this reports whether it started.
+    private val _engineStatus = MutableStateFlow<io.github.extracteddeath.pursuitiron.engine.EngineStatus>(io.github.extracteddeath.pursuitiron.engine.EngineStatus.Starting)
+    val engineStatus: StateFlow<io.github.extracteddeath.pursuitiron.engine.EngineStatus> = _engineStatus.asStateFlow()
+
     private var clockJob: Job? = null
     private var restJob: Job? = null
     private var restPauseJob: Job? = null
@@ -543,6 +548,9 @@ class PursuitViewModel(application: Application) : AndroidViewModel(application)
 
     init {
         if (_uiState.value.activeOverlay == ActiveOverlay.WorkoutLogger) ensureWorkoutClockRunning()
+        viewModelScope.launch(Dispatchers.Default) {
+            _engineStatus.value = io.github.extracteddeath.pursuitiron.engine.EngineHost.start(getApplication())
+        }
         // Save after every real change. Ticking clocks are left out of the
         // comparison so a running workout doesn't rewrite the file every second;
         // they are written with the next real change and by flush() when the app

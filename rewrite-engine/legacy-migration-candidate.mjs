@@ -158,9 +158,6 @@ export async function reviewLegacyMigrationCandidate(capture,current,request={})
                         equal(old.equipment,['bodyweight'])&&equal(ex.equipment,['bodyweight'])&&
                         !pct&&!advanced.context&&!effort.profile&&!technique.protocol&&savedDay&&
                         resolveLoadingMode(row.exerciseId,savedDay.equipmentOverride??savedRequest.equipment.available,savedRequest.equipment.loading)==='bodyweight';
-                    const context={phase:w.phase,method:bodyweightDouble?'ladder':row.progressionStyle,sets:row.sets,reps:row.reps,rir};
-                    if(bodyweightDouble)changes.push({absoluteWeek:w.absoluteWeek,dayId:s.dayId,slotId:row.slotId,
-                        field:'bodyweightProgressionResolution',before:'double',after:'ladder'});
                     // Retain a reviewed archival strength range that sits below
                     // the preferred catalog window (lower edge under the catalog's,
                     // upper edge not above it). This is exactly the shape
@@ -177,15 +174,32 @@ export async function reviewLegacyMigrationCandidate(capture,current,request={})
                         ['strength_accumulation','intensification','peak'].includes(w.phase)&&loadingMode==='external_load'&&
                         !row.protected&&!pct&&!effort.profile&&!technique.protocol&&(!row.supersetGroup||request.pairMigrationMode==='reviewed_sequential')&&
                         row.reps[0]>=1&&row.reps[0]<ex.practicalReps[0]&&row.reps[1]<=ex.practicalReps[1];
+                    // Any other saved range outside the catalog window carries over as
+                    // its overlap with that window (saved 5–9 against 6–10 → 6–9): every
+                    // rep target stays inside what the lifter saved, and the change is
+                    // listed in the review. Rows whose reps belong to another contract
+                    // (percentage, saved advanced progression, effort profile, authored
+                    // technique) keep refusing, as does a range with no overlap.
+                    const catalogWindow=ex.practicalReps;
+                    const fittedReps=outside&&!rangeException&&request.repRangeMigrationMode==='reviewed_preservation'&&
+                        !pct&&!advanced.context&&!effort.profile&&!technique.protocol&&Array.isArray(catalogWindow)&&
+                        Math.max(row.reps[0],catalogWindow[0])<=Math.min(row.reps[1],catalogWindow[1])?
+                        [Math.max(row.reps[0],catalogWindow[0]),Math.min(row.reps[1],catalogWindow[1])]:null;
+                    const plannedReps=fittedReps??row.reps;
+                    const context={phase:w.phase,method:bodyweightDouble?'ladder':row.progressionStyle,sets:row.sets,reps:plannedReps,rir};
+                    if(bodyweightDouble)changes.push({absoluteWeek:w.absoluteWeek,dayId:s.dayId,slotId:row.slotId,
+                        field:'bodyweightProgressionResolution',before:'double',after:'ladder'});
                     if((!pct&&!advanced.context&&!validProgressionContext(context))||(loadingMode==='bodyweight'&&context.method!=='ladder')||
-                        (outside&&!rangeException))
-                        return fail('LEGACY_CONTEXT_NOT_REPRESENTABLE',{week:w.absoluteWeek,slot:row.slotId,exerciseId:row.exerciseId,
+                        (outside&&!rangeException&&!fittedReps))
+                        return fail('LEGACY_CONTEXT_NOT_REPRESENTABLE',{week:w.absoluteWeek,slot:row.slotId,exerciseId:row.exerciseId,exerciseName:typeof ex.name==='string'?ex.name:null,
                             role:row.role,context,loadingMode,practicalReps:ex.practicalReps,advanced:advanced.context??null,
                             contextValid:validProgressionContext(context),
                             allRangeConflicts:requestedWeeks.flatMap(v=>v.sessions.flatMap(s=>s.rows.filter(r=>{
                                 const e=catalog.get(r.exerciseId);return e&&(r.reps[0]<e.practicalReps?.[0]||r.reps[1]>e.practicalReps?.[1]);
                             }).map(r=>({week:v.absoluteWeek,phase:v.phase,slot:r.slotId,exerciseId:r.exerciseId,role:r.role,method:r.progressionStyle,reps:r.reps,practicalReps:catalog.get(r.exerciseId).practicalReps}))))});
-                    const prescription={role:row.role,reps:structuredClone(row.reps),rir,restSeconds:row.restSeconds,
+                    if(fittedReps)changes.push({absoluteWeek:w.absoluteWeek,dayId:s.dayId,slotId:row.slotId,field:'repRangeFitToCatalog',
+                        before:[...row.reps],after:[...fittedReps],catalogRange:[...catalogWindow]});
+                    const prescription={role:row.role,reps:[...plannedReps],rir,restSeconds:row.restSeconds,
                         progressionMethod:context.method,loadingMode,ownership:structuredClone(row.ownership),
                         legacyLoadingConvention:t.loadingConvention,policyVersion:'legacy-exact-baseline-v1',
                         ...(manualRange?{manualRirRange:[lo,hi]}:{}),

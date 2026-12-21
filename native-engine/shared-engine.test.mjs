@@ -165,3 +165,47 @@ test('previewWorkout gives the next workout\'s targets without starting or savin
     assert.ok(d1.every(e=>e.sets.every(x=>x.load===null)));
     console.log('SHARED_PREVIEW',JSON.stringify(d1.map(e=>e.slotId.split(':')[1]+' '+e.sets.map(x=>x.reps+'@'+x.rir+' '+x.restSeconds+'s').join(','))));
 });
+
+const HOME_GYM={id:'home',label:'Home gym',unit:'lb',equipment:['barbell','bench','rack','dumbbell','machine','cable','pullup_bar'],
+    barbell:{barWeight:45,platePairs:[{weight:45,pairs:4},{weight:25,pairs:2},{weight:10,pairs:2},{weight:5,pairs:2},{weight:2.5,pairs:2}]},
+    dumbbells:{minimum:5,maximum:75,increment:5}};
+test('a registered host gym gives barbell and dumbbell lifts target loads; a load it can\'t make is skipped, never stranded',{timeout:900000},async()=>{
+    const host=bareEngine();await host.open(null,'2026-12-14');
+    const g=await host.call('registerHostGym',HOME_GYM);
+    assert.equal(g.result.status,'gym_registered',JSON.stringify(g.result));assert.ok(g.result.movements>50);
+    assert.equal((await host.call('registerHostGym',HOME_GYM)).result.unchanged,true,'the same gym twice changes nothing');
+    assert.equal((await host.call('createPlanFromChoices',CHOICES)).result.status,'transaction_committed');
+    const log=async load=>{
+        const q=(await host.call('previewWorkout')).result.exercises;
+        return (await host.call('recordWorkout',{exercises:q.map((x,i)=>({slotId:x.slotId,sets:x.sets.map(()=>({load:load(i),reps:10,rir:2}))}))})).result;
+    };
+    // Day 1's first lift is a dumbbell lift: 51 lb isn't a dumbbell this gym has.
+    const d1=await log(i=>i===0?51:50);
+    assert.equal(d1.status,'workout_recorded',JSON.stringify(d1));
+    assert.ok(d1.refused.length>0&&d1.refused.every(x=>x.load===51&&x.reason==='FIRST_EXPOSURE_ACTUAL_STOCK_REQUIRED'),JSON.stringify(d1.refused));
+    assert.equal((await host.call('read')).result.view.activeWorkout,null,'no engine workout is left active');
+    for(let k=0;k<4;k++)assert.equal((await log(()=>50)).status,'workout_recorded');
+    const next=(await host.call('previewWorkout')).result.exercises;
+    const loaded=next.filter(x=>x.sets.some(s=>s.load!==null));
+    assert.ok(loaded.length>0,JSON.stringify(next));
+    assert.ok(loaded.every(x=>x.sets.every(s=>s.load===50&&s.unit==='lb')),JSON.stringify(loaded));
+    console.log('SHARED_GYM',JSON.stringify(next.map(x=>x.slotId.split(':')[1]+' '+x.sets.map(s=>s.load).join('/'))));
+});
+
+test('builderOptions lists exactly the choice space the engine accepts',{timeout:300000},async()=>{
+    const e=bareEngine();await e.open(null,'2026-12-14');
+    const o=(await e.call('builderOptions')).result;
+    assert.ok(o.splits.length>=10&&o.splits.every(s=>typeof s.id==='string'&&s.counts.length>0),JSON.stringify(o.splits));
+    assert.ok(o.splits.some(s=>s.id==='ulppl'&&s.counts.includes(5)));
+    assert.deepEqual(o.minutes,{min:20,max:240});
+    // Every listed split at every listed count, and every listed phase, is accepted;
+    // one step outside each listed bound is refused.
+    for(const s of o.splits.filter(x=>x.id!=='custom'))for(const count of s.counts){
+        const r=(await e.call('normalizeBuilderChoices',{...CHOICES,split:s.id,count})).result;
+        assert.notEqual(r.reason,'INVALID_BUILDER_CHOICES',s.id+'/'+count+': '+JSON.stringify(r));
+    }
+    for(const phase of o.phases)
+        assert.notEqual((await e.call('normalizeBuilderChoices',{...CHOICES,phases:[{phase,weeks:4}]})).result.reason,'INVALID_BUILDER_CHOICES',phase);
+    for(const bad of [{minutes:o.minutes.min-1},{minutes:o.minutes.max+1},{barbellCap:o.barbellCap.max+1},{experience:'elite'},{equipment:['jetpack']}])
+        assert.equal((await e.call('normalizeBuilderChoices',{...CHOICES,...bad})).result.reason,'INVALID_BUILDER_CHOICES',JSON.stringify(bad));
+});

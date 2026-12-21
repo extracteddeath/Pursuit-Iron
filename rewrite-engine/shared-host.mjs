@@ -106,6 +106,18 @@ export async function createMemoryWorkspaceStore(raw,onCommit){
 // The host object. config: {today:'YYYY-MM-DD'} is optional and fixes the
 // civil date (tests); otherwise the device clock decides. Ids come from the
 // host's crypto-quality random source through newId().
+function plannedSets(rows){
+    const by=new Map();
+    for(const row of rows??[]){
+        if(row.kind!=='working')continue;
+        const t=row.target??row.issuedTarget??{},id=row.identity?.slotId;
+        if(!by.has(id))by.set(id,[]);
+        by.get(id).push({load:Number.isFinite(t.load)?t.load:null,unit:t.unit??'lb',
+            reps:Array.isArray(t.reps)?t.reps[0]:t.reps??null,repsHigh:Array.isArray(t.reps)?t.reps[1]:t.reps??null,
+            rir:Number.isFinite(t.rir)?t.rir:null,restSeconds:Number.isFinite(t.restSeconds)?t.restSeconds:null,done:row.status==='performed'});
+    }
+    return [...by].map(([slotId,sets])=>({slotId,sets}));
+}
 const LB_PER_KG=2.20462262185;
 async function recordWorkout(session,exercises){
     const logged=new Map((Array.isArray(exercises)?exercises:[]).map(e=>[e?.slotId,(Array.isArray(e?.sets)?e.sets:[])
@@ -170,6 +182,19 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         catalog:()=>EXERCISES,
         version:()=>({host:SHARED_HOST_VERSION}),
         today:async()=>todayView(await session.read()),
+        // The next workout's sets as the engine would issue them now (or the
+        // active workout's), per lift: target load, unit, reps, reps in reserve
+        // and rest. Nothing starts and nothing is saved. A load is null where
+        // the lift has no history yet and the lifter picks the first load.
+        previewWorkout:async()=>{
+            const s=await session.read();
+            if(s?.status!=='training_screen_ready')return {status:'preview_unavailable',reason:s?.reason??'TRAINING_SCREEN_UNAVAILABLE'};
+            if(s.view.activeWorkout)return {status:'preview_ready',active:true,exercises:plannedSets(s.view.activeWorkout.rows)};
+            if(!s.view.nextSession)return {status:'preview_unavailable',reason:'NO_NEXT_SESSION'};
+            const r=await session.reviewStart({workspaceRevision:s.workspaceRevision,calibrations:[]});
+            if(r?.status!=='workout_start_review')return {status:'preview_unavailable',reason:r?.reason??'START_REVIEW_REFUSED',slotId:r?.detail?.slotId??null};
+            return {status:'preview_ready',active:false,exercises:plannedSets(r.rows)};
+        },
         // A workout the host logged itself (the native logger), recorded as the
         // engine's own: start the next session, using the first logged load of
         // a lift as its starting load where the engine asks for one, record each

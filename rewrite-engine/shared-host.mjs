@@ -15,9 +15,38 @@ import {restoreWorkout} from './session-runtime.mjs';
 import {reviewWorkspaceReplacement} from './workspace-write-rules.mjs';
 import {normalizeBuilderChoices,BUILDER_PERCENTAGE_OPTIONS} from './browser-builder-choices.mjs';
 import {EXERCISES} from '../modules/next-engine/exercise-db.js';
+import {todayModel,sessionTitle,exerciseName,doseText} from '../ui-next/models/today.mjs';
 
 export const SHARED_HOST_VERSION=1;
 const fail=code=>{throw Object.assign(new Error(code),{code});};
+
+// Today for a native host: the web Today model (ui-next/models/today.mjs) plus
+// the plan facts a native screen lays out itself — where the program stands
+// and the sessions of the current week. Plain values only.
+export function todayView(screen){
+    const model=todayModel(screen);
+    const v=screen?.view,plan=v?.plan,next=v?.nextSession;
+    if(!plan||screen?.status!=='training_screen_ready')return {model,workspaceRevision:screen?.workspaceRevision??null,program:null,days:[]};
+    const entries=plan.calendar?.entries??[];
+    const issued=v.activeWorkout?.issuance;
+    const weekId=next?.weekId??issued?.weekId??plan.weeks.findLast?.(w=>w.status==='completed')?.id??plan.weeks[0]?.id;
+    const wi=Math.max(0,plan.weeks.findIndex(w=>w.id===weekId)),week=plan.weeks[wi];
+    const nextDay=next?.weekId===week?.id?next.session?.dayId:null;
+    const days=(week?.sessions??[]).map(s=>{
+        const e=entries.find(x=>x.weekId===week.id&&x.dayId===s.dayId);
+        const secs=week.audit?.days?.find(d=>d.dayId===s.dayId)?.seconds;
+        return {dayId:s.dayId,title:sessionTitle(s),lifts:s.exercises.length,sets:s.exercises.reduce((n,x)=>n+x.sets,0),
+            minutes:Number.isFinite(secs)?Math.ceil(secs/60):null,done:e?.status==='completed',next:s.dayId===nextDay,
+            date:e?.completedOn??e?.date??null,
+            preview:s.exercises.slice(0,4).map(x=>({name:exerciseName(screen,x.exerciseId),dose:doseText(x)}))};
+    });
+    const name=screen.library?.find(p=>p.id===screen.selectedPlanId)?.name??plan.preferences?.name??'Program';
+    const active=v.activeWorkout?(v.activeWorkout.rows??[]).filter(r=>r.kind==='working'):null;
+    return {model,workspaceRevision:screen.workspaceRevision,days,
+        program:{planId:screen.selectedPlanId,name,split:plan.preferences?.split??null,mode:v.mode?.mode??null,
+            week:wi+1,weeks:plan.weeks.length,canStart:!!v.canStart,
+            logged:active?active.filter(r=>r.status==='performed').length:0,total:active?active.length:week?.sessions?.find(s=>s.dayId===nextDay)?.exercises.reduce((n,x)=>n+x.sets,0)??0}};
+}
 const EMPTY={revision:0,plans:[],history:[],activeWorkout:null};
 const valid=w=>w&&Number.isSafeInteger(w.revision)&&w.revision>=0&&
     Array.isArray(w.plans)&&w.plans.length<=1000&&
@@ -94,7 +123,20 @@ export async function createSharedEngine({raw=null,today,newId,now=()=>Date.now(
         normalizeBuilderChoices:a=>normalizeBuilderChoices(a),
         percentageOptions:()=>BUILDER_PERCENTAGE_OPTIONS,
         catalog:()=>EXERCISES,
-        version:()=>({host:SHARED_HOST_VERSION})
+        version:()=>({host:SHARED_HOST_VERSION}),
+        today:async()=>todayView(await session.read()),
+        // The native builder's choices, reviewed and accepted in one call: the
+        // host's Create button is the athlete's acceptance. A refused review
+        // comes back as is, and nothing is saved.
+        createPlanFromChoices:async choices=>{
+            const n=normalizeBuilderChoices(choices);
+            if(n?.status!=='builder_ready')return n;
+            const s=await session.read();
+            const r=await session.reviewCreatePlan({workspaceRevision:s.workspaceRevision,operation:choices.operation,
+                preferences:n.preferences,kind:n.kind,input:n.input,configuration:n.configuration,calendar:n.calendar});
+            if(r?.status!=='operation_review')return r;
+            return session.acceptPlanSettings({accepted:true,fingerprint:r.approvalFingerprint});
+        }
     };
     return {
         // call(method, argJson) → JSON text {result, saved?}. saved is the

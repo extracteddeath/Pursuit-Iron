@@ -39,7 +39,7 @@ function carryChoice(s,timeZone){
     const currentWeekMode=s.nextWorkout?.currentWeekMode??'include_unstarted';
     return {kind:s.kind,sourceId:s.id,disposition:'migrate_suffix',currentWeekMode,engineRirResolution:'upper',
         includeWarmups:s.savedWarmupChecklist!=='no',manualRirMode:'preserve_range',effortProfileMode:'reviewed_profile',
-        techniqueMigrationMode:'reviewed_replacement',advancedProgressionMode:'reviewed_preservation',
+        techniqueMigrationMode:'engine_managed',advancedProgressionMode:'reviewed_preservation',
         repRangeMigrationMode:'reviewed_preservation',...(currentWeekMode==='include_remaining'?{currentWeekTimeZone:timeZone}:{})};
 }
 // Inactive source whose carry-over failed: keep it in the archive instead.
@@ -130,7 +130,11 @@ export async function runAutomaticTransfer(transfer,{today=localDate(),timeZone=
             return c;
         });
         if(!changed)return refused('SOURCE_PROGRAMMING_UNRESOLVED',programming.sources.filter(s=>s.status==='source_unresolved')
-            .map(s=>({kind:s.kind,sourceId:s.sourceId??s.id,reason:s.reason,detail:s.detailReason??null})));
+            .map(s=>{const id=s.sourceId??s.id,src=inventory.sources.find(x=>x.kind===s.kind&&x.id===id),
+                choice=choices.find(c=>c.kind===s.kind&&c.sourceId===id);
+                return {kind:s.kind,sourceId:id,name:src?.name??null,reason:s.reason,detail:s.detailReason??null,
+                    active:!!src&&!fallbackArchive(src),disposition:choice?.disposition??null,
+                    ...(s.pairIssue?{week:s.pairIssue.week??null,day:s.pairIssue.day??null}:{})};}));
     }
     if(programming.unresolvedSources!==0)return refused('SOURCE_PROGRAMMING_UNRESOLVED');
     const sourceCalendars=programming.sources.filter(s=>s.status==='suffix_reviewed').map(s=>({kind:s.kind,sourceId:s.sourceId??s.id,mode:'flexible'}));
@@ -186,4 +190,15 @@ export async function runAutomaticEngineUpgrade({storage=globalThis.localStorage
     if(result.status!=='automatic_upgrade_activated'&&!['APP_STORAGE_BUSY','ACTIVE_LEGACY_WORKOUT_REQUIRES_RESOLUTION',
         'TRANSFER_REVIEW_UNAVAILABLE'].includes(result.reason))await rememberAttempt(storage,result.reason,result.detail);
     return result;
+}
+
+// Plain lines for a person: which saved plan stopped the upgrade and why.
+const words=r=>String(r??'').toLowerCase().replace(/_/g,' ');
+export function describeAutomaticRefusal(result){
+    const d=result?.detail,list=Array.isArray(d)?d:Array.isArray(d?.detail)?d.detail:[];
+    const reason=Array.isArray(d)?result.reason:d?.reason??result?.reason;
+    if(!list.length)return [words(reason)];
+    return list.map(x=>(x.name??(x.kind==='cycle'?'A saved cycle':'A saved program'))+': '+
+        (x.issues?.length?x.issues.map(words).join(', '):words(x.reason)+(x.detail?' ('+words(x.detail)+')':'')+
+            (x.week?' in week '+x.week:'')));
 }

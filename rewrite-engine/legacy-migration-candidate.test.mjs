@@ -940,6 +940,61 @@ for(const paired of [false,true])test('saved engine-owned progressive effort pro
     console.log('LEGACY_EFFORT_PROFILE',JSON.stringify({sets:exercise.sets,ranges:profile.ranges,issuedRir:targets.map(t=>t.rir)}));
 });
 
+// B1115: the athlete asked that saved amplifier sets not block the upgrade.
+// With engine_managed the saved amplifier is not copied: sets, reps and
+// method carry over, the engine decides when an amplifier applies, and the
+// original is disclosed in the changes. A saved pair runs sequentially.
+for(const scenario of [
+    {type:'myo_reps',cue:'Myo-reps',legacySeconds:75},
+    {type:'drop_set',cue:'Drop set',legacySeconds:60},
+    {type:'myo_reps',cue:'Myo-reps',legacySeconds:75,paired:true}
+])test('engine-managed legacy '+scenario.type+(scenario.paired?' in a saved pair':'')+' carries sets and reps without the saved amplifier',async()=>{
+    let chosen=null;
+    for(let seed=7010;seed<7026&&!chosen;seed++){
+        const {current}=await ordinaryFixture(seed),p=current.program,original=await captureLegacyProgram(current);
+        for(const s of original.packet.weeks[1].sessions){
+            const e=s.exercises.find((x,i)=>x.sets>=2&&!x.protected&&
+                (!scenario.paired||i+1<s.exercises.length&&s.exercises[i+1].sets>=2&&!s.exercises[i+1].protected&&
+                    !s.exercises[i+1].resolvedCell.tech&&!s.exercises[i+1].resolvedCell.effortProfile)&&
+                !x.resolvedCell.effortProfile&&['double','dynamic','linear'].includes(x.resolvedCell.progressionStyle)&&
+                compileTechnique(EXERCISE_MAP.get(x.exerciseId),x.resolvedCell.role,
+                    'hypertrophy_accumulation',p.nextEngine.request.athlete.experience,scenario.type).status==='technique_compiled'&&
+                s.estimatedMinutes*60+scenario.legacySeconds<=s.maximumMinutes*60);
+            if(e){chosen={current,p,s,e};break;}
+        }
+    }
+    assert.ok(chosen,'generated compatible fixture required for '+scenario.type);
+    const {current,p,s,e}=chosen,cell=p.nextWeekPrescriptions[e.slotId][2];
+    cell.rir=[2,2];cell.tech=scenario.cue;
+    if(scenario.paired){
+        const i=s.exercises.indexOf(e);p.config.noSupersets=false;p.nextEngine.request.restrictions.allowSupersets=true;
+        p.ss={[s.dayId+':'+i]:true};const first=p.nextWeekPrescriptions?.[s.dayId+':0']?.[2];
+        if(first&&Object.hasOwn(first,'supersetLinks'))first.supersetLinks=[i];
+    }
+    const capture=await captureLegacyProgram(current);
+    assert.equal(capture.status,'legacy_capture_ready');
+    const intent={currentWeekIndex:1,newPlanId:'technique-engine-managed',targetPolicyVersion:'rewrite-v1',
+        preferences:{includeWarmups:false,split:p.config.split},engineRirResolution:'upper',techniqueMigrationMode:'engine_managed',
+        ...(scenario.paired?{pairMigrationMode:'reviewed_sequential'}:{})};
+    const d=await deriveLegacyMigrationContract(capture,current,intent);
+    assert.equal(d.status,'legacy_contract_ready',JSON.stringify(d.detail));
+    const r=await reviewLegacyMigrationCandidate(capture,current,d.contract);
+    assert.equal(r.status,'legacy_candidate_review',JSON.stringify(r.detail));
+    const week=r.proposal.plan.weeks[0],row=week.sessions.find(x=>x.dayId===s.dayId).exercises.find(x=>x.slotId===e.slotId);
+    assert.equal(row.sets,e.sets);
+    assert.equal(row.prescription.rir,2);
+    assert.equal(row.prescription.advancedTechnique,undefined,'the saved amplifier is not copied');
+    assert.equal(week.audit.workingSets,capture.packet.weeks[1].workingSets);
+    assert.ok(!week.protectedSlotIds.includes(e.slotId));
+    const diff=r.proposal.representationChanges.find(c=>c.field==='engineManagedTechnique'&&c.slotId===e.slotId);
+    assert.equal(diff.before.type,scenario.type);
+    assert.equal(diff.after,null);
+    assert.equal(diff.legacySeconds,scenario.legacySeconds);
+    const clock=d.clock.find(x=>x.dayId===s.dayId);
+    assert.equal(clock.techniqueClockDifferenceSeconds,-scenario.legacySeconds);
+    if(scenario.paired)assert.equal(week.sessions.find(x=>x.dayId===s.dayId).executionGroups[0].kind,'ordered_sequence');
+});
+
 for(const scenario of [
     {type:'drop_set',cue:'Drop set',legacySeconds:60,rewriteSeconds:90,loads:[70,50],rests:[10,10]},
     {type:'myo_reps',cue:'Myo-reps',legacySeconds:75,rewriteSeconds:120,loads:[90,90,90],rests:[20,20,20]},

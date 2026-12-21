@@ -469,7 +469,7 @@ export async function prepareInitialTransferProgramming(storage,{ownership,baseC
                 !['lower','upper','exact_only'].includes(q.engineRirResolution)||typeof q.includeWarmups!=='boolean'||
                 (q.manualRirMode!==undefined&&q.manualRirMode!=='preserve_range')||
                 (q.effortProfileMode!==undefined&&q.effortProfileMode!=='reviewed_profile')||
-                (q.techniqueMigrationMode!==undefined&&q.techniqueMigrationMode!=='reviewed_replacement')||
+                (q.techniqueMigrationMode!==undefined&&!['reviewed_replacement','engine_managed'].includes(q.techniqueMigrationMode))||
                 (q.advancedProgressionMode!==undefined&&q.advancedProgressionMode!=='reviewed_preservation')||
                 (q.repRangeMigrationMode!==undefined&&q.repRangeMigrationMode!=='reviewed_preservation')||
                 (q.pairTransitionSeconds!==undefined&&(!Number.isSafeInteger(q.pairTransitionSeconds)||q.pairTransitionSeconds<5||q.pairTransitionSeconds>120))||

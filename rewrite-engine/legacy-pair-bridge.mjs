@@ -42,7 +42,7 @@ export function reviewLegacyPairs({session,catalog,transitionSeconds,authorized,
                 if(e.technique||e.sourceTechnique){
                     if(!['myo_reps','drop_set','lengthened_partials'].includes(e.sourceTechnique?.type)||
                         e.sourceTechnique?.appliesTo!=='last_set')reasons.push('SAVED_INTENSIFIER_UNSUPPORTED');
-                    else if(techniqueMigrationMode!=='reviewed_replacement')reasons.push('REVIEW_SAVED_INTENSIFIER');
+                    else if(!['reviewed_replacement','engine_managed'].includes(techniqueMigrationMode))reasons.push('REVIEW_SAVED_INTENSIFIER');
                 }
                 if(e.effortProfile){
                     const effort=reviewLegacyEffortRow(e,effortProfileMode,{pairMigrationMode:migrationMode});
@@ -80,7 +80,7 @@ export function reviewLegacyPairs({session,catalog,transitionSeconds,authorized,
             legacySavings+=Math.round(Math.min((a.sets-1)*a.restSeconds,(b.sets-1)*b.restSeconds)*.75);
             continue;
         }
-        if(a.sets!==b.sets||a.sets<2||[a,b].some(e=>e.protected||e.technique||e.effortProfile))
+        if(a.sets!==b.sets||a.sets<2||[a,b].some(e=>e.protected||(e.technique&&techniqueMigrationMode!=='engine_managed')||e.effortProfile))
             return fail('LEGACY_PAIR_REQUIRES_EXACT_COMPATIBILITY',id);
         const schedule=compilePairSchedule({activeSeconds:35,restSeconds:a.restSeconds},
             {activeSeconds:35,restSeconds:b.restSeconds},a.sets,transitionSeconds);

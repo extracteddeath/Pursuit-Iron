@@ -206,12 +206,37 @@ function SavedTransferRecovery({transfer}){
         _jsx(UiAction,{variant:"tonal",disabled:busy,onClick:()=>run('refresh'),children:"Review saved transfer again"})
     ]});
 }
+// B1115: one tap runs the same upgrade the app tries at startup, with the
+// recommended choices. It either finishes or names each saved plan that
+// stopped it and why, above the detailed review.
+function AutomaticTransfer({transfer}){
+    const [state,setState]=React.useState({busy:false,lines:null});
+    async function run(){
+        if(state.busy)return;
+        setState({busy:true,lines:null});
+        try{
+            const {runAutomaticTransfer,describeAutomaticRefusal}=await import("../rewrite-engine/automatic-engine-upgrade.mjs");
+            const r=await runAutomaticTransfer(transfer);
+            if(r.status==='automatic_upgrade_activated'){leaveTransferReview();return;}
+            setState({busy:false,lines:describeAutomaticRefusal(r)});
+        }catch(error){setState({busy:false,lines:[String(error?.message??error)]});}
+    }
+    return _jsxs("section",{className:"wpb-transfer-automatic","data-automatic-transfer":true,"aria-label":"Upgrade automatically",children:[
+        _jsx("h2",{children:"Upgrade automatically"}),
+        _jsx("p",{children:"Moves your plans to the new engine with the recommended choices. Saved workouts that can't carry over stay in the archive. Your original data isn't changed."}),
+        _jsx(UiAction,{variant:"primary",disabled:state.busy,onClick:run,children:state.busy?"Upgrading…":"Upgrade automatically"}),
+        state.lines&&_jsxs("div",{role:"alert","data-automatic-transfer-refusal":true,children:[
+            _jsx("p",{children:"The upgrade stopped. Nothing changed. What stopped it:"}),
+            _jsx("ul",{children:state.lines.map((l,i)=>_jsx("li",{children:l},i))})]})
+    ]});
+}
 function TransferReviewPage({Inventory,transfer}){
     const [working,setWorking]=React.useState(false);
     return _jsxs("main",{className:"wpb wpb-transfer-review","data-exclusive-transfer-review":true,children:[
         _jsxs("header",{className:"wpb-transfer-header",children:[_jsx("h1",{className:"wpb-screen-title",children:"Upgrade training engine"}),_jsx("p",{children:"Review your saved training → confirm upgrade"})]}),
         _jsxs("div",{className:"wpb-scroll wpb-transfer-content wpb-backup",tabIndex:0,"aria-label":"Engine transfer steps",children:[
             _jsx("p",{children:"Training is paused in this window while you review the saved data. The current engine has not been replaced."}),
+            !transfer.savedTransfer&&_jsx(AutomaticTransfer,{transfer}),
             transfer.savedTransfer?_jsx(SavedTransferRecovery,{transfer}):
                 _jsx(Inventory,{isolated:true,readInventory:transfer.readInventory,readContinuousSource:transfer.readContinuousSource,readProgramming:transfer.readProgramming,readContinuity:transfer.readContinuity,readSettings:transfer.readSettings,reviewAssembly:transfer.reviewAssembly,saveAssembly:transfer.saveAssembly,onSaved:()=>globalThis.location.reload(),onBusyChange:setWorking})
         ]}),

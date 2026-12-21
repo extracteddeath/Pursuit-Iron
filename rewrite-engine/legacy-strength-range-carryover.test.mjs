@@ -88,13 +88,13 @@ test('a saved range above the catalog window still stops, and says which lift an
 // engine's range for it is 6-10" on three plans. Outside the strength exception
 // (here a hypertrophy role in a mixed block), the overlap with the catalog
 // window carries over and is listed; a range with no overlap still refuses.
-function inclineProgram(reps){
+function inclineProgram(reps,cell={}){
     return strengthProgram(p=>{
         const day=p.days.find(d=>d.exercises.includes('cable-fly'))??p.days[0];
         const i=day.exercises.indexOf('cable-fly'),slot=day.id+':'+i;
         day.exercises[i]='inc-bb-bench';
         p.overrides[slot]={...p.overrides[slot],legacyExerciseId:'inc-bb-bench',nextExerciseId:'inc-bb-bench'};
-        for(const w of Object.values(p.nextWeekPrescriptions[slot]))w.reps=reps;
+        for(const w of Object.values(p.nextWeekPrescriptions[slot]))Object.assign(w,{reps},cell);
     },{split:'ulppl',days:5,goal:'both',session:'s90'});
 }
 test('a saved range overlapping the catalog window carries over as the overlap',async()=>{
@@ -109,4 +109,24 @@ test('a saved range with no overlap still stops and names the row',async()=>{
     const result=await runAutomaticTransfer(transferFor(storage,[]),{today:'2026-12-21',timeZone:'America/New_York',operationId:'fit-op-2'});
     assert.equal(result.status,'automatic_upgrade_refused');
     assert.match(describeAutomaticRefusal(result)[0],/^Power: Incline Barbell Press in week \d+ is saved as 1–3 reps; the new engine's range for it is 6–10$/);
+});
+// Reported on Build 1119 for the same three plans: the incline row also carries
+// a saved per-set effort profile (progressive RIR). The profile is compiled from
+// the RIR range, sets and role, never the reps, so the row carries the overlap
+// and keeps its profile.
+test('an effort-profile row saved outside the catalog window carries the overlap and its profile',async()=>{
+    const {storage}=inclineProgram('5-9',{effortProfile:'progressive_rir_v1',rir:'1-3'});
+    const inventory=await reviewInitialLegacyTransfer(storage,{ownership});
+    const programming=await reviewInitialTransferProgramming(storage,{ownership,baseCatalog:EXERCISES,
+        inventoryFingerprint:inventory.inventoryFingerprint,
+        choices:inventory.sources.map(s=>({...carry(s),pairTransitionSeconds:15,pairMigrationMode:'reviewed_sequential'}))});
+    const src=programming.sources[0];
+    assert.equal(src.status,'suffix_reviewed',JSON.stringify(src.contextIssue??src.reason));
+    const fit=src.representationDetails.filter(c=>c.field==='repRangeFitToCatalog'&&c.slotId?.length);
+    assert.ok(fit.length>0&&fit.every(c=>c.before[0]===5&&c.before[1]===9&&c.after[0]===6&&c.after[1]===9),JSON.stringify(fit));
+    const saved=[];
+    const {storage:again}=inclineProgram('5-9',{effortProfile:'progressive_rir_v1',rir:'1-3'});
+    const result=await runAutomaticTransfer(transferFor(again,saved),{today:'2026-12-21',timeZone:'America/New_York',operationId:'fit-op-3'});
+    assert.equal(result.status,'automatic_upgrade_activated',JSON.stringify(result));
+    assert.match(JSON.stringify(saved[0]),/legacyEffortProfile/,'effort profile kept');
 });

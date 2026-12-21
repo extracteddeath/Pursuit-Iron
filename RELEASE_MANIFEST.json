@@ -2,10 +2,10 @@
   "schemaVersion": 3,
   "milestone": "M234",
   "appVersion": "4.0.0",
-  "build": 1119,
+  "build": 1120,
   "engineVersion": "0.65.27",
   "candidateStatus": "verification_enforced_by_ci",
-  "runtimeAggregate": "0fc57ef494d683270c7243159034c26cf69eeb9ad0303ea143d2b971af40b539",
+  "runtimeAggregate": "65ddffdba031fbb624a96a52074110f03b523d1c9afbb2f793160e40041d4c49",
   "runtimeFiles": {
     "modules/app-storage-ownership.js": "cad831c840c30b02c4db41b1b7f261f98fa89608089396a4732dd96dbfee624b",
     "modules/auto-coach-surfaces.js": "09f7bc61ca2dfd00d42c342abf260dc61a5a9f5b5fa15d8477ce3787695a8b6b",
@@ -176,7 +176,7 @@
     "rewrite-engine/amplifier-history.mjs": "eafecba5fe8facd602dab4bca5ded096ee588fd99fba1ca6d4ce347cbdafbad7",
     "rewrite-engine/amplifier-progression.mjs": "de6aaee04e77de38e528ef60fe41f0134060345303a271609e544bf5cc09d81a",
     "rewrite-engine/archived-restart.mjs": "803d6b67e9fd6cea0f2d1798e603331d82fdc2fa73093a058d3805e60a95fe39",
-    "rewrite-engine/automatic-engine-upgrade.mjs": "3405a490e3bec82305d2ede51a961e8cdb9b9c9de6c04fad126adc1cba8816f9",
+    "rewrite-engine/automatic-engine-upgrade.mjs": "b7677bd4015c239a85e02df898c26cdc9e409284027d62899922adac613fd0da",
     "rewrite-engine/automatic-exposures.mjs": "7947c848e03f77e0949fd87e109074b7ea56d547ff058e22f52d0b1d5a02b315",
     "rewrite-engine/automatic-intent.mjs": "920c4855ad5f52860e8b372e95c2b95092e2451abd5942bff6949d59efa22ee5",
     "rewrite-engine/automatic-techniques.mjs": "4f69c9b7cbd1d8972a288e3b8c9ce9a94a272f84e656920a482147fbbd28b384",
@@ -240,7 +240,7 @@
     "rewrite-engine/legacy-injury-import.mjs": "545a572db90c191b27948b4315c99817977eb1dcac84ef814de2eb4d6b4095ad",
     "rewrite-engine/legacy-library-stage.mjs": "51f5f21c0bb98c21e7f12f9cb511d1c10f36b6ddd5ec552ac095ca76c391768e",
     "rewrite-engine/legacy-load-evidence.mjs": "700698318efd6a483ab5575272fc495ac86134969cf78907f937db2a9afa7a15",
-    "rewrite-engine/legacy-migration-candidate.mjs": "cb4f55f47074b383fcb776413882f3c287088894044e3bc52d4b765429b8155e",
+    "rewrite-engine/legacy-migration-candidate.mjs": "cd2cc7518259ad89c99181d7c52c0b5a30cc18a5870eaf389d2ff07ca013f679",
     "rewrite-engine/legacy-migration-contract.mjs": "caa148a9304369bf0d22e249675c73777e912c7d9c9d551577d8a0c593baa4ba",
     "rewrite-engine/legacy-migration-scope.mjs": "bc49113e3bdac7c6c4dd810bae65e74c532f381c4db6944c8a2069c8b5454910",
     "rewrite-engine/legacy-pair-bridge.mjs": "997f37940cbb98aba29382e5eab4474fe0d2714d70f5f313a90650a3513945f9",
@@ -548,10 +548,10 @@
     "validation": "Full-object static candidate caching, constraint-first ranking, bounded expensive evaluation, M230 decomposition preservation and M228–M234 permanent engine contracts."
   },
   "uiFiles": {
-    "modules/App.js": "843152107108cf6d929a196e62fed7e156d6cb4caf676427e43ba5c9efccb71a",
-    "index.html": "d1e2992abded0fbe581a7e83f31f0b0f201381ba400b5fddd8c71af92eff59eb",
-    "sw.js": "9f99e8219536baaca5b71eea8484f6c4544da1579c170da35a055551c9151637",
-    "BUILD_PROFILE.json": "ade68fc4e39b2ef50c9aafc5db62550d146ea7c34fc1422971f9ebedba8ee27e",
+    "modules/App.js": "d09642dc1d8cc35a96ec34388bb731eb952bb5f906f767d62c9017c422b9d2ae",
+    "index.html": "4cd32bc597d8698746516e0ae86c4f8f74e65c81100081bc755dbf0505c9a70c",
+    "sw.js": "64c3d4e8ce5831b8cf86614bd2a87f3e8b8087d82c63e738425960d18d6eca74",
+    "BUILD_PROFILE.json": "bcf060eaa524e8bdb91977cbdef667b6e38fe1d8114a8ce8dcbe17c294019164",
     "CHANGELOG.md": "891f99076f8c4fd2d90ee3d0c4101045da1b2c4a6b9400a91b785e59d01e37a5",
     "app.css": "4a1d3b5e2c15eb29b6d5714f06aee0625f5869a3471e7daff0641a3948536699",
     "modules/rewrite-training.css": "ae306cd003a8d5b37c39d8ce61f1da10b61ccef3ec058325f7cf4e060d1b4cdb",
@@ -561,6 +561,6 @@
   "sourceFilesStatus": "JavaScript modules are the maintained production source. Runtime and UI hashes certify this release; historical source provenance is retained in git.",
   "runtimeAggregateAlgorithm": "sha256(sorted path:sha256 newline records)",
   "runtimeHotfix": "Reuse catalog and loading snapshots only within one canonical history analysis; retain independent inventory outputs and refresh coaching for complete factual inputs and elapsed recovery time.",
-  "cache": "pursuit-iron-production-v4-0-0-m234-candidate-selection-b1119-rbbf34a45eb1f7992",
-  "uiMilestone": "Build 1119 · Engine upgrade carries saved ranges outside the catalog window"
+  "cache": "pursuit-iron-production-v4-0-0-m234-candidate-selection-b1120-r15562c08b4a4d91a",
+  "uiMilestone": "Build 1120 · Engine upgrade carries saved ranges outside the catalog window"
 }

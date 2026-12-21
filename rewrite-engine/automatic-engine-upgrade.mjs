@@ -27,7 +27,8 @@ export const AUTOMATIC_UPGRADE_KEY='pi:auto-engine-upgrade';
 // remembered by an older build gets exactly one new attempt.
 // v2: strength rows saved below the catalog rep window carry over.
 // v3: other rows outside the window carry over as their overlap with it.
-export const AUTOMATIC_UPGRADE_POLICY='automatic-upgrade-v3';
+// v4: rows with a saved per-set effort profile carry over as that overlap too.
+export const AUTOMATIC_UPGRADE_POLICY='automatic-upgrade-v4';
 const refused=(reason,detail)=>({status:'automatic_upgrade_refused',reason,...(detail===undefined?{}:{detail})});
 const localDate=(d=new Date())=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
 

@@ -291,6 +291,11 @@ export function normalizeBuilderChoices(q){
         return fail('PERSONAL_EXERCISE_BUILDER_SCOPE_REQUIRED');
     const workload=['ulppl','pplul'].includes(q.split)&&q.spreadSessions===true?
         {workloadPolicy:q.forearmsOnLower===true?'spread_v2':'spread_upper_v2'}:{};
+    // A glute focus split prioritises glutes unless the athlete set glutes
+    // themselves: otherwise its glute days carried the same glute dose as any
+    // split (about five direct sets a week). The saved preferences carry the
+    // same map as the construction, or the plan review refuses the mismatch.
+    const musclePriorities={...(q.split==='glute_focus'&&q.musclePriorities.glutes===undefined?{glutes:'high'}:{}),...structuredClone(q.musclePriorities)};
     const preferences={...workload,name:q.name.trim(),split:q.split,days:q.count,minutes:q.minutes,experience:q.experience,
         ...(q.split==='custom'?{customDayIntents:[...q.customDayIntents]}:{}),
         ...(personalExerciseIds.length?{personalExerciseIds:[...personalExerciseIds]}:{}),
@@ -298,8 +303,8 @@ export function normalizeBuilderChoices(q){
         ...(q.directSessionCaps!==undefined?{directSessionCaps:structuredClone(q.directSessionCaps)}:{}),
         ...(q.weeklyVolumeRamp!==undefined?{weeklyVolumeRamp:q.weeklyVolumeRamp}:{}),
         ...(reviewedDoseBounds?{reviewedDoseBounds:structuredClone(reviewedDoseBounds)}:{}),
-        volumeApproach:q.volumeApproach,musclePriorities:structuredClone(q.musclePriorities),
-        focus:Object.keys(q.musclePriorities).filter(m=>['high','specialization','primary'].includes(q.musclePriorities[m])),
+        volumeApproach:q.volumeApproach,musclePriorities:structuredClone(musclePriorities),
+        focus:Object.keys(musclePriorities).filter(m=>['high','specialization','primary'].includes(musclePriorities[m])),
         equipment:[...q.equipment],barbellCap:q.barbellCap,allowBodyweight:q.allowBodyweight,
         allowTricepsOnLower:q.allowTricepsOnLower,allowSupersets:q.allowSupersets,includeWarmups:q.includeWarmups,
         strengthStyle:q.strengthStyle,anchors:structuredClone(q.anchors),excludedExerciseIds:[...q.excludedExerciseIds],
@@ -307,10 +312,6 @@ export function normalizeBuilderChoices(q){
         ...(q.readinessMode!==undefined?{readinessMode:q.readinessMode}:{}),
         ...(q.liveAdjustmentEnabled!==undefined?{liveAdjustmentEnabled:q.liveAdjustmentEnabled}:{}),
         ...(q.adaptiveRestEnabled!==undefined?{adaptiveRestEnabled:q.adaptiveRestEnabled}:{})};
-    // A glute focus split prioritises glutes unless the athlete set glutes
-    // themselves: otherwise its glute days carried the same glute dose as any
-    // split (about five direct sets a week).
-    const musclePriorities={...(q.split==='glute_focus'&&q.musclePriorities.glutes===undefined?{glutes:'high'}:{}),...structuredClone(q.musclePriorities)};
     const input={...workload,visitBalance:SESSION_VISIT_BALANCE,athlete:{experience:q.experience,volumeApproach:q.volumeApproach,musclePriorities,
         ...(reviewedDoseBounds?{reviewedDoseBounds:structuredClone(reviewedDoseBounds)}:{})},
         split:q.split,days,equipment:[...q.equipment],allowBodyweight:q.allowBodyweight,

@@ -23,6 +23,10 @@ import {exactCanonicalExerciseId} from '../modules/next-engine/shell-projection.
 import {fingerprint} from './plan-operations.mjs';
 
 export const AUTOMATIC_UPGRADE_KEY='pi:auto-engine-upgrade';
+// Bump when the carry-over can accept data it refused before, so a refusal
+// remembered by an older build gets exactly one new attempt.
+// v2: strength rows saved below the catalog rep window carry over.
+export const AUTOMATIC_UPGRADE_POLICY='automatic-upgrade-v2';
 const refused=(reason,detail)=>({status:'automatic_upgrade_refused',reason,...(detail===undefined?{}:{detail})});
 const localDate=(d=new Date())=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
 
@@ -74,12 +78,17 @@ export function automaticTransferSettings(review){
     return {status:'automatic_transfer_settings',settings:{gym,injuries:p.injuries.count>0,profile:q}};
 }
 
-// One attempt for an exact original store; never loop on the same data.
+// One startup attempt per carry-over policy. A refusal is about the saved
+// plans, and the original app rewrites its store on every logged set, so
+// retrying whenever the store changed re-ran the whole review (up to a minute
+// on a phone) on nearly every start and stalled the app. Startup now retries
+// only when a build changes what the carry-over accepts
+// (AUTOMATIC_UPGRADE_POLICY); "Upgrade automatically" on the review page
+// always runs it on request.
 export async function automaticUpgradeAttempted(storage){
     try{
         const saved=JSON.parse(storage.getItem(AUTOMATIC_UPGRADE_KEY)??'null');
-        if(!saved)return false;
-        return saved.source===await fingerprint({store:storage.getItem('wpb:v1'),live:storage.getItem('wpb:live')});
+        return !!saved&&saved.policy===AUTOMATIC_UPGRADE_POLICY;
     }catch{return false;}
 }
 // What a refused attempt left behind, for the original app to show.
@@ -90,7 +99,7 @@ export function rememberedUpgradeRefusal(storage=globalThis.localStorage){
 async function rememberAttempt(storage,reason,detail){
     let kept=null;
     try{kept=detail===undefined?null:JSON.parse(JSON.stringify(detail));if(JSON.stringify(kept).length>4000)kept=null;}catch{kept=null;}
-    try{storage.setItem(AUTOMATIC_UPGRADE_KEY,JSON.stringify({schemaVersion:1,reason,detail:kept,at:Date.now(),
+    try{storage.setItem(AUTOMATIC_UPGRADE_KEY,JSON.stringify({schemaVersion:1,policy:AUTOMATIC_UPGRADE_POLICY,reason,detail:kept,at:Date.now(),
         source:await fingerprint({store:storage.getItem('wpb:v1'),live:storage.getItem('wpb:live')})}));}catch{/* best effort */}
 }
 
@@ -134,7 +143,8 @@ export async function runAutomaticTransfer(transfer,{today=localDate(),timeZone=
                 choice=choices.find(c=>c.kind===s.kind&&c.sourceId===id);
                 return {kind:s.kind,sourceId:id,name:src?.name??null,reason:s.reason,detail:s.detailReason??null,
                     active:!!src&&!fallbackArchive(src),disposition:choice?.disposition??null,
-                    ...(s.pairIssue?{week:s.pairIssue.week??null,day:s.pairIssue.day??null}:{})};}));
+                    ...(s.pairIssue?{week:s.pairIssue.week??null,day:s.pairIssue.day??null}:{}),
+                    ...(s.contextIssue?{week:s.contextIssue.week,row:s.contextIssue}:{})};}));
     }
     if(programming.unresolvedSources!==0)return refused('SOURCE_PROGRAMMING_UNRESOLVED');
     const sourceCalendars=programming.sources.filter(s=>s.status==='suffix_reviewed').map(s=>({kind:s.kind,sourceId:s.sourceId??s.id,mode:'flexible'}));
@@ -199,6 +209,16 @@ export function describeAutomaticRefusal(result){
     const reason=Array.isArray(d)?result.reason:d?.reason??result?.reason;
     if(!list.length)return [words(reason)];
     return list.map(x=>(x.name??(x.kind==='cycle'?'A saved cycle':'A saved program'))+': '+
-        (x.issues?.length?x.issues.map(words).join(', '):words(x.reason)+(x.detail?' ('+words(x.detail)+')':'')+
+        (x.issues?.length?x.issues.map(words).join(', '):x.row?rowWords(x.row):words(x.reason)+(x.detail?' ('+words(x.detail)+')':'')+
             (x.week?' in week '+x.week:'')));
+}
+// The saved row that could not carry over, e.g. "deadlift in week 5 is saved
+// as 2–4 reps; the new engine's range for it is 4–6".
+function rowWords(r){
+    const lift=words(r.exerciseId??'a lift'),where=r.week?' in week '+r.week:'';
+    const span=a=>a[0]===a[1]?String(a[0]):a[0]+'–'+a[1];
+    if((r.cause==='reps_above_catalog'||r.cause==='reps_below_catalog')&&r.savedReps&&r.catalogReps)
+        return lift+where+' is saved as '+span(r.savedReps)+' reps; the new engine\'s range for it is '+span(r.catalogReps);
+    if(r.cause==='bodyweight_method')return lift+where+' is a bodyweight lift saved with '+words(r.method)+' progression';
+    return lift+where+' has a saved '+words(r.method??'progression')+' setup the new engine can\'t represent';
 }

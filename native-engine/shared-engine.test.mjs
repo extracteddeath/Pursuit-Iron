@@ -11,7 +11,7 @@ import {readFileSync,mkdtempSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {execFileSync} from 'node:child_process';
-import {decodeWorkspace} from '../rewrite-engine/shared-host.mjs';
+import {decodeWorkspace,hostGymDraft} from '../rewrite-engine/shared-host.mjs';
 
 const out=join(mkdtempSync(join(tmpdir(),'pursuit-engine-')),'pursuit-engine.js');
 execFileSync(process.execPath,[new URL('../scripts/build-shared-engine.mjs',import.meta.url).pathname,out],{stdio:'pipe'});
@@ -168,8 +168,9 @@ test('previewWorkout gives the next workout\'s targets without starting or savin
 
 const HOME_GYM={id:'home',label:'Home gym',unit:'lb',equipment:['barbell','bench','rack','dumbbell','machine','cable','pullup_bar'],
     barbell:{barWeight:45,platePairs:[{weight:45,pairs:4},{weight:25,pairs:2},{weight:10,pairs:2},{weight:5,pairs:2},{weight:2.5,pairs:2}]},
-    dumbbells:{minimum:5,maximum:75,increment:5}};
-test('a registered host gym gives barbell and dumbbell lifts target loads; a load it can\'t make is skipped, never stranded',{timeout:900000},async()=>{
+    dumbbells:{minimum:5,maximum:75,increment:5},
+    stations:[{id:'cables',label:'Functional trainer',kind:'cable',minimum:5,maximum:200,increment:5,attachments:['rope','straight_bar','v_bar','lat_bar','d_handle']}]};
+test('a registered host gym gives barbell, dumbbell and cable lifts target loads; a load it can\'t make is skipped, never stranded',{timeout:900000},async()=>{
     const host=bareEngine();await host.open(null,'2026-12-14');
     const g=await host.call('registerHostGym',HOME_GYM);
     assert.equal(g.result.status,'gym_registered',JSON.stringify(g.result));assert.ok(g.result.movements>50);
@@ -177,7 +178,7 @@ test('a registered host gym gives barbell and dumbbell lifts target loads; a loa
     assert.equal((await host.call('createPlanFromChoices',CHOICES)).result.status,'transaction_committed');
     const log=async load=>{
         const q=(await host.call('previewWorkout')).result.exercises;
-        return (await host.call('recordWorkout',{exercises:q.map((x,i)=>({slotId:x.slotId,sets:x.sets.map(()=>({load:load(i),reps:10,rir:2}))}))})).result;
+        return (await host.call('recordWorkout',{exercises:q.map((x,i)=>({slotId:x.slotId,sets:x.sets.map(()=>({load:load(i),reps:15,rir:2}))}))})).result;
     };
     // Day 1's first lift is a dumbbell lift: 51 lb isn't a dumbbell this gym has.
     const d1=await log(i=>i===0?51:50);
@@ -188,8 +189,33 @@ test('a registered host gym gives barbell and dumbbell lifts target loads; a loa
     const next=(await host.call('previewWorkout')).result.exercises;
     const loaded=next.filter(x=>x.sets.some(s=>s.load!==null));
     assert.ok(loaded.length>0,JSON.stringify(next));
-    assert.ok(loaded.every(x=>x.sets.every(s=>s.load===50&&s.unit==='lb')),JSON.stringify(loaded));
+    // Every load is one the gym can make (all its stocks step by 5 lb).
+    assert.ok(loaded.every(x=>x.sets.every(s=>s.load>0&&s.load%5===0&&s.unit==='lb')),JSON.stringify(loaded));
+    // Cable lifts carry the gym's attachments, each with its usual one first.
+    const s=(await host.call('read')).result;
+    const gym=(await host.call('readGymDashboard',{workspaceRevision:s.workspaceRevision})).result.registry.gyms.find(x=>x.id==='host:home');
+    const onCable=id=>gym.movements.some(m=>m.exerciseId===id.split(':')[1]&&m.variants[0].stockId==='stack:cables');
+    // Week 2 rotates lifts; by its third day cable lifts from week 1 come back.
+    assert.equal((await log(()=>50)).status,'workout_recorded');
+    const day3=(await host.call('previewWorkout')).result.exercises;
+    assert.ok(day3.some(x=>onCable(x.slotId)&&x.sets.every(q=>q.load>0&&q.load%5===0)),'a cable lift gets a load: '+JSON.stringify(day3));
+    const att=id=>gym.movements.find(m=>m.exerciseId===id).variants[0];
+    assert.deepEqual(att('rope-pushdown').attachments,['rope','straight_bar','v_bar','lat_bar','d_handle']);
+    assert.deepEqual(['rope-pushdown','lat-pulldown','seated-row','straight-bar-pushdown','cable_fly'].map(id=>att(id).defaultAttachmentId),
+        ['rope','lat_bar','v_bar','straight_bar','d_handle']);
     console.log('SHARED_GYM',JSON.stringify(next.map(x=>x.slotId.split(':')[1]+' '+x.sets.map(s=>s.load).join('/'))));
+});
+
+test('host gym stations: a stack makes a stock, machines only for the lifts named, no attachments means none',()=>{
+    const g=hostGymDraft({unit:'lb',equipment:['cable','machine'],stations:[
+        {id:'cables',kind:'cable',minimum:5,maximum:200,increment:5},
+        {id:'leg_curl',kind:'machine',minimum:10,maximum:150,increment:10,exerciseIds:['seated_leg_curl']},
+        {id:'leg_ext',kind:'machine'}]});
+    assert.deepEqual(g.stocks.map(x=>x.id),['stack:cables','stack:leg_curl','bodyweight'],'a station with no stack stays manual');
+    const m=id=>g.movements.find(x=>x.exerciseId===id);
+    assert.deepEqual(m('rope-pushdown').variants[0].attachments,['none']);
+    assert.equal(m('seated_leg_curl').variants[0].stockId,'stack:leg_curl');
+    assert.equal(m('leg_extension'),undefined,'a machine lift no station names stays manual');
 });
 
 test('builderOptions lists exactly the choice space the engine accepts',{timeout:300000},async()=>{

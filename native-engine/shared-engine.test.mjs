@@ -118,3 +118,15 @@ test('Today for a native host: one call builds the program, one call reads Today
     assert.ok(t.days.every(d=>d.preview.length>0&&Number.isInteger(d.minutes)&&d.minutes<=90),JSON.stringify(t.days.map(d=>d.minutes)));
     console.log('SHARED_TODAY',JSON.stringify({state:t.model.state,title:t.model.title,dose:t.model.dose,week:t.program.week+'/'+t.program.weeks,days:t.days.map(d=>d.title+' '+d.sets+'s '+d.minutes+'m')}));
 });
+
+test('createPlanFromChoices applies the split defaults the web builder applies',{timeout:600000},async()=>{
+    const host=bareEngine();await host.open(null,'2026-12-14');
+    // PHAT seeds its two power days; a glute split keeps its glute priority in
+    // the saved preferences (the review refused the mismatch before).
+    for(const c of [{split:'phat',count:5,minutes:90,phases:[{phase:'mixed_accumulation',weeks:6}]},
+        {split:'glute_focus',count:4,minutes:60,phases:[{phase:'hypertrophy_accumulation',weeks:4}]},
+        {split:'full_body',count:3,minutes:40,operation:'create_continuous',preset:'auto_coach',goal:'manual',phases:[{phase:'hypertrophy_accumulation',weeks:4}]}]){
+        const r=await host.call('createPlanFromChoices',{...CHOICES,...c});
+        assert.equal(r.result.status,'transaction_committed',c.split+' '+JSON.stringify(r.result).slice(0,200));
+    }
+});
